@@ -57,16 +57,6 @@ inline const bartcore::SamplerBase& samplerOf(const dbarts_sampler* sampler) {
   return *sampler->sampler;
 }
 
-// The engine's view of a caller's source over every predictor of \p store.
-bartcore::PredictorSource
-translateSource(const bartcore::ColumnStore& store,
-                const dbarts_predictor_source* source, const char* caller,
-                std::vector<bartcore::xint_t>& referenceCodes) {
-  return bartcore_bridge::translateSource(
-    bartcore_bridge::describeSource(source, caller), store.types.data(),
-    store.numPredictors, caller, referenceCodes);
-}
-
 // The test-side entries' shared refusals, in the order the R bridge runs them:
 // a designated leaf covariate must be dense (CSC serves no contiguous raw),
 // every categorical code is bounded against the STORE's counts, which the
@@ -610,10 +600,7 @@ void refuseFixedConduit(const dbarts_sampler* sampler, const char* caller,
            caller, what);
 }
 
-/// The sizes of the facts' structs at their first release.
-constexpr size_t firstInfoSize =
-  offsetof(dbarts_sampler_info, usesStudentResidual) +
-  sizeof(dbarts_sampler_info::usesStudentResidual);
+/// The size of an element of the facts at its first release.
 constexpr size_t firstForestInfoSize =
   offsetof(dbarts_forest_info, numTrees) + sizeof(dbarts_forest_info::numTrees);
 
@@ -652,8 +639,8 @@ dbarts_status dbarts_sampler_spec_init(dbarts_sampler_spec* spec,
                                        size_t structSize) {
   const dbarts_sampler_spec initial = DBARTS_SAMPLER_SPEC_INIT;
   bartcore_bridge::initializeSizedStruct(
-    spec, structSize, &initial, sizeof initial, bartcore_bridge::firstSpecSize,
-    "spec", "dbarts_sampler_spec", "dbarts_sampler_spec_init");
+    spec, structSize, bartcore_bridge::specStruct, &initial, "spec",
+    "dbarts_sampler_spec_init");
   return DBARTS_OK;
 }
 
@@ -681,16 +668,12 @@ dbarts_status dbarts_sampler_destroy(dbarts_sampler* sampler) {
 
 dbarts_status dbarts_sampler_run(dbarts_sampler* sampler, size_t numBurnIn,
                                  size_t numSamples, dbarts_results* results) {
-  // A zero structSize means the caller forgot to set it (see
-  // DBARTS_RESULTS_INIT): refused instead of silently skipping every field and
-  // handing back an uninitialized buffer - the flat-API footgun that fed
-  // garbage draws to a consumer's Gibbs loop. A nonzero older/smaller
-  // structSize stays valid.
-  if (results != NULL && results->structSize == 0)
-    refuse(DBARTS_INVALID_ARGUMENT,
-           "dbarts_sampler_run: results.structSize is 0 - set it to "
-           "sizeof(dbarts_results) (e.g. dbarts_results r = "
-           "DBARTS_RESULTS_INIT)");
+  // the buffers asked for: null where the caller's struct is too short to hold
+  // the field, and one past this library's last field is left as it is
+  dbarts_results asked = {};
+  if (results != nullptr)
+    bartcore_bridge::readKnownFields(&asked, bartcore_bridge::resultsStruct,
+                                     results, "results", "dbarts_sampler_run");
 
   bartcore::SamplerBase& engine(samplerOf(sampler));
   const bartcore::SamplerShape shape = engine.shape();
@@ -702,25 +685,18 @@ dbarts_status dbarts_sampler_run(dbarts_sampler* sampler, size_t numBurnIn,
   engineResults.numReportedLocations = shape.numReportedLocations;
   engineResults.numVariableCountForests = shape.numVariableCountForests;
 
-  if (results != NULL && numSamples > 0) {
-    // A field is filled only when present-by-size AND non-null. offsetof is
-    // against the library's (newest) layout; fields only append, so it equals
-    // the caller's offset and structSize bounds the buffer.
-#define FILL(field, member) \
-  engineResults.member = DBARTS_RESULTS_HAS(results, field) ? results->field : NULL
-    FILL(sigma, sigma);
-    FILL(train, trainingFits);
-    FILL(test, testFits);
-    FILL(varcount, variableCounts);
-    FILL(k, k);
-    FILL(varprobs, splitProbabilities);
-    FILL(logLikelihood, logLikelihood);
-    FILL(shape, shape);
-    FILL(residualDf, residualDf);
-#undef FILL
+  if (numSamples > 0) {
+    engineResults.sigma = asked.sigma;
+    engineResults.trainingFits = asked.train;
+    engineResults.testFits = asked.test;
+    engineResults.variableCounts = asked.varcount;
     // the header leaves k untouched where no forest draws it under the model as
     // it now stands; the engine writes k wherever the pointer is non-null
-    if (!shape.kIsSampled) engineResults.k = NULL;
+    engineResults.k = shape.kIsSampled ? asked.k : nullptr;
+    engineResults.splitProbabilities = asked.varprobs;
+    engineResults.logLikelihood = asked.logLikelihood;
+    engineResults.shape = asked.shape;
+    engineResults.residualDf = asked.residualDf;
   }
 
   // The engine samples only from each chain's own generator, never from R's
@@ -898,28 +874,25 @@ dbarts_status dbarts_sampler_predict(dbarts_sampler* sampler,
     refuse(DBARTS_UNSUPPORTED,
            "dbarts_sampler_predict: this sampler's forests have no combined "
            "fit for new rows");
+  const bartcore_bridge::PredictorDescription described =
+    bartcore_bridge::describeSource(xTest, "dbarts_sampler_predict");
   // A multi-location (multinomial) surface reads its offset as numRows x F,
-  // before the softmax, under R's two refusals. Both read only the shape, the
-  // holder's own category offsets and the caller's buffer, so they raise here,
-  // before anything is allocated; a malformed source is left to translateSource
-  // below.
+  // before the softmax, under R's two refusals; any other adds one value a row.
   size_t numLocations = engine.shape().numReportedLocations;
-  if (numLocations > 1) {
-    if (offsetTest == NULL) {
-      if (!sampler->ownedCategoryOffset.empty() ||
-          !sampler->ownedCategoryTestOffset.empty())
-        refuse(DBARTS_INVALID_ARGUMENT, "dbarts_sampler_predict: %s",
-               bartcore_bridge::categoryOffsetRequiredMessage);
-    } else if (xTest != NULL && xTest->structSize != 0) {
-      size_t numRows =
-        DBARTS_HAS_FIELD(dbarts_predictor_source, xTest, numRows)
-          ? xTest->numRows : 0;
-      size_t numOffsets = numRows * numLocations;
-      for (size_t i = 0; i < numOffsets; ++i)
-        if (!std::isfinite(offsetTest[i]))
-          refuse(DBARTS_INVALID_ARGUMENT, "dbarts_sampler_predict: offset %s",
-                 bartcore_bridge::categoryOffsetNotFiniteMessage);
-    }
+  if (numLocations == 1) {
+    refuseNonFinite(offsetTest, described.numRows, "dbarts_sampler_predict",
+                    "offsetTest");
+  } else if (offsetTest == NULL) {
+    if (!sampler->ownedCategoryOffset.empty() ||
+        !sampler->ownedCategoryTestOffset.empty())
+      refuse(DBARTS_INVALID_ARGUMENT, "dbarts_sampler_predict: %s",
+             bartcore_bridge::categoryOffsetRequiredMessage);
+  } else {
+    size_t numOffsets = described.numRows * numLocations;
+    for (size_t i = 0; i < numOffsets; ++i)
+      if (!std::isfinite(offsetTest[i]))
+        refuse(DBARTS_INVALID_ARGUMENT, "dbarts_sampler_predict: offset %s",
+               bartcore_bridge::categoryOffsetNotFiniteMessage);
   }
   // The replay builds the CSC rank bitmaps a sparse view reads through and
   // fans across threads, so a worker failure arrives as a C++ exception whose
@@ -927,8 +900,9 @@ dbarts_status dbarts_sampler_predict(dbarts_sampler* sampler,
   refuseEmptyTreeStore(engine, "dbarts_sampler_predict");
   bartcore::SamplerShape shape = engine.shape();
   std::vector<bartcore::xint_t> referenceCodes;
-  bartcore::PredictorSource source = translateSource(
-    engine.data(), xTest, "dbarts_sampler_predict", referenceCodes);
+  bartcore::PredictorSource source = bartcore_bridge::translateSource(
+    described, engine.data().types.data(), engine.data().numPredictors,
+    "dbarts_sampler_predict", referenceCodes);
   // a read-only replay builds no store, so the leaf-covariate rule is
   // checked on the view itself rather than answered by a store build
   validateTestSource(engine, source, "dbarts_sampler_predict");
@@ -952,6 +926,10 @@ dbarts_status dbarts_sampler_predict(dbarts_sampler* sampler,
 dbarts_status dbarts_sampler_setTreeStorage(dbarts_sampler* sampler,
                                             int keepTrees,
                                             size_t numSamplesToStore) {
+  if (keepTrees != 0 && numSamplesToStore == 0)
+    refuse(DBARTS_INVALID_ARGUMENT,
+           "dbarts_sampler_setTreeStorage: keepTrees needs a "
+           "numSamplesToStore of at least 1");
   // the store resize allocates; a capacity too large to hold leaves here by an
   // exception, with the store and its draws as they were
   samplerOf(sampler).setTreeStorage(keepTrees != 0, numSamplesToStore);
@@ -973,8 +951,9 @@ dbarts_status dbarts_sampler_printTrees(dbarts_sampler* sampler, size_t forest,
   // past the last forest
   if (forest >= shape.numForests)
     refuse(DBARTS_INVALID_ARGUMENT,
-           "dbarts_sampler_printTrees: forest index %zu is out of range; the "
-           "sampler has %zu", forest, shape.numForests);
+           "dbarts_sampler_printTrees: forest index %lu is out of range; the "
+           "sampler has %lu", static_cast<unsigned long>(forest),
+           static_cast<unsigned long>(shape.numForests));
   // mirrors bartcore_bridge::getTrees: printing live trees needs no saved
   // store, so the empty-store refusal and the saved-draw range check below
   // apply only when the saved store actually serves this call
@@ -983,17 +962,19 @@ dbarts_status dbarts_sampler_printTrees(dbarts_sampler* sampler, size_t forest,
   for (size_t i = 0; i < numChainIndices; ++i) {
     if (chainIndices[i] >= shape.numChains)
       refuse(DBARTS_INVALID_ARGUMENT,
-             "dbarts_sampler_printTrees: chain index %zu is out of range; the "
-             "sampler has %zu", chainIndices[i], shape.numChains);
+             "dbarts_sampler_printTrees: chain index %lu is out of range; the "
+             "sampler has %lu", static_cast<unsigned long>(chainIndices[i]),
+             static_cast<unsigned long>(shape.numChains));
   }
   // sample numbers address RECORDED DRAWS, oldest first, as getTrees does
   if (useSaved) {
     for (size_t i = 0; i < numSampleIndices; ++i) {
       if (sampleIndices[i] >= shape.numSavedDraws)
         refuse(DBARTS_INVALID_ARGUMENT,
-               "dbarts_sampler_printTrees: sample index %zu is out of range; "
-               "the sampler holds %zu saved draws",
-               sampleIndices[i], shape.numSavedDraws);
+               "dbarts_sampler_printTrees: sample index %lu is out of range; "
+               "the sampler holds %lu saved draws",
+               static_cast<unsigned long>(sampleIndices[i]),
+               static_cast<unsigned long>(shape.numSavedDraws));
     }
   }
   // against the NAMED forest's own count, which a multi-forest sampler states
@@ -1001,8 +982,9 @@ dbarts_status dbarts_sampler_printTrees(dbarts_sampler* sampler, size_t forest,
   for (size_t i = 0; i < numTreeIndices; ++i) {
     if (treeIndices[i] >= engine.numTreesInForest(forest))
       refuse(DBARTS_INVALID_ARGUMENT,
-             "dbarts_sampler_printTrees: tree index %zu is out of range; the "
-             "forest has %zu", treeIndices[i], engine.numTreesInForest(forest));
+             "dbarts_sampler_printTrees: tree index %lu is out of range; the "
+             "forest has %lu", static_cast<unsigned long>(treeIndices[i]),
+             static_cast<unsigned long>(engine.numTreesInForest(forest)));
   }
   engine.printTrees(chainIndices, numChainIndices, sampleIndices,
                     numSampleIndices, treeIndices, numTreeIndices, forest,
@@ -1034,16 +1016,15 @@ dbarts_status dbarts_sampler_info_init(dbarts_sampler_info* info,
   // at is not the caller's
   const dbarts_sampler_info initial{};
   bartcore_bridge::initializeSizedStruct(
-    info, structSize, &initial, sizeof initial, firstInfoSize, "info",
-    "dbarts_sampler_info", "dbarts_sampler_info_init");
+    info, structSize, bartcore_bridge::infoStruct, &initial, "info",
+    "dbarts_sampler_info_init");
   return DBARTS_OK;
 }
 
 dbarts_status dbarts_sampler_getInfo(const dbarts_sampler* sampler,
                                      dbarts_sampler_info* info) {
-  bartcore_bridge::readStructSize(
-    info, firstInfoSize, "info", "dbarts_sampler_info",
-    "DBARTS_SAMPLER_INFO_INIT", "dbarts_sampler_getInfo");
+  bartcore_bridge::readStructSize(bartcore_bridge::infoStruct, info, "info",
+                                  "dbarts_sampler_getInfo");
   const bool writesForests = info->forests != nullptr && info->forestsLength > 0;
   if (writesForests && info->forestStride == 0)
     refuse(DBARTS_INVALID_ARGUMENT,
@@ -1051,8 +1032,9 @@ dbarts_status dbarts_sampler_getInfo(const dbarts_sampler* sampler,
            "sizeof(dbarts_forest_info)");
   if (writesForests && info->forestStride < firstForestInfoSize)
     refuse(DBARTS_INVALID_ARGUMENT,
-           "dbarts_sampler_getInfo: info.forestStride %zu is smaller than any "
-           "dbarts_forest_info", info->forestStride);
+           "dbarts_sampler_getInfo: info.forestStride %lu is smaller than any "
+           "dbarts_forest_info",
+           static_cast<unsigned long>(info->forestStride));
 
   bartcore_bridge::SamplerFacts live;
   const bool isRunning = sampler->isRunning();

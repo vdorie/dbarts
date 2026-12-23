@@ -16,40 +16,6 @@
 
 namespace bartcore_bridge {
 
-/// Copies a caller's structSize-led struct at \p given into the \p knownSize
-/// bytes at \p known, which lead with a size_t set to \p knownSize, reading
-/// \p given's own size and taking what lies past it as zero. Errors on a size
-/// of 0, the remedy being \p initializer or \p type's _init entry, on one below
-/// \p firstSize, the struct's size at its first release, and on one past
-/// knownSize where a byte there is not zero, naming the first byte. \p name is
-/// the caller's word for the struct and \p type its C type, \p caller labels
-/// the errors.
-void readSizedStruct(void* known, std::size_t knownSize, std::size_t firstSize,
-                     const void* given, const char* name, const char* type,
-                     const char* initializer, const char* caller);
-
-/// The structSize of a caller's struct, by itself. Errors, as readSizedStruct
-/// does, on a null \p given and on a size of 0 or below \p firstSize.
-std::size_t readStructSize(const void* given, std::size_t firstSize,
-                           const char* name, const char* type,
-                           const char* initializer, const char* caller);
-
-/// Writes a caller's structSize-led struct afresh, for the entry \p caller that
-/// stands in for its initializer: the \p knownSize bytes at \p initial, which
-/// are that initializer's, cut or followed by zeros to \p givenSize, the
-/// caller's size of it, which becomes its structSize. Errors, writing nothing,
-/// as readSizedStruct does on a null \p given and on a size below
-/// \p firstSize, 0 included.
-void initializeSizedStruct(void* given, std::size_t givenSize,
-                           const void* initial, std::size_t knownSize,
-                           std::size_t firstSize, const char* name,
-                           const char* type, const char* caller);
-
-/// The size of dbarts_sampler_spec at its first release.
-constexpr std::size_t firstSpecSize =
-  offsetof(dbarts_sampler_spec, sparseDensityThreshold) +
-  sizeof(dbarts_sampler_spec::sparseDensityThreshold);
-
 /// Errors on a response outside its kind's support (validateResponseSupport)
 /// and on one whose \p trials, \p weights or fixed \p shape would have a row
 /// draw more than bartcore::maximumCount Polya-Gamma units a sweep; \p trials

@@ -642,9 +642,16 @@ void testGrowSweeps() {
   printf("ok: grow sweeps are checked and counted on their own\n");
 }
 
-bool reportsChains(const KDivergenceReport& report,
-                   std::vector<std::size_t> chains) {
-  return report.chains == chains;
+/// Whether \p sampler says that \p chains, from 0, diverged in its last run and
+/// no other did.
+bool reportsChains(const SamplerBase& sampler,
+                   const std::vector<std::size_t>& chains) {
+  const KDivergenceReport report = sampler.kDivergence();
+  std::vector<std::size_t> flagged;
+  for (std::size_t c = 0; c < sampler.shape().numChains; ++c)
+    if (sampler.kDiverged(c)) flagged.push_back(c);
+  return flagged == chains && report.numChains == chains.size() &&
+         (chains.empty() || report.firstChain == chains[0]);
 }
 
 /// The chain flag the divergence warning reads: set where a sweep leaves a
@@ -663,14 +670,14 @@ void testDivergence() {
     sampler.run(0, 1, none);
     TestPeer::forestKAt(sampler.chain(1), 0) = HUGE_VAL;
     sampler.run(0, 1, none);
-    return sampler.kDivergence();
   };
   {
     std::vector<ext_rng*> rngs;
     auto sampler = buildSampler<ConstantLeafSampler>(
       data, data.y.data(), ResponseFamily::gaussian, flat, rngs, 170);
-    KDivergenceReport report = fromInfiniteK(*sampler);
-    check(reportsChains(report, {1}) && report.degreesOfFreedom == 1.5 &&
+    fromInfiniteK(*sampler);
+    KDivergenceReport report = sampler->kDivergence();
+    check(reportsChains(*sampler, {1}) && report.degreesOfFreedom == 1.5 &&
             report.priorRevision == 0,
           "divergence: only chain 2, from k = Inf under chi(1.5, Inf), is "
           "flagged, with its prior's df");
@@ -684,7 +691,7 @@ void testDivergence() {
     Results none;
     sampler->run(0, 1, none);
     report = sampler->kDivergence();
-    check(report.chains.empty() && report.priorRevision == 1,
+    check(reportsChains(*sampler, {}) && report.priorRevision == 1,
           "divergence: a run under a finite scale clears the flag and moves "
           "the revision");
     sampler->run(0, 1, none);
@@ -701,14 +708,16 @@ void testDivergence() {
     std::vector<ext_rng*> rngs;
     auto linearSampler = buildSampler<Sampler<LinearGaussianLeaf>>(
       data, data.y.data(), ResponseFamily::gaussian, linear, rngs, 176);
-    check(reportsChains(fromInfiniteK(*linearSampler), {1}),
+    fromInfiniteK(*linearSampler);
+    check(reportsChains(*linearSampler, {1}),
           "divergence: only chain 2 is flagged on a linear leaf");
     destroyRngs(rngs);
     SamplerOptions gp = linear;
     gp.gpMaxLeafSize = 100;
     auto gpSampler = buildSampler<Sampler<GPGaussianLeaf>>(
       data, data.y.data(), ResponseFamily::gaussian, gp, rngs, 177);
-    check(reportsChains(fromInfiniteK(*gpSampler), {1}),
+    fromInfiniteK(*gpSampler);
+    check(reportsChains(*gpSampler, {1}),
           "divergence: only chain 2 is flagged on a gp leaf");
     destroyRngs(rngs);
   }
@@ -718,7 +727,8 @@ void testDivergence() {
     std::vector<ext_rng*> rngs;
     auto sampler = buildSampler<ConstantLeafSampler>(
       data, data.y.data(), ResponseFamily::gaussian, finite, rngs, 171);
-    check(fromInfiniteK(*sampler).chains.empty(),
+    fromInfiniteK(*sampler);
+    check(reportsChains(*sampler, {}),
           "divergence: not under a finite scale from the same k");
     destroyRngs(rngs);
   }
@@ -728,7 +738,8 @@ void testDivergence() {
     std::vector<ext_rng*> rngs;
     auto sampler = buildSampler<ConstantLeafSampler>(
       data, data.y.data(), ResponseFamily::gaussian, fixed, rngs, 172);
-    check(fromInfiniteK(*sampler).chains.empty(),
+    fromInfiniteK(*sampler);
+    check(reportsChains(*sampler, {}),
           "divergence: not under a fixed k = Inf");
     destroyRngs(rngs);
   }
@@ -739,7 +750,8 @@ void testDivergence() {
     std::vector<ext_rng*> rngs;
     auto sampler = buildSampler<Sampler<MonotoneConstantGaussianLeaf>>(
       data, data.y.data(), ResponseFamily::gaussian, monotone, rngs, 173);
-    check(fromInfiniteK(*sampler).chains.empty(),
+    fromInfiniteK(*sampler);
+    check(reportsChains(*sampler, {}),
           "divergence: not on a monotone forest, whose k is held");
     destroyRngs(rngs);
   }
@@ -752,7 +764,7 @@ void testDivergence() {
       data, data.y.data(), ResponseFamily::gaussian, empty, rngs, 174);
     Results none;
     sampler->run(0, 2, none);
-    check(sampler->kDivergence().chains.empty(),
+    check(reportsChains(*sampler, {}),
           "divergence: not on a forest of no trees");
     destroyRngs(rngs);
   }

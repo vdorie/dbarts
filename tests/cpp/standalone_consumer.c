@@ -96,6 +96,13 @@ int main(void) {
 
   useSampler("gaussian", &data, &spec);
 
+  /* the sd of the fit under an inverse chi prior */
+  spec.namedSd = 1.5;
+  spec.kIsDrawn = 1;
+  useSampler("drawnSd", &data, &spec);
+  spec.namedSd = 0.0;
+  spec.kIsDrawn = 0;
+
   spec.family = DBARTS_FAMILY_STUDENT;
   useSampler("student", &data, &spec);
 

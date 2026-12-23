@@ -207,13 +207,13 @@ bool attachKDivergence(SEXP target, BartcoreHolder& holder) {
   SET_STRING_ELT(names, 1, Rf_mkChar("n.chains"));
   SET_STRING_ELT(names, 2, Rf_mkChar("df"));
   SEXP chains = PROTECT(
-    Rf_allocVector(INTSXP, static_cast<R_xlen_t>(report.chains.size())));
+    Rf_allocVector(INTSXP, static_cast<R_xlen_t>(report.numChains)));
   SET_VECTOR_ELT(info, 0, chains);
-  for (std::size_t i = 0; i < report.chains.size(); ++i)
-    INTEGER(chains)[i] = static_cast<int>(report.chains[i] + 1);
-  SET_VECTOR_ELT(
-    info, 1,
-    Rf_ScalarInteger(static_cast<int>(holder.sampler->shape().numChains)));
+  const std::size_t numChains = holder.sampler->shape().numChains;
+  for (std::size_t c = report.firstChain, i = 0; c < numChains; ++c)
+    if (holder.sampler->kDiverged(c))
+      INTEGER(chains)[i++] = static_cast<int>(c + 1);
+  SET_VECTOR_ELT(info, 1, Rf_ScalarInteger(static_cast<int>(numChains)));
   SET_VECTOR_ELT(info, 2, Rf_ScalarReal(report.degreesOfFreedom));
   Rf_setAttrib(target, Rf_install("k.diverged"), info);
   UNPROTECT(3);

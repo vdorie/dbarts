@@ -11,4 +11,9 @@ struct dbarts_sampler_t;
 void readReleasedForests(struct dbarts_sampler_t* sampler, size_t numTrees,
                          size_t numTreatmentTrees);
 
+/* Runs a sampler that keeps its trees and predicts from it as a program built
+ * against the shipped header does, and exits with a message where a library
+ * whose structs are larger reads or writes past the ones it is handed. */
+void useReleasedStructs(struct dbarts_sampler_t* sampler);
+
 #endif

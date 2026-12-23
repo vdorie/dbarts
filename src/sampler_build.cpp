@@ -26,11 +26,6 @@ const char* const storageSingleUnsupportedMessage =
   "storage = \"single\" is currently supported only for gaussian models "
   "with constant leaves";
 
-const char* const categoricalTrainingMessage =
-  "categorical predictors must hold integer category codes in [0, 65535)";
-const char* const orderedFactorTrainingMessage =
-  "ordered factor predictors must hold integer level codes in [0, 65534)";
-
 /// Calls \p visit on every value column \p j's storage holds, which of a sparse
 /// column is its stored ones alone.
 template <typename Visit>
@@ -102,9 +97,13 @@ void validateCategoricalPredictors(const PredictorViews& views,
     refuseLevelCountPastCeiling(kind, declared);
     double bound = declared > 0.0
       ? declared : static_cast<double>(bartcore::maxLevelsForKind(kind));
+    const std::string message =
+      std::string(categorical
+                    ? "categorical predictors must hold integer category codes"
+                    : "ordered factor predictors must hold integer level codes")
+      + " in [0, " + std::to_string(static_cast<unsigned long>(bound)) + ")";
     refuseColumnCodes(views.x, j, bound, /*readsReference=*/false,
-                      categorical ? categoricalTrainingMessage
-                                  : orderedFactorTrainingMessage);
+                      message.c_str());
     // the absent rows' code is in no value the store reads a count from
     if (categorical && views.x.sourceOf(j) < 0 &&
         !(static_cast<double>(views.x.referenceCodeOf(j)) < declared))
@@ -289,56 +288,6 @@ double defaultLeafScale(bartcore::ResponseKind kind) {
 
 } // namespace
 
-size_t readStructSize(const void* given, size_t firstSize, const char* name,
-                      const char* type, const char* initializer,
-                      const char* caller) {
-  if (given == nullptr)
-    refuse(DBARTS_INVALID_ARGUMENT, "%s: %s is NULL", caller, name);
-  size_t givenSize;
-  std::memcpy(&givenSize, given, sizeof givenSize);
-  if (givenSize == 0)
-    refuse(DBARTS_INVALID_ARGUMENT,
-           "%s: %s.structSize is 0 - set it to sizeof(%s) (e.g. %s s = %s, or "
-           "%s_init(&s, sizeof s))", caller, name, type, type, initializer,
-           type);
-  if (givenSize < firstSize)
-    refuse(DBARTS_INVALID_ARGUMENT,
-           "%s: structSize %lu is smaller than any %s", caller,
-           static_cast<unsigned long>(givenSize), type);
-  return givenSize;
-}
-
-void readSizedStruct(void* known, size_t knownSize, size_t firstSize,
-                     const void* given, const char* name, const char* type,
-                     const char* initializer, const char* caller) {
-  const size_t givenSize =
-    readStructSize(given, firstSize, name, type, initializer, caller);
-  const unsigned char* bytes = static_cast<const unsigned char*>(given);
-  for (size_t i = knownSize; i < givenSize; ++i)
-    if (bytes[i] != 0)
-      refuse(DBARTS_UNSUPPORTED,
-             "%s: %s is larger than this build knows and byte %lu past its end "
-             "is not zero", caller, name,
-             static_cast<unsigned long>(i - knownSize));
-  std::memset(known, 0, knownSize);
-  std::memcpy(known, given, std::min(givenSize, knownSize));
-  std::memcpy(known, &knownSize, sizeof knownSize);
-}
-
-void initializeSizedStruct(void* given, size_t givenSize, const void* initial,
-                           size_t knownSize, size_t firstSize,
-                           const char* name, const char* type,
-                           const char* caller) {
-  if (given == nullptr)
-    refuse(DBARTS_INVALID_ARGUMENT, "%s: %s is NULL", caller, name);
-  if (givenSize < firstSize)
-    refuse(DBARTS_INVALID_ARGUMENT, "%s: structSize %lu is smaller than any %s",
-           caller, static_cast<unsigned long>(givenSize), type);
-  std::memset(given, 0, givenSize);
-  std::memcpy(given, initial, std::min(givenSize, knownSize));
-  std::memcpy(given, &givenSize, sizeof givenSize);
-}
-
 void validateWeightedResponse(bartcore::ResponseKind kind,
                               size_t numCategories, const double* y,
                               const double* trials, const double* weights,
@@ -384,8 +333,7 @@ void SamplerBuild::prepare(const dbarts_sampler_spec* spec,
                            const char* caller) {
   caller_ = caller;
   extension_ = extension;
-  readSizedStruct(&spec_, sizeof spec_, firstSpecSize, spec, "spec",
-                  "dbarts_sampler_spec", "DBARTS_SAMPLER_SPEC_INIT", caller);
+  readSizedStruct(&spec_, specStruct, spec, "spec", caller);
   readFamily();
   if (extension_.store == nullptr) {
     readPredictorViews(views_, spec_, caller_);
@@ -514,6 +462,10 @@ void SamplerBuild::readResponse() {
       refuse(DBARTS_INVALID_ARGUMENT, "%s: the response must be finite",
              caller_);
   refuseNonFinite(spec_.offset, numObservations_, caller_, "offset");
+  require(spec_.testOffset == nullptr || numTestRows_ > 0,
+          "testOffset is given and xTest has no rows");
+  if (extension_.takesInfiniteTestOffset == 0)
+    refuseNonFinite(spec_.testOffset, numTestRows_, caller_, "testOffset");
 }
 
 void SamplerBuild::require(bool holds, const char* message) const {
@@ -577,9 +529,9 @@ void SamplerBuild::refuseBadPriors() const {
   if (spec_.useDart != 0)
     require(isPositiveFinite(spec_.dartA) && isPositiveFinite(spec_.dartB) &&
               isPositiveFinite(spec_.dartAlpha) &&
-              std::isfinite(spec_.dartRho),
-            "dartA, dartB and dartAlpha must be finite and positive, and "
-            "dartRho finite");
+              (spec_.dartRho == 0.0 || isPositiveFinite(spec_.dartRho)),
+            "dartA, dartB, dartRho and dartAlpha must be finite and positive, "
+            "but for a dartRho of 0, which stands for the number of columns");
   // a forest of two or more trees gives each a prior chosen so that their
   // product has the residual prior's mean of sigma^2, which is finite only
   // above df 2
@@ -594,6 +546,8 @@ void SamplerBuild::refuseBadRun() const {
   require(spec_.numChains >= 1, "numChains must be at least 1");
   require(spec_.numThreads >= 1, "numThreads must be at least 1");
   require(spec_.numThin >= 1, "numThin must be at least 1");
+  require(spec_.keepTrees == 0 || spec_.numSamplesToStore >= 1,
+          "keepTrees needs a numSamplesToStore of at least 1");
   require(spec_.printEvery >= 1, "printEvery must be at least 1");
   require(spec_.hasSeed != 0 || spec_.chainSeeds != nullptr,
           "no seed: set spec.hasSeed and spec.seed, or spec.chainSeeds");

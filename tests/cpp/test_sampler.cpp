@@ -2614,8 +2614,8 @@ static void testPredictFanOutRethrowsWorkerFailure() {
     ~Sentry() { *destroyed = true; }
   };
 
-  size_t savedCutoff = predictPartition.cutoffOverride;
-  predictPartition.cutoffOverride = 1; // force the threaded arm at this size
+  size_t savedCutoff = predictPartition().cutoffOverride;
+  predictPartition().cutoffOverride = 1; // force the threaded arm at this size
 
   bool threw = false, unwound = false;
   std::string message;
@@ -2637,7 +2637,7 @@ static void testPredictFanOutRethrowsWorkerFailure() {
   check(unwound, "the frames between the failure and the catch unwound");
 
   // and the inline arm propagates the body's own exception unchanged
-  predictPartition.cutoffOverride = 0;
+  predictPartition().cutoffOverride = 0;
   bool inlineThrew = false;
   std::string inlineMessage;
   try {
@@ -2648,7 +2648,7 @@ static void testPredictFanOutRethrowsWorkerFailure() {
     inlineThrew = true;
     inlineMessage = error.what();
   }
-  predictPartition.cutoffOverride = savedCutoff;
+  predictPartition().cutoffOverride = savedCutoff;
   check(inlineThrew && inlineMessage == "inline refused",
         "a one-worker replay lets the body's own exception out");
 
@@ -2685,15 +2685,15 @@ static void testPredictThreadPartition() {
   Results results;
   sampler.run(30, numSamples, results);
 
-  size_t savedCutoff = predictPartition.cutoffOverride;
-  predictPartition.cutoffOverride = 1;
+  size_t savedCutoff = predictPartition().cutoffOverride;
+  predictPartition().cutoffOverride = 1;
 
   const double sentinel = -9876.5;
   std::vector<double> serial(nTest * numSlabs, sentinel);
   sampler.predict(xTest.data(), nTest, 1, serial.data());
   bool serialWritten = true;
   for (double value : serial) serialWritten &= value != sentinel;
-  check(serialWritten && predictPartition.numWorkers == 1,
+  check(serialWritten && predictPartition().numWorkers == 1,
         "a one-worker replay writes every slab");
 
   // 3 and 7 divide neither the slab count nor each other, so an
@@ -2708,13 +2708,13 @@ static void testPredictThreadPartition() {
     for (double value : threaded) written &= value != sentinel;
 
     size_t expectedWorkers = requested < numSlabs ? requested : numSlabs;
-    resolvedRight &= predictPartition.resolvedThreads == requested;
-    resolvedRight &= predictPartition.numWorkers == expectedWorkers;
+    resolvedRight &= predictPartition().resolvedThreads == requested;
+    resolvedRight &= predictPartition().numWorkers == expectedWorkers;
 
     // the map must be a contiguous block partition covering every slab: non-
     // decreasing, starting at worker 0, ending at the last worker, with block
     // sizes differing by at most one
-    const std::vector<size_t>& map = predictPartition.workerForSlab;
+    const std::vector<size_t>& map = predictPartition().workerForSlab;
     mapRight &= map.size() == numSlabs;
     if (map.size() != numSlabs) continue;
     std::vector<size_t> owned(expectedWorkers, 0);
@@ -2740,7 +2740,7 @@ static void testPredictThreadPartition() {
   sampler.setNumThreads(5);
   std::vector<double> viaSampler(nTest * numSlabs, sentinel);
   sampler.predict(xTest.data(), nTest, 0, viaSampler.data());
-  check(predictPartition.resolvedThreads == 5 && viaSampler == serial,
+  check(predictPartition().resolvedThreads == 5 && viaSampler == serial,
         "a zero argument takes the sampler's own count");
 
   // a sampler whose own count was stored as 0 must still write its output:
@@ -2748,18 +2748,18 @@ static void testPredictThreadPartition() {
   sampler.setNumThreads(0);
   std::vector<double> viaZero(nTest * numSlabs, sentinel);
   sampler.predict(xTest.data(), nTest, 0, viaZero.data());
-  check(predictPartition.resolvedThreads == 1 &&
-          predictPartition.numWorkers == 1 && viaZero == serial,
+  check(predictPartition().resolvedThreads == 1 &&
+          predictPartition().numWorkers == 1 && viaZero == serial,
         "a sampler count of zero floors to one worker, not to none");
 
   // with the derived cutoff back in force this fixture is far below it, so
   // the replay stays inline however many threads are asked for
-  predictPartition.cutoffOverride = savedCutoff;
+  predictPartition().cutoffOverride = savedCutoff;
   sampler.setNumThreads(1);
   std::vector<double> belowCutoff(nTest * numSlabs, sentinel);
   sampler.predict(xTest.data(), nTest, 8, belowCutoff.data());
-  check(predictPartition.resolvedThreads == 8 &&
-          predictPartition.numWorkers == 1 && belowCutoff == serial,
+  check(predictPartition().resolvedThreads == 8 &&
+          predictPartition().numWorkers == 1 && belowCutoff == serial,
         "a replay below the traversal cutoff runs inline");
 
   for (size_t c = numChains; c > 0; --c) ext_rng_destroy(rngs[c - 1]);

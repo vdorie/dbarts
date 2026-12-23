@@ -695,64 +695,18 @@ SEXP capi_run_plain(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr) {
                        (size_t) Rf_asInteger(numSamplesExpr), NULL)));
 }
 
-/* the write-guard canary: simulate an OLD, smaller caller by pinning
- * structSize to the offset of `test`, so only sigma and train are present-by-
- * size. Every field past that boundary is set to a poisoned pointer; the
- * gaussian sampler would produce varcount (and test), so a guard that wrote
- * through those slots by size-blindly trusting the pointers would dereference
- * the poison and crash. Returns TRUE iff the run completed (guard skipped the
- * out-of-bounds fields) with sigma still filled. */
-SEXP capi_run_guard(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr) {
+/* one draw into a results struct that says it is structSize bytes: 0 where a
+ * caller forgot to set it, or a size no release's struct had. Either must fail,
+ * which reaches R as an error, rather than pass over the buffer the caller goes
+ * on to read. */
+SEXP capi_run_sized(SEXP ptrExpr, SEXP structSizeExpr) {
   dbarts_sampler* sampler = samplerFromExpr(ptrExpr);
-  size_t numBurnIn = (size_t) Rf_asInteger(numBurnInExpr);
-  size_t numSamples = (size_t) Rf_asInteger(numSamplesExpr);
-  dbarts_sampler_info info = infoOf(sampler);
-  size_t n = info.numObservations;
-  size_t chains = info.numChains;
-
-  double* sigma = (double*) R_alloc(numSamples * chains, sizeof(double));
-  double* train = (double*) R_alloc(n * numSamples * chains, sizeof(double));
-  double* poison = (double*) (uintptr_t) 0x1;
-
-  dbarts_results results = {0};
-  results.structSize = offsetof(dbarts_results, test);
-  results.sigma = sigma;
-  results.train = train;
-  results.test = poison;
-  results.varcount = (uint32_t*) poison;
-  results.k = poison;
-  results.varprobs = poison;
-
-  DBARTS_R_CHECK(dbarts_sampler_run(sampler, numBurnIn, numSamples, &results));
-
-  int ok = 1;
-  for (size_t i = 0; i < numSamples * chains; ++i)
-    if (!(sigma[i] > 0.0) || sigma[i] != sigma[i]) ok = 0;
-  return Rf_ScalarLogical(ok);
-}
-
-/* the zero-structSize guard: a caller that value-inits dbarts_results but
- * forgets to set structSize (rather than using DBARTS_RESULTS_INIT) must be
- * rejected outright - never silently handed an all-skip no-op with an
- * uninitialized buffer. The run fails, which reaches R as an error; reaching
- * the return would mean the guard failed to fire. */
-SEXP capi_run_zero_structsize(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr) {
-  dbarts_sampler* sampler = samplerFromExpr(ptrExpr);
-  size_t numBurnIn = (size_t) Rf_asInteger(numBurnInExpr);
-  size_t numSamples = (size_t) Rf_asInteger(numSamplesExpr);
-  dbarts_sampler_info info = infoOf(sampler);
-  size_t n = info.numObservations;
-  size_t chains = info.numChains;
-
-  double* sigma = (double*) R_alloc(numSamples * chains, sizeof(double));
-  double* train = (double*) R_alloc(n * numSamples * chains, sizeof(double));
-
-  dbarts_results results = {0}; /* structSize deliberately left 0 */
-  results.sigma = sigma;
-  results.train = train;
-
-  DBARTS_R_CHECK(dbarts_sampler_run(sampler, numBurnIn, numSamples, &results));
-  return Rf_ScalarLogical(1); /* unreachable: the guard must have errored */
+  dbarts_results results = DBARTS_RESULTS_INIT;
+  results.structSize = (size_t) Rf_asInteger(structSizeExpr);
+  results.sigma =
+    (double*) R_alloc(infoOf(sampler).numChains, sizeof(double));
+  DBARTS_R_CHECK(dbarts_sampler_run(sampler, 0, 1, &results));
+  return R_NilValue;
 }
 
 /* runs with the logLikelihood channel set alongside sigma and train, and
@@ -902,11 +856,9 @@ SEXP capi_get_latents(SEXP ptrExpr) {
   return status == DBARTS_OK ? result : R_NilValue;
 }
 
-/* the shape channel a count host reads, both spellings. The recorded slot
- * is NA-poisoned before the run, so a library that never fills it reads back as
- * NA rather than as a plausible number, and the second run pins structSize
- * below the appended field over a poisoned pointer: a size-blind write would
- * dereference it on the one family that HAS a shape to write. */
+/* the shape channel of a count response. The recorded slot is NA-poisoned
+ * before the run, so a library that never fills it reads back as NA rather than
+ * as a plausible number. */
 SEXP capi_run_shape(SEXP ptrExpr, SEXP numBurnInExpr,
                     SEXP numSamplesExpr) {
   dbarts_sampler* sampler = samplerFromExpr(ptrExpr);
@@ -918,38 +870,16 @@ SEXP capi_run_shape(SEXP ptrExpr, SEXP numBurnInExpr,
   for (size_t i = 0; i < length; ++i) REAL(recorded)[i] = NA_REAL;
   double* sigma = (double*) R_alloc(length, sizeof(double));
 
-  dbarts_results older = DBARTS_RESULTS_INIT;
-  older.structSize = offsetof(dbarts_results, shape);
-  older.sigma = sigma;
-  older.shape = (double*) (uintptr_t) 0x1;
-  DBARTS_R_CHECK(dbarts_sampler_run(sampler, numBurnIn, numSamples, &older));
-
-  /* second, so the state the getter reads afterwards is this run's last draw */
   dbarts_results results = DBARTS_RESULTS_INIT;
   results.sigma = sigma;
   results.shape = REAL(recorded);
-  DBARTS_R_CHECK(dbarts_sampler_run(sampler, 0, numSamples, &results));
-
-  SEXP result = PROTECT(Rf_allocVector(VECSXP, 3));
-  SET_VECTOR_ELT(result, 0, recorded);
-  SET_VECTOR_ELT(
-    result, 1, Rf_ScalarLogical(DBARTS_RESULTS_HAS(&results, shape)));
-  SET_VECTOR_ELT(result, 2, Rf_ScalarLogical(1));
-  SEXP namesExpr = PROTECT(Rf_allocVector(STRSXP, 3));
-  SET_STRING_ELT(namesExpr, 0, Rf_mkChar("recorded"));
-  SET_STRING_ELT(namesExpr, 1, Rf_mkChar("present"));
-  SET_STRING_ELT(namesExpr, 2, Rf_mkChar("guarded"));
-  Rf_setAttrib(result, R_NamesSymbol, namesExpr);
-  UNPROTECT(3);
-  return result;
+  DBARTS_R_CHECK(dbarts_sampler_run(sampler, numBurnIn, numSamples, &results));
+  UNPROTECT(1);
+  return recorded;
 }
 
-/* the Student-t df channel a robust host reads: the results slot appended to
- * dbarts_results after the shape one. Same discipline as the shape
- * shim above - the recorded slot is NA-poisoned before the run, so an error
- * distribution that never fills it reads back as NA rather than as a plausible
- * number, and the first run pins structSize below the appended field over a
- * poisoned pointer, which a size-blind write would dereference. */
+/* the Student-t df channel, as the shape one above: an error distribution that
+ * never fills the slot reads back as NA. */
 SEXP capi_run_residual_df(SEXP ptrExpr, SEXP numBurnInExpr,
                           SEXP numSamplesExpr) {
   dbarts_sampler* sampler = samplerFromExpr(ptrExpr);
@@ -961,29 +891,12 @@ SEXP capi_run_residual_df(SEXP ptrExpr, SEXP numBurnInExpr,
   for (size_t i = 0; i < length; ++i) REAL(recorded)[i] = NA_REAL;
   double* sigma = (double*) R_alloc(length, sizeof(double));
 
-  dbarts_results older = DBARTS_RESULTS_INIT;
-  older.structSize = offsetof(dbarts_results, residualDf);
-  older.sigma = sigma;
-  older.residualDf = (double*) (uintptr_t) 0x1;
-  DBARTS_R_CHECK(dbarts_sampler_run(sampler, numBurnIn, numSamples, &older));
-
   dbarts_results results = DBARTS_RESULTS_INIT;
   results.sigma = sigma;
   results.residualDf = REAL(recorded);
-  DBARTS_R_CHECK(dbarts_sampler_run(sampler, 0, numSamples, &results));
-
-  SEXP result = PROTECT(Rf_allocVector(VECSXP, 3));
-  SET_VECTOR_ELT(result, 0, recorded);
-  SET_VECTOR_ELT(
-    result, 1, Rf_ScalarLogical(DBARTS_RESULTS_HAS(&results, residualDf)));
-  SET_VECTOR_ELT(result, 2, Rf_ScalarLogical(1));
-  SEXP namesExpr = PROTECT(Rf_allocVector(STRSXP, 3));
-  SET_STRING_ELT(namesExpr, 0, Rf_mkChar("recorded"));
-  SET_STRING_ELT(namesExpr, 1, Rf_mkChar("present"));
-  SET_STRING_ELT(namesExpr, 2, Rf_mkChar("guarded"));
-  Rf_setAttrib(result, R_NamesSymbol, namesExpr);
-  UNPROTECT(3);
-  return result;
+  DBARTS_R_CHECK(dbarts_sampler_run(sampler, numBurnIn, numSamples, &results));
+  UNPROTECT(1);
+  return recorded;
 }
 
 /* the dense spelling every wrapper below hands the entries: the header's own
@@ -1012,36 +925,6 @@ SEXP capi_predict_source(SEXP ptrExpr, SEXP specExpr) {
   int status = settled(
     dbarts_sampler_predict(sampler, isGiven ? &source : NULL, NULL, 0,
                            REAL(result)));
-  UNPROTECT(1);
-  return status == DBARTS_OK ? result : R_NilValue;
-}
-
-/* the input-side write guard, inverted for a READ: an old, smaller caller
- * pins structSize below columnTypes and poisons every field past that
- * boundary, so an entry that read a member it was not handed would fault on
- * the unmapped page. Returns the fits, which must equal the dense answer. */
-SEXP capi_predict_truncated(SEXP ptrExpr, SEXP xTestExpr) {
-  dbarts_sampler* sampler = samplerFromExpr(ptrExpr);
-  SEXP dims = Rf_getAttrib(xTestExpr, R_DimSymbol);
-  void* poison = (void*) (uintptr_t) 0x1;
-
-  dbarts_predictor_source source;
-  memset(&source, 0, sizeof(source));
-  source.structSize = offsetof(dbarts_predictor_source, columnTypes);
-  source.numRows = (size_t) INTEGER(dims)[0];
-  source.numColumns = (size_t) INTEGER(dims)[1];
-  source.denseValues = REAL(xTestExpr);
-  source.columnTypes = (const int32_t*) poison;
-  source.categoryCounts = (const uint32_t*) poison;
-  source.referenceCodes = (const int32_t*) poison;
-
-  size_t saved = infoOf(sampler).numSavedSamples;
-  size_t numSamples = saved > 0 ? saved : 1;
-  size_t length =
-    source.numRows * numSamples * infoOf(sampler).numChains;
-  SEXP result = PROTECT(Rf_allocVector(REALSXP, (R_xlen_t) length));
-  int status = settled(
-    dbarts_sampler_predict(sampler, &source, NULL, 0, REAL(result)));
   UNPROTECT(1);
   return status == DBARTS_OK ? result : R_NilValue;
 }

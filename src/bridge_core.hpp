@@ -531,24 +531,30 @@ using BartcoreHolder = ::dbarts_sampler_t;
 [[noreturn]] void refuseCallbackFailure(BartcoreHolder& holder,
                                         const bartcore::CallbackStop& stop);
 
+// The warnings a finished run leaves are read outside the entry's guard, one
+// at a time, each marked given just before it is: R may turn one into an error,
+// and those after it are then still due at the next run. So nothing here
+// throws, and what is written owns nothing.
+
 /// Whether the flat run is to warn of slow leaf-order counts, which it does
 /// once per holder and marks done here; the counts are written to \p tally.
 bool slowCountWarningDue(BartcoreHolder& holder,
-                         bartcore::SlowCountTally& tally);
+                         bartcore::SlowCountTally& tally) noexcept;
 
 /// Whether a run is to report chains whose k grew without bound, which it does
 /// once per holder under the k priors in force and marks done here; they are
 /// written to \p report.
 bool kDivergenceWarningDue(BartcoreHolder& holder,
-                           bartcore::KDivergenceReport& report);
+                           bartcore::KDivergenceReport& report) noexcept;
 
 /// Whether the flat run is to warn of close calls, which it does once per
 /// holder and marks done here; the sampler's since it started, every chain's,
 /// are written to \p closeCalls.
-bool closeCallWarningDue(BartcoreHolder& holder, std::uint64_t& closeCalls);
+bool closeCallWarningDue(BartcoreHolder& holder,
+                         std::uint64_t& closeCalls) noexcept;
 
 /// The close calls of every chain of \p sampler since it started, summed.
-std::uint64_t totalCloseCalls(const bartcore::SamplerBase& sampler);
+std::uint64_t totalCloseCalls(const bartcore::SamplerBase& sampler) noexcept;
 
 /// Copies \p count values into \p owned and returns the pointer the engine
 /// borrows, resizing only where the buffer is not already that wide: a creation
@@ -898,9 +904,63 @@ struct PredictorDescription {
   const std::int32_t* referenceCodes = nullptr;
 };
 
-/// What a caller's struct says of its predictors, each member read only where
-/// its structSize covers it; the CSC triple's structure is trusted. Errors on a
-/// null source and on a structSize of 0.
+/// A struct of dbarts.h that its structSize leads, so that a caller compiled
+/// against another release's header says how much of it there is.
+struct SizedStruct {
+  const char* type;        ///< its name in C
+  const char* initializer; ///< the macro that fills one
+  bool hasInitEntry;       ///< whether the entry named type_init does too
+  std::size_t knownSize;   ///< its size in this build
+  std::size_t firstSize;   ///< its size at its first release
+};
+
+#define DBARTS_SIZED_STRUCT(type, initializer, hasInitEntry, lastField) \
+  { #type, #initializer, hasInitEntry, sizeof(type), \
+    offsetof(type, lastField) + sizeof(type::lastField) }
+inline constexpr SizedStruct specStruct =
+  DBARTS_SIZED_STRUCT(dbarts_sampler_spec, DBARTS_SAMPLER_SPEC_INIT, true,
+                      sparseDensityThreshold);
+inline constexpr SizedStruct sourceStruct =
+  DBARTS_SIZED_STRUCT(dbarts_predictor_source, DBARTS_PREDICTOR_SOURCE_INIT,
+                      false, denseChannels);
+inline constexpr SizedStruct resultsStruct =
+  DBARTS_SIZED_STRUCT(dbarts_results, DBARTS_RESULTS_INIT, false, residualDf);
+inline constexpr SizedStruct infoStruct =
+  DBARTS_SIZED_STRUCT(dbarts_sampler_info, DBARTS_SAMPLER_INFO_INIT, true,
+                      usesStudentResidual);
+#undef DBARTS_SIZED_STRUCT
+
+/// The structSize of the caller's \p type at \p given. Errors on a null
+/// \p given, on a size of 0, naming what sets it, and on one below the first
+/// release's. \p name is the caller's word for the struct; \p caller labels
+/// the errors.
+std::size_t readStructSize(const SizedStruct& type, const void* given,
+                           const char* name, const char* caller);
+
+/// Copies the caller's \p type at \p given into \p known, a \p type of this
+/// build's size: every field past the caller's size is zero, every byte past
+/// this build's is left unread, and the size returned is the caller's. Errors
+/// as readStructSize does.
+std::size_t readKnownFields(void* known, const SizedStruct& type,
+                            const void* given, const char* name,
+                            const char* caller);
+
+/// readKnownFields of a struct whose every field asks for something: errors
+/// also where a byte past this build's size is not zero, naming the first.
+void readSizedStruct(void* known, const SizedStruct& type, const void* given,
+                     const char* name, const char* caller);
+
+/// Writes a caller's \p type afresh, for the entry \p caller that stands in for
+/// its initializer: \p initial, one of this build's size, cut or followed by
+/// zeros to \p givenSize, the caller's size of it, which becomes its
+/// structSize. Errors, writing nothing, on a null \p given and on a size below
+/// the first release's, 0 included.
+void initializeSizedStruct(void* given, std::size_t givenSize,
+                           const SizedStruct& type, const void* initial,
+                           const char* name, const char* caller);
+
+/// What a caller's struct says of its predictors, by readSizedStruct's rule;
+/// the CSC triple's structure is trusted.
 PredictorDescription describeSource(const dbarts_predictor_source* source,
                                     const char* caller);
 

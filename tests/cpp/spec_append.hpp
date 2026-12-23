@@ -22,10 +22,8 @@ struct AppendedForests {
 
   explicit AppendedForests(const dbarts_sampler_spec* given) {
     dbarts_sampler_spec spec;
-    bartcore_bridge::readSizedStruct(
-      &spec, sizeof spec, bartcore_bridge::firstSpecSize, given, "spec",
-      "dbarts_sampler_spec", "DBARTS_SAMPLER_SPEC_INIT",
-      "dbarts_sampler_create");
+    bartcore_bridge::readSizedStruct(&spec, bartcore_bridge::specStruct, given,
+                                     "spec", "dbarts_sampler_create");
     if (spec.numForests == 0) return;
     if (spec.forestStride == 0)
       bartcore_bridge::refuse(DBARTS_INVALID_ARGUMENT,

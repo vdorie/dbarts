@@ -1,7 +1,8 @@
 #include "bridge_core.hpp"
 
-#include <algorithm> // max
-#include <cstring>   // memcpy
+#include <algorithm>   // max, min
+#include <cstring>     // memcpy
+#include <type_traits> // is_trivially_destructible_v
 
 using std::size_t;
 
@@ -20,30 +21,34 @@ void refuseCallbackFailure(BartcoreHolder& holder,
   const bool fromHook =
     stop.source == bartcore::CallbackStop::Source::sweepHook;
   const char* const name = fromHook ? "sweep hook" : "draw callback";
-  const std::size_t chain = stop.chainIndex + 1;
+  const unsigned long chain = static_cast<unsigned long>(stop.chainIndex + 1);
   const std::exception_ptr thrown =
     fromHook ? holder.sweepHook.guard.thrown(stop.chainIndex)
              : holder.drawHook.guard.thrown(stop.chainIndex);
   holder.sweepHook.guard.release();
   holder.drawHook.guard.release();
   if (thrown == nullptr)
-    refuse(DBARTS_CALLBACK_FAILED, "the %s for chain %zu returned %d", name,
+    refuse(DBARTS_CALLBACK_FAILED, "the %s for chain %lu returned %d", name,
            chain, stop.value);
   try {
     std::rethrow_exception(thrown);
   } catch (const std::exception& error) {
-    refuse(DBARTS_CALLBACK_FAILED, "the %s for chain %zu threw: %s", name,
+    refuse(DBARTS_CALLBACK_FAILED, "the %s for chain %lu threw: %s", name,
            chain, error.what());
   } catch (...) {
     refuse(DBARTS_CALLBACK_FAILED,
-           "the %s for chain %zu threw: an exception not derived from "
+           "the %s for chain %lu threw: an exception not derived from "
            "std::exception",
            name, chain);
   }
 }
 
+static_assert(std::is_trivially_destructible_v<bartcore::SlowCountTally> &&
+                std::is_trivially_destructible_v<bartcore::KDivergenceReport>,
+              "a jump out of R's warning passes over these");
+
 bool slowCountWarningDue(BartcoreHolder& holder,
-                         bartcore::SlowCountTally& tally) {
+                         bartcore::SlowCountTally& tally) noexcept {
   if (holder.slowCountWarned) return false;
   tally = holder.sampler->slowCountTally();
   holder.slowCountWarned = tally.slowCounts > 0;
@@ -51,9 +56,9 @@ bool slowCountWarningDue(BartcoreHolder& holder,
 }
 
 bool kDivergenceWarningDue(BartcoreHolder& holder,
-                           bartcore::KDivergenceReport& report) {
+                           bartcore::KDivergenceReport& report) noexcept {
   report = holder.sampler->kDivergence();
-  if (report.chains.empty() ||
+  if (report.numChains == 0 ||
       (holder.kDivergenceWarned &&
        holder.kDivergenceRevision == report.priorRevision))
     return false;
@@ -62,14 +67,15 @@ bool kDivergenceWarningDue(BartcoreHolder& holder,
   return true;
 }
 
-bool closeCallWarningDue(BartcoreHolder& holder, std::uint64_t& closeCalls) {
+bool closeCallWarningDue(BartcoreHolder& holder,
+                         std::uint64_t& closeCalls) noexcept {
   if (holder.closeCallsWarned) return false;
   closeCalls = totalCloseCalls(*holder.sampler);
   holder.closeCallsWarned = closeCalls > 0;
   return holder.closeCallsWarned;
 }
 
-std::uint64_t totalCloseCalls(const bartcore::SamplerBase& sampler) {
+std::uint64_t totalCloseCalls(const bartcore::SamplerBase& sampler) noexcept {
   std::uint64_t total = 0;
   for (size_t c = 0; c < sampler.shape().numChains; ++c)
     total += sampler.latentStepCounts(c).closeCalls;
@@ -606,52 +612,96 @@ void refuseCscReferenceAgainstStore(const bartcore::ColumnKind* storeTypes,
   }
 }
 
-// Present-by-size read of a caller-filled struct's member: the input-side twin
-// of the dbarts_results write guard, so a caller compiled against an older
-// (smaller) layout is never READ past its own buffer either. Every optional
-// member of dbarts_predictor_source below arrives through it.
-#define SOURCE_PTR(source, field) \
-  (DBARTS_HAS_FIELD(dbarts_predictor_source, (source), field) \
-     ? (source)->field : NULL)
-#define SOURCE_NUM(source, field) \
-  (DBARTS_HAS_FIELD(dbarts_predictor_source, (source), field) \
-     ? (source)->field : 0)
+namespace {
 
-PredictorDescription describeSource(const dbarts_predictor_source* source,
-                                    const char* caller) {
-  if (source == NULL)
-    refuse(DBARTS_INVALID_ARGUMENT,
-           "%s: the predictor source cannot be NULL", caller);
-  // as dbarts_sampler_run's results do: a zero structSize means the caller
-  // forgot to set it, and reading every member as absent would silently make a
-  // null source of a populated one
-  if (source->structSize == 0)
-    refuse(DBARTS_INVALID_ARGUMENT,
-           "%s: source.structSize is 0 - set it to "
-           "sizeof(dbarts_predictor_source) (e.g. dbarts_predictor_source x "
-           "= DBARTS_PREDICTOR_SOURCE_INIT)", caller);
-
-  PredictorDescription description;
-  description.numRows = SOURCE_NUM(source, numRows);
-  description.numColumns = SOURCE_NUM(source, numColumns);
-  description.denseValues = SOURCE_PTR(source, denseValues);
-  description.numDenseColumns = description.numColumns;
-  description.denseCodes = SOURCE_PTR(source, denseCodes);
-  description.numDenseCodeColumns = SOURCE_NUM(source, numDenseCodeColumns);
-  description.denseChannels = SOURCE_PTR(source, denseChannels);
-  description.numCscColumns = SOURCE_NUM(source, numCscColumns);
-  description.cscColumnPointers = SOURCE_PTR(source, cscColumnPointers);
-  description.cscRowIndices = SOURCE_PTR(source, cscRowIndices);
-  description.cscValues = SOURCE_PTR(source, cscValues);
-  description.columnSources = SOURCE_PTR(source, columnSources);
-  description.columnTypes = SOURCE_PTR(source, columnTypes);
-  description.categoryCounts = SOURCE_PTR(source, categoryCounts);
-  description.referenceCodes = SOURCE_PTR(source, referenceCodes);
-  return description;
+/// Errors on a structSize below the first release's of \p type.
+void refuseSmallStruct(const SizedStruct& type, size_t givenSize,
+                       const char* caller) {
+  if (givenSize < type.firstSize)
+    refuse(DBARTS_INVALID_ARGUMENT, "%s: structSize %lu is smaller than any %s",
+           caller, static_cast<unsigned long>(givenSize), type.type);
 }
 
-#undef SOURCE_PTR
-#undef SOURCE_NUM
+} // namespace
+
+size_t readStructSize(const SizedStruct& type, const void* given,
+                      const char* name, const char* caller) {
+  if (given == nullptr)
+    refuse(DBARTS_INVALID_ARGUMENT, "%s: %s is NULL", caller, name);
+  size_t givenSize;
+  std::memcpy(&givenSize, given, sizeof givenSize);
+  // a size nobody set: reading every field as absent instead would make
+  // nothing, without a word, of a struct the caller filled
+  if (givenSize == 0) {
+    const std::string orEntry = type.hasInitEntry
+      ? std::string(", or ") + type.type + "_init(&s, sizeof s)" : "";
+    refuse(DBARTS_INVALID_ARGUMENT,
+           "%s: %s.structSize is 0 - set it to sizeof(%s) (e.g. %s s = %s%s)",
+           caller, name, type.type, type.type, type.initializer,
+           orEntry.c_str());
+  }
+  refuseSmallStruct(type, givenSize, caller);
+  return givenSize;
+}
+
+size_t readKnownFields(void* known, const SizedStruct& type, const void* given,
+                       const char* name, const char* caller) {
+  const size_t givenSize = readStructSize(type, given, name, caller);
+  std::memset(known, 0, type.knownSize);
+  std::memcpy(known, given, std::min(givenSize, type.knownSize));
+  std::memcpy(known, &type.knownSize, sizeof type.knownSize);
+  return givenSize;
+}
+
+void readSizedStruct(void* known, const SizedStruct& type, const void* given,
+                     const char* name, const char* caller) {
+  const size_t givenSize = readKnownFields(known, type, given, name, caller);
+  const unsigned char* bytes = static_cast<const unsigned char*>(given);
+  for (size_t i = type.knownSize; i < givenSize; ++i)
+    if (bytes[i] != 0)
+      refuse(DBARTS_UNSUPPORTED,
+             "%s: %s is larger than this build knows and byte %lu past its end "
+             "is not zero", caller, name,
+             static_cast<unsigned long>(i - type.knownSize));
+}
+
+void initializeSizedStruct(void* given, size_t givenSize,
+                           const SizedStruct& type, const void* initial,
+                           const char* name, const char* caller) {
+  if (given == nullptr)
+    refuse(DBARTS_INVALID_ARGUMENT, "%s: %s is NULL", caller, name);
+  refuseSmallStruct(type, givenSize, caller);
+  std::memset(given, 0, givenSize);
+  std::memcpy(given, initial, std::min(givenSize, type.knownSize));
+  std::memcpy(given, &givenSize, sizeof givenSize);
+}
+
+PredictorDescription describeSource(const dbarts_predictor_source* given,
+                                    const char* caller) {
+  if (given == NULL)
+    refuse(DBARTS_INVALID_ARGUMENT,
+           "%s: the predictor source cannot be NULL", caller);
+  dbarts_predictor_source source;
+  readSizedStruct(&source, sourceStruct, given, "source", caller);
+
+  PredictorDescription description;
+  description.numRows = source.numRows;
+  description.numColumns = source.numColumns;
+  description.denseValues = source.denseValues;
+  description.numDenseColumns = source.numColumns;
+  description.denseCodes = source.denseCodes;
+  description.numDenseCodeColumns = source.numDenseCodeColumns;
+  description.denseChannels = source.denseChannels;
+  description.numCscColumns = source.numCscColumns;
+  description.cscColumnPointers = source.cscColumnPointers;
+  description.cscRowIndices = source.cscRowIndices;
+  description.cscValues = source.cscValues;
+  description.columnSources = source.columnSources;
+  description.columnTypes = source.columnTypes;
+  description.categoryCounts = source.categoryCounts;
+  description.referenceCodes = source.referenceCodes;
+  return description;
+}
 
 // Every refusal here exists because the source declares its own shape: an
 // argument that does not describe itself is refused rather than read to the

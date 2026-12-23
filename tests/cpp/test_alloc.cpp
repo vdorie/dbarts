@@ -23,6 +23,8 @@ std::atomic<bool> allocationCounting{false};
 std::atomic<long> allocationCount{0};
 std::atomic<bool> allocationArmed{false};
 std::atomic<long> allocationCountdown{0};
+/// The blocks allocated and not yet given back.
+std::atomic<long> liveBlocks{0};
 
 /// Null where the armed countdown reaches this allocation.
 void* allocateOrFail(std::size_t size, std::size_t alignment) {
@@ -34,9 +36,16 @@ void* allocateOrFail(std::size_t size, std::size_t alignment) {
     return nullptr;
   }
   if (size == 0) size = 1;
-  if (alignment <= alignof(std::max_align_t)) return std::malloc(size);
   void* p = nullptr;
-  return posix_memalign(&p, alignment, size) == 0 ? p : nullptr;
+  if (alignment <= alignof(std::max_align_t)) p = std::malloc(size);
+  else if (posix_memalign(&p, alignment, size) != 0) p = nullptr;
+  if (p != nullptr) liveBlocks.fetch_add(1, std::memory_order_relaxed);
+  return p;
+}
+
+void giveBack(void* p) noexcept {
+  if (p != nullptr) liveBlocks.fetch_sub(1, std::memory_order_relaxed);
+  std::free(p);
 }
 
 void* allocateOrThrow(std::size_t size, std::size_t alignment) {
@@ -73,30 +82,24 @@ void* operator new[](std::size_t size, std::align_val_t alignment,
                      const std::nothrow_t&) noexcept {
   return allocateOrFail(size, static_cast<std::size_t>(alignment));
 }
-void operator delete(void* p) noexcept { std::free(p); }
-void operator delete[](void* p) noexcept { std::free(p); }
-void operator delete(void* p, std::size_t) noexcept { std::free(p); }
-void operator delete[](void* p, std::size_t) noexcept { std::free(p); }
-void operator delete(void* p, std::align_val_t) noexcept { std::free(p); }
-void operator delete[](void* p, std::align_val_t) noexcept { std::free(p); }
+void operator delete(void* p) noexcept { giveBack(p); }
+void operator delete[](void* p) noexcept { giveBack(p); }
+void operator delete(void* p, std::size_t) noexcept { giveBack(p); }
+void operator delete[](void* p, std::size_t) noexcept { giveBack(p); }
+void operator delete(void* p, std::align_val_t) noexcept { giveBack(p); }
+void operator delete[](void* p, std::align_val_t) noexcept { giveBack(p); }
 void operator delete(void* p, std::size_t, std::align_val_t) noexcept {
-  std::free(p);
+  giveBack(p);
 }
 void operator delete[](void* p, std::size_t, std::align_val_t) noexcept {
-  std::free(p);
+  giveBack(p);
 }
-void operator delete(void* p, const std::nothrow_t&) noexcept { std::free(p); }
-void operator delete[](void* p, const std::nothrow_t&) noexcept {
-  std::free(p);
-}
+void operator delete(void* p, const std::nothrow_t&) noexcept { giveBack(p); }
+void operator delete[](void* p, const std::nothrow_t&) noexcept { giveBack(p); }
 void operator delete(void* p, std::align_val_t,
-                     const std::nothrow_t&) noexcept {
-  std::free(p);
-}
+                     const std::nothrow_t&) noexcept { giveBack(p); }
 void operator delete[](void* p, std::align_val_t,
-                       const std::nothrow_t&) noexcept {
-  std::free(p);
-}
+                       const std::nothrow_t&) noexcept { giveBack(p); }
 
 namespace {
 
@@ -1253,14 +1256,14 @@ void runPredictArm(const HarnessData& data, SamplerOptions options) {
   Results none;
   sampler->run(0, 4, none);
   std::vector<double> out(HarnessData::n * 4);
-  const std::size_t savedCutoff = predictPartition.cutoffOverride;
-  predictPartition.cutoffOverride = 1;  // fan out at this size
+  const std::size_t savedCutoff = predictPartition().cutoffOverride;
+  predictPartition().cutoffOverride = 1;  // fan out at this size
   SamplerBase& base = *sampler;
   auto predict = [&]() {
     base.predict(data.x.data(), HarnessData::n, 2, out.data());
   };
   const long allocations = countAllocations(predict);
-  const bool fannedOut = predictPartition.numWorkers == 2;
+  const bool fannedOut = predictPartition().numWorkers == 2;
   long fromWorkers = 0, failed = 0;
   bool otherException = false;
   for (long k = 1; k <= allocations; ++k) {
@@ -1271,7 +1274,7 @@ void runPredictArm(const HarnessData& data, SamplerOptions options) {
       if (message == "prediction failed: std::bad_alloc") ++fromWorkers;
     }
   }
-  predictPartition.cutoffOverride = savedCutoff;
+  predictPartition().cutoffOverride = savedCutoff;
   if (fannedOut && fromWorkers > 0 && !otherException)
     printf("ok: allocation failure in a threaded prediction (%ld allocations, "
            "%ld failures, %ld in a worker)\n",
@@ -1601,6 +1604,215 @@ void runLevelShiftArm(const HarnessData& data, SamplerOptions options,
   for (ext_rng* rng : rngs) ext_rng_destroy(rng);
 }
 
+/// Calls \p entry with its first allocation failing, then its second, and on
+/// until it makes no more, each time after \p prepare. No exception may leave
+/// it: it succeeds without what it could not allocate, or reports
+/// DBARTS_OUT_OF_MEMORY with no message, the one an earlier failure left
+/// included.
+template <typename Prepare, typename Entry>
+void failEachAllocation(const std::string& name, Prepare&& prepare,
+                        Entry&& entry) {
+  bool otherException = false, reached = true, threw = false, told = true;
+  long failures = 0;
+  for (long n = 1; reached && n < 4000; ++n) {
+    prepare();
+    // leaves a message on this thread
+    dbarts_sampler_spec_init(nullptr, 0);
+    dbarts_status status = DBARTS_OK;
+    threw = failsAt(
+              n, [&] { status = entry(); }, otherException, reached) ||
+            threw;
+    if (status >= 0) continue;
+    ++failures;
+    if (status != DBARTS_OUT_OF_MEMORY || *dbarts_lastErrorMessage() != '\0') {
+      told = false;
+      printf("  %s, allocation %ld: status %d, message '%s'\n", name.c_str(),
+             n, status, dbarts_lastErrorMessage());
+    }
+  }
+  check(!threw && !otherException && !reached,
+        ("flat entries: no exception leaves " + name).c_str());
+  check(told, ("flat entries: " + name + " reports it is out of memory").c_str());
+  printf("  %s: %ld failing allocations reported\n", name.c_str(), failures);
+}
+
+/// The fits and sigmas of a short run, kept trees restated by a set included.
+std::vector<double> drawsOf(dbarts_sampler* sampler,
+                            const dbarts_sampler_spec& spec) {
+  const std::size_t n = spec.x->numRows, draws = 2 * spec.numChains;
+  std::vector<double> values(draws * (2 * n + 1), 0.0);
+  dbarts_results results = DBARTS_RESULTS_INIT;
+  results.train = values.data();
+  results.sigma = values.data() + 2 * draws * n;
+  check(dbarts_sampler_predict(sampler, spec.x, nullptr, 1,
+                               values.data() + draws * n) == DBARTS_OK &&
+          dbarts_sampler_run(sampler, 0, 2, &results) == DBARTS_OK,
+        "flat entries: a sampler draws on");
+  return values;
+}
+
+/// Makes \p set with each allocation of its own failing, and then again: the
+/// sampler is the one a single call gives, whichever chains the failed one had
+/// reached.
+template <typename Set>
+void setAgainAfterFailure(const std::string& name,
+                          const dbarts_sampler_spec& spec, Set&& set) {
+  bool otherException = false, reached = true, same = true;
+  long failures = 0;
+  for (long n = 1; reached && n < 4000; ++n) {
+    dbarts_sampler *failed = nullptr, *twin = nullptr;
+    check(dbarts_sampler_create(&spec, &failed) == DBARTS_OK &&
+            dbarts_sampler_create(&spec, &twin) == DBARTS_OK &&
+            dbarts_sampler_run(failed, 1, 2, nullptr) == DBARTS_OK &&
+            dbarts_sampler_run(twin, 1, 2, nullptr) == DBARTS_OK,
+          "flat entries: two samplers of one description");
+    dbarts_status status = DBARTS_OK;
+    failsAt(n, [&] { status = set(failed); }, otherException, reached);
+    if (status == DBARTS_OUT_OF_MEMORY) {
+      ++failures;
+      same = set(failed) == DBARTS_OK && same;
+    }
+    same = set(twin) == DBARTS_OK &&
+           drawsOf(failed, spec) == drawsOf(twin, spec) && same;
+    dbarts_sampler_destroy(failed);
+    dbarts_sampler_destroy(twin);
+  }
+  check(failures > 0 && !reached && same,
+        ("flat entries: " + name + " that ran out of memory, made again")
+          .c_str());
+}
+
+int doNothing(void*, dbarts_chain_view*, std::size_t, int) { return 0; }
+
+// Every entry that allocates, with each of its allocations failing: a status
+// rather than an exception, a creation that leaves NULL and no block behind it,
+// and a sampler that is freed whole.
+void runFlatEntriesArm() {
+  constexpr std::size_t n = 40, p = 2, draws = 3, chains = 2;
+  std::vector<double> x(n * p), y(n), codes(n), others(n), events(n);
+  std::vector<double> fits(n * draws * chains);
+  for (std::size_t i = 0; i < n; ++i) {
+    x[i] = static_cast<double>((7 * i) % n);
+    x[i + n] = static_cast<double>((11 * i) % n);
+    y[i] = 0.1 * x[i] + std::sin(static_cast<double>(i));
+    codes[i] = static_cast<double>(i % 3);
+    others[i] = static_cast<double>((i / 3) % 3);
+    events[i] = i % 4 != 0;
+  }
+  const dbarts_predictor_source source =
+    dbarts_dense_predictor_source(x.data(), n, p);
+  dbarts_sampler_spec spec = DBARTS_SAMPLER_SPEC_INIT;
+  spec.x = &source;
+  spec.xTest = &source;
+  spec.y = y.data();
+  spec.sigmaEstimate = 1.0;
+  spec.numTrees = 5;
+  spec.numChains = chains;
+  spec.numThreads = 2;
+  spec.hasSeed = 1;
+  spec.seed = 3;
+  spec.keepTrees = 1;
+  spec.numSamplesToStore = draws;
+
+  dbarts_sampler* sampler = nullptr;
+  auto keep = [] {};
+  auto renew = [&] {
+    dbarts_sampler_destroy(sampler);
+    check(dbarts_sampler_create(&spec, &sampler) == DBARTS_OK,
+          "flat entries: a sampler to fail in");
+  };
+  // what is allocated once and kept, a thread's error record say
+  renew();
+  dbarts_sampler_run(sampler, 1, 1, nullptr);
+  dbarts_sampler_destroy(sampler);
+  sampler = nullptr;
+
+  const long before = liveBlocks.load();
+  bool leftNull = true;
+  failEachAllocation("dbarts_sampler_create", keep, [&] {
+    dbarts_sampler* created = nullptr;
+    const dbarts_status status = dbarts_sampler_create(&spec, &created);
+    if (status != DBARTS_OK) leftNull = leftNull && created == nullptr;
+    dbarts_sampler_destroy(created);
+    return status;
+  });
+  check(leftNull, "flat entries: a failed creation leaves NULL");
+  check(liveBlocks.load() == before,
+        "flat entries: a failed creation and a destroyed sampler leave no "
+        "block");
+
+  failEachAllocation("dbarts_sampler_run", renew, [&] {
+    return dbarts_sampler_run(sampler, 1, 2, nullptr);
+  });
+  check(dbarts_sampler_run(sampler, 0, draws, nullptr) == DBARTS_OK,
+        "flat entries: draws to predict from");
+  failEachAllocation("dbarts_sampler_predict", keep, [&] {
+    return dbarts_sampler_predict(sampler, &source, nullptr, 2, fits.data());
+  });
+  failEachAllocation("dbarts_sampler_setResponse", keep, [&] {
+    return dbarts_sampler_setResponse(sampler, y.data(), 1);
+  });
+  failEachAllocation("dbarts_sampler_setOffset", keep, [&] {
+    return dbarts_sampler_setOffset(sampler, y.data(), 1);
+  });
+  failEachAllocation("dbarts_sampler_setSweepHook", keep, [&] {
+    return dbarts_sampler_setSweepHook(sampler, &doNothing, nullptr);
+  });
+  auto keepThree = [&] { dbarts_sampler_setTreeStorage(sampler, 1, draws); };
+  failEachAllocation("dbarts_sampler_setTreeStorage", keepThree, [&] {
+    return dbarts_sampler_setTreeStorage(sampler, 1, draws + 1);
+  });
+  failEachAllocation("dbarts_sampler_sampleTreesFromPrior", renew, [&] {
+    return dbarts_sampler_sampleTreesFromPrior(sampler);
+  });
+  failEachAllocation("dbarts_sampler_getInfo", keep, [&] {
+    dbarts_forest_info forest = DBARTS_FOREST_INFO_INIT;
+    dbarts_sampler_info info = DBARTS_SAMPLER_INFO_INIT;
+    info.forests = &forest;
+    info.forestsLength = 1;
+    return dbarts_sampler_getInfo(sampler, &info);
+  });
+  failEachAllocation("dbarts_sampler_getSigmas", keep, [&] {
+    return dbarts_sampler_getSigmas(sampler, fits.data());
+  });
+
+  // a set that recomputes a family's own copy of the response
+  spec.y = codes.data();
+  spec.family = DBARTS_FAMILY_ORDINAL;
+  spec.numCategories = 3;
+  renew();
+  auto setCodes = [&](dbarts_sampler* s) {
+    return dbarts_sampler_setResponse(s, others.data(), 1);
+  };
+  failEachAllocation("dbarts_sampler_setResponse, ordinal", keep,
+                     [&] { return setCodes(sampler); });
+  setAgainAfterFailure("an ordinal response", spec, setCodes);
+  spec.family = DBARTS_FAMILY_NBINOM;
+  setAgainAfterFailure("a count response", spec, setCodes);
+  spec.family = DBARTS_FAMILY_AFT;
+  spec.y = y.data();
+  spec.survivalStatus = events.data();
+  setAgainAfterFailure("an aft offset", spec, [&](dbarts_sampler* s) {
+    return dbarts_sampler_setOffset(s, x.data(), 1);
+  });
+
+  // the warning after a run whose k has no finite value
+  spec.y = y.data();
+  spec.family = DBARTS_FAMILY_GAUSSIAN;
+  spec.kIsDrawn = 1;
+  spec.kPriorScale = HUGE_VAL;
+  spec.k = 1e300;
+  spec.nodeScale = 1e-30;
+  spec.keepTrees = 0;
+  failEachAllocation("dbarts_sampler_run, k diverging", renew, [&] {
+    return dbarts_sampler_run(sampler, 0, 1, nullptr);
+  });
+  dbarts_sampler_destroy(sampler);
+  check(liveBlocks.load() == before,
+        "flat entries: every sampler is given back whole");
+  printf("ok: no exception leaves a flat entry whose allocation fails\n");
+}
+
 }  // namespace
 
 void runAllocTests() {
@@ -1637,6 +1849,7 @@ void runAllocTests() {
   runSavedRingArm(data);
   runPredictArm(data, gp);
   runMultinomialSetDataArm(data);
+  runFlatEntriesArm();
   runLevelShiftArm<ConstantGaussianLeaf>(data, SamplerOptions(), "constant");
   runLevelShiftArm<MonotoneConstantGaussianLeaf>(data, monotone, "monotone");
   runLevelShiftArm<ConstantGaussianLeaf>(data, SamplerOptions(),

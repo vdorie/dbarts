@@ -1150,12 +1150,16 @@ void testBuiltSampler(const Samplers& samplers) {
 void testSizedRead() {
   struct First { std::size_t structSize; double a, b; };
   struct Later { std::size_t structSize; double a, b, c; };
-  auto read = [](auto& known, const auto& given, std::size_t structSize) {
+  auto thing = [](std::size_t knownSize, bool hasInitEntry) {
+    return bartcore_bridge::SizedStruct{ "thing", "THING_INIT", hasInitEntry,
+                                         knownSize, sizeof(First) };
+  };
+  auto read = [&](auto& known, const auto& given, std::size_t structSize,
+                  bool hasInitEntry = true) {
     auto sized = given;
     sized.structSize = structSize;
-    bartcore_bridge::readSizedStruct(&known, sizeof known, sizeof(First),
-                                     &sized, "given", "thing", "THING_INIT",
-                                     "e");
+    bartcore_bridge::readSizedStruct(
+      &known, thing(sizeof known, hasInitEntry), &sized, "given", "e");
   };
   Later known{ 0, 9.0, 9.0, 9.0 };
   // the caller's c is past the size it states, so it is never read
@@ -1174,10 +1178,21 @@ void testSizedRead() {
                "e: given is larger than this build knows and byte 3 past its "
                "end is not zero",
                "sized read: a larger struct asking for something is refused");
+  asks.structSize = sizeof(Later);
+  First outputs{};
+  check(bartcore_bridge::readKnownFields(&outputs, thing(sizeof outputs, true),
+                                         &asks, "given", "e") ==
+            sizeof(Later) && outputs.a == 1.0 && outputs.b == 2.0 &&
+          outputs.structSize == sizeof(First),
+        "sized read: and is passed by where its fields ask for nothing");
   checkRefused([&] { read(older, asks, 0); }, DBARTS_INVALID_ARGUMENT,
                "e: given.structSize is 0 - set it to sizeof(thing) (e.g. thing "
                "s = THING_INIT, or thing_init(&s, sizeof s))",
                "sized read: a size no one set");
+  checkRefused([&] { read(older, asks, 0, false); }, DBARTS_INVALID_ARGUMENT,
+               "e: given.structSize is 0 - set it to sizeof(thing) (e.g. thing "
+               "s = THING_INIT)",
+               "sized read: a size no one set, where no entry sets it");
   checkRefused([&] { read(older, asks, sizeof(First) - 8); },
                DBARTS_INVALID_ARGUMENT,
                "e: structSize 16 is smaller than any thing",
@@ -1185,6 +1200,30 @@ void testSizedRead() {
   checkRefused([] {
     bartcore_bridge::SamplerBuild().prepare(nullptr, {}, "e");
   }, DBARTS_INVALID_ARGUMENT, "e: spec is NULL", "sized read: no spec");
+
+  // a predictor source is read by the same rule
+  struct {
+    dbarts_predictor_source known;
+    std::size_t appended;
+  } longer = { DBARTS_PREDICTOR_SOURCE_INIT, 0 };
+  longer.known.structSize = sizeof longer;
+  longer.known.numRows = 3;
+  auto describe = [&] {
+    return bartcore_bridge::describeSource(&longer.known, "e");
+  };
+  check(describe().numRows == 3,
+        "sized read: a longer source asking for nothing new passes");
+  longer.appended = 1;
+  checkRefused(describe, DBARTS_UNSUPPORTED,
+               "e: source is larger than this build knows and byte 0 past its "
+               "end is not zero",
+               "sized read: and one asking for something is refused");
+  longer.known.structSize = sizeof(dbarts_predictor_source) - 1;
+  checkRefused(describe, DBARTS_INVALID_ARGUMENT,
+               "e: structSize " +
+                 std::to_string(sizeof(dbarts_predictor_source) - 1) +
+                 " is smaller than any dbarts_predictor_source",
+               "sized read: a source's size below the first release's");
 }
 
 // Every refusal of a description, at prepare() and so ahead of any seed, with
@@ -1249,6 +1288,23 @@ void testCreationRefusals(const Samplers& samplers) {
           "[0, 65534)", [](Described& d) {
     static const int types[p] = { DBARTS_COLUMN_ORDINAL,
                                   DBARTS_COLUMN_ORDERED_FACTOR };
+    d.source.columnTypes = types;
+  });
+  // told against the levels declared, where some are
+  invalid("ordered factor predictors must hold integer level codes in [0, 2)",
+          [](Described& d) {
+    static const int types[p] = { DBARTS_COLUMN_ORDINAL,
+                                  DBARTS_COLUMN_ORDERED_FACTOR };
+    static const std::uint32_t counts[p] = { 0, 2 };
+    d.source.columnTypes = types;
+    d.source.categoryCounts = counts;
+    std::fill(d.x.begin() + n, d.x.end(), 0.0);
+    d.x[n + 1] = 5.0;
+  });
+  invalid("categorical predictors must hold integer category codes in "
+          "[0, 65535)", [](Described& d) {
+    static const int types[p] = { DBARTS_COLUMN_ORDINAL,
+                                  DBARTS_COLUMN_CATEGORICAL };
     d.source.columnTypes = types;
   });
   invalid("e: the compressed sparse categorical column 0 (counted from 0) "
@@ -1346,11 +1402,21 @@ void testCreationRefusals(const Samplers& samplers) {
     d.offset[0] = nan;
     d.spec.offset = d.offset.data();
   });
+  for (double value : { nan, inf })
+    invalid("e: testOffset contains non-finite values", [=](Described& d) {
+      d.testOffset[0] = value;
+      d.spec.xTest = &d.testSource;
+      d.spec.testOffset = d.testOffset.data();
+    });
   checkAccepted(prepared([](Described& d) {
     d.testOffset[0] = inf;
     d.spec.xTest = &d.testSource;
     d.spec.testOffset = d.testOffset.data();
-  }), "creation: an infinite test offset passes, as a later set's does");
+    d.extension.takesInfiniteTestOffset = 1;
+  }), "creation: R's infinite test offset passes, as a later set's does");
+  invalid("e: testOffset is given and xTest has no rows", [](Described& d) {
+    d.spec.testOffset = d.testOffset.data();
+  });
 
   // the priors and the run: one number each, at the edge of what is allowed
   auto number = [&](const std::string& text, auto field, auto value) {
@@ -1404,11 +1470,20 @@ void testCreationRefusals(const Samplers& samplers) {
     static const double splits[p] = { 0.5, 0.5 + 1e-9 };
     d.spec.splitProbabilities = splits;
   }), "creation: split probabilities summing to 1 but for rounding pass");
-  invalid("e: dartA, dartB and dartAlpha must be finite and positive, and "
-          "dartRho finite", [](Described& d) {
+  const char* const dirichlet =
+    "e: dartA, dartB, dartRho and dartAlpha must be finite and positive, but "
+    "for a dartRho of 0, which stands for the number of columns";
+  invalid(dirichlet, [](Described& d) {
     d.spec.useDart = 1;
     d.spec.dartB = 0.0;
   });
+  for (double rho : { -1.0, nan, inf })
+    invalid(dirichlet, [=](Described& d) {
+      d.spec.useDart = 1;
+      d.spec.dartRho = rho;
+    });
+  checkAccepted(prepared([](Described& d) { d.spec.useDart = 1; }),
+                "creation: a dartRho of 0 passes");
   // the variance forest's trees share the residual prior's mean, which is
   // finite above df 2 alone
   const bartcore_bridge::VarianceRecord twoTrees = { 2, 0.9, 1.5, nullptr, 0,
@@ -1427,6 +1502,8 @@ void testCreationRefusals(const Samplers& samplers) {
   number("numThreads must be at least 1", &Spec::numThreads, std::size_t(0));
   number("numThin must be at least 1", &Spec::numThin, std::size_t(0));
   number("printEvery must be at least 1", &Spec::printEvery, std::size_t(0));
+  number("keepTrees needs a numSamplesToStore of at least 1", &Spec::keepTrees,
+         1);
   invalid("e: no seed: set spec.hasSeed and spec.seed, or spec.chainSeeds",
           [](Described& d) { d.spec.chainSeeds = nullptr; });
   number("categoricalExhaustiveCap must be from 2 to 30",

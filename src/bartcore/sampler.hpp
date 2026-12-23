@@ -40,9 +40,7 @@ namespace bartcore {
 /// fixture small enough to run in a unit test still fan out, which is what
 /// makes an identity-across-thread-counts assertion non-vacuous there.
 ///
-/// One object a thread, since samplers may predict on several threads at once:
-/// a test reads what its own thread's last replay wrote. None of it can change
-/// an answer.
+/// None of it can change an answer.
 struct PredictPartitionChannel {
   /// The count resolved from the argument and the sampler, floored at 1 and
   /// BEFORE the slab and cutoff clamps below.
@@ -54,7 +52,18 @@ struct PredictPartitionChannel {
   /// When non-zero, the traversal cutoff in force instead of the derived one.
   std::size_t cutoffOverride = 0;
 };
-inline thread_local PredictPartitionChannel predictPartition;
+
+/// The calling thread's channel. Samplers may predict on several threads at
+/// once, so each has its own: a test reads what its own thread's last replay
+/// wrote, and a cutoff set on one thread reaches no replay on another.
+///
+/// Local to a function because the initializer of an inline thread_local at
+/// namespace scope is emitted in every object that sees it by gcc for Windows,
+/// whose linker then refuses the package.
+inline PredictPartitionChannel& predictPartition() {
+  static thread_local PredictPartitionChannel channel;
+  return channel;
+}
 
 /// A prediction worker's allocation failure, rethrown on the caller's thread:
 /// still a bad_alloc to every handler, and in a prediction failure's words.
@@ -354,14 +363,14 @@ public:
 
   /// The slow-count tally of the last run, summed over chains; empty off a
   /// normalized leaf.
-  SlowCountTally slowCountTally() const override {
+  SlowCountTally slowCountTally() const noexcept override {
     SlowCountTally total;
     for (const auto& chain : chains_) total.add(chain->slowCountTally());
     return total;
   }
 
   /// How chain \p chainNum's Polya-Gamma rows were drawn since it started.
-  LatentStepCounts latentStepCounts(size_t chainNum) const override {
+  LatentStepCounts latentStepCounts(size_t chainNum) const noexcept override {
     return chains_[chainNum]->latentStepCounts();
   }
 
@@ -381,14 +390,19 @@ public:
     for (auto& chain : chains_) chain->setLatentTestSettings(settings);
   }
 
-  /// The chains whose k diverged in the last run, as KDivergenceReport says.
-  KDivergenceReport kDivergence() const override {
+  /// Whether chain \p chainNum's k diverged in the last run.
+  bool kDiverged(size_t chainNum) const noexcept override {
+    return chains_[chainNum]->kDiverged();
+  }
+
+  /// The last run's divergence, as KDivergenceReport says.
+  KDivergenceReport kDivergence() const noexcept override {
     KDivergenceReport report;
-    for (size_t c = 0; c < chains_.size(); ++c) {
+    for (size_t c = chains_.size(); c-- > 0;) {
       if (!chains_[c]->kDiverged()) continue;
-      if (report.chains.empty())
-        report.degreesOfFreedom = chains_[c]->kDivergedDf();
-      report.chains.push_back(c);
+      ++report.numChains;
+      report.firstChain = c;
+      report.degreesOfFreedom = chains_[c]->kDivergedDf();
     }
     report.priorRevision = kPriorRevision_;
     return report;
@@ -1028,28 +1042,29 @@ public:
                           size_t traversals, Body&& body) {
     size_t resolved = numThreads != 0 ? numThreads : options_.numThreads;
     if (resolved < 1) resolved = 1;
-    predictPartition.resolvedThreads = resolved;
+    PredictPartitionChannel& partition = predictPartition();
+    partition.resolvedThreads = resolved;
     if (numSlabs == 0) {
-      predictPartition.numWorkers = 0;
-      predictPartition.workerForSlab.clear();
+      partition.numWorkers = 0;
+      partition.workerForSlab.clear();
       return;
     }
     // the test seam wins over the caller's setting, which wins over the
     // calibrated default
-    size_t cutoff = predictPartition.cutoffOverride != 0
-      ? predictPartition.cutoffOverride
+    size_t cutoff = partition.cutoffOverride != 0
+      ? partition.cutoffOverride
       : (options_.predictParallelCutoff != 0 ? options_.predictParallelCutoff
                                              : predictParallelCutoff);
     size_t numWorkers = resolved < numSlabs ? resolved : numSlabs;
     if (traversals < cutoff) numWorkers = 1;
 
     size_t base = numSlabs / numWorkers, remainder = numSlabs % numWorkers;
-    predictPartition.numWorkers = numWorkers;
-    predictPartition.workerForSlab.assign(numSlabs, 0);
+    partition.numWorkers = numWorkers;
+    partition.workerForSlab.assign(numSlabs, 0);
     for (size_t w = 0, begin = 0; w < numWorkers; ++w) {
       size_t end = begin + base + (w < remainder ? 1 : 0);
       for (size_t slab = begin; slab < end; ++slab)
-        predictPartition.workerForSlab[slab] = w;
+        partition.workerForSlab[slab] = w;
       begin = end;
     }
 

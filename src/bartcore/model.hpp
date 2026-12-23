@@ -5466,13 +5466,15 @@ struct KPriorInForce {
   }
 };
 
-/// The chains whose k diverged in a sampler's last run (Chain::kDiverged),
-/// counted from 0 in chain order, the k prior df of the first of them, and the
-/// sampler's k prior revision, which moves whenever a run starts under a k
-/// prior other than the last run's, so a host that has reported one
-/// divergence can tell a later one under another prior from a repeat.
+/// How many chains' k diverged in a sampler's last run (Chain::kDiverged), the
+/// first of them, from 0, with the df of its k prior, and the sampler's k prior
+/// revision, which moves whenever a run starts under a k prior other than the
+/// last run's, so a caller that has reported one divergence can tell a later
+/// one under another prior from a repeat. It owns nothing, so R's warnings may
+/// jump past one.
 struct KDivergenceReport {
-  std::vector<std::size_t> chains;
+  std::size_t numChains = 0;
+  std::size_t firstChain = 0;
   double degreesOfFreedom = 0.0;
   std::size_t priorRevision = 0;
 };
@@ -8651,10 +8653,13 @@ public:
   /// Embedded-Gibbs y swap: keep r and omega, re-anchor c to the new counts
   /// when updateScale, recompute the count kernel, and rebuild the working
   /// response; the next sweep draws r and then omega under the new counts.
+  /// The kernel, whose count histogram can fail to allocate, comes before c
+  /// moves: the chain restates its saved draws by how far c did, so a c moved
+  /// by a failed call would leave them behind when the call is made again.
   void setResponse(const double* y, bool updateScale, double*) override {
     y_ = y;
-    if (updateScale) shift_ = deriveShift();
     rPrior_.computeKernel(y, numObservations_, rowsInPointer(), weights_);
+    if (updateScale) shift_ = deriveShift();
     rebuildWorking();
   }
 

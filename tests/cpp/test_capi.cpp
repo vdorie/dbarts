@@ -481,9 +481,15 @@ void testMessages() {
   check(failedWith(dbarts_sampler_run(&holder, 0, 1, &results),
                    DBARTS_INVALID_ARGUMENT,
                    "dbarts_sampler_run: results.structSize is 0 - set it to "
-                   "sizeof(dbarts_results) (e.g. dbarts_results r = "
+                   "sizeof(dbarts_results) (e.g. dbarts_results s = "
                    "DBARTS_RESULTS_INIT)"),
         "capi message: a results struct of no size is refused");
+  check(failedWith(dbarts_sampler_setTreeStorage(&holder, 1, 0),
+                   DBARTS_INVALID_ARGUMENT,
+                   "dbarts_sampler_setTreeStorage: keepTrees needs a "
+                   "numSamplesToStore of at least 1") &&
+          dbarts_sampler_setTreeStorage(&holder, 0, 0) == DBARTS_OK,
+        "capi message: a tree store with no draws to keep is refused");
   const std::size_t zero = 0, two = 2, nine = 9;
   check(failedWith(dbarts_sampler_printTrees(&holder, 1, &zero, 1, &zero, 1,
                                              &zero, 1, 1),
@@ -804,6 +810,179 @@ void testSpecInit() {
         "capi spec init: a size below the first release's writes nothing");
 }
 
+// The caller's results struct at another size than the library's: a longer one,
+// a later release's, is filled in what this one knows and keeps the rest as it
+// was, whatever that is; a shorter one than any release's is refused, with
+// nothing written and nothing drawn.
+void testResultsSizes() {
+  struct Newer {
+    dbarts_results known = DBARTS_RESULTS_INIT;
+    double* appended;
+  };
+  SmallSpec given;
+  dbarts_sampler *sampler = nullptr, *alone = nullptr;
+  check(dbarts_sampler_create(&given.spec, &sampler) == DBARTS_OK &&
+          dbarts_sampler_create(&given.spec, &alone) == DBARTS_OK,
+        "capi results: two samplers of one description");
+  double sigma[6], untouched = 2.5;
+  std::fill(sigma, sigma + 6, -1.0);
+  dbarts_results shorter = DBARTS_RESULTS_INIT;
+  shorter.structSize = sizeof(dbarts_results) - 1;
+  shorter.sigma = sigma;
+  check(failedWith(dbarts_sampler_run(sampler, 0, 3, &shorter),
+                   DBARTS_INVALID_ARGUMENT,
+                   "dbarts_sampler_run: structSize " +
+                     std::to_string(sizeof(dbarts_results) - 1) +
+                     " is smaller than any dbarts_results") &&
+          std::all_of(sigma, sigma + 6, [](double s) { return s == -1.0; }),
+        "capi results: a size below the first release's is refused");
+
+  Newer newer;
+  newer.known.structSize = sizeof newer;
+  newer.known.sigma = sigma;
+  newer.appended = &untouched;
+  double expected[6];
+  dbarts_results own = DBARTS_RESULTS_INIT;
+  own.sigma = expected;
+  check(dbarts_sampler_run(sampler, 2, 3, &newer.known) == DBARTS_OK &&
+          dbarts_sampler_run(alone, 2, 3, &own) == DBARTS_OK &&
+          std::equal(sigma, sigma + 6, expected) &&
+          newer.known.structSize == sizeof newer &&
+          newer.appended == &untouched && untouched == 2.5,
+        "capi results: a longer struct is filled, its unknown field left");
+  dbarts_sampler_destroy(sampler);
+  dbarts_sampler_destroy(alone);
+}
+
+// What predict refuses: an offset that is not finite, a source longer than the
+// library's that asks for something, a sampler that keeps trees and has none.
+void testPredictRefusals() {
+  SmallSpec given;
+  given.spec.keepTrees = 1;
+  given.spec.numSamplesToStore = 2;
+  dbarts_sampler* sampler = nullptr;
+  check(dbarts_sampler_create(&given.spec, &sampler) == DBARTS_OK,
+        "capi predict: a sampler that keeps trees");
+  std::vector<double> fits(SmallSpec::n * 2 * 2, -1.0);
+  check(failedWith(
+          dbarts_sampler_predict(sampler, &given.source, nullptr, 1,
+                                 fits.data()),
+          DBARTS_INVALID_ARGUMENT,
+          "dbarts_sampler_predict: the saved-tree store holds no recorded "
+          "draws; run the sampler with keepTrees on before reading from it"),
+        "capi predict: an empty tree store is refused");
+  check(dbarts_sampler_run(sampler, 0, 2, nullptr) == DBARTS_OK,
+        "capi predict: two draws kept");
+  const double infinity = std::numeric_limits<double>::infinity();
+  for (double value : {infinity, -infinity, std::nan("")}) {
+    std::vector<double> offset(SmallSpec::n, 0.5);
+    offset[SmallSpec::n - 1] = value;
+    check(failedWith(dbarts_sampler_predict(sampler, &given.source,
+                                            offset.data(), 1, fits.data()),
+                     DBARTS_INVALID_ARGUMENT,
+                     "dbarts_sampler_predict: offsetTest contains non-finite "
+                     "values"),
+          "capi predict: an offset that is not finite is refused");
+  }
+  struct Newer {
+    dbarts_predictor_source known;
+    const double* appended;
+  } newer{given.source, nullptr};
+  newer.known.structSize = sizeof newer;
+  check(std::all_of(fits.begin(), fits.end(),
+                    [](double fit) { return fit == -1.0; }) &&
+          dbarts_sampler_predict(sampler, &newer.known, nullptr, 1,
+                                 fits.data()) == DBARTS_OK,
+        "capi predict: a longer source with nothing in its unknown field");
+  newer.appended = fits.data();
+  check(dbarts_sampler_predict(sampler, &newer.known, nullptr, 1,
+                               fits.data()) == DBARTS_UNSUPPORTED,
+        "capi predict: and with something there, refused");
+  dbarts_sampler_destroy(sampler);
+}
+
+/// Sets chain sigma where the family has one to set.
+int setSigmaFromHook(void*, dbarts_chain_view* view, std::size_t, int) {
+  return view->setSigma(view, 0.5) == DBARTS_INVALID_ARGUMENT;
+}
+
+int readInfoFromDraw(void* context, const dbarts_draw*) {
+  dbarts_sampler_info info = DBARTS_SAMPLER_INFO_INIT;
+  return dbarts_sampler_getInfo(static_cast<dbarts_sampler*>(context), &info) ==
+             DBARTS_OK &&
+           info.numSavedSamples == 0
+           ? 0
+           : -1;
+}
+
+/// A sampler's life through the entries, on the calling thread: every number it
+/// gave, and in \p whole whether each call did what it does alone.
+std::vector<double> lifeOnOneThread(int family, bool& whole) {
+  constexpr std::size_t draws = 2 * 3, n = SmallSpec::n;
+  SmallSpec given;
+  for (std::size_t i = 0; i < n; ++i) {
+    if (family == DBARTS_FAMILY_PROBIT) given.y[i] = given.x[i] > 14.0;
+    if (family == DBARTS_FAMILY_ORDINAL) given.y[i] = double(i % 3);
+    if (family == DBARTS_FAMILY_NBINOM) given.y[i] = double((5 * i) % 4);
+  }
+  given.spec.family = family;
+  given.spec.numCategories = 3;
+  given.spec.kIsDrawn = 1;
+  given.spec.numThreads = 2;
+  given.spec.seed = 7 + static_cast<unsigned int>(family);
+  given.spec.keepTrees = 1;
+  given.spec.numSamplesToStore = 3;
+  // every predict on two threads, however small
+  given.spec.predictParallelCutoff = 1;
+  std::vector<double> values(2 * draws * n + 2);
+  double* fits = values.data() + draws * n;
+  dbarts_results results = DBARTS_RESULTS_INIT;
+  results.train = values.data();
+  dbarts_sampler* sampler = nullptr;
+  whole = dbarts_sampler_create(&given.spec, &sampler) == DBARTS_OK &&
+          dbarts_sampler_setSweepHook(sampler, &setSigmaFromHook, nullptr) ==
+            DBARTS_OK &&
+          dbarts_sampler_setDrawCallback(sampler, &readInfoFromDraw, sampler,
+                                         DBARTS_DRAW_ALL) == DBARTS_OK &&
+          dbarts_sampler_run(sampler, 5, 3, &results) == DBARTS_OK;
+  if (!whole) return values;
+  const std::string message =
+    "dbarts_sampler_setVerbose: printEvery must be at least 1";
+  whole = failedWith(dbarts_sampler_setVerbose(sampler, 1, 0),
+                     DBARTS_INVALID_ARGUMENT, message);
+  for (int i = 0; i < 20; ++i)
+    whole = dbarts_sampler_predict(sampler, &given.source, nullptr, 2, fits) ==
+              DBARTS_OK &&
+            whole;
+  whole = message == dbarts_lastErrorMessage() &&
+          dbarts_sampler_getSigmas(sampler, fits + draws * n) == DBARTS_OK &&
+          dbarts_sampler_destroy(sampler) == DBARTS_OK && whole;
+  return values;
+}
+
+// Different samplers at once on different threads, which the header allows:
+// each draws, predicts and reports what it does alone.
+void testSamplersOnThreads() {
+  const int families[] = {DBARTS_FAMILY_GAUSSIAN, DBARTS_FAMILY_PROBIT,
+                          DBARTS_FAMILY_ORDINAL, DBARTS_FAMILY_NBINOM};
+  constexpr std::size_t count = std::size(families);
+  std::vector<double> together[count];
+  bool whole[count] = {};
+  std::vector<std::thread> threads;
+  for (std::size_t t = 0; t < count; ++t)
+    threads.emplace_back(
+      [&, t] { together[t] = lifeOnOneThread(families[t], whole[t]); });
+  for (std::thread& thread : threads) thread.join();
+  for (std::size_t t = 0; t < count; ++t) {
+    bool wholeAlone = false;
+    const std::vector<double> alone = lifeOnOneThread(families[t], wholeAlone);
+    check(whole[t] && wholeAlone && together[t] == alone,
+          ("capi threads: a sampler of family " + std::to_string(families[t]) +
+           " beside three others does what it does alone")
+            .c_str());
+  }
+}
+
 /// Every member of two infos but the caller's four, which the binding below
 /// also holds to being all there are.
 bool sameFacts(const dbarts_sampler_info& a, const dbarts_sampler_info& b) {
@@ -882,6 +1061,9 @@ void runCapiTests() {
   testInfoDuringRun();
   testCreate();
   testSpecInit();
+  testResultsSizes();
+  testPredictRefusals();
+  testSamplersOnThreads();
   testAdapterCopiesEveryField();
   testRegistration();
   testSweepHookView();
@@ -895,6 +1077,8 @@ void runCapiTests() {
   printf("ok: flat C API sweep hook registration and chain view\n");
   printf("ok: flat C API statuses, messages and endings of a run\n");
   printf("ok: flat C API creation, its initializer and destroy\n");
+  printf("ok: flat C API structs of another size\n");
+  printf("ok: flat C API samplers on threads of their own\n");
   printf("ok: flat C API facts, during a run and after\n");
   printf("ok: flat C API entries refused during the sampler's own run\n");
 }

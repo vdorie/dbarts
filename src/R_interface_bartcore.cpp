@@ -2681,6 +2681,7 @@ void fillSpecification(CreationSpec& creation, const ParsedControl& control,
   fillPredictors(creation, control, data);
   spec.y = data.y;
   creation.extension.levelsCountFromOne = 1;
+  creation.extension.takesInfiniteTestOffset = 1;
   spec.trials = dataOrNull(data.binomialTrials);
   spec.weights = data.weights;
   // the R surface refuses a stated "precision" under a family with no residual
@@ -2728,7 +2729,10 @@ void fillSpecification(CreationSpec& creation, const ParsedControl& control,
   spec.numThreads = control.numThreads;
   spec.numThin = control.treeThinningRate;
   spec.keepTrees = control.keepTrees;
-  spec.numSamplesToStore = control.defaultNumSamples;
+  // R's kept trees with no draws asked for hold one, as setControl's do
+  spec.numSamplesToStore = control.keepTrees
+    ? std::max<size_t>(control.defaultNumSamples, 1)
+    : control.defaultNumSamples;
   spec.verbose = control.verbose;
   spec.printEvery = control.printEvery;
   spec.singlePrecisionResidual = control.fp32Residual;
@@ -8430,7 +8434,8 @@ SEXP bartcore_predictPerForest(SEXP ptrExpr, SEXP xTestExpr, SEXP offsetExpr,
 // once, without measuring time; no R surface reads it, and the numbers it
 // reports never change an answer.
 SEXP bartcore_lastPredictPartition(void) {
-  const bartcore::PredictPartitionChannel& channel = bartcore::predictPartition;
+  const bartcore::PredictPartitionChannel& channel =
+    bartcore::predictPartition();
   size_t numSlabs = channel.workerForSlab.size();
   SEXP resultExpr = PROTECT(Rf_allocVector(VECSXP, 3));
   SET_VECTOR_ELT(resultExpr, 0,
@@ -8494,8 +8499,8 @@ SEXP bartcore_columnStorageIsSparse(SEXP ptrExpr) {
 // counts assertion is not vacuous. 0 restores the derived constant. Returns
 // the value it replaced.
 SEXP bartcore_setPredictParallelCutoff(SEXP cutoffExpr) {
-  size_t previous = bartcore::predictPartition.cutoffOverride;
-  bartcore::predictPartition.cutoffOverride = static_cast<size_t>(
+  size_t previous = bartcore::predictPartition().cutoffOverride;
+  bartcore::predictPartition().cutoffOverride = static_cast<size_t>(
     rc_getInt(cutoffExpr, "predict parallel cutoff", RC_LENGTH | RC_EQ,
               rc_asRLength(1), RC_VALUE | RC_GEQ, 0, RC_NA | RC_NO, RC_END));
   return Rf_ScalarInteger(static_cast<int>(previous));

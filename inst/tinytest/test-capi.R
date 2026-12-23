@@ -204,11 +204,10 @@ control <- dbartsControl(
   updateState = FALSE,
   seed = 99L
 )
-# THE HANDLE: this header has no creation entry. A consumer builds the
-# sampler in R and reads the handle out of the object's own external pointer,
-# which is what every ptr below is - so the R object has to stay reachable
-# for as long as the C side holds one, and a fresh sampler is a fresh
-# dbarts() call rather than a second creation off one specification.
+# THE HANDLE of a sampler built in R is read out of the object's own external
+# pointer, which is what every ptr below is - so the R object has to stay
+# reachable for as long as the C side holds one, and a fresh sampler is a fresh
+# dbarts() call.
 spec <- dbarts(x, y, test = x.test, control = control, n.trees = 25L)
 
 # queries and a run into caller-owned buffers
@@ -252,27 +251,37 @@ CALL("capi_sample_trees_from_prior", ptr2)
 r2 <- CALL("capi_run", ptr2, 5L, nSamples, TRUE, TRUE)
 expect_identical(r1, r2)
 
-# the write guard on the size-first results struct: a caller whose struct
-# predates a field (structSize pinned below it) is never written past its
-# declared size, even for fields the sampler produces (varcount, test) - a
-# size-blind write would crash on the poisoned pointers the canary installs
-# past the boundary
-specGuard <- dbarts(x, y, test = x.test, control = control, n.trees = 25L)
-ptrGuard <- specGuard$getPointer()
-CALL("capi_sample_trees_from_prior", ptrGuard)
-expect_true(CALL("capi_run_guard", ptrGuard, 5L, nSamples))
-
-# the zero-structSize guard: a caller that forgets to set results.structSize
-# (leaves it 0) is rejected outright, not silently given an all-skip no-op that
-# leaves its buffers uninitialized - the flat-API footgun that garbaged a
-# consumer's Gibbs loop
-specZero <- dbarts(x, y, test = x.test, control = control, n.trees = 25L)
-ptrZero <- specZero$getPointer()
-CALL("capi_sample_trees_from_prior", ptrZero)
-expect_error(
-  CALL("capi_run_zero_structsize", ptrZero, 5L, nSamples),
-  "structSize"
+# a results struct whose size was never set, or is one no release's had, is
+# refused rather than passed over, which would leave the caller's buffers
+# unwritten under a success. The struct is a size and nine pointers.
+ptrSize <- dbarts(x, y, control = control, n.trees = 25L)$getPointer()
+runSized <- function(size) {
+  tryCatch(CALL("capi_run_sized", ptrSize, size), error = conditionMessage)
+}
+resultsSize <- 10L * .Machine$sizeof.pointer
+expect_null(runSized(resultsSize))
+expect_identical(
+  runSized(0L),
+  paste0(
+    "dbarts_sampler_run: results.structSize is 0 - set it to ",
+    "sizeof(dbarts_results) (e.g. dbarts_results s = DBARTS_RESULTS_INIT)"
+  )
 )
+expect_identical(
+  runSized(resultsSize - 1L),
+  paste(
+    "dbarts_sampler_run: structSize",
+    resultsSize - 1L,
+    "is smaller than any dbarts_results"
+  )
+)
+# a raised status whose words the record lacks, the record being of another
+# failure, is raised in its own
+expect_identical(
+  tryCatch(CALL("capi_raise_status", -3L), error = conditionMessage),
+  "out of memory"
+)
+rm(ptrSize, runSized, resultsSize)
 
 # the per-observation log-likelihood channel: for a gaussian sampler it must
 # equal dnorm(y, train, sigma, log = TRUE) recomputed on the same draws (train
@@ -500,6 +509,26 @@ withCallingHandlers(
   }
 )
 expect_identical(divergenceWarnings, 1L)
+# and once more after a run under another prior on k
+specDiverged$setModel(
+  dbarts(
+    x,
+    y,
+    control = control,
+    n.trees = 5L,
+    leaf.prior = dbartsPriors$normal(dbartsPriors$chi(2, Inf))
+  )$model
+)
+withCallingHandlers(
+  for (i in 1:2) {
+    CALL("capi_run", specDiverged$getPointer(), 0L, 2L, TRUE, FALSE)
+  },
+  dbartsKDivergenceWarning = function(w) {
+    divergenceWarnings <<- divergenceWarnings + 1L
+    invokeRestart("muffleWarning")
+  }
+)
+expect_identical(divergenceWarnings, 2L)
 rm(specDiverged, stateDiverged, divergenceWarnings)
 invisible(gc(FALSE))
 
@@ -1074,17 +1103,12 @@ expect_error(
   capRefusal
 )
 
-# the shape channel from C: the results slot appended to dbarts_results.
-# The slot is NA-poisoned before the run, so an unfilled channel cannot pass
-# for a filled one
-disp <- CALL("capi_run_shape", ptrCount, 2L, 3L)
-expect_true(disp$present)
-expect_equal(length(disp$recorded), 3L)
-expect_true(all(is.finite(disp$recorded)))
-expect_true(all(disp$recorded > 0))
-# a caller whose structSize predates the field is never written past, on the
-# one family that HAS a shape to write
-expect_true(disp$guarded)
+# the shape channel from C. The slot is NA-poisoned before the run, so an
+# unfilled channel cannot pass for a filled one
+shapes <- CALL("capi_run_shape", ptrCount, 2L, 3L)
+expect_equal(length(shapes), 3L)
+expect_true(all(is.finite(shapes)))
+expect_true(all(shapes > 0))
 expect_equal(CALL("capi_info", ptrCount)$family, familyConstants[["nbinom"]])
 
 rm(ptrCount, specCount, capRefusal)
@@ -1430,7 +1454,7 @@ expect_identical(
   ),
   paste0(
     "dbarts_sampler_predict: source.structSize is 0 - set it to ",
-    "sizeof(dbarts_predictor_source) (e.g. dbarts_predictor_source x = ",
+    "sizeof(dbarts_predictor_source) (e.g. dbarts_predictor_source s = ",
     "DBARTS_PREDICTOR_SOURCE_INIT)"
   )
 )
@@ -1595,15 +1619,6 @@ expect_identical(
   )
 )
 
-# the read guard on the caller-filled struct, the input-side twin of the
-# results write guard: a caller whose struct predates the typing channel pins
-# structSize below it, and those members - pointed at an unmapped page here -
-# must never be read
-expect_identical(
-  CALL("capi_predict_truncated", ptrSrc, denseTestSrc),
-  predDenseSrc
-)
-
 # forest addressing on a single-forest sampler: forest 0 is exactly today's
 # behavior, and an index past the last forest is refused rather than read (the
 # engine's printers index their forest unchecked, so the entry's check is the
@@ -1631,11 +1646,10 @@ expect_true(length(printSrcLive) > 0L)
 expect_false(identical(printSrcLive, printSrcSaved))
 
 
-# the Student-t df channel from C: the results slot appended to
-# dbarts_results after the shape one, on a sampler whose error
-# distribution is selected by the model's resid.df attribute rather than
-# by the family string. The slot is NA-poisoned before the run, so an
-# unfilled channel cannot pass for a filled one
+# the Student-t df channel from C, on a sampler whose error distribution is
+# selected by the model's resid.df attribute rather than by the family string.
+# The slot is NA-poisoned before the run, so an unfilled channel cannot pass
+# for a filled one
 specT <- dbarts(
   x,
   y,
@@ -1645,17 +1659,12 @@ specT <- dbarts(
 )
 ptrT <- specT$getPointer()
 dfT <- CALL("capi_run_residual_df", ptrT, 2L, 3L)
-expect_true(dfT$present)
-expect_equal(length(dfT$recorded), 3L)
 # a FIXED df repeats the value the sampler was created with, every draw
-expect_equal(dfT$recorded, rep(5, 3L))
-# a caller whose structSize predates the field is never written past, on the
-# one error distribution that HAS a df to write
-expect_true(dfT$guarded)
+expect_equal(dfT, rep(5, 3L))
 # and it is ABSENT off the error distribution: a gaussian sampler handed
 # the buffer leaves the poisoned slot exactly as it found it
 dfG <- CALL("capi_run_residual_df", ptr1, 2L, 3L)
-expect_true(all(is.na(dfG$recorded)))
+expect_true(all(is.na(dfG)))
 # a Student-t residual sampler's family IS gaussian: family = student()
 # selects the error distribution, not a family of its own
 expect_equal(CALL("capi_info", ptrT)$family, familyConstants[["gaussian"]])
@@ -2476,7 +2485,7 @@ for (name in names(heldFacts)) {
   if (facts$numForests == 1L) {
     written <- CALL("capi_run_residual_df", sampler$getPointer(), 0L, 2L)
     expect_identical(
-      !anyNA(written$recorded),
+      !anyNA(written),
       facts$usesStudentResidual == 1L,
       info = name
     )

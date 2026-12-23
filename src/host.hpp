@@ -37,8 +37,9 @@ bool userInterrupted();
 const char* pollError();
 
 /// Gives the warnings the last run of \p sampler left due (slowCountWarningDue
-/// and its siblings). Under R one may become an error and jump, so the caller
-/// holds nothing with a destructor.
+/// and its siblings). Under R one may become an error and jump, so neither this
+/// nor its caller holds anything with a destructor. Throws nothing: it is
+/// called outside the entry's guard.
 void warnAfterRun(dbarts_sampler_t& sampler);
 
 } // namespace bartcore_host

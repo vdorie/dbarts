@@ -38,6 +38,15 @@ samplers <- list(
     n.trees = 12L,
     control = control
   ),
+  drawnSd = dbarts(
+    x,
+    printed$data.y,
+    test = x.test,
+    sigest = 1,
+    n.trees = 12L,
+    leaf.prior = normal(sd = invchi(1.5, 1.5)),
+    control = control
+  ),
   student = dbarts(
     x,
     printed$data.y,

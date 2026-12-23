@@ -44,8 +44,8 @@ void bartcore_host::warnAfterRun(dbarts_sampler_t& sampler) {
     ext_issueWarning("k grew without bound in %zu of %zu chains, the first of "
                      "them chain %zu: a sweep whose leaf values are all 0 "
                      "leaves k no finite value under a prior of infinite scale",
-                     report.chains.size(), sampler.sampler->shape().numChains,
-                     report.chains[0] + 1);
+                     report.numChains, sampler.sampler->shape().numChains,
+                     report.firstChain + 1);
   std::uint64_t closeCalls = 0;
   if (bartcore_bridge::closeCallWarningDue(sampler, closeCalls))
     ext_issueWarning("%llu random draw%s kept the previous value because of "

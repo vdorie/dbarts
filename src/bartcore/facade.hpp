@@ -596,12 +596,15 @@ public:
   virtual GPFallbackTally gpFallbackTally() const = 0;
   /// The last run's slow order counts; empty off the monotone leaf's "leaf"
   /// prior. Read after run() to warn that a fit's counts were slow.
-  virtual SlowCountTally slowCountTally() const = 0;
-  /// The last run's diverged chains (Sampler::kDivergence). Read after run()
+  virtual SlowCountTally slowCountTally() const noexcept = 0;
+  /// The last run's divergence of k (Sampler::kDivergence). Read after run()
   /// to warn that k grew without bound under an improper prior.
-  virtual KDivergenceReport kDivergence() const = 0;
+  virtual KDivergenceReport kDivergence() const noexcept = 0;
+  /// Sampler::kDiverged.
+  virtual bool kDiverged(std::size_t chainNum) const noexcept = 0;
   /// Sampler::latentStepCounts.
-  virtual LatentStepCounts latentStepCounts(std::size_t chainNum) const = 0;
+  virtual LatentStepCounts latentStepCounts(std::size_t chainNum) const
+    noexcept = 0;
   /// Sampler::setLatentMethod.
   virtual void setLatentMethod(LatentMethod method) = 0;
   /// Sampler::setLatentTestSettings.

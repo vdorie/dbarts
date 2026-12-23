@@ -151,6 +151,8 @@ struct SpecExtension {
   bartcore::ColumnStore* store;
   /// The levels of an ordinal y count from 1, as R's codes do, not from 0.
   int levelsCountFromOne;
+  /// A testOffset may be infinite, which R has always taken.
+  int takesInfiniteTestOffset;
   /// The 0/1 active-row mask the caller installs on the built sampler, read
   /// here for the rows a scale is taken over.
   const double* activeRows;
