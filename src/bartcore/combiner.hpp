@@ -267,7 +267,6 @@ struct Forest {
   // the running per-tree residual; fp64 by default, fp32 under the opt-in
   // storage axis
   std::vector<ResidT> treeY;
-  std::vector<double> currTestFits;
   std::vector<double> paramByNode;
   // constant leaf only: each live tree's node-indexed leaf values, and the
   // per-observation bottom-node map (tree-major, numObservations x numTrees),

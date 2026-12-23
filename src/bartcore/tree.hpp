@@ -767,27 +767,32 @@ public:
   }
 
   /// Returns use(goesRight), goesRight being the row test (rowtest.hpp) that
-  /// says of a training row whether \p rule sends it right. The one place a
-  /// rule's kind is looked up for a loop over rows, withColumnCodes() being the
-  /// one for its column's storage. The test reads the store and this tree's
-  /// masks, so it is good only while both stand.
+  /// says of a row of \p block, the training or the test rows of \p data,
+  /// whether \p rule sends it right. The one place a rule's kind is looked up
+  /// for a loop over rows, withColumnCodes() being the one for its column's
+  /// storage. The test reads the store and this tree's masks, so it is good only
+  /// while both stand.
+  ///
+  /// The rule's own direction says where a missing row goes, whatever the
+  /// training rows hold: a test row can be missing in a column where no training
+  /// row is.
   template <typename Use>
-  decltype(auto) withRowTest(const ColumnStore& data, const Rule& rule,
-                             Use&& use) const {
+  decltype(auto) withRowTest(const ColumnStore& data, const CodeBlock& block,
+                             const Rule& rule, Use&& use) const {
     const size_t variable = static_cast<size_t>(rule.variableIndex);
     const auto take = [&](auto goesRight) -> decltype(auto) {
       static_assert(isOneOf<decltype(goesRight), RowTests>,
                     "a row test must be listed in RowTests");
       return use(goesRight);
     };
-    return withColumnCodes(data, variable, [&](auto codes) -> decltype(auto) {
+    return withColumnCodes(block, variable, [&](auto codes) -> decltype(auto) {
       using Codes = decltype(codes);
       if (data.columnIsPooled(variable))
         return take(InPooledCategories<Codes>{codes, maskWordsFor(rule)});
       if (data.splitsBySubset(variable))
         return take(InCategories<Codes>{codes, rule.categoryDirections()});
       const xint_t cut = static_cast<xint_t>(rule.splitIndex());
-      if (data.hasMissing[variable] && !rule.missingGoesRight())
+      if (!rule.missingGoesRight())
         return take(AboveCutMissingLeft<Codes>{codes, cut});
       return take(AboveCut<Codes>{codes, cut});
     });
@@ -812,9 +817,10 @@ public:
         rootSplitsInRowOrder(data,
                              static_cast<size_t>(node.rule.variableIndex)))
       std::iota(rows, rows + numRows, index_t{0});
-    const size_t numOnLeft = withRowTest(data, node.rule, [&](auto goesRight) {
-      return partitionRows(rows, numRows, goesRight);
-    });
+    const size_t numOnLeft =
+      withRowTest(data, data.train, node.rule, [&](auto goesRight) {
+        return partitionRows(rows, numRows, goesRight);
+      });
 
     Node& left(at(node.leftChild));
     Node& right(at(node.leftChild + 1));
@@ -950,18 +956,27 @@ public:
                 snapshot.indexSegment.size() * sizeof(index_t));
   }
 
-  /// Descend a test row through the storage-aware test accessor, reading only
-  /// the columns on the path (test prediction).
-  int32_t findBottomNodeForRow(const ColumnStore& data, size_t i) const {
-    int32_t current = 0;
-    while (!at(current).isBottom()) {
-      const Rule& rule(at(current).rule);
-      xint_t code =
-        data.testCodeAt(static_cast<size_t>(rule.variableIndex), i);
-      current = ruleSendsRight(data, rule, code) ? at(current).leftChild + 1
-                                                 : at(current).leftChild;
+  /// Takes \p count rows of \p block, the training or the test rows of
+  /// \p data, to the leaves at or below \p nodeIndex and calls
+  /// atLeaf(leaf, rows, count) at each leaf with those that reach it, none
+  /// perhaps. \p rows holds their numbers and is reordered; the tree's own
+  /// partition is neither read nor written.
+  template <typename AtLeaf>
+  void routeRows(const ColumnStore& data, const CodeBlock& block,
+                 index_t* rows, size_t count, const AtLeaf& atLeaf,
+                 int32_t nodeIndex = 0) const {
+    const Node& node(at(nodeIndex));
+    if (node.isBottom()) {
+      atLeaf(nodeIndex, static_cast<const index_t*>(rows), count);
+      return;
     }
-    return current;
+    const size_t numOnLeft =
+      withRowTest(data, block, node.rule, [&](auto goesRight) {
+        return partitionRows(rows, count, goesRight);
+      });
+    routeRows(data, block, rows, numOnLeft, atLeaf, node.leftChild);
+    routeRows(data, block, rows + numOnLeft, count - numOnLeft, atLeaf,
+              node.leftChild + 1);
   }
 
   /// Descend by a training observation's column-major codes, independently of

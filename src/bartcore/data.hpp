@@ -1258,10 +1258,8 @@ struct ColumnStore {
   // models. Views hold none (they gather test-subset columns below).
   std::vector<double> ownedTestValues;
   // The test rows' codes over this store's cut grid (types, numCuts,
-  // cutPoints), the training-side layout mirrored for the test rows. testCodeAt
-  // reads whichever storage a column takes, so descent routes a test row
-  // without materializing it. Views hold dense codes only (every test.sources
-  // entry denseCallSupplied).
+  // cutPoints), the training-side layout mirrored for the test rows. Views
+  // hold dense codes only (every test.sources entry denseCallSupplied).
   CodeBlock test;
   // Owned raw of a mixed/CSC test build (the test store owns its raw, so no
   // borrowed pointer survives the build): ownedTestCscValues/ownedTestCscRows
@@ -3246,12 +3244,6 @@ struct ColumnStore {
   /// Storage-aware single-code access (tree descent, restore validation).
   xint_t codeAt(size_t variable, size_t i) const {
     return train.codeAt(variable, i);
-  }
-
-  /// Storage-aware single test-code access (test-row descent), reading only
-  /// the columns a rule visits rather than materializing a row.
-  xint_t testCodeAt(size_t variable, size_t i) const {
-    return test.codeAt(variable, i);
   }
 };
 

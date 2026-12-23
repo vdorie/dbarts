@@ -205,7 +205,8 @@ constexpr std::size_t indexIn(std::type_identity<std::tuple<Tests...>>) {
 }
 
 /// Two numeric columns and two factors, 6 and 80 levels wide, with a missing
-/// value in all but the first, stored densely or by rank.
+/// value in all but the first, stored densely or by rank. The test rows are the
+/// same cells but for the first column, every seventh of which is missing.
 struct Store {
   static constexpr std::size_t p = 4;
   std::vector<double> dense;
@@ -241,6 +242,16 @@ struct Store {
                               nullptr, 100, false)
                  : data.build(dense.data(), numRows, p, 100, false,
                               types.data(), nullptr, 0, counts.data()));
+    for (std::size_t i = 0; i < numRows; i += 7) dense[i] = std::nan("");
+    for (int k = pointers[0]; k < pointers[1]; ++k)
+      if (rows[static_cast<std::size_t>(k)] % 7 == 0)
+        values[static_cast<std::size_t>(k)] = std::nan("");
+    built(sparse ? data.buildTest(mixedPredictorSource(
+                                    numRows, p, nullptr, pointers.data(),
+                                    rows.data(), values.data(), sources.data(),
+                                    types.data(), counts.data(),
+                                    references.data()))
+                 : data.buildTest(dense.data(), numRows));
   }
 };
 
@@ -277,12 +288,22 @@ void testRulesInATree() {
         const auto goesRight = [&](std::size_t i) {
           return tree.ruleSendsRight(data, rule, data.codeAt(j, i));
         };
-        tree.withRowTest(data, rule, [&](auto test) {
-          reached[indexIn<decltype(test)>(std::type_identity<RowTests>{})] =
-            true;
-          for (std::size_t i = 0; i < numRows; ++i)
-            sides &= test(i) == goesRight(i);
-        });
+        for (const CodeBlock* block : {&data.train, &data.test}) {
+          std::size_t numMissing = 0;
+          tree.withRowTest(data, *block, rule, [&](auto test) {
+            reached[indexIn<decltype(test)>(std::type_identity<RowTests>{})] =
+              true;
+            for (std::size_t i = 0; i < numRows; ++i) {
+              const xint_t code = block->codeAt(j, i);
+              sides &= test(i) == tree.ruleSendsRight(data, rule, code);
+              numMissing += code == (data.splitsBySubset(j)
+                                       ? missingCategoryCode(store.counts[j])
+                                       : naCode);
+            }
+          });
+          check((numMissing > 0) == (j > 0 || block == &data.test),
+                "the test rows alone are missing in the first column");
+        }
 
         // the first split takes the rows as they lie; the second meets them
         // as the first left them
@@ -321,6 +342,27 @@ void testRulesInATree() {
         "column");
 }
 
+/// Every range of rows comes over whole, in order and a block at a time,
+/// whatever the block does with the numbers it is handed.
+void testRowBlocks() {
+  bool covered = true;
+  for (const std::size_t begin : {std::size_t{0}, std::size_t{7}})
+    for (const std::size_t n : {std::size_t{0}, std::size_t{1}, routeBlock - 1,
+                                routeBlock, routeBlock + 1, 2 * routeBlock + 9}) {
+      std::size_t next = begin, numBlocks = 0;
+      forEachRowBlock(begin, begin + n, [&](index_t* rows, std::size_t count) {
+        ++numBlocks;
+        for (std::size_t k = 0; k < count; ++k) {
+          covered &= rows[k] == next++;
+          rows[k] = 0;
+        }
+      });
+      covered &= next == begin + n &&
+                 numBlocks == (n + routeBlock - 1) / routeBlock;
+    }
+  check(covered, "a range of rows is routed whole, a block at a time");
+}
+
 }  // namespace
 
 void runRowTestTests() {
@@ -328,6 +370,7 @@ void runRowTestTests() {
   rngState = 20261222u;
   testEachRowTest(std::type_identity<RowTests>{});
   testRulesInATree();
+  testRowBlocks();
   rngState = savedRngState;
   printf("ok: row tests and the loop that moves rows\n");
 }

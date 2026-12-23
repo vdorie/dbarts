@@ -91,9 +91,10 @@ grid. `ColumnStore` instantiates two: `train` and `test`. Each owns:
 - `sources[j]` - the per-column source descriptor (next section).
 
 The block's pure accessors read whichever storage a column takes:
-`column(j)` for dense codes, `codeAt(j, i)` / (store-forwarded)
-`testCodeAt(j, i)` for storage-aware single-code access that routes a tree
-descent without materializing a row. The grid-dependent operations that
+`column(j)` for dense codes, `codeAt(j, i)` for storage-aware single-code
+access without materializing a row. A loop over rows takes the block itself,
+through [`withColumnCodes`](../../src/bartcore/rowtest.hpp), which looks the
+storage up once. The grid-dependent operations that
 FILL a block - `quantizeDenseInto`, `quantizeCscColumnInto`,
 `buildRankStorageInto` - are `ColumnStore` methods parameterized by the
 block and its row count, so train and test run one body each.

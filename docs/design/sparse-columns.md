@@ -79,7 +79,7 @@ real); CSC 6f bytes.
 
 - ColumnStore (or its BartData successor) gains a per-column storage
   kind; the partition dispatch in Tree::partitionChildren and the code
-  accessors (findBottomNodeForRow/ForObservation, quantize paths) branch
+  accessors (row routing, findBottomNodeForObservation, quantize paths) branch
   per column exactly as ordinal/categorical/pooled already do. Kernel
   vocabulary gains a partition over the rank layout, a scalar reference
   first (kernel-vocabulary.md conventions).

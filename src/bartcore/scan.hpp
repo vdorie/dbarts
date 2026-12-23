@@ -124,7 +124,7 @@ std::size_t scanOrdinalCuts(const ColumnStore& data, std::size_t variable,
   ConstantLeafScanBin missing;
 
   // histogram the members' statistics per code
-  withColumnCodes(data, variable, [&](auto codes) {
+  withColumnCodes(data.train, variable, [&](auto codes) {
     for (std::size_t i = 0; i < numMembers; ++i) {
       std::size_t obs = indices[i];
       xint_t code = codes.at(obs);
@@ -306,7 +306,7 @@ std::size_t scanCategoryHistogram(const ColumnStore& data, std::size_t variable,
   if (scratch.seen.size() < numBins) scratch.seen.resize(numBins, 0);
   scratch.touched.clear();
 
-  withColumnCodes(data, variable, [&](auto codes) {
+  withColumnCodes(data.train, variable, [&](auto codes) {
     for (std::size_t i = 0; i < numMembers; ++i) {
       std::size_t obs = indices[i];
       std::size_t code = codes.at(obs);
