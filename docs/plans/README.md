@@ -162,6 +162,8 @@ tiers takes the higher.
   or calibration gate): a plan with a blind critique; an implementer; one
   opus review that runs mutants. The same reviewer checks the fix round
   unless the fixes change engine behavior, which takes a fresh review.
+  The builder runs what [RNG classes and their gates](#rng-classes-and-their-gates)
+  asks and GitHub does not: the z compare against the previous baseline.
 - Small R-only fix (no draw moves; nothing a fit object carries changes; no
   argument, return shape or message changes beyond the fix's own; about 50
   lines of package code or fewer): no review agent. The orchestrator reads
@@ -194,11 +196,13 @@ tiers takes the higher.
 ## Local checks
 
 While working, run what helps. Then, once, on the commit you report, run
-`tools/local-checks.sh <library>`: the whole R suite and, when C or C++
-changed, the C++ tests (dec-B1014). The pull request opens at the builder's
-report, and the review runs beside GitHub's checks. GitHub runs everything,
-and nothing merges until it passes; a failure there goes to the builder with
-the review's findings. Nobody reruns what GitHub runs to see whether it passes.
+`tools/local-checks.sh <library>`: the whole R suite and, when C, C++ or
+configure changed, the C++ tests (dec-B1014). It can take 10 minutes: run it
+in the background and wait on it. The pull request opens at the builder's
+report (a stack's: Landing, step 3), and the review runs beside GitHub's
+checks. GitHub runs everything, and nothing merges until it passes; a failure
+there goes to the builder with the review's findings. Nobody reruns what
+GitHub runs to see whether it passes.
 
 A recorded result that changes (a baseline, a snapshot) is compared on the Mac,
 on the reference build, by whoever records it: Linux cannot tell a wrong
