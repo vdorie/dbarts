@@ -5391,7 +5391,7 @@ Internal:
 Record: scratch/prior-predictive-clock/; scratch/prior-predictive-clock-review/. Marked: blank. See also: [dec-B608], [dec-B631], [dec-A269]. [dec-A644]
 
 **No Mac job on a pull request: the calls made building it and in its review**
-Pull request 130. Builds dec-B1013, which rules on none of these. The script's change, .claude/scripts/land-pr.mjs, is not installed yet.
+Pull request 130. Builds dec-B1013, which rules on none of these. The script's change, .claude/scripts/land-pr.mjs, was installed on 2026-12-22.
 No call here changes what a user of the package gets; all are internal:
 1. [Builder] The Linux compare runs 2 seeds a scenario at full length, where the Mac's compare on main keeps all 20. Of 13 planted changes the Linux compare caught 12; the 13th, a tiny shift in a gamma draw's cutoff, also got past 20 seeds on the Mac, in the 56 scenarios run (the three slowest left out). The alternative was 20 seeds, about ten times the fitting.
 2. [Builder] Each commit is run with its own harness, and the base is GitHub's own merge parent, main's tip. The alternatives were the change's harness on both, which breaks where it uses what the base lacks, and the fork point.
@@ -5407,7 +5407,7 @@ No call here changes what a user of the package gets; all are internal:
 Record: scratch/ci-mac/ (report.md, build-notes.md, data/linux13.txt); scratch/ci-mac-build/ (progress.md, land-pr.patch, proof/); scratch/ci-mac-build-review/. Marked: blank. See also: [dec-B1013], [dec-B1012], [dec-A639], [dec-A640]. [dec-A645]
 
 **One local command: the calls made building it**
-Builds dec-B1014, which rules on none of these. The edits to the agents' instructions, scratch/local-checks/edits.md, are not installed yet.
+Builds dec-B1014, which rules on none of these. The edits to the agents' instructions, scratch/local-checks/edits.md, were installed on 2026-12-22.
 No call here changes what a user of the package gets; all are internal:
 1. [Builder; the core limit the coordinator's] The R suite and the C++ tests run side by side on 2 cores: the suite takes one, and the C++ tests build one file at a time. On a busy laptop an engine change took 9.3 minutes so (582 seconds of processor time), against 11.0 and 13.7 one after the other with two compile jobs (536 and 600 seconds). The alternatives were one after the other, and two compile jobs beside the suite, 8.0 minutes on 3 cores.
 2. [Builder; configure after review] The C++ tests run when anything under src/, inst/include/, standalone/ or tests/cpp/, or configure and its sources, differs from where the branch left origin/main; standalone/ holds C code those tests build, and configure writes headers they read. The alternative was to go by the files' endings, which misses the makefiles and the tables the tests include.
@@ -5435,9 +5435,9 @@ No call here changes what a user of the package gets; all are internal, and 1 to
 12. [Builder] TabArena's sets and splits come from OpenML, without that project's software. The alternative was to stop on that part.
 Record: scratch/evaluation-suite/ (progress.md, ratio.log, mut/); scratch/evaluation-suite-review/ (report.md, step1.txt, probe/). Marked: blank. See also: [dec-B1011], [dec-A643]. [dec-A647]
 
-**A pull request's checks in 22.7 minutes, measured, instead of about 30: the statistical draw comparison moves to main, and four other workflow changes**
+**A pull request's checks in 18 to 22 minutes, measured, instead of about 30: the statistical draw comparison moves to main, and four other workflow changes**
 From the study scratch/ci-minutes/report.md: a pull request's checks took about 30 minutes with a free queue. Shown: (a) run equivalence.yaml's comparison on main after each merge and make the four other changes, about 17 minutes a pull request; (b) keep it on pull requests and make the four, 17 to 20, recommended at first; (c) nothing, about 30. Told with it: it revises dec-B769's list of checks before a merge; two failures in 204 runs since June, neither shown to be caught by it alone; a draw error of the shipped x86 build alone could sit on main about 20 minutes plus the fix; gcc's memory checker stops covering the C++ tests in (a) and (b). The maintainer, 2026-12-22: "Dunno why you'd say b". The recommendation changed to (a), with the reasons: nothing caught alone; the exact tests and the R suite run the shipped x86 build before a merge; the same trade as the Mac jobs (dec-B1013). The maintainer, 2026-12-22: "If you have a good reason, you can do it. Up to yiu" He left it to the orchestrator, who chose (a); it is not a ruling of his between the options.
-Measured on pull request 132, with a free queue: 22.7 minutes, not 17. valgrind set it, 22.5 with its twelve processes in one job; next came exact-gates 18.7, polya-gamma-latents 18.1, gcc's memory checker 16.1 and logistic-and-monotone 15.9. valgrind's short run is since split over two jobs, about 15 and 13 minutes, which would leave exact-gates the longest; that is an estimate from the same run's log until the next run.
+Measured on pull request 132, with a free queue: 22.7 minutes, not 17. valgrind set it, 22.5 with its twelve processes in one job; next came exact-gates 18.7, polya-gamma-latents 18.1, gcc's memory checker 16.1 and logistic-and-monotone 15.9. valgrind's short run is since split over two jobs, about 15 and 13 minutes, which left other jobs the longest. The longest job of the next three runs (pull requests 132, 135 and 136) took 17.6 minutes (the leak check), 21.7 and 21.6 (exact-gates, which took 13.1 on the first of them). With three pull requests open at once, jobs also waited for a machine, 11 minutes in one case: GitHub runs 20 at a time.
 No call here changes what a user of the package gets; all are internal:
 1. [Orchestrator] The statistical comparison runs on main after each push that can change draws, weekly and by hand, and on no pull request. A started run finishes, and of the waiting ones only the newest is kept, as with the Mac jobs. The alternative was (b).
 2. [Orchestrator] The leak check of the C++ tests builds with clang and runs the suites side by side, four processes at once. The cost: gcc's memory check no longer sees tests/cpp; it still sees the whole R suite.
@@ -10398,6 +10398,13 @@ The rule: the revision, which replaces the (a) he had approved hours before; of 
 It ends dec-B769's audits of the builder's logs, since GitHub runs what they covered. That follows from the ruling; he did not say it.
 See also: [dec-B769], [dec-B929], [dec-B1013], [dec-A646].
 Record: tools/local-checks.sh; docs/plans/README.md, Local checks; scratch/local-gates/; scratch/rulings-2026-12-22.md. Marked: ruled by the maintainer, 2026-12-22. [dec-B1014]
+
+**The number-of-trees study runs in full before 1.0-0, about 50 core-hours as shown and never more than 70**
+bart() fits 75 trees in each of four chains; in 0.9-34 bart() fitted 200 in one chain and bart2() 75 in four. The maintainer set 75 in 2017; the commit gives no reason. Small runs seen before the study were mixed: with 200 trees the error was 8% higher on Friedman's function at 500 rows, and 4% and 8% lower on two smooth functions at 10,000. Shown, with the plan: (a) the full study, about 50 core-hours and never more than 70, recommended; (b) a smaller one, about 35, without the 2016 causal contest, two of the treatment-effect problems and 25 and 400 trees; (c) no study, keep 75, with bart()'s users moving from 200 to 75 on small, mixed runs.
+The maintainer, 2026-12-22: "Full study"
+The rule: (a). The alternatives were (b) and (c). The cost is the computing time, on two machines. It rules on no default: he chooses it from the report.
+He was then asked which kind of problem leads if kinds disagree, with four options, and said: "Let's not ad hoc this. What is professional and would pass review?" That is no choice among them, and the question was withdrawn: he was told that, by published practice, no kind leads, the analyses are fixed before the run, each kind is reported by itself, and the default is argued openly in the report. The protocol written so puts the cost at about 62 core-hours, under the same limit; he was told.
+Record: scratch/n-trees-study/ (plan.md, appendix.md) until the protocol is committed; scratch/rulings-2026-12-22.md. Not built. Marked: ruled by the maintainer, 2026-12-22. See also: [dec-B1011], [dec-B559], [dec-B633]. [dec-B1015]
 
 ## C. Agent-made decisions with no identified cost
 
