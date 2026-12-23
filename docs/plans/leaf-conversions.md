@@ -45,7 +45,7 @@ Run on the tip's build; "kept draw" is what the messages and the manual call a s
 fit is an intercept plus slopes on covariates standardized by a center and scale held by the leaf
 ([`LinearGaussianLeaf`](../../src/bartcore/model.hpp)); a gp leaf holds the same pair and a lengthscale
 ([`GPGaussianLeaf`](../../src/bartcore/model.hpp)). Every replay of a kept draw reads the leaf's current
-values ([`Chain::addFlatPredictions`](../../src/bartcore/chain.hpp),
+values (`Chain::addFlatPredictions`,
 `addFlatLinearPredictionsBelow`).
 
 Defects, measured (response sd about 2 throughout):

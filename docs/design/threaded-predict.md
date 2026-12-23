@@ -23,9 +23,8 @@ Native predict multithreading shipped once already, in 0.9-31 (commit
 released versions, not dead work. The bartcore C++20 rewrite forked
 past it during the engine cutover: `main`'s classic engine still
 carries the `numThreads` overload of `BARTFit::predict`, but
-bartcore's replay entry points ([`predictColumns`](../../src/bartcore/sampler.hpp),
-[`predictPerForestColumns`](../../src/bartcore/sampler.hpp),
-[`predictVarianceColumns`](../../src/bartcore/sampler.hpp)) never gained one, while
+bartcore's replay entry points (one today,
+[`predictColumns`](../../src/bartcore/sampler.hpp)) never gained one, while
 [`run`](../../src/bartcore/sampler.hpp) kept its fan-out.
 `docs/plans/archive/interface-review.md`'s F10 item
 ([docs/plans/interface-review.md:199](https://github.com/vdorie/dbarts/blob/c44fcbc50c929be2734fa8476e9ffe641b385768/docs/plans/interface-review.md#L199)) already records both
@@ -52,7 +51,7 @@ identical at every thread count. No RNG, no `Rf_error`, no `R_alloc`
 runs inside the threaded region - [`translateSource`](../../src/C_interface.cpp)'s
 `R_alloc` runs strictly before, so
 ["main-R-thread-only"](../../inst/include/dbarts/dbarts.h) stays unrelaxed. The
-same shape covers `predictPerForestColumns`, `predictVarianceColumns`, and
+same shape covers the per-forest fits, the variances and
 [`predictBlend`](../../R/generics.R) - the route by which a BCF fit's *plain*
 `predict` reaches the replay, via [`predictForest`](../../R/generics.R).
 

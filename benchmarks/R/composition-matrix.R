@@ -2311,17 +2311,10 @@ for (kept in c(TRUE, FALSE)) {
         "predict hetero variances, %s trees",
         if (kept) "kept" else "current"
       ),
-      if (kept) "S" else "M",
+      "S",
       function(s, seed) {
         draws <- drawsOf(s)
         prediction <- s$predict(mkXY(seed)$x[1:5, ])
-        if (!is.list(prediction)) {
-          effect(
-            isTRUE(all.equal(as.numeric(prediction), draws$test)),
-            "the run's test fits"
-          )
-          stop("$predict returned the means alone", call. = FALSE)
-        }
         effect(
           isTRUE(all.equal(as.numeric(prediction$mean), draws$test)) &&
             isTRUE(all.equal(
@@ -2334,8 +2327,7 @@ for (kept in c(TRUE, FALSE)) {
       setup = function(seed) {
         buildBase("hetero", seed, list(control = ctl(seed, keepTrees = kept)))
       },
-      anchor = "from the current trees it returns the means alone",
-      msg = if (!kept) "returned the means alone"
+      anchor = "from its kept trees and from the current ones alike"
     )
   })
 }
