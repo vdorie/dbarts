@@ -5406,6 +5406,18 @@ No call here changes what a user of the package gets; all are internal:
 11. [Reviewer] `land-pr.mjs --watch` exits 3 when a job was replaced and nothing failed, and its last line names the run to watch. The alternative, the builder's first, was to exit 0.
 Record: scratch/ci-mac/ (report.md, build-notes.md, data/linux13.txt); scratch/ci-mac-build/ (progress.md, land-pr.patch, proof/); scratch/ci-mac-build-review/. Marked: blank. See also: [dec-B1013], [dec-B1012], [dec-A639], [dec-A640]. [dec-A645]
 
+**One local command: the calls made building it**
+Builds dec-B1014, which rules on none of these. The edits to the agents' instructions, scratch/local-checks/edits.md, are not installed yet.
+No call here changes what a user of the package gets; all are internal:
+1. [Builder] The R suite and the C++ tests run side by side, on 3 cores, where an agent otherwise keeps to 2. An engine change took 8 minutes so and 13.7 one after the other, on the same busy laptop, for the same 600 seconds of processor time. The alternative was one after the other.
+2. [Builder] The C++ tests run when anything under src/, inst/include/, standalone/ or tests/cpp/ differs from where the branch left origin/main; standalone/ holds C code those tests build. The alternative was to go by the files' endings, which misses the makefiles and the tables the tests include.
+3. [Builder] A tree that changes during the run fails it, since the C++ tests compile from the tree for minutes. The alternative was to look only at the start.
+4. [Builder] A rebase has no rule of its own: the command runs once on the commit that is reported, and GitHub judges the rest. The alternative was to rerun what the rebase touched, as before.
+5. [Builder] Lint, the format check and the other quick checks are left to GitHub, where a slip costs a round. No list of them is kept for the laptop; the alternative was one.
+6. [Builder] The merge script stays as it is: `gh pr checks <n> --watch --fail-fast`, run in the background, ends at a pull request's first failure during the review. The alternative was a new option in the script.
+7. [Builder] The package's build leaves out every shell script directly under tools/, as it does the R scripts there; check-api-hash.sh was in the tarball until now. The alternative was to name the new script alone.
+Record: tools/local-checks.sh; docs/plans/README.md, Local checks; scratch/local-checks/. Marked: blank. See also: [dec-B1014], [dec-B769]. [dec-A646]
+
 **The evaluation suite: the calls made building it and in its review**
 In benchmarks/R/evaluation. Builds dec-B1011.
 No call here changes what a user of the package gets; all are internal, and 1 to 4 and 7 can move what a later study finds:
@@ -10374,6 +10386,16 @@ The rule: (a), no nightly run, and the replacing of waiting Mac jobs. The altern
 Not part of the ruling: the Linux compare runs 2 seeds a scenario, where the Mac's runs 20. That is the harness's choice, with its evidence in dec-A645.
 See also: [dec-B1012], [dec-B929], [dec-B769], [dec-A645].
 Record: .github/workflows/mac.yaml; docs/plans/README.md, CI and Landing; scratch/ci-mac/; scratch/rulings-2026-12-22.md. Marked: ruled by the maintainer, 2026-12-22. [dec-B1013]
+
+**One fixed command before a pull request on the laptop; GitHub runs everything and is the judge**
+Shown first, from scratch/local-gates/: (a) a script picks an agent's checks from the changed files and runs them once per finished version, the full suite and the plain C++ tests on the laptop, the rest on GitHub, engine pull requests opened before the review, recommended; (b) the same, pull requests after the review; (c) as before. Said with it: an accidental change of draws, a C++ memory error or a broken exact test would be seen only on the pull request, about 30 minutes each time.
+The maintainer, 2026-12-22: "Ok (a) is fine, but are the tests selected ad-hoc?" He was answered no: a fixed table of file paths in the script picks them.
+He then asked: "And how do we keep that up-to-date)", "But how can keeping the test plan up to date be made automatic and without relying on agent judgement?", "Is this whole thing flawed?", "Does that meet objectives of being lean?", and: "Ignore what has been approved previously. What's the right thing to do here? What are best practices or standards?"
+He was answered, with sources (DORA, Fowler, the Agile Alliance, data.table's and lme4's contributing guides), that picking tests is for suites far larger than this one. Shown: on the laptop, once before the pull request, an install, the whole R suite, and the C++ tests when C or C++ changed; on GitHub everything, and nothing merges until it passes; no table, no picking, no record of passes. Said: about 6 to 8 minutes for an R change, about 15 for an engine change unless the two run side by side.
+The maintainer, 2026-12-22: "Ok, proceed on that front."
+The rule: the revision, which replaces the (a) he had approved hours before. The alternatives were (b) and (c), and the selecting script. The cost is the one said at first.
+See also: [dec-B769], [dec-B929], [dec-B1013], [dec-A646].
+Record: tools/local-checks.sh; docs/plans/README.md, Local checks; scratch/local-gates/; scratch/rulings-2026-12-22.md. Marked: ruled by the maintainer, 2026-12-22. [dec-B1014]
 
 ## C. Agent-made decisions with no identified cost
 
