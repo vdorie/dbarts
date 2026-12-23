@@ -1239,14 +1239,15 @@ sbcMakeHeteroSampler <- function(config, thin) {
 
 # The three prior entries in the order the prior-predictive path uses, then the
 # four quantities a heteroscedastic generator needs: f at the training and test
-# rows through predict, and s at both through the accessor.
+# rows through predict, whose own variances are left, and s at both through the
+# accessor.
 sbcHeteroPriorDraw <- function(sampler, config) {
   sampler$sampleTreesFromPrior()
   sampler$sampleLeafParametersFromPrior()
   sampler$sampleVarianceForestFromPrior()
   list(
-    f = as.numeric(sampler$predict(config$x)),
-    fTest = as.numeric(sampler$predict(config$xTest)),
+    f = as.numeric(sampler$predict(config$x)$mean),
+    fTest = as.numeric(sampler$predict(config$xTest)$mean),
     s = sqrt(sampler$getVariance()[, 1L]),
     sTest = sqrt(sampler$getVariance(test = TRUE)[, 1L])
   )
@@ -1274,11 +1275,11 @@ sbcCheckVarianceChannel <- function(config, seed = 99L) {
   sampler <- sbcMakeHeteroSampler(config, 1L)
   sampler$sampleTreesFromPrior()
   sampler$sampleLeafParametersFromPrior()
-  meanBefore <- as.numeric(sampler$predict(config$x))
-  meanBeforeTest <- as.numeric(sampler$predict(config$xTest))
+  meanBefore <- as.numeric(sampler$predict(config$x)$mean)
+  meanBeforeTest <- as.numeric(sampler$predict(config$xTest)$mean)
   sampler$sampleVarianceForestFromPrior()
-  meanAfter <- as.numeric(sampler$predict(config$x))
-  meanAfterTest <- as.numeric(sampler$predict(config$xTest))
+  meanAfter <- as.numeric(sampler$predict(config$x)$mean)
+  meanAfterTest <- as.numeric(sampler$predict(config$xTest)$mean)
   spec <- sbcFamilySpec(config, 1L, seed)
   drawn <- spec$draw()
   fit <- spec$fit(drawn$y)
@@ -2541,8 +2542,13 @@ sbcCheckLatentConsistency <- function(config, seed = 99L) {
   drawn <- spec$draw()
   fit <- spec$fit(drawn$y)
   res <- fit$run(0L, 1L)
-  maxDiff <- max(abs(res$train[, 1] - as.numeric(fit$predict(config$x))))
-  maxDiffTest <- max(abs(res$test[, 1] - as.numeric(fit$predict(config$xTest))))
+  # a variance forest's sampler predicts its variances beside the means
+  meanAt <- function(x) {
+    predicted <- fit$predict(x)
+    as.numeric(if (is.list(predicted)) predicted$mean else predicted)
+  }
+  maxDiff <- max(abs(res$train[, 1] - meanAt(config$x)))
+  maxDiffTest <- max(abs(res$test[, 1] - meanAt(config$xTest)))
   list(
     maxDiff = maxDiff,
     maxDiffTest = maxDiffTest,

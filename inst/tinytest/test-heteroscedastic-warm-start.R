@@ -81,7 +81,7 @@ expect_identical(liveVariance(dest$state), expected)
 
 # the two halves come from ONE sample: the mean forest reproduces the donor's
 # fit at the same k
-expect_equal(as.vector(dest$predict(xHet)), donorSamples$train[, k])
+expect_equal(as.vector(dest$predict(xHet)$mean), donorSamples$train[, k])
 
 ## ---- a live-sourced start is unchanged ----
 liveDonor <- hetSampler(FALSE)
