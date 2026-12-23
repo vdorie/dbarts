@@ -878,7 +878,7 @@ static void assertDoubleConstraint(const char* name, rc_boundType_ boundType, do
     break;
     case RC_BOUND_LEQ:
     if (bound == R_NegInf && value != R_NegInf) Rf_error("%s must be equal to negative infinity", name);
-    if (bound == R_PosInf && value > bound) Rf_error("%s must be less than or equal to %f", name, bound);
+    if (bound != R_PosInf && value > bound) Rf_error("%s must be less than or equal to %f", name, bound);
     break;
     case RC_BOUND_EQ:
     if (value != bound) Rf_error("%s must be equal to %f", name, bound);
