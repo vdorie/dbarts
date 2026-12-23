@@ -74,7 +74,7 @@ standardized <- function(r) {
   r
 }
 
-# One arm's own reading, and the paired one against its reference.
+# One arm's own reading, and the paired one against a reference.
 readArm <- function(x, how, settings = NULL) {
   switch(
     how,
@@ -102,7 +102,8 @@ matched <- function(x, y, metric) {
   list(
     x = x[[metric]][match(shared, x$rep)],
     reference = y[[metric]][match(shared, y$rep)],
-    settings = settingsOf(x$problem[1L], shared)
+    settings = settingsOf(x$problem[1L], shared),
+    rep = shared
   )
 }
 
@@ -155,27 +156,26 @@ ownValue <- function(own, how) {
   )
 }
 
-readingLine <- function(own, pair, pairs, how, reference, precision) {
-  text <- ownValue(own, how)
-  if (is.null(pair)) {
-    return(text)
+# The pairs, the difference, the largest loss it allows, and whether it is
+# resolved.
+pairedCells <- function(m, how, precision) {
+  pair <- readPair(m, how)
+  label <- ""
+  if (how != "plain") {
+    stated <- precision[[if (how %in% c("root", "error")) 1L else 2L]]
+    label <- resolvedLabel(pair, stated)
   }
-  versus <- sprintf(
-    "%+.4f [%+.4f, %+.4f]",
-    pair[["estimate"]],
-    pair[["lo"]],
-    pair[["hi"]]
+  c(
+    format(length(m$x)),
+    sprintf(
+      "%+.4f [%+.4f, %+.4f]",
+      pair[["estimate"]],
+      pair[["lo"]],
+      pair[["hi"]]
+    ),
+    largestLoss(pair, how, mean(m$reference)),
+    label
   )
-  label <- if (how == "plain") {
-    ""
-  } else {
-    resolvedLabel(
-      pair,
-      precision[[if (how %in% c("root", "error")) 1L else 2L]]
-    )
-  }
-  loss <- largestLoss(pair, how, reference)
-  c(text, format(pairs), versus, loss, label)
 }
 
 # Always beside the readings: each arm's fits, failures, fits that warned and
@@ -207,11 +207,13 @@ fitsReport <- function(r, columns = "arm") {
 }
 
 # A comparison is flagged where either arm failed on more than 5 percent of the
-# problem's data sets.
+# problem's data sets, or of a real set's splits.
+tooManyFailed <- function(s) sum(s$status != "ok") > 0.05 * nrow(s)
+
 flagFailures <- function(x, y, arm, against, where = "") {
   for (s in list(x, y)) {
     failed <- sum(s$status != "ok")
-    if (failed > 0.05 * nrow(s)) {
+    if (tooManyFailed(s)) {
       cat(sprintf(
         "  FLAG %s%s against %s: %s failed on %d of %d data sets\n",
         where,
@@ -275,18 +277,20 @@ problemReport <- function(r, kind, precision) {
   first <- match(r$arm, unique(c("default", "default.long", r$arm)))
   r <- r[order(first, r$length, r$rep), ]
   own <- r$arm
-  against <- vapply(own, function(a) arms[[a]]$against, "")
-  against <- atLength(against, r$length)
   r$arm <- atLength(own, r$length)
   names <- unique(r$arm)
-  against <- against[match(names, r$arm)]
-  names(against) <- names
   byArm <- split(r, factor(r$arm, names))
+  against <- lapply(match(names, r$arm), function(i) {
+    references <- arms[[own[i]]]$against
+    references <- atLength(references, r$length[i])
+    intersect(setdiff(references, r$arm[i]), names)
+  })
+  names(against) <- names
   fitsReport(r)
   for (a in names) {
     s <- byArm[[a]]
-    if (against[[a]] %in% names && against[[a]] != a) {
-      flagFailures(s, byArm[[against[[a]]]], a, against[[a]])
+    for (reference in against[[a]]) {
+      flagFailures(s, byArm[[reference]], a, reference)
     }
     late <- arms[[own[match(a, r$arm)]]]$long && s$length[1L] == max(r$length)
     apart <- sum(s$settled == 0 & s$status == "ok", na.rm = TRUE)
@@ -313,50 +317,44 @@ problemReport <- function(r, kind, precision) {
       if (nrow(s) < 2L) {
         next
       }
-      pair <- NULL
-      pairs <- 0L
-      level <- NA_real_
-      if (against[[a]] %in% names && against[[a]] != a) {
-        m <- matched(s, byArm[[against[[a]]]], metric)
-        pairs <- length(m$x)
-        if (pairs > 1L) {
-          pair <- readPair(m, how)
-          level <- mean(m$reference)
-          if (how == "root" && !is.null(m$settings)) {
-            ends <- leaveOutRange(m$x, m$reference, m$settings)
-            moves <- c(
-              moves,
-              sprintf(
-                "  %s, %s: %+.4f to %+.4f leaving out each setting in turn\n",
-                metric,
-                a,
-                ends[1L],
-                ends[2L]
-              )
-            )
-          }
-        }
-      }
-      line <- readingLine(
-        readArm(s[[metric]], how, settingsOf(s$problem[1L], s$rep)),
-        pair,
-        pairs,
-        how,
-        level,
-        precision
-      )
-      length(line) <- 5L
-      line[is.na(line)] <- ""
-      lines[[length(lines) + 1L]] <- c(
+      own <- readArm(s[[metric]], how, settingsOf(s$problem[1L], s$rep))
+      line <- c(
         if (a == names[1L]) labelOf(k[i, ]) else "",
         a,
-        line
+        ownValue(own, how)
       )
+      paired <- lapply(against[[a]], function(reference) {
+        m <- matched(s, byArm[[reference]], metric)
+        if (length(m$x) < 2L) {
+          return(NULL)
+        }
+        if (how == "root" && !is.null(m$settings)) {
+          ends <- leaveOutRange(m$x, m$reference, m$settings)
+          moves <<- c(
+            moves,
+            sprintf(
+              "  %s, %s against %s: %+.4f to %+.4f leaving out each setting\n",
+              metric,
+              a,
+              reference,
+              ends[1L],
+              ends[2L]
+            )
+          )
+        }
+        c(reference, pairedCells(m, how, precision))
+      })
+      paired <- do.call(rbind, paired)
+      if (is.null(paired)) {
+        paired <- matrix("", 1L, 5L)
+      }
+      line <- rbind(line, matrix("", nrow(paired) - 1L, length(line)))
+      lines[[length(lines) + 1L]] <- cbind(line, paired)
     }
   }
   printLines(
     lines,
-    c("", "arm", "value (error)", "pairs", "against its reference", "loss", "")
+    c("", "arm", "value (error)", "against", "pairs", "difference", "loss", "")
   )
   cat(moves, sep = "")
 }
@@ -387,57 +385,69 @@ printLines <- function(lines, header) {
 # The real sets of one kind of outcome: each set, then the sets as the sample.
 realReport <- function(r, kind, precision) {
   sets <- tabarena()
-  sets <- sets[paste0("real.", sets$name) %in% r$problem, ]
+  sets <- intersect(paste0("real.", sets$name), r$problem)
   k <- readings[[kind]]
-  k <- k[k$metric %in% names(r), ]
+  k <- k[k$metric %in% names(r) & k$how != "plain", ]
   for (a in setdiff(unique(r$arm), "default")) {
-    against <- arms[[a]]$against
-    for (name in paste0("real.", sets$name)) {
-      s <- r[r$problem == name, ]
-      where <- paste0(sub("real.", "", name, fixed = TRUE), ", ")
-      flagFailures(s[s$arm == a, ], s[s$arm == against, ], a, against, where)
-    }
-    for (i in which(k$how != "plain")) {
-      how <- k$how[i]
-      metric <- k$metric[i]
-      values <- numeric()
-      lines <- list()
-      for (name in paste0("real.", sets$name)) {
+    for (against in intersect(arms[[a]]$against, r$arm)) {
+      for (name in sets) {
         s <- r[r$problem == name, ]
-        m <- matched(s[s$arm == a, ], s[s$arm == against, ], metric)
-        if (length(m$x) == 0L) {
-          lines[[length(lines) + 1L]] <- c(name, "no fits", "", "")
-          next
-        }
-        e <- readSplits(m, how)
-        values[[name]] <- e[["estimate"]]
-        lines[[length(lines) + 1L]] <- c(
-          name,
-          sprintf("%.4g, %.4g", mean(m$reference), mean(m$x)),
-          sprintf("%+.4f [%+.4f, %+.4f]", e[[1L]], e[[3L]], e[[4L]]),
-          sprintf("%d splits", length(m$x))
-        )
+        where <- paste0(sub("real.", "", name, fixed = TRUE), ", ")
+        flagFailures(s[s$arm == a, ], s[s$arm == against, ], a, against, where)
       }
-      cat("\n", labelOf(k[i, ]), ", ", a, " against ", against, "\n", sep = "")
-      printLines(lines, c("set", paste0(against, ", arm"), "difference", ""))
-      if (length(values) > 1L) {
-        e <- setsOver(values)
-        cat(sprintf(
-          paste(
-            "  over %d sets %+.4f [%+.4f, %+.4f];",
-            "resampled [%+.4f, %+.4f], Wilcoxon p %.2g %s\n"
-          ),
-          length(values),
-          e[["estimate"]],
-          e[["lo"]],
-          e[["hi"]],
-          e[["loResampled"]],
-          e[["hiResampled"]],
-          e[["wilcoxon"]],
-          resolvedLabel(e, precision[[if (how == "error") 1L else 2L]])
-        ))
+      for (i in seq_len(nrow(k))) {
+        cat(
+          "\n",
+          labelOf(k[i, ]),
+          ", ",
+          a,
+          " against ",
+          against,
+          "\n",
+          sep = ""
+        )
+        overSets(r, sets, k[i, ], a, against, precision)
       }
     }
+  }
+}
+
+overSets <- function(r, sets, k, a, against, precision) {
+  values <- numeric()
+  lines <- list()
+  for (name in sets) {
+    s <- r[r$problem == name, ]
+    m <- matched(s[s$arm == a, ], s[s$arm == against, ], k$metric)
+    if (length(m$x) == 0L) {
+      lines[[length(lines) + 1L]] <- c(name, "no fits", "", "")
+      next
+    }
+    e <- readSplits(m, k$how)
+    values[[name]] <- e[["estimate"]]
+    lines[[length(lines) + 1L]] <- c(
+      name,
+      sprintf("%.4g, %.4g", mean(m$reference), mean(m$x)),
+      sprintf("%+.4f [%+.4f, %+.4f]", e[[1L]], e[[3L]], e[[4L]]),
+      sprintf("%d splits", length(m$x))
+    )
+  }
+  printLines(lines, c("set", paste0(against, ", arm"), "difference", ""))
+  if (length(values) > 1L) {
+    e <- setsOver(values)
+    cat(sprintf(
+      paste(
+        "  over %d sets %+.4f [%+.4f, %+.4f];",
+        "resampled [%+.4f, %+.4f], Wilcoxon p %.2g %s\n"
+      ),
+      length(values),
+      e[["estimate"]],
+      e[["lo"]],
+      e[["hi"]],
+      e[["loResampled"]],
+      e[["hiResampled"]],
+      e[["wilcoxon"]],
+      resolvedLabel(e, precision[[if (k$how == "error") 1L else 2L]])
+    ))
   }
 }
 
@@ -483,210 +493,6 @@ suiteReport <- function(results, size, ratio, coverage) {
       fitsReport(r, c("problem", "arm"))
       realReport(r, kind, precision)
     }
-  }
-}
-
-## ------------------------------------------------- the spread, and the rows
-
-# Per problem and leading reading, the half-width stated and the one reached of
-# the difference between two arms. Exchanging the arms, or making all of one's
-# errors smaller by any factor, changes nothing here.
-spreadReport <- function(results, pair, precision) {
-  lines <- list()
-  for (name in intersect(names(problems), results$problem)) {
-    r <- results[results$problem == name, ]
-    k <- readings[[problems[[name]]$kind]]
-    k <- k[k$lead & k$metric %in% names(r), ]
-    for (i in seq_len(nrow(k))) {
-      how <- k$how[i]
-      arm <- function(a) r[r$arm == a, ]
-      m <- matched(arm(pair[1L]), arm(pair[2L]), k$metric[i])
-      sets <- length(m$x)
-      if (sets < 2L) {
-        next
-      }
-      e <- readPair(m, how)
-      half <- unname(e["hi"] - e["lo"]) / 2
-      stated <- precision[[if (how %in% c("root", "error")) 1L else 2L]]
-      known <- isTRUE(is.finite(half))
-      lines[[length(lines) + 1L]] <- c(
-        name,
-        k$metric[i],
-        format(sets),
-        if (is.na(stated)) "none" else format(stated),
-        if (known) sprintf("%.4f", half) else "not known"
-      )
-    }
-  }
-  printLines(lines, c("problem", "reading", "data sets", "stated", "reached"))
-}
-
-# The extension the rule gives, from the sd of the paired log ratios and never
-# their mean: a problem whose half-width on the error of the function or of the
-# individual effects is above the stated one gets the data sets that would reach
-# it, at most twice the usual count, in whole rounds of its settings; in the
-# order of `may`, until the next would pass `hours`.
-extensionOf <- function(results, pair, may, stated, hours) {
-  chosen <- character()
-  for (name in may) {
-    r <- results[results$problem == name, ]
-    arm <- lapply(pair, function(a) r[r$arm == a, ])
-    needed <- 0
-    for (metric in intersect(c("rmse", "ite.rmse"), names(r))) {
-      m <- matched(arm[[1L]], arm[[2L]], metric)
-      n <- length(m$x)
-      e <- if (n > 1L) meansOver(log(m$x) - log(m$reference), m$settings)
-      half <- if (n > 1L) 1.96 * sqrt(e$var[1L]) else 0
-      if (isTRUE(half > stated)) {
-        needed <- max(needed, ceiling(n * (half / stated)^2))
-      }
-    }
-    round <- problems[[name]]$settings
-    usual <- problems[[name]]$reps[["full"]]
-    sets <- min(ceiling(needed / round) * round, 2 * usual)
-    if (sets <= usual) {
-      next
-    }
-    each <- vapply(arm, function(s) mean(s$cpu, na.rm = TRUE), 0)
-    hours <- hours - (sets - usual) * sum(each) / 3600
-    if (hours < 0) {
-      break
-    }
-    chosen <- c(chosen, paste0(name, ":", sets))
-  }
-  paste(chosen, collapse = ",")
-}
-
-# The main comparison of a protocol against the training rows: for each plot
-# and leading reading, one row a problem or real set.
-rowDifferences <- function(results, protocol) {
-  a <- protocol$main
-  against <- arms[[a]]$against
-  one <- function(plot, name, kind, read) {
-    r <- results[results$problem == name, ]
-    k <- readings[[kind]]
-    k <- k[k$lead & k$metric %in% names(r), ]
-    lines <- lapply(seq_len(nrow(k)), function(i) {
-      m <- matched(r[r$arm == a, ], r[r$arm == against, ], k$metric[i])
-      if (length(m$x) < 2L) {
-        return(NULL)
-      }
-      e <- read(m, k$how[i])
-      data.frame(
-        plot = plot,
-        problem = name,
-        reading = k$metric[i],
-        how = k$how[i],
-        rows = stats::median(r$n, na.rm = TRUE),
-        estimate = e[["estimate"]],
-        lo = e[["lo"]],
-        hi = e[["hi"]]
-      )
-    })
-    do.call(rbind, lines)
-  }
-  simulated <- lapply(names(protocol$rows), function(plot) {
-    lapply(protocol$rows[[plot]], function(name) {
-      one(plot, name, problems[[name]]$kind, readPair)
-    })
-  })
-  sets <- tabarena()
-  real <- lapply(which(sets$listed), function(i) {
-    kind <- sets$outcome[i]
-    one(paste("real,", kind), paste0("real.", sets$name[i]), kind, readSplits)
-  })
-  do.call(rbind, c(unlist(simulated, recursive = FALSE), real))
-}
-
-# The same comparison in each setting of the problems that have a list of them:
-# the means of the log ratio and of the difference in coverage.
-settingDifferences <- function(results, protocol) {
-  pair <- mainPair(protocol)
-  listed <- vapply(problems, function(p) p$settings > 1L, NA)
-  parts <- lapply(
-    intersect(names(problems)[listed], results$problem),
-    function(name) {
-      r <- results[results$problem == name, ]
-      k <- readings[[problems[[name]]$kind]]
-      k <- k[k$lead & k$how != "root" & k$metric %in% names(r), ]
-      lapply(seq_len(nrow(k)), function(i) {
-        m <- matched(
-          r[r$arm == pair[2L], ],
-          r[r$arm == pair[1L], ],
-          k$metric[i]
-        )
-        d <- if (k$how[i] == "error") {
-          log(m$x / m$reference)
-        } else {
-          m$x - m$reference
-        }
-        means <- tapply(d, m$settings, mean)
-        data.frame(
-          problem = name,
-          reading = k$metric[i],
-          how = k$how[i],
-          setting = as.integer(names(means)),
-          estimate = as.vector(means)
-        )
-      })
-    }
-  )
-  do.call(rbind, unlist(parts, recursive = FALSE))
-}
-
-unitOf <- function(how) {
-  if (how %in% c("root", "error")) {
-    "log ratio of errors"
-  } else {
-    "difference in coverage"
-  }
-}
-
-# One panel a plot and reading against the training rows, then one a problem and
-# reading over its settings, from the lowest to the highest.
-plotDifferences <- function(rows, settings, path) {
-  ensureDir(dirname(path))
-  byRows <- split(rows, paste0(rows$plot, ": ", rows$reading))
-  bySetting <- list()
-  if (!is.null(settings)) {
-    bySetting <- split(
-      settings,
-      paste0(settings$problem, ": ", settings$reading)
-    )
-  }
-  grid <- grDevices::n2mfrow(length(byRows) + length(bySetting))
-  grDevices::pdf(path, 3 * grid[2L], 3 * grid[1L])
-  on.exit(grDevices::dev.off())
-  graphics::par(mfrow = grid, mar = c(4, 4, 2, 1))
-  for (panel in names(byRows)) {
-    p <- byRows[[panel]]
-    ends <- c(p$lo, p$hi)
-    graphics::plot(
-      p$rows,
-      p$estimate,
-      log = "x",
-      ylim = range(0, p$estimate, ends[is.finite(ends)]),
-      pch = 19,
-      main = panel,
-      xlab = "training rows",
-      ylab = unitOf(p$how[1L])
-    )
-    graphics::abline(h = 0, col = "gray")
-    # an interval without an end runs off the plot
-    edge <- graphics::par("usr")[3:4]
-    graphics::segments(p$rows, pmax(p$lo, edge[1L]), y1 = pmin(p$hi, edge[2L]))
-  }
-  for (panel in names(bySetting)) {
-    p <- bySetting[[panel]]
-    graphics::plot(
-      sort(p$estimate),
-      pch = 19,
-      ylim = range(0, p$estimate),
-      main = panel,
-      xlab = "settings, in order",
-      ylab = unitOf(p$how[1L])
-    )
-    graphics::abline(h = 0, col = "gray")
   }
 }
 

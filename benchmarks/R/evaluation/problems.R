@@ -110,6 +110,51 @@ makeHeHahn <- function(n, which) {
   }
 }
 
+# A function with small local features: 2 (x4 + x5) and, inside each of 200 small
+# boxes in x1, x2 and x3, that box's level. The boxes are one draw for every data
+# set. The noise variance is half the variance of f, `localVariance`, which is
+# that of 1,000,000 rows (localBoxes() and test.R).
+localBoxes <- function() {
+  withSeed(seedOf("local", "boxes"), {
+    side <- matrix(runif(600L, 0.04, 0.12), 200L)
+    lower <- matrix(runif(600L), 200L) * (1 - side)
+    list(lower = lower, upper = lower + side, level = rnorm(200L, 0, 4))
+  })
+}
+
+localMean <- function(x, boxes = localBoxes()) {
+  f <- 2 * (x[, 4L] + x[, 5L])
+  for (b in seq_along(boxes$level)) {
+    held <- which(x[, 1L] >= boxes$lower[b, 1L] & x[, 1L] < boxes$upper[b, 1L])
+    for (j in 2:3) {
+      at <- x[held, j]
+      held <- held[at >= boxes$lower[b, j] & at < boxes$upper[b, j]]
+    }
+    f[held] <- f[held] + boxes$level[b]
+  }
+  f
+}
+
+localVariance <- 2.373497
+
+makeLocal <- function(n) {
+  force(n)
+  function(seed, rep, size) {
+    withSeed(seed, {
+      x <- matrix(runif((n + 1000L) * 10L), ncol = 10L)
+      colnames(x) <- paste0("x", 1:10)
+      f <- localMean(x)
+      fit <- seq_len(n)
+      list(
+        x = x[fit, ],
+        y = f[fit] + rnorm(n, 0, sqrt(localVariance / 2)),
+        xNew = x[-fit, ],
+        fNew = f[-fit]
+      )
+    })
+  }
+}
+
 ## ----------------------------------------------------- treatment effects
 
 # Hahn, Murray and Carvalho (2020), section 6.1. The text gives x4 two levels
@@ -164,11 +209,14 @@ acicSurfaces <- function(setting, iteration) {
   withSeed(1L, acic("dgp_2016")(acic("input_2016"), parameters, iteration))
 }
 
-# With `n`, that many rows of the same data sets, drawn without replacement.
+# The full size starts at each setting's second data set, the first being the
+# published check's. With `n`, that many rows of the same data sets, drawn
+# without replacement.
 makeAcic <- function(n = NULL) {
   force(n)
   function(seed, rep, size) {
-    d <- acicSurfaces((rep - 1L) %% 77L + 1L, (rep - 1L) %/% 77L + 1L)
+    first <- if (size == "full") 2L else 1L
+    d <- acicSurfaces((rep - 1L) %% 77L + 1L, (rep - 1L) %/% 77L + first)
     rows <- seq_along(d$z)
     if (!is.null(n)) {
       rows <- withSeed(seed, sample.int(length(rows), n))
@@ -483,6 +531,8 @@ problems <- c(
       trig1k = own("known", makeHeHahn(1000L, "trigpoly"), 100L, 3),
       friedman10k = own("known", makeFriedman(10000L, 10L, 1), 100L, 20),
       friedman100k = own("known", makeFriedman(100000L, 10L, 1), 10L, 300),
+      local10k = own("known", makeLocal(10000L), 100L, 20),
+      local100k = own("known", makeLocal(100000L), 10L, 300),
       acic1k = own("effects", makeAcic(1000L), 231L, 11, settings = 77L)
     )
   }),

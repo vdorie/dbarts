@@ -36,7 +36,8 @@ for (file in c(
   "arms.R",
   "problems.R",
   "protocols.R",
-  "report.R"
+  "report.R",
+  "analyses.R"
 )) {
   source(file.path(harnessDir(), file))
 }
@@ -300,9 +301,9 @@ usualSets <- function(size) {
 
 # The jobs of a run. `sets` is how many data sets the question's main pair of
 # arms, `extended`, has of each problem; other arms have the usual count, and
-# long ones each length of the first 10. Repetitions of block b follow the usual count of those of block
-# b - 1, so a new block is new seeds, and new data everywhere but in the real
-# sets.
+# long ones each length of the first 10. Repetitions of block b follow the usual
+# count of those of block b - 1, so a new block is new seeds, and new data
+# everywhere but in the real sets.
 jobsOf <- function(
   size,
   pairs,
@@ -777,8 +778,12 @@ reportAction <- function(option) {
     path <- paste0(option("question"), "-differences.pdf")
     path <- file.path(dirname(resultsPath(size)), path)
     protocol <- protocolOf(option("question"))
-    rows <- rowDifferences(results, protocol)
-    plotDifferences(rows, settingDifferences(results, protocol), path)
+    d <- mainReadings(results, protocol)
+    cat("\nThe main comparison:", rev(mainPair(protocol)), "(arm, reference)\n")
+    countedReport(d, protocol)
+    sizeReport(results, d, protocol)
+    settings <- settingDifferences(results, protocol)
+    plotDifferences(panelsOf(d, protocol), settings, path)
     cat("\nDifferences against training rows and by setting:", path, "\n")
   }
 }

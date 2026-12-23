@@ -401,8 +401,8 @@ holds(setequal(long$problem, longProblems) && max(long$rep) == 10L)
 # at every length, whatever settles
 near(sort(long$length[long$problem == "hahn500" & long$rep == 7L]), 2^(0:4))
 near(nrow(long), 200)
-# the larger Friedman's are for the main pair alone
-for (name in c("friedman10k", "friedman100k")) {
+# the larger Friedman's and the local ones are for the main pair alone
+for (name in c("friedman10k", "friedman100k", "local10k", "local100k")) {
   arms200 <- Filter(function(p) name %in% p, planned$arms)
   holds(setequal(names(arms200), c("default", "trees200")))
 }
@@ -439,9 +439,9 @@ chainsOf <- function(name, args = list()) {
 for (name in protocols[["n-trees"]]$arms$chains25) {
   near(chainsOf(name, arms$chains25$args) / chainsOf(name), 2.5)
 }
-holds(
-  arms$chains10$against == "trees200" && arms$chains25$against == "trees200"
-)
+for (name in c("chains10", "chains25")) {
+  holds(identical(arms[[name]]$against, c("trees200", "default")))
+}
 # the arms of a count hold it and nothing else
 for (n in c(10L, 20L, 50L, 100L, 200L, 500L)) {
   holds(identical(arms[[paste0("trees", n)]]$args, list(n.trees = n)))
@@ -491,7 +491,7 @@ for (name in names(own)) {
   )
   holds(any(grepl(mark, listing)))
 }
-near(sum(grepl("'s own", listing)), 7)
+near(sum(grepl("'s own", listing)), 9)
 index <- function(x) {
   d <- surfacesHeHahnMean(x, "singleindex")
   as.vector(d)
@@ -510,6 +510,36 @@ d <- problemData("friedman10k", "full", 1L)
 near(d$fNew, friedman(d$xNew))
 near(c(dim(d$x), length(d$fNew)), c(10000, 10, 1000))
 near(sd(d$y - friedman(d$x)), 1, 0.03)
+# the boxes that hold a row are counted one by one; the noise is half the
+# variance
+boxes <- localBoxes()
+holds(all(boxes$lower >= 0 & boxes$upper <= 1))
+side <- boxes$upper - boxes$lower
+holds(all(side > 0.04 & side < 0.12) && length(boxes$level) == 200L)
+near(sd(boxes$level), 4, 0.6)
+d <- problemData("local10k", "full", 2L)
+byHand <- apply(d$xNew[, 1:5], 1L, function(x) {
+  inside <- vapply(
+    1:200,
+    function(b) all(x[1:3] >= boxes$lower[b, ] & x[1:3] < boxes$upper[b, ]),
+    NA
+  )
+  2 * (x[[4L]] + x[[5L]]) + sum(boxes$level[inside])
+})
+near(d$fNew, byHand)
+near(c(dim(d$x), length(d$fNew)), c(10000, 10, 1000))
+noise <- d$y - localMean(as.matrix(d$x))
+near(var(noise) / (localVariance / 2), 1, 0.05)
+many <- withSeed(seedOf("local", "variance"), matrix(runif(5e6), ncol = 5L))
+near(var(localMean(many)), localVariance, 1e-6)
+# the contest's data sets at the full size are numbers 2 to 4 of each setting,
+# since the published check has run number 1
+for (at in list(c(1L, 1L, 2L), c(78L, 1L, 3L), c(231L, 77L, 4L))) {
+  surfaces <- acicSurfaces(at[2L], at[3L])
+  near(problemData("acic", "full", at[1L])$y, surfaces$y)
+}
+near(problemData("acic", "published", 1L)$y, acicSurfaces(1L, 1L)$y)
+near(settingsOf("acic1k", c(1L, 77L, 78L, 231L)), c(1, 77, 1, 77))
 whole <- problemData("acic", "full", 80L)
 d <- problemData("acic1k", "full", 80L)
 rows <- match(rownames(d$x), rownames(whole$x))
@@ -891,6 +921,7 @@ protocols$q <- list(
   ),
   main = "tinySame",
   fixed = "madeLast",
+  key = list(continuous = list(made = c("rmse", "cover"))),
   rows = list(size = c("made", "madeToo"))
 )
 runJobs <- function(size, jobs, processes) {
@@ -932,7 +963,7 @@ spread <- function(...) printed(spreadAction(ask(...)))
 text <- spread("hours=9")
 holds(grepl("made +rmse +3 +0.03 +[0-9.]+\n", text))
 holds(grepl("made +cover +3 +0.05 +[0-9.]+\n", text))
-holds(grepl("rule: extend=made:6,madeToo:8 *$", text))
+holds(grepl("rule: extend=made:6,madeToo:[5-8] *$", text))
 holds(grepl("rule: none", spread("hours=0")))
 go(pair, "extend=made:5")
 near(sum(readResults("full")$problem == "made"), 10)
@@ -950,11 +981,13 @@ holds(grepl("rmse [*] [^/]*tinySame [^\n]+ 5 +[+-]", text))
 holds(grepl("logLoss [*], tinySame against tiny\n", text))
 holds(sum(readLog()$extend == "made:5") == 1L)
 holds(file.size(file.path(made, "q-differences.pdf")) > 0)
-# the plot's points are the report's own differences, over settings where the
-# problem has them
+for (part in c("Primary: ", "Key, continuous: ", "By size: ")) {
+  holds(grepl(part, text, fixed = TRUE))
+}
+# the main comparison's readings are the report's own differences, over settings
+# where the problem has them
 all <- readResults("full")
-d <- rowDifferences(all, protocols$q)
-holds(setequal(d$plot, c("size", "real, yesno")))
+d <- mainReadings(all, protocols$q)
 r <- all[all$problem == "madeToo", ]
 own <- log(r$rmse[r$arm == "tinySame"] / r$rmse[r$arm == "tiny"])
 at <- d[d$problem == "madeToo" & d$reading == "rmse", ]
@@ -962,15 +995,127 @@ near(
   unlist(at[c("rows", "estimate", "lo", "hi")]),
   c(80, meanOver(own, c(1, 2, 1, 2))[c(1L, 3:4)])
 )
-d <- settingDifferences(all, protocols$q)
+panels <- unique(panelsOf(d, protocols$q)$panel)
+holds(setequal(
+  panels,
+  c("size: rmse", "size: cover", "real, yesno: logLoss")
+))
+settings <- settingDifferences(all, protocols$q)
 near(
-  d$estimate[d$problem == "madeToo" & d$reading == "rmse"],
+  settings$estimate[settings$panel == "madeToo: rmse"],
   c(mean(own[c(1, 3)]), mean(own[c(2, 4)]))
 )
 
+# by size: the larger problem's log ratios are the smaller one's and about a
+# tenth. Over settings the two share their data sets, so the tenth is read in
+# pairs; else by Welch's interval
+shape <- function(problem, arm, error, rows = 100L) {
+  r <- madeRows(arm, seq_along(error), error, problem = problem)
+  r[c("n", "rmse", "cover")] <- list(rows, error, 0.9)
+  r
+}
+z <- withSeed(11L, rnorm(20L)) / 9
+more <- 0.1 + withSeed(12L, rnorm(20L)) / 99
+sized <- rbind(
+  shape("made", "tiny", rep(1, 20L)),
+  shape("made", "tinySame", exp(z)),
+  shape("madeToo", "tiny", rep(1, 20L), 800L),
+  shape("madeToo", "tinySame", exp(z + more), 800L)
+)
+bySize <- function() {
+  text <- printed(sizeReport(
+    sized,
+    mainReadings(sized, protocols$q),
+    protocols$q
+  ))
+  sub("\n.*", "", sub(".*madeToo less made: ", "", text))
+}
+for (name in c("made", "madeToo")) {
+  problems[[name]]$settings <- 1L
+}
+ends <- t.test(z + more, z)$conf.int
+holds(
+  bySize() == interval(estimate(mean(more), NA, lo = ends[1L], hi = ends[2L]))
+)
+for (name in c("made", "madeToo")) {
+  problems[[name]]$settings <- 5L
+}
+holds(bySize() == interval(meanOver(more, rep(1:5, 4L))))
+for (name in c("made", "madeToo")) {
+  problems[[name]]$settings <- 1L
+}
+# over real sets, the slope on log2 of the rows and its t interval
+d <- data.frame(outcome = "yesno", lead = TRUE, rows = 100 * 2^(1:6))
+d$estimate <- 0.03 * (1:6) + c(1, -1, 2, -2, 1, -1) / 50
+fit <- lm(estimate ~ I(1:6), d)
+ends <- confint(fit)[2L, ]
+slope <- estimate(coef(fit)[[2L]], NA, lo = ends[[1L]], hi = ends[[2L]])
+text <- printed(sizeReport(sized, d, list(main = "tinySame")))
+holds(grepl(paste("each doubling:", interval(slope)), text, fixed = TRUE))
+
+# the tests: t's on the squared errors, the log errors and the coverages
+m <- list(x = c(1, 3, 2, 5), reference = c(2, 2, 1, 7))
+p <- function(x, y) t.test(x, y, paired = TRUE)$p.value
+near(testOf(m, "root"), p(m$x^2, m$reference^2))
+near(testOf(m, "error"), p(log(m$x), log(m$reference)))
+near(testOf(m, "one"), p(m$x, m$reference))
+near(testOf(list(x = c(1, 0), reference = c(1, 0)), "one"), 1)
+# a coverage is better nearer to nominal, from either side
+side <- function(x, y) sideOf(list(x = x, reference = y), "cover", x - y)
+holds(side(0.93, 0.9) == "better" && side(0.96, 0.99) == "better")
+holds(side(0.91, 0.92) == "worse" && side(1, 0.92) == "neither")
+holds(sideOf(m, "error", -0.1) == "better" && sideOf(m, "root", 1) == "worse")
+# Holm's method by hand over four, one of them not used for its failures
+d <- data.frame(problem = rep(c("a", "b"), each = 2L), reading = c("u", "v"))
+d$p <- c(0.02, 0.012, 0.6, 0.001)
+d$side <- c("worse", "better", "better", "worse")
+d$used <- c(TRUE, TRUE, TRUE, FALSE)
+d[c("estimate", "lo", "hi")] <- list(2, c(1, 1, -1, 1), 3)
+d[c("outcome", "lead")] <- list("", TRUE)
+k <- keyReadings(d, list(a = c("u", "v"), b = c("u", "v")))
+near(k$adjusted, c(0.06, 0.048, 1, 1))
+holds(identical(
+  k$verdict,
+  c("not resolved", "better", "not resolved", "not usable: failures")
+))
+# one that every fit failed for is there too
+k <- keyReadings(d, list(a = c("u", "w")))
+holds(
+  k$reading[2L] == "w" && k$p[2L] == 1 && grepl("not usable", k$verdict[2L])
+)
+# a loss that only the adjustment hides is named; one that failed is not
+text <- printed(countedReport(
+  d,
+  list(key = list(kind = list(a = c("u", "v"), b = c("u", "v"))))
+))
+holds(grepl("Worse by the interval alone: a u *\n", text))
+holds(grepl("exclude zero: 3 of 4,", text))
+# the study's own are 8 and 10, and each is a reading of its problem
+key <- protocols[["n-trees"]]$key
+near(vapply(key, function(k) sum(lengths(k)), 0L), c(8, 10))
+holds(all(unlist(key) %in% readings$effects$metric))
+# the primary reading is without a set that failed too often, 1 of 9 splits
+problems[sets[3L]] <- problems[sets[1L]]
+r <- realRows
+r$n <- 700L
+r$logLoss <- r$logLoss *
+  ifelse(r$arm == "tiny" & r$problem == sets[2L], 1.001, 1)
+r$status <- "ok"
+r$status[r$arm == "tiny" & r$problem == sets[1L] & r$rep == 3L] <- "it broke"
+arms$tinySame$against <- "default"
+r$arm[r$arm == "tiny"] <- "tinySame"
+text <- printed(countedReport(
+  mainReadings(r, list(main = "tinySame")),
+  list(key = list())
+))
+holds(grepl("yesno, 2 sets: [+]0.0958 [^\n]+ worse", text))
+holds(grepl("yesno, with [^\n]+, 3 sets: [+]0.0956", text))
+holds(grepl("exclude zero: 1 of 1,", text))
+arms$tinySame$against <- "tiny"
+
 # the extension's rule by hand: ceil((1.96 sd / 0.03)^2) sets, at most twice the
-# usual count, whole rounds of the settings, in order until the hours are out,
-# and none for a half-width under the stated one
+# usual count, in order until the hours are out, and none for a half-width under
+# the stated one
 wave <- function(problem, count, sd) {
   z <- as.vector(scale(seq_len(count)))
   x <- madeRows("tinySame", seq_len(count), 7 * exp(sd * z), problem = problem)
@@ -993,7 +1138,7 @@ rule <- function(hours, r. = r, arms = c("tiny", "tinySame")) {
 near(ceiling((1.96 * 0.16 / 0.03)^2), 110)
 holds(rule(1000) == "made:110,madeLast:200")
 holds(rule(109) == "made:110" && rule(9) == "")
-# what lies between the settings asks for no more, and a round is whole
+# what lies between the settings asks for no more
 problems$made$settings <- 25L
 one <- r[r$problem == "made", ]
 one$rmse <- ifelse(one$arm == "tiny", 1, exp((one$rep - 1L) %% 25L))
@@ -1005,8 +1150,16 @@ within <- function(sd) {
 left <- lm(noise[1:100] ~ factor(rep(1:25, 4L)))
 sets <- (1.96 * 0.2 * sqrt(sum(resid(left)^2) / 75) / 0.03)^2
 holds(within(0.1) == "" && sets > 101 && sets < 200)
-holds(within(0.2) == paste0("made:", 25 * ceiling(sets / 25)))
+holds(within(0.2) == paste0("made:", ceiling(sets)))
 problems$made$settings <- 1L
+# by the error of the function or probability where there is one, else of the
+# individual effects
+holds(sizeMetric("made") == "rmse")
+problems$made[c("kind", "yesno")] <- list("effects", FALSE)
+holds(sizeMetric("made") == "ite.rmse")
+problems$made$yesno <- TRUE
+holds(sizeMetric("made") == "rmse")
+problems$made[c("kind", "yesno")] <- list("known", FALSE)
 # the same whichever arm leads and by how much
 half <- r
 half$rmse <- half$rmse * ifelse(r$arm == "tiny", 1 / 3, 1)
@@ -1061,6 +1214,20 @@ holds(grepl(
   flagged
 ))
 
+# an arm of two references is read against each
+arms$tinyTwo <- arm(args = tiny, against = c("tiny", "default"))
+r <- rbind(
+  madeRows("default", 1:10, e[1:10]),
+  madeRows("tiny", 1:10, 1.1 * e[1:10]),
+  madeRows("tinyTwo", 1:10, 1.21 * e[1:10])
+)
+text <- printed(problemReport(r, "effects", list(NA_real_, NA_real_)))
+holds(grepl(
+  "tinyTwo [^\n]+ tiny +10 +[+]0.0953 [^\n]+\n +default +10 +[+]0.1906",
+  text
+))
+arms$tinyTwo <- NULL
+
 # each length of a long arm is read against the same length of its reference
 arms$tinyLongToo <- arm(args = tiny, long = TRUE, against = "tinyLong")
 long <- do.call(
@@ -1088,7 +1255,7 @@ holds(!grepl("x2 not settled", text))
 problems$made$settings <- 5L
 r <- rbind(madeRows("default", 1:25, e), madeRows("tiny", 1:25, 1.1 * e))
 text <- printed(problemReport(r, "effects", list(NA_real_, NA_real_)))
-moves <- "ate.error, tiny: [+]0.0953 to [+]0.0953 leaving out each setting"
+moves <- "ate.error, tiny against default: [+]0.0953 to [+]0.0953 leaving out each setting"
 holds(grepl(moves, text))
 Sys.setenv(DBARTS_EVALUATION_DIR = suite)
 

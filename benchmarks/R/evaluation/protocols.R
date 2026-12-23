@@ -8,8 +8,10 @@
 #          the two that an extension is decided by and gives more data sets, in
 #          the order of the arm's problems
 #   fixed  the problems that are never extended
-#   rows   the problems that differ in their training rows alone, one line a
-#          plot. The real sets have two plots of their own.
+#   key    by kind of outcome, the readings of the main comparison whose p
+#          values are adjusted together, one line a problem
+#   rows   the problems that differ in their training rows alone, from the fewest
+#          to the most, one line a plot. The real sets have two of their own.
 protocols <- list(
   `n-trees` = local({
     contest <- c("acic1k", "acic")
@@ -19,6 +21,7 @@ protocols <- list(
     trig <- c("trig500", "trig1k", "trig10k", "trig100k")
     friedmans <- c("friedman", "friedmanLow", "friedman100")
     larger <- c("friedman10k", "friedman100k")
+    local <- c("local10k", "local100k")
     curve <- c("acic1k", "acicYesNo30", "hahn500", index, trig, friedmans)
     every <- c(
       contest,
@@ -28,7 +31,8 @@ protocols <- list(
       index,
       trig,
       friedmans,
-      larger
+      larger,
+      local
     )
     list(
       arms = list(
@@ -45,11 +49,34 @@ protocols <- list(
         trees200.long = longProblems
       ),
       main = "trees200",
-      fixed = c("index100k", "trig100k", "friedman100k"),
+      fixed = c("index100k", "trig100k", "friedman100k", "local100k"),
+      key = list(
+        continuous = list(
+          acic1k = c("ate.error", "ate.cover", "ite.rmse", "ite.cover"),
+          acic = c("ate.error", "ate.cover", "ite.rmse", "ite.cover")
+        ),
+        yesno = list(
+          acicYesNo30 = c(
+            "ate.error",
+            "ate.cover",
+            "ite.rmse",
+            "ite.cover",
+            "cover"
+          ),
+          acicYesNo05 = c(
+            "ate.error",
+            "ate.cover",
+            "ite.rmse",
+            "ite.cover",
+            "cover"
+          )
+        )
+      ),
       rows = list(
         index = index,
         trig = trig,
         friedman = c("friedman", larger),
+        local = local,
         contest = contest
       )
     )
