@@ -1,95 +1,95 @@
 problem,arm,metric,how,unit,value,reps,source,verdict
-chipman,chipman,rmse,q50,y,0.89,100,"Chipman 2010, Table 4",paper's gap: its table is at the training rows
-chipman,chipman,rmse,q75,y,0.94,100,"Chipman 2010, Table 4",paper's gap: its table is at the training rows
+chipman,chipman,rmse,q50,y,0.89,100,"Chipman 2010, Table 4",paper's gap: the training rows give its numbers for BART and for random forests
+chipman,chipman,rmse,q75,y,0.94,100,"Chipman 2010, Table 4",paper's gap: the training rows give its numbers for BART and for random forests
 chipmanTraining,chipman,rmse,q50,y,0.89,100,"Chipman 2010, Table 4, read at the training rows",open: 3 percent apart
 chipmanTraining,chipman,rmse,q75,y,0.94,100,"Chipman 2010, Table 4, read at the training rows",agrees
-hahn250LinearConstant,hahn,ate.error,root,y,0.34,200,"Hahn 2020, Table 2",not run yet
-hahn250LinearConstant,hahn,ate.cover,one,y,0.73,200,"Hahn 2020, Table 2",not run yet
-hahn250LinearConstant,hahn,ate.length,mean,y,0.94,200,"Hahn 2020, Table 2",not run yet
-hahn250LinearConstant,hahn,ite.rmse,mean,y,0.54,200,"Hahn 2020, Table 2",not run yet
-hahn250LinearConstant,hahn,ite.cover,mean,y,0.95,200,"Hahn 2020, Table 2",not run yet
-hahn250LinearConstant,hahnScore,ate.error,root,y,0.22,200,"Hahn 2020, Table 2",not run yet
-hahn250LinearConstant,hahnScore,ate.cover,one,y,0.94,200,"Hahn 2020, Table 2",not run yet
-hahn250LinearConstant,hahnScore,ate.length,mean,y,0.97,200,"Hahn 2020, Table 2",not run yet
-hahn250LinearConstant,hahnScore,ite.rmse,mean,y,0.44,200,"Hahn 2020, Table 2",not run yet
-hahn250LinearConstant,hahnScore,ite.cover,mean,y,0.99,200,"Hahn 2020, Table 2",not run yet
-hahn250LinearVarying,hahn,ate.error,root,y,0.45,200,"Hahn 2020, Table 2",not run yet
-hahn250LinearVarying,hahn,ate.cover,one,y,0.65,200,"Hahn 2020, Table 2",not run yet
-hahn250LinearVarying,hahn,ate.length,mean,y,1.10,200,"Hahn 2020, Table 2",not run yet
-hahn250LinearVarying,hahn,ite.rmse,mean,y,1.36,200,"Hahn 2020, Table 2",not run yet
-hahn250LinearVarying,hahn,ite.cover,mean,y,0.87,200,"Hahn 2020, Table 2",not run yet
-hahn250LinearVarying,hahnScore,ate.error,root,y,0.31,200,"Hahn 2020, Table 2",not run yet
-hahn250LinearVarying,hahnScore,ate.cover,one,y,0.90,200,"Hahn 2020, Table 2",not run yet
-hahn250LinearVarying,hahnScore,ate.length,mean,y,1.13,200,"Hahn 2020, Table 2",not run yet
-hahn250LinearVarying,hahnScore,ite.rmse,mean,y,1.30,200,"Hahn 2020, Table 2",not run yet
-hahn250LinearVarying,hahnScore,ite.cover,mean,y,0.89,200,"Hahn 2020, Table 2",not run yet
-hahn500LinearConstant,hahn,ate.error,root,y,0.27,200,"Hahn 2020, Table 2",not run yet
-hahn500LinearConstant,hahn,ate.cover,one,y,0.61,200,"Hahn 2020, Table 2",not run yet
-hahn500LinearConstant,hahn,ate.length,mean,y,0.61,200,"Hahn 2020, Table 2",not run yet
-hahn500LinearConstant,hahn,ite.rmse,mean,y,0.42,200,"Hahn 2020, Table 2",not run yet
-hahn500LinearConstant,hahn,ite.cover,mean,y,0.95,200,"Hahn 2020, Table 2",not run yet
-hahn500LinearConstant,hahnScore,ate.error,root,y,0.18,200,"Hahn 2020, Table 2",not run yet
-hahn500LinearConstant,hahnScore,ate.cover,one,y,0.86,200,"Hahn 2020, Table 2",not run yet
-hahn500LinearConstant,hahnScore,ate.length,mean,y,0.63,200,"Hahn 2020, Table 2",not run yet
-hahn500LinearConstant,hahnScore,ite.rmse,mean,y,0.35,200,"Hahn 2020, Table 2",not run yet
-hahn500LinearConstant,hahnScore,ite.cover,mean,y,0.99,200,"Hahn 2020, Table 2",not run yet
-hahn500LinearVarying,hahn,ate.error,root,y,0.25,200,"Hahn 2020, Table 2",not run yet
-hahn500LinearVarying,hahn,ate.cover,one,y,0.76,200,"Hahn 2020, Table 2",not run yet
-hahn500LinearVarying,hahn,ate.length,mean,y,0.67,200,"Hahn 2020, Table 2",not run yet
-hahn500LinearVarying,hahn,ite.rmse,mean,y,0.88,200,"Hahn 2020, Table 2",not run yet
-hahn500LinearVarying,hahn,ite.cover,mean,y,0.94,200,"Hahn 2020, Table 2",not run yet
-hahn500LinearVarying,hahnScore,ate.error,root,y,0.16,200,"Hahn 2020, Table 2",not run yet
-hahn500LinearVarying,hahnScore,ate.cover,one,y,0.90,200,"Hahn 2020, Table 2",not run yet
-hahn500LinearVarying,hahnScore,ate.length,mean,y,0.69,200,"Hahn 2020, Table 2",not run yet
-hahn500LinearVarying,hahnScore,ite.rmse,mean,y,0.86,200,"Hahn 2020, Table 2",not run yet
-hahn500LinearVarying,hahnScore,ite.cover,mean,y,0.95,200,"Hahn 2020, Table 2",not run yet
-hahn250NonlinearConstant,hahn,ate.error,root,y,0.84,200,"Hahn 2020, Table 3",not run yet
-hahn250NonlinearConstant,hahn,ate.cover,one,y,0.425,200,"Hahn 2020, Table 3",not run yet
-hahn250NonlinearConstant,hahn,ate.length,mean,y,1.5,200,"Hahn 2020, Table 3",not run yet
-hahn250NonlinearConstant,hahn,ite.rmse,mean,y,1.20,200,"Hahn 2020, Table 3",not run yet
-hahn250NonlinearConstant,hahn,ite.cover,mean,y,0.90,200,"Hahn 2020, Table 3",not run yet
-hahn250NonlinearConstant,hahnScore,ate.error,root,y,0.54,200,"Hahn 2020, Table 3",not run yet
-hahn250NonlinearConstant,hahnScore,ate.cover,one,y,0.780,200,"Hahn 2020, Table 3",not run yet
-hahn250NonlinearConstant,hahnScore,ate.length,mean,y,1.6,200,"Hahn 2020, Table 3",not run yet
-hahn250NonlinearConstant,hahnScore,ite.rmse,mean,y,1.00,200,"Hahn 2020, Table 3",not run yet
-hahn250NonlinearConstant,hahnScore,ite.cover,mean,y,0.96,200,"Hahn 2020, Table 3",not run yet
-hahn250NonlinearVarying,hahn,ate.error,root,y,0.84,200,"Hahn 2020, Table 3",paper's gap: neither package gives it
-hahn250NonlinearVarying,hahn,ate.cover,one,y,0.430,200,"Hahn 2020, Table 3",paper's gap: neither package gives it
+hahn250LinearConstant,hahn,ate.error,root,y,0.34,200,"Hahn 2020, Table 2",agrees
+hahn250LinearConstant,hahn,ate.cover,one,y,0.73,200,"Hahn 2020, Table 2",agrees
+hahn250LinearConstant,hahn,ate.length,mean,y,0.94,200,"Hahn 2020, Table 2",open
+hahn250LinearConstant,hahn,ite.rmse,mean,y,0.54,200,"Hahn 2020, Table 2",agrees
+hahn250LinearConstant,hahn,ite.cover,mean,y,0.95,200,"Hahn 2020, Table 2",open
+hahn250LinearConstant,hahnScore,ate.error,root,y,0.22,200,"Hahn 2020, Table 2",likely our setting: the score is from BART; one from a neural net gives .25
+hahn250LinearConstant,hahnScore,ate.cover,one,y,0.94,200,"Hahn 2020, Table 2",agrees
+hahn250LinearConstant,hahnScore,ate.length,mean,y,0.97,200,"Hahn 2020, Table 2",open
+hahn250LinearConstant,hahnScore,ite.rmse,mean,y,0.44,200,"Hahn 2020, Table 2",agrees
+hahn250LinearConstant,hahnScore,ite.cover,mean,y,0.99,200,"Hahn 2020, Table 2",agrees
+hahn250LinearVarying,hahn,ate.error,root,y,0.45,200,"Hahn 2020, Table 2",open
+hahn250LinearVarying,hahn,ate.cover,one,y,0.65,200,"Hahn 2020, Table 2",agrees
+hahn250LinearVarying,hahn,ate.length,mean,y,1.10,200,"Hahn 2020, Table 2",open
+hahn250LinearVarying,hahn,ite.rmse,mean,y,1.36,200,"Hahn 2020, Table 2",open: x4 coded 1 and 2 gives 1.21
+hahn250LinearVarying,hahn,ite.cover,mean,y,0.87,200,"Hahn 2020, Table 2",agrees
+hahn250LinearVarying,hahnScore,ate.error,root,y,0.31,200,"Hahn 2020, Table 2",agrees
+hahn250LinearVarying,hahnScore,ate.cover,one,y,0.90,200,"Hahn 2020, Table 2",agrees
+hahn250LinearVarying,hahnScore,ate.length,mean,y,1.13,200,"Hahn 2020, Table 2",open
+hahn250LinearVarying,hahnScore,ite.rmse,mean,y,1.30,200,"Hahn 2020, Table 2",likely our setting: x4 coded 0 and 1; 1 and 2 with a neural net's score give 1.25
+hahn250LinearVarying,hahnScore,ite.cover,mean,y,0.89,200,"Hahn 2020, Table 2",open
+hahn500LinearConstant,hahn,ate.error,root,y,0.27,200,"Hahn 2020, Table 2",agrees
+hahn500LinearConstant,hahn,ate.cover,one,y,0.61,200,"Hahn 2020, Table 2",open
+hahn500LinearConstant,hahn,ate.length,mean,y,0.61,200,"Hahn 2020, Table 2",open
+hahn500LinearConstant,hahn,ite.rmse,mean,y,0.42,200,"Hahn 2020, Table 2",agrees
+hahn500LinearConstant,hahn,ite.cover,mean,y,0.95,200,"Hahn 2020, Table 2",open
+hahn500LinearConstant,hahnScore,ate.error,root,y,0.18,200,"Hahn 2020, Table 2",agrees
+hahn500LinearConstant,hahnScore,ate.cover,one,y,0.86,200,"Hahn 2020, Table 2",open
+hahn500LinearConstant,hahnScore,ate.length,mean,y,0.63,200,"Hahn 2020, Table 2",open
+hahn500LinearConstant,hahnScore,ite.rmse,mean,y,0.35,200,"Hahn 2020, Table 2",open
+hahn500LinearConstant,hahnScore,ite.cover,mean,y,0.99,200,"Hahn 2020, Table 2",agrees
+hahn500LinearVarying,hahn,ate.error,root,y,0.25,200,"Hahn 2020, Table 2",open
+hahn500LinearVarying,hahn,ate.cover,one,y,0.76,200,"Hahn 2020, Table 2",open
+hahn500LinearVarying,hahn,ate.length,mean,y,0.67,200,"Hahn 2020, Table 2",our setting: x4 coded 0 and 1; 1 and 2 give .69
+hahn500LinearVarying,hahn,ite.rmse,mean,y,0.88,200,"Hahn 2020, Table 2",our setting: x4 coded 0 and 1; 1 and 2 give .89
+hahn500LinearVarying,hahn,ite.cover,mean,y,0.94,200,"Hahn 2020, Table 2",agrees
+hahn500LinearVarying,hahnScore,ate.error,root,y,0.16,200,"Hahn 2020, Table 2",agrees
+hahn500LinearVarying,hahnScore,ate.cover,one,y,0.90,200,"Hahn 2020, Table 2",agrees
+hahn500LinearVarying,hahnScore,ate.length,mean,y,0.69,200,"Hahn 2020, Table 2",open
+hahn500LinearVarying,hahnScore,ite.rmse,mean,y,0.86,200,"Hahn 2020, Table 2",open: x4 coded 1 and 2 with a neural net's score gives .91
+hahn500LinearVarying,hahnScore,ite.cover,mean,y,0.95,200,"Hahn 2020, Table 2",open
+hahn250NonlinearConstant,hahn,ate.error,root,y,0.84,200,"Hahn 2020, Table 3",open: no setting tried gives it
+hahn250NonlinearConstant,hahn,ate.cover,one,y,0.425,200,"Hahn 2020, Table 3",open: no setting tried gives it
+hahn250NonlinearConstant,hahn,ate.length,mean,y,1.5,200,"Hahn 2020, Table 3",agrees
+hahn250NonlinearConstant,hahn,ite.rmse,mean,y,1.20,200,"Hahn 2020, Table 3",open
+hahn250NonlinearConstant,hahn,ite.cover,mean,y,0.90,200,"Hahn 2020, Table 3",open
+hahn250NonlinearConstant,hahnScore,ate.error,root,y,0.54,200,"Hahn 2020, Table 3",open
+hahn250NonlinearConstant,hahnScore,ate.cover,one,y,0.780,200,"Hahn 2020, Table 3",open
+hahn250NonlinearConstant,hahnScore,ate.length,mean,y,1.6,200,"Hahn 2020, Table 3",open
+hahn250NonlinearConstant,hahnScore,ite.rmse,mean,y,1.00,200,"Hahn 2020, Table 3",open
+hahn250NonlinearConstant,hahnScore,ite.cover,mean,y,0.96,200,"Hahn 2020, Table 3",open
+hahn250NonlinearVarying,hahn,ate.error,root,y,0.84,200,"Hahn 2020, Table 3",open: no setting tried gives it
+hahn250NonlinearVarying,hahn,ate.cover,one,y,0.430,200,"Hahn 2020, Table 3",open: no setting tried gives it
 hahn250NonlinearVarying,hahn,ate.length,mean,y,1.6,200,"Hahn 2020, Table 3",open
-hahn250NonlinearVarying,hahn,ite.rmse,mean,y,1.8,200,"Hahn 2020, Table 3",open: x4 coded 1 and 2 gives 1.45
+hahn250NonlinearVarying,hahn,ite.rmse,mean,y,1.8,200,"Hahn 2020, Table 3",open: x4 coded 1 and 2 gives 1.51
 hahn250NonlinearVarying,hahn,ite.cover,mean,y,0.87,200,"Hahn 2020, Table 3",open
 hahn250NonlinearVarying,hahnScore,ate.error,root,y,0.56,200,"Hahn 2020, Table 3",open
 hahn250NonlinearVarying,hahnScore,ate.cover,one,y,0.805,200,"Hahn 2020, Table 3",open
 hahn250NonlinearVarying,hahnScore,ate.length,mean,y,1.7,200,"Hahn 2020, Table 3",agrees
-hahn250NonlinearVarying,hahnScore,ite.rmse,mean,y,1.7,200,"Hahn 2020, Table 3",open
+hahn250NonlinearVarying,hahnScore,ite.rmse,mean,y,1.7,200,"Hahn 2020, Table 3",open: x4 coded 1 and 2 with a neural net's score gives 1.61
 hahn250NonlinearVarying,hahnScore,ite.cover,mean,y,0.91,200,"Hahn 2020, Table 3",open
-hahn500NonlinearConstant,hahn,ate.error,root,y,0.31,200,"Hahn 2020, Table 3",not run yet
-hahn500NonlinearConstant,hahn,ate.cover,one,y,0.790,200,"Hahn 2020, Table 3",not run yet
-hahn500NonlinearConstant,hahn,ate.length,mean,y,1.00,200,"Hahn 2020, Table 3",not run yet
-hahn500NonlinearConstant,hahn,ite.rmse,mean,y,0.63,200,"Hahn 2020, Table 3",not run yet
-hahn500NonlinearConstant,hahn,ite.cover,mean,y,0.98,200,"Hahn 2020, Table 3",not run yet
-hahn500NonlinearConstant,hahnScore,ate.error,root,y,0.24,200,"Hahn 2020, Table 3",not run yet
-hahn500NonlinearConstant,hahnScore,ate.cover,one,y,0.910,200,"Hahn 2020, Table 3",not run yet
-hahn500NonlinearConstant,hahnScore,ate.length,mean,y,1.07,200,"Hahn 2020, Table 3",not run yet
-hahn500NonlinearConstant,hahnScore,ite.rmse,mean,y,0.62,200,"Hahn 2020, Table 3",not run yet
-hahn500NonlinearConstant,hahnScore,ite.cover,mean,y,0.99,200,"Hahn 2020, Table 3",not run yet
+hahn500NonlinearConstant,hahn,ate.error,root,y,0.31,200,"Hahn 2020, Table 3",agrees
+hahn500NonlinearConstant,hahn,ate.cover,one,y,0.790,200,"Hahn 2020, Table 3",open
+hahn500NonlinearConstant,hahn,ate.length,mean,y,1.00,200,"Hahn 2020, Table 3",open
+hahn500NonlinearConstant,hahn,ite.rmse,mean,y,0.63,200,"Hahn 2020, Table 3",open
+hahn500NonlinearConstant,hahn,ite.cover,mean,y,0.98,200,"Hahn 2020, Table 3",open
+hahn500NonlinearConstant,hahnScore,ate.error,root,y,0.24,200,"Hahn 2020, Table 3",open
+hahn500NonlinearConstant,hahnScore,ate.cover,one,y,0.910,200,"Hahn 2020, Table 3",agrees
+hahn500NonlinearConstant,hahnScore,ate.length,mean,y,1.07,200,"Hahn 2020, Table 3",open
+hahn500NonlinearConstant,hahnScore,ite.rmse,mean,y,0.62,200,"Hahn 2020, Table 3",agrees
+hahn500NonlinearConstant,hahnScore,ite.cover,mean,y,0.99,200,"Hahn 2020, Table 3",open
 hahn500NonlinearVarying,hahn,ate.error,root,y,0.33,200,"Hahn 2020, Table 3",agrees
 hahn500NonlinearVarying,hahn,ate.cover,one,y,0.760,200,"Hahn 2020, Table 3",open
-hahn500NonlinearVarying,hahn,ate.length,mean,y,1.00,200,"Hahn 2020, Table 3",open
-hahn500NonlinearVarying,hahn,ite.rmse,mean,y,1.1,200,"Hahn 2020, Table 3",our setting: x4 coded 0 and 1; 1 and 2 give 1.07
+hahn500NonlinearVarying,hahn,ate.length,mean,y,1.00,200,"Hahn 2020, Table 3",our setting: x4 coded 0 and 1; 1 and 2 give 1.02
+hahn500NonlinearVarying,hahn,ite.rmse,mean,y,1.1,200,"Hahn 2020, Table 3",our setting: x4 coded 0 and 1; 1 and 2 give 1.11
 hahn500NonlinearVarying,hahn,ite.cover,mean,y,0.94,200,"Hahn 2020, Table 3",open
-hahn500NonlinearVarying,hahnScore,ate.error,root,y,0.26,200,"Hahn 2020, Table 3",agrees
-hahn500NonlinearVarying,hahnScore,ate.cover,one,y,0.890,200,"Hahn 2020, Table 3",open
+hahn500NonlinearVarying,hahnScore,ate.error,root,y,0.26,200,"Hahn 2020, Table 3",open
+hahn500NonlinearVarying,hahnScore,ate.cover,one,y,0.890,200,"Hahn 2020, Table 3",agrees
 hahn500NonlinearVarying,hahnScore,ate.length,mean,y,1.06,200,"Hahn 2020, Table 3",open
-hahn500NonlinearVarying,hahnScore,ite.rmse,mean,y,1.1,200,"Hahn 2020, Table 3",open: x4 coded 1 and 2 was not tried with the score
-hahn500NonlinearVarying,hahnScore,ite.cover,mean,y,0.95,200,"Hahn 2020, Table 3",open
-trig10k,heHahn,rmse,mean,y,1.27,100,"He and Hahn 2023, Table 4",agrees
-trig10k,heHahn,cover,mean,y,0.74,100,"He and Hahn 2023, Table 4",open: their number of trees is not printed
-trig10k,heHahn,width,mean,y,2.89,100,"He and Hahn 2023, Table 4",open: their number of trees is not printed
-index10k,heHahn,rmse,mean,y,2.08,100,"He and Hahn 2023, Table 4",agrees
-index10k,heHahn,cover,mean,y,0.73,100,"He and Hahn 2023, Table 4",open: their number of trees is not printed
-index10k,heHahn,width,mean,y,4.62,100,"He and Hahn 2023, Table 4",open: their number of trees is not printed
-acic,contest,ate.cover,one,sd,0.81,7700,"Hahn 2020, Table 4",agrees
+hahn500NonlinearVarying,hahnScore,ite.rmse,mean,y,1.1,200,"Hahn 2020, Table 3",open: x4 coded 1 and 2 with a neural net's score gives 1.21
+hahn500NonlinearVarying,hahnScore,ite.cover,mean,y,0.95,200,"Hahn 2020, Table 3",agrees
+trig10k,heHahn,rmse,mean,y,1.27,100,"He and Hahn 2023, Table 4",our setting: 200 trees and normal x; at 30 trees and x uniform on -2 to 2 dbarts gives 1.26. The settings differ so being within two errors is an accident
+trig10k,heHahn,cover,mean,y,0.74,100,"He and Hahn 2023, Table 4",our setting: 200 trees and normal x; at 30 trees and x uniform on -2 to 2 dbarts gives .73
+trig10k,heHahn,width,mean,y,2.89,100,"He and Hahn 2023, Table 4",our setting: 200 trees and normal x; at 30 trees and x uniform on -2 to 2 dbarts gives 2.94
+index10k,heHahn,rmse,mean,y,2.08,100,"He and Hahn 2023, Table 4",our setting: 200 trees and normal x; at 30 trees and x uniform on -2 to 2 dbarts gives 2.10
+index10k,heHahn,cover,mean,y,0.73,100,"He and Hahn 2023, Table 4",our setting: 200 trees and normal x; at 30 trees and x uniform on -2 to 2 dbarts gives .74
+index10k,heHahn,width,mean,y,4.62,100,"He and Hahn 2023, Table 4",our setting: 200 trees and normal x; at 30 trees and x uniform on -2 to 2 dbarts gives 4.78
+acic,contest,ate.coverTails,one,sd,0.81,7700,"Hahn 2020, Table 4",agrees
 acic,contest,ate.coverTails,one,sd,0.82,7700,"Dorie 2019, section 6",agrees
-acic,contest,ate.length,mean,sd,0.040,7700,"Hahn 2020, Table 4",open: set 76 carries it (R-hat 2.12); .0366 (.0015) without it
-acic,contest,ite.rmseOutcomes,mean,sd,0.36,7700,"Hahn 2020, Table 4",agrees
+acic,contest,ate.length,mean,sd,0.040,7700,"Hahn 2020, Table 4",open: 3 percent short of the contest's own .0400 on these sets
+acic,contest,ite.rmseOutcomes,mean,sd,0.36,7700,"Hahn 2020, Table 4",open: 3 percent lower; theirs is printed to two digits
