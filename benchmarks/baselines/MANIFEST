@@ -3,8 +3,9 @@
 # role:
 #   current             - the baseline the local and CI equivalence/speed
 #                          gates compare against.
-#   historical          - bartcore-native, superseded by a later recording;
-#                          the engine could still reproduce these.
+#   historical          - bartcore-native, superseded by a later recording, or
+#                          a one-off recording whose script is deleted; the engine
+#                          could still reproduce these.
 #   historical-classic  - pre-cutover; the classic engine that produced
 #                          these is deleted, so they can never be
 #                          re-recorded. Permanent evidence of the

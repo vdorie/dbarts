@@ -14,7 +14,9 @@
 #
 # The sourcing script sources binary-study-common.R first (seedOf, withSeed,
 # subsampleRows, mapSurfaces, ihdpData, acic2016Input) with DBARTS_BIS_DATA
-# naming the data root (ihdp/ihdp.RData).
+# naming the data root (ihdp/ihdp.RData). For the subgroups it then takes
+# mostDistinct, quartiles and subgroupsOf from binary-k-mixing-need.R with
+# importFunctions.
 
 kfixSets <- c(
   "ihdpIncomplete",
@@ -71,6 +73,58 @@ ihdpRandomized <- local({
     cache
   }
 })
+
+# npci's IHDP surfaces (settings A and B, offset 0.5, the treated surface
+# shifted so the effect on the treated is 4 on the latent scale).
+npciSurfaces <- function(x, z, setting, seed) {
+  withSeed(seed, {
+    x <- as.matrix(x)
+    p <- ncol(x)
+    if (setting == "B") {
+      binary <- apply(x, 2L, function(col) length(unique(col)) == 2L)
+      quad <- list()
+      for (i in seq_len(p)) {
+        if (!binary[i]) {
+          quad[[length(quad) + 1L]] <- x[, i]^2
+        }
+        if (i < p) {
+          for (j in seq.int(i + 1L, p)) {
+            quad[[length(quad) + 1L]] <- x[, i] * x[, j]
+          }
+        }
+      }
+      xq <- cbind(x, do.call(cbind, quad))
+      # aliased columns dropped, as npci's glm leaves them NA
+      keep <- !is.na(lm.fit(cbind(1, xq), rep(0, nrow(xq)))$coefficients[-1L])
+      xq <- xq[, keep, drop = FALSE]
+      nq <- ncol(xq) - p
+      probM <- max(1 - 2 / sqrt(p), 0.2)
+      probM <- c(probM, 0.75 * (1 - probM), 0.25 * (1 - probM))
+      probQ <- max(1 - 5^(1 - 1 / 8) / (p^(15 / 16)), 0.4)
+      probQ <- c(probQ, 0.75 * (1 - probQ), 0.25 * (1 - probQ))
+      bm0 <- sample(c(0, 1, 2), p + 1L, replace = TRUE, prob = probM)
+      bm1 <- sample(c(0, 1, 2), p + 1L, replace = TRUE, prob = probM)
+      bq0 <- sample(c(0, 0.5, 1), nq, replace = TRUE, prob = probQ)
+      bq1 <- sample(c(0, 0.5, 1), nq, replace = TRUE, prob = probQ)
+      xm <- cbind(1, xq)
+      mu0 <- drop(xm %*% c(bm0, bq0))
+      mu1 <- drop(xm %*% c(bm1, bq1))
+    } else {
+      probs <- max(1 - 2 / sqrt(p), 0.2)
+      probs <- c(probs, rep(0.25 * (1 - probs), 4L))
+      beta <- c(
+        sample(seq(-1, 1, 0.25), 1L),
+        sample(seq(0, 0.4, 0.1), p, replace = TRUE, prob = probs)
+      )
+      xm <- cbind(1, x)
+      offset <- matrix(c(0, rep(0.5, p)), nrow(xm), p + 1L, byrow = TRUE)
+      mu0 <- drop(exp((xm + offset) %*% beta))
+      mu1 <- drop(xm %*% beta)
+    }
+    omega <- mean(mu1[z == 1L] - mu0[z == 1L]) - 4
+    list(mu0 = mu0, mu1 = mu1 - omega)
+  })
+}
 
 # One replication's covariates, assignment and latent surfaces for a set.
 kfixBase <- function(set, r) {
