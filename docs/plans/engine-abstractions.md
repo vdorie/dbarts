@@ -579,7 +579,12 @@ else isRoot ? misc_partitionRange(...)           // missing sent left: one added
   861 of moments_sse2.c and all of moments.c but the two sums of squares the engine calls (C22);
   the rest has no caller but benchmarks/kernels/bench.c); the per-ISA flags only the deleted files needed (SSE4.1,
   AVX2) from configure.ac's checks, src/misc/Makefile, src/Makevars.in, src/Makevars.win and src/misc/config.h.win;
-  linearAlgebra_sse2.c (90 lines, C7). simd.c keeps the add table, AVX and the plain loop, and NEON if its timing
+  linearAlgebra_sse2.c (90 lines, C7); the lines for SSE4.1 and AVX2 in what `buildInfo()` reports as compiled.isa;
+  and the type of a predictor code on the C side, `misc_xint_t`, whose last user went with S2: `XINT_TYPE` in
+  configure.ac, src/config.hpp.in, src/misc/config.h.in and .win and standalone/config, the three types.h files whole,
+  what copies, cleans or compares them (configure.win, src/Makevars.in and .win, tests/cpp's Makefile and
+  standalone-misc.mk, tools/check-win-drift.R, tools/check-build-freshness.R), and benchmarks/kernels/sparse.c takes
+  `uint16_t`. simd.c keeps the add table, AVX and the plain loop, and NEON if its timing
   keeps it (C7). benchmarks/kernels drops its moments cells, and docs/design/kernel-vocabulary.md is rewritten to
   what is left.
 - **Tier:** engine (build flags). **Draws:** none. **RNG class:** neutral.
@@ -657,13 +662,25 @@ for (j = 0; j < numCovariates_; ++j) ...           withCount(numCovariates_, [&]
   ([`drawNodeParametersFromPrior`](../../src/bartcore/chain.hpp)), which add straight into the forest's test total; and
   the variance forest's ([`refreshVarianceTestFits`](../../src/bartcore/chain.hpp)). A gp leaf's is called in its own
   tree's step (C29).
-- **The row tests it routes by.** Live trees over the store's codes use S2's tests. Flattened trees over new data
-  get their own tuple members, `FlatAboveCut<DoubleCells>`, `FlatAboveCut<CodeCells>` and `FlatInMask` over each
-  (today's [`DoubleCells`](../../src/bartcore/tree.hpp) and [`CodeCells`](../../src/bartcore/tree.hpp), the double
-  cut value and `codeThresholdBelow` as now), with today's rules: a missing cell is tested before the cut and sent
-  by the node's flag, and a pooled mask clamps a code past its words. They join S2's `std::tuple`, so `withRowTest` is
-  the one place storage and rule kind are looked up for predict too (predict's own `column.codes() != nullptr` choice
-  goes), and the permutation test covers them.
+- **The row tests it routes by.** Live trees over the store's codes use S2's tests, made by
+  [`Tree::withRowTest`](../../src/bartcore/tree.hpp) after two changes S2 left for here:
+  - It reads the training codes only, through [`withColumnCodes`](../../src/bartcore/rowtest.hpp). Both take the
+    [`CodeBlock`](../../src/bartcore/data.hpp) to read, `data.train` or `data.test`, so test rows need no second lookup.
+  - It leaves out the missing direction where [`hasMissing`](../../src/bartcore/data.hpp) is 0, a flag only
+    training values raise, and [`AboveCut`](../../src/bartcore/rowtest.hpp) sends a missing row right. A test row can be
+    missing there: an xbart fold whose training rows hold no missing value and whose held-out rows do. Today
+    [`Rule::sendsRight`](../../src/bartcore/tree.hpp) reads the rule's direction, left where none was drawn. So the test
+    is chosen by the rule's direction alone, for every block; no training row changes sides, and `numeric` is timed
+    again, its rules without a direction taking [`AboveCutMissingLeft`](../../src/bartcore/rowtest.hpp).
+- **Kept trees have a second lookup.** They are lists of [`FlatNode`](../../src/bartcore/tree.hpp), with no tree, no
+  rule and their own [`FlatKind`](../../src/bartcore/tree.hpp), over raw cells and not codes, so `withRowTest` cannot
+  serve them: a function beside [`RowTests`](../../src/bartcore/rowtest.hpp), `withFlatRowTest`, picks theirs, and the
+  check that a test is listed there moves out of the tree's member to serve both. Flattened trees over new data get
+  their own tuple members, `FlatAboveCut<DoubleCells>`, `FlatAboveCut<CodeCells>` and `FlatInMask` over each (today's
+  [`DoubleCells`](../../src/bartcore/tree.hpp) and [`CodeCells`](../../src/bartcore/tree.hpp), the double cut value and
+  `codeThresholdBelow` as now), with today's rules: a missing cell is tested before the cut and sent by the node's flag,
+  and a pooled mask clamps a code past its words. They join S2's `std::tuple`, so the permutation test covers them;
+  predict's own `column.codes() != nullptr` choice moves into `withFlatRowTest`.
 - **Threads.** Routing stays threaded as today (each worker's range of test rows, or of new rows above the predict
   cutoff, routed in blocks), so results stay byte-identical at any thread count. dec-B765 (board item
   one-thread-mechanism) moves this site to a persistent C++ pool in S13, whose timing is taken with S4's cheaper
@@ -687,10 +704,11 @@ for (i : testRows) leaf = tree.findBottomNodeForRow(data_, i);          replay(t
   order). **RNG class:** neutral.
 - **Gates:** the neutral battery; predictions bitwise equal to main for every predict entry, kept and live, one and
   several forests, multinomial, variance, constant, linear and gp leaves, double and code columns with missing values;
-  test fits bitwise for `test =`, and after `sampleNodeParametersFromPrior`; both bitwise at 1, 2 and 4 threads above
-  each cutoff; the permutation test over the flat tests. A new tinytest: a sampler with a variance forest and no kept
-  trees returns means and variances in the shape a sampler with kept trees returns (dec-B985). Test-row counts not a
-  multiple of the block (1,001).
+  test fits bitwise for `test =`, and after `sampleNodeParametersFromPrior`; xbart's losses bitwise with one missing
+  value in a numeric column, so that a fold's training rows hold none; both bitwise at 1, 2 and 4 threads above each
+  cutoff; the permutation test over the flat tests. A new tinytest: a sampler with a variance forest and no kept trees
+  returns means and variances in the shape a sampler with kept trees returns (dec-B985). Test-row counts not a multiple
+  of the block (1,001).
 - **Bench:** `test` and `testFactor10` at 1,000 and 100,000 rows (target x86 0.31-0.37, arm64 0.26-0.33); `predict`
   and `predictFactor10` at 100,000 rows (target 0.34-0.54 / 0.28-0.45); `forests` at 5,000 rows and `gp1` at 200,
   which must not lose.

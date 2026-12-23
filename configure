@@ -3120,9 +3120,8 @@ ac_config_headers="$ac_config_headers src/include/misc/types.h"
 
 
 
-# the integer type misc's partition kernels use for cut indices; consumed
-# through src/include/misc/types.h by the bartcore engine, which pins it to
-# uint16_t (src/bartcore/data.hpp) and asserts the match (src/bartcore/tree.hpp)
+# the type of a predictor code in src/include/misc/types.h, which no code of the
+# package reads any more: the engine has its own, xint_t (src/bartcore/data.hpp)
 
 printf '%s\n' "#define XINT_TYPE uint16_t" >>confdefs.h
 
