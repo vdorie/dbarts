@@ -372,7 +372,23 @@ expect_error(
   "'drop' must be TRUE or FALSE",
   fixed = TRUE
 )
-rm(xbartSmall)
 
+# a control whose slot was set by hand is checked as bart() checks one
+edited <- function(slot, value) {
+  control <- dbartsControl()
+  attr(control, slot) <- value
+  control
+}
+expect_error(
+  xbartSmall(control = edited("sparseDensityThreshold", 2)),
+  "'sparseDensityThreshold' must be a single number in [0, 1]",
+  fixed = TRUE
+)
+expect_error(
+  xbartSmall(control = edited("n.thin", 0L)),
+  "'n.thin' must be a positive integer",
+  fixed = TRUE
+)
+rm(edited, xbartSmall)
 
 rm(testData)

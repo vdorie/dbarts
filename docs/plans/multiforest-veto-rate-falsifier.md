@@ -123,7 +123,7 @@ Three forks, in the order they bind. Only the first is decided here.
   installed package); no `--preclean`, because nothing in `src/` changes.
 - **`rngSeed` pinned in every fit.** Chain seeds come from a dedicated
   Mersenne twister and sampling never advances R's stream
-  ([`createChainRngs`](../../src/R_interface_bartcore.cpp)), so an identically built and
+  ([`makeGenerators`](../../src/sampler_build.cpp)), so an identically built and
   identically driven sampler is bitwise reproducible. Two seeds per cell,
   as in `grouped-mixing.R`: data `set.seed(BASE_SEED + s)`, sampler
   `rngSeed = s`; matched arms share `s`.

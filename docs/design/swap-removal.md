@@ -52,7 +52,8 @@ built from and the two specs what BCF and multinomial fits read. With [`ParsedMo
 SEVEN initializers carrying the old literals; `ParsedModel`'s are dead on the create path, `parseModel` overwriting all four, but
 the field still goes.
 
-**Eight sites in [`parseModel`, `refuseUnsupportedAmplitudeComposition`, `buildMultinomialSampler`, `bartcore_setModel`](../../src/R_interface_bartcore.cpp)**:
+**Eight sites in [`parseModel`, `bartcore_setModel`](../../src/R_interface_bartcore.cpp), `refuseUnsupportedAmplitudeComposition` and
+`buildMultinomialSampler`, now in [`SamplerBuild`](../../src/sampler_build.hpp)**:
 `ParsedModel`'s field, the `p.swap` slot read, the sum-to-one check's third term, the creation printout's format string and its
 argument, the `SamplerOptions` copy, the two-forest refusal's hard-coded mixture, the multinomial spec copy and `setModel`'s
 `ModelParameters` copy. The refusal's literal is load-bearing: the two-forest path never reads a proposal probability off the model
@@ -317,7 +318,7 @@ baselines recorded at fbff1989 replay 50/50, 12/12 and 11/11 bitwise from the re
 [`SamplerOptions`, `ModelParameters`, `VarianceForest`](../../src/bartcore/chain.hpp) and on
 [`Forest`, `ForestStructureSpec`, `MultinomialForestSpec`](../../src/bartcore/combiner.hpp); the bridge's parsed field, slot read,
 three-term sum check, creation printout and four copies, with
-[`refuseUnsupportedAmplitudeComposition`](../../src/R_interface_bartcore.cpp)'s literal at 0.6 / 0.0 / 0.4; the fourteen positional
+[`refuseForestComposition`](../../src/sampler_build.cpp)'s literal at 0.6 / 0.0 / 0.4; the fourteen positional
 `MoveContext` initializers, the five assignments and
 [`testSwapSiblingStrand`](../../tests/cpp/test_interaction.cpp); `benchmarks/R/swap-balance.R` with its exact-gates token and header
 clause and benchmarks/README.md's roster line; and poison 5

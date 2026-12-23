@@ -22,6 +22,9 @@ it are in docs/design/, anchored by core-generalization.md.
     src/bridge_core.{hpp,cpp}  its half with no R in it, shared with the flat
     src/refusal.{hpp,cpp}      C API: the sampler's holder, the refusals
                                |
+                               v  dbarts_sampler_spec + SpecExtension
+    src/sampler_build.{hpp,cpp}    checks a description and makes the sampler
+                               |
                                v  bartcore::createSampler(...) [one call, at creation]
     src/bartcore/facade.hpp    SamplerBase (virtual) / SamplerFacade<L>
                                the type-erased boundary
@@ -548,12 +551,12 @@ built on top of `FlatNode`.
 ## RNG architecture
 
 Every chain owns its own Mersenne Twister (`ext_rng*`), created by
-`createChainRngs` (`src/R_interface_bartcore.cpp`) at sampler construction,
+`SamplerBuild::makeGenerators` (`src/sampler_build.cpp`) at construction,
 a single-chain sampler included. Seeding is the only place a chain's stream
 meets R's. With an explicit `control@seed`, a separate seed generator seeded
 from that value hands each chain its seed, so a single-chain run with seed S
 reproduces chain 0 of any multi-chain run with the same seed. Without one,
-the chain seeds are drawn once from R's stream (`unif_rand()` inside a
+the chain seeds are drawn once from R's stream (`drawChainSeeds`, inside a
 `GetRNGstate()`/`PutRNGstate()` bracket), so a prior `set.seed()` determines
 them.
 

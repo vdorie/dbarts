@@ -90,7 +90,7 @@ DEPS := $(SOURCES:.cpp=.d) absent.d
 # The half of the bridge with no R in it, built here with the suites' own
 # options so its suite can link it; bridge-core-standalone below compiles the
 # same sources where no R header can be found.
-BRIDGE_CORE := bridge_core refusal
+BRIDGE_CORE := bridge_core refusal sampler_build
 OBJECTS += $(BRIDGE_CORE:=.o)
 DEPS += $(BRIDGE_CORE:=.d)
 
@@ -151,7 +151,8 @@ test_bartcore: launcher.sh build-flags $(NMATH_LIB)
 # would defeat the target.
 bridge-core-standalone:
 	$(CXX) -std=gnu++20 -Wall -Wextra -Werror=switch $(SA_CPPFLAGS) -I../../src \
-	  -I../../inst/include -fsyntax-only ../../src/bridge_core.cpp ../../src/refusal.cpp
+	  -I../../inst/include -fsyntax-only ../../src/bridge_core.cpp \
+	  ../../src/refusal.cpp ../../src/sampler_build.cpp
 	@echo "bridge-core-standalone: no R header in $(BRIDGE_CORE)"
 
 # The copy of R's math rides along so the nmath suite can compare it with
@@ -202,6 +203,9 @@ endef
 	$(compile)
 $(BRIDGE_CORE:=.o): %.o: ../../src/%.cpp
 	$(compile)
+# The one bridge source that creates samplers takes the instantiations of
+# engine.o, as the suites do, rather than compiling its own.
+sampler_build.o: CPPFLAGS += -include engine.hpp
 
 # Every object depends on the compiler and flags it was built with, so a
 # sanitizer build after a plain one recompiles, and on the tree they were built
@@ -393,7 +397,7 @@ clean:
 	rm -f test_alloc.o test_fuzz.o test_nmath.o test_frequency.o test_pgdensity.o
 	rm -f test_pgdraw.o test_pgstep.o test_pgfreed.o test_pgrows.o
 	rm -f test_sweep_check.o test_marks.o test_rowpass.o
-	rm -f test_bridge_core.o bridge_core.o refusal.o
+	rm -f test_bridge_core.o bridge_core.o refusal.o sampler_build.o
 	rm -f main.d assert.d common.d engine.d test_data.d test_tree.d test_scan.d test_grow.d
 	rm -f test_moves.d test_interaction.d test_model.d test_sampler.d test_shape.d
 	rm -f test_facade.d test_state.d test_capi.d test_ensemble.d test_monotone.d
@@ -401,7 +405,7 @@ clean:
 	rm -f test_alloc.d test_fuzz.d test_nmath.d test_frequency.d test_pgdensity.d
 	rm -f test_pgdraw.d test_pgstep.d test_pgfreed.d test_pgrows.d
 	rm -f test_sweep_check.d test_marks.d test_rowpass.d
-	rm -f test_bridge_core.d bridge_core.d refusal.d
+	rm -f test_bridge_core.d bridge_core.d refusal.d sampler_build.d
 	rm -rf test_bartcore.dSYM
 	rm -f build-standalone/nmath/bd0.o build-standalone/nmath/chebyshev.o
 	rm -f build-standalone/nmath/choose.o

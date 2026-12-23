@@ -361,16 +361,12 @@ struct dbarts_sampler_t {
 
   // COPY-ON-SET: the four value vectors the engine borrows for the sampler's
   // lifetime. No R vector and no flat caller's array is ever retained. Every
-  // route a dbartsSampler object's pointer can come from - and so every handle
-  // the flat C API can be given - sizes all four at creation, whether the
-  // specification fills them or not, so a later set is a copy into storage
-  // that already exists (see adoptVector). bartcore_createFromHandle is the
-  // exception and is allowed to be: it sizes ownedResponse alone, leaving the
-  // three optional buffers empty unless the view carries them, and its holder
-  // is xbart-internal - it lives in a plain environment and never becomes an
-  // R5 object's pointer, so no handle names it. Default-initialized so a
-  // creation site lists only the three fields above and every owned buffer
-  // defaults to empty (no partial-aggregate hazard).
+  // creation sizes all four, whether the specification fills them or not, so a
+  // later set is a copy into storage that already exists (see adoptVector); a
+  // multinomial one, which takes no y and no flat offset, sizes the weights
+  // alone. Default-initialized so the creation site lists only the three fields
+  // above and every owned buffer defaults to empty (no partial-aggregate
+  // hazard).
   std::vector<double> ownedResponse{}, ownedWeights{}, ownedOffset{},
                       ownedTestOffset{};
 
@@ -404,7 +400,7 @@ struct dbarts_sampler_t {
 
   // whether the flat run has raised its slow-count warning on this holder,
   // which lives as long as the engine handle. The flags are LAST, because
-  // the creation sites build the holder by positional aggregate
+  // the creation site and the tests build the holder by positional aggregate
   // initialization: a member placed anywhere else would shift every
   // initializer after it.
   bool slowCountWarned = false;
@@ -452,13 +448,11 @@ inline bool runHolder(BartcoreHolder& holder, std::size_t numBurnIn,
 }
 
 /// Copies \p count values into \p owned and returns the pointer the engine
-/// borrows, resizing only where the buffer is not already that wide: every
-/// creation route a flat C handle can name sizes all four buffers, so an
-/// ordinary set there allocates nothing, which is the
-/// no-allocation-after-creation guarantee the flat C header states. The resize
-/// is what the two R conduits that MOVE a count (bartcore_setData,
-/// bartcore_setTestPredictorAndOffset) go through, and what covers the R-only route
-/// (bartcore_createFromHandle) that sizes the response alone.
+/// borrows, resizing only where the buffer is not already that wide: a creation
+/// sizes every buffer a later set can fill, so an ordinary set allocates
+/// nothing, which is the no-allocation-after-creation guarantee the flat C
+/// header states. The resize is what the two R conduits that MOVE a count
+/// (bartcore_setData, bartcore_setTestPredictorAndOffset) go through.
 /// A null \p values installs nothing and returns null, which is the removal
 /// the offset conduits admit.
 const double* adoptVector(std::vector<double>& owned, const double* values,
@@ -713,6 +707,13 @@ struct ParsedCscCodes {
 ParsedCscCodes parsedCscCodes(const int* columnPointers, const double* values,
                               std::int32_t source);
 
+/// How far from 1 the total of a vector of probabilities may be:
+/// sqrt(DBL_EPSILON) = 2^-26 = 1.4901161193847656e-08, which R's all.equal,
+/// tinytest::expect_equal and testthat all default to when asked whether two
+/// numbers are the same; shares combiner.hpp's zeroMultiplierTolerance
+/// derivation. Written as a hex literal because 2^-26 is exact.
+inline constexpr double sumToOneTolerance = 0x1p-26;
+
 /// Errors with \p message on a level code outside [0, \p bound): a code must be
 /// integral, and only the reserved missing value is exempt. Every entrance that
 /// takes a factor column calls it, each with its own words.
@@ -728,6 +729,12 @@ extern const char* const orderedFactorTestMessage;
 /// What a sparse column that declares no reference level holds in its place,
 /// the value R's NA_INTEGER has.
 constexpr int undeclaredReference = std::numeric_limits<int>::min();
+
+/// Errors on a level count past what the column's kind can hold. The ceilings
+/// are the store's own, read from it rather than restated, so a refusal names
+/// the limit where the build would answer a bare status: a declared count is
+/// the one channel that reaches the store without passing a sweep of the codes.
+void refuseLevelCountPastCeiling(bartcore::ColumnKind kind, double count);
 
 /// Errors when a CSC-backed column declares a reference level against a
 /// store-ORDINAL column: a reference is the code the column's IMPLICIT rows
@@ -780,6 +787,29 @@ struct PredictorDescription {
   const std::int32_t* referenceCodes = nullptr;
 };
 
+/// What a caller's struct says of its predictors, each member read only where
+/// its structSize covers it; the CSC triple's structure is trusted. Errors on a
+/// null source and on a structSize of 0. The dense codes' columns are still the
+/// reader's to assign (assignDenseChannels).
+PredictorDescription describeSource(const dbarts_predictor_source* source,
+                                    const char* caller);
+
+/// Settles what dbarts_predictor_source leaves to the store's column types: a
+/// dense-backed factor column reads its codes where the source has any, and
+/// every other one the double block, at the same columnSources entry in either.
+/// Drops a block no column reads. \p denseChannels must outlive \p source.
+void assignDenseChannels(PredictorDescription& source,
+                         const bartcore::ColumnKind* storeTypes,
+                         std::size_t numColumns,
+                         std::vector<std::int32_t>& denseChannels);
+
+/// What a translated source's view points into beside the caller's own arrays;
+/// it must outlive the view.
+struct SourceBuffers {
+  std::vector<std::int32_t> denseChannels;
+  std::vector<bartcore::xint_t> referenceCodes;
+};
+
 /// The engine's view of \p source, over the caller's own blocks: the one place
 /// a described predictor set becomes one the engine reads. Errors on a width
 /// other than \p numColumns, on a column that names a block it lacks or lies
@@ -813,6 +843,56 @@ void refuseSparseLeafCovariate(const bartcore::SamplerShape& shape,
 /// setTestData would otherwise quantize an unbounded code into the test store.
 void validateTestContainerAgainstStore(const bartcore::ColumnStore& store,
                                        const bartcore::PredictorSource& view);
+
+/// Errors on a missing test value in a column \p trainingHadMissing is false
+/// of: such a value takes a rule's learned missing direction, and a rule learns
+/// one only where the training column had some, so it would take one fixed
+/// branch at every split. The R surface refuses first and names the column;
+/// this has only the index.
+void refuseTestMissingness(
+  const bartcore::PredictorSource& source,
+  const bartcore::ColumnKind* columnTypes,
+  const std::function<bool(std::size_t)>& trainingHadMissing,
+  const char* caller);
+
+/// Errors on a survival status that is neither 1, an event, nor 0, a
+/// right-censored observation; a NaN is neither.
+void refuseInvalidSurvivalStatus(const double* status,
+                                 std::size_t numObservations);
+
+/// Whether weights that are all 1 run as no weights: under probit, ordinal,
+/// nbinom and multinomial, where they are the unweighted model. Logistic and
+/// gaussian keep them as weights. A multinomial sampler reports the logistic
+/// family, so a live sampler is asked through its shape.
+bool dropsUnitWeights(bartcore::ResponseFamily family);
+bool dropsUnitWeights(const bartcore::SamplerShape& shape);
+bool allOnes(const double* weights, std::size_t numObservations);
+
+/// Errors where a multinomial row of weight w > 1 would draw more than
+/// bartcore::maximumCount Polya-Gamma units a category per sweep, w times its
+/// trials; at w = 1 the row totals' own cap stands. Null weights or trials are
+/// a no-op.
+void refuseMultinomialWeightsOverCap(const double* weights,
+                                     std::size_t numObservations,
+                                     const int* trials, const char* caller);
+
+/// Errors on a multinomial weight that is not a finite non-negative whole
+/// number, a row of count w being w identical rows and one of 0 out of the
+/// likelihood, and on one past the cap above. Null weights are a no-op; null
+/// \p trials checks the values alone.
+void enforceMultinomialWeightPolicy(const double* weights,
+                                    std::size_t numObservations,
+                                    const int* trials, const char* caller);
+
+/// Whether a forest of \p kind leaves cannot run \p settings: a monotone
+/// sampler proposes birth and death only, since swap, change, perturb and
+/// rule_gibbs would each score a constrained integral over more than two
+/// leaves. A mixture of zeros proposes nothing and is allowed.
+bool proposalMixIsRefused(bartcore::LeafModelKind kind,
+                          const bartcore::MoveSettings& settings);
+
+/// The words for that refusal.
+extern const char* const monotoneProposalMixMessage;
 
 } // namespace bartcore_bridge
 

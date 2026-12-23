@@ -223,7 +223,7 @@ fields, four copies into a forest (creation, `setModel`, `buildSpecifiedForest`,
 copy and the two `MoveContext` initializers. THREE in
 [`Forest`, `ForestStructureSpec`, `MultinomialForestSpec`](../../src/bartcore/combiner.hpp) - `Forest` being what `MoveContext` is
 built from, so without it the kernel is unreachable, and without the two specs it is silently zero in BCF and multinomial fits.
-EIGHT in [`parseModel`, `refuseUnsupportedAmplitudeComposition`](../../src/R_interface_bartcore.cpp): the parsed struct's field, the
+EIGHT in [`parseModel`](../../src/R_interface_bartcore.cpp), [`refuseForestComposition`](../../src/sampler_build.cpp): the parsed struct's field, the
 `p.perturb` slot read, the sum check's fourth term, the creation printout - one `ext_printf`, format string and argument list
 together - the `SamplerOptions` copy, the two-forest refusal's hard-coded mixture, the forest spec copy and `setModel`'s
 `ModelParameters` copy.
@@ -252,7 +252,7 @@ for any caller vector lacking `perturb` - verified in R - so the refusal fires S
 default, which man/dbarts.Rd, man/bart2.Rd and inst/tinytest/test-argument-surface.R all spell out and which stan4bart forwards
 verbatim from `bart_args`. (inst/tinytest/test-monotone.R spells a NON-default vector, deliberately, to trigger the refusal.)
 Compare the RESOLVED slots, or fill the missing name first. Second, the engine-side twin,
-[`refuseUnsupportedAmplitudeComposition`](../../src/R_interface_bartcore.cpp)'s two-forest refusal, hard-codes the mixture and is
+[`refuseForestComposition`](../../src/sampler_build.cpp)'s two-forest refusal, hard-codes the mixture and is
 staled by the new name - but staled only in what it says, not in what it does. It tests the four probabilities it names, so the new
 default passes it exactly as today, `perturb 0` being untested; and sum-to-one makes a nonzero `perturb` beside three unchanged
 defaults unrepresentable, so a nonzero one always trips a term already there. It neither leaks nor refuses the new default.

@@ -1,7 +1,7 @@
 # The three hand-picked 1e-10 almost-equal checks on user-supplied
 # probability vectors: the tree-prior rule proposal probabilities
 # (R/A_class.R dbartsControl validity
-# and the bartcore bridge's parseProposalProbs) and the split probabilities
+# and the bartcore bridge's parseMoveRecord) and the split probabilities
 # (the bridge only) move to the conventional almost-equal tolerance,
 # sqrt(DBL_EPSILON) - R's own all.equal default. A vector mis-normalized by
 # 1e-9 (refused before this change) is now ACCEPTED; one off by 1e-7 stays
@@ -71,7 +71,7 @@ makeFullControl <- function(delta) {
 expect_inherits(makeFullControl(1e-9), "dbartsControl")
 expect_error(makeFullControl(1e-7), "rule proposal probabilities must sum to 1")
 
-# --- bartcore bridge, parseProposalProbs: rule proposal probabilities -----
+# --- bartcore bridge, parseMoveRecord: rule proposal probabilities --------
 # Reached directly via a mutated copy of a valid control, bypassing R
 # validity (plain slot assignment does not call it) so the C-side check is
 # pinned in isolation.

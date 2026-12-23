@@ -184,9 +184,9 @@ treatSens build against the new header and pass their suites.
   [`createAmplitudeSampler`](../../src/bartcore/facade.hpp) and [`createMultinomialSampler`](../../src/bartcore/facade.hpp). What
   is R-shaped is the stage above them.
 - The R parse: [`parseSamplerSpecification`](../../src/R_interface_bartcore.cpp) fills three bridge structs from the S4
-  objects, [`optionsFromParsed`](../../src/R_interface_bartcore.cpp) turns them into options (reading the DART prior off the model
+  objects, `optionsFromParsed` (since S2b the build stage's [`fillOptions`](../../src/sampler_build.cpp)) turns them into options (reading the DART prior off the model
   object directly), and [`createHolder`](../../src/R_interface_bartcore.cpp) adds the survival status, the variance record, the
-  forest records and bases, the move record, the chain generators ([`createChainRngs`](../../src/R_interface_bartcore.cpp)), the
+  forest records and bases, the move record, the chain generators ([`makeGenerators`](../../src/sampler_build.cpp)), the
   factory call through [`createSamplerOrRaise`](../../src/R_interface_bartcore.cpp), the test predictors and the verbose summary
   ([`printInitialSummary`](../../src/R_interface_bartcore.cpp)). Two more routes build engines,
   [`createMultinomialCountsHolder`](../../src/R_interface_bartcore.cpp) and
@@ -1181,7 +1181,7 @@ source change in either consumer unless the header's text changes a call.
 
 R's words do not change: every refusal an R user can reach is raised by the R parse before the spec is filled, or by the
 shared stage with the text it has today, and the tinytest pins hold them. Two inputs S2a answers differently than main are
-calls 73 and 75. New words reach a C caller of `dbarts_sampler_create` or `dbarts_sampler_spec_init` only, read back through
+calls 73 and 75, and hand-written slots S2b refuses are call 80. New words reach a C caller of `dbarts_sampler_create` or `dbarts_sampler_spec_init` only, read back through
 `dbarts_lastErrorMessage`, each prefixed with the entry's name (R7):
 
 - `spec is NULL`; `spec.structSize is 0 - set it to sizeof(dbarts_sampler_spec) (e.g. dbarts_sampler_spec s =
@@ -1189,17 +1189,20 @@ calls 73 and 75. New words reach a C caller of `dbarts_sampler_create` or `dbart
 - `the response is NULL`; `the response must be finite`; then the support rule's existing words, family by family;
 - `family 0 (AUTO) is not a family; state a dbarts_family from GAUSSIAN to STUDENT` (INVALID_ARGUMENT); `this build creates no
   multinomial sampler from C` and `family %d is not one this build creates` (UNSUPPORTED, for 8 and every value past it);
-- `the description is larger than this build knows and byte %zu past its end is not zero` (UNSUPPORTED);
+- `spec is larger than this build knows and byte %zu past its end is not zero` (UNSUPPORTED);
 - `weightsType %d is not a dbarts_weights_type`; the frequency and precision refusals in frequency weights' words;
 - `trials is read under DBARTS_FAMILY_LOGISTIC only; family %d takes no trial counts`; the binomial count refusals (successes
   above the trials, a negative or fractional count) in frequency weights' words;
-- `a gaussian, Student-t or aft sampler needs a finite positive sigmaEstimate`; `sigmaPriorDf and sigmaPriorScale must be
-  finite and positive`;
+- `a gaussian, Student-t or aft sampler needs a finite positive sigmaEstimate`; `sigmaPriorDf must be finite and positive,
+  and sigmaPriorScale not negative`; and one sentence for each other number the engine could not run, in
+  [`refuseBadPriors`](../../src/sampler_build.cpp) and [`refuseBadRun`](../../src/sampler_build.cpp) (Calls made, 80);
 - `numChains must be at least 1`; `printEvery must be at least 1`; `no seed: set spec.hasSeed and spec.seed, or
   spec.chainSeeds`;
 - the source refusals of `translateSource` with this entry's name, the test source's under `xTest`;
 - `block tree counts must sum to numTrees`; and the engine's own creation refusals (leaf covariates, variance forest, monotone
   with a proposal mix, storage single), worded as the engine words them, with the entry's prefix.
+
+The sizes print through `%lu` and a cast (Calls made, 79).
 
 The build stage also repeats, in its own words, a refusal the R parse raises first in R's: S-D's variance calibration
 (dec-A264's models-01: a variance forest of two or more trees under a chi-squared residual prior of df 2 or below), `a
@@ -1627,8 +1630,65 @@ clause of dec-B578); the numbers are the plan's open-call numbers, which the led
 75. (2026-12-19, S2a's engine review) A test frame of no rows with a dense factor beside a sparse numeric column is taken,
     as every other frame of no rows is, by `$setTestPredictor`, `$setTestPredictorAndOffset` and creation's `test`; the
     next run has no test fits. Main's creation took it too; its two setters refused that one shape with "a leaf covariate
-    column cannot be a sparse test column", wrongly, the sampler having no leaf covariate. Pinned in test-sparse-factor-frames.R. Alternative: restore main's
-    refusal.
+    column cannot be a sparse test column", wrongly, the sampler having no leaf covariate. Pinned in
+    test-sparse-factor-frames.R. Alternative: restore main's refusal.
+76. (2026-12-19, S2b) `x` and `xTest` are pointers to `dbarts_predictor_source` in the spec, where the header diff embeds
+    the struct: a struct inside another cannot grow, and the source grows by its own `structSize`. Alternative: embed it and
+    freeze its size at 1.0-0.
+77. (S2b) `namedSd` is 0 for none, so every field of the spec and the extension reads zero as absent. Alternative: NaN, the
+    engine's spelling, which an all-zero description could not say.
+78. (S2b) Creation is two halves. `SamplerBuild::prepare` checks and translates and draws nothing; `finish` reads the
+    seeds and builds. The R parse draws its chains' seeds between them, so no refusal by `prepare` moves R's stream;
+    those in `finish`, which only the engine can tell, come after the seeds, as on main. `buildSampler` is the two
+    together for a caller whose seeds the spec holds. Alternative: one call, the seeds drawn ahead of it, under which a
+    refusal moves the stream that base leaves alone.
+79. (S2b) A size in a refusal is printed with `%lu` and a cast, as every other message of the bridge is. Alternative: the
+    `gnu_printf` attribute under MinGW, one change that lets S3's messages keep `%zu`, at the price of a second macro for
+    one compiler and two spellings in the bridge. S3's messages take the cast too.
+80. (S2b) The build refuses every value the engine could not run: what the R parse refuses first (its words stand, the
+    build's reach a C caller) and six that only a hand-written slot brings from R, each taken by main: a response or
+    offset that is not finite, `n.thin` 0 (main returned garbage), an infinite `leaf.scale`, a missing test value in a
+    column that had none in training, and a `sparseDensityThreshold` above 1 (main ran it as 1). R's parse does not
+    catch the last, though it states the bound: `assertDoubleConstraint` in src/rc/bounds.c holds RC_LEQ on a double
+    only where the bound is infinite, a fault older than this slice. A control with a slot set by hand reaches the
+    build through `xbart(control = )`, which call 89 closes, and `n.thin` through `$setControl` followed by `$copy()`.
+    An infinite test offset and an infinite or zero sigma prior scale pass, since a public call reaches them and main
+    takes them. Alternative: check these in the C entry alone, two lists to keep equal.
+81. (S2b) Where two things are wrong with hand-written objects, the one named can differ from main's, the fill reading the
+    objects before the build checks their values. Alternative: none that keeps the checks in one place.
+82. (S2b) A several-forest record's `sd` or `amplitude.df` of 0, which only a hand-written record holds, is refused by the
+    parse in the engine's words, since 0 means absent in a `ForestRecord`. Alternative: a flag beside each.
+83. (S2b) The parse keeps the block counts' sums, the variance calibration and the mixture's sum in R's words, ahead of the
+    fill; the build repeats the first two in its own. The mixture's sum is the parse's alone, the extension being internal
+    until a header append ships it, whose slice adds the check.
+84. (S2b) A family without a residual scale is handed FREQUENCY from R whatever its model slot says, so the build's refusal
+    of PRECISION there is a C caller's. Alternative: pass the slot through, which a hand-written one would then trip on.
+85. (S2b) Texts that name no entry today stay bare in the build, and every new one leads with the caller's label, "sampler
+    creation" from R. S3's entry must therefore name itself to a Refusal that does not. Alternative: label all of them,
+    which changes R's words.
+86. (S2b) "could not allocate rng" keeps its text with INVALID_ARGUMENT, there being no better status in the header yet; S3's
+    OUT_OF_MEMORY takes it.
+87. (S2b) xbart's folds size the weights and offset buffers as every creation does, n doubles more each and no draw moved.
+    Alternative: an exception in the one adopter for a holder no setter reaches.
+88. (S2b) A fold still ignores a variance record and several-forest records, and a multinomial creation a variance record,
+    as main does: the R surface refuses both. Alternative: refuse them in the build, which no caller can reach.
+89. (S2b, after review) `xbart` checks its control's validity once its own settings are on it, as `dbarts`, `bart` and
+    `dbartsSpec` do, in the plain words `bart` gives, so a slot set by hand is refused in R's words. It refuses a hand-set
+    `storage` other than the two as well, which ran as "double". Alternatives: the bare `validObject`, as `dbarts` calls
+    it, whose message leads with the class; or the build taking a threshold above 1.
+90. (S2b, after review) The build holds `splitProbabilities` to a sum of 1 at the R parse's tolerance, in one constant, which
+    refuses all-zero and infinite ones too. Two calls no public route makes now refuse where main ran: a fold over some of
+    the columns with split probabilities, for which main read the first columns' whatever columns were chosen, and a
+    hand-written NaN. Alternative: the header says the engine divides by the sum at each node, which leaves all-zero and
+    infinite ones to fail there.
+91. (S2b, after review) The build refuses a `LeafRecord.model` outside the list, MONOTONE without directions and CONSTANT with
+    them. Directions beside LINEAR or GP stay the factory's refusal, whose text R shows, and all-zero ones there pass, as on
+    main. Alternative: refuse those in the build too, which changes R's words. Left for the append that ships the leaf
+    fields, the 1.0-0 spec having none: LINEAR or GP without covariates runs as CONSTANT, and covariates beside CONSTANT or
+    MONOTONE and lengthscales beside LINEAR are dropped, each silently. That append refuses all three.
+92. (S2b, after review) The fields of `ForestRecord` and `MultinomialRecord`, the shares, basis scales, anchor and unit are
+    read off the built sampler, whose draws the tests compare with those of the engine's factory handed the same values.
+    Alternative: accessors on `SamplerBuild` for the two engine specs, which only a test would call.
 
 ## Open calls
 
@@ -1764,6 +1824,11 @@ build-stage refusal (the variance calibration in its own words, the weights tabl
 creation refusals) with the R parse's refusal that reaches the same input first and its pin, and any it cannot show
 unreachable from R runs before `createChainRngs`, its words pinned through R. Gate: that list in the report; for any
 refusal reached from R, `set.seed(1)`, the refused call, then `runif(1)` against the base build.
+
+As built (2026-12-19): [`SpecExtension`](../../src/spec_internal.h), [`SamplerBuild`](../../src/sampler_build.hpp) with
+[`buildSampler`](../../src/sampler_build.hpp), and the parse's
+[`fillSpecification`](../../src/R_interface_bartcore.cpp), which the four creation routes share; the data handle builds its
+store through [`buildStore`](../../src/sampler_build.hpp). Calls made, 76 to 88.
 
 Budget: ~1,830 lines (header ~220, extension ~300, build stage ~720 moved, parse rework ~430, tests/cpp ~290, the bare
 refusal and its list ~40). Agent ~21, review ~7.5, gates ~5: ~33.5 hours.

@@ -56,7 +56,7 @@ src diff against main touches no missing-value code. Probe scripts are in scratc
   the flat C API reaches the null, and its two texts, "invalid sampler specification: ..." at creation and
   "invalid leaf covariate designation; ..." at an xbart fold, would misname a refused direction; and its
   storage = "single" refusal calls the monotone leaf "not yet R-exposed"
-  ([`storageSingleUnsupportedMessage`](../../src/R_interface_bartcore.cpp)).
+  ([`storageSingleUnsupportedMessage`](../../src/sampler_build.cpp)).
 - Allocation message. [`CountOutOfMemory`](../../src/bartcore/model.hpp) is thrown only from
   `MonotoneConstantGaussianLeaf::logNormalizerRatio`. `prepareLogNormalizerRatio` (which builds the order
   through [`buildMonotoneLeafOrder`](../../src/bartcore/model.hpp)) and

@@ -206,6 +206,30 @@ expect_silent(quickXbart(
 
 rm(quickXbart)
 
+# the control's proposal mixture reaches the folds' samplers
+proposing <- function(...) {
+  dbarts::xbart(
+    x,
+    y,
+    n.reps = 1L,
+    n.samples = 6L,
+    n.burn = c(10L, 5L),
+    n.trees = 5L,
+    n.threads = 1L,
+    seed = 15L,
+    control = dbartsControl(...)
+  )
+}
+stated <- proposing(
+  proposal.probs = c(birth_death = 0.6, swap = 0, change = 0.4, birth = 0.5)
+)
+moved <- proposing(
+  proposal.probs = c(birth_death = 1, swap = 0, change = 0, birth = 0.5)
+)
+expect_identical(stated, proposing())
+expect_false(identical(moved, stated))
+rm(moved, stated, proposing)
+
 rm(p, n.trees, k, y, x)
 
 rm(testData)

@@ -96,7 +96,7 @@ both arms inside the constant-leaf `if constexpr` guard.
 
 Three texts change: spec.R's message; the flat header's `"bartcore.variance"` comment, "Gaussian
 constant-leaf models only" (retired: ["bartcore.variance"](../../inst/include/dbarts/dbarts.h)); and the bridge's null-factory message
-(["variance forest is combined with a family other than"](../../src/R_interface_bartcore.cpp)). Only the third reaches a
+(["variance forest is combined with a family other than"](../../src/sampler_build.cpp)). Only the third reaches a
 `LinkingTo` consumer, `applyVarianceAttributes` parsing the attribute with no family test, so the
 header comment is load-bearing.
 

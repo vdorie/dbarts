@@ -206,7 +206,7 @@ C: `Rf_error`'s only mechanism is its own printf placeholders (`%s`, `%d`,
 `%zu`) - no alternative exists. Quote `%s` in `'...'` when it echoes a name or
 a user-supplied choice; leave it bare for a descriptive phrase (`"a model of
 several forests does not support %s"`,
-["a model of several forests does not support %s"](../../src/R_interface_bartcore.cpp),
+["a model of several forests does not support %s"](../../src/sampler_build.cpp),
 where `refused` is a phrase like `"a DART tree prior"`, not a name).
 
 **External evidence.** Neither tidyverse nor rlang docs address the choice
@@ -304,11 +304,11 @@ A helper reached from both the .Call bridge and the flat C API takes the
 dynamic prefix and is handed the flat entry's own name, since that route
 has no R call frame at all; three refusals are the outstanding exceptions,
 prefixed by none of them - the factor level-code texts
-([`categoricalTrainingMessage`](../../src/R_interface_bartcore.cpp), [`orderedFactorTrainingMessage`](../../src/R_interface_bartcore.cpp), [`categoricalTestMessage`](../../src/R_interface_bartcore.cpp), [`orderedFactorTestMessage`](../../src/R_interface_bartcore.cpp)),
-raised from the shared [`validateCategoricalPredictors`](../../src/R_interface_bartcore.cpp)
+([`categoricalTrainingMessage`](../../src/sampler_build.cpp), [`orderedFactorTrainingMessage`](../../src/sampler_build.cpp), [`categoricalTestMessage`](../../src/bridge_core.cpp), [`orderedFactorTestMessage`](../../src/bridge_core.cpp)),
+raised from the shared [`validateCategoricalPredictors`](../../src/sampler_build.cpp)
 and [`validateTestContainerAgainstStore`](../../src/R_interface_bartcore.cpp), the
-level-count ceilings ([`refuseLevelCountPastCeiling`](../../src/R_interface_bartcore.cpp)),
-raised from [`validateCategoricalPredictors`](../../src/R_interface_bartcore.cpp)
+level-count ceilings ([`refuseLevelCountPastCeiling`](../../src/bridge_core.cpp)),
+raised from [`validateCategoricalPredictors`](../../src/sampler_build.cpp)
 alone, and the sparse leaf-covariate test refusal raised in
 [`validateTestSource`](../../src/C_interface.cpp), which
 `dbarts_sampler_predict` calls.
@@ -546,7 +546,7 @@ mandated, when cheap.
 `"<subject> does not support <feature>[: <reason>]"` - clear majority (26 of
 37 R + 16 C "not support" hits use this exact verb). Conformance: `"a
 model of several forests does not support %s"`
-(["a model of several forests does not support %s"](../../src/R_interface_bartcore.cpp));
+(["a model of several forests does not support %s"](../../src/sampler_build.cpp));
 `"probit models do not support weights other than 0 and 1, which mark rows
 in and out of the likelihood as the sampler's $setActiveRows does; fit
 integer count weights with family = \"logistic\", or model continuous

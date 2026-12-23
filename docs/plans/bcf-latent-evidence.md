@@ -11,7 +11,7 @@ budget: one harness (~600 lines), ~160 lines in `sbc.R`, ~20 lines in `sbc.yaml`
 ## Goal
 
 The K-forest amplitude family ships under gaussian, probit and logistic
-([`refusedAmplitudeFamilyReason`](../../src/R_interface_bartcore.cpp)); every calibration and exactness gate it has is
+([`refusedAmplitudeFamilyReason`](../../src/sampler_build.cpp)); every calibration and exactness gate it has is
 gaussian. The [Gaps](../design/feature-matrix.md#gaps) row for the latent sub-families names three, equivalence, SBC and
 the active-rows mask. After this item a probit and a logistic BCF each carry a deterministic exact-posterior gate, a
 recorded SBC verdict and a bitwise equivalence scenario, and the row narrows to the mask alone.

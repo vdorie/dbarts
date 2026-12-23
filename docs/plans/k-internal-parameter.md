@@ -379,7 +379,7 @@ Engine ([chain.hpp](../../src/bartcore/chain.hpp), [sampler.hpp](../../src/bartc
 Bridge ([R_interface_bartcore.cpp](../../src/R_interface_bartcore.cpp),
 [R_interface.cpp](../../src/R_interface.cpp)): the model parse computes the named sd once from the R
 model, `prior.scale` over the fixed k or the chi scale (2 s / 2, exact), for creation
-([`optionsFromParsed`](../../src/R_interface_bartcore.cpp)) and `setModel` alike;
+([`fillOptions`](../../src/sampler_build.cpp)) and `setModel` alike;
 [`bartcore_setLeafPrior`](../../src/R_interface_bartcore.cpp) takes the named sd;
 retired: [`bartcore_scaleDrawnK`](../../src/R_interface_bartcore.cpp) and its registration go;
 retired: [`unitsRefusalMessage`](../../src/R_interface_bartcore.cpp) and its two uses (setState's and the warm

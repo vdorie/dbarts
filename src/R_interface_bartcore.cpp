@@ -10,7 +10,6 @@
 #include <initializer_list>
 #include <limits>
 #include <memory>
-#include <numbers>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -31,31 +30,36 @@
 
 #include "R_interface_bartcore_common.hpp"
 #include "R_interface_fitCallback.hpp"
+#include "sampler_build.hpp"
 
 using std::size_t;
 using std::uint32_t;
 using bartcore_bridge::adoptVector;
+using bartcore_bridge::allOnes;
 using bartcore_bridge::augmentationDistribution;
 using bartcore_bridge::AugmentationDistribution;
 using bartcore_bridge::AugmentationInputs;
 using bartcore_bridge::BartcoreHolder;
+using bartcore_bridge::BlockRecord;
 using bartcore_bridge::callRaisingExceptions;
 using bartcore_bridge::captureExceptions;
-using bartcore_bridge::categoricalTestMessage;
 using bartcore_bridge::computeWorkingResponse;
 using bartcore_bridge::distributionDrawsPrecision;
 using bartcore_bridge::drawAugmentation;
+using bartcore_bridge::dropsUnitWeights;
 using bartcore_bridge::enforceBinaryWeightPolicy;
 using bartcore_bridge::engineHook;
-using bartcore_bridge::orderedFactorTestMessage;
-using bartcore_bridge::ParsedCscCodes;
+using bartcore_bridge::ForestMoves;
+using bartcore_bridge::ForestRecord;
+using bartcore_bridge::InteractionRecord;
+using bartcore_bridge::monotoneProposalMixMessage;
 using bartcore_bridge::PredictorDescription;
-using bartcore_bridge::parsedCscCodes;
+using bartcore_bridge::proposalMixIsRefused;
 using bartcore_bridge::refuseBinaryWeightChange;
 using bartcore_bridge::refuseBinomialResponseSwap;
 using bartcore_bridge::refuseCscReferenceAgainstStore;
 using bartcore_bridge::refuseEmptyTreeStore;
-using bartcore_bridge::refuseInvalidCategoryCodes;
+using bartcore_bridge::refuseLevelCountPastCeiling;
 using bartcore_bridge::refuseMultiForestMutation;
 using bartcore_bridge::refuseMultiForestResponseMutation;
 using bartcore_bridge::refuseMultiForestWarmStart;
@@ -68,11 +72,15 @@ using bartcore_bridge::refuseSparseLeafCovariate;
 using bartcore_bridge::refuseUndefinedTestFits;
 using bartcore_bridge::ResponseConduit;
 using bartcore_bridge::runHolder;
+using bartcore_bridge::SamplerBuild;
+using bartcore_bridge::SpecExtension;
+using bartcore_bridge::sumToOneTolerance;
 using bartcore_bridge::supportFamily;
 using bartcore_bridge::translateSource;
 using bartcore_bridge::validateColumnValues;
 using bartcore_bridge::validateResponseSupport;
 using bartcore_bridge::validateTestContainerAgainstStore;
+using bartcore_bridge::VarianceRecord;
 
 namespace {
 
@@ -89,19 +97,6 @@ enum {
   PROT_BORROWED = 0,
   PROT_COUNT
 };
-
-// Refusal shared by every storage = "single" gate: fp32 residual storage is
-// v1-scoped to the gaussian constant-leaf path.
-static const char storageSingleUnsupportedMessage[] =
-  "storage = \"single\" is currently supported only for gaussian models "
-  "with constant leaves";
-
-// Tolerance for a user-supplied probability vector that must sum to 1.0:
-// sqrt(DBL_EPSILON) = 2^-26 = 1.4901161193847656e-08, which R's all.equal,
-// tinytest::expect_equal and testthat all default to when asked whether two
-// numbers are the same; shares combiner.hpp's zeroMultiplierTolerance
-// derivation. Written as a hex literal because 2^-26 is exact.
-static constexpr double sumToOneTolerance = 0x1p-26;
 
 // Holds in the pointer's protection slot the @i and @x of the dgCMatrix a
 // train build over \p dataExpr reads its CSC columns from - the data's x
@@ -270,8 +265,9 @@ struct ParsedTestContainer {
   // carries them
   std::vector<std::int32_t> declaredReferences;
   std::vector<bartcore::xint_t> referenceCodes;
-  // the borrowed view the test build takes, over the buffers above and the
-  // container's sparse part
+  // the container as it describes itself, over the buffers above and its
+  // sparse part, and the borrowed view a test build takes of it
+  PredictorDescription source;
   bartcore::PredictorSource view;
 };
 
@@ -307,11 +303,12 @@ struct ParsedData {
   // on this, not on anyCategorical, so an ordered factor with no unordered
   // factor beside it still reaches the store as its own kind
   bool anyFactor = false;
-  // The borrowed view every training entrance reads: a plain matrix and the
-  // dense columnar container leave it unmapped over denseAssembly or the R
-  // matrix, while a dgCMatrix and the mixed container map each column onto the
-  // CSC triple (negative) or the dense block (nonnegative).
-  bartcore::PredictorSource predictors;
+  // The predictors as the object describes them, every training entrance's: a
+  // plain matrix and the dense columnar container leave it unmapped over
+  // denseAssembly or the R matrix, while a dgCMatrix and the mixed container
+  // map each column onto the CSC triple (negative) or the dense block
+  // (nonnegative).
+  PredictorDescription predictors;
   // the storage FLAVOR the parse saw, kept for the refusal texts and the
   // CSC code-validation memory-safety gates that must not key on the map
   bool xIsSparse = false;
@@ -330,7 +327,6 @@ struct ParsedData {
   // model-matrix builders attach. Empty when nothing declares one.
   std::vector<std::uint32_t> categoryCounts;
   std::vector<std::int32_t> declaredReferences;
-  std::vector<bartcore::xint_t> referenceCodes;
   // a columnar container's transiently assembled dense block (the view's
   // denseValues either flavor); owned here so it lives exactly as long as the
   // parse result, which is all either build needs - an unmapped build
@@ -343,9 +339,9 @@ struct ParsedData {
   // view the single block every entrance took before.
   std::vector<std::int32_t> codeAssembly;
   std::vector<std::int32_t> denseChannels;
-  // the test view, unmapped over the x.test matrix or filled from the parsed
-  // container below; the test store copies its raw either way
-  bartcore::PredictorSource testPredictors;
+  // the test set, unmapped over the x.test matrix or the parsed container's
+  // below; the test store copies its raw either way
+  PredictorDescription testPredictors;
   size_t numTestObservations = 0;
   bool testIsMixed = false;
   ParsedTestContainer testContainer;
@@ -399,13 +395,6 @@ struct ParsedData {
 };
 
 struct ParsedModel {
-  double birthOrDeathProbability = 0.6;
-  double swapProbability = 0.0;
-  double changeProbability = 0.4;
-  double perturbProbability = 0.0;
-  int32_t perturbWidth = bartcore::perturbWidth;
-  double ruleGibbsProbability = 0.0;
-  double birthProbability = 0.5;
   double nodeScale = 0.5;
   // the leaf prior's named sd in response units, NA when the prior is
   // written with k: the model's prior.scale slot over its fixed k or its chi
@@ -891,21 +880,6 @@ void parseMixedContainerBlock(PredictorDescription& source, SEXP denseExpr,
   source.denseChannels = denseChannels->data();
 }
 
-// Refuse a level count past what the column's kind can hold. The ceilings are
-// the store's own, read from it rather than restated, so the bridge fires with
-// a message wherever the build would answer a bare refusal status - a declared
-// count is the one channel that reaches the store without passing the code
-// sweep below, and a sparse container declares one for every factor column.
-void refuseLevelCountPastCeiling(bartcore::ColumnKind kind, double count) {
-  std::uint32_t ceiling = bartcore::maxLevelsForKind(kind);
-  if (count <= static_cast<double>(ceiling)) return;
-  if (kind == bartcore::ColumnKind::categorical)
-    Rf_error("a categorical predictor supports at most %u levels",
-             static_cast<unsigned int>(ceiling));
-  Rf_error("an ordered factor predictor supports at most %u levels",
-           static_cast<unsigned int>(ceiling));
-}
-
 // Resolve each CSC-backed categorical column's reference code (and, for the
 // training side via non-null \p categoryCountsOut, its level count K) from the
 // per-sparse-column metadata in level order, every other column's left the
@@ -966,23 +940,22 @@ void requireCscReferenceMeta(SEXP containerExpr, size_t numCscColumns,
   categoryCountMeta = INTEGER(categoryCountExpr);
 }
 
-// Parse an R-side mixed test container (a dbartsMixedMatrix as x.test) against
-// the training cut grid the engine already holds: assemble the transient dense
+// Read an R-side mixed test container (a dbartsMixedMatrix as x.test) into
+// out.source: assemble the transient dense
 // block (factors carrying zero-based codes), gather the CSC slices, and resolve
 // each CSC-backed categorical column's reference code (the code its implicit
 // rows take). numPredictors fixes the column count the container's map must
 // match; columnTypes[j] marks whether predictor j is categorical. The store
 // copies everything, so the outputs need only outlive the ensuing build call.
-// Shared by the creation parse and the setTestPredictor/AndOffset mutations.
 //
 // The layout is always the SPLIT one: a dense factor column crosses as its own
 // int32 level codes rather than widened into the double block. Every consumer
 // reads the view a column at a time - the replay off the codes, the test-store
 // build quantizing each column from the channel that holds it and retaining a
 // double only where the column's values are real numbers.
-void parseTestContainer(ParsedTestContainer& out, SEXP containerExpr,
-                        size_t numPredictors,
-                        const bartcore::ColumnKind* columnTypes) {
+void describeTestContainer(ParsedTestContainer& out, SEXP containerExpr,
+                           size_t numPredictors,
+                           const bartcore::ColumnKind* columnTypes) {
   SEXP denseExpr = PROTECT(rc_getListElement(containerExpr, "dense"));
   SEXP sparseExpr = PROTECT(rc_getListElement(containerExpr, "sparse"));
   SEXP mapExpr = PROTECT(rc_getListElement(containerExpr, "map"));
@@ -994,7 +967,7 @@ void parseTestContainer(ParsedTestContainer& out, SEXP containerExpr,
       INTEGER(numObsExpr)[0] < 0)
     Rf_error("malformed mixed test container");
   size_t numTest = static_cast<size_t>(INTEGER(numObsExpr)[0]);
-  PredictorDescription source;
+  PredictorDescription& source(out.source);
   source.numRows = numTest;
   source.numColumns = numPredictors;
   const int* map = INTEGER(mapExpr);
@@ -1028,7 +1001,7 @@ void parseTestContainer(ParsedTestContainer& out, SEXP containerExpr,
                             "sparse categorical test predictor columns require "
                             "reference metadata");
   // a non-NA reference against a store-ORDINAL column is refused
-  // here, for every parseTestContainer caller (creation, setTestPredictor,
+  // here, for every caller (creation, setTestPredictor,
   // setTestPredictorAndOffset) alike, since columnTypes is the STORE's types
   // at mutation and the being-built types at creation
   refuseCscReferenceAgainstStore(columnTypes, out.columnSources.data(),
@@ -1053,9 +1026,17 @@ void parseTestContainer(ParsedTestContainer& out, SEXP containerExpr,
       "metadata");
     source.referenceCodes = out.declaredReferences.data();
   }
-  out.view = translateSource(source, columnTypes, numPredictors, "'x.test'",
-                             out.referenceCodes);
   UNPROTECT(3);
+}
+
+// The same container as the view a live sampler's store takes, for the
+// setTestPredictor/AndOffset mutations and the replays.
+void parseTestContainer(ParsedTestContainer& out, SEXP containerExpr,
+                        size_t numPredictors,
+                        const bartcore::ColumnKind* columnTypes) {
+  describeTestContainer(out, containerExpr, numPredictors, columnTypes);
+  out.view = translateSource(out.source, columnTypes, numPredictors,
+                             "'x.test'", out.referenceCodes);
 }
 
 // Whether a test-side argument carries its values sparsely, so it takes the
@@ -1309,7 +1290,7 @@ void readCutPointsRecord(ParsedData& data, SEXP recordExpr) {
 /// covariate, a scale NA marks one without spread and a lengthscale NA
 /// derives that lengthscale. Only the first forest's leaves can take
 /// covariates; R matches the record to them (checkDerivedRecord), and whether
-/// the count is theirs is optionsFromParsed's to say.
+/// the count is theirs is fillSpecification's to say.
 void readStandardizationRecord(ParsedData& data, SEXP recordExpr) {
   const char* malformed =
     "the data's 'standardization' record must be NULL or a list with one "
@@ -1377,7 +1358,7 @@ void parseData(ParsedData& data, SEXP dataExpr) {
   // re-pointed at every field parsed after it.
   SEXP factorLevelsExpr =
     PROTECT(Rf_getAttrib(slotExpr, Rf_install("factor.levels")));
-  PredictorDescription source;
+  PredictorDescription& source(data.predictors);
   source.numRows = data.numObservations;
   if (Rf_inherits(slotExpr, "dgCMatrix")) {
     CscSlots csc = parseCscMatrix(slotExpr, data.numObservations);
@@ -1544,14 +1525,11 @@ void parseData(ParsedData& data, SEXP dataExpr) {
   // the CSC resolution above settled (which stays authoritative for the
   // columns it owns - a container declares its own K)
   if (data.anyFactor) readDeclaredCategoryCounts(data, factorLevelsExpr);
-  data.predictors = translateSource(source, data.columnTypes.data(),
-                                    data.numPredictors, "'x'",
-                                    data.referenceCodes);
-  // the typing the store is about to fix, which no other view carries; its
-  // counts are held to each kind's own ceiling by the creation's code sweep
-  data.predictors.columnTypes =
-    data.anyFactor ? data.columnTypes.data() : NULL;
-  data.predictors.categoryCounts =
+  // the typing a creation's store is about to fix, the slot's own codes, which
+  // are the header's; the counts are held to each kind's ceiling by the
+  // creation's code sweep
+  source.columnTypes = variableTypes;
+  source.categoryCounts =
     data.categoryCounts.empty() ? NULL : data.categoryCounts.data();
 
   REPROTECT_SLOT(slotExpr, dataExpr, "x.test", slotIndex);
@@ -1562,10 +1540,10 @@ void parseData(ParsedData& data, SEXP dataExpr) {
     // the mixed test container parses against the training cut grid; the store
     // copies its raw, so the parsed sources ride in data (freed on an error
     // jump with it) rather than being pinned by the holder
-    parseTestContainer(data.testContainer, slotExpr, data.numPredictors,
-                       data.columnTypes.data());
+    describeTestContainer(data.testContainer, slotExpr, data.numPredictors,
+                          data.columnTypes.data());
     data.testIsMixed = true;
-    data.testPredictors = data.testContainer.view;
+    data.testPredictors = data.testContainer.source;
     data.numTestObservations = data.testPredictors.numRows;
   } else {
     if (!Rf_isReal(slotExpr)) Rf_error("'x.test' must be numeric");
@@ -1575,13 +1553,10 @@ void parseData(ParsedData& data, SEXP dataExpr) {
                             static_cast<int>(data.numPredictors), RC_END);
     int* testDims = INTEGER(Rf_getAttrib(slotExpr, R_DimSymbol));
     data.numTestObservations = static_cast<size_t>(testDims[0]);
-    source = PredictorDescription{};
-    source.numRows = data.numTestObservations;
-    source.numColumns = source.numDenseColumns = data.numPredictors;
-    source.denseValues = REAL(slotExpr);
-    data.testPredictors = translateSource(source, data.columnTypes.data(),
-                                          data.numPredictors, "'x.test'",
-                                          data.testContainer.referenceCodes);
+    data.testPredictors.numRows = data.numTestObservations;
+    data.testPredictors.numColumns = data.numPredictors;
+    data.testPredictors.numDenseColumns = data.numPredictors;
+    data.testPredictors.denseValues = REAL(slotExpr);
   }
 
   REPROTECT_SLOT(slotExpr, dataExpr, "weights", slotIndex);
@@ -1786,48 +1761,6 @@ void parseControlMoves(bartcore::MoveSettings& settings, SEXP controlExpr) {
   slotExpr = Rf_getAttrib(controlExpr, Rf_install("n.perturb.cuts"));
   parsePerturbWidth(settings, slotExpr);
   UNPROTECT(1);
-}
-
-/// The tree-move mixture and the perturb window are control settings, read
-/// onto the model the engine is built with and setModel installs.
-void parseProposalProbs(ParsedModel& model, SEXP controlExpr) {
-  bartcore::MoveSettings settings;
-  parseControlMoves(settings, controlExpr);
-  model.birthOrDeathProbability = settings.birthOrDeathProbability;
-  model.swapProbability = settings.swapProbability;
-  model.changeProbability = settings.changeProbability;
-  model.perturbProbability = settings.perturbProbability;
-  model.perturbWidth = settings.perturbWidth;
-  model.ruleGibbsProbability = settings.ruleGibbsProbability;
-  model.birthProbability = settings.birthProbability;
-}
-
-/// A monotone sampler proposes birth and death only: swap, change, perturb and
-/// rule_gibbs would each score a constrained integral over more than two
-/// leaves, which the constrained leaf does not provide. Keyed on the engine's
-/// leaf kind rather than on the incoming model, so no model or control can
-/// install such a mixture on a monotone sampler. The all-zero frozen mixture
-/// proposes nothing and stays allowed.
-bool proposalMixIsRefused(bartcore::LeafModelKind kind,
-                          const ParsedModel& model) {
-  return kind == bartcore::LeafModelKind::monotone &&
-         (model.swapProbability != 0.0 || model.changeProbability != 0.0 ||
-          model.perturbProbability != 0.0 ||
-          model.ruleGibbsProbability != 0.0);
-}
-
-const char* const monotoneProposalMixMessage =
-  "a monotone sampler proposes only birth and death moves: 'proposal.probs' "
-  "must give swap, change, perturb and rule_gibbs zero probability";
-
-/// proposalMixIsRefused on one forest's resolved settings.
-bool proposalMixIsRefused(bartcore::LeafModelKind kind,
-                          const bartcore::MoveSettings& settings) {
-  return kind == bartcore::LeafModelKind::monotone &&
-         (settings.swapProbability != 0.0 ||
-          settings.changeProbability != 0.0 ||
-          settings.perturbProbability != 0.0 ||
-          settings.ruleGibbsProbability != 0.0);
 }
 
 /// The move settings as the bridge reads them: the control's own, which every
@@ -2615,114 +2548,8 @@ bartcore::ResponseFamily resolveFamily(const ParsedModel& model,
   return bartcore::ResponseFamily::gaussian;
 }
 
-// The two refusal texts the categorical entrances share - the training side
-// reporting representability, the test side membership in the training levels.
-// The dense entrances have always spelled them this way and the CSC views
-// reuse them, so a refusal reads the same wherever it fires.
-const char* const categoricalTrainingMessage =
-  "categorical predictors must hold integer category codes in [0, 65535)";
-const char* const orderedFactorTrainingMessage =
-  "ordered factor predictors must hold integer level codes in [0, 65534)";
-
-// Column j's host-declared level count, or 0 where nothing declares one.
-double declaredCategoryCount(const ParsedData& data, size_t j) {
-  return data.categoryCounts.empty()
-    ? 0.0 : static_cast<double>(data.categoryCounts[j]);
-}
-
-// The category count column j's test codes must fall under, keyed on the view
-// the TRAINING side presents rather than on its storage kind: the K its host
-// declared - the container's for a CSC-backed column, the factor.levels table's
-// for a dense one - but never below the max + 1 its own codes reach. Mirrors
-// buildCutsForColumn (data.hpp) exactly, so the bound is the numCuts the store
-// is about to hold.
-double trainingCategoryBound(const ParsedData& data, size_t j) {
-  double declared = declaredCategoryCount(data, j);
-  if (data.predictors.sourceOf(j) < 0) return declared;
-  bartcore::DenseColumnValues column = data.predictors.denseColumn(j);
-  double maxValue = -1.0;
-  for (size_t i = 0; i < data.numObservations; ++i) {
-    double value = column.at(i);
-    if (!bartcore::isNA(value) && value > maxValue) maxValue = value;
-  }
-  double inferred = maxValue < 0.0 ? 0.0 : maxValue + 1.0;
-  return declared > inferred ? declared : inferred;
-}
-
-// Bound every level code the creation parse is about to ingest, over BOTH
-// factor kinds: the store's own count arm casts a factor column's observed
-// maximum to an unsigned level count whichever kind it is, so a value outside
-// the code range must be refused before it reaches that cast. Runs before the
-// store exists, so the training-side count is reconstructed rather than read
-// off categoryCounts: a CSC-backed training column's stored codes must lie in
-// its declared K (its container always declares one), and a dense one's in its
-// own declared K where its host supplied a level table, else need only be
-// representable (the count is then inferred from them). Each test view is then
-// bounded by that count - the x.test matrix, a container's dense slice, a
-// container's CSC slice, or the reference code its implicit rows read - for a
-// factor column of EITHER kind: a column the caller declared a factor is a
-// factor on both sides of the fit, so a test value that is not an existing
-// level code is refused rather than quantized onto the nearest boundary (a
-// caller wanting a value between two levels has the numeric column, where it
-// is unambiguous). An unbounded training code would mis-bin, shift past a
-// tree's category mask, or over-read a pooled bitmap.
-void validateCategoricalPredictors(const ParsedData& data) {
-  for (size_t j = 0; j < data.numPredictors; ++j) {
-    if (data.columnTypes[j] == bartcore::ColumnKind::numeric) continue;
-    bool categorical =
-      data.columnTypes[j] == bartcore::ColumnKind::categorical;
-    const char* message = categorical ? categoricalTrainingMessage
-                                      : orderedFactorTrainingMessage;
-    // a declared level table bounds the column outright; without one its own
-    // codes fix the count, so they need only fall under the kind's ceiling -
-    // the count they induce is the largest of them plus one
-    double declared = declaredCategoryCount(data, j);
-    refuseLevelCountPastCeiling(data.columnTypes[j], declared);
-    double bound = declared > 0.0
-      ? declared
-      : static_cast<double>(bartcore::maxLevelsForKind(data.columnTypes[j]));
-    if (data.predictors.sourceOf(j) < 0) {
-      // a CSC-backed column stores only its non-reference codes; those must lie
-      // in the K its container declared - the count the store will take - as
-      // parseData already required of its reference code
-      ParsedCscCodes stored = parsedCscCodes(data.predictors.cscColumnPointers,
-                                             data.predictors.cscValues,
-                                             data.predictors.sourceOf(j));
-      refuseInvalidCategoryCodes(stored.values, stored.numValues, bound,
-                                 message);
-      continue;
-    }
-    refuseInvalidCategoryCodes(data.predictors.denseColumn(j),
-                               data.numObservations, bound, message);
-  }
-  if (!data.anyFactor || data.numTestObservations == 0) return;
-  for (size_t j = 0; j < data.numPredictors; ++j) {
-    if (data.columnTypes[j] == bartcore::ColumnKind::numeric) continue;
-    const char* testMessage =
-      data.columnTypes[j] == bartcore::ColumnKind::categorical
-        ? categoricalTestMessage : orderedFactorTestMessage;
-    double bound = trainingCategoryBound(data, j);
-    if (data.testPredictors.sourceOf(j) < 0) {
-      ParsedCscCodes stored = parsedCscCodes(
-        data.testPredictors.cscColumnPointers, data.testPredictors.cscValues,
-        data.testPredictors.sourceOf(j));
-      refuseInvalidCategoryCodes(stored.values, stored.numValues, bound,
-                                 testMessage);
-      double reference =
-        static_cast<double>(data.testPredictors.referenceCodeOf(j));
-      refuseInvalidCategoryCodes(&reference, 1, bound, testMessage);
-      continue;
-    }
-    bartcore::DenseColumnValues testColumn =
-      data.testPredictors.denseColumn(j);
-    if (!testColumn.isPresent()) continue;  // no test view of this column
-    refuseInvalidCategoryCodes(testColumn, data.numTestObservations, bound,
-                               testMessage);
-  }
-}
-
-/// The grids a data object records, for a creation build or a data handle's
-/// build to take in place of deriving them; none where it records none.
+/// The grids a data object records, for a build or a data swap to take in place
+/// of deriving them; none where it records none.
 bartcore::SuppliedCutGrid suppliedCutGridOf(const ParsedData& data) {
   bartcore::SuppliedCutGrid supplied;
   if (!data.suppliedCutPoints.empty()) {
@@ -2732,196 +2559,228 @@ bartcore::SuppliedCutGrid suppliedCutGridOf(const ParsedData& data) {
   return supplied;
 }
 
-bartcore::SamplerOptions optionsFromParsed(const ParsedControl& control,
-                                           const ParsedModel& model,
-                                           const ParsedData& data,
-                                           SEXP modelExpr, bool sigmaIsFixed) {
-  bartcore::SamplerOptions options;
-  options.numTrees = model.numTrees;
-  options.sigmaIsFixed = sigmaIsFixed;
-  // the gaussian construction path reads this: finite selects Student-t
-  // errors, NaN keeps Gaussian errors
-  options.residualDf = model.residualDf;
-  // ordinal construction reads this: K >= 2 selects OrdinalResponse with a
-  // K-1 threshold vector, 0 leaves a non-ordinal response
-  options.numCategories = model.numOrdinalCategories;
-  // nbinom construction reads this: a positive value fixes the shape r,
-  // a non-positive value estimates it on the grid; NaN (a non-count
-  // response) is ignored
-  options.shape = model.shape;
-  options.weightsReading = model.weightsReading;
-  options.k = model.k;
-  options.nodeScale = model.nodeScale;
-  // NA_REAL is a NaN, so the engine's isfinite test reads "unnamed" from it
-  options.namedSd = model.namedSd;
-  options.base = model.base;
-  options.power = model.power;
-  options.birthOrDeathProbability = model.birthOrDeathProbability;
-  options.swapProbability = model.swapProbability;
-  options.changeProbability = model.changeProbability;
-  options.perturbProbability = model.perturbProbability;
-  options.perturbWidth = model.perturbWidth;
-  options.ruleGibbsProbability = model.ruleGibbsProbability;
-  options.birthProbability = model.birthProbability;
-  options.maxNumCutsPerVariable = data.maxNumCuts.data(); // copied at build
-  options.useQuantiles = data.useQuantiles;
-  options.levelGibbs = control.levelGibbs;
-  options.rescaleTrees = control.rescaleTrees;
-  options.freshLatentsAfterChange = control.freshLatentsAfterChange;
-  options.categoricalExhaustiveCap = control.categoricalExhaustiveCap;
-  options.testFitParallelCutoff = control.testFitParallelCutoff;
-  options.predictParallelCutoff = control.predictParallelCutoff;
-  options.sparseDensityThreshold = control.sparseDensityThreshold;
-  // one borrowed view carries the storage and the typing channel (types,
-  // declared level counts, CSC reference codes); consumed at build
-  options.predictors = data.predictors;
-  options.missingSeen = data.missingSeen.empty()
-    ? NULL : data.missingSeen.data();  // consumed at construction
-  // consumed by a creation build; a sampler over a data handle's store builds
-  // none, the store having taken the grid at its own build
-  options.suppliedCutGrid = suppliedCutGridOf(data);
-  options.splitProbabilities = model.splitProbabilities; // copied by ctor
-  options.monotoneDirections = model.monotoneDirections.empty()
-    ? NULL : model.monotoneDirections.data();  // consumed at construction
-  options.monotonePrior = model.monotonePrior;
-  options.leafCovariateColumns = model.leafCovariateColumns.empty()
-    ? NULL : model.leafCovariateColumns.data();  // consumed at construction
-  options.numLeafCovariates = model.leafCovariateColumns.size();
-  options.gpLeaves = model.gpLeaves;
-  options.gpLengthscales = model.gpLengthscales.empty()
-    ? NULL : model.gpLengthscales.data();  // consumed at construction
-  options.gpMaxLeafSize = model.gpMaxLeafSize;
-  // a recorded standardization, one value per leaf covariate, consumed at
-  // construction; the R surface holds it to the leaf first
-  // (checkDerivedRecord), so this refusal is the backstop
-  if (!data.suppliedLeafCenters.empty()) {
-    if (data.suppliedLeafCenters.size() != model.leafCovariateColumns.size())
-      Rf_error("the data's 'standardization' record gives %d leaf covariates "
-               "and the leaves take %d",
-               static_cast<int>(data.suppliedLeafCenters.size()),
-               static_cast<int>(model.leafCovariateColumns.size()));
-    options.suppliedStandardization.centers = data.suppliedLeafCenters.data();
-    options.suppliedStandardization.scales = data.suppliedLeafScales.data();
-    if (!data.suppliedLeafLengthscales.empty())
-      options.suppliedStandardization.lengthscales =
-        data.suppliedLeafLengthscales.data();
-  }
+/// The label of a creation's refusals, where one names its entry.
+const char* const creationCaller = "sampler creation";
 
-  // the single forest's column restriction, consumed at construction
-  options.forestColumns = model.forestColumns.empty()
-    ? NULL : model.forestColumns.data();
-  options.numForestColumns = model.forestColumns.size();
+/// One creation's description and what it points into that neither the R
+/// objects nor the parse hold in its shape. It rides the entry's closure and outlives
+/// the build.
+struct CreationSpec {
+  dbarts_sampler_spec spec = DBARTS_SAMPLER_SPEC_INIT;
+  SpecExtension extension{};
 
-  // per-forest interaction constraint (single-forest path): the resolved max
-  // order and flat 0-based forbidden-pair stream, consumed at construction
-  options.interactionMaxOrder = model.interactionMaxOrder;
-  options.interactionForbiddenPairs = model.interactionForbiddenPairs.empty()
-    ? NULL : model.interactionForbiddenPairs.data();
-  options.interactionNumForbiddenPairs =
-    model.interactionForbiddenPairs.size() / 2;
+  dbarts_predictor_source x = DBARTS_PREDICTOR_SOURCE_INIT;
+  dbarts_predictor_source xTest = DBARTS_PREDICTOR_SOURCE_INIT;
+  std::vector<uint32_t> chainSeeds;
+  // the settings every forest stating none runs, and one entry for each forest
+  // of a model any of whose forests states its own, the variance forest's last
+  ForestMoves moves{};
+  std::vector<ForestMoves> movesByForest;
+  std::vector<size_t> varianceColumns;
+  // per forest of several
+  std::vector<ForestRecord> forests;
+  std::vector<std::vector<size_t>> columns, pairs, blockCounts;
+  std::vector<std::vector<std::int32_t>> blockGroups;
+  std::vector<double> basisScales, shares;
+};
 
-  // per-forest block-additive constraint (per-tree column grouping, single-forest path): the
-  // per-column group and per-group tree capacity, consumed at construction. The
-  // capacity must sum to the tree count (the R surface guarantees it; a defensive
-  // backstop here since a mismatch would misassign trees to groups).
-  if (!model.blockTreeCounts.empty()) {
-    size_t sum = 0;
-    for (size_t c : model.blockTreeCounts) sum += c;
-    if (sum != options.numTrees)
-      Rf_error("block tree counts must sum to the number of trees");
-    options.numBlocks = model.blockTreeCounts.size();
-    options.blockOfColumn = model.blockOfColumn.data();
-    options.blockTreeCounts = model.blockTreeCounts.data();
-  }
+/// 0 where \p value is NaN, the parse's and the description's spellings of a
+/// number nothing states.
+double zeroIfNaN(double value) { return std::isnan(value) ? 0.0 : value; }
 
-  // the generic slot parse above reads the CGM structure a DART prior
-  // contains; the Dirichlet configuration comes off the R object directly
-  options.useDart = parseDartSettings(options.dart, modelExpr);
-  options.updateK = model.updateK;
-  options.kHyperprior.degreesOfFreedom = model.kDf;
-  options.kHyperprior.scale = model.kScale;
-  options.numChains = control.numChains;
-  options.numThreads = control.numThreads;
-  options.numThin = control.treeThinningRate;
-  options.keepTrees = control.keepTrees;
-  options.numSamplesToStore = control.defaultNumSamples;
-  options.verbose = control.verbose;
-  options.printEvery = control.printEvery;
-  // the gaussian constant-leaf gate is enforced at each sampler-construction
-  // site (this parse cannot see the family/leaf); the factory mints the fp32
-  // instantiation only when this flag survives that gate
-  options.fp32Residual = control.fp32Residual;
-
-  return options;
+template <typename T> const T* dataOrNull(const std::vector<T>& values) {
+  return values.empty() ? NULL : values.data();
 }
 
-// Runs a sampler factory with its C++ exceptions raised as an R error that
-// names the step: a tree store sized from a huge sample count, or any other
-// allocation the build makes, throws std::bad_alloc. The factory leaves
-// nothing behind, and the chain generators it borrowed belong to the caller's
-// closure, which frees them on the raise.
-template <typename Factory>
-std::unique_ptr<bartcore::SamplerBase> createSamplerOrRaise(Factory&& factory) {
-  std::unique_ptr<bartcore::SamplerBase> sampler;
-  bartcore_bridge::CapturedError error;
-  captureExceptions(error, [&]() { sampler = factory(); });
-  if (error.failed) Rf_error("sampler creation failed: %s", error.message);
-  return sampler;
+/// A parsed predictor set as the header describes one; the channel map, which
+/// the header does not carry, travels beside it (DenseSplit).
+dbarts_predictor_source sourceOf(const PredictorDescription& described) {
+  dbarts_predictor_source source = DBARTS_PREDICTOR_SOURCE_INIT;
+  source.numRows = described.numRows;
+  source.numColumns = described.numColumns;
+  source.denseValues = described.denseValues;
+  source.numCscColumns = described.numCscColumns;
+  source.cscColumnPointers = described.cscColumnPointers;
+  source.cscRowIndices = described.cscRowIndices;
+  source.cscValues = described.cscValues;
+  source.columnSources = described.columnSources;
+  source.columnTypes = described.columnTypes;
+  source.categoryCounts = described.categoryCounts;
+  source.referenceCodes = described.referenceCodes;
+  source.denseCodes = described.denseCodes;
+  source.numDenseCodeColumns = described.numDenseCodeColumns;
+  return source;
+}
+
+/// What a store is built of: both predictor sets, the cuts and the layout's
+/// density threshold.
+void fillPredictors(CreationSpec& creation, const ParsedControl& control,
+                    const ParsedData& data) {
+  dbarts_sampler_spec& spec(creation.spec);
+  creation.x = sourceOf(data.predictors);
+  creation.xTest = sourceOf(data.testPredictors);
+  spec.x = &creation.x;
+  spec.xTest = &creation.xTest;
+  creation.extension.xSplit = { data.predictors.denseChannels,
+                                data.predictors.numDenseColumns };
+  creation.extension.xTestSplit = { data.testPredictors.denseChannels,
+                                    data.testPredictors.numDenseColumns };
+  spec.maxNumCuts = data.maxNumCuts.data();
+  spec.useQuantiles = data.useQuantiles;
+  spec.sparseDensityThreshold = control.sparseDensityThreshold;
+  creation.extension.recreation.cutGrid = suppliedCutGridOf(data);
+}
+
+/// The header's name for \p family, Student-t errors being gaussian's own.
+int familyCodeOf(bartcore::ResponseFamily family, bool studentErrors) {
+  switch (family) {
+  case bartcore::ResponseFamily::gaussian: break;
+  case bartcore::ResponseFamily::probit: return DBARTS_FAMILY_PROBIT;
+  case bartcore::ResponseFamily::logistic: return DBARTS_FAMILY_LOGISTIC;
+  case bartcore::ResponseFamily::aft: return DBARTS_FAMILY_AFT;
+  case bartcore::ResponseFamily::ordinal: return DBARTS_FAMILY_ORDINAL;
+  case bartcore::ResponseFamily::nbinom: return DBARTS_FAMILY_NBINOM;
+  }
+  return studentErrors ? DBARTS_FAMILY_STUDENT : DBARTS_FAMILY_GAUSSIAN;
+}
+
+/// How THE forest's leaves and trees are bounded, which the model holds
+/// resolved.
+void fillSingleForest(SpecExtension& extension, const ParsedModel& model,
+                      const ParsedData& data) {
+  extension.leaf.model =
+    model.gpLeaves ? DBARTS_LEAF_GP
+    : !model.leafCovariateColumns.empty() ? DBARTS_LEAF_LINEAR
+    : !model.monotoneDirections.empty() ? DBARTS_LEAF_MONOTONE
+                                        : DBARTS_LEAF_CONSTANT;
+  extension.leaf.covariates = dataOrNull(model.leafCovariateColumns);
+  extension.leaf.numCovariates = model.leafCovariateColumns.size();
+  extension.leaf.lengthscales = dataOrNull(model.gpLengthscales);
+  extension.leaf.maxLeafSize = model.gpMaxLeafSize;
+  extension.leaf.monotoneDirections = dataOrNull(model.monotoneDirections);
+  extension.leaf.monotoneIsJoint = model.monotonePrior;
+  extension.columns = dataOrNull(model.forestColumns);
+  extension.numColumns = model.forestColumns.size();
+  extension.interactions = { model.interactionMaxOrder,
+                             dataOrNull(model.interactionForbiddenPairs),
+                             model.interactionForbiddenPairs.size() / 2 };
+  // the R surface guarantees the sum; a mismatch would misassign trees
+  size_t sum = 0;
+  for (size_t count : model.blockTreeCounts) sum += count;
+  if (!model.blockTreeCounts.empty() && sum != model.numTrees)
+    Rf_error("block tree counts must sum to the number of trees");
+  extension.blocks = { model.blockTreeCounts.size(),
+                       dataOrNull(model.blockOfColumn),
+                       dataOrNull(model.blockTreeCounts) };
+
+  // a recorded standardization, one value per leaf covariate; the R surface
+  // holds it to the leaf first (checkDerivedRecord), so this refusal is the
+  // backstop
+  if (data.suppliedLeafCenters.empty()) return;
+  if (data.suppliedLeafCenters.size() != model.leafCovariateColumns.size())
+    Rf_error("the data's 'standardization' record gives %d leaf covariates "
+             "and the leaves take %d",
+             static_cast<int>(data.suppliedLeafCenters.size()),
+             static_cast<int>(model.leafCovariateColumns.size()));
+  bartcore::SuppliedStandardization& supplied(
+    extension.recreation.standardization);
+  supplied.centers = data.suppliedLeafCenters.data();
+  supplied.scales = data.suppliedLeafScales.data();
+  supplied.lengthscales = dataOrNull(data.suppliedLeafLengthscales);
+}
+
+/// Everything the three R objects state that every creation route takes alike.
+/// What is borrowed here is the objects' or the parse's.
+void fillSpecification(CreationSpec& creation, const ParsedControl& control,
+                       const ParsedModel& model, const ParsedData& data,
+                       SEXP modelExpr, bartcore::ResponseFamily family) {
+  dbarts_sampler_spec& spec(creation.spec);
+  fillPredictors(creation, control, data);
+  spec.y = data.y;
+  spec.trials = dataOrNull(data.binomialTrials);
+  spec.weights = data.weights;
+  // the R surface refuses a stated "precision" under a family with no residual
+  // scale, whose weights are counts or 0 and 1 in any case
+  bool readsPrecisions = model.weightsReading ==
+      bartcore::WeightsReading::precision &&
+    (family == bartcore::ResponseFamily::gaussian ||
+     family == bartcore::ResponseFamily::aft);
+  spec.weightsType = readsPrecisions ? DBARTS_WEIGHTS_PRECISION
+                                     : DBARTS_WEIGHTS_FREQUENCY;
+  spec.offset = data.offset;
+  spec.testOffset = data.testOffset;
+
+  bool studentErrors = std::isfinite(model.residualDf);
+  spec.family = familyCodeOf(family, studentErrors);
+  if (studentErrors) spec.residualDf = model.residualDf;
+  spec.sigmaEstimate = data.sigmaEstimate;
+  spec.sigmaIsFixed = model.sigmaIsFixed;
+  spec.sigmaPriorDf = model.sigmaDf;
+  spec.sigmaPriorScale = model.sigmaRawScale;
+  spec.numCategories = model.numOrdinalCategories;
+  spec.shape = model.shape;
+
+  spec.k = model.k;
+  spec.nodeScale = model.nodeScale;
+  spec.namedSd = zeroIfNaN(model.namedSd);
+  spec.kIsDrawn = model.updateK;
+  spec.kPriorDf = model.kDf;
+  spec.kPriorScale = model.kScale;
+  spec.numTrees = model.numTrees;
+  spec.base = model.base;
+  spec.power = model.power;
+  spec.splitProbabilities = model.splitProbabilities;
+  // the generic slot parse reads the CGM structure a DART prior contains; the
+  // Dirichlet configuration comes off the R object directly
+  bartcore::DartPrior dart;
+  spec.useDart = parseDartSettings(dart, modelExpr);
+  spec.dartA = dart.betaA;
+  spec.dartB = dart.betaB;
+  spec.dartRho = dart.rho;
+  spec.dartAlpha = dart.alpha;
+  spec.dartUpdateAlpha = dart.updateAlpha;
+  spec.dartUpdateDelay = dart.updateDelay;
+
+  spec.numChains = control.numChains;
+  spec.numThreads = control.numThreads;
+  spec.numThin = control.treeThinningRate;
+  spec.keepTrees = control.keepTrees;
+  spec.numSamplesToStore = control.defaultNumSamples;
+  spec.verbose = control.verbose;
+  spec.printEvery = control.printEvery;
+  spec.singlePrecisionResidual = control.fp32Residual;
+  spec.categoricalExhaustiveCap = control.categoricalExhaustiveCap;
+  spec.testFitParallelCutoff = control.testFitParallelCutoff;
+  spec.predictParallelCutoff = control.predictParallelCutoff;
+  creation.extension.skipsRescale = !control.rescaleTrees;
+  creation.extension.skipsFreshLatents = !control.freshLatentsAfterChange;
+
+  spec.hasSeed = control.haveRngSeed;
+  spec.seed = static_cast<uint32_t>(control.rngSeed);
+  if (!control.haveRngSeed) {
+    creation.chainSeeds.resize(control.numChains);
+    spec.chainSeeds = creation.chainSeeds.data();
+  }
+  creation.extension.recreation.missingSeen = dataOrNull(data.missingSeen);
+  fillSingleForest(creation.extension, model, data);
 }
 
 /// A Mersenne Twister's seed from one number of R's stream, whatever kind R's
 /// generator is; the caller brackets it with GetRNGstate and PutRNGstate.
-static std::uint_least32_t drawTwisterSeed() {
+std::uint_least32_t drawTwisterSeed() {
   return static_cast<std::uint_least32_t>(unif_rand() * 4294967295.0);
 }
 
-// Every chain gets its own Mersenne twister, so worker threads never touch
-// the R API and results do not depend on the thread count. A control rngSeed
-// makes results reproducible without R's stream: it seeds a dedicated
-// generator that hands each chain its seed, so a single-chain run with seed
-// S reproduces chain 0 of any multi-chain run with seed S. Without one,
-// chain seeds are drawn from R's stream, so a set.seed() beforehand
-// suffices; sampling itself never advances R's stream. Fills \p rngs, which
-// must be a closure-owned capture: the raise on a failed generator frees the
-// ones already made through it.
-void createChainRngs(bartcore_bridge::ChainRngs& rngs,
-                     const ParsedControl& control, size_t numChains) {
-  bool haveSeed = control.haveRngSeed;
-  // R's stream is read and written back before anything is owned: GetRNGstate
-  // raises on a malformed .Random.seed and PutRNGstate on a locked one, and
-  // either raise would leak the generators below. The seeds are R's memory,
-  // freed on a raise as on the return.
-  std::uint_least32_t* streamSeeds = NULL;
-  if (!haveSeed) {
-    streamSeeds = reinterpret_cast<std::uint_least32_t*>(
-      R_alloc(numChains, sizeof(std::uint_least32_t)));
-    GetRNGstate();
-    for (size_t c = 0; c < numChains; ++c) streamSeeds[c] = drawTwisterSeed();
-    PutRNGstate();
-  }
-  rngs = bartcore_bridge::ChainRngs(numChains);
-  bool rngFailed = false;
-  if (haveSeed) {
-    ext_rng* seedGenerator =
-      ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-    rngFailed = seedGenerator == NULL ||
-      ext_rng_setSeed(seedGenerator, control.rngSeed) != 0;
-    for (size_t c = 0; c < numChains && !rngFailed; ++c) {
-      rngs[c] = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-      rngFailed = rngs[c] == NULL ||
-        ext_rng_setSeed(rngs[c], static_cast<std::uint_least32_t>(
-          ext_rng_simulateUnsignedIntegerUniformInRange(
-            seedGenerator, 0, static_cast<std::uint_least32_t>(-1)))) != 0;
-    }
-    if (seedGenerator != NULL) ext_rng_destroy(seedGenerator);
-  } else {
-    for (size_t c = 0; c < numChains && !rngFailed; ++c) {
-      rngs[c] = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-      rngFailed = rngs[c] == NULL ||
-        ext_rng_setSeed(rngs[c], streamSeeds[c]) != 0;
-    }
-  }
-  if (rngFailed) Rf_error("could not allocate rng");
+/// Without a seed of the control's, draws each chain's from R's stream, so a
+/// set.seed() beforehand suffices; sampling itself never advances that stream.
+/// Between the build's two halves, so that a description it refuses has drawn
+/// nothing. GetRNGstate raises on a malformed .Random.seed and PutRNGstate on a
+/// locked one, with every owner here the closure's.
+void drawChainSeeds(CreationSpec& creation) {
+  if (creation.chainSeeds.empty()) return;
+  GetRNGstate();
+  for (uint32_t& seed : creation.chainSeeds) seed = drawTwisterSeed();
+  PutRNGstate();
 }
 
 // The shape and support both survival entries state, creation's and the live
@@ -2932,34 +2791,26 @@ const double* validateSurvivalStatus(SEXP statusExpr, size_t numObservations) {
       static_cast<size_t>(Rf_xlength(statusExpr)) != numObservations)
     Rf_error("survival status must be a numeric vector of length equal to the "
              "number of observations");
-  const double* raw = REAL(statusExpr);
-  for (size_t i = 0; i < numObservations; ++i)
-    if (raw[i] != 0.0 && raw[i] != 1.0)
-      Rf_error("survival status must be 0 (censored) or 1 (event)");
-  return raw;
+  bartcore_bridge::refuseInvalidSurvivalStatus(REAL(statusExpr),
+                                               numObservations);
+  return REAL(statusExpr);
 }
 
 // AFT survival status arrives on the data object's status slot alongside the
 // log-time response (the y creation argument): a per-observation numeric
 // vector, 1 for an uncensored event, 0 for a right-censored observation. Only
-// full creation reads it, and only for family aft. status outlives the options
-// borrow: the response copies it during construction. The public surface sets
-// the slot from a Surv or (time, status) ingest.
-void applySurvivalStatus(SEXP dataExpr, size_t numObservations,
-                         bartcore::ResponseFamily family,
-                         bartcore::SamplerOptions& options,
-                         std::vector<double>& status) {
+// full creation reads it, and only for family aft, which the build refuses
+// without one. The public surface sets the slot from a Surv or (time, status)
+// ingest.
+void applySurvivalStatus(CreationSpec& creation, SEXP dataExpr,
+                         size_t numObservations,
+                         bartcore::ResponseFamily family) {
   SEXP statusExpr = slotOrNull(dataExpr, "status");
-  if (family != bartcore::ResponseFamily::aft) {
-    if (!Rf_isNull(statusExpr))
-      Rf_error("survival status supplied for a non-aft response family");
-    return;
-  }
-  if (Rf_isNull(statusExpr))
-    Rf_error("aft (survival) models require a status vector");
-  const double* raw = validateSurvivalStatus(statusExpr, numObservations);
-  status.assign(raw, raw + numObservations);
-  options.survivalStatus = status.data();
+  if (Rf_isNull(statusExpr)) return;
+  if (family != bartcore::ResponseFamily::aft)
+    Rf_error("survival status supplied for a non-aft response family");
+  creation.spec.survivalStatus =
+    validateSurvivalStatus(statusExpr, numObservations);
 }
 
 // The heteroscedastic variance forest arrives on the model's variance record:
@@ -2968,11 +2819,9 @@ void applySurvivalStatus(SEXP dataExpr, size_t numObservations,
 // predictors). NULL leaves the fit homoscedastic. There is no family test
 // here: the factory refuses the combination outside the gaussian and aft
 // families, and outside the plain constant leaf, and the R surface mirrors
-// that refusal. columns outlives the options borrow (captured by value in
-// createHolder's lambda).
-void applyVarianceRecord(SEXP modelExpr, size_t numPredictors,
-                         bartcore::SamplerOptions& options,
-                         std::vector<std::size_t>& columns) {
+// that refusal.
+void applyVarianceRecord(CreationSpec& creation, SEXP modelExpr,
+                         size_t numPredictors) {
   SEXP varExpr = PROTECT(slotOrNull(modelExpr, "variance"));
   if (Rf_isNull(varExpr)) {
     UNPROTECT(1);
@@ -2993,13 +2842,15 @@ void applyVarianceRecord(SEXP modelExpr, size_t numPredictors,
   double base = REAL(baseExpr)[0], power = REAL(powerExpr)[0];
   if (!(base > 0.0 && base < 1.0)) Rf_error("variance base must be in (0, 1)");
   if (!(power > 0.0)) Rf_error("variance power must be positive");
-  options.numVarianceTrees = static_cast<size_t>(numTrees);
-  options.varianceBase = base;
-  options.variancePower = power;
+  VarianceRecord& variance(creation.extension.variance);
+  variance.numTrees = static_cast<size_t>(numTrees);
+  variance.base = base;
+  variance.power = power;
 
   if (!Rf_isNull(columnsExpr)) {
     if (!Rf_isInteger(columnsExpr))
       Rf_error("variance columns must be resolved integer indices");
+    std::vector<size_t>& columns(creation.varianceColumns);
     R_xlen_t numColumns = Rf_xlength(columnsExpr);
     columns.resize(static_cast<size_t>(numColumns));
     for (R_xlen_t j = 0; j < numColumns; ++j) {
@@ -3008,26 +2859,26 @@ void applyVarianceRecord(SEXP modelExpr, size_t numPredictors,
         Rf_error("variance column index out of range");
       columns[static_cast<size_t>(j)] = static_cast<size_t>(column - 1);
     }
-    options.varianceForestColumns = columns.data();
-    options.numVarianceForestColumns = columns.size();
+    variance.columns = columns.data();
+    variance.numColumns = columns.size();
   }
   UNPROTECT(5);
 }
 
 // Read a resolved interactions() list (the resolveInteractions output: a
 // max.order scalar and a 2 x k integer matrix of 0-based forbidden pairs) into
-// one forest's spec. A NULL list leaves the forest unconstrained. The pair
+// one forest's record. A NULL list leaves the forest unconstrained. The pair
 // stream is appended to `storage` (which must outlive the sampler build and be
 // distinct per forest, so the borrowed pointer stays stable) and borrowed by
-// the spec.
+// the record.
 void applyForestInteractions(SEXP listExpr, size_t numPredictors,
-                             bartcore::ForestStructureSpec& spec,
+                             InteractionRecord& interactions,
                              std::vector<size_t>& storage) {
   if (Rf_isNull(listExpr)) return;
   SEXP maxOrderExpr = rc_getListElement(listExpr, "max.order");
   if (!Rf_isNull(maxOrderExpr) && Rf_xlength(maxOrderExpr) == 1) {
     int order = Rf_asInteger(maxOrderExpr);
-    if (order > 0) spec.interactionMaxOrder = static_cast<size_t>(order);
+    if (order > 0) interactions.maxOrder = static_cast<size_t>(order);
   }
   SEXP forbiddenExpr = rc_getListElement(listExpr, "forbidden");
   if (!Rf_isNull(forbiddenExpr) && Rf_xlength(forbiddenExpr) > 0) {
@@ -3043,19 +2894,19 @@ void applyForestInteractions(SEXP listExpr, size_t numPredictors,
         Rf_error("forest interaction forbidden pair column out of range");
       storage[static_cast<size_t>(j)] = static_cast<size_t>(forbidden[j]);
     }
-    spec.interactionForbiddenPairs = storage.data();
-    spec.interactionNumForbiddenPairs = storage.size() / 2;
+    interactions.forbiddenPairs = storage.data();
+    interactions.numForbiddenPairs = storage.size() / 2;
   }
 }
 
 // Read a resolved blocks() list (the resolveBlocks output: a per-column 0-based
-// group index and a per-group tree capacity) into one forest's spec. A NULL
+// group index and a per-group tree capacity) into one forest's record. A NULL
 // list leaves the forest unrestricted. The group and capacity buffers are stored
 // in `groupStore` / `countStore` (distinct per forest, outliving the sampler
-// build) and borrowed by the spec. The capacity must sum to the forest's tree
+// build) and borrowed by the record. The capacity must sum to the forest's tree
 // count (the R surface guarantees it; a defensive backstop here).
 void applyForestBlocks(SEXP listExpr, size_t numPredictors, size_t numTrees,
-                       bartcore::ForestStructureSpec& spec,
+                       BlockRecord& blocks,
                        std::vector<std::int32_t>& groupStore,
                        std::vector<size_t>& countStore) {
   if (Rf_isNull(listExpr)) return;
@@ -3082,39 +2933,24 @@ void applyForestBlocks(SEXP listExpr, size_t numPredictors, size_t numTrees,
   for (int32_t group : groupStore)
     if (group >= static_cast<int32_t>(numBlocks))
       Rf_error("forest block column group index out of range");
-  spec.numBlocks = static_cast<size_t>(numBlocks);
-  spec.blockOfColumn = groupStore.data();
-  spec.blockTreeCounts = countStore.data();
+  blocks = { static_cast<size_t>(numBlocks), groupStore.data(),
+             countStore.data() };
 }
 
-/// Backing storage for the pointers an AmplitudeSpec borrows: each forest's
-/// column subset, its forbidden-interaction pair stream, and its block
-/// partition. One instance per sampler build, outliving it. RAGGED - one entry
-/// per forest of the spec, so nothing is keyed on bcf's two.
-struct AmplitudeSpecStorage {
-  std::vector<std::vector<size_t>> columns, pairs, blockCounts;
-  std::vector<std::vector<std::int32_t>> blockGroups;
-  // the per-forest bases, transposed from R's column-major into the engine's
-  // row-major contract; borrowed by the spec until the chains copy them
-  std::vector<std::vector<double>> bases;
-};
-
-// Fill the K-length forest spec from the model's forest records. The FIRST
+// Fill the forests' records from the model's. The FIRST
 // forest takes its tree count and structure prior from the model, since the
 // fit's own tree prior is its declaration; every forest takes the rest from
 // its own record - tree count, base, power and the amplitude update flag.
 // What a forest states of its size is not here: applyForestStatements reads
 // it. Each record's vars/interactions()/blocks() are optional.
-void applyAmplitudeSpec(SEXP recordsExpr, const ParsedModel& model,
-                        size_t numTrees, size_t numPredictors,
-                        bartcore::AmplitudeSpec& spec,
-                        AmplitudeSpecStorage& storage) {
+void applyAmplitudeSpec(CreationSpec& creation, SEXP recordsExpr,
+                        const ParsedModel& model, size_t numPredictors) {
   size_t numForests = static_cast<size_t>(Rf_xlength(recordsExpr));
-  spec.forests.assign(numForests, bartcore::ForestSpec{});
-  storage.columns.resize(numForests);
-  storage.pairs.resize(numForests);
-  storage.blockCounts.resize(numForests);
-  storage.blockGroups.resize(numForests);
+  creation.forests.assign(numForests, ForestRecord{});
+  creation.columns.resize(numForests);
+  creation.pairs.resize(numForests);
+  creation.blockCounts.resize(numForests);
+  creation.blockGroups.resize(numForests);
 
   for (size_t f = 0; f < numForests; ++f) {
     SEXP recordExpr = VECTOR_ELT(recordsExpr, static_cast<R_xlen_t>(f));
@@ -3129,29 +2965,14 @@ void applyAmplitudeSpec(SEXP recordsExpr, const ParsedModel& model,
         Rf_xlength(heldExpr) != 1)
       Rf_error("each forest record must hold a tree count, a base, a power "
                "and whether its coefficient is held");
-    bartcore::ForestSpec& forest = spec.forests[f];
+    ForestRecord& forest = creation.forests[f];
     // leaf scales come from the calibration map, not the host model
-    forest.forest.numTrees =
-      f == 0 ? numTrees : static_cast<size_t>(INTEGER(countExpr)[0]);
-    forest.forest.base = f == 0 ? model.base : REAL(baseExpr)[0];
-    forest.forest.power = f == 0 ? model.power : REAL(powerExpr)[0];
+    forest.numTrees = f == 0 ? model.numTrees
+                             : static_cast<size_t>(INTEGER(countExpr)[0]);
+    forest.base = f == 0 ? model.base : REAL(baseExpr)[0];
+    forest.power = f == 0 ? model.power : REAL(powerExpr)[0];
     forest.updateAmplitude = LOGICAL(heldExpr)[0] != TRUE;
     UNPROTECT(4);
-    // Every forest is built with the control's mixture and window; a forest
-    // stating its own takes it from the move install after creation
-    // (resolveMoveSettings). Carried here because the K-forest chain builds
-    // each forest from its own spec and never reads the options' mixture, so
-    // a mixture left unset would silently stand at the ForestStructureSpec
-    // defaults - which are the model's own defaults, so a defaulted fit is
-    // bitwise unchanged. An all-zero mixture freezes that forest's structure,
-    // the sweep reading the frozen flag per forest.
-    forest.forest.birthOrDeathProbability = model.birthOrDeathProbability;
-    forest.forest.swapProbability = model.swapProbability;
-    forest.forest.changeProbability = model.changeProbability;
-    forest.forest.perturbProbability = model.perturbProbability;
-    forest.forest.perturbWidth = model.perturbWidth;
-    forest.forest.ruleGibbsProbability = model.ruleGibbsProbability;
-    forest.forest.birthProbability = model.birthProbability;
 
     // the forest's optional column restriction: 1-based indices resolved
     // R-side, or NULL for an unrestricted forest reading the full store.
@@ -3161,16 +2982,16 @@ void applyAmplitudeSpec(SEXP recordsExpr, const ParsedModel& model,
       if (!Rf_isInteger(forestVarsExpr))
         Rf_error("forest variables must be resolved integer column indices");
       R_xlen_t numColumns = Rf_xlength(forestVarsExpr);
-      storage.columns[f].resize(static_cast<size_t>(numColumns));
+      creation.columns[f].resize(static_cast<size_t>(numColumns));
       for (R_xlen_t j = 0; j < numColumns; ++j) {
         int column = INTEGER(forestVarsExpr)[j];
         if (column < 1 || static_cast<size_t>(column) > numPredictors)
           Rf_error("forest variable column out of range");
-        storage.columns[f][static_cast<size_t>(j)] =
+        creation.columns[f][static_cast<size_t>(j)] =
           static_cast<size_t>(column - 1);
       }
-      forest.forest.columns = storage.columns[f].data();
-      forest.forest.numColumns = storage.columns[f].size();
+      forest.columns = creation.columns[f].data();
+      forest.numColumns = creation.columns[f].size();
     }
     UNPROTECT(1);
 
@@ -3179,49 +3000,34 @@ void applyAmplitudeSpec(SEXP recordsExpr, const ParsedModel& model,
     // prior R-side over the columns it may split on, and the engine intersects
     // a restricted forest's block rows with its column mask at install
     SEXP interactionsExpr = PROTECT(slotOrNull(recordExpr, "interactions"));
-    applyForestInteractions(interactionsExpr, numPredictors, forest.forest,
-                            storage.pairs[f]);
+    applyForestInteractions(interactionsExpr, numPredictors,
+                            forest.interactions, creation.pairs[f]);
     SEXP blocksExpr = PROTECT(slotOrNull(recordExpr, "blocks"));
-    applyForestBlocks(blocksExpr, numPredictors, forest.forest.numTrees,
-                      forest.forest, storage.blockGroups[f],
-                      storage.blockCounts[f]);
+    applyForestBlocks(blocksExpr, numPredictors, forest.numTrees,
+                      forest.blocks, creation.blockGroups[f],
+                      creation.blockCounts[f]);
     UNPROTECT(2);
   }
 }
 
-// Transposes the data object's per-forest bases from R's COLUMN-major layout
-// into the engine's ROW-major contract and borrows them onto the spec, which
-// the chains copy at construction, with what each forest multiplies. A forest
-// the list does not reach, or whose entry is null, multiplies nothing and
-// keeps the dense all-ones column the engine synthesizes. A numeric forest
-// that states no sd is handed the scale the data object records for it,
-// checked here and nowhere else; the statements are read first
-// (applyForestStatements).
-void applyForestBases(const ParsedData& data, bartcore::AmplitudeSpec& spec,
-                      AmplitudeSpecStorage& storage) {
-  size_t n = data.numObservations;
-  storage.bases.resize(spec.forests.size());
-  for (size_t f = 0; f < spec.forests.size() && f < data.bases.size(); ++f) {
-    const double* values = data.bases[f];
-    if (values == NULL) continue;
+// Hands each forest its basis off the data object, with what it multiplies,
+// nothing where the entry is null. A numeric forest that states no sd is
+// handed the scale the data object records for it, checked here and nowhere
+// else; the statements are read first (applyForestStatements).
+void applyForestBases(CreationSpec& creation, const ParsedData& data) {
+  creation.basisScales.assign(creation.forests.size(), 0.0);
+  creation.extension.recreation.basisScales = creation.basisScales.data();
+  for (size_t f = 0; f < creation.forests.size(); ++f) {
+    if (data.bases[f] == NULL) continue;
+    ForestRecord& forest = creation.forests[f];
+    bool numeric = data.basisKinds[f] == bartcore::ForestKind::numeric;
     size_t q = data.basisColumns[f];
-    std::vector<double>& rowMajor = storage.bases[f];
-    rowMajor.resize(n * q);
-    for (size_t i = 0; i < n; ++i)
-      for (size_t j = 0; j < q; ++j) {
-        double value = values[j * n + i];
-        if (!std::isfinite(value))
-          Rf_error("a forest basis value is not finite");
-        rowMajor[i * q + j] = value;
-      }
-    spec.forests[f].basis = rowMajor.data();
-    spec.forests[f].numBasisColumns = q;
-    spec.forests[f].kind = data.basisKinds[f];
-    SEXP scaleExpr = f < data.basisScales.size() ? data.basisScales[f]
-                                                  : R_NilValue;
-    if (data.basisKinds[f] != bartcore::ForestKind::numeric ||
-        !std::isnan(spec.forests[f].sd) || Rf_isNull(scaleExpr))
-      continue;
+    forest.basis = data.bases[f];
+    forest.numBasisColumns = q;
+    forest.kind = numeric ? bartcore_bridge::FOREST_KIND_NUMERIC
+                          : bartcore_bridge::FOREST_KIND_LEVELS;
+    SEXP scaleExpr = data.basisScales[f];
+    if (!numeric || forest.sd != 0.0 || Rf_isNull(scaleExpr)) continue;
     R_xlen_t length = Rf_xlength(scaleExpr);
     bool valid = Rf_isReal(scaleExpr) && static_cast<size_t>(length) == q;
     for (R_xlen_t j = 0; valid && j < length; ++j)
@@ -3232,7 +3038,7 @@ void applyForestBases(const ParsedData& data, bartcore::AmplitudeSpec& spec,
                "basis %lu column%s",
                static_cast<unsigned long>(f + 1), static_cast<long>(length),
                static_cast<unsigned long>(q), q == 1 ? "" : "s");
-    spec.forests[f].basisScale = REAL(scaleExpr)[0];
+    creation.basisScales[f] = REAL(scaleExpr)[0];
   }
 }
 
@@ -3250,35 +3056,45 @@ double forestRecordNumber(SEXP recordExpr, const char* name) {
 // df of a Student-t coefficient, +Inf for a normal one, NA where none is stated.
 // Beside them `share`, a sharer's part of the total as its first creation set
 // it, NA where none is recorded; a record without the slot records none.
-// Nothing is derived here: the engine holds the map and its defaults, and a forest's kind comes
-// from the data object (applyForestBases).
-void applyForestStatements(SEXP recordsExpr, bartcore::AmplitudeSpec& spec) {
-  for (size_t f = 0; f < spec.forests.size(); ++f) {
+// Nothing is derived here: the engine holds the map and its defaults, and a
+// forest's kind comes from the data object (applyForestBases). A description
+// spells none stated 0, so a 0 here is refused in the engine's words.
+void applyForestStatements(CreationSpec& creation, SEXP recordsExpr) {
+  creation.shares.assign(creation.forests.size(), 0.0);
+  creation.extension.recreation.forestShares = creation.shares.data();
+  for (size_t f = 0; f < creation.forests.size(); ++f) {
     SEXP recordExpr = VECTOR_ELT(recordsExpr, static_cast<R_xlen_t>(f));
-    bartcore::ForestSpec& forest = spec.forests[f];
+    ForestRecord& forest = creation.forests[f];
     double sd = forestRecordNumber(recordExpr, "sd");
     double df = forestRecordNumber(recordExpr, "amplitude.df");
-    if (!ISNAN(sd)) forest.sd = sd;
-    if (!ISNAN(df)) forest.amplitudeDf = df;
+    if (sd == 0.0)
+      Rf_error("sampler creation failed: a forest's sd must be positive and "
+               "finite");
+    if (df == 0.0)
+      Rf_error("sampler creation failed: a coefficient's df must be at least "
+               "1, or +inf for the normal");
+    forest.sd = zeroIfNaN(sd);
+    forest.amplitudeDf = zeroIfNaN(df);
     if (Rf_isNull(slotOrNull(recordExpr, "share"))) continue;
     double share = forestRecordNumber(recordExpr, "share");
     if (ISNAN(share)) continue;
     if (!(share > 0.0 && share <= 1.0))
       Rf_error("a forest record's 'share' must be in (0, 1], or NA");
-    forest.share = share;
+    creation.shares[f] = share;
   }
 }
 
 // Refuses records whose shares do not name one group: a forest with no basis
 // stating no sd and no df recorded with no share beside one recorded with a
 // share, which a creation never writes. Reads the kinds applyForestBases set.
-void refuseUnsharedSharer(const bartcore::AmplitudeSpec& spec) {
+void refuseUnsharedSharer(const CreationSpec& creation) {
   bool anyShare = false, anyUnshared = false;
-  for (const bartcore::ForestSpec& forest : spec.forests) {
-    if (forest.kind != bartcore::ForestKind::none || !std::isnan(forest.sd) ||
-        !std::isnan(forest.amplitudeDf))
+  for (size_t f = 0; f < creation.forests.size(); ++f) {
+    const ForestRecord& forest = creation.forests[f];
+    if (forest.kind != bartcore_bridge::FOREST_KIND_NONE || forest.sd != 0.0 ||
+        forest.amplitudeDf != 0.0)
       continue;
-    if (std::isfinite(forest.share)) anyShare = true;
+    if (creation.shares[f] != 0.0) anyShare = true;
     else anyUnshared = true;
   }
   if (anyShare && anyUnshared)
@@ -3296,144 +3112,82 @@ SEXP modelForestRecords(SEXP modelExpr) {
 }
 
 // The multi-forest twin of applyVarianceRecord: the forests' configuration
-// arrives on the model's forest records, one per forest. A model of fewer
-// than two leaves the fit single-forest and returns false. The bases
-// themselves ride the data object; createHolder cross-checks the two halves.
-bool applyForestRecords(SEXP modelExpr, const ParsedModel& model,
-                        const ParsedData& data, size_t numTrees,
-                        bartcore::AmplitudeSpec& spec,
-                        AmplitudeSpecStorage& storage) {
+// arrives on the model's forest records, one per forest, and what each
+// multiplies on the data object. A model of fewer than two records is a
+// single-forest fit. The two halves are cross-checked in BOTH directions, so a
+// half stripped in transit (a model or a data object rebuilt without it) is a
+// loud refusal naming the missing piece rather than a silent single-forest fit.
+void applyForestRecords(CreationSpec& creation, SEXP modelExpr,
+                        const ParsedModel& model, const ParsedData& data) {
   SEXP recordsExpr = PROTECT(modelForestRecords(modelExpr));
   if (Rf_xlength(recordsExpr) < 2) {
+    if (!data.bases.empty())
+      Rf_error("the data carry forest bases but no basis forest was "
+               "configured; build the sampler through dbarts() or dbartsSpec()");
     UNPROTECT(1);
-    return false;
+    return;
   }
-  applyAmplitudeSpec(recordsExpr, model, numTrees, data.numPredictors, spec,
-                     storage);
+  applyAmplitudeSpec(creation, recordsExpr, model, data.numPredictors);
   // the anchor s and the response units in one s that the data object
   // records, so a re-creation over a swapped response rebuilds on them; a
   // data object without the record computes both afresh
-  if (!std::isnan(data.forestAnchor)) {
-    spec.anchor = data.forestAnchor;
-    spec.unit = data.forestUnit;
-  }
-  applyForestStatements(recordsExpr, spec);
+  creation.extension.recreation.forestAnchor = zeroIfNaN(data.forestAnchor);
+  creation.extension.recreation.forestUnit = zeroIfNaN(data.forestUnit);
+  applyForestStatements(creation, recordsExpr);
   UNPROTECT(1);
-  return true;
+  if (data.bases.empty())
+    Rf_error("a basis forest was configured but the data carry no forest "
+             "bases");
+  if (data.bases.size() != creation.forests.size())
+    Rf_error("the data carry %lu forest bases but %lu forests were "
+             "configured",
+             static_cast<unsigned long>(data.bases.size()),
+             static_cast<unsigned long>(creation.forests.size()));
+  applyForestBases(creation, data);
+  refuseUnsharedSharer(creation);
+  creation.extension.numForests = creation.forests.size();
+  creation.extension.forests = creation.forests.data();
 }
 
-// The families a K-forest coupling admits, and why each door is shut: null for
-// gaussian, probit and logistic, the reason otherwise. Admission turns on the
-// calibration map having a latent scale to state its leaf scales against, and
-// on the family's own parameter block being shown to interleave with the
-// amplitude block. The two creation routes ask this separately rather than
-// sharing a gate, since only one runs the whole offender cascade below.
-const char* refusedAmplitudeFamilyReason(bartcore::ResponseFamily family) {
-  switch (family) {
-  case bartcore::ResponseFamily::gaussian:
-  case bartcore::ResponseFamily::probit:
-  case bartcore::ResponseFamily::logistic:
-    return NULL;
-  case bartcore::ResponseFamily::aft:
-    return "an AFT (survival) response: it draws sigma, which the coupling "
-           "pins, and its censoring status reaches no K-forest creation path";
-  case bartcore::ResponseFamily::ordinal:
-    return "an ordinal response: its threshold block is not shown to interleave "
-           "with the amplitude block";
-  case bartcore::ResponseFamily::nbinom:
-    return "a count (nbinom) response: its shape block is not shown to "
-           "interleave with the amplitude block";
-  }
-  return "this response family";
+/// The engine's move settings as a description states them.
+ForestMoves forestMovesOf(const bartcore::MoveSettings& settings) {
+  ForestMoves moves;
+  moves.birthOrDeath = settings.birthOrDeathProbability;
+  moves.swap = settings.swapProbability;
+  moves.change = settings.changeProbability;
+  moves.perturb = settings.perturbProbability;
+  moves.ruleGibbs = settings.ruleGibbsProbability;
+  moves.birth = settings.birthProbability;
+  moves.perturbWidth = settings.perturbWidth;
+  moves.levelGibbs = settings.levelGibbs == bartcore::LevelGibbsMode::on
+    ? bartcore_bridge::LEVEL_GIBBS_ALWAYS
+    : settings.levelGibbs == bartcore::LevelGibbsMode::off
+        ? bartcore_bridge::LEVEL_GIBBS_NEVER
+        : bartcore_bridge::LEVEL_GIBBS_AUTOMATIC;
+  return moves;
 }
 
-// The leaf scale the R surface writes for a family that names none, mirroring
-// defaultLeafScale() in R/model.R. The K-forest gate reads it so "a non-default
-// leaf scale" means the same thing under every family: the literal 0.5 it used
-// to compare against is GAUSSIAN'S, inlined while the coupling was gaussian.
-double defaultLeafScale(bartcore::ResponseFamily family) {
-  switch (family) {
-  case bartcore::ResponseFamily::probit:
-  case bartcore::ResponseFamily::ordinal:
-  case bartcore::ResponseFamily::nbinom:
-    return 3.0;
-  case bartcore::ResponseFamily::logistic:
-    return std::numbers::pi * std::sqrt(3.0);
-  // gaussian and aft state the scale in response units, below. Every
-  // enumerator is listed and there is no default arm: a family added without
-  // one must fail the build rather than silently take gaussian's 0.5, and its
-  // arm must be added to R's defaultLeafScale in the same change.
-  case bartcore::ResponseFamily::gaussian:
-  case bartcore::ResponseFamily::aft:
-    break;
-  }
-  return 0.5;
-}
-
-// Every option the amplitude chain constructor does not read, refused rather
-// than dropped in silence: the calibration map fixes every forest's leaf scale
-// and k, buildSpecifiedForest takes no DART or split probabilities, the
-// constant leaf is the single instantiation, the variance forest is built
-// only by the single-forest constructor, the cut cap
-// and the test surface are left undefined, and the gaussian response
-// distribution is not the Student-t mixture. The tree-move mixture is NOT on
-// the list: every forest of the coupling is built with the control's own
-// mixture, and one stating its own takes it from the move install. The R
-// surface refuses the same list ahead of this backstop, which is what a
-// direct dbarts.h consumer meets.
-//
-// Where a forest with no basis states no sd (bartcore::forestsTakeLeafPrior),
-// the fitting function's leaf prior is its size: k, a k hyperprior and a named
-// sd reach the engine, which reads them there.
-void refuseUnsupportedAmplitudeComposition(
-    bartcore::ResponseFamily family, const ParsedModel& model,
-    const ParsedData& data, const bartcore::SamplerOptions& options,
-    const bartcore::AmplitudeSpec& spec) {
-  // the forests' kinds ride the data object and are copied onto the spec
-  // later (applyForestBases); read here so the refusal can see who takes it.
-  // The copy leaves scope before any Rf_error below, which would leak it.
-  bool shared;
-  {
-    std::vector<bartcore::ForestSpec> statements = spec.forests;
-    for (size_t f = 0; f < statements.size() && f < data.basisKinds.size(); ++f)
-      statements[f].kind = data.basisKinds[f];
-    shared = bartcore::forestsTakeLeafPrior(statements);
-  }
-  if (const char* refused = refusedAmplitudeFamilyReason(family))
-    Rf_error("a model of several forests does not support %s", refused);
-  if (!data.predictors.isDenseColumnar())
-    Rf_error("a model of several forests requires dense predictors");
-  const char* offender = NULL;
-  if (options.useDart) offender = "a DART tree prior";
-  else if (options.splitProbabilities != NULL) offender = "split probabilities";
-  else if (!model.monotoneDirections.empty()) offender = "monotone constraints";
-  else if (options.numLeafCovariates != 0 || options.gpLeaves)
-    offender = "a linear or Gaussian-process leaf prior";
-  else if (model.updateK && !shared) offender = "a k hyperprior";
-  else if (model.k != 2.0 && !shared) offender = "a non-default k";
-  else if (model.nodeScale != defaultLeafScale(family))
-    offender = "a non-default leaf scale";
-  // the leaf-scale gate above does not fire on a model that names its
-  // calibration in response units instead, and the calibration map would drop
-  // it in silence, so it is its own offender
-  else if (std::isfinite(model.namedSd) && !shared)
-    offender = "a named leaf-prior sd";
-  else if (std::isfinite(model.residualDf)) offender = "Student-t residuals";
-  else if (options.numVarianceTrees > 0) offender = "a variance forest";
-  else if (options.fp32Residual) offender = "single-precision storage";
-  else if (data.numTestObservations > 0) offender = "test predictors";
-  if (offender == NULL) {
-    // a uniform cut cap is the only one the amplitude chain keeps; it nulls the
-    // per-variable vector outright
-    for (size_t j = 1; j < data.numPredictors; ++j)
-      if (data.maxNumCuts[j] != data.maxNumCuts[0]) {
-        offender = "per-column cut counts";
-        break;
-      }
-  }
-  if (offender != NULL)
-    Rf_error("a model of several forests does not support %s; drop it or fit a "
-             "single-forest model", offender);
+/// Every forest's move settings, from a parsed record and once the forests are
+/// filled: the control's, and each forest's own where any states one. A
+/// multinomial model's record covers every category forest with its one entry
+/// and has no variance forest.
+void applyMoveRecord(CreationSpec& creation, const MoveRecord& record) {
+  SpecExtension& extension(creation.extension);
+  creation.moves = forestMovesOf(record.control);
+  extension.moves = &creation.moves;
+  if (!record.present) return;
+  if (record.forests.size() != std::max<size_t>(creation.forests.size(), 1) ||
+      (record.hasVariance && extension.variance.numTrees == 0))
+    Rf_error("%s", moveRecordMismatchMessage);
+  for (const bartcore::MoveSettings& settings : record.forests)
+    creation.movesByForest.push_back(forestMovesOf(settings));
+  creation.movesByForest.push_back(forestMovesOf(record.variance));
+  if (creation.forests.empty())
+    extension.forestMoves = &creation.movesByForest.front();
+  for (size_t f = 0; f < creation.forests.size(); ++f)
+    creation.forests[f].moves = &creation.movesByForest[f];
+  if (record.hasVariance)
+    extension.variance.moves = &creation.movesByForest.back();
 }
 
 // A sampler created over a data handle holds no raw predictor values, so
@@ -3469,10 +3223,10 @@ void refuseMutationOnView(const bartcore::SamplerBase& sampler,
 // storeSample adds the test offset to every reported channel AFTER the forests
 // are blended, so on the one multi-forest model whose test blend IS defined
 // (the multinomial softmax) it would shift the reported probabilities off the
-// simplex rather than shift any latent. parseMultinomialData refuses a test
-// offset at creation; refuse the post-creation install to match. Ordered after
-// refuseUndefinedTestFits at every call site, so an amplitude coupling keeps
-// its own message.
+// simplex rather than shift any latent. refuseMultinomialFlatOffsets refuses
+// a test offset at creation; refuse the post-creation install to match. Ordered
+// after refuseUndefinedTestFits at every call site, so an amplitude coupling
+// keeps its own message.
 //
 // The flat vector stays refused on the softmax coupling FOREVER, and truthfully
 // - after the blend it leaves the simplex, and before it a common
@@ -3668,96 +3422,39 @@ void parseBinomialCounts(ParsedData& data, SEXP dataExpr,
   data.y = data.binomialSuccesses.data();
 }
 
-// All-ones weights run as no weights: the data object keeps them as given, and
-// the engine is handed none. That holds for probit, ordinal, nbinom and
-// multinomial, where a vector of ones is the unweighted model; logistic and
-// gaussian keep an all-ones vector, which they treat as weights. A multinomial
-// sampler reports the logistic family, so a live sampler is asked through its
-// shape; its creation drops them itself (parseMultinomialData).
-static bool dropsUnitWeights(bartcore::ResponseFamily family) {
-  return family == bartcore::ResponseFamily::probit ||
-         family == bartcore::ResponseFamily::ordinal ||
-         family == bartcore::ResponseFamily::nbinom;
-}
-
-static bool dropsUnitWeights(const bartcore::SamplerShape& shape) {
-  return shape.supportsCountsMutation || dropsUnitWeights(shape.family);
-}
-
-static bool allOnes(const double* weights, size_t n) {
-  for (size_t i = 0; i < n; ++i)
-    if (weights[i] != 1.0) return false;
-  return true;
-}
-
 static void dropUnitWeights(ParsedData& data) {
   if (data.weights != NULL && allOnes(data.weights, data.numObservations))
     data.weights = NULL;
 }
 
-// Shared parse/validate prologue of the two sampler-creation paths: fills
-// the parsed views from the specification objects, resolves the response
-// family, applies the fixed-sigma variance semantics, and enforces the
-// binary weight policy at creation.
+// The shared parse of the sampler-creation paths: fills the parsed views from
+// the specification objects, resolves the response family and applies the
+// fixed-sigma variance semantics. What the family can carry is the build's to
+// check (bartcore_bridge::SamplerBuild::prepare).
 bartcore::ResponseFamily parseSamplerSpecification(
     SEXP controlExpr, SEXP modelExpr, SEXP dataExpr, const char* familyName,
     ParsedControl& control, ParsedModel& model, ParsedData& data,
-    bool& sigmaIsFixed) {
+    MoveRecord& moveRecord) {
   parseControl(control, controlExpr);
   parseData(data, dataExpr);
   if (std::strcmp(familyName, "logistic") == 0)
     parseBinomialCounts(data, dataExpr);
   parseModel(model, modelExpr, data.numPredictors);
   refuseVarianceCalibration(model, modelExpr);
-  parseProposalProbs(model, controlExpr);
+  parseMoveRecord(moveRecord, controlExpr, modelExpr);
   // the binary latent families are named by the family the creation is
   // handed, which the R surface resolves
   model.responseIsBinary = std::strcmp(familyName, "probit") == 0 ||
                            std::strcmp(familyName, "logistic") == 0;
 
   bartcore::ResponseFamily family = resolveFamily(model, familyName);
-  // probit and ordinal weights are 0 and 1 under either reading, the rows in,
-  // which the engine reads as the active-row mask. nbinom's are counts however
-  // the sampler was made, 0/1 counts reading as the mask does
-  if (family == bartcore::ResponseFamily::probit ||
-      family == bartcore::ResponseFamily::ordinal)
-    model.weightsReading = bartcore::WeightsReading::precision;
-  sigmaIsFixed = !model.responseIsBinary && model.sigmaIsFixed;
   // documented semantics: fixed(value) holds the residual variance at
   // value, so sigma enters as sqrt(value) and is never drawn
-  if (sigmaIsFixed) data.sigmaEstimate = std::sqrt(model.fixedSigmaSq);
-  bartcore_bridge::enforceBinaryWeightPolicy(family, data.weights,
-                                            data.numObservations,
-                                            "sampler creation");
+  if (!model.responseIsBinary && model.sigmaIsFixed)
+    data.sigmaEstimate = std::sqrt(model.fixedSigmaSq);
+  // ahead of the build, for the summary and for a fold, whose rows are some of
+  // the data's and whose weights of 1 stay where the whole data's are not all 1
   if (dropsUnitWeights(family)) dropUnitWeights(data);
-  // the response-support rule, stated once for creation and every mutation
-  // conduit: the R surface checks it first, so this is a no-op there and the
-  // real gate for the flat C API, which has no R layer ahead of it
-  const double* trials =
-    data.binomialTrials.empty() ? NULL : data.binomialTrials.data();
-  bartcore_bridge::validateResponseSupport(family,
-                                           model.numOrdinalCategories, data.y,
-                                           data.numObservations,
-                                           "sampler creation", trials);
-  bartcore_bridge::refuseWeightedTrialsOverCap(
-    "sampler creation", data.weights, trials, data.numObservations);
-  // a fixed shape r is a Polya-Gamma draw per unit per row per sweep, the
-  // cost the logistic counts carry; the grid a drawn one comes from stops at 50
-  if (family == bartcore::ResponseFamily::nbinom &&
-      model.shape > bartcore::maximumCount)
-    bartcore_bridge::refuseCountOverCap(
-      "sampler creation", "nbinom", "a fixed 'shape'",
-      "each unit of the shape is a Polya-Gamma draw per row per sweep");
-  // a weighted truncated-latent draw is not a coherent likelihood; AFT v1
-  // rejects weights
-  if (family == bartcore::ResponseFamily::aft && data.weights != NULL)
-    Rf_error("aft (survival) models do not support case weights");
-  // nbinom weights are counts, held to the policy above; a row of count w
-  // draws w (y + r) units, r at the grid's largest point where it is drawn
-  if (family == bartcore::ResponseFamily::nbinom)
-    bartcore_bridge::refuseWeightedCountsOverCap(
-      "sampler creation", data.weights, data.y, data.numObservations,
-      model.shape, !(model.shape > 0.0));
   // Student-t continuous errors: a finite resid.df selects the scale-mixture
   // error distribution - a positive value fixes the degrees of freedom, 0
   // estimates them on the grid. Only the gaussian family carries it; NaN
@@ -4054,6 +3751,41 @@ std::string leafStandardizationMessage(
          "or change the rows in (" + rows + ")";
 }
 
+/// The engine's refusals of a creation that are worded from the R objects,
+/// which happens once the handlers are left; the entry's closure holds one.
+struct EngineRefusal {
+  std::optional<bartcore::LeafStandardizationError> leaf;
+  std::optional<bartcore::BasisScaleError> basis;
+};
+
+/// Finishes a prepared build with its C++ exceptions raised as R errors: a
+/// Refusal in its own words, anything else as a failure that names the step,
+/// since a tree store sized from a huge sample count, or any other allocation
+/// the build makes, throws std::bad_alloc. A forest's sd stated against a
+/// response with no spread is the caller's to mend, so it is raised in the
+/// caller's terms. Null where \p refusal then holds what the entry words.
+std::unique_ptr<BartcoreHolder> createSamplerOrRaise(SamplerBuild& build,
+                                                     EngineRefusal& refusal) {
+  std::unique_ptr<BartcoreHolder> holder;
+  bool sdHasNoUnit = false;
+  CapturedError error;
+  captureExceptions(error, [&]() {
+    try {
+      holder = build.finish();
+    } catch (const bartcore::ForestSdUnitError&) {
+      sdHasNoUnit = true;
+    } catch (const bartcore::LeafStandardizationError& thrown) {
+      refusal.leaf = thrown;
+    } catch (const bartcore::BasisScaleError& thrown) {
+      refusal.basis = thrown;
+    }
+  });
+  if (error.refused) Rf_error("%s", error.message);
+  if (error.failed) Rf_error("sampler creation failed: %s", error.message);
+  if (sdHasNoUnit) Rf_error("%s", forestSdUnitMessage);
+  return holder;
+}
+
 // family resolution: see resolveFamily() above. activeExpr is the active-row
 // mask the caller installs once the sampler is built, R_NilValue for none,
 // read here only for the rows a numeric column's scale and a leaf
@@ -4064,279 +3796,49 @@ BartcoreHolder* createHolder(SEXP controlExpr, SEXP modelExpr, SEXP dataExpr,
                              bool tooFewUnits) {
   BartcoreHolder* holder = nullptr;
   unwindProtect([&, control = ParsedControl{}, data = ParsedData{},
-                 model = ParsedModel{},
-                 survivalStatus = std::vector<double>{},
-                 varianceColumns = std::vector<std::size_t>{},
-                 amplitudeSpec = bartcore::AmplitudeSpec{},
-                 amplitudeStorage = AmplitudeSpecStorage{},
-                 ownedResponse = std::vector<double>{},
-                 ownedWeights = std::vector<double>{},
-                 ownedOffset = std::vector<double>{},
-                 ownedTestOffset = std::vector<double>{},
-                 ownedBinomialTrials = std::vector<double>{},
-                 leafRefused =
-                   std::optional<bartcore::LeafStandardizationError>{},
-                 basisRefused = std::optional<bartcore::BasisScaleError>{},
-                 moveRecord = MoveRecord{},
-                 moveForests = std::vector<bartcore::MoveSettings>{},
-                 moveVariance = bartcore::MoveSettings{},
-                 rngs = bartcore_bridge::ChainRngs{}]() mutable -> SEXP {
-    bool sigmaIsFixed;
+                 model = ParsedModel{}, moveRecord = MoveRecord{},
+                 creation = CreationSpec{}, build = SamplerBuild{},
+                 refusal = EngineRefusal{}]() mutable -> SEXP {
     bartcore::ResponseFamily family = parseSamplerSpecification(
       controlExpr, modelExpr, dataExpr, familyName, control, model, data,
-      sigmaIsFixed);
-    validateCategoricalPredictors(data);
+      moveRecord);
     requireResolvedSigmaEstimate(family, data.sigmaEstimate);
-
-    bartcore::SamplerOptions options =
-      optionsFromParsed(control, model, data, modelExpr, sigmaIsFixed);
-
-    // AFT survival status arrives on the data object; the response copies it
-    applySurvivalStatus(dataExpr, data.numObservations, family, options,
-                        survivalStatus);
-    // the heteroscedastic variance forest arrives on the model's variance
-    // record; the factory refuses it outside the gaussian and aft families,
-    // and outside the plain constant leaf
-    applyVarianceRecord(modelExpr, data.numPredictors, options,
-                        varianceColumns);
-    // opt-in fp32 residual (storage = "single") is v1-scoped to the gaussian
-    // PLAIN constant-leaf path; refuse every other model rather than silently
-    // ignore the request. The monotone constrained leaf is a distinct
-    // (double-only) instantiation the factory dispatches ahead of the fp32
-    // branch, so refuse it here too.
-    if (options.fp32Residual) {
-      bool monotoneActive = false;
-      for (std::int8_t d : model.monotoneDirections)
-        if (d != 0) { monotoneActive = true; break; }
-      if (family != bartcore::ResponseFamily::gaussian ||
-          options.numLeafCovariates != 0 || options.gpLeaves || monotoneActive)
-        Rf_error("%s", storageSingleUnsupportedMessage);
-      if (options.numVarianceTrees > 0)
-        Rf_error("storage = \"single\" is not supported with a "
-                 "heteroscedastic variance forest");
-    }
-
-    // The multi-forest model is selected by the two halves of a spec: the
-    // per-forest bases on the data object and the forest records on the
-    // model. Cross-check them in BOTH directions, so a half stripped in
-    // transit (a model or a data object rebuilt without it) is a loud refusal
-    // naming the missing piece rather than a silent single-forest fit.
-    // the spec's forests vector owns its storage, so it rides the closure
-    // beside the buffers it borrows: the refusals below jump past every local
-    bool carriesAmplitudes =
-      applyForestRecords(modelExpr, model, data, options.numTrees,
-                         amplitudeSpec, amplitudeStorage);
-    // the creation mask, read for the rows a forest's scale or a leaf's
-    // standardization is taken over, and installed by the caller afterward
-    const double* active = nullptr;
+    fillSpecification(creation, control, model, data, modelExpr, family);
+    applySurvivalStatus(creation, dataExpr, data.numObservations, family);
+    applyVarianceRecord(creation, modelExpr, data.numPredictors);
+    applyForestRecords(creation, modelExpr, model, data);
+    applyMoveRecord(creation, moveRecord);
     if (!Rf_isNull(activeExpr)) {
       if (!Rf_isReal(activeExpr) ||
           static_cast<size_t>(Rf_xlength(activeExpr)) != data.numObservations)
         Rf_error("the active-row mask must hold one number for each "
                  "observation");
-      active = REAL(activeExpr);
+      creation.extension.activeRows = REAL(activeExpr);
     }
-    if (carriesAmplitudes && data.bases.empty())
-      Rf_error("a basis forest was configured but the data carry no forest "
-               "bases");
-    if (!carriesAmplitudes && !data.bases.empty())
-      Rf_error("the data carry forest bases but no basis forest was "
-               "configured; build the sampler through dbarts() or dbartsSpec()");
-    if (carriesAmplitudes) {
-      refuseUnsupportedAmplitudeComposition(family, model, data, options,
-                                            amplitudeSpec);
-      amplitudeSpec.family = family;
-      if (data.bases.size() != amplitudeSpec.forests.size())
-        Rf_error("the data carry %lu forest bases but %lu forests were "
-                 "configured",
-                 static_cast<unsigned long>(data.bases.size()),
-                 static_cast<unsigned long>(amplitudeSpec.forests.size()));
-      // the chains COPY every basis at construction, so this row-major
-      // transposition need only outlive the build
-      applyForestBases(data, amplitudeSpec, amplitudeStorage);
-      refuseUnsharedSharer(amplitudeSpec);
-      amplitudeSpec.activeRows = active;
-    } else {
-      options.activeRows = active;
-    }
-    options.tooFewUnitsIn = tooFewUnits;
-    // read whole before anything is created, so a malformed record has
-    // nothing to tear down
-    parseMoveRecord(moveRecord, controlExpr, modelExpr);
+    creation.extension.tooFewUnitsIn = tooFewUnits;
 
-    // COPY-ON-SET (R_interface_bartcore_common.hpp): the engine borrows these
-    // for the sampler's lifetime, so it borrows buffers the holder owns rather
-    // than the R data object's vectors, and every one is sized to the
-    // sampler's own counts here whether the spec fills it or not - which is
-    // what leaves a later set a copy into storage that already exists. The
-    // vectors are moved into the holder below; a move keeps the buffer, so the
-    // pointers installed here stay valid.
-    ownedResponse.resize(data.numObservations);
-    ownedWeights.resize(data.numObservations);
-    ownedOffset.resize(data.numObservations);
-    ownedTestOffset.resize(data.numTestObservations);
-    const double* y =
-      adoptVector(ownedResponse, data.y, data.numObservations);
-    const double* weights =
-      adoptVector(ownedWeights, data.weights, data.numObservations);
-    const double* offset =
-      adoptVector(ownedOffset, data.offset, data.numObservations);
-    const double* testOffset =
-      adoptVector(ownedTestOffset, data.testOffset, data.numTestObservations);
-    // a binomial response's trials, borrowed beside its successes in
-    // ownedResponse
-    if (!data.binomialTrials.empty())
-      options.trials = adoptVector(ownedBinomialTrials,
-                                   data.binomialTrials.data(),
-                                   data.numObservations);
-
-    createChainRngs(rngs, control, options.numChains);
-
-    // dispatches on the leaf model: a linear leaf prior's designated columns
-    // select the linear-leaf instantiation, everything else the constant leaf
-    // a forest's sd stated against a response with no spread is the caller's
-    // to mend, so it is raised in the caller's terms and not as a failure; a
-    // refusal is held by the closure and worded once the handlers are left,
-    // as the wording reads R objects
-    bool sdHasNoUnit = false;
-    using OwnedSampler = std::unique_ptr<bartcore::SamplerBase>;
-    OwnedSampler sampler =
-      createSamplerOrRaise([&]() -> OwnedSampler {
-        if (!carriesAmplitudes) {
-          try {
-            return bartcore::createSampler(
-              data.predictors.denseValues, y, data.numObservations,
-              data.numPredictors, weights, offset, family,
-              data.sigmaEstimate, model.sigmaDf, model.sigmaRawScale, options,
-              rngs.data());
-          } catch (const bartcore::LeafStandardizationError& error) {
-            leafRefused = error;
-            return nullptr;
-          }
-        }
-        try {
-          return bartcore::createAmplitudeSampler(
-            data.predictors.denseValues, y, data.numObservations,
-            data.numPredictors, weights, offset, data.sigmaEstimate,
-            model.sigmaDf, model.sigmaRawScale, options, amplitudeSpec,
-            rngs.data());
-        } catch (const bartcore::ForestSdUnitError&) {
-          sdHasNoUnit = true;
-          return nullptr;
-        } catch (const bartcore::BasisScaleError& error) {
-          basisRefused = error;
-          return nullptr;
-        }
-      });
-    if (sdHasNoUnit) Rf_error("%s", forestSdUnitMessage);
-    if (leafRefused)
+    build.prepare(&creation.spec, creation.extension, creationCaller);
+    drawChainSeeds(creation);
+    // owned until the return publishes it, so a throw on the way frees it
+    std::unique_ptr<BartcoreHolder> owned =
+      createSamplerOrRaise(build, refusal);
+    if (refusal.leaf)
       throw std::runtime_error(leafStandardizationMessage(
-        dataExpr, *leafRefused, leafRefused->column, options.gpLeaves,
+        dataExpr, *refusal.leaf, refusal.leaf->column, model.gpLeaves,
         LeafRefusalDoor::creation,
         leafConstantsSource(/*tookRecord=*/true, data.suppliedLeafCenters,
-                            leafRefused->covariate, /*rederivable=*/true)));
-    if (basisRefused)
-      throw std::runtime_error(basisScaleMessage(modelExpr, *basisRefused));
-    if (sampler == NULL) {
-      // the R surface refuses each of these first, so this is the backstop
-      // for a caller of the engine that skips it; the flat C API creates no
-      // sampler and never reaches it
-      Rf_error("%s",
-               carriesAmplitudes
-                 ? "invalid forest specification"
-                 : "invalid sampler specification: the leaf covariate "
-                   "designation is not one the leaf models can take, a "
-                   "monotone direction sits on a categorical predictor or "
-                   "beside leaf covariates, or a "
-                   "variance forest is combined with a family other than "
-                   "gaussian or aft, Student-t residuals, leaf covariates, or "
-                   "a monotone constraint");
-    }
-    if (proposalMixIsRefused(sampler->shape().leafModel, model)) {
-      sampler.reset();  // a body local, which the raise would leak
-      Rf_error("%s", monotoneProposalMixMessage);
-    }
-    // every forest was built with the control's settings; a record states
-    // some forest's own, installed before any run, which is creating with
-    // them. Without one nothing is written
-    if (const char* refusal = resolveMoveSettings(
-          moveForests, moveVariance, moveRecord, sampler->shape())) {
-      sampler.reset();  // a body local, which the raise would leak
-      Rf_error("%s", refusal);
-    }
-    if (moveRecord.present)
-      installMoveSettings(*sampler, moveForests, moveVariance);
-
-    if (data.numTestObservations > 0) {
-      if (data.testIsMixed) {
-        // the container's raw is copied into the test store; a leaf covariate
-        // that would land on a CSC-backed test column is refused (sparse
-        // storage serves no dense raw test covariate)
-        if (!installTestContainer(*sampler, data.testContainer)) {
-          sampler.reset();  // a body local, which the raise would leak
-          Rf_error("a leaf covariate column cannot be a sparse test column; "
-                   "supply it as a dense test column");
-        }
-      } else {
-        sampler->setTestPredictors(data.testPredictors.denseValues,
-                               data.numTestObservations);
-      }
-      sampler->setTestOffset(testOffset);
-    }
+                            refusal.leaf->covariate, /*rederivable=*/true)));
+    if (refusal.basis)
+      throw std::runtime_error(basisScaleMessage(modelExpr, *refusal.basis));
+    owned->keepTrainingFits = control.keepTrainingFits;
 
     if (control.verbose)
-      printInitialSummary(control, model, data, *sampler, moveForests,
-                          moveVariance);
-
-    // owned until the return publishes it, so a throw on the way frees it
-    std::unique_ptr<BartcoreHolder> owned(new BartcoreHolder{
-      std::move(sampler), std::move(rngs), control.keepTrainingFits});
-    // a move keeps each buffer, so the pointers the sampler holds stay valid
-    owned->ownedResponse = std::move(ownedResponse);
-    owned->ownedWeights = std::move(ownedWeights);
-    owned->ownedOffset = std::move(ownedOffset);
-    owned->ownedTestOffset = std::move(ownedTestOffset);
-    owned->ownedBinomialTrials = std::move(ownedBinomialTrials);
-    // one empty per-forest weight slot per forest keeps the engine's
-    // pass-through until a caller installs one; nothing else is owned here,
-    // since every basis was copied into the chains at construction
-    if (carriesAmplitudes)
-      owned->ownedForestWeights.resize(owned->sampler->shape().numForests);
+      printInitialSummary(control, model, data, *owned->sampler,
+                          build.forestMoves(), build.varianceMoves());
     holder = owned.release();
     return R_NilValue;
   });
   return holder;
-}
-
-// A multinomial row of count w is w identical rows, PG(w n_i, .) per category:
-// the counts must be finite non-negative whole numbers, a 0 a row out of the
-// likelihood as a zero-trial row is, and a row of count w > 1 draws no more
-// than bartcore::maximumCount units, at w = 1 the row totals' own cap standing.
-// Null weights are a no-op; trials are the row totals in force, null to check
-// the values alone.
-static void refuseMultinomialWeightsOverCap(const double* weights,
-                                            size_t n, const int* trials,
-                                            const char* caller) {
-  if (weights == NULL || trials == NULL) return;
-  for (size_t i = 0; i < n; ++i)
-    if (weights[i] > 1.0 &&
-        weights[i] * static_cast<double>(trials[i]) > bartcore::maximumCount)
-      refuseCountOverCap(caller, "multinomial",
-                         "'weights' times the 'counts' row totals",
-                         "each trial is a Polya-Gamma draw per category per "
-                         "sweep");
-}
-
-static void enforceMultinomialWeightPolicy(const double* weights, size_t n,
-                                           const int* trials,
-                                           const char* caller) {
-  if (weights == NULL) return;
-  for (size_t i = 0; i < n; ++i)
-    if (!(weights[i] >= 0.0) || !std::isfinite(weights[i]) ||
-        weights[i] != std::floor(weights[i]))
-      Rf_error("multinomial weights are observation counts and must be "
-               "non-negative whole numbers");
-  refuseMultinomialWeightsOverCap(weights, n, trials, caller);
 }
 
 // The softmax is invariant to a common per-observation shift, so a data
@@ -4351,136 +3853,6 @@ static void refuseMultinomialFlatOffsets(const ParsedData& data) {
     Rf_error("multinomial (softmax) models do not support a flat test "
              "offset; the category test offset is an nTest x K matrix "
              "($setCategoryTestOffset)");
-}
-
-// The parse and validation both multinomial entries share: parse the sampler
-// spec, refuse the response combinations the single-trial softmax cannot carry
-// (an offset, a test offset, a mixed test store), and require
-// dense predictors and K >= 2. Runs before any rng is created, so a refusal
-// needs no cleanup. The predictors ride the data object; the data's response
-// is ignored (the counts are the response, borrowed separately).
-static void parseMultinomialData(SEXP controlExpr, SEXP modelExpr,
-                                 SEXP dataExpr, ParsedControl& control,
-                                 ParsedModel& model, ParsedData& data,
-                                 bool& sigmaIsFixed, size_t numCategories) {
-  // case weights are counts, their values held to the count rule ahead of the
-  // shared parse, whose policy would state the gaussian one; the product with
-  // the trials is capped once those are known
-  parseData(data, dataExpr);
-  enforceMultinomialWeightPolicy(data.weights, data.numObservations, NULL,
-                                 "sampler creation");
-  parseSamplerSpecification(controlExpr, modelExpr, dataExpr, "", control, model,
-                            data, sigmaIsFixed);
-  // the shared parse reads the weights again; the engine is handed none where
-  // they are all ones
-  dropUnitWeights(data);
-  validateCategoricalPredictors(data);
-  if (!data.predictors.isDenseColumnar())
-    Rf_error("multinomial requires dense predictors");
-  refuseMultinomialFlatOffsets(data);
-  if (data.numTestObservations > 0 && data.testIsMixed)
-    Rf_error("multinomial (softmax) models require a dense test matrix");
-  if (numCategories < 2)
-    Rf_error("multinomial requires at least two categories");
-}
-
-// Builds the K-forest multinomial sampler shared by both entries: sizes the
-// options, creates the per-chain rngs, builds the sampler from the count-native
-// spec, and sets the test predictors and their offset. counts is the borrowed
-// category-major n x K matrix and trials the per-observation trial counts; both
-// the label entry (one-hot, unit trials) and the count entry route through here
-// so their draw streams are the one code path. offset is the borrowed n x K
-// category offset in the same layout, or null, and testOffset its nTest x K
-// test twin. Leaf-scale and k follow the multinomial calibration, not the host
-// leaf prior (a gaussian default).
-static std::unique_ptr<bartcore::SamplerBase> buildMultinomialSampler(
-    const ParsedControl& control, const ParsedModel& model,
-    const ParsedData& data, SEXP modelExpr, bool sigmaIsFixed,
-    size_t numCategories, const int* counts, const int* trials,
-    const double* weights, const double* offset, const double* testOffset,
-    bartcore_bridge::ChainRngs& rngs) {
-  bartcore::SamplerOptions options =
-    optionsFromParsed(control, model, data, modelExpr, sigmaIsFixed);
-  if (options.fp32Residual)
-    Rf_error("%s", storageSingleUnsupportedMessage);
-  // the K category forests take their leaf scale from the softmax calibration
-  // map below, never from the host leaf prior, so a named calibration has
-  // nowhere to land; refuse it rather than drop it. This is the first
-  // leaf-scale-class refusal on this path - the host's own leaf.scale is
-  // deliberately not read, and carries a gaussian default no user chose.
-  if (std::isfinite(model.namedSd))
-    Rf_error("a multinomial forest does not support a named leaf-prior sd; "
-             "its leaf scale comes from the softmax calibration map");
-  createChainRngs(rngs, control, options.numChains);
-
-  bartcore::MultinomialSpec spec;
-  spec.numCategories = numCategories;
-  spec.counts = counts;
-  spec.trials = trials;
-  spec.weights = weights;
-  // borrowed for the sampler's lifetime, as the counts are; the caller owns the
-  // buffer and the combiner reads it every sweep
-  spec.offset = offset;
-  // the K=2 pairwise-log-odds anchor (pi*sqrt(3)/sqrt(2)) and the host k; the
-  // host leaf scale (a gaussian default) is deliberately not read here
-  spec.k = model.k;
-  spec.forest.numTrees = options.numTrees;
-  spec.forest.base = model.base;
-  spec.forest.power = model.power;
-  spec.forest.birthOrDeathProbability = model.birthOrDeathProbability;
-  spec.forest.swapProbability = model.swapProbability;
-  spec.forest.changeProbability = model.changeProbability;
-  spec.forest.perturbProbability = model.perturbProbability;
-  spec.forest.perturbWidth = model.perturbWidth;
-  spec.forest.ruleGibbsProbability = model.ruleGibbsProbability;
-  spec.forest.birthProbability = model.birthProbability;
-  // the column restriction, interactions() and blocks() apply to every
-  // category forest; optionsFromParsed already checked the block tree counts
-  // against the tree count
-  spec.forest.columns = options.forestColumns;
-  spec.forest.numColumns = options.numForestColumns;
-  spec.forest.interactionMaxOrder = options.interactionMaxOrder;
-  spec.forest.interactionForbiddenPairs = options.interactionForbiddenPairs;
-  spec.forest.interactionNumForbiddenPairs =
-    options.interactionNumForbiddenPairs;
-  spec.forest.numBlocks = options.numBlocks;
-  spec.forest.blockOfColumn = options.blockOfColumn;
-  spec.forest.blockTreeCounts = options.blockTreeCounts;
-
-  std::unique_ptr<bartcore::SamplerBase> sampler =
-    createSamplerOrRaise([&]() {
-      return bartcore::createMultinomialSampler(data.predictors.denseValues,
-                                                data.numObservations,
-                                                data.numPredictors, options,
-                                                spec, rngs.data());
-    });
-  // the factory returns null on a composition it cannot build - a variance
-  // forest, whose precision channel the softmax's own augmentation owns, or a
-  // monotone constraint, which its constant leaf does not honor. Storing that
-  // unchecked would hand back a live external pointer wrapping a null sampler,
-  // which every entry dereferences. The R surface refuses both first; this is
-  // the backstop for the callers that reach here without one.
-  if (sampler == NULL) {
-    Rf_error("a multinomial (softmax) model does not support a "
-             "heteroscedastic variance forest or a monotone constraint");
-  }
-  if (proposalMixIsRefused(sampler->shape().leafModel, model)) {
-    sampler.reset();  // a body local, which the raise would leak
-    Rf_error("%s", monotoneProposalMixMessage);
-  }
-
-  // test-at-creation: the K forests each accumulate their own totalTestFits in
-  // the sweep, and storeSample blends them into the K softmax test
-  // probabilities (chain testFitsAreDefined() is true). buildTest copies the
-  // dense test values, so nothing is pinned; parseMultinomialData ruled out the
-  // host object's FLAT test offset (the softmax's null direction) and a mixed
-  // test store. The category test offset installs after the rows it describes.
-  if (data.numTestObservations > 0) {
-    sampler->setTestPredictors(data.testPredictors.denseValues,
-                               data.numTestObservations);
-    if (testOffset != NULL) sampler->setCategoryTestOffset(testOffset);
-  }
-  return sampler;
 }
 
 // The per-row trial totals n_i = sum_k Y_ik of a category-major n x K count
@@ -4560,57 +3932,42 @@ BartcoreHolder* createMultinomialCountsHolder(SEXP controlExpr, SEXP modelExpr,
                                               SEXP categoryTestOffsetExpr) {
   BartcoreHolder* holder = nullptr;
   unwindProtect([&, control = ParsedControl{}, data = ParsedData{},
-                 model = ParsedModel{}, rngs = bartcore_bridge::ChainRngs{},
+                 model = ParsedModel{}, moveRecord = MoveRecord{},
                  counts = std::vector<int>{}, trials = std::vector<int>{},
-                 weights = std::vector<double>{},
                  offset = std::vector<double>{},
                  testOffset = std::vector<double>{},
-                 moveRecord = MoveRecord{},
-                 moveForests = std::vector<bartcore::MoveSettings>{},
-                 moveVariance = bartcore::MoveSettings{}]() mutable -> SEXP {
-    bool sigmaIsFixed;
-    parseMultinomialData(controlExpr, modelExpr, dataExpr, control, model, data,
-                         sigmaIsFixed, numCategories);
-    parseMoveRecord(moveRecord, controlExpr, modelExpr);
-
-    size_t n = data.numObservations;
-    parseMultinomialCounts(countsExpr, n, numCategories, counts, trials,
-                           "sampler creation");
-    enforceMultinomialWeightPolicy(data.weights, n, trials.data(),
-                                   "sampler creation");
-    // sized whether or not the data carry weights, so a later set copies into
-    // storage that exists (COPY-ON-SET)
-    weights.resize(n);
-    const double* ownedWeights = adoptVector(weights, data.weights, n);
-    parseCategoryOffset(categoryOffsetExpr, n, numCategories, offset,
-                        "multinomial category offset");
+                 creation = CreationSpec{}, build = SamplerBuild{},
+                 refusal = EngineRefusal{}]() mutable -> SEXP {
+    // the data's response is ignored, the counts being the response
+    bartcore::ResponseFamily family = parseSamplerSpecification(
+      controlExpr, modelExpr, dataExpr, "", control, model, data, moveRecord);
+    refuseMultinomialFlatOffsets(data);
+    parseMultinomialCounts(countsExpr, data.numObservations, numCategories,
+                           counts, trials, creationCaller);
+    parseCategoryOffset(categoryOffsetExpr, data.numObservations,
+                        numCategories, offset, "multinomial category offset");
     parseCategoryTestOffset(categoryTestOffsetExpr, data.numTestObservations,
                             numCategories, testOffset,
                             "multinomial category test offset");
 
-    std::unique_ptr<bartcore::SamplerBase> sampler = buildMultinomialSampler(
-      control, model, data, modelExpr, sigmaIsFixed, numCategories,
-      counts.data(), trials.data(), ownedWeights,
-      offset.empty() ? NULL : offset.data(),
-      testOffset.empty() ? NULL : testOffset.data(), rngs);
-    // the one entry a multinomial record holds sets every category forest,
-    // installed before any run
-    if (const char* refusal = resolveMoveSettings(
-          moveForests, moveVariance, moveRecord, sampler->shape())) {
-      sampler.reset();  // a body local, which the raise would leak
-      Rf_error("%s", refusal);
-    }
-    if (moveRecord.present)
-      installMoveSettings(*sampler, moveForests, moveVariance);
+    fillSpecification(creation, control, model, data, modelExpr, family);
+    applyMoveRecord(creation, moveRecord);
+    creation.spec.family = DBARTS_FAMILY_MULTINOMIAL;
+    creation.spec.numCategories = numCategories;
+    creation.extension.multinomial = { counts.data(), trials.data(),
+                                       dataOrNull(offset),
+                                       dataOrNull(testOffset) };
 
+    build.prepare(&creation.spec, creation.extension, creationCaller);
+    drawChainSeeds(creation);
     // owned until the return publishes it, so a throw on the way frees it
-    std::unique_ptr<BartcoreHolder> owned(new BartcoreHolder{
-      std::move(sampler), std::move(rngs), control.keepTrainingFits});
+    std::unique_ptr<BartcoreHolder> owned =
+      createSamplerOrRaise(build, refusal);
+    owned->keepTrainingFits = control.keepTrainingFits;
     // moving keeps the buffers, so the combiner's borrowed counts/trials and
     // both category offsets stay valid
     owned->ownedCounts = std::move(counts);
     owned->ownedTrials = std::move(trials);
-    owned->ownedWeights = std::move(weights);
     owned->ownedCategoryOffset = std::move(offset);
     owned->ownedCategoryTestOffset = std::move(testOffset);
     holder = owned.release();
@@ -4759,11 +4116,11 @@ SEXP bartcore_create(SEXP controlExpr, SEXP modelExpr, SEXP dataExpr,
 SEXP bartcore_createDataHandle(SEXP controlExpr, SEXP dataExpr,
                                SEXP leafCovariateColumnsExpr) {
   return unwindProtect([&, control = ParsedControl{}, data = ParsedData{},
-                        gatherColumns =
-                          std::vector<size_t>{}]() mutable -> SEXP {
+                        gatherColumns = std::vector<size_t>{},
+                        creation = CreationSpec{}]() mutable -> SEXP {
     parseControl(control, controlExpr);
     parseData(data, dataExpr);
-    validateCategoricalPredictors(data);
+    fillPredictors(creation, control, data);
 
     // 1-based indices of the columns whose raw values a view's leaf model will
     // read, or NULL for none. The handle serves views whose leaf specs are
@@ -4788,27 +4145,11 @@ SEXP bartcore_createDataHandle(SEXP controlExpr, SEXP dataExpr,
     SEXP result = PROTECT(R_MakeExternalPtr(NULL, R_NilValue, dataExpr));
     R_RegisterCFinalizerEx(result, dataHandleFinalizer,
                            static_cast<Rboolean>(FALSE));
-    // owned until published, so a build that throws frees it as it unwinds;
-    // emptied by hand before the refusal's raise, which runs no destructor
-    auto handle = std::make_unique<bartcore::ColumnStore>();
-    // the layout choice is read at build, so it is set before it
-    handle->sparseDensityCutoff = control.sparseDensityThreshold;
-    // the build decides which of the declared columns it must own a copy of:
     // a mapped build already serves its real-valued dense-backed columns from
-    // its own block and takes only the factor ones, and a CSC-backed column
+    // its own block and gathers only the factor ones, and a CSC-backed column
     // is left ungathered on either build
-    // validateCategoricalPredictors bounds every level code and count above,
-    // so this is the backstop rather than the gate; a discarded refusal would
-    // publish a store whose later columns carry no grid and no codes
-    if (!handle->build(data.predictors, data.maxNumCuts.data(), 0,
-                       data.useQuantiles,
-                       gatherColumns.empty() ? NULL : gatherColumns.data(),
-                       gatherColumns.size(), suppliedCutGridOf(data))) {
-      handle.reset();
-      Rf_error("a predictor column holds a level code the store cannot "
-               "represent");
-    }
-
+    std::unique_ptr<bartcore::ColumnStore> handle = bartcore_bridge::buildStore(
+      creation.spec, creation.extension, gatherColumns, creationCaller);
     R_SetExternalPtrAddr(result, handle.release());
     UNPROTECT(1);
     return result;
@@ -4843,9 +4184,11 @@ SEXP bartcore_createFromHandle(SEXP controlExpr, SEXP modelExpr,
                         store = bartcore::ColumnStore{},
                         columns = std::vector<size_t>{},
                         viewLeafCovariates = std::vector<size_t>{},
-                        leafRefused =
-                          std::optional<bartcore::LeafStandardizationError>{},
-                        rngs = bartcore_bridge::ChainRngs{}]() mutable -> SEXP {
+                        moveRecord = MoveRecord{},
+                        creation = CreationSpec{},
+                        build = SamplerBuild{},
+                        refusal = bartcore_bridge::EngineRefusal{}]() mutable
+                       -> SEXP {
     // the pointer and its finalizer before anything is owned, so no
     // allocation runs while a frame local holds the sampler or the holder
     // (createExternalHolder); the protection slot stays empty, a fold's store
@@ -4860,10 +4203,9 @@ SEXP bartcore_createFromHandle(SEXP controlExpr, SEXP modelExpr,
     if (modelStatesMoves(modelExpr))
       Rf_error("a sampler over a data handle takes no per-forest move "
                "settings; give them to the control instead");
-    bool sigmaIsFixed;
     bartcore::ResponseFamily family = parseSamplerSpecification(
       controlExpr, modelExpr, dataExpr, familyName, control, model, data,
-      sigmaIsFixed);
+      moveRecord);
     requireResolvedSigmaEstimate(family, data.sigmaEstimate);
     // a fold's leaf takes its constants from the handle's data, whatever the
     // object records (dec-B304)
@@ -4978,68 +4320,31 @@ SEXP bartcore_createFromHandle(SEXP controlExpr, SEXP modelExpr,
       store.hasMissing[j] |=
         data.missingSeen[columns.empty() ? j : columns[j]];
 
-    bartcore::SamplerOptions options =
-      optionsFromParsed(control, model, data, modelExpr, sigmaIsFixed);
-    if (!viewLeafCovariates.empty()) {
-      options.leafCovariateColumns = viewLeafCovariates.data();
-      options.numLeafCovariates = viewLeafCovariates.size();
-    }
-    if (!trials.empty()) options.trials = trials.data();
-    // the store-view factory keeps the fp64 residual (fp32 is minted only by
-    // createSampler's gaussian constant-leaf branch); refuse rather than
-    // silently ignore a "single" request
-    if (options.fp32Residual)
-      Rf_error("storage = \"single\" is not supported for this sampler");
-    createChainRngs(rngs, control, options.numChains);
+    // the fold's rows and the view's columns in place of the data's
+    fillSpecification(creation, control, model, data, modelExpr, family);
+    applyMoveRecord(creation, moveRecord);
+    creation.spec.y = response.data();
+    creation.spec.trials = dataOrNull(trials);
+    creation.spec.weights = dataOrNull(weights);
+    creation.spec.offset = dataOrNull(offset);
+    creation.spec.testOffset = dataOrNull(testOffset);
+    creation.extension.store = &store;
+    if (!viewLeafCovariates.empty())
+      creation.extension.leaf.covariates = viewLeafCovariates.data();
 
-    std::unique_ptr<bartcore::SamplerBase> sampler =
-      createSamplerOrRaise([&]() -> std::unique_ptr<bartcore::SamplerBase> {
-        try {
-          return bartcore::createSamplerOverStore(
-            std::move(store), response.data(),
-            data.weights != NULL ? weights.data() : NULL,
-            data.offset != NULL ? offset.data() : NULL, family,
-            data.sigmaEstimate, model.sigmaDf, model.sigmaRawScale, options,
-            rngs.data());
-        } catch (const bartcore::LeafStandardizationError& error) {
-          leafRefused = error;
-          return nullptr;
-        }
-      });
-    // worded once the handlers are left, as the wording reads the data
-    // object, in the view's column as the data object holds it
-    if (leafRefused)
-      throw std::runtime_error(bartcore_bridge::leafStandardizationMessage(
-        dataExpr, *leafRefused,
-        columns.empty() ? leafRefused->column : columns[leafRefused->column],
-        options.gpLeaves, bartcore_bridge::LeafRefusalDoor::fold,
-        bartcore_bridge::LeafConstantsSource::sampler));
-    if (sampler == NULL) {
-      // R-side resolution validates column legality and the composition
-      // first, so what lands here from R is a covariate the handle did not
-      // gather raw for at creation; another caller of the engine may also
-      // reach it with a composition the view's factory refuses
-      Rf_error("invalid fold specification: either a leaf covariate column "
-               "is not among those the data handle was told to gather raw "
-               "values for at creation, or the fold's sampler cannot take the "
-               "composition: a monotone constraint, trials outside the "
-               "logistic family, or a variance forest combined with a family "
-               "other than gaussian or aft, Student-t residuals, or leaf "
-               "covariates");
-    }
-
+    build.prepare(&creation.spec, creation.extension, creationCaller);
+    drawChainSeeds(creation);
     // owned until the pointer publishes it, so a throw on the way frees it
-    std::unique_ptr<BartcoreHolder> owned(new BartcoreHolder{
-      std::move(sampler), std::move(rngs), control.keepTrainingFits});
-    // moving the vectors keeps their buffers, so the chains' borrowed
-    // pointers stay valid for the holder's lifetime
-    owned->ownedResponse = std::move(response);
-    owned->ownedBinomialTrials = std::move(trials);
-    owned->ownedWeights = std::move(weights);
-    owned->ownedOffset = std::move(offset);
-    owned->ownedTestOffset = std::move(testOffset);
-    if (!owned->ownedTestOffset.empty())
-      owned->sampler->setTestOffset(owned->ownedTestOffset.data());
+    std::unique_ptr<BartcoreHolder> owned =
+      bartcore_bridge::createSamplerOrRaise(build, refusal);
+    // worded from the data object, in the view's column as it holds it
+    if (refusal.leaf)
+      throw std::runtime_error(bartcore_bridge::leafStandardizationMessage(
+        dataExpr, *refusal.leaf,
+        columns.empty() ? refusal.leaf->column : columns[refusal.leaf->column],
+        model.gpLeaves, bartcore_bridge::LeafRefusalDoor::fold,
+        bartcore_bridge::LeafConstantsSource::sampler));
+    owned->keepTrainingFits = control.keepTrainingFits;
 
     R_SetExternalPtrAddr(result, owned.release());
     UNPROTECT(2);
@@ -6985,6 +6290,7 @@ SEXP bartcore_setData(SEXP ptrExpr, SEXP dataExpr, SEXP updateCutPointsExpr,
 
   return unwindProtect([&, data = ParsedData{},
                        block = std::vector<double>{},
+                       referenceCodes = std::vector<bartcore::xint_t>{},
                        held = bartcore::DerivedRecords{},
                        ownedResponse = std::vector<double>{},
                        ownedWeights = std::vector<double>{},
@@ -7042,16 +6348,15 @@ SEXP bartcore_setData(SEXP ptrExpr, SEXP dataExpr, SEXP updateCutPointsExpr,
       Rf_error("$setData: requires a dense predictor matrix; sparse "
                "predictors fix the design at creation");
     // the whole-data replacement is a single column-major block on both sides
-    // of the C boundary, so a view whose host split its dense storage across
-    // the two channels is materialized once here
-    if (data.predictors.hasSplitDenseChannels()) {
+    // of the C boundary, so a container that split its dense storage across the
+    // two channels is materialized once here
+    if (data.predictors.denseChannels != NULL) {
       block.resize(data.numObservations * data.numPredictors);
-      bartcore::materializePredictorSource(data.predictors,
-                                           data.columnTypes.data(), 0,
-                                           data.numObservations, block.data());
+      bartcore::materializePredictorSource(
+        translateSource(data.predictors, data.columnTypes.data(),
+                        data.numPredictors, "'x'", referenceCodes),
+        data.columnTypes.data(), 0, data.numObservations, block.data());
       data.predictors.denseValues = block.data();
-      data.predictors.denseCodes = NULL;
-      data.predictors.denseChannels = NULL;
     }
     if (data.testIsMixed)
       Rf_error("$setData: requires a dense test matrix; a sparse test "
@@ -7647,12 +6952,11 @@ SEXP bartcore_setModel(SEXP ptrExpr, SEXP modelExpr, SEXP dataExpr,
     if (model.numTrees != shape.numTrees)
       Rf_error("the bartcore engine cannot change the number of trees of an "
                "existing sampler");
-    parseProposalProbs(model, controlExpr);
-    if (proposalMixIsRefused(shape.leafModel, model))
-      Rf_error("%s", monotoneProposalMixMessage);
     // the settings in force on every forest after the install, resolved and
     // checked before the engine is touched so that a refusal changes nothing
     parseMoveRecord(moveRecord, controlExpr, modelExpr);
+    if (proposalMixIsRefused(shape.leafModel, moveRecord.control))
+      Rf_error("%s", monotoneProposalMixMessage);
     if (const char* refusal =
           resolveMoveSettings(moveForests, moveVariance, moveRecord, shape))
       Rf_error("%s", refusal);
@@ -7677,13 +6981,14 @@ SEXP bartcore_setModel(SEXP ptrExpr, SEXP modelExpr, SEXP dataExpr,
     parameters.base = model.base;
     parameters.power = model.power;
     parameters.splitProbabilities = model.splitProbabilities;
-    parameters.birthOrDeathProbability = model.birthOrDeathProbability;
-    parameters.swapProbability = model.swapProbability;
-    parameters.changeProbability = model.changeProbability;
-    parameters.perturbProbability = model.perturbProbability;
-    parameters.perturbWidth = model.perturbWidth;
-    parameters.ruleGibbsProbability = model.ruleGibbsProbability;
-    parameters.birthProbability = model.birthProbability;
+    const bartcore::MoveSettings& moves(moveRecord.control);
+    parameters.birthOrDeathProbability = moves.birthOrDeathProbability;
+    parameters.swapProbability = moves.swapProbability;
+    parameters.changeProbability = moves.changeProbability;
+    parameters.perturbProbability = moves.perturbProbability;
+    parameters.perturbWidth = moves.perturbWidth;
+    parameters.ruleGibbsProbability = moves.ruleGibbsProbability;
+    parameters.birthProbability = moves.birthProbability;
     parameters.nodeScale = model.nodeScale;
     // carried so the install states the named sd against the transform in
     // force; without it $setModel(sampler$model) - a no-op round trip - would

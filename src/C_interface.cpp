@@ -29,10 +29,12 @@ using bartcore_bridge::refuseEmptyTreeStore;
 using bartcore_bridge::refuseMultiForestResponseMutation;
 using bartcore_bridge::refuseSavedGPDrawReanchor;
 using bartcore_bridge::refuseSparseLeafCovariate;
+using bartcore_bridge::refuseTestMissingness;
 using bartcore_bridge::responseConduitIsFixed;
 using bartcore_bridge::ResponseConduit;
 using bartcore_bridge::runHolder;
 using bartcore_bridge::sigmaIsPinned;
+using bartcore_bridge::SourceBuffers;
 using bartcore_bridge::testFitsAreUndefined;
 using bartcore_bridge::UnwindJump;
 using bartcore_bridge::refuseNonFinite;
@@ -51,111 +53,19 @@ inline const bartcore::SamplerBase& samplerOf(const dbarts_sampler* sampler) {
   return *sampler->sampler;
 }
 
-// Present-by-size read of a caller-filled struct's member: the input-side twin
-// of the dbarts_results write guard, so a caller compiled against an older
-// (smaller) layout is never READ past its own buffer either. Every optional
-// member of dbarts_predictor_source below arrives through it.
-#define SOURCE_PTR(source, field) \
-  (DBARTS_HAS_FIELD(dbarts_predictor_source, (source), field) \
-     ? (source)->field : NULL)
-#define SOURCE_NUM(source, field) \
-  (DBARTS_HAS_FIELD(dbarts_predictor_source, (source), field) \
-     ? (source)->field : 0)
-
-// What a translated source's view points into beside the caller's own arrays;
-// it must outlive the view.
-struct SourceBuffers {
-  std::vector<std::int32_t> denseChannels;
-  std::vector<bartcore::xint_t> referenceCodes;
-};
-
-// The engine's view of a caller's source over every predictor of \p store: the
-// fields the caller's structSize covers, read into the description the shared
-// stage checks and translates.
+// The engine's view of a caller's source over every predictor of \p store.
 bartcore::PredictorSource
 translateSource(const bartcore::ColumnStore& store,
                 const dbarts_predictor_source* source, const char* caller,
                 SourceBuffers& buffers) {
-  if (source == NULL)
-    refuse(DBARTS_INVALID_ARGUMENT,
-           "%s: the predictor source cannot be NULL", caller);
-  // as dbarts_sampler_run's results do: a zero structSize means the caller
-  // forgot to set it, and reading every member as absent would silently make a
-  // null source of a populated one
-  if (source->structSize == 0)
-    refuse(DBARTS_INVALID_ARGUMENT,
-           "%s: source.structSize is 0 - set it to "
-           "sizeof(dbarts_predictor_source) (e.g. dbarts_predictor_source x "
-           "= DBARTS_PREDICTOR_SOURCE_INIT)", caller);
-
-  bartcore_bridge::PredictorDescription description;
-  description.numRows = SOURCE_NUM(source, numRows);
-  description.numColumns = SOURCE_NUM(source, numColumns);
-  description.denseValues = SOURCE_PTR(source, denseValues);
-  description.numDenseColumns = description.numColumns;
-  description.numCscColumns = SOURCE_NUM(source, numCscColumns);
-  description.columnSources = SOURCE_PTR(source, columnSources);
-  description.columnTypes = SOURCE_PTR(source, columnTypes);
-  description.categoryCounts = SOURCE_PTR(source, categoryCounts);
-  description.referenceCodes = SOURCE_PTR(source, referenceCodes);
-
-  // What the struct leaves to the sampler: a dense-backed factor column reads
-  // its codes, everything else the double block, both at the same
-  // columnSources entry within the channel the kind selects. Read only where
-  // the source is as wide as the sampler, since the stage has not refused one
-  // that is not.
-  const std::int32_t* denseCodes = SOURCE_PTR(source, denseCodes);
-  bool anyCoded = false, anyCsc = false;
-  if (description.numColumns == store.numPredictors) {
-    buffers.denseChannels.resize(store.numPredictors);
-    for (size_t j = 0; j < store.numPredictors; ++j) {
-      std::int32_t which = description.columnSources != NULL
-        ? description.columnSources[j] : static_cast<std::int32_t>(j);
-      bool coded = which >= 0 && denseCodes != NULL && store.isFactor(j);
-      buffers.denseChannels[j] = coded ? ~which : which;
-      anyCoded = anyCoded || coded;
-      anyCsc = anyCsc || which < 0;
-    }
-  }
-  if (anyCoded) {
-    description.denseCodes = denseCodes;
-    description.numDenseCodeColumns = SOURCE_NUM(source, numDenseCodeColumns);
-    description.denseChannels = buffers.denseChannels.data();
-  }
-  // handed on only when a column reads it, so a caller that leaves stray CSC
-  // pointers beside an all-dense map keeps the dense fast path
-  if (anyCsc) {
-    description.cscColumnPointers = SOURCE_PTR(source, cscColumnPointers);
-    description.cscRowIndices = SOURCE_PTR(source, cscRowIndices);
-    description.cscValues = SOURCE_PTR(source, cscValues);
-  }
+  bartcore_bridge::PredictorDescription description =
+    bartcore_bridge::describeSource(source, caller);
+  bartcore_bridge::assignDenseChannels(description, store.types.data(),
+                                       store.numPredictors,
+                                       buffers.denseChannels);
   return bartcore_bridge::translateSource(
     description, store.types.data(), store.numPredictors, caller,
     buffers.referenceCodes);
-}
-
-#undef SOURCE_PTR
-#undef SOURCE_NUM
-
-// A test NA takes a rule's learned missing direction, and a rule learns one
-// only where the training column had NAs (ColumnStore::hasMissing gates the
-// draw), so on a complete column it would take one fixed branch at every
-// split. The R surface refuses first and names the column; this is the flat
-// entrances' backstop, which has only the index.
-void refuseTestMissingness(const bartcore::ColumnStore& store,
-                           const bartcore::PredictorSource& source,
-                           const char* caller) {
-  bartcore::PredictorSourceColumns columns(source, store.types.data());
-  for (size_t j = 0; j < source.numColumns; ++j) {
-    if (store.hasMissing[j]) continue;
-    bartcore::PredictorSourceColumnReader column = columns.column(j);
-    for (size_t i = 0; i < source.numRows; ++i)
-      if (bartcore::isNA(column.at(i)))
-        refuse(DBARTS_INVALID_ARGUMENT,
-               "%s: test column %lu (counted from 0) has missing values but "
-               "the training column had none, so no rule routes them", caller,
-               static_cast<unsigned long>(j));
-  }
 }
 
 // The test-side entries' shared refusals, in the order the R bridge runs them:
@@ -168,7 +78,10 @@ void validateTestSource(const bartcore::SamplerBase& engine,
                         const char* caller) {
   refuseSparseLeafCovariate(engine.shape(), source);
   validateTestContainerAgainstStore(engine.data(), source);
-  refuseTestMissingness(engine.data(), source, caller);
+  const bartcore::ColumnStore& store = engine.data();
+  refuseTestMissingness(
+    source, store.types.data(),
+    [&store](size_t j) { return store.hasMissing[j] != 0; }, caller);
 }
 
 } // namespace

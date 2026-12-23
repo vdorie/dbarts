@@ -892,7 +892,7 @@ constrained value waits for step 12.
      existing conversion of C++ exceptions makes it an ordinary R error.
 7. Reachability:
    Each bullet names its commit (Staging).
-   - Commit 1. A bridge refusal after [`parseProposalProbs`](../../src/R_interface_bartcore.cpp), at creation and in
+   - Commit 1. A bridge refusal after [`parseMoveRecord`](../../src/R_interface_bartcore.cpp), at creation and in
      [`bartcore_setModel`](../../src/R_interface_bartcore.cpp). It is keyed on the engine's leaf kind
      ([`LeafModelKind`](../../src/bartcore/model.hpp)), not on the incoming model, and refuses any nonzero swap,
      change, perturb or rule_gibbs share. The all-zero frozen mixture stays allowed.
