@@ -107,7 +107,7 @@ All in [`GPGaussianLeaf`](../../src/bartcore/model.hpp).
 Draw cache invariant: for a node drawn under the cap, `nodeAlphaOffset_[i] = o >= 0`, and for r in [0, m)
 `alphaBuffer_[o + r]` is the weight of observation `memberBuffer_[o + r]`, the m members in ascending index,
 with alpha = C^-1 f for the C built over that order. A constant node has offset -1 and no members. The saved
-block's rows ([`addFlatFunctionPredictionsBelow`](../../src/bartcore/tree.hpp) replays them) follow the same
+block's rows (`addFlatFunctionPredictionsBelow` replays them) follow the same
 order, so replays still bit-match the live test fits.
 
 ## Tests

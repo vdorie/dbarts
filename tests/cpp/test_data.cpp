@@ -2295,11 +2295,11 @@ static void testMaterializePredictorSource() {
   }
   check(pairHolds,
         "each coded column reads its own codes, the missing marker included");
-  check(pairColumns.column(0).codes() == pairCodes.data() &&
-          pairColumns.column(1).codes() == pairCodes.data() + n,
+  check(pairColumns.column(0).dense.codes == pairCodes.data() &&
+          pairColumns.column(1).dense.codes == pairCodes.data() + n,
         "the descent takes each coded column's own slice");
-  check(columns.column(3).codes() == nullptr &&
-          columns.column(0).codes() == nullptr,
+  check(columns.column(3).dense.codes == nullptr &&
+          columns.column(0).dense.codes == nullptr,
         "a double-channel column and a CSC one offer the descent no codes");
 
   printf("ok: predictor source materialization\n");

@@ -11003,7 +11003,6 @@ void gatherTrees(bartcore::SamplerBase& sampler, const size_t* chainIndices,
   std::vector<double> liveSlopes;
   std::vector<std::uint64_t> liveMasks;
   std::vector<std::uint32_t> counts;
-  std::vector<size_t> replayIndices(replayNumRows);
   // one reader set for every tree replayed: a dense replay source resolves to
   // its columns' pointers, a sparse one lays its rank bitmaps down once
   bartcore::PredictorSourceColumns replayColumns(
@@ -11047,10 +11046,9 @@ void gatherTrees(bartcore::SamplerBase& sampler, const size_t* chainIndices,
         }
         if (replaySource != NULL) {
           counts.resize(nodes->size());
-          for (size_t l = 0; l < replayNumRows; ++l) replayIndices[l] = l;
-          bartcore::countFlatObservationsBelow(
-            nodes->data(), replayColumns, replayIndices.data(), 0,
-            replayNumRows, counts.data(), masks != NULL ? masks->data() : NULL);
+          bartcore::countFlatRows(
+            bartcore::FlatTree{*nodes, masks != NULL ? masks->data() : NULL},
+            replayColumns, replayNumRows, counts.data());
         } else if (useSaved) {
           // saved trees carry no counts; a null replay source (a sparse or
           // absent creation spec) leaves the n column zeroed rather than

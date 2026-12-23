@@ -19,7 +19,8 @@
 /// A row test is a small object called with a row number that says whether its
 /// rule sends the row right. There is one a kind of rule, over either storage
 /// of a column's codes, so a loop over rows takes the test as a template
-/// argument and is written once. Tree::withRowTest() makes the test of a rule;
+/// argument and is written once. Tree::withRowTest() makes the test of a rule
+/// and withFlatRowTest() (tree.hpp) that of a flattened tree's node;
 /// partitionRows() is the loop that moves rows, forEachRowBlock() hands a tree
 /// the rows to route, and Add and Multiply take a leaf's.
 
@@ -63,7 +64,66 @@ decltype(auto) withColumnCodes(const CodeBlock& block, std::size_t variable,
   return use(DenseCodes{block.column(variable)});
 }
 
-// ---- the row tests ---------------------------------------------------------
+// ---- a column's raw cells --------------------------------------------------
+//
+// Three things are asked of a cell - whether it is missing, which category it
+// is, whether it is at or under a cut - and each kind answers in the type the
+// column is stored in, so no cell is converted to be compared.
+
+/// The cells of a column of doubles, a category being its code and NaN missing.
+template <typename Reader>
+struct DoubleCells {
+  static constexpr bool readInBlocks = Reader::readInBlocks;
+  using Cut = double;
+
+  Reader column;
+
+  BARTCORE_ALWAYS_INLINE double at(std::size_t i) const {
+    return column.at(i);
+  }
+  static bool missing(double cell) { return isNA(cell); }
+  static std::uint32_t category(double cell) {
+    return static_cast<std::uint32_t>(cell);
+  }
+  static Cut cutFrom(double value) { return value; }
+  static bool atOrUnderCut(double cell, Cut cut) { return cell <= cut; }
+};
+
+/// The same over int32 level codes, naDenseCode missing. The cut is the largest
+/// code the value admits.
+struct CodeCells {
+  static constexpr bool readInBlocks = true;
+  using Cut = std::int64_t;
+
+  const std::int32_t* codes;
+
+  BARTCORE_ALWAYS_INLINE std::int32_t at(std::size_t i) const {
+    return codes[i];
+  }
+  static bool missing(std::int32_t cell) { return cell == naDenseCode; }
+  static std::uint32_t category(std::int32_t cell) {
+    return static_cast<std::uint32_t>(cell);
+  }
+  static Cut cutFrom(double value) { return codeThresholdBelow(value); }
+  static bool atOrUnderCut(std::int32_t cell, Cut cut) { return cell <= cut; }
+};
+
+/// Returns use(cells), cells being the object that reads \p column's cells as
+/// they are stored: withColumnCodes() for predictors that are not in a store.
+template <typename Use>
+decltype(auto) withColumnCells(const DenseColumnReader& column, Use&& use) {
+  return use(DoubleCells<DenseColumnReader>{column});
+}
+template <typename Use>
+decltype(auto) withColumnCells(const PredictorSourceColumnReader& column,
+                               Use&& use) {
+  if (column.dense.codes != nullptr) return use(CodeCells{column.dense.codes});
+  if (column.sparse != nullptr)
+    return use(DoubleCells<SparseColumnReader>{{column.sparse}});
+  return use(DoubleCells<DenseColumnReader>{{column.dense.values}});
+}
+
+// ---- the row tests of a tree -----------------------------------------------
 
 /// Whether bit \p bit is set in a mask of several words, bit b being bit b % 64
 /// of word b / 64.
@@ -74,6 +134,8 @@ inline bool maskTestBit(const std::uint64_t* words, std::uint32_t bit) {
 /// Right of a cut, a missing row included: naCode is above every cut.
 template <typename Codes>
 struct AboveCut {
+  static constexpr bool readInBlocks = Codes::readInBlocks;
+
   Codes codes;
   xint_t cut;
 
@@ -86,6 +148,8 @@ struct AboveCut {
 /// 0 and keeps every other code's order, so the test is one comparison still.
 template <typename Codes>
 struct AboveCutMissingLeft {
+  static constexpr bool readInBlocks = Codes::readInBlocks;
+
   Codes codes;
   xint_t cut;
 
@@ -99,6 +163,8 @@ struct AboveCutMissingLeft {
 /// (ColumnStore::columnIsPooled): its codes are all below 64.
 template <typename Codes>
 struct InCategories {
+  static constexpr bool readInBlocks = Codes::readInBlocks;
+
   Codes codes;
   std::uint64_t mask;
 
@@ -111,6 +177,8 @@ struct InCategories {
 /// them. The words are the tree's and must outlive the test.
 template <typename Codes>
 struct InPooledCategories {
+  static constexpr bool readInBlocks = Codes::readInBlocks;
+
   Codes codes;
   const std::uint64_t* mask;
 
@@ -119,19 +187,99 @@ struct InPooledCategories {
   }
 };
 
-/// Every row test there is. Tree::withRowTest() makes no other, and the tests
+// ---- the row tests of a flattened tree -------------------------------------
+//
+// A flattened tree is taken over rows it was not grown on, so its tests read
+// raw cells and not codes: a missing cell is asked about first, NaN being above
+// no cut, and goes where the node says.
+
+/// Right of a cut, the cut being the value the grid held there.
+template <typename Cells>
+struct FlatAboveCut {
+  static constexpr bool readInBlocks = Cells::readInBlocks;
+
+  Cells cells;
+  typename Cells::Cut cut;
+  bool missingGoesRight;
+
+  BARTCORE_ALWAYS_INLINE bool operator()(std::size_t i) const {
+    const auto cell = cells.at(i);
+    return Cells::missing(cell) ? missingGoesRight
+                                : !Cells::atOrUnderCut(cell, cut);
+  }
+};
+
+/// In the categories of a mask of one word. A code past the word is read modulo
+/// its size, so any code has an answer.
+template <typename Cells>
+struct FlatInCategories {
+  static constexpr bool readInBlocks = Cells::readInBlocks;
+
+  Cells cells;
+  std::uint64_t mask;
+  bool missingGoesRight;
+
+  BARTCORE_ALWAYS_INLINE bool operator()(std::size_t i) const {
+    const auto cell = cells.at(i);
+    return Cells::missing(cell)
+      ? missingGoesRight
+      : ((mask >> (Cells::category(cell) & 63u)) & 1u) != 0;
+  }
+};
+
+/// In the categories of a mask of several words, lastCode being the last they
+/// have a bit for. A code past it is read as it. The words are the tree's and
+/// must outlive the test.
+template <typename Cells>
+struct FlatInPooledCategories {
+  static constexpr bool readInBlocks = Cells::readInBlocks;
+
+  Cells cells;
+  const std::uint64_t* mask;
+  std::uint32_t lastCode;
+  bool missingGoesRight;
+
+  BARTCORE_ALWAYS_INLINE bool operator()(std::size_t i) const {
+    const auto cell = cells.at(i);
+    return Cells::missing(cell)
+      ? missingGoesRight
+      : maskTestBit(mask, std::min(Cells::category(cell), lastCode));
+  }
+};
+
+// ---- every row test --------------------------------------------------------
+
+/// Every row test there is. withListedTest() passes no other, and the tests
 /// hold partitionRows() to the plain loop for each of these.
 using RowTests =
   std::tuple<AboveCut<DenseCodes>, AboveCut<RankedCodes>,
              AboveCutMissingLeft<DenseCodes>, AboveCutMissingLeft<RankedCodes>,
              InCategories<DenseCodes>, InCategories<RankedCodes>,
-             InPooledCategories<DenseCodes>, InPooledCategories<RankedCodes>>;
+             InPooledCategories<DenseCodes>, InPooledCategories<RankedCodes>,
+             FlatAboveCut<DoubleCells<DenseColumnReader>>,
+             FlatAboveCut<DoubleCells<SparseColumnReader>>,
+             FlatAboveCut<CodeCells>,
+             FlatInCategories<DoubleCells<DenseColumnReader>>,
+             FlatInCategories<DoubleCells<SparseColumnReader>>,
+             FlatInCategories<CodeCells>,
+             FlatInPooledCategories<DoubleCells<DenseColumnReader>>,
+             FlatInPooledCategories<DoubleCells<SparseColumnReader>>,
+             FlatInPooledCategories<CodeCells>>;
 
 template <typename Test, typename Tests>
 constexpr bool isOneOf = false;
 template <typename Test, typename... Tests>
 constexpr bool isOneOf<Test, std::tuple<Tests...>> =
   (std::is_same_v<Test, Tests> || ...);
+
+/// Returns use(test). Whatever picks a rule's test passes it through here, so a
+/// test RowTests does not list, which no test would cover, does not compile.
+template <typename Test, typename Use>
+decltype(auto) withListedTest(const Test& test, Use&& use) {
+  static_assert(isOneOf<Test, RowTests>,
+                "a row test must be listed in RowTests");
+  return use(test);
+}
 
 // ---- the loop that moves rows ----------------------------------------------
 
@@ -188,7 +336,7 @@ std::size_t partitionRows(index_t* rows, std::size_t length,
   // rows outside [lo, hi) are in place
   std::size_t lo = 0, hi = length;
 
-  if constexpr (decltype(goesRight.codes)::readInBlocks) {
+  if constexpr (Test::readInBlocks) {
     MisplacedRows<Block> left, right;
     // An end is read again once its rows are in place. The last rows are split
     // between the ends where both need some.

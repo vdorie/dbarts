@@ -134,7 +134,7 @@ The flat format's side channels extend from the linear-leaf precedent
   the slopes split by (sizes + 1) / 2 leaves).
 - State slots tree.params/saved.params carry the concatenation, as
   linear states do; restore validates counts against the tree records.
-- addFlatPredictionsBelow computes c(x*)' alpha per row, standardizing
+- The flat replay computes c(x*)' alpha per row, standardizing
   on the fly with the stored constants - the same replay structure as
   the linear leaf's slope path.
 - getTrees reports leaves with value = NA plus a gp marker column, or
@@ -317,9 +317,9 @@ exposure; equivalence identical draws). Facts vs the plan:
   walks and validates the channel and produces per-leaf offsets.
   Lengthscales are NOT baked into the rows - the replay divides - so
   the format survives a future sampled-theta follow-up unchanged.
-- Replay: addFlatFunctionPredictionsBelow (tree.hpp) is the linear
-  analog with per-leaf block offsets threaded exactly like
-  leafOffset. It standardizes test rows on the fly and repeats the
+- Replay: replayFunctionLeaves (tree.hpp) is the linear analog with
+  per-leaf block offsets, indexed as the slopes are by the leaf's place
+  in pre-order. It standardizes test rows on the fly and repeats the
   live evaluation's arithmetic order (((x - mean)/sd - row)/theta,
   members in draw order), so saved replays BIT-MATCH the recorded test
   fits - the component test asserts equality. Its covariate scratch is
@@ -329,7 +329,7 @@ exposure; equivalence identical draws). Facts vs the plan:
   (appendLeafBlockFromCache): the alpha weights recorded are the exact
   values the recorded test fits used. Between runs (no fresh cache),
   appendLeafBlock recomputes alpha = C^-1 f from the persisted fits
-  against current covariates (flattenTree, predictFromCurrentTrees).
+  against current covariates (flattenTree).
 - FlatNode.value for a gp leaf = the leaf's mean fit
   (functionLeafValues, chain-side): reporting only - prediction reads
   the blocks, zero-count blocks carry their own constant - and the

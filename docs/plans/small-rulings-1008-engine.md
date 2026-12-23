@@ -99,7 +99,7 @@ retired: [`maxFunctionLeafCovariates`](../../src/bartcore/tree.hpp) go.
   `statisticsCacheUsedBytes_` counts them beside the member lists, so the budget still bounds the cache
   at large q. Counting them caches fewer leaves where the budget binds, at any q: speed only, since a
   served value is bitwise a fresh scan's.
-- [`addFlatFunctionPredictionsBelow`](../../src/bartcore/tree.hpp) takes its `uStar` scratch from the
+- `addFlatFunctionPredictionsBelow` takes its `uStar` scratch from the
   caller. The outer overload sizes one vector of q per call. `Chain::addFlatPredictions` calls the
   templated form directly, with a `uStar` vector added to [`PredictScratch`](../../src/bartcore/chain.hpp).
 - [`leafCovariateDesignationIsValid`](../../src/bartcore/factory.hpp) drops the count test; the other

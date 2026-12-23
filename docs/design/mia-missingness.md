@@ -96,7 +96,7 @@ response, weights, or offset stay rejected.
   ([`AboveCutMissingLeft`](../../src/bartcore/rowtest.hpp)). Chosen per node by
   the rule's direction, left where none was drawn, whatever the column holds:
   a test row can be missing where no training row is. The same loop runs both.
-- Flat replay (countFlatObservationsBelow, predict on raw doubles): NaN
+- Flat replay (getTrees(newdata), predict on raw doubles): NaN
   routes by the flat node's missing direction; all comparisons against
   NaN are false today, which silently sends NaN left on the x <= value
   test - that path must consult the flag before comparing.

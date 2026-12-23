@@ -703,7 +703,7 @@ sampler only. `Chain::getState`/`setState` carried the variance forest's LIVE
 trees and not its SAVED (keepTrees) buffer, so any state round trip -
 `storeState()` + `saveRDS`/`readRDS`, a new session, or `$copy()` - left a
 re-created sampler predicting from whatever `initializeSavedTrees` had put in
-the slots. That fill was a leaf of 0.0, and `predictVarianceFromSavedSample`
+the slots. That fill was a leaf of 0.0, and `predictVariance`
 forms s^2(x) as a PRODUCT over the variance trees, so every restored slot
 reported s(x) == 0 with no error and no warning while yhat survived bitwise.
 

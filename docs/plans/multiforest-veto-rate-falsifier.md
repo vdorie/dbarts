@@ -311,7 +311,7 @@ gated on arm A' too - the only coupled-forest regime.
   `lower_bound(cuts, value) - first`, [`ColumnStore::codeFor`](../../src/bartcore/data.hpp); ordinal
   `ruleSendsRight` is `code > splitIndex`; the exported payload is
   `cutPoints[j][splitIndex]`, [`flattenBelow`](../../src/bartcore/tree.hpp); flat routing is
-  `value <= flat.value -> left`, [`atOrUnderCut`](../../src/bartcore/tree.hpp)). The `n` column is
+  `value <= flat.value -> left`, [`atOrUnderCut`](../../src/bartcore/rowtest.hpp)). The `n` column is
   the LIVE partition, not a replay, when `current = TRUE` and
   `newdata = NULL` ([`bartcore_getTrees`](../../src/R_interface_bartcore.cpp)).
 - **V2r - per-row identity.** Equal counts do not imply equal per-row

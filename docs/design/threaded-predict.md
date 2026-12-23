@@ -43,8 +43,8 @@ landing, since the axis below is (chain, draw) slabs, not chains.
 [`predictColumns`](../../src/bartcore/sampler.hpp) iterates chains x
 `recordedDraws_`; each (chain, draw) pair is a SLAB writing a disjoint
 `out + (c * numDraws + i) * slab` range. The only accumulation anywhere
-in the replay is `fits[indices[k]] += leafValue` inside
-[`addFlatPredictionsBelow`](../../src/bartcore/tree.hpp), once per row per tree, tree
+in the replay is `out[rows[k]] += fit(rows[k])` inside
+[`Add`](../../src/bartcore/rowtest.hpp), once per row per tree, tree
 loop `t = 0..numTrees-1` identical at every entry point: each (slab,
 row) pair owns its accumulator and sees the same addend order, so a
 partition keeping a (slab, row) pair whole in one thread is bitwise
@@ -58,8 +58,7 @@ same shape covers `predictPerForestColumns`, `predictVarianceColumns`, and
 
 ## 4. Worker bodies and thread-count resolution
 
-[`predictFromSavedSample`](../../src/bartcore/chain.hpp) constructs an `indices`
-vector plus `blockOffsets` on every slab call - numChains x
+The replay built its scratch vectors on every slab call - numChains x
 numSavedDraws times, contended allocator traffic under a naive
 partition - so the design hoists one scratch struct per worker,
 allocated on the main thread before the spawn, a serial-path win too.

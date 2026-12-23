@@ -1,6 +1,7 @@
 // The row tests of rowtest.hpp and the loop that moves rows by them. Each test
 // is held to a rule written out here, partitionRows() to the plain two-pointer
-// loop, row for row, and Tree::withRowTest() to the test a rule needs.
+// loop, row for row, and Tree::withRowTest() and withFlatRowTest() to the test
+// a rule needs.
 
 #include "common.hpp"
 
@@ -29,13 +30,19 @@ std::size_t partitionPlainly(std::vector<index_t>& rows,
 }
 
 /// One column's codes, held both ways, the first of them being the sparse
-/// layout's common one.
+/// layout's common one, and the raw cells they stand for, held the three ways
+/// a predictor source may.
 struct Column {
   std::vector<xint_t> codes;
   SparseColumnData ranked;
+  std::vector<double> values, stored;
+  std::vector<std::int32_t> levelCodes;
+  SparseRawColumn raw;
 
-  /// Draws every row's code from \p levels, a third of them the first.
+  /// Draws every row's code from \p levels, a third of them the first. The last
+  /// is the missing one.
   explicit Column(const std::vector<xint_t>& levels) : codes(numRows) {
+    std::vector<int> storedRows;
     ranked.zeroCode = levels[0];
     ranked.bits.assign((numRows + 63) / 64, 0);
     for (std::size_t i = 0; i < numRows; ++i) {
@@ -50,10 +57,27 @@ struct Column {
       ranked.bits[i / 64] |= std::uint64_t{1} << (i % 64);
       ranked.nzCodes.push_back(codes[i]);
     }
+    for (std::size_t i = 0; i < numRows; ++i) {
+      const bool missing = codes[i] == levels.back();
+      values.push_back(missing ? std::nan("") : codes[i]);
+      levelCodes.push_back(missing ? naDenseCode : codes[i]);
+      if (codes[i] == levels[0]) continue;
+      storedRows.push_back(static_cast<int>(i));
+      stored.push_back(values[i]);
+    }
+    raw.build(storedRows.data(), stored.data(), stored.size(), numRows,
+              levels[0]);
   }
 
   void read(DenseCodes& reader) const { reader = DenseCodes{codes.data()}; }
   void read(RankedCodes& reader) const { reader = RankedCodes{&ranked}; }
+  void read(DoubleCells<DenseColumnReader>& cells) const {
+    cells.column.values = values.data();
+  }
+  void read(DoubleCells<SparseColumnReader>& cells) const {
+    cells.column.column = &raw;
+  }
+  void read(CodeCells& cells) const { cells.codes = levelCodes.data(); }
 };
 
 // The shares of rows sent right, from none to all.
@@ -149,6 +173,67 @@ void eachShare(std::type_identity<InPooledCategories<Codes>>, const Run& run) {
   }
 }
 
+// A flattened tree's tests, whose missing rows go either way. A cut lies on a
+// level or between two, and some codes are past the words of the mask.
+template <typename Cells, typename Run>
+void eachShare(std::type_identity<FlatAboveCut<Cells>>, const Run& run) {
+  const Column column(orderedLevels());
+  FlatAboveCut<Cells> test{};
+  column.read(test.cells);
+  for (std::size_t share = 0; share <= numShares; ++share) {
+    const double cut = cutFor(share) + (share % 2 == 0 ? 0.0 : 0.5);
+    test.cut = Cells::cutFrom(cut);
+    for (const bool missingGoesRight : {false, true}) {
+      test.missingGoesRight = missingGoesRight;
+      run(column, test, [&](xint_t code) {
+        return code == naCode ? missingGoesRight : code > cut;
+      });
+    }
+  }
+}
+template <typename Cells, typename Run>
+void eachShare(std::type_identity<FlatInCategories<Cells>>, const Run& run) {
+  std::vector<xint_t> levels = categories(63);
+  levels.insert(levels.begin() + 1, xint_t{64 + 9});
+  const xint_t missing = levels.back() = 500;
+  const Column column(levels);
+  FlatInCategories<Cells> test{};
+  column.read(test.cells);
+  for (std::size_t share = 0; share <= numShares; ++share) {
+    const std::vector<bool> sides = sidesFor(63, share);
+    test.mask = wordsOf(sides)[0];
+    for (const bool missingGoesRight : {false, true}) {
+      test.missingGoesRight = missingGoesRight;
+      run(column, test, [&](xint_t code) -> bool {
+        return code == missing ? missingGoesRight : sides[code % 64];
+      });
+    }
+  }
+}
+template <typename Cells, typename Run>
+void eachShare(std::type_identity<FlatInPooledCategories<Cells>>,
+               const Run& run) {
+  std::vector<xint_t> levels = categories(180);
+  levels.insert(levels.begin() + 1, xint_t{400});
+  const xint_t missing = levels.back() = 500;
+  const Column column(levels);
+  FlatInPooledCategories<Cells> test{};
+  column.read(test.cells);
+  test.lastCode = 191;
+  for (std::size_t share = 0; share <= numShares; ++share) {
+    const std::vector<bool> sides = sidesFor(180, share);
+    const std::vector<std::uint64_t> words = wordsOf(sides);
+    test.mask = words.data();
+    for (const bool missingGoesRight : {false, true}) {
+      test.missingGoesRight = missingGoesRight;
+      run(column, test, [&](xint_t code) -> bool {
+        return code == missing ? missingGoesRight
+                               : sides[std::min<xint_t>(code, 191)];
+      });
+    }
+  }
+}
+
 /// A row test against its rule at every row, and partitionRows() by it against
 /// the plain loop: every length to 400, every share, at the engine's block and
 /// at one of 8, which meets the ends of a block fifty times as often.
@@ -204,20 +289,22 @@ constexpr std::size_t indexIn(std::type_identity<std::tuple<Tests...>>) {
   return index;
 }
 
-/// Two numeric columns and two factors, 6 and 80 levels wide, with a missing
-/// value in all but the first, stored densely or by rank. The test rows are the
-/// same cells but for the first column, every seventh of which is missing.
+/// Two numeric columns, two factors, 6 and 80 levels wide, and an ordered one,
+/// with a missing value in all but the first, stored densely or by rank. The
+/// test rows are the same cells but for some of the first column's, missing.
+/// They are what dense and the sparse layout hold once this is made.
 struct Store {
-  static constexpr std::size_t p = 4;
+  static constexpr std::size_t p = 5;
   std::vector<double> dense;
   std::vector<int> pointers{0}, rows;
   std::vector<double> values;
-  std::array<std::int32_t, p> sources{~0, ~1, ~2, ~3};
+  std::array<std::int32_t, p> sources{~0, ~1, ~2, ~3, ~4};
   std::array<ColumnKind, p> types{ColumnKind::numeric, ColumnKind::numeric,
                                   ColumnKind::categorical,
-                                  ColumnKind::categorical};
-  std::array<std::uint32_t, p> counts{0, 0, 6, 80};
-  std::array<xint_t, p> references{0, 0, 3, 40};
+                                  ColumnKind::categorical,
+                                  ColumnKind::orderedFactor};
+  std::array<std::uint32_t, p> counts{0, 0, 6, 80, 9};
+  std::array<xint_t, p> references{0, 0, 3, 40, 0};
   ColumnStore data;
 
   explicit Store(bool sparse) : dense(numRows * p) {
@@ -235,36 +322,44 @@ struct Store {
       }
       pointers.push_back(static_cast<int>(rows.size()));
     }
-    built(sparse ? data.build(mixedPredictorSource(
-                                numRows, p, nullptr, pointers.data(),
-                                rows.data(), values.data(), sources.data(),
-                                types.data(), counts.data(), references.data()),
-                              nullptr, 100, false)
+    built(sparse ? data.build(sparseSource(), nullptr, 100, false)
                  : data.build(dense.data(), numRows, p, 100, false,
                               types.data(), nullptr, 0, counts.data()));
-    for (std::size_t i = 0; i < numRows; i += 7) dense[i] = std::nan("");
-    for (int k = pointers[0]; k < pointers[1]; ++k)
-      if (rows[static_cast<std::size_t>(k)] % 7 == 0)
-        values[static_cast<std::size_t>(k)] = std::nan("");
-    built(sparse ? data.buildTest(mixedPredictorSource(
-                                    numRows, p, nullptr, pointers.data(),
-                                    rows.data(), values.data(), sources.data(),
-                                    types.data(), counts.data(),
-                                    references.data()))
+    for (std::size_t k = 0; k < static_cast<std::size_t>(pointers[1]); k += 7)
+      dense[static_cast<std::size_t>(rows[k])] = values[k] = std::nan("");
+    built(sparse ? data.buildTest(sparseSource())
                  : data.buildTest(dense.data(), numRows));
+  }
+
+  PredictorSource sparseSource() const {
+    return mixedPredictorSource(numRows, p, nullptr, pointers.data(),
+                                rows.data(), values.data(), sources.data(),
+                                types.data(), counts.data(),
+                                references.data());
+  }
+};
+
+/// A source whose every column is one held in level codes.
+struct CodedColumn {
+  const std::int32_t* codes;
+  PredictorSourceColumnReader column(std::size_t) const {
+    return {DenseColumnValues(codes), nullptr};
   }
 };
 
 /// Every rule a tree can hold gets the row test that agrees with the tree's
-/// own descent, the rules here reach every row test, and a split starts from the
+/// own descent, live over a store's codes and flattened over the raw cells
+/// however those are held; the rules here reach every row test; and a split starts from the
 /// rows in order at the root, for a dense numeric column that has never held a
 /// missing value, and nowhere else.
 void testRulesInATree() {
   std::array<bool, std::tuple_size_v<RowTests>> reached{};
-  bool sides = true, order = true;
+  bool sides = true, flatSides = true, order = true;
   for (const bool sparse : {false, true}) {
     const Store store(sparse);
     const ColumnStore& data = store.data;
+    const PredictorSourceColumns inCsc(store.sparseSource(), store.types.data());
+    std::vector<std::int32_t> levelCodes(numRows);
     for (std::size_t j = 0; j < Store::p; ++j) {
       check(data.columnIsSparse(j) == sparse && data.hasMissing[j] == (j > 0),
             "the column is stored as the test takes it to be");
@@ -314,6 +409,31 @@ void testRulesInATree() {
         std::vector<index_t> reversed(rows), asHeld(rows);
         partitionPlainly(asHeld, goesRight);
         tree.birth(data, 0, rule, y.data(), nullptr);
+        std::vector<FlatNode> nodes;
+        std::vector<std::uint64_t> masks;
+        const std::vector<double> values(tree.nodes.size());
+        tree.flatten(data, values.data(), nodes, nullptr, 1, nullptr, &masks);
+        const auto checkFlat = [&](const auto& columns) {
+          withFlatRowTest(FlatTree{nodes, masks.data()}, nodes[0], columns,
+                          [&](auto test) {
+            reached[indexIn<decltype(test)>(std::type_identity<RowTests>{})] =
+              true;
+            for (std::size_t i = 0; i < numRows; ++i)
+              flatSides &= test(i) ==
+                tree.ruleSendsRight(data, rule, data.test.codeAt(j, i));
+          });
+        };
+        checkFlat(DenseColumns{store.dense.data(), numRows});
+        checkFlat(inCsc);
+        if (store.counts[j] > 0) {
+          for (std::size_t i = 0; i < numRows; ++i) {
+            const double cell = store.dense[j * numRows + i];
+            levelCodes[i] =
+              isNA(cell) ? naDenseCode : static_cast<std::int32_t>(cell);
+          }
+          checkFlat(CodedColumn{levelCodes.data()});
+        }
+
         const bool startsInOrder = !sparse && j == 0;
         order &= rows == (startsInOrder ? inOrder : asHeld) &&
                  tree.at(tree.at(0).leftChild).end == numLeft;
@@ -336,6 +456,7 @@ void testRulesInATree() {
     }
   }
   check(sides, "a rule's row test agrees with the tree's descent");
+  check(flatSides, "a flattened rule's row test agrees with the live one's");
   check(std::find(reached.begin(), reached.end(), false) == reached.end(),
         "the rules of a tree reach every row test");
   check(order, "a split starts in row order only at the root, for a plain numeric "

@@ -971,6 +971,39 @@ struct SparseRawColumn {
   }
 };
 
+/// The reader a dense column-major block hands the flat replay: a bare
+/// pointer at a column's first row, so at(row) is one indexed load.
+struct DenseColumnReader {
+  static constexpr bool readInBlocks = true;
+
+  const double* values;
+
+  double at(size_t row) const { return values[row]; }
+};
+
+/// The same for a column of a CSC-backed source: the rank lookup.
+struct SparseColumnReader {
+  static constexpr bool readInBlocks = false;
+
+  const SparseRawColumn* column;
+
+  double at(size_t row) const { return column->at(row); }
+};
+
+/// A borrowed dense column-major block in the Columns shape the flat replay
+/// reads predictors through: column(j) yields a reader over store column j.
+/// Every raw read in a replay - the routing and the leaf covariate loads,
+/// which index by the store column - goes through column(), so a source that
+/// maps store columns onto other storage substitutes here without a second
+/// code path.
+struct DenseColumns {
+  const double* values;
+  size_t numRows;
+  DenseColumnReader column(size_t j) const {
+    return DenseColumnReader{values + j * numRows};
+  }
+};
+
 /// The reader a borrowed view hands the flat replay: one indexed load off a
 /// dense-backed column, the rank lookup off a CSC-backed one. A dense column
 /// is read through whichever channel holds it, so a host whose factor columns
@@ -986,11 +1019,6 @@ struct PredictorSourceColumnReader {
     if (dense.codes != nullptr) return dense.at(row);
     return sparse->at(row);
   }
-  /// The column's own int32 codes, or null for one that is not stored in the
-  /// code channel. The flat replay asks once per node and routes off them
-  /// where they exist, so a coded column pays no conversion per row; every
-  /// reader the replay accepts answers this.
-  const std::int32_t* codes() const { return dense.codes; }
 };
 
 /// A borrowed PredictorSource in the Columns shape the flat replay reads

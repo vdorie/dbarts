@@ -8,7 +8,7 @@ A stored leaf is a set of numbers read through two sets of units. One is the res
 and a shift every leaf value is stored relative to. The other, on a linear or Gaussian-process (gp) leaf, is the
 covariate standardization: a center and a scale per leaf covariate, and on a gp leaf a lengthscale. A replay
 of a kept draw reads whatever units the sampler holds at the time
-([`Chain::addFlatPredictions`](../../src/bartcore/chain.hpp)). So a call that re-derived either set changed
+([`Chain::predictForest`](../../src/bartcore/chain.hpp)). So a call that re-derived either set changed
 what every kept draw returned, and a forest handed from one sampler to another was read in the second
 sampler's standardization. The rule now is that a draw the sampler has kept is the function that was drawn;
 its numbers are rewritten when the sampler's units move. An install moves no units and rewrites nothing: a
