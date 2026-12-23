@@ -38,9 +38,8 @@ void checkShapeMatchesImpl(const SamplerFacade<L, ResidT>& facade,
   CHECK_SHAPE_FIELD(numReportedLocations);
   CHECK_SHAPE_FIELD(numVariableCountForests);
   CHECK_SHAPE_FIELD(numOrdinalThresholds);
-  CHECK_SHAPE_FIELD(carriesResidualDf);
   CHECK_SHAPE_FIELD(savedTreeCapacity);
-  CHECK_SHAPE_FIELD(family);
+  CHECK_SHAPE_FIELD(responseKind);
   CHECK_SHAPE_FIELD(leafModel);
   CHECK_SHAPE_FIELD(hasVarianceForest);
   CHECK_SHAPE_FIELD(usesFunctionLeaves);
@@ -48,10 +47,8 @@ void checkShapeMatchesImpl(const SamplerFacade<L, ResidT>& facade,
   CHECK_SHAPE_FIELD(usesDart);
   CHECK_SHAPE_FIELD(supportsResponseMutation);
   CHECK_SHAPE_FIELD(supportsForestWeights);
-  CHECK_SHAPE_FIELD(supportsActiveRows);
   CHECK_SHAPE_FIELD(supportsCountsMutation);
   CHECK_SHAPE_FIELD(holdsTrials);
-  CHECK_SHAPE_FIELD(holdsPolyaGammaLatents);
   CHECK_SHAPE_FIELD(testFitsAreDefined);
 }
 
@@ -134,8 +131,6 @@ void testConstantGaussian(ShapeFixture& fixture) {
   check(!shape.supportsCountsMutation,
         "shape: a single-forest sampler owns no count response");
   check(!shape.holdsTrials, "shape: a gaussian response holds no trials");
-  check(shape.supportsActiveRows,
-        "shape: a gaussian sampler accepts an active-row mask");
   check(shape.usesDart && shape.kIsSampled, "shape: dart and sampled k");
   check(!shape.usesFunctionLeaves, "shape: constant leaf is not function-valued");
   check(shape.leafModel == LeafModelKind::constant,
@@ -222,9 +217,7 @@ void testResponseSurfaces(ShapeFixture& fixture) {
       0.37804942330213542, options, &rng);
     SamplerShape shape = facade.shape();
     check(shape.numOrdinalThresholds == K - 1, "shape: ordinal cutpoint count");
-    check(shape.family == ResponseFamily::ordinal, "shape: ordinal family");
-    check(shape.supportsActiveRows,
-          "shape: an ordinal sampler accepts an active-row mask");
+    check(shape.responseKind == ResponseKind::ordinal, "shape: ordinal kind");
     checkShapeMatchesImpl(facade, "ordinal");
     ext_rng_destroy(rng);
   }
@@ -410,11 +403,8 @@ void testMultinomial(ShapeFixture& fixture) {
         "shape: multinomial escapes the test-surface refusal condition");
   check(!shape.supportsForestWeights,
         "shape: multinomial admits no per-forest weight despite K forests");
-  // the probe is the family's, not the forest count's: the multinomial mask is
-  // GLOBAL and the coupling carries it, so the probe reports the capability
-  // while the per-forest channel above stays refused
-  check(shape.supportsActiveRows,
-        "shape: multinomial accepts the global active-row mask");
+  check(shape.responseKind == ResponseKind::multinomial,
+        "shape: multinomial is a kind of its own");
   // the counts channel's capability probe, and the pair the bridge reads with
   // it: K comes off numReportedLocations rather than a field of its own
   check(shape.supportsCountsMutation,

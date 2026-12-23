@@ -1675,17 +1675,11 @@ public:
   std::size_t numOrdinalThresholds() const {
     return response_->numOrdinalThresholds();
   }
-  /// Whether the response family carries a shape r (nbinom alone) - the
-  /// gate the recorded shape channel and the mid-sweep read share.
-  bool carriesShape() const { return facts_->carriesShape; }
+  /// Whether an nbinom shape r is drawn rather than fixed.
   bool drawsShape() const { return response_->drawsShape(); }
   /// The shape r in force, 0 off a family carrying one. Fixed at creation
   /// (options.shape > 0) or redrawn on the grid every sweep.
   double shape() const { return response_->shape(); }
-  /// Whether the response family carries a residual df nu (a Student-t error
-  /// distribution) - the gate the recorded df channel and the serialized state
-  /// share.
-  bool carriesResidualDf() const { return facts_->carriesResidualDf; }
   /// Whether the recorded test-fit channel carries a defined value: true off any
   /// combiner (single forest) and for a combiner that blends a test surface
   /// (multinomial softmax), false for BCF (no test treatment vector). The bridge
@@ -3325,15 +3319,10 @@ public:
     response_->markEveryRow();
     response_->setSurvivalStatus(status);
   }
-  /// Whether this chain's response family implements the active-row channel.
-  /// setActiveRows refuses on this same predicate, so the advertised
-  /// capability and the refusal cannot disagree.
-  bool supportsActiveRows() const { return response_->supportsActiveRows(); }
-
   /// Installs (or clears, at a null pointer) a per-observation 0/1 mask saying
   /// which rows are in the data set this sweep; false, installing nothing,
-  /// when the family implements none or any element is not exactly 0 or 1
-  /// (NaN fails both tests, so it refuses too). Absolute and INDEPENDENT of
+  /// when any element is not exactly 0 or 1 (NaN fails both tests, so it
+  /// refuses too). Absolute and INDEPENDENT of
   /// setWeights: the family holds both and serves w * a in either call order.
   ///
   /// One O(n) pass validates and normalizes: an all-ones mask reports success
@@ -3359,7 +3348,6 @@ public:
   /// marked already: it was marked when it went out, at creation or by the
   /// mask that left it out, and no sweep draws a row out of the likelihood.
   bool setActiveRows(const double* active) {
-    if (!supportsActiveRows()) return false;
     size_t n = data_.numObservations;
     if (active != nullptr) {
       size_t numInactive = 0;
@@ -3369,7 +3357,7 @@ public:
       }
       if (numInactive == 0) active = nullptr;  // all ones is no mask
     }
-    if (!response_->setActiveRows(active)) return false;
+    response_->setActiveRows(active);
     if (active != nullptr)
       for (size_t i = 0; i < n; ++i)
         if (active[i] == 0.0) response_->markRow(i);

@@ -1,7 +1,8 @@
 # sampler-core-and-family-records: one constant record per kind of response, and a sampler interface of a core plus a queried capability object
 
 Status: PLANNED 2026-11-10; refreshed 2026-12-22 on main b9b4c0b54 for dec-B1006, which puts both parts before the
-C header's creation stage and before 1.0-0. Not built. Board items family-fact-records (dec-B767) and
+C header's creation stage and before 1.0-0. SC1 is built and not merged
+([Landing note: SC1](#landing-note-sc1)); SC2 and SC3 are not built. Board items family-fact-records (dec-B767) and
 sampler-core-and-capabilities (dec-B763). The first version's SC0, a fix of aft's leaf rows, is gone: main has it
 ([SC0 is on main](#sc0-is-on-main)). Where each slice stands among the engine rework's and the header's:
 [Order](engine-abstractions.md#order) in engine-abstractions.md.
@@ -73,15 +74,15 @@ After the three slices land:
 - The facts today: [`ResponseFamily`](../../src/bartcore/model.hpp) has six values for eight `final` classes under
   [`ResponseModel`](../../src/bartcore/model.hpp). [`TResponse`](../../src/bartcore/model.hpp) is built from the
   gaussian family plus a finite residual df; [`MultinomialResponse`](../../src/bartcore/model.hpp) is built under
-  `ResponseFamily::logistic` "and family() is not read on this path". Class facts are already virtual queries
-  ([`supportsActiveRows`](../../src/bartcore/model.hpp), true in all eight classes and false only in the base;
-  [`workingWeightsVaryPerSweep`](../../src/bartcore/model.hpp); [`carriesOrdinalThresholds`](../../src/bartcore/model.hpp);
+  `ResponseFamily::logistic` "and family() is not read on this path". Class facts were virtual queries before SC1
+  (`supportsActiveRows`, true in all eight classes and false only in the base; `workingWeightsVaryPerSweep`;
+  [`carriesOrdinalThresholds`](../../src/bartcore/model.hpp);
   [`scaleLatents`](../../src/bartcore/model.hpp), whose refusing default no caller reaches), and four unit-scale
   classes repeat the same four overrides (`initialSigma`, `fitScale`, `fitShift`, `sigmaScale` returning 1, 1, 0, 1).
 - Every name test, recounted 2026-12-22 by function: [Appendix: the name tests](#appendix-the-name-tests). November's,
   line by line on main 0580ff13a: scratch/plan-core/name-tests.md.
 - What landed since November and bears: the collapsed logistic move (its test was counted then); per-row latent marks,
-  the Polya-Gamma draw rule and [`holdsPolyaGammaLatents`](../../src/bartcore/facade.hpp); the shared level move
+  the Polya-Gamma draw rule and [`holdsPolyaGammaLatents`](../../src/bartcore/chain.hpp); the shared level move
   ([`sharedLevelShiftApplies`](../../src/bartcore/chain.hpp), 3 tests); the multinomial `$setData` (dec-A541), so a
   multinomial sampler now reaches setData's family sites and is told apart there by a counts test beside the logistic
   one; masked creation (4e7e429dd, 1 test and SC0's fix); tests/cpp's shared engine.cpp. rowpass.hpp reads no family.
@@ -633,6 +634,91 @@ by 30 tests in the bridge half, about 2 hours; the gates GitHub now runs take of
 0.5 times the planned ones: rewrites that move no draw and need no timing took a quarter to a half of plan, reviews in
 ([Totals](engine-abstractions.md#totals)).
 
+## Landing note: SC1
+
+Built 2026-12-22 in four commits on the bridge half of host-neutral-engine: the record and its table; the chain, the
+sampler and the factories reading it; the bridge reading it; the removals. The calls made are dec-A654. No draw,
+message or default moves and dbarts.h is untouched. The counts on that base were the appendix's: R_interface_bartcore.cpp
+35, bridge_core.cpp 25, sampler_build.cpp 39 and its header 1. What still names a family is the parse of a request and
+the map from it to a kind; what still names a kind is a switch that lists all eight and setData's restated logistic
+weights.
+
+- `Sampler` and `SamplerShape` answer `responseKind()` and [`facts()`](../../src/bartcore/facade.hpp).
+- `holdsPolyaGammaLatents` left the shape too, its one reader asking the row's `latent`.
+- [`setActiveRows`](../../src/bartcore/model.hpp) of a response is pure and returns nothing: every response takes a mask,
+  so the answer that a family has none went with the flag.
+- A creation weight read as a precision asks `hasResidualScale`, not the weights column: aft's column says none, and
+  its weights have a message of their own.
+- An aft request with a residual df and a variance forest is still refused by the factory, by a test beside the row.
+
+Each bridge site, the fact it reads and the test that fails on the wrong one. "C++" is the suite bridge_core of
+tests/cpp; "R first" marks a rule R refuses ahead of the C++, where that suite is the only pin; "new" marks a pin added
+before the conversion.
+
+| site | reads | pin |
+|---|---|---|
+| parseSamplerSpecification, unit weights | the kind (dropsUnitWeights) | C++ (new): such weights draw as none would, so no R test can tell |
+| fillSpecification, precisions | hasResidualScale | none can: aft's weights are refused, every other row agrees |
+| fillSpecification, residual df | carriesResidualDf | test-convergence-diagnostics.R, test-setmodel-parameters.R, test-pointwise-loglik.R |
+| applySurvivalStatus | carriesCensoring | test-sampler-bridge-errors.R (new) |
+| bartcore_createFromHandle, a fold's whole data | the kind | test-count-cap.R, test-data-handle.R |
+| requireResolvedSigmaEstimate | hasResidualScale | test-sampler-bridge-errors.R (new for aft and probit) |
+| SamplerBuild::readWeights, precision | hasResidualScale | C++ (R first) |
+| readWeights, trials | takesTrials | C++ (new for nbinom; R first) |
+| readResponse, category count | support | C++ (R first) |
+| validateWeightedResponse, shape | carriesShape | C++ (new); test-frequency-counts-bridge.R, test-count-cap.R |
+| readResponse, status | carriesCensoring | C++ |
+| refuseBadPriors, sigma | hasResidualScale | C++ (new) |
+| refuseBadPriors, df | carriesResidualDf | C++ (new) |
+| fillOptions, fixed sigma | hasResidualScale | C++ (new) |
+| fillOptions, df, categories, shape, status | the global blocks, carriesCensoring | C++ |
+| fillOptions, counts | weights, hasResidualScale | C++ (new for Student-t, nbinom, probit) |
+| refuseSinglePrecision | admitsSinglePrecision | C++ (new for aft); test-sampler-bridge-errors.R (new) |
+| refuseForestComposition, reason | admittedByAmplitudeCoupling, wording by kind | C++ (new; R first) |
+| refuseForestComposition, leaf scale | the kind (defaultLeafScale) | C++ (new); test-bcf-family.R, test-bcf-creation.R |
+| readFamily | the kind | C++ |
+| refuseSavedGPDrawReanchor, refuseChainOffsetRederivation | units | test-gp-updatescale-families.R, test-capi.R |
+| enforceBinaryWeightPolicy | the kind | C++ (new for Student-t); test-binary-weight-mask.R, test-binomial-bridge.R, test-sampler-errors.R |
+| refuseBinaryWeightChange | weights | C++ (new); test-logistic-weight-swap.R, test-multinomial-setdata.R |
+| validateResponseSupport | support, takesTrials | C++ (new for trials); test-ordinal.R, test-augmentation.R, test-binomial.R |
+| refuseSwappedResponse, count cap | carriesShape | test-frequency-counts-bridge.R |
+| sigmaIsPinned | hasResidualScale | test-sampler-errors.R, test-aft-heteroscedastic.R; C++ |
+| familyCodeOf | the kind | test-capi.R (new for logistic, aft, ordinal, multinomial) |
+| recorded shape and df channels | carriesShape, carriesResidualDf | test-nbinom.R, test-convergence-diagnostics.R, test-fit-descriptors.R |
+| setResponse, status | carriesCensoring | test-sampler-bridge-errors.R (new) |
+| setData, aft refused | carriesCensoring | test-logistic-weight-swap.R |
+| setData, counts on a binary logistic | takesTrials | test-count-response-doors.R, test-binomial.R |
+| setData, setWeights, count cap | carriesShape | test-frequency-counts-bridge.R |
+| setData, supplied range | units | test-sampler-bridge-errors.R (new) |
+| setData, weights restated | the kind, logistic | none found: the swap installs the weights itself, and a sweep draws every latent first |
+| fillResidualParameters | hasResidualScale | test-setmodel-parameters.R (new for aft, Student-t) |
+| installs of a df, of a shape | carriesResidualDf, carriesShape | test-setmodel-parameters.R |
+| latent step counts | latent | test-fractional-weights-embedding.R, test-latent-draws.R |
+| the shape in force | carriesShape | test-nbinom.R, test-setmodel-parameters.R |
+| bartcore_anchor | units | test-sampler-bridge-errors.R (new) |
+| dbarts_sampler_setResponse, ordinal | support | test-capi.R |
+| dbarts_sampler_family, Student-t | the kind | test-capi.R |
+| responseKindOf (augmentation helpers) | the kind | test-augmentation.R |
+
+What a multinomial sampler reaches, where each site read "logistic" before:
+
+| site | before | now |
+|---|---|---|
+| creation: readWeights' precision and trials | refused in the multinomial branch, ahead | the same; its row holds the multinomial row |
+| creation, setData, setWeights: unit weights | dropped by a test of its own | dropped by its kind |
+| creation: refuseBadPriors, fillOptions | logistic: no sigma, no df, no shape; counts read ahead | the row says the same |
+| creation: single precision | refused by a test of its own | its row does not admit it |
+| setWeights: refuseBinaryWeightChange | passes, as logistic's | passes, its weights being counts |
+| setData: weights restated | the test excluded it by name | the test is of the kind logistic |
+| setSigma: sigmaIsPinned | pinned, as logistic's | no residual scale, pinned |
+| updateScale's two guards, setData's supplied range, bartcore_anchor | no units | units none |
+| setModel: fillResidualParameters | several forests refused ahead | no residual scale |
+| latent step counts | not a Polya-Gamma response | latent none |
+| dbarts_sampler_family | by the count matrix | by its kind |
+
+It does not reach `enforceBinaryWeightPolicy` (its own rule reads its trials too), `validateResponseSupport` and
+`refuseSwappedResponse` (every way in for one response vector refuses it) or `refuseForestComposition`.
+
 ## Appendix: the name tests
 
 Counted by `grep -c 'ResponseFamily::\|RF::'`. Main 5e5fab549: chain.hpp 48, facade.hpp 7, sampler.hpp 4, combiner.hpp 1,
@@ -659,17 +745,17 @@ The engine's 60 and main's bridge, by function:
 | [`AmplitudeSpec`](../../src/bartcore/combiner.hpp)'s family default | 1 | kept (a request) |
 | [`resolveFamily`](../../src/R_interface_bartcore.cpp), the resid.df request check | 7 | kept (parsing) |
 | [`applySurvivalStatus`](../../src/R_interface_bartcore.cpp), the setResponse status and setData refusals | 3 | carriesCensoring |
-| [`refusedAmplitudeFamilyReason`](../../src/sampler_build.cpp) | 6 | admittedByAmplitudeCoupling, wording by kind |
+| [`refusedAmplitudeKindReason`](../../src/sampler_build.cpp), `refusedAmplitudeFamilyReason` before | 6 | admittedByAmplitudeCoupling, wording by kind |
 | [`defaultLeafScale`](../../src/sampler_build.cpp) | 6 | a switch over the kind, constants at the reader |
-| the creation weights reading, the aft weights refusal, [`familyCarriesNoWeights`](../../src/bridge_core.cpp) | 4 | weights |
+| the creation weights reading, the aft weights refusal, `familyCarriesNoWeights` | 4 | weights |
 | [`enforceBinaryWeightPolicy`](../../src/R_interface_bartcore.cpp) | 5 | a switch over the kind, wording kept |
 | the nbinom shape and weighted-count caps at creation, setResponse, setData, setWeights | 5 | carriesShape |
 | [`requireResolvedSigmaEstimate`](../../src/R_interface_bartcore.cpp), [`sigmaIsPinned`](../../src/bridge_core.cpp), [`fillResidualParameters`](../../src/R_interface_bartcore.cpp) | 6 | hasResidualScale |
-| [`familyHasResponseScale`](../../src/bridge_core.cpp), the count family's supplied and stored ranges | 8 | units |
+| [`hasResponseUnits`](../../src/bridge_core.cpp), `familyHasResponseScale` before, the count family's supplied and stored ranges | 8 | units |
 | [`validateResponseSupport`](../../src/R_interface_bartcore.cpp), setData's counts on a binary logistic | 8 | support, takesTrials |
 | the single-precision refusal | 1 | admitsSinglePrecision |
 | setData's logistic weights restated | 1 | kept (family behavior) |
-| [`supportFamily`](../../src/R_interface_bartcore.cpp) | 7 | a map to the kind |
+| [`responseKindOf`](../../src/R_interface_bartcore.cpp), `supportFamily` before | 7 | a map to the kind |
 | [`dbarts_sampler_family`](../../src/C_interface.cpp) | 6 | a map from the kind |
 | [`dropsUnitWeights`](../../src/R_interface_bartcore.cpp) | 3 | a switch over the kind |
 | [`dbarts_sampler_setResponse`](../../src/C_interface.cpp) | 1 | support |

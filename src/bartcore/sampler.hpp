@@ -2575,7 +2575,7 @@ public:
   /// (ResponseModel::installResidualDf); false, writing nothing, off a family
   /// carrying one or at a value that is not finite.
   bool setResidualDf(double residualDf) {
-    if (!carriesResidualDf() || !std::isfinite(residualDf)) return false;
+    if (!facts_->carriesResidualDf || !std::isfinite(residualDf)) return false;
     for (auto& chain : chains_) chain->setResidualDf(residualDf);
     return true;
   }
@@ -2585,7 +2585,7 @@ public:
   /// carrying one, or at a NaN or a positive shape that is not whole or exceeds
   /// maximumCount.
   bool setNegativeBinomialShape(double shape) {
-    if (!carriesShape() || std::isnan(shape) ||
+    if (!facts_->carriesShape || std::isnan(shape) ||
         (shape > 0.0 && (shape != std::round(shape) || shape > maximumCount)))
       return false;
     for (auto& chain : chains_) chain->setNegativeBinomialShape(shape);
@@ -3235,21 +3235,6 @@ public:
   static constexpr bool usesFunctionLeaves() { return L::hasFunctionParams; }
 
   ResponseKind responseKind() const { return facts_->kind; }
-  /// The family that names this response in a request: gaussian for Student-t
-  /// errors, and logistic for a multinomial one, which no request names.
-  ResponseFamily family() const {
-    switch (facts_->kind) {
-    case ResponseKind::gaussian:
-    case ResponseKind::studentT: return ResponseFamily::gaussian;
-    case ResponseKind::probit: return ResponseFamily::probit;
-    case ResponseKind::logistic:
-    case ResponseKind::multinomial: return ResponseFamily::logistic;
-    case ResponseKind::aft: return ResponseFamily::aft;
-    case ResponseKind::ordinal: return ResponseFamily::ordinal;
-    case ResponseKind::nbinom: return ResponseFamily::nbinom;
-    }
-    return ResponseFamily::gaussian;  // no enumerator arrives here
-  }
   double sigma(size_t chainNum = 0) const { return chains_[chainNum]->sigma(); }
   double k(size_t chainNum = 0) const { return chains_[chainNum]->k(); }
   /// Whether a run records k: the reported forest draws it, or a forest of a
@@ -3290,9 +3275,7 @@ public:
   size_t numOrdinalThresholds() const {
     return chains_[0]->numOrdinalThresholds();
   }
-  /// Whether the response carries a shape r.
-  bool carriesShape() const { return facts_->carriesShape; }
-  /// Whether that shape is drawn on its grid rather than fixed.
+  /// Whether an nbinom shape is drawn on its grid rather than fixed.
   bool drawsShape() const { return chains_[0]->drawsShape(); }
   /// The case weights in force, null for none; every chain holds the same.
   const double* weights() const { return chains_[0]->weights(); }
@@ -3300,8 +3283,6 @@ public:
   double shape(size_t chainNum) const {
     return chains_[chainNum]->shape();
   }
-  /// Whether the response carries a residual df nu.
-  bool carriesResidualDf() const { return facts_->carriesResidualDf; }
   bool testFitsAreDefined() const {
     return chains_[0]->testFitsAreDefined();
   }
@@ -3435,13 +3416,10 @@ public:
       chain->setForestCoefficientPrior(forestIndex, held, df, sd);
     return true;
   }
-  /// Whether the response family implements the active-row channel; chain 0
-  /// answers for all, as every chain carries the same family.
-  bool supportsActiveRows() const { return chains_[0]->supportsActiveRows(); }
   /// Installs (or clears, at null) the 0/1 active-row mask in every chain,
   /// each of which copies it into its own family buffer; false, installing
-  /// nothing, on a refusal. Every chain refuses on the same family predicate
-  /// and the same value scan, so the fan-out cannot land half applied.
+  /// nothing, on a refusal. Every chain refuses on the same value scan, so the
+  /// fan-out cannot land half applied.
   bool setActiveRows(const double* active) {
     bool installed = true;
     for (auto& chain : chains_)
@@ -3466,10 +3444,6 @@ public:
   /// Whether the response is a binomial one, successes out of per-row trials;
   /// chain 0 answers for all.
   bool holdsTrials() const { return chains_[0]->holdsTrials(); }
-  /// Whether the response holds Polya-Gamma latents; chain 0 answers for all.
-  bool holdsPolyaGammaLatents() const {
-    return chains_[0]->holdsPolyaGammaLatents();
-  }
   /// Installs a binomial response's borrowed successes and trials in every
   /// chain, drawing nothing (Chain::setBinomialCounts); false, installing
   /// nothing, where the response holds no trials, which every chain answers

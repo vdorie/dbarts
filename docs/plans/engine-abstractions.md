@@ -984,7 +984,7 @@ treeResidual[i] = meanResid[i] / sqrt(divisor[i]);     GatheredFit{inverseNewH, 
 - Arm 3: a third `LeafSum` kind adds the response alone and reads each leaf's weight total from the node, chosen once
   a sweep when the working weights are the data's own. They are not where a latent draw or another forest rewrites
   them each sweep: logistic, nbinom and Student-t errors
-  ([`workingWeightsVaryPerSweep`](../../src/bartcore/model.hpp)), multinomial's precisions, a mean forest beside a
+  ([`workingWeightsVaryPerSweep`](../../src/bartcore/chain.hpp)), multinomial's precisions, a mean forest beside a
   variance forest, and several forests with multipliers. The kind states its own `gathersInRuns`, timed on arm64: it
   carries one sum a slot, as the unweighted kind does.
 - C28: `sumRows` forms the first `n % 5` weighted products apart from their adds, as it forms the fives. test_rowpass
@@ -1147,7 +1147,7 @@ scratch/latent-loops-audit/synthesis/slices.md. Hours are to build.
   with a reference made another way (the exact distribution function and an independent sampler), over shapes and
   log-odds on both sides of every switch; the results go to him before landing I. About 4 to 6 hours, in the reviews.
 - **L7** is planned work, not to be cut (dec-B1009). It rewrites `drawAugmentationDistributions` and
-  [`supportFamily`](../../src/R_interface_bartcore.cpp), which SC1 leaves keyed by the kind.
+  [`responseKindOf`](../../src/R_interface_bartcore.cpp), which SC1 leaves keyed by the kind.
 
 ## Engine work not in this plan
 

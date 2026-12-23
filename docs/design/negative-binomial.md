@@ -483,9 +483,10 @@ ordinal precedent.
 
 **r in a new by-name scalar state block - the resid.df pattern EXACTLY.** Add the
 virtual trio carriesR() / r() / restoreR() to ResponseModel (default false / 0 /
-no-op - retired: shipped as carriesShape() / shape() /
-restoreShape() instead, [`NBResponse::carriesShape`](../../src/bartcore/model.hpp), [`NBResponse::shape`](../../src/bartcore/model.hpp), [`NBResponse::restoreShape`](../../src/bartcore/model.hpp)), mirroring carriesResidualDf() / residualDf() / restoreResidualDf()
-([`TResponse::carriesResidualDf`](../../src/bartcore/model.hpp), [`TResponse::residualDf`](../../src/bartcore/model.hpp), [`TResponse::restoreResidualDf`](../../src/bartcore/model.hpp)). r is a scalar, so it needs no length (the residualDf
+no-op - retired: shipped as shape() / restoreShape() and a fixed fact of the kind,
+[`carriesShape`](../../src/bartcore/model.hpp), instead, [`NBResponse::shape`](../../src/bartcore/model.hpp), [`NBResponse::restoreShape`](../../src/bartcore/model.hpp)), mirroring
+[`carriesResidualDf`](../../src/bartcore/model.hpp) / residualDf() / restoreResidualDf()
+([`TResponse::residualDf`](../../src/bartcore/model.hpp), [`TResponse::restoreResidualDf`](../../src/bartcore/model.hpp)). r is a scalar, so it needs no length (the residualDf
 analog, not the thresholds vector analog); in grid mode the stored value is a
 grid member, the TResponse estimatesResidualDf convention (retired: [`TResponse::estimatesResidualDfForTesting`](../../src/bartcore/model.hpp)).
 ChainStateData gains a scalar field near its residualDf field, named

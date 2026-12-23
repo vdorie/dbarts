@@ -56,7 +56,7 @@ or rule says so.
 ## 1. Structural signature
 
 Five facts a bridge or engine predicate decides for every row, whichever R entry point reaches
-it: a live case-weight channel ([`familyCarriesNoWeights`](../../src/bridge_core.cpp),
+it: a live case-weight channel ([`WeightsMeaning`](../../src/bartcore/model.hpp),
 [`refuseBinaryWeightChange`](../../src/R_interface_bartcore.cpp)); a drawn rather than pinned sigma - pinned by a variance
 forest owning the scale, or by the family's own definition ([`sigmaIsPinned`](../../src/bridge_core.cpp),
 [`refusePinnedSigmaChange`](../../src/R_interface_bartcore.cpp)); a persisted per-observation augmentation vector, a
@@ -165,7 +165,7 @@ variance forest through `variance =` ([`dbartsSpec`](../../R/spec.R), [`variance
 stay out of its reach. A `forests =` fit resolves gaussian, probit or logistic only, aft,
 ordinal and nbinom being refused by name at the R layer, the bridge and the factory alike
 (["a model of several forests does not support family"](../../R/spec.R),
-[`refusedAmplitudeFamilyReason`](../../src/sampler_build.cpp), [`createAmplitudeSampler`](../../src/bartcore/facade.hpp)); `bart()` reaches the
+[`refusedAmplitudeKindReason`](../../src/sampler_build.cpp), [`createAmplitudeSampler`](../../src/bartcore/facade.hpp)); `bart()` reaches the
 same machinery through a `forest()` formula term, under an identical gate ([f6]).
 
 ## 4. Composition rules

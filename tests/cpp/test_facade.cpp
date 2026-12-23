@@ -646,13 +646,10 @@ const Row rows[] = {
     check(f.b.base().shape().numAmplitudes == f.b.impl().totalAmplitudes() &&
             f.b.base().shape().numAmplitudes == 3,
           "facade shape: the amplitude total is the combiner's");
-    check(f.nb.base().shape().carriesShape &&
-            !f.g.base().shape().carriesShape,
-          "facade shape: the shape flag is the family's");
-    check(f.l.base().shape().holdsPolyaGammaLatents &&
-            f.nb.base().shape().holdsPolyaGammaLatents &&
-            !f.g.base().shape().holdsPolyaGammaLatents,
-          "facade shape: logistic and nbinom hold Polya-Gamma latents");
+    check(f.nb.base().shape().facts().kind == ResponseKind::nbinom &&
+            f.l.base().shape().facts().kind == ResponseKind::logistic &&
+            f.g.base().shape().facts().kind == ResponseKind::gaussian,
+          "facade shape: the facts are those of the sampler's kind");
     check(f.b.base().shape().forestReportingIsDefined &&
             !f.g.base().shape().forestReportingIsDefined,
           "facade shape: the per-forest reporting flag is the coupling's");

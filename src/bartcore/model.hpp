@@ -5723,11 +5723,6 @@ public:
   /// moves. Default: every row in at 1.
   virtual double caseWeight(std::size_t /* i */) const { return 1.0; }
 
-  /// Whether workingWeights() changes across iterations (the latent
-  /// Polya-Gamma refresh). Cross-sweep sufficient-statistic caches drop on
-  /// each refresh when true; false families weight by fixed user values.
-  virtual bool workingWeightsVaryPerSweep() const { return false; }
-
   /// Called once per sweep, ahead of the trees and after the per-sweep hook,
   /// against the fits, sigma and family parameters the previous sweep or a
   /// setter left; called only for a family whose latents() is non-null. sigma
@@ -5805,11 +5800,6 @@ public:
     return false;
   }
 
-  /// Whether this family implements the active-row channel. setActiveRows's
-  /// own refusal reads it, so the advertised capability and the refusal
-  /// cannot disagree.
-  virtual bool supportsActiveRows() const { return false; }
-
   /// Install (or clear, at a null pointer) a per-observation 0/1 active-row
   /// mask: a_i = 0 says row i is not in the data set for this sampler this
   /// sweep. The family composes a into its own workingWeights() - keeping the
@@ -5817,10 +5807,10 @@ public:
   /// the inactive rows' latent draws and family-level sums. The values are
   /// COPIED, so the caller's array is free the moment this returns. The host
   /// has already validated the values and normalized an all-ones mask to a
-  /// null pointer; false is the refusal of a family that implements none.
+  /// null pointer.
   /// Every latent keeps its value, a row the mask switches back in included:
   /// the next sweep draws it before anything reads it.
-  virtual bool setActiveRows(const double*) { return false; }
+  virtual void setActiveRows(const double* active) = 0;
 
   /// Replace the residual-variance prior: re-anchors to the supplied
   /// original-scale sigma estimate exactly as construction does, so a swap
@@ -5913,12 +5903,13 @@ public:
   /// row read, or null where it read every row or the family records none.
   virtual const unsigned char* scaleRows() const { return nullptr; }
 
-  virtual double initialSigma() const = 0;
-
-  // Sample de-scaling to the original response scale.
-  virtual double fitScale() const = 0;
-  virtual double fitShift() const = 0;
-  virtual double sigmaScale() const = 0;
+  /// The internal residual sd a chain starts at, and what carries a fit and a
+  /// sigma back to the original response scale. The defaults are the unit
+  /// scale of a latent-variable response, whose sigma is 1.
+  virtual double initialSigma() const { return 1.0; }
+  virtual double fitScale() const { return 1.0; }
+  virtual double fitShift() const { return 0.0; }
+  virtual double sigmaScale() const { return 1.0; }
 
   /// Per-observation log-likelihood of the training response under the
   /// current fit, into out (numObservations values). totalFits is the forest
@@ -5953,10 +5944,8 @@ public:
 
   /// Continuous responses under a Student-t error distribution (TResponse)
   /// carry a residual degrees of freedom nu beside the mixing precisions in
-  /// latents(). carriesResidualDf marks the family: it gates the recorded df
-  /// channel and the latents a state must hold. drawsResidualDf says nu is
-  /// drawn rather than held fixed, and gates the state's nu block alone.
-  virtual bool carriesResidualDf() const { return false; }
+  /// latents(). drawsResidualDf says nu is drawn rather than held fixed, and
+  /// gates the state's nu block.
   virtual bool drawsResidualDf() const { return false; }
   virtual double residualDf() const { return 0.0; }
   virtual void restoreResidualDf(double /*nu*/) {}
@@ -5970,21 +5959,18 @@ public:
   /// "thresholds" slot; other families carry none, so their states omit it and an ordinal
   /// sampler refuses a state lacking one. numOrdinalThresholds() is the block
   /// length, the residualDf trio's vector analog (a scalar needed no length).
-  virtual bool carriesOrdinalThresholds() const { return false; }
   virtual const double* ordinalThresholds() const { return nullptr; }
   virtual std::size_t numOrdinalThresholds() const { return 0; }
   virtual void restoreOrdinalThresholds(const double* /*gamma*/) {}
 
   /// Count responses under a negative-binomial distribution (NBResponse) carry
-  /// a scalar shape r. carriesShape marks the family: it gates the recorded
-  /// shape channel, the latents a state must hold and its shift pair.
-  /// drawsShape says r is drawn rather than held fixed, and gates the state's
-  /// by-name "shape" block alone (the residualDf scalar analog). The name is
-  /// parameterization-neutral and the value real-valued (grid mode stores an
-  /// integer-valued double), so a later real-r mode loads and saves with no
-  /// state-format change. RESTORE CONTRACT: restoreShape MUST run before
-  /// restoreLatents, which rebuilds the working response from omega AND r.
-  virtual bool carriesShape() const { return false; }
+  /// a scalar shape r. drawsShape says r is drawn rather than held fixed, and
+  /// gates the state's by-name "shape" block (the residualDf scalar analog).
+  /// The name is parameterization-neutral and the value real-valued (grid mode
+  /// stores an integer-valued double), so a later real-r mode loads and saves
+  /// with no state-format change. RESTORE CONTRACT: restoreShape MUST run
+  /// before restoreLatents, which rebuilds the working response from omega
+  /// AND r.
   virtual bool drawsShape() const { return false; }
   virtual double shape() const { return 0.0; }
   virtual void restoreShape(double /*r*/) {}
@@ -6216,16 +6202,13 @@ public:
 
   WeightsReading weightsReading() const { return reading_; }
 
-  bool supportsActiveRows() const override { return true; }
-
   /// a_i multiplies the case weight, so a masked gaussian is exactly
   /// setWeights(w * a) - including the sigma posterior's degrees of freedom,
   /// which installWeights RECOUNTS off the composite rather than leaving at
   /// the unmasked total, under either reading.
-  bool setActiveRows(const double* active) override {
-    if (active == nullptr && activeRows_.empty()) return true;
+  void setActiveRows(const double* active) override {
+    if (active == nullptr && activeRows_.empty()) return;
     installMask(active);
-    return true;
   }
 
   void setSigmaPrior(double sigmaEstimate, double degreesOfFreedom,
@@ -6740,11 +6723,8 @@ public:
     rebuildWorking();
   }
 
-  bool supportsActiveRows() const override { return true; }
-
-  bool setActiveRows(const double* active) override {
+  void setActiveRows(const double* active) override {
     membership_.setMask(active);
-    return true;
   }
 
   /// The 0/1 weights compose with the mask in force; z keeps its value, so a
@@ -6801,11 +6781,6 @@ public:
     rebuildWorking();
     return true;
   }
-
-  double initialSigma() const override { return 1.0; }
-  double fitScale() const override { return 1.0; }
-  double fitShift() const override { return 0.0; }
-  double sigmaScale() const override { return 1.0; }
 
   /// log dbinom(y_i, 1, Phi(eta_i)) with eta the latent location f(x) + offset,
   /// via the stable log lower/upper normal tail: log Phi(eta) for a success,
@@ -6903,15 +6878,12 @@ public:
     rebuildWorking();
   }
 
-  bool supportsActiveRows() const override { return true; }
-
   /// Both cutpoint sums restrict to the active rows, so the proposal scale -
   /// a function of the category counts - is recomputed here; the target
   /// (ordinalThresholdLogAcceptance) reads the mask directly.
-  bool setActiveRows(const double* active) override {
+  void setActiveRows(const double* active) override {
     membership_.setMask(active);
     computeScales();
-    return true;
   }
 
   /// The 0/1 weights compose with the mask in force, and the proposal scale
@@ -6964,18 +6936,12 @@ public:
     rebuildWorking();
   }
 
-  double initialSigma() const override { return 1.0; }
-  double fitScale() const override { return 1.0; }
-  double fitShift() const override { return 0.0; }
-  double sigmaScale() const override { return 1.0; }
-
   /// The K - 1 finite thresholds gamma_1..gamma_{K-1} (gamma_1 pinned at 0),
   /// the by-name "thresholds" state block: getState reads numOrdinalThresholds()
   /// values from ordinalThresholds(), stateIsValid refuses a state of the wrong
   /// length, and setState restoreOrdinalThresholds() reinstalls them. The
   /// one-based category index rides the existing latents block. Also read by
   /// the component tests.
-  bool carriesOrdinalThresholds() const override { return true; }
   const double* ordinalThresholds() const override { return gamma_.data(); }
   std::size_t numOrdinalThresholds() const override { return gamma_.size(); }
   void restoreOrdinalThresholds(const double* gamma) override {
@@ -7240,7 +7206,6 @@ public:
       return weights_ != nullptr ? weights_[i] * trials_[i] : trials_[i];
     return weights_ != nullptr ? weights_[i] : 1.0;
   }
-  bool workingWeightsVaryPerSweep() const override { return true; }
   const double* offset() const override { return offset_; }
 
   /// An inactive row's PG draw is SKIPPED, not drawn and discarded: the
@@ -7278,15 +7243,12 @@ public:
     recompose();
   }
 
-  bool supportsActiveRows() const override { return true; }
-
   /// The mask composes with the counts: a row is in when the mask keeps it
   /// and its count is positive, so a row of count 0, like a binomial row of
   /// zero trials, stays out whatever the mask and consumes no variate.
-  bool setActiveRows(const double* active) override {
+  void setActiveRows(const double* active) override {
     copyOrClear(activeRows_, active, numObservations_);
     composeRowsIn();
-    return true;
   }
 
   double drawSigma(ext_rng*, const double*, double sigma) override {
@@ -7387,11 +7349,6 @@ public:
     rebuildWorking();
     recompose();
   }
-
-  double initialSigma() const override { return 1.0; }
-  double fitScale() const override { return 1.0; }
-  double fitShift() const override { return 0.0; }
-  double sigmaScale() const override { return 1.0; }
 
   /// w_i log dbinom(y_i, 1, plogis(eta_i)) with eta the log-odds f(x) + offset
   /// and w_i the row's weight (1 unweighted): -log(1 + exp(-eta)) for a
@@ -7594,18 +7551,13 @@ public:
     return sigma;
   }
 
-  /// The active-row channel, advertised here and IMPLEMENTED IN THE COMBINER:
-  /// this family holds no precisions of its own (workingWeights() is null and
-  /// the coupling discards the chain's), so the mask has nothing to compose
-  /// into here and lands on the K interleaved Polya-Gamma precisions
-  /// MultinomialForestCombiner owns. Chain::setActiveRows forwards it there
-  /// after this returns, and a MultinomialResponse is constructed only
-  /// alongside that coupling, so the capability the probe reads off the
-  /// response is the one the coupling honors. Accepting here rather than
-  /// widening the probe keeps SamplerShape::supportsActiveRows derived from the
-  /// single predicate the setter refuses on.
-  bool supportsActiveRows() const override { return true; }
-  bool setActiveRows(const double*) override { return true; }
+  /// The active-row mask is held IN THE COMBINER: this family has no
+  /// precisions of its own (workingWeights() is null and the coupling discards
+  /// the chain's), so the mask has nothing to compose into here and lands on
+  /// the K interleaved Polya-Gamma precisions MultinomialForestCombiner owns.
+  /// Chain::setActiveRows forwards it there after this returns, and a
+  /// MultinomialResponse is constructed only alongside that coupling.
+  void setActiveRows(const double*) override {}
 
   // The multinomial response is the borrowed n x K count matrix on the spec,
   // which a flat double* cannot express; the softmax is invariant to a common
@@ -7623,11 +7575,6 @@ public:
     working_.assign(numObservations, 0.0);
     resetRowMarks(numObservations);
   }
-
-  double initialSigma() const override { return 1.0; }
-  double fitScale() const override { return 1.0; }
-  double fitShift() const override { return 0.0; }
-  double sigmaScale() const override { return 1.0; }
 
 private:
   std::size_t numObservations_;
@@ -7737,16 +7684,14 @@ public:
     variance_ = variance;
   }
 
-  bool supportsActiveRows() const override { return true; }
-
   /// The mask goes into the contained Gaussian's weights, so the node
   /// statistics and the sigma posterior's degrees of freedom inherit it through
   /// the same recount a masked gaussian gets; the response transform is held
   /// where it was, as it is under a change of weights, and a later
   /// re-derivation reads the rows the mask keeps.
-  bool setActiveRows(const double* active) override {
+  void setActiveRows(const double* active) override {
     copyOrClear(activeRows_, active, numObservations_);
-    return gaussian_->setActiveRows(active);
+    gaussian_->setActiveRows(active);
   }
 
   double drawSigma(ext_rng* rng, const double* totalFits,
@@ -8061,12 +8006,12 @@ private:
 /// composite precision c_i = w_i lambda_i through setWeights,
 /// and both its node statistics and its conjugate sigma draw are exact under
 /// the mixture with no GaussianResponse edit. refreshLatents redraws lambda
-/// each sweep (workingWeightsVaryPerSweep() true, as logistic's omega does) and
-/// in grid mode draws nu afterward; fixed mode holds nu. Only
-/// computeLogLikelihood overrides, to the marginal t density; latents() exposes
-/// lambda for the state block. A zero user weight gives c_i = 0, dropping the
-/// row from the sigma df and the nu statistics. sigma is the CONDITIONAL scale
-/// (marginal variance sigma^2 nu/(nu - 2)).
+/// each sweep, as logistic redraws its omega, and in grid mode draws nu
+/// afterward; fixed mode holds nu. Only computeLogLikelihood overrides, to the
+/// marginal t density; latents() exposes lambda for the state block. A zero
+/// user weight gives c_i = 0, dropping the row from the sigma df and the nu
+/// statistics. sigma is the CONDITIONAL scale (marginal variance
+/// sigma^2 nu/(nu - 2)).
 ///
 /// Under frequency weights a row of weight w_i is w_i copies whose mixing
 /// precisions the Gaussian part reads only through their sum, so the latent
@@ -8128,7 +8073,6 @@ public:
     if (!activeRows_.empty() && activeRows_[i] == 0.0) return 0.0;
     return userWeights_ != nullptr ? userWeights_[i] : 1.0;
   }
-  bool workingWeightsVaryPerSweep() const override { return true; }
   const double* offset() const override { return gaussian_->offset(); }
 
   /// Draw each lambda_i from its conjugate Gamma((nu + 1)/2, scale) with
@@ -8248,17 +8192,14 @@ public:
     recompose();
   }
 
-  bool supportsActiveRows() const override { return true; }
-
   /// The mask joins the mixture composite, c_i = w_i lambda_i a_i, so the
   /// contained Gaussian inherits it through the pointer it is already handed -
   /// node statistics, sigma df and all. The lambda draw itself continues at
   /// every row; refreshLatents states why.
-  bool setActiveRows(const double* active) override {
+  void setActiveRows(const double* active) override {
     copyOrClear(activeRows_, active, numObservations_);
     markInformative();
     recompose();
-    return true;
   }
 
   void setSigmaPrior(double sigmaEstimate, double degreesOfFreedom,
@@ -8279,7 +8220,6 @@ public:
   /// The current residual df and whether it is sampled; restoreResidualDf
   /// reinstalls a stored nu, a grid value. The state block serializes nu only
   /// where it is drawn.
-  bool carriesResidualDf() const override { return true; }
   bool drawsResidualDf() const override { return estimateNu_; }
   double residualDf() const override { return nu_; }
   void restoreResidualDf(double nu) override { nu_ = nu; }
@@ -8631,7 +8571,6 @@ public:
     if (!isActive(i)) return 0.0;
     return weights_ != nullptr ? weights_[i] : 1.0;
   }
-  bool workingWeightsVaryPerSweep() const override { return true; }
   const double* offset() const override { return offset_; }
 
   /// Per sweep, as a two-block Gibbs step: (1) r from its grid full
@@ -8680,16 +8619,13 @@ public:
     }
   }
 
-  bool supportsActiveRows() const override { return true; }
-
   /// Beyond the logistic composition, the shape block is the subsample's:
   /// the count kernel is REBUILT over the active rows here, which is the
   /// channel's one per-install cost. The shift c is held where it was.
-  bool setActiveRows(const double* active) override {
+  void setActiveRows(const double* active) override {
     copyOrClear(activeRows_, active, numObservations_);
     composeRowsIn();
     rPrior_.computeKernel(y_, numObservations_, rowsInPointer(), weights_);
-    return true;
   }
 
   /// New counts: the rows they leave out recomposed, the count kernel rebuilt
@@ -8802,16 +8738,12 @@ public:
     rebuildWorking();
   }
 
-  double initialSigma() const override { return 1.0; }
-  double fitScale() const override { return 1.0; }
   double fitShift() const override { return shift_; }
-  double sigmaScale() const override { return 1.0; }
 
   /// The shape r for the by-name "shape" state block: getState reads
   /// shape() where r is drawn, stateIsValid refuses a non-finite or
   /// non-positive r there, and setState restoreShape()s it BEFORE
   /// restoreLatents (the restore contract above).
-  bool carriesShape() const override { return true; }
   bool drawsShape() const override { return estimateR_; }
   double shape() const override { return r_; }
   void restoreShape(double shape) override {

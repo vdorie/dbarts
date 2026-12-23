@@ -98,14 +98,11 @@ the mask is length-n and n may change.
 
 One validating and normalizing scan owns the channel, in the engine rather than
 in any host, so every surface inherits it
-([`Chain::setActiveRows`](../../src/bartcore/chain.hpp)). It refuses when the family
-implements no mask, scans for an element that is neither 0 nor 1, and
-normalizes an all-ones mask to a null pointer before any family sees it. The
-values are copied; nothing downstream retains the caller's array. That first
-refusal is family-generic and no shipped family reaches it, multinomial
-included; it can only be raised by a family added later that does not override
-the base
-(["active-row masking is not implemented for this response family"](../../src/R_interface_bartcore.cpp)).
+([`Chain::setActiveRows`](../../src/bartcore/chain.hpp)). It refuses an element that is
+neither 0 nor 1, and normalizes an all-ones mask to a null pointer before any
+family sees it. The values are copied; nothing downstream retains the caller's
+array. No family can be without the channel: the function each implements is
+pure, so one added later without it does not build.
 
 Below that scan each family composes `a` into *its own* precision vector,
 rather than the chain holding a separate mask every kernel would consult
@@ -197,7 +194,7 @@ Amended 2026-10-11: a mask installed afterwards leaves them as creation set them
 
 Multinomial's mask is global, and lands on the softmax coupling rather than the
 response, which holds no precisions of its own
-([`MultinomialResponse::supportsActiveRows`](../../src/bartcore/model.hpp),
+([`MultinomialResponse::setActiveRows`](../../src/bartcore/model.hpp),
 [`MultinomialForestCombiner::setActiveRows`](../../src/bartcore/combiner.hpp)). An
 inactive row's K interleaved Polya-Gamma draws are skipped
 ([`drawForestGlue`](../../src/bartcore/combiner.hpp)) and its composed precision is
@@ -256,13 +253,8 @@ Three, all reaching the same scan. The reference-class method
 message, and is where a probit or ordinal 0/1 case-weight vector lands, whichever
 entry point it arrived at. The bridge entry
 [`bartcore_setActiveRows`](../../src/R_interface_bartcore.cpp) and the flat C entry
-retired: [`dbarts_sampler_setActiveRows`](../../src/C_interface.cpp) each probe
-[`SamplerShape::supportsActiveRows`](../../src/bartcore/facade.hpp) and never the
-family, since a Student-t sampler reports as gaussian and does accept a mask.
-That probe is read off the family, chain by chain, from the same predicate the
-setter refuses on
-([`Chain::supportsActiveRows`](../../src/bartcore/chain.hpp)), so the advertised
-capability and the refusal cannot disagree, and
+retired: [`dbarts_sampler_setActiveRows`](../../src/C_interface.cpp) ask nothing of the
+family, since every response takes a mask; the values are the one ground to refuse, and
 [`Sampler::setActiveRows`](../../src/bartcore/sampler.hpp) fans out to every chain
 under a refusal they all share, so an install cannot land half applied.
 

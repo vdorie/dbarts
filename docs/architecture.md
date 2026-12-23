@@ -271,9 +271,8 @@ Two per-observation channels ride alongside, only one of them per-forest.
 `Chain::setForestWeights` installs a precision factor composed into forest f's
 leaf conditionals alone (`composeForestWeights`), admitted only by a combiner
 whose `supportsForestWeights` is true. `Chain::setActiveRows` is global: a 0/1
-mask saying which rows are in the data set this sweep, admitted by the
-response family (`supportsActiveRows`) rather than by the combiner. An
-all-ones mask installs nothing and any element other than 0 or 1 is refused.
+mask saying which rows are in the data set this sweep, which every response
+takes. An all-ones mask installs nothing and any element other than 0 or 1 is refused.
 The mask is also where probit and ordinal fits put 0/1 case weights, since
 neither family has a weight channel (`enforceWeightPolicy`,
 docs/design/active-rows-mask.md).

@@ -4756,11 +4756,11 @@ static SEXP rederiveAfterInstall(BartcoreHolder& holder, const char* caller,
 // A per-observation 0/1 mask saying which rows are in the data set this sweep:
 // an inactive row leaves every sufficient statistic, every family-level
 // parameter update and its own latent draw, while keeping its leaf occupancy
-// and its fitted value (bartcore/chain.hpp states the semantics). The
-// capability probe comes FIRST and never switches on the family - Student-t
-// reports as gaussian - then the length; the exact-{0,1} scan and the all-ones
-// normalization are the engine's, so every surface inherits them. NULL clears.
-// The values are copied into the sampler, so nothing is retained here.
+// and its fitted value (bartcore/chain.hpp states the semantics). Every kind of
+// response takes one, a multinomial's covering all its categories at once. The
+// exact-{0,1} scan and the all-ones normalization are the engine's, so every
+// surface inherits them. NULL clears. The values are copied into the sampler,
+// so nothing is retained here.
 // updateScale re-derives the response transform, and updateStandardization
 // the leaf covariate standardization, over the rows the mask leaves in, after
 // the install; every refusal comes before it. tooFewUnitsExpr, TRUE or NULL,
@@ -4776,14 +4776,6 @@ SEXP bartcore_setActiveRows(SEXP ptrExpr, SEXP activeExpr,
   bool updateStandardization = Rf_asLogical(updateStandardizationExpr) == TRUE;
   bool tooFewUnits =
     !Rf_isNull(tooFewUnitsExpr) && Rf_asLogical(tooFewUnitsExpr) == TRUE;
-  // Every shipped family implements the channel, multinomial included (there
-  // the mask is GLOBAL: it lands on the softmax coupling's K interleaved
-  // precisions, since the response holds none of its own). The probe stays as
-  // the contract's first step - a family that does not override the base
-  // refusal is refused here rather than silently ignored, which is the
-  // r-c-division defect this channel's shape exists to avoid.
-  if (!shape.supportsActiveRows)
-    Rf_error("active-row masking is not implemented for this response family");
   refuseRowsRederivation(*holder.sampler, "$setActiveRows",
                          ResponseConduit::activeRows, updateScale,
                          updateStandardization);
@@ -4796,8 +4788,8 @@ SEXP bartcore_setActiveRows(SEXP ptrExpr, SEXP activeExpr,
   if (!Rf_isReal(activeExpr) ||
       static_cast<size_t>(Rf_xlength(activeExpr)) != n)
     Rf_error("active row length must match the number of observations");
-  // the value refusal, stated once for both surfaces; with the capability
-  // and the re-derivation probed above, no other reason to refuse remains
+  // the value refusal, stated once for both surfaces; with the re-derivation
+  // probed above, no other reason to refuse remains
   refuseNonBinaryMask(REAL(activeExpr), n);
   holder.sampler->setActiveRows(REAL(activeExpr));
   return rederiveAfterInstall(holder, "$setActiveRows", updateScale,

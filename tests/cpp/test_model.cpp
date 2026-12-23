@@ -9823,10 +9823,8 @@ static void testActiveRowsProbitKernel(ext_rng*) {
   ProbitResponse masked(y.data(), nullptr, n);
   ProbitResponse perturbed(yPerturbed.data(), nullptr, n);
   ProbitResponse compact(yCompact.data(), nullptr, yCompact.size());
-  check(masked.supportsActiveRows() &&
-          masked.setActiveRows(active.data()) &&
-          perturbed.setActiveRows(active.data()),
-        "probit accepts an active-row mask");
+  masked.setActiveRows(active.data());
+  perturbed.setActiveRows(active.data());
   check(masked.workingWeights() != nullptr &&
           masked.workingWeights()[0] == 0.0 &&
           masked.workingWeights()[1] == 1.0,
@@ -9894,9 +9892,7 @@ static void testActiveRowsOrdinalKernels(ext_rng*) {
 
   OrdinalResponse masked(y.data(), nullptr, n, K);
   OrdinalResponse compact(yCompact.data(), nullptr, yCompact.size(), K);
-  check(masked.supportsActiveRows() &&
-          masked.setActiveRows(active.data()),
-        "ordinal accepts an active-row mask");
+  masked.setActiveRows(active.data());
   check(masked.numOrdinalThresholds() == K - 1,
         "an emptied boundary category leaves K and its cutpoints standing");
 
@@ -9976,9 +9972,7 @@ static void testActiveRowsGaussianDf(ext_rng*) {
   check(TestPeer::sigmaDegreesOfFreedom(resp) != sigmaDf +
           static_cast<double>(numPositive),
         "the unmasked df differs from the masked one, so the pin can fail");
-  check(resp.supportsActiveRows() &&
-          resp.setActiveRows(active.data()),
-        "gaussian accepts an active-row mask");
+  resp.setActiveRows(active.data());
   check(TestPeer::sigmaDegreesOfFreedom(resp) ==
           sigmaDf + static_cast<double>(numPositive),
         "a masked gaussian draws sigma at the COMPOSED positive-weight df");
@@ -9999,10 +9993,10 @@ static void testActiveRowsGaussianDf(ext_rng*) {
 
   // both degenerate clears restore the borrowed pointer itself, which is what
   // keeps the fused node-average path reachable afterwards
-  check(resp.setActiveRows(nullptr) && resp.workingWeights() == premask,
+  resp.setActiveRows(nullptr);
+  check(resp.workingWeights() == premask,
         "clearing the mask restores the pre-mask weight pointer by identity");
-  check(resp.setActiveRows(active.data()),
-        "the mask reinstalls");
+  resp.setActiveRows(active.data());
   resp.setWeights(ones.data());
   check(resp.workingWeights()[0] == 0.0 && resp.workingWeights()[1] == 1.0 &&
           TestPeer::sigmaDegreesOfFreedom(resp) ==
@@ -10255,8 +10249,8 @@ static void testScaleRowsRange() {
 
     GaussianResponse masked(y.data(), offset.data(), nullptr, n, 1.0, sigmaDf,
                             rawScale);
-    check(masked.setActiveRows(mask.data()) &&
-            transformIs(masked, y, offset.data(), everyRow),
+    masked.setActiveRows(mask.data());
+    check(transformIs(masked, y, offset.data(), everyRow),
           "a mask installed after creation moves no transform");
     masked.setResponse(y2.data(), true, &sigma);
     check(transformIs(masked, y2, offset.data(),
@@ -10286,9 +10280,9 @@ static void testScaleRowsRange() {
     std::vector<double> fits(n, 0.0);
     ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
     ext_rng_setSeed(rng, 20261012u);
-    check(student.setActiveRows(mask.data()) &&
-            transformIs(student, y, offset.data(),
-                        rangeOver(y, offset.data(), &in2)),
+    student.setActiveRows(mask.data());
+    check(transformIs(student, y, offset.data(),
+                      rangeOver(y, offset.data(), &in2)),
           "a Student-t mask moves no transform");
     student.refreshLatents(rng, fits.data(), 0.4);
     student.setOffset(offset2.data(), true, &sigma);
@@ -10332,7 +10326,9 @@ static void testScaleRowsRange() {
                made.initialSigma() == atZero.initialSigma() &&
                sigmaDraw(made) == sigmaDraw(atZero);
       };
-      check(same() && made.setActiveRows(mask.data()) && same(), what);
+      check(same(), what);
+      made.setActiveRows(mask.data());
+      check(same(), what);
     };
     for (WeightsReading reading :
          {WeightsReading::precision, WeightsReading::frequency}) {
@@ -10506,8 +10502,7 @@ static void testScaleRowsRange() {
                     rawScale);
     check(transformIs(aft, y, nullptr, rangeOver(y, nullptr, nullptr)),
           "aft at creation reads every row");
-    check(aft.setActiveRows(mask.data()),
-          "aft accepts the mask");
+    aft.setActiveRows(mask.data());
     // censored rows 1 and 9 are kept; move their latents far above every time
     drawn[1] = 500.0;
     drawn[9] = 600.0;
@@ -10733,9 +10728,7 @@ static void testActiveRowsStudentComposite(ext_rng*) {
                    rawScale, -1.0);  // estimate nu on the grid
   TResponse ref(y.data(), nullptr, composed.data(), n, 1.0, sigmaDf, rawScale,
                 -1.0);
-  check(masked.supportsActiveRows() &&
-          masked.setActiveRows(active.data()),
-        "student-t accepts an active-row mask");
+  masked.setActiveRows(active.data());
 
   ext_rng* rngMasked = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
   ext_rng* rngRef = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
@@ -10805,10 +10798,8 @@ static void testActiveRowsLogisticKernel(ext_rng*) {
   LogisticResponse perturbed(yPerturbed.data(), nullptr, counts.data(), n);
   LogisticResponse compact(yCompact.data(), nullptr, countsCompact.data(),
                            yCompact.size());
-  check(masked.supportsActiveRows() &&
-          masked.setActiveRows(active.data()) &&
-          perturbed.setActiveRows(active.data()),
-        "logistic accepts an active-row mask");
+  masked.setActiveRows(active.data());
+  perturbed.setActiveRows(active.data());
 
   ext_rng* rngMasked = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
   ext_rng* rngCompact = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
@@ -10891,9 +10882,7 @@ static void testActiveRowsNBKernels(ext_rng*) {
   NBResponse masked(y.data(), nullptr, n, -1.0);  // grid mode
   NBResponse full(y.data(), nullptr, n, -1.0);
   NBResponse compact(yCompact.data(), nullptr, yCompact.size(), -1.0);
-  check(masked.supportsActiveRows() &&
-          masked.setActiveRows(active.data()),
-        "nbinom accepts an active-row mask");
+  masked.setActiveRows(active.data());
 
   bool kernelExact = true, kernelMoved = false;
   for (std::size_t k = 0; k < NBShapePrior::gridSize; ++k) {
@@ -10997,9 +10986,7 @@ static void testActiveRowsAFTCensored(ext_rng*) {
   check(minMasked == minCompact && maxMasked == maxCompact,
         "both aft arms carry the same response transform, so the redraw "
         "comparison is well posed");
-  check(masked.supportsActiveRows() &&
-          masked.setActiveRows(active.data()),
-        "aft accepts an active-row mask");
+  masked.setActiveRows(active.data());
   check(TestPeer::sigmaDegreesOfFreedom(masked) ==
           sigmaDf + static_cast<double>(numActive),
         "a masked aft inherits the composed sigma df through its gaussian");
@@ -11324,7 +11311,6 @@ static void testNBSweepOrderAndRestore(ext_rng*) {
     totalFits[i] = 0.2 * static_cast<double>(i) - 0.7;
 
   NBResponse resp(y.data(), offset.data(), n, -1.0);  // grid mode
-  check(resp.carriesShape(), "nb grid mode carries shape");
   const double c = resp.fitShift();
   auto anchor = [&](std::size_t i, double r) {
     return offset[i] + c - std::log(r);
@@ -11574,8 +11560,9 @@ static void testNBShiftRowsIn() {
         "nb c at creation is that of the rows the mask keeps");
 
   // held across the mask, then re-derived over the rows it keeps
-  check(plain.setActiveRows(mask.data()) && exposed.setActiveRows(mask.data()) &&
-          plain.fitShift() == std::log(total / static_cast<double>(n)) &&
+  plain.setActiveRows(mask.data());
+  exposed.setActiveRows(mask.data());
+  check(plain.fitShift() == std::log(total / static_cast<double>(n)) &&
           exposed.fitShift() == std::log(total / exposure),
         "nb c is held across setActiveRows");
   check(!plain.lacksDistinctRowsIn(IncomingVector::offset, nullptr) &&
@@ -13145,7 +13132,7 @@ static void testSettersKeepLatents() {
                    const std::vector<double>* w2) {
     char what[160];
     model.refreshLatents(rng, fits.data(), sigma);
-    check(model.setActiveRows(first.data()), family);
+    model.setActiveRows(first.data());
     model.refreshLatents(rng, fits.data(), sigma);
     std::vector<double> held = copy(model);
     model.setActiveRows(nullptr);
@@ -13336,8 +13323,7 @@ static void testLogisticSettersRebuildWorking() {
   ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
   ext_rng_setSeed(rng, 20260824u);
   LogisticResponse response(y.data(), offset.data(), counts.data(), n);
-  check(response.setActiveRows(active.data()),
-        "the logistic family takes an active-row mask");
+  response.setActiveRows(active.data());
   response.refreshLatents(rng, fits.data(), 1.0);
 
   const double* omega = response.latents();

@@ -155,8 +155,7 @@ void checkAugmentation(const ResponseFacts& facts, ResponseModel& response,
            (copyOf(response.latents()) != latentsBefore) == holdsLatents,
          "latents are held and drawn exactly where the row names some");
   expect((copyOf(response.workingWeights()) != weightsBefore) ==
-           latentsArePrecisions &&
-           response.workingWeightsVaryPerSweep() == latentsArePrecisions,
+           latentsArePrecisions,
          "the draw moves the working weights exactly where the latents are "
          "precisions");
   expect((response.polyaGammaRows() != nullptr) ==
@@ -176,15 +175,11 @@ void checkOptionalParts(const ResponseFacts& facts, ResponseModel& response,
   expect(scaled == facts.rescalesLatents &&
            (copyOf(response.latents()) != latentsBefore) == scaled,
          "the latents are rescaled exactly where the row says");
-  expect(response.carriesResidualDf() == facts.carriesResidualDf &&
-           (response.residualDf() > 0.0) == facts.carriesResidualDf,
+  expect((response.residualDf() > 0.0) == facts.carriesResidualDf,
          "a residual df is carried exactly where the row says");
-  expect(response.carriesShape() == facts.carriesShape &&
-           (response.shape() > 0.0) == facts.carriesShape,
+  expect((response.shape() > 0.0) == facts.carriesShape,
          "a shape is carried exactly where the row says");
-  expect(response.carriesOrdinalThresholds() ==
-             facts.carriesOrdinalThresholds &&
-           (response.numOrdinalThresholds() > 0) ==
+  expect((response.numOrdinalThresholds() > 0) ==
              facts.carriesOrdinalThresholds &&
            (response.ordinalThresholds() != nullptr) ==
              facts.carriesOrdinalThresholds,

@@ -279,7 +279,7 @@ The four shipped location leaves and the scale leaf:
 The response family as a runtime interface, and the working-response-and-precision
 backbone of section 2:
 [`ResponseModel`, `ResponseFamily`, `workingResponse`, `workingWeights`, `refreshLatents`](../../src/bartcore/model.hpp).
-The three global blocks of section 4 and their per-family accessors:
+The three global blocks of section 4, facts of a kind of response:
 [`carriesOrdinalThresholds`, `carriesShape`, `carriesResidualDf`](../../src/bartcore/model.hpp).
 
 The forest as the composable unit, and the coupling object that answers per-forest

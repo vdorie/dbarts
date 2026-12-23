@@ -94,10 +94,9 @@ family a t sampler genuinely reports - where it is indistinguishable from a
 plain gaussian response, which draws no augmentation variable at all.
 `AugmentationDistribution` (`src/R_interface_bartcore_common.hpp`) is a separate enum,
 total over probit, logistic, ordinal, aft, nbinom and studentT, and is the
-only thing either surface dispatches on. The family survives on that path at
-exactly one point, `supportFamily`, which states the response support a
-distribution constrains: studentT answers gaussian there because a t response
-is unconstrained, not because the two share a distribution. Each surface maps
+only thing either surface dispatches on. The kind of response (`ResponseKind`)
+enters that path at exactly one point, `responseKindOf`, for the support a
+distribution holds its response to. Each surface maps
 into the enum at its own boundary - a family name for the R helpers, whose
 argument is a name, and `DBARTS_FAMILY_STUDENT` for the flat entries, the
 family list being that surface's vocabulary for its create AND augmentation

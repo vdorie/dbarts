@@ -248,8 +248,8 @@ posteriorPrecision = sumWeights / residualVariance,
 [`ConstantGaussianLeaf::logIntegratedLikelihood`](../../src/bartcore/model.hpp), [`ConstantGaussianLeaf::drawFromPosterior`](../../src/bartcore/model.hpp)). The weight
 channel is already per-sweep and already refreshed when it varies
 (workingWeights + workingWeightsVaryPerSweep,
-[`ResponseModel::workingWeights`](../../src/bartcore/model.hpp), [`ResponseModel::workingWeightsVaryPerSweep`](../../src/bartcore/model.hpp); the logistic
-omega precedent, [`LogisticResponse::workingWeights`](../../src/bartcore/model.hpp), [`LogisticResponse::workingWeightsVaryPerSweep`](../../src/bartcore/model.hpp)). It does add TWO n-length per-sweep scratch
+[`ResponseModel::workingWeights`](../../src/bartcore/model.hpp), [`Chain::workingWeightsVaryPerSweep`](../../src/bartcore/chain.hpp); the logistic
+omega precedent, [`LogisticResponse::workingWeights`](../../src/bartcore/model.hpp)). It does add TWO n-length per-sweep scratch
 vectors (not "no new array", an earlier overstatement): the divided mean weights
 w_i^mean, and the variance forest's own per-tree divisor w_i / s^2_{-j}(x_i) - the
 BCF forestWeights/combined precedent

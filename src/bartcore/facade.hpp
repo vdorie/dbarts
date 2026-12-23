@@ -56,18 +56,9 @@ struct SamplerShape {
   /// "thresholds" channel, present only when nonzero; internal, invisible to
   /// dbarts.h.
   std::size_t numOrdinalThresholds;
-  /// Whether the response family carries a shape r (nbinom alone). The run
-  /// bridge reads it to decide whether the shape channel exists and the
-  /// mid-sweep read to decide whether it answers at all; internal, invisible to
-  /// dbarts.h.
-  bool carriesShape;
-  /// Whether that shape is drawn on its grid rather than fixed, so that the
-  /// grid's largest point bounds it; internal, invisible to dbarts.h.
+  /// Whether an nbinom shape is drawn on its grid rather than fixed, so that
+  /// the grid's largest point bounds it; internal, invisible to dbarts.h.
   bool drawsShape;
-  /// Whether the response family carries a residual df nu (a Student-t error
-  /// distribution). The run bridge reads it to decide whether the per-draw df
-  /// channel exists; internal, invisible to dbarts.h.
-  bool carriesResidualDf;
   /// Saved samples the tree store holds, 0 when keepTrees is off.
   std::size_t savedTreeCapacity;
   /// Recorded draws the store retains, capped at savedTreeCapacity and 0
@@ -75,7 +66,6 @@ struct SamplerShape {
   /// the range its draw indices are checked against; internal, though
   /// dbarts_sampler_numSavedSamples reports it.
   std::size_t numSavedDraws;
-  ResponseFamily family;
   /// Which kind of response; facts() holds what is fixed for it.
   ResponseKind responseKind;
   const ResponseFacts& facts() const { return responseFacts(responseKind); }
@@ -107,26 +97,16 @@ struct SamplerShape {
   /// Chain::setForestWeights refuses on, so the bridge's capability probe and
   /// the engine's refusal cannot disagree. Internal, invisible to dbarts.h.
   bool supportsForestWeights;
-  /// Whether the response family accepts a per-observation 0/1 active-row
-  /// mask. Derived from the same predicate Chain::setActiveRows refuses on,
-  /// so the bridge's capability probe and the engine's refusal cannot
-  /// disagree. A probe rather than a family test on purpose: family reports
-  /// gaussian for a Student-t sampler, which does accept one.
-  bool supportsActiveRows;
   /// Whether the forest coupling owns a count-matrix response that setCounts
   /// can replace (the multinomial softmax alone today). The category count K
   /// rides numReportedLocations, which already is K for that coupling and 1 for
   /// every additive model, so the bridge reads the pair rather than a second
-  /// name for the same number. dbarts_sampler_family reads it to report
-  /// DBARTS_FAMILY_MULTINOMIAL.
+  /// name for the same number.
   bool supportsCountsMutation;
   /// Whether the response is a binomial one, successes out of per-row trials
   /// (logistic built with SamplerOptions::trials), which setBinomialCounts
   /// replaces. Internal, invisible to dbarts.h.
   bool holdsTrials;
-  /// Whether the response holds Polya-Gamma latents (logistic and nbinom),
-  /// which the latent step counts report on. Internal, invisible to dbarts.h.
-  bool holdsPolyaGammaLatents;
   /// Whether the recorded test-fit channel carries a defined value: false only
   /// for BCF (no test treatment vector to blend off-sample). The bridge's
   /// test-surface refusal gates on it, so multinomial and single-forest
@@ -486,7 +466,7 @@ public:
   /// Chain chainNum's shape r in force - the same scalar the recorded
   /// shape channel stores once per kept draw, read mid-sweep and without
   /// serializing state. 0 off a family carrying one, so a caller gates on
-  /// SamplerShape::carriesShape rather than on the value.
+  /// ResponseFacts::carriesShape rather than on the value.
   virtual double shapeParameter(std::size_t chainNum) const = 0;
   /// The per-forest amplitude basis: installs forest
   /// forestIndex's n x numColumns ROW-major basis, COPIED, in every chain;
@@ -538,8 +518,8 @@ public:
   virtual bool setForestCoefficientPrior(std::size_t forestIndex, bool held,
                                          double df, double sd) = 0;
   /// Installs (or clears, at a null pointer) a per-observation 0/1 active-row
-  /// mask in every chain; false, installing nothing, when the family
-  /// implements none or an element is not exactly 0 or 1. The values are
+  /// mask in every chain; false, installing nothing, when an element is not
+  /// exactly 0 or 1. The values are
   /// COPIED - the entry retains no pointer. Chain::setActiveRows states the
   /// semantics, including the all-ones normalization.
   virtual bool setActiveRows(const double* active) = 0;
@@ -629,12 +609,9 @@ public:
     s.numVariableCountForests = impl_.numVariableCountForests();
     s.numAmplitudes = impl_.totalAmplitudes();
     s.numOrdinalThresholds = impl_.numOrdinalThresholds();
-    s.carriesShape = impl_.carriesShape();
     s.drawsShape = impl_.drawsShape();
-    s.carriesResidualDf = impl_.carriesResidualDf();
     s.savedTreeCapacity = impl_.savedTreeCapacity();
     s.numSavedDraws = impl_.filledSavedDraws();
-    s.family = impl_.family();
     s.responseKind = impl_.responseKind();
     s.leafModel = Sampler<L, ResidT>::leafModel();
     s.monotoneDirections = impl_.monotoneDirections();
@@ -645,10 +622,8 @@ public:
     s.usesDart = impl_.usesDart();
     s.supportsResponseMutation = impl_.supportsResponseMutation();
     s.supportsForestWeights = impl_.supportsForestWeights();
-    s.supportsActiveRows = impl_.supportsActiveRows();
     s.supportsCountsMutation = impl_.supportsCountsMutation();
     s.holdsTrials = impl_.holdsTrials();
-    s.holdsPolyaGammaLatents = impl_.holdsPolyaGammaLatents();
     s.testFitsAreDefined = impl_.testFitsAreDefined();
     s.forestReportingIsDefined = impl_.forestReportingIsDefined();
     return s;

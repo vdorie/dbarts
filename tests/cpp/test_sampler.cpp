@@ -2252,12 +2252,12 @@ static void testLatentsDrawnFirst() {
       const ResponseModel& ra = TestPeer::response(a->chain(0));
       const ResponseModel& rb = TestPeer::response(b->chain(0));
       bool same = std::equal(ra.latents(), ra.latents() + n, rb.latents());
-      if (ra.carriesOrdinalThresholds())
+      if (ra.numOrdinalThresholds() > 0)
         same = same && std::equal(ra.ordinalThresholds(),
                                   ra.ordinalThresholds() +
                                     ra.numOrdinalThresholds(),
                                   rb.ordinalThresholds());
-      if (ra.carriesShape()) same = same && ra.shape() == rb.shape();
+      same = same && ra.shape() == rb.shape();
       if (ra.drawsResidualDf())
         same = same && ra.residualDf() == rb.residualDf();
       check(same, (name + ": the sweep's latents are the twin's draw at the "
@@ -2318,7 +2318,7 @@ static void testGrowFromRootDrawsFirst() {
     const ResponseModel& ra = TestPeer::response(a->chain(0));
     const ResponseModel& rb = TestPeer::response(b->chain(0));
     bool same = std::equal(ra.latents(), ra.latents() + n, rb.latents());
-    if (ra.carriesOrdinalThresholds())
+    if (ra.numOrdinalThresholds() > 0)
       same = same && std::equal(ra.ordinalThresholds(),
                                 ra.ordinalThresholds() +
                                   ra.numOrdinalThresholds(),
@@ -3540,12 +3540,6 @@ static void testActiveRows() {
     ext_rng* rng;
     auto sampler = makeSampler(rng, ResponseFamily::gaussian, y.data(),
                                weights.data());
-    // the engine's two false reasons stay SEPARABLE by the probe: a chain
-    // that advertises the channel still refuses a non-binary mask, which is
-    // what lets a surface answer the capability with its return value while
-    // raising on the value
-    check(sampler->supportsActiveRows(),
-          "the mask channel is advertised whatever the values say");
     check(sampler->setActiveRows(d.values) == d.accepted, d.what);
     sampler->run(20, numSamples, resultsOther);
     check(sigmaPlain == sigmaOther && trainPlain == trainOther,
@@ -3588,8 +3582,7 @@ static void testActiveRows() {
     for (const Reachable& r : reachable) {
       ext_rng* rng;
       auto sampler = makeSampler(rng, r.family, r.response, nullptr);
-      check(sampler->supportsActiveRows() &&
-              sampler->setActiveRows(active.data()),
+      check(sampler->setActiveRows(active.data()),
             "a latent-family sampler accepts a mask though it refuses weights");
       ext_rng_destroy(rng);
     }
@@ -3649,8 +3642,7 @@ static void testActiveRows() {
     ext_rng* rngMultinomial = makeSeededRng();
     ConstantLeafSampler multinomial(x.data(), n, 2, options, spec,
                                     &rngMultinomial);
-    check(multinomial.supportsActiveRows() &&
-            multinomial.setActiveRows(active.data()) &&
+    check(multinomial.setActiveRows(active.data()) &&
             !multinomial.setActiveRows(fractional.data()),
           "a multinomial sampler takes the global mask and refuses a "
           "fractional one");
