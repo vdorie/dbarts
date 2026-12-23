@@ -5449,6 +5449,16 @@ No call here changes what a user of the package gets; all are internal:
 8. [Orchestrator] equivalence.yaml and exact-gates.yaml take the baselines from the MANIFEST, which closes dec-A645's call 10 for both. [Builder] exact-gates.yaml so no longer ignores a change of the MANIFEST, and a push that changes it starts equivalence.yaml.
 Record: scratch/ci-minutes/ (report.md); scratch/ci-minutes-build/ (progress.md); docs/plans/README.md, CI; .github/workflows. Marked: blank. See also: [dec-B769], [dec-B1013], [dec-A645]. [dec-A648]
 
+**The number-of-trees study's protocol: what is compared, what the report would recommend for each result, and three changes to the study rules**
+Builds dec-B1015, which rules on none of these. The maintainer, asked which kind of problem should lead, said "Let's not ad hoc this. What is professional and would pass review?" (2026-12-22). The protocol follows the ADEMP outline and its registration template, and an independent referee read it twice: major revision, then minor. It changes no default; he decides that from the report.
+1. [Planner, after the referee] The report's recommendation for each result is fixed before the run. 200 is recommended when it is clearly better on the real sets' test error or on the contest's effects and coverage, and not clearly worse on the other; 75 stays when nothing is resolved, because a change alters every user's results; split results are argued. The alternatives were the planner's first text, no rule at all, and the referee's, which also counted the made-up functions, where 75 was already known to do better on one.
+2. [Planner] Effects and coverage count beside prediction, and the error of individual effects is among the key measures although small runs had favored 75 on it, since the study rules lead with it. The alternative was the real sets' test error alone.
+3. [Planner] In the problems with a treatment, n.trees changes both of bartCause's models, the one for who is treated too, as a new default would. The alternative was to hold that model at 75.
+4. [Planner] The real sets are a main part of the evidence, read with the rest and once; an earlier draft opened them last, for which no source was found.
+5. [Referee, planner] Changes to docs/plans/README.md, Studies: across real data sets a t interval leads, with resampling beside it, since at 10 sets resampling covered .89; long runs use every length up to 16 times for both settings, where a run stopped once settled; and a plan's recommendation for each outcome stays asked for. The first two land with the suite's changes.
+6. [Orchestrator] The cost is 64 core-hours by estimate, where 50 was shown to the maintainer; the limit of 70 he was shown stays, and he was told of the rise.
+Record: docs/plans/n-trees-study.md; docs/plans/n-trees-study-appendix.md; scratch/n-trees-study/ (referee/, critique/). Not built. Marked: blank. See also: [dec-B1015], [dec-B1011], [dec-B559], [dec-B633]. [dec-A649]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
