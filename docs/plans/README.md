@@ -389,7 +389,7 @@ The procedure around those edits, as practiced:
    delete the merged branch, and
    any `-r<k>` branch, on origin (dec-B844, checked by `git cherry`). If
    the script left the pull request open, close it with a comment naming
-   main's sha. A red nightly run is mended before other work (dec-B1017).
+   main's sha.
 
 Each session closes out (dec-B629). The maintainer calls a wind-down: no
 new work starts and the lines in flight finish. Then every agent-made call
@@ -500,10 +500,12 @@ at night (dec-B1017). The path filters are in each file under `on:`.
 | a workflow | itself, except a weekly or monthly one, which is dispatched on its branch before it lands |
 
 - Nightly: nightly.yaml calls check-standard, mac, cpp-tests, exact-gates,
-  equivalence, sanitizers and valgrind (its list), each with every job. The night
-  is skipped when the one before passed and nothing but docs and studies changed
-  since; Sunday's always runs, and meets a new R, compiler or version of a
-  dependency.
+  equivalence, sanitizers and valgrind (its list), each with every job but
+  equivalence's draws, which has no base commit to compare with at night; the
+  composition matrix is in that job, and so runs on pull requests and dispatches
+  only. The night is skipped when the one before passed and nothing but docs and
+  studies changed since; Sunday's always runs, and meets a new R, compiler or
+  version of a dependency.
 - Weekly: valgrind on the whole suite (skipped like a night, but for the first
   Saturday of a month), exact-gates-weekly (the full gates, and
   the test files with an at_home() block with it on), sbc, rchk and lint.
@@ -519,17 +521,18 @@ these on it, and read that every run on it is green:
       doc-freshness pkgdown; do gh workflow run $w.yaml --ref <branch or tag>; done
     gh run list --commit <full sha> --limit 50
 
-The nights, one line each, to see last night's or to count the red ones:
+The nights, one line each:
 
-    gh run list --workflow nightly.yaml --event schedule \
-      --json createdAt,headSha,conclusion,attempt,url
+    gh run list --workflow nightly.yaml --event schedule --limit 100 \
+      --json createdAt,updatedAt,headSha,conclusion,attempt,url
 
-GitHub may start a night many hours late or drop it (a date without a line). The
-next one covers what it missed; when two are late together the second waits for
-the first, and does nothing if that passed. A red night is followed by a run
-every night until one passes, changed or not. A night with an `attempt` above 1
-was red first. A job no machine picked up is not a pass: rerun it with
-`gh run rerun <id> --failed`.
+A night of a minute or two had nothing to test: leave it out of the count. A
+night failed when a job in it failed. When its only bad jobs are "cancelled" and
+no machine picked them up, it still reads "failure", but tested nothing there:
+rerun it with `gh run rerun <id> --failed`, and do not count it. With an
+`attempt` above 1, read the first with `gh run view <id> --attempt 1`. A red
+night is mended before other work (dec-B1017). GitHub starts a night 6 to 20
+hours late, or drops it (a date without a line); the next covers what it missed.
 
 Long steps run several processes at once, as many as the machine has cores,
 through .github/run-parallel.sh: the exact gates, one process a gate, the
@@ -612,8 +615,7 @@ the C++ tests with the snapshot files and the three `--bitwise` compares with
 the baselines benchmarks/baselines/MANIFEST calls current, all 20 seeds. Only
 there are found: a check failure of the Mac's own, a difference that Apple's
 compiler or math library makes, and a baseline recorded wrongly or from another
-commit. GitHub gives the repository's owner five Macs at a time; a night takes
-two.
+commit.
 
 A red Mac job: the fault is in one of the commits since the last night
 that passed, which may be several merges, and main has it. Read the step first; a

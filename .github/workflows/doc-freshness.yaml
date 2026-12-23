@@ -67,7 +67,7 @@ jobs:
       - name: Check design/plan doc freshness
         run: Rscript tools/check-doc-freshness.R .
 
-      # exact-gates.yaml runs the matrix against the package, but not on a
+      # equivalence.yaml runs the matrix against the package, but not on a
       # documents-only change, which is what edits the matrix
       - name: Check the feature matrix against its harness's pins
         if: ${{ !cancelled() }}

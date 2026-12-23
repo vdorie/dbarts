@@ -626,9 +626,9 @@ its expanded rows by Welch z on the fits, sigma and nu. Quick mode takes about
 
     Rscript benchmarks/R/frequency-exact.R quick sigma nu
 
-.github/workflows/exact-gates.yaml runs all of them in `quick` mode on push /
-pull_request (one install a job, as many gates at once as the machine has
-cores, one ::error:: per failing gate); dispatch it
+.github/workflows/exact-gates.yaml runs all of them in `quick` mode, nightly
+and on a pull request that changes C or C++ code or a gate (one install a job,
+as many gates at once as the machine has cores, one ::error:: per failing gate); dispatch it
 with mode=full for the long grid. exact-gates-weekly.yaml runs the full mode of
 every gate here weekly on a longer limit, reading the gate list and every arm
 list from exact-gates.yaml and running the monotone enumeration gate in full

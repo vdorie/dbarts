@@ -492,7 +492,7 @@ jobs:
   # (counts); fresh-latents-exact.R, the gate of
   # control@freshLatentsAfterChange in both states, half a minute. The route's pure arm, 53 minutes, runs only
   # weekly: no entry of the mutation battery falls to it alone, its one entry
-  # (m101) also failing the pgrows suite of tests/cpp, which runs on each push.
+  # (m101) also failing the pgrows suite of tests/cpp, which cpp-tests.yaml runs.
   # geweke-mc.R's joint checks of the latent families are statistical, read at
   # a 5% false-alarm level, and run on sbc.yaml's schedule.
   polya-gamma-latents:

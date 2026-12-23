@@ -6,16 +6,14 @@
 # `if`. A dispatch runs them all on a branch.
 #
 # A night is skipped when the one before passed and nothing has changed since, but
-# not on Sundays: that meets a new R, compiler or version of a dependency. So a
-# red night is followed by another run whether or not anything changed, a night
-# GitHub drops is made up by the next, and what a night did is one line of
-#   gh run list --workflow nightly.yaml --event schedule --json createdAt,headSha,conclusion,attempt,url
-# GitHub starts a scheduled run hours late at times, so nothing here reads the
-# clock.
+# not on Sundays: that meets a new R, compiler or version of a dependency.
+# So a red night is followed by another run whether or not anything changed, and
+# a night GitHub drops is made up by the next. GitHub starts a scheduled run 6 to
+# 20 hours late: the hour is set early for that, and nothing here reads the clock.
 on:
   schedule:
-    - cron: '23 7 * * 1-6'
-    - cron: '23 7 * * 0'
+    - cron: '23 1 * * 1-6'
+    - cron: '23 1 * * 0'
   workflow_dispatch:
   # reads this file and the calls in it, and runs the plan alone
   pull_request:
@@ -46,7 +44,7 @@ jobs:
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash .github/changed-since-pass.sh ${{ github.event.schedule == '23 7 * * 0' && 'always' || '' }}
+        run: bash .github/changed-since-pass.sh ${{ github.event.schedule == '23 1 * * 0' && 'always' || '' }}
 
   check-standard:
     needs: plan
