@@ -7,10 +7,10 @@
 # change package code or tests, and on demand.
 #
 # Two modes. "targeted" runs the files listed in .github/valgrind-targeted.txt
-# as one job: the test files that reach the bridge's allocation and unwind
-# paths, each model family once. "full" runs every tinytest file, about ten
-# hours of one core, as three jobs. A job runs its files in twelve valgrind
-# processes, four at once
+# as two jobs, six valgrind processes each: the test files that reach the
+# bridge's allocation and unwind paths, each model family once. "full" runs
+# every tinytest file, about ten hours of one core, as three jobs of twelve
+# processes. A job runs four processes at once
 # (.github/run-parallel.sh, .github/valgrind-shard.sh). Which runs when:
 #   - pull request to main changing package code or tests: targeted. This is
 #     the landing check for memory handling: nothing dispatches valgrind by
@@ -39,7 +39,7 @@ on:
   workflow_dispatch:
     inputs:
       run:
-        description: 'targeted (the listed files, one job) or full (the whole suite, three jobs)'
+        description: 'targeted (the listed files, two jobs) or full (the whole suite, three jobs)'
         type: choice
         options: [full, targeted]
         default: full
@@ -123,7 +123,7 @@ jobs:
           if [ "$mode" = full ]; then
             echo 'jobs=[1,2,3]' >> "$GITHUB_OUTPUT"; echo count=3 >> "$GITHUB_OUTPUT"
           else
-            echo 'jobs=[1]' >> "$GITHUB_OUTPUT"; echo count=1 >> "$GITHUB_OUTPUT"
+            echo 'jobs=[1,2]' >> "$GITHUB_OUTPUT"; echo count=2 >> "$GITHUB_OUTPUT"
           fi
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
           echo "skip=$skip" >> "$GITHUB_OUTPUT"
@@ -137,7 +137,7 @@ jobs:
       ${{ !cancelled() && (github.event_name == 'pull_request' ||
           (needs.plan.result == 'success' && needs.plan.outputs.skip != 'true')) }}
     runs-on: ubuntu-latest
-    name: valgrind (${{ needs.plan.outputs.mode || 'targeted' }}, job ${{ matrix.job }} of ${{ needs.plan.outputs.count || 1 }})
+    name: valgrind (${{ needs.plan.outputs.mode || 'targeted' }}, job ${{ matrix.job }} of ${{ needs.plan.outputs.count || 2 }})
     # memcheck's instruction-level emulation runs 20-50x slower than native;
     # a generous explicit timeout keeps a genuine hang from just riding out
     # the default job timeout unexplained: a job of the full run is about three
@@ -147,7 +147,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        job: ${{ fromJSON(needs.plan.outputs.jobs || '[1]') }}
+        job: ${{ fromJSON(needs.plan.outputs.jobs || '[1,2]') }}
 
     container:
       image: ghcr.io/r-hub/containers/valgrind:latest
@@ -164,9 +164,10 @@ jobs:
       - name: Install dbarts
         run: R CMD INSTALL --preclean .
 
-      # Twelve processes a job, each taking every so-many-th file: the shards of
-      # all the jobs together cover the files once. The number is fixed, so that
-      # a file runs after the same others on any machine. valgrind-shard.sh
+      # Twelve processes for the listed files, 36 for the whole suite, each taking
+      # every so-many-th file, and a job every JOBS-th process: the jobs together
+      # cover the files once. The number is fixed, whatever the jobs, so that a
+      # file runs after the same others on any machine. valgrind-shard.sh
       # checks each process's log. -j 4, the machine's cores: the image sets
       # OMP_THREAD_LIMIT=2, and nproc then says 2.
       - name: Unit tests under valgrind
@@ -174,9 +175,10 @@ jobs:
         env:
           LIST: ${{ needs.plan.outputs.mode != 'full' && '.github/valgrind-targeted.txt' || '' }}
           JOB: ${{ matrix.job }}
-          JOBS: ${{ needs.plan.outputs.count || 1 }}
+          JOBS: ${{ needs.plan.outputs.count || 2 }}
         run: |
-          shards=$((12 * JOBS))
+          shards=36
+          if [ -n "$LIST" ]; then shards=12; fi
           for i in $(seq "$JOB" "$JOBS" "$shards"); do
             printf 'valgrind shard %s of %s\tbash .github/valgrind-shard.sh %s %s\n' "$i" "$shards" "$i" "$shards"
           done > shards.txt

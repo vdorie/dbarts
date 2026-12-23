@@ -524,50 +524,20 @@ jobs:
     needs: passed-already
     if: ${{ !cancelled() && needs.passed-already.outputs.passed != 'true' }}
     runs-on: ubuntu-latest
-    # as in the main job, but setup-r's retry has 6 minutes more
-    timeout-minutes: 70
+    # as in the main job
+    timeout-minutes: 60
 
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
 
     steps:
-      - uses: actions/checkout@v7
-
-      - name: Bound apt network stalls
-        run: |
-          echo 'Acquire::Retries "3";' | sudo tee /etc/apt/apt.conf.d/99-ci-retry
-          echo 'Acquire::http::Timeout "15";' | sudo tee -a /etc/apt/apt.conf.d/99-ci-retry
-          echo 'Acquire::https::Timeout "15";' | sudo tee -a /etc/apt/apt.conf.d/99-ci-retry
-          bash .github/wait-before-retry.sh mirror
-
-      - id: setup_r_1
-        continue-on-error: true
-        uses: r-lib/actions/setup-r@v2
-        timeout-minutes: 3
-        with:
-          r-version: 'release'
-          use-public-rspm: true
-
-      - name: Wait before retrying setup-r
-        if: steps.setup_r_1.outcome != 'success'
-        shell: bash
-        run: bash .github/wait-before-retry.sh
-
-      - name: Retry setup-r
-        if: steps.setup_r_1.outcome != 'success'
-        uses: r-lib/actions/setup-r@v2
-        timeout-minutes: 12
-        with:
-          r-version: 'release'
-          use-public-rspm: true
-
-      - uses: r-lib/actions/setup-r-dependencies@v2
-        timeout-minutes: 15
-        with:
-          needs: check
-
-      - name: Install the package
-        run: R CMD INSTALL .
+      - *checkout
+      - *bound_apt
+      - *setup_r
+      - *wait
+      - *retry
+      - *dependencies
+      - *install
 
       # an arm list in the main job's form under its own name, which
       # exact-gates-weekly.yaml reads and runs in full mode in a job of its own

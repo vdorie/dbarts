@@ -649,7 +649,8 @@ touches `src/**`, `R/**`, `inst/include/**`,
 `configure`, `configure.ac`, `tools/m4/**`, `benchmarks/R/equivalence.R`, an
 `equivalence-*.rds` baseline, the MANIFEST, `.github/compare-draws.sh` or its own
 file, and weekly; it waits in a line and may be replaced as a Mac job is, and a
-red run is read as one of theirs. valgrind also runs its short list on a pull request to main
+red run is read as one of theirs, but bisected on x86-64 Linux with the default
+build, which is what it tests, not on a Mac with the reference build. valgrind also runs its short list on a pull request to main
 whose diff touches `R/**`, `src/**`, `inst/**`, `DESCRIPTION`, `NAMESPACE`,
 `configure`, `configure.ac`, `tools/m4/**`, its file, its scripts or its
 list (a concurrency group per pull request); there it takes the short list without

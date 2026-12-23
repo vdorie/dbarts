@@ -301,8 +301,14 @@ jobs:
             frequency marks facade sweep_check rowpass nmath"
           # every suite of the program once, but for the slow ones, which run
           # only when named: the program lists its suites when given a wrong name
-          all=$({ ./suite-all none 2>&1 || true; } | sed -n 's/^the suites are: //p' |
-            tr ' ' '\n' | grep -v '^slow-' | sort)
+          said=$(./suite-all none 2>&1 || true)
+          all=$(echo "$said" | sed -n 's/^the suites are: //p' | tr ' ' '\n' |
+            sed '/^slow-/d; /^$/d' | sort)
+          if [ -z "$all" ]; then
+            echo "$said"
+            echo "::error::the test program did not list its suites; what it printed is above"
+            exit 1
+          fi
           if [ "$(printf '%s\n' $together $alone | sort)" != "$all" ]; then
             echo "::error::the lists here are not the program's suites, each once:" $all
             exit 1
