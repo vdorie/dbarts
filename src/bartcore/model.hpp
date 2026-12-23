@@ -5667,11 +5667,11 @@ struct RefreshCanceled : std::exception {
 };
 
 /// The run's cancel function as a Polya-Gamma refresh polls it: once every
-/// pollDraws draws, about 10 ms of them, and through the run's own throttle,
-/// so the host is asked no more often than between sweeps and a worker chain
-/// reads only the run's cancel flag. It draws nothing and reads no clock
-/// between polls, so a refresh that is not stopped takes exactly the draws it
-/// would take without it. Null outside a run, where nothing is polled.
+/// pollDraws draws, about 3 to 8 ms of them, and through the run's own
+/// throttle, so the host is asked no more often than between sweeps and a
+/// worker chain reads only the run's cancel flag. It draws nothing and reads
+/// no clock between polls, so a refresh that is not stopped takes exactly the
+/// draws it would take without it. Null outside a run, where nothing is polled.
 class RefreshPoll {
 public:
   static constexpr long pollDraws = 1L << 16;
