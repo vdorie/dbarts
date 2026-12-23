@@ -229,8 +229,8 @@ rm(fit)
 # ---- the step's memory through a copy and the setters ----
 
 # rows of 400 at log-odds near 0 step from their values, keeping a cache per
-# row, in more than a quarter of 20 sweeps; a copy, setOffset and setData each mark every row, whose next draws are
-# fresh
+# row, in more than a quarter of 20 sweeps; a copy, setOffset and setData each
+# mark every row, whose next draws are fresh
 stepping <- dbarts::dbarts(
   x,
   y,

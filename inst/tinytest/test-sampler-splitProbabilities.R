@@ -218,7 +218,7 @@ control <- dbarts::dbartsControl(
   n.samples = 100L,
   n.thin = 1L,
   keepTrees = FALSE,
-  n.chains = 1L,
+  n.chains = 16L,
   n.threads = 1L,
   updateState = FALSE,
   verbose = FALSE
@@ -230,8 +230,9 @@ sampler <- dbarts::dbarts(
   split.probs = c(X6 = 2, .default = 1),
   n.trees = n.trees
 )
-# 1000 burn + 20000 samples: the 2x prior split weight on X6 only clears the
-# per-variable varcount noise over a run this long
+# A chain's counts of the noise variables move slowly: only over this many
+# draws of this many chains does the 2x prior split weight on X6 clear their
+# noise at any seed
 samples <- sampler$run(1000L, 20000L)
 
 
@@ -244,7 +245,7 @@ expect_true(all(varcounts[["X6"]] <= varcounts[paste0("X", 1:5)]))
 # too noisy for a max comparison
 expect_true(
   varcounts[["X6"]] >=
-    1.25 * mean(varcounts[setdiff(names(varcounts), paste0("X", 1:6))])
+    1.4 * mean(varcounts[setdiff(names(varcounts), paste0("X", 1:6))])
 )
 
 rm(varcounts, samples, sampler, control, n.trees)
