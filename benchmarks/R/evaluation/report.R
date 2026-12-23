@@ -158,8 +158,8 @@ readingLine <- function(own, pair, pairs, how, reference, precision) {
   c(text, format(pairs), versus, loss, label)
 }
 
-# Always beside the readings: each arm's fits and failures, and the medians of
-# its seconds and of its worst R-hat and effective draws.
+# Always beside the readings: each arm's fits, failures and fits that warned,
+# and the medians of its seconds and of its worst R-hat and effective draws.
 fitsReport <- function(r, columns = "arm") {
   groups <- unique(r[columns])
   lines <- lapply(seq_len(nrow(groups)), function(i) {
@@ -173,13 +173,14 @@ fitsReport <- function(r, columns = "arm") {
       sub("^real[.]", "", unlist(groups[i, ])),
       format(nrow(s)),
       format(nrow(s) - nrow(ok)),
+      format(sum(s$warnings > 0, na.rm = TRUE)),
       middle("cpu", 1L),
       middle("rhat", 2L),
       middle("essBulk", 0L),
       middle("essTail", 0L)
     )
   })
-  header <- c("fits", "failed", "seconds", "R-hat", "bulk", "tail")
+  header <- c("fits", "failed", "warned", "seconds", "R-hat", "bulk", "tail")
   printLines(lines, c(columns, header))
 }
 

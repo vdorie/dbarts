@@ -131,6 +131,11 @@ fitPredictions <- function(d, args, seed, length) {
 fitEffects <- function(d, args, seed, length) {
   estimand <- if (is.null(d$estimand)) "ate" else d$estimand
   predicts <- !is.null(d$xNew)
+  # bartc() makes its data before bart() could read `factors`
+  if (identical(args$factors, "indicators")) {
+    d$x <- as.data.frame(dbarts::makeModelMatrixFromDataFrame(d$x))
+    args$factors <- NULL
+  }
   fit <- eval(
     as.call(c(
       quote(bartCause::bartc),
