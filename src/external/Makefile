@@ -2,8 +2,8 @@ INCLUDE_DIR=../include
 
 PKG_CPPFLAGS=-I$(INCLUDE_DIR) $(PTHREAD_CPPFLAGS)
 
-LOCAL_SOURCES=io.c randomBase.c randomNorm.c random.c
-LOCAL_OBJECTS=io.o randomBase.o randomNorm.o random.o
+LOCAL_SOURCES=io.c pnorm.c randomBase.c randomNorm.c random.c
+LOCAL_OBJECTS=io.o pnorm.o randomBase.o randomNorm.o random.o
 
 all : library
 
@@ -26,6 +26,9 @@ $(INCLUDE_DIR)/external/stats.h : $(INCLUDE_DIR)/external/nmath.h
 
 io.o : io.c $(INCLUDE_DIR)/external/io.h
 	$(CC) $(ALL_CPPFLAGS) $(ALL_CFLAGS) -c io.c -o io.o
+
+pnorm.o : pnorm.c $(INCLUDE_DIR)/external/nmath.h
+	$(CC) $(ALL_CPPFLAGS) $(ALL_CFLAGS) -c pnorm.c -o pnorm.o
 
 random.o : random.c polyaGammaTail.h $(INCLUDE_DIR)/external/random.h $(INCLUDE_DIR)/external/nmath.h
 	$(CC) $(ALL_CPPFLAGS) $(ALL_CFLAGS) -c random.c -o random.o

@@ -13,6 +13,7 @@
 
 #include <external/R.h> // Rprintf, R_FlushConsole
 #include <external/Rinternals.h>
+#include <external/nmath.h> // ext_pnorm
 #include <R_ext/Rdynload.h>
 #include <R_ext/Visibility.h>
 
@@ -221,6 +222,21 @@ static SEXP mathLibrary(SEXP nameExpr, SEXP xExpr, SEXP yExpr) {
   }
   UNPROTECT(1);
   Rf_error("mathLibrary: unknown function '%s'", name);
+}
+
+/// The engine's standard normal distribution function at each x, for the test
+/// that compares it with R's.
+static SEXP normalCdf(SEXP xExpr, SEXP lowerTailExpr, SEXP logPExpr) {
+  const R_xlen_t n = XLENGTH(xExpr);
+  const double* x = REAL(xExpr);
+  const int lowerTail = Rf_asLogical(lowerTailExpr);
+  const int logP = Rf_asLogical(logPExpr);
+  SEXP result = PROTECT(Rf_allocVector(REALSXP, n));
+  double* r = REAL(result);
+  for (R_xlen_t i = 0; i < n; ++i)
+    r[i] = ext_pnorm(x[i], 0.0, 1.0, lowerTail, logP);
+  UNPROTECT(1);
+  return result;
 }
 
 static SEXP getMaxSIMDInstructionSet() {
@@ -453,6 +469,7 @@ static R_CallMethodDef R_callMethods[] = {
   DEF_FUNC("dbarts_getMaxSIMDInstructionSet", getMaxSIMDInstructionSet, 0),
   DEF_FUNC("dbarts_buildInfo", buildInfo, 0),
   DEF_FUNC("dbarts_mathLibrary", mathLibrary, 3),
+  DEF_FUNC("dbarts_normalCdf", normalCdf, 3),
 
   {NULL, NULL, 0}
 };

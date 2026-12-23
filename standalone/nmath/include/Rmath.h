@@ -225,7 +225,6 @@ extern "C" {
 double	dnorm(double, double, double, int);
 double	pnorm(double, double, double, int, int);
 double	qnorm(double, double, double, int, int);
-void	pnorm_both(double, double *, double *, int, int);/* both tails */
 
 	/* Gamma Distribution */
 

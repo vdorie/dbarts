@@ -4,7 +4,7 @@
  * header, draws from the generators that reach them (the inversion normal, the
  * truncated normals), prints through the standalone output functions, checks
  * values that hold exactly in any correct build, and checks that each name
- * hands every argument and flag to its renamed routine. Exit code 0 on
+ * hands every argument and flag to its own routine. Exit code 0 on
  * success. The copy's agreement with R's own is the libR suite's nmath grid. */
 
 #include <external/io.h>
@@ -46,7 +46,7 @@ int main(void) {
       char what[64];
       snprintf(what, sizeof(what), "ext_pnorm at lower.tail %d, log.p %d", lowerTail, logP);
       check(ext_pnorm(0.7, 0.2, 1.3, lowerTail, logP) ==
-              dbarts_nmath_pnorm5(0.7, 0.2, 1.3, lowerTail, logP), what);
+              dbarts_pnorm5(0.7, 0.2, 1.3, lowerTail, logP), what);
       snprintf(what, sizeof(what), "ext_qnorm at lower.tail %d, log.p %d", lowerTail, logP);
       check(ext_qnorm(p, 0.2, 1.3, lowerTail, logP) ==
               dbarts_nmath_qnorm5(p, 0.2, 1.3, lowerTail, logP), what);
@@ -67,7 +67,7 @@ int main(void) {
   check(ext_densityOfNormal(0.7, 0.2, 1.3) == dbarts_nmath_dnorm4(0.7, 0.2, 1.3, 0),
         "ext_densityOfNormal");
   check(ext_cumulativeProbabilityOfNormal(0.7, 0.2, 1.3) ==
-          dbarts_nmath_pnorm5(0.7, 0.2, 1.3, 1, 0), "ext_cumulativeProbabilityOfNormal");
+          dbarts_pnorm5(0.7, 0.2, 1.3, 1, 0), "ext_cumulativeProbabilityOfNormal");
   check(ext_quantileOfNormal(0.3, 0.2, 1.3) == dbarts_nmath_qnorm5(0.3, 0.2, 1.3, 1, 0),
         "ext_quantileOfNormal");
   check(ext_quantileOfStudentT(0.3, 3.5) == dbarts_nmath_qt(0.3, 3.5, 1, 0),

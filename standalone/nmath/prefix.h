@@ -58,8 +58,6 @@
 #define pbeta                dbarts_nmath_pbeta
 #define pbeta_raw            dbarts_nmath_pbeta_raw
 #define pgamma               dbarts_nmath_pgamma
-#define pnorm_both           dbarts_nmath_pnorm_both
-#define pnorm5               dbarts_nmath_pnorm5
 #define pt                   dbarts_nmath_pt
 #define qchisq               dbarts_nmath_qchisq
 #define qchisq_appr          dbarts_nmath_qchisq_appr
@@ -80,5 +78,8 @@
 #define Rtanpi               dbarts_nmath_Rtanpi
 #define sinpi                dbarts_nmath_sinpi
 #define tanpi                dbarts_nmath_tanpi
+
+/* The copy has no pnorm: its callers take the package's, src/external/pnorm.c. */
+#define pnorm5               dbarts_pnorm5
 
 #endif /* DBARTS_NMATH_PREFIX_H */
