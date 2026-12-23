@@ -370,10 +370,11 @@ The procedure around those edits, as practiced:
    pushes main only when main is an ancestor of the head and every owed
    check passed on that head; GitHub then marks the pull request merged. A
    check skipped by a label that the pull request carries also passes, and
-   its line in the script's output names the label. A run that failed on the
-   head still refuses, so a pull request labeled after a failed run needs a
-   new commit, not `--runner-fault`. If main moved meanwhile, rebase, rewrite
-   the records commit for the new hashes and push the result as a
+   its line in the script's output names the label. A run that failed, or
+   was cancelled after it started, still refuses, so a pull request labeled
+   after such a run needs a new commit, not `--runner-fault`. If main moved
+   meanwhile, rebase, rewrite the records commit for the new hashes and push
+   the result as a
    new branch `<branch>-r<k>`. When main moved by records commits only,
    land on the same pull request with `--carry-from <the pull request's
    head>`: a check whose filter ignores every file that differs keeps its
