@@ -5409,7 +5409,7 @@ Record: scratch/ci-mac/ (report.md, build-notes.md, data/linux13.txt); scratch/c
 **One local command: the calls made building it**
 Builds dec-B1014, which rules on none of these. The edits to the agents' instructions, scratch/local-checks/edits.md, are not installed yet.
 No call here changes what a user of the package gets; all are internal:
-1. [Builder] The R suite and the C++ tests run side by side, on 3 cores, where an agent otherwise keeps to 2. An engine change took 8 minutes so and 13.7 one after the other, on the same busy laptop, for the same 600 seconds of processor time. The alternative was one after the other.
+1. [Builder; the core limit the coordinator's] The R suite and the C++ tests run side by side on 2 cores: the suite takes one, and the C++ tests build one file at a time. On a busy laptop an engine change took 9.3 minutes so (582 seconds of processor time), against 11.0 and 13.7 one after the other with two compile jobs (536 and 600 seconds). The alternatives were one after the other, and two compile jobs beside the suite, 8.0 minutes on 3 cores.
 2. [Builder] The C++ tests run when anything under src/, inst/include/, standalone/ or tests/cpp/ differs from where the branch left origin/main; standalone/ holds C code those tests build. The alternative was to go by the files' endings, which misses the makefiles and the tables the tests include.
 3. [Builder] A tree that changes during the run fails it, since the C++ tests compile from the tree for minutes. The alternative was to look only at the start.
 4. [Builder] A rebase has no rule of its own: the command runs once on the commit that is reported, and GitHub judges the rest. The alternative was to rerun what the rebase touched, as before.
