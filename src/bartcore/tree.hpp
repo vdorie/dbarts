@@ -18,6 +18,7 @@
 
 #include "data.hpp"
 #include "rowpass.hpp"
+#include "rowtest.hpp"
 
 namespace bartcore {
 
@@ -33,11 +34,8 @@ constexpr int32_t invalidNode = -1;
 /// no stored state can carry it.
 constexpr int32_t unplacedVariable = -2;
 
-// Multi-word mask helpers for pooled categorical rules: position b lives at
-// bit b % 64 of word b / 64.
-inline bool maskTestBit(const std::uint64_t* words, std::uint32_t bit) {
-  return ((words[bit >> 6] >> (bit & 63u)) & 1u) != 0;
-}
+// Multi-word mask helpers for pooled categorical rules, beside maskTestBit
+// (rowtest.hpp): position b lives at bit b % 64 of word b / 64.
 inline void maskSetBit(std::uint64_t* words, std::uint32_t bit) {
   words[bit >> 6] |= 1ull << (bit & 63u);
 }
@@ -767,6 +765,33 @@ public:
     bottomScratch.clear();
     fillBottom(0, bottomScratch);
     for (int32_t i : bottomScratch) computeLeafStats(i, y, weights);
+  }
+
+  /// Returns use(goesRight), goesRight being the row test (rowtest.hpp) that
+  /// says of a training row whether \p rule sends it right. The one place a
+  /// rule's kind is looked up for a loop over rows, withColumnCodes() being the
+  /// one for its column's storage. The test reads the store and this tree's
+  /// masks, so it is good only while both stand.
+  template <typename Use>
+  decltype(auto) withRowTest(const ColumnStore& data, const Rule& rule,
+                             Use&& use) const {
+    const size_t variable = static_cast<size_t>(rule.variableIndex);
+    const auto take = [&](auto goesRight) -> decltype(auto) {
+      static_assert(isOneOf<decltype(goesRight), RowTests>,
+                    "a row test must be listed in RowTests");
+      return use(goesRight);
+    };
+    return withColumnCodes(data, variable, [&](auto codes) -> decltype(auto) {
+      using Codes = decltype(codes);
+      if (data.columnIsPooled(variable))
+        return take(InPooledCategories<Codes>{codes, maskWordsFor(rule)});
+      if (data.splitsBySubset(variable))
+        return take(InCategories<Codes>{codes, rule.categoryDirections()});
+      const xint_t cut = static_cast<xint_t>(rule.splitIndex());
+      if (data.hasMissing[variable] && !rule.missingGoesRight())
+        return take(AboveCutMissingLeft<Codes>{codes, cut});
+      return take(AboveCut<Codes>{codes, cut});
+    });
   }
 
   /// Shared two-pointer in-place partition kernel for the scalar fallbacks:

@@ -134,6 +134,8 @@ int main(int argc, char** argv) {
   if (suiteSelected(filter, "marks")) runMarksTests();
   // it restores rngState
   if (suiteSelected(filter, "rowpass")) runRowPassTests();
+  // it restores rngState
+  if (suiteSelected(filter, "rowtest")) runRowTestTests();
   // its own rngs, and draws nothing from rngState
   if (suiteSelected(filter, "response_facts")) runResponseFactsTests();
 

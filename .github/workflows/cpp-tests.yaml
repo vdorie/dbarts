@@ -175,7 +175,7 @@ jobs:
           export LD_LIBRARY_PATH="$(R RHOME)/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           together="data tree scan grow moves interaction model sampler shape capi state fuzz"
           alone="pgdensity pgfreed ensemble pgdraw pgstep monotone alloc pgrows level_shift
-            frequency marks capabilities sweep_check rowpass bridge_core
+            frequency marks capabilities sweep_check rowpass rowtest bridge_core
             response_facts nmath pgunit"
           # every suite of the program once, but for the slow ones, which run
           # only when named: the program lists its suites when given a wrong name
