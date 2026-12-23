@@ -164,21 +164,29 @@ acicSurfaces <- function(setting, iteration) {
   withSeed(1L, acic("dgp_2016")(acic("input_2016"), parameters, iteration))
 }
 
-makeAcic <- function(seed, rep, size) {
-  d <- acicSurfaces((rep - 1L) %% 77L + 1L, (rep - 1L) %/% 77L + 1L)
-  c(
-    # the published error of the individual effects is against these
-    if (size == "published") list(outcomes = d$y.1 - d$y.0),
-    list(
-      x = acicPackage()("input_2016"),
-      z = d$z,
-      y = d$y,
-      tau = d$mu.1 - d$mu.0,
-      scored = d$z == 1L,
-      population = NA_real_,
-      estimand = "att"
+# With `n`, that many rows of the same data sets, drawn without replacement.
+makeAcic <- function(n = NULL) {
+  force(n)
+  function(seed, rep, size) {
+    d <- acicSurfaces((rep - 1L) %% 77L + 1L, (rep - 1L) %/% 77L + 1L)
+    rows <- seq_along(d$z)
+    if (!is.null(n)) {
+      rows <- withSeed(seed, sample.int(length(rows), n))
+    }
+    c(
+      # the published error of the individual effects is against these
+      if (size == "published") list(outcomes = (d$y.1 - d$y.0)[rows]),
+      list(
+        x = acicPackage()("input_2016")[rows, ],
+        z = d$z[rows],
+        y = d$y[rows],
+        tau = (d$mu.1 - d$mu.0)[rows],
+        scored = d$z[rows] == 1L,
+        population = NA_real_,
+        estimand = "att"
+      )
     )
-  )
+  }
 }
 
 # The contest's predictors with a yes/no outcome: 1,000 of the 4,802 rows are
@@ -387,7 +395,10 @@ makeReal <- function(row) {
 
 # `quick` and `full` are repetitions, 0 for a problem the size leaves out;
 # `published` marks what only the check against published numbers runs. `cost`
-# orders the jobs, most expensive first: core-seconds of a default fit.
+# orders the jobs, most expensive first: core-seconds of a default fit. `study`
+# names the question whose own problem it is; the suite's have none. Where the
+# repetitions run through a fixed list of settings in turn, `settings` is how
+# many.
 problem <- function(
   kind,
   make,
@@ -395,7 +406,9 @@ problem <- function(
   full,
   cost,
   yesno = FALSE,
-  real = FALSE
+  real = FALSE,
+  study = "",
+  settings = 1L
 ) {
   list(
     kind = kind,
@@ -403,8 +416,20 @@ problem <- function(
     reps = c(quick = quick, full = full),
     cost = cost,
     yesno = yesno,
-    real = real
+    real = real,
+    study = study,
+    settings = settings
   )
+}
+
+ownProblem <- function(study, kind, make, full, cost, ...) {
+  problem(kind, make, 0L, full, cost, study = study, ...)
+}
+
+# The setting of each repetition, NULL where there is no list of them.
+settingsOf <- function(name, rep) {
+  settings <- problems[[name]]$settings
+  if (isTRUE(settings > 1L)) (rep - 1L) %% settings + 1L
 }
 
 problems <- c(
@@ -430,7 +455,7 @@ problems <- c(
     trig100k = problem("known", makeHeHahn(100000L, "trigpoly"), 0L, 10L, 300),
     hahn250 = problem("effects", makeHahn(250L), 0L, 200L, 6),
     hahn500 = problem("effects", makeHahn(500L), 25L, 200L, 8),
-    acic = problem("effects", makeAcic, 0L, 231L, 40),
+    acic = problem("effects", makeAcic(), 0L, 231L, 40, settings = 77L),
     acicYesNo30 = problem(
       "effects",
       makeAcicYesNo(0.30),
@@ -449,6 +474,18 @@ problems <- c(
     ),
     ihdpGrouped = problem("groups", makeGrouped, 25L, 200L, 30)
   ),
+  local({
+    own <- function(...) ownProblem("n-trees", ...)
+    list(
+      index500 = own("known", makeHeHahn(500L, "singleindex"), 100L, 2),
+      trig500 = own("known", makeHeHahn(500L, "trigpoly"), 100L, 2),
+      index1k = own("known", makeHeHahn(1000L, "singleindex"), 100L, 3),
+      trig1k = own("known", makeHeHahn(1000L, "trigpoly"), 100L, 3),
+      friedman10k = own("known", makeFriedman(10000L, 10L, 1), 100L, 20),
+      friedman100k = own("known", makeFriedman(100000L, 10L, 1), 10L, 300),
+      acic1k = own("effects", makeAcic(1000L), 231L, 11, settings = 77L)
+    )
+  }),
   local({
     sets <- tabarena()
     made <- lapply(seq_len(nrow(sets)), function(i) {
@@ -490,6 +527,11 @@ for (n in c(250L, 500L)) {
       )]] <- problem("effects", makeHahn(n, nonlinear, varying), 0L, 0L, 6)
     }
   }
+}
+
+# Said wherever a problem is listed.
+ownMark <- function(p) {
+  if (nzchar(p$study)) paste0(", ", p$study, "'s own") else ""
 }
 
 allProblems <- function(size) {

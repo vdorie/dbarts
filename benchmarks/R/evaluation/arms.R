@@ -4,18 +4,16 @@
 #
 #   stream   the sampler's seed stream: a second one makes the same settings a
 #            new run on the same data. No seed depends on an arm's name.
-#   length   the factor on the shipped warm-up and kept draws
-#   long     run at 1, 2, 4, 8 and 16 times the length until settled, on the
-#            first 10 repetitions of longProblems
+#   long     run at 1, 2, 4, 8 and 16 times the length, each a fit and a row of
+#            its own, on the first 10 repetitions of longProblems
 #   against  the arm it is read against
-#   kinds    the kinds of problem its function can fit
+#   kinds    the kinds of problem it is for
 arm <- function(
   fit = "fitDbarts",
   args = list(),
   package = "dbarts",
   library = NULL,
   stream = 1L,
-  length = 1,
   long = FALSE,
   against = if (long) "default.long" else "default",
   kinds = c("known", "real", "effects", "groups")
@@ -26,11 +24,24 @@ arm <- function(
 arms <- list(
   default = arm(),
   again = arm(stream = 2L),
+  trees10 = arm(args = list(n.trees = 10L)),
+  trees20 = arm(args = list(n.trees = 20L)),
   trees50 = arm(args = list(n.trees = 50L)),
   trees100 = arm(args = list(n.trees = 100L)),
   trees200 = arm(args = list(n.trees = 200L)),
-  # the shipped count of 75 trees, given the time 200 take
-  default.time200 = arm(length = 200 / 75, against = "trees200"),
+  trees500 = arm(args = list(n.trees = 500L)),
+  # the shipped count of 75 trees given about the time 200 take, as 2.5 times
+  # the shipped chains: 4 in bart(), 10 in bartc()
+  chains10 = arm(
+    args = list(n.chains = 10L),
+    against = "trees200",
+    kinds = c("known", "real")
+  ),
+  chains25 = arm(
+    args = list(n.chains = 25L),
+    against = "trees200",
+    kinds = "effects"
+  ),
   default.long = arm(long = TRUE),
   trees200.long = arm(args = list(n.trees = 200L), long = TRUE),
   BART = arm("fitBART", package = "BART", kinds = c("known", "real")),

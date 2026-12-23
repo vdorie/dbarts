@@ -184,11 +184,33 @@ estimate <- function(value, error, df = Inf, lo = NA_real_, hi = NA_real_) {
   c(estimate = value, error = error, lo = lo, hi = hi)
 }
 
+# The means over data sets of the columns of X, their covariance and its degrees
+# of freedom. With `settings`, a fixed list that the data sets were drawn from,
+# each setting weighs the same and the variance is the one within settings.
+meansOver <- function(X, settings = NULL) {
+  X <- as.matrix(X)
+  group <- if (is.null(settings)) {
+    rep(1L, nrow(X))
+  } else {
+    match(settings, settings)
+  }
+  sizes <- as.vector(table(group))
+  means <- rowsum(X, group) / sizes
+  within <- X - means[match(group, sort(unique(group))), , drop = FALSE]
+  df <- nrow(X) - length(sizes)
+  list(
+    mean = colMeans(means),
+    var = crossprod(within) / df * sum(1 / sizes) / length(sizes)^2,
+    df = df
+  )
+}
+
 # A mean over data sets and its Monte Carlo error (Morris 2019, Table 6). Where
 # every one agrees the spread is not estimated, so the error is NA and never 0.
-meanOver <- function(x) {
-  error <- if (length(x) < 2L || sd(x) == 0) NA else sd(x) / sqrt(length(x))
-  estimate(mean(x), as.numeric(error), length(x) - 1)
+meanOver <- function(x, settings = NULL) {
+  m <- meansOver(x, settings)
+  known <- m$df > 0 && sd(x) > 0 && m$var > 0
+  estimate(m$mean, if (known) sqrt(m$var[1L]) else NA_real_, m$df)
 }
 
 # The coverage of one effect a data set: Morris's error, which is 0 at a share
@@ -223,18 +245,18 @@ rootMeanSquareOver <- function(error) {
 # is half the log of a ratio of paired means, those of the squared errors, whose
 # interval is Fieller's (Franz 2007). It has no upper end where the reference's
 # mean is not told from 0, which happens with few data sets.
-rootRatioOver <- function(error, reference) {
-  x <- error^2
-  y <- reference^2
-  n <- length(x)
-  value <- log(mean(x) / mean(y)) / 2
-  if (n < 2L || all(x == y)) {
+rootRatioOver <- function(error, reference, settings = NULL) {
+  m <- meansOver(cbind(error, reference)^2, settings)
+  x <- m$mean[[1L]]
+  y <- m$mean[[2L]]
+  value <- log(x / y) / 2
+  if (m$df < 1L || all(error^2 == reference^2)) {
     return(estimate(value, NA_real_))
   }
-  shrink <- stats::qt(0.975, n - 1)^2 / n
-  a <- mean(y)^2 - shrink * stats::var(y)
-  b <- mean(x) * mean(y) - shrink * stats::cov(x, y)
-  c <- mean(x)^2 - shrink * stats::var(x)
+  shrink <- stats::qt(0.975, m$df)^2
+  a <- y^2 - shrink * m$var[2L, 2L]
+  b <- x * y - shrink * m$var[1L, 2L]
+  c <- x^2 - shrink * m$var[1L, 1L]
   if (a <= 0) {
     return(estimate(value, NA_real_, lo = -Inf, hi = Inf))
   }
@@ -243,7 +265,24 @@ rootRatioOver <- function(error, reference) {
   estimate(value, NA_real_, lo = ends[1L], hi = ends[2L])
 }
 
-pairedOver <- function(x, reference) meanOver(x - reference)
+pairedOver <- function(x, reference, settings = NULL) {
+  meanOver(x - reference, settings)
+}
+
+# How far the same log ratio moves when each setting is left out in turn.
+leaveOutRange <- function(error, reference, settings) {
+  range(vapply(
+    unique(settings),
+    function(s) {
+      m <- meansOver(
+        cbind(error, reference)[settings != s, ]^2,
+        settings[settings != s]
+      )
+      log(m$mean[[1L]] / m$mean[[2L]]) / 2
+    },
+    0
+  ))
+}
 
 # Splits of one data set share rows: Nadeau and Bengio (2003).
 splitsOver <- function(x, testToTrain) {
@@ -252,13 +291,15 @@ splitsOver <- function(x, testToTrain) {
   estimate(mean(x), error, J - 1)
 }
 
-# Across real data sets, one reading each: the mean, its interval from
-# resampling the sets, and Wilcoxon's signed-rank test.
+# Across real data sets, one reading each: the mean and its t interval; beside
+# them the interval from resampling the sets and Wilcoxon's signed-rank test.
 setsOver <- function(x) {
   s <- resampled(length(x), function(i) mean(x[i]))
   ends <- stats::quantile(s, c(0.025, 0.975), names = FALSE)
   c(
-    estimate(mean(x), sd(s), lo = ends[1L], hi = ends[2L]),
+    meanOver(x),
+    loResampled = ends[1L],
+    hiResampled = ends[2L],
     wilcoxon = suppressWarnings(stats::wilcox.test(x)$p.value)
   )
 }
