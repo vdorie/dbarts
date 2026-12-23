@@ -2,11 +2,7 @@
 
 Status: living reference, updated in place whenever a cell changes.
 
-Amended by [pure-c-header](../plans/pure-c-header.md#pure-c-header): the flat C header creates no sampler and
-no longer declares the predictor, test-data, weight, active-row, per-forest, state,
-tree-extraction or augmentation entries - each is a method on the R sampler object the
-handle is now read from. The `retired:` cites below name constructs that are gone; what
-this record says about the R and engine sides still holds.
+The `retired:` cites below name constructs that are gone.
 
 What each shipped response model can and cannot do, one row per model and one column per
 capability that bears on scheduling; every SHIPPED and REFUSED cell carries a cite verified
@@ -302,19 +298,16 @@ lever, at the modern door alone. `"twopart"` is not a family token at either doo
 the same way any other unrecognized token is
 ([`resolveFamily`](../../R/family.R)).
 
-[f2] Student-t is no `family` token and not in the family admission list
-[`parseSamplerSpecification`](../../src/R_interface_bartcore.cpp) reads (retired: [`dbarts_sampler_create`](../../inst/include/dbarts/dbarts.h),
-the flat C entry that once carried this list): a
-finite `resid.df` on the model SEXP selects it ([`parseSamplerSpecification`](../../src/R_interface_bartcore.cpp), [`residualDf`](../../src/R_interface_bartcore.cpp),
-gaussian-only, refused elsewhere by ["student residuals require a continuous"](../../R/spec.R)), and
-the engine family stays `gaussian`; the header's [`DBARTS_FAMILY_STUDENT`](../../inst/include/dbarts/dbarts.h) serves the
-augmentation entries alone.
+[f2] Student-t is no `family` token at R's doors and not in the family admission list
+[`parseSamplerSpecification`](../../src/R_interface_bartcore.cpp) reads: a finite `resid.df` on the model SEXP selects it
+([`parseSamplerSpecification`](../../src/R_interface_bartcore.cpp), [`residualDf`](../../src/R_interface_bartcore.cpp),
+gaussian-only, refused elsewhere by ["student residuals require a continuous"](../../R/spec.R)), and the engine family stays
+`gaussian`. A `dbarts_sampler_spec` names it as [`DBARTS_FAMILY_STUDENT`](../../inst/include/dbarts/dbarts.h).
 
-[f3] Ordinal and nbinom each ship a `DBARTS_FAMILY_*` enumerator; heteroscedastic has none,
-being a control-attribute decoration. The header's specification-attribute block
-(retired: ["SPECIFICATION ATTRIBUTES"](../../inst/include/dbarts/dbarts.h)) documents all three selectors - `bartcore.n.categories`,
-`bartcore.shape` and `bartcore.variance`, which now ride the model ([`parseModel`](../../src/R_interface_bartcore.cpp),
-[`applyVarianceRecord`](../../src/R_interface_bartcore.cpp)).
+[f3] Ordinal and nbinom each ship a `DBARTS_FAMILY_*` enumerator, and a `dbarts_sampler_spec` states their categories and
+shape. Heteroscedastic has neither an enumerator nor a field there: R states it on the model
+([`parseModel`](../../src/R_interface_bartcore.cpp), [`applyVarianceRecord`](../../src/R_interface_bartcore.cpp)), and the flat
+API drives the sampler so built.
 
 [f4] `dbarts(x, y, family = "multinomial")` (matrix interface only) takes a counts matrix or a
 one-hot-expanded factor response ([`dbarts`](../../R/dbarts.R), [`multinomial`](../../R/dbarts.R),

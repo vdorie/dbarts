@@ -120,7 +120,7 @@ S3 adds a forced-unroll macro, `BARTCORE_UNROLL`, beside `BARTCORE_ALWAYS_INLINE
 
 ### Work beside this plan
 
-- **host-neutral-engine** has two halves. Its bridge half (S2a, S2b) is built and reviewed on its branch: it splits the
+- **host-neutral-engine** has two halves, both on main. Its bridge half (S2a, S2b) splits the
   bridge and adds src/sampler_build.cpp, where the refusals of sparse predictors, test predictors and per-column n.cuts
   with several forests and multinomial then live, and where the bridge calls
   [`createSampler`](../../src/bartcore/factory.hpp) and [`createSamplerOverStore`](../../src/bartcore/factory.hpp). S1b,
@@ -134,8 +134,8 @@ S3 adds a forced-unroll macro, `BARTCORE_UNROLL`, beside `BARTCORE_ALWAYS_INLINE
   binned predictors): C32. The mix of moves left it for the mixing study, after 1.0-0 (dec-B1003). It has also raised a
   leaf map of 1 byte a row; S4b's map stays at 4 unless that is ruled.
 - **total-fits-rounding-fault** (Order 56, before 1.0-0) edits [`finalizeTotalFits`](../../src/bartcore/chain.hpp),
-  beside S7's edits, so it lands before S7. Its board note waits for host-neutral-engine, which changes no file of
-  src/bartcore, so it waits for nothing.
+  beside S7's edits, so it lands before S7. It waits for nothing: its board note names host-neutral-engine, which
+  changes no file of src/bartcore.
 - **one-thread-mechanism** (dec-B765) is a slice here, after S4 and before 1.0-0:
   [S13. One way to run threads, then the cutoffs](#s13-one-way-to-run-threads-then-the-cutoffs).
 - **composition-matrix-disagreements** (Order 41.5): resolved. benchmarks/R/composition-matrix.R passes, and
@@ -368,8 +368,8 @@ alternative.
 ## Order
 
 One order for three plans. SC1 to SC3 are sampler-core-and-family-records.md's
-([Slices](sampler-core-and-family-records.md#slices)); G1 and G2 are the two halves of host-neutral-engine (its plan is
-on its branch). Hours are what the work is expected to take, its review and fix round in, from what like slices took
+([Slices](sampler-core-and-family-records.md#slices)); G1 and G2 are the two halves of host-neutral-engine
+(its plan is host-neutral-engine.md). Hours are what the work is expected to take, its review and fix round in, from what like slices took
 ([Totals](#totals)); time spent waiting for the x86 box or an idle laptop is not in them. "By choice" marks a wait no
 code asks for.
 
@@ -381,10 +381,10 @@ code asks for.
 | I | S7 (the timings of C15 and C22, then a, c, b) with S7d and L2 to L6 merged in | engine, shifting | every fit, once | S2, S4, S3, S9; S4b before S7b; S7d; L2 to L6; speed-peer-analysis (C32, by choice) | 63-92 |
 | (I) | S7d linear-leaf accumulators, on a side branch, if their timing gains (C16) | engine, shifting | with I | S3 | 0-11 |
 | L7 | one function per family's latent draw; the shared layer | engine | none | I | 3-6 |
-| G1 | the bridge half: S2a, S2b rebased, and dec-B983 | engine | none | nothing | 3-4 |
+| G1 | the bridge half: S2a, S2b rebased, and dec-B983 | engine | none | on main | |
 | K1 | SC1 the records | engine | none | its engine half nothing; its bridge half G1 | 5-7 |
 | K2 | SC2 the fold, SC3 core and capability object | engine | none | K1 | 7-11 |
-| G2 | the header stage S3, then its ports S4 and records S5 | engine, C header | none | K2 (dec-B1006) | 24-33 |
+| G2 | the header stage S3, then its ports S4 and records S5 | engine, C header | none | on main (stan4bart's port: its pull request 35) | |
 | L1 | the Polya-Gamma unit draw's two cheap tests | engine | none | its x86 timing | 3-5 |
 | D | S12 pnorm; S3 covariate count; S9 small loop fixes | engine | none | S2 for S9's sparse timing only | 17-29 |
 | C2 | S8 src/misc; S11b source check, cell test, refusal reasons | engine (S11b gate-only) | none | S2 (the partition files, the row-test types) | 5-13 |

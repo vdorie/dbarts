@@ -1,6 +1,8 @@
 # host-neutral-engine: a plain-C specification the engine is built from, build-time math and printing, a status from every entry point, and a creation entry in dbarts.h
 
-Status: PLANNED 2026-11-03 on main (c3d268c8f), for dec-B85; amended the same day after a blind critique (BUILD AFTER
+Status: LANDED 2026-12-23: S1 2026-11-03, S2a and S2b 2026-12-22, S3 2026-12-23 (commits 8f57ab57c to e6207e946); of
+S4, treatSens' port is merged and stan4bart's is pull request 35 ([Landing note](#landing-note)). Planned 2026-11-03 on
+main (c3d268c8f), for dec-B85; amended the same day after a blind critique (BUILD AFTER
 AMENDMENTS, then BUILD), for the maintainer's rulings on every open call, and rebased onto main at 8fce28568 after forest-door
 landed. S1 LANDED on main 2026-11-03 as its own feature (dec-A260). Rebased onto main at 7937d252f and amended 2026-11-05 for
 the work landed or planned since ([Amendments of 2026-11-05](#amendments-of-2026-11-05)): S1 as built, coefficient-prior-live
@@ -23,8 +25,7 @@ calls a C caller would see are taken by recommendation with the maintainer away 
 2026-12-17 ([Amendments of 2026-12-17](#amendments-of-2026-12-17)): the 2026-12-13 close-out (dec-A564's marks: calls 52
 and 56 ratified, each with a header sentence, the other six kept), approximate-draws as it now builds (Calls made 35 and
 the close-call field both ways, Calls made 44 the rule, its close-call warning on the warning routing, the order), and
-dec-B942, dec-B949 and dec-B952; revised the same day after its eighth blind critique (eight findings, all taken). The
-main feature is not built.
+dec-B942, dec-B949 and dec-B952; revised the same day after its eighth blind critique (eight findings, all taken).
 Rulings, quoted where they settle a call: dec-B85
 (the staged route), dec-B84 (the header is pure C), dec-B119 (a status from every entry point, the unwind to the entry point staying), dec-A74 (printing chosen at build time, the
 run-time print pointers removed), dec-A73 (a plain-C sigma getter rides this header change), dec-B124 (the specification's
@@ -2767,3 +2768,23 @@ all taken):
 | 6: where call 52's sentence goes | in `numSavedSamples`' comment, DURING A RUN pointing to it (Calls made, 68) |
 | 7: mutant 59 could not fail | a test-capi.R arm reads the installed header and finds each ratified sentence once (a probe of the reading on main's header found a two-line sentence once); mutant 59 now names it |
 | 8: the branches moved | approximate-draws-s2 at 42d944997: header and flat file unchanged, `attachCloseCalls` fixed, four R-only bridge entries, 64-bit counts; the Not verified bullet and The non-finite sweep's opening updated |
+
+## Landing note
+
+The engine is free of R below the bridge, and the flat header creates a sampler and returns a status from every entry that
+takes one.
+
+| slice | on main | calls |
+|---|---|---|
+| S1, build-time math and printing | 2026-11-03 | dec-A260 |
+| S2a and S2b, refusals and the plain-C description | 2026-12-22, commits 0022bfc90 to 4f3010500, merged ahead of the header stage | dec-A653 |
+| S3, the header stage | 2026-12-23, commits 8f57ab57c to e6207e946, pull request 159 | dec-A661 |
+| S4, the consumer ports | treatSens pull request 16 (2c895c4); stan4bart pull request 35 | dec-A666 |
+
+- The review of S3 found a link failure on Windows and a C++ exception that could leave `dbarts_sampler_run`; both were
+  mended before the merge.
+- stan4bart's bitwise-draws job is turned off by a label on its pull request, since the old package does not compile on
+  the new header; its comparison was run by hand and is equal (dec-A666).
+- Not built: the C setter for the test offset, `dbarts_sampler_setTestOffset`, which dec-B975 places in the header stage;
+  and the bound test in src/rc/bounds.c (RC_BOUND_LEQ does not hold a finite upper limit), which the consumers share.
+- Records: the board's items, python-bindings.md's Context, the feature matrix's flat column and NEWS's C API section.

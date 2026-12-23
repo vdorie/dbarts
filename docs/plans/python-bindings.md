@@ -15,15 +15,14 @@ kernel-cleanups".
 
 ## Context
 
-- What blocks it today: misc.a prints via Rprintf (kernel-cleanups
-  removes this); external.a's RNG seeds from R in the bridge but the
-  engine takes ext_rng handles (standalone seeding exists - the
-  equivalence rshim and tests/cpp already run engine code without a
-  live R session, via rshim stubs); the C API takes R spec objects at
-  creation, but the facade underneath takes plain C++ structs - a
-  binding would construct those directly and own its ingestion
-  (no dbartsData; NumPy arrays in, quantization via ColumnStore's
-  existing build path).
+- The engine needs no R below the bridge: math and printing are chosen
+  at build time, a sampler is made from a plain-C description
+  (`dbarts_sampler_create`), and tests/cpp builds C programs that use the
+  library with no R (`standalone-consumer`, `standalone-draws`).
+- What a binding still owns: ingestion (data frames, factors, formulas;
+  NumPy arrays in), resolution (the values `dbarts()` chooses per family
+  for the description's fields), its own build unit, and the standalone
+  recipe, which lives in tests/cpp/Makefile and standalone/.
 - Audience evidence: pymc-bart's traction; no fast embeddable BART
   core exists in Python with a mutation surface (the IRT/BCF embedding
   story is unique).
@@ -34,9 +33,8 @@ kernel-cleanups".
 
 ## Constraints
 
-- Blocked on kernel-cleanups.
-- The spike must not modify dbarts sources beyond what kernel-cleanups
-  already planned; if it needs more, that IS the finding - record it.
+- The spike must not modify dbarts sources; if it needs to, that IS the
+  finding - record it.
 - Out of scope: packaging, wheels, API design polish.
 
 ## Steps
