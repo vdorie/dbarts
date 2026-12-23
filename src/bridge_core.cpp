@@ -615,6 +615,7 @@ PredictorDescription describeSource(const dbarts_predictor_source* source,
   description.numDenseColumns = description.numColumns;
   description.denseCodes = SOURCE_PTR(source, denseCodes);
   description.numDenseCodeColumns = SOURCE_NUM(source, numDenseCodeColumns);
+  description.denseChannels = SOURCE_PTR(source, denseChannels);
   description.numCscColumns = SOURCE_NUM(source, numCscColumns);
   description.cscColumnPointers = SOURCE_PTR(source, cscColumnPointers);
   description.cscRowIndices = SOURCE_PTR(source, cscRowIndices);
@@ -628,38 +629,6 @@ PredictorDescription describeSource(const dbarts_predictor_source* source,
 
 #undef SOURCE_PTR
 #undef SOURCE_NUM
-
-void assignDenseChannels(PredictorDescription& source,
-                         const bartcore::ColumnKind* storeTypes,
-                         size_t numColumns,
-                         std::vector<std::int32_t>& denseChannels) {
-  bool anyCoded = false, anyCsc = false;
-  // read only where the source is as wide as the sampler, since the stage has
-  // not refused one that is not
-  if (source.numColumns == numColumns) {
-    denseChannels.resize(numColumns);
-    for (size_t j = 0; j < numColumns; ++j) {
-      std::int32_t which = source.columnSources != NULL
-        ? source.columnSources[j] : static_cast<std::int32_t>(j);
-      bool coded = which >= 0 && source.denseCodes != NULL &&
-        storeTypes[j] != bartcore::ColumnKind::numeric;
-      denseChannels[j] = coded ? ~which : which;
-      anyCoded = anyCoded || coded;
-      anyCsc = anyCsc || which < 0;
-    }
-  }
-  source.denseChannels = anyCoded ? denseChannels.data() : NULL;
-  if (!anyCoded) {
-    source.denseCodes = NULL;
-    source.numDenseCodeColumns = 0;
-  }
-  // handed on only when a column reads it, so a caller that leaves stray CSC
-  // pointers beside an all-dense map keeps the dense fast path
-  if (!anyCsc) {
-    source.cscColumnPointers = source.cscRowIndices = NULL;
-    source.cscValues = NULL;
-  }
-}
 
 // Every refusal here exists because the source declares its own shape: an
 // argument that does not describe itself is refused rather than read to the
@@ -675,7 +644,7 @@ translateSource(const PredictorDescription& source,
            static_cast<unsigned long>(source.numColumns),
            static_cast<unsigned long>(numColumns));
 
-  // per channel, whether any column reads it: a channel a column needs must be
+  // per block, whether any column reads it: a block a column needs must be
   // present, which is what is refused below the sweep
   bool anyDoubleDense = false, anyCodedDense = false, anyCsc = false;
   for (size_t j = 0; j < numColumns; ++j) {
@@ -713,34 +682,35 @@ translateSource(const PredictorDescription& source,
       anyCsc = true;
       continue;
     }
+    const char* map =
+      source.denseChannels != NULL ? "denseChannels" : "columnSources";
     std::int32_t channel =
       source.denseChannels != NULL ? source.denseChannels[j] : which;
     if (channel < 0) {
       if (static_cast<size_t>(~channel) >= source.numDenseCodeColumns)
         refuse(DBARTS_INVALID_ARGUMENT,
-               "%s: source.columnSources[%lu] names code column %lu, but "
-               "the source declares %lu", caller, column,
+               "%s: source.%s[%lu] names code column %lu, but the source "
+               "declares %lu", caller, map, column,
                static_cast<unsigned long>(~channel),
                static_cast<unsigned long>(source.numDenseCodeColumns));
       anyCodedDense = true;
     } else {
       if (static_cast<size_t>(channel) >= source.numDenseColumns)
         refuse(DBARTS_INVALID_ARGUMENT,
-               "%s: source.columnSources[%lu] names dense column %lu, past "
-               "the source's own width", caller, column,
+               "%s: source.%s[%lu] names dense column %lu, past the source's "
+               "own width", caller, map, column,
                static_cast<unsigned long>(channel));
       anyDoubleDense = true;
     }
   }
-  // a channel is required by the columns that read it, not by the other one
-  // being present: a code channel beside a numeric dense column does not
-  // supply that column's values
+  // a block is required by the columns that read it, not by the other one
+  // being present
   if (anyDoubleDense && source.denseValues == NULL)
     refuse(DBARTS_INVALID_ARGUMENT,
            "%s: a dense-backed column names no denseValues", caller);
   if (anyCodedDense && source.denseCodes == NULL)
     refuse(DBARTS_INVALID_ARGUMENT,
-           "%s: a factor column names no denseCodes", caller);
+           "%s: a code-backed column names no denseCodes", caller);
   if (anyCsc && (source.cscColumnPointers == NULL ||
                  source.cscRowIndices == NULL || source.cscValues == NULL))
     refuse(DBARTS_INVALID_ARGUMENT,
@@ -765,9 +735,13 @@ translateSource(const PredictorDescription& source,
   view.denseValues = source.denseValues;
   view.denseCodes = source.denseCodes;
   view.denseChannels = source.denseChannels;
-  view.cscColumnPointers = source.cscColumnPointers;
-  view.cscRowIndices = source.cscRowIndices;
-  view.cscValues = source.cscValues;
+  // handed on only when a column reads it, so a caller that leaves stray CSC
+  // pointers beside an all-dense map keeps the dense fast path
+  if (anyCsc) {
+    view.cscColumnPointers = source.cscColumnPointers;
+    view.cscRowIndices = source.cscRowIndices;
+    view.cscValues = source.cscValues;
+  }
   view.columnSources = source.columnSources;
   view.categoryCounts = source.categoryCounts;
   if (source.referenceCodes != NULL) {
@@ -778,6 +752,18 @@ translateSource(const PredictorDescription& source,
     view.referenceCodes = referenceCodes.data();
   }
   return view;
+}
+
+void refuseBadLevelIndices(const double* y, size_t numLevels,
+                           size_t numObservations, const char* caller,
+                           const char* advice) {
+  for (size_t i = 0; i < numObservations; ++i)
+    if (!std::isfinite(y[i]) || y[i] != std::floor(y[i]) || y[i] < 0.0 ||
+        y[i] >= static_cast<double>(numLevels))
+      refuse(DBARTS_INVALID_ARGUMENT,
+             "%s: an ordinal response must be an integer category index in "
+             "[0, %lu]%s", caller, static_cast<unsigned long>(numLevels - 1),
+             advice);
 }
 
 void refuseSparseLeafCovariate(const bartcore::SamplerShape& shape,

@@ -12,20 +12,37 @@
 #include <dbarts/dbarts.h>
 
 #include "bridge_core.hpp"
-#include "spec_internal.h"
+#include "spec_extension.hpp"
 
 namespace bartcore_bridge {
 
 /// Copies a caller's structSize-led struct at \p given into the \p knownSize
 /// bytes at \p known, which lead with a size_t set to \p knownSize, reading
 /// \p given's own size and taking what lies past it as zero. Errors on a size
-/// of 0, the remedy being \p initializer, on one below \p firstSize, the
-/// struct's size at its first release, and on one past knownSize where a byte
-/// there is not zero, naming the first byte. \p name is the caller's word for
-/// the struct and \p type its C type, \p caller labels the errors.
+/// of 0, the remedy being \p initializer or \p type's _init entry, on one below
+/// \p firstSize, the struct's size at its first release, and on one past
+/// knownSize where a byte there is not zero, naming the first byte. \p name is
+/// the caller's word for the struct and \p type its C type, \p caller labels
+/// the errors.
 void readSizedStruct(void* known, std::size_t knownSize, std::size_t firstSize,
                      const void* given, const char* name, const char* type,
                      const char* initializer, const char* caller);
+
+/// Writes a caller's structSize-led struct afresh, for the entry \p caller that
+/// stands in for its initializer: the \p knownSize bytes at \p initial, which
+/// are that initializer's, cut or followed by zeros to \p givenSize, the
+/// caller's size of it, which becomes its structSize. Errors, writing nothing,
+/// as readSizedStruct does on a null \p given and on a size below
+/// \p firstSize, 0 included.
+void initializeSizedStruct(void* given, std::size_t givenSize,
+                           const void* initial, std::size_t knownSize,
+                           std::size_t firstSize, const char* name,
+                           const char* type, const char* caller);
+
+/// The size of dbarts_sampler_spec at its first release.
+constexpr std::size_t firstSpecSize =
+  offsetof(dbarts_sampler_spec, sparseDensityThreshold) +
+  sizeof(dbarts_sampler_spec::sparseDensityThreshold);
 
 /// Errors on a response outside its kind's support (validateResponseSupport)
 /// and on one whose \p trials, \p weights or fixed \p shape would have a row
@@ -44,7 +61,7 @@ void validateWeightedResponse(bartcore::ResponseKind kind,
 /// buffers the views point into.
 struct PredictorViews {
   std::vector<bartcore::ColumnKind> kinds;
-  SourceBuffers buffers, testBuffers;
+  std::vector<bartcore::xint_t> referenceCodes, testReferenceCodes;
   bartcore::PredictorSource x;
   bartcore::PredictorSource xTest; ///< no rows where there is no test set
 };
@@ -92,6 +109,12 @@ private:
     return spec_.family == DBARTS_FAMILY_MULTINOMIAL;
   }
   bool hasSeveralForests() const { return extension_.numForests > 0; }
+  /// Whether y is an ordinal response in the header's levels, from 0, which the
+  /// engine counts from 1.
+  bool levelsCountFromZero() const {
+    return facts_->support == bartcore::ResponseSupport::categoryIndex &&
+           extension_.levelsCountFromOne == 0;
+  }
 
   void readFamily();
   void readWeights();

@@ -1118,6 +1118,8 @@ const std::map<std::string, std::pair<Entry, const char*>>& entryTable() {
     {"dbarts_apiHash", {E::reads, ""}},
     {"dbarts_lastErrorMessage", {E::reads, ""}},
     {"dbarts_statusString", {E::reads, ""}},
+    {"dbarts_sampler_spec_init", {E::reads, ""}},
+    {"dbarts_sampler_create", {E::noRow, "creates a sampler"}},
     {"dbarts_sampler_destroy", {E::noRow, "destroys the sampler"}},
     {"dbarts_sampler_run", {E::sweeps, "sweeps"}},
     {"dbarts_sampler_sampleTreesFromPrior",

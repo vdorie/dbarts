@@ -119,11 +119,11 @@ expect_false(identical(hashes$text, "0x68dd56c5fa1d1b78"))
 # the token before the chain view's shared level move: an operation appended
 # to the view moves both its operations' text and its layout
 expect_false(identical(hashes$text, "0xf41da14c3deb350d"))
-# the token before every entry returned a status
+# the token before every entry returned a status and C could create a sampler
 expect_false(identical(hashes$text, "0x8a9c14b4c33496fb"))
 # and it does NOT move for doc text outside what it folds, which the token
 # cannot see
-expect_identical(hashes$text, "0x8fa1805ab781c337")
+expect_identical(hashes$text, "0x9c658a5c4601fecc")
 
 # the two version components did NOT move: no version of this API has shipped,
 # so whatever they read at the first release becomes the initial contract, and
@@ -1132,7 +1132,8 @@ makeSource <- function(
   refs = NULL,
   numCscColumns = NULL,
   codes = NULL,
-  numCodeColumns = NULL
+  numCodeColumns = NULL,
+  channels = NULL
 ) {
   spec <- list(
     numRows = as.integer(numRows),
@@ -1167,6 +1168,9 @@ makeSource <- function(
   }
   if (!is.null(numCodeColumns)) {
     spec$numDenseCodeColumns <- as.integer(numCodeColumns)
+  }
+  if (!is.null(channels)) {
+    spec$denseChannels <- as.integer(channels)
   }
   spec
 }
@@ -1266,30 +1270,29 @@ expect_identical(
 )
 
 # the code channel: a caller whose factor column is already integer codes
-# hands it over as integers, and the answer is the dense one bitwise. Both
-# blocks are indexed by the SAME columnSources[j], within the channel the
-# sampler's kind for that column selects - so under the identity map the code
-# block is indexed by predictor position and its column 0 goes unread
+# hands it over as integers, and the answer is the dense one bitwise.
+# denseChannels says where each dense predictor is: v >= 0 names a column of
+# denseValues, v < 0 column -v - 1 of denseCodes, whatever else the blocks hold
 codesIntSrc <- as.integer(codesTestSrc)
 srcCodedIdentity <- makeSource(
   nTestSrc,
   2L,
   dense = c(x1TestSrc, rep(0, nTestSrc)),
-  codes = c(rep(0L, nTestSrc), codesIntSrc)
+  codes = c(rep(0L, nTestSrc), codesIntSrc),
+  channels = c(0L, -2L)
 )
 expect_identical(
   CALL("capi_predict_source", ptrSrc, srcCodedIdentity),
   predDenseSrc
 )
 
-# and an explicit map is what makes the packed form legal: each column names
-# its index WITHIN its own channel, so both blocks are one column wide
+# and each block may hold the columns read from it alone, one here
 srcCodedPacked <- makeSource(
   nTestSrc,
   2L,
   dense = x1TestSrc,
   codes = codesIntSrc,
-  map = c(0L, 0L)
+  channels = c(0L, -1L)
 )
 expect_identical(
   CALL("capi_predict_source", ptrSrc, srcCodedPacked),
@@ -1304,20 +1307,28 @@ srcCodedCsc <- makeSource(
   codes = codesIntSrc,
   cscColumns = list(cscColumn(x1TestSrc, 0)),
   map = c(-1L, 0L),
-  types = c(0L, 1L)
+  types = c(0L, 1L),
+  channels = c(0L, -1L)
 )
 expect_identical(
   CALL("capi_predict_source", ptrSrc, srcCodedCsc),
   predDenseSrc
 )
 
-# a null code channel is the double path every caller written before the
-# field takes, unchanged
+# with no channels named, every dense predictor is a column of denseValues, and
+# codes that say otherwise go unread
 srcNoCodes <- makeSource(nTestSrc, 2L, dense = denseTestSrc)
 expect_identical(CALL("capi_predict_source", ptrSrc, srcNoCodes), predDenseSrc)
+srcUnread <- makeSource(
+  nTestSrc,
+  2L,
+  dense = denseTestSrc,
+  codes = rep(7L, 2L * nTestSrc)
+)
+expect_identical(CALL("capi_predict_source", ptrSrc, srcUnread), predDenseSrc)
 
-# a code channel does not supply a NUMERIC dense column's values, so a source
-# that leaves denseValues out is refused rather than read through a null
+# so a source with codes and no denseValues is refused rather than read through
+# a null, and one that names a code column it does not carry likewise
 srcCodesOnly <- makeSource(
   nTestSrc,
   2L,
@@ -1329,9 +1340,8 @@ expect_error(
 )
 
 # an ORDERED factor's codes come from the same channel, though its column
-# splits on order and is stored as a numeric one is: the code channel is chosen
-# by the column being a factor, not by the rule it splits on. The dense block
-# holds other codes for it, so a source read there answers differently
+# splits on order and is stored as a numeric one is. The dense block holds other
+# codes for it, so a source read there answers differently
 frameOrdered <- data.frame(
   x1 = frameSrc$x1,
   f = factor(labelsSrc, levels = levelsSrc, ordered = TRUE)
@@ -1358,7 +1368,8 @@ expect_identical(
       nTestSrc,
       2L,
       dense = misleading,
-      codes = c(rep(0L, nTestSrc), codesIntSrc)
+      codes = codesIntSrc,
+      channels = c(0L, -1L)
     )
   ),
   predOrdered
@@ -1384,13 +1395,14 @@ expect_identical(
 )
 
 # and the code block declares its own extent, so an index past it is refused
-# rather than read past the caller's array: the identity map with a PACKED
-# one-column code block is exactly that mistake
+# rather than read past the caller's array: the predictor's own number, where
+# the block holds one column, is exactly that mistake
 srcCodesNarrow <- makeSource(
   nTestSrc,
   2L,
   dense = c(x1TestSrc, rep(0, nTestSrc)),
-  codes = codesIntSrc
+  codes = codesIntSrc,
+  channels = c(0L, -2L)
 )
 expect_error(
   CALL("capi_predict_source", ptrSrc, srcCodesNarrow),
@@ -1407,7 +1419,7 @@ srcCodedNA <- makeSource(
   2L,
   dense = x1TestSrc,
   codes = codesWithNA,
-  map = c(0L, 0L)
+  channels = c(0L, -1L)
 )
 expect_error(
   CALL("capi_predict_source", ptrSrc, srcCodedNA),
@@ -1536,7 +1548,10 @@ expect_identical(
 )
 expect_identical(
   refusedSource(cbind(x1TestSrc, replace(codesTestSrc, 1L, 9))),
-  "categorical test predictors must hold existing category codes"
+  paste(
+    "dbarts_sampler_predict: categorical test predictors must hold existing",
+    "category codes"
+  )
 )
 
 # the read guard on the caller-filled struct, the input-side twin of the
@@ -3115,7 +3130,10 @@ inRun <- entryNames$in.run
 expect_identical(
   sort(inRun),
   sort(grep(
-    "^dbarts_(api|statusString|lastError|sampler_(num|k|uses|family))",
+    paste0(
+      "^dbarts_(api|statusString|lastError|",
+      "sampler_(spec_init|create|num|k|uses|family))"
+    ),
     entryNames$all,
     invert = TRUE,
     value = TRUE
@@ -3224,6 +3242,112 @@ sampler <- dbarts(
 )
 ptr <- sampler$getPointer()
 expect_equal(CALL("capi_set_sigma", ptr, 0.5), -1L)
+
+# a sampler made from C draws what the R object's does, of the same data, seed
+# and settings: each family with its own channel of the description, a factor
+# column, a test set, two chains and saved trees
+nMade <- 60L
+xMade <- cbind(a = rnorm(nMade), b = runif(nMade))
+fMade <- factor(sample(c("u", "v", "w"), nMade, replace = TRUE))
+frameMade <- data.frame(xMade, f = fMade)
+trialsMade <- sample(1:4, nMade, replace = TRUE)
+countsMade <- rbinom(nMade, trialsMade, plogis(xMade[, 1L]))
+responsesMade <- list(
+  gaussian = xMade[, 1L] + 0.3 * rnorm(nMade),
+  counted = xMade[, 1L] + 0.3 * rnorm(nMade),
+  binomial = cbind(countsMade, trialsMade - countsMade),
+  ordinal = factor(
+    findInterval(xMade[, 1L] + 0.5 * rnorm(nMade), c(-0.5, 0.5)),
+    levels = 0:2,
+    ordered = TRUE
+  )
+)
+sourceMade <- function(rows) {
+  makeSource(
+    length(rows),
+    3L,
+    dense = xMade[rows, ],
+    codes = as.integer(fMade)[rows] - 1L,
+    channels = c(0L, 1L, -1L),
+    types = c(0L, 0L, 1L),
+    counts = c(0L, 0L, 3L)
+  )
+}
+for (name in names(responsesMade)) {
+  yMade <- responsesMade[[name]]
+  arguments <- list(
+    frameMade,
+    yMade,
+    test = frameMade[1:5, ],
+    n.trees = 10L,
+    n.samples = 4L,
+    control = dbartsControl(
+      n.chains = 2L,
+      n.threads = 1L,
+      keepTrees = TRUE,
+      updateState = FALSE,
+      seed = 31L
+    )
+  )
+  described <- list(
+    x = sourceMade(seq_len(nMade)),
+    xTest = sourceMade(1:5),
+    y = as.double(yMade)[seq_len(nMade)],
+    family = familyConstants[["gaussian"]],
+    numTrees = 10L,
+    numChains = 2L,
+    keepTrees = 1L,
+    numSamplesToStore = 4L,
+    hasSeed = 1L,
+    seed = 31L
+  )
+  if (name == "counted") {
+    arguments$weights <- as.double(trialsMade)
+    arguments$weights.type <- "frequency"
+    described$weights <- as.double(trialsMade)
+    described$weightsType <- 2L
+  } else if (name == "binomial") {
+    arguments$family <- "logistic"
+    described$family <- familyConstants[["logistic"]]
+    described$trials <- as.double(trialsMade)
+    described$nodeScale <- pi * sqrt(3)
+    described$kIsDrawn <- 1L
+  } else if (name == "ordinal") {
+    arguments$family <- "ordinal"
+    described$y <- as.integer(yMade) - 1
+    described$family <- familyConstants[["ordinal"]]
+    described$numCategories <- 3L
+    described$nodeScale <- 3
+  }
+  twin <- do.call(dbarts, arguments)
+  if (name %in% c("gaussian", "counted")) {
+    described$sigmaEstimate <- twin$data@sigma
+  }
+  dimsTwin <- CALL("capi_dims", twin$getPointer())
+  runTwin <- CALL("capi_run", twin$getPointer(), 3L, 4L, TRUE, FALSE)
+  for (useEntry in c(FALSE, TRUE)) {
+    made <- CALL("capi_create", described, useEntry)
+    expect_identical(CALL("capi_dims", made), dimsTwin)
+    expect_identical(
+      CALL("capi_run", made, 3L, 4L, TRUE, FALSE),
+      runTwin,
+      info = name
+    )
+    expect_identical(
+      CALL("capi_predict_source", made, sourceMade(1:5)),
+      CALL("capi_predict_source", twin$getPointer(), sourceMade(1:5)),
+      info = name
+    )
+    CALL("capi_free", made)
+  }
+}
+# and one it cannot make is an R error in the entry's own words, no handle left
+described$family <- familyConstants[["multinomial"]]
+expect_identical(
+  tryCatch(CALL("capi_create", described, FALSE), error = conditionMessage),
+  "dbarts_sampler_create: this build creates no multinomial sampler from C"
+)
+rm(twin, made, described, arguments, dimsTwin, runTwin)
 
 # the adapters' finalizers live in the library, so they run before it goes
 rm(sampler, ptr, countingCallback, recordingCallback)

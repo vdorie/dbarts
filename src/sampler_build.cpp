@@ -2,7 +2,7 @@
 
 #include <algorithm> // min
 #include <cmath>     // fabs, floor, isfinite, sqrt
-#include <cstddef>   // offsetof
+#include <cstddef>   // size_t
 #include <cstring>   // memcpy, memset
 #include <limits>    // quiet_NaN
 #include <numbers>   // pi
@@ -125,27 +125,10 @@ void validateCategoricalPredictors(const PredictorViews& views,
   }
 }
 
-/// The engine's view of one of a spec's sources, a test set's columns typed as
-/// the training ones are.
-bartcore::PredictorSource
-viewOf(PredictorDescription& source, const DenseSplit& split,
-       const std::vector<bartcore::ColumnKind>& kinds, const char* caller,
-       SourceBuffers& buffers) {
-  if (split.channels != nullptr) {
-    source.denseChannels = split.channels;
-    source.numDenseColumns = split.numDenseColumns;
-  } else {
-    assignDenseChannels(source, kinds.data(), kinds.size(),
-                        buffers.denseChannels);
-  }
-  return translateSource(source, kinds.data(), kinds.size(), caller,
-                         buffers.referenceCodes);
-}
-
 /// Reads a spec's two predictor sets, the training one fixing every column's
-/// kind.
+/// kind, a test set's among them.
 void readPredictorViews(PredictorViews& views, const dbarts_sampler_spec& spec,
-                        const SpecExtension& extension, const char* caller) {
+                        const char* caller) {
   PredictorDescription x = describeSource(spec.x, caller);
   if (x.numRows == 0 || x.numColumns == 0)
     refuse(DBARTS_INVALID_ARGUMENT,
@@ -161,7 +144,8 @@ void readPredictorViews(PredictorViews& views, const dbarts_sampler_spec& spec,
       views.kinds[j] = bartcore::ColumnKind::orderedFactor;
     anyFactor = anyFactor || views.kinds[j] != bartcore::ColumnKind::numeric;
   }
-  views.x = viewOf(x, extension.xSplit, views.kinds, caller, views.buffers);
+  views.x = translateSource(x, views.kinds.data(), views.kinds.size(), caller,
+                            views.referenceCodes);
   if (anyFactor) views.x.columnTypes = views.kinds.data();
 
   views.xTest = bartcore::PredictorSource{};
@@ -169,8 +153,9 @@ void readPredictorViews(PredictorViews& views, const dbarts_sampler_spec& spec,
     std::string label = std::string(caller) + ": xTest";
     PredictorDescription xTest = describeSource(spec.xTest, label.c_str());
     if (xTest.numRows > 0)
-      views.xTest = viewOf(xTest, extension.xTestSplit, views.kinds,
-                           label.c_str(), views.testBuffers);
+      views.xTest = translateSource(xTest, views.kinds.data(),
+                                    views.kinds.size(), label.c_str(),
+                                    views.testReferenceCodes);
   }
   validateCategoricalPredictors(views, caller);
 }
@@ -313,8 +298,9 @@ void readSizedStruct(void* known, size_t knownSize, size_t firstSize,
   std::memcpy(&givenSize, given, sizeof givenSize);
   if (givenSize == 0)
     refuse(DBARTS_INVALID_ARGUMENT,
-           "%s: %s.structSize is 0 - set it to sizeof(%s) (e.g. %s s = %s)",
-           caller, name, type, type, initializer);
+           "%s: %s.structSize is 0 - set it to sizeof(%s) (e.g. %s s = %s, or "
+           "%s_init(&s, sizeof s))", caller, name, type, type, initializer,
+           type);
   if (givenSize < firstSize)
     refuse(DBARTS_INVALID_ARGUMENT,
            "%s: structSize %lu is smaller than any %s", caller,
@@ -329,6 +315,20 @@ void readSizedStruct(void* known, size_t knownSize, size_t firstSize,
   std::memset(known, 0, knownSize);
   std::memcpy(known, given, std::min(givenSize, knownSize));
   std::memcpy(known, &knownSize, sizeof knownSize);
+}
+
+void initializeSizedStruct(void* given, size_t givenSize, const void* initial,
+                           size_t knownSize, size_t firstSize,
+                           const char* name, const char* type,
+                           const char* caller) {
+  if (given == nullptr)
+    refuse(DBARTS_INVALID_ARGUMENT, "%s: %s is NULL", caller, name);
+  if (givenSize < firstSize)
+    refuse(DBARTS_INVALID_ARGUMENT, "%s: structSize %lu is smaller than any %s",
+           caller, static_cast<unsigned long>(givenSize), type);
+  std::memset(given, 0, givenSize);
+  std::memcpy(given, initial, std::min(givenSize, knownSize));
+  std::memcpy(given, &givenSize, sizeof givenSize);
 }
 
 void validateWeightedResponse(bartcore::ResponseKind kind,
@@ -354,7 +354,7 @@ std::unique_ptr<bartcore::ColumnStore>
 buildStore(const dbarts_sampler_spec& spec, const SpecExtension& extension,
            const std::vector<size_t>& gatherColumns, const char* caller) {
   PredictorViews views;
-  readPredictorViews(views, spec, extension, caller);
+  readPredictorViews(views, spec, caller);
   refuseBadCutCounts(spec, views.kinds.size(), caller);
   auto store = std::make_unique<bartcore::ColumnStore>();
   // the layout choice is read at build, so it is set before it
@@ -376,14 +376,11 @@ void SamplerBuild::prepare(const dbarts_sampler_spec* spec,
                            const char* caller) {
   caller_ = caller;
   extension_ = extension;
-  readSizedStruct(&spec_, sizeof spec_,
-                  offsetof(dbarts_sampler_spec, sparseDensityThreshold) +
-                    sizeof spec_.sparseDensityThreshold,
-                  spec, "spec", "dbarts_sampler_spec",
-                  "DBARTS_SAMPLER_SPEC_INIT", caller);
+  readSizedStruct(&spec_, sizeof spec_, firstSpecSize, spec, "spec",
+                  "dbarts_sampler_spec", "DBARTS_SAMPLER_SPEC_INIT", caller);
   readFamily();
   if (extension_.store == nullptr) {
-    readPredictorViews(views_, spec_, extension_, caller_);
+    readPredictorViews(views_, spec_, caller_);
     numObservations_ = views_.x.numRows;
     numPredictors_ = views_.x.numColumns;
     numTestRows_ = views_.xTest.numRows;
@@ -484,9 +481,13 @@ void SamplerBuild::readResponse() {
     refuse(DBARTS_INVALID_ARGUMENT,
            "%s: an ordinal response needs numCategories of at least 2",
            caller_);
-  validateWeightedResponse(facts_->kind, spec_.numCategories, spec_.y,
-                           spec_.trials, weights_, spec_.shape,
-                           numObservations_, caller_);
+  if (levelsCountFromZero())
+    refuseBadLevelIndices(spec_.y, spec_.numCategories, numObservations_,
+                          caller_, "");
+  else
+    validateWeightedResponse(facts_->kind, spec_.numCategories, spec_.y,
+                             spec_.trials, weights_, spec_.shape,
+                             numObservations_, caller_);
   if (facts_->carriesCensoring) {
     // a weighted truncated-latent draw is not a coherent likelihood
     if (weights_ != nullptr)
@@ -869,6 +870,8 @@ void SamplerBuild::adoptData() {
   holder_->ownedOffset.resize(numObservations_);
   holder_->ownedTestOffset.resize(numTestRows_);
   spec_.y = adoptVector(holder_->ownedResponse, spec_.y, numObservations_);
+  if (levelsCountFromZero())
+    for (double& level : holder_->ownedResponse) level += 1.0;
   spec_.offset =
     adoptVector(holder_->ownedOffset, spec_.offset, numObservations_);
   spec_.testOffset =
@@ -893,7 +896,7 @@ void SamplerBuild::makeGenerators() {
       rng = nullptr;
     }
     if (rng == nullptr)
-      refuse(DBARTS_INVALID_ARGUMENT, "could not allocate rng");
+      refuse(DBARTS_OUT_OF_MEMORY, "could not allocate rng");
     return rng;
   };
   ChainRngs seeder(1);

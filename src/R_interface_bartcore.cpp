@@ -2592,8 +2592,7 @@ template <typename T> const T* dataOrNull(const std::vector<T>& values) {
   return values.empty() ? NULL : values.data();
 }
 
-/// A parsed predictor set as the header describes one; the channel map, which
-/// the header does not carry, travels beside it (DenseSplit).
+/// A parsed predictor set as the header describes one.
 dbarts_predictor_source sourceOf(const PredictorDescription& described) {
   dbarts_predictor_source source = DBARTS_PREDICTOR_SOURCE_INIT;
   source.numRows = described.numRows;
@@ -2609,6 +2608,7 @@ dbarts_predictor_source sourceOf(const PredictorDescription& described) {
   source.referenceCodes = described.referenceCodes;
   source.denseCodes = described.denseCodes;
   source.numDenseCodeColumns = described.numDenseCodeColumns;
+  source.denseChannels = described.denseChannels;
   return source;
 }
 
@@ -2621,10 +2621,6 @@ void fillPredictors(CreationSpec& creation, const ParsedControl& control,
   creation.xTest = sourceOf(data.testPredictors);
   spec.x = &creation.x;
   spec.xTest = &creation.xTest;
-  creation.extension.xSplit = { data.predictors.denseChannels,
-                                data.predictors.numDenseColumns };
-  creation.extension.xTestSplit = { data.testPredictors.denseChannels,
-                                    data.testPredictors.numDenseColumns };
   spec.maxNumCuts = data.maxNumCuts.data();
   spec.useQuantiles = data.useQuantiles;
   spec.sparseDensityThreshold = control.sparseDensityThreshold;
@@ -2684,6 +2680,7 @@ void fillSpecification(CreationSpec& creation, const ParsedControl& control,
   dbarts_sampler_spec& spec(creation.spec);
   fillPredictors(creation, control, data);
   spec.y = data.y;
+  creation.extension.levelsCountFromOne = 1;
   spec.trials = dataOrNull(data.binomialTrials);
   spec.weights = data.weights;
   // the R surface refuses a stated "precision" under a family with no residual

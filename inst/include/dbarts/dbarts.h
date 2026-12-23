@@ -33,12 +33,12 @@
 /// dbarts_apiHash() adds an exact ABI token beside it, for a consumer that
 /// wants lockstep rather than compatibility; the stubs check it too, but only
 /// when the consumer defines DBARTS_REQUIRE_EXACT_ABI before including this
-/// header. The interface only ever grows: names and
-/// signatures below are stable and function additions arrive under new names (a
-/// minor bump), while dbarts_results grows in place by appending fields - its
-/// leading structSize keeps callers compiled against an older layout safe, and
-/// the caller-filled struct below (dbarts_predictor_source) carries the same
-/// leading member for the same reason, in the other direction.
+/// header. The interface only ever grows: names and signatures below are stable
+/// and function additions arrive under new names (a minor bump), while
+/// dbarts_results grows in place by appending fields - its leading structSize
+/// keeps callers compiled against an older layout safe, and the caller-filled
+/// structs below (dbarts_predictor_source and dbarts_sampler_spec) carry the
+/// same leading member for the same reason, in the other direction.
 ///
 /// Contracts common to all entry points:
 /// - Validation is deliberately partial: consumers are compiled packages, so
@@ -49,8 +49,8 @@
 ///   past its range. What is NOT checked is the plain pointer: the sampler
 ///   handle, an output buffer, and a required input vector are dereferenced as
 ///   handed, so a null (or destroyed, or short) one crashes rather than
-///   failing. The one exception is dbarts_sampler_destroy itself.
-/// - STATUSES. Every entry that takes a sampler returns a dbarts_status: zero
+///   failing. The one exception is dbarts_sampler_destroy, which takes NULL.
+/// - STATUSES. Every entry that can fail returns a dbarts_status: zero
 ///   is success, a positive value a success with a note, and a negative value a
 ///   failure. A failed call has changed nothing unless its own text says so,
 ///   and dbarts_lastErrorMessage says what went wrong; dbarts_statusString
@@ -89,22 +89,24 @@
 ///   or print through R; every other entry may be called on any thread. A chain
 ///   view's operations (dbarts_chain_view) are called on the thread that runs
 ///   the hook they are handed to.
-/// - THE HANDLE. There is no creation entry here: a dbarts_sampler* is the
+/// - THE HANDLE. A dbarts_sampler* comes from one of two places.
+///   dbarts_sampler_create makes one from a dbarts_sampler_spec, and its caller
+///   owns it: it lives until dbarts_sampler_destroy frees it. Or it is the
 ///   address stored in an R dbartsSampler object's external pointer, which a
-///   consumer builds from R and reads with R_ExternalPtrAddr in its own
-///   code. dbarts() takes a formula or a matrix, not a model object, so a
-///   consumer starting from its own already-built (control, model, data)
-///   triple (dbartsSpec() resolves one without constructing a sampler)
-///   builds the sampler with methods::new("dbartsSampler", control, model,
-///   data) and reads the handle back with that object's $getPointer(). The
-///   handle is valid until that R object is
-///   garbage collected or REPLACES its pointer, which the object does
-///   whenever it re-creates its engine from a stored state, so re-read the
-///   handle after any R-side restore and keep the R object reachable for as
-///   long as you hold one. Everything this header does not reach - creation,
-///   the predictor and weight conduits, the state round trip, tree
-///   extraction, the multi-forest surface - is an R method on that same
-///   object, and the two views drive one engine.
+///   consumer builds from R and reads with R_ExternalPtrAddr in its own code.
+///   dbarts() takes a formula or a matrix, not a model object, so a consumer
+///   starting from its own already-built (control, model, data) triple
+///   (dbartsSpec() resolves one without constructing a sampler) builds the
+///   sampler with methods::new("dbartsSampler", control, model, data) and reads
+///   the handle back with that object's $getPointer(). That handle is valid
+///   until the R object is garbage collected or REPLACES its pointer, which the
+///   object does whenever it re-creates its engine from a stored state, so
+///   re-read the handle after any R-side restore and keep the R object
+///   reachable for as long as you hold one. What this header does not reach -
+///   models of several forests, the predictor and weight changes, the state
+///   round trip, tree extraction - is an R method on that same object, and the
+///   two views drive one engine; a sampler made by dbarts_sampler_create has
+///   the entries of this header alone.
 /// - COPY-ON-SET. dbarts_sampler_setResponse and dbarts_sampler_setOffset
 ///   COPY into buffers the sampler owns and allocated at creation: the
 ///   caller's array is free the moment the call returns, and no set here
@@ -156,19 +158,20 @@
 /// ABI enums' enumerator names and values, the statuses' words, the value of
 /// DBARTS_DRAW_ALL, the stringized signatures of the three callback types and
 /// of the chain view's operations, and the LAYOUT of every struct that crosses
-/// the ABI - dbarts_results, dbarts_predictor_source, dbarts_draw,
-/// dbarts_chain_view, dbarts_draw_result - as the compiler reports it: each
-/// struct's size, and each field's name paired with its offset, both in pointer
-/// units so the token is one number on every supported platform. dbarts_draw is
-/// the exception that rule needs: it is the one struct carrying by-value
-/// doubles, whose offset in pointer units is not the same number everywhere, so
-/// it folds its FIELD COUNT in place of its size and folds those doubles by
-/// name, declaration position and width instead of by offset. So a field
-/// appended, removed, reordered or retyped to a different width, a renamed
-/// field, and a renumbered or added enumerator all move it. What it still does
-/// not see is an in-place type swap of a struct field of the SAME width
-/// (double* -> int64_t* under an unchanged name), which moves no offset and no
-/// name; that residue is announced to consumers by hand.
+/// the ABI - dbarts_results, dbarts_predictor_source, dbarts_sampler_spec,
+/// dbarts_draw, dbarts_chain_view, dbarts_draw_result - as the compiler reports
+/// it: each struct's size, and each field's name paired with its offset, both
+/// in pointer units so the token is one number on every supported platform.
+/// dbarts_draw and dbarts_sampler_spec are the exceptions that rule needs: they
+/// carry doubles and ints by value, whose offsets in pointer units are not the
+/// same number everywhere, so each folds its FIELD COUNT in place of its size
+/// and folds its fields by name, declaration position and width instead of by
+/// offset where that offset is not one number. So a field appended, removed,
+/// reordered or retyped to a different width, a renamed field, and a renumbered
+/// or added enumerator all move it. What it still does not see is an in-place
+/// type swap of a struct field of the SAME width (double* -> int64_t* under an
+/// unchanged name), which moves no offset and no name; that residue is
+/// announced to consumers by hand.
 ///
 /// dbarts_apiHash() == DBARTS_C_API_HASH is an OPT-IN exact-ABI check beside
 /// the major/minor handshake the stubs always enforce: while the version
@@ -180,18 +183,17 @@
 /// symbols by hand checks it alongside the major/minor handshake by the same
 /// choice.
 ///
-/// It moves on ADDITIVE changes too, since an append moves a struct's size -
-/// its field count, for dbarts_draw:
-/// after 1.0-0 such an append bumps DBARTS_C_API_MINOR and re-bakes this token
-/// together, so a consumer that wants append-COMPATIBILITY gates on
-/// major-equality plus a minor floor (plus each struct's structSize contract)
-/// and leaves DBARTS_REQUIRE_EXACT_ABI undefined, reserving hash equality for
-/// the lockstep EXACTNESS check.
+/// It moves on ADDITIVE changes too, since an append moves a struct's size or
+/// its field count: after 1.0-0 such an append bumps DBARTS_C_API_MINOR and
+/// re-bakes this token together, so a consumer that wants append-COMPATIBILITY
+/// gates on major-equality plus a minor floor (plus each struct's structSize
+/// contract) and leaves DBARTS_REQUIRE_EXACT_ABI undefined, reserving hash
+/// equality for the lockstep EXACTNESS check.
 ///
 /// A consumer may pre-define DBARTS_C_API_HASH to force a mismatch; nothing
 /// but a test of the handshake itself has reason to.
 #ifndef DBARTS_C_API_HASH
-#  define DBARTS_C_API_HASH 0x8fa1805ab781c337ULL
+#  define DBARTS_C_API_HASH 0x9c658a5c4601feccULL
 #endif
 
 #ifdef __cplusplus
@@ -206,10 +208,9 @@ extern "C" {
 // came from, never through this file.
 // ---------------------------------------------------------------------------
 
-/// Opaque sampler handle: the address in an R dbartsSampler object's external
-/// pointer, read with R_ExternalPtrAddr (see THE HANDLE above). This header
-/// creates none and frees none - dbarts_sampler_destroy releases the engine
-/// early, and the R object owns what is left.
+/// Opaque sampler handle: what dbarts_sampler_create makes, or the address in
+/// an R dbartsSampler object's external pointer, read with R_ExternalPtrAddr
+/// (see THE HANDLE above).
 typedef struct dbarts_sampler_t dbarts_sampler;
 
 /// How a call ended. Zero is success, a positive value a success with a note,
@@ -526,14 +527,15 @@ typedef struct dbarts_draw_result_t {
 typedef enum { DBARTS_COLUMN_TYPE_LIST(DBARTS_ENUMERATOR) } dbarts_column_type;
 
 /// A borrowed, self-describing view of predictor values: what
-/// dbarts_sampler_predict takes instead of a bare pointer. The caller MUST set
-/// structSize to sizeof(dbarts_predictor_source) as it compiled it; the library
-/// reads only fields whose end offset falls within structSize, so a caller
-/// built against an older (smaller) header is never read past, and a zero
-/// structSize is an invalid argument rather than a source of silent nulls.
-/// Fields append monotonically below the marked boundary and never reorder.
-/// Nothing here is retained: the values are replayed during the call and
-/// nothing outlives it.
+/// dbarts_sampler_predict and a dbarts_sampler_spec take instead of a bare
+/// pointer. The caller MUST set structSize to sizeof(dbarts_predictor_source)
+/// as it compiled it; the library reads only fields whose end offset falls
+/// within structSize, so a caller built against an older (smaller) header is
+/// never read past, and a zero structSize is an invalid argument rather than a
+/// source of silent nulls. Fields append monotonically below the marked
+/// boundary and never reorder. Nothing here is retained past the call that
+/// reads it, but for one case: a sampler created over a compressed-column
+/// source keeps reading that source's CSC arrays (dbarts_sampler_spec).
 ///
 /// numRows x numColumns is the shape the argument declares of ITSELF, which is
 /// what a caller's own width must agree with - the entry refuses a numColumns
@@ -541,33 +543,29 @@ typedef enum { DBARTS_COLUMN_TYPE_LIST(DBARTS_ENUMERATOR) } dbarts_column_type;
 /// caller's matrix.
 ///
 /// Storage is dense, compressed-column (CSC), or a mix. Without a map
-/// (columnSources null) a dense-backed column sits at its own index in
-/// whichever channel its kind selects. With one, column j reads dense column
-/// columnSources[j] when that is >= 0 and CSC column ~columnSources[j] when
-/// it is < 0; the CSC triple is the usual (column pointers of length
-/// numCscColumns + 1, row indices, values), and a CSC column's absent rows
-/// read its declared reference code when the sampler holds that column
-/// categorical, 0 otherwise. The triple's STRUCTURE is trusted, not checked:
-/// the R side validates a CSC matrix before it reaches the engine, but this
-/// entry replays pointers as handed, so non-decreasing column pointers whose
-/// last entry is the stored-entry count, and row indices in [0, numRows), are
-/// the caller's to guarantee; a violation reads out of bounds.
+/// (columnSources null) every column is dense, column j at column j of
+/// denseValues. With one, column j is dense where columnSources[j] >= 0, at
+/// that column of denseValues, and CSC column ~columnSources[j] where it is <
+/// 0. The CSC triple is the usual (column pointers of length numCscColumns + 1,
+/// row indices, values), and a CSC column's absent rows read its declared
+/// reference code when the column is categorical, 0 otherwise. The triple's
+/// STRUCTURE is trusted, not checked: pointers that start at 0 and never
+/// decrease, and row indices strictly ascending within a column in [0,
+/// numRows), are the caller's to guarantee; a violation reads out of bounds.
 ///
-/// columnTypes and categoryCounts describe the view's own typing, and the
-/// entry that takes this struct is a replay path, where the SAMPLER's store
-/// already fixes both for each column it names. They are
-/// therefore checked for well-formedness and otherwise IGNORED: no column's
-/// type or category count is ever taken from the argument, and declaring them
-/// against a sampler that holds otherwise changes nothing. referenceCodes, by
-/// contrast, IS read - it is what a CSC column's absent rows decode to.
+/// The dense columns may lie in two blocks, denseValues and the integer
+/// denseCodes, and denseChannels then says where each one is. A factor column
+/// may be in either, and so may a numeric one whose values are whole numbers.
+/// An entry refuses a source whose columnSources or denseChannels names a
+/// column past its block's width, numColumns for denseValues, or that leaves
+/// NULL a block one of its columns is in.
 ///
-/// Both stay ABOVE the boundary rather than being dropped. They are the only
-/// fields a source needs to describe a typing the SAMPLER does not already fix,
-/// which is the one thing a predictor view cannot say about itself once they
-/// are gone, and this is the last release in which they can be placed rather
-/// than appended. They cost a filling caller nothing - null is "nothing
-/// declared" - and what a caller does fill is checked, so a malformed
-/// declaration is refused here rather than the first time an entry reads one.
+/// columnTypes and categoryCounts describe the view's own typing. A
+/// dbarts_sampler_spec's training source is where they are READ, since nothing
+/// else says which columns are factors. A test source and
+/// dbarts_sampler_predict's take each column's type and category count from the
+/// sampler: there the two are checked for well-formedness and otherwise
+/// IGNORED. referenceCodes is read by both.
 ///
 /// Value-initialize with DBARTS_PREDICTOR_SOURCE_INIT (sets structSize, zeroes
 /// the rest), or build the dense case with dbarts_dense_predictor_source():
@@ -576,55 +574,37 @@ typedef struct dbarts_predictor_source_t {
   size_t structSize;              ///< caller sets to sizeof(dbarts_predictor_source)
   size_t numRows;
   size_t numColumns;
-  const double* denseValues;      ///< column-major, numRows x numColumns
+  const double* denseValues;      ///< column-major, numRows values a column
   size_t numCscColumns;           ///< CSC columns; 0 when there is no CSC part
   const int32_t* cscColumnPointers; ///< length numCscColumns + 1
   const int32_t* cscRowIndices;
   const double* cscValues;
   const int32_t* columnSources;   ///< NULL = identity; >= 0 dense col; < 0 CSC col ~v
-  const int32_t* columnTypes;     ///< dbarts_column_type per column; declared
-                                  ///< and checked; no entry reads it
-  const uint32_t* categoryCounts; ///< declared and checked; no entry reads it
+  const int32_t* columnTypes;     ///< dbarts_column_type per column; NULL = all
+                                  ///< ordinal
+  const uint32_t* categoryCounts; ///< per column, the levels of a factor; 0 or a
+                                  ///< NULL array = the largest code plus one
   const int32_t* referenceCodes;  ///< per column; < 0 = declared none
-  /* 1.0-0 field boundary: appends go below, never above. */
-  /// The code channel: a second column-major block, numDenseCodeColumns
-  /// columns by numRows rows, holding the int32 level codes of the dense
-  /// columns the SAMPLER holds as factors, with INT_MIN (R's NA_INTEGER)
-  /// marking a missing code. It saves a caller whose factor columns are
-  /// already integers the widening loop and the double block that loop needs.
-  /// The replay saves the block as well: it reads the codes where they lie
-  /// rather than widening one, dbarts_sampler_predict routing each row by
-  /// comparing its code against an integer threshold.
-  /// A missing code is admitted only where the sampler's own training column
-  /// had missing values; a test source carrying one on a column complete in
-  /// training is refused, exactly as a NaN in the double channel is.
-  ///
-  /// ONE rule decides which channel a column reads, and it is the SAME index
-  /// in either. A dense-backed column j (columnSources[j] >= 0, the identity
-  /// when columnSources is NULL) that the sampler holds as a factor reads
-  /// code column columnSources[j] of this block, which must be less than
-  /// numDenseCodeColumns; every other dense-backed column reads double column
-  /// columnSources[j] of denseValues, which must be less than numColumns. An
-  /// entry refuses a source that breaks either bound, or that leaves NULL a
-  /// channel one of its columns needs.
-  ///
-  /// So under the identity map the code block is indexed by predictor
-  /// position and must be wide enough for the last factor column's position,
-  /// its other columns unread. A caller that wants both blocks packed over
-  /// the columns they serve supplies an explicit columnSources naming each
-  /// column's index WITHIN the channel its kind selects. A caller that does
-  /// not know which columns the sampler holds as factors leaves denseCodes
-  /// NULL, which is exactly what every caller written before this field does.
+  /// A second column-major block, numDenseCodeColumns columns of numRows int32
+  /// codes, for a caller whose factor columns are already integers. INT_MIN
+  /// (R's NA_INTEGER) marks a missing one, admitted where a NaN in denseValues
+  /// is. Read only through denseChannels.
   const int32_t* denseCodes;
-  size_t numDenseCodeColumns;     ///< columns in denseCodes; 0 when there is
-                                  ///< no code channel
+  size_t numDenseCodeColumns;     ///< columns in denseCodes; 0 when there is none
+  /// Per column, where a dense one lies: k >= 0 is column k of denseValues, k <
+  /// 0 column ~k of denseCodes. The two blocks are numbered apart, so each may
+  /// hold just the columns it serves; an entry for a CSC column is not read,
+  /// and columnSources then says only which columns are CSC ones. NULL puts
+  /// every dense column in denseValues, where columnSources has it.
+  const int32_t* denseChannels;
+  /* 1.0-0 field boundary: appends go below, never above. */
 } dbarts_predictor_source;
 
 /// Value-initializer: sets structSize (the leading member, offset 0) and zeroes
 /// everything else, which reads as "dense block, no map, nothing declared".
 #define DBARTS_PREDICTOR_SOURCE_INIT \
   { sizeof(dbarts_predictor_source), 0, 0, NULL, 0, NULL, NULL, NULL, NULL, \
-    NULL, NULL, NULL, NULL, 0 }
+    NULL, NULL, NULL, NULL, 0, NULL }
 
 /// The dense spelling: a plain column-major numRows x numColumns block, which
 /// is the shape the predictor argument took before this struct existed.
@@ -655,8 +635,11 @@ typedef enum { DBARTS_LEAF_MODEL_LIST(DBARTS_ENUMERATOR) } dbarts_leaf_model;
 /// (dbarts_sampler_family never reports it - a Student-t sampler's family IS
 /// gaussian), and MULTINOMIAL is the K-forest softmax. AUTO likewise never
 /// comes back: it is what an R-side specification may ask for, and creation
-/// resolves it. So dbarts_sampler_family is the only entry here that speaks
-/// this enumeration, and it reports 1-6 or 8.
+/// resolves it. So dbarts_sampler_family reports 1-6 or 8, and
+/// dbarts_sampler_spec's family takes 1-7.
+///
+/// Families may be added in a later minor version, each under a new value.
+/// Treat a family you do not know as one you do not support.
 #define DBARTS_FAMILY_LIST(X) \
   X(DBARTS_FAMILY_AUTO, 0) \
   X(DBARTS_FAMILY_GAUSSIAN, 1) \
@@ -668,6 +651,181 @@ typedef enum { DBARTS_LEAF_MODEL_LIST(DBARTS_ENUMERATOR) } dbarts_leaf_model;
   X(DBARTS_FAMILY_STUDENT, 7) \
   X(DBARTS_FAMILY_MULTINOMIAL, 8)
 typedef enum { DBARTS_FAMILY_LIST(DBARTS_ENUMERATOR) } dbarts_family;
+
+/// How a sampler reads its weights. PRECISION: a weight multiplies the row's
+/// precision, the row's variance the residual one over it. FREQUENCY: a weight
+/// counts identical observations, the row standing for that many. A weight of 0
+/// leaves its row out of the likelihood under both.
+#define DBARTS_WEIGHTS_TYPE_LIST(X) \
+  X(DBARTS_WEIGHTS_PRECISION, 1) \
+  X(DBARTS_WEIGHTS_FREQUENCY, 2)
+typedef enum {
+  DBARTS_WEIGHTS_TYPE_LIST(DBARTS_ENUMERATOR)
+} dbarts_weights_type;
+
+/// A complete description of a sampler of one forest, every value resolved:
+/// the data, the response family, the priors, the run settings and the seeds.
+/// The caller MUST set structSize to sizeof(dbarts_sampler_spec) as it
+/// compiled it, which DBARTS_SAMPLER_SPEC_INIT does, as does
+/// dbarts_sampler_spec_init for code that cannot expand a macro. Samplers of
+/// several forests, multinomial ones, and those with leaves other than the
+/// constant one are made in R.
+///
+/// Nothing here says "the default": the initializer holds dbarts()'s defaults
+/// for a gaussian response wherever they are numbers, and a caller writes over
+/// what differs. It must give x, y, numThreads if more than one, the seeds and,
+/// for a family with a residual scale (GAUSSIAN, STUDENT, AFT), sigmaEstimate,
+/// whose default dbarts() takes from a regression of the response. The values
+/// dbarts() resolves per family, beside the initializer's:
+///   nodeScale  0.5 under GAUSSIAN, STUDENT and AFT; 3 under PROBIT, ORDINAL
+///              and NBINOM; pi * sqrt(3) under LOGISTIC
+///   kIsDrawn   1 under PROBIT, LOGISTIC and NBINOM, with kPriorDf 1.5 and
+///              kPriorScale 2, k then the starting value; 0 elsewhere
+///   weightsType  FREQUENCY under LOGISTIC, NBINOM, PROBIT and ORDINAL
+///
+/// The struct grows by appending fields, under these rules.
+/// - Zero means absent: an appended field whose bytes are all zero (0, NULL)
+///   leaves the sampler the one a library without the field builds, and the
+///   initializer zeroes what it does not set.
+/// - The library reads structSize bytes and takes every field past them as
+///   zero, so a description compiled against an older header means what it
+///   meant.
+/// - A description larger than the library's own is accepted only where every
+///   byte past the library's is zero, and is refused (DBARTS_UNSUPPORTED,
+///   naming the first such byte) otherwise: a newer caller that asks for
+///   nothing new runs on an older library, and one that asks for something new
+///   is told.
+/// - numTrees, base and power describe the one forest. A later description of
+///   several forests states each forest's own, and these are then not read;
+///   the leaf prior's fields keep one meaning, the model's.
+/// - family names the likelihood. AUTO is refused (DBARTS_INVALID_ARGUMENT);
+///   GAUSSIAN to STUDENT are created; MULTINOMIAL and every larger value are
+///   reserved and refused (DBARTS_UNSUPPORTED). No value is ever renumbered.
+/// - A field is read only under the families named beside it, a set that may
+///   grow and never shrinks. trials is refused outside its families rather than
+///   left unread.
+///
+/// Every pointer is borrowed for the creation alone, with one exception: the
+/// CSC arrays of x are not copied, and must outlive the sampler.
+typedef struct dbarts_sampler_spec_t {
+  size_t structSize; ///< caller sets to sizeof(dbarts_sampler_spec)
+
+  /* the data; n and p are x's rows and columns */
+  /// The predictors, whose columnTypes and categoryCounts are read here.
+  const dbarts_predictor_source* x;
+  /// n responses: numbers under GAUSSIAN and STUDENT, 0 or 1 under PROBIT and
+  /// LOGISTIC, the successes under LOGISTIC with trials, log times under AFT,
+  /// levels counted from 0 under ORDINAL, counts under NBINOM.
+  const double* y;
+  const double* trials;         ///< LOGISTIC: n trial counts, NULL for a 0/1 y
+  const double* weights;        ///< n of them, or NULL
+  int weightsType;              ///< a dbarts_weights_type, read with weights
+  const double* offset;         ///< n of them, or NULL
+  const double* survivalStatus; ///< AFT: n of them, 1 an event, 0 censored
+  const dbarts_predictor_source* xTest; ///< NULL or 0 rows for no test set
+  const double* testOffset;     ///< one per test row, or NULL
+  uint32_t numCuts;             ///< the most cuts of every numeric column, 1
+                                ///< to 65533
+  const uint32_t* maxNumCuts;   ///< p of them in numCuts' place, or NULL
+  int useQuantiles;             ///< cut at quantiles rather than evenly
+
+  /* the family */
+  int family;             ///< a dbarts_family, GAUSSIAN to STUDENT
+  double sigmaEstimate;   ///< GAUSSIAN, STUDENT, AFT: the residual sd at the start
+  int sigmaIsFixed;       ///< those: hold it there, and read no prior
+  double sigmaPriorDf;    ///< those: the chi-squared prior's df
+  double sigmaPriorScale; ///< those: qchisq(1 - q, df) / df, q the prior
+                          ///< probability that the sd is below sigmaEstimate
+  double residualDf;      ///< STUDENT: positive fixes it, 0 estimates it
+  size_t numCategories;   ///< ORDINAL: the levels, at least 2
+  double shape;           ///< NBINOM: positive fixes it, else estimated
+
+  /* the leaf prior */
+  double k;           ///< the prior's sd of the whole fit is nodeScale over k
+  double nodeScale;   ///< under GAUSSIAN, STUDENT and AFT on the response,
+                      ///< less its offset, scaled to run from -0.5 to 0.5;
+                      ///< elsewhere on the latent one
+  double namedSd;     ///< the prior's sd in the response's units in place of
+                      ///< nodeScale over k, 0 for none
+  int kIsDrawn;       ///< draw k under a chi prior, starting at k
+  double kPriorDf;    ///< read with kIsDrawn
+  double kPriorScale; ///< read with kIsDrawn; may be infinite
+
+  /* the tree prior */
+  size_t numTrees;
+  double base, power; ///< a node at depth d splits with probability
+                      ///< base / (1 + d)^power
+  /// The probability of a split on each column: p of them, none negative, that
+  /// sum to 1 (to 1.5e-8), refused otherwise; NULL for equal ones.
+  const double* splitProbabilities;
+  /// Draw them instead, under a symmetric Dirichlet prior whose p parameters
+  /// sum to alpha, where alpha / (alpha + dartRho) has a Beta(dartA, dartB)
+  /// prior. The fields below are read with it.
+  int useDart;
+  double dartA, dartB;    ///< a smaller dartA favors fewer columns
+  double dartRho;         ///< 0 for p
+  double dartAlpha;       ///< alpha, or where dartUpdateAlpha its first value
+  int dartUpdateAlpha;    ///< draw alpha
+  size_t dartUpdateDelay; ///< iterations before the first draw of them
+
+  /* the run */
+  size_t numChains;
+  size_t numThreads;
+  size_t numThin;           ///< keep every numThin-th iteration
+  int keepTrees;
+  size_t numSamplesToStore; ///< draws of trees kept a chain, with keepTrees
+  int verbose;
+  size_t printEvery;        ///< with verbose, kept iterations between lines; at
+                            ///< least 1 even without it
+  int singlePrecisionResidual; ///< GAUSSIAN only
+  /// Either hasSeed with seed, every value of which is valid and from which
+  /// each chain's own is drawn, or chainSeeds, numChains of them used as they
+  /// stand; chainSeeds is read first. A description with neither is refused.
+  int hasSeed;
+  uint32_t seed;
+  const uint32_t* chainSeeds;
+
+  /* the engine's limits: the first changes what is proposed, the middle two
+     the time alone, and the last the time, the memory and the rounding */
+  /// A forest grown from its roots tries every way of splitting a categorical
+  /// column's levels in two where at most this many, 2 to 30, reach the node,
+  /// and past it only the cuts of those levels sorted by their means.
+  size_t categoricalExhaustiveCap;
+  /// Test rows at which a chain shares their fitting among its threads, 0 for
+  /// any number.
+  size_t testFitParallelCutoff;
+  /// Rows times trees times draws at which a prediction is shared among the
+  /// threads, 0 for the initializer's.
+  size_t predictParallelCutoff;
+  /// The fraction of rows a compressed sparse column of x stores a value for,
+  /// 0 to 1, at or below which the column is kept sparse.
+  double sparseDensityThreshold;
+  /* The struct ends on a double, so it has no tail padding an appended field
+     could fall into. */
+} dbarts_sampler_spec;
+
+/// Value-initializer: sets structSize, dbarts()'s defaults for a gaussian
+/// response where they are numbers, NULL for every vector and no seed. Every
+/// member is spelled out in order; a later field is 0 here unless its own
+/// default says otherwise.
+///   dbarts_sampler_spec spec = DBARTS_SAMPLER_SPEC_INIT;
+#define DBARTS_SAMPLER_SPEC_INIT \
+  { sizeof(dbarts_sampler_spec), \
+    /* x to testOffset */ NULL, NULL, NULL, NULL, DBARTS_WEIGHTS_PRECISION, \
+    NULL, NULL, NULL, NULL, \
+    /* numCuts, maxNumCuts, useQuantiles */ 100, NULL, 0, \
+    /* family; sigma's estimate, fixed, df, scale */ DBARTS_FAMILY_GAUSSIAN, \
+    0.0, 0, 3.0, 0.19479145805172779, \
+    /* residualDf, numCategories, shape */ 0.0, 0, 0.0, \
+    /* k, nodeScale, namedSd, kIsDrawn, kPriorDf, kPriorScale */ 2.0, 0.5, \
+    0.0, 0, 1.5, 2.0, \
+    /* numTrees, base, power, splitProbabilities */ 75, 0.95, 2.0, NULL, \
+    /* useDart, a, b, rho, alpha, updateAlpha, updateDelay */ 0, 0.5, 1.0, \
+    0.0, 1.0, 1, 100, \
+    /* numChains, numThreads, numThin */ 4, 1, 1, \
+    /* keepTrees, numSamplesToStore, verbose, printEvery */ 0, 0, 0, 100, \
+    /* singlePrecisionResidual, hasSeed, seed, chainSeeds */ 0, 0, 0, NULL, \
+    /* the engine's limits */ 10, 65536, 50000, 0.2 }
 
 /// The channels a draw callback reads, one flag per pointer channel of
 /// dbarts_draw, combined with | as dbarts_sampler_setDrawCallback's channels.
@@ -817,6 +975,11 @@ DBARTS_SWEEP_HOOK_TYPE(DBARTS_FUNCTION_TYPEDEF)
   X(uint64_t, dbarts_apiHash, (void), ()) \
   X(const char*, dbarts_lastErrorMessage, (void), ()) \
   X(const char*, dbarts_statusString, (int status), (status)) \
+  X(dbarts_status, dbarts_sampler_spec_init, \
+    (dbarts_sampler_spec* spec, size_t structSize), (spec, structSize)) \
+  X(dbarts_status, dbarts_sampler_create, \
+    (const dbarts_sampler_spec* spec, dbarts_sampler** sampler), \
+    (spec, sampler)) \
   X(dbarts_status, dbarts_sampler_destroy, (dbarts_sampler* sampler), \
     (sampler)) \
   X(dbarts_status, dbarts_sampler_run, \
@@ -1048,13 +1211,41 @@ const char* dbarts_lastErrorMessage(void);
 /// this library does not know.
 const char* dbarts_statusString(int status);
 
-/// Releases the engine behind the handle EARLY, before the R object that owns
-/// it is collected: for a caller that wants a bounded lifetime rather than the
-/// collector's. The R object is left in its dead-pointer state, from which its
-/// own methods re-create the engine from a stored state or refuse for want of
-/// one, so this is a release and not a corruption - but the handle names no
-/// sampler afterwards, and passing it to anything else here is the crash a
-/// null one is. A second destroy does nothing, as destroying NULL does.
+/// Writes DBARTS_SAMPLER_SPEC_INIT's values into the structSize bytes at spec,
+/// for code that cannot expand the macro: structSize is sizeof the struct as
+/// the caller compiled it, and is what the spec's own structSize is set to.
+/// Bytes past the fields this library knows are zeroed.
+dbarts_status dbarts_sampler_spec_init(dbarts_sampler_spec* spec,
+                                       size_t structSize);
+
+/// Makes a sampler of what spec describes and writes its handle to sampler, or
+/// NULL there where it fails. The handle is the caller's, to free with
+/// dbarts_sampler_destroy. The chains stand where dbarts() leaves them, each
+/// tree a single leaf, and nothing is run: the first dbarts_sampler_run starts
+/// them, with its burn-in.
+///
+/// Nothing is printed and no R random number is used: the draws are those of
+/// the spec's seeds alone, the same as an R sampler's of the same data,
+/// settings and seed. DBARTS_INVALID_ARGUMENT names the first value of spec
+/// that cannot stand, and DBARTS_UNSUPPORTED a model this library does not make
+/// here.
+dbarts_status dbarts_sampler_create(const dbarts_sampler_spec* spec,
+                                    dbarts_sampler** sampler);
+
+/// Ends a sampler. One made by dbarts_sampler_create is freed whole, and its
+/// handle names nothing afterwards: a second destroy is as wrong as a second
+/// free().
+///
+/// On a handle read from an R object this releases the engine EARLY, before the
+/// R object that owns it is collected, for a caller that wants a bounded
+/// lifetime rather than the collector's. The R object is left in its
+/// dead-pointer state, from which its own methods re-create the engine from a
+/// stored state or refuse for want of one, so this is a release and not a
+/// corruption - but the handle names no sampler afterwards, and passing it to
+/// anything else here is the crash a null one is. A second destroy of such a
+/// handle does nothing.
+///
+/// Destroying NULL does nothing.
 dbarts_status dbarts_sampler_destroy(dbarts_sampler* sampler);
 
 /// Runs numBurnIn discarded then numSamples recorded iterations per chain,
