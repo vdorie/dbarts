@@ -81,6 +81,13 @@ for (family in c("aft", "hazard")) {
     )
   }
 }
+# a NULL subset is none
+for (family in c("aft", "hazard")) {
+  same(
+    fit(x, events, subset = NULL, family = family),
+    fit(x, events, family = family)
+  )
+}
 fractions <- put(triple, 2L, 0.5)
 expect_identical(
   dbarts::dbarts(x, fractions, subset = kept)$model@family,
@@ -110,4 +117,75 @@ set.seed(4L)
 expect_identical(
   tuned(x, pair, subset = sample(n, 40L)),
   tuned(x[drawn, ], pair[drawn, ])
+)
+
+# a data frame's text brings only the values its kept rows have, as on a
+# formula; a factor keeps its levels, and as indicators the columns they fill
+frame <- data.frame(
+  x1 = x[, 1L],
+  text = rep(c("a", "b", "c"), c(20L, 20L, 20L)),
+  level = factor(rep(c("a", "b", "c"), c(20L, 20L, 20L)))
+)
+y <- x[, 1L] + rep(c(0, 1, 2), each = 20L)
+noC <- 1:40
+levelsOf <- function(data) {
+  attr(dbarts:::dataPredictors(data), "factor.levels")[2:3]
+}
+expected <- list(c("a", "b"), c("a", "b", "c"))
+expect_equal(
+  levelsOf(dbartsData(frame, y, subset = noC)),
+  expected,
+  check.attributes = FALSE
+)
+expect_equal(
+  levelsOf(dbartsData(
+    y ~ x1 + text + level,
+    frame,
+    subset = noC,
+    keep.data = FALSE
+  )),
+  expected,
+  check.attributes = FALSE
+)
+for (factors in c("categorical", "indicators")) {
+  for (rows in list(noC, frame$text != "b", c(30:60, 30:35), -(1:25))) {
+    same(
+      fit(frame, y, subset = rows, factors = factors),
+      fit(frame[rows, ], y[rows], factors = factors)
+    )
+  }
+}
+same(
+  fit(frame, y, subset = noC),
+  fit(y ~ x1 + text + level, frame, subset = noC)
+)
+# the rows the na.action drops bring none either
+noResponse <- replace(y, 41:60, NA)
+expect_equal(
+  levelsOf(dbartsData(frame, noResponse)),
+  expected,
+  check.attributes = FALSE
+)
+expect_error(
+  dbartsData(frame, y, test = frame[60L, ], subset = noC),
+  "text"
+)
+# columns stored sparse are cut the same way, an NA in the subset included
+stored <- frame["x1"]
+stored$s <- methods::as(replace(numeric(n), c(3, 9, 50), 1:3), "sparseVector")
+stored$k <- sparseFactor(frame$level)
+stored$m <- methods::as(
+  methods::as(
+    Matrix::Matrix(diag(n)[, 1:2], sparse = TRUE),
+    "generalMatrix"
+  ),
+  "CsparseMatrix"
+)
+expect_identical(
+  as.matrix(dbartsData(stored, y, subset = c(2:9, NA, 50L))@x),
+  as.matrix(dbartsData(stored, y, subset = c(2:9, 50L))@x)
+)
+expect_identical(
+  as.matrix(dbartsData(stored$m, y, subset = c(2:9, NA, 50L))@x),
+  as.matrix(dbartsData(stored$m, y, subset = c(2:9, 50L))@x)
 )

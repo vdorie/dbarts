@@ -1486,7 +1486,7 @@ dbarts <- function(
     # the original row indices no longer mean anything once the design is
     # expanded to N' person-period rows (dec-B97), so 'subset' is applied
     # HERE, before expansion, rather than forwarded to dbartsData()
-    if (!missing(subset)) {
+    if (!missing(subset) && !is.null(subset)) {
       xForExpansion <- xForExpansion[subset, , drop = FALSE]
       timeForExpansion <- timeForExpansion[subset]
       statusForExpansion <- statusForExpansion[subset]
@@ -1659,7 +1659,7 @@ dbarts <- function(
     # subsets x and the log times itself and only the status vector is cut
     # here: by the value of 'subset' that the data object is handed below,
     # so that the two are cut to the same rows
-    if (!missing(subset)) {
+    if (!missing(subset) && !is.null(subset)) {
       survivalStatus <- survivalStatus[subset]
       matrixSurvivalTime <- matrixSurvivalTime[subset]
     }

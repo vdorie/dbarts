@@ -118,10 +118,22 @@ subsetSparseColumn <- function(column, pos) {
   if (methods::is(column, "sparseFactor")) {
     return(subsetSparseFactorRows(column, pos))
   }
+  # not every version of the Matrix package takes an NA position, which pads
+  # a row of missing values
+  padded <- is.na(pos)
+  pos <- replace(pos, padded, 1L)
   if (methods::is(column, "sparseMatrix")) {
-    return(column[pos, , drop = FALSE])
+    column <- column[pos, , drop = FALSE]
+    if (any(padded)) {
+      column[padded, ] <- NA
+    }
+  } else {
+    column <- column[pos]
+    if (any(padded)) {
+      column[padded] <- NA
+    }
   }
-  column[pos]
+  column
 }
 
 ## The 0-based row indices and values of each predictor column a sparse

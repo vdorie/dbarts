@@ -72,7 +72,20 @@ asDataFrameableList <- function(data) {
 ## value, so densifying to look for NAs would be both wasteful and wrong.
 rowsWithMissingPredictors <- function(x) {
   n <- NROW(x)
-  if (is.matrix(x) || is.data.frame(x)) {
+  if (is.data.frame(x)) {
+    rows <- rep_len(FALSE, n)
+    for (column in as.list(x)) {
+      if (isSparseDataFrameColumn(column)) {
+        rows[sparseColumnMissingRows(column)] <- TRUE
+      } else if (anyNA(column)) {
+        missing <- is.na(column)
+        rows <- rows |
+          if (length(dim(missing)) == 2L) rowSums(missing) > 0L else missing
+      }
+    }
+    return(rows)
+  }
+  if (is.matrix(x)) {
     if (!anyNA(x)) {
       return(rep_len(FALSE, n))
     }
@@ -102,6 +115,29 @@ rowsWithMissingPredictors <- function(x) {
     return(rep_len(FALSE, n))
   }
   is.na(as.vector(x))
+}
+
+## The rows `rows` of predictors as they were handed over. A data frame is cut a
+## column at a time, which keeps a sparse one, and loses its row names.
+cutPredictorRows <- function(x, rows) {
+  if (isSparseDataFrameColumn(x)) {
+    return(subsetSparseColumn(x, seq_len(nrow(x))[rows]))
+  }
+  if (!is.data.frame(x)) {
+    return(cutBasisRows(x, rows))
+  }
+  rows <- seq_len(nrow(x))[rows]
+  structure(
+    lapply(x, function(column) {
+      if (isSparseDataFrameColumn(column)) {
+        subsetSparseColumn(column, rows)
+      } else {
+        cutBasisRows(column, rows)
+      }
+    }),
+    class = "data.frame",
+    row.names = .set_row_names(length(rows))
+  )
 }
 
 ## Applies an 'na.action' to the (y, x) pair the matrix interface supplies.
@@ -1589,8 +1625,9 @@ namesAssigned <- function(expr) {
 
 ## An expression stored on a fit, made independent of the environment it was
 ## written in: a data column stays a name, read from new rows alone, as does a
-## name the expression assigns itself; every other name is replaced by its fit-time value and every function call is
-## qualified (qualifyFunctionName). A name is a data column when 'data'
+## name the expression assigns itself; every other name is replaced by its
+## fit-time value and every function call is qualified (qualifyFunctionName).
+## A name is a data column when 'data'
 ## carries it ('dataNames'), or, when there is no 'data' (NULL), when its
 ## value has one row per observation ('numRows').
 freezeExpression <- function(expr, dataNames, env, numRows) {
@@ -4811,121 +4848,15 @@ dbartsData <- function(
       temp <- eval(testCall, parent.frame())
       if (!is.null(temp)) test <- temp
     }
-  } else if (inherits(formula, "dgCMatrix")) {
-    ## sparse designs enter through the x/y interface only; columns are all
-    ## ordinal and missing values are stored NaN entries (the Matrix
-    ## convention), so no complete-case filtering applies
-    if (dataIsMissing || is.null(data)) {
-      data <- rep(0, nrow(formula))
-    }
-    if (
-      !is.numeric(data) &&
-        !is.factor(data) &&
-        !is.logical(data) &&
-        !is.character(data)
-    ) {
-      stop(
-        "when 'formula' is a sparse matrix, 'data' must be numeric, a ",
-        "factor, logical, or character"
-      )
-    }
-
-    data <- readResponseFrame(data)
-    refuseMultiColumnResponse(data)
-    coded <- codeResponse(
-      textOfKeptRows(data, if (!missing(subset)) subset)
-    )
-    y <- coded$y
-    responseInfo <- coded[c("type", "n.levels", "levels")]
-    if (nrow(formula) != NROW(y)) {
-      stop("'x' must have the same number of observations as 'y'")
-    }
-    initialNumObservations <- NROW(y)
-    # an empty training set has no cut grid to quantize and would fault deeper
-    # (a subscript-out-of-bounds subsetting the zero rows below); name it here,
-    # as the formula path already rejects an empty model frame
-    if (initialNumObservations == 0L) {
-      stop("data has zero rows")
-    }
-    if (NCOL(formula) == 0L) {
-      stop("predictors must be specified for regression tree analysis")
-    }
-
-    if (missing(subset) || is.null(subset)) {
-      subset <- seq.int(length(y))
-    }
-    refuseOutOfRangeSubset(subset, initialNumObservations)
-    y <- y[subset]
-    x <- formula[subset, , drop = FALSE]
-    trainRowNames <- rownames(x)
-    countsRows <- initialNumObservations
-    countsSubset <- subsetPositions(subset, countsRows, rownames(formula))
-
-    if (missing(weights)) {
-      weights <- NULL
-    }
-    weights <- validateXYWeights(weights, initialNumObservations, subset)
-
-    if (offsetIsMissing) {
-      offset <- NULL
-    } else if (is.matrix(offset) || is.data.frame(offset)) {
-      if (is.null(counts)) {
-        refuseMatrixOffset(offset, "offset")
-      }
-      categoryOffset <- if (is.data.frame(offset)) as.matrix(offset) else offset
-      offset <- NULL
-    }
-    if (!is.null(offset)) {
-      offsetArgument <- offsetArgumentFormula(
-        writtenCall(matchedCall)$offset,
-        parent.frame(),
-        as.character(colnames(formula)),
-        initialNumObservations,
-        length(offset)
-      )
-    }
-    offsetResult <- validateXYOffset(
-      offset,
-      initialNumObservations,
-      subset,
-      offsetGivenAsScalar
-    )
-    offset <- offsetResult$offset
-    offsetGivenAsScalar <- offsetResult$offsetGivenAsScalar
-
-    # the same (y, x) row rule the dense branch applies; a sparse container
-    # holds its missing values among the STORED entries, which is where
-    # rowsWithMissingPredictors looks
-    naResult <- applyNaActionToXY(
-      na.action,
-      multinomialResponseNA(counts, y, countsSubset, countsRows),
-      x,
-      weights,
-      offset
-    )
-    if (!is.null(naResult)) {
-      naOmitted <- nameOmittedRows(naResult$na.action, trainRowNames)
-      if (!all(naResult$keep)) {
-        keep <- naResult$keep
-        trainRowNames <- trainRowNames[keep]
-        y <- y[keep]
-        x <- x[keep, , drop = FALSE]
-        if (!is.null(weights)) {
-          weights <- weights[keep]
-        }
-        if (!is.null(offset)) {
-          offset <- offset[keep]
-        }
-        # 'counts' (family = "multinomial") is validated and row-selected
-        # against this same subset, below, once it is known; it loses
-        # exactly the rows y and x did
-        countsSubset <- countsSubset[keep]
-      }
-    }
   } else if (
-    is.numeric(formula) || is.data.frame(formula) || is.factor(formula)
+    is.numeric(formula) ||
+      is.data.frame(formula) ||
+      is.factor(formula) ||
+      inherits(formula, "dgCMatrix")
   ) {
-    ## backwards compatibility of bart(x.train, y.train, x.test)
+    ## backwards compatibility of bart(x.train, y.train, x.test); the columns
+    ## of a sparse matrix are all ordinal, and its missing values are stored NaN
+    ## entries (the Matrix convention)
     if (dataIsMissing || is.null(data)) {
       data <- rep(0, NROW(formula))
     }
@@ -4937,8 +4868,9 @@ dbartsData <- function(
         !is.character(data)
     ) {
       stop(
-        "when 'formula' is numeric, 'data' must be numeric, a factor, ",
-        "logical, or character"
+        "when 'formula' is ",
+        if (isS4(formula)) "a sparse matrix" else "numeric",
+        ", 'data' must be numeric, a factor, logical, or character"
       )
     }
 
@@ -4968,27 +4900,15 @@ dbartsData <- function(
     trainRowNames <- observationRowNames(formula)
     if (missing(subset) || is.null(subset)) {
       subset <- seq.int(length(y))
-    } else if (!is.null(trainRowNames)) {
-      trainRowNames <- trainRowNames[subset]
-    }
-    refuseOutOfRangeSubset(subset, initialNumObservations)
-    y <- y[subset]
-
-    if (is.data.frame(formula)) {
-      # a formula fit's predictor frame handed on by bart()'s multinomial
-      # door carries its terms (extractMultinomialFormulaData)
-      frameTerms <- attr(formula, "dbartsTerms")
-      formula <- makeModelMatrix(formula)
-      attr(formula, "terms") <- frameTerms
-    }
-    xIsMixed <- inherits(formula, "dbartsMixedMatrix")
-    x <- if (is.matrix(formula) || xIsMixed) {
-      formula[subset, , drop = FALSE]
+      x <- formula
     } else {
-      formula[subset]
+      refuseOutOfRangeSubset(subset, initialNumObservations)
+      trainRowNames <- trainRowNames[subset]
+      x <- cutPredictorRows(formula, subset)
     }
+    y <- y[subset]
     countsRows <- initialNumObservations
-    countsSubset <- subsetPositions(subset, countsRows, rownames(formula))
+    countsSubset <- subsetPositions(subset, countsRows)
 
     if (missing(weights)) {
       weights <- NULL
@@ -5023,9 +4943,7 @@ dbartsData <- function(
     offsetGivenAsScalar <- offsetResult$offsetGivenAsScalar
 
     # the (y, x) pair the matrix interface supplies is the model frame the
-    # na.action reads; a mixed container keeps its own attributes across the
-    # row selection, so it takes the shared subsetting below rather than this
-    # branch's attribute-preserving one
+    # na.action reads
     naResult <- applyNaActionToXY(
       na.action,
       multinomialResponseNA(counts, y, countsSubset, countsRows),
@@ -5033,59 +4951,42 @@ dbartsData <- function(
       weights,
       offset
     )
+    # NULL means nothing was missing anywhere (applyNaActionToXY's own
+    # contract), and an all-TRUE mask selects every row: either way the row
+    # selection would copy y, x, the weights and the offset to no effect. x is
+    # n*p doubles, the largest transient ingestion has
     if (!is.null(naResult)) {
       naOmitted <- nameOmittedRows(naResult$na.action, trainRowNames)
-      if (!is.null(trainRowNames) && !all(naResult$keep)) {
-        trainRowNames <- trainRowNames[naResult$keep]
-      }
-    }
-    if (!xIsMixed) {
-      # NULL means nothing was missing anywhere (applyNaActionToXY's own
-      # contract), and an all-TRUE mask selects every row: either way the
-      # row selection below would copy y, x, the bases, the weights and the
-      # offset to no effect. x is n*p doubles, the largest transient
-      # ingestion has, so the common case skips it rather than paying it.
-      completeCases <- if (is.null(naResult)) NULL else naResult$keep
-      if (!is.null(completeCases) && !all(completeCases)) {
-        y <- y[completeCases]
-        x <- if (!is.matrix(x)) {
-          x[completeCases]
-        } else {
-          x[completeCases, , drop = FALSE]
-        }
-        if (!is.null(weights)) {
-          weights <- weights[completeCases]
-        }
-        if (!is.null(offset)) {
-          offset <- offset[completeCases]
-        }
+      if (!all(naResult$keep)) {
+        keep <- naResult$keep
+        trainRowNames <- trainRowNames[keep]
+        y <- y[keep]
+        x <- cutPredictorRows(x, keep)
+        weights <- weights[keep]
+        offset <- offset[keep]
         # 'counts' (family = "multinomial") is validated and row-selected
         # against this same subset, below, once it is known; it loses
         # exactly the rows y and x did
-        countsSubset <- countsSubset[completeCases]
+        countsSubset <- countsSubset[keep]
       }
-      if (length(attributes(formula)) > 0L) {
-        for (attributeName in names(attributes(formula))) {
-          if (attributeName == "dim") {
-            next
-          }
-          if (attributeName == "dimnames" && !identical(dim(formula), dim(x))) {
-            next
-          }
-          attr(x, attributeName) <- attr(formula, attributeName)
+    }
+    if (is.data.frame(x)) {
+      # coded once its rows are cut, so that text brings only the values of
+      # the rows kept, as on a formula. A formula fit's predictor frame handed
+      # on by bart()'s multinomial door carries its terms
+      # (extractMultinomialFormulaData)
+      x <- makeModelMatrix(x)
+      attr(x, "terms") <- attr(formula, "dbartsTerms")
+    } else if (!isS4(x) && !inherits(x, "dbartsMixedMatrix")) {
+      for (attributeName in names(attributes(formula))) {
+        if (attributeName == "dim") {
+          next
         }
+        if (attributeName == "dimnames" && !identical(dim(formula), dim(x))) {
+          next
+        }
+        attr(x, attributeName) <- attr(formula, attributeName)
       }
-    } else if (!is.null(naResult) && !all(naResult$keep)) {
-      keep <- naResult$keep
-      y <- y[keep]
-      x <- x[keep, , drop = FALSE]
-      if (!is.null(weights)) {
-        weights <- weights[keep]
-      }
-      if (!is.null(offset)) {
-        offset <- offset[keep]
-      }
-      countsSubset <- countsSubset[keep]
     }
   } else {
     stop(
@@ -5095,9 +4996,6 @@ dbartsData <- function(
 
   if (is.vector(x)) {
     x <- as.matrix(x)
-  }
-  if (is.data.frame(x)) {
-    x <- makeModelMatrix(x)
   }
 
   x.test <- NULL
