@@ -15,13 +15,14 @@ tails <- rep(c(-12, 12), length.out = n)
 y <- as.numeric(runif(n) < plogis(tails))
 counts <- rep(c(8, 20, 50), length.out = n)
 
-latentControl <- function(n.burn = 0L, n.samples = 10L) {
+latentControl <- function(n.burn = 0L, n.samples = 10L, ...) {
   dbarts::dbartsControl(
     n.chains = 2L,
     n.threads = 1L,
     n.burn = n.burn,
     n.samples = n.samples,
-    seed = 3L
+    seed = 3L,
+    ...
   )
 }
 tailSampler <- function(control = latentControl()) {
@@ -229,23 +230,25 @@ rm(fit)
 # ---- the step's memory through a copy and the setters ----
 
 # rows of 400 at log-odds near 0 step from their values, keeping a cache per
-# row, in more than a quarter of 20 sweeps; a copy, setOffset and setData each
-# mark every row, whose next draws are fresh
+# row, in every sweep but the first; a copy goes on from them, and setOffset and
+# setData each mark every row, whose next draws are fresh. The rescaling of the
+# trees is off: with every outcome the same it can send k to 0 and the log-odds
+# past 1e27, where a step forced on a row does not end in any useful time.
 stepping <- dbarts::dbarts(
   x,
   y,
   weights = rep(400, n),
   family = "logistic",
   n.trees = 10L,
-  control = latentControl()
+  control = latentControl(rescaleTrees = FALSE)
 )
 dbarts:::setLatentMethod(stepping, "step")
 invisible(stepping$run(0L, 20L))
-expect_true(all(stepping$getLatentStepCounts()[, "steps"] > 5 * n))
+expect_true(all(stepping$getLatentStepCounts()[, "steps"] == 19 * n))
 copied <- stepping$copy()
 dbarts:::setLatentMethod(copied, "step")
 invisible(copied$run(0L, 20L))
-expect_true(all(copied$getLatentStepCounts()[, "steps"] > 5 * n))
+expect_true(all(copied$getLatentStepCounts()[, "steps"] == 20 * n))
 stepping$setOffset(rep(0.1, n))
 invisible(stepping$run(0L, 2L))
 stepping$setData(dbarts::dbartsData(x[n:1L, ], y[n:1L], weights = rep(400, n)))
