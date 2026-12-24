@@ -593,6 +593,13 @@ public:
       (interaction != nullptr && interaction->active()) ? interaction : nullptr;
   }
   bool hasInteractionConstraint() const { return interaction_ != nullptr; }
+  /// Whether this tree's restrictions are \p other's and leave a column's
+  /// availability at a node to the rules on that column: one column mask or
+  /// none, and no interaction constraint on either.
+  bool sharesColumns(const Tree& other) const {
+    return columnMask_ == other.columnMask_ && interaction_ == nullptr &&
+           other.interaction_ == nullptr;
+  }
 
   /// Whole-subtree, all-variables interaction feasibility: walk the subtree
   /// rooted at subtreeRoot carrying the running distinct-ancestor bitset
@@ -730,6 +737,34 @@ public:
         avail = interactionAllows(j, availAncestorScratch_.data(), order);
       available[j] = avail ? 1 : 0;
       count += avail ? 1 : 0;
+    }
+    return count;
+  }
+
+  /// The columns of \p open that cannot split at nodeIndex, open being those,
+  /// ascending, that can at the root of a tree without interaction constraint:
+  /// writes their places in open to \p places, ascending, and returns how many.
+  /// Only a rule on the column itself can use it up, so the node's ancestors
+  /// are all there is to ask, in O(depth^2) whatever the number of columns.
+  /// More than \p capacity ancestors are not walked: returns capacity + 1.
+  size_t usedUpColumns(const ColumnStore& data, int32_t nodeIndex,
+                       const std::vector<int32_t>& open, size_t* places,
+                       size_t capacity) const {
+    if (depthOf(nodeIndex) > capacity) return capacity + 1;
+    size_t count = 0;
+    for (int32_t i = at(nodeIndex).parent; i != invalidNode; i = at(i).parent) {
+      const int32_t j = at(i).rule.variableIndex;
+      const auto found = std::lower_bound(open.begin(), open.end(), j);
+      if (found == open.end() || *found != j) continue;
+      const size_t place = static_cast<size_t>(found - open.begin());
+      size_t* const end = places + count;
+      size_t* const slot = std::lower_bound(places, end, place);
+      if ((slot != end && *slot == place) ||
+          variableAvailable(data, nodeIndex, j))
+        continue;
+      std::copy_backward(slot, end, end + 1);
+      *slot = place;
+      ++count;
     }
     return count;
   }

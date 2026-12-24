@@ -18862,6 +18862,133 @@ static void testShortSpellingsPlaceByPosition() {
   printf("ok: the short spellings place splits by position\n");
 }
 
+// The prior is told once a sweep which columns can split at a root. A twin whose
+// interaction constraint forbids two columns that can never split anyway draws
+// from the same prior but is never told, so it asks the trees each time. After
+// every setter that opens or closes a column both draw the same, so the first
+// was told of the columns as the setter left them. A generator of its own for
+// each sampler.
+static void testOpenColumnsFollowSetters() {
+  const std::size_t n = 150, p = 7;
+  const ColumnKind kinds[p] = {ColumnKind::numeric,     ColumnKind::numeric,
+                               ColumnKind::numeric,     ColumnKind::categorical,
+                               ColumnKind::categorical, ColumnKind::numeric,
+                               ColumnKind::numeric};
+  const std::uint32_t categoryCounts[p] = {0, 0, 0, 3, 1, 0, 0};
+  ext_rng* dataRng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(dataRng, 31u);
+  std::vector<double> x(n * p, 0.0), y(n);
+  for (std::size_t i = 0; i < n; ++i) {
+    x[i] = ext_rng_simulateContinuousUniform(dataRng);
+    x[i + n] = ext_rng_simulateContinuousUniform(dataRng);
+    x[i + 2 * n] = static_cast<double>(i % 4);
+    x[i + 3 * n] = static_cast<double>((i / 4) % 3);
+    y[i] = 2.0 * x[i] + (x[i + 3 * n] == 1.0 ? 1.0 : 0.0) +
+      0.3 * ext_rng_simulateStandardNormal(dataRng);
+  }
+  ext_rng_destroy(dataRng);
+  std::vector<double> narrow(x), firstMissing(x), replaced(x);
+  for (std::size_t i = 0; i < n; ++i) {
+    narrow[i + n] = 0.5;
+    if (i % 5 == 0) firstMissing[i + 4 * n] = std::nan("");
+    replaced[i] = 0.25;
+  }
+
+  const std::size_t neverSplit[] = {5, 6};
+  const double oneCut[] = {0.5};
+  const double* const cuts[] = {oneCut};
+  const std::uint32_t numCuts[] = {1};
+  const std::size_t cutColumn[] = {0};
+  using S = Sampler<ConstantGaussianLeaf>;
+  ext_rng* rngs[3];
+  std::unique_ptr<S> samplers[3];  // told, never told, a donor
+  for (int k = 0; k < 3; ++k) {
+    rngs[k] = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+    ext_rng_setSeed(rngs[k], k < 2 ? 977u : 978u);
+    SamplerOptions options;
+    options.numTrees = 20;
+    options.numVarianceTrees = 5;
+    options.predictors.columnTypes = kinds;
+    options.predictors.categoryCounts = categoryCounts;
+    if (k == 1) {
+      options.interactionForbiddenPairs = neverSplit;
+      options.interactionNumForbiddenPairs = 1;
+    }
+    samplers[k] = std::make_unique<S>(
+      x.data(), y.data(), n, p, nullptr, nullptr, ResponseFamily::gaussian, 1.0,
+      3.0, 0.1, options, &rngs[k]);
+  }
+  SamplerStateData atStart, donor;
+  Results none;
+  samplers[0]->run(20, 0, none);
+  samplers[1]->run(20, 0, none);
+  samplers[0]->getState(atStart);
+  samplers[2]->setCutPoints(cuts, numCuts, cutColumn, 1, x.data());
+  samplers[2]->run(20, 0, none);
+  samplers[2]->getState(donor);
+
+  struct Setter {
+    const char* name;
+    std::function<bool(S&)> call;
+    /// Whether it moves the cuts or categories, not the trees alone.
+    bool movesColumns = true;
+  };
+  const Setter setters[] = {
+    {"cut points", [&](S& s) {
+       s.setCutPoints(cuts, numCuts, cutColumn, 1, x.data());
+       return true; }},
+    {"a restored state", [&](S& s) { return s.setState(atStart, x.data()); },
+     false},
+    {"a column made constant", [&](S& s) {
+       return s.setPredictor(narrow.data(), true, true) !=
+         PredictorUpdateResult::rolledBack; }},
+    {"a column given its values back", [&](S& s) {
+       return s.setPredictor(x.data(), true, true) !=
+         PredictorUpdateResult::rolledBack; }},
+    {"a factor's first missing values", [&](S& s) {
+       return s.setPredictor(firstMissing.data(), true, false) !=
+         PredictorUpdateResult::rolledBack; }},
+    {"a warm start", [&](S& s) {
+       return s.installForests(donor, {{0, -1}}, x.data()) ==
+         WarmStartResult::ok; }, false},
+    {"new data", [&](S& s) {
+       return s.setData(replaced.data(), y.data(), n, nullptr, nullptr, nullptr,
+                        0); }},
+    {"the first data", [&](S& s) {
+       return s.setData(x.data(), y.data(), n, nullptr, nullptr, nullptr, 0); }},
+  };
+  auto cutsAndCategories = [](const S& s) {
+    return std::make_tuple(s.data().numCuts, s.data().categoryCounts,
+                           s.data().hasMissing);
+  };
+  auto draws = [&](S& s) {
+    std::vector<double> fits(2 * n * 6);
+    Results results;
+    results.trainingFits = fits.data();
+    results.varianceFits = fits.data() + n * 6;
+    s.run(4, 6, results);
+    return fits;
+  };
+  check(draws(*samplers[0]) == draws(*samplers[1]),
+        "open columns: the twins draw alike before any setter");
+  for (const Setter& setter : setters) {
+    const auto before = cutsAndCategories(*samplers[0]);
+    const std::string name = setter.name;
+    check(setter.call(*samplers[0]) && setter.call(*samplers[1]),
+          ("open columns: " + name + " is taken").c_str());
+    check((before != cutsAndCategories(*samplers[0])) == setter.movesColumns,
+          ("open columns: " + name + " moves the columns, or the trees alone").c_str());
+    check(draws(*samplers[0]) == draws(*samplers[1]),
+          ("open columns: after " + name +
+           " the draws are those of a sampler that asks each tree").c_str());
+  }
+  for (int k = 0; k < 3; ++k) {
+    samplers[k].reset();
+    ext_rng_destroy(rngs[k]);
+  }
+  printf("ok: the columns that can split, after every setter that moves them\n");
+}
+
 void runSamplerTests(ext_rng* rng) {
   testFitsWithoutOffset();
   testBCFTauModeratorRestriction(rng);
@@ -18981,4 +19108,5 @@ void runSamplerTests(ext_rng* rng) {
   testDerivedRecordsByCoupling();
   testLeafCovariateRefusal();
   testShortSpellingsPlaceByPosition();
+  testOpenColumnsFollowSetters();
 }

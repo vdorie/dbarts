@@ -958,11 +958,12 @@ inline double probabilityOfBirthStep(const MoveContext& ctx, const Tree& tree,
 }
 
 inline bool birthableNodeExists(const MoveContext& ctx, Tree& tree) {
+  if (ctx.treePrior.everyNodeCanSplit(tree)) return true;
   std::vector<int32_t>& bottoms(tree.bottomScratch);
   bottoms.clear();
   tree.fillBottom(0, bottoms);
   for (int32_t i : bottoms)
-    if (tree.hasAnyAvailableVariable(ctx.data, i)) return true;
+    if (ctx.treePrior.canSplit(tree, ctx.data, i)) return true;
   return false;
 }
 
@@ -984,7 +985,7 @@ inline double probabilityOfSelectingNodeForBirth(const MoveContext& ctx,
 
   double totalProbability = 0.0;
   for (int32_t i : bottoms)
-    totalProbability += tree.hasAnyAvailableVariable(ctx.data, i) ? 1.0 : 0.0;
+    totalProbability += ctx.treePrior.canSplit(tree, ctx.data, i) ? 1.0 : 0.0;
 
   if (totalProbability <= 0.0) return 0.0;
   return 1.0 / totalProbability;
@@ -1006,7 +1007,7 @@ inline int32_t drawBirthableNode(const MoveContext& ctx, ext_rng* rng, Tree& tre
   double totalProbability = 0.0;
   for (size_t i = 0; i < bottoms.size(); ++i) {
     probabilities[i] =
-      tree.hasAnyAvailableVariable(ctx.data, bottoms[i]) ? 1.0 : 0.0;
+      ctx.treePrior.canSplit(tree, ctx.data, bottoms[i]) ? 1.0 : 0.0;
     totalProbability += probabilities[i];
   }
 

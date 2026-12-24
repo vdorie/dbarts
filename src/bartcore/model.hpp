@@ -4956,14 +4956,32 @@ struct CGMTreePrior {
   // per-variable availability from Tree::collectAvailableVariables
   mutable std::vector<std::uint8_t> availableScratch_;
 
+  /// Whether every node of the tree can split whatever its rules are: a rule
+  /// uses up one column at most, and there are more open columns than rules.
+  bool everyNodeCanSplit(const Tree& tree) const {
+    return openColumns_.size() > tree.nodes.size() / 2;
+  }
+
+  /// Whether some column can split at the node.
+  bool canSplit(const Tree& tree, const ColumnStore& data,
+                int32_t nodeIndex) const {
+    const bool can = everyNodeCanSplit(tree);
+    assert(!can || tree.hasAnyAvailableVariable(data, nodeIndex));
+    return can || tree.hasAnyAvailableVariable(data, nodeIndex);
+  }
+
   double growthProbability(const Tree& tree, const ColumnStore& data,
                            int32_t nodeIndex) const {
-    if (!tree.hasAnyAvailableVariable(data, nodeIndex)) return 0.0;
+    if (!canSplit(tree, data, nodeIndex)) return 0.0;
     return base / std::pow(1.0 + static_cast<double>(tree.depthOf(nodeIndex)), power);
   }
 
   double splitVariableLogProbability(const Tree& tree, const ColumnStore& data,
                                      int32_t nodeIndex) const {
+    if (splitProbabilities == nullptr) {
+      const OpenAt open = openAt(tree, data, nodeIndex);
+      if (open.count() != 0) return -std::log(static_cast<double>(open.count()));
+    }
     availableScratch_.resize(data.numPredictors);
     std::size_t numAvailable =
       tree.collectAvailableVariables(data, nodeIndex, availableScratch_.data());
@@ -5075,6 +5093,12 @@ struct CGMTreePrior {
   /// keeps every caller from reaching.
   int32_t drawSplitVariable(const Tree& tree, const ColumnStore& data,
                             ext_rng* rng, int32_t nodeIndex) const {
+    if (splitProbabilities == nullptr) {
+      const OpenAt open = openAt(tree, data, nodeIndex);
+      if (open.count() != 0)
+        return open.column(
+          ext_rng_simulateUnsignedIntegerUniformInRange(rng, 0, open.count()));
+    }
     availableScratch_.resize(data.numPredictors);
     std::size_t numGood =
       tree.collectAvailableVariables(data, nodeIndex, availableScratch_.data());
@@ -5228,6 +5252,95 @@ struct CGMTreePrior {
     assert(variableIndex != invalidVariable);
     return drawRuleForVariable(tree, data, rng, nodeIndex, variableIndex);
   }
+
+private:
+  /// The open columns that can still split at a node, as the open columns less
+  /// those its ancestors used up.
+  struct OpenAt {
+    /// The deepest node whose ancestors are asked: past it, as where the open
+    /// columns are not known, count() is 0 and the walk over every column
+    /// answers.
+    static constexpr std::size_t maxDepth = 16;
+
+    const std::vector<int32_t>& columns;
+    std::size_t numUsedUp;
+    std::array<std::size_t, maxDepth> usedUp;  // places in columns, ascending
+
+    std::size_t count() const {
+      return numUsedUp > maxDepth ? 0 : columns.size() - numUsedUp;
+    }
+    /// The k-th of them, ascending.
+    int32_t column(std::size_t k) const {
+      for (std::size_t u = 0; u < numUsedUp && usedUp[u] <= k; ++u) ++k;
+      return columns[k];
+    }
+  };
+
+  OpenAt openAt(const Tree& tree, const ColumnStore& data,
+                int32_t nodeIndex) const {
+    OpenAt open{openColumns_, 0, {}};
+    if (!openColumns_.empty())
+      open.numUsedUp = tree.usedUpColumns(data, nodeIndex, openColumns_,
+                                          open.usedUp.data(), OpenAt::maxDepth);
+    assert(open.count() == 0 || isWhatTheWalkFinds(open, tree, data, nodeIndex));
+    return open;
+  }
+
+#ifndef NDEBUG
+  /// Whether the walk over every column finds the same columns at the node:
+  /// open columns a setter has outrun fail here.
+  bool isWhatTheWalkFinds(const OpenAt& open, const Tree& tree,
+                          const ColumnStore& data, int32_t nodeIndex) const {
+    availableScratch_.resize(data.numPredictors);
+    if (tree.collectAvailableVariables(data, nodeIndex,
+                                       availableScratch_.data()) !=
+        open.count())
+      return false;
+    for (std::size_t k = 0; k < open.count(); ++k)
+      if (availableScratch_[static_cast<std::size_t>(open.column(k))] == 0)
+        return false;
+    return true;
+  }
+#endif
+
+  /// The columns that can split at the root of any tree of the forest,
+  /// ascending; empty where they are not known, and every query then walks the
+  /// tree. Written by OpenColumnsScope alone, for as long as neither the
+  /// columns nor the trees' restrictions can change.
+  std::vector<int32_t> openColumns_;
+
+  friend class OpenColumnsScope;
+};
+
+/// Tells a forest's prior, while it stands, which columns can split at the root
+/// of any of the forest's trees. To be made where a run of moves starts and to
+/// go before anything can change a column's cuts or categories or a tree's
+/// restrictions. The columns stay unknown to the prior where the trees'
+/// restrictions differ or one is an interaction constraint.
+class OpenColumnsScope {
+public:
+  OpenColumnsScope(CGMTreePrior& prior, const std::vector<Tree>& trees,
+                   const ColumnStore& data)
+    // the object stands from here on, so a failure below clears the columns
+    : OpenColumnsScope(prior) {
+    for (const Tree& tree : trees)
+      if (!tree.sharesColumns(trees[0])) return;
+    if (trees.empty()) return;
+    for (std::size_t j = 0; j < data.numPredictors; ++j)
+      if (trees[0].variableAvailable(data, 0, static_cast<int32_t>(j)))
+        openColumns_.push_back(static_cast<int32_t>(j));
+  }
+  ~OpenColumnsScope() { openColumns_.clear(); }
+  OpenColumnsScope(const OpenColumnsScope&) = delete;
+  OpenColumnsScope& operator=(const OpenColumnsScope&) = delete;
+
+private:
+  explicit OpenColumnsScope(CGMTreePrior& prior)
+    : openColumns_(prior.openColumns_) {
+    assert(openColumns_.empty());
+  }
+
+  std::vector<int32_t>& openColumns_;
 };
 
 /// Stabilized-softmax draw over a grid of log-weights: normalize by the log-

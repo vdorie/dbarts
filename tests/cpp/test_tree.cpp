@@ -972,6 +972,122 @@ static void testWeightedRuleMass() {
          pRoot, pBelow);
 }
 
+/// A prior told which columns can split at a root answers as one that walks the
+/// tree for every column, at every node of random trees more than 16 deep:
+/// there the told prior walks too. The trees restrict their columns alike, by
+/// one mask or none, or it is told nothing.
+static void testOpenColumnsPrior() {
+  const size_t n = 300, p = 7;
+  const ColumnKind types[p] = {ColumnKind::numeric,     ColumnKind::numeric,
+                               ColumnKind::numeric,     ColumnKind::categorical,
+                               ColumnKind::categorical, ColumnKind::numeric,
+                               ColumnKind::numeric};
+  ext_rng* rngs[3];  // the trees', and one for the draws of each prior
+  for (ext_rng*& rng : rngs)
+    rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(rngs[0], 1217u);
+  auto uniform = [&]() { return ext_rng_simulateContinuousUniform(rngs[0]); };
+  std::vector<double> x(n * p), y(n, 0.0);
+  for (size_t i = 0; i < n; ++i) {
+    x[i] = uniform();                                    // many cuts
+    x[i + n] = static_cast<double>(i % 2);               // one cut
+    x[i + 2 * n] = static_cast<double>(i % 3);           // two
+    x[i + 3 * n] = static_cast<double>((i / 2) % 4);     // a factor
+    x[i + 4 * n] = static_cast<double>(i % 70);          // a pooled one
+    x[i + 5 * n] = 1.0;                                  // none
+    x[i + 6 * n] = static_cast<double>((i / 3) % 2);     // one
+  }
+  ColumnStore store;
+  built(store.build(x.data(), n, p, 100, false, types));
+
+  const std::uint8_t mask[p] = {1, 1, 0, 1, 1, 1, 1};
+  const std::uint8_t otherMask[p] = {1, 0, 1, 1, 1, 1, 1};
+  InteractionConstraint atMostFive;
+  atMostFive.build(p, 5, nullptr, 0);
+  struct Restriction {
+    const char* name;
+    const std::uint8_t* masks[2];
+    const InteractionConstraint* interaction;
+    bool isTold;
+  };
+  const Restriction restrictions[] = {
+    {"no restriction", {nullptr, nullptr}, nullptr, true},
+    {"one column mask", {mask, mask}, nullptr, true},
+    {"masks that differ", {mask, otherMask}, nullptr, false},
+    {"an interaction constraint", {nullptr, nullptr}, &atMostFive, false}};
+  for (const Restriction& restriction : restrictions) {
+    const std::string name =
+      std::string("open columns, ") + restriction.name + ": ";
+    size_t numDeep = 0;
+    bool grows = true, counts = true, draws = true, isTold = true;
+    for (int repeat = 0; repeat < 20; ++repeat) {
+      CGMTreePrior walks, told;
+      std::vector<std::vector<index_t>> indices(2, std::vector<index_t>(n));
+      std::vector<Tree> trees(2);
+      for (size_t t = 0; t < 2; ++t) {
+        Tree& tree(trees[t]);
+        tree.initialize(indices[t].data(), n);
+        tree.setColumnMask(restriction.masks[t]);
+        tree.setInteractionConstraint(restriction.interaction);
+        int32_t node = 0;
+        for (int depth = 0;
+             depth < 22 && tree.hasAnyAvailableVariable(store, node); ++depth) {
+          // mostly the first cut left of the column with many, going right
+          int32_t j = walks.drawSplitVariable(tree, store, rngs[0], node);
+          if (tree.variableAvailable(store, node, 0) && uniform() < 0.7) j = 0;
+          Rule rule =
+            walks.drawRuleForVariable(tree, store, rngs[0], node, j);
+          bool right = uniform() < 0.5;
+          if (j == 0) {
+            int32_t first, last;
+            tree.splitInterval(store, node, j, &first, &last);
+            rule.setSplitIndex(first);
+            right = true;
+          }
+          tree.birth(store, node, rule, y.data(), nullptr);
+          node = tree.at(node).leftChild + (right ? 1 : 0);
+        }
+      }
+
+      const OpenColumnsScope openColumns(told, trees, store);
+      Tree stump;
+      std::vector<index_t> stumpIndices(n);
+      stump.initialize(stumpIndices.data(), n);
+      isTold = isTold && told.everyNodeCanSplit(stump) == restriction.isTold;
+      for (const Tree& tree : trees) {
+        std::vector<int32_t> nodes;
+        tree.fillSubtree(0, nodes);
+        for (int32_t i : nodes) {
+          grows = grows && walks.growthProbability(tree, store, i) ==
+                             told.growthProbability(tree, store, i);
+          std::vector<std::uint8_t> available(p);
+          const size_t numAvailable =
+            tree.collectAvailableVariables(store, i, available.data());
+          if (numAvailable == 0) continue;
+          numDeep += tree.depthOf(i) > 16 && numAvailable < p - 1;
+          counts = counts && walks.splitVariableLogProbability(tree, store, i) ==
+                               told.splitVariableLogProbability(tree, store, i);
+          for (std::uint_least32_t seed = 0; seed < 8; ++seed) {
+            ext_rng_setSeed(rngs[1], seed);
+            ext_rng_setSeed(rngs[2], seed);
+            draws = draws &&
+              walks.drawSplitVariable(tree, store, rngs[1], i) ==
+                told.drawSplitVariable(tree, store, rngs[2], i);
+          }
+        }
+      }
+    }
+    check(numDeep > 0,
+          (name + "some node past depth 16 has used a column up").c_str());
+    check(isTold, (name + "the prior is told, or not").c_str());
+    check(grows, (name + "a node grows as likely").c_str());
+    check(counts, (name + "a column is as likely").c_str());
+    check(draws, (name + "the same column is drawn").c_str());
+  }
+  for (ext_rng* rng : rngs) ext_rng_destroy(rng);
+  printf("ok: a prior told which columns can split, past the depth it asks\n");
+}
+
 static void testBuildOutsideInterval() {
   const size_t n = 90;
   std::vector<double> x(n);
@@ -1089,4 +1205,5 @@ void runTreeTests(ext_rng* rng) {
   testMappedSourceReplay();
   testRuleMassByColumnKind();
   testWeightedRuleMass();
+  testOpenColumnsPrior();
 }

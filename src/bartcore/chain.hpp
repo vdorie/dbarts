@@ -2979,6 +2979,8 @@ public:
                         forest.k,
                         forest.scratch};
         ctx.perturbWidth = forest.perturbWidth;
+        const OpenColumnsScope openColumns(forest.treePrior, forest.trees,
+                                           data_);
         // an all-zero mixture freezes the structures: no move is proposed and
         // no draw is taken for one, so the leaf, sigma and latent draws below
         // sit at the stream positions they would under any other sweep. Read
@@ -8171,6 +8173,7 @@ private:
       vf.birthOrDeathProbability, vf.swapProbability, vf.changeProbability,
       vf.perturbProbability, vf.ruleGibbsProbability);
 
+    const OpenColumnsScope openColumns(vf.treePrior, vf.trees, data_);
     for (std::size_t j = 0; j < vf.numTrees; ++j) {
       vf.formTreeResidual(j, vf.meanResidual.data());
       MoveContext ctx{data_,
