@@ -217,7 +217,8 @@
     <code>DBARTS_R_CHECK</code>, which raises the message as one. Two errors can still come out of
     <code>dbarts_sampler_run</code>: one that a draw callback raises itself, and a warning after the run
     that the session turns into an error, as <code>options(warn = 2)</code> does. A package that calls
-    through the header's stubs is warned, when it is compiled, of a status it does not look at.
+    through the header's stubs is warned, when it is compiled, of a status it does not look at; only
+    <code>dbarts_sampler_destroy</code>'s may be ignored.
     An interrupt ends a run with <code>DBARTS_INTERRUPTED</code>, which
     <code>DBARTS_R_CHECK</code> raises as R's interrupt condition (not an error: <code><a href="https://rdrr.io/r/base/try.html" class="external-link">try()</a></code> lets it
     through). The sampler stays usable, the results of that call are to be discarded, and a pass over

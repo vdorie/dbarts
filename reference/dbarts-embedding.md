@@ -240,8 +240,9 @@ come out of `dbarts_sampler_run`: one that a draw callback raises
 itself, and a warning after the run that the session turns into an
 error, as `options(warn = 2)` does. A package that calls through the
 header's stubs is warned, when it is compiled, of a status it does not
-look at. An interrupt ends a run with `DBARTS_INTERRUPTED`, which
-`DBARTS_R_CHECK` raises as R's interrupt condition (not an error:
+look at; only `dbarts_sampler_destroy`'s may be ignored. An interrupt
+ends a run with `DBARTS_INTERRUPTED`, which `DBARTS_R_CHECK` raises as
+R's interrupt condition (not an error:
 [`try()`](https://rdrr.io/r/base/try.html) lets it through). The sampler
 stays usable, the results of that call are to be discarded, and a pass
 over the trees is possibly partly applied. A run also warns of a slow
