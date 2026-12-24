@@ -205,24 +205,9 @@ public:
           ext_rng* const* rngs)
     : options_(options),
       facts_(&responseFacts(responseKindFor(family, options.residualDf))) {
-    data_.sparseDensityCutoff = options.sparseDensityThreshold;
-    if (!data_.build(creationPredictorSource(options.predictors, x,
-                                             numObservations, numPredictors),
-                     options.maxNumCutsPerVariable, options.maxNumCuts,
-                     options.useQuantiles, options.leafCovariateColumns,
-                     options.numLeafCovariates, options.suppliedCutGrid)) {
-      ingestionRefused_ = true;
-      return;
-    }
-    options_.maxNumCutsPerVariable = nullptr;  // borrowed; consumed by build
-    options_.suppliedCutGrid = {};
-    // borrowed; consumed by build, which retains what the store needs (a
-    // mapped build's CSC slices, its own copy of the dense block)
-    options_.predictors = {};
-    adoptMissingSeen();
-
-    initializeChains(y, weights, offset, family, sigmaEstimate, sigmaDf,
-                     sigmaRawScale, rngs);
+    if (!buildStore(x, numObservations, numPredictors)) return;
+    initializeOneForestChains(y, weights, offset, family, sigmaEstimate,
+                              sigmaDf, sigmaRawScale, rngs);
   }
 
   /// A sampler over a pre-built store (ColumnStore::buildFromParent): a
@@ -248,14 +233,13 @@ public:
     // a view's leaf derives its constants over the view's own rows
     options_.suppliedStandardization = {};
 
-    initializeChains(y, weights, offset, family, sigmaEstimate, sigmaDf,
-                     sigmaRawScale, rngs);
+    initializeOneForestChains(y, weights, offset, family, sigmaEstimate,
+                              sigmaDf, sigmaRawScale, rngs);
   }
 
-  /// A K-forest combining sampler over dense predictors, bcf's
-  /// prognostic-plus-treatment pair being its K = 2 instance. The family
-  /// rides the spec (gaussian, probit or logistic). The CSC/mixed and view
-  /// ingestion paths are not offered here.
+  /// A K-forest combining sampler, bcf's prognostic-plus-treatment pair being
+  /// its K = 2 instance. The family rides the spec (gaussian, probit or
+  /// logistic). The view ingestion path is not offered here.
   Sampler(const double* x, const double* y, size_t numObservations,
           size_t numPredictors, const double* weights, const double* offset,
           double sigmaEstimate, double sigmaDf, double sigmaRawScale,
@@ -265,83 +249,36 @@ public:
     : options_(options),
       facts_(&responseFacts(
         responseKindFor(spec.family, options.residualDf))) {
-    data_.sparseDensityCutoff = options.sparseDensityThreshold;
-    if (!data_.build(denseCreationPredictorSource(options.predictors, x,
-                                                 numObservations,
-                                                 numPredictors),
-                     options.maxNumCutsPerVariable, options.maxNumCuts,
-                     options.useQuantiles, nullptr, 0,
-                     options.suppliedCutGrid)) {
-      ingestionRefused_ = true;
-      return;
-    }
-    options_.maxNumCutsPerVariable = nullptr;
-    options_.suppliedCutGrid = {};
-    options_.predictors = {};
-    adoptMissingSeen();
+    if (!buildStore(x, numObservations, numPredictors)) return;
     // single-forest queries (numTrees, savedTree, printTrees) address forest 0,
     // whose count the K-length spec carries wherever it came from
     options_.numTrees = expandForestSpecs(spec)[0].forest.numTrees;
 
     sharedOffset_ = offset;
-    keepWeights(weights);
-    chains_.reserve(options_.numChains);
-    for (size_t c = 0; c < options_.numChains; ++c)
-      chains_.push_back(std::make_unique<Chain<L, ResidT>>(
+    initializeChains(weights, [&](size_t c) {
+      return std::make_unique<Chain<L, ResidT>>(
         data_, y, weights, offset, sigmaEstimate, sigmaDf, sigmaRawScale,
-        options_, spec, rngs[c]));
-    if (options_.keepTrees) {
-      size_t capacity =
-        options_.numSamplesToStore > 0 ? options_.numSamplesToStore : 1;
-      for (auto& chain : chains_) chain->initializeSavedTrees(capacity);
-    }
-    recordAnchor();
+        options_, spec, rngs[c]);
+    });
   }
 
-  /// A K-forest multinomial (softmax) sampler over dense predictors:
-  /// constant leaf only, no response/weights/
-  /// offset (the category labels ride the spec; only single-trial is
-  /// supported here). The
-  /// CSC/mixed and view ingestion paths are not offered here.
+  /// A K-forest multinomial (softmax) sampler: constant leaf only, its
+  /// counts, weights and category offset riding the spec. The view ingestion
+  /// path is not offered here.
   Sampler(const double* x, size_t numObservations, size_t numPredictors,
           const SamplerOptions& options, const MultinomialSpec& spec,
           ext_rng* const* rngs)
     requires ScalarLeafModel<L>
     : options_(options),
       facts_(&responseFacts(ResponseKind::multinomial)) {
-    data_.sparseDensityCutoff = options.sparseDensityThreshold;
-    if (!data_.build(denseCreationPredictorSource(options.predictors, x,
-                                                 numObservations,
-                                                 numPredictors),
-                     options.maxNumCutsPerVariable, options.maxNumCuts,
-                     options.useQuantiles, nullptr, 0,
-                     options.suppliedCutGrid)) {
-      ingestionRefused_ = true;
-      return;
-    }
-    options_.maxNumCutsPerVariable = nullptr;
-    options_.suppliedCutGrid = {};
-    options_.predictors = {};
-    adoptMissingSeen();
+    if (!buildStore(x, numObservations, numPredictors)) return;
     // single-forest queries (numTrees, savedTree, printTrees) address forest 0
     options_.numTrees = spec.forest.numTrees;
 
-    keepWeights(spec.weights);
-    chains_.reserve(options_.numChains);
-    for (size_t c = 0; c < options_.numChains; ++c)
-      chains_.push_back(
-        std::make_unique<Chain<L, ResidT>>(data_, options_, spec, rngs[c]));
-
-    // saved-tree storage under keepTrees, as initializeChains does for the
-    // other constructors (this multinomial path builds its chains directly and
-    // so must init it here); each chain allocates all K forests' slots. Skipped
-    // off keepTrees, so a non-keepTrees multinomial layout is unchanged.
-    if (options_.keepTrees) {
-      size_t capacity =
-        options_.numSamplesToStore > 0 ? options_.numSamplesToStore : 1;
-      for (auto& chain : chains_) chain->initializeSavedTrees(capacity);
-    }
-    recordAnchor();
+    initializeChains(spec.weights, [&](size_t c) {
+      return std::make_unique<Chain<L, ResidT>>(data_, options_, spec,
+                                                rngs[c]);
+    });
   }
 
   // chains reference the store member, so the sampler's address is pinned
@@ -3853,16 +3790,62 @@ private:
     if (i < n) activeRows_.assign(active, active + n);
   }
 
-  /// Shared constructor tail: one chain per rng over the built store, plus
-  /// saved-tree storage under keepTrees. A linear or gp leaf derives its
-  /// standardization over the rows of positive weight that the creation
-  /// mask, options_.activeRows, keeps, the same bytes for every chain, or
-  /// over every row where the host says too few of its units are in
+  /// Builds the store of the predictors a creation is handed, dense, sparse
+  /// or both: options_.predictors over the dense block \p x
+  /// (creationPredictorSource). What the build borrowed is dropped from the
+  /// options, the store holding what it needs of it (a mapped build's CSC
+  /// slices, its own copy of the dense block). False, leaving the sampler
+  /// unusable, where a predictor cell is refused (ingestionRefused).
+  bool buildStore(const double* x, size_t numObservations,
+                  size_t numPredictors) {
+    data_.sparseDensityCutoff = options_.sparseDensityThreshold;
+    ingestionRefused_ = !data_.build(
+      creationPredictorSource(options_.predictors, x, numObservations,
+                              numPredictors),
+      options_.maxNumCutsPerVariable, options_.maxNumCuts,
+      options_.useQuantiles, options_.leafCovariateColumns,
+      options_.numLeafCovariates, options_.suppliedCutGrid);
+    if (ingestionRefused_) return false;
+    options_.maxNumCutsPerVariable = nullptr;
+    options_.suppliedCutGrid = {};
+    options_.predictors = {};
+    adoptMissingSeen();
+    return true;
+  }
+
+  /// The end of every constructor, over the built store: chain c is
+  /// \p makeChain(c), and each takes saved-tree storage under keepTrees. What
+  /// the chains borrowed for their construction alone is dropped from the
+  /// options.
+  template <typename MakeChain>
+  void initializeChains(const double* weights, MakeChain&& makeChain) {
+    keepWeights(weights);
+    chains_.reserve(options_.numChains);
+    for (size_t c = 0; c < options_.numChains; ++c)
+      chains_.push_back(makeChain(c));
+    options_.survivalStatus = nullptr;
+    options_.trials = nullptr;
+    options_.suppliedStandardization = {};
+    options_.activeRows = nullptr;
+    options_.tooFewUnitsIn = false;
+
+    if (options_.keepTrees) {
+      size_t capacity =
+        options_.numSamplesToStore > 0 ? options_.numSamplesToStore : 1;
+      for (auto& chain : chains_) chain->initializeSavedTrees(capacity);
+    }
+    recordAnchor();
+  }
+
+  /// initializeChains for the constructors of one forest. A linear or gp leaf
+  /// derives its standardization over the rows of positive weight that the
+  /// creation mask, options_.activeRows, keeps, the same bytes for every
+  /// chain, or over every row where the caller says too few of its units are in
   /// (options_.tooFewUnitsIn).
-  void initializeChains(const double* y, const double* weights,
-                        const double* offset, ResponseFamily family,
-                        double sigmaEstimate, double sigmaDf,
-                        double sigmaRawScale, ext_rng* const* rngs) {
+  void initializeOneForestChains(const double* y, const double* weights,
+                                 const double* offset, ResponseFamily family,
+                                 double sigmaEstimate, double sigmaDf,
+                                 double sigmaRawScale, ext_rng* const* rngs) {
     std::vector<std::uint8_t> leafRowStorage;
     // a binomial response's rows are read at their trials times the weights
     std::vector<double> trialCounts, fallbackCountStorage;
@@ -3884,24 +3867,11 @@ private:
         weights, rowCounts, data_.numObservations, fallbackCountStorage);
     }
     sharedOffset_ = offset;
-    keepWeights(weights);
-    chains_.reserve(options_.numChains);
-    for (size_t c = 0; c < options_.numChains; ++c)
-      chains_.push_back(std::make_unique<Chain<L, ResidT>>(
+    initializeChains(weights, [&](size_t c) {
+      return std::make_unique<Chain<L, ResidT>>(
         data_, y, weights, offset, family, sigmaEstimate, sigmaDf,
-        sigmaRawScale, options_, rngs[c], leafRows));
-    options_.survivalStatus = nullptr;  // borrowed; consumed by the chains
-    options_.trials = nullptr;
-    options_.suppliedStandardization = {};
-    options_.activeRows = nullptr;
-    options_.tooFewUnitsIn = false;
-
-    if (options_.keepTrees) {
-      size_t capacity =
-        options_.numSamplesToStore > 0 ? options_.numSamplesToStore : 1;
-      for (auto& chain : chains_) chain->initializeSavedTrees(capacity);
-    }
-    recordAnchor();
+        sigmaRawScale, options_, rngs[c], leafRows);
+    });
   }
 
   /// The sampler's transform becomes the one its chains were just put in;

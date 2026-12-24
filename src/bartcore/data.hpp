@@ -865,25 +865,6 @@ inline PredictorSource creationPredictorSource(const PredictorSource& source,
   return view;
 }
 
-/// The dense-only creation view: the host's typing channel over the
-/// constructor's dense block, any mapped or CSC storage dropped. The BCF and
-/// multinomial samplers offer no sparse ingestion path. \p x is the block
-/// only while the host kept ONE: a host that split its dense storage across
-/// the two channels addresses both through denseChannels, and both ride from
-/// \p source instead.
-inline PredictorSource denseCreationPredictorSource(
-    const PredictorSource& source, const double* x, size_t numRows,
-    size_t numColumns) {
-  PredictorSource view = densePredictorSource(
-    x, numRows, numColumns, source.columnTypes, source.categoryCounts);
-  // the code channel is dense storage, so it rides: dropping it would leave
-  // the double half addressed as though it held every column
-  view.denseCodes = source.denseCodes;
-  view.denseChannels = source.denseChannels;
-  if (view.hasSplitDenseChannels()) view.denseValues = source.denseValues;
-  return view;
-}
-
 /// Whether every column of a source is CSC-backed - the bare-dgCMatrix design,
 /// which serves no column's contiguous raw values and so admits no leaf
 /// covariate at all. An unmapped source is dense column for column.

@@ -7687,6 +7687,160 @@ static void oneHotCounts(const std::vector<int>& labels, size_t K,
     counts[static_cast<size_t>(labels[i]) * n + i] = 1;
 }
 
+/// The samplers the four factories make of one design: a constant leaf's, the
+/// same over a store built beforehand, two amplitude forests' and a
+/// multinomial response's.
+enum class CreationRoute { ingesting, overStore, amplitude, multinomial };
+static constexpr CreationRoute creationRoutes[] = {
+  CreationRoute::ingesting, CreationRoute::overStore, CreationRoute::amplitude,
+  CreationRoute::multinomial};
+static const char* nameOf(CreationRoute route) {
+  switch (route) {
+    case CreationRoute::ingesting: return "one forest";
+    case CreationRoute::overStore: return "one forest over a store";
+    case CreationRoute::amplitude: return "several forests";
+    case CreationRoute::multinomial: return "multinomial";
+  }
+  return "";
+}
+
+/// A design held densely and as CSC arrays, with a response for each route:
+/// two sparse columns a store keeps in rank storage and two it densifies.
+struct CreationFixture {
+  static constexpr size_t n = 240, p = 4, numCategories = 3;
+  CscFixture design;
+  std::vector<double> y, basis;
+  std::vector<int> counts, trials;
+  CreationFixture() {
+    design.build(n, {0.1, 0.12, 0.5, 0.7});
+    y.resize(n);
+    basis.resize(n);
+    std::vector<int> labels(n);
+    for (size_t i = 0; i < n; ++i) {
+      y[i] = 3.0 * design.dense[i] - 2.0 * design.dense[i + 2 * n] +
+             0.3 * runif01();
+      basis[i] = runif01() < 0.5 ? 0.0 : 1.0;
+      labels[i] = static_cast<int>(3.0 * runif01());
+    }
+    oneHotCounts(labels, numCategories, counts, trials);
+  }
+  PredictorSource sparseSource() const {
+    return mixedPredictorSource(n, p, nullptr, design.pointers.data(),
+                                design.rows.data(), design.values.data(),
+                                design.allCscSources.data());
+  }
+  /// The sampler of \p route, its predictors the dense block \p x or, where
+  /// that is null, options.predictors.
+  std::unique_ptr<SamplerBase> create(CreationRoute route, const double* x,
+                                      const SamplerOptions& options,
+                                      ext_rng* const* rngs) const {
+    const double sigma = 1.0, df = 3.0, rawScale = 0.37804942330213542;
+    switch (route) {
+      case CreationRoute::ingesting:
+        return createSampler(x, y.data(), n, p, nullptr, nullptr,
+                             ResponseFamily::gaussian, sigma, df, rawScale,
+                             options, rngs);
+      case CreationRoute::overStore: {
+        ColumnStore store;
+        store.sparseDensityCutoff = options.sparseDensityThreshold;
+        PredictorSource source =
+          creationPredictorSource(options.predictors, x, n, p);
+        if (!store.build(source, nullptr, options.maxNumCuts,
+                         options.useQuantiles))
+          return nullptr;
+        SamplerOptions rest = options;
+        rest.predictors = {};
+        return createSamplerOverStore(std::move(store), y.data(), nullptr,
+                                      nullptr, ResponseFamily::gaussian, sigma,
+                                      df, rawScale, rest, rngs);
+      }
+      case CreationRoute::amplitude: {
+        AmplitudeSpec spec;
+        spec.forests.resize(2);
+        spec.forests[0].forest.numTrees = 6;
+        spec.forests[1].forest.numTrees = 4;
+        spec.forests[1].kind = ForestKind::numeric;
+        spec.forests[1].basis = basis.data();
+        return createAmplitudeSampler(x, y.data(), n, p, nullptr, nullptr,
+                                      sigma, df, rawScale, options, spec,
+                                      rngs);
+      }
+      case CreationRoute::multinomial: {
+        MultinomialSpec spec;
+        spec.numCategories = numCategories;
+        spec.counts = counts.data();
+        spec.trials = trials.data();
+        spec.forest.numTrees = 6;
+        return createMultinomialSampler(x, n, p, options, spec, rngs);
+      }
+    }
+    return nullptr;
+  }
+};
+
+/// \p numSweeps sweeps' training fits, those of every chain.
+static std::vector<double> creationDraws(SamplerBase& sampler,
+                                         size_t numSweeps) {
+  SamplerShape shape = sampler.shape();
+  std::vector<double> fits(shape.numObservations * shape.numReportedLocations *
+                           shape.numChains * numSweeps);
+  Results results;
+  results.trainingFits = fits.data();
+  sampler.run(0, numSweeps, results);
+  return fits;
+}
+
+// Every factory's sampler reads a sparse design through its CSC arrays: where
+// the store densifies the columns its draws are the dense block's bit for bit,
+// and where it keeps them in rank storage they are to rounding, sums there
+// running over the rows in another order.
+static void testCreationsReadSparsePredictors() {
+  std::uint64_t savedRngState = rngState;
+  CreationFixture fixture;
+  const size_t numChains = 2, numSweeps = 12;
+  for (CreationRoute route : creationRoutes) {
+    for (double threshold : {0.0, sparseDensityThreshold}) {
+      SamplerOptions options;
+      options.numTrees = 6;
+      options.numChains = numChains;
+      options.sparseDensityThreshold = threshold;
+      SamplerOptions sparse = options;
+      sparse.predictors = fixture.sparseSource();
+      std::vector<ext_rng*> denseRngs = makeDrawRngs(numChains, 6400);
+      std::vector<ext_rng*> sparseRngs = makeDrawRngs(numChains, 6400);
+      std::unique_ptr<SamplerBase> ofDense = fixture.create(
+        route, fixture.design.dense.data(), options, denseRngs.data());
+      std::unique_ptr<SamplerBase> ofSparse =
+        fixture.create(route, nullptr, sparse, sparseRngs.data());
+      std::string name = std::string("sparse creation, ") + nameOf(route);
+      bool rank = threshold > 0.0;
+      bool made = ofDense != nullptr && ofSparse != nullptr;
+      check(made && ofSparse->data().columnIsCscBacked(0) &&
+              ofSparse->data().columnIsSparse(0) == rank &&
+              !ofSparse->data().columnIsSparse(3),
+            (name + ": the store holds the CSC columns").c_str());
+      if (made) {
+        std::vector<double> dense = creationDraws(*ofDense, numSweeps);
+        std::vector<double> csc = creationDraws(*ofSparse, numSweeps);
+        double worst = 0.0;
+        for (size_t i = 0; i < dense.size(); ++i)
+          worst = std::max(worst, std::fabs(dense[i] - csc[i]));
+        check(rank ? worst < 1e-9 : dense == csc,
+              (name + (rank ? ": rank storage draws the dense block's to "
+                              "rounding"
+                            : ": densified columns draw the dense block's"))
+                .c_str());
+      }
+      ofSparse.reset();
+      ofDense.reset();
+      destroyDrawRngs(sparseRngs);
+      destroyDrawRngs(denseRngs);
+    }
+  }
+  rngState = savedRngState;
+  printf("ok: every creation reads sparse predictors\n");
+}
+
 // The multinomial (softmax) combiner: the interleaved one-vs-rest Polya-Gamma
 // draw (positivity, its moment against the current margin, and the K = 2
 // reduction to the logistic working-response construction), the K >= 3
@@ -18989,6 +19143,7 @@ static void testOpenColumnsFollowSetters() {
 }
 
 void runSamplerTests(ext_rng* rng) {
+  testCreationsReadSparsePredictors();
   testFitsWithoutOffset();
   testBCFTauModeratorRestriction(rng);
   testPrintTreesForest();
