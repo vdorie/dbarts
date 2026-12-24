@@ -187,7 +187,8 @@
     \code{DBARTS_R_CHECK}, which raises the message as one. Two errors can still come out of
     \code{dbarts_sampler_run}: one that a draw callback raises itself, and a warning after the run
     that the session turns into an error, as \code{options(warn = 2)} does. A package that calls
-    through the header's stubs is warned, when it is compiled, of a status it does not look at.
+    through the header's stubs is warned, when it is compiled, of a status it does not look at; only
+    \code{dbarts_sampler_destroy}'s may be ignored.
     An interrupt ends a run with \code{DBARTS_INTERRUPTED}, which
     \code{DBARTS_R_CHECK} raises as R's interrupt condition (not an error: \code{try()} lets it
     through). The sampler stays usable, the results of that call are to be discarded, and a pass over

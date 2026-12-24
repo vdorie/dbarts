@@ -137,9 +137,13 @@ all: header-compiles bridge-core-standalone test_bartcore r-math-symbols signgam
 
 # -Wno-unused-function: the header's static inline helper
 # (dbarts_dense_predictor_source) and its stubs have no caller when the header
-# is compiled alone. A stub whose status is ignored must warn, so
-# ignored_status.c compiles only with that one warning off. Each is compiled
-# through to code: gcc says nothing of an ignored status in C before that.
+# is compiled alone. A stub whose status is ignored must warn, all but
+# dbarts_sampler_destroy's: ignored_status.c gives no warning as it stands, and
+# when it ignores every entry's result, one for each of the others. Each is
+# compiled through to code: gcc says nothing of an ignored status in C before
+# that.
+MARKED_ENTRIES = $(shell grep 'dbarts_status, dbarts_sampler_' $(HEADER) | \
+                   grep -v -c dbarts_sampler_destroy)
 header-compiles:
 	@set -e; for view in "" "$(HEADER_STUBS)"; do \
 	  for std in c99 c11 c17 c2x; do \
@@ -151,14 +155,17 @@ header-compiles:
 	done
 	@ignores() { $$1 $(HEADER_WARNINGS) $$2 -I../../inst/include \
 	    $(patsubst -I%,-isystem%,$(R_CPPFLAGS)) ignored_status.c; }; \
-	set -e; for how in "$(CC) -std=c99 -x c" "$(CC) -std=c2x -x c" \
+	set -e; export LC_ALL=C; for how in "$(CC) -std=c99 -x c" "$(CC) -std=c2x -x c" \
 	    "$(CXX) -std=c++11 -x c++" "$(CXX) -std=c++17 -x c++"; do \
-	  ignores "$$how" -Wno-unused-result; \
-	  if ignores "$$how" 2>/dev/null; then \
-	    echo "error: $$how says nothing of an ignored status" >&2; exit 1; \
+	  ignores "$$how"; \
+	  warned=$$(ignores "$$how" "-DIGNORE_EVERY_RESULT -Wno-error" 2>&1 | \
+	    grep -c 'warning: ignoring return value') || :; \
+	  if [ "$$warned" != $(MARKED_ENTRIES) ]; then \
+	    echo "error: $$how warns of $$warned ignored statuses, not $(MARKED_ENTRIES)" >&2; \
+	    exit 1; \
 	  fi; \
 	done
-	@echo "header-compiles: no warning, but one for an ignored status"
+	@echo "header-compiles: no warning, but one for each of $(MARKED_ENTRIES) ignored statuses"
 
 # The tests compile when they are run, since only then is it known which suites
 # are wanted: launcher.sh has this Makefile, with the flags recorded here, build

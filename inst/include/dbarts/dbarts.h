@@ -59,7 +59,8 @@
 ///   so test the sign, and treat a negative value you do not know as a failure.
 ///   One note asks for more than its sign says: after DBARTS_STOPPED the
 ///   results of the run are to be discarded, as they are after a failure. The
-///   stubs below ask the compiler to warn where a status is not looked at.
+///   stubs below ask the compiler to warn where a status is not looked at, that
+///   of dbarts_sampler_destroy excepted.
 ///   No entry raises an R error and no C++ exception leaves one. Two things can
 ///   still jump through a caller's frames, both under R and out of
 ///   dbarts_sampler_run alone: an R error a draw callback raises itself, and a
@@ -1184,6 +1185,9 @@ DBARTS_SWEEP_HOOK_TYPE(DBARTS_FUNCTION_TYPEDEF)
 // language's own attribute from C++17 and C23 on, the GNU one before them, and
 // nothing on a compiler with neither. A status that truly does not matter is
 // read and dropped: if (dbarts_sampler_setVerbose(s, 0, 100) < 0) { }.
+// dbarts_sampler_destroy alone carries no such request: it is a caller's last
+// use of the sampler, often in a finalizer, where a failure leaves nothing to
+// do.
 #include <R_ext/Error.h>    // Rf_error, raised by the handshake below
 #include <R_ext/Rdynload.h> // R_GetCCallable, DL_FUNC
 
@@ -1252,6 +1256,10 @@ static inline void dbarts_stub_checkApi(void) {
 // The same detection picks out the entries that return a status.
 #define DBARTS_STATUS_dbarts_status DBARTS_PROBE(~)
 #define DBARTS_IS_STATUS(ret) DBARTS_CHECK(DBARTS_CAT(DBARTS_STATUS_, ret))
+// The one entry whose status may be ignored, picked out by its name.
+#define DBARTS_IGNORABLE_dbarts_sampler_destroy DBARTS_PROBE(~)
+#define DBARTS_IS_IGNORABLE(name) \
+  DBARTS_CHECK(DBARTS_CAT(DBARTS_IGNORABLE_, name))
 #if (defined(__cplusplus) && __cplusplus >= 201703L) || \
   (defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202311L)
 #  define DBARTS_LOOK_AT_RESULT [[nodiscard]]
@@ -1260,6 +1268,9 @@ static inline void dbarts_stub_checkApi(void) {
 #else
 #  define DBARTS_LOOK_AT_RESULT
 #endif
+#define DBARTS_STUB_MARK(ret, name) \
+  DBARTS_IIF(DBARTS_IS_IGNORABLE(name))(, \
+    DBARTS_IIF(DBARTS_IS_STATUS(ret))(DBARTS_LOOK_AT_RESULT, ))
 
 // The resolution retypes DL_FUNC (void *(*)(void)) to the entry's own
 // signature through void (*)(void), the universal function-pointer type the
@@ -1268,7 +1279,7 @@ static inline void dbarts_stub_checkApi(void) {
 // translation unit warns once per list entry. The round trip is a retype
 // only and generates no code.
 #define DBARTS_API_STUB(ret, name, params, args) \
-  DBARTS_IIF(DBARTS_IS_STATUS(ret))(DBARTS_LOOK_AT_RESULT, ) \
+  DBARTS_STUB_MARK(ret, name) \
   static inline ret name params { \
     static ret (*dbarts_stub_fn) params = NULL; \
     if (dbarts_stub_fn == NULL) { \
@@ -1283,7 +1294,10 @@ DBARTS_C_API_LIST(DBARTS_API_STUB)
 DBARTS_C_API_R_LIST(DBARTS_API_STUB)
 
 #undef DBARTS_API_STUB
+#undef DBARTS_STUB_MARK
 #undef DBARTS_LOOK_AT_RESULT
+#undef DBARTS_IS_IGNORABLE
+#undef DBARTS_IGNORABLE_dbarts_sampler_destroy
 #undef DBARTS_IS_STATUS
 #undef DBARTS_STATUS_dbarts_status
 #undef DBARTS_IIF_1
@@ -1380,7 +1394,9 @@ dbarts_status dbarts_sampler_create(const dbarts_sampler_spec* spec,
 /// anything else here is the crash a null one is. A second destroy of such a
 /// handle does nothing.
 ///
-/// Destroying NULL does nothing.
+/// Destroying NULL does nothing. The one failure is a call during the sampler's
+/// own run (DURING A RUN), which frees nothing; anywhere else the status may be
+/// ignored, and the stubs ask for no look at it.
 dbarts_status dbarts_sampler_destroy(dbarts_sampler* sampler);
 
 /// Runs numBurnIn discarded then numSamples recorded iterations per chain,

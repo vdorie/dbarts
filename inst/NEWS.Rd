@@ -1205,7 +1205,8 @@
             returns a status:
             \code{dbarts_lastErrorMessage} gives the reason for a failure,
             and \code{DBARTS_R_CHECK} raises it in R. The compiler warns
-            where a stub's status is not looked at.
+            where a stub's status is not looked at, that of
+            \code{dbarts_sampler_destroy} excepted.
             \code{dbarts_sampler_getInfo} reports a sampler's sizes and
             family in one struct. The C entries run the sampler into a
             caller-owned \code{dbarts_results} (initialize it with

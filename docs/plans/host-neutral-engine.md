@@ -1998,7 +1998,8 @@ chooses the vector routines itself, null there until then; and `standalone-draws
 No close-call field: none was ruled. The review's fixes: every struct a caller sizes is read by one set of rules
 ([`SizedStruct`](../../src/bridge_core.hpp)); `predictPartition` is a function-local thread_local, since gcc for Windows does not
 link one at namespace scope; the warnings after a run own no memory; and the stubs carry the compiler's unused-result
-attribute, held by `header-compiles` over C99 to C23 and C++11 to C++23.
+attribute, held by `header-compiles` over C99 to C23 and C++11 to C++23. `dbarts_sampler_destroy`'s does not since
+dec-A673.
 
 ### S4: the consumer ports (stan4bart, treatSens)
 
