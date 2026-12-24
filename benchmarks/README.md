@@ -99,50 +99,55 @@ at small K, so the saved evaluation is 23 to 33 percent of c_R in these cells. T
 150 the step never reaches half the sum's cost: its cost grows with b there (1.4 ms at b 1e4, |psi| 50; 26 ms and
 0.79 s at b 1e4 and 1e5, |psi| 150), the proposal's K + 1 terms entering every cell bound.
 
-## kernels/pg_region - the step's break-even region
+## kernels/pg_region - what each way to draw a row costs
 
-Times, per cell (b, |psi|), c_R, the step's mean time per row in a running chain of steps with the row's cache
-(started from an exact draw, past 20 steps of burn-in), against c_S, the exact sum of b PG(1, psi) draws, and
-prints log(c_R / c_S); beside them the chain's acceptance, the step's cost from z in {-3, 0, 3} with an empty
-cache, and a row's first step after a sum draw. The grid: b in {64, 96, 128, 192, 256, 384, 512, 768, 1e3, 2e3,
-5e3, 1e4, 2e4, 5e4, 1e5, 2e5, 5e5, 1e6}, |psi| in {0, 2, 4, 8, 12, 16, 18, 20}, at each b up to the first |psi| at
-or above log(100 b') for b' the next shape, so a row the step can serve has its four corners. With `levels` it
-times instead the evaluator's levels at the mean in the order 0, 1, 2 against 2, 0, 1, on shapes 1e5 to 1e7.
+Times, per cell (b, |psi|), the three ways to draw a row's Polya-Gamma latent PG(b, psi): the units, the exact sum of
+b PG(1, psi) draws; the rejection draw of the whole shape; and the accept-or-keep step in a running chain with the
+row's cache. The rule's edges (kRejection in src/bartcore/pgdraw.hpp, kStepShapeFloor in src/bartcore/pgstep.hpp) are
+read off these. Shapes from 1 to 1e6, at |psi| from 0 to 4.5 and at the |psi| past 4.5 that give the rejection draw a
+log mean tries, b log1p(e^-|psi|), of 0.01 to 3; each cell the least of 5 rounds, the ways taken in turn. With
+`levels` it times instead the evaluator's levels at the mean in the order 0, 1, 2 against 2, 0, 1, on shapes 1e5 to
+1e7.
 
-    cd benchmarks/kernels && make pg_region && ./pg_region 1.0 && ./pg_region 0.3 levels
+    cd benchmarks/kernels && make pg_region && ./pg_region 0.05 && ./pg_region 0.3 levels
 
-Read on the x86 box (Intel Core i3-14100, GCC 13.3, -O2), idle, pinned to one core with taskset, 1 second per
-measurement, at commit d0283a7f2 (timed before the branch's rebase onto S2a's final tip, which changed no file
-the step reads). No step in any cell was a close call, and every chain accepted at least 99.95 percent of its steps.
-log(c_R / c_S), as src/bartcore/pgstep.hpp carries it (blank where untimed):
+Microseconds a row on an AMD Ryzen 7 3700X, GCC 13.3, -O2, one core, 0.05 seconds a measurement (blank where |psi|
+would be under 4.5, or where the step is not timed):
 
-    b \ |psi|  0       2       4       8       12      16      18      20
-    64        1.412   1.326   1.411   1.106   1.367
-    96        0.827   0.799   0.795   0.774   0.946
-    128       0.484   0.422   0.504   0.468   0.708
-    192       0.076   0.015   0.126   0.133   0.291
-    256      -0.158  -0.249  -0.184  -0.146   0.059
-    384      -0.531  -0.442  -0.614  -0.571  -0.296
-    512      -0.815  -0.795  -0.919  -0.785  -0.574
-    768      -1.352  -1.096  -1.325  -1.193  -0.938
-    1e3      -1.407  -1.583  -1.577  -1.377  -1.141  -0.941
-    2e3      -2.282  -2.337  -2.167  -2.009  -1.741  -1.506
-    5e3      -3.205  -3.127  -2.967  -2.759  -2.358  -2.015
-    1e4      -3.736  -3.658  -3.433  -3.131  -2.695  -2.264
-    2e4      -4.379  -4.242  -3.936  -3.309  -2.780  -2.319
-    5e4      -4.873  -4.632  -4.084  -3.461  -2.735  -2.156  -1.862
-    1e5      -5.030  -4.757  -4.135  -3.018  -1.990  -1.469  -1.147
-    2e5      -5.008  -4.665  -3.516  -2.575  -1.741  -1.447  -1.348
-    5e5      -4.658  -4.087  -3.241  -2.198  -2.474  -2.226  -2.126  -2.007
-    1e6      -4.519  -3.948  -2.982  -3.374  -3.051  -2.801  -2.700  -2.565
+              units at |psi|        step at |psi|   rejection at b log1p(e^-|psi|)
+    b           0   3.25    4.5       0     4.5   0.01    0.2    0.5      1    1.5      2      3
+    5        0.21   0.39   0.38                   0.39
+    8        0.34   0.62   0.60                   0.39
+    10       0.42   0.78   0.75                   0.39
+    15       0.64   1.17   1.13                   0.54
+    20       0.85   1.55   1.50                   1.05   1.39
+    30       1.26   2.33   2.24                   1.10   1.41
+    50       2.11   3.88   3.72                   1.10   1.39   2.12
+    100      4.23   7.76   7.45    43.8    46.0   1.10   1.41   2.11   7.57
+    200      8.38   15.5   14.9    42.3    46.3   1.10   1.40   2.06   11.2   31.9   56.1
+    300      12.8   23.3   22.3    44.8    46.5   1.10   1.38   2.04   14.1   42.3   74.3    201
+    500      21.0   38.7   37.3    47.5    47.0   1.10   1.39   2.06   23.9   77.9    126    358
+    1000     41.8   77.5   74.4    50.6    51.6   1.11   1.39   2.05   25.4   75.1    126    325
+    1500     62.9    116    112    44.1    52.2   1.11   1.39   2.06   25.0   75.8    128    336
+    2000     84.2    155    149    44.0    52.8   1.10   1.40   2.03   25.5   76.2    124    323
+    5000      209    388    372    44.6    60.5   1.11   1.38   2.05   25.7   79.1    129    319
+    10000     422    775    745    52.0    73.2   1.11   1.38   2.06   27.3   72.6    125    320
+    50000    2105   3871   3758    81.2     218   1.09   1.39   2.04   27.5   87.4    140    375
+    100000   4182   7743   7441     138     408   1.11   1.40   2.02   29.6   87.0    141    354
+    1e+06   41927  77523  74539    2295   14728   1.10   1.39   2.04   28.0   88.4    142    377
 
-c_R runs from 25 us (b 768, |psi| 0) to 11 ms (b 1e6, |psi| 20); c_S is 0.12 to 0.15 us a unit draw. The step
-costs less than the sum from about b 195 to 220 at |psi| 0 to 8 and b 275 at |psi| 12, and at every timed cell from
-b 384 up: the region has no upper edge within main's cap of 1e6 at the |psi| below log(100 b). The level order:
-level 0 first is faster at shapes to 1e5 at every K timed (to 51); level 2 first costs about 3 to 16 ms at shapes
-1e5 to 1e7 and wins from b K^2 between about 3e8 and 5e8. pgstep.hpp's levelOrder takes level 2 first from
-b K^2 = 4e8, within 1.3 times of the faster order at every point timed; against the first run's rule, level 2 first
-from K 64, it cuts c_R at b 2e5 to 1e6 and |psi| 8 to 16 by up to 11 times (b 1e6, |psi| 16: 105 to 9.3 ms).
+- The step meets the units at shapes of about 700 (|psi| 3.25) to 1,200 (0), so it starts at 1,000. At the worst cell,
+  a shape just below that and |psi| 3.25 to 4.5, the units take 1.4 to 1.6 times the step.
+- The rejection draw meets the units at a log mean tries of 1 to 1.3 at shapes from 100 to 1,000, and the step there up
+  to 10,000. The step's cost grows from there and a try's does not, so from a shape of 50,000 the limit is 3.
+- Below 25 units the edge comes from whole sweeps of the sampler, 5,000 binomial rows of 8 to 30 trials: this loop
+  draws one row over and over, which flatters the rejection draw by up to about 0.25 microseconds. There, whole shapes
+  of 8 to 24 taken from |psi| 4.5 cost up to 9 percent more a sweep at 15 and 20 trials; taken from 6, at most 1.6
+  percent more, and at most 14 percent less.
+
+The level order, timed on an Intel Core i3-14100: level 0 first is faster at shapes to 1e5 at every K timed (to 51);
+level 2 first costs about 3 to 16 ms at shapes 1e5 to 1e7 and wins from b K^2 between about 3e8 and 5e8. pgstep.hpp's
+levelOrder takes level 2 first from b K^2 = 4e8, within 1.3 times of the faster order at every point timed.
 
 ## R/bench-sampler.R - end-to-end timing (the zero-regression gate)
 

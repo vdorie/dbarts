@@ -24,12 +24,12 @@ monotone_count: monotone_count.cpp
 monotone_ratio: monotone_ratio.cpp
 	$(CXX) $(OPT) -std=c++17 -o $@ monotone_ratio.cpp
 
-# The certified Polya-Gamma step against the exact sum (src/bartcore/pgstep.hpp):
-# pg_step from fixed points, pg_region the break-even region from running chains;
+# The ways to draw a Polya-Gamma latent (src/bartcore/pgdraw.hpp, pgstep.hpp):
+# pg_step the certified step from fixed points, pg_region each way's cost a row;
 # external.a's rng references the R API, so libR is linked (never called here).
 EXTERNAL_LIB := ../../src/external.a
-PG_HEADERS := ../../src/bartcore/pgstep.hpp ../../src/bartcore/pgbounds.hpp ../../src/bartcore/pgdensity.hpp \
-  ../../src/bartcore/ddouble.hpp
+PG_HEADERS := ../../src/bartcore/pgdraw.hpp ../../src/bartcore/pgstep.hpp ../../src/bartcore/pgbounds.hpp \
+  ../../src/bartcore/pgdensity.hpp ../../src/bartcore/ddouble.hpp
 pg_step: pg_step.cpp $(PG_HEADERS) $(EXTERNAL_LIB) $(MISC_LIB)
 	$(CXX) $(OPT) -std=c++20 $(CPPFLAGS) -I../../src -o $@ pg_step.cpp $(EXTERNAL_LIB) $(MISC_LIB) ../../src/rc.a \
 	  $(shell R CMD config --ldflags) -lm

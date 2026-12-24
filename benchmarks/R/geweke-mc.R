@@ -93,14 +93,12 @@
 # (theta, omega, y), omega the latents: the marginal arm adds omega ~ PG(b, psi)
 # at theta and y, drawn as the sum of b draws of PG(1, psi) by
 # dbartsDrawLatents, which the sampler's accept-or-keep step shares nothing with
-# but the unit draw. A fresh draw shares more: past |psi| of about 4.6 a PG(1,
-# psi) is itself the sampler's rejection draw, so a fault common to that draw at
-# shape 1 and at larger shapes would not show here; tests/cpp's pgdraw suite
-# holds it to PG(b, psi)'s quantiles. Each refresh of y marks every row, and a
+# but the unit draw. A fresh draw shares that; tests/cpp's pgunit suite holds it
+# to PG(1, psi)'s distribution. Each refresh of y marks every row, and a
 # marked row is drawn fresh, so the chain runs three sweeps between refreshes
 # and the second and third take the step from the row's own omega: the method is
 # forced to the step (setLatentMethod), except in binomial-rule, which runs the
-# automatic rule with its step region scaled by 8 (setLatentTestSettings) so the
+# automatic rule with its step region scaled by 40 (setLatentTestSettings) so the
 # binomial rows' trials straddle its edge. The step is lazy, keeping its row
 # without proposing with chance keep= (0.5 by default; setLatentTestSettings'
 # stepKeep): the lazy step keeps every distribution the step keeps, and a row
@@ -632,7 +630,7 @@ latentSpec <- function(family) {
     nbinomRows = nbinomRows,
     estimatesShape = family == "nbinom-r",
     method = if (family == "binomial-rule") "rule" else "step",
-    regionScale = if (family == "binomial-rule") 8 else 1,
+    regionScale = if (family == "binomial-rule") 40 else 1,
     family = if (binomialRows) {
       binomial
     } else if (family == "nbinom") {

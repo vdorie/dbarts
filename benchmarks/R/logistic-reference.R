@@ -15,15 +15,15 @@
 # cell's successes and trials summed over its rows: whole count weights w (a
 # row's log-likelihood w times a 0/1 row's) and binomial rows, each with the
 # method forced to the accept-or-keep step (setLatentMethod); binomial rows
-# under the automatic rule with the step region scaled by 8
-# (setLatentTestSettings), so the rows' trials straddle its edge and rows
-# switch between the step and the sum of units as the tree moves; and count
-# weights under the automatic rule with per-cell offsets of +-6.5 and +-7,
-# which put the rows in region (I), where |psi| > log(100 w) and the rule takes
-# one rejection draw of the whole shape. That arm's predicted probabilities
-# sit near 0 and 1, so it is gated on the posterior mean of the leaf value (the
-# link without the offset) instead. Each arm's latent counts are reported and
-# must show the draw it is there for.
+# under the automatic rule with the step region scaled by 40
+# (setLatentTestSettings), so the rows' trials straddle its edge; and binomial
+# rows of 5, 8, 25 and 50 trials under the automatic rule with per-cell offsets
+# of +-4.6 and +-6, about the edges of the rejection draw of the whole shape,
+# which the rule takes at |psi| from 4.5 at 25 and 50 trials, from 6 at 8 and
+# never at 5: as the tree moves, rows switch between it and the sum of units.
+# That arm's predicted probabilities sit near 0 and 1, so it is gated on the
+# posterior mean of the leaf value (the link without the offset) instead. Each
+# arm's latent counts are reported and must show the draw it is there for.
 #
 # Two more arms check that fractional weights reach the fit at their scale,
 # the same exact posterior with a cell's successes and trials its rows'
@@ -89,13 +89,13 @@ exactNdpost <- if (smoke) {
 exactBurn <- if (smoke) 100L else 5000L
 exactSeeds <- if (quick || smoke) 1L else 3L
 exactTolerance <- if (quick) 0.01 else 0.005 # vs single-chain MC error
-# region (I)'s leaf value: its data are nearly uninformative and the latents
-# mix it slowly, a chain of 4e4 draws giving a mean within about 0.04, so the
-# arm runs 4 (quick) or 8 chains of 5e4 or 1e5 draws, a standard error near
-# 0.018 or 0.009, its tolerance about 3.3 of them
+# the rejection draw's arm, on the leaf value: a chain of 5e4 draws gives a mean
+# within a standard deviation of about 0.011, so its 4 (quick) or 8 chains of 5e4
+# or 1e5 draws give a standard error near 0.0055 or 0.0028, its tolerance about
+# 4.5 of them
 regionNdpost <- if (quick) 50000L else 100000L
 regionSeeds <- if (quick) 4L else 8L
-exactLinkTolerance <- if (quick) 0.06 else 0.03
+exactLinkTolerance <- if (quick) 0.025 else 0.0125
 
 set.seed(999L)
 nPerCell <- 25L
@@ -373,8 +373,13 @@ if ("latent" %in% parts) {
     binomialTrials,
     c(0.2, 0.4, 0.6, 0.8)[cell]
   )
-  regionOffsets <- c(-7, -6.5, 6.5, 7)
-  regionY <- rbinom(length(cell), 1L, plogis(regionOffsets[cell]))
+  regionOffsets <- c(-6, -4.6, 4.6, 6)
+  regionTrials <- rep_len(c(5, 8, 25, 50), length(cell))
+  regionSuccesses <- rbinom(
+    length(cell),
+    regionTrials,
+    plogis(regionOffsets[cell])
+  )
   sumByCell <- function(v) as.vector(tapply(v, cell, sum))
   stepped <- function(counts) counts[1L, "steps"] > 0
   anyFailure <- checkExact(
@@ -416,7 +421,7 @@ if ("latent" %in% parts) {
     response = cbind(binomialSuccesses, binomialTrials - binomialSuccesses),
     successes = sumByCell(binomialSuccesses),
     trials = sumByCell(binomialTrials),
-    regionScale = 8,
+    regionScale = 40,
     require = function(counts) {
       # some rows step and some take the units: fewer steps than row draws
       counts[1L, "steps"] > 0 &&
@@ -426,19 +431,23 @@ if ("latent" %in% parts) {
   ) ||
     anyFailure
   anyFailure <- checkExact(
-    "logistic counts, (I)",
-    "logistic",
+    "binomial, rejection",
+    binomial,
     qlogis(0.975),
     regionOffsets,
     logisticLogProbability,
     plogis,
-    response = regionY,
-    weights = countWeights,
-    successes = sumByCell(countWeights * regionY),
-    trials = sumByCell(countWeights),
+    response = cbind(regionSuccesses, regionTrials - regionSuccesses),
+    successes = sumByCell(regionSuccesses),
+    trials = sumByCell(regionTrials),
     scale = "link",
     tolerance = exactLinkTolerance,
-    require = function(counts) counts[1L, "rejections"] > 0,
+    require = function(counts) {
+      # of the rows of 8 trials or more, some take it and some the units
+      share <- counts[1L, "rejections"] /
+        (regionSeeds * (exactBurn + regionNdpost) * sum(regionTrials >= 8))
+      share > 0.1 && share < 0.9
+    },
     seeds = regionSeeds,
     ndpost = regionNdpost
   ) ||

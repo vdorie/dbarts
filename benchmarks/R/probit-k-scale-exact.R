@@ -36,7 +36,7 @@
 #           and the latents left alone;
 #   counts  logistic only: mixed, counts 1 to 3 as weights;
 #   counts-rule  logistic only: mixed, counts 8 to 64 as weights under the
-#           automatic Polya-Gamma rule with its step region scaled by 8
+#           automatic Polya-Gamma rule with its step region scaled by 40
 #           (setLatentTestSettings), so rows straddle its edge, stepping on the
 #           sweeps the move declines and drawn fresh on those it takes.
 #
@@ -363,7 +363,7 @@ latentSettings <- function(sampler, arm) {
   dbarts:::setLatentMethod(sampler, if (rule) "rule" else "step")
   dbarts:::setLatentTestSettings(
     sampler,
-    regionScale = if (arm == "counts-rule") 8 else 1,
+    regionScale = if (arm == "counts-rule") 40 else 1,
     stepKeep = 0.5
   )
   sampler$getLatentStepCounts()
