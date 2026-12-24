@@ -36,6 +36,26 @@ expect_error(fitWith(sp, y), "every predictor holds one")
 # one splittable column among constants is fitted
 expect_inherits(fitWith(cbind(cst, x1), y), "bart")
 
+# dense and sparse columns together: each constant, or only one that varies,
+# wherever it stands
+sparseColumn <- function(rows, value) {
+  Matrix::sparseVector(x = rep(value, length(rows)), i = rows, length = n)
+}
+mixedFrame <- function(d, rows) {
+  x <- data.frame(d = d)
+  x$zero <- sparseColumn(integer(0L), 0)
+  x$s <- sparseColumn(rows, 3)
+  x
+}
+allConstant <- mixedFrame(cst, seq_len(n))
+expect_inherits(
+  dbarts:::dataPredictors(dbartsData(allConstant, y)),
+  "dbartsMixedMatrix"
+)
+expect_error(fitWith(allConstant, y), "'d', 'zero', 's'")
+expect_inherits(fitWith(mixedFrame(cst, 1:4), y), "bart")
+expect_inherits(fitWith(mixedFrame(x1, seq_len(n)), y), "bart")
+
 # the other doors
 expect_error(
   dbarts::xbart(

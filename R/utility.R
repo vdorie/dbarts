@@ -2800,49 +2800,30 @@ quoteInNamespace <- function(name, character.only = FALSE) {
   result
 }
 
-## The columns of a data object's x that hold one value on the rows kept (a
-## missing value counts as a value), by name. A sparse column holds its zero
-## wherever it stores fewer entries than rows.
-constantPredictorColumns <- function(x) {
-  p <- ncol(x)
-  n <- nrow(x)
-  mixed <- inherits(x, "dbartsMixedMatrix")
-  constant <- logical(p)
-  for (j in seq_len(p)) {
-    # a dense column's values, or a sparse column's stored values and its
-    # implicit one (a categorical column's reference code, else zero) where
-    # it stores fewer entries than rows
-    sparseColumn <- NA_integer_
-    implicit <- 0
-    if (mixed) {
-      if (x$map[[j]] > 0L) {
-        values <- unique(x$dense[[x$map[[j]]]])
-      } else {
-        sparseColumn <- -x$map[[j]]
-        if (!is.na(x$sparseReference[[sparseColumn]])) {
-          implicit <- x$sparseReference[[sparseColumn]]
-        }
-      }
-      sparseMatrix <- x$sparse
-    } else if (is.matrix(x)) {
-      values <- unique(x[, j])
-    } else {
-      sparseColumn <- j
-      sparseMatrix <- x
-    }
-    if (!is.na(sparseColumn)) {
-      start <- sparseMatrix@p[[sparseColumn]]
-      count <- sparseMatrix@p[[sparseColumn + 1L]] - start
-      stored <- sparseValues(sparseMatrix)[seq_len(count) + start]
-      values <- unique(c(stored, if (count < n) implicit))
-    }
-    constant[[j]] <- length(values) <= 1L
+## Whether column j of a data object's x holds one value on the rows kept, a
+## missing value counting as a value.
+isConstantPredictor <- function(x, j) {
+  if (is.matrix(x)) {
+    return(length(unique(x[, j])) <= 1L)
   }
-  names <- colnames(x)
-  if (is.null(names)) {
-    names <- paste0("column ", seq_len(p))
+  # a sparse column holds an implicit value (a categorical column's reference
+  # code, else zero) wherever it stores fewer entries than rows
+  implicit <- 0
+  sparseMatrix <- x
+  if (inherits(x, "dbartsMixedMatrix")) {
+    if (x$map[[j]] > 0L) {
+      return(length(unique(x$dense[[x$map[[j]]]])) <= 1L)
+    }
+    j <- -x$map[[j]]
+    if (!is.na(x$sparseReference[[j]])) {
+      implicit <- x$sparseReference[[j]]
+    }
+    sparseMatrix <- x$sparse
   }
-  names[constant]
+  start <- sparseMatrix@p[[j]]
+  count <- sparseMatrix@p[[j + 1L]] - start
+  stored <- sparseValues(sparseMatrix)[seq_len(count) + start]
+  length(unique(c(stored, if (count < nrow(x)) implicit))) <= 1L
 }
 
 ## The one-shot fitting functions refuse a fit in which every predictor holds
@@ -2853,19 +2834,24 @@ refuseUnsplittableFit <- function(data) {
   if (!is.null(dataBases(data)) && !all(vapply(dataBases(data), is.null, NA))) {
     return(invisible())
   }
-  p <- ncol(dataPredictors(data))
+  x <- dataPredictors(data)
+  p <- ncol(x)
   if (p < 1L) {
     return(invisible())
   }
-  constant <- constantPredictorColumns(dataPredictors(data))
-  if (length(constant) == p) {
-    stop(
-      "every predictor holds one value on the rows in the fit (",
-      paste0("'", constant, "'", collapse = ", "),
-      "), so no tree can split; add a predictor with more than one value, ",
-      "drop the term, or use dbarts() to build a sampler whose predictor ",
-      "gets its values later"
-    )
+  # one column that varies settles it, and a column's values are copied to look
+  for (j in seq_len(p)) {
+    if (!isConstantPredictor(x, j)) return(invisible())
   }
-  invisible()
+  names <- colnames(x)
+  if (is.null(names)) {
+    names <- paste0("column ", seq_len(p))
+  }
+  stop(
+    "every predictor holds one value on the rows in the fit (",
+    paste0("'", names, "'", collapse = ", "),
+    "), so no tree can split; add a predictor with more than one value, ",
+    "drop the term, or use dbarts() to build a sampler whose predictor ",
+    "gets its values later"
+  )
 }
