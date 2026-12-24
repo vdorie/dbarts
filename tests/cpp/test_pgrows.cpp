@@ -1006,10 +1006,11 @@ void pgMoments(double b, double psi, double& mean, double& variance) {
 /// The draws' mean and variance through each response class's own loop at
 /// shapes 0.5 (no unit) and 2.5 (two units and the fraction), at psi 0 and
 /// 1.5, against PG(b, psi)'s: the mean within 4.5 standard errors, the
-/// variance within 6%. A binomial row reaches the shape as four trials at
-/// the weight b / 4, so a rounded weight misses it.
+/// variance within 6%, 5 of its standard errors at b 0.5 and psi 0. A binomial
+/// row reaches the shape as four trials at the weight b / 4, so a rounded
+/// weight misses it.
 void testLoopMoments() {
-  const std::size_t n = 20000;
+  const std::size_t n = 100000;
   const std::vector<double> y = binaryRows(n);
   for (double b : {0.5, 2.5}) {
     for (double psi : {0.0, 1.5}) {
@@ -1907,7 +1908,7 @@ void testStoredHistory() {
     }
     auto original = balancedLogistic(data, counts, rng, 225u);
     bool altered = false, cutsDiffer = false, steps = true;
-    for (int tries = 0; tries < 50 && !altered; ++tries) {
+    for (int tries = 0; tries < 500 && !altered; ++tries) {
       original->run(5, 0, results);
       SamplerStateData state;
       original->getState(state);

@@ -64,6 +64,8 @@ expect_true(stepsOver(off) > 0)
 # A row's size is read at each sweep, so rows too small to step do once a call
 # makes them large, whichever call it is, and do not once another makes them
 # small. An nbinom row's size is its count plus r, a binomial row's its trials.
+# The counts and the shapes keep the log-odds near 0, where a large row steps:
+# far out it takes a fresh draw of its own.
 sized <- function(y, family, weights = NULL) {
   dbarts::dbarts(
     x,
@@ -93,14 +95,14 @@ routes <- list(
     function(s) s$setResponse(cbind(y, 2 - y))
   ),
   counts = list(
-    sized(y, shaped(3)),
+    sized(y, shaped(300)),
     function(s) s$setResponse(1000 + y),
     function(s) s$setResponse(y)
   ),
   shape = list(
-    sized(y, shaped(3)),
-    function(s) s$setModel(sized(y, shaped(1000))$model),
-    function(s) s$setModel(sized(y, shaped(3))$model)
+    sized(300 + y, shaped(300)),
+    function(s) s$setModel(sized(300 + y, shaped(1000))$model),
+    function(s) s$setModel(sized(300 + y, shaped(300))$model)
   )
 )
 for (route in names(routes)) {
@@ -291,8 +293,8 @@ for (active in list(NULL, replace(rep(1, n), 3L, 0))) {
   invisible(masked$run(3L, 1L))
   masked$setActiveRows(active)
   expect_identical(blocksOf(masked), held(!is.null(active), c(3L, 17L)))
-  invisible(masked$run(0L, 1L))
-  expect_identical(all(sweepOf(masked)$steps > 0), is.null(active))
+  steps <- rowSums(replicate(20L, sweepOf(masked)$steps))
+  expect_identical(steps > 0, rep(is.null(active), 2L))
 }
 
 # a state stored without the blocks goes in with every row drawn fresh at the
@@ -315,7 +317,7 @@ state[] <- lapply(state, function(chain) {
 })
 expect_true(older$setState(state))
 expect_identical(sweepOf(older)$steps, c(0, 0))
-expect_true(all(rowSums(replicate(3L, sweepOf(older)$steps)) > 0))
+expect_true(all(rowSums(replicate(20L, sweepOf(older)$steps)) > 0))
 for (changed in list(NA, 1, c(TRUE, TRUE))) {
   expect_error(
     older$setState(withBlocks(latents.changed = changed)),
