@@ -2023,12 +2023,22 @@ addCheck(
   msg = "storage = \"single\" is not supported for this sampler"
 )
 
-sparseAnchor <- "is taken at creation by every single-forest family"
-for (v in c("gaussian", "logistic", "aft", "hazard", "hetero")) {
+sparseAnchor <- "is taken at creation by every family but hurdle"
+for (v in c(
+  "gaussian",
+  "logistic",
+  "aft",
+  "hazard",
+  "hetero",
+  "bcf",
+  "multinom"
+)) {
   local({
     v <- v
-    # the hazard fixture has no test rows of its own
-    test <- function(seed) list(test = mkXY(seed)$x[1:5, ])
+    # a model of several forests takes no test rows, and the hazard fixture
+    # has none of its own
+    tested <- v != "bcf"
+    test <- function(seed) if (tested) list(test = mkXY(seed)$x[1:5, ])
     addCheck(
       "prose",
       sprintf("sparse predictors %s", v),
@@ -2040,10 +2050,8 @@ for (v in c("gaussian", "logistic", "aft", "hazard", "hetero")) {
         )
         sweeps <- 5L
         dense <- drawsOf(buildBase(v, seed, test(seed), x = withZeros), sweeps)
-        effect(
-          any(diff(matrix(dense$test, ncol = sweeps)) != 0),
-          "test fits that differ from row to row"
-        )
+        fits <- matrix(if (tested) dense$test else dense$train, ncol = sweeps)
+        effect(any(diff(fits) != 0), "fits that differ from row to row")
         effect(
           sameDraws(drawsOf(s, sweeps), dense),
           "the draws of the same values held dense, at the test rows too"
@@ -2084,23 +2092,6 @@ addCheck(
   },
   anchor = sparseAnchor
 )
-for (v in c("bcf", "multinom")) {
-  local({
-    v <- v
-    addCheck(
-      "prose",
-      sprintf("sparse predictors %s", v),
-      "M",
-      function(s, seed) buildBase(v, seed, x = asSparse),
-      anchor = sparseAnchor,
-      msg = if (v == "bcf") {
-        "a model of several forests requires dense predictors"
-      } else {
-        "does not take a sparse design matrix"
-      }
-    )
-  })
-}
 addCheck(
   "prose",
   "sparse predictors hurdle",
@@ -2110,7 +2101,7 @@ addCheck(
     args[[1L]] <- asSparse(args[[1L]])
     do.call(bart, c(args, doorArgs()))
   },
-  anchor = "but hurdle, the survival ones and hetero included",
+  anchor = sparseAnchor,
   msg = "\"hurdle.lognormal\" does not take a sparse design matrix"
 )
 addCheck(

@@ -216,11 +216,9 @@ not on all; a refusal below is `M`, a thing not built, but the last rule's, whic
   ([`refuseForestComposition`](../../src/sampler_build.cpp)) and multinomial
   ([`refuseMultinomialStatement`](../../R/spec.R)), and always by `xbart()`, whose folds are built
   over a shared store ([`bartcore_createFromHandle`](../../src/R_interface_bartcore.cpp)).
-- **Sparse predictors.** A `dgCMatrix` is taken at creation by every single-forest family
-  but hurdle, the survival ones and hetero included, by its test rows and by `xbart()`; hurdle
-  (["does not take a sparse design matrix"](../../R/bart.R)), several forests
-  (["requires dense predictors"](../../src/sampler_build.cpp)) and multinomial
-  (["does not take a sparse design matrix"](../../R/spec.R)) refuse it.
+- **Sparse predictors.** A `dgCMatrix` is taken at creation by every family but hurdle, the survival
+  ones, hetero, several forests and multinomial included, by its test rows where it takes any and by
+  `xbart()`; hurdle (["does not take a sparse design matrix"](../../R/bart.R)) refuses it.
 - **`subset`** keeps the rows it names on every family, multinomial included; on a hazard fit it
   names subjects.
 - **Per-column `n.cuts`** are taken by every sampler, one of several forests included: every forest
@@ -264,7 +262,6 @@ is VD's. REFUSED (`R`) cells are absent, being part of the models.
 | An engine per-observation log-likelihood channel | multinomial | [`multinomialLogLik`](../../R/generics.R) |
 | Whole-data `setData` | bcf | docs/design/model-space-survey.md, Doors 1 and 3 |
 | Test rows, combined and per forest | bcf | [f15], dec-B988 |
-| Sparse predictors | bcf, multinomial | section 6, dec-B985 |
 | `xbart(storage = "single")` | gaussian | section 6, dec-B985 |
 | Active-rows-mask evidence for the latent sub-families | bcf | docs/plans/bcf-latent-evidence.md; the exact gate is recorded, SBC is measured (both latent arms a chain-length finding rather than a matrix member) and the three equivalence scenarios are in the baseline, so the mask is what is left |
 

@@ -107,44 +107,7 @@ binomial <- function(x) {
 }
 expect_identical(binomial(sparse), binomial(frame))
 
-# a multinomial fit says that it takes no sparse predictor, not that it takes
-# only the matrix interface it was given
-refused <- paste0(
-  "family = \"multinomial\" does not take a sparse design matrix; give a ",
-  "dense matrix or a data frame with dense columns"
-)
 labels <- factor(sample(c("a", "b", "c"), n, TRUE))
-for (entry in list(bart, dbarts)) {
-  for (predictors in list(sparse, frame)) {
-    expect_error(
-      entry(predictors, labels, family = "multinomial"),
-      refused,
-      fixed = TRUE
-    )
-  }
-}
-
-# dbarts(), which sends three labels to a multinomial fit, says with it that
-# the sparse predictors it was given will not do there
-dense.note <- "that fit needs a dense matrix or a data frame with dense columns"
-for (predictors in list(sparse, frame)) {
-  for (family in c("auto", "gaussian")) {
-    message <- tryCatch(
-      dbarts(predictors, labels, family = family),
-      error = conditionMessage
-    )
-    expect_true(grepl(dense.note, message, fixed = TRUE))
-    expect_true(grepl("multinomial", message, fixed = TRUE))
-  }
-}
-message <- tryCatch(dbarts(sparse, labels), error = conditionMessage)
-expect_true(grepl(
-  "response is multinomial; fit it with",
-  message,
-  fixed = TRUE
-))
-message <- tryCatch(dbarts(dense, labels), error = conditionMessage)
-expect_false(grepl(dense.note, message, fixed = TRUE))
 
 # family = "auto" reads the response beside a sparse matrix as beside a dense
 # one: an ordered factor is an ordinal fit, three unordered levels multinomial
@@ -167,6 +130,24 @@ expect_inherits(a, "bartOrdinal")
 b <- ordinal(sparse, family = "ordinal")
 expect_identical(a$yhat.train, b$yhat.train)
 expect_equal(a$yhat.train, ordinal(dense)$yhat.train)
+multinomial <- function(x, response, ...) {
+  bart(
+    x,
+    response,
+    ...,
+    n.trees = 5L,
+    n.samples = 6L,
+    n.burn = 3L,
+    n.chains = 1L,
+    n.threads = 1L,
+    seed = 7L,
+    verbose = FALSE
+  )
+}
 for (response in list(labels, as.character(labels))) {
-  expect_error(bart(sparse, response, verbose = FALSE), refused, fixed = TRUE)
+  a <- multinomial(sparse, response)
+  expect_inherits(a, "bartMultinomial")
+  b <- multinomial(sparse, response, family = "multinomial")
+  expect_identical(a$yhat.train, b$yhat.train)
+  expect_equal(a$yhat.train, multinomial(dense, response)$yhat.train)
 }
