@@ -1227,7 +1227,7 @@ static void testStateValueFloors() {
     x[n + i] = static_cast<double>((i * 11) % n) / static_cast<double>(n);
     x[2 * n + i] = static_cast<double>((i * 23) % n) / static_cast<double>(n);
     y[i] = x[i] + 2.0 * x[n + i] + 0.2 * std::sin(static_cast<double>(i));
-    category[i] = std::floor(4.0 * (x[i] + x[n + i]) / 2.0001);
+    category[i] = 1.0 + std::floor(4.0 * (x[i] + x[n + i]) / 2.0001);
   }
   const double inf = std::numeric_limits<double>::infinity();
   const double absent = std::numeric_limits<double>::quiet_NaN();

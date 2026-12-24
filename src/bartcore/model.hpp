@@ -7338,7 +7338,9 @@ private:
   }
 
   int category(std::size_t i) const { return static_cast<int>(y_[i]); }
+  /// Row i's category counted from 0, where its group's bound is.
   std::size_t categoryIndex(std::size_t i) const {
+    assert(y_[i] >= 1.0 && y_[i] <= static_cast<double>(numCategories_));
     return static_cast<std::size_t>(category(i) - 1);
   }
 
