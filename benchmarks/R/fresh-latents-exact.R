@@ -32,6 +32,17 @@
 # 40,000 iterations after 1,000 of burn-in, in 40 batches; full mode 160,000
 # in 80. The seeds are fixed, so a given build either passes or does not.
 #
+# A second part covers a forest weight other than 1 (setForestWeights), with
+# the setting off. A row at weight 0 in the second of two forests has its
+# log-odds moved there without its latent being read, after which no row's
+# latent is a draw from its conditional, so no row may step. A chain with the
+# step forced and lazy is compared with one of another seed that never steps, by
+# the means and variances of a weighted row's and a control row's log-odds, to
+# the same bound. In the longer runs that sized it a build stepping only the
+# rows of weight 1 missed the control rows' variance, 0.761, by 0.031 and their
+# mean, 1.513, by 0.025, each |z| near 9 at 1,000,000 sweeps, the length here in
+# either mode, a few seconds.
+#
 # Usage: Rscript fresh-latents-exact.R [quick | smoke]
 
 suppressPackageStartupMessages(library(dbarts))
@@ -113,6 +124,49 @@ summarize <- function(batchMeans) {
   )
 }
 
+# six rows of four trials: two of weight 0 in the second forest and two of
+# weight 1 there, both treated, and two controls
+runWeighted <- function(lazy, seed) {
+  numSweeps <- if (smoke) 2000L else 1000000L
+  treated <- rep(c(1, 1, 0), each = 2L)
+  successes <- rep(c(3, 1, 2), each = 2L)
+  xOne <- matrix(0.5, 6L, 1L)
+  sampler <- dbarts(
+    cbind(successes, 4 - successes) ~ xOne,
+    family = "logistic",
+    forests = list(
+      forest(amplitude = fixed()),
+      forest(basis = ~ factor(treated), n.trees = 1L, amplitude = fixed())
+    ),
+    n.trees = 1L,
+    control = dbartsControl(
+      n.chains = 1L,
+      n.threads = 1L,
+      updateState = FALSE,
+      rescaleTrees = FALSE,
+      seed = seed,
+      freshLatentsAfterChange = FALSE
+    )
+  )
+  sampler$setForestWeights(2L, rep(c(0, 1), c(2L, 4L)))
+  if (lazy) {
+    dbarts:::setLatentMethod(sampler, "step")
+    dbarts:::setLatentTestSettings(sampler, stepKeep = 0.9)
+  }
+  psi <- t(sampler$run(500L, numSweeps)$train[c(1L, 6L), ])
+  values <- cbind(psi, psi^2)
+  batch <- rep(seq_len(numBatches), each = numSweeps %/% numBatches)
+  means <- rowsum(values, batch) / (numSweeps %/% numBatches)
+  centers <- colMeans(psi)
+  # the variances' batches: E (psi - m)^2 about the chain's own mean
+  for (j in 1:2) {
+    means[, 2L + j] <- means[, 2L + j] -
+      2 * centers[j] * means[, j] +
+      centers[j]^2
+  }
+  means
+}
+
 arms <- c(reference = 20261218L, on = 20261219L, off = 20261220L)
 results <- lapply(names(arms), function(arm) runChain(arm, arms[[arm]]))
 names(results) <- names(arms)
@@ -147,18 +201,44 @@ cat(sprintf(
   "  off against the reference: mean's z %+.1f\n",
   zOff[n + 1L]
 ))
+weighted <- lapply(
+  list(reference = c(0, 20261224), lazy = c(1, 20261225)),
+  function(run) summarize(runWeighted(run[1L] == 1, as.integer(run[2L])))
+)
+zWeighted <- (weighted$lazy$mean - weighted$reference$mean) /
+  sqrt(weighted$lazy$se^2 + weighted$reference$se^2)
+cat(
+  sprintf(
+    "forest weights, %s: mean %.4f, %.4f, variance %.4f, %.4f\n",
+    names(weighted),
+    vapply(weighted, function(s) s$mean[1L], 0),
+    vapply(weighted, function(s) s$mean[2L], 0),
+    vapply(weighted, function(s) s$mean[3L], 0),
+    vapply(weighted, function(s) s$mean[4L], 0)
+  ),
+  sep = ""
+)
+cat(sprintf("  largest |z| %.1f over 4 statistics\n", max(abs(zWeighted))))
+weightedPasses <- all(abs(zWeighted) <= bound)
+
 onPasses <- all(abs(zOn) <= bound)
 offDetected <- abs(zOff[n + 1L]) > bound
 if (smoke) {
   cat("smoke: the script runs; the verdict is meaningless at this size\n")
-} else if (onPasses && offDetected) {
-  cat("OK: the setting on matches the reference, and off is told apart\n")
+} else if (onPasses && offDetected && weightedPasses) {
+  cat(
+    "OK: the setting on matches the reference, off is told apart, and no",
+    "forest weight leaves a step that shows\n"
+  )
 } else {
   if (!onPasses) {
     cat("FAIL: the setting on deviates from the reference\n")
   }
   if (!offDetected) {
     cat("FAIL: the setting off is not told apart: the gate has no power\n")
+  }
+  if (!weightedPasses) {
+    cat("FAIL: rows step where a forest weight is not 1\n")
   }
   quit(status = 1L)
 }

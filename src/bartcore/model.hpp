@@ -6271,7 +6271,9 @@ public:
   /// marks wherever it starts them (resetRowMarks), every row marked; the
   /// gaussian family holds none, and every write below is a no-op there. The
   /// chain marks a row whenever its fit, offset, response, weight,
-  /// membership, scale or the family's shape moves outside a sweep, and the
+  /// membership, scale or the family's shape moves outside a sweep, and marks
+  /// every row in a sweep whose forests do not all read the latents at the
+  /// precision they were drawn as (Chain::composeForestWeights). The
   /// family clears a row's mark only once refreshLatents has drawn that row
   /// from its conditional. A row the family does not so draw keeps its mark:
   /// one out of the likelihood, an uncensored aft row and a multinomial row,

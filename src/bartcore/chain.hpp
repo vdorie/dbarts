@@ -1929,6 +1929,9 @@ public:
   /// own weights - so m_f and f_f, the two factors of one product, are drawn
   /// under two precision vectors.
   ///
+  /// The call marks every row, being a change between sweeps, and so does each
+  /// sweep that meets a weight other than 1 (composeForestWeights).
+  ///
   /// Two edges a consumer is misled without: at s_i = 0 with a nonzero
   /// multiplier only the WEIGHT is zeroed - the response stays the
   /// reparameterized residual r_i / m_f - so the reported-fit exactness an
@@ -1939,6 +1942,7 @@ public:
   bool setForestWeights(std::size_t f, const double* s) {
     if (!supportsForestWeights() || f >= forests_.size()) return false;
     forestWeights_[f] = s;
+    response_->markEveryRow();
     return true;
   }
 
@@ -7909,13 +7913,30 @@ private:
   /// formForestResponse returns, before the tree loop reads the precisions -
   /// grow-from-root consumes them immediately, in setNodeAverages. The
   /// combiner's weights are never null, so neither is the composed vector.
+  ///
+  /// Where some s_i is not 1 it marks every row for the next sweep. The
+  /// accept-or-keep step has to start from a draw from the latent's conditional
+  /// given the fits, and the trees leave a latent one only if every forest
+  /// reads every latent at the precision it was drawn as. A single row read
+  /// otherwise in one forest loses that at all rows, those of weight 1
+  /// included: the forests' updates are then conditionals of different joint
+  /// distributions, and the chain settles at neither. The marks are no change
+  /// made between sweeps, so marksSet() stays down.
   const double* composeForestWeights(std::size_t f, const double* weights) {
     if (forestWeights_.empty() || forestWeights_[f] == nullptr) return weights;
     std::size_t n = data_.numObservations;
     forestWeightScratch_.resize(n);
     const double* s = forestWeights_[f];
-    for (std::size_t i = 0; i < n; ++i)
+    bool readAsDrawn = true;
+    for (std::size_t i = 0; i < n; ++i) {
       forestWeightScratch_[i] = weights[i] * s[i];
+      if (s[i] != 1.0)
+        readAsDrawn = false;
+    }
+    if (!readAsDrawn) {
+      response_->markEveryRow();
+      response_->clearMarksSet();
+    }
     return forestWeightScratch_.data();
   }
 

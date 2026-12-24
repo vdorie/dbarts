@@ -643,6 +643,112 @@ void testFitMarks() {
   printf("ok: marks, the writes that move a fit\n");
 }
 
+// ---- forest weights --------------------------------------------------------
+
+/// Under a forest weight other than 1 at any one row no row steps, by sweeps
+/// and by grow-from-root, whether the weights are set before the first run,
+/// between runs or in the buffer the chain reads; at weights of 1 everywhere
+/// every row does. The step is forced and freshLatentsAfterChange off.
+void testForestWeightMarks() {
+  MarkData data;
+  const std::vector<double> ones(markN, 1.0);
+  std::vector<double> oneRow(ones);
+  oneRow[7] = 0.5;
+  for (bool grow : {false, true}) {
+    SamplerOptions options;
+    options.freshLatentsAfterChange = false;
+    AmplitudeSpec spec;
+    spec.family = ResponseFamily::logistic;
+    spec.forests.resize(2);
+    spec.forests[0].forest.numTrees = 4;
+    spec.forests[1].forest.numTrees = 4;
+    ext_rng* rng = seededRng(171u);
+    ConstantLeafSampler sampler(
+      data.x.data(),
+      data.binary.data(),
+      markN,
+      markP,
+      nullptr,
+      nullptr,
+      1.0,
+      3.0,
+      0.37804942330213542,
+      options,
+      spec,
+      &rng
+    );
+    sampler.setLatentMethod(LatentMethod::step);
+    // the rows each of the next sweeps steps
+    auto steps = [&](std::size_t numSweeps) {
+      std::vector<std::uint64_t> stepped;
+      for (std::size_t s = 0; s < numSweeps; ++s) {
+        const std::uint64_t before = sampler.chain(0).latentStepCounts().steps;
+        Results results;
+        if (grow)
+          sampler.growFromRoot(1);
+        else
+          sampler.run(1, 0, results);
+        stepped.push_back(sampler.chain(0).latentStepCounts().steps - before);
+      }
+      return stepped;
+    };
+    using Steps = std::vector<std::uint64_t>;
+    const std::string by = grow ? ", by grow-from-root" : ", by sweeps";
+    check(
+      sampler.setForestWeights(1, oneRow.data()) && steps(3) == Steps{0, 0, 0},
+      ("marks: no row steps under a forest weight set before the first "
+       "run" +
+       by)
+        .c_str()
+    );
+    // the marks a weight leaves are no change made between sweeps: once the
+    // weights are 1 again a sampler that takes this state may step
+    SamplerStateData state;
+    sampler.getState(state);
+    check(
+      state.chains[0].latentHistory == LatentHistory::unchanged,
+      ("marks: a forest weight in place since before the first run is no "
+       "change between sweeps" +
+       by)
+        .c_str()
+    );
+    check(
+      sampler.setForestWeights(1, ones.data()) &&
+        steps(3) == Steps{0, markN, markN},
+      ("marks: forest weights back at 1 draw every row fresh once and "
+       "then step" +
+       by)
+        .c_str()
+    );
+    check(
+      sampler.setForestWeights(0, oneRow.data()) && steps(3) == Steps{0, 0, 0},
+      ("marks: no row steps under a forest weight set between runs" + by)
+        .c_str()
+    );
+    check(
+      sampler.setForestWeights(0, nullptr) &&
+        steps(3) == Steps{0, markN, markN},
+      ("marks: forest weights taken away leave the step" + by).c_str()
+    );
+    // the sweep that finds the weight starts from latents drawn without it
+    std::vector<double> buffer(ones);
+    check(
+      sampler.setForestWeights(1, buffer.data()) && steps(2) == Steps{0, markN},
+      ("marks: forest weights of 1 leave the step" + by).c_str()
+    );
+    buffer[7] = 0.0;
+    check(
+      steps(3) == Steps{markN, 0, 0},
+      ("marks: a forest weight written into the chain's buffer ends the "
+       "step" +
+       by)
+        .c_str()
+    );
+    ext_rng_destroy(rng);
+  }
+  printf("ok: marks, the forest weights\n");
+}
+
 // ---- scale, the Student-t df and aft ---------------------------------------
 
 /// The scale moves the conditional of a latent that reads it, so its writes
@@ -1010,7 +1116,8 @@ const std::map<std::string, std::pair<Entry, const char*>>& entryTable() {
     {"dbarts_deepCopy", {E::reads, "copies an R object"}},
     // the conditioning writes
     {"dbarts_bartcore_setCounts", {E::marks, "Chain::setCounts"}},
-    {"dbarts_bartcore_setCategoryOffset", {E::marks, "Chain::setCategoryOffset"}},
+    {"dbarts_bartcore_setCategoryOffset",
+     {E::marks, "Chain::setCategoryOffset"}},
     {"dbarts_bartcore_setForestBasis", {E::marks, "Chain::setForestBasis"}},
     {"dbarts_bartcore_setActiveRows", {E::marks, "Chain::setActiveRows"}},
     {"dbarts_bartcore_setOffset", {E::marks, "Chain::setOffset"}},
@@ -1042,14 +1149,16 @@ const std::map<std::string, std::pair<Entry, const char*>>& entryTable() {
     {"dbarts_bartcore_setForestCoefficient",
      {E::marks, "a held coefficient moves the fit"}},
     {"dbarts_bartcore_anchor", {E::marks, "Chain::moveScale"}},
+    {"dbarts_bartcore_setForestWeights",
+     {E::marks,
+      "Chain::setForestWeights, and every sweep under a weight "
+      "other than 1"}},
     // sweeps
     {"dbarts_bartcore_run", {E::sweeps, "sweeps"}},
     {"dbarts_bartcore_runWithCallback", {E::sweeps, "sweeps"}},
     {"dbarts_bartcore_growFromRoot",
      {E::sweeps, "each sweep draws every latent before its trees"}},
     // writes no row's conditional reads
-    {"dbarts_bartcore_setForestWeights",
-     {E::noRow, "a forest's working precision, which no latent reads"}},
     {"dbarts_bartcore_setLeafPrior", {E::noRow, "a prior"}},
     {"dbarts_bartcore_setForestK", {E::noRow, "a prior"}},
     {"dbarts_bartcore_setForestSd", {E::noRow, "a prior; no leaf moves"}},
@@ -1149,8 +1258,8 @@ const std::map<std::string, std::pair<Entry, const char*>>& entryTable() {
     // the chain view
     {"dbarts_chain_view::setOffset", {E::marks, "Chain::setOffset"}},
     {"dbarts_chain_view::setSigma", {E::marks, "Chain::setSigma"}},
-    {"dbarts_chain_view::drawSharedLevelShift",
-     {E::marks, "Chain::setOffset"}}};
+    {"dbarts_chain_view::drawSharedLevelShift", {E::marks, "Chain::setOffset"}}
+  };
   return table;
 }
 
@@ -1210,6 +1319,7 @@ void runMarksTests() {
   testFamilyMarks();
   testKeptWeights();
   testFitMarks();
+  testForestWeightMarks();
   testScaleMarks();
   testHookMarks();
   testLevelMoveMarks();

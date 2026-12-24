@@ -1896,8 +1896,17 @@ What is built:
   already, never drawn while out); and, at an unforced predictor update, the rows whose total fit in some forest
   moves, bit for bit ([`rebuildFitsFromParameters`](../../src/bartcore/chain.hpp)), or whose variance factor moves
   ([`rebuildVarianceFactors`](../../src/bartcore/chain.hpp)).
-- Not marked, as moving no row's latent conditional: forest weights (a forest's working precision), priors,
-  proposal and run settings, test rows and hooks.
+- Not marked, as moving no row's latent conditional: priors, proposal and run settings, test rows and hooks.
+- Forest weights were first left unmarked, as "a forest's working precision, which no latent reads". That is true of
+  the setter and false of the sweeps after it. A forest whose weight at some row is not 1 is drawn against a precision
+  the latent was not drawn at, so the sweep's updates are not conditionals of one joint distribution of the fits and
+  the latents, and after it no row's latent is a draw from its conditional. Rows at weight 1 are no exception: in an
+  exact Gaussian analog, and on the engine with the step made lazy, stepping only those rows moves the other rows'
+  fits. So [`composeForestWeights`](../../src/bartcore/chain.hpp) marks every row in each sweep that meets a weight
+  other than 1, which leaves none to step in the next, whatever `freshLatentsAfterChange` is, and
+  [`setForestWeights`](../../src/bartcore/chain.hpp) marks every row as the other setters do. With every weight 1 all
+  forests read each latent as drawn, and the step stands
+  ([`testForestWeightMarks`](../../tests/cpp/test_marks.cpp); fresh-latents-exact.R's second part).
 - The two all-row restores keep the marks beside the latents: NBResponse's estimated-r refresh
   (`previousMarks_` beside `previousOmega_`) and the collapsed scale move's undo (`CollapsedUndo::rowMarks`).
 - A copy is a new sampler with the original's state installed. As S2a built it an install marks every row, so a copy
