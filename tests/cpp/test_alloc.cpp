@@ -15,6 +15,7 @@
 #include "bridge_core.hpp"
 
 #include <cstdlib>
+#include <functional>
 #include <initializer_list>
 #include <new>
 
@@ -440,21 +441,13 @@ bool isTheTwin(S& sampler, const Twin& twin,
 }
 
 /// A step that leaves the sampler as it was whenever it fails: the sampler
-/// \p make builds and given \p start, failed at each of \p step's
-/// allocations in turn, is its twin (isTheTwin), one given \p start the same
-/// way and never the step. The twin is built as the failed one was, since a
-/// restore installs each chain's state from its flattened trees, as setState
-/// does.
-template <typename Make, typename Step>
-void checkFailuresLeaveTheTwin(Make&& make, const SamplerStateData& start,
-                               Step&& step, const std::string& name,
+/// \p started builds, failed at each of \p step's allocations in turn, is
+/// its twin (isTheTwin), one built the same way and never given the step.
+template <typename Started, typename Step>
+void checkFailuresLeaveTheTwin(Started&& started, Step&& step,
+                               const std::string& name,
                                Failing failing = Failing::one,
                                Alike alike = Alike::stateAndNextDraws) {
-  auto started = [&]() {
-    auto sampler = make();
-    sampler->setState(start, nullptr);
-    return sampler;
-  };
   const Twin twin(*started());
   auto counted = started();
   long allocations = countAllocations([&]() { step(*counted); });
@@ -478,6 +471,21 @@ void checkFailuresLeaveTheTwin(Make&& make, const SamplerStateData& start,
           .c_str());
   printf("ok: %s, the sampler as it was (%ld failures)\n", name.c_str(),
          failed);
+}
+
+/// The same from the sampler \p make builds and given \p start. The twin is
+/// given it too, since a restore installs each chain's state from its
+/// flattened trees, as setState does.
+template <typename Make, typename Step>
+void checkFailuresLeaveTheTwin(Make&& make, const SamplerStateData& start,
+                               Step&& step, const std::string& name) {
+  checkFailuresLeaveTheTwin(
+    [&]() {
+      auto sampler = make();
+      sampler->setState(start, nullptr);
+      return sampler;
+    },
+    step, name);
 }
 
 /// What a step that failed part way is owed. A call that completes keeps the
@@ -1759,8 +1767,10 @@ private:
 
 /// The updates of the predictors that promise the sampler whole, over
 /// MissingData, on samplers \p make builds: each row by row, a whole matrix
-/// taken, refused and with its grids derived again, and some columns. With
-/// \p pairs, two samplers updated jointly too.
+/// taken, refused and with its grids derived again, and some columns. Each
+/// starts from a state restored, from a new sampler and from trees drawn from
+/// the prior: no sweep has sized the last two's scratch, so the update has to.
+/// With \p pairs, two samplers updated jointly too.
 template <typename Make>
 void runWholeUpdateArms(const MissingData& data, Make&& make, bool pairs,
                         const std::string& name) {
@@ -1781,23 +1791,35 @@ void runWholeUpdateArms(const MissingData& data, Make&& make, bool pairs,
       (void) s.updatePredictorPerObservation(moved + j * n, j, installed);
     };
   };
-  for (std::size_t j = 0; j < MissingData::p; ++j)
+  const std::pair<const char*, std::function<void(S&)>> starts[] = {
+    {"", [&](S& s) { s.setState(start, nullptr); }},
+    {", new", [](S&) {}},
+    {", trees from the prior", [](S& s) { s.sampleTreesFromPrior(); }}};
+  for (const auto& [suffix, begin] : starts) {
+    auto started = [&]() {
+      auto sampler = first();
+      begin(*sampler);
+      return sampler;
+    };
+    const std::string which = ", " + name + suffix;
+    for (std::size_t j = 0; j < MissingData::p; ++j)
+      checkFailuresLeaveTheTwin(
+        started, column(j),
+        "per-row update of column " + std::to_string(j) + which);
     checkFailuresLeaveTheTwin(
-      first, start, column(j),
-      "per-row update of column " + std::to_string(j) + ", " + name);
-  checkFailuresLeaveTheTwin(
-    first, start, [&](S& s) { (void) s.setPredictor(moved, false, false); },
-    "setPredictor, " + name);
-  checkFailuresLeaveTheTwin(
-    first, start,
-    [&](S& s) { (void) s.setPredictor(data.refused.data(), false, false); },
-    "a refused setPredictor, " + name);
-  checkFailuresLeaveTheTwin(
-    first, start,
-    [&](S& s) {
-      (void) s.setPredictor(moved, false, true, SplitPlacement::byValue);
-    },
-    "setPredictor with new grids, " + name, Failing::one, Alike::state);
+      started, [&](S& s) { (void) s.setPredictor(moved, false, false); },
+      "setPredictor" + which);
+    checkFailuresLeaveTheTwin(
+      started,
+      [&](S& s) { (void) s.setPredictor(data.refused.data(), false, false); },
+      "a refused setPredictor" + which);
+    checkFailuresLeaveTheTwin(
+      started,
+      [&](S& s) {
+        (void) s.setPredictor(moved, false, true, SplitPlacement::byValue);
+      },
+      "setPredictor with new grids" + which, Failing::one, Alike::state);
+  }
   if (!pairs) return;
 
   SamplerStateData other;
