@@ -564,7 +564,7 @@ expect_identical(
 )
 expect_identical(
   rowsOf(function(object, ...) {
-    renamed(na.omit(object)[length(completeRows):1, ])
+    renamed(na.omit(object)[rev(seq_along(completeRows)), ])
   }),
   rev(completeRows)
 )
