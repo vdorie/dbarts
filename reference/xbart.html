@@ -173,7 +173,7 @@
 <dd><p>A positive integer; as in <code><a href="dbartsControl.html">dbartsControl</a></code>, thins each cell's chain against serial correlation. <code>n.samples</code> are still returned regardless.</p></dd>
 
    <dt id="arg-storage">storage<a class="anchor" aria-label="anchor" href="#arg-storage"></a></dt>
-<dd><p>A character string selecting the precision of the internal running residual, spelled and defaulted as in <code><a href="dbartsControl.html">dbartsControl</a></code>. Every cell's sampler is created over a shared per-fold data handle, a path the engine keeps in double precision regardless of family or leaf model; <code>"single"</code> is refused rather than silently ignored.</p></dd>
+<dd><p>The precision in which each fit keeps its running residual, <code>"double"</code> (the default) or <code>"single"</code>; see <code><a href="dbartsControl.html">dbartsControl</a></code>'s <code>storage</code>. <code>"single"</code> is supported only for continuous responses with constant leaves, and changes the losses slightly.</p></dd>
 
 </dl></div>
     <div class="section level2">

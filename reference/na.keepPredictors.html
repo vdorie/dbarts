@@ -91,7 +91,8 @@
   the (response, predictors) pair, so every one of these functions means on
   that interface what it means on the formula one.</p>
 <p>A function of your own may fill in missing values. With a formula the fit
-  uses the values it returns, as <code><a href="https://rdrr.io/r/stats/lm.html" class="external-link">lm</a></code> does. On the matrix
+  uses the values it returns, as <code><a href="https://rdrr.io/r/stats/lm.html" class="external-link">lm</a></code> does, but for a sparse
+  column, whose values it cannot change: that is an error. On the matrix
   interface it is shown only which rows are missing a value. There it can
   only drop rows, and one that changes a value is an error: write the model
   as a formula, <code>bart(y ~ x, ...)</code>, or fill in the values before the

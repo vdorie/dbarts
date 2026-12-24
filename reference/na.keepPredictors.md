@@ -61,8 +61,9 @@ interface what it means on the formula one.
 
 A function of your own may fill in missing values. With a formula the
 fit uses the values it returns, as
-[`lm`](https://rdrr.io/r/stats/lm.html) does. On the matrix interface it
-is shown only which rows are missing a value. There it can only drop
+[`lm`](https://rdrr.io/r/stats/lm.html) does, but for a sparse column,
+whose values it cannot change: that is an error. On the matrix interface
+it is shown only which rows are missing a value. There it can only drop
 rows, and one that changes a value is an error: write the model as a
 formula, `bart(y ~ x, ...)`, or fill in the values before the call.
 

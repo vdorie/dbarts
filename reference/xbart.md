@@ -528,12 +528,11 @@ xbart(
 
 - storage:
 
-  A character string selecting the precision of the internal running
-  residual, spelled and defaulted as in
-  [`dbartsControl`](https://vdorie.github.io/dbarts/reference/dbartsControl.md).
-  Every cell's sampler is created over a shared per-fold data handle, a
-  path the engine keeps in double precision regardless of family or leaf
-  model; `"single"` is refused rather than silently ignored.
+  The precision in which each fit keeps its running residual, `"double"`
+  (the default) or `"single"`; see
+  [`dbartsControl`](https://vdorie.github.io/dbarts/reference/dbartsControl.md)'s
+  `storage`. `"single"` is supported only for continuous responses with
+  constant leaves, and changes the losses slightly.
 
 ## Details
 
