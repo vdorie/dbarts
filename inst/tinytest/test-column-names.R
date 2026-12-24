@@ -355,3 +355,56 @@ for (name in c("(v)", "(Intercept)")) {
   ))
   expect_identical(names(frame)[1L], name, info = name)
 }
+
+# ---- model.frame() reads every column by place ----
+# the response comes first and each predictor after it, whatever it is named
+placed <- function(x, ...) {
+  data <- dbartsData(x, d$y, ...)
+  s <- dbarts(
+    data,
+    control = dbartsControl(n.chains = 1L, n.threads = 1L),
+    n.trees = 3L,
+    verbose = FALSE
+  )
+  list(model.frame(data), model.frame(s$data))
+}
+f <- gl(3L, 1L, n)
+columns <- list(v = d$v, w = d$w)
+for (names in list(
+  c("y", "w"),
+  c("v", "v"),
+  c("", ""),
+  c(NA, "w"),
+  c("(weights)", "w"),
+  c("(offset)", "w")
+)) {
+  info <- paste(names, collapse = "/")
+  for (frame in placed(setNames(as.data.frame(columns), names))) {
+    expect_identical(names(frame), c("y", names), info = info)
+    expect_identical(unname(as.list(frame)[1L:3L]), list(d$y, d$v, d$w))
+  }
+  # a sampler's frame has the terms model.response() reads
+  frame <- placed(setNames(as.data.frame(columns), names))[[2L]]
+  expect_identical(unname(model.response(frame)), d$y, info = info)
+}
+for (frame in placed(setNames(data.frame(d$v, f), c("v", "")))) {
+  expect_identical(names(frame), c("y", "v", ""))
+  expect_identical(frame[[3L]], f)
+}
+for (frame in placed(setNames(data.frame(f, f), c("g", "g")))) {
+  expect_identical(names(frame), c("y", "g", "g"))
+  expect_identical(list(frame[[2L]], frame[[3L]]), list(f, f))
+}
+# a response named '(offset)' keeps its column beside the sampler's offset
+s <- dbarts(
+  `(offset)` ~ v + w,
+  offsetNamed,
+  control = dbartsControl(n.chains = 1L, n.threads = 1L),
+  n.trees = 3L,
+  verbose = FALSE
+)
+s$setOffset(d$w)
+frame <- model.frame(s$data)
+expect_identical(names(frame), c("(offset)", "v", "w", "(offset)"))
+expect_identical(unname(frame[[1L]]), d$y)
+expect_identical(unname(frame[[4L]]), d$w)

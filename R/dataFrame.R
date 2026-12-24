@@ -527,6 +527,18 @@ model.frame.dbartsData <- function(formula, ...) {
   frame
 }
 
+## `frame` with `column` added at its end under `name`, whatever other column
+## has it.
+appendColumn <- function(frame, name, column) {
+  columns <- c(unclass(frame), list(column))
+  names(columns)[length(columns)] <- name
+  # "[[<-" on a data frame would make the names distinct
+  kept <- attributes(frame)
+  kept$names <- names(columns)
+  attributes(columns) <- kept
+  columns
+}
+
 ## The frame of a data object that holds its block, in the formula's order:
 ## the response named as the formula wrote it ("y" where none did), each term
 ## as one column, a matrix term joined again under its own name, the columns
@@ -551,54 +563,70 @@ decodeBlockFrame <- function(object, hazard = FALSE) {
     extra <- "period"
     response <- y
   }
-  frame <- data.frame(row.names = seq_len(NROW(y)))
-  frame[[if (is.null(label)) "y" else label]] <- response
+  # columns are added at the end and found by place: two may share a name, and
+  # one may have none
+  frame <- appendColumn(
+    data.frame(row.names = seq_len(NROW(y))),
+    if (is.null(label)) "y" else label,
+    response
+  )
   labels <- attr(x, "term.labels", exact = TRUE)
   formulaLabels <- if (!is.null(terms)) termNames(terms)
   if (is.null(labels)) {
     labels <- formulaLabels
   }
-  placed <- character()
+  placed <- logical(length(predictors))
   # the columns the formula's terms name, which its record describes; a
   # sparse column, which the record does not hold, rides beside it
   described <- names(predictors)[vapply(predictors, isS4, NA)]
   for (term in labels) {
-    if (term %in% names(predictors)) {
+    free <- which(!placed)
+    j <- free[match(term, names(predictors)[free])]
+    if (!is.na(j)) {
       parts <- term
-      column <- predictors[[term]]
-      frame[[term]] <- if (identical(unname(classes[term]), "character")) {
-        as.character(column)
-      } else {
-        column
+      column <- predictors[[j]]
+      if (identical(unname(classes[term]), "character")) {
+        column <- as.character(column)
       }
+      frame <- appendColumn(frame, term, column)
+      placed[j] <- TRUE
     } else {
       # a term with no column of its own may have none at all: a constant one
       # is dropped from the design, and the one indicator of a two-level
       # factor follows under its own name with the columns no term names
-      parts <- joinedTermParts(predictors, term, placed, classes[term])
+      parts <- joinedTermParts(
+        predictors,
+        term,
+        names(predictors)[placed],
+        classes[term]
+      )
       if (length(parts) > 0L) {
-        frame[[term]] <- joinedTermColumns(
-          x,
-          predictors,
-          parts,
+        frame <- appendColumn(
+          frame,
           term,
-          object@term.templates[[term]]
+          joinedTermColumns(
+            x,
+            predictors,
+            parts,
+            term,
+            object@term.templates[[term]]
+          )
         )
+        placed[match(parts, names(predictors))] <- TRUE
       }
     }
-    placed <- c(placed, parts)
     if (term %in% formulaLabels) {
       described <- c(described, parts)
     }
   }
-  for (name in setdiff(names(predictors), placed)) {
-    frame[[name]] <- predictors[[name]]
+  for (j in which(!placed)) {
+    frame <- appendColumn(frame, names(predictors)[j], predictors[[j]])
   }
   if (!is.null(dataWeights(object))) {
-    frame[["(weights)"]] <- dataWeights(object)
+    frame <- appendColumn(frame, "(weights)", dataWeights(object))
   }
   if (!is.null(dataOffset(object))) {
-    frame[["(offset)"]] <- dataOffset(object)
+    frame <- appendColumn(frame, "(offset)", dataOffset(object))
   }
   if (
     !is.null(terms) &&
@@ -944,14 +972,17 @@ decodeHeldFrame <- function(object) {
     ))
   }
   label <- dataResponseLabel(block)
-  frame <- data.frame(row.names = seq_len(dataNumObservations(block)))
-  frame[[if (is.null(label)) "y" else label]] <- decodedResponse(block)
-  frame <- setFrameColumn(frame, "x", object@model.frame[[layout$column]])
+  frame <- appendColumn(
+    data.frame(row.names = seq_len(dataNumObservations(block))),
+    if (is.null(label)) "y" else label,
+    decodedResponse(block)
+  )
+  frame <- appendColumn(frame, "x", object@model.frame[[layout$column]])
   if (!is.null(dataWeights(block))) {
-    frame[["(weights)"]] <- dataWeights(block)
+    frame <- appendColumn(frame, "(weights)", dataWeights(block))
   }
   if (!is.null(dataOffset(block))) {
-    frame[["(offset)"]] <- dataOffset(block)
+    frame <- appendColumn(frame, "(offset)", dataOffset(block))
   }
   attr(frame, "na.action") <- object@na.action
   withRowNames(withPlainTerms(withSamplerColumns(frame, object)), object)
@@ -965,7 +996,7 @@ withSamplerColumns <- function(frame, object) {
     held,
     c("(active)", "(basis.", "(forest.weights.")
   )) {
-    frame[[name]] <- held[[name]]
+    frame <- appendColumn(frame, name, held[[name]])
   }
   frame
 }
@@ -988,6 +1019,8 @@ withPlainTerms <- function(frame) {
   }
   columns <- names(frame)
   predictors <- columns[-1L][!startsWith(columns[-1L], "(")]
+  # a formula has no way to name a column that has no name
+  predictors <- predictors[!is.na(predictors) & nzchar(predictors)]
   formula <- stats::reformulate(
     asTermCode(predictors),
     response = as.name(columns[1L])
