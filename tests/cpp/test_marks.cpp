@@ -652,8 +652,9 @@ void testFitMarks() {
 void testForestWeightMarks() {
   MarkData data;
   const std::vector<double> ones(markN, 1.0);
-  std::vector<double> oneRow(ones);
-  oneRow[7] = 0.5;
+  std::vector<double> below(ones), above(ones); // one row's weight not 1
+  below[7] = 0.5;
+  above[7] = 3.0;
   for (bool grow : {false, true}) {
     SamplerOptions options;
     options.freshLatentsAfterChange = false;
@@ -695,7 +696,7 @@ void testForestWeightMarks() {
     using Steps = std::vector<std::uint64_t>;
     const std::string by = grow ? ", by grow-from-root" : ", by sweeps";
     check(
-      sampler.setForestWeights(1, oneRow.data()) && steps(3) == Steps{0, 0, 0},
+      sampler.setForestWeights(1, below.data()) && steps(3) == Steps{0, 0, 0},
       ("marks: no row steps under a forest weight set before the first "
        "run" +
        by)
@@ -721,7 +722,7 @@ void testForestWeightMarks() {
         .c_str()
     );
     check(
-      sampler.setForestWeights(0, oneRow.data()) && steps(3) == Steps{0, 0, 0},
+      sampler.setForestWeights(0, above.data()) && steps(3) == Steps{0, 0, 0},
       ("marks: no row steps under a forest weight set between runs" + by)
         .c_str()
     );
@@ -1159,6 +1160,8 @@ const std::map<std::string, std::pair<Entry, const char*>>& entryTable() {
     {"dbarts_bartcore_growFromRoot",
      {E::sweeps, "each sweep draws every latent before its trees"}},
     // writes no row's conditional reads
+    // (a prior moves no fit; this holds for one fixed or drawn given the
+    // leaves, as any other rule leaves no joint distribution to keep)
     {"dbarts_bartcore_setLeafPrior", {E::noRow, "a prior"}},
     {"dbarts_bartcore_setForestK", {E::noRow, "a prior"}},
     {"dbarts_bartcore_setForestSd", {E::noRow, "a prior; no leaf moves"}},

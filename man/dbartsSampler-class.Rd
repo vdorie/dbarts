@@ -627,7 +627,7 @@ for (i in seq_len(n.burn + n.keep)) {
 
     \strong{Turning the fresh draws off.} The \code{freshLatentsAfterChange} setting of \code{\link{dbartsControl}} is on by default. With it off, only the rows a change reached are drawn fresh. The other rows keep the step. Forest weights are an exception: while a weight given to \code{setForestWeights} is not 1, every row is drawn fresh, with this on or off.
 
-    Your code can see the latents through \code{getLatents()} or a callback. If nothing your code draws depends on them, you can safely turn this off. If something does, leave it on unless all three of these hold:
+    Your code can see the latents through \code{getLatents()} or a callback. If every update is one of the two kinds above and none depends on the latents, you can safely turn this off. If one does depend on them, leave it on unless all three of these hold:
     \itemize{
       \item Your updates come in the order given above.
       \item The latents play no part in whether you call a setter.
