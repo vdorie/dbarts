@@ -290,6 +290,16 @@ to 1; a stored state holds the leaves, not the cache, so it never carries a
 scaled gap. `Chain::run` checks the rule, the factor's range included, in
 debug builds.
 
+Rounding has a size, and a difference update never gives it back: a sweep at an
+offset of 1e16 would leave errors near 1 in the cache of a fit near 1. So a
+forest keeps the largest magnitude its cache was formed from since its trees
+were last summed (`Forest::totalFitsReach`), and `finalizeTotalFits` sums them
+again once rounding at that size is half the digits of the fits as they stand
+(`totalFitsReachBound`: 2^26 times them in double, 2^12 in float). The fits
+count as no smaller than the unit the forest's response is on
+(`ForestResponse::fitUnit`). An ordinary run never gets there, so its draws are
+those of the difference updates alone.
+
 Two per-observation channels ride alongside, only one of them per-forest.
 `Chain::setForestWeights` installs a precision factor composed into forest f's
 leaf conditionals alone (`composeForestWeights`), admitted only by a combiner

@@ -70,7 +70,16 @@ void testOffTheSweep(SamplerOptions options, const char* leaf) {
     return total;
   };
 
+  const auto largest = [](const std::vector<double>& values,
+                          std::size_t first, std::size_t length) {
+    double result = 0.0;
+    for (std::size_t i = first; i < first + length; ++i)
+      result = std::max(result, std::fabs(values[i]));
+    return result;
+  };
+
   bool reads = true, adds = true, subtracts = true, sums = true;
+  bool addReaches = true, sumReaches = true;
   bool adjusted = false;
   for (std::size_t sweep = 0; sweep < 6; ++sweep) {
     sampler.run(0, 1, none);
@@ -85,7 +94,10 @@ void testOffTheSweep(SamplerOptions options, const char* leaf) {
       subtracts =
         subtracts && sameBits(TestPeer::totalFitsInForest(chain, 0), expected);
       for (std::size_t i = 0; i < n; ++i) expected[i] += fits[t * n + i];
+      TestPeer::totalFitsReach(chain, 0) = 0.0;
       TestPeer::addTreeFits(chain, 0, t);
+      addReaches = addReaches &&
+        TestPeer::totalFitsReach(chain, 0) == largest(fits, t * n, n);
       adds = adds && sameBits(TestPeer::totalFitsInForest(chain, 0), expected);
       for (std::size_t i = 1; i < n; ++i)
         adjusted = adjusted || fits[t * n + i] != fits[t * n];
@@ -93,12 +105,32 @@ void testOffTheSweep(SamplerOptions options, const char* leaf) {
     TestPeer::rebuildTotalFits(chain);
     sums = sums &&
       sameBits(TestPeer::totalFitsInForest(chain, 0), summed(fits));
+    const double reach = TestPeer::totalFitsReach(chain, 0);
+    sumReaches = sumReaches && reach >= largest(fits, 0, fits.size()) &&
+      reach >= largest(TestPeer::totalFitsInForest(chain, 0), 0, n) &&
+      reach < 2.0;
+  }
+  // one tree's fits enlarged and its neighbor's their opposite: the total does
+  // not show them, and what sums it must
+  if constexpr (std::is_same_v<L, ConstantGaussianLeaf>) {
+    for (double& value : TestPeer::muByTree(chain, 0)) value = 0x1p20;
+    for (double& value : TestPeer::muByTree(chain, 1)) value = -0x1p20;
+    TestPeer::rebuildTotalFits(chain);
+    sumReaches = sumReaches && TestPeer::totalFitsReach(chain, 0) == 0x1p20 &&
+      largest(TestPeer::totalFitsInForest(chain, 0), 0, n) < 2.0;
+    TestPeer::totalFitsReach(chain, 0) = 0.0;
+    check(sampler.setPredictor(rows.x.data(), false, false) ==
+              PredictorUpdateResult::accepted &&
+            TestPeer::totalFitsReach(chain, 0) == 0x1p20,
+          label("a predictor update raises the reach to the fits it adds"));
   }
   check(adjusted, label("some tree's fits differ by row"));
   check(reads, label("the read of every tree's fits"));
   check(subtracts, label("a tree's fits taken from the total"));
   check(adds, label("a tree's fits added to the total"));
   check(sums, label("the total summed from the trees"));
+  check(addReaches, label("the reach rises to the fits added"));
+  check(sumReaches, label("the reach of a sum is the largest it was formed of"));
 
   sampler.sampleNodeParametersFromPrior();
   check(sameBits(TestPeer::totalFitsInForest(chain, 0), summed(treeFits())),
@@ -637,7 +669,8 @@ struct FarOffsets {
 /// A sampler by way of a sweep at an offset of 1e16 or 1e10 and back: \p
 /// make builds one, \p install gives it an offset. At every sweep the total is
 /// its trees' sum to within half its digits, and ten sweeps after the return to
-/// within \p rounding, what a sampler that was never there carries. So too
+/// within \p rounding, what a sampler that was never there carries, the trees
+/// having been summed on the way and not at every sweep since. So too
 /// where the sampler is stored at the far sweep and another takes its state.
 template <typename R, typename Make, typename Install>
 void testReturn(const std::string& model, std::size_t offsetLength,
@@ -646,7 +679,8 @@ void testReturn(const std::string& model, std::size_t offsetLength,
     return "the total after a far sweep, " + model + ": " + what;
   };
   Results none;
-  bool withinHalf = true, returns = true, wasFar = false, neverSums = true;
+  bool withinHalf = true, returns = true, wasFar = false, neverSums = true,
+       sumsOnce = true;
   double worst = 0.0;
   const auto run = [&](auto& s, std::size_t numSweeps) {
     for (std::size_t sweep = 0; sweep < numSweeps; ++sweep) {
@@ -690,14 +724,18 @@ void testReturn(const std::string& model, std::size_t offsetLength,
         install(*each, offsets.none.data());
         run(*each, 10);
         expectRounding(*each);
+        const std::size_t numSums = TestPeer::totalFitsResums(each->chain(0));
         run(*each, 20);
         expectRounding(*each);
+        sumsOnce = sumsOnce && numSums > 0 &&
+          TestPeer::totalFitsResums(each->chain(0)) == numSums;
       }
     }
     for (ext_rng* rng : rngs) ext_rng_destroy(rng);
   }
   if (!returns) printf("  %s: %.3g off\n", model.c_str(), worst);
   check(neverSums, label("no sweep before it sums the trees").c_str());
+  check(sumsOnce, label("the sweeps after it sum them, and then stop").c_str());
   check(wasFar, label("the far sweep fits the offset").c_str());
   check(withinHalf, label("half the digits hold at every sweep").c_str());
   check(returns, label("the total is the trees' sum again").c_str());
