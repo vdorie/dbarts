@@ -865,17 +865,6 @@ inline PredictorSource creationPredictorSource(const PredictorSource& source,
   return view;
 }
 
-/// Whether every column of a source is CSC-backed - the bare-dgCMatrix design,
-/// which serves no column's contiguous raw values and so admits no leaf
-/// covariate at all. An unmapped source is dense column for column.
-inline bool predictorSourceIsAllCsc(const PredictorSource& source,
-                                    size_t numColumns) {
-  if (!source.isMapped() || numColumns == 0) return false;
-  for (size_t j = 0; j < numColumns; ++j)
-    if (source.sourceOf(j) >= 0) return false;
-  return true;
-}
-
 /// Materialize rows [rowBegin, rowEnd) of a borrowed view as a column-major
 /// (rowEnd - rowBegin) x source.numColumns block of raw doubles: each column is
 /// filled with its implicit value, then its stored entries scatter over it.

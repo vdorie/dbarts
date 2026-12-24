@@ -182,14 +182,17 @@ docs/design/reduced-precision-storage.md). It mints exactly one extra
 instantiation, the gaussian constant leaf with `ResidT = float`, alongside
 the `double` path everything else uses.
 
-Selection of `L` happens exactly once, in the free factory functions of
-factory.hpp (`createSampler` and its siblings), called from the
-bridge at sampler creation. Every factory that can build a variance forest
-asks one shared predicate, [`varianceForestIsRefused`](../src/bartcore/factory.hpp),
-so they cannot drift apart: a variance forest is refused for any family other
-than gaussian and aft, with designated leaf covariates, with Student-t
-residuals, or with an active monotone constraint. Nothing re-dispatches on
-`L` thereafter.
+Selection of `L` and of `ResidT` happens exactly once, in
+[`withLeaf`](../src/bartcore/factory.hpp), which the two factories for one
+forest call (`createSampler`, and `createSamplerOverStore` for a store built
+beforehand); those for several forests and for a multinomial response build
+constant leaves in double precision only. All four, called from the bridge at
+sampler creation, first ask one shared predicate,
+[`compositionIsRefused`](../src/bartcore/factory.hpp), so they cannot drift
+apart: a variance forest, say, is refused for any family other than gaussian
+and aft, with designated leaf covariates, with Student-t residuals, with an
+active monotone constraint or beside several forests. Nothing re-dispatches
+on `L` thereafter.
 
 ## Model concepts and their shipped implementations
 

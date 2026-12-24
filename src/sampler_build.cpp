@@ -878,7 +878,8 @@ std::unique_ptr<bartcore::SamplerBase> SamplerBuild::createEngine() {
   const char* message;
   if (isMultinomial()) {
     message = "a multinomial (softmax) model does not support a "
-              "heteroscedastic variance forest or a monotone constraint";
+              "heteroscedastic variance forest, a monotone constraint or leaf "
+              "covariates";
     sampler = bartcore::createMultinomialSampler(
       x, numObservations_, numPredictors_, options_, multinomial_, rngs);
   } else if (hasSeveralForests()) {

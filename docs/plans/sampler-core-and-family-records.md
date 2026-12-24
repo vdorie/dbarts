@@ -359,8 +359,8 @@ Neither plan blocks the other; both cite by symbol, and whichever lands second r
 Read slice by slice against engine-abstractions.md: neither ruling loses a part or changes shape.
 
 - S6 folds the factories' refusal lists into one function and the store builds into one, so it rewrites about nine small
-  sites SC1 and SC2 convert ([`varianceForestIsRefused`](../../src/bartcore/factory.hpp),
-  [`trialsAreRefused`](../../src/bartcore/factory.hpp), the factories' returns). S6 first would save an hour or two and
+  sites SC1 and SC2 convert (retired: [`varianceForestIsRefused`](../../src/bartcore/factory.hpp),
+  retired: [`trialsAreRefused`](../../src/bartcore/factory.hpp), the factories' returns). S6 first would save an hour or two and
   hold the header until S6 is in.
 - S4 merges the predict entries, so it rewrites `predictVariance` and `predictPerForest`, which SC3 puts on facets, and
   [`predict`](../../src/bartcore/facade.hpp), with the bridge's two callers: five functions, about an hour, for whichever
@@ -805,13 +805,13 @@ The engine's 60 and main's bridge, by function:
 |---|---|---|
 | [`Chain`](../../src/bartcore/chain.hpp) single-forest and amplitude constructors, the construction switches | 12 | switches over the kind |
 | `sigmaIsFixed_` at both constructors, [`setResidualPrior`](../../src/bartcore/chain.hpp) | 6 | hasResidualScale |
-| [`buildVarianceForest`](../../src/bartcore/chain.hpp)'s gate, [`varianceForestIsRefused`](../../src/bartcore/factory.hpp) | 4 | precisionChannelFree |
+| [`buildVarianceForest`](../../src/bartcore/chain.hpp)'s gate, retired: [`varianceForestIsRefused`](../../src/bartcore/factory.hpp) | 4 | precisionChannelFree |
 | [`carriesUnits`](../../src/bartcore/chain.hpp) | 3 | units |
 | [`latentScaleAnchor`](../../src/bartcore/chain.hpp), [`derivedForestSdUnit`](../../src/bartcore/chain.hpp), [`rowsForBasisScale`](../../src/bartcore/chain.hpp) | 18 | latentScale |
 | [`forestRescaleApplies`](../../src/bartcore/chain.hpp), [`collapsedRescaleApplies`](../../src/bartcore/chain.hpp) | 2 | rescalesLatents, scoresScaledFits |
 | the multinomial chain and sampler's logistic, `Chain`'s `family_` member | 3 | the multinomial row, the row pointer |
-| [`createConstantLeafSampler`](../../src/bartcore/factory.hpp) | 1 | admitsSinglePrecision |
-| [`trialsAreRefused`](../../src/bartcore/factory.hpp) | 1 | takesTrials |
+| retired: [`createConstantLeafSampler`](../../src/bartcore/factory.hpp) | 1 | admitsSinglePrecision |
+| retired: [`trialsAreRefused`](../../src/bartcore/factory.hpp) | 1 | takesTrials |
 | [`createAmplitudeSampler`](../../src/bartcore/factory.hpp) | 3 | admittedByAmplitudeCoupling |
 | [`withResponseFallback`](../../src/bartcore/sampler.hpp) | 3 | units |
 | [`sharedLevelShiftApplies`](../../src/bartcore/chain.hpp) | 3 | takesSharedLevelShift |
