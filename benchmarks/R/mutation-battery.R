@@ -1016,11 +1016,11 @@ mutations <- c(
       "src/bartcore/data.hpp",
       paste0(
         "    return nzCodes[wordRanks[i >> 6] +\n",
-        "                   static_cast<size_t>(std::popcount(word & (bit - 1u)))];"
+        "                   static_cast<size_t>(countBits(word & (bit - 1u)))];"
       ),
       paste0(
         "    return nzCodes[wordRanks[i >> 6] +\n",
-        "                   static_cast<size_t>(std::popcount(word & ((bit << 1) - 1u)))];"
+        "                   static_cast<size_t>(countBits(word & ((bit << 1) - 1u)))];"
       ),
       c(kTests("test-data-sparse.R", "test-sparse-factor.R"), kCpp()),
       "sparse rank storage: a row's nonzero rank counts its own bit"

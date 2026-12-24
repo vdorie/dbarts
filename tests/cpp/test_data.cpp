@@ -3521,6 +3521,28 @@ static void testUniformGridOverflow() {
   printf("ok: uniform grid over an overflowing span\n");
 }
 
+/// Both ways to count a word's bits agree with the library's.
+static void testCountBits() {
+  std::uint64_t word = 0x9E3779B97F4A7C15u;
+  bool same = true;
+  auto agrees = [&](std::uint64_t x) {
+    same = same && sumBits(x) == std::popcount(x) &&
+      countBits(x) == std::popcount(x);
+  };
+  agrees(0u);
+  agrees(~std::uint64_t{0});
+  for (int bit = 0; bit < 64; ++bit) {
+    agrees(std::uint64_t{1} << bit);
+    agrees((std::uint64_t{1} << bit) - 1u);
+  }
+  for (int k = 0; k < 1000; ++k) {
+    word = word * 6364136223846793005u + 1442695040888963407u;
+    agrees(word);
+  }
+  check(same, "a word's bits are counted as std::popcount counts them");
+  printf("ok: counting a word's bits\n");
+}
+
 void runDataTests() {
   testUniformGridOverflow();
   testCodeThresholdBelow();
@@ -3558,4 +3580,5 @@ void runDataTests() {
   testViewOverCodedAndMixedParent();
   testSetDataRefusals();
   testEmptyTestStore();
+  testCountBits();
 }

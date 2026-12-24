@@ -585,6 +585,26 @@ inline bool levelCodeIsRepresentable(std::int32_t code) {
 /// at BUILD, so it fixes a column's layout for the store's life.
 constexpr double sparseDensityThreshold = 0.2;
 
+/// The number of bits set in \p x, by adding neighboring counts two, four and
+/// eight bits wide.
+constexpr int sumBits(std::uint64_t x) {
+  x -= (x >> 1) & 0x5555555555555555u;
+  x = (x & 0x3333333333333333u) + ((x >> 2) & 0x3333333333333333u);
+  x = (x + (x >> 4)) & 0x0F0F0F0F0F0F0F0Fu;
+  return static_cast<int>((x * 0x0101010101010101u) >> 56);
+}
+
+/// The number of bits set in \p x, for loops that ask once a row: without a
+/// count instruction to use, which x86 builds are not given unless asked for,
+/// gcc makes std::popcount a call.
+inline int countBits(std::uint64_t x) {
+#if defined(__aarch64__) || defined(__POPCNT__)
+  return std::popcount(x);
+#else
+  return sumBits(x);
+#endif
+}
+
 /// Rank-bitmap hot storage of a sparse ordinal column: code(i) is zeroCode
 /// when bit i is clear, otherwise the packed nonzero code at rank(i), an
 /// O(1) word rank plus masked popcount. The pattern (bits, wordRanks) is
@@ -603,7 +623,7 @@ struct SparseColumnData {
     std::uint64_t bit = std::uint64_t{1} << (i & 63u);
     if ((word & bit) == 0) return zeroCode;
     return nzCodes[wordRanks[i >> 6] +
-                   static_cast<size_t>(std::popcount(word & (bit - 1u)))];
+                   static_cast<size_t>(countBits(word & (bit - 1u)))];
   }
 };
 
@@ -947,7 +967,7 @@ struct SparseRawColumn {
     std::uint64_t bit = std::uint64_t{1} << (i & 63u);
     if ((word & bit) == 0) return implicitValue;
     return nzValues[wordRanks[i >> 6] +
-                    static_cast<size_t>(std::popcount(word & (bit - 1u)))];
+                    static_cast<size_t>(countBits(word & (bit - 1u)))];
   }
 
   /// Lay the pattern of one CSC column's \p numNonzero ascending \p rows over
@@ -966,7 +986,7 @@ struct SparseRawColumn {
     std::uint32_t runningRank = 0;
     for (size_t w = 0; w < numWords; ++w) {
       wordRanks[w] = runningRank;
-      runningRank += static_cast<std::uint32_t>(std::popcount(bits[w]));
+      runningRank += static_cast<std::uint32_t>(countBits(bits[w]));
     }
   }
 };
@@ -2037,7 +2057,7 @@ struct ColumnStore {
         size_t i = static_cast<size_t>(slice.rows[k]);
         std::uint64_t word = sparse.bits[i >> 6];
         size_t rank = sparse.wordRanks[i >> 6] +
-          static_cast<size_t>(std::popcount(
+          static_cast<size_t>(countBits(
             word & ((std::uint64_t{1} << (i & 63u)) - 1u)));
         sparse.nzCodes[rank] = codeFor(j, slice.values[k]);
         if (isNA(slice.values[k])) anyMissing = 1;
@@ -2073,7 +2093,7 @@ struct ColumnStore {
     std::uint32_t runningRank = 0;
     for (size_t w = 0; w < numWords; ++w) {
       sparse.wordRanks[w] = runningRank;
-      runningRank += static_cast<std::uint32_t>(std::popcount(sparse.bits[w]));
+      runningRank += static_cast<std::uint32_t>(countBits(sparse.bits[w]));
     }
   }
 
