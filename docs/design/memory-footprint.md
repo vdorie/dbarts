@@ -97,8 +97,8 @@ and the result channels are. The least squares frees its design before the
 sampler takes its memory, so the peak is the larger of the two and not their
 sum. The design is 8*n*(p + 1) bytes and the per-chain n*T pair 8*n*T*C, so
 the estimate sets the peak only where p is past T*C: at n = 6e5, p = 100,
-T = 75, C = 1, S = 5 a named matrix's fit peaks 554 MB above its start without
-`sigest` and 556 with it, against 2157 and 1249 before, on Linux. The macOS
+T = 75, C = 1, S = 5 a named matrix's fit peaks 547 MB above its start without
+`sigest` and 469 with it, against 2157 and 1249 before, on Linux. The macOS
 allocator keeps a freed block's pages resident, so the same estimate still
 raises the audit's peak there, by 25.4 MB at p = 10, 36.7 at p = 20 and 62.5
 at p = 50 (n = 1e5, T = 200, S = 10, each the paired difference between the
