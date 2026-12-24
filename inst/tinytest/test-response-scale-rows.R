@@ -1029,11 +1029,13 @@ expect_equal(
   10 * dbarts(x60, y60, weights = rep(1, 40L), control = control)$data@sigma,
   tolerance = 1e-14
 )
+# two regressions on two residual degrees of freedom, which a BLAS library may
+# round past 1e-12
 x38 <- x60[, 1:38]
 expect_equal(
   dbarts(x38, y60, weights = rep(100, 40L), control = control)$data@sigma,
   10 * dbarts(x38, y60, control = control)$data@sigma,
-  tolerance = 1e-12
+  tolerance = 1e-10
 )
 # rows in at one value take the regression over every row unweighted, and so
 # what stands in for it where that leaves no residual degrees of freedom
