@@ -1383,35 +1383,37 @@ residualStandardError <- function(y, x, weights, offset, frequency = FALSE) {
   if (!is.null(offset)) {
     keep <- keep & !is.na(offset)
   }
-  if (!all(keep)) {
-    y <- y[keep]
-    x <- x[keep, , drop = FALSE]
-    if (!is.null(weights)) {
-      weights <- weights[keep]
-    }
-    if (!is.null(offset)) offset <- offset[keep]
+  if (!any(keep)) {
+    stop("0 (non-NA) cases")
   }
-  fit <- if (is.null(weights)) {
-    lm.fit(cbind(1, x), y, offset = offset)
-  } else {
-    lm.wfit(cbind(1, x), y, weights, offset = offset)
+  # a row of weight 0 has no part in the fit, as in lm.wfit
+  if (!is.null(weights)) {
+    keep <- keep & weights > 0
+    weights <- as.double(weights)
   }
-  residual <- fit$residuals
-  # fit$weights, not the argument: lm.wfit restores the zero-weight rows it
-  # dropped, and summary.lm reads the restored vector
+  if (!is.null(offset)) {
+    y <- y - offset
+  }
+  if (!is.double(x)) {
+    storage.mode(x) <- "double"
+  }
+  # the design is n*p doubles, held once and freed before the sampler takes its
+  # memory, where lm.fit would leave two copies for the collector
+  fit <- .Call(C_dbarts_linearModelResiduals, as.double(y), x, weights, keep)
+  weights <- weights[keep]
   rss <- if (is.null(weights)) {
-    sum(residual^2)
+    sum(fit$residuals^2)
   } else {
-    sum(fit$weights * residual^2)
+    sum(weights * fit$residuals^2)
   }
+  df <- length(fit$residuals) - fit$rank
   if (frequency && !is.null(weights)) {
     total <- sum(weights)
-    df <- total - fit$rank
-    defined <- fit$df.residual > 0 &&
-      exceedsCountRounding(df, total, sum(weights > 0))
-    return(if (defined) sqrt(rss / df) else NaN)
+    defined <- df > 0L &&
+      exceedsCountRounding(total - fit$rank, total, length(weights))
+    return(if (defined) sqrt(rss / (total - fit$rank)) else NaN)
   }
-  sqrt(rss / fit$df.residual)
+  sqrt(rss / df)
 }
 
 ## The rules 'sigest' names for estimating the starting sigma.

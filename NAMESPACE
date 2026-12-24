@@ -159,7 +159,7 @@ S3method(as.data.frame, dbartsMixedMatrix)
 importFrom(methods, setRefClass, setClass, setClassUnion, callNextMethod, validObject, new, setValidity, setMethod, is, show, Ops)
 
 importFrom(stats, model.frame, model.offset, model.response, model.weights, is.empty.model, terms, na.omit, naresid)
-importFrom(stats, lm.fit, lm.wfit, pnorm, plogis, quantile)
+importFrom(stats, pnorm, plogis, quantile)
 importFrom(stats, as.formula, setNames, family, getCall, sigma, nobs, update)
 
 importFrom(utils, str)

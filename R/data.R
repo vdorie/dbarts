@@ -5069,7 +5069,12 @@ dbartsData <- function(
         if (attributeName == "dimnames" && !identical(dim(formula), dim(x))) {
           next
         }
-        attr(x, attributeName) <- attr(formula, attributeName)
+        # an assignment copies x, even one of what x carries already, as it
+        # does wherever no row was cut
+        value <- attr(formula, attributeName)
+        if (!identical(attr(x, attributeName), value)) {
+          attr(x, attributeName) <- value
+        }
       }
     }
   } else {
