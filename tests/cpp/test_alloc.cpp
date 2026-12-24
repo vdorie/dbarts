@@ -2503,6 +2503,46 @@ void runLevelShiftArm(const HarnessData& data, SamplerOptions options,
   for (ext_rng* rng : rngs) ext_rng_destroy(rng);
 }
 
+/// Every factory's creation, from sparse predictors and under a mask, with each
+/// of its allocations failing: a bad_alloc, no sampler and no block left.
+void runCreationArm() {
+  const CreationFixture fixture;
+  std::vector<double> mask(CreationFixture::n, 1.0);
+  for (std::size_t i = 3; i < mask.size(); i += 7) mask[i] = 0.0;
+  SamplerOptions options;
+  options.numTrees = 3;
+  options.numChains = 2;
+  options.keepTrees = true;
+  options.predictors = fixture.sparseSource();
+  options.activeRows = mask.data();
+  ext_rng* rngs[2];
+  for (ext_rng*& rng : rngs)
+    rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  for (CreationRoute route : creationRoutes) {
+    const long before = liveBlocks.load();
+    bool otherException = false, reached = true, made = false, whole = true;
+    long failed = 0, absorbed = 0;
+    for (long k = 1; reached && k < 4000; ++k) {
+      std::unique_ptr<SamplerBase> sampler;
+      bool threw = failsAt(
+        k, [&] { sampler = fixture.create(route, nullptr, options, rngs); },
+        otherException, reached);
+      if (threw) ++failed;
+      else if (reached) ++absorbed;
+      else made = sampler != nullptr;
+      sampler.reset();
+      whole = whole && liveBlocks.load() == before;
+    }
+    std::string name = nameOf(route);
+    check(made && failed > 0 && absorbed == 0 && !otherException,
+          (name + ": a creation short of memory is a bad_alloc").c_str());
+    check(whole, (name + ": and leaves no block").c_str());
+    printf("  creation, %s: %ld allocations failed\n", name.c_str(), failed);
+  }
+  for (ext_rng* rng : rngs) ext_rng_destroy(rng);
+  printf("ok: a creation short of memory leaves nothing\n");
+}
+
 /// Calls \p entry with its first allocation failing, then its second, and on
 /// until it makes no more, each time after \p prepare. No exception may leave
 /// it: it succeeds without what it could not allocate, or reports
@@ -2775,6 +2815,7 @@ void runAllocTests() {
   runVarianceArms(tested, "variance forest" + testRows);
   runVarianceSweepArms(tested, sweptMoves, 2, "variance forest" + testRows);
   runPredictorArms(tested, twoChains, "two chains" + testRows, 20261229u);
+  runCreationArm();
   runMultinomialTestRowsArm(tested);
   runMonotoneSettleArm(data);
   runMonotoneMessageArm(data);

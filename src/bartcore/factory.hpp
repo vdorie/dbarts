@@ -11,18 +11,16 @@
 
 namespace bartcore {
 
-/// A sampler over leaf model L, or null when its creation build refused a
-/// predictor cell the store cannot represent. Every factory that INGESTS
-/// values builds its sampler here, so the engine's own ingestion check reaches
-/// a host through the null return the factories already use for a refusal - not
-/// through an exception, which the hosts that raise on it cannot carry across
-/// their C boundary. A factory over a pre-built store ingests nothing and
-/// constructs directly.
+/// A sampler over leaf model L, or null where its creation refused what it was
+/// handed (Sampler::creationRefused). Every factory builds its sampler here, so
+/// that refusal reaches the caller through the null return the factories
+/// already use for one - not through an exception, which a caller across a C
+/// boundary could not take.
 template <IntegrableLeafModel L, typename ResidT = double, typename... Args>
-inline std::unique_ptr<SamplerBase> makeIngestingSampler(Args&&... args) {
+inline std::unique_ptr<SamplerBase> makeSampler(Args&&... args) {
   auto sampler =
     std::make_unique<Sampler<L, ResidT>>(std::forward<Args>(args)...);
-  if (sampler->ingestionRefused()) return nullptr;
+  if (sampler->creationRefused()) return nullptr;
   return sampler;
 }
 
@@ -46,10 +44,10 @@ inline std::unique_ptr<SamplerBase> createConstantLeafSampler(
   if (options.fp32Residual &&
       responseFacts(responseKindFor(family, options.residualDf))
         .admitsSinglePrecision)
-    return makeIngestingSampler<ConstantGaussianLeaf, float>(
+    return makeSampler<ConstantGaussianLeaf, float>(
       x, y, numObservations, numPredictors, weights, offset, family,
       sigmaEstimate, sigmaDf, sigmaRawScale, options, rngs);
-  return makeIngestingSampler<ConstantGaussianLeaf>(
+  return makeSampler<ConstantGaussianLeaf>(
     x, y, numObservations, numPredictors, weights, offset, family,
     sigmaEstimate, sigmaDf, sigmaRawScale, options, rngs);
 }
@@ -142,7 +140,7 @@ inline bool trialsAreRefused(const SamplerOptions& options,
 /// codes, i.e. as equally-spaced interval data. Null also on refused monotone
 /// directions (monotoneDirectionsAreRefused), a refused variance forest or
 /// trials, and a refused ingestion: a factor cell the store cannot represent
-/// (see makeIngestingSampler).
+/// (see makeSampler).
 inline std::unique_ptr<SamplerBase> createSampler(
   const double* x, const double* y, std::size_t numObservations,
   std::size_t numPredictors, const double* weights, const double* offset,
@@ -154,7 +152,7 @@ inline std::unique_ptr<SamplerBase> createSampler(
       monotoneDirectionsAreRefused(options, numPredictors))
     return nullptr;
   if (monotoneConstraintIsActive(options, numPredictors))
-    return makeIngestingSampler<MonotoneConstantGaussianLeaf>(
+    return makeSampler<MonotoneConstantGaussianLeaf>(
       x, y, numObservations, numPredictors, weights, offset, family,
       sigmaEstimate, sigmaDf, sigmaRawScale, options, rngs);
   if (options.numLeafCovariates == 0)
@@ -173,10 +171,10 @@ inline std::unique_ptr<SamplerBase> createSampler(
         [&](std::size_t j) { return options.predictors.sourceOf(j) >= 0; }))
     return nullptr;
   if (options.gpLeaves)
-    return makeIngestingSampler<GPGaussianLeaf>(
+    return makeSampler<GPGaussianLeaf>(
       x, y, numObservations, numPredictors, weights, offset, family,
       sigmaEstimate, sigmaDf, sigmaRawScale, options, rngs);
-  return makeIngestingSampler<LinearGaussianLeaf>(
+  return makeSampler<LinearGaussianLeaf>(
     x, y, numObservations, numPredictors, weights, offset, family,
     sigmaEstimate, sigmaDf, sigmaRawScale, options, rngs);
 }
@@ -204,7 +202,7 @@ inline std::unique_ptr<SamplerBase> createSamplerOverStore(
       monotoneConstraintIsActive(options, store.numPredictors))
     return nullptr;
   if (options.numLeafCovariates == 0)
-    return std::make_unique<Sampler<ConstantGaussianLeaf>>(
+    return makeSampler<ConstantGaussianLeaf>(
       std::move(store), y, weights, offset, family, sigmaEstimate, sigmaDf,
       sigmaRawScale, options, rngs);
 
@@ -249,7 +247,7 @@ inline std::unique_ptr<SamplerBase> createAmplitudeSampler(
          .admittedByAmplitudeCoupling)
     return nullptr;
   if (trialsAreRefused(options, spec.family)) return nullptr;
-  return makeIngestingSampler<ConstantGaussianLeaf>(
+  return makeSampler<ConstantGaussianLeaf>(
     x, y, numObservations, numPredictors, weights, offset, sigmaEstimate,
     sigmaDf, sigmaRawScale, options, spec, rngs);
 }
@@ -265,7 +263,7 @@ inline std::unique_ptr<SamplerBase> createMultinomialSampler(
   if (options.numVarianceTrees > 0 || options.trials != nullptr ||
       monotoneConstraintIsActive(options, numPredictors))
     return nullptr;
-  return makeIngestingSampler<ConstantGaussianLeaf>(
+  return makeSampler<ConstantGaussianLeaf>(
     x, numObservations, numPredictors, options, spec, rngs);
 }
 

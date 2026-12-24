@@ -441,6 +441,37 @@ struct CscFixture {
   }
 };
 
+/// The samplers the four factories make of one design: a constant leaf's, the
+/// same over a store built beforehand, two amplitude forests' and a
+/// multinomial response's.
+enum class CreationRoute { ingesting, overStore, amplitude, multinomial };
+constexpr CreationRoute creationRoutes[] = {
+  CreationRoute::ingesting, CreationRoute::overStore, CreationRoute::amplitude,
+  CreationRoute::multinomial};
+const char* nameOf(CreationRoute route);
+
+/// A design held densely and as CSC arrays, with a response for each route:
+/// two sparse columns a store keeps in rank storage and two it densifies.
+struct CreationFixture {
+  static constexpr size_t n = 240, p = 4, numCategories = 3;
+  /// The family y is a response of, which the multinomial route does not read.
+  ResponseFamily family = ResponseFamily::gaussian;
+  CscFixture design;
+  std::vector<double> y, basis;
+  std::vector<int> counts, trials;
+  CreationFixture();
+  PredictorSource sparseSource() const {
+    return mixedPredictorSource(n, p, nullptr, design.pointers.data(),
+                                design.rows.data(), design.values.data(),
+                                design.allCscSources.data());
+  }
+  /// The sampler of \p route, its predictors the dense block \p x or, where
+  /// that is null, options.predictors; null where the factory refuses.
+  std::unique_ptr<SamplerBase> create(CreationRoute route, const double* x,
+                                      const SamplerOptions& options,
+                                      ext_rng* const* rngs) const;
+};
+
 /// Chain c's forest f totals through the sampler's own read.
 template <typename S>
 std::vector<double> forestTotals(const S& sampler, std::size_t c,

@@ -3497,10 +3497,12 @@ applyAnchor <- function(ptr, data) {
 ## object records and deriving the ones it does not: the cut grids, the
 ## calibration map's anchor and unit and a numeric column's scale go in at
 ## construction, the range by the move applyAnchor makes. active is the mask
-## handed to the creation door, handed only to a first creation, which reads
-## every number but the cut points over its rows; a re-creation is handed the
-## recorded ones and installs its mask afterward. Returns the pointer and the
-## engine's records.
+## the engine is created under, whose rows every number but the cut points is
+## read over. It is handed only to a first creation: a re-creation takes its
+## numbers from the record and its mask afterward (reapplyMirrors), since the
+## range it is made on, which applyAnchor moves to the recorded one, would be
+## another under the mask and the move would round differently. Returns the
+## pointer and the engine's records.
 createEngine <- function(
   control,
   model,
@@ -4057,7 +4059,7 @@ dbartsSampler <- setRefClass(
       .self$dataHeld <- data
 
       # "auto" (a hand-built model) keeps the bridge's own dispatch; the data's
-      # mask, installed below and composed with their weights,
+      # mask, which the engine is created under, composed with their weights,
       # gives the rows every number the data do not record is read from, the
       # cut points apart, and a hazard fit's subjects in, which the engine
       # cannot count, whether too few are in
@@ -4077,6 +4079,10 @@ dbartsSampler <- setRefClass(
         !is.null(model@hazard.periods),
         forestColumnLabels(model)
       )
+      # as the engine holds it: a mask of all ones is none
+      if (!is.null(active)) {
+        dataActive(.self$dataHeld) <- maskOrNone(active)
+      }
       # what the engine holds is the record from here on, written on the
       # sampler's own data object and never on the caller's
       recordDerived(.self, .self$pointer, created$records)
@@ -4114,12 +4120,6 @@ dbartsSampler <- setRefClass(
         eval.env = as.environment(.self),
         assign.env = as.environment(.self)
       )
-      # the mask the creation read its rows from, composed with the data's
-      # weights; the numbers read stand. No store: a fresh sampler's state
-      # stays the promise that captures the state current at first read.
-      if (!is.null(active)) {
-        bartcoreSamplerSetActiveRows(.self, as.double(active), FALSE)
-      }
       # once, at a creation: a copy is not one; verbose asks for the detail
       if (.self$control@verbose && !isTRUE(forestPrintState[["held"]])) {
         writeLines(samplerForestLines(.self, full = TRUE))

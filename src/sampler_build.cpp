@@ -661,7 +661,8 @@ void SamplerBuild::fillOptions() {
   options_.missingSeen = extension_.recreation.missingSeen;
   options_.suppliedCutGrid = extension_.recreation.cutGrid;
   options_.suppliedStandardization = extension_.recreation.standardization;
-  if (!hasSeveralForests()) options_.activeRows = extension_.activeRows;
+  refuseNonBinaryMask(extension_.activeRows, numObservations_);
+  options_.activeRows = extension_.activeRows;
   options_.tooFewUnitsIn = extension_.tooFewUnitsIn != 0;
 }
 
@@ -734,7 +735,6 @@ void SamplerBuild::fillForests() {
   amplitude_.family = family_;
   amplitude_.anchor = stated(recreation.forestAnchor);
   amplitude_.unit = stated(recreation.forestUnit);
-  amplitude_.activeRows = extension_.activeRows;
   amplitude_.forests.resize(extension_.numForests);
   bases_.resize(extension_.numForests);
   for (size_t f = 0; f < extension_.numForests; ++f) {

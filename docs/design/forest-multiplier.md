@@ -103,8 +103,8 @@ finite number for the forest's one column. On every path:
 | a record cleared by hand | the next creation takes the column then in force |
 
 The mask a latent family's 0/1 weights resolve to is handed to the creation
-([`dbartsSampler$initialize`](../../R/dbarts.R)), which installs it as it did before and reads the rows
-of a column's scale from it; a mask installed after creation moves no prior.
+([`dbartsSampler$initialize`](../../R/dbarts.R)), under which the engine is made and which gives the rows
+of a column's scale; a mask installed after creation moves no prior.
 
 ## 3. The row bound
 

@@ -170,11 +170,11 @@ as 1. Three places read the mask.
   folds).
 - The engine: the response model is constructed under the mask (the `active` argument of
   [`GaussianResponse`](../../src/bartcore/model.hpp), `TResponse`, `AFTResponse` and `NBResponse`, from
-  `SamplerOptions::activeRows` or `AmplitudeSpec::activeRows`), so the range, sigma's start and prior, and the count
+  `SamplerOptions::activeRows`), so the range, sigma's start and prior, and the count
   center come of the expressions weight 0 goes through. What is read from the response model after it follows: the
   anchor and unit of several forests and, by `scaleRows()`, a numeric basis's scale. A linear or gp leaf reads the same
-  mask in `Sampler::initializeChains`. The caller then installs the mask, which re-derives nothing. `setData` goes the
-  same way: a call that derives the range or the center hands the new data's mask to the response model with them
+  mask in `Sampler::initializeOneForestChains`. The end of every constructor, `Sampler::initializeChains`, then
+  installs the mask in each chain, which re-derives nothing. `setData` goes the same way: a call that derives the range or the center hands the new data's mask to the response model with them
   ([`ResponseModel::setData`](../../src/bartcore/model.hpp)), whose one read is the constructor's, and the caller
   installs the mask after. One that keeps the range reads no row and is handed no mask. The response model
   rescales sigma to the derived range once, so a call can differ from one that derives a second time at the mask's

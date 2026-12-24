@@ -781,11 +781,11 @@ void testLogisticBasisScale() {
                      const double* basis, bool frequency) {
     AmplitudeSpec spec;
     spec.family = ResponseFamily::logistic;
-    spec.activeRows = active;
     spec.forests.resize(2);
     spec.forests[1].kind = ForestKind::numeric;
     spec.forests[1].basis = basis;
     SamplerOptions options;
+    options.activeRows = active;
     if (frequency) options = frequencyOptions(options);
     ext_rng* rng = seededRng(7701u);
     ConstantLeafSampler sampler(x, y, rows, f.p, w, nullptr, 1.0, sigmaDf,

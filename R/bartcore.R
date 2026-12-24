@@ -2893,7 +2893,7 @@ warnRowsFallBack <- function(
   invisible(NULL)
 }
 
-## The mask's install for $setActiveRows, creation and setData, on a mask the
+## The mask's install for $setActiveRows and setData, on a mask the
 ## caller has checked: the engine takes it, then the data's '(active)' column,
 ## normalized as the engine normalizes (an all-ones vector installs nothing, so
 ## it is held as no column and not as a vector to re-apply), then the record
