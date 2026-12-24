@@ -1291,8 +1291,8 @@ public:
   /// adoptCapacity, when not keepStoreCapacity, resizes the store to that
   /// many samples before the kept draws go in, only once the state is
   /// accepted: a refused or declined state leaves the store and its draws as
-  /// they were. An allocation failure in the resize throws with nothing
-  /// changed.
+  /// they were, and so does an allocation failure, wherever in the install it
+  /// comes. One before the first chain is touched changes nothing else either.
   ///
   /// altered, when non-null, reports whether a state was installed other
   /// than as stored: true exactly when a live tree was repaired as above or
@@ -1463,22 +1463,25 @@ public:
       if (notClean != nullptr) *notClean = allValid;
       return false;
     }
-    if (resize) {
-      resizeSavedTrees(adoptCapacity);
-      options_.keepTrees = adoptCapacity > 0;
-      options_.numSamplesToStore = adoptCapacity;
-    }
-
     // a store of the state's own size continues its ring; any other takes
-    // the newest draws at its start (Chain::setState)
+    // the newest draws at its start, and one that takes none is left alone.
+    // The stores are built before a chain is touched and swapped in after the
+    // last, so a throw leaves the ones there were, every slot whole
     bool repack = stateCapacity != capacity;
-    SavedDrawSlots newest;
-    if (repack && keptDraws > 0)
-      newest = SavedDrawSlots{
-        (stateCursor + stateCapacity - keptDraws) % stateCapacity, keptDraws};
+    std::vector<typename Chain<L, ResidT>::SavedTreeStore> stores;
+    if (resize || keptDraws > 0 || (!repack && capacity > 0)) {
+      SavedDrawSlots newest;
+      if (repack && keptDraws > 0)
+        newest = SavedDrawSlots{
+          (stateCursor + stateCapacity - keptDraws) % stateCapacity, keptDraws};
+      stores.reserve(chains_.size());
+      for (size_t c = 0; c < chains_.size(); ++c)
+        stores.push_back(
+          chains_[c]->prepareSavedTrees(capacity, chainStates[c], newest));
+    }
     auto installChains = [&]() {
       for (size_t c = 0; c < chains_.size(); ++c) {
-        if (!chains_[c]->setState(chainStates[c], &installAltered, newest))
+        if (!chains_[c]->setState(chainStates[c], &installAltered))
           return false;
         if (dartFresh[c] != 0) {
           chains_[c]->startDartFresh();
@@ -1494,6 +1497,12 @@ public:
       installAltered = true;
     } else if (!installChains()) {
       return false;
+    }
+    for (size_t c = 0; c < stores.size(); ++c)
+      chains_[c]->installSavedTrees(stores[c]);
+    if (resize) {
+      options_.keepTrees = adoptCapacity > 0;
+      options_.numSamplesToStore = adoptCapacity;
     }
     currentSampleNum_ =
       capacity > 0 ? (repack ? keptDraws : state.currentSampleNum) % capacity
@@ -2108,6 +2117,7 @@ public:
                                  IncomingVector::response, y);
     updateScale = updateScale && !keep;
     SavedDrawSlots kept = savedDrawSlots();
+    for (auto& chain : chains_) chain->reserveResponse(y);
     for (auto& chain : chains_) chain->setResponse(y, updateScale, kept);
     if (updateScale) recordAnchor();
     return keep ? ResponseUpdateResult::scaleKept
@@ -2191,8 +2201,12 @@ public:
   /// statistics and sigma draw with nothing rescaled and nothing drawn. The
   /// host rejects the families that carry no weights. Each chain marks the
   /// rows whose weight differs from the sampler's copy of the weights in
-  /// force, which a host may have overwritten in place.
+  /// force, which a host may have overwritten in place. An allocation that
+  /// fails does so with no chain written.
   void setWeights(const double* weights) override {
+    if (weights != nullptr) weights_.reserve(data_.numObservations);
+    if (leavesRowOut(weights))
+      for (auto& chain : chains_) chain->reserveRowsOut();
     const double* previous = weights_.empty() ? nullptr : weights_.data();
     for (auto& chain : chains_) chain->setWeights(weights, previous);
     keepWeights(weights);
@@ -2907,9 +2921,12 @@ public:
   /// every missing one; installed must have room for a flag per observation.
   /// Returns finalize() validity, which the guard makes true by construction.
   ///
-  /// \throws LeafStandardizationError, before the scan order is drawn, where
-  /// a leaf takes the column and its new values break under the constants in
-  /// force (refuseLeafCovariateColumn).
+  /// All that can throw comes before the scan order is drawn, so a throw
+  /// leaves the sampler, its generators included, as it was.
+  ///
+  /// \throws LeafStandardizationError where a leaf takes the column and its
+  /// new values break under the constants in force
+  /// (refuseLeafCovariateColumn).
   bool updatePredictorPerObservation(const double* newColumn, size_t column,
                                      bool* installed) override {
     size_t n = data_.numObservations;
@@ -3063,9 +3080,12 @@ public:
   }
   /// Installs forest forestIndex's n x numColumns ROW-major amplitude basis in
   /// every chain; false, installing nothing, on a refusal. Every chain refuses
-  /// on the same conditions, so the fan-out cannot land half applied.
+  /// on the same conditions and has its room before the first is written, so
+  /// the fan-out cannot land half applied.
   bool setForestBasis(size_t forestIndex, const double* values,
                       size_t numColumns) override {
+    for (auto& chain : chains_)
+      chain->reserveForestBasis(forestIndex, numColumns);
     bool installed = true;
     for (auto& chain : chains_)
       installed = chain->setForestBasis(forestIndex, values, numColumns) &&
@@ -3183,9 +3203,14 @@ public:
   }
   /// Installs (or clears, at null) the 0/1 active-row mask in every chain,
   /// each of which copies it into its own family buffer; false, installing
-  /// nothing, on a refusal. Every chain refuses on the same value scan, so the
-  /// fan-out cannot land half applied.
+  /// nothing, on a refusal. Every chain refuses on the same value scan and
+  /// has its room before the first is written, so the fan-out cannot land
+  /// half applied.
   bool setActiveRows(const double* active) override {
+    if (leavesRowOut(active)) {
+      activeRows_.reserve(data_.numObservations);
+      for (auto& chain : chains_) chain->reserveRowsOut();
+    }
     bool installed = true;
     for (auto& chain : chains_)
       installed = chain->setActiveRows(active) && installed;
@@ -3201,6 +3226,8 @@ public:
   /// multi-chain sampler cannot be left half swapped; false, installing
   /// nothing, on a refusal. Every chain refuses on the same predicate.
   bool setCounts(const int* counts, const int* trials) override {
+    if (leavesRowOut(trials))
+      for (auto& chain : chains_) chain->reserveRowsOut();
     bool installed = true;
     for (auto& chain : chains_)
       installed = chain->setCounts(counts, trials) && installed;
@@ -3216,6 +3243,8 @@ public:
   bool setBinomialCounts(const double* successes,
                          const double* trials) override {
     if (!holdsTrials()) return false;
+    if (leavesRowOut(trials))
+      for (auto& chain : chains_) chain->reserveRowsOut();
     for (auto& chain : chains_) chain->setBinomialCounts(successes, trials);
     return true;
   }
@@ -3224,6 +3253,8 @@ public:
   /// installing nothing, on a refusal. Every chain refuses on the same
   /// predicate.
   bool setCategoryOffset(const double* offset) override {
+    if (offset != nullptr)
+      for (auto& chain : chains_) chain->reserveCategoryOffset();
     bool installed = true;
     for (auto& chain : chains_)
       installed = chain->setCategoryOffset(offset) && installed;
@@ -3794,6 +3825,14 @@ private:
     }
   }
 
+  /// Whether \p rows, one value per row, weights, trials or a mask, null for
+  /// none, holds a 0.
+  template <typename T>
+  bool leavesRowOut(const T* rows) const {
+    size_t n = data_.numObservations;
+    return rows != nullptr && std::find(rows, rows + n, T{0}) != rows + n;
+  }
+
   /// The sampler's copy of the weights every chain holds, empty for none.
   void keepWeights(const double* weights) {
     copyOrClear(weights_, weights, data_.numObservations);
@@ -3876,92 +3915,97 @@ private:
     options_.missingSeen = nullptr;  // borrowed
   }
 
-  /// The first-sight draw across the chains, each from its own generator
-  /// (Chain::drawMissingDirections): for the columns whose flag is up now and
-  /// was down in \p flagsBefore, the store's flags from before the change
-  /// that has just been applied. A change that raised none draws nothing and
-  /// touches nothing. \p records, when non-null, receives one record per
-  /// chain for takeBackMissingDirections, and is left empty where nothing was
-  /// drawn.
-  void drawFirstSightDirections(
-      const std::vector<std::uint8_t>& flagsBefore,
-      std::vector<MissingDirectionDraw>* records = nullptr) {
-    // flags only rise, so the two differ exactly where one rose
-    if (data_.hasMissing == flagsBefore) return;
-    std::vector<std::uint8_t> raised(data_.numPredictors);
-    for (size_t j = 0; j < data_.numPredictors; ++j)
-      raised[j] = data_.hasMissing[j] != flagsBefore[j] ? 1 : 0;
-    SavedDrawSlots kept = savedDrawSlots();
-    if (records != nullptr) records->resize(chains_.size());
+  /// A first-sight draw across the chains, each from its own generator
+  /// (Chain::drawMissingDirections), on the columns \p raised marks (a byte
+  /// per predictor), that can be taken back. reserveFirstSight makes all the
+  /// room the rest needs, so that nothing after it allocates.
+  struct FirstSightDraw {
+    std::vector<std::uint8_t> raised;
+    std::vector<std::uint32_t> blocked;         // the draw's scratch
+    std::vector<MissingDirectionDraw> records;  // one per chain
+  };
+  /// Room for a draw on \p raised, whose columns' flags may still be down.
+  /// A throw leaves the sampler as it was.
+  void reserveFirstSight(FirstSightDraw& draw,
+                         std::vector<std::uint8_t>&& raised) {
+    draw.raised = std::move(raised);
+    draw.blocked.assign(data_.numPredictors, 0);
+    draw.records.resize(chains_.size());
     for (size_t c = 0; c < chains_.size(); ++c)
-      chains_[c]->drawMissingDirections(
-        raised.data(), kept, records != nullptr ? &(*records)[c] : nullptr);
+      chains_[c]->reserveMissingDirections(draw.raised.data(),
+                                           savedDrawSlots(), draw.records[c]);
+  }
+  void drawFirstSight(FirstSightDraw& draw) noexcept {
+    for (size_t c = 0; c < draw.records.size(); ++c)
+      chains_[c]->drawMissingDirections(draw.raised.data(), savedDrawSlots(),
+                                        draw.blocked.data(), &draw.records[c]);
+  }
+  /// Takes the draw back, every direction, live and saved, and every chain's
+  /// generator as they were, or puts it on again. One not drawn yet changes
+  /// nothing.
+  void swapFirstSight(FirstSightDraw& draw) noexcept {
+    for (size_t c = 0; c < draw.records.size(); ++c)
+      chains_[c]->swapMissingDirections(draw.records[c]);
+  }
+  /// Gives back the pool words of a draw that has been taken back and will
+  /// not be put on again; the draw is spent.
+  void releaseFirstSight(FirstSightDraw& draw) noexcept {
+    for (size_t c = 0; c < draw.records.size(); ++c)
+      chains_[c]->releaseMissingDirections(draw.records[c]);
+    draw.records.clear();
   }
 
-  /// Undoes drawFirstSightDirections for a change that is refused: every
-  /// direction, live and saved, and every chain's generator as they were.
-  void takeBackMissingDirections(std::vector<MissingDirectionDraw>& records) {
-    for (size_t c = 0; c < records.size(); ++c) {
-      chains_[c]->swapMissingDirections(records[c]);
-      chains_[c]->releaseMissingDirections(records[c]);
-    }
-    records.clear();
+  /// The columns whose flag is up now and was down in \p flagsBefore, the
+  /// store's flags from before a change, a byte per predictor; empty where no
+  /// flag rose.
+  std::vector<std::uint8_t> flagsRaisedSince(
+      const std::vector<std::uint8_t>& flagsBefore) const {
+    std::vector<std::uint8_t> raised;
+    // flags only rise, so the two differ exactly where one rose
+    if (data_.hasMissing == flagsBefore) return raised;
+    raised.resize(data_.numPredictors);
+    for (size_t j = 0; j < data_.numPredictors; ++j)
+      raised[j] = data_.hasMissing[j] != flagsBefore[j] ? 1 : 0;
+    return raised;
+  }
+
+  using Revalidation = typename Chain<L, ResidT>::ForestRevalidation;
+
+  /// Chain::prepareRevalidation over every chain, before a change to
+  /// \p columns (null for a whole-matrix swap), which prunes the trees of
+  /// forests past the first that cannot be affected. A throw leaves the
+  /// sampler as it was.
+  std::vector<Revalidation> prepareRevalidation(const size_t* columns,
+                                                size_t numColumns) {
+    std::vector<Revalidation> state(chains_.size());
+    for (size_t c = 0; c < chains_.size(); ++c)
+      chains_[c]->prepareRevalidation(state[c], columns, numColumns);
+    return state;
   }
 
   /// Two-phase transaction over every chain: validate all trees of all
   /// forests of all chains first - every leaf occupied and every monotone
   /// tree's leaf values in order - then rebuild fits only if everything holds,
   /// so a failure in a late chain never leaves an early chain's fits
-  /// overwritten. columns names the touched columns (null for a whole-matrix
-  /// swap), which prunes the trees of forests past the first that cannot be
-  /// affected; the survivor lists travel from phase one to phase two inside
-  /// the handoff, so both phases quantify over the same set.
+  /// overwritten. Both phases quantify over the trees \p state was prepared
+  /// for.
   ///
   /// movedCutPoints, when non-null, holds the old grid of each column whose
   /// splits move onto the grid now held (splitsToMove); phase one moves them
-  /// and fails where a split's interval is empty. A failure puts every moved
-  /// position back before it returns, so the caller's restore of the store
-  /// and a repartition leave the trees as they were.
-  ///
-  /// An exception in phase one puts every moved position back too and calls
-  /// \p onValidateThrow, which settles the trees as the caller leaves the
-  /// store, before it goes on; one in phase two, after which the store
-  /// stays, leaves every chain re-routed in place with its fits rewritten
-  /// (Chain::settleEveryTreeInPlace).
-  template <typename OnValidateThrow>
+  /// and fails where a split's interval is empty. After a failure, or a throw,
+  /// which only phase one can raise, undoSplitMoves over \p state, the
+  /// caller's restore of the store and a repartition leave the trees as they
+  /// were.
   bool revalidateAllChains(
-      const size_t* columns, size_t numColumns,
-      const std::vector<std::vector<double>>* movedCutPoints,
-      SplitPlacement placement, OnValidateThrow&& onValidateThrow) {
+      std::vector<Revalidation>& state,
+      const std::vector<std::vector<double>>* movedCutPoints = nullptr,
+      SplitPlacement placement = SplitPlacement::byPosition) {
     size_t numChains = chains_.size();
-    std::vector<typename Chain<L, ResidT>::ForestRevalidation> state;
-
-    bool allValid = true;
-    try {
-      state.resize(numChains);
-      for (size_t c = 0; c < numChains && allValid; ++c)
-        allValid = chains_[c]->revalidateTrees(state[c], columns, numColumns,
-                                               movedCutPoints, placement);
-    } catch (...) {
-      for (size_t c = 0; c < state.size(); ++c)
-        Chain<L, ResidT>::undoSplitMoves(state[c]);
-      onValidateThrow();
-      throw;
-    }
-    if (!allValid) {
-      for (size_t c = 0; c < numChains; ++c)
-        Chain<L, ResidT>::undoSplitMoves(state[c]);
-      return false;
-    }
-
-    try {
-      for (size_t c = 0; c < numChains; ++c)
-        chains_[c]->rebuildFitsFromParameters(state[c]);
-    } catch (...) {
-      for (size_t c = 0; c < numChains; ++c)
-        chains_[c]->settleEveryTreeInPlace(false);
-      throw;
-    }
+    for (size_t c = 0; c < numChains; ++c)
+      if (!chains_[c]->revalidateTrees(state[c], movedCutPoints, placement))
+        return false;
+    for (size_t c = 0; c < numChains; ++c)
+      chains_[c]->rebuildFitsFromParameters(state[c]);
     return true;
   }
 
@@ -4133,10 +4177,14 @@ private:
   /// missing flags, and cut grids it moves.
   ///
   /// A column the change first gives a missing value draws the direction of
-  /// every rule already on it, live and saved (drawFirstSightDirections),
+  /// every rule already on it, live and saved (Chain::drawMissingDirections),
   /// before the trees are refreshed or revalidated, so a collapse merges, and
   /// occupancy and the monotone order are judged, under the directions the
   /// rows are routed by. A rollback takes the draw back with the rest.
+  ///
+  /// Not forced, the transaction is whole whatever is thrown. The leaf values
+  /// are recovered before anything moves; a throw up to the last tree judged
+  /// rolls back, which allocates nothing; and nothing after that throws.
   ///
   /// A refreshed grid is derived from the new values alone, so it may differ
   /// from the one it replaces in its points and in their count. Where it
@@ -4197,49 +4245,65 @@ private:
     if (forceUpdate) {
       // the change goes in place with nothing kept to put back, so a throw
       // before the refresh sends every tree back to a single leaf, which
-      // holds whatever rows the store then has
+      // holds whatever rows the store then has. The test rows follow the
+      // grids before a chain is refreshed, so a throw leaves none on an old
+      // one
       const std::vector<std::vector<double>>* moved = nullptr;
       try {
         strategy.applyForced(updateCutPoints);
-        drawFirstSightDirections(flagsBefore);
+        std::vector<std::uint8_t> raised = flagsRaisedSince(flagsBefore);
+        if (!raised.empty())
+          for (auto& chain : chains_)
+            chain->drawMissingDirections(raised.data(), savedDrawSlots());
         moved = updateCutPoints ? splitsToMove(oldCutPoints, placement) : nullptr;
       } catch (...) {
+        requantizeTestColumns(strategy, updateCutPoints);
         for (auto& chain : chains_) chain->resetEveryTree();
         throw;
       }
+      requantizeTestColumns(strategy, updateCutPoints);
       refreshEveryChain([&](Chain<L, ResidT>& chain) {
         chain.forceRefreshTrees(moved, placement);
       });
-      requantizeTestColumns(strategy, updateCutPoints);
       return PredictorUpdateResult::accepted;
     }
 
+    std::vector<Revalidation> revalidation =
+      prepareRevalidation(strategy.columns, strategy.numColumns());
     std::vector<double> oldGatheredRaw = data_.gatheredRawValues;
     ColumnStore::OwnedDenseRollback oldOwnedDense;
     data_.snapshotOwnedDenseColumns(strategy.columns, strategy.numColumns(),
                                     oldOwnedDense);
-    std::vector<MissingDirectionDraw> firstSight;
-    // a refusal, and a throw before the fits are rebuilt, put the store back
-    // as far as the snapshot took it and re-route the trees over it, leaving
-    // them as they were
-    auto rollBack = [&]() {
-      takeBackMissingDirections(firstSight);
+    FirstSightDraw firstSight;
+    // a refusal and a throw put the store back as far as the snapshot took it
+    // and re-route the trees over it, leaving them as they were
+    auto rollBack = [&]() noexcept {
+      for (Revalidation& state : revalidation)
+        Chain<L, ResidT>::undoSplitMoves(state);
+      swapFirstSight(firstSight);
+      releaseFirstSight(firstSight);
       data_.gatheredRawValues = std::move(oldGatheredRaw);
       data_.restoreOwnedDenseColumns(oldOwnedDense);
       strategy.restore(updateCutPoints);
       for (auto& chain : chains_) chain->repartitionTrees();
     };
-    const std::vector<std::vector<double>>* moved = nullptr;
+    bool allValid;
     try {
       strategy.snapshotApply(updateCutPoints);
-      drawFirstSightDirections(flagsBefore, &firstSight);
-      moved = updateCutPoints ? splitsToMove(oldCutPoints, placement) : nullptr;
+      std::vector<std::uint8_t> raised = flagsRaisedSince(flagsBefore);
+      if (!raised.empty()) {
+        reserveFirstSight(firstSight, std::move(raised));
+        drawFirstSight(firstSight);
+      }
+      allValid = revalidateAllChains(
+        revalidation,
+        updateCutPoints ? splitsToMove(oldCutPoints, placement) : nullptr,
+        placement);
     } catch (...) {
       rollBack();
       throw;
     }
-    if (!revalidateAllChains(strategy.columns, strategy.numColumns(), moved,
-                             placement, rollBack)) {
+    if (!allValid) {
       rollBack();
       return PredictorUpdateResult::rolledBack;
     }
@@ -4255,10 +4319,12 @@ private:
     for (auto& chain : chains_) chain->resizeTestStorage();
   }
 
-  /// Re-quantize the transaction's columns into the test block after a
-  /// cut-refreshing accept, matching the train-side requantize.
+  /// Re-quantize the transaction's columns into the test block on the grids
+  /// the store now holds, matching the train-side requantize. In place: it
+  /// allocates nothing.
   template <typename Strategy>
-  void requantizeTestColumns(Strategy& strategy, bool updateCutPoints) {
+  void requantizeTestColumns(Strategy& strategy,
+                             bool updateCutPoints) noexcept {
     if (updateCutPoints && data_.numTestObservations > 0)
       for (size_t k = 0; k < strategy.numColumns(); ++k)
         data_.quantizeTestColumn(strategy.columns ? strategy.columns[k] : k);
@@ -4268,6 +4334,11 @@ private:
   /// every forest - and of the variance forest - of every chain that splits on
   /// the session's column, by routing codes through the split structure, so
   /// staging a move is a descent and a count check per cached tree.
+  ///
+  /// The constructor makes every allocation of the update, the draw a first
+  /// missing value brings, the order checks and the closing rebuild
+  /// included, and writes nothing the sampler can be told by, so once a
+  /// session stands the update goes through.
   class UpdateSessionImpl final : public PredictorUpdateSession {
   public:
     UpdateSessionImpl(Sampler& sampler, const double* newColumn, size_t column)
@@ -4275,8 +4346,11 @@ private:
       size_t n = sampler_.data_.numObservations;
 
       newCodes_.resize(n);
-      for (size_t i = 0; i < n; ++i)
+      bool anyMissing = false;
+      for (size_t i = 0; i < n; ++i) {
         newCodes_[i] = sampler_.data_.codeFor(column_, newColumn_[i]);
+        anyMissing |= isNA(newColumn_[i]);
+      }
 
       // The cached set spans every forest and the variance forest, and is
       // pruned to the trees the column can move, so it is sparse: an explicit
@@ -4311,11 +4385,20 @@ private:
           ++leafCounts_[t][static_cast<size_t>(leaf)];
         }
       }
+
+      revalidation_ = sampler_.prepareRevalidation(&column_, 1);
+      for (size_t c = 0; c < sampler_.chains_.size(); ++c)
+        sampler_.chains_[c]->reserveOrderChecks(revalidation_[c]);
+      if (anyMissing && !sampler_.data_.hasMissing[column_]) {
+        std::vector<std::uint8_t> raised(sampler_.data_.numPredictors, 0);
+        raised[column_] = 1;
+        sampler_.reserveFirstSight(firstSightDraw_, std::move(raised));
+      }
     }
 
     ~UpdateSessionImpl() override { settleFirstSight(); }
 
-    bool observationWouldRemainValid(size_t i) override {
+    bool observationWouldRemainValid(size_t i) noexcept override {
       size_t n = sampler_.data_.numObservations;
       takeBackUncommitted();
       // the column's first missing value, by the test setCell marks the
@@ -4349,19 +4432,13 @@ private:
           pendingNewLeaf_[t] = newLeaf;
         }
       }
-      if (firstMissing) {
-        if (valid) firstSight_ = FirstSight::uncommitted;
-        else takeBackFirstSight();
-      }
+      if (firstMissing && !valid) takeBackFirstSight();
       return valid;
     }
 
-    void commitObservation(size_t i) override {
+    void commitObservation(size_t i) noexcept override {
       // a first missing value's draw stands with its row
-      if (firstSight_ == FirstSight::uncommitted) {
-        firstSight_ = FirstSight::none;
-        firstSightDraws_.clear();
-      }
+      if (firstSight_ == FirstSight::on) firstSight_ = FirstSight::kept;
       // the session's one cell-write: setCell re-quantizes newColumn_[i] to the
       // code the valid-move check descended on (cuts fixed) and marks hasMissing
       sampler_.data_.setCell(i, column_, newColumn_[i]);
@@ -4383,14 +4460,9 @@ private:
     /// monotone order the revalidation also judges can move only with the
     /// column's has-missing flag, which the guard lets rise only where the
     /// order holds under the directions drawn with it.
-    bool finalize() override {
+    bool finalize() noexcept override {
       settleFirstSight();
-      // the cells are committed and stay, so a throw in the re-route settles
-      // every tree against them
-      return sampler_.revalidateAllChains(
-        &column_, 1, nullptr, SplitPlacement::byPosition, [&]() {
-          for (auto& chain : sampler_.chains_) chain->settleEveryTreeInPlace(true);
-        });
+      return sampler_.revalidateAllChains(revalidation_);
     }
 
   private:
@@ -4412,7 +4484,8 @@ private:
         if (orderWithMissing_ == OrderWithMissing::unknown) {
           bool holds = true;
           for (size_t c = 0; c < sampler_.chains_.size() && holds; ++c)
-            holds = sampler_.chains_[c]->monotoneLeavesInOrder();
+            holds = sampler_.chains_[c]->monotoneLeavesInOrder(
+              revalidation_[c].orderScratch);
           orderWithMissing_ =
             holds ? OrderWithMissing::holds : OrderWithMissing::breaks;
         }
@@ -4427,46 +4500,36 @@ private:
     /// restored after that, so every row that asks is judged under the
     /// directions the first one drew and the generators end where one draw
     /// leaves them.
-    void putOnFirstSight() {
+    void putOnFirstSight() noexcept {
       sampler_.data_.hasMissing[column_] = 1;
-      size_t numChains = sampler_.chains_.size();
-      if (firstSightDraws_.empty()) {
-        std::vector<std::uint8_t> raised(sampler_.data_.numPredictors, 0);
-        raised[column_] = 1;
-        SavedDrawSlots kept = sampler_.savedDrawSlots();
-        firstSightDraws_.resize(numChains);
-        for (size_t c = 0; c < numChains; ++c)
-          sampler_.chains_[c]->drawMissingDirections(raised.data(), kept,
-                                                     &firstSightDraws_[c]);
-      } else {
-        for (size_t c = 0; c < numChains; ++c)
-          sampler_.chains_[c]->swapMissingDirections(firstSightDraws_[c]);
-      }
+      if (firstSight_ == FirstSight::undrawn)
+        sampler_.drawFirstSight(firstSightDraw_);
+      else
+        sampler_.swapFirstSight(firstSightDraw_);
+      firstSight_ = FirstSight::on;
     }
 
     /// Lowers the flag and takes the directions and the generators back to
     /// where they were, keeping the draw for the next row that needs it.
-    void takeBackFirstSight() {
-      for (size_t c = 0; c < firstSightDraws_.size(); ++c)
-        sampler_.chains_[c]->swapMissingDirections(firstSightDraws_[c]);
+    void takeBackFirstSight() noexcept {
+      sampler_.swapFirstSight(firstSightDraw_);
       sampler_.data_.hasMissing[column_] = 0;
-      firstSight_ = FirstSight::none;
+      firstSight_ = FirstSight::off;
     }
 
     /// A row found valid whose commit never came - another session of a
     /// joint update declined it - leaves its draw on; it comes off before
     /// anything else is judged.
-    void takeBackUncommitted() {
-      if (firstSight_ == FirstSight::uncommitted) takeBackFirstSight();
+    void takeBackUncommitted() noexcept {
+      if (firstSight_ == FirstSight::on) takeBackFirstSight();
     }
 
     /// Ends the session's hold on a draw no row kept: the directions are
-    /// already back, and the pool words the draw took go with it.
-    void settleFirstSight() {
+    /// back, and the pool words the draw took go with it.
+    void settleFirstSight() noexcept {
       takeBackUncommitted();
-      for (size_t c = 0; c < firstSightDraws_.size(); ++c)
-        sampler_.chains_[c]->releaseMissingDirections(firstSightDraws_[c]);
-      firstSightDraws_.clear();
+      if (firstSight_ == FirstSight::off)
+        sampler_.releaseFirstSight(firstSightDraw_);
     }
 
     const Tree& treeAt(size_t t) const {
@@ -4488,13 +4551,16 @@ private:
     std::vector<int32_t> pendingOldLeaf_;
     enum class OrderWithMissing { unknown, holds, breaks };
     OrderWithMissing orderWithMissing_ = OrderWithMissing::unknown;
-    // the column's first-sight draw, one record per chain: empty until a
-    // first missing row draws it and again once a row commits it, and
-    // otherwise held, on or off, for the session's later missing rows
-    std::vector<MissingDirectionDraw> firstSightDraws_;
-    // uncommitted: the draw is on for a row found valid and not yet committed
-    enum class FirstSight { none, uncommitted };
-    FirstSight firstSight_ = FirstSight::none;
+    // the closing rebuild's trees, their leaf values and its room
+    std::vector<Revalidation> revalidation_;
+    // the column's first-sight draw, given its room where a missing value of
+    // the new column would be the first
+    FirstSightDraw firstSightDraw_;
+    // whether it has been drawn, and then whether it is on for the row being
+    // judged, off again and held for the session's later missing rows, or
+    // kept by the row that was committed with it
+    enum class FirstSight { undrawn, on, off, kept };
+    FirstSight firstSight_ = FirstSight::undrawn;
   };
 
   SamplerOptions options_;

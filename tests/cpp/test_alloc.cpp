@@ -1,6 +1,7 @@
 // Allocation failures inside a sweep. The global allocation functions are
 // replaced for the whole binary: unarmed they count, armed they fail the N-th
-// allocation once. bartcore is header-only, so every engine vector allocates
+// allocation, that one alone or, as when memory has run out, it and every
+// later one. bartcore is header-only, so every engine vector allocates
 // through them. Each arm builds a fresh sampler for every N - scratch
 // capacity survives setState, so a reused one would no longer make the
 // allocations it was counted making - installs one chain state, fails the
@@ -23,6 +24,8 @@ std::atomic<bool> allocationCounting{false};
 std::atomic<long> allocationCount{0};
 std::atomic<bool> allocationArmed{false};
 std::atomic<long> allocationCountdown{0};
+/// Whether the allocations after the armed one fail too.
+std::atomic<bool> allocationFailsOn{false};
 /// The blocks allocated and not yet given back.
 std::atomic<long> liveBlocks{0};
 
@@ -30,10 +33,12 @@ std::atomic<long> liveBlocks{0};
 void* allocateOrFail(std::size_t size, std::size_t alignment) {
   if (allocationCounting.load(std::memory_order_relaxed))
     allocationCount.fetch_add(1, std::memory_order_relaxed);
-  if (allocationArmed.load(std::memory_order_relaxed) &&
-      allocationCountdown.fetch_sub(1, std::memory_order_relaxed) == 1) {
-    allocationArmed.store(false, std::memory_order_relaxed);
-    return nullptr;
+  if (allocationArmed.load(std::memory_order_relaxed)) {
+    long left = allocationCountdown.fetch_sub(1, std::memory_order_relaxed);
+    bool failsOn = allocationFailsOn.load(std::memory_order_relaxed);
+    if (left == 1 && !failsOn)
+      allocationArmed.store(false, std::memory_order_relaxed);
+    if (left == 1 || (left < 1 && failsOn)) return nullptr;
   }
   if (size == 0) size = 1;
   void* p = nullptr;
@@ -113,13 +118,19 @@ long countAllocations(F&& body) {
   return allocationCount.load(std::memory_order_relaxed);
 }
 
+/// Which allocations an armed run fails: the N-th alone, or it and every
+/// later one.
+enum class Failing { one, everyLater };
+
 /// Whether \p body threw an allocation failure with its N-th allocation
 /// failed; reached says whether it made an N-th. Any other exception is a
 /// failure of the test. Where \p message is given, it takes the failure's
 /// what().
 template <typename F>
 bool failsAt(long n, F&& body, bool& otherException, bool& reached,
-             std::string* message = nullptr) {
+             std::string* message = nullptr, Failing failing = Failing::one) {
+  allocationFailsOn.store(failing == Failing::everyLater,
+                          std::memory_order_relaxed);
   allocationCountdown.store(n, std::memory_order_relaxed);
   allocationArmed.store(true, std::memory_order_relaxed);
   bool threw = false;
@@ -131,8 +142,8 @@ bool failsAt(long n, F&& body, bool& otherException, bool& reached,
   } catch (...) {
     otherException = true;
   }
-  reached = !allocationArmed.load(std::memory_order_relaxed);
   allocationArmed.store(false, std::memory_order_relaxed);
+  reached = allocationCountdown.load(std::memory_order_relaxed) <= 0;
   return threw;
 }
 
@@ -179,28 +190,34 @@ bool gridIsWhole(const ColumnStore& data) {
 /// Whether every column that splits by threshold holds the codes of one of
 /// \p sources' columns (column-major, the store's row count each, null
 /// entries skipped) quantized on the grid the store holds: a step that moves
-/// the store leaves each column moved or not, never part way. With
-/// \p rowByRow each row may be another source's, as a step leaves them that
-/// declines the rows whose move would empty a leaf.
+/// the store leaves each column moved or not, never part way.
 bool codesAreTheGrids(const ColumnStore& data,
-                      std::initializer_list<const double*> sources,
-                      bool rowByRow) {
+                      std::initializer_list<const double*> sources) {
   std::size_t n = data.numObservations;
-  auto holds = [&](std::size_t j, std::size_t begin, std::size_t end) {
+  auto holds = [&](std::size_t j) {
     for (const double* source : sources) {
       if (source == nullptr) continue;
       bool all = true;
-      for (std::size_t i = begin; i < end && all; ++i)
+      for (std::size_t i = 0; i < n && all; ++i)
         all = data.codeAt(j, i) == data.codeFor(j, source[j * n + i]);
       if (all) return true;
     }
     return false;
   };
+  for (std::size_t j = 0; j < data.numPredictors; ++j)
+    if (data.splitsByThreshold(j) && !holds(j)) return false;
+  return true;
+}
+
+/// Whether every test column whose values the store keeps holds their codes
+/// on the grid the store holds.
+bool testCodesAreTheGrids(const ColumnStore& data) {
+  if (data.numTestObservations == 0) return true;
   for (std::size_t j = 0; j < data.numPredictors; ++j) {
-    if (!data.splitsByThreshold(j)) continue;
-    std::size_t step = rowByRow ? 1 : n;
-    for (std::size_t i = 0; i < n; i += step)
-      if (!holds(j, i, i + step)) return false;
+    const double* values = data.test.sources[j].residentRaw;
+    for (std::size_t i = 0; values != nullptr && i < data.numTestObservations;
+         ++i)
+      if (data.test.codeAt(j, i) != data.codeFor(j, values[i])) return false;
   }
   return true;
 }
@@ -287,9 +304,8 @@ bool fitsAreTheTreesRouted(S& sampler, Make&& make) {
 /// sampler holds, or, for a step that moves the store, in the failed
 /// chain's own store alone, a state read from it then installed on a new
 /// sampler over the predictors it was built on, since its grid may be
-/// another. ownStoreRowByRow is ownStore for a step that may move some rows
-/// of a column and not others.
-enum class RowsIn { newSampler, ownStore, ownStoreRowByRow };
+/// another.
+enum class RowsIn { newSampler, ownStore };
 
 /// For every allocation \p step makes from \p start on a sampler \p make
 /// builds, a run of it with that allocation failed. Each run is on a new
@@ -323,10 +339,10 @@ HarnessTally failEachAllocation(Make&& make, const SamplerStateData& start,
     return rowsIn != RowsIn::newSampler || fitsAreTheTreesRouted(sampler, make);
   };
   auto described = [&](auto& sampler) {
-    if (!gridIsWhole(sampler.data())) return false;
+    if (!gridIsWhole(sampler.data()) || !testCodesAreTheGrids(sampler.data()))
+      return false;
     if (predictors != nullptr &&
-        !codesAreTheGrids(sampler.data(), {predictors, moved},
-                          rowsIn == RowsIn::ownStoreRowByRow))
+        !codesAreTheGrids(sampler.data(), {predictors, moved}))
       return false;
     for (std::size_t c = 0; c < sampler.numChains(); ++c)
       if (!TestPeer::leafTablesCoverTrees(sampler.chain(c)) ||
@@ -379,59 +395,130 @@ HarnessTally failEachAllocation(Make&& make, const SamplerStateData& start,
   return tally;
 }
 
-/// Whether \p sampler is bit for bit \p twin: the whole state getState reads
-/// (statesIdentical), and again after one sweep of each, so the next draws
-/// are the twin's too.
-template <typename S>
-bool isTheTwin(S& sampler, S& twin) {
-  SamplerStateData mine, theirs;
-  sampler.getState(mine);
-  twin.getState(theirs);
-  if (!statesIdentical(mine, theirs)) return false;
-  Results none;
-  sampler.run(0, 1, none);
-  twin.run(0, 1, none);
-  sampler.getState(mine);
-  twin.getState(theirs);
-  return statesIdentical(mine, theirs);
+/// What the store holds and a state leaves out: the columns that can hold a
+/// missing value, every training and test row's codes and the values a leaf
+/// reads.
+std::vector<double> storeValues(const ColumnStore& data) {
+  std::vector<double> values(data.hasMissing.begin(), data.hasMissing.end());
+  for (std::size_t j = 0; j < data.numPredictors; ++j) {
+    for (std::size_t i = 0; i < data.numObservations; ++i)
+      values.push_back(static_cast<double>(data.codeAt(j, i)));
+    for (std::size_t i = 0; i < data.numTestObservations; ++i)
+      values.push_back(static_cast<double>(data.test.codeAt(j, i)));
+  }
+  for (double value : data.gatheredRawValues)
+    values.push_back(isNA(value) ? -HUGE_VAL : value);
+  return values;
 }
 
-/// A warm start leaves the sampler as it was whenever it fails: the sampler
+/// A sampler written down: its store, the whole state getState reads, and
+/// that state again one sweep on, so its next draws too.
+struct Twin {
+  std::vector<double> store;
+  SamplerStateData state, next;
+  template <typename S>
+  explicit Twin(S& sampler) : store(storeValues(sampler.data())) {
+    sampler.getState(state);
+    Results none;
+    sampler.run(0, 1, none);
+    sampler.getState(next);
+  }
+};
+
+/// How much of a twin a failed step must leave. A repartition that is put
+/// back orders the rows within a leaf otherwise, so the next draws then sum
+/// them in another order and agree only to rounding.
+enum class Alike { stateAndNextDraws, state };
+
+/// Whether \p sampler is bit for bit \p twin.
+template <typename S>
+bool isTheTwin(S& sampler, const Twin& twin,
+               Alike alike = Alike::stateAndNextDraws) {
+  Twin mine(sampler);
+  return mine.store == twin.store && statesIdentical(mine.state, twin.state) &&
+         (alike == Alike::state || statesIdentical(mine.next, twin.next));
+}
+
+/// A step that leaves the sampler as it was whenever it fails: the sampler
 /// \p make builds and given \p start, failed at each of \p step's
 /// allocations in turn, is its twin (isTheTwin), one given \p start the same
-/// way and never the step. The twin is built as the failed one was, since
-/// the warm start's restore installs each chain's state from its flattened
-/// trees, as setState does.
+/// way and never the step. The twin is built as the failed one was, since a
+/// restore installs each chain's state from its flattened trees, as setState
+/// does.
 template <typename Make, typename Step>
 void checkFailuresLeaveTheTwin(Make&& make, const SamplerStateData& start,
-                               Step&& step, const std::string& name) {
-  long allocations = 0;
-  {
+                               Step&& step, const std::string& name,
+                               Failing failing = Failing::one,
+                               Alike alike = Alike::stateAndNextDraws) {
+  auto started = [&]() {
     auto sampler = make();
     sampler->setState(start, nullptr);
-    allocations = countAllocations([&]() { step(*sampler); });
-  }
+    return sampler;
+  };
+  const Twin twin(*started());
+  auto counted = started();
+  long allocations = countAllocations([&]() { step(*counted); });
   long failed = 0, twins = 0;
   bool otherException = false;
   for (long n = 1; n <= allocations; ++n) {
-    auto sampler = make();
-    sampler->setState(start, nullptr);
-    auto twin = make();
-    twin->setState(start, nullptr);
+    auto sampler = started();
     bool reached = false;
-    if (!failsAt(n, [&]() { step(*sampler); }, otherException, reached))
+    if (!failsAt(n, [&]() { step(*sampler); }, otherException, reached,
+                 nullptr, failing))
       continue;
     ++failed;
-    if (isTheTwin(*sampler, *twin)) ++twins;
+    if (isTheTwin(*sampler, twin, alike)) ++twins;
   }
   check(failed > 0 && !otherException,
         (name + ": allocation failures reach the caller").c_str());
   check(twins == failed,
         (name + ": after each failure the sampler is bit for bit one never "
-                "given the call, and its next sweep draws the same")
+                "given the call" +
+         (alike == Alike::state ? "" : ", and its next sweep draws the same"))
           .c_str());
   printf("ok: %s, the sampler as it was (%ld failures)\n", name.c_str(),
          failed);
+}
+
+/// A step that may stop part way: after each failure, here with every later
+/// allocation failed too, the sampler still reads a state a new one takes,
+/// as a copy does, and the step made again on it leaves what one that never
+/// failed leaves.
+template <typename Make, typename Step>
+void checkStepMadeAgainCompletes(Make&& make, const SamplerStateData& start,
+                                 Step&& step, const std::string& name) {
+  auto started = [&]() {
+    auto sampler = make();
+    sampler->setState(start, nullptr);
+    return sampler;
+  };
+  auto done = started();
+  long allocations = countAllocations([&]() { step(*done); });
+  const Twin twin(*done);
+  long failed = 0, copied = 0, completed = 0;
+  bool otherException = false;
+  for (long n = 1; n <= allocations; ++n) {
+    auto sampler = started();
+    bool reached = false;
+    if (!failsAt(n, [&]() { step(*sampler); }, otherException, reached,
+                 nullptr, Failing::everyLater))
+      continue;
+    ++failed;
+    SamplerStateData left;
+    sampler->getState(left);
+    if (make()->setState(left, nullptr)) ++copied;
+    step(*sampler);
+    if (isTheTwin(*sampler, twin, Alike::state)) ++completed;
+  }
+  check(failed > 0 && !otherException,
+        (name + ": allocation failures reach the caller").c_str());
+  check(copied == failed,
+        (name + ": after each failure a new sampler takes the state it reads")
+          .c_str());
+  check(completed == failed,
+        (name + ": made again after each failure, the call completes")
+          .c_str());
+  printf("ok: %s, made again (%ld failures)\n", name.c_str(), failed);
 }
 
 /// The warm start's restore after a rebuild that fails once checks have
@@ -445,18 +532,19 @@ void checkInstallFaultsLeaveTheTwin(Make&& make, const SamplerStateData& start,
                                     Install&& install,
                                     const std::string& name) {
   long fired = 0, refused = 0, twins = 0;
+  auto untouched = make();
+  untouched->setState(start, nullptr);
+  const Twin twin(*untouched);
   for (long n = 1; n <= 64; ++n) {
     auto sampler = make();
     sampler->setState(start, nullptr);
-    auto twin = make();
-    twin->setState(start, nullptr);
     testInstallFault.countdown.store(n, std::memory_order_relaxed);
     WarmStartResult result = install(*sampler);
     if (testInstallFault.countdown.exchange(0, std::memory_order_relaxed) != 0)
       break;
     ++fired;
     refused += result == WarmStartResult::rebuildFailed;
-    if (isTheTwin(*sampler, *twin)) ++twins;
+    if (isTheTwin(*sampler, twin)) ++twins;
   }
   check(fired >= 2 && refused == fired,
         (name + ": a rebuild failed at each forest install refuses the warm "
@@ -481,7 +569,8 @@ void report(const HarnessTally& tally, const std::string& name) {
         (name + ": after each failure the totals are the trees'").c_str());
   check(tally.described == tally.failed,
         (name + ": after each failure the state it reads describes it, the "
-                "store's grid whole and its codes its values', its leaf tables "
+                "store's grid whole and its codes, the test rows' too, its "
+                "values', its leaf tables "
                 "covering its trees, its leaf covariates standardized, its "
                 "test storage covering the store's test rows, its "
                 "monotone leaves in order, "
@@ -877,7 +966,8 @@ void runLeafArms(const HarnessData& data, SamplerOptions options,
 /// update, and a state recorded on another grid installed with its splits
 /// moved onto this one; with more than one chain, the forced tree refresh
 /// and the data replacement too, so a throw in one chain finds another the
-/// store has moved under.
+/// store has moved under. The samplers hold test rows, whose codes follow
+/// the grids.
 void runPredictorArms(const HarnessData& data, SamplerOptions options,
                       const std::string& name, std::uint32_t seed) {
   using S = Sampler<ConstantGaussianLeaf>;
@@ -890,7 +980,10 @@ void runPredictorArms(const HarnessData& data, SamplerOptions options,
       rngs.push_back(rng);
       own.push_back(rng);
     }
-    return makeHarnessSampler<ConstantGaussianLeaf>(data, options, own.data());
+    auto sampler =
+      makeHarnessSampler<ConstantGaussianLeaf>(data, options, own.data());
+    sampler->setTestPredictors(data.x.data(), HarnessData::n);
+    return sampler;
   };
   MovedData moved(data);
   SamplerStateData grown, otherGrid;
@@ -952,7 +1045,7 @@ void runPredictorArms(const HarnessData& data, SamplerOptions options,
              (void) s.updatePredictorPerObservation(moved.column.data(), 0,
                                                     installed);
            },
-           RowsIn::ownStoreRowByRow, data.x.data(), nullptr, moved.x.data()),
+           RowsIn::ownStore, data.x.data()),
          "allocation failure in a per-row predictor update, " + name);
   report(failEachAllocation(
            make, grown,
@@ -1480,9 +1573,496 @@ void runPredictArm(const HarnessData& data, SamplerOptions options) {
   ext_rng_destroy(rng);
 }
 
+/// What a pool holds, however many sweeps it has seen: the garbage accepted
+/// moves leave behind stays under the high-water mark, four times what was
+/// live at the last compaction, in a mean forest and a variance forest
+/// alike. A rule on the factor takes 938 words, and a tree of 80 rows splits
+/// on it a few times at most.
+void runMaskPoolBoundArm() {
+  HarnessData data = pooledHarnessData();
+  const ColumnKind types[HarnessData::p] = {ColumnKind::numeric,
+                                            ColumnKind::categorical};
+  const std::uint32_t counts[HarnessData::p] = {0, 60000};
+  SamplerOptions options;
+  options.predictors.columnTypes = types;
+  options.predictors.categoryCounts = counts;
+  options.numVarianceTrees = 3;
+  options.birthOrDeathProbability = 0.5;
+  options.changeProbability = 0.5;
+  options.swapProbability = 0.0;
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(rng, 20261224u);
+  auto sampler =
+    makeHarnessSampler<ConstantGaussianLeaf>(data, options, &rng);
+  std::size_t largest[2] = {0, 0};
+  Results none;
+  for (int sweep = 0; sweep < 400; ++sweep) {
+    sampler->run(0, 1, none);
+    const auto& chain = sampler->chain(0);
+    for (std::size_t t = 0; t < chain.numTrees(); ++t)
+      largest[0] = std::max(
+        largest[0], TestPeer::forestTree(chain, 0, t).maskPool.size());
+    for (const Tree& tree : TestPeer::varianceForest(chain).trees)
+      largest[1] = std::max(largest[1], tree.maskPool.size());
+  }
+  const std::size_t wordsPerRule = 938, bound = 40 * wordsPerRule;
+  check(largest[0] > wordsPerRule && largest[0] <= bound,
+        "mask pool: a mean tree's stays bounded over many sweeps");
+  check(largest[1] > wordsPerRule && largest[1] <= bound,
+        "mask pool: a variance tree's stays bounded over many sweeps");
+  printf("ok: mask pools bounded over 400 sweeps (at most %zu and %zu words "
+         "of %zu)\n", largest[0], largest[1], bound);
+  ext_rng_destroy(rng);
+}
+
+/// Four columns: a number complete in x, a five-level factor, a factor of 70
+/// levels, whose masks are pooled, and a number missing in some rows; moved
+/// moves rows of each and is the first to miss a value in the first three.
+/// A rule on a column that first misses a value draws the side those rows
+/// take, which an update that fails has to undo or never do.
+struct MissingData {
+  static constexpr std::size_t n = 80, p = 4;
+  const ColumnKind types[p] = {ColumnKind::numeric, ColumnKind::categorical,
+                               ColumnKind::categorical, ColumnKind::numeric};
+  const std::uint32_t levels[p] = {0, 5, 70, 0};
+  std::vector<double> x, moved, refused, y, y2, half, active, counts, z;
+  MissingData()
+    : x(n * p), y(n), y2(n), half(n), active(n), counts(n), z(n) {
+    const double na = std::numeric_limits<double>::quiet_NaN();
+    auto at = [](std::size_t i, std::size_t step, std::size_t size) {
+      return static_cast<double>((i * step + i / 7) % size);
+    };
+    for (std::size_t i = 0; i < n; ++i) {
+      x[i] = at(i, 37, 40) / 40.0;
+      x[n + i] = at(i, 3, 5);
+      x[2 * n + i] = at(i, 11, 40);
+      x[3 * n + i] = i % 9 == 4 ? na : at(i, 13, 20) / 20.0;
+      y[i] = 2.0 * x[i] + 0.6 * x[n + i] + std::sin(x[2 * n + i]) +
+             (i % 9 == 4 ? 1.5 : x[3 * n + i]) +
+             0.1 * std::cos(static_cast<double>(i));
+      y2[i] = y[i] + 0.3 * std::cos(static_cast<double>(3 * i));
+      half[i] = i % 2 == 0 ? 1.0 : 0.5;
+      active[i] = i % 13 == 0 ? 0.0 : 1.0;
+      counts[i] = std::floor(std::max(0.0, y[i]));
+      z[i] = static_cast<double>(i % 2);
+    }
+    moved = x;
+    for (std::size_t i = 0; i < n; ++i) {
+      if (i % 5 == 0) moved[i] = x[(i + 1) % n];
+      if (i % 7 == 0) moved[n + i] = x[n + (i + 3) % n];
+      if (i % 6 == 0) moved[2 * n + i] = x[2 * n + (i + 5) % n];
+      for (std::size_t j = 0; j < 3; ++j)
+        if (i % 11 == 2 + 3 * j) moved[j * n + i] = na;
+      if (i % 4 == 0) moved[3 * n + i] = 0.35;
+    }
+    // every row of the numbers at one value empties the leaves past it
+    refused = moved;
+    for (std::size_t j : {std::size_t{0}, std::size_t{3}})
+      for (std::size_t i = 0; i < n; ++i)
+        refused[j * n + i] = i % 11 == 5 ? na : 0.5;
+  }
+  /// Two chains of six trees over the four columns, four draws kept.
+  SamplerOptions options() const {
+    SamplerOptions options;
+    options.numTrees = 6;
+    options.numChains = 2;
+    options.numThreads = 1;
+    options.keepTrees = true;
+    options.numSamplesToStore = 4;
+    options.predictors.columnTypes = types;
+    options.predictors.categoryCounts = levels;
+    return options;
+  }
+};
+
+/// The generators an arm's samplers borrow, given back at its end.
+class HarnessRngs {
+public:
+  HarnessRngs() = default;
+  HarnessRngs(const HarnessRngs&) = delete;
+  HarnessRngs& operator=(const HarnessRngs&) = delete;
+  ~HarnessRngs() {
+    for (ext_rng* rng : all_) ext_rng_destroy(rng);
+  }
+  /// \p numChains new ones, seeded from \p seed, good until the next call.
+  ext_rng** next(std::uint32_t seed, std::size_t numChains) {
+    for (std::size_t c = 0; c < numChains; ++c) {
+      all_.push_back(ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL));
+      ext_rng_setSeed(all_.back(),
+                      seed + 100u * static_cast<std::uint32_t>(c));
+    }
+    return all_.data() + (all_.size() - numChains);
+  }
+
+private:
+  std::vector<ext_rng*> all_;
+};
+
+/// The updates of the predictors that promise the sampler whole, over
+/// MissingData, on samplers \p make builds: each row by row, a whole matrix
+/// taken, refused and with its grids derived again, and some columns. With
+/// \p pairs, two samplers updated jointly too.
+template <typename Make>
+void runWholeUpdateArms(const MissingData& data, Make&& make, bool pairs,
+                        const std::string& name) {
+  constexpr std::size_t n = MissingData::n;
+  using S = typename std::invoke_result_t<Make, std::uint32_t>::element_type;
+  auto first = [&]() { return make(0u); };
+  SamplerStateData start;
+  Results none;
+  {
+    auto sampler = first();
+    sampler->run(15, 3, none);
+    sampler->getState(start);
+  }
+  const double* moved = data.moved.data();
+  bool installed[n];
+  auto column = [&](std::size_t j) {
+    return [&, j](S& s) {
+      (void) s.updatePredictorPerObservation(moved + j * n, j, installed);
+    };
+  };
+  for (std::size_t j = 0; j < MissingData::p; ++j)
+    checkFailuresLeaveTheTwin(
+      first, start, column(j),
+      "per-row update of column " + std::to_string(j) + ", " + name);
+  checkFailuresLeaveTheTwin(
+    first, start, [&](S& s) { (void) s.setPredictor(moved, false, false); },
+    "setPredictor, " + name);
+  checkFailuresLeaveTheTwin(
+    first, start,
+    [&](S& s) { (void) s.setPredictor(data.refused.data(), false, false); },
+    "a refused setPredictor, " + name);
+  checkFailuresLeaveTheTwin(
+    first, start, [&](S& s) { (void) s.setPredictor(moved, false, true); },
+    "setPredictor with new grids, " + name, Failing::one, Alike::state);
+  if (!pairs) return;
+
+  SamplerStateData other;
+  {
+    auto sampler = make(50u);
+    sampler->run(20, 2, none);
+    sampler->getState(other);
+  }
+  // the second sampler rides in the first's step, and is checked after it
+  auto second = [&]() {
+    auto sampler = make(50u);
+    sampler->setState(other, nullptr);
+    return sampler;
+  };
+  for (std::size_t j : {std::size_t{0}, std::size_t{2}}) {
+    const Twin partner(*second());
+    std::unique_ptr<S> with;
+    auto withPartner = [&]() {
+      with = second();
+      return first();
+    };
+    long partners = 0, failed = 0;
+    checkFailuresLeaveTheTwin(
+      withPartner, start,
+      [&](S& s) {
+        SamplerBase* both[] = {&s, with.get()};
+        const std::size_t columns[] = {j, j};
+        try {
+          (void) updatePredictorPerObservationJointly(both, 2, moved + j * n,
+                                                      columns, installed);
+        } catch (const std::bad_alloc&) {
+          ++failed;
+          if (isTheTwin(*with, partner)) ++partners;
+          throw;
+        }
+      },
+      "joint per-row update of column " + std::to_string(j) + ", " + name);
+    check(failed > 0 && partners == failed,
+          ("joint per-row update of column " + std::to_string(j) + ", " +
+           name + ": after each failure the second sampler is as it was too")
+            .c_str());
+  }
+}
+
+/// The predictor updates over MissingData on a variance forest, two forests
+/// with amplitudes, and a linear and a monotone leaf.
+void runMissingValueArms(const MissingData& data) {
+  constexpr std::size_t n = MissingData::n, p = MissingData::p;
+  using C = ConstantGaussianLeaf;
+  HarnessRngs rngs;
+  SamplerOptions options = data.options();
+  auto single = [&]<typename L>(std::type_identity<L>,
+                                const SamplerOptions& chosen,
+                                std::uint32_t seed) {
+    return [&, seed](std::uint32_t shift) {
+      auto sampler = std::make_unique<Sampler<L>>(
+        data.x.data(), data.y.data(), n, p, nullptr, nullptr,
+        ResponseFamily::gaussian, 1.0, 3.0, 0.378, chosen,
+        rngs.next(seed + shift, chosen.numChains));
+      sampler->setTestPredictors(data.moved.data(), n);
+      return sampler;
+    };
+  };
+  SamplerOptions variance = options;
+  variance.numVarianceTrees = 3;
+  runWholeUpdateArms(
+    data, single(std::type_identity<C>(), variance, 20261224u), true,
+    "a variance forest");
+
+  AmplitudeSpec spec;
+  spec.mu.numTrees = 5;
+  spec.tau.numTrees = 4;
+  spec.z = data.z.data();
+  runWholeUpdateArms(
+    data,
+    [&](std::uint32_t shift) {
+      return std::make_unique<Sampler<C>>(
+        data.x.data(), data.y.data(), n, p, nullptr, nullptr, 1.0, 3.0, 0.378,
+        options, spec, rngs.next(20261225u + shift, 2));
+    },
+    false, "two forests");
+
+  const std::size_t covariate[] = {0};
+  SamplerOptions linear = options;
+  linear.leafCovariateColumns = covariate;
+  linear.numLeafCovariates = 1;
+  runWholeUpdateArms(
+    data, single(std::type_identity<LinearGaussianLeaf>(), linear, 20261226u),
+    false, "a linear leaf");
+
+  const std::int8_t directions[p] = {1, 0, 0, 0};
+  SamplerOptions monotone = birthsAndDeaths(options);
+  monotone.monotoneDirections = directions;
+  runWholeUpdateArms(
+    data,
+    single(std::type_identity<MonotoneConstantGaussianLeaf>(), monotone,
+           20261227u),
+    false, "a monotone leaf");
+}
+
+/// A state restored over MissingData: after each failure the kept draws are
+/// a run's, whole, whichever trees it had reached, so a copy is taken, and
+/// the call made again completes. Over trees whose leaf table an install that
+/// failed had given up, the settle that follows writes it without allocating.
+void runStateRestoreArm(const MissingData& data) {
+  constexpr std::size_t n = MissingData::n, p = MissingData::p;
+  using S = Sampler<ConstantGaussianLeaf>;
+  HarnessRngs rngs;
+  SamplerOptions options = data.options();
+  options.numVarianceTrees = 3;
+  auto make = [&]() {
+    return std::make_unique<S>(data.x.data(), data.y.data(), n, p, nullptr,
+                               nullptr, ResponseFamily::gaussian, 1.0, 3.0,
+                               0.378, options, rngs.next(20261228u, 2));
+  };
+  SamplerStateData earlier, start;
+  Results none;
+  {
+    auto sampler = make();
+    sampler->run(15, 3, none);
+    sampler->getState(earlier);
+    sampler->run(2, 2, none);
+    sampler->getState(start);
+  }
+  checkStepMadeAgainCompletes(
+    make, start, [&](S& s) { (void) s.setState(earlier, nullptr); },
+    "a state restored");
+}
+
+/// A rank-stored column's forced update made again after a failure: the
+/// column is one a caller can write, whatever the failure left.
+void runSparseColumnArm(const MissingData& data) {
+  constexpr std::size_t n = MissingData::n;
+  using S = Sampler<ConstantGaussianLeaf>;
+  struct Column {
+    std::vector<int> rows;
+    std::vector<double> values;
+    int pointers[2] = {0, 0};
+    const std::int32_t columnSources[1] = {~0};
+    PredictorSource source() const {
+      PredictorSource source;
+      source.numRows = n;
+      source.numColumns = 1;
+      source.cscColumnPointers = pointers;
+      source.cscRowIndices = rows.data();
+      source.cscValues = values.data();
+      source.columnSources = columnSources;
+      return source;
+    }
+  } before, after;
+  for (std::size_t i = 0; i < n; ++i) {
+    if (i % 3 == 0) {
+      before.rows.push_back(static_cast<int>(i));
+      before.values.push_back(data.x[i] + 0.1);
+    }
+    if (i % 3 == 0 || i % 8 == 0) {
+      after.rows.push_back(static_cast<int>(i));
+      after.values.push_back(data.x[i] + 0.15);
+    }
+  }
+  before.pointers[1] = static_cast<int>(before.rows.size());
+  after.pointers[1] = static_cast<int>(after.rows.size());
+  HarnessRngs rngs;
+  SamplerOptions options;
+  options.numTrees = 6;
+  options.predictors = before.source();
+  options.sparseDensityThreshold = 1.0;
+  auto make = [&]() {
+    auto sampler = std::make_unique<S>(
+      nullptr, data.y.data(), n, std::size_t{1}, nullptr, nullptr,
+      ResponseFamily::gaussian, 1.0, 3.0, 0.378, options,
+      rngs.next(20261229u, 1));
+    Results none;
+    sampler->run(10, 0, none);
+    return sampler;
+  };
+  auto update = [&](S& s) { (void) s.setPredictor(after.source(), true, true); };
+  std::vector<double> updated;
+  long allocations = 0;
+  {
+    auto sampler = make();
+    check(sampler->data().columnIsSparse(0),
+          "allocation failure, sparse column: it is stored by rank");
+    allocations = countAllocations([&]() { update(*sampler); });
+    updated = storeValues(sampler->data());
+  }
+  long failed = 0, completed = 0;
+  bool otherException = false;
+  for (long k = 1; k <= allocations; ++k) {
+    auto sampler = make();
+    bool reached = false;
+    if (!failsAt(k, [&]() { update(*sampler); }, otherException, reached))
+      continue;
+    ++failed;
+    update(*sampler);
+    Results none;
+    sampler->run(0, 1, none);
+    if (storeValues(sampler->data()) == updated &&
+        TestPeer::treesRouteTheirRows(sampler->chain(0)))
+      ++completed;
+  }
+  check(failed > 0 && completed == failed && !otherException,
+        "allocation failure, sparse column: the forced update made again "
+        "completes after each failure");
+  printf("ok: a sparse column's forced update made again (%ld failures)\n",
+         failed);
+}
+
+/// The setters every chain takes in turn, over two chains: an allocation
+/// that fails in one leaves none of them written, in every family that keeps
+/// rows out by a mask or by weights of 0, and for the per-forest bases and
+/// weights, the category offsets and a count response.
+void runSetterArms(const MissingData& data) {
+  constexpr std::size_t n = MissingData::n, p = MissingData::p;
+  using S = Sampler<ConstantGaussianLeaf>;
+  HarnessRngs rngs;
+  Results none;
+  auto arms = [&](const std::string& name, auto&& make, auto&&... steps) {
+    SamplerStateData start;
+    {
+      auto sampler = make();
+      sampler->run(5, 1, none);
+      sampler->getState(start);
+    }
+    (checkFailuresLeaveTheTwin(make, start, steps.second,
+                               std::string(steps.first) + ", " + name),
+     ...);
+  };
+  auto setActiveRows = std::make_pair("setActiveRows", [&](S& s) {
+    (void) s.setActiveRows(data.active.data());
+  });
+  auto setWeights = std::make_pair("setWeights", [&](S& s) {
+    s.setWeights(data.active.data());
+  });
+
+  std::vector<double> binary(n), grades(n), trials(n, 3.0), successes(n);
+  std::vector<double> more(n), events(n);
+  for (std::size_t i = 0; i < n; ++i) {
+    binary[i] = data.y[i] > 3.0;
+    grades[i] = 1.0 + static_cast<double>(i % 3);
+    successes[i] = static_cast<double>(i % 4);
+    more[i] = 2.0 * data.counts[i] + 1.0;
+    events[i] = i % 4 != 0;
+  }
+  auto family = [&](ResponseFamily responseFamily,
+                    const std::vector<double>& y, auto&& set) {
+    SamplerOptions options = data.options();
+    options.numTrees = 4;
+    set(options);
+    return [&, options, responseFamily]() {
+      return std::make_unique<S>(data.x.data(), y.data(), n, p, nullptr,
+                                 nullptr, responseFamily, 1.0, 3.0, 0.378,
+                                 options, rngs.next(20261230u, 2));
+    };
+  };
+  auto plain = [](SamplerOptions&) {};
+  arms("gaussian", family(ResponseFamily::gaussian, data.y, plain),
+       setActiveRows, setWeights);
+  arms("student-t",
+       family(ResponseFamily::gaussian, data.y,
+              [](SamplerOptions& o) { o.residualDf = 5.0; }),
+       setActiveRows, setWeights);
+  arms("probit", family(ResponseFamily::probit, binary, plain), setActiveRows,
+       setWeights);
+  arms("logistic", family(ResponseFamily::logistic, binary, plain),
+       setActiveRows, setWeights);
+  arms("binomial",
+       family(ResponseFamily::logistic, successes,
+              [&](SamplerOptions& o) { o.trials = trials.data(); }),
+       setActiveRows, setWeights);
+  arms("aft",
+       family(ResponseFamily::aft, data.y,
+              [&](SamplerOptions& o) { o.survivalStatus = events.data(); }),
+       setActiveRows);
+  arms("ordinal",
+       family(ResponseFamily::ordinal, grades,
+              [](SamplerOptions& o) { o.numCategories = 3; }),
+       setActiveRows, setWeights);
+  arms("nbinom", family(ResponseFamily::nbinom, data.counts, plain),
+       setActiveRows, setWeights, std::make_pair("setResponse", [&](S& s) {
+         (void) s.setResponse(more.data(), false);
+       }));
+
+  AmplitudeSpec spec;
+  spec.mu.numTrees = 4;
+  spec.tau.numTrees = 3;
+  spec.z = data.z.data();
+  SamplerOptions options = data.options();
+  std::vector<double> basis(3 * n);
+  for (std::size_t i = 0; i < basis.size(); ++i)
+    basis[i] = 0.5 + 0.2 * static_cast<double>(i % 5);
+  arms(
+    "two forests",
+    [&]() {
+      return std::make_unique<S>(data.x.data(), data.y.data(), n, p, nullptr,
+                                 nullptr, 1.0, 3.0, 0.378, options, spec,
+                                 rngs.next(20261231u, 2));
+    },
+    std::make_pair("a wider setForestBasis", [&](S& s) {
+      (void) s.setForestBasis(1, basis.data(), 3);
+    }));
+
+  constexpr std::size_t K = 3;
+  std::vector<int> counts(n * K, 0), ones(n, 1);
+  std::vector<double> offset(n * K);
+  for (std::size_t i = 0; i < n; ++i) counts[(i * 7 % K) * n + i] = 1;
+  for (std::size_t m = 0; m < offset.size(); ++m)
+    offset[m] = 0.1 * static_cast<double>(m % 7);
+  MultinomialSpec categories;
+  categories.numCategories = K;
+  categories.counts = counts.data();
+  categories.trials = ones.data();
+  categories.forest.numTrees = 3;
+  arms(
+    "multinomial",
+    [&]() {
+      return std::make_unique<S>(data.x.data(), n, p, options, categories,
+                                 rngs.next(20270101u, 2));
+    },
+    setActiveRows, std::make_pair("setCategoryOffset", [&](S& s) {
+      (void) s.setCategoryOffset(offset.data());
+    }));
+}
+
 /// A full ring of kept draws: a sweep that fails part way drops the slot it
 /// began, and the store serves the others, oldest first, as run 1 wrote
-/// them.
+/// them, in a state a new sampler takes, as a copy does.
 void runSavedRingArm(const HarnessData& data) {
   const std::size_t capacity = 6;
   SamplerOptions options;
@@ -1539,7 +2119,7 @@ void runSavedRingArm(const HarnessData& data) {
     sampler->setState(full, nullptr);
     allocations = countAllocations([&]() { sampler->run(0, 1, none); });
   }
-  long failed = 0, kept = 0, dropped = 0;
+  long failed = 0, kept = 0, dropped = 0, copied = 0;
   bool otherException = false;
   for (long n = 1; n <= allocations; ++n) {
     auto sampler = make();
@@ -1555,6 +2135,9 @@ void runSavedRingArm(const HarnessData& data) {
       tail = sameDraw(after[d], before[before.size() - after.size() + d]);
     if (tail) ++kept;
     if (after.size() < capacity) ++dropped;
+    SamplerStateData left;
+    sampler->getState(left);
+    if (make()->setState(left, nullptr)) ++copied;
   }
   check(failed > 0 && dropped > 0 && !otherException,
         "allocation failure, kept draws: failures reach the caller, some "
@@ -1562,6 +2145,9 @@ void runSavedRingArm(const HarnessData& data) {
   check(kept == failed,
         "allocation failure, kept draws: the store serves run 1's newest "
         "draws the stopped sweep did not touch, oldest first");
+  check(copied == failed,
+        "allocation failure, kept draws: a new sampler takes the state each "
+        "failure leaves");
   printf("ok: allocation failure with kept draws (%ld allocations, %ld "
          "failures, %ld inside the kept sweep)\n", allocations, failed,
          dropped);
@@ -1882,6 +2468,8 @@ int doNothing(void*, dbarts_chain_view*, std::size_t, int) { return 0; }
 void runFlatEntriesArm() {
   constexpr std::size_t n = 40, p = 2, draws = 3, chains = 2;
   std::vector<double> x(n * p), y(n), codes(n), others(n), events(n);
+  // counts past the most codes holds, whose histogram needs more room
+  std::vector<double> larger(n);
   std::vector<double> fits(n * draws * chains);
   for (std::size_t i = 0; i < n; ++i) {
     x[i] = static_cast<double>((7 * i) % n);
@@ -1889,6 +2477,7 @@ void runFlatEntriesArm() {
     y[i] = 0.1 * x[i] + std::sin(static_cast<double>(i));
     codes[i] = static_cast<double>(i % 3);
     others[i] = static_cast<double>((i / 3) % 3);
+    larger[i] = 3.0 * others[i] + 5.0;
     events[i] = i % 4 != 0;
   }
   const dbarts_predictor_source source =
@@ -1984,11 +2573,12 @@ void runFlatEntriesArm() {
   auto setCodes = [&](dbarts_sampler* s) {
     return dbarts_sampler_setResponse(s, others.data(), 1);
   };
-  failEachAllocation("dbarts_sampler_setResponse, ordinal", keep,
-                     [&] { return setCodes(sampler); });
-  setAgainAfterFailure("an ordinal response", spec, setCodes);
+  check(countAllocations([&] { setCodes(sampler); }) == 0,
+        "flat entries: an ordinal response set allocates nothing");
   spec.family = DBARTS_FAMILY_NBINOM;
-  setAgainAfterFailure("a count response", spec, setCodes);
+  setAgainAfterFailure("a count response", spec, [&](dbarts_sampler* s) {
+    return dbarts_sampler_setResponse(s, larger.data(), 1);
+  });
   spec.family = DBARTS_FAMILY_AFT;
   spec.y = y.data();
   spec.survivalStatus = events.data();
@@ -2071,6 +2661,12 @@ void runAllocTests() {
   runPooledFactorArm(0, 20261113u, "constant leaf");
   for (std::uint32_t seed = 20261114u; seed < 20261118u; ++seed)
     runPooledFactorArm(3, seed, "variance forest");
+  runMaskPoolBoundArm();
+  const MissingData missing;
+  runMissingValueArms(missing);
+  runStateRestoreArm(missing);
+  runSparseColumnArm(missing);
+  runSetterArms(missing);
   runSavedRingArm(data);
   runPredictArm(data, gp);
   runMultinomialSetDataArm(data);

@@ -1237,11 +1237,31 @@ public:
   /// truncating the mask pool to its mark from before the call undoes the
   /// draw. Partitions are left stale wherever a missing row is held
   /// (repartitionSubtree).
+  ///
+  /// It allocates only pool words and what \p onChange does; with the room
+  /// missingDirectionRoom counts there to begin with, nothing.
   template <typename OnChange>
   void drawMissingDirections(const ColumnStore& data,
                              const std::uint8_t* raised, ext_rng* rng,
                              std::uint32_t* blocked, OnChange onChange) {
     drawMissingDirectionsBelow(0, data, raised, rng, blocked, onChange);
+  }
+
+  /// The most a drawMissingDirections on \p raised can take: the rules whose
+  /// direction may move, and the pool words the pooled ones among them would
+  /// be given.
+  struct MissingDirectionRoom {
+    size_t numRules = 0, numPoolWords = 0;
+  };
+  MissingDirectionRoom missingDirectionRoom(const ColumnStore& data,
+                                            const std::uint8_t* raised) const {
+    MissingDirectionRoom room;
+    countMissingDirectionRoomBelow(0, data, raised, room);
+    return room;
+  }
+  /// Room in the mask pool for \p numWords more words.
+  void reserveMaskWords(size_t numWords) {
+    maskPool.reserve(maskPool.size() + numWords);
   }
 
   void countVariableUses(std::uint32_t* counts) const {
@@ -1322,12 +1342,22 @@ public:
   /// slopes per leaf, in pre-order, to slopes. masks receives pooled
   /// categorical rules' words (see FlatNode) and must be non-null when the
   /// store has any pooled categorical column.
+  ///
+  /// Every receiver has its room before any is cleared, so a throw leaves
+  /// them all holding what they held.
   void flatten(const ColumnStore& data, const double* paramByNode,
                std::vector<FlatNode>& nodes,
                std::vector<std::uint32_t>* counts = nullptr,
                size_t paramStride = 1,
                std::vector<double>* slopes = nullptr,
                std::vector<std::uint64_t>* masks = nullptr) const {
+    size_t numNodes = this->nodes.size() - 2 * freePairs.size();
+    nodes.reserve(numNodes);
+    if (counts != nullptr) counts->reserve(numNodes);
+    if (slopes != nullptr)
+      slopes->reserve((numNodes + 1) / 2 * (paramStride - 1));
+    if (masks != nullptr && data.hasPooledCategorical)
+      masks->reserve(liveMaskWordsBelow(0, data));
     nodes.clear();
     if (counts != nullptr) counts->clear();
     if (slopes != nullptr) slopes->clear();
@@ -1474,6 +1504,22 @@ private:
     dropped |= dropStaleMissingDirectionsBelow(node.leftChild, data);
     dropped |= dropStaleMissingDirectionsBelow(node.leftChild + 1, data);
     return dropped;
+  }
+
+  void countMissingDirectionRoomBelow(int32_t nodeIndex,
+                                      const ColumnStore& data,
+                                      const std::uint8_t* raised,
+                                      MissingDirectionRoom& room) const {
+    const Node& node(at(nodeIndex));
+    if (node.isBottom()) return;
+    size_t j = static_cast<size_t>(node.rule.variableIndex);
+    if (raised[j] != 0) {
+      ++room.numRules;
+      if (data.columnIsPooled(j))
+        room.numPoolWords += maskWordsForCount(data.categoryCounts[j]);
+    }
+    countMissingDirectionRoomBelow(node.leftChild, data, raised, room);
+    countMissingDirectionRoomBelow(node.leftChild + 1, data, raised, room);
   }
 
   template <typename OnChange>

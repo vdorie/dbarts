@@ -2074,14 +2074,20 @@ struct ColumnStore {
     if (hasMissingOut != nullptr) hasMissingOut[j] |= anyMissing;
   }
 
-  /// Build column j's rank-bitmap pattern in block from its retained CSC slice:
-  /// the fixed bits/wordRanks and the nzCodes capacity. A non-sparse column has
-  /// none. Must precede the quantize that writes nzCodes by rank.
+  /// Build column j's rank-bitmap pattern in block from its retained CSC slice
+  /// (rankStorage). A non-sparse column has none. Must precede the quantize
+  /// that writes nzCodes by rank.
   void buildRankStorageInto(CodeBlock& block, size_t numRows, size_t j) {
     if (!block.columnIsSparse(j)) return;
-    SparseColumnData& sparse =
-      block.sparseColumns[static_cast<size_t>(block.sources[j].rankSlot)];
-    const CscColumnSlice& slice = block.sources[j].slice;
+    block.sparseColumns[static_cast<size_t>(block.sources[j].rankSlot)] =
+      rankStorage(block.sources[j].slice, numRows);
+  }
+
+  /// The rank-bitmap pattern of \p slice's rows among \p numRows: the fixed
+  /// bits and wordRanks, and one code to be written for each entry.
+  static SparseColumnData rankStorage(const CscColumnSlice& slice,
+                                      size_t numRows) {
+    SparseColumnData sparse;
     size_t numWords = (numRows + 63) / 64;
     sparse.bits.assign(numWords, 0);
     sparse.wordRanks.assign(numWords, 0);
@@ -2095,6 +2101,7 @@ struct ColumnStore {
       sparse.wordRanks[w] = runningRank;
       runningRank += static_cast<std::uint32_t>(countBits(sparse.bits[w]));
     }
+    return sparse;
   }
 
   /// Re-quantize column j's codes from column (the dense raw, or null for a
@@ -2998,21 +3005,40 @@ struct ColumnStore {
   /// densified: the codes segment); when it changes the rank bitmap and index
   /// REBUILD (O(n / 64 + nnz)). The storage tier (rank vs densified) is fixed
   /// at build and never flips.
+  ///
+  /// A throw leaves the column as it was: a slice installed without the rank
+  /// storage of its rows would have its codes written past that storage's end.
   void installCscColumn(size_t j, std::vector<int>&& newRows,
                         std::vector<double>&& newValues, bool updateCuts) {
-    const CscColumnSlice& oldSlice = train.sources[j].slice;
+    CscColumnSlice& slice = train.sources[j].slice;
+    const CscColumnSlice oldSlice = slice;
     bool patternChanged = newRows.size() != oldSlice.numNonzero;
     for (size_t k = 0; !patternChanged && k < newRows.size(); ++k)
       if (newRows[k] != oldSlice.rows[k]) patternChanged = true;
+
+    const CscColumnSlice newSlice = { newValues.data(), newRows.data(),
+                                      newRows.size() };
+    bool rebuilt = train.columnIsSparse(j) && patternChanged;
+    SparseColumnData storage;
+    if (rebuilt) storage = rankStorage(newSlice, numObservations);
+    if (updateCuts) {
+      // the derivation reads the column's slice
+      slice = newSlice;
+      try {
+        refreshCutsForCscColumn(j);
+      } catch (...) {
+        slice = oldSlice;
+        throw;
+      }
+    }
 
     ownedCscRows[j] = std::move(newRows);
     ownedCscValues[j] = std::move(newValues);
     cscColumnOwned[j] = 1;
     repointOwnedSlice(j);
-
-    if (updateCuts) refreshCutsForCscColumn(j);
-    if (train.columnIsSparse(j) && patternChanged)
-      buildRankStorageInto(train, numObservations, j);
+    if (rebuilt)
+      train.sparseColumns[static_cast<size_t>(train.sources[j].rankSlot)] =
+        std::move(storage);
     quantizeCscColumnInto(train, numObservations, j, hasMissing.data());
   }
 
@@ -3049,15 +3075,18 @@ struct ColumnStore {
   /// Undo a CSC-backed column's mutation from its rollback record, restoring
   /// the store byte-for-byte (owned slices repoint at the restored buffers,
   /// since a moved-then-restored buffer need not sit at the pre-change
-  /// address; a slice that was borrowed keeps the restored R pointer).
-  void restoreCscColumn(size_t j, const CscColumnRollback& rollback) {
+  /// address; a slice that was borrowed keeps the restored R pointer). The
+  /// record's buffers move into the store, so it allocates nothing and the
+  /// record is spent.
+  void restoreCscColumn(size_t j, CscColumnRollback& rollback) noexcept {
     train.sources[j] = rollback.source;
     cscColumnOwned[j] = rollback.wasOwned ? 1 : 0;
-    ownedCscRows[j] = rollback.ownedRows;
-    ownedCscValues[j] = rollback.ownedValues;
+    ownedCscRows[j].swap(rollback.ownedRows);
+    ownedCscValues[j].swap(rollback.ownedValues);
     if (train.columnIsSparse(j)) {
-      train.sparseColumns[static_cast<size_t>(train.sources[j].rankSlot)] =
-        rollback.sparse;
+      std::swap(
+        train.sparseColumns[static_cast<size_t>(train.sources[j].rankSlot)],
+        rollback.sparse);
     } else {
       std::memcpy(train.codes.data() + train.codeOffsets[j],
                   rollback.denseCodes.data(),

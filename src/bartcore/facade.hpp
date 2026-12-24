@@ -125,6 +125,10 @@ struct WarmStartReport {
 /// leaf moves, test that no leaf empties, then commit or skip, with a single
 /// fits rebuild at the end. Type-erased so several samplers sharing an
 /// index-aligned column can be swept jointly, committing all-or-none.
+///
+/// Beginning a session makes every allocation the update needs and changes
+/// nothing; no call on one throws, so rows once committed are always carried
+/// through to the fits.
 class PredictorUpdateSession {
 public:
   virtual ~PredictorUpdateSession() = default;
@@ -136,13 +140,13 @@ public:
   /// column's flag, only if the observation is then committed, and are taken
   /// back, generators included, by the next call here or by finalize
   /// otherwise. A false stages nothing the caller has to undo.
-  virtual bool observationWouldRemainValid(size_t i) = 0;
+  virtual bool observationWouldRemainValid(size_t i) noexcept = 0;
   /// Installs observation i's staged value and occupancy moves.
-  virtual void commitObservation(size_t i) = 0;
+  virtual void commitObservation(size_t i) noexcept = 0;
   /// Re-routes all observations and rebuilds fits. The sequential guard
   /// admits no empty leaf and no tree out of order, so false is an internal
   /// invariant violation.
-  virtual bool finalize() = 0;
+  virtual bool finalize() noexcept = 0;
 };
 
 /// Sampler::setState's adoptCapacity default: judge a state's saved trees
@@ -702,6 +706,9 @@ public:
 /// observation.
 /// Returns the conjunction of the finalize() validities, true by construction
 /// of the guard.
+///
+/// All that can throw comes before the scan order is drawn, so a throw leaves
+/// every sampler, its generators included, as it was.
 ///
 /// \throws JointLeafStandardizationError naming the first sampler, in the
 /// order given, whose leaf takes its column where the values break under the

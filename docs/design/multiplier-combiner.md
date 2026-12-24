@@ -90,7 +90,7 @@ retired: [`dbarts_sampler_setForestBasis`](../../src/C_interface.cpp)).
 The amplitudes are ONE flat vector, forest f's block at `amplitudeOffset[f]`,
 the offsets a pure prefix sum of the widths
 ([`AmplitudeState`](../../src/bartcore/combiner.hpp),
-[`rebuildAmplitudeLayout`](../../src/bartcore/combiner.hpp)).
+[`setAmplitudeWidth`](../../src/bartcore/combiner.hpp)).
 
 The vector is RAGGED, and a TOTAL IS NOT A LAYOUT: `q = (1, 3)` and
 `q = (2, 2)` both carry four amplitudes, so the per-forest widths travel with
@@ -360,7 +360,7 @@ every row lands in the treated group - which is why a per-forest IS-CANONICAL
 VALUE predicate, and not a width test, had to route it away.
 
 The predicate is gone with the path it guarded: `AmplitudeState` carries no
-canonical flag, `installForestBasis` recomputes nothing, and there is no
+canonical flag, `setForestBasis` recomputes nothing, and there is no
 restore-side recompute left to explain as vacuous. What survives is the
 discriminator the tests/cpp arm keeps: two width-2 bases sharing a treated
 column and differing only in their control column must draw differently,
@@ -373,9 +373,9 @@ identically.
 Synthesis is CONSTRUCTION-ONLY: `synthesizeIndicatorBasis`
 ([`synthesizeIndicatorBasis`](../../src/bartcore/combiner.hpp)) is called once, from
 the constructor ([`AmplitudeForestCombiner`](../../src/bartcore/combiner.hpp)).
-`installForestBasis` is the SOLE mutator and therefore owns the guards nothing
+`setForestBasis` is the SOLE mutator and therefore owns the guards nothing
 else is left to apply - the index, `numColumns >= 1`, a non-null pointer, and
-finiteness ([`installForestBasis`](../../src/bartcore/combiner.hpp)). It wins by
+finiteness ([`setForestBasis`](../../src/bartcore/combiner.hpp)). It wins by
 being the only operation there is, which is why no ordering between two
 mutators has to be specified ([`setForestBasis`](../../src/bartcore/combiner.hpp)).
 
@@ -390,14 +390,13 @@ map statement first and places a forest the leaf prior sizes as creation places
 it.
 
 Ordering is LAST INSTALL WINS, per forest, and both orderings of a widen and a
-swap collapse to it because `rebuildAmplitudeLayout` derives the offsets as a
-pure prefix sum of the width vector and carries every block by position
-([`rebuildAmplitudeLayout`](../../src/bartcore/combiner.hpp)). Amplitudes PRESERVE
+swap collapse to it because `setAmplitudeWidth` resizes the one block and
+carries every other by position, the offsets staying the widths' prefix sum
+([`setAmplitudeWidth`](../../src/bartcore/combiner.hpp)). Amplitudes PRESERVE
 and remap; surviving coordinates keep their values at their new offsets and
 new ones enter at the neutral 1.0. A width-preserving install is the BITWISE
-IDENTITY on every amplitude (the early return in
-[`rebuildAmplitudeLayout`](../../src/bartcore/combiner.hpp)) - that is bcf's mid-life
-z swap, and it is baseline-gating.
+IDENTITY on every amplitude (nothing is inserted or erased) - that is bcf's
+mid-life z swap, and it is baseline-gating.
 
 `glue_.z` is DELETED. The amplitude conditional contracts `basis[1]` itself,
 not a borrowed indicator, because a width-preserving swap to a different

@@ -1008,11 +1008,15 @@ inline void monotoneNeighborBounds(const Tree& tree, const ColumnStore& data,
 /// values, and the cone and its normalizer range over every leaf. It reads
 /// the rules and the leaf values only, never the partition. Each related
 /// pair is tested as both of its leaves' bounds would test it.
-/// tol is a test slack for rounding at a bound; it changes no draw.
+/// tol is a test slack for rounding at a bound; it changes no draw. It
+/// allocates nothing where \p s has once held the geometry of a tree of this
+/// structure on this store (reserveMonotoneFeasibility).
 inline bool monotoneTreeIsFeasible(const Tree& tree, const ColumnStore& data,
                                    const std::int8_t* directions,
-                                   const double* mu, double tol = 1e-9) {
-  MonotoneNeighborScratch s;
+                                   const double* mu,
+                                   MonotoneNeighborScratch& s,
+                                   double tol = 1e-9) {
+  s.allBottoms.clear();
   tree.fillBottom(0, s.allBottoms);
   MonotoneLeafGeometry& geometry = s.geometry;
   geometry.build(tree, data, s.allBottoms);
@@ -1027,6 +1031,26 @@ inline bool monotoneTreeIsFeasible(const Tree& tree, const ColumnStore& data,
     }
   }
   return true;
+}
+
+/// The same with scratch of its own.
+inline bool monotoneTreeIsFeasible(const Tree& tree, const ColumnStore& data,
+                                   const std::int8_t* directions,
+                                   const double* mu, double tol = 1e-9) {
+  MonotoneNeighborScratch s;
+  return monotoneTreeIsFeasible(tree, data, directions, mu, s, tol);
+}
+
+/// Gives \p s the room a later monotoneTreeIsFeasible of \p tree needs. The
+/// room follows from the tree's nodes and columns and the store's level
+/// counts alone: a rule's direction or cut, or a column's has-missing flag,
+/// that moves in between does not change it.
+inline void reserveMonotoneFeasibility(const Tree& tree,
+                                       const ColumnStore& data,
+                                       MonotoneNeighborScratch& s) {
+  s.allBottoms.clear();
+  tree.fillBottom(0, s.allBottoms);
+  s.geometry.build(tree, data, s.allBottoms);
 }
 
 /// collapseMonotoneTree at and below \p node; whether it merged anything.
@@ -3999,7 +4023,8 @@ struct GPGaussianLeaf {
   /// cached alpha plus the members' plain standardized rows, both in the
   /// observation-index order the draw used; constant-valued nodes (over-cap,
   /// empty) append [0, constant]. Valid under the same freshness condition
-  /// as the test-fit evaluation.
+  /// as the test-fit evaluation. leafBlockSizeFromCache gives the values it
+  /// appends.
   void appendLeafBlockFromCache(const Tree& tree, int32_t nodeIndex,
                                 std::vector<double>& blocks) const {
     std::ptrdiff_t offset =
@@ -4014,6 +4039,12 @@ struct GPGaussianLeaf {
     const double* alpha = alphaBuffer_.data() + offset;
     blocks.insert(blocks.end(), alpha, alpha + numObs);
     appendLeafRows(memberBuffer_.data() + offset, numObs, blocks);
+  }
+
+  std::size_t leafBlockSizeFromCache(const Tree& tree,
+                                     int32_t nodeIndex) const {
+    if (nodeAlphaOffset_[static_cast<std::size_t>(nodeIndex)] < 0) return 2;
+    return 1 + tree.at(nodeIndex).numObservations() * (1 + numCovariates_);
   }
 
   /// The same block recomputed from a tree's persisted fits (the fits ARE
@@ -6029,6 +6060,18 @@ public:
   /// the next sweep draws it before anything reads it.
   virtual void setActiveRows(const double* active) = 0;
 
+  /// Makes the room a family needs once a mask or a weight of 0 leaves a row
+  /// out, in every buffer it composes the two in or reads its scale through.
+  /// After it neither setter allocates, whichever row is out, until the
+  /// number of rows changes; before it either can fail with the mask in and
+  /// the buffer it is served from not yet the length of the rows. Changes
+  /// nothing the family serves.
+  virtual void reserveRowsOut() = 0;
+
+  /// Makes the room setResponse needs for \p y, after which it allocates
+  /// nothing; changes nothing else.
+  virtual void reserveResponse(const double* /*y*/) {}
+
   /// Replace the residual-variance prior: re-anchors to the supplied
   /// original-scale sigma estimate exactly as construction does, so a swap
   /// before any run matches creating with the new prior. A no-op for the
@@ -6426,6 +6469,11 @@ public:
   void setActiveRows(const double* active) override {
     if (active == nullptr && activeRows_.empty()) return;
     installMask(active);
+  }
+  void reserveRowsOut() override {
+    activeRows_.reserve(numObservations_);
+    composite_.reserve(numObservations_);
+    scaleRows_.reserve(numObservations_);
   }
 
   void setSigmaPrior(double sigmaEstimate, double degreesOfFreedom,
@@ -6841,6 +6889,11 @@ public:
     copyOrClear(mask_, active, numObservations_);
     compose();
   }
+  /// ResponseModel::reserveRowsOut, for the family that holds this.
+  void reserveRowsOut() {
+    mask_.reserve(numObservations_);
+    in_.reserve(numObservations_);
+  }
   /// New rows: the weights in force and the mask cleared, the number of rows
   /// possibly changing.
   void reset(const double* weights, std::size_t numObservations) {
@@ -6943,6 +6996,7 @@ public:
   void setActiveRows(const double* active) override {
     membership_.setMask(active);
   }
+  void reserveRowsOut() override { membership_.reserveRowsOut(); }
 
   /// The 0/1 weights compose with the mask in force; z keeps its value, so a
   /// row the composition brings back draws nothing here and the next sweep
@@ -7071,6 +7125,7 @@ public:
     resetRowMarks(numObservations);
     gamma_.resize(numCategories - 1);
     proposalScale_.resize(numCategories - 1);
+    categorySizes_.resize(numCategories + 1);
     coldOrdinalThresholds();
     computeScales();
     coldLatents();
@@ -7102,6 +7157,7 @@ public:
     membership_.setMask(active);
     computeScales();
   }
+  void reserveRowsOut() override { membership_.reserveRowsOut(); }
 
   /// The 0/1 weights compose with the mask in force, and the proposal scale
   /// follows the rows in, as at setActiveRows; no latent is drawn here.
@@ -7244,11 +7300,12 @@ private:
   /// still moves under the prior. Counts only the active rows, so the proposal
   /// is the retained subsample's.
   void computeScales() {
-    std::vector<double> counts(numCategories_ + 1, 0.0);
+    std::fill(categorySizes_.begin(), categorySizes_.end(), 0.0);
     for (std::size_t i = 0; i < numObservations_; ++i)
-      if (isActive(i)) counts[static_cast<std::size_t>(category(i))] += 1.0;
+      if (isActive(i))
+        categorySizes_[static_cast<std::size_t>(category(i))] += 1.0;
     for (std::size_t s = 2; s < numCategories_; ++s) {
-      double denom = counts[s] + counts[s + 1];
+      double denom = categorySizes_[s] + categorySizes_[s + 1];
       proposalScale_[s - 1] =
         proposalScaleConstant_ / std::sqrt(denom > 1.0 ? denom : 1.0);
     }
@@ -7350,6 +7407,7 @@ private:
   std::size_t numCategories_;
   std::vector<double> gamma_;          // finite cutpoints gamma_1..gamma_{K-1}
   std::vector<double> proposalScale_;  // per free cutpoint; index 0 unused
+  std::vector<double> categorySizes_;  // computeScales' tally, by category code
   Membership membership_;  // the weights and mask, served as the weights
   std::vector<double> latents_;
   std::vector<double> working_;
@@ -7466,6 +7524,11 @@ public:
   void setActiveRows(const double* active) override {
     copyOrClear(activeRows_, active, numObservations_);
     composeRowsIn();
+  }
+  void reserveRowsOut() override {
+    activeRows_.reserve(numObservations_);
+    rowsIn_.reserve(numObservations_);
+    composite_.reserve(numObservations_);
   }
 
   double drawSigma(ext_rng*, const double*, double sigma) override {
@@ -7775,6 +7838,7 @@ public:
   /// Chain::setActiveRows forwards it there after this returns, and a
   /// MultinomialResponse is constructed only alongside that coupling.
   void setActiveRows(const double*) override {}
+  void reserveRowsOut() override {}
 
   // The multinomial response is the borrowed n x K count matrix on the spec,
   // which a flat double* cannot express; the softmax is invariant to a common
@@ -7909,6 +7973,10 @@ public:
   void setActiveRows(const double* active) override {
     copyOrClear(activeRows_, active, numObservations_);
     gaussian_->setActiveRows(active);
+  }
+  void reserveRowsOut() override {
+    activeRows_.reserve(numObservations_);
+    gaussian_->reserveRowsOut();
   }
 
   double drawSigma(ext_rng* rng, const double* totalFits,
@@ -8418,6 +8486,10 @@ public:
     markInformative();
     recompose();
   }
+  void reserveRowsOut() override {
+    activeRows_.reserve(numObservations_);
+    gaussian_->reserveRowsOut();
+  }
 
   void setSigmaPrior(double sigmaEstimate, double degreesOfFreedom,
                      double rawScale) override {
@@ -8630,6 +8702,14 @@ struct NBShapePrior {
       logPrior_[k] = std::log(logPrior_[k] / priorTotal);
   }
 
+  /// Room for the histogram of \p y whichever of its rows are read.
+  void reserveCounts(const double* y, std::size_t numObservations) {
+    double largest = 0.0;
+    for (std::size_t i = 0; i < numObservations; ++i)
+      largest = std::max(largest, y[i]);
+    histogram_.reserve(static_cast<std::size_t>(std::lround(largest)) + 1);
+  }
+
   /// Precompute the count-only kernel K_k from the response: tally the
   /// integer-count histogram n_c, then K_k = sum_c n_c [lgamma(c + r_k) -
   /// lgamma(r_k)] - Y log r_k. Called at construction and whenever y changes
@@ -8637,10 +8717,13 @@ struct NBShapePrior {
   /// in the data set, so the kernel is the retained subsample's; that makes an
   /// active-row mask change a rebuild, at O(n + maxCount * gridSize). A
   /// non-null \p counts reads row i as counts[i] identical rows: the histogram
-  /// adds the count and Y the count times y.
+  /// adds the count and Y the count times y. It allocates nothing where
+  /// reserveCounts or an earlier call was given the same y, whichever rows
+  /// either read, and nothing is written before what it does allocate.
   void computeKernel(const double* y, std::size_t numObservations,
                      const double* active = nullptr,
                      const double* counts = nullptr) {
+    reserveCounts(y, numObservations);
     std::size_t maxCount = 0;
     double total = 0.0;
     for (std::size_t i = 0; i < numObservations; ++i) {
@@ -8649,18 +8732,18 @@ struct NBShapePrior {
       if (c > maxCount) maxCount = c;
       total += counts != nullptr ? counts[i] * y[i] : y[i];
     }
-    std::vector<double> histogram(maxCount + 1, 0.0);
+    histogram_.assign(maxCount + 1, 0.0);
     for (std::size_t i = 0; i < numObservations; ++i) {
       if (active != nullptr && active[i] == 0.0) continue;
-      histogram[static_cast<std::size_t>(std::lround(y[i]))] +=
+      histogram_[static_cast<std::size_t>(std::lround(y[i]))] +=
         counts != nullptr ? counts[i] : 1.0;
     }
     for (std::size_t k = 0; k < gridSize; ++k) {
       double lgammaR = misc_logGamma(grid[k]);
       double L = 0.0;
       for (std::size_t c = 0; c <= maxCount; ++c)
-        if (histogram[c] != 0.0)
-          L += histogram[c] *
+        if (histogram_[c] != 0.0)
+          L += histogram_[c] *
                (misc_logGamma(static_cast<double>(c) + grid[k]) - lgammaR);
       kernel_[k] = L - total * std::log(grid[k]);
     }
@@ -8704,6 +8787,7 @@ private:
   friend struct TestPeer;
 
   std::array<double, gridSize> kernel_;
+  std::vector<double> histogram_;  // computeKernel's tally of the counts
   std::array<double, gridSize> inverseGrid_;
   std::array<double, gridSize> logPrior_;
   std::array<double, gridSize> weight_;
@@ -8844,6 +8928,11 @@ public:
     composeRowsIn();
     rPrior_.computeKernel(y_, numObservations_, rowsInPointer(), weights_);
   }
+  void reserveRowsOut() override {
+    activeRows_.reserve(numObservations_);
+    rowsIn_.reserve(numObservations_);
+    composite_.reserve(numObservations_);
+  }
 
   /// New counts: the rows they leave out recomposed, the count kernel rebuilt
   /// and the working response rebuilt from omega under them; c is held, as at
@@ -8863,6 +8952,9 @@ public:
   /// Embedded-Gibbs y swap: keep r and omega, re-anchor c to the new counts
   /// when updateScale, recompute the count kernel, and rebuild the working
   /// response; the next sweep draws r and then omega under the new counts.
+  void reserveResponse(const double* y) override {
+    rPrior_.reserveCounts(y, numObservations_);
+  }
   /// The kernel, whose count histogram can fail to allocate, comes before c
   /// moves: the chain restates its saved draws by how far c did, so a c moved
   /// by a failed call would leave them behind when the call is made again.

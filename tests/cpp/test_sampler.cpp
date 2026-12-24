@@ -6664,7 +6664,7 @@ static void testForestBasisOrdering() {
     AmplitudeForestCombiner<ConstantGaussianLeaf> combiner(
       data, spec, amplitudePriors(spec));
     build(combiner);
-    check(combiner.installForestBasis(0, wide.data(), 2),
+    check(combiner.setForestBasis(0, wide.data(), 2),
           "a wider prognostic basis installs");
     ChainStateData widened;
     combiner.serializeGlue(widened);
@@ -6674,7 +6674,7 @@ static void testForestBasisOrdering() {
             widened.amplitudes[2] == b0 && widened.amplitudes[3] == b1,
           "a widening carries every block and enters the new coordinate at 1");
 
-    check(combiner.installForestBasis(1, swapped.data(), 2),
+    check(combiner.setForestBasis(1, swapped.data(), 2),
           "the swap installs on the widened combiner");
     ChainStateData after;
     combiner.serializeGlue(after);
@@ -6698,9 +6698,9 @@ static void testForestBasisOrdering() {
     AmplitudeForestCombiner<ConstantGaussianLeaf> combiner(
       data, spec, amplitudePriors(spec));
     build(combiner);
-    check(combiner.installForestBasis(1, swapped.data(), 2),
+    check(combiner.setForestBasis(1, swapped.data(), 2),
           "the swap installs first");
-    check(combiner.installForestBasis(0, wide.data(), 2),
+    check(combiner.setForestBasis(0, wide.data(), 2),
           "the widening follows it");
     ChainStateData after;
     combiner.serializeGlue(after);
@@ -6728,7 +6728,7 @@ static void testForestBasisOrdering() {
     build(combiner);
     ChainStateData before;
     combiner.serializeGlue(before);
-    check(combiner.installForestBasis(1, swapped.data(), 2),
+    check(combiner.setForestBasis(1, swapped.data(), 2),
           "the canonical reinstall runs");
     ChainStateData after;
     combiner.serializeGlue(after);
@@ -6779,7 +6779,7 @@ static void testForestBasisOrdering() {
       AmplitudeForestCombiner<ConstantGaussianLeaf> combiner(
         data, groupedSpec, amplitudePriors(groupedSpec));
       build(combiner);
-      check(combiner.installForestBasis(1, basis.data(), 2),
+      check(combiner.setForestBasis(1, basis.data(), 2),
             "the grouped basis installs");
       ext_rng* rng = makeSeamRng();
       combiner.drawGlue(rng, 1.0, drawY.data(), nullptr, drawForests);
@@ -6819,10 +6819,10 @@ static void testForestBasisOrdering() {
         data, spec, amplitudePriors(spec));
       build(combiner);
       if (prognostic != nullptr)
-        check(combiner.installForestBasis(0, prognostic->data(), 2),
+        check(combiner.setForestBasis(0, prognostic->data(), 2),
               "the q0 = 2 basis installs");
       if (treatment != nullptr)
-        check(combiner.installForestBasis(1, treatment->data(), 2),
+        check(combiner.setForestBasis(1, treatment->data(), 2),
               "the continuous width-2 basis installs");
       ext_rng* rng = makeSeamRng();
       combiner.drawGlue(rng, 1.0, y.data(), weights.data(), forests);
@@ -6899,7 +6899,7 @@ static void testGeneralAmplitudeConditional() {
     spec.updateA = false;  // pin forest 0, so forest 1's block is all that moves
     AmplitudeForestCombiner<ConstantGaussianLeaf> combiner(
       data, spec, amplitudePriors(spec, priorVariance));
-    combiner.installForestBasis(1, wide.data(), 2);
+    combiner.setForestBasis(1, wide.data(), 2);
     TestPeer::setBcfGlue(combiner, aFixed, 0.0, 0.0);
 
     std::vector<Forest<ConstantGaussianLeaf>> forests(2);
@@ -7396,7 +7396,7 @@ static void testAmplitudeOffsetIndexing() {
   spec.z = z.data();
   AmplitudeForestCombiner<ConstantGaussianLeaf> combiner(
     data, spec, amplitudePriors(spec));
-  combiner.installForestBasis(0, wide.data(), 2);
+  combiner.setForestBasis(0, wide.data(), 2);
 
   // the RAGGED spelling, which is the only one that can name this layout: the
   // widened prognostic block's second coordinate is where the retired
@@ -7424,11 +7424,10 @@ static void testAmplitudeOffsetIndexing() {
   check(!TestPeer::bcfGlue(combiner, aOut, b0Out, b1Out),
         "the three-scalar reading refuses a layout that is not bcf's");
 
-  // the SURFACE route reaches the same install: what the fixture reached
-  // through installForestBasis directly, a caller reaches through
-  // setForestBasis, and a zero-width or non-finite basis is refused
+  // the same basis installs again, and a zero-width or non-finite one is
+  // refused
   check(combiner.setForestBasis(0, wide.data(), 2),
-        "the public route installs the same wide basis");
+        "the same wide basis installs again");
   check(!combiner.setForestBasis(0, wide.data(), 0),
         "a zero-width basis is refused");
   check(!combiner.setForestBasis(2, wide.data(), 1),
