@@ -1007,6 +1007,78 @@ void testReachBounds() {
   ext_rng_destroy(rng);
 }
 
+/// An offset of 1e16 at the rows of weight zero alone: the trees and the total
+/// at every other row are, bit for bit, those of a sampler without it, the
+/// total at the rows out is the trees' sum too, and so it stays once they are
+/// back in.
+template <typename R>
+void testRowsOut(const char* storage) {
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(rng, 12);
+  const DoorData data(1, rng);
+  constexpr std::size_t n = DoorData::n;
+  SamplerOptions options;
+  options.numTrees = 21;
+  options.numChains = 1;
+  options.numThreads = 1;
+  std::vector<double> weights(n), far(n), none(n, 0.0);
+  for (std::size_t i = 0; i < n; ++i) {
+    weights[i] = i % 3 == 0 ? 0.0 : 1.0 + static_cast<double>(i % 2);
+    if (i % 3 == 0) far[i] = i % 2 == 0 ? 1e16 : -1e16;
+  }
+  const auto label = [&](const char* what) {
+    return std::string("rows out, ") + storage + ": " + what;
+  };
+  {
+    ext_rng* rngs[2];
+    std::unique_ptr<Sampler<ConstantGaussianLeaf, R>> samplers[2];
+    for (int which = 0; which < 2; ++which) {
+      rngs[which] = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+      ext_rng_setSeed(rngs[which], 77);
+      samplers[which] = std::make_unique<Sampler<ConstantGaussianLeaf, R>>(
+        data.x.data(), data.y.data(), n, DoorData::p, nullptr, nullptr,
+        ResponseFamily::gaussian, 1.0, 3.0, 0.1, options, &rngs[which]);
+      samplers[which]->setWeights(weights.data());
+      samplers[which]->setOffset((which == 0 ? none : far).data(), false);
+    }
+    auto& plain = samplers[0]->chain(0);
+    auto& moved = samplers[1]->chain(0);
+    Results results;
+    bool sameTrees = true, sameTotals = true, summed = true;
+    for (int sweep = 0; sweep < 40; ++sweep) {
+      for (auto& each : samplers) each->run(1, 0, results);
+      for (std::size_t t = 0; t < options.numTrees; ++t)
+        sameTrees = sameTrees &&
+          sameBits(TestPeer::muByTree(plain, t), TestPeer::muByTree(moved, t));
+      for (std::size_t i = 0; i < n; ++i)
+        sameTotals = sameTotals &&
+          (weights[i] == 0.0 ||
+           TestPeer::totalFitsInForest(plain, 0)[i] ==
+             TestPeer::totalFitsInForest(moved, 0)[i]);
+      const TotalGap now = totalGap(moved, 0);
+      summed = summed &&
+        now.gap <= (std::is_same_v<R, float> ? 4e-6 : 1e-12);
+    }
+    check(sameTrees && sameTotals, label("they move no row in").c_str());
+    check(summed, label("the total there is the trees' sum").c_str());
+    check(TestPeer::totalFitsResums(plain) == 0 &&
+            TestPeer::totalFitsResums(moved) == 40,
+          label("only they ask for it, at every sweep").c_str());
+
+    // back in, with what their totals were formed from
+    samplers[1]->setWeights(nullptr);
+    samplers[1]->setOffset(none.data(), false);
+    TestPeer::totalFitsReachOut(moved, 0) = 1e20;
+    samplers[1]->run(1, 0, results);
+    check(TestPeer::totalFitsResums(moved) == 41 &&
+            totalGap(moved, 0).gap == 0.0 &&
+            TestPeer::totalFitsReachOut(moved, 0) < 2.0,
+          label("back in, they bring the size they had").c_str());
+    for (ext_rng* each : rngs) ext_rng_destroy(each);
+  }
+  ext_rng_destroy(rng);
+}
+
 }  // namespace
 
 void runTreeFitsTests() {
@@ -1035,5 +1107,7 @@ void runTreeFitsTests() {
   testReturns();
   testReturnInsideARun();
   testReachBounds();
+  testRowsOut<double>("fp64");
+  testRowsOut<float>("fp32");
   printf("ok: the total is the trees' sum after a far larger sweep\n");
 }

@@ -169,6 +169,18 @@ inline constexpr double forestCacheTolerance = 1.0e-8;
 template <>
 inline constexpr double forestCacheTolerance<float> = 1.0e-5;
 
+/// What Forest::totalFitsReach keeps, for the rows in the forest's likelihood
+/// in its last sweep and for those out of it, their weight not positive. Apart,
+/// because a row out moves nothing at a row in, not even its rounding.
+struct TotalFitsReach {
+  double in = 0.0, out = 0.0;
+
+  void raise(const TotalFitsReach& to) {
+    in = std::max(in, to.in);
+    out = std::max(out, to.out);
+  }
+};
+
 /// One ensemble of the backfitting sampler: its trees, their fits and working
 /// residual, the leaf model, the split selector, and the per-forest prior and
 /// options. A Chain holds one-or-more (BCF combines a prognostic and a
@@ -272,7 +284,7 @@ struct Forest {
   // sweep keeps totalFits by adding and taking away, so its distance from that
   // sum is a few roundings of ResidT at this size, whatever the size of the
   // fits now; a factor applied in place multiplies it with them
-  double totalFitsReach = 0.0;
+  TotalFitsReach totalFitsReach;
   // the running per-tree residual; fp64 by default, fp32 under the opt-in
   // storage axis
   std::vector<ResidT> treeY;

@@ -298,7 +298,9 @@ again once rounding at that size is half the digits of the fits as they stand
 (`totalFitsReachBound`: 2^26 times them in double, 2^12 in float). The fits
 count as no smaller than the unit the forest's response is on
 (`ForestResponse::fitUnit`). An ordinary run never gets there, so its draws are
-those of the difference updates alone.
+those of the difference updates alone. Rows out of the likelihood are judged
+apart and summed apart, so nothing at them moves the rows in, by rounding
+either.
 
 Two per-observation channels ride alongside, only one of them per-forest.
 `Chain::setForestWeights` installs a precision factor composed into forest f's

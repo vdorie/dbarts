@@ -202,6 +202,17 @@ struct StoreRow {
 template <typename Stored>
 StoreRow(Stored*) -> StoreRow<Stored>;
 
+/// Writes the value of a row without a positive weight and leaves the others.
+struct StoreRowOut {
+  double* out;
+  const double* weights;
+
+  BARTCORE_ALWAYS_INLINE void operator()(std::size_t i, std::size_t,
+                                         double value) const {
+    out[i] = weights[i] > 0.0 ? out[i] : value;
+  }
+};
+
 /// Adds a row's value to what is held for it.
 struct AddRow {
   double* held;
@@ -229,7 +240,7 @@ class LargestMagnitude {
 public:
   static constexpr std::size_t count = 4;
 
-  BARTCORE_ALWAYS_INLINE void add(std::size_t lane, double value) {
+  BARTCORE_ALWAYS_INLINE void add(std::size_t, std::size_t lane, double value) {
     const double magnitude = std::fabs(value);
     lanes_[lane] = magnitude > lanes_[lane] ? magnitude : lanes_[lane];
   }
@@ -242,42 +253,63 @@ private:
   std::array<double, count> lanes_{};
 };
 
-/// Folds a row's value into the largest seen.
-struct FoldMagnitude {
-  static constexpr std::size_t batch = LargestMagnitude::count;
+/// The largest absolute values of the rows of positive weight and of the
+/// others, apart.
+struct LargestByWeight {
+  const double* weights;
+  LargestMagnitude in, out;
 
-  LargestMagnitude& largest;
-
-  BARTCORE_ALWAYS_INLINE void operator()(std::size_t, std::size_t lane,
-                                         double value) const {
-    largest.add(lane, value);
+  BARTCORE_ALWAYS_INLINE void add(std::size_t i, std::size_t lane,
+                                  double value) {
+    const bool isIn = weights[i] > 0.0;
+    in.add(i, lane, isIn ? value : 0.0);
+    out.add(i, lane, isIn ? 0.0 : value);
   }
 };
 
+/// Folds a row's value into the largest seen, a LargestMagnitude or a
+/// LargestByWeight.
+template <typename Largest>
+struct FoldMagnitude {
+  static constexpr std::size_t batch = LargestMagnitude::count;
+
+  Largest& largest;
+
+  BARTCORE_ALWAYS_INLINE void operator()(std::size_t i, std::size_t lane,
+                                         double value) const {
+    largest.add(i, lane, value);
+  }
+};
+template <typename Largest>
+FoldMagnitude(Largest&) -> FoldMagnitude<Largest>;
+
 /// Folds what an array holds for the row into the largest seen, whatever the
 /// row's value.
+template <typename Largest>
 struct FoldMagnitudeOf {
   static constexpr std::size_t batch = LargestMagnitude::count;
 
   const double* rows;
-  LargestMagnitude& largest;
+  Largest& largest;
 
   BARTCORE_ALWAYS_INLINE void operator()(std::size_t i, std::size_t lane,
                                          double) const {
-    largest.add(lane, rows[i]);
+    largest.add(i, lane, rows[i]);
   }
 };
+template <typename Largest>
+FoldMagnitudeOf(const double*, Largest&) -> FoldMagnitudeOf<Largest>;
 
 /// Folds the fits of trees 0 to \p numTrees - 1 into \p held, a value a row for
 /// \p numRows rows, in tree order: ((held op fit) op fit) op ..., Op being the
-/// operation. fitOf(t) is tree t's fit by row, of one type for every tree. Each
-/// value stored is also handed to \p consume.
+/// operation. fitOf(t) is tree t's fit by row, of one type for every tree. What
+/// is formed goes to \p consume, whose first is to store it in \p held.
 ///
 /// Four trees are taken a pass over the rows, which keeps that order exactly
 /// and reads and writes what is held a quarter as often.
 template <typename Op, typename FitOf, typename... Consume>
 void foldFits(std::size_t numTrees, std::size_t numRows, const FitOf& fitOf,
-              double* held, const Consume&... consume) {
+              const double* held, const Consume&... consume) {
   using Fit = decltype(fitOf(std::size_t(0)));
   std::size_t t = 0;
   for ( ; t + 4 <= numTrees; t += 4)
@@ -285,10 +317,10 @@ void foldFits(std::size_t numTrees, std::size_t numRows, const FitOf& fitOf,
       numRows,
       Folded<Op, Fit, 4>{held,
                          {fitOf(t), fitOf(t + 1), fitOf(t + 2), fitOf(t + 3)}},
-      StoreRow{held}, consume...);
+      consume...);
   for ( ; t < numTrees; ++t)
     forEachRow<double>(numRows, Folded<Op, Fit, 1>{held, {fitOf(t)}},
-                       StoreRow{held}, consume...);
+                       consume...);
 }
 
 /// Brings an array of row numbers into cache in step with the pass, one hint a

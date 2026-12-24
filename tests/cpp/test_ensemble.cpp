@@ -534,6 +534,7 @@ OrbitStep takeOrbitStep(ConstantLeafSampler& sampler, FrozenForest& frozen,
   };
   std::vector<double> totalsBefore = forestTotals(sampler, 0);
   const double reachBefore = TestPeer::totalFitsReach(chain, 0) = 0x1p10;
+  const double outBefore = TestPeer::totalFitsReachOut(chain, 0) = 0x1p11;
   mapped.latentsBefore = copyOf(TestPeer::latents(chain));
   mapped.workingBefore = copyOf(TestPeer::workingResponse(chain));
   mapped.weightsBefore = copyOf(TestPeer::workingWeights(chain));
@@ -565,8 +566,10 @@ OrbitStep takeOrbitStep(ConstantLeafSampler& sampler, FrozenForest& frozen,
     TestPeer::totalFitsScale(chain) == (inPlace ? factor : 1.0);
   // the rounding the totals carry is multiplied with them, and leaves with a sum
   mapped.totalsMapped = mapped.totalsMapped &&
-    (inPlace ? TestPeer::totalFitsReach(chain, 0) == reachBefore * factor
-             : TestPeer::totalFitsReach(chain, 0) < reachBefore * 0.5);
+    (inPlace ? TestPeer::totalFitsReach(chain, 0) == reachBefore * factor &&
+                 TestPeer::totalFitsReachOut(chain, 0) == outBefore * factor
+             : TestPeer::totalFitsReach(chain, 0) < reachBefore * 0.5 &&
+                 TestPeer::totalFitsReachOut(chain, 0) < reachBefore * 0.5);
   for (size_t i = 0; i < rescaleN; ++i)
     mapped.totalsMapped = mapped.totalsMapped &&
       (inPlace ? totals[i] == totalsBefore[i] * factor &&
@@ -1179,6 +1182,7 @@ struct Standing {
       forests.insert(forests.end(), total.begin(), total.end());
       forests.push_back(TestPeer::forestTotalFitsScale(chain, f));
       forests.push_back(TestPeer::totalFitsReach(chain, f));
+      forests.push_back(TestPeer::totalFitsReachOut(chain, f));
       forests.push_back(TestPeer::forestKAt(chain, f));
     }
     const double* latents = TestPeer::latents(chain);

@@ -128,8 +128,10 @@ void testFolds(std::size_t n) {
           expected[i] += fits[t * n + i];
           product[i] *= fits[t * n + i];
         }
-      foldFits<std::plus<>>(numTrees, n, fitOf, out.data());
-      foldFits<std::multiplies<>>(numTrees, n, fitOf, outProduct.data());
+      foldFits<std::plus<>>(numTrees, n, fitOf, out.data(),
+                            StoreRow{out.data()});
+      foldFits<std::multiplies<>>(numTrees, n, fitOf, outProduct.data(),
+                                  StoreRow{outProduct.data()});
       std::snprintf(what, sizeof what, "%s fit, n = %zu: %zu trees folded in "
                     "tree order", kind, n, numTrees);
       check(out == expected && outProduct == product, what);
@@ -191,6 +193,33 @@ void testMagnitudes(std::size_t n) {
                 "n = %zu: the largest magnitude in every row", n);
   check(found, what);
 
+  // by weight: each row on its own side, whichever that is, and what is stored
+  // for the rows out alone
+  bool apart = true;
+  for (std::size_t at = 0; at < n; ++at) {
+    std::vector<double> weights(n), each(n), held(n, 0.5);
+    for (std::size_t i = 0; i < n; ++i) {
+      weights[i] = (i + at) % 3 == 0 ? 0.0 : 2.0;
+      each[i] = i == at ? -9.0 : 1.0;
+    }
+    LargestByWeight ofValue{weights.data(), {}, {}},
+      ofArray{weights.data(), {}, {}};
+    forEachRow<double>(n, DenseFit{each.data()},
+                       StoreRowOut{held.data(), weights.data()},
+                       FoldMagnitude{ofValue},
+                       FoldMagnitudeOf{each.data(), ofArray});
+    double in = 0.0, out = 0.0;
+    for (std::size_t i = 0; i < n; ++i) {
+      double& side = weights[i] > 0.0 ? in : out;
+      side = std::max(side, std::fabs(each[i]));
+      apart = apart && held[i] == (weights[i] > 0.0 ? 0.5 : each[i]);
+    }
+    for (const LargestByWeight* largest : {&ofValue, &ofArray})
+      apart = apart && largest->in.value() == in && largest->out.value() == out;
+  }
+  std::snprintf(what, sizeof what, "n = %zu: rows in and rows out apart", n);
+  check(apart, what);
+
   // a fold of trees hands on what it stores: +5 and then -5 leaves nothing in
   // the total, so only the pass over four trees sees it, and a last tree of 7
   // only the pass over that one
@@ -200,7 +229,7 @@ void testMagnitudes(std::size_t n) {
     LargestMagnitude largest;
     foldFits<std::plus<>>(
       trees.size(), n, [&](std::size_t t) { return DenseFit{trees[t]}; },
-      total.data(), FoldMagnitude{largest});
+      total.data(), StoreRow{total.data()}, FoldMagnitude{largest});
     return largest.value();
   };
   const double* zero = none.data();

@@ -682,10 +682,15 @@ struct TestPeer {
     return chain.forests_[f].totalFitsScale;
   }
   /// Forest f's totalFitsReach, writable, so a test can put it at the bound
-  /// past which a sweep's end sums the total from the trees.
+  /// past which a sweep's end sums the total from the trees: that of the rows
+  /// in the likelihood, and that of the rows out.
   template <IntegrableLeafModel L, typename R>
   static double& totalFitsReach(Chain<L, R>& chain, std::size_t f) {
-    return chain.forests_[f].totalFitsReach;
+    return chain.forests_[f].totalFitsReach.in;
+  }
+  template <IntegrableLeafModel L, typename R>
+  static double& totalFitsReachOut(Chain<L, R>& chain, std::size_t f) {
+    return chain.forests_[f].totalFitsReach.out;
   }
   /// How many totals the ends of the chain's sweeps have summed from the trees.
   template <IntegrableLeafModel L, typename R>

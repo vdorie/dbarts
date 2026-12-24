@@ -2827,34 +2827,57 @@ public:
   void rebuildForestTotalFits(Forest<L, ResidT>& forest) noexcept {
     zeroTotalFits(forest);
     LargestMagnitude largestTotal;
+    double* total = forest.totalFits.data();
     foldFits<std::plus<>>(
       forest.numTrees, data_.numObservations,
-      [&](size_t t) { return treeFitByRow(forest, t); },
-      forest.totalFits.data(), FoldMagnitude{largestTotal});
-    forest.totalFitsReach = largestTotal.value();
+      [&](size_t t) { return treeFitByRow(forest, t); }, total,
+      StoreRow{total}, FoldMagnitude{largestTotal});
+    forest.totalFitsReach = {largestTotal.value(), largestTotal.value()};
     for (size_t t = 0; t < forest.numTrees; ++t) noteTreeFitReach(forest, t);
+  }
+
+  /// Sums forest's trees again at the rows \p weights leaves out, to what
+  /// rebuildForestTotalFits gives there, and leaves the rows in as they are.
+  void rebuildTotalFitsOfRowsOut(Forest<L, ResidT>& forest,
+                                 const double* weights) noexcept {
+    const size_t n = data_.numObservations;
+    double* total = forest.totalFits.data();
+    const StoreRowOut store{total, weights};
+    LargestByWeight largestTotal{weights, {}, {}};
+    forEachRow<double>(n, ConstantFit{0.0}, store);
+    foldFits<std::plus<>>(
+      forest.numTrees, n, [&](size_t t) { return treeFitByRow(forest, t); },
+      total, store, FoldMagnitude{largestTotal});
+    forest.totalFitsReach.out = largestTotal.out.value();
+    for (size_t t = 0; t < forest.numTrees; ++t)
+      forest.totalFitsReach.raise({0.0, largestTreeFit(forest, t)});
   }
 
   /// Zeroes forest's totalFits, for its trees' fits to be added to.
   void zeroTotalFits(Forest<L, ResidT>& forest) noexcept {
     std::fill(forest.totalFits.begin(), forest.totalFits.end(), 0.0);
     forest.totalFitsScale = 1.0;
-    forest.totalFitsReach = 0.0;
+    forest.totalFitsReach = {};
   }
 
   /// Raises forest's totalFitsReach to the largest of tree t's fits.
   void noteTreeFitReach(Forest<L, ResidT>& forest, size_t t) noexcept {
-    double largest;
+    const double largest = largestTreeFit(forest, t);
+    forest.totalFitsReach.raise({largest, largest});
+  }
+
+  /// The largest absolute value of tree t's fits.
+  double largestTreeFit(const Forest<L, ResidT>& forest,
+                        size_t t) const noexcept {
     if constexpr (leafIsConstant) {
-      largest =
-        largestLeafValueBelow(forest.trees[t], 0, forest.muByTree[t].data());
+      return largestLeafValueBelow(forest.trees[t], 0,
+                                   forest.muByTree[t].data());
     } else {
-      LargestMagnitude largestFit;
+      LargestMagnitude largest;
       forEachRow<double>(data_.numObservations, treeFitByRow(forest, t),
-                         FoldMagnitude{largestFit});
-      largest = largestFit.value();
+                         FoldMagnitude{largest});
+      return largest.value();
     }
-    forest.totalFitsReach = std::max(forest.totalFitsReach, largest);
   }
 
   /// The largest absolute value \p mu holds for the leaves of node \p i's
@@ -3153,7 +3176,7 @@ public:
 
         // rebuild the running total for the latent/sigma updates and recording;
         // the last tree's new fits retire here instead of in a pass of their own
-        finalizeTotalFits(forest, forestY, fitUnit);
+        finalizeTotalFits(forest, forestY, forestWeights, fitUnit);
       }
 
       // a single forest reports its own fits; BCF the a mu + b_z tau blend,
@@ -4215,7 +4238,7 @@ public:
             treeInFlightRegrown_ = false;
           }
 
-          finalizeTotalFits(forest, forestY, fitUnit);
+          finalizeTotalFits(forest, forestY, forestWeights, fitUnit);
         }
 
         if (!sigmaIsFixed_)
@@ -8074,7 +8097,8 @@ private:
       foldFits<std::plus<>>(
         last - first, end - begin,
         [&](size_t k) { return testFitByRow(forest, first + k, begin); },
-        forest.totalTestFits.data() + begin);
+        forest.totalTestFits.data() + begin,
+        StoreRow{forest.totalTestFits.data() + begin});
     });
     forest.testLeaves.clearMarks(first, last);
   }
@@ -8471,7 +8495,7 @@ private:
           return GatheredFit{factors[j].data(), vf.testLeaves.leafOf(j) + begin,
                              factors[j].size()};
         },
-        fits);
+        fits, StoreRow{fits});
     });
     vf.testLeaves.clearMarks(0, vf.numTrees);
   }
@@ -8786,23 +8810,48 @@ private:
   /// forest now explains, by whichever way they came and went, and not
   /// otherwise. The fits are taken to be no smaller than \p fitUnit
   /// (ForestResponse), so trees near zero do not ask for a sum.
+  ///
+  /// The rows \p weights leaves out, where it is not null, are judged apart,
+  /// and a sum that they alone ask for is taken at them alone: a response of
+  /// any size at such a row leaves every draw as it was.
   void finalizeTotalFits(Forest<L, ResidT>& forest, const double* forestY,
-                         double fitUnit) {
+                         const double* weights, double fitUnit) {
     if (forest.numTrees == 0) return;
-    LargestMagnitude largestResponse, largestTotal;
-    forEachRow<double>(data_.numObservations,
-                       ResponseLess{forestY, forest.treeY.data(),
-                                    treeFitByRow(forest, forest.numTrees - 1)},
-                       StoreRow{forest.totalFits.data()},
-                       FoldMagnitudeOf{forestY, largestResponse},
-                       FoldMagnitude{largestTotal});
-    forest.totalFitsReach = std::max(
-      {forest.totalFitsReach, largestResponse.value(), largestTotal.value()});
-    if (forest.totalFitsReach >
-        totalFitsReachBound<ResidT> * std::max(fitUnit, largestTotal.value())) {
-      rebuildForestTotalFits(forest);
-      ++totalFitsResums_;
+    const auto formTotal = [&](auto& response, auto& total) {
+      forEachRow<double>(
+        data_.numObservations,
+        ResponseLess{forestY, forest.treeY.data(),
+                     treeFitByRow(forest, forest.numTrees - 1)},
+        StoreRow{forest.totalFits.data()}, FoldMagnitudeOf{forestY, response},
+        FoldMagnitude{total});
+    };
+    TotalFitsReach& reach = forest.totalFitsReach;
+    TotalFitsReach largestTotal;
+    if (weights == nullptr) {
+      LargestMagnitude response, total;
+      formTotal(response, total);
+      largestTotal.in = total.value();
+      // no row is out now, and one that was brings what it was formed from
+      reach = {std::max({reach.in, reach.out, response.value()}), 0.0};
+    } else {
+      LargestByWeight response{weights, {}, {}}, total{weights, {}, {}};
+      formTotal(response, total);
+      largestTotal = {total.in.value(), total.out.value()};
+      reach.raise({response.in.value(), response.out.value()});
     }
+    reach.raise(largestTotal);
+
+    const auto isPastBound = [&](double reached, double largest) {
+      return reached >
+        totalFitsReachBound<ResidT> * std::max(fitUnit, largest);
+    };
+    if (isPastBound(reach.in, largestTotal.in))
+      rebuildForestTotalFits(forest);
+    else if (isPastBound(reach.out, largestTotal.out))
+      rebuildTotalFitsOfRowsOut(forest, weights);
+    else
+      return;
+    ++totalFitsResums_;
   }
 
 #ifndef NDEBUG
@@ -8824,7 +8873,8 @@ private:
       double total = forest.totalFits[i];
       if (!(std::fabs(total - gather) <=
             forestCacheTolerance<ResidT> *
-              (1.0 + std::fabs(total) + forest.totalFitsReach)))
+              (1.0 + std::fabs(total) +
+               std::max(forest.totalFitsReach.in, forest.totalFitsReach.out))))
         return false;
     }
     return true;
@@ -9276,7 +9326,8 @@ private:
           double* total = forest.totalFits.data();
           for (size_t i = 0; i < n; ++i) total[i] *= factor;
           forest.totalFitsScale = scale;
-          forest.totalFitsReach *= factor;
+          forest.totalFitsReach.in *= factor;
+          forest.totalFitsReach.out *= factor;
         } else {
           rebuildForestTotalFits(forest);
         }
@@ -10502,8 +10553,8 @@ private:
   // factor, the reach and k; and the latents with their row marks. Written by
   // every collapsed move; read only by undoCollapsedRescale
   struct CollapsedUndo {
-    std::vector<double> leaves, totalFits, totalFitsScales, totalFitsReaches,
-      ks, latents;
+    std::vector<double> leaves, totalFits, totalFitsScales, ks, latents;
+    std::vector<TotalFitsReach> totalFitsReaches;
     std::vector<std::uint8_t> rowMarks;
   } collapsedUndo_;
   // the map's anchor s, and the response units in one s, which a stated sd is
