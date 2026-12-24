@@ -132,7 +132,7 @@ xbart(
      A positive integer; as in \code{\link{dbartsControl}}, thins each cell's chain against serial correlation. \code{n.samples} are still returned regardless.
    }
    \item{storage}{
-     A character string selecting the precision of the internal running residual, spelled and defaulted as in \code{\link{dbartsControl}}. Every cell's sampler is created over a shared per-fold data handle, a path the engine keeps in double precision regardless of family or leaf model; \code{"single"} is refused rather than silently ignored.
+     The precision in which each fit keeps its running residual, \code{"double"} (the default) or \code{"single"}; see \code{\link{dbartsControl}}'s \code{storage}. \code{"single"} is supported only for continuous responses with constant leaves, and changes the losses slightly.
    }
 }
 \details{

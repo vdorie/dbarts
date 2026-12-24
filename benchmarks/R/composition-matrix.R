@@ -111,7 +111,7 @@ matrixPath <- file.path(
 # Deliberate: update these when the matrix, or the set of checks, changes on
 # purpose. nonDash counts the non-"-" alternatives parsed per table.
 pinNonDash <- c(table1 = 50L, table2 = 24L)
-pinChecks <- c(table1 = 61L, table2 = 27L, prose = 259L)
+pinChecks <- c(table1 = 61L, table2 = 27L, prose = 260L)
 
 pinStop <- function(what, got, pinned) {
   stop(
@@ -2017,10 +2017,25 @@ for (fixture in names(singleRefusals)) {
 addCheck(
   "prose",
   "single precision xbart",
+  "S",
+  function(s, seed) {
+    single <- doXbart("gaussian", seed, storage = "single")
+    double <- doXbart("gaussian", seed)
+    effect(!identical(single, double), "losses other than double's")
+    effect(
+      isTRUE(all.equal(single, double, tolerance = 1e-4)),
+      "the losses of the same fit in double"
+    )
+  },
+  anchor = singleAnchor
+)
+addCheck(
+  "prose",
+  "single precision xbart probit",
   "M",
-  function(s, seed) doXbart("gaussian", seed, storage = "single"),
-  anchor = "and always by `xbart()`",
-  msg = "storage = \"single\" is not supported for this sampler"
+  function(s, seed) doXbart("probit", seed, storage = "single"),
+  anchor = singleAnchor,
+  msg = singleFamilyText
 )
 
 sparseAnchor <- "is taken at creation by every family but hurdle"

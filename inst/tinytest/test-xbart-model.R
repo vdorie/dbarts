@@ -156,15 +156,39 @@ expect_false(identical(
   quickXbart(seed = 13L, n.thin = 1L),
   quickXbart(seed = 13L, n.thin = 3L)
 ))
-# storage: xbart always creates its per-fold samplers over a shared data
-# handle (bartcoreDataHandle/bartcoreSamplerFromHandle), a path the engine
-# keeps fp64-only regardless of family;
-# "single" reaching the fit is demonstrated by it reaching that refusal
-# rather than being silently dropped, while the "double" default still runs
-expect_silent(quickXbart(seed = 14L, storage = "double"))
+# storage: in single precision each fold's fit draws the trees it draws in
+# double, so the losses agree to that precision and are not the same numbers,
+# whether the argument or the control says it
+double <- quickXbart(seed = 14L, storage = "double")
+single <- quickXbart(seed = 14L, storage = "single")
+expect_false(identical(single, double))
+expect_equal(single, double, tolerance = 1e-5)
+expect_identical(
+  quickXbart(seed = 14L, control = dbartsControl(storage = "single")),
+  single
+)
+# a fit that cannot keep it is refused as any other fit of its kind is
+unsupported <- paste(
+  "storage = \"single\" is currently supported only for gaussian models with",
+  "constant leaves"
+)
 expect_error(
-  quickXbart(seed = 14L, storage = "single"),
-  pattern = "storage = \"single\" is not supported"
+  quickXbart(seed = 14L, storage = "single", leaf.prior = linear(1L)),
+  unsupported,
+  fixed = TRUE
+)
+expect_error(
+  xbart(
+    x,
+    as.integer(y > stats::median(y)),
+    n.reps = 1L,
+    n.samples = 2L,
+    n.burn = c(1L, 1L),
+    n.threads = 1L,
+    storage = "single"
+  ),
+  unsupported,
+  fixed = TRUE
 )
 
 # shape-check refusals (f2), mirroring dbartsControl's own validity messages

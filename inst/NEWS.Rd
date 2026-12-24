@@ -805,8 +805,8 @@
             times at 10,000, 1.7 times for four chains on four threads, and
             1.6 times for a probit fit. The gap widens with the number of
             observations. \code{storage = "single"} (a
-            \code{\link{dbartsControl}} and \code{bart} argument) keeps the running residual in single
-            precision. At a million observations with two or more chains
+            \code{\link{dbartsControl}}, \code{bart} and \code{xbart}
+            argument) keeps the running residual in single precision. At a million observations with two or more chains
             running at the same time this can make a fit about 1.3 times
             as fast, depending on the machine; the gain is smaller with one
             chain, and there is none at 100,000 observations or fewer. It is
@@ -1160,8 +1160,7 @@
       \item \code{xbart} runs over the same sampler as \code{bart}, so it
             takes \code{family}, \code{factors}, \code{split.probs}
             (a vector or \code{dart()}), \code{leaf.prior} and sparse
-            predictors; it accepts only
-            \code{storage = "double"}. Its
+            predictors. Its
             \code{k} may mix fixed values and hyperpriors
             (\code{k = list(1, 2, chi())}), \code{sd} crossvalidates the
             leaf spread, and \code{parallel} and \code{cl} choose forked,

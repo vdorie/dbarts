@@ -209,13 +209,12 @@ What the engine's builders take beyond the family. Each rule has its probes in
 not on all; a refusal below is `M`, a thing not built, but the last rule's, which is `R`.
 
 - **Single precision.** `storage = "single"` is taken by a gaussian or Student-t fit with constant
-  leaves, weighted or not, over dense or sparse predictors. It is refused for the latent families and
-  aft, for monotone, linear and GP leaves
+  leaves, weighted or not, over dense or sparse predictors, and by a gaussian `xbart()`. It is
+  refused for the latent families and aft, for monotone, linear and GP leaves
   (["currently supported only for gaussian models"](../../src/sampler_build.cpp)), under a
   variance forest, for several forests
   ([`refuseForestComposition`](../../src/sampler_build.cpp)) and multinomial
-  ([`refuseMultinomialStatement`](../../R/spec.R)), and always by `xbart()`, whose folds are built
-  over a shared store ([`bartcore_createFromHandle`](../../src/R_interface_bartcore.cpp)).
+  ([`refuseMultinomialStatement`](../../R/spec.R)).
 - **Sparse predictors.** A `dgCMatrix` is taken at creation by every family but hurdle, the survival
   ones, hetero, several forests and multinomial included, by its test rows where it takes any and by
   `xbart()`; hurdle (["does not take a sparse design matrix"](../../R/bart.R)) refuses it.
@@ -262,7 +261,6 @@ is VD's. REFUSED (`R`) cells are absent, being part of the models.
 | An engine per-observation log-likelihood channel | multinomial | [`multinomialLogLik`](../../R/generics.R) |
 | Whole-data `setData` | bcf | docs/design/model-space-survey.md, Doors 1 and 3 |
 | Test rows, combined and per forest | bcf | [f15], dec-B988 |
-| `xbart(storage = "single")` | gaussian | section 6, dec-B985 |
 | Active-rows-mask evidence for the latent sub-families | bcf | docs/plans/bcf-latent-evidence.md; the exact gate is recorded, SBC is measured (both latent arms a chain-length finding rather than a matrix member) and the three equivalence scenarios are in the baseline, so the mask is what is left |
 
 **Not gaps** - structurally impossible or settled by decision, not open work:
