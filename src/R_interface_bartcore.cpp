@@ -6450,6 +6450,8 @@ SEXP bartcore_setTestPredictor(SEXP ptrExpr, SEXP xTestExpr) {
       if (!installTestContainer(*holder.sampler, parsed))
         Rf_error("a leaf covariate column cannot be a sparse test column; "
                  "supply it as a dense test column");
+      // the buffer follows the rows, as below
+      holder.ownedTestOffset.resize(parsed.view.numRows);
       return R_NilValue;
     });
   SEXP dims = Rf_getAttrib(xTestExpr, R_DimSymbol);
@@ -6493,6 +6495,27 @@ SEXP bartcore_setTestOffset(SEXP ptrExpr, SEXP offsetExpr) {
   return R_NilValue;
 }
 
+/// The test offset that comes with new test rows, null for none, in a buffer
+/// sized to those rows either way, so that a later set allocates nothing. Made
+/// before the rows change and installed after, so that nothing can fail while
+/// the engine holds new rows and the old offset.
+class NewTestOffset {
+ public:
+  NewTestOffset(SEXP offsetExpr, size_t numRows)
+    : owned_(numRows),
+      values_(adoptVector(
+        owned_, Rf_isNull(offsetExpr) ? NULL : REAL(offsetExpr), numRows)) {}
+
+  void installIn(BartcoreHolder& holder) {
+    holder.ownedTestOffset.swap(owned_);
+    holder.sampler->setTestOffset(values_);
+  }
+
+ private:
+  std::vector<double> owned_;
+  const double* values_;
+};
+
 // The combined form the row count may change through; offsetExpr null
 // clears the offset alongside the new predictors. A null test matrix
 // removes the test data (its offset must be null as well).
@@ -6530,12 +6553,11 @@ SEXP bartcore_setTestPredictorAndOffset(SEXP ptrExpr, SEXP xTestExpr,
            static_cast<size_t>(Rf_xlength(offsetExpr)) != parsed.view.numRows))
         Rf_error("length of test offset must equal number of rows in test "
                  "matrix");
+      NewTestOffset testOffset(offsetExpr, parsed.view.numRows);
       if (!installTestContainer(*holder.sampler, parsed))
         Rf_error("a leaf covariate column cannot be a sparse test column; "
                  "supply it as a dense test column");
-      holder.sampler->setTestOffset(adoptVector(
-        holder.ownedTestOffset,
-        Rf_isNull(offsetExpr) ? NULL : REAL(offsetExpr), parsed.view.numRows));
+      testOffset.installIn(holder);
       return R_NilValue;
     });
   SEXP dims = Rf_getAttrib(xTestExpr, R_DimSymbol);
@@ -6554,10 +6576,9 @@ SEXP bartcore_setTestPredictorAndOffset(SEXP ptrExpr, SEXP xTestExpr,
                          numTestObservations);
 
   // buildTest owns the test values; only the borrowed test offset is pinned
+  NewTestOffset testOffset(offsetExpr, numTestObservations);
   holder.sampler->setTestPredictors(REAL(xTestExpr), numTestObservations);
-  holder.sampler->setTestOffset(adoptVector(
-    holder.ownedTestOffset, Rf_isNull(offsetExpr) ? NULL : REAL(offsetExpr),
-    numTestObservations));
+  testOffset.installIn(holder);
   return R_NilValue;
 }
 

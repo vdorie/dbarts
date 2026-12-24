@@ -1564,9 +1564,10 @@ dbarts_status dbarts_sampler_setOffset(dbarts_sampler* sampler,
 /// caller's testOffset is free on return.
 ///
 /// DBARTS_UNSUPPORTED on a sampler of several forests, multinomial included,
-/// whatever testOffset is: it has no one fit a row to add a value to. Values
-/// for a sampler with no test rows, or any that are not finite, are
-/// DBARTS_INVALID_ARGUMENT; null is DBARTS_OK there and does nothing.
+/// whatever testOffset is: such a sampler has no single fit at a test row to
+/// add a value to. A value that is not finite is DBARTS_INVALID_ARGUMENT, and
+/// so is any value for a sampler with no test rows, where null is DBARTS_OK and
+/// does nothing.
 dbarts_status dbarts_sampler_setTestOffset(dbarts_sampler* sampler,
                                            const double* testOffset);
 /// Holds the residual standard deviation at sigma (original response scale)
