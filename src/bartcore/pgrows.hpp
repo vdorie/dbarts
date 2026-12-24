@@ -5,10 +5,11 @@
 // 1. psi not finite: NaN, no generator draw, as the unit draw itself gives;
 // 2. fl(b |psi|) >= 2^222: the mean draw;
 // 3. |psi| >= 4.5 and mean tries (1 + e^-|psi|)^b of at most e, or e^3 from a
-//    shape of 50,000, unless b is a whole number below 8, or below 25 with
-//    |psi| < 6: one exact rejection draw of the whole shape;
-// 4. b from 1,000 at a row that is not marked: the accept-or-keep step from
-//    the row's value;
+//    shape of 50,000, or of 5,000 at a marked row, unless b is a whole number
+//    below 8, or below 25 with |psi| < 6: one exact rejection draw of the whole
+//    shape;
+// 4. b from 1,000 to 1e6 at a row that is not marked: the accept-or-keep step
+//    from the row's value;
 // 5. otherwise the split: floor(b) unit draws, plus an exact rejection draw of
 //    the fraction where b is not whole.
 //
