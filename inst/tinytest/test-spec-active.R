@@ -231,6 +231,9 @@ lockBinding(entry, namespace)
 byHand <- specOf(dbartsData(x, y), active = mask)
 dbarts:::dataActive(byHand$data) <- replace(mask, 1L, 0.5)
 expect_error(made(byHand), "active rows must be exactly 0 or 1", fixed = TRUE)
+# one of all ones is no mask of the sampler made
+dbarts:::dataActive(byHand$data) <- rep(1, n)
+expect_null(kept(made(byHand)))
 
 # aft takes no weights: the estimate is that of the rows in
 logTime <- x[, 1L] + rnorm(n, 0, 0.5)

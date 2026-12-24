@@ -170,8 +170,7 @@ inline std::unique_ptr<SamplerBase> createSampler(
 /// sampler's lifetime; the raw-x mutation surface must not be called on the
 /// result when the store holds no raw values. Every designated leaf covariate
 /// must be a column the store serves raw values of, which a view gathers when
-/// built with the designation. A refused composition leaves the store as it
-/// was.
+/// built with the designation.
 inline std::unique_ptr<SamplerBase> createSamplerOverStore(
   ColumnStore&& store, const double* y, const double* weights,
   const double* offset, ResponseFamily family, double sigmaEstimate,
