@@ -123,12 +123,10 @@ static bool sameBits(const std::vector<std::vector<FlatNode>>& a,
   return true;
 }
 
-bool statesIdentical(const SamplerStateData& a, const SamplerStateData& b) {
+bool keptDrawsIdentical(const SamplerStateData& a, const SamplerStateData& b) {
   if (a.chains.size() != b.chains.size() ||
-      !sameBits(a.cutPoints, b.cutPoints) || !sameBits(a.cutMass, b.cutMass) ||
       a.currentSampleNum != b.currentSampleNum ||
-      a.recordedDraws != b.recordedDraws ||
-      a.missingColumns != b.missingColumns)
+      a.recordedDraws != b.recordedDraws)
     return false;
   for (size_t c = 0; c < a.chains.size(); ++c) {
     const ChainStateData& x(a.chains[c]);
@@ -137,12 +135,31 @@ bool statesIdentical(const SamplerStateData& a, const SamplerStateData& b) {
     for (size_t f = 0; f < x.forests.size(); ++f) {
       const ForestStateData& xf(x.forests[f]);
       const ForestStateData& yf(y.forests[f]);
-      if (!sameBits(xf.trees, yf.trees) ||
-          !sameBits(xf.savedTrees, yf.savedTrees) ||
-          !sameBits(xf.treeParams, yf.treeParams) ||
+      if (!sameBits(xf.savedTrees, yf.savedTrees) ||
           !sameBits(xf.savedTreeParams, yf.savedTreeParams) ||
-          xf.treeMasks != yf.treeMasks ||
-          xf.savedTreeMasks != yf.savedTreeMasks || !sameBits(xf.k, yf.k) ||
+          xf.savedTreeMasks != yf.savedTreeMasks)
+        return false;
+    }
+    if (!sameBits(x.savedVarianceTrees, y.savedVarianceTrees) ||
+        x.savedVarianceTreeMasks != y.savedVarianceTreeMasks)
+      return false;
+  }
+  return true;
+}
+
+bool statesIdentical(const SamplerStateData& a, const SamplerStateData& b) {
+  if (!keptDrawsIdentical(a, b) || !sameBits(a.cutPoints, b.cutPoints) ||
+      !sameBits(a.cutMass, b.cutMass) || a.missingColumns != b.missingColumns)
+    return false;
+  for (size_t c = 0; c < a.chains.size(); ++c) {
+    const ChainStateData& x(a.chains[c]);
+    const ChainStateData& y(b.chains[c]);
+    for (size_t f = 0; f < x.forests.size(); ++f) {
+      const ForestStateData& xf(x.forests[f]);
+      const ForestStateData& yf(y.forests[f]);
+      if (!sameBits(xf.trees, yf.trees) ||
+          !sameBits(xf.treeParams, yf.treeParams) ||
+          xf.treeMasks != yf.treeMasks || !sameBits(xf.k, yf.k) ||
           !sameBits(xf.leafCovariateCenters, yf.leafCovariateCenters) ||
           !sameBits(xf.leafCovariateScales, yf.leafCovariateScales) ||
           !sameBits(xf.leafLengthscales, yf.leafLengthscales))
@@ -164,9 +181,7 @@ bool statesIdentical(const SamplerStateData& a, const SamplerStateData& b) {
         !sameBits(x.a, y.a) || !sameBits(x.aVariance, y.aVariance) ||
         !sameBits(x.b0, y.b0) || !sameBits(x.b1, y.b1) ||
         !sameBits(x.varianceTrees, y.varianceTrees) ||
-        !sameBits(x.savedVarianceTrees, y.savedVarianceTrees) ||
-        x.varianceTreeMasks != y.varianceTreeMasks ||
-        x.savedVarianceTreeMasks != y.savedVarianceTreeMasks)
+        x.varianceTreeMasks != y.varianceTreeMasks)
       return false;
   }
   return true;
