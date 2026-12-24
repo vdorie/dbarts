@@ -3829,8 +3829,11 @@ private:
   /// none, holds a 0.
   template <typename T>
   bool leavesRowOut(const T* rows) const {
-    size_t n = data_.numObservations;
-    return rows != nullptr && std::find(rows, rows + n, T{0}) != rows + n;
+    if (rows == nullptr) return false;
+    // read to the end, so that the compiler can take several rows at a time
+    bool any = false;
+    for (size_t i = 0; i < data_.numObservations; ++i) any |= rows[i] == T{0};
+    return any;
   }
 
   /// The sampler's copy of the weights every chain holds, empty for none.

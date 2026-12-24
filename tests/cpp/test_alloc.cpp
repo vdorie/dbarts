@@ -480,13 +480,18 @@ void checkFailuresLeaveTheTwin(Make&& make, const SamplerStateData& start,
          failed);
 }
 
+/// What a step that failed part way is owed when it is made again: the
+/// sampler one that never failed leaves, or, of a run, which goes on from
+/// the draws it had made, nothing.
+enum class MadeAgain { completes, goesOn };
+
 /// A step that may stop part way: after each failure, here with every later
 /// allocation failed too, the sampler still reads a state a new one takes,
-/// as a copy does, and the step made again on it leaves what one that never
-/// failed leaves.
+/// as a copy does, and the step made again on it does as \p again says.
 template <typename Make, typename Step>
-void checkStepMadeAgainCompletes(Make&& make, const SamplerStateData& start,
-                                 Step&& step, const std::string& name) {
+void checkFailuresLeaveACopy(Make&& make, const SamplerStateData& start,
+                             Step&& step, const std::string& name,
+                             MadeAgain again) {
   auto started = [&]() {
     auto sampler = make();
     sampler->setState(start, nullptr);
@@ -508,7 +513,8 @@ void checkStepMadeAgainCompletes(Make&& make, const SamplerStateData& start,
     sampler->getState(left);
     if (make()->setState(left, nullptr)) ++copied;
     step(*sampler);
-    if (isTheTwin(*sampler, twin, Alike::state)) ++completed;
+    if (again == MadeAgain::goesOn || isTheTwin(*sampler, twin, Alike::state))
+      ++completed;
   }
   check(failed > 0 && !otherException,
         (name + ": allocation failures reach the caller").c_str());
@@ -518,7 +524,8 @@ void checkStepMadeAgainCompletes(Make&& make, const SamplerStateData& start,
   check(completed == failed,
         (name + ": made again after each failure, the call completes")
           .c_str());
-  printf("ok: %s, made again (%ld failures)\n", name.c_str(), failed);
+  printf("ok: %s, copied and made again (%ld failures)\n", name.c_str(),
+         failed);
 }
 
 /// The warm start's restore after a rebuild that fails once checks have
@@ -1576,8 +1583,9 @@ void runPredictArm(const HarnessData& data, SamplerOptions options) {
 /// What a pool holds, however many sweeps it has seen: the garbage accepted
 /// moves leave behind stays under the high-water mark, four times what was
 /// live at the last compaction, in a mean forest and a variance forest
-/// alike. A rule on the factor takes 938 words, and a tree of 80 rows splits
-/// on it a few times at most.
+/// alike. A rule on the factor takes 938 words. A tree here holds up to four
+/// of them, so the mark is at most sixteen, and a move adds a few before the
+/// next look.
 void runMaskPoolBoundArm() {
   HarnessData data = pooledHarnessData();
   const ColumnKind types[HarnessData::p] = {ColumnKind::numeric,
@@ -1605,7 +1613,7 @@ void runMaskPoolBoundArm() {
     for (const Tree& tree : TestPeer::varianceForest(chain).trees)
       largest[1] = std::max(largest[1], tree.maskPool.size());
   }
-  const std::size_t wordsPerRule = 938, bound = 40 * wordsPerRule;
+  const std::size_t wordsPerRule = 938, bound = 20 * wordsPerRule;
   check(largest[0] > wordsPerRule && largest[0] <= bound,
         "mask pool: a mean tree's stays bounded over many sweeps");
   check(largest[1] > wordsPerRule && largest[1] <= bound,
@@ -1655,6 +1663,9 @@ struct MissingData {
         if (i % 11 == 2 + 3 * j) moved[j * n + i] = na;
       if (i % 4 == 0) moved[3 * n + i] = 0.35;
     }
+    // below every value x has, so that a grid derived again has a cut before
+    // the old ones and each rule on it moves
+    moved[1] = -0.5;
     // every row of the numbers at one value empties the leaves past it
     refused = moved;
     for (std::size_t j : {std::size_t{0}, std::size_t{3}})
@@ -1734,7 +1745,10 @@ void runWholeUpdateArms(const MissingData& data, Make&& make, bool pairs,
     [&](S& s) { (void) s.setPredictor(data.refused.data(), false, false); },
     "a refused setPredictor, " + name);
   checkFailuresLeaveTheTwin(
-    first, start, [&](S& s) { (void) s.setPredictor(moved, false, true); },
+    first, start,
+    [&](S& s) {
+      (void) s.setPredictor(moved, false, true, SplitPlacement::byValue);
+    },
     "setPredictor with new grids, " + name, Failing::one, Alike::state);
   if (!pairs) return;
 
@@ -1840,7 +1854,9 @@ void runMissingValueArms(const MissingData& data) {
 /// a run's, whole, whichever trees it had reached, so a copy is taken, and
 /// the call made again completes. Over trees whose leaf table an install that
 /// failed had given up, the settle that follows writes it without allocating.
-void runStateRestoreArm(const MissingData& data) {
+/// And a run that keeps its draws: a draw it was writing when it failed is
+/// whole or not there, so a copy is taken too.
+void runKeptDrawsArm(const MissingData& data) {
   constexpr std::size_t n = MissingData::n, p = MissingData::p;
   using S = Sampler<ConstantGaussianLeaf>;
   HarnessRngs rngs;
@@ -1860,9 +1876,12 @@ void runStateRestoreArm(const MissingData& data) {
     sampler->run(2, 2, none);
     sampler->getState(start);
   }
-  checkStepMadeAgainCompletes(
+  checkFailuresLeaveACopy(
     make, start, [&](S& s) { (void) s.setState(earlier, nullptr); },
-    "a state restored");
+    "a state restored", MadeAgain::completes);
+  checkFailuresLeaveACopy(
+    make, start, [&](S& s) { s.run(0, 2, none); }, "a run keeping its draws",
+    MadeAgain::goesOn);
 }
 
 /// A rank-stored column's forced update made again after a failure: the
@@ -2664,7 +2683,7 @@ void runAllocTests() {
   runMaskPoolBoundArm();
   const MissingData missing;
   runMissingValueArms(missing);
-  runStateRestoreArm(missing);
+  runKeptDrawsArm(missing);
   runSparseColumnArm(missing);
   runSetterArms(missing);
   runSavedRingArm(data);
