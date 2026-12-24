@@ -789,10 +789,20 @@ pdbart.resolveXind <- function(
 # a matrix fit's column names when it has them and its column indices
 # otherwise.
 pdbart.keys <- function(sampler, xind, formulaFit) {
-  if (formulaFit || is.null(colnames(dataPredictors(sampler$data)))) {
+  if (formulaFit) {
+    return(xind)
+  }
+  # a column is named by its place where the names do not tell them apart
+  names <- colnames(dataPredictors(sampler$data))
+  if (
+    is.null(names) ||
+      anyNA(names) ||
+      !all(nzchar(names)) ||
+      anyDuplicated(names) > 0L
+  ) {
     xind
   } else {
-    colnames(dataPredictors(sampler$data))[xind]
+    names[xind]
   }
 }
 

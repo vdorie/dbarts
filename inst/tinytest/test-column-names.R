@@ -234,11 +234,6 @@ expect_error(
   "both named 'log(v)'",
   fixed = TRUE
 )
-for (name in c("", NA)) {
-  x <- d[c("v", "w")]
-  names(x)[1L] <- name
-  expect_error(fit(x, d$y), "has no name", info = name)
-}
 data <- d
 names(data)[3L] <- "(weights)"
 expect_error(
@@ -246,6 +241,108 @@ expect_error(
   "the response cannot be named '(weights)'",
   fixed = TRUE
 )
+
+# ---- a response named '(offset)' is read where no offset is given ----
+offsetNamed <- d
+names(offsetNamed)[3L] <- "(offset)"
+model <- fit(`(offset)` ~ v + w, offsetNamed, test = d[1:5, ])
+plain <- fit(y ~ v + w, d, test = d[1:5, ])
+expect_identical(model$yhat.train, plain$yhat.train)
+expect_identical(model$yhat.test, plain$yhat.test)
+expect_error(
+  fit(`(offset)` ~ v + w, offsetNamed, offset = d$w),
+  "the response cannot be named '(offset)'",
+  fixed = TRUE
+)
+expect_error(
+  fit(`(offset)` ~ v + offset(w), offsetNamed),
+  "the response cannot be named '(offset)'",
+  fixed = TRUE
+)
+# the sampler's own offset goes beside the response, not over it
+s <- dbarts(
+  `(offset)` ~ v + w,
+  offsetNamed,
+  control = dbartsControl(n.chains = 1L, n.threads = 1L),
+  n.trees = 3L,
+  verbose = FALSE
+)
+s$setOffset(rep(1, n))
+s$setOffset(NULL)
+expect_identical(unname(dbarts:::dataResponse(s$data)), d$y)
+
+# ---- an x frame whose names are empty, missing or repeated ----
+x <- d[c("v", "w")]
+newRows <- x[c(3L, 1L, 2L), ]
+xbartDraws <- function(x) {
+  xbart(
+    x,
+    d$y,
+    n.trees = 3L,
+    n.reps = 2L,
+    n.burn = c(2L, 1L),
+    n.threads = 1L,
+    seed = 2L,
+    verbose = FALSE
+  )
+}
+plain <- fit(x, d$y, test = newRows)
+unclear <- list(c("", "w"), c(NA, "w"), c("v", ""), c("", ""), c("v", "v"))
+for (names in unclear) {
+  info <- paste(names, collapse = "/")
+  odd <- setNames(x, names)
+  model <- suppressWarnings(fit(odd, d$y, test = odd[c(3L, 1L, 2L), ]))
+  expect_identical(model$yhat.train, plain$yhat.train, info = info)
+  expect_identical(model$yhat.test, plain$yhat.test, info = info)
+  expect_identical(
+    suppressWarnings(predict(model, odd)),
+    predict(plain, x),
+    info = info
+  )
+  expect_identical(
+    suppressWarnings(xbartDraws(odd)),
+    xbartDraws(x),
+    info = info
+  )
+  expect_error(
+    predict(model, x),
+    "needs the same column names in the same order",
+    info = info
+  )
+}
+# a factor column with no name
+x <- data.frame(v = d$v, f = gl(3L, 1L, n))
+plain <- fit(x, d$y)
+odd <- setNames(x, c("v", ""))
+model <- fit(odd, d$y)
+expect_identical(predict(model, odd[1:5, ]), predict(plain, x[1:5, ]))
+
+# ---- a predictor named as another column of the sampler's frame ----
+x <- data.frame(v = d$v, f = gl(3L, 1L, n))
+for (name in c("y", "(weights)", "(offset)")) {
+  names(x)[1L] <- name
+  s <- fit(x, d$y, keepSampler = TRUE)$fit
+  expect_identical(
+    unname(dbarts:::dataPredictors(s$data)[, 1L]),
+    d$v,
+    info = name
+  )
+}
+
+# ---- partial dependence on the second of two columns of one name ----
+x <- d[c("v", "w")]
+levs <- list(c(1.2, 1.8))
+plain <- pdbart(fit(x, d$y), xind = 2L, levs = levs, pl = FALSE)
+odd <- setNames(x, c("v", "v"))
+model <- suppressWarnings(fit(odd, d$y))
+expect_identical(pdbart(model, xind = 2L, levs = levs, pl = FALSE)$fd, plain$fd)
+
+# ---- a variable of the caller's names the column it holds, not itself ----
+data <- d
+model <- fit(y ~ v + w, data)
+w <- "v"
+expect_identical(pdbart(model, xind = w)$xlbs, "v")
+rm(w)
 
 # ---- a response named as model.frame() would not name it keeps its name ----
 for (name in c("(v)", "(Intercept)")) {

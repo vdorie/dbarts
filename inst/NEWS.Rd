@@ -1475,11 +1475,14 @@
             unquoted, also one whose name is a function's, such as \code{t} or
             \code{c}, and \code{model.frame} works on a fit whose response has
             such a name.
+      \item New rows are read by place where a data frame \code{x} has
+            column names that are empty, missing or repeated and the new rows
+            have the same names; 0.9-34 stopped on them there.
       \item Two variables of a formula with one name, such as \code{log(x)}
-            beside a column \code{`log(x)`}, a data frame column of \code{x}
-            with no name, and a response named \code{(weights)} or
-            \code{(offset)} are refused at the fit, with a message that says
-            why; 0.9-34 stopped on them with one that did not.
+            beside a column \code{`log(x)`}, and a response named
+            \code{(weights)} are refused at the fit, with a message that says
+            why, as is a response named \code{(offset)} given beside an
+            offset.
       \item \code{predict} on an \code{rbart_vi} fit warns that \code{ci.level}
             and any other argument it does not take are disregarded, as
             \code{fitted} does. 0.9-34 dropped them without a word.

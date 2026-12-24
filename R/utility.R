@@ -2486,12 +2486,16 @@ mapFactorColumnsToTrainingLevels <- function(
   predictorNames,
   factorLevels
 ) {
-  for (name in names(x.test)) {
-    j <- match(name, predictorNames)
+  # by place where the names are the fit's in the fit's places: an empty or
+  # missing name finds no column by itself
+  inPlace <- identical(names(x.test), predictorNames)
+  for (i in seq_along(x.test)) {
+    name <- names(x.test)[i]
+    j <- if (inPlace) i else match(name, predictorNames)
     if (is.na(j)) {
       next
     }
-    column <- x.test[[name]]
+    column <- x.test[[i]]
     columnIsSparseFactor <- methods::is(column, "sparseFactor")
     if (is.null(factorLevels[[j]])) {
       # the training column was numeric; a factor/character/sparseFactor test
@@ -2511,7 +2515,7 @@ mapFactorColumnsToTrainingLevels <- function(
       next
     }
     if (columnIsSparseFactor) {
-      x.test[[name]] <- remapSparseFactorToTrainingLevels(
+      x.test[[i]] <- remapSparseFactorToTrainingLevels(
         column,
         factorLevels[[j]],
         name
@@ -2529,7 +2533,7 @@ mapFactorColumnsToTrainingLevels <- function(
       stop(unseenLevelsMessage(name, as.character(column)[unseen], TRUE))
     }
     # built as it is, since factor() would drop a level that is NA
-    x.test[[name]] <- structure(
+    x.test[[i]] <- structure(
       codes,
       levels = factorLevels[[j]],
       class = "factor"
@@ -2547,14 +2551,20 @@ mapFactorColumnsToTrainingLevels <- function(
 ## never declared. 'drop' is the training drop pattern, whose entry for a
 ## factor column is its per-level instance count.
 mapFactorColumnsToIndicatorLevels <- function(x.test, levelTable, drop) {
-  for (name in intersect(names(x.test), names(levelTable))) {
-    trainingLevels <- levelTable[[name]]
-    column <- x.test[[name]]
+  inPlace <- identical(names(x.test), names(levelTable))
+  for (i in seq_along(x.test)) {
+    name <- names(x.test)[i]
+    k <- if (inPlace) i else match(name, names(levelTable))
+    if (is.na(k)) {
+      next
+    }
+    trainingLevels <- levelTable[[k]]
+    column <- x.test[[i]]
     if (is.null(trainingLevels)) {
       next
     }
     refuseNumericForFactorColumn(column, name)
-    counts <- if (is.list(drop)) drop[[name]]
+    counts <- if (is.list(drop)) drop[[if (inPlace) i else name]]
     observed <- if (
       is.numeric(counts) && length(counts) == length(trainingLevels)
     ) {
@@ -2574,7 +2584,7 @@ mapFactorColumnsToIndicatorLevels <- function(x.test, levelTable, drop) {
       ))
     }
     # built as it is, since factor() would drop a level that is NA
-    x.test[[name]] <- structure(
+    x.test[[i]] <- structure(
       codes,
       levels = trainingLevels,
       class = c(if (is.ordered(column)) "ordered", "factor")

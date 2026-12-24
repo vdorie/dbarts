@@ -849,9 +849,6 @@ samplerFrameData <- function(block, hazard = FALSE, labels = character()) {
     numObservations,
     block@term.templates
   )
-  columns <- list(if (is.null(counts)) dataResponse(block) else counts)
-  names(columns) <- name
-  columns <- c(columns, built$columns)
   extras <- list(
     "(weights)" = dataWeights(block),
     "(offset)" = dataOffset(block),
@@ -861,13 +858,35 @@ samplerFrameData <- function(block, hazard = FALSE, labels = character()) {
     "(active)" = dataActive(block)
   )
   held <- heldBases(dataBases(block), dataBasisLevels(block), labels)
-  columns <- c(columns, extras[!vapply(extras, is.null, NA)], held$columns)
+  # a predictor's column is found by its name in the frame, so no two may
+  # share one, among themselves or with a column that holds something else
+  layout <- built$layout
+  name <- frameKeys(name, c(names(extras), names(held$columns)))
+  keys <- frameKeys(
+    names(built$columns),
+    c(name, names(extras), names(held$columns))
+  )
+  if (layout$kind == "matrix") {
+    layout$column <- keys
+  } else if (layout$kind == "columns") {
+    layout$names <- keys
+  } else {
+    layout$source <- keys[match(layout$source, names(built$columns))]
+  }
+  names(built$columns) <- keys
+  columns <- list(if (is.null(counts)) dataResponse(block) else counts)
+  names(columns) <- name
+  columns <- c(
+    columns,
+    built$columns,
+    extras[!vapply(extras, is.null, NA)],
+    held$columns
+  )
   frame <- structure(
     columns,
     class = "data.frame",
     row.names = .set_row_names(numObservations)
   )
-  layout <- built$layout
   layout$hazard <- hazard
   layout$bases <- held$layout
   holdModelFrame(block, frame, built$sparse, built$record, layout)
@@ -1005,6 +1024,14 @@ hazardResponseName <- function(label) {
   "(event)"
 }
 
+## Column names for a model frame: those of `names`, with V<place> where one
+## is missing or empty, made distinct from one another and from `reserved`.
+frameKeys <- function(names, reserved) {
+  unnamed <- is.na(names) | !nzchar(names)
+  names[unnamed] <- paste0("V", which(unnamed))
+  make.unique(c(reserved, names))[length(reserved) + seq_along(names)]
+}
+
 ## The columns a model frame holds for the engine's predictors `x`, with the
 ## record that makes the engine's predictors from them again: the layout and
 ## what the predictors' builders recorded of them (predictorAttrNames), and the
@@ -1078,6 +1105,10 @@ predictorColumns <- function(x, numObservations, templates) {
     part <- integer(numColumns)
     templates <- NULL
   }
+  # each column that is not part of a term is read from a column of its own,
+  # though two of them share a name
+  plain <- map > 0L & part == 0L
+  source[plain] <- frameKeys(source[plain], source[part > 0L])
   columns <- list()
   for (j in seq_len(numColumns)) {
     if (map[j] < 0L || !is.na(match(source[j], names(columns)))) {

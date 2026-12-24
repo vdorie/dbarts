@@ -2306,6 +2306,21 @@ validateXTest <- function(
         )
         named <- labels[labels %not_in% names(frame)]
       }
+      # without terms, the fit's names in the fit's places are read by place,
+      # whatever they are: an empty, missing or repeated name finds no column
+      # by itself
+      if (is.null(frame)) {
+        if (identical(names(data), named)) {
+          return(data)
+        }
+        if (anyNA(named) || !all(nzchar(named)) || anyDuplicated(named) > 0L) {
+          stop(
+            "some column names of 'x' were empty or repeated, so 'test' needs ",
+            "the same column names in the same order",
+            call. = FALSE
+          )
+        }
+      }
       refuseMissingVariables(named, data, "test", "the model")
       if (is.null(frame)) {
         return(data[named])
@@ -4510,10 +4525,14 @@ dbartsData <- function(
       stop("cannot construct model matrices from formula")
     }
 
-    # model.frame puts the weights and offset in columns of these names
+    # model.frame puts the weights and offset in columns of these names, and
+    # reads an offset from there only when one is given
     if (
       attr(frameTerms, "response") > 0L &&
-        names(modelFrame)[1L] %in% c("(weights)", "(offset)")
+        (names(modelFrame)[1L] == "(weights)" ||
+          (names(modelFrame)[1L] == "(offset)" &&
+            (!is.na(offsetGivenAsScalar) ||
+              !is.null(attr(frameTerms, "offset")))))
     ) {
       stop(
         "the response cannot be named '",
@@ -4811,16 +4830,6 @@ dbartsData <- function(
   } else if (
     is.numeric(formula) || is.data.frame(formula) || is.factor(formula)
   ) {
-    # a column of a frame is found by its name at predict
-    if (
-      is.data.frame(formula) &&
-        (anyNA(names(formula)) || !all(nzchar(names(formula))))
-    ) {
-      stop(
-        "a column of 'x' has no name; give every column a name",
-        call. = FALSE
-      )
-    }
     ## backwards compatibility of bart(x.train, y.train, x.test)
     if (dataIsMissing || is.null(data)) {
       data <- rep(0, NROW(formula))
