@@ -107,8 +107,8 @@ could leave the store's cells moved under trees that were not, the rows of a fir
 side, and the scan order's draws spent. Each now makes every allocation before its first write, so a
 throw leaves the sampler, its generators included, bit for bit as it was, where a settle in the catch
 could not have given the draws back and would have reset variance trees and monotone leaves. (Where the
-grids were derived again, a leaf's rows come back in another order, as after a refusal, so later sums
-agree to rounding.) The same
+grids were derived again, a leaf's rows come back in another order, as after a refusal, so later sums,
+and the mean fit a gp leaf records in the state, agree to rounding.) The same
 rule was then applied where the sweep showed the same fault: the state restore's kept draws, built aside
 and swapped in after the last chain; the setters that write each chain in turn (weights, mask, counts,
 trials, bases, forest weights, category offsets, a count response), which could leave chains apart, or a
@@ -191,19 +191,27 @@ chains, the forced refresh and the data replacement. All 114 arms pass under
 
 The setters write no tree. Each that every chain takes in turn makes every chain's room first
 (`reserveRowsOut`, `reserveForestBasis`, `reserveCategoryOffset`, `reserveResponse`), so a throw leaves none
-of them written: the setter arms, each family over two chains.
+of them written: the setter arms, each family over two chains. `setForestWeights` needs no room.
 
-Not settled, the first and the third listed in TODO: a data replacement with another row count, where
-the store, each chain's per-row storage, its response and its leaf covariates are sized in turn, so a
-throw between them leaves them sized for different counts and the sampler must not be used again; an AFT
-model's new censoring, or an offset that takes the scale again, which the chains take one after another,
-so that a throw between two leaves them apart until the call is made again; a standardization rederive's
-saved draws, or a linear leaf's in a data replacement, where one the rewrite had not reached keeps its old
-basis; and a forced setPredictor or a data replacement that first gives a column a missing value, where
-the kept draws' rules on it that had not yet drawn the side a missing value takes send it left. Each is
-reached from R only through an allocation failure, which R reports as an error from the call. A failed
-test data replacement, or a data replacement with test rows, leaves the sampler with none: its next run
-records no test fits until test rows are set again.
+Not settled, the first and the fourth listed in TODO (allocation-failure-residuals):
+
+- A data replacement with another row count: the store, each chain's per-row storage, its response and its
+  leaf covariates are sized in turn, so a throw between them leaves them sized for different counts, and
+  the engine's sampler must not be used again. Only code that calls the C++ classes itself could use it: a
+  `$setData` that fails part way releases it (`bartcore_setData`), the next use making one from the stored
+  state or asking for that state, and the C interface has no data replacement.
+- An AFT model's new censoring, or an offset that takes the scale again: the chains take it one after
+  another, so a throw between two leaves them apart until the call is made again.
+- A prior draw of the hyperparameters (`sampleHyperparametersFromPrior`): a throw leaves some chains drawn
+  and the others not. The call promises nothing else.
+- A standardization rederive's saved draws, or a linear leaf's in a data replacement: one the rewrite had
+  not reached keeps its old basis.
+- A forced setPredictor or a data replacement that first gives a column a missing value: the kept draws'
+  rules on it that had not yet drawn the side a missing value takes send it left.
+
+R reaches the last four only through an allocation failure, which it reports as an error from the call. A
+failed test data replacement, or a data replacement with test rows, leaves the sampler with none: its next
+run records no test fits until test rows are set again.
 
 The reviewer's empty leaf, left by a failure in the constant sweep arm on the second round's code, is
 reachable from R: an allocation failure inside a change, swap or perturb proposal, between its refresh
