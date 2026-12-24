@@ -5,7 +5,6 @@
 
 #include <array>
 #include <bit>
-#include <cassert>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -28,8 +27,9 @@ namespace bartcore {
 ///
 /// Rounding: with u = 2^-53, a term adds at most m_i u to the error of its
 /// lane by its one multiplication, and a factor formed as a rounded 1 + t
-/// another m_i u; a product taken out holds 346 or more of its log, and its
-/// addition rounds S_k once. A sum of the rows' own logs rounds S_k once a row.
+/// another m_i u. A product taken out holds 346 or more of the log in the lane
+/// that left the range, perhaps next to nothing in another, and its addition
+/// rounds every S_k once. A sum of the rows' own logs rounds S_k once a row.
 ///
 /// The factors of one row run in one order over the lanes, the same order for
 /// every row, so that the first and last lanes hold the extremes of a row and

@@ -8430,10 +8430,12 @@ public:
         numInformative += 1.0;
       }
     }
-    if (estimateNu_)
-      nu_ = ResidualDfPrior::grid
-        [nuPrior_
-           .drawIndex(rng, numInformative, logLambda.total()[0], sumLambda)];
+    if (estimateNu_) {
+      const double sumLog = logLambda.total()[0];
+      const std::size_t index =
+        nuPrior_.drawIndex(rng, numInformative, sumLog, sumLambda);
+      nu_ = ResidualDfPrior::grid[index];
+    }
     gaussian_->setWeights(composite_.data());
   }
 
@@ -8681,14 +8683,17 @@ private:
         sumCounts += m;
       }
     }
-    if (estimateNu_)
-      nu_ = ResidualDfPrior::grid[nuPrior_.drawIndexForCounts(
+    if (estimateNu_) {
+      const double sumLog = logLambda.total()[0];
+      const std::size_t index = nuPrior_.drawIndexForCounts(
         rng,
         sumCounts,
-        logLambda.total()[0],
+        sumLog,
         sumLambda,
         countConstants_.data()
-      )];
+      );
+      nu_ = ResidualDfPrior::grid[index];
+    }
     gaussian_->setWeights(composite_.data());
   }
 

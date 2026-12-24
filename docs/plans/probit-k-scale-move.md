@@ -149,7 +149,7 @@ mask, the leaves re-summed in tree order, `kHyperprior` - never by the move's ow
    consume no generator draw (the next uniform is unchanged).
 4. The slice helper, in the same invariance form, on a one-dimensional density with a closed-form CDF: v0 drawn
    exactly, one step, KS on the result; once at the shipped width and limit and once at a narrow width and a
-   step limit of 3, where the limit binds (at the shipped 0.25 and 1000 it never does, so only this run can
+   step limit of 3, where the limit binds (at the shipped 0.25 and 20 it never does, so only this run can
    catch a limit that is not split at random).
 
 tinytest, a new file inst/tinytest/test-probit-scale-move.R:

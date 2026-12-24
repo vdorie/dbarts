@@ -57,15 +57,15 @@ stepping out at width 0.25 with a step limit of 20 split at random, then
 shrinkage). One slice step is a reversible kernel for the conditional, which is
 all a Gibbs component needs.
 
-The limit, `rescaleSliceStepLimit`, is the logistic move's too
-([its "The step limit"](collapsed-scale-move.md#exactness)). It was 1000 at first. It keeps one step from changing k by a factor of
-e^5 or more, and matters only on a chain far from its posterior, where the slice runs over hundreds of log
-units. Under chi(1.25, Inf) a step then threw k so high that the likelihood no longer read the leaves, and the
-prior does not draw k back: after one sweep at an offset of 100 and then none, 32 of 40 chains had not
-returned in 3,000 sweeps, and at 1e8 none had. At a limit of 20 every chain was back within 20 sweeps from an
-offset of 100 and 300 from 1e8. Under a finite prior scale the chain always came back, and at 20 comes back
-more slowly: within 20 sweeps from an offset of 100 where it took 5, 50 from 1e4 where it took 20, and 300 from
-1e8 where it took 5.
+The limit, `rescaleSliceStepLimit`, is the logistic move's too ([Exactness](collapsed-scale-move.md#exactness), "The
+step limit"). It was 1000 at first. It keeps one step from changing k by a factor of e^5 or more, and matters only on
+a chain far from its posterior, where the slice runs over hundreds of log units. Under chi(1.25, Inf) a step then
+threw k so high that the likelihood no longer read the leaves, and the prior does not draw k back: after one sweep at
+an offset of 100 and then none, 32 of 40 chains had not returned in 3,000 sweeps, and at 1e8 none had. At a limit of
+20 every chain was back within 20 sweeps from an offset of 100 and 300 from 1e8, on data with a clear signal; with
+little, k can run off at any limit, the posterior being improper. Under a finite prior scale the chain always came
+back, and at 20 comes back more slowly: within 20 sweeps from an offset of 100 where it took 5, 50 from 1e4 where it
+took 20, and 300 from 1e8 where it took 5.
 
 Exactness: the step is a Gibbs draw of the orbit coordinate given the
 orbit-invariant coordinates (k z, k mu, the trees). Every decline - another

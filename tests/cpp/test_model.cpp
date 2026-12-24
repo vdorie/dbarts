@@ -11424,6 +11424,9 @@ static void testLogProductSumError() {
   const Sum::Lanes total = sum.total();
   bool withinBound = true, nearRowLogs = true;
   double worst = 0.0, worstRows = 0.0;
+  // the products taken out, by lane 0, whose sum is the largest: each rounds
+  // every lane's sum once
+  double takenOut = 0.0;
   for (int end = 0; end < 2; ++end) {
     ddouble::DD exact{0.0, 0.0};
     for (std::size_t j = 0; j < numDistinct; ++j) {
@@ -11437,7 +11440,9 @@ static void testLogProductSumError() {
     auto error = [&](double value) {
       return std::fabs(ddouble::toDouble(ddouble::sub(exact, value)));
     };
-    const double u = 0x1p-53, takenOut = size / 346.0 + 60.0;
+    if (end == 0)
+      takenOut = size / 346.0 + 60.0;
+    const double u = 0x1p-53;
     const double bound = u * (2.0 * countTotal + 3.0 * size + size * takenOut);
     const double rowBound = u * size * (3.0 + static_cast<double>(n));
     const double ours = error(total[end == 0 ? 0 : 12]);
