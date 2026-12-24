@@ -6498,9 +6498,11 @@ SEXP bartcore_setTestOffset(SEXP ptrExpr, SEXP offsetExpr) {
 /// The test offset that comes with new test rows, null for none, in a buffer
 /// sized to those rows either way, so that a later set allocates nothing. Made
 /// before the rows change and installed after, so that nothing can fail while
-/// the engine holds new rows and the old offset.
+/// the engine holds new rows and the old offset. A default one holds nothing,
+/// for a closure to own from before the rows are read.
 class NewTestOffset {
  public:
+  NewTestOffset() = default;
   NewTestOffset(SEXP offsetExpr, size_t numRows)
     : owned_(numRows),
       values_(adoptVector(
@@ -6513,7 +6515,7 @@ class NewTestOffset {
 
  private:
   std::vector<double> owned_;
-  const double* values_;
+  const double* values_ = nullptr;
 };
 
 // The combined form the row count may change through; offsetExpr null
@@ -6544,7 +6546,8 @@ SEXP bartcore_setTestPredictorAndOffset(SEXP ptrExpr, SEXP xTestExpr,
     // whole-object container replacement plus its offset; parse and the
     // leaf-covariate refusal precede the store change, so a rejected container
     // leaves the sampler untouched
-    return unwindProtect([&, parsed = ParsedTestContainer{}]() mutable -> SEXP {
+    return unwindProtect([&, parsed = ParsedTestContainer{},
+                          testOffset = NewTestOffset{}]() mutable -> SEXP {
       parseTestContainer(parsed, xTestExpr, numPredictors,
                          holder.sampler->data().types.data());
       validateTestContainerAgainstStore(holder.sampler->data(), parsed.view);
@@ -6553,7 +6556,7 @@ SEXP bartcore_setTestPredictorAndOffset(SEXP ptrExpr, SEXP xTestExpr,
            static_cast<size_t>(Rf_xlength(offsetExpr)) != parsed.view.numRows))
         Rf_error("length of test offset must equal number of rows in test "
                  "matrix");
-      NewTestOffset testOffset(offsetExpr, parsed.view.numRows);
+      testOffset = NewTestOffset(offsetExpr, parsed.view.numRows);
       if (!installTestContainer(*holder.sampler, parsed))
         Rf_error("a leaf covariate column cannot be a sparse test column; "
                  "supply it as a dense test column");
