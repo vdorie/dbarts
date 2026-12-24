@@ -10945,6 +10945,11 @@ Shown: (a) one switch at 1,000 trials, recommended; (b) 1,000, and 700 where the
 The rule: (b): 700 trials where the log-odds are past 3 in size, 1,000 elsewhere. The alternative was (a). The cost is a second number in the rule. Follows dec-B636 (break-even). Not built (branch latent-l5); lands with dec-A665.
 Record: src/bartcore/pgstep.hpp; scratch/close-out-2026-12-24/check/C16.md, rulings.md. See also: [dec-B636]. Marked: ruled by the maintainer, 2026-12-24. [dec-B1028]
 
+**The defaults for the negative binomial's k and for a variance forest's noise prior are studied before 1.0-0, beside what others use**
+Two defaults new in 1.0-0 had open studies that the board clean-up of 2026-12-24 could place before or after the release. The negative binomial's k is drawn under chi(1.5, 2), kept "for now" by dec-B558: at the spreads of real counts the candidates barely differed, and two referees found the study too weak to settle it. A variance forest's per-tree priors match the prior mean of the chisq(df, quantile) written, which exists only above df 2; matching on the log scale (dec-B597) serves every df above 0, nearly agrees at the default (per-tree df 87 against 74) and moves every variance-forest fit. Shown (a) both studies before 1.0-0, recommended; (b) only the variance forest's; (c) both after. The maintainer, 2026-12-24: "(a), but let's make sure to see what other folk use for these".
+The rule: (a); each study starts from a survey of the priors and defaults that other packages and papers use for the same quantity, read at their source, and scores those that fit our model as arms beside ours. The alternatives were (b) and (c). The cost is two studies to the standard of dec-B559, on the evaluation suite, in the release. Not built.
+Record: board items nbinom-default-prior and variance-forest-prior-calibration. Marked: ruled by the maintainer, 2026-12-24. See also: [dec-B558], [dec-B559], [dec-B597], [dec-B637], [dec-B1010]. [dec-B1029]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
