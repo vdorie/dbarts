@@ -681,6 +681,17 @@ struct TestPeer {
   static double forestTotalFitsScale(const Chain<L, R>& chain, std::size_t f) {
     return chain.forests_[f].totalFitsScale;
   }
+  /// Forest f's totalFitsReach, writable, so a test can put it at the bound
+  /// past which a sweep's end sums the total from the trees.
+  template <IntegrableLeafModel L, typename R>
+  static double& totalFitsReach(Chain<L, R>& chain, std::size_t f) {
+    return chain.forests_[f].totalFitsReach;
+  }
+  /// How many totals the ends of the chain's sweeps have summed from the trees.
+  template <IntegrableLeafModel L, typename R>
+  static std::size_t totalFitsResums(const Chain<L, R>& chain) {
+    return chain.totalFitsResums_;
+  }
   /// The chain's generator, so a test can read the stream a kernel left.
   template <IntegrableLeafModel L, typename R>
   static ext_rng* rng(Chain<L, R>& chain) {

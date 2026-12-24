@@ -533,6 +533,7 @@ OrbitStep takeOrbitStep(ConstantLeafSampler& sampler, FrozenForest& frozen,
     return std::vector<double>(values, values + rescaleN);
   };
   std::vector<double> totalsBefore = forestTotals(sampler, 0);
+  const double reachBefore = TestPeer::totalFitsReach(chain, 0) = 0x1p10;
   mapped.latentsBefore = copyOf(TestPeer::latents(chain));
   mapped.workingBefore = copyOf(TestPeer::workingResponse(chain));
   mapped.weightsBefore = copyOf(TestPeer::workingWeights(chain));
@@ -562,6 +563,10 @@ OrbitStep takeOrbitStep(ConstantLeafSampler& sampler, FrozenForest& frozen,
                  factor <= totalFitsScaleBound;
   mapped.totalsMapped =
     TestPeer::totalFitsScale(chain) == (inPlace ? factor : 1.0);
+  // the rounding the totals carry is multiplied with them, and leaves with a sum
+  mapped.totalsMapped = mapped.totalsMapped &&
+    (inPlace ? TestPeer::totalFitsReach(chain, 0) == reachBefore * factor
+             : TestPeer::totalFitsReach(chain, 0) < reachBefore * 0.5);
   for (size_t i = 0; i < rescaleN; ++i)
     mapped.totalsMapped = mapped.totalsMapped &&
       (inPlace ? totals[i] == totalsBefore[i] * factor &&
@@ -1156,9 +1161,9 @@ double runCollapsedStateTests(const char* label, ConstantLeafSampler& sampler,
 }
 
 /// What a sweep's start holds that a canceled sweep must give back: every
-/// forest's leaves, totalFits, accumulated factor and k, and the response's
-/// latents, precisions, row marks and working response. A row out of the
-/// likelihood (a precision of 0) records its working response as 0: no draw
+/// forest's leaves, totalFits, accumulated factor, reach and k, and the
+/// response's latents, precisions, row marks and working response. A row out of
+/// the likelihood (a precision of 0) records its working response as 0: no draw
 /// reads it, and a restore rebuilds it from the latents where it may have held
 /// a cold start's value.
 struct Standing {
@@ -1173,6 +1178,7 @@ struct Standing {
       const std::vector<double>& total = TestPeer::totalFitsInForest(chain, f);
       forests.insert(forests.end(), total.begin(), total.end());
       forests.push_back(TestPeer::forestTotalFitsScale(chain, f));
+      forests.push_back(TestPeer::totalFitsReach(chain, f));
       forests.push_back(TestPeer::forestKAt(chain, f));
     }
     const double* latents = TestPeer::latents(chain);

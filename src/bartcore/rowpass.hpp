@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <type_traits>
@@ -221,15 +222,62 @@ struct SubtractRow {
   }
 };
 
+/// The largest absolute value among those a pass hands it, 0 where it hands
+/// none. A NaN is passed over. It is kept by lane, so that no row waits on the
+/// row before it.
+class LargestMagnitude {
+public:
+  static constexpr std::size_t count = 4;
+
+  BARTCORE_ALWAYS_INLINE void add(std::size_t lane, double value) {
+    const double magnitude = std::fabs(value);
+    lanes_[lane] = magnitude > lanes_[lane] ? magnitude : lanes_[lane];
+  }
+
+  double value() const {
+    return *std::max_element(lanes_.begin(), lanes_.end());
+  }
+
+private:
+  std::array<double, count> lanes_{};
+};
+
+/// Folds a row's value into the largest seen.
+struct FoldMagnitude {
+  static constexpr std::size_t batch = LargestMagnitude::count;
+
+  LargestMagnitude& largest;
+
+  BARTCORE_ALWAYS_INLINE void operator()(std::size_t, std::size_t lane,
+                                         double value) const {
+    largest.add(lane, value);
+  }
+};
+
+/// Folds what an array holds for the row into the largest seen, whatever the
+/// row's value.
+struct FoldMagnitudeOf {
+  static constexpr std::size_t batch = LargestMagnitude::count;
+
+  const double* rows;
+  LargestMagnitude& largest;
+
+  BARTCORE_ALWAYS_INLINE void operator()(std::size_t i, std::size_t lane,
+                                         double) const {
+    largest.add(lane, rows[i]);
+  }
+};
+
 /// Folds the fits of trees 0 to \p numTrees - 1 into \p held, a value a row for
 /// \p numRows rows, in tree order: ((held op fit) op fit) op ..., Op being the
-/// operation. fitOf(t) is tree t's fit by row, of one type for every tree.
+/// operation. fitOf(t) is tree t's fit by row, of one type for every tree. Each
+/// value stored is also handed to \p consume.
 ///
 /// Four trees are taken a pass over the rows, which keeps that order exactly
 /// and reads and writes what is held a quarter as often.
-template <typename Op, typename FitOf>
+template <typename Op, typename FitOf, typename... Consume>
 void foldFits(std::size_t numTrees, std::size_t numRows, const FitOf& fitOf,
-              double* held) {
+              double* held, const Consume&... consume) {
   using Fit = decltype(fitOf(std::size_t(0)));
   std::size_t t = 0;
   for ( ; t + 4 <= numTrees; t += 4)
@@ -237,10 +285,10 @@ void foldFits(std::size_t numTrees, std::size_t numRows, const FitOf& fitOf,
       numRows,
       Folded<Op, Fit, 4>{held,
                          {fitOf(t), fitOf(t + 1), fitOf(t + 2), fitOf(t + 3)}},
-      StoreRow{held});
+      StoreRow{held}, consume...);
   for ( ; t < numTrees; ++t)
     forEachRow<double>(numRows, Folded<Op, Fit, 1>{held, {fitOf(t)}},
-                       StoreRow{held});
+                       StoreRow{held}, consume...);
 }
 
 /// Brings an array of row numbers into cache in step with the pass, one hint a

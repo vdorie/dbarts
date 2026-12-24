@@ -6153,6 +6153,7 @@ static void testBCFZeroMultiplierSnap() {
         "a zero treatment multiplier gives exactly zero weight and response");
   check(treated, "a unit treatment multiplier passes the residual through");
   check(capped, "no reparameterized response exceeds the condition cap");
+  check(fr.fitUnit == 1.0, "a largest multiplier of 1 leaves the fits' unit 1");
 
   // Both band edges, through the glue restore: 2^-27 is inside the band and
   // snaps whichever sign it carries, 2^-26 is the band itself and 2^-25 is
@@ -6185,6 +6186,20 @@ static void testBCFZeroMultiplierSnap() {
                outside.weights[i] == w[i] * 0x1p-25 * 0x1p-25;
   }
   check(divides, "a multiplier outside the band still divides exactly");
+
+  // the unit of a forest's fits follows its largest multiplier, whatever its
+  // sign, and there is none where every multiplier is zero
+  glued.b0 = -8.0;
+  combiner.restoreGlue(glued);
+  bool unit =
+    combiner.formForestResponse(1, forests, y.data(), w.data()).fitUnit == 0.125;
+  glued.b0 = glued.b1 = 0.0;
+  combiner.restoreGlue(glued);
+  unit = unit &&
+    combiner.formForestResponse(1, forests, y.data(), w.data()).fitUnit ==
+      std::numeric_limits<double>::infinity();
+  check(unit, "a forest's fit unit is one over its largest multiplier");
+  glued.b1 = 1.0;
 
   // The constant-leaf marginal a control-only leaf now feeds, accumulated from
   // the combiner's own output at the zero multiplier rather than from

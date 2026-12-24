@@ -267,6 +267,12 @@ struct Forest {
   // kept within [totalFitsScaleBound^-1, totalFitsScaleBound] (chain.hpp) so
   // the gap such a factor multiplies stays bounded
   double totalFitsScale = 1.0;
+  // the largest magnitude among the responses, totals and tree fits that
+  // totalFits has been formed from since it was last summed from the trees. A
+  // sweep keeps totalFits by adding and taking away, so its distance from that
+  // sum is a few roundings of ResidT at this size, whatever the size of the
+  // fits now; a factor applied in place multiplies it with them
+  double totalFitsReach = 0.0;
   // the running per-tree residual; fp64 by default, fp32 under the opt-in
   // storage axis
   std::vector<ResidT> treeY;
@@ -999,9 +1005,13 @@ struct AmplitudeState {
 /// combiner's per-forest scratch and stay valid only until the next
 /// formForestResponse call; a location forest routes into response, a variance
 /// forest could later route into weights.
+///
+/// fitUnit is what 1 on the response model's working scale comes to on the scale
+/// of f's fits, infinite where no row's location reads them.
 struct ForestResponse {
   const double* response;
   const double* weights;
+  double fitUnit = 1.0;
 };
 
 /// The multi-forest coupling a Chain delegates to when it holds more than one
@@ -1511,7 +1521,8 @@ struct AmplitudeForestCombiner : ForestCombiner<L, ResidT> {
       glue_.forestResponse[i] = resid / m;
       glue_.forestWeights[i] = (w == nullptr ? 1.0 : w[i]) * m * m;
     }
-    return {glue_.forestResponse.data(), glue_.forestWeights.data()};
+    return {glue_.forestResponse.data(), glue_.forestWeights.data(),
+            1.0 / largest};
   }
 
   /// The combined location, sum_f m_f(i) f_f(x_i), accumulated WITHIN the row

@@ -154,6 +154,56 @@ void testFolds(std::size_t n) {
   overFit("dense", [&](std::size_t t) { return DenseFit{fits.data() + t * n}; });
 }
 
+/// The largest magnitudes a pass folds, of its values and of an array beside
+/// them: whichever row holds one, of either sign, a NaN passed over.
+void testMagnitudes(std::size_t n) {
+  char what[160];
+  std::vector<double> values(n), beside(n), out(n);
+  for (std::size_t i = 0; i < n; ++i) {
+    values[i] = 0.001 * static_cast<double>(i % 5);
+    beside[i] = -0.002 * static_cast<double>(i % 3);
+  }
+  auto folded = [&](double& largestBeside) {
+    LargestMagnitude ofValues, ofBeside;
+    forEachRow<double>(n, DenseFit{values.data()}, StoreRow{out.data()},
+                       FoldMagnitude{ofValues},
+                       FoldMagnitudeOf{beside.data(), ofBeside});
+    largestBeside = ofBeside.value();
+    return ofValues.value();
+  };
+  bool found = true;
+  for (std::size_t at = 0; at < n; ++at) {
+    const double value = values[at], other = beside[at];
+    const std::size_t next = (at + 1) % n;
+    const double nextValue = values[next];
+    values[at] = at % 2 == 0 ? -7.0 : 7.0;
+    beside[at] = at % 2 == 0 ? 9.0 : -9.0;
+    if (next != at) values[next] = std::numeric_limits<double>::quiet_NaN();
+    double largestBeside = 0.0;
+    found = found && folded(largestBeside) == 7.0 && largestBeside == 9.0;
+    values[next] = nextValue;
+    values[at] = value;
+    beside[at] = other;
+  }
+  double ofNone = 0.0;
+  if (n == 0) found = folded(ofNone) == 0.0 && ofNone == 0.0;
+  std::snprintf(what, sizeof what, "n = %zu: the largest magnitude in every row",
+                n);
+  check(found, what);
+
+  // a fold of trees hands on what it stores: +5 and then -5 leaves nothing in
+  // the total, and the fifth tree's pass sees it
+  std::vector<double> plus(n, 5.0), minus(n, -5.0), none(n, 0.0), total(n, 0.0);
+  const double* trees[] = {none.data(), none.data(), none.data(), plus.data(),
+                           minus.data()};
+  LargestMagnitude largest;
+  foldFits<std::plus<>>(5, n, [&](std::size_t t) { return DenseFit{trees[t]}; },
+                        total.data(), FoldMagnitude{largest});
+  std::snprintf(what, sizeof what, "n = %zu: a fold of trees hands on each "
+                "value it stores", n);
+  check(total == none && largest.value() == (n == 0 ? 0.0 : 5.0), what);
+}
+
 /// Gives rows runs in one node, of 1 to 12 rows, over nodes 0, 1, 3 and 5:
 /// node 0 is where a lane's run starts.
 void runLeaves(std::vector<std::uint32_t>& leafOf) {
@@ -500,6 +550,7 @@ void runRowPassTests() {
     testCalls<4, float>(n, "float");
     testCalls<5, double>(n, "double");
     testFolds(n);
+    testMagnitudes(n);
   }
   testRootInRowOrder<double>("double");
   testRootInRowOrder<float>("float");

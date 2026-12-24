@@ -594,6 +594,350 @@ void testNoMapWithoutTestFits() {
   ext_rng_destroy(rng);
 }
 
+// ---- the total after a far larger sweep ------------------------------------
+
+/// How far forest f's total is from its trees' fits summed in tree order, over
+/// the rows, and the largest of the total and those fits.
+struct TotalGap {
+  double gap = 0.0, largest = 0.0;
+};
+template <typename L, typename R>
+TotalGap totalGap(const Chain<L, R>& chain, std::size_t f) {
+  const std::vector<double>& total = TestPeer::totalFitsInForest(chain, f);
+  TotalGap result;
+  for (std::size_t i = 0; i < total.size(); ++i) {
+    double sum = 0.0;
+    for (std::size_t t = 0; t < chain.numTreesInForest(f); ++t) {
+      const double fit = TestPeer::heldTreeFit(chain, f, t, i);
+      sum += fit;
+      result.largest = std::max(result.largest, std::fabs(fit));
+    }
+    result.gap = std::max(result.gap, std::fabs(total[i] - sum));
+    result.largest = std::max(result.largest, std::fabs(total[i]));
+  }
+  return result;
+}
+
+/// Half the digits of what \p R stores, as a fraction: what rounding may take
+/// of a total before it is summed again.
+template <typename R>
+constexpr double halfDigits = std::is_same_v<R, float> ? 0x1p-12 : 0x1p-26;
+
+/// A response's offset, or a category's, of one far larger size for some rows
+/// than the data's, and of none.
+struct FarOffsets {
+  std::vector<double> far, none;
+
+  FarOffsets(std::size_t length, double size) : far(length), none(length, 0.0) {
+    for (std::size_t i = 0; i < length; ++i)
+      far[i] = size * std::sin(1.0 + static_cast<double>(i));
+  }
+};
+
+/// A sampler by way of a sweep at an offset of 1e16 or 1e10 and back: \p
+/// make builds one, \p install gives it an offset. At every sweep the total is
+/// its trees' sum to within half its digits, and ten sweeps after the return to
+/// within \p rounding, what a sampler that was never there carries. So too
+/// where the sampler is stored at the far sweep and another takes its state.
+template <typename R, typename Make, typename Install>
+void testReturn(const std::string& model, std::size_t offsetLength,
+                double rounding, Make&& make, Install&& install) {
+  const auto label = [&](const char* what) {
+    return "the total after a far sweep, " + model + ": " + what;
+  };
+  Results none;
+  bool withinHalf = true, returns = true, wasFar = false, neverSums = true;
+  double worst = 0.0;
+  const auto run = [&](auto& s, std::size_t numSweeps) {
+    for (std::size_t sweep = 0; sweep < numSweeps; ++sweep) {
+      s.run(1, 0, none);
+      for (std::size_t f = 0; f < s.chain(0).numForests(); ++f) {
+        const TotalGap now = totalGap(s.chain(0), f);
+        withinHalf = withinHalf &&
+          now.gap <= halfDigits<R> * std::max(1.0, now.largest);
+      }
+    }
+  };
+  const auto expectRounding = [&](auto& s) {
+    for (std::size_t f = 0; f < s.chain(0).numForests(); ++f) {
+      const double gap = totalGap(s.chain(0), f).gap;
+      worst = std::max(worst, gap);
+      returns = returns && gap <= rounding;
+    }
+  };
+  for (double size : {1e16, 1e10}) {
+    const FarOffsets offsets(offsetLength, size);
+    ext_rng* rngs[2];
+    for (unsigned k = 0; k < 2; ++k) {
+      rngs[k] = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+      ext_rng_setSeed(rngs[k], 20261224u + k);
+    }
+    {
+      auto s = make(&rngs[0]);
+      auto restored = make(&rngs[1]);
+      run(*s, 60);
+      expectRounding(*s);
+      neverSums = neverSums && TestPeer::totalFitsResums(s->chain(0)) == 0;
+
+      install(*s, offsets.far.data());
+      run(*s, 1);
+      wasFar = wasFar || totalGap(s->chain(0), 0).largest > 1e5;
+      SamplerStateData state;
+      s->getState(state);
+      check(restored->setState(state, nullptr),
+            label("the state at the far sweep goes in").c_str());
+      for (auto* each : {s.get(), restored.get()}) {
+        install(*each, offsets.none.data());
+        run(*each, 10);
+        expectRounding(*each);
+        run(*each, 20);
+        expectRounding(*each);
+      }
+    }
+    for (ext_rng* rng : rngs) ext_rng_destroy(rng);
+  }
+  if (!returns) printf("  %s: %.3g off\n", model.c_str(), worst);
+  check(neverSums, label("no sweep before it sums the trees").c_str());
+  check(wasFar, label("the far sweep fits the offset").c_str());
+  check(withinHalf, label("half the digits hold at every sweep").c_str());
+  check(returns, label("the total is the trees' sum again").c_str());
+}
+
+/// testReturn for a leaf model or a family, over the doors' rows.
+template <typename L, typename R = double>
+void testLeafReturn(const DoorData& data, const SamplerOptions& options,
+                    const std::string& model, double rounding = 1e-12) {
+  testReturn<R>(
+    model, DoorData::n, rounding,
+    [&](ext_rng** rng) {
+      return std::make_unique<Sampler<L, R>>(
+        data.x.data(), data.y.data(), DoorData::n, DoorData::p, nullptr,
+        nullptr, ResponseFamily::gaussian, 1.0, 3.0, 0.1, options, rng);
+    },
+    [](auto& s, const double* offset) { s.setOffset(offset, false); });
+}
+
+void testReturns() {
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(rng, 5);
+  const DoorData data(1, rng);
+  constexpr std::size_t n = DoorData::n, p = DoorData::p;
+  const std::size_t covariates[] = {1};
+  const std::int8_t directions[] = {1, 0, 0};
+  SamplerOptions options;
+  options.numTrees = 21;
+  options.numChains = 1;
+  options.numThreads = 1;
+  testLeafReturn<ConstantGaussianLeaf>(data, options, "constant");
+  testLeafReturn<ConstantGaussianLeaf, float>(data, options, "constant, fp32",
+                                              4e-6);
+  SamplerOptions monotone = options;
+  monotone.monotoneDirections = directions;
+  testLeafReturn<MonotoneConstantGaussianLeaf>(data, monotone, "monotone");
+  SamplerOptions linear = options;
+  linear.leafCovariateColumns = covariates;
+  linear.numLeafCovariates = 1;
+  testLeafReturn<LinearGaussianLeaf>(data, linear, "linear");
+  SamplerOptions gp = linear;
+  gp.numTrees = 5;
+  gp.gpMaxLeafSize = 300;
+  testLeafReturn<GPGaussianLeaf>(data, gp, "gp");
+  SamplerOptions variance = options;
+  variance.numVarianceTrees = 5;
+  testLeafReturn<ConstantGaussianLeaf>(data, variance, "variance forest");
+
+  using S = Sampler<ConstantGaussianLeaf>;
+  std::vector<double> z(n);
+  for (std::size_t i = 0; i < n; ++i) z[i] = static_cast<double>(i % 2);
+  AmplitudeSpec amplitude;
+  amplitude.mu.numTrees = 21;
+  amplitude.tau.numTrees = 10;
+  amplitude.z = z.data();
+  testReturn<double>(
+    "two forests", n, 1e-12,
+    [&](ext_rng** each) {
+      return std::make_unique<S>(data.x.data(), data.y.data(), n, p, nullptr,
+                                 nullptr, 1.0, 3.0, 0.1, options, amplitude,
+                                 each);
+    },
+    [](S& s, const double* offset) { s.setOffset(offset, false); });
+
+  // the softmax's own fits stay near its prior's size at any offset, its
+  // working response alone being far, so the far sweep itself is summed
+  MultinomialSpec multinomial;
+  multinomial.numCategories = 3;
+  multinomial.counts = data.counts.data();
+  multinomial.trials = data.trials.data();
+  multinomial.forest.numTrees = 21;
+  S softmax(data.x.data(), n, p, options, multinomial, &rng);
+  const FarOffsets offsets(3 * n, 1e16);
+  Results none;
+  softmax.run(60, 0, none);
+  bool sums = TestPeer::totalFitsResums(softmax.chain(0)) == 0;
+  double worst = 0.0;
+  const auto measure = [&]() {
+    for (std::size_t f = 0; f < 3; ++f)
+      worst = std::max(worst, totalGap(softmax.chain(0), f).gap);
+  };
+  softmax.setCategoryOffset(offsets.far.data());
+  softmax.run(1, 0, none);
+  measure();
+  sums = sums && TestPeer::totalFitsResums(softmax.chain(0)) == 3;
+  softmax.setCategoryOffset(offsets.none.data());
+  softmax.run(10, 0, none);
+  measure();
+  check(sums && worst <= 1e-12,
+        "the total at and after a far sweep, multinomial: each category's is "
+        "its trees' sum");
+  ext_rng_destroy(rng);
+}
+
+/// The same inside one run, the offset installed by a sweep hook, as the code
+/// that runs the sampler inside a larger one does; what the run reports at each
+/// later draw is the trees' sum.
+void testReturnInsideARun() {
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(rng, 6);
+  const DoorData data(1, rng);
+  SamplerOptions options;
+  options.numTrees = 21;
+  options.numChains = 1;
+  options.numThreads = 1;
+  Sampler<ConstantGaussianLeaf> s(
+    data.x.data(), data.y.data(), DoorData::n, DoorData::p, nullptr, nullptr,
+    ResponseFamily::gaussian, 1.0, 3.0, 0.1, options, &rng);
+  FarOffsets offsets(DoorData::n, 1e16);
+  const SweepHook hook = {
+    [](void* context, ChainView& chain, std::size_t, std::size_t sweep, bool) {
+      const FarOffsets& given = *static_cast<const FarOffsets*>(context);
+      if (sweep == 20) chain.setOffsetHoldingScale(given.far.data());
+      if (sweep == 21) chain.setOffsetHoldingScale(given.none.data());
+      return 0;
+    }, &offsets};
+  Results none;
+  s.run(40, 0, none, nullptr, hook, {}, nullptr);
+  check(TestPeer::totalFitsResums(s.chain(0)) >= 1 &&
+          totalGap(s.chain(0), 0).gap <= 1e-12,
+        "the total after a far sweep inside a run is the trees' sum again");
+  ext_rng_destroy(rng);
+}
+
+/// The reach past which a sweep's end sums the trees, from both sides. Three
+/// samplers alike take one sweep: one as it stands, one with a forest's reach
+/// put just at the bound and one the next double above. The first two keep the
+/// same bits; the third holds the trees' sum, which is not those bits. \p
+/// unitOf(s, f) is the least size forest f's fits are taken to have. Returns
+/// whether each forest's fits pass it, which side of the bound's maximum was
+/// tested.
+template <typename R, typename Make, typename UnitOf>
+std::vector<bool> testReachBound(const std::string& model, Make&& make,
+                                 UnitOf&& unitOf) {
+  std::vector<bool> fitsPassTheUnit;
+  Results none;
+  bool ordinary = true, holds = true, sums = true, rounds = false;
+  std::size_t numForests = 1;
+  for (std::size_t f = 0; f < numForests; ++f) {
+    std::vector<double> plain, bound;
+    double reach = 0.0;
+    for (int which = 0; which < 3; ++which) {
+      ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+      ext_rng_setSeed(rng, 91);
+      {
+        auto s = make(&rng);
+        s->run(200, 0, none);
+        auto& chain = s->chain(0);
+        numForests = chain.numForests();
+        const double unit = unitOf(*s, f);
+        const std::size_t before = TestPeer::totalFitsResums(chain);
+        if (which > 0) TestPeer::totalFitsReach(chain, f) = reach;
+        s->run(1, 0, none);
+        const std::vector<double>& total = TestPeer::totalFitsInForest(chain, f);
+        const std::size_t numSums = TestPeer::totalFitsResums(chain) - before;
+        if (which == 0) {
+          plain = total;
+          double largest = 0.0;
+          for (double value : total)
+            largest = std::max(largest, std::fabs(value));
+          ordinary = ordinary && numSums == 0;
+          fitsPassTheUnit.push_back(largest > unit);
+          reach = std::max(largest, unit) / halfDigits<R>;
+        } else if (which == 1) {
+          holds = holds && numSums == 0 && sameBits(total, plain);
+          reach = std::nextafter(reach, 2.0 * reach);
+        } else {
+          sums = sums && numSums == 1 && totalGap(chain, f).gap == 0.0;
+          rounds = rounds || !sameBits(total, plain);
+        }
+      }
+      ext_rng_destroy(rng);
+    }
+  }
+  const auto label = [&](const char* what) {
+    return "the reach's bound, " + model + ": " + what;
+  };
+  check(ordinary, label("the sweep is an ordinary one").c_str());
+  check(holds, label("at it the total is kept").c_str());
+  check(sums && rounds, label("above it the trees are summed").c_str());
+  return fitsPassTheUnit;
+}
+
+void testReachBounds() {
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(rng, 8);
+  const DoorData data(1, rng);
+  constexpr std::size_t n = DoorData::n, p = DoorData::p;
+  SamplerOptions options;
+  options.numTrees = 21;
+  options.numChains = 1;
+  options.numThreads = 1;
+  const std::vector<double> level(n, -200.0);
+  const auto one = [](auto&, std::size_t) { return 1.0; };
+  const auto test = [&]<typename R>(R, const char* storage) {
+    using S = Sampler<ConstantGaussianLeaf, R>;
+    for (const double* offset : {static_cast<const double*>(nullptr),
+                                 level.data()}) {
+      const std::string model = std::string(storage) +
+        (offset == nullptr ? ", fits below 1" : ", fits above 1");
+      const std::vector<bool> above = testReachBound<R>(
+        model, [&](ext_rng** each) {
+        auto s = std::make_unique<S>(
+          data.x.data(), data.y.data(), n, p, nullptr, nullptr,
+          ResponseFamily::gaussian, 1.0, 3.0, 0.1, options, each);
+        if (offset != nullptr) s->setOffset(offset, false);
+        return s;
+      }, one);
+      check(above == std::vector<bool>{offset != nullptr},
+            ("the reach's bound: " + model).c_str());
+    }
+  };
+  test(0.0, "fp64");
+  test(0.0f, "fp32");
+
+  // two forests, whose units are one over their largest multipliers
+  using S = Sampler<ConstantGaussianLeaf>;
+  std::vector<double> z(n);
+  for (std::size_t i = 0; i < n; ++i) z[i] = static_cast<double>(i % 2);
+  AmplitudeSpec amplitude;
+  amplitude.mu.numTrees = 21;
+  amplitude.tau.numTrees = 10;
+  amplitude.z = z.data();
+  const std::vector<bool> above =
+    testReachBound<double>("two forests", [&](ext_rng** each) {
+    return std::make_unique<S>(data.x.data(), data.y.data(), n, p, nullptr,
+                               nullptr, 1.0, 3.0, 0.1, options, amplitude,
+                               each);
+  }, [](S& s, std::size_t f) {
+    double amplitudes[3];
+    s.amplitudes(0, amplitudes);
+    return f == 0
+      ? 1.0 / std::fabs(amplitudes[0])
+      : 1.0 / std::max(std::fabs(amplitudes[1]), std::fabs(amplitudes[2]));
+  });
+  check(above.size() == 2 && !(above[0] && above[1]),
+        "the reach's bound, two forests: one is held to its unit");
+  ext_rng_destroy(rng);
+}
+
 }  // namespace
 
 void runTreeFitsTests() {
@@ -619,4 +963,8 @@ void runTreeFitsTests() {
   testNewRowsKeepTheRoom();
   testNoMapWithoutTestFits();
   printf("ok: the test rows' maps, at every door that can change them\n");
+  testReturns();
+  testReturnInsideARun();
+  testReachBounds();
+  printf("ok: the total is the trees' sum after a far larger sweep\n");
 }
