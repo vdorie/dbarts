@@ -2283,10 +2283,11 @@ R. There is no other R-level path to that boundary: the low-level
 package and unexported, so a consumer below this reference class has
 `dbarts.h` and nothing else.
 
-A response or an offset that compiled code sets through `dbarts.h` is in
-`data`, in a copy and in a save made after `storeState()`, as one set by
-`setResponse` or `setOffset` is. A fixed residual standard deviation set
-through `dbarts.h` is in `model`, in a copy and in a save made after
+A response, an offset or a test offset that compiled code sets through
+`dbarts.h` is in `data`, in a copy and in a save made after
+`storeState()`, as one set by `setResponse`, `setOffset` or
+`setTestOffset` is. A fixed residual standard deviation set through
+`dbarts.h` is in `model`, in a copy and in a save made after
 `storeState()` or after `model` is read, as one set by `setSigma` is.
 
 Through `dbarts.h` a compiled consumer may also register a sweep hook

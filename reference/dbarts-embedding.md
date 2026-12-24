@@ -223,12 +223,13 @@ reachable for as long as the C side holds one.
 
 What the header reaches is the per-sweep loop: `dbarts_sampler_run` into
 caller-owned buffers, the conditioning channels `setResponse`,
-`setOffset` and `setSigma`, `getLatents`, `predict`, tree storage and
-printing, and the residual standard deviations (`getSigmas`). One call,
-`dbarts_sampler_getInfo`, fills a struct with what the outer sampler
-sizes its buffers from: the numbers of observations, chains, forests and
-stored draws, the widths of a multinomial or multi-forest sampler's fits
-and split counts, the family, and whether `k` is drawn.
+`setOffset` and `setSigma`, the test rows' offset (`setTestOffset`),
+`getLatents`, `predict`, tree storage and printing, and the residual
+standard deviations (`getSigmas`). One call, `dbarts_sampler_getInfo`,
+fills a struct with what the outer sampler sizes its buffers from: the
+numbers of observations, chains, forests and stored draws, the widths of
+a multinomial or multi-forest sampler's fits and split counts, the
+family, and whether `k` is drawn.
 
 Every function that takes a sampler returns a status, 0 when all went
 well, positive when it did with a note, and negative when it failed;
