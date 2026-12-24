@@ -4621,107 +4621,18 @@ dbartsData <- function(
       modelFrameCall <- handOn(modelFrameCall, list(offset = offset))
     }
 
-    # a sparseVector/dgCMatrix/sparseFactor column would die inside
-    # model.frame with a bare S4 type error; a data-frame 'data' has row
-    # names to re-attach a pulled-out column by (below), so its sparse
-    # columns are lifted out here rather than refused. A plain list or an
-    # environment has no such row identity to align by, so those keep the
-    # plain refusal.
-    usedSparseNames <- character(0)
+    # model.frame has no place for a sparse column, so a data frame's are
+    # lifted out here and put back by row below
     sparseColumns <- list()
-    if (!dataIsMissing && is.data.frame(data)) {
-      pulledOut <- pullOutSparseFormulaColumns(data)
-      if (length(pulledOut$sparseColumns) > 0L) {
-        denseData <- pulledOut$denseData
-        sparseColumns <- pulledOut$sparseColumns
-        # '.' has to be able to reach a sparse name too, so it is expanded
-        # by hand against a placeholder frame naming every column of the
-        # ORIGINAL 'data' - dense ones densely, sparse ones as zero-length
-        # stand-ins terms() never reads the values of, only the names -
-        # before 'formula' is rewritten to name only its dense terms
-        # explicitly
-        placeholderFrame <- denseData[0L, , drop = FALSE]
-        for (sparseName in names(sparseColumns)) {
-          placeholderFrame[[sparseName]] <- numeric(0)
-        }
-        expandedTerms <- terms(formula, data = placeholderFrame)
-        denseTermLabels <- character(0)
-        expandedNames <- termNames(expandedTerms)
-        for (i in seq_along(expandedNames)) {
-          label <- attr(expandedTerms, "term.labels")[i]
-          sparseHits <- intersect(
-            all.vars(str2lang(label)),
-            names(sparseColumns)
-          )
-          if (length(sparseHits) == 0L) {
-            denseTermLabels <- c(denseTermLabels, label)
-          } else if (expandedNames[i] %in% names(sparseColumns)) {
-            usedSparseNames <- c(usedSparseNames, expandedNames[i])
-          } else {
-            stop(
-              "sparse predictor '",
-              sparseHits[1L],
-              "' cannot appear inside '",
-              label,
-              "'; a sparse column must be its own term, not wrapped in ",
-              "poly(), ns(), log(), offset(), or a ':'/'*' interaction"
-            )
-          }
-        }
-        # offset() terms never reach term.labels (they carry their own
-        # "offset" attribute instead, a 1-based position over the response
-        # plus predictors that "variables" also carries - but "variables"
-        # is the UNEVALUATED call list(response, ...), so its own [[1]] is
-        # the "list" symbol and a given position's element is at [[position
-        # + 1]]). A sparse name inside one is checked separately, and a
-        # dense one is carried into the rewritten formula's term list
-        # explicitly - reformulate has no separate 'offset' argument, but
-        # the deparsed offset(...) call is valid syntax as a term label
-        # like any other
-        offsetPositions <- attr(expandedTerms, "offset")
-        if (!is.null(offsetPositions)) {
-          variables <- attr(expandedTerms, "variables")
-          for (position in offsetPositions) {
-            offsetTerm <- variables[[position + 1L]]
-            offsetHits <- intersect(
-              all.vars(offsetTerm),
-              names(sparseColumns)
-            )
-            if (length(offsetHits) > 0L) {
-              stop(
-                "sparse predictor '",
-                offsetHits[1L],
-                "' cannot appear inside 'offset()'; a sparse column must ",
-                "be its own term"
-              )
-            }
-            denseTermLabels <- c(denseTermLabels, deparse(offsetTerm))
-          }
-        }
-        # reformulate refuses an empty term list before R 4.3
-        formula <- if (length(denseTermLabels) > 0L) {
-          stats::reformulate(
-            denseTermLabels,
-            response = formula[[2L]],
-            intercept = attr(expandedTerms, "intercept"),
-            env = environment(formula)
-          )
-        } else {
-          # what current R builds for an empty list: y ~ 1, or y ~ -1
-          stats::reformulate(
-            if (isTRUE(attr(expandedTerms, "intercept") == 1L)) "1" else "-1",
-            response = formula[[2L]],
-            env = environment(formula)
-          )
-        }
-        usedSparseNames <- unique(usedSparseNames)
-        sparseColumns <- sparseColumns[usedSparseNames]
-        data <- denseData
+    if (!dataIsMissing && (is.list(data) || is.environment(data))) {
+      lifted <- liftSparseFormulaColumns(formula, data)
+      if (!is.null(lifted)) {
+        formula <- lifted$formula
+        data <- lifted$data
+        sparseColumns <- lifted$columns
         modelFrameCall$formula <- formula
         modelFrameCall <- handOn(modelFrameCall, list(data = data))
       }
-    } else if (!dataIsMissing && (is.list(data) || is.environment(data))) {
-      refuseSparseFormulaColumns(formula, data)
     }
 
     drawsAtBuild <- !identical(readGlobalSeed(), seedBefore)
@@ -4742,20 +4653,10 @@ dbartsData <- function(
     # a lifted sparse column never reaches model.frame, so the rows it holds
     # a missing value at ride along as a numeric column of NA and 0, which
     # the caller's na.action and 'subset' then treat as any other predictor
-    if (length(sparseColumns) > 0L) {
-      sparseMissingRows <- unique(unlist(
-        lapply(sparseColumns, sparseColumnMissingRows),
-        use.names = FALSE
-      ))
-      if (length(sparseMissingRows) > 0L) {
-        sparseMissing <- numeric(nrow(data))
-        sparseMissing[sparseMissingRows] <- NA_real_
-        modelFrameCall <- handOn(
-          modelFrameCall,
-          list(dbartsSparseMissing = sparseMissing)
-        )
-      }
-    }
+    modelFrameCall <- handOn(
+      modelFrameCall,
+      sparseMissingColumn(sparseColumns, nrow(data))
+    )
     rowCount <- new.env(parent = emptyenv())
     modelFrameCall <- addRowIndex(
       modelFrameCall,

@@ -257,3 +257,81 @@ for (i in seq_along(fits)) {
   expect_identical(c(dense[[i]][[1L]], sparse[[1L]]), c(FALSE, TRUE))
   expect_identical(sparse[[2L]], dense[[i]][[2L]])
 }
+
+# a multinomial formula reads a data frame's sparse columns as every other
+# formula fit does: rows cut by 'subset' and dropped by 'na.action', a
+# caller's own included, test rows and predict among them
+response <- label
+response[c(7L, 40L)] <- NA
+denseFrame$response <- sparseFrame$response <- response
+ownAction <- function(object, ...) {
+  object[stats::complete.cases(object), , drop = FALSE]
+}
+arguments <- list(
+  list(),
+  list(subset = quote(x4 > 0.2)),
+  list(na.action = stats::na.omit),
+  list(na.action = stats::na.exclude, subset = 2:90),
+  list(na.action = ownAction)
+)
+for (extra in arguments) {
+  fit <- function(data) {
+    suppressMessages(do.call(
+      bart,
+      c(
+        list(
+          response ~ x4 + x1 + group,
+          data,
+          test = data[50:58, ],
+          family = "multinomial",
+          n.trees = 6L,
+          n.samples = 5L,
+          n.burn = 2L,
+          n.chains = 1L,
+          n.threads = 1L,
+          keepTrees = TRUE,
+          seed = 5L,
+          verbose = FALSE,
+          control = dbartsControl(sparseDensityThreshold = 0)
+        ),
+        extra
+      )
+    ))
+  }
+  info <- paste(names(extra), collapse = " ")
+  dense <- fit(denseFrame)
+  sparse <- fit(sparseFrame)
+  for (part in c("yhat.train", "yhat.test", "varcount", "na.action")) {
+    expect_identical(sparse[[part]], dense[[part]], info = paste(info, part))
+  }
+  expect_identical(fitted(sparse), fitted(dense), info = info)
+  expect_identical(
+    predict(sparse, sparseFrame[10:20, ]),
+    predict(dense, denseFrame[10:20, ]),
+    info = info
+  )
+}
+# predictors that are all sparse are predictors
+expect_inherits(
+  bart(
+    response ~ x1 + group,
+    sparseFrame,
+    n.trees = 3L,
+    n.samples = 2L,
+    n.burn = 0L,
+    n.chains = 1L,
+    n.threads = 1L,
+    verbose = FALSE
+  ),
+  "bartMultinomial"
+)
+expect_error(
+  bart(response ~ log(x1) + x4, sparseFrame, family = "multinomial"),
+  "a sparse column must be its own term",
+  fixed = TRUE
+)
+expect_error(
+  bart(response ~ x1 + x4, as.list(sparseFrame), family = "multinomial"),
+  "sparse predictors must be specified through the x/y interface",
+  fixed = TRUE
+)
