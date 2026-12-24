@@ -6002,8 +6002,12 @@ dbartsSampler <- setRefClass(
         indices
       }
       # saved-tree replay reads the current training predictors (the engine
-      # keeps no matrix); sparse predictors are skipped for a NULL replay source
+      # keeps no matrix): a dense matrix as it is, sparse ones off their own
+      # storage as new data are
       trainingMatrix <- rawPredictorMatrix(dataPredictors(data))
+      if (useSaved && is.null(newdata) && is.null(trainingMatrix)) {
+        newdata <- dataPredictors(data)
+      }
       hasForestColumn <- bartcoreNumForests(ptr) > 1L
       blocks <- lapply(forestIndices, function(forestIndex) {
         forestTreeCount <- bartcoreForestTreeCount(ptr, forestIndex)

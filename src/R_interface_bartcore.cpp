@@ -8613,8 +8613,9 @@ SEXP bartcore_getTrees(SEXP ptrExpr, SEXP chainNumsExpr, SEXP sampleNumsExpr,
     }
 
     // saved-tree replay reads the current training predictors the R method
-    // supplies (data@x); the engine keeps no matrix. A dense matrix serves; a
-    // sparse/absent source leaves saved-tree counts unpopulated (a view sampler)
+    // supplies (data@x); the engine keeps no matrix. A dense matrix serves,
+    // and sparse predictors arrive as newdata; with neither (a view sampler)
+    // saved-tree counts stay unpopulated
     const double* trainingReplay = NULL;
     size_t trainingReplayNumRows = 0;
     if (useSaved && newdata == NULL && Rf_isReal(trainingDataExpr)) {
