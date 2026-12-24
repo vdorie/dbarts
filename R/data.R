@@ -1573,17 +1573,32 @@ qualifyFunctionName <- function(head, env) {
   )
 }
 
+## The names an expression assigns to, `a` in { a <- o; a * 2 }.
+namesAssigned <- function(expr) {
+  if (!is.call(expr) || identical(expr[[1L]], as.name("function"))) {
+    return(NULL)
+  }
+  assigns <- is.symbol(expr[[1L]]) &&
+    as.character(expr[[1L]]) %in% c("<-", "=", "<<-", "for") &&
+    is.symbol(expr[[2L]])
+  c(
+    if (assigns) as.character(expr[[2L]]),
+    unlist(lapply(as.list(expr)[-1L], namesAssigned))
+  )
+}
+
 ## An expression stored on a fit, made independent of the environment it was
-## written in: a data column stays a name, read from new rows alone; every
-## other name is replaced by its fit-time value and every function call is
+## written in: a data column stays a name, read from new rows alone, as does a
+## name the expression assigns itself; every other name is replaced by its fit-time value and every function call is
 ## qualified (qualifyFunctionName). A name is a data column when 'data'
 ## carries it ('dataNames'), or, when there is no 'data' (NULL), when its
 ## value has one row per observation ('numRows').
 freezeExpression <- function(expr, dataNames, env, numRows) {
+  own <- c(dataNames, namesAssigned(expr))
   freeze <- function(e) {
     if (is.symbol(e)) {
       name <- as.character(e)
-      if (!nzchar(name) || name %in% dataNames) {
+      if (!nzchar(name) || name %in% own) {
         return(e)
       }
       value <- get0(name, envir = env, inherits = TRUE)
@@ -3882,7 +3897,16 @@ recoverForwardedSubset <- function(matchedCall, data, formulaEnv, callerEnv) {
   })
 }
 
-## The places a recovered 'subset' or 'weights' is read in. A reference that
+## The environment of the place that gave a reading; `formulaEnv` where the data
+## are an environment, the one place.
+placeRead <- function(read, places, formulaEnv) {
+  env <- places[[read$place]]$env
+  if (is.null(env)) formulaEnv else env
+}
+
+## The places a recovered 'subset', 'weights' or 'offset' is read in: the data
+## and the formula's environment, as lm reads one written directly, and then
+## the data and where the argument was written. A reference that
 ## could not be recovered (..N) is one only its own frame can read.
 forwardedRowPlaces <- function(written, data, formulaEnv) {
   if (isDotsReference(written$expr)) {
@@ -3895,8 +3919,9 @@ forwardedRowPlaces <- function(written, data, formulaEnv) {
 ## 'weights' is read here and its value handed on. Forwarded weights that cannot
 ## be read fail here, as a forwarded 'subset' does. Any others, and a name that
 ## reaches a function, are left for the model frame to refuse. The expression is
-## kept beside the value (writtenCall), for the rows of a test set, where the
-## formula's environment is what read it.
+## kept beside the value (writtenCall), for the rows of a test set: as written
+## where the formula's environment read it, and otherwise with what the
+## caller's frame gave for the names that are not the data's.
 readWeightsOnce <- function(matchedCall, data, formulaEnv, callerEnv) {
   if (isHandedOn(matchedCall$weights)) {
     return(matchedCall)
@@ -3921,10 +3946,21 @@ readWeightsOnce <- function(matchedCall, data, formulaEnv, callerEnv) {
   if (is.null(read$place) || is.function(read$value)) {
     return(matchedCall)
   }
+  kept <- if (isDotsReference(expr)) {
+    NULL
+  } else if (read$place == 1L) {
+    expr
+  } else {
+    # NULL for one that calls a function of no package, which is not kept
+    tryCatch(
+      freezeExpression(expr, formulaDataNames(data), written$env, NA_integer_),
+      error = function(e) NULL
+    )
+  }
   handOn(
     matchedCall,
     list(weights = read$value),
-    if (read$place == 1L && !isDotsReference(expr)) list(weights = expr)
+    if (!is.null(kept)) list(weights = kept)
   )
 }
 
@@ -3943,27 +3979,18 @@ readSubsetOnce <- function(
   formulaEnv,
   dataIsMissing = FALSE
 ) {
-  subsetValue <- NULL
-  if (!is.null(subset)) {
-    taken <- tryCatch(
-      list(
-        subset = if (dataIsMissing) {
-          eval(subset, formulaEnv)
-        } else {
-          eval(subset, data, formulaEnv)
-        }
-      ),
-      error = function(e) NULL
-    )
-    if (!is.null(taken)) {
-      subsetValue <- taken[[1L]]
-      modelFrameCall <- handOn(modelFrameCall, taken["subset"])
-    }
+  if (is.null(subset)) {
+    return(modelFrameCall)
   }
-  if (!is.null(subsetValue) && !dataIsMissing && is.data.frame(data)) {
-    refuseOutOfRangeSubset(subsetValue, nrow(data), rownames(data))
+  data <- if (!dataIsMissing) data
+  read <- readInPlaces(subset, rowPlaces(data, formulaEnv))
+  if (is.null(read$place)) {
+    return(modelFrameCall)
   }
-  modelFrameCall
+  if (is.data.frame(data)) {
+    refuseOutOfRangeSubset(read$value, nrow(data), rownames(data))
+  }
+  handOn(modelFrameCall, list(subset = read$value))
 }
 
 ## The source row of each frame row, as a column of the model frame, which
@@ -4300,25 +4327,17 @@ dbartsData <- function(
       modelFrameArgs <- c("formula", "data", "subset", "weights")
     } else {
       # as model.frame evaluates an offset: data columns first, every other
-      # name from the formula's environment, or failing that the caller's;
-      # a name found in none of them is an error, never a dropped offset
-      written <- if (isDotsReference(matchedCall$offset)) {
-        recoverForwardedArgument(matchedCall$offset, parent.frame())
-      } else {
-        list(expr = matchedCall$offset, env = environment(formula))
-      }
-      offsetEnv <- written$env
+      # name from the formula's environment, or failing that the place it was
+      # written; a name found in none of them is an error, never a dropped
+      # offset
+      written <- recoverForwardedArgument(matchedCall$offset, parent.frame())
       offsetExpression <- written$expr
-      places <- rowPlaces(
+      places <- forwardedRowPlaces(
+        written,
         if (!dataIsMissing) data,
-        offsetEnv,
-        parent.frame()
+        environment(formula)
       )
-      offsetRead <- readInPlaces(
-        offsetExpression,
-        places,
-        if (isDotsReference(matchedCall$offset)) offsetEnv
-      )
+      offsetRead <- readInPlaces(offsetExpression, places, written$env)
       if (is.null(offsetRead$place)) {
         stop(
           "'offset' cannot be evaluated: ",
@@ -4327,9 +4346,6 @@ dbartsData <- function(
         )
       }
       offset <- offsetRead$value
-      if (offsetRead$place > 1L) {
-        offsetEnv <- parent.frame()
-      }
 
       if (is.null(offset)) {
         modelFrameArgs <- c("formula", "data", "subset", "weights")
@@ -4354,7 +4370,7 @@ dbartsData <- function(
       if (!is.null(offset)) {
         offsetArgument <- offsetArgumentFormula(
           written$expr,
-          offsetEnv,
+          placeRead(offsetRead, places, environment(formula)),
           if (!dataIsMissing) formulaDataNames(data),
           if (!dataIsMissing && is.data.frame(data)) {
             nrow(data)

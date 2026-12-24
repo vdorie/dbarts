@@ -893,3 +893,77 @@ invisible(eval(
   here
 ))
 expect_equal(counter$unused, 0L)
+
+# Through a wrapper's dots every argument that holds rows is read as lm reads
+# one written directly, in the data and the formula's environment, and failing
+# that where it was written.
+beside <- local({
+  times <- 10
+  y ~ x1 + x2
+})
+local({
+  times <- 20
+  read <- dataThroughDots(
+    beside,
+    d,
+    dTest,
+    weights = w * times,
+    offset = o * times,
+    subset = seq_len(n) <= times
+  )
+  expected <- lm(beside, d, weights = w * times, offset = o * times)
+  expect_equal(read@weights, unname(expected$weights)[1:10])
+  expect_equal(read@offset, expected$offset[1:10])
+  expect_equal(read@offset.test, dTest$o * 10)
+  expect_equal(read@weights.test, dTest$w * 10)
+})
+# weights that only the frame they were written in can read are the test rows'
+# too, and predict's
+local({
+  onlyHere <- 2
+  read <- dataThroughDots(y ~ x1 + x2, d, dTest, weights = w * onlyHere)
+  expect_equal(read@weights, d$w * 2)
+})
+weightsHeld <- function(formula, ...) {
+  onlyHere <- 2
+  forwarding <- function(...) dbarts::bart(...)
+  forwarding(
+    formula,
+    d,
+    dTest,
+    weights = w * onlyHere,
+    n.trees = 5L,
+    n.samples = 4L,
+    n.burn = 2L,
+    n.chains = 1L,
+    n.threads = 1L,
+    verbose = FALSE,
+    ...
+  )
+}
+for (formula in list(y ~ x1 + x2, factor(g) ~ x1 + x2)) {
+  fit <- weightsHeld(formula, keepTrees = TRUE)
+  expect_equal(fit$weights.test, dTest$w * 2)
+  expect_silent(predict(fit, dTest, type = "ppd"))
+}
+
+# an offset that makes a variable of its own is read on other rows whatever
+# holds that name outside
+own <- 3
+sd <- 5
+for (offset in expression(
+  {
+    own <- o
+    own * 2
+  },
+  {
+    sd <- o
+    sd + sd
+  }
+)) {
+  read <- eval(bquote(
+    dbarts::dbartsData(y ~ x1 + x2, d, dTest, offset = .(offset))
+  ))
+  expect_equal(read@offset.test, dTest$o * 2)
+}
+rm(own, sd)

@@ -123,15 +123,7 @@ isDotsReference <- function(expr) {
 ## An entry point's unevaluated argument evaluated with a package vocabulary
 ## layered over evalEnv, then passed through 'resolve', the site's own
 ## normalization, which signals an error for a value the site refuses. A
-## forwarded reference (..N) whose expression uses a word of the vocabulary
-## that is bound to nothing where it was written cannot be evaluated as it
-## stands (needsVocabulary): the expression is recovered and evaluated there,
-## the vocabulary laid over, as it is written directly. Any other is evaluated
-## as it stands, and recovered only when that fails, so that recovery can turn
-## a failure into a value but never changes a value; the error raised is the
-## recovered expression's own, or the first one when there is nothing to
-## recover. R's warning on forcing a failed promise again is expected here and
-## muffled. A constructor call
+## forwarded reference (..N) is read by evalForwarded. A constructor call
 ## forced outside the argument that takes it - a wrapper's named formal
 ## passed on unevaluated, then forced where it was written - fails with R's
 ## own message, extended by forceCallerCode's hint, drawn only from
@@ -150,29 +142,33 @@ evalInVocabulary <- function(
       hintLists = hintLists
     ))
   }
-  if (!isDotsReference(expr)) {
-    return(evalIn(expr, evalEnv))
+  if (isDotsReference(expr)) {
+    evalForwarded(expr, evalEnv, names(vocabulary), evalIn, evalIn)
+  } else {
+    evalIn(expr, evalEnv)
   }
-  written <- recoverForwardedArgument(expr, evalEnv)
-  if (needsVocabulary(written$expr, names(vocabulary), written$env)) {
-    return(evalIn(written$expr, written$env))
+}
+
+## A forwarded reference (..N) read where a vocabulary's `words` may be written.
+## One whose expression uses a word that is bound to nothing where it was
+## written cannot be evaluated as it stands (needsVocabulary): the expression is
+## recovered and evaluated there by `evalWritten`, which lays the vocabulary
+## over, as it is written directly. Any other is evaluated as it stands, by
+## `evalAsItStands`, and recovered only when that fails, so that recovery can
+## turn a failure into a value but never changes a value; the error raised is
+## the recovered expression's own, or the first one when there is nothing to
+## recover. R's warning on forcing a failed promise again is expected here, and
+## both functions muffle it (forceCallerCode).
+evalForwarded <- function(expr, env, words, evalAsItStands, evalWritten) {
+  written <- recoverForwardedArgument(expr, env)
+  if (needsVocabulary(written$expr, words, written$env)) {
+    return(evalWritten(written$expr, written$env))
   }
-  restarted <- gettext(
-    "restarting interrupted promise evaluation",
-    domain = "R"
-  )
-  first <- function() {
-    withCallingHandlers(evalIn(expr, evalEnv), warning = function(w) {
-      if (identical(conditionMessage(w), restarted)) {
-        invokeRestart("muffleWarning")
-      }
-    })
-  }
-  tryCatch(first(), error = function(original) {
+  tryCatch(evalAsItStands(expr, env), error = function(original) {
     if (isDotsReference(written$expr)) {
       stop(original)
     }
-    evalIn(written$expr, written$env)
+    evalWritten(written$expr, written$env)
   })
 }
 
@@ -455,25 +451,13 @@ inlineConstructorCalls <- function(expr, constructors) {
 ## ..N are its own dots.
 inlineForwardedArguments <- function(expr, vocabulary, env) {
   if (isDotsReference(expr)) {
-    written <- recoverForwardedArgument(expr, env)
-    recovered <- function() {
-      evalInForestVocabulary(written$expr, vocabulary, written$env)
-    }
-    value <- if (
-      needsVocabulary(written$expr, names(vocabulary), written$env)
-    ) {
-      recovered()
-    } else {
-      tryCatch(
-        forceCallerCode(eval(expr, env)),
-        error = function(original) {
-          if (isDotsReference(written$expr)) {
-            stop(original)
-          }
-          recovered()
-        }
-      )
-    }
+    value <- evalForwarded(
+      expr,
+      env,
+      names(vocabulary),
+      function(expr, env) forceCallerCode(eval(expr, env)),
+      function(expr, env) evalInForestVocabulary(expr, vocabulary, env)
+    )
     return(call("quote", value))
   }
   if (

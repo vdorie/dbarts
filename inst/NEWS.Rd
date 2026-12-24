@@ -1327,6 +1327,10 @@
             to a formula fit. 0.9-34 stopped, saying \dQuote{..1 used in an
             incorrect context}, or that the column was not found where the
             wrapper wrote the formula.
+      \item A name in an \code{offset} expression that is no column of
+            \code{data} is looked for beside the formula before the place of
+            the call, as \code{lm} does and as \code{weights} and
+            \code{subset} were. Where both hold it, 0.9-34 used the other.
       \item An expression given as \code{rbart_vi}'s \code{group.by} or
             \code{group.by.test}, such as \code{g + 1}, is read in
             \code{data} or \code{test} first, as a name is. 0.9-34 looked for
