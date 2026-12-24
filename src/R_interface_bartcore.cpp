@@ -5544,23 +5544,9 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
                 NA_REAL);
   }
   // GetRNGstate can raise (a malformed .Random.seed under warn = 2), so it
-  // precedes the owning buffers and the callback's run below; nothing between
-  // here and the run touches R's stream
+  // precedes the run and what it owns; nothing between here and the run touches
+  // R's stream
   GetRNGstate();
-  std::vector<std::uint32_t> variableCounts(numPredictors * numVCForests *
-                                            numSamples * numChains);
-
-  // the callback's run and its registration live in this frame for as long as
-  // the run does, the engine hook borrowing both
-  std::optional<bartcore_bridge::FitCallbackRun> callbackRun;
-  bartcore_bridge::ShippedDrawHook drawHook;
-  if (hasCallback) {
-    callbackRun.emplace(callbackExpr, numCallbackValues,
-                        REAL(callbackValuesExpr), numSamples, numChains,
-                        firstCallbackDraw);
-    drawHook.set(&bartcore_bridge::FitCallbackRun::call, &*callbackRun,
-                 callbackChannels);
-  }
 
   bartcore::Results results;
   results.sigma = hasSigma ? REAL(sigmaExpr) : NULL;
@@ -5569,7 +5555,6 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
   // computes nothing for the rest, test predictions included
   results.trainingFits = hasTrain && keepFits ? REAL(trainExpr) : NULL;
   results.testFits = hasTest && keepFits ? REAL(testExpr) : NULL;
-  results.variableCounts = variableCounts.data();
   results.k = kIsDrawn ? REAL(kExpr) : NULL;
   results.splitProbabilities = shape.usesDart ? REAL(varprobsExpr) : NULL;
   // one per-observation fits channel per reported location; 1 for every
@@ -5606,27 +5591,38 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
 
   bartcore::CallbackStop stop;
   bool canceled = false;
-  bartcore_bridge::CapturedError error;
+  bartcore_bridge::CapturedError error, callbackFailure;
+  // Everything the run owns lives in this closure, so all of it is freed before
+  // anything below can longjmp (PutRNGstate and the tallies allocate, and every
+  // failure raises): a longjmp runs no destructor in this frame.
   captureExceptions(error, [&]() {
+    std::vector<std::uint32_t> variableCounts(numPredictors * numVCForests *
+                                              numSamples * numChains);
+    results.variableCounts = variableCounts.data();
+
+    // the engine hook borrows both the callback's run and its registration
+    std::optional<bartcore_bridge::FitCallbackRun> callbackRun;
+    bartcore_bridge::ShippedDrawHook drawHook;
+    if (hasCallback) {
+      callbackRun.emplace(callbackExpr, numCallbackValues,
+                          REAL(callbackValuesExpr), numSamples, numChains,
+                          firstCallbackDraw);
+      drawHook.set(&bartcore_bridge::FitCallbackRun::call, &*callbackRun,
+                   callbackChannels);
+    }
+
     // the compiled fit callback's contract admits no R call, its raise
     // included, so its calls go unprotected
     canceled = holder.run(numBurnIn, numSamples, results,
                           bartcore_host::userInterrupted,
                           bartcore::SweepHook(),
                           drawHook.prepareRun(numChains, false), &stop);
-  });
-  if (!error.failed() && !canceled) {
+    if (callbackRun) callbackRun->takeFailure(callbackFailure);
+    if (canceled) return;
     int* varcountOut = INTEGER(varcountExpr);
-    for (size_t i = 0;
-         i < numPredictors * numVCForests * numSamples * numChains; ++i)
+    for (size_t i = 0; i < variableCounts.size(); ++i)
       varcountOut[i] = static_cast<int>(variableCounts[i]);
-  }
-  // freed by hand before anything below can longjmp (PutRNGstate and the
-  // tallies allocate, and every exit path raises): a longjmp runs no
-  // destructor in this frame
-  bartcore_bridge::CapturedError callbackFailure;
-  if (callbackRun) callbackRun->takeFailure(callbackFailure);
-  std::vector<std::uint32_t>().swap(variableCounts);
+  });
   PutRNGstate();
   // the sweep check's stop is handed back for R to raise with the call the
   // user made; every other failure is raised here
