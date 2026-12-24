@@ -864,9 +864,9 @@ void testGrowingSweepsSum() {
         "the total's sums: a growing sweep sums the trees");
 }
 
-/// An offset of 1e16 at the rows of weight zero alone: through two sums, the trees, sigma and the total
-/// at every other row are, bit for bit, those of a sampler without it, for one
-/// forest and for two.
+/// An offset of 1e16 at the rows of weight zero alone: through two sums, the
+/// trees, sigma and the total at every other row are, bit for bit, those of a
+/// sampler without it, for one forest and for two.
 template <typename R>
 void testRowsOut(const char* storage) {
   ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
