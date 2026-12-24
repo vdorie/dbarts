@@ -1618,7 +1618,7 @@ void testCreationRefusals(const Samplers& samplers) {
           [](Described& d) { d.spec.nodeScale = 0.6; });
   offends("test predictors",
           [](Described& d) { d.spec.xTest = &d.testSource; });
-  checkAccepted(prepared([](Described& d) {
+  checkAccepted(prepared([=](Described& d) {
     severalForests(d);
     static const std::uint32_t cuts[p] = { 10u, 11u };
     d.spec.maxNumCuts = cuts;
