@@ -2401,6 +2401,7 @@ extractMultinomialFormulaData <- function(
     # what the function returned, a dropped row's response made missing, which
     # a known action then drops and records as the function did
     taken <- rowsTaken(na.action, modelFrame)
+    refuseChangedSparseMissing(taken$changed, sparseColumns)
     response <- names(modelFrame)[attr(terms(modelFrame), "response")]
     columns <- union(response, taken$changed)
     modelFrame <- frameColumnsPut(

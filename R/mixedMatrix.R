@@ -189,6 +189,29 @@ sparseMissingColumn <- function(columns, n) {
   list(dbartsSparseMissing = replace(numeric(n), rows, NA_real_))
 }
 
+## Refuses a caller's 'na.action' that changed the column sparseMissingColumn
+## gave the model frame, where 'changed' names the columns it changed: no value
+## is read back from that one into the lifted 'columns' it stands for, of which
+## those with a missing value are named.
+refuseChangedSparseMissing <- function(changed, columns) {
+  if ("(dbartsSparseMissing)" %in% changed) {
+    missing <- lengths(lapply(columns, sparseColumnMissingRows)) > 0L
+    refuseChangedSparse(names(columns)[missing])
+  }
+}
+
+## Stops for a caller's 'na.action' that changed values of the sparse
+## predictors 'names'.
+refuseChangedSparse <- function(names) {
+  stop(
+    "'na.action' changed values of ",
+    quotedNameList(names),
+    if (length(names) == 1L) ", which is sparse" else ", which are sparse",
+    "; fill in the values before the call",
+    call. = FALSE
+  )
+}
+
 ## The 1-based rows a pulled-out sparse column holds a missing value at, read
 ## from its stored entries (never densified): NA in a sparseFactor's values, in
 ## a sparseVector's x (a pattern vector has none), or in the stored entries of
