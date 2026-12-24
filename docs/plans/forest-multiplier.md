@@ -178,7 +178,7 @@ or eight levels and for two numeric columns were measured too; both shapes are r
   ([`ForestStatement`](../../src/bartcore/combiner.hpp)); on 40 lines of 7 test files, in the same 5
   scripts, in R/model.R and R/dbarts.R, and on two help pages.
 - A held value goes by position. [`AmplitudeState`](../../src/bartcore/combiner.hpp) starts at 1 for the
-  first forest and (0, 1) for the second, and [`rebuildAmplitudeLayout`](../../src/bartcore/combiner.hpp)
+  first forest and (0, 1) for the second, and [`setAmplitudeWidth`](../../src/bartcore/combiner.hpp)
   carries those by position and fills every other coefficient with 1. Read off the engine, and again off
   push 3's build: a two-level factor held as the third forest, or as the first where no forest is
   without a basis, is (1, 1): no contrast, a function added on every row (size of the difference 0.000);
@@ -188,7 +188,7 @@ or eight levels and for two numeric columns were measured too; both shapes are r
   first or two columns second.
 - At 37b59ea0 a held value still goes by position, in three places of the engine: the starting vector
   of [`AmplitudeState`](../../src/bartcore/combiner.hpp) (1; 0 and 1),
-  [`rebuildAmplitudeLayout`](../../src/bartcore/combiner.hpp), which carries by position and fills
+  retired: [`rebuildAmplitudeLayout`](../../src/bartcore/combiner.hpp), which carries by position and fills
   with 1, and the two-forest reading of [`restoreGlue`](../../src/bartcore/combiner.hpp), which passes
   by a held block. R keeps the wrong shapes out by width and position:
   retired: [`refuseHeldShape`](../../R/model.R) at creation (one numeric column, dec-B353; a forest with no
@@ -712,7 +712,7 @@ and weights of which ten are 0; a response whose standard deviation is neither 1
     not copied (dec-B290; under probit and logistic one unit, dec-B293); a held two-level block has no
     divisor. A held block is set to its kind's value
     when the combiner is built, at any position, after
-    [`rebuildAmplitudeLayout`](../../src/bartcore/combiner.hpp), which keeps the drawn starts; a held
+    [`setAmplitudeWidth`](../../src/bartcore/combiner.hpp), which keeps the drawn starts; a held
     block with no value throws there: a levels block of other than two columns, and in this push every
     numeric block. Thrown too: a forest stated to have no basis handed one, and a levels or numeric
     forest handed none. [`Chain::setForestMapSd`](../../src/bartcore/chain.hpp) on a held forest with no

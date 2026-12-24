@@ -155,7 +155,7 @@ The spellings below are the tip's, with a tilde on a basis; push 3 drops it.
   1.9 counts them on the landed tip.
 - A held coefficient goes by position. `amplitude = fixed()` holds a forest's coefficients where the
   engine starts them ([`AmplitudeState`](../../src/bartcore/combiner.hpp),
-  [`rebuildAmplitudeLayout`](../../src/bartcore/combiner.hpp)): forest 1's at 1, forest 2's at 0 for its
+  [`setAmplitudeWidth`](../../src/bartcore/combiner.hpp)): forest 1's at 1, forest 2's at 0 for its
   first column and 1 for the rest, every later forest's at 1. Read off push 3's build: a two-level
   factor held as the second forest is (0, 1), the help's value; held as the third, or as the first where
   no forest is without a basis, it is (1, 1), a function added on every row; three levels held second

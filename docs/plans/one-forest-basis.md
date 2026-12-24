@@ -90,7 +90,7 @@ Everything below is what the existing code already computes once the floors go; 
   basis does not; `cbind(1, x)` is how a caller asks for one. This is open question Q2.
 - Amplitudes: the forest carries a basis, so [`forestParams`](../../R/model.R) gives it the fixed-variance channel,
   `a ~ N(0, 0.5 I_q)` (`amplitude.prior.variance`), never the half-Cauchy (that channel is only for a basis-free
-  forest). Amplitudes enter at 1.0 ([`rebuildAmplitudeLayout`](../../src/bartcore/combiner.hpp));
+  forest). Amplitudes enter at 1.0 ([`setAmplitudeWidth`](../../src/bartcore/combiner.hpp));
   `update.amplitude = FALSE` holds them there. `(a, f) -> (c a, f / c)` leaves the likelihood unchanged, so only the
   product is identified, as at bcf's treatment forest.
 - Leaf calibration: k fixed at 1; the node scale is `sqrt(2/K) s / (0.674 c)` at K = 1, factor 1.414214, so the
