@@ -1111,8 +1111,12 @@ treeResidual[i] = meanResid[i] / sqrt(divisor[i]);     GatheredFit{inverseNewH, 
   matches a fresh one at the end of each sweep within a stated bound (beside
   [`assertForestCachesMatchLeaves`](../../src/bartcore/chain.hpp)).
 - **Before the re-record:** the R suite run at shifted seeds, and every test that passes by luck mended (in
-  test-warm-start-kinds.R and test-augmentation.R): S7 moves every fit's draws, which gives each test a new seed.
+  test-warm-start-kinds.R, test-augmentation.R and lines 314 to 393 of test-setstate-force-update.R, which lean on
+  state the whole file shares): S7 moves every fit's draws, which gives each test a new seed. Why
+  test-pdbart-survival.R gave no result on an instrumented build is found out here too.
   The sampler suite of tests/cpp is run at shifted seeds too: twelve of its checks hold at their shipped seed only.
+  Run with other suites, a scattered-subset scan check and two Student-t checks fail that pass alone; their
+  tolerances are made to hold at any place in the shared random stream.
   The new Polya-Gamma rule's cut-offs timed on arm64, about an hour, in the sitting of S4's owed cells; that
   timing can move them.
 - **Bench**, against the tip S7 branches from (expectations from the machine lens, divided by its row-test-alone
@@ -1237,7 +1241,7 @@ scratch/latent-loops-audit/synthesis/slices.md. Hours are to build.
 | L1 | the Polya-Gamma unit draw's two tests settled cheaply | none | its x86 timing | 2-3 |
 | L2 | the unit draw's proposals; the shared exponential | every family that draws an exponential | L1; its proof, refereed | 4-5 |
 | L3 | which draw a row takes: the cheaper one; the step's table retimed | rows between the old and new edges | L2; S12 for the table | 3-4 |
-| L4 | multinomial on the shared draw; its margins as sums | rows of 2 or more trials there; margins in the last digits | L3; S9's arm 6 | 4 |
+| L4 | multinomial on the shared draw; its margins as sums | rows of 8 or more trials there; margins in the last digits | L3; S9's arm 6 | 4 |
 | L5 | sums of logs as one product (nbinom's size, logistic's scale move) | rarely | nothing | 3-4 |
 | L6 | ordinal: probabilities kept, rows grouped | rarely | S12 and its re-timing | 4-5 |
 | L7 | one function per family's draw; then the shared layer | none | landing I | 2 + 5 |
@@ -1253,8 +1257,16 @@ scratch/latent-loops-audit/synthesis/slices.md. Hours are to build.
   draw, checked by an independent referee before L2 is built; an agent other than the builder compares every changed draw
   with a reference made another way (the exact distribution function and an independent sampler), over shapes and
   log-odds on both sides of every switch; the results go to him before landing I. About 4 to 6 hours, in the reviews.
-- **The arm64 timing of L3's rule** is owed before landing I records its baselines: it could move the cut-offs. No
-  Windows timing: the draw is exact there.
+  The comparison made of L2 and L3 still owes the multinomial slice, L5's sums, the step's floor of 700 and one fit
+  each for binomial, hazard and several forests; about half a day. A carried chain at a count of 1e6 is left out, too
+  slow to finish.
+- **L6** is not built, and nothing rules it out: it is re-timed now that S12 is in, then built, or a poor result goes
+  to the maintainer (dec-B1004 rules it into 1.0-0).
+- **Owed with landing I:** arm64 timings of the four multinomial cells; first baselines for k3trials, logistick and
+  binomialonesided; a NEWS line if the release notes name getLatentStepCounts() for multinomial. About 2 hours.
+- **The arm64 timing of L3's rule**, the step's floors of 700 and 1,000 trials among it, is owed before landing I
+  records its baselines: it could move the cut-offs. No Windows timing: the draw is exact there.
+- **x86 timings of S7** need new baselines, the x86 box that was used being closed.
 - **L7** is planned work, not to be cut (dec-B1009). It rewrites `drawAugmentationDistributions` and
   [`responseKindOf`](../../src/R_interface_bartcore.cpp), which SC1 leaves keyed by the kind.
 
