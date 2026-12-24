@@ -666,6 +666,29 @@ expect_identical(
   ),
   20:1
 )
+# names that it sets again are not to be trusted, though they are given ones:
+# the numbers tell, or nothing does
+expect_error(
+  rowsOfOurs(function(object, ...) renumbered(without(object))),
+  "cannot tell which rows 'na.action' returned"
+)
+rNamed <- ours
+row.names(rNamed) <- paste0("r", 1:20)
+named <- function(change) {
+  function(object, ...) {
+    object <- change(object[order(object$x1), ])
+    rownames(object) <- paste0("r", seq_len(nrow(object)))
+    object
+  }
+}
+expect_identical(
+  rowsOfOurs(named(function(object) transform(object, y = exp(y))), rNamed),
+  order(ours$x1)
+)
+expect_error(
+  rowsOfOurs(named(standard), rNamed),
+  "cannot tell which rows 'na.action' returned"
+)
 # the values of the call under the given names are those to compare
 expect_identical(
   rowsOfOurs(function(object, ...) {
