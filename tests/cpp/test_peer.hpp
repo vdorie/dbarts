@@ -250,6 +250,16 @@ struct TestPeer {
     });
     return numStale;
   }
+  /// What the maps eachTestLeafMap() visits hold, one after another, marked
+  /// trees' leaves with the rest.
+  template <IntegrableLeafModel L, typename R>
+  static std::vector<std::uint32_t> heldTestLeaves(Chain<L, R>& chain) {
+    std::vector<std::uint32_t> held;
+    eachTestLeafMap(chain, [&](TestLeafMap& map, const std::vector<Tree>&) {
+      held.insert(held.end(), map.leafOf_.begin(), map.leafOf_.end());
+    });
+    return held;
+  }
   /// The bytes the chain's maps of the test rows' leaves take.
   template <IntegrableLeafModel L, typename R>
   static std::size_t testLeafMapBytes(const Chain<L, R>& chain) {

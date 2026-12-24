@@ -936,6 +936,15 @@ void runPredictorArms(const HarnessData& data, SamplerOptions options,
            [&](S& s) { s.setPredictor(moved.x.data(), false, true); },
            RowsIn::ownStore, data.x.data(), nullptr, moved.x.data()),
          "allocation failure in a setPredictor with new grids, " + name);
+  // a tree whose splits have moved when the update throws stays on them
+  report(failEachAllocation(
+           makeFewCuts, otherGrid,
+           [&](S& s) {
+             s.setPredictor(moved.x.data(), false, true, SplitPlacement::byValue);
+           },
+           RowsIn::ownStore, data.x.data(), nullptr, moved.x.data()),
+         "allocation failure in a setPredictor that moves splits by value, " +
+           name);
   report(failEachAllocation(
            make, grown,
            [&](S& s) {
