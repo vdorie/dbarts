@@ -601,6 +601,18 @@ void report(const HarnessTally& tally, const std::string& name) {
          tally.absorbed);
 }
 
+/// Whether \p setUp, handed a generator's seed, makes the start an arm needs
+/// at \p seed or at one of the 99 seeds after it, the first that does taken.
+/// \p setUp says whether its start will do. Whether trees that were drawn are
+/// of the kind an arm is about is a matter of chance, so one seed would do
+/// only until the draws move.
+template <typename SetUp>
+bool someSeedServes(std::uint32_t seed, SetUp&& setUp) {
+  for (std::uint32_t k = 0; k < 100; ++k)
+    if (setUp(seed + k)) return true;
+  return false;
+}
+
 struct HarnessData {
   static constexpr std::size_t n = 80, p = 2, numTest = 45;
   /// xTest is empty for a sampler with no test rows.
@@ -744,12 +756,13 @@ void runLeafArms(const HarnessData& data, SamplerOptions options,
   SamplerOptions everyMove = options;
   options = birthsAndDeaths(options);
   std::vector<ext_rng*> rngs;
-  auto make = [&]() {
+  auto makeFrom = [&](std::uint32_t from) {
     ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-    ext_rng_setSeed(rng, seed);
+    ext_rng_setSeed(rng, from);
     rngs.push_back(rng);
     return makeHarnessSampler<L>(data, options, &rngs.back());
   };
+  auto make = [&]() { return makeFrom(seed); };
   auto sampler = make();
   SamplerStateData stumps;
   sampler->getState(stumps);
@@ -802,23 +815,25 @@ void runLeafArms(const HarnessData& data, SamplerOptions options,
   // over enough trees that the first joint draw is refused part way through
   // the forest, so a failure early in the second finds the refused tree out
   // of flight, where only the refusal's own reset has made it a chain state
-  auto makeManyTrees = [&]() {
+  auto makeManyTreesFrom = [&](std::uint32_t from) {
     ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-    ext_rng_setSeed(rng, seed);
+    ext_rng_setSeed(rng, from);
     rngs.push_back(rng);
     return makeHarnessSampler<L>(data, dartOptions, &rngs.back(),
                                  ResponseFamily::gaussian, 100);
   };
   SamplerStateData manyGrown;
-  {
-    auto many = makeManyTrees();
-    many->run(5, 0, none);
-    many->getState(manyGrown);
-    check(!many->sampleHyperparametersFromPrior(1).forestsDrawn,
-          ("DART joint prior draw, " + leaf +
-           " leaf: many trees refuse the first draw").c_str());
-  }
-  report(failEachAllocation(makeManyTrees, manyGrown,
+  check(someSeedServes(seed, [&](std::uint32_t from) {
+          auto many = makeManyTreesFrom(from);
+          many->run(5, 0, none);
+          many->getState(manyGrown);
+          return !many->sampleHyperparametersFromPrior(1).forestsDrawn;
+        }),
+        ("DART joint prior draw, " + leaf +
+         " leaf: many trees refuse the first draw").c_str());
+  // manyGrown brings its generator, so the seed built from is no matter
+  report(failEachAllocation([&]() { return makeManyTreesFrom(seed); },
+                            manyGrown,
                             [](Sampler<L>& s) {
                               (void) s.sampleHyperparametersFromPrior(2);
                             }),
@@ -948,12 +963,18 @@ void runLeafArms(const HarnessData& data, SamplerOptions options,
          "allocation failure in a forced setPredictor with new grids, " + leaf +
            " leaf");
   auto squeezedMake = [&]() { return moved.makeSqueezed(make); };
-  check(moved.installRepairs(make, grown),
+  SamplerStateData repaired;
+  check(someSeedServes(seed, [&](std::uint32_t from) {
+          auto s = makeFrom(from);
+          s->run(5, 0, none);
+          s->getState(repaired);
+          return moved.installRepairs(make, repaired);
+        }),
         ("allocation failure in a repairing state install, " + leaf +
          " leaf: the install repairs a tree").c_str());
   report(failEachAllocation(
            squeezedMake, stumps,
-           [&](Sampler<L>& s) { s.setState(grown, moved.squeezed.data()); },
+           [&](Sampler<L>& s) { s.setState(repaired, moved.squeezed.data()); },
            RowsIn::ownStore, moved.squeezed.data()),
          "allocation failure in a repairing state install, " + leaf + " leaf");
   if constexpr (CovariateLeafModel<L>)
@@ -1105,13 +1126,15 @@ void runVarianceArms(const HarnessData& data,
   options = birthsAndDeaths(options);
   using S = Sampler<ConstantGaussianLeaf>;
   std::vector<ext_rng*> rngs;
-  auto make = [&]() {
+  const std::uint32_t seed = 20261121u;
+  auto makeFrom = [&](std::uint32_t from) {
     ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-    ext_rng_setSeed(rng, 20261121u);
+    ext_rng_setSeed(rng, from);
     rngs.push_back(rng);
     return makeHarnessSampler<ConstantGaussianLeaf>(data, options,
                                                     &rngs.back());
   };
+  auto make = [&]() { return makeFrom(seed); };
   auto sampler = make();
   check(sampler->chain(0).hasVarianceForest(),
         "allocation failure, variance forest: the sampler has one");
@@ -1147,12 +1170,18 @@ void runVarianceArms(const HarnessData& data,
                             }),
          "allocation failure in a test data replacement, " + name);
   auto squeezedMake = [&]() { return moved.makeSqueezed(make); };
-  check(moved.installRepairs(make, grown),
+  SamplerStateData repaired;
+  check(someSeedServes(seed, [&](std::uint32_t from) {
+          auto s = makeFrom(from);
+          s->run(5, 0, none);
+          s->getState(repaired);
+          return moved.installRepairs(make, repaired);
+        }),
         "allocation failure in a repairing state install, variance forest: "
         "the install repairs a tree");
   report(failEachAllocation(
            squeezedMake, stumps,
-           [&](S& s) { s.setState(grown, moved.squeezed.data()); },
+           [&](S& s) { s.setState(repaired, moved.squeezed.data()); },
            RowsIn::ownStore, moved.squeezed.data()),
          "allocation failure in a repairing state install, " + name);
   for (ext_rng* rng : rngs) ext_rng_destroy(rng);
@@ -2184,34 +2213,36 @@ void runMonotoneMessageArm(const HarnessData& data) {
   SamplerOptions options = birthsAndDeaths(SamplerOptions());
   options.monotoneDirections = directions;
   ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-  ext_rng_setSeed(rng, 20261210u);
-  auto sampler =
-    makeHarnessSampler<MonotoneConstantGaussianLeaf>(data, options, &rng);
-  Results none;
-  sampler->run(20, 0, none);
+  std::unique_ptr<Sampler<MonotoneConstantGaussianLeaf>> sampler;
 
   // a tree whose last split is on the constrained column, so the move pair
   // shares a component the count orders
   const Tree* tree = nullptr;
   std::int32_t parent = -1;
-  std::vector<std::int32_t> internal;
-  for (std::size_t t = 0; t < sampler->chain(0).numTrees() && tree == nullptr;
-       ++t) {
-    const Tree& candidate = sampler->chain(0).tree(t);
-    internal.clear();
-    candidate.fillNotBottom(0, internal);
-    for (std::int32_t node : internal) {
-      if (candidate.childrenAreBottom(node) &&
-          candidate.at(node).rule.variableIndex == 0) {
-        tree = &candidate;
-        parent = node;
-        break;
-      }
+  const bool found = someSeedServes(20261210u, [&](std::uint32_t from) {
+    ext_rng_setSeed(rng, from);
+    sampler =
+      makeHarnessSampler<MonotoneConstantGaussianLeaf>(data, options, &rng);
+    Results none;
+    sampler->run(20, 0, none);
+    std::vector<std::int32_t> internal;
+    for (std::size_t t = 0; t < sampler->chain(0).numTrees(); ++t) {
+      const Tree& candidate = sampler->chain(0).tree(t);
+      internal.clear();
+      candidate.fillNotBottom(0, internal);
+      for (std::int32_t node : internal)
+        if (candidate.childrenAreBottom(node) &&
+            candidate.at(node).rule.variableIndex == 0) {
+          tree = &candidate;
+          parent = node;
+          return true;
+        }
     }
-  }
-  check(tree != nullptr, "monotone out-of-memory sentence: a tree with a "
-                         "constrained split above two leaves");
-  if (tree == nullptr) {
+    return false;
+  });
+  check(found, "monotone out-of-memory sentence: a tree with a constrained "
+               "split above two leaves");
+  if (!found) {
     ext_rng_destroy(rng);
     return;
   }
