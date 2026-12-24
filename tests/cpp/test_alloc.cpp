@@ -301,6 +301,10 @@ enum class RowsIn { newSampler, ownStore, ownStoreRowByRow };
 /// one of them has it (everyTreeIsOneSwept). Where \p predictors is given,
 /// each column's codes must be those of it or of \p moved, the predictors
 /// the step installs, on the store's grid (codesAreTheGrids).
+///
+/// Every test row the sampler holds is routed before the step, so that no tree
+/// is marked to route them again but by the step or its settle: a tree either
+/// changed and did not mark sends a test row where its map does not say.
 template <typename Make, typename Step>
 HarnessTally failEachAllocation(Make&& make, const SamplerStateData& start,
                                 Step&& step,
@@ -313,7 +317,9 @@ HarnessTally failEachAllocation(Make&& make, const SamplerStateData& start,
   // and, where it has not moved, through a new sampler given its state
   auto routed = [&](auto& sampler) {
     for (std::size_t c = 0; c < sampler.numChains(); ++c)
-      if (!TestPeer::treesRouteTheirRows(sampler.chain(c))) return false;
+      if (!TestPeer::treesRouteTheirRows(sampler.chain(c)) ||
+          !TestPeer::testLeavesHold(sampler.chain(c)))
+        return false;
     return rowsIn != RowsIn::newSampler || fitsAreTheTreesRouted(sampler, make);
   };
   auto described = [&](auto& sampler) {
@@ -331,18 +337,23 @@ HarnessTally failEachAllocation(Make&& make, const SamplerStateData& start,
         return false;
     return routed(sampler);
   };
+  auto begin = [&](auto& sampler) {
+    bool installed = sampler.setState(start, nullptr);
+    for (std::size_t c = 0; c < sampler.numChains(); ++c)
+      TestPeer::routeTestLeaves(sampler.chain(c));
+    return installed;
+  };
   HarnessTally tally;
   tally.checksKept = sweeps != nullptr;
   Results none;
   {
     auto sampler = make();
-    check(sampler->setState(start, nullptr),
-          "allocation harness: the start state installs");
+    check(begin(*sampler), "allocation harness: the start state installs");
     tally.allocations = countAllocations([&]() { step(*sampler); });
   }
   for (long n = 1; n <= tally.allocations; ++n) {
     auto sampler = make();
-    sampler->setState(start, nullptr);
+    begin(*sampler);
     bool reached = false;
     if (!failsAt(n, [&]() { step(*sampler); }, tally.otherException,
                  reached)) {
@@ -474,8 +485,9 @@ void report(const HarnessTally& tally, const std::string& name) {
                 "covering its trees, its leaf covariates standardized, its "
                 "test storage covering the store's test rows, its "
                 "monotone leaves in order, "
-                "every leaf holding a row and its fits those its trees route "
-                "the rows to").c_str());
+                "every leaf holding a row, its fits those its trees route "
+                "the rows to and its test rows' leaves those its unmarked "
+                "trees send them to").c_str());
   check(!tally.checksKept || tally.kept == tally.failed,
         (name + ": after each failure every tree is as a sweep's end left "
                 "it, the proposal in flight taken back").c_str());
@@ -486,15 +498,17 @@ void report(const HarnessTally& tally, const std::string& name) {
                 "consistent").c_str());
   check(tally.routed == tally.failed,
         (name + ": after each failure and a sweep the fits are those the "
-                "trees route the rows to").c_str());
+                "trees route the rows to, and so are the unmarked trees' test "
+                "rows").c_str());
   printf("ok: %s (%ld allocations, %ld failures reached the caller, %ld "
          "absorbed)\n", name.c_str(), tally.allocations, tally.failed,
          tally.absorbed);
 }
 
 struct HarnessData {
-  static constexpr std::size_t n = 80, p = 2;
-  std::vector<double> x, y, yBinary;
+  static constexpr std::size_t n = 80, p = 2, numTest = 45;
+  /// xTest is empty for a sampler with no test rows.
+  std::vector<double> x, y, yBinary, xTest;
   HarnessData() : x(n * p), y(n), yBinary(n) {
     for (std::size_t i = 0; i < n; ++i) {
       x[i] = static_cast<double>((i * 37) % n) / static_cast<double>(n);
@@ -503,6 +517,20 @@ struct HarnessData {
              0.1 * std::cos(static_cast<double>(i));
       yBinary[i] = y[i] > 1.0 ? 1.0 : 0.0;
     }
+  }
+  /// The same rows with a value in eight of column 1 missing, the column no
+  /// leaf takes as a covariate, and test rows, some missing it too.
+  static HarnessData withMissingAndTestRows() {
+    HarnessData data;
+    const double missing = std::numeric_limits<double>::quiet_NaN();
+    for (std::size_t i = 3; i < n; i += 8) data.x[n + i] = missing;
+    data.xTest.resize(numTest * p);
+    for (std::size_t i = 0; i < numTest; ++i) {
+      data.xTest[i] = static_cast<double>((i * 17) % numTest) / numTest;
+      data.xTest[numTest + i] = i % 6 == 1 ? missing
+        : static_cast<double>((i * 7) % numTest) / numTest;
+    }
+    return data;
   }
 };
 
@@ -580,9 +608,26 @@ std::unique_ptr<Sampler<L>> makeHarnessSampler(
   options.numTrees = numTrees;
   const double* y =
     family == ResponseFamily::gaussian ? data.y.data() : data.yBinary.data();
-  return std::make_unique<Sampler<L>>(
+  auto sampler = std::make_unique<Sampler<L>>(
     data.x.data(), y, HarnessData::n, HarnessData::p, nullptr, nullptr,
     family, 1.0, 3.0, 0.37804942330213542, options, rng);
+  if (!data.xTest.empty())
+    sampler->setTestPredictors(data.xTest.data(), HarnessData::numTest);
+  return sampler;
+}
+
+/// Two sweeps, each recording the fits at the test rows, on as many threads
+/// as the sampler has: the test rows of every tree the first changed are
+/// routed again in it and in the second.
+template <typename S>
+void sweepTestRows(S& s) {
+  double fits[2 * HarnessData::numTest * 3];
+  double variances[2 * HarnessData::numTest];
+  Results results;
+  results.numReportedLocations = s.chain(0).numReportedLocations();
+  results.testFits = fits;
+  if (s.chain(0).hasVarianceForest()) results.varianceTestFits = variances;
+  s.run(0, 2, results);
 }
 
 /// Births and deaths alone, half each: a birth probability of 1 would leave
@@ -618,6 +663,10 @@ void runLeafArms(const HarnessData& data, SamplerOptions options,
                               s.run(0, 2, none);
                             }),
          "allocation failure in a sweep, " + leaf + " leaf, births");
+  if (!data.xTest.empty())
+    report(failEachAllocation(make, stumps, sweepTestRows<Sampler<L>>),
+           "allocation failure in a sweep that fits test rows, " + leaf +
+             " leaf");
 
   Results none;
   sampler->run(5, 0, none);
@@ -940,7 +989,8 @@ void runPredictorArms(const HarnessData& data, SamplerOptions options,
 /// A constant leaf with a variance forest: a sweep of births and deaths from
 /// stumps, the variance forest's prior draw, a state's install and a grow
 /// from the root, the variance surface checked with the fits.
-void runVarianceArms(const HarnessData& data) {
+void runVarianceArms(const HarnessData& data,
+                     const std::string& name = "variance forest") {
   SamplerOptions options;
   options.numVarianceTrees = 3;
   options = birthsAndDeaths(options);
@@ -961,29 +1011,32 @@ void runVarianceArms(const HarnessData& data) {
   Results none;
   sampler->run(5, 0, none);
   sampler->getState(grown);
+  if (!data.xTest.empty())
+    report(failEachAllocation(make, stumps, sweepTestRows<S>),
+           "allocation failure in a sweep that fits test rows, " + name);
   report(failEachAllocation(make, grown,
                             [](S& s) { s.sampleVarianceForestFromPrior(); }),
-         "allocation failure in a variance prior draw");
+         "allocation failure in a variance prior draw, " + name);
   report(failEachAllocation(make, stumps,
                             [&](S& s) { s.setState(grown, nullptr); }),
-         "allocation failure in a state install, variance forest");
+         "allocation failure in a state install, " + name);
   report(failEachAllocation(make, grown, [](S& s) { s.growFromRoot(1); }),
-         "allocation failure in a grow from the root, variance forest");
+         "allocation failure in a grow from the root, " + name);
   MovedData moved(data);
   report(failEachAllocation(
            make, grown, [&](S& s) { moved.setCutPoints(s, data); },
            RowsIn::ownStore, data.x.data(), nullptr, moved.x.data()),
-         "allocation failure in a forced tree refresh, variance forest");
+         "allocation failure in a forced tree refresh, " + name);
   report(failEachAllocation(
            make, grown, [&](S& s) { moved.setData(s); },
            RowsIn::ownStore, data.x.data(), nullptr, moved.replaced.data()),
-         "allocation failure in a data replacement, variance forest");
+         "allocation failure in a data replacement, " + name);
   report(failEachAllocation(make, grown,
                             [&](S& s) {
                               s.setTestPredictors(moved.replaced.data(),
                                                   HarnessData::n);
                             }),
-         "allocation failure in a test data replacement, variance forest");
+         "allocation failure in a test data replacement, " + name);
   auto squeezedMake = [&]() { return moved.makeSqueezed(make); };
   check(moved.installRepairs(make, grown),
         "allocation failure in a repairing state install, variance forest: "
@@ -992,7 +1045,7 @@ void runVarianceArms(const HarnessData& data) {
            squeezedMake, stumps,
            [&](S& s) { s.setState(grown, moved.squeezed.data()); },
            RowsIn::ownStore, moved.squeezed.data()),
-         "allocation failure in a repairing state install, variance forest");
+         "allocation failure in a repairing state install, " + name);
   for (ext_rng* rng : rngs) ext_rng_destroy(rng);
 }
 
@@ -1324,6 +1377,54 @@ void runMultinomialSetDataArm(const HarnessData& data) {
           "row count: each is a bad_alloc, and the sampler it leaves is "
           "destroyed");
   ext_rng_destroy(rng);
+}
+
+/// A multinomial sampler's test rows under each allocation failure: a sweep
+/// from stumps that fits them, the test rows replaced, and the grids moved,
+/// over a forest a category.
+void runMultinomialTestRowsArm(const HarnessData& data) {
+  using S = Sampler<ConstantGaussianLeaf>;
+  constexpr std::size_t K = 3;
+  const std::size_t n = HarnessData::n;
+  std::vector<int> counts(n * K, 0), trials(n, 1);
+  for (std::size_t i = 0; i < n; ++i)
+    counts[(data.x[i] < 0.3 ? 0 : data.x[i] < 0.6 ? 1 : 2) * n + i] = 1;
+  std::vector<ext_rng*> rngs;
+  auto make = [&]() {
+    ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+    ext_rng_setSeed(rng, 20261225u);
+    rngs.push_back(rng);
+    MultinomialSpec spec;
+    spec.numCategories = K;
+    spec.counts = counts.data();
+    spec.trials = trials.data();
+    spec.forest.numTrees = 3;
+    auto sampler = std::make_unique<S>(data.x.data(), n, HarnessData::p,
+                                       SamplerOptions(), spec, &rngs.back());
+    sampler->setTestPredictors(data.xTest.data(), HarnessData::numTest);
+    return sampler;
+  };
+  SamplerStateData stumps, grown;
+  {
+    auto sampler = make();
+    sampler->getState(stumps);
+    Results none;
+    sampler->run(5, 0, none);
+    sampler->getState(grown);
+  }
+  const MovedData moved(data);
+  report(failEachAllocation(make, stumps, sweepTestRows<S>),
+         "allocation failure in a sweep that fits test rows, multinomial");
+  report(failEachAllocation(make, grown,
+                            [&](S& s) {
+                              s.setTestPredictors(moved.replaced.data(), n);
+                            }),
+         "allocation failure in a test data replacement, multinomial");
+  report(failEachAllocation(
+           make, grown, [&](S& s) { moved.setCutPoints(s, data); },
+           RowsIn::ownStore, data.x.data(), nullptr, moved.x.data()),
+         "allocation failure in a forced tree refresh, multinomial");
+  for (ext_rng* rng : rngs) ext_rng_destroy(rng);
 }
 
 /// A prediction on two workers: an allocation that fails in either reaches the
@@ -1942,6 +2043,19 @@ void runAllocTests() {
   SamplerOptions twoChains = variance;
   twoChains.numChains = 2;
   runPredictorArms(data, twoChains, "two chains", 20261126u);
+  // missing values and test rows, each tree's map of whose leaves a failure
+  // must leave its tree's or marked
+  const HarnessData tested = HarnessData::withMissingAndTestRows();
+  const std::string testRows = ", with missing values and test rows";
+  runLeafArms<ConstantGaussianLeaf>(tested, SamplerOptions(),
+                                    "constant" + testRows, 20261226u);
+  runLeafArms<LinearGaussianLeaf>(tested, linear, "linear" + testRows,
+                                  20261227u);
+  runLeafArms<GPGaussianLeaf>(tested, gp, "gp" + testRows, 20261228u);
+  runVarianceArms(tested, "variance forest" + testRows);
+  runVarianceSweepArms(tested, sweptMoves, 2, "variance forest" + testRows);
+  runPredictorArms(tested, twoChains, "two chains" + testRows, 20261229u);
+  runMultinomialTestRowsArm(tested);
   runMonotoneSettleArm(data);
   runMonotoneMessageArm(data);
   runMaskPoolCompactionArm();

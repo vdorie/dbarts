@@ -161,11 +161,130 @@ struct TestPeer {
     }
     return true;
   }
+  /// Calls visit(map, trees) for each forest's map of the test rows' leaves,
+  /// the variance forest's last, where the chain keeps one.
+  template <IntegrableLeafModel L, typename R, typename Visit>
+  static void eachTestLeafMap(Chain<L, R>& chain, Visit&& visit) {
+    if (chain.data_.numTestObservations == 0) return;
+    if (chain.testFitsAreDefined())
+      for (auto& forest : chain.forests_)
+        visit(forest.testLeaves, forest.trees);
+    if (chain.varianceForest_)
+      visit(chain.varianceForest_->testLeaves, chain.varianceForest_->trees);
+  }
+  /// The leaf each test row reaches in each tree eachTestLeafMap() visits, tree
+  /// by tree, each row taken down the tree by itself.
+  template <IntegrableLeafModel L, typename R>
+  static std::vector<std::vector<std::uint32_t>>
+  routedTestLeaves(Chain<L, R>& chain) {
+    const ColumnStore& data = chain.data_;
+    std::vector<std::vector<std::uint32_t>> routed;
+    eachTestLeafMap(chain, [&](TestLeafMap&, const std::vector<Tree>& trees) {
+      for (const Tree& tree : trees) {
+        std::vector<std::uint32_t>& leaves = routed.emplace_back();
+        for (std::size_t i = 0; i < data.numTestObservations; ++i) {
+          std::int32_t at = 0;
+          while (!tree.at(at).isBottom()) {
+            const Rule& rule = tree.at(at).rule;
+            const xint_t code = data.test.codeAt(
+              static_cast<std::size_t>(rule.variableIndex), i);
+            at = tree.at(at).leftChild +
+              (tree.ruleSendsRight(data, rule, code) ? 1 : 0);
+          }
+          leaves.push_back(static_cast<std::uint32_t>(at));
+        }
+      }
+    });
+    return routed;
+  }
+  /// Whether each tree's map of the test rows' leaves, where it is not marked,
+  /// is what routedTestLeaves() gives.
+  template <IntegrableLeafModel L, typename R>
+  static bool testLeavesHold(Chain<L, R>& chain) {
+    const auto routed = routedTestLeaves(chain);
+    const std::size_t m = chain.data_.numTestObservations;
+    bool hold = true;
+    std::size_t k = 0;
+    eachTestLeafMap(chain, [&](TestLeafMap& map,
+                               const std::vector<Tree>& trees) {
+      hold = hold && map.numRows_ == m && map.stale_.size() == trees.size() &&
+        map.leafOf_.size() == m * trees.size();
+      for (std::size_t t = 0; t < trees.size() && hold; ++t, ++k)
+        hold = map.stale_[t] != 0 ||
+          std::equal(routed[k].begin(), routed[k].end(), map.leafOf(t));
+    });
+    return hold;
+  }
+  /// Whether each forest's test total is exactly its trees' fits at each
+  /// test row, added in tree order: the leaf the row reaches by itself and
+  /// that leaf's value there. For a chain that has recorded a sweep and moves no
+  /// leaf value once its forests are drawn; true of a function-valued leaf,
+  /// which keeps the values of its last draw alone.
+  template <IntegrableLeafModel L, typename R>
+  static bool testTotalsAreTheLeaves(Chain<L, R>& chain) {
+    if constexpr (L::hasFunctionParams) return true;
+    const auto routed = routedTestLeaves(chain);
+    std::size_t k = 0;
+    for (const auto& forest : chain.forests_) {
+      std::vector<double> total(chain.data_.numTestObservations, 0.0);
+      for (std::size_t t = 0; t < forest.numTrees; ++t, ++k)
+        for (std::size_t i = 0; i < total.size(); ++i) {
+          const std::size_t leaf = routed[k][i];
+          if constexpr (L::hasVectorParams)
+            total[i] += forest.leaf.fitForTestObservation(
+              forest.paramsByTree[t].data() + leaf * forest.leaf.numParams(),
+              i);
+          else if constexpr (Chain<L, R>::leafIsConstant)
+            total[i] += forest.muByTree[t][leaf];
+        }
+      if (total != forest.totalTestFits) return false;
+    }
+    return true;
+  }
+  /// The trees marked to route their test rows again.
+  template <IntegrableLeafModel L, typename R>
+  static std::size_t numTestLeavesStale(Chain<L, R>& chain) {
+    std::size_t numStale = 0;
+    eachTestLeafMap(chain, [&](TestLeafMap& map, const std::vector<Tree>&) {
+      for (std::uint8_t stale : map.stale_) numStale += stale != 0;
+    });
+    return numStale;
+  }
+  /// The bytes the chain's maps of the test rows' leaves take.
+  template <IntegrableLeafModel L, typename R>
+  static std::size_t testLeafMapBytes(const Chain<L, R>& chain) {
+    std::size_t numEntries = 0;
+    for (const auto& forest : chain.forests_)
+      numEntries += forest.testLeaves.leafOf_.capacity();
+    if (chain.varianceForest_)
+      numEntries += chain.varianceForest_->testLeaves.leafOf_.capacity();
+    return numEntries * sizeof(std::uint32_t);
+  }
+  /// Marks every tree, so the next recorded sweep routes every test row.
+  template <IntegrableLeafModel L, typename R>
+  static void markTestLeaves(Chain<L, R>& chain) {
+    eachTestLeafMap(chain, [](TestLeafMap& map, const std::vector<Tree>&) {
+      map.markEveryTreeStale();
+    });
+  }
+  /// Routes the test rows of every marked tree, as a recorded sweep does, so
+  /// that no tree is marked.
+  template <IntegrableLeafModel L, typename R>
+  static void routeTestLeaves(Chain<L, R>& chain) {
+    const ColumnStore& data = chain.data_;
+    eachTestLeafMap(chain, [&](TestLeafMap& map,
+                               const std::vector<Tree>& trees) {
+      map.route(data, trees, 0, trees.size(), 0, data.numTestObservations);
+      map.clearMarks(0, trees.size());
+    });
+  }
   /// Whether the chain's test fits, its variance surface and its leaf's
-  /// test covariates are sized for the store's test rows.
+  /// test covariates are sized for the store's test rows, and it holds no map
+  /// of them where the store has none.
   template <IntegrableLeafModel L, typename R>
   static bool testStorageCoversTheStore(const Chain<L, R>& chain) {
     std::size_t m = chain.data_.numTestObservations;
+    if (m == 0 && testLeafMapBytes(chain) > 0) return false;
     for (const auto& forest : chain.forests_) {
       if (forest.totalTestFits.size() < m) return false;
       if constexpr (CovariateLeafModel<L>)
@@ -589,6 +708,7 @@ struct TestPeer {
         mu[static_cast<std::size_t>(left)] = emptyValue;
         mu[static_cast<std::size_t>(left + 1)] = mu[static_cast<std::size_t>(b)];
         chain.rebuildLeafOf(forest, t);
+        forest.testLeaves.markStale(t);
         chain.rebuildTotalFitsFromTrees();
         return {t, left};
       }

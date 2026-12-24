@@ -22,7 +22,7 @@
 /// argument and is written once. Tree::withRowTest() makes the test of a rule
 /// and withFlatRowTest() (tree.hpp) that of a flattened tree's node;
 /// partitionRows() is the loop that moves rows, forEachRowBlock() hands a tree
-/// the rows to route, and Add and Multiply take a leaf's.
+/// the rows to route, and Add, Multiply and RecordLeaf take a leaf's.
 
 namespace bartcore {
 
@@ -417,6 +417,18 @@ struct Multiply {
   void operator()(const Fit& fit, const index_t* rows,
                   std::size_t count) const {
     for (std::size_t k = 0; k < count; ++k) out[rows[k]] *= fit(rows[k]);
+  }
+};
+
+/// Writes the leaf each of a set of rows reached, as Tree::routeRows() hands a
+/// leaf's over.
+struct RecordLeaf {
+  std::uint32_t* leafOf;
+
+  void operator()(std::int32_t leaf, const index_t* rows,
+                  std::size_t count) const {
+    for (std::size_t k = 0; k < count; ++k)
+      leafOf[rows[k]] = static_cast<std::uint32_t>(leaf);
   }
 };
 

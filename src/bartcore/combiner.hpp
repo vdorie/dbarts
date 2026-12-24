@@ -18,6 +18,7 @@
 #include "data.hpp"
 #include "model.hpp"
 #include "moves.hpp"
+#include "test_leaf_map.hpp"
 #include "tree.hpp"
 
 // The multi-forest coupling: the per-forest ensemble Forest<L, ResidT>, the (response,
@@ -259,6 +260,8 @@ struct Forest {
   // the constant leaf, which carries muByTree + leafOf instead
   std::vector<double> treeFits;
   std::vector<double> totalFits, totalTestFits;
+  // which leaf each test row reaches in each live tree
+  TestLeafMap testLeaves;
   // the product of the factors a multiplicative bulk transform has applied to
   // totalFits in place since totalFits was last re-derived from the leaves;
   // kept within [totalFitsScaleBound^-1, totalFitsScaleBound] (chain.hpp) so
