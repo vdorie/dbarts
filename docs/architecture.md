@@ -293,6 +293,18 @@ to 1; a stored state holds the leaves, not the cache, so it never carries a
 scaled gap. `Chain::run` checks the rule, the factor's range included, in
 debug builds.
 
+Difference updates never give rounding back: a sweep at an offset of 1e16
+would leave errors near 1 in the cache of a fit near 1, and single storage
+drifts a little at any size. So every 100th sweep of a chain
+(`totalFitsSumInterval`) ends each forest by summing its trees in place of the
+last difference update. The chain counts its own sweeps, over any number of
+runs, and nothing it holds decides when, so neither the cutting of a run, the
+threads, nor a value at a row out of the likelihood moves a draw. A state
+carries neither the count nor the cache: an install sums the trees and starts
+the count again. Up to 99 sweeps after a visit to a far larger scale therefore
+still run on totals that are off by its rounding. A growing sweep, whose scan
+costs many times a sum, sums its trees each time.
+
 Two per-observation channels ride alongside, only one of them per-forest.
 `Chain::setForestWeights` installs a precision factor composed into forest f's
 leaf conditionals alone (`composeForestWeights`), admitted only by a combiner
@@ -429,7 +441,8 @@ calls `run` on the `SamplerBase` it holds, which is `Sampler::run`
    this forest's own response and precisions first. A multinomial sampler's
    per-forest omega and a coupled forest's per-forest glue draw sit inside
    this loop, not at step 3. Rebuild the forest's
-   `totalFits` once the tree loop ends (`finalizeTotalFits`).
+   `totalFits` once the tree loop ends (`finalizeTotalFits`; every 100th
+   sweep, by summing its trees, `rebuildForestTotalFits`).
 8. Where sigma is a free parameter, draw it (`drawSigma`), against the
    combined fits formed again after the trees.
 9. Draw the combiner's glue and its post-combine move; sweep the variance

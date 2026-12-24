@@ -971,6 +971,15 @@ constexpr double collapsedRescaleProbability = 0.25;
 /// stays within a few times the additive rounding the sweep leaves.
 constexpr double totalFitsScaleBound = 2.0;
 
+/// A chain's sweeps from one sum of each forest's trees to the next. In
+/// between a forest's totalFits is kept by adding and taking away, so rounding
+/// at the largest size it has been at stays in it until the sum. One sum costs
+/// less than one sweep, whatever the number of trees, so at 100 it is under a
+/// hundredth of the run. The sweeps are counted and nothing is measured, so no
+/// value at a row, one out of the likelihood included, moves another row's
+/// total.
+constexpr std::size_t totalFitsSumInterval = 100;
+
 /// One slice-sampling update (Neal 2003, stepping out then shrinkage) of a
 /// one-dimensional target from the current point v = 0, returning the new
 /// point. logDensity is the log target up to a constant and must return a
@@ -3132,9 +3141,11 @@ public:
         if constexpr (!L::hasFunctionParams)
           if (predictTest) addTestFits(forest, 0, forest.numTrees);
 
-        // rebuild the running total for the latent/sigma updates and recording;
-        // the last tree's new fits retire here instead of in a pass of their own
-        finalizeTotalFits(forest, forestY);
+        // rebuild the running total for the latent/sigma updates and recording
+        if ((sweepCount_ + 1) % totalFitsSumInterval == 0)
+          rebuildForestTotalFits(forest);
+        else
+          finalizeTotalFits(forest, forestY);
       }
 
       // a single forest reports its own fits; BCF the a mu + b_z tau blend,
@@ -4205,7 +4216,8 @@ public:
             treeInFlightRegrown_ = false;
           }
 
-          finalizeTotalFits(forest, forestY);
+          // every tree is new and its scan dwarfs a sum, so none is put off
+          rebuildForestTotalFits(forest);
         }
 
         if (!sigmaIsFixed_)
@@ -8788,7 +8800,9 @@ private:
   }
 
   /// Rebuild totalFits after the sweep loop: the last tree's new fits retire
-  /// here instead of in a pass of their own.
+  /// here instead of in a pass of their own. The rounding the total came into
+  /// the sweep with stays in it, and the sweep's own is added; only a sum of
+  /// the trees (totalFitsSumInterval) clears them.
   void finalizeTotalFits(Forest<L, ResidT>& forest, const double* forestY) {
     if (forest.numTrees == 0) return;
     forEachRow<double>(data_.numObservations,
@@ -9022,10 +9036,10 @@ private:
   /// carries the shift into the next sweep's structural scores with no
   /// bookkeeping of its own. f is exact in the algebra and holds to rounding
   /// in the arithmetic, sum_t c_t being zero only to the projection's accuracy,
-  /// and that residual rides in totalFits for the rest of the run rather than
-  /// clearing at the next sweep. All of it holds only where tree t's
-  /// obs-to-leaf map is current, which is what accumulateLevelFactors'
-  /// decline of a stale tree is for.
+  /// and that residual rides in totalFits until the trees are next summed
+  /// (totalFitsSumInterval) rather than clearing at the next sweep. All of it
+  /// holds only where tree t's obs-to-leaf map is current, which is what
+  /// accumulateLevelFactors' decline of a stale tree is for.
   ///
   /// A no-op consuming no rng below two eligible trees. shiftOut, when
   /// non-null, receives numTrees shifts, zero for a tree that declined.
@@ -10453,8 +10467,9 @@ private:
   // row marked since the last one; state, installed by continueLatents
   LatentHistory latentHistory_ = LatentHistory::undrawn;
   // the sampling sweeps this chain has finished since it was built or its
-  // state set, which the sweep check's report counts by; diagnostic only, so
-  // no state carries it
+  // state set, over any number of runs: the sweep check's report counts by it
+  // and the sums of the trees fall on it (totalFitsSumInterval). No state
+  // carries it, since a state set sums the trees itself
   size_t sweepCount_ = 0;
   // whether a sweep of the current run left a forest's k with no finite draw
   // with leaves counted (drawForestK), and that forest's prior df; cleared by

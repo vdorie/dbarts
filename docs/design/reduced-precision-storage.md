@@ -222,7 +222,9 @@ one re-record; OPT-IN only). The primary target.
   Confirmed genuinely fp32-storing/fp64-reducing (drift 1e-15 off -> 1e-6 on,
   a 9-order gap). Results:
   - DRIFT: a slow RANDOM WALK (log-log slope ~0.5, technically unbounded
-    because finalizeTotalFits propagates rather than re-anchors), but TINY -
+    because finalizeTotalFits propagates rather than re-anchors; since
+    2026-12-24 every 100th sweep sums the trees, `totalFitsSumInterval`,
+    which bounds it), but TINY -
     rms_rel ~ 7.9e-8*sqrt(sweeps); even 1e6 sweeps -> ~7.9e-5 rms / 7.5e-4 max
     relative to sd(y). Does NOT worsen with n (bigger leaves -> more
     fp64-averaging).

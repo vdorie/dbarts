@@ -1499,6 +1499,11 @@
       \item \code{predict} on an \code{rbart_vi} fit warns that \code{ci.level}
             and any other argument it does not take are disregarded, as
             \code{fitted} does. 0.9-34 dropped them without a word.
+      \item A sampler recovers, within 100 iterations, from an offset or a
+            response far larger than its fits. After one iteration with an
+            offset near \code{1e16}, 0.9-34 went on reporting fits, and
+            drawing \code{sigma} from them, that differed from the sum of its
+            trees, also once the offset was back to an ordinary size.
     }
   }
 }

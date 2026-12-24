@@ -1957,7 +1957,22 @@ for (which in c("test", "training")) {
     )
   }
 }
-rm(one, setOffset, which, step, info, status, now)
+rm(one, which, step, info, status, now)
+
+# an offset far larger than the fits, there for one iteration, leaves no
+# rounding of its size behind once 100 more are run, three at a time: the fits
+# reported are the trees' again
+far <- dbarts(x, y, x, control = control, n.trees = 25L)
+CALL("capi_set_tree_storage", far$getPointer(), TRUE, 3L)
+invisible(runOf(far))
+expect_identical(setOffset(far, 1e16 * x[, 1L]), 0L)
+invisible(runOf(far))
+expect_identical(setOffset(far, NULL), 0L)
+for (i in 1:34) {
+  farRun <- runOf(far)
+}
+expect_equal(farRun$train, farRun$test, tolerance = 1e-10)
+rm(far, farRun, i, setOffset)
 
 # a NaN is refused, by predict too, and the offset in force stays
 kept <- withTest(offset.test = testOffset)

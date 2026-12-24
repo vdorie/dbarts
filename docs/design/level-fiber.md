@@ -501,7 +501,8 @@ Then, in order:
    does not reach into monotone internals, and man/dbartsSampler-class.Rd enumerates the fixed-at-creation slots. (3)
    The projection's rounding residual in `totalFits` accumulates as a random walk rather than clearing - 4.9e-12 at
    the first kept draw, 1.0e-11 at 400 sweeps, 9.0e-11 at 3400 sweeps, at a fit scale of 62 - within section 5(a)'s
-   per-sweep order of magnitude; `totalFits` is never rebuilt from scratch. (4) inst/tinytest/test-argument-surface.R's
+   per-sweep order of magnitude; `totalFits` was then never rebuilt from scratch (it now is, every 100 sweeps:
+   [`totalFitsSumInterval`](../../src/bartcore/chain.hpp)). (4) inst/tinytest/test-argument-surface.R's
    `dbartsControl` formals pin was an exact-equality ratchet; it is split into the frozen 1.0-0 list plus a
    post-freeze list. (5) Section 2's "a tree with no occupied leaf drops out" is unreachable for `n > 0` (the root
    holds every row); the code keeps it as the precision-sum guard. (6) Two engine test hooks the design did not
