@@ -4390,8 +4390,6 @@ private:
       }
 
       revalidation_ = sampler_.prepareRevalidation(&column_, 1);
-      for (size_t c = 0; c < sampler_.chains_.size(); ++c)
-        sampler_.chains_[c]->reserveOrderChecks(revalidation_[c]);
       if (anyMissing && !sampler_.data_.hasMissing[column_]) {
         std::vector<std::uint8_t> raised(sampler_.data_.numPredictors, 0);
         raised[column_] = 1;

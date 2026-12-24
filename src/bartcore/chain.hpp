@@ -4553,6 +4553,7 @@ public:
       numTotals += forest.totalFits.size();
     }
     state.previousTotals.reserve(numTotals);
+    reserveOrderChecks(state);
     if (varianceForest_ == nullptr) return;
     VarianceForest& vf = *varianceForest_;
     varianceSurvivors(touched, numTouched, census, state.varianceSurvivors);
@@ -4575,9 +4576,8 @@ public:
                      numNodes * forest.leaf.numParams());
   }
 
-  /// Gives \p state the room the order checks of a revalidation of the
-  /// prepared trees need, so that one that moves no split allocates nothing.
-  /// Without it they allocate as they go. Empty off the monotone leaf.
+  /// Gives \p state the room the order checks of a revalidation need, so that
+  /// one that moves no split allocates nothing. Empty off the monotone leaf.
   void reserveOrderChecks(ForestRevalidation& state) const {
     if constexpr (TreeDrawLeafModel<L>)
       for (const Forest<L, ResidT>& forest : forests_)
@@ -4601,8 +4601,9 @@ public:
   /// Writes no fit and no leaf value, and no rule but the positions it
   /// records in state, so undoSplitMoves and a repartition against the
   /// restored store undo it. The order is judged here for that reason: the
-  /// rebuild phase is not undone. What it allocates is those records and,
-  /// where reserveOrderChecks has made none, the order checks' scratch.
+  /// rebuild phase is not undone. It allocates only where it moves splits:
+  /// those records, and the order checks' scratch where a longer grid needs
+  /// more than prepareRevalidation gave it.
   bool revalidateTrees(
       ForestRevalidation& state,
       const std::vector<std::vector<double>>* movedCutPoints = nullptr,
