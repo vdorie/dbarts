@@ -186,7 +186,7 @@ EXPOSED as `SamplerOptions::testFitParallelCutoff` and the control slot of the
 same name, DEFAULT UNMOVED at 65536: the crossover is a property of the host
 and of the test-set width, and the two routing paths are byte-identical, so
 the value a caller measures for their own machine is the one worth taking.
-[`routeTestRows`](../../src/bartcore/chain.hpp) reads the option, and the
+[`splitTestRows`](../../src/bartcore/chain.hpp) reads the option, and the
 excess-threads warning in [`dbarts`](../../R/dbarts.R) now names the count in
 force rather than a hand-copied literal.
 

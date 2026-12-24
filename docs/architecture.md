@@ -632,10 +632,13 @@ one of no sweeps included:
   the main thread can print progress and poll. On POSIX platforms `SIGINT` is blocked in worker threads, so a Ctrl-C
   reaches only the main thread, whose poll turns it into a cooperative cancel
   rather than an R longjmp across threads.
-- **routeTestRows** (`chain.hpp`): the one pool that runs inside a chain
+- **splitTestRows** (`chain.hpp`): the one pool that runs inside a chain
   during sampling rather than across chains - a `misc_mt` pool
-  (`testFitPool_`) fanning a tree's test-row routing across this chain's
-  share of the thread budget, serial below `testFitParallelCutoff` test rows.
+  (`testFitPool_`) fanning the test rows across this chain's share of the
+  thread budget, serial below `testFitParallelCutoff` test rows. Each worker
+  takes a range of the rows through every tree that changed since the last
+  recorded sweep, noting the leaf each reaches (`TestLeafMap`,
+  `test_leaf_map.hpp`), then sums the range's fits.
   General within-chain parallelism is deliberately not used
   (docs/design/within-chain-threading.md); this pool is the one sanctioned
   exception, because it is RNG-free and output-disjoint, and so bitwise

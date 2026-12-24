@@ -60,7 +60,7 @@ every leaf, and the family is a run-time choice (dec-B767). Below them the loops
   `predictVarianceColumns`). The variance entry replays kept trees only, and the
   bridge asks for the variances only of a sampler that keeps trees: gap 4. Two kinds of tree and two kinds of data
   meet there. Test rows during a sweep, and at the prior draw, walk live `Tree`s over the store's codes, at seven
-  sites, threaded above `testFitParallelCutoff` by [`routeTestRows`](../../src/bartcore/chain.hpp) on the C thread
+  sites, threaded above `testFitParallelCutoff` by retired: [`routeTestRows`](../../src/bartcore/chain.hpp) on the C thread
   manager. `predict` replays flattened trees ([`FlatNode`](../../src/bartcore/tree.hpp), a double cut value) over new
   data, through [`DoubleCells`](../../src/bartcore/rowtest.hpp) (raw doubles, missing tested before the cut) or
   [`CodeCells`](../../src/bartcore/rowtest.hpp) (codes against `codeThresholdBelow`), threaded above
@@ -697,7 +697,7 @@ for (j = 0; j < numCovariates_; ++j) ...           withCount(numCovariates_, [&]
   one-thread-mechanism) moves this site to a persistent C++ pool in S13, whose timing is taken with S4's cheaper
   rows; S4 adds no thread mechanism of its own.
 - **Removes:** chain.hpp's eight replay loops, the row-at-a-time walk of test rows in
-  [`routeTestRows`](../../src/bartcore/chain.hpp)'s per-tree step, the three loops of
+  retired: [`routeTestRows`](../../src/bartcore/chain.hpp)'s per-tree step, the three loops of
   `partitionFlatIndicesOver`, and the variance loops' zero-fill, add, multiply;
   Sampler's six predict entries become two (about 330 lines out, 130 in, design lens). The live-tree
   `predictVariance`, today reached only from tests/cpp, becomes `forEachTree(LiveTrees{}, ...)` reached from
@@ -732,7 +732,7 @@ for (i : testRows) leaf = tree.findBottomNodeForRow(data_, i);          replay(t
   one-thread-mechanism's site. **Hours:** 14 to 20 (the flat tests, function leaves and threads).
 - **As built (dec-A663).** Where the text above and this differ, this holds.
   - Live trees: [`Tree::routeRows`](../../src/bartcore/tree.hpp) over a `CodeBlock`, called by
-    [`addTreeTestFits`](../../src/bartcore/chain.hpp) for the mean forests and by `refreshVarianceTestFits`. Each
+    retired: [`addTreeTestFits`](../../src/bartcore/chain.hpp) for the mean forests and by `refreshVarianceTestFits`. Each
     tree adds into the forest's test total, so `currTestFits` is gone here and not in S4b.
   - Kept and live trees over new rows: [`forEachTree`](../../src/bartcore/chain.hpp) hands over a
     [`FlatTree`](../../src/bartcore/tree.hpp), live trees flattened as before, and `replayConstantLeaves`,
