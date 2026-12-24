@@ -386,6 +386,17 @@ for (response in c("y", "label")) {
     fixed = TRUE,
     info = response
   )
+  # nor every value of one, with a missing value or without
+  for (name in c("x1", "group")) {
+    expect_error(
+      fit(name, sparseFrame, function(object, ...) {
+        object[[standIn]] <- object[[standIn]] * 2
+        object
+      }),
+      paste0("changed values of '", name, "', which is sparse"),
+      info = response
+    )
+  }
 }
 
 # beside a sparse column a dense offset() term is still the offset, and a

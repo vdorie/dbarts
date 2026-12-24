@@ -584,6 +584,34 @@ expect_error(
   }),
   "cannot tell which rows 'na.action' returned"
 )
+# a fill that reads every column reads the row numbers the second time
+byLm <- function(object, ...) {
+  object <- renamed(object[!is.na(object$y), ])
+  holes <- is.na(object$x1)
+  fitted <- lm(x1 ~ ., replace(object, is.na(object), 0), subset = !holes)
+  object$x1[holes] <- predict(
+    fitted,
+    replace(object, is.na(object), 0)[holes, ]
+  )
+  object
+}
+expect_identical(rowsOf(byLm), which(!is.na(df$y)))
+# values moved a row down, the row numbers with them: the names stand, unless
+# they are numbers
+lagged <- function(object, ...) {
+  object[-1L] <- lapply(object[-1L], function(v) c(NA, v[-length(v)]))
+  object[-1L, ]
+}
+for (named in list(paste0("r", 1:20), as.character(1:20))) {
+  ours <- data.frame(y = sin(1:20), x1 = cos(1:20), x2 = sqrt(1:20))
+  row.names(ours) <- named
+  told <- quote(dbarts::dbartsData(y ~ x1 + x2, ours, na.action = lagged)@rows)
+  if (named[1L] == "r1") {
+    expect_identical(eval(told), 2:20)
+  } else {
+    expect_error(eval(told), "cannot tell which rows")
+  }
+}
 # numbered last but one, and not as ranks are; and by na.omit's own rows
 for (case in list(
   list(
@@ -611,6 +639,19 @@ for (unknown in list(
   function(object) renamed(standard(object)),
   function(object) renamed(standard(object[order(object$y), ])),
   function(object) renumbered(standard(object)),
+  # every column, the row numbers too, shifted or mirrored
+  function(object) {
+    renamed(replace(object, TRUE, lapply(object, `+`, 1))[-nrow(object), ])
+  },
+  function(object) {
+    renamed(replace(
+      object,
+      TRUE,
+      lapply(object, function(v) {
+        max(v) + min(v) - v
+      })
+    ))
+  },
   function(object) rbind(object, object)
 )) {
   expect_error(

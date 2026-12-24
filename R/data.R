@@ -4238,8 +4238,9 @@ callNaAction <- function(na.action, given, ...) {
   at <- if (anyNA(named)) seq_len(nrow(given)) else named
   if (!holds(at)) {
     # last but one, as a function can read the last column by its place; of a
-    # name data.frame() leaves as it is; and from n + 1, as ranks start at 1
-    numbers <- list(dbartsRowIndex = nrow(given) + seq_len(nrow(given)))
+    # name data.frame() leaves as it is; and spaced so that their ranks, or all
+    # of them shifted or mirrored, are not among them
+    numbers <- list(dbartsRowIndex = nrow(given) + seq_len(nrow(given))^2)
     numbered <- append(as.list(given), numbers, length(given) - 1L)
     attributes(numbered) <-
       replace(attributes(given), "names", list(names(numbered)))
@@ -4252,13 +4253,20 @@ callNaAction <- function(na.action, given, ...) {
     writeGlobalSeed(seed)
     at <- match(again$dbartsRowIndex, numbers$dbartsRowIndex)
     whole <- length(at) == nrow(kept) && !anyNA(at) && !anyDuplicated(at)
-    if (!whole || !identical(read(again), returned)) {
-      # "1" to "k" may be names set again, but not where they are all as given
-      setAgain <- anyNA(named) ||
-        !identical(names, row.names(given)) &&
-          identical(names, as.character(seq_along(names)))
+    # "1" to "k" may be names set again, but not where they are all as given
+    setAgain <- anyNA(named) ||
+      !identical(names, row.names(given)) &&
+        identical(names, as.character(seq_along(names)))
+    # a fill can read the numbers too, and give other values the second time
+    asBefore <- setAgain && identical(read(again), returned)
+    if (!whole || !(holds(at) || asBefore)) {
+      # numbers a function moved with the values disagree with the names, which
+      # stand unless they are numbers themselves
+      doubted <- whole &&
+        !identical(at, named) &&
+        !any(grepl("[^0-9]", names))
       at <- if (setAgain) which(stats::complete.cases(given)) else named
-      if (setAgain && !holds(at)) {
+      if (if (setAgain) !holds(at) else doubted) {
         stop(
           "cannot tell which rows 'na.action' returned; ",
           "it should keep the row names",
@@ -4653,9 +4661,9 @@ dbartsData <- function(
       data <- asDataFrameableList(data)
       modelFrameCall <- handOn(modelFrameCall, list(data = data))
     }
-    # a lifted sparse column never reaches model.frame, so the rows it holds
-    # a missing value at ride along as a numeric column of NA and 0, which
-    # the caller's na.action and 'subset' then treat as any other predictor
+    # a lifted sparse column never reaches model.frame, so a numeric column,
+    # NA where one holds a missing value, stands for them there, which the
+    # caller's na.action and 'subset' then treat as any other predictor
     modelFrameCall <- handOn(
       modelFrameCall,
       sparseMissingColumn(sparseColumns, nrow(data))
