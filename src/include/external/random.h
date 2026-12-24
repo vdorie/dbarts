@@ -128,6 +128,16 @@ double ext_rng_simulateTruncatedNormalScale1(
   double lower,
   double upper
 );
+// the same draw where the caller holds ext_signedNormalTail (nmath.h) at
+// lower - mean and at upper - mean
+double ext_rng_simulateTruncatedNormalGivenTails(
+  ext_rng* generator,
+  double mean,
+  double lower,
+  double upper,
+  double lowerTail,
+  double upperTail
+);
 
 // subsequent in random.c
 double ext_rng_simulateExponential(ext_rng* generator, double scale);

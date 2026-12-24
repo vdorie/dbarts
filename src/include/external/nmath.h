@@ -9,6 +9,8 @@
 // dbarts_nmath_ prefix, when DBARTS_HOST_STANDALONE is defined. Nothing here
 // includes Rmath.h.
 
+#include <math.h> // signbit
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -50,6 +52,25 @@ extern double Rf_lchoose(double, double);
 #  define ext_lchoose(_N_, _K_) Rf_lchoose((_N_), (_K_))
 
 #endif
+
+/// The tail of the standard normal that lies beyond \p x on its side of 0,
+/// with the side in the sign bit: Phi(x) at \p x up to 0 and -Phi(-x) past it,
+/// -0 where that underflows. Either is a probability of at most a half, kept to
+/// full relative precision, as Phi(x) is not where it nears 1.
+static inline double ext_signedNormalTail(double x) {
+  return x <= 0.0 ? ext_pnorm(x, 0.0, 1.0, 1, 0)
+                  : -ext_pnorm(-x, 0.0, 1.0, 1, 0);
+}
+
+/// The probability of (a, b] under the standard normal, a <= b, from
+/// ext_signedNormalTail at a and at b: their difference where a and b lie on
+/// one side of 0, and 1 less both tails where 0 lies between.
+static inline double
+ext_normalIntervalProbability(double lowerTail, double upperTail) {
+  const double difference = upperTail - lowerTail;
+  return signbit(upperTail) && !signbit(lowerTail) ? 1.0 + difference
+                                                   : difference;
+}
 
 #ifdef __cplusplus
 }

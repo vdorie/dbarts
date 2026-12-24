@@ -20,6 +20,7 @@
 #include <new>
 #include <memory>
 #include <numbers>
+#include <span>
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
@@ -7110,19 +7111,20 @@ private:
 /// Ordered categorical response by a cumulative probit.
 /// A latent z_i = f(x_i) + o_i + N(0, 1) is thresholded by ordered cutpoints
 /// -inf = gamma_0 < gamma_1 < ... < gamma_{K-1} < gamma_K = +inf into category
-/// y_i = k iff gamma_{k-1} < z_i <= gamma_k; y_ holds the 1-based category index
-/// in {1..K}. Scheme A identification: sigma fixed at 1 and gamma_1
+/// y_i = k iff gamma_{k-1} < z_i <= gamma_k; y_ holds the 1-based category
+/// index in {1..K}. Scheme A identification: sigma fixed at 1 and gamma_1
 /// pinned at 0, so K - 2 interior cutpoints are free and K = 2 collapses to
-/// probit. Each sweep first updates the free cutpoints by a marginal random-walk
-/// Metropolis step against eta = f + offset with the latents integrated out (the
-/// Phi-difference likelihood), then redraws z from the doubly-truncated normal on
-/// its category interval - cutpoints before latents. Reuses probit's
-/// working = latents - offset, unit working weights, and fixed sigma; the
-/// boundary categories route through the same one-sided truncation primitives and
-/// NaN fallback probit uses, keeping the K = 2 rng stream bitwise identical.
-/// Weights other than 0 and 1 are unsupported for probit's reason (no
-/// coherent weighted latent likelihood), and 0/1 weights are membership, as
-/// for probit.
+/// probit. Each sweep first updates the free cutpoints by a marginal
+/// random-walk Metropolis step against eta = f + offset with the latents
+/// integrated out (the Phi-difference likelihood), then redraws z from the
+/// doubly-truncated normal on its category interval - cutpoints before latents.
+/// Both go category by category and read each row's normal tails at the
+/// cutpoints around it from one place (CategoryRow). The working response, unit
+/// working weights and fixed sigma are probit's; so are the boundary
+/// categories' one-sided truncation primitives and NaN fallback, so that K = 2
+/// draws what probit draws, bit for bit where the data list category 1 first.
+/// Weights other than 0 and 1 are unsupported for probit's reason (no coherent
+/// weighted latent likelihood), and 0/1 weights are membership, as for probit.
 class OrdinalResponse final : public ResponseModel {
 public:
   static constexpr ResponseFacts facts{
@@ -7145,9 +7147,10 @@ public:
     resetRowMarks(numObservations);
     gamma_.resize(numCategories - 1);
     proposalScale_.resize(numCategories - 1);
-    categorySizes_.resize(numCategories + 1);
     coldOrdinalThresholds();
-    computeScales();
+    groupStart_.resize(numCategories + 1);
+    categoryRows_.reserve(numObservations);
+    groupRows();
     coldLatents();
     rebuildWorking();
   }
@@ -7165,37 +7168,37 @@ public:
 
   void refreshLatents(ext_rng* rng, const double* totalFits,
                       double) override {
-    updateOrdinalThresholds(rng, totalFits);
-    drawLatents(rng, totalFits);
+    placeRows(totalFits);
+    updateOrdinalThresholds(rng);
+    drawLatents(rng);
     rebuildWorking();
   }
 
-  /// Both cutpoint sums restrict to the active rows, so the proposal scale -
-  /// a function of the category counts - is recomputed here; the target
-  /// (ordinalThresholdLogAcceptance) reads the mask directly.
+  /// The groups, and with them the cutpoint target and the proposal scales,
+  /// hold the rows in only.
   void setActiveRows(const double* active) override {
     membership_.setMask(active);
-    computeScales();
+    groupRows();
   }
   void reserveRowsOut() override { membership_.reserveRowsOut(); }
 
-  /// The 0/1 weights compose with the mask in force, and the proposal scale
-  /// follows the rows in, as at setActiveRows; no latent is drawn here.
+  /// The 0/1 weights compose with the mask in force, and the groups follow the
+  /// rows in, as at setActiveRows; no latent is drawn here.
   void setWeights(const double* weights) override {
     membership_.setWeights(weights);
-    computeScales();
+    groupRows();
   }
 
   double drawSigma(ext_rng*, const double*, double sigma) override {
     return sigma;
   }
 
-  /// Embedded-Gibbs y swap: keep the cutpoints and z, and refresh the counts
-  /// the proposal scale derives from; the next sweep draws the cutpoints and
-  /// then z under the new intervals.
+  /// Embedded-Gibbs y swap: keep the cutpoints and z, and group the rows by
+  /// their new categories; the next sweep draws the cutpoints and then z under
+  /// the new intervals.
   void setResponse(const double* y, bool, double*) override {
     y_ = y;
-    computeScales();
+    groupRows();
   }
 
   void setOffset(const double* offset, bool, double*) override {
@@ -7217,7 +7220,8 @@ public:
     latents_.resize(numObservations);
     working_.resize(numObservations);
     resetRowMarks(numObservations);
-    computeScales();
+    categoryRows_.reserve(numObservations);
+    groupRows();
     coldLatents();
     rebuildWorking();
   }
@@ -7249,7 +7253,7 @@ public:
 
   /// log P(y_i = k | eta, gamma) = log(Phi(gamma_k - eta) - Phi(gamma_{k-1} -
   /// eta)), the cumulative-probit category likelihood generalizing probit's
-  /// two-tail form; the +-inf boundary cutpoints give Phi = 1 / 0.
+  /// two-tail form; a boundary cutpoint, infinite, leaves a tail of 0.
   void computeLogLikelihood(const double* totalFits, double,
                             std::size_t numObservations,
                             double* out) const override {
@@ -7260,20 +7264,87 @@ public:
       }
       double eta = totalFits[i] + (offset_ != nullptr ? offset_[i] : 0.0);
       int k = category(i);
-      out[i] = std::log(Phi(cutAt(k) - eta) - Phi(cutAt(k - 1) - eta));
+      out[i] = std::log(ext_normalIntervalProbability(
+        ext_signedNormalTail(cutAt(k - 1) - eta),
+        ext_signedNormalTail(cutAt(k) - eta)
+      ));
     }
   }
 
 private:
   friend struct TestPeer;
 
+  /// A row in, in its category's group. The groups change with the response,
+  /// the weights, the mask and the data (groupRows). The rest is one sweep's
+  /// alone: placeRows() writes it at the sweep's start from the fits, offset
+  /// and cutpoints then in force, and an accepted cutpoint moves the tails of
+  /// the two groups it bounds, so no setter has any of it to keep in step.
+  struct CategoryRow {
+    std::size_t row;
+    double eta; ///< the latent's mean, totalFits + offset
+    /// ext_signedNormalTail of the cutpoints below and above the row's category
+    /// and of the one proposed, each less eta. Unset, and unread, where no free
+    /// cutpoint bounds the category: in category 1, and at K = 2.
+    double lowerTail, upperTail, proposedTail;
+
+    double tailAt(double cutpoint) const {
+      return ext_signedNormalTail(cutpoint - eta);
+    }
+  };
+
+  /// The rows in of category k, 1 to K.
+  std::span<CategoryRow> group(std::size_t k) {
+    const std::size_t start = groupStart_[k - 1];
+    return {categoryRows_.data() + start, groupStart_[k] - start};
+  }
+
+  /// Files every row in under its category, in row order, and rescales the
+  /// proposals by the counts. A row out is in no group, so that every sum and
+  /// draw is over the retained subsample. Allocates nothing where every row has
+  /// its room already.
+  void groupRows() {
+    std::fill(groupStart_.begin(), groupStart_.end(), std::size_t{0});
+    for (std::size_t i = 0; i < numObservations_; ++i)
+      if (isActive(i))
+        ++groupStart_[categoryIndex(i)];
+    std::size_t end = 0;
+    for (std::size_t& bound : groupStart_) {
+      end += bound;
+      bound = end;
+    }
+    categoryRows_.resize(end);
+    // each bound is its group's end, and walks down to its start
+    for (std::size_t i = numObservations_; i-- > 0;)
+      if (isActive(i))
+        categoryRows_[--groupStart_[categoryIndex(i)]].row = i;
+    computeScales();
+  }
+
+  /// Locates every row in at the fits and offset in force and, where a free
+  /// cutpoint bounds its category, takes its tails at both of its cutpoints.
+  void placeRows(const double* totalFits) {
+    for (CategoryRow& r : categoryRows_)
+      r.eta = totalFits[r.row] + (offset_ != nullptr ? offset_[r.row] : 0.0);
+    if (numCategories_ == 2)
+      return;
+    for (std::size_t k = 2; k <= numCategories_; ++k) {
+      const int ki = static_cast<int>(k);
+      const double lower = cutAt(ki - 1), upper = cutAt(ki);
+      for (CategoryRow& r : group(k)) {
+        r.lowerTail = r.tailAt(lower);
+        r.upperTail = r.tailAt(upper);
+      }
+    }
+  }
+
   int category(std::size_t i) const { return static_cast<int>(y_[i]); }
+  std::size_t categoryIndex(std::size_t i) const {
+    return static_cast<std::size_t>(category(i) - 1);
+  }
 
   /// Whether row i is in the data set this sweep, of weight 1 and kept by
   /// the mask; true throughout when every row is in.
   bool isActive(std::size_t i) const { return membership_.isIn(i); }
-
-  static double Phi(double x) { return ext_pnorm(x, 0.0, 1.0, 1, 0); }
 
   /// gamma_s with the sentinels gamma_0 = -inf and gamma_K = +inf; the finite
   /// cutpoints live at gamma_[s - 1].
@@ -7317,99 +7388,110 @@ private:
 
   /// Fixed count-derived random-walk scale for each free cutpoint gamma_s:
   /// c / sqrt(n_s + n_{s+1}) (section 3), floored so an empty adjacent pair
-  /// still moves under the prior. Counts only the active rows, so the proposal
-  /// is the retained subsample's.
+  /// still moves under the prior.
   void computeScales() {
-    std::fill(categorySizes_.begin(), categorySizes_.end(), 0.0);
-    for (std::size_t i = 0; i < numObservations_; ++i)
-      if (isActive(i))
-        categorySizes_[static_cast<std::size_t>(category(i))] += 1.0;
     for (std::size_t s = 2; s < numCategories_; ++s) {
-      double denom = categorySizes_[s] + categorySizes_[s + 1];
+      double denom = static_cast<double>(group(s).size() + group(s + 1).size());
       proposalScale_[s - 1] =
         proposalScaleConstant_ / std::sqrt(denom > 1.0 ? denom : 1.0);
     }
   }
 
   /// One marginal random-walk Metropolis pass over the free cutpoints gamma_2..
-  /// gamma_{K-1} against eta = totalFits + offset, latents integrated out. Plain
-  /// symmetric normal proposal; an out-of-order proposal has acceptance 0 and is
-  /// rejected before the accept draw; an in-bounds proposal is accepted on the
-  /// two-adjacent-cell likelihood ratio times the prior ratio. Consumes no rng
-  /// when there are no free cutpoints, so K = 2 stays bitwise probit.
-  void updateOrdinalThresholds(ext_rng* rng, const double* totalFits) {
+  /// gamma_{K-1} against eta = totalFits + offset, latents integrated out.
+  /// Plain symmetric normal proposal; an out-of-order proposal has acceptance 0
+  /// and is rejected before the accept draw; an in-bounds proposal is accepted
+  /// on the two-adjacent-cell likelihood ratio times the prior ratio. Consumes
+  /// no rng when there are no free cutpoints, so K = 2 stays probit.
+  void updateOrdinalThresholds(ext_rng* rng) {
     for (std::size_t s = 2; s < numCategories_; ++s) {
       int si = static_cast<int>(s);
       double proposal = gamma_[s - 1] +
         proposalScale_[s - 1] * ext_rng_simulateStandardNormal(rng);
       if (proposal <= cutAt(si - 1) || proposal >= cutAt(si + 1))
         continue;
-      double logAccept = ordinalThresholdLogAcceptance(totalFits, s, proposal);
+      double logAccept = ordinalThresholdLogAcceptance(s, proposal);
       if (std::log(ext_rng_simulateContinuousUniform(rng)) < logAccept)
-        gamma_[s - 1] = proposal;
+        acceptOrdinalThreshold(s, proposal);
     }
+  }
+
+  /// Moves gamma_s to the \p proposal ordinalThresholdLogAcceptance last read:
+  /// the upper cutpoint of category s and the lower one of s + 1.
+  void acceptOrdinalThreshold(std::size_t s, double proposal) {
+    gamma_[s - 1] = proposal;
+    for (CategoryRow& r : group(s))
+      r.upperTail = r.proposedTail;
+    for (CategoryRow& r : group(s + 1))
+      r.lowerTail = r.proposedTail;
   }
 
   /// log acceptance for gamma_s -> proposal: only categories s and s + 1 change
   /// (gamma_s is their shared cutpoint), plus the two log-gaps gamma_s touches.
-  double ordinalThresholdLogAcceptance(const double* totalFits, std::size_t s,
-                               double proposal) const {
-    int si = static_cast<int>(s);
-    double current = gamma_[s - 1];
-    double lo = cutAt(si - 1), hi = cutAt(si + 1);
-    double logLik = 0.0;
-    for (std::size_t i = 0; i < numObservations_; ++i) {
-      if (!isActive(i)) continue;  // the target is the subsample's likelihood
-      int k = category(i);
-      if (k != si && k != si + 1) continue;
-      double eta = totalFits[i] + (offset_ != nullptr ? offset_[i] : 0.0);
-      double oldp, newp;
-      if (k == si) {
-        double base = Phi(lo - eta);
-        oldp = Phi(current - eta) - base;
-        newp = Phi(proposal - eta) - base;
-      } else {
-        double base = Phi(hi - eta);
-        oldp = base - Phi(current - eta);
-        newp = base - Phi(proposal - eta);
-      }
-      logLik += std::log(newp) - std::log(oldp);
+  /// Leaves the proposal's tail in the rows of both.
+  double ordinalThresholdLogAcceptance(std::size_t s, double proposal) {
+    LogProductSum<1> ratio;
+    // a row's category at the proposed cutpoint, over that at the current one
+    const auto addRow = [&](const CategoryRow& r, double proposedProbability) {
+      const double probability =
+        ext_normalIntervalProbability(r.lowerTail, r.upperTail);
+      ratio.add({proposedProbability / probability}, 1.0);
+    };
+    for (CategoryRow& r : group(s)) {
+      r.proposedTail = r.tailAt(proposal);
+      addRow(r, ext_normalIntervalProbability(r.lowerTail, r.proposedTail));
     }
+    for (CategoryRow& r : group(s + 1)) {
+      r.proposedTail = r.tailAt(proposal);
+      addRow(r, ext_normalIntervalProbability(r.proposedTail, r.upperTail));
+    }
+    const int si = static_cast<int>(s);
+    const double current = gamma_[s - 1];
+    const double lo = cutAt(si - 1), hi = cutAt(si + 1);
     double logPrior = logGapTarget(proposal - lo) - logGapTarget(current - lo);
     if (s < numCategories_ - 1)  // finite upper gap only below the top cutpoint
       logPrior += logGapTarget(hi - proposal) - logGapTarget(hi - current);
-    return logLik + logPrior;
+    return ratio.total()[0] + logPrior;
   }
 
   /// Redraw z_i from N(eta_i, 1) on its category interval (gamma_{y_i-1},
-  /// gamma_{y_i}]. Boundary categories keep probit's one-sided rejection
-  /// primitives and sign * DBL_EPSILON NaN fallback so K = 2 is bitwise probit
-  /// (the top category's fallback raised to its bound when that is positive);
-  /// interior categories use the doubly-truncated primitive with a midpoint
-  /// fallback. An inactive row's draw is skipped for probit's reason (the
+  /// gamma_{y_i}], category by category. Boundary categories keep probit's
+  /// one-sided rejection primitives and sign * DBL_EPSILON NaN fallback, so
+  /// that K = 2 is probit (the top category's fallback raised to its bound when
+  /// that is positive); interior categories use the doubly-truncated primitive
+  /// with a midpoint fallback. A row out is not drawn for probit's reason (the
   /// primitives are rejection samplers), leaving its z stale but finite.
-  void drawLatents(ext_rng* rng, const double* totalFits) {
-    for (std::size_t i = 0; i < numObservations_; ++i) {
-      if (!isActive(i)) continue;
-      double mean = totalFits[i] + (offset_ != nullptr ? offset_[i] : 0.0);
-      int k = category(i);
-      if (k <= 1) {
-        double z =
-          ext_rng_simulateUpperTruncatedNormalScale1(rng, mean, gamma_[0]);
-        latents_[i] = !std::isnan(z) ? z : -DBL_EPSILON;
-      } else if (k >= static_cast<int>(numCategories_)) {
-        double bound = gamma_[numCategories_ - 2];
-        double z = ext_rng_simulateLowerTruncatedNormalScale1(rng, mean, bound);
-        // probit's +DBL_EPSILON at K = 2 (bound 0), the bound itself above
-        latents_[i] = !std::isnan(z) ? z : std::max(bound, DBL_EPSILON);
-      } else {
-        double lower = gamma_[k - 2], upper = gamma_[k - 1];
-        double z =
-          ext_rng_simulateTruncatedNormalScale1(rng, mean, lower, upper);
-        latents_[i] = !std::isnan(z) ? z : 0.5 * (lower + upper);
-      }
-      clearRowMark(i);
+  void drawLatents(ext_rng* rng) {
+    const double lowest = gamma_.front(), highest = gamma_.back();
+    for (const CategoryRow& r : group(1)) {
+      double z = ext_rng_simulateUpperTruncatedNormalScale1(rng, r.eta, lowest);
+      setLatent(r.row, !std::isnan(z) ? z : -DBL_EPSILON);
     }
+    for (std::size_t k = 2; k < numCategories_; ++k) {
+      const double lower = gamma_[k - 2], upper = gamma_[k - 1];
+      for (const CategoryRow& r : group(k)) {
+        double z = ext_rng_simulateTruncatedNormalGivenTails(
+          rng,
+          r.eta,
+          lower,
+          upper,
+          r.lowerTail,
+          r.upperTail
+        );
+        setLatent(r.row, !std::isnan(z) ? z : 0.5 * (lower + upper));
+      }
+    }
+    for (const CategoryRow& r : group(numCategories_)) {
+      double z =
+        ext_rng_simulateLowerTruncatedNormalScale1(rng, r.eta, highest);
+      // probit's +DBL_EPSILON at K = 2 (highest 0), the bound itself above
+      setLatent(r.row, !std::isnan(z) ? z : std::max(highest, DBL_EPSILON));
+    }
+  }
+
+  void setLatent(std::size_t i, double z) {
+    latents_[i] = z;
+    clearRowMark(i);
   }
 
   void rebuildWorking() {
@@ -7427,8 +7509,9 @@ private:
   std::size_t numCategories_;
   std::vector<double> gamma_;          // finite cutpoints gamma_1..gamma_{K-1}
   std::vector<double> proposalScale_;  // per free cutpoint; index 0 unused
-  std::vector<double> categorySizes_;  // computeScales' tally, by category code
   Membership membership_;  // the weights and mask, served as the weights
+  std::vector<CategoryRow> categoryRows_; // the rows in, group by group
+  std::vector<std::size_t> groupStart_; // of category k at k - 1; then the end
   std::vector<double> latents_;
   std::vector<double> working_;
 };

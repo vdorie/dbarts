@@ -441,6 +441,22 @@ double ext_rng_simulateUpperTruncatedNormal(
                      );
 }
 
+double ext_rng_simulateTruncatedNormalScale1(
+  ext_rng* generator,
+  double mean,
+  double lower,
+  double upper
+) {
+  return ext_rng_simulateTruncatedNormalGivenTails(
+    generator,
+    mean,
+    lower,
+    upper,
+    ext_signedNormalTail(lower - mean),
+    ext_signedNormalTail(upper - mean)
+  );
+}
+
 // X ~ N(mean, 1) | lower < X <= upper. In the bulk the inverse-CDF transform
 // X = mean + qnorm(Phi(lower - mean) + U (Phi(upper - mean) - Phi(lower - mean)))
 // draws exactly; an interval above the mean is drawn reflected below it,
@@ -456,23 +472,24 @@ double ext_rng_simulateUpperTruncatedNormal(
 // narrow far-tail interval under the exponential proposal alone accepted about
 // once in a thousand tries. Returns nan when MAX_ITER proposals are all
 // rejected.
-double ext_rng_simulateTruncatedNormalScale1(
+double ext_rng_simulateTruncatedNormalGivenTails(
   ext_rng* generator,
   double mean,
   double lower,
-  double upper
+  double upper,
+  double lowerTail,
+  double upperTail
 ) {
-  double a = lower - mean, b = upper - mean;
-  bool above = a > 0.0;
-  double pLower = ext_pnorm(above ? -b : a, 0.0, 1.0, 1, 0);
-  double pUpper = ext_pnorm(above ? -a : b, 0.0, 1.0, 1, 0);
-  double gap = pUpper - pLower;
-  if (gap > 0.0 && pUpper >= DBL_MIN) {
+  bool above = signbit(lowerTail); // the interval lies above the mean
+  double pLower = above ? -upperTail : lowerTail;
+  double gap = ext_normalIntervalProbability(lowerTail, upperTail);
+  if (gap > 0.0 && pLower + gap >= DBL_MIN) {
     double u = ext_rng_simulateContinuousUniform(generator);
     double z = ext_qnorm(pLower + u * gap, 0.0, 1.0, 1, 0);
     double x = above ? mean - z : mean + z;
     return x < lower ? lower : (x > upper ? upper : x);
   }
+  double a = lower - mean, b = upper - mean;
   bool reflect = a < 0.0;              // interval sits in the left tail
   double lo = reflect ? -b : a;        // folded right-tail lower bound (>= 0)
   double hi = reflect ? -a : b;

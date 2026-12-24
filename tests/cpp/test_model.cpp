@@ -9634,6 +9634,51 @@ static void testOrdinalTruncatedNormal(ext_rng*) {
   printf("ok: ordinal doubly-truncated normal primitive\n");
 }
 
+// The signed tail against R's pnorm on either side of 0, and the probability of
+// an interval from two of them: below 0, above it, across it and unbounded.
+// Above 0 it is the difference of the upper tails, which Phi near 1 has lost.
+static void testSignedNormalTails() {
+  const double inf = HUGE_VAL;
+  bool sides = true, intervals = true;
+  for (double x : {-inf, -40.0, -8.5, -0.3, 0.0, 0.3, 2.0, 8.5, 40.0, inf}) {
+    const double tail = ext_signedNormalTail(x);
+    sides = sides && std::signbit(tail) == (x > 0.0) &&
+            std::fabs(tail) == Rf_pnorm5(x, 0.0, 1.0, x > 0.0 ? 0 : 1, 0);
+  }
+  check(sides, "signed normal tail: the tail on x's side, the side its sign");
+  const double ends[][2] = {
+    {-9.0, -8.5},
+    {-1.0, 0.0},
+    {-1.0, 1.5},
+    {0.0, 1.0},
+    {8.5, 9.0},
+    {30.0, 30.1},
+    {-inf, -2.0},
+    {-inf, 3.0},
+    {3.0, inf},
+    {-3.0, inf},
+    {-inf, inf},
+    {41.0, 42.0}
+  };
+  for (const auto& [a, b] : ends) {
+    const int lower = a > 0.0 ? 0 : 1; // the tail in which neither end nears 1
+    const double exact = std::fabs(
+      Rf_pnorm5(b, 0.0, 1.0, lower, 0) - Rf_pnorm5(a, 0.0, 1.0, lower, 0)
+    );
+    const double got = ext_normalIntervalProbability(
+      ext_signedNormalTail(a),
+      ext_signedNormalTail(b)
+    );
+    intervals = intervals && std::fabs(got - exact) <= 4e-16 * exact;
+  }
+  check(
+    intervals,
+    "interval probability: both sides of 0, across it, and "
+    "unbounded"
+  );
+  printf("ok: signed normal tails\n");
+}
+
 // The K = 3 cutpoint update against a hand-computed reference. First the
 // incremental two-category acceptance the sampler forms equals a full
 // all-category log-likelihood-plus-log-prior difference (a direct evaluation).
@@ -9731,19 +9776,20 @@ static void testOrdinalThresholdConditional(ext_rng*) {
   printf("ok: ordinal cutpoint conditional\n");
 }
 
-// Ordinal at K = 2 with gamma_1 = 0 reproduces the probit sampler BIT FOR BIT:
+// Ordinal at K = 2 with gamma_1 = 0 reproduces the probit sampler BIT FOR BIT
+// where the data list category 1 first, as the ordinal draw takes its rows:
 // the empty free-cutpoint set consumes no rng, the boundary categories route
 // through probit's one-sided primitives with the same argument, and the NaN
-// fallback is the same sign * DBL_EPSILON. Identically seeded generators produce
-// identical latents and are left in the identical state (proved by lockstep
-// draws afterward), across several sweeps with a nonzero offset. Local
+// fallback is the same sign * DBL_EPSILON. Identically seeded generators
+// produce identical latents and are left in the identical state (proved by
+// lockstep draws afterward), across several sweeps with a nonzero offset. Local
 // generators, restored global rngState.
 static void testOrdinalProbitEquivalence(ext_rng*) {
   std::uint64_t savedRngState = rngState;
   const std::size_t n = 40;
   std::vector<double> y01(n), y12(n), offset(n), totalFits(n);
   for (std::size_t i = 0; i < n; ++i) {
-    y01[i] = runif01() < 0.5 ? 0.0 : 1.0;
+    y01[i] = i < 17 ? 0.0 : 1.0;
     y12[i] = y01[i] + 1.0;  // ordinal category 1 (failure) / 2 (success)
     offset[i] = 0.4 * (runif01() - 0.5);
   }
@@ -9790,6 +9836,209 @@ static void testOrdinalProbitEquivalence(ext_rng*) {
   ext_rng_destroy(rngP);
   rngState = savedRngState;
   printf("ok: ordinal K = 2 equals probit bit for bit\n");
+}
+
+/// An ordinal refresh written row by row from the inputs themselves: every
+/// acceptance sums R's pnorm over all the rows, and every latent is its own
+/// call of the primitive its category takes. It holds what a response keeps
+/// between refreshes, the cutpoints and the latents, and counts what its
+/// proposals met.
+struct OrdinalRowForm {
+  std::size_t numCategories;
+  std::vector<double> gamma, latents;
+  int numAccepted = 0, numRefused = 0, numOutOfOrder = 0;
+
+  double cutAt(std::size_t s) const {
+    return s == 0 ? -HUGE_VAL : s == numCategories ? HUGE_VAL : gamma[s - 1];
+  }
+  static double logGapPrior(double gap) {
+    const double z = std::log(gap) / OrdinalResponse::priorLogGapSd_;
+    return -0.5 * z * z - std::log(gap);
+  }
+
+  void refresh(
+    ext_rng* rng,
+    const std::vector<double>& y,
+    const std::vector<double>& eta,
+    const std::vector<double>& in
+  ) {
+    std::vector<double> counts(numCategories + 1, 0.0);
+    for (std::size_t i = 0; i < y.size(); ++i)
+      if (in[i] != 0.0)
+        ++counts[static_cast<std::size_t>(y[i])];
+    for (std::size_t s = 2; s < numCategories; ++s) {
+      const double current = gamma[s - 1];
+      const double proposal =
+        current + 2.5 / std::sqrt(std::max(1.0, counts[s] + counts[s + 1])) *
+                    ext_rng_simulateStandardNormal(rng);
+      if (!(proposal > cutAt(s - 1) && proposal < cutAt(s + 1))) {
+        ++numOutOfOrder;
+        continue;
+      }
+      double logPosterior[2];
+      for (int moved = 0; moved < 2; ++moved) {
+        gamma[s - 1] = moved ? proposal : current;
+        double sum = logGapPrior(gamma[s - 1] - gamma[s - 2]);
+        if (s + 1 < numCategories)
+          sum += logGapPrior(gamma[s] - gamma[s - 1]);
+        for (std::size_t i = 0; i < y.size(); ++i) {
+          const std::size_t k = static_cast<std::size_t>(y[i]);
+          if (in[i] != 0.0)
+            sum += std::log(
+              Rf_pnorm5(cutAt(k) - eta[i], 0.0, 1.0, 1, 0) -
+              Rf_pnorm5(cutAt(k - 1) - eta[i], 0.0, 1.0, 1, 0)
+            );
+        }
+        logPosterior[moved] = sum;
+      }
+      const bool accepted = std::log(ext_rng_simulateContinuousUniform(rng)) <
+                            logPosterior[1] - logPosterior[0];
+      gamma[s - 1] = accepted ? proposal : current;
+      ++(accepted ? numAccepted : numRefused);
+    }
+    for (std::size_t k = 1; k <= numCategories; ++k)
+      for (std::size_t i = 0; i < y.size(); ++i) {
+        if (in[i] == 0.0 || y[i] != static_cast<double>(k))
+          continue;
+        latents[i] =
+          k == 1
+            ? ext_rng_simulateUpperTruncatedNormalScale1(rng, eta[i], cutAt(1))
+          : k == numCategories ? ext_rng_simulateLowerTruncatedNormalScale1(
+                                   rng,
+                                   eta[i],
+                                   cutAt(k - 1)
+                                 )
+                               : ext_rng_simulateTruncatedNormalScale1(
+                                   rng,
+                                   eta[i],
+                                   cutAt(k - 1),
+                                   cutAt(k)
+                                 );
+      }
+  }
+};
+
+// Every refresh reads the fits, cutpoints, offset, response, weights, mask and
+// data in force, whatever changed since the last one: after each change the
+// response's sweeps are OrdinalRowForm's, latent for latent, with proposals
+// accepted, refused and out of order among them, and a category with no rows.
+static void testOrdinalRefreshReadsWhatIsInForce() {
+  const std::uint64_t savedRngState = rngState;
+  const std::size_t n = 60, K = 5;
+  std::vector<double> y(n), y2(n), offset(n), offset2(n), mask(n), weights(n),
+    fractions(n), all(n, 1.0), none(n, 0.0);
+  for (std::size_t i = 0; i < n; ++i) {
+    y[i] = 1.0 + std::floor(5.0 * runif01());
+    y2[i] = 1.0 + std::floor(5.0 * runif01());
+    if (y2[i] == 3.0)
+      y2[i] = 4.0; // category 3 is empty
+    offset[i] = runif01() - 0.5;
+    offset2[i] = 2.0 * runif01() - 0.5;
+    mask[i] = i % 4 == 1 ? 0.0 : 1.0;
+    weights[i] = i % 5 == 2 ? 0.0 : 1.0;
+    fractions[i] = i % 3 == 0 ? 0.25 : 1.0;
+  }
+  OrdinalResponse response(y.data(), offset.data(), n, K);
+  OrdinalRowForm rows{K, {0.0, 1.0, 2.0, 3.0}, {}};
+  rows.latents.assign(response.latents(), response.latents() + n);
+
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng* rngRows = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(rng, 20261224u);
+  ext_rng_setSeed(rngRows, 20261224u);
+  // three sweeps, the fits new in each, of the rows whose \p in is not 0
+  auto agrees = [&](
+                  const std::vector<double>& categories,
+                  const std::vector<double>& offsets,
+                  const std::vector<double>& in,
+                  const char* after
+                ) {
+    bool same = true;
+    for (int sweep = 0; sweep < 3; ++sweep) {
+      const std::size_t numRows = categories.size();
+      std::vector<double> fits(numRows), eta(numRows);
+      for (std::size_t i = 0; i < numRows; ++i) {
+        fits[i] = 4.0 * runif01() - 0.5;
+        eta[i] = fits[i] + offsets[i];
+      }
+      response.refreshLatents(rng, fits.data(), 1.0);
+      rows.refresh(rngRows, categories, eta, in);
+      same = same && std::equal(
+                       rows.gamma.begin(),
+                       rows.gamma.end(),
+                       response.ordinalThresholds()
+                     );
+      for (std::size_t i = 0; i < numRows; ++i)
+        same = same && response.latents()[i] == rows.latents[i] &&
+               response.workingResponse()[i] == rows.latents[i] - offsets[i];
+    }
+    char what[128];
+    std::snprintf(
+      what,
+      sizeof what,
+      "ordinal refresh: the row form's after %s",
+      after
+    );
+    check(same && rngStreamsAgree(rng, rngRows), what);
+  };
+  double unused = 1.0;
+  agrees(y, offset, all, "creation");
+  response.setOffset(offset2.data(), false, &unused);
+  agrees(y, offset2, all, "a new offset");
+  response.setOffset(nullptr, false, &unused);
+  agrees(y, none, all, "the offset's end");
+  response.setResponse(y2.data(), false, &unused);
+  agrees(y2, none, all, "a response with an empty category");
+  response.setActiveRows(mask.data());
+  agrees(y2, none, mask, "a mask");
+  response.setWeights(weights.data());
+  std::vector<double> both(n);
+  for (std::size_t i = 0; i < n; ++i)
+    both[i] = mask[i] * weights[i];
+  agrees(y2, none, both, "weights under the mask");
+  response.setResponse(y.data(), false, &unused);
+  agrees(y, none, both, "a response under both");
+  response.setActiveRows(nullptr);
+  response.setWeights(fractions.data());
+  agrees(y, none, all, "fractional weights, whose rows are in once");
+  response.setWeights(nullptr);
+
+  rows.gamma = {0.0, 0.4, 1.9, 2.2};
+  std::fill(rows.latents.begin(), rows.latents.end(), 0.5);
+  response.restoreOrdinalThresholds(rows.gamma.data());
+  response.restoreLatents(rows.latents.data());
+  agrees(y, none, all, "a state's cutpoints and latents");
+
+  for (std::size_t numRows : {n / 2, n}) {
+    std::vector<double> fewer(y2.begin(), y2.begin() + numRows);
+    std::vector<double> offsets(offset.begin(), offset.begin() + numRows);
+    response.setData(
+      fewer.data(),
+      offsets.data(),
+      nullptr,
+      nullptr,
+      nullptr,
+      numRows,
+      &unused
+    );
+    rows.latents.assign(response.latents(), response.latents() + numRows);
+    agrees(fewer, offsets, all, "data of another length");
+    response.setOffset(nullptr, false, &unused);
+  }
+  check(
+    rows.numAccepted > 20 && rows.numRefused > 20 && rows.numOutOfOrder > 5,
+    "ordinal refresh: proposals of all three kinds were met"
+  );
+  printf(
+    "ok: ordinal refresh against the row form (%d accepted, %d refused, "
+    "%d out of order)\n",
+    rows.numAccepted,
+    rows.numRefused,
+    rows.numOutOfOrder
+  );
+  ext_rng_destroy(rngRows);
+  ext_rng_destroy(rng);
+  rngState = savedRngState;
 }
 
 // The ordinal cutpoint block round-trips through getState/setState: a by-name
@@ -9969,7 +10218,7 @@ static void testActiveRowsProbitKernel(ext_rng*) {
 }
 
 // All three masked ordinal kernels against the compacted arm - the
-// count-derived proposal scales (computeScales), the marginal cutpoint MH pass
+// count-derived proposal scales (groupRows), the marginal cutpoint MH pass
 // (updateOrdinalThresholds, whose target is ordinalThresholdLogAcceptance and
 // whose stream carries 1 or 2 variates per free threshold), and the latent
 // redraw
@@ -9999,8 +10248,8 @@ static void testActiveRowsOrdinalKernels(ext_rng*) {
   check(masked.numOrdinalThresholds() == K - 1,
         "an emptied boundary category leaves K and its cutpoints standing");
 
-  const double* scalesMasked = TestPeer::computeScales(masked);
-  const double* scalesCompact = TestPeer::computeScales(compact);
+  const double* scalesMasked = TestPeer::proposalScales(masked);
+  const double* scalesCompact = TestPeer::proposalScales(compact);
   bool scalesAgree = true;
   for (std::size_t s = 1; s < K - 1; ++s)
     if (scalesMasked[s] != scalesCompact[s]) scalesAgree = false;
@@ -13810,6 +14059,16 @@ static void testOrdinalLogLikelihoodPin() {
         "the ordinal log-likelihood is the Phi difference on its category "
         "interval, both tails");
 
+  // a row nine below its interval, where Phi at both cutpoints rounds to 1
+  std::vector<double> far = {-0.3, 0.2, -8.0, 1.4, -0.8, 0.5, 0.1, 2.0};
+  response.computeLogLikelihood(far.data(), 1.0, n, reported.data());
+  const double cell = 0.5 * (std::erfc((gamma[1] + 8.0) / std::sqrt(2.0)) -
+                             std::erfc((gamma[2] + 8.0) / std::sqrt(2.0)));
+  check(
+    std::fabs(reported[2] - std::log(cell)) < 1.0e-12,
+    "a row far below its category reports the log of its small probability"
+  );
+
   // and the mask convention on the same channel: an inactive row is not in the
   // model, so it reports NaN rather than the value its fit would still give
   std::vector<double> active(n, 1.0);
@@ -14087,8 +14346,10 @@ void runModelTests(ext_rng* rng) {
   testTCompositeWeightDelegation(rng);
   testTFixedNuNoDraw(rng);
   testOrdinalTruncatedNormal(rng);
+  testSignedNormalTails();
   testOrdinalThresholdConditional(rng);
   testOrdinalProbitEquivalence(rng);
+  testOrdinalRefreshReadsWhatIsInForce();
   testOrdinalStateRoundTrip();
   testActiveRowsProbitKernel(rng);
   testActiveRowsOrdinalKernels(rng);

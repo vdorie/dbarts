@@ -163,10 +163,9 @@ it - an inactive row leaves them exactly as a zero user weight would
 
 Probit carries no user weights, so the mask *is* the precision vector
 ([`ProbitResponse::workingWeights`](../../src/bartcore/model.hpp)). Ordinal serves it
-the same way, and recomputes the cutpoint proposal scales on install because
-they are derived from the category counts, which the mask changes
-([`OrdinalResponse::setActiveRows`](../../src/bartcore/model.hpp)). The cutpoint
-acceptance target reads the mask live and needs no install-time work.
+the same way, and on install files the rows in by category afresh, from which
+the cutpoint proposal scales, the cutpoint acceptance and the draw all follow
+([`OrdinalResponse::setActiveRows`](../../src/bartcore/model.hpp)).
 
 Logistic and negative binomial serve a *separate* composite `a * omega` rather
 than writing the zero into omega itself: the working response divides by omega,

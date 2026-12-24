@@ -2732,7 +2732,7 @@ void runFlatEntriesArm() {
     return dbarts_sampler_getSigmas(sampler, fits.data());
   });
 
-  // a set that recomputes a family's own copy of the response
+  // an ordinal response is filed by category in the room creation took
   spec.y = codes.data();
   spec.family = DBARTS_FAMILY_ORDINAL;
   spec.numCategories = 3;

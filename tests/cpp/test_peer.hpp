@@ -1117,25 +1117,30 @@ struct TestPeer {
     return sigmaDegreesOfFreedom(*response.gaussian_);
   }
   /// The ordinal log Metropolis acceptance for moving free cutpoint gamma_s to
-  /// proposal, and the three per-sweep kernels in isolation (refreshLatents
-  /// runs two at once); computeScales returns the free cutpoints' proposal
-  /// scales, its only observable.
-  static double ordinalThresholdLogAcceptance(const OrdinalResponse& response,
-                                              const double* totalFits,
-                                              std::size_t s, double proposal) {
-    return response.ordinalThresholdLogAcceptance(totalFits, s, proposal);
-  }
-  static const double* computeScales(OrdinalResponse& response) {
-    response.computeScales();
-    return response.proposalScale_.data();
+  /// proposal, and a sweep's two draws in isolation (refreshLatents runs them
+  /// at once), each at the fits given.
+  static double ordinalThresholdLogAcceptance(
+    OrdinalResponse& response,
+    const double* totalFits,
+    std::size_t s,
+    double proposal
+  ) {
+    response.placeRows(totalFits);
+    return response.ordinalThresholdLogAcceptance(s, proposal);
   }
   static void updateOrdinalThresholds(OrdinalResponse& response, ext_rng* rng,
                                       const double* totalFits) {
-    response.updateOrdinalThresholds(rng, totalFits);
+    response.placeRows(totalFits);
+    response.updateOrdinalThresholds(rng);
   }
   static void drawLatents(OrdinalResponse& response, ext_rng* rng,
                           const double* totalFits) {
-    response.drawLatents(rng, totalFits);
+    response.placeRows(totalFits);
+    response.drawLatents(rng);
+  }
+  /// The free cutpoints' proposal scales, that of gamma_s at s - 1.
+  static const double* proposalScales(const OrdinalResponse& response) {
+    return response.proposalScale_.data();
   }
   /// The precomputed shape kernel K_k, the one a negative binomial
   /// response has installed, and the grid probabilities the last drawIndex

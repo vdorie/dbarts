@@ -37,11 +37,12 @@ log-likelihood channel is the Phi-difference above.
 
 At K = 2 there is one cutpoint, gamma_1, fixed at 0 (below): the free-cutpoint
 set is empty, the cutpoint block is skipped entirely, and the latent draw is the
-one-sided truncation at 0 - i.e. **ordinal K = 2 is probit, bit for bit**,
-PROVIDED the boundary categories route through probit's one-sided rejection
-primitives and its NaN fallback (the two invariants of section 4); with them the
-K = 2 path consumes the identical rng stream and the identity is a load-bearing
-gate anchor (section 7). Without them it degrades to distributional equivalence.
+one-sided truncation at 0 - i.e. **ordinal K = 2 is probit, bit for bit** where
+the data list category 1 first, the order the ordinal draw takes its rows in
+(section 4), and in distribution otherwise, PROVIDED the boundary categories
+route through probit's one-sided rejection primitives and its NaN fallback (the
+two invariants of section 4). The identity is a load-bearing gate anchor
+(section 7).
 
 ## 2. Decision - identification
 
@@ -243,16 +244,36 @@ overrides are refreshLatents (the two-step cutpoints-then-latents draw of sectio
 form at [`ProbitResponse::computeLogLikelihood`](../../src/bartcore/model.hpp)), and the new cutpoint
 state hooks (section 6). Ordinal carries K on construction (levels count).
 
+**One place for the normal probabilities.** A sweep reads a row's Phi at the
+cutpoints around its category in each cutpoint's acceptance and again in its
+draw. [`placeRows`](../../src/bartcore/model.hpp) takes them once, at the start of
+`refreshLatents`, from the fits, offset and cutpoints then in force; a proposal
+adds its own value in the two categories it bounds, an accepted one replaces
+theirs, and the interior draws read what is left. They live for that sweep, so
+nothing a caller changes between sweeps leaves one stale. The rows are held
+category by category ([`groupRows`](../../src/bartcore/model.hpp)), so a cutpoint
+reads only the two groups it bounds; the groups follow the response, the weights,
+the mask and the data, as the proposal scales do, and are made with them. Each
+probability is kept as the tail on its own side of 0 with the side in its sign
+([`ext_signedNormalTail`](../../src/include/external/nmath.h)), which gives an
+interval above the mean the precision one below it has. A category's likelihood
+ratio is one running product
+([`LogProductSum`](../../src/bartcore/logsum.hpp)). Measured on x86 (i3-14100, 75
+trees, 10 predictors, a prototype of this form): 0.89, 0.79 and 0.73 of a whole
+sweep's time before at 3, 5 and 10 categories and 5,000 rows; keeping the
+probabilities without the groups gave 1.05, 0.97 and 0.94.
+
 **A doubly-truncated-normal primitive is required.** random.h shipped only
 one-sided truncations
 ([`ext_rng_simulateLowerTruncatedNormalScale1`](../../src/include/external/random.h), [`ext_rng_simulateUpperTruncatedNormalScale1`](../../src/include/external/random.h));
 probit uses the lower form at 0 ([`refreshLatents`](../../src/bartcore/model.hpp)).
 That primitive has since been added, as specified here:
-ext_rng_simulateTruncatedNormalScale1 is declared at
-[`ext_rng_simulateTruncatedNormalScale1`](../../src/include/external/random.h).
+[`ext_rng_simulateTruncatedNormalScale1`](../../src/include/external/random.h), and
+beside it the form the ordinal draw calls, which is handed the two tails.
 Interior categories need z ~ N(eta, 1) on a finite interval (gamma_{k-1},
 gamma_k], so add ext_rng_simulateTruncatedNormalScale1(rng, mean, lower, upper):
-inverse-CDF (mean + qnorm(Phi(lower-mean) + u (Phi(upper-mean) - Phi(lower-mean))))
+inverse-CDF (mean + qnorm(Phi(lower-mean) + u (Phi(upper-mean) - Phi(lower-mean))),
+reflected below the mean where the interval lies above it)
 in the bulk, Robert (1995) rejection when the interval sits in a tail where the
 CDF gap underflows. Boundary categories (y = 1 and y = K) MUST keep the existing
 one-sided rejection primitives, never the new inverse-CDF one: the upper draw
@@ -418,8 +439,8 @@ would add a second scalar-vector block.
 
 **setResponse / setData.** Neither draws z; the next sweep does (amended 2026-11-05, [The order](latents-first.md#the-order)).
 setResponse (same n, new y - the embedded-Gibbs swap): KEEP the current cutpoints (a slow-moving
-global parameter the outer sampler wants persisted across a small y perturbation), recompute the
-per-cutpoint scales, and leave z as it was; the next sweep draws it from the current fits under the
+global parameter the outer sampler wants persisted across a small y perturbation), regroup the rows and
+recompute the per-cutpoint scales, and leave z as it was; the next sweep draws it from the current fits under the
 new y's intervals. setData (n may change): start z as a new sampler does, and KEEP the drawn
 cutpoints as setResponse does - a sampler refuses data whose categories differ from those it was
 created with, so there is no count to restart them for - so a caller swapping data every sweep does not hold the cutpoints at their
@@ -474,8 +495,8 @@ are never widened to pass.
   matches the exact 1-D posterior p(gamma_2 | y, eta) proportional to the
   Phi-difference product times the prior; and the marginal-MH acceptance ratio is
   checked against a direct evaluation.
-- K = 2 identity: ordinal with K = 2 and gamma_1 = 0 reproduces the probit
-  sampler BIT FOR BIT, locking the two section 4 invariants that make it true:
+- K = 2 identity: ordinal with K = 2 and gamma_1 = 0, on rows listed category by
+  category, reproduces the probit sampler BIT FOR BIT, locking the two section 4 invariants that make it true:
   the empty free-cutpoint set consumes no rng, boundary draws route through the
   one-sided rejection primitives (never the inverse-CDF primitive), and the NaN
   fallback is probit's sign * DBL_EPSILON. A strong equivalence anchor tying the
