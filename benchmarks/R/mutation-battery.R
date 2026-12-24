@@ -934,10 +934,10 @@ mutations <- c(
     r3(
       "m69",
       mh,
-      "if (!isActive(i)) continue;  // the target is the subsample's likelihood",
-      "// the target is the subsample's likelihood",
+      "    membership_.setMask(active);\n    groupRows();\n",
+      "    membership_.setMask(active);\n    computeScales();\n",
       c(kTests("test-ordinal.R", "test-active-rows-pins.R"), kCpp()),
-      "ordinal cutpoint MH: masked rows enter the acceptance likelihood"
+      "ordinal: masked rows stay in their categories' groups"
     ),
     r3(
       "m70",

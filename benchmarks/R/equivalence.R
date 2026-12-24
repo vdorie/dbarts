@@ -361,11 +361,10 @@ makeScenarios <- function() {
     mutate = list(activeRows = as.double(rbinom(600L, 1L, 0.75)))
   )
 
-  # the same mask on an ordinal sampler: two family-specific sums
-  # (computeScales, the cutpoint proposal; cutpointLogAcceptance, its
-  # target) ride the mask beside the shared latent-skip machinery the probit
-  # scenario above exercises, so this is the one guard on the cutpoint pass
-  # moving under a mask installed mid-chain.
+  # the same mask on an ordinal sampler: the rows are filed by category
+  # (OrdinalResponse::groupRows) and the cutpoints' proposal scales, their
+  # acceptance and the latents all read the groups, so this is the one guard
+  # on the cutpoint pass moving under a mask installed mid-chain.
   set.seed(5133L)
   x <- matrix(runif(500L * 10L), 500L)
   latentMask <- as.vector(scale(friedman(x))) + rnorm(500L)
