@@ -968,6 +968,39 @@ rbart_vi_fit <- function(chain.num, seed, samplerArgs, rbartArgs) {
   result
 }
 
+# One channel of the chains' results, each values x draws, as a fit stores it:
+# draws x values with the chains in turn where 'combineChains' merges them, else
+# chains x draws x values, named by the first chain's values. Each chain is
+# turned straight into its place, so at most one chain is held beside the
+# results and the fit's array.
+stackChains <- function(chainResults, name, combineChains) {
+  first <- chainResults[[1L]][[name]]
+  n.chains <- length(chainResults)
+  n.values <- nrow(first)
+  n.samples <- ncol(first)
+  stacked <- vector(typeof(first), length(first) * n.chains)
+  valueNames <- rownames(first)
+  if (combineChains) {
+    dim(stacked) <- c(n.samples * n.chains, n.values)
+    for (chain in seq_len(n.chains)) {
+      rows <- seq.int((chain - 1L) * n.samples + 1L, chain * n.samples)
+      stacked[rows, ] <- t(chainResults[[chain]][[name]])
+    }
+    if (!is.null(valueNames)) {
+      dimnames(stacked) <- list(NULL, valueNames)
+    }
+  } else {
+    dim(stacked) <- c(n.chains, n.samples, n.values)
+    for (chain in seq_len(n.chains)) {
+      stacked[chain, , ] <- t(chainResults[[chain]][[name]])
+    }
+    if (!is.null(valueNames)) {
+      dimnames(stacked) <- list(NULL, NULL, valueNames)
+    }
+  }
+  stacked
+}
+
 packageRbartResults <- function(
   control,
   data,
@@ -1043,16 +1076,7 @@ packageRbartResults <- function(
         combineChains
       )
     } else {
-      ranef <- array(
-        sapply(chainResults, function(x) x$ranef),
-        c(dim(chainResults[[1L]]$ranef), n.chains),
-        list(rownames(chainResults[[1L]]$ranef), NULL, NULL)
-      )
-      result$ranef <- convertSamplesFromDbartsToBart(
-        ranef,
-        n.chains,
-        combineChains
-      )
+      result$ranef <- stackChains(chainResults, "ranef", combineChains)
     }
     result$first.tau <- convertSamplesFromDbartsToBart(
       sapply(chainResults, function(x) x$firstTau),
@@ -1079,24 +1103,18 @@ packageRbartResults <- function(
     if (NROW(chainResults[[1L]]$yhat.train) <= 0L) {
       result$yhat.train <- NULL
     } else {
-      result$yhat.train <- convertSamplesFromDbartsToBart(
-        array(
-          sapply(chainResults, function(x) x$yhat.train),
-          c(dim(chainResults[[1L]]$yhat.train), n.chains)
-        ),
-        n.chains,
+      result$yhat.train <- stackChains(
+        chainResults,
+        "yhat.train",
         combineChains
       )
     }
     if (NROW(chainResults[[1L]]$yhat.test) <= 0L) {
       result$yhat.test <- NULL
     } else {
-      result$yhat.test <- convertSamplesFromDbartsToBart(
-        array(
-          sapply(chainResults, function(x) x$yhat.test),
-          c(dim(chainResults[[1L]]$yhat.test), n.chains)
-        ),
-        n.chains,
+      result$yhat.test <- stackChains(
+        chainResults,
+        "yhat.test",
         combineChains
       )
     }
@@ -1111,14 +1129,7 @@ packageRbartResults <- function(
         dimnames(chainResults[[1L]]$callback)[[1L]]
       )
     }
-    result$varcount <- convertSamplesFromDbartsToBart(
-      array(
-        sapply(chainResults, function(x) x$varcount),
-        c(dim(chainResults[[1L]]$varcount), n.chains)
-      ),
-      n.chains,
-      combineChains
-    )
+    result$varcount <- stackChains(chainResults, "varcount", combineChains)
     if (!is.null(chainResults[[1L]]$firstK)) {
       result$first.k <- convertSamplesFromDbartsToBart(
         sapply(chainResults, function(x) x$firstK),
@@ -1186,20 +1197,12 @@ packageRbartResults <- function(
     }
   }
 
-  result$ranef.mean <- apply(result$ranef, length(dim(result$ranef)), mean)
+  result$ranef.mean <- channelMeans(result$ranef)
   if (control@keepTrainingFits) {
-    result$yhat.train.mean <- apply(
-      result$yhat.train,
-      length(dim(result$yhat.train)),
-      mean
-    )
+    result$yhat.train.mean <- channelMeans(result$yhat.train)
   }
   if (!is.null(result$yhat.test)) {
-    result$yhat.test.mean <- apply(
-      result$yhat.test,
-      length(dim(result$yhat.test)),
-      mean
-    )
+    result$yhat.test.mean <- channelMeans(result$yhat.test)
   }
 
   if (keepSampler) {
