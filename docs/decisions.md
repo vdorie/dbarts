@@ -5725,6 +5725,45 @@ Builds slice S1b of docs/plans/engine-abstractions.md (dbarts pull request 167, 
 3. [Builder] The pin test is its own file, inst/tinytest/test-forest-cut-counts.R (pre-cut identity, kept-tree predict, setCutPoints, state and copy, for forests with bases and forests sharing one prior); the refusal pins in test-bcf-creation.R and tests/cpp/test_bridge_core.cpp now expect acceptance. The alternative was to add the cases to test-bcf-creation.R.
 Record: src/sampler_build.cpp, R/spec.R; inst/tinytest/test-forest-cut-counts.R, test-bcf-creation.R; tests/cpp/test_bridge_core.cpp; docs/design/feature-matrix.md. Marked: no calls (dec-B893), 2026-12-23. See also: [dec-A475]. [dec-A671]
 
+**What an update that runs out of memory leaves: the calls made building it**
+Builds board items alloc-seeds (dbarts pull request 160) and alloc-update-first-missing (pull request 173, 2ccf1519b). No draw moves. Calls 1 to 3, 12 and 13 are from the first.
+1. The room for a variance tree's move is made before the move, as for a mean tree (`reserveTreeForMove`), so an
+   accepted move cannot be followed by a throw. Alternative: a settle that works out the merged leaf's factor.
+2. A variance tree's mask pool is compacted after its leaf draws, not between the move and them. Alternative: before the
+   move, where a proposal's words are not yet garbage.
+3. The harness sweeps a variance forest from several seeds, and its premises are checked rather than trusted.
+   Alternative: one seed, which had missed the fault.
+4. An update that promises the sampler whole makes every allocation before its first write. Alternative, the reviewer's:
+   settle in a catch. That cannot give the scan order's draws back, and resets variance trees and monotone leaves.
+5. A refusal and a throw of an unforced setPredictor take the one way back, which allocates nothing. With new grids it
+   leaves the rows of a leaf in another order, so later sums differ in the last digit, as after a refusal today.
+   Alternative: a copy of every tree's row order on every call.
+6. A restored state's kept draws are built aside for every chain and swapped in after the last, so a restore that fails
+   keeps the old ones. For its length the call holds both. Alternative: write in place, and refuse a copy after a failure.
+7. When a state's draws go into a store of another size, the slots past them are empty rather than what was there.
+   Alternative: carry the old slots across; nothing reads them.
+8. The setters every chain takes in turn make every chain's room first. Alternative: tell the caller to make the call
+   again, which completes it but leaves the chains apart until then.
+9. The one basis write is `setForestBasis`; `installForestBasis`, a second name for it, and `rebuildAmplitudeLayout`
+   are gone (`setAmplitudeWidth` resizes the one block). Alternative: keep them and stage the layout.
+10. A forced setPredictor puts the test rows on the new grids before any chain is refreshed. Alternative: drop the test
+    rows on a failure, as a failed data replacement does.
+11. Left as they are, and listed in engine-robustness.md: a data replacement with another row count; an AFT model's new
+    censoring or rescaling offset between two chains; a rederive's saved draws; and, after a forced update that failed
+    on a column's first missing value, kept draws' rules with no drawn side. Alternative: mend the last by drawing the
+    kept draws' sides in the catch, about 15 lines in two paths.
+12. (alloc-seeds) The suite's monotone arms use births and deaths only, the moves R and the C interface allow such a
+    sampler. Alternative: every move, which no sampler a user can make would run.
+13. The suite's arms that need a certain start (a refused first draw, a repairing install, a split above two leaves) take the
+    first of up to 100 seeds that has it, and fail if none does. Alternative: more trees, which costs time and still leans
+    on one seed.
+14. The suite is left at about 15.6 s, of which 14.5 s is main's. Alternative: the DART arm at 25 trees rather than 100,
+    which no longer caught its planted fault for two leaf models.
+15. The room for a tree's leaf list (`reserveForRebuild`, and the variance trees' `bottomScratch`) stays: a sampler not yet swept
+    needs it, or a failed update ends the process. The whole-update arms run from a new sampler and from prior trees to
+    hold it. Alternative: drop the room, as the first review suggested and later withdrew.
+Record: src/bartcore (sampler.hpp, chain.hpp, tree.hpp, combiner.hpp); tests/cpp/test_alloc.cpp; docs/plans/review-2026-11-06/engine-robustness.md; what is left is on board allocation-failure-residuals. Marked: agent's calls, not yet read by the maintainer. [dec-A669]
+
 **The test-row leaf map: the calls made building it**
 Builds slice S4b of docs/plans/engine-abstractions.md (dbarts pull request 168, b5f4ff312). No draw moves.
 1. A predictor update that leaves the grid alone marks the trees it routed again, not every tree (C24 says every tree). A tree that
