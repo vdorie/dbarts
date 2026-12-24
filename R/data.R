@@ -3992,6 +3992,95 @@ addRowIndex <- function(
   }
 }
 
+## Whether an 'na.action' is one of R's or this package's, which drop rows and
+## change no value.
+onlyDropsRows <- function(na.action) {
+  known <- list(
+    na.keepPredictors,
+    stats::na.omit,
+    stats::na.exclude,
+    stats::na.pass,
+    stats::na.fail
+  )
+  is.null(na.action) || any(vapply(known, identical, NA, na.action))
+}
+
+## The 'na.action' for a model frame that carries addRowIndex's column. A
+## caller's own function is given the frame as lm gives it one, without that
+## column, which it could fill, or read as a variable. A frame that comes back
+## under the row names it left with has its rows in place. Otherwise only the
+## column tells which rows the function kept, in what order, so it is called
+## again with it, on the same random number stream, for that alone.
+## 'rowCount$changed' receives whether the function changed a value.
+##
+## model.frame() puts the attributes a column had on what the function returns
+## for it, so that one made a factor, or a factor with other levels, would be
+## read wrongly. Such a column goes to 'rowCount$columns', for frameColumnsPut,
+## and a blank one takes its place.
+besideRowIndex <- function(na.action, rowCount) {
+  if (is.character(na.action)) {
+    na.action <- get(na.action, globalenv(), mode = "function")
+  }
+  if (onlyDropsRows(na.action)) {
+    return(na.action)
+  }
+  function(object, ...) {
+    index <- "(dbartsRowIndex)"
+    rows <- object[[index]]
+    bare <- object
+    bare[[index]] <- NULL
+    # as text, so that names the function set again are told from these
+    attr(bare, "row.names") <- row.names(object)
+    restoreSeed <- protectRandomSeed()
+    kept <- na.action(bare, ...)
+    if (is.null(rows) || !is.data.frame(kept)) {
+      return(kept)
+    }
+    if (!identical(attr(kept, "row.names"), attr(bare, "row.names"))) {
+      seed <- readGlobalSeed()
+      restoreSeed()
+      found <- tryCatch(
+        na.action(object, ...)[[index]],
+        error = function(e) NULL
+      )
+      writeGlobalSeed(seed)
+      at <- match(found, rows)
+      if (length(at) == nrow(kept) && !anyNA(at)) {
+        rows <- rows[at]
+        bare <- bare[at, , drop = FALSE]
+      } else if (nrow(kept) != length(rows)) {
+        stop("cannot tell which rows 'na.action' kept", call. = FALSE)
+      }
+    }
+    rowCount$changed <- !all(mapply(identical, as.list(bare), as.list(kept)))
+    kind <- function(column) {
+      if (is.factor(column)) attributes(column)[c("class", "levels")]
+    }
+    recast <- !mapply(
+      function(was, is) identical(kind(was), kind(is)),
+      as.list(bare),
+      as.list(kept)
+    )
+    rowCount$columns <- as.list(kept)[recast]
+    for (j in which(recast)) {
+      kept[[j]] <- logical(length(rows))
+    }
+    kept[[index]] <- rows
+    kept
+  }
+}
+
+## A model frame with 'columns', a named list, in the place of its own of those
+## names, and their classes in its terms.
+frameColumnsPut <- function(modelFrame, columns) {
+  for (name in names(columns)) {
+    modelFrame[[name]] <- columns[[name]]
+    attr(attr(modelFrame, "terms"), "dataClasses")[[name]] <-
+      stats::.MFclass(columns[[name]])
+  }
+  modelFrame
+}
+
 ## Takes addRowIndex's column back off a model frame and its terms. Returns
 ## the frame and the rows, NULL where the frame had no such column.
 dropRowIndex <- function(modelFrame) {
@@ -4331,12 +4420,6 @@ dbartsData <- function(
       match(modelFrameArgs, names(modelFrameCall), nomatch = 0L)
     )]
     modelFrameCall$drop.unused.levels <- FALSE
-    # the one site the caller's own na.action governs; every other model
-    # frame this function builds is a re-read of columns these rows already
-    # settled, so those keep na.pass and align to whatever this frame kept
-    # a NULL is the caller's: no action, as model.frame reads it, and `$<-`
-    # would remove it and leave the option's default to run
-    modelFrameCall["na.action"] <- list(na.action)
     modelFrameCall[[1L]] <- quote(stats::model.frame)
     ## this allows subset to be applied to offset, even if offset was a language construct (e.g. off + 0.1)
     if (identical(offsetGivenAsScalar, FALSE)) {
@@ -4493,9 +4576,19 @@ dbartsData <- function(
         if ("." %in% formulaVars) NULL else formulaVars
       )
     }
+    # the one site the caller's own na.action governs; every other model
+    # frame this function builds is a re-read of columns these rows already
+    # settled, so those keep na.pass and align to whatever this frame kept
+    # a NULL is the caller's: no action, as model.frame reads it, and `$<-`
+    # would remove it and leave the option's default to run
+    modelFrameCall["na.action"] <- list(besideRowIndex(na.action, rowCount))
     seedBefore <- readGlobalSeed()
     modelFrame <- eval(modelFrameCall, parent.frame())
-    drawsAtBuild <- drawsAtBuild || !identical(readGlobalSeed(), seedBefore)
+    modelFrame <- frameColumnsPut(modelFrame, rowCount$columns)
+    # nor is a frame kept whose values the na.action changed
+    drawsAtBuild <- drawsAtBuild ||
+      isTRUE(rowCount$changed) ||
+      !identical(readGlobalSeed(), seedBefore)
     # the test frame is built from this call again, against rows these vectors
     # do not cover
     modelFrameCall$dbartsSparseMissing <- NULL

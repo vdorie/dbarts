@@ -1883,7 +1883,8 @@ bart <- function(
         matchedCall,
         callingEnv,
         formula,
-        data
+        data,
+        na.action
       )
       y <- extracted$y
       # the model frame has read 'subset', so the rows are already cut
@@ -2333,12 +2334,14 @@ withFamilySpec <- function(familySpec, family, result) {
 # validateXTest code a data.frame newdata.
 # 'subset' is read by the model frame, as on every formula fit; 'rows' are
 # the positions it keeps among the 'rows.total' handed over, both NULL without
-# one.
+# one. The rows an 'na.action' drops are dropped when the sampler is built; the
+# values a caller's own function fills in are taken here.
 extractMultinomialFormulaData <- function(
   matchedCall,
   callingEnv,
   formula,
-  data
+  data,
+  na.action = NULL
 ) {
   if (!is.data.frame(data) && !is.list(data) && !is.environment(data)) {
     stop(
@@ -2390,6 +2393,12 @@ extractMultinomialFormulaData <- function(
   dropped <- dropRowIndex(modelFrame)
   modelFrame <- dropped$frame
   rows <- dropped$rows
+  if (!onlyDropsRows(na.action)) {
+    filled <- match.fun(na.action)(modelFrame)
+    if (identical(dimnames(filled), dimnames(modelFrame))) {
+      modelFrame <- frameColumnsPut(modelFrame, as.list(filled))
+    }
+  }
 
   y <- model.response(modelFrame)
   if (is.null(y)) {

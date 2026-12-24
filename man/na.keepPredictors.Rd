@@ -46,6 +46,11 @@ na.keepPredictors(object, \dots)
   no model frame, the \code{na.action} is applied to a frame standing for
   the (response, predictors) pair, so every one of these functions means on
   that interface what it means on the formula one.
+
+  A function of your own may fill in missing values. With a formula the fit
+  uses the values it returns, as \code{\link{lm}} does. On the matrix
+  interface only the rows it keeps are used: a missing predictor stays
+  missing, and a missing response is an error.
 }
 \section{At Prediction}{
   Every \code{predict} method on a fit (\code{\link{predict.bart}} and

@@ -487,3 +487,165 @@ expect_identical(
 )
 expect_false(identical(xbartAt(df, na.action = na.omit), xbartAt(df)))
 expect_error(xbartAt(df, na.action = na.fail), "missing values")
+
+# ---- a function of the caller's ----
+# lm fits the values an na.action returns, and so does every formula fit here;
+# the function meets the variables of the model and no column of bart's own
+seenBy <- NULL
+fillEvery <- function(object, ...) {
+  seenBy <<- names(object)
+  object[] <- lapply(object, function(column) {
+    column[is.na(column)] <- mean(column, na.rm = TRUE)
+    column * 1
+  })
+  object
+}
+filled <- data.frame(lapply(df, function(column) {
+  ifelse(is.na(column), mean(column, na.rm = TRUE), column)
+}))
+sameDraws <- function(a, b) expect_identical(a$yhat.train, b$yhat.train)
+sameDraws(
+  fitFormula(na.action = fillEvery, seed = 5L),
+  do.call(
+    dbarts::bart,
+    c(list(y ~ x1 + x2, filled), quick, list(seed = 5L))
+  )
+)
+expect_identical(seenBy, c("y", "x1", "x2"))
+expect_identical(xbartAt(df, na.action = fillEvery), xbartAt(filled))
+expect_equal(
+  model.frame(dbarts::dbarts(y ~ x1 + x2, df, na.action = fillEvery)$data)$y,
+  filled$y
+)
+# a data object fits them too, and so do its later fits
+object <- dbarts::dbartsData(y ~ x1 + x2, df, na.action = fillEvery)
+expect_null(object@rows)
+sameDraws(
+  do.call(dbarts::bart, c(list(object), quick, list(seed = 5L))),
+  do.call(
+    dbarts::bart,
+    c(list(dbarts::dbartsData(y ~ x1 + x2, filled)), quick, list(seed = 5L))
+  )
+)
+dfKinds <- transform(df, kind = factor(rep(c("a", "b", "c"), n / 3)))
+fillNumbers <- function(object, ...) {
+  number <- vapply(object, is.numeric, NA)
+  object[number] <- fillEvery(object[number])
+  object
+}
+fitKinds <- function(data, ...) {
+  do.call(
+    dbarts::bart,
+    c(list(kind ~ x1 + x2, data), quick, list(seed = 5L, ...))
+  )
+}
+sameDraws(
+  fitKinds(dfKinds, na.action = fillNumbers),
+  fitKinds(transform(dfKinds, x1 = filled$x1))
+)
+
+# the rows a function keeps, in the order it gives them, are the data object's,
+# whatever names it leaves them
+completeRows <- which(complete.cases(df))
+rowsOf <- function(na.action, ...) {
+  dbarts::dbartsData(y ~ x1 + x2, df, na.action = na.action, ...)@rows
+}
+expect_identical(
+  rowsOf(function(object, ...) object[complete.cases(object), ]),
+  completeRows
+)
+renamed <- function(object) {
+  rownames(object) <- NULL
+  object
+}
+expect_identical(
+  rowsOf(function(object, ...) renamed(object[complete.cases(object), ])),
+  completeRows
+)
+expect_identical(
+  rowsOf(function(object, ...) {
+    renamed(na.omit(object)[length(completeRows):1, ])
+  }),
+  rev(completeRows)
+)
+expect_identical(
+  rowsOf(function(object, ...) rbind(na.omit(object), na.omit(object))),
+  rep(completeRows, 2L)
+)
+expect_identical(
+  rowsOf(
+    function(object, ...) object[complete.cases(object), ],
+    subset = 100:11
+  ),
+  (100:11)[100:11 %in% completeRows]
+)
+# one that draws its values draws once
+drawing <- function(object, ...) {
+  object <- object[!is.na(object$y), ]
+  holes <- is.na(object$x1)
+  object$x1[holes] <- runif(sum(holes))
+  object
+}
+set.seed(8L)
+drawn <- model.frame(dbarts::dbartsData(y ~ x1 + x2, df, na.action = drawing))
+after <- runif(1L)
+set.seed(8L)
+expect_equal(drawn$x1[is.na(df$x1[!is.na(df$y)])], runif(2L))
+expect_identical(after, runif(1L))
+
+# a column returned as another class is fitted as that class, where lm reads a
+# numeric column returned as a factor by its codes
+halves <- function(object, ...) {
+  object$x1 <- factor(
+    ifelse(is.na(object$x1), "none", ifelse(object$x1 > 0.5, "high", "low"))
+  )
+  object[!is.na(object$y), ]
+}
+inHalves <- halves(df[c("y", "x1", "x2")])
+asHalves <- fitFormula(na.action = halves, seed = 5L, keepTrees = TRUE)
+byHand <- do.call(
+  dbarts::bart,
+  c(list(y ~ x1 + x2, inHalves), quick, list(seed = 5L, keepTrees = TRUE))
+)
+sameDraws(asHalves, byHand)
+expect_identical(
+  unname(predict(asHalves, inHalves[1:9, ])),
+  unname(predict(byHand, inHalves[1:9, ]))
+)
+halvesKinds <- transform(dfKinds, x1 = halves(transform(df, y = 0))$x1)
+sameDraws(
+  fitKinds(dfKinds, na.action = function(object, ...) {
+    object$x1 <- halvesKinds$x1
+    object
+  }),
+  fitKinds(halvesKinds)
+)
+# a factor's levels are the ones returned, and it may come back as text
+dfLevels <- transform(
+  df,
+  y = filled$y,
+  x1 = factor(dfKinds$kind, c("d", "c", "b", "a"))
+)
+for (to in list(droplevels, as.character)) {
+  sameDraws(
+    do.call(
+      dbarts::bart,
+      c(
+        list(y ~ x1 + x2, dfLevels),
+        quick,
+        list(seed = 5L, na.action = function(object, ...) {
+          object$x1 <- to(object$x1)
+          object
+        })
+      )
+    ),
+    do.call(
+      dbarts::bart,
+      c(
+        list(y ~ x1 + x2, transform(dfLevels, x1 = to(x1))),
+        quick,
+        list(seed = 5L)
+      )
+    )
+  )
+}
