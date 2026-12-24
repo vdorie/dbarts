@@ -1,11 +1,10 @@
 # engine-abstractions: each question a row loop asks, answered once
 
 Status: PLANNED (dec-B987, with dec-B984 to dec-B986, dec-B988 to dec-B990 and dec-B994). Built in the slices below,
-each with its own board item. S0, S1b, S2, S3, S4, S4b, S9, S11a, S12 and L1 are on main; the calls this plan makes are
-dec-A630, those made building S4 dec-A663, S1b dec-A671, S4b dec-A670
-and S3 with S9 dec-A672. Amended 2026-12-22 on
-main b9b4c0b54: the latent draws' slices are ruled in (dec-B1004, dec-B1009), and [Order](#order) holds one order for
-this plan's landings, sampler-core-and-family-records (dec-B1006) and host-neutral-engine.
+each with its own board item. S0, S1b, S2, S3, S4, S4b, S6, S9, S11a, S12 and L1 are on main; the calls this plan makes
+are dec-A630, those made building S4 dec-A663, S1b dec-A671, S4b dec-A670, S3 with S9 dec-A672 and S6 dec-A680. Amended
+2026-12-22 on main b9b4c0b54: the latent draws' slices are ruled in (dec-B1004, dec-B1009), and [Order](#order) holds one
+order for this plan's landings, sampler-core-and-family-records (dec-B1006) and host-neutral-engine.
 
 agent: one opus implementer a slice; one opus reviewer a landing who runs the mutants; a sonnet reviewer for the
 R-surface and gate-only slices (S1b, S11).
@@ -393,7 +392,7 @@ code asks for.
 | (I) | L2 to L6, on a side branch | engine, shifting | with I | L1; S12 (L3, L6); S9 (L4); L2's proof refereed | 40-50 |
 | R | total-fits-rounding-fault | engine | none in ordinary fits | nothing; before I | 2-4 |
 | H1 | S1b per-column n.cuts | R surface | none | on main | |
-| H2 | S6 store build and leaf chooser | engine | none | G1; K2 (by choice) | 6-16 |
+| H2 | S6 store build and leaf chooser | engine | none | on main | |
 | E2 | S4b test-row leaf map, the off-sweep sites, `CovariateLeafModel` (C35) | engine, with help text | none | on main | |
 | E3 | S13 one way to run threads (dec-B765), then the thread cutoffs | engine | none | S4; S4b for the cutoffs | 12-14 |
 | F | S5 several forests' test rows | engine, R surface | none | S4b; G1 (sampler_build.cpp) | 4-10 |
@@ -977,7 +976,7 @@ Sampler(...several forests...) : data_(build(denseCreation-   std::unique_ptr<Sa
 createSamplerOverStore: if (monotone) ... else double only      [&]<class L, class Held>() { return make<L, Held>(...); }); }
 ```
 
-- **As built** (the builder's calls are dec-A680).
+- **As built.** On main (pull request 176); the builder's calls are dec-A680.
   - [`buildStore`](../../src/bartcore/sampler.hpp) builds every store and
     [`initializeChains`](../../src/bartcore/sampler.hpp) ends every constructor: it makes the chains, installs the mask
     and sets up kept trees. [`compositionIsRefused`](../../src/bartcore/factory.hpp) is the one list of refusals and
@@ -992,6 +991,12 @@ createSamplerOverStore: if (monotone) ... else double only      [&]<class L, cla
     held sparse without the caller asking, stopped a fit of several forests or multinomial; and a multinomial formula
     refused a data frame's sparse columns
     ([`liftSparseFormulaColumns`](../../R/mixedMatrix.R) serves it and `dbartsData`).
+  - A caller's `na.action` that fills in a sparse column of a formula stops, in every family
+    ([`refuseChangedSparseMissing`](../../R/mixedMatrix.R)): the function sees one stand-in column for all the sparse
+    ones, so the fill would be lost.
+  - `$getTrees()` of saved trees counts the training rows where the predictors are sparse.
+  - Tests pin the engine's refusals of single precision under a probit response and with Student-t errors, and of a
+    kind of response that several forests do not take, and that a sampler made under a mask of all ones holds none.
   - What still refuses: test rows with several forests (S5), `$setData` over sparse predictors, a hurdle fit, a list or
     an environment holding a sparse column under a formula, and a monotone constraint over a store.
 - **Tier:** engine. **Draws:** none. **RNG class:** neutral.
