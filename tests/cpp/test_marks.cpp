@@ -1221,6 +1221,7 @@ const std::map<std::string, std::pair<Entry, const char*>>& entryTable() {
     {"dbarts_bartcore_printTrees", {E::reads, ""}},
     {"dbarts_bartcore_getSumsOfSquaredResiduals", {E::reads, ""}},
     {"dbarts_makeModelMatrixFromDataFrame", {E::reads, ""}},
+    {"dbarts_linearModelResiduals", {E::reads, "a regression on no sampler"}},
     {"dbarts_guessNumCores", {E::reads, ""}},
     {"dbarts_physicalMemory", {E::reads, ""}},
     {"dbarts_bartcore_lastPredictPartition", {E::reads, ""}},
