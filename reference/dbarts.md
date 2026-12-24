@@ -672,7 +672,9 @@ dbarts(
   alike, so a missing response is an error. A row whose `weights` or
   `offset` is missing is dropped by `na.omit` and `na.exclude` as one
   with a missing predictor is, on the matrix interface as on the formula
-  one; every other action leaves it to the refusal of that argument. See
+  one; the package's and R's other actions leave it to the refusal of
+  that argument, and a function of your own may fill it in or drop its
+  row. See
   [`na.keepPredictors`](https://vdorie.github.io/dbarts/reference/na.keepPredictors.md).
 
 - ...:

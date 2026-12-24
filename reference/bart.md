@@ -553,8 +553,9 @@ nobs(object, ...)
   `lm`, on the formula and matrix interfaces alike. A row whose
   `weights` or `offset` is missing is dropped by `na.omit` and
   `na.exclude` on the matrix interface as on the formula one,
-  `na.exclude` padding it back; every other action leaves it to the
-  refusal of that argument. See
+  `na.exclude` padding it back; the package's and R's other actions
+  leave it to the refusal of that argument, and a function of your own
+  may fill it in or drop its row. See
   [`na.keepPredictors`](https://vdorie.github.io/dbarts/reference/na.keepPredictors.md).
 
   For `predict`, what to do with the rows of `newdata` that have missing
@@ -2760,7 +2761,7 @@ fit.logit <- bart(y.bin ~ x.bin, family = "logistic",
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001205
+#> total seconds in loop: 0.001084
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 3 3 2 2 2 2 2 2 2 3 3 1 1 2 3 3 
@@ -2797,7 +2798,7 @@ fit.shallow <- bart(y.bin ~ x.bin, power = 3, base = 0.5,
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000724
+#> total seconds in loop: 0.000624
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 3 2 1 2 1 1 2 2 1 1 1 2 2 2 2 
@@ -2832,7 +2833,7 @@ fit.dart <- bart(y.bin ~ x.bin, split.probs = dart(),
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001109
+#> total seconds in loop: 0.000969
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 3 3 2 4 2 2 3 2 2 2 2 3 3 2 
@@ -2886,7 +2887,7 @@ fit.bcf <- bart(y ~ forest(x1 + x2) + forest(x1 + x2, basis = factor(z)),
 #>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)
 #>   trees: 10, 50; 60 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.001425
+#> total seconds in loop: 0.001190
 #> 
 #> Tree sizes, last iteration:
 #> [1] 1 2 2 2 2 2 2 3 3 2 

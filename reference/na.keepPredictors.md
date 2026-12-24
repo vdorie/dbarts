@@ -54,18 +54,20 @@ missing value, and [`na.pass`](https://rdrr.io/r/stats/na.fail.html)
 keeps every row - after which a missing response is an error, since
 there is nothing to fit it against.
 
-On the matrix (`x.train`, `y.train`) interface, where there is no model
-frame, the `na.action` is applied to a frame standing for the (response,
-predictors) pair, so every one of these functions means on that
-interface what it means on the formula one.
+On the matrix (`x.train`, `y.train`) interface these functions mean what
+they mean with a formula.
 
-A function of your own may fill in missing values. With a formula the
-fit uses the values it returns, as
-[`lm`](https://rdrr.io/r/stats/lm.html) does, but for a sparse column,
-whose values it cannot change: that is an error. On the matrix interface
-it is shown only which rows are missing a value. There it can only drop
-rows, and one that changes a value is an error: write the model as a
-formula, `bart(y ~ x, ...)`, or fill in the values before the call.
+A function of your own may drop rows and fill in missing values, and the
+fit uses what it returns, as [`lm`](https://rdrr.io/r/stats/lm.html)
+does. It should keep the row names, and may be called twice, the second
+time with a column of row numbers added; it cannot repeat a row. With a
+formula it is given the model frame. On the matrix interface it is given
+a data frame of the response, `y`, each predictor in a column under its
+own name, and `(weights)` and `(offset)` where there are any; the rows
+stay in the order of the data. A sparse predictor is shown as the row
+numbers, missing where it is, and a sparse matrix as one such column
+`x`. Its values cannot be changed, nor those of a sparse column of a
+formula.
 
 ## At Prediction
 

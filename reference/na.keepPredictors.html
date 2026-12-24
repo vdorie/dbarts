@@ -86,17 +86,18 @@
   <code><a href="https://rdrr.io/r/stats/na.fail.html" class="external-link">na.fail</a></code> refuses any missing value, and
   <code><a href="https://rdrr.io/r/stats/na.fail.html" class="external-link">na.pass</a></code> keeps every row - after which a missing response is
   an error, since there is nothing to fit it against.</p>
-<p>On the matrix (<code>x.train</code>, <code>y.train</code>) interface, where there is
-  no model frame, the <code>na.action</code> is applied to a frame standing for
-  the (response, predictors) pair, so every one of these functions means on
-  that interface what it means on the formula one.</p>
-<p>A function of your own may fill in missing values. With a formula the fit
-  uses the values it returns, as <code><a href="https://rdrr.io/r/stats/lm.html" class="external-link">lm</a></code> does, but for a sparse
-  column, whose values it cannot change: that is an error. On the matrix
-  interface it is shown only which rows are missing a value. There it can
-  only drop rows, and one that changes a value is an error: write the model
-  as a formula, <code>bart(y ~ x, ...)</code>, or fill in the values before the
-  call.</p>
+<p>On the matrix (<code>x.train</code>, <code>y.train</code>) interface these functions
+  mean what they mean with a formula.</p>
+<p>A function of your own may drop rows and fill in missing values, and the
+  fit uses what it returns, as <code><a href="https://rdrr.io/r/stats/lm.html" class="external-link">lm</a></code> does. It should keep the row
+  names, and may be called twice, the second time with a column of row
+  numbers added; it cannot repeat a row. With a formula it is given the model
+  frame. On the matrix interface it is given a data frame of the response,
+  <code>y</code>, each predictor in a column under its own name, and
+  <code>(weights)</code> and <code>(offset)</code> where there are any; the rows stay in
+  the order of the data. A sparse predictor is shown as the row numbers, missing
+  where it is, and a sparse matrix as one such column <code>x</code>. Its values cannot be changed, nor
+  those of a sparse column of a formula.</p>
     </div>
     <div class="section level2">
     <h2 id="at-prediction">At Prediction<a class="anchor" aria-label="anchor" href="#at-prediction"></a></h2>
