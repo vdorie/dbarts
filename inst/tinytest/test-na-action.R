@@ -1094,15 +1094,19 @@ countsOf <- cbind(p = rep_len(1:4, 40L), q = rep_len(3:1, 40L), r = 2L)
 timesOf <- cbind(rep_len(1:5, 40L), rep_len(c(1, 1, 0), 40L))
 shift <- cbind(sin(1:40), cos(1:40), 0)
 colnames(shift) <- c("p", "q", "r")
-cutRows <- function(v) if (is.matrix(v)) v[-gone, ] else v[-gone]
+cutRows <- function(v) if (length(dim(v)) == 2L) v[-gone, ] else v[-gone]
 xTwo <- replace(xWhole, c(gone, 51L), NA)
 xOne <- replace(xWhole, 51L, 0.5)
 fillB <- function(object, ...) {
   object$b[is.na(object$b)] <- 0.5
-  complete(object)
+  object[!is.na(object$a), ]
 }
 for (case in list(
   list(timesOf, family = "aft"),
+  list(
+    data.frame(time = timesOf[, 1L], status = timesOf[, 2L] > 0),
+    family = "aft"
+  ),
   list(timesOf, family = "hazard"),
   list(countsOf, family = "multinomial"),
   list(countsOf, family = "multinomial", offset = shift),

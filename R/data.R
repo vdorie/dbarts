@@ -4260,7 +4260,7 @@ callNaAction <- function(na.action, given, ...) {
     ours <- match(attr(again, "row.names"), labels)
     index <- again[["dbartsRowIndex"]]
     numbered <- match(index, numbers[[1L]])
-    complete <- which(stats::complete.cases(given))
+    complete <- match(row.names(stats::na.omit(given)), row.names(given))
     # a function that finds rows by their names finds others, or none, where the
     # names are ours; "1" to "k" can be names it set again
     byName <- identical(ours, named) ||
