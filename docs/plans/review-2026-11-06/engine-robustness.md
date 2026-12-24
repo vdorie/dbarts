@@ -106,7 +106,9 @@ promise the sampler whole were not. A throw in a per-row update, a joint one or 
 could leave the store's cells moved under trees that were not, the rows of a first missing value on no
 side, and the scan order's draws spent. Each now makes every allocation before its first write, so a
 throw leaves the sampler, its generators included, bit for bit as it was, where a settle in the catch
-could not have given the draws back and would have reset variance trees and monotone leaves. The same
+could not have given the draws back and would have reset variance trees and monotone leaves. (Where the
+grids were derived again, a leaf's rows come back in another order, as after a refusal, so later sums
+agree to rounding.) The same
 rule was then applied where the sweep showed the same fault: the state restore's kept draws, built aside
 and swapped in after the last chain; the setters that write each chain in turn (weights, mask, counts,
 trials, bases, forest weights, category offsets, a count response), which could leave chains apart, or a
