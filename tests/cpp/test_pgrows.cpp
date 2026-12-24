@@ -133,19 +133,43 @@ void testRuleCases() {
     "pgrows: past b |psi| 2^222 the mean draw, no number drawn"
   );
 
-  // the tries are read off the same draw made on a twin stream, at a seed whose
-  // draw takes more than one
-  poll = TallyPoll();
-  ext_rng_setSeed(rng, 12u);
-  ext_rng_setSeed(hand, 12u);
+  // the tries are read off the same draw made on a twin stream: from the first
+  // seed whose draw takes more than one, rng left at that seed's start
   pg::ExtRngWordSource handWords{hand};
-  const pg::FreshDraw rejected =
-    pg::drawRejection(80.0, 4.5, omega, hand, handWords, 0.0);
+  auto drawOfManyTries = [&](std::uint32_t seed, auto draw) {
+    pg::FreshDraw drawnByHand;
+    do {
+      ext_rng_setSeed(rng, seed);
+      ext_rng_setSeed(hand, seed++);
+      drawnByHand = draw();
+    } while (drawnByHand.tries < 2);
+    return drawnByHand;
+  };
+  auto splitByHand = [&](double b) {
+    return [&, b] {
+      pg::FreshDraw split;
+      pg::drawSplit(
+        b,
+        0.5,
+        omega,
+        hand,
+        handWords,
+        [] { return false; },
+        0.0,
+        split
+      );
+      return split;
+    };
+  };
+  poll = TallyPoll();
+  const pg::FreshDraw rejected = drawOfManyTries(12u, [&] {
+    return pg::drawRejection(80.0, 4.5, omega, hand, handWords, 0.0);
+  });
   drawn = drawOne(rows, rng, poll, 80.0, 4.5, false, omega);
   check(
     drawn == RowDraw::drawn && sameBits(omega, rejected.omega) &&
-      rejected.tries > 1 && sameCounts(rows.counts(), countsOf(0, 1, 0, 0)) &&
-      poll.calls == 1 && poll.charged == 16 * rejected.tries,
+      sameCounts(rows.counts(), countsOf(0, 1, 0, 0)) && poll.calls == 1 &&
+      poll.charged == 16 * rejected.tries,
     "pgrows: a row of many units and few mean tries takes one rejection draw, "
     "charged once, 16 units a try"
   );
@@ -176,46 +200,22 @@ void testRuleCases() {
   );
 
   // the split's charge, exactly: a unit at a time, then the fraction's tries
-  // once, read off the same split drawn on a twin stream; the seeds are ones
-  // whose fraction takes more than one try
+  // once
   poll = TallyPoll();
-  ext_rng_setSeed(rng, 13u);
-  ext_rng_setSeed(hand, 13u);
-  pg::FreshDraw split;
-  pg::drawSplit(
-    2.5,
-    0.5,
-    omega,
-    hand,
-    handWords,
-    [] { return false; },
-    0.0,
-    split
-  );
+  pg::FreshDraw split = drawOfManyTries(13u, splitByHand(2.5));
   drawn = drawOne(rows, rng, poll, 2.5, 0.5, false, omega);
   check(
-    drawn == RowDraw::drawn && split.tries > 1 &&
+    drawn == RowDraw::drawn && sameBits(omega, split.omega) &&
       sameCounts(rows.counts(), countsOf(1, 1, 1, 0)) && poll.calls == 3 &&
       poll.charged == 2 + 16 * split.tries,
     "pgrows: a fractional row below the crossover takes the split, "
     "counted, charged its two units and then its fraction's tries"
   );
   poll = TallyPoll();
-  ext_rng_setSeed(rng, 14u);
-  ext_rng_setSeed(hand, 14u);
-  pg::drawSplit(
-    0.5,
-    0.5,
-    omega,
-    hand,
-    handWords,
-    [] { return false; },
-    0.0,
-    split
-  );
+  split = drawOfManyTries(14u, splitByHand(0.5));
   drawn = drawOne(rows, rng, poll, 0.5, 0.5, false, omega);
   check(
-    drawn == RowDraw::drawn && split.tries > 1 &&
+    drawn == RowDraw::drawn && sameBits(omega, split.omega) &&
       sameCounts(rows.counts(), countsOf(1, 1, 2, 0)) && poll.calls == 1 &&
       poll.charged == 16 * split.tries,
     "pgrows: a row below shape 1 draws only the fraction, charged its tries"
