@@ -606,6 +606,8 @@ for (i in seq_len(n.burn + n.keep)) {
   \subsection{Changing data between sweeps}{
     A setter only stores what you give it. It draws no latents, and neither does \code{setState}. The next sweep draws the latents using the new values.
 
+    A sampler given a state goes on from that state, latents included, even a new sampler. So if the offset or the weights change too, call \code{setState} first and then \code{setOffset} or \code{setWeights}. The latents are then drawn fresh.
+
     The rest of this section is about \code{logistic}, \code{binomial} and \code{nbinom} samplers.
 
     \strong{How the latents are drawn.} There are two ways to draw a row's latent. A fresh draw ignores the row's last latent. A step starts from it, and is faster when the row's shape is large. While nothing changes a sampler between sweeps, it uses the step on those rows.
