@@ -39,7 +39,7 @@
   Every chain runs its own random number generator, so results never depend on the thread count and sampling does not advance R's stream. Calling \code{\link{set.seed}} beforehand suffices; passing \code{seed} instead makes a fit reproducible without touching R's stream at all. See \code{\link{bart}}'s \sQuote{Reproducibility} section.
 }
 \section{Memory}{
-  Two arrays of 4 bytes per observation per tree per chain, and with a test set a third of 4 bytes per test row per tree per chain, dominate what the sampler itself holds, so its footprint is linear in the number of rows, the number of trees, and the number of chains, and everything else is a rounding error beside them. The predictor store costs 2 bytes per cell once, whatever the chain count, because every chain reads the same store. A test set costs its own store, 2 bytes per test cell, plus 4 bytes per test row per tree per chain, since each chain keeps each test row's leaf in each tree, and 8 bytes per test row per chain.
+  The sampler itself holds mostly two arrays of 4 bytes per observation per tree per chain. A test set adds one more, of 4 bytes per test row per tree per chain: the leaf each test row is in. So its size is linear in the number of rows, the number of trees, and the number of chains, and everything else is a rounding error beside them. The predictor store costs 2 bytes per cell once, whatever the chain count, because every chain reads the same store. A test set also costs its own store, 2 bytes per test cell, and 8 bytes per test row per chain.
 
   Worked examples, for the sampler alone (the engine and its predictor store, not the returned draws):
 
