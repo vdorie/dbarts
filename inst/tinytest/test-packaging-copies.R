@@ -268,8 +268,8 @@ expect_identical(dim(fit$yhat.test), c(60L, 10000L))
 rm(sampler, burn, fit)
 
 # The same mark over a fit's set-up. A matrix kept whole is held as it was
-# passed, its column names no reason to copy it: the test for missing values
-# takes about one matrix's memory, and a copy would take another. The
+# passed, its column names no reason to copy it: what else ingestion takes is
+# about half a matrix's memory here, and a copy would take one more. The
 # regression behind the starting sigma puts no copy of the design on the heap.
 named <- matrix(runif(20000L * 20L), 20000L)
 colnames(named) <- paste0("x", seq_len(20L))
@@ -278,7 +278,7 @@ namedMiB <- 8 * length(named) / 1048576
 invisible(dbarts::dbartsData(named[1:50, ], response[1:50]))
 usedMiB <- gc(reset = TRUE)[2L, "used"] * 8 / 1048576
 data <- dbarts::dbartsData(named, response)
-expect_true(maxUsedMiB() - usedMiB < 1.5 * namedMiB)
+expect_true(maxUsedMiB() - usedMiB < namedMiB)
 expect_identical(dbarts:::dataPredictors(data)[], named)
 rm(data)
 usedMiB <- gc(reset = TRUE)[2L, "used"] * 8 / 1048576

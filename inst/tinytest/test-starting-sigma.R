@@ -57,6 +57,13 @@ expect_identical(
   summary(lm(y.ss ~ x.ss, weights = w.ss, offset = o.ss))$sigma
 )
 
+# a row of weight 0 leaves the fit and its degrees of freedom, as in lm
+w.zero <- replace(w.ss, c(2L, 11L), 0)
+expect_identical(
+  dbarts:::residualStandardError(y.ss, x.ss, w.zero, o.ss),
+  summary(lm(y.ss ~ x.ss, weights = w.zero, offset = o.ss))$sigma
+)
+
 # a rank-deficient design: the QR pivots, and the pivot order follows the
 # intercept-first column order model.matrix would have produced
 x.dup <- cbind(x.ss, x.ss[, 1L])
