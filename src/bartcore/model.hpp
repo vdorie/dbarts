@@ -5612,23 +5612,20 @@ struct ChiKHyperprior {
   /// rate, under an infinite scale and wherever the gamma scale 1 / rate is
   /// at most 2^512: k^2 then stays below DBL_MAX for any shape below 2^511.
   /// Above it under a finite scale, rescaledDraw, and under any scale where
-  /// leaves far out overflow A: a k of 0 there would leave the leaves no prior
-  /// and never be drawn away from.
+  /// the rate overflows, by leaves far out or a scale near 0: a k of 0 there
+  /// would leave the leaves no prior and never be drawn away from.
   double draw(ext_rng* rng, double sumSquaredParams, double totalNumLeaves,
               double leafScale) const {
     double shape = 0.5 * (totalNumLeaves + degreesOfFreedom);
     // classic form: numTrees * s_sq / nodeScale^2 == s_sq / leafScale^2
     double rate = 0.5 * sumSquaredParams / (leafScale * leafScale);
-    const bool leafRateOverflows = rate > DBL_MAX;
     bool finiteScale = std::fabs(scale) <= DBL_MAX;
     if (finiteScale) rate += 0.5 / (scale * scale);
     // an infinite shape (df) is refused by the gamma draw with a NaN; the
     // draw's limit is an infinite k
     if (!(shape <= DBL_MAX)) return HUGE_VAL;
-    if (leafRateOverflows)
-      return rescaledDraw(rng, shape, sumSquaredParams, leafScale);
     double gammaScale = 1.0 / rate;
-    if (finiteScale && gammaScale > 0x1p512)
+    if (rate > DBL_MAX || (finiteScale && gammaScale > 0x1p512))
       return rescaledDraw(rng, shape, sumSquaredParams, leafScale);
     // under an infinite scale a rate below 1 / DBL_MAX, leaving the gamma
     // scale infinite, is refused by the gamma draw with a NaN; the draw's

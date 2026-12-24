@@ -323,6 +323,20 @@ static void testChiKHyperprior(ext_rng* rng) {
                    got > 0.0 && got == std::ldexp(near, -400);
     }
   check(scaledBack, "chi-k draw is not 0 where the leaves overflow its rate");
+  // so with a prior scale so near 0 that its own term overflows the rate
+  bool scaledDown = true;
+  for (double sumSq : {0.0, 1.0}) {
+    ChiKHyperprior near, tiny;
+    near.scale = 1.5;
+    tiny.scale = std::ldexp(near.scale, -600);
+    ext_rng_setSeed(drawRng, 44);
+    const double atScale = near.draw(drawRng, 0.0, numLeaves, leafScale);
+    ext_rng_setSeed(drawRng, 44);
+    scaledDown =
+      scaledDown && tiny.draw(drawRng, sumSq, numLeaves, leafScale) ==
+                      std::ldexp(atScale, -600);
+  }
+  check(scaledDown, "chi-k draw is not 0 where its prior's scale is near 0");
 
   // the density of a move along k's orbit, at a k whose square is 0: as it is
   // at the k it reaches, and falling past the prior's scale

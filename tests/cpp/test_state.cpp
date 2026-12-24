@@ -1348,11 +1348,10 @@ static void testStateValueFloors() {
     }
   }
 
-  // k = 0 is what a draw writes once k^2 underflows, under any prior: where
-  // the prior's rate term overflows, as under a scale of 1e-160, and where
-  // the leaves' sum of squares is huge, as leaves fit to a huge offset make
-  // it. The sampler's own such state installs at setState, on a new sampler
-  // as a copy or a reload builds one, and as a warm-start donor
+  // a k drawn under a prior scale whose rate term overflows, as at 1e-160, is
+  // as small as the scale and not 0. A state holding a k of 0 installs there at
+  // setState, on a new sampler as a copy or a reload builds one, and as a
+  // warm-start donor
   {
     SamplerOptions options = finiteK;
     options.kHyperprior.scale = 1e-160;
@@ -1360,19 +1359,31 @@ static void testStateValueFloors() {
     sampler->run(5, 0, empty);
     SamplerStateData state;
     sampler->getState(state);
-    check(state.chains[0].forests[0].k == 0.0,
-          "value floors: a draw under a scale past the rate's overflow "
-          "writes k = 0");
+    double& k = state.chains[0].forests[0].k;
+    check(
+      k > 0.0 && k < 1e-155,
+      "value floors: a draw under a scale past the rate's overflow is as "
+      "small as the scale"
+    );
+    k = 0.0;
     auto fresh = make(options, ResponseFamily::gaussian, y.data(), 20261112u);
     const std::vector<std::pair<size_t, int>> live = {{0, -1}};
     WarmStartResult result;
     bool altered = false;
-    check(installs(*sampler, state) && installs(*fresh, state) &&
-            warmVerdictMatchesInstall(*fresh, state, live, x.data(), result,
-                                      altered) &&
-            result == WarmStartResult::ok,
-          "value floors: and that state installs at setState, on a new "
-          "sampler and as a warm-start donor");
+    check(
+      installs(*sampler, state) && installs(*fresh, state) &&
+        warmVerdictMatchesInstall(
+          *fresh,
+          state,
+          live,
+          x.data(),
+          result,
+          altered
+        ) &&
+        result == WarmStartResult::ok,
+      "value floors: a k of 0 there installs at setState, on a new "
+      "sampler and as a warm-start donor"
+    );
     fresh->run(2, 0, empty);
     SamplerStateData after;
     fresh->getState(after);

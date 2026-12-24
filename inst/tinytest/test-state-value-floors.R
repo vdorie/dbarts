@@ -201,14 +201,17 @@ expect_true(
   info = paste(fit$k, collapse = " ")
 )
 
-# k = 0 is what a draw reaches where the prior's rate term overflows: the
-# sampler's own state installs, a copy and a reload run from it, and it
-# warm-starts another such sampler
+# a k drawn under a prior scale near 0 is as small and not 0. A state may hold
+# a 0: it installs, a copy and a reload run from it, and it warm-starts another
+# such sampler
 tiny <- make(leaf.prior = normal(chi(1.5, 1e-160)))
 invisible(tiny$run(20L, 5L))
 tiny$storeState()
 zero <- tiny$state
-expect_identical(zero[[1L]]$forests[[1L]]$k, 0)
+expect_true(
+  zero[[1L]]$forests[[1L]]$k > 0 && zero[[1L]]$forests[[1L]]$k < 1e-155
+)
+zero[[1L]]$forests[[1L]]$k <- 0
 expect_true(tiny$setState(zero))
 expect_true(all(is.finite(tiny$copy()$run(0L, 2L)$train)))
 reloaded <- reloadOf(tiny)

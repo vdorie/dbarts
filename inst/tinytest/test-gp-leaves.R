@@ -458,10 +458,10 @@ for (contName in names(contCases)) {
   )
 }
 
-# At k = 0, which a chain writes once k^2 underflows and a state may hold, the
-# gp leaf takes its limit, the flat-prior posterior, so every fit stays finite:
-# under a k prior whose draws are all 0, and from a k of 0 set by hand, where
-# the next k draw leaves 0. At a k above 0 but tiny, the draw is as accurate
+# At a k whose square is 0, and at k = 0, which a state may hold, the gp leaf
+# takes its limit, the flat-prior posterior, so every fit stays finite: under a
+# k prior whose scale is near 0, and from a k of 0 set by hand, where the next k
+# draw leaves 0. At a k above 0 but tiny, the draw is as accurate
 # as at k = 0: the fits sit about as far from the truth, x1, as the response
 # does. A logistic offset of 1e154 drives the leaves' sum of squares past the
 # largest double, and the fit stops there.
@@ -485,9 +485,9 @@ makeZero <- function(formula, ...) {
     ...
   )
 }
-tiny <- makeZero(y ~ x1 + x2, leaf.prior = gp("x1", k = chi(1.5, 1e-160)))
+tiny <- makeZero(y ~ x1 + x2, leaf.prior = gp("x1", k = chi(1.5, 1e-170)))
 tiny <- tiny$run(0L, 10L)
-expect_true(all(tiny$k == 0))
+expect_true(all(tiny$k > 0) && all(tiny$k^2 == 0))
 expect_true(all(is.finite(tiny$sigma)) && all(is.finite(tiny$train)))
 expect_true(all(apply(tiny$train - df.zero$x1, 2L, sd) < 1))
 small <- makeZero(y ~ x1 + x2, leaf.prior = gp("x1", k = chi(1.5, 1e-20)))
