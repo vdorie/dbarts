@@ -1021,8 +1021,9 @@ withPlainTerms <- function(frame) {
   predictors <- columns[-1L][!startsWith(columns[-1L], "(")]
   # a formula has no way to name a column that has no name
   predictors <- predictors[!is.na(predictors) & nzchar(predictors)]
+  # reformulate refuses an empty term list before R 4.3
   formula <- stats::reformulate(
-    asTermCode(predictors),
+    if (length(predictors) > 0L) asTermCode(predictors) else "1",
     response = as.name(columns[1L])
   )
   terms <- stats::terms(formula)
