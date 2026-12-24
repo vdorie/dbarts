@@ -41,7 +41,7 @@ src diff against main touches no missing-value code. Probe scripts are in scratc
 - Factor direction. [`monotoneConstraintIsActive`](../../src/bartcore/factory.hpp) returns false as soon as a
   nonzero direction sits on a subset-splitting column, so
   [`createSampler`](../../src/bartcore/factory.hpp) builds the unconstrained constant leaf and the whole
-  constraint is dropped; [`varianceForestIsRefused`](../../src/bartcore/factory.hpp) reads the same answer and so
+  constraint is dropped; retired: [`varianceForestIsRefused`](../../src/bartcore/factory.hpp) reads the same answer and so
   admits a variance forest beside it. [`createSamplerOverStore`](../../src/bartcore/factory.hpp),
   [`createAmplitudeSampler`](../../src/bartcore/factory.hpp) and
   [`createMultinomialSampler`](../../src/bartcore/factory.hpp) never read `monotoneDirections` at all, so any

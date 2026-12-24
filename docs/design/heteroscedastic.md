@@ -264,7 +264,7 @@ weights = response_->workingWeights() every sweep ([`Chain::run`](../../src/bart
 through the same channel would COLLIDE with the family's own latent precisions. So a
 variance forest requires ResponseFamily::gaussian and is REFUSED at construction for
 probit, logistic, nbinom, and ordinal, checked at the factory against the family
-argument ([`varianceForestIsRefused`](../../src/bartcore/factory.hpp)) before any Chain is built - the same
+argument ([`compositionIsRefused`](../../src/bartcore/factory.hpp)) before any Chain is built - the same
 construction-time refusal shape monotone uses for categorical columns
 ([`monotoneConstraintIsActive`](../../src/bartcore/factory.hpp)). Only the Gaussian family, whose workingWeights() returns the
 borrowed user weights ([`GaussianResponse::workingWeights`](../../src/bartcore/model.hpp)), leaves the channel available to carry

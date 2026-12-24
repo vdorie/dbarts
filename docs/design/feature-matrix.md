@@ -168,7 +168,7 @@ same machinery through a `forest()` formula term, under an identical gate ([f6])
 ## 4. Composition rules
 
 A variance forest requires `family = "gaussian"` or `"aft"`
-(["a variance forest requires family"](../../R/spec.R), [`varianceForestIsRefused`](../../src/bartcore/factory.hpp)) -
+(["a variance forest requires family"](../../R/spec.R), [`compositionIsRefused`](../../src/bartcore/factory.hpp)) -
 heteroscedastic IS that capability, so its row carries no variance-forest cell. The other four
 single-forest families - probit, logistic, ordinal, nbinom - are refused because each already
 routes precision through its own latent channel, the one a variance forest divides into; aft
@@ -375,7 +375,7 @@ install takes a saved slot's trees but the donor's LIVE amplitudes, and nothing 
 ([The mutation-legality table](bart-as-a-component.md#the-mutation-legality-table),
 [Mutation surface](bcf.md#mutation-surface)).
 
-[f13] A variance forest is built over gaussian or aft ([`varianceForestIsRefused`](../../src/bartcore/factory.hpp)); its
+[f13] A variance forest is built over gaussian or aft ([`compositionIsRefused`](../../src/bartcore/factory.hpp)); its
 row's channels otherwise follow the base family's own row, except sigma and `updateScale`,
 which the variance forest pins or refuses for both regardless of family. `setData` stays
 refused under aft as always, since a whole-data replacement may change n

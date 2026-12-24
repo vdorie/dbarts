@@ -3,6 +3,7 @@
 #include <external/stats.h>
 
 #include <chrono>
+#include <functional>
 #include <thread>
 
 #include "bridge_core.hpp"  // ShippedSweepHook
@@ -7748,6 +7749,127 @@ static void testCreationsReadSparsePredictors() {
   }
   rngState = savedRngState;
   printf("ok: every creation reads sparse predictors\n");
+}
+
+// Which compositions each factory builds, one row an option and one column a
+// route: what a factory cannot honor it refuses, and none is dropped. A refused
+// creation takes no store: the one over a store builds a fresh one each time.
+static void testFactoriesRefuseAlike() {
+  std::uint64_t savedRngState = rngState;
+  const CreationFixture fixture;
+  const std::int8_t rising[] = {1, 0, 0, 0}, none[] = {0, 0, 0, 0};
+  const size_t covariate[] = {2}, first[] = {0};
+  const std::vector<double> trials(CreationFixture::n, 2.0);
+  const ColumnKind categorical[] = {ColumnKind::categorical,
+                                    ColumnKind::numeric, ColumnKind::numeric,
+                                    ColumnKind::numeric};
+  const std::uint32_t levels[] = {3, 0, 0, 0};
+  std::vector<double> x = fixture.design.dense;
+  for (size_t i = 0; i < CreationFixture::n; ++i)
+    x[i] = static_cast<double>(i % 3);
+  using Edit = std::function<void(SamplerOptions&)>;
+  auto linear = [&](SamplerOptions& o) {
+    o.leafCovariateColumns = covariate;
+    o.numLeafCovariates = 1;
+  };
+  auto categoricalFirst = [&](SamplerOptions& o) {
+    o.predictors.columnTypes = categorical;
+    o.predictors.categoryCounts = levels;
+  };
+  auto monotone = [&](SamplerOptions& o) { o.monotoneDirections = rising; };
+  auto variance = [](SamplerOptions& o) { o.numVarianceTrees = 2; };
+  auto single = [](SamplerOptions& o) { o.fp32Residual = true; };
+  auto both = [](Edit a, Edit b) {
+    return [a, b](SamplerOptions& o) { a(o); b(o); };
+  };
+  struct Row {
+    const char* name;
+    Edit edit;
+    bool built[4];  // in creationRoutes' order
+  };
+  const Row rows[] = {
+    {"nothing more", [](SamplerOptions&) {}, {true, true, true, true}},
+    {"trials", [&](SamplerOptions& o) { o.trials = trials.data(); },
+     {false, false, false, false}},
+    {"a monotone constraint", monotone, {true, false, false, false}},
+    {"directions all 0",
+     [&](SamplerOptions& o) { o.monotoneDirections = none; },
+     {true, true, true, true}},
+    {"a linear leaf", linear, {true, true, false, false}},
+    {"a gp leaf",
+     both(linear, [](SamplerOptions& o) { o.gpLeaves = true; }),
+     {true, true, false, false}},
+    {"a linear leaf under a constraint", both(linear, monotone),
+     {false, false, false, false}},
+    {"a linear leaf on a categorical column",
+     both(categoricalFirst,
+          [&](SamplerOptions& o) {
+            o.leafCovariateColumns = first;
+            o.numLeafCovariates = 1;
+          }),
+     {false, false, false, false}},
+    {"a variance forest", variance, {true, true, false, false}},
+    {"a variance forest beside a linear leaf", both(linear, variance),
+     {false, false, false, false}},
+    {"a variance forest under a constraint", both(monotone, variance),
+     {false, false, false, false}},
+    {"single precision", single, {true, true, false, false}},
+    {"single precision with a linear leaf", both(linear, single),
+     {false, false, false, false}},
+    {"single precision under a constraint", both(monotone, single),
+     {false, false, false, false}},
+    {"single precision with a variance forest", both(variance, single),
+     {false, false, false, false}},
+    {"a categorical column", categoricalFirst, {true, true, true, true}},
+    {"a constraint on a categorical column", both(monotone, categoricalFirst),
+     {false, false, false, false}},
+  };
+  std::vector<ext_rng*> rngs = makeDrawRngs(1, 6600);
+  for (const Row& row : rows) {
+    SamplerOptions options;
+    options.numTrees = 4;
+    row.edit(options);
+    for (size_t r = 0; r < 4; ++r) {
+      std::unique_ptr<SamplerBase> sampler =
+        fixture.create(creationRoutes[r], x.data(), options, rngs.data());
+      check((sampler != nullptr) == row.built[r],
+            (std::string(nameOf(creationRoutes[r])) + ", " + row.name +
+             (row.built[r] ? ": built" : ": refused"))
+              .c_str());
+    }
+  }
+  destroyDrawRngs(rngs);
+  rngState = savedRngState;
+  printf("ok: every factory refuses what it cannot honor\n");
+}
+
+// A single-precision sampler over a store built beforehand draws what one that
+// builds the same store draws.
+static void testSinglePrecisionOverStore() {
+  std::uint64_t savedRngState = rngState;
+  const CreationFixture fixture;
+  std::vector<std::vector<double>> draws;
+  for (CreationRoute route :
+       {CreationRoute::ingesting, CreationRoute::overStore}) {
+    SamplerOptions options;
+    options.numTrees = 6;
+    options.numChains = 2;
+    options.fp32Residual = true;
+    std::vector<ext_rng*> rngs = makeDrawRngs(2, 6700);
+    std::unique_ptr<SamplerBase> sampler = fixture.create(
+      route, fixture.design.dense.data(), options, rngs.data());
+    check(dynamic_cast<Sampler<ConstantGaussianLeaf, float>*>(
+            sampler.get()) != nullptr,
+          "single precision: the residual is held in it");
+    if (sampler != nullptr) draws.push_back(creationDraws(*sampler, 12));
+    sampler.reset();
+    destroyDrawRngs(rngs);
+  }
+  check(draws.size() == 2 && draws[0] == draws[1],
+        "single precision: a sampler over a store draws what one that builds "
+        "it draws");
+  rngState = savedRngState;
+  printf("ok: single precision over a store\n");
 }
 
 // A sampler created under a mask runs under it, in every chain and through
@@ -19131,6 +19253,8 @@ static void testOpenColumnsFollowSetters() {
 void runSamplerTests(ext_rng* rng) {
   testCreationsReadSparsePredictors();
   testCreationsInstallTheMask();
+  testFactoriesRefuseAlike();
+  testSinglePrecisionOverStore();
   testFitsWithoutOffset();
   testBCFTauModeratorRestriction(rng);
   testPrintTreesForest();

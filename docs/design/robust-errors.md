@@ -76,8 +76,8 @@ calibration, a separate design pass.
 heteroscedastic variance forest: the variance forest routes through the same
 per-observation weight channel the scale mixture already owns, so the two
 would multiply into one another. The refusal is one predicate,
-`varianceForestIsRefused` (src/bartcore/facade.hpp), asked by both sampler
-factories so the full-data and view paths cannot drift; a finite
+`compositionIsRefused` (src/bartcore/factory.hpp), asked by every sampler
+factory so the full-data and view paths cannot drift; a finite
 `residualDf` is its own term there rather than a family test, since the t
 augmentation reports the gaussian family. The host message names every term
 at once: "invalid sampler specification: either the leaf covariate

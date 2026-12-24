@@ -299,7 +299,7 @@ The erasure boundary, its capability record, the per-leaf instantiation set, and
 the composition refusals of section 3:
 [`SamplerBase`, `SamplerShape`](../../src/bartcore/facade.hpp),
 [`Sampler`](../../src/bartcore/sampler.hpp),
-[`createSampler`, `createAmplitudeSampler`, `createMultinomialSampler`, `varianceForestIsRefused`](../../src/bartcore/factory.hpp).
+[`createSampler`, `createAmplitudeSampler`, `createMultinomialSampler`, `compositionIsRefused`](../../src/bartcore/factory.hpp).
 
 What a proposal asks of a leaf - whether it is empty and a log marginal:
 [`metropolisJumpForTree`, `logLikelihoodForBranch`, `BranchScore`, `resolveEmptyLeafVeto`](../../src/bartcore/moves.hpp),
