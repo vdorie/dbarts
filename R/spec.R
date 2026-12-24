@@ -919,14 +919,6 @@ resolveSamplerSpec <- function(
     # count, so nothing is recoded and the model records no category count;
     # the response is already the trials. Two columns took a flat offset, which
     # might have been a binomial's
-    predictors <- dataPredictors(data)
-    if (predictorSourceIsSparse(predictors)) {
-      stop(
-        "family = \"multinomial\" does not take a sparse design matrix; ",
-        "give a dense matrix or a data frame with dense columns",
-        call. = FALSE
-      )
-    }
     if (!is.null(dataOffset(data))) {
       refuseFlatOffsetOnMultinomial(dataOffset(data))
     }

@@ -3217,12 +3217,6 @@ resolveClassificationFamily <- function(
     } else {
       "bart(x, y, family = \"multinomial\")"
     }
-    # a multinomial fit refuses the sparse predictors this one was given
-    denseNote <- if (
-      !isOrdered && predictorSourceIsSparse(dataPredictors(data))
-    ) {
-      "; that fit needs a dense matrix or a data frame with dense columns"
-    }
     if (!splitMultinomialMessage) {
       stop(
         caller,
@@ -3233,8 +3227,7 @@ resolveClassificationFamily <- function(
         " response; ",
         model,
         " classification requires ",
-        suggestion,
-        denseNote
+        suggestion
       )
     }
     if (family == "auto") {
@@ -3253,13 +3246,12 @@ resolveClassificationFamily <- function(
           paste0(
             " or dbarts(x, y, family = \"multinomial\") - ",
             door,
-            " fits only binary and continuous responses",
-            denseNote
+            " fits only binary and continuous responses"
           )
         }
       )
     }
-    stop(familyCannotFitMessage(shownFamily, responseType, K), denseNote)
+    stop(familyCannotFitMessage(shownFamily, responseType, K))
   }
   if (family == "auto") {
     family <- "probit"

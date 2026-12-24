@@ -699,9 +699,6 @@ void SamplerBuild::refuseForestComposition() const {
         bartcore::responseKindFor(family_, notStated)))
     refuse(DBARTS_UNSUPPORTED,
            "a model of several forests does not support %s", reason);
-  if (!views_.x.isDenseColumnar())
-    refuse(DBARTS_UNSUPPORTED,
-           "a model of several forests requires dense predictors");
   bool shared = bartcore::forestsTakeLeafPrior(amplitude_.forests);
   const char* offender = nullptr;
   if (options_.useDart) offender = "a DART tree prior";
@@ -783,11 +780,6 @@ void SamplerBuild::fillForests() {
 }
 
 void SamplerBuild::fillMultinomial() {
-  if (!views_.x.isDenseColumnar())
-    refuse(DBARTS_UNSUPPORTED, "multinomial requires dense predictors");
-  if (numTestRows_ > 0 && !views_.xTest.isDenseColumnar())
-    refuse(DBARTS_UNSUPPORTED,
-           "multinomial (softmax) models require a dense test matrix");
   if (spec_.numCategories < 2)
     refuse(DBARTS_INVALID_ARGUMENT,
            "multinomial requires at least two categories");

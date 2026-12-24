@@ -1,0 +1,259 @@
+# A model of several forests and a multinomial one take sparse predictors, at
+# creation and at every door that a sampler of dense predictors has. With each
+# sparse column stored as codes (a density threshold of 0) the draws are those
+# of the same values held dense, bit for bit; stored as rank bitmaps, sums run
+# over the rows in another order, and the draws agree to rounding.
+
+suppressMessages(library(Matrix))
+
+set.seed(31)
+n <- 120L
+sparseValues <- function(n) {
+  x <- matrix(round(runif(4L * n), 2), n, 4L)
+  for (j in 1:3) {
+    x[runif(n) > c(0.15, 0.2, 0.5)[j], j] <- 0
+  }
+  colnames(x) <- paste0("x", 1:4)
+  x
+}
+asSparse <- function(x) {
+  methods::as(Matrix::Matrix(x, sparse = TRUE), "dgCMatrix")
+}
+x <- sparseValues(n)
+x.other <- sparseValues(n)
+x.new <- sparseValues(15L)
+y <- 3 * (x[, 1L] > 0) - 2 * (x[, 2L] > 0) + 2 * x[, 3L] + rnorm(n, 0, 0.3)
+dose <- runif(n)
+label <- factor(c("a", "b", "c")[1L + (y > 0.2) + (y > 1.5)])
+counts <- cbind(a = rpois(n, 1), b = rpois(n, 1 + 2 * (x[, 1L] > 0)), c = 1)
+mask <- rep(c(1, 1, 0, 1), length.out = n)
+
+control <- function(threshold, n.threads = 1L) {
+  dbartsControl(
+    n.chains = 2L,
+    n.threads = n.threads,
+    n.samples = 5L,
+    seed = 9L,
+    verbose = FALSE,
+    updateState = FALSE,
+    keepTrees = TRUE,
+    sparseDensityThreshold = threshold
+  )
+}
+models <- list(
+  forests = function(x, ...) {
+    dbarts(
+      x,
+      y,
+      forests = list(
+        dbartsForests$forest(),
+        dbartsForests$forest(basis = dose, vars = c("x1", "x3"))
+      ),
+      sigest = 0.5,
+      n.trees = 6L,
+      control = control(...)
+    )
+  },
+  label = function(x, ...) {
+    dbarts(
+      x,
+      label,
+      family = "multinomial",
+      n.trees = 6L,
+      control = control(...)
+    )
+  },
+  counts = function(x, ...) {
+    dbarts(
+      x,
+      counts,
+      family = "multinomial",
+      n.trees = 6L,
+      control = control(...)
+    )
+  }
+)
+draws <- function(sampler) {
+  sampler$run(2L, 5L)[c("train", "test", "sigma", "varcount")]
+}
+# what a sampler gives at rows of its own choosing, forest by forest where it
+# has no one fit there
+atRows <- function(sampler, x) {
+  if (identical(sampler$model@family, "multinomial")) {
+    sampler$predict(x)
+  } else {
+    sampler$predictForests(x)
+  }
+}
+
+# each takes a sampler that has run, how predictors are held, and what makes
+# another such sampler
+doors <- list(
+  run = function(s, as, make) NULL,
+  predict = function(s, as, make) list(atRows(s, as(x.new)), atRows(s, x.new)),
+  setPredictor = function(s, as, make) {
+    s$setPredictor(as(x.other), forceUpdate = TRUE)
+  },
+  setPredictor.tried = function(s, as, make) s$setPredictor(as(x.other)),
+  setPredictor.column = function(s, as, make) {
+    s$setPredictor(x.other[, 1L], "x1", forceUpdate = TRUE)
+  },
+  setPredictor.position = function(s, as, make) {
+    s$setPredictor(
+      as(x.other),
+      forceUpdate = TRUE,
+      updateCutPoints = "position"
+    )
+  },
+  setPredictor.value = function(s, as, make) {
+    s$setPredictor(as(x.other), forceUpdate = TRUE, updateCutPoints = "value")
+  },
+  setCutPoints = function(s, as, make) {
+    s$setCutPoints(list(c(0.2, 0.5, 0.8)), "x1")
+    NULL
+  },
+  setActiveRows = function(s, as, make) {
+    s$setActiveRows(mask)
+    masked <- draws(s)
+    s$setActiveRows(NULL)
+    masked
+  },
+  copy = function(s, as, make) {
+    s$storeState()
+    draws(s$copy())
+  },
+  setState = function(s, as, make) {
+    s$storeState()
+    other <- make()
+    other$setState(s$state)
+    draws(other)
+  },
+  reload = function(s, as, make) {
+    s$storeState()
+    other <- unserialize(serialize(s, NULL))
+    list(atRows(other, x.new), draws(other))
+  }
+)
+for (model in names(models)) {
+  through <- function(door, as, ...) {
+    make <- function() models[[model]](as(x), ...)
+    sampler <- make()
+    first <- draws(sampler)
+    result <- doors[[door]](sampler, as, make)
+    list(first, result, draws(sampler))
+  }
+  for (door in names(doors)) {
+    info <- paste(model, door)
+    dense <- through(door, identity, 0)
+    expect_identical(through(door, asSparse, 0), dense, info = info)
+    expect_equal(through(door, asSparse, 1), dense, info = info)
+  }
+  # the predictors are held as they were given, and the trees split on them
+  sampler <- models[[model]](asSparse(x), 1)
+  expect_true(
+    dbarts:::predictorSourceIsSparse(dbarts:::dataPredictors(sampler$data)),
+    info = model
+  )
+  expect_true(all(apply(draws(sampler)$varcount, 1L, sum) > 0), info = model)
+  # two threads draw what one does
+  expect_identical(
+    draws(models[[model]](asSparse(x), 1, 2L)),
+    draws(models[[model]](asSparse(x), 1)),
+    info = model
+  )
+}
+
+# a multinomial sampler's test rows may be sparse too, at creation and after
+for (threshold in c(0, 1)) {
+  tested <- function(as) {
+    sampler <- dbarts(
+      as(x),
+      label,
+      test = as(x.new),
+      family = "multinomial",
+      n.trees = 6L,
+      control = control(threshold)
+    )
+    first <- draws(sampler)
+    sampler$setTestPredictor(as(x.other))
+    list(first, draws(sampler))
+  }
+  dense <- tested(identity)
+  expect_identical(dim(dense[[1L]]$test)[1L], 15L)
+  expect_equal(tested(asSparse), dense)
+}
+
+# a design of sparse columns is fixed at creation for the multinomial sampler
+# as for one of a single forest; a sampler of several forests has no $setData
+sampler <- models$label(asSparse(x), 1)
+expect_error(
+  sampler$setData(sampler$data),
+  "sparse predictors fix the design at creation",
+  fixed = TRUE
+)
+sampler <- models$forests(asSparse(x), 1)
+expect_error(
+  sampler$setData(sampler$data),
+  "setData does not support a sampler that carries forest amplitudes",
+  fixed = TRUE
+)
+
+# a data frame's sparse columns, a sparse factor among them, beside dense ones
+# and with values missing
+group <- factor(sample(c("u", "v", "w"), n, TRUE, c(0.8, 0.1, 0.1)))
+missing <- x[, 1L]
+missing[c(4L, 40L)] <- NA
+frame <- data.frame(x4 = x[, 4L], x3 = x[, 3L])
+denseFrame <- sparseFrame <- frame
+denseFrame$x1 <- missing
+denseFrame$group <- group
+sparseFrame$x1 <- methods::as(missing, "sparseVector")
+sparseFrame$group <- sparseFactor(group)
+for (model in names(models)) {
+  expect_identical(
+    draws(models[[model]](sparseFrame, 0)),
+    draws(models[[model]](denseFrame, 0)),
+    info = model
+  )
+}
+
+# a factor of many levels, expanded to indicators, is held as a sparse block
+# that no caller asked for
+old <- options(dbarts.sparseIndicators = "dense")
+wide <- data.frame(
+  x4 = x[, 4L],
+  group = factor(rep_len(sprintf("l%03d", 1:105), n))
+)
+indicators <- function(...) {
+  sampler <- dbarts(
+    wide,
+    ...,
+    factors = "indicators",
+    n.trees = 6L,
+    control = control(0)
+  )
+  list(
+    dbarts:::predictorSourceIsSparse(dbarts:::dataPredictors(sampler$data)),
+    draws(sampler)
+  )
+}
+fits <- list(
+  function() indicators(label, family = "multinomial"),
+  function() {
+    indicators(
+      y,
+      forests = list(
+        dbartsForests$forest(),
+        dbartsForests$forest(basis = dose)
+      ),
+      sigest = 0.5
+    )
+  }
+)
+dense <- lapply(fits, function(fit) fit())
+options(old)
+for (i in seq_along(fits)) {
+  sparse <- fits[[i]]()
+  expect_identical(c(dense[[i]][[1L]], sparse[[1L]]), c(FALSE, TRUE))
+  expect_identical(sparse[[2L]], dense[[i]][[2L]])
+}

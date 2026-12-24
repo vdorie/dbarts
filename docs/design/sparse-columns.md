@@ -234,6 +234,9 @@ Landed per the plan; deltas and specifics:
   an all-densified dgCMatrix fit draws bitwise-identically to the
   dense-matrix fit of the same values - that is the equivalence-style
   component test (testSparseEndToEnd part 1).
+- Several forests and a multinomial response take the same storage, since
+  every constructor builds its store through one function
+  (testCreationsReadSparsePredictors, test-sparse-forests.R).
 - setState snapshots sparseColumns alongside codes for its rollback;
   save/load works through getPointer() re-creation from the stored
   dbartsData holding the dgCMatrix (the n.cuts precedent), with the

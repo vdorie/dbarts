@@ -301,9 +301,9 @@ both supported (below).
   An n x K category offset moves the reported train blend the same way
   (below), and its nTest x K test twin moves combinedTestFits identically -
   both entering the raw fits before the softmax, never the response
-  model's own (flat, and refused for that reason - see below). A
-  mixed/sparse test store cannot arise (multinomial requires dense
-  predictors).
+  model's own (flat, and refused for that reason - see below).
+  Predictors and test rows may be sparse or mixed, as on a single forest
+  (test-sparse-forests.R).
 - Out-of-sample prediction (predict.bartMultinomial, R/generics.R) replays the
   K forests' saved trees at newdata into the same K-location slab and
   softmaxes it through the same map, coding newdata through the same
