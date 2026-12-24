@@ -90,6 +90,12 @@
   no model frame, the <code>na.action</code> is applied to a frame standing for
   the (response, predictors) pair, so every one of these functions means on
   that interface what it means on the formula one.</p>
+<p>A function of your own may fill in missing values. With a formula the fit
+  uses the values it returns, as <code><a href="https://rdrr.io/r/stats/lm.html" class="external-link">lm</a></code> does. On the matrix
+  interface it is shown only which rows are missing a value. There it can
+  only drop rows, and one that changes a value is an error: write the model
+  as a formula, <code>bart(y ~ x, ...)</code>, or fill in the values before the
+  call.</p>
     </div>
     <div class="section level2">
     <h2 id="at-prediction">At Prediction<a class="anchor" aria-label="anchor" href="#at-prediction"></a></h2>

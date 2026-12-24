@@ -738,7 +738,9 @@ dbarts(
   training rows happen to take, so a declared but unobserved level keeps
   its own bin and test or replacement data carrying it are accepted
   ([`droplevels`](https://rdrr.io/r/base/droplevels.html) beforehand to
-  model only the observed levels). `"indicators"` expands each factor
+  model only the observed levels). A text column has only the values of
+  the rows fitted, those `subset` and `na.action` keep, and test data
+  with any other value are refused. `"indicators"` expands each factor
   into binary indicator columns, as previous versions always did and as
   [`bartBT`](https://vdorie.github.io/dbarts/reference/bartBT.md) still
   does; its training levels are kept too, so a test factor is matched to
