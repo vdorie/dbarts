@@ -532,6 +532,18 @@ static void fuzzFirstMissingArrival(
   if (ok && !first.chains.empty()) installEarlier(first, own);
 }
 
+// Whether \p after is what a sampler given back its own state \p own then
+// reads: that state, except that an install into a live sampler is a change
+// between sweeps, so Polya-Gamma latents no change had reached read changed.
+static bool ownStateReturns(const SamplerStateData& own,
+                            const SamplerStateData& after) {
+  SamplerStateData expected(own);
+  for (ChainStateData& chain : expected.chains)
+    if (chain.latentHistory == LatentHistory::unchanged)
+      chain.latentHistory = LatentHistory::changed;
+  return statesAgree(expected, after);
+}
+
 // The op loop, generic over the leaf model so the linear-leaf configuration
 // reuses it. Returns false (and prints the seed + a trailing op trace) on the
 // first invariant break.
@@ -941,7 +953,7 @@ static bool fuzzDrive(S& s, const ConfigSpec& spec, FuzzArena& arena,
         } else {
           SamplerStateData st2;
           s.getState(st2);
-          if (!statesAgree(st, st2)) fail("state round trip disagrees");
+          if (!ownStateReturns(st, st2)) fail("state round trip disagrees");
         }
         if (ok && !earlier.chains.empty()) installEarlier(earlier, st);
         // the first read is the state before this one at the op's second
@@ -984,7 +996,7 @@ static bool fuzzDrive(S& s, const ConfigSpec& spec, FuzzArena& arena,
         } else {
           SamplerStateData reGrown;
           s.getState(reGrown);
-          if (!statesAgree(grown, reGrown))
+          if (!ownStateReturns(grown, reGrown))
             fail("grown state round trip disagrees");
         }
         break;
