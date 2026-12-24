@@ -814,10 +814,12 @@
             the machine; the gain is smaller with one chain, and there is
             none at 100,000 observations or fewer. It is opt-in, for
             continuous responses with constant leaves.
-      \item Large fits use less memory: packaging a fit no longer holds an
-            extra copy of the training and test draws, which lowers peak
-            memory by 1.6 GB on a 100,000-observation, four-chain, 500-draw
-            fit. \code{\link{dbarts-package}} has a \sQuote{Memory} section
+      \item Large fits use less memory: a fit holds its training and test
+            draws once as it is made, where it held them three times, which
+            lowers peak memory by 3.2 GB on a 100,000-observation,
+            four-chain, 500-draw fit; and no copy is made of a predictor
+            matrix that has column names and whose rows are all used.
+            \code{\link{dbarts-package}} has a \sQuote{Memory} section
             giving a fit's footprint and the options that control it.
       \item \code{bart} and a sampler's \code{$run} take a compiled
             \code{callback}: a C++ function, built with

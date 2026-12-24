@@ -3,21 +3,19 @@
 Status: VALIDATED against measured peak resident set size by
 [benchmarks/R/memory-footprint.R](../../benchmarks/R/memory-footprint.R) on
 arm64 macOS, first at 80ff32b4, again after the transient copies came out of
-packaging, and again against
-[benchmarks/baselines/memory-footprint-3388dc15.csv](../../benchmarks/baselines/memory-footprint-3388dc15.csv),
-recorded once the follow-ons had moved the starting-sigma, ingestion and
-leaf-cache rows and landed at 9171ff64. Every one of the 30 grid cells falls within
-max(10 pct, 20 MB) of the model and the median absolute relative residual is
-3.7 pct against a 5 pct limit. The worst cell is n = 1e5, p = 10, 13.7 MB
-LOW against a 22.7 MB tolerance: the posterior-mean churn row is charged
-there and the collector reclaims it at that shape. An earlier run overlapping
-another job on the host read a 4.7 pct median with one linear-cell miss, so
-the grid is scored on a quiet machine and nowhere else. The margin on
-the median is thin, and it is thin for a stated reason: sixteen of the thirty cells sit at n = 1e4, where a
-prediction of 20 to 60 MB is scored against page-level allocator behavior a
-byte model cannot reach. "What the measurement moved" records the rows the
-first run changed, "What the removal moved" the rows the second did, and
-"What the re-record moved" the row the third did.
+packaging, again once the follow-ons had moved the starting-sigma, ingestion
+and leaf-cache rows, and again against
+[benchmarks/baselines/memory-footprint-2f6202f9.csv](../../benchmarks/baselines/memory-footprint-2f6202f9.csv),
+recorded once a fit held its draws once. Every one of the 30 grid cells falls
+within max(10 pct, 20 MB) of the model and the median absolute relative
+residual is 2.1 pct against a 5 pct limit. The worst cell is the linear leaf at
+n = 1e5, p = 20, T = 200, 15.7 MB high against a 38.4 MB tolerance. The machine
+was not idle for it, which an earlier recording was sensitive to. Sixteen of
+the thirty cells sit at n = 1e4, where a prediction of 20 to 60 MB is scored
+against page-level allocator behavior a byte model cannot reach. "What the
+measurement moved" records the rows the first run changed, "What the removal
+moved" the rows the second did, "What the re-record moved" the row the third
+did, and "What the single copy moved" the rows the fourth did.
 
 The closed-form model of what a fit allocates, per component, in the units the
 allocations have. Every byte count is read off the element type and the
@@ -69,13 +67,11 @@ differently.
 | result varcount | [`varcountExpr`](../../src/R_interface_bartcore.cpp), filled from [`Results::variableCounts`](../../src/bartcore/chain.hpp) | saved sample | 4 | p*F*S*C, F the forest axis | always |
 | result sigma, k, thresholds, shape | [`sigmaExpr`](../../src/R_interface_bartcore.cpp), [`ordinalThresholdsExpr`](../../src/R_interface_bartcore.cpp), filled from [`Results::sigma`](../../src/bartcore/chain.hpp), [`Results::ordinalThresholds`](../../src/bartcore/chain.hpp) | saved sample | 8 | S*C each; (K-1)*S*C for ordinal thresholds | per family |
 | result variance channel | [`varianceTrainExpr`](../../src/R_interface_bartcore.cpp), [`varianceTestExpr`](../../src/R_interface_bartcore.cpp) | saved sample | 8 | n*S*C, plus nTest*S*C | heteroscedastic |
-| yhat.train transient copy | [`convertSamplesFromDbartsToBart`](../../R/bart.R), [`packageBartResults`](../../R/bart.R) | saved sample | 8 | 1 extra n*L*S*C live at peak, on every family and either setting of combineChains | keepTrainingFits |
-| yhat.test transient copy | [`convertSamplesFromDbartsToBart`](../../R/bart.R), [`packageBartResults`](../../R/bart.R) | saved sample | 8 | 1 extra nTest*L*S*C live at peak, on the same arithmetic | a test set |
-| posterior-mean reduction churn | [`channelMeans`](../../R/bart.R), from [`packageBartResults`](../../R/bart.R) | saved sample | 180 measured | n + nTest, to a ceiling of 20 MB | any family that reports a posterior mean, which binary does not. One length-S*C vector per reported observation; how much survives to the peak is a collector outcome, so the coefficient is measured - see below |
-| ordinal probability array | [`probsTrain`](../../R/bart.R) | saved sample | 8 | n*K*S*C, beside the n*S*C latent channel | ordinal, built R-side |
+| fit draw blocks | [`FitDraws`](../../src/fit_draws.hpp), and the engine's one draw a chain ([`Sampler::provideObserverScratch`](../../src/bartcore/sampler.hpp)) | chain | 8 | (B + 1)*(n + nTest)*L, B an eighth of S from 1 to 16; the other per-draw channels hold as much of their own width | a fit's run, not `$run` |
+| ordinal probability array | [`ordinalProbabilityDraws`](../../R/bart.R) | saved sample | 8 | n*K*S*C, beside the n*S*C latent channel | ordinal, built R-side |
 | raw predictors, caller's | the matrix the caller passes | sampler | 8 | n*p | always, beside the store's 2*n*p codes |
-| raw predictors, ingestion high-water | [`dbartsData`](../../R/data.R)'s subset copy | sampler | 8 | up to n*p, plus nTest*p | always: the subset copy is persistent and fires on a matrix with no subset. The transient complete-cases copy beside it fired unconditionally too until this arc, and now only when a row is actually dropped. Measured per host and shape, not derived - see below |
-| starting-sigma linear model | [`estimateSigmaFromLinearModel`](../../R/utility.R), [`residualStandardError`](../../R/utility.R) | sampler | 8 | about 2*n*(p+1) transiently - the design matrix, factors as indicator columns, and the QR's own copy of it; under the sparse routine ([`sparseResidualStandardError`](../../R/utility.R)) the stored entries and two dense squares as wide as the columns left beside the widest factor | no number given as `sigest`, and the family estimates a residual sd (not binary, not a fixed residual scale) |
+| raw predictors, ingestion high-water | [`dbartsData`](../../R/data.R) | sampler | 8 | up to n*p, plus nTest*p | a copy where `subset` or a missing value drops a row; a matrix kept whole is held as the caller passed it, named or not. Measured per host and shape, not derived - see below |
+| starting-sigma linear model | [`estimateSigmaFromLinearModel`](../../R/utility.R), [`residualStandardError`](../../R/utility.R) | sampler | 8 | n*(p+1) transiently - the design with its intercept, factors as indicator columns, decomposed in place by [`dbarts_linearModelResiduals`](../../src/R_interface_linearModel.cpp) and freed before the sampler is made; under the sparse routine ([`sparseResidualStandardError`](../../R/utility.R)) the stored entries and two dense squares as wide as the columns left beside the widest factor | no number given as `sigest`, and the family estimates a residual sd (not binary, not a fixed residual scale) |
 | leaf statistics cache | [`LinearGaussianLeaf`](../../src/bartcore/model.hpp)'s per-tree crossproduct cache | chain | 4 | n per tree per chain - one live partition, the draw's prune having released everything else - plus up to as much again in retained capacity; 1.1 levels measured | the linear leaf; the gp leaf keeps its own kernel cache, arena-indexed and unpruned for dead slots |
 | linear-leaf factor scratch | [`LinearGaussianLeaf`](../../src/bartcore/model.hpp)'s `factorScratch_` | chain | 8 | (n_leaf + q + 1)(q + 2) at the largest leaf below the switch so far, up to (n + q + 1)(q + 2) | the linear leaf, only once a leaf's relative ridge falls below theta* (k / scale near 1e-8 on tied leaves, or leaves of hundreds of thousands of rows); empty otherwise |
 | fit-path warm-up | the R session itself | sampler | not a byte count | one-off: byte-compiling the fit closures and populating the S4 dispatch tables | the first fit of a session |
@@ -84,74 +80,52 @@ differently.
 | retained sampler | [`keepSampler`](../../R/bart.R) | sampler | the whole engine total above | 1 | keepTrees or keepSampler |
 
 The engine writes recorded draws straight into the R vectors the bridge
-allocates, so no engine-side copy of any result channel exists. Packaging
-holds exactly two full-size arrays of a prediction channel at once, on every
-family and either setting of combineChains: the engine's own, and the
-permuted one the fit returns. It reached three until the two transient copies
-came out (below): `matrix()` then `t()` built the combined layout in two
-steps, and `apply` permuted the whole channel again to take the posterior
-mean. Getting below two would need the bridge to allocate the channel in the
-returned layout and the engine to write into it draw-major, which is a
-strided write on the draw path and no part of this note.
+allocates, so no engine-side copy of any result channel exists. A sampler's
+`$run` returns them as they are. A fit stores them the other way round, a
+value's draws side by side, and its run writes them so: each chain keeps up to
+sixteen draws and turns those ([`FitDraws`](../../src/fit_draws.hpp)), so a
+prediction channel is held once beside a block a chain, on every family and
+either setting of combineChains. The bridge sets the dimensions and the names
+where it allocates the array, since setting either on an element of a list in
+R copies it. Turning the finished array in place would hold as little and took
+five times as long as a second array; a block of one draw took 1.4 times as
+long as one of sixteen at n = 5e3, S = 500, C = 4.
 
-Which INSTANT a total describes matters, and the measurement settled which
-one wins. Two instants compete: ingestion, where the predictor copies and the
-starting-sigma linear model are live, and packaging, where the result channels
-and their copies are. On the matrix door a short run (n.burn = 0, small
-n.samples, as the audit's cells are) peaks at PACKAGING, not at ingestion: the
-per-chain n*T pair is already resident by then and dominates both. Ingestion
-wins only when no `sigest` is given, and then by the starting-sigma least
-squares, not by the store: on the 9171ff64 recording that estimate raises
-the peak by
-7.6 MB at p = 10, 32.0 MB at p = 20 and 85.3 MB at p = 50 (n = 1e5,
-T = 200, S = 10, each the paired difference between the same call with and
-without `sigest`). The same excursion read 51.6, 67.8 and 167.4 MB while the
-estimate went through `lm` (below). The formula and data-frame doors add
-their own model-frame transients on top; the audit measures the matrix door,
-where they do not exist.
+Which INSTANT a total describes matters. Two compete: ingestion, where the
+starting-sigma least squares is live, and the run, where the per-chain blocks
+and the result channels are. The least squares frees its design before the
+sampler takes its memory, so the peak is the larger of the two and not their
+sum. The design is 8*n*(p + 1) bytes and the per-chain n*T pair 8*n*T*C, so
+the estimate sets the peak only where p is past T*C: at n = 6e5, p = 100,
+T = 75, C = 1, S = 5 a named matrix's fit peaks 554 MB above its start without
+`sigest` and 556 with it, against 2157 and 1249 before, on Linux. The macOS
+allocator keeps a freed block's pages resident, so the same estimate still
+raises the audit's peak there, by 25.4 MB at p = 10, 36.7 at p = 20 and 62.5
+at p = 50 (n = 1e5, T = 200, S = 10, each the paired difference between the
+call with and without `sigest`). The formula and
+data-frame doors add their own model-frame transients on top; the audit
+measures the matrix door, where they do not exist.
 
-Three rows above are not byte counts and are measured per host rather than
-derived. The script reports each in its own column beside the closed form, so
-the gate never hides behind them. The first two are probed once per
-recording; the third, the posterior-mean churn, is a coefficient carried in
-the script ("The non-derived inputs" below).
+Two rows above are not byte counts and are measured per host rather than
+derived, probed once per recording. The script reports each in its own column
+beside the closed form, so the gate never hides behind them.
 
-- The fit-path warm-up, 5.8 MB on this host: the R session's one-off growth
+- The fit-path warm-up, 9.2 MB on this host: the R session's one-off growth
   from byte-compiling the fit closures and populating the S4 dispatch tables.
 - The ingestion high-water of the predictor copies.
-  [`dbartsData`](../../R/data.R) made two beyond the caller's matrix - a
-  persistent subset copy and a transient complete-cases copy, both taken even
-  when nothing was subset and nothing was missing - and the derived 16*n*p
-  was an UPPER bound on what reached the peak, since the transient's pages
-  are the collector's to reclaim before packaging. The transient copy is now
-  taken only when a row is actually dropped, so the derived bound is 8*n*p.
-  Measured on the 9171ff64 recording, over and above the caller's own
-  matrix and response:
-  0.0 MB at n = 1e4 p = 10, 1.4 MB at n = 1e4 p = 20, 4.1 MB at n = 1e4
-  p = 50, 11.6 MB at n = 1e5 p = 10, 20.0 MB at n = 1e5 p = 20, 42.3 MB at
-  n = 1e5 p = 50 and 200.3 MB at n = 1e6 p = 20 - 1.05 to 1.45 copies, where
-  the same probe read 0.8 to 2.8 before the transient came out.
-- The posterior-mean reduction's churn, 180 bytes per reduced observation to
-  a 20 MB ceiling, below.
+  [`dbartsData`](../../R/data.R) copies the caller's matrix only where a row
+  is dropped, by `subset` or as incomplete, and a matrix kept whole, as the
+  audit's cells are, is held as it came. What the probe reads above the
+  caller's own matrix and response is what else ingestion allocates, the
+  tests of the values above all.
 
-The measured p slope of the fit's own peak carries the same spread: 37.0
-bytes per n*p between p = 10 and p = 20 at n = 1e5, 16.0 between p = 20 and
-p = 50 there, 18.5 to 19.7 between p = 10 and p = 50 at n = 1e4. One copy
-plus the codes is 18, which the n = 1e4 pairs give and the n = 1e5 pairs
-straddle. The n = 1e5 pair that straddles it high is not a predictor row at
-all: the posterior-mean churn appears between p = 16 and p = 18 there, its
-gaussian-minus-probit difference reading 0.3 MB at p = 16 and 17.7 MB at
-p = 18 and holding near 19 MB from p = 20 to p = 50, so the p = 10 to p = 20
-pair prices a collector step as if it were predictor bytes. Each allowance is the high-water
-of its OWN instant, and the model sums them, which over-counts wherever a
-later instant recycles an earlier one's pages: that is what the -1 to -3 MB
-residuals at n = 1e4, p = 50 are.
+Each allowance is the high-water of its OWN instant, and the model sums them,
+which over-counts wherever a later instant recycles an earlier one's pages.
 
 ## The non-derived inputs
 
-m, the mean live node count of a tree, is the first quantity not fixed by the
-source (the posterior-mean churn coefficient, below, is the second). It
-enters the live-tree rows (negligible: 0.09 MB at T = 200, m = 8) and the
+m, the mean live node count of a tree, is the one quantity not fixed by the
+source. It enters the live-tree rows (negligible: 0.09 MB at T = 200, m = 8) and the
 saved-tree and stored-state rows (where it is the whole term). The
 current estimate is 3.8 at n = 2e3, growing slowly with n; the reference cases
 below assume 8 at n >= 1e5. The audit measures it by summing the `tree.sizes`
@@ -168,24 +142,7 @@ live count, and 56*T*m is a LOWER bound on the live-tree row, not an upper one.
 Step 2 can measure only the flattened count; the arena high-water is not
 observable from R, and no channel reports it.
 
-The posterior-mean churn coefficient is the second. `channelMeans`
-([`R/bart.R`](../../R/bart.R)) reduces the training channel and the test
-channel one reported observation at a time, allocating a length-S*C vector
-per observation, and how much of that the collector has not reclaimed by the
-peak is not a byte count. It is measured as the paired difference between the
-same cell fit gaussian and fit probit, which reports no posterior mean:
-250.8 MB against 232.9 MB at n = 1e5, p = 20, T = 200, C = 1, S = 10. Under
-`keepTrainingFits = FALSE`, which drops the training channel and its mean
-together, the same pair reads 303.4 against 304.8 and the gap is gone. That is
-180 bytes an observation, which n = 1e4 confirms (1.5 to 2.3 MB). It does not
-hold past a ceiling: at n = 1e6, p = 20 the rate would be 180 MB and the
-measured difference is 20.4 MB, so the model carries 20 MB as the ceiling the
-collector's own cycle puts on it. Neither end of that is a byte the source
-fixes, and two grid shapes sit outside the fit: n = 1e5, p = 10, where the
-difference is 0.0 MB and the model charges 18.0, and n = 1e5, S = 200, where
-it is 35.6 MB and the model charges 20.0.
-
-The leaf statistics cache's level count was the third, and is no longer one:
+The leaf statistics cache's level count was another, and is no longer one:
 the cache is pruned, and what stays resident is one partition per tree. The
 mechanism, not a node count: a cached entry is one leaf's ordered member list
 plus its (q + 1)^2-double crossproduct, and the cache is indexed by ARENA slot
@@ -249,10 +206,10 @@ Case 1: n = 1e5, p = 20, T = 200, C = 4, S = 500.
 | live trees, leaf values, Tree objects | chain | 0.17 |
 | per chain | | 162.97 |
 | engine total, 4.02 + 2.40 + 4*162.97 | | 658.3 |
-| x, two live copies 16*n*p, y 8*n, sigma, varcount | R | 33.0 |
-| yhat.train, two copies live at peak, 16*n*S*C | R | 3200.0 |
-| posterior-mean churn, 180*n to its ceiling | R | 18.0 |
-| peak, of which the engine is 17 pct | | 3909.3 |
+| x 8*n*p, y 8*n, sigma, varcount | R | 17.0 |
+| yhat.train 8*n*S*C | R | 1600.0 |
+| draw blocks 8*n*C*17 | R | 54.4 |
+| peak, of which the engine is 28 pct | | 2329.7 |
 
 Case 2: n = 1e6, p = 50, C = 1, everything else as above.
 
@@ -267,25 +224,17 @@ Case 2: n = 1e6, p = 50, C = 1, everything else as above.
 | live trees, leaf values, Tree objects | chain | 0.17 |
 | per chain | | 1628.17 |
 | engine total | | 1752.2 |
-| x, two live copies 16*n*p, y, sigma, varcount | R | 808.1 |
-| yhat.train, two copies live at peak, 16*n*S | R | 8000.0 |
-| posterior-mean churn, at its 20 MB ceiling | R | 20.0 |
-| peak, of which the engine is again 17 pct | | 10580.3 |
+| x 8*n*p, y, sigma, varcount | R | 408.1 |
+| yhat.train 8*n*S | R | 4000.0 |
+| draw blocks 8*n*17 | R | 136.0 |
+| peak, of which the engine is again 28 pct | | 6296.3 |
 
-Both cases were measured on this host, each as a single `bart` call under
-`/usr/bin/time -l` with n.burn = 0 and `sigest` supplied, once against the
-library built before the packaging copies came out and once after. Case 1:
-5847.0 MB before, 4234.8 MB after. Case 2: 15172.7 MB before, 11161.5 MB
-after. Both readings predate the ingestion guard above, which takes a
-further 8*n*p off each - 16.0 MB in case 1 and 400.0 MB in case 2 - and
-neither has been re-measured since. Each drop is one whole prediction array
-to within a megabyte - 1612.2 MB against a derived 1600.0, and 4011.2 MB
-against 4000.0 - which is
-what a copy count, and not a coefficient, predicts. Against the model as it
-stood when they were measured - which is the totals above plus the ingestion
-guard's 16.0 and 400.0 MB - case 1 reads 7.9 pct high and case 2 1.6 pct,
-both in the direction of the grid's own n = 1e5 residuals and case 1 wider
-than any of them.
+Both cases were measured on this host while packaging held three arrays and
+then two, each as a single `bart` call under `/usr/bin/time -l` with
+n.burn = 0 and `sigest` supplied: 5847.0 MB and then 4234.8 in case 1, 15172.7
+and then 11161.5 in case 2, each drop one whole prediction array to within
+12 MB. Neither has been measured since the last copy went; "What the single
+copy moved" has the grid.
 
 Two channels carry no row above, both owed once
 [6. Memory consequence](per-draw-callbacks.md#6-memory-consequence)'s
@@ -294,8 +243,8 @@ variance channel is one more n*S*C array, the same size as `yhat.train`'s own
 single copy - 1600.0 MB at case 1's shape, 4000.0 MB at case 2's; a BCF fit's
 per-forest fits channel is n*F*S*C at F = 2 forests (mu and tau), twice
 that - 3200.0 MB and 8000.0 MB. Both are the formula alone, not measured on
-an actual heteroscedastic or BCF fit, and whether packaging duplicates either
-channel the way it still duplicates `yhat.train` above is unmeasured.
+an actual heteroscedastic or BCF fit; the run writes both channels as it
+writes `yhat.train`, so each is held once beside its blocks.
 
 What the consuming arcs read off this: the three owned conditioning vectors
 plus the test offset (dec-B87, [docs/decisions.md](../decisions.md)) are
@@ -435,6 +384,31 @@ brought one row back.
   1.1 levels holds over the grid's two linear cells: 9.4 MB high at T = 200
   and 0.7 MB low at T = 75, against tolerances of 41.9 and 21.4 MB.
 
+## What the single copy moved
+
+A fit's run writes its draws in the order the fit stores them, a matrix kept
+whole is not copied for its column names, and the starting-sigma least squares
+decomposes one design outside R's heap.
+
+- The two transient-copy rows became the draw blocks' row, 17 draws a chain
+  at most where a whole array stood.
+- The posterior means are `colMeans` over the returned array, which allocates
+  its result alone, so the churn row and its measured coefficient are gone.
+  `colMeans` sums in one pass, in C's long double, a plain double on arm64,
+  where `mean()` corrects its sum in a second, so a mean can differ in its
+  last digits.
+- The ingestion bound fell from 8*n*p to nothing on a matrix kept whole. The
+  copy had been made to assign the matrix the attributes it already carried.
+
+- A column's distinct values were taken for every predictor, to refuse a fit in
+  which each holds one value: 69 MB of garbage at n = 1e5, p = 20, which had
+  arrived after the third recording and which no row held. The check now stops
+  at the first column that varies.
+- The same script on the code before these read 14 cells outside the tolerance.
+  At n = 1e5, p = 20, T = 200, C = 1 the cell fell from 291.6 MB to 215.8 at
+  S = 10 and from 559.1 to 388.6 at S = 200, and at n = 1e6 from 2257.8 to
+  1998.8.
+
 ## The largest avoidable allocations, ranked
 
 By bytes saved per line of change, at the two reference cases. The key is
@@ -446,7 +420,8 @@ second row is its own TODO entry rather than a change in this arc.
 | item | saved, case 1 | saved, case 2 | change | recommendation |
 | --- | --- | --- | --- | --- |
 | name `keepTrainingFits = FALSE` (legacy `keeptrainfits`) in the manual as the large-n lever | 3200 MB | 8000 MB | one sentence | taken, in the manual's Memory section; the figures are the two live copies, down from three |
-| take the column means over the returned layout and build that layout in one permutation, so neither extra copy exists | 1600 MB | 4000 MB | the R reshape and mean | TAKEN, measured 1612.2 MB and 4011.2 MB; the last copy would need the bridge to allocate the channel draw-major and the engine to write into it strided, which is its own item |
+| take the column means over the returned layout and build that layout in one permutation, so neither extra copy exists | 1600 MB | 4000 MB | the R reshape and mean | TAKEN, measured 1612.2 MB and 4011.2 MB |
+| write the draws in the returned layout as the run makes them, so the last copy goes too | 1546 MB | 3864 MB | a draw observer in the bridge ([`FitDraws`](../../src/fit_draws.hpp)) | TAKEN: 1600 and 4000 MB of copy for 54.4 and 136.0 of blocks. Finishing a fit is faster by the copy and by the means |
 | drop the transient complete-cases copy of the predictor matrix when nothing is missing | 16 MB | 400 MB | one branch in [`dbartsData`](../../R/data.R) | TAKEN, one guard in [`dbartsData`](../../R/data.R): the row selection runs only when a row is actually dropped. Measured at n = 1e5, p = 50, T = 200, S = 10 with `sigest` supplied, 410.0 MB to 367.6 MB - 42.4 MB against the derived 8*n*p of 40.0 |
 | prune the leaf statistics cache, or bound it by resident bytes rather than by tracked member bytes | 0 (constant leaf) | 0 (constant leaf) | the store and the draw | TAKEN, as the prune: [`drawFromPosteriorForNode`](../../src/bartcore/model.hpp) releases the slots that are not live leaves and [`storeCrossproduct`](../../src/bartcore/model.hpp) caps retained capacity at twice the membership. CONDITIONAL on a designated-covariate leaf, where the cache was 4*n per arena level per tree per chain and is now one partition per tree. Measured at n = 1e5, T = 200, C = 1 on the linear leaf: peak RSS 689.0 MB to 518.2 MB, member lists 248.3 MB to 86.1 MB, the fit 1.8 pct slower on the same cell. The honest-budget alternative was declined: it would have refused entries at a ceiling the cache was already near instead of giving the bytes back |
 | a cheaper starting sigma than an `lm` over the whole design | 0 today (packaging peaks higher) | 0 today | a few lines in [`estimateSigmaFromLinearModel`](../../R/utility.R) | TAKEN: [`residualStandardError`](../../R/utility.R) calls the QR routine `lm` calls, on the design matrix `model.matrix` would have built, and takes `summary.lm`'s own expression for sigma over it, so the estimate is bitwise unchanged with no model frame and no second design. Measured at n = 1e5, T = 200, S = 10 with no `sigest`: 348.9 to 318.5 MB at p = 10, 411.8 to 357.3 MB at p = 20, 588.5 to 511.2 MB at p = 50. Zero at either reference case, which supplies `sigest` |

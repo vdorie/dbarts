@@ -420,25 +420,24 @@ through `R CMD SHLIB`, self-gating on the toolchain. Fork 6.
 
 Case 1 (n = 1e5, p = 20, T = 200, C = 4, S = 500), gaussian single forest.
 Every `today` row below is a row of
-[Reference cases](memory-footprint.md#reference-cases) as it now stands, after
-the ingestion guard that note records took 8*n*p off the R-side predictor
-block - so its R row reads 33.0 MB here, not the 49.0 MB the pre-guard
-revision carried:
+[Reference cases](memory-footprint.md#reference-cases) as it now stands, a fit
+holding its draws once; section 1's figures are those of the audit that
+argued for the callback, when it held them twice:
 
 | | today | callback, `keepFits = FALSE` |
 | --- | --- | --- |
 | engine | 658.3 MB | 658.3 MB |
-| R, predictors and scalars | 33.0 MB | 33.0 MB |
-| yhat.train, two copies | 3200.0 MB | 0 |
-| per-draw scratch, 8*n*L*C | 0 | 3.2 MB |
+| R, predictors and scalars | 17.0 MB | 17.0 MB |
+| yhat.train | 1600.0 MB | 0 |
+| per-draw scratch, 8*n*L*C, and a fit's blocks | 54.4 MB | 3.2 MB |
 | caller's accumulator, 8*n*C | 0 | 3.2 MB |
-| peak | 3891.3 MB | 697.7 MB |
+| peak | 2329.7 MB | 681.7 MB |
 
 Case 2 (n = 1e6, p = 50, C = 1) carries a much larger R-side predictor block
-(808.1 MB): 8000.0 MB of `yhat.train` becomes 8.0 MB of scratch plus 8.0 MB
-of accumulator and the peak falls from 10560.3 MB to 2576.3 MB. The engine's
-share rises from 17 to 94 pct in case 1 and 17 to 68 pct in case 2, which is
-where the audit's remaining ranked items point.
+(408.1 MB): 4000.0 MB of `yhat.train` and 136.0 of blocks become 8.0 MB of
+scratch plus 8.0 MB of accumulator and the peak falls from 6296.3 MB to
+2176.3 MB. The engine's share rises from 28 to 97 pct in case 1 and 28 to
+81 pct in case 2.
 
 Two families are worth more than this: a heteroscedastic fit adds an n*S*C
 variance channel and a BCF fit n*F*S*C forest fits, neither reachable by
@@ -446,7 +445,7 @@ variance channel and a BCF fit n*F*S*C forest fits, neither reachable by
 formula-derived sizes under [Reference
 cases](memory-footprint.md#reference-cases), 1600.0 and 3200.0 MB at case 1's
 shape. The honest comparison is the manual's cheaper lever:
-`keepTrainingFits = FALSE` alone saves the same 3200 and 8000 MB for free, but
+`keepTrainingFits = FALSE` alone saves the same 1600 and 4000 MB for free, but
 DISCARDS the draws.
 
 ## 7. Threading interaction
