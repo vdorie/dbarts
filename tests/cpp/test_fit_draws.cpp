@@ -7,6 +7,8 @@
 
 #include "common.hpp"
 
+#include <thread>
+
 #include "fit_draws.hpp"
 
 using bartcore_bridge::FitDrawOrder;
@@ -178,6 +180,31 @@ void testOrder(const FitDrawOrder& order, bool chainsTakeTurns) {
         "the observer's values are in the fit's order");
 }
 
+/// Chains on threads of their own, whose places in a column are neighbors where
+/// the chains are kept apart; the thread sanitizer reads the writes.
+void testThreads(bool mergesChains) {
+  const FitDrawOrder order{40, 5, mergesChains};
+  Array<double> train(n * order.columnLength());
+  SamplerShape shape{};
+  shape.numObservations = n;
+  Results results;
+  results.trainingFits = train.values.data();
+  FitDraws fitDraws(order);
+  fitDraws.takeChannels(results, shape, 1.0);
+  const DrawHook hook = fitDraws.prepareRun(DrawHook());
+  std::vector<std::thread> chains;
+  for (std::size_t c = 0; c < order.numChains; ++c)
+    chains.emplace_back([&hook, &order, c]() {
+      for (std::size_t s = 0; s < order.numSamples; ++s) {
+        const Draw draw(c, s);
+        hook.fn(hook.context, &draw.info);
+      }
+    });
+  for (std::thread& chain : chains) chain.join();
+  check(holds(train, order, n, valueAt),
+        "chains on threads of their own fill one array");
+}
+
 void testStop() {
   const FitDrawOrder order{4, 1, true};
   Array<double> train(n * 4);
@@ -231,6 +258,8 @@ void runFitDrawsTests() {
         for (bool chainsTakeTurns : {true, false})
           testOrder(FitDrawOrder{numSamples, numChains, mergesChains},
                     chainsTakeTurns);
+  testThreads(true);
+  testThreads(false);
   testStop();
   testNoObserver();
   testBlockLength();
