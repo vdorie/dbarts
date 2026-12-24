@@ -949,13 +949,22 @@ constexpr double rescaleSliceWidth = 0.25;
 constexpr int rescaleSliceStepLimit = 1000;
 
 /// The collapsed rescaling move's schedule and slice interval: the
-/// probability with which an eligible sweep takes the move, and the slice
-/// step's initial width in log scale. Its step limit is
-/// rescaleSliceStepLimit. Each fixes the draw sequence, so none is a setting.
-/// The conditional's sd in log scale runs from about 0.1 to 0.9 with the size
-/// of the fit, which the one width has to serve.
+/// probability with which an eligible sweep takes the move, the slice step's
+/// initial width in log scale, and the most widths the interval may span. Each
+/// fixes the draw sequence, so none is a setting. The conditional's sd in log
+/// scale runs from about 0.1 to 0.9 with the size of the fit, which the one
+/// width has to serve.
+///
+/// The limit keeps one move from changing k by a factor of e^10 or more. Once
+/// the fit has every row on its own side, the log density only falls as
+/// -nu v on the side k shrinks on, so from a state whose log-likelihood is L
+/// below its largest the slice reaches v = L / nu. A chain still far from its
+/// posterior has L in the hundreds, and a draw over all of that would put k
+/// near 0 and the leaves where their squares overflow. The slice step keeps
+/// its target at any limit.
 constexpr double collapsedRescaleProbability = 0.25;
 constexpr double collapsedRescaleSliceWidth = 0.5;
+constexpr int collapsedRescaleSliceStepLimit = 20;
 
 /// The most a multiplicative bulk transform may scale a forest's totalFits in
 /// place, either way, before the cache is re-derived from the leaves. A gap
@@ -9443,7 +9452,8 @@ private:
         return v == 0.0 ? atZero : logDensityAt(v);
       };
       double factor = std::exp(sliceFromZero(
-        rng_, logDensity, collapsedRescaleSliceWidth, rescaleSliceStepLimit));
+        rng_, logDensity, collapsedRescaleSliceWidth,
+        collapsedRescaleSliceStepLimit));
       if (factorOut != nullptr) *factorOut = factor;
 
       keepCollapsedUndo();

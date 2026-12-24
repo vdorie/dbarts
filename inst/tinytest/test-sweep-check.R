@@ -119,6 +119,10 @@ expect_true(grepl(
   messageOf(natural[["leaf values probit 1e+300"]]),
   fixed = TRUE
 ))
+expect_true(endsWith(
+  messageOf(natural[["leaf values probit 1e+300"]]),
+  "So can a very small scale in k's prior. There can be other causes."
+))
 
 # the variance surface, whose fitted values fail first, and a grow sweep
 caught <- caughtBy(quote(bart(

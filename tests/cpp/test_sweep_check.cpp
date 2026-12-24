@@ -526,7 +526,8 @@ void testPlacedFailure() {
                      "the fit stopped at chain 1, sweep 1: k cannot be drawn, "
                      "because the leaf values are too large or are not "
                      "numbers (k = 1e-12, fixed). A very large response or "
-                     "offset can cause this. So can a very small k.",
+                     "offset can cause this. So can a very small k. There can "
+                     "be other causes.",
           "sweep check: a fixed k reads as fixed, with its own cause");
     destroyRngs(rngs);
   }

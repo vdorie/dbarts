@@ -690,13 +690,13 @@ expectWordsMoved(warmedWide(10L), fourWide, c(2:3, 0:1), 1:4, "four into ten")
 # a declined state stored under other weights or another censoring leaves the
 # latent values and the generators where they were
 binary <- as.double(y > median(y))
-logisticUnder <- function(w, collapse) {
+logisticUnder <- function(w, collapse, seed) {
   function() {
     sampler <- warmed(
       response = binary,
       weights = w,
       family = binomial(link = "logit"),
-      control = controlWith(keepTrees = FALSE)
+      control = controlWith(keepTrees = FALSE, seed = seed)
     )
     if (collapse) {
       sampler$setWeights(rev(w))
@@ -712,11 +712,21 @@ aftCollapsed <- function(status) {
     sampler
   }
 }
+# the state is declined where one of its trees splits a at a cut no row passes
+# once a has collapsed, as at about nine seeds in ten: the first that has one
+declinedSeed <- Find(
+  function(seed) {
+    state <- logisticUnder(weights, FALSE, seed)()$state
+    isFALSE(logisticUnder(weights, TRUE, seed)()$setState(state))
+  },
+  31:50
+)
+expect_false(is.null(declinedSeed))
 cases <- list(
   list(
     info = "declined under other weights",
-    make = logisticUnder(weights, TRUE),
-    state = logisticUnder(weights, FALSE)()$state
+    make = logisticUnder(weights, TRUE, declinedSeed),
+    state = logisticUnder(weights, FALSE, declinedSeed)()$state
   ),
   list(
     info = "declined under other censoring",

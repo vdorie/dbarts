@@ -16220,7 +16220,7 @@ static void testForestsSharedTotal() {
       double expected = std::exp(sliceFromZero(
         reference, logDensity,
         probit ? rescaleSliceWidth : collapsedRescaleSliceWidth,
-        rescaleSliceStepLimit));
+        probit ? rescaleSliceStepLimit : collapsedRescaleSliceStepLimit));
       ext_rng_destroy(reference);
 
       std::vector<std::vector<double>> otherMu;

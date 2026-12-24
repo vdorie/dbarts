@@ -70,8 +70,25 @@ shifted by c. That holds:
 - shrinkage moves an end to each rejected point;
 - the target enters only through comparisons with the level.
 
-Every one of these commutes with a shift. So by Theorem 2, g_(e^v')(x) is distributed as the marginal of x
-whenever x is.
+Every one of these commutes with a shift, at any width and any limit. So by Theorem 2, g_(e^v')(x) is
+distributed as the marginal of x whenever x is.
+
+**The step limit.** The width is w = 0.5 and the limit m = 20 (`collapsedRescaleSliceStepLimit`), so the slice
+interval, which holds 0, is never wider than m w = 10, and one move changes k by less than a factor of e^10,
+about 22,000. The limit is there for a chain that is not yet at its posterior. Once every row's fit has the
+sign of its outcome, each l_i only rises with v, up to 0, and log p_x falls on the right only as -nu v. From a
+state whose log-likelihood is L below its largest, the slice then runs to about v = L / nu, and a draw is
+uniform over it. At the posterior L is a few units. But rows that stand for many like outcomes (counts or
+trials of 20 and more, all one way) can be separated by the trees while L is still in the hundreds or
+thousands. At a limit of 1000, which the move took from the probit step at first, one move from there sent k
+below 1e-10 in 31 to 80 of 100 chains of 500 sweeps on such data, 10 of 400 stopping because the leaves'
+squares overflowed, and the chain came back in a few moves, within 64 sweeps. At 20 none of 1,000 chains,
+those data among them, did either. On ordinary data and at the posterior of separated data the two limits
+leave log k's autocorrelation about alike; at 5 it is longer.
+
+A k of 1e-3 to 1e-5 on separated rows of large counts is not that failure: the chi prior on k gives it that
+mass, and on one and two trees the move agrees there with the posterior by quadrature, where a chain without
+the move seldom or never goes in a million sweeps.
 
 **The latents.** The move reads no latent and writes none. The sweep's augmentation draw follows it before
 anything reads a latent and draws each omega_i from PG(w_i n_i, eta_i) at the moved state, its exact full

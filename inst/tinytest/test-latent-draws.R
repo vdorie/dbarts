@@ -232,8 +232,9 @@ rm(fit)
 # rows of 400 at log-odds near 0 step from their values, keeping a cache per
 # row, in every sweep but the first; a copy goes on from them, and setOffset and
 # setData each mark every row, whose next draws are fresh. The rescaling of the
-# trees is off: with every outcome the same it can send k to 0 and the log-odds
-# past 1e27, where a step forced on a row does not end in any useful time.
+# trees is off: a sweep that rescales draws every row fresh, so the counts would
+# not be exact, and with 400 like outcomes a row it can reach log-odds in the
+# thousands, where forced steps are slow: some seeds then take minutes.
 stepping <- dbarts::dbarts(
   x,
   y,

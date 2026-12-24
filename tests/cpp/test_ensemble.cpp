@@ -1155,6 +1155,76 @@ double runCollapsedStateTests(const char* label, ConstantLeafSampler& sampler,
   return ks;
 }
 
+/// The step limit, on a state whose every row falls on the side of its fit
+/// and whose log-likelihood is far below its largest, where the density along
+/// the orbit only falls as -nu v to the right: rows of count 400 whose
+/// responses are the signs of the fit the trees hold. No move from there passes
+/// a factor of exp(limit * width), and enough reach half of that to show the
+/// limit and not the density stops them. The same trees at the orbit point
+/// where the density peaks then take the invariance test, the slice there
+/// reaching past the limit on one side or the other in many of the moves.
+void checkStepLimit(const RescaleData& data, ext_rng* rng) {
+  RescaleData oneSided(data);
+  oneSided.offset.assign(rescaleN, 0.0);
+  oneSided.mask.assign(rescaleN, 1.0);
+  oneSided.counts.assign(rescaleN, 400.0);
+  std::unique_ptr<ConstantLeafSampler> sampler = makeRescaleSampler(
+    oneSided.x, oneSided.y, oneSided.counts.data(), nullptr, nullptr,
+    ResponseFamily::logistic, true, false, &rng);
+  Results none;
+  sampler->run(20, 0, none);
+  Chain<ConstantGaussianLeaf>& chain = sampler->chain(0);
+  TestPeer::rescaleTrees(chain) = true;
+  std::vector<double> fit = forestTotals(*sampler, 0);
+  for (size_t i = 0; i < rescaleN; ++i)
+    oneSided.y[i] = fit[i] > 0.0 ? 1.0 : 0.0;
+  check(sampler->setResponse(oneSided.y.data(), false) ==
+          ResponseUpdateResult::accepted,
+        "the one-sided fixture takes the signs of its fit");
+
+  // a tenth of the fit, so that the log-likelihood is far from its largest
+  // whatever the fit's size
+  FrozenForest fitted(chain);
+  fitted.moveTo(0.1);
+  FrozenForest frozen(chain);
+  CollapsedTarget target = collapsedTargetOf(frozen, oneSided);
+  double peak = 0.0;
+  for (double v = 0.0; v < 40.0; v += 0.01)
+    if (target.logDensity(v) > target.logDensity(peak)) peak = v;
+  double below = target.logDensity(peak) - target.logDensity(0.0);
+  const double reach = collapsedRescaleSliceStepLimit *
+                       collapsedRescaleSliceWidth;
+  double farthest = 0.0;
+  bool everyTaken = true;
+  size_t numFar = 0;
+  for (size_t m = 0; m < collapsedRedraws; ++m) {
+    frozen.moveTo(1.0);
+    double factor = 0.0;
+    everyTaken = TestPeer::drawCollapsedRescale(chain, &factor) && everyTaken;
+    farthest = std::max(farthest, std::fabs(std::log(factor)));
+    if (std::log(factor) > 0.5 * reach) ++numFar;
+  }
+  char what[240];
+  std::snprintf(what, sizeof what,
+                "collapsed logistic: from a state %.0f log units below its "
+                "peak no move passes a factor of e^%.0f (farthest %.3g, %zu of "
+                "%zu past half of it)", below, reach, farthest, numFar,
+                collapsedRedraws);
+  check(everyTaken && below > 30.0 * reach && reach == 10.0 &&
+          farthest <= reach && numFar > collapsedRedraws / 20, what);
+
+  frozen.moveTo(std::exp(peak));
+  FrozenForest atPeak(chain);
+  double worstDisagreement = 0.0;
+  double ks = collapsedInvarianceKs(atPeak, oneSided, collapsedDraws,
+                                    worstDisagreement);
+  std::snprintf(what, sizeof what,
+                "collapsed logistic, one-sided rows: one move from the target "
+                "stays at the target (sqrt(N) D %.3g against %.3g, worst "
+                "disagreement %.3g)", ks, rescaleKsBound, worstDisagreement);
+  check(ks < rescaleKsBound && worstDisagreement < 1.0e-10, what);
+}
+
 /// What a sweep's start holds that a canceled sweep must give back: every
 /// forest's leaves, totalFits, accumulated factor and k, and the response's
 /// latents, precisions, row marks and working response. A row out of the
@@ -1405,10 +1475,8 @@ void runCollapsedRescaleTests() {
   }
   TestPeer::kHyperprior(chain) = savedPrior;
   // a k whose square underflows: eligible, and its move finite. From a zero
-  // fit the k prior's term alone bounds the orbit on the side k grows on,
-  // and the slice is spent before 0.5 (k / s)^2 passes 1.5 log(k / 1e-170)
-  // by more than its depth: one move leaves k under 100. A term that had
-  // underflowed would leave that side open, and one move in forty past it.
+  // fit the density is k's prior alone, so moves taken one after another bring
+  // k back to where the prior has its mass and never past its reach.
   frozen.moveTo(1.0);
   TestPeer::forestK(chain) = 1.0e-170;
   double tinyFactor = 0.0;
@@ -1419,18 +1487,20 @@ void runCollapsedRescaleTests() {
                     TestPeer::forestK(chain) <= DBL_MAX;
   for (double v : forestTotals(*sampler, 0))
     tinyFinite = tinyFinite && std::isfinite(v);
-  double tinyWorstK = 0.0;
-  for (size_t m = 0; m < 400; ++m) {
-    frozen.moveToZeroFit();
-    TestPeer::forestK(chain) = 1.0e-170;
+  frozen.moveToZeroFit();
+  TestPeer::forestK(chain) = 1.0e-170;
+  double tinyWorstK = 0.0, tinyLastK = 0.0;
+  for (size_t m = 0; m < 1000; ++m) {
     TestPeer::drawCollapsedRescale(chain, nullptr);
-    tinyWorstK = std::max(tinyWorstK, TestPeer::forestK(chain));
+    tinyLastK = TestPeer::forestK(chain);
+    tinyWorstK = std::max(tinyWorstK, tinyLastK);
   }
   std::snprintf(what, sizeof what,
                 "%s: a k whose square underflows takes a finite move, and "
-                "from a zero fit no move passes its prior's reach (largest k "
-                "%.3g)", link, tinyWorstK);
-  check(tinyTaken && tinyFinite && tinyWorstK < 100.0, what);
+                "from a zero fit the moves return it to its prior's reach "
+                "(last k %.3g, largest %.3g)", link, tinyLastK, tinyWorstK);
+  check(tinyTaken && tinyFinite && tinyLastK > 1.0e-8 && tinyWorstK < 100.0,
+        what);
   frozen.moveTo(1.0);
 
   checkOrbitDeclines("the collapsed move", data, family, otherRng,
@@ -1496,6 +1566,13 @@ void runCollapsedRescaleTests() {
   double separatedKs = runCollapsedStateTests(label, *separatedSampler,
                                               separated, worstDisagreement);
   separatedSampler.reset();
+  {
+    ext_rng* limitRng =
+      ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+    ext_rng_setSeed(limitRng, 20261224u);
+    checkStepLimit(data, limitRng);
+    ext_rng_destroy(limitRng);
+  }
 
   // 1 to 4 again on a binomial response: successes out of 0 to 3 trials, a
   // row of no trials out of the likelihood beside the mask's rows, counts 1

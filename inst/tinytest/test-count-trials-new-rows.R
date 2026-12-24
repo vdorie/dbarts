@@ -51,7 +51,9 @@ set.seed(15L)
 atTotals <- predict(totalFit, futureRows, type = "ppd")
 expect_true(all(atTotals == round(atTotals)))
 expect_true(all(apply(atTotals, 2L, max) <= futureTrials))
-expect_true(all(abs(colMeans(atTotals) / futureTrials - 0.75) < 0.05))
+# the fit's own share lies up to 0.08 from 0.75 at these rows, by the seed; the
+# rows' trials misread as the data's 10 would put it 0.56 or more away
+expect_true(all(abs(colMeans(atTotals) / futureTrials - 0.75) < 0.12))
 # the draws of rows whose k is given, the totals being the same; a k missing
 # at some rows reads n there, with no refusal
 for (k in list(c(1L, 2L, 3L), c(1L, NA, 3L))) {
@@ -65,7 +67,7 @@ for (k in list(c(1L, 2L, 3L), c(1L, NA, 3L))) {
 set.seed(16L)
 testDraws <- dbarts::extract(totalFit, type = "ppd", sample = "test")
 expect_true(all(apply(testDraws, 2L, max) <= futureTrials))
-expect_true(all(abs(colMeans(testDraws) / futureTrials - 0.75) < 0.05))
+expect_true(all(abs(colMeans(testDraws) / futureTrials - 0.75) < 0.12))
 # n missing at a row leaves its trials unknown, refused by default with
 # na.action's remedies, naming no column the rows lack, and n missing
 # everywhere is read as absent
