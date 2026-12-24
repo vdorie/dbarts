@@ -1006,8 +1006,8 @@ struct AmplitudeState {
 /// formForestResponse call; a location forest routes into response, a variance
 /// forest could later route into weights.
 ///
-/// fitUnit is what 1 on the response model's working scale comes to on the scale
-/// of f's fits, infinite where no row's location reads them.
+/// fitUnit is what 1 on the response model's working scale comes to on the
+/// scale of f's fits, infinite where no row's location reads them.
 struct ForestResponse {
   const double* response;
   const double* weights;

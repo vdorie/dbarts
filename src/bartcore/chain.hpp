@@ -967,8 +967,8 @@ constexpr double totalFitsScaleBound = 2.0;
 /// summed from its trees again: 2 to half the digits of ResidT. Rounding at the
 /// reach is then half the digits of the fits, and past it more, which no later
 /// sweep would give back. In double it is what zeroMultiplierTolerance lets a
-/// coupling's multiplier enlarge a response by, so a small multiplier alone does
-/// not pass it.
+/// coupling's multiplier enlarge a response by, so a small multiplier alone
+/// does not pass it.
 template <typename ResidT>
 constexpr double totalFitsReachBound = static_cast<double>(
   std::uint64_t(1) << (std::numeric_limits<ResidT>::digits / 2));

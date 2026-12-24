@@ -889,7 +889,8 @@ std::vector<bool> testReachBound(const std::string& model, Make&& make,
         const std::size_t before = TestPeer::totalFitsResums(chain);
         if (which > 0) TestPeer::totalFitsReach(chain, f) = reach;
         s->run(1, 0, none);
-        const std::vector<double>& total = TestPeer::totalFitsInForest(chain, f);
+        const std::vector<double>& total =
+          TestPeer::totalFitsInForest(chain, f);
         const std::size_t numSums = TestPeer::totalFitsResums(chain) - before;
         if (which == 0) {
           plain = total;

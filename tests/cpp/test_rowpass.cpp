@@ -187,8 +187,8 @@ void testMagnitudes(std::size_t n) {
   }
   double ofNone = 0.0;
   if (n == 0) found = folded(ofNone) == 0.0 && ofNone == 0.0;
-  std::snprintf(what, sizeof what, "n = %zu: the largest magnitude in every row",
-                n);
+  std::snprintf(what, sizeof what,
+                "n = %zu: the largest magnitude in every row", n);
   check(found, what);
 
   // a fold of trees hands on what it stores: +5 and then -5 leaves nothing in
