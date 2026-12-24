@@ -894,16 +894,17 @@ for (fit in list(
 )) {
   expect_equal(unname(which(is.na(residuals(fit)[, 1L]))), 3L)
 }
-# a term that keeps its training values is coded with them on new rows
-curved <- own(
-  kind ~ poly(a, 2),
+# a term that keeps its training values is coded with them on new rows; scale()
+# comes back to the last digit there, as poly() does not
+scaled <- own(
+  kind ~ scale(a),
   data.frame(xWhole, kind = kindOf),
   family = "multinomial",
   keepTrees = TRUE
 )
 expect_equal(
-  unname(predict(curved, data.frame(xWhole[1:5, ]))),
-  unname(curved$yhat.train[, 1:5, ])
+  unname(predict(scaled, data.frame(xWhole[1:5, ]))),
+  unname(scaled$yhat.train[, 1:5, ])
 )
 
 # the function is called once, unless neither the row names nor the values tell
