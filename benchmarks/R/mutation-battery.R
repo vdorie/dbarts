@@ -860,9 +860,9 @@ mutations <- c(
       mh,
       paste0(
         "      if (active != nullptr && active[i] == 0.0) continue;\n",
-        "      histogram["
+        "      histogram_["
       ),
-      "      histogram[",
+      "      histogram_[",
       c(kTests("test-nbinom.R", "test-active-rows-pins.R"), kCpp()),
       "nbinom shape kernel: count histogram ignores the active-row mask"
     ),
