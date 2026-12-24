@@ -7757,6 +7757,9 @@ static void testCreationsReadSparsePredictors() {
 static void testFactoriesRefuseAlike() {
   std::uint64_t savedRngState = rngState;
   const CreationFixture fixture;
+  CreationFixture binary = fixture;
+  binary.family = ResponseFamily::probit;
+  for (double& y : binary.y) y = y > 0.0 ? 1.0 : 0.0;
   const std::int8_t rising[] = {1, 0, 0, 0}, none[] = {0, 0, 0, 0};
   const size_t covariate[] = {2}, first[] = {0};
   const std::vector<double> trials(CreationFixture::n, 2.0);
@@ -7786,6 +7789,7 @@ static void testFactoriesRefuseAlike() {
     const char* name;
     Edit edit;
     bool built[4];  // in creationRoutes' order
+    const CreationFixture* response = nullptr;  // the gaussian one's where null
   };
   const Row rows[] = {
     {"nothing more", [](SamplerOptions&) {}, {true, true, true, true}},
@@ -7814,6 +7818,12 @@ static void testFactoriesRefuseAlike() {
     {"a variance forest under a constraint", both(monotone, variance),
      {false, false, false, false}},
     {"single precision", single, {true, true, false, false}},
+    {"a probit response", [](SamplerOptions&) {}, {true, true, true, true},
+     &binary},
+    {"single precision under a probit response", single,
+     {false, false, false, false}, &binary},
+    {"Student-t errors", [](SamplerOptions& o) { o.residualDf = 4.0; },
+     {true, true, false, true}},
     {"single precision with a linear leaf", both(linear, single),
      {false, false, false, false}},
     {"single precision under a constraint", both(monotone, single),
@@ -7830,8 +7840,9 @@ static void testFactoriesRefuseAlike() {
     options.numTrees = 4;
     row.edit(options);
     for (size_t r = 0; r < 4; ++r) {
+      const CreationFixture& made = row.response ? *row.response : fixture;
       std::unique_ptr<SamplerBase> sampler =
-        fixture.create(creationRoutes[r], x.data(), options, rngs.data());
+        made.create(creationRoutes[r], x.data(), options, rngs.data());
       check((sampler != nullptr) == row.built[r],
             (std::string(nameOf(creationRoutes[r])) + ", " + row.name +
              (row.built[r] ? ": built" : ": refused"))
