@@ -563,7 +563,8 @@ clean:
 	rm -f test_level_shift.d test_capabilities.d
 	rm -f test_alloc.d test_fuzz.d test_nmath.d test_frequency.d test_pgdensity.d
 	rm -f test_pgdraw.d test_pgstep.d test_pgfreed.d test_pgrows.d test_pgunit.d
-	rm -f test_sweep_check.d test_marks.d test_rowpass.d test_rowtest.d
+	rm -f test_sweep_check.d test_marks.d test_rowpass.d test_treefits.d
+	rm -f test_rowtest.d
 	rm -f test_response_facts.d
 	rm -f test_bridge_core.d bridge_core.d refusal.d captured_error.d
 	rm -f sampler_build.d C_interface.d host_standalone.d
