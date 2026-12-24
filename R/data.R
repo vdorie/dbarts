@@ -4661,9 +4661,9 @@ dbartsData <- function(
       data <- asDataFrameableList(data)
       modelFrameCall <- handOn(modelFrameCall, list(data = data))
     }
-    # a lifted sparse column never reaches model.frame, so a numeric column,
-    # NA where one holds a missing value, stands for them there, which the
-    # caller's na.action and 'subset' then treat as any other predictor
+    # a lifted sparse column never reaches model.frame, so where one holds a
+    # missing value a numeric column, NA at those rows, stands for it there,
+    # which the caller's na.action and 'subset' treat as any other predictor
     modelFrameCall <- handOn(
       modelFrameCall,
       sparseMissingColumn(sparseColumns, nrow(data))

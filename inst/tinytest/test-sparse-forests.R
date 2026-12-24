@@ -386,17 +386,25 @@ for (response in c("y", "label")) {
     fixed = TRUE,
     info = response
   )
-  # nor every value of one, with a missing value or without
-  for (name in c("x1", "group")) {
-    expect_error(
-      fit(name, sparseFrame, function(object, ...) {
-        object[[standIn]] <- object[[standIn]] * 2
-        object
-      }),
-      paste0("changed values of '", name, "', which is sparse"),
-      info = response
-    )
-  }
+  # nor every value of one
+  expect_error(
+    fit("x1", sparseFrame, function(object, ...) {
+      object[[standIn]] <- object[[standIn]] * 2
+      object
+    }),
+    "changed values of 'x1', which is sparse",
+    info = response
+  )
+  # one that misses nothing is not shown, so the columns may be built anew
+  expect_identical(
+    fit(c("x4", "group"), sparseFrame, function(object, ...) {
+      as.data.frame(lapply(object, function(v) {
+        if (anyNA(v)) replace(v, is.na(v), 0) else v
+      }))
+    }),
+    fit(c("x4", "group"), denseFrame, fillIn("x4")),
+    info = response
+  )
 }
 
 # beside a sparse column a dense offset() term is still the offset, and a

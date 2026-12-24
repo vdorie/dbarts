@@ -175,29 +175,30 @@ liftSparseFormulaColumns <- function(formula, data) {
   )
 }
 
-## What stands for the lifted columns in the model frame of 'n' rows, which its
-## na.action and 'subset' treat as any other predictor: the rows' numbers, so
-## that a change of every value shows, NA where a column holds a missing value;
-## an empty list where no column was lifted.
+## What stands for lifted columns with a missing value in the model frame of
+## 'n' rows, which its na.action and 'subset' treat as any other predictor: the
+## rows' numbers, so that a change of every value shows, NA where a value is
+## missing; an empty list where none is, as a function may return only the
+## columns it knows of.
 sparseMissingColumn <- function(columns, n) {
-  if (length(columns) == 0L) {
-    return(list())
-  }
   rows <- unique(unlist(
     lapply(columns, sparseColumnMissingRows),
     use.names = FALSE
   ))
+  if (length(rows) == 0L) {
+    return(list())
+  }
   list(dbartsSparseMissing = replace(as.double(seq_len(n)), rows, NA_real_))
 }
 
 ## Refuses a caller's 'na.action' that changed the column sparseMissingColumn
 ## gave the model frame, where 'changed' names the columns it changed: no value
 ## is read back from that one into the lifted 'columns' it stands for, of which
-## those with a missing value are named, or all where none has one.
+## those with a missing value are named.
 refuseChangedSparseMissing <- function(changed, columns) {
   if ("(dbartsSparseMissing)" %in% changed) {
     missing <- lengths(lapply(columns, sparseColumnMissingRows)) > 0L
-    refuseChangedSparse(names(columns)[missing | !any(missing)])
+    refuseChangedSparse(names(columns)[missing])
   }
 }
 
