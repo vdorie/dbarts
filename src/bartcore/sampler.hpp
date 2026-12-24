@@ -446,7 +446,7 @@ public:
     } catch (...) {
       // the store sets its test count before it allocates, and a chain sizes
       // its test fits to it, so neither is left part way
-      data_.resetTestStorage();
+      dropTestRows();
       throw;
     }
     return true;
@@ -2680,7 +2680,7 @@ public:
     } catch (...) {
       // a test build part way is dropped, as are test rows quantized on the
       // grid the replacement moved
-      data_.resetTestStorage();
+      dropTestRows();
       resetChainsFrom(0);
       throw;
     }
@@ -2711,7 +2711,7 @@ public:
     } catch (...) {
       // a chain part way through sizing its test fits holds fewer than the
       // store's test rows, so the rows are dropped
-      data_.resetTestStorage();
+      dropTestRows();
       resetChainsFrom(c + 1);
       throw;
     }
@@ -4245,6 +4245,14 @@ private:
     }
     requantizeTestColumns(strategy, updateCutPoints);
     return PredictorUpdateResult::accepted;
+  }
+
+  /// Leaves the sampler with no test rows, giving back what each chain keeps
+  /// for them: what a throw while the test rows were being replaced comes to.
+  /// Allocates nothing.
+  void dropTestRows() noexcept {
+    data_.resetTestStorage();
+    for (auto& chain : chains_) chain->resizeTestStorage();
   }
 
   /// Re-quantize the transaction's columns into the test block after a

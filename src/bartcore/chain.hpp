@@ -34,6 +34,7 @@
 #include "rowpass.hpp"
 #include "scan.hpp"
 #include "sweep_check.hpp"
+#include "test_leaf_map.hpp"
 #include "tree.hpp"
 
 namespace bartcore {
@@ -875,6 +876,7 @@ struct VarianceForest {
   std::vector<double> factorByTree;
   std::vector<double> combinedVariance;      // s^2(x_i), length n
   std::vector<double> combinedVarianceTest;  // s^2(x_test_i), length nTest
+  TestLeafMap testLeaves;  // which leaf each test row reaches in each tree
   std::vector<double> meanResidual;      // scratch e_i = y_i - f(x_i), per sweep
   std::vector<double> divisor;           // scratch s^2_{-j}(x_i), per tree
   std::vector<double> treeResidual;      // scratch e_i / sqrt(s^2_{-j}), per tree
@@ -2323,16 +2325,22 @@ public:
   /// the new share of the budget on the next routing.
   void setNumThreads(size_t numThreads) { options_.numThreads = numThreads; }
 
-  /// Called after the shared store's test data changes.
+  /// Called after the shared store's test data changes. Allocates nothing
+  /// where the store holds no test row, and no map of the test rows' leaves
+  /// where the coupling defines no test fits to read one.
   void resizeTestStorage() {
+    const size_t numTest = data_.numTestObservations;
+    const size_t numMapped = testFitsAreDefined() ? numTest : 0;
     for (Forest<L, ResidT>& forest : forests_) {
-      forest.totalTestFits.assign(data_.numTestObservations, 0.0);
+      forest.totalTestFits.assign(numTest, 0.0);
+      forest.testLeaves.resize(numMapped, forest.numTrees);
       if constexpr (CovariateLeafModel<L>)
         forest.leaf.rebuildTestCovariates(data_);
     }
-    if (varianceForest_)
-      varianceForest_->combinedVarianceTest.assign(data_.numTestObservations,
-                                                   1.0);
+    if (varianceForest_) {
+      varianceForest_->combinedVarianceTest.assign(numTest, 1.0);
+      varianceForest_->testLeaves.resize(numTest, varianceForest_->numTrees);
+    }
   }
 
   /// One run of (numBurnIn + numSamples) * numThin sweeps, recording the
@@ -2443,6 +2451,7 @@ public:
       size_t last = restUnreached_ ? vf.numTrees : varianceTreeInFlight_ + 1;
       for (size_t j = varianceTreeInFlight_; j < last; ++j) {
         vf.trees[j].initialize(vf.indexBuffer.data() + j * n, n);
+        vf.testLeaves.markStale(j);
         misc_setVectorToConstant(vf.factorByTree.data() + j * n, n, 1.0);
       }
       for (size_t i = 0; i < n; ++i) {
@@ -2475,6 +2484,8 @@ public:
     }
     reset = reset || (table != nullptr &&
                       table->capacity() < tree.nodes.size() * stride);
+    // whether or not it is reset: an accepted move that threw changed it
+    forest.testLeaves.markStale(t);
     if (reset) tree.initialize(forest.indexBuffer.data() + t * n, n);
     if (table != nullptr) {
       if (table->size() < tree.nodes.size() * stride)
@@ -2517,6 +2528,20 @@ public:
     settleAfterAllocationFailure();
   }
 
+  /// Puts forest f's tree t in flight as one drawn, grown or installed whole:
+  /// a throw sends it back to a single leaf (settleAfterAllocationFailure). Its
+  /// test rows are to be routed again.
+  void beginRegrowth(size_t f, size_t t) noexcept {
+    forestInFlight_ = f;
+    treeInFlight_ = t;
+    treeInFlightRegrown_ = true;
+    forests_[f].testLeaves.markStale(t);
+  }
+  /// beginRegrowth for variance tree j.
+  void beginVarianceRegrowth(size_t j) noexcept {
+    varianceTreeInFlight_ = j;
+    varianceForest_->testLeaves.markStale(j);
+  }
   /// Marks forest f's tree t as the one a rebuild of every tree, in order,
   /// is at, so a throw sends it and every tree after it back to a single
   /// leaf (settleAfterAllocationFailure).
@@ -2803,6 +2828,10 @@ public:
                       iteration / numThin < numBurnIn) != 0)
         return true;
 
+#ifndef NDEBUG
+      assertTestLeavesMatchTrees();
+#endif
+
       bool record = (iteration + 1) % numThin == 0 &&
                     iteration / numThin >= numBurnIn;
       size_t sampleNum = record ? iteration / numThin - numBurnIn : 0;
@@ -3011,6 +3040,7 @@ public:
             metropolisJumpForTree(ctx, forest.leaf, rng_, forest.trees[t],
                                   forest.treeY.data(), sigma_, &stepTaken,
                                   &stepType, &changedNode);
+            if (stepTaken) forest.testLeaves.markStale(t);
             // move-census scaffolding: the settled shape, nothing else
             BARTCORE_CENSUS_TREE(forest.trees[t]);
             // accepted changes and deaths strand pooled mask words; no rule
@@ -3044,7 +3074,9 @@ public:
           // the draw writes this tree's new leaf values: the constant leaf's mu
           // table, or the dense slab
           sampleParametersAndSetFits(forest, t, treeFits);
-          if (predictTest) addTreeTestFits(forest, t);
+          // read before the next tree's draw writes over what this one cached
+          if constexpr (L::hasFunctionParams)
+            if (predictTest) addTestFits(forest, t, t + 1);
           treeInFlight_ = noTreeInFlight;
 
           // flatten while the freshly drawn parameters are live
@@ -3054,6 +3086,11 @@ public:
               (forest.savedSlotBase + sampleNum) % forest.savedTreeCapacity,
               treeFits);
         }
+
+        // in one pass over the test rows, the leaf values being as each tree's
+        // draw left them: a coupling moves them only once every forest is drawn
+        if constexpr (!L::hasFunctionParams)
+          if (predictTest) addTestFits(forest, 0, forest.numTrees);
 
         // rebuild the running total for the latent/sigma updates and recording;
         // the last tree's new fits retire here instead of in a pass of their own
@@ -3736,9 +3773,7 @@ public:
         // root always lands), and the leaves are then discarded, as this
         // entry returns trees without leaf values.
         int rejected = 0, outsideCone = 0;
-        forestInFlight_ = f;
-        treeInFlight_ = t;
-        treeInFlightRegrown_ = true;
+        beginRegrowth(f, t);
         while (true) {
           PriorTreeDraw drawn = drawTreeFromPriorOnce(forest, t, y, weights);
           if (drawn == PriorTreeDraw::accepted) break;
@@ -3829,6 +3864,7 @@ public:
   void resetTreeToBareRoot(Forest<L, ResidT>& forest, size_t t) {
     size_t n = data_.numObservations;
     forest.trees[t].initialize(forest.indexBuffer.data() + t * n, n);
+    forest.testLeaves.markStale(t);
     resetPriorTreeParameters(forest, t);
   }
 
@@ -3973,9 +4009,7 @@ public:
       for (size_t f = 0; f < forests_.size() && accepted; ++f) {
         Forest<L, ResidT>& forest = forests_[f];
         for (size_t t = 0; t < forest.numTrees; ++t) {
-          forestInFlight_ = f;
-          treeInFlight_ = t;
-          treeInFlightRegrown_ = true;
+          beginRegrowth(f, t);
           bool held = drawTreeFromPriorOnce(forest, t, y, weights) ==
                       PriorTreeDraw::accepted;
           // a refused tree goes back to the bare root, so no tree outside
@@ -4094,9 +4128,7 @@ public:
             // place of metropolisJumpForTree; the reset returns it to a single
             // root over the full index buffer, then setNodeAverages primes the
             // root statistic the scan's no-split term reads
-            forestInFlight_ = f;
-            treeInFlight_ = t;
-            treeInFlightRegrown_ = true;
+            beginRegrowth(f, t);
             forest.trees[t].initialize(forest.indexBuffer.data() + t * n, n);
             forest.trees[t].setNodeAverages(forest.treeY.data(), forestWeights);
             growTreeFromRoot(data_, forest.treePrior, forest.leaf, rng_,
@@ -4197,7 +4229,7 @@ public:
     for (size_t j = 0; j < vf.numTrees; ++j) {
       Tree& tree = vf.trees[j];
       int rejected = 0;
-      varianceTreeInFlight_ = j;
+      beginVarianceRegrowth(j);
       while (true) {
         tree.initialize(vf.indexBuffer.data() + j * n, n);
         // treeResidual is the sweep's own per-tree scratch and is refilled by
@@ -4568,9 +4600,11 @@ public:
       Forest<L, ResidT>& forest = forests_[f];
       TreeParameters& params = state.params[f];
       const std::vector<std::size_t>& survivors = state.survivors[f];
+      // the transaction may have moved a split or drawn where its missing rows
+      // go; a tree that splits on no touched column reads no test code it moved
+      for (size_t t : survivors) forest.testLeaves.markStale(t);
       if constexpr (L::hasFunctionParams) {
         (void) params;
-        (void) survivors;
         forest.leaf.regatherTrainingCovariates(data_);
       } else {
         // vector leaves read raw covariate values: pick up the installed ones
@@ -4611,6 +4645,7 @@ public:
     std::size_t n = data_.numObservations;
     for (std::size_t k = 0; k < state.varianceSurvivors.size(); ++k) {
       std::size_t j = state.varianceSurvivors[k];
+      vf.testLeaves.markStale(j);
       Tree& tree = vf.trees[j];
       const std::vector<double>& leafValues = state.varianceParams[j];
       double* factor = vf.factorByTree.data() + j * n;
@@ -5358,6 +5393,7 @@ public:
     for (size_t f = 0; f < forests_.size(); ++f) {
       Forest<L, ResidT>& forest = forests_[f];
       markRebuildAt(f, 0);
+      forest.testLeaves.markEveryTreeStale();
       misc_setVectorToConstant(forest.totalFits.data(), n, 0.0);
       forest.totalFitsScale = 1.0;
 
@@ -6464,9 +6500,7 @@ public:
     size_t paramStride = 1;
     if constexpr (L::hasVectorParams) paramStride = forest.leaf.numParams();
     for (size_t t = 0; t < forest.numTrees; ++t) {
-      forestInFlight_ = f;
-      treeInFlight_ = t;
-      treeInFlightRegrown_ = true;
+      beginRegrowth(f, t);
       forest.trees[t].initialize(forest.indexBuffer.data() + t * n, n);
       const std::uint64_t* masks =
         fs.treeMasks.empty() ? nullptr : fs.treeMasks[t].data();
@@ -6928,6 +6962,7 @@ public:
     double initialVariance = sigma * sigma;
     for (size_t j = 0; j < vf.numTrees; ++j)
       vf.trees[j].initialize(vf.indexBuffer.data() + j * n, n);
+    vf.testLeaves.markEveryTreeStale();
     std::fill(vf.factorByTree.begin(), vf.factorByTree.end(),
               std::pow(initialVariance, 1.0 / static_cast<double>(vf.numTrees)));
     std::fill(vf.combinedVariance.begin(), vf.combinedVariance.end(),
@@ -7176,6 +7211,7 @@ private:
     tree.birth(data_, 0, rule, residual, weights);
     int32_t rightChild = tree.at(0).leftChild + 1;
     tree.at(rightChild).begin = tree.at(rightChild).end;
+    forest.testLeaves.markStale(0);
     if constexpr (leafIsConstant) rebuildLeafOf(forest, 0);
 
     forest.updateK = true;
@@ -7845,40 +7881,43 @@ private:
     fn(0, numTest);
   }
 
-  /// Takes the store's test rows to the leaves of a live tree: calls
-  /// atLeaf(leaf, rows, count) as Tree::routeRows() does, for a block of rows at
-  /// a time and from more than one thread.
-  template <typename AtLeaf>
-  void routeTestRows(const Tree& tree, const AtLeaf& atLeaf) {
-    splitTestRows([&](size_t begin, size_t end) {
-      forEachRowBlock(begin, end, [&](index_t* rows, size_t count) {
-        tree.routeRows(data_, data_.test, rows, count, atLeaf);
-      });
-    });
+  /// Tree t's fit by test row, counted from test row \p begin: treeFitByRow's
+  /// twin, read through the test rows' map from the leaf values the tree holds.
+  /// For a function-valued leaf those are what its last draw cached.
+  auto testFitByRow(const Forest<L, ResidT>& forest, size_t t,
+                    size_t begin) const {
+    const std::uint32_t* leafOf = forest.testLeaves.leafOf(t) + begin;
+    if constexpr (L::hasFunctionParams)
+      return [&leaf = forest.leaf, &tree = forest.trees[t], leafOf,
+              begin](size_t i) BARTCORE_ALWAYS_INLINE {
+        return leaf.fitForTestObservationForNode(
+          tree, static_cast<int32_t>(leafOf[i]), begin + i);
+      };
+    else if constexpr (L::hasVectorParams)
+      return [&leaf = forest.leaf, params = forest.paramsByTree[t].data(),
+              stride = forest.leaf.numParams(), leafOf,
+              begin](size_t i) BARTCORE_ALWAYS_INLINE {
+        return leaf.fitForTestObservation(params + leafOf[i] * stride,
+                                          begin + i);
+      };
+    else
+      return GatheredFit{forest.muByTree[t].data(), leafOf,
+                         forest.muByTree[t].size()};
   }
 
-  /// Adds tree t's fits at the test rows into its forest's test total, from the
-  /// leaf values it holds. For a function-valued leaf those are what its last
-  /// draw cached, which the next tree's draw overwrites: call this before it.
-  void addTreeTestFits(Forest<L, ResidT>& forest, size_t t) {
-    const Tree& tree(forest.trees[t]);
-    const Add add{forest.totalTestFits.data()};
-    routeTestRows(tree, [&](int32_t leaf, const index_t* rows, size_t count) {
-      if constexpr (L::hasFunctionParams) {
-        add([&](size_t i) {
-          return forest.leaf.fitForTestObservationForNode(tree, leaf, i);
-        }, rows, count);
-      } else if constexpr (L::hasVectorParams) {
-        const double* params = forest.paramsByTree[t].data() +
-          static_cast<size_t>(leaf) * forest.leaf.numParams();
-        add([&](size_t i) {
-          return forest.leaf.fitForTestObservation(params, i);
-        }, rows, count);
-      } else {
-        add(ConstantFit{forest.muByTree[t][static_cast<size_t>(leaf)]}, rows,
-            count);
-      }
+  /// Adds the fits at the test rows of forest's trees [\p first, \p last) into
+  /// its test total, in tree order, once the rows of those marked are routed
+  /// again. A function-valued leaf's next draw writes over what the last one
+  /// cached, so its trees come one at a time, each before the next is drawn.
+  void addTestFits(Forest<L, ResidT>& forest, size_t first, size_t last) {
+    splitTestRows([&](size_t begin, size_t end) {
+      forest.testLeaves.route(data_, forest.trees, first, last, begin, end);
+      foldFits<std::plus<>>(
+        last - first, end - begin,
+        [&](size_t k) { return testFitByRow(forest, first + k, begin); },
+        forest.totalTestFits.data() + begin);
     });
+    forest.testLeaves.clearMarks(first, last);
   }
 
   /// Recursive growth from the UNRESTRICTED prior: growth is Bernoulli in the
@@ -8156,6 +8195,7 @@ private:
         metropolisJumpForTree(ctx, vf.leaf, rng_, vf.trees[j],
                               vf.treeResidual.data(), 1.0, &stepTaken,
                               &stepType, &changedNode);
+        if (stepTaken) vf.testLeaves.markStale(j);
         // move-census scaffolding: the settled shape, nothing else
         BARTCORE_CENSUS_TREE(vf.trees[j]);
       }
@@ -8252,22 +8292,27 @@ private:
                             : nullptr);
   }
 
-  /// Route the test rows through every variance tree and multiply their leaf
-  /// factors into s^2(x_test), the test analog of the maintained combined
-  /// variance; called only when a recorded sweep needs the test channel.
+  /// Forms s^2(x_test), the product of the variance trees' leaf factors at each
+  /// test row: the test analog of the maintained combined variance. Called only
+  /// when a recorded sweep needs the test channel, or a caller reads it.
   void refreshVarianceTestFits() {
     VarianceForest& vf = *varianceForest_;
-    double* fits = vf.combinedVarianceTest.data();
-    misc_setVectorToConstant(fits, data_.numTestObservations, 1.0);
-    std::vector<double> leafValues;
-    for (std::size_t j = 0; j < vf.numTrees; ++j) {
-      recoverVarianceLeafValues(vf, j, leafValues);
-      routeTestRows(vf.trees[j], [&](int32_t leaf, const index_t* rows,
-                                     std::size_t count) {
-        Multiply{fits}(ConstantFit{leafValues[static_cast<std::size_t>(leaf)]},
-                       rows, count);
-      });
-    }
+    TreeParameters factors(vf.numTrees);
+    for (std::size_t j = 0; j < vf.numTrees; ++j)
+      recoverVarianceLeafValues(vf, j, factors[j]);
+    splitTestRows([&](std::size_t begin, std::size_t end) {
+      vf.testLeaves.route(data_, vf.trees, 0, vf.numTrees, begin, end);
+      double* fits = vf.combinedVarianceTest.data() + begin;
+      std::fill(fits, fits + (end - begin), 1.0);
+      foldFits<std::multiplies<>>(
+        vf.numTrees, end - begin,
+        [&](std::size_t j) {
+          return GatheredFit{factors[j].data(), vf.testLeaves.leafOf(j) + begin,
+                             factors[j].size()};
+        },
+        fits);
+    });
+    vf.testLeaves.clearMarks(0, vf.numTrees);
   }
 
   /// Rebuild the variance forest from a flat state's variance trees: rebuild
@@ -8306,7 +8351,7 @@ private:
     for (std::size_t i = 0; i < n; ++i) vf.combinedVariance[i] = 1.0;
     for (std::size_t j = 0; j < vf.numTrees; ++j) {
       Tree& tree = vf.trees[j];
-      varianceTreeInFlight_ = j;
+      beginVarianceRegrowth(j);
       tree.initialize(vf.indexBuffer.data() + j * n, n);
       const std::uint64_t* maskWords =
         masks.empty() ? nullptr : masks[j].data();
@@ -8396,6 +8441,7 @@ private:
       const Tree::LiveRows* liveRows = nullptr) {
     VarianceForest& vf = *varianceForest_;
     std::size_t n = data_.numObservations;
+    vf.testLeaves.markEveryTreeStale();
     std::vector<double> leafValues;
     for (std::size_t j = 0; j < vf.numTrees; ++j) {
       Tree& tree = vf.trees[j];
@@ -8615,10 +8661,25 @@ private:
     return true;
   }
 
-  /// The forest cache rule ForestCombiner::afterCombine states, asserted at
-  /// the end of every sweep run() and growForestFromRoot() take. R's build
-  /// defines NDEBUG, so this is live only in tests/cpp.
+  /// Asserts that every tree, mean and variance, not marked to route its test
+  /// rows again sends them where its map says: before each sweep of run(), so
+  /// that a change made between runs or in a sweep hook is seen before a move
+  /// marks the tree over it, and with assertForestCachesMatchLeaves().
+  void assertTestLeavesMatchTrees() const {
+    if (data_.numTestObservations == 0) return;
+    if (testFitsAreDefined())
+      for (const Forest<L, ResidT>& forest : forests_)
+        assert(forest.testLeaves.matches(data_, forest.trees));
+    assert(!varianceForest_ ||
+           varianceForest_->testLeaves.matches(data_, varianceForest_->trees));
+  }
+
+  /// The forest cache rule ForestCombiner::afterCombine states, and the test
+  /// rows' maps, asserted at the end of every sweep run() and
+  /// growForestFromRoot() take. R's build defines NDEBUG, so this is live only
+  /// in tests/cpp.
   void assertForestCachesMatchLeaves() const {
+    assertTestLeavesMatchTrees();
     if constexpr (leafIsConstant)
       for (size_t f = 0; f < forests_.size(); ++f) {
         assert(totalFitsMatchLeaves(
@@ -10303,7 +10364,7 @@ private:
 
   // Persistent pool for parallel test-fit routing, sized to this chain's
   // share of the thread budget; created lazily, never below the cutoff. The
-  // forests borrow it through routeTestRows.
+  // forests borrow it through splitTestRows.
   misc_mt_manager_t testFitPool_ = nullptr;
 
   // The fused roll's sums by node, one set a kind of sum. They grow to the
