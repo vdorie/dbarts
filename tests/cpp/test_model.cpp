@@ -9918,6 +9918,28 @@ struct OrdinalRowForm {
   }
 };
 
+// A row whose fit is not a number gets a latent on its side of the cutpoints:
+// probit's of either sign at K = 2, and at K = 3 the interior category's
+// midpoint and the top one's bound.
+static void testOrdinalLatentsWithoutAMean() {
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(rng, 7043);
+  const double categories[] = {1.0, 2.0, 3.0};
+  const double fits[] = {std::nan(""), std::nan(""), std::nan("")};
+  OrdinalResponse two(categories, nullptr, 2, 2);
+  OrdinalResponse three(categories, nullptr, 3, 3);
+  two.refreshLatents(rng, fits, 1.0);
+  three.refreshLatents(rng, fits, 1.0);
+  const double top = three.ordinalThresholds()[1];
+  check(
+    two.latents()[0] == -DBL_EPSILON && two.latents()[1] == DBL_EPSILON &&
+      three.latents()[0] == -DBL_EPSILON && three.latents()[1] == 0.5 * top &&
+      three.latents()[2] == top,
+    "an ordinal row with no mean gets a latent in its category's interval"
+  );
+  ext_rng_destroy(rng);
+}
+
 // Every refresh reads the fits, cutpoints, offset, response, weights, mask and
 // data in force, whatever changed since the last one: after each change the
 // response's sweeps are OrdinalRowForm's, latent for latent, with proposals
@@ -9937,7 +9959,7 @@ static void testOrdinalRefreshReadsWhatIsInForce() {
     offset2[i] = 2.0 * runif01() - 0.5;
     mask[i] = i % 4 == 1 ? 0.0 : 1.0;
     weights[i] = i % 5 == 2 ? 0.0 : 1.0;
-    fractions[i] = i % 3 == 0 ? 0.25 : 1.0;
+    fractions[i] = i % 3 == 0 ? 0.25 : i % 7 == 1 ? 0.0 : 1.0;
   }
   OrdinalResponse response(y.data(), offset.data(), n, K);
   OrdinalRowForm rows{K, {0.0, 1.0, 2.0, 3.0}, {}};
@@ -10003,7 +10025,7 @@ static void testOrdinalRefreshReadsWhatIsInForce() {
   agrees(y, none, both, "a response under both");
   response.setActiveRows(nullptr);
   response.setWeights(fractions.data());
-  agrees(y, none, all, "fractional weights, whose rows are in once");
+  agrees(y, none, fractions, "fractional weights, whose rows are in once");
   response.setWeights(nullptr);
 
   rows.gamma = {0.0, 0.4, 1.9, 2.2};
@@ -13404,6 +13426,14 @@ static void testTruncatedNormalUpperBulk() {
   }
   check(reflected, "upper bulk truncated normal: the draw is its reflection "
                    "below the mean, bitwise");
+  // an interval so narrow that rounding alone would carry one draw in ten out
+  const double lower = 1.7, upper = 1.7 + 4e-16;
+  bool inside = true;
+  for (int i = 0; i < 1000; ++i) {
+    double x = ext_rng_simulateTruncatedNormalScale1(rng, 0.0, lower, upper);
+    inside = inside && x >= lower && x <= upper;
+  }
+  check(inside, "a draw from a narrow interval lies in it");
   ext_rng_destroy(rng);
   printf("ok: upper bulk truncated normal (worst |z| %.2f)\n", worstZ);
 }
@@ -14352,6 +14382,7 @@ void runModelTests(ext_rng* rng) {
   testSignedNormalTails();
   testOrdinalThresholdConditional(rng);
   testOrdinalProbitEquivalence(rng);
+  testOrdinalLatentsWithoutAMean();
   testOrdinalRefreshReadsWhatIsInForce();
   testOrdinalStateRoundTrip();
   testActiveRowsProbitKernel(rng);

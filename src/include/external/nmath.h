@@ -6,8 +6,10 @@
 // with cheaper scalings and R's values). For the other five the implementation
 // is fixed when the code is compiled: R's own math library in the R package,
 // so every draw is what R computes, and a copy of R's routines, renamed with a
-// dbarts_nmath_ prefix, when DBARTS_HOST_STANDALONE is defined. Nothing here
-// includes Rmath.h.
+// dbarts_nmath_ prefix, when DBARTS_HOST_STANDALONE is defined. After them, two
+// functions built on pnorm: a normal tail that keeps its precision on either
+// side of 0, and an interval's probability from two. Nothing here includes
+// Rmath.h.
 
 #include <math.h> // signbit
 

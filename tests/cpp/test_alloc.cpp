@@ -2742,6 +2742,20 @@ void runFlatEntriesArm() {
   };
   check(countAllocations([&] { setCodes(sampler); }) == 0,
         "flat entries: an ordinal response set allocates nothing");
+  {
+    // so are rows out by weight at creation, or at new data, that come in later
+    const double categories[] = {1.0, 2.0, 3.0, 2.0};
+    const double none[] = {0.0, 0.0, 0.0, 0.0}, all[] = {1.0, 1.0, 1.0, 1.0};
+    double unused = 1.0;
+    bartcore::OrdinalResponse response(categories, nullptr, 2, 3, none);
+    const long created = countAllocations([&] { response.setWeights(all); });
+    response.setData(categories, nullptr, none, nullptr, nullptr, 4, &unused);
+    const long renewed = countAllocations([&] { response.setWeights(all); });
+    check(
+      created == 0 && renewed == 0,
+      "an ordinal response has room for the rows its weights leave out"
+    );
+  }
   spec.family = DBARTS_FAMILY_NBINOM;
   setAgainAfterFailure("a count response", spec, [&](dbarts_sampler* s) {
     return dbarts_sampler_setResponse(s, larger.data(), 1);
