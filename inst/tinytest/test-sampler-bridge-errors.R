@@ -373,6 +373,34 @@ offsetTest <- dbarts(
 expect_identical(c(offsetTest$run(1L, 1L)$test), c(Inf, -Inf))
 rm(offsetTest)
 
+# a sparse test set is refused where a leaf covariate would be read from it,
+# with the offset that came with it, and the test set in force stays
+if (requireNamespace("Matrix", quietly = TRUE)) {
+  linearLeaf <- dbarts(
+    x,
+    y,
+    test = x[1:2, ],
+    offset.test = c(0.1, 0.2),
+    leaf.prior = linear(columns = 1L),
+    control = control,
+    n.trees = 3L
+  )
+  before <- linearLeaf$data
+  sparseRows <- Matrix::sparseMatrix(
+    i = 1:4,
+    j = c(1L, 2L, 1L, 2L),
+    x = c(0.2, 0.4, 0.6, 0.8),
+    dims = c(50L, 2L)
+  )
+  expect_error(
+    linearLeaf$setTestPredictorAndOffset(sparseRows, rep(0.5, 50L)),
+    pattern = "leaf covariate column cannot be a sparse test column"
+  )
+  expect_identical(linearLeaf$data, before)
+  expect_identical(dim(linearLeaf$run(0L, 1L)$test), c(2L, 1L))
+  rm(linearLeaf, before, sparseRows)
+}
+
 rm(sampler, control, x, y, n)
 
 for (key in c("tombstone.control.n.trees", "tombstone.control.useQuantiles")) {
