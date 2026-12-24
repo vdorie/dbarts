@@ -256,12 +256,12 @@ reads only the two groups it bounds; the groups follow the response, the weights
 the mask and the data, as the proposal scales do, and are made with them. Each
 probability is kept as the tail on its own side of 0 with the side in its sign
 ([`ext_signedNormalTail`](../../src/include/external/nmath.h)), which gives an
-interval above the mean the precision one below it has. A category's likelihood
+interval above the mean the precision one below it has. A cutpoint's likelihood
 ratio is one running product
 ([`LogProductSum`](../../src/bartcore/logsum.hpp)). Measured on x86 (i3-14100, 75
-trees, 10 predictors, a prototype of this form): 0.89, 0.79 and 0.73 of a whole
-sweep's time before at 3, 5 and 10 categories and 5,000 rows; keeping the
-probabilities without the groups gave 1.05, 0.97 and 0.94.
+trees, 10 predictors): 0.89, 0.79 and 0.73 of a whole sweep's time before at 3, 5
+and 10 categories and 5,000 rows. A prototype that kept the probabilities without
+the groups gave 1.05, 0.97 and 0.94.
 
 **A doubly-truncated-normal primitive is required.** random.h shipped only
 one-sided truncations
