@@ -336,6 +336,74 @@ for (extra in arguments) {
     info = info
   )
 }
+# an na.action of the caller's may fill in a dense column beside a sparse one,
+# but not the sparse one, whose values it is not shown
+fillIn <- function(columns) {
+  function(object, ...) {
+    for (name in intersect(columns, names(object))) {
+      object[[name]][is.na(object[[name]])] <- 0
+    }
+    object
+  }
+}
+standIn <- "(dbartsSparseMissing)"
+denseFrame$y <- sparseFrame$y <- y
+denseFrame$label <- sparseFrame$label <- label
+denseFrame$x4[c(3L, 9L)] <- sparseFrame$x4[c(3L, 9L)] <- NA
+sparseFrame$both <- sparseFrame$group
+sparseFrame$both[2L] <- NA
+for (response in c("y", "label")) {
+  fit <- function(terms, data, action) {
+    bart(
+      stats::reformulate(terms, response),
+      data,
+      na.action = action,
+      n.trees = 3L,
+      n.samples = 3L,
+      n.burn = 0L,
+      n.chains = 1L,
+      n.threads = 1L,
+      seed = 5L,
+      verbose = FALSE,
+      control = dbartsControl(sparseDensityThreshold = 0)
+    )$yhat.train
+  }
+  terms <- c("x4", "x1", "group")
+  expect_identical(
+    fit(terms, sparseFrame, fillIn("x4")),
+    fit(terms, denseFrame, fillIn("x4")),
+    info = response
+  )
+  expect_error(
+    fit(terms, sparseFrame, fillIn(c("x4", standIn))),
+    "'na.action' changed values of 'x1', which is sparse; fill in",
+    fixed = TRUE,
+    info = response
+  )
+  expect_error(
+    fit(c("x1", "both"), sparseFrame, fillIn(standIn)),
+    "changed values of 'x1' and 'both', which are sparse",
+    fixed = TRUE,
+    info = response
+  )
+}
+
+# beside a sparse column a dense offset() term is still the offset, and a
+# sparse column the formula does not name is no predictor
+held <- dbarts(y ~ x1 + offset(x3), sparseFrame, control = control(0))$data
+expect_equal(dbarts:::dataOffset(held), sparseFrame$x3)
+expect_identical(colnames(dbarts:::dataPredictors(held)), "x1")
+fit <- bart(
+  label ~ x4 + group,
+  sparseFrame,
+  n.trees = 3L,
+  n.samples = 2L,
+  n.burn = 0L,
+  n.chains = 1L,
+  n.threads = 1L,
+  verbose = FALSE
+)
+expect_identical(dimnames(fit$varcount)[[2L]], c("x4", "group"))
 # predictors that are all sparse are predictors
 expect_inherits(
   bart(

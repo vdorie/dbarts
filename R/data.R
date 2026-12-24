@@ -4680,6 +4680,7 @@ dbartsData <- function(
     modelFrameCall["na.action"] <- list(besideRowIndex(na.action, rowCount))
     seedBefore <- readGlobalSeed()
     modelFrame <- eval(modelFrameCall, parent.frame())
+    refuseChangedSparseMissing(rowCount$changed, sparseColumns)
     modelFrame <- frameColumnsPut(modelFrame, rowCount$columns)
     # nor is a frame kept whose values the na.action changed
     drawsAtBuild <- drawsAtBuild ||
