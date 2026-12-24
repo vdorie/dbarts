@@ -120,6 +120,29 @@ mixing device, not a correctness requirement: the identified probabilities are
 unbiased at any variance of the non-identified level, and the exact gate passes
 with the move disabled. It only collapses the level direction's random walk.
 
+## How omega is drawn
+
+Each omega_ik takes the per-row rule every Polya-Gamma family shares
+([The per-row rule](approximate-draws.md#the-per-row-rule)), with shape b the
+row's weight times its trials: the sum of its units, or one rejection draw of
+the whole shape where that costs less.
+
+It always takes it as a marked row does, a fresh draw and never the
+accept-or-keep step from the last sweep's omega_ik. The step keeps PG(b, psi)
+only when the value it starts from has that distribution given the fits. A
+logistic row's omega has it: the trees that moved its psi were drawn given
+omega, so omega's conditional given the new fits is PG(b, psi) at the new psi.
+Forest k's trees were drawn given omega_ik, but the K - 1 forests updated after
+it were drawn with omega_ik integrated out, given their own latents, so once
+they have moved eta_ik the old omega_ik is no draw of PG(b, eta_ik) given the
+fits. A step from it would be a partially collapsed sampler run in a wrong
+order.
+
+A draw that rounding leaves undecided is made again rather than left at the old
+value, for the same reason, and is counted and warned of as in every family. So
+omega is scratch of the sweep: no state records it, and a mask, new counts, a
+category offset or a refused change leaves nothing to mark.
+
 ## Leaf-scale calibration
 
 The identified quantity is a DIFFERENCE of forests: a pairwise log-odds
@@ -155,11 +178,12 @@ K-dependence is inherent to the coupled prior, not a defect of the anchor.
 ## The exact-posterior gate
 
 benchmarks/R/multinomial-exact.R, in the single-tree enumeration style of
-benchmarks/R/bcf-exact.R and categorical-exact.R. Three arms, each matching the
-sampler's posterior mean of the IDENTIFIED softmax probabilities to a closed-form
-quadrature, to Monte Carlo error; the raw f_ik are compared never, and no arm
-fixes a forest to zero (that would zero Var(f_K), break exchangeability, and
-compare against the wrong posterior).
+benchmarks/R/bcf-exact.R and categorical-exact.R. Its header lists all of its
+arms; the first three are below, each matching the sampler's posterior mean of
+the IDENTIFIED softmax probabilities to a closed-form quadrature, to Monte Carlo
+error; the raw f_ik are compared never, and no arm fixes a forest to zero (that
+would zero Var(f_K), break exchangeability, and compare against the wrong
+posterior).
 
 Arm 1, intercept-only K = 3. A constant predictor admits no valid cut points, so
 every tree stays a root and each forest is a single leaf. The quadrature
@@ -227,14 +251,11 @@ both supported (below).
 - The response is an n x K nonnegative integer count matrix with row
   sums n_i >= 0 (trials): category k's one-vs-rest conditional is
   binomial(n_i, sigmoid(eta_ik)), augmented by omega_ik ~ PG(n_i, eta_ik)
-  drawn as the sum of n_i PG(1, .) draws - exact, because the shape is
-  observed integer data, never sampled, so the real-shape gap that
-  constrains negative binomial's shape has no analog here (landed
+  ([How omega is drawn](#how-omega-is-drawn); landed
   2bd34db, docs/plans/archive/multinomial-counts.md). Single-trial labels
   (a factor or character vector) enter as a one-hot counts matrix with unit
-  trials, the byte-identical n_i = 1 reduction that anchors every recorded
-  equivalence baseline; K is the level count on the label entry and the
-  column count on the count entry. A bare number or logical names no category and
+  trials, whose draw is one unit at any log-odds; K is the level count on the
+  label entry and the column count on the count entry. A bare number or logical names no category and
   is refused at dbarts() as bart() refuses it (dec-B536). An empty row
   (n_i = 0) is accepted at creation and through $setResponse, and the first
   in a session warns. Its likelihood

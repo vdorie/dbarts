@@ -597,7 +597,7 @@ CALL("capi_draw_reset", -1L)
 CALL("capi_set_draw_callback", specFailed$getPointer(), FALSE)
 expect_warning(
   CALL("capi_run_plain", specFailed$getPointer(), 0L, 2L),
-  "random draws kept their previous values because of rounding error",
+  "random draws were left undecided by rounding error",
   class = "dbartsCloseCallWarning"
 )
 rm(specClose, specWarned, specFailed, closeSampler, warned)

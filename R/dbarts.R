@@ -5341,7 +5341,7 @@ dbartsSampler <- setRefClass(
       )
     },
     getLatentStepCounts = function() {
-      "Returns how each chain has drawn its Polya-Gamma latents since it was created, for logistic and nbinom samplers: a matrix with one row per chain and columns steps (the row was updated from its previous value), rejections (drawn in one exact draw), rejection.splits (drawn as a sum of exact draws, at a fractional shape) and close.calls (rounding left a draw undecided and the row kept its previous value). Other rows are not counted: most were drawn as sums of exact draws, a row whose linear predictor is extreme takes the mean of its distribution, and a row whose linear predictor is not finite takes NaN. NULL for every other family."
+      "Returns how each chain has drawn its Polya-Gamma latents since it was created, for logistic, nbinom and multinomial samplers (a multinomial one draws one per row and category): a matrix with one row per chain and columns steps (the row was updated from its previous value; always 0 on a multinomial sampler), rejections (drawn in one exact draw), rejection.splits (drawn as a sum of exact draws, at a fractional shape) and close.calls (rounding left a draw undecided: the row kept its previous value, or, on a multinomial sampler, was drawn again). Other rows are not counted: most were drawn as sums of exact draws, a row whose linear predictor is extreme takes the mean of its distribution, and a row whose linear predictor is not finite takes NaN. NULL for every other family."
 
       .Call(C_dbarts_bartcore_getLatentStepCounts, getPointer())
     },

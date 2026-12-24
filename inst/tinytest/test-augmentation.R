@@ -506,8 +506,8 @@ for (family in c("logistic", "nbinom")) {
   expect_warning(
     widened <- widenedDraws(family, 0.05),
     paste(
-      "^[0-9]+ random draws were made again because of rounding error; this is",
-      "rare and has a negligible effect on the result$"
+      "^[0-9]+ random draws were left undecided by rounding error; this is rare",
+      "and has a negligible effect on the result$"
     ),
     class = "dbartsCloseCallWarning"
   )

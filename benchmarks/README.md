@@ -223,13 +223,15 @@ predictors unless the name says otherwise.
   times one kept draw's prediction, not a sweep.
 - `single` is `storage = "single"`.
 
-These are timed only when `cells=` names them, by the change that touches
-their code: `testFactor10` and `predictFactor10`, with factor predictors;
-`testThin10`, with `n.thin = 10`; `numeric100`, 100 predictors, meant for 200
-rows; `setPredictorLinear1`, one `setPredictor` call on a sampler with linear
-leaves; `forests`, two forests, one with a basis; and `gp1`, Gaussian-process
-leaves, which are fitted as constant where they hold more than 256 rows, so
-time it at 200.
+These are timed only when `cells=` names them, by the change that touches their
+code: `testFactor10` and `predictFactor10`, with factor predictors;
+`testThin10`, with `n.thin = 10`; `multinomial5` and `multinomial10`, 5 and 10
+classes in place of 3; `multinomialTrials`, 3 classes and 50 trials a row, one
+class rare; `numeric100`, 100 predictors, meant for 200 rows;
+`setPredictorLinear1`, one `setPredictor` call on a sampler with linear leaves;
+`forests`, two forests, one with a basis; and `gp1`, Gaussian-process leaves,
+which are fitted as constant where they hold more than 256 rows, so time it at
+200.
 
 Each round starts one process a library, on data and seeds the round alone
 sets, and the library that goes first alternates. A process warms up, then

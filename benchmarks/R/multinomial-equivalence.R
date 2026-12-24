@@ -550,6 +550,36 @@ runScenarios <- function() {
     recordChannels(bc, res, K)
   })
 
+  # (l) K = 3 GROUPED COUNTS of 8 to 60 trials with a rare category, an offset
+  # of -6 putting it far from log-odds 0: its rows take one rejection draw of
+  # the whole shape and the others the sum of their units, where every scenario
+  # above, at 6 trials or fewer, takes units alone.
+  result$k3trials <- local({
+    set.seed(6012L)
+    K <- 3L
+    x <- matrix(runif(n * p), n, p)
+    offset <- cbind(rep(0, n), 0, -6)
+    eta <- cbind(2 * (x[, 1L] - 0.5), x[, 2L] - x[, 3L], x[, 4L]) + offset
+    probs <- exp(eta) / rowSums(exp(eta))
+    trials <- sample(8:60, n, replace = TRUE)
+    counts <- t(vapply(
+      seq_len(n),
+      function(i) rmultinom(1L, trials[i], probs[i, ])[, 1L],
+      integer(K)
+    ))
+    set.seed(7012L)
+    bc <- dbarts(
+      dbartsData(x, counts = counts, test = x[seq_len(25L), , drop = FALSE]),
+      family = "multinomial",
+      control = makeControl(),
+      n.trees = n.trees
+    )
+    bc$setCategoryOffset(offset, updateState = FALSE)
+    bc$setCategoryTestOffset(offset[seq_len(25L), ])
+    res <- bc$run(n.burn, n.samples)
+    recordChannels(bc, res, K)
+  })
+
   result
 }
 

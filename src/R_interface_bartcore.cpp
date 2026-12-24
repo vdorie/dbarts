@@ -3843,9 +3843,8 @@ static void refuseMultinomialFlatOffsets(const ParsedData& data) {
 // The per-row trial totals n_i = sum_k Y_ik of a category-major n x K count
 // matrix, the rule creation and $setResponse share: every count non-negative
 // (NA_INTEGER is INT_MIN, so this catches NA too), and every total no larger
-// than bartcore::maximumCount, since a row costs n_i Polya-Gamma draws per
-// category per sweep. The bound also keeps the int totals the combiner's draw
-// loop counts in from overflowing.
+// than bartcore::maximumCount, since a row can cost n_i Polya-Gamma unit draws
+// per category per sweep. The bound also keeps the int totals from overflowing.
 static void sumMultinomialTrials(const std::vector<int>& counts, size_t n,
                                  size_t numCategories, std::vector<int>& trials,
                                  const char* caller) {
@@ -7120,12 +7119,15 @@ SEXP bartcore_getSigmas(SEXP ptrExpr) {
 
 // How each chain's Polya-Gamma latents were drawn since it started: a
 // chains-by-four matrix of the rows stepped, drawn by one rejection draw of
-// the whole shape, split with a fraction, and kept on a close call; NULL for
-// a family without such latents.
+// the whole shape, split with a fraction, and left undecided; NULL for a
+// family that draws no such latents.
 SEXP bartcore_getLatentStepCounts(SEXP ptrExpr) {
   BartcoreHolder& holder(holderFromExpression(ptrExpr));
   bartcore::SamplerShape shape = holder.sampler->shape();
-  if (shape.facts().latent != bartcore::Augmentation::polyaGamma)
+  if (
+    shape.facts().latent != bartcore::Augmentation::polyaGamma &&
+    shape.facts().kind != bartcore::ResponseKind::multinomial
+  )
     return R_NilValue;
   size_t numChains = shape.numChains;
   SEXP result = PROTECT(Rf_allocMatrix(REALSXP, static_cast<int>(numChains), 4));
@@ -8973,13 +8975,25 @@ static bool drawAugmentationDistributions(ext_rng* rng,
       break;
     }
     case AL::logistic: // at weight 0, PG(0, psi) is the empty sum, 0
-      if (!rows.drawFresh(in.weights != NULL ? in.weights[i] : 1.0, psi, rng,
-                          poll, result[i]))
+      if (!rows.drawFresh(
+            i,
+            in.weights != NULL ? in.weights[i] : 1.0,
+            psi,
+            rng,
+            poll,
+            result[i]
+          ))
         return false;
       break;
     case AL::nbinom: // fit + offset is the log mean; the draw reads log-odds
-      if (!rows.drawFresh(in.y[i] + in.shape, psi - std::log(in.shape), rng,
-                          poll, result[i]))
+      if (!rows.drawFresh(
+            i,
+            in.y[i] + in.shape,
+            psi - std::log(in.shape),
+            rng,
+            poll,
+            result[i]
+          ))
         return false;
       break;
     case AL::studentT: { // the Student-t scale mixer

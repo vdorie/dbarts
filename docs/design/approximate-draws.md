@@ -70,8 +70,8 @@ not finite has no proposal, and its step is a close call.
 
 ## The per-row rule
 
-Every row of a logistic, binomial or negative binomial fit is drawn by one rule
-([`selectLatentDraw`](../../src/bartcore/pgdraw.hpp), kept per chain by
+Every row of a logistic, binomial, negative binomial or multinomial fit is
+drawn by one rule ([`selectLatentDraw`](../../src/bartcore/pgdraw.hpp), kept per chain by
 [`PolyaGammaRows`](../../src/bartcore/pgrows.hpp)). It reads the row's shape b, its psi and whether the row is
 marked, never the row's omega, so each row keeps its conditional target. In order:
 
@@ -125,7 +125,10 @@ PG(b, psi). At equal cost a row is left to the fresh draw, since a step can keep
 A row is marked when anything outside its draw changes what omega is drawn from: its fit, offset, response, weight
 or membership, the family's shape, the negative binomial r on a refresh whose draw moves it, and every row on the
 sweeps the collapsed scale move takes. A marked row skips case 4 and is drawn fresh, and its draw clears the mark, so
-the step only ever starts from a draw of the row's current conditional.
+the step only ever starts from a draw of the row's current conditional. A multinomial fit's rows are always drawn as
+marked rows are, since the other categories' updates move each one's psi between its draws, and a close call there is
+drawn again
+([How omega is drawn](multinomial.md#how-omega-is-drawn)).
 
 A sampler changed between sweeps draws every row fresh at every sweep from then on
 ([`SamplerOptions::freshLatentsAfterChange`](../../src/bartcore/sampler.hpp)). A state records that it was changed and,

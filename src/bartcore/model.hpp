@@ -5894,7 +5894,7 @@ enum class WeightsReading { precision, frequency };
 
 /// The largest count any surface accepts, one bound for a negative-binomial
 /// response, a logistic count weight, a fixed negative-binomial shape and a
-/// multinomial row's trial total. A count of c costs c Polya-Gamma draws per
+/// multinomial row's trial total. A count of c can cost c Polya-Gamma draws per
 /// row per sweep, so the time a sweep takes grows with it without limit; the
 /// response's count histogram is also sized by its largest count, at 8 bytes
 /// a unit. A drawn shape stays on NBShapePrior's grid, which stops far below

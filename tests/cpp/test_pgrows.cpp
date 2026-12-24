@@ -19,7 +19,9 @@
 //   chain drawing fresh while the other steps;
 // - setData keeping each row's latent at an unchanged row count, through
 //   each response class and, as a start no draw reads, through a sampler;
-//   and a fractional row's shape dropping from 40,000.5 to 0.5 drawn fresh.
+//   and a fractional row's shape dropping from 40,000.5 to 0.5 drawn fresh;
+// - a multinomial fit's rows: the draw each takes at the rule's edges, always a
+//   fresh one, whatever changed since the last sweep, a close call drawn again.
 //
 // Each case owns its generators and draws nothing from the shared runif01
 // stream.
@@ -943,10 +945,10 @@ void testRefusalsPutBack() {
   printf("ok: pgrows, refusals through the loops\n");
 }
 
-/// drawFresh(), the draw of a caller with no row: bitwise a marked row's
-/// draw at every case of the rule, the step's region included, which it never
-/// steps in; after a close call drawn again and counted, so the value a try
-/// starts from is never returned; false where the poll stops it.
+/// drawFresh(), the draw of a caller with no value to keep: bitwise a marked
+/// row's draw at every case of the rule, the step's region included, which it
+/// never steps in; after a close call drawn again and counted, so the value a
+/// try starts from is never returned; false where the poll stops it.
 void testDrawFresh() {
   ext_rng* rng = seeded(221u);
   ext_rng* twin = seeded(221u);
@@ -956,10 +958,10 @@ void testDrawFresh() {
   for (double b : {0.3, 1.0, 2.0, 2.5, 20.0, 2000.0}) {
     for (double psi : {0.0, 0.5, -2.0, 12.0}) {
       double omega = 0.0, marked = 0.25 * b;
-      same = same && fresh.drawFresh(b, psi, rng, poll, omega) &&
-             drawOne(rows, twin, twinPoll, b, psi, true, marked) ==
-               RowDraw::drawn &&
-             sameBits(omega, marked);
+      same =
+        same && fresh.drawFresh(0, b, psi, rng, poll, omega) &&
+        drawOne(rows, twin, twinPoll, b, psi, true, marked) == RowDraw::drawn &&
+        sameBits(omega, marked);
     }
   }
   check(
@@ -972,7 +974,7 @@ void testDrawFresh() {
   bool drawn = true;
   for (int i = 0; i < 2000; ++i) {
     double omega = 0.0;
-    drawn = drawn && fresh.drawFresh(0.5, 1.0, rng, poll, omega) &&
+    drawn = drawn && fresh.drawFresh(0, 0.5, 1.0, rng, poll, omega) &&
             omega > 0.0 && omega != 0.125;
   }
   check(
@@ -986,7 +988,7 @@ void testDrawFresh() {
   stops.stopAt = 3;
   double omega = 0.0;
   check(
-    !fresh.drawFresh(2000.0, 0.5, rng, stops, omega) && stops.calls == 3,
+    !fresh.drawFresh(0, 2000.0, 0.5, rng, stops, omega) && stops.calls == 3,
     "pgrows: drawFresh stops where its poll does"
   );
   ext_rng_destroy(rng);
@@ -1970,6 +1972,337 @@ void testCanceledSweepIsNoChange() {
   printf("ok: pgrows, a canceled sweep is no change\n");
 }
 
+/// A multinomial coupling of \p K categories on fits held fixed, one row an
+/// entry of \p fits' columns.
+struct HeldCoupling {
+  std::size_t n, K;
+  std::vector<double> x;
+  ColumnStore data;
+  std::vector<int> counts, trials;
+  std::vector<Forest<ConstantGaussianLeaf>> forests;
+  std::unique_ptr<MultinomialForestCombiner<ConstantGaussianLeaf>> combiner;
+
+  HeldCoupling(
+    const std::vector<std::vector<double>>& fits,
+    std::vector<int> rowTrials
+  )
+      : n(rowTrials.size()), K(fits.size()), x(n, 0.0), counts(n * K, 0),
+        trials(std::move(rowTrials)), forests(K) {
+    built(data.build(x.data(), n, 1, 100));
+    std::copy(trials.begin(), trials.end(), counts.begin());
+    for (std::size_t k = 0; k < K; ++k)
+      forests[k].totalFits = fits[k];
+    MultinomialSpec spec;
+    spec.numCategories = K;
+    spec.counts = counts.data();
+    spec.trials = trials.data();
+    combiner =
+      std::make_unique<MultinomialForestCombiner<ConstantGaussianLeaf>>(
+        data,
+        spec
+      );
+  }
+
+  /// One sweep's draws from \p rng, category by category: each row's precision
+  /// and working response.
+  std::vector<double> sweep(ext_rng* rng) {
+    std::vector<double> drawn;
+    for (std::size_t k = 0; k < K; ++k) {
+      combiner->drawForestGlue(k, rng, forests);
+      const ForestResponse formed =
+        combiner->formForestResponse(k, forests, nullptr, nullptr);
+      drawn.insert(drawn.end(), formed.weights, formed.weights + n);
+      drawn.insert(drawn.end(), formed.response, formed.response + n);
+    }
+    return drawn;
+  }
+};
+
+/// A multinomial row takes the draw the rule gives a marked row of its trials,
+/// times its weight: bitwise the draw named, on both sides of each edge, and
+/// the units alone at 1 trial at any log-odds. The categories are two, so a
+/// row's log-odds are its second fit and its negative.
+void testMultinomialEdges() {
+  struct Edge {
+    int trials;
+    double weight, psi;
+    pg::LatentDraw draw;
+  };
+  constexpr auto rejection = pg::LatentDraw::rejection;
+  constexpr auto split = pg::LatentDraw::split;
+  const std::vector<Edge> edges = {
+    {1, 1.0, 0.5, split},
+    {1, 1.0, 12.0, split},
+    {7, 1.0, 6.6, split},
+    {8, 1.0, 6.0, rejection},
+    {8, 1.0, 5.99, split},
+    {24, 1.0, 6.0, rejection},
+    {24, 1.0, 5.99, split},
+    {25, 1.0, 4.5, rejection},
+    {25, 1.0, 4.49, split},
+    {1, 50.0, 4.5, rejection},
+    {10, 5.0, 4.49, split},
+    {300, 1.0, 5.71, rejection},
+    {300, 1.0, 5.69, split},
+    {2000, 1.0, 0.5, split},
+    {4999, 1.0, 7.42, split},
+    {5000, 1.0, 7.42, rejection},
+    {5000, 1.0, 7.41, split},
+    {49999, 1.0, 9.73, rejection},
+    {1000000, 1.0, 12.8, rejection}
+  };
+  const std::size_t n = edges.size();
+  std::vector<double> psi(n), weights(n);
+  std::vector<int> trials(n);
+  for (std::size_t i = 0; i < n; ++i) {
+    psi[i] = edges[i].psi;
+    weights[i] = edges[i].weight;
+    trials[i] = edges[i].trials;
+  }
+  HeldCoupling rows({std::vector<double>(n, 0.0), psi}, trials);
+  rows.combiner->setWeights(weights.data());
+
+  ext_rng* rng = seeded(231u);
+  ext_rng* hand = seeded(231u);
+  pg::ExtRngWordSource words{hand};
+  const std::vector<double> drawn = rows.sweep(rng);
+  bool same = true;
+  std::uint64_t numRejections = 0;
+  for (std::size_t k = 0; k < 2; ++k)
+    for (std::size_t i = 0; i < n; ++i) {
+      const double b = weights[i] * trials[i];
+      const double eta = k == 0 ? -psi[i] : psi[i];
+      pg::FreshDraw byHand;
+      if (edges[i].draw == rejection) {
+        ++numRejections;
+        byHand =
+          pg::drawRejection(b, std::fabs(eta), 0.25 * b, hand, words, 0.0);
+      } else {
+        pg::drawSplit(
+          b,
+          eta,
+          0.25 * b,
+          hand,
+          words,
+          [] { return false; },
+          0.0,
+          byHand
+        );
+      }
+      const double count = k == 0 ? trials[i] : 0.0;
+      const double margin = k == 0 ? psi[i] : 0.0;
+      const double response =
+        weights[i] * (count - 0.5 * trials[i]) / byHand.omega + margin;
+      same = same && sameBits(drawn[2 * k * n + i], byHand.omega) &&
+             sameBits(drawn[(2 * k + 1) * n + i], response);
+    }
+  check(
+    same && sameStream(rng, hand),
+    "pgrows: a multinomial row takes the draw the rule gives its trials, on "
+    "both sides of each edge"
+  );
+  check(
+    sameCounts(
+      rows.combiner->polyaGammaRows()->counts(),
+      countsOf(0, numRejections, 0, 0)
+    ),
+    "pgrows: a multinomial fit counts its rejection draws"
+  );
+  ext_rng_destroy(rng);
+  ext_rng_destroy(hand);
+  printf("ok: pgrows, multinomial rows at the rule's edges\n");
+}
+
+/// No multinomial draw reads what an earlier sweep drew: with the step forced
+/// and its region taken down to shape 1, a coupling that has swept under a
+/// mask, other counts, weights or a category offset, since put back, or whose
+/// fits have moved, draws bitwise what one that never swept draws. A close
+/// call is drawn again, so the value its tries start from is never kept.
+void testMultinomialDrawsFresh() {
+  const std::size_t n = 30, K = 3;
+  std::vector<std::vector<double>> fits(K, std::vector<double>(n));
+  std::vector<int> trials(n);
+  for (std::size_t i = 0; i < n; ++i) {
+    for (std::size_t k = 0; k < K; ++k)
+      fits[k][i] = 0.3 * static_cast<double>((i * (k + 2)) % 11) - 1.5;
+    if (i % 5 == 0)
+      fits[0][i] += 7.0;
+    trials[i] = i % 3 == 0 ? 1 : (i % 3 == 1 ? 5 : 50);
+  }
+  auto stepForced = [](HeldCoupling& c) {
+    c.combiner->polyaGammaRows()->setMethod(LatentMethod::step);
+    c.combiner->polyaGammaRows()->setTestSettings(
+      LatentTestSettings{.regionScale = 1000.0}
+    );
+  };
+
+  std::vector<double> mask(n), weights(n), offset(n * K);
+  std::vector<int> otherCounts(n * K, 2),
+    otherTrials(n, 2 * static_cast<int>(K));
+  for (std::size_t i = 0; i < n; ++i) {
+    mask[i] = static_cast<double>(i % 2);
+    weights[i] = static_cast<double>(1 + i % 4);
+  }
+  for (std::size_t i = 0; i < n * K; ++i)
+    offset[i] = 0.5 * static_cast<double>(i % 5) - 1.0;
+  // each change and what puts it back
+  const std::vector<std::function<void(HeldCoupling&, bool)>> changes = {
+    [&](HeldCoupling& c, bool made) {
+      c.combiner->setActiveRows(made ? mask.data() : nullptr);
+    },
+    [&](HeldCoupling& c, bool made) {
+      c.combiner->setWeights(made ? weights.data() : nullptr);
+    },
+    [&](HeldCoupling& c, bool made) {
+      c.combiner->setCategoryOffset(made ? offset.data() : nullptr);
+    },
+    [&](HeldCoupling& c, bool made) {
+      c.combiner->setCounts(
+        made ? otherCounts.data() : c.counts.data(),
+        made ? otherTrials.data() : c.trials.data()
+      );
+    },
+    [&](HeldCoupling& c, bool made) {
+      c.forests[1].totalFits = made ? fits[2] : fits[1];
+    }
+  };
+
+  ext_rng* rng = seeded(232u);
+  ext_rng* freshRng = seeded(233u);
+  HeldCoupling swept(fits, trials);
+  stepForced(swept);
+  bool same = true;
+  std::uint32_t seed = 234u;
+  for (const auto& change : changes) {
+    change(swept, true);
+    swept.sweep(rng);
+    change(swept, false);
+    HeldCoupling fresh(fits, trials);
+    stepForced(fresh);
+    ext_rng_setSeed(rng, seed);
+    ext_rng_setSeed(freshRng, seed++);
+    const std::vector<double> a = swept.sweep(rng), b = fresh.sweep(freshRng);
+    same = same && sameBits(a.data(), b.data(), a.size()) &&
+           sameStream(rng, freshRng);
+  }
+  const LatentStepCounts counts = swept.combiner->polyaGammaRows()->counts();
+  check(
+    same && counts.steps == 0 && counts.rejections > 0,
+    "pgrows: a multinomial draw reads no earlier one, after a mask, weights, "
+    "an offset, counts or moved fits, and never steps"
+  );
+
+  PolyaGammaRows* rows = swept.combiner->polyaGammaRows();
+  rows->setTestSettings(LatentTestSettings{.widen = 0.05});
+  bool redrawn = true;
+  for (int s = 0; s < 200; ++s) {
+    const std::vector<double> drawn = swept.sweep(rng);
+    for (std::size_t k = 0; k < K; ++k)
+      for (std::size_t i = 0; i < n; ++i)
+        redrawn = redrawn && drawn[2 * k * n + i] > 0.0 &&
+                  drawn[2 * k * n + i] != 0.25 * trials[i];
+  }
+  check(
+    redrawn && rows->counts().closeCalls > 0,
+    "pgrows: a multinomial close call is drawn again and counted"
+  );
+  ext_rng_destroy(rng);
+  ext_rng_destroy(freshRng);
+  printf("ok: pgrows, multinomial draws are fresh\n");
+}
+
+/// A sampler's multinomial draws are its chain's to count and to force, and
+/// carry nothing between sweeps: with the step forced, a sampler that has run
+/// under a mask, other counts and an offset and refused a predictor goes on as
+/// one created with what it now holds and given its state.
+void testMultinomialSampler() {
+  const std::size_t n = 60, p = 2, K = 3;
+  std::vector<double> x(n * p), offset(n * K), mask(n);
+  std::vector<int> counts(n * K), trials(n, 0), first(n * K), firstTrials(n, 6);
+  for (std::size_t i = 0; i < n; ++i) {
+    x[i] = static_cast<double>((i * 7) % n) / static_cast<double>(n);
+    x[n + i] = static_cast<double>((i * 13) % n) / static_cast<double>(n);
+    mask[i] = i % 4 == 0 ? 0.0 : 1.0;
+    for (std::size_t k = 0; k < K; ++k) {
+      counts[k * n + i] =
+        static_cast<int>((i * (k + 3)) % 9) + (k == 0 ? 20 : 0);
+      trials[i] += counts[k * n + i];
+      first[k * n + i] = 2;
+      // the first category far from the rest, where whole rows take the
+      // rejection draw
+      offset[k * n + i] = k == 0 ? 5.0 : 0.1 * static_cast<double>(i % 3);
+    }
+  }
+  auto make = [&](
+                const std::vector<int>& c,
+                const std::vector<int>& t,
+                const double* o,
+                ext_rng** rng
+              ) {
+    SamplerOptions options;
+    MultinomialSpec spec;
+    spec.numCategories = K;
+    spec.counts = c.data();
+    spec.trials = t.data();
+    spec.offset = o;
+    spec.forest.numTrees = 5;
+    auto sampler =
+      std::make_unique<ConstantLeafSampler>(x.data(), n, p, options, spec, rng);
+    sampler->setLatentMethod(LatentMethod::step);
+    sampler->setLatentTestSettings(LatentTestSettings{.regionScale = 1000.0});
+    return sampler;
+  };
+
+  ext_rng* rng = seeded(241u);
+  ext_rng* copyRng = seeded(241u);
+  auto sampler = make(first, firstTrials, nullptr, &rng);
+  Results none;
+  sampler->run(3, 0, none);
+  bool changed = sampler->setActiveRows(mask.data());
+  sampler->run(2, 0, none);
+  changed = sampler->setActiveRows(nullptr) && changed;
+  changed = sampler->setCounts(counts.data(), trials.data()) && changed;
+  sampler->run(2, 0, none);
+  sampler->setCategoryOffset(offset.data());
+  sampler->run(20, 0, none);
+  // a constant column leaves every split on it with an empty child
+  const std::vector<double> constant(n, 0.5);
+  const std::size_t column = 0;
+  const bool refused =
+    sampler->updatePredictor(constant.data(), &column, 1, false, false) !=
+    PredictorUpdateResult::accepted;
+
+  SamplerStateData state;
+  sampler->getState(state);
+  auto copy = make(counts, trials, offset.data(), &copyRng);
+  const bool installed = restoresExactly(*copy, state, x.data());
+  ext_rng_setSeed(rng, 242u);
+  ext_rng_setSeed(copyRng, 242u);
+  auto draws = [&](ConstantLeafSampler& s) {
+    std::vector<double> fits(n * K * 10);
+    Results r;
+    r.trainingFits = fits.data();
+    r.numReportedLocations = K;
+    s.run(0, 10, r);
+    return fits;
+  };
+  const std::vector<double> a = draws(*sampler), b = draws(*copy);
+  double gap = 0.0;
+  for (std::size_t i = 0; i < a.size(); ++i)
+    gap = std::max(gap, std::fabs(a[i] - b[i]));
+  const LatentStepCounts counted = sampler->chain(0).latentStepCounts();
+  printf("pgrows: a multinomial copy: largest gap %.3g\n", gap);
+  check(
+    changed && refused && installed && gap < 1e-9 && counted.steps == 0 &&
+      counted.rejections > 0,
+    "pgrows: a multinomial sampler after a mask, new counts, an offset and a "
+    "refused predictor goes on as a new one given its state"
+  );
+  ext_rng_destroy(rng);
+  ext_rng_destroy(copyRng);
+  printf("ok: pgrows, a multinomial sampler\n");
+}
+
 } // namespace
 
 void runPgrowsTests() {
@@ -1998,4 +2331,7 @@ void runPgrowsTests() {
   testFreshAfterChange();
   testStoredHistory();
   testCanceledSweepIsNoChange();
+  testMultinomialEdges();
+  testMultinomialDrawsFresh();
+  testMultinomialSampler();
 }

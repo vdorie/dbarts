@@ -1251,6 +1251,10 @@ struct ForestCombiner {
   virtual void restoreGlue(const ChainStateData&) {}
   virtual bool glueIsValid(const ChainStateData&) const { return true; }
 
+  /// What draws the Polya-Gamma rows of a coupling that owns them, its counts,
+  /// method and test settings; null for one that leaves them to the response.
+  virtual PolyaGammaRows* polyaGammaRows() { return nullptr; }
+
   /// The run's cancel function, which a Polya-Gamma glue draw polls inside its
   /// draws and answers by throwing RefreshCanceled; null outside a run.
   void setRefreshCancel(const std::function<bool()>* cancel) {
@@ -1923,17 +1927,22 @@ inline void softmaxLocationMajor(const double* raw, std::size_t n,
 /// level-centering move. Constant leaf only, as the whole chain is.
 ///
 /// Category k's one-vs-rest conditional is a binomial(n_i, .) logistic with
-/// linear predictor eta_ik = f_ik - C_ik, where C_ik = log sum_{j != k} exp(f_ij)
-/// is the log-sum-exp margin: omega_ik ~ PG(n_i, eta_ik) and forest k sees
-/// working response (y_ik - n_i/2)/omega_ik + C_ik under precision omega_ik (the
-/// shipped logistic PG machinery, one binomial per category). PG(n_i, .) is the
-/// sum of n_i iid PG(1, .) draws, so at n_i = 1 (one-hot single-trial rows) this
-/// reduces byte-identically to the label path. The augmentation is INTERLEAVED,
-/// not joint: omega_ik is a temporary latent valid only for category k's
-/// conditional, so it is drawn against the CURRENT margins in drawForestGlue(k)
-/// immediately before forest k's tree update, cycling the categories (Held and
-/// Holmes 2006; Polson, Scott and Windle 2013 sec 4). A single post-loop all-K
-/// draw would be an invalid Jacobi-style update.
+/// linear predictor eta_ik = f_ik - C_ik, where C_ik = log sum_{j != k}
+/// exp(f_ij) is the log-sum-exp margin: omega_ik ~ PG(n_i, eta_ik) and forest k
+/// sees working response (y_ik - n_i/2)/omega_ik + C_ik under precision
+/// omega_ik (the shipped logistic PG machinery, one binomial per category),
+/// each omega_ik drawn by PolyaGammaRows' rule. The augmentation is
+/// INTERLEAVED, not joint: omega_ik is a temporary latent valid only for
+/// category k's conditional, so it is drawn against the CURRENT margins in
+/// drawForestGlue(k) immediately before forest k's tree update, cycling the
+/// categories (Held and Holmes 2006; Polson, Scott and Windle 2013 sec 4). A
+/// single post-loop all-K draw would be an invalid Jacobi-style update.
+///
+/// For the same reason every draw is a FRESH one, as at a marked row, never the
+/// accept-or-keep step from the last sweep's omega_ik. The step keeps
+/// PG(n_i, eta_ik) only from a value that has that distribution given the
+/// fits, and the other forests' updates since moved eta_ik without reading
+/// omega_ik, so the last value has another one.
 ///
 /// An optional n x K CATEGORY OFFSET makes the latent f_ik + o_ik. Everything
 /// above reads it through rawFits: the margins become C_ik = log sum_{j != k}
@@ -1955,8 +1964,8 @@ inline void softmaxLocationMajor(const double* raw, std::size_t n,
 /// into it (effectiveRows_ = mask AND n_i > 0) rather than tested in the sweep
 /// loops: its latents are skipped and its precision is zero in every category,
 /// while it keeps its leaf occupancy - it counts toward the empty-leaf veto as
-/// any member does - and its reported probabilities. A data set with no such row serves the caller's
-/// mask, or none, exactly as without this composition.
+/// any member does - and its reported probabilities. A data set with no such
+/// row serves the caller's mask, or none, exactly as without this composition.
 template <IntegrableLeafModel L, typename ResidT = double>
 struct MultinomialForestCombiner : ForestCombiner<L, ResidT> {
   static_assert(!CovariateLeafModel<L>,
@@ -2127,14 +2136,13 @@ struct MultinomialForestCombiner : ForestCombiner<L, ResidT> {
     composeEffectiveRows();
   }
 
+  PolyaGammaRows* polyaGammaRows() override { return &polyaGammaRows_; }
+
   /// Interleaved PG draw for category f: form the current margin C_if and draw
   /// omega_if ~ PG(n_i, f_if - C_if) against it (PG(w_i n_i, .) under counts
-  /// w_i, the copies' unit draws in row order), storing both so
+  /// w_i) by PolyaGammaRows' rule for a row owed a fresh draw, storing both so
   /// formForestResponse(f), called immediately after, reads the SAME margin and
   /// precision. margins_ and omega_'s f-th column are the f-specific handoff.
-  /// PG(n_i, psi) is the sum of n_i iid PG(1, psi) draws (the only shipped
-  /// sampler); at n_i = 1 the loop is empty, so exactly one PG draw with the
-  /// identical psi - the byte-identical single-trial reduction of the label path.
   /// At n_i = 0 the distribution is PG(0, .), the point mass at 0, and the row
   /// is out of the effective mask, so the skip below is its exact draw and
   /// consumes no variate; the 0 itself lives in the composed precision, never
@@ -2209,18 +2217,19 @@ struct MultinomialForestCombiner : ForestCombiner<L, ResidT> {
       // formForestResponse divides by it, so the zero goes into the composed
       // precision and never in here.
       if (active != nullptr && active[i] == 0.0) continue;
-      double psi = fFits[i] - margin;
-      // a count times the trials stays an int: the host caps the product
-      int units = weights_ != nullptr
-        ? static_cast<int>(weights_[i]) * trials_[i]
-        : trials_[i];
-      double draw = ext_rng_simulatePolyaGamma(rng, psi);
-      bool stop = this->refreshPoll_.stop();
-      for (int c = 1; c < units && !stop; ++c) {
-        draw += ext_rng_simulatePolyaGamma(rng, psi);
-        stop = this->refreshPoll_.stop();
-      }
-      if (stop) throw RefreshCanceled();
+      double shape = trials_[i];
+      if (weights_ != nullptr)
+        shape *= weights_[i];
+      double draw;
+      if (!polyaGammaRows_.drawFresh(
+            i,
+            shape,
+            fFits[i] - margin,
+            rng,
+            this->refreshPoll_,
+            draw
+          ))
+        throw RefreshCanceled();
       omega[i] = draw;
     }
   }
@@ -2574,6 +2583,7 @@ private:
   const double* testOffset_ = nullptr;  // borrowed nTest x K test one, or null
   std::vector<double> raw_;  // n x K fits + offset; empty and unread off one
   std::vector<double> rawTest_;  // nTest x K test fits + test offset; likewise
+  PolyaGammaRows polyaGammaRows_;
   std::vector<double> omega_;          // n x K, category-major (column k at k*n)
   std::vector<double> margins_;        // n; the current forest's C_if handoff
   std::vector<double> suffix_;         // n x K; per-sweep LSE over j > f, old fits

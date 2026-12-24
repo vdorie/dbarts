@@ -692,29 +692,24 @@ warnOnSlowCount <- function(result) {
 }
 
 # A Polya-Gamma latent whose draw rounding left undecided keeps its previous
-# value, which is counted and never silent. The engine attaches a run's count
-# of them; this warns once per run() call, and the fit creators sum their
-# runs' counts so one fit warns once. The count rides the condition. A draw
-# outside a fit has no previous value and is drawn again (redrawn = TRUE).
-warnOnCloseCalls <- function(result, redrawn = FALSE) {
+# value, or is drawn again where it has none that may stand (a multinomial fit,
+# dbartsDrawLatents); either is counted and never silent. The engine attaches a
+# run's count of them; this warns once per run() call, and the fit creators sum
+# their runs' counts so one fit warns once. The count rides the condition.
+warnOnCloseCalls <- function(result) {
   count <- attr(result, "close.calls")
   if (is.null(count) || count <= 0) {
     return(invisible(NULL))
   }
-  what <- if (redrawn) {
-    c("was made again", "were made again")
-  } else {
-    c("kept its previous value", "kept their previous values")
-  }
   warning(warningCondition(
     paste0(
       if (count == 1) {
-        paste("1 random draw", what[1L])
+        "1 random draw was"
       } else {
-        sprintf("%.0f random draws %s", count, what[2L])
+        sprintf("%.0f random draws were", count)
       },
-      " because of rounding error; this is rare and has a negligible effect ",
-      if (redrawn) "on the result" else "on the fit"
+      " left undecided by rounding error; this is rare and has a negligible ",
+      "effect on the result"
     ),
     class = c("dbartsCloseCallWarning", "dbartsWarning"),
     count = count

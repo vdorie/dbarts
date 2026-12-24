@@ -2,11 +2,11 @@
 # from R: getLatentStepCounts() and the signs of its counts on rows far in the
 # tails, the internal switch that forces a method and its refusal, and the
 # warning close calls raise under the test widening: once a run from run(),
-# once a fit from bart()'s logistic and negative binomial fits, and carried
-# on the fit. A
-# sampler copy, setOffset and setData with the step forced reach the per-row
-# draw's memory. Which row is drawn how, and the draws themselves, are the
-# tests/cpp pgrows suite's.
+# once a fit from bart()'s logistic, negative binomial and multinomial fits, and
+# carried on the fit. A multinomial sampler's draws are never the step, and are
+# made again after a close call. A sampler copy, setOffset and setData with the
+# step forced reach the per-row draw's memory. Which row is drawn how, and the
+# draws themselves, are the tests/cpp pgrows suite's.
 
 set.seed(7)
 n <- 60L
@@ -118,7 +118,7 @@ expect_equal(first$warnings[[1L]]$count, closeCalls(sampler) - before)
 second <- collectWarnings(sampler$run(2L, 3L), "dbartsCloseCallWarning")
 expect_identical(length(second$warnings), 1L)
 expect_true(grepl(
-  "random draws kept their previous values because of rounding error",
+  "random draws were left undecided by rounding error",
   conditionMessage(
     second$warnings[[1L]]
   )
@@ -161,10 +161,10 @@ rm(twoRuns, burn)
 
 # a fit's own samplers, widened as dbarts() returns them, warn once a fit,
 # logistic and negative binomial, and the fit carries the count
-widenedFit <- function(expr) {
+widenedFit <- function(expr, by = 1e300) {
   widen <- function(sampler) {
     if (inherits(sampler, "dbartsSampler")) {
-      dbarts:::setLatentTestSettings(sampler, widen = 1e300)
+      dbarts:::setLatentTestSettings(sampler, widen = by)
     }
   }
   trace(
@@ -208,6 +208,49 @@ expect_identical(length(nbinomFit$warnings), 1L)
 expect_true(nbinomFit$value$close.calls > 0)
 expect_equal(nbinomFit$warnings[[1L]]$count, nbinomFit$value$close.calls)
 rm(logisticFit, nbinomFit)
+
+# ---- multinomial ----
+
+# rows of 20 trials whose first category an offset puts far from the others: one
+# exact draw a row and category there, never the step, forced or not. A draw left
+# undecided is made again, so the widening here leaves some draws decided.
+trialCounts <- cbind(rep(20L, n), rep(0L, n), rep(0L, n))
+trialCounts[1:2, ] <- cbind(19L, 1:0, 0:1)
+categoryOffset <- cbind(rep(6, n), rep(0, n), rep(0, n))
+multinomial <- dbarts::dbarts(
+  x,
+  trialCounts,
+  family = "multinomial",
+  n.trees = 5L,
+  control = latentControl()
+)
+multinomial$setCategoryOffset(categoryOffset)
+dbarts:::setLatentMethod(multinomial, "step")
+quiet <- collectWarnings(multinomial$run(0L, 10L), "dbartsCloseCallWarning")
+expect_identical(length(quiet$warnings), 0L)
+stepCounts <- multinomial$getLatentStepCounts()
+expect_identical(dim(stepCounts), c(2L, 4L))
+expect_true(all(stepCounts[, "rejections"] > 0))
+expect_true(all(stepCounts[, c("steps", "rejection.splits")] == 0))
+expect_true(all(stepCounts[, "close.calls"] == 0))
+rm(multinomial, quiet, stepCounts)
+multinomialFit <- widenedFit(
+  do.call(
+    dbarts::bart,
+    c(
+      fitArgs,
+      list(trialCounts, offset = categoryOffset, family = "multinomial")
+    )
+  ),
+  by = 0.05
+)
+expect_identical(length(multinomialFit$warnings), 1L)
+expect_true(multinomialFit$value$close.calls > 0)
+expect_equal(
+  multinomialFit$warnings[[1L]]$count,
+  multinomialFit$value$close.calls
+)
+rm(multinomialFit, trialCounts, categoryOffset)
 
 # a fit with none carries no count
 fit <- dbarts::bart(

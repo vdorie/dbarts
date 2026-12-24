@@ -2761,24 +2761,34 @@ public:
            facts_->latent == Augmentation::gammaMixture;
   }
 
+  /// What draws this chain's Polya-Gamma rows: the response's, or that of a
+  /// coupling that draws its own (the multinomial softmax); null for a family
+  /// without such latents.
+  PolyaGammaRows* polyaGammaRows() const {
+    if (combiner_)
+      if (PolyaGammaRows* rows = combiner_->polyaGammaRows())
+        return rows;
+    return response_->polyaGammaRows();
+  }
+
   /// How this chain's Polya-Gamma rows were drawn since it started; zeros for
   /// a family without such latents.
   LatentStepCounts latentStepCounts() const {
-    const PolyaGammaRows* rows = response_->polyaGammaRows();
+    const PolyaGammaRows* rows = polyaGammaRows();
     return rows != nullptr ? rows->counts() : LatentStepCounts{};
   }
 
   /// Forces the method every Polya-Gamma row of this chain is drawn by, or
   /// restores the rule; nothing for a family without such latents.
   void setLatentMethod(LatentMethod method) {
-    if (PolyaGammaRows* rows = response_->polyaGammaRows())
+    if (PolyaGammaRows* rows = polyaGammaRows())
       rows->setMethod(method);
   }
 
   /// PolyaGammaRows::setTestSettings on this chain's rows; nothing for a
   /// family without such latents.
   void setLatentTestSettings(const LatentTestSettings& settings) {
-    if (PolyaGammaRows* rows = response_->polyaGammaRows())
+    if (PolyaGammaRows* rows = polyaGammaRows())
       rows->setTestSettings(settings);
   }
 

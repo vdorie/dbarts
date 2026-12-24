@@ -1,6 +1,6 @@
 // One Polya-Gamma latent per row, drawn by one rule on the row's shape b and
-// log-odds psi, for every family that holds such latents (LogisticResponse,
-// NBResponse). In order:
+// log-odds psi, for every family that draws such latents (LogisticResponse,
+// NBResponse, MultinomialForestCombiner). In order:
 //
 // 1. psi not finite: NaN, no generator draw, as the unit draw itself gives;
 // 2. fl(b |psi|) >= 2^222: the mean draw;
@@ -43,7 +43,7 @@ struct LatentStepCounts {
   std::uint64_t rejections = 0; ///< by one rejection draw of the whole shape
   /// by the split, with a fraction's rejection draw
   std::uint64_t rejectionSplits = 0;
-  std::uint64_t closeCalls = 0; ///< draws of any kind that kept the row's value
+  std::uint64_t closeCalls = 0; ///< draws of any kind rounding left undecided
 
   LatentStepCounts& operator+=(const LatentStepCounts& other) {
     steps += other.steps;
@@ -156,16 +156,24 @@ public:
     return RowDraw::drawn;
   }
 
-  /// Draws one PG(\p b, \p psi), b >= 0, into \p omega for a caller that holds
-  /// no row and no earlier value: as draw() draws a marked row, and again
-  /// after a close call, each one counted. False where \p poll stops it.
+  /// Draws row \p row's PG(\p b, \p psi), b >= 0, into \p omega for a caller
+  /// with no earlier value a step or a close call may keep, one that holds none
+  /// or whose last was drawn for another conditional: as draw() draws a marked
+  /// row, and again after a close call, each one counted. False where \p poll
+  /// stops it, \p omega then no draw.
   template <class Poll>
-  bool
-  drawFresh(double b, double psi, ext_rng* rng, Poll& poll, double& omega) {
+  bool drawFresh(
+    std::size_t row,
+    double b,
+    double psi,
+    ext_rng* rng,
+    Poll& poll,
+    double& omega
+  ) {
     RowDraw drawn;
     do {
       omega = 0.25 * b;
-      drawn = draw(0, b, psi, true, rng, poll, omega);
+      drawn = draw(row, b, psi, true, rng, poll, omega);
     } while (drawn == RowDraw::closeCall);
     return drawn == RowDraw::drawn;
   }

@@ -813,8 +813,8 @@ mutations <- c(
     r3(
       "m57",
       "src/bartcore/combiner.hpp",
-      "for (int c = 1; c < units && !stop; ++c)",
-      "for (int c = 1; c <= units && !stop; ++c)",
+      "double shape = trials_[i];",
+      "double shape = trials_[i] + 1.0;",
       c(
         kTests(
           "test-multinomial-counts-mutation.R",
@@ -822,7 +822,7 @@ mutations <- c(
         ),
         kGate("multinomial-exact.R")
       ),
-      "multinomial counts: one extra Polya-Gamma draw per row"
+      "multinomial counts: one trial too many in each row's Polya-Gamma shape"
     ),
     r3(
       "m58",

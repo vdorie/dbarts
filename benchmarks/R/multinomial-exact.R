@@ -22,7 +22,10 @@
 # enumeration under interactions(max.order = 1) on two binary predictors, the
 # only gate that the constraint reaches every category forest: on an
 # exclusive-or response, an unconstrained forest grows the depth-two trees the
-# constrained target excludes.
+# constrained target excludes. Arm 9 has rows of 1, 5 and 50 trials under
+# offsets that put categories far from log-odds 0, where the rows of 50 take one
+# rejection draw in place of the sum of their units: it reads the log-odds
+# themselves, mean and sd, since the probabilities there are near 0 and 1.
 #
 # The sampler's per-forest total-fit prior is symmetric N(0, tau^2)^K with
 #   tau = nodeScale / k,  nodeScale = pi*sqrt(3)/sqrt(2),  k = 2
@@ -852,6 +855,112 @@ armConstrained <- function() {
   report("  arm8 constrained K=3", max(abs(fit - exact)), tolerance)
 }
 
+# ---------------------------------------------------------------------------
+# Arm 9: rows of 1, 5 and 50 trials on both sides of the rejection draw's edge
+# ---------------------------------------------------------------------------
+
+armTrials <- function() {
+  ndpost <- if (quick) 20000L else 60000L
+  nburn <- 1000L
+  nSeeds <- if (quick) 2L else 4L
+
+  # one group of rows a line: its trials, its rows and its offsets. A row whose
+  # log-odds is past 4.5 for a category takes one rejection draw there at 50
+  # trials and the sum of its units at 1 and 5
+  trials <- c(1L, 5L, 50L, 50L)
+  rows <- c(60L, 20L, 12L, 12L)
+  offsets <- rbind(c(0, 0.5, -0.5), c(0, 0, -5), c(0, 0.3, -5), c(6, 0, 0.5))
+  K <- 3L
+  group <- rep(seq_along(trials), rows)
+  truth <- c(0.4, 0.1, 0)
+  set.seed(9119L)
+  counts <- t(vapply(
+    group,
+    function(g) {
+      rmultinom(1L, trials[g], exp(truth + offsets[g, ]))[, 1L]
+    },
+    integer(K)
+  ))
+  totals <- rowsum(counts, group)
+  x <- matrix(0.5, length(group), 1L) # constant: every tree is a root
+
+  # the exact posterior of d = (f1 - f3, f2 - f3), a priori
+  # N(0, tau^2 (I + 11')), summed on a grid of 8 sds each way about its mode
+  Prec <- solve(tau2 * matrix(c(2, 1, 1, 2), 2L, 2L))
+  logPosterior <- function(d) {
+    value <- -0.5 *
+      (Prec[1, 1] *
+        d[, 1L]^2 +
+        2 * Prec[1, 2] * d[, 1L] * d[, 2L] +
+        Prec[2, 2] * d[, 2L]^2)
+    for (g in seq_along(trials)) {
+      f <- cbind(d, 0) + rep(offsets[g, ], each = nrow(d))
+      top <- pmax(f[, 1L], f[, 2L], f[, 3L])
+      value <- value +
+        as.vector((f - top - log(rowSums(exp(f - top)))) %*% totals[g, ])
+    }
+    value
+  }
+  mode <- optim(
+    c(0, 0),
+    function(d) -logPosterior(matrix(d, 1L)),
+    method = "BFGS",
+    hessian = TRUE
+  )
+  spread <- sqrt(diag(solve(mode$hessian)))
+  z <- seq(-8, 8, length.out = 201L)
+  grid <- as.matrix(expand.grid(
+    mode$par[1L] + spread[1L] * z,
+    mode$par[2L] + spread[2L] * z
+  ))
+  w <- logPosterior(grid)
+  w <- exp(w - max(w))
+  w <- w / sum(w)
+  exactMean <- colSums(grid * w)
+  exactSd <- sqrt(colSums(grid^2 * w) - exactMean^2)
+
+  first <- which(group == 1L)[1L]
+  fitSeed <- function(seed) {
+    set.seed(seed)
+    bc <- dbarts(
+      dbartsData(x, counts = counts),
+      family = "multinomial",
+      control = dbartsControl(
+        n.chains = 1L,
+        n.threads = 1L,
+        updateState = FALSE
+      ),
+      n.trees = 1L
+    )
+    bc$setCategoryOffset(offsets[group, ], updateState = FALSE)
+    logP <- log(bc$run(nburn, ndpost)$train[first, , ])
+    drawn <- bc$getLatentStepCounts()
+    # every row of 50 trials takes a rejection draw in some category at every
+    # sweep, and none in a category near log-odds 0
+    perSweep <- drawn[, "rejections"] / ((nburn + ndpost) * sum(rows[3:4]))
+    if (perSweep < 1 || perSweep > 2.5 || drawn[, "steps"] > 0) {
+      stop("arm 9 needs rows on both sides of the rejection draw's edge")
+    }
+    d <- cbind(logP[1L, ] - logP[3L, ], logP[2L, ] - logP[3L, ]) -
+      rep(offsets[1L, 1:2] - offsets[1L, 3L], each = ndpost)
+    c(colMeans(d), apply(d, 2L, sd))
+  }
+  fits <- vapply(seq_len(nSeeds), fitSeed, numeric(4L))
+  fit <- rowMeans(fits)
+
+  cat("Arm 9 (rows of 1, 5 and 50 trials, log-odds of categories 1 and 2):\n")
+  cat(sprintf(
+    "  exact   mean %s  sd %s\n  sampler mean %s  sd %s\n",
+    paste(sprintf("%.4f", exactMean), collapse = " "),
+    paste(sprintf("%.4f", exactSd), collapse = " "),
+    paste(sprintf("%.4f", fit[1:2]), collapse = " "),
+    paste(sprintf("%.4f", fit[3:4]), collapse = " ")
+  ))
+  gap <- abs(fit - c(exactMean, exactSd)) / exactSd
+  report("  arm9 trials, mean/sd", max(gap[1:2]), if (quick) 0.08 else 0.03)
+  report("  arm9 trials, sd/sd", max(gap[3:4]), if (quick) 0.06 else 0.03)
+}
+
 arm1()
 cat("\n")
 arm2()
@@ -865,6 +974,8 @@ cat("\n")
 armLevel()
 cat("\n")
 armConstrained()
+cat("\n")
+armTrials()
 cat("\n")
 
 if (anyFailure) {

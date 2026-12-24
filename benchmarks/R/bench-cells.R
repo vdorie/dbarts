@@ -109,9 +109,23 @@ drawCounts <- function(z) {
   rnbinom(length(z), size = 3, mu = exp(0.8 + 0.4 * z))
 }
 
-drawClasses <- function(z) {
-  scores <- cbind(0, z, -z) - log(-log(runif(3L * length(z))))
-  factor(max.col(scores, "first"), levels = 1:3)
+drawClasses <- function(n.classes = 3L) {
+  slopes <- c(0, 1, -1, 0.5, -0.5, 1.5, -1.5, 0.75, -0.75, 0.25)[seq_len(
+    n.classes
+  )]
+  function(z) {
+    noise <- -log(-log(runif(n.classes * length(z))))
+    scores <- outer(z, slopes) + noise
+    factor(max.col(scores, "first"), levels = seq_len(n.classes))
+  }
+}
+
+# 50 trials a row, one class of the three with about a chance in 400 each: its
+# latents are drawn far from log-odds 0
+drawTrials <- function(z) {
+  rare <- rbinom(length(z), 50L, plogis(-6 + 0.5 * z))
+  first <- rbinom(length(z), 50L - rare, plogis(z))
+  cbind(first, second = 50L - rare - first, rare)
 }
 
 # as many rows again, of the same kind, under the name 'as'
@@ -222,7 +236,7 @@ cells <- list(
   ),
   ordinal = cell(drawnData(drawOrdinal), list(family = "ordinal")),
   nbinom = cell(drawnData(drawCounts), list(family = "nbinom")),
-  multinomial = cell(drawnData(drawClasses), list(family = "multinomial")),
+  multinomial = cell(drawnData(drawClasses()), list(family = "multinomial")),
   variance1 = varianceCell(1L),
   variance75 = varianceCell(75L),
   variance200 = varianceCell(200L),
@@ -241,6 +255,21 @@ cells <- list(
     default = FALSE
   ),
   predictFactor10 = predictCell(factorData(10L), default = FALSE),
+  multinomial5 = cell(
+    drawnData(drawClasses(5L)),
+    list(family = "multinomial"),
+    default = FALSE
+  ),
+  multinomial10 = cell(
+    drawnData(drawClasses(10L)),
+    list(family = "multinomial"),
+    default = FALSE
+  ),
+  multinomialTrials = cell(
+    drawnData(drawTrials),
+    list(family = "multinomial"),
+    default = FALSE
+  ),
   numeric100 = cell(function(n) gaussianData(n, 100L), default = FALSE),
   setPredictorLinear1 = cell(
     gaussianData,

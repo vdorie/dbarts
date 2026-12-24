@@ -151,7 +151,7 @@ augDraw <- function(
     naIfNull(df),
     widen
   )
-  warnOnCloseCalls(result, redrawn = TRUE)
+  warnOnCloseCalls(result)
   attr(result, "close.calls") <- NULL
   result
 }

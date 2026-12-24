@@ -3319,6 +3319,7 @@ packageMultinomialResults <- function(
     control@n.chains,
     combineChains
   )
+  result <- withCloseCalls(result, attr(samples, "close.calls"))
   result <- withFitWeights(result, sampler)
   # a fit kept without its call carries none, as a bart fit does
   result <- dropAbsentCall(result)
@@ -6020,10 +6021,10 @@ bartBT <- function(
   result
 }
 
-# A fit's close calls, the Polya-Gamma draws that kept their previous value,
-# summed over its runs and chains: absent where there were none.
+# A fit's close calls, the Polya-Gamma draws rounding left undecided, summed
+# over its runs and chains: absent where there were none.
 withCloseCalls <- function(result, closeCalls) {
-  if (closeCalls > 0) {
+  if (!is.null(closeCalls) && closeCalls > 0) {
     result$close.calls <- closeCalls
   }
   result
