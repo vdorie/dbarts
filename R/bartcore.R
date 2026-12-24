@@ -2117,6 +2117,11 @@ bartcoreSamplerSetOffset <- function(sampler, offset, updateScale) {
   }
 
   ptr <- sampler$getPointer()
+  # what is said below of a test offset that was the training one compares the
+  # two as they are, with what the flat C API has set of either
+  if (!is.null(dataWritten(heldData(sampler), "offset.test"))) {
+    takeFlatSets(sampler, ptr)
+  }
 
   # the engine copies the offset, so the mirror is installed only once the
   # engine has taken it: a refused swap leaves the offset what the live
@@ -2129,12 +2134,6 @@ bartcoreSamplerSetOffset <- function(sampler, offset, updateScale) {
   leftBehind <- !is.null(dataWritten(held, "offset.test")) &&
     !is.null(held@offset.test) &&
     !identical(dataOffset(held), offset)
-  if (leftBehind) {
-    # but not one the flat C API has set since, which the data show once taken
-    takeFlatSets(sampler, ptr)
-    held <- heldData(sampler)
-    leftBehind <- !is.null(dataWritten(held, "offset.test"))
-  }
   dataOffset(held) <- offset
   putHeldData(sampler, held)
 

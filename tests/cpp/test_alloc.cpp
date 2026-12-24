@@ -1783,9 +1783,14 @@ void runFlatEntriesArm() {
   }
   const dbarts_predictor_source source =
     dbarts_dense_predictor_source(x.data(), n, p);
+  // fewer test rows than training ones, and an offset of just as many values,
+  // so that a sanitizer sees a set that reads past them
+  const std::vector<double> testOffset(7, 0.25);
+  const dbarts_predictor_source testSource =
+    dbarts_dense_predictor_source(x.data(), testOffset.size(), p);
   dbarts_sampler_spec spec = DBARTS_SAMPLER_SPEC_INIT;
   spec.x = &source;
-  spec.xTest = &source;
+  spec.xTest = &testSource;
   spec.y = y.data();
   spec.sigmaEstimate = 1.0;
   spec.numTrees = 5;
@@ -1838,7 +1843,7 @@ void runFlatEntriesArm() {
     return dbarts_sampler_setOffset(sampler, y.data(), 1);
   });
   failEachAllocation("dbarts_sampler_setTestOffset", keep, [&] {
-    return dbarts_sampler_setTestOffset(sampler, y.data());
+    return dbarts_sampler_setTestOffset(sampler, testOffset.data());
   });
   failEachAllocation("dbarts_sampler_setSweepHook", keep, [&] {
     return dbarts_sampler_setSweepHook(sampler, &doNothing, nullptr);

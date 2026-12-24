@@ -86,11 +86,11 @@ the counted forests, so a heteroscedastic sampler passes through.
 test surface, gated on `numForests >= 2 && !testFitsAreDefined` rather than
 on the forest count, so a coupling whose test blend IS defined passes
 through. It guards `setTestPredictor`, `setTestOffset`,
-`setTestPredictorAndOffset` and `predict` on the bridge. The three flat
-entries call no bridge helper: `dbarts_sampler_setTestPredictors` and
-`dbarts_sampler_predict` test `testFitsAreUndefined` while
-`dbarts_sampler_setTestOffset` tests `isMultiForest`, and all three RETURN
-0 rather than raising - a `LinkingTo` consumer gets a status code to check.
+`setTestPredictorAndOffset` and `predict` on the bridge. The two flat
+entries call no bridge helper: `dbarts_sampler_predict` tests
+`testFitsAreUndefined` while `dbarts_sampler_setTestOffset` tests
+`isMultiForest`, and both answer `DBARTS_UNSUPPORTED` rather than raising -
+a `LinkingTo` consumer gets a status to check.
 The closure is SAMPLER-level: `predict.bart` still blends the per-forest
 replay with the stored glue and the caller's own bases (`predictBlend`).
 

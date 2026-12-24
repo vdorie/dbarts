@@ -324,30 +324,60 @@ for (value in testOffsets) {
   expectSameData(pair, "test offset")
   expect_null(testOwed())
 }
-# one the C side has set is no longer the training rows', and is not said to be
-# left behind by a set of theirs: the data say so once they have taken it
-own <- as.double(d$z)
-flatOwn <- lapply(c(read = 1L, unread = 2L), function(i) {
-  sampler <- dbarts(
+# a test offset the C side has set is no longer the training rows', the same
+# values included, and is not said to be left behind by a set of theirs; one it
+# has not set is, by a set that changes the training offset as it then is. The
+# answer is the same whether or not the data were read in between
+start <- d$z / 10
+linked <- function() {
+  dbarts(
     x,
     d$y,
     x,
-    offset = d$z / 10,
+    offset = start,
     offset.test = offset,
     n.trees = 6L,
     control = dbartsControl(n.chains = 1L, n.threads = 1L)
   )
-  CALL("capi_set_test_offset", sampler$getPointer(), own)
-  sampler
-})
-invisible(flatOwn$read$data)
-for (sampler in flatOwn) {
-  outcome <- dbarts:::bartcoreSamplerSetOffset(sampler, d$z / 5, FALSE)
-  expect_false(outcome$leftBehind)
-  expect_identical(sampler$data@offset.test, own)
 }
+leavesBehind <- function(sampler, value) {
+  dbarts:::bartcoreSamplerSetOffset(sampler, value, FALSE)$leftBehind
+}
+moved <- as.double(d$z)
+for (read in c(FALSE, TRUE)) {
+  for (value in list(moved, start, NULL)) {
+    sampler <- linked()
+    CALL("capi_set_test_offset", sampler$getPointer(), value)
+    if (read) {
+      invisible(sampler$data)
+    }
+    expect_false(leavesBehind(sampler, d$z / 5), info = read)
+    expect_identical(sampler$data@offset.test, value, info = read)
+  }
+  for (case in list(
+    list(value = moved, behind = FALSE),
+    list(value = start, behind = TRUE)
+  )) {
+    sampler <- linked()
+    CALL("capi_set_offset", sampler$getPointer(), moved, FALSE)
+    if (read) {
+      invisible(sampler$data)
+    }
+    expect_identical(
+      leavesBehind(sampler, case$value),
+      case$behind,
+      info = read
+    )
+    expect_identical(sampler$data@offset.test, start, info = read)
+  }
+}
+# data that bring a linked test offset of their own keep that record
+sampler <- linked()
+CALL("capi_set_test_offset", sampler$getPointer(), moved)
+sampler$setData(dbartsData(x, d$y, x, offset = start, offset.test = offset))
+expect_true(leavesBehind(sampler, moved))
 rm(testDraws, setTestBoth, testPair, testOffsets, after, door, value, info)
-rm(then, testOwed, own, flatOwn, outcome)
+rm(then, testOwed, start, linked, leavesBehind, moved, read, case)
 
 # a multinomial sampler has no response or offset this API sets
 multinomial <- make(x, d$grade, family = "multinomial")

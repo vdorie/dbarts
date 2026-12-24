@@ -1920,15 +1920,42 @@ bareNext <- runOf(bare)
 expect_identical(setTestOffset(viaC, NULL), 0L)
 expect_identical(runOf(viaC), bareNext)
 
-# each setter changes only the offset it names
-both <- lapply(1:2, function(i) withTest(offset = 0.5, offset.test = 0.25))
-expect_identical(setTestOffset(both[[1L]], testOffset), 0L)
-CALL("capi_set_offset", both[[1L]]$getPointer(), x[, 1L], FALSE)
-both[[2L]]$setTestOffset(testOffset)
-both[[2L]]$setOffset(x[, 1L], updateScale = FALSE)
-expect_identical(runOf(both[[1L]]), runOf(both[[2L]]))
-expect_identical(both[[1L]]$data@offset.test, testOffset)
-expect_identical(dbarts:::dataOffset(both[[1L]]$data), x[, 1L])
+# each setter changes only the offset it names: with both in force from
+# creation, one is set, removed and set again from C, and after each the fits
+# and the data are those of a twin set from R
+one <- x[, 1L] / 2
+setOffset <- function(sampler, value) {
+  CALL("capi_set_offset", sampler$getPointer(), value, FALSE)
+}
+for (which in c("test", "training")) {
+  both <- lapply(1:2, function(i) withTest(offset = one, offset.test = 0.25))
+  for (step in 1:3) {
+    info <- paste(which, step)
+    if (which == "test") {
+      value <- list(testOffset, NULL, -testOffset)[[step]]
+      status <- setTestOffset(both[[1L]], value)
+      both[[2L]]$setTestOffset(value)
+    } else {
+      value <- list(x[, 2L], NULL, -x[, 2L])[[step]]
+      status <- setOffset(both[[1L]], value)
+      both[[2L]]$setOffset(value, updateScale = FALSE)
+    }
+    expect_identical(status, 0L, info = info)
+    expect_identical(runOf(both[[1L]]), runOf(both[[2L]]), info = info)
+    now <- both[[1L]]$data
+    expect_identical(
+      now@offset.test,
+      if (which == "test") value else rep(0.25, nrow(x.test)),
+      info = info
+    )
+    expect_identical(
+      dbarts:::dataOffset(now),
+      if (which == "test") one else value,
+      info = info
+    )
+  }
+}
+rm(one, setOffset, which, step, info, status, now)
 
 # a value that is not finite is refused and the offset in force stays
 kept <- withTest(offset.test = testOffset)
