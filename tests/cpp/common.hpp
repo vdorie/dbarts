@@ -650,6 +650,8 @@ void runCapiTests();
 // the R-free half of the bridge: the shared refusals and the translate stage;
 // own rngs
 void runBridgeCoreTests();
+// The observer that writes a run's draws in an R fit's order; takes no rng.
+void runFitDrawsTests();
 void runStateTests(ext_rng* rng);
 // no rng argument on purpose: the ensemble oracle owns its generator and
 // restores the shared runif01 stream, so it neither shifts nor is shifted by

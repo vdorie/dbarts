@@ -668,8 +668,7 @@ expect_identical(
   .Call(dbarts:::C_dbarts_testFitCallbackFailure),
   "the compiled callback returned -1 at chain 1, draw 3"
 )
-# the negative binomial fit runs a draw at a time, and still counts its draws
-# over the fit
+# and so does a negative binomial fit's
 expect_identical(
   errorOf(smallFit(
     y.count,

@@ -1502,6 +1502,21 @@ pdbart.averagedRows <- function(sampler, x) {
   list(x = x, offset = offset)
 }
 
+# The draws of one run of a sampler, which changes its state, in a fit's layout
+# (fitLayout) with the chains merged. The state is stored as $run stores it.
+pdbart.runSampler <- function(sampler) {
+  samples <- bartcoreSamplerRun(
+    sampler,
+    0L,
+    sampler$control@n.samples,
+    layout = fitLayout(sampler, TRUE)
+  )
+  if (resolveUpdateState(NULL, sampler$control)) {
+    sampler$storeState()
+  }
+  samples
+}
+
 # Per-draw averages of a sampler's predictions over 'rows' at each of
 # 'settings', draws x settings. Each row's offset enters its prediction. A
 # sampler with saved trees predicts from them; one without runs once over
@@ -1535,21 +1550,17 @@ pdbart.drawsAt <- function(sampler, rows, settings) {
   withCodedPredictors(
     sampler$setTestPredictor(do.call(rbind, lapply(settings, setRow)))
   )
-  samples <- sampler$run(0L, sampler$control@n.samples)
+  samples <- pdbart.runSampler(sampler)
   # averaging is linear on this scale, so the rows' offsets enter as their mean
   offsetMean <- if (is.null(rows$offset)) 0 else mean(rows$offset)
   for (i in seq_along(settings)) {
     indices <- seq.int((i - 1L) * numRows + 1L, i * numRows)
-    pred <- if (n.chains > 1L) {
-      samples$test[indices, , , drop = FALSE]
-    } else {
-      samples$test[indices, , drop = FALSE]
-    }
+    pred <- samples$test[, indices, drop = FALSE]
     .Call(
       C_dbarts_assignInPlace,
       fd,
       i,
-      pdbart.drawMeans(pred, n.chains) + offsetMean
+      pdbart.average(pred, NULL) + offsetMean
     )
   }
   list(fd = fd, samples = samples)
@@ -1598,16 +1609,15 @@ pdbart.packageRun <- function(sampler, fit, samples) {
   if (is.null(samples) || !is.null(fit[["call"]])) {
     return(fit)
   }
-  fit <- packageBartResults(
+  # the grid's rows, whose draws the result has already
+  samples$test <- NULL
+  packageBartResults(
     sampler,
     samples,
     fit$first.sigma,
     fit[["k"]],
-    TRUE,
     TRUE
   )
-  fit[["yhat.test"]] <- NULL
-  fit
 }
 
 # What pdbart and pd2bart share once the fit is known: the scale, the varied
@@ -2294,8 +2304,8 @@ pd2bart <- function(
             ))
           } else {
             withCodedPredictors(sampler$setTestPredictor(gridRows))
-            samples <- sampler$run(0L, sampler$control@n.samples)
-            fdr <- pdbart.drawsByRow(samples$test) +
+            samples <- pdbart.runSampler(sampler)
+            fdr <- unname(samples$test) +
               if (length(offset) == 0L) 0 else offset[1L]
           }
         } else {

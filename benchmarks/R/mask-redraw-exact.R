@@ -358,8 +358,8 @@ runChain <- function(d, seed, numBatches) {
         NULL,
         NULL,
         NULL,
-        0L,
-        keepFits
+        keepFits,
+        NULL
       )$train
       p <- 1 / (1 + exp(-logOdds(f)))
       .Call(maskEntry, pointer, as.double(runif(n) < p), FALSE, FALSE, NULL)

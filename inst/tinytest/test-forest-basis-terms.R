@@ -120,7 +120,6 @@ packaged <- function(sampler) {
     burn$samples,
     burn$burnInSigma,
     burn$burnInK,
-    TRUE,
     TRUE
   )
 }

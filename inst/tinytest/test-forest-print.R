@@ -384,10 +384,14 @@ swappedFit <- function(keep) {
   sampler$setForestBasis(2L, rep(2, n))
   counted(dbarts:::packageBartResults(
     sampler,
-    sampler$run(0L, 5L),
+    dbarts:::bartcoreSamplerRun(
+      sampler,
+      0L,
+      5L,
+      layout = dbarts:::fitLayout(sampler, FALSE)
+    ),
     NULL,
     NULL,
-    FALSE,
     FALSE
   ))
 }

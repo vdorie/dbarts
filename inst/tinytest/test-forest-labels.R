@@ -290,7 +290,6 @@ valueFit <- dbarts:::packageBartResults(
   valueBurn$samples,
   valueBurn$burnInSigma,
   valueBurn$burnInK,
-  TRUE,
   TRUE
 )
 expect_identical(attr(valueFit, "forest.labels"), c("forest1", "forest2"))
@@ -519,7 +518,6 @@ packaged <- function(sampler) {
     burn$samples,
     burn$burnInSigma,
     burn$burnInK,
-    TRUE,
     TRUE
   )
 }

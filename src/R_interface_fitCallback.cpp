@@ -1,7 +1,7 @@
 #include "config.hpp"
 #include "R_interface_fitCallback.hpp"
 
-#include <algorithm> // find_if_not, remove_if
+#include <algorithm> // fill_n, find_if_not, remove_if
 #include <cctype>    // isalnum, isspace
 #include <cstdio>    // snprintf
 #include <cstring>   // memcpy, strcmp, strlen, strncmp
@@ -228,10 +228,9 @@ unsigned int fitCallbackChannels(SEXP namesExpr) {
 }
 
 FitCallbackRun::FitCallbackRun(SEXP pointerExpr, size_t length, double* values,
-                               size_t numSamples, size_t numChains,
-                               size_t firstDraw)
+                               size_t drawsHeld, size_t numChains)
   : function_(NULL), context_(NULL), length_(length), values_(values),
-    numSamples_(numSamples), firstDraw_(firstDraw), failures_(numChains) {
+    drawsHeld_(drawsHeld), failures_(numChains) {
   // the address holds the function's, in R's memory or on cppXPtr's heap
   std::memcpy(&function_, R_ExternalPtrAddr(pointerExpr), sizeof function_);
   // the check has left the context NULL or an external pointer
@@ -241,24 +240,24 @@ FitCallbackRun::FitCallbackRun(SEXP pointerExpr, size_t length, double* values,
 
 int FitCallbackRun::call(void* context, const dbarts_draw* draw) noexcept {
   FitCallbackRun& run = *static_cast<FitCallbackRun*>(context);
-  dbarts_draw fitDraw = *draw;
-  fitDraw.drawIndex += run.firstDraw_;
   dbarts_draw_result result;
   result.structSize = sizeof(dbarts_draw_result);
   result.length = run.length_;
   result.values = run.values_ +
-    (draw->chainIndex * run.numSamples_ + draw->drawIndex) * run.length_;
+    (draw->chainIndex * run.drawsHeld_ + draw->drawIndex % run.drawsHeld_) *
+      run.length_;
+  std::fill_n(result.values, result.length, NA_REAL);
   result.context = run.context_;
 
   int status;
   try {
-    status = run.function_(fitDraw, result);
+    status = run.function_(*draw, result);
   } catch (const std::exception& error) {
-    return run.recordFailure(fitDraw, 0, error.what());
+    return run.recordFailure(*draw, 0, error.what());
   } catch (...) {
-    return run.recordFailure(fitDraw, 0, "an unknown exception");
+    return run.recordFailure(*draw, 0, "an unknown exception");
   }
-  return status == 0 ? 0 : run.recordFailure(fitDraw, status, NULL);
+  return status == 0 ? 0 : run.recordFailure(*draw, status, NULL);
 }
 
 int FitCallbackRun::recordFailure(const dbarts_draw& draw, int status,

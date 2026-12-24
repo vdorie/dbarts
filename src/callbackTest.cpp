@@ -274,7 +274,7 @@ extern "C" SEXP bartcore_testFitCallback(SEXP kindExpr) {
 extern "C" SEXP bartcore_testFitCallbackFailure(void) {
   SEXP pointer = PROTECT(dbarts_makeFitCallbackPointer(failAlways, R_NilValue));
   double values[6];
-  bartcore_bridge::FitCallbackRun run(pointer, 1, values, 3, 2, 0);
+  bartcore_bridge::FitCallbackRun run(pointer, 1, values, 3, 2);
   dbarts_draw draw = dbarts_draw();
   draw.structSize = sizeof draw;
   draw.chainIndex = 1;

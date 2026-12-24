@@ -835,7 +835,6 @@ fitMultiForest <- function(basis) {
     burn$samples,
     burn$burnInSigma,
     burn$burnInK,
-    TRUE,
     FALSE
   )
   list(sampler = sampler, fit = fit)

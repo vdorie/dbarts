@@ -895,7 +895,6 @@ packaged <- function(forests, ...) {
     run$samples,
     run$burnInSigma,
     run$burnInK,
-    TRUE,
     TRUE
   )
 }

@@ -29,6 +29,7 @@
 
 #include "R_interface_bartcore_common.hpp"
 #include "R_interface_fitCallback.hpp"
+#include "fit_draws.hpp"
 #include "sampler_build.hpp"
 
 using std::size_t;
@@ -5295,18 +5296,41 @@ static void readRunCounts(SEXP numBurnInExpr, SEXP numSamplesExpr,
     Rf_error("either number of burn-in or samples must be positive");
 }
 
+/// How a run's arrays are laid out: as the engine reports a draw, its values
+/// first and then the draws and the chains, or as an R fit stores it, the draws
+/// first. Reads fitLayout()'s list, borrowed for the run.
+struct RunLayout {
+  explicit RunLayout(SEXP layoutExpr)
+    : layoutExpr(layoutExpr), isFit(!Rf_isNull(layoutExpr)),
+      mergesChains(isFit && Rf_asLogical(element("merge.chains")) == TRUE),
+      forestFitsScale(isFit ? Rf_asReal(element("forest.fits.scale")) : 1.0) {}
+
+  /// The element \p name of the list, NULL in the engine's layout.
+  SEXP element(const char* name) const {
+    return isFit ? rc_getListElement(layoutExpr, name) : R_NilValue;
+  }
+
+  SEXP layoutExpr;
+  bool isFit;
+  /// Whether one margin holds every chain's draws.
+  bool mergesChains;
+  /// What the forests' own fits are multiplied by in a fit.
+  double forestFitsScale;
+};
+
 // A run of the sampler, its draws returned as a named list. callbackExpr, when
 // not NULL, is a compiled fit callback checked where it was given
 // (bartcore_checkFitCallback), writing numCallbackValues values per kept draw
-// into the list's "callback" array, values x draws (x chains), NA where it
-// writes nothing. firstCallbackDraw is the index in the fit of the run's first
-// kept draw, which the callback and its errors count from. The callback is
+// into the list's "callback" array, NA where it writes nothing. The callback is
 // registered for the channels callbackChannels names (fitCallbackChannels),
 // and is never called with R in reach, so nothing here protects a raise.
+// layoutExpr is NULL for the arrays as the engine reports them, values x draws
+// (x chains), or fitLayout()'s list for the arrays as a fit stores them, named,
+// the residual variances as standard deviations and the forests' fits scaled.
 SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
                   SEXP callbackExpr, SEXP numCallbackValuesExpr,
-                  SEXP callbackChannelsExpr, SEXP firstCallbackDrawExpr,
-                  SEXP keepFitsExpr) {
+                  SEXP callbackChannelsExpr, SEXP keepFitsExpr,
+                  SEXP layoutExpr) {
   BartcoreHolder& holder(holderFromExpression(ptrExpr));
   bartcore::SamplerBase& sampler(*holder.sampler);
   const std::uint64_t closeCallsBefore = totalCloseCalls(sampler);
@@ -5314,7 +5338,7 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
   size_t numBurnIn, numSamples;
   readRunCounts(numBurnInExpr, numSamplesExpr, numBurnIn, numSamples);
   bool hasCallback = !Rf_isNull(callbackExpr);
-  size_t numCallbackValues = 0, firstCallbackDraw = 0;
+  size_t numCallbackValues = 0;
   unsigned int callbackChannels = 0;
   if (hasCallback) {
     if (TYPEOF(callbackExpr) != EXTPTRSXP)
@@ -5322,10 +5346,6 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
     numCallbackValues = static_cast<size_t>(
       rc_getInt(numCallbackValuesExpr, "n.callback.values", RC_LENGTH | RC_EQ,
                 rc_asRLength(1), RC_VALUE | RC_GT, 0, RC_END));
-    firstCallbackDraw = static_cast<size_t>(
-      rc_getInt(firstCallbackDrawExpr, "first callback draw",
-                RC_LENGTH | RC_EQ, rc_asRLength(1), RC_VALUE | RC_GEQ, 0,
-                RC_END));
     callbackChannels =
       bartcore_bridge::fitCallbackChannels(callbackChannelsExpr);
   }
@@ -5338,6 +5358,7 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
   if (keepFitsFlag == NA_LOGICAL)
     Rf_error("'keepFits' must be TRUE or FALSE");
   bool keepFits = keepFitsFlag != FALSE;
+  const RunLayout layout(layoutExpr);
 
   bartcore::SamplerShape shape = sampler.shape();
   size_t numObservations = shape.numObservations;
@@ -5346,18 +5367,36 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
   size_t numChains = shape.numChains;
   int numSamplesInt = static_cast<int>(numSamples);
   int numChainsInt = static_cast<int>(numChains);
-  // One recorded channel: its leading dimensions, then the samples, then a
-  // trailing chain dimension when there is more than one chain. A per-draw
-  // scalar on a single chain lands as a bare vector - one dimension carries no
-  // dim attribute - which is the shape and byte layout every consumer relies
-  // on.
-  auto allocChannel = [&](SEXPTYPE type,
-                          std::initializer_list<size_t> leading) -> SEXP {
+  if (layout.mergesChains &&
+      numSamples >
+        static_cast<size_t>(std::numeric_limits<int>::max()) / numChains)
+    Rf_error("too many draws to merge the chains; use 'combineChains = FALSE'");
+  // One recorded channel, in the layout asked for. As the engine reports it:
+  // its leading dimensions, then the samples, then the chains when there is
+  // more than one. As a fit stores it: the draws, one margin over the merged
+  // chains or a margin for the chains and one for the samples, and then the
+  // leading dimensions, named by rowNamesExpr and forestNamesExpr where they
+  // are not NULL; one chain has a chain margin only on a channel of two
+  // leading dimensions. A per-draw scalar with one margin lands as a bare
+  // vector, which carries no dim attribute.
+  auto allocChannel = [&](SEXPTYPE type, std::initializer_list<size_t> leading,
+                          SEXP rowNamesExpr = R_NilValue,
+                          SEXP forestNamesExpr = R_NilValue) -> SEXP {
     int dims[4];
     int numDims = 0;
+    if (layout.isFit) {
+      const bool splitsChains = !layout.mergesChains &&
+                                (numChains > 1 || leading.size() > 1);
+      if (splitsChains) dims[numDims++] = numChainsInt;
+      dims[numDims++] = splitsChains ? numSamplesInt
+                                     : numSamplesInt * numChainsInt;
+    }
+    const int numDrawDims = numDims;
     for (size_t extent : leading) dims[numDims++] = static_cast<int>(extent);
-    dims[numDims++] = numSamplesInt;
-    if (numChains > 1) dims[numDims++] = numChainsInt;
+    if (!layout.isFit) {
+      dims[numDims++] = numSamplesInt;
+      if (numChains > 1) dims[numDims++] = numChainsInt;
+    }
     R_xlen_t total = 1;
     for (int d = 0; d < numDims; ++d) total *= dims[d];
     SEXP arr = PROTECT(Rf_allocVector(type, total));
@@ -5365,6 +5404,14 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
       SEXP dimExpr = Rf_allocVector(INTSXP, numDims);
       for (int d = 0; d < numDims; ++d) INTEGER(dimExpr)[d] = dims[d];
       Rf_setAttrib(arr, R_DimSymbol, dimExpr);
+    }
+    if (!Rf_isNull(rowNamesExpr) || !Rf_isNull(forestNamesExpr)) {
+      SEXP dimNamesExpr = PROTECT(Rf_allocVector(VECSXP, numDims));
+      SET_VECTOR_ELT(dimNamesExpr, numDrawDims, rowNamesExpr);
+      if (leading.size() > 1)
+        SET_VECTOR_ELT(dimNamesExpr, numDrawDims + 1, forestNamesExpr);
+      Rf_setAttrib(arr, R_DimNamesSymbol, dimNamesExpr);
+      UNPROTECT(1);
     }
     UNPROTECT(1);
     return arr;
@@ -5374,11 +5421,14 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
   // A channel that widens on an inner per-sample axis carries that axis
   // between its leading dimension and the samples. An inner extent of 1 drops
   // the axis, keeping the exact leadingDim x numSamples (x numChains) shape
-  // every unwidened model relies on.
+  // every unwidened model relies on. The inner margin of each such channel is
+  // the forests' (multinomial's are its categories).
+  SEXP forestNamesExpr = layout.element("forests");
   auto allocWideChannel = [&](SEXPTYPE type, size_t leadingDim,
-                              size_t innerDim) -> SEXP {
-    return innerDim > 1 ? allocChannel(type, {leadingDim, innerDim})
-                        : allocChannel(type, {leadingDim});
+                              size_t innerDim, SEXP rowNamesExpr) -> SEXP {
+    return innerDim > 1 ? allocChannel(type, {leadingDim, innerDim},
+                                       rowNamesExpr, forestNamesExpr)
+                        : allocChannel(type, {leadingDim}, rowNamesExpr);
   };
   // a multi-location combiner (multinomial: K softmax channels) inserts a
   // location dimension between the observations and the samples
@@ -5482,16 +5532,22 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
   // as keepTrainingFits = FALSE has always left the training slot.
   bool hasTrain = holder.keepTrainingFits;
   bool hasTest = numTestObservations > 0;
+  SEXP trainNamesExpr = layout.element("train");
+  SEXP testNamesExpr = layout.element("test");
+  SEXP predictorNamesExpr = layout.element("predictors");
   SEXP trainExpr = installChannel(
     "train", !(hasTrain && keepFits)
                ? R_NilValue
-               : allocWideChannel(REALSXP, numObservations, numLocations));
+               : allocWideChannel(REALSXP, numObservations, numLocations,
+                                  trainNamesExpr));
   SEXP testExpr = installChannel(
     "test", !(hasTest && keepFits)
               ? R_NilValue
-              : allocWideChannel(REALSXP, numTestObservations, numLocations));
+              : allocWideChannel(REALSXP, numTestObservations, numLocations,
+                                 testNamesExpr));
   SEXP varcountExpr = installChannel(
-    "varcount", allocWideChannel(INTSXP, numPredictors, numVCForests));
+    "varcount", allocWideChannel(INTSXP, numPredictors, numVCForests,
+                                 predictorNamesExpr));
   // k is recorded when the reported forest, or a group sharing one total,
   // draws it under the model as it now stands, which a setLeafPrior can
   // change after creation in either direction
@@ -5500,7 +5556,9 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
     installChannel("k", !kIsDrawn ? R_NilValue : allocScalarChannel());
   SEXP varprobsExpr = installChannel(
     "varprobs",
-    !shape.usesDart ? R_NilValue : allocChannel(REALSXP, {numPredictors}));
+    !shape.usesDart
+      ? R_NilValue
+      : allocChannel(REALSXP, {numPredictors}, predictorNamesExpr));
   SEXP ordinalThresholdsExpr = !hasOrdinalThresholds
     ? R_NilValue
     : installChannel("thresholds",
@@ -5518,12 +5576,14 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
   SEXP varianceTestExpr = R_NilValue;
   if (hasVariance) {
     varianceTrainExpr = installChannel(
-      "variance",
-      !keepFits ? R_NilValue : allocChannel(REALSXP, {numObservations}));
+      layout.isFit ? "s.train" : "variance",
+      !keepFits ? R_NilValue
+                : allocChannel(REALSXP, {numObservations}, trainNamesExpr));
     varianceTestExpr = installChannel(
-      "varianceTest", !(hasTest && keepFits)
-                        ? R_NilValue
-                        : allocChannel(REALSXP, {numTestObservations}));
+      layout.isFit ? "s.test" : "varianceTest",
+      !(hasTest && keepFits)
+        ? R_NilValue
+        : allocChannel(REALSXP, {numTestObservations}, testNamesExpr));
   }
   SEXP forestFitsExpr = R_NilValue;
   SEXP glueExpr = R_NilValue;
@@ -5534,7 +5594,8 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
     forestFitsExpr = installChannel(
       "forestFits",
       !keepFits ? R_NilValue
-                : allocChannel(REALSXP, {numObservations, numForests}));
+                : allocChannel(REALSXP, {numObservations, numForests},
+                               trainNamesExpr, forestNamesExpr));
     // the glue axis is the RAGGED amplitude vector, sum_f q_f long,
     // forest-major within a draw; bcf's q = (1, 2) makes it the 3 rows
     // (a, b0, b1) it shipped with
@@ -5546,8 +5607,6 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
   if (hasCallback) {
     callbackValuesExpr = installChannel(
       "callback", allocChannel(REALSXP, {numCallbackValues}));
-    std::fill_n(REAL(callbackValuesExpr), XLENGTH(callbackValuesExpr),
-                NA_REAL);
   }
   // GetRNGstate can raise (a malformed .Random.seed under warn = 2), so it
   // precedes the run and what it owns; nothing between here and the run touches
@@ -5563,6 +5622,10 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
   results.testFits = hasTest && keepFits ? REAL(testExpr) : NULL;
   results.k = kIsDrawn ? REAL(kExpr) : NULL;
   results.splitProbabilities = shape.usesDart ? REAL(varprobsExpr) : NULL;
+  // the integer storage takes the engine's unsigned counts, which never
+  // approach 2^31
+  results.variableCounts =
+    reinterpret_cast<std::uint32_t*>(INTEGER(varcountExpr));
   // one per-observation fits channel per reported location; 1 for every
   // additive model, K for multinomial. The location stride drives the
   // chain-major slabbing (multiple chains).
@@ -5602,32 +5665,42 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
   // anything below can longjmp (PutRNGstate and the tallies allocate, and every
   // failure raises): a longjmp runs no destructor in this frame.
   captureExceptions(error, [&]() {
-    std::vector<std::uint32_t> variableCounts(numPredictors * numVCForests *
-                                              numSamples * numChains);
-    results.variableCounts = variableCounts.data();
+    std::optional<bartcore_bridge::FitDraws> fitDraws;
+    if (layout.isFit) {
+      fitDraws.emplace(bartcore_bridge::FitDrawOrder{numSamples, numChains,
+                                                     layout.mergesChains});
+      fitDraws->takeChannels(results, shape, layout.forestFitsScale);
+    }
 
     // the engine hook borrows both the callback's run and its registration
     std::optional<bartcore_bridge::FitCallbackRun> callbackRun;
-    bartcore_bridge::ShippedDrawHook drawHook;
+    bartcore_bridge::ShippedDrawHook callbackHook;
+    // in a fit's layout, each chain's values for its current draw
+    std::vector<double> callbackDraws;
     if (hasCallback) {
-      callbackRun.emplace(callbackExpr, numCallbackValues,
-                          REAL(callbackValuesExpr), numSamples, numChains,
-                          firstCallbackDraw);
-      drawHook.set(&bartcore_bridge::FitCallbackRun::call, &*callbackRun,
-                   callbackChannels);
+      double* values = REAL(callbackValuesExpr);
+      size_t drawsHeld = numSamples;
+      if (fitDraws) {
+        callbackDraws.resize(numCallbackValues * numChains);
+        fitDraws->takeObserved(values, numCallbackValues,
+                               callbackDraws.data());
+        values = callbackDraws.data();
+        drawsHeld = 1;
+      }
+      callbackRun.emplace(callbackExpr, numCallbackValues, values, drawsHeld,
+                          numChains);
+      callbackHook.set(&bartcore_bridge::FitCallbackRun::call, &*callbackRun,
+                       callbackChannels);
     }
 
     // the compiled fit callback's contract admits no R call, its raise
     // included, so its calls go unprotected
+    bartcore::DrawHook drawHook = callbackHook.prepareRun(numChains, false);
+    if (fitDraws) drawHook = fitDraws->prepareRun(drawHook);
     canceled = holder.run(numBurnIn, numSamples, results,
                           bartcore_host::userInterrupted,
-                          bartcore::SweepHook(),
-                          drawHook.prepareRun(numChains, false), &stop);
+                          bartcore::SweepHook(), drawHook, &stop);
     if (callbackRun) callbackRun->takeFailure(callbackFailure);
-    if (canceled) return;
-    int* varcountOut = INTEGER(varcountExpr);
-    for (size_t i = 0; i < variableCounts.size(); ++i)
-      varcountOut[i] = static_cast<int>(variableCounts[i]);
   });
   PutRNGstate();
   // the sweep check's stop is handed back for R to raise with the call the

@@ -57,36 +57,10 @@ convertSamplesFromDbartsToBart <-
 
 # The posterior mean of a channel over its LAST 'trailing' margins - the
 # reported ones (an observation, or an observation and a category), which the
-# returned layout puts outermost, so each reported cell's draws are one
-# contiguous slab. apply() would do the same reduction, but it aperms its
-# argument first - even when the permutation is the identity - so on a
-# channel the size of yhat.train it allocates a second full-size array while
-# the engine's own is still bound. Reducing a slab at a time allocates the
-# slab. The slab ORDER is load-bearing: mean() sums in the order it is handed
-# and corrects over the same order, so reducing here rather than over the
-# engine's own observation-major array is what keeps every value bit-for-bit
-# what apply() returned. The result matches apply()'s shape too: a named vector
-# over the last margin at trailing = 1, an array over the last 'trailing'
-# margins otherwise.
+# returned layout puts outermost, named as they are: a vector at trailing = 1,
+# an array otherwise.
 channelMeans <- function(samples, trailing = 1L) {
-  d <- dim(samples)
-  numDims <- length(d)
-  kept <- seq.int(numDims - trailing + 1L, numDims)
-  blockLength <- prod(d[seq_len(numDims - trailing)])
-  means <- vapply(
-    seq_len(prod(d[kept])),
-    function(i) {
-      mean(samples[seq.int(i * blockLength - blockLength + 1, i * blockLength)])
-    },
-    0
-  )
-  if (trailing == 1L) {
-    names(means) <- dimnames(samples)[[numDims]]
-  } else {
-    dim(means) <- d[kept]
-    dimnames(means) <- dimnames(samples)[kept]
-  }
-  means
+  colMeans(samples, dims = length(dim(samples)) - trailing)
 }
 
 # input n.samples x n.chains x n.pars, or n.samples x n.pars when n.chains = 1
@@ -142,30 +116,6 @@ uncombineChains <- function(samples, n.chains) {
     }
     res
   }
-}
-
-# One chain's sample-s column of a run channel; the engine drops the trailing
-# chain margin when n.chains == 1. Shared by the ordinal and nbinom fit loops
-# that read a run channel column by column.
-channelColumn <- function(channel, s, chain, n.chains) {
-  if (n.chains == 1L) channel[, s] else channel[, s, chain]
-}
-
-# Reshapes a raw varcount channel to bart2's draws-first convention and, when
-# the coded design carries column names, threads them onto the trailing
-# predictor margin (2-D combined or 3-D by-chain). Pure reshape of an
-# already-computed count channel; shared by the gaussian/binary, ordinal, and
-# nbinom packagers.
-nameVarcount <- function(raw, predictorNames, n.chains, combineChains) {
-  varcount <- convertSamplesFromDbartsToBart(raw, n.chains, combineChains)
-  if (!is.null(predictorNames) && !is.null(dim(varcount))) {
-    dimnames(varcount) <- if (length(dim(varcount)) > 2L) {
-      list(NULL, NULL, predictorNames)
-    } else {
-      list(NULL, predictorNames)
-    }
-  }
-  varcount
 }
 
 # One value for a quantity every chain holds alike, and each chain's own, in
@@ -365,18 +315,18 @@ samplerBasisTerms <- function(sampler) {
   setNames(terms, vapply(records, methods::slot, "", "label"))
 }
 
+# The fit of a sampler of one location, from its draws in a fit's layout
+# (fitLayout): each array is stored as the run made it, so its draws are held
+# once. A change of an array here, its names included, would copy it.
 packageBartResults <- function(
   fit,
   samples,
   burnInSigma,
   burnInK,
-  combineChains,
   keepSampler
 ) {
   responseIsBinary <- fit$control@binary
   n.chains <- fit$control@n.chains
-  # every observation margin is named in place, while its array is still
-  # unshared, so that extract can hand the stored array back uncopied
   trainNames <- dataRowNames(fit$data, "train")
   testNames <- dataRowNames(fit$data, "test")
 
@@ -384,57 +334,25 @@ packageBartResults <- function(
   # bridge nulls samples$train whenever EITHER keepTrainingFits or keepFits
   # is FALSE, so testing the channel directly covers both switches without
   # restating their conjunction here
-  yhat.train <- NULL
-  yhat.train.mean <- NULL
-  if (!is.null(samples$train)) {
-    yhat.train <- convertSamplesFromDbartsToBart(
-      samples$train,
-      n.chains,
-      combineChains
-    )
-    yhat.train <- nameObservationMargin(yhat.train, trainNames)
-    if (!responseIsBinary) {
-      yhat.train.mean <- padOmittedRows(
-        fit$data@na.action,
-        channelMeans(yhat.train)
-      )
-    }
+  yhat.train <- samples$train
+  yhat.train.mean <- if (!is.null(yhat.train) && !responseIsBinary) {
+    padOmittedRows(fit$data@na.action, channelMeans(yhat.train))
   }
 
-  # likewise: NROW(fit$data@x.test) > 0 says a test set exists, but
-  # samples$test is additionally null when keepFits dropped it, which
-  # keepTrainingFits alone never did
-  yhat.test <- NULL
-  yhat.test.mean <- NULL
-  if (NROW(fit$data@x.test) > 0 && !is.null(samples$test)) {
-    yhat.test <- convertSamplesFromDbartsToBart(
-      samples$test,
-      n.chains,
-      combineChains
-    )
-    yhat.test <- nameObservationMargin(yhat.test, testNames)
-    if (!responseIsBinary) {
-      yhat.test.mean <- channelMeans(yhat.test)
-    }
+  # null without test rows, and where keepFits dropped it
+  yhat.test <- samples$test
+  yhat.test.mean <- if (!is.null(yhat.test) && !responseIsBinary) {
+    channelMeans(yhat.test)
   }
 
   # a heteroscedastic run reports no sigma, so this stays NULL there
-  sigma <- NULL
-  if (!responseIsBinary && !is.null(samples[["sigma"]])) {
-    sigma <- convertSamplesFromDbartsToBart(
-      samples[["sigma"]],
-      n.chains,
-      combineChains
-    )
-  }
+  sigma <- if (!responseIsBinary) samples[["sigma"]]
 
-  # a multi-forest sampler's varcount channel carries a forest axis (raw
-  # p x n.forests x n.samples (x n.chains), prognostic first); shapeMultinomialChannel
-  # is the K-margin reshape that handles it, landing the forest axis on the
-  # trailing margin exactly as multinomial's category axis does. The forest
-  # count comes from the sampler rather than the array's rank, which is
-  # ambiguous (a single-forest multi-chain channel is 3-D too); dataBases(data) is
-  # the same probe samplerCarriesAmplitudes uses.
+  # a multi-forest sampler's varcount channel carries a forest axis, its
+  # trailing margin, as multinomial's carries the categories. The forest count
+  # comes from the sampler rather than the array's rank, which is ambiguous (a
+  # single-forest multi-chain channel is 3-D too); dataBases(data) is the same
+  # probe samplerCarriesAmplitudes uses.
   numForests <- if (!is.null(dataBases(fit$data))) {
     length(dataBases(fit$data))
   } else {
@@ -445,57 +363,25 @@ packageBartResults <- function(
   } else {
     NULL
   }
-  varcount <- if (numForests > 1L) {
-    shapeMultinomialChannel(
-      samples$varcount,
-      forestNames,
-      n.chains,
-      combineChains,
-      leadNames = colnames(dataPredictors(fit$data))
-    )
-  } else {
-    nameVarcount(
-      samples$varcount,
-      colnames(dataPredictors(fit$data)),
-      n.chains,
-      combineChains
-    )
-  }
 
   # the per-forest in-sample channels: forestFits is each forest's own
   # RESPONSE-scale raw total (response.scale * f_k, no glue
   # folded in - $getForestFits' meaning up to that one scalar) and glue the
   # multiplier channel unchanged, so yhat = response.shift +
-  # sum_k (basis_k %*% glue_k) * forestFits_k reconstructs train exactly. The
-  # response transform is fixed at data creation and shared by every chain, so
-  # one chain's reading of it is the whole fit's. Gated on the COUPLING, not
+  # sum_k (basis_k %*% glue_k) * forestFits_k reconstructs train exactly.
+  # Gated on the COUPLING, not
   # the forest count: forestReportingIsDefined() is true only for the
   # amplitude-coupled combiner, so a K-forest multinomial run has numForests
-  # > 1 but samples$forestFits NULL (it packages through its own reshaper),
+  # > 1 but samples$forestFits NULL,
   # and samples$forestFits's presence is this R-side shadow of that predicate.
   # The glue is kept whatever keepFits says, which drops only the per-row
   # arrays: a prediction at new rows reads the per-draw amplitudes and nothing
   # keepFits drops.
-  forestFits <- NULL
   glue <- NULL
   coupled <- numForests > 1L && !is.null(samples$glue)
   hasForestReporting <- coupled && !is.null(samples$forestFits)
-  if (hasForestReporting) {
-    responseScale <- fit$getLeafPrior(1L)$response.scale
-    forestFits <- shapeMultinomialChannel(
-      samples$forestFits * responseScale,
-      forestNames,
-      n.chains,
-      combineChains,
-      leadNames = trainNames
-    )
-  }
   if (coupled) {
-    glue <- convertSamplesFromDbartsToBart(
-      samples$glue,
-      n.chains,
-      combineChains
-    )
+    glue <- samples$glue
     # the ragged margin's forest-major width per forest (a basis-less forest's
     # implicit intercept is one column), the same layout $getForestAmplitudes()
     # documents
@@ -512,56 +398,12 @@ packageBartResults <- function(
   #
   # hasVariance is whether the MODEL is heteroscedastic, which survives
   # keepFits = FALSE where !is.null(samples$variance) would not: the bridge
-  # names the "variance" slot in samples whenever the model carries the
+  # names the "s.train" slot in samples whenever the model carries the
   # channel, even when keepFits nulls its VALUE, so the resid.scale
   # descriptor below still tells a homoscedastic fit from a heteroscedastic
   # one whose s.train/s.test keepFits dropped - predict()'s
   # posterior-predictive guard needs exactly that (see predict.bart)
-  hasVariance <- "variance" %in% names(samples)
-  s.train <- NULL
-  s.test <- NULL
-  if (!is.null(samples[["variance"]])) {
-    s.train <- sqrt(convertSamplesFromDbartsToBart(
-      samples$variance,
-      n.chains,
-      combineChains
-    ))
-    s.train <- nameObservationMargin(s.train, trainNames)
-    if (!is.null(samples[["varianceTest"]])) {
-      s.test <- sqrt(convertSamplesFromDbartsToBart(
-        samples$varianceTest,
-        n.chains,
-        combineChains
-      ))
-      s.test <- nameObservationMargin(s.test, testNames)
-    }
-  }
-
-  varprobs <- NULL
-  if (!is.null(samples[["varprobs"]])) {
-    varprobs <- convertSamplesFromDbartsToBart(
-      samples$varprobs,
-      n.chains,
-      combineChains
-    )
-    if (
-      !is.null(colnames(dataPredictors(fit$data))) && !is.null(dim(varprobs))
-    ) {
-      dimnames(varprobs) <- if (length(dim(varprobs)) > 2L) {
-        list(NULL, NULL, colnames(dataPredictors(fit$data)))
-      } else {
-        list(NULL, colnames(dataPredictors(fit$data)))
-      }
-    }
-  }
-
-  if (!is.null(burnInSigma)) {
-    burnInSigma <- convertSamplesFromDbartsToBart(
-      burnInSigma,
-      n.chains,
-      combineChains
-    )
-  }
+  hasVariance <- "s.train" %in% names(samples)
 
   # The model descriptors: which ones a fit carries is fixed by its family,
   # never by run options, and each always holds a value, so no reader infers
@@ -599,7 +441,7 @@ packageBartResults <- function(
       family.spec = familySpec,
       yhat.train = yhat.train,
       yhat.test = yhat.test,
-      varcount = varcount,
+      varcount = samples$varcount,
       binaryOffset = dataOffset(fit$data),
       # kept so residuals() works on binary fits (y - fitted); for gaussian
       # fits y rides the other branch. A binomial's is the two columns as
@@ -623,9 +465,9 @@ packageBartResults <- function(
       yhat.train.mean = yhat.train.mean,
       yhat.test = yhat.test,
       yhat.test.mean = yhat.test.mean,
-      s.train = s.train,
-      s.test = s.test,
-      varcount = varcount,
+      s.train = samples[["s.train"]],
+      s.test = samples[["s.test"]],
+      varcount = samples$varcount,
       y = dataResponse(fit$data)
     )
   }
@@ -656,9 +498,7 @@ packageBartResults <- function(
   result$row.names.train <- trainNames
   result$row.names.test <- testNames
 
-  if (!is.null(varprobs)) {
-    result$varprobs <- varprobs
-  }
+  result$varprobs <- samples[["varprobs"]]
 
   # the per-draw residual degrees of freedom a student() fit conditions each
   # draw on - a fixed nu repeats, an estimated one is that sweep's grid draw -
@@ -666,13 +506,7 @@ packageBartResults <- function(
   # channel is absent (not NULL) off a Student-t error distribution, so a
   # gaussian fit keeps exactly the elements it had; pointwiseLogLikelihood
   # reads it as the t marginal's df.
-  if (!is.null(samples[["resid.df"]])) {
-    result[["resid.df"]] <- convertSamplesFromDbartsToBart(
-      samples[["resid.df"]],
-      n.chains,
-      combineChains
-    )
-  }
+  result[["resid.df"]] <- samples[["resid.df"]]
 
   # the per-observation censoring status an aft (survival) fit needs so its
   # log-likelihood can take the survival tail on censored rows; the data
@@ -695,7 +529,7 @@ packageBartResults <- function(
   result$monotone.prior <- attr(fit$model, "monotone.prior")
   result$glue <- glue
   if (hasForestReporting) {
-    result$forestFits <- forestFits
+    result$forestFits <- samples$forestFits
     # the per-forest bases, no draw axis: a forest of levels' as the factor
     # and a forest of numbers' as its block, each what predict(bases = )
     # takes for its forest (storedBasisBlock gives an entry's block)
@@ -758,11 +592,7 @@ packageBartResults <- function(
   # it, so any other threshold can be checked by hand.
   result$gp.fallback <- attr(samples, "gp.fallback")
   # the compiled callback's values, in yhat.train's layout; absent without one
-  result$callback <- convertSamplesFromDbartsToBart(
-    samples$callback,
-    n.chains,
-    combineChains
-  )
+  result$callback <- samples$callback
   result$n.chains <- n.chains
   descriptors <- fitDescriptors(fit, samples)
   result$leaf.prior <- descriptors$leaf.prior
@@ -775,18 +605,8 @@ packageBartResults <- function(
   # the sampler's k as it recorded it, whatever terms the leaf prior was named
   # in, present only when drawn
   if (!is.null(samples[["k"]])) {
-    result[["k"]] <- convertSamplesFromDbartsToBart(
-      samples[["k"]],
-      n.chains,
-      combineChains
-    )
-    if (!is.null(burnInK)) {
-      result[["first.k"]] <- convertSamplesFromDbartsToBart(
-        burnInK,
-        n.chains,
-        combineChains
-      )
-    }
+    result[["k"]] <- samples[["k"]]
+    result[["first.k"]] <- burnInK
   }
 
   # a component absent from this fit (no test set, no heteroscedastic
@@ -898,7 +718,15 @@ buildHostSamplerCall <- function(
 # its own run call, so nothing here tells the engine those draws are burn-in),
 # so a callback installed for both calls would see burn-in draws and count the
 # kept ones from the wrong place; the split never hands it the burn call.
-runWithBurnIn <- function(sampler, control, keepTrees, callback = NULL) {
+#
+# The draws come back in a fit's layout (fitLayout), the burn-in's among them.
+runWithBurnIn <- function(
+  sampler,
+  control,
+  keepTrees,
+  combineChains = TRUE,
+  callback = NULL
+) {
   burnInSigma <- NULL
   burnInK <- NULL
   # slow monotone counts in either run are warned once, after both
@@ -913,6 +741,7 @@ runWithBurnIn <- function(sampler, control, keepTrees, callback = NULL) {
     closeCalls <<- closeCalls + w$count
     invokeRestart("muffleWarning")
   }
+  layout <- fitLayout(sampler, combineChains)
   if (control@n.burn > 0L) {
     oldX.test <- sampler$data@x.test
     oldOffset.test <- sampler$data@offset.test
@@ -934,17 +763,13 @@ runWithBurnIn <- function(sampler, control, keepTrees, callback = NULL) {
     # raises just below; muffled here so one fit warns once, as the burn run's
     # verbose output is silenced for the same reason
     samples <- withCallingHandlers(
-      sampler$run(0L, control@n.burn, updateState = FALSE),
+      bartcoreSamplerRun(sampler, 0L, control@n.burn, layout = layout),
       dbartsGPFallbackWarning = function(w) invokeRestart("muffleWarning"),
       dbartsSlowCountWarning = keepSlowCount,
       dbartsCloseCallWarning = keepCloseCalls
     )
-    if (!is.null(samples[["sigma"]])) {
-      burnInSigma <- samples[["sigma"]]
-    }
-    if (!is.null(samples[["k"]])) {
-      burnInK <- samples[["k"]]
-    }
+    burnInSigma <- samples[["sigma"]]
+    burnInK <- samples[["k"]]
 
     if (length(oldX.test) > 0L) {
       withCodedPredictors(
@@ -960,7 +785,7 @@ runWithBurnIn <- function(sampler, control, keepTrees, callback = NULL) {
     sampler$setControl(control)
   }
   samples <- withCallingHandlers(
-    bartcoreSamplerRun(sampler, 0L, control@n.samples, callback),
+    bartcoreSamplerRun(sampler, 0L, control@n.samples, callback, layout),
     dbartsSlowCountWarning = keepSlowCount,
     dbartsCloseCallWarning = keepCloseCalls
   )
@@ -2263,7 +2088,7 @@ bart <- function(
   burn <- withFitCall(
     {
       initializeForests(sampler, warm.start, n.grow.sweeps)
-      runWithBurnIn(sampler, control, keepTrees, fitCallback)
+      runWithBurnIn(sampler, control, keepTrees, combineChains, fitCallback)
     },
     suppliedCall
   )
@@ -2276,7 +2101,6 @@ bart <- function(
     samples,
     burnInSigma,
     burnInK,
-    combineChains,
     keepSampler
   )
   # absent, not FALSE, where the estimate was a regression's or was given
@@ -3004,7 +2828,8 @@ bart2Multinomial <- function(
     sampler,
     control@n.burn,
     control@n.samples,
-    callback
+    callback,
+    fitLayout(sampler, combineChains, levels(y))
   )
 
   # the sampler took 'rows' of y and dropped its na.action's rows from those;
@@ -3024,8 +2849,6 @@ bart2Multinomial <- function(
     levels(y),
     K,
     samples,
-    combineChains,
-    predictorNames = colnames(dataPredictors(sampler$data)),
     data = sampler$data
   )
   # keepTrees retains the saved trees predict.bartMultinomial replays through
@@ -3121,7 +2944,8 @@ bart2MultinomialCounts <- function(
     sampler,
     control@n.burn,
     control@n.samples,
-    callback
+    callback,
+    fitLayout(sampler, combineChains, levels)
   )
 
   # cut y as the sampler cut it, as for a factor response
@@ -3139,8 +2963,6 @@ bart2MultinomialCounts <- function(
     levels,
     K,
     samples,
-    combineChains,
-    predictorNames = colnames(dataPredictors(sampler$data)),
     data = sampler$data,
     levels.source = if (synthesized) "index" else "labels"
   )
@@ -3228,24 +3050,18 @@ reshapeChainedChannel <- function(x, n.chains, combine, trailing) {
   a
 }
 
-# Reshapes one run result into a bart2(family = "multinomial") fit.
-# samples$train is n.obs x K x n.samples (x n.chains); the K-carrying softmax
-# probabilities are already the identified quantity the engine reports (the
-# run's train channel is the identified deliverable), so no
+# The bart2(family = "multinomial") fit of a run's draws in a fit's layout
+# (fitLayout), which are stored as they come. samples$train holds the softmax
+# probabilities, the identified quantity the engine reports, so no
 # probabilityFromLatents-style transform applies here, unlike the binary
-# families. Reshaped to the package's
-# draws-first convention (n.chains x) n.samples x n.obs x K - matching
-# combineChains as bart2's other families do - with the resolved category
-# levels named on the trailing K margin so every K-shaped output threads them.
-# levels is passed in rather than derived from y, since y is a factor for the
-# label path but the count matrix itself for the count path (levels(y.train)
-# vs. colnames(y.train)/index fallback; see bart2Multinomial/
+# families. Every K-shaped array names the resolved category levels on its
+# trailing margin. levels is passed in rather than derived from y, since y is a
+# factor for the label path but the count matrix itself for the count path
+# (levels(y.train) vs. colnames(y.train)/index fallback; see bart2Multinomial/
 # bart2MultinomialCounts).
 #
-# varcount is the per-sample per-category split-usage channel: each category
-# forest's per-draw variable counts, reshaped like yhat.train to (n.chains x)
-# n.samples x p x K with levels on the K margin and predictorNames on the p
-# margin, one K-margin array like every other K-shaped output here.
+# varcount is the per-sample per-category split-usage channel, each category
+# forest's per-draw variable counts, (n.chains x) n.samples x p x K.
 packageMultinomialResults <- function(
   control,
   sampler,
@@ -3253,29 +3069,12 @@ packageMultinomialResults <- function(
   levels,
   K,
   samples,
-  combineChains,
-  predictorNames = NULL,
   data = NULL,
   levels.source = "labels"
 ) {
   n.chains <- control@n.chains
   trainNames <- if (!is.null(data)) dataRowNames(data, "train")
   testNames <- if (!is.null(data)) dataRowNames(data, "test")
-
-  # both the train (n.obs x K x n.samples (x n.chains)) and the test channel
-  # reshape identically to the package's draws-first convention with levels
-  # named on the trailing K margin; the test channel (yhat.test) is the same
-  # softmax blend on the held-out rows, present only when 'test' was supplied.
-  # predict.bartMultinomial reshapes its replayed channel through the same map.
-  shapeChannel <- function(raw, rowNames) {
-    shapeMultinomialChannel(
-      raw,
-      levels,
-      n.chains,
-      combineChains,
-      leadNames = rowNames
-    )
-  }
 
   result <- list(
     call = storedFitCall(control@call),
@@ -3286,20 +3085,10 @@ packageMultinomialResults <- function(
     n.chains = n.chains,
     n.trees = sampler$control@n.trees,
     y = y,
-    yhat.train = shapeChannel(samples$train, trainNames),
-    # the per-category varcount channel shares the fits' raw p x K x n.samples
-    # shape, so the same reshape applies with predictor names on the p margin
-    varcount = shapeMultinomialChannel(
-      samples$varcount,
-      levels,
-      n.chains,
-      combineChains,
-      leadNames = predictorNames
-    )
+    yhat.train = samples$train,
+    varcount = samples$varcount
   )
-  if (!is.null(samples$test)) {
-    result$yhat.test <- shapeChannel(samples$test, testNames)
-  }
+  result$yhat.test <- samples$test
   descriptors <- fitDescriptors(sampler)
   result$leaf.prior <- descriptors$leaf.prior
   result$fixed <- descriptors$fixed
@@ -3314,11 +3103,7 @@ packageMultinomialResults <- function(
     result$offset <- dataCategoryOffset(data)
   }
   # the compiled callback's values, in yhat.train's layout; absent without one
-  result$callback <- convertSamplesFromDbartsToBart(
-    samples$callback,
-    control@n.chains,
-    combineChains
-  )
+  result$callback <- samples$callback
   result <- withCloseCalls(result, attr(samples, "close.calls"))
   result <- withFitWeights(result, sampler)
   # a fit kept without its call carries none, as a bart fit does
@@ -3332,7 +3117,7 @@ packageMultinomialResults <- function(
 # (gamma_1 < ... < gamma_{K-1}), returns the
 # n x K matrix P(y = k) = Phi(gamma_k - eta) - Phi(gamma_{k-1} - eta), with
 # gamma_0 = -Inf and gamma_K = +Inf supplying the boundary columns of 0 and 1.
-# Shared by the fit-time reshape and predict.bartOrdinal's replay.
+# predict.bartOrdinal's replay.
 ordinalCategoryProbabilities <- function(eta, thresholds) {
   n <- length(eta)
   K <- length(thresholds) + 1L
@@ -3344,11 +3129,46 @@ ordinalCategoryProbabilities <- function(eta, thresholds) {
   bounds[, 2L:(K + 1L), drop = FALSE] - bounds[, 1L:K, drop = FALSE]
 }
 
+# The same probabilities for every draw of a fit at once, (chains x) draws x n x
+# K. 'latent' and 'thresholds' are the fit's, (chains x) draws x n and (chains
+# x) draws x (K - 1), so a draw's threshold recycles over the observations.
+# 'splitsChains' gives one chain a margin of its own.
+ordinalProbabilityDraws <- function(latent, thresholds, levels, splitsChains) {
+  K <- length(levels)
+  numDims <- length(dim(latent))
+  drawDims <- dim(latent)[-numDims]
+  if (splitsChains && length(drawDims) == 1L) {
+    drawDims <- c(1L, drawDims)
+  }
+  size <- length(latent)
+  numDraws <- prod(drawDims)
+  probabilities <- array(
+    0,
+    c(drawDims, dim(latent)[numDims], K),
+    c(
+      vector("list", length(drawDims)),
+      list(dimnames(latent)[[numDims]], levels)
+    )
+  )
+  below <- 0
+  for (k in seq_len(K)) {
+    through <- if (k < K) {
+      threshold <- thresholds[seq.int((k - 1L) * numDraws + 1L, k * numDraws)]
+      pnorm(threshold - as.vector(latent))
+    } else {
+      1
+    }
+    probabilities[seq.int((k - 1) * size + 1, k * size)] <- through - below
+    below <- through
+  }
+  probabilities
+}
+
 # The ordinal (cumulative probit) fit path, reached from bart2's family =
 # "ordinal" branch. Unlike multinomial's K-forest
 # engine, ordinal is a SINGLE forest whose kept samples report the latent
 # eta = f(x) (like probit) and, in an ordinal-only run channel, the per-draw
-# K-1 thresholds; the n x K category probabilities are synthesized here from the
+# K-1 thresholds; the n x K category probabilities are formed from the
 # two. A single run(n.burn, n.samples) drives the whole chain (the threshold
 # channel is aligned with each kept sweep's latent draw), so no per-sample
 # state read is needed. dbarts(family = "ordinal") does the 1-based recoding,
@@ -3382,103 +3202,34 @@ bart2Ordinal <- function(
   refuseUnsplittableFit(sampler$data)
   initializeForests(sampler, warm.start, n.grow.sweeps, fromPrior = FALSE)
 
-  K <- sampler$model@n.categories
-  levels <- sampler$data@response.levels
-  n.chains <- control@n.chains
-  n.obs <- length(dataResponse(sampler$data))
-  n.test <- NROW(sampler$data@x.test)
-  n.samples <- control@n.samples
-
-  probsTrain <- array(0, c(n.obs, K, n.samples, n.chains))
-  latentTrain <- array(0, c(n.obs, n.samples, n.chains))
-  probsTest <- if (n.test > 0L) {
-    array(0, c(n.test, K, n.samples, n.chains))
-  } else {
-    NULL
-  }
-  latentTest <- if (n.test > 0L) {
-    array(0, c(n.test, n.samples, n.chains))
-  } else {
-    NULL
-  }
-  thresholdsRaw <- array(0, c(K - 1L, n.samples, n.chains))
-
-  # one run drives the whole chain; the thresholds ride their own run channel
-  # (r$thresholds, present because the ordinal family carries them), aligned with
-  # each kept sweep's latent draw, so no per-sample state read is needed
-  r <- bartcoreSamplerRun(sampler, control@n.burn, n.samples, callback)
-  # the run's own k channel, present only when drawn; one run drives burn-in
-  # and samples both, so there is no burn-in channel to keep
-  kRaw <- r[["k"]]
-
-  varWidth <- if (n.chains == 1L) {
-    nrow(as.matrix(r$varcount))
-  } else {
-    dim(r$varcount)[1L]
-  }
-  varcountRaw <- array(0, c(varWidth, n.samples, n.chains))
-
-  for (chain in seq_len(n.chains)) {
-    for (s in seq_len(n.samples)) {
-      gamma <- channelColumn(r$thresholds, s, chain, n.chains)
-      thresholdsRaw[, s, chain] <- gamma
-      etaTrain <- channelColumn(r$train, s, chain, n.chains)
-      latentTrain[, s, chain] <- etaTrain
-      probsTrain[,, s, chain] <-
-        ordinalCategoryProbabilities(etaTrain, gamma)
-      if (n.test > 0L) {
-        etaTest <- channelColumn(r$test, s, chain, n.chains)
-        latentTest[, s, chain] <- etaTest
-        probsTest[,, s, chain] <- ordinalCategoryProbabilities(etaTest, gamma)
-      }
-      varcountRaw[, s, chain] <- channelColumn(r$varcount, s, chain, n.chains)
-    }
-  }
-
-  # keep the full 3-D (K-1) x n.samples x n.chains thresholds for predict, which
-  # pairs each replayed latent draw with its own thresholds
-  thresholdsRawFull <- thresholdsRaw
-
-  # drop the trailing singleton chain margin so the reshapers see the
-  # n.chains == 1 layout their multinomial/gaussian siblings emit
-  if (n.chains == 1L) {
-    probsTrain <- array(probsTrain, dim(probsTrain)[1:3])
-    latentTrain <- matrix(latentTrain, n.obs, n.samples)
-    if (!is.null(probsTest)) {
-      probsTest <- array(probsTest, dim(probsTest)[1:3])
-      latentTest <- matrix(latentTest, n.test, n.samples)
-    }
-    thresholdsRaw <- matrix(thresholdsRaw, K - 1L, n.samples)
-    varcountRaw <- matrix(varcountRaw, dim(varcountRaw)[1L], n.samples)
-  }
-
-  result <- packageOrdinalResults(
-    control,
+  # one run drives the whole chain, so there is no burn-in channel to keep; the
+  # thresholds ride their own run channel, aligned with each kept sweep's latent
+  # draw, so no per-sample state read is needed
+  samples <- bartcoreSamplerRun(
     sampler,
-    levels,
-    K,
-    probsTrain,
-    latentTrain,
-    probsTest,
-    latentTest,
-    thresholdsRaw,
-    varcountRaw,
-    combineChains,
-    kRaw
+    control@n.burn,
+    control@n.samples,
+    callback,
+    fitLayout(sampler, combineChains)
   )
+  result <- packageOrdinalResults(control, sampler, samples, combineChains)
   # the compiled callback's values, in yhat.train's layout; absent without one
-  result$callback <- convertSamplesFromDbartsToBart(
-    r$callback,
-    n.chains,
-    combineChains
-  )
+  result$callback <- samples$callback
   # keepTrees retains the saved trees predict.bartOrdinal replays through (the
   # sweeps wrote them regardless), and the sampler codes newdata to the
   # training columns. thresholds.raw supplies predict's per-draw thresholds in
   # the raw (K-1) x n.samples x n.chains layout that pairs with the replayed
   # latent draws, so no re-run is needed.
   if (control@keepTrees) {
-    result$thresholds.raw <- thresholdsRawFull
+    thresholds <- result$thresholds
+    result$thresholds.raw <- if (length(dim(thresholds)) > 2L) {
+      aperm(thresholds, c(3L, 2L, 1L))
+    } else {
+      array(
+        t(thresholds),
+        c(ncol(thresholds), control@n.samples, control@n.chains)
+      )
+    }
   }
   if (control@keepTrees || keepSampler) {
     if (control@keepTrees) {
@@ -3489,43 +3240,33 @@ bart2Ordinal <- function(
   result
 }
 
-# Assemble a bart2(family = "ordinal") fit from the synthesized channels.
-# yhat.train/test are the n x K category probabilities in the multinomial
-# draws-first convention (levels named on the
-# K margin); thresholds is the per-draw K-1 vector, the ordinal analog of
-# gaussian's sigma; y is rebuilt as the ordered factor of observed categories
-# for residuals and reporting.
-packageOrdinalResults <- function(
-  control,
-  sampler,
-  levels,
-  K,
-  probsTrain,
-  latentTrain,
-  probsTest,
-  latentTest,
-  thresholdsRaw,
-  varcountRaw,
-  combineChains,
-  kRaw = NULL
-) {
-  n.chains <- control@n.chains
-  trainNames <- dataRowNames(sampler$data, "train")
-  testNames <- dataRowNames(sampler$data, "test")
-
-  varcount <- nameVarcount(
-    varcountRaw,
-    colnames(dataPredictors(sampler$data)),
-    n.chains,
-    combineChains
-  )
+# The bart2(family = "ordinal") fit of a run's draws in a fit's layout
+# (fitLayout). yhat.train/test are the n x K category probabilities in the
+# multinomial convention (levels named on the K margin) and latent.train/test
+# the eta = f(x) draws they are formed from (type = "bart"/"link"); thresholds
+# is the per-draw K-1 vector, the ordinal analog of gaussian's sigma; y is
+# rebuilt as the ordered factor of observed categories for residuals and
+# reporting.
+packageOrdinalResults <- function(control, sampler, samples, combineChains) {
+  levels <- sampler$data@response.levels
+  # an ordinal fit stores its counts as doubles
+  varcount <- samples$varcount
+  storage.mode(varcount) <- "double"
+  categoryProbabilities <- function(latent) {
+    ordinalProbabilityDraws(
+      latent,
+      samples$thresholds,
+      levels,
+      !combineChains
+    )
+  }
 
   result <- list(
     call = storedFitCall(control@call),
     family = "ordinal",
     levels = levels,
-    K = K,
-    n.chains = n.chains,
+    K = length(levels),
+    n.chains = control@n.chains,
     n.trees = sampler$control@n.trees,
     # the observed category as an ordered factor over the resolved levels, for
     # residuals() and printing (sampler$data@y holds 1-based codes)
@@ -3534,51 +3275,22 @@ packageOrdinalResults <- function(
       levels = levels,
       ordered = TRUE
     ),
-    thresholds = convertSamplesFromDbartsToBart(
-      thresholdsRaw,
-      n.chains,
-      combineChains
-    ),
-    yhat.train = shapeMultinomialChannel(
-      probsTrain,
-      levels,
-      n.chains,
-      combineChains,
-      leadNames = trainNames
-    ),
-    # the latent eta = f(x) draws (type = "bart"/"link"), the single-column
-    # probit-scale channel the K probabilities are formed from
-    latent.train = nameObservationMargin(
-      convertSamplesFromDbartsToBart(latentTrain, n.chains, combineChains),
-      trainNames
-    ),
+    thresholds = samples$thresholds,
+    yhat.train = categoryProbabilities(samples$train),
+    latent.train = samples$train,
     varcount = varcount
   )
-  if (!is.null(probsTest)) {
-    result$yhat.test <- shapeMultinomialChannel(
-      probsTest,
-      levels,
-      n.chains,
-      combineChains,
-      leadNames = testNames
-    )
-    result$latent.test <- nameObservationMargin(
-      convertSamplesFromDbartsToBart(latentTest, n.chains, combineChains),
-      testNames
-    )
+  if (!is.null(samples$test)) {
+    result$yhat.test <- categoryProbabilities(samples$test)
+    result$latent.test <- samples$test
   }
-  if (!is.null(kRaw)) {
-    result[["k"]] <- convertSamplesFromDbartsToBart(
-      kRaw,
-      n.chains,
-      combineChains
-    )
-  }
+  # present only when drawn
+  result[["k"]] <- samples[["k"]]
   descriptors <- fitDescriptors(sampler)
   result$leaf.prior <- descriptors$leaf.prior
   result$fixed <- descriptors$fixed
-  result$row.names.train <- trainNames
-  result$row.names.test <- testNames
+  result$row.names.train <- dataRowNames(sampler$data, "train")
+  result$row.names.test <- dataRowNames(sampler$data, "test")
   # absent, not NULL, off a complete fit, as bart's own packager keeps it
   if (!is.null(sampler$data@na.action)) {
     result$na.action <- sampler$data@na.action
@@ -3598,8 +3310,8 @@ packageOrdinalResults <- function(
 }
 
 # The negative-binomial mean counts for one posterior draw: the forest models
-# the log mean eta = f(x) + c + o, so mu_i = exp(eta_i). Shared by the fit-time
-# reshape and predict.bartNegbin's replay.
+# the log mean eta = f(x) + c + o, so mu_i = exp(eta_i). Shared by the fit and
+# predict.bartNegbin's replay.
 negbinMeanCounts <- function(eta) {
   exp(eta)
 }
@@ -3637,9 +3349,7 @@ negbinPpd <- function(mu, r, trials = NULL) {
 # The negative-binomial count fit path, reached from bart2's family =
 # "nbinom" branch. A SINGLE forest fits the log mean eta = f(x) + c + o under
 # the Polya-Gamma augmentation; the mean counts mu = exp(eta), the per-draw
-# shape r and the leaf-scale k are packaged here. The run is driven one
-# kept sample at a time; r and k come from the run's own per-draw channels, so
-# no state is serialized per sweep. dbarts(family = "nbinom") does the count
+# shape r and the leaf-scale k come from the run's own per-draw channels. dbarts(family = "nbinom") does the count
 # validation, the fixed unit scale, and attaches the shape spec, so this
 # reuses the standard bart2 sampler-build machinery. The fit is class
 # "bartNegbin", never "bart".
@@ -3670,147 +3380,27 @@ bart2Negbin <- function(
   refuseUnsplittableFit(sampler$data)
   initializeForests(sampler, warm.start, n.grow.sweeps, fromPrior = FALSE)
 
-  n.chains <- control@n.chains
-  n.obs <- length(dataResponse(sampler$data))
-  n.test <- NROW(sampler$data@x.test)
-  n.samples <- control@n.samples
-
-  latentTrain <- array(0, c(n.obs, n.samples, n.chains))
-  meanTrain <- array(0, c(n.obs, n.samples, n.chains))
-  latentTest <- if (n.test > 0L) {
-    array(0, c(n.test, n.samples, n.chains))
-  } else {
-    NULL
-  }
-  meanTest <- if (n.test > 0L) {
-    array(0, c(n.test, n.samples, n.chains))
-  } else {
-    NULL
-  }
-  # r is a scalar per (sample, chain), so it rides a sigma-shaped matrix, as
-  # does k when the leaf prior draws it
-  shapeRaw <- matrix(0, n.samples, n.chains)
-  kRaw <- NULL
-  varcountRaw <- NULL
-  # the compiled callback's values, a run's draw at a time
-  callbackRaw <- if (!is.null(callback)) {
-    array(NA_real_, c(callback$count, n.samples, n.chains))
-  }
-  # one run call per kept sample goes
-  # through the quiet bartcoreRun, not $run, which would warn once per sample;
-  # the per-call tallies are summed here and warned on once below
-  bc <- list(ptr = sampler$getPointer())
-  gpFallbackTally <- NULL
-  slowCountTally <- NULL
-  closeCalls <- 0
-  # the engine reports a k that grew without bound once per sampler
-  kDivergence <- NULL
-
-  for (s in seq_len(n.samples)) {
-    # the first kept sample absorbs the burn-in, so every run keeps one sample
-    r <- bartcoreRun(
-      bc,
-      if (s == 1L) control@n.burn else 0L,
-      1L,
-      callback,
-      s - 1L
-    )
-    tally <- attr(r, "gp.fallback")
-    if (!is.null(tally)) {
-      gpFallbackTally <- if (is.null(gpFallbackTally)) {
-        tally
-      } else {
-        gpFallbackTally + tally
-      }
-    }
-    slowCountTally <- mergeSlowCountTallies(
-      slowCountTally,
-      attr(r, "slow.count")
-    )
-    if (is.null(kDivergence)) {
-      kDivergence <- attr(r, "k.diverged")
-    }
-    if (!is.null(attr(r, "close.calls"))) {
-      closeCalls <- closeCalls + attr(r, "close.calls")
-    }
-    # sigma-shaped, so a single-sample run's channel is exactly this row
-    shapeRaw[s, ] <- r$shape
-    if (!is.null(callbackRaw)) {
-      callbackRaw[, s, ] <- r$callback
-    }
-    if (!is.null(r[["k"]])) {
-      if (is.null(kRaw)) {
-        kRaw <- matrix(0, n.samples, n.chains)
-      }
-      kRaw[s, ] <- r[["k"]]
-    }
-    if (is.null(varcountRaw)) {
-      varWidth <- if (n.chains == 1L) {
-        nrow(as.matrix(r$varcount))
-      } else {
-        dim(r$varcount)[1L]
-      }
-      varcountRaw <- array(0, c(varWidth, n.samples, n.chains))
-    }
-    for (chain in seq_len(n.chains)) {
-      etaTrain <- channelColumn(r$train, 1L, chain, n.chains)
-      latentTrain[, s, chain] <- etaTrain
-      meanTrain[, s, chain] <- negbinMeanCounts(etaTrain)
-      if (n.test > 0L) {
-        etaTest <- channelColumn(r$test, 1L, chain, n.chains)
-        latentTest[, s, chain] <- etaTest
-        meanTest[, s, chain] <- negbinMeanCounts(etaTest)
-      }
-      varcountRaw[, s, chain] <- channelColumn(r$varcount, 1L, chain, n.chains)
-    }
-  }
-  if (!is.null(gpFallbackTally)) {
-    warnOnGPFallback(structure(list(), "gp.fallback" = gpFallbackTally))
-  }
-  warnOnSlowCount(structure(list(), slow.count = slowCountTally))
-  warnOnKDivergence(structure(list(), k.diverged = kDivergence))
-  warnOnCloseCalls(structure(list(), close.calls = closeCalls))
-
-  # drop the trailing singleton chain margin so the reshapers see the
-  # n.chains == 1 layout their gaussian siblings emit (shapeRaw keeps its
-  # matrix form, the sigma channel's shape)
-  if (n.chains == 1L) {
-    latentTrain <- matrix(latentTrain, n.obs, n.samples)
-    meanTrain <- matrix(meanTrain, n.obs, n.samples)
-    if (n.test > 0L) {
-      latentTest <- matrix(latentTest, n.test, n.samples)
-      meanTest <- matrix(meanTest, n.test, n.samples)
-    }
-    varcountRaw <- matrix(varcountRaw, dim(varcountRaw)[1L], n.samples)
-  }
-
-  result <- packageNegbinResults(
-    control,
+  samples <- bartcoreSamplerRun(
     sampler,
-    latentTrain,
-    meanTrain,
-    latentTest,
-    meanTest,
-    shapeRaw,
-    varcountRaw,
-    combineChains,
-    kRaw
+    control@n.burn,
+    control@n.samples,
+    callback,
+    fitLayout(sampler, combineChains)
   )
-  result <- withCloseCalls(result, closeCalls)
+  result <- packageNegbinResults(control, sampler, samples)
+  result <- withCloseCalls(result, attr(samples, "close.calls"))
   # the compiled callback's values, in yhat.train's layout; absent without one
-  if (!is.null(callbackRaw)) {
-    result$callback <- convertSamplesFromDbartsToBart(
-      if (n.chains == 1L) matrix(callbackRaw, callback$count) else callbackRaw,
-      n.chains,
-      combineChains
-    )
-  }
+  result$callback <- samples$callback
   # keepTrees retains the saved trees predict.bartNegbin replays through (the
   # sweeps wrote them regardless), and shape.raw supplies predict's
   # per-draw r in the raw n.samples x n.chains layout that pairs with the
   # replayed draws.
   if (control@keepTrees && is.null(result[["fixed"]][["shape"]])) {
-    result$shape.raw <- shapeRaw
+    result$shape.raw <- if (is.null(dim(result$shape))) {
+      matrix(result$shape, control@n.samples)
+    } else {
+      t(result$shape)
+    }
   }
   if (control@keepTrees || keepSampler) {
     if (control@keepTrees) {
@@ -3821,75 +3411,33 @@ bart2Negbin <- function(
   result
 }
 
-# Assemble a bart2(family = "nbinom") fit from the synthesized channels.
-# yhat.train/test are the mean counts mu = exp(eta), the reported deliverable;
-# latent.train/test are the log-mean eta draws (type = "bart"/"link");
-# shape is the per-draw r, the count analog of gaussian's sigma; k is the drawn
-# leaf scale, absent when fixed; y is the observed counts.
-packageNegbinResults <- function(
-  control,
-  sampler,
-  latentTrain,
-  meanTrain,
-  latentTest,
-  meanTest,
-  shapeRaw,
-  varcountRaw,
-  combineChains,
-  kRaw = NULL
-) {
-  n.chains <- control@n.chains
-  trainNames <- dataRowNames(sampler$data, "train")
-  testNames <- dataRowNames(sampler$data, "test")
-
-  varcount <- nameVarcount(
-    varcountRaw,
-    colnames(dataPredictors(sampler$data)),
-    n.chains,
-    combineChains
-  )
+# The bart2(family = "nbinom") fit of a run's draws in a fit's layout
+# (fitLayout). yhat.train/test are the mean counts mu = exp(eta), the reported
+# deliverable (type = "ev"/"response"); latent.train/test are the log-mean
+# eta = f(x) + c + o draws (type = "bart"/"link"); shape is the per-draw r, the
+# count analog of gaussian's sigma; k is the drawn leaf scale, absent when
+# fixed; y is the observed counts.
+packageNegbinResults <- function(control, sampler, samples) {
+  # a negative-binomial fit stores its counts as doubles
+  varcount <- samples$varcount
+  storage.mode(varcount) <- "double"
 
   result <- list(
     call = storedFitCall(control@call),
     family = "nbinom",
-    n.chains = n.chains,
+    n.chains = control@n.chains,
     n.trees = sampler$control@n.trees,
     y = dataResponse(sampler$data),
-    # the per-draw shape r, the sigma-shaped count analog
-    shape = convertSamplesFromDbartsToBart(
-      if (n.chains == 1L) shapeRaw[, 1L] else shapeRaw,
-      n.chains,
-      combineChains
-    ),
-    # the mean counts mu = exp(eta) (type = "ev"/"response")
-    yhat.train = nameObservationMargin(
-      convertSamplesFromDbartsToBart(meanTrain, n.chains, combineChains),
-      trainNames
-    ),
-    # the log-mean eta = f(x) + c + o draws (type = "bart"/"link")
-    latent.train = nameObservationMargin(
-      convertSamplesFromDbartsToBart(latentTrain, n.chains, combineChains),
-      trainNames
-    ),
+    shape = samples$shape,
+    yhat.train = negbinMeanCounts(samples$train),
+    latent.train = samples$train,
     varcount = varcount
   )
-  if (!is.null(meanTest)) {
-    result$yhat.test <- nameObservationMargin(
-      convertSamplesFromDbartsToBart(meanTest, n.chains, combineChains),
-      testNames
-    )
-    result$latent.test <- nameObservationMargin(
-      convertSamplesFromDbartsToBart(latentTest, n.chains, combineChains),
-      testNames
-    )
+  if (!is.null(samples$test)) {
+    result$yhat.test <- negbinMeanCounts(samples$test)
+    result$latent.test <- samples$test
   }
-  if (!is.null(kRaw)) {
-    result[["k"]] <- convertSamplesFromDbartsToBart(
-      if (n.chains == 1L) kRaw[, 1L] else kRaw,
-      n.chains,
-      combineChains
-    )
-  }
+  result[["k"]] <- samples[["k"]]
   descriptors <- fitDescriptors(sampler)
   result$leaf.prior <- descriptors$leaf.prior
   result$fixed <- descriptors$fixed
@@ -3897,8 +3445,8 @@ packageNegbinResults <- function(
   if (!is.null(descriptors$fixed[["shape"]])) {
     result$shape <- NULL
   }
-  result$row.names.train <- trainNames
-  result$row.names.test <- testNames
+  result$row.names.train <- dataRowNames(sampler$data, "train")
+  result$row.names.test <- dataRowNames(sampler$data, "test")
   # absent, not NULL, off a complete fit, as bart's own packager keeps it
   if (!is.null(sampler$data@na.action)) {
     result$na.action <- sampler$data@na.action
@@ -5995,7 +5543,7 @@ bartBT <- function(
   control <- sampler$control
 
   burn <- withFitCall(
-    runWithBurnIn(sampler, control, keeptrees),
+    runWithBurnIn(sampler, control, keeptrees, combinechains),
     sys.call()
   )
   samples <- burn$samples
@@ -6007,7 +5555,6 @@ bartBT <- function(
     samples,
     burnInSigma,
     burnInK,
-    combinechains,
     keepsampler
   )
   if (isTRUE(sigestFallback)) {

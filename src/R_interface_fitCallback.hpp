@@ -50,17 +50,17 @@ class FitCallbackRun {
 public:
   /// The run of the callback in \p pointerExpr, an external pointer the check
   /// accepted, writing \p length values per draw into \p values, which holds
-  /// length x numSamples x numChains doubles, chain slowest. \p firstDraw is
-  /// the index in the fit of the run's first kept draw, added to drawIndex in
-  /// what the callback sees and in its errors. Raises nothing.
+  /// length x drawsHeld x numChains doubles, chain slowest: every draw of the
+  /// run, or, where \p drawsHeld is 1, each chain's current one. Raises
+  /// nothing.
   FitCallbackRun(SEXP pointerExpr, std::size_t length, double* values,
-                 std::size_t numSamples, std::size_t numChains,
-                 std::size_t firstDraw);
+                 std::size_t drawsHeld, std::size_t numChains);
 
   /// The registered dbarts_draw_callback, its context a FitCallbackRun: calls
-  /// the user's function on the draw with its place in the values, and returns
-  /// -1, which stops the run, where that function returns nonzero or throws,
-  /// writing the error that names which into the chain's failure slot.
+  /// the user's function on the draw with its place in the values, NA until the
+  /// function writes there, and returns -1, which stops the run, where that
+  /// function returns nonzero or throws, writing the error that names which
+  /// into the chain's failure slot.
   static int call(void* context, const dbarts_draw* draw) noexcept;
 
   /// Copies the error of the lowest chain whose call failed into \p into,
@@ -79,8 +79,7 @@ private:
   void* context_;
   std::size_t length_;
   double* values_;
-  std::size_t numSamples_;
-  std::size_t firstDraw_;
+  std::size_t drawsHeld_;
   std::vector<CapturedError> failures_;
 };
 

@@ -1,9 +1,9 @@
-# packageBartResults used to hold three full-size copies of a prediction
-# channel at once: the engine's own array, the permuted one it returns, and a
-# third that matrix()/t() or apply()'s aperm allocated on the way. It now
-# holds two. This file pins both halves of that: the two expressions that
-# changed return what the old ones did, bit for bit, over every shape
-# packaging feeds them, and they really do allocate one array rather than two.
+# A run's draws reach a fit without a second copy: the bridge writes each value's
+# draws side by side, in the shape and under the names a fit stores them, as
+# the sampler makes them. This file pins that those arrays are the ones $run
+# returns, turned, and that a fit's channel is held once. The turning stays in
+# R for a predict() replay, and there it is pinned to what it always returned,
+# at one extra array rather than two. The set-up's copies are pinned here too.
 #
 # The old expressions are re-declared here rather than compared against
 # recorded draws, which would hold only on the build and instruction set they
@@ -29,16 +29,21 @@ oldConvert <- function(samples, n.chains, combineChains) {
 oldChannelMeans <- function(samples) {
   apply(samples, length(dim(samples)), mean)
 }
+# channelMeans() sums once, where mean() corrects its sum by a second pass, so
+# the two may differ in the last digits
+expect_means <- function(current, target) {
+  expect_equal(current, target, tolerance = 1e-13)
+}
 
 # One prediction channel in the engine's own layout, through both settings of
-# combineChains: the returned array and the posterior mean taken from it must
-# both be what the old pair produced.
+# combineChains: the returned array must be what the old pair produced, and
+# the posterior mean taken from it equal but for rounding.
 checkChannel <- function(raw, n.chains) {
   for (combine in c(TRUE, FALSE)) {
     old <- oldConvert(raw, n.chains, combine)
     new <- dbarts:::convertSamplesFromDbartsToBart(raw, n.chains, combine)
     expect_identical(new, old)
-    expect_identical(dbarts:::channelMeans(new), oldChannelMeans(old))
+    expect_means(dbarts:::channelMeans(new), oldChannelMeans(old))
   }
 }
 
@@ -87,11 +92,203 @@ for (case in list(
   checkChannel(samples$test, case$n.chains)
 }
 
-# The allocation count itself: the old pair's extra copy is visible in the
-# heap high-water mark, with half an array as the margin. The reduction's own
-# summation order is why it runs after the permutation - mean() adds in the
-# order it is handed, and only there is an observation's draws contiguous.
+# --- a run in a fit's layout ---
+# Two samplers alike but for the layout: every channel of the one is the
+# other's turned, whatever the chains, the draws (a chain writes out up to 16
+# at a time, and fewer on a short run) and the setting of combineChains, and
+# named by the data.
+frame <- data.frame(
+  y = y,
+  x,
+  z = rep(0:1, length.out = n),
+  row.names = paste0("row", seq_len(n))
+)
+frame.test <- frame[seq_len(3L), ]
+layoutSampler <- function(formula, n.chains, ...) {
+  dbarts::dbarts(
+    formula,
+    frame,
+    control = dbarts::dbartsControl(
+      n.chains = n.chains,
+      n.threads = min(n.chains, 2L),
+      verbose = FALSE,
+      updateState = FALSE
+    ),
+    n.trees = 5L,
+    seed = 12L,
+    ...
+  )
+}
+turned <- function(channel, n.chains, combineChains) {
+  dims <- if (is.null(dim(channel))) length(channel) else dim(channel)
+  if (n.chains == 1L) {
+    dims <- c(dims, 1L)
+  }
+  chains <- length(dims)
+  draws <- chains - 1L
+  values <- seq_len(draws - 1L)
+  lead <- if (combineChains) c(draws, chains) else c(chains, draws)
+  result <- aperm(array(channel, dims), c(lead, values))
+  kept <- if (combineChains) {
+    prod(dims[lead])
+  } else if (n.chains == 1L && length(values) < 2L) {
+    # one chain has a margin of its own only where the values have two
+    dims[draws]
+  } else {
+    dims[lead]
+  }
+  if (length(kept) + length(values) == 1L) {
+    as.vector(result)
+  } else {
+    array(result, c(kept, dims[values]))
+  }
+}
+cases <- list(
+  plain = list(formula = y ~ X1 + X2, test = frame.test),
+  scales = list(formula = y ~ X1 + X2, test = frame.test, variance = ~X2),
+  forests = list(formula = y ~ forest(X1 + X2) + forest(X2 + X3, basis = z))
+)
+for (case in cases) {
+  for (n.chains in c(1L, 3L)) {
+    for (n.draws in c(1L, 9L, 150L)) {
+      raw <- do.call(layoutSampler, c(case, n.chains = n.chains))$run(
+        2L,
+        n.draws
+      )
+      for (combineChains in c(TRUE, FALSE)) {
+        sampler <- do.call(layoutSampler, c(case, n.chains = n.chains))
+        layout <- dbarts:::fitLayout(sampler, combineChains)
+        fit <- dbarts:::bartcoreSamplerRun(sampler, 2L, n.draws, NULL, layout)
+        renamed <- c(variance = "s.train", varianceTest = "s.test")
+        expected <- names(raw)
+        expected[expected %in% names(renamed)] <-
+          renamed[expected[expected %in% names(renamed)]]
+        expect_identical(names(fit), expected)
+        for (i in seq_along(raw)) {
+          channel <- raw[[i]]
+          if (is.null(channel)) {
+            expect_null(fit[[i]])
+            next
+          }
+          if (names(raw)[i] %in% names(renamed)) {
+            channel <- sqrt(channel)
+          } else if (names(raw)[i] == "forestFits") {
+            channel <- channel * sampler$getLeafPrior(1L)$response.scale
+          }
+          expect_identical(
+            unname(fit[[i]]),
+            turned(channel, n.chains, combineChains)
+          )
+        }
+        last <- function(channel, from = 0L) {
+          dimnames(channel)[[length(dim(channel)) - from]]
+        }
+        several <- as.integer(length(dim(raw$varcount)) - (n.chains > 1L) > 2L)
+        expect_identical(last(fit$train), rownames(frame))
+        expect_identical(
+          last(fit$varcount, several),
+          colnames(dbarts:::dataPredictors(sampler$data))
+        )
+        if (several == 1L) {
+          expect_identical(last(fit$varcount), c("forest1", "z"))
+          expect_identical(last(fit$forestFits), c("forest1", "z"))
+          expect_identical(last(fit$forestFits, 1L), rownames(frame))
+        } else {
+          expect_identical(last(fit$test), rownames(frame.test))
+        }
+      }
+    }
+  }
+}
+
+# A run stopped part way, by an interrupt or by an error on one chain, raises
+# what stopped it, its partly written arrays dropped, and the sampler runs on.
+stoppedSampler <- layoutSampler(y ~ X1 + X2, 2L, test = frame.test)
+stoppedLayout <- dbarts:::fitLayout(stoppedSampler, TRUE)
+interruptAfter <- function(polls) {
+  invisible(.Call(
+    dbarts:::C_dbarts_bartcore_setMonotoneCountHooks,
+    NA_real_,
+    FALSE,
+    polls
+  ))
+}
+interruptAfter(2L)
+stopped <- tryCatch(
+  dbarts:::bartcoreSamplerRun(
+    stoppedSampler,
+    0L,
+    100000L,
+    layout = stoppedLayout
+  ),
+  interrupt = function(condition) "interrupted",
+  finally = interruptAfter(0L)
+)
+expect_identical(stopped, "interrupted")
+expect_error(
+  dbarts:::bartcoreSamplerRun(
+    stoppedSampler,
+    0L,
+    20L,
+    list(
+      pointer = .Call(dbarts:::C_dbarts_testFitCallback, "negative"),
+      count = 1L,
+      channels = "train"
+    ),
+    stoppedLayout
+  ),
+  "the compiled callback returned -1 at chain"
+)
+after <- dbarts:::bartcoreSamplerRun(
+  stoppedSampler,
+  0L,
+  20L,
+  layout = stoppedLayout
+)
+expect_identical(dim(after$train), c(40L, n))
+expect_false(anyNA(after$train))
+
+# The heap's high-water mark over a run and its packaging: the one array of
+# draws, with half of one as the margin.
 maxUsedMiB <- function() gc()[2L, "max used"] * 8 / 1048576
+sampler <- layoutSampler(
+  y ~ X1 + X2,
+  1L,
+  test = frame[rep_len(seq_len(n), 10000L), ]
+)
+control <- sampler$control
+control@n.burn <- 0L
+control@n.samples <- 60L
+drawsMiB <- 8 * 10000 * 60 / 1048576
+usedMiB <- gc(reset = TRUE)[2L, "used"] * 8 / 1048576
+burn <- dbarts:::runWithBurnIn(sampler, control, FALSE)
+fit <- dbarts:::packageBartResults(sampler, burn$samples, NULL, NULL, FALSE)
+expect_true(maxUsedMiB() - usedMiB < 1.5 * drawsMiB)
+expect_identical(dim(fit$yhat.test), c(60L, 10000L))
+rm(sampler, burn, fit)
+
+# The same mark over a fit's set-up. A matrix kept whole is held as it was
+# passed, its column names no reason to copy it: the test for missing values
+# takes about one matrix's memory, and a copy would take another. The
+# regression behind the starting sigma puts no copy of the design on the heap.
+named <- matrix(runif(20000L * 20L), 20000L)
+colnames(named) <- paste0("x", seq_len(20L))
+response <- named[, 1L] + named[, 2L]^2
+namedMiB <- 8 * length(named) / 1048576
+invisible(dbarts::dbartsData(named[1:50, ], response[1:50]))
+usedMiB <- gc(reset = TRUE)[2L, "used"] * 8 / 1048576
+data <- dbarts::dbartsData(named, response)
+expect_true(maxUsedMiB() - usedMiB < 1.5 * namedMiB)
+expect_identical(dbarts:::dataPredictors(data)[], named)
+rm(data)
+usedMiB <- gc(reset = TRUE)[2L, "used"] * 8 / 1048576
+sigma <- dbarts:::residualStandardError(response, named, NULL, NULL)
+expect_true(maxUsedMiB() - usedMiB < 0.5 * namedMiB)
+expect_identical(sigma, summary(lm(response ~ named))$sigma)
+rm(named)
+
+# The allocation count of the turning in R: the old pair's extra copy is
+# visible in the same mark.
 raw <- array(rnorm(300000L), c(10000L, 10L, 3L))
 arrayMiB <- 8 * length(raw) / 1048576
 invisible(gc(reset = TRUE))
@@ -110,7 +307,7 @@ oldMeanPeak <- maxUsedMiB()
 invisible(gc(reset = TRUE))
 newMeans <- dbarts:::channelMeans(newCombined)
 newMeanPeak <- maxUsedMiB()
-expect_identical(newMeans, oldMeans)
+expect_means(newMeans, oldMeans)
 expect_true(newMeanPeak < oldMeanPeak - 0.5 * arrayMiB)
 
 # --- the same reduction at the summary generics and at a partial-dependence
@@ -132,7 +329,7 @@ reduced <- list(
   list(x = array(rnorm(9L * 1L * 4L), c(9L, 1L, 4L)), trailing = 1L)
 )
 for (case in reduced) {
-  expect_identical(
+  expect_means(
     dbarts:::channelMeans(case$x, case$trailing),
     applyMeans(case$x, case$trailing)
   )
@@ -140,8 +337,8 @@ for (case in reduced) {
 # and with names on the kept margins, which apply() carries through
 named <- array(rnorm(6L * 4L * 3L), c(6L, 4L, 3L))
 dimnames(named) <- list(NULL, paste0("o", 1:4), c("a", "b", "c"))
-expect_identical(dbarts:::channelMeans(named, 1L), applyMeans(named, 1L))
-expect_identical(dbarts:::channelMeans(named, 2L), applyMeans(named, 2L))
+expect_means(dbarts:::channelMeans(named, 1L), applyMeans(named, 1L))
+expect_means(dbarts:::channelMeans(named, 2L), applyMeans(named, 2L))
 
 # the partial-dependence helper, against the expression it replaced
 oldDrawMeans <- function(pred, n.chains) {
@@ -153,11 +350,11 @@ oldDrawMeans <- function(pred, n.chains) {
 }
 predOne <- matrix(rnorm(50L * 8L), 50L, 8L)
 predMany <- array(rnorm(50L * 8L * 3L), c(50L, 8L, 3L))
-expect_identical(
+expect_means(
   dbarts:::pdbart.drawMeans(predOne, 1L),
   oldDrawMeans(predOne, 1L)
 )
-expect_identical(
+expect_means(
   dbarts:::pdbart.drawMeans(predMany, 3L),
   oldDrawMeans(predMany, 3L)
 )
@@ -172,5 +369,5 @@ oldWidePeak <- maxUsedMiB()
 invisible(gc(reset = TRUE))
 newWide <- dbarts:::channelMeans(wide, 1L)
 newWidePeak <- maxUsedMiB()
-expect_identical(newWide, oldWide)
+expect_means(newWide, oldWide)
 expect_true(newWidePeak < oldWidePeak - 0.5 * wideMiB)

@@ -305,7 +305,7 @@ runChain <- function(arm, seed) {
     if (stale) {
       latent <<- as.numeric(.Call(latentEntry, pointer, NULL))
     }
-    .Call(runEntry, pointer, 0L, 1L, NULL, NULL, NULL, 0L, keepFits)
+    .Call(runEntry, pointer, 0L, 1L, NULL, NULL, NULL, keepFits, NULL)
     f <- as.numeric(.Call(fitEntry, pointer))
     if (needsLatent && !stale) {
       latent <<- as.numeric(.Call(latentEntry, pointer, NULL))

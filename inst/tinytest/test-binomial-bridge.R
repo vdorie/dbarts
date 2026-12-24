@@ -54,8 +54,8 @@ run <- function(pointer, numSamples = 5L) {
     NULL,
     NULL,
     NULL,
-    0L,
-    TRUE
+    TRUE,
+    NULL
   )
 }
 latents <- function(pointer) {

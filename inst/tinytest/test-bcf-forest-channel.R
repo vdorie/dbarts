@@ -27,13 +27,17 @@ packageFrom <- function(forests, n.chains = 1L, combineChains = TRUE) {
     control = fastControl(n.chains),
     n.trees = 8L
   )
-  burn <- dbarts:::runWithBurnIn(sampler, sampler$control, FALSE)
+  burn <- dbarts:::runWithBurnIn(
+    sampler,
+    sampler$control,
+    FALSE,
+    combineChains
+  )
   dbarts:::packageBartResults(
     sampler,
     burn$samples,
     burn$burnInSigma,
     burn$burnInK,
-    combineChains,
     FALSE
   )
 }

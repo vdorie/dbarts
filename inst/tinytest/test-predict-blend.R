@@ -62,13 +62,17 @@ fitFromPredictBlend <- function(
     control = control,
     n.trees = n.trees
   )
-  burn <- dbarts:::runWithBurnIn(sampler, sampler$control, keepTrees)
+  burn <- dbarts:::runWithBurnIn(
+    sampler,
+    sampler$control,
+    keepTrees,
+    combineChains
+  )
   dbarts:::packageBartResults(
     sampler,
     burn$samples,
     burn$burnInSigma,
     burn$burnInK,
-    combineChains,
     TRUE
   )
 }

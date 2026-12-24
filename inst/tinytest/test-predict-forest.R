@@ -48,13 +48,17 @@ fitFromPredictForest <- function(forests, n.chains = 1L, combineChains = TRUE) {
     control = keptControlPredictForest(n.chains),
     n.trees = 8L
   )
-  burn <- dbarts:::runWithBurnIn(sampler, sampler$control, TRUE)
+  burn <- dbarts:::runWithBurnIn(
+    sampler,
+    sampler$control,
+    TRUE,
+    combineChains
+  )
   dbarts:::packageBartResults(
     sampler,
     burn$samples,
     burn$burnInSigma,
     burn$burnInK,
-    combineChains,
     TRUE
   )
 }

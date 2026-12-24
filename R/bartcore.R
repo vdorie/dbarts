@@ -554,12 +554,14 @@ validateCallback <- function(
 # Drives a dbartsSampler (the R-level sampler layer), reading its control
 # defaults and delegating through its external pointer; cf. bartcoreRun,
 # which drives a low-level bartcore handle directly. 'callback' is
-# validateCallback's result.
+# validateCallback's result, and 'layout' fitLayout's, for the draws in the
+# order a fit stores them, or NULL for the order $run returns.
 bartcoreSamplerRun <- function(
   sampler,
   numBurnIn,
   numSamples,
-  callback = NULL
+  callback = NULL,
+  layout = NULL
 ) {
   control <- sampler$control
   numBurnIn <- coerceOrError(numBurnIn, "integer")
@@ -607,8 +609,8 @@ bartcoreSamplerRun <- function(
     callback$pointer,
     callback$count,
     callback$channels,
-    0L,
-    control@keepFits
+    control@keepFits,
+    layout
   )
   stopOnNonFiniteSweep(result)
   # a burn-only run returns NULL, or an empty list carrying the slow-count
@@ -624,6 +626,36 @@ bartcoreSamplerRun <- function(
   warnOnKDivergence(result)
   warnOnCloseCalls(result)
   result
+}
+
+# The layout a fit stores its draws in, for bartcoreSamplerRun, which returns
+# them so and named, each array the only copy of its draws. A channel is
+# draws x values where 'combineChains' merges the chains, one chain's draws
+# after another's, and otherwise chains x draws x values; a scalar per draw is
+# a vector, or chains x draws. One chain has a chain margin only where the
+# values have two margins. The second of those is the forests', named by their
+# labels, or a multinomial sampler's categories, named by 'levels'. The
+# variance forest's channels come as standard deviations, "s.train" and
+# "s.test", and the forests' own fits on the response's scale.
+fitLayout <- function(sampler, combineChains, levels = NULL) {
+  data <- sampler$data
+  forests <- levels
+  # the response transform is fixed when the data are given and every chain
+  # shares it, so one forest's reading of it is the whole fit's
+  forest.fits.scale <- 1
+  numForests <- length(dataBases(data))
+  if (numForests > 1L) {
+    forests <- forestMarginNames(sampler$model, numForests)
+    forest.fits.scale <- sampler$getLeafPrior(1L)$response.scale
+  }
+  list(
+    merge.chains = combineChains,
+    train = dataRowNames(data, "train"),
+    test = dataRowNames(data, "test"),
+    predictors = colnames(dataPredictors(data)),
+    forests = forests,
+    forest.fits.scale = forest.fits.scale
+  )
 }
 
 # A Gaussian-process leaf larger than max.leaf.size is scored and drawn as a
@@ -3744,25 +3776,17 @@ bartcoreSetMoveSettings <- function(ptr, control, model) {
 
 # Drives a low-level bartcore handle (a bcSampler env holding $ptr) directly,
 # not a dbartsSampler; cf. bartcoreSamplerRun, the R-level sampler-layer entry.
-# 'callback' is validateCallback's result, and firstCallbackDraw the index in
-# the fit, from 0, of the run's first kept draw.
-bartcoreRun <- function(
-  bcSampler,
-  numBurnIn = 0L,
-  numSamples = 1L,
-  callback = NULL,
-  firstCallbackDraw = 0L
-) {
+bartcoreRun <- function(bcSampler, numBurnIn = 0L, numSamples = 1L) {
   result <- .Call(
     C_dbarts_bartcore_run,
     bcSampler$ptr,
     as.integer(numBurnIn),
     as.integer(numSamples),
-    callback$pointer,
-    callback$count,
-    callback$channels,
-    as.integer(firstCallbackDraw),
-    TRUE
+    NULL,
+    NULL,
+    NULL,
+    TRUE,
+    NULL
   )
   stopOnNonFiniteSweep(result)
   result

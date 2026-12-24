@@ -224,7 +224,6 @@ bcfFit <- dbarts:::packageBartResults(
   bcfBurn$samples,
   bcfBurn$burnInSigma,
   bcfBurn$burnInK,
-  TRUE,
   TRUE
 )
 

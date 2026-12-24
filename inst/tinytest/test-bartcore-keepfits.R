@@ -114,8 +114,8 @@ expect_error(
     NULL,
     NULL,
     NULL,
-    0L,
-    "yes"
+    "yes",
+    NULL
   ),
   "'keepFits' must be TRUE or FALSE"
 )
