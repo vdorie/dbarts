@@ -973,12 +973,30 @@ void testReachBounds() {
             TestPeer::totalFitsReach(s.chain(0), 0) == largest,
           "the reach's bound: the reach is no less than the total formed");
 
+    // and one the trees have not caught up with: the response is the larger
+    std::vector<double> ahead(n);
+    for (std::size_t i = 0; i < n; ++i) ahead[i] = i % 2 == 0 ? 1e3 : -1e3;
+    s.setOffset(ahead.data(), false);
+    TestPeer::totalFitsReach(s.chain(0), 0) = 0.0;
+    s.run(1, 0, none);
+    double largestTotal = 0.0, largestResponse = 0.0;
+    for (std::size_t i = 0; i < n; ++i) {
+      largestTotal = std::max(
+        largestTotal,
+        std::fabs(TestPeer::totalFitsInForest(s.chain(0), 0)[i]));
+      largestResponse = std::max(
+        largestResponse, std::fabs(TestPeer::workingResponse(s.chain(0))[i]));
+    }
+    check(largestResponse > largestTotal &&
+            TestPeer::totalFitsReach(s.chain(0), 0) == largestResponse,
+          "the reach's bound: the reach is no less than the response");
+
     // trees put in place of others: the reach is that of the new ones alone
     SamplerStateData state;
     s.getState(state);
     TestPeer::totalFitsReach(s.chain(0), 0) = 1e20;
     check(s.setState(state, nullptr) &&
-            TestPeer::totalFitsReach(s.chain(0), 0) < 2.0,
+            TestPeer::totalFitsReach(s.chain(0), 0) < 1e3,
           "the reach's bound: a state installed forgets the reach before it");
   }
 
@@ -1074,6 +1092,17 @@ void testRowsOut(const char* storage) {
             totalGap(moved, 0).gap == 0.0 &&
             TestPeer::totalFitsReachOut(moved, 0) < 2.0,
           label("back in, they bring the size they had").c_str());
+
+    // two trees whose fits cancel: the total does not show them, and the reach
+    // of the sum that is taken must
+    for (double& value : TestPeer::muByTree(moved, 0)) value = 0x1p20;
+    for (double& value : TestPeer::muByTree(moved, 1)) value = -0x1p20;
+    TestPeer::totalFitsReach(moved, 0) = 3.0;
+    TestPeer::totalFitsReachOut(moved, 0) = 1e20;
+    TestPeer::rebuildTotalFitsOfRowsOut(moved, weights.data());
+    check(TestPeer::totalFitsReachOut(moved, 0) == 0x1p20 &&
+            TestPeer::totalFitsReach(moved, 0) == 3.0,
+          label("their reach is of what their sum was formed of").c_str());
     for (ext_rng* each : rngs) ext_rng_destroy(each);
   }
   ext_rng_destroy(rng);

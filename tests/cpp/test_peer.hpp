@@ -648,6 +648,12 @@ struct TestPeer {
   static void rebuildTotalFits(Chain<L, R>& chain) {
     chain.rebuildTotalFitsFromTrees();
   }
+  /// Sums forest 0's trees again at the rows \p weights leaves out.
+  template <IntegrableLeafModel L, typename R>
+  static void rebuildTotalFitsOfRowsOut(Chain<L, R>& chain,
+                                        const double* weights) {
+    chain.rebuildTotalFitsOfRowsOut(chain.forests_[0], weights);
+  }
   /// Forest f's totalFits with tree t's fits added to them, or taken from them.
   template <IntegrableLeafModel L, typename R>
   static void addTreeFits(Chain<L, R>& chain, std::size_t f, std::size_t t) {
