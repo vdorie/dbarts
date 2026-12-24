@@ -83,9 +83,9 @@ every leaf, and the family is a run-time choice (dec-B767). Below them the loops
 - **Linear leaves.** [`LinearGaussianLeaf::accumulateNodeStatistics`](../../src/bartcore/model.hpp) reads the
   covariate count from the object at every row.
 - **Stores and leaf types.** Of the four Sampler constructors three build a store and the fourth takes one built
-  before; the two for several forests and multinomial build it from
-  [`denseCreationPredictorSource`](../../src/bartcore/data.hpp), which drops sparse columns (gap 5). All three pass
-  the store per-column cut caps, and several forests take uneven `n.cuts` as one does (S1b, gap 7).
+  before; the two for several forests and multinomial built it from
+  retired: [`denseCreationPredictorSource`](../../src/bartcore/data.hpp), which dropped sparse columns (gap 5). All
+  three pass the store per-column cut caps, and several forests take uneven `n.cuts` as one does (S1b, gap 7).
   [`createSamplerOverStore`](../../src/bartcore/factory.hpp) repeats [`createSampler`](../../src/bartcore/factory.hpp)'s
   choice of leaf type without the single and monotone arms (gap 6). The two factories for several forests and
   multinomial, [`createAmplitudeSampler`](../../src/bartcore/factory.hpp) and
@@ -965,7 +965,7 @@ A landing of its own (E3) on S4: dec-B765's option (a), then dec-A624's first ca
 - **The creation mask (C34).** The shared part of the constructors installs the mask the options give
   (`SamplerOptions::activeRows`), which today they read for the response's scale and the leaf's numbers only; the
   bridge's installation after creation goes, with R's `reapplyActiveRows` on the creation path.
-- **Removes:** [`denseCreationPredictorSource`](../../src/bartcore/data.hpp), two of the three store builds and their
+- **Removes:** retired: [`denseCreationPredictorSource`](../../src/bartcore/data.hpp), two of the three store builds and their
   copied chain set-up (each keeps `keepWeights`, the owned copy of the case weights), the second leaf choice (about
   250 lines, machine lens); the refusals of sparse predictors with several forests and multinomial in
   sampler_build.cpp and R, each lifted with a test.
