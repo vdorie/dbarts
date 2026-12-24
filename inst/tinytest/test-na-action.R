@@ -596,22 +596,55 @@ byLm <- function(object, ...) {
   object
 }
 expect_identical(rowsOf(byLm), which(!is.na(df$y)))
-# values moved a row down, the row numbers with them: the names stand, unless
-# they are numbers
+# one that changes a value and sets the names again leaves the numbers
+expect_identical(
+  rowsOf(function(object, ...) {
+    renamed(transform(na.omit(object), y = exp(y)))
+  }),
+  completeRows
+)
+# names a function keeps say the rows, whatever they are and whatever it does to
+# the values, the row numbers with them; where it finds rows by their names, it
+# finds others, or none, the second time
 lagged <- function(object, ...) {
   object[-1L] <- lapply(object[-1L], function(v) c(NA, v[-length(v)]))
   object[-1L, ]
 }
-for (named in list(paste0("r", 1:20), as.character(1:20))) {
-  ours <- data.frame(y = sin(1:20), x1 = cos(1:20), x2 = sqrt(1:20))
-  row.names(ours) <- named
-  told <- quote(dbarts::dbartsData(y ~ x1 + x2, ours, na.action = lagged)@rows)
-  if (named[1L] == "r1") {
-    expect_identical(eval(told), 2:20)
-  } else {
-    expect_error(eval(told), "cannot tell which rows")
-  }
+standardComplete <- function(object, ...) standard(na.omit(object))
+without <- function(object, ...) {
+  standard(object[!rownames(object) %in% c("5", "9"), ])
 }
+ours <- data.frame(y = sin(1:20), x1 = cos(1:20), x2 = sqrt(1:20))
+rowsOfOurs <- function(na.action, data = ours) {
+  dbarts::dbartsData(y ~ x1 + x2, data, na.action = na.action)@rows
+}
+expect_identical(rowsOfOurs(lagged), 2:20)
+expect_identical(
+  rowsOfOurs(standardComplete, transform(ours, x1 = replace(x1, 19:20, NA))),
+  1:18
+)
+expect_identical(rowsOfOurs(without), (1:20)[-c(5L, 9L)])
+expect_identical(
+  rowsOfOurs(function(object, ...) standard(object[c("7", "3", "12"), ])),
+  c(7L, 3L, 12L)
+)
+# but not names it sorted by themselves
+expect_error(
+  rowsOfOurs(
+    function(object, ...) {
+      names <- sort(rownames(object))
+      object <- object[order(object$x1), ]
+      rownames(object) <- names
+      standard(object)
+    },
+    ours[20:1, ]
+  ),
+  "cannot tell which rows 'na.action' returned"
+)
+expect_error(
+  rowsOfOurs(function(object, ...) renumbered(without(object))),
+  "cannot tell which rows 'na.action' returned"
+)
 # numbered last but one, and not as ranks are; and by na.omit's own rows
 for (case in list(
   list(

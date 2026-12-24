@@ -4193,9 +4193,10 @@ besideRowIndex <- function(na.action, rowCount) {
 ## changed, `recast` those of another class, levels or width. The rows are those
 ## of the names it gave, or all in place where it set the names again, if they
 ## held what came back. Else it is called a second time, on the same random
-## numbers, with a column that numbers the rows. Where that does not come back
-## whole, names it did not set again stand, or the rows na.omit keeps if it gave
-## those.
+## numbers, with row names of our own and a column that numbers the rows, and
+## the names say it, where those of both calls are of the same rows, or the
+## numbers. Else the names alone, where that call left out other rows, or the
+## rows na.omit keeps, if it gave those.
 callNaAction <- function(na.action, given, ...) {
   if (is.character(na.action)) {
     na.action <- get(na.action, globalenv(), mode = "function")
@@ -4230,50 +4231,53 @@ callNaAction <- function(na.action, given, ...) {
   returned <- read(kept)
   # but for what was missing
   same <- function(was, is) identical(was[!is.na(was)], is[!is.na(was)])
+  count <- nrow(kept)
+  isRows <- function(at) {
+    length(at) == count && !anyNA(at) && !anyDuplicated(at)
+  }
   holds <- function(at) {
-    length(at) == nrow(kept) && all(mapply(same, read(given, at), returned))
+    isRows(at) && all(mapply(same, read(given, at), returned))
   }
   names <- attr(kept, "row.names")
-  named <- if (is.character(names)) match(names, row.names(given)) else NA
-  at <- if (anyNA(named)) seq_len(nrow(given)) else named
+  named <- match(if (is.character(names)) names, row.names(given))
+  at <- if (isRows(named)) named else seq_len(nrow(given))
   if (!holds(at)) {
-    # last but one, as a function can read the last column by its place; of a
-    # name data.frame() leaves as it is; and spaced so that their ranks, or all
-    # of them shifted or mirrored, are not among them
+    # numbers spaced so that their ranks, or all of them shifted or mirrored,
+    # are not among them; last but one, as a function can read the last column
+    # by its place
     numbers <- list(dbartsRowIndex = nrow(given) + seq_len(nrow(given))^2)
-    numbered <- append(as.list(given), numbers, length(given) - 1L)
-    attributes(numbered) <-
-      replace(attributes(given), "names", list(names(numbered)))
+    again <- append(as.list(given), numbers, length(given) - 1L)
+    labels <- paste0(".dbartsRow", seq_len(nrow(given)))
+    held <- list(names = names(again), row.names = labels)
+    attributes(again) <- replace(attributes(given), names(held), held)
     seed <- readGlobalSeed()
     restoreSeed()
     again <- tryCatch(
-      as.list(suppressMessages(suppressWarnings(na.action(numbered, ...)))),
+      suppressMessages(suppressWarnings(na.action(again, ...))),
       error = function(e) NULL
     )
     writeGlobalSeed(seed)
-    at <- match(again$dbartsRowIndex, numbers$dbartsRowIndex)
-    whole <- length(at) == nrow(kept) && !anyNA(at) && !anyDuplicated(at)
-    # "1" to "k" may be names set again, but not where they are all as given
-    setAgain <- anyNA(named) ||
-      !identical(names, row.names(given)) &&
-        identical(names, as.character(seq_along(names)))
+    ours <- match(attr(again, "row.names"), labels)
+    index <- again[["dbartsRowIndex"]]
+    numbered <- match(index, numbers[[1L]])
+    complete <- which(stats::complete.cases(given))
+    # a function that finds rows by their names finds others, or none, where the
+    # names are ours; "1" to "k" can be names it set again
+    byName <- identical(ours, named) ||
+      (NROW(again) != count || anyNA(index)) &&
+        !identical(names, as.character(seq_len(count)))
     # a fill can read the numbers too, and give other values the second time
-    asBefore <- setAgain && identical(read(again), returned)
-    if (!whole || !(holds(at) || asBefore)) {
-      # numbers a function moved with the values disagree with the names, which
-      # stand unless they are numbers themselves
-      doubted <- whole &&
-        !identical(at, named) &&
-        !any(grepl("[^0-9]", names))
-      at <- if (setAgain) which(stats::complete.cases(given)) else named
-      if (if (setAgain) !holds(at) else doubted) {
-        stop(
-          "cannot tell which rows 'na.action' returned; ",
-          "it should keep the row names",
-          call. = FALSE
-        )
-      }
+    byNumber <- holds(numbered) ||
+      isRows(numbered) && identical(read(again), returned)
+    told <- c(isRows(named) && byName, byNumber, holds(complete))
+    if (!any(told)) {
+      stop(
+        "cannot tell which rows 'na.action' returned; ",
+        "it should keep the row names",
+        call. = FALSE
+      )
     }
+    at <- list(named, numbered, complete)[[which(told)[1L]]]
   }
   kind <- function(column) list(oldClass(column), levels(column), ncol(column))
   recast <- !mapply(identical, lapply(given, kind), lapply(kept, kind))
