@@ -29,8 +29,12 @@ expect_equal(
   hazardFitBytes(1e7, 0, 3L, defaults),
   1e7 * (200 + 34 * 3 + 4 * (20 + 8 * 75) + 16 * 4 * 500)
 )
-# a held-out row: 30 + 36 a predictor column and every kept draw
-expect_equal(hazardFitBytes(0, 1, 3L, defaults), 30 + 36 * 3 + 16 * 2000)
+# a held-out row: 30 + 36 a predictor column, 4 a tree a chain and every kept
+# draw
+expect_equal(
+  hazardFitBytes(0, 1, 3L, defaults),
+  30 + 36 * 3 + 4 * 4 * 75 + 16 * 2000
+)
 expect_equal(
   hazardFitBytes(2, 5, 10L, defaults),
   2 *
@@ -48,7 +52,10 @@ noTraining <- hazardRunSettings(
   75L
 )
 expect_equal(hazardFitBytes(1, 0, 3L, noTraining), 2782)
-expect_equal(hazardFitBytes(0, 1, 3L, noTraining), 30 + 36 * 3 + 16 * 2000)
+expect_equal(
+  hazardFitBytes(0, 1, 3L, noTraining),
+  30 + 36 * 3 + 4 * 4 * 75 + 16 * 2000
+)
 # keepFits = FALSE drops every row's
 noFits <- hazardRunSettings(
   dbartsControl(
@@ -59,7 +66,10 @@ noFits <- hazardRunSettings(
   ),
   75L
 )
-expect_equal(hazardFitBytes(1, 1, 3L, noFits), 2782 + 30 + 36 * 3)
+expect_equal(
+  hazardFitBytes(1, 1, 3L, noFits),
+  2782 + 30 + 36 * 3 + 4 * 4 * 75
+)
 # a row count past the integer range is projected in double precision
 expect_equal(hazardFitBytes(3e9, 0, 3L, defaults), 3e9 * 34782)
 

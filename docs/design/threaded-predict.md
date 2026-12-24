@@ -267,7 +267,7 @@ accepted regardless and is the anchor used throughout this document.
 - **D1**: `run`'s own per-call thread override
   ([`dbartsSampler$run`](../../R/dbarts.R)), equally inert today. Deferred: `run`'s
   count also sizes
-  `routeTestRows`, and `run` mutates state, so wiring it moves
+  `splitTestRows`, and `run` mutates state, so wiring it moves
   progress reporting and interrupts too - a larger change.
 - **D2**: A predict-shaped thread default distinct from the fit's own
   count (a `dbartsControl` slot, or an option), if section 8's

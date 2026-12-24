@@ -201,7 +201,7 @@ The flagship consumer is an embedded single-chain Gibbs sampler calling
 run(0, 1) once per outer sweep. Per-run thread startup (spawn + join ~tens of us
 each) would swamp a per-sweep win, so the pool MUST persist across run() calls.
 
-PRECEDENT. testFitPool_ ([`testFitPool_`](../../src/bartcore/chain.hpp), [`routeTestRows`](../../src/bartcore/chain.hpp)) is exactly this
+PRECEDENT. testFitPool_ ([`testFitPool_`](../../src/bartcore/chain.hpp), [`splitTestRows`](../../src/bartcore/chain.hpp)) is exactly this
 lifecycle: a pool held as a Chain member, lazily created on first use, resized
 only when the budget changes, reused across calls, destroyed in the Chain
 destructor. The new pool follows it structurally -- a persistent Chain member,
@@ -222,7 +222,7 @@ numWorkers = min(numThreads, numChains) raw std::thread workers. Two cases:
   within-chain parallelism. This is the flagship case and the clean one.
 - MULTIPLE CHAINS: each chain already occupies a core. The within-chain budget
   per chain is numThreads / numChainWorkers -- the same arithmetic testFitPool_
-  uses ([`routeTestRows`](../../src/bartcore/chain.hpp), budget = numThreads / chains). Within-chain threading
+  uses ([`splitTestRows`](../../src/bartcore/chain.hpp), budget = numThreads / chains). Within-chain threading
   engages only when that per-chain budget is > 1 (i.e. numThreads > numChains);
   otherwise the chain runs its sweep serially. This keeps total live threads
   ~ numThreads and avoids oversubscription (cross-chain workers nesting

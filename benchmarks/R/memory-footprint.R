@@ -217,7 +217,8 @@ predictBytes <- function(cell, warmup = 0, ingest = function(n, p) 0) {
   }
 
   # per chain: the dominant n*T pair, the total-fit, residual and move
-  # scratch slabs, the family's own channels, the live trees, the test slabs
+  # scratch slabs, the family's own channels, the live trees, and per test row
+  # its fit and its leaf in each tree
   per.chain <- 4 *
     n *
     n.trees +
@@ -227,7 +228,8 @@ predictBytes <- function(cell, warmup = 0, ingest = function(n, p) 0) {
     56 * n.trees * m +
     296 * n.trees +
     (if (constant.leaf) 8 * n.trees * m + 24 * n.trees else 0) +
-    16 * n.test
+    8 * n.test +
+    4 * n.test * n.trees
 
   saved.trees <- if (cell$keepTrees) draws * n.trees * (24 * m + 40) else 0
 
