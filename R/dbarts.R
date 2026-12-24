@@ -1153,6 +1153,7 @@ dbarts <- function(
   evalEnv <- parent.frame(1L)
   # power and base are read below without forcing the formals
   matchedCall <- bindArguments(matchedCall, evalEnv, c("power", "base"))
+  matchedCall <- takeOwnNaAction(matchedCall)
 
   # '...' carries the names dec-B98's consolidation moved onto the family and
   # prior objects, for one release; anything else is a caller mistake and is
@@ -1505,20 +1506,6 @@ dbarts <- function(
       ifelse(is.na(statusForExpansion), NA_real_, timeForExpansion),
       xForExpansion
     )
-    # a caller's own function has been asked of the subjects, and is not asked
-    # again of their periods
-    if (!is.null(keptSubjects) && !onlyDropsRows(na.action)) {
-      statusForExpansion[!keptSubjects$keep] <- NA
-      matchedCall <- handOn(
-        matchedCall,
-        list(
-          na.action = settledNaAction(
-            keptSubjects,
-            replace(timeForExpansion, is.na(statusForExpansion), NA)
-          )
-        )
-      )
-    }
     expansion <- holdPeriods(expandDiscreteTimeHazard(
       xForExpansion,
       timeForExpansion,
@@ -1550,7 +1537,7 @@ dbarts <- function(
       # the per-subject 'offset' as written, which the expanded data object's
       # record of it replaces once that object exists (below)
       hazardOffsetArgument <- offsetArgumentFormula(
-        matchedCall$offset,
+        writtenCall(matchedCall)$offset,
         evalEnv,
         as.character(colnames(formula)),
         NROW(formula),

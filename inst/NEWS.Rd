@@ -491,6 +491,8 @@
             \code{xbart} defaults to
             \code{\link{na.keepPredictors}}, which drops only rows missing
             the response; \code{na.action = na.omit} restores the old rule.
+            A function of your own may fill in missing values, and the fit
+            uses them, with a formula and with \code{x} and \code{y}.
             \code{bartBT} drops them as before. Hence \code{fitted},
             \code{residuals}, \code{yhat.train.mean} and \code{predict}
             give one value per row passed in, rows with missing
