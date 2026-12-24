@@ -751,6 +751,8 @@ for (i : testRows) leaf = tree.findBottomNodeForRow(data_, i);          replay(t
     200, 5,000 and 100,000: 0.994 (0.989-1.003), 0.969 (0.956-0.980), 0.992 (0.989-1.007); `forests` 0.992
     (0.990-1.004), 0.973 (0.879-1.010), 0.994 (0.991-1.002). `gp1` at 200: 0.996 (0.991-1.031) over ten rounds, so
     the upper end is past 1.02. arm64 is owed.
+    They are taken in the sitting that runs bench-cells' arm64 control, on an idle laptop, with the x86 `gp1` cell
+    settled.
 
 ### S4b. The test-row leaf map (D2), and the off-sweep sites
 
@@ -881,6 +883,9 @@ A landing of its own (E3) on S4: dec-B765's option (a), then dec-A624's first ca
 - **Mutants:** the training basis used at the test rows; every forest blended with forest 0's fits; the forests'
   test channels stored in swapped order; `keepForestFits = FALSE` dropping the training channel only;
   `keepTrainingFits = FALSE` leaving `forestFits` in place.
+- **Also here:** the test-row leaf map is made at the first sweep that records a test fit, so a sampler that never
+  records one holds none (at 1,000,000 test rows, 200 trees and 4 chains it is 3.2 GB); and a tests/cpp check that
+  the training totals keep their scale after a prior draw (`resetPriorForestTotals`), which no test sees today.
 - **Stacks on:** S4, S4b, G1 (sampler_build.cpp). **Board:** closes several-forests-test-rows (43.8), reshaped onto S4
   (C10). **Hours:** 10 to 14 (the switch and its combinations included).
 
@@ -1062,6 +1067,10 @@ many for registers. That slice's pins (each sum against a reference to a toleran
   bitwise as before. test_marks.cpp's variance cases pass unchanged. A debug-build check that the rolled product
   matches a fresh one at the end of each sweep within a stated bound (beside
   [`assertForestCachesMatchLeaves`](../../src/bartcore/chain.hpp)).
+- **Before the re-record:** the R suite run at shifted seeds, and every test that passes by luck mended (in
+  test-warm-start-kinds.R and test-augmentation.R): S7 moves every fit's draws, which gives each test a new seed.
+  The new Polya-Gamma rule's cut-offs timed on arm64, about an hour, in the sitting of S4's owed cells; that
+  timing can move them.
 - **Bench**, against the tip S7 branches from (expectations from the machine lens, divided by its row-test-alone
   figures): `variance75`, `variance200` and `variance1` at 5,000 and 100,000 rows (`variance200`, all of S7: x86
   0.49-0.60, arm64 0.62-0.71); `numeric`, `missing5` and `factor10` at 5,000 and 100,000 rows for S7a (x86 0.72-0.91,
@@ -1118,6 +1127,9 @@ Gate-only slices, reviewed at the R-surface tier.
   timing keeps it. S8 drops `<misc/intrinsic.h>` from the add files that use nothing from it (linearAlgebra_avx.c is
   a plain unrolled loop). Like tools/check-lint-rule.R, it plants each violation in a temporary copy and fails if any
   planted case passes.
+- The pull request's C++ job compares the test programs in tests/cpp with the leak job's lists in
+  .github/workflows/cpp-tests.yaml (the comparison alone, about 10 lines): the leak job runs only at night, so a
+  suite left off its lists turns the next night red.
 - A compile flag, `BARTCORE_PATH_COUNTERS`, set only for a second tests/cpp program that holds the cell test, all of
   its objects built with it (C30), turns `BARTCORE_COUNT_PATH(p)` into an increment of a per-path counter; in every
   other build it is empty. The chain's `fusedSuffstatRuns_`, which the ordinary program's tests read, stays. Paths:
@@ -1168,6 +1180,9 @@ Gate-only slices, reviewed at the R-surface tier.
 - **Hours:** S11a 5 to 8, S11b 5 to 8 (C39), S11c 4 to 6 (callgrind toggles in a container job, bounds
   with reasons).
 
+The next slice that touches tests/cpp/test_sampler.cpp also mends its two `const FlatNode leaf;` declarations, which
+clang 18 refuses.
+
 ## The latent draws' slices
 
 Ruled by dec-B1004 (L1 to L6) and dec-B1009 (L7), from the audit of dec-B989; the slices, gates and timings owed are in
@@ -1194,6 +1209,8 @@ scratch/latent-loops-audit/synthesis/slices.md. Hours are to build.
   draw, checked by an independent referee before L2 is built; an agent other than the builder compares every changed draw
   with a reference made another way (the exact distribution function and an independent sampler), over shapes and
   log-odds on both sides of every switch; the results go to him before landing I. About 4 to 6 hours, in the reviews.
+- **The arm64 timing of L3's rule** is owed before landing I records its baselines: it could move the cut-offs. No
+  Windows timing: the draw is exact there.
 - **L7** is planned work, not to be cut (dec-B1009). It rewrites `drawAugmentationDistributions` and
   [`responseKindOf`](../../src/R_interface_bartcore.cpp), which SC1 leaves keyed by the kind.
 
