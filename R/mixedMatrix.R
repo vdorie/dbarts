@@ -26,14 +26,10 @@ isSparseDataFrameColumn <- function(column) {
 }
 
 ## None of sparseVector, dgCMatrix, or sparseFactor survive stats::model.frame
-## (a bare S4 column raw-errors there); refuse any of them explicitly, ahead
-## of model.frame. dbartsData's own formula path no longer calls this - a
-## data-frame 'data' pulls its sparse columns out and re-attaches them
-## instead (pullOutSparseFormulaColumns, below) - but a plain list or an
-## environment 'data' has no row-name identity to align a pulled-out column
-## back by, and neither does bart2's multinomial formula ingestion
-## (R/bart.R), which still refuses every sparse column outright regardless of
-## 'data's kind.
+## (a bare S4 column raw-errors there). A data frame's are lifted out ahead of
+## it (liftSparseFormulaColumns, below); a plain list or an environment has no
+## rows to put a lifted column back by, so those of its columns that the
+## formula names are refused.
 refuseSparseFormulaColumns <- function(formula, data) {
   for (variableName in intersect(all.vars(formula), names(data))) {
     column <- data[[variableName]]
@@ -70,6 +66,127 @@ pullOutSparseFormulaColumns <- function(data) {
     return(list(denseData = data, sparseColumns = list()))
   }
   list(denseData = data[!isSparse], sparseColumns = as.list(data[isSparse]))
+}
+
+## Takes the sparse columns of a formula's 'data' out of the way of
+## model.frame: the formula without them, the data without them, and the
+## columns the formula used, by name, for the caller to put back in the
+## predictor frame at the rows model.frame kept. NULL where there is none to
+## lift; a list or an environment holding one that the formula names is
+## refused.
+liftSparseFormulaColumns <- function(formula, data) {
+  if (!is.data.frame(data)) {
+    refuseSparseFormulaColumns(formula, data)
+    return(NULL)
+  }
+  pulledOut <- pullOutSparseFormulaColumns(data)
+  if (length(pulledOut$sparseColumns) == 0L) {
+    return(NULL)
+  }
+  denseData <- pulledOut$denseData
+  sparseColumns <- pulledOut$sparseColumns
+  usedSparseNames <- character(0)
+
+  # '.' has to be able to reach a sparse name too, so it is expanded
+  # by hand against a placeholder frame naming every column of the
+  # ORIGINAL 'data' - dense ones densely, sparse ones as zero-length
+  # stand-ins terms() never reads the values of, only the names -
+  # before 'formula' is rewritten to name only its dense terms
+  # explicitly
+  placeholderFrame <- denseData[0L, , drop = FALSE]
+  for (sparseName in names(sparseColumns)) {
+    placeholderFrame[[sparseName]] <- numeric(0)
+  }
+  expandedTerms <- terms(formula, data = placeholderFrame)
+  denseTermLabels <- character(0)
+  expandedNames <- termNames(expandedTerms)
+  for (i in seq_along(expandedNames)) {
+    label <- attr(expandedTerms, "term.labels")[i]
+    sparseHits <- intersect(
+      all.vars(str2lang(label)),
+      names(sparseColumns)
+    )
+    if (length(sparseHits) == 0L) {
+      denseTermLabels <- c(denseTermLabels, label)
+    } else if (expandedNames[i] %in% names(sparseColumns)) {
+      usedSparseNames <- c(usedSparseNames, expandedNames[i])
+    } else {
+      stop(
+        "sparse predictor '",
+        sparseHits[1L],
+        "' cannot appear inside '",
+        label,
+        "'; a sparse column must be its own term, not wrapped in ",
+        "poly(), ns(), log(), offset(), or a ':'/'*' interaction"
+      )
+    }
+  }
+  # offset() terms never reach term.labels (they carry their own
+  # "offset" attribute instead, a 1-based position over the response
+  # plus predictors that "variables" also carries - but "variables"
+  # is the UNEVALUATED call list(response, ...), so its own [[1]] is
+  # the "list" symbol and a given position's element is at [[position
+  # + 1]]). A sparse name inside one is checked separately, and a
+  # dense one is carried into the rewritten formula's term list
+  # explicitly - reformulate has no separate 'offset' argument, but
+  # the deparsed offset(...) call is valid syntax as a term label
+  # like any other
+  offsetPositions <- attr(expandedTerms, "offset")
+  if (!is.null(offsetPositions)) {
+    variables <- attr(expandedTerms, "variables")
+    for (position in offsetPositions) {
+      offsetTerm <- variables[[position + 1L]]
+      offsetHits <- intersect(
+        all.vars(offsetTerm),
+        names(sparseColumns)
+      )
+      if (length(offsetHits) > 0L) {
+        stop(
+          "sparse predictor '",
+          offsetHits[1L],
+          "' cannot appear inside 'offset()'; a sparse column must ",
+          "be its own term"
+        )
+      }
+      denseTermLabels <- c(denseTermLabels, deparse(offsetTerm))
+    }
+  }
+  # reformulate refuses an empty term list before R 4.3
+  formula <- if (length(denseTermLabels) > 0L) {
+    stats::reformulate(
+      denseTermLabels,
+      response = formula[[2L]],
+      intercept = attr(expandedTerms, "intercept"),
+      env = environment(formula)
+    )
+  } else {
+    # what current R builds for an empty list: y ~ 1, or y ~ -1
+    stats::reformulate(
+      if (isTRUE(attr(expandedTerms, "intercept") == 1L)) "1" else "-1",
+      response = formula[[2L]],
+      env = environment(formula)
+    )
+  }
+
+  list(
+    formula = formula,
+    data = denseData,
+    columns = sparseColumns[unique(usedSparseNames)]
+  )
+}
+
+## The rows at which a lifted column holds a missing value, as a numeric
+## column of NA and 0 for the model frame of 'n' rows, which its na.action and
+## 'subset' treat as any other predictor; an empty list where there is none.
+sparseMissingColumn <- function(columns, n) {
+  rows <- unique(unlist(
+    lapply(columns, sparseColumnMissingRows),
+    use.names = FALSE
+  ))
+  if (length(rows) == 0L) {
+    return(list())
+  }
+  list(dbartsSparseMissing = replace(numeric(n), rows, NA_real_))
 }
 
 ## The 1-based rows a pulled-out sparse column holds a missing value at, read

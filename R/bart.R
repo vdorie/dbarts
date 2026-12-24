@@ -2342,13 +2342,6 @@ extractMultinomialFormulaData <- function(
     )
   }
 
-  # a sparseVector/dgCMatrix/sparseFactor predictor dies inside model.frame
-  # with a bare S4 type error; refuse it explicitly first, as the standard
-  # formula path does
-  if (is.list(data) || is.environment(data)) {
-    refuseSparseFormulaColumns(formula, data)
-  }
-
   modelFrameCall <- matchedCall
   modelFrameCall <- modelFrameCall[c(
     1L,
@@ -2361,6 +2354,21 @@ extractMultinomialFormulaData <- function(
   modelFrameCall$drop.unused.levels <- FALSE
   modelFrameCall$na.action <- stats::na.pass
   modelFrameCall[[1L]] <- quote(stats::model.frame)
+
+  # a data frame's sparse columns pass model.frame by, as on every formula
+  # fit; the rows they hold a missing value at stand in for them there
+  sparseColumns <- list()
+  lifted <- liftSparseFormulaColumns(formula, data)
+  if (!is.null(lifted)) {
+    formula <- lifted$formula
+    data <- lifted$data
+    sparseColumns <- lifted$columns
+    modelFrameCall$formula <- formula
+    modelFrameCall <- handOn(
+      modelFrameCall,
+      c(list(data = data), sparseMissingColumn(sparseColumns, nrow(data)))
+    )
+  }
 
   rowCount <- new.env(parent = emptyenv())
   if (!is.null(modelFrameCall[["subset"]])) {
@@ -2405,7 +2413,10 @@ extractMultinomialFormulaData <- function(
 
   modelTerms <- terms(modelFrame)
   # an intercept or an offset() term is no predictor
-  if (length(attr(modelTerms, "term.labels")) == 0L) {
+  if (
+    length(attr(modelTerms, "term.labels")) == 0L &&
+      length(sparseColumns) == 0L
+  ) {
     stop("predictors must be specified for regression tree analysis")
   }
   # an offset() term is a flat offset, refused as the 'offset' argument is
@@ -2417,6 +2428,13 @@ extractMultinomialFormulaData <- function(
   # the predictor terms, with their predvars, ride to the coded design so
   # predict rebuilds a data-dependent basis from the training values
   x <- formulaPredictorFrame(modelFrame, modelTerms)
+  for (name in names(sparseColumns)) {
+    x[[name]] <- if (is.null(rows)) {
+      sparseColumns[[name]]
+    } else {
+      subsetSparseColumn(sparseColumns[[name]], rows)
+    }
+  }
   attr(x, "dbartsTerms") <- predictorTerms(
     modelTerms,
     formulaDataNames(data),
