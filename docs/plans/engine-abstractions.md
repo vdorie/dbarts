@@ -977,6 +977,23 @@ Sampler(...several forests...) : data_(build(denseCreation-   std::unique_ptr<Sa
 createSamplerOverStore: if (monotone) ... else double only      [&]<class L, class Held>() { return make<L, Held>(...); }); }
 ```
 
+- **As built** (the builder's calls are dec-A680).
+  - [`buildStore`](../../src/bartcore/sampler.hpp) builds every store and
+    [`initializeChains`](../../src/bartcore/sampler.hpp) ends every constructor: it makes the chains, installs the mask
+    and sets up kept trees. [`compositionIsRefused`](../../src/bartcore/factory.hpp) is the one list of refusals and
+    [`withLeaf`](../../src/bartcore/factory.hpp) the one choice of leaf. Leaf covariates and single precision with
+    several forests or multinomial, which the engine dropped without a word, are refused there; the bridge and R
+    refused them already.
+  - The mask is installed by the engine at a sampler's creation alone. A sampler made again from its data (a state, a
+    copy, a reload) still has it installed after: building it under the mask would put it on another scale before its
+    own is restored, and the move between the two would round where main does not. A mask with a value other than 0 and
+    1 makes no sampler.
+  - Two refusals the plan does not name went too: a factor of more than 100 levels under `factors = "indicators"`,
+    held sparse without the caller asking, stopped a fit of several forests or multinomial; and a multinomial formula
+    refused a data frame's sparse columns
+    ([`liftSparseFormulaColumns`](../../R/mixedMatrix.R) serves it and `dbartsData`).
+  - What still refuses: test rows with several forests (S5), `$setData` over sparse predictors, a hurdle fit, a list or
+    an environment holding a sparse column under a formula, and a monotone constraint over a store.
 - **Tier:** engine. **Draws:** none. **RNG class:** neutral.
 - **Gates:** the neutral battery; tests/cpp's factory call sites (about 60, in test_model, test_state, test_monotone,
   test_moves, test_capi); sparse predictors with several forests and with multinomial through state, setters and
