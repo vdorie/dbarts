@@ -560,8 +560,8 @@ std::uint64_t totalCloseCalls(const bartcore::SamplerBase& sampler) noexcept;
 /// borrows, resizing only where the buffer is not already that wide: a creation
 /// sizes every buffer a later set can fill, so an ordinary set allocates
 /// nothing, which is the no-allocation-after-creation guarantee the flat C
-/// header states. The resize is what the two R conduits that MOVE a count
-/// (bartcore_setData, bartcore_setTestPredictorAndOffset) go through.
+/// header states. An R conduit that MOVES a count sizes the buffers to it,
+/// whether or not it brings values for them.
 /// A null \p values installs nothing and returns null, which is the removal
 /// the offset conduits admit.
 const double* adoptVector(std::vector<double>& owned, const double* values,
