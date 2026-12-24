@@ -1052,6 +1052,10 @@ struct ForestCombiner {
   virtual bool setForestBasis(std::size_t, const double*, std::size_t) {
     return false;
   }
+  /// Makes the room for a basis of \p numColumns columns on forest \p f, after
+  /// which setForestBasis allocates nothing; changes nothing else.
+  virtual void reserveForestBasis(std::size_t /*f*/,
+                                  std::size_t /*numColumns*/) {}
 
   /// Replaces forest f's coefficient prior whole, as a creation resolving it
   /// gives it; false, writing nothing, off a coupling that carries no
@@ -1093,6 +1097,9 @@ struct ForestCombiner {
   /// the forests are combined: this one enters BEFORE the combination, which is
   /// the only place a per-category shift means anything under a softmax.
   virtual void setCategoryOffset(const double*) {}
+  /// Makes the room setCategoryOffset needs, after which it allocates nothing;
+  /// changes nothing else.
+  virtual void reserveCategoryOffset() {}
 
   /// The test-side twin: swaps the borrowed nTest x K offset the combined TEST
   /// location reads, clearing it at a null pointer; inert unless a subclass
@@ -1229,6 +1236,10 @@ struct ForestCombiner {
   /// every row is active. The values are COPIED.
   virtual void setActiveRows(const double*) {}
 
+  /// ResponseModel::reserveRowsOut's part for a coupling that composes the
+  /// mask and the weights itself; inert otherwise.
+  virtual void reserveRowsOut() {}
+
   /// Installs the case weights, borrowed, or clears them at a null pointer, on
   /// a coupling that owns its own per-observation precisions; inert unless a
   /// subclass carries them, an additive coupling reading the weights the
@@ -1337,7 +1348,10 @@ struct AmplitudeForestCombiner : ForestCombiner<L, ResidT> {
     // contrasts on rather than by the pair; the pair is that indicator's
     // two-level factor basis, whose amplitudes are exactly (b0, b1)
     if (synthesized && numForests_ > 1) synthesizeIndicatorBasis(1, spec.z);
-    rebuildAmplitudeLayout();
+    // the seeded layout is two forests', and the rest start with no block
+    glue_.amplitudeOffset.resize(numForests_ + 1, glue_.amplitudeOffset.back());
+    for (std::size_t f = 0; f < numForests_; ++f)
+      setAmplitudeWidth(f, glue_.basis[f].numColumns);
     // where two or more forests have no basis, a drawn one starts at 1 rather
     // than at its position's seed, so none starts out of the model
     std::size_t numPlain = 0;
@@ -1361,14 +1375,28 @@ struct AmplitudeForestCombiner : ForestCombiner<L, ResidT> {
   ///
   /// Ordering is LAST INSTALL WINS, per forest, and both orderings of a widen
   /// and a swap collapse to that one rule because there is only one operation:
-  /// rebuildAmplitudeLayout derives the offsets as a pure prefix sum of the
-  /// width vector and carries every block by position, so a widen-then-swap
-  /// leaves the widening standing and a swap-then-widen carries the swapped
-  /// values to their new offsets. Amplitudes PRESERVE and remap; a
-  /// width-preserving install is the bitwise identity on every one of them.
+  /// setAmplitudeWidth resizes the one block and carries every other by
+  /// position, so a widen-then-swap leaves the widening standing and a
+  /// swap-then-widen carries the swapped values to their new offsets.
+  /// Amplitudes PRESERVE and remap; a width-preserving install is the bitwise
+  /// identity on every one of them.
   bool setForestBasis(std::size_t f, const double* values,
                       std::size_t numColumns) override {
-    return installForestBasis(f, values, numColumns);
+    std::size_t n = data_.numObservations;
+    if (f >= glue_.basis.size() || numColumns == 0 || values == nullptr)
+      return false;
+    for (std::size_t i = 0; i < n * numColumns; ++i)
+      if (!std::isfinite(values[i])) return false;
+    reserveForestBasis(f, numColumns);
+    glue_.basis[f].numColumns = numColumns;
+    glue_.basis[f].values.assign(values, values + n * numColumns);
+    setAmplitudeWidth(f, numColumns);
+    return true;
+  }
+  void reserveForestBasis(std::size_t f, std::size_t numColumns) override {
+    if (f >= glue_.basis.size()) return;
+    glue_.basis[f].values.reserve(data_.numObservations * numColumns);
+    glue_.amplitudes.reserve(glue_.amplitudes.size() + numColumns);
   }
 
   /// Forest f's coefficient prior replaced whole by \p prior, one write
@@ -1393,19 +1421,6 @@ struct AmplitudeForestCombiner : ForestCombiner<L, ResidT> {
     } else if (prior.mixtureScale > 0.0) {
       current.variance = wasMixing ? variance : normalVariance;
     }
-    return true;
-  }
-
-  bool installForestBasis(std::size_t f, const double* values,
-                          std::size_t numColumns) {
-    std::size_t n = data_.numObservations;
-    if (f >= glue_.basis.size() || numColumns == 0 || values == nullptr)
-      return false;
-    for (std::size_t i = 0; i < n * numColumns; ++i)
-      if (!std::isfinite(values[i])) return false;
-    glue_.basis[f].numColumns = numColumns;
-    glue_.basis[f].values.assign(values, values + n * numColumns);
-    rebuildAmplitudeLayout();
     return true;
   }
 
@@ -1866,33 +1881,22 @@ private:
       "two-level block or one numeric column");
   }
 
-  /// Re-derives the amplitude layout from the basis widths and carries the
-  /// values across it. The offsets are the widths' prefix sums, so nothing can
-  /// drift; a layout that did not move leaves the amplitudes untouched (bcf's
-  /// mid-life z swap, which must not disturb a live glue draw), and one that
-  /// did keeps every block's surviving coordinates at their new offsets and
-  /// enters the rest at the neutral amplitude 1.0. The per-forest priors are
-  /// resized alongside, so forest f always has both.
-  void rebuildAmplitudeLayout() {
-    std::size_t numForests = glue_.basis.size();
-    glue_.prior.resize(numForests);
-
-    std::vector<std::size_t> offset(numForests + 1);
-    offset[0] = 0;
-    for (std::size_t f = 0; f < numForests; ++f)
-      offset[f + 1] = offset[f] + glue_.basis[f].numColumns;
-    if (offset == glue_.amplitudeOffset) return;
-
-    std::vector<double> amplitudes(offset.back(), 1.0);
-    std::size_t shared = std::min(numForests, glue_.amplitudeOffset.size() - 1);
-    for (std::size_t f = 0; f < shared; ++f) {
-      std::size_t width =
-        std::min(offset[f + 1] - offset[f], glue_.numAmplitudes(f));
-      for (std::size_t j = 0; j < width; ++j)
-        amplitudes[offset[f] + j] = glue_.amplitudesOf(f)[j];
-    }
-    glue_.amplitudeOffset.swap(offset);
-    glue_.amplitudes.swap(amplitudes);
+  /// Gives forest f's amplitude block \p width coordinates: those it keeps
+  /// hold their values, one it gains enters at the neutral amplitude 1.0, and
+  /// every later block moves whole. A width it already has leaves every
+  /// amplitude untouched (bcf's mid-life z swap, which must not disturb a live
+  /// glue draw).
+  void setAmplitudeWidth(std::size_t f, std::size_t width) {
+    std::size_t held = glue_.numAmplitudes(f);
+    auto end = glue_.amplitudes.begin() +
+               static_cast<std::ptrdiff_t>(glue_.amplitudeOffset[f + 1]);
+    if (width > held)
+      glue_.amplitudes.insert(end, width - held, 1.0);
+    else
+      glue_.amplitudes.erase(end - static_cast<std::ptrdiff_t>(held - width),
+                             end);
+    for (std::size_t g = f + 1; g < glue_.amplitudeOffset.size(); ++g)
+      glue_.amplitudeOffset[g] = glue_.amplitudeOffset[g] + width - held;
   }
 
   const ColumnStore& data_;
@@ -2059,12 +2063,15 @@ struct MultinomialForestCombiner : ForestCombiner<L, ResidT> {
   /// sweep entry and at every reporting point - so a mid-life install or clear
   /// takes effect on the next read with no refresh hook.
   void setCategoryOffset(const double* offset) override {
-    offset_ = offset;
     // grows once and is kept: a caller clearing and reinstalling an offset
     // should not pay for the allocation twice, and an unused slab costs nK
     // doubles on a sampler that had one
-    if (offset_ != nullptr)
+    if (offset != nullptr)
       raw_.resize(data_.numObservations * numCategories_);
+    offset_ = offset;
+  }
+  void reserveCategoryOffset() override {
+    raw_.reserve(data_.numObservations * numCategories_);
   }
 
   /// Installs a replacement nTest x K test offset, borrowed and sized to the
@@ -2111,6 +2118,10 @@ struct MultinomialForestCombiner : ForestCombiner<L, ResidT> {
   void setActiveRows(const double* active) override {
     copyOrClear(activeRows_, active, data_.numObservations);
     composeEffectiveRows();
+  }
+  void reserveRowsOut() override {
+    activeRows_.reserve(data_.numObservations);
+    effectiveRows_.reserve(data_.numObservations);
   }
 
   /// Installs the whole counts, borrowed and sized to the current n, or

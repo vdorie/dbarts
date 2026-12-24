@@ -101,6 +101,21 @@ tree's accepted death left the merged leaf's rows on two factors, of which a sta
 first row's. `sweepVarianceForest` now reserves too (`reserveTreeForMove`) and compacts a tree's mask pool
 after its leaf draws, and the harness sweeps a variance forest from several seeds.
 
+Mended after it, from that mend's review and a sweep of every entry that writes state: the updates that
+promise the sampler whole were not. A throw in a per-row update, a joint one or an unforced setPredictor
+could leave the store's cells moved under trees that were not, the rows of a first missing value on no
+side, and the scan order's draws spent. Each now makes every allocation before its first write, so a
+throw leaves the sampler, its generators included, bit for bit as it was, where a settle in the catch
+could not have given the draws back and would have reset variance trees and monotone leaves. The same
+rule was then applied where the sweep showed the same fault: the state restore's kept draws, built aside
+and swapped in after the last chain; the setters that write each chain in turn (weights, mask, counts,
+trials, bases, forest weights, category offsets, a count response), which could leave chains apart, or a
+mask over a buffer never sized; a sparse column stored by rank, its storage built before the column
+changes hands; the flattening of a kept draw, which clears no receiver before all have room; and the test
+rows' codes, which a forced setPredictor that failed left on the grid it had replaced. The settle itself
+no longer allocates where an install had given a leaf table's block up (`setLeafTable`), which ended the
+process.
+
 The harness found two older defects of the same kind, fixed here: the gp kernel cache set an entry's
 members (its key) before building its kernel, so a failure left an entry a later leaf matched with no
 kernel (a segfault); `MonotoneLeafGeometry::build` left its axis map stale on a throw, which the next
@@ -161,24 +176,32 @@ chains, the forced refresh and the data replacement. All 114 arms pass under
 | leaf draws, in a sweep and `sampleNodeParametersFromPrior` | the settle, the tree in flight kept | the prior leaf draw arms |
 | prior tree draws, `sampleTreesFromPrior` and the variance forest's | the tree in flight and every tree after it, in its forest, later forests and the variance forest, back to a single leaf (`markRebuildAt`, `restUnreached_`) | the prior tree draw arms, the variance prior draw |
 | the grow from the root | the same | the grow arms (constant, monotone, variance) |
-| a state install, forced or not (setState; `installLiveForestTrees`, `installVarianceTrees`), the forced one repairing a tree (`rebuildLiveForest`, `rebuildVarianceForest`) | the same | the state install arms; the repairing install arms, each leaf and variance |
+| a state install, forced or not (setState; `installLiveForestTrees`, `installVarianceTrees`), the forced one repairing a tree (`rebuildLiveForest`, `rebuildVarianceForest`) | the same; the kept draws the ones held before, whole (`prepareSavedTrees`, `installSavedTrees`) | the state install arms; the repairing install arms, each leaf and variance; the state restore arm, the call made again |
 | a warm start (`installForests`) | the chains it touched restored from the states taken before it | the warm start arms |
 | an install across grids (setState or a warm start from another grid, `installAcrossGrids`) | the store's grid put back; once the install has begun, every chain's trees back to a single leaf; the refresh after it as the next row | the across-grid install and warm start arms, one and two chains |
 | the forced tree refresh (`forceRefreshTrees`, behind setCutPoints, an install across grids and a forced setPredictor) | the trees re-routed before the throw kept, the one in flight and every later one reset (marks per tree); every later chain reset (`refreshEveryChain`); a throw while setCutPoints installs the grid resets every chain, each column's grid going in whole (`setCutPointsForColumn`) | the forced refresh arms, each leaf, variance, two chains |
-| a forced setPredictor or updatePredictor | before the refresh, every chain reset, a grid derived again going in whole per column (`deriveNumericCuts`); in the refresh, as the forced refresh | the forced setPredictor arms, on the grids held, on new ones and on longer ones |
-| an unforced setPredictor or updatePredictor (`runPredictorTransaction`) | the store's snapshot taken whole before anything moves (`WholeMatrixUpdate`, `SubsetUpdate::applied`); a throw before the fits are rebuilt puts the store back and re-routes the trees; one while they are rebuilt settles every tree in place (`settleEveryTreeInPlace`) | the setPredictor arms, on the grids held and on new ones |
-| the per-row predictor update (its session's finalize) | the cells committed, every tree re-routed over them and settled in place | the per-row update arms |
+| a forced setPredictor or updatePredictor | before the refresh, every chain reset, a grid derived again going in whole per column (`deriveNumericCuts`); in the refresh, as the forced refresh; the test rows on the grids held either way (`requantizeTestColumns`) | the forced setPredictor arms, on the grids held, on new ones and on longer ones, with test rows; the sparse column arm, the call made again |
+| an unforced setPredictor or updatePredictor (`runPredictorTransaction`) | the leaf values recovered (`prepareRevalidation`) and the store's snapshot taken before anything moves; a throw up to the last tree judged takes the refusal's own way back, which allocates nothing, first-sight draw and generators included; nothing after that throws | the setPredictor arms, on the grids held and on new ones; the missing-value arms, taken and refused, each bit for bit the sampler never given the call |
+| the per-row predictor update, one sampler's or several's jointly | nothing to settle: the session's constructor makes every allocation, before the scan order is drawn (`PredictorUpdateSession`) | the per-row update arms; the missing-value arms, one sampler and two |
 | a data replacement (setData; `applyNewData`) | the store's replacement all or nothing (`ColumnStore::setData`); a throw after it drops the test rows and resets every chain not yet given the rows; within a chain, as the forced refresh, the leaf covariates gathered again from the store's values, the variance forest after | the data replacement arms, with and without test rows, each leaf, variance, two chains |
 | a test data replacement (`setTestData`) | the test rows dropped, the store's test count back to 0, so no chain's test fits fall short of it; the training trees are not touched | the test data replacement arms, each leaf and variance |
 | a standardization rederive (`rederiveStandardization`, behind setPredictor and `rederiveAfterInstall`) | the covariates gathered again under the constants the leaf holds, every tree's fits rewritten from its blocks, the totals re-summed | the rederive arms, linear and gp, over moved values |
 
-Not settled, each listed in TODO: a data replacement with another row count, where the store, each
-chain's per-row storage, its response and its leaf covariates are sized in turn, so a throw between them
-leaves them sized for different counts and the sampler must not be used again; and a standardization
-rederive's saved draws, or a linear leaf's in a data replacement, where one the rewrite had not reached
-keeps its old basis. Each is reached from R only through an allocation failure, which R reports as an
-error from the call. A failed test data replacement, or a data replacement with test rows, leaves the
-sampler with none: its next run records no test fits until test rows are set again.
+The setters write no tree. Each that every chain takes in turn makes every chain's room first
+(`reserveRowsOut`, `reserveForestBasis`, `reserveCategoryOffset`, `reserveResponse`), so a throw leaves none
+of them written: the setter arms, each family over two chains.
+
+Not settled, the first and the third listed in TODO: a data replacement with another row count, where
+the store, each chain's per-row storage, its response and its leaf covariates are sized in turn, so a
+throw between them leaves them sized for different counts and the sampler must not be used again; an AFT
+model's new censoring, or an offset that takes the scale again, which the chains take one after another,
+so that a throw between two leaves them apart until the call is made again; a standardization rederive's
+saved draws, or a linear leaf's in a data replacement, where one the rewrite had not reached keeps its old
+basis; and a forced setPredictor or a data replacement that first gives a column a missing value, where
+the kept draws' rules on it that had not yet drawn the side a missing value takes send it left. Each is
+reached from R only through an allocation failure, which R reports as an error from the call. A failed
+test data replacement, or a data replacement with test rows, leaves the sampler with none: its next run
+records no test fits until test rows are set again.
 
 The reviewer's empty leaf, left by a failure in the constant sweep arm on the second round's code, is
 reachable from R: an allocation failure inside a change, swap or perturb proposal, between its refresh
@@ -410,10 +433,10 @@ Run on arm64 macOS against the branch's own libraries (shipped and reference bui
     gets its trees reset (`Chain::resetEveryTree`) rather than re-routed: its rules still name the old
     grid's positions, and moving them allocates. Alternative: re-route without the move, which can
     leave a split past the new grid's last point.
-19. In the unforced predictor transaction, a throw while the fits are rebuilt settles every tree in
-    place, its structure and leaf values kept and its map and fits rewritten, every variance tree
-    reset, rather than rolling the store back: by then the recovered parameters are partly written.
-    Alternative: keep a copy of every leaf table and factor to roll back to.
+19. In the unforced predictor transaction the fits are rebuilt with nothing left to allocate, so no
+    throw comes after the last tree is judged, rather than a settle of what a throw there leaves.
+    Alternative: that settle, which had to reset every variance tree and could not give a generator's
+    draws back.
 20. The store's data replacement is all or nothing: its grids are derived over copies of the ones held
     and its codes written only after, at the cost of the grids' copy, never the codes'; a column's grid
     derived again or installed goes in whole the same way. Alternative: settle a half-replaced store, a

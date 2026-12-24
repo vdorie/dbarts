@@ -321,7 +321,8 @@ struct TestPeer {
   /// monotone leaf.
   template <IntegrableLeafModel L, typename R>
   static bool monotoneLeavesInOrder(const Chain<L, R>& chain) {
-    return chain.monotoneLeavesInOrder();
+    MonotoneNeighborScratch scratch;
+    return chain.monotoneLeavesInOrder(scratch);
   }
   /// Settles the chain with forest f's tree t in flight, as an exception out
   /// of a move on that tree leaves it.
