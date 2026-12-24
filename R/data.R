@@ -2888,8 +2888,7 @@ isAutoCountMatrix <- function(y) {
   if (!is.matrix(y) || !is.numeric(y) || inherits(y, "Surv") || ncol(y) < 3L) {
     return(FALSE)
   }
-  observed <- y[rowSums(is.na(y)) == 0L, , drop = FALSE]
-  all(observed >= 0) && all(observed == round(observed))
+  !any(notCounts(y))
 }
 
 # Restates a matrix-response refusal from dbartsData() for the entry the
@@ -3674,8 +3673,6 @@ dataLabelsAsCounts <- function(data, categories, where) {
 # name. allowMissing is FALSE for every
 # other caller ($setResponse mutates a live sampler's response outright, with
 # no na.action of its own to defer to), where any NA is refused here by name.
-# The whole-number check runs on the ORIGINAL doubles, before asCountMatrix's
-# integer coercion would silently floor a fraction into passing.
 validateMultinomialCounts <- function(
   counts,
   initialNumObservations,
@@ -3697,20 +3694,12 @@ validateMultinomialCounts <- function(
   if (ncol(counts) < 2L) {
     stop("'counts' must have at least two categories")
   }
-  # the rows 'subset' leaves out are not read
+  counts <- validateCounts(counts, "'counts'", rows = subset)
   kept <- counts[subset, , drop = FALSE]
-  missingRow <- rowSums(is.na(kept)) > 0L
-  if (!allowMissing && any(missingRow)) {
+  if (!allowMissing && anyNA(kept)) {
     stop("'counts' cannot be NA")
   }
-  observed <- kept[!missingRow, , drop = FALSE]
-  if (any(observed < 0)) {
-    stop("'counts' must all be non-negative")
-  }
-  if (any(observed != round(observed))) {
-    stop("'counts' must all be whole numbers")
-  }
-  asCountMatrix(counts)[subset, , drop = FALSE]
+  kept
 }
 
 # Evaluates expr, a re-creation of a sampler that already exists, with the

@@ -1960,14 +1960,7 @@ bart <- function(
       # a row with any missing cell is a missing response, routed through
       # na.action downstream (as an ordinary response is) rather than
       # refused here; only the complete rows are checked for content
-      kept <- if (is.null(responseRows)) y else y[responseRows, , drop = FALSE]
-      observed <- kept[rowSums(is.na(kept)) == 0L, , drop = FALSE]
-      if (any(observed < 0)) {
-        stop("family = \"multinomial\" count response must be non-negative")
-      }
-      if (any(observed != round(observed))) {
-        stop("family = \"multinomial\" count response must be whole numbers")
-      }
+      validateCounts(y, multinomialCountsWhat, rows = responseRows)
 
       levels <- colnames(y)
       if (is.null(levels)) {

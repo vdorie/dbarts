@@ -102,31 +102,44 @@ refuseNonNumericBinomialColumns <- function(
 binomialCountsWhat <- "a binomial response's successes and failures"
 multinomialCountsWhat <- "a multinomial response's counts"
 
+## The rows of a matrix with no missing cell where 'bad', a logical matrix of
+## its shape, holds of some cell.
+completeRows <- function(counts, bad) {
+  rowSums(is.na(counts)) == 0L & rowSums(bad) > 0L
+}
+
+## The complete rows that hold a negative or a fractional value.
+notCounts <- function(counts) {
+  completeRows(counts, counts < 0 | counts != round(counts))
+}
+
 ## A count response checked: a matrix of non-negative whole numbers, a row with
 ## a missing cell left to the caller's na.action. 'what' names the counts and
-## 'prefix' leads the message where a door names itself. Returns the counts as
-## integers.
-validateCounts <- function(counts, what, prefix = "") {
+## 'prefix' leads the message where a door names itself. With 'rows', the
+## positions a 'subset' keeps, what the others hold is not read and comes back
+## missing. Returns the counts as integers.
+validateCounts <- function(counts, what, prefix = "", rows = NULL) {
   if (is.data.frame(counts)) {
     counts <- as.matrix(counts)
   }
   if (!is.numeric(counts) && !is.logical(counts)) {
     stop(prefix, what, " must be numeric", call. = FALSE)
   }
+  if (!is.null(rows)) {
+    counts[!seq_len(nrow(counts)) %in% rows, ] <- NA
+  }
   # a count past the integer range, an infinite one included, is past the
   # trials cap, and is refused here rather than read as NA by the integer
   # coercion below
-  bad <- which(
-    rowSums(is.na(counts)) == 0L &
-      (rowSums(counts < 0) > 0L |
-        rowSums(counts != round(counts)) > 0L |
-        rowSums(counts > .Machine$integer.max) > 0L)
-  )
+  tooLarge <- completeRows(counts, counts > .Machine$integer.max)
+  bad <- which(notCounts(counts) | tooLarge)
   if (length(bad) > 0L) {
     stop(
       prefix,
       what,
-      " must be non-negative whole numbers; row(s) ",
+      " must be non-negative whole numbers",
+      if (any(tooLarge)) paste(" of at most", .Machine$integer.max),
+      "; row(s) ",
       paste(utils::head(bad, 5L), collapse = ", "),
       if (length(bad) > 5L) ", ...",
       call. = FALSE

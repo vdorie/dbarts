@@ -545,8 +545,8 @@ expect_identical(
     "whole numbers; row(s) 1"
   )
 )
-# an infinite count, or one past the integer range, is refused in the same
-# words, not read as missing
+# an infinite count, or one past the integer range, is refused, not read as
+# missing
 for (bad in c(Inf, 3e9)) {
   outOfRange <- bnm
   outOfRange$k[4L] <- bad
@@ -554,7 +554,7 @@ for (bad in c(Inf, 3e9)) {
     refusal(fitBinomial(cbind(k, f) ~ x1, outOfRange, family = binomial)),
     paste0(
       "a binomial response's successes and failures must be non-negative ",
-      "whole numbers; row(s) 4"
+      "whole numbers of at most 2147483647; row(s) 4"
     ),
     info = format(bad)
   )
@@ -566,7 +566,7 @@ for (bad in c(Inf, 3e9)) {
     )),
     paste0(
       "a binomial response's successes and failures must be non-negative ",
-      "whole numbers; row(s) 4"
+      "whole numbers of at most 2147483647; row(s) 4"
     ),
     info = format(bad)
   )

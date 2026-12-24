@@ -15,7 +15,9 @@ setMethod("initialize", "dbartsControl", function(.Object, ...) {
 # is treated as right-censored. A missing time or status is a missing
 # response, left NA for the caller's na.action, as survreg and coxph take it. Shared by the aft ingestion (which logs the
 # time) and the discrete-time hazard expander (which keeps the raw time).
-parseSurvivalResponse <- function(value) {
+# 'rows', the positions a 'subset' keeps, leaves what the others hold unread
+# and gives them as missing.
+parseSurvivalResponse <- function(value, rows = NULL) {
   if (inherits(value, "Surv")) {
     type <- attr(value, "type")
     if (identical(type, "mright")) {
@@ -48,6 +50,10 @@ parseSurvivalResponse <- function(value) {
   } else {
     return(NULL)
   }
+  if (!is.null(rows)) {
+    dropped <- !seq_along(time) %in% rows
+    time[dropped] <- status[dropped] <- NA_real_
+  }
   observed <- !is.na(time)
   if (any(!is.finite(time[observed])) || any(time[observed] <= 0.0)) {
     stop("survival times must be finite and positive")
@@ -61,15 +67,15 @@ parseSurvivalResponse <- function(value) {
 # Accelerated failure time ingestion: the log event/censoring time as the
 # working response and the 0/1 status vector, or NULL. Wraps
 # parseSurvivalResponse with the log() transform the AFT engine expects.
-extractSurvivalResponse <- function(value) {
-  survival <- parseSurvivalResponse(value)
+extractSurvivalResponse <- function(value, rows = NULL) {
+  survival <- parseSurvivalResponse(value, rows)
   if (is.null(survival)) {
     return(NULL)
   }
   # a row missing either part is a missing response
   log.time <- log(survival$time)
   log.time[is.na(survival$status)] <- NA_real_
-  list(log.time = log.time, status = survival$status)
+  c(survival, list(log.time = log.time))
 }
 
 # Discrete-time hazard ingestion: the RAW time and status, the AFT sibling
@@ -1408,6 +1414,13 @@ dbarts <- function(
     data <- readResponseFrame(data)
   }
   responseIsSurv <- directResponse && inherits(data, "Surv")
+  # a survival response's and a binomial's rows are read where 'subset' keeps
+  # them
+  kept <- NULL
+  if (directResponse && length(dim(data)) == 2L && !missing(subset)) {
+    refuseOutOfRangeSubset(subset, NROW(data))
+    kept <- keptRows(subset, NROW(data))
+  }
   # a caller-built dbartsData object (dbartsData(Surv(...) ~ ., data), called
   # directly rather than through dbarts()) can ALREADY carry the same
   # record the formula route stashes below - dbartsData() returns such
@@ -1459,7 +1472,7 @@ dbarts <- function(
   # periods after the data object is built
   basisExpansion <- NULL
   if (family %in% hazardTokens && directResponse) {
-    survival <- extractSurvivalTimes(data)
+    survival <- extractSurvivalTimes(data, kept)
     if (is.null(survival)) {
       stop(survivalNeededMessage(family))
     }
@@ -1474,7 +1487,6 @@ dbarts <- function(
     # expanded to N' person-period rows (dec-B97), so 'subset' is applied
     # HERE, before expansion, rather than forwarded to dbartsData()
     if (!missing(subset)) {
-      refuseOutOfRangeSubset(subset, NROW(formula))
       xForExpansion <- xForExpansion[subset, , drop = FALSE]
       timeForExpansion <- timeForExpansion[subset]
       statusForExpansion <- statusForExpansion[subset]
@@ -1632,7 +1644,7 @@ dbarts <- function(
     )
   }
   if (directResponse && (family == "aft" || responseIsSurv)) {
-    survival <- extractSurvivalResponse(data)
+    survival <- extractSurvivalResponse(data, kept)
     if (is.null(survival)) {
       stop(
         "family \"aft\" needs a survival::Surv or two-column ",
@@ -1642,7 +1654,7 @@ dbarts <- function(
     family <- "aft"
     matchedCall$data <- survival$log.time
     survivalStatus <- survival$status
-    matrixSurvivalTime <- parseSurvivalResponse(data)$time
+    matrixSurvivalTime <- survival$time
     # aft's row count is unchanged, unlike hazard's, so the data object
     # subsets x and the log times itself and only the status vector is cut
     # here: by the value of 'subset' that the data object is handed below,
@@ -1665,20 +1677,16 @@ dbarts <- function(
   multinomialCounts <- NULL
   # family = "auto" reads a count matrix (3+ columns of non-negative whole
   # numbers) as multinomial; announced with the other resolutions, below
-  autoCountRows <- NULL
-  if (family == "auto" && directResponse && is.matrix(data)) {
-    autoCountRows <- keptRows(if (!missing(subset)) subset, nrow(data))
-  }
   if (
     family == "auto" &&
       directResponse &&
-      isAutoCountMatrix(
-        if (is.null(autoCountRows)) {
-          data
-        } else {
-          data[autoCountRows, , drop = FALSE]
-        }
-      )
+      !is.null(detectAutoCounts(
+        formula,
+        data,
+        FALSE,
+        evalEnv,
+        if (is.matrix(data) && !missing(subset)) subset
+      ))
   ) {
     family <- "multinomial"
   }
@@ -1714,7 +1722,7 @@ dbarts <- function(
       if (ncol(data) != 2L) {
         stop(binomialCountColumnsMessage(ncol(data), "the response is"))
       }
-      binomialCounts <- validateCounts(data, binomialCountsWhat)
+      binomialCounts <- validateCounts(data, binomialCountsWhat, rows = kept)
       matchedCall$data <- NULL
     } else if (identical(family, "probit") && ncol(data) == 2L) {
       stop(probitBinomialMessage)

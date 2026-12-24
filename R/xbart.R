@@ -262,7 +262,14 @@ xbart <- function(
     ) {
       # another matrix reaches the data object, whose refusal is restated
       # in xbart's words
-      handed$counts <- validateCounts(data, binomialCountsWhat)
+      handed$counts <- validateCounts(
+        data,
+        binomialCountsWhat,
+        rows = keptRows(if (!missing(subset)) subset, nrow(data))
+      )
+      if (!missing(subset)) {
+        handed["subset"] <- list(subset)
+      }
       dataCall$data <- NULL
     }
   } else if (

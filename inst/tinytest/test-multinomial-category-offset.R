@@ -429,9 +429,11 @@ counts.huge <- matrix(as.double(counts), n, K)
 counts.huge[1L, 1L] <- 2^31
 expect_error(
   sampler.mn$setResponse(counts.huge),
-  "representable as integers"
+  "whole numbers of at most 2147483647; row(s) 1",
+  fixed = TRUE
 )
 expect_error(
   dbarts(dbartsData(x, counts = counts.huge), family = "multinomial"),
-  "representable as integers"
+  "whole numbers of at most 2147483647; row(s) 1",
+  fixed = TRUE
 )
