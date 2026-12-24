@@ -572,6 +572,20 @@ expect_identical(
   rowsOf(function(object, ...) rbind(na.omit(object), na.omit(object))),
   rep(completeRows, 2L)
 )
+# by the last column, wherever the function finds it
+byHalf <- function(object, ...) {
+  do.call(rbind, split(object, object[[ncol(object)]] > 0.5))
+}
+expect_identical(rowsOf(byHalf, subset = completeRows), {
+  completeRows[order(x2[completeRows] > 0.5)]
+})
+# a filled row that equals another is not taken for it
+few <- data.frame(y = c(1, 1, 2, 3), x1 = c(0, NA, 1, 0), x2 = c(1, 1, 0, 1))
+expect_null(
+  dbarts::dbartsData(y ~ x1 + x2, few, na.action = function(object, ...) {
+    as.data.frame(lapply(object, function(v) replace(v, is.na(v), 0)))
+  })@rows
+)
 expect_identical(
   rowsOf(
     function(object, ...) object[complete.cases(object), ],
@@ -650,8 +664,8 @@ for (to in list(droplevels, as.character)) {
   )
 }
 
-# on the matrix interface a function of one's own can drop rows; one that
-# changes a value is refused, and a formula takes what it returns
+# on the matrix interface it is given the response, each predictor, the weights
+# and the offset, and the fit uses what it returns
 own <- function(x, y, ..., seed = 5L) {
   do.call(dbarts::bart, c(list(x, y, ...), quick, list(seed = seed)))
 }
@@ -667,31 +681,136 @@ xWhole <- cbind(a = ppoints(40L), b = rep_len(c(0.2, 0.9, 0.4), 40L))
 yWhole <- xWhole[, 1L] + rep_len(c(0.1, -0.2, 0.15, 0), 40L)
 xHoled <- replace(xWhole, 3L, NA)
 yHoled <- replace(yWhole, 7L, NA)
-named <- function(what) {
-  paste0("changed values of ", what, "\\. Use a formula")
-}
-expect_error(own(xHoled, yHoled, na.action = halve), named("y and x"))
-expect_error(own(xWhole, yHoled, na.action = halve), named("y"))
-expect_error(own(as.data.frame(xHoled), yWhole, na.action = halve), named("x"))
-expect_error(
-  own(xWhole, yWhole, weights = yHoled^2, na.action = halve),
-  named("the weights or the offset")
+seenBy <- NULL
+invisible(own(
+  data.frame(xHoled, y = 1, row.names = paste0("r", 1:40)),
+  yHoled,
+  weights = yHoled^2,
+  offset = yWhole,
+  subset = 2:30,
+  na.action = function(object, ...) {
+    seenBy <<- object
+    halve(object)
+  }
+))
+expect_identical(
+  names(seenBy),
+  c("y", "a", "b", "y.1", "(weights)", "(offset)")
 )
-expect_error(
-  own(xHoled, yWhole, na.action = function(object, ...) {
-    object$x <- factor(object$x)
+expect_identical(row.names(seenBy), paste0("r", 2:30))
+expect_identical(unname(model.response(seenBy)), yHoled[2:30])
+
+toFactor <- function(object, ...) {
+  object$a <- factor(ifelse(is.na(object$a), "none", object$a > 0.5))
+  object
+}
+toMatrix <- function(object, ...) {
+  object <- halve(object)
+  object$a <- cbind(p = object$a, q = object$a^2)
+  object
+}
+xFilled <- replace(xWhole, 3L, 0.5)
+yFilled <- replace(yWhole, 7L, 0.5)
+frameOf <- function(x) data.frame(x, kind = rep_len(c("u", "v", "w"), 40L))
+for (case in list(
+  list(halve, list(xHoled, yHoled), list(xFilled, yFilled)),
+  list(halve, list(unname(xHoled), yWhole), list(unname(xFilled), yWhole)),
+  list(halve, list(xHoled[, 1L], yWhole), list(xFilled[, 1L], yWhole)),
+  list(halve, list(frameOf(xHoled), yHoled), list(frameOf(xFilled), yFilled)),
+  list(
+    halve,
+    list(xHoled, yWhole, weights = yHoled^2, offset = yHoled),
+    list(
+      xFilled,
+      yWhole,
+      weights = replace(yWhole^2, 7L, 0.5),
+      offset = yFilled
+    )
+  ),
+  # one function for both copies of a row
+  list(
+    halve,
+    list(xHoled, yHoled, subset = c(1:30, 1:9)),
+    list(xFilled, yFilled, subset = c(1:30, 1:9))
+  ),
+  # by name, by class and by shape
+  list(
+    function(object, ...) transform(object, a = ifelse(is.na(a), 0.5, a)),
+    list(xHoled, yWhole),
+    list(xFilled, yWhole)
+  ),
+  list(
+    toFactor,
+    list(xHoled, yWhole),
+    list(toFactor(data.frame(xHoled)), yWhole)
+  ),
+  list(
+    toMatrix,
+    list(xHoled, yWhole),
+    list(toMatrix(data.frame(xHoled)), yWhole)
+  )
+)) {
+  sameDraws(
+    do.call(own, c(case[[2L]], na.action = case[[1L]])),
+    do.call(own, case[[3L]])
+  )
+}
+tuned <- function(x, ...) {
+  dbarts::xbart(
+    x,
+    yWhole,
+    ...,
+    n.trees = 5L,
+    n.samples = 4L,
+    n.burn = c(3L, 1L),
+    n.reps = 1L,
+    n.threads = 1L,
+    seed = 1L
+  )
+}
+expect_identical(tuned(xHoled, na.action = halve), tuned(xFilled))
+sampled <- model.frame(dbarts::dbarts(xHoled, yHoled, na.action = halve)$data)
+expect_equal(unname(model.response(sampled)), yFilled)
+# a row's missing values are counted as they are with a formula
+twoMissing <- replace(xHoled, c(9L, 49L), NA)
+for (x in list(twoMissing, as.data.frame(twoMissing))) {
+  expect_identical(
+    dbarts::dbartsData(x, yWhole, na.action = function(object, ...) {
+      object[rowSums(is.na(object)) < 2L, ]
+    })@rows,
+    seq_len(40L)[-9L]
+  )
+}
+# a sparse predictor is shown by its missing rows, and takes no value
+if (requireNamespace("Matrix", quietly = TRUE)) {
+  sparse <- methods::as(Matrix::Matrix(xHoled, sparse = TRUE), "CsparseMatrix")
+  holding <- data.frame(b = replace(xWhole[, 2L], 5L, NA))
+  holding$s <- methods::as(sparse[, 1L, drop = FALSE], "sparseVector")
+  for (case in list(list(sparse, "x"), list(holding, "s"))) {
+    expect_error(
+      own(case[[1L]], yWhole, na.action = halve),
+      paste0("changed values of '", case[[2L]], "', which is sparse")
+    )
+  }
+  sameDraws(
+    own(sparse, yHoled, na.action = function(object, ...) {
+      object$y <- halve(object["y"])$y
+      object[!is.na(object$x), ]
+    }),
+    own(sparse[-3L, ], yFilled[-3L])
+  )
+}
+# rows that 'subset' repeats or pads have one place in x and y
+for (case in list(
+  list(c(1:30, 1:9), function(object, ...) {
+    object$a[is.na(object$a)] <- c(0.1, 0.2)
     object
   }),
-  named("x")
-)
-expect_error(
-  dbarts::xbart(xHoled, yWhole, na.action = halve, n.threads = 1L),
-  named("x")
-)
-for (family in c("aft", "hazard")) {
+  list(c(1:9, NA), halve)
+)) {
   expect_error(
-    own(xHoled, cbind(1:40, 1), family = family, na.action = halve),
-    named("x")
+    own(xHoled, yWhole, subset = case[[1L]], na.action = case[[2L]]),
+    "'subset' repeats rows or has missing values"
   )
 }
 holed <- list(x = xHoled, y = yHoled)
@@ -707,8 +826,7 @@ sameDraws(
 )
 sameDraws(own(xWhole, yWhole, na.action = halve), own(xWhole, yWhole))
 # the rows are the ones the function kept, with a record or without, under
-# names set again or not; a value missing in the last row, and rows dropped for
-# no missing value, leave the names set again those of other rows
+# names set again or not
 gone <- c(3L, 7L)
 unnamed <- function(object) {
   row.names(object) <- NULL
@@ -726,12 +844,58 @@ for (drops in list(
   complete,
   function(object, ...) unnamed(na.omit(object)),
   function(object, ...) unnamed(complete(object)),
-  function(object, ...) as.data.frame(lapply(complete(object), as.integer)),
+  function(object, ...) as.data.frame(lapply(complete(object), `*`, 1)),
   function(object, ...) complete(object)[38:1, ]
 )) {
   sameDraws(
     own(xHoled, yHoled, na.action = drops),
     own(xWhole[-gone, ], yWhole[-gone])
+  )
+}
+# row names that are numbers may be the data's own or set again as text
+standard <- function(object) {
+  object[] <- lapply(object, function(v) (v - mean(v)) / sd(v))
+  object
+}
+pulledIn <- function(object) {
+  object[] <- lapply(object, function(v) {
+    pmin(pmax(v, sort(v)[3L]), sort(v)[36L])
+  })
+  object
+}
+numberNamed <- data.frame(xHoled, y = yHoled, row.names = c(21:40, 1:20))
+numberFilled <- data.frame(
+  xWhole,
+  y = yWhole,
+  row.names = row.names(numberNamed)
+)[-gone, ]
+for (case in list(
+  list(
+    function(object, ...) {
+      row.names(object) <- as.character(1:40)
+      complete(object)
+    },
+    numberFilled
+  ),
+  list(
+    function(object, ...) as.data.frame(as.matrix(complete(unnamed(object)))),
+    numberFilled
+  ),
+  list(
+    function(object, ...) {
+      object <- complete(object)
+      standard(object[order(object$y), ])
+    },
+    standard(numberFilled)
+  ),
+  list(
+    function(object, ...) pulledIn(complete(object)),
+    pulledIn(numberFilled)
+  )
+)) {
+  sameDraws(
+    own(numberNamed[1:2], numberNamed$y, na.action = case[[1L]]),
+    own(case[[2L]][1:2], case[[2L]]$y)
   )
 }
 # the record is na.omit's
@@ -760,20 +924,25 @@ expect_error(
 )
 expect_error(
   own(xWhole, yHoled, na.action = function(object, ...) {
-    transform(object, a = 1)
+    transform(object, d = 1)
   }),
-  "must return the columns it is given, 'y', 'x', and no others"
+  "must return the columns it is given, 'y', 'a', 'b', and no others"
 )
 
-# every family records the rows dropped where the function does not, so what
-# the fit holds is cut with them
+# every family fits the values and records the rows dropped where the function
+# does not, so what the fit holds is cut with them
 kindOf <- rep_len(c("p", "q", "r"), 40L)
 countsOf <- cbind(p = rep_len(1:4, 40L), q = rep_len(3:1, 40L), r = 2L)
 timesOf <- cbind(rep_len(1:5, 40L), rep_len(c(1, 1, 0), 40L))
 shift <- cbind(sin(1:40), cos(1:40), 0)
 colnames(shift) <- c("p", "q", "r")
 cutRows <- function(v) if (is.matrix(v)) v[-gone, ] else v[-gone]
-xTwo <- replace(xWhole, gone, NA)
+xTwo <- replace(xWhole, c(gone, 51L), NA)
+xOne <- replace(xWhole, 51L, 0.5)
+fillB <- function(object, ...) {
+  object$b[is.na(object$b)] <- 0.5
+  complete(object)
+}
 for (case in list(
   list(timesOf, family = "aft"),
   list(timesOf, family = "hazard"),
@@ -784,9 +953,7 @@ for (case in list(
   list(countsOf[, 1:2], family = "binomial"),
   list(ifelse(yWhole > 0.5, yWhole, 0), family = "hurdle.lognormal")
 )) {
-  for (drops in list(complete, function(object, ...) {
-    unnamed(complete(object))
-  })) {
+  for (drops in list(fillB, function(object, ...) unnamed(fillB(object)))) {
     ours <- do.call(
       own,
       c(list(xTwo), case, na.action = drops, keepTrees = TRUE)
@@ -796,7 +963,7 @@ for (case in list(
       rowsCut[names(rowsCut) != "family"],
       cutRows
     )
-    alone <- do.call(own, c(list(xWhole[-gone, ]), rowsCut, keepTrees = TRUE))
+    alone <- do.call(own, c(list(xOne[-gone, ]), rowsCut, keepTrees = TRUE))
     # a hazard fit's new rows hold the period too
     newRows <- xWhole[1:4, ]
     if (case$family == "hazard") {
@@ -817,8 +984,8 @@ for (case in list(
 expect_equal(
   own(xTwo, timesOf, family = "hazard", na.action = later)$yhat.train,
   own(
-    xWhole[-(1:7), ],
-    timesOf[-(1:7), ],
+    xWhole[-c(1:7, 11L), ],
+    timesOf[-c(1:7, 11L), ],
     family = "hazard"
   )$yhat.train
 )
@@ -851,16 +1018,15 @@ for (after in list(na.omit, complete, function(object) {
   expect_equal(unname(ours$y), unname(alone$y))
   expect_equal(unname(residuals(ours)), unname(residuals(alone)))
 }
-# the text of numbers in another order names other rows
+# the row numbers name the rows where the function set the names again
 mixed <- c(seq(2L, 40L, 2L), seq(39L, 1L, -2L))
 relabeled <- function(object, ...) {
-  row.names(object) <- as.character(seq_len(nrow(object)))
+  row.names(object) <- NULL
   complete(object)
 }
 mixedKinds <- data.frame(xWhole, kind = kindOf)[mixed, ]
 mixedKinds$kind[c(4L, 9L)] <- NA
 for (filled in list(FALSE, TRUE)) {
-  # a filled row is like none given, so the row numbers tell
   frame <- mixedKinds
   if (filled) {
     frame$a[6L] <- NA
@@ -907,9 +1073,9 @@ expect_equal(
   unname(scaled$yhat.train[, 1:5, ])
 )
 
-# the function is called once, unless neither the row names nor the values tell
-# the rows; the second call is on the same random numbers and leaves the stream
-# as the first did
+# the function is called once, unless it may have set the row names again, as
+# where they are numbers and the values do not tell the rows; the second
+# call is on the same random numbers and leaves the stream as the first did
 calls <- 0L
 counted <- function(action) {
   function(object, ...) {
@@ -927,7 +1093,11 @@ narrow <- function(object) {
   object
 }
 expect_equal(callsOf(na.omit), 1L)
-expect_equal(callsOf(function(object) unnamed(complete(narrow(object)))), 1L)
+squared <- function(object) transform(halve(object), y = y^2)
+worded <- data.frame(xHoled, y = yHoled, row.names = paste0("r", 1:40))
+expect_equal(callsOf(squared, worded, y ~ a + b), 1L)
+expect_equal(callsOf(squared), 2L)
+expect_equal(callsOf(function(object) unnamed(complete(object))), 2L)
 calls <- 0L
 invisible(own(xHoled, yHoled, na.action = counted(complete)))
 expect_equal(calls, 1L)

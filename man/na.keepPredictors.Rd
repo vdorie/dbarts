@@ -42,18 +42,17 @@ na.keepPredictors(object, \dots)
   \code{\link{na.pass}} keeps every row - after which a missing response is
   an error, since there is nothing to fit it against.
 
-  On the matrix (\code{x.train}, \code{y.train}) interface, where there is
-  no model frame, the \code{na.action} is applied to a frame standing for
-  the (response, predictors) pair, so every one of these functions means on
-  that interface what it means on the formula one.
+  On the matrix (\code{x.train}, \code{y.train}) interface these functions
+  mean what they mean with a formula.
 
-  A function of your own may fill in missing values. With a formula the fit
-  uses the values it returns, as \code{\link{lm}} does, but for a sparse
-  column, whose values it cannot change: that is an error. On the matrix
-  interface it is shown only which rows are missing a value. There it can
-  only drop rows, and one that changes a value is an error: write the model
-  as a formula, \code{bart(y ~ x, ...)}, or fill in the values before the
-  call.
+  A function of your own may drop rows and fill in missing values, and the
+  fit uses what it returns, as \code{\link{lm}} does. With a formula it is
+  given the model frame. On the matrix interface it is given a data frame of
+  the response, \code{y}, each predictor in a column under its own name, and
+  \code{(weights)} and \code{(offset)} where there are any; the rows stay in
+  the order of the data, and repeating one is an error. A sparse predictor is
+  shown only as missing or not, a sparse matrix as one column \code{x}, and
+  its values cannot be changed there.
 }
 \section{At Prediction}{
   Every \code{predict} method on a fit (\code{\link{predict.bart}} and

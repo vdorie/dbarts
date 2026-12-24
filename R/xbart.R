@@ -39,6 +39,7 @@ xbart <- function(
   matchedCall <- match.call()
   evalEnv <- parent.frame(1L)
   matchedCall <- bindArguments(matchedCall, evalEnv)
+  matchedCall <- takeOwnNaAction(matchedCall)
   if (!missing(formula) && inherits(formula, "dbartsData")) {
     formula <- resolveDataObject(formula)
   }

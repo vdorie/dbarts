@@ -197,11 +197,9 @@ qualified <- code(
 # What is not one. The weights' expression is read again on the test rows. An
 # offset beside a column has the parts that read none evaluated a second time,
 # for their length alone: a part as long as the training rows has no value for
-# other rows. 'na.action' is not called on where every row of a matrix is
-# complete.
+# other rows.
 rowCounts <- list(
-  formula = list(weights = c(2L, 2L, 2L, 1L), offset = c(2L, 2L, 2L, 1L)),
-  matrix = list(na.action = 0L)
+  formula = list(weights = c(2L, 2L, 2L, 1L), offset = c(2L, 2L, 2L, 1L))
 )
 
 general <- code(
@@ -883,16 +881,6 @@ expect_error(
   dbarts::bart(x, d$y, n.trees = NULL, seed = stop("evaluated")),
   "'n.trees'"
 )
-counter$unused <- 0L
-invisible(eval(
-  bquote(dbarts::dbartsData(
-    x,
-    d$y,
-    na.action = .(counted("unused", quote(stats::na.omit)))
-  )),
-  here
-))
-expect_equal(counter$unused, 0L)
 
 # Through a wrapper's dots every argument that holds rows is read as lm reads
 # one written directly, in the data and the formula's environment, and failing
