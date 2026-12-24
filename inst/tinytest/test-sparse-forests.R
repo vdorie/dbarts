@@ -91,6 +91,9 @@ atRows <- function(sampler, x) {
 doors <- list(
   run = function(s, as, make) NULL,
   predict = function(s, as, make) list(atRows(s, as(x.new)), atRows(s, x.new)),
+  getTrees = function(s, as, make) {
+    list(s$getTrees(), s$getTrees(current = TRUE))
+  },
   setPredictor = function(s, as, make) {
     s$setPredictor(as(x.other), forceUpdate = TRUE)
   },
@@ -215,6 +218,28 @@ for (model in names(models)) {
     draws(models[[model]](denseFrame, 0)),
     info = model
   )
+}
+
+# the saved trees of a single forest count the training rows too, those the
+# predictors hold now
+treesOf <- function(frame, threshold) {
+  sampler <- dbarts(
+    frame,
+    y,
+    sigest = 0.5,
+    n.trees = 6L,
+    control = control(threshold)
+  )
+  sampler$run(2L, 5L)
+  before <- sampler$getTrees()
+  sampler$setPredictor(x.other[, 1L], "x1", forceUpdate = TRUE)
+  list(before, sampler$getTrees())
+}
+dense <- treesOf(denseFrame, 0)
+expect_true(all(dense[[1L]]$n[dense[[1L]]$var == -1L] > 0L))
+expect_false(identical(dense[[1L]]$n, dense[[2L]]$n))
+for (threshold in c(0, 1)) {
+  expect_equal(treesOf(sparseFrame, threshold), dense)
 }
 
 # a factor of many levels, expanded to indicators, is held as a sparse block
