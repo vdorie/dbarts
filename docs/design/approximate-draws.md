@@ -5,6 +5,8 @@ per-row rule in the sampler) and S3 (fractional weights and the setters) on main
 defaults study planned, on a fresh branch. Planned 2026-11-07
 ([approximate-draws: Polya-Gamma latents whose exact cost grows with their shape](../plans/approximate-draws.md#approximate-draws-polya-gamma-latents-whose-exact-cost-grows-with-their-shape)).
 The proof and the S1 note beside it: [The accept-or-keep Polya-Gamma step: proof](approximate-draws-proof/README.md#the-accept-or-keep-polya-gamma-step-proof).
+The unit draw the sums are made of has a proof of its own there: [The unit draw](approximate-draws-proof/README.md#the-unit-draw)
+(dec-A665).
 
 The class: S1 neutral (no draw of any existing call moves); S2 shifting (seeded draws move where a row reaches the
 mean draw, the rejection draw or the step); real shapes a new capability; the approximate settings posterior-changing where

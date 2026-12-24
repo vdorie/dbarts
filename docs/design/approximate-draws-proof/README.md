@@ -23,6 +23,28 @@ builds the same way. `scripts/second-order/` holds its checks: `target.py` and `
 evaluator with the new forms; `run.py`, `reach.py`, `stress.py` and `summarize.py`, which wrote the `*_table.txt`
 files; and `referee/`, the independent referee's checks of the note and of the build specification.
 
+## The unit draw
+
+`unit-draw.tex`, "The Polya-Gamma unit draw and the exponential it shares: a proof that the draws have the right
+distributions" (2026-12-23), is a standalone note, checked by an independent referee. It proves the draw of one unit,
+PG(1, psi), as src/external/random.c makes it, the sum of whole units, the exponential as -log of a uniform with every
+draw that takes it, and the size of rounding's part. Its list of what must stay together holds for anyone who changes a
+constant of that draw. It builds as s1-evaluator.tex does.
+
+`scripts/unit-draw/` holds the checks its appendix names, with their `.out` files. The two that simulate build the
+package's C source as it was before the draw went in and put the note's draw into it, one program for the draw and one
+for each planted error, so they need a checkout of dbarts at 324dfc7c4:
+
+```sh
+U=docs/design/approximate-draws-proof/scripts/unit-draw
+bash $U/build.sh BUILD CHECKOUT                    # BUILD an absolute path; a C compiler and python3
+bash $U/run.sh BUILD OUT                           # the simulations: a few minutes on one core
+cd $U && BUILD/sim-NONE tail > tail-grid.txt       # the computed tail probabilities, which checks.py reads
+VENV/bin/python checks.py
+```
+
+`cells.py` wrote `cells.txt`, the cells' exact bounds. `scripts/unit-draw/referee/` holds the referee's own programs; `PLAN.md` there says what each was for.
+
 ## Scripts
 
 `scripts/` holds the checks the proof's appendix "Numerical verification" lists, each with the `.out` file it
@@ -89,6 +111,8 @@ cc -O2 -o termbench $B/termbench.c -lm
 - `reports/membership.md`, with `membership-order-*.R`: an independent proof (2026-12-18) that membership drawn with
   the latents integrated out is exact, and the counterexamples to drawing it before an update that reads them, which
   led to the ordering condition of Theorem setters (d) and (e).
+- `reports/referee5-unit-draw.md`: the referee's report on unit-draw.tex and, at its end, on the repairs. The two
+  changes it still asks for there are in the note.
 
 The reports are the referees' own text, with paths shortened and scripts renamed to those here; where one names
 `scratch/` or a probe not listed, it was not kept.

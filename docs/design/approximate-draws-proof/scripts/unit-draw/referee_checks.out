@@ -1,0 +1,10 @@
+cosh(z)(P + Q) on [0, 20] is at most 1.0008034191163915  acceptance at least 0.9991972258477086
+past 20: cosh(z) Q <= 1 + exp(-40) = 1.0 ; cosh(z) P at 20: 2.211464355451675e-50
+integral of |F' - F| over sd: at psi 0 5.4892400103557184e-08  integral itself 1.1204864250867799e-08  at most, on every step of 0.01 below 18.6 (value, left end): (7.639985388472964e-08, 18.59)  from 18.6 up (value, |psi|): (7.170270302399259e-08, 18.6)  at 5297162222.122384 4.090569850228622e-08
+same piece, |psi| 0 moves the chance of X > t by -5.73e-05
+same piece, |psi| 0.5 moves the chance of X > t by -5.31e-05
+same piece, |psi| 1 moves the chance of X > t by -4.01e-05
+same piece, |psi| 2.5 moves the chance of X > t by 4.82e-05
+same piece, |psi| 3.1 moves the chance of X > t by 9.19e-05
+same piece, |psi| 5 moves the chance of X > t by 1.45e-04
+same piece, |psi| 12 moves the chance of X > t by 2.66e-07

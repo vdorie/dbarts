@@ -1,0 +1,28 @@
+== constants
+1.0 / 0.64 == 1.5625: True   1.0 / (1.25 * 1.25) == 0.64: True   1.25^2 == 1.5625: True
+0.64 as a double less 0.64: 1.3322676295501878e-17
+== Lemma theta: the two forms agree; largest |L - R| / R over x in 0.1 .. 3
+1.9704252451184263e-58
+== Lemma ratios: a_1 / a_0 at the split, each form: 0.0057913624086831286 0.00541850935543924
+   5 exp(-8 / t): 1.863326586039336e-05  5 exp(-2 pi^2 t): 1.6311246463879206e-05
+== distribution function: the two forms at the split, and the total, over |psi| 0 .. 50
+largest |F_L(t) + (1 - F_R(t)) - 1|: 3.579922374905814e-59
+== Lemma masses: closed forms against quadrature; Robert's step's acceptance
+largest relative gap of the head's mass: 6.7396231805049355e-09
+acceptance of a try, by z: [(0.0, 0.895038377009911), (0.25, 0.884397178064033), (0.5, 0.8533298677538715), (0.75, 0.8042814772851288), (1.0, 0.7409405565690144), (1.25, 0.6677439631494461), (1.5, 0.5893287046379571), (1.5625, 0.5694300995808904)]
+inversion's acceptance at 1.5625: 0.6362074679783088
+P(IG(1/z, 1) <= t) at z = 1.5625, 2, 4, 10, 25: [0.6413313313805753, 0.7561801026576425, 0.9872107267301032, 0.9999999999980536, 1.0]
+== outer acceptance: 1 / (cosh(z) (tail + head)): smallest over |psi| 0 .. 50 by 0.01
+(0.9991976998972703, 1.38)
+== tail probability: the ball gap to the polynomial over all of [0, 4], and p at 4 and beyond
+sup |p - polynomial| on [0, 4] is at most 1.3979045872876412e-07
+p(0), p(4): 0.5776972428360435 0.01260320340018221  first z on a grid of 0.01 with p < 2^-33: 9.24
+computed p on z = 0 .. 25 by 0.001: largest absolute error (value, z), relative error: [(2.1226010554100185e-16, 0.757), (4.6585175190957323e-14, 22.753)]
+== the draw's density rebuilt from its parts, against PG(1, psi)'s: largest relative gap
+9.088185759509315e-10
+== the always-accepting mutant: sup |F - F_mutant| by |psi| (in x at 400 points)
+0 0.0002790514639554212
+1 0.0002656543256175756
+2.5 0.0003144088007914144
+5 0.0003886702278667479
+12 5.296790322254828e-06

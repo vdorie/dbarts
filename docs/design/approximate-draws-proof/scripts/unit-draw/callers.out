@@ -1,0 +1,13 @@
+exponential      0.00  chi2  203.1  sqrt(n)D 0.684
+normal above     0.00  chi2  194.0  sqrt(n)D 0.926
+normal above     0.50  chi2  194.8  sqrt(n)D 1.468
+normal above     2.00  chi2  203.0  sqrt(n)D 0.605
+normal above     6.00  chi2  173.0  sqrt(n)D 0.626
+normal above    12.00  chi2  204.3  sqrt(n)D 0.357
+gamma, shape     0.02  chi2  183.4  sqrt(n)D 1.253
+gamma, shape     0.30  chi2  146.0  sqrt(n)D 0.475
+gamma, shape     0.75  chi2  218.1  sqrt(n)D 0.996
+gamma, shape     1.00  chi2  169.5  sqrt(n)D 0.828
+gamma, shape     1.50  chi2  221.5  sqrt(n)D 1.280
+gamma, shape     3.00  chi2  203.9  sqrt(n)D 0.681
+gamma, shape    40.00  chi2  216.8  sqrt(n)D 0.493

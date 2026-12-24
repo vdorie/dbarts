@@ -1,10 +1,11 @@
 # engine-abstractions: each question a row loop asks, answered once
 
 Status: PLANNED (dec-B987, with dec-B984 to dec-B986, dec-B988 to dec-B990 and dec-B994). Built in the slices below,
-each with its own board item. S0, S1b, S2, S3, S4, S4b, S6, S9, S11a, S12 and L1 are on main; the calls this plan makes
-are dec-A630, those made building S4 dec-A663, S1b dec-A671, S4b dec-A670, S3 with S9 dec-A672 and S6 dec-A680. Amended
-2026-12-22 on main b9b4c0b54: the latent draws' slices are ruled in (dec-B1004, dec-B1009), and [Order](#order) holds one
-order for this plan's landings, sampler-core-and-family-records (dec-B1006) and host-neutral-engine.
+each with its own board item. S0, S1b, S2, S3, S4, S4b, S6, S9, S11a, S12 and L1 to L6 are on main; the calls this plan
+makes are dec-A630, those made building S4 dec-A663, S1b dec-A671, S4b dec-A670, S3 with S9 dec-A672, S6 dec-A680 and
+L2 to L6 dec-A665. Amended 2026-12-22 on main b9b4c0b54: the latent draws' slices are ruled in (dec-B1004, dec-B1009),
+and [Order](#order) holds one order for this plan's landings, sampler-core-and-family-records (dec-B1006) and
+host-neutral-engine.
 
 agent: one opus implementer a slice; one opus reviewer a landing who runs the mutants; a sonnet reviewer for the
 R-surface and gate-only slices (S1b, S11).
@@ -136,8 +137,8 @@ S3 adds a forced-unroll macro, `BARTCORE_UNROLL`, beside `BARTCORE_ALWAYS_INLINE
   leaf map of 1 byte a row; S4b's map stays at 4 unless that is ruled.
 - **total-fits-rounding-fault** (Order 56, before 1.0-0): every 100th sweep sums each forest's trees
   ([`totalFitsSumInterval`](../../src/bartcore/chain.hpp)) in place of
-  [`finalizeTotalFits`](../../src/bartcore/chain.hpp). It moves every fit of 100 sweeps or more by rounding, so it lands
-  with the latent draws, in M. S7 keeps the choice between the two where the sweep makes it.
+  [`finalizeTotalFits`](../../src/bartcore/chain.hpp). It moves every fit of 100 sweeps or more by rounding, so it landed
+  with the latent draws, in M (dec-A679). S7 keeps the choice between the two where the sweep makes it.
 - **one-thread-mechanism** (dec-B765) is a slice here, after S4 and before 1.0-0:
   [S13. One way to run threads, then the cutoffs](#s13-one-way-to-run-threads-then-the-cutoffs).
 - **composition-matrix-disagreements** (Order 41.5): resolved. benchmarks/R/composition-matrix.R passes, and
@@ -313,10 +314,10 @@ alternative.
   no code with it; or a board note after 1.0-0, which leaves the copies.
 - **C26. S4b's hours are one estimate where the others are the larger of two** (10 to 13, and 1 to 2 for the sites of
   C25). Alternative: scale it by the 1.6 to 1.9 times the second estimates ran over the first, 18 to 28.
-- **C27. The latent draws' neutral slice (L1) landed alone; the ones that move draws (L2 to L6) land on their own, before
-  S7, with the trees' sum every 100 sweeps (dec-A683).** They are built and reviewed, and S7 waits for trial builds; the
-  branch would drift. The price is a second re-record, at S7. L7 still follows S7 (dec-B1009). Alternative, the call until
-  2026-12-24: L2 to L6 join S7, so draws move once.
+- **C27. The latent draws' neutral slice (L1) landed alone; the ones that move draws (L2 to L6) land on their own,
+  before S7, with the trees' sum every 100 sweeps (dec-A683).** They were built and reviewed while S7 waited for trial
+  builds; the branch would have drifted. The price is a second re-record, at S7. L7 still follows S7 (dec-B1009).
+  Alternative, the call until 2026-12-24: L2 to L6 join S7, so draws move once.
 - **C28. S7c sums one leaf's rows in four lanes, as the banks do** (`sumRows`), each product formed in its own
   statement, so no sum hangs on whether a compiler fuses a leading product with its add. It moves every fit's draws, so
   S7 is its one cheap time. Alternative: keep the fives and form the first `n % 5` weighted products apart from their
@@ -384,7 +385,7 @@ code asks for.
 | A, B | S0; S11a bench-cells.R | | | on main | |
 | C1 | S2 row test | engine | none | on main | |
 | E1 | S4 replay and routing | engine | none | on main | |
-| M | L2 to L6, and the trees' sum every 100 sweeps (total-fits-rounding-fault) | engine, shifting | nearly every fit, once (L2's exponential, which the draw of sigma uses) | its re-record | built; 2-3 for the re-record |
+| M | L2 to L6, and the trees' sum every 100 sweeps (total-fits-rounding-fault) | engine, shifting | nearly every fit, once (L2's exponential, which the draw of sigma uses) | on main | |
 | I | S7 (the timings of C15 and C22, then a, c, b) | engine, shifting | every fit, once | M; S2, S4, S3, S9; S4b before S7b; speed-peer-analysis (C32, by choice) | 63-92 |
 | L7 | one function per family's latent draw; the shared layer | engine | none | I | 3-6 |
 | G1 | the bridge half: S2a, S2b rebased, and dec-B983 | engine | none | on main | |
@@ -1294,7 +1295,7 @@ scratch/latent-loops-audit/synthesis/slices.md. Hours are to build.
 
 - **L1** is a landing of its own; its brief is scratch/latent-loops-audit/synthesis/build-1.md, its builder's calls
   dec-A660. It makes sweeps faster, so its run becomes the bench-sampler baseline.
-- **L2 to L6** are built and reviewed, and land on their own with the trees' sum every 100 sweeps, as M (C27, dec-A683).
+- **L2 to L6** landed on their own with the trees' sum every 100 sweeps, as M (C27, dec-A683); the calls are dec-A665.
   Their gates are the shifting battery and ten exact gates more: logistic-reference.R,
   frequency-exact.R, negbin-exact.R, multinomial-exact.R, ordinal-exact.R, fresh-latents-exact.R,
   probit-k-scale-exact.R, t-exact.R, aft-exact.R and hazard-exact.R. They replace the loop audit's A9, which S7c no
@@ -1303,9 +1304,8 @@ scratch/latent-loops-audit/synthesis/slices.md. Hours are to build.
   draw, checked by an independent referee before L2 is built; an agent other than the builder compares every changed draw
   with a reference made another way (the exact distribution function and an independent sampler), over shapes and
   log-odds on both sides of every switch; the results go to him before landing M. About 4 to 6 hours, in the reviews.
-  The comparison made of L2 and L3 still owes the multinomial slice, L5's sums, the step's floor of 700 and one fit
-  each for binomial, hazard and several forests; about half a day. A carried chain at a count of 1e6 is left out, too
-  slow to finish.
+  L2 and L3 were compared as they were built, and the multinomial slice, L5's sums, the step's two floors and a whole
+  fit of each kind on L6's build and again on M's. A carried chain at a count of 1e6 is left out, too slow to finish.
 - **L6** is built: a whole ordinal sweep takes 0.79 to 0.81 of its time at 5 categories on x86, against the line of 0.95
   set before the timing.
 - **Owed after M, once the laptop is idle, all on arm64:** the timing of L3's rule, the step's floors of 700 and 1,000
@@ -1318,8 +1318,8 @@ scratch/latent-loops-audit/synthesis/slices.md. Hours are to build.
   edges are the bounds that the exactness proofs or the pinned error bounds rest on (`kMeanDrawEdge`, `kLevyEdge`,
   `kStepLargestShape`), which no timing may move. The sums' interval of 100 sweeps trades time against rounding, so a
   timing alone does not lengthen it. No Windows timing: the draw is exact there.
-- **Owed with M:** the baselines and snapshots recorded anew, with the first ones for k3trials, logistick and
-  binomialonesided; a NEWS line if the release notes name getLatentStepCounts() for multinomial.
+- **Recorded with M:** the three baselines, with the first records of k3trials, logistick and binomialonesided, and the
+  snapshots. NEWS takes no line for M (dec-A683).
 - **x86 timings of S7** need new baselines, the x86 box that was used being closed.
 - **L7** is planned work, not to be cut (dec-B1009). It rewrites `drawAugmentationDistributions` and
   [`responseKindOf`](../../src/R_interface_bartcore.cpp), which SC1 leaves keyed by the kind.
@@ -1347,9 +1347,9 @@ bitwise gates; every engine commit installs with `--preclean`.
 tools/local-checks.sh $LIB                                # once, on the reported commit: all a neutral slice owes
 # the draw compares; GitHub makes its own before the merge. Here while working, and for M's and S7's recordings
 R CMD INSTALL --preclean --configure-args=--enable-reference-build -l $REF .
-R_LIBS=$REF Rscript benchmarks/R/equivalence.R compare benchmarks/baselines/equivalence-265b5ee9.rds --bitwise --strict-coverage
-R_LIBS=$REF Rscript benchmarks/R/bcf-equivalence.R compare benchmarks/baselines/bcf-equivalence-b46c63c1.rds --bitwise
-R_LIBS=$REF Rscript benchmarks/R/multinomial-equivalence.R compare benchmarks/baselines/multinomial-equivalence-80b1c8d4.rds --bitwise
+R_LIBS=$REF Rscript benchmarks/R/equivalence.R compare benchmarks/baselines/equivalence-f57a7782.rds --bitwise --strict-coverage
+R_LIBS=$REF Rscript benchmarks/R/bcf-equivalence.R compare benchmarks/baselines/bcf-equivalence-f57a7782.rds --bitwise
+R_LIBS=$REF Rscript benchmarks/R/multinomial-equivalence.R compare benchmarks/baselines/multinomial-equivalence-f57a7782.rds --bitwise
 ```
 
 - Neutral slices: every equivalence scenario reports "identical draws (same RNG stream)", counted against the
@@ -1360,8 +1360,8 @@ R_LIBS=$REF Rscript benchmarks/R/multinomial-equivalence.R compare benchmarks/ba
   equivalence.R's scenarios all pass; the bcf and multinomial fallback, one short chain, fails on a change of seed alone,
   so those two are judged on many chains of each build (24 against 24 for L2). Then the exact gates listed under the landing in quick mode, and the MANIFEST rows naming those gates
   as the oracle.
-- The three baselines are MANIFEST's current rows on 2026-12-22 (59, 19 and 11 scenarios), until M records them anew
-  and then S7; a slice reads MANIFEST again at its start.
+- The three baselines are MANIFEST's current rows, recorded at M (61, 19 and 12 scenarios), until
+  S7 records them anew; a slice reads MANIFEST again at its start.
 
 ## Totals
 
