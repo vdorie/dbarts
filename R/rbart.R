@@ -810,10 +810,10 @@ rbart_vi_fit <- function(chain.num, seed, samplerArgs, rbartArgs) {
   offset.orig <- dataOffset(sampler$data)
   # a binary fit keeps its 0/1 weights as the active rows
   weights <- dataWeights(sampler$data)
-  if (
-    is.null(weights) ||
-      (isMaskedWeightFamily(sampler$model@family) && all(weights == 1))
-  ) {
+  if (isMaskedWeightFamily(sampler$model@family)) {
+    weights <- maskOrNone(weights)
+  }
+  if (is.null(weights)) {
     weights <- dataActive(sampler$data)
   }
   w.g <- if (is.null(weights)) {

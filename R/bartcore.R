@@ -2922,12 +2922,7 @@ bartcoreSamplerSetActiveRows <- function(
     updateStandardization,
     if (!is.null(units)) TRUE
   )
-  # an all-ones vector installs nothing, so it is held as no mask
-  dataActive(sampler$dataHeld) <- if (is.null(active) || all(active == 1)) {
-    NULL
-  } else {
-    active
-  }
+  dataActive(sampler$dataHeld) <- maskOrNone(active)
   if (updateScale || updateStandardization) {
     recordResponseRange(sampler, ptr, updateScale, updateStandardization)
   }

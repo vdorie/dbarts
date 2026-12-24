@@ -2035,7 +2035,7 @@ for (v in c("gaussian", "logistic", "aft", "hazard", "hetero")) {
       "S",
       function(s, seed) {
         effect(
-          dbarts:::hasSparsePredictors(dbarts:::dataPredictors(s$data)),
+          dbarts:::predictorSourceIsSparse(dbarts:::dataPredictors(s$data)),
           "predictors held sparse"
         )
         sweeps <- 5L

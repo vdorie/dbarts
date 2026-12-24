@@ -1474,6 +1474,7 @@ dbarts <- function(
     # expanded to N' person-period rows (dec-B97), so 'subset' is applied
     # HERE, before expansion, rather than forwarded to dbartsData()
     if (!missing(subset)) {
+      refuseOutOfRangeSubset(subset, NROW(formula))
       xForExpansion <- xForExpansion[subset, , drop = FALSE]
       timeForExpansion <- timeForExpansion[subset]
       statusForExpansion <- statusForExpansion[subset]

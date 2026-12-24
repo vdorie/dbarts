@@ -3010,11 +3010,6 @@ codeResponse <- function(y) {
   list(y = coded, type = info$type, n.levels = info$n.levels, levels = levels)
 }
 
-hasSparsePredictors <- function(x) {
-  inherits(x, "dgCMatrix") ||
-    (inherits(x, "dbartsMixedMatrix") && !is.null(x$sparse))
-}
-
 # Resolve family for a categorical (factor/logical/character) response ahead
 # of a single-forest fit: a 2-level response is a binary classification
 # (family = "auto" fits probit); 3+ levels is multinomial, which none of
@@ -3090,7 +3085,9 @@ resolveClassificationFamily <- function(
       "bart(x, y, family = \"multinomial\")"
     }
     # a multinomial fit refuses the sparse predictors this one was given
-    denseNote <- if (!isOrdered && hasSparsePredictors(dataPredictors(data))) {
+    denseNote <- if (
+      !isOrdered && predictorSourceIsSparse(dataPredictors(data))
+    ) {
       "; that fit needs a dense matrix or a data frame with dense columns"
     }
     if (!splitMultinomialMessage) {

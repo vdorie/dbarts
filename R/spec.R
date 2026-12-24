@@ -370,6 +370,12 @@ checkActiveMask <- function(active, n) {
   active
 }
 
+## A mask, or weights that are one, as held: all ones, which keep every row, are
+## no mask.
+maskOrNone <- function(active) {
+  if (is.null(active) || all(active == 1)) NULL else active
+}
+
 ## The rows in the likelihood: weight positive and no mask switching them off.
 ## NA counts as out, as in sigest's regression.
 rowsInLikelihood <- function(
@@ -901,7 +907,7 @@ resolveSamplerSpec <- function(
     # the response is already the trials. Two columns took a flat offset, which
     # might have been a binomial's
     predictors <- dataPredictors(data)
-    if (hasSparsePredictors(predictors)) {
+    if (predictorSourceIsSparse(predictors)) {
       stop(
         "family = \"multinomial\" does not take a sparse design matrix; ",
         "give a dense matrix or a data frame with dense columns",
@@ -1992,7 +1998,7 @@ dbartsSpec <- function(
   # mask the data carry, one of all ones leaving none
   active <- checkActiveMask(active, length(dataResponse(data)))
   if (!is.null(active)) {
-    dataActive(data) <- if (all(active == 1)) NULL else active
+    dataActive(data) <- maskOrNone(active)
   }
   if (!inherits(control, "dbartsControl")) {
     stop("'control' must be a dbartsControl object; see ?dbartsControl")

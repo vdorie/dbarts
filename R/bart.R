@@ -298,13 +298,10 @@ fitDescriptors <- function(sampler, samples = NULL) {
 ## does, and cannot find the rows otherwise.
 fitActiveRows <- function(sampler) {
   active <- dataActive(sampler$data)
-  weights <- dataWeights(sampler$data)
-  # all-ones weights are every row in, as none are
-  if (
-    !isMaskedWeightFamily(sampler$model@family) ||
-      is.null(weights) ||
-      all(weights == 1)
-  ) {
+  weights <- if (isMaskedWeightFamily(sampler$model@family)) {
+    maskOrNone(dataWeights(sampler$data))
+  }
+  if (is.null(weights)) {
     return(active)
   }
   # an nbinom count's row is in at any positive count
@@ -1938,7 +1935,7 @@ bart <- function(
       if (!is.null(index)) {
         rowsTotal <- NROW(y)
         refuseOutOfRangeSubset(index, rowsTotal)
-        subsetRows <- responseRows <- seq_len(rowsTotal)[index]
+        subsetRows <- responseRows <- subsetPositions(index, rowsTotal)
         matchedCall <- handOn(matchedCall, list(subset = subsetRows))
       }
     }
