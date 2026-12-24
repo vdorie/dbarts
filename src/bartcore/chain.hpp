@@ -2484,7 +2484,7 @@ public:
     }
     reset = reset || (table != nullptr &&
                       table->capacity() < tree.nodes.size() * stride);
-    // whether or not it is reset: an accepted move that threw changed it
+    // whether or not it is reset: an update that threw may have moved its splits
     forest.testLeaves.markStale(t);
     if (reset) tree.initialize(forest.indexBuffer.data() + t * n, n);
     if (table != nullptr) {

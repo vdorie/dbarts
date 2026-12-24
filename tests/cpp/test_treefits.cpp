@@ -7,6 +7,7 @@
 
 #include <functional>
 #include <initializer_list>
+#include <map>
 #include <memory>
 
 namespace {
@@ -138,9 +139,13 @@ struct DoorData {
   }
 };
 
-/// What a recorded run reports at the test rows.
+/// What a recorded run reports at the test rows, and how it went: the workers
+/// its last sum over the test rows was split across and whether it was stopped.
 struct TestDraws {
   std::vector<double> fits, variances;
+  std::size_t numWorkers = 0;
+  bool stopped = false;
+  /// Whether the two report the same bits.
   bool operator==(const TestDraws& other) const {
     return sameBits(fits, other.fits) && sameBits(variances, other.variances);
   }
@@ -149,7 +154,7 @@ struct TestDraws {
 template <typename S>
 TestDraws recordTestDraws(S& sampler, std::size_t numBurnIn,
                           std::size_t numSamples,
-                          const std::function<bool()>& stop = {}) {
+                          const SweepHook& hook = SweepHook()) {
   const std::size_t m = sampler.data().numTestObservations;
   Results results;
   results.numReportedLocations = sampler.chain(0).numReportedLocations();
@@ -160,7 +165,9 @@ TestDraws recordTestDraws(S& sampler, std::size_t numBurnIn,
     draws.variances.assign(m * numSamples, 0.0);
     if (m > 0) results.varianceTestFits = draws.variances.data();
   }
-  sampler.run(numBurnIn, numSamples, results, stop);
+  draws.stopped = sampler.run(numBurnIn, numSamples, results, {}, hook,
+                              DrawHook(), nullptr);
+  draws.numWorkers = testFitPartition.numWorkers.load();
   return draws;
 }
 
@@ -170,20 +177,29 @@ struct Door {
   const char* name;
   std::function<void(S&)> go;
   /// Whether it is meant to change where some test row falls, or what the maps
-  /// are sized for, in at least one round.
+  /// are sized for.
   bool moves = true;
 };
 
+/// Whether each door meant to move a test row has, by name. It is asked over
+/// every model and round together: whether one does in a model of few trees or
+/// few test rows is a matter of the seed.
+using DoorsThatMoved = std::map<std::string, bool>;
+
 /// Drives two samplers alike through \p doors, over and over. One keeps its
-/// maps; the other has every tree marked before each recorded run and so routes
-/// every test row, as a sampler without maps would. After each door every
-/// unmarked map of the first is the leaves its trees send the rows to, each row
-/// taken down by itself, and the runs that follow, some with burn-in and some
-/// thinned, report the same bits at the test rows from both.
+/// maps and has \p numThreads threads; the other has one thread and every tree
+/// marked before each recorded run, and so routes every test row, as a sampler
+/// without maps would. After each door every unmarked map of the first is the
+/// leaves its trees send the rows to, each row taken down by itself, and the
+/// runs that follow, some with burn-in and some thinned, report the same bits
+/// at the test rows from both.
 template <typename S>
 void driveDoors(S& kept, S& routed, const std::vector<Door<S>>& doors,
-                const std::string& model) {
-  std::vector<int> moved(doors.size(), 0);
+                const std::string& model, std::size_t numThreads,
+                DoorsThatMoved& moved) {
+  routed.setNumThreads(1);
+  std::size_t mostWorkers = 0;
+  bool twinRunsAlone = true;
   std::vector<std::string> behind, differ, notLeaves;
   std::size_t numRuns = 0;
   bool routesNone = true;
@@ -192,7 +208,9 @@ void driveDoors(S& kept, S& routed, const std::vector<Door<S>>& doors,
       const auto before = TestPeer::routedTestLeaves(kept.chain(0));
       doors[d].go(kept);
       doors[d].go(routed);
-      moved[d] += TestPeer::routedTestLeaves(kept.chain(0)) != before;
+      if (doors[d].moves)
+        moved[doors[d].name] |=
+          TestPeer::routedTestLeaves(kept.chain(0)) != before;
       const std::string at =
         std::string(doors[d].name) + " (round " + std::to_string(round) + ")";
       if (!TestPeer::testLeavesHold(kept.chain(0))) {
@@ -205,9 +223,11 @@ void driveDoors(S& kept, S& routed, const std::vector<Door<S>>& doors,
       kept.setNumThin(numThin);
       routed.setNumThin(numThin);
       TestPeer::markTestLeaves(routed.chain(0));
-      if (!(recordTestDraws(kept, numBurnIn, 2) ==
-            recordTestDraws(routed, numBurnIn, 2)))
-        differ.push_back(at);
+      const TestDraws draws = recordTestDraws(kept, numBurnIn, 2);
+      const TestDraws twin = recordTestDraws(routed, numBurnIn, 2);
+      if (!(draws == twin)) differ.push_back(at);
+      mostWorkers = std::max(mostWorkers, draws.numWorkers);
+      twinRunsAlone = twinRunsAlone && twin.numWorkers <= 1;
       if (kept.chain(0).numForests() == 1 &&
           !TestPeer::testTotalsAreTheLeaves(kept.chain(0)))
         notLeaves.push_back(at);
@@ -230,17 +250,16 @@ void driveDoors(S& kept, S& routed, const std::vector<Door<S>>& doors,
               notLeaves).c_str());
   check(routesNone,
         named("a recorded sweep leaves no tree to route again", {}).c_str());
-  std::vector<std::string> vacuous;
-  for (std::size_t d = 0; d < doors.size(); ++d)
-    if (doors[d].moves && moved[d] == 0) vacuous.push_back(doors[d].name);
-  check(vacuous.empty(),
-        named("each door meant to move a test row does", vacuous).c_str());
+  check(mostWorkers == numThreads && twinRunsAlone,
+        named("the maps are read by as many workers as there are threads, the "
+              "twin's by one", {}).c_str());
 }
 
 /// Every door of one model: \p make builds a sampler on a generator it is
 /// given, over the data's training rows and no test rows.
 template <typename S, typename Make>
-void testDoors(const DoorData& data, const std::string& model, Make&& make,
+void testDoors(const DoorData& data, const std::string& model,
+               std::size_t numThreads, DoorsThatMoved& moved, Make&& make,
                bool takesData = true) {
   constexpr std::size_t n = DoorData::n, p = DoorData::p;
   const std::size_t m = data.numTest;
@@ -275,7 +294,7 @@ void testDoors(const DoorData& data, const std::string& model, Make&& make,
   const std::uint32_t numNewCuts[] = {8};
   const std::size_t cutColumn[] = {0};
   SamplerStateData stored, donor, otherGrid;
-  bool refusedOnce = false, restored = true;
+  bool refusedOnce = false, restored = true, stopped = true;
 
   const auto everyRow = [&](S& s) {
     s.setTestPredictors(data.xTest.data(), m);
@@ -300,9 +319,11 @@ void testDoors(const DoorData& data, const std::string& model, Make&& make,
      [](S& s) { Results none; s.run(3, 0, none); }},
     {"a state stored", [&](S& s) { s.getState(stored); }, false},
     {"a run that is stopped",
-     [](S& s) {
-       int left = 3;
-       (void) recordTestDraws(s, 1, 6, [&]() { return left-- == 0; });
+     [&](S& s) {
+       const SweepHook afterThree = {
+         [](void*, ChainView&, std::size_t, std::size_t sweep, bool) {
+           return sweep == 3 ? 1 : 0; }, nullptr};
+       stopped = recordTestDraws(s, 1, 6, afterThree).stopped && stopped;
      }},
     {"every column of the test rows", [&](S& s) {
        s.setTestPredictors(more.data(), m); }},
@@ -375,7 +396,9 @@ void testDoors(const DoorData& data, const std::string& model, Make&& make,
       (void) s.setPredictor(data.x.data(), true, true);
       everyRow(s); }});
   }
-  driveDoors(*kept, *routed, doors, model);
+  driveDoors(*kept, *routed, doors, model, numThreads, moved);
+  check(stopped,
+        ("test rows, " + model + ": a run told to stop does").c_str());
   check(refusedOnce,
         ("test rows, " + model + ": a predictor swap is refused").c_str());
   check(restored,
@@ -387,9 +410,9 @@ void testDoors(const DoorData& data, const std::string& model, Make&& make,
 
 template <typename L, typename R = double>
 void testLeafDoors(const DoorData& data, SamplerOptions options,
-                   const std::string& model) {
+                   const std::string& model, DoorsThatMoved& moved) {
   using S = Sampler<L, R>;
-  testDoors<S>(data, model, [&](ext_rng** rng) {
+  testDoors<S>(data, model, options.numThreads, moved, [&](ext_rng** rng) {
     return std::make_unique<S>(data.x.data(), data.y.data(), DoorData::n,
                                DoorData::p, nullptr, nullptr,
                                ResponseFamily::gaussian, 1.0, 3.0, 0.1, options,
@@ -406,6 +429,7 @@ void testTestRowMaps() {
   const std::size_t covariates[] = {1};
   const std::int8_t directions[] = {1, 0, 0};
 
+  DoorsThatMoved moved;
   SamplerOptions options;
   options.numTrees = 6;
   options.numChains = 1;
@@ -414,33 +438,35 @@ void testTestRowMaps() {
     options.numThreads = numThreads;
     const std::string threads =
       numThreads == 1 ? "" : ", two threads";
-    testLeafDoors<ConstantGaussianLeaf>(data, options, "constant" + threads);
-    check(testFitPartition.numWorkers.load() == numThreads,
-          "test rows: the last run had the workers it was given");
+    testLeafDoors<ConstantGaussianLeaf>(data, options, "constant" + threads,
+                                        moved);
     SamplerOptions linear = options;
     linear.leafCovariateColumns = covariates;
     linear.numLeafCovariates = 1;
-    testLeafDoors<LinearGaussianLeaf>(data, linear, "linear" + threads);
+    testLeafDoors<LinearGaussianLeaf>(data, linear, "linear" + threads, moved);
     SamplerOptions gp = linear;
     gp.gpMaxLeafSize = 300;
     gp.testFitParallelCutoff = 40;
-    testLeafDoors<GPGaussianLeaf>(few, gp, "gp" + threads);
+    testLeafDoors<GPGaussianLeaf>(few, gp, "gp" + threads, moved);
     SamplerOptions variance = options;
     variance.numVarianceTrees = 5;
     testLeafDoors<ConstantGaussianLeaf>(data, variance,
-                                        "variance forest" + threads);
+                                        "variance forest" + threads, moved);
   }
   options.numThreads = 1;
-  testLeafDoors<ConstantGaussianLeaf, float>(data, options, "constant, fp32");
+  testLeafDoors<ConstantGaussianLeaf, float>(data, options,
+                                             "constant, fp32", moved);
   SamplerOptions monotone = options;
   monotone.monotoneDirections = directions;
-  testLeafDoors<MonotoneConstantGaussianLeaf>(few, monotone, "monotone");
+  testLeafDoors<MonotoneConstantGaussianLeaf>(few, monotone, "monotone", moved);
   // enough trees that a joint draw of them all at one attempt is refused, which
   // sends every tree back to a root
   SamplerOptions dart = options;
   dart.useDart = true;
   dart.numTrees = 60;
-  testLeafDoors<ConstantGaussianLeaf>(few, dart, "dart");
+  testLeafDoors<ConstantGaussianLeaf>(few, dart, "dart", moved);
+  dart.numTrees = 2;  // and so few that the joint draw is taken
+  testLeafDoors<ConstantGaussianLeaf>(few, dart, "dart, two trees", moved);
 
   using S = Sampler<ConstantGaussianLeaf>;
   MultinomialSpec spec;
@@ -448,10 +474,98 @@ void testTestRowMaps() {
   spec.counts = data.counts.data();
   spec.trials = data.trials.data();
   spec.forest.numTrees = 5;
-  testDoors<S>(data, "multinomial", [&](ext_rng** rng) {
+  testDoors<S>(data, "multinomial", options.numThreads, moved,
+               [&](ext_rng** rng) {
     return std::make_unique<S>(data.x.data(), DoorData::n, DoorData::p, options,
                                spec, rng);
   }, false);
+  std::string vacuous = "test rows: each door meant to move a test row does";
+  bool eachMoved = true;
+  for (const auto& [name, did] : moved)
+    if (!did) {
+      eachMoved = false;
+      vacuous += "; not " + name;
+    }
+  check(eachMoved, vacuous.c_str());
+  ext_rng_destroy(rng);
+}
+
+/// A predictor update that is not forced and leaves the grids alone draws where
+/// missing rows go when it brings a predictor's first, and marks the trees it
+/// drew in, mean and variance. A predictor has its first only once, so there
+/// are trees enough that some of each split on it.
+void testFirstMissingValues() {
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(rng, 7);
+  const DoorData data(400, rng);
+  std::vector<double> missing(data.x);
+  for (std::size_t j = 0; j < DoorData::p; ++j)
+    missing[j * DoorData::n + 5] = std::numeric_limits<double>::quiet_NaN();
+  SamplerOptions options;
+  options.numTrees = 30;
+  options.numVarianceTrees = 30;
+  options.numChains = 1;
+  options.numThreads = 1;
+  Sampler<ConstantGaussianLeaf> sampler(
+    data.x.data(), data.y.data(), DoorData::n, DoorData::p, nullptr, nullptr,
+    ResponseFamily::gaussian, 1.0, 3.0, 0.1, options, &rng);
+  auto& chain = sampler.chain(0);
+  sampler.setTestPredictors(data.xTest.data(), data.numTest);
+  (void) recordTestDraws(sampler, 20, 1);
+  std::vector<std::vector<std::uint32_t>> before;
+  bool taken = false;
+  // refused where a leaf holds the one row alone, and then nothing has changed
+  for (int attempt = 0; attempt < 50 && !taken; ++attempt) {
+    (void) recordTestDraws(sampler, 0, 1);
+    before = TestPeer::routedTestLeaves(chain);
+    taken = sampler.setPredictor(missing.data(), false, false) ==
+      PredictorUpdateResult::accepted;
+  }
+  const auto after = TestPeer::routedTestLeaves(chain);
+  const auto firstVariance = static_cast<std::ptrdiff_t>(options.numTrees);
+  check(taken &&
+          !std::equal(before.begin(), before.begin() + firstVariance,
+                      after.begin()) &&
+          !std::equal(before.begin() + firstVariance, before.end(),
+                      after.begin() + firstVariance),
+        "test rows: a predictor's first missing values move some in a mean "
+        "tree and in a variance tree");
+  check(TestPeer::testLeavesHold(chain),
+        "test rows: a predictor's first missing values mark the trees they "
+        "move rows in");
+  ext_rng_destroy(rng);
+}
+
+/// As many new test rows are given the room the maps have, with no pass over
+/// it: the maps hold what they held and every tree is marked. Fewer rows give
+/// back what they do not need.
+void testNewRowsKeepTheRoom() {
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(rng, 6);
+  const DoorData data(50, rng);
+  const std::vector<double> more = DoorData::testRows(data.numTest, rng);
+  SamplerOptions options;
+  options.numTrees = 5;
+  options.numVarianceTrees = 3;
+  options.numChains = 1;
+  options.numThreads = 1;
+  Sampler<ConstantGaussianLeaf> sampler(
+    data.x.data(), data.y.data(), DoorData::n, DoorData::p, nullptr, nullptr,
+    ResponseFamily::gaussian, 1.0, 3.0, 0.1, options, &rng);
+  sampler.setTestPredictors(data.xTest.data(), data.numTest);
+  (void) recordTestDraws(sampler, 8, 1);
+  const auto held = TestPeer::heldTestLeaves(sampler.chain(0));
+  sampler.setTestPredictors(more.data(), data.numTest);
+  check(std::any_of(held.begin(), held.end(),
+                    [](std::uint32_t leaf) { return leaf != 0; }) &&
+          TestPeer::heldTestLeaves(sampler.chain(0)) == held,
+        "test rows: as many new ones are given the maps as they are");
+  check(TestPeer::numTestLeavesStale(sampler.chain(0)) == 8,
+        "test rows: as many new ones mark every tree");
+  sampler.setTestPredictors(more.data(), 20);
+  check(TestPeer::testLeafMapBytes(sampler.chain(0)) ==
+          20 * 8 * sizeof(std::uint32_t),
+        "test rows: fewer of them give back the room they do not need");
   ext_rng_destroy(rng);
 }
 
@@ -501,6 +615,8 @@ void runTreeFitsTests() {
   testOffTheSweep<GPGaussianLeaf>(gp, "gp");
   printf("ok: a tree's fits off the sweep, over every leaf model\n");
   testTestRowMaps();
+  testFirstMissingValues();
+  testNewRowsKeepTheRoom();
   testNoMapWithoutTestFits();
   printf("ok: the test rows' maps, at every door that can change them\n");
 }

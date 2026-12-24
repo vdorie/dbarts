@@ -28,9 +28,15 @@ namespace bartcore {
 class TestLeafMap {
 public:
   /// Makes room for \p numRows test rows in each of \p numTrees trees and marks
-  /// every tree. The room held before is given back first, so the two are never
-  /// held at once; a throw leaves a map of no rows.
+  /// every tree. A map of that size already keeps its room and writes nothing to
+  /// it, so new test rows may come before every draw. Otherwise the room held
+  /// before is given back first, so the two are never held at once; a throw
+  /// leaves a map of no rows.
   void resize(std::size_t numRows, std::size_t numTrees) {
+    if (numRows == numRows_ && numTrees == stale_.size()) {
+      markEveryTreeStale();
+      return;
+    }
     numRows_ = 0;
     std::vector<std::uint32_t>().swap(leafOf_);
     stale_.assign(numTrees, 1);
