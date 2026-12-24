@@ -133,9 +133,10 @@ S3 adds a forced-unroll macro, `BARTCORE_UNROLL`, beside `BARTCORE_ALWAYS_INLINE
 - **speed-peer-analysis** (Order 32.4, dec-B991, dec-B992) may change what S7 builds (a complete single-precision mode,
   binned predictors): C32. The mix of moves left it for the mixing study, after 1.0-0 (dec-B1003). It has also raised a
   leaf map of 1 byte a row; S4b's map stays at 4 unless that is ruled.
-- **total-fits-rounding-fault** (Order 56, before 1.0-0) edits [`finalizeTotalFits`](../../src/bartcore/chain.hpp),
-  beside S7's edits, so it lands before S7. It waits for nothing: its board note names host-neutral-engine, which
-  changes no file of src/bartcore.
+- **total-fits-rounding-fault** (Order 56, before 1.0-0): every 100th sweep sums each forest's trees
+  ([`totalFitsSumInterval`](../../src/bartcore/chain.hpp)) in place of
+  [`finalizeTotalFits`](../../src/bartcore/chain.hpp). It moves every fit of 100 sweeps or more by rounding, so it lands
+  with I. S7 keeps the choice between the two where the sweep makes it.
 - **one-thread-mechanism** (dec-B765) is a slice here, after S4 and before 1.0-0:
   [S13. One way to run threads, then the cutoffs](#s13-one-way-to-run-threads-then-the-cutoffs).
 - **composition-matrix-disagreements** (Order 41.5): resolved. benchmarks/R/composition-matrix.R passes, and
@@ -391,7 +392,7 @@ code asks for.
 | D | S12 pnorm; S3 covariate count; S9 small loop fixes | engine | none | on main | |
 | C2 | S8 src/misc; S11b source check, cell test, refusal reasons | engine (S11b gate-only) | none | S2 (the partition files, the row-test types) | 5-13 |
 | (I) | L2 to L6, on a side branch | engine, shifting | with I | L1; S12 (L3, L6); S9 (L4); L2's proof refereed | 40-50 |
-| R | total-fits-rounding-fault | engine | none in ordinary fits | nothing; before I | 2-4 |
+| R | total-fits-rounding-fault | engine, shifting | with I | nothing | 2-4 |
 | H1 | S1b per-column n.cuts | R surface | none | on main | |
 | H2 | S6 store build and leaf chooser | engine | none | on main | |
 | E2 | S4b test-row leaf map, the off-sweep sites, `CovariateLeafModel` (C35) | engine, with help text | none | on main | |

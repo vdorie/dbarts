@@ -4216,7 +4216,8 @@ public:
             treeInFlightRegrown_ = false;
           }
 
-          // every tree is new and its scan dwarfs a sum, so none is put off
+          // every tree is new, and a sum costs little beside the scans that
+          // grew them
           rebuildForestTotalFits(forest);
         }
 
