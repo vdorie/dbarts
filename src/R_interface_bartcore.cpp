@@ -2681,7 +2681,6 @@ void fillSpecification(CreationSpec& creation, const ParsedControl& control,
   fillPredictors(creation, control, data);
   spec.y = data.y;
   creation.extension.levelsCountFromOne = 1;
-  creation.extension.takesInfiniteTestOffset = 1;
   spec.trials = dataOrNull(data.binomialTrials);
   spec.weights = data.weights;
   // the R surface refuses a stated "precision" under a family with no residual

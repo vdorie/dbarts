@@ -42,6 +42,7 @@ using bartcore_bridge::responseConduitIsFixed;
 using bartcore_bridge::ResponseConduit;
 using bartcore_bridge::sigmaIsPinned;
 using bartcore_bridge::testFitsAreUndefined;
+using bartcore_bridge::refuseNaN;
 using bartcore_bridge::refuseNonFinite;
 using bartcore_bridge::refuseSwappedResponse;
 using bartcore_bridge::validateTestContainerAgainstStore;
@@ -830,8 +831,8 @@ dbarts_status dbarts_sampler_setTestOffset(dbarts_sampler* sampler,
   if (testOffset != nullptr && numTestObservations == 0)
     refuse(DBARTS_INVALID_ARGUMENT,
            "dbarts_sampler_setTestOffset: the sampler has no test rows");
-  refuseNonFinite(testOffset, numTestObservations,
-                  "dbarts_sampler_setTestOffset", "testOffset");
+  refuseNaN(testOffset, numTestObservations, "dbarts_sampler_setTestOffset",
+            "testOffset");
   engine.setTestOffset(
     adoptVector(sampler->ownedTestOffset, testOffset, numTestObservations));
   sampler->flatSets.testOffset = true;
@@ -902,8 +903,8 @@ dbarts_status dbarts_sampler_predict(dbarts_sampler* sampler,
   // before the softmax, under R's two refusals; any other adds one value a row.
   size_t numLocations = engine.shape().numReportedLocations;
   if (numLocations == 1) {
-    refuseNonFinite(offsetTest, described.numRows, "dbarts_sampler_predict",
-                    "offsetTest");
+    refuseNaN(offsetTest, described.numRows, "dbarts_sampler_predict",
+              "offsetTest");
   } else if (offsetTest == NULL) {
     if (!sampler->ownedCategoryOffset.empty() ||
         !sampler->ownedCategoryTestOffset.empty())

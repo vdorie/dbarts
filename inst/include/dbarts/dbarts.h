@@ -45,7 +45,8 @@
 /// - Validation is deliberately partial: consumers are compiled packages, so
 ///   what an entry checks is what the sampler's own state or the caller's
 ///   buffers depend on - a struct's structSize, a source's declared shape, a
-///   non-finite response or offset value, a response value outside its
+///   non-finite response or offset value (for test rows an infinite offset is
+///   taken, as dbarts_sampler_setTestOffset says), a response value outside its
 ///   family's support, a categorical code the sampler does not hold, an index
 ///   past its range. What is NOT checked is the plain pointer: the sampler
 ///   handle, an output buffer, and a required input vector are dereferenced as
@@ -749,8 +750,10 @@ typedef struct dbarts_sampler_spec_t {
   const double* offset;         ///< n of them, all finite, or NULL
   const double* survivalStatus; ///< AFT: n of them, 1 an event, 0 censored
   const dbarts_predictor_source* xTest; ///< NULL or 0 rows for no test set
-  const double* testOffset;     ///< one per row of xTest, all finite, or NULL;
-                                ///< refused where xTest has no rows
+  const double* testOffset;     ///< one per row of xTest, or NULL; infinite is
+                                ///< taken (dbarts_sampler_setTestOffset) and
+                                ///< NaN refused, as is any where xTest has no
+                                ///< rows
   uint32_t numCuts;             ///< the most cuts of every numeric column, 1
                                 ///< to 65533
   const uint32_t* maxNumCuts;   ///< p of them in numCuts' place, or NULL
@@ -1572,18 +1575,24 @@ dbarts_status dbarts_sampler_setResponse(dbarts_sampler* sampler,
 dbarts_status dbarts_sampler_setOffset(dbarts_sampler* sampler,
                                        const double* offset, int updateScale);
 /// The offset of the sampler's test rows: testOffset has numTestObservations
-/// finite values, or is null to remove it. It is added to the test fits a run
+/// values, or is null to remove it. It is added to the test fits a run
 /// reports, in dbarts_results and to a draw callback, from the next run on, and
 /// moves no draw. The training rows keep their own offset, which
 /// dbarts_sampler_setOffset changes, and dbarts_sampler_predict takes one of
 /// its own and reads neither. COPIED, on the copy-on-set rule above: the
 /// caller's testOffset is free on return.
 ///
+/// A value may be infinite, unlike a training row's, and its row's fits are
+/// then that infinity. Minus infinity is the log of 0, so for nbinom it is a
+/// row with no exposure: the log mean is minus infinity and the expected count
+/// 0. Under probit and logistic it is a probability of 0, and under ordinal the
+/// lowest category for certain; plus infinity is a probability of 1, and the
+/// highest category.
+///
 /// DBARTS_UNSUPPORTED on a sampler of several forests, multinomial included,
 /// whatever testOffset is: such a sampler has no single fit at a test row to
-/// add a value to. A value that is not finite is DBARTS_INVALID_ARGUMENT, and
-/// so is any value for a sampler with no test rows, where null is DBARTS_OK and
-/// does nothing.
+/// add a value to. A NaN is DBARTS_INVALID_ARGUMENT, and so is any value for a
+/// sampler with no test rows, where null is DBARTS_OK and does nothing.
 dbarts_status dbarts_sampler_setTestOffset(dbarts_sampler* sampler,
                                            const double* testOffset);
 /// Holds the residual standard deviation at sigma (original response scale)
@@ -1650,10 +1659,11 @@ dbarts_status dbarts_sampler_getLatents(const dbarts_sampler* sampler,
 /// them - so the draw axis is chronological and pairs with the run channels
 /// that recorded it, and a store the sampler has recorded nothing into is
 /// DBARTS_INVALID_ARGUMENT rather than answered from its unwritten slots.
-/// offsetTest's values must be finite. When it is non-null and F is 1, it has
-/// xTest->numRows values added to every sample's
-/// fits. When F > 1 it is xTest->numRows x F, column-major, entering before
-/// the softmax as R's offset matrix does, and a
+/// When offsetTest is non-null and F is 1, it has xTest->numRows values added to
+/// every sample's fits. None may be NaN; an infinite one is taken and makes its
+/// row's fits that infinity, with the meaning dbarts_sampler_setTestOffset
+/// gives. When F > 1 it is xTest->numRows x F, column-major, all finite, entering
+/// before the softmax as R's offset matrix does, and a
 /// null one is refused when the sampler carries a train or test category offset
 /// set from R, whose rows are not the predicted rows (an all-zero matrix
 /// asks for the offset-free surface). A CSC-backed source routes its rows resident, without

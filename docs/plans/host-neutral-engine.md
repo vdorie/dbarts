@@ -1660,7 +1660,8 @@ clause of dec-B578); the numbers are the plan's open-call numbers, which the led
     build through `xbart(control = )`, which call 89 closes; `$setControl` refuses an `n.thin` of 0 itself (dec-B983), so
     the parse's words come first there and at a creation, and the build's reach a C caller.
     An infinite test offset and an infinite or zero sigma prior scale pass, since a public call reaches them and main
-    takes them. Alternative: check these in the C entry alone, two lists to keep equal.
+    takes them. Alternative: check these in the C entry alone, two lists to keep equal. (The C entry refused an infinite
+    test offset until dec-A673, and now takes it too.)
 81. (S2b) Where two things are wrong with hand-written objects, the one named can differ from main's, the fill reading the
     objects before the build checks their values. Alternative: none that keeps the checks in one place.
 82. (S2b) A several-forest record's `sd` or `amplitude.df` of 0, which only a hand-written record holds, is refused by the
@@ -2791,4 +2792,9 @@ takes one.
   several forests; and a finite upper limit on a double in src/rc/bounds.c, with a test of each kind of bound.
   stan4bart and treatSens need a rebuild for the hash and no source change; their copies of
   bounds.c take the same mend in their own pull requests, 37 and 17.
+- After it (dec-A673), two rulings of the maintainer of 2026-12-23. A test row's offset may be infinite from C as from R,
+  at creation, in `dbarts_sampler_setTestOffset` and in `dbarts_sampler_predict`; a NaN, a training row's infinite offset
+  and a multinomial predict's are refused. And the stubs do not ask for a look at `dbarts_sampler_destroy`'s status, one
+  exception named in the header ([`DBARTS_IGNORABLE_dbarts_sampler_destroy`](../../inst/include/dbarts/dbarts.h)). Neither
+  moves the hash.
 - Records: the board's items, python-bindings.md's Context, the feature matrix's flat column and NEWS's C API section.

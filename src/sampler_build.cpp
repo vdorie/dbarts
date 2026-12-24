@@ -464,8 +464,7 @@ void SamplerBuild::readResponse() {
   refuseNonFinite(spec_.offset, numObservations_, caller_, "offset");
   require(spec_.testOffset == nullptr || numTestRows_ > 0,
           "testOffset is given and xTest has no rows");
-  if (extension_.takesInfiniteTestOffset == 0)
-    refuseNonFinite(spec_.testOffset, numTestRows_, caller_, "testOffset");
+  refuseNaN(spec_.testOffset, numTestRows_, caller_, "testOffset");
 }
 
 void SamplerBuild::require(bool holds, const char* message) const {

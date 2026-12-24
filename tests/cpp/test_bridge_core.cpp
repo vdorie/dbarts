@@ -301,6 +301,21 @@ void testValueRefusals(Samplers& samplers) {
   checkRefused(nonFinite(missing), DBARTS_INVALID_ARGUMENT,
                "e: offset contains non-finite values",
                "bridge: a NaN in the last row is found");
+  const double infinite[3] = { inf, 0.0, -inf };
+  checkRefused(nonFinite(infinite), DBARTS_INVALID_ARGUMENT,
+               "e: offset contains non-finite values",
+               "bridge: and so is an infinite value");
+
+  auto hasNaN = [](const double* values) {
+    return [values] {
+      bartcore_bridge::refuseNaN(values, 3, "e", "testOffset");
+    };
+  };
+  checkAccepted(hasNaN(infinite), "bridge: infinite test offsets pass");
+  checkAccepted(hasNaN(nullptr), "bridge: no test offsets pass");
+  checkRefused(hasNaN(missing), DBARTS_INVALID_ARGUMENT,
+               "e: testOffset contains NaN values",
+               "bridge: a NaN test offset in the last row is found");
 
   auto support = [](ResponseKind kind, std::vector<double> y) {
     return [kind, y] {
@@ -1420,18 +1435,23 @@ void testCreationRefusals(const Samplers& samplers) {
     d.offset[0] = nan;
     d.spec.offset = d.offset.data();
   });
-  for (double value : { nan, inf })
-    invalid("e: testOffset contains non-finite values", [=](Described& d) {
+  for (double value : { inf, -inf })
+    invalid("e: offset contains non-finite values", [=](Described& d) {
+      d.offset[0] = value;
+      d.spec.offset = d.offset.data();
+    });
+  auto withTestOffset = [](double value) {
+    return [=](Described& d) {
       d.testOffset[0] = value;
       d.spec.xTest = &d.testSource;
       d.spec.testOffset = d.testOffset.data();
-    });
-  checkAccepted(prepared([](Described& d) {
-    d.testOffset[0] = inf;
-    d.spec.xTest = &d.testSource;
-    d.spec.testOffset = d.testOffset.data();
-    d.extension.takesInfiniteTestOffset = 1;
-  }), "creation: R's infinite test offset passes, as a later set's does");
+    };
+  };
+  invalid("e: testOffset contains NaN values", withTestOffset(nan));
+  for (double value : { inf, -inf })
+    checkAccepted(prepared(withTestOffset(value)),
+                  "creation: an infinite test offset passes, as a later set's "
+                  "does");
   invalid("e: testOffset is given and xTest has no rows", [](Described& d) {
     d.spec.testOffset = d.testOffset.data();
   });

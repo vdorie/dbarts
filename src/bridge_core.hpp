@@ -756,6 +756,14 @@ void refuseBinomialResponseSwap(const bartcore::SamplerBase& sampler,
 void refuseNonFinite(const double* values, std::size_t count,
                      const char* caller, const char* what);
 
+/// Errors with "<caller>: <what> contains NaN values" when any of the count
+/// values is NaN; a null values is a no-op. The rule for a test offset of one
+/// value a row, which is added to its own row's reported fits and to nothing a
+/// sweep reads, so that an infinite one has a meaning (a count row with no
+/// exposure, an expected count of 0) and no draw to spoil.
+void refuseNaN(const double* values, std::size_t count, const char* caller,
+               const char* what);
+
 /// The checks a swapped response's values meet on both swap conduits, the R
 /// setter and the flat one, so the two cannot drift apart: finite, within the
 /// family's support (validateResponseSupport), and under the weighted count

@@ -501,6 +501,15 @@ void refuseNonFinite(const double* values, size_t count, const char* caller,
              "%s: %s contains non-finite values", caller, what);
 }
 
+void refuseNaN(const double* values, size_t count, const char* caller,
+               const char* what) {
+  if (values == NULL) return;
+  for (size_t i = 0; i < count; ++i)
+    if (std::isnan(values[i]))
+      refuse(DBARTS_INVALID_ARGUMENT, "%s: %s contains NaN values", caller,
+             what);
+}
+
 void refuseSwappedResponse(const bartcore::SamplerBase& sampler,
                            const double* y, const char* caller) {
   bartcore::SamplerShape shape = sampler.shape();

@@ -854,7 +854,7 @@ void testResultsSizes() {
   dbarts_sampler_destroy(alone);
 }
 
-// What predict refuses: an offset that is not finite, a source longer than the
+// What predict refuses: an offset that is NaN, a source longer than the
 // library's that asks for something, a sampler that keeps trees and has none.
 void testPredictRefusals() {
   SmallSpec given;
@@ -873,17 +873,13 @@ void testPredictRefusals() {
         "capi predict: an empty tree store is refused");
   check(dbarts_sampler_run(sampler, 0, 2, nullptr) == DBARTS_OK,
         "capi predict: two draws kept");
-  const double infinity = std::numeric_limits<double>::infinity();
-  for (double value : {infinity, -infinity, std::nan("")}) {
-    std::vector<double> offset(SmallSpec::n, 0.5);
-    offset[SmallSpec::n - 1] = value;
-    check(failedWith(dbarts_sampler_predict(sampler, &given.source,
-                                            offset.data(), 1, fits.data()),
-                     DBARTS_INVALID_ARGUMENT,
-                     "dbarts_sampler_predict: offsetTest contains non-finite "
-                     "values"),
-          "capi predict: an offset that is not finite is refused");
-  }
+  std::vector<double> offset(SmallSpec::n, 0.5);
+  offset[SmallSpec::n - 1] = std::nan("");
+  check(failedWith(dbarts_sampler_predict(sampler, &given.source,
+                                          offset.data(), 1, fits.data()),
+                   DBARTS_INVALID_ARGUMENT,
+                   "dbarts_sampler_predict: offsetTest contains NaN values"),
+        "capi predict: a NaN offset is refused");
   struct Newer {
     dbarts_predictor_source known;
     const double* appended;

@@ -1957,16 +1957,20 @@ for (which in c("test", "training")) {
 }
 rm(one, setOffset, which, step, info, status, now)
 
-# a value that is not finite is refused and the offset in force stays
+# a NaN is refused, by predict too, and the offset in force stays
 kept <- withTest(offset.test = testOffset)
-for (bad in c(NaN, NA, Inf, -Inf)) {
+for (bad in c(NaN, NA)) {
   expect_error(
     setTestOffset(kept, replace(testOffset, 20L, bad)),
-    "dbarts_sampler_setTestOffset: testOffset contains non-finite values",
+    "dbarts_sampler_setTestOffset: testOffset contains NaN values",
     info = bad
   )
 }
 expect_identical(runOf(kept), shifted)
+expect_error(
+  CALL("capi_predict", kept$getPointer(), x.test, replace(testOffset, 1L, NaN)),
+  "dbarts_sampler_predict: offsetTest contains NaN values"
+)
 
 # the count follows the test set: new test rows from R, and none, where values
 # are refused and NULL has nothing to remove
@@ -2883,18 +2887,22 @@ expect_false(identical(
   flatPredict$out$body,
   as.vector(sampler$predict(xTestW))
 ))
-# a non-finite entry raises, as R's does
-expect_error(
-  CALL(
-    "capi_predict_canaried",
-    sampler$getPointer(),
-    xTestW,
-    replace(offsetM, 2L, Inf),
-    KW,
-    tailFactor
-  ),
-  "dbarts_sampler_predict: offset requires every category offset entry"
-)
+# a non-finite entry raises, as R's does: an infinite one has no softmax
+for (bad in c(Inf, -Inf, NaN)) {
+  expect_error(
+    CALL(
+      "capi_predict_canaried",
+      sampler$getPointer(),
+      xTestW,
+      replace(offsetM, 2L, bad),
+      KW,
+      tailFactor
+    ),
+    "dbarts_sampler_predict: offset requires every category offset entry",
+    info = bad
+  )
+}
+rm(bad)
 # and the conduits a softmax has no use for answer -1
 expect_equal(CALL("capi_set_response", sampler$getPointer(), yW, FALSE), -1L)
 expect_equal(
@@ -3890,6 +3898,125 @@ for (name in names(responsesMade)) {
     CALL("capi_free", made)
   }
 }
+# a test row's offset may be infinite, as in R: given to a sampler made here,
+# set, or handed to predict, it makes that row's fits the infinity, as R's own
+# doors do, and moves neither another row nor a draw
+latentMade <- xMade[, 1L] + 0.5 * rnorm(nMade)
+yInfinite <- list(
+  gaussian = latentMade,
+  probit = as.double(latentMade > 0),
+  ordinal = factor(findInterval(latentMade, c(-0.5, 0.5)), 0:2, ordered = TRUE),
+  nbinom = as.double(rpois(nMade, exp(latentMade)))
+)
+offsetFinite <- c(0.5, 0, -0.5, 0, 1)
+offsetInfinite <- replace(offsetFinite, c(2L, 4L), c(-Inf, Inf))
+denseMade <- function(rows) makeSource(length(rows), 2L, dense = xMade[rows, ])
+for (name in names(yInfinite)) {
+  yMade <- yInfinite[[name]]
+  madeInR <- function(offset.test) {
+    dbarts(
+      xMade,
+      yMade,
+      test = xMade[1:5, ],
+      offset.test = offset.test,
+      family = name,
+      leaf.prior = normal(2),
+      n.trees = 10L,
+      n.samples = 4L,
+      control = dbartsControl(
+        n.chains = 2L,
+        n.threads = 1L,
+        keepTrees = TRUE,
+        updateState = FALSE,
+        seed = 31L
+      )
+    )
+  }
+  runMade <- function(ptr) CALL("capi_run", ptr, 3L, 4L, TRUE, TRUE)
+  predictMade <- function(ptr) {
+    CALL("capi_predict", ptr, xMade[1:5, ], offsetInfinite)
+  }
+  finite <- madeInR(offsetFinite)
+  described <- list(
+    x = denseMade(seq_len(nMade)),
+    xTest = denseMade(1:5),
+    y = as.double(yMade) - (name == "ordinal"),
+    testOffset = offsetInfinite,
+    family = familyConstants[[name]],
+    nodeScale = if (name == "gaussian") 0.5 else 3,
+    numCategories = if (name == "ordinal") 3L else 0L,
+    numTrees = 10L,
+    numChains = 2L,
+    keepTrees = 1L,
+    numSamplesToStore = 4L,
+    hasSeed = 1L,
+    seed = 31L
+  )
+  if (name == "gaussian") {
+    described$sigmaEstimate <- finite$data@sigma
+  }
+  made <- CALL("capi_create", described, FALSE)
+  setInC <- madeInR(offsetFinite)
+  expect_identical(
+    CALL("capi_set_test_offset", setInC$getPointer(), offsetInfinite),
+    0L,
+    info = name
+  )
+  setInR <- madeInR(offsetFinite)
+  setInR$setTestOffset(offsetInfinite)
+  pointers <- list(
+    made = made,
+    setInC = setInC$getPointer(),
+    setInR = setInR$getPointer(),
+    createdInR = madeInR(offsetInfinite)$getPointer()
+  )
+
+  runFinite <- runMade(finite$getPointer())
+  expected <- runFinite
+  isBelow <- rep(offsetInfinite == -Inf, 8L)
+  isAbove <- rep(offsetInfinite == Inf, 8L)
+  expected$test[isBelow] <- -Inf
+  expected$test[isAbove] <- Inf
+  for (how in names(pointers)) {
+    info <- paste(name, how)
+    expect_identical(runMade(pointers[[how]]), expected, info = info)
+    # predict adds its own offset to the same trees
+    expect_identical(predictMade(pointers[[how]]), expected$test, info = info)
+  }
+  expect_identical(
+    as.vector(finite$predict(xMade[1:5, ], offsetInfinite)),
+    expected$test,
+    info = name
+  )
+  expect_identical(setInC$data@offset.test, offsetInfinite, info = name)
+  CALL("capi_free", made)
+
+  described$testOffset[3L] <- NaN
+  expect_error(
+    CALL("capi_create", described, FALSE),
+    "dbarts_sampler_create: testOffset contains NaN values",
+    info = name
+  )
+  # the training rows' may not be
+  for (bad in c(-Inf, Inf)) {
+    described$testOffset <- NULL
+    described$offset <- replace(numeric(nMade), 7L, bad)
+    expect_error(
+      CALL("capi_create", described, FALSE),
+      "dbarts_sampler_create: offset contains non-finite values",
+      info = name
+    )
+    expect_error(
+      CALL("capi_set_offset", finite$getPointer(), described$offset, FALSE),
+      "dbarts_sampler_setOffset: offset contains non-finite values",
+      info = name
+    )
+  }
+}
+rm(latentMade, yInfinite, offsetFinite, offsetInfinite, denseMade, madeInR)
+rm(runMade, predictMade, finite, setInC, setInR, pointers, runFinite, expected)
+rm(isBelow, isAbove, how, bad)
+
 # and one it cannot make is an R error in the entry's own words, no handle left
 described$family <- familyConstants[["multinomial"]]
 expect_identical(
