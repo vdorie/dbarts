@@ -61,6 +61,7 @@ using bartcore_bridge::refuseLevelCountPastCeiling;
 using bartcore_bridge::refuseMultiForestMutation;
 using bartcore_bridge::refuseMultiForestResponseMutation;
 using bartcore_bridge::refuseMultiForestWarmStart;
+using bartcore_bridge::refuseNaN;
 using bartcore_bridge::refuseNonBinaryMask;
 using bartcore_bridge::refuseNonFinite;
 using bartcore_bridge::refusePinnedSigmaChange;
@@ -6232,9 +6233,11 @@ SEXP bartcore_setData(SEXP ptrExpr, SEXP dataExpr, SEXP updateCutPointsExpr,
           Rf_error("%s", message);
     }
 
-    // the swap conduits' finiteness rule, ahead of anything installed
+    // creation's rule for these values, ahead of anything installed
     refuseNonFinite(data.y, data.numObservations, "$setData", "response");
     refuseNonFinite(data.offset, data.numObservations, "$setData", "offset");
+    refuseNaN(data.testOffset, data.numTestObservations, "$setData",
+              "testOffset");
 
     // each derived value derived, kept or taken from the data object's
     // record; R has held the record to the data, so a misfit here is a

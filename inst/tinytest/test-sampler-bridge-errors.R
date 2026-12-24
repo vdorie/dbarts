@@ -373,6 +373,27 @@ offsetTest <- dbarts(
 expect_identical(c(offsetTest$run(1L, 1L)$test), c(Inf, -Inf))
 rm(offsetTest)
 
+# a NaN one, which only a slot written by hand still holds here, is refused at
+# creation and by $setData, which leaves the sampler as it was
+yBinary <- as.double(y > mean(y))
+nanData <- dbartsData(x, yBinary, x[1:2, ], offset.test = c(0.1, 0.2))
+binary <- dbarts(nanData, family = "probit", control = control, n.trees = 10L)
+nanData@offset.test[2L] <- NaN
+expect_error(
+  dbarts(nanData, family = "probit", control = control, n.trees = 10L),
+  "sampler creation: testOffset contains NaN values",
+  fixed = TRUE
+)
+before <- binary$data
+expect_error(
+  binary$setData(nanData),
+  "$setData: testOffset contains NaN values",
+  fixed = TRUE
+)
+expect_identical(binary$data, before)
+expect_false(anyNA(binary$run(1L, 1L)$test))
+rm(yBinary, nanData, binary, before)
+
 # a sparse test set is refused where a leaf covariate would be read from it,
 # with the offset that came with it, and the test set in force stays
 if (requireNamespace("Matrix", quietly = TRUE)) {

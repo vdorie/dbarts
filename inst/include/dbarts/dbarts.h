@@ -46,12 +46,14 @@
 ///   what an entry checks is what the sampler's own state or the caller's
 ///   buffers depend on - a struct's structSize, a source's declared shape, a
 ///   non-finite response or offset value (for test rows an infinite offset is
-///   taken, as dbarts_sampler_setTestOffset says), a response value outside its
-///   family's support, a categorical code the sampler does not hold, an index
-///   past its range. What is NOT checked is the plain pointer: the sampler
-///   handle, an output buffer, and a required input vector are dereferenced as
-///   handed, so a null (or destroyed, or short) one crashes rather than
-///   failing. The one exception is dbarts_sampler_destroy, which takes NULL.
+///   taken, as dbarts_sampler_setTestOffset says, but for a multinomial
+///   sampler's in dbarts_sampler_predict, which is refused), a response value
+///   outside its family's support, a categorical code the sampler does not hold,
+///   an index past its range. What is NOT checked is the plain pointer: the
+///   sampler handle, an output buffer, and a required input vector are
+///   dereferenced as handed, so a null (or destroyed, or short) one crashes
+///   rather than failing. The one exception is dbarts_sampler_destroy, which
+///   takes NULL.
 /// - STATUSES. Every entry that can fail returns a dbarts_status: zero
 ///   is success, a positive value a success with a note, and a negative value a
 ///   failure. A failed call has changed nothing unless its own text says so,
