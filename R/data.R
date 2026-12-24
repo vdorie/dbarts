@@ -4141,8 +4141,8 @@ onlyDropsRows <- function(na.action) {
 ## The 'na.action' for a model frame that carries addRowIndex's column. A
 ## caller's own function is given the frame as lm gives it one, without that
 ## column, which it could fill, or read as a variable. The rows it kept are
-## told by their names (rowsByName) or, where it set the names again, by what
-## they hold (rowsByValue). Where neither can tell, only the column does, so
+## told by their names (rowsByName) or, where it set the names again or changed
+## a value that was not missing, by what they hold (rowsByValue). Where neither can tell, only the column does, so
 ## the function is called again with it, on the same random number stream, for
 ## that alone. 'rowCount$changed' receives the names of the columns in which
 ## the function changed a value.
@@ -4183,9 +4183,11 @@ besideRowIndex <- function(na.action, rowCount) {
     held[c("names", "class")] <- list(names(bare), "data.frame")
     kept <- as.list(kept)[names(bare)]
     attributes(kept) <- held
-    at <- rowsByName(bare, kept)
-    if (is.null(at)) {
-      at <- rowsByValue(bare, kept)
+    named <- rowsByName(bare, kept)
+    at <- if (!is.null(named) && rowsHold(bare, kept, named)) {
+      named
+    } else {
+      rowsByValue(bare, kept)
     }
     if (is.null(at)) {
       seed <- readGlobalSeed()
@@ -4197,10 +4199,10 @@ besideRowIndex <- function(na.action, rowCount) {
       writeGlobalSeed(seed)
       at <- match(found, rows)
       if (length(at) != nrow(kept) || anyNA(at)) {
-        if (nrow(kept) != length(rows)) {
+        if (is.null(named) && nrow(kept) != length(rows)) {
           stop("cannot tell which rows 'na.action' kept", call. = FALSE)
         }
-        at <- seq_along(rows)
+        at <- if (is.null(named)) seq_along(rows) else named
       }
     }
     rows <- rows[at]
@@ -4245,7 +4247,25 @@ rowsByName <- function(given, returned) {
   if (known) at
 }
 
-## The same by the values, where each row returned is one row given and no
+## Whether 'returned' holds what the rows 'at' of 'given' did, but where a value
+## is missing in either. Names set again as text can be those of other rows.
+rowsHold <- function(given, returned, at) {
+  for (name in names(given)) {
+    was <- as.vector(cutBasisRows(given[[name]], at))
+    is <- as.vector(returned[[name]])
+    same <- if (is.atomic(was) && is.atomic(is)) {
+      length(was) == length(is) && all(was == is, na.rm = TRUE)
+    } else {
+      identical(was, is)
+    }
+    if (!same) {
+      return(FALSE)
+    }
+  }
+  TRUE
+}
+
+## The rows by the values, where each row returned is one row given and no
 ## other.
 rowsByValue <- function(given, returned) {
   keys <- function(frame) {

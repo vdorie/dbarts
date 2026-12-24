@@ -851,6 +851,36 @@ for (after in list(na.omit, complete, function(object) {
   expect_equal(unname(ours$y), unname(alone$y))
   expect_equal(unname(residuals(ours)), unname(residuals(alone)))
 }
+# the text of numbers in another order names other rows
+mixed <- c(seq(2L, 40L, 2L), seq(39L, 1L, -2L))
+relabeled <- function(object, ...) {
+  row.names(object) <- as.character(seq_len(nrow(object)))
+  complete(object)
+}
+mixedKinds <- data.frame(xWhole, kind = kindOf)[mixed, ]
+mixedKinds$kind[c(4L, 9L)] <- NA
+for (filled in list(FALSE, TRUE)) {
+  # a filled row is like none given, so the row numbers tell
+  frame <- mixedKinds
+  if (filled) {
+    frame$a[6L] <- NA
+  }
+  ours <- multinomialOf(frame, na.action = function(object, ...) {
+    object$a[is.na(object$a)] <- 0.5
+    relabeled(object)
+  })
+  frame$a[is.na(frame$a)] <- 0.5
+  alone <- multinomialOf(frame[-c(4L, 9L), ])
+  sameDraws(ours, alone)
+  expect_equal(unname(ours$y), unname(alone$y))
+}
+# as a reversed frame does on the matrix interface
+sameDraws(
+  own(xHoled, yHoled, na.action = function(object, ...) {
+    relabeled(object[40:1, ])
+  }),
+  own(xWhole[-gone, ], yWhole[-gone])
+)
 # na.exclude's record pads the residuals
 padded <- function(object, ...) na.exclude(object)
 for (fit in list(
