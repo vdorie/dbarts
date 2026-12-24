@@ -42,19 +42,28 @@ inline LevelOrder levelOrder(double b, int K) {
   return LevelOrder{{0, 1, 2}};
 }
 
-/// The least shape that steps, a round number read off the timed cost of each
-/// draw: the step's is about level in shapes up to 10,000, the unit sum's
-/// proportional to them, and the two meet at shapes of about 700 to 1,200, by
-/// the log-odds. At equal cost the sum is the better draw, being a fresh one.
+/// The least shapes that step, round numbers read off the timed cost of each
+/// draw: kStepShapeFloor at a |psi| up to kStepLeastShapeAbsPsi and
+/// kStepLeastShape past it. The step's cost is about level in shapes up to
+/// 10,000, the unit sum's proportional to them, and a unit costs more at larger
+/// |psi|: the two meet at shapes of about 1,000 to 1,100 at psi 0 and 700 to
+/// 750 from |psi| 3.25 on.
 inline constexpr double kStepShapeFloor = 1000.0;
+inline constexpr double kStepLeastShape = 700.0;
+inline constexpr double kStepLeastShapeAbsPsi = 3.0;
 /// The largest shape that steps, the largest at which the densities' error
 /// bounds are pinned against reference values.
 inline constexpr double kStepLargestShape = 1e6;
 
-/// Whether the step costs less than the unit sum at shape \p b, at a row the
-/// rejection draw does not take.
-inline bool stepCostsLess(double b) {
-  return b >= kStepShapeFloor && b <= kStepLargestShape;
+/// Whether the step costs less than the unit sum at shape \p b and log-odds of
+/// size \p absPsi, at a row the rejection draw does not take. A row whose
+/// log-odds cross kStepLeastShapeAbsPsi changes draw from one sweep to the
+/// next, which keeps its distribution: the choice is settled by b and psi,
+/// both given when the latent is drawn, and each draw keeps PG(b, psi).
+inline bool stepCostsLess(double b, double absPsi) {
+  const double floor =
+    absPsi > kStepLeastShapeAbsPsi ? kStepLeastShape : kStepShapeFloor;
+  return b >= floor && b <= kStepLargestShape;
 }
 
 /// The step floor, a bound on the chance of a close call: the width of

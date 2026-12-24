@@ -122,8 +122,8 @@ enum class LatentDraw {
 
 /// The one rule for a row of shape b > 0 at log-odds psi, tested in order: a
 /// non-finite psi; the mean draw; the rejection draw where it costs less than
-/// the row's other draw; the step where takesStep(b) says it costs less than
-/// the split, at an unmarked row only (a marked row is owed a fresh draw);
+/// the row's other draw; the step where takesStep(b, |psi|) says it costs less
+/// than the split, at an unmarked row only (a marked row is owed a fresh draw);
 /// otherwise the split. It reads b, psi and the mark, never the row's value, so
 /// each row's update keeps its conditional distribution.
 template <class StepRegion>
@@ -136,7 +136,7 @@ selectLatentDraw(double b, double psi, bool marked, StepRegion&& takesStep) {
     return LatentDraw::mean;
   if (rejectionCostsLess(b, absPsi, marked))
     return LatentDraw::rejection;
-  if (!marked && takesStep(b))
+  if (!marked && takesStep(b, absPsi))
     return LatentDraw::step;
   return LatentDraw::split;
 }

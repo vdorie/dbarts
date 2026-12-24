@@ -349,8 +349,15 @@ void testStep() {
   pg::ExtRngWordSource words{rng};
   pg::StepWorkspace ws;
   pg::TargetCache cache;
-  const double cases[][2] =
-    {{2.5, 1.0}, {0.3, 8.0}, {200.0, 0.0}, {0.2, 0.0}, {0.2, 50.0}};
+  const double cases[][2] = {
+    {2.5, 1.0},
+    {0.3, 8.0},
+    {200.0, 0.0},
+    {0.2, 0.0},
+    {0.2, 50.0},
+    {700.0, 3.1},
+    {999.0, -4.4}
+  };
   for (const auto& c : cases) {
     const double b = c[0], psi = c[1];
     pg::Proposal prop(b, psi);
@@ -634,14 +641,22 @@ void testLevelTwoLimit() {
   );
 }
 
-/// The shapes the step takes from the unit sum: its two edges, both sides.
+/// The shapes the step takes from the unit sum: its edges, both sides, at
+/// log-odds on both sides of the one its floor turns on.
 void testRegion() {
   using pg::stepCostsLess;
+  bool region = true;
+  for (double absPsi : {0.0, 3.0, std::nextafter(3.0, 4.0), 5.5}) {
+    const double floor = absPsi > 3.0 ? 700.0 : 1000.0;
+    region = region && !stepCostsLess(1.0, absPsi) &&
+             !stepCostsLess(std::nextafter(floor, 0.0), absPsi) &&
+             stepCostsLess(floor, absPsi) && stepCostsLess(1e6, absPsi) &&
+             !stepCostsLess(std::nextafter(1e6, 2e6), absPsi);
+  }
   check(
-    pg::kStepShapeFloor == 1000.0 && !stepCostsLess(1.0) &&
-      !stepCostsLess(std::nextafter(1000.0, 0.0)) && stepCostsLess(1000.0) &&
-      stepCostsLess(1e6) && !stepCostsLess(std::nextafter(1e6, 2e6)),
-    "pgstep region: the step takes shapes from 1,000 up to 1e6"
+    region,
+    "pgstep region: the step takes shapes up to 1e6 from 1,000, or from 700 "
+    "past a log-odds of 3"
   );
 }
 

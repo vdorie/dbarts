@@ -95,8 +95,11 @@ double ulpsApart(double a, double b) {
          (std::nextafter(std::min(a, b), kInf) - std::min(a, b));
 }
 
-/// A step region standing in for the timed one: shapes above 64.
-bool standInStep(double b) { return b > 64.0; }
+/// A step region standing in for the timed one: shapes above 64, or above 32
+/// past a log-odds of 2.
+bool standInStep(double b, double absPsi) {
+  return b > (absPsi > 2.0 ? 32.0 : 64.0);
+}
 
 /// The exact a + b as a double-double, by TwoSum.
 void twoSum(double a, double b, double& s, double& e) {
@@ -899,6 +902,12 @@ void testSelector() {
       select(65.0, 1.0, marked) ==
         (marked ? LatentDraw::split : LatentDraw::step),
       "pgdraw: rule at the crossover's upper side"
+    );
+    check(
+      select(33.0, 2.0, marked) == LatentDraw::split &&
+        select(33.0, -2.5, marked) ==
+          (marked ? LatentDraw::split : LatentDraw::step),
+      "pgdraw: the crossover is asked for the row's shape and |psi|"
     );
     check(
       select(1e3, 12.0, marked) == LatentDraw::rejection,

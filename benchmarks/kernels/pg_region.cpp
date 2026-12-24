@@ -1,6 +1,7 @@
 // Times each way to draw a row's Polya-Gamma latent PG(b, psi), which is what
 // the rule's edges (pgdraw.hpp's kRejection constants and pgstep.hpp's
-// kStepShapeFloor) are read off, in one process on one core:
+// kStepShapeFloor and kStepLeastShape) are read off, in one process on one
+// core:
 //
 // - units, the exact sum of b PG(1, psi) draws (drawUnits);
 // - rejection, one exact rejection draw of the whole shape, at log mean tries

@@ -8,8 +8,8 @@
 //    shape of 50,000, or of 5,000 at a marked row, unless b is a whole number
 //    below 8, or below 25 with |psi| < 6: one exact rejection draw of the whole
 //    shape;
-// 4. b from 1,000 to 1e6 at a row that is not marked: the accept-or-keep step
-//    from the row's value;
+// 4. b from 1,000, or from 700 past |psi| 3, to 1e6 at a row that is not
+//    marked: the accept-or-keep step from the row's value;
 // 5. otherwise the split: floor(b) unit draws, plus an exact rejection draw of
 //    the fraction where b is not whole.
 //
@@ -103,8 +103,8 @@ struct LatentTestSettings {
   /// each side, so draws end in close calls.
   double widen = 0.0;
   /// Scales the shape the rule reads its step region at, so the region's edge
-  /// moves into a fixture's shapes: from kStepShapeFloor to that over
-  /// regionScale.
+  /// moves into a fixture's shapes: from kStepShapeFloor and kStepLeastShape to
+  /// those over regionScale.
   double regionScale = 1.0;
   /// The chance, in [0, 1], that a step keeps the row's value without
   /// proposing. The lazy step keeps every distribution the step keeps, and a
@@ -186,7 +186,7 @@ public:
   bool canStep(double b) const {
     return method_ == LatentMethod::step ||
            (method_ == LatentMethod::rule &&
-            test_.regionScale * b >= pgdensity::kStepShapeFloor);
+            test_.regionScale * b >= pgdensity::kStepLeastShape);
   }
 
   /// The method the rows are drawn by: the rule unless a test forces one.
@@ -207,8 +207,8 @@ private:
   /// A rejection try's charge to the poll, in unit draws: about what one costs
   /// at the shapes the rule gives the rejection draw.
   static constexpr long kTryPollCharge = 16;
-  /// The step's charge to the poll, in unit draws: at kStepShapeFloor, where
-  /// the rule starts to take it, a step costs about that many units.
+  /// The step's charge to the poll, in unit draws: about what one costs at
+  /// the shapes where the rule starts to take it.
   static constexpr long kStepPollCharge = 1024;
 
   struct StepState {
@@ -217,13 +217,13 @@ private:
   };
 
   /// Whether a row's draw is the unit sum whatever its mark: under the rule, at
-  /// a whole shape the step never takes and a log-odds below the rejection
-  /// draw's edge, or below the mean draw's where the shape is too small for the
-  /// rejection draw; and at b = 0, the empty sum, under any method and at any
-  /// log-odds. Every row of a 0/1 fit passes, and nearly every row of one with
-  /// small counts, so draw() settles it ahead of select(), whose answer there
-  /// would be the split. The cast stands in for a floor, which baseline x86-64
-  /// has no instruction for.
+  /// a whole shape the step takes at no log-odds and a log-odds below the
+  /// rejection draw's edge, or below the mean draw's where the shape is too
+  /// small for the rejection draw; and at b = 0, the empty sum, under any
+  /// method and at any log-odds. Every row of a 0/1 fit passes, and nearly
+  /// every row of one with small counts, so draw() settles it ahead of
+  /// select(), whose answer there would be the split. The cast stands in for a
+  /// floor, which baseline x86-64 has no instruction for.
   bool isUnitSum(double b, double psi) const {
     namespace pg = pgdensity;
     constexpr double smallShapeEdge =
@@ -236,7 +236,7 @@ private:
   /// Restates unitSumShape_ under the method and the region scale.
   void boundUnitSum() {
     unitSumShape_ = method_ == LatentMethod::rule
-                      ? pgdensity::kStepShapeFloor / test_.regionScale
+                      ? pgdensity::kStepLeastShape / test_.regionScale
                       : 0.0;
   }
 
@@ -353,8 +353,8 @@ private:
       b,
       psi,
       marked,
-      [scale = test_.regionScale](double shape) {
-        return pg::stepCostsLess(scale * shape);
+      [scale = test_.regionScale](double shape, double size) {
+        return pg::stepCostsLess(scale * shape, size);
       }
     );
   }
@@ -380,7 +380,7 @@ private:
   LatentMethod method_ = LatentMethod::rule;
   LatentTestSettings test_;
   // isUnitSum() takes shapes below this, at 0 the shape 0 alone
-  double unitSumShape_ = pgdensity::kStepShapeFloor;
+  double unitSumShape_ = pgdensity::kStepLeastShape;
   std::unique_ptr<StepState> step_;
   // one row's log f at its point, read only at the same point and b, so an
   // entry stays valid whichever row it was written for

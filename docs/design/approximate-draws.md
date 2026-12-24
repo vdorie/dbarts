@@ -82,7 +82,8 @@ marked, never the row's omega, so each row keeps its conditional target. In orde
    50,000, or of 5,000 at a marked row, unless b is a whole number below 8, or below 25 with |psi| under 6, one exact
    rejection draw of the whole shape from an inverse-Gaussian proposal
    ([`drawRejection`](../../src/bartcore/pgdraw.hpp)), at most e or e^3 tries on average;
-4. at an unmarked row of shape 1,000 to 1e6, the accept-or-keep step from the row's value;
+4. at an unmarked row of shape 1,000 to 1e6, or 700 to 1e6 where |psi| is past 3, the accept-or-keep step from the
+   row's value;
 5. otherwise floor(b) PG(1, psi) units, as before, plus an exact rejection draw of the fraction where b is not whole
    ([`drawSplit`](../../src/bartcore/pgdraw.hpp)).
 
@@ -120,7 +121,10 @@ x86 core's times ([kernels/pg_region - what each way to draw a row
 costs](../../benchmarks/README.md#kernelspg_region---what-each-way-to-draw-a-row-costs)). A marked row's other draw is the
 units, which many tries undercut from a lesser shape than they do the step. An edge decides the time a row
 takes and never its distribution: the units and the rejection draw are exact at every b and psi, and the step keeps
-PG(b, psi). At equal cost a row is left to the fresh draw, since a step can keep the row's value.
+PG(b, psi). So a row may change draw as its psi crosses an edge from one sweep to the next: the choice reads b and psi,
+both given when the latent is drawn. Two floors for the step, by |psi|, because a unit costs more at a larger one: the two
+cost the same at a shape of about 1,000 to 1,100 at psi 0 and 700 to 750 from |psi| 3.25 on. The step's draws are not the
+poorer ones there: about 39,000 steps at a shape of 900 never kept the row's value.
 
 A row is marked when anything outside its draw changes what omega is drawn from: its fit, offset, response, weight
 or membership, the family's shape, the negative binomial r on a refresh whose draw moves it, and every row on the

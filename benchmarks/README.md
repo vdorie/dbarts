@@ -103,8 +103,8 @@ at small K, so the saved evaluation is 23 to 33 percent of c_R in these cells. T
 
 Times, per cell (b, |psi|), the three ways to draw a row's Polya-Gamma latent PG(b, psi): the units, the exact sum of
 b PG(1, psi) draws; the rejection draw of the whole shape; and the accept-or-keep step in a running chain with the
-row's cache. The rule's edges (kRejection in src/bartcore/pgdraw.hpp, kStepShapeFloor in src/bartcore/pgstep.hpp) are
-read off these. Shapes from 1 to 1e6, at |psi| from 0 to 4.5 and at the |psi| past 4.5 that give the rejection draw a
+row's cache. The rule's edges (kRejection in src/bartcore/pgdraw.hpp, kStepShapeFloor and kStepLeastShape in
+src/bartcore/pgstep.hpp) are read off these. Shapes from 1 to 1e6, at |psi| from 0 to 4.5 and at the |psi| past 4.5 that give the rejection draw a
 log mean tries, b log1p(e^-|psi|), of 0.01 to 3; each cell the least of 5 rounds, the ways taken in turn. With
 `levels` it times instead the evaluator's levels at the mean in the order 0, 1, 2 against 2, 0, 1, on shapes 1e5 to
 1e7.

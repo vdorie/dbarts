@@ -2199,7 +2199,7 @@ been drawn at other fits.
 The state also keeps the marks, so that a sampler's copy, its reload and a new sampler given its state go on as it does:
 before, the copy drew every row fresh at its first sweep where the original took the step. They are listed by row
 number in the block `marked.rows`, written only where some row's shape is past the step's floor
-([`kStepShapeFloor`](../../src/bartcore/pgstep.hpp), 192, read off the region's table) and a row is marked; a sweep
+([`kStepLeastShape`](../../src/bartcore/pgstep.hpp), 700) and a row is marked; a sweep
 leaves none marked but the rows out of the likelihood and a close call's. Nothing is added to a sweep. The alternative
 was a byte a row on every such fit, whether or not a row is marked, and the sentence in the help instead of the marks.
 
@@ -2224,7 +2224,7 @@ the step. Callgrind puts it in the loop around the unit draws, not in the draws:
 draws are the same.
 
 [`PolyaGammaRows::draw`](../../src/bartcore/pgrows.hpp) now sums a row's units at once where the rule's answer can only
-be the whole split (`isUnitSum`: a whole shape up to the step's floor and a log-odds below the rejection draw's region,
+be the whole split (`isUnitSum`: a whole shape below the step's least and a log-odds below the rejection draw's region,
 or a shape of 0, the empty sum), and the rule's cases stand out of line behind it. The rest is inlined in both
 families' loops: 93 instructions. `draw` carries `always_inline`, since clang otherwise keeps it out of line; gcc 13
 inlines it without one, and both compilers inline `drawUnits` without one. The test reads the row's own shape at its own draw, so it needs nothing kept when weights, trials, the count
@@ -2356,7 +2356,7 @@ multiply and add there, and none differ with -ffp-contract=off. Such a bit can c
 the draw, as every level's decision is certified; except that a draw no level settles, a close call, keeps the row's
 value, and such a bit could make or undo one, with a negligible chance. (The message of b7ff323f2 says no enclosure
 changed, which is wrong by those.) The enclosures do widen at shapes below about 1e-6, which no fit evaluates: the step
-takes shapes above 192 ([`kStepShapeFloor`](../../src/bartcore/pgstep.hpp)) and the rejection draw calls the evaluator
+takes shapes from 700 ([`kStepLeastShape`](../../src/bartcore/pgstep.hpp)) and the rejection draw calls the evaluator
 above 1. The test's references for sin and cos end at the limit, 18 more of them in the last octave, where the x87 error
 is at most 2^-52.2, and a failure now names every row that fails. The windows-latest job is the check that they pass
 there.
