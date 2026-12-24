@@ -865,7 +865,42 @@ void runForestRescaleTests() {
                               on, rngs, 2);
   });
 
-  // 4. The slice step alone. At the shipped width and limit the limit never
+  // 4. The reach of one step: from leaves and latents that disagree, the
+  // fits 1e8 times what they were against the latents as they were, the slice
+  // runs over about 18 log units, and no step passes the limit's e^5.
+  frozen.moveTo(1.0);
+  FrozenForest leavesAlone(chain);
+  const double reach = rescaleSliceStepLimit * rescaleSliceWidth;
+  double farthest = 0.0;
+  size_t numFar = 0;
+  const size_t farSteps = 2000;
+  for (size_t r = 0; r < farSteps; ++r) {
+    frozen.moveTo(1.0);
+    leavesAlone.moveTo(1.0e8);
+    double factor = 0.0;
+    TestPeer::drawForestRescale(chain, &factor);
+    farthest = std::max(farthest, std::fabs(std::log(factor)));
+    if (std::log(factor) < -0.5 * reach)
+      ++numFar;
+  }
+  frozen.moveTo(1.0);
+  std::snprintf(
+    what,
+    sizeof what,
+    "rescaling: from fits of 1e8 no step passes a factor of e^%.0f "
+    "(farthest %.3g, %zu of %zu past half of it)",
+    reach,
+    farthest,
+    numFar,
+    farSteps
+  );
+  check(
+    reach == 5.0 && farthest > 0.0 && farthest <= reach &&
+      numFar > farSteps / 20,
+    what
+  );
+
+  // 5. The slice step alone. At the shipped width and limit the limit hardly
   // binds; at a width of a sd and a limit of 3 it binds on most steps, which
   // is the only run that can tell a randomly split limit from a fixed one.
   double ksShipped = sliceInvarianceKs(rng, 0.3, 0.05, rescaleSliceWidth,
@@ -1192,8 +1227,7 @@ void checkStepLimit(const RescaleData& data, ext_rng* rng) {
   for (double v = 0.0; v < 40.0; v += 0.01)
     if (target.logDensity(v) > target.logDensity(peak)) peak = v;
   double below = target.logDensity(peak) - target.logDensity(0.0);
-  const double reach = collapsedRescaleSliceStepLimit *
-                       collapsedRescaleSliceWidth;
+  const double reach = rescaleSliceStepLimit * collapsedRescaleSliceWidth;
   double farthest = 0.0;
   bool everyTaken = true;
   size_t numFar = 0;

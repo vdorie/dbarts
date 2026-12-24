@@ -16328,9 +16328,11 @@ static void testForestsSharedTotal() {
       };
       ext_rng* reference = cloneRng(TestPeer::rng(chain));
       double expected = std::exp(sliceFromZero(
-        reference, logDensity,
+        reference,
+        logDensity,
         probit ? rescaleSliceWidth : collapsedRescaleSliceWidth,
-        probit ? rescaleSliceStepLimit : collapsedRescaleSliceStepLimit));
+        rescaleSliceStepLimit
+      ));
       ext_rng_destroy(reference);
 
       std::vector<std::vector<double>> otherMu;

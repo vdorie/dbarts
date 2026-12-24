@@ -941,30 +941,29 @@ struct VarianceForest {
   }
 };
 
-/// The probit rescaling step's slice interval: its initial width in log scale
-/// and the most widths stepping out may add. Both fix the draw sequence, so
-/// neither is a setting. At these values the limit never binds on the step's
-/// conditional, whose sd in log scale is near 1 / sqrt(2 n).
-constexpr double rescaleSliceWidth = 0.25;
-constexpr int rescaleSliceStepLimit = 1000;
-
-/// The collapsed rescaling move's schedule and slice interval: the
-/// probability with which an eligible sweep takes the move, the slice step's
-/// initial width in log scale, and the most widths the interval may span. Each
-/// fixes the draw sequence, so none is a setting. The conditional's sd in log
-/// scale runs from about 0.1 to 0.9 with the size of the fit, which the one
-/// width has to serve.
+/// The slice intervals of the two moves that rescale the leaves against k, the
+/// probit step and the collapsed move: the initial width of each in log scale,
+/// the most widths an interval of either may span, and the probability with
+/// which an eligible sweep takes the collapsed move. Each fixes the draw
+/// sequence, so none is a setting. The conditional's sd in log scale is near
+/// 1 / sqrt(2 n) for the probit step and runs from about 0.1 to 0.9 with the
+/// size of the fit for the collapsed move, which its one width has to serve.
 ///
-/// The limit keeps one move from changing k by a factor of e^10 or more. Once
-/// the fit has every row on its own side, the log density only falls as
-/// -nu v on the side k shrinks on, so from a state whose log-likelihood is L
-/// below its largest the slice reaches v = L / nu. A chain still far from its
-/// posterior has L in the hundreds, and a draw over all of that would put k
-/// near 0 and the leaves where their squares overflow. The slice step keeps
-/// its target at any limit.
-constexpr double collapsedRescaleProbability = 0.25;
+/// The limit keeps one move from changing k by a factor of e^5 (probit) or
+/// e^10 (collapsed) or more. From a state far from the posterior the slice can
+/// reach hundreds of log units, and a draw over all of that puts k where the
+/// chain is slow to come back or cannot. Under the probit step it reaches far
+/// where the latents are far from the fit; with an infinite prior scale k may
+/// then pass 1e30, where the leaves no longer matter to the likelihood and
+/// nothing draws k back. Under the collapsed move, once the fit has every row
+/// on its own side the log density only falls as -nu v on the side k shrinks
+/// on, so from a log-likelihood L below its largest the slice reaches
+/// v = L / nu, which puts k near 0 and the leaves where their squares
+/// overflow. The slice step keeps its target at any limit.
+constexpr double rescaleSliceWidth = 0.25;
 constexpr double collapsedRescaleSliceWidth = 0.5;
-constexpr int collapsedRescaleSliceStepLimit = 20;
+constexpr int rescaleSliceStepLimit = 20;
+constexpr double collapsedRescaleProbability = 0.25;
 
 /// The most a multiplicative bulk transform may scale a forest's totalFits in
 /// place, either way, before the cache is re-derived from the leaves. A gap
@@ -9480,8 +9479,11 @@ private:
         return v == 0.0 ? atZero : logDensityAt(v);
       };
       double factor = std::exp(sliceFromZero(
-        rng_, logDensity, collapsedRescaleSliceWidth,
-        collapsedRescaleSliceStepLimit));
+        rng_,
+        logDensity,
+        collapsedRescaleSliceWidth,
+        rescaleSliceStepLimit
+      ));
       if (factorOut != nullptr) *factorOut = factor;
 
       keepCollapsedUndo();
