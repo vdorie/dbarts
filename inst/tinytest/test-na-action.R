@@ -568,10 +568,48 @@ expect_identical(
   }),
   rev(completeRows)
 )
-expect_identical(
-  rowsOf(function(object, ...) rbind(na.omit(object), na.omit(object))),
-  rep(completeRows, 2L)
+standard <- function(object) {
+  object[] <- lapply(object, function(v) (v - mean(v)) / sd(v))
+  object
+}
+renumbered <- function(object) {
+  rownames(object) <- as.character(seq_len(nrow(object)))
+  object
+}
+# with one predictor that is the second, by which this function sorts
+expect_error(
+  dbarts::dbartsData(y ~ x1, df, na.action = function(object, ...) {
+    object <- na.omit(object)
+    renamed(object[order(object[[2L]]), ])
+  }),
+  "cannot tell which rows 'na.action' returned"
 )
+# numbered last but one, and not as ranks are; and by na.omit's own rows
+for (case in list(
+  list(
+    function(object) renamed(object[order(object[[2L]]), ]),
+    completeRows[order(df$x1[completeRows])]
+  ),
+  list(function(object) replace(object, TRUE, lapply(object, rank)), NULL),
+  list(function(object) with(object, data.frame(y, x1, x2)), NULL)
+)) {
+  expect_identical(
+    rowsOf(function(object, ...) case[[1L]](na.omit(object))),
+    if (is.null(case[[2L]])) completeRows else case[[2L]]
+  )
+}
+# rows that nothing tells stop
+for (unknown in list(
+  function(object) renamed(standard(object)),
+  function(object) renamed(standard(object[order(object$y), ])),
+  function(object) renumbered(standard(object)),
+  function(object) rbind(object, object)
+)) {
+  expect_error(
+    rowsOf(function(object, ...) unknown(na.omit(object))),
+    "cannot tell which rows 'na.action' returned"
+  )
+}
 # by the last column, wherever the function finds it
 byHalf <- function(object, ...) {
   do.call(rbind, split(object, object[[ncol(object)]] > 0.5))
@@ -755,6 +793,48 @@ for (case in list(
     do.call(own, case[[3L]])
   )
 }
+# a name that is blank, or one the frame has for something else, is no other's
+for (name in list(NA, "", "(weights)", "(offset)", "y")) {
+  named <- function(x) {
+    colnames(x)[1L] <- name
+    x
+  }
+  sameDraws(
+    own(named(xHoled), yHoled, na.action = halve),
+    own(named(xFilled), yFilled)
+  )
+}
+# levels in another order are the function's
+turned <- function(object, ...) {
+  object$kind <- factor(object$kind, levels = c("w", "u", "v"))
+  object
+}
+kinds <- transform(frameOf(xWhole), kind = factor(kind))
+expect_identical(
+  model.frame(dbarts::dbartsData(kinds, yWhole, na.action = turned))$kind,
+  turned(kinds)$kind
+)
+# a response still missing in a row that was kept is refused
+expect_error(
+  own(xWhole, replace(yWhole, 7:8, NA), na.action = function(object, ...) {
+    object[-7L, ]
+  }),
+  "response contains missing values"
+)
+# a basis takes the values of the column it names
+basisFit <- function(...) {
+  sampler <- dbarts::dbarts(
+    ...,
+    forests = list(forest(), forest(basis = "a")),
+    control = dbarts::dbartsControl(n.chains = 1L, n.threads = 1L),
+    seed = 1L
+  )
+  sampler$run(2L, 3L)$train
+}
+expect_identical(
+  basisFit(xHoled, yWhole, na.action = halve),
+  basisFit(xFilled, yWhole)
+)
 tuned <- function(x, ...) {
   dbarts::xbart(
     x,
@@ -853,10 +933,6 @@ for (drops in list(
   )
 }
 # row names that are numbers may be the data's own or set again as text
-standard <- function(object) {
-  object[] <- lapply(object, function(v) (v - mean(v)) / sd(v))
-  object
-}
 pulledIn <- function(object) {
   object[] <- lapply(object, function(v) {
     pmin(pmax(v, sort(v)[3L]), sort(v)[36L])
@@ -916,7 +992,7 @@ expect_error(
   own(xWhole, yHoled, na.action = function(object, ...) {
     complete(object)[c(1L, 1:20), ]
   }),
-  "repeated rows"
+  "cannot tell which rows"
 )
 expect_error(
   own(xWhole, yHoled, na.action = function(object, ...) object[0L, ]),
@@ -980,6 +1056,21 @@ for (case in list(
     expect_equal(unname(residuals(ours)), unname(residuals(alone)))
   }
 }
+sameDraws(
+  own(
+    xWhole,
+    countsOf,
+    family = "multinomial",
+    offset = replace(shift, 9L, NA),
+    na.action = halve
+  ),
+  own(
+    xWhole,
+    countsOf,
+    family = "multinomial",
+    offset = replace(shift, 9L, 0.5)
+  )
+)
 # the periods of a subject are its own rows: a function is not asked of them
 expect_equal(
   own(xTwo, timesOf, family = "hazard", na.action = later)$yhat.train,
@@ -1073,8 +1164,8 @@ expect_equal(
   unname(scaled$yhat.train[, 1:5, ])
 )
 
-# the function is called once, unless it may have set the row names again, as
-# where they are numbers and the values do not tell the rows; the second
+# the function is called once where its rows hold what the rows of their names
+# held, or all of them in place, but for missing values; the second
 # call is on the same random numbers and leaves the stream as the first did
 calls <- 0L
 counted <- function(action) {
@@ -1095,8 +1186,9 @@ narrow <- function(object) {
 expect_equal(callsOf(na.omit), 1L)
 squared <- function(object) transform(halve(object), y = y^2)
 worded <- data.frame(xHoled, y = yHoled, row.names = paste0("r", 1:40))
-expect_equal(callsOf(squared, worded, y ~ a + b), 1L)
-expect_equal(callsOf(squared), 2L)
+expect_equal(callsOf(halve), 1L)
+expect_equal(callsOf(function(object) unnamed(halve(object))), 1L)
+expect_equal(callsOf(squared, worded, y ~ a + b), 2L)
 expect_equal(callsOf(function(object) unnamed(complete(object))), 2L)
 calls <- 0L
 invisible(own(xHoled, yHoled, na.action = counted(complete)))
@@ -1126,8 +1218,9 @@ expect_error(
   "cannot tell which rows"
 )
 set.seed(4L)
+row.names(coarse) <- paste0("r", 1:40)
 invisible(own(y ~ x, coarse, na.action = function(object, ...) {
-  object <- unnamed(narrow(object))
+  object <- narrow(object)
   object$x <- runif(40L)
   object
 }))

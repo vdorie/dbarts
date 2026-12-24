@@ -191,14 +191,13 @@ omitMissingResponse <- function(object, ...) {
   kept
 }
 
-## What a caller's own 'na.action' makes of the arguments of the function that
-## calls this, where they are predictors and a response: the function is given
-## a model frame of the response, each predictor, the weights and the offset,
-## on the rows 'subset' selects, and what it returns is put in their place, in
-## the caller's frame and in 'matched', its call, which is returned. A dropped
-## row's response is made missing, for the 'na.action' put in place to drop. A
-## sparse predictor is shown as its rows' numbers, missing where it is.
-## Arguments that do not fit together are left for the caller to refuse.
+## What a caller's own 'na.action' makes of the predictors and the response of
+## the function that calls this: it is given a model frame of the response, each
+## predictor, the weights and the offset, on the rows 'subset' selects, and what
+## it returns is put in their place, in the caller's frame and in 'matched', its
+## call, which is returned. A dropped row's response is made missing, for the
+## 'na.action' put in place to drop. A sparse predictor is shown as its rows'
+## numbers, missing where it is. The caller refuses arguments that do not fit.
 takeOwnNaAction <- function(matched) {
   frame <- parent.frame()
   if (onlyDropsRows(frame$na.action)) {
@@ -229,7 +228,10 @@ takeOwnNaAction <- function(matched) {
   }
 
   columns <- if (wide) as.list(as.data.frame(x)) else list(x = x)
-  names(columns) <- make.unique(c("y", names(columns)))[-1L]
+  blank <- is.na(names(columns)) | names(columns) == ""
+  names(columns)[blank] <- paste0("V", which(blank))
+  others <- c("y", "(weights)", "(offset)")
+  names(columns) <- make.unique(c(others, names(columns)))[-(1:3)]
   sparse <- vapply(columns, isSparseDataFrameColumn, NA)
   columns[sparse] <- lapply(columns[sparse], function(column) {
     replace(as.double(seq_len(n)), sparseColumnMissingRows(column), NA)
@@ -241,7 +243,7 @@ takeOwnNaAction <- function(matched) {
   taken <- rowsTaken(
     frame$na.action,
     structure(
-      lapply(values, cutBasisRows, rows),
+      if (is.null(subset)) values else lapply(values, cutBasisRows, rows),
       class = "data.frame",
       row.names = make.unique(paste(if (is.null(names)) rows else names[rows])),
       terms = stats::terms(y ~ 1)
@@ -270,7 +272,7 @@ takeOwnNaAction <- function(matched) {
   }
   new <- values[names(columns)[changed]]
   if (is.matrix(x) && all(vapply(new, is.numeric, NA) & lengths(new) == n)) {
-    x[, changed] <- as.double(unlist(new))
+    x[, changed] <- as.double(unlist(new, use.names = FALSE))
   } else if (wide) {
     x <- as.data.frame(x)
     x[changed] <- new
@@ -308,12 +310,6 @@ rowsTaken <- function(na.action, modelFrame) {
   taken <- callNaAction(na.action, modelFrame)
   if (length(taken$at) == 0L) {
     stop("'na.action' dropped every row", call. = FALSE)
-  }
-  if (anyDuplicated(taken$at) > 0L) {
-    stop(
-      "'na.action' repeated rows; repeat them before the call instead",
-      call. = FALSE
-    )
   }
   places <- match(seq_len(nrow(modelFrame)), taken$at)
   list(
@@ -4190,9 +4186,7 @@ besideRowIndex <- function(na.action, rowCount) {
     kept <- taken$frame
     rowCount$changed <- taken$changed
     rowCount$columns <- as.list(kept)[taken$recast]
-    for (name in taken$recast) {
-      kept[[name]] <- logical(nrow(kept))
-    }
+    kept[taken$recast] <- logical(nrow(kept))
     kept[[index]] <- rows[taken$at]
     kept
   }
@@ -4200,14 +4194,13 @@ besideRowIndex <- function(na.action, rowCount) {
 
 ## A caller's own 'na.action' called on a model frame, as lm calls it. Returns
 ## the frame it gave, with the columns in the order given, `at`, the rows of
-## 'given' that its rows are, and the names of the columns it changed,
-## `recast` those of another class or other levels. The rows are told by their
-## names. Names that can be numbers set again tell them only where each row has a
-## value of its own that came back under its name; otherwise the function is
-## called a second time, on the same random number stream, with a column of the
-## row numbers, for that alone. Failing that, the names stand, and a function
-## that set them again but returned as many rows as it was given is taken to
-## have left them in place.
+## 'given' that its rows are, each once, and the names of the columns it
+## changed, `recast` those of another class, levels or width. The rows are those
+## of the names it gave, or all in place where it set the names again, if they
+## held what came back. Else it is called a second time, on the same random
+## numbers, with a column that numbers the rows. Where that does not come back
+## whole, names it did not set again stand, or the rows na.omit keeps if it gave
+## those.
 callNaAction <- function(na.action, given, ...) {
   if (is.character(na.action)) {
     na.action <- get(na.action, globalenv(), mode = "function")
@@ -4232,61 +4225,58 @@ callNaAction <- function(na.action, given, ...) {
   held[c("names", "class")] <- list(names(given), "data.frame")
   kept <- as.list(kept)[names(given)]
   attributes(kept) <- held
-  places <- seq_len(nrow(given))
+  # columns of values alone, in the order given, at the rows 'at' where given
+  read <- function(frame, at = NULL) {
+    lapply(as.list(frame)[names(given)], function(column) {
+      column <- if (is.null(at)) column else cutBasisRows(column, at)
+      if (is.numeric(column)) as.double(column) else as.vector(column)
+    })
+  }
+  returned <- read(kept)
+  # but for what was missing
+  same <- function(was, is) identical(was[!is.na(was)], is[!is.na(was)])
+  holds <- function(at) {
+    length(at) == nrow(kept) && all(mapply(same, read(given, at), returned))
+  }
   names <- attr(kept, "row.names")
-  named <- match(names, attr(given, "row.names"))
-  told <- is.character(names) && !anyNA(named)
-  contents <- function(column) {
-    if (is.numeric(column)) as.double(column) else as.vector(column)
-  }
-  # the rows a column vouches for, whose values are its own and came back
-  vouches <- function(was, is) {
-    was <- cutBasisRows(was, named)
-    there <- rowSums(is.na(as.matrix(was))) == 0
-    was <- cutBasisRows(was, there)
-    there &
-      !anyDuplicated(unclass(was)) &
-      identical(contents(was), contents(cutBasisRows(is, there)))
-  }
-  vouched <- function() all(Reduce(`|`, Map(vouches, given, kept)))
-  if (told && (!all(names %in% places) || vouched())) {
-    at <- named
-  } else {
-    # second, so that the first and the last column stay so, and of a name
-    # that data.frame() leaves as it is
-    numbered <- append(as.list(given), list(dbartsRowIndex = places), 1L)
+  named <- if (is.character(names)) match(names, row.names(given)) else NA
+  at <- if (anyNA(named)) seq_len(nrow(given)) else named
+  if (!holds(at)) {
+    # last but one, as a function can read the last column by its place; of a
+    # name data.frame() leaves as it is; and from n + 1, as ranks start at 1
+    numbers <- list(dbartsRowIndex = nrow(given) + seq_len(nrow(given)))
+    numbered <- append(as.list(given), numbers, length(given) - 1L)
     attributes(numbered) <-
       replace(attributes(given), "names", list(names(numbered)))
     seed <- readGlobalSeed()
     restoreSeed()
-    found <- tryCatch(
-      na.action(numbered, ...)[["dbartsRowIndex"]],
+    again <- tryCatch(
+      as.list(suppressMessages(suppressWarnings(na.action(numbered, ...)))),
       error = function(e) NULL
     )
     writeGlobalSeed(seed)
-    # a function that goes by as.matrix() can make the numbers text
-    at <- match(suppressWarnings(as.numeric(as.character(found))), places)
-    # names never repeat, so numbers that do beside them were changed, as by a
-    # function that pulls in the extremes of every column
-    spoiled <- anyNA(at) || (told && anyDuplicated(at) > 0L)
-    if (length(at) != nrow(kept) || spoiled) {
-      told <- told && !identical(names, as.character(seq_along(names)))
-      if (!told && nrow(kept) != length(places)) {
-        stop("cannot tell which rows 'na.action' kept", call. = FALSE)
+    at <- match(again$dbartsRowIndex, numbers$dbartsRowIndex)
+    whole <- length(at) == nrow(kept) && !anyNA(at) && !anyDuplicated(at)
+    if (!whole || !identical(read(again), returned)) {
+      setAgain <- anyNA(named) ||
+        identical(names, as.character(seq_along(names)))
+      at <- if (setAgain) which(stats::complete.cases(given)) else named
+      if (setAgain && !holds(at)) {
+        stop(
+          "cannot tell which rows 'na.action' returned; ",
+          "it should keep the row names",
+          call. = FALSE
+        )
       }
-      at <- if (told) named else places
     }
   }
-  was <- if (identical(at, places)) given else given[at, , drop = FALSE]
-  differs <- function(part) {
-    !mapply(function(a, b) identical(part(a), part(b)), was, kept)
-  }
-  recast <- differs(function(column) list(oldClass(column), levels(column)))
-  changed <- differs(function(column) list(dim(column), contents(column)))
+  kind <- function(column) list(oldClass(column), levels(column), ncol(column))
+  recast <- !mapply(identical, lapply(given, kind), lapply(kept, kind))
+  changed <- recast | !mapply(identical, read(given, at), returned)
   list(
     frame = kept,
     at = at,
-    changed = names(given)[recast | changed],
+    changed = names(given)[changed],
     recast = names(given)[recast]
   )
 }
