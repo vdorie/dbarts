@@ -672,6 +672,24 @@ for (j = 0; j < numCovariates_; ++j) ...           withCount(numCovariates_, [&]
   `WarmRows` (one hint a cache line) is timed with and without on x86 at 75 and 200 trees; it becomes an architecture
   switch only if x86 loses with it. A portable bit count in [`SparseColumnData`](../../src/bartcore/data.hpp) (C5) is
   timed on sparse cells and kept if x86 gains and arm64 does not lose.
+- **As built.** Time over the engine before each fix, on x86 (an i3-14100), 75 trees unless named; on arm64
+  `numeric` at 200 rows takes 0.94 of the cycles with the first and 0.95 with the second.
+
+  | fix | cells | time | answer |
+  |---|---|---|---|
+  | the columns that can split | `numeric`, `numeric100`, `factor10`, 200 rows | 0.93, 0.81, 0.90 | kept |
+  | the table by depth | `numeric`, `numeric100`, 200 rows | 0.95, 0.95 | kept |
+  | small fills as loops | `numeric`, `probit`, 200 rows | 1.02, 1.01 | dropped |
+  | arm 6 | `multinomial`, 200 and 5,000 rows | 0.97, 0.95 | kept |
+  | no hint | `numeric`, 100,000 rows, 75 and 200 trees | 0.95, 0.96 | off on x86 alone |
+  | the bit count | `sparse5`, 5,000 and 100,000 rows | 0.98, 0.98 | kept where there is no count instruction |
+
+  - The columns that can split at a root are listed once a sweep for each forest and dropped when its moves end
+    ([`OpenColumnsScope`](../../src/bartcore/model.hpp)), so data setters have nothing to reset. It is a list and not a
+    yes or no, so columns of few cuts and factors gain too, and counting or drawing a column asks only a node's
+    ancestors. An interaction constraint, trees with different columns, and DART's draw of a column take the walk.
+  - The table names the base and power it was formed under and is formed again under any others.
+  - A grow sweep keeps no draw, so its check leaves the probabilities unformed too.
 - **Tier:** engine. **Draws:** none (the table holds the same values the calls return). **RNG class:** neutral.
 - **Gates:** the neutral battery; multinomial-equivalence `--bitwise` covers arm 6.
 - **Bench:** `numeric` and `numeric100` at 200 rows (target: x86 0.81-0.84, arm64 0.85-0.90); `multinomial` at 200
@@ -1087,6 +1105,7 @@ treeResidual[i] = meanResid[i] / sqrt(divisor[i]);     GatheredFit{inverseNewH, 
   [`assertForestCachesMatchLeaves`](../../src/bartcore/chain.hpp)).
 - **Before the re-record:** the R suite run at shifted seeds, and every test that passes by luck mended (in
   test-warm-start-kinds.R and test-augmentation.R): S7 moves every fit's draws, which gives each test a new seed.
+  The sampler suite of tests/cpp is run at shifted seeds too: twelve of its checks hold at their shipped seed only.
   The new Polya-Gamma rule's cut-offs timed on arm64, about an hour, in the sitting of S4's owed cells; that
   timing can move them.
 - **Bench**, against the tip S7 branches from (expectations from the machine lens, divided by its row-test-alone
