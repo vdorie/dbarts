@@ -112,9 +112,9 @@ S0 adds `src/bartcore/rowpass.hpp`; its pieces and who builds on them:
 | `GatheredFit`, `DenseFit`, `ResidualRolled`, `ResponseLess` | a row's value | S4b (a test-row twin); S7b adds a multiplicative sibling |
 | `StoreRow`, `WarmRows`, `AddToLeaf<kind, Sums>{leafOf, weights, sums}` | what is done with a value | S7a (`leafOf` becomes a functor); S7b (a count vector in place of the weights); S7c adds a third `LeafSum`; S9 retimes `WarmRows` |
 | `LeafSum`, `RowWeights<kind>`, `withRowWeights` | which sums a pass takes, chosen once from the weights | S7b, S7c |
-| `LeafBanks<kind>` (`count = 4`) | the one owner of the bank count; a node's sums of one kind share a slot | S7a (C1) makes the count a template parameter with 4 as the package's value, so a test can build 8; C15 changes only that value |
+| `LeafBanks<kind>` (`count = 4`) | the one owner of the bank count; a node's sums of one kind share a slot | S7a (C1) makes the count a template parameter with 4 as the package's value, so a test can build 8; C15 sets that value, a platform at a time |
 | `LeafRuns<kind>`, `gathersInRuns<kind>`, `gatherInBanks` | on arm64, unweighted sums run in registers and reach the banks with the same bits; the one place a platform chooses | S7a gathers through it; S7c's third kind states its own choice |
-| `RowSums`, `sumRows` | a leaf's sum w and sum w z, in fives | S7b's leaf scoring; S7c (C28); S8 deletes what they replaced |
+| `RowSums`, `sumRows` | a leaf's sum w and sum w z, in fives | S7b's leaf scoring; S7c (C28, four lanes); S8 deletes what they replaced |
 
 S3 adds a forced-unroll macro, `BARTCORE_UNROLL`, beside `BARTCORE_ALWAYS_INLINE`.
 
@@ -254,10 +254,11 @@ alternative.
   template, which multiplies the instantiations.
 - **C15. Whether to hold eight sum banks is timed before 1.0-0, by S7's implementer as S7's first step,** once
   speed-peer-analysis has reported (its prototypes of scoring decide what the banks sum): `LeafBanks::count` 4 against 8
-  on both machines, at one and four chains. Eight is adopted in S7 if both machines gain at least 2 percent; otherwise
-  the count stays 4 and the figures are recorded here. The prototype's gain, 13 to 21 percent on arm64 and none on x86,
-  was measured without `LeafRuns`, which removes the same wait for unweighted sums. Alternative: no timing unless that
-  analysis asks for one, which leaves a change that moves every draw to a later release.
+  on both machines, at one and four chains, weighted and not, and eight without `LeafRuns` too. Each platform takes the
+  count that is faster on it, as `gathersInRuns` is chosen by platform; the reference build uses one count everywhere,
+  so baselines still compare across machines. The prototype's gain, 13 to 21 percent on arm64 and none on x86, was
+  measured without `LeafRuns`, which removes the same wait for unweighted sums. Alternative: eight only if both machines
+  gain at least 2 percent, which gives up arm64's gain where x86 has none.
 - **C16. The linear leaf's register accumulators (linear-leaf-sums-accumulator, Order 58) are S7d, before 1.0-0.** S3's
   first timing decides: built if they gain on either machine and lose on neither, against S3's template; otherwise the
   item closes with that result. S7d is written beside S7 on a side branch from S3 and joins its one re-record, since it
@@ -312,10 +313,10 @@ alternative.
   C25). Alternative: scale it by the 1.6 to 1.9 times the second estimates ran over the first, 18 to 28.
 - **C27. The latent draws' neutral slice (L1) lands alone, now; the ones that move draws (L2 to L6) join S7,** so draws
   move once; L7 follows S7 (dec-B1009). Alternative: L2 to L6 as a landing of their own, with a second re-record.
-- **C28. S7c fixes in the code how the first `n % 5` products of a weighted leaf sum join it** (`sumRows`: product and
-  add apart, as in the fives), where S0 leaves to each compiled copy whether the two fuse. It moves the draws of
-  weighted fits (13 of 57 double scenarios in S0's trial), so S7 is its one cheap time. Alternative: leave it to the
-  compiler, and a new compiler or a new copy of the loop can move a released draw.
+- **C28. S7c sums one leaf's rows in four lanes, as the banks do** (`sumRows`), each product formed in its own
+  statement, so no sum hangs on whether a compiler fuses a leading product with its add. It moves every fit's draws, so
+  S7 is its one cheap time. Alternative: keep the fives and form the first `n % 5` weighted products apart from their
+  adds, which moves weighted fits alone and keeps an order taken from deleted code.
 - **C29. A gp leaf's test fits are formed in its own tree's step; every other leaf's are gathered once, after the
   forest's last tree** (S4b). The gp leaf's test-row weights live in buffers the next tree's draw overwrites. Each test
   row takes its additions in tree order in both. Alternative: gather every kind in the tree's step, one path, which
@@ -1022,6 +1023,10 @@ One feature, merged once; the shifting battery runs once, at its end. It starts 
 Slice order: the timings of C15 and C22, then S7a, S7c, S7b, with S4b on main before S7b (C38); the
 latent draws' branch, L2 to L6 ([The latent draws' slices](#the-latent-draws-slices)), merges in before the re-record.
 
+**The first step is the two timings.** C15's takes eight banks without `LeafRuns` too, weighted and not, and each
+platform keeps the faster count. Where arm64 takes eight without `LeafRuns`, that form goes, and neither S7a nor S7c
+asks `gathersInRuns` anything.
+
 **S7a, scoring a proposal in place.**
 
 - **States once:** a proposed split's two children's sums, from the row test, without moving a row; rows move only
@@ -1029,7 +1034,7 @@ latent draws' branch, L2 to L6 ([The latent draws' slices](#the-latent-draws-sli
   every rule and storage S2 covers. The sums go through `AddToLeaf` and `LeafBanks`, which own the weighted kinds and
   the bank grouping ((b0 + b1) + b2) + b3 (C1): `AddToLeaf`'s row-to-node map becomes a functor, the leaf map for the
   row pass and the row test (two nodes, left and right) for scoring, and `LeafBanks` takes its count as a template
-  parameter whose package value is 4. The pass goes through `gatherInBanks`, so on arm64 its unweighted sums run in
+  parameter whose package value C15 sets. The pass goes through `gatherInBanks`, so on arm64 its unweighted sums run in
   registers where that pays; two nodes that alternate row by row are the runs' worst case, so both forms are timed
   there and `gathersInRuns` is asked for scoring apart if they differ from the row pass. The pass also counts the rows
   each child takes, which the reorder gives today and the empty-child veto and the unweighted sums read.
@@ -1108,14 +1113,27 @@ treeResidual[i] = meanResid[i] / sqrt(divisor[i]);     GatheredFit{inverseNewH, 
   ([`workingWeightsVaryPerSweep`](../../src/bartcore/chain.hpp)), multinomial's precisions, a mean forest beside a
   variance forest, and several forests with multipliers. The kind states its own `gathersInRuns`, timed on arm64: it
   carries one sum a slot, as the unweighted kind does.
-- C28: `sumRows` forms the first `n % 5` weighted products apart from their adds, as it forms the fives. test_rowpass
-  pins it bitwise on the reference build, at every `n % 5`, against a loop that stores each product before adding it.
-- Eight banks (C15) and the sums of squares folded into the total-fit pass (C22), each if its timing gains.
+- Row order at every root split, not only for a dense numeric column with nothing missing
+  ([`rootSplitsInRowOrder`](../../src/bartcore/tree.hpp), C12). Sparse and dense storage of a column then give the same
+  draws, so the help for `sparseDensityThreshold` and the tolerance in test-engine-constants.R that say otherwise go.
+- The prior draw rebuilds the row-to-leaf map ([`rebuildLeafOf`](../../src/bartcore/chain.hpp)) where it now marks it
+  stale, and [`leafOfStale`](../../src/bartcore/chain.hpp) goes with its tests. The rescaling moves then run on sweep 1
+  with every leaf at zero, which the builder checks.
+- C28: `sumRows` sums one leaf's rows in four lanes, as the banks do, each product formed in its own statement.
+- A rescaling step scales the cached total in place, and [`totalFitsScaleBound`](../../src/bartcore/chain.hpp) goes
+  with its undo field and forced test. This follows total-fits-schedule, whose sum of the trees every 100 sweeps bounds
+  the error by itself.
+- The gp leaf draw ([`drawByMatheronsRule`](../../src/bartcore/model.hpp)) keeps the gathered loop alone, without the
+  second loop for weights none of which is zero.
+- [`formReportedFits`](../../src/bartcore/chain.hpp) adds the offset in the same pass, not in one of its own.
+- Eight banks (C15), by platform, and the sums of squares folded into the total-fit pass (C22), if their timing gains.
 
 **S7d, linear-leaf sums (C16)**, is not built: the register accumulators lost to S3's template on x86.
 
 - **Tier:** engine, shifting. **Draws:** S7a every fit, in its last digits; S7b variance-forest fits; S7c weighted fits
-  (arm 3 those with fixed weights, C28 all), and every fit if C15 is adopted; L2 to L6 as in their section. Of these only gaussian and probit fits,
+  (arm 3 those with fixed weights), and every fit through C28 and, where a platform takes eight banks, C15; root order
+  factor, sparse and missing-value columns; the map after a prior draw, fits that draw from the prior; the rescaling
+  bound probit and logistic with drawn k; the gp loop gp fits; the offset pass reported fits; L2 to L6 as in their section. Of these only gaussian and probit fits,
   weighted or not, were ever released: run on the 0.9-34 release, `bart()` and `dbartsControl()` take no variance
   forest, storage, family or leaf argument.
 - **Gates:** the shifting battery. Exact gates (quick): bd-balance.R (plain, weighted, constmissing, zeroweight),
@@ -1152,13 +1170,16 @@ treeResidual[i] = meanResid[i] / sqrt(divisor[i]);     GatheredFit{inverseNewH, 
   used for the inverse; the variance leaf map not rebuilt at `setState`; the rollback leaving the table at the
   proposal; `setData` rescattering from a stale table; re-anchoring that skips the table; a moved product left
   unmarked at the commit. S7c: arm 3 chosen for logistic, for Student-t errors and for a mean forest beside a variance
-  forest (weights that change); the leading products of `sumRows` fused.
+  forest (weights that change); a row past the last four left out of `sumRows`; the map left as it was after a prior
+  draw.
 - **Stacks on:** S2 (the row test), S4 (variance replay), S3 and S9 (moves.hpp and model.hpp hunks land first).
 - **Board:** the chain split (dec-B764) then builds its shared
   forest base on the map storage, and rule-gibbs-linear-variance-leaves scores a variance leaf's candidates from S7b's
   node pair. **Hours:** 35 to 51 (the timings of C15 and C22 1 to 2; S7a 5 to 7, with the standing check; S7b 21 to 31:
   the table and each path that reads it, the count vector, the pins; S7c 3 to 5; the re-record and the exact gates 5 to
-  6); L2 to L6 apart, 18 to 22.
+  6); L2 to L6 apart, 18 to 22. S7c's other small changes (row order at the root, the map after a prior draw, lanes in
+  `sumRows`, the rescaling bound, the gp loop, the offset pass) are not in these figures: no like slice to scale them
+  from.
 
 ### S10. R per-call costs
 

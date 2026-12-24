@@ -5893,6 +5893,18 @@ On dbarts's main (pull request 178; 2026-12-24). Agent's calls, the builder's; c
 9. Not shown to the function: a hurdle fit's offset written as list(zero = , positive = ), and a multinomial offset given as a data frame. Their rows are still cut with the rest. Alternative: show each as a column.
 Record: R/data.R (callNaAction, rowsTaken, takeOwnNaAction), R/bart.R, R/dbarts.R, R/mixedMatrix.R; inst/tinytest/test-na-action.R, test-sparse-forests.R, test-arguments-once.R; man/na.keepPredictors.Rd, man/bart.Rd, man/dbarts.Rd; inst/NEWS.Rd. Marked: agent's calls, not yet read by the maintainer; that call 1 of dec-A676 is revised was told to him, 2026-12-24. See also: [dec-A675], [dec-A676], [dec-A680], [dec-B1026]. [dec-A681]
 
+**Seven changes that were set aside to keep the draws go into the slice that moves them: the calls made taking them**
+From a reading of dbarts's main for what was turned down because it moves draws (d55defc41; 2026-12-24). Orchestrator's calls, on the maintainer's words of that day: "We shouldn't resist changes that are better solutions, just because we would have to recompute something." They join S7 of the engine plan; none moves the posterior. Nothing was built or timed for them; speeds are earlier timings and line counts are estimates. Each call with its alternative:
+1. Each platform takes the sum-bank count that is faster on it, eight being timed without the run-gathering form too and weighted too, and the reference build uses one count everywhere (the plan's C15). On arm64 eight banks were 13 to 21 percent faster than four before that form existed, and on x86 no faster. The alternative is to leave it as it stands: eight only if both machines gain at least 2 percent.
+2. Every root split starts in row order, so sparse and dense storage of a column give the same draws. The alternative is to leave it as it stands: row order only for a dense numeric column with nothing missing.
+3. The row-to-leaf map is rebuilt after a prior draw, and the stale mark goes. The alternative is to leave it as it stands: sweep 1 keeps its old sums.
+4. One leaf's rows are summed in four lanes, as the banks sum them, replacing the plan's C28. The alternative is to leave it as it stands: fives, with C28 pinning how the first rows join.
+5. A rescaling step scales the cached total in place, the sum of the trees every 100 sweeps bounding the error. The alternative is to leave it as it stands: a bound past which the trees are summed again.
+6. The gp leaf draw keeps one loop. The alternative is to leave it as it stands: a second loop where no weight is zero.
+7. The offset is added to the reported fits in the pass that forms them. The alternative is to leave it as it stands: a pass of its own.
+Missing directions drawn at first sight stay, as dec-B321 rules, for the maintainer's own reason: missingness is not possible until seen. The alternative was to draw them from the start for numeric columns, a slice of its own, designed first.
+Record: docs/plans/engine-abstractions.md (C15, C28, S7). Marked: agent's calls, not yet read by the maintainer. See also: [dec-A630], [dec-B321]. [dec-A682]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
