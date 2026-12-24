@@ -8814,13 +8814,15 @@ private:
 
 #ifndef NDEBUG
   /// Folds forest f's working response for this sweep into its running
-  /// maximum of max_i |forestY_i|, the scale its cache's rounding grows with.
-  /// A combiner's response divides by the forest's multiplier, which the
+  /// maximum of max_i |forestY_i| since its trees were last summed
+  /// (totalFitsSumInterval), the scale its cache's rounding grows with. A
+  /// combiner's response divides by the forest's multiplier, which the
   /// amplitude snap lets reach 2^26 times the data's scale.
   void noteForestResponseScale(size_t f, const double* forestY) {
     if (forestResponseScale_.size() < forests_.size())
       forestResponseScale_.resize(forests_.size(), 0.0);
-    double scale = forestResponseScale_[f];
+    double scale =
+      sweepCount_ % totalFitsSumInterval == 0 ? 0.0 : forestResponseScale_[f];
     for (size_t i = 0; i < data_.numObservations; ++i)
       scale = std::max(scale, std::fabs(forestY[i]));
     forestResponseScale_[f] = scale;
@@ -10578,7 +10580,7 @@ private:
   std::vector<unsigned char> structureFrozenByForest_;
 #ifndef NDEBUG
   // The debug cache check's scale: per forest, the running maximum of
-  // max_i |forestY_i| over every sweep this chain has taken.
+  // max_i |forestY_i| over the sweeps since its trees were last summed.
   std::vector<double> forestResponseScale_;
 #endif
   // Diagnostic only, never read by the sampler: how many (tree, sweep) bodies

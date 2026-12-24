@@ -26,7 +26,10 @@ newSampler <- function(storage) {
     )
   )
 }
-gap <- function(sampler, n.burn = 99L) {
+# after n.burn iterations and one more, which is to be the sampler's 100th since
+# it was made or its state set, or its 200th: a setter does not start the count
+# again
+gap <- function(sampler, n.burn) {
   fits <- sampler$run(n.burn, 1L)$train
   max(abs(as.vector(fits) - as.vector(sampler$predict(x))))
 }
@@ -45,11 +48,11 @@ for (storage in c("double", "single")) {
   restored$setState(sampler$state)
 
   sampler$setOffset(NULL, updateScale = FALSE)
-  expect_true(gap(sampler) < tolerance, info = paste(storage, "offset"))
-  expect_true(gap(restored) < tolerance, info = paste(storage, "restored"))
+  expect_true(gap(sampler, 47L) < tolerance, info = paste(storage, "offset"))
+  expect_true(gap(restored, 99L) < tolerance, info = paste(storage, "restored"))
 
   sampler$setResponse(y + far, updateScale = FALSE)
   invisible(sampler$run(0L, 1L))
   sampler$setResponse(y, updateScale = FALSE)
-  expect_true(gap(sampler) < tolerance, info = paste(storage, "response"))
+  expect_true(gap(sampler, 98L) < tolerance, info = paste(storage, "response"))
 }

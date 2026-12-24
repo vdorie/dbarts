@@ -636,9 +636,10 @@ std::vector<double> farOffset(std::size_t length, double size) {
 /// to the bit after the chain's 100th and 200th sweeps and after no sweep
 /// beside them, whatever was fitted in between. A sweep at an offset of 1e16
 /// leaves an error past 1e-6 in the total, which is there until the next sum
-/// and gone from it on, to within \p rounding. A coupling that moves its
-/// forests' levels after the sum (\p movesLevels) adds to total and leaves
-/// apart, so there the sum shows only in what it clears.
+/// and gone from it on, to within \p rounding; the debug cache check allows for
+/// that offset until then and no longer. A coupling that moves its forests'
+/// levels after the sum (\p movesLevels) adds to total and leaves apart, so
+/// there the sum shows only in what it clears.
 template <typename Make, typename Install>
 void testSchedule(const std::string& model, std::size_t offsetLength,
                   double rounding, bool movesLevels, Make&& make,
@@ -655,7 +656,8 @@ void testSchedule(const std::string& model, std::size_t offsetLength,
     auto sampler = make(&rng);
     const auto& chain = sampler->chain(0);
     Results results;
-    bool sums = true, onlyThen = true, stays = true, recovers = true;
+    bool sums = true, onlyThen = true, stays = true, recovers = true,
+         tightens = true;
     for (std::size_t sweep = 1; sweep <= 210; ++sweep) {
       if (sweep == 130) install(*sampler, far.data());
       if (sweep == 131) install(*sampler, none.data());
@@ -668,11 +670,16 @@ void testSchedule(const std::string& model, std::size_t offsetLength,
       if (sweep == 199) stays = largest > 1e-6;
       if (sweep < 130 || sweep >= 200)
         recovers = recovers && largest <= rounding;
+      if (sweep == 200 || sweep == 201)
+        for (std::size_t f = 0; f < chain.numForests(); ++f)
+          tightens = tightens && (TestPeer::responseScaleSeen(chain, f) >
+                                  1e6) == (sweep == 200);
     }
     check(sums, label("sweeps 100 and 200 sum every forest's trees").c_str());
     check(onlyThen, label("the sweeps beside them do not").c_str());
     check(stays, label("a far sweep's rounding is there until then").c_str());
     check(recovers, label("and gone after it").c_str());
+    check(tightens, label("the cache check forgets it then too").c_str());
   }
   ext_rng_destroy(rng);
 }
@@ -801,7 +808,8 @@ struct SeededSampler {
 };
 
 /// The count is the chain's: the runs its sweeps are cut into and the threads
-/// they are given move no bit. A state set starts it again, its trees summed
+/// they are given move no bit, and an offset put in from the sweep hook at
+/// every sweep leaves it alone. A state set starts it again, its trees summed
 /// as they go in, so two samplers given one state agree to the bit wherever
 /// each was before; the chain the state was read from, which kept its rounding
 /// and its count, agrees with them to rounding.
@@ -820,6 +828,20 @@ void testCountIsTheChains() {
         "the total's sums: one run is its sweeps run one by one");
   check(sameBits(whole.values(), threaded.values()),
         "the total's sums: runs of other lengths on two threads are the same");
+
+  SeededSampler hooked(data, 1, 1, 52);
+  const std::vector<double> offset = farOffset(DoorData::n, 0.1);
+  auto install = [&](ChainView& view, std::size_t, std::size_t, bool) {
+    view.setOffsetHoldingScale(offset.data());
+    return false;
+  };
+  Results none;
+  hooked.sampler->run(99, 0, none, {}, sweepHookOf(install));
+  const bool apart = totalGap(hooked.sampler->chain(0), 0) > 0.0;
+  hooked.sampler->run(1, 0, none, {}, sweepHookOf(install));
+  check(apart && totalGap(hooked.sampler->chain(0), 0) == 0.0,
+        "the total's sums: an offset installed at every sweep's hook moves "
+        "none");
 
   SamplerStateData state;
   whole.sampler->getState(state);

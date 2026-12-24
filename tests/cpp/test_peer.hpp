@@ -340,6 +340,11 @@ struct TestPeer {
                                                       std::size_t f) {
     return chain.forests_[f].totalFits;
   }
+  /// The largest working response forest f's debug cache check allows for.
+  template <IntegrableLeafModel L, typename R>
+  static double responseScaleSeen(const Chain<L, R>& chain, std::size_t f) {
+    return chain.forestResponseScale_[f];
+  }
   /// Forest f's leaf scale, the per-tree prior sd on the working scale.
   template <IntegrableLeafModel L, typename R>
   static double leafScale(const Chain<L, R>& chain, std::size_t f) {
