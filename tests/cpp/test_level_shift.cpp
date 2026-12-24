@@ -260,6 +260,15 @@ void runOrbitCase(const OrbitCase& spec) {
                              spec.weighted ? weights.data() : nullptr,
                              offset.data(), spec.family, 1.0, 3.0,
                              0.37804942330213542, options, &chainRng);
+  // four cuts from one row of column 0 to the next, so that a leaf can be split
+  // with every row on one side
+  std::vector<double> cuts(4 * n - 1);
+  for (std::size_t c = 0; c < cuts.size(); ++c)
+    cuts[c] = (static_cast<double>(c) + 0.5) / static_cast<double>(4 * n);
+  const double* const cutsOfColumn[] = {cuts.data()};
+  const std::uint32_t numCuts[] = {static_cast<std::uint32_t>(cuts.size())};
+  const std::size_t cutColumn[] = {0};
+  sampler.setCutPoints(cutsOfColumn, numCuts, cutColumn, 1, x.data());
   Results none;
   sampler.run(80, 0, none);
   auto& chain = sampler.chain(0);

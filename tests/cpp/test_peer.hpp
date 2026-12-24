@@ -687,8 +687,10 @@ struct TestPeer {
     return chain.rng_;
   }
   /// Strands an empty leaf in forest 0, which no public mutation does: the
-  /// first leaf whose rows all code at 1 or more on ordinal column 0 is split
-  /// just below its lowest code, so every row goes right. The right child
+  /// first leaf that ordinal column 0 can still split below its rows' lowest
+  /// code is split there, so every row goes right. A cut its ancestors have used
+  /// up, or a column its tree may not use, would make a split no sampler makes,
+  /// whose node may have no column left for a move to draw. The right child
   /// keeps the leaf's value, the empty left one takes emptyValue, and the map
   /// and totalFits are rebuilt, so the fits do not move. Returns the empty
   /// leaf as (tree, node), or (numTrees, -1) when no leaf qualifies.
@@ -707,7 +709,11 @@ struct TestPeer {
         xint_t lowest = naCode;
         for (std::size_t m = node.begin; m < node.end; ++m)
           lowest = std::min(lowest, chain.data_.codeAt(0, tree.indices[m]));
-        if (lowest == 0 || lowest == naCode) continue;
+        std::int32_t first, last;
+        tree.splitInterval(chain.data_, b, 0, &first, &last);
+        if (!tree.variableAvailable(chain.data_, b, 0) || lowest == naCode ||
+            static_cast<std::int32_t>(lowest) <= first)
+          continue;
         Rule rule;
         rule.variableIndex = 0;
         rule.setSplitIndex(static_cast<std::int32_t>(lowest) - 1);
