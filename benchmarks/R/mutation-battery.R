@@ -1220,8 +1220,8 @@ mutations <- c(
     r3(
       "m97",
       "src/bartcore/pgdraw.hpp",
-      "  if (!marked && takesStep(b, absPsi))",
-      "  if (takesStep(b, absPsi))",
+      "  if (!marked && takesStep(b))",
+      "  if (takesStep(b))",
       kCppSuite("pgrows"),
       "per-row rule: the rule steps a marked row from its old omega in place of a fresh draw"
     ),
