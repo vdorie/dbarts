@@ -24,14 +24,14 @@ precut <- function(values, cuts) {
   result
 }
 
+categories <- factor(sample(c("a", "b", "c"), n, TRUE))
+
+# forests = NULL is the multinomial model, whose forests are its categories
 make <- function(values, n.cuts, forests) {
-  dbarts(
+  args <- list(
     values,
-    y,
-    forests = forests,
+    if (is.null(forests)) categories else y,
     n.cuts = n.cuts,
-    n.trees = 20L,
-    sigest = 1,
     control = dbartsControl(
       n.chains = 1L,
       n.threads = 1L,
@@ -41,11 +41,19 @@ make <- function(values, n.cuts, forests) {
       seed = 11L
     )
   )
+  if (is.null(forests)) {
+    args$family <- "multinomial"
+  } else {
+    args$forests <- forests
+    args$n.trees <- 20L
+    args$sigest <- 1
+  }
+  do.call(dbarts, args)
 }
-
 forestSets <- list(
   bases = list(forest(), forest(basis = ~ factor(z))),
-  shared = list(forest(), forest(), forest())
+  shared = list(forest(), forest(), forest()),
+  multinomial = NULL
 )
 
 for (name in names(forestSets)) {
@@ -63,11 +71,20 @@ for (name in names(forestSets)) {
     info = name
   )
   newx <- x[1:20, ]
-  expect_identical(
-    uneven$predictForests(newx),
-    even$predictForests(precut(newx, cuts)),
-    info = name
-  )
+  # a multinomial sampler has one prediction per category, not per forest
+  if (name == "multinomial") {
+    expect_identical(
+      uneven$predict(newx),
+      even$predict(precut(newx, cuts)),
+      info = name
+    )
+  } else {
+    expect_identical(
+      uneven$predictForests(newx),
+      even$predictForests(precut(newx, cuts)),
+      info = name
+    )
+  }
 
   # a grid set by hand: every other point of the second column, and the same
   # places among the already cut values
@@ -88,6 +105,28 @@ for (name in names(forestSets)) {
   expect_identical(
     unevenCopy$run(0L, 10L)$train,
     evenCopy$run(0L, 10L)$train,
+    info = name
+  )
+
+  # new values for one column: its grid is derived again at its own cap
+  values <- runif(n, 0, 2)
+  uneven$setPredictor(
+    values,
+    2L,
+    forceUpdate = TRUE,
+    updateCutPoints = "position"
+  )
+  grid <- uneven$data@cutPoints[[2L]]
+  expect_equal(length(grid), 20L, info = name)
+  even$setPredictor(
+    findInterval(values, grid, left.open = TRUE),
+    2L,
+    forceUpdate = TRUE,
+    updateCutPoints = "position"
+  )
+  expect_identical(
+    uneven$run(0L, 10L)$train,
+    even$run(0L, 10L)$train,
     info = name
   )
 }

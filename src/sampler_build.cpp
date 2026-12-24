@@ -688,7 +688,8 @@ void SamplerBuild::refuseSinglePrecision() const {
 // than dropped in silence. The calibration map fixes every forest's leaf scale
 // and k, a forest is built with no DART and no split probabilities, the
 // constant leaf is the one instantiation, the variance forest is built only
-// beside one forest and the test surface is left undefined. The leaf prior reaches the forests with no basis that state no sd
+// beside one forest and the test surface is left undefined. The leaf prior
+// reaches the forests with no basis that state no sd
 // (bartcore::forestsTakeLeafPrior), so k, its prior and a named sd are then
 // read.
 void SamplerBuild::refuseForestComposition() const {
