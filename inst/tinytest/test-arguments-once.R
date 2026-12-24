@@ -967,3 +967,41 @@ for (offset in expression(
   expect_equal(read@offset.test, dTest$o * 2)
 }
 rm(own, sd)
+
+# an offset only the caller can read has its values there on the test rows too
+twice <- data.frame(x = ppoints(20L), o = 1:20 / 10)
+twice$y <- twice$x
+beside <- y ~ x
+only <- local({
+  scale <- 3
+  dbarts::dbartsData(
+    beside,
+    twice,
+    twice[4:6, ],
+    offset = o * scale,
+    keep.data = FALSE
+  )
+})
+expect_equal(only@offset.test, twice$o[4:6] * 3)
+# weights that make a variable of their own name the columns alone
+twice$w <- rep(1:2, 10L)
+weighted <- dbarts::bart(
+  y ~ x,
+  twice,
+  weights = {
+    a <- w
+    a * 2
+  },
+  n.trees = 3L,
+  n.samples = 3L,
+  n.burn = 1L,
+  n.chains = 1L,
+  n.threads = 1L,
+  verbose = FALSE,
+  keepTrees = TRUE
+)
+expect_silent(predict(weighted, twice[1:3, ], type = "ppd"))
+expect_warning(
+  predict(weighted, twice[1:3, "x", drop = FALSE], type = "ppd"),
+  "add the column 'w'"
+)

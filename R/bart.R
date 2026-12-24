@@ -1915,9 +1915,7 @@ bart <- function(
       # term.labels/factor.levels onto the sampler's predictors and makes
       # predict's data.frame newdata coding (validateXTest) work
       matchedCall$formula <- extracted$x
-      if (identical(extracted$na.action, stats::na.pass)) {
-        matchedCall$na.action <- quote(stats::na.pass)
-      }
+      matchedCall <- handOn(matchedCall, extracted["na.action"])
     } else {
       if (missing(data) || is.null(data)) {
         stop(
@@ -2327,8 +2325,9 @@ withFamilySpec <- function(familySpec, family, result) {
 # validateXTest code a data.frame newdata.
 # 'subset' is read by the model frame, as on every formula fit; 'rows' are
 # the positions it keeps among the 'rows.total' handed over, both NULL without
-# one. The rows an 'na.action' drops are dropped when the sampler is built; the
-# values a caller's own function fills in are taken here.
+# one. The rows an 'na.action' drops are dropped when the sampler is built. A
+# caller's own function is called here, and the one returned in its place drops
+# the rows it dropped.
 extractMultinomialFormulaData <- function(
   matchedCall,
   callingEnv,
@@ -2386,26 +2385,22 @@ extractMultinomialFormulaData <- function(
   dropped <- dropRowIndex(modelFrame)
   modelFrame <- dropped$frame
   rows <- dropped$rows
-  if (!onlyDropsRows(na.action)) {
-    filled <- match.fun(na.action)(modelFrame)
-    if (identical(dimnames(filled), dimnames(modelFrame))) {
-      modelFrame <- frameColumnsPut(modelFrame, as.list(filled))
-      # the function has had its say, and sees no stand-in for this frame
-      na.action <- stats::na.pass
-    } else {
-      at <- rowsReturned(modelFrame, filled)
-      if (length(valuesChanged(modelFrame, filled, at)) > 0L) {
-        stop(
-          "'na.action' changed values and dropped rows, and a multinomial ",
-          "fit takes only one of the two; fill the values in before the call"
-        )
-      }
-    }
-  }
-
   y <- model.response(modelFrame)
   if (is.null(y)) {
     stop("family = \"multinomial\" requires a response in 'formula'")
+  }
+  if (!onlyDropsRows(na.action)) {
+    # what the function returned, a dropped row's response made missing, which
+    # a known action then drops and records as the function did
+    taken <- rowsTaken(na.action, modelFrame)
+    response <- names(modelFrame)[attr(terms(modelFrame), "response")]
+    columns <- union(response, taken$changed)
+    modelFrame <- frameColumnsPut(
+      modelFrame,
+      stats::setNames(lapply(columns, taken$whole), columns)
+    )
+    y <- model.response(modelFrame)
+    na.action <- settledNaAction(taken, y)
   }
 
   modelTerms <- terms(modelFrame)
@@ -4058,7 +4053,16 @@ ingestHurdleData <- function(
   dataCall[c("n.cuts", "useQuantiles")] <- NULL
   dataCall$keep.data <- FALSE
   handed <- list(formula = formula)
-  if (dataGiven && is.numeric(data) && any(is.infinite(data))) {
+  dataObject <- inherits(formula, "dbartsData")
+  matrixRoute <- !is.formula(formula) && !dataObject
+  kept <- if (matrixRoute && !is.null(subset)) {
+    keptRows(subset[[1L]], NROW(data))
+  }
+  if (
+    dataGiven &&
+      is.numeric(data) &&
+      any(is.infinite(if (is.null(kept)) data else data[kept]))
+  ) {
     stop(
       "family = \"hurdle.lognormal\" requires a non-negative, finite ",
       "numeric response"
@@ -4067,8 +4071,6 @@ ingestHurdleData <- function(
   if (dataGiven && "data" %in% names(dataCall)) {
     handed["data"] <- list(data)
   }
-  dataObject <- inherits(formula, "dbartsData")
-  matrixRoute <- !is.formula(formula) && !dataObject
 
   # an offset written as list(zero = , positive = ) states each part's: the
   # positive element rides the data object, the zero element is read beside it

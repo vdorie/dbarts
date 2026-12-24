@@ -189,3 +189,34 @@ expect_identical(
   as.matrix(dbartsData(stored$m, y, subset = c(2:9, NA, 50L))@x),
   as.matrix(dbartsData(stored$m, y, subset = c(2:9, 50L))@x)
 )
+# an infinite value in a row left out stops no hurdle fit
+amounts <- pmax(y, 0)
+hurdle <- function(...) fit(..., family = "hurdle.lognormal")
+expect_equal(
+  extract(hurdle(x, replace(amounts, 2L, Inf), subset = kept)),
+  extract(hurdle(x[kept, ], amounts[kept]))
+)
+expect_error(hurdle(x, replace(amounts, 5L, Inf), subset = kept), "finite")
+# a value missing in a sparse column counts as one
+stored$s[4L] <- NA
+expect_equal(
+  length(dbartsData(stored, y, na.action = na.omit, keep.data = FALSE)@y),
+  n - 1L
+)
+# xbart reads 'subset' once
+reads <- 0L
+invisible(dbarts::xbart(
+  x,
+  pair,
+  subset = {
+    reads <- reads + 1L
+    kept
+  },
+  family = "binomial",
+  n.trees = 5L,
+  n.samples = 4L,
+  n.burn = c(3L, 1L),
+  n.reps = 1L,
+  n.threads = 1L
+))
+expect_equal(reads, 1L)

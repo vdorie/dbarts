@@ -668,7 +668,7 @@ yWhole <- xWhole[, 1L] + rep_len(c(0.1, -0.2, 0.15, 0), 40L)
 xHoled <- replace(xWhole, 3L, NA)
 yHoled <- replace(yWhole, 7L, NA)
 named <- function(what) {
-  paste0("changed values of ", what, "; only a formula, as in bart\\(y ~ x")
+  paste0("changed values of ", what, "\\. Use a formula")
 }
 expect_error(own(xHoled, yHoled, na.action = halve), named("y and x"))
 expect_error(own(xWhole, yHoled, na.action = halve), named("y"))
@@ -700,25 +700,131 @@ sameDraws(
   own(y ~ x, holed, na.action = halve),
   own(y ~ x, handFilled)
 )
+# the columns are taken by name
+sameDraws(
+  own(y ~ x, holed, na.action = function(object, ...) halve(object)[2:1]),
+  own(y ~ x, handFilled)
+)
 sameDraws(own(xWhole, yWhole, na.action = halve), own(xWhole, yWhole))
-# rows dropped with a record, without one, and under row names set again
+# the rows are the ones the function kept, with a record or without, under
+# names set again or not; a value missing in the last row, and rows dropped for
+# no missing value, leave the names set again those of other rows
 gone <- c(3L, 7L)
+unnamed <- function(object) {
+  row.names(object) <- NULL
+  object
+}
+complete <- function(object, ...) object[complete.cases(object), ]
+later <- function(object, ...) unnamed(complete(object)[-(1:5), ])
+renamed <- function(object, ...) {
+  object <- later(object)
+  attr(object, "row.names") <- as.character(seq_len(nrow(object)))
+  object
+}
 for (drops in list(
   function(object, ...) na.omit(object),
-  function(object, ...) object[complete.cases(object), ],
-  function(object, ...) {
-    object <- na.omit(object)
-    row.names(object) <- NULL
-    object
-  }
+  complete,
+  function(object, ...) unnamed(na.omit(object)),
+  function(object, ...) unnamed(complete(object)),
+  function(object, ...) as.data.frame(lapply(complete(object), as.integer)),
+  function(object, ...) complete(object)[38:1, ]
 )) {
   sameDraws(
     own(xHoled, yHoled, na.action = drops),
     own(xWhole[-gone, ], yWhole[-gone])
   )
 }
-# a multinomial formula takes the values or the rows dropped, not both
-kinds <- data.frame(xHoled, kind = rep_len(c("p", "q", "r"), 40L))
+# the record is na.omit's
+for (drops in list("na.omit", complete, renamed)) {
+  expect_identical(
+    own(xWhole, replace(yWhole, 1:7, NA), na.action = drops)$na.action[1:5],
+    own(xWhole, replace(yWhole, 1:7, NA), na.action = na.omit)$na.action[1:5]
+  )
+}
+lastMissing <- replace(yWhole, 38L, NA)
+for (drops in list(later, renamed)) {
+  sameDraws(
+    own(xWhole, lastMissing, na.action = drops),
+    own(xWhole[-c(1:5, 38L), ], yWhole[-c(1:5, 38L)])
+  )
+}
+expect_error(
+  own(xWhole, yHoled, na.action = function(object, ...) {
+    complete(object)[c(1L, 1:20), ]
+  }),
+  "repeated rows"
+)
+expect_error(
+  own(xWhole, yHoled, na.action = function(object, ...) object[0L, ]),
+  "dropped every row"
+)
+expect_error(
+  own(xWhole, yHoled, na.action = function(object, ...) {
+    transform(object, a = 1)
+  }),
+  "must return the columns it is given, 'y', 'x', and no others"
+)
+
+# every family records the rows dropped where the function does not, so what
+# the fit holds is cut with them
+kindOf <- rep_len(c("p", "q", "r"), 40L)
+countsOf <- cbind(p = rep_len(1:4, 40L), q = rep_len(3:1, 40L), r = 2L)
+timesOf <- cbind(rep_len(1:5, 40L), rep_len(c(1, 1, 0), 40L))
+shift <- cbind(sin(1:40), cos(1:40), 0)
+colnames(shift) <- c("p", "q", "r")
+cutRows <- function(v) if (is.matrix(v)) v[-gone, ] else v[-gone]
+xTwo <- replace(xWhole, gone, NA)
+for (case in list(
+  list(timesOf, family = "aft"),
+  list(timesOf, family = "hazard"),
+  list(countsOf, family = "multinomial"),
+  list(countsOf, family = "multinomial", offset = shift),
+  list(factor(kindOf), family = "multinomial"),
+  list(factor(kindOf), family = "multinomial", offset = shift),
+  list(countsOf[, 1:2], family = "binomial"),
+  list(ifelse(yWhole > 0.5, yWhole, 0), family = "hurdle.lognormal")
+)) {
+  for (drops in list(complete, function(object, ...) {
+    unnamed(complete(object))
+  })) {
+    ours <- do.call(
+      own,
+      c(list(xTwo), case, na.action = drops, keepTrees = TRUE)
+    )
+    rowsCut <- case
+    rowsCut[names(rowsCut) != "family"] <- lapply(
+      rowsCut[names(rowsCut) != "family"],
+      cutRows
+    )
+    alone <- do.call(own, c(list(xWhole[-gone, ]), rowsCut, keepTrees = TRUE))
+    # a hazard fit's new rows hold the period too
+    newRows <- xWhole[1:4, ]
+    if (case$family == "hazard") {
+      newRows <- cbind(period = 1, newRows)
+    }
+    shifts <- if (!is.null(case$offset)) list(offset = shift[1:4, ])
+    set.seed(3L)
+    theirs <- do.call(predict, c(list(alone, newRows), shifts))
+    set.seed(3L)
+    expect_equal(do.call(predict, c(list(ours, newRows), shifts)), theirs)
+    expect_equal(unname(ours$y), unname(alone$y))
+    expect_equal(nobs(ours), nobs(alone))
+    expect_equal(unname(fitted(ours)), unname(fitted(alone)))
+    expect_equal(unname(residuals(ours)), unname(residuals(alone)))
+  }
+}
+# the periods of a subject are its own rows: a function is not asked of them
+expect_equal(
+  own(xTwo, timesOf, family = "hazard", na.action = later)$yhat.train,
+  own(
+    xWhole[-(1:7), ],
+    timesOf[-(1:7), ],
+    family = "hazard"
+  )$yhat.train
+)
+
+# bart's multinomial formula takes the values and the rows alike
+kinds <- data.frame(xHoled, kind = kindOf, w = rep_len(1:2, 40L))
 kinds$kind[7L] <- NA
 toP <- function(object, ...) {
   object$kind[is.na(object$kind)] <- "p"
@@ -726,11 +832,105 @@ toP <- function(object, ...) {
 }
 multinomialOf <- function(...) own(kind ~ a + b, ..., family = "multinomial")
 sameDraws(multinomialOf(kinds, na.action = toP), multinomialOf(toP(kinds)))
+for (after in list(na.omit, complete, function(object) {
+  unnamed(complete(object))
+})) {
+  ours <- multinomialOf(
+    kinds,
+    na.action = function(object, ...) after(toP(object)),
+    weights = quote(w),
+    offset = shift,
+    subset = 2:35
+  )
+  alone <- multinomialOf(
+    toP(kinds)[c(2L, 4:35), ],
+    weights = quote(w),
+    offset = shift[c(2L, 4:35), ]
+  )
+  sameDraws(ours, alone)
+  expect_equal(unname(ours$y), unname(alone$y))
+  expect_equal(unname(residuals(ours)), unname(residuals(alone)))
+}
+# na.exclude's record pads the residuals
+padded <- function(object, ...) na.exclude(object)
+for (fit in list(
+  own(xHoled, factor(kindOf), family = "multinomial", na.action = padded),
+  own(
+    kind ~ a + b,
+    data.frame(xHoled, kind = kindOf),
+    family = "multinomial",
+    na.action = padded
+  )
+)) {
+  expect_equal(unname(which(is.na(residuals(fit)[, 1L]))), 3L)
+}
+# a term that keeps its training values is coded with them on new rows
+curved <- own(
+  kind ~ poly(a, 2),
+  data.frame(xWhole, kind = kindOf),
+  family = "multinomial",
+  keepTrees = TRUE
+)
+expect_equal(
+  unname(predict(curved, data.frame(xWhole[1:5, ]))),
+  unname(curved$yhat.train[, 1:5, ])
+)
+
+# the function is called once, unless neither the row names nor the values tell
+# the rows; the second call is on the same random numbers and leaves the stream
+# as the first did
+calls <- 0L
+counted <- function(action) {
+  function(object, ...) {
+    calls <<- calls + 1L
+    action(object)
+  }
+}
+callsOf <- function(action, data = holed, formula = y ~ x) {
+  calls <<- 0L
+  own(formula, data, na.action = counted(action))
+  calls
+}
+narrow <- function(object) {
+  stopifnot(ncol(object) == 2L)
+  object
+}
+expect_equal(callsOf(na.omit), 1L)
+expect_equal(callsOf(function(object) unnamed(complete(narrow(object)))), 1L)
+calls <- 0L
+invisible(own(xHoled, yHoled, na.action = counted(complete)))
+expect_equal(calls, 1L)
+coarse <- data.frame(y = rep(0:1, 20L) + 0.5, x = rep(1:4, each = 10L))
+someRows <- function(object, ...) unnamed(object[sample(nrow(object), 30L), ])
+set.seed(4L)
+expect_equal(callsOf(someRows, coarse), 2L)
+after <- runif(1L)
+set.seed(4L)
+rowsDrawn <- sample(40L, 30L)
+expect_identical(after, runif(1L))
+set.seed(4L)
+expect_identical(
+  dbarts::dbartsData(
+    y ~ x,
+    coarse,
+    na.action = someRows,
+    keep.data = FALSE
+  )@rows,
+  rowsDrawn
+)
 expect_error(
-  multinomialOf(kinds, na.action = function(object, ...) na.omit(toP(object))),
-  "changed values and dropped rows"
+  own(y ~ x, holed, na.action = function(object, ...) {
+    unnamed(complete(halve(narrow(object)))[-1L, ])
+  }),
+  "cannot tell which rows"
 )
-sameDraws(
-  multinomialOf(kinds, na.action = function(object, ...) na.omit(object)),
-  multinomialOf(kinds[-gone, ])
-)
+set.seed(4L)
+invisible(own(y ~ x, coarse, na.action = function(object, ...) {
+  object <- unnamed(narrow(object))
+  object$x <- runif(40L)
+  object
+}))
+after <- runif(1L)
+set.seed(4L)
+rowsDrawn <- runif(40L)
+expect_identical(after, runif(1L))

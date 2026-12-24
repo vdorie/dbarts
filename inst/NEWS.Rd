@@ -1328,14 +1328,16 @@
             incorrect context}, or that the column was not found where the
             wrapper wrote the formula.
       \item A name in an \code{offset} expression that is no column of
-            \code{data} is looked for beside the formula before the place of
-            the call, as \code{lm} does and as \code{weights} and
-            \code{subset} were. Where both hold it, 0.9-34 used the other.
+            \code{data} is looked for beside the formula and then at the
+            place of the call, as \code{weights} and \code{subset} were.
+            For a call inside a function 0.9-34 took a global variable of
+            that name or, with none, could silently leave the offset out.
       \item A text column of a data frame of predictors brings only the
             values of the rows \code{subset} and \code{na.action} keep, as
             on a formula, and so do the indicator columns of a factor.
             0.9-34 made columns for the values of the dropped rows too. The
-            draws change where a value is lost.
+            draws change where a value is lost, and test data that hold a
+            lost value are refused.
       \item An expression given as \code{rbart_vi}'s \code{group.by} or
             \code{group.by.test}, such as \code{g + 1}, is read in
             \code{data} or \code{test} first, as a name is. 0.9-34 looked for

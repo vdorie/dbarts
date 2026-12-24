@@ -1505,6 +1505,20 @@ dbarts <- function(
       ifelse(is.na(statusForExpansion), NA_real_, timeForExpansion),
       xForExpansion
     )
+    # a caller's own function has been asked of the subjects, and is not asked
+    # again of their periods
+    if (!is.null(keptSubjects) && !onlyDropsRows(na.action)) {
+      statusForExpansion[!keptSubjects$keep] <- NA
+      matchedCall <- handOn(
+        matchedCall,
+        list(
+          na.action = settledNaAction(
+            keptSubjects,
+            replace(timeForExpansion, is.na(statusForExpansion), NA)
+          )
+        )
+      )
+    }
     expansion <- holdPeriods(expandDiscreteTimeHazard(
       xForExpansion,
       timeForExpansion,

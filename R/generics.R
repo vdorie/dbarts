@@ -816,6 +816,9 @@ trainingRowWeights <- function(object, weights, type) {
   rep_len(as.double(weights), nObs)
 }
 
+## The columns a fit's weights expression names, less the variables it makes.
+columnsNamed <- function(expr) setdiff(all.vars(expr), namesAssigned(expr))
+
 ## The weights a fit read from a column of its data, found in newdata alone
 ## (dec-B648): the fit's recorded weights expression evaluated on newdata, its
 ## names all columns there, never in the caller's frame. NULL where the fit's
@@ -836,7 +839,7 @@ newdataWeightsColumn <- function(object, newdata) {
   } else if (is.list(newdata) && !is.object(newdata)) {
     newdata
   }
-  if (!all(all.vars(argument[[2L]]) %in% names(columns))) {
+  if (!all(columnsNamed(argument[[2L]]) %in% names(columns))) {
     return(NULL)
   }
   value <- tryCatch(
@@ -2295,7 +2298,7 @@ fitWeightsColumns <- function(object) {
   if (is.null(argument)) {
     argument <- object[["weights.argument"]]
   }
-  if (is.null(argument)) character() else all.vars(argument[[2L]])
+  if (is.null(argument)) character() else columnsNamed(argument[[2L]])
 }
 
 ## Says once that predictive draws at rows holding no weights took weight 1,
