@@ -646,22 +646,33 @@ expect_equal(
   model.frame(dbarts::dbartsData(ours[-1L], ours$y, na.action = putBack)),
   model.frame(dbarts::dbartsData(ours[-1L], ours$y))
 )
-# nor names that a function sorted by themselves
-expect_error(
+# a function that sorts by the names keeps them, though ours sort another way,
+# and whatever it then does to the values
+dates <- ours
+row.names(dates) <- as.character(as.Date("2024-01-01") + 0:19)
+expect_identical(
+  rowsOfOurs(
+    function(object, ...) lagged(object[order(rownames(object)), ]),
+    dates
+  ),
+  2:20
+)
+expect_identical(
   rowsOfOurs(
     function(object, ...) {
-      names <- sort(rownames(object))
-      object <- object[order(object$x1), ]
-      rownames(object) <- names
-      standard(object)
+      standard(object[order(as.integer(rownames(object))), ])
     },
     ours[20:1, ]
   ),
-  "cannot tell which rows 'na.action' returned"
+  20:1
 )
-expect_error(
-  rowsOfOurs(function(object, ...) renumbered(without(object))),
-  "cannot tell which rows 'na.action' returned"
+# the values of the call under the given names are those to compare
+expect_identical(
+  rowsOfOurs(function(object, ...) {
+    object <- object[!rownames(object) %in% c("5", "9"), ]
+    renamed(transform(object, y = exp(y)))
+  }),
+  (1:20)[-c(5L, 9L)]
 )
 # numbered last but one, and not as ranks are; and by na.omit's own rows
 for (case in list(

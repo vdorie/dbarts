@@ -4195,7 +4195,7 @@ besideRowIndex <- function(na.action, rowCount) {
 ## held what came back. Else it is called again, on the same random numbers, with
 ## a column that numbers the rows, and they are those of the numbers, if they
 ## held it. Else once more, with row names of our own, and they are those of the
-## names, where both calls say so or this one found no such rows; of the numbers,
+## names, where it kept ours or found no such rows by them; of the numbers,
 ## where the values came back the same; or those na.omit keeps, if they held it.
 callNaAction <- function(na.action, given, ...) {
   if (is.character(na.action)) {
@@ -4270,9 +4270,10 @@ callNaAction <- function(na.action, given, ...) {
     third <- again(labels)
     ours <- match(attr(third, "row.names"), labels)
     complete <- match(row.names(stats::na.omit(given)), row.names(given))
-    # a function that finds rows by their names finds others, or none, where the
-    # names are ours; "1" to "k" can be names it set again
-    byName <- identical(ours, named) ||
+    # a function that returns ours, each once, keeps the names, even if it
+    # orders ours another way; one that finds rows by their names finds others,
+    # or none, by ours, but "1" to "k" can be names it set again
+    byName <- isRows(ours) ||
       (NROW(third) != count || anyNA(third[["dbartsRowIndex"]])) &&
         !identical(names, as.character(seq_len(count)))
     told <- c(
