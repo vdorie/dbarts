@@ -49,8 +49,9 @@ na.keepPredictors(object, \dots)
 
   A function of your own may fill in missing values. With a formula the fit
   uses the values it returns, as \code{\link{lm}} does. On the matrix
-  interface only the rows it keeps are used: a missing predictor stays
-  missing, and a missing response is an error.
+  interface it can only drop rows, and one that changes a value is an error:
+  write the model as a formula, \code{bart(y ~ x, ...)}, or fill in the
+  values before the call.
 }
 \section{At Prediction}{
   Every \code{predict} method on a fit (\code{\link{predict.bart}} and

@@ -649,3 +649,88 @@ for (to in list(droplevels, as.character)) {
     )
   )
 }
+
+# on the matrix interface a function of one's own can drop rows; one that
+# changes a value is refused, and a formula takes what it returns
+own <- function(x, y, ..., seed = 5L) {
+  do.call(dbarts::bart, c(list(x, y, ...), quick, list(seed = seed)))
+}
+halve <- function(object, ...) {
+  for (j in seq_along(object)) {
+    if (is.numeric(object[[j]])) {
+      object[[j]][is.na(object[[j]])] <- 0.5
+    }
+  }
+  object
+}
+xWhole <- cbind(a = ppoints(40L), b = rep_len(c(0.2, 0.9, 0.4), 40L))
+yWhole <- xWhole[, 1L] + rep_len(c(0.1, -0.2, 0.15, 0), 40L)
+xHoled <- replace(xWhole, 3L, NA)
+yHoled <- replace(yWhole, 7L, NA)
+named <- function(what) {
+  paste0("changed values of ", what, "; only a formula, as in bart\\(y ~ x")
+}
+expect_error(own(xHoled, yHoled, na.action = halve), named("y and x"))
+expect_error(own(xWhole, yHoled, na.action = halve), named("y"))
+expect_error(own(as.data.frame(xHoled), yWhole, na.action = halve), named("x"))
+expect_error(
+  own(xWhole, yWhole, weights = yHoled^2, na.action = halve),
+  named("the weights or the offset")
+)
+expect_error(
+  own(xHoled, yWhole, na.action = function(object, ...) {
+    object$x <- factor(object$x)
+    object
+  }),
+  named("x")
+)
+expect_error(
+  dbarts::xbart(xHoled, yWhole, na.action = halve, n.threads = 1L),
+  named("x")
+)
+for (family in c("aft", "hazard")) {
+  expect_error(
+    own(xHoled, cbind(1:40, 1), family = family, na.action = halve),
+    named("x")
+  )
+}
+holed <- list(x = xHoled, y = yHoled)
+handFilled <- list(x = replace(xWhole, 3L, 0.5), y = replace(yWhole, 7L, 0.5))
+sameDraws(
+  own(y ~ x, holed, na.action = halve),
+  own(y ~ x, handFilled)
+)
+sameDraws(own(xWhole, yWhole, na.action = halve), own(xWhole, yWhole))
+# rows dropped with a record, without one, and under row names set again
+gone <- c(3L, 7L)
+for (drops in list(
+  function(object, ...) na.omit(object),
+  function(object, ...) object[complete.cases(object), ],
+  function(object, ...) {
+    object <- na.omit(object)
+    row.names(object) <- NULL
+    object
+  }
+)) {
+  sameDraws(
+    own(xHoled, yHoled, na.action = drops),
+    own(xWhole[-gone, ], yWhole[-gone])
+  )
+}
+# a multinomial formula takes the values or the rows dropped, not both
+kinds <- data.frame(xHoled, kind = rep_len(c("p", "q", "r"), 40L))
+kinds$kind[7L] <- NA
+toP <- function(object, ...) {
+  object$kind[is.na(object$kind)] <- "p"
+  object
+}
+multinomialOf <- function(...) own(kind ~ a + b, ..., family = "multinomial")
+sameDraws(multinomialOf(kinds, na.action = toP), multinomialOf(toP(kinds)))
+expect_error(
+  multinomialOf(kinds, na.action = function(object, ...) na.omit(toP(object))),
+  "changed values and dropped rows"
+)
+sameDraws(
+  multinomialOf(kinds, na.action = function(object, ...) na.omit(object)),
+  multinomialOf(kinds[-gone, ])
+)

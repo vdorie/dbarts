@@ -144,8 +144,9 @@ cutPredictorRows <- function(x, rows) {
 ## Those functions take a MODEL FRAME, so the pair is presented as one: the
 ## response, and a single predictor column that is NA exactly on the rows
 ## where some predictor is. na.omit, na.exclude, na.fail and na.pass then
-## mean on this interface what they mean on the formula one. Returns the
-## rows to keep and the record of what was dropped, or NULL when nothing is
+## mean on this interface what they mean on the formula one. A caller's own
+## function that changes a value of the frame is refused, since no value is
+## taken back from it. Returns the rows to keep and the record of what was dropped, or NULL when nothing is
 ## missing at all and no na.action can have anything to say.
 ## The opening of dbartsData's precision-degenerate response warning, which
 ## withBinaryResponsePrecision recognizes it by.
@@ -175,11 +176,11 @@ applyNaActionToXY <- function(na.action, y, x, weights = NULL, offset = NULL) {
   # unnamed: the caller's row names can hold a missing one, which
   # data.frame refuses; nameOmittedRows relabels the record from them
   frame <- data.frame(
-    response = unname(ifelse(responseNA, NA_real_, 0.0)),
-    predictors = unname(ifelse(predictorNA, NA_real_, 0.0))
+    y = unname(ifelse(responseNA, NA_real_, 0.0)),
+    x = unname(ifelse(predictorNA, NA_real_, 0.0))
   )
   kept <- stats::model.frame(
-    response ~ predictors,
+    y ~ x,
     frame,
     na.action = na.action
   )
@@ -187,7 +188,7 @@ applyNaActionToXY <- function(na.action, y, x, weights = NULL, offset = NULL) {
     frame$channels <- unname(ifelse(channelNA, NA_real_, 0.0))
     wider <- tryCatch(
       stats::model.frame(
-        response ~ predictors + channels,
+        y ~ x + channels,
         frame,
         na.action = na.action
       ),
@@ -202,7 +203,48 @@ applyNaActionToXY <- function(na.action, y, x, weights = NULL, offset = NULL) {
   if (!is.null(omit)) {
     keep[unclass(omit)] <- FALSE
   }
+  if (!onlyDropsRows(na.action)) {
+    at <- rowsReturned(frame, kept)
+    keep <- seq_along(keep) %in% at
+    changed <- valuesChanged(frame[names(kept)], kept, at)
+    if (length(changed) > 0L) {
+      changed[changed == "channels"] <- "the weights or the offset"
+      stop(
+        "'na.action' changed values of ",
+        paste(changed, collapse = " and "),
+        "; only a formula, as in bart(y ~ x, ...), fits the values it ",
+        "returns. Use one, or fill the values in before the call",
+        call. = FALSE
+      )
+    }
+  }
   list(keep = keep, na.action = omit)
+}
+
+## The rows of 'given', a data frame, that an 'na.action' left in 'returned':
+## those of its row names or, where it set the names again, those that its
+## record does not name.
+rowsReturned <- function(given, returned) {
+  at <- match(row.names(returned), row.names(given))
+  left <- seq_len(nrow(given))
+  omit <- attr(returned, "na.action")
+  if (!is.null(omit)) {
+    left <- left[-unclass(omit)]
+  }
+  if (is.null(omit) || setequal(at, left)) at else left
+}
+
+## The names of the columns of 'given', a data frame, that do not hold in
+## 'returned' what they did on its rows 'at'.
+valuesChanged <- function(given, returned, at) {
+  same <- vapply(
+    names(given),
+    function(name) {
+      identical(c(cutBasisRows(given[[name]], at)), c(returned[[name]]))
+    },
+    NA
+  )
+  names(given)[!same]
 }
 
 ## A multinomial fit's true response is 'counts' (an n x K matrix), not the

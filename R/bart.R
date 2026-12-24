@@ -1915,6 +1915,9 @@ bart <- function(
       # term.labels/factor.levels onto the sampler's predictors and makes
       # predict's data.frame newdata coding (validateXTest) work
       matchedCall$formula <- extracted$x
+      if (identical(extracted$na.action, stats::na.pass)) {
+        matchedCall$na.action <- quote(stats::na.pass)
+      }
     } else {
       if (missing(data) || is.null(data)) {
         stop(
@@ -2387,6 +2390,16 @@ extractMultinomialFormulaData <- function(
     filled <- match.fun(na.action)(modelFrame)
     if (identical(dimnames(filled), dimnames(modelFrame))) {
       modelFrame <- frameColumnsPut(modelFrame, as.list(filled))
+      # the function has had its say, and sees no stand-in for this frame
+      na.action <- stats::na.pass
+    } else {
+      at <- rowsReturned(modelFrame, filled)
+      if (length(valuesChanged(modelFrame, filled, at)) > 0L) {
+        stop(
+          "'na.action' changed values and dropped rows, and a multinomial ",
+          "fit takes only one of the two; fill the values in before the call"
+        )
+      }
     }
   }
 
@@ -2419,6 +2432,7 @@ extractMultinomialFormulaData <- function(
     y = y,
     x = x,
     weights = if (!is.null(weights)) as.double(weights),
+    na.action = na.action,
     rows = rows,
     rows.total = if (!is.null(rows)) rowCount$total
   )
