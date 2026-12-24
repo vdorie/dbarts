@@ -1,8 +1,8 @@
 # engine-abstractions: each question a row loop asks, answered once
 
 Status: PLANNED (dec-B987, with dec-B984 to dec-B986, dec-B988 to dec-B990 and dec-B994). Built in the slices below,
-each with its own board item. S0 and S11a are on main, S2 and S4 on their branches; the calls this plan makes are
-dec-A630, those made building S4 dec-A663. Amended 2026-12-22 on
+each with its own board item. S0, S1b, S2, S4, S11a, S12 and L1 are on main; the calls this plan makes are
+dec-A630, those made building S4 dec-A663 and S1b dec-A671. Amended 2026-12-22 on
 main b9b4c0b54: the latent draws' slices are ruled in (dec-B1004, dec-B1009), and [Order](#order) holds one order for
 this plan's landings, sampler-core-and-family-records (dec-B1006) and host-neutral-engine.
 
@@ -84,7 +84,7 @@ every leaf, and the family is a run-time choice (dec-B767). Below them the loops
 - **Stores and leaf types.** Of the four Sampler constructors three build a store and the fourth takes one built
   before; the two for several forests and multinomial build it from
   [`denseCreationPredictorSource`](../../src/bartcore/data.hpp), which drops sparse columns (gap 5). All three pass
-  the store per-column cut caps, so only a refusal keeps uneven `n.cuts` from several forests (gap 7).
+  the store per-column cut caps, and several forests take uneven `n.cuts` as one does (S1b, gap 7).
   [`createSamplerOverStore`](../../src/bartcore/factory.hpp) repeats [`createSampler`](../../src/bartcore/factory.hpp)'s
   choice of leaf type without the single and monotone arms (gap 6). The two factories for several forests and
   multinomial, [`createAmplitudeSampler`](../../src/bartcore/factory.hpp) and
@@ -121,7 +121,7 @@ S3 adds a forced-unroll macro, `BARTCORE_UNROLL`, beside `BARTCORE_ALWAYS_INLINE
 ### Work beside this plan
 
 - **host-neutral-engine** has two halves, both on main. Its bridge half (S2a, S2b) splits the
-  bridge and adds src/sampler_build.cpp, where the refusals of sparse predictors, test predictors and per-column n.cuts
+  bridge and adds src/sampler_build.cpp, where the refusals of sparse predictors and test predictors
   with several forests and multinomial then live, and where the bridge calls
   [`createSampler`](../../src/bartcore/factory.hpp) and [`createSamplerOverStore`](../../src/bartcore/factory.hpp). S1b,
   S5 and S6 edit those files, so they follow that half, not the header stage (S3), which none of them needs. It touches
@@ -376,8 +376,8 @@ code asks for.
 | landing | what | tier | draws | waits for | hours |
 |---|---|---|---|---|---|
 | A, B | S0; S11a bench-cells.R | | | on main | |
-| C1 | S2 row test | engine | none | nothing | 15-24 |
-| E1 | S4 replay and routing | engine | none | S2, built on its branch | 21-30 |
+| C1 | S2 row test | engine | none | on main | |
+| E1 | S4 replay and routing | engine | none | on main | |
 | I | S7 (the timings of C15 and C22, then a, c, b) with S7d and L2 to L6 merged in | engine, shifting | every fit, once | S2, S4, S3, S9; S4b before S7b; S7d; L2 to L6; speed-peer-analysis (C32, by choice) | 63-92 |
 | (I) | S7d linear-leaf accumulators, on a side branch, if their timing gains (C16) | engine, shifting | with I | S3 | 0-11 |
 | L7 | one function per family's latent draw; the shared layer | engine | none | I | 3-6 |
@@ -385,12 +385,12 @@ code asks for.
 | K1 | SC1 the records | engine | none | its engine half nothing; its bridge half G1 | 5-7 |
 | K2 | SC2 the fold, SC3 core and capability object | engine | none | K1 | 7-11 |
 | G2 | the header stage S3, then its ports S4 and records S5 | engine, C header | none | on main | |
-| L1 | the Polya-Gamma unit draw's two cheap tests | engine | none | its x86 timing | 3-5 |
+| L1 | the Polya-Gamma unit draw's two cheap tests | engine | none | on main | |
 | D | S12 pnorm; S3 covariate count; S9 small loop fixes | engine | none | S2 for S9's sparse timing only | 17-29 |
 | C2 | S8 src/misc; S11b source check, cell test, refusal reasons | engine (S11b gate-only) | none | S2 (the partition files, the row-test types) | 5-13 |
 | (I) | L2 to L6, on a side branch | engine, shifting | with I | L1; S12 (L3, L6); S9 (L4); L2's proof refereed | 40-50 |
 | R | total-fits-rounding-fault | engine | none in ordinary fits | nothing; before I | 2-4 |
-| H1 | S1b per-column n.cuts | R surface | none | G1 | 1-3 |
+| H1 | S1b per-column n.cuts | R surface | none | on main | |
 | H2 | S6 store build and leaf chooser | engine | none | G1; K2 (by choice) | 6-16 |
 | E2 | S4b test-row leaf map, the off-sweep sites, `CovariateLeafModel` (C35) | engine, with help text | none | S4 | 18-24 |
 | E3 | S13 one way to run threads (dec-B765), then the thread cutoffs | engine | none | S4; S4b for the cutoffs | 12-14 |

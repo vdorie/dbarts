@@ -2785,6 +2785,9 @@ takes one.
   mended before the merge.
 - stan4bart's bitwise-draws job is turned off by a label on its pull request, since the old package does not compile on
   the new header; its comparison was run by hand and is equal (dec-A666).
-- Not built: the C setter for the test offset, `dbarts_sampler_setTestOffset`, which dec-B975 places in the header stage;
-  and the bound test in src/rc/bounds.c (RC_BOUND_LEQ does not hold a finite upper limit), which the consumers share.
+- Built after the header stage, in pull request 166 (2c013144d to 457ea4fb1; dec-A667): the C setter for the test
+  offset, `dbarts_sampler_setTestOffset`, which dec-B975 rules, one value a test row, unsupported on a sampler of
+  several forests; and a finite upper limit on a double in src/rc/bounds.c, with a test of each kind of bound.
+  stan4bart and treatSens need a rebuild for the hash and no source change; their copies of
+  bounds.c take the same mend in their own pull requests, 37 and 17.
 - Records: the board's items, python-bindings.md's Context, the feature matrix's flat column and NEWS's C API section.
