@@ -671,9 +671,6 @@ void SamplerBuild::fillOptions() {
 // forests refuse it among the rest of what they do not read.
 void SamplerBuild::refuseSinglePrecision() const {
   if (!options_.fp32Residual) return;
-  if (extension_.store != nullptr)
-    refuse(DBARTS_UNSUPPORTED,
-           "storage = \"single\" is not supported for this sampler");
   if (!facts_->admitsSinglePrecision ||
       options_.numLeafCovariates != 0 || options_.gpLeaves ||
       bartcore::monotoneConstraintIsActive(options_, numPredictors_))

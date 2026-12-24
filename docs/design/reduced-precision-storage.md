@@ -65,6 +65,10 @@ instantiating narrowed storage only for the branches where it pays (the
 continuous/gaussian residual path; latent families - probit/logistic/
 ordinal/multinomial - keep fp64).
 
+`createSampler` and `createSamplerOverStore`, the second for a sampler over a
+store built beforehand as `xbart` makes, take that branch in one place
+([`withLeaf`](../../src/bartcore/factory.hpp)).
+
 ANTI-PATTERN to avoid: a runtime precision TAG branched per element, or a
 type-erased element accessor. That taxes the default path. Dispatch once,
 monomorphize the core - exactly what the facade already does.
