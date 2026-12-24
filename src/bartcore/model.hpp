@@ -4970,10 +4970,20 @@ struct CGMTreePrior {
     return can || tree.hasAnyAvailableVariable(data, nodeIndex);
   }
 
+  /// The probability that a node grows, with its log and its complement's.
+  struct Growth {
+    double probability, logProbability, logComplement;
+  };
+
+  Growth growth(const Tree& tree, const ColumnStore& data,
+                int32_t nodeIndex) const {
+    if (!canSplit(tree, data, nodeIndex)) return {0.0, -HUGE_VAL, 0.0};
+    return growthAtDepth(tree.depthOf(nodeIndex));
+  }
+
   double growthProbability(const Tree& tree, const ColumnStore& data,
                            int32_t nodeIndex) const {
-    if (!canSplit(tree, data, nodeIndex)) return 0.0;
-    return base / std::pow(1.0 + static_cast<double>(tree.depthOf(nodeIndex)), power);
+    return growth(tree, data, nodeIndex).probability;
   }
 
   double splitVariableLogProbability(const Tree& tree, const ColumnStore& data,
@@ -5075,10 +5085,10 @@ struct CGMTreePrior {
 
   double treeLogProbability(const Tree& tree, const ColumnStore& data,
                             int32_t nodeIndex = 0) const {
-    double growth = growthProbability(tree, data, nodeIndex);
-    if (tree.at(nodeIndex).isBottom()) return std::log(1.0 - growth);
+    const Growth grows = growth(tree, data, nodeIndex);
+    if (tree.at(nodeIndex).isBottom()) return grows.logComplement;
 
-    double result = std::log(growth);
+    double result = grows.logProbability;
     result += splitVariableLogProbability(tree, data, nodeIndex);
     result += ruleForVariableLogProbability(tree, data, nodeIndex);
     result += treeLogProbability(tree, data, tree.at(nodeIndex).leftChild);
@@ -5254,6 +5264,27 @@ struct CGMTreePrior {
   }
 
 private:
+  /// growth() of a node that can split, read from a table of the first depths.
+  /// The table names the base and power it was formed under and is formed again
+  /// under any others, so whoever sets them need not say so.
+  Growth growthAtDepth(std::size_t depth) const {
+    const auto formed = [&](std::size_t d) {
+      const double p = base / std::pow(1.0 + static_cast<double>(d), power);
+      return Growth{p, std::log(p), std::log(1.0 - p)};
+    };
+    if (depth >= growthTable_.size()) return formed(depth);
+    if (!(growthBase_ == base && growthPower_ == power)) {
+      for (std::size_t d = 0; d < growthTable_.size(); ++d)
+        growthTable_[d] = formed(d);
+      growthBase_ = base;
+      growthPower_ = power;
+    }
+    return growthTable_[depth];
+  }
+  mutable std::array<Growth, 16> growthTable_{};
+  mutable double growthBase_ = std::numeric_limits<double>::quiet_NaN();
+  mutable double growthPower_ = std::numeric_limits<double>::quiet_NaN();
+
   /// The open columns that can still split at a node, as the open columns less
   /// those its ancestors used up.
   struct OpenAt {

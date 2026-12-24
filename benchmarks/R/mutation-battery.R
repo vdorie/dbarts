@@ -118,8 +118,8 @@ mutations <- list(
   mk(
     "m01",
     "src/bartcore/model.hpp",
-    "return base / std::pow(1.0 + static_cast<double>(tree.depthOf(nodeIndex)), power);",
-    "return base / std::pow(1.0 + static_cast<double>(tree.depthOf(nodeIndex) + 1), power);",
+    "return growthAtDepth(tree.depthOf(nodeIndex));",
+    "return growthAtDepth(tree.depthOf(nodeIndex) + 1);",
     "KILL_EXPECTED",
     kScript("benchmarks/R/bd-balance.R"),
     "poison 1: CGM growth probability off-by-one on depth (was model.hpp:1398)"
@@ -480,10 +480,8 @@ mutations <- list(
     "src/bartcore/moves.hpp",
     paste0(
       "          double below =\n",
-      "            std::log(1.0 -\n",
-      "                     ctx.treePrior.growthProbability(tree, data, leftChild)) +\n",
-      "            std::log(1.0 - ctx.treePrior.growthProbability(tree, data,\n",
-      "                                                           leftChild + 1));"
+      "            ctx.treePrior.growth(tree, data, leftChild).logComplement +\n",
+      "            ctx.treePrior.growth(tree, data, leftChild + 1).logComplement;"
     ),
     "          double below = 0.0;",
     "KILL_EXPECTED",

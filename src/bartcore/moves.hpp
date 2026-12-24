@@ -301,10 +301,8 @@ bool enumerateNogRuleNeighborhood(const MoveContext& ctx, const L& leaf,
           rule.setSplitIndex(c);
           if (doubled) rule.setMissingGoesRight(direction == 1);
           double below =
-            std::log(1.0 -
-                     ctx.treePrior.growthProbability(tree, data, leftChild)) +
-            std::log(1.0 - ctx.treePrior.growthProbability(tree, data,
-                                                           leftChild + 1));
+            ctx.treePrior.growth(tree, data, leftChild).logComplement +
+            ctx.treePrior.growth(tree, data, leftChild + 1).logComplement;
           scratch.candidates.push_back(
             NogRuleCandidate{static_cast<int32_t>(j), c,
                              doubled ? direction : -1,

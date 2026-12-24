@@ -114,6 +114,56 @@ static void testTreePriorMath() {
   printf("ok: tree prior math\n");
 }
 
+/// A node's growth probability and its two logs are read from a table of the
+/// first depths. At every depth, past the table's end too, they are the bits
+/// the formula gives, and still are after the base or the power is set again.
+static void testGrowthTable() {
+  const size_t n = 100, depth = 20;
+  std::vector<double> x(n), y(n, 0.0);
+  for (size_t i = 0; i < n; ++i) x[i] = (double) i / (double) (n - 1);
+  ColumnStore store;
+  built(store.build(x.data(), n, 1, 100));
+  std::vector<index_t> indexBuffer(n);
+  Tree tree;
+  tree.initialize(indexBuffer.data(), n);
+  std::vector<int32_t> path = {0};
+  Rule rule;
+  rule.variableIndex = 0;
+  for (size_t d = 0; d < depth; ++d) {
+    rule.setSplitIndex(static_cast<int32_t>(90 - d));
+    tree.birth(store, path[d], rule, y.data(), nullptr);
+    path.push_back(tree.at(path[d]).leftChild);
+  }
+
+  CGMTreePrior prior;
+  const double settings[][2] = {{0.95, 2.0}, {0.95, 1.1}, {0.6, 1.1},
+                                {0.95, 2.0}, {0.0, 2.0},  {1.0, 0.0}};
+  bool same = true;
+  for (const auto& [base, power] : settings) {
+    prior.base = base;
+    prior.power = power;
+    for (size_t d = 0; d <= depth; ++d) {
+      const double p = base / std::pow(1.0 + static_cast<double>(d), power);
+      const CGMTreePrior::Growth growth = prior.growth(tree, store, path[d]);
+      same = same && growth.probability == p &&
+        growth.logProbability == std::log(p) &&
+        growth.logComplement == std::log(1.0 - p) &&
+        prior.growthProbability(tree, store, path[d]) == p;
+    }
+  }
+  check(same, "a node grows with the probability the prior now set gives");
+
+  // the split on cut 0 leaves its left child no cut
+  rule.setSplitIndex(0);
+  tree.birth(store, path[depth], rule, y.data(), nullptr);
+  const CGMTreePrior::Growth none =
+    prior.growth(tree, store, tree.at(path[depth]).leftChild);
+  check(none.probability == 0.0 && none.logProbability == -HUGE_VAL &&
+          none.logComplement == 0.0,
+        "a node no column can split does not grow");
+  printf("ok: the growth probabilities by depth\n");
+}
+
 /// test_split_probs_runout: two 0/1 columns of one cut each and a third of
 /// split probability zero. Below a split on each, only the third is
 /// available: drawSplitVariable called there directly names no column, and
@@ -1196,6 +1246,7 @@ static void testBuildOutsideInterval() {
 void runTreeTests(ext_rng* rng) {
   testTreeMechanics();
   testTreePriorMath();
+  testGrowthTable();
   testSplitProbsRunout(rng);
   testCategoricalMechanics();
   testCategoricalPriorMath(rng);
