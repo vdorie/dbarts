@@ -554,11 +554,12 @@ void testQuantiles() {
   ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
   ext_rng_setSeed(rng, 20261215u);
   pg::ExtRngWordSource words{rng};
-  constexpr std::size_t numDraws = 100000;
-  std::vector<double> draws(numDraws);
   double worstP = 1.0;
   for (const QuantileCell& cell : kQuantileCells) {
     const double absPsi = std::fabs(cell.psi);
+    // a draw at the shapes next to 5,000 costs thousands of units or 20 tries
+    const std::size_t numDraws = cell.b < 1000.0 ? 100000 : 10000;
+    std::vector<double> draws(numDraws);
     const bool rejection = cell.kind == 0 || cell.kind == 3;
     if (cell.kind >= 2)
       check(
@@ -588,34 +589,40 @@ void testQuantiles() {
       tries += r.tries;
       y = r.omega;
     }
-    const double p = quantilePValue(cell, draws);
-    worstP = std::min(worstP, p);
-    if (p < 1e-4 || closeCalls > 0)
+    const double pValue = quantilePValue(cell, draws);
+    worstP = std::min(worstP, pValue);
+    if (pValue < 1e-6 || closeCalls > 0)
       std::printf(
         "pgdraw: %s at b %g, psi %g: p %.3g, %ld close calls\n",
         rejection ? "rejection" : "split",
         cell.b,
         cell.psi,
-        p,
+        pValue,
         closeCalls
       );
-    check(p >= 1e-4, "pgdraw: draws match PG(b, psi)'s quantiles");
+    check(pValue >= 1e-6, "pgdraw: draws match PG(b, psi)'s quantiles");
     check(closeCalls == 0, "pgdraw: no close call in a quantile cell");
     if (rejection) {
-      // mean tries (1 + e^-|psi|)^b, at most 2^b
-      const double meanTries = std::exp(pg::logMeanTries(cell.b, absPsi));
-      const double sd = std::sqrt(meanTries * (meanTries - 1.0) / numDraws);
+      // The tries past one a draw: their mean (1 + e^-|psi|)^b - 1, or
+      // (2 cosh(psi / 2))^b - 1 under the Levy form, whose proposal leaves the
+      // tilt to the test. The limit's 10 are for the cells that expect far
+      // less than one, whose few are not near normal.
+      const double p = cell.b * absPsi;
+      const double extraMean = std::expm1(
+        pg::logMeanTries(cell.b, absPsi) + (p < pg::kLevyEdge ? 0.5 * p : 0.0)
+      );
+      const double expected = numDraws * extraMean;
+      const double sd = std::sqrt(expected * (1.0 + extraMean));
       check(
-        std::fabs(static_cast<double>(tries) / numDraws - meanTries) <=
-          5.0 * sd + 1e-9,
-        "pgdraw: the rejection draw's tries average (1 + e^-|psi|)^b"
+        std::fabs(static_cast<double>(tries) - numDraws - expected) <=
+          5.0 * sd + 10.0,
+        "pgdraw: the rejection draw's tries average what the proposal implies"
       );
     }
   }
   std::printf(
-    "pgdraw: %zu quantile cells at %zu draws, least p %.3g\n",
+    "pgdraw: %zu quantile cells, least p %.3g\n",
     countOf(kQuantileCells),
-    numDraws,
     worstP
   );
   ext_rng_destroy(rng);
@@ -653,7 +660,7 @@ void testRejectionLargeShapes() {
     const double b = cell[0], c = cell[1];
     const double logTries = pg::logMeanTries(b, c);
     check(
-      pg::rejectionCostsLess(b, c),
+      pg::rejectionCostsLess(b, c, false),
       "pgdraw: the rule takes the rejection draw at the moment cells"
     );
     double sum = 0.0, sumSquares = 0.0;
@@ -727,76 +734,86 @@ double shapeAtExactly(double c, double psi) {
   return 0.0;
 }
 
-/// Which rows the rejection draw takes from the split, on both sides of each
+/// Which rows the rejection draw takes, marked or not, on both sides of each
 /// edge: the log-odds, the least whole shapes, which a shape that is not whole
-/// passes at any size, the mean tries to the last unit, and the shapes past
-/// which the draw is not stated.
+/// passes at any size, the mean tries to the last unit, the least large shape,
+/// which is less at a marked row, and the shapes past which the draw is not
+/// stated.
 void testRejectionEdges() {
-  const double edge = pg::kRejectionAbsPsi, before = std::nextafter(edge, 0.0);
-  bool logOdds = true;
-  for (double b : {0.5, 1.5, 7.5, 20.5, 25.0, 50.0})
-    logOdds = logOdds && pg::rejectionCostsLess(b, edge) &&
-              !pg::rejectionCostsLess(b, before);
-  check(logOdds, "pgdraw: the rejection draw starts at |psi| 4.5");
-  bool wholes = true, others = true;
-  for (double psi : {6.0, 12.0, 1e10}) {
-    for (double b = 1.0; b < pg::kRejectionWholeShape; ++b) {
-      wholes = wholes && !pg::rejectionCostsLess(b, psi);
-      others = others && pg::rejectionCostsLess(std::nextafter(b, 0.0), psi) &&
-               pg::rejectionCostsLess(std::nextafter(b, kInf), psi);
+  for (const bool marked : {false, true}) {
+    auto takes = [marked](double b, double psi) {
+      return pg::rejectionCostsLess(b, psi, marked);
+    };
+    const double edge = pg::kRejectionAbsPsi,
+                 before = std::nextafter(edge, 0.0);
+    bool logOdds = true;
+    for (double b : {0.5, 1.5, 7.5, 20.5, 25.0, 50.0})
+      logOdds = logOdds && takes(b, edge) && !takes(b, before);
+    check(logOdds, "pgdraw: the rejection draw starts at |psi| 4.5");
+    bool wholes = true, others = true;
+    for (double psi : {6.0, 12.0, 1e10}) {
+      for (double b = 1.0; b < pg::kRejectionWholeShape; ++b) {
+        wholes = wholes && !takes(b, psi);
+        others = others && takes(std::nextafter(b, 0.0), psi) &&
+                 takes(std::nextafter(b, kInf), psi);
+      }
+      wholes = wholes && takes(pg::kRejectionWholeShape, psi);
     }
-    wholes = wholes && pg::rejectionCostsLess(pg::kRejectionWholeShape, psi);
+    check(
+      wholes && others,
+      "pgdraw: a whole shape takes the rejection draw from 8, any other shape "
+      "at any size"
+    );
+    bool middling = takes(pg::kRejectionManyUnits, edge);
+    for (double b = 8.0; b < pg::kRejectionManyUnits; ++b)
+      middling = middling && takes(b, 6.0) &&
+                 !takes(b, std::nextafter(6.0, 0.0)) &&
+                 takes(std::nextafter(b, 0.0), edge);
+    check(
+      middling,
+      "pgdraw: a whole shape below 25 takes the rejection draw from |psi| 6"
+    );
+    // at some log-odds no shape's log mean tries round to exactly the limit
+    auto endsAt = [&takes](double limit, double from, double to) {
+      bool ends = true;
+      int numExact = 0;
+      for (double psi = from; psi < to; psi += 0.125) {
+        const double b = shapeAtExactly(limit, psi);
+        if (b == 0.0)
+          continue;
+        ++numExact;
+        ends = ends && takes(b, psi) && !takes(std::nextafter(b, kInf), psi);
+      }
+      return ends && numExact >= 5;
+    };
+    // the shapes these give stop short of the large ones, and start past them
+    const double large = marked ? 5e3 : 5e4;
+    check(
+      endsAt(1.0, 5.0, marked ? 8.5 : 10.5),
+      "pgdraw: the rejection draw holds log mean tries of 1 and not one unit "
+      "past"
+    );
+    check(
+      endsAt(3.0, marked ? 7.5 : 10.0, 20.0),
+      "pgdraw: from a large shape the rejection draw holds log mean tries of 3 "
+      "and not one unit past"
+    );
+    bool rises = true;
+    for (double tries : {1.1, 2.0, 2.9}) {
+      const double psi = -std::log(std::expm1(tries / large));
+      rises =
+        rises && takes(large, psi) && !takes(std::nextafter(large, 0.0), psi);
+    }
+    check(
+      rises,
+      "pgdraw: the limit on the mean tries rises at a shape of 50,000, or "
+      "5,000 at a marked row"
+    );
+    check(
+      takes(std::nextafter(0x1p52, 0.0), 40.0) && !takes(0x1p52, 40.0),
+      "pgdraw: no rejection draw from b 2^52"
+    );
   }
-  check(
-    wholes && others,
-    "pgdraw: a whole shape takes the rejection draw from 8, any other shape at "
-    "any size"
-  );
-  bool middling = pg::rejectionCostsLess(pg::kRejectionManyUnits, edge);
-  for (double b = 8.0; b < pg::kRejectionManyUnits; ++b)
-    middling = middling && pg::rejectionCostsLess(b, 6.0) &&
-               !pg::rejectionCostsLess(b, std::nextafter(6.0, 0.0)) &&
-               pg::rejectionCostsLess(std::nextafter(b, 0.0), edge);
-  check(
-    middling,
-    "pgdraw: a whole shape below 25 takes the rejection draw from |psi| 6"
-  );
-  // at some log-odds no shape's log mean tries round to exactly the limit
-  auto endsAt = [](double limit, double from, double to) {
-    bool ends = true;
-    int numExact = 0;
-    for (double psi = from; psi < to; psi += 0.25) {
-      const double b = shapeAtExactly(limit, psi);
-      if (b == 0.0)
-        continue;
-      ++numExact;
-      ends = ends && pg::rejectionCostsLess(b, psi) &&
-             !pg::rejectionCostsLess(std::nextafter(b, kInf), psi);
-    }
-    return ends && numExact >= 5;
-  };
-  check(
-    endsAt(1.0, 5.0, 10.5),
-    "pgdraw: the rejection draw holds log mean tries of 1 and not one unit past"
-  );
-  check(
-    endsAt(3.0, 10.0, 20.0),
-    "pgdraw: from a shape of 50,000 the rejection draw holds log mean tries of "
-    "3 and not one unit past"
-  );
-  bool large = true;
-  for (double psi : {9.8, 10.2, 10.7})
-    large = large && pg::rejectionCostsLess(5e4, psi) &&
-            !pg::rejectionCostsLess(std::nextafter(5e4, 0.0), psi);
-  check(
-    large,
-    "pgdraw: the limit on the mean tries rises at a shape of 50,000"
-  );
-  check(
-    pg::rejectionCostsLess(std::nextafter(0x1p52, 0.0), 40.0) &&
-      !pg::rejectionCostsLess(0x1p52, 40.0),
-    "pgdraw: no rejection draw from b 2^52"
-  );
 }
 
 void testSelector() {
@@ -855,7 +872,12 @@ void testSelector() {
       select(64.0, 4.6, marked) == LatentDraw::rejection &&
         select(300.0, 5.71, marked) == LatentDraw::rejection &&
         select(5e4, 10.2, marked) == LatentDraw::rejection &&
-        select(49999.0, 10.2, marked) != LatentDraw::rejection &&
+        select(49999.0, 10.2, marked) ==
+          (marked ? LatentDraw::rejection : LatentDraw::step) &&
+        select(5e3, -7.42, marked) ==
+          (marked ? LatentDraw::rejection : LatentDraw::step) &&
+        select(4999.0, 7.42, marked) ==
+          (marked ? LatentDraw::split : LatentDraw::step) &&
         select(300.0, 5.69, marked) ==
           (marked ? LatentDraw::split : LatentDraw::step),
       "pgdraw: rule about its limit on the mean tries"

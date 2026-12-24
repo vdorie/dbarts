@@ -248,10 +248,10 @@ void testRuleCases() {
 
 /// draw() sums a row's units without asking the rule where the rule's answer
 /// is the whole split: on a grid across the edges of that shortcut, shapes
-/// about 1, 8 and the step's floor and log-odds about the rejection draw's edge
-/// and, for the shapes below 8, the mean draw's, each row takes the case
-/// selectLatentDraw gives it, and a split is drawSplit's, bitwise and charge
-/// for charge.
+/// about 1, 8, the step's floor and a marked row's least large shape and
+/// log-odds about the rejection draw's edge and limits and, for the shapes
+/// below 8, the mean draw's, each row takes the case selectLatentDraw gives it,
+/// and a split is drawSplit's, bitwise and charge for charge.
 void testUnitSumEdges() {
   const double edge = pg::kRejectionAbsPsi, below = std::nextafter(edge, 0.0);
   bool cases = true, splits = true;
@@ -269,7 +269,9 @@ void testUnitSumEdges() {
         999.5,
         1000.0,
         1001.0,
-        1200.0})
+        1200.0,
+        4999.0,
+        5000.0})
     for (double psi :
          {0.0,
           -2.0,
@@ -277,6 +279,7 @@ void testUnitSumEdges() {
           -below,
           edge,
           -5.0,
+          7.42,
           12.0,
           0x1p218,
           0x1p219,

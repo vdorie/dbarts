@@ -140,6 +140,9 @@ would be under 4.5, or where the step is not timed):
   a shape just below that and |psi| 3.25 to 4.5, the units take 1.4 to 1.6 times the step.
 - The rejection draw meets the units at a log mean tries of 1 to 1.3 at shapes from 100 to 1,000, and the step there up
   to 10,000. The step's cost grows from there and a try's does not, so from a shape of 50,000 the limit is 3.
+- A row owed a fresh draw cannot step, and against the units a log mean tries of 3 is worth it from a shape of 5,000:
+  there the units take 320 to 340 microseconds and the rejection draw 51 at 1.1, 80 at 1.5 and 309 at 2.9; at 50,000,
+  3,230 and 56, 88 and 357.
 - Below 25 units the edge comes from whole sweeps of the sampler, 5,000 binomial rows of 8 to 30 trials: this loop
   draws one row over and over, which flatters the rejection draw by up to about 0.25 microseconds. There, whole shapes
   of 8 to 24 taken from |psi| 4.5 cost up to 9 percent more a sweep at 15 and 20 trials; taken from 6, at most 1.6

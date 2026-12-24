@@ -43,9 +43,9 @@ inline LevelOrder levelOrder(double b, int K) {
 }
 
 /// The least shape that steps, a round number read off the timed cost of each
-/// draw: the step's is about level in the shape, the unit sum's proportional to
-/// it, and the two meet at shapes of about 700 to 1,200, by the log-odds. At
-/// equal cost the sum is the better draw, being a fresh one.
+/// draw: the step's is about level in shapes up to 10,000, the unit sum's
+/// proportional to them, and the two meet at shapes of about 700 to 1,200, by
+/// the log-odds. At equal cost the sum is the better draw, being a fresh one.
 inline constexpr double kStepShapeFloor = 1000.0;
 /// The largest shape that steps, the largest at which the densities' error
 /// bounds are pinned against reference values.

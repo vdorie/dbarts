@@ -79,23 +79,46 @@ marked, never the row's omega, so each row keeps its conditional target. In orde
 2. where b |psi| is at least 2^222, omega is PG(b, psi)'s mean, b / (2 |psi|)
    ([`meanDraw`](../../src/bartcore/pgdraw.hpp));
 3. where |psi| is at least 4.5 and b log1p(e^-|psi|), the log of the mean tries, at most 1, or 3 from a shape of
-   50,000, unless b is a whole number below 8, or below 25 with |psi| under 6, one exact rejection draw of the
-   whole shape from an inverse-Gaussian proposal ([`drawRejection`](../../src/bartcore/pgdraw.hpp)), at most e or e^3
-   tries on average;
+   50,000, or of 5,000 at a marked row, unless b is a whole number below 8, or below 25 with |psi| under 6, one exact
+   rejection draw of the whole shape from an inverse-Gaussian proposal
+   ([`drawRejection`](../../src/bartcore/pgdraw.hpp)), at most e or e^3 tries on average;
 4. at an unmarked row of shape 1,000 to 1e6, the accept-or-keep step from the row's value;
 5. otherwise floor(b) PG(1, psi) units, as before, plus an exact rejection draw of the fraction where b is not whole
    ([`drawSplit`](../../src/bartcore/pgdraw.hpp)).
 
 A rejection draw has no cap on its tries: each is accepted with probability (1 + e^-|psi|)^-b, at least 1/2 at a
-fraction and e^-3 at a whole shape. A close call's chance is no larger for more tries: one try is undecided with a chance
-in proportion to its own chance of being accepted. A proposal that rounds to 0, which needs b below about 1e-160, is
+fraction and e^-3 at a whole shape. A proposal that rounds to 0, which needs b below about 1e-160, is
 taken as 2^-1074, the smallest double, without its test: where psi^2 2^-1075 is large the test at the raised value fails
 at every try, and the draw would not end. The proof's algorithm section bounds what this changes by 2^-43.
+
+A rejection draw can end in a close call too, as the step can: the row keeps its value, which is then not a fresh draw,
+the call is counted, and the run warns. A draw's chance of one is no larger for more tries, as one try is undecided with a
+chance in proportion to its own chance of being accepted. It grows with the shape and with the log of the mean tries, c:
+up to a c of about 0.5 the left series settles every try and the chance is below 1e-13 at any shape, and past about 1
+the contour evaluator settles them, whose error grows with the shape. From the widths of the last enclosures over 100 to
+400 proposals a cell:
+
+| shape | c 0.5 | c 1 | c 1.5 to 3 |
+|---|---|---|---|
+| 1,000 | 3e-14 | 2e-12 | not drawn |
+| 5,000 | 5e-14 | 1e-11 | 2e-11, marked rows only |
+| 10,000 | 5e-14 | 2e-11 | 5e-11, marked rows only |
+| 50,000 | 5e-14 | 2e-10 | 3e-10 |
+| 1e6 | 6e-14 | 3e-9 | 7e-9 |
+| 1e7 | 9e-14 | 2e-8 | 8e-8 |
+| 1e8 | 9e-14 | 5e-8 | 1e-6 |
+| 2e9 | 9e-14 | 5e-13 | 2e-5 |
+
+So 1,000 rows of shape 1e6 at a c past 1 have a chance of about 7 percent of a warning in 10,000 sweeps, and as many of
+shape 1e8 are all but sure of one. The evaluator's error is pinned against reference values to shape 1e6, the largest
+that steps; past it the rejection draw rests on the evaluator's own error bound and on the moments the tests check to
+shape 1e9.
 
 Cases 3 and 4 take a row where they cost less than the units, to within round edges
 ([`rejectionCostsLess`](../../src/bartcore/pgdraw.hpp), [`stepCostsLess`](../../src/bartcore/pgstep.hpp)), read off one
 x86 core's times ([kernels/pg_region - what each way to draw a row
-costs](../../benchmarks/README.md#kernelspg_region---what-each-way-to-draw-a-row-costs)). An edge decides the time a row
+costs](../../benchmarks/README.md#kernelspg_region---what-each-way-to-draw-a-row-costs)). A marked row's other draw is the
+units, which many tries undercut from a lesser shape than they do the step. An edge decides the time a row
 takes and never its distribution: the units and the rejection draw are exact at every b and psi, and the step keeps
 PG(b, psi). At equal cost a row is left to the fresh draw, since a step can keep the row's value.
 

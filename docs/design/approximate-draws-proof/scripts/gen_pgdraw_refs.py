@@ -210,9 +210,10 @@ QUANTILE_CELLS = (
     # kind 2: whole units, next to an edge of the rule: the least shapes and log-odds of the rejection draw, its mean
     # tries, and few units far out; kind 3: the rejection draw across the same edges, and a shape that is not whole
     + [(2, b, psi) for b, psi in [(1.0, 4.61), (1.0, 20.0), (7.0, 4.5), (7.0, 12.0), (20.0, 5.99), (24.0, 4.5),
-                                  (50.0, 4.49), (300.0, 5.69)]]
+                                  (50.0, 4.49), (300.0, 5.69), (4999.0, 7.42)]]
     + [(3, b, psi) for b, psi in [(8.0, 6.0), (8.0, 12.0), (20.0, 6.0), (25.0, 4.5), (50.0, 4.5),
-                                  (100.0, 4.61), (300.0, 5.71), (5.5, 4.5), (1.5, 4.5)]])
+                                  (100.0, 4.61), (300.0, 5.71), (5.5, 4.5), (1.5, 4.5),
+                                  (5000.0, 7.42)]])
 
 
 def pg_var(b, a):
