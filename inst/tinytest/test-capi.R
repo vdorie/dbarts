@@ -535,11 +535,13 @@ rm(specDiverged, stateDiverged, divergenceWarnings)
 invisible(gc(FALSE))
 
 # close calls of the Polya-Gamma draws, which the test widening makes of every
-# exact one, warn once over two runs on one holder, with the count so far
+# exact draw of a whole shape of 8 or more, warn once over two runs on one
+# holder, with the count so far
 closeSampler <- function() {
   sampler <- dbarts(
     x,
     as.numeric(y > median(y)),
+    weights = rep_len(20, length(y)),
     offset = rep_len(c(-12, 12), length(y)),
     family = "logistic",
     control = control,

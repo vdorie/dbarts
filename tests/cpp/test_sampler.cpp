@@ -18587,7 +18587,8 @@ namespace {
 struct TwoChains {
   static constexpr std::size_t n = 120, p = 2, numChains = 2;
 
-  std::vector<double> x, xPooled, y, binary, weights, basis, edgeOffset;
+  std::vector<double> x, xPooled, y, binary, weights, basis;
+  std::vector<double> edgeWeights, edgeOffset;
   std::vector<int> counts, trials;
   std::vector<ext_rng*> rngs;
 
@@ -18596,13 +18597,16 @@ struct TwoChains {
     xPooled = x;
     counts.assign(3 * n, 0);
     trials.assign(n, 1);
-    edgeOffset.assign(n, 5.3);
+    edgeOffset.assign(n, pgdensity::kRejectionAbsPsi);
     for (std::size_t i = 0; i < n; ++i) {
       // 70 levels, so the column pools its masks
       xPooled[n + i] = static_cast<double>(i % 70);
       y.push_back(2.0 * x[i] - x[n + i] + 0.3 * (runif01() - 0.5));
       binary.push_back(y[i] > 0.0 ? 1.0 : 0.0);
       weights.push_back(1.0 + static_cast<double>(i % 3));
+      edgeWeights.push_back(
+        pgdensity::kRejectionManyUnits + static_cast<double>(i % 3)
+      );
       basis.push_back(1.0);
       basis.push_back(x[i] > 0.5 ? 1.0 : 0.0);
       counts[(i % 3) * n + i] = 1;
@@ -18668,12 +18672,19 @@ struct TwoChains {
       x.data(), n, p, options(5), spec, seeded(seed));
   }
 
-  /// Logistic, not yet run, its rows near the edge of the Polya-Gamma draw's
-  /// region of one exact draw of the whole shape: each chain's fit puts other
-  /// rows past it.
+  /// Logistic, not yet run, its rows at shapes that take one exact draw of the
+  /// whole shape past a log-odds, and near that log-odds: each chain's fit puts
+  /// other rows past it.
   std::unique_ptr<ConstantLeafSampler> edgeLogistic(std::uint32_t seed) {
-    return single(x, binary, ResponseFamily::logistic, options(6), seed,
-                  weights.data(), edgeOffset.data());
+    return single(
+      x,
+      binary,
+      ResponseFamily::logistic,
+      options(6),
+      seed,
+      edgeWeights.data(),
+      edgeOffset.data()
+    );
   }
 };
 

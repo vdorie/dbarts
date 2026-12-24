@@ -488,7 +488,7 @@ void testCappedK() {
 /// The rule's far reach: the mean draw where fl(b |psi|) >= 2^222, and the
 /// completed-square form at b 1, |psi| 1e18 (about 90 ms a step).
 void testFarReach() {
-  auto none = [](double, double) { return true; };
+  auto none = [](double) { return true; };
   // b 0.5, |psi| 1e67 is just below the edge (b |psi| 5e66 against 2^222,
   // about 6.7e66), 1.4e67 just above it
   const double meanCells[][2] =

@@ -16,9 +16,10 @@
 //   evaluator after the series, the series' 64-term budget, the Levy form's
 //   tilt at its value);
 // - the distribution: the rejection draw of small and whole shapes and the
-//   split against PG(b, psi)'s quantiles, and the third clause's moments;
+//   split against PG(b, psi)'s quantiles, and the rejection draw's moments at
+//   large shapes;
 // - the rule: the mean draw, and the selector each side of every boundary,
-//   region (I)'s at the last unit;
+//   the rejection draw's at the last unit;
 // - the split: its draws bitwise as the units and the fraction drawn by
 //   hand, a close call keeping the row's old value, and the poll.
 //
@@ -66,7 +67,9 @@ struct LevyRef {
   double b, z, y;
 };
 struct QuantileCell {
-  int kind; // 0: the rejection draw of the shape; 1: the split
+  // 0: the rejection draw of the shape; 1: the split; 2 and 3: the split and
+  // the rejection draw where the rule takes it, next to an edge between them
+  int kind;
   double b, psi;
   double q[19];
 };
@@ -93,7 +96,7 @@ double ulpsApart(double a, double b) {
 }
 
 /// A step region standing in for the timed one: shapes above 64.
-bool standInStep(double b, double) { return b > 64.0; }
+bool standInStep(double b) { return b > 64.0; }
 
 /// The exact a + b as a double-double, by TwoSum.
 void twoSum(double a, double b, double& s, double& e) {
@@ -556,10 +559,17 @@ void testQuantiles() {
   double worstP = 1.0;
   for (const QuantileCell& cell : kQuantileCells) {
     const double absPsi = std::fabs(cell.psi);
+    const bool rejection = cell.kind == 0 || cell.kind == 3;
+    if (cell.kind >= 2)
+      check(
+        pg::selectLatentDraw(cell.b, cell.psi, true, standInStep) ==
+          (rejection ? pg::LatentDraw::rejection : pg::LatentDraw::split),
+        "pgdraw: a quantile cell next to an edge is on the side it is for"
+      );
     long closeCalls = 0, tries = 0;
     for (double& y : draws) {
       pg::FreshDraw r;
-      if (cell.kind == 0) {
+      if (rejection) {
         r = pg::drawRejection(cell.b, absPsi, -1.0, rng, words, 0.0);
       } else {
         const bool drawn = pg::drawSplit(
@@ -583,7 +593,7 @@ void testQuantiles() {
     if (p < 1e-4 || closeCalls > 0)
       std::printf(
         "pgdraw: %s at b %g, psi %g: p %.3g, %ld close calls\n",
-        cell.kind == 0 ? "rejection" : "split",
+        rejection ? "rejection" : "split",
         cell.b,
         cell.psi,
         p,
@@ -591,7 +601,7 @@ void testQuantiles() {
       );
     check(p >= 1e-4, "pgdraw: draws match PG(b, psi)'s quantiles");
     check(closeCalls == 0, "pgdraw: no close call in a quantile cell");
-    if (cell.kind == 0) {
+    if (rejection) {
       // mean tries (1 + e^-|psi|)^b, at most 2^b
       const double meanTries = std::exp(pg::logMeanTries(cell.b, absPsi));
       const double sd = std::sqrt(meanTries * (meanTries - 1.0) / numDraws);
@@ -622,20 +632,29 @@ double pgVariance(double b, double c) {
   return b * (std::sinh(c) - c) / (4.0 * c * c * c * ch * ch);
 }
 
-/// The rejection draw under region (I)'s third clause, b >= 1e6 and log
-/// mean tries in (0.01, 0.5]: its mean and variance.
-void testThirdClause() {
+/// The rejection draw at shapes whose quantiles are out of reach, as the rule
+/// takes it: at log mean tries next to their limit and far below it, its mean
+/// and variance.
+void testRejectionLargeShapes() {
   ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
   ext_rng_setSeed(rng, 6u);
   pg::ExtRngWordSource words{rng};
   constexpr long numDraws = 20000;
-  const double cells[][2] = {{1e6, 16.0}, {1e9, 23.0}};
+  const double cells[][2] = {
+    {5e3, 8.53},
+    {5e4, 9.73},
+    {1e5, 11.52},
+    {1e6, 12.73},
+    {1e6, 16.0},
+    {1e9, 20.74},
+    {1e9, 23.0}
+  };
   for (const auto& cell : cells) {
     const double b = cell[0], c = cell[1];
     const double logTries = pg::logMeanTries(b, c);
     check(
-      logTries > 0.01 && logTries <= 0.5 && pg::inRejectionRegion(b, c),
-      "pgdraw: the moment cells sit in the third clause alone"
+      pg::rejectionCostsLess(b, c),
+      "pgdraw: the rule takes the rejection draw at the moment cells"
     );
     double sum = 0.0, sumSquares = 0.0;
     long closeCalls = 0;
@@ -650,23 +669,27 @@ void testThirdClause() {
     const double meanError = (sum / numDraws) / std::sqrt(variance / numDraws);
     const double varianceRatio = (sumSquares / numDraws) / variance;
     std::printf(
-      "pgdraw: third clause at b %g, psi %g: mean %.3g sd off, variance ratio "
-      "%.4f, %ld close calls\n",
+      "pgdraw: rejection at b %g, psi %g, log mean tries %.3g: mean %.3g sd "
+      "off, variance ratio %.4f, %ld close calls\n",
       b,
       c,
+      logTries,
       meanError,
       varianceRatio,
       closeCalls
     );
-    check(closeCalls == 0, "pgdraw: no close call under the third clause");
+    check(
+      closeCalls == 0,
+      "pgdraw: no close call in the rejection draw at a large shape"
+    );
     check(
       std::fabs(meanError) < 4.5,
-      "pgdraw: the third clause's draws have PG(b, psi)'s mean"
+      "pgdraw: the rejection draw at a large shape has PG(b, psi)'s mean"
     );
     // var of the sample variance over variance^2 is about 2 / n near normal
     check(
       std::fabs(varianceRatio - 1.0) < 4.5 * std::sqrt(2.0 / numDraws),
-      "pgdraw: the third clause's draws have PG(b, psi)'s variance"
+      "pgdraw: the rejection draw at a large shape has PG(b, psi)'s variance"
     );
   }
   ext_rng_destroy(rng);
@@ -704,113 +727,80 @@ double shapeAtExactly(double c, double psi) {
   return 0.0;
 }
 
-/// Region (I) as its clauses state it, without the pre-check at b >= 1 and
-/// |psi| < 4.5.
-bool inRejectionRegionByClauses(double b, double absPsi) {
-  if (!(b < pg::kWholeShapeEdge))
-    return false;
-  const double c = pg::logMeanTries(b, absPsi);
-  return c <= 0.01 || (b >= 1e6 && c <= 0.5);
-}
-
-void testRejectionPreCheck() {
-  // the pre-check's edges, each from both sides, the clauses' edges and the
-  // whole-shape edge, crossed with a grid that runs from shapes far below 1
-  // to past 2^52 and from psi 0 to past the 0.5 clause at the largest shapes
-  std::vector<double> shapes = {
-    1e-300,
-    1e-6,
-    0.25,
-    0.5,
-    0.9,
-    1e6,
-    pg::kWholeShapeEdge,
-    0x1p60,
-  };
-  for (double b : {1.0, 1e6, pg::kWholeShapeEdge})
-    for (double to : {0.0, kInf}) {
-      double next = b;
-      for (int i = 0; i < 3; ++i) {
-        next = std::nextafter(next, to);
-        shapes.push_back(next);
-      }
+/// Which rows the rejection draw takes from the split, on both sides of each
+/// edge: the log-odds, the least whole shapes, which a shape that is not whole
+/// passes at any size, the mean tries to the last unit, and the shapes past
+/// which the draw is not stated.
+void testRejectionEdges() {
+  const double edge = pg::kRejectionAbsPsi, before = std::nextafter(edge, 0.0);
+  bool logOdds = true;
+  for (double b : {0.5, 1.5, 7.5, 20.5, 25.0, 50.0})
+    logOdds = logOdds && pg::rejectionCostsLess(b, edge) &&
+              !pg::rejectionCostsLess(b, before);
+  check(logOdds, "pgdraw: the rejection draw starts at |psi| 4.5");
+  bool wholes = true, others = true;
+  for (double psi : {6.0, 12.0, 1e10}) {
+    for (double b = 1.0; b < pg::kRejectionWholeShape; ++b) {
+      wholes = wholes && !pg::rejectionCostsLess(b, psi);
+      others = others && pg::rejectionCostsLess(std::nextafter(b, 0.0), psi) &&
+               pg::rejectionCostsLess(std::nextafter(b, kInf), psi);
     }
-  for (double b = 1e-3; b < 1e17; b *= 1.37)
-    shapes.push_back(b);
-  std::vector<double> psis = {0.0, 1.0, 4.0, 4.6001660193248969};
-  for (double to : {0.0, kInf}) {
-    double next = pg::kNoRejectionAbsPsi;
-    for (int i = 0; i < 3; ++i) {
-      next = std::nextafter(next, to);
-      psis.push_back(next);
-    }
+    wholes = wholes && pg::rejectionCostsLess(pg::kRejectionWholeShape, psi);
   }
-  psis.push_back(pg::kNoRejectionAbsPsi);
-  for (double psi = 0.0; psi < 50.0; psi += 0.0625)
-    psis.push_back(psi);
-  for (double psi = 4.375; psi < 4.75; psi += 0x1p-12)
-    psis.push_back(psi);
-  long cases = 0, agree = 0, inside = 0, insideBelowOne = 0;
-  for (double b : shapes)
-    for (double psi : psis) {
-      const bool full = inRejectionRegionByClauses(b, psi);
-      ++cases;
-      agree += pg::inRejectionRegion(b, psi) == full;
-      inside += full;
-      insideBelowOne += full && b < 1.0 && psi < pg::kNoRejectionAbsPsi;
+  check(
+    wholes && others,
+    "pgdraw: a whole shape takes the rejection draw from 8, any other shape at "
+    "any size"
+  );
+  bool middling = pg::rejectionCostsLess(pg::kRejectionManyUnits, edge);
+  for (double b = 8.0; b < pg::kRejectionManyUnits; ++b)
+    middling = middling && pg::rejectionCostsLess(b, 6.0) &&
+               !pg::rejectionCostsLess(b, std::nextafter(6.0, 0.0)) &&
+               pg::rejectionCostsLess(std::nextafter(b, 0.0), edge);
+  check(
+    middling,
+    "pgdraw: a whole shape below 25 takes the rejection draw from |psi| 6"
+  );
+  // at some log-odds no shape's log mean tries round to exactly the limit
+  auto endsAt = [](double limit, double from, double to) {
+    bool ends = true;
+    int numExact = 0;
+    for (double psi = from; psi < to; psi += 0.25) {
+      const double b = shapeAtExactly(limit, psi);
+      if (b == 0.0)
+        continue;
+      ++numExact;
+      ends = ends && pg::rejectionCostsLess(b, psi) &&
+             !pg::rejectionCostsLess(std::nextafter(b, kInf), psi);
     }
-  // the 0.01 clause's edge at b 1: the smallest |psi| it holds at
-  double edge = 4.6001660193248969;
-  while (inRejectionRegionByClauses(1.0, edge))
-    edge = std::nextafter(edge, 0.0);
-  while (!inRejectionRegionByClauses(1.0, edge))
-    edge = std::nextafter(edge, kInf);
-  std::printf(
-    "pgdraw: rejection pre-check %ld cases, %ld in region (I), %ld below b 1 "
-    "and psi 4.5; b 1's 0.01 edge at psi %a\n",
-    cases,
-    inside,
-    insideBelowOne,
-    edge
+    return ends && numExact >= 5;
+  };
+  check(
+    endsAt(1.0, 5.0, 10.5),
+    "pgdraw: the rejection draw holds log mean tries of 1 and not one unit past"
   );
   check(
-    agree == cases && insideBelowOne > 0 && inside > insideBelowOne,
-    "pgdraw: the pre-check at b >= 1 and |psi| < 4.5 agrees with region "
-    "(I)'s clauses, on both sides of each edge"
+    endsAt(3.0, 10.0, 20.0),
+    "pgdraw: from a shape of 50,000 the rejection draw holds log mean tries of "
+    "3 and not one unit past"
+  );
+  bool large = true;
+  for (double psi : {9.8, 10.2, 10.7})
+    large = large && pg::rejectionCostsLess(5e4, psi) &&
+            !pg::rejectionCostsLess(std::nextafter(5e4, 0.0), psi);
+  check(
+    large,
+    "pgdraw: the limit on the mean tries rises at a shape of 50,000"
   );
   check(
-    !pg::inRejectionRegion(1.0, std::nextafter(pg::kNoRejectionAbsPsi, 0.0)) &&
-      !inRejectionRegionByClauses(1.0, pg::kNoRejectionAbsPsi) &&
-      inRejectionRegionByClauses(
-        std::nextafter(1.0, 0.0) * 0.5,
-        std::nextafter(pg::kNoRejectionAbsPsi, 0.0)
-      ) &&
-      edge > pg::kNoRejectionAbsPsi && pg::inRejectionRegion(1.0, edge) &&
-      !pg::inRejectionRegion(1.0, std::nextafter(edge, 0.0)),
-    "pgdraw: below b 1 a row under psi 4.5 can be in region (I); at b 1 the "
-    "0.01 edge lies past psi 4.5"
+    pg::rejectionCostsLess(std::nextafter(0x1p52, 0.0), 40.0) &&
+      !pg::rejectionCostsLess(0x1p52, 40.0),
+    "pgdraw: no rejection draw from b 2^52"
   );
 }
 
 void testSelector() {
   using pg::LatentDraw;
-  // region (I) at the last unit: log mean tries exactly at 0.01, and at 0.5
-  // from b 1e6, is inside; the next shape up is outside
-  const double b01 = shapeAtExactly(0.01, 4.0);
-  const double b05 = shapeAtExactly(0.5, 14.6);
-  std::printf(
-    "pgdraw: region (I)'s edges at b %a (psi 4) and %a (psi 14.6)\n",
-    b01,
-    b05
-  );
-  check(
-    b01 > 0.0 && b05 >= 1e6 && pg::inRejectionRegion(b01, 4.0) &&
-      !pg::inRejectionRegion(std::nextafter(b01, kInf), 4.0) &&
-      pg::inRejectionRegion(b05, 14.6) &&
-      !pg::inRejectionRegion(std::nextafter(b05, kInf), 14.6),
-    "pgdraw: region (I) holds log mean tries at 0.01, and 0.5 from 1e6, and "
-    "not one unit past"
-  );
   auto select = [](double b, double psi, bool marked) {
     return pg::selectLatentDraw(b, psi, marked, standInStep);
   };
@@ -838,8 +828,9 @@ void testSelector() {
       "pgdraw: rule at psi = -2^222"
     );
     check(
-      select(1.0, std::nextafter(0x1p222, 0.0), marked) ==
-        LatentDraw::rejection,
+      select(1.0, std::nextafter(0x1p222, 0.0), marked) == LatentDraw::split &&
+        select(0.5, std::nextafter(0x1p223, 0.0), marked) ==
+          LatentDraw::rejection,
       "pgdraw: rule just below b |psi| = 2^222"
     );
     check(
@@ -851,44 +842,33 @@ void testSelector() {
       "pgdraw: no mean draw from b 2^52"
     );
 
-    // the first clause, each side, at b 64 and 1
+    // the rejection draw's edges: its log-odds, its mean tries, its shapes
     check(
-      select(64.0, 8.8, marked) == LatentDraw::rejection,
-      "pgdraw: rule at b 64, psi 8.8 (in (I))"
+      select(25.0, 4.5, marked) == LatentDraw::rejection &&
+        select(25.0, -4.5, marked) == LatentDraw::rejection &&
+        select(25.0, 4.49, marked) == LatentDraw::split &&
+        select(24.0, 5.99, marked) == LatentDraw::split &&
+        select(24.0, -6.0, marked) == LatentDraw::rejection,
+      "pgdraw: rule at b 24 and 25 about its log-odds"
     );
     check(
-      select(64.0, 8.7, marked) == LatentDraw::split,
-      "pgdraw: rule at b 64, psi 8.7 (not in (I))"
+      select(64.0, 4.6, marked) == LatentDraw::rejection &&
+        select(300.0, 5.71, marked) == LatentDraw::rejection &&
+        select(5e4, 10.2, marked) == LatentDraw::rejection &&
+        select(49999.0, 10.2, marked) != LatentDraw::rejection &&
+        select(300.0, 5.69, marked) ==
+          (marked ? LatentDraw::split : LatentDraw::step),
+      "pgdraw: rule about its limit on the mean tries"
     );
     check(
-      select(1.0, 4.61, marked) == LatentDraw::rejection,
-      "pgdraw: rule at b 1, psi 4.61 (in (I))"
-    );
-    check(
-      select(1.0, 4.59, marked) == LatentDraw::split,
-      "pgdraw: rule at b 1, psi 4.59 (not in (I))"
-    );
-    // the third clause: from 1e6 only
-    check(
-      select(1e6, 15.0, marked) == LatentDraw::rejection,
-      "pgdraw: rule at b 1e6, psi 15 (third clause)"
-    );
-    check(
-      select(1e6, 14.0, marked) ==
-        (marked ? LatentDraw::split : LatentDraw::step),
-      "pgdraw: rule at b 1e6, psi 14 (outside (I))"
-    );
-    check(
-      select(std::nextafter(1e6, 0.0), 15.0, marked) ==
-        (marked ? LatentDraw::split : LatentDraw::step),
-      "pgdraw: rule just below b 1e6, psi 15 (no third clause)"
-    );
-    check(
-      select(64.0, 4.9, marked) == LatentDraw::split,
-      "pgdraw: rule at b 64, psi 4.9 (not in (I))"
+      select(1.0, 12.0, marked) == LatentDraw::split &&
+        select(7.0, 12.0, marked) == LatentDraw::split &&
+        select(8.0, 12.0, marked) == LatentDraw::rejection &&
+        select(6.5, 12.0, marked) == LatentDraw::rejection,
+      "pgdraw: rule about shape 8, at whole shapes only"
     );
 
-    // the crossover each side, and (I) before the step above it
+    // the crossover each side, and the rejection draw before the step above it
     check(
       select(64.0, 1.0, marked) == LatentDraw::split,
       "pgdraw: rule at the crossover's lower side"
@@ -900,11 +880,11 @@ void testSelector() {
     );
     check(
       select(1e3, 12.0, marked) == LatentDraw::rejection,
-      "pgdraw: rule at b 1e3, psi 12 (in (I))"
+      "pgdraw: rule at b 1e3, psi 12"
     );
     check(
       select(1e3, -12.0, marked) == LatentDraw::rejection,
-      "pgdraw: rule at b 1e3, psi -12 (in (I))"
+      "pgdraw: rule at b 1e3, psi -12"
     );
 
     // fractions
@@ -922,7 +902,7 @@ void testSelector() {
     );
     check(
       select(0.5, 20.0, marked) == LatentDraw::rejection,
-      "pgdraw: rule at b 0.5, psi 20 (in (I))"
+      "pgdraw: rule at b 0.5, psi 20"
     );
   }
 }
@@ -1136,12 +1116,12 @@ void runPgdrawTests() {
   testProposals();
   testDecisionPins();
   testMeanDraw();
-  testRejectionPreCheck();
+  testRejectionEdges();
   testSelector();
   testSplitComposition();
   testCloseCallKeeps();
   testSmallestDraw();
   testPoll();
   testQuantiles();
-  testThirdClause();
+  testRejectionLargeShapes();
 }

@@ -634,55 +634,14 @@ void testLevelTwoLimit() {
   );
 }
 
-/// The break-even region: its edges, a timed corner, the interpolation
-/// between two shapes of opposite sign, and the untimed corners.
+/// The shapes the step takes from the unit sum: its two edges, both sides.
 void testRegion() {
   using pg::stepCostsLess;
   check(
-    !stepCostsLess(64.0, 0.0) && !stepCostsLess(128.0, 4.0) &&
-      stepCostsLess(1e3, 0.0) && stepCostsLess(1e6, 18.0) &&
-      !stepCostsLess(std::nextafter(1e6, 2e6), 0.0) &&
-      !stepCostsLess(1e4, 20.5) && !stepCostsLess(96.0, 16.0),
-    "pgstep region: the timed corners and the edges"
-  );
-  // at |psi| 0 the ratio is 0.076 at 192 and -0.158 at 256: zero at
-  // 192 (256 / 192)^(0.076 / 0.234)
-  const double zero = 192.0 * std::pow(256.0 / 192.0, 0.076 / 0.234);
-  check(
-    !stepCostsLess(zero * (1.0 - 1e-9), 0.0) &&
-      stepCostsLess(zero * (1.0 + 1e-9), 0.0),
-    "pgstep region: interpolated in log b between two shapes"
-  );
-  // at b 256 the ratio is -0.146 at |psi| 8 and 0.059 at 12: zero at
-  // 8 + 4 (0.146 / 0.205)
-  const double edge = 8.0 + 4.0 * 0.146 / 0.205;
-  check(
-    stepCostsLess(256.0, edge - 1e-9) && !stepCostsLess(256.0, edge + 1e-9),
-    "pgstep region: interpolated in |psi| between two values"
-  );
-  bool below = false;
-  for (double b : {64.0, 100.0, 150.0, pg::kStepShapeFloor})
-    for (double absPsi = 0.0; absPsi <= 20.0; absPsi += 0.125)
-      below = below || stepCostsLess(b, absPsi);
-  check(
-    pg::kStepShapeFloor == 192.0 && !below && stepCostsLess(196.0, 2.0),
-    "pgstep region: no row steps up to the floor, and one does just past it"
-  );
-  // every row outside the rejection draw's region has its four corners
-  int missing = 0;
-  for (int i = 0; i + 1 < pg::kNumRegionShapes; ++i) {
-    const double next = pg::kRegionShapes[i + 1];
-    for (int j = 0; j + 1 < pg::kNumRegionAbsPsi; ++j) {
-      if (pg::kRegionAbsPsi[j] >= std::log(100.0 * next))
-        break;
-      for (int di = 0; di < 2; ++di)
-        for (int dj = 0; dj < 2; ++dj)
-          missing += std::isnan(pg::kRegionLogCostRatio[i + di][j + dj]);
-    }
-  }
-  check(
-    missing == 0,
-    "pgstep region: no row the step can serve meets an untimed corner"
+    pg::kStepShapeFloor == 1000.0 && !stepCostsLess(1.0) &&
+      !stepCostsLess(std::nextafter(1000.0, 0.0)) && stepCostsLess(1000.0) &&
+      stepCostsLess(1e6) && !stepCostsLess(std::nextafter(1e6, 2e6)),
+    "pgstep region: the step takes shapes from 1,000 up to 1e6"
   );
 }
 

@@ -6,13 +6,14 @@
 //   forced rejection draw's refusal past four mean tries, a close call
 //   keeping the row's value, a stop leaving the row and the counts as they
 //   were, and the test settings' lazy step;
-// - the response classes' loops with the fits held fixed: rows in region (I)
+// - the response classes' loops with the fits held fixed: rows of few tries
 //   drawn by the rejection draw, bitwise the forced draw's; fractional rows
 //   below the crossover by the split; whole rows below it bitwise as the sum
 //   of units; rows above it stepping from their values once unmarked; a
 //   close call keeping the row marked; a cancel falling on the step's
 //   charge; a refusal keeping or putting back the rows; and the draws'
-//   moments at shapes 0.5 and 2.5 against PG(b, psi)'s;
+//   moments at shapes 0.5 and 2.5 against PG(b, psi)'s, and the row draw's
+//   on both sides of the step's floor;
 // - a sampler: the collapsed scale move's sweeps drawing every row fresh, a
 //   refusal putting the move back, and on two threads the level move's
 //   chain drawing fresh while the other steps;
@@ -132,22 +133,30 @@ void testRuleCases() {
     "pgrows: past b |psi| 2^222 the mean draw, no number drawn"
   );
 
+  // the tries are read off the same draw made on a twin stream, at a seed whose
+  // draw takes more than one
   poll = TallyPoll();
-  drawn = drawOne(rows, rng, poll, 2.0, 12.0, false, omega);
+  ext_rng_setSeed(rng, 12u);
+  ext_rng_setSeed(hand, 12u);
+  pg::ExtRngWordSource handWords{hand};
+  const pg::FreshDraw rejected =
+    pg::drawRejection(80.0, 4.5, omega, hand, handWords, 0.0);
+  drawn = drawOne(rows, rng, poll, 80.0, 4.5, false, omega);
   check(
-    drawn == RowDraw::drawn &&
-      sameCounts(rows.counts(), countsOf(0, 1, 0, 0)) && poll.calls == 1 &&
-      poll.charged >= 1,
-    "pgrows: region (I) takes one rejection draw, charged its tries once"
+    drawn == RowDraw::drawn && sameBits(omega, rejected.omega) &&
+      rejected.tries > 1 && sameCounts(rows.counts(), countsOf(0, 1, 0, 0)) &&
+      poll.calls == 1 && poll.charged == 16 * rejected.tries,
+    "pgrows: a row of many units and few mean tries takes one rejection draw, "
+    "charged once, 16 units a try"
   );
 
   poll = TallyPoll();
-  drawn = drawOne(rows, rng, poll, 1e3, 0.5, false, omega);
+  drawn = drawOne(rows, rng, poll, 2e3, 0.5, false, omega);
   check(
     drawn == RowDraw::drawn &&
       sameCounts(rows.counts(), countsOf(1, 1, 0, 0)) && poll.calls == 1 &&
-      poll.charged == 512,
-    "pgrows: past the crossover an unmarked row steps, charged 512 units"
+      poll.charged == 1024,
+    "pgrows: past the crossover an unmarked row steps, charged 1024 units"
   );
 
   // a marked whole row past the crossover: the sum, counted nowhere,
@@ -155,14 +164,14 @@ void testRuleCases() {
   poll = TallyPoll();
   ext_rng_setSeed(rng, 12u);
   ext_rng_setSeed(hand, 12u);
-  drawn = drawOne(rows, rng, poll, 1e3, 0.5, true, omega);
+  drawn = drawOne(rows, rng, poll, 2e3, 0.5, true, omega);
   double sum = 0.0;
-  for (int i = 0; i < 1000; ++i)
+  for (int i = 0; i < 2000; ++i)
     sum += ext_rng_simulatePolyaGamma(hand, 0.5);
   check(
     drawn == RowDraw::drawn && sameBits(omega, sum) && sameStream(rng, hand) &&
-      sameCounts(rows.counts(), countsOf(1, 1, 0, 0)) && poll.calls == 1000 &&
-      poll.charged == 1000,
+      sameCounts(rows.counts(), countsOf(1, 1, 0, 0)) && poll.calls == 2000 &&
+      poll.charged == 2000,
     "pgrows: a marked row past the crossover is the sum of its units"
   );
 
@@ -172,7 +181,6 @@ void testRuleCases() {
   poll = TallyPoll();
   ext_rng_setSeed(rng, 13u);
   ext_rng_setSeed(hand, 13u);
-  pg::ExtRngWordSource handWords{hand};
   pg::FreshDraw split;
   pg::drawSplit(
     2.5,
@@ -188,7 +196,7 @@ void testRuleCases() {
   check(
     drawn == RowDraw::drawn && split.tries > 1 &&
       sameCounts(rows.counts(), countsOf(1, 1, 1, 0)) && poll.calls == 3 &&
-      poll.charged == 2 + split.tries,
+      poll.charged == 2 + 16 * split.tries,
     "pgrows: a fractional row below the crossover takes the split, "
     "counted, charged its two units and then its fraction's tries"
   );
@@ -209,22 +217,22 @@ void testRuleCases() {
   check(
     drawn == RowDraw::drawn && split.tries > 1 &&
       sameCounts(rows.counts(), countsOf(1, 1, 2, 0)) && poll.calls == 1 &&
-      poll.charged == split.tries,
+      poll.charged == 16 * split.tries,
     "pgrows: a row below shape 1 draws only the fraction, charged its tries"
   );
-  drawn = drawOne(rows, rng, poll, 300.5, 0.5, false, omega);
+  drawn = drawOne(rows, rng, poll, 1000.5, 0.5, false, omega);
   check(
     sameCounts(rows.counts(), countsOf(2, 1, 2, 0)),
     "pgrows: a fractional row past the crossover steps"
   );
 
-  // the test-only region scale: at |psi| 0 the crossover lies between shapes
-  // 192 and 256, so scaled by 8 a row of shape 30 (240) steps and one of 20
-  // (160) takes the units; unscaled, neither steps
+  // the test-only region scale: the crossover is at shape 1,000, so scaled by
+  // 40 a row of shape 30 (1,200) steps and one of 20 (800) takes the units;
+  // unscaled, neither steps
   drawn = drawOne(rows, rng, poll, 30.0, 0.0, false, omega);
   drawn = drawOne(rows, rng, poll, 20.0, 0.0, false, omega);
   const bool unscaled = sameCounts(rows.counts(), countsOf(2, 1, 2, 0));
-  rows.setTestSettings(LatentTestSettings{.regionScale = 8.0});
+  rows.setTestSettings(LatentTestSettings{.regionScale = 40.0});
   drawn = drawOne(rows, rng, poll, 20.0, 0.0, false, omega);
   const bool belowEdge = sameCounts(rows.counts(), countsOf(2, 1, 2, 0));
   drawn = drawOne(rows, rng, poll, 30.0, 0.0, false, omega);
@@ -240,16 +248,40 @@ void testRuleCases() {
 
 /// draw() sums a row's units without asking the rule where the rule's answer
 /// is the whole split: on a grid across the edges of that shortcut, shapes
-/// about 1 and the step's floor and log-odds about the rejection draw's, each
-/// row takes the case selectLatentDraw gives it, and a split is drawSplit's,
-/// bitwise and charge for charge.
+/// about 1, 8 and the step's floor and log-odds about the rejection draw's edge
+/// and, for the shapes below 8, the mean draw's, each row takes the case
+/// selectLatentDraw gives it, and a split is drawSplit's, bitwise and charge
+/// for charge.
 void testUnitSumEdges() {
-  const double below = std::nextafter(pg::kNoRejectionAbsPsi, 0.0);
+  const double edge = pg::kRejectionAbsPsi, below = std::nextafter(edge, 0.0);
   bool cases = true, splits = true;
   int numSplits = 0, numOthers = 0;
-  for (double b : {0.5, 1.0, 1.5, 2.0, 191.5, 192.0, 193.0, 196.0, 256.0})
+  for (double b :
+       {0.5,
+        1.0,
+        1.5,
+        2.0,
+        7.0,
+        7.5,
+        8.0,
+        20.0,
+        25.0,
+        999.5,
+        1000.0,
+        1001.0,
+        1200.0})
     for (double psi :
-         {0.0, -2.0, below, -below, pg::kNoRejectionAbsPsi, -5.0, 12.0})
+         {0.0,
+          -2.0,
+          below,
+          -below,
+          edge,
+          -5.0,
+          12.0,
+          0x1p218,
+          0x1p219,
+          0x1p220,
+          0x1p222})
       for (bool marked : {false, true}) {
         ext_rng* rng = seeded(15u);
         ext_rng* hand = seeded(15u);
@@ -272,7 +304,8 @@ void testUnitSumEdges() {
             0.0,
             split
           );
-          if (split.tries > 0) handPoll.charge(split.tries);
+          if (split.tries > 0)
+            handPoll.charge(16 * split.tries);
         }
         drawOne(rows, rng, poll, b, psi, marked, omega);
         cases = cases &&
@@ -285,10 +318,14 @@ void testUnitSumEdges() {
                     0
                   )
                 );
-        if (isSplit)
+        if (isSplit) {
           splits = splits && sameBits(omega, split.omega) &&
                    sameStream(rng, hand) && poll.calls == handPoll.calls &&
                    poll.charged == handPoll.charged;
+        } else {
+          // every other draw is charged once, a sum once a unit
+          cases = cases && poll.calls == 1;
+        }
         ++(isSplit ? numSplits : numOthers);
         ext_rng_destroy(rng);
         ext_rng_destroy(hand);
@@ -298,6 +335,11 @@ void testUnitSumEdges() {
     "pgrows: each row takes the case the rule gives it"
   );
   check(splits, "pgrows: a split row is the split, bitwise, charged as it is");
+  bool marksMatter = true;
+  const PolyaGammaRows rows;
+  for (double b : {1.0, 999.5, 1000.0, 1200.0})
+    marksMatter = marksMatter && rows.canStep(b) == pg::stepCostsLess(b);
+  check(marksMatter, "pgrows: a row's mark is read where its shape can step");
   printf("ok: pgrows, the edges of the unit sum\n");
 }
 
@@ -307,7 +349,7 @@ void testEmptySum() {
   bool empty = true;
   for (LatentMethod method : {LatentMethod::rule, LatentMethod::step,
                               LatentMethod::rejection, LatentMethod::split})
-    for (double psi : {0.0, -3.0, pg::kNoRejectionAbsPsi, 40.0, -1e300})
+    for (double psi : {0.0, -3.0, pg::kRejectionAbsPsi, 40.0, -1e300})
       for (bool marked : {false, true}) {
         ext_rng* rng = seeded(16u);
         ext_rng* untouched = seeded(16u);
@@ -329,10 +371,10 @@ void testEmptySum() {
 }
 
 /// The forced methods: the split at every finite row, bitwise the units
-/// even in region (I) and the mean draw's; the rejection draw outside the
-/// mean draw's region, refused past four mean tries with the row named; the
-/// step at every unmarked row outside the mean draw's, region (I) included,
-/// a marked row taking the rule without it.
+/// even where the rule takes the rejection or the mean draw; the rejection draw
+/// outside the mean draw's region, refused past four mean tries with the row
+/// named; the step at every unmarked row outside the mean draw's, the rejection
+/// draw's rows included, a marked row taking the rule without it.
 void testForcedMethods() {
   ext_rng* rng = seeded(21u);
   ext_rng* hand = seeded(21u);
@@ -342,9 +384,10 @@ void testForcedMethods() {
 
   rows.setMethod(LatentMethod::split);
   for (double psi : {12.0, 0x1p222}) {
-    drawOne(rows, rng, poll, 2.0, psi, false, omega);
-    double sum = ext_rng_simulatePolyaGamma(hand, psi);
-    sum += ext_rng_simulatePolyaGamma(hand, psi);
+    drawOne(rows, rng, poll, 8.0, psi, false, omega);
+    double sum = 0.0;
+    for (int i = 0; i < 8; ++i)
+      sum += ext_rng_simulatePolyaGamma(hand, psi);
     check(
       sameBits(omega, sum) && sameStream(rng, hand) &&
         sameCounts(rows.counts(), {}),
@@ -387,13 +430,14 @@ void testForcedMethods() {
 
   rows.setMethod(LatentMethod::step);
   drawOne(rows, rng, poll, 2.0, 1.0, false, omega);
-  drawOne(rows, rng, poll, 2.0, 12.0, false, omega);
+  drawOne(rows, rng, poll, 8.0, 12.0, false, omega);
   check(
     sameCounts(rows.counts(), countsOf(2, 2, 0, 0)),
-    "pgrows: the forced step below the crossover and in region (I)"
+    "pgrows: the forced step below the crossover and at the rejection draw's "
+    "rows"
   );
   drawOne(rows, rng, poll, 2.0, 1.0, true, omega);
-  drawOne(rows, rng, poll, 2.0, 12.0, true, omega);
+  drawOne(rows, rng, poll, 8.0, 12.0, true, omega);
   drawOne(rows, rng, poll, 1.0, 0x1p222, false, omega);
   check(
     sameCounts(rows.counts(), countsOf(2, 3, 0, 0)) && omega == 0x1p-223,
@@ -414,9 +458,9 @@ void testCloseCallsAndStops() {
   TallyPoll poll;
   rows.setTestSettings(LatentTestSettings{.widen = 1e300});
   double omega = 0.25;
-  RowDraw drawn = drawOne(rows, rng, poll, 2.0, 12.0, false, omega);
+  RowDraw drawn = drawOne(rows, rng, poll, 8.0, 12.0, false, omega);
   RowDraw drawnSplit = drawOne(rows, rng, poll, 2.5, 1.0, false, omega);
-  RowDraw drawnStep = drawOne(rows, rng, poll, 1e3, 0.5, false, omega);
+  RowDraw drawnStep = drawOne(rows, rng, poll, 2e3, 0.5, false, omega);
   check(
     drawn == RowDraw::closeCall && drawnSplit == RowDraw::closeCall &&
       drawnStep == RowDraw::closeCall && omega == 0.25 &&
@@ -431,8 +475,9 @@ void testCloseCallsAndStops() {
     long stopAt;
   };
   const Stop stops[] = {
-    {2.0, 12.0, 1},
-    {1e3, 0.5, 1},
+    {8.0, 12.0, 1},
+    {2.0, 12.0, 2},
+    {2e3, 0.5, 1},
     {2.5, 1.0, 2},
     {2.5, 1.0, 3},
     {0.5, 1.0, 1},
@@ -490,13 +535,13 @@ std::vector<double> binaryRows(std::size_t n = loopN) {
   return y;
 }
 
-/// Rows at log-odds +-12 plus a small fit, every shape in region (I): the
-/// rule draws each by the rejection draw, bitwise the forced draw's, with no
-/// step and no split; logistic at whole and fractional weights, binomial
-/// rows and a fixed-shape nbinom.
-void testRegionOneRows() {
+/// Rows at log-odds +-12 plus a small fit, every shape one the rejection draw
+/// takes: the rule draws each by the rejection draw, bitwise the forced draw's,
+/// with no step and no split; logistic at whole and fractional weights,
+/// binomial rows and a fixed-shape nbinom.
+void testRejectionRows() {
   const std::vector<double> y = binaryRows(), counts = cycled({0, 1, 2, 3});
-  const std::vector<double> whole = cycled({1, 2, 3}),
+  const std::vector<double> whole = cycled({8, 20, 50}),
                             fractional = cycled({0.5, 2.5, 1.25}),
                             trials = cycled({1, 2});
   const std::vector<double> fits = logOdds(12.0, true);
@@ -526,7 +571,7 @@ void testRegionOneRows() {
           trials.data()
         );
       default:
-        return std::make_unique<NBResponse>(counts.data(), nullptr, loopN, 1.0);
+        return std::make_unique<NBResponse>(counts.data(), nullptr, loopN, 8.0);
       }
     };
     std::vector<double> nbFits = fits;
@@ -548,17 +593,17 @@ void testRegionOneRows() {
           rule->polyaGammaRows()->counts(),
           countsOf(0, 3 * loopN, 0, 0)
         ),
-      "pgrows: rows in region (I) take the rejection draw, the forced "
+      "pgrows: rows of few mean tries take the rejection draw, the forced "
       "draw's, never a step or a split"
     );
     ext_rng_destroy(a);
     ext_rng_destroy(b);
   }
-  printf("ok: pgrows, region (I) through the response classes\n");
+  printf("ok: pgrows, the rejection draw through the response classes\n");
 }
 
-/// Whole rows below the crossover outside region (I) draw as the sum of
-/// their units, bitwise, row by row, through LogisticResponse at counts,
+/// Whole rows below the crossover and the rejection draw's log-odds draw as the
+/// sum of their units, bitwise, row by row, through LogisticResponse at counts,
 /// binomial trials and both, and NBResponse at a fixed shape; fractional
 /// rows there take the split, counted, never a step.
 void testBelowCrossover() {
@@ -646,11 +691,11 @@ void testBelowCrossover() {
 /// Rows past the crossover through LogisticResponse: marked at the first
 /// refresh, so drawn by the sum and cleared; stepping at the second from
 /// their values, bitwise the steps taken by hand.
-/// Under a widening no try decides through, rows in region (I) are close
+/// Under a widening no try decides through, the rejection draw's rows are close
 /// calls that keep their values and stay marked, and the next refresh
 /// without it clears them.
 void testMarksThroughTheLoop() {
-  const std::vector<double> y = binaryRows(), large = cycled({1000, 400});
+  const std::vector<double> y = binaryRows(), large = cycled({2000, 1200});
   const std::vector<double> near = logOdds(0.0, true);
   LogisticResponse response(y.data(), nullptr, large.data(), loopN);
   ext_rng* rng = seeded(61u);
@@ -685,10 +730,10 @@ void testMarksThroughTheLoop() {
   );
   ext_rng_destroy(hand);
 
-  // nbinom passes its marks the same way: shapes y + 1000 are past the
+  // nbinom passes its marks the same way: shapes y + 2000 are past the
   // crossover, so a marked row takes the sum and an unmarked one steps
   const std::vector<double> counts = cycled({0, 1, 4, 2});
-  NBResponse nb(counts.data(), nullptr, loopN, 1000.0);
+  NBResponse nb(counts.data(), nullptr, loopN, 2000.0);
   std::vector<double> nbFits(loopN);
   for (std::size_t i = 0; i < loopN; ++i)
     nbFits[i] = near[i] - TestPeer::anchor(nb, i);
@@ -708,7 +753,7 @@ void testMarksThroughTheLoop() {
     "cleared; unmarked, they step"
   );
 
-  const std::vector<double> small = cycled({1, 2}), far = logOdds(12.0, true);
+  const std::vector<double> small = cycled({8, 20}), far = logOdds(12.0, true);
   LogisticResponse widened(y.data(), nullptr, small.data(), loopN);
   widened.refreshLatents(rng, far.data(), 1.0);
   std::vector<double> before(widened.latents(), widened.latents() + loopN);
@@ -778,12 +823,12 @@ void testMovedShapeDrawsFresh() {
   printf("ok: pgrows, a moved shape draws fresh\n");
 }
 
-/// A cancel through LogisticResponse at rows that step: each is charged 512
-/// units, so the poll falls due on the 128th, which stops before that row
-/// settles: 127 steps counted and every later row as it was.
+/// A cancel through LogisticResponse at rows that step: each is charged
+/// 1024 units, so the poll falls due on the 64th, which stops before that row
+/// settles: 63 steps counted and every later row as it was.
 void testCancelOnTheStep() {
   const std::size_t n = 200;
-  const std::vector<double> y = binaryRows(n), large = cycled({1000}, n);
+  const std::vector<double> y = binaryRows(n), large = cycled({2000}, n);
   std::vector<double> fits(n, 0.5);
   LogisticResponse response(y.data(), nullptr, large.data(), n);
   ext_rng* rng = seeded(71u);
@@ -801,9 +846,9 @@ void testCancelOnTheStep() {
   response.setRefreshCancel(nullptr);
   check(
     canceled && calls == 1 &&
-      sameCounts(response.polyaGammaRows()->counts(), countsOf(127, 0, 0, 0)) &&
-      sameBits(response.latents() + 127, before.data() + 127, n - 127),
-    "pgrows: a cancel falls on the 128th step and leaves it and every "
+      sameCounts(response.polyaGammaRows()->counts(), countsOf(63, 0, 0, 0)) &&
+      sameBits(response.latents() + 63, before.data() + 63, n - 63),
+    "pgrows: a cancel falls on the 64th step and leaves it and every "
     "later row as they were"
   );
   ext_rng_destroy(rng);
@@ -905,7 +950,7 @@ void testDrawFresh() {
   PolyaGammaRows fresh, rows;
   TallyPoll poll, twinPoll;
   bool same = true;
-  for (double b : {0.3, 1.0, 2.0, 2.5, 1000.0}) {
+  for (double b : {0.3, 1.0, 2.0, 2.5, 20.0, 2000.0}) {
     for (double psi : {0.0, 0.5, -2.0, 12.0}) {
       double omega = 0.0, marked = 0.25 * b;
       same = same && fresh.drawFresh(b, psi, rng, poll, omega) &&
@@ -938,7 +983,7 @@ void testDrawFresh() {
   stops.stopAt = 3;
   double omega = 0.0;
   check(
-    !fresh.drawFresh(1000.0, 0.5, rng, stops, omega) && stops.calls == 3,
+    !fresh.drawFresh(2000.0, 0.5, rng, stops, omega) && stops.calls == 3,
     "pgrows: drawFresh stops where its poll does"
   );
   ext_rng_destroy(rng);
@@ -1035,6 +1080,52 @@ void testLoopMoments() {
   printf("ok: pgrows, the loops' moments\n");
 }
 
+/// The step's floor from both sides: a row one unit below it, marked or not,
+/// and a marked row at it are the sum of their units, an unmarked row at it
+/// steps, and each one's draws have PG(b, psi)'s mean and variance.
+void testStepEdgeMoments() {
+  constexpr int n = 10000;
+  std::uint32_t seed = 1300u;
+  for (double b : {pg::kStepShapeFloor - 1.0, pg::kStepShapeFloor})
+    for (double psi : {0.0, 4.4})
+      for (bool marked : {false, true}) {
+        ext_rng* rng = seeded(seed++);
+        PolyaGammaRows rows;
+        TallyPoll poll;
+        double mean, variance;
+        pgMoments(b, psi, mean, variance);
+        double omega = mean, sum = 0.0, sumSq = 0.0;
+        for (int i = 0; i < n; ++i) {
+          drawOne(rows, rng, poll, b, psi, marked, omega);
+          sum += omega - mean;
+          sumSq += (omega - mean) * (omega - mean);
+        }
+        ext_rng_destroy(rng);
+        const bool steps = !marked && b == pg::kStepShapeFloor;
+        const double z = sum / std::sqrt(n * variance);
+        const double ratio = sumSq / (n * variance);
+        const double ratioSd = std::sqrt(2.0 / n);
+        printf(
+          "pgrows: %s at b %g, psi %g: mean z %.2f, variance ratio %.3f\n",
+          steps ? "steps" : "units",
+          b,
+          psi,
+          z,
+          ratio
+        );
+        check(
+          sameCounts(rows.counts(), countsOf(steps ? n : 0, 0, 0, 0)),
+          "pgrows: the step starts at its floor, at unmarked rows only"
+        );
+        check(
+          std::fabs(z) < 4.5 && std::fabs(ratio - 1.0) < 4.5 * ratioSd,
+          "pgrows: the draws on both sides of the step's floor have PG(b, "
+          "psi)'s mean and variance"
+        );
+      }
+  printf("ok: pgrows, the draws about the step's floor\n");
+}
+
 /// The lazy step of the test settings: at stepKeep 1 a step keeps the row's
 /// value, counted and charged once, after one uniform; at 0.5 three steps
 /// from an exact draw leave PG(b, psi)'s mean, the step's own value kept on
@@ -1046,7 +1137,7 @@ void testLazyStep() {
   ext_rng* hand = seeded(97u);
   rows.setTestSettings(LatentTestSettings{.stepKeep = 1.0});
   double omega = 0.75;
-  const RowDraw kept = drawOne(rows, rng, poll, 1e3, 0.5, false, omega);
+  const RowDraw kept = drawOne(rows, rng, poll, 2e3, 0.5, false, omega);
   ext_rng_simulateContinuousUniform(hand);
   check(
     kept == RowDraw::drawn && omega == 0.75 &&
@@ -1056,7 +1147,7 @@ void testLazyStep() {
     "and charges one unit"
   );
 
-  const double b = 300.0, psi = 1.0;
+  const double b = 1200.0, psi = 1.0;
   const std::size_t n = 4000;
   rows.setTestSettings(LatentTestSettings{.stepKeep = 0.5});
   double sum = 0.0;
@@ -1123,7 +1214,7 @@ struct SweepSteps {
 /// steps every row or none, and some sweeps none.
 void testCollapsedMoveDrawsFresh() {
   const BalancedData data;
-  const std::vector<double> counts = cycled({1000}, samplerN);
+  const std::vector<double> counts = cycled({2000}, samplerN);
   SamplerOptions options;
   options.numTrees = 5;
   options.nodeScale = 3.0;
@@ -1248,7 +1339,7 @@ void testCollapsedMoveRefused() {
 /// move steps no row there, while chain 1 steps every row every sweep.
 void testLevelMoveOnTwoThreads() {
   const BalancedData data;
-  const std::vector<double> counts = cycled({1000}, samplerN);
+  const std::vector<double> counts = cycled({2000}, samplerN);
   const std::size_t numChains = 2;
   SamplerOptions options;
   options.numTrees = 5;
@@ -1580,7 +1671,7 @@ std::vector<std::uint64_t> stepsPerSweep(ConstantLeafSampler& sampler,
 }
 
 /// SamplerOptions::freshLatentsAfterChange, on a fit whose 40 rows at count
-/// 1,000 all step under the rule. A fit nothing changes between sweeps steps
+/// 2,000 all step under the rule. A fit nothing changes between sweeps steps
 /// every row at every sweep after its first, a setter called before that
 /// sweep included. From one row's weight changed between sweeps on, no row
 /// steps at any sweep; off, every row steps again, and on again no row does,
@@ -1591,7 +1682,7 @@ std::vector<std::uint64_t> stepsPerSweep(ConstantLeafSampler& sampler,
 /// marks every row inside the sweeps where it moves, does not.
 void testFreshAfterChange() {
   const BalancedData data;
-  std::vector<double> counts = cycled({1000}, samplerN);
+  std::vector<double> counts = cycled({2000}, samplerN);
   const std::vector<double> zeros(samplerN, 0.0);
   const std::uint64_t n = static_cast<std::uint64_t>(samplerN);
   const std::vector<std::uint64_t> every(3, n), none(3, 0);
@@ -1619,7 +1710,7 @@ void testFreshAfterChange() {
   auto off = balancedLogistic(data, counts, rng, 202u);
   off->setFreshLatentsAfterChange(false);
   stepsPerSweep(*off, 2);
-  counts[5] = 1000.0;
+  counts[5] = 2000.0;
   off->setWeights(counts.data());
   check(stepsPerSweep(*off, 2) == std::vector<std::uint64_t>{n - 1, n},
         "pgrows: off, the sweep after a change draws the row it reached "
@@ -1687,7 +1778,7 @@ void testFreshAfterChange() {
 /// sampler before its first sweep, but not where the stored one had not swept.
 void testStoredHistory() {
   const BalancedData data;
-  const std::vector<double> counts = cycled({1000}, samplerN);
+  const std::vector<double> counts = cycled({2000}, samplerN);
   std::vector<double> moved = counts;
   moved[5] = 1001.0;
   const std::uint64_t n = static_cast<std::uint64_t>(samplerN);
@@ -1741,8 +1832,8 @@ void testStoredHistory() {
   // first, the setting off: the moved row is past the floor, the state lists
   // it, and a new sampler holding the state steps what the stored one steps
   for (const bool lastOnly : {true, false}) {
-    std::vector<double> mixed(samplerN, lastOnly ? 1.0 : 1000.0);
-    mixed[lastOnly ? samplerN - 1 : 0] = lastOnly ? 1000.0 : 1.0;
+    std::vector<double> mixed(samplerN, lastOnly ? 1.0 : 2000.0);
+    mixed[lastOnly ? samplerN - 1 : 0] = lastOnly ? 2000.0 : 1.0;
     const std::size_t row = lastOnly ? samplerN - 1 : 5;
     std::vector<double> mixedMoved = mixed;
     mixedMoved[row] += 1.0;
@@ -1885,13 +1976,14 @@ void runPgrowsTests() {
   testForcedMethods();
   testCloseCallsAndStops();
   testDrawFresh();
-  testRegionOneRows();
+  testRejectionRows();
   testBelowCrossover();
   testMarksThroughTheLoop();
   testMovedShapeDrawsFresh();
   testCancelOnTheStep();
   testRefusalsPutBack();
   testLoopMoments();
+  testStepEdgeMoments();
   testLazyStep();
   testCollapsedMoveDrawsFresh();
   testCollapsedMoveRefused();

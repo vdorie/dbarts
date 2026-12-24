@@ -7,7 +7,7 @@ defaults study planned, on a fresh branch. Planned 2026-11-07
 The proof and the S1 note beside it: [The accept-or-keep Polya-Gamma step: proof](approximate-draws-proof/README.md#the-accept-or-keep-polya-gamma-step-proof).
 
 The class: S1 neutral (no draw of any existing call moves); S2 shifting (seeded draws move where a row reaches the
-mean draw, region (I) or the step); real shapes a new capability; the approximate settings posterior-changing where
+mean draw, the rejection draw or the step); real shapes a new capability; the approximate settings posterior-changing where
 a user selects them.
 
 ## The question
@@ -78,23 +78,26 @@ marked, never the row's omega, so each row keeps its conditional target. In orde
 1. a non-finite psi gives NaN, as before;
 2. where b |psi| is at least 2^222, omega is PG(b, psi)'s mean, b / (2 |psi|)
    ([`meanDraw`](../../src/bartcore/pgdraw.hpp));
-3. in region (I), where b log1p(e^-|psi|) is at most 0.01 (|psi| above about log(100 b)), or b is at least 1e6 and
-   it is at most 1/2, one exact rejection draw of the whole shape from an inverse-Gaussian proposal
-   ([`drawRejection`](../../src/bartcore/pgdraw.hpp)), at most 1.649 tries on average;
-4. at an unmarked row where the step costs less than the sum, the accept-or-keep step from the row's value;
+3. where |psi| is at least 4.5 and b log1p(e^-|psi|), the log of the mean tries, at most 1, or 3 from a shape of
+   50,000, unless b is a whole number below 8, or below 25 with |psi| under 6, one exact rejection draw of the
+   whole shape from an inverse-Gaussian proposal ([`drawRejection`](../../src/bartcore/pgdraw.hpp)), at most e or e^3
+   tries on average;
+4. at an unmarked row of shape 1,000 to 1e6, the accept-or-keep step from the row's value;
 5. otherwise floor(b) PG(1, psi) units, as before, plus an exact rejection draw of the fraction where b is not whole
    ([`drawSplit`](../../src/bartcore/pgdraw.hpp)).
 
 A rejection draw has no cap on its tries: each is accepted with probability (1 + e^-|psi|)^-b, at least 1/2 at a
-fraction. A proposal that rounds to 0, which needs b below about 1e-160, is taken as 2^-1074, the smallest double,
-without its test: where psi^2 2^-1075 is large the test at the raised value fails at every try, and the draw would not
-end. The proof's algorithm section bounds what this changes by 2^-43.
+fraction and e^-3 at a whole shape. A close call's chance is no larger for more tries: one try is undecided with a chance
+in proportion to its own chance of being accepted. A proposal that rounds to 0, which needs b below about 1e-160, is
+taken as 2^-1074, the smallest double, without its test: where psi^2 2^-1075 is large the test at the raised value fails
+at every try, and the draw would not end. The proof's algorithm section bounds what this changes by 2^-43.
 
-A whole row outside cases 2 to 4 draws exactly as before. Where the step costs less is
-[`stepCostsLess`](../../src/bartcore/pgstep.hpp): b above 64 and the timed ratio of the step's cost to the sum's,
-interpolated in (log b, |psi|), below 1. It was timed on one x86 core at shapes 64 to 1e6 and |psi| up to the
-first grid value past log(100 b); at |psi| 0 the step starts between shapes 192 and 256
-([kernels/pg_region - the step's break-even region](../../benchmarks/README.md#kernelspg_region---the-steps-break-even-region)).
+Cases 3 and 4 take a row where they cost less than the units, to within round edges
+([`rejectionCostsLess`](../../src/bartcore/pgdraw.hpp), [`stepCostsLess`](../../src/bartcore/pgstep.hpp)), read off one
+x86 core's times ([kernels/pg_region - what each way to draw a row
+costs](../../benchmarks/README.md#kernelspg_region---what-each-way-to-draw-a-row-costs)). An edge decides the time a row
+takes and never its distribution: the units and the rejection draw are exact at every b and psi, and the step keeps
+PG(b, psi). At equal cost a row is left to the fresh draw, since a step can keep the row's value.
 
 A row is marked when anything outside its draw changes what omega is drawn from: its fit, offset, response, weight
 or membership, the family's shape, the negative binomial r on a refresh whose draw moves it, and every row on the

@@ -54,9 +54,6 @@ inline double meanDraw(double b, double absPsi) {
   return std::max((0.5 * b) / absPsi, kSmallestDraw);
 }
 
-/// Below this |psi| no row of shape b >= 1 is in the rejection draw's region.
-inline constexpr double kNoRejectionAbsPsi = 4.5;
-
 /// fl(b log1p(e^-|psi|)), the log of the rejection draw's mean tries
 /// (1 + e^-|psi|)^b to within a relative 2^-48.
 inline double logMeanTries(double b, double absPsi) {
@@ -68,23 +65,44 @@ inline bool inMeanRegion(double b, double absPsi) {
   return b < kWholeShapeEdge && b * absPsi >= kMeanDrawEdge;
 }
 
-/// Whether the rejection draw of the whole shape serves (b, |psi|), past the
-/// mean draw's region: where the log of its mean tries is at most 0.01
-/// (|psi| above about log(100 b)), or at b >= 1e6 at most 1/2 (|psi| above
-/// about log(2 b)). Mean tries are then at most 1.011 and 1.649.
+/// The rule's edges between the exact draws, round numbers read off the timed
+/// cost of each. A rejection try costs about 6 units where the left series
+/// settles it, as it does at small b / |psi|, and about 20 where it takes the
+/// contour evaluator; the mean tries are (1 + e^-|psi|)^b. So the rejection
+/// draw is the cheaper from about that many units on, until its mean tries pass
+/// about e. At a large shape the units and the step cost in proportion to b, a
+/// try no more than at a small one, so about 20 tries still cost less there.
+/// The edges decide the time a row takes, never its distribution: both draws
+/// are exact at every (b, psi).
 ///
-/// A row at b >= 1 and |psi| < kNoRejectionAbsPsi is outside both clauses and
-/// is decided without exp or log1p: there e^-|psi| > e^-4.5 > 0.011108, so
-/// b log1p(e^-|psi|) >= log1p(0.011108) > 0.011046, which the rounding of
-/// exp, log1p and the product (a relative 2^-49 at most) leaves above 0.01;
-/// the second clause needs b >= 1e6, where the same bound gives over 1.1e4.
-inline bool inRejectionRegion(double b, double absPsi) {
-  if (b >= 1.0 && absPsi < kNoRejectionAbsPsi)
-    return false;
-  if (!(b < kWholeShapeEdge))
-    return false;
-  const double c = logMeanTries(b, absPsi);
-  return c <= 0.01 || (b >= 1e6 && c <= 0.5);
+/// The least |psi| at which a row takes the rejection draw, and the least at
+/// which a whole shape below kRejectionManyUnits does.
+inline constexpr double kRejectionAbsPsi = 4.5;
+inline constexpr double kRejectionFewUnitsAbsPsi = 6.0;
+inline constexpr double kRejectionManyUnits = 25.0;
+/// The least whole shape that ever takes the rejection draw.
+inline constexpr double kRejectionWholeShape = 8.0;
+/// The largest log of the mean tries at which a row takes the rejection draw,
+/// below kRejectionLargeShape and from it on.
+inline constexpr double kRejectionLogTries = 1.0;
+inline constexpr double kRejectionLargeLogTries = 3.0;
+inline constexpr double kRejectionLargeShape = 5e4;
+
+/// Whether a whole shape's units cost less than one rejection try. A shape that
+/// is not whole costs a try for its fraction besides, so it is never so.
+inline bool unitsCostLess(double b, double absPsi) {
+  return b < kRejectionManyUnits &&
+         (b < kRejectionWholeShape || absPsi < kRejectionFewUnitsAbsPsi) &&
+         b == std::floor(b);
+}
+
+/// Whether one rejection draw of the whole shape costs less than the split.
+inline bool rejectionCostsLess(double b, double absPsi) {
+  return absPsi >= kRejectionAbsPsi && !unitsCostLess(b, absPsi) &&
+         b < kWholeShapeEdge &&
+         logMeanTries(b, absPsi) <= (b < kRejectionLargeShape
+                                       ? kRejectionLogTries
+                                       : kRejectionLargeLogTries);
 }
 
 /// How a row's latent is drawn.
@@ -97,11 +115,11 @@ enum class LatentDraw {
 };
 
 /// The one rule for a row of shape b > 0 at log-odds psi, tested in order: a
-/// non-finite psi; the mean draw; the rejection draw; the step where
-/// takesStep(b, |psi|) says it costs less than the split, at an unmarked row
-/// only (a marked row is owed a fresh draw); otherwise the split. It reads b,
-/// psi and the mark, never the row's value, so each row's update keeps its
-/// conditional distribution.
+/// non-finite psi; the mean draw; the rejection draw where it costs less than
+/// the split; the step where takesStep(b) says it costs less than the split, at
+/// an unmarked row only (a marked row is owed a fresh draw); otherwise the
+/// split. It reads b, psi and the mark, never the row's value, so each row's
+/// update keeps its conditional distribution.
 template <class StepRegion>
 LatentDraw
 selectLatentDraw(double b, double psi, bool marked, StepRegion&& takesStep) {
@@ -110,9 +128,9 @@ selectLatentDraw(double b, double psi, bool marked, StepRegion&& takesStep) {
   const double absPsi = std::fabs(psi);
   if (inMeanRegion(b, absPsi))
     return LatentDraw::mean;
-  if (inRejectionRegion(b, absPsi))
+  if (rejectionCostsLess(b, absPsi))
     return LatentDraw::rejection;
-  if (!marked && takesStep(b, absPsi))
+  if (!marked && takesStep(b))
     return LatentDraw::step;
   return LatentDraw::split;
 }

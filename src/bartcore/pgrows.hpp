@@ -4,16 +4,17 @@
 //
 // 1. psi not finite: NaN, no generator draw, as the unit draw itself gives;
 // 2. fl(b |psi|) >= 2^222: the mean draw;
-// 3. region (I), |psi| above about log(100 b): one exact rejection draw of the
-//    whole shape;
-// 4. at a row that is not marked, where the step costs less than the sum: the
-//    accept-or-keep step from the row's value;
+// 3. |psi| >= 4.5 and mean tries (1 + e^-|psi|)^b of at most e, or e^3 from a
+//    shape of 50,000, unless b is a whole number below 8, or below 25 with
+//    |psi| < 6: one exact rejection draw of the whole shape;
+// 4. b from 1,000 at a row that is not marked: the accept-or-keep step from
+//    the row's value;
 // 5. otherwise the split: floor(b) unit draws, plus an exact rejection draw of
 //    the fraction where b is not whole.
 //
-// A whole row in case 5 draws exactly the units the package always has. The
-// rule reads b, psi and the mark, never the row's value, so each row's update
-// keeps its conditional distribution.
+// Each case takes the rows it draws at the least cost, to within round edges.
+// The rule reads b, psi and the mark, never the row's value, so each row's
+// update keeps its conditional distribution.
 
 #ifndef BARTCORE_PGROWS_HPP
 #define BARTCORE_PGROWS_HPP
@@ -101,8 +102,8 @@ struct LatentTestSettings {
   /// each side, so draws end in close calls.
   double widen = 0.0;
   /// Scales the shape the rule reads its step region at, so the region's edge
-  /// moves into a fixture's shapes: at |psi| 0 the edge, near shape 200, moves
-  /// to about 200 / regionScale.
+  /// moves into a fixture's shapes: from kStepShapeFloor to that over
+  /// regionScale.
   double regionScale = 1.0;
   /// The chance, in [0, 1], that a step keeps the row's value without
   /// proposing. The lazy step keeps every distribution the step keeps, and a
@@ -176,7 +177,7 @@ public:
   bool canStep(double b) const {
     return method_ == LatentMethod::step ||
            (method_ == LatentMethod::rule &&
-            test_.regionScale * b > pgdensity::kStepShapeFloor);
+            test_.regionScale * b >= pgdensity::kStepShapeFloor);
   }
 
   /// The method the rows are drawn by: the rule unless a test forces one.
@@ -194,9 +195,12 @@ public:
   }
 
 private:
-  /// The step's charge to the poll, in unit draws: a step takes about 40 to
-  /// 120 us where the rule takes it, a unit about 0.03 to 0.06 us on x86.
-  static constexpr long kStepPollCharge = 512;
+  /// A rejection try's charge to the poll, in unit draws: about what one costs
+  /// at the shapes the rule gives the rejection draw.
+  static constexpr long kTryPollCharge = 16;
+  /// The step's charge to the poll, in unit draws: at kStepShapeFloor, where
+  /// the rule starts to take it, a step costs about that many units.
+  static constexpr long kStepPollCharge = 1024;
 
   struct StepState {
     pgdensity::Proposal proposal;
@@ -204,16 +208,21 @@ private:
   };
 
   /// Whether a row's draw is the unit sum whatever its mark: under the rule, at
-  /// a whole shape the step never takes and a log-odds whose size is below the
-  /// rejection draw's region at any shape from 1; and at b = 0, the empty sum,
-  /// under any method and at any log-odds. Every row of a fit without
-  /// large counts passes but those at extreme log-odds, so draw() settles it
-  /// ahead of select(), whose answer there would be the split. The cast stands
-  /// in for a floor, which baseline x86-64 has no instruction for.
+  /// a whole shape the step never takes and a log-odds below the rejection
+  /// draw's edge, or below the mean draw's where the shape is too small for the
+  /// rejection draw; and at b = 0, the empty sum, under any method and at any
+  /// log-odds. Every row of a 0/1 fit passes, and nearly every row of one with
+  /// small counts, so draw() settles it ahead of select(), whose answer there
+  /// would be the split. The cast stands in for a floor, which baseline x86-64
+  /// has no instruction for.
   bool isUnitSum(double b, double psi) const {
-    return (std::fabs(psi) < pgdensity::kNoRejectionAbsPsi || b == 0.0) &&
-           b <= unitSumShape_ &&
-           b == static_cast<double>(static_cast<std::int64_t>(b));
+    namespace pg = pgdensity;
+    constexpr double smallShapeEdge =
+      pg::kMeanDrawEdge / pg::kRejectionWholeShape;
+    const double edge =
+      b < pg::kRejectionWholeShape ? smallShapeEdge : pg::kRejectionAbsPsi;
+    return b == 0.0 || (std::fabs(psi) < edge && b < unitSumShape_ &&
+                        b == static_cast<double>(static_cast<std::int64_t>(b)));
   }
   /// Restates unitSumShape_ under the method and the region scale.
   void boundUnitSum() {
@@ -252,7 +261,7 @@ private:
     case pg::LatentDraw::rejection: {
       const pg::FreshDraw d =
         pg::drawRejection(b, absPsi, omega, rng, words, test_.widen);
-      if (poll.charge(d.tries))
+      if (poll.charge(kTryPollCharge * d.tries))
         return RowDraw::stopped;
       ++counts_.rejections;
       return settle(d.omega, d.closeCall, omega);
@@ -299,7 +308,7 @@ private:
       // a fraction, and only a fraction, takes rejection tries, charged once
       // as a rejection draw's are
       if (d.tries > 0) {
-        if (poll.charge(d.tries))
+        if (poll.charge(kTryPollCharge * d.tries))
           return RowDraw::stopped;
         ++counts_.rejectionSplits;
       }
@@ -335,8 +344,8 @@ private:
       b,
       psi,
       marked,
-      [scale = test_.regionScale](double shape, double absPsi) {
-        return pg::stepCostsLess(scale * shape, absPsi);
+      [scale = test_.regionScale](double shape) {
+        return pg::stepCostsLess(scale * shape);
       }
     );
   }
@@ -361,7 +370,7 @@ private:
   LatentStepCounts counts_;
   LatentMethod method_ = LatentMethod::rule;
   LatentTestSettings test_;
-  // the largest shape isUnitSum() takes, no shape under a forced method
+  // isUnitSum() takes shapes below this, at 0 the shape 0 alone
   double unitSumShape_ = pgdensity::kStepShapeFloor;
   std::unique_ptr<StepState> step_;
   // one row's log f at its point, read only at the same point and b, so an

@@ -199,14 +199,20 @@ def quantile(b, a, p, lo, hi):
 
 
 QUANTILE_CELLS = (
-    # kind 0: the rejection draw of the shape: small shapes, the Levy form's tilt, whole shapes in region (I)
+    # kind 0: the rejection draw of the shape: small shapes, the Levy form's tilt, whole shapes
     [(0, b, psi) for b, psi in [(1e-10, 0.0), (1e-10, 1e6), (1e-5, 0.0), (1e-5, 50.0), (1e-3, 0.0), (1e-3, 2.0),
                                  (0.05, 0.0), (0.05, 3.0), (0.2, 0.0), (0.2, 1.0), (0.5, 0.0), (0.5, 4.0),
                                  (0.99, 0.0), (0.99, 1.0), (1e-10, 1e3), (1e-8, 50.0),
                                  (1.0, 4.61), (1.0, 20.0), (2.0, 5.30), (2.0, 20.0), (64.0, 8.77), (64.0, 20.0),
                                  (300.0, 10.32), (300.0, 20.0)]]
     # kind 1: the split
-    + [(1, b, psi) for b in (2.5, 10.5, 100.5) for psi in (0.0, 1.0, 3.0)])
+    + [(1, b, psi) for b in (2.5, 10.5, 100.5) for psi in (0.0, 1.0, 3.0)]
+    # kind 2: whole units, next to an edge of the rule: the least shapes and log-odds of the rejection draw, its mean
+    # tries, and few units far out; kind 3: the rejection draw across the same edges, and a shape that is not whole
+    + [(2, b, psi) for b, psi in [(1.0, 4.61), (1.0, 20.0), (7.0, 4.5), (7.0, 12.0), (20.0, 5.99), (24.0, 4.5),
+                                  (50.0, 4.49), (300.0, 5.69)]]
+    + [(3, b, psi) for b, psi in [(8.0, 6.0), (8.0, 12.0), (20.0, 6.0), (25.0, 4.5), (50.0, 4.5),
+                                  (100.0, 4.61), (300.0, 5.71), (5.5, 4.5), (1.5, 4.5)]])
 
 
 def pg_var(b, a):

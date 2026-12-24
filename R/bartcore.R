@@ -742,7 +742,7 @@ setLatentMethod <- function(
 # make too rare to see: 'widen' widens every enclosure the draws decide on by
 # that much on each side, provoking close calls; 'regionScale' scales the shape
 # the rule reads its step region at, moving the region's edge into a fixture's
-# shapes (at |psi| 0 from near shape 200 to about 200 / regionScale);
+# shapes (from shape 1,000 to 1,000 / regionScale);
 # 'stepKeep' is the chance a step keeps its row without proposing, a lazy step
 # that keeps every distribution the step keeps, so a row stepped from a value
 # that is not a draw of its conditional stays there where a joint check sees

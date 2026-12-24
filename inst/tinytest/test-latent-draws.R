@@ -13,7 +13,7 @@ n <- 60L
 x <- matrix(runif(n * 2L), n, 2L, dimnames = list(NULL, c("x1", "x2")))
 tails <- rep(c(-12, 12), length.out = n)
 y <- as.numeric(runif(n) < plogis(tails))
-counts <- rep(c(1, 2, 3), length.out = n)
+counts <- rep(c(8, 20, 50), length.out = n)
 
 latentControl <- function(n.burn = 0L, n.samples = 10L) {
   dbarts::dbartsControl(
