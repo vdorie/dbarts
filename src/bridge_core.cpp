@@ -12,7 +12,11 @@ const double* adoptVector(std::vector<double>& owned, const double* values,
                           std::size_t count) {
   if (values == NULL) return NULL;
   if (owned.size() != count) owned.resize(count);
-  std::memcpy(owned.data(), values, count * sizeof(double));
+  if (count == 0)
+    // a vector that never held a value has no storage, and so no address
+    owned.reserve(1);
+  else
+    std::memcpy(owned.data(), values, count * sizeof(double));
   return owned.data();
 }
 

@@ -132,6 +132,24 @@ void testRefuse() {
   check(standard, "bridge refuse: the exception is a std::invalid_argument");
 }
 
+/// Null values are a removal and no values are not, whether or not the buffer
+/// ever held any.
+void testAdoptVector() {
+  const double values[] = {1.5, -2.0};
+  std::vector<double> fresh;
+  check(bartcore_bridge::adoptVector(fresh, nullptr, 0) == nullptr,
+        "adopt: null values are a removal");
+  const double* none = bartcore_bridge::adoptVector(fresh, values, 0);
+  check(none != nullptr && none == fresh.data() && fresh.empty(),
+        "adopt: no values in a new buffer are not a removal");
+  const double* two = bartcore_bridge::adoptVector(fresh, values, 2);
+  check(two == fresh.data() && fresh == std::vector<double>({1.5, -2.0}),
+        "adopt: the values are the buffer's");
+  check(bartcore_bridge::adoptVector(fresh, values, 0) != nullptr &&
+          fresh.empty(),
+        "adopt: no values in a used buffer are not a removal");
+}
+
 // The refusals that turn on what kind of sampler it is.
 void testSamplerRefusals(Samplers& samplers) {
   auto gaussian = samplers.single(ResponseFamily::gaussian);
@@ -1652,6 +1670,7 @@ void testCreationRefusals(const Samplers& samplers) {
 
 void runBridgeCoreTests() {
   testRefuse();
+  testAdoptVector();
   testTranslatedCells();
   testTranslateRefusals();
   Samplers samplers;

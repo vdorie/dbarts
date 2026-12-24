@@ -563,7 +563,8 @@ std::uint64_t totalCloseCalls(const bartcore::SamplerBase& sampler) noexcept;
 /// header states. An R conduit that MOVES a count sizes the buffers to it,
 /// whether or not it brings values for them.
 /// A null \p values installs nothing and returns null, which is the removal
-/// the offset conduits admit.
+/// the offset conduits admit. Any other returns an address that is not null,
+/// a \p count of zero included: an offset over no rows is not one removed.
 const double* adoptVector(std::vector<double>& owned, const double* values,
                           std::size_t count);
 

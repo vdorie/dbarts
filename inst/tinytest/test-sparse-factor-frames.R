@@ -369,6 +369,14 @@ expectZeroRowsTaken <- function(frame, zero, y) {
   sampler <- create(test = held)
   sampler$setTestPredictorAndOffset(zero, numeric())
   expect_null(sampler$run(0L, 1L)$test)
+  # an offset for no rows is held as any other is, and NULL holds none
+  expect_error(
+    sampler$setTestPredictor(held),
+    "test offset length would no longer match"
+  )
+  sampler$setTestPredictorAndOffset(zero, NULL)
+  sampler$setTestPredictor(held)
+  expect_equal(dim(sampler$run(0L, 1L)$test), c(4L, 1L))
 
   expect_null(create(test = zero)$run(0L, 1L)$test)
 }
