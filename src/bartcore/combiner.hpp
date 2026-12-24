@@ -1983,9 +1983,10 @@ struct MultinomialForestCombiner : ForestCombiner<L, ResidT> {
     // is read, so the cold value is only a fallback.
     omega_.assign(n * numCategories_, 0.25);
     margins_.resize(n);
-    suffix_.resize(n * numCategories_);
-    prefix_.resize(n);
-    lastF_ = numCategories_;  // forces the first glue call to rebuild the suffix
+    shift_.resize(n);
+    above_.resize(n * numCategories_);
+    below_.resize(n);
+    lastF_ = numCategories_; // the first glue call starts a sweep
     combined_.resize(n * numCategories_);
     forestResponse_.resize(n);
     forestWeights_.resize(n);
@@ -2043,8 +2044,9 @@ struct MultinomialForestCombiner : ForestCombiner<L, ResidT> {
     std::size_t n = data_.numObservations;
     omega_.assign(n * numCategories_, 0.25);
     margins_.resize(n);
-    suffix_.resize(n * numCategories_);
-    prefix_.resize(n);
+    shift_.resize(n);
+    above_.resize(n * numCategories_);
+    below_.resize(n);
     combined_.resize(n * numCategories_);
     forestResponse_.resize(n);
     forestWeights_.resize(n);
@@ -2150,7 +2152,7 @@ struct MultinomialForestCombiner : ForestCombiner<L, ResidT> {
   ///
   /// A cancel polled inside the draws throws RefreshCanceled before forest
   /// f's tree update, leaving omega's f-th column part this sweep's draw and
-  /// part the last, and margins_ part written. Neither is state of the chain:
+  /// part the last, and margins_ category f's. Neither is state of the chain:
   /// formForestResponse(f), their only reader, is skipped, and the next sweep
   /// writes every column before it reads it. What stands is the tree updates of
   /// the categories before f, each a valid Gibbs step, as a cancel between
@@ -2158,57 +2160,14 @@ struct MultinomialForestCombiner : ForestCombiner<L, ResidT> {
   /// rebuild.
   void drawForestGlue(std::size_t f, ext_rng* rng,
                       const std::vector<Forest<L, ResidT>>& forests) override {
-    std::size_t n = data_.numObservations;
-    std::size_t K = numCategories_;
-    if (f == 0 || f != lastF_ + 1) {
-      // Fresh sweep entry (the sampler always starts at f == 0; a direct
-      // out-of-order call lands here too). Every j > f fit is OLD at this
-      // point, so snapshot the whole suffix by one backward two-way merge from
-      // the empty top row: suffix_[g] = LSE over j > g. Seed the prefix (LSE
-      // over j < f) from the below-f fits - empty, hence -inf, when f == 0.
-      // Under an offset the whole raw slab is rebuilt first: this is one of the
-      // two points that dominate every write to totalFits made outside a sweep
-      // (a predictor mutation's tree revalidation), so nothing carries a fit
-      // from before it.
-      if (offset_ != nullptr) materializeRawFits(forests);
-      double* top = suffix_.data() + (K - 1) * n;
-      for (std::size_t i = 0; i < n; ++i) top[i] = -HUGE_VAL;
-      for (std::size_t g = K - 1; g-- > 0; ) {
-        const double* next = rawFits(g + 1, forests);
-        const double* above = suffix_.data() + (g + 1) * n;
-        double* here = suffix_.data() + g * n;
-        for (std::size_t i = 0; i < n; ++i)
-          here[i] = logSumExp2(next[i], above[i]);
-      }
-      for (std::size_t i = 0; i < n; ++i) prefix_[i] = -HUGE_VAL;
-      for (std::size_t g = 0; g < f; ++g) {
-        const double* below = rawFits(g, forests);
-        for (std::size_t i = 0; i < n; ++i)
-          prefix_[i] = logSumExp2(prefix_[i], below[i]);
-      }
-    } else {
-      // In-order continuation: category f - 1's tree update landed since its
-      // glue call, so its fit is now NEW; fold it into the running prefix (the
-      // interleaving's below-f mix). suffix_[f] still holds the OLD above-f mix.
-      // Refreshing only column f - 1 is exact WITHIN a sweep: between this call
-      // and the previous one the sole totalFits write is that forest's own
-      // finalizeTotalFits. It is safe to be lazy here only because both
-      // reporting paths rematerialize in full.
-      if (offset_ != nullptr) refreshRawColumn(f - 1, forests);
-      const double* prev = rawFits(f - 1, forests);
-      for (std::size_t i = 0; i < n; ++i)
-        prefix_[i] = logSumExp2(prefix_[i], prev[i]);
-    }
-    lastF_ = f;
+    formMargins(f, forests);
 
+    std::size_t n = data_.numObservations;
     const double* fFits = rawFits(f, forests);
-    const double* suffix = suffix_.data() + f * n;
     double* omega = omega_.data() + f * n;
     const double* active =
       effectiveRows_.empty() ? nullptr : effectiveRows_.data();
     for (std::size_t i = 0; i < n; ++i) {
-      double margin = logSumExp2(prefix_[i], suffix[i]);
-      margins_[i] = margin;
       // An inactive row's K latents are SKIPPED, not drawn and discarded: the
       // Polya-Gamma sampler is a rejection sampler whose consumption depends on
       // psi, so a discard would desynchronize the stream from the compacted
@@ -2224,7 +2183,7 @@ struct MultinomialForestCombiner : ForestCombiner<L, ResidT> {
       if (!polyaGammaRows_.drawFresh(
             i,
             shape,
-            fFits[i] - margin,
+            fFits[i] - margins_[i],
             rng,
             this->refreshPoll_,
             draw
@@ -2563,9 +2522,89 @@ private:
     return out;
   }
 
-  /// Stable two-term log-sum-exp. An empty LSE is passed as -HUGE_VAL and
-  /// returned through exactly (no exp(-inf)), so the empty-set margins are
-  /// bit-exact: C_if for K == 2 is the other category's raw fit.
+  /// Writes category \p f's margin at every row, log sum_{j != f} exp(f_ij),
+  /// from the fits as they stand: the new ones below f, the last sweep's above.
+  ///
+  /// The sums are of exp(f_ij - shift_i), shift_i the row's largest fit when
+  /// the sweep began, so a margin costs one log and a sweep about two
+  /// exponentials a fit. The sum above f is formed for every f as a sweep
+  /// starts, and the sum below grows by a category at a time.
+  ///
+  /// A row whose others all lie far below the shift, or have risen far above
+  /// it since, has a sum with no digits left, and its margin is formed from
+  /// the fits instead. With two categories the margin is the other's fit.
+  void
+  formMargins(std::size_t f, const std::vector<Forest<L, ResidT>>& forests) {
+    const std::size_t n = data_.numObservations;
+    const std::size_t K = numCategories_;
+    // the sampler's sweeps go through f in order from 0; any other entry
+    // starts over too
+    const bool starts = f == 0 || f != lastF_ + 1;
+    lastF_ = f;
+    // The offset fits are rebuilt whole as a sweep starts, since trees may have
+    // been changed between sweeps. Within one, only the forest just updated has
+    // moved.
+    if (offset_ != nullptr) {
+      if (starts)
+        materializeRawFits(forests);
+      else
+        refreshRawColumn(f - 1, forests);
+    }
+    if (K == 2) {
+      std::copy_n(rawFits(1 - f, forests), n, margins_.data());
+      return;
+    }
+
+    if (starts) {
+      std::copy_n(rawFits(0, forests), n, shift_.data());
+      for (std::size_t g = 1; g < K; ++g) {
+        const double* fits = rawFits(g, forests);
+        for (std::size_t i = 0; i < n; ++i)
+          shift_[i] = std::max(shift_[i], fits[i]);
+      }
+      std::fill_n(above_.data() + (K - 1) * n, n, 0.0);
+      for (std::size_t g = K - 1; g > f; --g) {
+        std::copy_n(above_.data() + g * n, n, above_.data() + (g - 1) * n);
+        addExponentials(rawFits(g, forests), above_.data() + (g - 1) * n);
+      }
+      std::fill(below_.begin(), below_.end(), 0.0);
+      for (std::size_t g = 0; g < f; ++g)
+        addExponentials(rawFits(g, forests), below_.data());
+    } else {
+      addExponentials(rawFits(f - 1, forests), below_.data());
+    }
+
+    const double* above = above_.data() + f * n;
+    for (std::size_t i = 0; i < n; ++i) {
+      const double sum = below_[i] + above[i];
+      margins_[i] = sum > 0x1p-960 && sum < HUGE_VAL
+                      ? shift_[i] + std::log(sum)
+                      : marginOfRow(i, f, forests);
+    }
+  }
+
+  /// Adds exp(\p fits - shift_) to \p sums, row by row.
+  void addExponentials(const double* fits, double* sums) const {
+    const std::size_t n = data_.numObservations;
+    for (std::size_t i = 0; i < n; ++i)
+      sums[i] += std::exp(fits[i] - shift_[i]);
+  }
+
+  /// Row \p i's margin for category \p f, one pair of fits at a time.
+  double marginOfRow(
+    std::size_t i,
+    std::size_t f,
+    const std::vector<Forest<L, ResidT>>& forests
+  ) const {
+    double margin = -HUGE_VAL;
+    for (std::size_t j = 0; j < numCategories_; ++j)
+      if (j != f)
+        margin = logSumExp2(margin, rawFits(j, forests)[i]);
+    return margin;
+  }
+
+  /// Stable two-term log-sum-exp. An empty one is passed as -HUGE_VAL, and
+  /// the other term is then returned as it is.
   static double logSumExp2(double a, double b) {
     if (a == -HUGE_VAL) return b;
     if (b == -HUGE_VAL) return a;
@@ -2586,8 +2625,10 @@ private:
   PolyaGammaRows polyaGammaRows_;
   std::vector<double> omega_;          // n x K, category-major (column k at k*n)
   std::vector<double> margins_;        // n; the current forest's C_if handoff
-  std::vector<double> suffix_;         // n x K; per-sweep LSE over j > f, old fits
-  std::vector<double> prefix_;         // n; running LSE over j < f, new fits
+  std::vector<double> shift_; // n; each row's largest fit as the sweep began
+  // sums of exp(fit - shift_): over j > f, old fits, n x K; over j < f, new
+  // fits, n
+  std::vector<double> above_, below_;
   std::size_t lastF_;                  // prior glue category; detects a fresh sweep
   std::vector<double> combined_;       // n x K softmax probabilities
   std::vector<double> combinedTest_;   // nTest x K softmax test probabilities

@@ -7961,6 +7961,95 @@ static void testCreationsInstallTheMask() {
   printf("ok: every creation installs its mask\n");
 }
 
+// The margins against sums in long double, the fits moving inside the sweep as
+// the trees move them. A row's successes are half its trials here, so its
+// working response is its margin. The rows are ordinary ones and those whose
+// sum has no digits left: the others far below the category's own fit, or far
+// above the fits the sweep began with. With two categories the margin is the
+// other's fit to the bit.
+static void testMultinomialMargins() {
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(rng, 13580u);
+  // each row's fits, repeated over the categories, as the sweep starts and
+  // after their own update
+  std::vector<std::vector<double>> before = {
+    {0.3, -1.2, 0.9, 0.0},
+    {0.0, -800.0, -801.0, -800.5},
+    {-800.0, -900.0, 2.0, -810.0},
+    {0.0, -738.0, -739.0, -738.5},
+    {1.0, 2.0, 3.0, 4.0},
+    {-3.0, -3.0, -3.0, -3.0},
+    {500.0, 700.0, -700.0, 0.0}
+  };
+  std::vector<std::vector<double>> moves = {
+    {0.4, 0.1, -0.6, 0.2},
+    {0.5, 0.25, 1.0, -0.5},
+    {0.0, 1.0, -900.0, 2.0},
+    {1.0, 2.0, 3.0, 4.0},
+    {900.0, 650.0, -20.0, 720.0},
+    {-800.0, -750.0, -900.0, -770.0},
+    {1.0, -1500.0, 2.0, 0.0}
+  };
+  for (auto* rows : {&before, &moves})
+    for (int i = 0; i < 40; ++i) {
+      std::vector<double> row(4);
+      for (double& value : row)
+        value = 6.0 * ext_rng_simulateContinuousUniform(rng) - 3.0;
+      rows->push_back(std::move(row));
+    }
+  const size_t n = before.size();
+  std::vector<double> xDummy(n, 0.0);
+  ColumnStore data;
+  built(data.build(xDummy.data(), n, 1, 100));
+  for (size_t K : {size_t(2), size_t(3), size_t(5), size_t(10)}) {
+    const std::vector<int> counts(n * K, 1), trials(n, 2);
+    MultinomialSpec spec;
+    spec.numCategories = K;
+    spec.counts = counts.data();
+    spec.trials = trials.data();
+    MultinomialForestCombiner<ConstantGaussianLeaf> combiner(data, spec);
+    std::vector<Forest<ConstantGaussianLeaf>> forests(K);
+    for (size_t k = 0; k < K; ++k) {
+      forests[k].totalFits.resize(n);
+      for (size_t i = 0; i < n; ++i)
+        forests[k].totalFits[i] = before[i][k % 4] + 0.01 * k;
+    }
+
+    bool same = true;
+    // two sweeps in order, then an entry in the middle
+    std::vector<size_t> visits;
+    for (size_t k = 0; k < 2 * K; ++k)
+      visits.push_back(k % K);
+    visits.push_back(K / 2);
+    for (size_t f : visits) {
+      combiner.drawForestGlue(f, rng, forests);
+      const ForestResponse formed =
+        combiner.formForestResponse(f, forests, nullptr, nullptr);
+      for (size_t i = 0; i < n; ++i) {
+        long double top = -HUGE_VALL, sum = 0.0L;
+        for (size_t j = 0; j < K; ++j)
+          if (j != f)
+            top =
+              std::max(top, static_cast<long double>(forests[j].totalFits[i]));
+        for (size_t j = 0; j < K; ++j)
+          if (j != f)
+            sum += std::exp(forests[j].totalFits[i] - top);
+        const double margin = static_cast<double>(top + std::log(sum));
+        const double tolerance = K == 2 ? 0.0 : 1e-12;
+        same = same && std::fabs(formed.response[i] - margin) <= tolerance;
+      }
+      for (size_t i = 0; i < n; ++i)
+        forests[f].totalFits[i] += moves[i][f % 4];
+    }
+    check(
+      same,
+      "multinomial margins are the others' log sums, however far apart the "
+      "fits and however far they move"
+    );
+  }
+  ext_rng_destroy(rng);
+}
+
 // The multinomial (softmax) combiner: the interleaved one-vs-rest Polya-Gamma
 // draw (positivity, its moment against the current margin, and the K = 2
 // reduction to the logistic working-response construction), the K >= 3
@@ -8257,8 +8346,8 @@ static void testMultinomial(ext_rng* rng) {
     // psi = f_if - C_if, working response (indicator - 0.5)/omega + C_if). Same
     // per-forest draw order, so equal draw streams; every omega and response
     // must be bitwise equal, not merely close - the n_i = 1 reduction. The
-    // margin mirrors the engine's pairwise log-sum-exp (symmetric, so at K = 3
-    // with static fits the prefix/suffix mix is one merge of the two others).
+    // margin mirrors the engine's sums of exponentials below the row's largest
+    // fit (symmetric, so at K = 3 it is one sum of the two others).
     ext_rng* refRng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
     ext_rng_setSeed(refRng, 13579u);
     ext_rng* combRng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
@@ -8274,9 +8363,10 @@ static void testMultinomial(ext_rng* rng) {
         size_t c = 0;
         for (size_t j = 0; j < K; ++j)
           if (j != fk) other[c++] = f[j][i];
-        double hi = std::max(other[0], other[1]);
-        double lo = std::min(other[0], other[1]);
-        double margin = hi + std::log1p(std::exp(lo - hi));
+        double shift = std::max({f[0][i], f[1][i], f[2][i]});
+        double margin =
+          shift +
+          std::log(std::exp(other[0] - shift) + std::exp(other[1] - shift));
         double omegaRef = ext_rng_simulatePolyaGamma(refRng, f[fk][i] - margin);
         double yif = labels[i] == static_cast<int>(fk) ? 1.0 : 0.0;
         double respRef = (yif - 0.5) / omegaRef + margin;
@@ -19301,6 +19391,7 @@ void runSamplerTests(ext_rng* rng) {
   testAmplitudeKeepTreesThinnedSlot();
   testForestWeights();
   testMultinomial(rng);
+  testMultinomialMargins();
   testMultinomialCombinerSeam();
   testMultinomialGrowForestFromRoot();
   testMultinomialCountGrowForestFromRoot();

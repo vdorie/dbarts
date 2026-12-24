@@ -67,6 +67,14 @@ omega through the combiner's own scratch. The base hook is a no-op consuming no
 rng, so every additive combiner (BCF included) is bitwise unchanged - which is
 how the hook landed without moving any existing draw.
 
+The margins are formed as sums (formMargins, src/bartcore/combiner.hpp):
+C_ik = s_i + log sum_{j != k} exp(f_ij - s_i), s_i the row's largest fit as the
+sweep starts. The sum over j > k is formed for every k then, the sum over j < k
+grows by a category at a time, and a margin costs one log, where merging log
+sums in pairs takes an exponential and a logarithm a merge. A sum too small or
+too large for its digits, the others some 665 below s_i or risen some 709 above
+it, is formed in pairs. At K = 2 the margin is the other forest's fit itself.
+
 Attribution: the interleaved one-vs-rest conditional cycle is Held and Holmes
 (2006) and Polson, Scott and Windle (2013), section 4. Murray (2021),
 "Log-Linear Bayesian Additive Regression Trees", is related work, not the
