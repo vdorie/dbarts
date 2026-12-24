@@ -928,12 +928,16 @@ void testCopyMarks() {
 /// clears them; on a drawn nbinom shape the refresh puts every omega back,
 /// and every mark with it. Every row is marked before the canceled sweep by
 /// a no-op offset, so a refresh that cleared a mark it had not drawn, or a
-/// restore that left the drawn rows cleared, shows.
+/// restore that left the drawn rows cleared, shows. The nbinom rows' counts are
+/// near their shape, so their log-odds are near 0, where a marked row's draw is
+/// the sum of its units.
 void testCancelMarks() {
   const std::size_t n = 6;
   const double count = 30000.0;
   std::vector<double> x = {0.1, 0.5, 0.9, 0.3, 0.7, 0.2};
-  std::vector<double> binary = {0, 1, 0, 1, 1, 0}, small = {0, 2, 1, 4, 3, 5};
+  std::vector<double> binary = {0, 1, 0, 1, 1, 0}, half(n);
+  for (std::size_t i = 0; i < n; ++i)
+    half[i] = 0.5 * count + static_cast<double>(i);
   std::vector<double> large(n, count), weights(n, count), zero(n, 0.0);
   struct Case {
     const char* name;
@@ -944,7 +948,8 @@ void testCancelMarks() {
   };
   const Case cases[] = {
     {"logistic", ResponseFamily::logistic, binary.data(), weights.data(), -1.0},
-    {"fixed nbinom", ResponseFamily::nbinom, small.data(), nullptr, count},
+    {"fixed nbinom", ResponseFamily::nbinom, half.data(), nullptr,
+     0.5 * count},
     {"drawn nbinom", ResponseFamily::nbinom, large.data(), nullptr, -1.0}};
   for (const Case& c : cases) {
     std::string name(c.name);
