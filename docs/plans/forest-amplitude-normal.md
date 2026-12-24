@@ -281,7 +281,7 @@ column.
 
 Not [`drawForestAmplitude`](../../src/bartcore/combiner.hpp), [`drawAmplitudes`](../../src/bartcore/combiner.hpp),
 [`restoreGlue`](../../src/bartcore/combiner.hpp), [`glueIsValid`](../../src/bartcore/combiner.hpp),
-[`rebuildAmplitudeLayout`](../../src/bartcore/combiner.hpp), the k draw, the rescaling step. A new slot from a width change stays at
+[`setAmplitudeWidth`](../../src/bartcore/combiner.hpp), the k draw, the rescaling step. A new slot from a width change stays at
 1, the multiplier's median. `stateFormatVersion` does not move.
 
 ### Bridge
