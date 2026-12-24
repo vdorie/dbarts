@@ -11529,6 +11529,21 @@ static void testLogProductSumEdges() {
     "log product sum: 0 over no rows"
   );
 
+  // a product is taken out by whichever end of its lanes leaves the range
+  bool ends = true;
+  for (double exponent : {-300.0, 300.0})
+    for (std::size_t moving : {std::size_t(0), std::size_t(12)}) {
+      LogProductSum<13> sum;
+      LogProductSum<13>::Lanes factors;
+      factors.fill(1.0);
+      factors[moving] = std::exp2(exponent);
+      for (int i = 0; i < 10; ++i)
+        sum.add(factors, 1.0);
+      ends = ends && near(sum.total()[moving], 10.0 * exponent * ln2) &&
+             sum.total()[6] == 0.0;
+    }
+  check(ends, "log product sum: either end of 13 lanes takes a product out");
+
   // the lanes are products of their own, whatever the compiler makes of the
   // loop over them: while none is taken out, each is one lane's sum to the bit
   LogProductSum<13> lanes;
