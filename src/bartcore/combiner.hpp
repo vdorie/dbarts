@@ -1029,6 +1029,10 @@ struct ForestCombiner {
   /// combiner scratch, valid only until the next call.
   virtual const double* combinedFits(const std::vector<Forest<L, ResidT>>& forests) = 0;
 
+  /// Whether combinedFits is finite wherever every forest's totals are, so that
+  /// checking a sweep whose fits nobody reads need not form it.
+  virtual bool finiteTotalsGiveFiniteFits() const { return false; }
+
   /// combinedFits' out-of-sample analog: the combined per-observation TEST
   /// location(s), formed from the forests' totalTestFits, aliasing combiner
   /// scratch valid only until the next call. Base inert (nullptr): it is
@@ -2306,6 +2310,12 @@ struct MultinomialForestCombiner : ForestCombiner<L, ResidT> {
     return blendSoftmax(data_.numObservations,
         [&](std::size_t k) { return rawFits(k, forests); },
         combined_.data());
+  }
+
+  /// A softmax of finite values is finite. An offset is added first, and a
+  /// finite total and a finite offset may add to a value that is not.
+  bool finiteTotalsGiveFiniteFits() const override {
+    return offset_ == nullptr;
   }
 
   /// The K softmax TEST probabilities per test observation, location-major

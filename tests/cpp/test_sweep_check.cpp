@@ -1136,6 +1136,88 @@ void testReportedValues() {
   printf("ok: the sweep check reads the values a draw reports\n");
 }
 
+/// A multinomial sweep whose draw the run drops does not form its
+/// probabilities, and stops where one that keeps its draw does: at a total
+/// that is not finite, at a category offset and total that are each finite and
+/// together are not, and nowhere else. A draw kept after dropped sweeps
+/// reports the probabilities of its own sweep.
+void testDroppedMultinomialSweeps() {
+  SweepData data;
+  const size_t n = SweepData::n, K = SweepData::K, row = n / 2;
+  const SamplerOptions drawn = drawnKOptions();
+  Results none;
+  using S = Sampler<ConstantGaussianLeaf>;
+  std::vector<ext_rng*> rngs;
+  auto build = [&](const double* offset) {
+    rngs = seededRngs(1, 156);
+    MultinomialSpec spec;
+    spec.numCategories = K;
+    spec.counts = data.categoryCounts.data();
+    spec.trials = data.trials.data();
+    spec.offset = offset;
+    spec.forest.numTrees = 5;
+    return std::make_unique<S>(data.x.data(), n, SweepData::p, drawn, spec,
+                               rngs.data());
+  };
+
+  for (bool kept : {true, false}) {
+    const char* how = kept ? "a sweep that keeps its draw"
+                           : "a sweep that drops its draw";
+    for (double offsetAtRow : {0.0, 1e308}) {
+      std::vector<double> offset(n * K, 0.0);
+      offset[row] = offsetAtRow;
+      auto sampler = build(offsetAtRow == 0.0 ? nullptr : offset.data());
+      auto& chain = sampler->chain(0);
+      auto stops = [&](double total, SweepReport* error) {
+        TestPeer::forestTotals(chain, 0)[row] = total;
+        return throwsNonFinite(
+          [&]() { TestPeer::checkSweep(chain, 0, 9, kept); }, error);
+      };
+      SweepReport error;
+      check(!stops(0.5, &error),
+            (std::string("sweep check, multinomial: ") + how +
+             " and finite fits run on").c_str());
+      const bool atSum = stops(1e308, &error);
+      check(atSum == (offsetAtRow != 0.0) &&
+              (!atSum || (error.quantity == NonFiniteQuantity::fittedValues &&
+                          error.sweep == 9)),
+            (std::string("sweep check, multinomial: ") + how +
+             " stops where an offset takes a finite total past the largest "
+             "double, and not without one").c_str());
+      check(stops(-HUGE_VAL, &error) &&
+              error.quantity == NonFiniteQuantity::fittedValues &&
+              error.forest == 0,
+            (std::string("sweep check, multinomial: ") + how +
+             " stops at a total that is not finite").c_str());
+      sampler.reset();
+      destroyRngs(rngs);
+    }
+  }
+
+  // every sweep kept, against the third of each three kept
+  constexpr size_t numDraws = 4, numThin = 3;
+  std::vector<double> every(n * K * numDraws * numThin), third(n * K * numDraws);
+  for (size_t thin : {size_t{1}, numThin}) {
+    auto sampler = build(nullptr);
+    Results results;
+    results.numReportedLocations = K;
+    results.trainingFits = thin == 1 ? every.data() : third.data();
+    sampler->setNumThin(thin);
+    sampler->run(2 * numThin / thin, numDraws * numThin / thin, results);
+    sampler.reset();
+    destroyRngs(rngs);
+  }
+  bool same = true;
+  for (size_t d = 0; d < numDraws; ++d)
+    same = same &&
+      std::memcmp(third.data() + d * n * K,
+                  every.data() + ((d + 1) * numThin - 1) * n * K,
+                  n * K * sizeof(double)) == 0;
+  check(same, "sweep check, multinomial: a kept draw reports its own sweep's "
+              "probabilities");
+  printf("ok: the sweep check of a multinomial sweep whose draw is dropped\n");
+}
+
 /// A linear leaf whose draw rounding sets (LinearGaussianLeaf::isSetByRounding)
 /// stops the run at its sweep, naming the linear leaves and k: three rows and
 /// three leaf covariates, so every leaf has fewer rows than coefficients, at a
@@ -1240,6 +1322,7 @@ void runSweepCheckTests() {
   testDetection();
   testSharedStatistic();
   testReportedValues();
+  testDroppedMultinomialSweeps();
   testRunStops();
   testPlacedFailure();
   testGrowSweeps();

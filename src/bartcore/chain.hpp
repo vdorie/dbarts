@@ -3127,7 +3127,7 @@ public:
 
       // every value the sweep draws but k and the DART weights is settled,
       // k's statistic included, and nothing of the sweep is stored or shown
-      checkSweep(chainIndex, ++sweepCount_, false);
+      checkSweep(chainIndex, ++sweepCount_, false, record);
 
       for (std::size_t f = 0; f < forests_.size(); ++f) {
         Forest<L, ResidT>& forest = forests_[f];
@@ -4162,7 +4162,7 @@ public:
           combiner_->afterCombine(forests_, false, 0, rng_);
         }
 
-        checkSweep(chainIndex, sweep + 1, true);
+        checkSweep(chainIndex, sweep + 1, true, false);
 
         for (std::size_t f = 0; f < forests_.size(); ++f) {
           Forest<L, ResidT>& forest = forests_[f];
@@ -7645,8 +7645,9 @@ private:
   /// reported location, location-major: each channel of the combined fits
   /// under the response's scale and shift, as fitsWithoutOffset writes the
   /// one, plus any offset; and returns whether every value is finite, tested
-  /// as the last pass writes it. checkSweep forms them every sweep no
-  /// linear-leaf mark stops and passes the result to firstNonFinite;
+  /// as the last pass writes it. checkSweep forms them, passing the result to
+  /// firstNonFinite, every sweep that keeps a draw and no linear-leaf mark
+  /// stops, and every other sweep whose totals do not answer for them;
   /// storeSample copies the values, so a draw stores exactly the values the
   /// check passed.
   bool formReportedFits() {
@@ -7677,11 +7678,12 @@ private:
   /// The first value the sweep just drew, or a draw would report, that is not
   /// finite, in the order none, fitted values, sigma, fitted variances, leaf
   /// values: each forest's totalFits, a coupling's amplitudes, the training
-  /// fits as reported (\p reportedFitsFinite, formReportedFits' result), sigma
-  /// as reported where the chain draws it, the variance surface as reported,
-  /// and k's statistic wherever a k draw reads one (kStatisticOf). The totals
-  /// are read beside the reported fits, which need not carry a bad total: a
-  /// softmax gives a category whose total is -Inf a probability of 0.
+  /// fits as reported (\p reportedFitsFinite, formReportedFits' result, or true
+  /// where finite totals answer for them), sigma as reported where the chain
+  /// draws it, the variance surface as reported, and k's statistic wherever a k
+  /// draw reads one (kStatisticOf). The totals are read beside the reported
+  /// fits, which need not carry a bad total: a softmax gives a category whose
+  /// total is -Inf a probability of 0.
   NonFiniteValue firstNonFinite(bool reportedFitsFinite) const {
     const std::size_t n = data_.numObservations;
     for (std::size_t f = 0; f < forests_.size(); ++f)
@@ -7729,12 +7731,18 @@ private:
   /// \p sweep (its grow sweep where \p grow) where firstInaccurateLinearLeaf
   /// or firstNonFinite finds one, or where the test knob (sweepCheckHooks)
   /// names that sweep. Short of a linear-leaf stop, forms the sweep's
-  /// reported training fits first, which storeSample copies. The chain is
-  /// left as the sweep left it; the check writes only scratch.
-  void checkSweep(std::size_t chainIndex, std::size_t sweep, bool grow) {
+  /// reported training fits first, which storeSample copies where \p kept, the
+  /// sweep's draw being one the run keeps. Where it is not, fits that are finite
+  /// wherever the totals are go unformed: firstNonFinite reads the totals. The
+  /// chain is left as the sweep left it; the check writes only scratch.
+  void checkSweep(std::size_t chainIndex, std::size_t sweep, bool grow,
+                  bool kept) {
     NonFiniteValue found = firstInaccurateLinearLeaf();
-    if (found.quantity == NonFiniteQuantity::none)
-      found = firstNonFinite(formReportedFits());
+    if (found.quantity == NonFiniteQuantity::none) {
+      const bool totalsAnswer =
+        !kept && combiner_ && combiner_->finiteTotalsGiveFiniteFits();
+      found = firstNonFinite(totalsAnswer || formReportedFits());
+    }
     if (found.quantity == NonFiniteQuantity::none) {
       found.quantity = sweepCheckHooks().take(chainIndex, sweep, grow);
       if (found.quantity == NonFiniteQuantity::none) return;

@@ -853,11 +853,12 @@ struct TestPeer {
 
   // Sweep check
 
-  /// The chain's end-of-sweep check, as a sweep's end runs it.
+  /// The chain's end-of-sweep check, as a sweep's end runs it, \p kept being
+  /// whether the sweep's draw is one the run keeps.
   template <IntegrableLeafModel L, typename R>
   static void checkSweep(Chain<L, R>& chain, std::size_t chainIndex,
-                         std::size_t sweep) {
-    chain.checkSweep(chainIndex, sweep, false);
+                         std::size_t sweep, bool kept = true) {
+    chain.checkSweep(chainIndex, sweep, false, kept);
   }
   /// The chain's end-of-sweep check as it stands, without the test knob:
   /// forms the reported training fits, as checkSweep does, and reads them.
