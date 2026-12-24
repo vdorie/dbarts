@@ -628,7 +628,25 @@ expect_identical(
   rowsOfOurs(function(object, ...) standard(object[c("7", "3", "12"), ])),
   c(7L, 3L, 12L)
 )
-# but not names it sorted by themselves
+# as they do where it sets the names again, by the numbers under the given names
+expect_identical(
+  rowsOfOurs(function(object, ...) {
+    renamed(object[!rownames(object) %in% c("5", "9"), ])
+  }),
+  (1:20)[-c(5L, 9L)]
+)
+# names put back on rows that were sorted are not those of the rows
+putBack <- function(object, ...) {
+  sorted <- object[order(object$x1), ]
+  rownames(sorted) <- rownames(object)
+  sorted
+}
+expect_identical(rowsOfOurs(putBack), order(ours$x1))
+expect_equal(
+  model.frame(dbarts::dbartsData(ours[-1L], ours$y, na.action = putBack)),
+  model.frame(dbarts::dbartsData(ours[-1L], ours$y))
+)
+# nor names that a function sorted by themselves
 expect_error(
   rowsOfOurs(
     function(object, ...) {
@@ -1274,7 +1292,7 @@ squared <- function(object) transform(halve(object), y = y^2)
 worded <- data.frame(xHoled, y = yHoled, row.names = paste0("r", 1:40))
 expect_equal(callsOf(halve), 1L)
 expect_equal(callsOf(function(object) unnamed(halve(object))), 1L)
-expect_equal(callsOf(squared, worded, y ~ a + b), 2L)
+expect_equal(callsOf(squared, worded, y ~ a + b), 3L)
 expect_equal(callsOf(function(object) unnamed(complete(object))), 2L)
 calls <- 0L
 invisible(own(xHoled, yHoled, na.action = counted(complete)))

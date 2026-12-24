@@ -47,12 +47,12 @@ na.keepPredictors(object, \dots)
 
   A function of your own may drop rows and fill in missing values, and the
   fit uses what it returns, as \code{\link{lm}} does. It should keep the row
-  names, and may be called twice, the second time with other row names and a
-  column of row numbers added; it cannot repeat a row. With a formula it is
-  given the model frame. On the matrix interface it is given a data frame of the response,
-  \code{y}, each predictor in a column under its own name, and
-  \code{(weights)} and \code{(offset)} where there are any; the rows stay in
-  the order of the data. A sparse predictor is shown as the row numbers, missing
+  names, and may be called up to three times, after the first with a column of
+  row numbers added, and the third time with other row names; it cannot repeat
+  a row. With a formula it is given the model frame. On the matrix interface it
+  is given a data frame of the response, \code{y}, each predictor in a column
+  under its own name, and \code{(weights)} and \code{(offset)} where there are
+  any; the rows stay in the order of the data. A sparse predictor is shown as the row numbers, missing
   where it is, and a sparse matrix as one such column \code{x}. Its values
   cannot be changed, nor those of a sparse column of a formula.
 }
