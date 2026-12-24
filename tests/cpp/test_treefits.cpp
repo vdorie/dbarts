@@ -951,6 +951,36 @@ void testReachBounds() {
   test(0.0, "fp64");
   test(0.0f, "fp32");
 
+  // a response the offset takes away entirely, over trees not yet back from it:
+  // the total is the larger of the two, and the reach is no less
+  {
+    Sampler<ConstantGaussianLeaf> s(
+      data.x.data(), data.y.data(), n, p, nullptr, nullptr,
+      ResponseFamily::gaussian, 1.0, 3.0, 0.1, options, &rng);
+    Results none;
+    s.run(50, 0, none);
+    const auto [low, high] = std::minmax_element(data.y.begin(), data.y.end());
+    std::vector<double> away(data.y);
+    for (double& value : away) value -= 0.5 * (*low + *high);
+    s.setOffset(away.data(), false);
+    TestPeer::totalFitsReach(s.chain(0), 0) = 0.0;
+    s.run(1, 0, none);
+    double largest = 0.0;
+    for (double value : TestPeer::totalFitsInForest(s.chain(0), 0))
+      largest = std::max(largest, std::fabs(value));
+    check(largest > halfDigits<double> &&
+            TestPeer::totalFitsReach(s.chain(0), 0) == largest,
+          "the reach's bound: the reach is no less than the total formed");
+
+    // trees put in place of others: the reach is that of the new ones alone
+    SamplerStateData state;
+    s.getState(state);
+    TestPeer::totalFitsReach(s.chain(0), 0) = 1e20;
+    check(s.setState(state, nullptr) &&
+            TestPeer::totalFitsReach(s.chain(0), 0) < 2.0,
+          "the reach's bound: a state installed forgets the reach before it");
+  }
+
   // two forests, whose units are one over their largest multipliers
   using S = Sampler<ConstantGaussianLeaf>;
   std::vector<double> z(n);

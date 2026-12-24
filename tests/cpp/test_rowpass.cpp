@@ -192,16 +192,25 @@ void testMagnitudes(std::size_t n) {
   check(found, what);
 
   // a fold of trees hands on what it stores: +5 and then -5 leaves nothing in
-  // the total, and the fifth tree's pass sees it
-  std::vector<double> plus(n, 5.0), minus(n, -5.0), none(n, 0.0), total(n, 0.0);
-  const double* trees[] = {none.data(), none.data(), none.data(), plus.data(),
-                           minus.data()};
-  LargestMagnitude largest;
-  foldFits<std::plus<>>(5, n, [&](std::size_t t) { return DenseFit{trees[t]}; },
-                        total.data(), FoldMagnitude{largest});
+  // the total, so only the pass over four trees sees it, and a last tree of 7
+  // only the pass over that one
+  std::vector<double> plus(n, 5.0), minus(n, -5.0), last(n, 7.0), none(n, 0.0);
+  const auto foldedOver = [&](const std::array<const double*, 5>& trees) {
+    std::vector<double> total(n, 0.0);
+    LargestMagnitude largest;
+    foldFits<std::plus<>>(
+      trees.size(), n, [&](std::size_t t) { return DenseFit{trees[t]}; },
+      total.data(), FoldMagnitude{largest});
+    return largest.value();
+  };
+  const double* zero = none.data();
   std::snprintf(what, sizeof what, "n = %zu: a fold of trees hands on each "
                 "value it stores", n);
-  check(total == none && largest.value() == (n == 0 ? 0.0 : 5.0), what);
+  check(foldedOver({zero, zero, zero, plus.data(), minus.data()}) ==
+            (n == 0 ? 0.0 : 5.0) &&
+          foldedOver({zero, zero, zero, zero, last.data()}) ==
+            (n == 0 ? 0.0 : 7.0),
+        what);
 }
 
 /// Gives rows runs in one node, of 1 to 12 rows, over nodes 0, 1, 3 and 5:
