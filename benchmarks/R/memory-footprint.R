@@ -28,20 +28,16 @@
 # the closed form, so the gate stays auditable:
 #   warmup_mb     the fit path's one-off session growth - byte-compiling the
 #                 fit closures and populating the S4 dispatch tables
-#   ingest_mb     the predictor copies dbartsData makes over and above the
-#                 caller's matrix - one persistent subset copy and one
-#                 transient complete-cases copy, of which only as much
-#                 reaches the peak as the collector has not reclaimed
-# Both are host-dependent; neither is a byte count the source fixes. A third
-# term, the posterior-mean reduction's collector churn, gets its own column
-# beside them but is derived from the measured per-observation coefficient
-# MEAN.CHURN below rather than probed per cell.
+#   ingest_mb     what dbartsData allocates over and above the caller's
+#                 matrix, which is a copy of it only where a row is dropped,
+#                 and of which only as much reaches the peak as the collector
+#                 has not reclaimed
+# Both are host-dependent; neither is a byte count the source fixes.
 #
 # Every cell supplies 'sigest'. Left unset, a gaussian fit estimates the
-# starting sigma with an lm() over the whole design, whose model frame, na
-# filter, model matrix and QR dominate a short run's peak and are base R's
-# allocations, not the sampler's. The sigma-estimate excursion below prices
-# them on their own rows.
+# starting sigma by least squares over the whole design, which holds one copy
+# of it, freed before the sampler is made. The sigma-estimate excursion below
+# prices it on its own rows.
 #
 # Maintainer-run on an otherwise-idle machine: a peak RSS measured beside
 # other load is not evidence. One subprocess runs at a time.
@@ -69,23 +65,6 @@ MEAN.NODES <- 5.73
 # statistics cache row of the design note for why a level count rather than
 # a node count is the right multiplier.
 CACHE.LEVELS <- 1.1
-
-# Bytes per reduced observation the posterior-mean reduction leaves resident
-# at the peak, and the ceiling the collector puts on their total.
-# channelMeans() allocates one length-(S*C) vector per reported observation,
-# for the training channel and the test channel, and how much of that is
-# still resident at packaging is a collector outcome, not a byte count: this
-# is the second non-derived input after MEAN.NODES. Measured as the paired
-# difference between the same cell fit gaussian and fit probit, which takes
-# no posterior mean, at n = 1e5, p = 20, T = 200, C = 1, S = 10: 250.8 MB
-# against 232.9 MB, and 303.4 against 304.8 for the same pair under
-# keepTrainingFits = FALSE, which drops the channel and its mean together.
-# The rate is that difference over n, confirmed at n = 1e4 (1.5 to 2.3 MB);
-# the ceiling is where the collector's own cycle bounds it, read off n = 1e6,
-# p = 20, where the rate alone would be 180 MB and the measured difference is
-# 20.4 MB.
-MEAN.CHURN <- 180
-CHURN.CEILING <- 20 * MB
 
 baseCell <- function() {
   list(
@@ -236,25 +215,16 @@ predictBytes <- function(cell, warmup = 0, ingest = function(n, p) 0) {
   # the R vectors the bridge allocates and the engine writes into
   channels <- 8 * draws * (n + n.test) + 4 * p * draws + 8 * draws
 
-  # R-layer copies of the prediction arrays, live at packaging: the engine's
-  # own array and the permuted one packaging returns, on every family and
-  # either setting of combineChains. The reshape is a single aperm and the
-  # posterior mean is reduced over the returned layout, so nothing allocates
-  # a third.
-  copies <- 2
-  transients <- (copies - 1) * 8 * draws * (n + n.test)
+  # beside the prediction arrays, which the run writes in the returned layout
+  # and packaging returns as they are, each chain holds the draws it turns at a
+  # time (fit_draws.hpp: an eighth of its own, from one to sixteen) and the
+  # one the engine reports
+  block <- min(max(ceiling(cell$n.samples / 8), 1), 16)
+  transients <- 8 * cell$n.chains * (block + 1) * (n + n.test)
 
   # the caller's own predictor matrix and response; the copies dbartsData
   # makes on top of them are the measured ingestion allowance
   predictors <- 8 * n * p + 24 * n.test * p + 8 * n
-
-  # the posterior-mean reduction's collector churn over the channels it
-  # reduces; a binary fit takes no posterior mean and pays none of it
-  mean.churn <- if (binary) {
-    0
-  } else {
-    min(MEAN.CHURN * (n + n.test), CHURN.CEILING)
-  }
 
   closed.form <- sampler +
     cell$n.chains * per.chain +
@@ -265,9 +235,8 @@ predictBytes <- function(cell, warmup = 0, ingest = function(n, p) 0) {
   list(
     closed.form = closed.form,
     warmup = warmup,
-    churn = mean.churn,
     ingest = ingest(n, p),
-    total = closed.form + warmup + mean.churn + ingest(n, p)
+    total = closed.form + warmup + ingest(n, p)
   )
 }
 
@@ -406,13 +375,12 @@ runGrid <- function(quick) {
   addRow("_warmup", "peak_rss_mb", warmup / MB)
 
   cat(sprintf(
-    "%-34s %9s %9s %7s %7s %7s %9s\n",
+    "%-34s %9s %9s %7s %7s %9s\n",
     "cell",
     "measured",
     "predicted",
     "closed",
     "warmup",
-    "churn",
     "ingest"
   ))
   for (cell in buildGrid(quick)) {
@@ -423,25 +391,24 @@ runGrid <- function(quick) {
     predicted <- parts$total / MB
     name <- cellName(cell)
     cat(sprintf(
-      "%-34s %9.1f %9.1f %7.1f %7.1f %7.1f %9.1f\n",
+      "%-34s %9.1f %9.1f %7.1f %7.1f %9.1f\n",
       name,
       measured,
       predicted,
       parts$closed.form / MB,
       parts$warmup / MB,
-      parts$churn / MB,
       parts$ingest / MB
     ))
     addRow(name, "peak_rss_mb", measured)
     addRow(name, "predicted_mb", predicted)
     addRow(name, "residual_mb", measured - predicted)
     addRow(name, "closed_form_mb", parts$closed.form / MB)
-    addRow(name, "churn_mb", parts$churn / MB)
     addRow(name, "ingest_mb", parts$ingest / MB)
   }
 
   # the starting-sigma estimate, priced against the same cell with sigest
-  # supplied: base R's lm() over the whole design, not a sampler allocation
+  # supplied: a least-squares fit over the whole design, not a sampler
+  # allocation
   for (p in if (quick) 20L else c(10L, 20L, 50L)) {
     paired <- withCell(p = p, n = if (quick) 1e4 else 1e5)
     paired$what <- "cell"
@@ -489,7 +456,6 @@ rescore <- function(rows) {
     rows$value[isCell & rows$metric == "residual_mb"] <- peak - predicted
     rows$value[isCell & rows$metric == "closed_form_mb"] <- parts$closed.form /
       MB
-    rows$value[isCell & rows$metric == "churn_mb"] <- parts$churn / MB
   }
   rows
 }
