@@ -384,7 +384,7 @@ code asks for.
 | A, B | S0; S11a bench-cells.R | | | on main | |
 | C1 | S2 row test | engine | none | on main | |
 | E1 | S4 replay and routing | engine | none | on main | |
-| M | L2 to L6, and the trees' sum every 100 sweeps (total-fits-rounding-fault) | engine, shifting | nearly every fit, once (L2's exponential, which the draw of sigma uses) | its re-record | built; 5-6 for the re-record |
+| M | L2 to L6, and the trees' sum every 100 sweeps (total-fits-rounding-fault) | engine, shifting | nearly every fit, once (L2's exponential, which the draw of sigma uses) | its re-record | built; 2-3 for the re-record |
 | I | S7 (the timings of C15 and C22, then a, c, b) | engine, shifting | every fit, once | M; S2, S4, S3, S9; S4b before S7b; speed-peer-analysis (C32, by choice) | 63-92 |
 | L7 | one function per family's latent draw; the shared layer | engine | none | I | 3-6 |
 | G1 | the bridge half: S2a, S2b rebased, and dec-B983 | engine | none | on main | |
