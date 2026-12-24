@@ -806,11 +806,12 @@
             1.6 times for a probit fit. The gap widens with the number of
             observations. \code{storage = "single"} (a
             \code{\link{dbartsControl}}, \code{bart} and \code{xbart}
-            argument) keeps the running residual in single precision. At a million observations with two or more chains
-            running at the same time this can make a fit about 1.3 times
-            as fast, depending on the machine; the gain is smaller with one
-            chain, and there is none at 100,000 observations or fewer. It is
-            opt-in, for continuous responses with constant leaves.
+            argument) keeps the running residual in single precision. At a
+            million observations with two or more chains running at the same
+            time this can make a fit about 1.3 times as fast, depending on
+            the machine; the gain is smaller with one chain, and there is
+            none at 100,000 observations or fewer. It is opt-in, for
+            continuous responses with constant leaves.
       \item Large fits use less memory: packaging a fit no longer holds an
             extra copy of the training and test draws, which lowers peak
             memory by 1.6 GB on a 100,000-observation, four-chain, 500-draw
@@ -1160,8 +1161,7 @@
       \item \code{xbart} runs over the same sampler as \code{bart}, so it
             takes \code{family}, \code{factors}, \code{split.probs}
             (a vector or \code{dart()}), \code{leaf.prior} and sparse
-            predictors. Its
-            \code{k} may mix fixed values and hyperpriors
+            predictors. Its \code{k} may mix fixed values and hyperpriors
             (\code{k = list(1, 2, chi())}), \code{sd} crossvalidates the
             leaf spread, and \code{parallel} and \code{cl} choose forked,
             socket or caller-supplied workers.
