@@ -2020,9 +2020,10 @@ struct MultinomialForestCombiner : ForestCombiner<L, ResidT> {
   /// zero-trial rows are recomposed into the effective mask, an O(n) pass, so a
   /// row the new counts empty leaves the likelihood and one they fill
   /// re-enters it. The next sweep re-reads them: the
-  /// trials drive the PG draw count and the counts the working response, and no
-  /// scratch is invalidated - drawForestGlue's f == 0 branch rebuilds the whole
-  /// suffix/prefix mix, and every omega column is written before it is read.
+  /// trials are the shapes of the Polya-Gamma draws and the counts enter the
+  /// working response, and no scratch is invalidated - a sweep's first category
+  /// adds every category's exponential anew, and every omega column is written
+  /// before it is read.
   /// omega_ is deliberately NOT re-seeded: it holds no count-derived value
   /// between sweeps. A later setState restores trees against WHATEVER counts
   /// the sampler holds then, as a single-forest restore does against the
@@ -2035,7 +2036,7 @@ struct MultinomialForestCombiner : ForestCombiner<L, ResidT> {
 
   /// The per-row scratch sized to the new n: omega at creation's 1/4 on every
   /// row, since formForestResponse divides by the omega of a row whose
-  /// precision is 0, and the margins, suffix, prefix, blend and per-forest
+  /// precision is 0, and the margins, their sums, the blend and the per-forest
   /// handoffs. The mask, the effective mask and the borrowed weights, offset
   /// and test offset go, as they name the old rows; setCounts installs the
   /// new trials before setWeights recomposes against them. raw_ is sized by
@@ -2441,12 +2442,12 @@ private:
 
   /// The single definition of "the per-observation fit the softmax sees" for
   /// category k: forest k's own totalFits off an offset, and the offset column
-  /// f_k + o_k under one. Every train-side reader goes through it - the suffix
-  /// fold, the prefix seed and its continuation, the drawn category's own fits,
-  /// and the reported blend - so there is one place where the offset enters the
-  /// latent. INVARIANT: off an offset this returns forest k's own totalFits
-  /// buffer, so no train-side reader sees a copy and raw_ stays empty; the
-  /// offset costs an offset-free run neither an allocation nor an addition.
+  /// f_k + o_k under one. Every train-side reader goes through it - the
+  /// margins' sums, the drawn category's own fits and the reported blend - so
+  /// there is one place where the offset enters the latent. INVARIANT: off an
+  /// offset this returns forest k's own totalFits buffer, so no train-side
+  /// reader sees a copy and raw_ stays empty; the offset costs an offset-free
+  /// run neither an allocation nor an addition.
   const double* rawFits(std::size_t k,
                         const std::vector<Forest<L, ResidT>>& forests) const {
     if (offset_ == nullptr) return forests[k].totalFits.data();

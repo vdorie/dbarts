@@ -25,7 +25,9 @@
 # constrained target excludes. Arm 9 has rows of 1, 5 and 50 trials under
 # offsets that put categories far from log-odds 0, where the rows of 50 take one
 # rejection draw in place of the sum of their units: it reads the log-odds
-# themselves, mean and sd, since the probabilities there are near 0 and 1.
+# themselves, mean and sd, since the probabilities there are near 0 and 1. Its
+# difference of categories 1 and 2 is what sees an offset column left behind by
+# its category's update.
 #
 # The sampler's per-forest total-fit prior is symmetric N(0, tau^2)^K with
 #   tau = nodeScale / k,  nodeScale = pi*sqrt(3)/sqrt(2),  k = 2
@@ -916,8 +918,11 @@ armTrials <- function() {
   w <- logPosterior(grid)
   w <- exp(w - max(w))
   w <- w / sum(w)
-  exactMean <- colSums(grid * w)
-  exactSd <- sqrt(colSums(grid^2 * w) - exactMean^2)
+  # the two log-odds and their difference, category 1 against 2: the rows of 50
+  # trials fix the difference far more closely than either
+  reported <- cbind(grid, grid[, 1L] - grid[, 2L])
+  exactMean <- colSums(reported * w)
+  exactSd <- sqrt(colSums(reported^2 * w) - exactMean^2)
 
   first <- which(group == 1L)[1L]
   fitSeed <- function(seed) {
@@ -943,22 +948,23 @@ armTrials <- function() {
     }
     d <- cbind(logP[1L, ] - logP[3L, ], logP[2L, ] - logP[3L, ]) -
       rep(offsets[1L, 1:2] - offsets[1L, 3L], each = ndpost)
+    d <- cbind(d, d[, 1L] - d[, 2L])
     c(colMeans(d), apply(d, 2L, sd))
   }
-  fits <- vapply(seq_len(nSeeds), fitSeed, numeric(4L))
+  fits <- vapply(seq_len(nSeeds), fitSeed, numeric(6L))
   fit <- rowMeans(fits)
 
-  cat("Arm 9 (rows of 1, 5 and 50 trials, log-odds of categories 1 and 2):\n")
+  cat("Arm 9 (rows of 1, 5 and 50 trials, log-odds 1-3, 2-3 and 1-2):\n")
   cat(sprintf(
     "  exact   mean %s  sd %s\n  sampler mean %s  sd %s\n",
     paste(sprintf("%.4f", exactMean), collapse = " "),
     paste(sprintf("%.4f", exactSd), collapse = " "),
-    paste(sprintf("%.4f", fit[1:2]), collapse = " "),
-    paste(sprintf("%.4f", fit[3:4]), collapse = " ")
+    paste(sprintf("%.4f", fit[1:3]), collapse = " "),
+    paste(sprintf("%.4f", fit[4:6]), collapse = " ")
   ))
   gap <- abs(fit - c(exactMean, exactSd)) / exactSd
-  report("  arm9 trials, mean/sd", max(gap[1:2]), if (quick) 0.08 else 0.03)
-  report("  arm9 trials, sd/sd", max(gap[3:4]), if (quick) 0.06 else 0.03)
+  report("  arm9 trials, mean/sd", max(gap[1:3]), if (quick) 0.08 else 0.03)
+  report("  arm9 trials, sd/sd", max(gap[4:6]), if (quick) 0.06 else 0.03)
 }
 
 arm1()

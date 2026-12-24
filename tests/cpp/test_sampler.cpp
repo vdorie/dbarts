@@ -7966,7 +7966,9 @@ static void testCreationsInstallTheMask() {
 // working response is its margin. The rows are ordinary ones and those whose
 // sum has no digits left: the others far below the category's own fit, or far
 // above the fits the sweep began with. With two categories the margin is the
-// other's fit to the bit.
+// other's fit to the bit. Under category offsets the margins are of the fits
+// with their offsets, as each category's update has just left them, and the
+// working response is short of the category's own.
 static void testMultinomialMargins() {
   ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
   ext_rng_setSeed(rng, 13580u);
@@ -8001,7 +8003,7 @@ static void testMultinomialMargins() {
   std::vector<double> xDummy(n, 0.0);
   ColumnStore data;
   built(data.build(xDummy.data(), n, 1, 100));
-  for (size_t K : {size_t(2), size_t(3), size_t(5), size_t(10)}) {
+  auto checkMargins = [&](size_t K, bool offset) {
     const std::vector<int> counts(n * K, 1), trials(n, 2);
     MultinomialSpec spec;
     spec.numCategories = K;
@@ -8014,6 +8016,17 @@ static void testMultinomialMargins() {
       for (size_t i = 0; i < n; ++i)
         forests[k].totalFits[i] = before[i][k % 4] + 0.01 * k;
     }
+    std::vector<double> offsets(n * K, 0.0);
+    if (offset) {
+      for (size_t k = 0; k < K; ++k)
+        for (size_t i = 0; i < n; ++i)
+          offsets[k * n + i] = 0.75 * static_cast<double>((k + i) % 5) - 1.5;
+      combiner.setCategoryOffset(offsets.data());
+    }
+    // category j's fit with its offset at row i, as the forests hold it now
+    auto fitOf = [&](size_t j, size_t i) {
+      return forests[j].totalFits[i] + offsets[j * n + i];
+    };
 
     bool same = true;
     // two sweeps in order, then an entry in the middle
@@ -8029,24 +8042,31 @@ static void testMultinomialMargins() {
         long double top = -HUGE_VALL, sum = 0.0L;
         for (size_t j = 0; j < K; ++j)
           if (j != f)
-            top =
-              std::max(top, static_cast<long double>(forests[j].totalFits[i]));
+            top = std::max(top, static_cast<long double>(fitOf(j, i)));
         for (size_t j = 0; j < K; ++j)
           if (j != f)
-            sum += std::exp(forests[j].totalFits[i] - top);
+            sum += std::exp(fitOf(j, i) - top);
         const double margin = static_cast<double>(top + std::log(sum));
         const double tolerance = K == 2 ? 0.0 : 1e-12;
-        same = same && std::fabs(formed.response[i] - margin) <= tolerance;
+        same = same &&
+               std::fabs(formed.response[i] - (margin - offsets[f * n + i])) <=
+                 tolerance;
       }
       for (size_t i = 0; i < n; ++i)
         forests[f].totalFits[i] += moves[i][f % 4];
     }
     check(
       same,
-      "multinomial margins are the others' log sums, however far apart the "
-      "fits and however far they move"
+      offset
+        ? "multinomial margins under category offsets are the others' log "
+          "sums, each offset fit as its category's update left it"
+        : "multinomial margins are the others' log sums, however far apart the "
+          "fits and however far they move"
     );
-  }
+  };
+  for (size_t K : {size_t(2), size_t(3), size_t(5), size_t(10)})
+    for (bool offset : {false, true})
+      checkMargins(K, offset);
   ext_rng_destroy(rng);
 }
 
