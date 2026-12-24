@@ -9,9 +9,9 @@ order for this plan's landings, sampler-core-and-family-records (dec-B1006) and 
 agent: one opus implementer a slice; one opus reviewer a landing who runs the mutants; a sonnet reviewer for the
 R-surface and gate-only slices (S1b, S11).
 rng: neutral for every slice but the latent draws' and S7, both shifting; the posterior does not move. The latent slices
-take other random numbers for the same distributions in the families they touch, and the trees' sum every 100 sweeps
-moves every longer fit by rounding (landing M); S7 moves every fit's draws in their last digits (landing I).
-Single-precision draws moved in S0, under its own plan.
+take other random numbers for the same distributions: L2's exponential in nearly every fit, since the draw of sigma uses
+it, the rest in the families they touch; the trees' sum every 100 sweeps moves every longer fit by rounding (landing M).
+S7 moves every fit's draws in their last digits (landing I). Single-precision draws moved in S0, under its own plan.
 window: before 1.0-0 (dec-B987). Engine landings are serial. The baselines are recorded twice, at M and at I (dec-A683).
 budget: about 210 to 335 agent hours, reviews in ([Totals](#totals)); engine and C code about 3,450 lines out and 1,250
 in, about 2,300 of the removal C under src/misc; tests about 1,500 lines in; the latent slices apart.
@@ -384,7 +384,7 @@ code asks for.
 | A, B | S0; S11a bench-cells.R | | | on main | |
 | C1 | S2 row test | engine | none | on main | |
 | E1 | S4 replay and routing | engine | none | on main | |
-| M | L2 to L6, and the trees' sum every 100 sweeps (total-fits-rounding-fault) | engine, shifting | the latent families, and every fit of 100 sweeps or more | its re-record | built; 5-6 for the re-record |
+| M | L2 to L6, and the trees' sum every 100 sweeps (total-fits-rounding-fault) | engine, shifting | nearly every fit, once (L2's exponential, which the draw of sigma uses) | its re-record | built; 5-6 for the re-record |
 | I | S7 (the timings of C15 and C22, then a, c, b) | engine, shifting | every fit, once | M; S2, S4, S3, S9; S4b before S7b; speed-peer-analysis (C32, by choice) | 63-92 |
 | L7 | one function per family's latent draw; the shared layer | engine | none | I | 3-6 |
 | G1 | the bridge half: S2a, S2b rebased, and dec-B983 | engine | none | on main | |
@@ -1356,8 +1356,9 @@ R_LIBS=$REF Rscript benchmarks/R/multinomial-equivalence.R compare benchmarks/ba
   scenario total, no "max |z|" line; exit status read per gate, never through
   a pipe.
 - M, and again S7: after the shifting battery, `Rscript tools/regenerate-snapshots.R`, then `equivalence.R record`, the
-  bcf and multinomial records, each new baseline compared without `--bitwise` against its predecessor (all scenarios pass, the
-  |z| reported), the exact gates listed under the landing in quick mode, and the MANIFEST rows naming those gates
+  bcf and multinomial records, each new baseline compared without `--bitwise` against its predecessor, the |z| reported.
+  equivalence.R's scenarios all pass; the bcf and multinomial fallback, one short chain, fails on a change of seed alone,
+  so those two are judged on many chains of each build (24 against 24 for L2). Then the exact gates listed under the landing in quick mode, and the MANIFEST rows naming those gates
   as the oracle.
 - The three baselines are MANIFEST's current rows on 2026-12-22 (59, 19 and 11 scenarios), until M records them anew
   and then S7; a slice reads MANIFEST again at its start.
