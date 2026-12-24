@@ -21,6 +21,7 @@
 #include <numbers>
 #include <stdexcept>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include <external/random.h>
@@ -29,6 +30,7 @@
 #include <misc/studentT.hpp>
 #include <misc/linearAlgebra.h>
 
+#include "compiler.hpp"
 #include "data.hpp"
 #include "pgrows.hpp"
 #include "tree.hpp"
@@ -3343,47 +3345,111 @@ private:
                                 double* crossproduct,
                                 double* projection) const {
     const Node& node(tree.at(nodeIndex));
-    std::size_t p = numParams();
-    double* row = rowScratch_.data();
-    row[0] = 1.0;
-
+    const index_t* rows = tree.indices + node.begin;
+    const std::size_t n = node.numObservations(), p = numParams();
     const double* cached = lookupCrossproduct(tree, node, nodeIndex);
     if (cached != nullptr) {
-      for (std::size_t a = 0; a < p; ++a) projection[a] = 0.0;
-      for (std::size_t m = node.begin; m < node.end; ++m) {
-        std::size_t i = tree.indices[m];
-        double w = weights == nullptr ? 1.0 : weights[i];
-        double z = y[i];
-        for (std::size_t j = 0; j < numCovariates_; ++j)
-          row[j + 1] = u_[i * numCovariates_ + j];
-        for (std::size_t a = 0; a < p; ++a) {
-          double scaled = w * row[a];
-          projection[a] += scaled * z;
+      sumNodeRows<false>(rows, n, y, weights, crossproduct, projection);
+      std::memcpy(crossproduct, cached, p * p * sizeof(double));
+    } else {
+      sumNodeRows<true>(rows, n, y, weights, crossproduct, projection);
+      storeCrossproduct(tree, node, nodeIndex, crossproduct);
+    }
+  }
+
+  /// The most covariates whose sums are taken with their number a constant.
+  static constexpr std::size_t maxFixedCovariates = 4;
+
+  /// U'Wz over \p n rows into \p projection and, where \p withCrossproduct,
+  /// the full U'WU into \p crossproduct, which is left alone otherwise. The
+  /// number of covariates is looked up here, once a node.
+  template <bool withCrossproduct>
+  void sumNodeRows(const index_t* rows, std::size_t n, const double* y,
+                   const double* weights, double* crossproduct,
+                   double* projection) const {
+    const bool isFixed = [&]<std::size_t... lane>(std::index_sequence<lane...>) {
+      return ((numCovariates_ == lane + 1 &&
+               (sumRowsOfFixed<lane + 1, withCrossproduct>(
+                  rows, n, y, weights, crossproduct, projection),
+                true)) ||
+              ...);
+    }(std::make_index_sequence<maxFixedCovariates>{});
+    if (!isFixed)
+      sumRowsOfAny<withCrossproduct>(rows, n, y, weights, crossproduct,
+                                     projection);
+  }
+
+  /// sumNodeRows() for \p q covariates: over a constant count every loop of a
+  /// row unrolls and the sums stay in registers. A weighted covariate and its
+  /// product with the response are statements apart, as sumRowsOfAny() has
+  /// them: a compiler may fuse a product with an add of the same expression,
+  /// and both must round alike.
+  template <std::size_t q, bool withCrossproduct>
+  void sumRowsOfFixed(const index_t* rows, std::size_t n, const double* y,
+                      const double* weights,
+                      [[maybe_unused]] double* crossproduct,
+                      double* projection) const {
+    constexpr std::size_t p = q + 1;
+    const double* u = u_.data();
+    double products[p * p] = {}, projections[p] = {};
+    for (std::size_t m = 0; m < n; ++m) {
+      const std::size_t i = rows[m];
+      const double w = weights == nullptr ? 1.0 : weights[i];
+      const double z = y[i];
+      double row[p];
+      row[0] = 1.0;
+      BARTCORE_UNROLL
+      for (std::size_t j = 0; j < q; ++j) row[j + 1] = u[i * q + j];
+      BARTCORE_UNROLL
+      for (std::size_t a = 0; a < p; ++a) {
+        const double scaled = w * row[a];
+        projections[a] += scaled * z;
+        if constexpr (withCrossproduct) {
+          BARTCORE_UNROLL
+          for (std::size_t b = a; b < p; ++b)
+            products[a * p + b] += scaled * row[b];
         }
       }
-      std::memcpy(crossproduct, cached, p * p * sizeof(double));
-      return;
     }
+    std::copy_n(projections, p, projection);
+    if constexpr (withCrossproduct) {
+      std::copy_n(products, p * p, crossproduct);
+      fillLowerTriangle(crossproduct, p);
+    }
+  }
 
-    for (std::size_t a = 0; a < p * p; ++a) crossproduct[a] = 0.0;
-    for (std::size_t a = 0; a < p; ++a) projection[a] = 0.0;
-    for (std::size_t m = node.begin; m < node.end; ++m) {
-      std::size_t i = tree.indices[m];
-      double w = weights == nullptr ? 1.0 : weights[i];
-      double z = y[i];
-      for (std::size_t j = 0; j < numCovariates_; ++j)
-        row[j + 1] = u_[i * numCovariates_ + j];
+  /// sumNodeRows() for any number of covariates.
+  template <bool withCrossproduct>
+  void sumRowsOfAny(const index_t* rows, std::size_t n, const double* y,
+                    const double* weights,
+                    [[maybe_unused]] double* crossproduct,
+                    double* projection) const {
+    const std::size_t q = numCovariates_, p = q + 1;
+    double* row = rowScratch_.data();
+    row[0] = 1.0;
+    std::fill_n(projection, p, 0.0);
+    if constexpr (withCrossproduct) std::fill_n(crossproduct, p * p, 0.0);
+    for (std::size_t m = 0; m < n; ++m) {
+      const std::size_t i = rows[m];
+      const double w = weights == nullptr ? 1.0 : weights[i];
+      const double z = y[i];
+      for (std::size_t j = 0; j < q; ++j) row[j + 1] = u_[i * q + j];
       for (std::size_t a = 0; a < p; ++a) {
-        double scaled = w * row[a];
+        const double scaled = w * row[a];
         projection[a] += scaled * z;
-        for (std::size_t b = a; b < p; ++b)
-          crossproduct[a * p + b] += scaled * row[b];
+        if constexpr (withCrossproduct)
+          for (std::size_t b = a; b < p; ++b)
+            crossproduct[a * p + b] += scaled * row[b];
       }
     }
+    if constexpr (withCrossproduct) fillLowerTriangle(crossproduct, p);
+  }
+
+  /// Copies a row-major \p p x \p p matrix's upper triangle onto its lower.
+  static void fillLowerTriangle(double* matrix, std::size_t p) {
     for (std::size_t a = 0; a < p; ++a)
       for (std::size_t b = a + 1; b < p; ++b)
-        crossproduct[b * p + a] = crossproduct[a * p + b];
-    storeCrossproduct(tree, node, nodeIndex, crossproduct);
+        matrix[b * p + a] = matrix[a * p + b];
   }
 
   /// One leaf's cached U'WU (row-major p x p), tagged with the exact ordered

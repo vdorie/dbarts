@@ -262,6 +262,8 @@ alternative.
   first timing decides: built if they gain on either machine and lose on neither, against S3's template; otherwise the
   item closes with that result. S7d is written beside S7 on a side branch from S3 and joins its one re-record, since it
   moves linear-leaf draws in their last digits. Alternative: a slice of its own after S7, with a second re-record.
+  **Answered: they lose on x86, so S7d is not built and the item closes** (figures under
+  [S3. The leaf-covariate count fixed at compile time](#s3-the-leaf-covariate-count-fixed-at-compile-time)).
 - **C17. The pnorm file moves into src/external and both builds compile it** (S12). standalone/ is excluded from
   the package tarball (.Rbuildignore), so the non-R copy there cannot be the R build's file. Alternative: compile
   standalone/nmath/pnorm.c from the R build's Makevars, which reaches outside src/ into a directory the package
@@ -378,8 +380,7 @@ code asks for.
 | A, B | S0; S11a bench-cells.R | | | on main | |
 | C1 | S2 row test | engine | none | on main | |
 | E1 | S4 replay and routing | engine | none | on main | |
-| I | S7 (the timings of C15 and C22, then a, c, b) with S7d and L2 to L6 merged in | engine, shifting | every fit, once | S2, S4, S3, S9; S4b before S7b; S7d; L2 to L6; speed-peer-analysis (C32, by choice) | 63-92 |
-| (I) | S7d linear-leaf accumulators, on a side branch, if their timing gains (C16) | engine, shifting | with I | S3 | 0-11 |
+| I | S7 (the timings of C15 and C22, then a, c, b) with L2 to L6 merged in | engine, shifting | every fit, once | S2, S4, S3, S9; S4b before S7b; L2 to L6; speed-peer-analysis (C32, by choice) | 63-92 |
 | L7 | one function per family's latent draw; the shared layer | engine | none | I | 3-6 |
 | G1 | the bridge half: S2a, S2b rebased, and dec-B983 | engine | none | on main | |
 | K1 | SC1 the records | engine | none | its engine half nothing; its bridge half G1 | 5-7 |
@@ -400,7 +401,7 @@ code asks for.
 | - | S10 R per-call costs | R surface | none | with Order 45 | Order 45's |
 
 - **Four lines start on the first day, one agent each:** the engine line (S2, S4, S7, L7); the header line (G1 with
-  SC1's engine half beside it, SC1's bridge half, K2, G2); the side line (L1, S12, S3, S9, S8, S11b, then S7d and L2 to
+  SC1's engine half beside it, SC1's bridge half, K2, G2); the side line (L1, S12, S3, S9, S8, S11b, then L2 to
   L6); and R, then S1b, S6, S4b, S13, S5 and S11c as what each waits for lands. Merges are one at a time (dec-B987).
 - **The longest chain** is the engine line, S2, S4, S7, L7: 102 to 152 hours. The header line is 39 to 55, L1 to L6 with
   S12 and S9 before them 54 to 75, S2, S4, S4b and S13 66 to 92.
@@ -613,7 +614,7 @@ else isRoot ? misc_partitionRange(...)           // missing sent left: one added
   `#pragma GCC unroll`, clang `loop unroll(full)`, nothing elsewhere) sits beside `BARTCORE_ALWAYS_INLINE`.
 - **Removes:** the two hand loops of [`LinearGaussianLeaf::accumulateNodeStatistics`](../../src/bartcore/model.hpp)
   (about +45 -40).
-- **First, one timing.** The linear plan's register accumulators (linear-leaf-square-root-factor.md, slice S2, filed as
+- **First, one timing** (its answer below). The linear plan's register accumulators (linear-leaf-square-root-factor.md, slice S2, filed as
   linear-leaf-sums-accumulator) go into these same loops as S7d if they pay (C16). Before S3 is built, the two prototypes
   that exist, the machine lens's template (scratch/abstraction-audit/machine/plin) and the linear plan's copyfast
   (benchmarks/kernels/linear_leaf_factor.cpp), are timed in the same cells on both machines. S3's implementer runs it and
@@ -626,6 +627,26 @@ for (j = 0; j < numCovariates_; ++j) ...           withCount(numCovariates_, [&]
                                                      cached ? sumRowsOf<q, false>(...) : sumRowsOf<q, true>(...); });
 ```
 
+- **What the timing said (2026-12-23): the accumulators lose on x86, so S7d is not built and its item closes.** Time over
+  the template's, medians of 7 rounds of one leaf's sums, 1 to 32,768 rows, three memory layouts (x86 an i3-14100 with
+  gcc 13, pinned; arm64 a loaded laptop with clang):
+
+  | covariates | x86, crossproduct summed | x86, crossproduct cached | arm64, summed | arm64, cached |
+  |---|---|---|---|---|
+  | 1 | 0.78-3.01 | 0.88-0.94 | 1.00-1.08 | 1.00-1.02 |
+  | 2 | 1.23-2.60 | 1.49-2.47 | 0.98-1.08 | 1.00-1.02 |
+  | 3 | 1.05-2.85 | 4.3-10.4 | 0.96-1.04 | 1.00-1.04 |
+  | 4 | 1.10-2.85 | 1.48-2.29 | 0.93-1.16 | 1.01-1.06 |
+
+  By sweeps, 75 trees, 200, 5,000 and 100,000 rows: x86 1.08, 1.27, 1.07 for `linear1` and 2.07, 2.83, 1.81 for
+  `linear3`; arm64 1.00, 1.00, 0.98 and 0.99, 0.99, 0.95, of which only `linear3` at 200 rows is clear of noise (0.983
+  to 0.996). Two things make the difference. gcc keeps the accumulators' loops unless told to unroll them; given S3's
+  unroll and otherwise the same, packed sums took the template's time (0.90 to 1.13, but 0.73 to 0.82 at one covariate
+  and 8 rows or fewer). On arm64 the gain is the fused multiply-add that its pragma asks for, and that is what moves the
+  draws.
+- **What S3 gained**, over the engine before it at the same three row counts: x86 0.69, 0.50, 0.76 (`linear1`) and 0.55,
+  0.41, 0.62 (`linear3`), draws the same; arm64, by cycles, 0.48, 0.34, 0.38 and 0.36, 0.24, 0.29. Without the forced
+  unroll gcc's build takes 1.10, 1.31, 1.09 and 1.95, 2.58, 1.82 times as long.
 - **Tier:** engine. **Draws:** none, while no product and add that stand in two statements today share an expression
   after (a compiler may fuse them there). **RNG class:** neutral.
 - **Gates:** the neutral battery; hashes equal main for 1 to 4 covariates and for 6 (the general body) on arm64, x86's
@@ -951,8 +972,8 @@ createSamplerOverStore: if (monotone) ... else double only      [&]<class L, cla
 ### S7. The draw-moving landing
 
 One feature, merged once; the shifting battery runs once, at its end. It starts after speed-peer-analysis (C32).
-Slice order: the timings of C15 and C22, then S7a, S7c, S7b, with S4b on main before S7b (C38); S7d's branch and the
-latent draws', L2 to L6 ([The latent draws' slices](#the-latent-draws-slices)), merge in before the re-record.
+Slice order: the timings of C15 and C22, then S7a, S7c, S7b, with S4b on main before S7b (C38); the
+latent draws' branch, L2 to L6 ([The latent draws' slices](#the-latent-draws-slices)), merges in before the re-record.
 
 **S7a, scoring a proposal in place.**
 
@@ -1044,19 +1065,16 @@ treeResidual[i] = meanResid[i] / sqrt(divisor[i]);     GatheredFit{inverseNewH, 
   pins it bitwise on the reference build, at every `n % 5`, against a loop that stores each product before adding it.
 - Eight banks (C15) and the sums of squares folded into the total-fit pass (C22), each if its timing gains.
 
-**S7d, linear-leaf sums (C16)**, if S3's timing gains: the register accumulators of linear-leaf-square-root-factor.md's
-slice S2 (linear-leaf-sums-accumulator), written inside S3's bodies, with a blocked loop where the covariates are too
-many for registers. That slice's pins (each sum against a reference to a tolerance in n eps) and mutants hold here.
+**S7d, linear-leaf sums (C16)**, is not built: the register accumulators lost to S3's template on x86.
 
 - **Tier:** engine, shifting. **Draws:** S7a every fit, in its last digits; S7b variance-forest fits; S7c weighted fits
-  (arm 3 those with fixed weights, C28 all), and every fit if C15 is adopted; S7d linear-leaf
-  fits; L2 to L6 as in their section. Of these only gaussian and probit fits,
+  (arm 3 those with fixed weights, C28 all), and every fit if C15 is adopted; L2 to L6 as in their section. Of these only gaussian and probit fits,
   weighted or not, were ever released: run on the 0.9-34 release, `bart()` and `dbartsControl()` take no variance
   forest, storage, family or leaf argument.
 - **Gates:** the shifting battery. Exact gates (quick): bd-balance.R (plain, weighted, constmissing, zeroweight),
   change-balance.R, swap-balance.R, categorical-exact.R, mask-redraw-exact.R for S7a; heteroscedastic-exact.R,
-  aft-hetero-pit.R, frequency-exact.R for S7b; frequency-exact.R, negbin-exact.R, logistic-reference.R for S7c;
-  linear-exact.R for S7d. Arm 2's comparison of the scoring pass against the reordering, made a standing tests/cpp
+  aft-hetero-pit.R, frequency-exact.R for S7b; frequency-exact.R, negbin-exact.R, logistic-reference.R for S7c.
+  Arm 2's comparison of the scoring pass against the reordering, made a standing tests/cpp
   check in the counters build (it was a one-off patch, scratch/hot-loop-audit/patches/arm2-check-on-arm2.patch): on
   every proposal, with `LeafBanks` built at 4 and at 8, over data spanning the row-test tuple (missing values sent
   left and right, factors, pooled factors, sparse) and the nine families, 200 and 5,000 rows (zero wrong counts, sum
@@ -1084,11 +1102,11 @@ many for registers. That slice's pins (each sum against a reference to a toleran
   unmarked at the commit. S7c: arm 3 chosen for logistic, for Student-t errors and for a mean forest beside a variance
   forest (weights that change); the leading products of `sumRows` fused.
 - **Stacks on:** S2 (the row test), S4 (variance replay), S3 and S9 (moves.hpp and model.hpp hunks land first).
-- **Board:** builds or closes linear-leaf-sums-accumulator (58). The chain split (dec-B764) then builds its shared
+- **Board:** the chain split (dec-B764) then builds its shared
   forest base on the map storage, and rule-gibbs-linear-variance-leaves scores a variance leaf's candidates from S7b's
   node pair. **Hours:** 35 to 51 (the timings of C15 and C22 1 to 2; S7a 5 to 7, with the standing check; S7b 21 to 31:
   the table and each path that reads it, the count vector, the pins; S7c 3 to 5; the re-record and the exact gates 5 to
-  6); S7d about 6, if it is built; L2 to L6 apart, 18 to 22.
+  6); L2 to L6 apart, 18 to 22.
 
 ### S10. R per-call costs
 
@@ -1268,7 +1286,6 @@ ways, so there are two factors:
 | S2 | C1 | timed | 10-16 | 3-5 | 15-24 |
 | S4 | E1 | timed | 14-20 | 3-5 | 21-30 |
 | S7 (the timings, a, c, b) | I | moves draws | 35-51 | 4-6 | 63-92 |
-| S7d, if its timing gains | I | moves draws | 0-6 | in I | 0-11 |
 | L7 | L7 | rewrite | 7 | 3-4 | 3-6 |
 | L1 | L1 | timed | 2-3 | 2-3 | 3-5 |
 | S12 | D | rewrite | 4-8 | 1-2 | 2-5 |

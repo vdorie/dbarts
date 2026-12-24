@@ -949,6 +949,26 @@ struct TestPeer {
   static const double* linearCovariates(const LinearGaussianLeaf& leaf) {
     return leaf.u_.data();
   }
+  /// The same, writable, so a test can sum values that sum exactly.
+  static double* linearCovariates(LinearGaussianLeaf& leaf) {
+    return leaf.u_.data();
+  }
+  /// A node's U'WU and U'Wz as the score and the draw read them.
+  static void linearNodeSums(const LinearGaussianLeaf& leaf, const Tree& tree,
+                             const double* y, const double* weights,
+                             double* crossproduct, double* projection) {
+    leaf.accumulateNodeStatistics(tree, y, weights, 0, crossproduct,
+                                  projection);
+  }
+  /// The same over rows, by the loop that takes any number of covariates.
+  template <bool withCrossproduct>
+  static void linearRowSumsOfAny(const LinearGaussianLeaf& leaf,
+                                 const index_t* rows, std::size_t n,
+                                 const double* y, const double* weights,
+                                 double* crossproduct, double* projection) {
+    leaf.sumRowsOfAny<withCrossproduct>(rows, n, y, weights, crossproduct,
+                                        projection);
+  }
   static bool choleskyIsAccurate(const double* m, std::size_t p,
                                  double ridge) {
     return LinearGaussianLeaf::choleskyIsAccurate(m, p, ridge);

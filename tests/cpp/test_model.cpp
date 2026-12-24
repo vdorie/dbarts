@@ -3156,6 +3156,108 @@ static void testLinearLeafStatisticsCache() {
   printf("ok: linear leaf statistics cache\n");
 }
 
+// A linear leaf's sums over a node, U'WU and U'Wz, for 1 to 6 covariates: the
+// loops that fix the number at compile time and the one that takes any. On
+// covariates, weights and responses of a few bits every sum is exact, so the
+// sums are the ones formed here whatever the compiler fuses. On continuous ones
+// the loop for any number gives the bits of the others. Each case runs with
+// the crossproduct scanned and, from 32 rows on, served from the cache, into
+// arrays that hold something else. Restores the shared runif01 stream.
+static void testLinearLeafSums() {
+  const uint64_t savedRngState = rngState;
+  char what[160];
+  for (size_t q = 1; q <= 6; ++q)
+    for (size_t n : {1u, 2u, 31u, 32u, 101u}) {
+      std::vector<double> x(n * q), y(n), w(n), exactY(n), exactW(n);
+      for (double& value : x) value = runif01();
+      std::vector<size_t> columns(q);
+      for (size_t j = 0; j < q; ++j) {
+        columns[j] = j;
+        // both ends, so that a column of any n > 1 rows has spread
+        x[j * n] = 0.0;
+        x[j * n + n - 1] = 1.0;
+      }
+      for (size_t i = 0; i < n; ++i) {
+        y[i] = runif01() - 0.5;
+        w[i] = 0.05 + 4.0 * runif01();
+        exactY[i] = std::floor(16.0 * runif01()) - 8.0;
+        exactW[i] = 0.25 * std::floor(1.0 + 8.0 * runif01());
+      }
+      ColumnStore store;
+      built(store.build(x.data(), n, q, 100, false, nullptr, columns.data(),
+                        q));
+      std::vector<index_t> indexBuffer(n);
+      Tree tree;
+      tree.initialize(indexBuffer.data(), n);
+      for (size_t i = 0; i < n; ++i)
+        tree.indices[i] = static_cast<index_t>(n - 1 - i);
+
+      LinearGaussianLeaf leaf;
+      const size_t p = q + 1;
+      const LeafRows rows{};
+      SuppliedStandardization supplied{};
+      std::vector<double> centers(q, 0.25), scales(q, 0.5);
+      supplied.centers = centers.data();
+      supplied.scales = scales.data();
+      leaf.initialize(store, columns.data(), q, 1, supplied, rows);
+
+      auto sums = [&](const double* response, const double* weights,
+                      std::vector<double>& m, std::vector<double>& b) {
+        m.assign(p * p, 7.0);
+        b.assign(p, 7.0);
+        TestPeer::linearNodeSums(leaf, tree, response, weights, m.data(),
+                                 b.data());
+      };
+      std::vector<double> m, b, anyM(p * p, 7.0), anyB(p, 7.0),
+        aloneB(p, 7.0);
+      for (const double* weights : {static_cast<const double*>(nullptr),
+                                    static_cast<const double*>(w.data())}) {
+        leaf.invalidateStatistics();
+        TestPeer::linearRowSumsOfAny<true>(leaf, tree.indices, n, y.data(),
+                                           weights, anyM.data(), anyB.data());
+        TestPeer::linearRowSumsOfAny<false>(leaf, tree.indices, n, y.data(),
+                                            weights, nullptr, aloneB.data());
+        for (const char* pass : {"scanned", "cached"}) {
+          sums(y.data(), weights, m, b);
+          std::snprintf(what, sizeof(what),
+                        "linear leaf sums, any against fixed: q %zu, n %zu, "
+                        "%s, %s",
+                        q, n, weights == nullptr ? "unweighted" : "weighted",
+                        pass);
+          check(m == anyM && b == anyB && b == aloneB, what);
+        }
+      }
+
+      double* u = TestPeer::linearCovariates(leaf);
+      for (size_t i = 0; i < n * q; ++i)
+        u[i] = 0.5 * std::floor(16.0 * runif01()) - 4.0;
+      for (const double* weights :
+           {static_cast<const double*>(nullptr),
+            static_cast<const double*>(exactW.data())}) {
+        leaf.invalidateStatistics();
+        std::vector<double> exactM(p * p, 0.0), exactB(p, 0.0);
+        for (size_t i = 0; i < n; ++i)
+          for (size_t a = 0; a < p; ++a) {
+            const double weighted = (weights == nullptr ? 1.0 : weights[i]) *
+                                    (a == 0 ? 1.0 : u[i * q + a - 1]);
+            exactB[a] += weighted * exactY[i];
+            for (size_t c = 0; c < p; ++c)
+              exactM[a * p + c] +=
+                weighted * (c == 0 ? 1.0 : u[i * q + c - 1]);
+          }
+        for (const char* pass : {"scanned", "cached"}) {
+          sums(exactY.data(), weights, m, b);
+          std::snprintf(what, sizeof(what),
+                        "linear leaf sums, exact: q %zu, n %zu, %s, %s", q, n,
+                        weights == nullptr ? "unweighted" : "weighted", pass);
+          check(m == exactM && b == exactB, what);
+        }
+      }
+    }
+  rngState = savedRngState;
+  printf("ok: linear leaf sums\n");
+}
+
 // The crossproduct cache is indexed by arena slot, so left alone it parks the
 // largest membership a slot ever held for the life of the run: a stump's
 // whole index buffer under the root, a big leaf's under a slot a later, much
@@ -13488,6 +13590,7 @@ void runModelTests(ext_rng* rng) {
   testLinearLeafSwitch();
   testLinearLeafLimits();
   testLinearLeafRoundingCheck();
+  testLinearLeafSums();
   testLinearLeafStatisticsCache();
   testLinearLeafStatisticsCachePrune();
   testLinearLeafWide(rng);

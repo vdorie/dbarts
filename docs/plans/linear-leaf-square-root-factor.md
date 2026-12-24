@@ -2,7 +2,8 @@
 
 Status: S1 (the switch) and S1b (the rounding check) LANDED 2026-12-15 as pull request 100, main 907fd5f0c
 (dec-B938, dec-B949, dec-B955), for board item linear-leaf-large-offset (dec-B928 option (e), dec-A549 call 7).
-S2 is filed as board item linear-leaf-sums-accumulator and not built. Planned 2026-12-13 on main 71b7a2fa0,
+S2, filed as board item linear-leaf-sums-accumulator, is not built: its accumulators lost on x86 to the unrolled loop
+of engine-abstractions.md's S3 ([S3. The leaf-covariate count fixed at compile time](engine-abstractions.md#s3-the-leaf-covariate-count-fixed-at-compile-time)). Planned 2026-12-13 on main 71b7a2fa0,
 from its blind critique (scratch/llo-crit/report.md) and the measured kernel bench S0 and its review
 (scratch/llo-s0/report.md, scratch/llo-s0-review/report.md). D1 ([Decision](#decision)) ruled by the
 maintainer 2026-12-13 (dec-B938): route (d), the switch, today's Cholesky path where theta >= theta* and
@@ -431,7 +432,7 @@ The predicate applied on the Cholesky side as well is equivalent, not a mutant: 
 at least theta* max M_aa, so the ratio is at least sqrt(theta*), about 1e13 eps. test-linear-leaves.R pins the
 same class, quantity, message and call through bart().
 
-### S2: today's sums with register accumulators (engine tier, SHIFTING)
+### S2: today's sums with register accumulators (engine tier, SHIFTING), not built
 
 Under (d), which keeps today's path for every ordinary leaf: U'WU and U'Wz summed in register accumulators
 (S0's copyfast), on the miss path and U'Wz on the hit path. It lands after S1, as its own slice:
