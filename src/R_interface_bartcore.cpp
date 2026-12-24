@@ -3768,11 +3768,20 @@ std::unique_ptr<BartcoreHolder> createSamplerOrRaise(SamplerBuild& build,
   return holder;
 }
 
-// family resolution: see resolveFamily() above. activeExpr is the active-row
-// mask the caller installs once the sampler is built, R_NilValue for none,
-// read here only for the rows a numeric column's scale and a leaf
-// covariate's standardization are taken over; tooFewUnits says the host
-// counted fewer than two of its units in (SamplerOptions::tooFewUnitsIn).
+// The active-row mask a sampler of numObservations rows is created under,
+// R_NilValue for none.
+static void applyActiveRows(CreationSpec& creation, SEXP activeExpr,
+                            size_t numObservations) {
+  if (Rf_isNull(activeExpr)) return;
+  if (!Rf_isReal(activeExpr) ||
+      static_cast<size_t>(Rf_xlength(activeExpr)) != numObservations)
+    Rf_error("the active-row mask must hold one number for each observation");
+  creation.extension.activeRows = REAL(activeExpr);
+}
+
+// family resolution: see resolveFamily() above. activeExpr is
+// applyActiveRows's; tooFewUnits says the caller counted fewer than two of its
+// units in (SamplerOptions::tooFewUnitsIn).
 BartcoreHolder* createHolder(SEXP controlExpr, SEXP modelExpr, SEXP dataExpr,
                              const char* familyName, SEXP activeExpr,
                              bool tooFewUnits) {
@@ -3790,13 +3799,7 @@ BartcoreHolder* createHolder(SEXP controlExpr, SEXP modelExpr, SEXP dataExpr,
     applyVarianceRecord(creation, modelExpr, data.numPredictors);
     applyForestRecords(creation, modelExpr, model, data);
     applyMoveRecord(creation, moveRecord);
-    if (!Rf_isNull(activeExpr)) {
-      if (!Rf_isReal(activeExpr) ||
-          static_cast<size_t>(Rf_xlength(activeExpr)) != data.numObservations)
-        Rf_error("the active-row mask must hold one number for each "
-                 "observation");
-      creation.extension.activeRows = REAL(activeExpr);
-    }
+    applyActiveRows(creation, activeExpr, data.numObservations);
     creation.extension.tooFewUnitsIn = tooFewUnits;
 
     build.prepare(&creation.spec, creation.extension, creationCaller);
@@ -3911,7 +3914,8 @@ BartcoreHolder* createMultinomialCountsHolder(SEXP controlExpr, SEXP modelExpr,
                                               SEXP dataExpr, SEXP countsExpr,
                                               size_t numCategories,
                                               SEXP categoryOffsetExpr,
-                                              SEXP categoryTestOffsetExpr) {
+                                              SEXP categoryTestOffsetExpr,
+                                              SEXP activeExpr) {
   BartcoreHolder* holder = nullptr;
   unwindProtect([&, control = ParsedControl{}, data = ParsedData{},
                  model = ParsedModel{}, moveRecord = MoveRecord{},
@@ -3934,6 +3938,7 @@ BartcoreHolder* createMultinomialCountsHolder(SEXP controlExpr, SEXP modelExpr,
 
     fillSpecification(creation, control, model, data, modelExpr, kind);
     applyMoveRecord(creation, moveRecord);
+    applyActiveRows(creation, activeExpr, data.numObservations);
     creation.spec.family = DBARTS_FAMILY_MULTINOMIAL;
     creation.spec.numCategories = numCategories;
     creation.extension.multinomial = { counts.data(), trials.data(),
@@ -3976,8 +3981,9 @@ SEXP readNullableSlot(SEXP objectExpr, const char* name) {
 /// the count matrix's own column count; no control attribute carries it. An
 /// object serialized before the slots existed reads them as null, which is
 /// what routes it to the ordinary single-forest path instead of here.
+/// activeExpr is applyActiveRows's.
 BartcoreHolder* createMultinomialDataHolder(SEXP controlExpr, SEXP modelExpr,
-                                            SEXP dataExpr) {
+                                            SEXP dataExpr, SEXP activeExpr) {
   // an unset slot of a NULL class union reads back as the S4 null SYMBOL, not
   // as R_NilValue, so every read here is normalized the way parseData
   // normalizes 'offset' and 'weights'
@@ -3999,7 +4005,8 @@ BartcoreHolder* createMultinomialDataHolder(SEXP controlExpr, SEXP modelExpr,
     PROTECT(readNullableSlot(dataExpr, "offset.category.test"));
   BartcoreHolder* holder =
     createMultinomialCountsHolder(controlExpr, modelExpr, dataExpr, countsExpr,
-                                  numCategories, offsetExpr, testOffsetExpr);
+                                  numCategories, offsetExpr, testOffsetExpr,
+                                  activeExpr);
   UNPROTECT(3);
   return holder;
 }
@@ -4080,8 +4087,8 @@ SEXP bartcore_create(SEXP controlExpr, SEXP modelExpr, SEXP dataExpr,
   // the same K-forest engine.
   if (std::strcmp(familyName, "multinomial") == 0)
     return createExternalHolder(dataExpr, [&]() {
-      return bartcore_bridge::createMultinomialDataHolder(controlExpr,
-                                                          modelExpr, dataExpr);
+      return bartcore_bridge::createMultinomialDataHolder(
+        controlExpr, modelExpr, dataExpr, activeExpr);
     });
   return createExternalHolder(dataExpr, [&]() {
     return bartcore_bridge::createHolder(

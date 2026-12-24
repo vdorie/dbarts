@@ -325,3 +325,27 @@ static double upperIncompleteGamma(double a, double x) {
 double chiSquareUpperTail(double statistic, double df) {
   return upperIncompleteGamma(0.5 * df, 0.5 * statistic);
 }
+
+const char* nameOf(CreationRoute route) {
+  switch (route) {
+    case CreationRoute::ingesting: return "one forest";
+    case CreationRoute::overStore: return "one forest over a store";
+    case CreationRoute::amplitude: return "several forests";
+    case CreationRoute::multinomial: return "multinomial";
+  }
+  return "";
+}
+
+CreationFixture::CreationFixture() {
+  design.build(n, {0.1, 0.12, 0.5, 0.7});
+  y.resize(n);
+  basis.resize(n);
+  counts.assign(n * numCategories, 0);
+  trials.assign(n, 1);
+  for (size_t i = 0; i < n; ++i) {
+    y[i] = 3.0 * design.dense[i] - 2.0 * design.dense[i + 2 * n] +
+           0.3 * runif01();
+    basis[i] = 0.5 + runif01();
+    counts[static_cast<size_t>(numCategories * runif01()) * n + i] = 1;
+  }
+}

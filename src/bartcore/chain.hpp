@@ -236,12 +236,12 @@ struct SamplerOptions {
   // at construction. A sampler over a pre-built store derives its own.
   SuppliedStandardization suppliedStandardization;
 
-  // the 0/1 active-row mask the host installs once the sampler is built, one
-  // value per observation, null for none: the rows the response's scale or
-  // center and a linear or gp leaf's standardization are derived over, beside
-  // the weights. The response is made under it; the coupling and the
-  // sampler's own record take it from that install, which must follow.
-  // Borrowed; consumed at construction.
+  // the 0/1 active-row mask the sampler is created under, one value per
+  // observation, null for none: the rows its scales are derived over, beside
+  // the weights - the response's scale or center, a linear or gp leaf's
+  // standardization and, of several forests, the calibration map's anchor and
+  // unit and a numeric column's scale - and the mask in force once it is
+  // built (Sampler::setActiveRows). Borrowed; consumed at construction.
   const double* activeRows = nullptr;
 
   // set by a host that groups the observations into units, a discrete-time
@@ -1406,6 +1406,7 @@ public:
         responseKindFor(spec.family, options.residualDf))) {
     options_.maxNumCutsPerVariable = nullptr;
     options_.predictors = {};
+    options_.activeRows = nullptr;
     assert(facts_->admittedByAmplitudeCoupling);
     // The kinds the coupling is built for, EVERY enumerator listed and no
     // default arm: a kind added without an arm here must fail the build rather
@@ -1433,7 +1434,7 @@ public:
     case ResponseKind::multinomial:
       response_ = std::make_unique<GaussianResponse>(
         y, offset, weights, data.numObservations, sigmaEstimate, sigmaDf,
-        sigmaRawScale, options.weightsReading, spec.activeRows);
+        sigmaRawScale, options.weightsReading, options.activeRows);
       break;
     }
     adoptTrials(options.trials);
@@ -1506,7 +1507,8 @@ public:
         if (std::isfinite(forestSpec.basisScale)) {
           mapped.basisScale = forestSpec.basisScale;
         } else {
-          if (!scaleRows.read) scaleRows = rowsForBasisScale(spec, y);
+          if (!scaleRows.read)
+            scaleRows = rowsForBasisScale(options.activeRows, y);
           try {
             mapped.basisScale = basisColumnScale(
               forestSpec.basis, data.numObservations,
@@ -1555,6 +1557,7 @@ public:
       facts_(&responseFacts(ResponseKind::multinomial)) {
     options_.maxNumCutsPerVariable = nullptr;
     options_.predictors = {};
+    options_.activeRows = nullptr;
     // the constraints ride spec.forest; these borrowed copies are read by nothing
     options_.forestColumns = nullptr;
     options_.interactionForbiddenPairs = nullptr;
@@ -9783,13 +9786,13 @@ private:
   /// where it read them all; that is a fallback where a row is out and the
   /// rows in hold fewer than two distinct values (dec-B302, dec-B309). Under
   /// probit and logistic, which read no rows of their own, the rows of
-  /// positive weight the active-row mask \p spec hands keeps in, every row
+  /// positive weight the creation mask \p activeRows keeps in, every row
   /// where those are fewer than two of more than one, as a leaf covariate
   /// reads them
   /// (Sampler::leafRowsFrom). Under precision nothing reads the weights'
   /// sizes; under frequency every row read is read at its count, with or
   /// without a mask.
-  ScaleRows rowsForBasisScale(const AmplitudeSpec& spec, const double* y) const {
+  ScaleRows rowsForBasisScale(const double* activeRows, const double* y) const {
     ScaleRows result;
     result.read = true;
     std::size_t n = data_.numObservations;
@@ -9803,14 +9806,14 @@ private:
       bool weightLeavesOut = false;
       for (std::size_t i = 0; weights_ != nullptr && i < n; ++i)
         weightLeavesOut = weightLeavesOut || !(weights_[i] > 0.0);
-      if (spec.activeRows == nullptr && trialCounts == nullptr &&
+      if (activeRows == nullptr && trialCounts == nullptr &&
           !weightLeavesOut)
         return result;
       result.rows.resize(n);
       std::size_t numIn = 0;
       for (std::size_t i = 0; i < n; ++i) {
         result.rows[i] =
-          (spec.activeRows == nullptr || spec.activeRows[i] != 0.0) &&
+          (activeRows == nullptr || activeRows[i] != 0.0) &&
           (trialCounts == nullptr || trialCounts[i] > 0.0) &&
           (weights_ == nullptr || weights_[i] > 0.0);
         numIn += result.rows[i] != 0 ? 1 : 0;

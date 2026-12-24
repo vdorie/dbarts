@@ -167,6 +167,71 @@ for (label in names(cases)) {
   check(a$run(0L, 5L), b$run(0L, 5L), info = label)
 }
 
+# the engine is created under the mask, in every chain, and nothing installs it
+# again: what the rows out hold moves no draw of the rows in
+installed <- FALSE
+namespace <- asNamespace("dbarts")
+# every install from R calls this symbol
+entry <- "C_dbarts_bartcore_setActiveRows"
+symbol <- get(entry, namespace)
+unlockBinding(entry, namespace)
+delayedAssign(
+  entry,
+  {
+    installed <- TRUE
+    symbol
+  },
+  assign.env = namespace
+)
+twoChains <- ctl
+twoChains@n.chains <- 2L
+madeOver <- function(response, dose, ..., family = "gaussian") {
+  made(dbartsSpec(
+    dbartsData(x, response),
+    twoChains,
+    active = mask,
+    family = family,
+    ...,
+    n.trees = 5L
+  ))
+}
+swappedCategories <- categories
+swappedCategories[out] <- "a"
+swappedDose <- replace(dose, out, -7)
+twins <- list(
+  gaussian = list(
+    madeOver(y),
+    madeOver(replace(y, out, -50))
+  ),
+  forests = list(
+    madeOver(y, forests = list(forest(), forest(basis = dose))),
+    madeOver(
+      replace(y, out, -50),
+      forests = list(forest(), forest(basis = swappedDose))
+    )
+  ),
+  multinomial = list(
+    madeOver(categories, family = "multinomial"),
+    madeOver(swappedCategories, family = "multinomial")
+  )
+)
+for (label in names(twins)) {
+  fits <- lapply(twins[[label]], function(s) {
+    train <- s$run(0L, 5L)$train
+    matrix(train, nrow = n)[-out, ]
+  })
+  expect_identical(fits[[1L]], fits[[2L]], info = label)
+}
+expect_false(installed)
+twins$gaussian[[1L]]$setActiveRows(mask)
+expect_true(installed)
+assign(entry, symbol, namespace)
+lockBinding(entry, namespace)
+# a mask written into the data by hand is held to the values a mask takes
+byHand <- specOf(dbartsData(x, y), active = mask)
+dbarts:::dataActive(byHand$data) <- replace(mask, 1L, 0.5)
+expect_error(made(byHand), "active rows must be exactly 0 or 1", fixed = TRUE)
+
 # aft takes no weights: the estimate is that of the rows in
 logTime <- x[, 1L] + rnorm(n, 0, 0.5)
 logTime[out] <- 999

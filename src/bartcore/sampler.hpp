@@ -285,11 +285,11 @@ public:
   Sampler(const Sampler&) = delete;
   Sampler& operator=(const Sampler&) = delete;
 
-  /// Whether the creation build refused a predictor cell the store cannot
-  /// represent. True leaves the sampler unusable - no chain was built - and
-  /// the factory answers its host with a null sampler rather than one over an
-  /// unchecked store.
-  bool ingestionRefused() const { return ingestionRefused_; }
+  /// Whether the creation refused what it was handed: a predictor cell the
+  /// store cannot represent, or a mask with a value other than 0 and 1. True
+  /// leaves the sampler unusable, and the factory answers with a null sampler
+  /// in its place.
+  bool creationRefused() const { return creationRefused_; }
 
   /// The GP fallback census of the last run, summed over chains.
   GPFallbackTally gpFallbackTally() const override {
@@ -3795,17 +3795,17 @@ private:
   /// (creationPredictorSource). What the build borrowed is dropped from the
   /// options, the store holding what it needs of it (a mapped build's CSC
   /// slices, its own copy of the dense block). False, leaving the sampler
-  /// unusable, where a predictor cell is refused (ingestionRefused).
+  /// unusable, where a predictor cell is refused (creationRefused).
   bool buildStore(const double* x, size_t numObservations,
                   size_t numPredictors) {
     data_.sparseDensityCutoff = options_.sparseDensityThreshold;
-    ingestionRefused_ = !data_.build(
+    creationRefused_ = !data_.build(
       creationPredictorSource(options_.predictors, x, numObservations,
                               numPredictors),
       options_.maxNumCutsPerVariable, options_.maxNumCuts,
       options_.useQuantiles, options_.leafCovariateColumns,
       options_.numLeafCovariates, options_.suppliedCutGrid);
-    if (ingestionRefused_) return false;
+    if (creationRefused_) return false;
     options_.maxNumCutsPerVariable = nullptr;
     options_.suppliedCutGrid = {};
     options_.predictors = {};
@@ -3814,15 +3814,19 @@ private:
   }
 
   /// The end of every constructor, over the built store: chain c is
-  /// \p makeChain(c), and each takes saved-tree storage under keepTrees. What
-  /// the chains borrowed for their construction alone is dropped from the
-  /// options.
+  /// \p makeChain(c), every chain takes the creation mask,
+  /// options_.activeRows, and each saved-tree storage under keepTrees. What
+  /// was borrowed for the construction alone is dropped from the options. The
+  /// chains read their scales over the mask's rows as they are made, and the
+  /// install that follows moves none of them.
   template <typename MakeChain>
   void initializeChains(const double* weights, MakeChain&& makeChain) {
     keepWeights(weights);
     chains_.reserve(options_.numChains);
     for (size_t c = 0; c < options_.numChains; ++c)
       chains_.push_back(makeChain(c));
+    if (options_.activeRows != nullptr && !setActiveRows(options_.activeRows))
+      creationRefused_ = true;
     options_.survivalStatus = nullptr;
     options_.trials = nullptr;
     options_.suppliedStandardization = {};
@@ -4568,9 +4572,9 @@ private:
   // (noteKPriors), and the scratch the next run's are gathered into
   std::vector<KPriorInForce> kPriorsLastRun_, kPriorsInForce_;
   size_t kPriorRevision_ = 0;
-  // set when the creation build refused a predictor cell; the sampler is then
-  // an empty shell its factory discards, so no chain is built over the store
-  bool ingestionRefused_ = false;
+  // set when the creation refused a predictor cell or the mask; the factory
+  // then discards the sampler
+  bool creationRefused_ = false;
 };
 
 using ConstantLeafSampler = Sampler<ConstantGaussianLeaf>;

@@ -151,8 +151,8 @@ struct SpecExtension {
   bartcore::ColumnStore* store;
   /// The levels of an ordinal y count from 1, as R's codes do, not from 0.
   int levelsCountFromOne;
-  /// The 0/1 active-row mask the caller installs on the built sampler, read
-  /// here for the rows a scale is taken over.
+  /// The 0/1 active-row mask the sampler is created under
+  /// (SamplerOptions::activeRows).
   const double* activeRows;
   /// Fewer than two of the caller's units, each of many rows, are in.
   int tooFewUnitsIn;

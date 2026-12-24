@@ -7687,97 +7687,6 @@ static void oneHotCounts(const std::vector<int>& labels, size_t K,
     counts[static_cast<size_t>(labels[i]) * n + i] = 1;
 }
 
-/// The samplers the four factories make of one design: a constant leaf's, the
-/// same over a store built beforehand, two amplitude forests' and a
-/// multinomial response's.
-enum class CreationRoute { ingesting, overStore, amplitude, multinomial };
-static constexpr CreationRoute creationRoutes[] = {
-  CreationRoute::ingesting, CreationRoute::overStore, CreationRoute::amplitude,
-  CreationRoute::multinomial};
-static const char* nameOf(CreationRoute route) {
-  switch (route) {
-    case CreationRoute::ingesting: return "one forest";
-    case CreationRoute::overStore: return "one forest over a store";
-    case CreationRoute::amplitude: return "several forests";
-    case CreationRoute::multinomial: return "multinomial";
-  }
-  return "";
-}
-
-/// A design held densely and as CSC arrays, with a response for each route:
-/// two sparse columns a store keeps in rank storage and two it densifies.
-struct CreationFixture {
-  static constexpr size_t n = 240, p = 4, numCategories = 3;
-  CscFixture design;
-  std::vector<double> y, basis;
-  std::vector<int> counts, trials;
-  CreationFixture() {
-    design.build(n, {0.1, 0.12, 0.5, 0.7});
-    y.resize(n);
-    basis.resize(n);
-    std::vector<int> labels(n);
-    for (size_t i = 0; i < n; ++i) {
-      y[i] = 3.0 * design.dense[i] - 2.0 * design.dense[i + 2 * n] +
-             0.3 * runif01();
-      basis[i] = runif01() < 0.5 ? 0.0 : 1.0;
-      labels[i] = static_cast<int>(3.0 * runif01());
-    }
-    oneHotCounts(labels, numCategories, counts, trials);
-  }
-  PredictorSource sparseSource() const {
-    return mixedPredictorSource(n, p, nullptr, design.pointers.data(),
-                                design.rows.data(), design.values.data(),
-                                design.allCscSources.data());
-  }
-  /// The sampler of \p route, its predictors the dense block \p x or, where
-  /// that is null, options.predictors.
-  std::unique_ptr<SamplerBase> create(CreationRoute route, const double* x,
-                                      const SamplerOptions& options,
-                                      ext_rng* const* rngs) const {
-    const double sigma = 1.0, df = 3.0, rawScale = 0.37804942330213542;
-    switch (route) {
-      case CreationRoute::ingesting:
-        return createSampler(x, y.data(), n, p, nullptr, nullptr,
-                             ResponseFamily::gaussian, sigma, df, rawScale,
-                             options, rngs);
-      case CreationRoute::overStore: {
-        ColumnStore store;
-        store.sparseDensityCutoff = options.sparseDensityThreshold;
-        PredictorSource source =
-          creationPredictorSource(options.predictors, x, n, p);
-        if (!store.build(source, nullptr, options.maxNumCuts,
-                         options.useQuantiles))
-          return nullptr;
-        SamplerOptions rest = options;
-        rest.predictors = {};
-        return createSamplerOverStore(std::move(store), y.data(), nullptr,
-                                      nullptr, ResponseFamily::gaussian, sigma,
-                                      df, rawScale, rest, rngs);
-      }
-      case CreationRoute::amplitude: {
-        AmplitudeSpec spec;
-        spec.forests.resize(2);
-        spec.forests[0].forest.numTrees = 6;
-        spec.forests[1].forest.numTrees = 4;
-        spec.forests[1].kind = ForestKind::numeric;
-        spec.forests[1].basis = basis.data();
-        return createAmplitudeSampler(x, y.data(), n, p, nullptr, nullptr,
-                                      sigma, df, rawScale, options, spec,
-                                      rngs);
-      }
-      case CreationRoute::multinomial: {
-        MultinomialSpec spec;
-        spec.numCategories = numCategories;
-        spec.counts = counts.data();
-        spec.trials = trials.data();
-        spec.forest.numTrees = 6;
-        return createMultinomialSampler(x, n, p, options, spec, rngs);
-      }
-    }
-    return nullptr;
-  }
-};
-
 /// \p numSweeps sweeps' training fits, those of every chain.
 static std::vector<double> creationDraws(SamplerBase& sampler,
                                          size_t numSweeps) {
@@ -7839,6 +7748,82 @@ static void testCreationsReadSparsePredictors() {
   }
   rngState = savedRngState;
   printf("ok: every creation reads sparse predictors\n");
+}
+
+// A sampler created under a mask runs under it, in every chain and through
+// every factory: what the rows out hold moves nothing it draws, installing the
+// same mask again moves nothing, and without the mask they do move it. A mask
+// with a value other than 0 and 1 makes no sampler.
+static void testCreationsInstallTheMask() {
+  std::uint64_t savedRngState = rngState;
+  const CreationFixture gaussian;
+  const size_t n = CreationFixture::n, numChains = 2, numSweeps = 8;
+  std::vector<double> mask(n, 1.0);
+  for (size_t i = 3; i < n; i += 7) mask[i] = 0.0;
+  auto draws = [&](CreationRoute route, const CreationFixture& data,
+                   const double* active, bool again) {
+    SamplerOptions options;
+    options.numTrees = 6;
+    options.numChains = numChains;
+    options.activeRows = active;
+    std::vector<ext_rng*> rngs = makeDrawRngs(numChains, 6500);
+    std::unique_ptr<SamplerBase> sampler =
+      data.create(route, data.design.dense.data(), options, rngs.data());
+    std::vector<double> fits;
+    if (sampler != nullptr) {
+      if (again)
+        check(sampler->setActiveRows(active), "the same mask installs again");
+      // of the rows in: a row out keeps its fit to the rounding its response
+      // brings, and its multiplier
+      for (size_t i = 0; double fit : creationDraws(*sampler, numSweeps))
+        if (mask[i++ % n] != 0.0) fits.push_back(fit);
+    }
+    sampler.reset();
+    destroyDrawRngs(rngs);
+    return fits;
+  };
+  std::vector<double> fractional = mask;
+  fractional[5] = 0.5;
+  // the gaussian response takes the mask as it is constructed and the binary
+  // ones as the chain does, so each stands for its kind
+  const std::pair<const char*, ResponseFamily> families[] = {
+    {"gaussian", ResponseFamily::gaussian},
+    {"probit", ResponseFamily::probit},
+    {"logistic", ResponseFamily::logistic}};
+  for (auto [familyName, family] : families) {
+    const bool binary = family != ResponseFamily::gaussian;
+    CreationFixture fixture = gaussian;
+    fixture.family = family;
+    if (binary)
+      for (double& y : fixture.y) y = y > 0.0 ? 1.0 : 0.0;
+    CreationFixture other = fixture;
+    for (size_t i = 3; i < n; i += 7) {
+      other.y[i] =
+        binary ? 1.0 - fixture.y[i] : 500.0 + static_cast<double>(i);
+      other.basis[i] = -80.0;
+      for (size_t k = 0; k < CreationFixture::numCategories; ++k)
+        other.counts[k * n + i] = 0;
+      other.counts[i] = other.trials[i] = 9;
+    }
+    for (CreationRoute route : creationRoutes) {
+      if (binary && route == CreationRoute::multinomial) continue;
+      std::string name = std::string("creation mask, ") + nameOf(route) +
+                         ", " + familyName;
+      std::vector<double> masked = draws(route, fixture, mask.data(), false);
+      check(!masked.empty() &&
+              masked == draws(route, other, mask.data(), false),
+            (name + ": the rows out move no chain's draws").c_str());
+      check(masked == draws(route, fixture, mask.data(), true),
+            (name + ": the mask is already in force").c_str());
+      check(draws(route, fixture, nullptr, false) !=
+              draws(route, other, nullptr, false),
+            (name + ": without it those rows move the draws").c_str());
+      check(draws(route, fixture, fractional.data(), false).empty(),
+            (name + ": a value other than 0 and 1 is refused").c_str());
+    }
+  }
+  rngState = savedRngState;
+  printf("ok: every creation installs its mask\n");
 }
 
 // The multinomial (softmax) combiner: the interleaved one-vs-rest Polya-Gamma
@@ -12161,15 +12146,16 @@ static void testBasisColumnScale() {
                      const std::vector<double>& column, bool* allRows) {
     AmplitudeSpec spec;
     spec.family = family;
-    spec.activeRows = active;
     spec.forests.resize(2);
     spec.forests[1].kind = ForestKind::numeric;
     spec.forests[1].basis = column.data();
+    SamplerOptions underMask = options;
+    underMask.activeRows = active;
     std::vector<ext_rng*> rngs = makeDrawRngs(1, 9900);
     double scale = std::numeric_limits<double>::quiet_NaN();
     try {
       ConstantLeafSampler sampler(x.data(), response, n, p, w, nullptr, 1.0,
-                                  3.0, 0.37804942330213542, options, spec,
+                                  3.0, 0.37804942330213542, underMask, spec,
                                   rngs.data());
       scale = sampler.forestCalibration(0, 1).basisScale;
       if (allRows != nullptr)
@@ -19144,6 +19130,7 @@ static void testOpenColumnsFollowSetters() {
 
 void runSamplerTests(ext_rng* rng) {
   testCreationsReadSparsePredictors();
+  testCreationsInstallTheMask();
   testFitsWithoutOffset();
   testBCFTauModeratorRestriction(rng);
   testPrintTreesForest();
