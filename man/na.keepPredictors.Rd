@@ -52,8 +52,8 @@ na.keepPredictors(object, \dots)
   frame. On the matrix interface it is given a data frame of the response,
   \code{y}, each predictor in a column under its own name, and
   \code{(weights)} and \code{(offset)} where there are any; the rows stay in
-  the order of the data. A sparse predictor is shown only as missing or not, a
-  sparse matrix as one column \code{x}. Its values cannot be changed, nor
+  the order of the data. A sparse predictor is shown as the row numbers, missing
+  where it is, and a sparse matrix as one such column \code{x}. Its values cannot be changed, nor
   those of a sparse column of a formula.
 }
 \section{At Prediction}{
