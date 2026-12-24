@@ -1,8 +1,9 @@
 # engine-abstractions: each question a row loop asks, answered once
 
 Status: PLANNED (dec-B987, with dec-B984 to dec-B986, dec-B988 to dec-B990 and dec-B994). Built in the slices below,
-each with its own board item. S0, S1b, S2, S4, S11a, S12 and L1 are on main; the calls this plan makes are
-dec-A630, those made building S4 dec-A663 and S1b dec-A671. Amended 2026-12-22 on
+each with its own board item. S0, S1b, S2, S3, S4, S4b, S9, S11a, S12 and L1 are on main; the calls this plan makes are
+dec-A630, those made building S4 dec-A663, S1b dec-A671, S4b dec-A670
+and S3 with S9 dec-A672. Amended 2026-12-22 on
 main b9b4c0b54: the latent draws' slices are ruled in (dec-B1004, dec-B1009), and [Order](#order) holds one order for
 this plan's landings, sampler-core-and-family-records (dec-B1006) and host-neutral-engine.
 
@@ -387,13 +388,13 @@ code asks for.
 | K2 | SC2 the fold, SC3 core and capability object | engine | none | K1 | 7-11 |
 | G2 | the header stage S3, then its ports S4 and records S5 | engine, C header | none | on main | |
 | L1 | the Polya-Gamma unit draw's two cheap tests | engine | none | on main | |
-| D | S12 pnorm; S3 covariate count; S9 small loop fixes | engine | none | S2 for S9's sparse timing only | 17-29 |
+| D | S12 pnorm; S3 covariate count; S9 small loop fixes | engine | none | on main | |
 | C2 | S8 src/misc; S11b source check, cell test, refusal reasons | engine (S11b gate-only) | none | S2 (the partition files, the row-test types) | 5-13 |
 | (I) | L2 to L6, on a side branch | engine, shifting | with I | L1; S12 (L3, L6); S9 (L4); L2's proof refereed | 40-50 |
 | R | total-fits-rounding-fault | engine | none in ordinary fits | nothing; before I | 2-4 |
 | H1 | S1b per-column n.cuts | R surface | none | on main | |
 | H2 | S6 store build and leaf chooser | engine | none | G1; K2 (by choice) | 6-16 |
-| E2 | S4b test-row leaf map, the off-sweep sites, `CovariateLeafModel` (C35) | engine, with help text | none | S4 | 18-24 |
+| E2 | S4b test-row leaf map, the off-sweep sites, `CovariateLeafModel` (C35) | engine, with help text | none | on main | |
 | E3 | S13 one way to run threads (dec-B765), then the thread cutoffs | engine | none | S4; S4b for the cutoffs | 12-14 |
 | F | S5 several forests' test rows | engine, R surface | none | S4b; G1 (sampler_build.cpp) | 4-10 |
 | J | S11c cost table | gate-only | none | S11b; its bounds are recorded after I | 2-4 |
@@ -609,6 +610,8 @@ else isRoot ? misc_partitionRange(...)           // missing sent left: one added
 
 ### S3. The leaf-covariate count fixed at compile time
 
+On main 2026-12-24 (e15b977f7, pull request 170); the builder's calls are dec-A672.
+
 - **States once:** the number of covariates, as a template parameter `q` of one body for q from 1 to 4, a general
   body above; the cached and uncached forms become one body with a `bool` parameter. `BARTCORE_UNROLL` (gcc
   `#pragma GCC unroll`, clang `loop unroll(full)`, nothing elsewhere) sits beside `BARTCORE_ALWAYS_INLINE`.
@@ -659,6 +662,9 @@ for (j = 0; j < numCovariates_; ++j) ...           withCount(numCovariates_, [&]
   **Hours:** 4 to 6 with the prototype timing.
 
 ### S9. The loop audit's small neutral fixes
+
+On main 2026-12-24 (d145134d0, 77cbe0e84, adb8f4364, d1704233c, c989afd68 and 4dff2d2f8, pull request 170); the
+builder's calls are dec-A672.
 
 - **The change.** Arm 4: whether any column can run out of cuts is decided once a sweep and at data setters, and when
   none can, [`hasAnyAvailableVariable`](../../src/bartcore/tree.hpp) answers at once; the tree prior's growth
@@ -795,7 +801,8 @@ for (i : testRows) leaf = tree.findBottomNodeForRow(data_, i);          replay(t
 
 ### S4b. The test-row leaf map (D2), and the off-sweep sites
 
-A landing of its own (E2) on S4, and before S7b (C38).
+A landing of its own (E2) on S4, and before S7b (C38). On main 2026-12-23 (6e49abf5b, f5c5e661b, 71eded0d3,
+4686023b1, 6fb41dc60, b428ae424 and b5f4ff312, pull request 168); the builder's calls are dec-A670.
 
 - **States once:** where each test row is in each tree, per chain, beside the training rows' map: `testLeafOf`,
   4-byte leaf numbers laid out as `leafOf` is (tree t's block at `t * nTest`), with one stale mark a tree (C23,

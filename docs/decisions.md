@@ -5654,7 +5654,7 @@ Calls that a package author sees, made at the review:
 20. [Builder] When memory runs out in `dbarts_sampler_setResponse` or `dbarts_sampler_setOffset`, some chains may hold the new values; the header tells the caller to make the call again before running. The alternative was a copy to undo from.
 And one internal:
 21. [Builder] The place where a predict notes how it shared its work, which only tests read, is one per thread, so that two samplers may predict at once. A test that sets its cutoff sets it for its own thread. The alternative was a lock.
-Record: inst/include/dbarts/dbarts.h; src/C_interface.cpp, bridge_core.hpp, sampler_build.cpp, host.hpp, host_r.cpp; src/bartcore/sampler.hpp; inst/tinytest/test-capi.R; tests/cpp/test_capi.cpp, Makefile. Marked: call 14 rejected by the maintainer, 2026-12-23, for `dbarts_sampler_destroy` alone ("If (b) is standard, then you can do it.": it loses the mark and keeps its status); call 15 rejected by the maintainer, 2026-12-23 ("(c)": C takes an infinite test offset as R does; NaN, training rows and multinomial still refused); call 3 excluded as ruled by dec-B931, 2026-12-23; calls 1, 2, 4 to 6 and 16 to 20 kept, not flagged by either lens (dec-B871), 2026-12-23; the rest not calls (dec-B893), 2026-12-23. See also: [dec-B902], [dec-B615], [dec-B639], [dec-B578], [dec-A564]. [dec-A661]
+Record: inst/include/dbarts/dbarts.h; src/C_interface.cpp, bridge_core.hpp, sampler_build.cpp, host.hpp, host_r.cpp; src/bartcore/sampler.hpp; inst/tinytest/test-capi.R; tests/cpp/test_capi.cpp, Makefile. Marked: call 14 rejected by the maintainer, 2026-12-23, for `dbarts_sampler_destroy` alone ("If (b) is standard, then you can do it.": it loses the mark and keeps its status); call 15 rejected by the maintainer, 2026-12-23 ("(c)": C takes an infinite test offset as R does; NaN, training rows and multinomial still refused); both built, dec-A673, 6d887a6b4; call 3 excluded as ruled by dec-B931, 2026-12-23; calls 1, 2, 4 to 6 and 16 to 20 kept, not flagged by either lens (dec-B871), 2026-12-23; the rest not calls (dec-B893), 2026-12-23. See also: [dec-B902], [dec-B615], [dec-B639], [dec-B578], [dec-A564]. [dec-A661]
 
 **bartc and bcf leave out the rows with a missing value under `na.omit`: the calls made building it**
 Builds dec-B1021. No draw moves in a call without `na.action`. Each call is something a user can meet:
@@ -5700,7 +5700,7 @@ Builds dec-B975's C setter (dbarts pull request 166, 457ea4fb1). No draw moves. 
 7. [Builder] The bound check is tested through a helper registered for it, `dbarts_assertBound`, as the normal distribution's test has one. The alternative was a C file compiled by the test, which costs a compile in every run of the suite.
 8. [Builder] stan4bart's and treatSens's copies of the file are patched at their next rebuild, not now. In neither does a call that passes today stop. treatSens's copy also reads one element past the end of a list (`i > rc_getLength(v)` where dbarts has `>=`, three places); no call of treatSens reaches those functions, so no patch is needed, and dbarts's file is taken whole when its copy is next replaced.
 9. [Builder] A test set changed from R sizes the test offset's buffer whether or not it brings an offset, so a set from C never allocates, as the header says. The alternative was a weaker sentence in the header.
-Record: inst/include/dbarts/dbarts.h; src/C_interface.cpp, bridge_core.hpp, bridge_core.cpp, R_interface_bartcore.cpp, R_interface.cpp, rc/bounds.c; R/dataAccess.R, bartcore.R; inst/tinytest/test-capi.R, test-capi-frame.R, test-rc-bounds.R, capi/consumer.c; tests/cpp/test_marks.cpp, test_alloc.cpp. Marked: call 4 rejected by the maintainer, 2026-12-23 ("(c)", as call 15 of dec-A661); calls 1 to 3, 5, 6 and 9 kept, not flagged by either lens (dec-B871), 2026-12-23; the rest not calls (dec-B893), 2026-12-23. See also: [dec-B975], [dec-B942], [dec-A661]. [dec-A667]
+Record: inst/include/dbarts/dbarts.h; src/C_interface.cpp, bridge_core.hpp, bridge_core.cpp, R_interface_bartcore.cpp, R_interface.cpp, rc/bounds.c; R/dataAccess.R, bartcore.R; inst/tinytest/test-capi.R, test-capi-frame.R, test-rc-bounds.R, capi/consumer.c; tests/cpp/test_marks.cpp, test_alloc.cpp. Marked: call 4 rejected by the maintainer, 2026-12-23 ("(c)", as call 15 of dec-A661; built, dec-A673, 6d887a6b4); calls 1 to 3, 5, 6 and 9 kept, not flagged by either lens (dec-B871), 2026-12-23; the rest not calls (dec-B893), 2026-12-23. See also: [dec-B975], [dec-B942], [dec-A661]. [dec-A667]
 
 **Any column name works, in dbarts and in stan4bart: the calls made building it**
 Landed as dbarts pull requests 162 (0bbdac362) and 165 (bc074fb3e) and stan4bart pull request 36 (392e774). No draw of a fit that ran before moves. Empty and repeated column names fit, as in 0.9-34, and new rows are then read by place. model.frame() on a data object or a sampler's data reads each column by place. The calls made, each with its alternative:
@@ -5724,6 +5724,58 @@ Builds slice S1b of docs/plans/engine-abstractions.md (dbarts pull request 167, 
 2. [Builder] No help page changes: none said the refusal (the n.cuts items of dbarts, dbartsData and bart already describe one count per column). The alternative was a sentence in the forests item of ?dbarts.
 3. [Builder] The pin test is its own file, inst/tinytest/test-forest-cut-counts.R (pre-cut identity, kept-tree predict, setCutPoints, state and copy, for forests with bases and forests sharing one prior); the refusal pins in test-bcf-creation.R and tests/cpp/test_bridge_core.cpp now expect acceptance. The alternative was to add the cases to test-bcf-creation.R.
 Record: src/sampler_build.cpp, R/spec.R; inst/tinytest/test-forest-cut-counts.R, test-bcf-creation.R; tests/cpp/test_bridge_core.cpp; docs/design/feature-matrix.md. Marked: no calls (dec-B893), 2026-12-23. See also: [dec-A475]. [dec-A671]
+
+**The test-row leaf map: the calls made building it**
+Builds slice S4b of docs/plans/engine-abstractions.md (dbarts pull request 168, b5f4ff312). No draw moves.
+1. A predictor update that leaves the grid alone marks the trees it routed again, not every tree (C24 says every tree). A tree that
+   splits on no touched column reads no test code the update moved. Alternative: mark them all; simpler to state, and costs a full
+   routing a sweep to a sampler that swaps one predictor between sweeps.
+2. The map is given back, with the test rows, when a replacement of the test rows fails part way (`Sampler::dropTestRows`). The store
+   already dropped its rows there. Alternative: keep the block for the next set, which holds memory no row uses.
+3. A coupling that defines no test fits (BCF's) keeps no map for its mean forests, since nothing would read it.
+4. The mark sits where a tree is put in flight to be grown whole (`beginRegrowth`), so a door that regrows trees cannot take one
+   without the other. A refused or rejected move marks nothing: it restores the tree exactly, node numbers included.
+Record: src/bartcore/test_leaf_map.hpp, chain.hpp, sampler.hpp, combiner.hpp, rowpass.hpp, rowtest.hpp; tests/cpp/test_treefits.cpp, test_rowpass.cpp; man/dbarts-package.Rd; docs/plans/engine-abstractions.md. Marked: agent's calls, not yet read by the maintainer. See also: [dec-B990], [dec-B994], [dec-B987]. [dec-A670]
+
+**The leaf-covariate count at compile time and the loop audit's small fixes: the calls made building them**
+Builds slices S3 and S9 of docs/plans/engine-abstractions.md (dbarts pull request 170, 4dff2d2f8). No draw moves.
+1. C16 is answered by its own words: the register accumulators lose on x86 (sweeps 1.07 to 2.83 times S3's), so S7d is not built and
+   board item linear-leaf-sums-accumulator (58) closes. The prototype as it stands, without a forced unroll, is what was timed; with
+   one its sums tie S3's, so the answer does not turn on that. Alternative: write the accumulators again for x86 with a new layout, a
+   new study with no figure that promises a gain.
+2. No fixed count above 4 covariates (C8 stands). The timing showed that the U'Wz of a cached leaf would take 0.37 of its time at 8
+   and 16 covariates on arm64, 0.80 to 0.92 and 0.50 to 0.78 on x86, from the constant count alone. Alternative: extend the dispatch
+   to 8 or 16, a larger object for leaves few people fit. Not recommended without a user who asks.
+3. Which columns can split at a root is found once a sweep for each forest, and never held between sweeps, so no setter has to say
+   that it changed. The plan names data setters too; with the list cleared at the end of the forest's moves there is nothing left for
+   them to reset. Alternative: hold it and reset it at each setter, which saves one look at each column a sweep and leaves a list that
+   a new setter can forget.
+4. It is the list of columns, not a yes or no that every column is safe, so factors, columns with few cuts, constant columns and
+   column masks take the short path too, and counting or drawing a column costs the node's depth and not the number of columns.
+   A forest under an interaction constraint, one whose trees' columns differ (blocks), and DART's weighted draw of a column still walk
+   every column. Alternative: the audit's patch, numeric columns only.
+5. The prior's table names the base and power it was formed under and is formed again under others, in place of a rebuild at each
+   setter: two comparisons a read. Alternative: a rebuild where they are set, eight places today.
+6. The audit's patch also skipped four logs of a change move where the two intervals are equal. Left out: the logs cancel in exact
+   arithmetic and not always in the last bit, so it can move a draw.
+7. The small fills as plain loops are dropped: no gain on either machine now that the banks' zeroing is `LeafBanks::reset` (x86 1.016
+   and 1.013, arm64 cycles 1.03 with no fewer instructions).
+8. The hint on a tree's row numbers is an architecture switch: off on x86, which takes 0.95 (75 trees) and 0.96 (200 trees) of its time
+   without it at 100,000 rows, on elsewhere. One x86 machine was measured, an i3-14100.
+9. The portable bit count is taken only where the build has no count instruction, so arm64's code is the same to the instruction.
+   Alternative: the portable count everywhere, one path, for which arm64 has nothing to gain.
+10. A grow sweep (`growForestFromRoot`) keeps no draw either, so its check leaves the multinomial probabilities unformed too.
+Record: src/bartcore/model.hpp, moves.hpp, tree.hpp, chain.hpp, combiner.hpp, compiler.hpp, rowpass.hpp, data.hpp; tests/cpp/test_model.cpp, test_tree.cpp, test_sweep_check.cpp, test_data.cpp; docs/plans/engine-abstractions.md. Marked: agent's calls, not yet read by the maintainer. See also: [dec-B987], [dec-A630]. [dec-A672]
+
+**The C header's two fixes, an infinite test offset and the status of destroy: the calls made building them**
+Builds two rulings of the maintainer of 2026-12-23, on calls 14 and 15 of dec-A661 and call 4 of dec-A667 (dbarts pull request 169, 6d887a6b4). From C, a test row's offset may be infinite at creation, in `dbarts_sampler_setTestOffset` and in `dbarts_sampler_predict`; NaN is refused, as is an infinite value in training or for multinomial. The compiler no longer warns of an ignored status of `dbarts_sampler_destroy`. No draw moves. The interface's hash does not move: it covers signatures, codes and layouts, and neither fix changes one.
+1. [Builder] The refusal of a NaN reads "testOffset contains NaN values", since the old words, "non-finite values", would no longer be true. The alternative was R's own "contains missing values"; C has no missing value.
+2. [Builder] A NaN written by hand into the `offset.test` slot of a data object is now refused from R too, when a sampler is made of the object and by `$setData`, which leaves the sampler as it was. Before, `$setData` took it, as did creation where the family fixes the residual scale (probit or nbinom, say), and that row's test fits were NaN. R's own check refuses a NaN first at every ordinary door, so only a hand-written slot meets this. The alternative was to keep a switch that only R sets, and leave `$setData` as it was.
+3. [Builder] The header says what each infinity means: for a count model, minus infinity is a row with no exposure, a log mean of minus infinity and an expected count of 0; for probit and logistic a probability of 0 or 1; for ordinal the lowest or the highest category. The alternative was the count model alone.
+4. [Builder] The exception for `dbarts_sampler_destroy` is by name, one macro in the header beside the one that finds the entries returning a status. The alternatives were a second status type, which would move the hash and show in the signature, and a stub written by hand.
+5. [Builder] The check that compiles the header ignores every entry's result in one program and counts the warnings: one for each status but destroy's, 19 today, in C and C++. A new entry is counted by itself. The alternative was to go on checking one entry for all.
+6. [Builder] No test was added for `dbartsControl(keepTrees = TRUE, n.samples = 0L)`: test-tree-store-order.R has had one since e6207e946, the header stage's last commit, and the planted fault that had survived now fails there. The alternative was a second test of the same thing.
+Record: inst/include/dbarts/dbarts.h; src/C_interface.cpp, bridge_core.hpp, bridge_core.cpp, sampler_build.cpp, spec_extension.hpp, R_interface_bartcore.cpp; inst/tinytest/test-capi.R, test-sampler-bridge-errors.R; tests/cpp/Makefile, ignored_status.c, test_bridge_core.cpp, test_capi.cpp; man/dbarts-embedding.Rd; inst/NEWS.Rd; docs/plans/host-neutral-engine.md. Marked: agent's calls, not yet read by the maintainer. See also: [dec-A661], [dec-A667], [dec-B902], [dec-B554]. [dec-A673]
 
 ## B. Decisions with maintainer evidence
 
