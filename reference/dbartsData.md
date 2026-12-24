@@ -599,7 +599,7 @@ data
 #> Slot "build":
 #> $formula
 #> y ~ x + g
-#> <environment: 0x5635e431fae0>
+#> <environment: 0x55801b3ae428>
 #> 
 #> $weights
 #> NULL
@@ -669,6 +669,8 @@ data
 #> attr(,"dataClasses")
 #>         y         x         g 
 #> "numeric" "numeric"  "factor" 
+#> attr(,"response.variable")
+#> y
 #> 
 #> $coding$missing.seen
 #> [1] FALSE FALSE
