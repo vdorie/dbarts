@@ -1583,6 +1583,35 @@ makeScenarios <- function() {
   result$single <- singleScenario(NULL)
   result$wtsingle <- singleScenario(0.25 + 3 * runif(n.si))
 
+  # logistic family with k drawn under its default prior, of finite scale: the
+  # scenarios above that hold logistic rows have an infinite one, at which the
+  # move that rescales the leaves and k together never runs
+  set.seed(5156L)
+  x <- matrix(runif(600L * 10L), 600L)
+  result$logistick <- list(
+    x = x,
+    y = rbinom(600L, 1L, plogis(scale(friedman(x)))),
+    x.test = matrix(runif(n.test * 10L), n.test),
+    binary = TRUE,
+    samplerApi = TRUE,
+    samplerArgs = list(family = "logistic")
+  )
+
+  # the same with 20 trials a row, all of them successes on one side of a cut
+  # and none on the other: k falls far enough in burn-in that the move reaches
+  # the limit on its length
+  set.seed(5157L)
+  x <- matrix(runif(600L * 10L), 600L)
+  result$binomialonesided <- list(
+    x = x,
+    y = as.integer(x[, 1L] > 0.5),
+    weights = rep(20L, 600L),
+    x.test = matrix(runif(n.test * 10L), n.test),
+    binary = TRUE,
+    samplerApi = TRUE,
+    samplerArgs = list(family = "logistic")
+  )
+
   result
 }
 

@@ -1476,7 +1476,9 @@ void runCollapsedRescaleTests() {
   TestPeer::kHyperprior(chain) = savedPrior;
   // a k whose square underflows: eligible, and its move finite. From a zero
   // fit the density is k's prior alone, so moves taken one after another bring
-  // k back to where the prior has its mass and never past its reach.
+  // k back to where the prior has its mass and never past its reach. One move
+  // is too short to reach there, so this does not see the k term underflow far
+  // from 0, which test_model.cpp reads off the density.
   frozen.moveTo(1.0);
   TestPeer::forestK(chain) = 1.0e-170;
   double tinyFactor = 0.0;

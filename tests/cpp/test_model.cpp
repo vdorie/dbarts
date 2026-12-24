@@ -302,6 +302,49 @@ static void testChiKHyperprior(ext_rng* rng) {
                    "chi-k healthy draw exact") < 1e6,
         "chi-k healthy draw is modest");
 
+  // leaves so far out that the rate overflows: the draw is the one from leaves
+  // 2^400 closer in, scaled back, and not 0. The scale, where finite, is far
+  // above such a k and plays no part.
+  bool scaledBack = true;
+  for (double scale : {HUGE_VAL, 2.0})
+    for (double leafScaleFar : {0.05, 0.3}) {
+      ChiKHyperprior far;
+      far.scale = scale;
+      ChiKHyperprior flat;
+      const double sumSq = 1.6e308;
+      ext_rng_setSeed(drawRng, 43);
+      const double near =
+        flat.draw(drawRng, std::ldexp(sumSq, -800), numLeaves, leafScaleFar);
+      ext_rng_setSeed(drawRng, 43);
+      const double got =
+        far.update(drawRng, 1.0, sumSq, numLeaves, leafScaleFar);
+      scaledBack = scaledBack &&
+                   !(0.5 * sumSq / (leafScaleFar * leafScaleFar) <= DBL_MAX) &&
+                   got > 0.0 && got == std::ldexp(near, -400);
+    }
+  check(scaledBack, "chi-k draw is not 0 where the leaves overflow its rate");
+
+  // the density of a move along k's orbit, at a k whose square is 0: as it is
+  // at the k it reaches, and falling past the prior's scale
+  {
+    ChiKHyperprior p;
+    p.scale = 2.0;
+    const double k = 1.0e-170;
+    bool matches = true;
+    for (double reached : {1e-3, 0.5, 2.0, 40.0}) {
+      const double v = std::log(k / reached);
+      const double z = reached / p.scale;
+      const double expected = -p.degreesOfFreedom * v - 0.5 * z * z;
+      matches = matches && std::fabs(p.logDensityOfRescale(k, v) - expected) <
+                             1e-9 * std::fabs(expected);
+    }
+    check(
+      matches && p.logDensityOfRescale(3.0, 0.0) == -0.5 * 1.5 * 1.5,
+      "the density of a move along k's orbit holds its k term at a k whose "
+      "square underflows"
+    );
+  }
+
   // a rate below 1 / DBL_MAX leaves the gamma scale infinite, which the gamma
   // draw refuses with a NaN; the draw takes its limit, an infinite k
   check(runaway.draw(drawRng, 1e-320, 1.0, 1.0) == HUGE_VAL,

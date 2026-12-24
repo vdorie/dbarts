@@ -9411,10 +9411,9 @@ private:
   /// the Jacobian r^(M - 1) of the M scaled leaves and k against the leaf
   /// prior's r^-M and the k prior's r^-(nu - 1). The density reads no leaf
   /// scale, the group leaving every standardized leaf invariant whatever its
-  /// tree's or its sharer's scale. The k term is evaluated in that form,
-  /// k e^-v / s squared, so that a small k cannot underflow it to zero and
-  /// leave the conditional improper. v is moved by one slice step from 0, a
-  /// reversible kernel on the marginal of the trees, leaves and k that never
+  /// tree's or its sharer's scale. Its first two terms are
+  /// ChiKHyperprior::logDensityOfRescale. v is moved by one slice step from 0,
+  /// a reversible kernel on the marginal of the trees, leaves and k that never
   /// reads a latent; the sweep's augmentation draw, which follows, draws the
   /// latents from their conditional at the scaled fit before anything reads
   /// them, which restores the joint. An empty leaf sits at zero and stays
@@ -9447,13 +9446,11 @@ private:
         others = orbitOthers_.data();
       }
       const ResponseModel& response = *response_;
-      const double degreesOfFreedom = kForest.kHyperprior.degreesOfFreedom;
-      const double standardizedK = kForest.k / kForest.kHyperprior.scale;
-      auto logDensityAt = [=, &response](double v) {
-        double e = std::exp(v);
-        double kTerm = standardizedK / e;
-        return -degreesOfFreedom * v - 0.5 * kTerm * kTerm +
-               response.logLikelihoodAtScaledFits(fits, others, e);
+      const ChiKHyperprior& prior = kForest.kHyperprior;
+      const double k = kForest.k;
+      auto logDensityAt = [=, &prior, &response](double v) {
+        return prior.logDensityOfRescale(k, v) +
+               response.logLikelihoodAtScaledFits(fits, others, std::exp(v));
       };
       // one pass over the rows serves the decline and the slice level both
       const double atZero = logDensityAt(0.0);

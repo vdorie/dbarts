@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <cstring>
 #include <cfloat>
+#include <climits>
 #include <chrono>
 #include <exception>
 #include <functional>
@@ -5610,17 +5611,22 @@ struct ChiKHyperprior {
   /// Evaluated directly, k = sqrt(X / rate) with X the gamma draw at unit
   /// rate, under an infinite scale and wherever the gamma scale 1 / rate is
   /// at most 2^512: k^2 then stays below DBL_MAX for any shape below 2^511.
-  /// Above it under a finite scale, rescaledDraw.
+  /// Above it under a finite scale, rescaledDraw, and under any scale where
+  /// leaves far out overflow A: a k of 0 there would leave the leaves no prior
+  /// and never be drawn away from.
   double draw(ext_rng* rng, double sumSquaredParams, double totalNumLeaves,
               double leafScale) const {
     double shape = 0.5 * (totalNumLeaves + degreesOfFreedom);
     // classic form: numTrees * s_sq / nodeScale^2 == s_sq / leafScale^2
     double rate = 0.5 * sumSquaredParams / (leafScale * leafScale);
+    const bool leafRateOverflows = rate > DBL_MAX;
     bool finiteScale = std::fabs(scale) <= DBL_MAX;
     if (finiteScale) rate += 0.5 / (scale * scale);
     // an infinite shape (df) is refused by the gamma draw with a NaN; the
     // draw's limit is an infinite k
     if (!(shape <= DBL_MAX)) return HUGE_VAL;
+    if (leafRateOverflows)
+      return rescaledDraw(rng, shape, sumSquaredParams, leafScale);
     double gammaScale = 1.0 / rate;
     if (finiteScale && gammaScale > 0x1p512)
       return rescaledDraw(rng, shape, sumSquaredParams, leafScale);
@@ -5656,15 +5662,28 @@ struct ChiKHyperprior {
     return draw(rng, sumSquaredParams, totalNumLeaves, leafScale);
   }
 
+  /// The log density of v = log r where a move takes \p k to k e^-v and M
+  /// leaves to e^v times theirs, without the likelihood's part and up to a
+  /// constant: -nu v - (k e^-v / s)^2 / 2, the leaf prior's and the k prior's
+  /// densities times the Jacobian r^(M - 1). k / s is divided by e^v before it
+  /// is squared, so that a small k, whose own square is 0, still ends the
+  /// density where k e^-v comes to s; without that the conditional is improper.
+  double logDensityOfRescale(double k, double v) const {
+    const double standardizedK = k / scale / std::exp(v);
+    return -degreesOfFreedom * v - 0.5 * standardizedK * standardizedK;
+  }
+
 private:
   /// The draw where the scale is finite and the gamma scale 1 / (A + B) exceeds
   /// 2^512, so that evaluated directly 1 / (A + B), k^2 or, past a scale of
-  /// about 1.3e154, scale^2 can overflow and leave k at +Inf. For any integer
+  /// about 1.3e154, scale^2 can overflow and leave k at +Inf, and where A
+  /// overflows, which would leave k at 0. For any integer
   /// j, k = 2^j sqrt(Y) with Y ~ Gamma(shape, rate 4^j (A + B)) has
   /// k^2 ~ Gamma(shape, rate A + B), the same conditional. Its two terms are
   /// formed already scaled, 4^j A = 0.5 (4^j SS) / leafScale^2 and
   /// 4^j B = 0.5 / (scale 2^-j)^2. j = e_s, the binary exponent of scale,
-  /// puts 4^j B in (1/2, 2], and the largest j putting 4^j A below 2 puts it
+  /// puts 4^j B in (1/2, 2] (0 at any j under an infinite scale, whose A is
+  /// then the overflowing one), and the largest j putting 4^j A below 2 puts it
   /// at 1/8 or more; the smaller of the two holds both terms below 2 and one
   /// at 1/8 or more, so Y's gamma scale lies in (1/4, 8] and no step
   /// overflows short of k itself passing DBL_MAX. Scaling by a power of two
@@ -5673,8 +5692,9 @@ private:
   /// stays finite and normal this is the same k bit for bit.
   double rescaledDraw(ext_rng* rng, double shape, double sumSquaredParams,
                       double leafScale) const {
-    int exponent;
-    std::frexp(scale, &exponent);
+    int exponent = INT_MAX;
+    if (std::fabs(scale) <= DBL_MAX)
+      std::frexp(scale, &exponent);
     if (sumSquaredParams > 0.0) {
       int sumExponent, leafExponent;
       std::frexp(sumSquaredParams, &sumExponent);

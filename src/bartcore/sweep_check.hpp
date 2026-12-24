@@ -123,7 +123,7 @@ private:
     out += ". A very large response or offset can cause this.";
     out += kIsDrawn ? " So can a very small scale in k's prior."
                     : " So can a very small k.";
-    // leaf values also grow with neither, where the data pull the fit far out
+    // leaf values can also grow large for reasons neither sentence names
     if (quantity == NonFiniteQuantity::leafValues)
       out += " There can be other causes.";
     return out;
