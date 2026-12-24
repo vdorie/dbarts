@@ -246,17 +246,18 @@ void foldFits(std::size_t numTrees, std::size_t numRows, const FitOf& fitOf,
 /// Brings an array of row numbers into cache in step with the pass, one hint a
 /// cache line. The batches tile the rows, so the first batch to start in a line
 /// starts within its first width rows and no later one does: hinting there
-/// gives each line one hint at any width up to a line.
+/// gives each line one hint at any width up to a line. Does nothing where the
+/// hints do not pay (BARTCORE_WARMS_ROWS).
 struct WarmRows {
   static constexpr std::size_t rowsPerLine = 64 / sizeof(index_t);
 
   const index_t* rows;
 
   template <std::size_t index, std::size_t width, typename Stored>
-  BARTCORE_ALWAYS_INLINE void operator()(std::size_t i, Lane<index, width>,
-                                         Stored) const {
+  BARTCORE_ALWAYS_INLINE void operator()([[maybe_unused]] std::size_t i,
+                                         Lane<index, width>, Stored) const {
     static_assert(width <= rowsPerLine, "a batch spans more than a line");
-    if constexpr (index == 0)
+    if constexpr (BARTCORE_WARMS_ROWS && index == 0)
       if (i % rowsPerLine < width) BARTCORE_PREFETCH(rows + i);
   }
 };

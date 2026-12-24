@@ -8,6 +8,11 @@
 
 /// BARTCORE_PREFETCH hints that an address is about to be read.
 ///
+/// BARTCORE_WARMS_ROWS is 1 where hinting a tree's row numbers in step with a
+/// pass over the rows (WarmRows) saves the moves that follow more than it costs
+/// the pass, and 0 on x86, where a sweep of many rows takes 4 to 5 percent
+/// longer with the hints.
+///
 /// BARTCORE_ALWAYS_INLINE, before a function or after a lambda's parameters,
 /// inlines it whatever the compiler's size estimate says.
 ///
@@ -20,6 +25,12 @@
 #else
 #  define BARTCORE_PREFETCH(_P_) ((void) 0)
 #  define BARTCORE_ALWAYS_INLINE
+#endif
+
+#if defined(__x86_64__) || defined(__i386__)
+#  define BARTCORE_WARMS_ROWS 0
+#else
+#  define BARTCORE_WARMS_ROWS 1
 #endif
 
 #if defined(__clang__)
