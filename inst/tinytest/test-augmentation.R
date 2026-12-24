@@ -483,7 +483,7 @@ expect_identical(
 # a draw rounding leaves undecided is made again: widened bounds provoke some,
 # the call warns with their count, and neither that count nor the quarter of
 # the shape each try starts from is left on the result. The logistic rows have
-# shape 1/2; the nbinom rows, of shape 1, are drawn whole.
+# shape 1/2; the nbinom rows, of shape 8 far from log-odds 0, are drawn whole.
 widenedDraws <- function(family, widen) {
   ones <- rep(1, 2000L)
   isLogistic <- family == "logistic"
@@ -494,7 +494,7 @@ widenedDraws <- function(family, widen) {
     weights = if (isLogistic) 0.5 * ones,
     offset = NULL,
     sigma = NULL,
-    shape = if (!isLogistic) 1,
+    shape = if (!isLogistic) 8,
     thresholds = NULL,
     df = NULL,
     widen = widen
@@ -512,7 +512,7 @@ for (family in c("logistic", "nbinom")) {
     class = "dbartsCloseCallWarning"
   )
   expect_identical(names(attributes(widened)), "quantity")
-  expect_false(any(widened == if (family == "logistic") 0.125 else 0.25))
+  expect_false(any(widened == if (family == "logistic") 0.125 else 2))
   expect_silent(widenedDraws(family, 0))
 }
 
