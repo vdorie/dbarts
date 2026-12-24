@@ -1637,8 +1637,8 @@ resolveSamplerSpec <- function(
     # The amplitude chain builds every forest from its own calibration map (fixed
     # k = 1, leaf scales from the family's own latent scale) and reads neither
     # the DART machinery, the split probabilities, the monotone directions, a
-    # non-constant leaf, a variance forest, an fp32 residual, a per-column cut
-    # cap, nor the Student-t error distribution. Every one of those would
+    # non-constant leaf, a variance forest, an fp32 residual, nor the
+    # Student-t error distribution. Every one of those would
     # otherwise be dropped in silence, changing the fitted model without a
     # word; name each one instead. 'proposal.probs' is NOT among them: the
     # chain carries the control's mixture onto every forest it builds, so a
@@ -1698,7 +1698,6 @@ resolveSamplerSpec <- function(
       "Student-t residuals" = !is.null(residDf),
       "'variance'" = !is.null(varianceColumns),
       "storage = \"single\"" = identical(control@storage, "single"),
-      "per-column 'n.cuts'" = length(unique(data@n.cuts)) > 1L,
       "test predictors" = !is.null(data@x.test)
     )
     if (any(unsupported)) {

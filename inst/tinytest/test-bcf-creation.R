@@ -719,17 +719,15 @@ expect_error(
   ),
   "test predictors"
 )
-# per-column cut counts survive only through dbartsSpec(), which keeps a data
-# object's own resolved n.cuts
+# per-column cut counts a data object resolved are taken by dbartsSpec() too
 unevenCuts <- dbartsData(x, y, n.cuts = c(50L, 100L, 100L, 100L))
-expect_error(
+expect_silent(
   dbartsSpec(
     unevenCuts,
     seededControlBcfCreation(),
     forests = list(forest(), forest(basis = zFactor)),
     n.trees = 50L
-  ),
-  "per-column 'n.cuts'"
+  )
 )
 # the doors: a family whose own parameter block is not shown to interleave with
 # the amplitude block refuses by name. (The binary families are no longer among

@@ -223,8 +223,8 @@ not on all; a refusal below is `M`, a thing not built, but the last rule's, whic
   (["does not take a sparse design matrix"](../../R/spec.R)) refuse it.
 - **`subset`** keeps the rows it names on every family, multinomial included; on a hazard fit it
   names subjects.
-- **Per-column `n.cuts`** are taken by every sampler but one of several forests, which refuses them
-  (["per-column 'n.cuts'"](../../R/spec.R)).
+- **Per-column `n.cuts`** are taken by every sampler, one of several forests included: every forest
+  splits on the one set of cut points each column has ([`ColumnStore::build`](../../src/bartcore/data.hpp)).
 - **Test rows** given at creation follow the test-fits column: several forests refuse them at
   `dbarts()` and `bart()` alike, and `extract(type = "forest", sample = "test")` with them ([f15]).
   Where they are taken, a run's last test fits are what `$predict` returns at those rows from the
@@ -265,7 +265,6 @@ is VD's. REFUSED (`R`) cells are absent, being part of the models.
 | Whole-data `setData` | bcf | docs/design/model-space-survey.md, Doors 1 and 3 |
 | Test rows, combined and per forest | bcf | [f15], dec-B988 |
 | Sparse predictors | bcf, multinomial | section 6, dec-B985 |
-| Per-column `n.cuts` | bcf | section 6, dec-B985 |
 | `xbart(storage = "single")` | gaussian | section 6, dec-B985 |
 | Active-rows-mask evidence for the latent sub-families | bcf | docs/plans/bcf-latent-evidence.md; the exact gate is recorded, SBC is measured (both latent arms a chain-length finding rather than a matrix member) and the three equivalence scenarios are in the baseline, so the mask is what is left |
 

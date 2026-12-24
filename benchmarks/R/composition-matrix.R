@@ -2153,8 +2153,8 @@ for (v in c("gaussian", "multinom", "aft", "hazard")) {
   })
 }
 
-cutsAnchor <- "are taken by every sampler but one of several forests"
-for (v in c("gaussian", "multinom")) {
+cutsAnchor <- "are taken by every sampler, one of several forests included"
+for (v in c("gaussian", "multinom", "bcf")) {
   local({
     v <- v
     addCheck(
@@ -2188,15 +2188,6 @@ for (v in c("gaussian", "multinom")) {
     )
   })
 }
-addCheck(
-  "prose",
-  "per-column n.cuts bcf",
-  "M",
-  function(s, seed) buildBase("bcf", seed, list(n.cuts = c(3L, 20L))),
-  anchor = cutsAnchor,
-  msg = "does not support per-column 'n.cuts'"
-)
-
 testAnchor <- "several forests refuse them at `dbarts()` and `bart()` alike"
 addCheck(
   "prose",

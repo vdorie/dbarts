@@ -688,8 +688,7 @@ void SamplerBuild::refuseSinglePrecision() const {
 // than dropped in silence. The calibration map fixes every forest's leaf scale
 // and k, a forest is built with no DART and no split probabilities, the
 // constant leaf is the one instantiation, the variance forest is built only
-// beside one forest, the cut cap is one number and the test surface is left
-// undefined. The leaf prior reaches the forests with no basis that state no sd
+// beside one forest and the test surface is left undefined. The leaf prior reaches the forests with no basis that state no sd
 // (bartcore::forestsTakeLeafPrior), so k, its prior and a named sd are then
 // read.
 void SamplerBuild::refuseForestComposition() const {
@@ -723,9 +722,6 @@ void SamplerBuild::refuseForestComposition() const {
   else if (options_.numVarianceTrees > 0) offender = "a variance forest";
   else if (options_.fp32Residual) offender = "single-precision storage";
   else if (numTestRows_ > 0) offender = "test predictors";
-  for (size_t j = 1; offender == nullptr && j < numPredictors_; ++j)
-    if (cutCountOf(spec_, j) != cutCountOf(spec_, 0))
-      offender = "per-column cut counts";
   if (offender != nullptr)
     refuse(DBARTS_UNSUPPORTED,
            "a model of several forests does not support %s; drop it or fit a "

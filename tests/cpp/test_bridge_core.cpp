@@ -1618,10 +1618,11 @@ void testCreationRefusals(const Samplers& samplers) {
           [](Described& d) { d.spec.nodeScale = 0.6; });
   offends("test predictors",
           [](Described& d) { d.spec.xTest = &d.testSource; });
-  offends("per-column cut counts", [](Described& d) {
+  checkAccepted(prepared([](Described& d) {
+    severalForests(d);
     static const std::uint32_t cuts[p] = { 10u, 11u };
     d.spec.maxNumCuts = cuts;
-  });
+  }), "creation: several forests take per-column cut counts");
   invalid("a forest basis value is not finite", [](Described& d) {
     static const std::vector<double> basis(n, inf);
     static bartcore_bridge::ForestRecord forest;
