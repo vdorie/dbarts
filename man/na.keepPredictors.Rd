@@ -53,8 +53,8 @@ na.keepPredictors(object, \dots)
   \code{y}, each predictor in a column under its own name, and
   \code{(weights)} and \code{(offset)} where there are any; the rows stay in
   the order of the data. A sparse predictor is shown only as missing or not, a
-  sparse matrix as one column \code{x}, and its values cannot be changed
-  there.
+  sparse matrix as one column \code{x}. Its values cannot be changed, nor
+  those of a sparse column of a formula.
 }
 \section{At Prediction}{
   Every \code{predict} method on a fit (\code{\link{predict.bart}} and

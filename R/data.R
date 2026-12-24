@@ -251,12 +251,7 @@ takeOwnNaAction <- function(matched) {
   )
   changed <- names(columns) %in% taken$changed
   if (any(sparse & changed)) {
-    stop(
-      "'na.action' changed values of ",
-      quotedNameList(names(columns)[sparse & changed]),
-      ", which is sparse; fill in the values before the call",
-      call. = FALSE
-    )
+    refuseChangedSparse(names(columns)[sparse & changed])
   }
   plain <- anyDuplicated(rows) == 0L && !anyNA(rows)
   for (name in union("y", taken$changed)) {
@@ -4258,8 +4253,10 @@ callNaAction <- function(na.action, given, ...) {
     at <- match(again$dbartsRowIndex, numbers$dbartsRowIndex)
     whole <- length(at) == nrow(kept) && !anyNA(at) && !anyDuplicated(at)
     if (!whole || !identical(read(again), returned)) {
+      # "1" to "k" may be names set again, but not where they are all as given
       setAgain <- anyNA(named) ||
-        identical(names, as.character(seq_along(names)))
+        !identical(names, row.names(given)) &&
+          identical(names, as.character(seq_along(names)))
       at <- if (setAgain) which(stats::complete.cases(given)) else named
       if (setAgain && !holds(at)) {
         stop(

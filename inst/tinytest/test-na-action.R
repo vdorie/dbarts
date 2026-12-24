@@ -598,6 +598,14 @@ for (case in list(
     if (is.null(case[[2L]])) completeRows else case[[2L]]
   )
 }
+# the names a function leaves as they are stand, also where they are "1" to "n"
+expect_null(
+  dbarts::dbartsData(
+    y ~ x1 + x2,
+    renamed(df[completeRows, ]),
+    na.action = function(object, ...) standard(na.omit(object))
+  )@rows
+)
 # rows that nothing tells stop
 for (unknown in list(
   function(object) renamed(standard(object)),
