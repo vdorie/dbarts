@@ -33,6 +33,7 @@
 
 #include "compiler.hpp"
 #include "data.hpp"
+#include "logsum.hpp"
 #include "pgrows.hpp"
 #include "tree.hpp"
 
@@ -7671,21 +7672,32 @@ public:
   }
 
   /// computeLogLikelihood's terms summed over the rows in at the scaled
-  /// location. It agrees with that sum to rounding and not to the bit, a
-  /// compiler being free to fuse the multiply by factor into the add that
-  /// follows it.
+  /// location, to rounding. A row of n trials (1 on a binary response), m of
+  /// them on the side its log-odds eta speak against, has
+  ///   -n log(1 + e^-|eta|) - m |eta|
+  /// beside its log choose constant: no term cancels another, and the logs'
+  /// factors lie in (1, 2].
   double logLikelihoodAtScaledFits(const double* scaled,
                                    const double* unscaled,
                                    double factor) const override {
-    double sum = 0.0;
+    LogProductSum<1> logs;
+    double linear = 0.0;
     for (std::size_t i = 0; i < numObservations_; ++i) {
       if (!isActive(i)) continue;
       double eta = factor * scaled[i];
       if (unscaled != nullptr) eta += unscaled[i];
       if (offset_ != nullptr) eta += offset_[i];
-      sum += rowLogLikelihood(i, eta);
+      const double size = std::fabs(eta);
+      const double weight = weights_ != nullptr ? weights_[i] : 1.0;
+      const double trials = trials_ != nullptr ? trials_[i] : 1.0;
+      const double against = eta > 0.0 ? trials - y_[i] : y_[i];
+      logs.add({1.0 + std::exp(-size)}, weight * trials);
+      // an infinite eta that no trial speaks against has a likelihood of 1
+      linear += weight * against * (against != 0.0 ? size : 0.0);
+      if (trials_ != nullptr)
+        linear -= weight * logChoose_[i];
     }
-    return sum;
+    return -(logs.total()[0] + linear);
   }
 
 private:
@@ -8393,7 +8405,8 @@ public:
     const double* z = gaussian_->workingResponse();
     double sigmaSq = sigma * sigma;
     double shape = 0.5 * (nu_ + 1.0);
-    double sumLogLambda = 0.0, sumLambda = 0.0, numInformative = 0.0;
+    LogProductSum<1> logLambda;
+    double sumLambda = 0.0, numInformative = 0.0;
     for (std::size_t i = 0; i < numObservations_; ++i) {
       double w = userWeights_ != nullptr ? userWeights_[i] : 1.0;
       double a = activeRows_.empty() ? 1.0 : activeRows_[i];
@@ -8412,14 +8425,15 @@ public:
       // the nu statistics read the COMPOSED weight, so an inactive row leaves
       // them exactly as a zero user weight does
       if (w * a > 0.0) {
-        sumLogLambda += std::log(lambda);
+        logLambda.add({lambda}, 1.0);
         sumLambda += lambda;
         numInformative += 1.0;
       }
     }
     if (estimateNu_)
-      nu_ = ResidualDfPrior::grid[nuPrior_.drawIndex(rng, numInformative,
-                                                     sumLogLambda, sumLambda)];
+      nu_ = ResidualDfPrior::grid
+        [nuPrior_
+           .drawIndex(rng, numInformative, logLambda.total()[0], sumLambda)];
     gaussian_->setWeights(composite_.data());
   }
 
@@ -8650,7 +8664,8 @@ private:
     const double* z = gaussian_->workingResponse();
     double sigmaSq = sigma * sigma;
     double shape = 0.5 * (nu_ + 1.0);
-    double sumCountLogLambda = 0.0, sumLambda = 0.0, sumCounts = 0.0;
+    LogProductSum<1> logLambda;
+    double sumLambda = 0.0, sumCounts = 0.0;
     for (std::size_t i = 0; i < numObservations_; ++i) {
       bool in = informative_[i] != 0;
       double m = in && userWeights_ != nullptr ? userWeights_[i] : 1.0;
@@ -8661,14 +8676,19 @@ private:
       if (in) clearRowMark(i);
       composite_[i] = in ? lambda : 0.0;
       if (in) {
-        sumCountLogLambda += m * std::log(lambda);
+        logLambda.add({lambda}, m);
         sumLambda += lambda;
         sumCounts += m;
       }
     }
     if (estimateNu_)
       nu_ = ResidualDfPrior::grid[nuPrior_.drawIndexForCounts(
-        rng, sumCounts, sumCountLogLambda, sumLambda, countConstants_.data())];
+        rng,
+        sumCounts,
+        logLambda.total()[0],
+        sumLambda,
+        countConstants_.data()
+      )];
     gaussian_->setWeights(composite_.data());
   }
 
@@ -8699,9 +8719,9 @@ private:
 ///   K_k = sum_c n_c [lgamma(c + r_k) - lgamma(r_k)] - Y log r_k,
 /// over the count histogram n_c, with Y = sum_i y_i. K_k derives ONLY from the
 /// counts, so it precomputes once per response (computeKernel); each sweep is
-/// one exp per row and one log1p per row and grid point. The grid is dense
-/// where overdispersion matters and sparse toward the Poisson-like cap at
-/// r = 50.
+/// one exp per row and, over the grid, a few products a row (LogProductSum).
+/// The grid is dense where overdispersion matters and sparse toward the
+/// Poisson-like cap at r = 50.
 struct NBShapePrior {
   static constexpr std::size_t gridSize = 13;
   static constexpr double grid[gridSize] = {1.0,  2.0,  3.0,  4.0,  5.0,
@@ -8713,7 +8733,6 @@ struct NBShapePrior {
     double priorTotal = 0.0;
     for (std::size_t k = 0; k < gridSize; ++k) {
       kernel_[k] = 0.0;
-      inverseGrid_[k] = 1.0 / grid[k];
       logPrior_[k] = grid[k] * std::exp(-0.1 * grid[k]);  // gamma(2, 0.1) kernel
       priorTotal += logPrior_[k];
     }
@@ -8771,28 +8790,33 @@ struct NBShapePrior {
   /// Draw a grid index from the discrete full conditional given the log means
   /// eta_i = fits_i + shift + offset_i (offset may be null) over the rows
   /// active marks (null: all), a row's term times its count where \p counts
-  /// is not null. Rows outer, grid inner, in a fixed order, so the draw is
-  /// deterministic given its inputs.
+  /// is not null. The rows' sum is taken in two, sum_i w_i y_i log(1 + mu_i /
+  /// r) and r sum_i w_i log(1 + mu_i / r), so that both multiply by whole
+  /// numbers.
   std::size_t drawIndex(ext_rng* rng, const double* y, const double* fits,
                         const double* offset, double shift,
                         std::size_t numObservations,
                         const double* active = nullptr,
                         const double* counts = nullptr) {
+    typename GridSum::Lanes inverseGrid{}, factors;
     for (std::size_t k = 0; k < gridSize; ++k)
-      weight_[k] = kernel_[k] + logPrior_[k];
+      inverseGrid[k] = 1.0 / grid[k];
+    GridSum overCounts, overRows;
     for (std::size_t i = 0; i < numObservations; ++i) {
       if (active != nullptr && active[i] == 0.0) continue;
-      double mean =
+      const double mean =
         std::exp(fits[i] + shift + (offset != nullptr ? offset[i] : 0.0));
-      if (counts == nullptr) {
-        for (std::size_t k = 0; k < gridSize; ++k)
-          weight_[k] -= (y[i] + grid[k]) * std::log1p(mean * inverseGrid_[k]);
-        continue;
-      }
-      for (std::size_t k = 0; k < gridSize; ++k)
-        weight_[k] -=
-          counts[i] * ((y[i] + grid[k]) * std::log1p(mean * inverseGrid_[k]));
+      for (std::size_t k = 0; k < factors.size(); ++k)
+        factors[k] = 1.0 + mean * inverseGrid[k];
+      const double weight = counts != nullptr ? counts[i] : 1.0;
+      overCounts.add(factors, weight * y[i]);
+      overRows.add(factors, weight);
     }
+    const typename GridSum::Lanes countSum = overCounts.total(),
+                                  rowSum = overRows.total();
+    for (std::size_t k = 0; k < gridSize; ++k)
+      weight_[k] =
+        kernel_[k] + logPrior_[k] - (countSum[k] + grid[k] * rowSum[k]);
     return drawFromLogWeights(rng, weight_.data(), gridSize);
   }
 
@@ -8804,10 +8828,10 @@ struct NBShapePrior {
 
 private:
   friend struct TestPeer;
+  using GridSum = LogProductSum<gridSize>;
 
   std::array<double, gridSize> kernel_;
   std::vector<double> histogram_;  // computeKernel's tally of the counts
-  std::array<double, gridSize> inverseGrid_;
   std::array<double, gridSize> logPrior_;
   std::array<double, gridSize> weight_;
 };

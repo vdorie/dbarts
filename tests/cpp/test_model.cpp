@@ -11394,6 +11394,404 @@ static void testNBShapeGridConditional(ext_rng*) {
   printf("ok: nb shape grid full conditional\n");
 }
 
+/// LogProductSum against sum_i m_i log1p(t_i) in twice double precision, at
+/// 10^6 rows: within the error its comment allows it, u (2 M + 3 S + S F) for M
+/// the counts' total, S the lane's sum and F the products taken out, at most
+/// one for 346 of S and the 60 left at the end; and within that of the rows'
+/// own logs plus their own bound, u (3 S + S n).
+static void testLogProductSumError() {
+  std::uint64_t savedRngState = rngState;
+  using Sum = LogProductSum<13>;
+  const std::size_t n = 1000000, numDistinct = 1000;
+  // the lanes fall by a constant ratio, as a grid's do
+  std::vector<double> argument(numDistinct), totalCount(numDistinct, 0.0);
+  for (double& t : argument)
+    t = std::exp(8.0 * runif01() - 5.0);
+  Sum sum;
+  double rowLogs[2] = {0.0, 0.0}, countTotal = 0.0;
+  for (std::size_t i = 0; i < n; ++i) {
+    const std::size_t which = i % numDistinct;
+    const double count = std::floor(40.0 * runif01() * runif01());
+    Sum::Lanes factors;
+    for (std::size_t k = 0; k < factors.size(); ++k)
+      factors[k] = 1.0 + argument[which] / static_cast<double>(k + 1);
+    sum.add(factors, count);
+    rowLogs[0] += count * std::log1p(argument[which]);
+    rowLogs[1] += count * std::log1p(argument[which] / 13.0);
+    totalCount[which] += count;
+    countTotal += count;
+  }
+  const Sum::Lanes total = sum.total();
+  bool withinBound = true, nearRowLogs = true;
+  double worst = 0.0, worstRows = 0.0;
+  for (int end = 0; end < 2; ++end) {
+    ddouble::DD exact{0.0, 0.0};
+    for (std::size_t j = 0; j < numDistinct; ++j) {
+      const double t = end == 0 ? argument[j] : argument[j] / 13.0;
+      exact = ddouble::add(
+        exact,
+        ddouble::mul(ddouble::log1p(ddouble::fromDouble(t)), totalCount[j])
+      );
+    }
+    const double size = ddouble::toDouble(exact);
+    auto error = [&](double value) {
+      return std::fabs(ddouble::toDouble(ddouble::sub(exact, value)));
+    };
+    const double u = 0x1p-53, takenOut = size / 346.0 + 60.0;
+    const double bound = u * (2.0 * countTotal + 3.0 * size + size * takenOut);
+    const double rowBound = u * size * (3.0 + static_cast<double>(n));
+    const double ours = error(total[end == 0 ? 0 : 12]);
+    withinBound = withinBound && ours <= bound;
+    nearRowLogs =
+      nearRowLogs &&
+      std::fabs(total[end == 0 ? 0 : 12] - rowLogs[end]) <= bound + rowBound;
+    worst = std::max(worst, ours / (u * size));
+    worstRows = std::max(worstRows, error(rowLogs[end]) / (u * size));
+  }
+  check(withinBound, "log product sum: within its bound at 10^6 rows");
+  check(
+    nearRowLogs,
+    "log product sum: within both bounds of the rows' own logs"
+  );
+  rngState = savedRngState;
+  printf(
+    "ok: log product sum at 10^6 rows (error %.0f u of the sum, the rows' "
+    "own logs' %.0f u)\n",
+    worst,
+    worstRows
+  );
+}
+
+/// LogProductSum at the ends of its range and at every kind of count: factors
+/// at 2^500 and 2^-500 and one double past each, runs of them that would leave
+/// the doubles unguarded, 0, infinity and NaN, alone and after ordinary rows;
+/// counts of 0, each side of a base-16 place and of 2^16, and fractions.
+static void testLogProductSumEdges() {
+  const double ln2 = std::numbers::ln2, inf = HUGE_VAL;
+  auto run = [](double factor, double count, int times) {
+    LogProductSum<1> sum;
+    sum.add({3.0}, 5.0);
+    for (int i = 0; i < times; ++i)
+      sum.add({factor}, count);
+    return sum.total()[0] - 5.0 * std::log(3.0);
+  };
+  auto near = [](double value, double expected) {
+    return std::fabs(value - expected) <= 1e-12 * std::fabs(expected);
+  };
+  bool runs = true;
+  for (double exponent : {499.0, 500.0, 501.0, 1000.0, 1023.0})
+    for (double sign : {-1.0, 1.0})
+      for (int times : {1, 2, 3, 1000})
+        runs = runs && near(
+                         run(std::exp2(sign * exponent), 1.0, times),
+                         sign * exponent * ln2 * times
+                       );
+  check(runs, "log product sum: factors to 2^500, past it and below 2^-500");
+  check(
+    near(run(std::nextafter(0x1p500, inf), 7.0, 9), 63.0 * 500.0 * ln2) &&
+      near(run(std::nextafter(0x1p-500, 0.0), 7.0, 9), -63.0 * 500.0 * ln2),
+    "log product sum: one double out of range"
+  );
+  check(
+    run(0.0, 1.0, 1) == -inf && run(inf, 3.0, 2) == inf &&
+      std::isnan(run(std::nan(""), 1.0, 1)),
+    "log product sum: 0, infinity and NaN are their own logs"
+  );
+  check(
+    run(inf, 0.0, 1) == 0.0 && run(0.0, 0.0, 1) == 0.0,
+    "log product sum: a count of 0 adds nothing, whatever the factor"
+  );
+  bool counts = true;
+  for (double count :
+       {1.0,
+        15.0,
+        16.0,
+        17.0,
+        255.0,
+        256.0,
+        4096.0,
+        65535.0,
+        65536.0,
+        1e9,
+        0x1p60,
+        0.5,
+        2.75,
+        1e-3})
+    for (double factor : {1.0 + 0x1p-30, 1.75, 0.3}) {
+      const double expected = 300.0 * count * std::log(factor);
+      counts = counts &&
+               std::fabs(run(factor, count, 300) - expected) <=
+                 1e-12 * std::fabs(expected) + 0x1p-52 * (300.0 * count + 60.0);
+    }
+  check(counts, "log product sum: whole, large and fractional counts");
+  check(
+    LogProductSum<13>().total()[12] == 0.0,
+    "log product sum: 0 over no rows"
+  );
+
+  // the lanes are products of their own, whatever the compiler makes of the
+  // loop over them: while none is taken out, each is one lane's sum to the bit
+  LogProductSum<13> lanes;
+  std::array<LogProductSum<1>, 13> alone;
+  for (int i = 0; i < 40; ++i) {
+    LogProductSum<13>::Lanes factors;
+    for (std::size_t k = 0; k < factors.size(); ++k)
+      factors[k] = 1.0 + (0.1 + 0.07 * i) / static_cast<double>(k + 1);
+    lanes.add(factors, i % 23);
+    for (std::size_t k = 0; k < 13; ++k)
+      alone[k].add({factors[k]}, i % 23);
+  }
+  bool same = true;
+  for (std::size_t k = 0; k < 13; ++k)
+    same = same && lanes.total()[k] == alone[k].total()[0];
+  check(same, "log product sum: 13 lanes are 13 sums of one, bit for bit");
+  printf("ok: log product sum, range and counts\n");
+}
+
+/// NBShapePrior's draw against the sum of the rows' own logs: over many fits,
+/// with counts small and to the thousands, a mask, weights, an offset, one row,
+/// tied rows, every row out and means past the doubles' middle, the same index
+/// from the same generator, and probabilities within rounding.
+static void testNBShapeDrawMatchesRowSums() {
+  std::uint64_t savedRngState = rngState;
+  constexpr std::size_t gridSize = NBShapePrior::gridSize;
+  ext_rng* rngs[2];
+  for (ext_rng*& r : rngs) {
+    r = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+    ext_rng_setSeed(r, 20261224u);
+  }
+  std::vector<int> drawn(gridSize, 0);
+  bool sameIndex = true, sameWeights = true;
+  for (int round = 0; round < 3000; ++round) {
+    const std::size_t n = round % 10 == 0 ? 1 : 5 + round % 60;
+    const bool tied = round % 7 == 0, everyRowOut = round % 50 == 1;
+    const double center = round % 40 == 3 ? 380.0 : 0.0;
+    std::vector<double> y(n), fits(n), offset(n), active(n), weights(n);
+    for (std::size_t i = 0; i < n; ++i) {
+      fits[i] = tied && i > 0 ? fits[0] : center + 5.0 * runif01() - 2.0;
+      const double spread = round % 5 == 0 ? 5000.0 : 8.0;
+      y[i] = tied && i > 0 ? y[0] : std::floor(spread * runif01() * runif01());
+      offset[i] = tied ? 0.0 : runif01() - 0.5;
+      active[i] = everyRowOut || runif01() < 0.2 ? 0.0 : 1.0;
+      weights[i] = std::floor(20.0 * runif01());
+    }
+    const double* offsetOrNull = round % 2 == 0 ? offset.data() : nullptr;
+    const double* activeOrNull =
+      everyRowOut || round % 3 == 0 ? active.data() : nullptr;
+    const double* weightsOrNull = round % 4 < 2 ? weights.data() : nullptr;
+    NBShapePrior prior;
+    prior.computeKernel(y.data(), n, activeOrNull, weightsOrNull);
+    double expected[gridSize];
+    for (std::size_t k = 0; k < gridSize; ++k) {
+      double sum = 0.0;
+      for (std::size_t i = 0; i < n; ++i) {
+        if (activeOrNull != nullptr && active[i] == 0.0)
+          continue;
+        const double mean =
+          std::exp(fits[i] + 0.3 + (offsetOrNull != nullptr ? offset[i] : 0.0));
+        sum += (weightsOrNull != nullptr ? weights[i] : 1.0) *
+               (y[i] + NBShapePrior::grid[k]) *
+               std::log1p(mean / NBShapePrior::grid[k]);
+      }
+      expected[k] =
+        TestPeer::kernelValue(prior, k) + prior.logPriorWeights()[k] - sum;
+    }
+    const std::size_t index = prior.drawIndex(
+      rngs[0],
+      y.data(),
+      fits.data(),
+      offsetOrNull,
+      0.3,
+      n,
+      activeOrNull,
+      weightsOrNull
+    );
+    ++drawn[index];
+    if (drawFromLogWeights(rngs[1], expected, gridSize) != index)
+      sameIndex = false;
+    for (std::size_t k = 0; k < gridSize; ++k)
+      if (!(std::fabs(TestPeer::drawnProbability(prior, k) - expected[k]) <
+            1e-8))
+        sameWeights = false;
+  }
+  check(sameIndex, "nb shape draw: the index the rows' own logs give");
+  check(
+    sameWeights,
+    "nb shape draw: the probabilities the rows' own logs give"
+  );
+  check(
+    std::count_if(
+      drawn.begin(),
+      drawn.end(),
+      [](int times) { return times > 5; }
+    ) >= 8,
+    "nb shape draw: the fixture reaches most of the grid"
+  );
+  for (ext_rng* r : rngs)
+    ext_rng_destroy(r);
+  rngState = savedRngState;
+  printf("ok: nb shape draw against the rows' own logs\n");
+}
+
+/// logLikelihoodAtScaledFits against computeLogLikelihood's rows, on binary
+/// and binomial responses under whole and fractional weights, with log-odds
+/// from 0 to 10^4; and at infinite log-odds, where it is 0 if no trial speaks
+/// against them and -infinity if one does.
+static void testLogisticScaledLikelihoodRange() {
+  std::uint64_t savedRngState = rngState;
+  const std::size_t n = 400;
+  std::vector<double> fits(n), y(n), successes(n), trials(n), whole(n),
+    fractional(n), rows(n), scaled(n);
+  for (std::size_t i = 0; i < n; ++i) {
+    fits[i] = (runif01() - 0.5) * std::pow(10.0, 5.0 * runif01() - 1.0);
+    y[i] = runif01() < 0.5 ? 1.0 : 0.0;
+    trials[i] = std::floor(30.0 * runif01());
+    successes[i] = std::floor((trials[i] + 1.0) * runif01());
+    whole[i] = 1.0 + std::floor(4.0 * runif01());
+    fractional[i] = 0.1 + 3.0 * runif01();
+  }
+  fits[0] = 0.0;
+  bool agree = true;
+  for (const double* weights :
+       {static_cast<const double*>(nullptr),
+        static_cast<const double*>(whole.data()),
+        static_cast<const double*>(fractional.data())})
+    for (bool binomial : {false, true}) {
+      LogisticResponse response(
+        binomial ? successes.data() : y.data(),
+        nullptr,
+        weights,
+        n,
+        binomial ? trials.data() : nullptr
+      );
+      for (double factor : {1e-3, 1.0, 1.3}) {
+        for (std::size_t i = 0; i < n; ++i)
+          scaled[i] = factor * fits[i];
+        response.computeLogLikelihood(scaled.data(), 1.0, n, rows.data());
+        double sum = 0.0;
+        for (double row : rows)
+          sum += row;
+        const double got =
+          response.logLikelihoodAtScaledFits(fits.data(), nullptr, factor);
+        agree = agree && std::fabs(got / sum - 1.0) < 1e-12;
+      }
+    }
+  check(
+    agree,
+    "logistic scaled likelihood: the rows' sum from log-odds 0 to "
+    "10^4, at fractional weights too"
+  );
+  const double sides[2] = {1.0, 0.0}, five[2] = {5.0, 5.0}, all[2] = {5.0, 0.0};
+  const double toward[2] = {HUGE_VAL, -HUGE_VAL},
+               away[2] = {HUGE_VAL, HUGE_VAL};
+  LogisticResponse binary(sides, nullptr, nullptr, 2);
+  LogisticResponse counts(all, nullptr, nullptr, 2, five);
+  check(
+    binary.logLikelihoodAtScaledFits(toward, nullptr, 1.0) == 0.0 &&
+      counts.logLikelihoodAtScaledFits(toward, nullptr, 1.0) == 0.0 &&
+      binary.logLikelihoodAtScaledFits(away, nullptr, 1.0) == -HUGE_VAL &&
+      counts.logLikelihoodAtScaledFits(away, nullptr, 1.0) == -HUGE_VAL,
+    "logistic scaled likelihood: infinite log-odds"
+  );
+  rngState = savedRngState;
+  printf("ok: logistic scaled likelihood over its range\n");
+}
+
+/// Student-t's draw of nu reads the sum of the rows' log lambda, times their
+/// counts under frequency weights, over the rows in: the index a replay on the
+/// rows' own logs draws from the same generator.
+static void testTResidualDfReadsLogLambda() {
+  std::uint64_t savedRngState = rngState;
+  const std::size_t n = 60;
+  std::vector<double> y(n), fits(n, 0.0), weights(n), active(n, 1.0);
+  bool same = true;
+  std::vector<int> drawn(ResidualDfPrior::gridSize, 0);
+  ext_rng* source = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(source, 77u);
+  for (int round = 0; round < 400; ++round) {
+    const bool frequency = round % 2 == 1;
+    for (std::size_t i = 0; i < n; ++i) {
+      // spreads from light tails to heavy, so that the draws cover the grid
+      y[i] = 0.2 * ext_rng_simulateStandardNormal(source) /
+             (runif01() < 0.1 * (round % 5) ? 0.05 : 1.0);
+      weights[i] = std::floor(4.0 * runif01());
+      active[i] = runif01() < 0.1 ? 0.0 : 1.0;
+    }
+    TResponse response(
+      y.data(),
+      nullptr,
+      weights.data(),
+      n,
+      1.0,
+      3.0,
+      0.378,
+      -1.0,
+      frequency ? WeightsReading::frequency : WeightsReading::precision
+    );
+    response.setActiveRows(active.data());
+    ext_rng* rngs[2];
+    for (ext_rng*& r : rngs) {
+      r = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+      ext_rng_setSeed(r, 500u + static_cast<unsigned>(round));
+    }
+    const double nuBefore = response.residualDf();
+    const double* z = response.workingResponse();
+    std::vector<double> working(z, z + n);
+    response.refreshLatents(rngs[0], fits.data(), 0.3);
+    double sumLog = 0.0, sum = 0.0, number = 0.0;
+    std::array<double, ResidualDfPrior::gridSize> constants;
+    std::vector<unsigned char> in(n);
+    for (std::size_t i = 0; i < n; ++i) {
+      const double weight = weights[i] * active[i];
+      const double count = frequency && weight > 0.0 ? weights[i] : 1.0;
+      const double rate = nuBefore + (frequency ? 1.0 : weights[i]) *
+                                       working[i] * working[i] / (0.3 * 0.3);
+      const double lambda = ext_rng_simulateGamma(
+        rngs[1],
+        count * (0.5 * (nuBefore + 1.0)),
+        2.0 / rate
+      );
+      in[i] = weight > 0.0 ? 1 : 0;
+      if (weight == 0.0)
+        continue;
+      sumLog += count * std::log(lambda);
+      sum += lambda;
+      number += count;
+    }
+    ResidualDfPrior prior;
+    std::size_t index;
+    if (frequency) {
+      ResidualDfPrior::countConstants(
+        weights.data(),
+        in.data(),
+        n,
+        constants.data()
+      );
+      index =
+        prior
+          .drawIndexForCounts(rngs[1], number, sumLog, sum, constants.data());
+    } else {
+      index = prior.drawIndex(rngs[1], number, sumLog, sum);
+    }
+    ++drawn[index];
+    same = same && ResidualDfPrior::grid[index] == response.residualDf();
+    for (ext_rng* r : rngs)
+      ext_rng_destroy(r);
+  }
+  ext_rng_destroy(source);
+  check(same, "t nu draw: the index the rows' own logs give");
+  check(
+    std::count_if(
+      drawn.begin(),
+      drawn.end(),
+      [](int times) { return times > 5; }
+    ) >= 5,
+    "t nu draw: the fixture reaches several values"
+  );
+  rngState = savedRngState;
+  printf("ok: t nu draw against the rows' own logs\n");
+}
+
 // The r-FIRST sweep order, reconstructed bit for bit: refreshLatents must (1)
 // draw r from the grid conditional given the CURRENT log means, then (2) draw
 // omega at r_new against psi = fit + a_i, a_i = offset_i + c - log r_new, then
@@ -13683,6 +14081,11 @@ void runModelTests(ext_rng* rng) {
   testActiveRowsNBKernels(rng);
   testActiveRowsAFTCensored(rng);
   testNBPolyaGammaShapeMoments(rng);
+  testLogProductSumError();
+  testLogProductSumEdges();
+  testNBShapeDrawMatchesRowSums();
+  testLogisticScaledLikelihoodRange();
+  testTResidualDfReadsLogLambda();
   testNBShapeGridConditional(rng);
   testNBSweepOrderAndRestore(rng);
   testNBLogMeanAnchor();

@@ -197,9 +197,10 @@ conditional is
 
 with n_c the count histogram, so K_k precomputes once per response
 ([`NBShapePrior::computeKernel`](../../src/bartcore/model.hpp)). The rest
-does not separate - p_i moves with r_k - so a sweep costs one exp per row and
-one log1p per row and grid point, 13 n in all
-([`NBShapePrior::drawIndex`](../../src/bartcore/model.hpp)), beside the PG
+does not separate - p_i moves with r_k - so a sweep costs one exp per row and,
+per row and grid point, a few products: the sums of logarithms are taken as
+logarithms of products ([`LogProductSum`](../../src/bartcore/logsum.hpp),
+[`NBShapePrior::drawIndex`](../../src/bartcore/model.hpp)), beside the PG
 draw's sum_i (y_i + r) unit draws. (Under logit-p the conditional was
 L_k + r_k S + log prior_k with one O(n) statistic S = sum_i log(1 - p_i), cheaper,
 and useless for the reason section 1 gives.) No tuning. All PG shapes stay integer, the shipped
