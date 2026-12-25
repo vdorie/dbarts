@@ -129,6 +129,8 @@ int main(int argc, char** argv) {
   if (suiteSelected(filter, "pgunit")) runPgunitTests();
   // its own rngs; draws nothing from rngState
   if (suiteSelected(filter, "exponential")) runExponentialTests();
+  // its own rngs; draws nothing from rngState
+  if (suiteSelected(filter, "normal")) runNormalTests();
   if (slowSuiteSelected(filter, "slow-pgsmall")) runPgfreedSmallShapeTests();
   if (slowSuiteSelected(filter, "slow-pgcapped")) runPgfreedCappedTests();
   if (slowSuiteSelected(filter, "slow-pgband")) runPgfreedBandTests();

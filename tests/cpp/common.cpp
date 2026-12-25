@@ -350,6 +350,11 @@ CreationFixture::CreationFixture() {
   }
 }
 
+double relativeUpperTail(double x, double from) {
+  return std::exp(ext_pnorm(x, 0.0, 1.0, 0, 1) -
+                  ext_pnorm(from, 0.0, 1.0, 0, 1));
+}
+
 double equalCellsPValue(const std::vector<double>& counts) {
   const double numCells = static_cast<double>(counts.size());
   double numDraws = 0.0;

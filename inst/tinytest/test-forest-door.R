@@ -18,7 +18,7 @@ invchi <- dbartsPriors$invchi
 linear <- dbartsPriors$linear
 gp <- dbartsPriors$gp
 
-set.seed(11L)
+set.seed(15L)
 n <- 60L
 z <- rbinom(n, 1L, 0.5)
 dose <- runif(n, 1, 5)

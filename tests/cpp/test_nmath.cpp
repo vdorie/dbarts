@@ -142,9 +142,8 @@ std::vector<Point> buildGrid() {
     addTails(grid, PNORM, -x, 0.0, 1.0, false);
   }
 
-  // qnorm: uniform p, p down to 1e-300, 1 - p down to 1e-15, and the
-  // inversion generator's u1 / BIG-like values; every flag pair, the log
-  // ones on log(p)
+  // qnorm: uniform p, p down to 1e-300 and 1 - p down to 1e-15; every flag
+  // pair, the log ones on log(p)
   std::vector<double> probabilities;
   for (int i = 0; i < 1500; ++i) probabilities.push_back(g.unif());
   for (int i = 0; i < 300; ++i)

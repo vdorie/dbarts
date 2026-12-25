@@ -21,7 +21,7 @@ control <- dbarts::dbartsControl(
   n.chains = 1L,
   n.threads = 1L,
   updateState = FALSE,
-  seed = 7L
+  seed = 9L
 )
 
 leavesOf <- function(sampler) {

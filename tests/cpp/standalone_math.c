@@ -1,7 +1,7 @@
 /* The standalone-math target's driver: the support libraries (external, misc)
  * and the copy of R's math compiled with DBARTS_HOST_STANDALONE, linked with no
  * libR. It calls each of the six math names through the support library's own
- * header, draws from the generators that reach them (the inversion normal, the
+ * header, draws from the generators that reach them (the normal, the
  * truncated normals), prints through the standalone output functions, checks
  * values that hold exactly in any correct build, and checks that each name
  * hands every argument and flag to its own routine. Exit code 0 on
@@ -68,8 +68,8 @@ int main(void) {
         "ext_densityOfNormal");
   check(ext_cumulativeProbabilityOfNormal(0.7, 0.2, 1.3) ==
           dbarts_pnorm5(0.7, 0.2, 1.3, 1, 0), "ext_cumulativeProbabilityOfNormal");
-  check(ext_quantileOfNormal(0.3, 0.2, 1.3) == dbarts_nmath_qnorm5(0.3, 0.2, 1.3, 1, 0),
-        "ext_quantileOfNormal");
+  check(ext_qnorm(0.3, 0.2, 1.3, 1, 0) == dbarts_nmath_qnorm5(0.3, 0.2, 1.3, 1, 0),
+        "ext_qnorm");
   check(ext_quantileOfStudentT(0.3, 3.5) == dbarts_nmath_qt(0.3, 3.5, 1, 0),
         "ext_quantileOfStudentT");
   /* lchoose, the binomial row's constant: exact where the routine's small
@@ -97,7 +97,7 @@ int main(void) {
     if (!(tail > 4.0)) inBounds = 0;
   }
   double mean = sum / numDraws, variance = sumSq / numDraws - mean * mean;
-  check(fabs(mean) < 0.05 && fabs(variance - 1.0) < 0.05, "the inversion normal's moments");
+  check(fabs(mean) < 0.05 && fabs(variance - 1.0) < 0.05, "the standard normal's moments");
   check(inBounds, "every truncated draw inside its bounds");
   ext_rng_destroy(rng);
 

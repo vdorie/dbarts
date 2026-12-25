@@ -55,7 +55,7 @@
 #  include <rc/util.h>
 #endif
 
-#define STANDARD_NORMAL_DEFAULT EXT_RNG_STANDARD_NORMAL_INVERSION
+#define STANDARD_NORMAL_DEFAULT EXT_RNG_STANDARD_NORMAL_ZIGGURAT
 
 #if (defined(__clang__) && (__clang_major__ > 3 || (__clang_major__ == 3 && __clang_minor__ >= 7))) || \
     (defined(__GNUC__) && (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 6)))
@@ -376,7 +376,7 @@ ext_rng_algorithm_t ext_rng_getDefaultAlgorithmType(void)
 ext_rng_standardNormal_t ext_rng_getDefaultStandardNormalType(void)
 {
   uint_least32_t seed0;
-  if (!getSeed0FromRandomSeed(&seed0)) return EXT_RNG_STANDARD_NORMAL_INVERSION;
+  if (!getSeed0FromRandomSeed(&seed0)) return EXT_RNG_STANDARD_NORMAL_ZIGGURAT;
 
   return stdNormalTypeFromSeed0(seed0);
 }
@@ -646,8 +646,6 @@ static inline double truncateToUnitInterval(double x) {
   return x;
 }
 
-static double mersenneTwister_getNext(MersenneTwisterState* mt);
-
 double ext_rng_simulateContinuousUniform(ext_rng* generator)
 {
   double result; // the switch below is exhaustive; the -Wuninitialized pragma above silences a false positive on this path
@@ -655,7 +653,9 @@ double ext_rng_simulateContinuousUniform(ext_rng* generator)
   switch (generator->algorithm) {
     case EXT_RNG_ALGORITHM_MERSENNE_TWISTER:
     {
-      result = mersenneTwister_getNext((MersenneTwisterState*) generator->state);
+      // reals: [0,1)-interval
+      result = (double) ext_rng_nextTwisterWord((MersenneTwisterState*) generator->state) *
+               2.3283064365386963e-10;
     }
     break;
     case EXT_RNG_ALGORITHM_USER_UNIFORM:
@@ -713,15 +713,6 @@ double ext_rng_simulateContinuousUniform(ext_rng* generator)
 #define UPPER_MASK 0x80000000 /* most significant w-r bits */
 #define LOWER_MASK 0x7fffffff /* least significant r bits */
 
-/* Tempering parameters */
-#define TEMPERING_MASK_B 0x9d2c5680
-#define TEMPERING_MASK_C 0xefc60000
-#define TEMPERING_SHIFT_U(y)  (y >> 11)
-#define TEMPERING_SHIFT_S(y)  (y << 7)
-#define TEMPERING_SHIFT_T(y)  (y << 15)
-#define TEMPERING_SHIFT_L(y)  (y >> 18)
-
-
 /* Initializing the array with a seed */
 static void
 mersenneTwister_generateStateFromSeed(MersenneTwisterState* mt, uint_least32_t seed)
@@ -747,50 +738,34 @@ mersenneTwister_generateStateFromSeed(MersenneTwisterState* mt, uint_least32_t s
 static const uint_least32_t mag01[2] = { 0x0, MATRIX_A };
 // mag01[x] = x * MATRIX_A  for x = 0,1
   
-static double mersenneTwister_getNext(MersenneTwisterState* mt)
+// The words are tempered as they are read, by ext_rng_nextTwisterWord.
+void ext_rng_refillMersenneTwister(MersenneTwisterState* mt)
 {
   uint_least32_t y;
-  
+  size_t kk;
+
   uint_least32_t* state = mt->state;
 
-  if (mt->info >= N) { /* generate N words at one time */
-	  size_t kk;
-    
-    if (mt->info == N + 1)  /* if sgenrand() has not been called, */
-	    mersenneTwister_generateStateFromSeed(mt, 4357); /* a default initial seed is used */
-    
-    for (kk = 0; kk < N - M; kk++) {
-	    y = (state[kk] & UPPER_MASK) | (state[kk + 1] & LOWER_MASK);
-	    state[kk] = state[kk + M] ^ (y >> 1) ^ mag01[y & 0x1];
-	  }
-    for (; kk < N - 1; kk++) {
-	    y = (state[kk] & UPPER_MASK) | (state[kk + 1] & LOWER_MASK);
-	    state[kk] = state[(int_least32_t) kk + MmN] ^ (y >> 1) ^ mag01[y & 0x1];
-    }
-    y = (state[N - 1] & UPPER_MASK) | (state[0] & LOWER_MASK);
-    state[N - 1] = state[M - 1] ^ (y >> 1) ^ mag01[y & 0x1];
+  if (mt->info == N + 1)  /* if sgenrand() has not been called, */
+    mersenneTwister_generateStateFromSeed(mt, 4357); /* a default initial seed is used */
 
-    mt->info = 0;
+  for (kk = 0; kk < N - M; kk++) {
+    y = (state[kk] & UPPER_MASK) | (state[kk + 1] & LOWER_MASK);
+    state[kk] = state[kk + M] ^ (y >> 1) ^ mag01[y & 0x1];
   }
-  
-  y = state[mt->info++];
-  y ^= TEMPERING_SHIFT_U(y);
-  y ^= TEMPERING_SHIFT_S(y) & TEMPERING_MASK_B;
-  y ^= TEMPERING_SHIFT_T(y) & TEMPERING_MASK_C;
-  y ^= TEMPERING_SHIFT_L(y);
+  for (; kk < N - 1; kk++) {
+    y = (state[kk] & UPPER_MASK) | (state[kk + 1] & LOWER_MASK);
+    state[kk] = state[(int_least32_t) kk + MmN] ^ (y >> 1) ^ mag01[y & 0x1];
+  }
+  y = (state[N - 1] & UPPER_MASK) | (state[0] & LOWER_MASK);
+  state[N - 1] = state[M - 1] ^ (y >> 1) ^ mag01[y & 0x1];
 
-  return ((double) y * 2.3283064365386963e-10); /* reals: [0,1)-interval */
+  mt->info = 0;
 }
 
 #undef N
 #undef M
+#undef MmN
 #undef MATRIX_A
 #undef UPPER_MASK
 #undef LOWER_MASK
-
-#undef TEMPERING_MASK_B
-#undef TEMPERING_MASK_C
-#undef TEMPERING_SHIFT_U
-#undef TEMPERING_SHIFT_S
-#undef TEMPERING_SHIFT_T
-#undef TEMPERING_SHIFT_L

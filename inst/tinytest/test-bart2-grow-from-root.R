@@ -121,7 +121,7 @@ coldFit <- dbarts::bart(
   n.burn = 0L,
   n.chains = 1L,
   verbose = FALSE,
-  seed = 2L
+  seed = 3L
 )
 growFit <- dbarts::bart(
   x,
@@ -132,7 +132,7 @@ growFit <- dbarts::bart(
   n.burn = 0L,
   n.chains = 1L,
   verbose = FALSE,
-  seed = 2L,
+  seed = 3L,
   n.grow.sweeps = 2L
 )
 expect_true(

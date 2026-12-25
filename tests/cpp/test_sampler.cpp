@@ -5830,7 +5830,7 @@ static void testBCFGrowForestFromRoot() {
   for (size_t i = 0; i < n; ++i)
     combinedMean += a * muFits[i] + (z[i] != 0.0 ? b1 : b0) * tauFits[i];
   combinedMean /= static_cast<double>(n);
-  checkNear(combinedMean, -0.0249917413184204, 1e-6,
+  checkNear(combinedMean, -0.0263411295341884, 1e-6,
             "BCF grow-from-root combined fit characteristic value");
 
   ext_rng_destroy(localRng);

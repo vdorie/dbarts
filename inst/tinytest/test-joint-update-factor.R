@@ -220,7 +220,7 @@ for (name in c("f", "o")) {
 # ---- identity with the column form, on a fixture where rows are declined --------------------
 dSmall <- makeData(40L, 5L)
 declined <- 0L
-for (seed in 1:6) {
+for (seed in 1:10) {
   a <- makeSampler(dSmall, seed, trees = 20L, burn = 50L)
   b <- makeSampler(dSmall, seed, trees = 20L, burn = 50L)
   given <- factor(

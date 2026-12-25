@@ -24,7 +24,7 @@ typedef enum {
 
 typedef enum {
   EXT_RNG_STANDARD_NORMAL_USER_NORM = 0,
-  EXT_RNG_STANDARD_NORMAL_INVERSION,
+  EXT_RNG_STANDARD_NORMAL_ZIGGURAT,
   EXT_RNG_STANDARD_NORMAL_INVALID // must be last
 } ext_rng_standardNormal_t;
 
@@ -90,7 +90,8 @@ bool ext_rng_usesNativeRNG(const ext_rng* generator);
 double ext_rng_simulateContinuousUniform(ext_rng* generator); // randomBase.c
 double ext_rng_simulateStandardNormal(ext_rng* generator);    // randomNorm.c
 
-// standard normal truncated below at lowerBound, using Robert (1995)
+// standard normal truncated below at lowerBound: by strips that cover the
+// density, Chopin (2011), and past them by Robert (1995); nan at a bound of nan
 double ext_rng_simulateLowerTruncatedStandardNormal(
   ext_rng* generator,
   double lowerBound

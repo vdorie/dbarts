@@ -37,6 +37,7 @@
 #  define SUPPRESS_DIAGNOSTIC 1
 #endif
 
+#include "normalStrips.h"   // the strips a truncated normal is drawn from
 #include "polyaGammaTail.h" // the Polya-Gamma draw's tail probability
 #include "rng_internal.h" // struct ext_rng layout
 
@@ -367,35 +368,87 @@ void ext_rng_drawPermutation(ext_rng* generator, size_t* x, size_t length) {
 }
 
 #define MAX_ITER 1000
-// X ~ N(0, 1) | X >= lb. Nan when MAX_ITER proposals are all rejected: naive
-// rejection below zero (acceptance above 1/2), Robert (1995) above it
-// (acceptance above 3/4), so a stall is a numerical failure, not a draw.
+// Each draw below makes at most MAX_ITER + 1 proposals and is nan when none is
+// accepted. Every acceptance probability is above 1/4, so that is the sign of a
+// uniform generator that has failed, not of a draw.
+
+/// X ~ N(0, 1) | X >= \p lowerBound, at least 0, by Robert (1995): an
+/// exponential past the bound, accepted with probability above 3/4. Nan at a
+/// bound of nan.
+static double simulateNormalByExponential(ext_rng* generator,
+                                          double lowerBound) {
+  double a = 0.5 * (lowerBound + sqrt(lowerBound * lowerBound + 4.0));
+  double x, u, r;
+  int iter = 0;
+
+  do {
+    x = ext_rng_simulateExponential(generator, 1.0 / a) + lowerBound;
+    u = ext_rng_simulateContinuousUniform(generator);
+    double diff = x - a;
+    r = exp(-0.5 * diff * diff);
+  } while (u > r && iter++ < MAX_ITER);
+  return u > r ? nan("") : x;
+}
+
+/// X ~ N(0, 1) | X >= \p lowerBound, in [normalStripsStart, normalStripsEnd),
+/// by Chopin (2011), "Fast simulation of truncated Gaussian distributions",
+/// Statistics and Computing 21(2): rejection from a uniform point of the strips
+/// from the bound's own up, or of the tail past them, which has a strip's area.
+static double simulateNormalByStrips(ext_rng* generator, double lowerBound) {
+  const size_t cell =
+    (size_t) ((lowerBound - normalStripsStart) * normalStripCellsPerUnit);
+  // the bound is in this strip or the next
+  const uint32_t first = normalStripOfCell[cell];
+  const uint32_t numChoices = numNormalStrips + 1 - first;
+
+  for (int iter = 0; iter <= MAX_ITER; ++iter) {
+    // 64 random bits as a fraction of 1, times numChoices: the whole part is
+    // the strip and the rest, 55 bits of it random, the point's height over the
+    // strip's
+    const uint64_t bits = ext_rng_nextTwoWords(generator);
+    const uint64_t lower = (bits & 0xffffffff) * numChoices;
+    const uint64_t product = (bits >> 32) * numChoices + (lower >> 32);
+    const uint32_t i = first + (uint32_t) (product >> 32);
+    if (i == numNormalStrips)
+      return simulateNormalByExponential(generator, normalStripsEnd);
+
+    const NormalStrip* strip = normalStrips + i;
+    const uint64_t rest = product << 32 | (lower & 0xffffffff);
+    const double height = (double) (int64_t) (rest >> 11) * 0x1p-53;
+    // a point under the density all along its strip needs no second uniform:
+    // given that, its height over the ratio is uniform on (0, 1)
+    const bool isUnder = height < strip->ratio;
+    if (isUnder && i > first + 1)
+      return strip->left + height * strip->spread;
+
+    const double x = strip->left + ext_rng_nextFineUniform(generator) *
+                                     (strip->spread * strip->ratio);
+    if (x < lowerBound)
+      continue;
+    // the strip is as high as the density at its edge nearer 0
+    const double nearer = i < numNormalStrips / 2 ? strip[1].left : strip->left;
+    if (isUnder || height < exp(-0.5 * (x - nearer) * (x + nearer)))
+      return x;
+  }
+  return nan("");
+}
+
 double ext_rng_simulateLowerTruncatedStandardNormal(
   ext_rng* generator,
   double lowerBound
 ) {
-  double x;
-  int iter = 0;
-  if (lowerBound < 0.0) {
-    x = ext_rng_simulateStandardNormal(generator);
-    while (x < lowerBound && iter++ < MAX_ITER)
-      x = ext_rng_simulateStandardNormal(generator);
-    if (x < lowerBound)
-      return nan("");
-  } else {
-    double a = 0.5 * (lowerBound + sqrt(lowerBound * lowerBound + 4.0));
-    double u, r;
-
+  if (lowerBound < normalStripsStart) {
+    // 49 normals in 50 are past the bound
+    double x;
+    int iter = 0;
     do {
-      x = ext_rng_simulateExponential(generator, 1.0 / a) + lowerBound;
-      u = ext_rng_simulateContinuousUniform(generator);
-      double diff = x - a;
-      r = exp(-0.5 * diff * diff);
-    } while (u > r && iter++ < MAX_ITER);
-    if (u > r)
-      return nan("");
+      x = ext_rng_simulateStandardNormal(generator);
+    } while (x < lowerBound && iter++ < MAX_ITER);
+    return x < lowerBound ? nan("") : x;
   }
-  return x;
+  return lowerBound < normalStripsEnd
+    ? simulateNormalByStrips(generator, lowerBound)
+    : simulateNormalByExponential(generator, lowerBound);
 }
 
 // X ~ mu + N(0, 1) | X >= lb - mean
@@ -593,7 +646,7 @@ static double simulateTruncatedInverseGaussian(ext_rng* generator, double z) {
       !isAtMostExpOfMinus(ext_rng_simulateContinuousUniform(generator), v));
   } else {
     // standard Michael-Schucany-Haas draws until one lands in (0, t]; a normal
-    // of +Inf, from two uniforms next to 1, gives NaN and is drawn again
+    // of +Inf, which a user's generator may give, makes NaN and is drawn again
     double mean = 1.0 / z;
     do {
       double y = ext_rng_simulateStandardNormal(generator);

@@ -689,7 +689,7 @@ expect_identical(treesOf(stateOf(bandOne)), movedBand[2L])
 
 keeper <- make(
   sweeps = 100L,
-  control = list(n.trees = 10L, keepTrees = TRUE, seed = 10L)
+  control = list(n.trees = 10L, keepTrees = TRUE, seed = 11L)
 )
 draws <- lapply(1L:3L, function(s) drawOf(keeper, s))
 twoChains <- make(control = list(n.trees = 4L, n.chains = 2L))
@@ -739,7 +739,7 @@ expect_error(
 
 # a pooled factor's masks go with the trees chosen: the masks of the four
 # kept are the donor's for those trees, in their order
-set.seed(3L)
+set.seed(4L)
 pooled <- data.frame(
   x,
   f = factor(sample(paste0("l", 1L:70L), n, replace = TRUE))

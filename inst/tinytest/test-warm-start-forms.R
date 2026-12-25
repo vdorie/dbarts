@@ -643,11 +643,11 @@ onRows <- expectChanged(increasing, freeDonor, "monotone, the fixture")
 given30 <- treesOf(freeDonor)
 got30 <- treesOf(onRows$sampler)
 asStored <- mapply(function(a, b) identical(a[1:2], b[1:2]), given30, got30)
-expect_identical(sum(!asStored), 14L)
+expect_identical(sum(!asStored), 9L)
 expect_true(all(
   vapply(got30[!asStored], nrow, 0L) < vapply(given30[!asStored], nrow, 0L)
 ))
-expect_identical(sum(vapply(got30, nrow, 0L)), 94L)
+expect_identical(sum(vapply(got30, nrow, 0L)), 96L)
 expect_false(any(vapply(got30, allZero, NA)))
 expect_true(
   max(abs(vapply(got30, rowMean, 0) - vapply(given30, rowMean, 0))) < 1e-12
@@ -655,7 +655,7 @@ expect_true(
 expect_true(fitFalls(onRows$sampler) <= 1e-8)
 expect_identical(
   onRows$line,
-  "warm start: 30 of 30 donor trees taken; 14 pruned"
+  "warm start: 30 of 30 donor trees taken; 9 pruned"
 )
 # A tree in order on the donor's points that the move onto this sampler's
 # puts out of order: x2 held at one point here, the right side's lower x2

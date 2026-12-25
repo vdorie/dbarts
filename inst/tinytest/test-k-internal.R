@@ -292,7 +292,7 @@ expect_identical(
   unname(sigmaSource$getSigmas()),
   sigmaState[[1L]]$sigma * range
 )
-candidates <- sigmaState[[1L]]$sigma * (1 + seq_len(8191L) / 4096)
+candidates <- sigmaState[[1L]]$sigma * (1 + seq_len(1048575L) / 524288)
 missed <- candidates[
   (candidates * range) / range != candidates &
     (candidates / range) * range != candidates

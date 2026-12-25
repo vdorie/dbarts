@@ -603,6 +603,41 @@ double chiSquareUpperTail(double statistic, double df);
 /// cells of equal probability.
 double equalCellsPValue(const std::vector<double>& counts);
 
+/// Holds what \p draw gives to be uniform on (0, 1), as a draw sent through its
+/// own distribution function is, by a chi-square test over 100 cells of a
+/// million draws. Seen nine times in ten: a gap of 0.005 in the distribution
+/// function that is spread over the cells, or one cell's share wrong by a tenth
+/// of itself. \p suite and \p what name the draw where it is reported.
+template <typename Draw>
+void checkUniform(const char* suite, const char* what, Draw draw) {
+  const int numDraws = 1000000;
+  std::vector<double> counts(100, 0.0);
+  bool inside = true;
+  for (int i = 0; i < numDraws; ++i) {
+    const double p = draw();
+    // so written that NaN is outside
+    if (!(p >= 0.0 && p <= 1.0)) {
+      inside = false;
+      continue;
+    }
+    counts[std::min(static_cast<std::size_t>(100.0 * p), counts.size() - 1)] +=
+      1.0;
+  }
+  const double p = equalCellsPValue(counts);
+  printf("%s: %s, chi-square p %.3g\n", suite, what, p);
+  char message[128];
+  std::snprintf(message, sizeof message, "%s, %s: every draw is in its range",
+                suite, what);
+  check(inside, message);
+  std::snprintf(message, sizeof message, "%s, %s: the draws' distribution",
+                suite, what);
+  check(p >= 1e-4, message);
+}
+
+/// A standard normal's chance past \p x relative to that past \p from, at most
+/// x, from logs, which hold their digits where the chances do not.
+double relativeUpperTail(double x, double from);
+
 /// \brief One logistic row's log-likelihood at log-odds \p eta, written apart
 /// from the engine's.
 ///
@@ -705,6 +740,9 @@ void runPgunitTests();
 // The exponential and each draw that takes one, against exact distribution
 // functions; own rngs.
 void runExponentialTests();
+// The standard normal and the normal past a bound: their tables, every layer
+// and strip, and their distributions; own rngs.
+void runNormalTests();
 // The pgfreed suite's slow arms, run only when named: small shapes' cold
 // starts, the capped K and the band below the mean draw; own rngs.
 void runPgfreedSmallShapeTests();

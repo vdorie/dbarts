@@ -25,6 +25,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <iterator>
+#include <limits>
 #include <vector>
 
 #include <external/nmath.h>
@@ -60,6 +61,11 @@ struct UnitQuantiles {
 };
 
 #include "pgunit_refs.inc"
+
+/// The two uniforms of a normal of 0: the middle of a layer the ziggurat takes
+/// at once.
+constexpr double kZeroNormalFirst = 0x1p-33;
+constexpr double kZeroNormalSecond = 2.5 * 0x1p-32;
 
 /// The nth coefficient of the draw's alternating series.
 double referenceSeriesCoefficient(std::size_t n, double x) {
@@ -323,10 +329,11 @@ void testAcceptingUniform() {
   // up to it, from an exponential and a uniform that keeps any proposal of it
   for (double e : {1e-15, 0.05, 0.5, 4.0, 10.0})
     proposals.push_back({0.0, {0.9, uniformForExponential(e), 1e-300}});
-  // and from a normal near 0, at about 2 / |psi|; the last two make a
+  // and from a normal of 0, at about 2 / |psi|; the last two make a
   // subnormal first term and one that is 0
   for (double psi : {3.125, 20.0, 2000.0, 2900.0, 1e6})
-    proposals.push_back({psi, {0.9999, 0.5, 0.5, 0.5}});
+    proposals.push_back(
+      {psi, {0.9999, kZeroNormalFirst, kZeroNormalSecond, 0.5}});
 
   std::vector<double> accepting = {std::nextafter(0.99, 0.0), 0.99,
                                    std::nextafter(0.99, 1.0),
@@ -389,7 +396,7 @@ void testRefusedProposal() {
     const std::vector<double> nearHead =
       psi < 3.125
         ? std::vector<double>{head, uniformForExponential(1e-3), 1e-9}
-        : std::vector<double>{head, 0.5, 0.5, 1e-9};
+        : std::vector<double>{head, kZeroNormalFirst, kZeroNormalSecond, 1e-9};
     for (const std::vector<double>* first : {&nearTail, &nearHead})
       for (const std::vector<double>* second : {&nearTail, &nearHead}) {
         std::vector<double> alone(*second);
@@ -416,39 +423,48 @@ void testRefusedProposal() {
 /// Below |psi| 3.125 a head proposal reads an exponential and a test, and from
 /// it on a normal's two uniforms and a root's.
 void testProposalSwitch() {
-  const std::vector<double> script = {0.9999, 0.5, 0.5, 0.5, 0.5, 0.5};
   ScriptedUniforms uniforms;
   bool agree = true;
   for (double sign : {-1.0, 1.0}) {
     const double below = sign * std::nextafter(3.125, 0.0);
-    agree = agree && uniforms.draw(ext_rng_simulatePolyaGamma, below, script)
-                         .numRead == 4 &&
-            uniforms.draw(ext_rng_simulatePolyaGamma, sign * 3.125, script)
-                .numRead == 5;
+    agree = agree &&
+            uniforms.draw(ext_rng_simulatePolyaGamma, below,
+                          {0.9999, 0.5, 0.5, 0.5}).numRead == 4 &&
+            uniforms.draw(ext_rng_simulatePolyaGamma, sign * 3.125,
+                          {0.9999, kZeroNormalFirst, kZeroNormalSecond, 0.5,
+                           0.5}).numRead == 5;
   }
   check(agree, "the head's proposal changes at |psi| 3.125");
   printf("ok: the proposal on either side of |psi| 3.125\n");
 }
 
-/// Two uniforms next to 1 make a normal of +Inf, and from |psi| = 3.125 its
-/// proposal is NaN: the draw is that of the uniforms after it.
+/// A user's normal may be +Inf, and from |psi| = 3.125 its proposal is NaN: the
+/// draw is that of the normal after it.
 void testInfiniteNormal() {
-  const double nearOne = 1.0 - 0x1p-32;
-  // the branch, the normal's two, the reflection's, and the accepting uniform
-  const std::vector<double> plain = {0.9999, 0.5, 0.5, 0.5, 0.5};
-  const std::vector<double> infiniteFirst = {
-    0.9999, nearOne, nearOne, 0.5, 0.5, 0.5, 0.5, 0.5};
-  ScriptedUniforms uniforms;
+  struct Normals {
+    std::vector<double> values;
+    std::size_t numRead;
+  } normals;
+  ext_rng_userFunction uniform, normal;
+  uniform.f.stateless = [] { return 0.5; };
+  uniform.state = nullptr;
+  normal.f.stateful = [](void* state) {
+    Normals& self = *static_cast<Normals*>(state);
+    return self.values.at(self.numRead++);
+  };
+  normal.state = &normals;
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_USER_UNIFORM, &uniform);
+  ext_rng_setStandardNormalAlgorithm(rng, EXT_RNG_STANDARD_NORMAL_USER_NORM,
+                                     &normal);
   bool agree = true;
   for (double psi : {3.125, -7.695, 94.0, 1.28e110}) {
-    const ScriptedDraw expected =
-      uniforms.draw(ext_rng_simulatePolyaGamma, psi, plain);
-    const ScriptedDraw actual =
-      uniforms.draw(ext_rng_simulatePolyaGamma, psi, infiniteFirst);
-    agree = agree && expected.numRead == plain.size() &&
-            actual.numRead == infiniteFirst.size() &&
-            actual.value == expected.value;
+    normals = {{0.0}, 0};
+    const double expected = ext_rng_simulatePolyaGamma(rng, psi);
+    normals = {{std::numeric_limits<double>::infinity(), 0.0}, 0};
+    const double actual = ext_rng_simulatePolyaGamma(rng, psi);
+    agree = agree && actual == expected && normals.numRead == 2;
   }
+  ext_rng_destroy(rng);
   check(agree, "a proposal from an infinite normal is drawn again");
   printf("ok: a proposal that is not a number\n");
 }

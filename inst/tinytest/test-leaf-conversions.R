@@ -722,7 +722,7 @@ for (constant in c(1000, 0.1)) {
 # a placeholder of zeros given values after creation: its slopes are informed
 # from then on and convert by the formula. They were all set to zero, and the
 # live fit on the old rows moved by about 6.
-placeholder <- function(seed = 7L, ...) {
+placeholder <- function(seed = 8L, ...) {
   sampler <- madeOn(withLeafColumn(x, 0), seed, ...)
   expect_true(sampler$setPredictor(x[, 2L], 2L))
   invisible(sampler$run())

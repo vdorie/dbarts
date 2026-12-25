@@ -39,7 +39,6 @@
 
 #define ext_densityOfNormal(_X_, _MU_, _SIGMA_) ext_dnorm((_X_), (_MU_), (_SIGMA_), 0)
 #define ext_cumulativeProbabilityOfNormal(_Q_, _MU_, _SIGMA_) ext_pnorm((_Q_), (_MU_), (_SIGMA_), 1, 0)
-#define ext_quantileOfNormal(_P_, _MU_, _SIGMA_) ext_qnorm((_P_), (_MU_), (_SIGMA_), 1, 0)
 #define ext_quantileOfStudentT(_P_, _NU_) ext_qt((_P_), (_NU_), 1, 0)
 
 #endif // EXTERNAL_STATS_H

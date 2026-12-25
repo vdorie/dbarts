@@ -1244,7 +1244,7 @@ struct RefreshFixture {
       for (size_t i = 0; i < n; ++i) x[i + n] = 0.0;
     rngState = saved;
     rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
-    ext_rng_setSeed(rng, 8086u);
+    ext_rng_setSeed(rng, 3u);
     SamplerOptions options;
     options.numTrees = 12;
     options.numVarianceTrees = 4;

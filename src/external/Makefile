@@ -30,12 +30,12 @@ io.o : io.c $(INCLUDE_DIR)/external/io.h
 pnorm.o : pnorm.c $(INCLUDE_DIR)/external/nmath.h
 	$(CC) $(ALL_CPPFLAGS) $(R_CFLAGS) -c pnorm.c -o pnorm.o
 
-random.o : random.c polyaGammaTail.h $(INCLUDE_DIR)/external/random.h $(INCLUDE_DIR)/external/nmath.h
+random.o : random.c normalStrips.h polyaGammaTail.h rng_internal.h $(INCLUDE_DIR)/external/random.h $(INCLUDE_DIR)/external/nmath.h
 	$(CC) $(ALL_CPPFLAGS) $(ALL_CFLAGS) -c random.c -o random.o
 
-randomBase.o : randomBase.c $(INCLUDE_DIR)/external/random.h
+randomBase.o : randomBase.c rng_internal.h $(INCLUDE_DIR)/external/random.h
 	$(CC) $(ALL_CPPFLAGS) $(ALL_CFLAGS) -c randomBase.c -o randomBase.o
 
-randomNorm.o : randomNorm.c $(INCLUDE_DIR)/external/random.h $(INCLUDE_DIR)/external/stats.h
+randomNorm.o : randomNorm.c normalZiggurat.h rng_internal.h $(INCLUDE_DIR)/external/random.h $(INCLUDE_DIR)/external/io.h
 	$(CC) $(ALL_CPPFLAGS) $(ALL_CFLAGS) -c randomNorm.c -o randomNorm.o
 

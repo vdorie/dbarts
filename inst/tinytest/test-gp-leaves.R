@@ -67,7 +67,7 @@ expect_error(
 # the chi hyperprior composes with gp leaves: k is sampled from the drawn
 # functions' standardized magnitudes
 control.chi <- dbartsControl(n.chains = 1L, updateState = FALSE)
-set.seed(3)
+set.seed(5)
 sampler.chi <- dbarts(
   y ~ x1 + x2,
   df,

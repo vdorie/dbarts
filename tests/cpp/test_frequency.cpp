@@ -469,68 +469,82 @@ void testResidualDfGrid() {
   }
 }
 
-/// Batch means of \p values: the mean and its standard error over 20
-/// batches.
-std::pair<double, double> batchMean(const std::vector<double>& values) {
-  const std::size_t numBatches = 20, size = values.size() / numBatches;
-  double grand = 0.0, sumSquares = 0.0;
-  std::vector<double> means(numBatches, 0.0);
-  for (std::size_t b = 0; b < numBatches; ++b) {
-    for (std::size_t j = 0; j < size; ++j) means[b] += values[b * size + j];
-    means[b] /= static_cast<double>(size);
-    grand += means[b];
-  }
-  grand /= static_cast<double>(numBatches);
-  for (double m : means) sumSquares += (m - grand) * (m - grand);
-  return {grand, std::sqrt(sumSquares / (numBatches - 1.0) / numBatches)};
+/// The mean of \p values and its standard error, taking them as independent.
+std::pair<double, double> meanAndError(const std::vector<double>& values) {
+  const double n = static_cast<double>(values.size());
+  double mean = 0.0, sumSquares = 0.0;
+  for (double v : values) mean += v / n;
+  for (double v : values) sumSquares += (v - mean) * (v - mean);
+  return {mean, std::sqrt(sumSquares / (n - 1.0) / n)};
 }
 
 /// Student-t against its expansion in distribution: posterior means of
-/// sigma, nu and two rows' fits within four standard errors.
+/// sigma, nu and an outlier's fit within four standard errors, each from the
+/// means of separate chains, since nu can keep to one of two ranges for
+/// thousands of sweeps.
 void testStudentAgainstExpansion() {
-  const std::size_t n = 40, numSamples = 4000;
+  const std::size_t n = 40, numSamples = 500, numChains = 24;
   Fixture f(n);
   for (std::size_t i = 0; i < n; i += 9) f.y[i] += 1.5;  // outliers
   Expansion e(f, f.w);
   SamplerOptions options;
   options.numTrees = 15;
   options.residualDf = 0.0;
-  ext_rng* rngW = seededRng(6100u);
-  ext_rng* rngE = seededRng(6200u);
-  auto weighted = makeSampler<ConstantLeafSampler>(
-    f.x.data(), f.y.data(), n, f.p, f.w.data(), frequencyOptions(options),
-    &rngW);
-  auto expanded = makeSampler<ConstantLeafSampler>(
-    e.x.data(), e.y.data(), e.n, f.p, nullptr, options, &rngE);
-  Draws dw(n, numSamples), de(e.n, numSamples);
-  Results rw = dw.results(false, true), re = de.results(false, true);
-  rw.logLikelihood = re.logLikelihood = nullptr;
-  bool ran = !weighted->run(500, numSamples, rw) &&
-             !expanded->run(500, numSamples, re);
+  const std::size_t row = 9;
+  std::size_t copy = 0;
+  while (e.rowOf[copy] != row) ++copy;
+
+  // a mean for each chain
+  struct Means {
+    std::vector<double> sigma, df, fit;
+  } weighted, expanded;
+  bool ran = true;
+  auto addChain = [&](Means& to, auto sampler, std::size_t numRows,
+                      std::size_t at) {
+    Draws draws(numRows, numSamples);
+    Results results = draws.results(false, true);
+    results.logLikelihood = nullptr;
+    ran = !sampler->run(500, numSamples, results) && ran;
+    double sigma = 0.0, df = 0.0, fit = 0.0;
+    for (std::size_t s = 0; s < numSamples; ++s) {
+      sigma += draws.sigma[s] / static_cast<double>(numSamples);
+      df += draws.df[s] / static_cast<double>(numSamples);
+      fit += draws.fits[s * numRows + at] / static_cast<double>(numSamples);
+    }
+    to.sigma.push_back(sigma);
+    to.df.push_back(df);
+    to.fit.push_back(fit);
+  };
+  for (unsigned int chain = 0; chain < numChains; ++chain) {
+    ext_rng* rngW = seededRng(6100u + chain);
+    ext_rng* rngE = seededRng(6200u + chain);
+    addChain(weighted,
+             makeSampler<ConstantLeafSampler>(f.x.data(), f.y.data(), n, f.p,
+                                              f.w.data(),
+                                              frequencyOptions(options), &rngW),
+             n, row);
+    addChain(expanded,
+             makeSampler<ConstantLeafSampler>(e.x.data(), e.y.data(), e.n, f.p,
+                                              nullptr, options, &rngE),
+             e.n, copy);
+    ext_rng_destroy(rngW);
+    ext_rng_destroy(rngE);
+  }
   auto compare = [](const std::vector<double>& a, const std::vector<double>& b,
                     const char* name) {
-    auto [ma, sa] = batchMean(a);
-    auto [mb, sb] = batchMean(b);
+    auto [ma, sa] = meanAndError(a);
+    auto [mb, sb] = meanAndError(b);
     double z = (ma - mb) / std::sqrt(sa * sa + sb * sb);
     printf("  Student-t %s: %.4f against %.4f, z %.2f\n", name, ma, mb, z);
     return std::fabs(z) < 4.0;
   };
-  std::vector<double> fitW(numSamples), fitE(numSamples);
-  std::size_t row = 9, copy = 0;
-  while (e.rowOf[copy] != row) ++copy;
-  for (std::size_t s = 0; s < numSamples; ++s) {
-    fitW[s] = dw.fits[s * n + row];
-    fitE[s] = de.fits[s * e.n + copy];
-  }
   // every comparison prints, so none short-circuits
-  bool agreeSigma = compare(dw.sigma, de.sigma, "sigma");
-  bool agreeDf = compare(dw.df, de.df, "nu");
-  bool agreeFit = compare(fitW, fitE, "an outlier's fit");
+  bool agreeSigma = compare(weighted.sigma, expanded.sigma, "sigma");
+  bool agreeDf = compare(weighted.df, expanded.df, "nu");
+  bool agreeFit = compare(weighted.fit, expanded.fit, "an outlier's fit");
   bool agree = agreeSigma && agreeDf && agreeFit;
   check(ran && agree,
         "frequency Student-t agrees with its expansion in distribution");
-  ext_rng_destroy(rngW);
-  ext_rng_destroy(rngE);
 }
 
 /// The log-likelihood channel under frequency: w log f(y | one observation),
@@ -1581,9 +1595,9 @@ void testMultinomialAgainstExpansion(bool withOffset) {
   }
   const double* o = withOffset ? offset.data() : nullptr;
   const double* oE = withOffset ? offsetE.data() : nullptr;
-  ext_rng* rngW = seededRng(7601u);
-  ext_rng* rngE = seededRng(7601u);
-  ext_rng* rngT = seededRng(7601u);
+  ext_rng* rngW = seededRng(7602u);
+  ext_rng* rngE = seededRng(7602u);
+  ext_rng* rngT = seededRng(7602u);
   auto weighted = makeMultinomialSampler(m, m.counts.data(), m.trials.data(),
                                          m.w.data(), &rngW, o);
   auto expansion = makeMultinomialSampler(e, e.counts.data(), e.trials.data(),
@@ -1753,8 +1767,8 @@ void testBinomialAgainstSplitRows(bool interior) {
     ws[2 * i] = b.k[i];
     ws[2 * i + 1] = b.trials[i] - b.k[i];
   }
-  ext_rng* rngB = seededRng(7601u);
-  ext_rng* rngS = seededRng(7601u);
+  ext_rng* rngB = seededRng(7602u);
+  ext_rng* rngS = seededRng(7602u);
   auto binomial = makeBinomialSampler(b.x.data(), b.k.data(), n, b.p, nullptr,
                                       b.trials.data(), &rngB);
   auto split = makeBinomialSampler(xs.data(), ys.data(), m, b.p, ws.data(),

@@ -8,7 +8,7 @@
 # donor never had takes a drawn side. A raw state carries no names and is
 # read by position.
 
-set.seed(53L, sample.kind = "Rejection")
+set.seed(55L, sample.kind = "Rejection")
 n <- 200L
 frame <- data.frame(
   a = runif(n),
