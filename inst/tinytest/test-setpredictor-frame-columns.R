@@ -123,10 +123,11 @@ expect_equal(values(sampler), unname(swapped[, 2:1]))
 sampler$setPredictor(unname(swapped), column = 1:2, forceUpdate = TRUE)
 expect_equal(values(sampler), unname(swapped))
 expect_error(
-  sampler$setPredictor(cbind(k = y), column = "x1"),
+  sampler$setPredictor(cbind(k = y, x2 = y), column = c("x1", "x2")),
   paste0(
-    "names that are not those of 'column': the columns given are 'k' and ",
-    "'column' asks for 'x1'; .* or give a matrix with no column names"
+    "names that are not those of 'column': the columns given are 'k' and 'x2' ",
+    "and 'column' asks for 'x1' and 'x2'; .* or give a matrix with no column ",
+    "names"
   )
 )
 for (x in list(dense[0L], numeric())) {
@@ -170,7 +171,7 @@ sampler$setTestPredictor(dense)
 sampler$setTestPredictor(swapped, column = c("x1", "x2"))
 expect_equal(testValues(sampler), unname(swapped[, 2:1]))
 expect_error(
-  sampler$setTestPredictor(cbind(k = y), column = "x1"),
+  sampler$setTestPredictor(cbind(k = y, x2 = y), column = c("x1", "x2")),
   "\\$setTestPredictor: names that are not those of 'column'"
 )
 expect_error(
@@ -178,6 +179,39 @@ expect_error(
   "'x.test' must have 1 column(s)",
   fixed = TRUE
 )
+
+# one column given for one is taken whatever its name, its kind and labels
+# still checked
+one <- reversed(sparse)
+sampler <- samplerOf(sparse)
+sampler$setTestPredictor(sparse)
+for (name in names(sparse)) {
+  given <- one[name]
+  names(given) <- "k"
+  sampler$setPredictor(given, column = name, forceUpdate = TRUE)
+  sampler$setTestPredictor(given, column = name)
+}
+expect_equal(values(sampler), before[n:1L, ])
+expect_equal(testValues(sampler), before[n:1L, ])
+for (given in list(
+  cbind(k = y),
+  Matrix::Matrix(cbind(k = y), sparse = TRUE),
+  data.frame(k = y)
+)) {
+  sampler <- samplerOf(sparse)
+  sampler$setTestPredictor(sparse)
+  sampler$setPredictor(given, column = "x1", forceUpdate = TRUE)
+  sampler$setTestPredictor(given, column = "x1")
+  expect_equal(values(sampler)[, 1L], y)
+  expect_equal(testValues(sampler)[, 1L], y)
+}
+for (set in list(sampler$setPredictor, sampler$setTestPredictor)) {
+  expect_error(set(data.frame(k = f), column = "x1"), "'x1' is numeric")
+  expect_error(set(data.frame(k = y), column = "f"), "'f' is categorical")
+  expect_error(set(cbind(k = y), column = "f"), "'f' is categorical")
+  unknown <- data.frame(k = factor(rep("z", n)))
+  expect_error(set(unknown, column = "f"), "'f' has .*'z'")
+}
 
 # one column, row by row
 sampler <- samplerOf(sparse)

@@ -358,9 +358,8 @@
             another name is an error, as it is with several predictors;
             0.9-34 read it by position. An unnamed column is still taken.
       \item \code{$setPredictor} and \code{$setTestPredictor} given
-            \code{column} match the columns of a data frame or a named matrix
-            by name, and refuse names that are not those of \code{column};
-            0.9-34 read a one-column matrix of any name.
+            several columns match those of a data frame or a named matrix by
+            name, and refuse names that are not those of \code{column}.
       \item An offset given as a matrix of one row or of several columns is
             an error: a row is made a vector with \code{as.vector}. 0.9-34's
             \code{$setOffset}, \code{$setTestPredictorAndOffset} and

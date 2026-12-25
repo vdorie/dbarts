@@ -1095,6 +1095,10 @@ matchSamplerNames <- function(x.train, newNames, caller, given, column = NULL) {
   names <- colnames(x.train)
   tables <- attr(x.train, "factor.levels")
   if (!is.null(column)) {
+    # one column for one has no order to mistake, so its name is not read
+    if (length(column) == 1L && length(newNames) == 1L) {
+      return(NULL)
+    }
     names <- names[column]
     tables <- tables[column]
   }
