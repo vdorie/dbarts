@@ -388,18 +388,21 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   A matrix with no column names is read by position, with no message, as
   is any data handed to a sampler that has none, whose record then takes
   the data's names, which `predict` needs; a sampler whose names repeat
-  takes the same names in the same places only. A factor column is read
-  by label against the levels the sampler was created with, which it
-  keeps: fewer levels, the levels in another order and declared levels
-  no row has are taken, each row at its own label; a row, training or
-  test, at a label the sampler never had is refused by name, as
-  `predict` refuses one, and so is a factor column given as numbers with
-  no level table. A factor whose labels were changed on purpose is
-  relabeled to the sampler's labels first, with `levels<-`, or given to
-  a new sampler. A column that could hold missing values before the call
-  still can, and one the new data first give a missing value becomes
-  able to, as ‘Missing values in predictors’ in ‘Details’ describes. The
-  cut points, the response range and a `linear` or `gp` leaf's covariate
+  takes the same names in the same places only. The predictors may be
+  dense, sparse or a mix of the two, whichever the sampler held before,
+  but for the covariate of a `linear` or `gp` leaf, which must be a
+  dense column, as when the sampler is made. A factor column is read by
+  label against the levels the sampler was created with, which it keeps:
+  fewer levels, the levels in another order and declared levels no row
+  has are taken, each row at its own label; a row, training or test, at
+  a label the sampler never had is refused by name, as `predict` refuses
+  one, and so is a factor column given as numbers with no level table. A
+  factor whose labels were changed on purpose is relabeled to the
+  sampler's labels first, with `levels<-`, or given to a new sampler. A
+  column that could hold missing values before the call still can, and
+  one the new data first give a missing value becomes able to, as
+  ‘Missing values in predictors’ in ‘Details’ describes. The cut points,
+  the response range and a `linear` or `gp` leaf's covariate
   standardization follow `updateCutPoints`, `updateScale` and
   `updateStandardization`; with each left at `NULL`, a value `newData`
   records (its `cutPoints`, `response.range` and `standardization`

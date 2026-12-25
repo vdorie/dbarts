@@ -183,11 +183,11 @@ Data frame columns - through the formula interface or a frame passed as
   default `factors = "categorical"`, with splits sending a subset of
   levels down each branch; `factors = "indicators"` instead expands each
   factor into binary indicator columns, as previous versions always
-  did - a factor past 100 levels builds this expansion as a sparse
-  (`dgCMatrix`-backed) block automatically, with no user-facing
-  argument: the tree structure grown is the same as the dense
-  expansion's, though leaf-mean draws can differ from it in the last
-  bit;
+  did - an indicator column with at most a fifth of its entries nonzero
+  or missing is stored sparse where the Matrix package is installed,
+  with no user-facing argument: the tree structure grown is the same as
+  the dense expansion's, though leaf-mean draws can differ from it in
+  the last bit;
 
 - ordered factors enter as their own predictor kind, coded numerically
   by level order and split at a threshold on those codes; the split grid
@@ -599,7 +599,7 @@ data
 #> Slot "build":
 #> $formula
 #> y ~ x + g
-#> <environment: 0x563f37396260>
+#> <environment: 0x56306d329128>
 #> 
 #> $weights
 #> NULL
