@@ -6099,6 +6099,17 @@ Under dec-B793, dec-B1036, dec-B1037 and dec-B208. No fit or curve that ran befo
 8. [Builder] `$setModel`'s message on what it kept is one line a forest, with "(new: ...)" for what a new sampler would have (the maintainer, 2026-12-10, on dec-A477 call 6).
 Record: R/bartcore.R, R/data.R, R/spec.R, R/partialDependence.R; pull request 188; board small-r-fixes, pdbart-few-stored-draws. Marked: agents' calls, not yet read by the maintainer. See also: [dec-B793], [dec-B1036], [dec-B1037], [dec-B208], [dec-A477], [dec-A684]. [dec-A690]
 
+**Arguments forwarded to `bartc` and `bcf`, and an equation held in a variable: the calls made building them**
+In bartCause, under dec-B1036 ("(b)": a one-column matrix is read as its vector). No draw moves in a direct call that ran right. What a user meets first; each with its alternative:
+1. [Builder] An argument written in a call to a user's own function that forwards its `...` is read with the variables of the function that wrote it, as a direct call is, and not those of the function between. Where that cannot be told (`Recall`, arguments added in `NextMethod`, a function that has returned), an argument with variables outside `data` stops with "... cannot be found through this call; put them in 'data'". A list for `args.rsp` or `args.trt` that reads no column is taken by its value. The alternative was to match by name and expression, which two equal arguments fool.
+2. [Builder] Two cases still read a wrong variable without a message, both as before this change: `Recall()` where the first call has the same text, and `offset.trt = with(list(o = o2), 0 * x1 + o)` through dots, which reads the caller's `o`.
+3. [Builder] A column of `data` comes before a workspace variable of its name in `confounders` and `parametric`: with a column `f` and `f <- "x"`, the fit is on `f`, where 1.0-10 fit on `x` without a message. An equation held in a variable is still taken where `data` has no such column. The alternative was to refuse an equation held in a variable.
+4. [Builder] A held formula with a `~` still stops, as in 1.0-10. The alternative was to take its right side.
+5. [Builder] `bcf` finds what its formula names in `data`, then in the formula's environment, as `lm` does; a treatment or weights local to a function that fits a formula made elsewhere are not found. The alternative was to look in the caller too.
+6. [Builder] An offset with one value for each row in an array of one dimension is read as its vector; two columns or more, and a data frame, stop, as in `lm`.
+7. [Builder] A forwarded list taken by its value is read before `seed` is set, as before this change, so random numbers drawn in it, as in `args.rsp = list(offset = rnorm(n))`, do not follow `seed`; in a direct call they do. The alternative was to take the value only where the writer cannot be known.
+Record: bartCause R/utility.R, R/argParse.R, R/bcf.R; bartCause pull request 47; board bartc-list-confounders-shadowed. Marked: agents' calls, not yet read by the maintainer. See also: [dec-B1036], [dec-A689]. [dec-A691]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
