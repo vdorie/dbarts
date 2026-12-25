@@ -485,6 +485,13 @@ hazardOmittedRows <- function(omitted, omittedTime, expansion, keptNames) {
   omittedSubjects <- unclass(omitted)
   # every kept subject has at least one row
   numSubjects <- max(expansion$subject) + length(omittedSubjects)
+  if (any(omittedSubjects > numSubjects)) {
+    # the record of a function that then dropped more rows than it says
+    return(list(
+      record = NULL,
+      names = hazardRowNames(keptNames, expansion$subject, NULL, K)$train
+    ))
+  }
   keptSubjects <- seq_len(numSubjects)[-omittedSubjects]
   periodCounts <- integer(numSubjects)
   periodCounts[keptSubjects] <- tabulate(
@@ -1469,6 +1476,7 @@ dbarts <- function(
   hazardNames <- NULL
   hazardExpandedFirst <- FALSE
   hazardOffsetArgument <- NULL
+  settled <- attr(na.action, "taken")
   # each row's subject, where a hazard fit repeats a subject's basis over its
   # periods after the data object is built
   basisExpansion <- NULL
@@ -1556,6 +1564,34 @@ dbarts <- function(
       if (hazardTestGiven) observationRowNames(test),
       K
     )
+    if (!is.null(settled)) {
+      # a caller's own na.action has been applied to the subjects
+      if (!is.null(settled$omitted)) {
+        omittedRows <- hazardOmittedRows(
+          settled$omitted,
+          settled$response[unclass(settled$omitted)],
+          expansion,
+          observationRowNames(xForExpansion)
+        )
+        settled$omitted <- omittedRows$record
+        hazardNames$train <- omittedRows$names
+      }
+      subjects <- settled$rows
+      if (is.null(subjects)) {
+        subjects <- seq_len(settled$total)
+      }
+      matchedCall <- handOn(
+        matchedCall,
+        list(
+          na.action = settledNaAction(
+            subjects[expansion$subject],
+            settled$total,
+            settled$omitted
+          )
+        ),
+        list(na.action = writtenCall(matchedCall)$na.action)
+      )
+    }
     # a held-out subject has no event time to place it by, so 'test' expands
     # to every one of the SAME K training periods (the shape
     # hazardSurvivalProbabilities's own newdata expansion builds, reused here
@@ -1832,7 +1868,7 @@ dbarts <- function(
     } else if (is.formula(formula)) {
       formulaBasisSource(formula, if (missing(data)) NULL else data)
     } else {
-      matrixBasisSource(formula, forests)
+      matrixBasisSource(formula, forests, settled)
     }
     basisSource$hazard <- requestedFamily %in% hazardTokens
     if (!inherits(formula, "dbartsData")) {
@@ -1877,7 +1913,7 @@ dbarts <- function(
   # interface, which expanded its subjects first, each period row's subject
   # among the subjects handed over
   basisRows <- data@rows
-  if (hazardExpandedFirst && !is.null(basisReads)) {
+  if (hazardExpandedFirst && is.null(settled) && !is.null(basisReads)) {
     subjects <- seq_len(NROW(formula))
     if (!missing(subset)) {
       subjects <- subjects[subset]
@@ -1998,7 +2034,9 @@ dbarts <- function(
     # dropped are person-period rows
     omitted <- data@na.action
     if (hazardExpandedFirst) {
-      if (!is.null(omitted) && !is.null(hazardNames$train)) {
+      if (
+        is.null(settled) && !is.null(omitted) && !is.null(hazardNames$train)
+      ) {
         names(omitted) <- hazardNames$train[unclass(omitted)]
         data@na.action <- omitted
         hazardNames$train <- hazardNames$train[-unclass(omitted)]
@@ -2057,14 +2095,10 @@ dbarts <- function(
   # drop here, exactly as a term's basis is restricted above, or a
   # predictor-NA row leaves the status vector one longer than the response and
   # the C bridge's own length check refuses the fit
-  if (directResponse && !is.null(survivalStatus) && !is.null(data@na.action)) {
-    survivalStatus <- survivalStatus[-unclass(data@na.action)]
-  }
-  # the times as given, for the frame to show
   if (directResponse && !is.null(survivalStatus)) {
-    if (!is.null(data@na.action)) {
-      matrixSurvivalTime <- matrixSurvivalTime[-unclass(data@na.action)]
-    }
+    survivalStatus <- lessOmittedRows(survivalStatus, data)
+    # the times as given, for the frame to show
+    matrixSurvivalTime <- lessOmittedRows(matrixSurvivalTime, data)
     if (length(matrixSurvivalTime) == length(survivalStatus)) {
       data@time <- matrixSurvivalTime
     }

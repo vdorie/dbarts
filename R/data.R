@@ -182,22 +182,14 @@ applyNaActionToXY <- function(na.action, y, x, weights = NULL, offset = NULL) {
   list(keep = keep, na.action = omit)
 }
 
-## na.keepPredictors with na.omit's record.
-omitMissingResponse <- function(object, ...) {
-  kept <- na.keepPredictors(object, ...)
-  if (!is.null(attr(kept, "na.action"))) {
-    class(attr(kept, "na.action")) <- "omit"
-  }
-  kept
-}
-
 ## What a caller's own 'na.action' makes of the predictors and the response of
 ## the function that calls this: it is given a model frame of the response, each
 ## predictor, the weights and the offset, on the rows 'subset' selects, and what
-## it returns is put in their place, in the caller's frame and in 'matched', its
-## call, which is returned. A dropped row's response is made missing, for the
-## 'na.action' put in place to drop. A sparse predictor is shown as its rows'
-## numbers, missing where it is. The caller refuses arguments that do not fit.
+## it returns takes their place, with no 'subset', in the caller's frame and in
+## 'matched', its call, which is returned. A sparse predictor is shown as its
+## rows' numbers (callNaAction). An offset the frame has no column for, a list
+## or a data frame, is cut to the rows returned. The caller refuses arguments
+## that do not fit.
 takeOwnNaAction <- function(matched) {
   frame <- parent.frame()
   if (onlyDropsRows(frame$na.action)) {
@@ -227,92 +219,117 @@ takeOwnNaAction <- function(matched) {
     return(matched)
   }
 
+  offset <- given("offset")
+  outside <- is.list(offset)
+  beside <- list(
+    "(weights)" = given("weights"),
+    "(offset)" = if (!outside) offset
+  )
+  beside <- Filter(function(v) !is.null(v) && length(v) != 1L, beside)
+  if (!all(vapply(beside, function(v) is.numeric(v) && NROW(v) == n, NA))) {
+    return(matched)
+  }
+
   columns <- if (wide) as.list(as.data.frame(x)) else list(x = x)
   blank <- is.na(names(columns)) | names(columns) == ""
   names(columns)[blank] <- paste0("V", which(blank))
   others <- c("y", "(weights)", "(offset)")
   names(columns) <- make.unique(c(others, names(columns)))[-(1:3)]
-  sparse <- vapply(columns, isSparseDataFrameColumn, NA)
-  columns[sparse] <- lapply(columns[sparse], function(column) {
-    replace(as.double(seq_len(n)), sparseColumnMissingRows(column), NA)
-  })
-  beside <- list("(weights)" = given("weights"), "(offset)" = given("offset"))
-  beside <- Filter(function(v) is.numeric(v) && NROW(v) == n, beside)
-  values <- c(list(y = y), columns, beside)
+  sparse <- Filter(isSparseDataFrameColumn, columns)
+  columns[names(sparse)] <- lapply(sparse, sparseRowNumbers, seq_len(n))
   names <- observationRowNames(x)
-  taken <- rowsTaken(
-    frame$na.action,
-    structure(
-      if (is.null(subset)) values else lapply(values, cutBasisRows, rows),
-      class = "data.frame",
-      row.names = make.unique(paste(if (is.null(names)) rows else names[rows])),
-      terms = stats::terms(y ~ 1)
-    )
+  table <- structure(
+    lapply(c(list(y = y), columns, beside), cutBasisRows, rows),
+    class = "data.frame",
+    row.names = make.unique(paste(if (is.null(names)) rows else names[rows])),
+    terms = stats::terms(y ~ 1)
   )
-  changed <- names(columns) %in% taken$changed
-  if (any(sparse & changed)) {
-    refuseChangedSparse(names(columns)[sparse & changed])
-  }
-  plain <- anyDuplicated(rows) == 0L && !anyNA(rows)
-  for (name in union("y", taken$changed)) {
-    whole <- taken$whole(name)
-    values[[name]] <- cutBasisRows(whole, match(seq_len(n), rows))
-    if (!plain && !identical(cutBasisRows(values[[name]], rows), whole)) {
-      stop(
-        "'subset' repeats rows or has missing values, and 'na.action' gave ",
-        "those rows values of their own; cut x and y to those rows first",
-        call. = FALSE
-      )
-    }
-  }
-  new <- values[names(columns)[changed]]
-  if (is.matrix(x) && all(vapply(new, is.numeric, NA) & lengths(new) == n)) {
-    x[, changed] <- as.double(unlist(new, use.names = FALSE))
+  taken <- callNaAction(frame$na.action, table, sparse, rows)
+  kept <- as.list(taken$frame)
+  new <- kept[names(columns)]
+  new[names(sparse)] <- Map(subsetSparseColumn, sparse, taken$sparse)
+  if (
+    is.matrix(x) && all(vapply(new, is.numeric, NA) & lengths(new) == taken$n)
+  ) {
+    x <- selectDesignRows(x, rep_len(1L, taken$n))
+    x[] <- as.double(unlist(new, use.names = FALSE))
+    rownames(x) <- if (!is.null(names)) row.names(taken$frame)
   } else if (wide) {
-    x <- as.data.frame(x)
-    x[changed] <- new
-  } else if (changed) {
+    x <- structure(
+      new,
+      names = names(as.data.frame(x)),
+      class = "data.frame",
+      row.names = attr(taken$frame, "row.names")
+    )
+  } else {
     x <- new[[1L]]
   }
 
+  at <- if (is.null(taken$at)) rep_len(NA_integer_, taken$n) else rows[taken$at]
   handed <- list(
     formula = x,
-    na.action = settledNaAction(taken, cutBasisRows(values$y, rows)),
-    subset = subset,
-    weights = values[["(weights)"]],
-    offset = values[["(offset)"]]
+    na.action = settledNaAction(
+      at,
+      n,
+      attr(taken$frame, "na.action"),
+      as.matrix(table$y)[, 1L]
+    )
   )
-  handed[[response]] <- values$y
-  handed <- Filter(Negate(is.null), handed)
+  handed[[response]] <- kept$y
+  handed[gsub("[()]", "", names(beside))] <- kept[names(beside)]
+  if (!is.null(subset)) {
+    handed["subset"] <- list(NULL)
+  }
+  if (outside) {
+    cut <- function(v) if (NROW(v) == n) cutBasisRows(v, knownRows(at)) else v
+    # as a value, which a list( ) in the call is read by
+    frame$offset <- if (is.data.frame(offset)) {
+      cut(offset)
+    } else {
+      lapply(offset, cut)
+    }
+    matched["offset"] <- list(frame$offset)
+  }
   list2env(handed, frame)
   handOn(matched, handed, as.list(writtenCall(matched)))
 }
 
-## The action that drops, by their missing response, the rows a caller's own
-## did (rowsTaken), where 'y' is made missing there. A response left missing in
-## a row that was kept is refused as under na.pass.
-settledNaAction <- function(taken, y) {
-  if (all(taken$keep) || anyNA(cutBasisRows(y, which(taken$keep)))) {
-    return(stats::na.pass)
-  }
-  if (taken$pads) na.keepPredictors else omitMissingResponse
+## The 'na.action' that stands for one that has been applied: it keeps every
+## row, and says which of the `total` rows handed over the rows are, `rows`, each
+## NA where nothing tells, the record of those left out, `omitted`, and the
+## first column of the response it was given, `response`.
+settledNaAction <- function(rows, total, omitted, response = NULL) {
+  structure(
+    function(object, ...) object,
+    taken = list(
+      rows = if (!identical(rows, seq_len(total))) rows,
+      total = total,
+      omitted = omitted,
+      response = response
+    )
+  )
 }
 
-## What a caller's own 'na.action' makes of a model frame whose rows must stay
-## in their order: which it keeps, whether its record pads, the columns it
-## changed, and `whole`, which gives a column with the dropped rows missing.
-rowsTaken <- function(na.action, modelFrame) {
-  taken <- callNaAction(na.action, modelFrame)
-  if (length(taken$at) == 0L) {
-    stop("'na.action' dropped every row", call. = FALSE)
+## The 'rows' of the data that a fit's rows are, for what the 'na.action' was
+## not given to be cut by; stops where the function left nothing to tell them by.
+knownRows <- function(rows) {
+  if (length(rows) > 0L && all(is.na(rows))) {
+    stop(
+      "cannot tell which rows 'na.action' returned; it should keep the row ",
+      "names",
+      call. = FALSE
+    )
   }
-  places <- match(seq_len(nrow(modelFrame)), taken$at)
-  list(
-    keep = !is.na(places),
-    pads = inherits(attr(taken$frame, "na.action"), "exclude"),
-    changed = taken$changed,
-    whole = function(name) cutBasisRows(taken$frame[[name]], places)
-  )
+  rows
+}
+
+## A response, status or offset less the rows the 'na.action' of 'data' dropped,
+## or as it is where it has been cut to the rows of 'data' already.
+lessOmittedRows <- function(value, data) {
+  if (is.null(data@na.action) || NROW(value) == length(dataResponse(data))) {
+    return(value)
+  }
+  cutBasisRows(value, -unclass(data@na.action))
 }
 
 ## A multinomial fit's true response is 'counts' (an n x K matrix), not the
@@ -4145,7 +4162,7 @@ addRowIndex <- function(
 }
 
 ## Whether an 'na.action' is one of R's or this package's, which drop rows and
-## change no value.
+## change no value, or stands for one already applied (settledNaAction).
 onlyDropsRows <- function(na.action) {
   if (is.character(na.action)) {
     na.action <- get(na.action, globalenv(), mode = "function")
@@ -4155,21 +4172,25 @@ onlyDropsRows <- function(na.action) {
     stats::na.omit,
     stats::na.exclude,
     stats::na.pass,
-    stats::na.fail,
-    omitMissingResponse
+    stats::na.fail
   )
-  is.null(na.action) || any(vapply(known, identical, NA, na.action))
+  is.null(na.action) ||
+    !is.null(attr(na.action, "taken")) ||
+    any(vapply(known, identical, NA, na.action))
 }
 
-## The 'na.action' for a model frame that carries addRowIndex's column, which a
-## caller's own function is not shown (callNaAction). 'rowCount$changed'
-## receives the names of the columns in which the function changed a value.
+## The 'na.action' for a model frame that carries addRowIndex's column. A
+## caller's own function is shown, in its place, the 'sparse' columns lifted out
+## of the frame, after the formula's other variables (callNaAction). The column
+## then gives the rows of the data that the rows returned are, each NA where
+## nothing tells. 'told' receives whether every value is as it was, `intact`, and
+## the rows of the data that the rows of each sparse column are, `sparse`.
 ##
 ## model.frame() puts the attributes a column had on what the function returns
 ## for it, so that one made a factor, or a factor with other levels, would be
-## read wrongly. Such a column goes to 'rowCount$columns', for frameColumnsPut,
+## read wrongly. Such a column goes to 'told$columns', for frameColumnsPut,
 ## and a blank one takes its place.
-besideRowIndex <- function(na.action, rowCount) {
+besideRowIndex <- function(na.action, told, sparse = list()) {
   if (onlyDropsRows(na.action)) {
     return(na.action)
   }
@@ -4177,33 +4198,45 @@ besideRowIndex <- function(na.action, rowCount) {
     index <- "(dbartsRowIndex)"
     rows <- object[[index]]
     object[[index]] <- NULL
-    taken <- callNaAction(na.action, object, ...)
+    given <- append(
+      as.list(object),
+      lapply(sparse, sparseRowNumbers, rows),
+      length(attr(attr(object, "terms"), "variables")) - 1L
+    )
+    attributes(given) <- c(
+      list(names = names(given)),
+      attributes(object)[names(attributes(object)) != "names"]
+    )
+    taken <- callNaAction(na.action, given, sparse, rows, ...)
+    told$intact <- taken$intact
+    told$sparse <- taken$sparse
     kept <- taken$frame
-    rowCount$changed <- taken$changed
-    rowCount$columns <- as.list(kept)[taken$recast]
-    kept[taken$recast] <- logical(nrow(kept))
-    kept[[index]] <- rows[taken$at]
+    kept[names(sparse)] <- NULL
+    told$columns <- as.list(kept)[taken$recast]
+    kept[taken$recast] <- logical(taken$n)
+    if (!is.null(rows)) {
+      kept[[index]] <- if (is.null(taken$at)) NA_integer_ else rows[taken$at]
+    }
     kept
   }
 }
 
-## A caller's own 'na.action' called on a model frame, as lm calls it. Returns
-## the frame it gave, with the columns in the order given, `at`, the rows of
-## 'given' that its rows are, each once, and the names of the columns it
-## changed, `recast` those of another class, levels or width. The rows are those
-## of the names it gave, or all in place where it set the names again, if they
-## held what came back. Else it is called again, on the same random numbers, with
-## a column that numbers the rows, and they are those of the numbers, if they
-## held it. Else once more, with row names of our own, and they are those of the
-## names, where it kept ours or found no such rows by them; of the numbers,
-## where the values came back the same; or those na.omit keeps, if they held it.
-callNaAction <- function(na.action, given, ...) {
+## A caller's own 'na.action' called, once, on a model frame, as lm calls it.
+## Each of the 'sparse' predictors has a column of its name in 'given', of the
+## numbers that the rows of 'given' have in the data, 'rows' (sparseRowNumbers).
+## Returns the frame it gave, of `n` rows, with the columns in the order given
+## and, where the function left no record of rows it dropped or one that cannot
+## pad them, the one that their row names make; `at`, which rows of 'given' its rows are: those of their
+## names, or all in place where no value that was there has changed, or NULL;
+## whether it holds what those rows did, `intact`; the names of the columns of
+## another class, levels or width, `recast`; and the rows of the data that the
+## rows of each sparse predictor are, `sparse`.
+callNaAction <- function(na.action, given, sparse, rows, ...) {
   if (is.character(na.action)) {
     na.action <- get(na.action, globalenv(), mode = "function")
   }
   # as text, so that numbers set in their place are told from these
   attr(given, "row.names") <- row.names(given)
-  restoreSeed <- protectRandomSeed()
   kept <- na.action(given, ...)
   if (!is.data.frame(kept)) {
     stop("'na.action' must return a data frame", call. = FALSE)
@@ -4216,88 +4249,77 @@ callNaAction <- function(na.action, given, ...) {
       call. = FALSE
     )
   }
+  count <- nrow(kept)
+  if (count == 0L) {
+    stop("'na.action' dropped every row", call. = FALSE)
+  }
   # in the order given, by which model.frame() puts attributes back
   held <- attributes(kept)
   held[c("names", "class")] <- list(names(given), "data.frame")
   kept <- as.list(kept)[names(given)]
   attributes(kept) <- held
-  # columns of values alone, in the order given, at the rows 'at' where given
-  read <- function(frame, at = NULL) {
-    lapply(as.list(frame)[names(given)], function(column) {
-      column <- if (is.null(at)) column else cutBasisRows(column, at)
+
+  # columns of values alone
+  read <- function(frame, at) {
+    lapply(as.list(frame), function(column) {
+      column <- cutBasisRows(column, at)
       if (is.numeric(column)) as.double(column) else as.vector(column)
     })
   }
-  returned <- read(kept)
+  returned <- read(kept, seq_len(count))
+  names <- attr(kept, "row.names")
+  told <- match(names, if (is.character(names)) row.names(given))
+  named <- !anyNA(told) && !anyDuplicated(told)
+  at <- if (named) {
+    told
+  } else if (count == nrow(given)) {
+    seq_len(count)
+  }
+  was <- if (!is.null(at)) read(given, at)
   # but for what was missing
   same <- function(was, is) identical(was[!is.na(was)], is[!is.na(was)])
-  count <- nrow(kept)
-  isRows <- function(at) {
-    length(at) == count && !anyNA(at) && !anyDuplicated(at)
+  if (!named && !is.null(at)) {
+    if (all(mapply(same, was, returned))) told <- at else at <- NULL
   }
-  holds <- function(at) {
-    isRows(at) && all(mapply(same, read(given, at), returned))
-  }
-  names <- attr(kept, "row.names")
-  named <- match(if (is.character(names)) names, row.names(given))
-  at <- if (isRows(named)) named else seq_len(nrow(given))
-  if (!holds(at)) {
-    # spaced so that their ranks, or all of them shifted or mirrored, are not
-    # among them; last but one, as a function can read the last column by place
-    numbers <- nrow(given) + seq_len(nrow(given))^2
-    again <- function(names) {
-      object <- as.list(given)
-      object <- append(
-        object,
-        list(dbartsRowIndex = numbers),
-        length(object) - 1L
-      )
-      held <- list(names = names(object), row.names = names)
-      attributes(object) <- replace(attributes(given), names(held), held)
-      seed <- readGlobalSeed()
-      on.exit(writeGlobalSeed(seed))
-      restoreSeed()
-      tryCatch(
-        suppressMessages(suppressWarnings(na.action(object, ...))),
-        error = function(e) NULL
-      )
-    }
-    second <- again(row.names(given))
-    at <- match(second[["dbartsRowIndex"]], numbers)
-  }
-  if (!holds(at)) {
-    labels <- paste0(".dbartsRow", seq_len(nrow(given)))
-    third <- again(labels)
-    ours <- match(attr(third, "row.names"), labels)
-    complete <- match(row.names(stats::na.omit(given)), row.names(given))
-    # a function that returns ours, each once, keeps the names, even if it
-    # orders ours another way; one that finds rows by their names finds others,
-    # or none, by ours, but "1" to "k" can be names it set again
-    byName <- isRows(ours) ||
-      (NROW(third) != count || anyNA(third[["dbartsRowIndex"]])) &&
-        !identical(names, as.character(seq_len(count)))
-    told <- c(
-      isRows(named) && byName,
-      isRows(at) && identical(read(second), returned),
-      holds(complete)
+  record <- attr(kept, "na.action")
+  # na.exclude's, by which nothing can be padded once other rows went too
+  stale <- inherits(record, "exclude") &&
+    any(unclass(record) > count + length(record))
+  if (named && count < nrow(given) && (is.null(record) || stale)) {
+    left <- seq_len(nrow(given))[-at]
+    attr(kept, "na.action") <- structure(
+      left,
+      names = row.names(given)[left],
+      class = if (stale) "exclude" else "omit"
     )
-    if (!any(told)) {
-      stop(
-        "cannot tell which rows 'na.action' returned; ",
-        "it should keep the row names",
-        call. = FALSE
-      )
-    }
-    at <- list(named, at, complete)[[which(told)[1L]]]
+  } else if (stale) {
+    class(attr(kept, "na.action")) <- "omit"
   }
   kind <- function(column) list(oldClass(column), levels(column), ncol(column))
   recast <- !mapply(identical, lapply(given, kind), lapply(kept, kind))
-  changed <- recast | !mapply(identical, read(given, at), returned)
+  alike <- function(places) identical(read(kept, places), returned)
   list(
     frame = kept,
+    n = count,
     at = at,
-    changed = names(given)[changed],
-    recast = names(given)[recast]
+    intact = !is.null(at) && !any(recast) && identical(was, returned),
+    recast = setdiff(names(given)[recast], names(sparse)),
+    sparse = Map(
+      function(column, name) {
+        from <- sparseRowsReturned(
+          name,
+          given[[name]],
+          kept[[name]],
+          told,
+          length(dim(column)) == 2L,
+          alike
+        )
+        # a row that 'subset' padded has no row in the data
+        if (anyNA(rows[from])) knownRows(NA) else rows[from]
+      },
+      sparse,
+      names(sparse)
+    )
   )
 }
 
@@ -4678,11 +4700,15 @@ dbartsData <- function(
     }
     # a lifted sparse column never reaches model.frame, so where one holds a
     # missing value a numeric column, NA at those rows, stands for it there,
-    # which the caller's na.action and 'subset' treat as any other predictor
-    modelFrameCall <- handOn(
-      modelFrameCall,
-      sparseMissingColumn(sparseColumns, nrow(data))
-    )
+    # which the na.action and 'subset' treat as any other predictor. A caller's
+    # own function is shown each such column (besideRowIndex)
+    ownAction <- !onlyDropsRows(na.action)
+    if (!ownAction) {
+      modelFrameCall <- handOn(
+        modelFrameCall,
+        sparseMissingColumn(sparseColumns, nrow(data))
+      )
+    }
     rowCount <- new.env(parent = emptyenv())
     modelFrameCall <- addRowIndex(
       modelFrameCall,
@@ -4703,14 +4729,16 @@ dbartsData <- function(
     # settled, so those keep na.pass and align to whatever this frame kept
     # a NULL is the caller's: no action, as model.frame reads it, and `$<-`
     # would remove it and leave the option's default to run
-    modelFrameCall["na.action"] <- list(besideRowIndex(na.action, rowCount))
+    modelFrameCall["na.action"] <- list(
+      besideRowIndex(na.action, rowCount, sparseColumns)
+    )
     seedBefore <- readGlobalSeed()
     modelFrame <- eval(modelFrameCall, parent.frame())
-    refuseChangedSparseMissing(rowCount$changed, sparseColumns)
     modelFrame <- frameColumnsPut(modelFrame, rowCount$columns)
-    # nor is a frame kept whose values the na.action changed
+    # nor is a frame kept whose values the na.action changed, or that nothing
+    # tells the rows of
     drawsAtBuild <- drawsAtBuild ||
-      length(rowCount$changed) > 0L ||
+      isFALSE(rowCount$intact) ||
       !identical(readGlobalSeed(), seedBefore)
     # the test frame is built from this call again, against rows these vectors
     # do not cover
@@ -4780,7 +4808,7 @@ dbartsData <- function(
       if (!is.null(naOmitted)) {
         survivalRecord$omitted <- as.double(unclass(model.response(
           eval(modelFrameCall, parent.frame())
-        ))[unclass(naOmitted), 1L])
+        ))[, 1L][unclass(naOmitted)])
       }
       # a status missing beside a time is a missing response, which only
       # na.pass lets reach here
@@ -4884,10 +4912,13 @@ dbartsData <- function(
     predictorFrame <- formulaPredictorFrame(modelFrame, modelTerms)
     if (length(sparseColumns) > 0L) {
       # a sparse column is indexed by the source rows the frame carries,
-      # which 'subset' and na.action have already shaped
+      # which 'subset' and na.action have already shaped, or by those that a
+      # caller's own na.action returned for it
       for (sparseName in names(sparseColumns)) {
-        predictorFrame[[sparseName]] <-
-          subsetSparseColumn(sparseColumns[[sparseName]], framePositions)
+        predictorFrame[[sparseName]] <- subsetSparseColumn(
+          sparseColumns[[sparseName]],
+          if (ownAction) rowCount$sparse[[sparseName]] else framePositions
+        )
       }
     }
     x <- makeModelMatrix(predictorFrame)
@@ -4914,7 +4945,7 @@ dbartsData <- function(
       if (!dataIsMissing && is.data.frame(data)) {
         nrow(data)
       } else if (is.null(matchedCall$subset)) {
-        NROW(modelFrame) + length(naOmitted)
+        rowsTotal
       } else {
         NA_integer_
       }
@@ -5455,7 +5486,12 @@ dbartsData <- function(
     result@useQuantiles <- stated$useQuantiles
   }
   result@na.action <- naOmitted
-  if (!is.formula(formula)) {
+  settled <- attr(na.action, "taken")
+  if (!is.formula(formula) && !is.null(settled)) {
+    result@na.action <- settled$omitted
+    rowsKept <- settled$rows
+    countsRows <- settled$total
+  } else if (!is.formula(formula)) {
     rowsKept <- if (identical(as.integer(countsSubset), seq_len(countsRows))) {
       NULL
     } else {

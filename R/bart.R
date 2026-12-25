@@ -1570,6 +1570,7 @@ bart <- function(
     multinomialOffset <- NULL
     multinomialTestWeights <- NULL
     multinomialWeightsArgument <- NULL
+    offsetIsMatrix <- !missing(offset) && is.matrix(offset)
     if (!missing(offset)) {
       if (is.data.frame(offset)) {
         offset <- as.matrix(offset)
@@ -1706,11 +1707,16 @@ bart <- function(
         callingEnv,
         formula,
         data,
-        na.action
+        na.action,
+        if (offsetIsMatrix) multinomialOffset
       )
       y <- extracted$y
       # the model frame has read 'subset', so the rows are already cut
-      subsetRows <- extracted$rows
+      if (is.null(extracted$offset)) {
+        subsetRows <- extracted$rows
+      } else {
+        multinomialOffset <- extracted$offset
+      }
       rowsTotal <- extracted$rows.total
       matchedCall$subset <- NULL
       # the weights are read from the data with the response, the sampler
@@ -1769,7 +1775,10 @@ bart <- function(
       if (nrow(multinomialOffset) != rowsTotal) {
         stop("'offset' must have the same number of rows as 'y' has elements")
       }
-      multinomialOffset <- multinomialOffset[subsetRows, , drop = FALSE]
+      multinomialOffset <- cutBasisRows(
+        multinomialOffset,
+        knownRows(subsetRows)
+      )
     }
     # the count-matrix response form: an n x K matrix of nonnegative
     # integer trial counts, beside the factor path
@@ -2150,14 +2159,16 @@ withFamilySpec <- function(familySpec, family, result) {
 # 'subset' is read by the model frame, as on every formula fit; 'rows' are
 # the positions it keeps among the 'rows.total' handed over, both NULL without
 # one. The rows an 'na.action' drops are dropped when the sampler is built. A
-# caller's own function is called here, and the one returned in its place drops
-# the rows it dropped.
+# caller's own function is called here, 'offset', the matrix of a fit's, being a
+# column of what it is given; 'offset' and 'rows' are then those of the rows it
+# returned, and 'na.action' stands for it (settledNaAction).
 extractMultinomialFormulaData <- function(
   matchedCall,
   callingEnv,
   formula,
   data,
-  na.action = NULL
+  na.action = NULL,
+  offset = NULL
 ) {
   if (!is.data.frame(data) && !is.list(data) && !is.environment(data)) {
     stop(
@@ -2179,6 +2190,7 @@ extractMultinomialFormulaData <- function(
   modelFrameCall$na.action <- stats::na.pass
   modelFrameCall[[1L]] <- quote(stats::model.frame)
 
+  ownAction <- !onlyDropsRows(na.action)
   # a data frame's sparse columns pass model.frame by, as on every formula
   # fit; the rows they hold a missing value at stand in for them there
   sparseColumns <- list()
@@ -2190,12 +2202,24 @@ extractMultinomialFormulaData <- function(
     modelFrameCall$formula <- formula
     modelFrameCall <- handOn(
       modelFrameCall,
-      c(list(data = data), sparseMissingColumn(sparseColumns, nrow(data)))
+      c(
+        list(data = data),
+        if (!ownAction) sparseMissingColumn(sparseColumns, nrow(data))
+      )
     )
   }
 
   rowCount <- new.env(parent = emptyenv())
-  if (!is.null(modelFrameCall[["subset"]])) {
+  if (ownAction) {
+    modelFrameCall["na.action"] <- list(
+      besideRowIndex(na.action, rowCount, sparseColumns)
+    )
+    # one of another length is refused by the caller
+    if (NROW(offset) == NROW(data)) {
+      modelFrameCall <- handOn(modelFrameCall, list(offset = offset))
+    }
+  }
+  if (ownAction || !is.null(modelFrameCall[["subset"]])) {
     modelFrameCall <- handOn(modelFrameCall, list(data = data))
     modelFrameCall <- readSubsetOnce(
       modelFrameCall,
@@ -2215,25 +2239,20 @@ extractMultinomialFormulaData <- function(
     stop("cannot construct model matrices from formula")
   }
   dropped <- dropRowIndex(modelFrame)
-  modelFrame <- dropped$frame
+  modelFrame <- frameColumnsPut(dropped$frame, rowCount$columns)
   rows <- dropped$rows
   y <- model.response(modelFrame)
   if (is.null(y)) {
     stop("family = \"multinomial\" requires a response in 'formula'")
   }
-  if (!onlyDropsRows(na.action)) {
-    # what the function returned, a dropped row's response made missing, which
-    # a known action then drops and records as the function did
-    taken <- rowsTaken(na.action, modelFrame)
-    refuseChangedSparseMissing(taken$changed, sparseColumns)
-    response <- names(modelFrame)[attr(terms(modelFrame), "response")]
-    columns <- union(response, taken$changed)
-    modelFrame <- frameColumnsPut(
-      modelFrame,
-      stats::setNames(lapply(columns, taken$whole), columns)
+  if (ownAction) {
+    offset <- modelFrame[["(offset)"]]
+    modelFrame[["(offset)"]] <- NULL
+    na.action <- settledNaAction(
+      rows,
+      rowCount$total,
+      attr(modelFrame, "na.action")
     )
-    y <- model.response(modelFrame)
-    na.action <- settledNaAction(taken, y)
   }
 
   modelTerms <- terms(modelFrame)
@@ -2254,10 +2273,11 @@ extractMultinomialFormulaData <- function(
   # predict rebuilds a data-dependent basis from the training values
   x <- formulaPredictorFrame(modelFrame, modelTerms)
   for (name in names(sparseColumns)) {
-    x[[name]] <- if (is.null(rows)) {
+    at <- if (ownAction) rowCount$sparse[[name]] else rows
+    x[[name]] <- if (is.null(at)) {
       sparseColumns[[name]]
     } else {
-      subsetSparseColumn(sparseColumns[[name]], rows)
+      subsetSparseColumn(sparseColumns[[name]], at)
     }
   }
   attr(x, "dbartsTerms") <- predictorTerms(
@@ -2270,6 +2290,7 @@ extractMultinomialFormulaData <- function(
     y = y,
     x = x,
     weights = if (!is.null(weights)) as.double(weights),
+    offset = if (ownAction) offset,
     na.action = na.action,
     rows = rows,
     rows.total = if (!is.null(rows)) rowCount$total
@@ -2808,9 +2829,7 @@ bart2Multinomial <- function(
   offset <- alignCategoryColumns(offset, levels(y), "offset")
   offset.test <- alignCategoryColumns(offset.test, levels(y), "offset.test")
   if (!is.null(offset)) {
-    if (!is.null(sampler$data@na.action)) {
-      offset <- offset[-unclass(sampler$data@na.action), , drop = FALSE]
-    }
+    offset <- lessOmittedRows(offset, sampler$data)
     sampler$setCategoryOffset(offset, updateState = FALSE)
   }
   testOffset <- resolveMultinomialTestOffset(sampler, offset, offset.test)
@@ -2837,8 +2856,8 @@ bart2Multinomial <- function(
   if (!is.null(rows)) {
     y <- y[rows]
   }
-  if (!dataObject && !is.null(sampler$data@na.action)) {
-    y <- y[-unclass(sampler$data@na.action)]
+  if (!dataObject) {
+    y <- lessOmittedRows(y, sampler$data)
   }
 
   result <- packageMultinomialResults(
@@ -2924,9 +2943,7 @@ bart2MultinomialCounts <- function(
     synthesized
   )
   if (!is.null(offset)) {
-    if (!is.null(sampler$data@na.action)) {
-      offset <- offset[-unclass(sampler$data@na.action), , drop = FALSE]
-    }
+    offset <- lessOmittedRows(offset, sampler$data)
     sampler$setCategoryOffset(offset, updateState = FALSE)
   }
   testOffset <- resolveMultinomialTestOffset(sampler, offset, offset.test)
@@ -2951,8 +2968,8 @@ bart2MultinomialCounts <- function(
   if (!is.null(rows)) {
     y <- y[rows, , drop = FALSE]
   }
-  if (!dataObject && !is.null(sampler$data@na.action)) {
-    y <- y[-unclass(sampler$data@na.action), , drop = FALSE]
+  if (!dataObject) {
+    y <- lessOmittedRows(y, sampler$data)
   }
 
   result <- packageMultinomialResults(
@@ -3799,15 +3816,25 @@ ingestHurdleData <- function(
       zeroHanded["subset"] <- handed["subset"]
     }
     zeroElement <- zeroSpec$offset[[1L]]
+    ownAction <- !onlyDropsRows(na.action)
+    if (ownAction) {
+      # not called again: the offset is read at the rows it returned
+      zeroHanded["subset"] <- list(knownRows(ingested@rows))
+      zeroHanded$na.action <- stats::na.pass
+    }
     if (!is.null(foldedZero)) {
       zeroHanded["offset"] <- list(foldedZero)
     } else {
       zeroCall$offset <- zeroElement
     }
     zeroData <- eval(handOn(zeroCall, zeroHanded), callingEnv)
-    merged <- mergeZeroOffsetRows(ingested, zeroData)
-    ingested <- merged$ingested
-    zero$offset <- merged$offset
+    if (ownAction || !is.null(attr(na.action, "taken"))) {
+      zero$offset <- dataOffset(zeroData)
+    } else {
+      merged <- mergeZeroOffsetRows(ingested, zeroData)
+      ingested <- merged$ingested
+      zero$offset <- merged$offset
+    }
     zero$record <- dataWritten(zeroData, "offset")
   }
   zero$offset.test <- zeroTestOffset(

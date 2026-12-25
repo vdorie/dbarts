@@ -45,16 +45,26 @@ na.keepPredictors(object, \dots)
   On the matrix (\code{x.train}, \code{y.train}) interface these functions
   mean what they mean with a formula.
 
-  A function of your own may drop rows and fill in missing values, and the
-  fit uses what it returns, as \code{\link{lm}} does. It should keep the row
-  names, and may be called up to three times, after the first with a column of
-  row numbers added, and the third time with other row names; it cannot repeat
-  a row. With a formula it is given the model frame. On the matrix interface it
+  A function of your own is called once, and what it returns is fitted, as in
+  \code{\link{lm}}: it may fill in or change values, and drop, sort or repeat
+  rows. With a formula it is given the model frame. On the matrix interface it
   is given a data frame of the response, \code{y}, each predictor in a column
   under its own name, and \code{(weights)} and \code{(offset)} where there are
-  any; the rows stay in the order of the data. A sparse predictor is shown as the row numbers, missing
-  where it is, and a sparse matrix as one such column \code{x}. Its values
-  cannot be changed, nor those of a sparse column of a formula.
+  any. It must return those columns. The results are in the order of the rows
+  returned. \code{na.action(fit)} is the record the function left of the rows
+  it dropped, or one made from the row names.
+
+  Something the function is not given, such as a forest's \code{basis}
+  given as a vector or an \code{offset} given as a list, is matched to the rows
+  returned by their row names. So the function should keep the row names, and
+  should not put them back on rows it has sorted. Without them the rows
+  are taken to be all of them, in order, if no value that was there has changed;
+  otherwise the call stops.
+
+  A sparse predictor is shown under its own name as row numbers, missing where
+  the predictor is, and a sparse matrix as one such column (\code{x} if it is
+  all the predictors). Its missing values cannot be filled in: a changed
+  number stops the call.
 }
 \section{At Prediction}{
   Every \code{predict} method on a fit (\code{\link{predict.bart}} and

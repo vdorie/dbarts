@@ -1695,7 +1695,9 @@ forwardedBasis <- function(code, evaluate, env) {
 ## holds that the bases name, read over its own `heldRows`, `heldBases` the
 ## bases it holds with the text each was written as, `columns` the names of
 ## the data it was built from and `environment` whether those were an
-## environment's.
+## environment's. `held` are also the predictors a caller's own na.action
+## returned, on the matrix interface. `onlyHeld` says that nothing tells which
+## rows it returned (settledNaAction), so that a basis may name no other variable.
 formulaBasisSource <- function(formula, data) {
   if (!is.list(data) && !is.environment(data)) {
     data <- NULL
@@ -1703,10 +1705,24 @@ formulaBasisSource <- function(formula, data) {
   list(data = data, total = formulaRowsTotal(formula, data))
 }
 
-matrixBasisSource <- function(x, forests) {
+matrixBasisSource <- function(x, forests, settled = NULL) {
+  columns <- namedBlockColumns(x, declaredBasisNames(forests))
+  if (is.null(settled$rows)) {
+    return(list(data = columns, total = NROW(x)))
+  }
+  if (all(is.na(settled$rows))) {
+    return(list(
+      total = settled$total,
+      held = columns,
+      heldRows = NROW(x),
+      onlyHeld = TRUE
+    ))
+  }
+  # in the places of the rows handed over, as every other variable is
+  places <- match(seq_len(settled$total), settled$rows)
   list(
-    data = namedBlockColumns(x, declaredBasisNames(forests)),
-    total = NROW(x)
+    data = if (!is.null(columns)) lapply(columns, cutBasisRows, places),
+    total = settled$total
   )
 }
 
@@ -1723,6 +1739,9 @@ objectBasisSource <- function(object, forests) {
   total <- if (is.null(object@rows)) heldRows else dataRowsTotal(object)
   source <- list(
     data = NULL,
+    onlyHeld = heldRows > 0L &&
+      !is.null(object@rows) &&
+      all(is.na(object@rows)),
     total = total,
     heldRows = heldRows,
     heldBases = heldForestBases(object),
@@ -1863,6 +1882,14 @@ readFitBasis <- function(basis, source) {
       return(list(held = held, label = label))
     }
     names <- basisNames(basis)
+    others <- setdiff(names, names(source$held))
+    if (
+      isTRUE(source$onlyHeld) &&
+        length(others) > 0L &&
+        (any(names %in% names(source$held)) || any(others %in% source$columns))
+    ) {
+      knownRows(NA)
+    }
     if (!is.null(source$columns)) {
       absent <- setdiff(intersect(names, source$columns), names(source$held))
       if (length(absent) > 0L) {
@@ -1989,6 +2016,12 @@ buildFitBases <- function(
   expand = NULL
 ) {
   numForests <- length(reads)
+  needsRows <- function(read) {
+    !is.null(read) && is.null(read$held) && !isTRUE(read$onHeldRows)
+  }
+  if (any(vapply(reads, needsRows, NA))) {
+    knownRows(rows)
+  }
   combine <- function(first, then) {
     if (is.null(then)) {
       first

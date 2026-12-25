@@ -1111,7 +1111,8 @@ methods::setClass(
     pending = "ANY",
     # the positions, in the frame handed over, of the rows kept after 'subset'
     # and the na.action, in order, repeats and a padded NA included; NULL when
-    # every row is kept in order
+    # every row is kept in order, and all NA where a caller's own na.action left
+    # nothing to tell the rows by (see knownRows)
     rows = "integerOrNULL",
     # the number of rows handed over, which 'rows' are positions within; NULL
     # where 'rows' is
