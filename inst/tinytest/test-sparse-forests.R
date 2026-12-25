@@ -336,22 +336,27 @@ for (extra in arguments) {
     info = info
   )
 }
-# an na.action of the caller's may fill in a dense column beside a sparse one,
-# but not the sparse one, whose values it is not shown
+# a caller's own na.action may fill in a dense column beside a sparse one. The
+# sparse one it sees under its own name, as its rows' numbers, missing where it
+# is: those tell which of its rows came back, whatever names they have, and a
+# number that was changed stops
 fillIn <- function(columns) {
   function(object, ...) {
-    for (name in intersect(columns, names(object))) {
+    for (name in columns) {
       object[[name]][is.na(object[[name]])] <- 0
     }
     object
   }
 }
-standIn <- "(dbartsSparseMissing)"
 denseFrame$y <- sparseFrame$y <- y
 denseFrame$label <- sparseFrame$label <- label
 denseFrame$x4[c(3L, 9L)] <- sparseFrame$x4[c(3L, 9L)] <- NA
 sparseFrame$both <- sparseFrame$group
 sparseFrame$both[2L] <- NA
+unnamedRows <- function(object) {
+  rownames(object) <- NULL
+  object
+}
 for (response in c("y", "label")) {
   fit <- function(terms, data, action) {
     bart(
@@ -369,42 +374,64 @@ for (response in c("y", "label")) {
     )$yhat.train
   }
   terms <- c("x4", "x1", "group")
+  seen <- NULL
   expect_identical(
-    fit(terms, sparseFrame, fillIn("x4")),
+    fit(terms, sparseFrame, function(object, ...) {
+      seen <<- object
+      fillIn("x4")(object)
+    }),
     fit(terms, denseFrame, fillIn("x4")),
     info = response
   )
-  expect_error(
-    fit(terms, sparseFrame, fillIn(c("x4", standIn))),
-    "'na.action' changed values of 'x1', which is sparse; fill in",
-    fixed = TRUE,
-    info = response
-  )
-  expect_error(
-    fit(c("x1", "both"), sparseFrame, fillIn(standIn)),
-    "changed values of 'x1' and 'both', which are sparse",
-    fixed = TRUE,
-    info = response
-  )
-  # nor every value of one
-  expect_error(
-    fit("x1", sparseFrame, function(object, ...) {
-      object[[standIn]] <- object[[standIn]] * 2
-      object
-    }),
-    "changed values of 'x1', which is sparse",
-    info = response
-  )
-  # one that misses nothing is not shown, so the columns may be built anew
-  expect_identical(
-    fit(c("x4", "group"), sparseFrame, function(object, ...) {
-      as.data.frame(lapply(object, function(v) {
-        if (anyNA(v)) replace(v, is.na(v), 0) else v
-      }))
-    }),
-    fit(c("x4", "group"), denseFrame, fillIn("x4")),
-    info = response
-  )
+  expect_true(setequal(names(seen), c(response, terms)), info = response)
+  shown <- as.numeric(replace(
+    seq_len(nrow(denseFrame)),
+    is.na(denseFrame$x1),
+    NA
+  ))
+  expect_equal(as.numeric(seen$x1), shown, info = response)
+  # rows sorted, repeated and dropped, and without names
+  complete <- nrow(stats::na.omit(denseFrame[c(response, terms)]))
+  for (rows in list(complete:1, c(1L, 1:50, 7L), 11:30)) {
+    for (after in list(identity, unnamedRows)) {
+      action <- function(object, ...) after(stats::na.omit(object)[rows, ])
+      if (anyDuplicated(rows) > 0L && identical(after, unnamedRows)) {
+        # a number that is there twice may be one filled in
+        expect_error(
+          fit(terms, sparseFrame, action),
+          "cannot tell which rows 'na.action' returned",
+          info = response
+        )
+      } else {
+        expect_equal(
+          fit(terms, sparseFrame, action),
+          fit(terms, denseFrame, action),
+          info = paste(response, length(rows))
+        )
+      }
+    }
+  }
+  stops <- function(terms, action, name) {
+    expect_error(
+      fit(terms, sparseFrame, action),
+      paste0("'na.action' changed values of '", name, "', which is sparse"),
+      fixed = TRUE,
+      info = paste(response, name)
+    )
+  }
+  stops(terms, fillIn(c("x4", "x1")), "x1")
+  stops(c("x1", "both"), fillIn("both"), "both")
+  stops("x1", function(object, ...) transform(object, x1 = x1 * 2), "x1")
+  # a filled-in value that is some row's number, with the names kept or not
+  withOwn <- function(value, after) {
+    function(object, ...) {
+      after(transform(object, x1 = replace(x1, is.na(x1), value)))
+    }
+  }
+  for (after in list(identity, unnamedRows)) {
+    stops(c("x4", "x1"), withOwn(5, after), "x1")
+    stops(c("x4", "x1"), withOwn(denseFrame$x4[1L], after), "x1")
+  }
 }
 
 # beside a sparse column a dense offset() term is still the offset, and a

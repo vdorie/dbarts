@@ -544,227 +544,359 @@ sameDraws(
   fitKinds(transform(dfKinds, x1 = filled$x1))
 )
 
-# the rows a function keeps, in the order it gives them, are the data object's,
-# whatever names it leaves them
-completeRows <- which(complete.cases(df))
-rowsOf <- function(na.action, ...) {
-  dbarts::dbartsData(y ~ x1 + x2, df, na.action = na.action, ...)@rows
-}
-expect_identical(
-  rowsOf(function(object, ...) object[complete.cases(object), ]),
-  completeRows
-)
+# it is called once, and what it returns is fitted: the rows and the values of
+# lm's own model frame, in the order returned, whether they came back sorted,
+# repeated, dropped, changed or under other names
 renamed <- function(object) {
   rownames(object) <- NULL
   object
 }
-expect_identical(
-  rowsOf(function(object, ...) renamed(object[complete.cases(object), ])),
-  completeRows
-)
-expect_identical(
-  rowsOf(function(object, ...) {
-    renamed(na.omit(object)[rev(seq_along(completeRows)), ])
-  }),
-  rev(completeRows)
-)
 standard <- function(object) {
   object[] <- lapply(object, function(v) (v - mean(v)) / sd(v))
   object
 }
-renumbered <- function(object) {
-  rownames(object) <- as.character(seq_len(nrow(object)))
-  object
+complete <- function(object) object[complete.cases(object), ]
+rebuiltFill <- function(object) {
+  object <- lapply(object, function(v) {
+    replace(v, is.na(v), mean(v, na.rm = TRUE))
+  })
+  as.data.frame(object, optional = TRUE)
 }
-# with one predictor that is the second, by which this function sorts
-expect_error(
-  dbarts::dbartsData(y ~ x1, df, na.action = function(object, ...) {
-    object <- na.omit(object)
-    renamed(object[order(object[[2L]]), ])
-  }),
-  "cannot tell which rows 'na.action' returned"
+returns <- list(
+  dropped = complete,
+  recorded = stats::na.omit,
+  filled = fillEvery,
+  rebuilt = function(object) rebuiltFill(object),
+  sorted = function(object) object[order(object$x2), ],
+  "sorted, unnamed" = function(object) renamed(object[order(object$x2), ]),
+  changed = function(object) standard(complete(object)),
+  "changed, unnamed" = function(object) renamed(standard(complete(object))),
+  half = function(object) object[sample(nrow(object), nrow(object) %/% 2L), ],
+  repeated = function(object) complete(object)[c(1L, 1:50, 7L), ],
+  "repeated, unnamed" = function(object) {
+    renamed(complete(object)[c(1L, 1:50, 7L), ])
+  },
+  twice = function(object) rbind(complete(object), complete(object)),
+  lagged = function(object) {
+    object[-1L] <- lapply(object[-1L], function(v) c(NA, v[-length(v)]))
+    complete(object)
+  },
+  # names put back on sorted rows are believed
+  "put back" = function(object) {
+    sorted <- object[order(object$x2), ]
+    rownames(sorted) <- rownames(object)
+    sorted
+  }
 )
-# a fill that reads every column reads the row numbers the second time
-byLm <- function(object, ...) {
-  object <- renamed(object[!is.na(object$y), ])
-  holes <- is.na(object$x1)
-  fitted <- lm(x1 ~ ., replace(object, is.na(object), 0), subset = !holes)
-  object$x1[holes] <- predict(
-    fitted,
-    replace(object, is.na(object), 0)[holes, ]
-  )
-  object
-}
-expect_identical(rowsOf(byLm), which(!is.na(df$y)))
-# one that changes a value and sets the names again leaves the numbers
-expect_identical(
-  rowsOf(function(object, ...) {
-    renamed(transform(na.omit(object), y = exp(y)))
-  }),
-  completeRows
-)
-# names a function keeps say the rows, whatever they are and whatever it does to
-# the values, the row numbers with them; where it finds rows by their names, it
-# finds others, or none, the second time
-lagged <- function(object, ...) {
-  object[-1L] <- lapply(object[-1L], function(v) c(NA, v[-length(v)]))
-  object[-1L, ]
-}
-standardComplete <- function(object, ...) standard(na.omit(object))
-without <- function(object, ...) {
-  standard(object[!rownames(object) %in% c("5", "9"), ])
-}
-ours <- data.frame(y = sin(1:20), x1 = cos(1:20), x2 = sqrt(1:20))
-rowsOfOurs <- function(na.action, data = ours) {
-  dbarts::dbartsData(y ~ x1 + x2, data, na.action = na.action)@rows
-}
-expect_identical(rowsOfOurs(lagged), 2:20)
-expect_identical(
-  rowsOfOurs(standardComplete, transform(ours, x1 = replace(x1, 19:20, NA))),
-  1:18
-)
-expect_identical(rowsOfOurs(without), (1:20)[-c(5L, 9L)])
-expect_identical(
-  rowsOfOurs(function(object, ...) standard(object[c("7", "3", "12"), ])),
-  c(7L, 3L, 12L)
-)
-# as they do where it sets the names again, by the numbers under the given names
-expect_identical(
-  rowsOfOurs(function(object, ...) {
-    renamed(object[!rownames(object) %in% c("5", "9"), ])
-  }),
-  (1:20)[-c(5L, 9L)]
-)
-# names put back on rows that were sorted are not those of the rows
-putBack <- function(object, ...) {
-  sorted <- object[order(object$x1), ]
-  rownames(sorted) <- rownames(object)
-  sorted
-}
-expect_identical(rowsOfOurs(putBack), order(ours$x1))
-expect_equal(
-  model.frame(dbarts::dbartsData(ours[-1L], ours$y, na.action = putBack)),
-  model.frame(dbarts::dbartsData(ours[-1L], ours$y))
-)
-# a function that sorts by the names keeps them, though ours sort another way,
-# and whatever it then does to the values
-dates <- ours
-row.names(dates) <- as.character(as.Date("2024-01-01") + 0:19)
-expect_identical(
-  rowsOfOurs(
-    function(object, ...) lagged(object[order(rownames(object)), ]),
-    dates
-  ),
-  2:20
-)
-expect_identical(
-  rowsOfOurs(
-    function(object, ...) {
-      standard(object[order(as.integer(rownames(object))), ])
-    },
-    ours[20:1, ]
-  ),
-  20:1
-)
-# names that it sets again are not to be trusted, though they are given ones:
-# the numbers tell, or nothing does
-expect_error(
-  rowsOfOurs(function(object, ...) renumbered(without(object))),
-  "cannot tell which rows 'na.action' returned"
-)
-rNamed <- ours
-row.names(rNamed) <- paste0("r", 1:20)
-named <- function(change) {
+calls <- 0L
+counted <- function(action) {
   function(object, ...) {
-    object <- change(object[order(object$x1), ])
-    rownames(object) <- paste0("r", seq_len(nrow(object)))
-    object
+    calls <<- calls + 1L
+    action(object)
   }
 }
-expect_identical(
-  rowsOfOurs(named(function(object) transform(object, y = exp(y))), rNamed),
-  order(ours$x1)
-)
-expect_error(
-  rowsOfOurs(named(standard), rNamed),
-  "cannot tell which rows 'na.action' returned"
-)
-# the values of the call under the given names are those to compare
-expect_identical(
-  rowsOfOurs(function(object, ...) {
-    object <- object[!rownames(object) %in% c("5", "9"), ]
-    renamed(transform(object, y = exp(y)))
-  }),
-  (1:20)[-c(5L, 9L)]
-)
-# numbered last but one, and not as ranks are; and by na.omit's own rows
-for (case in list(
-  list(
-    function(object) renamed(object[order(object[[2L]]), ]),
-    completeRows[order(df$x1[completeRows])]
-  ),
-  list(function(object) replace(object, TRUE, lapply(object, rank)), NULL),
-  list(function(object) with(object, data.frame(y, x1, x2)), NULL)
-)) {
-  expect_identical(
-    rowsOf(function(object, ...) case[[1L]](na.omit(object))),
-    if (is.null(case[[2L]])) completeRows else case[[2L]]
+valuesOf <- function(frame) lapply(unname(as.list(frame)), as.vector)
+# a response missing in a row that is kept is refused, by lm too
+holed <- transform(df, y = filled$y, x2 = replace(x2, 90:92, NA))
+beside <- transform(holed, w = seq_len(n) / n, o = sin(seq_len(n)))
+for (name in names(returns)) {
+  action <- counted(returns[[name]])
+  asLm <- function(...) {
+    set.seed(3L)
+    stats::model.frame(y ~ x1 + x2, beside, ..., na.action = action)
+  }
+  doors <- list(
+    formula = function() {
+      dbarts::dbartsData(
+        y ~ x1 + x2,
+        beside,
+        weights = w,
+        offset = o,
+        na.action = action
+      )
+    },
+    matrix = function() {
+      dbarts::dbartsData(
+        as.matrix(beside[c("x1", "x2")]),
+        beside$y,
+        weights = beside$w,
+        offset = beside$o,
+        na.action = action
+      )
+    },
+    frame = function() {
+      dbarts::dbartsData(
+        beside[c("x1", "x2")],
+        beside$y,
+        weights = beside$w,
+        offset = beside$o,
+        na.action = action
+      )
+    }
+  )
+  # lm's weights must not be negative
+  if (startsWith(name, "changed")) {
+    inner <- returns[[name]]
+    action <- counted(function(object) {
+      object <- inner(object)
+      object[["(weights)"]] <- abs(object[["(weights)"]])
+      object
+    })
+  }
+  theirs <- asLm(weights = w, offset = o)
+  for (door in names(doors)) {
+    info <- paste(name, door)
+    calls <- 0L
+    set.seed(3L)
+    ours <- doors[[door]]()
+    expect_equal(calls, 1L, info = info)
+    frame <- model.frame(ours)
+    expect_equal(valuesOf(frame), valuesOf(theirs), info = info)
+    if (!is.null(attr(theirs, "na.action"))) {
+      expect_identical(
+        attr(frame, "na.action"),
+        attr(theirs, "na.action"),
+        info = info
+      )
+    }
+    if (door == "formula") {
+      expect_identical(rownames(frame), rownames(theirs), info = info)
+    }
+  }
+}
+
+# every function that takes one calls it once, for every family
+once <- function(expr) {
+  calls <<- 0L
+  force(expr)
+  expect_equal(
+    calls,
+    1L,
+    info = paste(deparse(substitute(expr)), collapse = "")
   )
 }
-# the names a function leaves as they are stand, also where they are "1" to "n"
-expect_null(
-  dbarts::dbartsData(
-    y ~ x1 + x2,
-    renamed(df[completeRows, ]),
-    na.action = function(object, ...) standard(na.omit(object))
-  )@rows
-)
-# rows that nothing tells stop
-for (unknown in list(
-  function(object) renamed(standard(object)),
-  function(object) renamed(standard(object[order(object$y), ])),
-  function(object) renumbered(standard(object)),
-  # every column, the row numbers too, shifted or mirrored
-  function(object) {
-    renamed(replace(object, TRUE, lapply(object, `+`, 1))[-nrow(object), ])
-  },
-  function(object) {
-    renamed(replace(
-      object,
-      TRUE,
-      lapply(object, function(v) {
-        max(v) + min(v) - v
-      })
-    ))
-  },
-  function(object) rbind(object, object)
-)) {
-  expect_error(
-    rowsOf(function(object, ...) unknown(na.omit(object))),
-    "cannot tell which rows 'na.action' returned"
-  )
+twoKinds <- transform(filled, kind = rep_len(c("a", "b", "c"), n))
+twoKinds$x1[c(3L, 9L)] <- NA
+action <- counted(function(object) renamed(complete(object)))
+of <- function(...) {
+  invisible(do.call(dbarts::bart, c(list(...), quick, na.action = action)))
 }
-# by the last column, wherever the function finds it
-byHalf <- function(object, ...) {
-  do.call(rbind, split(object, object[[ncol(object)]] > 0.5))
+positive <- pmax(twoKinds$y - median(twoKinds$y), 0)
+once(of(y ~ x1 + x2, twoKinds))
+once(of(twoKinds[c("x1", "x2")], twoKinds$y))
+once(of(kind ~ x1 + x2, twoKinds))
+once(of(twoKinds[c("x1", "x2")], factor(twoKinds$kind)))
+once(of(positive ~ x1 + x2, twoKinds, family = "hurdle.lognormal"))
+once(of(twoKinds[c("x1", "x2")], positive, family = "hurdle.lognormal"))
+times <- cbind(rep_len(1:3, n), 1)
+once(of(twoKinds[c("x1", "x2")], times, family = "hazard"))
+once(of(twoKinds[c("x1", "x2")], times, family = "aft"))
+once(dbarts::dbarts(y ~ x1 + x2, twoKinds, na.action = action))
+once(xbartAt(twoKinds, na.action = action))
+
+# the rows of the data that a fit's rows are: by the names kept, in place where
+# no value that was there changed, else not told
+rowsOf <- function(na.action, ...) {
+  data <- dbarts::dbartsData(y ~ x1 + x2, holed, na.action = na.action, ...)
+  expect_equal(data@rows.total, if (is.null(data@rows)) NULL else n)
+  data@rows
 }
-expect_identical(rowsOf(byHalf, subset = completeRows), {
-  completeRows[order(x2[completeRows] > 0.5)]
-})
-# a filled row that equals another is not taken for it
-few <- data.frame(y = c(1, 1, 2, 3), x1 = c(0, NA, 1, 0), x2 = c(1, 1, 0, 1))
-expect_null(
-  dbarts::dbartsData(y ~ x1 + x2, few, na.action = function(object, ...) {
-    as.data.frame(lapply(object, function(v) replace(v, is.na(v), 0)))
-  })@rows
-)
+completeRows <- which(complete.cases(holed))
+asAction <- function(change) function(object, ...) change(object)
+expect_identical(rowsOf(asAction(complete)), completeRows)
 expect_identical(
-  rowsOf(
-    function(object, ...) object[complete.cases(object), ],
-    subset = 100:11
-  ),
+  rowsOf(asAction(function(object) standard(complete(object)))),
+  completeRows
+)
+expect_identical(rowsOf(asAction(returns$sorted)), order(holed$x2))
+expect_null(rowsOf(asAction(rebuiltFill)))
+expect_identical(rowsOf(asAction(complete), subset = 100:11), {
   (100:11)[100:11 %in% completeRows]
+})
+for (name in c("sorted, unnamed", "changed, unnamed", "repeated", "twice")) {
+  expect_true(all(is.na(rowsOf(asAction(returns[[name]])))), info = name)
+}
+
+# its record of the rows left out is the fit's; without one the row names make
+# it, and without those there is none
+recordOf <- function(change) {
+  dbarts::dbartsData(y ~ x1 + x2, holed, na.action = asAction(change))@na.action
+}
+expect_identical(recordOf(stats::na.omit), recordOf(complete))
+expect_inherits(recordOf(complete), "omit")
+expect_null(recordOf(returns[["changed, unnamed"]]))
+expect_null(recordOf(returns$repeated))
+
+# what the function is not given is cut by the rows, where something tells them,
+# and stops where nothing does
+cannotTell <- paste(
+  "cannot tell which rows 'na.action' returned;",
+  "it should keep the row names"
 )
+dose <- seq_len(n) / n
+shifts <- list(zero = dose, positive = dose / 2)
+isPositive <- replace(positive, !complete.cases(holed), 1)
+basisOf <- function(...) {
+  sampler <- dbarts::dbarts(
+    ...,
+    forests = list(forest(), forest(basis = dose)),
+    control = dbarts::dbartsControl(n.chains = 1L, n.threads = 1L)
+  )
+  as.double(dbarts:::dataBases(sampler$data)[[2L]])
+}
+zeroOf <- function(...) {
+  fit <- do.call(
+    dbarts::bart,
+    c(
+      list(...),
+      quick,
+      list(family = "hurdle.lognormal", offset = shifts, keepSampler = TRUE)
+    )
+  )
+  as.double(dbarts:::dataOffset(fit$zero$fit$data))
+}
+holedFrame <- data.frame(y = isPositive, holed[c("x1", "x2")])
+doors <- list(
+  function(action) basisOf(y ~ x1 + x2, holed, na.action = action),
+  function(action) basisOf(holed[c("x1", "x2")], holed$y, na.action = action),
+  function(action) zeroOf(y ~ x1 + x2, holedFrame, na.action = action),
+  function(action) zeroOf(holed[c("x1", "x2")], isPositive, na.action = action)
+)
+for (i in seq_along(doors)) {
+  told <- function(change, rows) {
+    expect_equal(doors[[i]](counted(change)), dose[rows], info = i)
+  }
+  told(rebuiltFill, seq_len(n))
+  told(returns$sorted, order(holed$x2))
+  told(function(object) object[c(9:2, 30:60), ], c(9:2, 30:60))
+  for (name in c("sorted, unnamed", "repeated")) {
+    expect_error(
+      doors[[i]](asAction(returns[[name]])),
+      cannotTell,
+      fixed = TRUE,
+      info = paste(i, name)
+    )
+  }
+}
+# a basis on a predictor the function returned needs no rows; on anything else
+# beside it, it does, and beside a data object as well
+unnamed <- returns[["sorted, unnamed"]]
+other <- dose
+basisBy <- function(basis, ...) {
+  sampler <- dbarts::dbarts(
+    ...,
+    forests = list(forest(), forest(basis = basis)),
+    control = dbarts::dbartsControl(n.chains = 1L, n.threads = 1L)
+  )
+  as.double(dbarts:::dataBases(sampler$data)[[2L]])
+}
+spare <- transform(filled, spare = dose)
+object <- dbarts::dbartsData(y ~ x1 + x2, spare, na.action = asAction(unnamed))
+for (case in list(
+  list(object),
+  list(filled[c("x1", "x2")], filled$y, na.action = asAction(unnamed))
+)) {
+  by <- function(basis) do.call(basisBy, c(list(basis), case))
+  expect_equal(by("x1"), filled$x1[order(filled$x2)])
+  expect_error(by(quote(x1 * other)), cannotTell, fixed = TRUE)
+  expect_error(by(dose), cannotTell, fixed = TRUE)
+}
+expect_error(basisBy("spare", object), cannotTell, fixed = TRUE)
+# a K-column offset travels with the rows as a matrix, and is cut by them as a
+# data frame
+kindShift <- cbind(a = dose, b = 0, c = -dose)
+shiftOf <- function(offset, change) {
+  fit <- do.call(
+    dbarts::bart,
+    c(
+      list(factor(kind) ~ x1 + x2, twoKinds, offset = offset),
+      quick,
+      list(na.action = asAction(change), keepSampler = TRUE)
+    )
+  )
+  unname(dbarts:::dataCategoryOffset(fit$fit$data)[, 1L])
+}
+bothWays <- c(completeOf = "sorted, unnamed", repeats = "repeated")
+for (name in bothWays) {
+  change <- returns[[name]]
+  numbered <- change(transform(twoKinds, at = seq_len(n)))$at
+  expect_equal(shiftOf(kindShift, change), dose[numbered], info = name)
+  expect_error(
+    shiftOf(as.data.frame(kindShift), change),
+    cannotTell,
+    fixed = TRUE,
+    info = name
+  )
+}
+expect_equal(
+  shiftOf(as.data.frame(kindShift), returns$sorted),
+  dose[order(twoKinds$x2)]
+)
+
+# after rows came back sorted, repeated or without names, what the fit gives is
+# that of the rows returned
+for (name in c("sorted", "repeated", "sorted, unnamed", "changed, unnamed")) {
+  change <- returns[[name]]
+  returned <- change(filled)
+  both <- lapply(
+    list(
+      list(y ~ x1 + x2, filled, na.action = asAction(change)),
+      list(y ~ x1 + x2, returned)
+    ),
+    function(args) {
+      do.call(dbarts::bart, c(args, quick, seed = 5L, keepTrees = TRUE))
+    }
+  )
+  sameDraws(both[[1L]], both[[2L]])
+  for (get in list(
+    fitted,
+    residuals,
+    nobs,
+    function(fit) fit$y,
+    function(fit) {
+      dbarts::extract(fit)
+    },
+    function(fit) predict(fit, filled[1:5, ])
+  )) {
+    expect_equal(get(both[[1L]]), get(both[[2L]]), info = name)
+  }
+}
+# and na.exclude's record pads, whatever the order of the rows
+padding <- function(object, ...) {
+  object <- na.exclude(object)
+  object[rev(seq_len(nrow(object))), ]
+}
+padFrame <- holed
+row.names(padFrame) <- paste0("r", seq_len(n))
+padded <- do.call(
+  dbarts::bart,
+  c(list(y ~ x1 + x2, padFrame, na.action = padding), quick)
+)
+paddedLm <- lm(y ~ x1 + x2, padFrame, na.action = padding)
+expect_identical(is.na(residuals(padded)), is.na(residuals(paddedLm)))
+expect_identical(names(residuals(padded)), names(residuals(paddedLm)))
+# where the function then dropped or repeated rows, lm cannot pad: the names
+# tell the rows left out, or none are padded
+for (case in list(list(5:80, n), list(c(1L, 1:20), 21L))) {
+  shorter <- do.call(
+    dbarts::bart,
+    c(
+      list(y ~ x1 + x2, padFrame, na.action = function(object, ...) {
+        na.exclude(object)[case[[1L]], ]
+      }),
+      quick
+    )
+  )
+  values <- residuals(shorter)
+  expect_equal(length(values), case[[2L]])
+  if (length(values) == n) {
+    expect_identical(
+      names(values)[!is.na(values)],
+      row.names(na.omit(padFrame))[5:80]
+    )
+  }
+}
+
 # one that draws its values draws once
 drawing <- function(object, ...) {
   object <- object[!is.na(object$y), ]
@@ -1014,19 +1146,20 @@ if (requireNamespace("Matrix", quietly = TRUE)) {
     own(sparse[-3L, ], yFilled[-3L])
   )
 }
-# rows that 'subset' repeats or pads have one place in x and y
-for (case in list(
-  list(c(1:30, 1:9), function(object, ...) {
+# rows that 'subset' repeats or pads are given and returned as they are
+sameDraws(
+  own(xHoled, yWhole, subset = c(1:30, 1:9), na.action = function(object, ...) {
     object$a[is.na(object$a)] <- c(0.1, 0.2)
     object
   }),
-  list(c(1:9, NA), halve)
-)) {
-  expect_error(
-    own(xHoled, yWhole, subset = case[[1L]], na.action = case[[2L]]),
-    "'subset' repeats rows or has missing values"
-  )
-}
+  own(replace(xWhole[c(1:30, 1:9), ], c(3L, 33L), c(0.1, 0.2)), {
+    yWhole[c(1:30, 1:9)]
+  })
+)
+sameDraws(
+  own(xHoled, yWhole, subset = c(1:9, NA), na.action = halve),
+  own(rbind(xFilled[1:9, ], 0.5), c(yWhole[1:9], 0.5))
+)
 holed <- list(x = xHoled, y = yHoled)
 handFilled <- list(x = replace(xWhole, 3L, 0.5), y = replace(yWhole, 7L, 0.5))
 sameDraws(
@@ -1058,14 +1191,19 @@ for (drops in list(
   complete,
   function(object, ...) unnamed(na.omit(object)),
   function(object, ...) unnamed(complete(object)),
-  function(object, ...) as.data.frame(lapply(complete(object), `*`, 1)),
-  function(object, ...) complete(object)[38:1, ]
+  function(object, ...) as.data.frame(lapply(complete(object), `*`, 1))
 )) {
   sameDraws(
     own(xHoled, yHoled, na.action = drops),
     own(xWhole[-gone, ], yWhole[-gone])
   )
 }
+sameDraws(
+  own(xHoled, yHoled, na.action = function(object, ...) {
+    complete(object)[38:1, ]
+  }),
+  own(xWhole[-gone, ][38:1, ], yWhole[-gone][38:1])
+)
 # row names that are numbers may be the data's own or set again as text
 pulledIn <- function(object) {
   object[] <- lapply(object, function(v) {
@@ -1079,24 +1217,28 @@ numberFilled <- data.frame(
   y = yWhole,
   row.names = row.names(numberNamed)
 )[-gone, ]
+numbered <- function(object) {
+  row.names(object) <- as.character(1:40)[-gone]
+  object
+}
 for (case in list(
   list(
     function(object, ...) {
       row.names(object) <- as.character(1:40)
       complete(object)
     },
-    numberFilled
+    numbered(numberFilled)
   ),
   list(
     function(object, ...) as.data.frame(as.matrix(complete(unnamed(object)))),
-    numberFilled
+    numbered(numberFilled)
   ),
   list(
     function(object, ...) {
       object <- complete(object)
       standard(object[order(object$y), ])
     },
-    standard(numberFilled)
+    standard(numberFilled[order(numberFilled$y), ])
   ),
   list(
     function(object, ...) pulledIn(complete(object)),
@@ -1108,8 +1250,8 @@ for (case in list(
     own(case[[2L]][1:2], case[[2L]]$y)
   )
 }
-# the record is na.omit's
-for (drops in list("na.omit", complete, renamed)) {
+# the record is na.omit's, made from the row names where the function left none
+for (drops in list("na.omit", complete)) {
   expect_identical(
     own(xWhole, replace(yWhole, 1:7, NA), na.action = drops)$na.action[1:5],
     own(xWhole, replace(yWhole, 1:7, NA), na.action = na.omit)$na.action[1:5]
@@ -1122,11 +1264,11 @@ for (drops in list(later, renamed)) {
     own(xWhole[-c(1:5, 38L), ], yWhole[-c(1:5, 38L)])
   )
 }
-expect_error(
+sameDraws(
   own(xWhole, yHoled, na.action = function(object, ...) {
     complete(object)[c(1L, 1:20), ]
   }),
-  "cannot tell which rows"
+  own(xWhole[c(1L, 1:6, 8:21), ], yWhole[c(1L, 1:6, 8:21)])
 )
 expect_error(
   own(xWhole, yHoled, na.action = function(object, ...) object[0L, ]),
@@ -1228,6 +1370,10 @@ toP <- function(object, ...) {
 }
 multinomialOf <- function(...) own(kind ~ a + b, ..., family = "multinomial")
 sameDraws(multinomialOf(kinds, na.action = toP), multinomialOf(toP(kinds)))
+# whatever names the rows have
+sameValues <- function(a, b) {
+  expect_identical(unname(a$yhat.train), unname(b$yhat.train))
+}
 for (after in list(na.omit, complete, function(object) {
   unnamed(complete(object))
 })) {
@@ -1243,11 +1389,11 @@ for (after in list(na.omit, complete, function(object) {
     weights = quote(w),
     offset = shift[c(2L, 4:35), ]
   )
-  sameDraws(ours, alone)
+  sameValues(ours, alone)
   expect_equal(unname(ours$y), unname(alone$y))
   expect_equal(unname(residuals(ours)), unname(residuals(alone)))
 }
-# the row numbers name the rows where the function set the names again
+# rows whose names the function set again
 mixed <- c(seq(2L, 40L, 2L), seq(39L, 1L, -2L))
 relabeled <- function(object, ...) {
   row.names(object) <- NULL
@@ -1266,15 +1412,15 @@ for (filled in list(FALSE, TRUE)) {
   })
   frame$a[is.na(frame$a)] <- 0.5
   alone <- multinomialOf(frame[-c(4L, 9L), ])
-  sameDraws(ours, alone)
+  sameValues(ours, alone)
   expect_equal(unname(ours$y), unname(alone$y))
 }
-# as a reversed frame does on the matrix interface
-sameDraws(
+# as in a reversed frame on the matrix interface
+sameValues(
   own(xHoled, yHoled, na.action = function(object, ...) {
     relabeled(object[40:1, ])
   }),
-  own(xWhole[-gone, ], yWhole[-gone])
+  own(xWhole[-gone, ][38:1, ], yWhole[-gone][38:1])
 )
 # na.exclude's record pads the residuals
 padded <- function(object, ...) na.exclude(object)
@@ -1301,68 +1447,3 @@ expect_equal(
   unname(predict(scaled, data.frame(xWhole[1:5, ]))),
   unname(scaled$yhat.train[, 1:5, ])
 )
-
-# the function is called once where its rows hold what the rows of their names
-# held, or all of them in place, but for missing values; the second
-# call is on the same random numbers and leaves the stream as the first did
-calls <- 0L
-counted <- function(action) {
-  function(object, ...) {
-    calls <<- calls + 1L
-    action(object)
-  }
-}
-callsOf <- function(action, data = holed, formula = y ~ x) {
-  calls <<- 0L
-  own(formula, data, na.action = counted(action))
-  calls
-}
-narrow <- function(object) {
-  stopifnot(ncol(object) == 2L)
-  object
-}
-expect_equal(callsOf(na.omit), 1L)
-squared <- function(object) transform(halve(object), y = y^2)
-worded <- data.frame(xHoled, y = yHoled, row.names = paste0("r", 1:40))
-expect_equal(callsOf(halve), 1L)
-expect_equal(callsOf(function(object) unnamed(halve(object))), 1L)
-expect_equal(callsOf(squared, worded, y ~ a + b), 3L)
-expect_equal(callsOf(function(object) unnamed(complete(object))), 2L)
-calls <- 0L
-invisible(own(xHoled, yHoled, na.action = counted(complete)))
-expect_equal(calls, 1L)
-coarse <- data.frame(y = rep(0:1, 20L) + 0.5, x = rep(1:4, each = 10L))
-someRows <- function(object, ...) unnamed(object[sample(nrow(object), 30L), ])
-set.seed(4L)
-expect_equal(callsOf(someRows, coarse), 2L)
-after <- runif(1L)
-set.seed(4L)
-rowsDrawn <- sample(40L, 30L)
-expect_identical(after, runif(1L))
-set.seed(4L)
-expect_identical(
-  dbarts::dbartsData(
-    y ~ x,
-    coarse,
-    na.action = someRows,
-    keep.data = FALSE
-  )@rows,
-  rowsDrawn
-)
-expect_error(
-  own(y ~ x, holed, na.action = function(object, ...) {
-    unnamed(complete(halve(narrow(object)))[-1L, ])
-  }),
-  "cannot tell which rows"
-)
-set.seed(4L)
-row.names(coarse) <- paste0("r", 1:40)
-invisible(own(y ~ x, coarse, na.action = function(object, ...) {
-  object <- narrow(object)
-  object$x <- runif(40L)
-  object
-}))
-after <- runif(1L)
-set.seed(4L)
-rowsDrawn <- runif(40L)
-expect_identical(after, runif(1L))
