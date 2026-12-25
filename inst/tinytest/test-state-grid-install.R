@@ -17,6 +17,10 @@ source(
   local = TRUE
 )
 source(
+  system.file("common", "runUntil.R", package = "dbarts"),
+  local = TRUE
+)
+source(
   system.file("common", "withTree.R", package = "dbarts"),
   local = TRUE
 )
@@ -163,22 +167,23 @@ expect_identical(liveOf(stateOf(sampler)), liveOf(stored))
 # FALSE, as on the stored grid, and forced the leaf is merged on either
 inner <- x[, 1L] > min(x[, 1L]) & x[, 1L] < max(x[, 1L])
 collapsed <- ifelse(inner, 0.5, x[, 1L])
+stacked <- withStackedTree(stored, 1L)
 onFiner <- make()
 onStored <- make()
 onFiner$setCutPoints(finer, 1L, splits = "value")
 for (sampler in list(onFiner, onStored)) {
   sampler$setPredictor(collapsed, 1L, forceUpdate = TRUE)
   held <- stateOf(sampler)
-  expect_identical(withVisible(sampler$setState(stored)), visibly(FALSE))
+  expect_identical(withVisible(sampler$setState(stacked)), visibly(FALSE))
   expect_identical(stateOf(sampler), held)
   expect_identical(
-    withVisible(sampler$setState(stored, forceUpdate = TRUE)),
+    withVisible(sampler$setState(stacked, forceUpdate = TRUE)),
     forcedValue
   )
   expect_identical(cutPointsOf(sampler), attr(held, "cutPoints"))
 }
 expect_identical(liveOf(stateOf(onFiner)), liveOf(stateOf(onStored)))
-expect_false(identical(liveOf(stateOf(onFiner)), liveOf(stored)))
+expect_false(identical(liveOf(stateOf(onFiner)), liveOf(stacked)))
 
 # ---- off the grid declines ------------------------------------------------
 
@@ -1091,10 +1096,12 @@ handed@missing.seen <- sampler$data@missing.seen
 # the sampler's data field refuses a write
 sampler$dataHeld <- handed
 invisible(sampler$run(0L, 2L))
+expect_true(runUntil(sampler, function() {
+  length(thresholdsOn(stateOf(sampler), 1L)) > 0L
+}))
 sampler$storeState()
 own <- sampler$state
 expect_identical(attr(own, "cutPoints")[[1L]], c(0.5, 1.5, 2.5, 3.5, 4.5))
-expect_true(length(thresholdsOn(own, 1L)) > 0L)
 expectError(sampler$copy(), "a copy of an engine on more levels")
 reloaded <- reloadOf(sampler)
 expectError(reloaded$getPointer(), "a reload on fewer levels")

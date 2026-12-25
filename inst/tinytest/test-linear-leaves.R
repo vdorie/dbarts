@@ -445,7 +445,7 @@ local({
 # A k so small that a linear leaf's values are set by rounding rather than by
 # its rows and prior stops the fit with the sweep check's error, naming that
 # cause and k: a fixed k, a small scale in k's prior, and a logistic offset of
-# 1e16, which draws k down with it. Leaves the rows determine run at every k
+# 1e20, which draws k down with it. Leaves the rows determine run at every k
 # from 1e-10 to 1e-20, their fits those of the limit k -> 0. Two leaf covariates
 # with the same values make every leaf one its rows do not determine.
 local({
@@ -520,7 +520,7 @@ local({
     yb ~ x1 + x2 + x1Twin,
     d,
     family = "logistic",
-    offset = rep(1e16, n),
+    offset = rep(1e20, n),
     leaf.prior = linear(c("x1", "x1Twin")),
     n.trees = 5L,
     n.samples = 100L,

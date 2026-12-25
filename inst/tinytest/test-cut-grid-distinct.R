@@ -812,16 +812,26 @@ expect_identical(
 
 # ---- where the splits go ---------------------------------------------------
 
-# a column moved up by three and a half points' spacing. The grid moves with
-# it, so under "position" every threshold moves with the column; under
-# "value" every threshold stays as near where it was as the grid allows
+# a column moved up by 3.4 points' spacing, which leaves no threshold halfway
+# between two points. The grid moves with it, so under "position" every
+# threshold moves with the column; under "value" every threshold stays as near
+# where it was as the grid allows
 positioned <- warmed(cbind(z, w))
 valued <- warmed(cbind(z, w))
-before <- splitsOn(positioned, 2L)
 oldGrid <- cutPointsOf(positioned)[[2L]]
 spacing <- oldGrid[2L] - oldGrid[1L]
-shifted <- w + 3.5 * spacing
-expect_true(nrow(before) > 3L)
+shifted <- w + 3.4 * spacing
+# run on, alike, until the moved grid reaches down to every threshold and no
+# leaf loses its rows where the thresholds stay
+for (sampler in list(positioned, valued)) {
+  expect_true(runUntil(sampler, function() {
+    at <- splitsOn(sampler, 2L)$value
+    length(at) > 3L &&
+      min(at) > oldGrid[4L] &&
+      sampler$copy()$setPredictor(shifted, 2L, updateCutPoints = "value")
+  }))
+}
+before <- splitsOn(positioned, 2L)
 expect_null(positioned$setPredictor(
   shifted,
   2L,
@@ -861,10 +871,13 @@ expect_error(
   pattern = "'splits' must be one of \"position\", \"value\"",
   fixed = TRUE
 )
+# less than any row lies above a point of the grid, so that no row changes side
+nudge <- outer(w, oldGrid, "-")
+nudge <- min(nudge[nudge > 0]) / 2
 # a grid holding every old point and one more above each: by value each
 # threshold stays on its point, no row moves and nothing changes but the
 # grid; by position each split moves up to the added point above it
-finer <- sort(c(oldGrid, oldGrid + spacing / 2))
+finer <- sort(c(oldGrid, oldGrid + nudge))
 byValue <- warmed(cbind(z, w))
 byPosition <- warmed(cbind(z, w))
 untouched <- warmed(cbind(z, w))
@@ -880,11 +893,11 @@ expect_identical(match(moved$value, finer), 2L * match(before$value, oldGrid))
 # by position, a grid of the held count keeps every split where it is on the
 # grid, whatever the points: the default, and what the column did before
 sameCount <- warmed(cbind(z, w))
-sameCount$setCutPoints(oldGrid + spacing / 4, 2L, splits = "position")
+sameCount$setCutPoints(oldGrid + nudge, 2L, splits = "position")
 kept <- splitsOn(sameCount, 2L)
 expect_identical(kept$tree, before$tree)
 expect_identical(
-  match(kept$value, oldGrid + spacing / 4),
+  match(kept$value, oldGrid + nudge),
   match(before$value, oldGrid)
 )
 # and a shorter grid rescales: on half the points no split is past the end

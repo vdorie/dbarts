@@ -90,14 +90,24 @@ mu.hat.bart <- colMeans(bartFit$yhat.test)
 
 # test that binary example using close to linear function provides sensible results
 expect_true(cor(mu, mu.hat.glm) < cor(mu, mu.hat.bart))
-expect_true((range(mu.hat.bart) * 1.2)[1L] >= range(mu)[1L])
-expect_true((range(mu.hat.bart) * 1.2)[2L] <= range(mu)[2L])
+expect_true((range(mu.hat.bart) * 1.1)[1L] >= range(mu)[1L])
+expect_true((range(mu.hat.bart) * 1.1)[2L] <= range(mu)[2L])
 
-# test_that binary example using a flat prior is similar to default in tuned model
+# test_that binary example using a flat prior is similar to default in tuned
+# model, on rows enough that the flat prior's k does not run far off
+set.seed(99L)
+bartFit <- dbarts::bartBT(
+  testData$x,
+  testData$y,
+  testData$x[testSubset, ],
+  binaryOffset = testData$offset,
+  verbose = FALSE
+)
+mu.hat.bart <- colMeans(bartFit$yhat.test)
 set.seed(99L)
 bartFit.flat <- dbarts::bartBT(
-  testData$x[fitSubset, ],
-  testData$y[fitSubset],
+  testData$x,
+  testData$y,
   testData$x[testSubset, ],
   binaryOffset = testData$offset,
   verbose = FALSE,

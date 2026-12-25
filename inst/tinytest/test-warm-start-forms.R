@@ -833,7 +833,7 @@ expect_identical(
 # The verdict is on the trees each chain takes. A donor that keeps draws
 # gives those and never its live trees: fitted under a limit of one variable
 # a tree its draws are clean for such a sampler, and fitted free they are not
-keeping <- list(n.trees = 10L, keepTrees = TRUE)
+keeping <- list(n.trees = 30L, keepTrees = TRUE)
 limited <- stateOf(additive(sweeps = 60L, control = keeping))
 free <- stateOf(make(sweeps = 60L, control = keeping))
 savedFields <- sub("^tree", "saved", treeFields)
@@ -844,7 +844,7 @@ mixed <- function(live, kept) {
   live
 }
 recipient <- function(chains = 1L) {
-  additive(control = list(n.trees = 10L, n.chains = chains))
+  additive(control = list(n.trees = 30L, n.chains = chains))
 }
 for (draw in 1L:3L) {
   expect_identical(recipient()$installTrees(mixed(limited, free), draw), FALSE)
