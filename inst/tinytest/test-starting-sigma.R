@@ -72,6 +72,38 @@ expect_identical(
   summary(lm(y.ss ~ x.dup, weights = w.ss))$sigma
 )
 
+# a column that depends on another but for 1e-9 of it is dropped at lm's
+# tolerance
+x.near <- cbind(x.ss, x.ss[, 1L] + 1e-9 * seq_len(nrow(x.ss)) %% 7)
+expect_true(anyNA(coef(lm(y.ss ~ x.near))))
+expect_identical(
+  dbarts:::residualStandardError(y.ss, x.near, NULL, NULL),
+  summary(lm(y.ss ~ x.near))$sigma
+)
+
+# no row with a response, in lm.fit's words
+expect_error(
+  dbarts:::residualStandardError(rep(NA_real_, 5L), matrix(1:5), NULL, NULL),
+  "0 (non-NA) cases",
+  fixed = TRUE
+)
+
+# the predictors an infinite value keeps from the regression, by name or place,
+# whatever they are stored as; one below zero counts, and a missing one does not
+infinite <- dbarts:::nonFinitePredictorNames
+x.inf <- cbind(a = c(1, 2, 3), b = c(NA, -Inf, 0), c = c(Inf, NaN, 1), d = NA)
+expect_identical(infinite(x.inf), c("b", "c"))
+expect_identical(infinite(unname(x.inf)), c("2", "3"))
+expect_identical(infinite(x.inf[, c("a", "d")]), character(0L))
+expect_identical(infinite(matrix(1:4, 2L)), character(0L))
+x.mixed <- data.frame(a = x.inf[, "a"], b = x.inf[, "b"], i = 1:3)
+x.mixed$f <- factor(c("p", "q", "p"))
+x.mixed$s <- Matrix::sparseVector(Inf, 2L, 3L)
+x.mixed$t <- Matrix::sparseVector(1, 2L, 3L)
+x.mixed <- dbarts:::dataPredictors(dbartsData(x.mixed, 1:3))
+expect_inherits(x.mixed, "dbartsMixedMatrix")
+expect_identical(infinite(x.mixed), c("b", "s"))
+
 # a missing response: lm's default na.action drops the row before fitting,
 # and so does this
 y.na <- y.ss

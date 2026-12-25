@@ -598,22 +598,40 @@ refuseLeafCovariateInfinite <- function(data, leafPrior) {
   invisible(NULL)
 }
 
+## Whether any of a vector's or a matrix's values is infinite, read in place:
+## is.infinite() makes a logical as long as they are.
+holdsInfinite <- function(values) {
+  is.double(values) &&
+    (max(values, -Inf, na.rm = TRUE) == Inf ||
+      min(values, Inf, na.rm = TRUE) == -Inf)
+}
+
 ## The names (or 1-based positions) of a predictor source's columns holding an
 ## infinite value, which the regression behind the starting sigma estimate
-## cannot take. A sparse-stored column is read from its stored entries.
+## cannot take. A sparse-stored column is read from its stored entries, and a
+## matrix's columns, each a copy, only where the matrix holds one.
 nonFinitePredictorNames <- function(x) {
   if (inherits(x, "dgCMatrix")) {
     bad <- unique(sparseEntryColumns(x)[is.infinite(sparseValues(x))])
     names <- x@Dimnames[[2L]]
   } else {
-    bad <- which(vapply(
-      seq_len(ncol(x)),
+    column <- if (inherits(x, "dbartsMixedMatrix")) {
       function(j) {
-        column <- predictorSourceColumn(x, j, ncol(x), nrow(x))
-        any(is.infinite(if (is.list(column)) column$x else column))
-      },
-      FALSE
-    ))
+        source <- x$map[[j]]
+        if (source > 0L) {
+          x$dense[[source]]
+        } else {
+          predictorSourceColumn(x, j, ncol(x), nrow(x))$x
+        }
+      }
+    } else {
+      function(j) x[, j]
+    }
+    bad <- if (is.matrix(x) && !holdsInfinite(x)) {
+      integer(0L)
+    } else {
+      which(vapply(seq_len(ncol(x)), function(j) holdsInfinite(column(j)), NA))
+    }
     names <- colnames(x)
   }
   if (is.null(names)) as.character(bad) else names[bad]
