@@ -262,11 +262,15 @@ withMaskAsWeights <- function(data) {
   withoutMask(data)
 }
 
-## The names of the frame's columns that start with any of `prefixes`: the
-## sampler's own per-row columns, '(active)', '(basis.<label>)' and
-## '(forest.weights.<label>)'.
-samplerColumnNames <- function(frame, prefixes) {
-  names <- names(frame)
+## The names of the columns of a sampler's frame that start with any of
+## `prefixes`: the sampler's own per-row columns, '(active)', '(basis.<label>)'
+## and '(forest.weights.<label>)', and no predictor that is named as one.
+samplerColumnNames <- function(data, prefixes) {
+  layout <- data@layout
+  names <- setdiff(
+    names(data@model.frame),
+    c(layout$column, layout$names, layout$source)
+  )
   names[Reduce(
     `|`,
     lapply(prefixes, function(prefix) startsWith(names, prefix))
@@ -282,7 +286,7 @@ takeSamplerColumns <- function(to, from) {
   }
   held <- unclass(from@model.frame)
   frame <- to@model.frame
-  for (name in samplerColumnNames(held, c("(active)", "(forest.weights."))) {
+  for (name in samplerColumnNames(from, c("(active)", "(forest.weights."))) {
     frame <- setFrameColumn(frame, name, held[[name]])
   }
   putSlot(to, "model.frame", frame)

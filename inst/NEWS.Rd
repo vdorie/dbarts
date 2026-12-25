@@ -779,6 +779,15 @@
             residual sd (1 on a family with none), and \code{nobs()}, the
             rows in its likelihood, as an \code{lm} or \code{glm} fit does;
             0.9-34 returned an empty vector with a warning and an error.
+      \item \code{model.frame()}, \code{terms()} and \code{model.matrix()}
+            work on every fit, as on an \code{lm} fit, and so does
+            \code{formula()}: the data are those of the sampler the fit kept,
+            or are read again from its call. In 0.9-34 the first three
+            stopped, and \code{formula()} stopped on a \code{bart()} fit
+            (now \code{bartBT()}) and returned the predictors of a
+            \code{bart2()} fit made from a matrix. \code{update()} takes a
+            new formula for a \code{bartBT()} fit and for one whose formula
+            has a \code{.}.
       \item \code{dbarts} and \code{dbartsSpec} take \code{n.trees}, the
             tree count of the forest with no \code{basis}, and \code{dbarts}
             and \code{dbartsData} take \code{n.cuts} and
