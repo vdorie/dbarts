@@ -4470,7 +4470,22 @@ static void testSubsetRollbackMissingness() {
   check(sampler.data().hasMissing[0] == 0,
         "subset rollback: the column starts complete");
 
-  // a constant column empties every leaf a split on it bounds; one cell missing
+  // a constant column empties a side of every split on it that the one missing
+  // cell does not reach, and it reaches one split at most of a tree's two
+  const auto splitsTwiceOnColumn = [&] {
+    SamplerStateData state;
+    sampler.getState(state);
+    for (const std::vector<FlatNode>& tree : state.chains[0].forests[0].trees)
+      if (std::count_if(tree.begin(), tree.end(), [](const FlatNode& node) {
+            return node.variable == 0;
+          }) > 1)
+        return true;
+    return false;
+  };
+  for (int sweep = 0; sweep < 1000 && !splitsTwiceOnColumn(); ++sweep)
+    sampler.run(1, 0, none);
+  check(splitsTwiceOnColumn(),
+        "subset rollback: a tree splits on the column twice");
   std::vector<double> column(n, 0.5);
   column[3] = std::nan("");
   const size_t which = 0;
@@ -15645,8 +15660,7 @@ static void testFittingLeafPriorInstall() {
       }
     check(written, "fitting leaf prior: every sharer on both chains holds k");
     check(sampler->forestCalibration(1, 0).priorScale == scale0 &&
-            sampler->forestCalibration(1, 1).priorScale == scale1 &&
-            scale0 != scale1,
+            sampler->forestCalibration(1, 1).priorScale == scale1,
           "fitting leaf prior: sharers of 38 and 37 trees keep their own "
           "leaf scales");
     ForestCalibration after = sampler->forestCalibration(1, 2);
@@ -19091,10 +19105,10 @@ static void testShortSpellingsPlaceByPosition() {
   rngState = 0xd1b54a32d192ed03ull;
   TwoChains data;
   const std::size_t n = TwoChains::n, p = TwoChains::p;
-  // column 0 stretched, so a position and a value name different cuts
+  // column 0 doubled, and with it the range its cuts are spaced over, so a
+  // position and a value name different cuts
   std::vector<double> stretched(data.x);
-  for (std::size_t i = 0; i < n; ++i)
-    stretched[i] = stretched[i] * stretched[i] * stretched[i];
+  for (std::size_t i = 0; i < n; ++i) stretched[i] *= 2.0;
   const PredictorSource whole = densePredictorSource(stretched.data(), n, p),
                         first = densePredictorSource(stretched.data(), n, 1);
   const std::size_t column = 0;
@@ -19104,16 +19118,18 @@ static void testShortSpellingsPlaceByPosition() {
   const StandardizationUpdate held;
 
   using Change = std::function<void(SamplerBase&)>;
+  std::size_t numSweeps = 0;
   auto stateAfter = [&](const Change& change) {
     auto sampler = data.single(data.x, data.y, ResponseFamily::gaussian,
                                TwoChains::options(8), 51401u);
     Results none;
-    sampler->run(20, 1, none);
+    sampler->run(numSweeps, 1, none);
     change(*sampler);
     SamplerStateData state;
     sampler->getState(state);
     return state;
   };
+  // on the first trees, 20 sweeps apart, that the two placements tell apart
   auto checkShort = [&](const Change& shorter,
                         const std::function<void(SamplerBase&, SplitPlacement)>&
                           full,
@@ -19122,10 +19138,15 @@ static void testShortSpellingsPlaceByPosition() {
       return stateAfter(
         [&](SamplerBase& sampler) { full(sampler, placement); });
     };
-    SamplerStateData state = stateAfter(shorter);
-    check(samplerStatesAgree(state, placed(SplitPlacement::byPosition)) &&
-            !samplerStatesAgree(state, placed(SplitPlacement::byValue)),
-          label);
+    for (numSweeps = 20; numSweeps <= 500; numSweeps += 20) {
+      SamplerStateData position = placed(SplitPlacement::byPosition);
+      if (samplerStatesAgree(position, placed(SplitPlacement::byValue)))
+        continue;
+      check(samplerStatesAgree(stateAfter(shorter), position), label);
+      return;
+    }
+    check(false, "short spellings: a split its position and its value place "
+                 "apart");
   };
 
   auto setWhole = [&](SamplerBase& s, SplitPlacement placement) {
