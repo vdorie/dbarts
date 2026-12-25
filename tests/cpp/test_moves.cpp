@@ -3808,11 +3808,6 @@ static void checkRowsStayInOrder(const char* leaf, SamplerOptions options) {
   std::vector<double> x, y, xLonger, yLonger;
   makeMutationData(x, y, n);
   makeMutationData(xLonger, yLonger, n + 57);
-  const auto nudged = [&](double by) {
-    std::vector<double> moved(x);
-    for (double& v : moved) v = (1.0 - by) * v + by * runif01();
-    return moved;
-  };
 
   ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
   ext_rng_setSeed(rng, 314159);
@@ -3842,10 +3837,15 @@ static void checkRowsStayInOrder(const char* leaf, SamplerOptions options) {
   };
   sweep("creation");
 
-  std::vector<double> xNew = nudged(0.01);
+  // each row at another's place: every leaf keeps its number of rows, so no
+  // tree can refuse
+  std::vector<double> xNew(2 * n);
+  for (size_t j = 0; j < 2; ++j)
+    std::reverse_copy(x.begin() + j * n, x.begin() + (j + 1) * n,
+                      xNew.begin() + j * n);
   check(sampler.setPredictor(xNew.data(), false, false) ==
           PredictorUpdateResult::accepted,
-        "a small change to the predictors is taken");
+        "the predictors' rows reversed are taken");
   sweep("setPredictor");
   // every value on a few cells of the grid, which empties leaves
   for (size_t i = 0; i < 2 * n; ++i) xNew[i] = 0.5 + 0.001 * x[i];
@@ -3855,7 +3855,7 @@ static void checkRowsStayInOrder(const char* leaf, SamplerOptions options) {
   sweep("a refused setPredictor");
   (void) sampler.setPredictor(xNew.data(), true, true);
   sweep("a forced setPredictor");
-  xNew = nudged(0.02);
+  for (size_t i = 0; i < 2 * n; ++i) xNew[i] = 0.98 * x[i] + 0.02 * runif01();
   const size_t column = 1;
   (void) sampler.updatePredictor(xNew.data() + n, &column, 1, true, false);
   sweep("updatePredictor");
