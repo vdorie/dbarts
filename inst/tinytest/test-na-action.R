@@ -769,6 +769,11 @@ for (i in seq_along(doors)) {
   told(rebuiltFill, seq_len(n))
   told(returns$sorted, order(holed$x2))
   told(function(object) object[c(9:2, 30:60), ], c(9:2, 30:60))
+  # with na.omit's record of more rows than are left
+  told(
+    function(object) head(stats::na.omit(object), 30L),
+    head(which(complete.cases(holed)), 30L)
+  )
   for (name in c("sorted, unnamed", "repeated")) {
     expect_error(
       doors[[i]](asAction(returns[[name]])),
@@ -1297,6 +1302,38 @@ expect_error(
   "must return the columns it is given, 'y', 'a', 'b', and no others"
 )
 
+# na.exclude's record pads also where the names were lost
+unnamedPadding <- function(object, ...) {
+  object <- na.exclude(object)
+  row.names(object) <- NULL
+  object
+}
+expect_equal(
+  which(is.na(residuals(own(xWhole, yHoled, na.action = unnamedPadding)))),
+  which(is.na(yHoled))
+)
+# a matrix's row names go with its rows
+expect_identical(
+  names(fitted(own(
+    structure(xWhole, dimnames = list(paste0("r", 1:40), c("a", "b"))),
+    yHoled,
+    na.action = complete
+  ))),
+  paste0("r", which(!is.na(yHoled)))
+)
+# one offset for every row is no column of what the function is given, and
+# weights of another length are refused as they are without one
+sameDraws(
+  own(xWhole, yHoled, offset = 0.5, na.action = complete),
+  own(xWhole, yHoled, offset = 0.5)
+)
+expect_error(
+  own(xWhole, yHoled, weights = 1:7, na.action = complete),
+  "'weights' must have the same length as 'y'"
+)
+# rows all kept in their order are recorded as no rows
+expect_null(dbarts::dbartsData(xWhole, yWhole, na.action = complete)@rows)
+
 # every family fits the values and records the rows dropped where the function
 # does not, so what the fit holds is cut with them
 kindOf <- rep_len(c("p", "q", "r"), 40L)
@@ -1451,6 +1488,25 @@ for (fit in list(
 )) {
   expect_equal(unname(which(is.na(residuals(fit)[, 1L]))), 3L)
 }
+# an offset by category goes with the rows, in a data frame as in a matrix
+byKind <- cbind(ppoints(40L), 0, -1)
+colnames(byKind) <- levels(factor(kindOf))
+sameDraws(
+  own(
+    xHoled,
+    factor(kindOf),
+    family = "multinomial",
+    offset = as.data.frame(byKind),
+    na.action = padded
+  ),
+  own(
+    xHoled,
+    factor(kindOf),
+    family = "multinomial",
+    offset = byKind,
+    na.action = na.exclude
+  )
+)
 # a term that keeps its training values is coded with them on new rows; scale()
 # comes back to the last digit there, as poly() does not
 scaled <- own(
@@ -1689,6 +1745,64 @@ expect_equal(
   basisOf(y ~ x1 + late, twoLevels, na.action = fillFirst, basis = ~late),
   basisOf(y ~ x1 + late, fillFirst(twoLevels), basis = ~late)
 )
+# one written as a predictor is, log(x2), is what was returned under that name,
+# with the row names or without them
+for (named in c(TRUE, FALSE)) {
+  cubed <- function(o) {
+    o <- dropOnly(o)
+    o[["log(x2)"]] <- o[["log(x2)"]]^3
+    if (!named) {
+      row.names(o) <- NULL
+    }
+    o
+  }
+  expect_equal(
+    basisOf(
+      y ~ x1 + log(x2),
+      rowData,
+      na.action = cubed,
+      basis = ~ log(x2)
+    ),
+    log(dropOnly(rowData)$x2)^3
+  )
+}
+# and not changed by a change to x2, a predictor beside it
+expect_equal(
+  basisOf(
+    y ~ x1 + x2 + log(x2),
+    rowData,
+    na.action = function(o) {
+      o$x2 <- o$x2^3
+      dropOnly(o)
+    },
+    basis = ~ log(x2)
+  ),
+  log(dropOnly(rowData)$x2)
+)
+# as is a factor of which only the order of the levels changed
+twoLevels$group <- factor(ifelse(twoLevels$late, "b", "a"))
+reversed <- function(o) {
+  o$group <- factor(o$group, levels = c("b", "a"))
+  fillFirst(o)
+}
+expect_equal(
+  basisOf(y ~ x1 + group, twoLevels, na.action = reversed, basis = ~group),
+  basisOf(y ~ x1 + group, reversed(twoLevels), basis = ~group)
+)
+# numbers of another type have not changed
+twoLevels$count <- seq_len(60L)
+expect_equal(
+  basisOf(
+    y ~ x1 + count,
+    twoLevels,
+    na.action = function(o) {
+      o$count <- as.double(o$count)
+      dropOnly(o)
+    },
+    basis = ~ scale(count)
+  ),
+  as.vector(scale(1:60))[!is.na(rowData$x1)]
+)
 # copies of a row that 'subset' made and the function told apart
 apart <- function(o) {
   o <- fillFirst(o)
@@ -1758,6 +1872,11 @@ hazardFit <- function(action) {
 expect_equal(
   hazardFit(function(o) stats::na.exclude(o)),
   hazardFit(stats::na.exclude)
+)
+# which can have dropped more rows than its record, na.omit's, says
+expect_equal(
+  hazardFit(function(o) head(stats::na.omit(o), 20L))[[1L]],
+  hazardFit(function(o) head(complete(o), 20L))[[1L]]
 )
 # a function is called as lm calls it, whatever attributes it has
 calledFrom <- NULL

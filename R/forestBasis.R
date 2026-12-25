@@ -1737,14 +1737,14 @@ returnedBasisSource <- function(columns, rows, total, numRows, data) {
     names(columns),
     function(name) {
       was <- cutBasisRows(data[[name]], rows)
-      !identical(values(was), values(columns[[name]]))
+      is <- columns[[name]]
+      !identical(values(was), values(is)) ||
+        is.factor(was) && !identical(levels(was), levels(is))
     },
     NA
   )
   placed <- lapply(columns, cutBasisRows, match(seq_len(total), rows))
-  if (
-    all(is.na(rows)) || !identical(lapply(placed, cutBasisRows, rows), columns)
-  ) {
+  if (!identical(lapply(placed, cutBasisRows, rows), columns)) {
     source$onlyHeld <- TRUE
     source$changed <- names(columns)
   } else {
@@ -1757,13 +1757,13 @@ returnedBasisSource <- function(columns, rows, total, numRows, data) {
 
 ## The bases a formula's fit read from the data it was given, `reads`, with
 ## those that name a column of the data object made of it, `object`, read again
-## from what a caller's own na.action returned for that column. `source` is
-## where they were read and `forests` declares them.
+## from what a caller's own na.action returned for that column. One written as a
+## predictor is, log(x), is what was returned for that. `source` is where they
+## were read and `forests` declares them.
 readReturnedBases <- function(reads, forests, source, object) {
   isRead <- !vapply(reads, is.null, NA)
   bases <- lapply(forests, `[[`, "basis")
   named <- unique(unlist(lapply(bases[isRead], basisNames)))
-  columns <- heldDataColumns(object, named)
   numRows <- NROW(dataResponse(object))
   rows <- if (is.null(object@rows)) seq_len(numRows) else object@rows
   total <- if (is.null(object@rows)) numRows else dataRowsTotal(object)
@@ -1772,8 +1772,25 @@ readReturnedBases <- function(reads, forests, source, object) {
     data <- mget(intersect(named, ls(data, all.names = TRUE)), envir = data)
   }
   terms <- predictorAttr(object, "terms")
-  predictors <- lapply(attr(terms, "term.labels"), str2lang)
-  predictors <- as.character(Filter(is.name, predictors))
+  predictors <- vapply(
+    attr(terms, "term.labels"),
+    function(label) {
+      term <- str2lang(label)
+      if (is.name(term)) as.character(term) else label
+    },
+    ""
+  )
+  written <- vapply(
+    reads,
+    function(read) if (length(read$frame) == 1L) names(read$frame) else "",
+    ""
+  )
+  written[!written %in% setdiff(predictors, named)] <- NA
+  for (index in which(!is.na(written))) {
+    data[[written[index]]] <- reads[[index]]$frame[[1L]]
+  }
+  named <- c(named, written[!is.na(written)])
+  columns <- heldDataColumns(object, named)
   # the block has one that is a matrix by its columns
   for (name in setdiff(intersect(named, predictors), names(columns))) {
     was <- as.matrix(cutBasisRows(data[[name]], knownRows(rows)))
@@ -1797,8 +1814,16 @@ readReturnedBases <- function(reads, forests, source, object) {
   columns[isLogical] <- lapply(columns[isLogical], as.logical)
   source <- returnedBasisSource(columns, rows, total, numRows, data)
   for (index in which(isRead)) {
-    if (any(basisNames(bases[[index]]) %in% source$changed)) {
-      reads[[index]] <- readFitBasis(bases[[index]], source)
+    from <- written[index]
+    if (is.na(from)) {
+      if (any(basisNames(bases[[index]]) %in% source$changed)) {
+        reads[[index]] <- readFitBasis(bases[[index]], source)
+      }
+    } else if (from %in% source$changed) {
+      frame <- cutBasisFrame(reads[[index]]$frame, rep_len(1L, numRows))
+      frame[[1L]] <- columns[[from]]
+      reads[[index]]$frame <- frame
+      reads[[index]]$onHeldRows <- TRUE
     }
   }
   reads
@@ -1817,9 +1842,7 @@ objectBasisSource <- function(object, forests) {
   total <- if (is.null(object@rows)) heldRows else dataRowsTotal(object)
   source <- list(
     data = NULL,
-    onlyHeld = heldRows > 0L &&
-      !is.null(object@rows) &&
-      all(is.na(object@rows)),
+    onlyHeld = !is.null(object@rows) && all(is.na(object@rows)),
     total = total,
     heldRows = heldRows,
     heldBases = heldForestBases(object),
