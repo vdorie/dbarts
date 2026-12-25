@@ -1095,7 +1095,9 @@ methods::setClass(
     layout = "listOrNULL",
     # what each matrix term of the formula (poly(), scale(), a matrix variable)
     # was: NULL, or a list named by the terms, each list(width, attributes),
-    # by which model.frame() gives the term whole, as the formula made it.
+    # by which model.frame() gives the term whole, as the formula made it, and
+    # what each other column was whose class the engine's does not say (text, a
+    # date, an ordered factor), as list(column), the column with no rows.
     # NULL on an object that keeps its frame, which makes them again
     term.templates = "listOrNULL",
     # whether every sparse column of the predictors was made here from a

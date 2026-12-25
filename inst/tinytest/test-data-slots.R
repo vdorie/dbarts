@@ -353,7 +353,7 @@ expect_identical(
 block <- objects[["frame, not kept"]]
 expect_identical(
   names(block@term.templates),
-  c("poly(x2, 2)", "splines::ns(x1, df = 3)", "scale(x2)", "M")
+  c("poly(x2, 2)", "splines::ns(x1, df = 3)", "scale(x2)", "M", "o")
 )
 expect_identical(samplers$frame$data@term.templates, block@term.templates)
 expect_null(objects$frame@term.templates)

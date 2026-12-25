@@ -14,21 +14,25 @@ fitDataArguments <- c(
   "family"
 )
 
-## The data of a fit: those its kept sampler holds, or else those its stored
-## call gives now, read in 'env' by bart() itself as far as the sampler, so that
-## every family's rows are made as the fit's were.
-fitData <- function(object, env) {
+## The sampler a fit kept that holds all its rows, or NULL. rbart_vi keeps one
+## for each chain.
+fitSampler <- function(object) {
   sampler <- pdbart.rowSampler(object)
-  if (is.list(sampler)) {
-    # rbart_vi keeps one for each chain
-    sampler <- sampler[[1L]]
-  }
-  if (!is.null(sampler)) {
-    data <- sampler$data
-    refuseObjectSavedBy09x(data)
-    return(data)
-  }
+  if (is.list(sampler)) sampler[[1L]] else sampler
+}
+
+## The arguments of a fit's stored call that say its data, under bart()'s names
+## for them, as a call; the ones bartBT() and rbart_vi() settle themselves are
+## put in.
+fitDataCall <- function(object) {
   call <- stats::getCall(object)
+  if (is.null(call) && !is.null(fitSampler(object))) {
+    stop(
+      "this fit did not keep its call, which says how other data are read; ",
+      "fit with keepCall = TRUE",
+      call. = FALSE
+    )
+  }
   if (is.null(call)) {
     stop(
       "this fit kept neither its call nor its sampler, so its data cannot be ",
@@ -43,35 +47,79 @@ fitData <- function(object, env) {
   }
   bayesTree <- match(c("x.train", "y.train", "binaryOffset"), names(call), 0L)
   names(call)[bayesTree] <- c("formula", "data", "offset")[bayesTree > 0L]
+  if (inherits(object, "bartHurdle") && !is.null(call$offset)) {
+    # one for each part may be given in a list; the frame has the amounts'
+    call$offset <- as.call(list(
+      function(offset) {
+        if (is.list(offset)) offset[["positive"]] else offset
+      },
+      call$offset
+    ))
+  }
+  call[c(1L, match(fitDataArguments, names(call), 0L))]
+}
+
+## The data of a fit: those its kept sampler holds, or else those its stored
+## call gives now.
+fitData <- function(object, env) {
+  sampler <- fitSampler(object)
+  if (is.null(sampler)) {
+    return(readFitAgain(object, env)$data)
+  }
+  data <- sampler$data
+  refuseObjectSavedBy09x(data)
+  if (inherits(object, "bartHurdle")) {
+    # the zero part's sampler, which has every row, holds that part's offset
+    # and terms without offset()
+    data@layout$coding$terms <-
+      predictorAttr(object$positive$fit$data, "terms")
+    data@model.frame <- setFrameColumn(
+      data@model.frame,
+      "(offset)",
+      object[["offset"]]
+    )
+  }
+  data
+}
+
+## A sampler on the data a fit's stored call gives now, read in 'env' by bart()
+## itself, so that every family's rows are made as the fit's were.
+readFitAgain <- function(object, env) {
+  call <- fitDataCall(object)
   if (inherits(object, "bartHurdle")) {
     # the rows and the response before they are split in two
     call$family <- "gaussian"
   }
-  call <- call[c(1L, match(fitDataArguments, names(call), 0L))]
   call[[1L]] <- quote(dbarts::bart)
-  call[c("n.trees", "n.chains", "n.threads", "seed")] <- list(1L, 1L, 1L, 1L)
+  call[c("n.chains", "n.threads", "seed")] <- list(1L, 1L, 1L)
   call[c("samplerOnly", "verbose")] <- list(TRUE, FALSE)
+  written <- tryCatch(writtenFitFormula(object, env), error = function(e) NULL)
+  if (!formulaHasForestTerm(written)) {
+    # a forest() may state its own number
+    call$n.trees <- 1L
+  }
 
-  # the fit gave its warnings
+  # the fit gave its warnings and messages
   read <- function() {
     withCallingHandlers(
-      tryCatch(holdingBartNotices(eval(call, env))$data, error = function(e) {
+      tryCatch(holdingBartNotices(eval(call, env)), error = function(e) {
         stop(
           "the data of this fit cannot be read again from its call: ",
           conditionMessage(e),
           call. = FALSE
         )
       }),
-      dbartsWarning = function(w) invokeRestart("muffleWarning")
+      dbartsWarning = function(w) invokeRestart("muffleWarning"),
+      message = function(m) invokeRestart("muffleMessage")
     )
   }
   seed <- readGlobalSeed()
   on.exit(writeGlobalSeed(seed))
-  data <- read()
+  sampler <- read()
   # bart() itself draws nothing from R's generator here, so the call did
   if (
     !identical(readGlobalSeed(), seed) &&
-      !identical(decodeHeldFrame(data), decodeHeldFrame(read()))
+      !identical(decodeHeldFrame(sampler$data), decodeHeldFrame(read()$data))
   ) {
     stop(
       "the call of this fit draws random numbers for its data, so the data it ",
@@ -79,34 +127,65 @@ fitData <- function(object, env) {
       call. = FALSE
     )
   }
-  data
+  sampler
 }
 
 modelFrameOfFit <- function(formula, ...) {
   fitFrame(formula, parent.frame(), list(...), "model.frame")
 }
 
-## The frame, a generic's extra arguments refused: another 'data' or 'subset'
-## would name rows that are not the fit's.
+## The frame of a fit, or, given other 'data', 'subset' or 'na.action', the one
+## its terms make of them, as model.frame() of an lm fit reads them.
 fitFrame <- function(object, env, dots = list(), generic = NULL) {
-  given <- names(dots)[!vapply(dots, is.null, NA)]
-  given <- intersect(given, c("data", "subset", "weights", "na.action"))
-  if (length(given) > 0L) {
+  dots <- dots[!vapply(dots, is.null, NA)]
+  refused <- intersect(names(dots), c("weights", "offset"))
+  if (length(refused) > 0L) {
     stop(
       "'",
-      given[1L],
+      refused[1L],
       "' cannot be given to ",
       generic,
-      "() of a fit, which answers for the rows the fit used",
+      "() of a fit, which reads it as the fit's call has it",
       call. = FALSE
     )
   }
-  frame <- decodeHeldFrame(fitData(object, env), as.given = TRUE)
+  data <- fitData(object, env)
+  frame <- decodeHeldFrame(data, as.given = TRUE)
   # a hurdle fit's sampler holds whether the response is positive
-  if (inherits(object, "bartHurdle") && !is.null(pdbart.rowSampler(object))) {
+  if (inherits(object, "bartHurdle") && !is.null(fitSampler(object))) {
     frame <- setFrameColumn(frame, 1L, object[["y"]])
   }
-  frame
+  given <- dots[names(dots) %in% c("data", "subset", "na.action")]
+  if (length(given) == 0L) {
+    return(frame)
+  }
+  terms <- predictorAttr(data, "terms")
+  if (
+    is.null(terms) ||
+      !is.null(data@layout$bases) ||
+      any(vapply(frame, isS4, NA))
+  ) {
+    stop(
+      "'",
+      names(given)[1L],
+      "' can be given to ",
+      generic,
+      "() only for a fit made from a formula, with no forest() that has a ",
+      "'basis' and no sparse column",
+      call. = FALSE
+    )
+  }
+  call <- fitDataCall(object)
+  call <- call[!names(call) %in% c("factors", "family")]
+  call[[1L]] <- quote(stats::model.frame)
+  offsets <- attr(terms, "offset")
+  call$formula <- termsWithResponse(terms, attr(terms, "response.variable"))
+  attr(call$formula, "offset") <- if (!is.null(offsets)) offsets + 1L
+  environment(call$formula) <- env
+  call$drop.unused.levels <- TRUE
+  call$xlev <- stats::.getXlevels(attr(frame, "terms"), frame)
+  call[names(given)] <- given
+  eval(call, env)
 }
 
 termsOfFit <- function(x, ...) {
@@ -114,7 +193,8 @@ termsOfFit <- function(x, ...) {
 }
 
 modelMatrixOfFit <- function(object, ...) {
-  frame <- fitFrame(object, parent.frame(), list(...), "model.matrix")
+  dots <- list(...)
+  frame <- fitFrame(object, parent.frame(), dots, "model.matrix")
   sparse <- names(frame)[vapply(frame, isS4, NA)]
   if (length(sparse) > 0L) {
     stop(
@@ -124,15 +204,11 @@ modelMatrixOfFit <- function(object, ...) {
       call. = FALSE
     )
   }
-  stats::model.matrix(attr(frame, "terms"), frame, ...)
-}
-
-## The formula a fit's call was written with, read in 'env'; NULL where the fit
-## was not made from one or keeps no call.
-writtenFitFormula <- function(object, env) {
-  call <- stats::getCall(object)
-  written <- eval(call[[fitFormulaArgument(call)]], env)
-  if (is.formula(written)) written
+  stats::model.matrix(
+    attr(frame, "terms"),
+    frame,
+    contrasts.arg = dots$contrasts.arg
+  )
 }
 
 ## The name a fit's call gives its first argument.
@@ -140,38 +216,132 @@ fitFormulaArgument <- function(call) {
   if ("x.train" %in% names(call)) "x.train" else "formula"
 }
 
-## The formula as written, with '.' as the predictors it stood for, as lm's is;
-## one inside forest() stays. A fit made from a matrix or a data object has the
-## formula of its frame.
-formulaOfFit <- function(x, ...) fitFormula(x, parent.frame())
+## The formula a fit's call was written with, read in 'env'; NULL where that
+## gives something else now, or the fit keeps no call.
+writtenFitFormula <- function(object, env) {
+  call <- stats::getCall(object)
+  written <- eval(call[[fitFormulaArgument(call)]], env)
+  if (is.formula(written)) written
+}
 
-fitFormula <- function(x, env) {
-  # a formula or a matrix that is gone is the frame's to read, or to refuse
-  written <- tryCatch(writtenFitFormula(x, env), error = function(e) NULL)
-  if (is.null(written)) {
-    if (isTRUE(x[["n.forests"]] > 1L)) {
-      stop(
-        "the formula of a fit of several forests is read from its call, ",
-        "which was not kept or no longer gives it",
-        call. = FALSE
-      )
-    }
-    return(stats::formula(attr(fitFrame(x, env), "terms")))
-  }
-  if ("." %not_in% all.vars(written[[3L]]) || formulaHasForestTerm(written)) {
-    return(written)
-  }
-  labels <- attr(attr(fitFrame(x, env), "terms"), "term.labels")
-  own <- stats::terms(written, allowDotAsName = TRUE)
-  offsets <- as.list(attr(own, "variables"))[-1L][attr(own, "offset")]
+## The formula of the terms record a fit was made with, with '.' as the
+## predictors it stood for and the sparse columns of `data`, which the record
+## leaves out.
+formulaOfTerms <- function(terms, data, env) {
+  sparse <- setdiff(
+    predictorAttr(data, "term.labels"),
+    c(termNames(terms), if (isTRUE(data@layout$hazard)) "period")
+  )
+  offsets <- as.list(attr(terms, "variables"))[-1L][attr(terms, "offset")]
   stats::reformulate(
     c(
-      # the period is a hazard fit's own
-      if (is.null(x[["periods"]])) labels else setdiff(labels, "period"),
+      attr(terms, "term.labels"),
+      if (length(sparse) > 0L) asTermCode(sparse),
       vapply(offsets, deparse1, "")
     ),
-    response = written[[2L]],
-    intercept = attr(own, "intercept") == 1L,
-    env = environment(written)
+    response = attr(terms, "response.variable"),
+    intercept = attr(terms, "intercept") == 1L,
+    env = env
+  )
+}
+
+## Whether two formulas with no '.' have the same response, terms, offsets and
+## intercept.
+sameFormula <- function(a, b) {
+  parts <- lapply(list(a, b), function(formula) {
+    read <- stats::terms(formula)
+    list(
+      formula[[2L]],
+      sort(attr(read, "term.labels")),
+      sort(modelFrameNames(read)[attr(read, "offset")]),
+      attr(read, "intercept")
+    )
+  })
+  identical(parts[[1L]], parts[[2L]])
+}
+
+## Whether the call of a fit of forest() terms gives the forests its sampler
+## has.
+sameForests <- function(object, env) {
+  forests <- function(sampler) {
+    list(
+      lapply(sampler$model@forests, function(forest) {
+        list(forest@vars, forest@label)
+      }),
+      format(predictorAttr(sampler$data, "terms")),
+      predictorAttr(sampler$data, "term.labels")
+    )
+  }
+  again <- tryCatch(readFitAgain(object, env), error = function(e) NULL)
+  !is.null(again) && identical(forests(again), forests(fitSampler(object)))
+}
+
+formulaOfFit <- function(x, ...) fitFormula(x, parent.frame())
+
+## The formula of a fit as written, with '.' as the predictors it stood for, as
+## lm's is; one inside forest() stays. A call that names its formula may name
+## another by now: with a sampler kept, one that is not the fit's is not given,
+## but the one of the sampler's terms. A fit made from a matrix or a data object
+## has the formula of its frame.
+fitFormula <- function(x, env) {
+  call <- stats::getCall(x)
+  argument <- if (!is.null(call)) call[[fitFormulaArgument(call)]]
+  # a formula or a matrix that is gone is the frame's to read, or to refuse
+  written <- tryCatch(writtenFitFormula(x, env), error = function(e) NULL)
+  kept <- !is.null(fitSampler(x))
+  known <- !kept || (is.call(argument) && identical(argument[[1L]], quote(`~`)))
+  if (known && !is.null(written)) {
+    if ("." %not_in% all.vars(written[[3L]]) || formulaHasForestTerm(written)) {
+      return(written)
+    }
+  }
+  data <- fitData(x, env)
+  terms <- predictorAttr(data, "terms")
+  if (!known && formulaHasForestTerm(written) && sameForests(x, env)) {
+    return(written)
+  }
+  if (isTRUE(x[["n.forests"]] > 1L)) {
+    stop(
+      "the formula of a fit of several forests is read from its call, ",
+      "which was not kept or no longer gives it",
+      call. = FALSE
+    )
+  }
+  if (is.null(terms)) {
+    return(stats::formula(attr(fitFrame(x, env), "terms")))
+  }
+  from <- if (is.null(written)) env else environment(written)
+  own <- formulaOfTerms(terms, data, from)
+  same <- !is.null(written) &&
+    !formulaHasForestTerm(written) &&
+    "." %not_in% all.vars(written) &&
+    sameFormula(written, own)
+  if (same) written else own
+}
+
+## The formula update() changes: fitFormula()'s, or, without a sampler, the
+## one written where the data are gone.
+formulaToUpdate <- function(object, env) {
+  call <- stats::getCall(object)
+  kept <- !is.null(fitSampler(object))
+  given <- tryCatch(
+    eval(call[[fitFormulaArgument(call)]], env),
+    error = function(e) if (kept) NULL else stop(e)
+  )
+  fromFormula <- if (kept) {
+    pdbart.isFormulaFit(fitSampler(object)) &&
+      !inherits(given, "dbartsData")
+  } else {
+    is.formula(given)
+  }
+  if (!fromFormula) {
+    stop(
+      "the fit was not made from a formula, so it has none to update",
+      call. = FALSE
+    )
+  }
+  tryCatch(
+    fitFormula(object, env),
+    error = function(e) if (kept) stop(e) else given
   )
 }

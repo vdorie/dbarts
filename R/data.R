@@ -5028,6 +5028,7 @@ dbartsData <- function(
         }
       )
     }
+    termTemplates <- c(termTemplates, columnTemplates(predictorFrame))
     attr(x, "terms") <- predictorTerms(
       modelTerms,
       if (!dataIsMissing) formulaDataNames(data),
@@ -5178,6 +5179,7 @@ dbartsData <- function(
       # the rows kept, as on a formula. A formula fit's predictor frame handed
       # on by bart()'s multinomial door carries its terms
       # (extractMultinomialFormulaData)
+      termTemplates <- columnTemplates(x)
       x <- makeModelMatrix(x)
       attr(x, "terms") <- attr(formula, "dbartsTerms")
     } else if (!isS4(x) && !inherits(x, "dbartsMixedMatrix")) {

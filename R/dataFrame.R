@@ -561,10 +561,18 @@ decodeBlockFrame <- function(object, hazard = FALSE, as.given = FALSE) {
   response <- decodedResponse(object, as.given)
   x <- dataPredictors(object)
   predictors <- decodedPredictors(x)
+  terms <- attr(x, "terms")
+  labels <- attr(x, "term.labels", exact = TRUE)
   if (as.given) {
     predictors <- withFactorsWhole(predictors, x)
+    if (is.null(terms)) {
+      # a data frame's columns, which may share a name or have none, each
+      # under one that the terms can say
+      names(predictors) <- frameKeys(names(predictors), character())
+      labels <- frameKeys(labels, character())
+    }
+    predictors <- columnsAsGiven(predictors, object@term.templates)
   }
-  terms <- attr(x, "terms")
   classes <- attr(terms, "dataClasses")
   label <- dataResponseLabel(object)
   # a hazard fit's response holds the 0/1 events, named as survSplit() names
@@ -582,7 +590,6 @@ decodeBlockFrame <- function(object, hazard = FALSE, as.given = FALSE) {
     if (is.null(label)) frameKeys("y", names(predictors)) else label,
     response
   )
-  labels <- attr(x, "term.labels", exact = TRUE)
   formulaLabels <- if (!is.null(terms)) termNames(terms)
   if (is.null(labels)) {
     labels <- formulaLabels
@@ -597,14 +604,8 @@ decodeBlockFrame <- function(object, hazard = FALSE, as.given = FALSE) {
     if (!is.na(j)) {
       parts <- term
       column <- predictors[[j]]
-      if (identical(unname(classes[term]), "character")) {
+      if (identical(unname(classes[term]), "character") && is.factor(column)) {
         column <- as.character(column)
-      } else if (
-        as.given &&
-          identical(unname(classes[term]), "logical") &&
-          all(column %in% c(0, 1, NA))
-      ) {
-        column <- column == 1
       }
       frame <- appendColumn(frame, term, column)
       placed[j] <- TRUE
@@ -627,7 +628,7 @@ decodeBlockFrame <- function(object, hazard = FALSE, as.given = FALSE) {
             predictors,
             parts,
             term,
-            object@term.templates[[term]]
+            matrixTemplates(object@term.templates)[[term]]
           )
         )
         placed[match(parts, names(predictors))] <- TRUE
@@ -840,6 +841,69 @@ withFactorsWhole <- function(predictors, x) {
   c(whole, predictors[seq_along(predictors) > walked])
 }
 
+## What each column of a data frame of predictors was, for those whose class
+## the engine's column does not say: text, a logical, a date, an ordered factor
+## or one with contrasts of its own, each list(column = ), the column with no
+## rows, by the names columnsAsGiven() has them under.
+columnTemplates <- function(x) {
+  names(x) <- frameKeys(names(x), character())
+  templates <- lapply(x, function(column) {
+    if (isS4(column) || !is.null(dim(column))) {
+      return(NULL)
+    }
+    # a plain factor is known by its levels and a plain number by itself
+    said <- if (identical(class(column), "factor")) {
+      is.null(attr(column, "contrasts"))
+    } else {
+      is.numeric(column) && !is.object(column)
+    }
+    if (!said) list(column = unname(column[0L]))
+  })
+  templates <- templates[!vapply(templates, is.null, NA)]
+  if (length(templates) > 0L) templates
+}
+
+## The records of the matrix terms alone.
+matrixTemplates <- function(templates) {
+  templates <- templates[
+    !vapply(templates, function(template) is.null(template$width), NA)
+  ]
+  if (length(templates) > 0L) templates
+}
+
+## The predictor columns with each that has a record in `templates` in the class
+## the user gave it. One whose values can no longer be of that class, set to
+## others on a sampler, stays as it is.
+columnsAsGiven <- function(predictors, templates) {
+  for (name in intersect(names(templates), names(predictors))) {
+    given <- templates[[name]]$column
+    column <- predictors[[name]]
+    if (is.null(given) || isS4(column)) {
+      next
+    }
+    kept <- attributes(given)
+    if (is.factor(column)) {
+      if (is.character(given)) {
+        column <- as.character(column)
+      } else if (!is.factor(given)) {
+        next
+      } else if (!identical(levels(column), levels(given))) {
+        kept <- list(levels = levels(column), class = class(given))
+      }
+    } else if (is.factor(given) || is.character(given)) {
+      next
+    } else if (is.logical(given)) {
+      if (!all(column %in% c(0, 1, NA))) {
+        next
+      }
+      column <- column == 1
+    }
+    attributes(column) <- kept
+    predictors[[name]] <- column
+  }
+  predictors
+}
+
 ## The block columns a matrix term was split into, named "term.suffix": two or
 ## more, or one where the term made a one-column matrix or the block holds it
 ## sparse; none where the term is no matrix.
@@ -943,7 +1007,7 @@ samplerFrameData <- function(block, hazard = FALSE, labels = character()) {
   built <- predictorColumns(
     dataPredictors(block),
     numObservations,
-    block@term.templates
+    matrixTemplates(block@term.templates)
   )
   extras <- list(
     "(weights)" = dataWeights(block),
