@@ -380,7 +380,12 @@ for (names in list(
 )) {
   info <- paste(names, collapse = "/")
   for (frame in placed(setNames(as.data.frame(columns), names))) {
-    expect_identical(names(frame), c("y", names), info = info)
+    # the response's own name gives way to a predictor's
+    expect_identical(
+      names(frame),
+      c(if ("y" %in% names) "y.1" else "y", names),
+      info = info
+    )
     expect_identical(unname(as.list(frame)[1L:3L]), list(d$y, d$v, d$w))
   }
   # a sampler's frame has the terms model.response() reads
@@ -405,6 +410,6 @@ s <- dbarts(
 )
 s$setOffset(d$w)
 frame <- model.frame(s$data)
-expect_identical(names(frame), c("(offset)", "v", "w", "(offset)"))
+expect_identical(names(frame), c("(offset)", "v", "w", "(offset).1"))
 expect_identical(unname(frame[[1L]]), d$y)
 expect_identical(unname(frame[[4L]]), d$w)
