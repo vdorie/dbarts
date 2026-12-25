@@ -11282,6 +11282,13 @@ The rule: (a). The alternatives were (b) and (c). The cost is a few minutes a re
 Not built: goes live after the two reviews of dec-B1016. See also: [dec-B1044].
 Record: scratch/internal-choices-check/report.md; board harness-retros. Marked: ruled by the maintainer, 2026-12-25. [dec-B1051]
 
+**When a review sends the same function back a second time, the next step restates its rule instead of mending it again**
+Of 20 sampled landings with a fix round, first reviews found 96 faults, 38 blocking; cheap checks would have caught about a tenth of the fix dollars earlier, so the reviews stay as they are (one agent's labels, not rechecked, 2026-12-25). The avoidable cost was one rule mended over and over: eight landings of R code on which rows and variables a caller's call means. It ended when the code called the user's function once, as `lm` does (dec-B1031). The maintainer, 2026-12-24: "Are you over-thinking this?"
+Shown: (a) when a second review asks for another fix to the same function, the next step restates what the code should do, starting from what `lm` or a like function does, and rewrites it if a simpler rule covers the cases, recommended; (b) left to judgment. The maintainer, 2026-12-25: "(a)".
+The rule: (a). The alternative was (b). The cost is one sentence in Process by risk, and at times a rewrite sooner. Read in the next retro: functions sent back a third time with no restated rule, to 0; in the sample 5 of 34 fix turns, $12 of $101, would have gone.
+Not built: goes live after the two reviews of dec-B1016. See also: [dec-B1031], [dec-B1016].
+Record: scratch/retro-2026-12-25/FR.md. Marked: ruled by the maintainer, 2026-12-25. [dec-B1052]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
