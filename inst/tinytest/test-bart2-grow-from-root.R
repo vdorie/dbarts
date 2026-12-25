@@ -106,39 +106,30 @@ fitOne <- dbarts::bart(
 expect_false(isTRUE(all.equal(fitA$yhat.train, fitOne$yhat.train)))
 
 ## the measurable claim: with no burn-in, a grow-from-root start reaches a much
-## lower early-iteration training RMSE than the prior-init cold start
-earlyRMSEBart2GrowFromRoot <- function(fit) {
-  yh <- fit$yhat.train
-  perSample <- sqrt(rowMeans(sweep(yh, 2L, y)^2))
-  mean(perSample[seq_len(min(10L, length(perSample)))])
+## lower early-iteration training RMSE than the prior-init cold start, over the
+## first ten draws of five fits each
+earlyRMSE <- function(...) {
+  mean(vapply(
+    1:5,
+    function(seed) {
+      fit <- dbarts::bart(
+        x,
+        y,
+        n.trees = 50L,
+        power = 1.5,
+        n.samples = 10L,
+        n.burn = 0L,
+        n.chains = 1L,
+        verbose = FALSE,
+        seed = seed,
+        ...
+      )
+      mean(sqrt(rowMeans(sweep(fit$yhat.train, 2L, y)^2)))
+    },
+    0
+  ))
 }
-coldFit <- dbarts::bart(
-  x,
-  y,
-  n.trees = 50L,
-  power = 1.5,
-  n.samples = 20L,
-  n.burn = 0L,
-  n.chains = 1L,
-  verbose = FALSE,
-  seed = 3L
-)
-growFit <- dbarts::bart(
-  x,
-  y,
-  n.trees = 50L,
-  power = 1.5,
-  n.samples = 20L,
-  n.burn = 0L,
-  n.chains = 1L,
-  verbose = FALSE,
-  seed = 3L,
-  n.grow.sweeps = 2L
-)
-expect_true(
-  earlyRMSEBart2GrowFromRoot(growFit) <
-    0.9 * earlyRMSEBart2GrowFromRoot(coldFit)
-)
+expect_true(earlyRMSE(n.grow.sweeps = 2L) < 0.9 * earlyRMSE())
 
 ## a longer grow-initialized run converges to a sensible fit
 convergedFit <- dbarts::bart(
