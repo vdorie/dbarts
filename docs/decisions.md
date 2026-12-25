@@ -11261,6 +11261,13 @@ The rule: (a), with Subject. The alternatives were (b) and (c). The cost is one 
 Not built. See also: [dec-B1047], [dec-B832].
 Record: scratch/retro-2026-12-25/R.md, P.md. Marked: ruled by the maintainer, 2026-12-25. [dec-B1048]
 
+**A board item says who gains what, when it is done, its hours and where it came from, and the filing script refuses one that does not**
+Of 20 items drawn at random, 12 opened with what someone gains and 11 said when they were done; of the 10 longest, 5 and 2, and none had a current body (one reader's labels, 2026-12-25). Nothing asked for it.
+Shown: (a) the filing script refuses an item without a first line saying who gains what, "Done when", hours and where it came from; the title in plain words with the old label after it; added work rewrites the item and its hours; the 51 open items of 1.0-0 are rewritten in the pass that adds their hours, recommended; (b) the same for new items alone; (c) as it stands. The maintainer, 2026-12-25: "(a)".
+The rule: (a). The alternatives were (b) and (c). The cost is about 30 lines of script, one pass over 51 items and a few lines at each filing. Read in the next retro: new items that state hours, from 39 percent to all; open 1.0-0 items with two or more dated notes, from 29 percent to 5 or less.
+Not built. See also: [dec-B1047], [dec-B1048].
+Record: scratch/retro-2026-12-25/P.md, R.md. Marked: ruled by the maintainer, 2026-12-25. [dec-B1049]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
