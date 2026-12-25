@@ -11226,6 +11226,13 @@ The rule: (a), on trial until the next retro reads it. The alternatives were (b)
 Not built: goes live after the two reviews of dec-B1016. Replaces call 5 of dec-A536. See also: [dec-A536], [dec-B1016].
 Record: scratch/retro-2026-12-25/REPLAY.md, walk/cache1h.py; board harness-retros. Marked: ruled by the maintainer, 2026-12-25. [dec-B1043]
 
+**The harness changes at a retro, in discussion with the maintainer, and otherwise only when he has asked for the change**
+The maintainer, 2026-12-18: "We only edit that as an explicit task, generally after a retro.", "we only change our harness in a way that is explicitly authorized.", then "Hold it for retro." It was not written into the rules. Of the 20 harness changes from 2026-12-11 to 2026-12-25, 10 had his explicit words and none of those went wrong; 10 did not, 6 of them read from a passing remark, and 4 of the 10 were reverted, withdrawn or stopped by him (counted, and checked by a second agent). The two reviews of dec-B1016 did not stop one: a loan of two machines, written up as a standing rule, passed both.
+Shown: (a) only with his word: in a retro, on a task he names, or on his yes to a shown text; the rest of what he says goes on the retro's list, quoted; memory notes about how we work and standing instructions in the handoff note count; the two reviews stay, recommended; (b) (a) and a hook refusing writes to harness files; (c) as it stood, the orchestrator's judgment and two reviews. The maintainer, 2026-12-25: "At retro when we're chatting, otherwise when I've asked."
+The rule: his words. Narrower than (a): between retros the orchestrator proposes no harness change; a remark or an idea goes on the retro's list. The orchestrator's reading: the rest of (a) stands, memory notes about how we work and the handoff note's standing instructions counting as the harness, and the two reviews. The alternatives were (b) and (c). The cost is that a useful change waits for a retro. Prediction, read in the next retro's window: changes made without his words from 10 of 20 to 0.
+Not built: goes live after the two reviews of dec-B1016. See also: [dec-B1016], [dec-B836].
+Record: scratch/retro-2026-12-25/H.md, REPLAY.md; board harness-retros. Marked: ruled by the maintainer, 2026-12-25 (the reading is the orchestrator's). [dec-B1044]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
