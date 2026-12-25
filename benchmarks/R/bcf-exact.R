@@ -11,7 +11,9 @@
 # response. The gate reproduces dbarts's range scaling, the chisq sigma
 # calibration, and the deliverable-1 leaf-scale map, so it validates the map
 # and the two-forest backfit end to end. Failure means the backfit, the glue
-# draw, or the calibration map is wrong.
+# draw, or the calibration map is wrong. Quick mode passes with the prior
+# variance of b0 and b1 doubled in the engine, which the sampler suite of
+# tests/cpp catches (testForestMapStatements, testForestSizeFromPriorDraws).
 #
 # Modes: (1) glue fixed a = 1, b0 = 0, b1 = 1 - match E[mu], E[tau];
 # (2a) a free (Cauchy(0, aPriorScale)), b fixed - match E[a mu], E[tau];

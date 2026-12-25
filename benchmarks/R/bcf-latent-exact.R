@@ -61,8 +61,8 @@
 # Quick mode cannot see a wrong prior variance of b0 and b1: the data outweigh
 # that prior, and doubling the variance moves no compared mean by more than 2.6
 # of its standard errors. The sampler suite of tests/cpp catches a doubled one,
-# in the map that sets it (testForestMapStatements, under each link) and in the
-# prior draws of a whole probit sampler (testForestSizeFromPriorDraws).
+# in the map that sets it (testForestMapStatements) and in the prior draws of
+# whole samplers (testForestSizeFromPriorDraws), each under both links.
 #
 # A `pooled` run is an oracle for re-recording the latent equivalence
 # baselines rather than a per-push gate: it runs mode 2a, the mode whose
