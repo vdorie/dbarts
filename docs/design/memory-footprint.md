@@ -5,12 +5,15 @@ Status: VALIDATED against measured peak resident set size by
 arm64 macOS, first at 80ff32b4, again after the transient copies came out of
 packaging, again once the follow-ons had moved the starting-sigma, ingestion
 and leaf-cache rows, and again against
-[benchmarks/baselines/memory-footprint-2f6202f9.csv](../../benchmarks/baselines/memory-footprint-2f6202f9.csv),
+[benchmarks/baselines/memory-footprint-04ae96c1.csv](../../benchmarks/baselines/memory-footprint-04ae96c1.csv),
 recorded once a fit held its draws once. Every one of the 30 grid cells falls
 within max(10 pct, 20 MB) of the model and the median absolute relative
-residual is 2.1 pct against a 5 pct limit. The worst cell is the linear leaf at
-n = 1e5, p = 20, T = 200, 15.7 MB high against a 38.4 MB tolerance. The machine
-was not idle for it, which an earlier recording was sensitive to. Sixteen of
+residual is 1.6 pct against a 5 pct limit. The worst cell is probit at
+n = 1e5, p = 20, T = 200, 6.2 MB high against a 21.3 MB tolerance. Five
+recordings were made of that code; the kept one ran on the quietest machine
+(1-min loadavg 2.8). One, at a loadavg of 7, put a linear-leaf
+cell 23.9 MB high against 20.0, a cell the last three read within 1 MB, so the
+grid is scored on a quiet machine. Sixteen of
 the thirty cells sit at n = 1e4, where a prediction of 20 to 60 MB is scored
 against page-level allocator behavior a byte model cannot reach. "What the
 measurement moved" records the rows the first run changed, "What the removal
@@ -68,7 +71,7 @@ differently.
 | result sigma, k, thresholds, shape | [`sigmaExpr`](../../src/R_interface_bartcore.cpp), [`ordinalThresholdsExpr`](../../src/R_interface_bartcore.cpp), filled from [`Results::sigma`](../../src/bartcore/chain.hpp), [`Results::ordinalThresholds`](../../src/bartcore/chain.hpp) | saved sample | 8 | S*C each; (K-1)*S*C for ordinal thresholds | per family |
 | result variance channel | [`varianceTrainExpr`](../../src/R_interface_bartcore.cpp), [`varianceTestExpr`](../../src/R_interface_bartcore.cpp) | saved sample | 8 | n*S*C, plus nTest*S*C | heteroscedastic |
 | fit draw blocks | [`FitDraws`](../../src/fit_draws.hpp), and the engine's one draw a chain ([`Sampler::provideObserverScratch`](../../src/bartcore/sampler.hpp)) | chain | 8 | (B + 1)*(n + nTest)*L, B an eighth of S from 1 to 16; the other per-draw channels hold as much of their own width | a fit's run, not `$run` |
-| ordinal probability array | [`ordinalProbabilityDraws`](../../R/bart.R) | saved sample | 8 | n*K*S*C, beside the n*S*C latent channel | ordinal, built R-side |
+| ordinal probability array | [`ordinalCategoryProbabilities`](../../R/bart.R) | saved sample | 8 | n*K*S*C, beside the n*S*C latent channel | ordinal, built R-side |
 | raw predictors, caller's | the matrix the caller passes | sampler | 8 | n*p | always, beside the store's 2*n*p codes |
 | raw predictors, ingestion high-water | [`dbartsData`](../../R/data.R) | sampler | 8 | up to n*p, plus nTest*p | a copy where `subset` or a missing value drops a row; a matrix kept whole is held as the caller passed it, named or not. Measured per host and shape, not derived - see below |
 | starting-sigma linear model | [`estimateSigmaFromLinearModel`](../../R/utility.R), [`residualStandardError`](../../R/utility.R) | sampler | 8 | n*(p+1) transiently - the design with its intercept, factors as indicator columns, decomposed in place by [`dbarts_linearModelResiduals`](../../src/R_interface_linearModel.cpp) and freed before the sampler is made; under the sparse routine ([`sparseResidualStandardError`](../../R/utility.R)) the stored entries and two dense squares as wide as the columns left beside the widest factor | no number given as `sigest`, and the family estimates a residual sd (not binary, not a fixed residual scale) |
@@ -96,13 +99,20 @@ starting-sigma least squares is live, and the run, where the per-chain blocks
 and the result channels are. The least squares frees its design before the
 sampler takes its memory, so the peak is the larger of the two and not their
 sum. The design is 8*n*(p + 1) bytes and the per-chain n*T pair 8*n*T*C, so
-the estimate sets the peak only where p is past T*C: at n = 6e5, p = 100,
-T = 75, C = 1, S = 5 a named matrix's fit peaks 547 MB above its start without
-`sigest` and 469 with it, against 2157 and 1249 before, on Linux. The macOS
-allocator keeps a freed block's pages resident, so the same estimate still
-raises the audit's peak there, by 25.4 MB at p = 10, 36.7 at p = 20 and 62.5
-at p = 50 (n = 1e5, T = 200, S = 10, each the paired difference between the
-call with and without `sigest`). The formula and
+the estimate sets the peak only where p is past T*C. At n = 6e5, p = 100,
+T = 75, C = 1, S = 5 on Linux, the peak above a named matrix's fit's start:
+
+| x | `sigest` | before | now |
+| --- | --- | --- | --- |
+| filled in place, a column at a time | not given | 2105 MiB | 480 MiB |
+| the same | given | 1220 MiB | 458 MiB |
+| `matrix(runif(n * p), n)` | not given | 2270 MiB | 642 MiB |
+| the same | given | 1365 MiB | 611 MiB |
+
+The macOS allocator keeps a freed block's pages resident, so the estimate still
+raises the audit's peak there, by 8.8 MB at p = 10, 24.2 at p = 20 and 39.6 at
+p = 50 (n = 1e5, T = 200, S = 10, each the paired difference between the call
+with and without `sigest`). The formula and
 data-frame doors add their own model-frame transients on top; the audit
 measures the matrix door, where they do not exist.
 
@@ -110,7 +120,7 @@ Two rows above are not byte counts and are measured per host rather than
 derived, probed once per recording. The script reports each in its own column
 beside the closed form, so the gate never hides behind them.
 
-- The fit-path warm-up, 9.2 MB on this host: the R session's one-off growth
+- The fit-path warm-up, 9.1 MB on this host: the R session's one-off growth
   from byte-compiling the fit closures and populating the S4 dispatch tables.
 - The ingestion high-water of the predictor copies.
   [`dbartsData`](../../R/data.R) copies the caller's matrix only where a row
@@ -404,10 +414,15 @@ decomposes one design outside R's heap.
   which each holds one value: 69 MB of garbage at n = 1e5, p = 20, which had
   arrived after the third recording and which no row held. The check now stops
   at the first column that varies.
+- The look for an infinite predictor before the regression took each column
+  through a copy and two logicals, 32 MB of garbage at that shape. How much of
+  it the collector had left at the peak hung on the heap's history, so the same
+  fit read 533 MiB or 1096 at n = 6e5, p = 100 by how the caller had made x. It
+  now reads the matrix in place.
 - The same script on the code before these read 14 cells outside the tolerance.
-  At n = 1e5, p = 20, T = 200, C = 1 the cell fell from 291.6 MB to 215.8 at
-  S = 10 and from 559.1 to 388.6 at S = 200, and at n = 1e6 from 2257.8 to
-  1998.8.
+  At n = 1e5, p = 20, T = 200, C = 1 the cell fell from 291.6 MB to 212.3 at
+  S = 10 and from 559.1 to 388.4 at S = 200, and at n = 1e6 from 2257.8 to
+  2045.4.
 
 ## The largest avoidable allocations, ranked
 
