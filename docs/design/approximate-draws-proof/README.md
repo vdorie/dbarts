@@ -30,8 +30,8 @@ distributions" (2026-12-24), is a standalone note. It proves the draw of one uni
 src/external/random.c makes it, with the standard normal of src/external/randomNorm.c, the sum of whole units, the
 exponential as -log of a uniform with every draw that takes it, the normal past a bound, and the size of rounding's
 part. An independent referee checked the note of 2026-12-23 (`reports/referee5-unit-draw.md`), whose normal was by
-inversion; the ziggurat and the strips came after. Its list of what must stay together holds for anyone who changes a
-constant of that draw. It builds as s1-evaluator.tex does.
+inversion, and another the ziggurat, the strips and what rests on them (`reports/referee6-unit-draw.md`). Its list
+of what must stay together holds for anyone who changes a constant of that draw. It builds as s1-evaluator.tex does.
 
 `scripts/unit-draw/` holds the checks its appendix names, with their `.out` files. The two that simulate build the
 package's C source as it was before the draw went in and put the note's draw into it, one program for the draw and one
@@ -124,6 +124,8 @@ cc -O2 -o termbench $B/termbench.c -lm
   led to the ordering condition of Theorem setters (d) and (e).
 - `reports/referee5-unit-draw.md`: the referee's report on unit-draw.tex and, at its end, on the repairs. The two
   changes it still asks for there are in the note.
+- `reports/referee6-unit-draw.md`: a second referee's report (2026-12-25), on the note with the ziggurat and the
+  strips. Its repairs are in the note; its line numbers are those of the note before them.
 
 The reports are the referees' own text, with paths shortened and scripts renamed to those here; where one names
 `scratch/` or a probe not listed, it was not kept.

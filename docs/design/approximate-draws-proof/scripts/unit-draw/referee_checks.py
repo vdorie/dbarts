@@ -18,7 +18,7 @@ z = arb(20); k = PI * PI / 8 + z * z / 2
 print("past 20: cosh(z) Q <= 1 + exp(-40) =", 1 + exp(-40), "; cosh(z) P at 20:", float((z.cosh() * PI / (2 * k) * (-k * T).exp()).mid()))
 kappa = 10 * 2.0 ** -32 + 1e-12
 def sd(p): return sqrt(1 / 24) if p < 1e-3 else sqrt((2 * tanh(p / 2) - (p / cosh(p / 2) ** 2 if p < 700 else 0)) / (4 * p ** 3))
-def span(p):              # length of the interval that holds every value of omega', and the ideal draw's mean excess over it
+def span(p):              # the interval of the corollary's proof (every omega' is in it below z = 9.3, all but 5e-14 above), and the mean excess over it
     z = p / 2; k = pi ** 2 / 8 + z * z / 2
     if z < 9.3: return (0.64 + 22.9 / k) / 4, 1.001 * exp(-22.9) / (4 * k)
     m = 77.1 / z; return sqrt(m + m * m / 4) / (2 * z), 0.0

@@ -386,9 +386,11 @@ pass. Stopping a sum early, when the user interrupts, abandons the sweep and ret
 
 \subsection{Assumptions}
 \begin{itemize}
-\item[(F1)] Doubles, rounded to nearest; a compiler may fuse a product and a sum. $u=2^{-53}$.
+\item[(F1)] Doubles, rounded to nearest; a compiler may fuse a product and a sum. $u=2^{-53}$. A shift to the right of a negative integer keeps its sign, and an unsigned integer
+past the signed range converts to the signed one of the same bits; C leaves both to the compiler, and gcc and clang do so.
 \item[(F2)] $\exp$, $\log$ and \nm{pow} are within $2^{-50}$ relatively, and the log of the normal distribution function
-(\nm{ext\_pnorm}, which \nm{pgTailProbability} calls) within $2^{-48}$. These are assumed of the libraries, not read from the package.
+(\nm{ext\_pnorm}, which \nm{pgTailProbability} calls) within $2^{-48}$. The first three are assumed of the platform's library, the last of the package's
+\nm{src/external/pnorm.c}, which is R's code.
 \item[(F3)] The package's generator is the Mersenne Twister. Its words (\nm{ext\_rng\_nextTwisterWord}) are taken as independent and uniform on
 $\{0,\dots,2^{32}-1\}$; how good it is as a random source is not our subject. A uniform $U$ (\nm{ext\_rng\_simulateContinuousUniform}) is one word times $2^{-32}$, with 0 replaced by
 $c_0=1.164\cdot10^{-10}$, just above $2^{-33}$. The routine replaces any value at or below 0, or at or above 1, whatever generator it calls
@@ -479,7 +481,7 @@ rounding of the two heights and of the left side is at most $6u$; divided by the
 \emph{The tail.} It is reached in $0.00026$ of the tries. With $s=-\log(V')/R$, the second test is $V''<e^{-s^2/2}$, monotone in $V'$. As in Lemma~\ref{lem:cell}, with cells of $2^{-52}$, it is answered otherwise with
 chance at most $2\cdot2^{-52}$ from the grid, and at most $40u\cdot\sup_ye^{-y}y$ from the logs and the square.
 
-A try so differs with chance under $5\cdot10^{-15}$, and there are $1.007$ tries on average: under $10^{-14}$.
+A try so differs with chance under $5\cdot10^{-15}$, and there are $1.007$ tries on average: under $5.1\cdot10^{-15}$ a normal. With the value's $2.4\cdot10^{-15}$, next, that is under $10^{-14}$.
 
 \emph{The value,} given the decisions. From the first or third step just one of $|N|\le c$, $|\hat N|\le c$ needs $|N|$ within $d$ of $c$, a chance of at most $2\cdot2d\cdot(2\pi)^{-1/2}<2.4\cdot10^{-15}$. In the tail $|N|$ is monotone in $V'$, so $c$ has to be
 reached in the cell of $V'$ or within the rounding of $R+s$ of it, which is below $2\cdot10^{-14}$, times the tail's chance.
@@ -551,7 +553,7 @@ $F'$ and $F$ below it and of $1-F'$ and $1-F$ above it.
 For $z<9.3$, $0<\omega'\le M=\frac14(t+22.9/K)$ by Proposition~\ref{prop:edge}(a), so take $(0,M)$, $\ell=M$, and $F'$ adds nothing. As $f\le a_0$, $1-F(M)$ and its integral beyond are bounded through
 $\cosh(z)P(z)e^{-22.9}$, and the integral is at most $1.001e^{-22.9}/(4K)$. At $\psi=0$ the sum is below $1.13\cdot10^{-8}$, and the standard deviation is $24^{-1/2}$.
 
-For $z\ge9.3$ the machine takes \ref{d:ig} only. Take $y_0=77.1$, which $N^2$ passes with chance $1.7\cdot10^{-18}$ and $\hat N^2$, by Lemma~\ref{lem:mnormal}, with chance under $3\cdot10^{-14}$. With $m=y_0/z$ let $\ell=\frac{1}{2z}\sqrt{m+m^2/4}$ be the length of the
+For $z\ge9.3$ the machine takes \ref{d:ig} only. Take $y_0=77.1$, which $N^2$ passes with chance under $1.7\cdot10^{-18}$ and $\hat N^2$, by Lemma~\ref{lem:mnormal}, with chance under $3\cdot10^{-14}$. With $m=y_0/z$ let $\ell=\frac{1}{2z}\sqrt{m+m^2/4}$ be the length of the
 interval between the two roots, over 4, at $N^2=y_0$. The distance of either root from $\mu$ is a concave function of $N^2$ that is 0 at 0. So when $N^2=cy_0$, $c\ge1$, it is at most $c$ times its value at $c=1$.
 The machine's $\hat N^2$ is at most $149.6<2y_0$ (Proposition~\ref{prop:edge}(d)), so its values outside the interval are within $\ell$ of it, and have a chance under $1.57\cdot3\cdot10^{-14}<5\cdot10^{-14}$ in a draw's tries: they add at most $10^{-13}\ell$. The ideal draw's add less, by
 $f(x\mid z)\le(1+e^{-2z})h(x)$ for every $x$, with $h$ of Lemma~\ref{lem:ig}, because $f\le a_0^L$ for $x<3.64$, and past that $f\le a_0^R<a_0^L$: at most
@@ -626,7 +628,8 @@ points are such that every strip has one area $\alpha$, and the area under $\var
 in it or in the next. A try takes, with equal chances, one of the strips $j_0,\dots,J$ or the tail past $L$, and for a strip a height $V$, uniform on $(0,1)$. The tail gives the draw past $L$ of the case before. In strip $j$ take $x$ uniform over the strip; if $x>\ell$ and $Vh_j<\varphi(x)$ give $x$, and if not,
 try again. By Lemma~\ref{lem:rej} what is given is exactly right: the strips' points that pass are uniform under $\varphi$ between $\ell$ and $L$, the tail stands for the area under $\varphi$ past it, and every unit of area has the same chance. The code saves two things. If $V<r_j$, then $Vh_j$ is below $\varphi$ all
 along the strip and $\varphi(x)$ is not formed. If also $j>j_0+1$, the strip is wholly above $\ell$, so any $x$ passes, and $x=l_j+(l_{j+1}-l_j)V/r_j$ is taken: given $V<r_j$, $V/r_j$ is uniform on $(0,1)$ and is used for nothing else. The strip and $V$ are the whole part and the
-fraction of $n_0W$, with $W$ uniform from 64 bits and $n_0$ the number of choices; these are independent, the first uniform on the $n_0$ choices and the second on $(0,1)$.
+fraction of $n_0W$, with $W$ uniform from 64 bits and $n_0$ the number of choices; these are independent, the first uniform on the $n_0$ choices and the second on $(0,1)$. On R's generator $W$ is
+the leading 32 bits of each of two uniforms. R's two Knuth generators fill only 30 of the 32, which costs resolution and nothing else.
 
 On the machine $W$'s grid of $2^{-64}$, the rounding of the tables and of $x$, and the comparison of $Vh_j$ with $\varphi(x)$ each change a draw with chance far below $10^{-12}$: every quantity is within a few times $2^{-50}$ relatively, and the narrowest strip is $0.005$ wide. For $\ell$
 between $-2^{-53}$ and 0 the code finds the strip above 0, and what is between $\ell$ and 0, of chance below $10^{-16}$, is not drawn. $E$ and $U$ in the tail are on the grid of $2^{-32}$, as they were.
@@ -665,7 +668,8 @@ with \emph{that} $U$ times $a_0(X)$, not with a new one. An outer refusal goes b
 \item\label{r:sure} The level $0.99$ is at most $1-0.0058=0.9942$.
 \item\label{r:open} The routine that gives uniforms keeps them inside $(0,1)$, whatever number the generator returns. The new exponential has no guard of its own and rests on it.
 \item\label{r:once} A caller of the exponential calls it once per value and keeps the value if it needs it twice.
-\item\label{r:bits} No random bit gives both a layer of the ziggurat and the place in it, or both a strip's number and the height in it.
+\item\label{r:bits} No random bit gives both a layer of the ziggurat and the place in it. A strip's number and the height in it are the whole part and the fraction of one
+$n_0W$, or come from separate bits.
 \item\label{r:tables} The tables of the ziggurat and of the strips solve \eqref{eq:layers} and the strips' equations. Their numbers, 256 layers and 500 strips, are free.
 \item Nothing is kept from one call to the next.
 \end{enumerate}
@@ -695,6 +699,8 @@ give a uniform above $p(z)$, and the next proposal has to come from the head; th
 \ref{r:open} & a user's generator that returns 0 and 1: exponentials finite and above 0\\
 \ref{r:once}, the shared exponential & chi-square of the exponential, of normals past bounds on either side of $-2$, 0, $2.877$ and of a strip's edge, and of gammas of shape 0.02, 0.3, 0.75, 1, 1.5 and 3, each against its own
 distribution function\\
+\ref{r:bits}, \ref{r:tables} (not planted in this copy) & \nm{tests/cpp/test\_normal.cpp}: the tables against their equations; chosen bits on either side of
+the edges of the layers and strips and of the density; chi-square of the draws\\
 Theorem~\ref{thm:sum} & mean, variance and $\E e^{-\omega}$ of sums at $b=2,5,50$; correlation of successive draws\\
 \bottomrule
 \end{tabular}
@@ -726,8 +732,9 @@ has that of Section~\ref{sec:draw}, for the 8 percent; the other has one constan
 
 \appendix
 \section{Numerical support}\label{app:num}
-Two bounds in the proofs come from these computations and not from an argument on paper, and both are rigorous enclosures over intervals: that on $|p-\tilde p|$ (Lemma~\ref{lem:tail}) and that on
-$\cosh(z)(P+Q)$ for $z\le20$ (Theorem~\ref{thm:unit}). The second enters the error count alone. The largest ratio below $|\psi|=18.6$ in Corollary~\ref{cor:sum} is from both ends of each step of $0.01$, in double precision. The rest checks what is proven. Ball arithmetic is Arb's at 80 to 200 bits. Scripts and their output are in
+Two bounds in the proofs are rigorous enclosures over intervals and not arguments on paper: that on $|p-\tilde p|$ (Lemma~\ref{lem:tail}) and that on
+$\cosh(z)(P+Q)$ for $z\le20$ (Theorem~\ref{thm:unit}). The second enters the error count alone. The largest ratio below $|\psi|=18.6$ in Corollary~\ref{cor:sum} is from both ends of each step of $0.01$, in double precision. Lemma~\ref{lem:mnormal} and the strips also take numbers from the
+tables, by \nm{normal.py}, each the largest or least over every layer, strip or cell, or a sum over the layers. The rest checks what is proven. Ball arithmetic is Arb's at 80 to 200 bits. Scripts and their output are in
 \nm{scripts/unit-draw/}, beside this file.
 \begin{itemize}
 \item \nm{checks.py}. The two forms of $f$ agree to $2\cdot10^{-58}$ on $x\in[0.1,3]$, and the exact distribution function's two forms at $t$ to $4\cdot10^{-59}$ over $|\psi|=0,0.5,\dots,50$.
@@ -756,12 +763,12 @@ $z$ of the lag-1 correlation & $-0.51$ & 0.06 & $-0.70$ & 2.42 & 0.23 & 1.40 & 0
 \bottomrule
 \end{tabular}
 \end{center}
-The largest of these 21 $z$, $2.71$ at $\psi=0$, was followed up with four more runs of $5\cdot10^7$ there: $z$ of the mean $-0.96$, $-0.30$, $0.45$, $0.10$. The table is an arm64 laptop's with clang; gcc 13 on an x86-64 machine gives the same, to every digit shown, and the same for the two items below. The form of Section~\ref{sec:simple}, $2\cdot10^7$ draws each: chi-squares 162.7 to 233.7.
+The largest of these 21 $z$, $2.71$ at $\psi=0$, was followed up with four more runs of $5\cdot10^7$ there: $z$ of the mean $-0.96$, $-0.30$, $0.45$, $0.10$. The table is an arm64 laptop's with clang; gcc 13 on an x86-64 machine gives the same, to every digit shown, and the same for the two items below.
 \item Sums at $b=2,5,50$ and $|\psi|=0,2.5,3.2,12$: 36 $z$ of the mean, the variance and $\E e^{-\omega}$, the largest $2.07$.
 \item \nm{callers.c}, by \nm{shipped.sh}. $2\cdot10^6$ draws each of the exponential, normals past $-2.5$, $-1$, 0, 0.5, 2, 2.8, 2.9, 6 and 12, and gammas of shape 0.02, 0.3, 0.75, 1, 1.5, 3 and 40, sent through their own distribution functions:
 chi-squares on 199 df from 163.7 to 241.4, the last at a chance of $0.02$, the smallest of 17.
 \item \nm{referee\_checks.py}. $\cosh(z)(P+Q)\le1.0008035$ on $[0,20]$, by a mean-value enclosure on each of 40,000 intervals; the ratio in Corollary~\ref{cor:sum}; the size of the error of returning to the same piece.
-\item \nm{mutants.out}, \nm{sure.py}: the errors of Section~\ref{sec:must}. These, and the times of Section~\ref{sec:simple}, are of the draw with its normal by inversion.
+\item \nm{mutants.out}, \nm{sure.py}: the errors of Section~\ref{sec:must}. These, and the times of Section~\ref{sec:simple}, are of the draw with its normal by inversion. So is \nm{sim-alt.out}, the form of Section~\ref{sec:simple}, $2\cdot10^7$ draws at each $|\psi|$: chi-squares 162.7 to 233.7.
 \end{itemize}
 
 \section*{References}
