@@ -58,6 +58,12 @@
 # Failure means the backfit, the glue draw, the latent refresh or the
 # calibration map is wrong.
 #
+# Quick mode cannot see a wrong prior variance of b0 and b1: the data outweigh
+# that prior, and doubling the variance moves no compared mean by more than 2.6
+# of its standard errors. The sampler suite of tests/cpp catches a doubled one,
+# in the map that sets it (testForestMapStatements, under each link) and in the
+# prior draws of a whole probit sampler (testForestSizeFromPriorDraws).
+#
 # A `pooled` run is an oracle for re-recording the latent equivalence
 # baselines rather than a per-push gate: it runs mode 2a, the mode whose
 # amplitude is drawn, at the quick shape over many independent seeds (300 by
