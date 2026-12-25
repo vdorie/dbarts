@@ -214,8 +214,8 @@ for (twin in twins(threeForests)) {
 withoutMoves <- threeForestsOf(NULL)
 expect_null(withoutMoves$model@forests[[2L]]@moves)
 expect_false(identical(
-  withoutMoves$run()$train,
-  threeForestsOf(moving)$run()$train
+  withoutMoves$run(0L, 100L)$train,
+  threeForestsOf(moving)$run(0L, 100L)$train
 ))
 rm(withoutMoves, trees, twin, threeForestsOf, termless)
 

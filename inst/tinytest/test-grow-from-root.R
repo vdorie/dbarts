@@ -171,9 +171,8 @@ rm(nostore, optin, store, initialState)
 ## right, and it is fit to the same data by the same recipe. Reweighting by
 ## 1/s^2(x) is more efficient
 ## where the noise varies 900-fold in variance, so the heteroscedastic init
-## must beat it - and does, once the pre-step is there (cor 0.96 vs the
-## control's 0.86; without the pre-step it was 0.14, and the quiet region's
-## RMSE 1.32 against the control's 0.55).
+## must beat it. One init may not: the mean correlation of 20 does, by 0.05 to
+## 0.10 over 40 seeds, sd 0.011. Without the pre-step one init's was 0.14.
 set.seed(53, sample.kind = "Rejection")
 nGrow <- 400L
 xGrow <- cbind(runif(nGrow), runif(nGrow))
@@ -184,33 +183,37 @@ growControl <- dbarts::dbartsControl(
   n.burn = 0L,
   verbose = FALSE
 )
-growInit <- function(sampler) {
-  invisible(sampler$run(50L, 0L)) # fit the scale surface the scan then reads
-  sampler$growFromRoot(1L)
-  fit <- sampler$predict(xGrow)
-  as.vector(if (is.list(fit)) fit$mean else fit)
+growInits <- function(sampler) {
+  replicate(20L, {
+    invisible(sampler$run(10L, 0L)) # fit the scale surface the scan then reads
+    sampler$growFromRoot(1L)
+    fit <- sampler$predict(xGrow)
+    as.vector(if (is.list(fit)) fit$mean else fit)
+  })
 }
-fitHeteroscedastic <- growInit(dbarts::dbarts(
+fitsHeteroscedastic <- growInits(dbarts::dbarts(
   xGrow,
   yGrow,
   control = growControl,
   variance = varianceForest(n.trees = 10L),
   n.trees = 25L
 ))
-fitHomoscedastic <- growInit(dbarts::dbarts(
+fitsHomoscedastic <- growInits(dbarts::dbarts(
   xGrow,
   yGrow,
   control = growControl,
   n.trees = 25L
 ))
 expect_true(
-  cor(fitHeteroscedastic, muGrow) > cor(fitHomoscedastic, muGrow)
+  mean(cor(fitsHeteroscedastic, muGrow)) > mean(cor(fitsHomoscedastic, muGrow))
 )
 ## and the gain is where the weighting puts it: the low-noise half, which the
 ## precisions promote from a 900th of the weight to parity
 quiet <- xGrow[, 2L] < 0.5
-rmseQuiet <- function(fit) sqrt(mean((fit - muGrow)[quiet]^2))
-expect_true(rmseQuiet(fitHeteroscedastic) < 0.5 * rmseQuiet(fitHomoscedastic))
+rmseQuiet <- function(fits) sqrt(mean((fits - muGrow)[quiet, ]^2))
+expect_true(
+  rmseQuiet(fitsHeteroscedastic) < 0.5 * rmseQuiet(fitsHomoscedastic)
+)
 
 rm(
   nGrow,
@@ -218,9 +221,9 @@ rm(
   muGrow,
   yGrow,
   growControl,
-  growInit,
-  fitHeteroscedastic,
-  fitHomoscedastic,
+  growInits,
+  fitsHeteroscedastic,
+  fitsHomoscedastic,
   quiet,
   rmseQuiet
 )

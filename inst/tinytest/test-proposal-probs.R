@@ -232,7 +232,7 @@ perturbControl <- dbarts::dbartsControl(
   n.chains = 1L,
   n.threads = 1L,
   n.burn = 0L,
-  n.samples = 60L,
+  n.samples = 240L,
   keepTrees = TRUE,
   updateState = FALSE,
   proposal.probs = c(
@@ -430,7 +430,7 @@ gibbsControl <- dbarts::dbartsControl(
   n.chains = 1L,
   n.threads = 1L,
   n.burn = 0L,
-  n.samples = 80L,
+  n.samples = 320L,
   keepTrees = TRUE,
   updateState = FALSE
 )

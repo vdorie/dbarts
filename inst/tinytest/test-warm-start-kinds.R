@@ -611,6 +611,7 @@ halfTrees <- treesOf(stateOf(make(
   control = trees(50L)
 )))
 halfTrees[[10L]] <- stump(0.05)
+halfTrees[[25L]] <- split1(1L, at(1L, 50L), 0.05, -0.05)
 leaves <- which(lengths(lapply(halfTrees, `[[`, "vars")) == 1L)
 expect_false(25L %in% leaves)
 into24 <- make(blocks = twoBlocks(24L, 26L, halves), control = trees(50L))

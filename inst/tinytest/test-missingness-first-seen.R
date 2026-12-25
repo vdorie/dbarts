@@ -11,6 +11,10 @@ source(
   system.file("common", "reload.R", package = "dbarts"),
   local = TRUE
 )
+source(
+  system.file("common", "runUntil.R", package = "dbarts"),
+  local = TRUE
+)
 
 set.seed(20261010L)
 n <- 150L
@@ -35,11 +39,12 @@ controlOf <- function(n.chains = 2L) {
     verbose = FALSE
   )
 }
+# trees enough for some 20 rules on a column, whose sides then do not all agree
 make <- function(
   data = complete,
   seed = 11L,
   control = controlOf(),
-  n.trees = 15L
+  n.trees = 30L
 ) {
   sampler <- dbarts(
     y ~ x1 + x2 + f,
@@ -186,9 +191,12 @@ expect_true(all(abs(right - total / 2) < qnorm(1 - 5e-4) * sqrt(total) / 2))
 
 sampler <- make()
 sampler$setPredictor(holed$x1, "x1", forceUpdate = TRUE)
-drawn <- list(sides(sampler), generators(sampler))
 more <- holed$x1
 more[c(5L, 90L)] <- NA
+expect_true(runUntil(sampler, function() {
+  isTRUE(sampler$copy()$setPredictor(more, "x1"))
+}))
+drawn <- list(sides(sampler), generators(sampler))
 expect_true(sampler$setPredictor(more, "x1"))
 expect_identical(list(sides(sampler), generators(sampler)), drawn)
 sampler$setPredictor(complete$x1, "x1", forceUpdate = TRUE)

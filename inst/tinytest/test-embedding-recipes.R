@@ -231,7 +231,7 @@ for (s in samplers) {
 
 single <- dbarts(x3, y3, control = recipeControl(5L), n.trees = 25L)
 priorTotalSd <- function(group) {
-  draws <- replicate(200L, {
+  draws <- replicate(2000L, {
     total <- 0
     for (s in group) {
       s$sampleTreesFromPrior()
@@ -243,9 +243,9 @@ priorTotalSd <- function(group) {
   mean(apply(draws, 1L, sd))
 }
 priorRatio <- priorTotalSd(samplers) / priorTotalSd(list(single))
-# measured: 0.9706 with the rescale, 1.3726 without it (sqrt(2) = 1.414 less
-# the finite-draw and cut-grid differences), so a tolerance of 0.15 clears the
-# clean run by 5.1x and is exceeded by 2.5x under the mutation
+# measured over 20 seeds: 0.98 to 1.06 with the rescale, sd 0.017, and 1.43
+# without it (sqrt(2) = 1.414 but for the finite draws and the cut grids), so a
+# tolerance of 0.15 lies far from both
 expect_true(abs(priorRatio - 1) < 0.15)
 expect_equal(
   samplers[[1L]]$getLeafPrior()$k.scale / samplers[[1L]]$getK()[[1L]],

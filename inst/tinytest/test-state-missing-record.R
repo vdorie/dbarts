@@ -10,6 +10,10 @@ source(
   system.file("common", "reload.R", package = "dbarts"),
   local = TRUE
 )
+source(
+  system.file("common", "runUntil.R", package = "dbarts"),
+  local = TRUE
+)
 
 set.seed(20261010L)
 n <- 150L
@@ -34,11 +38,12 @@ controlOf <- function(n.chains = 2L, n.samples = 20L) {
     verbose = FALSE
   )
 }
+# trees enough for some 20 rules on a column, whose sides then do not all agree
 make <- function(
   data = complete,
   seed = 11L,
   control = controlOf(),
-  n.trees = 15L,
+  n.trees = 30L,
   ...
 ) {
   sampler <- dbarts(
@@ -138,6 +143,14 @@ for (bad in list(c(TRUE, FALSE), c(1, 0, 0), c(TRUE, NA, FALSE), "x1")) {
 more <- holed$x1
 more[c(5L, 90L)] <- NA
 reviewCase <- function(sampler, info, answers = TRUE) {
+  # at trees that take both columns; whole turns of the ring of kept draws
+  # leave its seam where it is
+  taken <- function() {
+    probe <- sampler$copy()
+    isTRUE(probe$setPredictor(holed$x1, "x1")) &&
+      isTRUE(probe$setPredictor(more, "x1"))
+  }
+  expect_true(runUntil(sampler, taken, step = 20L), info = info)
   earlier <- stored(sampler)
   expect_true(sampler$setPredictor(holed$x1, "x1"), info = info)
   between <- list(rules(sampler), generators(sampler))
@@ -251,7 +264,7 @@ maskBytes <- function(bits) {
 }
 nested <- stored(make())
 forest <- nested[[1L]]$forests[[1L]]
-forest$tree.vars <- rep(c(3L, 3L, -1L, -1L, 3L, -1L, -1L), 15L)
+forest$tree.vars <- rep(c(3L, 3L, -1L, -1L, 3L, -1L, -1L), 30L)
 forest$tree.values <- rep(
   c(
     maskBytes(3L),
@@ -260,10 +273,10 @@ forest$tree.values <- rep(
     maskBytes(1L),
     writeBin(c(0.02, -0.02), raw())
   ),
-  15L
+  30L
 )
-forest$tree.sizes <- rep(7L, 15L)
-forest$tree.flags <- as.raw(rep(c(4L, 4L, 0L, 0L, 4L, 0L, 0L), 15L))
+forest$tree.sizes <- rep(7L, 30L)
+forest$tree.flags <- as.raw(rep(c(4L, 4L, 0L, 0L, 4L, 0L, 0L), 30L))
 nested[[1L]]$forests[[1L]] <- forest
 created <- make(holedF)
 status <- tryCatch(created$setState(nested), error = conditionMessage)
@@ -273,7 +286,7 @@ if (isTRUE(status)) {
   side <- matrix(trees$missing, 7L)
   expect_true(bothSides(side[1L, ]))
   # the rule on the side the root sends no missing value down
-  expect_true(all(side[cbind(ifelse(side[1L, ] == "R", 2L, 5L), 1:15)] == "L"))
+  expect_true(all(side[cbind(ifelse(side[1L, ] == "R", 2L, 5L), 1:30)] == "L"))
   expect_true(bothSides(sides(created, column = 3L)))
 }
 
@@ -474,7 +487,7 @@ receiving <- function(seed, data = holed) {
     data,
     control = controlOf(),
     seed = seed,
-    n.trees = 15L
+    n.trees = 30L
   )
 }
 donor <- make()
@@ -494,6 +507,7 @@ expect_true(abs(right - total / 2) < qnorm(1 - 5e-4) * sqrt(total) / 2)
 # two chains given one draw of the donor hold its rules and their own sides
 recipient <- receiving(3L)
 recipient$installTrees(donor, samples = c(1L, 1L))
+expect_true(sum(sides(recipient, TRUE) %in% c("L", "R")) >= 10L)
 trees <- recipient$getTrees(current = TRUE)
 byChain <- split(trees[c("tree", "var", "value", "missing")], trees$chain)
 expect_identical(lapply(byChain[[1L]][1:3], c), lapply(byChain[[2L]][1:3], c))

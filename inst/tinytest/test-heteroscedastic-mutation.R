@@ -3,6 +3,11 @@
 # s^2(x) routing observations by the predictors the forest was built with.
 # The forced predictor paths and setCutPoints now re-route it.
 
+source(
+  system.file("common", "runUntil.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(29, sample.kind = "Rejection")
 
 n <- 200L
@@ -179,8 +184,9 @@ xPin <- cbind(x1 = runif(nPin), x2 = runif(nPin), x3 = runif(nPin))
 yPin <- 2 * xPin[, 1L] + ifelse(xPin[, 2L] < 0.5, 0.3, 1.5) * rnorm(nPin)
 pinned <- buildVarianceSampler(xPin, yPin)
 invisible(pinned$run(50L, 0L))
-# a jitter small enough that no leaf of any tree - mean or variance - empties,
-# so the ACCEPT arm is what runs
+# a jitter small enough that at most sweeps no leaf of any tree - mean or
+# variance - empties, and taken at one where none does, so the ACCEPT arm is
+# what runs
 xPinJitter <- pmin(
   pmax(xPin + matrix(rnorm(nPin * 3L, 0, 0.005), nPin), 0),
   1
@@ -188,6 +194,13 @@ xPinJitter <- pmin(
 # the joint entry resolves its column by NAME; runs before the whole-matrix
 # replacement below, which now keeps data@x's dimnames, so both orderings
 # would resolve - this one is simplest to seed
+expect_true(runUntil(pinned, function() {
+  probe <- pinned$copy()
+  dbarts::updatePredictorPerObservationJointly(probe, xPinJitter[, 3L], "x3")
+  probe$setPredictor(xPinJitter[, 2L], 2L, forceUpdate = "partial")
+  isTRUE(probe$setPredictor(xPinJitter[, 1L], 1L)) &&
+    isTRUE(probe$setPredictor(xPinJitter, forceUpdate = FALSE))
+}))
 installedJointly <- dbarts::updatePredictorPerObservationJointly(
   pinned,
   xPinJitter[, 3L],

@@ -290,13 +290,13 @@ expect_true(all(is.finite(sampler.mutable$run(0L, 2L)$variance)))
 # this tight swamps the residuals: every leaf factor is drawn at essentially
 # its prior value, so the surface collapses onto sigest^2 * scale wherever the
 # data would have put it (it sat 20% below that pin beforehand).
-varianceSurface <- sampler.variance$run(0L, 5L)$variance
+varianceSurface <- sampler.variance$run(100L, 50L)$variance
 expect_true(sd(varianceSurface) / mean(varianceSurface) > 0.5)
 modelWithNewPrior <- sampler.variance$model
 modelWithNewPrior@resid.prior@df <- 2000
 modelWithNewPrior@resid.prior@quantile <- 0.001
 sampler.variance$setModel(modelWithNewPrior)
-recalibrated <- sampler.variance$run(0L, 5L)$variance
+recalibrated <- sampler.variance$run(0L, 50L)$variance
 pinned <- attr(sampler.variance$data, "sigma")^2 * qchisq(0.999, 2000) / 2000
 expect_true(sd(recalibrated) / mean(recalibrated) < 0.1)
 expect_true(abs(mean(recalibrated) / pinned - 1) < 0.05)

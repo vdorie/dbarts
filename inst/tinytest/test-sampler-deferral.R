@@ -5,6 +5,10 @@
 # writes its column at once.
 
 source(
+  system.file("common", "runUntil.R", package = "dbarts"),
+  local = TRUE
+)
+source(
   system.file("common", "reload.R", package = "dbarts"),
   local = TRUE
 )
@@ -499,6 +503,15 @@ expect_identical(
 s <- makeColumns()
 P1 <- cbind(w = v1, z = v2)
 P2 <- cbind(z = v1, w = v3)
+# at trees that take either matrix, so that the first merges no leaf
+takesBoth <- function(sampler) {
+  function() {
+    probe <- sampler$copy()
+    isTRUE(probe$setPredictor(P1, forceUpdate = FALSE)) &&
+      isTRUE(probe$setPredictor(P2, forceUpdate = FALSE))
+  }
+}
+expect_true(runUntil(s, takesBoth(s)))
 expect_equal(
   countFolds({
     s$setPredictor(P1)
@@ -507,6 +520,7 @@ expect_equal(
   0L
 )
 t <- makeColumns()
+expect_true(runUntil(t, takesBoth(t)))
 t$setPredictor(P2)
 expect_identical(draws(s), draws(t))
 expect_identical(

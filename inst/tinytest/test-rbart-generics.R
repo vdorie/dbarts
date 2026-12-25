@@ -59,15 +59,18 @@ expect_equal(
   rbartFit$yhat.train + unname(rbartFit$ranef[,, as.character(g)])
 )
 
-ppd <- dbarts::extract(rbartFit, type = "ppd", combineChains = FALSE)
+# each draw's noise has that draw's sigma: with the sigmas a factor of two
+# apart, the noise's sd is within five of its standard errors of its own
+spread <- rbartFit
+spread$sigma[] <- 2^(seq_along(spread$sigma) - 7)
+ppd <- dbarts::extract(spread, type = "ppd", combineChains = FALSE)
 sigma.hat <- apply(
-  ppd - dbarts::extract(rbartFit, type = "ev", combineChains = FALSE),
+  ppd - dbarts::extract(spread, type = "ev", combineChains = FALSE),
   c(1L, 2L),
   sd
 )
-# silly test with 7 samples but we need something
 expect_true(
-  cor(as.vector(sigma.hat), as.vector(rbartFit$sigma)) >= 0.85
+  all(abs(sigma.hat / spread$sigma - 1) < 5 / sqrt(2 * length(y)))
 )
 
 set.seed(0L)

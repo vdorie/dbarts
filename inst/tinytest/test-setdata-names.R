@@ -268,7 +268,7 @@ expect_equal(
 )
 # a column update has no names to check, and a count of columns is refused
 sampler <- samplerOf()
-invisible(sampler$setPredictor(rev(frame.nm$a), 1L))
+invisible(sampler$setPredictor(rev(frame.nm$a), 1L, forceUpdate = TRUE))
 expect_equal(
   as.numeric(dbarts:::dataPredictors(sampler$data)[, 1L]),
   rev(frame.nm$a)

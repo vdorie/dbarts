@@ -19,8 +19,8 @@ df <- data.frame(y = y, size = size, color = color, z = z)
 fit <- dbarts::bart(
   y ~ size + color + z,
   df,
-  n.trees = 6L,
-  n.samples = 4L,
+  n.trees = 25L,
+  n.samples = 20L,
   n.burn = 30L,
   n.chains = 1L,
   n.threads = 1L,

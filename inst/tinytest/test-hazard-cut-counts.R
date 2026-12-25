@@ -196,11 +196,19 @@ named <- dbarts(
 )
 oracle <- drawsOf(named, 5L)
 expect_identical(oracle$hazard, oracle$binary)
-# and the two differ, the period's grid being coarser in the second
-expect_false(identical(
-  drawsOf(fiveAll, 5L)$binary,
-  drawsOf(fiveAll, c(5L, 5L, 5L, 100L))$binary
-))
+# and the two differ, the period's grid being coarser in the second, at some
+# seed whose trees split on the period
+differ <- FALSE
+for (seed in 1:40) {
+  differ <- !identical(
+    drawsOf(fiveAll, 5L, seed)$binary,
+    drawsOf(fiveAll, c(5L, 5L, 5L, 100L), seed)$binary
+  )
+  if (differ) {
+    break
+  }
+}
+expect_true(differ)
 
 # split.probs keeps its refusal, which names the period
 expect_error(

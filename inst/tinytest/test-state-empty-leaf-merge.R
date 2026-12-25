@@ -8,6 +8,10 @@ source(
   local = TRUE
 )
 source(
+  system.file("common", "runUntil.R", package = "dbarts"),
+  local = TRUE
+)
+source(
   system.file("common", "reload.R", package = "dbarts"),
   local = TRUE
 )
@@ -40,9 +44,18 @@ noEmptyLeaf <- function(sampler) {
   !any(trees$var == -1L & trees$n == 0L)
 }
 
+# at trees the collapsed column empties a leaf of
+runUntilEmptied <- function(sampler) {
+  invisible(sampler$run(40L, 3L))
+  # nolint next: object_usage_linter. tinytest attaches expect_* at run time.
+  expect_true(runUntil(sampler, function() {
+    identical(sampler$copy()$setPredictor(xNew, forceUpdate = FALSE), FALSE)
+  }))
+}
+
 checkStaleRestore <- function(make, info) {
   sampler <- make(x)
-  invisible(sampler$run(40L, 3L))
+  runUntilEmptied(sampler)
   sampler$storeState()
   stale <- sampler$state
   sampler$setPredictor(xNew, forceUpdate = TRUE)
@@ -109,7 +122,7 @@ checkStaleRestore(
 # a restore with every leaf occupied merges nothing: it reinstalls the stored
 # trees as they were, and says so
 exact <- dbarts(x, y, control = control, n.trees = 20L)
-invisible(exact$run(40L, 3L))
+runUntilEmptied(exact)
 exact$storeState()
 held <- exact$state
 invisible(exact$run(0L, 3L))

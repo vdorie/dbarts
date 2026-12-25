@@ -8,6 +8,11 @@
 # donor never had takes a drawn side. A raw state carries no names and is
 # read by position.
 
+source(
+  system.file("common", "runUntil.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(53L, sample.kind = "Rejection")
 n <- 200L
 frame <- data.frame(
@@ -246,6 +251,9 @@ local({
   }
   donor <- make(withMissing)
   invisible(donor$run(80L, 3L))
+  expect_true(runUntil(donor, function() {
+    any(grepl("pruned", lineOf(make(noMissing), donor), fixed = TRUE))
+  }))
   outcome <- function(columns) {
     list(
       make(noMissing[, columns])$installTrees(donor),

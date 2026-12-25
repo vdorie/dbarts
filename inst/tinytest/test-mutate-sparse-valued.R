@@ -8,6 +8,10 @@ source(
   system.file("common", "reload.R", package = "dbarts"),
   local = TRUE
 )
+source(
+  system.file("common", "runUntil.R", package = "dbarts"),
+  local = TRUE
+)
 
 if (!requireNamespace("Matrix", quietly = TRUE)) {
   exit_file("Matrix not available")
@@ -23,8 +27,15 @@ control <- dbartsControl(
 
 ## A sampler over `design` run to a fixed state, then mutated: the fits it
 ## reports afterwards and the source it maintains R-side are what the two
-## spellings of one mutation must agree on.
-mutatedState <- function(design, y, mutate, quantiles = FALSE) {
+## spellings of one mutation must agree on. With `taken` the state is one whose
+## trees take the mutation.
+mutatedState <- function(
+  design,
+  y,
+  mutate,
+  quantiles = FALSE,
+  taken = FALSE
+) {
   set.seed(91L)
   sampler <- dbarts(
     design,
@@ -35,6 +46,10 @@ mutatedState <- function(design, y, mutate, quantiles = FALSE) {
     sigest = sd(y)
   )
   invisible(sampler$run(30L, 5L))
+  if (taken) {
+    # nolint next: object_usage_linter. tinytest attaches expect_* at run time.
+    expect_true(runUntil(sampler, function() isTRUE(mutate(sampler$copy()))))
+  }
   result <- mutate(sampler)
   sampler$storeState()
   after <- sampler$run(0L, 5L)
@@ -59,7 +74,8 @@ expectTwinsAgree <- function(
   column = NULL,
   forceUpdate = TRUE,
   updateCutPoints = "none",
-  quantiles = FALSE
+  quantiles = FALSE,
+  taken = FALSE
 ) {
   mutate <- function(value) {
     function(sampler) {
@@ -79,11 +95,11 @@ expectTwinsAgree <- function(
       }
     }
   }
-  sparse <- mutatedState(design, y, mutate(sparse.arg), quantiles)
+  sparse <- mutatedState(design, y, mutate(sparse.arg), quantiles, taken)
   # nolint next: object_usage_linter. tinytest attaches expect_* at run time.
   expect_identical(
     sparse,
-    mutatedState(design, y, mutate(dense.arg), quantiles)
+    mutatedState(design, y, mutate(dense.arg), quantiles, taken)
   )
   invisible(sparse)
 }
@@ -460,7 +476,8 @@ accepted <- expectTwinsAgree(
   y.a,
   sparseBlock(a.near),
   a.near,
-  forceUpdate = FALSE
+  forceUpdate = FALSE,
+  taken = TRUE
 )
 expect_true(accepted$result)
 rolled <- expectTwinsAgree(
