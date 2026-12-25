@@ -6087,6 +6087,18 @@ Under dec-B1031 and dec-B1034. A fit under R's own functions, `subset` or none m
 The code grew, by 330 lines of R in dbarts and 163 in bartCause, where a shorter rule was expected: the calls of the function and the matching steps went, and repeated, unknown and changed rows have to be carried through each thing that is not in the table.
 Record: R/data.R, R/forestBasis.R, R/mixedMatrix.R; bartCause R/naAction.R; pull request 187; board na-action-fit-what-returns. Marked: agents' calls, not yet read by the maintainer. See also: [dec-B1031], [dec-B1034], [dec-B760], [dec-A678], [dec-A681]. [dec-A689]
 
+**The small R fixes and pdbart over few stored draws: the calls made building them**
+Under dec-B793, dec-B1036, dec-B1037 and dec-B208. No fit or curve that ran before moves a draw. What a user meets first; each with its alternative:
+1. [Orchestrator] A matrix of one row and n columns given as an offset stops, at the setters too, with advice to use `as.vector()`. 0.9-34 took it at `$setOffset`, where `t(b) %*% t(Z)` in a Gibbs sampler can give one; `lm` stops on it, and dec-B1036 stops two columns or more. NEWS says so. No consumer passes one. The alternative was to read a single row as its vector.
+2. [Orchestrator] `$setPredictor` and `$setTestPredictor` with `column`: several columns are matched by name, for a data frame and for a matrix that has names, where main could put one column's values in another without a message; one column given for one is taken whatever its name, as in 0.9-34. A cost: `cbind(x.new, z.new)` for `column = c("x", "z")` stops, since `cbind` names the columns after its arguments; 0.9-34 stopped on every update of several columns. The alternative was to go by position where no name given is one of the sampler's.
+3. [Builder] A data frame, or a matrix of several columns, as an offset stops at every setter and at `$predict`, where one with the right count of values was read column after column.
+4. [Builder] The response's range is checked by the package's R code where its other checks of the response are, for gaussian, survival and negative binomial fits, over the rows in the likelihood, and at `$setOffset(NULL)` too. The other families keep the first sweep's stop, since most such fits run to finite draws. Some negative binomial offsets near 1e308 given by `$setOffset` ran before and are now refused. The flat C interface is unchanged. The alternative was every family and row. Cost at `$setOffset`: 1 ms at 1,000,000 rows, under 1 percent of a sweep.
+5. [Builder] `pdbart` on a sampler that holds fewer stored draws than `n.samples` uses those it holds. The alternative was to refuse.
+6. [Builder] `pdbart` on a formula fit puts sparse variables after the others in its default order, as the fit's columns are; a variable that is a matrix of several columns is refused by name.
+7. [Builder] An empty `column` is refused at both setters; it did nothing at `$setTestPredictor` before.
+8. [Builder] `$setModel`'s message on what it kept is one line a forest, with "(new: ...)" for what a new sampler would have (the maintainer, 2026-12-10, on dec-A477 call 6).
+Record: R/bartcore.R, R/data.R, R/spec.R, R/partialDependence.R; pull request 188; board small-r-fixes, pdbart-few-stored-draws. Marked: agents' calls, not yet read by the maintainer. See also: [dec-B793], [dec-B1036], [dec-B1037], [dec-B208], [dec-A477], [dec-A684]. [dec-A690]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
