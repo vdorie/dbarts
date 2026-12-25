@@ -2160,7 +2160,7 @@ bartcoreSamplerSetOffset <- function(sampler, offset, updateScale) {
   # read, which a Gibbs step taking an offset pays for each
   held <- heldData(sampler)
   if (!is.null(offset)) {
-    offset <- as.double(offset)
+    offset <- as.double(offsetForRows(offset, "offset"))
     if (anyNA(offset)) {
       stop("'offset' contains missing values")
     }

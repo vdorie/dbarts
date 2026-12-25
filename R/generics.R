@@ -706,6 +706,7 @@ predictTermOffset <- function(data, newdata, offset, caller = "predict") {
   if (missing(newdata) || is.null(newdata)) {
     return(offset)
   }
+  offset <- offsetVector(offset)
   argument <- evaluateOffsetArgument(dataWritten(data, "offset"), newdata)
   if (isFALSE(argument)) {
     if (is.null(offset)) {

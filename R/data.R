@@ -3916,11 +3916,12 @@ warnZeroTrials <- function(counts, binomial = FALSE) {
   invisible(NULL)
 }
 
-# A matrix 'offset'/'offset.test' is only ever meaningful on a counts-
-# carrying (multinomial) data object, where it is the n x K category shift;
-# reached whenever one arrives without 'counts' to pair it with. 'argument'
-# is the spelling the caller used, which is the only one they can act on.
-refuseMatrixOffset <- function(offset, argument) {
+# A matrix 'offset'/'offset.test' of several columns is only ever meaningful
+# on a counts-carrying (multinomial) data object, where it is the n x K category
+# shift; reached whenever one arrives without 'counts' to pair it with.
+# 'argument' is the spelling the caller used, which is the only one they can act
+# on, and 'multinomial' whether the caller can still choose that family.
+refuseMatrixOffset <- function(offset, argument, multinomial = TRUE) {
   stop(
     "'",
     argument,
@@ -3928,8 +3929,34 @@ refuseMatrixOffset <- function(offset, argument) {
     nrow(offset),
     " x ",
     ncol(offset),
-    " matrix was supplied, which only family = \"multinomial\" accepts"
+    if (is.data.frame(offset)) " data frame" else " matrix",
+    " was supplied",
+    if (multinomial && ncol(offset) > 1L) {
+      ", which only family = \"multinomial\" accepts"
+    }
   )
+}
+
+# An offset for each row as its vector: a numeric matrix of one column, which
+# scale(x) is, is that column, as in lm, and a one-dimensional array its values.
+# Anything else is returned as it is.
+offsetVector <- function(offset) {
+  if (
+    is.numeric(offset) && length(dim(offset)) %in% 1:2 && NCOL(offset) == 1L
+  ) {
+    as.vector(offset)
+  } else {
+    offset
+  }
+}
+
+# The same where the family is known not to take a matrix, which is refused.
+offsetForRows <- function(offset, argument) {
+  offset <- offsetVector(offset)
+  if (is.matrix(offset) || is.data.frame(offset)) {
+    refuseMatrixOffset(offset, argument, multinomial = FALSE)
+  }
+  offset
 }
 
 # A flat (per-observation) offset is the softmax's own null direction - a
@@ -4426,9 +4453,15 @@ dbartsData <- function(
   # shift (one column per category), never a flat per-row one; the matrix
   # interface branches below set these aside as they resolve the ordinary
   # flat offset, and validateDataCategoryOffset installs them once 'counts'
-  # is known
+  # is known. Without counts, or with a binomial's two columns of them, an
+  # offset of one column is for each row
   categoryOffset <- NULL
   categoryTestOffset <- NULL
+  readOffset <- if (is.null(counts) || NCOL(counts) == 2L) {
+    offsetVector
+  } else {
+    identity
+  }
 
   # "indicators" dummy-expands factor columns as always; "categorical" keeps
   # them as single columns split by category subset, which only the bartcore
@@ -4610,7 +4643,7 @@ dbartsData <- function(
           call. = FALSE
         )
       }
-      offset <- offsetRead$value
+      offset <- readOffset(offsetRead$value)
 
       if (is.null(offset)) {
         modelFrameArgs <- c("formula", "data", "subset", "weights")
@@ -5065,9 +5098,8 @@ dbartsData <- function(
     }
     weights <- validateXYWeights(weights, initialNumObservations, subset)
 
-    if (offsetIsMissing) {
-      offset <- NULL
-    } else if (is.matrix(offset) || is.data.frame(offset)) {
+    offset <- if (!offsetIsMissing) readOffset(offset)
+    if (is.matrix(offset) || is.data.frame(offset)) {
       if (is.null(counts)) {
         refuseMatrixOffset(offset, "offset")
       }
@@ -5198,7 +5230,7 @@ dbartsData <- function(
       }
       testOffsetInfo <- eval(getTestOffset)
 
-      offset.test <- testOffsetInfo$offset.test
+      offset.test <- readOffset(testOffsetInfo$offset.test)
       testOffsetFromOffset <- testOffsetInfo$fromOffset
 
       if (

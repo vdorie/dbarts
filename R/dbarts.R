@@ -1490,7 +1490,7 @@ dbarts <- function(
     xForExpansion <- formula
     timeForExpansion <- survival$time
     statusForExpansion <- survival$status
-    offsetForExpansion <- if (missing(offset)) NULL else offset
+    offsetForExpansion <- if (!missing(offset)) offsetForRows(offset, "offset")
     weightsForExpansion <- if (missing(weights)) NULL else weights
     # the original row indices no longer mean anything once the design is
     # expanded to N' person-period rows (dec-B97), so 'subset' is applied
@@ -1605,11 +1605,14 @@ dbarts <- function(
       offsetTestForExpansion <- if (missing(offset.test)) {
         evaluateOffsetArgument(hazardOffsetArgument, test)
       } else {
-        readTestOffset(
-          matchedCall$offset.test,
-          evalEnv,
-          offsetForExpansion,
-          offset.test
+        offsetForRows(
+          readTestOffset(
+            matchedCall$offset.test,
+            evalEnv,
+            offsetForExpansion,
+            offset.test
+          ),
+          "offset.test"
         )
       }
       if (isFALSE(offsetTestForExpansion)) {
@@ -3141,7 +3144,7 @@ predictCodedTest <- function(sampler, x.test, offset.test, n.threads) {
       )
     }
   } else if (!is.null(offset.test)) {
-    offset.test <- as.double(offset.test)
+    offset.test <- as.double(offsetForRows(offset.test, "offset.test"))
     refuseMissingTestOffset(offset.test)
     if (length(offset.test) == 1L) {
       offset.test <- rep_len(offset.test, nrow(x.test))
@@ -5284,7 +5287,7 @@ dbartsSampler <- setRefClass(
         stop("when test matrix is NULL, test offset must be as well")
       }
       if (!is.null(offset.test)) {
-        offset.test <- as.double(offset.test)
+        offset.test <- as.double(offsetForRows(offset.test, "offset.test"))
         refuseMissingTestOffset(offset.test)
         if (length(offset.test) == 1L) {
           offset.test <- rep_len(offset.test, nrow(x.test))
@@ -5332,11 +5335,11 @@ dbartsSampler <- setRefClass(
       selfEnv <- parent.env(environment())
 
       if (!is.null(offset.test)) {
+        offset.test <- as.double(offsetForRows(offset.test, "offset.test"))
         refuseMissingTestOffset(offset.test)
         if (is.null(data@x.test)) {
           stop("when test matrix is NULL, test offset must be as well")
         }
-        offset.test <- as.double(offset.test)
         if (length(offset.test) == 1L) {
           offset.test <- rep_len(offset.test, nrow(data@x.test))
         }
