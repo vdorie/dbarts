@@ -174,7 +174,6 @@ for (kind in c(refused, taken)) {
 control.plain <- control.gp
 control.plain@keepTrees <- FALSE
 category <- factor(c("a", "b", "c")[y.ordinal])
-periods <- survival::Surv(y.ordinal, y.binary)
 plainSamplerOf <- function(...) {
   function() {
     set.seed(11L)
@@ -185,9 +184,14 @@ scaleFree <- list(
   probit = plainSamplerOf(y.binary, family = "probit"),
   logistic = plainSamplerOf(y.binary, family = "logistic"),
   ordinal = plainSamplerOf(y.ordinal, family = "ordinal"),
-  hazard = plainSamplerOf(periods, family = "hazard"),
   multinomial = plainSamplerOf(category, family = "multinomial")
 )
+if (requireNamespace("survival", quietly = TRUE)) {
+  scaleFree$hazard <- plainSamplerOf(
+    survival::Surv(y.ordinal, y.binary),
+    family = "hazard"
+  )
+}
 setters <- list(
   setResponse = function(s, u) {
     held <- model.frame(s$data)[[1L]]

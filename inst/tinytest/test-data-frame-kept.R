@@ -966,11 +966,13 @@ for (extra in list(NULL, rep(100, n))) {
     unname(lmOffset)
   )
 }
-# where no formula was, the frame has no terms record
-expect_null(attr(
-  model.frame(dbartsData(as.matrix(d0[c("w", "x2")]), d0$y)),
-  "terms"
-))
+# where no formula was, the frame's terms are the response on the predictors
+expect_identical(
+  format(formula(model.frame(
+    dbartsData(as.matrix(d0[c("w", "x2")]), d0$y)
+  ))),
+  "y ~ w + x2"
+)
 hazardSampler <- dbarts(
   survival::Surv(ceiling(time * 3), status) ~ x1 + x2,
   ds,

@@ -1,0 +1,79 @@
+\name{model.frame.bart}
+\alias{model.frame.bart}
+\alias{model.frame.bartMultinomial}
+\alias{model.frame.bartOrdinal}
+\alias{model.frame.bartNegbin}
+\alias{model.frame.bartHurdle}
+\alias{model.frame.rbart}
+\alias{terms.bart}
+\alias{terms.bartMultinomial}
+\alias{terms.bartOrdinal}
+\alias{terms.bartNegbin}
+\alias{terms.bartHurdle}
+\alias{terms.rbart}
+\alias{formula.bart}
+\alias{formula.bartMultinomial}
+\alias{formula.bartOrdinal}
+\alias{formula.bartNegbin}
+\alias{formula.bartHurdle}
+\alias{formula.rbart}
+\alias{model.matrix.bart}
+\alias{model.matrix.bartMultinomial}
+\alias{model.matrix.bartOrdinal}
+\alias{model.matrix.bartNegbin}
+\alias{model.matrix.bartHurdle}
+\alias{model.matrix.rbart}
+\title{The Data and Formula of a Fit}
+\description{
+  Get the data, the terms and the formula of a fit made by \code{\link{bart}}, \code{\link{bartBT}} or \code{\link{rbart_vi}}, as from an \code{\link{lm}} fit.
+}
+\usage{
+\method{model.frame}{bart}(formula, \dots)
+\method{terms}{bart}(x, \dots)
+\method{formula}{bart}(x, \dots)
+\method{model.matrix}{bart}(object, \dots)
+}
+\arguments{
+  \item{formula, x, object}{A fit, of any family. The methods are the same for every class of fit: \code{"bart"}, \code{"bartMultinomial"}, \code{"bartOrdinal"}, \code{"bartNegbin"}, \code{"bartHurdle"} and \code{"rbart"}.}
+  \item{\dots}{For \code{model.matrix}, passed on to its default method, as \code{contrasts.arg} is. Otherwise not used. \code{model.frame} and \code{model.matrix} refuse \code{data}, \code{subset}, \code{weights} and \code{na.action}.}
+}
+\details{
+  A fit does not keep a copy of its data. If it kept its sampler (\code{keepSampler}, or \code{keepTrees}), the data are the sampler's. Otherwise they are read again from the fit's call, as \code{update} reads it: in the place the function is called from. So
+  \itemize{
+    \item if the data have changed since the fit, the changed data are shown;
+    \item if they are gone, or the fit was made with \code{keepCall = FALSE}, the functions stop and say so;
+    \item if the call draws random numbers for its data, such as \code{subset = runif(n) > 0.5}, they stop, since the rows of the fit cannot be drawn again.
+  }
+  Reading the call again makes a small sampler and runs nothing. It leaves the random number stream as it was.
+
+  \code{model.frame} has the rows the fit used, after \code{subset} and \code{na.action}, with the names the data give them. The response is first, then the predictors as the data have them, then \code{(weights)} and \code{(offset)}. It differs from the frame of an \code{lm} fit in these ways:
+  \itemize{
+    \item \code{(offset)} is the sum of the \code{offset} argument and any \code{offset()} terms, which have no columns of their own.
+    \item Integers are given as numbers.
+    \item With \code{factors = "indicators"}, which \code{bartBT} and \code{rbart_vi} always use, a predictor with one value is left out.
+    \item A fit made from a matrix has it as one column \code{x}, beside a response \code{y}. One made from a data frame has that data frame's columns, and the response is \code{y.1} if one of them is named \code{y}.
+    \item A discrete-time hazard fit has one row for each subject and period, the rows \code{\link{nobs}} counts, with the event as the response and a column \code{period}.
+    \item A fit of several forests also has a column for each forest with a \code{basis}, named after it, as \code{(basis.z)} for \code{basis = z}.
+    \item The groups of an \code{rbart_vi} fit are not in the frame. They are \code{fit$group.by}.
+  }
+
+  \code{terms} are those of the model frame, and \code{model.matrix} is made from the two, with \code{\link{contrasts}} as \code{lm} has them. It is not the matrix the trees split on, which keeps a factor whole or has a column for each level. It stops at a sparse column.
+
+  \code{formula} is the formula the fit was called with, \code{forest()} terms included, and with \code{.} replaced by the variables it stood for unless there is a \code{forest()} term. It needs the data only to replace a \code{.}. For a fit made from a matrix or a data object it is the formula of the model frame, \code{y ~ x} for a matrix.
+}
+\value{
+  \code{model.frame} gives a data frame, \code{terms} its \code{\link{terms.object}}, \code{formula} a formula and \code{model.matrix} a matrix.
+}
+\seealso{
+  \code{\link{model.frame.dbartsData}} for the data of a sampler or a data object.
+}
+\examples{
+d <- data.frame(x1 = runif(50), x2 = runif(50), g = gl(2, 25))
+d$y <- d$x1 + rnorm(50)
+
+fit <- bart(y ~ . - x2, d, n.trees = 5, n.samples = 10, n.burn = 10,
+            n.chains = 1, n.threads = 1, verbose = FALSE)
+formula(fit)
+head(model.frame(fit))
+head(model.matrix(fit))
+}

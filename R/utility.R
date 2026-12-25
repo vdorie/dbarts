@@ -430,12 +430,19 @@ updateFit <- function(object, formula., ..., evaluate = TRUE) {
     stop("need an object with call component")
   }
   extras <- match.call(expand.dots = FALSE)$...
+  env <- parent.frame()
   if (!missing(formula.)) {
-    updated <- stats::update.formula(stats::formula(object), formula.)
+    written <- writtenFitFormula(object, env)
+    if (is.null(written)) {
+      stop("the fit was not made from a formula, so it has none to update")
+    }
+    # a '.' in the fit's own formula is what it stood for, where the data tell
+    written <- tryCatch(fitFormula(object, env), error = function(e) written)
+    updated <- stats::update.formula(written, formula.)
     if (inherits(formula., "formula")) {
       environment(updated) <- environment(formula.)
     }
-    call$formula <- updated
+    call[[fitFormulaArgument(call)]] <- updated
   }
   if (length(extras) > 0L) {
     existing <- !is.na(match(names(extras), names(call)))
@@ -446,7 +453,7 @@ updateFit <- function(object, formula., ..., evaluate = TRUE) {
       call <- as.call(c(as.list(call), extras[!existing]))
     }
   }
-  if (evaluate) eval(call, parent.frame()) else call
+  if (evaluate) eval(call, env) else call
 }
 
 ## Removes a packaged fit's 'call' element when it holds none, so that a fit

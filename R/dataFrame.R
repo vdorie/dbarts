@@ -528,7 +528,7 @@ model.frame.dbartsData <- function(formula, ...) {
 }
 
 ## `frame` with `column` added at its end under `name`, whatever other column
-## has it.
+## has it: a name the user gave.
 appendColumn <- function(frame, name, column) {
   columns <- c(unclass(frame), list(column))
   names(columns)[length(columns)] <- name
@@ -539,19 +539,31 @@ appendColumn <- function(frame, name, column) {
   columns
 }
 
+## `frame` with a column of the package's own added at its end, '(weights)' or
+## '(active)' say, its name made distinct from one the user's columns have.
+appendOwnColumn <- function(frame, name, column) {
+  appendColumn(frame, frameKeys(name, names(frame)), column)
+}
+
 ## The frame of a data object that holds its block, in the formula's order:
 ## the response named as the formula wrote it ("y" where none did), each term
 ## as one column, a matrix term joined again under its own name, the columns
 ## no term names, '(weights)' and '(offset)'. A column
 ## the block holds sparse is decoded sparse. The terms record is the held one
-## with the response put back, so that model.response() reads it, and is not
-## given where no formula was or a column the formula does not name was added
-## (a hazard fit's period).
-decodeBlockFrame <- function(object, hazard = FALSE) {
+## with the response put back, so that model.response() reads it, less the
+## variables the frame has no column for (an offset() term, a constant the
+## indicators dropped); where no formula was, or a column the formula does not
+## name was added, it is that of the response on the other columns. With
+## `as.given` the variables a design of indicators or a count matrix coded are
+## those the caller gave, as in a fit's frame.
+decodeBlockFrame <- function(object, hazard = FALSE, as.given = FALSE) {
   y <- dataResponse(object)
-  response <- decodedResponse(object)
+  response <- decodedResponse(object, as.given)
   x <- dataPredictors(object)
   predictors <- decodedPredictors(x)
+  if (as.given) {
+    predictors <- withFactorsWhole(predictors, x)
+  }
   terms <- attr(x, "terms")
   classes <- attr(terms, "dataClasses")
   label <- dataResponseLabel(object)
@@ -567,7 +579,7 @@ decodeBlockFrame <- function(object, hazard = FALSE) {
   # one may have none
   frame <- appendColumn(
     data.frame(row.names = seq_len(NROW(y))),
-    if (is.null(label)) "y" else label,
+    if (is.null(label)) frameKeys("y", names(predictors)) else label,
     response
   )
   labels <- attr(x, "term.labels", exact = TRUE)
@@ -587,6 +599,12 @@ decodeBlockFrame <- function(object, hazard = FALSE) {
       column <- predictors[[j]]
       if (identical(unname(classes[term]), "character")) {
         column <- as.character(column)
+      } else if (
+        as.given &&
+          identical(unname(classes[term]), "logical") &&
+          all(column %in% c(0, 1, NA))
+      ) {
+        column <- column == 1
       }
       frame <- appendColumn(frame, term, column)
       placed[j] <- TRUE
@@ -622,11 +640,12 @@ decodeBlockFrame <- function(object, hazard = FALSE) {
   for (j in which(!placed)) {
     frame <- appendColumn(frame, names(predictors)[j], predictors[[j]])
   }
+  columns <- names(frame)[-1L]
   if (!is.null(dataWeights(object))) {
-    frame <- appendColumn(frame, "(weights)", dataWeights(object))
+    frame <- appendOwnColumn(frame, "(weights)", dataWeights(object))
   }
   if (!is.null(dataOffset(object))) {
-    frame <- appendColumn(frame, "(offset)", dataOffset(object))
+    frame <- appendOwnColumn(frame, "(offset)", dataOffset(object))
   }
   if (
     !is.null(terms) &&
@@ -646,24 +665,29 @@ decodeBlockFrame <- function(object, hazard = FALSE) {
         attr(kept, "dataClasses")[-1L]
       )
     }
-    attr(frame, "terms") <- termsWithSparse(kept, c(extra, sparse))
+    attr(frame, "terms") <- termsOfColumns(kept, columns, c(extra, sparse))
+  } else {
+    attr(frame, "terms") <- plainTerms(names(frame)[1L], columns)
   }
   attr(frame, "na.action") <- object@na.action
   frame
 }
 
-## A terms record with each sparse column of the frame listed as a term, after
-## the others, so that a fitter that cannot read one stops at it, as lm does on
+## A terms record on the predictor columns a frame has: without the variables
+## that have none, and with each sparse column listed as a term, after the
+## others, so that a fitter that cannot read one stops at it, as lm does on
 ## the frame a kept formula gives, and does not fit the dense terms alone.
-termsWithSparse <- function(terms, sparse) {
-  if (length(sparse) == 0L) {
+termsOfColumns <- function(terms, columns, sparse) {
+  if (length(sparse) == 0L && all(modelFrameNames(terms)[-1L] %in% columns)) {
     return(terms)
   }
-  rhs <- c(attr(terms, "term.labels"), sparse)
-  rhs[length(rhs) - length(sparse) + seq_along(sparse)] <- asTermCode(sparse)
+  rhs <- c(
+    attr(terms, "term.labels")[termNames(terms) %in% columns],
+    asTermCode(sparse)
+  )
   result <- stats::terms(
     stats::reformulate(
-      rhs,
+      if (length(rhs) > 0L) rhs else "1",
       response = attr(terms, "variables")[[2L]],
       intercept = attr(terms, "intercept") == 1L
     ),
@@ -683,14 +707,15 @@ termsWithSparse <- function(terms, sparse) {
   }
   classes <- attr(terms, "dataClasses")
   attr(result, "dataClasses") <- c(
-    classes,
+    classes[names(classes) %in% modelFrameNames(result)],
     structure(rep("other", length(sparse)), names = sparse)
   )
   result
 }
 
-## The response of a block-holding object in its recorded type and levels.
-decodedResponse <- function(object) {
+## The response of a block-holding object in its recorded type and levels; a
+## factor's single-trial counts are the factor `as.given`.
+decodedResponse <- function(object, as.given = FALSE) {
   y <- dataResponse(object)
   # an ordinal sampler's categories are held as 1..K, a factor's from 0
   base <- if (object@ordinal.codes) 0L else 1L
@@ -711,7 +736,11 @@ decodedResponse <- function(object) {
     }
   )
   if (!is.null(object@counts)) {
-    response <- object@counts
+    response <- if (as.given) {
+      multinomialObjectResponse(object)
+    } else {
+      object@counts
+    }
   }
   if (!is.null(object@status)) {
     # the times as given where the response still holds their logs
@@ -770,6 +799,45 @@ decodedPredictors <- function(x) {
   })
   names(columns) <- x$columnNames
   columns
+}
+
+## The predictor columns of a design of indicators with each factor's put back
+## together as the factor. The design has no column for a constant, one for the
+## second of two levels that occur, and one for each of three or more. A factor
+## whose columns no longer hold indicators stays as they are.
+withFactorsWhole <- function(predictors, x) {
+  levels <- attr(x, "indicator.levels", exact = TRUE)
+  counts <- attr(x, "drop", exact = TRUE)
+  names <- attr(x, "term.labels", exact = TRUE)
+  walked <- 0L
+  whole <- list()
+  for (term in seq_along(levels)) {
+    present <- which(counts[[term]] > 0)
+    width <- if (is.null(levels[[term]])) {
+      sum(!counts[[term]])
+    } else if (length(present) > 2L) {
+      length(present)
+    } else {
+      length(present) - 1L
+    }
+    columns <- predictors[walked + seq_len(width)]
+    walked <- walked + width
+    if (!is.null(levels[[term]]) && width > 0L) {
+      indicators <- vapply(columns, as.numeric, numeric(length(columns[[1L]])))
+      if (width == 1L) {
+        indicators <- cbind(1 - indicators, indicators)
+      }
+      if (
+        all(indicators %in% c(0, 1, NA) & rowSums(indicators) %in% c(1, NA))
+      ) {
+        codes <- present[drop(indicators %*% seq_along(present))]
+        columns <- list(factor(levels[[term]][codes], levels[[term]]))
+        names(columns) <- names[term]
+      }
+    }
+    whole <- c(whole, columns)
+  }
+  c(whole, predictors[seq_along(predictors) > walked])
 }
 
 ## The block columns a matrix term was split into, named "term.suffix": two or
@@ -959,15 +1027,15 @@ heldBases <- function(bases, levels, labels) {
 ## variables as the frame holds them, the response in its recorded type and
 ## levels, a character column back to characters, a matrix term whole, a sparse
 ## column sparse, and the matrix interface's matrix whole in a column x.
-decodeHeldFrame <- function(object) {
+decodeHeldFrame <- function(object, as.given = FALSE) {
   layout <- object@layout
   block <- engineData(object)
   if (!identical(layout$kind, "matrix")) {
     return(withRowNames(
-      withPlainTerms(withSamplerColumns(
-        decodeBlockFrame(block, isTRUE(layout$hazard)),
+      withSamplerColumns(
+        decodeBlockFrame(block, isTRUE(layout$hazard), as.given),
         object
-      )),
+      ),
       object
     ))
   }
@@ -975,17 +1043,18 @@ decodeHeldFrame <- function(object) {
   frame <- appendColumn(
     data.frame(row.names = seq_len(dataNumObservations(block))),
     if (is.null(label)) "y" else label,
-    decodedResponse(block)
+    decodedResponse(block, as.given)
   )
   frame <- appendColumn(frame, "x", object@model.frame[[layout$column]])
   if (!is.null(dataWeights(block))) {
-    frame <- appendColumn(frame, "(weights)", dataWeights(block))
+    frame <- appendOwnColumn(frame, "(weights)", dataWeights(block))
   }
   if (!is.null(dataOffset(block))) {
-    frame <- appendColumn(frame, "(offset)", dataOffset(block))
+    frame <- appendOwnColumn(frame, "(offset)", dataOffset(block))
   }
+  attr(frame, "terms") <- plainTerms(names(frame)[1L], "x")
   attr(frame, "na.action") <- object@na.action
-  withRowNames(withPlainTerms(withSamplerColumns(frame, object)), object)
+  withRowNames(withSamplerColumns(frame, object), object)
 }
 
 ## The frame with the sampler's own per-row columns as held: the mask of the
@@ -993,10 +1062,10 @@ decodeHeldFrame <- function(object) {
 withSamplerColumns <- function(frame, object) {
   held <- unclass(object@model.frame)
   for (name in samplerColumnNames(
-    held,
+    object,
     c("(active)", "(basis.", "(forest.weights.")
   )) {
-    frame <- appendColumn(frame, name, held[[name]])
+    frame <- appendOwnColumn(frame, name, held[[name]])
   }
   frame
 }
@@ -1010,26 +1079,18 @@ withRowNames <- function(frame, object) {
   frame
 }
 
-## A frame no formula made gets the terms of the model it holds, the response
-## on its first column and the others on the rest, so that model.response()
-## reads it as it reads lm's frame.
-withPlainTerms <- function(frame) {
-  if (!is.null(attr(frame, "terms"))) {
-    return(frame)
-  }
-  columns <- names(frame)
-  predictors <- columns[-1L][!startsWith(columns[-1L], "(")]
+## The terms of a frame no formula made: the response, its first column, on its
+## predictor `columns`, so that model.response() reads it as it reads lm's.
+plainTerms <- function(response, columns) {
   # a formula has no way to name a column that has no name
-  predictors <- predictors[!is.na(predictors) & nzchar(predictors)]
+  columns <- unique(columns[!is.na(columns) & nzchar(columns)])
   # reformulate refuses an empty term list before R 4.3
   formula <- stats::reformulate(
-    if (length(predictors) > 0L) asTermCode(predictors) else "1",
-    response = as.name(columns[1L])
+    if (length(columns) > 0L) asTermCode(columns) else "1",
+    response = as.name(response)
   )
-  terms <- stats::terms(formula)
-  environment(terms) <- baseenv()
-  attr(frame, "terms") <- terms
-  frame
+  environment(formula) <- baseenv()
+  stats::terms(formula)
 }
 
 ## The name of a hazard fit's 0/1 response, as survival::survSplit() names it:
