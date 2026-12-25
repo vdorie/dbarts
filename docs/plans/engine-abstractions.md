@@ -1154,7 +1154,9 @@ Three commits, each reviewable alone; one re-record at the end.
    keeps rows ascending on both sides, through a buffer the chain lends (about 12 lines for 87, as fast in the trial's
    probe). Every list is then ascending, after a setter and a restore too, so `rootSplitsInRowOrder` and the root's
    special case go. Sparse and dense storage of a column give the same draws, so the help for `sparseDensityThreshold`
-   ("not bitwise") and the tolerance in test-engine-constants.R go. `LeafRuns` goes: with eight sums it costs arm64 1.09
+   ("not bitwise") and the tolerance in test-engine-constants.R go. Three scans that score a proposal read a merged
+   node's rows as its left child's and then its right's: `rule_gibbs`'s, and a death's for a linear leaf and for the
+   variance forest. They move a score by a last digit and no sum that is kept. `LeafRuns` goes: with eight sums it costs arm64 1.09
    of the pass without it.
 2. **Scoring where the rows lie.** A birth, and a change above two leaves, take the two children's sums and counts from
    the row test over the node's list without moving a row; rows move when the move is kept. All rules, storages, weights
@@ -1279,7 +1281,10 @@ good on a processor without AVX2.
   place; for a gp leaf it is the state itself.
 - **Removes:** `indexBuffer`, `Tree::indices`, a node's begin and end, `snapshotSubtree`'s copy of the rows,
   `repartitionSubtree`, `WarmRows`, the row lists in the covariate cache (up to 256 MB).
-- **Draws:** none. **Gates:** the bitwise battery, setters and restores among its scenarios, and `$setData` with sparse
+- **Draws:** none. The lent list ascends where S7a's three scoring scans read left child, then right, so there it rests
+  on no uniform draw falling between two scores a last digit apart: with `rule_gibbs` at 0.3, a fit whose scan read
+  its rows in order was the same to the bit (stage 1's review of S7a).
+  **Gates:** the bitwise battery, setters and restores among its scenarios, and `$setData` with sparse
   predictors if setdata-sparse-predictors is in; the standing check of the map against a walk of the tree, after every
   move, setter and restore in the fuzzer; a refused `setPredictor` leaves map, trees, leaf values and marks as they
   were, to the bit; allocations refused one by one at every setter.

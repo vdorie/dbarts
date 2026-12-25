@@ -21,16 +21,18 @@ AC_DEFINE_UNQUOTED(XINT_TYPE, uint16_t, [Define to the integer type used to repr
 
 # The reference build makes the draws that are compared between processors: it
 # spreads a leaf's rows over the same number of sums on every one
-# (src/bartcore/rowpass.hpp) and fuses multiply-adds by one rule (below). The
-# recorded equivalence baselines and the seed-locked snapshot tests are keyed
-# to it and run there. Default off. The macro goes on the compile line of
-# every source of the package, not into a header, since every one that
-# includes the engine has to compile it alike. Windows has no configure:
-# src/Makevars.win defines the same macro from an environment variable of the
-# same name.
+# (src/bartcore/rowpass.hpp) and fuses multiply-adds within one expression only
+# (below). A weighted row's product is still rounded once where the processor
+# fuses it and twice elsewhere, so weighted draws can differ between processors
+# in their last digits. The recorded equivalence baselines and the seed-locked
+# snapshot tests are keyed to it and run there. Default off. The macro goes on
+# the compile line of every source of the package, not into a header, since
+# every one that includes the engine has to compile it alike. Windows has no
+# configure: src/Makevars.win defines the same macro from an environment
+# variable of the same name.
 AC_ARG_ENABLE([reference-build],
   [AS_HELP_STRING([--enable-reference-build],
-    [sum in one order and round by one rule on every processor, so that draws can be compared between them (default: no)])],
+    [add up rows in the same order on every processor, so that draws can be compared between them; a weighted product may still round differently (default: no)])],
   [], [enable_reference_build=no])
 AS_IF([test "x$enable_reference_build" != xno],
   [REFERENCE_BUILD_FLAG=-DDBARTS_REFERENCE_BUILD])

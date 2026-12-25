@@ -245,8 +245,8 @@ jobs:
           } > gates.txt
           bash .github/run-parallel.sh gates.txt
 
-      # --preclean is not optional here: R tracks no dependency from the
-      # sources to the generated config.hpp, so a second install with
+      # --preclean is not optional here: make tracks no dependency on the
+      # compile line, which carries the mode, so a second install with
       # different configure arguments would otherwise relink the first
       # build's objects and silently report the wrong mode. The mode is
       # asserted, not just printed: a build whose report lies would send the

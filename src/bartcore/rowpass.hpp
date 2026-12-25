@@ -340,6 +340,9 @@ inline constexpr std::size_t anyNumNodes = 0;
 /// added ((s0 + s1) + s2) + ..., all in double. What takes rows in another
 /// order, or spreads them by their place in a list, changes the draws.
 ///
+/// The one leaf off the rule is that of an accepted death, whose sums are its
+/// two children's added together (Tree::orphanChildren) until the next pass.
+///
 /// A node's sum of w and of w z share one slot, so a row finds its slot once
 /// for both: held apart, the compiler cannot tell that two have the same
 /// layout.

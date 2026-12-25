@@ -112,9 +112,9 @@ jobs:
   # reference build (--enable-reference-build, which sums in one order everywhere)
   # and what is pinned to its bits: the seeded-drift snapshot files and the three
   # recorded equivalence baselines, every seed of them. Both installs are
-  # --preclean: R does not track config.hpp as a header dependency, so a second
-  # install with different configure arguments would otherwise link the first
-  # build's objects and report the wrong mode.
+  # --preclean: make does not track the compile line, which carries the mode, so a
+  # second install with different configure arguments would otherwise link the
+  # first build's objects and report the wrong mode.
   cpp-tests:
     runs-on: macos-latest
     timeout-minutes: 60
