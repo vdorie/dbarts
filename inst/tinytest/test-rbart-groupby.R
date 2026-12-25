@@ -127,7 +127,8 @@ expect_equal(
 
 # check that predicts works for completely new levels
 # A group the fit has not seen draws its effect at the draw's own tau, so the
-# squares over tau^2 add up to a chi-square variable
+# squares over tau^2 add up to a chi-square variable. Effects at the mean tau,
+# or at other draws' taus, are told apart by 100 draws and not by 14.
 isDrawnAtTau <- function(effects, tau) {
   total <- sum((effects / as.numeric(tau))^2)
   abs(pchisq(total, length(effects)) - 0.5) < 0.5 - 1e-6
@@ -158,7 +159,7 @@ rbartFit <- suppressWarnings(dbarts::rbart_vi(
   group.by = g,
   test = x.test,
   group.by.test = g.test,
-  n.samples = 7L,
+  n.samples = 50L,
   n.burn = 0L,
   n.thin = 1L,
   n.chains = 2L,
@@ -200,7 +201,7 @@ rbartFit <- suppressWarnings(dbarts::rbart_vi(
   group.by = g,
   test = x.test,
   group.by.test = g.test,
-  n.samples = 14L,
+  n.samples = 100L,
   n.burn = 0L,
   n.thin = 1L,
   n.chains = 1L,

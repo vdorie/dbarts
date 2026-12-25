@@ -1359,9 +1359,10 @@ rawPredictorMatrix <- function(x) {
 ## block at a time, to as many as the design and the response have columns,
 ## with the same crossproduct. The regression is by the routine lm itself calls
 ## and at its tolerance; the intercept comes first, as in model.matrix, so a
-## design of less than full rank drops the columns lm drops. What it does NOT do is go through lm(), which builds a model frame
-## and a model matrix on top of the matrix already in hand; at the sizes this
-## is called on those are the largest transient allocation of the whole fit.
+## design of less than full rank drops the columns lm drops. What it does NOT
+## do is go through lm(), which builds a model frame and a model matrix on top
+## of the matrix already in hand; at the sizes this is called on those are the
+## largest transient allocation of the whole fit.
 ##
 ## lm()'s default na.action drops any row whose response, weight or offset is
 ## missing before fitting, so the same rows are dropped here; x itself

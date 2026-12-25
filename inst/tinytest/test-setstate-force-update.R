@@ -14,6 +14,10 @@ source(
   system.file("common", "reload.R", package = "dbarts"),
   local = TRUE
 )
+source(
+  system.file("common", "withTree.R", package = "dbarts"),
+  local = TRUE
+)
 
 set.seed(4127L, sample.kind = "Rejection")
 n <- 150L
@@ -51,34 +55,6 @@ warmed <- function(..., control = controlWith(), data = x, response = y) {
   }
   sampler$storeState()
   sampler
-}
-# Tree 1 of a stored block, split variables and values (cut points and leaf
-# values as stored), and the block with a hand-built tree in its place.
-firstTree <- function(block, prefix) {
-  size <- block[[paste0(prefix, ".sizes")]][1L]
-  list(
-    vars = block[[paste0(prefix, ".vars")]][seq_len(size)],
-    values = readBin(block[[paste0(prefix, ".values")]], "double", size)
-  )
-}
-withFirstTree <- function(block, prefix, tree) {
-  field <- function(name) paste0(prefix, ".", name)
-  old <- seq_len(block[[field("sizes")]][1L])
-  block[[field("vars")]] <- c(tree$vars, block[[field("vars")]][-old])
-  block[[field("values")]] <- c(
-    writeBin(tree$values, raw()),
-    block[[field("values")]][-seq_len(length(old) * 8L)]
-  )
-  # 2 tags a threshold split, and 3 one that sends missing values right
-  if (is.null(tree$flags)) {
-    tree$flags <- as.raw(2L * (tree$vars > 0L))
-  }
-  block[[field("flags")]] <- c(
-    tree$flags,
-    block[[field("flags")]][-old]
-  )
-  block[[field("sizes")]][1L] <- length(tree$vars)
-  block
 }
 cutOf <- function(j, share = 0.5, state = own$state) {
   cuts <- attr(state, "cutPoints")[[j]]
@@ -242,15 +218,11 @@ expectClean(
 xMissing <- x
 xMissing[seq(3L, n, by = 9L), 2L] <- NA
 withMissing <- warmed(data = xMissing)
-sided <- withMissing$state
-sided[[1L]]$forests[[1L]] <- withFirstTree(
-  sided[[1L]]$forests[[1L]],
-  "tree",
-  list(
-    vars = c(2L, -1L, -1L),
-    values = c(cutOf(2L, state = sided), 0.03, -0.05),
-    flags = as.raw(c(3L, 0L, 0L))
-  )
+sided <- withTree(
+  withMissing$state,
+  c(2, -1, -1),
+  c(cutOf(2L, state = withMissing$state), 0.03, -0.05),
+  flags = c(3L, 0L, 0L)
 )
 expect_true(withMissing$setState(sided))
 expect_true(any(withMissing$state[[1L]]$forests[[1L]]$tree.flags == as.raw(3L)))
@@ -343,31 +315,26 @@ expect_identical(attr(ten$state, "currentSampleNum"), 8L)
 # A stored state whose first tree, of the variance forest too where there is
 # one, splits on a in the middle and again on each side.
 nestedIn <- function(state) {
-  nested <- function(values) {
-    list(
-      vars = c(1L, 1L, -1L, -1L, 1L, -1L, -1L),
-      values = c(
-        cutOf(1L, 0.5, state),
-        cutOf(1L, 0.25, state),
-        values[1:2],
-        cutOf(1L, 0.75, state),
-        values[3:4]
-      )
+  vars <- c(1, 1, -1, -1, 1, -1, -1)
+  valuesOf <- function(leaves) {
+    c(
+      cutOf(1L, 0.5, state),
+      cutOf(1L, 0.25, state),
+      leaves[1:2],
+      cutOf(1L, 0.75, state),
+      leaves[3:4]
     )
   }
-  state[[1L]]$forests[[1L]] <- withFirstTree(
-    state[[1L]]$forests[[1L]],
-    "tree",
-    nested(c(0.03, -0.05, 0.11, -0.02))
-  )
+  nested <- withTree(state, vars, valuesOf(c(0.03, -0.05, 0.11, -0.02)))
   if (!is.null(state[[1L]]$variance.sizes)) {
-    state[[1L]] <- withFirstTree(
-      state[[1L]],
-      "variance",
-      nested(c(0.7, 1.9, 1.1, 0.8))
+    nested[[1L]] <- withFirstTree(
+      nested[[1L]],
+      vars,
+      valuesOf(c(0.7, 1.9, 1.1, 0.8)),
+      prefix = "variance"
     )
   }
-  state
+  nested
 }
 # a past-burn-in sampler holding such a state
 nested <- function(...) {
@@ -594,22 +561,22 @@ cases <- list(
 # the hand-built tree in a sampler's stored state, and the tree a state holds
 # in its place
 handState <- function(state, forest) {
-  if (forest == 0L) {
-    state[[1L]] <- withFirstTree(state[[1L]], "variance", varianceTree)
-  } else {
-    state[[1L]]$forests[[forest]] <- withFirstTree(
-      state[[1L]]$forests[[forest]],
-      "tree",
-      meanTree
-    )
+  if (forest > 0L) {
+    return(withTree(state, meanTree$vars, meanTree$values, forest = forest))
   }
+  state[[1L]] <- withFirstTree(
+    state[[1L]],
+    varianceTree$vars,
+    varianceTree$values,
+    prefix = "variance"
+  )
   state
 }
 treeIn <- function(state, forest) {
   if (forest == 0L) {
     firstTree(state[[1L]], "variance")
   } else {
-    firstTree(state[[1L]]$forests[[forest]], "tree")
+    firstTree(state[[1L]]$forests[[forest]])
   }
 }
 expectTree <- function(got, expected, info) {
@@ -661,12 +628,7 @@ expectTree(treeIn(taken$state, 0L), varianceTree, "unrestricted")
 # weighted by their rows
 monotone <- function() warmed(monotone = c(a = "increasing"))
 falling <- list(vars = c(1L, -1L, -1L), values = c(cut[1L], 0.2, -0.2))
-state <- monotone()$state
-state[[1L]]$forests[[1L]] <- withFirstTree(
-  state[[1L]]$forests[[1L]],
-  "tree",
-  falling
-)
+state <- withTree(monotone()$state, falling$vars, falling$values)
 forced <- expectDeclined(monotone, state, "a monotone tree out of order")
 expectTree(
   treeIn(forced$state, 1L),

@@ -38,14 +38,8 @@ treeFields <- c("tree.vars", "tree.values", "tree.sizes", "tree.flags")
 liveOf <- function(state) {
   lapply(state, function(chain) lapply(chain$forests, `[`, treeFields))
 }
-firstTree <- function(state, chain = 1L, forest = 1L) {
-  forest <- state[[chain]]$forests[[forest]]
-  size <- forest$tree.sizes[1L]
-  list(
-    vars = forest$tree.vars[seq_len(size)],
-    values = readBin(forest$tree.values, "double", size),
-    flags = as.integer(forest$tree.flags[seq_len(size)])
-  )
+treeOf <- function(state, chain = 1L, forest = 1L) {
+  firstTree(state[[chain]]$forests[[forest]])
 }
 # every threshold the live mean trees of a state hold on a column
 thresholdsOn <- function(state, column, forest = 1L) {
@@ -219,7 +213,7 @@ movedTree <- function(vars, values, ...) {
     forcedValue
   )
   expect_identical(cutPointsOf(sampler)[[1L]], three)
-  firstTree(stateOf(sampler))
+  treeOf(stateOf(sampler))
 }
 # 0.37 lies nearer 0.25 than 0.5
 tree <- movedTree(c(1, -1, -1), c(0.37, 0.1, -0.2))
@@ -251,7 +245,7 @@ mergedTree <- function(onto, vars, values, data = x, state = NULL) {
     withVisible(sampler$setState(state, forceUpdate = TRUE)),
     forcedValue
   )
-  firstTree(stateOf(sampler))
+  treeOf(stateOf(sampler))
 }
 # the mean of leaf values weighted by the rows of a column in each interval
 # (lower, upper]
@@ -884,7 +878,7 @@ expect_null(sampler$setState(offGrid, forceUpdate = TRUE))
 moved <- stateOf(sampler)
 expect_identical(liveOf(moved)[[1L]], liveOf(onCoarse)[[1L]])
 expect_identical(
-  firstTree(moved, chain = 2L)$values,
+  treeOf(moved, chain = 2L)$values,
   c(coarse[1L], 0.1, -0.2)
 )
 
@@ -932,7 +926,7 @@ expect_identical(
   onCoarse[[1L]]$forests[[1L]][treeFields]
 )
 expect_identical(
-  firstTree(moved, forest = 2L)$values,
+  treeOf(moved, forest = 2L)$values,
   c(coarse[1L], 0.1, -0.2)
 )
 expect_true(all(thresholdsOn(moved, 1L, forest = 2L) %in% coarse))
@@ -1128,7 +1122,7 @@ invisible(reloaded$getTrees())
 expect_identical(copied$state, stateOf(sampler))
 expect_identical(stateOf(copied), stateOf(sampler))
 expect_identical(reloaded$state, field)
-expect_identical(firstTree(stateOf(reloaded))$vars, c(2L, -1L, -1L))
+expect_identical(treeOf(stateOf(reloaded))$vars, c(2L, -1L, -1L))
 expect_identical(answerOf(reloaded$setState(reloaded$state)), visibly(FALSE))
 
 # a subset rule beside a moved column is as stored: the root splits the
@@ -1182,7 +1176,7 @@ state <- withTree(
 sampler$setCutPoints(onHoled[c(50L, 75L)], 1L)
 expect_identical(withVisible(sampler$setState(state)), visibly(FALSE))
 expect_null(sampler$setState(state, forceUpdate = TRUE))
-tree <- firstTree(stateOf(sampler))
+tree <- treeOf(stateOf(sampler))
 expect_identical(tree$values, c(onHoled[50L], 0.1, -0.2))
 expect_identical(tree$flags, c(3L, 0L, 0L))
 
@@ -1206,11 +1200,11 @@ sampler$setCutPoints(coarse, 1L)
 expect_null(sampler$setState(stored, forceUpdate = TRUE))
 twin$setCutPoints(attr(stored, "cutPoints"))
 expect_null(twin$setState(stored, forceUpdate = TRUE))
-expect_identical(firstTree(stateOf(twin))$vars, c(1L, 1L, -1L, -1L, -1L))
+expect_identical(treeOf(stateOf(twin))$vars, c(1L, 1L, -1L, -1L, -1L))
 twin$setCutPoints(coarse, 1L, splits = "value")
 moved <- stateOf(sampler)
-expect_identical(firstTree(moved)$vars, c(1L, -1L, -1L))
-expect_identical(firstTree(moved)$values[1L], coarse[1L])
+expect_identical(treeOf(moved)$vars, c(1L, -1L, -1L))
+expect_identical(treeOf(moved)$values[1L], coarse[1L])
 expect_identical(moved, stateOf(twin))
 sides <- bitwAnd(as.integer(moved[[1L]]$forests[[1L]]$tree.flags), 1L) == 1L
 expect_true(any(sides[moved[[1L]]$forests[[1L]]$tree.vars == 1L]))
@@ -1238,9 +1232,9 @@ sampler$setCutPoints(coarse, 1L)
 expect_identical(withVisible(sampler$setState(state)), visibly(FALSE))
 expect_null(sampler$setState(state, forceUpdate = TRUE))
 moved <- stateOf(sampler)
-expect_identical(firstTree(moved)$vars, c(1L, -1L, -1L))
+expect_identical(treeOf(moved)$vars, c(1L, -1L, -1L))
 expect_equal(
-  firstTree(moved)$values,
+  treeOf(moved)$values,
   c(coarse[1L], 0.1, -0.2),
   tolerance = 1e-12
 )

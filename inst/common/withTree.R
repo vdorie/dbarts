@@ -1,7 +1,36 @@
-# A state with tree 1 of a chain's forest replaced by a hand-built one in
-# pre-order: vars holds a column, counted from one, for a split and -1 for a
-# leaf, values a threshold or a leaf value, and flags 2 for a split on a
-# threshold, plus 1 where it sends a missing value right.
+# Tree 1 of a stored block, whose fields start with prefix ("tree" for a mean
+# forest, "variance" for the variance forest), in pre-order: vars holds a
+# column, counted from one, for a split and -1 for a leaf, values a threshold or
+# a leaf value, and flags 2 for a split on a threshold, plus 1 where it sends a
+# missing value right.
+firstTree <- function(block, prefix = "tree") {
+  size <- block[[paste0(prefix, ".sizes")]][1L]
+  list(
+    vars = block[[paste0(prefix, ".vars")]][seq_len(size)],
+    values = readBin(block[[paste0(prefix, ".values")]], "double", size),
+    flags = as.integer(block[[paste0(prefix, ".flags")]][seq_len(size)])
+  )
+}
+# The block with a hand-built tree 1.
+withFirstTree <- function(
+  block,
+  vars,
+  values,
+  flags = ifelse(vars > 0, 2L, 0L),
+  prefix = "tree"
+) {
+  field <- function(name) paste0(prefix, ".", name)
+  old <- seq_len(block[[field("sizes")]][1L])
+  block[[field("vars")]] <- c(as.integer(vars), block[[field("vars")]][-old])
+  block[[field("values")]] <- c(
+    writeBin(as.double(values), raw()),
+    block[[field("values")]][-seq_len(8L * length(old))]
+  )
+  block[[field("flags")]] <- c(as.raw(flags), block[[field("flags")]][-old])
+  block[[field("sizes")]][1L] <- length(vars)
+  block
+}
+# A state with a hand-built tree 1 in a chain's forest.
 withTree <- function(
   state,
   vars,
@@ -10,17 +39,12 @@ withTree <- function(
   flags = ifelse(vars > 0, 2L, 0L),
   forest = 1L
 ) {
-  index <- forest
-  forest <- state[[chain]]$forests[[index]]
-  first <- seq_len(forest$tree.sizes[1L])
-  forest$tree.vars <- c(as.integer(vars), forest$tree.vars[-first])
-  forest$tree.values <- c(
-    writeBin(as.double(values), raw()),
-    forest$tree.values[-seq_len(8L * length(first))]
+  state[[chain]]$forests[[forest]] <- withFirstTree(
+    state[[chain]]$forests[[forest]],
+    vars,
+    values,
+    flags
   )
-  forest$tree.flags <- c(as.raw(flags), forest$tree.flags[-first])
-  forest$tree.sizes[1L] <- length(vars)
-  state[[chain]]$forests[[index]] <- forest
   state
 }
 # Five nested splits on a column at points of the state's grid, the largest at
