@@ -329,11 +329,12 @@ so the flat API drives the probit or logistic sampler that results and has no ha
 use ([`ingestFormulaTerms`](../../R/formulaTerms.R)).
 
 [f7] `updateScale` re-derives the internal response transform. The latent families have
-`fitScale() == 1` and `fitShift() == 0` by definition, so there is nothing to re-anchor and
-the flag is ignored rather than refused. A count fit's center is a shift, and is re-derived
-though its cell reads "-"; on `setWeights` and `setActiveRows` it is read from the rows the call
-leaves in. Multinomial takes the flag on `setResponse`, `setWeights` and `setActiveRows` and derives
-nothing; its `setOffset` is refused with the flag or without it ([f9]).
+`fitScale() == 1` and `fitShift() == 0` by definition and multinomial has no transform, so there is
+nothing to re-anchor and a stated TRUE is taken and ignored at every setter that has the argument (`setResponse`,
+`setOffset`, `setWeights`, `setActiveRows`, `setData`). Multinomial's `setOffset` is refused with the
+flag or without it ([f9]), and a sampler of several forests refuses the flag under every family. A count
+fit's center is a shift, and is re-derived though its cell reads "-"; on `setWeights` and
+`setActiveRows` it is read from the rows the call leaves in.
 
 [f8] Logistic weights are the counts its Polya-Gamma latents are built from, so a swap is a
 model change: after [`LogisticResponse::setWeights`](../../src/bartcore/model.hpp) the next sweep draws omega against

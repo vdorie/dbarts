@@ -169,6 +169,62 @@ for (kind in c(refused, taken)) {
   }
 }
 
+# a hazard and a multinomial sampler have no response scale either. In every
+# setter that takes the call, TRUE is taken and the draws after it are FALSE's
+control.plain <- control.gp
+control.plain@keepTrees <- FALSE
+category <- factor(c("a", "b", "c")[y.ordinal])
+periods <- survival::Surv(y.ordinal, y.binary)
+plainSamplerOf <- function(...) {
+  function() {
+    set.seed(11L)
+    dbarts(x, ..., control = control.plain, n.trees = 8L)
+  }
+}
+scaleFree <- list(
+  probit = plainSamplerOf(y.binary, family = "probit"),
+  logistic = plainSamplerOf(y.binary, family = "logistic"),
+  ordinal = plainSamplerOf(y.ordinal, family = "ordinal"),
+  hazard = plainSamplerOf(periods, family = "hazard"),
+  multinomial = plainSamplerOf(category, family = "multinomial")
+)
+setters <- list(
+  setResponse = function(s, u) {
+    held <- model.frame(s$data)[[1L]]
+    held <- if (is.matrix(held)) held[nrow(held):1L, ] else rev(held)
+    s$setResponse(held, updateScale = u)
+  },
+  setOffset = function(s, u) s$setOffset(0.5, updateScale = u),
+  setWeights = function(s, u) {
+    s$setWeights(rep_len(c(1, 1, 0), nobs(s$data)), updateScale = u)
+  },
+  setActiveRows = function(s, u) {
+    s$setActiveRows(rep_len(c(1, 1, 0), nobs(s$data)), updateScale = u)
+  },
+  setData = function(s, u) s$setData(s$data, updateScale = u)
+)
+for (kind in names(scaleFree)) {
+  for (name in names(setters)) {
+    info <- paste(kind, name)
+    # a multinomial sampler takes no flat offset, whatever the argument
+    if (kind == "multinomial" && name == "setOffset") {
+      expect_error(
+        setters[[name]](scaleFree[[kind]](), TRUE),
+        "$setOffset is not available on a multinomial sampler",
+        fixed = TRUE
+      )
+      next
+    }
+    asked <- scaleFree[[kind]]()
+    twin <- scaleFree[[kind]]()
+    invisible(asked$run(0L, 2L))
+    invisible(twin$run(0L, 2L))
+    expect_silent(setters[[name]](asked, TRUE), info = info)
+    setters[[name]](twin, FALSE)
+    expect_identical(asked$run(0L, 3L), twin$run(0L, 3L), info = info)
+  }
+}
+
 # updateScale left FALSE is taken by every family, as it was
 for (kind in c(refused, taken)) {
   case <- cases[[kind]]
