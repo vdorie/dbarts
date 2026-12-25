@@ -1,4 +1,5 @@
-# $setPredictor reads a data frame the same way with 'column' and without: its
+# $setPredictor reads a data frame the same way with 'column' and without, and
+# $setTestPredictor with 'column': its
 # columns matched to the sampler's by name, factors coded by label, and a sparse
 # column kept sparse.
 
@@ -97,6 +98,87 @@ sampler <- samplerOf(filled)
 sampler$setPredictor(reversed(sparse[1L:3L]))
 expect_equal(values(sampler)[, 3L], rev(filled$s))
 
+# a sparse factor whose levels come in another order is coded by label
+sampler <- samplerOf(sparse)
+other <- sparse
+other$sf <- dbarts::sparseFactor(factor(f, levels = c("c", "b", "a")))
+sampler$setPredictor(other)
+expect_equal(values(sampler), values(samplerOf(sparse)))
+sampler$setPredictor(other["sf"], column = "sf", forceUpdate = TRUE)
+expect_equal(values(sampler), values(samplerOf(sparse)))
+
+# a matrix with column names is matched by them, dense or sparse, and one
+# without is read by position
+sampler <- samplerOf(dense)
+swapped <- as.matrix(reversed(dense))[, 2:1]
+sampler$setPredictor(swapped, column = c("x1", "x2"), forceUpdate = TRUE)
+expect_equal(values(sampler), unname(swapped[, 2:1]))
+sampler <- samplerOf(dense)
+sampler$setPredictor(
+  methods::as(swapped, "CsparseMatrix"),
+  column = c("x1", "x2"),
+  forceUpdate = TRUE
+)
+expect_equal(values(sampler), unname(swapped[, 2:1]))
+sampler$setPredictor(unname(swapped), column = 1:2, forceUpdate = TRUE)
+expect_equal(values(sampler), unname(swapped))
+expect_error(
+  sampler$setPredictor(cbind(k = y), column = "x1"),
+  paste0(
+    "names that are not those of 'column': the columns given are 'k' and ",
+    "'column' asks for 'x1'; .* or give a matrix with no column names"
+  )
+)
+for (x in list(dense[0L], numeric())) {
+  expect_error(sampler$setPredictor(x, column = integer()), "'column' is empty")
+}
+
+# -- the same of $setTestPredictor's columns
+
+testValues <- function(sampler) unname(as.matrix(sampler$data@x.test))
+twoFactors <- data.frame(
+  p = f,
+  q = factor(rev(as.character(f)), levels = levels(f))
+)
+for (data in list(dense, sparse, twoFactors)) {
+  new <- reversed(data)
+  if (identical(names(data), names(twoFactors))) {
+    new <- data.frame(p = twoFactors$q, q = twoFactors$q)
+    new$q[1:9] <- "b"
+  }
+  sampler <- samplerOf(data)
+  sampler$setTestPredictor(new)
+  whole <- testValues(sampler)
+  for (given in list(new, new[rev(names(new))])) {
+    sampler$setTestPredictor(data)
+    sampler$setTestPredictor(given, column = names(new))
+    expect_equal(testValues(sampler), whole)
+  }
+}
+# the test rows keep their own storage, whatever the training rows have
+sampler <- samplerOf(sparse[1:3])
+sampler$setTestPredictor(filled)
+sampler$setTestPredictor(reversed(sparse[1:3]), column = names(filled))
+expect_equal(testValues(sampler), unname(as.matrix(filled))[n:1L, ])
+sampler <- samplerOf(filled)
+sampler$setTestPredictor(sparse[1:3])
+sampler$setTestPredictor(reversed(sparse[1:3]), column = names(filled))
+expect_equal(testValues(sampler), unname(as.matrix(filled))[n:1L, ])
+expect_true(dbarts:::predictorColumnIsSparseBacked(sampler$data@x.test, 3L))
+sampler <- samplerOf(dense)
+sampler$setTestPredictor(dense)
+sampler$setTestPredictor(swapped, column = c("x1", "x2"))
+expect_equal(testValues(sampler), unname(swapped[, 2:1]))
+expect_error(
+  sampler$setTestPredictor(cbind(k = y), column = "x1"),
+  "\\$setTestPredictor: names that are not those of 'column'"
+)
+expect_error(
+  sampler$setTestPredictor(dense, column = "x1"),
+  "'x.test' must have 1 column(s)",
+  fixed = TRUE
+)
+
 # one column, row by row
 sampler <- samplerOf(sparse)
 installed <- sampler$setPredictor(
@@ -138,7 +220,7 @@ refused(
 refused(changed("f", z), "column 'f' has label 'z' not among its training")
 renamed <- sparse
 names(renamed)[3L] <- "q"
-refused(renamed, "names that are not the sampler's: .*'q'")
+refused(renamed, "names that are not .*'q'.*name them as the sampler does$")
 listed <- sparse
 listed$x1 <- as.list(seq_len(n))
 refused(listed, "column 'x1' cannot be converted to a predictor")

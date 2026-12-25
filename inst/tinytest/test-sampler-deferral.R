@@ -359,7 +359,7 @@ expect_identical(
 # (d) a call mixing a term's column with a plain one replaces the pending value
 s <- polyMake()
 s$setPredictor(v1, 2L, forceUpdate = TRUE)
-s$setPredictor(cbind(v2, v3), c(2L, 3L), forceUpdate = TRUE)
+s$setPredictor(unname(cbind(v2, v3)), c(2L, 3L), forceUpdate = TRUE)
 expect_identical(unname(model.frame(s$data)[["poly(w, 2)"]][, 2L]), v2)
 
 # (e) a whole matrix on the matrix interface replaces a pending column

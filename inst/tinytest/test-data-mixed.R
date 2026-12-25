@@ -252,7 +252,7 @@ expect_equal(
 sm1.new <- sm.dense[, 1L] * 2
 expect_silent(
   sampler$setPredictor(
-    cbind(x1, sm1.new),
+    unname(cbind(x1, sm1.new)),
     column = c(1L, 4L),
     forceUpdate = TRUE
   )

@@ -357,6 +357,14 @@
             \code{test} or \code{$setTestPredictor} value whose column has
             another name is an error, as it is with several predictors;
             0.9-34 read it by position. An unnamed column is still taken.
+      \item \code{$setPredictor} and \code{$setTestPredictor} given
+            \code{column} match the columns of a data frame or a named matrix
+            by name, and refuse names that are not those of \code{column};
+            0.9-34 read a one-column matrix of any name.
+      \item An offset given as a matrix of one row or of several columns is
+            an error: a row is made a vector with \code{as.vector}. 0.9-34's
+            \code{$setOffset}, \code{$setTestPredictorAndOffset} and
+            \code{$predict} took one that held as many values as rows.
       \item \code{$setPredictor}, \code{$setTestPredictor} and
             \code{$setCutPoints} refuse a logical \code{column} and a column
             given twice; 0.9-34 read \code{TRUE} as column 1 and installed
@@ -751,9 +759,9 @@
             gaussian fit whose \code{sigma} overflowed returned an infinite
             \code{sigma}, and fitted values that overflowed only once the
             offset was added came back infinite.
-            A gaussian or survival response whose largest value less its
-            smallest, after the offset, is not a finite number is refused
-            when it is given.
+            A gaussian, survival or count response whose largest value less
+            its smallest, after the offset, is not a finite number is refused
+            when it or the offset is given.
       \item Under a \code{k} prior with an infinite scale, such as
             \code{chi(1.5, Inf)}, a fit whose \code{k} grows without bound
             warns once, with class \code{dbartsKDivergenceWarning}, naming

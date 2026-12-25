@@ -1082,28 +1082,42 @@ refuseMatrixOfCodes <- function(x, x.train, what) {
   invisible(NULL)
 }
 
-# How the columns of data handed to $setData or $setPredictor are read against
-# the sampler's (dec-B478): by name, the data's names being the sampler's.
-# Names that are not the sampler's are refused, as predict refuses them. NULL
+# How the columns of data handed to $setData, $setPredictor or a column update
+# of $setTestPredictor are read against the sampler's (dec-B478), those of its
+# predictors 'x.train' that 'column' numbers, all of them when it is NULL: by
+# name, the data's names being the sampler's. Names that are not the sampler's
+# are refused, as predict refuses them. NULL
 # when the columns are read by position, where either side has no names (a
 # side with none has length 0) or they are the same in the same places;
 # otherwise the order that puts the data's columns in the sampler's, which a
 # name that repeats cannot give, since it names two places.
-matchSamplerNames <- function(names, newNames, caller, given) {
+matchSamplerNames <- function(x.train, newNames, caller, given, column = NULL) {
+  names <- colnames(x.train)
+  tables <- attr(x.train, "factor.levels")
+  if (!is.null(column)) {
+    names <- names[column]
+    tables <- tables[column]
+  }
   if (length(names) != length(newNames) || identical(names, newNames)) {
     return(NULL)
   }
   if (!all(names %in% newNames) || !all(newNames %in% names)) {
     stop(
       caller,
-      ": names that are not the sampler's: ",
+      ": names that are not ",
+      if (is.null(column)) "the sampler's" else "those of 'column'",
+      ": ",
       given,
       " are ",
       quotedNameList(newNames),
-      " and the sampler's are ",
+      " and ",
+      if (is.null(column)) "the sampler's are " else "'column' asks for ",
       quotedNameList(names),
-      "; columns are matched by name, so name them as the sampler does, or ",
-      "give a matrix with no column names to read them by position",
+      "; columns are matched by name, so name them as the sampler does",
+      # a matrix is refused for a factor column
+      if (all(vapply(tables, is.null, NA))) {
+        ", or give a matrix with no column names to read them by position"
+      },
       call. = FALSE
     )
   }
@@ -1124,13 +1138,58 @@ matchSamplerNames <- function(names, newNames, caller, given) {
   match(names, newNames)
 }
 
+# A matrix's columns put in the order of the design's by name; one with no
+# column names is read by position.
+matchMatrixColumns <- function(x.train, x, caller, column = NULL) {
+  if (!is.matrix(x) && !inherits(x, "Matrix")) {
+    return(x)
+  }
+  order <- matchSamplerNames(
+    x.train,
+    colnames(x),
+    caller,
+    "the columns given",
+    column
+  )
+  if (is.null(order)) x else x[, order, drop = FALSE]
+}
+
+# The values given for the design's columns 'column', as a sampler takes them.
+# 'held' is the predictors they go into, the design's or the test rows'.
+codeColumnUpdate <- function(
+  x.train,
+  x,
+  column,
+  caller,
+  held = x.train,
+  test = FALSE
+) {
+  if (length(column) == 0L) {
+    stop("'column' is empty", call. = FALSE)
+  }
+  if (is.data.frame(x)) {
+    codePredictorFrame(x.train, x, column, caller, held, test)
+  } else {
+    x <- matchMatrixColumns(x.train, x, caller, column)
+    codeCategoricalColumnUpdate(x.train, x, column, test)
+  }
+}
+
 # A data frame given for the design's columns 'column', all of them when it is
 # NULL, as the sampler takes it: a numeric matrix of codes, or a container where
 # a sparse column replaces a sparse one. Its columns are matched to the
 # design's by name, the names being the design's (matchSamplerNames), the
 # factor columns coded by label and refused a number, the others refused a
-# label.
-codePredictorFrame <- function(x.train, x, column = NULL) {
+# label. 'held' is as codeColumnUpdate takes it, and 'test' whether its rows are
+# the test rows, whose unknown labels have a refusal of their own.
+codePredictorFrame <- function(
+  x.train,
+  x,
+  column = NULL,
+  caller = "$setPredictor",
+  held = x.train,
+  test = FALSE
+) {
   whole <- is.null(column)
   if (whole) {
     column <- seq_len(ncol(x.train))
@@ -1142,7 +1201,11 @@ codePredictorFrame <- function(x.train, x, column = NULL) {
   }
   if (ncol(x) != length(column)) {
     stop(
-      if (whole) "dimension of x must be equal to " else "'x' must have ",
+      if (whole) {
+        "dimension of x must be equal to "
+      } else {
+        paste0(if (test) "'x.test'" else "'x'", " must have ")
+      },
       length(column),
       if (whole) {
         paste0(
@@ -1157,10 +1220,11 @@ codePredictorFrame <- function(x.train, x, column = NULL) {
   }
   names <- colnames(x.train)[column]
   order <- matchSamplerNames(
-    names,
+    x.train,
     colnames(x),
-    "$setPredictor",
-    "the columns given"
+    caller,
+    "the columns given",
+    if (!whole) column
   )
   if (!is.null(order)) {
     x <- if (plain) x[order] else permutePredictorColumns(x, order, x)
@@ -1195,7 +1259,18 @@ codePredictorFrame <- function(x.train, x, column = NULL) {
       }
       recoded <- recodePredictorColumn(x, k, given[[k]], tables[[k]])
       if (length(unknown <- unique(recoded$unknown)) > 0L) {
-        stop(samplerLabelsMessage(label, unknown), call. = FALSE)
+        stop(
+          if (test) {
+            unseenLevelsMessage(
+              if (is.null(names)) column[k] else names[k],
+              unknown,
+              TRUE
+            )
+          } else {
+            samplerLabelsMessage(label, unknown)
+          },
+          call. = FALSE
+        )
       }
       x <- recoded$x
     }
@@ -1203,12 +1278,12 @@ codePredictorFrame <- function(x.train, x, column = NULL) {
   if (!plain) {
     keepSparse <- any(vapply(
       column,
-      function(j) predictorColumnIsSparseBacked(x.train, j),
+      function(j) predictorColumnIsSparseBacked(held, j),
       NA
     ))
     return(if (keepSparse) x else unname(as.matrix(x)))
   }
-  coded <- codeCategoricalColumnUpdate(x.train, x, column)
+  coded <- codeCategoricalColumnUpdate(x.train, x, column, test)
   if (!is.data.frame(coded)) {
     return(coded)
   }
@@ -1341,7 +1416,12 @@ alignDataFactorLevels <- function(newData, x.train) {
   x.test <- newData@x.test
   names <- colnames(x.train)
   newNames <- colnames(x)
-  order <- matchSamplerNames(names, newNames, "$setData", "the data's columns")
+  order <- matchSamplerNames(
+    x.train,
+    newNames,
+    "$setData",
+    "the data's columns"
+  )
   if (!is.null(order)) {
     x <- permutePredictorColumns(x, order, x.train)
     x.test <- permutePredictorColumns(x.test, order, x.train)
@@ -1703,28 +1783,14 @@ bartcoreSamplerSetPredictor <- function(
   # installs only if it empties no leaf anywhere and a two-forest sampler
   # takes it
   column <- resolveColumnIndex(currentX, column, "current X")
-  if (is.data.frame(x)) {
-    if (!is.null(column)) {
-      column <- checkColumnRange(coerceOrError(column, "integer"), currentX)
-    }
-    x <- codePredictorFrame(currentX, x, column)
-  } else if (!is.null(column)) {
-    x <- codeCategoricalColumnUpdate(currentX, x, column)
+  if (!is.null(column)) {
+    column <- checkColumnRange(coerceOrError(column, "integer"), currentX)
+    x <- codeColumnUpdate(currentX, x, column, "$setPredictor")
+  } else if (is.data.frame(x)) {
+    x <- codePredictorFrame(currentX, x)
   } else {
     refuseMatrixOfCodes(x, currentX, "'x'")
-    # a matrix carrying column names is matched by name as a frame is; one
-    # without is read by position
-    if (is.matrix(x) || inherits(x, "Matrix")) {
-      order <- matchSamplerNames(
-        colnames(currentX),
-        colnames(x),
-        "$setPredictor",
-        "the columns given"
-      )
-      if (!is.null(order)) {
-        x <- x[, order, drop = FALSE]
-      }
-    }
+    x <- matchMatrixColumns(currentX, x, "$setPredictor")
   }
 
   # a triplet, row-compressed, symmetric, triangular, logical or pattern
@@ -1741,7 +1807,6 @@ bartcoreSamplerSetPredictor <- function(
     if (length(column) != 1L) {
       stop("partial updates can only be applied to a single column")
     }
-    column <- coerceOrError(column, "integer")
     # a CSC-backed column's rank storage cannot take a cell-at-a-time write
     # without an O(nnz) shift per cell; a DENSE-backed column of a mixed design
     # can, and is the motivating IRT latent case, so the refusal is per
@@ -1924,7 +1989,6 @@ bartcoreSamplerSetPredictor <- function(
       }
     }
   } else {
-    column <- checkColumnRange(coerceOrError(column, "integer"), currentX)
     # length() counts a container's fields rather than its cells, so the shape
     # check reads dim() wherever the argument carries one; only a dimensionless
     # argument falls back to the total-length check
@@ -2218,14 +2282,9 @@ bartcoreSamplerSetOffset <- function(sampler, offset, updateScale) {
   # the data as held, read once: `$` on a sampler costs several microseconds a
   # read, which a Gibbs step taking an offset pays for each
   held <- heldData(sampler)
+  offsetRange <- NULL
   if (!is.null(offset)) {
     offset <- as.double(offsetForRows(offset, "offset"))
-    if (anyNA(offset)) {
-      stop("'offset' contains missing values")
-    }
-    if (any(is.infinite(offset))) {
-      stop("'offset' contains non-finite values")
-    }
     if (length(offset) == 1L) {
       offset <- rep_len(offset, length(dataResponse(held)))
     } else if (length(offset) != length(dataResponse(held))) {
@@ -2233,14 +2292,23 @@ bartcoreSamplerSetOffset <- function(sampler, offset, updateScale) {
         "length of replacement offset is not equal to number of observations"
       )
     }
-    refuseResponseOverflow(
-      dataResponse(held),
-      offset,
-      sampler$model@family,
-      dataWeights(held),
-      dataActive(held)
-    )
+    # a missing or an infinite value is among these two
+    offsetRange <- c(min(offset), max(offset))
+    if (anyNA(offsetRange)) {
+      stop("'offset' contains missing values")
+    }
+    if (any(is.infinite(offsetRange))) {
+      stop("'offset' contains non-finite values")
+    }
   }
+  refuseResponseOverflow(
+    dataResponse(held),
+    offset,
+    sampler$model@family,
+    dataWeights(held),
+    dataActive(held),
+    offsetRange
+  )
 
   ptr <- sampler$getPointer()
   # what is said below of a test offset that was the training one compares the
@@ -3176,25 +3244,25 @@ bartcoreSamplerSetTestPredictor <- function(sampler, x.test, column) {
       missing.seen = dataMissingSeen(sampler$data)
     )
   } else {
-    column <- coerceOrError(column, "integer")
-    if (any(column < 1L | column > ncol(sampler$data@x.test))) {
-      stop(
-        "column '",
-        column[which(column < 1L | column > ncol(sampler$data@x.test))[1L]],
-        "' is out of range"
-      )
-    }
-    x.test <- codeCategoricalColumnUpdate(
+    column <- checkColumnRange(
+      coerceOrError(column, "integer"),
+      sampler$data@x.test
+    )
+    x.test <- codeColumnUpdate(
       dataPredictors(sampler$data),
       x.test,
       column,
+      "$setTestPredictor",
+      held = sampler$data@x.test,
       test = TRUE
     )
     xTestDim <- dim(x.test)
     if (!is.null(xTestDim) && xTestDim[2L] != length(column)) {
       stop("'x.test' must have ", length(column), " column(s)")
     }
-    if (length(x.test) != nrow(sampler$data@x.test) * length(column)) {
+    # length() counts a container's fields, so its shape is read from dim()
+    size <- if (is.null(xTestDim)) length(x.test) else prod(xTestDim)
+    if (size != nrow(sampler$data@x.test) * length(column)) {
       stop(
         "'x.test' must have length ",
         nrow(sampler$data@x.test) * length(column)

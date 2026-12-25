@@ -406,10 +406,12 @@ rowsInLikelihood <- function(
   rows
 }
 
-## Refuses, for the families whose scale is read from the response, a response
-## less its offset whose range over the rows in the likelihood is more than a
-## double holds: no scale can be taken from it. A row out of the likelihood may
-## hold any finite value. The first test settles every ordinary call without
+## Refuses a response less its offset whose range over the rows in the
+## likelihood is more than a double holds, for the families that cannot run on
+## one: those whose scale is read from the response, and nbinom, whose mean
+## overflows. The other families' latents have a scale of their own, and their
+## fits run or are stopped at a sweep. A row out of the likelihood may hold any
+## finite value. 'offsetRange' is the offset's smallest and largest values. The first test settles every ordinary call without
 ## forming the difference or evaluating the other arguments, since a setter
 ## pays for this on each step.
 refuseResponseOverflow <- function(
@@ -417,21 +419,22 @@ refuseResponseOverflow <- function(
   offset,
   family,
   weights = NULL,
-  active = NULL
+  active = NULL,
+  offsetRange = offset
 ) {
   limit <- .Machine$double.xmax / 4
-  if (max(y, offset) <= limit && min(y, offset) >= -limit) {
+  if (max(y, offsetRange) <= limit && min(y, offsetRange) >= -limit) {
     return(invisible(NULL))
   }
-  if (!(family %in% c("gaussian", "aft"))) {
+  if (!(family %in% c("gaussian", "aft", "nbinom"))) {
     return(invisible(NULL))
   }
   value <- if (is.null(offset)) y else y - offset
   value <- value[rowsInLikelihood(weights, active, length(y))]
   if (length(value) > 0L && !is.finite(max(value) - min(value))) {
     stop(
-      "the response values are too far apart: the largest minus the ",
-      "smallest, after subtracting any offset, is not a finite number",
+      "the response or offset values are too far apart: the range of the ",
+      "response minus the offset is not a finite number",
       call. = FALSE
     )
   }

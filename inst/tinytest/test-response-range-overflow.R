@@ -7,7 +7,7 @@ set.seed(1L)
 x <- cbind(a = rnorm(n), b = rnorm(n))
 y <- rnorm(n)
 wide <- replace(y, 1:2, c(1e308, -1e308))
-apart <- "the response values are too far apart: the largest minus the smallest"
+apart <- "^the response or offset values are too far apart: the range of the "
 samplerOf <- function(y, ...) {
   set.seed(3L)
   dbarts::dbarts(
@@ -56,6 +56,34 @@ for (updateScale in c(FALSE, TRUE)) {
 expect_error(sampler$setData(dbarts::dbartsData(x, wide)), apart)
 expect_error(sampler$setData(dbarts::dbartsData(x, y, offset = wide)), apart)
 expect_identical(sampler$run(1L, 2L)$train, untouched$run(1L, 2L)$train)
+
+# an offset taken away can leave a response too wide
+sampler <- samplerOf(wide, offset = wide)
+expect_error(sampler$setOffset(NULL), apart)
+expect_equal(as.vector(model.offset(model.frame(sampler$data))), wide)
+expect_true(all(is.finite(sampler$run(1L, 1L)$train)))
+# a missing and an infinite value keep their own refusals
+expect_error(sampler$setOffset(replace(y, 3L, NA)), "contains missing values")
+expect_error(sampler$setOffset(replace(y, 3L, NaN)), "contains missing values")
+for (value in c(Inf, -Inf)) {
+  expect_error(
+    sampler$setOffset(replace(y, 3L, value)),
+    "contains non-finite values"
+  )
+}
+
+# the other families that cannot run on one: survival times, on the log scale,
+# and counts
+if (requireNamespace("survival", quietly = TRUE)) {
+  times <- survival::Surv(exp(y), rep(1, n))
+  expect_error(samplerOf(times, family = "aft", offset = wide), apart)
+  sampler <- samplerOf(times, family = "aft")
+  expect_error(sampler$setOffset(wide), apart)
+}
+counts <- rep(0:4, length.out = n)
+expect_error(samplerOf(counts, family = "nbinom", offset = wide), apart)
+sampler <- samplerOf(counts, family = "nbinom")
+expect_error(sampler$setOffset(wide), apart)
 
 # -- what is not refused
 

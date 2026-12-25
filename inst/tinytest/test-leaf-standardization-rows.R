@@ -1692,11 +1692,17 @@ if (requireNamespace("Matrix", quietly = TRUE)) {
 }
 # the period after another column
 expect_error(
-  s$setPredictor(cbind(design[, "x1"], reversed), c("x1", "period")),
+  s$setPredictor(
+    cbind(x1 = design[, "x1"], period = reversed),
+    c("x1", "period")
+  ),
   periodRefusal,
   fixed = TRUE
 )
-expect_true(s$setPredictor(cbind(design[, "x1"], period), c("x1", "period")))
+expect_true(s$setPredictor(
+  cbind(x1 = design[, "x1"], period),
+  c("x1", "period")
+))
 # the column twice, the first changed and the last as it is
 expect_error(
   s$setPredictor(cbind(reversed, period), c("period", "period")),

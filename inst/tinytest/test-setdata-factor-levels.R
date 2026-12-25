@@ -286,8 +286,7 @@ expect_error(
   pattern = paste0(
     "^\\$setData: names that are not the sampler's: the data's columns are ",
     "'f' and 'h' and the sampler's are 'f' and 'g'; columns are matched by ",
-    "name, so name them as the sampler does, or give a matrix with no column ",
-    "names to read them by position$"
+    "name, so name them as the sampler does$"
   )
 )
 expect_identical(untouched(sampler), held)
