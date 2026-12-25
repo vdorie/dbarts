@@ -1,0 +1,12 @@
+|psi|   0.0  b   2  n 10000000  z(mean)  -0.10  z(var)   0.17  z(Laplace at 1)   0.11
+|psi|   0.0  b   5  n 4000000  z(mean)   1.24  z(var)   2.07  z(Laplace at 1)  -0.73
+|psi|   0.0  b  50  n 400000  z(mean)  -0.48  z(var)   1.52  z(Laplace at 1)   1.15
+|psi|   2.5  b   2  n 10000000  z(mean)  -0.97  z(var)  -1.02  z(Laplace at 1)   0.91
+|psi|   2.5  b   5  n 4000000  z(mean)  -0.10  z(var)  -0.86  z(Laplace at 1)  -0.13
+|psi|   2.5  b  50  n 400000  z(mean)   0.53  z(var)   0.12  z(Laplace at 1)  -0.38
+|psi|   3.2  b   2  n 10000000  z(mean)  -0.96  z(var)   0.15  z(Laplace at 1)   1.06
+|psi|   3.2  b   5  n 4000000  z(mean)   0.95  z(var)   0.16  z(Laplace at 1)  -0.97
+|psi|   3.2  b  50  n 400000  z(mean)  -0.31  z(var)  -1.11  z(Laplace at 1)  -0.07
+|psi|  12.0  b   2  n 10000000  z(mean)   0.67  z(var)  -0.09  z(Laplace at 1)  -0.68
+|psi|  12.0  b   5  n 4000000  z(mean)  -1.88  z(var)  -0.30  z(Laplace at 1)   1.89
+|psi|  12.0  b  50  n 400000  z(mean)  -1.02  z(var)   0.21  z(Laplace at 1)   1.05

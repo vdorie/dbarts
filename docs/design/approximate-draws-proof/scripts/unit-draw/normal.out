@@ -1,0 +1,12 @@
+tail starts at 3.654152885361009  one layer's area 0.004928673233974655
+largest relative difference of a layer's area from it: 1.994574027390545e-14
+largest relative difference of a height from the density at its layer's edge: 6.2480798752242895e-16
+largest |numInside - 2^53 near / width|, in places: 2.272272580745075
+a try is settled at once with chance 0.9850809499905381  in the tail 0.0002563092836035631  by the density 0.014662740725858357  accepted 0.9933217554657324
+widest layer 3.910757959524916  the threshold moves by at most 2423.055350866859 u = 2.690131840473574e-13
+a try is decided otherwise with chance at most 4.5066262067509915e-15  a normal 4.536924900671282e-15
+largest tail distance 8.571674348652905  largest normal 12.225827234013915
+489 strips from -2.0110010471448296 to 2.8769454265399808  narrowest 0.005032620675728268
+largest relative difference of a strip's area from that past the last: 1.7245250952510598e-14
+of its ratio and of its width over the ratio: 8.004272076222348e-16 1.741637189472008e-14
+a try is accepted with chance at least 0.5  a normal is past the start with chance 0.9772498680518208

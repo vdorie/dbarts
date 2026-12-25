@@ -11,9 +11,9 @@ int main(int argc, char** argv) {
   ext_rng* g = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
   ext_rng_setStandardNormalAlgorithm(g, EXT_RNG_STANDARD_NORMAL_INVERSION, NULL);
   ext_rng_setSeed(g, atoi(argv[1])); long n = atol(argv[2]);
-  double par[] = {0, 0, 0.5, 2, 6, 12, 0.02, 0.3, 0.75, 1.0, 1.5, 3, 40}; int kind[] = {0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2};
+  double par[] = {0, 0, 0.5, 2, 6, 12, 0.02, 0.3, 0.75, 1.0, 1.5, 3, 40, -2.5, -1, 2.8, 2.9}; int kind[] = {0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1};
   const char* name[] = {"exponential", "normal above", "gamma, shape"};
-  for (int k = 0; k < 13; ++k) { long c[200] = {0}; double a = par[k], b = kind[k] == 1 ? pnorm5(-a, 0, 1, 1, 0) : 0;
+  for (int k = 0; k < 17; ++k) { long c[200] = {0}; double a = par[k], b = kind[k] == 1 ? pnorm5(-a, 0, 1, 1, 0) : 0;
     for (long i = 0; i < n; ++i) { double u;
       if (kind[k] == 0) u = -expm1(-expo(g));
       else if (kind[k] == 1) u = pnorm5(-ext_rng_simulateLowerTruncatedStandardNormal(g, a), 0, 1, 1, 0) / b;

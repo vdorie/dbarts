@@ -19,7 +19,7 @@
 \newcommand{\nm}{\texttt}
 \title{The Polya-Gamma unit draw and the exponential it shares:\\ a proof that the draws have the right distributions}
 \author{dbarts}
-\date{2026-12-23}
+\date{2026-12-24}
 \emergencystretch=3em
 \begin{document}
 \maketitle
@@ -28,9 +28,9 @@
 
 \textbf{What the draw is.} Logistic, negative binomial and multinomial fits draw latents from the Polya-Gamma
 distribution $\PG(b,\psi)$; for a whole number $b$ of trials the draw is a sum of $b$ draws of $\PG(1,\psi)$. This note
-is about a faster draw of $\PG(1,\psi)$. It changes two things in the one the package has: how a proposal below the
-truncation point is made when $|\psi|<3.125$, and how a standard exponential is made. The second is shared with other
-draws, for probit, ordinal, survival, Student-$t$ and other fits, and they are covered too.
+is about the package's draw of $\PG(1,\psi)$ and what it is made of: a proposal below the truncation point, a standard
+exponential, and a standard normal. The exponential is shared with other draws, for probit, ordinal, survival, Student-$t$
+and other fits, and they are covered too, with the way the package draws a normal past a bound.
 
 \textbf{What is proven.} With exact arithmetic and exact uniform random numbers, the draw is exactly $\PG(1,\psi)$ at every
 $|\psi|\le10^{154}$ (Theorem~\ref{thm:unit}), the sum of $b$ of them is exactly $\PG(b,\psi)$, and draws for different trials and rows
@@ -42,7 +42,7 @@ exponential keeps its distribution (Section~\ref{sec:shared}).
 \textbf{Condition.} The proof is of the draw as Section~\ref{sec:draw} states it. Three guards in it are part of the
 proof: a proposal that is not in $(0,t]$ is drawn again, a $\psi$ that is not finite is returned as not a number, and
 $|\psi|>10^{154}$ takes the mean. Without the first, a normal of $+\infty$ makes the draw return a value that is not a
-number, about once in $2^{54}$ normals. Section~\ref{sec:must} lists all a build has to keep to.
+number. The package's own normals are finite (Proposition~\ref{prop:edge}); a user's normal generator need not be. Section~\ref{sec:must} lists all a build has to keep to.
 
 \textbf{What is published and what is ours.}
 \begin{center}\small
@@ -55,6 +55,8 @@ a normal past a bound from a shifted exponential & Robert (1995)\\
 $X=1/n^2$, $n$ a normal past $1/\sqrt t$, for the head at $\psi=0$; at small $\psi$, thinned by $\exp(-\psi^2x/8)$ & Devroye (2009); Polson, Scott and Windle (2013)\\
 $1-v$ and $1-v+v^2/2$ as bounds that save an $\exp$ & the standard squeeze; the first is in Devroye (1986, p.~199), the second is one Taylor term more\\
 an inverse Gaussian draw from a normal and two roots & Michael, Schucany and Haas, as given by Devroye (1986)\\
+a standard normal from a layer and a place in it, the ziggurat & Marsaglia and Tsang (2000), with the bits as Doornik (2005) takes them\\
+a normal past a bound from strips of one area & Chopin (2011)\\
 $-\log U$ is a standard exponential & inversion\\ \midrule
 that thinning taken in the same test as Robert's & ours (Lemma~\ref{lem:robert})\\
 the tail's probability compared through a polynomial & ours (Lemma~\ref{lem:tail})\\
@@ -92,10 +94,26 @@ same $U$, take $S_0=a_0(X)$ and for $n=1,2,\dots$ form $S_n=S_{n-1}+(-1)^na_n(X)
 answer is yes; if $n$ is even and $Ua_0(X)>S_n$ it is no.
 \end{enumerate}
 
+The steps are read from these functions, all in \nm{src/external/random.c} but the last three, which are in \nm{randomNorm.c} beside it:
+\begin{center}\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+step & function\\ \midrule
+\ref{d:guard}, \ref{d:split}, \ref{d:tail}, \ref{d:accept} with \ref{c:accept} & \nm{ext\_rng\_simulatePolyaGamma}; $a_n$ from \nm{pgSeriesCoefficient}\\
+\ref{c:tail} & \nm{isTailProposal}, with \nm{polyaGammaTail.h}\\
+\ref{d:head}, \ref{d:ig} & \nm{simulateTruncatedInverseGaussian}\\
+\ref{c:exp} & \nm{isAtMostExpOfMinus}\\
+$E$ & \nm{simulateStandardExponential}\\
+$N$ & \nm{ext\_rng\_simulateStandardNormal}; for the package's generator the ziggurat of\\
+& Lemma~\ref{lem:zig}, \nm{simulateZiggurat} and \nm{simulateNormalTail}\\
+\bottomrule
+\end{tabular}
+\end{center}
+
 \subsection{The idealization}\label{sec:ideal}
 Sections~\ref{sec:target} to~\ref{sec:numbers} take arithmetic as exact and the generator's output as a sequence
 $V_1,V_2,\dots$ of independent uniforms on $(0,1)$, each read once, in order. Every $U$ is the next $V_i$, every $E$ is
-$-\log$ of the next, and every $N$ is an exact function of the next two. This is the setting in which every sampler of
+$-\log$ of the next, and every $N$ is an exact function of the next few, as many as it needs (Lemma~\ref{lem:zig}). This is the setting in which every sampler of
 the package is proven. Section~\ref{sec:float} says what the machine changes.
 
 \section{The target}\label{sec:target}
@@ -237,6 +255,34 @@ $U<1-v\le e^{-v}$; a no at the second has $U>1-v+\frac12v^2\ge e^{-v}$; otherwis
 \end{proof}
 This is the standard squeeze. Devroye (1986, p.~199) lists $x^2\le4-4u$ as the quick acceptance for $x^2\le-4\log u$: with $v=x^2/4$, the first bound.
 
+\begin{lemma}[the normal]\label{lem:zig}
+Let $\varphi(x)=e^{-x^2/2}$ and let $0=e_0<e_1<\dots<e_{255}=R$ and $A>0$ solve
+\begin{equation}\label{eq:layers}
+e_i\{\varphi(e_{i-1})-\varphi(e_i)\}=A,\quad i=1,\dots,255,\qquad R\varphi(R)+\int_R^\infty\varphi=A.
+\end{equation}
+Let $w_i=e_i$ for $i\ge1$, $w_0=A/\varphi(R)$. Repeat the following try until it gives a value. Take a layer $I$, uniform on $\{0,\dots,255\}$, a place $V$, uniform on $(-1,1)$ and
+independent of it, and $x=Vw_I$.
+\begin{itemize}
+\item If $|x|<e_{I-1}$ (for $I=0$, if $|x|<R$), give $x$.
+\item If not and $I=0$, repeat $s=E/R$ until a new $E'$ has $2E'>s^2$, and give $R+s$ with the sign of $x$.
+\item If not and $I\ge1$, give $x$ if $\varphi(e_I)+U\{\varphi(e_{I-1})-\varphi(e_I)\}<\varphi(x)$.
+\end{itemize}
+The value given is exactly standard normal.
+\end{lemma}
+\begin{proof}
+Let layer $i\ge1$ be the points $(x,y)$ with $|x|<e_i$ and $\varphi(e_i)<y<\varphi(e_{i-1})$, and layer 0 those with $|x|\le R$ and $0<y<\varphi(R)$ and
+those with $|x|>R$ and $0<y<\varphi(x)$. They do not overlap, each has area $2A$ by \eqref{eq:layers}, and up to a null set they cover the points
+with $0<y<\varphi(x)$: such a point with $|x|<R$ and $y>\varphi(R)$ has $\varphi(e_i)<y<\varphi(e_{i-1})$ for some $i$, and so $|x|<e_i$. So a uniform point of a
+layer chosen with equal chances is a uniform point of their union, and given that it is under $\varphi$ it is uniform there (Lemma~\ref{lem:rej}), and its $x$ has
+density proportional to $\varphi$. The try is this. In layer $i\ge1$, $x$ is uniform on $(-e_i,e_i)$, $y=\varphi(e_i)+U\{\cdot\}$ is uniform over the
+layer's height and independent of it, and the point is under $\varphi$ if $y<\varphi(x)$; if $|x|<e_{i-1}$ that holds for every $y$ of the layer, so $U$ is not
+needed. Every point of layer 0 is under $\varphi$. It is in the rectangle with chance $R\varphi(R)/A=R/w_0=\Pro(|Vw_0|<R)$, and then $x$ is uniform
+on $(-R,R)$, as $Vw_0$ is given $|Vw_0|<R$. Otherwise it is in the tail, on either side with the same chance, and its distance $s$ past $R$ has density proportional to
+$\varphi(R+s)=\varphi(R)e^{-Rs}e^{-s^2/2}$: an exponential of rate $R$ kept with chance $e^{-s^2/2}=\Pro(E'>s^2/2)$, by Lemma~\ref{lem:rej}.
+\end{proof}
+The tail's step is Marsaglia's (1964), as Marsaglia and Tsang give it. Here $R=3.6541\ldots$, a try gives a value with chance $0.9933$, and $98.5$ tries in 100 end at the first
+test (Appendix~\ref{app:num}).
+
 \begin{lemma}[head, large $z$]\label{lem:ig}
 Let $z>0$. Before the test $0<X\le t$, a try of \ref{d:ig} gives $X$ the inverse Gaussian density with mean $\mu=1/z$ and shape 1,
 $h(x)=(2\pi x^3)^{-1/2}\exp\{-(x-\mu)^2/(2\mu^2x)\}$. The loop gives $X$ with density \eqref{eq:head}.
@@ -304,8 +350,9 @@ $\cosh(z)(P+Q)\le1.00081$ everywhere, and $1/1.00081>0.9991$. (Polson, Scott and
 \textbf{None is carried over, and none serves two purposes.} Going through the draw: the uniform of \ref{d:split} is dropped after it.
 Each $E$ comes from a uniform of its own and gives one $X$. In \ref{d:head} one uniform decides one event, $U\le e^{-v}$, whose
 probability is a product of two factors. In \ref{c:exp} and \ref{c:accept} a uniform is compared more than once, always to settle
-the one event it was drawn for (Lemmas~\ref{lem:squeeze}, \ref{lem:sure}). Nothing is kept between calls: the normal is by
-inversion, which leaves no second normal over, and the generator's other memory holds constants of the gamma draw. The
+the one event it was drawn for (Lemmas~\ref{lem:squeeze}, \ref{lem:sure}). In the ziggurat one draw of 64 random bits gives both the
+layer, by the lowest 8, and the place, by the highest 54 (\nm{simulateZiggurat}): no bit serves both, so the two are independent. Nothing is kept between calls:
+the ziggurat makes one normal at a time and leaves none over, and the generator's other memory holds constants of the gamma draw. The
 ``shared'' exponential of the title is a shared routine: each call reads a new uniform. What is left to prove is that stretches
 of random length are independent.
 
@@ -317,7 +364,7 @@ $(V_{T+1},V_{T+2},\dots)$ is a sequence of independent uniforms, independent of 
 For events $B$ on the past and $C$ on the future, $\Pro(B,(V_{T+i})_i\in C)=\sum_m\Pro(B,T=m)\Pro((V_{m+i})_i\in C)=\Pro(B)\Pro((V_i)_i\in C)$, as
 $B\cap\{T=m\}$ is fixed by $V_1,\dots,V_m$.
 \end{proof}
-The end of an inner try, an outer try and a whole draw are all stopping times, as the draw decides to stop on what it has
+The end of a normal, an inner try, an outer try and a whole draw are all stopping times, as the draw decides to stop on what it has
 read. So inner tries are independent and alike, and so are outer ones; what follows an accepted proposal is independent of it, of
 the number of tries and of the uniforms it took, that is, also conditionally on acceptance.
 
@@ -340,13 +387,23 @@ pass. Stopping a sum early, when the user interrupts, abandons the sweep and ret
 \subsection{Assumptions}
 \begin{itemize}
 \item[(F1)] Doubles, rounded to nearest; a compiler may fuse a product and a sum. $u=2^{-53}$.
-\item[(F2)] $\exp$, $\log$ and \nm{pow} are within $2^{-50}$ relatively, and the normal distribution function's log and the normal
-quantile within $2^{-48}$.
-\item[(F3)] A uniform is $k2^{-32}$, $0\le k<2^{32}$, each $k$ equally likely and calls independent, with 0 replaced by $c_0=1.164\cdot10^{-10}$,
-just above $2^{-33}$. This is the package's Mersenne Twister; how good it is as a random source is not our subject. The routine
-that returns a uniform replaces any value at or below 0, or at or above 1, whatever generator it calls. So a uniform is always in $(0,1)$ if the generator
-returns a number. A user's generator that returned not-a-number would pass through, and \ref{d:head} might then never end; the exponential the package has now fails on it in the same way.
-\item[(F4)] The normal is $\Phi^{-1}((k_1+U_2)/2^{27})$ with $k_1=\lfloor2^{27}U_1\rfloor$.
+\item[(F2)] $\exp$, $\log$ and \nm{pow} are within $2^{-50}$ relatively, and the log of the normal distribution function
+(\nm{ext\_pnorm}, which \nm{pgTailProbability} calls) within $2^{-48}$. These are assumed of the libraries, not read from the package.
+\item[(F3)] The package's generator is the Mersenne Twister. Its words (\nm{ext\_rng\_nextTwisterWord}) are taken as independent and uniform on
+$\{0,\dots,2^{32}-1\}$; how good it is as a random source is not our subject. A uniform $U$ (\nm{ext\_rng\_simulateContinuousUniform}) is one word times $2^{-32}$, with 0 replaced by
+$c_0=1.164\cdot10^{-10}$, just above $2^{-33}$. The routine replaces any value at or below 0, or at or above 1, whatever generator it calls
+(\nm{truncateToUnitInterval}). So $U$ is always in $(0,1)$ if the generator returns a number. A user's generator that returned not-a-number would pass through, and
+\ref{d:head} might then never end; the exponential the package had before fails on it in the same way.
+\item[(F4)] The normal is Lemma~\ref{lem:zig}'s, from the next two words as 64 bits, the first word the upper half (\nm{ext\_rng\_nextTwoWords}). In \nm{simulateZiggurat}:
+\begin{itemize}
+\item $I$ is the lowest 8 bits. The highest 54 as a signed number are $J$, uniform on $\{-2^{53},\dots,2^{53}-1\}$; $J$ is exact as a double, and $x=\mathrm{fl}(J\hat w_I)$ with $\hat w_I$ the table's $w_I/2^{53}$.
+\item The first test is $|J|<m_I$ with $m_I$ from the table, $\lfloor2^{53}e_{I-1}/w_I\rfloor$ ($R$ for $e_{I-1}$ at $I=0$).
+\item The $U$ of the third step, and those of $E$ and $E'$ in the tail (\nm{simulateNormalTail}), are fine uniforms $(k+\frac12)2^{-52}$, $k$ the leading 52 bits
+of two words (\nm{ext\_rng\_nextFineUniform}): doubles between $2^{-53}$ and $1-2^{-53}$. A new one is read for each.
+\item $\hat w_i$ and $m_i$ (\nm{zigguratLayers}), $\varphi(e_i)$ (\nm{zigguratHeights}) and $R$ (\nm{zigguratTailStart}) are constants in the header \nm{src/external/normalZiggurat.h}. They are computed at 60 digits
+from \eqref{eq:layers} and rounded once, by \nm{tests/cpp/gen\_normal\_tables.py}. Appendix~\ref{app:num} checks them against \eqref{eq:layers}.
+\end{itemize}
+A user, or R, may supply the normals instead, and \nm{ext\_rng\_simulateStandardNormal} then returns them as they come. Of those nothing is assumed, and Theorem~\ref{thm:float} is not about them.
 \end{itemize}
 
 \subsection{What cannot happen}
@@ -356,10 +413,10 @@ Under (F1) to (F4), at every finite $\psi$:
 \item \emph{A log of 0.} If the generator returns numbers, $U\in(0,1)$, so $0<-\log U<\infty$: between $2^{-32}$ and $22.9$ for the package's generator, and between
 $2^{-53}$ and $745$ for any other. The old exponential's loop that drew again at $U\le0$ or $U\ge1$ was never entered, so dropping it loses nothing.
 \item \emph{The head's $X$ in \ref{d:head}} lies in $(0,t]$ as computed, and at or above $0.0051$ for the package's generator, $5\cdot10^{-6}$ for any other.
-\item \emph{An infinite normal.} If both uniforms are at least $1-2^{-27}$ the argument in (F4) rounds to 1, the normal is $+\infty$ and
-$X$ is $\infty-\infty$, not a number. Every comparison with it is false, so ``until $0<X\le t$'', tested as written, draws again. The chance is
-$2^{-54}$ a normal. A test written ``while $X>t$'' would let it through.
-\item \emph{A finite normal} has $|N|\le8.78$, and then $X>0$.
+\item \emph{An infinite normal} does not come from (F4): every normal there is finite. A user's normal generator may give one. If it does, in \ref{d:ig}
+$X$ is $\infty-\infty$, not a number, every comparison with it is false, and ``until $0<X\le t$'', tested as written, draws again. A test written ``while $X>t$'' would let it through. So
+an $X$ that leaves the loop is a number.
+\item \emph{The largest normal} of (F4) has $|N|\le12.23$. For every such $N$ the smaller root of \ref{d:ig} is above 0 as computed, with a relative error of at most $4(2+m)^2u<4.3\cdot10^{-12}$, $m=N^2/z<95.8$.
 \item \emph{A term $a_0(X)$ that is 0 or has lost digits} by underflow needs $X<7.1\cdot10^{-4}$ or $X>570$. There $a_1(X)$ is 0 as computed, so
 \ref{c:accept} accepts for every $U$. The exact chance of the other answer is below $10^{-2000}$.
 \item \emph{The series ends.} Once $a_n(X)$ underflows, $S_n$ no longer changes and one of the two tests, $Ua_0\le S$ or $Ua_0>S$, is true.
@@ -370,14 +427,17 @@ $2^{-54}$ a normal. A test written ``while $X>t$'' would let it through.
 \begin{proof}
 (a) and (h) are read off. (b) $n=\mathrm{fl}(a+E/\lambda)\ge a=1.25$, a double; $\mathrm{fl}(n^2)\ge1.5625$, a double; so
 $X=\mathrm{fl}(1/n^2)\le\mathrm{fl}(1/1.5625)=\mathrm{fl}(0.64)$, rounding being monotone, and that is the double the code holds as $t$. The lower ends
-come from (a): $n\le1.25+22.9/1.804<14$ and $n\le1.25+745/1.804<415$. (c) $k_1=2^{27}-1$ and $U_2\ge1-2^{-27}$ are needed for the sum, which has 53 bits, to round to
-$2^{27}$, and each has probability $2^{-27}$. $N=-\infty$ would need the argument 0, but $U_2>0$. (d) The argument lies
-between $2^{-27}c_0$, just over $2^{-60}$, and $1-2^{-53}$, whose quantiles are $-8.774$ and $8.21$. With $m=\mu Y\le0.64\cdot77.1<50$,
-$x_1/\mu=1+\frac m2-\sqrt{m+m^2/4}\ge1/(2+m)$, and the four operations that form it each err by at most $(2+m)u$ relatively to $\mu$. So the
-relative error of $x_1$ is at most $4(2+m)^2u<1.3\cdot10^{-12}$. (e) The factor of $e^{-1/(2x)}$ in $a_0^L$ is above 1 on $(0,t]$, so $a_0^L<2^{-1022}$ needs $1/(2x)>708$. Then
+come from (a): $n\le1.25+22.9/1.804<14$ and $n\le1.25+745/1.804<415$. (c) In (F4) the constants are finite, and so is $-\log$ of a fine uniform, at most $53\log2<36.74$.
+(d) A value from the first or third step is at most $\max_iw_i=w_0<3.92$. One from the tail is $R+s$ with $s^2<2E'\le106\log2$ as computed, so $s<8.572$ up to rounding, and $3.6542+8.572<12.23$. (The bound on $s=E/R$ itself, $36.74/3.654$, is weaker.) So $Y=N^2<149.6$,
+and as $\mu\le0.64$, $m=\mu Y<95.8$. With $B=\sqrt{m+m^2/4}\le1+\frac m2$,
+\[\frac{x_1}{\mu}=1+\frac m2-B=\Bigl(1+\frac m2+B\Bigr)^{-1}\ge\frac1{2+m}.\]
+The code forms $\mu Y$ first, then $\mu+\frac12\mu\cdot\mu Y$ and $\frac12\mu\sqrt{4\mu Y+(\mu Y)^2}$, and subtracts. To first order and relative to $\mu$: in the first term the product errs by $\frac m2u$ and the sum by $(1+\frac m2)u$; in
+the second the two roundings under the root count half each, the root and the product with $\frac12\mu$ one each, $3uB$ in all; the subtraction errs by at most $u$. That is at most $(5+\frac52m)u$, or
+$(5+\frac52m)(2+m)u$ relative to $x_1$. The roundings of $\mu$, of $Y$ and of $\mu Y$ change $x_1$ by at most $u$ each, relatively, since $\log x_1$ changes by at most as much as $\log\mu$ or $\log Y$ does. The sum,
+$(13+10m+\frac52m^2)u$, is below $4(2+m)^2u$ by enough for the terms of second order. A fused product drops a rounding. At $m=95.8$ the bound is $4.25\cdot10^{-12}$, and $x_1>0$. (e) The factor of $e^{-1/(2x)}$ in $a_0^L$ is above 1 on $(0,t]$, so $a_0^L<2^{-1022}$ needs $1/(2x)>708$. Then
 $a_1/a_0=3e^{-4/x}<10^{-2400}$, and $e^{-9/(2x)}$ in $a_1$ is 0 as computed. On the right, $a_0^R<2^{-1022}$ needs $\pi^2x/8>708$, with the same end. (That $a_1$
 loses digits sooner, at $x<0.0064$ or $x>63$, does not matter: it is then below $10^{-260}a_0$.) The product $U\cdot\mathrm{fl}(a_0)$ rounds to at most $\mathrm{fl}(a_0)$.
-(f) From (e) and the last sentence of (c), as $X$ is a number. (g) $z\le5\cdot10^{153}$, so $z^2\le2.5\cdot10^{307}$ and $\mu^2\ge4\cdot10^{-308}>2^{-1022}$. In $H$,
+(f) From (e) and (c), as $X$ is a number. (g) $z\le5\cdot10^{153}$, so $z^2\le2.5\cdot10^{307}$ and $\mu^2\ge4\cdot10^{-308}>2^{-1022}$. In $H$,
 $\log\Phi(-(tz+1)/\sqrt t)$ is about $-tz^2/2$ and finite, so neither exponential is of a not-a-number, and an infinite $H$ gives $p=0$, right to
 $10^{-300}$.
 \end{proof}
@@ -400,6 +460,31 @@ the threshold is above the one and at or below the other, and it is in the same 
 between them. In each cell $|\tau(V)-\tau(\gamma(V))|$ is at most the variation of $\tau$ over that cell, so its mean is at most $2^{-32}W$.
 \end{proof}
 
+\begin{lemma}[the machine's normal]\label{lem:mnormal}
+Under (F1) to (F4) the machine's normal $\hat N$ and Lemma~\ref{lem:zig}'s exact $N$ can be put on one probability space so that, but for a chance of $10^{-14}$, all their
+decisions agree, and then their signs do, and for every $c$ the chance that just one of $|N|\le c$, $|\hat N|\le c$ holds is at most $10^{-14}$.
+\end{lemma}
+\begin{proof}
+Use the same $I$, let $J=\lfloor2^{53}V\rfloor$, and for each fine uniform let $k=\lfloor2^{52}V'\rfloor$, $V'$ the exact one: then $|k+\frac12-2^{52}V'|\le\frac12$. These have the distributions of (F4). (That
+$J$ is $-2^{53}$ for a $V$ near $-1$ is no exception.) The numbers below that depend on the tables are from Appendix~\ref{app:num}.
+
+\emph{The point.} $\hat w_I$ and the product are rounded and $V$ is on a grid of $2^{-53}$, so $|\hat x-x|\le3.1uw_I<1.4\cdot10^{-15}=d$.
+
+\emph{The first test.} $m_I$ is within 3 of $2^{53}e_{I-1}/w_I$, so the answers differ only for $J$ in at most 10 places, a chance under $10^{-15}$.
+
+\emph{The comparison with $\varphi$.} It is made in $0.0147$ of the tries. The machine's answer differs from the exact one only if $V'$ is within $2^{-52}$ of the exact threshold, or between it and
+the machine's. The threshold is $\{\varphi(x)-\varphi(e_I)\}/\{\varphi(e_{I-1})-\varphi(e_I)\}$. In units of $\varphi(e_{I-1})$ the exponent's error moves $\varphi(x)$ by at most $(4.2w_I^2+8.1)u$ and the
+rounding of the two heights and of the left side is at most $6u$; divided by the layer's height, that is at most $2.7\cdot10^{-13}$ in every layer.
+
+\emph{The tail.} It is reached in $0.00026$ of the tries. With $s=-\log(V')/R$, the second test is $V''<e^{-s^2/2}$, monotone in $V'$. As in Lemma~\ref{lem:cell}, with cells of $2^{-52}$, it is answered otherwise with
+chance at most $2\cdot2^{-52}$ from the grid, and at most $40u\cdot\sup_ye^{-y}y$ from the logs and the square.
+
+A try so differs with chance under $5\cdot10^{-15}$, and there are $1.007$ tries on average: under $10^{-14}$.
+
+\emph{The value,} given the decisions. From the first or third step just one of $|N|\le c$, $|\hat N|\le c$ needs $|N|$ within $d$ of $c$, a chance of at most $2\cdot2d\cdot(2\pi)^{-1/2}<2.4\cdot10^{-15}$. In the tail $|N|$ is monotone in $V'$, so $c$ has to be
+reached in the cell of $V'$ or within the rounding of $R+s$ of it, which is below $2\cdot10^{-14}$, times the tail's chance.
+\end{proof}
+
 \begin{theorem}[the machine's draw]\label{thm:float}
 Under (F1) to (F4), for $|\psi|\le10^{154}$ the value returned is $(1+\epsilon)\omega'$ with $|\epsilon|\le10^{-11}$, where the distribution function of
 $\omega'$ is within $10\cdot2^{-32}+10^{-12}<2.4\cdot10^{-9}$ of $\PG(1,\psi)$'s everywhere. For a sum of $b$ draws the bound is $b$ times that, and forming the sum adds at most $b2^{-53}$ to $|\epsilon|$.
@@ -420,37 +505,35 @@ their margin $10^{-12}$ exceeds their rounding, at most $4u(1+v+\frac12v^2)$, an
 the upper bound is $1+\frac12v(v-2)+10^{-12}$, above 1 by more than its rounding, so $U$ never fails it. Where $e^{-v}$ is formed, $n$ errs by at
 most $2^{-49}n$ and $v$ by at most $2^{-48}\{n|n-\lambda|+v+1\}$, and $e^{-v}$ times the braces is below 5: $\delta_2\le2\cdot10^{-14}$.
 
-\emph{A try of \ref{d:ig}.} The normal's argument errs by at most $\eta=2^{-59}+2^{-54}$: $k_1$ is exact, $U_2$ is off by $2^{-32}$, and the sum rounds.
-As a function of the argument the threshold $\mu/(\mu+x_1)$ falls from 1 to $\frac12$ and rises again, so $W\le1$, and the mean change of a function
-of variation $W$ under shifts of up to $\eta$ is at most $2\eta W$. So the choice of root differs with probability at most $2^{-32}+2\eta+10^{-12}$. The root
-$x_1\le\mu\le t$ always lands, and $\mu^2/x_1$ lands when $|N|$ is below a constant, so landing differs with probability at most $4\eta+10^{-12}$, the last for the rounding of $x_1$
-(Proposition~\ref{prop:edge}(d)), as $xh(x)<\frac12$ at $x=t$.
+\emph{A try of \ref{d:ig}.} The normal agrees but for a chance of $10^{-14}$ (Lemma~\ref{lem:mnormal}). The threshold $\mu/(\mu+x_1)$ rises from $\frac12$ to 1 in $|N|$. For a monotone $g$, $|g(a)-g(b)|$ is the
+measure of the levels that separate $g(a)$ from $g(b)$, so by the lemma the mean of $|g(|\hat N|)-g(|N|)|$ is at most $\frac12\cdot10^{-14}$. The relative error of $x_1$, at most $4.3\cdot10^{-12}$ (Proposition~\ref{prop:edge}(d)), moves the threshold by at most a quarter of that.
+So the choice of root differs with probability at most $2^{-32}+1.2\cdot10^{-12}$. The root $x_1\le\mu\le t$ always lands. The other, $\mu^2/x_1$, lands when $|N|$ is below a constant, so landing differs with probability at most $10^{-14}$ and,
+for the rounding of $x_1$, $4.4\cdot10^{-12}$: a relative error $\epsilon$ matters only for $X$ within $\epsilon$ of $t$ relatively, a chance of at most $2\epsilon\,th(t)$ up to second order, and $th(t)\le(2\pi t)^{-1/2}<\frac12$. In all, $2^{-32}+6\cdot10^{-12}$.
 
-\emph{Accepting.} By Lemma~\ref{lem:dec}(c), (d) $\rho(X)$, as a function of the uniform that made $X$, has variation at most $0.0058$ (twice that for the
-normal): at most $1.012\cdot2^{-32}+\delta_3$. The bound $0.99$ is $0.004$ below the smallest $\rho$. The computed $S_n/a_0$ err by at most
+\emph{Accepting.} By Lemma~\ref{lem:dec}(c), (d) $\rho(X)$, as a function of the uniform that made $X$, has variation at most $0.0058$: at most $1.0058\cdot2^{-32}+\delta_3$. In \ref{d:ig}, given the root, it is monotone in $|N|$ and moves on average by at most $0.0058\cdot10^{-14}$. The bound $0.99$ is $0.004$ below the smallest $\rho$. The computed $S_n/a_0$ err by at most
 $r_1(X)(6/X+30)2^{-49}+4u$ on the left and $r_1(X)(6\pi^2X+30)2^{-49}+4u$ on the right; with the error in $X$ itself, which moves $\rho$ by at most $0.04$ of its relative size,
-$\delta_3\le10^{-13}$. When $E/K$ is so small that $t+E/K$ rounds to $t$, the code takes
+$\delta_3\le10^{-13}$, and $\delta_3\le2\cdot10^{-13}$ in \ref{d:ig}. When $E/K$ is so small that $t+E/K$ rounds to $t$, the code takes
 the left form for a tail proposal and errs by at most $0.01$ in $\rho$. That needs $E<2^{-54}K$, which for the package's generator needs $z>2800$,
 where no tail is taken.
 
 \emph{The value.} Given the decisions, the returned value is a monotone function of one uniform (or of $|N|$), so for any $c$ the events
-$\{\omega'\le c\}$ and $\{\omega\le c\}$ differ only when $c$ is reached inside that uniform's cell: at most $2^{-32}$ a try ($4\eta$ for the normal). Rounding of the
-value is the factor $1+\epsilon$, at most $2\cdot10^{-12}$ for \ref{d:ig} (Proposition~\ref{prop:edge}(d), the error of the quantile and the division $\mu^2/x_1$) and $2^{-47}$ elsewhere.
+$\{\omega'\le c\}$ and $\{\omega\le c\}$ differ only when $c$ is reached inside that uniform's cell: at most $2^{-32}$ a try, and at most $10^{-14}$ for the normal (Lemma~\ref{lem:mnormal}). Rounding of the
+value is the factor $1+\epsilon$, at most $5\cdot10^{-12}$ for \ref{d:ig} (Proposition~\ref{prop:edge}(d) and the division $\mu^2/x_1$; the normal's own error is in Lemma~\ref{lem:mnormal}) and $2^{-47}$ elsewhere.
 
 \emph{Sum.} A head try of \ref{d:head} costs at most $(3+1.012+1)2^{-32}$ and there are at most $1.757$ of them on average. The chance of a first disagreement
 is at most the mean number of tries the ideal draw makes times the most a try can cost, as each try's uniforms are independent of
 its being reached. So a round costs at most $(1+5.012\cdot1.757)2^{-32}<9.81\cdot2^{-32}$, and with $1/0.9991$ rounds the total is below $9.82\cdot2^{-32}$. The other
-two paths cost less: $(1+2.012)2^{-32}$ for the tail, $(1+2.012\cdot1.56)2^{-32}$ for \ref{d:ig}. The $\delta$ add under $10^{-12}$ on the first two paths. On the third they and the $\eta$ add
-under $10^{-11}$, and it has $10^{-9}$ to spare. For
+two paths cost less: $(1+2.012)2^{-32}$ for the tail, $(1+2.012\cdot1.56)2^{-32}$ for \ref{d:ig}. The $\delta$ add under $10^{-12}$ on the first two paths. On the third the terms that are not multiples of $2^{-32}$ add
+under $10^{-11}$, $(6+0.2+0.02)\cdot10^{-12}\cdot1.56+10^{-13}$, and it has $10^{-9}$ to spare. For
 independent sums the distances in distribution function add.
 \end{proof}
-The error is the uniform's grid and nothing else: the draw the package has now makes its comparisons on the same grid, and carries an error of the same kind.
+The error is the uniform's grid and nothing else: the draw this one replaced made its comparisons on the same grid, and carried an error of the same kind.
 A distribution function wrong by $2.4\cdot10^{-9}$ would take some $10^{17}$ draws of one latent at $b=1$ to see. For large $b$ the bound $b\cdot2.4\cdot10^{-9}$ is true
 but says little; Corollary~\ref{cor:sum} says how far a sum can move.
 
 \begin{remark}[the bounds of the draw's first change]
-The bounds in \ref{c:tail} and \ref{c:accept} are in the package already. They hold for any $x>0$ and any $z$, so the new proposals'
-range needs nothing new: in \ref{d:head} $X$ now reaches down to $0.0051$, or $5\cdot10^{-6}$ under another generator, where
+The bounds in \ref{c:tail} and \ref{c:accept} are older than the proposals \ref{d:head}. They hold for any $x>0$ and any $z$, so the range of
+those needs nothing new: in \ref{d:head} $X$ now reaches down to $0.0051$, or $5\cdot10^{-6}$ under another generator, where
 Proposition~\ref{prop:edge}(e) applies.
 \end{remark}
 
@@ -462,16 +545,17 @@ Theorem~\ref{thm:float}, with $|\epsilon|$ at most $10^{-11}+b2^{-53}$. In stand
 $|\psi|$ passes about $10^8$; relative to the sum it stays $|\epsilon|$.
 \end{corollary}
 \begin{proof}
-Let $\kappa=10\cdot2^{-32}+10^{-12}$, the bound on $|F'-F|$. If $\omega'$ always lies in an interval of length $\ell$, then $\int|F'-F|$ is at most $\kappa\ell$ plus the integrals of
-$F$ below it and of $1-F$ above it.
+Let $\kappa=10\cdot2^{-32}+10^{-12}$, the bound on $|F'-F|$. For any interval of length $\ell$, $\int|F'-F|$ is at most $\kappa\ell$ plus the integrals of
+$F'$ and $F$ below it and of $1-F'$ and $1-F$ above it.
 
-For $z<9.3$, $\omega'\le M=\frac14(t+22.9/K)$ by Proposition~\ref{prop:edge}(a), so $\ell=M$. As $f\le a_0$, $1-F(M)$ and its integral beyond are bounded through
+For $z<9.3$, $0<\omega'\le M=\frac14(t+22.9/K)$ by Proposition~\ref{prop:edge}(a), so take $(0,M)$, $\ell=M$, and $F'$ adds nothing. As $f\le a_0$, $1-F(M)$ and its integral beyond are bounded through
 $\cosh(z)P(z)e^{-22.9}$, and the integral is at most $1.001e^{-22.9}/(4K)$. At $\psi=0$ the sum is below $1.13\cdot10^{-8}$, and the standard deviation is $24^{-1/2}$.
 
-For $z\ge9.3$ the machine takes \ref{d:ig} only, with $N^2\le77.1$. With $m=77.1/z$ its $X$ lies between the two roots at $N^2=77.1$, so $\ell=\frac{1}{2z}\sqrt{m+m^2/4}$. Outside:
-$f(x\mid z)\le(1+e^{-2z})h(x)$ for every $x$, with $h$ of Lemma~\ref{lem:ig}, because $f\le a_0^L$ for $x<3.64$, and past that $f\le a_0^R<a_0^L$. The distance of either root from $\mu$ is a
-concave function of $N^2$ that is 0 at 0. So when $N^2=77.1c$, $c\ge1$, it is at most $c$ times its value at $c=1$, and what lies outside adds at most
-$2\cdot4\ell\,\E\{N^2/77.1;\,N^2>77.1\}<10^{-16}\ell$.
+For $z\ge9.3$ the machine takes \ref{d:ig} only. Take $y_0=77.1$, which $N^2$ passes with chance $1.7\cdot10^{-18}$ and $\hat N^2$, by Lemma~\ref{lem:mnormal}, with chance under $3\cdot10^{-14}$. With $m=y_0/z$ let $\ell=\frac{1}{2z}\sqrt{m+m^2/4}$ be the length of the
+interval between the two roots, over 4, at $N^2=y_0$. The distance of either root from $\mu$ is a concave function of $N^2$ that is 0 at 0. So when $N^2=cy_0$, $c\ge1$, it is at most $c$ times its value at $c=1$.
+The machine's $\hat N^2$ is at most $149.6<2y_0$ (Proposition~\ref{prop:edge}(d)), so its values outside the interval are within $\ell$ of it, and have a chance under $1.57\cdot3\cdot10^{-14}<5\cdot10^{-14}$ in a draw's tries: they add at most $10^{-13}\ell$. The ideal draw's add less, by
+$f(x\mid z)\le(1+e^{-2z})h(x)$ for every $x$, with $h$ of Lemma~\ref{lem:ig}, because $f\le a_0^L$ for $x<3.64$, and past that $f\le a_0^R<a_0^L$: at most
+$2\cdot4\ell\,\E\{N^2/y_0;\,N^2>y_0\}<10^{-16}\ell$. Beside $\kappa\ell$ both are nothing, $\kappa$ being $2.3\cdot10^{-9}$.
 
 The variance is $\{2\tanh(|\psi|/2)-|\psi|/\cosh^2(\psi/2)\}/(4|\psi|^3)$. For $|\psi|\ge18.6$ the ratio of the bound to the standard deviation is $17.6\kappa\sqrt{1+38.6/|\psi|}$ to three digits, at most
 $7.3\cdot10^{-8}$ and falling to $4.1\cdot10^{-8}$. Below $18.6$ both the bound and the standard deviation fall in $|\psi|$ (the variance's derivative
@@ -514,7 +598,7 @@ same grid and the same reach.
 \toprule
 draw & taken by & when it reads an exponential\\ \midrule
 normal above or below a bound & probit latents (and hazard fits with that link), ordinal's two end categories, censored log times in
-survival (aft) fits, monotone leaves with one bound & when the bound is on the far side of the mean\\
+survival (aft) fits, monotone leaves with one bound & when the bound is $2.877$ sd or more on the far side of the mean, or the draw is of the tail that far out\\
 normal between two bounds & ordinal's middle categories, monotone leaves & only in the far tail, when inversion runs out of digits\\
 gamma, shape at least 1 & Student-$t$ row precisions when $\nu\ge1$, the residual variance, a drawn leaf scale, variance trees, scale
 mixtures, the accept-or-keep Polya-Gamma step & rarely, in the last stage\\
@@ -524,18 +608,33 @@ slice step & the move that rescales a forest & once a move\\
 \end{tabular}
 \end{center}
 
-In a fit all of these run on the package's generator. The package's function that draws latents outside a fit runs the probit, ordinal, aft and Student-$t$ ones on R's own generator,
-where a user may choose Box-Muller normals, which keep a second normal for the next call. That normal is independent of the first and of every uniform read later, so it carries nothing over either. The
+The ziggurat's tail takes its own exponentials, from fine uniforms.
+In a fit all of these run on the package's generator. The package's function that draws latents outside a fit (\nm{dbartsDrawLatents}) runs the probit, ordinal, aft and Student-$t$ ones on R's own generator: its uniforms,
+and its normals where the draw below asks for one. A user may there choose Box-Muller normals, which keep a second normal for the next call. That normal is independent of the first and of every uniform read later, so it carries nothing over either. The
 Polya-Gamma draws take the package's generator there too.
 
-\textbf{Normal past a bound (probit, ordinal, aft).} With bound $\ell\ge0$ and $\lambda=\frac12(\ell+\sqrt{\ell^2+4})$, the draw is $n=\ell+E/\lambda$ accepted when
-$U\le e^{-(n-\lambda)^2/2}$. The proof of Lemma~\ref{lem:robert} with $a=\ell$ and $z=0$ shows that the accepted $n$ has density proportional to $e^{-n^2/2}$ on
-$(\ell,\infty)$. This is Robert's draw. With $\ell<0$ it is a normal drawn again until it passes $\ell$, with no exponential. Location, scale and sign are put on
-after. The probit latent given its label is $m+N$ past 0 on the label's side, the aft latent is $m+\sigma N$ above the censoring time, both by definition of the
-model, so both conditional distributions are unchanged. The loop gives up after 1,000 tries; each is accepted with probability at least $0.76$ (Robert 1995, Table 2.1),
-so that has probability below $10^{-600}$.
+\textbf{Normal past a bound (probit, ordinal, aft).} What is wanted is a standard normal given that it is above $\ell$ (\nm{ext\_rng\_simulateLowerTruncatedStandardNormal}); location, scale and sign are put on
+after. There are three ways to it, by where $\ell$ is; each is exact for the $\ell$ it is used at, so the edges between them may be anywhere. With $\varphi(x)=e^{-x^2/2}$:
+\begin{itemize}
+\item $\ell<-2$: a normal, drawn again until it passes $\ell$. This is Lemma~\ref{lem:rej} with $\alpha=1$ above $\ell$ and 0 below.
+\item $\ell\ge L=2.8769\ldots$ (\nm{simulateNormalByExponential}): with $\lambda=\frac12(\ell+\sqrt{\ell^2+4})$, $n=\ell+E/\lambda$ accepted when $U\le e^{-(n-\lambda)^2/2}$. The proof of Lemma~\ref{lem:robert} with
+$a=\ell$ and $z=0$ shows that the accepted $n$ has density proportional to $\varphi$ on $(\ell,\infty)$. This is Robert's draw.
+\item $-2\le\ell<L$ (\nm{simulateNormalByStrips}): Chopin's (2011) strips, as follows.
+\end{itemize}
+Let points $l_1<l_2<\dots<l_{J+1}=L$ cut $(l_1,L)$, $l_1\le-2$, with 0 among them, and let strip $j$ be the rectangle over $(l_j,l_{j+1})$ of height $h_j$, the value of $\varphi$ at the edge nearer 0. So $\varphi\le h_j$ on the strip. The
+points are such that every strip has one area $\alpha$, and the area under $\varphi$ past $L$ is $\alpha$ too (\nm{normalStrips.h}, computed as the ziggurat's tables are). Let $r_j$ be $\varphi$ at the edge further from 0, over $h_j$. Let $j_0$ be a strip such that $\ell$ is
+in it or in the next. A try takes, with equal chances, one of the strips $j_0,\dots,J$ or the tail past $L$, and for a strip a height $V$, uniform on $(0,1)$. The tail gives the draw past $L$ of the case before. In strip $j$ take $x$ uniform over the strip; if $x>\ell$ and $Vh_j<\varphi(x)$ give $x$, and if not,
+try again. By Lemma~\ref{lem:rej} what is given is exactly right: the strips' points that pass are uniform under $\varphi$ between $\ell$ and $L$, the tail stands for the area under $\varphi$ past it, and every unit of area has the same chance. The code saves two things. If $V<r_j$, then $Vh_j$ is below $\varphi$ all
+along the strip and $\varphi(x)$ is not formed. If also $j>j_0+1$, the strip is wholly above $\ell$, so any $x$ passes, and $x=l_j+(l_{j+1}-l_j)V/r_j$ is taken: given $V<r_j$, $V/r_j$ is uniform on $(0,1)$ and is used for nothing else. The strip and $V$ are the whole part and the
+fraction of $n_0W$, with $W$ uniform from 64 bits and $n_0$ the number of choices; these are independent, the first uniform on the $n_0$ choices and the second on $(0,1)$.
 
-\textbf{Normal between two bounds.} The same proposal, with $n$ above the upper bound also refused: Lemma~\ref{lem:rej} with $\alpha$ set to 0 there.
+On the machine $W$'s grid of $2^{-64}$, the rounding of the tables and of $x$, and the comparison of $Vh_j$ with $\varphi(x)$ each change a draw with chance far below $10^{-12}$: every quantity is within a few times $2^{-50}$ relatively, and the narrowest strip is $0.005$ wide. For $\ell$
+between $-2^{-53}$ and 0 the code finds the strip above 0, and what is between $\ell$ and 0, of chance below $10^{-16}$, is not drawn. $E$ and $U$ in the tail are on the grid of $2^{-32}$, as they were.
+Each way gives up after 1,001 tries. A try is accepted with probability at least $0.977$, $0.5$ and $0.76$ in the three (Appendix~\ref{app:num}; Robert 1995, Table 2.1), so that has probability below $10^{-300}$.
+
+The probit latent given its label is $m+N$ past 0 on the label's side, the aft latent is $m+\sigma N$ above the censoring time, both by definition of the model, so both conditional distributions are what they should be.
+
+\textbf{Normal between two bounds.} In the far tail Robert's proposal, with $n$ above the upper bound also refused: Lemma~\ref{lem:rej} with $\alpha$ set to 0 there.
 
 \textbf{Gamma, shape $s<1$} (algorithm GS of Ahrens and Dieter). With $e_s=1+s/e$ and $p=e_sU$: if $p<1$, $x=p^{1/s}$, accepted when $E\ge x$; otherwise
 $x=-\log\{(e_s-p)/s\}$, accepted when $E\ge(1-s)\log x$. In the first case $x$ has (sub)density $sx^{s-1}/e_s$ on $(0,1)$ and is accepted with
@@ -555,8 +654,7 @@ constants $b,\sigma,c$, set there, do not change.) The Student-$t$ row precision
 \section{What a build has to keep to}\label{sec:must}
 
 \begin{enumerate}[label=\textbf{R\arabic*}.,ref=R\arabic*]
-\item\label{r:guard} The guards of \ref{d:guard}, and ``draw again unless $0<X\le t$'', written so that not-a-number draws again. The package's draw has all of these; only the exponential and the loop
-of \ref{d:head} are new. So those two go into the package's present source. A copy of that file from before the guards, whose \ref{d:ig} ends ``while $X>t$'', must not be taken.
+\item\label{r:guard} The guards of \ref{d:guard}, and ``draw again unless $0<X\le t$'', written so that not-a-number draws again. The package's draw has all of these.
 \item\label{r:const} $t=0.64$, $a=1.25=1/\sqrt t$, the polynomial, the bound $0.0127$ (it has to be above $p(4)$) and the $0.9942$ of \ref{r:sure} belong together:
 moving $t$ moves them all. The switch $1.5625=1/t$ is not needed for exactness (Section~\ref{sec:switch}); only the count in Theorem~\ref{thm:float} uses it.
 \item\label{r:lambda} $\lambda$ in $E/\lambda$ and in $n-\lambda$ is one constant. Its value is free; the last digits of $1.8042472$ do not matter.
@@ -567,6 +665,8 @@ with \emph{that} $U$ times $a_0(X)$, not with a new one. An outer refusal goes b
 \item\label{r:sure} The level $0.99$ is at most $1-0.0058=0.9942$.
 \item\label{r:open} The routine that gives uniforms keeps them inside $(0,1)$, whatever number the generator returns. The new exponential has no guard of its own and rests on it.
 \item\label{r:once} A caller of the exponential calls it once per value and keeps the value if it needs it twice.
+\item\label{r:bits} No random bit gives both a layer of the ziggurat and the place in it, or both a strip's number and the height in it.
+\item\label{r:tables} The tables of the ziggurat and of the strips solve \eqref{eq:layers} and the strips' equations. Their numbers, 256 layers and 500 strips, are free.
 \item Nothing is kept from one call to the next.
 \end{enumerate}
 \emph{Not} needed: any choice between $<$ and $\le$ in a comparison with a uniform (the two differ with probability 0 in the ideal draw and at most $2^{-32}$ on the
@@ -590,10 +690,10 @@ draws. Scripted uniforms: at a chosen $X$ near $t$ on either side, a final $U$ $
 \ref{r:fresh}: a refusal goes back to the same piece & the chance of $X>t$ moves by at most $1.5\cdot10^{-4}$ (at 5) and by $6\cdot10^{-5}$ at 0. Scripted uniforms: refuse a tail proposal, then
 give a uniform above $p(z)$, and the next proposal has to come from the head; the same the other way round\\
 \ref{r:v}: a margin of the wrong sign & scripted uniforms on either side of $e^{-v}$ at $v$ near $10^{-6}$, where the bounds meet it, and near 1\\
-\ref{r:guard} & scripted: both uniforms of a normal at $1-2^{-32}$, $z\ge1.5625$; $\psi$ not finite; $|\psi|$ on both sides of $10^{154}$\\
+\ref{r:guard} & a user's normal of $+\infty$ and then a finite one, $z\ge1.5625$; $\psi$ not finite; $|\psi|$ on both sides of $10^{154}$\\
 \ref{r:const}, the choice of piece & the polynomial against $p$ on $[0,4]$; scripted $U$ on either side of $p(z)$, $\tilde p(z)\pm10^{-6}$ and $0.0127$\\
 \ref{r:open} & a user's generator that returns 0 and 1: exponentials finite and above 0\\
-\ref{r:once}, the shared exponential & chi-square of the exponential, of normals past 0, 0.5, 2 and 6, and of gammas of shape 0.02, 0.3, 0.75, 1, 1.5 and 3, each against its own
+\ref{r:once}, the shared exponential & chi-square of the exponential, of normals past bounds on either side of $-2$, 0, $2.877$ and of a strip's edge, and of gammas of shape 0.02, 0.3, 0.75, 1, 1.5 and 3, each against its own
 distribution function\\
 Theorem~\ref{thm:sum} & mean, variance and $\E e^{-\omega}$ of sums at $b=2,5,50$; correlation of successive draws\\
 \bottomrule
@@ -610,19 +710,19 @@ $\Pro(n>s)=\Pro(\Phi(-a)U<\Phi(-s))=\Phi(-s)/\Phi(-a)$ for $s\ge a$, so $n$ is a
 Lemma~\ref{lem:robert}. Thinning by $e^{-z^2x/2}$ gives \eqref{eq:head}, by Lemma~\ref{lem:rej}. The acceptance is the ratio of the masses.
 \end{proof}
 It drops $\lambda$, and with it \ref{r:lambda} and half of \ref{r:v}, and its step is plain inversion; it needs $X$ held to at most $t$, as $\Phi^{-1}$ may round past $a$. It is
-nearly as fast. Best of ten runs of $10^6$, in ns a draw, on one core of an otherwise quiet x86-64 machine with gcc 13:
+nearly as fast. These times are from before the package's normal was the ziggurat's, which the columns from $|\psi|=3.2$ on take; the columns that compare the two heads do not. Best of ten runs of $10^6$, in ns a draw, on one core of an otherwise quiet x86-64 machine with gcc 13:
 \begin{center}\small
 \begin{tabular}{@{}lrrrrrrrr@{}}
 \toprule
 $|\psi|$ & 0 & 1 & 2.5 & 3.1 & 3.2 & 5 & 9 & 12\\ \midrule
-the package's draw today & 56 & 59 & 79 & 94 & 60 & 54 & 47 & 47\\
+the draw the package had before & 56 & 59 & 79 & 94 & 60 & 54 & 47 & 47\\
 the draw of Section~\ref{sec:draw} & 30 & 32 & 43 & 53 & 57 & 53 & 48 & 48\\
 with the head by inversion & 33 & 35 & 47 & 58 & 57 & 53 & 48 & 48\\
 \bottomrule
 \end{tabular}
 \end{center}
-So it costs 2 to 5 ns a draw where $|\psi|<3.125$, 8 to 9 percent, and nothing beyond. On an arm64 laptop under load it was 3 to 8 percent. Both forms are right; which
-to build is a choice of 8 percent against one constant and one rejection step fewer.
+So it costs 2 to 5 ns a draw where $|\psi|<3.125$, 8 to 9 percent, and nothing beyond. On an arm64 laptop under load it was 3 to 8 percent. Both forms are right. The package
+has that of Section~\ref{sec:draw}, for the 8 percent; the other has one constant and one rejection step fewer.
 
 \appendix
 \section{Numerical support}\label{app:num}
@@ -636,39 +736,48 @@ $Q$ against quadrature: $7\cdot10^{-9}$, the quadrature's own error. $|p-\tilde 
 rebuilt from the draw's parts, with the code's constants and with the head from the steps of \ref{d:head} or \ref{d:ig}, agrees with $\PG(1,\psi)$'s to $10^{-9}$ (the quadrature's error in
 the head's constant) at 119 points $x$ for each of $|\psi|=0,1,\dots,50$. The outer acceptance is smallest, $0.9991977$, at $z=1.38$.
 \item \nm{rounding.py}. Over 400,000 uniforms, the smallest and largest included: the computed $e^{-v}$ is within $3.4\cdot10^{-16}$, $X$ within $5.6\cdot10^{-16}$ relatively and in $[0.00515,0.64]$,
-the bounds of \ref{c:exp} never on the wrong side of $e^{-v}$; the computed $\rho$ within $4.6\cdot10^{-16}$; the smaller root of \ref{d:ig} within $4.3\cdot10^{-13}$ and above 0 over $|N|\le8.77$ and $z$ to
+the bounds of \ref{c:exp} never on the wrong side of $e^{-v}$; the computed $\rho$ within $4.6\cdot10^{-16}$; the smaller root of \ref{d:ig} within $1.1\cdot10^{-12}$ and above 0 over $|N|\le12.23$ and $z$ to
 $4\cdot10^{153}$.
-\item \nm{sim.c}, \nm{judge.py}. The package's C source with the draw of Section~\ref{sec:draw} put in, $5\cdot10^7$ draws at each $|\psi|$, 200 cells of equal exact probability:
+\item \nm{normal.py}. The ziggurat's tables against \eqref{eq:layers} in ball arithmetic: one area to $2\cdot10^{-14}$ relatively, the heights $\varphi(e_i)$ to $7\cdot10^{-16}$, $m_i$ within $2.3$ places of $2^{53}e_{i-1}/w_i$ with
+the rounded $w_i$. The widest layer is $w_0=3.9108$. A try ends at the first test with chance $0.98508$, goes to the comparison with $\varphi$ with chance $0.01466$ and to the tail with $0.000256$, and gives a value with
+chance $0.99332$. The threshold in that comparison moves by at most $2.7\cdot10^{-13}$. The largest normal is $12.226$.
+The strips: one area to $2\cdot10^{-14}$, the ratios $r_j$ to $9\cdot10^{-16}$, 489 of the 500 kept, from the one that $-2$ is in, the narrowest $0.00503$ wide; each cell of bounds in its strip or the next;
+a try accepted with chance at least $0.5$.
+\item \nm{shipped.sh}, with \nm{sim.c}, \nm{judge.py}. The package's C source as it is, $5\cdot10^7$ draws at each $|\psi|$, 200 cells of equal exact probability:
 \begin{center}\small
 \begin{tabular}{@{}lrrrrrrr@{}}
 \toprule
 $|\psi|$ & 0 & 1 & 2.5 & 3.1 & 3.2 & 5 & 12\\ \midrule
-chi-square, 199 df & 226.6 & 188.7 & 231.0 & 213.4 & 211.4 & 195.9 & 196.9\\
-$\sqrt n\sup|F_n-F|$ at the cells & 1.35 & 1.06 & 0.88 & 0.96 & 0.97 & 0.44 & 1.27\\
-$z$ of the mean & 2.71 & 0.62 & $-0.18$ & $-1.74$ & $-1.27$ & 0.75 & 2.10\\
-$z$ of the variance & 1.92 & $-1.20$ & $-0.36$ & $-1.27$ & $-1.71$ & 1.57 & 1.39\\
-$z$ of the lag-1 correlation & $-0.51$ & 0.06 & $-0.70$ & 2.42 & $-0.59$ & 0.91 & $-0.31$\\
+chi-square, 199 df & 226.6 & 188.7 & 231.0 & 213.4 & 188.3 & 180.4 & 197.3\\
+$\sqrt n\sup|F_n-F|$ at the cells & 1.35 & 1.06 & 0.88 & 0.96 & 0.44 & 0.53 & 0.53\\
+$z$ of the mean & 2.71 & 0.62 & $-0.18$ & $-1.74$ & $-0.88$ & 0.53 & 0.30\\
+$z$ of the variance & 1.92 & $-1.20$ & $-0.36$ & $-1.27$ & $-2.00$ & 1.01 & 1.06\\
+$z$ of the lag-1 correlation & $-0.51$ & 0.06 & $-0.70$ & 2.42 & 0.23 & 1.40 & 0.39\\
 \bottomrule
 \end{tabular}
 \end{center}
-The largest of these 21 $z$, $2.71$ at $\psi=0$, was followed up with four more runs of $5\cdot10^7$ there: $z$ of the mean $-0.96$, $-0.30$, $0.45$, $0.10$. The same seeds on x86-64 with gcc gave the
-same table to every digit shown. The form of Section~\ref{sec:simple}, $2\cdot10^7$ draws each: chi-squares 162.7 to 233.7.
-\item Sums at $b=2,5,50$ and $|\psi|=0,2.5,3.2,12$: 36 $z$ of the mean, the variance and $\E e^{-\omega}$, the largest $2.17$.
-\item \nm{callers.c}, on x86-64. $2\cdot10^6$ draws each of the exponential, normals past 0, 0.5, 2, 6 and 12, and gammas of shape 0.02, 0.3, 0.75, 1, 1.5, 3 and 40, sent through their own distribution functions:
-chi-squares on 199 df from 146.0 to 221.5.
+The largest of these 21 $z$, $2.71$ at $\psi=0$, was followed up with four more runs of $5\cdot10^7$ there: $z$ of the mean $-0.96$, $-0.30$, $0.45$, $0.10$. The table is an arm64 laptop's with clang; gcc 13 on an x86-64 machine gives the same, to every digit shown, and the same for the two items below. The form of Section~\ref{sec:simple}, $2\cdot10^7$ draws each: chi-squares 162.7 to 233.7.
+\item Sums at $b=2,5,50$ and $|\psi|=0,2.5,3.2,12$: 36 $z$ of the mean, the variance and $\E e^{-\omega}$, the largest $2.07$.
+\item \nm{callers.c}, by \nm{shipped.sh}. $2\cdot10^6$ draws each of the exponential, normals past $-2.5$, $-1$, 0, 0.5, 2, 2.8, 2.9, 6 and 12, and gammas of shape 0.02, 0.3, 0.75, 1, 1.5, 3 and 40, sent through their own distribution functions:
+chi-squares on 199 df from 163.7 to 241.4, the last at a chance of $0.02$, the smallest of 17.
 \item \nm{referee\_checks.py}. $\cosh(z)(P+Q)\le1.0008035$ on $[0,20]$, by a mean-value enclosure on each of 40,000 intervals; the ratio in Corollary~\ref{cor:sum}; the size of the error of returning to the same piece.
-\item \nm{mutants.out}, \nm{sure.py}: the errors of Section~\ref{sec:must}.
+\item \nm{mutants.out}, \nm{sure.py}: the errors of Section~\ref{sec:must}. These, and the times of Section~\ref{sec:simple}, are of the draw with its normal by inversion.
 \end{itemize}
 
 \section*{References}
 {\small
 \begin{itemize}[label={}]
+\item Chopin, N. (2011). Fast simulation of truncated Gaussian distributions. \emph{Statistics and Computing} 21, 275--288. doi:10.1007/s11222-009-9168-1. Read; proven here for the strips as the package cuts them.
 \item Ahrens, J. H. and Dieter, U. (1974). Computer methods for sampling from gamma, beta, Poisson and binomial distributions. \emph{Computing} 12, 223--246.
 doi:10.1007/BF02293108. Not read; its algorithm GS is proven here.
 \item Ahrens, J. H. and Dieter, U. (1982). Generating gamma variates by a modified rejection technique. \emph{Communications of the ACM} 25, 47--54. doi:10.1145/358315.358390. Not read;
 see Section~\ref{sec:shared} for what rests on it.
 \item Devroye, L. (1986). \emph{Non-Uniform Random Variate Generation}. Springer. Chapter IV, Sections 4.3 and 5 and p.~199, read.
 \item Devroye, L. (2009). On exact simulation algorithms for some distributions related to Jacobi theta functions. \emph{Statistics and Probability Letters} 79, 2251--2259. Read.
+\item Doornik, J. A. (2005). An improved ziggurat method to generate normal random samples. University of Oxford. Read.
+\item Marsaglia, G. (1964). Generating a variable from the tail of the normal distribution. \emph{Technometrics} 6, 101--102. doi:10.1080/00401706.1964.10490150. Not read; its step is given by
+Marsaglia and Tsang (2000) and proven here.
+\item Marsaglia, G. and Tsang, W. W. (2000). The ziggurat method for generating random variables. \emph{Journal of Statistical Software} 5(8), 1--7. doi:10.18637/jss.v005.i08. Read; proven here.
 \item Michael, J. R., Schucany, W. R. and Haas, R. W. (1976). Generating random variates using transformations with multiple roots. \emph{The American Statistician} 30, 88--90.
 doi:10.2307/2683801. Not read; cited as Devroye (1986) gives it, and proven here.
 \item Polson, N. G., Scott, J. G. and Windle, J. (2013). Bayesian inference for logistic models using Polya-Gamma latent variables. \emph{Journal of the American Statistical Association} 108,

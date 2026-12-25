@@ -5,8 +5,8 @@
 #include <external/random.h>
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + 1e-9 * t.tv_nsec; }
 int main(void) {
-  ext_rng* rng = NULL;
-  if (ext_rng_createAndSeed(&rng, EXT_RNG_ALGORITHM_MERSENNE_TWISTER, EXT_RNG_STANDARD_NORMAL_INVERSION) != 0) return 1;
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  if (rng == NULL || ext_rng_setSeedFromClock(rng) != 0) return 1;
   const double psis[] = {0.0, 1.0, 8.0, 50.0, 150.0};
   for (int j = 0; j < 5; ++j) {
     const int n = 5000000; double s = 0.0, t = now();

@@ -2,4 +2,4 @@ largest |computed - exact| threshold of the head's step: 3.337127896353578e-16
 largest relative error of its x: 5.538224533246846e-16   range of x: 0.005155086191363966 0.6399999998678569   below or at 0.64: True
 largest (lower squeeze - exp(-v)) and (exp(-v) - upper squeeze), both to be at most 0: 0.0 0.0
 largest error of the computed f / a_0, three terms: 4.507391824068053e-16
-two-root draw: largest relative error of the smaller root over |N| <= 8.77: 4.267726447318084e-13   not above 0: 0
+two-root draw: largest relative error of the smaller root over |N| <= 12.23: 1.0935775101051587e-12   not above 0: 0

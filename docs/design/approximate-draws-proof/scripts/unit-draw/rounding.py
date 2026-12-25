@@ -29,10 +29,9 @@ for i in range(100000):
 print("largest error of the computed f / a_0, three terms:", w)
 wm = 0.0; bad = 0; xl = 1
 for i in range(200000):                                          # the two-root draw's smaller root
-    p = 2.0 ** -60 * random.randrange(1, 2 ** random.randrange(2, 61)); 
-    y = random.choice((8.77, 8.3, random.uniform(0, 8.77), abs(random.gauss(0, 1)))) ** 2
+    y = random.choice((12.23, 8.3, random.uniform(0, 12.23), abs(random.gauss(0, 1)))) ** 2
     z = random.choice((1.5625, random.uniform(1.5625, 25), 10 ** random.uniform(0.2, 153.6))); mu = 1.0 / z; m = mu * y
     x = mu + 0.5 * mu * m - 0.5 * mu * math.sqrt(4 * m + m * m)
     M = 1 / arb(z); q = arb(y); X = M + M * M * q / 2 - M / 2 * (4 * M * q + (M * q) ** 2).sqrt()
     bad += not x > 0; wm = max(wm, abs(D(arb(x) / X - 1)))
-print("two-root draw: largest relative error of the smaller root over |N| <= 8.77:", wm, "  not above 0:", bad)
+print("two-root draw: largest relative error of the smaller root over |N| <= 12.23:", wm, "  not above 0:", bad)

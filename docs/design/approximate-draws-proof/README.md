@@ -26,9 +26,11 @@ files; and `referee/`, the independent referee's checks of the note and of the b
 ## The unit draw
 
 `unit-draw.tex`, "The Polya-Gamma unit draw and the exponential it shares: a proof that the draws have the right
-distributions" (2026-12-23), is a standalone note, checked by an independent referee. It proves the draw of one unit,
-PG(1, psi), as src/external/random.c makes it, the sum of whole units, the exponential as -log of a uniform with every
-draw that takes it, and the size of rounding's part. Its list of what must stay together holds for anyone who changes a
+distributions" (2026-12-24), is a standalone note. It proves the draw of one unit, PG(1, psi), as
+src/external/random.c makes it, with the standard normal of src/external/randomNorm.c, the sum of whole units, the
+exponential as -log of a uniform with every draw that takes it, the normal past a bound, and the size of rounding's
+part. An independent referee checked the note of 2026-12-23 (`reports/referee5-unit-draw.md`), whose normal was by
+inversion; the ziggurat and the strips came after. Its list of what must stay together holds for anyone who changes a
 constant of that draw. It builds as s1-evaluator.tex does.
 
 `scripts/unit-draw/` holds the checks its appendix names, with their `.out` files. The two that simulate build the
@@ -41,6 +43,14 @@ bash $U/build.sh BUILD CHECKOUT                    # BUILD an absolute path; a C
 bash $U/run.sh BUILD OUT                           # the simulations: a few minutes on one core
 cd $U && BUILD/sim-NONE tail > tail-grid.txt       # the computed tail probabilities, which checks.py reads
 VENV/bin/python checks.py
+```
+
+`shipped.sh` simulates the draws as the checkout it is in has them, and wrote the `*-shipped.out` files; `normal.py`
+checks the tables of the normal draws in src/external:
+
+```sh
+bash $U/shipped.sh OUT                             # a few minutes on one core; needs ./configure run in the checkout
+VENV/bin/python $U/normal.py
 ```
 
 `cells.py` wrote `cells.txt`, the cells' exact bounds. `scripts/unit-draw/referee/` holds the referee's
@@ -93,7 +103,7 @@ and library:
 ```sh
 B=docs/design/approximate-draws-proof/scripts/bench; RH=$(R RHOME)
 cc -O2 -Isrc/include -Isrc -I$RH/include -o pgbench $B/pgbench.c $B/stubs.c src/external/random.c \
-  src/external/randomBase.c src/external/randomNorm.c -L$RH/lib -lR -lm
+  src/external/randomBase.c src/external/randomNorm.c src/external/pnorm.c -L$RH/lib -lR -lm
 cc -O2 -o termbench $B/termbench.c -lm
 ```
 
