@@ -2581,7 +2581,7 @@ for (v in c(
 )) {
   local({
     v <- v
-    reports <- grepl("logistic|nbinom", v)
+    reports <- grepl("logistic|nbinom|multinom", v)
     addCheck(
       "prose",
       sprintf("latent step counts %s", v),
@@ -2592,6 +2592,9 @@ for (v in c(
           stop("$getLatentStepCounts reports NULL", call. = FALSE)
         }
         effect(identical(dim(counts), c(1L, 4L)), "one row of four counts")
+        if (v == "multinom") {
+          effect(counts[1L, "steps"] == 0, "no step on a multinomial sampler")
+        }
       },
       setup = function(seed) buildBase(v, seed),
       anchor = stepAnchor,
@@ -2650,7 +2653,7 @@ for (v in c("logistic", "bcf.logistic", "nbinom")) {
           "a step at every row but the changed one, and at it from the next sweep"
         )
       },
-      anchor = "lets their unchanged rows of large count step again"
+      anchor = "unchanged rows of large count step again"
     )
   })
 }

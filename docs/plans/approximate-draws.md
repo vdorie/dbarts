@@ -393,7 +393,7 @@ re-evaluating f(omega) only when its cached enclosure is too wide. At the top le
 value and is counted (dec-B606): the count is kept per chain and summed, with the count of route steps beside it,
 both read by a sampler accessor, getLatentStepCounts(), on dbartsSampler (R/dbarts.R, through a bridge entry in
 src/R_interface_bartcore.cpp), as built a chains-by-four matrix of doubles (steps, rejections, rejection.splits,
-close.calls), NULL off logistic and nbinom. It is warned about once. run() warns when its own run's close-call count
+close.calls), NULL off logistic and nbinom, and since dec-A665 off multinomial too. It is warned about once. run() warns when its own run's close-call count
 is nonzero; bart and bart2, which call run() for burn-in and draws, catch run()'s warning in a calling handler that
 adds its count and muffles it, then warn once from the sum and carry the count on the fit, leaving the sampler as it
 was, so a user running the kept sampler further is warned by run(); xbart warns per cell. rbart has no Polya-Gamma

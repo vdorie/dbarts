@@ -234,8 +234,9 @@ not on all; a refusal below is `M`, a thing not built, but the last rule's, whic
   forests ([`buildSpecifiedForest`](../../src/bartcore/chain.hpp),
   [`buildMultinomialForest`](../../src/bartcore/chain.hpp)).
 - **Latent draws.** Logistic weights may be fractional; nbinom's and multinomial's must be whole.
-  `$getLatentStepCounts` reports on logistic samplers, bcf's logistic sub-case included, and nbinom
-  ones, and is `NULL` on every other. `freshLatentsAfterChange = FALSE` lets their unchanged rows
+  `$getLatentStepCounts` reports on logistic samplers, bcf's logistic sub-case included, and on
+  nbinom and multinomial ones, and is `NULL` on every other; a multinomial row never steps, so its
+  steps are 0. `freshLatentsAfterChange = FALSE` lets a logistic or nbinom sampler's unchanged rows
   of large count step again after a change between sweeps, where the default draws every row afresh
   ([`setFreshLatentsAfterChange`](../../src/bartcore/sampler.hpp)).
 
