@@ -1915,7 +1915,20 @@ predictorVariables <- function(data) {
     return(predictorAttr(data, "term.labels"))
   }
   labels <- attr(terms, "term.labels")
-  unique(unlist(lapply(labels, function(label) all.vars(str2lang(label)))))
+  unique(c(
+    unlist(lapply(labels, function(label) all.vars(str2lang(label)))),
+    sparsePredictorNames(data)
+  ))
+}
+
+## The sparse columns among a formula fit's predictors, which its terms leave
+## out, as model.frame takes none. A hazard fit's rows have their period, which
+## its terms leave out too.
+sparsePredictorNames <- function(data) {
+  setdiff(
+    predictorAttr(data, "term.labels"),
+    termNames(predictorAttr(data, "terms"))
+  )
 }
 
 ## Column names written as code, in backticks where they need them.
@@ -2396,18 +2409,24 @@ densifyUnheldSparseColumns <- function(x.test, x.train) {
     ) {
       next
     }
-    column <- x.test[[name]]
-    x.test[[name]] <- if (methods::is(column, "sparseFactor")) {
-      sparseFactorToFactor(column)
-    } else if (methods::is(column, "sparseVector")) {
-      as.vector(column)
-    } else if (ncol(column) == 1L) {
-      as.vector(as.matrix(column))
-    } else {
-      as.matrix(column)
-    }
+    x.test[[name]] <- denseColumn(x.test[[name]])
   }
   x.test
+}
+
+## A data frame's sparse column with every row written out; any other as it is.
+denseColumn <- function(column) {
+  if (!isSparseDataFrameColumn(column)) {
+    column
+  } else if (methods::is(column, "sparseFactor")) {
+    sparseFactorToFactor(column)
+  } else if (methods::is(column, "sparseVector")) {
+    as.vector(column)
+  } else if (ncol(column) == 1L) {
+    as.vector(as.matrix(column))
+  } else {
+    as.matrix(column)
+  }
 }
 
 validateXTest <- function(

@@ -687,7 +687,8 @@ pdbart.resolveXind <- function(
 ) {
   pair <- caller == "pd2bart"
   available <- if (formulaFit) {
-    predictorVariables(sampler$data)
+    # the period is among a hazard fit's columns, and no variable of its data
+    setdiff(predictorVariables(sampler$data), if (hazard) "period")
   } else {
     colnames(dataPredictors(sampler$data))
   }
@@ -833,7 +834,7 @@ pdbart.factorLevels <- function(sampler, xind, formulaFit, source) {
     if (!formulaFit) {
       return(NULL)
     }
-    column <- source[[key]]
+    column <- pdbart.column(source, key)
     if (is.factor(column)) {
       levels(column)
     } else if (is.character(column)) {
@@ -847,7 +848,20 @@ pdbart.column <- function(rows, key) {
     if (key %not_in% names(rows)) {
       stop("'newdata' has no column '", key, "'", call. = FALSE)
     }
-    rows[[key]]
+    column <- rows[[key]]
+    if (NCOL(column) > 1L) {
+      stop(
+        "'",
+        key,
+        "' is a matrix of ",
+        ncol(column),
+        " columns, which has no one value to vary; name other variables in ",
+        "'xind', or fit with its columns as variables of their own",
+        call. = FALSE
+      )
+    }
+    column <- denseColumn(column)
+    if (is.matrix(column)) column[, 1L] else column
   } else {
     rows[, key]
   }
@@ -930,18 +944,24 @@ pdbart.levelValues <- function(levs, levels, rows) {
 
 # 'rows' with each of 'keys' set to the matching entry of 'values', one value
 # for every row or one per row. A factor keeps its levels, gaining the value
-# when a subgroup's rows lack it.
+# when a subgroup's rows lack it, and a one-column matrix its shape, which the
+# fit's column is named by.
 pdbart.setVariables <- function(rows, keys, values) {
   for (k in seq_along(keys)) {
     value <- values[[k]]
     if (is.data.frame(rows)) {
       column <- rows[[keys[k]]]
+      columnNames <- colnames(column)
+      isMatrix <- length(dim(column)) == 2L
+      column <- denseColumn(column)
       rows[[keys[k]]] <- if (is.factor(column)) {
         factor(
           rep_len(as.character(value), nrow(rows)),
           levels = union(levels(column), as.character(value)),
           ordered = is.ordered(column)
         )
+      } else if (isMatrix) {
+        matrix(value, nrow(rows), 1L, dimnames = list(NULL, columnNames))
       } else {
         rep_len(value, nrow(rows))
       }
@@ -1013,11 +1033,24 @@ pdbart.trainingRows <- function(
       }
     }
   }
+  # the terms leave out the sparse columns, which a data frame alone can hold
+  # and which are taken as stored at the rows' places in it
+  sparse <- intersect(
+    sparsePredictorNames(sampler$data),
+    if (is.data.frame(data[[1L]])) names(data[[1L]])
+  )
+  if (length(sparse) > 0L && length(rows) == 0L) {
+    rows <- data[[1L]][character()]
+  }
   index <- if (!is.null(rows)) match(rowNames, rownames(rows))
   if (is.null(rows) || length(rowNames) != count || anyNA(index)) {
     refuse()
   }
-  rows[index, , drop = FALSE]
+  rows <- rows[index, , drop = FALSE]
+  for (name in sparse) {
+    rows[[name]] <- subsetSparseColumn(data[[1L]][[name]], index)
+  }
+  rows
 }
 
 # 'average.weights' checked and kept as given, or NULL when absent.
