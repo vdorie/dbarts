@@ -1507,7 +1507,7 @@ bartFit <- bartBT(x, y)
 #> iteration: 800 (of 1000)
 #> iteration: 900 (of 1000)
 #> iteration: 1000 (of 1000)
-#> total seconds in loop: 0.106528
+#> total seconds in loop: 0.134457
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 3 3 3 3 3 3 5 2 2 3 2 2 5 2 4 2 2 
