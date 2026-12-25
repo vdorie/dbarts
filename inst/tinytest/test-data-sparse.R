@@ -34,9 +34,9 @@ data.subset <- dbartsData(x.sparse, y, subset = 1:200)
 expect_equal(length(data.subset@y), 200L)
 expect_equal(nrow(data.subset@x), 200L)
 
-# a sparse fit runs and recovers the signal a dense fit of the same values
-# finds; draws are not bitwise comparable (rank columns partition through a
-# different kernel), so the comparison is on fit quality
+# a sparse fit draws what a dense fit of the same values draws, bit for bit, and
+# recovers the signal
+set.seed(43)
 fit.sparse <- bartBT(
   x.sparse,
   y,
@@ -46,6 +46,7 @@ fit.sparse <- bartBT(
   verbose = FALSE,
   sigest = 1
 )
+set.seed(43)
 fit.dense <- bartBT(
   x.dense,
   y,
@@ -55,12 +56,13 @@ fit.dense <- bartBT(
   verbose = FALSE,
   sigest = 1
 )
+for (part in c("yhat.train", "sigma", "varcount")) {
+  expect_identical(fit.sparse[[part]], fit.dense[[part]], info = part)
+}
 f <- 2 * x.dense[, 1L] - 1.5 * x.dense[, 2L]
 sse.sparse <- sum((fit.sparse$yhat.train.mean - f)^2)
-sse.dense <- sum((fit.dense$yhat.train.mean - f)^2)
 sse.mean <- sum((mean(y) - f)^2)
 expect_true(sse.sparse < 0.25 * sse.mean)
-expect_true(sse.sparse < 2.0 * sse.dense + 1.0)
 # the sparse sigma estimate is the marginal fallback, not the linear fit's
 expect_true(is.finite(fit.sparse$sigest) && fit.sparse$sigest > 0)
 

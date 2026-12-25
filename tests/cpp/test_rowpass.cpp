@@ -53,6 +53,19 @@ void fillRows(std::vector<Held>& z, std::vector<double>& w) {
   }
 }
 
+/// The number of sums a build spreads a node's rows over, held here because it
+/// is part of the draws: eight, but four for doubles in a build for a processor
+/// other than arm64 that is not the reference build.
+void testNumSums() {
+#if defined(__aarch64__) || defined(DBARTS_REFERENCE_BUILD)
+  const std::size_t inDouble = 8;
+#else
+  const std::size_t inDouble = 4;
+#endif
+  check(sumsPerNode<double> == inDouble, "sums a node in double");
+  check(sumsPerNode<float> == 8, "sums a node in float");
+}
+
 /// The rule: row i of the data goes to sum number i % numSums, a sum takes its
 /// rows in ascending order, and the sums are added in turn. A weighted row's
 /// product and its add round once where the processor has an instruction for
@@ -470,6 +483,7 @@ void runRowPassTests() {
     testCalls<8, double>(n, "double");
     testFolds(n);
   }
+  testNumSums();
   testFloatRows();
   testSumOrder();
   static_assert(passBatch<StoreRow<double>>() == 4 &&

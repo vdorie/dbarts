@@ -13,6 +13,14 @@ if (dbarts:::buildInfo()$fp.contract == "fast") {
   quit(status = 0L)
 }
 
+if (dbarts:::buildInfo()$mode == "reference") {
+  cat(
+    "standalone-draws: skipped, since the installed dbarts is the reference",
+    "build, which adds up rows in another order than these programs may\n"
+  )
+  quit(status = 0L)
+}
+
 lines <- unlist(lapply(commandArgs(trailingOnly = TRUE), readLines))
 words <- strsplit(lines, " ", fixed = TRUE)
 printed <- lapply(words, function(line) as.numeric(line[-1L]))
