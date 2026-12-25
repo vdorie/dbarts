@@ -6053,6 +6053,14 @@ The plan (docs/plans/engine-abstractions.md) takes in dec-B1030, dec-B1032, dec-
 5. [Planner] S7g is built beside S7h, whose help is written last, so the longest chain stays at 163 to 243 hours. The alternative was S7g before S7h, which adds S7g's hours to it.
 Record: docs/plans/engine-abstractions.md (C49, Order, S7a, S7c, S7g); scratch/close-out-2026-12-24b/follow-ups/report.md. Marked: agents' calls, not yet read by the maintainer. See also: [dec-A682], [dec-A685], [dec-B1010], [dec-B1030], [dec-B1032], [dec-B1033], [dec-B1035], [dec-B1037]. [dec-A686]
 
+**The latent BCF gate keeps its data, and its header names the tests that catch a wrong prior variance**
+A review of 2026-12-22 found that bcf-latent-exact.R passes with a doubled prior variance of the treatment coefficients in its exact answer. Reproduced on main 02428cdf5: in quick mode, doubling it moves no compared mean by more than 2.5 of its standard errors under probit and 1.5 under logistic, and 1.1 times it by no more than 0.4. The gate passes too with the variance doubled in the engine (largest |z| 2.84). `refine` changes none of these numbers: it checks the exact answer's grid.
+No call here changes what a user of the package gets; all are internal:
+1. [Builder, orchestrator] The gate's data, prior and chains stay, since tests/cpp, which every pull request that touches the engine runs, fails with the variance doubled at each of three places: where it is set, where it is handed to the sampler, and where the draw reads it. Doubled for the binary links alone, on its way to the sampler, it fails too. Doubled there for logistic alone it passed, so testForestSizeFromPriorDraws has a logistic case beside the probit one: that fault now fails its one check (an error of 0.41 against a bound of 0.06), the clean build passes at the shipped seed and at five others, the other cases' numbers are the same to the last digit, and it adds 0.2 s. The alternative was new data for the gate under which the prior matters, which would have checked the same number a second time.
+2. [Builder] The headers name two tests: testForestMapStatements compares the variance exactly under each link, and testForestSizeFromPriorDraws draws from the prior in whole samplers, under both links. The alternative was to name the suite alone, which would not say what is lost if one of the two is removed.
+3. [Builder, orchestrator] bcf-exact.R, the gaussian gate, passes in quick mode with the variance doubled in the engine as well; its header now says so and names the same two tests. Its data stay, for the reason in call 1. The alternative was to leave its header as it was.
+Record: benchmarks/R/bcf-latent-exact.R, benchmarks/R/bcf-exact.R, tests/cpp/test_sampler.cpp; pull request 183. Marked: no calls (dec-B893), 2026-12-24. See also: [dec-A650]. [dec-A687]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
