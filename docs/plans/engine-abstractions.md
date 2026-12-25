@@ -1036,8 +1036,8 @@ createSamplerOverStore: if (monotone) ... else double only      [&]<class L, cla
     refused a data frame's sparse columns
     ([`liftSparseFormulaColumns`](../../R/mixedMatrix.R) serves it and `dbartsData`).
   - A caller's `na.action` that fills in a sparse column of a formula stops, in every family
-    ([`refuseChangedSparseMissing`](../../R/mixedMatrix.R)): the function sees one stand-in column for all the sparse
-    ones, so the fill would be lost.
+    ([`refuseChangedSparse`](../../R/mixedMatrix.R)): the function sees a sparse column as row numbers, so the fill
+    would be lost.
   - `$getTrees()` of saved trees counts the training rows where the predictors are sparse.
   - Tests pin the engine's refusals of single precision under a probit response and with Student-t errors, and of a
     kind of response that several forests do not take, and that a sampler made under a mask of all ones holds none.
