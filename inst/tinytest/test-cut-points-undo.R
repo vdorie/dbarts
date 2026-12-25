@@ -381,8 +381,8 @@ expect_error(zeros$setCutPoints(c(-0, 0), 2L), pattern = refusal, fixed = TRUE)
 # A grid out of order is sorted and taken, by column, as an entry of the whole
 # list and as a data frame: the sampler holds the sorted grid and draws what
 # one handed the sorted grid draws. The two are twins and not a copy and its
-# original: a copy holds its leaves' rows in another order and draws its
-# original's draws to rounding only.
+# original: a copy adds up its trees' fits afresh and draws its original's
+# draws to rounding only.
 for (grid in list(c(0.75, 0.25, 0.5), c(0.5, 0.75, 0.25))) {
   sorted <- warmed(cbind(a, const, narrow), y, control = control, n.trees = 10L)
   shuffled <- warmed(

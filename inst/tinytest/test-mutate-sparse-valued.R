@@ -544,14 +544,8 @@ expectRefusalLeavesTwin <- function(
       FALSE
     })
     expect_identical(refused[1:2], twin[1:2])
-    # a refusal writes nothing, so the sweeps are the twin's bit for bit; a
-    # rollback restores the store and trees exactly but rebuilds the cached
-    # fits, whose sums round in another order
-    if (is.null(pattern)) {
-      expect_equal(refused[[3L]], twin[[3L]])
-    } else {
-      expect_identical(refused[[3L]], twin[[3L]])
-    }
+    # the sweeps after a refusal or a rollback are the twin's bit for bit
+    expect_identical(refused[[3L]], twin[[3L]])
   }
 }
 three <- a.new[, 1:3]

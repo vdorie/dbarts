@@ -1,8 +1,7 @@
 # A model of several forests and a multinomial one take sparse predictors, at
-# creation and at every door that a sampler of dense predictors has. With each
-# sparse column stored as codes (a density threshold of 0) the draws are those
-# of the same values held dense, bit for bit; stored as rank bitmaps, sums run
-# over the rows in another order, and the draws agree to rounding.
+# creation and at every door that a sampler of dense predictors has. The draws
+# are those of the same values held dense, bit for bit, with each sparse column
+# stored as codes (a density threshold of 0) or as a rank bitmap (1).
 
 suppressMessages(library(Matrix))
 
@@ -149,7 +148,7 @@ for (model in names(models)) {
     info <- paste(model, door)
     dense <- through(door, identity, 0)
     expect_identical(through(door, asSparse, 0), dense, info = info)
-    expect_equal(through(door, asSparse, 1), dense, info = info)
+    expect_identical(through(door, asSparse, 1), dense, info = info)
   }
   # the predictors are held as they were given, and the trees split on them
   sampler <- models[[model]](asSparse(x), 1)
@@ -183,7 +182,7 @@ for (threshold in c(0, 1)) {
   }
   dense <- tested(identity)
   expect_identical(dim(dense[[1L]]$test)[1L], 15L)
-  expect_equal(tested(asSparse), dense)
+  expect_identical(tested(asSparse), dense)
 }
 
 # a sampler of several forests has no $setData, for sparse predictors as for
@@ -233,7 +232,7 @@ dense <- treesOf(denseFrame, 0)
 expect_true(all(dense[[1L]]$n[dense[[1L]]$var == -1L] > 0L))
 expect_false(identical(dense[[1L]]$n, dense[[2L]]$n))
 for (threshold in c(0, 1)) {
-  expect_equal(treesOf(sparseFrame, threshold), dense)
+  expect_identical(treesOf(sparseFrame, threshold), dense)
 }
 
 # a factor of many levels, expanded to indicators, is held as a sparse block

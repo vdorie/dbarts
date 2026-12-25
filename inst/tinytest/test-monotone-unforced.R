@@ -157,10 +157,8 @@ outcome <- function(value, visible = TRUE) {
   list(value = value, visible = visible, numWarnings = 0L)
 }
 # A refused update leaves the sampler its untouched twin: the stored state
-# (trees, sigma, generator), the predictors, the predictions and the cached
-# fits identical. The next draws are equal to rounding and not bit for bit, as
-# after any refusal: a sweep sums a leaf's rows in the order the leaf holds
-# them, which the refusal's two re-routes can change.
+# (trees, sigma, generator), the predictors, the predictions, the cached fits
+# and the next draws identical.
 expectTwin <- function(sampler, twin) {
   sampler$storeState()
   twin$storeState()
@@ -171,10 +169,7 @@ expectTwin <- function(sampler, twin) {
   )
   expect_identical(sampler$predict(df), twin$predict(df))
   expect_identical(sampler$getForestFits(), twin$getForestFits())
-  draws <- sampler$run(0L, 5L)
-  twinDraws <- twin$run(0L, 5L)
-  expect_equal(draws$train, twinDraws$train, tolerance = 1e-12)
-  expect_equal(draws$sigma, twinDraws$sigma, tolerance = 1e-12)
+  expect_identical(sampler$run(0L, 5L), twin$run(0L, 5L))
 }
 # the largest fall of the fit along x1 at any value of the grid's other
 # column, x1 varying fastest over 101 points; 0 when monotone

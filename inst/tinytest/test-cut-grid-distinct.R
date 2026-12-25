@@ -390,10 +390,12 @@ for (word in refreshWords) {
   expect_identical(cutPointsOf(sampler), cutPointsOf(twin), info = word)
   expect_identical(sampler$getTrees(), twin$getTrees(), info = word)
   expect_identical(printedTrees(sampler), printedTrees(twin), info = word)
-  # a rollback restores the state exactly and the next draws to rounding, as
-  # on the build before this rule: a sweep sums a leaf's rows in the order
-  # the leaf holds them
-  expect_equal(sampler$run(0L, 3L)$train, twin$run(0L, 3L)$train, info = word)
+  # and the next draws are the twin's to the bit
+  expect_identical(
+    sampler$run(0L, 3L)$train,
+    twin$run(0L, 3L)$train,
+    info = word
+  )
 
   # forced, the grid is the four points, the sampler runs on, and its state
   # goes back in as stored, into itself and into a copy and a reload

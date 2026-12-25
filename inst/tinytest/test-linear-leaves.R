@@ -275,7 +275,6 @@ rm(
 # a refused whole-matrix replacement leaves the leaf covariates as they were:
 # a constant x1 empties every leaf a split on it bounds, so the change rolls
 # back, and the sampler then continues as a twin that never attempted it.
-# The rollback repartitions, so the fits agree to rounding, not bitwise.
 set.seed(711)
 n <- 120L
 df.roll <- data.frame(x1 = runif(n), x2 = runif(n, -1, 1))
@@ -309,7 +308,7 @@ set.seed(714)
 samples.refused <- refused$run(0L, 20L)
 set.seed(714)
 samples.twin <- twin$run(0L, 20L)
-expect_equal(samples.refused$train, samples.twin$train, tolerance = 1e-10)
+expect_identical(samples.refused$train, samples.twin$train)
 rm(n, df.roll, control.roll, makeRollSampler, refused, twin)
 rm(samples.refused, samples.twin)
 
