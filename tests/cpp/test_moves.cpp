@@ -1562,9 +1562,21 @@ static void testRefreshByValue() {
     check(isPutBack, "refresh by value: unforced, a refusal puts all back");
   }
   {  // unforced, shifted far past the old grid: every threshold lies below
-     // the new points, a nested split has no point left, and the trees are
-     // put back with the grid
+     // the new points, a split under the left side of another has no point
+     // left, and the trees are put back with the grid
     RefreshFixture f;
+    check(f.runUntil([&] {
+            const auto lastCut =
+              static_cast<int32_t>(f.sampler->data().numCuts[0]) - 1;
+            for (const SplitAt& split : splitsOnColumn(*f.sampler, 0)) {
+              int32_t left, right;
+              liveTree(*f.sampler, split.tree)
+                .splitInterval(f.sampler->data(), split.node, 0, &left, &right);
+              if (right < lastCut) return true;
+            }
+            return false;
+          }),
+          "refresh by value: a split lies under the left side of another");
     for (size_t i = 0; i < n; ++i) shifted[i] = f.x[i] + 10.0;
     RefreshFixture::Image before = f.image();
     check(f.sampler->updatePredictor(shifted.data(), &column, 1, false, true,
@@ -2773,7 +2785,9 @@ static void testLinearLeafSetDataConversion() {
 // slope (m' - m) / s. Between two constants, 7 then 9, every training row
 // reads zero before and after, and the blocks stay bit for bit as built. A
 // derivation over one value is refused, so each constant's center comes
-// from a supplied record without spread, as a host's carried one would.
+// from a supplied record without spread, as a host's carried one would. No
+// tree may split on that column, since a split on one value is merged and the
+// blocks before and after would not pair up.
 static void testLinearLeafOneSidedConversion() {
   std::uint64_t savedRngState = rngState;
   rngState = 314159u;
@@ -2790,6 +2804,8 @@ static void testLinearLeafOneSidedConversion() {
   SamplerOptions options;
   options.numTrees = 6;
   options.numChains = 1;
+  const double splitProbabilities[] = {0.5, 0.5, 0.0};
+  options.splitProbabilities = splitProbabilities;
   size_t covariates[] = {1, 2};
   options.leafCovariateColumns = covariates;
   options.numLeafCovariates = 2;
@@ -3553,7 +3569,7 @@ static void testRuleGibbsMove() {
 
   ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
   ext_rng_setSeed(rng, 20260907u);
-  const int numSteps = 8000;
+  const int numSteps = 16000;
   std::vector<int> counts(states.size(), 0);
   bool dispatchedGibbs = true, shapePreserved = true, alwaysAccepts = true;
   bool variableHeld = true;
@@ -3586,24 +3602,24 @@ static void testRuleGibbsMove() {
     chiSquare += residual * residual / expectedCount;
     drawn += counts[i] > 0 ? 1 : 0;
   }
-  // 7 degrees of freedom at alpha = 0.001. The fixture's signal is weak on
+  // 7 degrees of freedom at alpha = 1e-5. The fixture's signal is weak on
   // purpose, so every state carries at least a tenth of the mass and no cell
   // is pooled; the conditional still spreads 0.107 to 0.143, and the same
-  // counts scored against a uniform draw sit at 88, so the cell has power
+  // counts scored against a uniform draw sit near 170, so the cell has power
   // over the weights it is asserting
   check(drawn == static_cast<int>(states.size()),
         "the walk visits every candidate the conditional gives mass");
 #ifdef BARTCORE_RULE_GIBBS_CUT_ONLY
   // the same test restated for the restricted kernel: four states, so 3
-  // degrees of freedom at alpha = 0.001, against a conditional that is the
+  // degrees of freedom at alpha = 1e-5, against a conditional that is the
   // joint one renormalized over the incumbent variable's cuts
   check(variableHeld,
         "the cut-only kernel never moves the node's split variable");
-  check(chiSquare < 16.266,
+  check(chiSquare < 25.902,
         "the realized frequencies match the restricted conditional");
 #else
   (void)variableHeld;
-  check(chiSquare < 24.322,
+  check(chiSquare < 35.259,
         "the realized frequencies match the enumerated conditional");
 #endif
 
