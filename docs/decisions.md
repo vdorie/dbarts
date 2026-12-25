@@ -11304,6 +11304,13 @@ The alternative was to leave any out. The cost is the upkeep of a price file and
 Not built, save 8: goes live after the two reviews of dec-B1016. See also: [dec-B1044], [dec-B1016].
 Record: scratch/retro-2026-12-25/SF.md, SF/edits.md. Marked: ruled by the maintainer, 2026-12-25. [dec-B1053]
 
+**The orchestrator may stop a stuck run of ours on the two x86 machines too, by one command that checks its folder first**
+[dec-B922] let the orchestrator stop a stuck run started from this checkout and nothing outside it, which left out dbarts-x86 and dbarts-bench. On 2026-12-18 a hung test run held dbarts-x86 for over three hours until the maintainer stopped it. On 2026-12-24 the orchestrator tried to stop three of our runs on dbarts-bench, outside that ruling, in an unattended retry loop with a folder check; no sign was found that it stopped anything, and the maintainer was told.
+Shown: (a) yes, with limits, recommended; (b) as it stands, the maintainer stops it. The maintainer, 2026-12-25: "(a)".
+The rule: (a). Only a run one of our agents started, and only after TaskStop has failed; one command checks that the process runs in that agent's own folder and then stops that exact number; it runs once, never in a retry loop, and what it printed is read; the stopped run's result is thrown away; agents still stop nothing. The alternative was (b). The cost is the risk of a mistake on a machine the maintainer also uses. Read in the next retro: turns in which he stops a run of ours on those machines, 1 in this window, to 0. A time limit set at launch stays the first defense.
+Not built: goes live after the two reviews of dec-B1016. Revises: [dec-B922], its limit to this checkout. See also: [dec-B1053].
+Record: scratch/retro-2026-12-25/SF.md. Marked: ruled by the maintainer, 2026-12-25. [dec-B1054]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
