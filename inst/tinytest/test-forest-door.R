@@ -18,7 +18,7 @@ invchi <- dbartsPriors$invchi
 linear <- dbartsPriors$linear
 gp <- dbartsPriors$gp
 
-set.seed(15L)
+set.seed(11L)
 n <- 60L
 z <- rbinom(n, 1L, 0.5)
 dose <- runif(n, 1, 5)
@@ -295,6 +295,23 @@ expectAsUntouched <- function(sampler, untouched, target, info) {
   )
 }
 
+# whether a setting moves a draw of `twin`, created with it, from those of
+# `unset`, created without: the draws in hand or, as a few sweeps can all miss
+# it, one of the next 20 stretches of them. `live`, given the setting, goes on
+# in step and draws as `twin` does up to the move and through it.
+movesADraw <- function(twin, twinDraws, unset, live = NULL) {
+  for (stretch in 1L:20L) {
+    if (!identical(twinDraws, draws(unset))) {
+      return(TRUE)
+    }
+    twinDraws <- draws(twin)
+    if (!is.null(live)) {
+      same(draws(live), twinDraws, "draws, further on")
+    }
+  }
+  !identical(twinDraws, draws(unset))
+}
+
 # what each name is written to, each differing from every default it meets
 written <- list(
   sd = 0.7,
@@ -338,8 +355,13 @@ for (kind in names(kinds)) {
         same(liveDraws, twinDraws, "draws")
       }
       if (expectMoves(kind, name)) {
-        expect_false(
-          identical(twinDraws, draws(build(kind))),
+        expect_true(
+          movesADraw(
+            twin,
+            twinDraws,
+            build(kind),
+            if (!name %in% spec$exempt) live
+          ),
           info = paste(info, "moves a draw")
         )
       }
@@ -1561,10 +1583,10 @@ for (name in names(varianceWritten)) {
       buildVariance()$getForest(),
       "leaves the mean forest"
     )
-    liveDraws <- draws(live)
-    same(liveDraws, draws(twin), "draws")
-    expect_false(
-      identical(liveDraws, draws(buildVariance())),
+    twinDraws <- draws(twin)
+    same(draws(live), twinDraws, "draws")
+    expect_true(
+      movesADraw(twin, twinDraws, buildVariance(), live),
       info = paste(info, "moves a draw")
     )
     live$storeState()

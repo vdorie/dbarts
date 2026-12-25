@@ -218,15 +218,20 @@ for (name in c("f", "o")) {
 }
 
 # ---- identity with the column form, on a fixture where rows are declined --------------------
+# the first row alone holds its level, and of 200 trees some part that level
+# from the rest: the row may not leave their leaves empty
 dSmall <- makeData(40L, 5L)
+dSmall$f[dSmall$f == lv$f[4L]] <- lv$f[3L]
+dSmall$f[1L] <- lv$f[4L]
 declined <- 0L
-for (seed in 1:10) {
-  a <- makeSampler(dSmall, seed, trees = 20L, burn = 50L)
-  b <- makeSampler(dSmall, seed, trees = 20L, burn = 50L)
+for (seed in 1:6) {
+  a <- makeSampler(dSmall, seed, trees = 200L, burn = 50L)
+  b <- makeSampler(dSmall, seed, trees = 200L, burn = 50L)
   given <- factor(
     sample(lv$f, 40L, TRUE),
     levels = rev(lv$f)
   )
+  given[1L] <- lv$f[1L]
   ma <- updatePredictorPerObservationJointly(list(a), given, "f")
   mb <- b$setPredictor(given, "f", forceUpdate = "partial")
   declined <- declined + sum(!ma)

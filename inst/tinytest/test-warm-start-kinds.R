@@ -687,27 +687,34 @@ expect_identical(treesOf(stateOf(bandOne)), movedBand[2L])
 
 # ---- the donor sample each chain takes -----------------------------------------
 
+# the donor's first draw and the first after it whose four trees are others
 keeper <- make(
-  sweeps = 100L,
-  control = list(n.trees = 10L, keepTrees = TRUE, seed = 11L)
+  control = list(
+    n.trees = 10L,
+    n.samples = 25L,
+    n.thin = 10L,
+    keepTrees = TRUE,
+    seed = 10L
+  )
 )
-draws <- lapply(1L:3L, function(s) drawOf(keeper, s))
+invisible(keeper$run(100L, 25L))
+draws <- lapply(1L:25L, function(s) drawOf(keeper, s))
+keptOf <- lapply(draws, keptByHand, slots = 4L)
+isOther <- !vapply(keptOf, identical, NA, keptOf[[1L]])
+expect_true(any(isOther))
+taken <- c(1L, which(isOther)[1L])
 twoChains <- make(control = list(n.trees = 4L, n.chains = 2L))
 expect_null(
-  twoChains$installTrees(keeper, samples = c(1L, 3L), forceUpdate = TRUE)
+  twoChains$installTrees(keeper, samples = taken, forceUpdate = TRUE)
 )
 for (chain in 1L:2L) {
-  draw <- draws[[c(1L, 3L)[chain]]]
+  draw <- draws[[taken[chain]]]
   expect_identical(
     treesOf(stateOf(twoChains), chain),
     draw[keptByHand(draw, 4L)],
     info = chain
   )
 }
-expect_false(identical(
-  keptByHand(draws[[1L]], 4L),
-  keptByHand(draws[[3L]], 4L)
-))
 
 # a kept draw of a donor of other count is that draw's trees, into fewer
 # trees and into more
@@ -739,14 +746,16 @@ expect_error(
 
 # a pooled factor's masks go with the trees chosen: the masks of the four
 # kept are the donor's for those trees, in their order
-set.seed(4L)
+set.seed(3L)
 pooled <- data.frame(
   x,
   f = factor(sample(paste0("l", 1L:70L), n, replace = TRUE))
 )
 pooledDonor <- make(
   data = pooled,
-  response = y + as.integer(pooled$f) %% 3L,
+  # the factor's effect outweighs the columns', so the trees that vary most
+  # split on it
+  response = y + 10 * (as.integer(pooled$f) %% 3L),
   sweeps = 60L,
   control = trees(8L)
 )

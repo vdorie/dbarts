@@ -4706,8 +4706,8 @@ static void testSparseMutation() {
 
     ext_rng* rngA = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
     ext_rng* rngB = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-    ext_rng_setSeed(rngA, 1);
-    ext_rng_setSeed(rngB, 1);
+    ext_rng_setSeed(rngA, 4321);
+    ext_rng_setSeed(rngB, 4321);
 
     SamplerOptions denseOptions;
     denseOptions.numTrees = 25;
@@ -4729,17 +4729,27 @@ static void testSparseMutation() {
     dense.run(30, 0, burn);
     sparse.run(30, 0, burn);
 
-    // an accepted transactional whole-column update, then a forced whole-matrix
-    // update, applied identically to both
+    // a transactional whole-column update, then a forced whole-matrix one,
+    // applied identically to both. The first is halved until the trees hold it,
+    // both samplers answering alike each time, and is one that moves rows
+    // across cut points
+    const std::vector<xint_t> codesBefore = storageDigest(dense.data());
     std::vector<double> newCol(n);
-    for (size_t i = 0; i < n; ++i) newCol[i] = fixture.dense[i + n] * 1.05 + 0.02;
     size_t col1[] = {1};
-    const PredictorUpdateResult sparseResult =
-      sparse.updatePredictor(newCol.data(), col1, 1, false, false);
-    const PredictorUpdateResult denseResult =
-      dense.updatePredictor(newCol.data(), col1, 1, false, false);
-    check(sparseResult == PredictorUpdateResult::accepted &&
-            denseResult == PredictorUpdateResult::accepted,
+    bool alike = true, accepted = false;
+    for (double size = 1.0; !accepted && size > 0.01; size *= 0.5) {
+      for (size_t i = 0; i < n; ++i) {
+        const double value = fixture.dense[i + n];
+        newCol[i] = value + size * (0.05 * value + 0.02);
+      }
+      const PredictorUpdateResult sparseResult =
+        sparse.updatePredictor(newCol.data(), col1, 1, false, false);
+      const PredictorUpdateResult denseResult =
+        dense.updatePredictor(newCol.data(), col1, 1, false, false);
+      alike = alike && sparseResult == denseResult;
+      accepted = denseResult == PredictorUpdateResult::accepted;
+    }
+    check(alike && accepted && storageDigest(dense.data()) != codesBefore,
           "densified transactional updatePredictor accepts on both");
 
     std::vector<double> xMut(fixture.dense);

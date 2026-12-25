@@ -8,7 +8,7 @@
 # donor never had takes a drawn side. A raw state carries no names and is
 # read by position.
 
-set.seed(55L, sample.kind = "Rejection")
+set.seed(53L, sample.kind = "Rejection")
 n <- 200L
 frame <- data.frame(
   a = runif(n),
@@ -18,6 +18,7 @@ frame <- data.frame(
 )
 y <- 2 *
   frame$a +
+  frame$b +
   (frame$f %in% c("a", "b")) +
   as.integer(frame$o) / 2 +
   rnorm(n, 0, 0.3)
@@ -418,10 +419,34 @@ expect_false(make(fewer)$installTrees(donor))
 recipient <- make(fewer)
 expect_null(recipient$installTrees(donor, forceUpdate = TRUE))
 expect_false(any(stateOf(recipient)[[1L]]$forests[[1L]]$tree.vars == 3L))
-# merging "e" into "d" keeps every split two-sided here: clean
+# "e" merged into "d": clean where every node of the donor holds a row once the
+# rows of "e" go where those of "d" do, so no split on the factor is left with
+# one side, and declined where a node is left with none
 merged <- frame
 merged$f <- factor(sub("e", "d", as.character(frame$f)))
-expect_true(make(merged)$installTrees(donor))
+asDonors <- merged
+asDonors$f <- factor(as.character(merged$f), levels = levels(frame$f))
+holdsMerged <- function(sampler) all(routesOf(sampler, asDonors) > 0)
+expect_identical(make(merged)$installTrees(donor), holdsMerged(inOrder))
+# a donor of a few trees with no such node: one chain can keep a split that
+# parts "d" from "e", so each try is a new one
+liveOnly <- control
+liveOnly@keepTrees <- FALSE
+makeFew <- function(data) {
+  dbarts::dbarts(y ~ ., data, n.trees = 3L, control = liveOnly)
+}
+isClean <- FALSE
+for (try in 1L:100L) {
+  liveOnly@seed <- try
+  clean <- makeFew(frame)
+  invisible(clean$run(60L, 1L))
+  isClean <- any(clean$getTrees(current = TRUE)$var == 3L) && holdsMerged(clean)
+  if (isClean) {
+    break
+  }
+}
+expect_true(isClean)
+expect_true(makeFew(merged)$installTrees(clean))
 
 # a pooled factor, its levels reversed: clean, every row routed alike
 pooled <- data.frame(

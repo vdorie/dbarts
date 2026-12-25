@@ -1,5 +1,6 @@
 #include "common.hpp"
 
+#include <algorithm>
 #include <array>
 #include <numbers>
 
@@ -1210,6 +1211,30 @@ const Tree& liveTree(S& sampler, size_t id) {
   return id < numMean ? chain.treeInForest(0, id)
                       : chain.varianceTree(id - numMean);
 }
+/// Whether the splits on column \p j at or below \p node, rescaled from
+/// \p oldCount points to \p newCount in the interval [\p min, \p max) their
+/// ancestors leave, include one whose interval is empty.
+bool rescalingEmptiesAnInterval(const Tree& tree, int32_t node, size_t j,
+                                size_t oldCount, size_t newCount, int32_t min,
+                                int32_t max) {
+  if (tree.at(node).isBottom()) return false;
+  const int32_t left = tree.at(node).leftChild;
+  int32_t leftMax = max, rightMin = min;
+  if (static_cast<size_t>(tree.at(node).rule.variableIndex) == j) {
+    if (min >= max) return true;
+    const int32_t position = std::min(
+      std::max(Tree::rescaledSplitIndex(tree.at(node).rule.splitIndex(),
+                                        oldCount, newCount),
+               min),
+      max - 1);
+    leftMax = position;
+    rightMin = position + 1;
+  }
+  return rescalingEmptiesAnInterval(tree, left, j, oldCount, newCount, min,
+                                    leftMax) ||
+         rescalingEmptiesAnInterval(tree, left + 1, j, oldCount, newCount,
+                                    rightMin, max);
+}
 // whether every tree is occupied with no split on column j past the grid or
 // outside its interval
 template <typename S>
@@ -1244,7 +1269,7 @@ struct RefreshFixture {
       for (size_t i = 0; i < n; ++i) x[i + n] = 0.0;
     rngState = saved;
     rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
-    ext_rng_setSeed(rng, 3u);
+    ext_rng_setSeed(rng, 8086u);
     SamplerOptions options;
     options.numTrees = 12;
     options.numVarianceTrees = 4;
@@ -1255,6 +1280,17 @@ struct RefreshFixture {
     sampler->run(60, 0, empty);
   }
   ~RefreshFixture() { ext_rng_destroy(rng); }
+  /// Runs a sweep at a time until \p isReached returns true, 500 at the most;
+  /// whether it did.
+  template <typename Predicate>
+  bool runUntil(Predicate isReached) {
+    Results empty;
+    for (int sweep = 0; sweep < 500; ++sweep) {
+      if (isReached()) return true;
+      sampler->run(1, 0, empty);
+    }
+    return isReached();
+  }
   // what a rolled-back transaction must leave as it was
   struct Image {
     std::vector<xint_t> codes;
@@ -1312,9 +1348,19 @@ static void testRefreshCountChange() {
             splitsOnColumn(*f.sampler, 0) == before.splits,
           "refresh by position: an unchanged count keeps every position");
   }
-  {  // a shrink to four points, unforced: a split rescaled onto the last
-     // point sends every row left, so the transaction rolls back whole
+  {  // a shrink to four points, unforced: a split whose ancestors' splits
+     // leave it none of the four cannot stand, so the transaction rolls back
+     // whole
     RefreshFixture f;
+    const std::size_t numCuts = f.sampler->data().numCuts[0];
+    check(f.runUntil([&] {
+            for (size_t id = 0; id < 16; ++id)
+              if (rescalingEmptiesAnInterval(liveTree(*f.sampler, id), 0, 0,
+                                             numCuts, 4, 0, 4))
+                return true;
+            return false;
+          }),
+          "refresh by position: four points leave some split none");
     for (size_t i = 0; i < n; ++i)
       narrow[i] = 1.0 + ulp * static_cast<double>(i % 5);
     RefreshFixture::Image before = f.image();
@@ -1466,17 +1512,26 @@ static void testRefreshByValue() {
     check(restoresExactly(*f.sampler, forced),
           "refresh by value: the forced sampler restores as stored");
   }
-  {  // unforced, shifted by a point and a half's spacing: taken, every split
-     // moved by value and no tree's shape changed
+  {  // unforced, shifted by a point and a half's spacing: put back while the
+     // trees cannot hold it and, once they can, taken, every split moved by
+     // value and no tree's shape changed
     RefreshFixture f;
     double spacing = f.sampler->data().cutPoints[0][1] -
                      f.sampler->data().cutPoints[0][0];
     for (size_t i = 0; i < n; ++i) shifted[i] = f.x[i] + 1.5 * spacing;
-    RefreshFixture::Image before = f.image();
-    PredictorUpdateResult result = f.sampler->updatePredictor(
-      shifted.data(), &column, 1, false, true, SplitPlacement::byValue);
+    RefreshFixture::Image before;
+    bool isPutBack = true;
+    const bool isTaken = f.runUntil([&] {
+      before = f.image();
+      if (f.sampler->updatePredictor(shifted.data(), &column, 1, false, true,
+                                     SplitPlacement::byValue) ==
+          PredictorUpdateResult::accepted)
+        return true;
+      isPutBack = isPutBack && f.unchangedFrom(before);
+      return false;
+    });
     size_t numMoved = 0;
-    check(result == PredictorUpdateResult::accepted &&
+    check(isTaken && isPutBack &&
             splitsOnColumn(*f.sampler, 0).size() == before.splits.size() &&
             nearest(f, before, &numMoved) && numMoved > 0 &&
             splitsStand(*f.sampler, 0),

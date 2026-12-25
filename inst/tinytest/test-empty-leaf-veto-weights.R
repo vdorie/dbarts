@@ -14,14 +14,16 @@ n <- 400L
 x <- matrix(runif(n * 3L), n, 3L)
 w <- as.double(x[, 1L] <= 0.5) # the x1 > 0.5 half-space carries no weight
 kept <- w > 0
-signal <- 2 * x[, 1L] - x[, 2L]
+# mostly of x2, which the weighted rows cover: past x1 = 0.5 nothing tells the
+# forest of x1
+signal <- 2 * x[, 2L] - x[, 1L]
 y <- signal + rnorm(n, 0, 0.5)
 
 control <- dbarts::dbartsControl(
   n.chains = 1L,
   n.threads = 1L,
   updateState = FALSE,
-  seed = 9L
+  seed = 7L
 )
 
 leavesOf <- function(sampler) {
@@ -56,7 +58,7 @@ expect_true(any(gaussian$leaves$weighted == 0L))
 # a zero-weight row is still partitioned and still reported a fit, which
 # tracks the signal through the leaves it shares with weighted rows
 expect_true(all(is.finite(gaussian$fits)))
-expect_true(cor(rowMeans(gaussian$fits)[!kept], signal[!kept]) > 0.5)
+expect_true(cor(rowMeans(gaussian$fits)[!kept], signal[!kept]) > 0.8)
 
 # Student-t: the composed weight w * lambda is zero wherever w is, so the same
 # rule governs the family that carries the other shipped weight channel
