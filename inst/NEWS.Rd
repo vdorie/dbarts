@@ -845,9 +845,8 @@
             draws once as it is made, where it held them three times, which
             lowers peak memory by 3.2 GB on a 100,000-observation,
             four-chain, 500-draw fit. Setting a fit up no longer copies a
-            predictor matrix because it has column names. The regression that
-            estimates the starting sigma still makes one copy, freed before
-            the sampler is made; \code{sigest} avoids it.
+            predictor matrix because it has column names, and the regression
+            that estimates the starting sigma makes no copy of it.
             \code{\link{dbarts-package}} has a \sQuote{Memory} section
             giving a fit's footprint and the options that control it.
       \item \code{bart} and a sampler's \code{$run} take a compiled

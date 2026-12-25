@@ -1353,16 +1353,15 @@ rawPredictorMatrix <- function(x) {
 }
 
 ## The residual standard error of a least-squares fit of y on an intercept
-## plus the columns of x - `summary(lm(y ~ x))$sigma`, to the last bit, for
-## every input this is given. It reaches the same number by calling the QR
-## routine lm itself calls, on the design matrix model.matrix would have
-## built (the intercept column first, so the pivoting order is the same), and
-## by then taking summary.lm's own expression for sigma: the weighted
-## residual sum of squares over the residual degrees of freedom, summed in
-## that order. What it does NOT do is go through lm(), which builds a model
-## frame and a model matrix on top of the matrix already in hand; at the
-## sizes this is called on those are the largest transient allocation of the
-## whole fit.
+## plus the columns of x - `summary(lm(y ~ x))$sigma` to rounding, for every
+## input this is given, and to the last bit without weights where the rows are
+## few enough to be taken at once. More are reduced, by a QR decomposition a
+## block at a time, to as many as the design and the response have columns,
+## with the same crossproduct. The regression is by the routine lm itself calls
+## and at its tolerance; the intercept comes first, as in model.matrix, so a
+## design of less than full rank drops the columns lm drops. What it does NOT do is go through lm(), which builds a model frame
+## and a model matrix on top of the matrix already in hand; at the sizes this
+## is called on those are the largest transient allocation of the whole fit.
 ##
 ## lm()'s default na.action drops any row whose response, weight or offset is
 ## missing before fitting, so the same rows are dropped here; x itself
@@ -1397,23 +1396,24 @@ residualStandardError <- function(y, x, weights, offset, frequency = FALSE) {
   if (!is.double(x)) {
     storage.mode(x) <- "double"
   }
-  # the design is n*p doubles, held once and freed before the sampler takes its
-  # memory, where lm.fit would leave two copies for the collector
-  fit <- .Call(C_dbarts_linearModelResiduals, as.double(y), x, weights, keep)
-  weights <- weights[keep]
-  rss <- if (is.null(weights)) {
-    sum(fit$residuals^2)
-  } else {
-    sum(weights * fit$residuals^2)
-  }
-  df <- length(fit$residuals) - fit$rank
+  fit <- .Call(
+    C_dbarts_linearModelSumOfSquares,
+    as.double(y),
+    x,
+    weights,
+    keep
+  )
+  numRows <- sum(keep)
+  df <- numRows - fit$rank
   if (frequency && !is.null(weights)) {
-    total <- sum(weights)
+    total <- sum(weights[keep])
     defined <- df > 0L &&
-      exceedsCountRounding(total - fit$rank, total, length(weights))
-    return(if (defined) sqrt(rss / (total - fit$rank)) else NaN)
+      exceedsCountRounding(total - fit$rank, total, numRows)
+    return(
+      if (defined) sqrt(fit$sumOfSquares / (total - fit$rank)) else NaN
+    )
   }
-  sqrt(rss / df)
+  sqrt(fit$sumOfSquares / df)
 }
 
 ## The rules 'sigest' names for estimating the starting sigma.

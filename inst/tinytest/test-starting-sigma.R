@@ -1,9 +1,11 @@
-# The starting sigma estimate is summary(lm(y ~ x))$sigma to the last bit, on
-# every shape the estimate is taken over. dbarts reaches it through the QR
-# routine lm itself calls rather than through lm, so that no model frame and
-# no second copy of the design exist at the largest n; nothing about the
-# NUMBER may move with that, and expect_identical (not expect_equal) is the
-# whole point of this file.
+# The starting sigma estimate is summary(lm(y ~ x))$sigma, on every shape the
+# estimate is taken over: to the last bit where the rows have no weights and are
+# few enough to be taken at once, as 512 always are, and to rounding otherwise.
+# dbarts takes more rows a block at a time, so that no copy of the design exists
+# at the largest n.
+nearLm <- function(current, target, ...) {
+  expect_equal(current, target, tolerance = 1e-12, ...)
+}
 
 set.seed(11)
 n <- 200L
@@ -33,7 +35,7 @@ sampler.ssw <- dbarts(
   control = control.ss,
   n.trees = 5L
 )
-expect_identical(
+nearLm(
   sampler.ssw$data@sigma,
   summary(lm(y.ss ~ x.ind, weights = w.ss))$sigma
 )
@@ -52,14 +54,14 @@ expect_identical(
 
 # the estimator itself, over the argument crossing the samplers above do not
 # reach in one call
-expect_identical(
+nearLm(
   dbarts:::residualStandardError(y.ss, x.ss, w.ss, o.ss),
   summary(lm(y.ss ~ x.ss, weights = w.ss, offset = o.ss))$sigma
 )
 
 # a row of weight 0 leaves the fit and its degrees of freedom, as in lm
 w.zero <- replace(w.ss, c(2L, 11L), 0)
-expect_identical(
+nearLm(
   dbarts:::residualStandardError(y.ss, x.ss, w.zero, o.ss),
   summary(lm(y.ss ~ x.ss, weights = w.zero, offset = o.ss))$sigma
 )
@@ -67,7 +69,7 @@ expect_identical(
 # a rank-deficient design: the QR pivots, and the pivot order follows the
 # intercept-first column order model.matrix would have produced
 x.dup <- cbind(x.ss, x.ss[, 1L])
-expect_identical(
+nearLm(
   dbarts:::residualStandardError(y.ss, x.dup, w.ss, NULL),
   summary(lm(y.ss ~ x.dup, weights = w.ss))$sigma
 )
@@ -104,6 +106,53 @@ x.mixed <- dbarts:::dataPredictors(dbartsData(x.mixed, 1:3))
 expect_inherits(x.mixed, "dbartsMixedMatrix")
 expect_identical(infinite(x.mixed), c("b", "s"))
 
+# More rows than are taken at once: 1500 come in three blocks, with rows
+# missing, weighted and of weight 0 in each. A column that repeats another, or
+# the intercept, up to the last block leaves the rank as lm counts it, whether
+# or not that block then sets it apart.
+set.seed(29)
+n.bl <- 1500L
+x.bl <- cbind(rnorm(n.bl), runif(n.bl, 5, 6), rexp(n.bl))
+y.bl <- 3 + drop(x.bl %*% c(1, -2, 0.5)) + rnorm(n.bl)
+w.bl <- replace(runif(n.bl, 0.5, 2), seq(7L, n.bl, 100L), 0)
+o.bl <- rnorm(n.bl)
+late <- seq_len(n.bl) > 1490L
+designs <- list(
+  plain = x.bl,
+  repeated = cbind(x.bl, x.bl[, 1L]),
+  apart = cbind(x.bl, x.bl[, 1L] + late),
+  constant = cbind(x.bl, 1),
+  indicator = cbind(as.numeric(late), x.bl)
+)
+y.bl[c(3L, 700L, 1499L)] <- NA_real_
+for (name in names(designs)) {
+  x.now <- designs[[name]]
+  nearLm(
+    dbarts:::residualStandardError(y.bl, x.now, NULL, NULL),
+    summary(lm(y.bl ~ x.now))$sigma,
+    info = name
+  )
+  nearLm(
+    dbarts:::residualStandardError(y.bl, x.now, w.bl, o.bl),
+    summary(lm(y.bl ~ x.now, weights = w.bl, offset = o.bl))$sigma,
+    info = name
+  )
+}
+# a value that is not finite is refused in lm.fit's words wherever it lies, the
+# predictors' first
+y.inf <- replace(y.bl, 20L, Inf)
+x.late <- replace(x.bl, 1400L, Inf)
+expect_error(
+  dbarts:::residualStandardError(y.inf, x.bl, NULL, NULL),
+  "NA/NaN/Inf in 'y'",
+  fixed = TRUE
+)
+expect_error(
+  dbarts:::residualStandardError(y.inf, x.late, NULL, NULL),
+  "NA/NaN/Inf in 'x'",
+  fixed = TRUE
+)
+
 # a missing response: lm's default na.action drops the row before fitting,
 # and so does this
 y.na <- y.ss
@@ -112,7 +161,7 @@ expect_identical(
   dbarts:::residualStandardError(y.na, x.ss, NULL, NULL),
   summary(lm(y.na ~ x.ss))$sigma
 )
-expect_identical(
+nearLm(
   dbarts:::residualStandardError(y.na, x.ss, w.ss, o.ss),
   summary(lm(y.na ~ x.ss, weights = w.ss, offset = o.ss))$sigma
 )
@@ -154,13 +203,13 @@ lm.numbers <- function(...) summary(lm(y ~ x1 + x2 + w, d.b, ...))$sigma
 
 # the dense route is lm's own routine on lm's own columns: to the last bit
 expect_identical(sigmaOf(f.levels, d.b), lm.levels())
-expect_identical(
+nearLm(
   sigmaOf(f.levels, d.b, weights = w.b),
   lm.levels(weights = w.b)
 )
 expect_identical(sigmaOf(f.levels, d.b, offset = o.b), lm.levels(offset = o.b))
 expect_identical(sigmaOf(f.numbers, d.b), lm.numbers())
-expect_identical(
+nearLm(
   sigmaOf(f.numbers, d.b, weights = w.b),
   lm.numbers(weights = w.b)
 )
@@ -340,7 +389,7 @@ eps.fl <- 2^16 * .Machine$double.eps
 for (scale in c(1e-9, 1e-12)) {
   tiny <- scale * y.fl
   expect_identical(sigma.fl(tiny), summary(lm(tiny ~ x.fl))$sigma)
-  expect_identical(
+  nearLm(
     sigma.fl(tiny, weights = w.fl),
     summary(lm(tiny ~ x.fl, weights = w.fl))$sigma
   )

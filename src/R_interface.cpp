@@ -467,7 +467,7 @@ static R_CallMethodDef R_callMethods[] = {
     dbarts_makeModelMatrixFromDataFrame,
     2
   ),
-  DEF_FUNC("dbarts_linearModelResiduals", dbarts_linearModelResiduals, 4),
+  DEF_FUNC("dbarts_linearModelSumOfSquares", dbarts_linearModelSumOfSquares, 4),
   DEF_FUNC("dbarts_guessNumCores", ::guessNumCores, 0),
   DEF_FUNC("dbarts_physicalMemory", ::physicalMemory, 0),
   // experimental

@@ -355,7 +355,7 @@ expect_identical(dbarts:::dataPredictors(data)[], named)
 usedMiB <- gc(reset = TRUE)[2L, "used"] * 8 / 1048576
 sigma <- dbarts:::estimateStartingSigma(data)
 expect_true(maxUsedMiB() - usedMiB < 0.5 * namedMiB)
-expect_identical(sigma, summary(lm(response ~ named))$sigma)
+expect_equal(sigma, summary(lm(response ~ named))$sigma, tolerance = 1e-12)
 # nor does the look for an infinite predictor before it copy a column, which the
 # mark would miss, since the collector can take one column's copy before the next
 allocations <- tempfile()

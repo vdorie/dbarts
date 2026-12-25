@@ -1004,11 +1004,12 @@ if (requireNamespace("Matrix", quietly = TRUE)) {
   )
 }
 # with residual degrees of freedom left the weighted regression is taken as
-# it was, to the bit
+# it was
 wSpread <- 0.5 + (seq_len(n) %% 7L) / 4
-expect_identical(
+expect_equal(
   sampler(yA, weights = wSpread, sigest = "dense")$data@sigma,
-  summary(lm(y ~ x1 + x2, df(yA), weights = wSpread))$sigma
+  summary(lm(y ~ x1 + x2, df(yA), weights = wSpread))$sigma,
+  tolerance = 1e-12
 )
 # weights 100 on 40 rows and 60 columns put the stand-in on the scale of a row
 # of weight 1, ten times that at weights 1, as the regression's estimate is
