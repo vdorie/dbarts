@@ -325,7 +325,9 @@ augAgreement <- function(family, y, coldStart, link) {
 # stated as correlation and root-mean-square difference between the posterior
 # means. Measured here: cor 0.997 / 0.996, latent rms 0.057 / 0.081, prob rms
 # 0.016 / 0.012 (worst over three other seeds: 0.995, 0.095, 0.017).
+# Both responses are drawn before any fit, whose draws would move the second.
 yProbit <- rbinom(nObs, 1L, pnorm(fTrue + augOffset))
+yLogistic <- rbinom(nObs, 1L, plogis(2 * (fTrue + augOffset)))
 probitArm <- augAgreement("probit", yProbit, 2 * yProbit - 1, pnorm)
 expect_equal(probitArm$scales[1L], probitArm$scales[2L])
 expect_equal(probitArm$sigma, 1)
@@ -335,7 +337,6 @@ expect_true(probitArm$probRms < 0.05)
 expect_true(probitArm$signal > 0.7)
 
 # the logistic cold start is kappa / omega at omega = 1/4
-yLogistic <- rbinom(nObs, 1L, plogis(2 * (fTrue + augOffset)))
 logisticArm <- augAgreement(
   "logistic",
   yLogistic,
