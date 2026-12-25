@@ -42,7 +42,8 @@ ext_rng_nextTwisterWord(ext_rng_mersenneTwisterState* mt) {
 }
 
 /// 32 random bits: the Twister's next word, or the leading bits of a user's
-/// uniform, which ext_rng_simulateContinuousUniform keeps below 1.
+/// uniform, which ext_rng_simulateContinuousUniform keeps below 1. Of a user's
+/// uniform they are as random as it makes them; see ext_rng_userFunction.
 static inline uint_least32_t ext_rng_nextWord(ext_rng* generator) {
   return generator->algorithm == EXT_RNG_ALGORITHM_MERSENNE_TWISTER
     ? ext_rng_nextTwisterWord((ext_rng_mersenneTwisterState*) generator->state)

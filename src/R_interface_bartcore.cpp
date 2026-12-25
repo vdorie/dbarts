@@ -9075,7 +9075,7 @@ std::uint64_t drawAugmentation(AugmentationDistribution distribution,
   unwindProtect([&, rng = CallRng{}]() mutable -> SEXP {
     rng.reset(ownStream
                 ? ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL)
-                : ext_rng_createDefault(true));
+                : ext_rng_createDefault());
     if (rng == nullptr ||
         (ownStream && ext_rng_setSeed(rng.get(), seed) != 0)) {
       if (!ownStream) PutRNGstate();

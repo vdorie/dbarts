@@ -144,186 +144,18 @@ bool ext_rng_usesNativeRNG(const ext_rng* generator) {
 }
 
 
-// Reads seed0 (the first element of .Random.seed), the packed byte that encodes
-// the uniform algorithm and standard-normal type. Syncs from the native RNG if
-// .Random.seed is unbound. Returns false (leaving *seed0 untouched) when no
-// valid integer seed is available. PROTECT/UNPROTECT are balanced internally.
-static bool getSeed0FromRandomSeed(uint_least32_t* seed0)
+ext_rng* ext_rng_createDefault(void)
 {
-  SEXP seedsExpr = rc_getVariableInEnvironment(R_GlobalEnv, R_SeedsSymbol);
-  if (seedsExpr == R_UnboundValue) {
-    GetRNGstate();
-    PutRNGstate();
-    seedsExpr = rc_getVariableInEnvironment(R_GlobalEnv, R_SeedsSymbol);
-  }
-  if (TYPEOF(seedsExpr) == PROMSXP) seedsExpr = Rf_eval(R_SeedsSymbol, R_GlobalEnv);
-
-  if (seedsExpr == R_UnboundValue) return false;
-  PROTECT(seedsExpr);
-  if (!Rf_isInteger(seedsExpr)) {
-    UNPROTECT(1);
-    return false;
-  }
-
-  *seed0 = (uint_least32_t) INTEGER(seedsExpr)[0];
-  UNPROTECT(1);
-  return true;
-}
-
-// The standard-normal type packed into seed0. The bit layout changed in R 3.6.0
-// (sample.kind), so decode against the runtime R version, falling back to the
-// compile-time R_VERSION when the runtime version is unavailable.
-static ext_rng_standardNormal_t stdNormalTypeFromSeed0(uint_least32_t seed0)
-{
-  int major, minor, revision;
-  if (rc_getRuntimeVersion(&major, &minor, &revision) != 0) {
-#if R_VERSION < R_Version(3,6,0)
-    return (ext_rng_standardNormal_t) (seed0 / 100);
-#else
-    return (ext_rng_standardNormal_t) (seed0 % 10000 / 100);
-#endif
-  } else {
-    if (major < 3 || (major == 3 && minor < 6)) {
-      return (ext_rng_standardNormal_t) (seed0 / 100);
-    } else {
-      return (ext_rng_standardNormal_t) (seed0 % 10000 / 100);
-    }
-  }
-}
-
-ext_rng* ext_rng_createDefault(bool useNative)
-{
-  ext_rng* result;
-  
-  if (useNative) {
-    ext_rng_userFunction uniformFunction;
-    uniformFunction.f.stateless = &unif_rand;
-    uniformFunction.state = NULL;
-    result = ext_rng_create(EXT_RNG_ALGORITHM_USER_UNIFORM, &uniformFunction);
-    if (result == NULL) return NULL;
-  
-    ext_rng_userFunction normalFunction;
-    normalFunction.f.stateless = &norm_rand;
-    normalFunction.state = NULL;
-    ext_rng_setStandardNormalAlgorithm(result, EXT_RNG_STANDARD_NORMAL_USER_NORM, &normalFunction);
-    return result;
-  }
-  
-  // if not useNative, we at least seed from native and match its type
-  SEXP seedsExpr = PROTECT(rc_getVariableInEnvironment(R_GlobalEnv, R_SeedsSymbol));
-  if (seedsExpr == R_UnboundValue) {
-    UNPROTECT(1);
-    GetRNGstate();
-    PutRNGstate();
-    seedsExpr = PROTECT(rc_getVariableInEnvironment(R_GlobalEnv, R_SeedsSymbol));
-  }
-  if (TYPEOF(seedsExpr) == PROMSXP) {
-    UNPROTECT(1);
-    seedsExpr = PROTECT(Rf_eval(R_SeedsSymbol, R_GlobalEnv));
-  }
-  
-  bool seedFound = true;
-  if (seedsExpr == R_UnboundValue) {
-    seedFound = false;
-    ext_issueWarning("seeds still unbound after calling GetRNGstate/PutRNGstate");
-  } else if (!Rf_isInteger(seedsExpr)) {
-    seedFound = false;
-    if (seedsExpr == R_MissingArg)
-      ext_issueWarning("'.Random.seed' is a missing argument with no default");
-    else 
-      ext_issueWarning("'.Random.seed' is not an integer vector but of type '%s', so ignored", Rf_type2char(TYPEOF(seedsExpr)));
-  }
-  
-  if (!seedFound) {
-    // use defaults
-    UNPROTECT(1);
-    result = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-    if (result != NULL) ext_rng_setSeedFromClock(result);
-    return result;
-  }  
-  
-  uint_least32_t seed0 = (uint_least32_t) INTEGER(seedsExpr)[0];
-  
-  ext_rng_algorithm_t algorithmType = (ext_rng_algorithm_t) (seed0 % 100);
-
-  ext_rng_standardNormal_t stdNormalType = stdNormalTypeFromSeed0(seed0);
-
-  // Only the uniform and standard normal kinds are meaningful to this
-  // generator, so validate those two fields individually against the kinds it
-  // implements. R packs further method selectors into the higher digits of the
-  // encoded seed (sample.kind, binom.kind, and whatever it adds next); those
-  // are deliberately ignored, as a bound on the encoded value as a whole would
-  // reject seeds that are perfectly usable here.
-  if (seed0 == (uint_least32_t) NA_INTEGER ||
-      algorithmType >= EXT_RNG_ALGORITHM_INVALID ||
-      stdNormalType >= EXT_RNG_STANDARD_NORMAL_INVALID) {
-    ext_issueWarning("'.Random.seed' is not a valid integer, so ignored");
-    result = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-    if (result != NULL) ext_rng_setSeedFromClock(result);
-    UNPROTECT(1);
-    return result;
-  }
-
-  void* state = (void*) (1 + INTEGER(seedsExpr));
-  UNPROTECT(1);
-  
-#ifdef SUPPRESS_DIAGNOSTIC
-#  ifdef __clang__
-#    pragma clang diagnostic push
-#    pragma clang diagnostic ignored "-Wswitch-enum"
-#  else
-#    pragma GCC diagnostic push
-#    pragma GCC diagnostic ignored "-Wswitch-enum"
-#  endif
-#endif
-  switch (algorithmType) {
-    case EXT_RNG_ALGORITHM_USER_UNIFORM:
-    {
-      ext_rng_userFunction* uniformFunction = (ext_rng_userFunction*) malloc(sizeof(ext_rng_userFunction));
-      if (uniformFunction == NULL) return NULL;
-      uniformFunction->f.stateless = &unif_rand;
-      uniformFunction->state = NULL;
-      state = uniformFunction;
-    }
-    break;
-    default:
-    break;
-  }
-  result = ext_rng_create(algorithmType, state);
-  if (algorithmType == EXT_RNG_ALGORITHM_USER_UNIFORM) free(state);
+  ext_rng_userFunction uniformFunction;
+  uniformFunction.f.stateless = &unif_rand;
+  uniformFunction.state = NULL;
+  ext_rng* result = ext_rng_create(EXT_RNG_ALGORITHM_USER_UNIFORM, &uniformFunction);
   if (result == NULL) return NULL;
 
-  void* normalState = NULL;
-  switch (stdNormalType) {
-    case EXT_RNG_STANDARD_NORMAL_USER_NORM:
-    {
-      ext_rng_userFunction* normalFunction = (ext_rng_userFunction*) malloc(sizeof(ext_rng_userFunction));
-      if (normalFunction == NULL) { ext_rng_destroy(result); return NULL; }
-      normalFunction->f.stateless = &norm_rand;
-      normalFunction->state = NULL;
-      normalState = normalFunction;
-    }
-    break;
-    default:
-    break;
-  }
-  
-#ifdef SUPPRESS_DIAGNOSTIC
-#  ifdef __clang__
-#    pragma clang diagnostic pop
-#  else
-#    pragma GCC diagnostic pop
-#  endif
-#endif
-  
-  int errorCode = ext_rng_setStandardNormalAlgorithm(result, stdNormalType, normalState);
-  if (stdNormalType == EXT_RNG_STANDARD_NORMAL_USER_NORM) free(normalState);
-  
-  if (errorCode != 0) {
-    ext_rng_destroy(result);
-    return NULL;
-  }
-  
+  ext_rng_userFunction normalFunction;
+  normalFunction.f.stateless = &norm_rand;
+  normalFunction.state = NULL;
+  ext_rng_setStandardNormalAlgorithm(result, EXT_RNG_STANDARD_NORMAL_USER_NORM, &normalFunction);
   return result;
 }
 #endif // DBARTS_HOST_STANDALONE
@@ -337,25 +169,6 @@ void ext_rng_destroy(ext_rng* generator)
   free(generator);
 }
 
-int ext_rng_createAndSeed(ext_rng** result, ext_rng_algorithm_t algorithm, ext_rng_standardNormal_t standardNormalAlgorithm)
-{
-  if ((*result = ext_rng_create(algorithm, NULL)) == NULL)
-    return ENOMEM;
-  
-  if (ext_rng_setStandardNormalAlgorithm(*result, standardNormalAlgorithm, NULL) != 0) {
-    ext_rng_destroy(*result);
-    *result = NULL;
-    return EINVAL;
-  }
-  
-  int errorCode = ext_rng_setSeedFromClock(*result);
-  if (errorCode != 0) {
-    ext_rng_destroy(*result);
-    *result = NULL;
-  }
-  return errorCode;
-}
-
 bool ext_rng_seedsAreEqual(const ext_rng* rng1, const ext_rng* rng2){
   if (rng1->algorithm != rng2->algorithm) return false;
   
@@ -363,24 +176,6 @@ bool ext_rng_seedsAreEqual(const ext_rng* rng1, const ext_rng* rng2){
   
   return memcmp(rng1->state, rng2->state, stateLength) == 0;
 }
-
-#ifndef DBARTS_HOST_STANDALONE
-ext_rng_algorithm_t ext_rng_getDefaultAlgorithmType(void)
-{
-  uint_least32_t seed0;
-  if (!getSeed0FromRandomSeed(&seed0)) return EXT_RNG_ALGORITHM_MERSENNE_TWISTER;
-
-  return (ext_rng_algorithm_t) (seed0 % 100);
-}
-
-ext_rng_standardNormal_t ext_rng_getDefaultStandardNormalType(void)
-{
-  uint_least32_t seed0;
-  if (!getSeed0FromRandomSeed(&seed0)) return EXT_RNG_STANDARD_NORMAL_ZIGGURAT;
-
-  return stdNormalTypeFromSeed0(seed0);
-}
-#endif // DBARTS_HOST_STANDALONE
 
 const char* ext_rng_getAlgorithmName(ext_rng_algorithm_t algorithm)
 {

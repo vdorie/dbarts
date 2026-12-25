@@ -36,24 +36,12 @@ void ext_rng_destroy(ext_rng* generator);
 void ext_rng_setState(ext_rng* generator, const void* state);
 
 #ifndef DBARTS_HOST_STANDALONE
-// createDefault seeds the result so it is ready to use
-// useNative attempts to use the rng in the embedded environment; generally not
-// thread safe. R only, as are the two default-type readers and
-// ext_rng_usesNativeRNG below: each reads R's own generator state.
-ext_rng* ext_rng_createDefault(bool useNative);
+// a generator that draws from R's own stream, unif_rand and norm_rand, so R's
+// main thread only, between GetRNGstate and PutRNGstate. R only, as is
+// ext_rng_usesNativeRNG below.
+ext_rng* ext_rng_createDefault(void);
 #endif
 
-int ext_rng_createAndSeed(
-  ext_rng** result,
-  ext_rng_algorithm_t algorithm,
-  ext_rng_standardNormal_t standardNormalAlgorithm
-);
-
-#ifndef DBARTS_HOST_STANDALONE
-// returns what will be used in createDefault, unless useNative is specified;
-ext_rng_algorithm_t ext_rng_getDefaultAlgorithmType(void);
-ext_rng_standardNormal_t ext_rng_getDefaultStandardNormalType(void);
-#endif
 const char* ext_rng_getAlgorithmName(ext_rng_algorithm_t algorithm);
 
 bool ext_rng_seedsAreEqual(const ext_rng* rng1, const ext_rng* rng2);
@@ -189,7 +177,14 @@ typedef struct {
   uint_least32_t state[EXT_RNG_MERSENNE_TWISTER_NUM_RANDOM];
 } ext_rng_mersenneTwisterState;
 
-// used for EXT_RNG_ALGORITHM_USER_UNIFORM and EXT_RNG_STANDARD_NORMAL_USER_NORM
+// used for EXT_RNG_ALGORITHM_USER_UNIFORM and EXT_RNG_STANDARD_NORMAL_USER_NORM.
+// A uniform is on [0, 1], and its leading 32 bits must all be random:
+// EXT_RNG_STANDARD_NORMAL_ZIGGURAT takes its layer from the last 8 of them, so
+// a uniform on a coarser grid, as R's 30-bit Knuth generators are, reaches only
+// some of the layers and must be paired with a USER_NORM, as
+// ext_rng_createDefault pairs unif_rand with norm_rand. The truncated normal
+// draws from the uniform whatever the normal is; there a coarser grid costs
+// only resolution.
 typedef struct {
   union {
     double (*stateless)(
