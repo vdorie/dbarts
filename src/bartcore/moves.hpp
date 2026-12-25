@@ -143,6 +143,38 @@ BranchScore logLikelihoodForBranch(const MoveContext& ctx, const L& leaf,
   return {empty, result};
 }
 
+/// Whether a leaf's score reads its count and its sums and nothing else of its
+/// rows. A split into two such leaves is scored where the rows lie, and they
+/// move only where the proposal is kept.
+template <typename L>
+inline constexpr bool scoresFromSums = ScalarLeafModel<L>;
+
+/// Whether a new rule at an interior node is scored where its rows lie: both
+/// children must be leaves that score from their sums. Further down, a split
+/// sends on rows that have to be in lists.
+template <typename L>
+bool ruleScoresInPlace(const Tree& tree, int32_t nodeIndex) {
+  if constexpr (scoresFromSums<L>) {
+    const int32_t leftChild = tree.at(nodeIndex).leftChild;
+    return tree.at(leftChild).isBottom() && tree.at(leftChild + 1).isBottom();
+  } else {
+    return false;
+  }
+}
+
+/// Readies the leaves under a node whose rule has just changed to be scored,
+/// \p inPlace being what ruleScoresInPlace says of it: its rows are moved, or
+/// are summed where they lie and moved by Tree::repartitionSubtree if the rule
+/// is kept.
+template <typename ResidT>
+void applyRule(const MoveContext& ctx, Tree& tree, int32_t nodeIndex,
+               bool inPlace, const ResidT* y) {
+  if (inPlace)
+    tree.refreshChildrenInPlace(ctx.data, nodeIndex, y, ctx.weights);
+  else
+    tree.refreshSubtree(ctx.data, nodeIndex, y, ctx.weights);
+}
+
 /// Resolves a (current, proposal) score pair into the two log-likelihoods the
 /// move's acceptance expression consumes: a branch holding an empty leaf
 /// against one holding none takes -HUGE_VAL and the comparison is decided
@@ -1118,12 +1150,16 @@ double birthOrDeathMove(const MoveContext& ctx, const L& leaf, ext_rng* rng,
     Node oldNode = tree.at(nodeToChange);
     size_t maskPoolMark = tree.maskPoolMark();
     Rule newRule = ctx.treePrior.drawRuleAndVariable(tree, ctx.data, rng, nodeToChange);
-    tree.birth(ctx.data, nodeToChange, newRule, y, ctx.weights);
+    if constexpr (scoresFromSums<L>)
+      tree.birthInPlace(ctx.data, nodeToChange, newRule, y, ctx.weights);
+    else
+      tree.birth(ctx.data, nodeToChange, newRule, y, ctx.weights);
 
     // A rejected pooled draw is the last pool allocation, so the mark reclaims
     // it. The leaf's sums go back as they were, no row of it having changed.
     auto undoBirth = [&]() {
-      tree.undoBirth(nodeToChange);
+      if constexpr (scoresFromSums<L>) tree.unsplitLeaf(nodeToChange);
+      else tree.undoBirth(nodeToChange);
       tree.truncateMaskPool(maskPoolMark);
       tree.at(nodeToChange).sumWeights = oldNode.sumWeights;
       tree.at(nodeToChange).sumWeightedResponse = oldNode.sumWeightedResponse;
@@ -1195,6 +1231,8 @@ double birthOrDeathMove(const MoveContext& ctx, const L& leaf, ext_rng* rng,
     }
 
     if (accept) {
+      if constexpr (scoresFromSums<L>)
+        tree.partitionChildren(ctx.data, nodeToChange);
       *stepTaken = true;
       if (changedNode != nullptr) *changedNode = nodeToChange;
     } else {
@@ -1587,7 +1625,8 @@ double changeMove(const MoveContext& ctx, const L& leaf, ext_rng* rng, Tree& tre
   BranchScore xScore =
     logLikelihoodForBranch(ctx, leaf, tree, nodeToChange, y, sigma);
 
-  tree.snapshotSubtree(nodeToChange, ctx.scratch.snapshot);
+  const bool inPlace = ruleScoresInPlace<L>(tree, nodeToChange);
+  tree.snapshotSubtree(nodeToChange, ctx.scratch.snapshot, !inPlace);
 
   // a throw while T' is in place, an allocation failure in its score, puts
   // T back before it goes on, as a rejection does
@@ -1595,7 +1634,7 @@ double changeMove(const MoveContext& ctx, const L& leaf, ext_rng* rng, Tree& tre
   double belowY = 0.0;
   BranchScore yScore{};
   try {
-    tree.refreshSubtree(ctx.data, nodeToChange, y, ctx.weights);
+    applyRule(ctx, tree, nodeToChange, inPlace, y);
     belowY = ctx.treePrior.treeLogProbability(tree, ctx.data, leftChild) +
              ctx.treePrior.treeLogProbability(tree, ctx.data, leftChild + 1);
     yScore = logLikelihoodForBranch(ctx, leaf, tree, nodeToChange, y, sigma);
@@ -1615,6 +1654,7 @@ double changeMove(const MoveContext& ctx, const L& leaf, ext_rng* rng, Tree& tre
   alpha = alpha > 1.0 ? 1.0 : alpha;
 
   if (ext_rng_simulateBernoulli(rng, alpha) == 1) {
+    if (inPlace) tree.repartitionSubtree(ctx.data, nodeToChange);
     *stepTaken = true;
     if (changedNode != nullptr) *changedNode = nodeToChange;
   } else {
@@ -1962,14 +2002,15 @@ double perturbMove(const MoveContext& ctx, const L& leaf, ext_rng* rng,
   BranchScore xScore =
     logLikelihoodForBranch(ctx, leaf, tree, nodeToPerturb, y, sigma);
 
-  tree.snapshotSubtree(nodeToPerturb, ctx.scratch.snapshot);
+  const bool inPlace = ruleScoresInPlace<L>(tree, nodeToPerturb);
+  tree.snapshotSubtree(nodeToPerturb, ctx.scratch.snapshot, !inPlace);
 
   // as in changeMove, a throw while T' is in place puts T back
   tree.at(nodeToPerturb).rule.setSplitIndex(target);
   double belowY = 0.0;
   BranchScore yScore{};
   try {
-    tree.refreshSubtree(ctx.data, nodeToPerturb, y, ctx.weights);
+    applyRule(ctx, tree, nodeToPerturb, inPlace, y);
     belowY = ctx.treePrior.treeLogProbability(tree, ctx.data, leftChild) +
              ctx.treePrior.treeLogProbability(tree, ctx.data, leftChild + 1);
     yScore = logLikelihoodForBranch(ctx, leaf, tree, nodeToPerturb, y, sigma);
@@ -1986,6 +2027,7 @@ double perturbMove(const MoveContext& ctx, const L& leaf, ext_rng* rng,
   alpha = alpha > 1.0 ? 1.0 : alpha;
 
   if (ext_rng_simulateBernoulli(rng, alpha) == 1) {
+    if (inPlace) tree.repartitionSubtree(ctx.data, nodeToPerturb);
     *stepTaken = true;
     if (changedNode != nullptr) *changedNode = nodeToPerturb;
   } else {

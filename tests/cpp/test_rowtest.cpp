@@ -359,11 +359,18 @@ constexpr bool looksForMissing<AboveCutMissingLeft<Codes>> = true;
 /// own descent, live over a store's codes and flattened over the raw cells
 /// however those are held; the rules here reach every row test; the training
 /// rows of a column that has never held a missing value are not asked for one;
-/// and a split leaves each child's rows ascending, however a re-route finds
-/// them.
+/// a split leaves each child's rows ascending, however a re-route finds them;
+/// and one scored where the rows lie, a birth's or a new rule's over the
+/// children of an old one, has to the bit the counts and sums of one that moves
+/// them, and moves none.
 void testRulesInATree() {
   std::array<bool, std::tuple_size_v<RowTests>> reached{};
-  bool sides = true, flatSides = true, order = true;
+  bool sides = true, flatSides = true, order = true, inPlace = true;
+  std::vector<double> y(numRows), weights(numRows);
+  for (std::size_t i = 0; i < numRows; ++i) {
+    y[i] = runif01() - 0.5;
+    weights[i] = 0.05 + runif01();
+  }
   for (const bool sparse : {false, true}) {
     const Store store(sparse);
     const ColumnStore& data = store.data;
@@ -414,10 +421,33 @@ void testRulesInATree() {
                 "the test rows alone are missing in the first column");
         }
 
-        const std::vector<double> y(numRows);
         std::vector<index_t> inOrder(rows);
         const std::size_t numLeft = partitionPlainly(inOrder, goesRight);
-        tree.birth(data, 0, rule, y.data(), nullptr);
+        const auto childrenAre = [&](const std::array<Node, 2>& moved) {
+          bool same = true;
+          for (int32_t c = 0; c < 2; ++c) {
+            const Node& child(tree.at(tree.at(0).leftChild + c));
+            const Node& other(moved[static_cast<std::size_t>(c)]);
+            same &= child.begin == other.begin && child.end == other.end &&
+                    child.sumWeights == other.sumWeights &&
+                    child.sumWeightedResponse == other.sumWeightedResponse;
+          }
+          return same;
+        };
+        const double* const weightings[] = {weights.data(), nullptr};
+        for (const double* w : weightings) {
+          const std::vector<index_t> before(rows);
+          tree.birthInPlace(data, 0, rule, y.data(), w);
+          const std::array<Node, 2> scored{tree.at(tree.at(0).leftChild),
+                                           tree.at(tree.at(0).leftChild + 1)};
+          inPlace &= rows == before;
+          tree.unsplitLeaf(0);
+          tree.birth(data, 0, rule, y.data(), w);
+          inPlace &= childrenAre(scored) && rows == inOrder;
+          tree.refreshChildrenInPlace(data, 0, y.data(), w);
+          inPlace &= childrenAre(scored) && rows == inOrder;
+          if (w != nullptr) tree.undoBirth(0);
+        }
         std::vector<FlatNode> nodes;
         std::vector<std::uint64_t> masks;
         const std::vector<double> values(tree.nodes.size());
@@ -458,6 +488,7 @@ void testRulesInATree() {
   check(std::find(reached.begin(), reached.end(), false) == reached.end(),
         "the rules of a tree reach every row test");
   check(order, "a split leaves the rows of each child ascending");
+  check(inPlace, "a split scored in place agrees with one that moves the rows");
 }
 
 /// Every range of rows comes over whole, in order and a block at a time,

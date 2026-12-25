@@ -280,6 +280,50 @@ void testAllRowsOnce(std::size_t n, const char* type) {
   check(follows, what);
 }
 
+/// The sums of the two sides of a split, taken where the rows lie, are by the
+/// rule those of each side's rows in a list of their own, for every row and for
+/// a node's, whatever the side the split favors.
+template <typename Stored, std::size_t numSums>
+void testSplitSumsOnce(std::size_t n, const char* type) {
+  std::vector<Stored> z(n);
+  std::vector<double> w(n);
+  fillRows(z, w);
+  std::vector<index_t> all(n), some;
+  std::iota(all.begin(), all.end(), index_t{0});
+  for (const index_t i : all)
+    if (runif01() < 0.4) some.push_back(i);
+  const RowWeights<LeafSum::response> noWeights;
+  const RowWeights<LeafSum::weightAndResponse> weights{w.data()};
+  bool follows = true;
+  for (const double onRight : {0.0, 0.1, 0.5, 1.0}) {
+    std::vector<std::uint8_t> right(n);
+    for (std::uint8_t& r : right) r = runif01() < onRight;
+    const auto goesRight = [&](std::size_t i) { return right[i] != 0; };
+    for (const std::vector<index_t>* rows : {&all, &some}) {
+      std::vector<index_t> sides[2];
+      for (const index_t i : *rows) sides[right[i]].push_back(i);
+      const auto check = [&](const SplitSums& split,
+                             const std::vector<double>* byWeight) {
+        follows &= split.numOnLeft == sides[0].size() &&
+                   same(split.left, sumsByRule(numSums, sides[0], z, byWeight)) &&
+                   same(split.right, sumsByRule(numSums, sides[1], z, byWeight));
+      };
+      const index_t* const reads[] = {rows->data(), nullptr};
+      for (const index_t* list : reads) {
+        if (list == nullptr && rows != &all) continue;
+        check(sumSplit<numSums>(z.data(), list, rows->size(), noWeights,
+                                goesRight), nullptr);
+        check(sumSplit<numSums>(z.data(), list, rows->size(), weights,
+                                goesRight), &w);
+      }
+    }
+  }
+  char what[160];
+  std::snprintf(what, sizeof what, "%s, n = %zu: each side of a split takes %zu "
+                "sums by the rule", type, n, numSums);
+  check(follows, what);
+}
+
 template <typename Stored>
 void testLeafSums(std::size_t n, const char* type) {
   for (int draw = 0; draw < 4; ++draw) {
@@ -287,6 +331,8 @@ void testLeafSums(std::size_t n, const char* type) {
     testLeafSumsOnce<Stored, 8>(n, type);
     testAllRowsOnce<Stored, 4>(n, type);
     testAllRowsOnce<Stored, 8>(n, type);
+    testSplitSumsOnce<Stored, 4>(n, type);
+    testSplitSumsOnce<Stored, 8>(n, type);
   }
 }
 

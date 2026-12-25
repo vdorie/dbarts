@@ -246,6 +246,10 @@ struct Node {
 
   bool isBottom() const { return leftChild == invalidNode; }
   size_t numObservations() const { return end - begin; }
+  void setSums(const RowSums& sums) {
+    sumWeights = sums.weight;
+    sumWeightedResponse = sums.response;
+  }
 };
 
 constexpr size_t minMaskPoolCompactionSize = 256;
@@ -794,13 +798,9 @@ public:
   void computeLeafStats(int32_t nodeIndex, const ResidT* y,
                         const double* weights) {
     Node& node(at(nodeIndex));
-    const bool isRoot = node.parent == invalidNode;
-    const index_t* rows = isRoot ? nullptr : indices + node.begin;
-    const RowSums sums = withRowWeights(weights, [&](auto rowWeights) {
-      return sumRows(y, rows, node.numObservations(), rowWeights);
-    });
-    node.sumWeights = sums.weight;
-    node.sumWeightedResponse = sums.response;
+    node.setSums(withRowWeights(weights, [&](auto rowWeights) {
+      return sumRows(y, leafRows(node), node.numObservations(), rowWeights);
+    }));
   }
 
   template <typename ResidT>
@@ -878,18 +878,11 @@ public:
     const size_t numRows = node.numObservations();
     const bool isRoot = node.parent == invalidNode;
     assert(isRoot || std::is_sorted(rows, rows + numRows));
-    const size_t numOnLeft =
-      withRowTest(data, data.train, node.rule, [&](auto goesRight) {
+    setChildSpans(
+      node, withRowTest(data, data.train, node.rule, [&](auto goesRight) {
         return isRoot ? partitionAllRows(rows, numRows, goesRight, spare)
                       : partitionRows(rows, numRows, goesRight, spare);
-      });
-
-    Node& left(at(node.leftChild));
-    Node& right(at(node.leftChild + 1));
-    left.begin = node.begin;
-    left.end = node.begin + numOnLeft;
-    right.begin = left.end;
-    right.end = node.end;
+      }));
   }
 
   /// Structure-only re-route of a subtree's observations, in whatever order
@@ -898,6 +891,19 @@ public:
   void repartitionSubtree(const ColumnStore& data, int32_t nodeIndex) {
     readyRows(nodeIndex);
     repartitionBelow(data, nodeIndex);
+  }
+
+  /// Gives the children of a node, both leaves, the counts and the sums its
+  /// rule, a new one, sends them, and moves no row: a leaf scored from those
+  /// alone is judged before its rows are its own. repartitionSubtree moves them
+  /// where the rule is kept.
+  template <typename ResidT>
+  void refreshChildrenInPlace(const ColumnStore& data, int32_t nodeIndex,
+                              const ResidT* y, const double* weights) {
+    sumChildren(data, nodeIndex,
+                at(nodeIndex).parent == invalidNode ? nullptr
+                                                    : rowsInOrder(nodeIndex),
+                y, weights);
   }
 
   /// Whether no bottom node is empty (leafIsEmpty): the set of trees the moves
@@ -915,10 +921,9 @@ public:
     refreshBelow(data, nodeIndex, y, weights);
   }
 
-  /// Split a leaf: acquire a child pair, partition, and compute child stats.
-  template <typename ResidT>
-  void birth(const ColumnStore& data, int32_t nodeIndex, const Rule& rule,
-             const ResidT* y, const double* weights) {
+  /// Splits a leaf by \p rule. The two leaves it acquires hold neither rows nor
+  /// sums yet.
+  void splitLeaf(int32_t nodeIndex, const Rule& rule) {
     int32_t pair = acquirePair();
     Node& node(at(nodeIndex));  // acquirePair may reallocate; reference after
     node.rule = rule;
@@ -927,20 +932,42 @@ public:
     at(pair).leftChild = invalidNode;
     at(pair + 1).parent = nodeIndex;
     at(pair + 1).leftChild = invalidNode;
-    partitionChildren(data, nodeIndex);
-    computeLeafStats(pair, y, weights);
-    computeLeafStats(pair + 1, y, weights);
   }
 
-  /// Makes a leaf of a node a birth has just split, its rows in order again.
-  /// The structure goes back before the pair is released, so a release that
-  /// cannot grow the free list leaves the tree whole.
-  void undoBirth(int32_t nodeIndex) {
+  /// Splits a leaf, moves its rows and sums each side's.
+  template <typename ResidT>
+  void birth(const ColumnStore& data, int32_t nodeIndex, const Rule& rule,
+             const ResidT* y, const double* weights) {
+    splitLeaf(nodeIndex, rule);
+    partitionChildren(data, nodeIndex);
+    computeLeafStats(at(nodeIndex).leftChild, y, weights);
+    computeLeafStats(at(nodeIndex).leftChild + 1, y, weights);
+  }
+
+  /// Splits a leaf and sums each side's rows where they lie.
+  /// partitionChildren moves them where the split is kept, and unsplitLeaf
+  /// undoes it where it is not.
+  template <typename ResidT>
+  void birthInPlace(const ColumnStore& data, int32_t nodeIndex,
+                    const Rule& rule, const ResidT* y, const double* weights) {
+    splitLeaf(nodeIndex, rule);
+    sumChildren(data, nodeIndex, leafRows(at(nodeIndex)), y, weights);
+  }
+
+  /// Makes a leaf again of a node splitLeaf has just split. The structure goes
+  /// back before the pair is released, so a release that cannot grow the free
+  /// list leaves the tree whole.
+  void unsplitLeaf(int32_t nodeIndex) {
     int32_t pair = at(nodeIndex).leftChild;
     at(nodeIndex).leftChild = invalidNode;
     at(nodeIndex).rule = Rule();
-    sortRows(nodeIndex);
     releasePair(pair);
+  }
+
+  /// Undoes a birth: a leaf again, its rows in order.
+  void undoBirth(int32_t nodeIndex) {
+    sortRows(nodeIndex);
+    unsplitLeaf(nodeIndex);
   }
 
   /// Merge children into their parent (death proposal). Does not free the
@@ -978,7 +1005,8 @@ public:
   }
 
   /// Snapshot/restore of a subtree for change/swap rollback: node structs
-  /// plus the index-segment content the repartition scrambles.
+  /// plus, where the proposal moves rows, the index-segment content the
+  /// repartition scrambles.
   struct SubtreeSnapshot {
     std::vector<int32_t> nodeIds;
     std::vector<Node> nodeCopies;
@@ -986,14 +1014,16 @@ public:
     size_t begin = 0;
   };
 
-  void snapshotSubtree(int32_t nodeIndex, SubtreeSnapshot& snapshot) const {
+  void snapshotSubtree(int32_t nodeIndex, SubtreeSnapshot& snapshot,
+                       bool rowsMove = true) const {
     snapshot.nodeIds.clear();
     fillSubtree(nodeIndex, snapshot.nodeIds);
     snapshot.nodeCopies.clear();
     for (int32_t i : snapshot.nodeIds) snapshot.nodeCopies.push_back(at(i));
     const Node& node(at(nodeIndex));
     snapshot.begin = node.begin;
-    snapshot.indexSegment.assign(indices + node.begin, indices + node.end);
+    snapshot.indexSegment.assign(
+      indices + node.begin, indices + (rowsMove ? node.end : node.begin));
   }
 
   void restoreSubtree(const SubtreeSnapshot& snapshot) {
@@ -1475,6 +1505,75 @@ private:
     if (at(i).isBottom()) return !leafIsEmpty(i);
     return bottomNodesAreOccupiedBelow(at(i).leftChild) &&
            bottomNodesAreOccupiedBelow(at(i).leftChild + 1);
+  }
+
+  /// A leaf's rows as the sums take them: its list, or null for a root, whose
+  /// rows are all there are.
+  const index_t* leafRows(const Node& leaf) const {
+    return leaf.parent == invalidNode ? nullptr : indices + leaf.begin;
+  }
+
+  /// Sets the spans and the sums of a node's children, both leaves, to what
+  /// partitionChildren and computeLeafStats would, and moves no row. \p rows
+  /// are the node's, ascending, or null for a root's.
+  template <typename ResidT>
+  void sumChildren(const ColumnStore& data, int32_t nodeIndex,
+                   const index_t* rows, const ResidT* y,
+                   const double* weights) {
+    const Node& node(at(nodeIndex));
+    const SplitSums sums = withRowWeights(weights, [&](auto rowWeights) {
+      return withRowTest(data, data.train, node.rule, [&](auto goesRight) {
+        return sumSplit(y, rows, node.numObservations(), rowWeights, goesRight);
+      });
+    });
+    setChildSpans(node, sums.numOnLeft);
+    at(node.leftChild).setSums(sums.left);
+    at(node.leftChild + 1).setSums(sums.right);
+    assert(childHoldsItsRows(data, nodeIndex, false, rows, y, weights));
+    assert(childHoldsItsRows(data, nodeIndex, true, rows, y, weights));
+  }
+
+  /// The first \p numOnLeft of a node's rows are its left child's and the rest
+  /// its right child's.
+  void setChildSpans(const Node& node, size_t numOnLeft) {
+    Node& left(at(node.leftChild));
+    Node& right(at(node.leftChild + 1));
+    left.begin = node.begin;
+    left.end = right.begin = node.begin + numOnLeft;
+    right.end = node.end;
+  }
+
+  /// Whether a child of nodeIndex has the count and, to the bit, the sums of
+  /// the rows the rule sends it, asked row by row without a row test: what
+  /// moving them would have given it. \p rows are as sumChildren takes them.
+  template <typename ResidT>
+  bool childHoldsItsRows(const ColumnStore& data, int32_t nodeIndex,
+                         bool onRight, const index_t* rows, const ResidT* y,
+                         const double* weights) const {
+    const Node& node(at(nodeIndex));
+    const Node& child(at(node.leftChild + (onRight ? 1 : 0)));
+    const size_t variable = static_cast<size_t>(node.rule.variableIndex);
+    return withRowWeights(weights, [&]<LeafSum kind>(RowWeights<kind> w) {
+      NodeSums<kind, sumsPerNode<ResidT>, 1> sums;
+      const AddToNode add{SameNode{}, w, sums};
+      size_t count = 0;
+      for (size_t m = 0; m < node.numObservations(); ++m) {
+        const size_t i = rows == nullptr ? m : rows[m];
+        if (ruleSendsRight(data, node.rule, data.codeAt(variable, i)) !=
+            onRight)
+          continue;
+        add(i, i % sums.count, static_cast<double>(y[i]));
+        ++count;
+      }
+      const RowSums own = rowSumsOf(sums, 0, count);
+      // a response that is not finite sums to a NaN, which is no number's equal
+      const auto same = [](double a, double b) {
+        return a == b || (std::isnan(a) && std::isnan(b));
+      };
+      return child.numObservations() == count &&
+             same(child.sumWeights, own.weight) &&
+             same(child.sumWeightedResponse, own.response);
+    });
   }
 
   /// Puts a node's rows in ascending order where a loop is to read them: not

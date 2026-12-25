@@ -8772,12 +8772,8 @@ private:
     tree.fillBottom(0, tree.bottomScratch);
     for (int32_t b : tree.bottomScratch) {
       Node& node(tree.at(b));
-      const size_t slot = static_cast<size_t>(b);
-      if constexpr (kind == LeafSum::response)
-        node.sumWeights = static_cast<double>(node.numObservations());
-      else
-        node.sumWeights = sums.weight(slot);
-      node.sumWeightedResponse = sums.response(slot);
+      node.setSums(rowSumsOf(sums, static_cast<size_t>(b),
+                             node.numObservations()));
     }
   }
 

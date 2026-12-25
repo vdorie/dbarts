@@ -68,12 +68,13 @@ The per-forest sweep is Chain::run ([`Chain::run`](../../src/bartcore/chain.hpp)
    been dropped from Node and from the constant leaf's draw/marginal entirely,
    the outcome fact 1.2 below argued for). This is E2's dominant "whole-tree suffstat
    recompute" and x86's #1 hotspot (32%).
-3. metropolisJumpForTree (moves.hpp): a birth partitions one leaf's members
-   ([`Tree::partitionChildren`](../../src/bartcore/tree.hpp) -> [`partitionRows`](../../src/bartcore/rowtest.hpp)) and computes 2
-   child suffstats; death merges incrementally (orphanChildren, [`Tree::orphanChildren`](../../src/bartcore/tree.hpp));
-   change/swap snapshot the affected index segment (snapshotSubtree,
-   [`Tree::snapshotSubtree`](../../src/bartcore/tree.hpp)), refresh the subtree (repartition + recompute stats,
-   refreshSubtree [`Tree::refreshSubtree`](../../src/bartcore/tree.hpp)), and restore on rejection (restoreSubtree,
+3. metropolisJumpForTree (moves.hpp): a birth sums one leaf's members into 2
+   child suffstats where they lie ([`Tree::birthInPlace`](../../src/bartcore/tree.hpp)) and, if accepted, partitions
+   them ([`Tree::partitionChildren`](../../src/bartcore/tree.hpp) -> [`partitionRows`](../../src/bartcore/rowtest.hpp)), and
+   a change of a node above two leaves does the same; death merges incrementally (orphanChildren, [`Tree::orphanChildren`](../../src/bartcore/tree.hpp));
+   any other change/swap snapshots the affected index segment (snapshotSubtree,
+   [`Tree::snapshotSubtree`](../../src/bartcore/tree.hpp)), refreshes the subtree (repartition + recompute stats,
+   refreshSubtree [`Tree::refreshSubtree`](../../src/bartcore/tree.hpp)), and restores on rejection (restoreSubtree,
    [`Tree::restoreSubtree`](../../src/bartcore/tree.hpp)). Scoring uses logLikelihoodForBranch -> the leaf's
    logIntegratedLikelihoodForNode over the cached node suffstat.
 4. sampleParametersAndSetFits ([`Chain::sampleParametersAndSetFits`](../../src/bartcore/chain.hpp), constant-leaf branch
