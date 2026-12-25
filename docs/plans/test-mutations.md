@@ -336,8 +336,8 @@ C API: nothing in this build. A later `dbarts_sampler_predictOverlay` taking a s
 
 ## Slices
 
-Each slice is gated and reviewed on the branch; the feature merges once, after the last slice that goes ahead
-(dec-B494).
+Each slice is gated and reviewed on its branch. S1 and S1L, the complete feature, merge together (dec-B494); S2 and
+S3 each merge alone. Each slice is a board item of its own (dec-B1048).
 
 Order: S1, S1L, S2, S3. S1 and S1L together are the complete feature: the language, every door, the relation, by
 materializing, and the offset link dec-B942 rules; S1L has no timing gate and goes ahead whatever S2 and S3 show.

@@ -11224,14 +11224,14 @@ Agents were told to wait 270 seconds at a time, to stay inside their 5-minute pr
 Shown: (a) reword every rule that states a wait: one wait of under 3 minutes per message, and why, recommended; (b) `"subagentPromptCacheTtl": "1h"`, about $455 saved in two weeks, since every cache write costs more; (c) (a) and a hook refusing a second wait in a message. The maintainer, 2026-12-25: "We can try (a), but it sounds like we might want to evaluate it at the next retro".
 The rule: (a), on trial until the next retro reads it. The alternatives were (b) and (c). The cost is more calls, about $100 in two weeks, against about $750. Prediction, read in the next retro's window: expiries after a wait from 107 per 1,000 messages holding a wait to 5 or fewer; if it is missed, (b) comes back to him.
 Found in the build, 2026-12-25, and told to the maintainer: the main session has neither the 180-second limit nor the 5-minute cache, so its own rule keeps its longer wait; the rewording is the agents'.
-Not built: goes live after the two reviews of dec-B1016. Replaces call 5 of dec-A536. See also: [dec-A536], [dec-B1016].
+Built 2026-12-25 in the retro's harness batch, after two independent reviews (the tracked files: pull request 190). Replaces call 5 of dec-A536. See also: [dec-A536], [dec-B1016].
 Record: scratch/retro-2026-12-25/REPLAY.md, walk/cache1h.py; board harness-retros. Marked: ruled by the maintainer, 2026-12-25. [dec-B1043]
 
 **The harness changes at a retro, in discussion with the maintainer, and otherwise only when he has asked for the change**
 The maintainer, 2026-12-18: "We only edit that as an explicit task, generally after a retro.", "we only change our harness in a way that is explicitly authorized.", then "Hold it for retro." It was not written into the rules. Of the 20 harness changes from 2026-12-11 to 2026-12-25, 10 had his explicit words and none of those went wrong; 10 did not, 6 of them read from a passing remark, and 4 of the 10 were reverted, withdrawn or stopped by him (counted, and checked by a second agent). The two reviews of dec-B1016 did not stop one: a loan of two machines, written up as a standing rule, passed both.
 Shown: (a) only with his word: in a retro, on a task he names, or on his yes to a shown text; the rest of what he says goes on the retro's list, quoted; memory notes about how we work and standing instructions in the handoff note count; the two reviews stay, recommended; (b) (a) and a hook refusing writes to harness files; (c) as it stood, the orchestrator's judgment and two reviews. The maintainer, 2026-12-25: "At retro when we're chatting, otherwise when I've asked."
 The rule: his words. Narrower than (a): between retros the orchestrator proposes no harness change; a remark or an idea goes on the retro's list. The orchestrator's reading: the rest of (a) stands, memory notes about how we work and the handoff note's standing instructions counting as the harness, and the two reviews. The alternatives were (b) and (c). The cost is that a useful change waits for a retro. Prediction, read in the next retro's window: changes made without his words from 10 of 20 to 0.
-Not built: goes live after the two reviews of dec-B1016. See also: [dec-B1016], [dec-B836].
+Built 2026-12-25 in the retro's harness batch, after two independent reviews (the tracked files: pull request 190). See also: [dec-B1016], [dec-B836].
 Record: scratch/retro-2026-12-25/H.md, REPLAY.md; board harness-retros. Marked: ruled by the maintainer, 2026-12-25 (the reading is the orchestrator's). [dec-B1044]
 
 **All five steps of the engine's draw-moving landing stay in 1.0-0, with the hours of the full plan known**
@@ -11252,42 +11252,42 @@ Record: scratch/retro-2026-12-25/P.md, R.md, REPLAY.md. Marked: ruled by the mai
 The board's one view shows title, status and pull requests, not order, release, epic or size; 39 percent of the latest items state hours, in their text alone. Our items are drafts, which cannot nest without a repository of issues. The maintainer, 2026-12-02: "Let's stick with GitHub projects for now while I think it through."
 Shown: (a) GitHub, a number field for hours and two views of 1.0-0, by order and grouped by epic with the hours summed, recommended; (b) YouTrack's hosted version, which nests; (c) OpenProject on his own server, which nests and totals children, about an agent-day to move, with a server to keep. The maintainer, 2026-12-25: "(a) is fine, but I don't mind self hosting openproject".
 The rule: (a). The orchestrator's reading: if the views do not tell him what is left, OpenProject is the next candidate, and keeping a server is no reason against it. The alternatives were (b) and (c). The cost is under an hour to set up and an hours figure on each item. Read in the next retro: his questions about what is scheduled, done or left, 5 in the window, to 2 or fewer.
-Not built. Settles the board item "Decide: the work-management tool". See also: [dec-B832].
+Built 2026-12-25: the field Hours, the views "Open 1.0-0 by order" and "Open 1.0-0 by plan". Settles the board item "Decide: the work-management tool". See also: [dec-B832].
 Record: scratch/retro-2026-12-25/R.md; scratch/pm-tools/survey.md. Marked: ruled by the maintainer, 2026-12-25 (the reading is the orchestrator's). [dec-B1047]
 
 **On the board an epic is a plan that ends, each landing is an item of its own, and every item carries one subject from a fixed list**
 Of 126 open items, 51 had no epic; the rest were spread over 20, some of them plans (the release procedure), some topics with no end (mixing, harness). A few items were whole plans: the engine work is one item of about a dozen landings and over half the hours left in 1.0-0.
 Shown: (a) an epic is a plan and ends with it, each landing its own item, closed when it lands; topic epics go and other items need none, recommended; (b) an epic on every item, topics allowed; (c) as it stands. The maintainer, 2026-12-25: "We can do (a), but should we have other ways of organizing work as well? I don't particularly care for the names we use, so long as the board itself makes sense". Answered: one more field, Subject, one value an item from ten (sampling and mixing; priors and defaults; outcome types; trees and leaves; several forests; data and updates between samples; predictions, plots and printing; causal effects; speed and engine code; release and process), required at filing; Epic renamed Plan; no sprints, due dates or priority levels. The maintainer, 2026-12-25: "Sure".
 The rule: (a), with Subject. The alternatives were (b) and (c). The cost is one pass over the open items and one field at each filing; the count of 1.0-0 items rises by about a dozen when the engine plan is split.
-Not built. See also: [dec-B1047], [dec-B832].
+Built 2026-12-25: Epic is Plan; every open item has a Subject; the engine, approximate-draws and at() plans have an item a landing. See also: [dec-B1047], [dec-B832].
 Record: scratch/retro-2026-12-25/R.md, P.md. Marked: ruled by the maintainer, 2026-12-25. [dec-B1048]
 
 **A board item says who gains what, when it is done, its hours and where it came from, and the filing script refuses one that does not**
 Of 20 items drawn at random, 12 opened with what someone gains and 11 said when they were done; of the 10 longest, 5 and 2, and none had a current body (one reader's labels, 2026-12-25). Nothing asked for it.
 Shown: (a) the filing script refuses an item without a first line saying who gains what, "Done when", hours and where it came from; the title in plain words with the old label after it; added work rewrites the item and its hours; the 51 open items of 1.0-0 are rewritten in the pass that adds their hours, recommended; (b) the same for new items alone; (c) as it stands. The maintainer, 2026-12-25: "(a)".
 The rule: (a). The alternatives were (b) and (c). The cost is about 30 lines of script, one pass over 51 items and a few lines at each filing. Read in the next retro: new items that state hours, from 39 percent to all; open 1.0-0 items with two or more dated notes, from 29 percent to 5 or less.
-Not built. See also: [dec-B1047], [dec-B1048].
+Built 2026-12-25: file-items.mjs, the template in /follow-ups step 4, and the open 1.0-0 items rewritten. See also: [dec-B1047], [dec-B1048].
 Record: scratch/retro-2026-12-25/P.md, R.md. Marked: ruled by the maintainer, 2026-12-25. [dec-B1049]
 
 **A new board item keeps the place its filer gives it, and the queue is re-sorted from time to time**
 Items filed from 2026-12-11 to 2026-12-25 held 15 of the first 16 places of 1.0-0, and seven older items free to start were passed over, two of them studies of `k` the maintainer had asked for.
 Shown: (a) a new item goes to the back of its release, ahead only if he asked for it or work under way needs it, and today's list is re-sorted once, recommended; (b) one agent in three takes the oldest item that can run; (c) as it stands. The maintainer, 2026-12-25: "(c) but we can resort periodically to keep the board tidy".
 The rule: (c), with a periodic re-sort. The orchestrator's reading: the re-sort is a step of /follow-ups, once a close-out, looking first at what has waited longest, and one is done now with the board pass of dec-B1049. The alternatives were (a) and (b). The cost is a few minutes a close-out.
-Not built. See also: [dec-B1048], [dec-B1049].
+Built 2026-12-25: /follow-ups step 4a, and the 1.0-0 queue re-sorted. See also: [dec-B1048], [dec-B1049].
 Record: scratch/retro-2026-12-25/P.md, REPLAY.md. Marked: ruled by the maintainer, 2026-12-25 (the reading is the orchestrator's). [dec-B1050]
 
 **Repeated code is looked for as it is added: by each branch's reviewer, and by one independent reader at each close-out**
 The maintainer, 2026-12-22: "I do want agents' work double checked to ensure that we aren't making a mess of the code base", and of a review day on the Fridays without a retro: "to the degree to which we can catch these things as they are added we should do so." A trial that day, one agent reading a session's code across the packages, found 11 rules written twice or siblings missed in about 6 minutes, none moving a draw.
 Shown: (a) each reviewer searches for existing code that does the job and for the change's siblings, and reports what it searched; at each close-out one independent agent reads the session's new code across the packages, its findings filed as fixes, not questions; the Friday review is decided at the next retro by what these miss, recommended; (b) both and the Friday review now; (c) the Friday review alone. The maintainer, 2026-12-25: "(a)".
 The rule: (a). The alternatives were (b) and (c). The cost is a few minutes a review and one short agent a close-out. Read in the next retro: the close-out reader's findings, and how many of them a branch's review had passed.
-Not built: goes live after the two reviews of dec-B1016. See also: [dec-B1044].
+Built 2026-12-25 in the retro's harness batch, after two independent reviews (the tracked files: pull request 190). See also: [dec-B1044].
 Record: scratch/internal-choices-check/report.md; board harness-retros. Marked: ruled by the maintainer, 2026-12-25. [dec-B1051]
 
 **When a review sends the same function back a second time, the next step restates its rule instead of mending it again**
 Of 20 sampled landings with a fix round, first reviews found 96 faults, 38 blocking; cheap checks would have caught about a tenth of the fix dollars earlier, so the reviews stay as they are (one agent's labels, not rechecked, 2026-12-25). The avoidable cost was one rule mended over and over: eight landings of R code on which rows and variables a caller's call means. It ended when the code called the user's function once, as `lm` does (dec-B1031). The maintainer, 2026-12-24: "Are you over-thinking this?"
 Shown: (a) when a second review asks for another fix to the same function, the next step restates what the code should do, starting from what `lm` or a like function does, and rewrites it if a simpler rule covers the cases, recommended; (b) left to judgment. The maintainer, 2026-12-25: "(a)".
 The rule: (a). The alternative was (b). The cost is one sentence in Process by risk, and at times a rewrite sooner. Read in the next retro: functions sent back a third time with no restated rule, to 0; in the sample 5 of 34 fix turns, $12 of $101, would have gone.
-Not built: goes live after the two reviews of dec-B1016. See also: [dec-B1031], [dec-B1016].
+Built 2026-12-25 in the retro's harness batch, after two independent reviews (the tracked files: pull request 190). See also: [dec-B1031], [dec-B1016].
 Record: scratch/retro-2026-12-25/FR.md. Marked: ruled by the maintainer, 2026-12-25. [dec-B1052]
 
 **The retro's small harness changes: eight, as an independent evaluator corrected them**
@@ -11302,21 +11302,21 @@ The changes:
 7. Two ruleset passages that only tell history come out.
 8. Five changes that went live unasked stay: the transcript archive, the correction that bartCause has CI, the merge script passing a check skipped by label, the orchestrator checking for itself a state it promised to report, and his instructions passed on in his words and not widened.
 The alternative was to leave any out. The cost is the upkeep of a price file and 12 seconds a local check.
-Not built, save 8: goes live after the two reviews of dec-B1016. See also: [dec-B1044], [dec-B1016].
+Built 2026-12-25 in the retro's harness batch, after two independent reviews (the tracked files: pull request 190). See also: [dec-B1044], [dec-B1016].
 Record: scratch/retro-2026-12-25/SF.md, SF/edits.md. Marked: ruled by the maintainer, 2026-12-25. [dec-B1053]
 
 **The orchestrator may stop a stuck run of ours on the two x86 machines too, by one command that checks its folder first**
 [dec-B922] let the orchestrator stop a stuck run started from this checkout and nothing outside it, which left out dbarts-x86 and dbarts-bench. On 2026-12-18 a hung test run held dbarts-x86 for over three hours until the maintainer stopped it. On 2026-12-24 the orchestrator tried to stop three of our runs on dbarts-bench, outside that ruling, in an unattended retry loop with a folder check; no sign was found that it stopped anything, and the maintainer was told.
 Shown: (a) yes, with limits, recommended; (b) as it stands, the maintainer stops it. The maintainer, 2026-12-25: "(a)".
 The rule: (a). Only a run one of our agents started, and only after TaskStop has failed; one command checks that the process runs in that agent's own folder and then stops that exact number; it runs once, never in a retry loop, and what it printed is read; the stopped run's result is thrown away; agents still stop nothing. The alternative was (b). The cost is the risk of a mistake on a machine the maintainer also uses. Read in the next retro: turns in which he stops a run of ours on those machines, 1 in this window, to 0. A time limit set at launch stays the first defense.
-Not built: goes live after the two reviews of dec-B1016. Revises: [dec-B922], its limit to this checkout. See also: [dec-B1053].
+Built 2026-12-25 in the retro's harness batch, after two independent reviews (the tracked files: pull request 190). Revises: [dec-B922], its limit to this checkout. See also: [dec-B1053].
 Record: scratch/retro-2026-12-25/SF.md. Marked: ruled by the maintainer, 2026-12-25. [dec-B1054]
 
 **at() lands whole in 1.0-0, its speedups included**
 The design of `at()` (dec-B906 to dec-B909, dec-B941 to dec-B944) is finished and nothing is built. Its plan left the release to the maintainer; the board had it in 1.0-0 on the orchestrator's proposal. It takes about 65 agent hours in four landings; the first two, 27 hours, are the whole feature at about the speed of rows built by hand, the others the speed.
 Shown: (a) after 1.0-0, recommended; (b) the first two landings in 1.0-0; (c) all of it in 1.0-0. He was told that 1.0-0 is now estimated at about 610 agent hours, one agent's figures, not checked item by item, against 315 to 535 when he ruled dec-B1046. The maintainer, 2026-12-25: "(c)".
 The rule: (c). The alternatives were (a) and (b). The cost is about 65 agent hours before the release.
-Not built. See also: [dec-B906], [dec-B1046], [dec-B1048].
+Not built; four board items, the first two landing together. See also: [dec-B906], [dec-B1046], [dec-B1048].
 Record: docs/plans/test-mutations.md on branch tm-plan; board item test-mutations. Marked: ruled by the maintainer, 2026-12-25. [dec-B1055]
 
 ## C. Agent-made decisions with no identified cost
