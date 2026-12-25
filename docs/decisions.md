@@ -6116,6 +6116,12 @@ Not built. `xbart(monotone = )` stops with "unused argument", so a user tunes wi
 2. [Orchestrator] A binary call with no k scores k = 2 under a constraint, as `bart` fits, and a k drawn under `chi(1.5, 2)` without one. The alternative was to ask for k.
 Record: board xbart-monotone; scratch/xbart-monotone/sizing.md, for work due shortly. Marked: calls 1 and 2 kept, not flagged by either lens (dec-B871), 2026-12-25. See also: [dec-A624], [dec-B1010]. [dec-A692]
 
+**The follow-ups of 2026-12-25: where the Mac checks of bartCause and stan4bart run, and the order of the next landings**
+Not built. Asked about the time bartCause's checks take, the maintainer, 2026-12-25: "Save that for follow-ups." Pull request 47's last run took 76 minutes, its jobs other than the Mac's 25.
+1. [Orchestrator, on the project manager's reading] The Mac job of the two packages leaves pull requests and runs nightly, skipped when nothing changed, as dec-B1017 has it for dbarts; that ruling names dbarts alone. The alternative, named to the maintainer first, was the Mac job on main after each landing. The cost: a fault only a Mac shows can sit on main for a day.
+2. [Orchestrator, on the project manager's reading] dec-B1038, dec-B1040 and dec-B1042 land in dbarts before S7a records its draws, and what they and dec-B1039 and dec-B1041 need in bartCause follows as one branch. The alternative was after S7a. The cost is one rebase of S7a.
+Record: board consumer-ci-schedule, docket-1225-dbarts, docket-1225-bartcause; scratch/close-out-2026-12-25/follow-ups/report.md. Marked: agents' calls, not yet read by the maintainer. See also: [dec-B1017], [dec-B1038], [dec-B1040], [dec-B1042]. [dec-A693]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
@@ -11182,7 +11188,7 @@ Record: docs/plans/engine-abstractions.md (S7); board bartz-scoring. Marked: rul
 Shown: (a) as built, a row stops; (b) one row of exactly n values is read as its vector wherever dbarts or bartCause takes an offset per row, with the response at creation and `bartc`'s weights to follow, recommended; (c) in the sampler's methods only. The maintainer, 2026-12-25: "(b) but a row or a column? Aren't column vectors more standard?" He was told that a column is read already, by dec-B1036, and that (b) adds the row.
 The rule: (b), a row as well as a column. A matrix of any other shape stops, and a multinomial fit still needs one column a category. The alternatives were (a) and (c). The cost is about 13 to 20 lines and tests, and a row of n predictors taken for an offset; no fit that runs today moves.
 Not built. Rejects call 1 of dec-A690; adds the single row to dec-B1036. See also: [dec-B1036], [dec-A690].
-Record: scratch/close-out-2026-12-25/check/C18.md, rulings.md. Marked: ruled by the maintainer, 2026-12-25. [dec-B1038]
+Record: board docket-1225-dbarts, docket-1225-bartcause; scratch/close-out-2026-12-25/check/C18.md, rulings.md. Marked: ruled by the maintainer, 2026-12-25. [dec-B1038]
 
 **A user's own `na.action` is not shown a `bartc` offset written with the treatment, only what it reads**
 An outcome offset such as `3 * z * w` is needed at both treatments. As built (call 1 of dec-A689) a function of the user's own is shown its computed column beside `w`, both values are recomputed where `w` changed, and the call stops where the column returned differs. That stops rounding, capping or rescaling every column, and a median fill beside an offset that is centered (run, 2026-12-25). bartCause 1.0-10 had neither argument.
@@ -11190,28 +11196,28 @@ Shown: (a) as built; (b) the function sees the variables the offset reads and no
 The rule: (b), in `bartc` and `bcf`, for a function of the user's own alone. The alternatives were (a) and (c). The cost: a function that names the offset's column stops, and rows where the offset is missing while its variables are not, as `log(w)` of a negative `w`, stop the call where `drop_na` left them out. The check, 72 lines, goes. In a trial every fit that could be made by hand on the returned table was matched, and none that ran moved.
 The orchestrator's reading: a confounder written with the treatment, `I(x2 * z)`, follows the same rule, as in the trial.
 Not built. Rejects call 1 of dec-A689. See also: [dec-B1031], [dec-B1027], [dec-A689].
-Record: scratch/close-out-2026-12-25/check/C9.md, rulings.md. Marked: ruled by the maintainer, 2026-12-25 (the reading is the orchestrator's). [dec-B1039]
+Record: board docket-1225-bartcause; scratch/close-out-2026-12-25/check/C9.md, rulings.md. Marked: ruled by the maintainer, 2026-12-25 (the reading is the orchestrator's). [dec-B1039]
 
 **A user's own `na.action` is given the real values of a sparse predictor, as an ordinary column or matrix**
 dec-B1034 had it given row numbers in place of the values. They pass sorting, dropping and repeating rows; a fill of the column stops, a regression fill of another column reads the numbers as data with no message, and `round()`, `abs()` or `pmax(x, 0)` on every column leaves the sparse one unchanged with no message (run, 2026-12-25). `lm` refuses a sparse column; `complete.cases()`, `drop_na()` and tibbles fail on the sparse object itself and `na.omit()` keeps its missing rows (run).
 Shown first: (a) row numbers as built; (b) row numbers in a class of their own; (c) row numbers that are not whole, recommended, later with both signs. The maintainer: "Take a step back. Without regard to existing implementation or past decisions, is the premise of this question reasonable? What does the user want, what do they care about, and what should we be doing?" Answered: no, the three guard against our own stand-in; the function should have the real values, for single columns and whole matrices, in dbarts and bartCause, and what it returns is fitted, stored sparse again where that helps. The maintainer, 2026-12-25: "Use your revised recommendation."
 The rule: the real values, always, for a function of the user's own; the help states the memory. The alternatives were (a), (b) and (c). The cost is the memory of an ordinary copy: 8 MB a column at 1,000,000 rows, 400 MB for a matrix of 100,000 rows and 500 columns, 80 GB for 1,000,000 by 10,000. R's own functions and the default never make one.
 Not built. Replaces dec-B1034; rejects call 4 of dec-A689. See also: [dec-B1031], [dec-B370], [dec-B1039].
-Record: scratch/close-out-2026-12-25/check/C12.md, rulings.md. Marked: ruled by the maintainer, 2026-12-25. [dec-B1040]
+Record: board docket-1225-dbarts, docket-1225-bartcause; scratch/close-out-2026-12-25/check/C12.md, rulings.md. Marked: ruled by the maintainer, 2026-12-25. [dec-B1040]
 
 **`bartc` reads a one-sided formula given as `confounders` or `parametric` as its right side**
 `confounders = ~ x + z`, written or held in a variable, and `reformulate(c("x", "z"))` stop with "invalid model formula", as in 1.0-10, while `x + z` and a held `quote(x + z)` fit (run, 2026-12-25). `model.matrix`, `nlme`'s `random =` and dbarts's `forest(~ x)` and `variance = ~ x` take one where the response is given elsewhere, as it is in `bartc`.
 Shown: (a) as built; (b) a one-sided formula read as its right side in both arguments, a two-sided one a stop with its own message, recommended; (c) the stop kept, with a message that says to drop the `~`. The maintainer, 2026-12-25: "(b)".
 The rule: (b). The alternatives were (a) and (c). The cost is about 12 lines, tests and a help sentence; no call that fits today moves.
 Not built. Rejects call 4 of dec-A691. See also: [dec-B517], [dec-B699].
-Record: scratch/close-out-2026-12-25/check/C28.md, rulings.md. Marked: ruled by the maintainer, 2026-12-25. [dec-B1041]
+Record: board docket-1225-bartcause; scratch/close-out-2026-12-25/check/C28.md, rulings.md. Marked: ruled by the maintainer, 2026-12-25. [dec-B1041]
 
 **A response or offset whose range overflows stops at the call for every family**
 dec-B793 refuses one "at every door that takes one, with one message", shown for a gaussian response. The build checks gaussian, student, survival and negative binomial fits; probit, logistic, ordinal and multinomial ones take it, and stop at a sweep if they fail. The record's reason, that most such fits run to finite draws, holds for ordinal fits alone: of 20 seeds each, 20 ordinal, 7 probit and 2 logistic fits finish (run, 2026-12-25). Where the offset contradicts the response, probit and ordinal fits can finish with other rows' fitted values clearly off and no message; where it agrees, the fits that finish are right (run, 10 seeds a case).
 Shown: (a) as built, recommended at first; (b) every family stops at the call; (c) (a) and the same check in the C interface. The maintainer: "Why the inconsistency?" Answered: the check follows how each family uses the numbers, which helps no user; the claim that every failure is reported was wrong; (b) recommended instead. The maintainer, 2026-12-25: "I'd say (b)."
 The rule: (b). The alternatives were (a) and (c). The cost: fits on such an offset that agree with the response, which are right, are refused; an offset of 1e200 still passes and stops only at a sweep. About 3 lines fewer.
 Not built. Rejects call 4 of dec-A690. See also: [dec-B793].
-Record: scratch/close-out-2026-12-25/check/C21.md, rulings.md. Marked: ruled by the maintainer, 2026-12-25. [dec-B1042]
+Record: board docket-1225-dbarts; scratch/close-out-2026-12-25/check/C21.md, rulings.md. Marked: ruled by the maintainer, 2026-12-25. [dec-B1042]
 
 ## C. Agent-made decisions with no identified cost
 
