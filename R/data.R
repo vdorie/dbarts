@@ -604,18 +604,28 @@ dataStandardization <- function(data) {
 ## names where none is NA and otherwise by the columns' positions, so no name
 ## key can match another column's entry.
 leafCovariateNames <- function(model, data) {
-  prior <- model@leaf.prior
-  if (is(prior, "dbartsLinearPrior") || is(prior, "dbartsGPPrior")) {
+  columns <- leafCovariateColumns(model)
+  if (!is.null(columns)) {
     names <- colnames(dataPredictors(data))
     if (!is.null(names)) {
       once <- !is.na(names) &
         nzchar(names) &
         !(duplicated(names) | duplicated(names, fromLast = TRUE))
       names[!once] <- NA_character_
-      names[prior@columns]
+      names[columns]
     }
   }
 }
+
+## The positions of the columns a model's linear or gp leaves take, NULL where
+## the leaves take none.
+leafCovariateColumns <- function(model) {
+  prior <- model@leaf.prior
+  if (is(prior, "dbartsLinearPrior") || is(prior, "dbartsGPPrior")) {
+    prior@columns
+  }
+}
+
 ## Whether names can key a record: present, non-empty and distinct.
 usableKeys <- function(names) {
   !is.null(names) &&

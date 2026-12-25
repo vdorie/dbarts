@@ -516,28 +516,28 @@ expect_error(
   pattern = "categorical predictor values must be existing category codes"
 )
 
-# a sparse source is the bridge's, which refuses it in its own words
+# a sparse factor is re-coded in the storage it has
 sampler <- samplerOf()
 sparse <- data.frame(a = a.fl)
 sparse$f <- dbarts::sparseFactor(factor(
   sample(letters[1:6], n.fl, TRUE),
   levels = rev(letters[1:6])
 ))
-expect_error(
-  sampler$setData(dbarts::dbartsData(sparse, frame$y)),
-  pattern = "requires a dense predictor matrix"
+sampler$setData(dbarts::dbartsData(sparse, frame$y))
+expect_identical(
+  as.character(as.data.frame(dbarts:::dataPredictors(sampler$data))$f),
+  as.character(as.factor(sparse$f))
 )
 # and so is a sparse test set beside training rows whose levels are re-coded
 dropped <- frameOf(letters[c(1L, 3:6)], letters[c(1L, 3:6)], 2L)
-test <- data.frame(a = a.fl[1:10])
+test <- data.frame(a = dropped$a[1:10])
 test$f <- dbarts::sparseFactor(factor(
   as.character(dropped$f[1:10]),
   levels = levels(dropped$f)
 ))
-expect_error(
-  sampler$setData(dbarts::dbartsData(dropped[c("a", "f")], dropped$y, test)),
-  pattern = "requires a dense test matrix"
-)
+sampler$setData(dbarts::dbartsData(dropped[c("a", "f")], dropped$y, test))
+drawn <- sampler$run(0L, 3L)
+expect_equal(drawn$test, drawn$train[1:10, ])
 
 # a sampler made from a matrix of codes records no table, and takes codes as
 # before

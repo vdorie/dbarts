@@ -581,7 +581,8 @@ void refuseNonBinaryMask(const double* active, size_t numObservations) {
 }
 
 void validateColumnValues(const bartcore::ColumnStore& store, size_t column,
-                          const double* values, size_t numValues) {
+                          bartcore::DenseColumnValues values,
+                          size_t numValues) {
   if (!store.isFactor(column)) return;
   // the store's own transaction refuses either kind's off-table value; this
   // fires first so the message names the kind rather than the cut grid
@@ -590,7 +591,7 @@ void validateColumnValues(const bartcore::ColumnStore& store, size_t column,
       ? "categorical predictor values must be existing category codes"
       : "ordered factor predictor values must be existing level codes";
   for (size_t i = 0; i < numValues; ++i) {
-    if (!store.categoricalValueIsValid(column, values[i]))
+    if (!store.categoricalValueIsValid(column, values.at(i)))
       refuse(DBARTS_INVALID_ARGUMENT, "%s", message);
   }
 }

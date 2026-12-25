@@ -332,6 +332,12 @@ one semantic.
 
 ### Door 3 - `setData` data-type shapes (whole-data replacement on CSC/mixed)
 
+**Built since**, for the user's side rather than a model's: `factors =
+"indicators"` stores uncommon levels sparse, so `$setData` stopped for data
+that 0.9-x took. The replacement is read as a creation reads its predictors
+([data-store.md](data-store.md), "Whole-data replacement"). What follows is the
+survey as it stood.
+
 **KEEP UNDESIGNED.** No model surfaced, and the corrections strengthen it.
 
 - The classes needing sparse designs (high-dimensional text, genomic,

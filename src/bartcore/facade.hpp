@@ -334,25 +334,36 @@ public:
                                      data().numPredictors));
   }
   virtual void setTestOffset(const double* testOffset) = 0;
-  /// Replace the whole data set, deriving, keeping or taking the supplied
-  /// grid, leaf standardization and transform as \p replacement says.
-  /// Returns false without touching the sampler when a factor cell on either
-  /// side is not a level code of its column's table; both sides are checked
-  /// before anything moves.
-  [[nodiscard]] virtual bool setData(
-    const double* x, const double* y, std::size_t numObservations,
-    const double* weights, const double* offset, const double* x_test,
-    std::size_t numTestObservations, const double* testOffset,
-    const DataReplacement& replacement) = 0;
-  /// A replacement that derives everything again, as a creation would.
+  /// Replace the whole data set, the predictors read as a creation reads them,
+  /// each column in the storage \p x gives it, deriving, keeping or taking the
+  /// supplied grid, leaf standardization and transform as \p replacement says;
+  /// an \p xTest of no rows leaves no test rows. The values of \p x that its
+  /// CSC triple holds stay borrowed as a creation's do, and nothing of
+  /// \p xTest is. Returns false without touching the sampler when a factor
+  /// cell on either side is not a level code of its column's table or a leaf
+  /// covariate is CSC-backed on either; both sides are checked before anything
+  /// moves.
+  [[nodiscard]] virtual bool setData(const PredictorSource& x, const double* y,
+                                     const double* weights,
+                                     const double* offset,
+                                     const PredictorSource& xTest,
+                                     const double* testOffset,
+                                     const DataReplacement& replacement) = 0;
+  /// Dense convenience spelling: plain column-major matrices.
   [[nodiscard]] bool setData(const double* x, const double* y,
                              std::size_t numObservations,
                              const double* weights, const double* offset,
                              const double* x_test,
                              std::size_t numTestObservations,
-                             const double* testOffset = nullptr) {
-    return setData(x, y, numObservations, weights, offset, x_test,
-                   numTestObservations, testOffset, DataReplacement{});
+                             const double* testOffset = nullptr,
+                             const DataReplacement& replacement = {}) {
+    const std::size_t p = data().numPredictors;
+    return setData(densePredictorSource(x, numObservations, p), y, weights,
+                   offset,
+                   x_test == nullptr
+                     ? PredictorSource{}
+                     : densePredictorSource(x_test, numTestObservations, p),
+                   testOffset, replacement);
   }
   /// Derive the leaf covariate standardization again over the covariates in
   /// force at the rows now in the likelihood, at the covariates whose

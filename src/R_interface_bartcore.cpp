@@ -83,10 +83,11 @@ using bartcore_bridge::VarianceRecord;
 namespace {
 
 // The external pointer's protection slot holds exactly the R vectors the
-// engine keeps pointers into (pinBorrowedSlices below): a CSC build's store
-// keeps each column's slice of the dgCMatrix's @i and @x until the column is
-// first mutated, so those two vectors are held there until every CSC column
-// owns its values (releaseOwnedSlices), and a dense build, which keeps no
+// engine keeps pointers into (borrowedSlices below): a store read from sparse
+// data, at creation or by setData, keeps each CSC column's slice of the
+// dgCMatrix's @i and @x until the column is first mutated, so those two vectors
+// are held there until every CSC column owns its values (releaseOwnedSlices) or
+// other data replace them, and a store read from dense data, which keeps no
 // pointer into R memory, holds nothing. Every other value the engine keeps
 // lives in a holder-owned buffer (adoptVector below) or in the store's owned
 // codes. The data object itself is not held: the sampler's data field keeps
@@ -96,12 +97,13 @@ enum {
   PROT_COUNT
 };
 
-// Holds in the pointer's protection slot the @i and @x of the dgCMatrix a
-// train build over \p dataExpr reads its CSC columns from - the data's x
-// itself, or a mixed container's sparse part - as the vectors themselves, so
-// that R neither frees nor modifies them in place while the store points into
-// them. A data object with no sparse part leaves the slot empty.
-void pinBorrowedSlices(SEXP ptrExpr, SEXP dataExpr) {
+// What the pointer's protection slot holds for a store that reads its training
+// rows from \p dataExpr: a list of the @i and @x of the dgCMatrix its CSC
+// columns are read from - the data's x itself, or a mixed container's sparse
+// part - as the vectors themselves, so that R neither frees nor modifies them
+// in place while the store points into them; R_NilValue for a data object with
+// no sparse part. Not protected.
+SEXP borrowedSlices(SEXP dataExpr) {
   SEXP xExpr = PROTECT(Rf_getAttrib(dataExpr, Rf_install("x")));
   SEXP sparseExpr = R_NilValue;
   if (Rf_inherits(xExpr, "dgCMatrix"))
@@ -111,18 +113,18 @@ void pinBorrowedSlices(SEXP ptrExpr, SEXP dataExpr) {
   PROTECT(sparseExpr);
   if (!Rf_inherits(sparseExpr, "dgCMatrix")) {
     UNPROTECT(2);
-    return;
+    return R_NilValue;
   }
   SEXP rowsExpr = PROTECT(Rf_getAttrib(sparseExpr, Rf_install("i")));
   SEXP valuesExpr = PROTECT(Rf_getAttrib(sparseExpr, Rf_install("x")));
   SEXP slicesExpr = PROTECT(Rf_allocVector(VECSXP, 2));
   SET_VECTOR_ELT(slicesExpr, 0, rowsExpr);
   SET_VECTOR_ELT(slicesExpr, 1, valuesExpr);
-  SET_VECTOR_ELT(R_ExternalPtrProtected(ptrExpr), PROT_BORROWED, slicesExpr);
   UNPROTECT(5);
+  return slicesExpr;
 }
 
-// Empties the slot pinBorrowedSlices fills once every CSC-backed column of
+// Empties the slot of borrowedSlices once every CSC-backed column of
 // \p data holds its values in owned buffers. Called when a mutation call
 // returns: a column's first update moves its values there, its transaction's
 // rollback finishing inside the call, and nothing later returns a column to
@@ -154,7 +156,7 @@ template <typename BuildHolder>
 SEXP createExternalHolder(SEXP dataExpr, BuildHolder buildHolder) {
   SEXP protExpr = PROTECT(Rf_allocVector(VECSXP, PROT_COUNT));
   SEXP result = PROTECT(R_MakeExternalPtr(NULL, R_NilValue, protExpr));
-  pinBorrowedSlices(result, dataExpr);
+  SET_VECTOR_ELT(protExpr, PROT_BORROWED, borrowedSlices(dataExpr));
   R_RegisterCFinalizerEx(result, holderFinalizer, static_cast<Rboolean>(FALSE));
 
   BartcoreHolder* holder = buildHolder();
@@ -341,7 +343,6 @@ struct ParsedData {
   // below; the test store copies its raw either way
   PredictorDescription testPredictors;
   size_t numTestObservations = 0;
-  bool testIsMixed = false;
   ParsedTestContainer testContainer;
   const double* weights = NULL;
   const double* offset = NULL;
@@ -1157,8 +1158,7 @@ void validateSourceColumnValues(const bartcore::ColumnStore& store, size_t j,
   if (!store.isFactor(j)) return;
   std::int32_t which = view.sourceOf(k);
   if (which >= 0) {
-    // the mutation parse assembles every dense column as doubles
-    validateColumnValues(store, j, view.denseColumn(k).values, view.numRows);
+    validateColumnValues(store, j, view.denseColumn(k), view.numRows);
     return;
   }
   size_t column = static_cast<size_t>(~which);
@@ -1540,7 +1540,6 @@ void parseData(ParsedData& data, SEXP dataExpr) {
     // jump with it) rather than being pinned by the holder
     describeTestContainer(data.testContainer, slotExpr, data.numPredictors,
                           data.columnTypes.data());
-    data.testIsMixed = true;
     data.testPredictors = data.testContainer.source;
     data.numTestObservations = data.testPredictors.numRows;
   } else {
@@ -3178,29 +3177,15 @@ void applyMoveRecord(CreationSpec& creation, const MoveRecord& record) {
     extension.variance.moves = &creation.movesByForest.back();
 }
 
-// A sampler created over a data handle holds no raw predictor values, so
-// the raw-x mutation surface has nothing to work from; a CSC-built sampler
-// holds only borrowed slices and refuses the same surface by design.
-void refusePredictorMutation(const bartcore::SamplerBase& sampler,
-                             const char* caller) {
-  const bartcore::ColumnStore& data = sampler.data();
-  if (data.acceptsNewRawPredictors()) return;
-  if (data.builtFromCsc)
-    Rf_error("%s: sparse predictors fix the design at creation; make a new "
-             "sampler instead", caller);
-  Rf_error("%s: requires a sampler that owns its predictors; data-handle "
-           "views hold none", caller);
-}
-
-// The predictor-MUTATION surface (setPredictor, updatePredictor, and the
-// per-observation sessions) re-quantizes columns from a new dense column, so
-// unlike whole-data setData it runs on CSC/mixed stores too (they retain
-// their slices; a mutated column repoints at engine-owned nonzeros). Cut
-// installation and state restore re-quantize from those same retained
-// slices, so they share this guard rather than carrying one of their own.
-// Only a data-handle view, which keeps
-// no raw source at all, is refused here; a per-observation caller additionally
-// refuses a CSC-backed target column by name below.
+// The predictor-MUTATION surface (setData, setPredictor, updatePredictor, and
+// the per-observation sessions) runs whatever storage the store was built from:
+// setData reads the new predictors as a creation does, and the rest re-quantize
+// columns (a CSC/mixed store retains its slices; a mutated column repoints at
+// engine-owned nonzeros). Cut installation and state restore re-quantize from
+// those same retained slices, so they share this guard rather than carrying one
+// of their own. Only a data-handle view, which keeps no raw source at all, is
+// refused here; a per-observation caller additionally refuses a CSC-backed
+// target column by name below.
 void refuseMutationOnView(const bartcore::SamplerBase& sampler,
                           const char* caller) {
   if (!sampler.data().hasRequantizeSource())
@@ -4071,7 +4056,7 @@ SEXP bartcore_leafCovariateInfiniteMessage(SEXP dataExpr, SEXP columnExpr,
 }
 
 // The external pointer's protection slot holds the R vectors a CSC build
-// borrows (pinBorrowedSlices); the setters copy what they are handed into
+// borrows (borrowedSlices); the setters copy what they are handed into
 // holder-owned buffers. family is as createHolder's.
 // tooFewUnitsExpr, TRUE or NULL, is the host's count of its units in the
 // likelihood, fewer than two (SamplerOptions::tooFewUnitsIn).
@@ -6164,7 +6149,7 @@ SEXP bartcore_setData(SEXP ptrExpr, SEXP dataExpr, SEXP updateCutPointsExpr,
   BartcoreHolder& holder(holderFromExpression(ptrExpr));
   bartcore::SamplerBase& sampler(*holder.sampler);
   bartcore::SamplerShape shape = sampler.shape();
-  refusePredictorMutation(sampler, "$setData");
+  refuseMutationOnView(sampler, "$setData");
   // a coupling that owns its counts takes new rows with their counts; every
   // other coupling of several forests fixes its data
   const bartcore::SamplerCapabilities has = sampler.capabilities();
@@ -6182,8 +6167,8 @@ SEXP bartcore_setData(SEXP ptrExpr, SEXP dataExpr, SEXP updateCutPointsExpr,
     Rf_error("$setData: 'data' is not of class 'dbartsData'");
 
   return unwindProtect([&, data = ParsedData{},
-                       block = std::vector<double>{},
                        referenceCodes = std::vector<bartcore::xint_t>{},
+                       testReferenceCodes = std::vector<bartcore::xint_t>{},
                        held = bartcore::DerivedRecords{},
                        ownedResponse = std::vector<double>{},
                        ownedWeights = std::vector<double>{},
@@ -6237,24 +6222,6 @@ SEXP bartcore_setData(SEXP ptrExpr, SEXP dataExpr, SEXP updateCutPointsExpr,
     }
     const double* newTrials =
       data.binomialTrials.empty() ? NULL : data.binomialTrials.data();
-    if (data.xIsSparse || data.xIsMixed)
-      Rf_error("$setData: requires a dense predictor matrix; sparse "
-               "predictors fix the design at creation");
-    // the whole-data replacement is a single column-major block on both sides
-    // of the C boundary, so a container that split its dense storage across the
-    // two channels is materialized once here
-    if (data.predictors.denseChannels != NULL) {
-      block.resize(data.numObservations * data.numPredictors);
-      bartcore::materializePredictorSource(
-        translateSource(data.predictors, data.columnTypes.data(),
-                        data.numPredictors, "'x'", referenceCodes),
-        data.columnTypes.data(), 0, data.numObservations, block.data());
-      data.predictors.denseValues = block.data();
-    }
-    if (data.testIsMixed)
-      Rf_error("$setData: requires a dense test matrix; a sparse test "
-               "set fixes the design at creation");
-
     if (data.numPredictors != shape.numPredictors)
       Rf_error("$setData: requires the same predictors");
     // the whole-data conduit carries the weight policy too, and had NO
@@ -6284,28 +6251,26 @@ SEXP bartcore_setData(SEXP ptrExpr, SEXP dataExpr, SEXP updateCutPointsExpr,
       bartcore_bridge::refuseWeightedCountsOverCap(
         "$setData", data.weights, data.y, data.numObservations,
         has.shape->shapeParameter(0), shape.drawsShape);
+    // the kind fixes the grid, so a replacement that changes it is a
+    // different design rather than new values for this one
+    if (data.columnTypes != sampler.data().types)
+      Rf_error("$setData: requires the same predictor types");
+    const bartcore::PredictorSource x =
+      translateSource(data.predictors, data.columnTypes.data(),
+                      data.numPredictors, "$setData: 'x'", referenceCodes);
+    bartcore::PredictorSource xTest;
+    if (data.numTestObservations > 0) {
+      xTest = translateSource(data.testPredictors, data.columnTypes.data(),
+                              data.numPredictors, "$setData: 'x.test'",
+                              testReferenceCodes);
+      refuseSparseLeafCovariate(shape, xTest);
+    }
+    // level counts are fixed at creation on either factor kind; new values
+    // must be existing codes, in the training and test data both
     for (size_t j = 0; j < data.numPredictors; ++j) {
-      // the kind fixes the grid, so a replacement that changes it is a
-      // different design rather than new values for this one
-      if (data.columnTypes[j] != sampler.data().types[j])
-        Rf_error("$setData: requires the same predictor types");
-      if (!sampler.data().isFactor(j)) continue;
-      // level counts are fixed at creation on either factor kind; new values
-      // must be existing codes, in the training and test data both
-      const char* message =
-        sampler.data().splitsBySubset(j)
-          ? "categorical predictor values must be existing category codes"
-          : "ordered factor predictor values must be existing level codes";
-      for (size_t i = 0; i < data.numObservations; ++i)
-        if (!sampler.data().categoricalValueIsValid(
-              j, data.predictors.denseValues[i + j * data.numObservations]))
-          Rf_error("%s", message);
-      for (size_t i = 0; i < data.numTestObservations; ++i)
-        if (!sampler.data().categoricalValueIsValid(
-              j,
-              data.testPredictors.denseValues[i +
-                                              j * data.numTestObservations]))
-          Rf_error("%s", message);
+      validateSourceColumnValues(sampler.data(), j, x, j);
+      if (xTest.numRows > 0)
+        validateSourceColumnValues(sampler.data(), j, xTest, j);
     }
 
     // creation's rule for these values, ahead of anything installed
@@ -6437,19 +6402,19 @@ SEXP bartcore_setData(SEXP ptrExpr, SEXP dataExpr, SEXP updateCutPointsExpr,
       categoryOffset.empty() ? NULL : categoryOffset.data(),
       categoryTestOffset.empty() ? NULL : categoryTestOffset.data()};
     if (ownsCounts) replacement.categoryCounts = &categoryCounts;
+    // made while a failure to make it still leaves the sampler as it was
+    SEXP slicesExpr = PROTECT(borrowedSlices(dataExpr));
     // the loop above bounds every factor cell on both sides against the same
-    // fixed level table the engine re-tests, so this refusal is the backstop
-    // a header-only host meets rather than a live arm here
+    // fixed level table the engine re-tests, and R refuses a sparse leaf
+    // covariate, so this refusal is the backstop a header-only host meets
+    // rather than a live arm here
     // a refusal comes before anything moves; any other failure, an
     // allocation, can leave the chains part-swapped onto the closure's
     // buffers, so the sampler is released, and the R object re-creates it
     // from its stored state as after a reload
     bool installed = false;
     try {
-      installed = sampler.setData(data.predictors.denseValues, y,
-                                  data.numObservations, weights, offset,
-                                  data.testPredictors.denseValues,
-                                  data.numTestObservations, testOffset,
+      installed = sampler.setData(x, y, weights, offset, xTest, testOffset,
                                   replacement);
     } catch (const bartcore::LeafStandardizationError& error) {
       refused = error;
@@ -6474,7 +6439,13 @@ SEXP bartcore_setData(SEXP ptrExpr, SEXP dataExpr, SEXP updateCutPointsExpr,
       Rf_error("$setData failed part-way (%s), so the sampler was released; "
                "its next use re-creates it from its stored state, as after a "
                "reload", failure.c_str());
-    if (!installed) Rf_error("a predictor value is not an existing level code");
+    if (!installed)
+      Rf_error("$setData: a predictor value is not an existing level code, or a "
+               "leaf covariate is a sparse column");
+    // the store points into these from here on, and no longer into the vectors
+    // the slot held
+    SET_VECTOR_ELT(R_ExternalPtrProtected(ptrExpr), PROT_BORROWED, slicesExpr);
+    UNPROTECT(1);
     holder.ownedResponse = std::move(ownedResponse);
     holder.ownedWeights = std::move(ownedWeights);
     holder.ownedOffset = std::move(ownedOffset);
@@ -6487,9 +6458,6 @@ SEXP bartcore_setData(SEXP ptrExpr, SEXP dataExpr, SEXP updateCutPointsExpr,
       holder.ownedCategoryOffset = std::move(categoryOffset);
       holder.ownedCategoryTestOffset = std::move(categoryTestOffset);
     }
-
-    // nothing to hold: this door refuses a CSC-built sampler and sparse data,
-    // and a dense build keeps no pointer into the new data
 
     return R_NilValue;
   });

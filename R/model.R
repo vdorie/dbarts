@@ -452,6 +452,24 @@ resolveTreePrior <- function(matchedCall, numVars, parentEnv, record = NULL) {
   record
 }
 
+## Refuses leaf covariates, `columns` by position, that the predictor source `x`
+## holds sparse: a leaf reads its covariates' values from dense columns.
+## `prefix` names the caller where that is not a creation. Dense predictors
+## leave `columns` unread.
+refuseSparseLeafCovariates <- function(x, columns, prefix = "") {
+  if (
+    predictorSourceIsSparse(x) &&
+      any(vapply(columns, predictorColumnIsSparseBacked, NA, x = x))
+  ) {
+    stop(
+      prefix,
+      "leaf covariates must be dense columns; sparse-backed columns hold ",
+      "no raw values",
+      call. = FALSE
+    )
+  }
+}
+
 ## Turn a linear or gp leaf prior's raw columns specification into 1-based
 ## model matrix column indices: names match columns exactly, numbers pass
 ## through as indices. Categorical columns are rejected - their codes are
@@ -514,15 +532,7 @@ resolveLeafCovariates <- function(prior, data) {
       "through splits instead"
     )
   }
-  if (
-    inherits(dataPredictors(data), "dbartsMixedMatrix") &&
-      any(dataPredictors(data)$map[columnIndices] < 0L)
-  ) {
-    stop(
-      "leaf covariates must be dense columns; sparse-backed columns hold ",
-      "no raw values"
-    )
-  }
+  refuseSparseLeafCovariates(dataPredictors(data), columnIndices)
 
   prior@columns <- columnIndices
   if (is(prior, "dbartsGPPrior") && !is.null(prior@lengthscale)) {

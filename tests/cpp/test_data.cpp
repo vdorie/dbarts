@@ -3,8 +3,12 @@
 // this TU to recompile.
 #include "assert.hpp"
 
+#include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <limits>
+#include <string>
+#include <vector>
 
 #include <bartcore/data.hpp>
 #include <bartcore/tree.hpp>
@@ -70,10 +74,10 @@ static void testColumnStoreView() {
                        testRows.size());
 
   check(view.isView, "a row-subset view records its provenance");
-  check(!view.hasRequantizeSource() && !view.acceptsNewRawPredictors(),
-        "a view retains no re-quantize source and refuses raw mutation");
-  check(parent.hasRequantizeSource() && parent.acceptsNewRawPredictors(),
-        "a dense-built parent keeps both capabilities");
+  check(!view.hasRequantizeSource(),
+        "a view retains no re-quantize source");
+  check(parent.hasRequantizeSource(),
+        "a dense-built parent retains one");
   check(view.numObservations == rows.size() &&
         view.numTestObservations == testRows.size() &&
         view.numPredictors == p, "view dimensions");
@@ -3384,6 +3388,197 @@ static void testCodeThresholdBelow() {
   printf("ok: coded ordinal threshold\n");
 }
 
+namespace {
+
+/// Rows of five columns, with a view holding every column dense and one holding
+/// three of them CSC: 0 numeric, 1 numeric and mostly zero, 2 numeric and half
+/// zero, 3 categorical and mostly its level 2, 4 an ordered factor. A store
+/// built from the second ranks columns 1 and 3 and densifies column 2.
+struct RowsInTwoStorages {
+  static constexpr size_t p = 5, gather[1] = { 4 };
+  static constexpr ColumnKind kinds[p] = {
+    ColumnKind::numeric, ColumnKind::numeric, ColumnKind::numeric,
+    ColumnKind::categorical, ColumnKind::orderedFactor
+  };
+  static constexpr std::int32_t sources[p] = { 0, ~0, ~1, ~2, 1 };
+  static constexpr xint_t references[p] = { 0, 0, 0, 2, 0 };
+  size_t n;
+  std::vector<double> values, block, cscValues;
+  std::vector<int> cscRows;
+  int pointers[4] = { 0, 0, 0, 0 };
+
+  RowsInTwoStorages(size_t n_, size_t step, bool withMissing) :
+      n(n_), values(n_ * p), block(2 * n_) {
+    // another step is another scale too, and so other cut points
+    const double scale = static_cast<double>(step);
+    for (size_t i = 0; i < n; ++i) {
+      const size_t k = i * step;
+      values[i] = 0.125 * scale * static_cast<double>(k % 23);
+      values[n + i] =
+        i % 8 == 0 ? scale * (0.5 + static_cast<double>(k % 5)) : 0.0;
+      values[2 * n + i] =
+        i % 2 == 0 ? scale * (static_cast<double>(k % 9) - 4.0) : 0.0;
+      values[3 * n + i] = i % 9 == 0 ? static_cast<double>((i / 9) % 4) : 2.0;
+      values[4 * n + i] = static_cast<double>(k % 5);
+    }
+    if (withMissing)
+      values[n + 3] = values[2 * n + 5] =
+        std::numeric_limits<double>::quiet_NaN();
+    std::copy_n(values.begin(), n, block.begin());
+    std::copy_n(values.begin() + 4 * n, n, block.begin() + n);
+    for (size_t c = 0; c < 3; ++c) {
+      for (size_t i = 0; i < n; ++i) {
+        const double value = values[(c + 1) * n + i];
+        if (value == static_cast<double>(references[c + 1])) continue;
+        cscRows.push_back(static_cast<int>(i));
+        cscValues.push_back(value);
+      }
+      pointers[c + 1] = static_cast<int>(cscRows.size());
+    }
+  }
+  PredictorSource view(bool stored) const {
+    PredictorSource source;
+    source.numRows = n;
+    source.numColumns = p;
+    source.columnTypes = kinds;
+    source.denseValues = stored ? block.data() : values.data();
+    if (!stored) return source;
+    source.cscColumnPointers = pointers;
+    source.cscRowIndices = cscRows.data();
+    source.cscValues = cscValues.data();
+    source.columnSources = sources;
+    source.referenceCodes = references;
+    return source;
+  }
+  ColumnStore store(bool stored) const {
+    ColumnStore result;
+    built(result.build(view(stored), nullptr, 12u, true, gather, 1));
+    return result;
+  }
+};
+
+/// Whether \p a and \p b hold the same rows on the same grids in the same
+/// storage, the missing-value flags aside.
+bool sameTraining(const ColumnStore& a, const ColumnStore& b) {
+  if (a.numObservations != b.numObservations || a.cutPoints != b.cutPoints ||
+      a.numCuts != b.numCuts || a.cutMass != b.cutMass ||
+      a.categoryCounts != b.categoryCounts ||
+      a.requestedNumCuts != b.requestedNumCuts ||
+      a.useQuantiles != b.useQuantiles || a.hasSparse != b.hasSparse ||
+      a.builtFromCsc != b.builtFromCsc ||
+      a.gatheredRawValues != b.gatheredRawValues ||
+      a.gatheredRawColumns != b.gatheredRawColumns ||
+      a.cscColumnOwned != b.cscColumnOwned ||
+      a.train.codes.size() != b.train.codes.size())
+    return false;
+  for (size_t j = 0; j < a.numPredictors; ++j) {
+    if (a.columnIsSparse(j) != b.columnIsSparse(j) ||
+        a.columnIsCscBacked(j) != b.columnIsCscBacked(j))
+      return false;
+    for (size_t i = 0; i < a.numObservations; ++i)
+      if (a.codeAt(j, i) != b.codeAt(j, i)) return false;
+  }
+  return true;
+}
+
+} // namespace
+
+// A replacement is read as a build reads it: whatever storage a store has, new
+// rows in any storage and number leave the store a build on them makes, which
+// goes on to take what that one takes.
+static void testSetDataStorages() {
+  auto checkAt = [](bool condition, const std::string& what) {
+    check(condition, what.c_str());
+  };
+  const RowsInTwoStorages before(144, 1, true);
+  for (bool from : { false, true })
+    for (bool to : { false, true })
+      for (size_t n : { size_t{144}, size_t{216}, size_t{72} }) {
+        char label[64];
+        std::snprintf(label, sizeof label, "%s rows to %zu %s ones",
+                      from ? "CSC" : "dense", n, to ? "CSC" : "dense");
+        const std::string where(label);
+        const RowsInTwoStorages after(n, 7, false);
+        ColumnStore made = after.store(to), store = before.store(from);
+        checkAt(made.columnIsSparse(1) == to && made.columnIsSparse(3) == to &&
+                  made.columnIsCscBacked(2) == to && !made.columnIsSparse(2),
+                where + ": the storage is the one meant");
+        built(store.buildTest(before.view(from)));
+        checkAt(store.setData(after.view(to), {}, after.gather, 1),
+                where + ": the replacement is taken");
+        checkAt(sameTraining(store, made), where + ": as a build reads them");
+        checkAt(store.numTestObservations == 0 && store.test.codes.empty(),
+                where + ": the test rows on the old grid go");
+        const std::vector<std::uint8_t> carried = { 0, 1, 1, 0, 0 };
+        checkAt(store.hasMissing == carried &&
+                  made.hasMissing == std::vector<std::uint8_t>(5, 0),
+                where + ": a missing-value flag carries over");
+
+        // a quantile grid asked for again, and one set
+        std::vector<double> column(after.values.begin() + n,
+                                   after.values.begin() + 2 * n);
+        for (double& value : column) value = value == 0.0 ? 0.0 : value + 1.0;
+        const double cuts[2] = { 0.25, 3.0 };
+        for (ColumnStore* s : { &store, &made }) {
+          if (to) {
+            s->mutateCscColumnFromDense(1, column.data(), true);
+          } else {
+            const size_t changed = 1;
+            s->setColumns(column.data(), &changed, 1, true);
+          }
+          s->setCutPointsForColumn(2, cuts, 2, after.values.data() + 2 * n);
+        }
+        checkAt(sameTraining(store, made),
+                where + ": and then changes as a build's store does");
+      }
+
+  // the grid kept, one supplied, and another count of cuts asked for
+  const RowsInTwoStorages after(216, 7, false);
+  const std::vector<std::uint32_t> asked(after.p, 5u);
+  for (bool to : { false, true }) {
+    const std::string where = to ? "CSC rows: " : "dense rows: ";
+    ColumnStore kept = before.store(true);
+    const std::vector<std::vector<double>> held(kept.cutPoints);
+    DataReplacement replacement;
+    replacement.grid = DerivedValueChoice::keep;
+    checkAt(kept.setData(after.view(to), replacement, after.gather, 1) &&
+              kept.cutPoints == held,
+            where + "a grid kept is the one held");
+    bool coded = true;
+    for (size_t j = 0; j < 3; ++j)
+      for (size_t i = 0; i < after.n; ++i)
+        coded &= kept.codeAt(j, i) ==
+                 kept.codeFor(j, after.values[j * after.n + i]);
+    checkAt(coded, where + "and the new rows are coded on it");
+
+    replacement = {};
+    replacement.maxNumCuts = asked.data();
+    replacement.useQuantiles = false;
+    ColumnStore derived = before.store(true), made;
+    built(made.build(after.view(to), asked.data(), 0u, false, after.gather, 1));
+    checkAt(derived.setData(after.view(to), replacement, after.gather, 1) &&
+              sameTraining(derived, made),
+            where + "a grid is derived at the count and by the rule asked for");
+  }
+
+  // a code outside a column's table is refused in every place one can stand:
+  // a stored value, and the reference its implicit rows read
+  RowsInTwoStorages wrong(72, 7, false);
+  wrong.cscValues[static_cast<size_t>(wrong.pointers[2])] = 4.0;
+  const xint_t references[5] = { 0, 0, 0, 4, 0 };
+  PredictorSource wrongReference = after.view(true);
+  wrongReference.referenceCodes = references;
+  ColumnStore store = before.store(true);
+  const ColumnStore untouched = before.store(true);
+  check(!store.setData(wrong.view(true)) && !store.setData(wrongReference) &&
+          sameTraining(store, untouched) &&
+          store.hasMissing == untouched.hasMissing,
+        "a CSC view with a code outside the table is refused, the store as it "
+        "was");
+
+  printf("ok: setData in every storage\n");
+}
+
 // Dropping the test data is a ROWLESS test build: the view carries no dense
 // block and no CSC storage for the ingestion copies to read, so each copy must
 // skip rather than run at zero length over a null source (memcpy is undefined
@@ -3579,6 +3774,7 @@ void runDataTests() {
   testTestStoreRetention();
   testViewOverCodedAndMixedParent();
   testSetDataRefusals();
+  testSetDataStorages();
   testEmptyTestStore();
   testCountBits();
 }

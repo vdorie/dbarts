@@ -493,6 +493,8 @@ sampler.dense.mut$setTestPredictor(2 * new.a, column = "a")
 expect_equal(as.numeric(sampler.dense.mut$data@x.test[, "a"]), 2 * new.a)
 sampler.dense.mut$setTestPredictor(NULL)
 expect_null(sampler.dense.mut$data@x.test)
+# and no test row is left to fit, a factor among the columns or not
+expect_null(sampler.dense.mut$run(0L, 1L)$test)
 
 # CONTAINER PER-COLUMN UPDATE: a container's per-column storage decision
 # (dense vs CSC-backed) is preserved across a single-column replacement, and

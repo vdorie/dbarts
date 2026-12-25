@@ -1,7 +1,6 @@
 # sparse predictor matrices: a Matrix::dgCMatrix enters through the x/y
 # interface, columns below a density threshold take rank-bitmap storage in
-# the engine, denser ones densify their codes, and the raw-x mutation
-# surface is fixed at creation
+# the engine, and denser ones densify their codes
 
 source(
   system.file("common", "reload.R", package = "dbarts"),
@@ -114,8 +113,8 @@ fit.test <- bartBT(
 expect_equal(ncol(fit.test$yhat.test), 20L)
 
 # the sampler surface: response-side mutation stays open; a sparse column
-# accepts column-granular and whole-matrix between-sweep mutation;
-# per-observation and whole-data replacement stay fixed at creation
+# accepts column-granular and whole-matrix between-sweep mutation and
+# whole-data replacement; per-observation replacement is refused
 control <- dbartsControl(
   n.samples = 10L,
   n.burn = 0L,
@@ -173,12 +172,13 @@ expect_false(isTRUE(accepted.whole))
 expect_equal(as.matrix(dbarts:::dataPredictors(sampler$data)), x.before)
 
 # out of scope, refused by name: per-observation replacement of a sparse
-# column, and whole-data replacement
+# column
 expect_error(
   sampler$setPredictor(newCol1, column = 1L, forceUpdate = "partial"),
   pattern = "per-observation updates require a dense-backed column"
 )
-expect_error(sampler$setData(dbartsData(x.sparse, y)), pattern = "sparse")
+expect_silent(sampler$setData(dbartsData(x.sparse, y)))
+expect_inherits(dbarts:::dataPredictors(sampler$data), "dgCMatrix")
 expect_error(
   dbarts(x.sparse, y, leaf.prior = linear(c("x1", "x2")), sigest = 1),
   pattern = "sparse"

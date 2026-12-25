@@ -2122,11 +2122,27 @@ addCheck(
 addCheck(
   "prose",
   "sparse predictors setData",
-  "R",
-  function(s, seed) s$setData(s$data),
-  setup = function(seed) buildBase("gaussian", seed, x = asSparse),
-  anchor = "refuses a data-handle view and a CSC-built design",
-  msg = "sparse predictors fix the design at creation"
+  "S",
+  function(s, seed) {
+    replaced <- function(sampler, as) {
+      d <- mkXY(seed + 1L)
+      sampler$setData(dbartsData(as(withZeros(d$x)), d$y))
+      drawsOf(sampler, 5L)
+    }
+    dense <- replaced(buildBase("gaussian", seed, x = withZeros), identity)
+    effect(
+      any(diff(matrix(dense$train, ncol = 5L)) != 0),
+      "fits that differ from row to row"
+    )
+    effect(
+      sameDraws(replaced(s, asSparse), dense),
+      "the draws of the same values held dense"
+    )
+  },
+  setup = function(seed) {
+    buildBase("gaussian", seed, x = function(x) asSparse(withZeros(x)))
+  },
+  anchor = "wherever a dense one is, whatever the sampler held"
 )
 
 keptRows <- c(2:15, 18:33)

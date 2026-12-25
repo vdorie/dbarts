@@ -156,11 +156,13 @@ of a wide sparse design pay a transient dense-codes copy.
 ### Mutation surface and state
 
 The raw-x mutation surface - setPredictor, updatePredictor, the
-per-observation sessions, setData - is refused for CSC-built stores in
-v1 ("sparse predictors fix the design at creation; make a new sampler
-instead"). The existing view guard already fires on x == null; the
-bridge distinguishes the two cases for the message and, unlike views,
-ALLOWS setState and setCutPoints on CSC stores: quantizeColumn is
+per-observation sessions, setData - was refused for CSC-built stores in
+v1, and now runs on them but for a per-observation update of a sparse
+column. setData reads its predictors as a creation does, one ingest
+(`ColumnStore::ingest`) serving both, so a replacement may hold each
+column in any storage, whatever the one it replaces held; the external
+pointer then holds the new `@i` and `@x`. setState and setCutPoints ran on CSC
+stores from the start: quantizeColumn is
 storage-aware, and getPointer() re-creation from the stored dbartsData
 (which holds the dgCMatrix) rebuilds the sampler, so save/load works
 as it does for any other store. In-place nonzero-value mutation and
@@ -240,9 +242,8 @@ Landed per the plan; deltas and specifics:
 - setState snapshots sparseColumns alongside codes for its rollback;
   save/load works through getPointer() re-creation from the stored
   dbartsData holding the dgCMatrix (the n.cuts precedent), with the
-  bridge's view refusal split so setState/setCutPoints stay open on
-  CSC-built samplers (refuseViewSamplerOnly) while the raw-x
-  surface refuses with "sparse predictors fix the design at creation".
+  bridge's view refusal (`refuseMutationOnView`) leaving setState and
+  setCutPoints open on CSC-built samplers.
 - R surface: dbartsData's x slot widened to ANY with validity checking
   matrix-or-dgCMatrix (a slot union cannot name a Suggests class at
   load); the sigma estimate falls back to sd(y - offset). A sparse fit's
@@ -382,9 +383,7 @@ Implemented per the plan above; deltas and specifics:
   the shared parseCscMatrix); categorical columns must be dense-backed
   ("sparse predictor columns must be ordinal");
   validateCategoricalPredictors reads through rawTrainingColumn;
-  createDataHandle builds mixed parents; setData refuses mixed
-  replacement data. refuseViewSampler needed no change (mixed stores
-  are builtFromCsc, so the sparse message applies).
+  createDataHandle builds mixed parents.
 - resolveLeafCovariates allows containers but refuses sparse-backed
   designations ("leaf covariates must be dense columns ..."); the
   setPredictor guard refuses via the existing !is.matrix check.
@@ -441,7 +440,8 @@ columns themselves).
   column with updatePredictor; dense-backed columns of a mixed store, the IRT
   latent case, stay open); mixed-container mutation at the R5 level (the
   container's sparse block is not yet rebuilt R-side - the engine and flat C
-  API accept it); setData whole-data replacement of a CSC store; and CSC-backed
+  API accept it); setData whole-data replacement of a CSC store (since taken:
+  see "Mutation surface and state"); and CSC-backed
   categorical mutation (R never builds one). Save/load after a mutation still
   re-creates from the stored dgCMatrix, so data@x must reflect the mutation
   R-side (the dgCMatrix path maintains it via installPredictorColumns; the

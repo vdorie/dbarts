@@ -664,6 +664,11 @@ struct HarnessData {
 /// install that repairs.
 struct MovedData {
   std::vector<double> cuts0, cuts1, y, x, column, replaced, squeezed;
+  /// The replacement with column 1 zero in seven rows of eight, that column's
+  /// other cells, and where they stand, as a CSC column.
+  std::vector<double> mostlyZero, stored;
+  std::vector<int> storedRows;
+  int storedPointers[2] = {0, 0};
   const double* cutColumns[2];
   std::uint32_t numCuts[2];
   std::size_t columns[2] = {0, 1};
@@ -689,6 +694,18 @@ struct MovedData {
     // and columns squeezed into their middle tenth empty the leaves past it
     for (std::size_t k = 0; k < HarnessData::n * HarnessData::p; ++k)
       squeezed[k] = 0.45 + 0.1 * data.x[k];
+    mostlyZero = replaced;
+    for (std::size_t i = 0; i < HarnessData::n; ++i) {
+      double& value = mostlyZero[HarnessData::n + i];
+      if (i % 8 != 0) {
+        value = 0.0;
+        continue;
+      }
+      value += 0.5;
+      stored.push_back(value);
+      storedRows.push_back(static_cast<int>(i));
+    }
+    storedPointers[1] = static_cast<int>(stored.size());
   }
   /// A sampler of \p make's with its columns squeezed under their grids,
   /// which a state grown on their own values cannot stand in unrepaired.
@@ -720,6 +737,18 @@ struct MovedData {
   void setDataWithTest(S& s) const {
     (void) s.setData(replaced.data(), y.data(), HarnessData::n, nullptr,
                      nullptr, replaced.data(), HarnessData::n);
+  }
+  /// The data replacement and its test rows with column 1 held sparse.
+  template <typename S>
+  void setSparseData(S& s) const {
+    static constexpr std::int32_t sources[HarnessData::p] = {0, ~0};
+    PredictorSource source = densePredictorSource(
+      mostlyZero.data(), HarnessData::n, HarnessData::p);
+    source.cscColumnPointers = storedPointers;
+    source.cscRowIndices = storedRows.data();
+    source.cscValues = stored.data();
+    source.columnSources = sources;
+    (void) s.setData(source, y.data(), nullptr, nullptr, source, nullptr, {});
   }
 };
 
@@ -966,6 +995,10 @@ void runLeafArms(const HarnessData& data, SamplerOptions options,
            RowsIn::ownStore, data.x.data(), nullptr, moved.replaced.data()),
          "allocation failure in a data replacement with test rows, " + leaf +
            " leaf");
+  report(failEachAllocation(
+           make, grown, [&](Sampler<L>& s) { moved.setSparseData(s); },
+           RowsIn::ownStore, data.x.data(), nullptr, moved.mostlyZero.data()),
+         "allocation failure in a sparse data replacement, " + leaf + " leaf");
   report(failEachAllocation(make, grown,
                             [&](Sampler<L>& s) {
                               s.setTestPredictors(moved.replaced.data(),

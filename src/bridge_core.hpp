@@ -571,7 +571,8 @@ const double* adoptVector(std::vector<double>& owned, const double* values,
 /// Errors unless every replacement value for a categorical column is an
 /// existing category code; ordinal columns pass through.
 void validateColumnValues(const bartcore::ColumnStore& store,
-                          std::size_t column, const double* values,
+                          std::size_t column,
+                          bartcore::DenseColumnValues values,
                           std::size_t numValues);
 
 /// True on a multi-forest sampler (BCF, numForests >= 2), the condition

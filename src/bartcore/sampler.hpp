@@ -371,10 +371,7 @@ public:
   /// a factor cell that is not a level code of the training table. A throw
   /// part way leaves the sampler with no test rows.
   bool setTestData(const PredictorSource& source) override {
-    size_t numCovariates = numLeafCovariates();
-    const size_t* covariateColumns = leafCovariateColumns();
-    for (size_t k = 0; k < numCovariates; ++k)
-      if (source.sourceOf(covariateColumns[k]) < 0) return false;
+    if (!servesLeafCovariates(source)) return false;
     const double* testOffset = data_.testOffset;
     try {
       if (!data_.buildTest(source)) return false;
@@ -2474,7 +2471,9 @@ public:
 
   /// Replace the entire data set: predictors, response, and optionally
   /// weights, offset, and test predictors, with a possibly different number
-  /// of observations (all borrowed; the predictor count is fixed). Not
+  /// of observations (all borrowed; the predictor count is fixed). The
+  /// predictors are read as a creation reads them (ColumnStore::ingest), so
+  /// their storage may be any and need not be the one it replaces. Not
   /// transactional: cut points are rebuilt from scratch, existing splits are
   /// remapped onto the value-nearest new cuts, and any subtree left invalid
   /// or empty collapses. A column's missing-value flag carries over, and one
@@ -2489,9 +2488,10 @@ public:
   ///
   /// False REFUSES the replacement and the sampler is UNTOUCHED: a coupling
   /// carries amplitudes; trials or counts are given to a sampler whose
-  /// response holds none, or missing on one whose response holds them; or a
-  /// factor cell on one side or the other is not a level code of its column's
-  /// table.
+  /// response holds none, or missing on one whose response holds them; a leaf
+  /// covariate is CSC-backed on one side or the other
+  /// (servesLeafCovariates); or a factor cell there is not a level code of its
+  /// column's table.
   /// Everything either build can refuse is decided here, before either is
   /// installed - the level table is fixed at creation and a replacement does
   /// not move it, so the answer does not depend on the order they run in.
@@ -2527,13 +2527,13 @@ public:
   /// \throws LeafStandardizationError where a covariate the call derives
   /// holds no scale to take over those rows, or where the new values break
   /// under the constants the call leaves in force.
-  [[nodiscard]] bool setData(const double* x, const double* y,
-                             size_t numObservations, const double* weights,
-                             const double* offset, const double* x_test,
-                             size_t numTestObservations,
+  [[nodiscard]] bool setData(const PredictorSource& x, const double* y,
+                             const double* weights, const double* offset,
+                             const PredictorSource& xTest,
                              const double* testOffset,
                              const DataReplacement& replacement) override {
-    bool hasTest = x_test != nullptr && numTestObservations > 0;
+    const size_t numObservations = x.numRows;
+    const bool hasTest = xTest.numRows > 0;
     // a binomial response's trials come with its successes, and only to one;
     // a coupling's counts come to the coupling that owns them, and only to
     // one; amplitude bases are held at the rows they were installed at
@@ -2541,10 +2541,9 @@ public:
     if (supportsCountsMutation() != (replacement.categoryCounts != nullptr))
       return false;
     if (totalAmplitudes() > 0) return false;
-    if (!data_.replacementLevelCodesAreValid(x, numObservations)) return false;
-    if (hasTest &&
-        !data_.testSourceIsIngestible(x_test, numTestObservations))
-      return false;
+    for (const PredictorSource* source : {&x, &xTest})
+      if (!servesLeafCovariates(*source) || !data_.levelCodesAreValid(*source))
+        return false;
     std::vector<std::uint8_t> leafRowStorage, beforeRowStorage;
     // a binomial row is read at its trials times its weight, a row of no
     // trials out, as at creation; leafRows borrows them for the call
@@ -2574,10 +2573,11 @@ public:
       leafRows.derive = withCounts(leafRows.derive, weights, counts,
                                    numObservations, fallbackCountStorage);
       std::vector<double> held;
-      refuseLeafDerivation(x, numObservations,
-                           Chain<L, ResidT>::replacementStandardization(
-                             chains_[0]->leaf(), replacement, held),
-                           leafRows.derive);
+      refuseLeafDerivation(
+        x,
+        Chain<L, ResidT>::replacementStandardization(chains_[0]->leaf(),
+                                                     replacement, held),
+        leafRows.derive);
     }
     // recover parameters against the old fits and partitions before anything
     // moves; the old cut values drive the split remap. The variance forest's
@@ -2595,12 +2595,6 @@ public:
     std::vector<std::vector<double>> oldCutPoints(data_.cutPoints);
     std::vector<std::uint8_t> raisedMissing(data_.hasMissing);
 
-    if (replacement.maxNumCuts != nullptr) {
-      data_.requestedNumCuts.assign(
-        replacement.maxNumCuts,
-        replacement.maxNumCuts + data_.numPredictors);
-      data_.useQuantiles = replacement.useQuantiles;
-    }
     // a throw in the store's replacement leaves it as it was
     // (ColumnStore::setData); one after it, before a chain takes the new
     // rows, sends that chain's trees back to a single leaf. That holds only
@@ -2614,8 +2608,8 @@ public:
         chains_[c]->resetEveryTree();
     };
     DataReplacement choices = replacement;
-    if (!data_.setData(x, numObservations, replacement.grid,
-                       replacement.suppliedGrid))
+    if (!data_.setData(x, replacement, leafCovariateColumns(),
+                       numLeafCovariates()))
       return false;
     try {
       if (replacement.grid != DerivedValueChoice::derive) {
@@ -2623,10 +2617,8 @@ public:
         (void)splitsToMove(oldCutPoints, choices.placement);
       }
       if (hasTest) {
-        if (!data_.buildTest(x_test, numTestObservations)) return false;
+        if (!data_.buildTest(xTest)) return false;
         data_.testOffset = testOffset;
-      } else {
-        data_.resetTestStorage();
       }
     } catch (...) {
       // a test build part way is dropped, as are test rows quantized on the
@@ -3657,8 +3649,16 @@ private:
     return LeafRows{nullptr, true};
   }
 
+  /// Whether every leaf covariate is dense-backed in \p source: a leaf gathers
+  /// it as contiguous raw values, which CSC storage does not serve.
+  bool servesLeafCovariates(const PredictorSource& source) const {
+    const size_t* columns = leafCovariateColumns();
+    return std::all_of(columns, columns + numLeafCovariates(),
+                       [&](size_t j) { return source.sourceOf(j) >= 0; });
+  }
+
   /// Refuses, before anything moves, leaf covariate constants the new values
-  /// column-major in \p x over \p n rows cannot take, as the leaf's own
+  /// in \p x, which serves them, cannot take, as the leaf's own
   /// reinitialize would refuse them: those \p supplied gives, the constants
   /// in force where the replacement keeps them among them, where their values
   /// do not gather to a finite value on every row under them
@@ -3668,7 +3668,7 @@ private:
   /// (deriveLeafMoments).
   ///
   /// \throws LeafStandardizationError for the first such covariate.
-  void refuseLeafDerivation(const double* x, size_t n,
+  void refuseLeafDerivation(const PredictorSource& x,
                             const SuppliedStandardization& supplied,
                             const LeafRows& rows) const {
     if constexpr (CovariateLeafModel<L>) {
@@ -3676,10 +3676,12 @@ private:
       bool placeholder = false;
       if constexpr (L::hasFunctionParams)
         placeholder = leaf.lengthscalesAreSupplied();
+      std::vector<double> scratch;
       for (size_t j = 0; j < leaf.numCovariates(); ++j) {
         size_t column = leaf.covariateColumns()[j];
-        (void) installedLeafMoments(x + column * n, n, j, column, supplied,
-                                    rows, placeholder);
+        (void) installedLeafMoments(
+          data_.denseSourceColumn(column, x, column, scratch), x.numRows, j,
+          column, supplied, rows, placeholder);
       }
     }
   }

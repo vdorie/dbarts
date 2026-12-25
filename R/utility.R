@@ -1299,8 +1299,7 @@ makeCategoricalModelMatrix <- function(x) {
 
 ## Whether the predictor source carries CSC-backed columns (a dgCMatrix, or
 ## a mixed container with sparse-mapped columns) - the designs whose raw
-## values the engine retains as slices and whose mutation surface is fixed
-## at creation.
+## values the engine retains as slices.
 predictorSourceIsSparse <- function(x) {
   inherits(x, "dgCMatrix") ||
     (inherits(x, "dbartsMixedMatrix") && any(x$map < 0L))
@@ -2640,10 +2639,8 @@ refuseWiderTestColumns <- function(x.test, drop) {
 ## training level tables, so a container built elsewhere - carrying whatever
 ## level order its own data implied - means by each code what the training
 ## design means. remapSparseFactorToTrainingLevels' treatment generalized from
-## a loose sparseFactor to a container: a CSC-backed column's stored codes, its
-## reference code, and its declared level count all lift together, and the
-## stored pattern is left alone (re-coding is a bijection on levels, so a
-## non-reference entry stays non-reference); a dense-backed column is a real
+## a loose sparseFactor to a container: a CSC-backed column re-codes in its own
+## storage (recodeSparseColumn); a dense-backed column is a real
 ## factor in $dense and re-levels directly. Columns are matched to the training
 ## design the way validateXTest's reorder matches them: by name when both sides
 ## carry unique names, by position otherwise. A level the training data never
@@ -2697,41 +2694,11 @@ alignContainerFactorLevels <- function(x.test, predictorNames, factorLevels) {
         class = "factor"
       )
     } else {
-      rank <- -source
-      pointers <- x.test$sparse@p
-      entries <- seq.int(
-        pointers[rank] + 1L,
-        length.out = pointers[rank + 1L] - pointers[rank]
-      )
-      stored <- sparseValues(x.test$sparse)[entries]
-      codes <- match(oldLevels[stored + 1], trainingLevels) - 1L
-      reference <-
-        match(oldLevels[x.test$sparseReference[rank] + 1L], trainingLevels) - 1L
-      # a missing value has no level to look up, and a reference that no row
-      # takes is not a level of the data
-      referenceTaken <- length(entries) < nrow(x.test$sparse)
-      unseenStored <- is.na(codes) & !is.na(stored)
-      unseenReference <- referenceTaken && is.na(reference)
-      if (any(unseenStored) || unseenReference) {
-        stop(unseenLevelsMessage(
-          name,
-          c(
-            oldLevels[stored + 1L][unseenStored],
-            if (unseenReference) {
-              oldLevels[x.test$sparseReference[rank] + 1L]
-            }
-          ),
-          TRUE
-        ))
+      recoded <- recodeSparseColumn(x.test, -source, oldLevels, trainingLevels)
+      if (length(recoded$unknown) > 0L) {
+        stop(unseenLevelsMessage(name, recoded$unknown, TRUE))
       }
-      if (is.na(reference)) {
-        reference <- 0L
-      }
-      # slot surgery, never Matrix's `[<-`: its drop0 is matrix-wide and would
-      # strip the explicit zeros the container's other columns hold
-      sparseValues(x.test$sparse)[entries] <- as.double(codes)
-      x.test$sparseReference[rank] <- as.integer(reference)
-      x.test$sparseCategoryCount[rank] <- length(trainingLevels)
+      x.test <- recoded$x
     }
     containerLevels[[position]] <- trainingLevels
   }

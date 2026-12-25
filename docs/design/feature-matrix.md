@@ -90,11 +90,9 @@ follow from no column:
   every sampler but an aft one: a precision of zero on gaussian, student and hetero, a count of
   zero on logistic, nbinom and multinomial, and one of the two values, 0 and 1, probit and
   ordinal take ([`enforceBinaryWeightPolicy`](../../src/R_interface_bartcore.cpp)).
-- Whole-data `setData` (n free) is narrower than `setPredictor`: it needs a sampler that owns
-  its predictors ([`refusePredictorMutation`](../../src/R_interface_bartcore.cpp) refuses a data-handle view and a CSC-built
-  design), and is refused above one forest ([`refuseMultiForestMutation`](../../src/R_interface_bartcore.cpp)) but on multinomial,
-  whose data carry the n x K count matrix ([`takeDataCounts`](../../R/bartcore.R)), and, since a
-  replacement may change n, for aft too
+- Whole-data `setData` (n free) is narrower than `setPredictor`: it is refused above one forest
+  ([`refuseMultiForestMutation`](../../src/R_interface_bartcore.cpp)) but on multinomial, whose data carry the n x K count
+  matrix ([`takeDataCounts`](../../R/bartcore.R)), and, since a replacement may change n, for aft too
   (["fix the censoring structure at creation"](../../src/R_interface_bartcore.cpp) on that conduit; the status itself moves
   through `$setResponse(y, status = )`).
 - Hurdle's `-` cells are not "ask the two components": `bart()` takes its weights at 0 and 1
@@ -216,8 +214,9 @@ not on all; a refusal below is `M`, a thing not built, but the last rule's, whic
   ([`refuseForestComposition`](../../src/sampler_build.cpp)) and multinomial
   ([`refuseMultinomialStatement`](../../R/spec.R)).
 - **Sparse predictors.** A `dgCMatrix` is taken at creation by every family but hurdle, the survival
-  ones, hetero, several forests and multinomial included, by its test rows where it takes any and by
-  `xbart()`; hurdle (["does not take a sparse design matrix"](../../R/bart.R)) refuses it.
+  ones, hetero, several forests and multinomial included, by its test rows where it takes any, by
+  `$setData` wherever a dense one is, whatever the sampler held, and by `xbart()`; hurdle
+  (["does not take a sparse design matrix"](../../R/bart.R)) refuses it.
 - **`subset`** keeps the rows it names on every family, multinomial included; on a hazard fit it
   names subjects.
 - **Per-column `n.cuts`** are taken by every sampler, one of several forests included: every forest

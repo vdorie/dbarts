@@ -11516,6 +11516,25 @@ static void testSparseTestDataEndToEnd() {
               numTest, p, denseBlock.data(), pointers.data(), rows.data(),
               values.data(), refuse.data())),
             "a CSC-backed leaf covariate refuses the test container");
+      // and a data replacement on either side, which moves nothing
+      const PredictorSource served = mixedPredictorSource(
+        numTest, p, denseBlock.data(), pointers.data(), rows.data(),
+        values.data(), columnSources.data());
+      const PredictorSource refused = mixedPredictorSource(
+        numTest, p, denseBlock.data(), pointers.data(), rows.data(),
+        values.data(), refuse.data());
+      check(!linear->setData(refused, y.data(), nullptr, nullptr, {}, nullptr,
+                             {}) &&
+              !linear->setData(served, y.data(), nullptr, nullptr, refused,
+                               nullptr, {}) &&
+              linear->data().numObservations == nTrain &&
+              linear->data().numTestObservations == numTest,
+            "a CSC-backed leaf covariate refuses a data replacement");
+      check(linear->setData(served, y.data(), nullptr, nullptr, served,
+                            nullptr, {}) &&
+              linear->data().numObservations == numTest &&
+              linear->data().columnIsCscBacked(1),
+            "which is taken where the leaf covariate is dense");
     }
     ext_rng_destroy(rngC);
   }

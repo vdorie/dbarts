@@ -1071,7 +1071,9 @@
             \code{Matrix} class, dense or sparse, and a \code{sparseVector}
             are converted, and integer and logical
             matrices are taken as numbers, in fitting and in
-            \code{predict}; 0.9-34 refused an integer matrix.
+            \code{predict}; 0.9-34 refused an integer matrix. A sampler's
+            \code{$setData} takes sparse predictors as well, whether the
+            sampler held dense or sparse ones.
       \item Starting points. \code{bart}'s \code{warm.start} starts the
             chains from a previous fit's trees, taking all of the earlier
             fit that the new one can hold, and with \code{verbose = TRUE}

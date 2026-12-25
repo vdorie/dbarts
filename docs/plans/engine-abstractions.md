@@ -145,7 +145,8 @@ S3 adds a forced-unroll macro, `BARTCORE_UNROLL`, beside `BARTCORE_ALWAYS_INLINE
   with the latent draws, in M (dec-A679). S7a keeps the choice between the two where the sweep makes it.
 - **setdata-sparse-predictors** (Order 43.7, dec-B1037, before 1.0-0): `$setData` takes sparse predictors. Its engine
   half, in the store, lands while S7a and S7b are built and before S7c, so that S7c's bitwise gate covers it; if S7c has
-  started, after S7c.
+  started, after S7c. Built: a creation and a replacement read their predictors through one
+  [`ingest`](../../src/bartcore/data.hpp), and [`setData`](../../src/bartcore/sampler.hpp) takes two predictor views.
 - **cheaper-normal-draws** (Order 32.45): published exact normal draws are tried before S7a records, since they change
   every draw. If they pay they are a commit of their own in S7a; if not, that is said here.
 - **one-thread-mechanism** (dec-B765) is a slice here, after S4 and before 1.0-0:
@@ -1040,8 +1041,8 @@ createSamplerOverStore: if (monotone) ... else double only      [&]<class L, cla
   - `$getTrees()` of saved trees counts the training rows where the predictors are sparse.
   - Tests pin the engine's refusals of single precision under a probit response and with Student-t errors, and of a
     kind of response that several forests do not take, and that a sampler made under a mask of all ones holds none.
-  - What still refuses: test rows with several forests (S5), `$setData` over sparse predictors, a hurdle fit, a list or
-    an environment holding a sparse column under a formula, and a monotone constraint over a store.
+  - What still refuses: test rows with several forests (S5), a hurdle fit, a list or an environment holding a sparse
+    column under a formula, and a monotone constraint over a store; `$setData` did until setdata-sparse-predictors.
 - **Tier:** engine. **Draws:** none. **RNG class:** neutral.
 - **Gates:** the neutral battery; tests/cpp's factory call sites (about 60, in test_model, test_state, test_monotone,
   test_moves, test_capi); sparse predictors with several forests and with multinomial through state, setters and

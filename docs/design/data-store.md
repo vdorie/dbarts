@@ -111,9 +111,8 @@ What stays store-level, not block-level, and why:
   `testOffset` are store-level: the test store owns every raw it keeps
   (below), and the offset is a fit concern, not a code concern.
 - `isView` (provenance), `builtFromCsc`, `hasSparse` are store-level flags
-  with external readers; the bridge's refusal helpers read the capability
-  predicates `hasRequantizeSource` and `acceptsNewRawPredictors` derived
-  from them, not the flags directly.
+  with external readers; the bridge's refusal helper reads the capability
+  predicate `hasRequantizeSource` derived from them, not the flags directly.
 
 ## ColumnSource and its five kinds
 
@@ -296,13 +295,22 @@ The view is self-contained: nothing references the parent after
 `buildFromParent` returns.
 
 `isView` is pure provenance - this store was built from a parent; it
-gates nothing a leaf reads. Refusal reads two capability predicates on
-the store, one per granularity: `acceptsNewRawPredictors` (whole-data
-replacement; false for views, which hold no raw, and for CSC-built
-stores, which fix the design at creation - the bridge's
-`refusePredictorMutation`) and `hasRequantizeSource` (column mutation,
-cut installation and state restore; false only for views, which retain
-no re-quantize source at all - the bridge's `refuseMutationOnView`).
+gates nothing a leaf reads. Refusal reads one capability predicate on
+the store, `hasRequantizeSource` (whole-data replacement, column
+mutation, cut installation and state restore; false only for views, which
+retain no re-quantize source at all - the bridge's `refuseMutationOnView`).
+
+## Whole-data replacement
+
+`setData` reads new training rows as a build does: both run
+[`ingest`](../../src/bartcore/data.hpp), which decides each column's storage, quantizes it and
+gathers what the leaves read, and differ only in where a column's grid
+comes from. So the replacement may be dense, sparse or mixed, whatever the
+store held, and may have another number of rows. It is ingested into a
+store of its own that carries the level tables, the missing-value flags and
+the kept grids over, and moves in once whole: a refusal or a failed
+allocation leaves the store as it was, at the price of holding both sets of
+codes for the length of the call.
 
 ## Predictor mutation transaction
 
@@ -350,15 +358,14 @@ and CSC storage it moves; the transaction owns the two raw snapshots. This
 is the whole rollback record - there is no store-resident undo log.
 
 Refusal contract: `refuseMutationOnView` guards these paths -
-`setPredictor`, `updatePredictor`, the per-observation entries, cut
-installation, state restore, forest installation - and refuses only a
+`setData`, `setPredictor`, `updatePredictor`, the per-observation entries,
+cut installation, state restore, forest installation - and refuses only a
 data-handle view, which retains no re-quantize source. CSC and mixed
 stores keep all of them, re-quantizing from their retained slices; a
 per-observation entry additionally refuses a CSC-BACKED target column
-by name (a dense column of a mixed store stays open).
-`refusePredictorMutation` guards whole-data `setData` alone, which
-refuses views and CSC/mixed both ("sparse predictors fix the design at
-creation"). Multi-forest samplers carry no predictor guard at any entry.
+by name (a dense column of a mixed store stays open). `setData` and
+`setTestData` refuse a leaf covariate given sparse, as a creation does.
+Multi-forest samplers carry no predictor guard at any entry.
 
 ## Ownership and borrow rules
 
@@ -401,8 +408,9 @@ gather instead.
 
 R-protection lifetime anchoring (`R_interface_bartcore.cpp`): the external
 pointer's protection slot (`PROT_BORROWED`) holds exactly the R vectors the
-store points into, a CSC build's `@i` and `@x` (of the data's dgCMatrix, or of
-a mixed container's sparse part; `pinBorrowedSlices`), and nothing for dense
+store points into, the `@i` and `@x` of the sparse data it was built from or
+last given by `setData` (of the data's dgCMatrix, or of
+a mixed container's sparse part; `borrowedSlices`), and nothing for dense
 data, whose values the store copies into its codes. The data object itself is
 not held, so `sampler$data` is no anchor for the store: a CSC column's update
 replaces `data@x` on the R side, and the creation vectors then live on the

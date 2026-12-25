@@ -84,7 +84,7 @@ each figure the median of 7 timed loops:
 - **A saved sampler writes its data once.** It saves at 2.455 MB (its data 2.338 MB), against 2.561 to 2.577 MB
   on 0.9-34 (ours and the critique's runs); the matrix-interface sampler 2.458 MB. The design note's "4.55 MB, the data written twice" and its call
   30 are stale: the item saved-sampler-data-twice was fixed on 2026-11-09 (dec-A318, dec-A319:
-  [`pinBorrowedSlices`](../../src/R_interface_bartcore.cpp) holds only the sparse vectors a CSC build points into,
+  [`borrowedSlices`](../../src/R_interface_bartcore.cpp) holds only the sparse vectors a CSC build points into,
   [`releaseOwnedSlices`](../../src/R_interface_bartcore.cpp) lets them go) and its TODO entry was removed at
   171eb74b3. Nothing of it is left for this plan.
 - **0.9-34** held the user's matrix in `s$data@x` as given (`colnames()` `NULL` for an unnamed one), and its

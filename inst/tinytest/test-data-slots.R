@@ -429,14 +429,7 @@ expectRecords <- function(after, before, info) {
   }
 }
 # $setData() is refused on these: what they fix at creation it cannot replace
-refusesData <- c(
-  "sparse",
-  "frame",
-  "sparse indicators",
-  "aft",
-  "aft matrix",
-  "forests"
-)
+refusesData <- c("aft", "aft matrix", "forests")
 samplers[["frame, dense"]] <- make(
   update(full, . ~ . - sp),
   d,
@@ -475,7 +468,7 @@ for (shape in names(samplers)) {
   if (shape %in% refusesData) {
     expect_error(
       s$setData(s$data),
-      "fix the (design|censoring)|carries forest amplitudes",
+      "fix the censoring|carries forest amplitudes",
       info = shape
     )
     next

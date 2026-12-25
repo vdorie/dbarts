@@ -818,6 +818,38 @@ replaceSparseColumns <- function(sparse, ranks, implicits, values) {
   sparse
 }
 
+## Sparse column `rank` (1-based) of a container re-coded by label from the
+## level table `given` onto `table`, with the labels its rows hold that `table`
+## lacks. The stored codes, the reference code and the level count lift
+## together and the stored pattern is left alone, re-coding being one to one on
+## levels. A stored number that is no code of `given` becomes -1, which the
+## bridge refuses, and a reference that no row takes, which is no level of the
+## data, may become any code.
+recodeSparseColumn <- function(x, rank, given, table) {
+  pointers <- x$sparse@p
+  entries <- seq.int(
+    pointers[rank] + 1L,
+    length.out = pointers[rank + 1L] - pointers[rank]
+  )
+  stored <- sparseValues(x$sparse)[entries]
+  recoded <- match(given, table) - 1L
+  place <- match(stored + 1, seq_along(given))
+  reference <- x$sparseReference[rank] + 1L
+  taken <- unique(place[!is.na(place)])
+  if (length(entries) < nrow(x$sparse)) {
+    taken <- c(taken, reference)
+  }
+  codes <- recoded[place]
+  codes[is.na(place) & !is.na(stored)] <- -1L
+  # slot surgery, never Matrix's `[<-`: its drop0 is matrix-wide and would
+  # strip the explicit zeros the container's other columns hold
+  sparseValues(x$sparse)[entries] <- as.double(codes)
+  reference <- recoded[reference]
+  x$sparseReference[rank] <- if (is.na(reference)) 0L else reference
+  x$sparseCategoryCount[rank] <- length(table)
+  list(x = x, unknown = given[taken[is.na(recoded[taken])]])
+}
+
 ## Install a block of predictor columns into a sampler's stored source BY
 ## REFERENCE - keeps the predictors current under mutation without adding an
 ## R-side copy on top of R's own copy-on-write. rows = NULL replaces columns

@@ -1281,18 +1281,15 @@ codeCategoricalColumnUpdate <- function(x.train, x, column, test = FALSE) {
 # sampler has a level table for
 # re-coded by label onto it, training and test rows (the test rows coded, as
 # dbartsData codes them, by the training table),
-# a factor column with no table refused (dec-B360). Data with the sampler's
-# names and tables come back untouched; a sparse source is the bridge's.
+# a factor column with no table refused (dec-B360). A column is moved and
+# re-coded in the storage it has. Data with the sampler's names and tables come
+# back untouched.
 alignDataFactorLevels <- function(newData, x.train) {
   x <- dataPredictors(newData)
   x.test <- newData@x.test
   names <- colnames(x.train)
   newNames <- colnames(x)
-  # the names are the sampler's whatever the source, a sparse one included
   order <- matchSamplerNames(names, newNames, "$setData", "the data's columns")
-  if (predictorSourceIsSparse(x) || predictorSourceIsSparse(x.test)) {
-    return(newData)
-  }
   if (!is.null(order)) {
     x <- permutePredictorColumns(x, order, x.train)
     x.test <- permutePredictorColumns(x.test, order, x.train)
@@ -1351,7 +1348,6 @@ alignDataFactorLevels <- function(newData, x.train) {
     refuseNewDataLabels(label(j), c(train$unknown, test$unknown))
     x <- train$x
     x.test <- test$x
-    attr(x, "factor.levels")[j] <- list(table)
   }
   dataPredictors(newData) <- x
   newData@x.test <- x.test
@@ -1387,12 +1383,19 @@ samplerLabelsMessage <- function(subject, unknown) {
   )
 }
 
-# Column j of a dense source re-coded by label from 'given' onto 'table', NA
+# Column j of a predictor source re-coded by label from 'given' onto 'table', NA
 # level to NA level, with the labels its rows hold that 'table' lacks; a number
-# that is no code of 'given' becomes -1, which the bridge refuses.
+# that is no code of 'given' becomes -1, which the bridge refuses. The source's
+# level tables, where it has them, take the column's new one.
 recodePredictorColumn <- function(x, j, given, table) {
   if (is.null(x)) {
     return(NULL)
+  }
+  if (!is.null(attr(x, "factor.levels"))) {
+    attr(x, "factor.levels")[j] <- list(table)
+  }
+  if (predictorColumnIsSparseBacked(x, j)) {
+    return(recodeSparseColumn(x, -x$map[j], given, table))
   }
   container <- inherits(x, "dbartsMixedMatrix")
   column <- if (container) x$dense[[x$map[j]]] else x[, j]
@@ -1418,7 +1421,7 @@ recodePredictorColumn <- function(x, j, given, table) {
   list(x = x, unknown = unknown)
 }
 
-# A dense predictor source's columns in the order 'order', with their builder
+# A predictor source's columns in the order 'order', with their builder
 # attributes, and the sampler's design attributes, whose names they now carry.
 # The sampler's terms take the data's predvars, matched by variable, since the
 # columns hold the data's basis of a term such as poly() or ns().
@@ -1428,7 +1431,14 @@ permutePredictorColumns <- function(x, order, x.train) {
   }
   if (inherits(x, "dbartsMixedMatrix")) {
     result <- x
-    result$dense <- x$dense[x$map[order]]
+    # the dense columns go in their new order, as a build puts them, and the
+    # sparse ones stay where they are
+    result$map <- x$map[order]
+    dense <- result$map > 0L
+    if (any(dense)) {
+      result$dense <- x$dense[result$map[dense]]
+      result$map[dense] <- seq_len(sum(dense))
+    }
     result$columnNames <- x$columnNames[order]
   } else {
     result <- x[, order, drop = FALSE]
@@ -2322,6 +2332,11 @@ bartcoreSamplerSetData <- function(
   }
   newData <- restateCount(newData, !is.null(sampler$model@hazard.periods))
   newData <- alignDataFactorLevels(newData, dataPredictors(sampler$data))
+  refuseSparseLeafCovariates(
+    dataPredictors(newData),
+    leafCovariateColumns(sampler$model),
+    "$setData: "
+  )
   # the columns are the sampler's once aligned, by name or else by position,
   # so a standardization is matched to its leaf covariates by the sampler's
   # names

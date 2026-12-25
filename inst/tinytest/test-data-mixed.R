@@ -225,11 +225,12 @@ expect_error(
 )
 
 # a mixed dense/sparse container takes column-granular AND whole-matrix
-# mutation, maintained R-side; whole-data replacement stays fixed at creation
+# mutation, maintained R-side, and whole-data replacement
 sampler <- dbarts(x.frame, y, control = control, sigest = 1, n.trees = 25L)
 invisible(sampler$run())
 expect_silent(sampler$setResponse(y))
-expect_error(sampler$setData(dbartsData(x.frame, y)), pattern = "sparse")
+expect_silent(sampler$setData(dbartsData(x.frame, y)))
+expect_inherits(dbarts:::dataPredictors(sampler$data), "dbartsMixedMatrix")
 
 # a dense-backed column, then a CSC-backed one (pattern-changing), then both
 # kinds named in the SAME call; data@x stays a container throughout

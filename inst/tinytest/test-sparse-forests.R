@@ -186,14 +186,8 @@ for (threshold in c(0, 1)) {
   expect_equal(tested(asSparse), dense)
 }
 
-# a design of sparse columns is fixed at creation for the multinomial sampler
-# as for one of a single forest; a sampler of several forests has no $setData
-sampler <- models$label(asSparse(x), 1)
-expect_error(
-  sampler$setData(sampler$data),
-  "sparse predictors fix the design at creation",
-  fixed = TRUE
-)
+# a sampler of several forests has no $setData, for sparse predictors as for
+# dense ones
 sampler <- models$forests(asSparse(x), 1)
 expect_error(
   sampler$setData(sampler$data),

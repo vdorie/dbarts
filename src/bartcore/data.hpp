@@ -1162,8 +1162,7 @@ struct ColumnStore {
   // view built from a parent keeps the parent's choice.
   double sparseDensityCutoff = sparseDensityThreshold;
   // Provenance: built from a parent store (buildFromParent). Refusal
-  // decisions read the capability predicates hasRequantizeSource and
-  // acceptsNewRawPredictors.
+  // decisions read the capability predicate hasRequantizeSource.
   bool isView = false;
 
   std::vector<ColumnKind> types;
@@ -1355,17 +1354,9 @@ struct ColumnStore {
 
   /// Whether any re-quantize source survives the build: retained CSC slices,
   /// the owned dense block, or a caller-supplied x. A view gathers codes from
-  /// its parent and retains none, so cut installation and state restore are
-  /// refused on it.
+  /// its parent and retains none, so every mutation of the predictors, cut
+  /// installation and state restore are refused on it.
   bool hasRequantizeSource() const { return !isView; }
-
-  /// Whether the raw-x mutation surface (setData, setPredictor, the
-  /// updatePredictor family) can run: a CSC/mixed build fixes the design at
-  /// creation and a view retains no raw, so only a dense-built top-level
-  /// store accepts new raw predictors.
-  bool acceptsNewRawPredictors() const {
-    return hasRequantizeSource() && !builtFromCsc;
-  }
 
   /// Column j's raw values for a re-quantize, given the call-time predictor
   /// matrix x (which the caller supplies for the build's duration): the mixed
@@ -2121,7 +2112,7 @@ struct ColumnStore {
     quantizeDenseInto(test, numTestObservations, j, raw, nullptr);
   }
 
-  /// Designate the columns build/setData own an owned raw copy of, so
+  /// Designate the columns ingest owns a raw copy of, so
   /// rawColumn serves them after the build borrow releases. gatherColumns are
   /// a sampler's leaf covariates, or a data handle's declared columns; the
   /// buffers fill as each column quantizes. Cleared when nothing is gathered.
@@ -2160,18 +2151,20 @@ struct ColumnStore {
     ownedDenseValues.clear();
   }
 
-  /// Build the training store from a borrowed predictor view (PredictorSource)
-  /// against a fresh cut grid. maxNumCutsPerColumn, when non-null, overrides
-  /// maxNumCutsScalar per column. The host validates STRUCTURE - CSC row
-  /// indices unique and in range per column - since the quantize trusts it;
-  /// factor level codes the build checks itself, below.
+  /// The one reading of a predictor view into the training side, a build's and
+  /// a whole-data replacement's: lays the columns out by the storage the view
+  /// gives them, keeps the raws the store must, makes each column's grid and
+  /// quantizes the column onto it. The store's kinds, numPredictors and
+  /// density cutoff are set already, and whatever training rows it held are
+  /// replaced, its missing-value flags among them. Any test rows are dropped,
+  /// their codes being over the grids that were.
   ///
-  /// An UNMAPPED view is the dense build: column j quantizes from dense column
+  /// An UNMAPPED view is dense: column j quantizes from dense column
   /// j of source.denseValues, read for the call only, and the store retains no
   /// raw - a later re-quantize reads whatever matrix its caller hands over.
   /// gatherColumns then names the columns whose raw values a leaf model (or a
   /// data handle's declared designation) must still see after the borrow
-  /// releases, and the build owns a copy of each.
+  /// releases, and the store owns a copy of each.
   ///
   /// A MAPPED view mixes storage. A nonnegative source names a dense column of
   /// the view, read through whichever value channel holds it and quantized
@@ -2179,8 +2172,8 @@ struct ColumnStore {
   /// CSC column ~sourceOf(j) of the triple, which takes rank-bitmap storage at
   /// or below the store's sparseDensityCutoff nonzero fraction and densified
   /// codes above, its borrowed slice serving re-quantization either way. The CSC
-  /// triple stays borrowed for the store's lifetime (until a column's first
-  /// mutation repoints it at owned nonzeros).
+  /// triple stays borrowed until a column's first mutation repoints it at owned
+  /// nonzeros, or until the next ingest.
   ///
   /// Of the dense-backed columns, the REAL-VALUED ones are COPIED into
   /// ownedDenseValues, so the host's block need not outlive the call and a
@@ -2193,52 +2186,18 @@ struct ColumnStore {
   /// A CSC-backed column is never gathered: sparse storage serves no dense raw
   /// at all.
   ///
-  /// False REFUSES the build: some cell of a factor column is not a level code
-  /// the store can represent, or some column asks for no cuts or for more than
-  /// maxNumCutsRepresentable. The store is left partly built and the caller
-  /// discards it - a creation build has nothing to preserve - and the refusal
-  /// travels out as a status rather than an exception, since the hosts that
-  /// raise on it cross a C boundary.
-  ///
-  /// supplied names the numeric columns whose grids and weights the host
-  /// gives (SuppliedCutGrid): each is installed in place of its derivation,
-  /// before the column is quantized, whatever requestedNumCuts says.
-  [[nodiscard]] bool build(const PredictorSource& source,
-                           const std::uint32_t* maxNumCutsPerColumn,
-                           std::uint32_t maxNumCutsScalar, bool useQuantiles_,
-                           const size_t* gatherColumns = nullptr,
-                           size_t numGatherColumns = 0,
-                           const SuppliedCutGrid& supplied = {}) {
-    size_t n = source.numRows, p = source.numColumns;
-    bool mapped = source.isMapped();
-    isView = false;
+  /// \p makeGrid is called as makeGrid(j, column) once column j can be read,
+  /// through \p column where it is dense-backed and through its retained slice
+  /// where it is not, and leaves its grid in place. False from it stops the
+  /// ingest and is returned, the store left partly filled for the caller to
+  /// discard.
+  template <typename MakeGrid>
+  [[nodiscard]] bool ingest(const PredictorSource& source,
+                            const size_t* gatherColumns,
+                            size_t numGatherColumns, MakeGrid&& makeGrid) {
+    const size_t n = source.numRows, p = numPredictors;
+    const bool mapped = source.isMapped();
     numObservations = n;
-    numPredictors = p;
-    useQuantiles = useQuantiles_;
-    if (source.columnTypes != nullptr) {
-      types.assign(source.columnTypes, source.columnTypes + p);
-    } else {
-      types.assign(p, ColumnKind::numeric);
-    }
-    cutPoints.resize(p);
-    numCuts.resize(p);
-    cutMass.assign(p, std::vector<double>());
-    categoryCounts.assign(p, 0);
-    if (maxNumCutsPerColumn != nullptr) {
-      requestedNumCuts.assign(maxNumCutsPerColumn, maxNumCutsPerColumn + p);
-    } else {
-      requestedNumCuts.assign(p, maxNumCutsScalar);
-    }
-    // keep the reserved missing code out of the real code range. A request
-    // past the ceiling is REFUSED rather than quantized onto a grid the
-    // caller did not ask for: silently returning 65533 cuts for 100000 is a
-    // different model with no notice, and the level counts a few lines below
-    // have always refused by name. Zero is refused too: the quantile grid
-    // divides by it and the uniform one leaves a column no state can hold.
-    for (size_t j = 0; j < p; ++j)
-      if (requestedNumCuts[j] < 1 ||
-          requestedNumCuts[j] > maxNumCutsRepresentable)
-        return false;
     train.codeOffsets.assign(p, 0);
     resetTrainStorage();
     if (mapped) {
@@ -2360,17 +2319,72 @@ struct ColumnStore {
         for (size_t i = 0; i < n; ++i) widened[i] = column.at(i);
         column = DenseColumnValues(widened.data());
       }
-      if (types[j] == ColumnKind::numeric && supplied.suppliesColumn(j)) {
-        installSuppliedGrid(j, supplied);
-      } else if (!buildCutsForColumn(j, column)) {
-        return false;
-      }
+      if (!makeGrid(j, column)) return false;
       quantizeColumn(j, column);
     }
     refreshCategoricalTiers();
-
     resetTestStorage();
     return true;
+  }
+
+  /// Build the training store from a borrowed predictor view (PredictorSource)
+  /// against a fresh cut grid, reading it as ingest does. maxNumCutsPerColumn,
+  /// when non-null, overrides maxNumCutsScalar per column. The host validates
+  /// STRUCTURE - CSC row indices unique and in range per column - since the
+  /// quantize trusts it; factor level codes the build checks itself, below.
+  ///
+  /// False REFUSES the build: some cell of a factor column is not a level code
+  /// the store can represent, or some column asks for no cuts or for more than
+  /// maxNumCutsRepresentable. The store is left partly built and the caller
+  /// discards it - a creation build has nothing to preserve - and the refusal
+  /// travels out as a status rather than an exception, since the hosts that
+  /// raise on it cross a C boundary.
+  ///
+  /// supplied names the numeric columns whose grids and weights the host
+  /// gives (SuppliedCutGrid): each is installed in place of its derivation,
+  /// before the column is quantized, whatever requestedNumCuts says.
+  [[nodiscard]] bool build(const PredictorSource& source,
+                           const std::uint32_t* maxNumCutsPerColumn,
+                           std::uint32_t maxNumCutsScalar, bool useQuantiles_,
+                           const size_t* gatherColumns = nullptr,
+                           size_t numGatherColumns = 0,
+                           const SuppliedCutGrid& supplied = {}) {
+    const size_t p = source.numColumns;
+    isView = false;
+    numPredictors = p;
+    useQuantiles = useQuantiles_;
+    if (source.columnTypes != nullptr) {
+      types.assign(source.columnTypes, source.columnTypes + p);
+    } else {
+      types.assign(p, ColumnKind::numeric);
+    }
+    cutPoints.resize(p);
+    numCuts.resize(p);
+    cutMass.assign(p, std::vector<double>());
+    categoryCounts.assign(p, 0);
+    if (maxNumCutsPerColumn != nullptr) {
+      requestedNumCuts.assign(maxNumCutsPerColumn, maxNumCutsPerColumn + p);
+    } else {
+      requestedNumCuts.assign(p, maxNumCutsScalar);
+    }
+    // keep the reserved missing code out of the real code range. A request
+    // past the ceiling is REFUSED rather than quantized onto a grid the
+    // caller did not ask for: silently returning 65533 cuts for 100000 is a
+    // different model with no notice, and the level counts a few lines below
+    // have always refused by name. Zero is refused too: the quantile grid
+    // divides by it and the uniform one leaves a column no state can hold.
+    for (size_t j = 0; j < p; ++j)
+      if (requestedNumCuts[j] < 1 ||
+          requestedNumCuts[j] > maxNumCutsRepresentable)
+        return false;
+    return ingest(source, gatherColumns, numGatherColumns,
+                  [&](size_t j, DenseColumnValues column) {
+                    if (types[j] != ColumnKind::numeric ||
+                        !supplied.suppliesColumn(j))
+                      return buildCutsForColumn(j, column);
+                    installSuppliedGrid(j, supplied);
+                    return true;
+                  });
   }
 
   /// Dense convenience spelling: a plain column-major matrix, no map.
@@ -2423,21 +2437,24 @@ struct ColumnStore {
     testOffset = nullptr;
   }
 
-  /// Whether every factor cell a test view would ingest is a level code of its
-  /// column's table: each dense-backed column's slice, each CSC-backed
-  /// column's stored nonzeros, and - for a subset-splitting column, whose
-  /// implicit rows read it rather than a quantized zero - its reference code.
-  /// A column the host declared a factor is a factor on both sides of the fit,
-  /// so a value between two levels is refused rather than quantized onto the
-  /// nearest boundary.
-  bool testSourceLevelCodesAreValid(const PredictorSource& source) const {
+  /// Whether every factor cell of a view of new rows, training or test, is a
+  /// level code of its column's table: each dense-backed column's slice, each
+  /// CSC-backed column's stored nonzeros, and - for a subset-splitting column,
+  /// whose implicit rows read it rather than a quantized zero - its reference
+  /// code. The table is the one fixed at build, never re-derived from the new
+  /// rows, so the question is membership in it rather than the
+  /// representability the build's count sweep asks. A column the host declared
+  /// a factor is a factor in every view, so a value between two levels is
+  /// refused rather than quantized onto the nearest boundary.
+  bool levelCodesAreValid(const PredictorSource& source) const {
     for (size_t j = 0; j < numPredictors; ++j) {
       if (!isFactor(j)) continue;
       std::int32_t columnSource = source.sourceOf(j);
       if (columnSource >= 0) {
         DenseColumnValues column = source.denseColumn(j);
-        // buildTest would read through the same absence to copy the block
-        if (!column.isPresent()) return false;
+        // the ingest would read through the same absence; a view of no rows
+        // has nothing to read and carries no values
+        if (!column.isPresent() && source.numRows != 0) return false;
         for (size_t i = 0; i < source.numRows; ++i)
           if (!categoricalValueIsValid(j, column.at(i))) return false;
         continue;
@@ -2451,36 +2468,6 @@ struct ColumnStore {
           !categoricalValueIsValid(
             j, static_cast<double>(source.referenceCodeOf(j))))
         return false;
-    }
-    return true;
-  }
-
-  /// Whether buildTest would ingest this view, asked without touching the test
-  /// store, so an entrance that has training values to install can decide its
-  /// whole answer before it installs any of them. Keep this in step with
-  /// buildTest's own opening test.
-  bool testSourceIsIngestible(const PredictorSource& source) const {
-    return testSourceLevelCodesAreValid(source);
-  }
-
-  /// Dense spelling of the same question, for the entrances that hand over a
-  /// plain column-major test matrix.
-  bool testSourceIsIngestible(const double* x_test, size_t numTest) const {
-    return testSourceIsIngestible(
-      densePredictorSource(x_test, numTest, numPredictors));
-  }
-
-  /// Whether every factor cell of a WHOLE-DATA replacement is a level code of
-  /// its column's table. The table is the creation-time one, pinned rather
-  /// than re-derived, so the question is membership in it rather than the
-  /// representability the build's count sweep asks - and it is asked over the
-  /// replacement's own row count, which need not be the store's.
-  bool replacementLevelCodesAreValid(const double* x_, size_t n) const {
-    for (size_t j = 0; j < numPredictors; ++j) {
-      if (!isFactor(j)) continue;
-      const double* column = x_ + j * n;
-      for (size_t i = 0; i < n; ++i)
-        if (!categoricalValueIsValid(j, column[i])) return false;
     }
     return true;
   }
@@ -2516,7 +2503,7 @@ struct ColumnStore {
     if (hooks.failNextBuild.load(std::memory_order_relaxed) &&
         hooks.failNextBuild.exchange(false))
       throw std::bad_alloc();
-    if (!testSourceLevelCodesAreValid(source)) return false;
+    if (!levelCodesAreValid(source)) return false;
     size_t p = numPredictors, numTest = source.numRows;
     numTestObservations = numTest;
 
@@ -2845,7 +2832,7 @@ struct ColumnStore {
                              : 0.0;
   }
 
-  /// View column k as numObservations doubles for a dense consumer: the
+  /// View column k as source.numRows doubles for a dense consumer: the
   /// view's own column when it holds doubles, else \p scratch, filled by
   /// widening a coded column or materializing a CSC one (implicit value per
   /// sourceImplicitValue). \p scratch is sized only when used.
@@ -2856,11 +2843,11 @@ struct ColumnStore {
     if (which >= 0) {
       DenseColumnValues column = source.denseColumn(k);
       if (!column.isCoded()) return column.values;
-      scratch.resize(numObservations);
-      for (size_t i = 0; i < numObservations; ++i) scratch[i] = column.at(i);
+      scratch.resize(source.numRows);
+      for (size_t i = 0; i < source.numRows; ++i) scratch[i] = column.at(i);
       return scratch.data();
     }
-    scratch.assign(numObservations, sourceImplicitValue(j, source, k));
+    scratch.assign(source.numRows, sourceImplicitValue(j, source, k));
     size_t c = static_cast<size_t>(~which);
     for (int e = source.cscColumnPointers[c];
          e < source.cscColumnPointers[c + 1]; ++e)
@@ -3220,63 +3207,68 @@ struct ColumnStore {
     else cutMass[j].clear();
   }
 
-  /// Whole-data replacement: new values for the same predictors, possibly a
-  /// new number of observations, read for the call only. Under \p grid
-  /// derive, threshold cuts are rebuilt from scratch, so a column's count may
-  /// change and the caller remaps existing splits onto the new grid; under
-  /// keep every grid and its weights stay and the new values are quantized
-  /// on them; under supply a numeric column \p supplied gives takes that grid
-  /// and its weights, and every other column derives. A
-  /// factor column's level count stays fixed whichever kind it is. The
-  /// missing-value flags carry over, raised further by the new values: the
-  /// store is the same sampler's, and its trees keep their directions. Dense
-  /// stores only (setData is refused on CSC/mixed).
+  /// Whole-data replacement: the training side ingested again from \p source,
+  /// new values for the same predictors in whatever storage it gives each and
+  /// at its own number of rows, and any test rows dropped. Under
+  /// replacement.grid derive, threshold cuts are rebuilt from scratch, at
+  /// replacement.maxNumCuts and useQuantiles where given, so a column's count
+  /// may change and the caller remaps existing splits onto the new grid; under
+  /// keep every grid and its weights stay and the new values are quantized on
+  /// them; under supply a numeric column replacement.suppliedGrid gives takes
+  /// that grid and its weights, and every other column derives. A factor
+  /// column's level count stays fixed whichever kind it is. The missing-value
+  /// flags carry over, raised further by the new values: the store is the same
+  /// sampler's, and its trees keep their directions. gatherColumns is build's,
+  /// the designation of the leaves that read this store.
   ///
-  /// False REFUSES the replacement, leaving the store untouched: some cell of
-  /// a factor column is not a level code of that column's table. The count is
-  /// pinned, so the count sweep build runs cannot arise here and the check is
-  /// membership instead - and it runs before a single code is written, since
-  /// unlike a creation build this store has values to preserve.
+  /// False REFUSES the replacement: some cell of a factor column is not a
+  /// level code of that column's table (levelCodesAreValid).
   ///
-  /// Everything the replacement allocates comes before anything moves: the
-  /// room for the new codes and gathered copies, and every grid, derived over
-  /// copies of the ones held. A throw leaves the store as it was.
-  [[nodiscard]] bool setData(
-      const double* x_, size_t n,
-      DerivedValueChoice grid = DerivedValueChoice::derive,
-      const SuppliedCutGrid& supplied = {}) {
-    if (!replacementLevelCodesAreValid(x_, n)) return false;
-    train.codes.reserve(n * numPredictors);
-    gatheredRawValues.reserve(gatheredRawColumns.size() * n);
-    std::vector<std::vector<double>> heldCutPoints(cutPoints);
-    std::vector<std::vector<double>> heldCutMass(cutMass);
-    std::vector<std::uint32_t> heldNumCuts(numCuts);
-    size_t heldNumObservations = numObservations;
-    // a grid is derived over the new count of rows
-    numObservations = n;
-    try {
-      for (size_t j = 0; j < numPredictors; ++j) {
-        // the level count is pinned, so the count sweep does not run here;
-        // the membership check above is what stands in for it
-        if (grid == DerivedValueChoice::supply &&
-            types[j] == ColumnKind::numeric && supplied.suppliesColumn(j))
-          installSuppliedGrid(j, supplied);
-        else if (splitsByThreshold(j) && grid != DerivedValueChoice::keep)
-          (void)buildCutsForColumn(j, x_ + j * n, true);
-      }
-    } catch (...) {
-      numObservations = heldNumObservations;
-      cutPoints = std::move(heldCutPoints);
-      cutMass = std::move(heldCutMass);
-      numCuts = std::move(heldNumCuts);
-      throw;
+  /// The replacement is ingested into a store of its own, which moves in once
+  /// it is whole, so a refusal or a throw leaves this one as it was.
+  [[nodiscard]] bool setData(const PredictorSource& source,
+                             const DataReplacement& replacement = {},
+                             const size_t* gatherColumns = nullptr,
+                             size_t numGatherColumns = 0) {
+    if (!levelCodesAreValid(source)) return false;
+    ColumnStore next;
+    next.numPredictors = numPredictors;
+    next.sparseDensityCutoff = sparseDensityCutoff;
+    next.types = types;
+    next.categoryCounts = categoryCounts;
+    next.cutPoints = cutPoints;
+    next.numCuts = numCuts;
+    next.cutMass = cutMass;
+    if (replacement.maxNumCuts != nullptr) {
+      next.requestedNumCuts.assign(replacement.maxNumCuts,
+                                   replacement.maxNumCuts + numPredictors);
+      next.useQuantiles = replacement.useQuantiles;
+    } else {
+      next.requestedNumCuts = requestedNumCuts;
+      next.useQuantiles = useQuantiles;
     }
-    // within the room reserved above, so nothing here allocates
-    train.codes.resize(n * numPredictors);
-    for (size_t j = 0; j < numPredictors; ++j) train.codeOffsets[j] = j * n;
-    gatheredRawValues.assign(gatheredRawColumns.size() * n, 0.0);
-    for (size_t j = 0; j < numPredictors; ++j) quantizeColumn(j, x_ + j * n);
+    const bool supplies = replacement.grid == DerivedValueChoice::supply;
+    if (!next.ingest(source, gatherColumns, numGatherColumns,
+                     [&](size_t j, DenseColumnValues column) {
+                       if (replacement.grid == DerivedValueChoice::keep)
+                         return true;
+                       if (!supplies || types[j] != ColumnKind::numeric ||
+                           !replacement.suppliedGrid.suppliesColumn(j))
+                         return next.buildCutsForColumn(j, column, true);
+                       next.installSuppliedGrid(j, replacement.suppliedGrid);
+                       return true;
+                     }))
+      return false;
+    for (size_t j = 0; j < numPredictors; ++j)
+      next.hasMissing[j] |= hasMissing[j];
+    *this = std::move(next);
     return true;
+  }
+
+  /// Dense convenience spelling: a plain column-major matrix of \p n rows,
+  /// every grid derived again.
+  [[nodiscard]] bool setData(const double* x, size_t n) {
+    return setData(densePredictorSource(x, n, numPredictors));
   }
 
   /// Dense-stored columns only; rank columns have no contiguous codes.

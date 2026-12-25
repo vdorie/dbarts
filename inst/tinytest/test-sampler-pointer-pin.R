@@ -197,3 +197,37 @@ rm(sampler)
 invisible(gc())
 invisible(gc())
 expect_equal(counter$freed, k)
+
+# $setData hands the pointer the vectors of the data it takes and lets go of
+# those it held; what a sampler reads after a collection is those, and dense
+# data leave nothing to hold. A refused call leaves the ones held
+sampler <- dbarts(
+  x.frame,
+  y.mixed,
+  leaf.prior = linear("x1"),
+  n.trees = 10L,
+  control = control
+)
+invisible(sampler$run())
+x.later <- x.frame
+sv.later <- numeric(n.mixed)
+sv.later[seq(3L, n.mixed, by = 10L)] <- 2
+x.later$sv <- methods::as(sv.later, "sparseVector")
+sampler$setData(dbartsData(x.later, y.mixed))
+laterBytes <- slicesBytes(dbarts:::dataPredictors(sampler$data)$sparse)
+expect_true(laterBytes != creationBytes)
+bytes <- length(serialize(sampler$pointer, NULL))
+expect_true(bytes >= laterBytes && bytes < laterBytes + 1024L)
+x.other <- x.frame
+x.other$x1[5L] <- Inf
+expect_error(sampler$setData(dbartsData(x.other, y.mixed)), "row 5")
+expect_identical(length(serialize(sampler$pointer, NULL)), bytes)
+rm(x.later)
+invisible(gc(full = TRUE))
+sampler$setCutPoints(list(c(0.5, 1, 1.5)), "sv")
+expect_true(all(is.finite(sampler$run(0L, 5L)$sigma)))
+sampler$setData(dbartsData(
+  data.frame(x1 = x1, f = x.frame$f, sv = sv.later, sm = I(sm.dense)),
+  y.mixed
+))
+expect_true(length(serialize(sampler$pointer, NULL)) < 1024L)
