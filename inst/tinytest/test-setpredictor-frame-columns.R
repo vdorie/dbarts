@@ -1,0 +1,158 @@
+# $setPredictor reads a data frame the same way with 'column' and without: its
+# columns matched to the sampler's by name, factors coded by label, and a sparse
+# column kept sparse.
+
+if (!requireNamespace("Matrix", quietly = TRUE)) {
+  exit_file("Matrix is not installed")
+}
+
+n <- 60L
+set.seed(1L)
+f <- factor(rep(c("a", "a", "a", "b", "c"), 12L))
+s <- Matrix::sparseVector(rnorm(12L), sort(sample(n, 12L)), n)
+y <- rnorm(n)
+dense <- data.frame(x1 = rnorm(n), x2 = rnorm(n))
+sparse <- dense
+sparse$s <- s
+sparse$sf <- dbarts::sparseFactor(f)
+sparse$f <- f
+reversed <- function(data) {
+  for (k in seq_along(data)) {
+    data[[k]] <- if (methods::is(data[[k]], "sparseFactor")) {
+      dbarts::sparseFactor(rev(f))
+    } else if (methods::is(data[[k]], "sparseVector")) {
+      data[[k]][n:1L]
+    } else {
+      rev(data[[k]])
+    }
+  }
+  data
+}
+samplerOf <- function(data) {
+  set.seed(4L)
+  sampler <- dbarts::dbarts(
+    data,
+    y,
+    n.trees = 5L,
+    control = dbarts::dbartsControl(
+      n.chains = 1L,
+      n.threads = 1L,
+      n.samples = 5L,
+      verbose = FALSE,
+      updateState = FALSE
+    )
+  )
+  invisible(sampler$run(3L, 1L))
+  sampler
+}
+predictors <- function(sampler) {
+  dbarts:::dataPredictors(sampler$data)
+}
+values <- function(sampler) unname(as.matrix(predictors(sampler)))
+
+# -- whole frames and several columns, in either order
+
+for (data in list(dense, sparse)) {
+  before <- values(samplerOf(data))
+  new <- reversed(data)
+  backward <- rev(names(new))
+  whole <- samplerOf(data)
+  whole$setPredictor(new)
+  expect_equal(values(whole), before[n:1L, ])
+  draws <- whole$run(0L, 2L)$train
+  calls <- list(
+    function(sampler) sampler$setPredictor(new[backward]),
+    function(sampler) {
+      sampler$setPredictor(new, column = names(new), forceUpdate = TRUE)
+    },
+    function(sampler) {
+      sampler$setPredictor(new[backward], names(new), forceUpdate = TRUE)
+    },
+    function(sampler) {
+      sampler$setPredictor(new, column = backward, forceUpdate = TRUE)
+    }
+  )
+  for (call in calls) {
+    sampler <- samplerOf(data)
+    call(sampler)
+    expect_equal(values(sampler), before[n:1L, ])
+    expect_identical(sampler$run(0L, 2L)$train, draws)
+  }
+  # some of the columns, the others left as they were
+  sampler <- samplerOf(data)
+  some <- names(data)[2L:length(data)]
+  sampler$setPredictor(new[some], column = some, forceUpdate = TRUE)
+  expect_equal(values(sampler)[, 1L], before[, 1L])
+  expect_equal(values(sampler)[, -1L], before[n:1L, -1L])
+}
+
+# a sparse column stays sparse, and goes into a dense one as its values
+sampler <- samplerOf(sparse)
+sampler$setPredictor(reversed(sparse))
+expect_true(dbarts:::predictorColumnIsSparseBacked(predictors(sampler), 3L))
+expect_true(dbarts:::predictorColumnIsSparseBacked(predictors(sampler), 4L))
+filled <- dense
+filled$s <- as.numeric(s)
+sampler <- samplerOf(filled)
+sampler$setPredictor(reversed(sparse[1L:3L]))
+expect_equal(values(sampler)[, 3L], rev(filled$s))
+
+# one column, row by row
+sampler <- samplerOf(sparse)
+installed <- sampler$setPredictor(
+  reversed(sparse)["x1"],
+  column = "x1",
+  forceUpdate = "partial"
+)
+expect_equal(length(installed), n)
+expect_equal(
+  values(sampler)[, 1L],
+  ifelse(installed, rev(dense$x1), dense$x1)
+)
+
+# -- what is refused, by column, the sampler left as it was
+
+sampler <- samplerOf(sparse)
+before <- values(sampler)
+changed <- function(name, value) {
+  data <- sparse
+  data[[name]] <- value
+  data
+}
+refused <- function(data, pattern) {
+  expect_error(sampler$setPredictor(data), pattern)
+  expect_error(sampler$setPredictor(data, column = names(sparse)), pattern)
+}
+refused(changed("s", f), "column 's' is numeric in the sampler")
+refused(changed("x1", as.character(f)), "column 'x1' is numeric in the sampler")
+refused(changed("sf", s), "column 'sf' is categorical; .*, not numbers")
+refused(
+  changed("f", as.numeric(f)),
+  "column 'f' is categorical; .* not numbers"
+)
+z <- factor(rep(c("a", "b", "z"), 20L))
+refused(
+  changed("sf", dbarts::sparseFactor(z)),
+  "column 'sf' has label 'z' not among its training levels"
+)
+refused(changed("f", z), "column 'f' has label 'z' not among its training")
+renamed <- sparse
+names(renamed)[3L] <- "q"
+refused(renamed, "names that are not the sampler's: .*'q'")
+listed <- sparse
+listed$x1 <- as.list(seq_len(n))
+refused(listed, "column 'x1' cannot be converted to a predictor")
+expect_error(
+  sampler$setPredictor(sparse, column = c("x1", "q")),
+  "column 'q' not found in current X"
+)
+expect_error(
+  sampler$setPredictor(sparse[1L:3L], column = 1L:2L),
+  "'x' must have 2 column(s)",
+  fixed = TRUE
+)
+expect_error(
+  sampler$setPredictor(sparse[1L:2L], column = c(1L, 9L)),
+  "column '9' is out of range"
+)
+expect_identical(values(sampler), before)

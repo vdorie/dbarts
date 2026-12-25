@@ -995,7 +995,7 @@ resolveColumnIndex <- function(source, column, what) {
     named <- column
     column <- match(column, colnames(source))
     if (anyNA(column)) {
-      stop("column name not found in names of ", what)
+      stop("column '", named[is.na(column)][1L], "' not found in ", what)
     }
   } else {
     named <- NULL
@@ -1010,6 +1010,19 @@ resolveColumnIndex <- function(source, column, what) {
         paste0("'", named[repeated], "'")
       },
       " more than once",
+      call. = FALSE
+    )
+  }
+  column
+}
+
+checkColumnRange <- function(column, x) {
+  outside <- column < 1L | column > ncol(x)
+  if (any(outside)) {
+    stop(
+      "column '",
+      column[which(outside)[1L]],
+      "' is out of range",
       call. = FALSE
     )
   }
@@ -1111,31 +1124,38 @@ matchSamplerNames <- function(names, newNames, caller, given) {
   match(names, newNames)
 }
 
-# A data frame given as the whole of the predictors, as the numeric matrix of
-# codes the sampler takes: its columns matched to the design's by name, the
-# names being the design's (matchSamplerNames), the factor columns coded by
-# label and refused a number, the others refused a label.
-codePredictorFrame <- function(x.train, x) {
-  p <- ncol(x.train)
-  plain <- vapply(x, function(v) is.atomic(v) && is.null(dim(v)), NA)
-  if (!all(plain)) {
+# A data frame given for the design's columns 'column', all of them when it is
+# NULL, as the sampler takes it: a numeric matrix of codes, or a container where
+# a sparse column replaces a sparse one. Its columns are matched to the
+# design's by name, the names being the design's (matchSamplerNames), the
+# factor columns coded by label and refused a number, the others refused a
+# label.
+codePredictorFrame <- function(x.train, x, column = NULL) {
+  whole <- is.null(column)
+  if (whole) {
+    column <- seq_len(ncol(x.train))
+  }
+  plain <- all(vapply(x, function(v) is.atomic(v) && is.null(dim(v)), NA))
+  if (!plain) {
+    # a sparse column stays so, and a matrix is one column for each of its own
+    x <- makeCategoricalModelMatrix(x)
+  }
+  if (ncol(x) != length(column)) {
     stop(
-      "column '",
-      names(x)[which(!plain)[1L]],
-      "' is not a vector; a sparse or matrix column is installed with ",
-      "'column'",
+      if (whole) "dimension of x must be equal to " else "'x' must have ",
+      length(column),
+      if (whole) {
+        paste0(
+          ": a full update takes one column per predictor, and 'column' ",
+          "updates one"
+        )
+      } else {
+        " column(s)"
+      },
       call. = FALSE
     )
   }
-  if (ncol(x) != p) {
-    stop(
-      "dimension of x must be equal to ",
-      p,
-      ": a full update takes one column per predictor, and 'column' updates one",
-      call. = FALSE
-    )
-  }
-  names <- colnames(x.train)
+  names <- colnames(x.train)[column]
   order <- matchSamplerNames(
     names,
     colnames(x),
@@ -1143,28 +1163,64 @@ codePredictorFrame <- function(x.train, x) {
     "the columns given"
   )
   if (!is.null(order)) {
-    x <- x[order]
+    x <- if (plain) x[order] else permutePredictorColumns(x, order, x)
   }
-  factorLevels <- attr(x.train, "factor.levels")
-  for (j in seq_len(p)) {
-    isFactor <- !is.null(factorLevels) &&
-      j <= length(factorLevels) &&
-      !is.null(factorLevels[[j]])
-    if (!isFactor && !is.numeric(x[[j]]) && !is.logical(x[[j]])) {
-      stop(
-        "column '",
-        if (is.null(names)) j else names[j],
-        "' is numeric in the sampler; give its values as numbers, not ",
-        "labels",
-        call. = FALSE
-      )
+  # padded, so that a design with no level tables reads as all numeric
+  tables <- c(attr(x.train, "factor.levels"), vector("list", ncol(x.train)))
+  tables <- tables[column]
+  given <- attr(x, "factor.levels")
+  for (k in seq_along(column)) {
+    label <- paste0(
+      "column '",
+      if (is.null(names)) column[k] else names[k],
+      "'"
+    )
+    isNumber <- if (plain) {
+      is.numeric(x[[k]]) || is.logical(x[[k]])
+    } else {
+      is.null(given[[k]])
+    }
+    if (is.null(tables[[k]])) {
+      if (!isNumber) {
+        stop(
+          label,
+          " is numeric in the sampler; give its values as numbers, not ",
+          "labels",
+          call. = FALSE
+        )
+      }
+    } else if (!plain) {
+      if (isNumber) {
+        stop(categoricalNumbersMessage(label), call. = FALSE)
+      }
+      recoded <- recodePredictorColumn(x, k, given[[k]], tables[[k]])
+      if (length(unknown <- unique(recoded$unknown)) > 0L) {
+        stop(samplerLabelsMessage(label, unknown), call. = FALSE)
+      }
+      x <- recoded$x
     }
   }
-  coded <- codeCategoricalColumnUpdate(x.train, x, seq_len(p))
+  if (!plain) {
+    keepSparse <- any(vapply(
+      column,
+      function(j) predictorColumnIsSparseBacked(x.train, j),
+      NA
+    ))
+    return(if (keepSparse) x else unname(as.matrix(x)))
+  }
+  coded <- codeCategoricalColumnUpdate(x.train, x, column)
   if (!is.data.frame(coded)) {
     return(coded)
   }
   matrix(unlist(lapply(coded, as.double), use.names = FALSE), nrow(coded))
+}
+
+categoricalNumbersMessage <- function(label) {
+  paste0(
+    label,
+    " is categorical; give its values as a factor or character vector ",
+    "of its labels, not numbers"
+  )
 }
 
 # Whether 'value' is labels no number column takes: a factor, a sparseFactor,
@@ -1252,11 +1308,7 @@ codeCategoricalColumnUpdate <- function(x.train, x, column, test = FALSE) {
         !is.character(value) &&
         !methods::is(value, "sparseFactor")
     ) {
-      stop(
-        label(j),
-        " is categorical; give its values as a factor or character vector ",
-        "of its labels, not numbers"
-      )
+      stop(categoricalNumbersMessage(label(j)))
     }
     codes <- codeLabelsOnTable(value, factorLevels[[j]]) - 1L
     unknown <- unique(as.character(value)[!is.na(value) & is.na(codes)])
@@ -1651,10 +1703,13 @@ bartcoreSamplerSetPredictor <- function(
   # installs only if it empties no leaf anywhere and a two-forest sampler
   # takes it
   column <- resolveColumnIndex(currentX, column, "current X")
-  if (!is.null(column)) {
+  if (is.data.frame(x)) {
+    if (!is.null(column)) {
+      column <- checkColumnRange(coerceOrError(column, "integer"), currentX)
+    }
+    x <- codePredictorFrame(currentX, x, column)
+  } else if (!is.null(column)) {
     x <- codeCategoricalColumnUpdate(currentX, x, column)
-  } else if (is.data.frame(x)) {
-    x <- codePredictorFrame(currentX, x)
   } else {
     refuseMatrixOfCodes(x, currentX, "'x'")
     # a matrix carrying column names is matched by name as a frame is; one
@@ -1869,14 +1924,7 @@ bartcoreSamplerSetPredictor <- function(
       }
     }
   } else {
-    column <- coerceOrError(column, "integer")
-    if (any(column < 1L | column > ncol(currentX))) {
-      stop(
-        "column '",
-        column[which(column < 1L | column > ncol(currentX))[1L]],
-        "' is out of range"
-      )
-    }
+    column <- checkColumnRange(coerceOrError(column, "integer"), currentX)
     # length() counts a container's fields rather than its cells, so the shape
     # check reads dim() wherever the argument carries one; only a dimensionless
     # argument falls back to the total-length check
