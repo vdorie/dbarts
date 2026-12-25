@@ -478,7 +478,7 @@ model.frame.dbartsData <- function(formula, ...) {
     return(decodeHeldFrame(object))
   }
   if (!dataKeepsFrame(object)) {
-    return(decodeBlockFrame(object))
+    return(withRowNames(decodeBlockFrame(object), object))
   }
   build <- object@build
   # a sparse column does not survive model.frame: it is read as its row

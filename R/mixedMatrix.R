@@ -176,10 +176,9 @@ liftSparseFormulaColumns <- function(formula, data) {
 }
 
 ## What stands for lifted columns with a missing value in the model frame of
-## 'n' rows, which its na.action and 'subset' treat as any other predictor: the
-## rows' numbers, so that a change of every value shows, NA where a value is
-## missing; an empty list where none is, as a function may return only the
-## columns it knows of.
+## 'n' rows, which 'subset' and an na.action of R's or this package's treat as
+## any other predictor: NA in the rows where one is missing; an empty list where
+## none is.
 sparseMissingColumn <- function(columns, n) {
   rows <- unique(unlist(
     lapply(columns, sparseColumnMissingRows),
@@ -191,25 +190,62 @@ sparseMissingColumn <- function(columns, n) {
   list(dbartsSparseMissing = replace(as.double(seq_len(n)), rows, NA_real_))
 }
 
-## Refuses a caller's 'na.action' that changed the column sparseMissingColumn
-## gave the model frame, where 'changed' names the columns it changed: no value
-## is read back from that one into the lifted 'columns' it stands for, of which
-## those with a missing value are named.
-refuseChangedSparseMissing <- function(changed, columns) {
-  if ("(dbartsSparseMissing)" %in% changed) {
-    missing <- lengths(lapply(columns, sparseColumnMissingRows)) > 0L
-    refuseChangedSparse(names(columns)[missing])
-  }
+## What a caller's own 'na.action' is shown for the sparse 'column': the numbers
+## that its rows have in the data, 'rows', NA where it is missing.
+sparseRowNumbers <- function(column, rows) {
+  missing <- rows %in% sparseColumnMissingRows(column)
+  replace(as.double(rows), missing, NA)
 }
 
-## Stops for a caller's 'na.action' that changed values of the sparse
-## predictors 'names'.
-refuseChangedSparse <- function(names) {
+## The rows of 'given', the numbers a caller's own 'na.action' was shown for the
+## sparse column 'name' (sparseRowNumbers), that the rows it returned are in
+## 'returned', what it made of them: a number is that of its row, wherever the
+## function put it, and a missing value that of the row 'told' says, by its name
+## or its place, or else of any row the column is missing in, unless the column
+## is a matrix, whose other values differ. 'told' has an NA for a row that
+## nothing says.
+##
+## Refused are a value that is no number given; fewer missing values than the
+## rows 'told' had, as one filled in can be the number of another row; and a
+## number that came back more often than it was given, unless it is in copies of
+## one row: 'alike' says whether the rows at the places it is given hold the same
+## in every column. A number filled in that no other row returned has, in a row
+## that nothing tells, looks like that row and is not found.
+sparseRowsReturned <- function(name, given, returned, told, isMatrix, alike) {
+  missing <- is.na(returned)
+  from <- match(as.vector(returned), given)
+  times <- function(v) tabulate(match(v, given), length(given))
+  wasMissing <- !is.na(told) & is.na(given[told])
+  if (
+    length(from) != length(told) ||
+      anyNA(from) ||
+      sum(missing) < sum(wasMissing)
+  ) {
+    refuseChangedSparse(name)
+  }
+  if (any(times(returned[!missing]) > times(given[!is.na(given)]))) {
+    first <- replace(match(from, from), missing, which(missing))
+    if (!anyNA(told) || !alike(first)) {
+      refuseChangedSparse(name)
+    }
+    # it may have been filled in, in a row like the one of that number
+    if (all(is.na(told)) && sum(missing) < sum(is.na(given))) {
+      knownRows(NA)
+    }
+  }
+  if (isMatrix && any(missing & !wasMissing)) {
+    knownRows(NA)
+  }
+  ifelse(missing & wasMissing, told, from)
+}
+
+## Stops for a caller's 'na.action' that changed values of the sparse predictor
+## 'name'.
+refuseChangedSparse <- function(name) {
   stop(
-    "'na.action' changed values of ",
-    quotedNameList(names),
-    if (length(names) == 1L) ", which is sparse" else ", which are sparse",
-    "; fill in the values before the call",
+    "'na.action' changed values of '",
+    name,
+    "', which is sparse; fill in the values before the call",
     call. = FALSE
   )
 }
