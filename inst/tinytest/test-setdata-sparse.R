@@ -1,8 +1,7 @@
 # $setData reads new predictors as a creation does, whatever storage they and
-# those they replace are held in. With each sparse column stored as codes (a
-# density threshold of 0) the draws are those of the same values held dense, bit
-# for bit; stored as rank bitmaps, sums run over the rows in another order, and
-# the draws agree to rounding.
+# those they replace are held in. The draws are those of the same values held
+# dense, bit for bit, with each sparse column stored as codes (a density
+# threshold of 0) or as a rank bitmap (1).
 
 if (!requireNamespace("Matrix", quietly = TRUE)) {
   exit_file("Matrix not available")
@@ -179,19 +178,18 @@ for (model in names(models)) {
       info <- paste(model, sparse, size)
       oracle <- replaced(model, dense, dense, after[[size]], 0)
       for (threshold in c(0, 1)) {
-        agree <- if (threshold == 0) expect_identical else expect_equal
         # sparse for sparse, and into and out of sparse storage
-        agree(
+        expect_identical(
           replaced(model, sparse, sparse, after[[size]], threshold),
           oracle,
           info = paste(info, threshold)
         )
-        agree(
+        expect_identical(
           replaced(model, dense, sparse, after[[size]], threshold),
           oracle,
           info = paste(info, threshold, "from dense")
         )
-        agree(
+        expect_identical(
           replaced(model, sparse, dense, after[[size]], threshold),
           oracle,
           info = paste(info, threshold, "to dense")
@@ -209,7 +207,7 @@ for (model in names(models)) {
           oracle,
           info = info
         )
-        expect_equal(
+        expect_identical(
           replaced(model, sparse, to, after$more, 1, test),
           oracle,
           info = info
@@ -255,11 +253,12 @@ for (model in names(models)) {
         trees,
         info = info
       )
-      expect_equal(
+      expect_identical(
         sampler$predict(storages[[storage]](tested)),
         fits,
         info = info
       )
+      # the trees' fits are added up afresh, so to rounding
       expect_equal(draws(sampler), draws(made()), info = info)
     }
   }
@@ -322,7 +321,7 @@ throughIndicators <- function(as, threshold) {
 }
 oracle <- throughIndicators(asDense, 0)
 expect_identical(throughIndicators(identity, 0), oracle)
-expect_equal(throughIndicators(identity, 1), oracle)
+expect_identical(throughIndicators(identity, 1), oracle)
 
 # ---- columns and levels are matched by name in the storage they have ----
 
@@ -349,7 +348,6 @@ rewritten <- function(rows, reference) {
   x
 }
 for (threshold in c(0, 1)) {
-  agree <- if (threshold == 0) expect_identical else expect_equal
   plain <- given(storages$mixed(after$more), storages$mixed(tested), threshold)
   # the training and the test rows name their references apart
   for (references in list(c("a", "a"), c("a", "e"), c("e", "a"))) {
@@ -359,7 +357,7 @@ for (threshold in c(0, 1)) {
       threshold
     )
     info <- paste(c(threshold, references), collapse = " ")
-    agree(moved[[1L]], plain[[1L]], info = info)
+    expect_identical(moved[[1L]], plain[[1L]], info = info)
     expect_identical(
       as.data.frame(moved[[2L]]),
       as.data.frame(plain[[2L]]),
@@ -393,7 +391,7 @@ fewerLevels <- function(storage, threshold) {
 }
 oracle <- fewerLevels("frame", 0)
 expect_identical(fewerLevels("mixed", 0), oracle)
-expect_equal(fewerLevels("mixed", 1), oracle)
+expect_identical(fewerLevels("mixed", 1), oracle)
 
 # ---- cut points kept, and missing values ----
 
@@ -419,7 +417,7 @@ keptGrid <- function(storage, threshold) {
 for (sparse in names(oracles)) {
   oracle <- keptGrid(oracles[[sparse]], 0)
   expect_identical(keptGrid(sparse, 0), oracle, info = sparse)
-  expect_equal(keptGrid(sparse, 1), oracle, info = sparse)
+  expect_identical(keptGrid(sparse, 1), oracle, info = sparse)
 }
 
 # ---- a refused call leaves the sampler as it was ----

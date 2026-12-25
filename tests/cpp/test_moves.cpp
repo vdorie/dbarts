@@ -3812,10 +3812,10 @@ static void testWeightedCutKernels() {
 // Every leaf of every tree holds, ascending, the rows its store sends there,
 // after each sweep under every kind of move and after each step that sends rows
 // anew: a predictor update taken, forced and refused, a column's, the one that
-// takes rows one at a time, new cut points, new data of the same length and
-// another, a state put back, a prior draw and a regrowth from the root. The
-// leaf's sums are taken in that order, so a list out of it moves draws and
-// breaks a restored sampler's match with its source.
+// takes rows one at a time, new cut points, new data of the same length,
+// another and with a sparse column, a state put back, a prior draw and a
+// regrowth from the root. The leaf's sums are taken in that order, so a list
+// out of it moves draws and breaks a restored sampler's match with its source.
 template <typename L>
 static void checkRowsStayInOrder(const char* leaf, SamplerOptions options) {
   const std::uint64_t savedRngState = rngState;
@@ -3908,6 +3908,28 @@ static void checkRowsStayInOrder(const char* leaf, SamplerOptions options) {
       sweep("growFromRoot");
     }
   }
+  // the second column held sparse, nine rows in ten at zero
+  std::vector<int> nonzeroRows;
+  std::vector<double> nonzeroValues;
+  for (size_t i = 0; i < n; i += 10) {
+    nonzeroRows.push_back(static_cast<int>(i));
+    nonzeroValues.push_back(x[i + n]);
+  }
+  const int pointers[] = {0, static_cast<int>(nonzeroRows.size())};
+  const std::int32_t sources[] = {0, ~0};
+  PredictorSource sparse;
+  sparse.numRows = n;
+  sparse.numColumns = 2;
+  sparse.denseValues = x.data();
+  sparse.cscColumnPointers = pointers;
+  sparse.cscRowIndices = nonzeroRows.data();
+  sparse.cscValues = nonzeroValues.data();
+  sparse.columnSources = sources;
+  check(sampler.setData(sparse, y.data(), nullptr, nullptr, PredictorSource(),
+                        nullptr, DataReplacement()) &&
+          sampler.data().train.columnIsSparse(column),
+        "sparse data are taken and held sparse");
+  sweep("setData with a sparse column");
   char what[160];
   std::snprintf(what, sizeof what, "%s leaf: rows ascend after every sweep",
                 leaf);
