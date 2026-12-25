@@ -1171,6 +1171,10 @@ codeColumnUpdate <- function(
   if (length(column) == 0L) {
     stop("'column' is empty", call. = FALSE)
   }
+  # a one-dimensional array, as table() returns, is its vector
+  if (is.atomic(x) && length(dim(x)) == 1L) {
+    x <- as.vector(x)
+  }
   if (is.data.frame(x)) {
     codePredictorFrame(x.train, x, column, caller, held, test)
   } else {

@@ -407,13 +407,15 @@ rowsInLikelihood <- function(
 }
 
 ## Refuses a response less its offset whose range over the rows in the
-## likelihood is more than a double holds, for the families that cannot run on
-## one: those whose scale is read from the response, and nbinom, whose mean
-## overflows. The other families' latents have a scale of their own, and their
-## fits run or are stopped at a sweep. A row out of the likelihood may hold any
-## finite value. 'offsetRange' is the offset's smallest and largest values. The first test settles every ordinary call without
-## forming the difference or evaluating the other arguments, since a setter
-## pays for this on each step.
+## likelihood is more than a double holds, for gaussian and aft, whose scale is
+## read from it, and for nbinom, whose sampler cannot be created on one. An
+## nbinom sampler given such an offset later can run, by the rows it falls on,
+## and is refused all the same, so that every call answers alike. The other
+## families' latents have a scale of their own, and their fits run or are
+## stopped at a sweep. A row out of the likelihood may hold any finite value.
+## 'offsetRange' is the offset's smallest and largest values. The first test
+## settles every ordinary call without forming the difference or evaluating the
+## other arguments, since a setter pays for this on each step.
 refuseResponseOverflow <- function(
   y,
   offset,

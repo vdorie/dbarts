@@ -205,6 +205,18 @@ for (given in list(
   expect_equal(values(sampler)[, 1L], y)
   expect_equal(testValues(sampler)[, 1L], y)
 }
+# and a one-dimensional array is its vector, of numbers or of labels
+sampler <- samplerOf(sparse)
+sampler$setTestPredictor(sparse)
+labels <- array(rev(as.character(f)), n)
+sampler$setPredictor(array(y, n), column = "x1", forceUpdate = TRUE)
+sampler$setPredictor(labels, column = "f", forceUpdate = TRUE)
+sampler$setTestPredictor(array(y, n), column = "x1")
+sampler$setTestPredictor(labels, column = "f")
+for (held in list(values(sampler), testValues(sampler))) {
+  expect_equal(held[, 1L], y)
+  expect_equal(held[, 5L], before[n:1L, 5L])
+}
 for (set in list(sampler$setPredictor, sampler$setTestPredictor)) {
   expect_error(set(data.frame(k = f), column = "x1"), "'x1' is numeric")
   expect_error(set(data.frame(k = y), column = "f"), "'f' is categorical")
