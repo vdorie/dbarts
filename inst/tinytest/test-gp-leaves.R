@@ -11,7 +11,10 @@ library(dbarts, quietly = TRUE)
 
 # The small max.leaf.size values below keep the fits fast; the run reports how
 # often a leaf exceeded the cap and fell back to a constant leaf, which is
-# expected here and pinned where it arises.
+# expected here and pinned where it arises. A run reports it from a quarter of
+# the evaluations on. At a cap of 50 about 60 percent fall back, never under
+# 40; at 100 the share sits at the quarter and the warning comes and goes with
+# the draws.
 gpFallback <- "fell back to a constant leaf"
 runCapped <- function(sampler, ...) {
   out <- NULL
@@ -71,7 +74,7 @@ set.seed(5)
 sampler.chi <- dbarts(
   y ~ x1 + x2,
   df,
-  leaf.prior = gp("x1", k = chi(1.25), max.leaf.size = 100L),
+  leaf.prior = gp("x1", k = chi(1.25), max.leaf.size = 50L),
   control = control.chi,
   n.trees = 10L
 )
@@ -84,7 +87,7 @@ set.seed(4)
 sampler.chi.binary <- dbarts(
   z ~ x1 + x2,
   df.binary,
-  leaf.prior = gp("x1", max.leaf.size = 100L),
+  leaf.prior = gp("x1", max.leaf.size = 50L),
   control = control.chi,
   n.trees = 10L
 )
@@ -101,7 +104,7 @@ sampler.w0 <- suppressWarnings(
     y ~ x1 + x2,
     df,
     weights = w0,
-    leaf.prior = gp("x1", k = 2, max.leaf.size = 100L),
+    leaf.prior = gp("x1", k = 2, max.leaf.size = 50L),
     control = control.chi,
     n.trees = 10L
   )
@@ -163,7 +166,7 @@ expect_warning(
   roundTrip <- checkStateRoundTrip(
     y ~ x1 + x2,
     df,
-    dbarts:::gp("x1", max.leaf.size = 100L),
+    dbarts:::gp("x1", max.leaf.size = 50L),
     5L
   ),
   gpFallback,
@@ -181,7 +184,7 @@ set.seed(1)
 sampler.mut <- dbarts(
   y ~ x1 + x2,
   df,
-  leaf.prior = gp("x1", max.leaf.size = 100L),
+  leaf.prior = gp("x1", max.leaf.size = 50L),
   control = control,
   n.trees = 10L
 )
@@ -202,13 +205,13 @@ set.seed(101)
 sampler.fresh <- dbarts(
   y ~ x1 + x2,
   df.mut,
-  leaf.prior = gp("x1", max.leaf.size = 100L),
+  leaf.prior = gp("x1", max.leaf.size = 50L),
   control = control,
   n.trees = 10L
 )
 fits.fresh <- rowMeans(runCapped(sampler.fresh, 150L, 200L)$train)
-# rmse between independently-seeded fits of the same mutated data, 30
-# seeds: mean 0.084, sd 0.0093; bound clears mean + 4 sd (0.121)
+# rmse between independently-seeded fits of the same mutated data, 40
+# seeds: mean 0.101, sd 0.0112; bound clears mean + 4 sd (0.145)
 expect_true(sqrt(mean((fits.mut - fits.fresh)^2)) < 0.15)
 
 # a probit response composes with gp leaves under an explicit fixed k
@@ -216,7 +219,7 @@ set.seed(2)
 sampler.binary <- dbarts(
   z ~ x1 + x2,
   df.binary,
-  leaf.prior = gp("x1", k = 2, max.leaf.size = 100L),
+  leaf.prior = gp("x1", k = 2, max.leaf.size = 50L),
   control = control,
   n.trees = 10L
 )
@@ -228,10 +231,8 @@ expect_true(all(is.finite(samples.binary$train)))
 # proper fold serves its held-out rows through the gathered covariates
 # threaded through checkDataHandleViews()'s own 'leaf.prior' parameter, so
 # gp() must be the qualified name (see the checkStateRoundTrip() call above).
-# At this cap about half the evaluations fall back, well clear of the
-# quarter that reports it, so the one run that goes through the sampler's
-# run() warns once (the view and fold run below the reporting layer); at 100
-# the share sat at the quarter and the warning came and went with the draws.
+# The one run that goes through the sampler's run() warns once (the view and
+# fold run below the reporting layer).
 viewWarnings <- character()
 list2env(
   withCallingHandlers(
@@ -260,7 +261,7 @@ expect_warning(
   xbart.gp <- xbart(
     y ~ x1 + x2,
     df,
-    leaf.prior = gp("x1", k = 3, max.leaf.size = 100L),
+    leaf.prior = gp("x1", k = 3, max.leaf.size = 50L),
     n.samples = 60L,
     n.burn = c(60L, 30L),
     n.reps = 2L,

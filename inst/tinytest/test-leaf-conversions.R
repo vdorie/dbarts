@@ -755,6 +755,17 @@ expect_true(worstGap(before, liveMatrix(copied)) < tolerance)
 # column are other ones, so the donor's splits there move: forced, and under
 # the sampler's own center and scale, which the slopes go in to as stored,
 # the seeded fit is not the donor's
+splitsOnCovariate <- function(sampler) {
+  any(unlist(lapply(liveTrees(sampler), `[[`, "tree.vars")) == 2L)
+}
+for (attempt in seq_len(50L)) {
+  if (splitsOnCovariate(donor)) {
+    break
+  }
+  invisible(donor$run(0L, 5L))
+}
+expect_true(splitsOnCovariate(donor))
+live <- liveMatrix(donor)
 recipient <- madeOn(x, 42L, keepTrees = FALSE)
 own <- standardization(recipient)
 expect_identical(recipient$installTrees(donor, samples = newest), FALSE)
