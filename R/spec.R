@@ -1180,7 +1180,8 @@ resolveSamplerSpec <- function(
     interactions,
     blocks,
     declaredHasBasis,
-    basisTexts
+    basisTexts,
+    multinomial = identical(family, "multinomial")
   )
   # how a refusal names a forest: by its label, as the fit's results do
   knobLabels <- if (!is.null(forestSpec)) {

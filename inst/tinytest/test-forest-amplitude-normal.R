@@ -771,19 +771,38 @@ expect_identical(
   )$getForest(1)
 )
 
-# the multinomial entry, whose category forests are lone ones
-expect_identical(
-  refusal(dbarts(
+# a multinomial model has a forest for each category, and is told so, with a
+# leaf prior it takes; one entry or several
+noCategoryCoefficient <- paste0(
+  "a multinomial model has one forest for each category, and none has a ",
+  "coefficient to give a prior; leave out 'amplitude' and state the size of ",
+  "every category's forest with leaf.prior = normal(k = )"
+)
+softmax <- function(...) {
+  dbarts(
     x,
     factor(rep(c("a", "b", "c"), length.out = n)),
     family = "multinomial",
-    forests = list(forest(amplitude = normalPrior())),
+    ...,
     n.trees = 10L,
     n.cuts = 20L,
     control = ctl()
-  )),
-  lone
+  )
+}
+drawn <- forest(amplitude = normalPrior())
+expect_identical(
+  refusal(softmax(forests = list(drawn))),
+  noCategoryCoefficient
 )
+expect_identical(
+  refusal(softmax(forests = list(drawn, drawn, drawn))),
+  noCategoryCoefficient
+)
+expect_identical(
+  refusal(softmax()$setForest(amplitude = studentPrior(3))),
+  noCategoryCoefficient
+)
+expect_inherits(softmax(leaf.prior = normal(k = 3)), "dbartsSampler")
 # a variance forest refuses the whole model, in its own words
 expect_identical(
   refusal(dbarts(
