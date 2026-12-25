@@ -395,17 +395,17 @@ hand-built stacked rows (`do.call(rbind, lapply(settings, function(s) transform(
 Then the R-surface chain: the touched test files, snapshots, lint_package, air, rc-codoc, win-drift,
 doc-freshness, the exact gates with `quick` (a fit carries a new slot), `pkgdown::check_pkgdown(".")` for at.Rd.
 
-Mutants the reviewer runs: (1) evaluate arguments in the base rows, transform's rule (the dependent-argument test
-fails); (2) the second list argument fastest (crossing order); (3) drop the settings margin at length 1; (4) accept
-a variable the fit does not use (the dec-B943 test); (5) keep the base row's offset where the term reads a set
-variable; (6) draw ppd after the multinomial `aperm`; (7) `.data` as a data frame (a partial-name test) or a bare
-environment (the missing-name test); (8) skip the re-install after `$setPredictor`; (9) look outside names up at
-resolution in the caller's frame, not the values kept when written (the d <- 2 and for-loop tests); (10) take the
-base rows before na.action; (11) evaluate an independent argument once per earlier setting (the slot count); (12)
-read `@x.test` directly at the hazard expansion (the hazard at() test set); (13) re-run every expression at every
-predictor change (the counter); (14) accept repeated labels (the `list(0, 0)` test); (15) refuse repeated values
-(the quantile test); (16) let a kept value beat a column (the column test); (17) accept a function from no package
-at a storing door.
+Mutants, not run, since S1 changes no engine code (dec-B1056); the tests that would catch them are owed: (1)
+evaluate arguments in the base rows, transform's rule (the dependent-argument test fails); (2) the second list
+argument fastest (crossing order); (3) drop the settings margin at length 1; (4) accept a variable the fit does not
+use (the dec-B943 test); (5) keep the base row's offset where the term reads a set variable; (6) draw ppd after the
+multinomial `aperm`; (7) `.data` as a data frame (a partial-name test) or a bare environment (the missing-name
+test); (8) skip the re-install after `$setPredictor`; (9) look outside names up at resolution in the caller's
+frame, not the values kept when written (the d <- 2 and for-loop tests); (10) take the base rows before na.action;
+(11) evaluate an independent argument once per earlier setting (the slot count); (12) read `@x.test` directly at
+the hazard expansion (the hazard at() test set); (13) re-run every expression at every predictor change (the
+counter); (14) accept repeated labels (the `list(0, 0)` test); (15) refuse repeated values (the quantile test);
+(16) let a kept value beat a column (the column test); (17) accept a function from no package at a storing door.
 
 ### S1L: the offset link (engine; rng none)
 
@@ -607,7 +607,7 @@ with `dbarts:::buildInfo()$mode`):
 - S1: the exact gates of .github/workflows/exact-gates.yaml with `quick`; `pkgdown::check_pkgdown(".")`;
   `tools:::.build_news_db_from_package_NEWS_Rd("inst/NEWS.Rd")` non-NULL.
 - S3: valgrind.yaml dispatched on the branch with `run=full`.
-- Each mutant listed under its slice fails at least one named test, and the reviewer's log names it.
+- Each mutant listed under an engine slice fails at least one named test, and the reviewer's log names it.
 
 Expected: every listed test passes, every mutant is caught, the trio and snapshots unchanged, each timing gate met
 on both machines or its slice stopped and reported.

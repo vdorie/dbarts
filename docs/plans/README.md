@@ -160,12 +160,14 @@ Effort follows what a change can break (VD 2026-10-08, dec-B383). Pick
 the tier from the diff, not from the plan's size; a slice that spans two
 tiers takes the higher.
 
-- Changes draws (the engine, a prior, a default, a sampler move, an exact
-  or calibration gate): a plan with a blind critique; an implementer; one
-  opus review that runs mutants. The same reviewer checks the fix round
-  unless the fixes change engine behavior, which takes a fresh review.
-  The builder runs what [RNG classes and their gates](#rng-classes-and-their-gates)
-  asks and GitHub does not: the z compare against the previous baseline.
+- Changes draws (the engine, a prior, a default, a sampler move, an exact or
+  calibration gate): a plan with a blind critique; an implementer; one opus
+  review that runs mutants, which no other agent does (dec-B1056) beyond the
+  one run that proves a gate (Gate hygiene). The same reviewer checks the
+  fix round unless the fixes change engine behavior, which takes a fresh
+  review. The builder runs what
+  [RNG classes and their gates](#rng-classes-and-their-gates) asks and
+  GitHub does not: the z compare against the previous baseline.
 - Small R-only fix (no draw moves; nothing a fit object carries changes; no
   argument, return shape or message changes beyond the fix's own; about 50
   lines of package code or fewer): no review agent. The orchestrator reads
@@ -420,8 +422,9 @@ stay serial.
 
 ## Reviewer checklist
 
-The reviewer runs the test files the change touches, their mutants and its own
-probes, and no more (Local checks).
+The reviewer runs the test files the change touches and its own probes, for a
+change to draws or the engine their mutants too (dec-B1056), and no more
+(Local checks).
 
 - A `_pkgdown.yml` entry plus `pkgdown::check_pkgdown(".")` for every new
   exported Rd topic.
@@ -463,13 +466,15 @@ probes, and no more (Local checks).
   is blind to extras. Muffle a third-party warning at its source only when
   it is meaningless to the user, and pin new leaks by pattern per class
   rather than retreating to a pattern-only expectation.
-- Prove a gate discriminates by running the mutation it exists to catch.
-  Run it first against the one C++ suite (`./test_bartcore <suite>`) or
-  R test file that should catch it; only one that survives meets the
-  rest. Exit 2 from test_bartcore is no catch: nothing ran. A fault in
-  src/misc, src/external or src/rc reaches tests/cpp only after
-  `R CMD INSTALL`. After reverting a mutation, `touch` the file: an `mv`
-  back preserves the mtime and the next install keeps the mutated object.
+- Prove a new or changed gate (a CI job, a harness, a check script; not each
+  new test) discriminates by running, once, the mutation it exists to catch.
+  Run it, and any mutant, first against the one C++ suite
+  (`./test_bartcore <suite>`) or R test file that should catch it; only one
+  that survives meets the rest. Exit 2 from test_bartcore is no catch:
+  nothing ran. A fault in src/misc, src/external or src/rc reaches tests/cpp
+  only after `R CMD INSTALL`. After reverting a mutation, `touch` the file:
+  an `mv` back preserves the mtime and the next install keeps the mutated
+  object.
 - `expect_equal` on an always-NULL field is a no-op, and a fixture whose
   factor has one level vacates its pin. A constant "filler" predictor
   column is not inert either; never use one to disable splitting.
