@@ -299,22 +299,101 @@ seeded <- function() {
 }
 fit <- fitOf(quote(bart(y ~ a + b, seeded())), FALSE)
 expect_identical(model.frame(fit)$a, seeded()$a)
-# other rows are not the fit's
-fit <- fitOf(quote(bart(y ~ a + b, d)), FALSE)
-expect_identical(
-  refusal(model.frame(fit, data = d[1:5, ])),
-  paste0(
-    "'data' cannot be given to model.frame() of a fit, which answers for the ",
-    "rows the fit used"
-  )
+# --- other data, read as an lm fit reads them ---------------------------------
+fit <- fitOf(
+  quote(bart(y ~ poly(a, 2) + g + offset(o), d, weights = w)),
+  FALSE
 )
-expect_error(model.matrix(fit, data = d), "'data' cannot be given to")
+theirs <- lm(y ~ poly(a, 2) + g + offset(o), d, weights = w)
+other <- d[d$a > 0.4 & d$g != "b", ]
+expect_equal(model.frame(fit, data = other), model.frame(theirs, data = other))
+expect_equal(
+  model.matrix(fit, data = other),
+  model.matrix(theirs, data = other)
+)
+expect_equal(
+  as.list(model.frame(fit, subset = 1:9)),
+  as.list(model.frame(theirs, subset = 1:9))
+)
+gap <- other
+gap$a[2L] <- NA
+fit <- fitOf(quote(bartBT(y ~ a + b, d)), TRUE)
+expect_identical(nrow(model.frame(fit, data = gap)), nrow(gap) - 1L)
+expect_identical(
+  nrow(model.frame(fit, data = gap, na.action = na.pass)),
+  nrow(gap)
+)
+expect_equal(coef(lm(fit, other)), coef(lm(y ~ a + b, other)))
+for (name in c("weights", "offset")) {
+  expect_error(
+    do.call(model.frame, c(list(fit), structure(list(d$w), names = name))),
+    paste0("'", name, "' cannot be given to model.frame() of a fit"),
+    fixed = TRUE
+  )
+}
+expect_error(
+  model.matrix(fitOf(quote(bart(X, d$y)), TRUE), data = d),
+  "'data' can be given to model.matrix() only for a fit made from a formula",
+  fixed = TRUE
+)
+expect_error(
+  model.frame(
+    fitOf(quote(bart(y ~ a, d, keepCall = FALSE)), TRUE),
+    subset = 1:5
+  ),
+  "did not keep its call"
+)
+
+fit <- fitOf(quote(bart(y ~ a + b, d)), FALSE)
 # data changed since the fit are the data shown
 before <- d
 d <- d[1:20, ]
 d$a <- 1:20
 expect_equal(model.frame(fit)$a, 1:20)
 d <- before
+
+# --- a formula the call names, which may be another by now -------------------
+named <- y ~ a
+fit <- fitOf(quote(bart(named, d)), TRUE)
+expect_identical(formula(fit), named)
+timed <- Surv(time, z) ~ a
+hazard <- fitOf(quote(bart(timed, d, family = "hazard")), TRUE)
+shifted <- positive ~ a + offset(o)
+hurdle <- fitOf(quote(bart(shifted, d, family = "hurdle.lognormal")), TRUE)
+split <- y ~ forest(a) + forest(b, basis = z)
+several <- fitOf(quote(bart(split, d)), TRUE)
+expect_identical(formula(several), split)
+withSparse <- d
+withSparse$s <- methods::as(d$z * d$a, "sparseVector")
+mixed <- y ~ a + s
+beside <- fitOf(quote(bart(mixed, withSparse)), TRUE)
+named <- y ~ b + g
+timed <- Surv(time, z) ~ b
+shifted <- positive ~ b
+mixed <- y ~ a
+expect_identical(format(formula(fit)), "y ~ a")
+expect_identical(format(formula(hazard)), "Surv(time, z) ~ a")
+expect_identical(format(formula(hurdle)), "positive ~ a + offset(o)")
+expect_identical(format(formula(beside)), "y ~ a + s")
+changed <- update(fit, . ~ . + g)
+expect_identical(format(formula(changed)), "y ~ a + g")
+expect_identical(names(model.frame(changed)), c("y", "a", "g"))
+# the forests' own arguments are in the call alone
+lost <- "formula of a fit of several forests"
+for (now in list(
+  y ~ forest(b) + forest(a, basis = z),
+  y ~ forest(a) + forest(b, basis = o),
+  y ~ a + b
+)) {
+  split <- now
+  expect_error(formula(several), lost)
+  expect_error(update(several, . ~ . + g), lost)
+}
+# gone, or no formula now
+rm(named)
+expect_identical(format(formula(fit)), "y ~ a")
+named <- X
+expect_identical(format(formula(update(fit, . ~ . + b))), "y ~ a + b")
 
 # --- update() reads the same formula ----------------------------------------
 fit <- fitOf(quote(bartBT(y ~ a + b, d)), FALSE)
@@ -387,3 +466,166 @@ for (object in list(dbartsData(X, d$y), dbartsData(d[c("a", "b")], d$y))) {
   expect_equal(unname(model.response(frame)), d$y)
 }
 expect_identical(names(model.frame(dbartsData(taken, d$y)))[1L], "y.1")
+
+# --- a column's class, whatever the engine made of it -------------------------
+kinds <- d
+kinds$day <- as.Date("2020-01-01") + seq_len(n)
+kinds$as.is <- I(d$b)
+kinds$text.as.is <- I(d$two)
+contrasts(kinds$g) <- contr.sum(3L)
+for (factors in c("categorical", "indicators")) {
+  expectLikeLm(
+    both(bquote(bart(
+      y ~ level + g + day + as.is + text.as.is + two + flag,
+      kinds,
+      factors = .(factors)
+    ))),
+    lm(y ~ level + g + day + as.is + text.as.is + two + flag, kinds),
+    factors
+  )
+}
+given <- kinds[c("level", "g", "day", "as.is", "two", "flag")]
+for (call in list(
+  quote(bart(given, d$y)),
+  quote(bart(given, d$y, factors = "indicators")),
+  quote(bartBT(given, d$y))
+)) {
+  expect_equal(as.list(both(call)$frame)[-1L], as.list(given))
+}
+# values that are no longer of the class are given as they are
+fit <- fitOf(quote(bart(given, d$y)), TRUE)
+fit$fit$setPredictor(d$a, "flag")
+expect_equal(model.frame(fit)$flag, d$a)
+expect_identical(model.frame(fit)$day, given$day)
+# a row with a missing factor
+holes <- d
+holes$g[c(2L, 9L)] <- NA
+for (call in list(
+  quote(bart(y ~ g + a, holes, factors = "indicators")),
+  quote(bart(holes[c("g", "a")], d$y, factors = "indicators"))
+)) {
+  expect_identical(both(call)$frame$g, holes$g)
+}
+# repeated and empty names are told apart, and every column has a term
+twins <- setNames(d[c("a", "b", "g")], c("a", "a", ""))
+for (factors in c("categorical", "indicators")) {
+  held <- both(bquote(bart(twins, d$y, factors = .(factors))))
+  expect_identical(names(held$frame), c("y", "a", "a.1", "V3"))
+  expect_identical(format(held$formula), "y ~ a + a.1 + V3")
+  expect_identical(
+    colnames(held$matrix),
+    c("(Intercept)", "a", "a.1", "V3b", "V3c")
+  )
+}
+
+# --- arguments of the call ------------------------------------------------------
+# a hurdle fit's offset is the amounts', however it was given
+for (call in list(
+  quote(bart(positive ~ a, d, family = "hurdle.lognormal", offset = o)),
+  quote(bart(X, d$positive, family = "hurdle.lognormal", offset = d$o)),
+  quote(bart(
+    positive ~ a,
+    d,
+    family = "hurdle.lognormal",
+    offset = list(zero = w, positive = o)
+  ))
+)) {
+  expect_equal(unname(model.offset(both(call)$frame)), d$o)
+}
+expect_null(model.offset(
+  both(quote(bart(
+    positive ~ a,
+    d,
+    family = "hurdle.lognormal",
+    offset = list(zero = w)
+  )))$frame
+))
+held <- both(quote(bartBT(z ~ a + b, d, binaryOffset = d$o)))
+expect_equal(unname(model.offset(held$frame)), d$o)
+# bartBT() and rbart_vi() code indicators, which drop a constant
+for (call in list(
+  quote(bartBT(y ~ a + one, d)),
+  quote(rbart_vi(y ~ a + one, d, group.by = g))
+)) {
+  expect_identical(names(both(call)$frame), c("y", "a"))
+}
+# a forest that states its number of trees
+trees <- function(keep) {
+  suppressWarnings(bart(
+    y ~ forest(a + b, n.trees = 4),
+    d,
+    n.samples = 5L,
+    n.burn = 0L,
+    n.chains = 1L,
+    n.threads = 1L,
+    verbose = FALSE,
+    keepTrees = keep
+  ))
+}
+expect_equal(answers(trees(FALSE)), answers(trees(TRUE)))
+expect_identical(names(model.frame(trees(FALSE))), c("y", "a", "b"))
+# contrasts are model.matrix()'s own argument
+expect_equal(
+  as.vector(model.matrix(
+    fitOf(quote(bart(y ~ a + g, d)), FALSE),
+    contrasts.arg = list(g = "contr.sum")
+  )),
+  as.vector(model.matrix(y ~ a + g, d, contrasts.arg = list(g = "contr.sum")))
+)
+
+# --- a '.' ------------------------------------------------------------------------
+few <- d[c("y", "a", "b")]
+held <- both(quote(bart(y ~ forest(.), few)))
+expect_identical(format(held$formula), "y ~ forest(.)")
+held <- both(quote(bart(y ~ . - 1, few)))
+expect_identical(format(held$formula), "y ~ a + b - 1")
+expect_identical(colnames(held$matrix), c("a", "b"))
+local({
+  dotted <- y ~ .
+  for (keep in c(TRUE, FALSE)) {
+    fit <- fitOf(quote(bart(dotted, few)), keep)
+    expect_identical(environment(formula(fit)), environment(dotted))
+  }
+})
+
+# --- reading the call again says nothing the fit has said ----------------------------
+once <- dbarts:::onceWarnState
+key <- dbarts:::frontDoorDefaultsKey
+noted <- once[[key]]
+fit <- fitOf(quote(bart(y ~ a + b, d)), FALSE)
+once[[key]] <- NULL
+expect_silent(model.frame(fit))
+expect_null(once[[key]])
+once[[key]] <- noted
+# the package's own warnings and messages, given at the fit
+flat <- d
+flat$y[1:20] <- 1
+flat$w <- rep(1:0, c(20L, n - 20L))
+expect_warning(
+  bart(
+    y ~ a,
+    flat,
+    weights = w,
+    n.trees = 3L,
+    n.samples = 5L,
+    n.burn = 0L,
+    n.chains = 1L,
+    n.threads = 1L,
+    verbose = FALSE
+  ),
+  "fewer than two distinct values of the response",
+  class = "dbartsWarning"
+)
+fit <- fitOf(quote(bart(y ~ a, flat, weights = w)), FALSE)
+expect_silent(model.frame(fit))
+fit <- suppressMessages(
+  fitOf(quote(bart(g ~ a, d, family = "ordinal")), FALSE)
+)
+expect_silent(model.frame(fit))
+
+# a sampler 0.9-x saved is refused as everywhere
+fit <- fitOf(quote(bart(y ~ a + b, d)), TRUE)
+old <- fit$fit$data
+attr(old, "counts") <- NULL
+fit$fit <- list2env(list(data = old))
+expect_error(model.frame(fit), "0.9")

@@ -432,13 +432,7 @@ updateFit <- function(object, formula., ..., evaluate = TRUE) {
   extras <- match.call(expand.dots = FALSE)$...
   env <- parent.frame()
   if (!missing(formula.)) {
-    written <- writtenFitFormula(object, env)
-    if (is.null(written)) {
-      stop("the fit was not made from a formula, so it has none to update")
-    }
-    # a '.' in the fit's own formula is what it stood for, where the data tell
-    written <- tryCatch(fitFormula(object, env), error = function(e) written)
-    updated <- stats::update.formula(written, formula.)
+    updated <- stats::update.formula(formulaToUpdate(object, env), formula.)
     if (inherits(formula., "formula")) {
       environment(updated) <- environment(formula.)
     }

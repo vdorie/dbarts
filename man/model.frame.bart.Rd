@@ -35,7 +35,7 @@
 }
 \arguments{
   \item{formula, x, object}{A fit, of any family. The methods are the same for every class of fit: \code{"bart"}, \code{"bartMultinomial"}, \code{"bartOrdinal"}, \code{"bartNegbin"}, \code{"bartHurdle"} and \code{"rbart"}.}
-  \item{\dots}{For \code{model.matrix}, passed on to its default method, as \code{contrasts.arg} is. Otherwise not used. \code{model.frame} and \code{model.matrix} refuse \code{data}, \code{subset}, \code{weights} and \code{na.action}.}
+  \item{\dots}{For \code{model.frame} and \code{model.matrix}, other \code{data}, a \code{subset} of the rows as a vector, or an \code{na.action} (see Details); \code{weights} and \code{offset} are refused. For \code{model.matrix}, also \code{contrasts.arg}. Otherwise not used.}
 }
 \details{
   A fit does not keep a copy of its data. If it kept its sampler (\code{keepSampler}, or \code{keepTrees}), the data are the sampler's. Otherwise they are read again from the fit's call, as \code{update} reads it: in the place the function is called from. So
@@ -50,16 +50,20 @@
   \itemize{
     \item \code{(offset)} is the sum of the \code{offset} argument and any \code{offset()} terms, which have no columns of their own.
     \item Integers are given as numbers.
+    \item A factor keeps every level it was declared with, where \code{lm} drops one that no row has. \code{model.matrix} then has a column of zeros for that level.
     \item With \code{factors = "indicators"}, which \code{bartBT} and \code{rbart_vi} always use, a predictor with one value is left out.
-    \item A fit made from a matrix has it as one column \code{x}, beside a response \code{y}. One made from a data frame has that data frame's columns, and the response is \code{y.1} if one of them is named \code{y}.
+    \item A fit made from a matrix has it as one column \code{x}, beside a response \code{y}. One made from a data frame has that data frame's columns, and the response is \code{y.1} if one of them is named \code{y}. Columns that share a name are told apart, as \code{a} and \code{a.1}, and one with no name is \code{V} and its place. If one of them is named \code{(weights)} or \code{(offset)}, the fit's own is \code{(weights).1} or \code{(offset).1}, and \code{\link{model.weights}} or \code{\link{model.offset}} returns the predictor.
     \item A discrete-time hazard fit has one row for each subject and period, the rows \code{\link{nobs}} counts, with the event as the response and a column \code{period}.
     \item A fit of several forests also has a column for each forest with a \code{basis}, named after it, as \code{(basis.z)} for \code{basis = z}.
+    \item The \code{(offset)} of a \code{"hurdle.lognormal"} fit is that of the positive part.
     \item The groups of an \code{rbart_vi} fit are not in the frame. They are \code{fit$group.by}.
   }
 
+  Given \code{data}, \code{subset} or \code{na.action}, \code{model.frame} and \code{model.matrix} make a new frame from the fit's terms, as they do for an \code{lm} fit, and so \code{lm(fit, newdata)} works. The rest is read from the fit's call: its \code{weights} and \code{offset}, and its data if no \code{data} are given. Rows with a missing value are dropped unless the call or \code{na.action} says otherwise. This needs a fit made from a formula that kept its call, with no \code{forest()} that has a \code{basis} and no sparse column.
+
   \code{terms} are those of the model frame, and \code{model.matrix} is made from the two, with \code{\link{contrasts}} as \code{lm} has them. It is not the matrix the trees split on, which keeps a factor whole or has a column for each level. It stops at a sparse column.
 
-  \code{formula} is the formula the fit was called with, \code{forest()} terms included, and with \code{.} replaced by the variables it stood for unless there is a \code{forest()} term. It needs the data only to replace a \code{.}. For a fit made from a matrix or a data object it is the formula of the model frame, \code{y ~ x} for a matrix.
+  \code{formula} is the formula the fit was called with, \code{forest()} terms included, and with \code{.} replaced by the variables it stood for unless there is a \code{forest()} term. Without a sampler it needs the data only to replace a \code{.}. If the call names a formula, as \code{bart(f, d)} does, and \code{f} has changed since, a fit that kept its sampler still gives its own formula. It stops if the fit has several forests, whose \code{forest()} terms are written only there. \code{update} changes the same formula. For a fit made from a matrix or a data object it is the formula of the model frame, \code{y ~ x} for a matrix.
 }
 \value{
   \code{model.frame} gives a data frame, \code{terms} its \code{\link{terms.object}}, \code{formula} a formula and \code{model.matrix} a matrix.
