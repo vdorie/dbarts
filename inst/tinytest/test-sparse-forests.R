@@ -426,6 +426,12 @@ for (response in c("y", "label")) {
     stops(c("x4", "x1"), withOwn(5, after), "x1")
     stops(c("x4", "x1"), withOwn(denseFrame$x4[1L], after), "x1")
   }
+  # though it is there once, that row being left out
+  fillOne <- function(object, ...) {
+    object$x1[which(is.na(object$x1))[1L]] <- 5
+    object[-5L, ]
+  }
+  stops(c("x4", "x1"), fillOne, "x1")
 }
 
 # beside a sparse column a dense offset() term is still the offset, and a

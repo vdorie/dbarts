@@ -1145,6 +1145,22 @@ if (requireNamespace("Matrix", quietly = TRUE)) {
     }),
     own(sparse[-3L, ], yFilled[-3L])
   )
+  # its rows go with their numbers, and a missing one with its name
+  for (rows in list(40:1, c(1L, 1:20, 2L))) {
+    returned <- function(object, ...) object[rows, ]
+    sameDraws(
+      own(sparse, yWhole, na.action = returned),
+      own(sparse[rows, ], yWhole[rows])
+    )
+  }
+  expect_error(
+    own(sparse, yWhole, na.action = function(object, ...) {
+      object <- object[40:1, ]
+      row.names(object) <- NULL
+      object
+    }),
+    "cannot tell which rows 'na.action' returned"
+  )
 }
 # rows that 'subset' repeats or pads are given and returned as they are
 sameDraws(
