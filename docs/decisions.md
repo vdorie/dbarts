@@ -11233,6 +11233,13 @@ The rule: his words. Narrower than (a): between retros the orchestrator proposes
 Not built: goes live after the two reviews of dec-B1016. See also: [dec-B1016], [dec-B836].
 Record: scratch/retro-2026-12-25/H.md, REPLAY.md; board harness-retros. Marked: ruled by the maintainer, 2026-12-25 (the reading is the orchestrator's). [dec-B1044]
 
+**All five steps of the engine's draw-moving landing stay in 1.0-0, with the hours of the full plan known**
+On 2026-12-24 the maintainer was told that the engine work left was about 90 to 140 agent hours. He then chose all five steps (dec-B1030), the plan of S7 grew from 63 to 92 hours to 172 to 257, and he was told only that it was about twice the old plan's. The plan's rows now sum to 180 to 290 hours left, its longest chain 5 to 7 days without a pause.
+Shown: (a) all five in 1.0-0, recommended; (b) steps 1 to 3 in 1.0-0 and the rest (S7d, S7e, S7g, S7h, 57 to 88 hours) after it, 2 to 3 days off the longest chain, default fits on x86 at .69 to .82 of today's time in place of .55 to .67, and the question of single precision as the default left for after the release. The maintainer, 2026-12-25: "(a)".
+The rule: (a). The alternative was (b). The cost is those 57 to 88 hours before the release.
+Nothing to build. Confirms dec-B1030. See also: [dec-B1030], [dec-B1032].
+Record: docs/plans/engine-abstractions.md, Totals; scratch/retro-2026-12-25/REPLAY.md. Marked: ruled by the maintainer, 2026-12-25. [dec-B1045]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
