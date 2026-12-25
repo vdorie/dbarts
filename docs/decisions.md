@@ -11219,6 +11219,13 @@ The rule: (b). The alternatives were (a) and (c). The cost: fits on such an offs
 Not built. Rejects call 4 of dec-A690. See also: [dec-B793].
 Record: board docket-1225-dbarts; scratch/close-out-2026-12-25/check/C21.md, rulings.md. Marked: ruled by the maintainer, 2026-12-25. [dec-B1042]
 
+**An agent waits on a long run with one wait of under three minutes per message**
+Agents were told to wait 270 seconds at a time, to stay inside their 5-minute prompt cache (dec-A536 call 5). Claude Code moves an agent's foreground command to the background after 180 seconds, so agents put several shorter waits in one message, which run in turn and outlast the cache. From 2026-12-11 to 2026-12-25 the cache expired after a wait 812 times ($818, against 26 times and $21.65 in the window before): 12 of 6,122 messages with one wait, 800 of 1,489 with two or more (run, and rerun by a second agent). No setting lifts the 180 seconds alone (the documentation, read 2026-12-25).
+Shown: (a) reword every rule that states a wait: one wait of under 3 minutes per message, and why, recommended; (b) `"subagentPromptCacheTtl": "1h"`, about $455 saved in two weeks, since every cache write costs more; (c) (a) and a hook refusing a second wait in a message. The maintainer, 2026-12-25: "We can try (a), but it sounds like we might want to evaluate it at the next retro".
+The rule: (a), on trial until the next retro reads it. The alternatives were (b) and (c). The cost is more calls, about $100 in two weeks, against about $750. Prediction, read in the next retro's window: expiries after a wait from 107 per 1,000 messages holding a wait to 5 or fewer; if it is missed, (b) comes back to him.
+Not built: goes live after the two reviews of dec-B1016. Replaces call 5 of dec-A536. See also: [dec-A536], [dec-B1016].
+Record: scratch/retro-2026-12-25/REPLAY.md, walk/cache1h.py; board harness-retros. Marked: ruled by the maintainer, 2026-12-25. [dec-B1043]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
