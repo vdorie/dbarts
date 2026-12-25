@@ -195,7 +195,7 @@ if (requireNamespace("survival", quietly = TRUE)) {
 setters <- list(
   setResponse = function(s, u) {
     held <- model.frame(s$data)[[1L]]
-    held <- if (is.matrix(held)) held[nrow(held):1L, ] else rev(held)
+    held <- if (is.matrix(held)) held[rev(seq_len(nrow(held))), ] else rev(held)
     s$setResponse(held, updateScale = u)
   },
   setOffset = function(s, u) s$setOffset(0.5, updateScale = u),
