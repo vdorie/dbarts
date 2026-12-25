@@ -216,7 +216,7 @@ double endOfStrip(std::size_t i) {
 
 /// The strip's edge nearer 0, where it is as high as the density.
 double nearerEdge(std::size_t i) {
-  return i < std::size(normalStrips) / 2 ? endOfStrip(i) : normalStrips[i].left;
+  return i < numNormalStripsBelow0 ? endOfStrip(i) : normalStrips[i].left;
 }
 
 void testStripTables() {
@@ -233,7 +233,7 @@ void testStripTables() {
                              density(nearerEdge(i)), 1e-14) &&
       isClose(strip.spread * strip.ratio, width, 1e-12);
   }
-  check(normalStrips[0].left == -normalStripsEnd && sameArea,
+  check(normalStrips[numNormalStripsBelow0].left == 0.0 && sameArea,
         "normal: every strip has the area of the tail past them");
   check(shapes, "normal: a strip's ratio and spread are its edges'");
 
@@ -252,6 +252,7 @@ void testStripTables() {
   }
   check(holds && startOfCell(numCells) >= normalStripsEnd,
         "normal: a cell of bounds is in its strip and the next");
+  check(normalStripOfCell[0] == 0, "normal: no strip is out of every reach");
   printf("ok: the strips' tables\n");
 }
 
@@ -333,7 +334,7 @@ void testTruncatedDistribution() {
   ext_rng_setSeed(rng, 13);
   const double infinity = std::numeric_limits<double>::infinity();
   // the next bound down from each switch, then the switch
-  const double stripEdge = normalStrips[numNormalStrips / 2 + 40].left;
+  const double stripEdge = normalStrips[numNormalStripsBelow0 + 40].left;
   const double cellEdge = 0.5 + 1.0 / normalStripCellsPerUnit;
   for (double bound :
        {-infinity, -2.5, std::nextafter(normalStripsStart, -infinity),

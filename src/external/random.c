@@ -369,7 +369,7 @@ void ext_rng_drawPermutation(ext_rng* generator, size_t* x, size_t length) {
 
 #define MAX_ITER 1000
 // Each draw below makes at most MAX_ITER + 1 proposals and is nan when none is
-// accepted. Every acceptance probability is above 1/4, so that is the sign of a
+// accepted. Every acceptance probability is above 1/3, so that is the sign of a
 // uniform generator that has failed, not of a draw.
 
 /// X ~ N(0, 1) | X >= \p lowerBound, at least 0, by Robert (1995): an
@@ -426,7 +426,8 @@ static double simulateNormalByStrips(ext_rng* generator, double lowerBound) {
     if (x < lowerBound)
       continue;
     // the strip is as high as the density at its edge nearer 0
-    const double nearer = i < numNormalStrips / 2 ? strip[1].left : strip->left;
+    const double nearer =
+      i < numNormalStripsBelow0 ? strip[1].left : strip->left;
     if (isUnder || height < exp(-0.5 * (x - nearer) * (x + nearer)))
       return x;
   }
