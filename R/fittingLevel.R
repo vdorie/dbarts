@@ -563,15 +563,14 @@ noteSetModelKept <- function(sampler, stored, given) {
           kept,
           paste0(
             label,
-            "'s ",
+            ": ",
             name,
             " ",
             format(value),
-            " (the model's ",
+            " (new: ",
             format(fresh),
-            "; ",
-            setForestCall(stored, index, name, fresh),
-            " writes it)"
+            "); to change it, ",
+            setForestCall(stored, index, name, fresh)
           )
         )
       }
@@ -583,22 +582,18 @@ noteSetModelKept <- function(sampler, stored, given) {
           kept,
           paste0(
             label,
-            "'s sd ",
+            ": sd ",
             format(own@sd),
             if (is.null(dataBases(sampler$data)[[index]])) {
-              paste0(
-                " (the model states none, so a sampler created from it sizes ",
-                "the forest by the fitting function's leaf prior)"
-              )
+              " (new: set by leaf.prior)"
             } else if (is.null(default)) {
-              " (the model states none)"
+              " (new: the default)"
             } else {
               paste0(
-                " (the model states none, so a sampler created from it runs ",
+                " (new: ",
                 exactNumber(default),
-                "; ",
-                setForestCall(stored, index, "sd", exactNumber(default)),
-                " states it)"
+                "); to change it, ",
+                setForestCall(stored, index, "sd", exactNumber(default))
               )
             }
           )
@@ -625,16 +620,17 @@ noteSetModelKept <- function(sampler, stored, given) {
           kept,
           paste0(
             label,
-            "'s coefficient ",
+            ": amplitude ",
             coefficientInWords(ownPrior),
-            " (the model states none; ",
+            " (new: ",
+            coefficientInWords(default),
+            "); to change it, ",
             setForestCall(
               stored,
               index,
               "amplitude",
               coefficientInWords(default)
-            ),
-            " changes it)"
+            )
           )
         )
       }
@@ -646,11 +642,11 @@ noteSetModelKept <- function(sampler, stored, given) {
         kept,
         paste0(
           label,
-          "'s part of the prior total, ",
+          ": ",
           partFraction(own@share),
-          " (the model's ",
+          " of the prior total (new: ",
           partFraction(stated@share),
-          "; the parts are set when a sampler is created)"
+          "); set only when a sampler is created"
         )
       )
     }
@@ -670,10 +666,10 @@ noteSetModelKept <- function(sampler, stored, given) {
     ),
     list(
       message = paste0(
-        "$setModel kept what this sampler's forests state and the model does ",
-        "not, where a sampler created from the model would run another: ",
-        paste(kept, collapse = "; "),
-        ". Shown once per session.\n"
+        "$setModel kept these settings; a new sampler made from the model ",
+        "would differ:\n",
+        paste0("  ", kept, "\n", collapse = ""),
+        "Shown once per session.\n"
       ),
       call = NULL
     )

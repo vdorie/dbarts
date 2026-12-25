@@ -1071,10 +1071,10 @@ case("$setModel: a level-only model, a forest stating its sd", {
   door$setTreePrior(power = 2.5)
   expectTwin(live, door)
   same(length(texts), 1L, "one message")
-  expectFound(texts, "forest \"mu1\"'s sd 0.5 (the model states none")
+  expectFound(texts, "forest \"mu1\": sd 0.5 (new: set by leaf.prior)\n")
   expectFound(
     texts,
-    "forest \"mu2\"'s part of the prior total, 1/2 (the model's 1/3"
+    "forest \"mu2\": 1/2 of the prior total (new: 1/3)"
   )
   # once per session: a second kept number says nothing
   live <- build(threeSharers)
@@ -1086,7 +1086,11 @@ case("$setModel: a kept power is named with its door", {
   texts <- keptMessages(live$setModel(build(followers, power = 2.5)$model))
   expectFound(
     texts,
-    "forest \"mu2\"'s power 3 (the model's 2.5; $setForest(\"mu2\", power = 2.5)"
+    paste0(
+      "$setModel kept these settings; a new sampler made from the model would ",
+      "differ:\n  forest \"mu2\": power 3 (new: 2.5); to change it, ",
+      "$setForest(\"mu2\", power = 2.5)\n"
+    )
   )
   same(depthOf(live, 2L, "power"), 3, "kept")
 })
@@ -1101,8 +1105,8 @@ case("$setModel: an unstated coefficient is kept and named", {
   expectFound(
     texts,
     paste0(
-      "forest \"tau\"'s coefficient student(4) (the model states none; ",
-      "$setForest(\"tau\", amplitude = normal()) changes it)"
+      "forest \"tau\": amplitude student(4) (new: normal()); to change it, ",
+      "$setForest(\"tau\", amplitude = normal())\n"
     )
   )
   # mu keeps normal(), its record as creation writes it
@@ -1144,12 +1148,11 @@ case("$setModel: a basis forest's kept sd, named where it differs", {
   expectFound(
     texts,
     paste0(
-      "forest \"tau\"'s sd 0.7 (the model states none, so a sampler created ",
-      "from it runs ",
+      "forest \"tau\": sd 0.7 (new: ",
       stated,
-      "; $setForest(\"tau\", sd = ",
+      "); to change it, $setForest(\"tau\", sd = ",
       stated,
-      ") states it)"
+      ")\n"
     )
   )
   same(apart$getForest(2L)$sd, 0.7, "kept")
