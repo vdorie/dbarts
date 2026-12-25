@@ -77,10 +77,8 @@ draw, so every fit the step does not apply to draws exactly as before.
 
 Placed beside the level step, ahead of the tree loop, every recorded channel -
 training and test fits, saved trees, k - is written after it. totalFits is
-multiplied by alpha in place while the forest's accumulated factor since its
-last re-derivation stays within [1/2, 2], and re-summed from the scaled leaves
-in tree order when the factor would leave that range, so the cache gap a factor
-multiplies stays bounded ([Forests and
+multiplied by alpha in place, and with it the rounding it carries, until its
+trees are next summed, every 100 sweeps ([Forests and
 combiners](../architecture.md#forests-and-combiners)). A re-sum every sweep
 would cost 9 to 14 percent of a sweep (below).
 

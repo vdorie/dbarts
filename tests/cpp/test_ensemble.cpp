@@ -520,9 +520,9 @@ struct OrbitStep {
 /// Puts the frozen state at factor 1 and takes step, a callable
 /// bool(double* factor) drawing one move, reading off whether k is divided
 /// by the factor, every occupied leaf multiplied by it with an empty one
-/// left as it was, and totalFits scaled in place with the factor accumulated
-/// inside the bound and re-derived past it. The latents, the working
-/// response and the precisions before the step are kept for the caller.
+/// left as it was, and totalFits scaled in place, which leaves it the leaves'
+/// sum. The latents, the working response and the precisions before the step
+/// are kept for the caller.
 template <typename Step>
 OrbitStep takeOrbitStep(ConstantLeafSampler& sampler, FrozenForest& frozen,
                         const Step& step) {
@@ -558,32 +558,17 @@ OrbitStep takeOrbitStep(ConstantLeafSampler& sampler, FrozenForest& frozen,
   }
   std::vector<double> totals = forestTotals(sampler, 0),
                       gathered = frozen.gatherTotals();
-  bool inPlace = factor >= 1.0 / totalFitsScaleBound &&
-                 factor <= totalFitsScaleBound;
-  mapped.totalsMapped =
-    TestPeer::totalFitsScale(chain) == (inPlace ? factor : 1.0);
+  mapped.totalsMapped = true;
   for (size_t i = 0; i < rescaleN; ++i)
     mapped.totalsMapped = mapped.totalsMapped &&
-      (inPlace ? totals[i] == totalsBefore[i] * factor &&
-                   std::fabs(totals[i] - gathered[i]) <=
-                     rescaleMapTolerance * (1.0 + std::fabs(gathered[i]))
-               : totals[i] == gathered[i]);
+      totals[i] == totalsBefore[i] * factor &&
+      std::fabs(totals[i] - gathered[i]) <=
+        rescaleMapTolerance * (1.0 + std::fabs(gathered[i]));
   return mapped;
 }
 
-/// The checks on what takeOrbitStep read off, then one more step with the
-/// cache's factor forced past its bound: the step re-derives the cache from
-/// the scaled leaves in tree order, bitwise, and resets the factor.
-template <typename Step>
-void checkOrbitStep(const char* label, const OrbitStep& mapped,
-                    ConstantLeafSampler& sampler, FrozenForest& frozen,
-                    const Step& step) {
-  frozen.moveTo(1.0);
-  TestPeer::totalFitsScale(frozen.chain) = 1.0e6;
-  double forced = 0.0;
-  step(&forced);
-  bool totalsRederived = forestTotals(sampler, 0) == frozen.gatherTotals() &&
-                         TestPeer::totalFitsScale(frozen.chain) == 1.0;
+/// The checks on what takeOrbitStep read off.
+void checkOrbitStep(const char* label, const OrbitStep& mapped) {
   checkLabeled(mapped.taken && mapped.factor != 1.0, label,
                "the frozen state takes the step");
   checkLabeled(mapped.kMapped, label, "k is divided by the factor");
@@ -591,11 +576,8 @@ void checkOrbitStep(const char* label, const OrbitStep& mapped,
                "every occupied leaf of every tree is multiplied by the "
                "factor, an empty one left as it was");
   checkLabeled(mapped.totalsMapped, label,
-               "totalFits is scaled in place with the factor accumulated "
-               "inside the bound, re-derived past it");
-  checkLabeled(totalsRederived, label,
-               "past the bound totalFits is re-derived from the leaves in "
-               "tree order, bitwise, and the factor reset");
+               "totalFits is multiplied by the factor and stays the leaves' "
+               "sum");
 }
 
 /// The fixtures every move along the orbit declines on with no generator
@@ -818,7 +800,7 @@ void runForestRescaleTests() {
                "inactive ones left as they were");
   checkLabeled(workingMapped, label,
                "the working response is the scaled latents less the offset");
-  checkOrbitStep(label, mapped, *sampler, frozen, step);
+  checkOrbitStep(label, mapped);
 
   // 3. Inertness: each decline consumes no generator draw.
   frozen.moveTo(1.0);
@@ -1178,7 +1160,7 @@ double runCollapsedStateTests(const char* label, ConstantLeafSampler& sampler,
                label,
                "the move leaves the latents, the working response and the "
                "precisions as they were");
-  checkOrbitStep(label, mapped, sampler, frozen, step);
+  checkOrbitStep(label, mapped);
   frozen.moveTo(1.0);
   return ks;
 }
@@ -1253,11 +1235,10 @@ void checkStepLimit(const RescaleData& data, ext_rng* rng) {
 }
 
 /// What a sweep's start holds that a canceled sweep must give back: every
-/// forest's leaves, totalFits, accumulated factor and k, and the response's
-/// latents, precisions, row marks and working response. A row out of the
-/// likelihood (a precision of 0) records its working response as 0: no draw
-/// reads it, and a restore rebuilds it from the latents where it may have held
-/// a cold start's value.
+/// forest's leaves, totalFits and k, and the response's latents, precisions,
+/// row marks and working response. A row out of the likelihood (a precision of
+/// 0) records its working response as 0: no draw reads it, and a restore
+/// rebuilds it from the latents where it may have held a cold start's value.
 struct Standing {
   std::vector<double> forests, response;
 
@@ -1269,7 +1250,6 @@ struct Standing {
       }
       const std::vector<double>& total = TestPeer::totalFitsInForest(chain, f);
       forests.insert(forests.end(), total.begin(), total.end());
-      forests.push_back(TestPeer::forestTotalFitsScale(chain, f));
       forests.push_back(TestPeer::forestKAt(chain, f));
     }
     const double* latents = TestPeer::latents(chain);

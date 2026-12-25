@@ -964,12 +964,6 @@ constexpr double collapsedRescaleSliceWidth = 0.5;
 constexpr int rescaleSliceStepLimit = 20;
 constexpr double collapsedRescaleProbability = 0.25;
 
-/// The most a multiplicative bulk transform may scale a forest's totalFits in
-/// place, either way, before the cache is re-derived from the leaves. A gap
-/// the cache carries is then multiplied by at most the square of this, so it
-/// stays within a few times the additive rounding the sweep leaves.
-constexpr double totalFitsScaleBound = 2.0;
-
 /// A chain's sweeps from one sum of each forest's trees to the next. In
 /// between a forest's totalFits is kept by adding and taking away, so rounding
 /// at the largest size it has been at stays in it until the sum. One sum costs
@@ -2839,10 +2833,8 @@ public:
     for (Forest<L, ResidT>& forest : forests_) rebuildForestTotalFits(forest);
   }
 
-  /// One forest's totalFits re-summed from its trees' fits, which clears any
-  /// factor a multiplicative transform applied in place.
+  /// One forest's totalFits re-summed from its trees' fits.
   void rebuildForestTotalFits(Forest<L, ResidT>& forest) {
-    forest.totalFitsScale = 1.0;
     std::fill(forest.totalFits.begin(), forest.totalFits.end(), 0.0);
     foldFits<std::plus<>>(
       forest.numTrees, data_.numObservations,
@@ -3883,7 +3875,6 @@ public:
   void resetPriorForestTotals(Forest<L, ResidT>& forest) {
     misc_setVectorToConstant(forest.totalFits.data(), data_.numObservations,
                              0.0);
-    forest.totalFitsScale = 1.0;
   }
 
   /// Draws every hyperparameter the chain draws from its prior and installs
@@ -4294,7 +4285,6 @@ public:
     size_t n = data_.numObservations;
     for (Forest<L, ResidT>& forest : forests_) {
       misc_setVectorToConstant(forest.totalFits.data(), n, 0.0);
-      forest.totalFitsScale = 1.0;
 
       for (size_t t = 0; t < forest.numTrees; ++t) {
         TreeLeafScale<L, ResidT> treeScale(forest, t);
@@ -4940,7 +4930,6 @@ public:
     for (size_t f = 0; f < forests_.size(); ++f) {
       Forest<L, ResidT>& forest = forests_[f];
       misc_setVectorToConstant(forest.totalFits.data(), n, 0.0);
-      forest.totalFitsScale = 1.0;
       if constexpr (L::hasVectorParams) {
         forest.leaf.reinitialize(
           data_, replacementStandardization(forest.leaf, replacement, held),
@@ -5142,7 +5131,6 @@ public:
         forest.leaf.reinitialize(data_, supplied, rows);
         convertLinearForest(forest, forest.paramsByTree, previous, kept, rows);
         misc_setVectorToConstant(forest.totalFits.data(), n, 0.0);
-        forest.totalFitsScale = 1.0;
         for (size_t t = 0; t < forest.numTrees; ++t) {
           setTreeFitsFromParameterBlocks(forest, t, forest.paramsByTree[t]);
           addTreeFitsToTotal(forest, t);
@@ -5499,7 +5487,6 @@ public:
       markRebuildAt(f, 0);
       forest.testLeaves.markEveryTreeStale();
       misc_setVectorToConstant(forest.totalFits.data(), n, 0.0);
-      forest.totalFitsScale = 1.0;
 
       if constexpr (L::hasFunctionParams) {
         forest.leaf.regatherTrainingCovariates(data_);
@@ -6674,7 +6661,6 @@ public:
     Forest<L, ResidT>& forest = forests_[f];
     size_t n = data_.numObservations;
     misc_setVectorToConstant(forest.totalFits.data(), n, 0.0);
-    forest.totalFitsScale = 1.0;
     size_t paramStride = 1;
     if constexpr (L::hasVectorParams) paramStride = forest.leaf.numParams();
     for (size_t t = 0; t < forest.numTrees; ++t) {
@@ -8714,7 +8700,8 @@ private:
 #ifndef NDEBUG
   /// Folds forest f's working response for this sweep into its running
   /// maximum of max_i |forestY_i| since its trees were last summed
-  /// (totalFitsSumInterval), the scale its cache's rounding grows with. A
+  /// (totalFitsSumInterval), the scale its cache's rounding grows with, and
+  /// which a rescaling step multiplies as it does that rounding. A
   /// combiner's response divides by the forest's multiplier, which the
   /// amplitude snap lets reach 2^26 times the data's scale.
   void noteForestResponseScale(size_t f, const double* forestY) {
@@ -8771,13 +8758,10 @@ private:
   void assertForestCachesMatchLeaves() const {
     assertTestLeavesMatchTrees();
     if constexpr (leafIsConstant)
-      for (size_t f = 0; f < forests_.size(); ++f) {
+      for (size_t f = 0; f < forests_.size(); ++f)
         assert(totalFitsMatchLeaves(
           forests_[f],
           f < forestResponseScale_.size() ? forestResponseScale_[f] : 0.0));
-        assert(forests_[f].totalFitsScale >= 1.0 / totalFitsScaleBound &&
-               forests_[f].totalFitsScale <= totalFitsScaleBound);
-      }
   }
 #endif
 
@@ -9145,14 +9129,10 @@ private:
   }
 
   /// Moves orbitForests along the scale orbit: every occupied leaf of every
-  /// tree multiplied by \p factor, the group's k divided by it, and each
-  /// forest's totalFits brought along. An empty leaf sits at zero and stays
-  /// there. totalFits is multiplied in place while the forest's accumulated
-  /// factor stays within [1 / totalFitsScaleBound, totalFitsScaleBound], and
-  /// re-derived from the scaled leaves in tree order when it would leave that
-  /// range: a cache gap a factor multiplies compounds across sweeps, so the
-  /// factor is what bounds it, and every move on the orbit multiplies into the
-  /// one accumulated factor. Draws nothing and reads nothing of the response.
+  /// tree and each forest's totalFits multiplied by \p factor, the group's k
+  /// divided by it. An empty leaf sits at zero and stays there. The rounding
+  /// totalFits carries is multiplied with it, until its trees are next summed
+  /// (totalFitsSumInterval). Draws nothing and reads nothing of the response.
   void scaleOrbitForests(double factor) {
     if constexpr (std::is_same_v<L, ConstantGaussianLeaf>) {
       const size_t n = data_.numObservations;
@@ -9169,14 +9149,11 @@ private:
               mu[static_cast<size_t>(nodeIndex)] *= factor;
         }
         forest.k = scaledK;
-        double scale = forest.totalFitsScale * factor;
-        if (scale >= 1.0 / totalFitsScaleBound && scale <= totalFitsScaleBound) {
-          double* total = forest.totalFits.data();
-          for (size_t i = 0; i < n; ++i) total[i] *= factor;
-          forest.totalFitsScale = scale;
-        } else {
-          rebuildForestTotalFits(forest);
-        }
+        double* total = forest.totalFits.data();
+        for (size_t i = 0; i < n; ++i) total[i] *= factor;
+#ifndef NDEBUG
+        if (f < forestResponseScale_.size()) forestResponseScale_[f] *= factor;
+#endif
       }
     } else {
       (void) factor;
@@ -9390,7 +9367,6 @@ private:
     CollapsedUndo& undo = collapsedUndo_;
     undo.leaves.clear();
     undo.totalFits.clear();
-    undo.totalFitsScales.clear();
     undo.ks.clear();
     for (std::size_t f : orbitForests()) {
       const Forest<L, ResidT>& forest = forests_[f];
@@ -9399,7 +9375,6 @@ private:
                            forest.muByTree[t].end());
       undo.totalFits.insert(undo.totalFits.end(), forest.totalFits.begin(),
                             forest.totalFits.end());
-      undo.totalFitsScales.push_back(forest.totalFitsScale);
       undo.ks.push_back(forest.k);
     }
     const double* latents = response_->latents();
@@ -9408,10 +9383,10 @@ private:
   }
 
   /// Puts back, bit for bit, what keepCollapsedUndo kept: the orbit
-  /// forests' leaves, totalFits, accumulated factors and k, and the latents,
-  /// the working response rebuilt from them, with their row marks. Called
-  /// only on a sweep the move took; between the two, only the move and the
-  /// augmentation draw may run, so every tree keeps its nodes.
+  /// forests' leaves, totalFits and k, and the latents, the working response
+  /// rebuilt from them, with their row marks. Called only on a sweep the move
+  /// took; between the two, only the move and the augmentation draw may run,
+  /// so every tree keeps its nodes.
   void undoCollapsedRescale() {
     const CollapsedUndo& undo = collapsedUndo_;
     assert(undo.ks.size() == orbitForests().size() &&
@@ -9429,7 +9404,10 @@ private:
       std::copy(totals, totals + forest.totalFits.size(),
                 forest.totalFits.begin());
       totals += forest.totalFits.size();
-      forest.totalFitsScale = undo.totalFitsScales[g];
+#ifndef NDEBUG
+      if (f < forestResponseScale_.size())
+        forestResponseScale_[f] *= forest.k / undo.ks[g];
+#endif
       forest.k = undo.ks[g++];
     }
     assert(leaves == undo.leaves.data() + undo.leaves.size());
@@ -10394,11 +10372,11 @@ private:
   std::vector<double> orbitFits_, orbitOthers_;
   // what the collapsed move and the augmentation draw that completes it
   // change, as keepCollapsedUndo found them: per orbit forest, in
-  // orbitForests order, every tree's leaves, totalFits, the accumulated
-  // factor and k; and the latents with their row marks. Written by every
-  // collapsed move; read only by undoCollapsedRescale
+  // orbitForests order, every tree's leaves, totalFits and k; and the latents
+  // with their row marks. Written by every collapsed move; read only by
+  // undoCollapsedRescale
   struct CollapsedUndo {
-    std::vector<double> leaves, totalFits, totalFitsScales, ks, latents;
+    std::vector<double> leaves, totalFits, ks, latents;
     std::vector<std::uint8_t> rowMarks;
   } collapsedUndo_;
   // the map's anchor s, and the response units in one s, which a stated sd is

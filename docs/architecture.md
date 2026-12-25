@@ -280,22 +280,16 @@ Polya-Gamma augmentation drawn against the current margins immediately
 before each category's own forest updates (`drawForestGlue`).
 
 A forest's cached fits (`totalFits`) are kept by difference updates, so they
-may differ from the forest's leaves gathered in tree order by additive
-rounding only. A transform that writes leaf values in bulk and is additive -
-the multinomial level shift in `afterCombine`, the level-fiber shift - may
-update the cache in place. A multiplicative one - the probit rescaling step -
-may update it in place while the forest's accumulated factor since the
-cache was last re-derived (`Forest::totalFitsScale`) stays within [1/2, 2],
-and re-derives the cache from the leaves when the factor would leave that
-range, so a gap the factors multiply stays bounded. Every other
-re-derivation - a state install, a data or model change - resets the factor
-to 1; a stored state holds the leaves, not the cache, so it never carries a
-scaled gap. `Chain::run` checks the rule, the factor's range included, in
-debug builds.
+may differ from the forest's leaves gathered in tree order by rounding only.
+A transform that writes leaf values in bulk makes the same change to the
+cache in place: the multinomial level shift in `afterCombine` and the
+level-fiber shift add to it, and the rescaling steps multiply it, with the
+rounding it carries. `Chain::run` checks the rule in debug builds.
 
 Difference updates never give rounding back: a sweep at an offset of 1e16
-would leave errors near 1 in the cache of a fit near 1, and single storage
-drifts a little at any size. So every 100th sweep of a chain
+would leave errors near 1 in the cache of a fit near 1, single storage
+drifts a little at any size, and the factors of successive rescaling steps
+compound. So every 100th sweep of a chain
 (`totalFitsSumInterval`) ends each forest by summing its trees in place of the
 last difference update. The chain counts its own sweeps, over any number of
 runs, and nothing it holds decides when, so neither the cutting of a run, the
