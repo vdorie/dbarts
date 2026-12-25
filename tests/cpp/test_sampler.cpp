@@ -301,10 +301,6 @@ static void checkFusedSuffstatShape(size_t n, size_t numBurnIn, ext_rng* rng,
                 "%s n = %lu: fused sums match the stock gather bitwise", kind,
                 static_cast<unsigned long>(n));
   check(fused.sumsAgreeBitwise, label);
-  std::snprintf(label, sizeof(label),
-                "%s n = %lu: every tree took the fused pass",
-                kind, static_cast<unsigned long>(n));
-  check(fused.numTreesFused == sampler.chain(0).numTrees(), label);
   printf("ok: %s fused suffstat at n = %lu\n", kind,
          static_cast<unsigned long>(n));
 }
@@ -321,130 +317,6 @@ static void testFusedSuffstatMatchesStock(ext_rng* rng) {
       checkFusedSuffstatShape<float>(n, 2, rng, weighted);
     }
   }
-}
-
-// Every eligibility clause is otherwise a silent decline, so each one is
-// pinned positively through the fused run counter. The clauses are
-// compile-time (leaf shape) or O(1) (weights, leafOf freshness); the
-// stale-map clause is exercised where that state already gets set up, in
-// test_moves.cpp's testLeafOfConsistency.
-static void testFusedSuffstatDeclines(ext_rng* rng) {
-  const size_t n = 300, p = 3;
-  std::vector<double> x(n * p), y(n), w(n);
-  for (double& v : x) v = runif01();
-  for (size_t i = 0; i < n; ++i) {
-    y[i] = 4.0 * (x[i] - 0.5) + 2.0 * x[i + n] + 0.2 * (runif01() - 0.5);
-    w[i] = 0.5 + runif01();
-  }
-
-  SamplerOptions options;
-  options.numTrees = 20;
-  Results empty;
-
-  // covered: the plain gaussian constant leaf, from the very first sweep -
-  // there is no gate on a tree whose root is still its only bottom
-  {
-    ConstantLeafSampler sampler(x.data(), y.data(), n, p, nullptr, nullptr,
-                                ResponseFamily::gaussian, 1.0, 3.0,
-                                0.37804942330213542, options, &rng);
-    sampler.run(1, 0, empty);
-    check(TestPeer::fusedSuffstatRuns(sampler.chain(0)) == options.numTrees,
-          "the fused suffstat runs on a fresh sampler's first sweep");
-    size_t before = TestPeer::fusedSuffstatRuns(sampler.chain(0));
-    sampler.run(1, 0, empty);
-    check(TestPeer::fusedSuffstatRuns(sampler.chain(0)) - before ==
-            options.numTrees,
-          "the fused suffstat runs for every tree of a burned-in sweep");
-  }
-
-  // covered: non-null weights, which take the second bank set rather than
-  // declining - with them logistic, negbin, t, the heteroscedastic mean
-  // forest, BCF and multinomial
-  {
-    ConstantLeafSampler sampler(x.data(), y.data(), n, p, w.data(), nullptr,
-                                ResponseFamily::gaussian, 1.0, 3.0,
-                                0.37804942330213542, options, &rng);
-    sampler.run(2, 0, empty);
-    check(TestPeer::fusedSuffstatRuns(sampler.chain(0)) == 2 * options.numTrees,
-          "weights take the fused suffstat");
-  }
-
-  // covered: the opt-in fp32 residual
-  {
-    SamplerOptions fp32Options = options;
-    fp32Options.fp32Residual = true;
-    Sampler<ConstantGaussianLeaf, float> sampler(
-      x.data(), y.data(), n, p, nullptr, nullptr, ResponseFamily::gaussian,
-      1.0, 3.0, 0.37804942330213542, fp32Options, &rng);
-    sampler.run(2, 0, empty);
-    check(TestPeer::fusedSuffstatRuns(sampler.chain(0)) == 2 * options.numTrees,
-          "the fp32 residual takes the fused suffstat");
-  }
-
-  // declined: the vector leaf keeps no node averages at all, and the function
-  // leaf keeps the dense slab in place of a leafOf map
-  {
-    std::vector<size_t> covariates = {2};
-    SamplerOptions leafOptions = options;
-    leafOptions.leafCovariateColumns = covariates.data();
-    leafOptions.numLeafCovariates = 1;
-    Sampler<LinearGaussianLeaf> linear(
-      x.data(), y.data(), n, p, nullptr, nullptr, ResponseFamily::gaussian,
-      1.0, 3.0, 0.37804942330213542, leafOptions, &rng);
-    linear.run(2, 0, empty);
-    check(TestPeer::fusedSuffstatRuns(linear.chain(0)) == 0,
-          "the vector leaf declines the fused suffstat");
-
-    leafOptions.gpMaxLeafSize = 100;
-    Sampler<GPGaussianLeaf> gp(
-      x.data(), y.data(), n, p, nullptr, nullptr, ResponseFamily::gaussian,
-      1.0, 3.0, 0.37804942330213542, leafOptions, &rng);
-    gp.run(2, 0, empty);
-    check(TestPeer::fusedSuffstatRuns(gp.chain(0)) == 0,
-          "the function leaf declines the fused suffstat");
-  }
-
-  // covered: both combiners always supply non-null weights, so the two
-  // multi-forest models ride the weighted pass with no rule of their own
-  {
-    std::vector<double> z(n), yBcf(n);
-    for (size_t i = 0; i < n; ++i) {
-      z[i] = runif01() < 0.5 ? 1.0 : 0.0;
-      yBcf[i] = 2.0 * x[i] + z[i] * (1.0 + x[i + n]) + 0.2 * (runif01() - 0.5);
-    }
-    AmplitudeSpec spec;
-    spec.mu.numTrees = 20; spec.mu.base = 0.95; spec.mu.power = 2.0;
-    spec.tau.numTrees = 15; spec.tau.base = 0.95; spec.tau.power = 2.0;
-    spec.z = z.data();
-    Sampler<ConstantGaussianLeaf> bcf(
-      x.data(), yBcf.data(), n, p, nullptr, nullptr, 1.0, 3.0,
-      0.37804942330213542, options, spec, &rng);
-    bcf.run(2, 0, empty);
-    check(TestPeer::fusedSuffstatRuns(bcf.chain(0)) ==
-            2 * (spec.mu.numTrees + spec.tau.numTrees),
-          "BCF takes the fused suffstat through its combiner weights");
-  }
-  {
-    const size_t K = 3;
-    std::vector<int> counts(n * K, 0), trials(n, 1);
-    for (size_t i = 0; i < n; ++i) {
-      size_t label = static_cast<size_t>(runif01() * static_cast<double>(K));
-      counts[(label < K ? label : K - 1) * n + i] = 1;
-    }
-    MultinomialSpec spec;
-    spec.numCategories = K;
-    spec.counts = counts.data();
-    spec.trials = trials.data();
-    spec.forest.numTrees = 15;
-    Sampler<ConstantGaussianLeaf> multinomial(x.data(), n, p, options, spec,
-                                              &rng);
-    multinomial.run(2, 0, empty);
-    check(TestPeer::fusedSuffstatRuns(multinomial.chain(0)) ==
-            2 * K * spec.forest.numTrees,
-          "multinomial takes the fused suffstat through its omega weights");
-  }
-
-  printf("ok: fused suffstat clause set\n");
 }
 
 // The cooperative cancellation the R interrupt handler drives: run() polls the
@@ -19414,7 +19286,6 @@ void runSamplerTests(ext_rng* rng) {
   testEndToEndGaussianFp32(rng);
   testGatherTailShapes(rng);
   testFusedSuffstatMatchesStock(rng);
-  testFusedSuffstatDeclines(rng);
   testRunCancellation(rng);
   testDrawCallbackFiring();
   testDrawCallbackStride();

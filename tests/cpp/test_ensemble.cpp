@@ -599,9 +599,9 @@ void checkOrbitStep(const char* label, const OrbitStep& mapped,
 }
 
 /// The fixtures every move along the orbit declines on with no generator
-/// draw, the move's toggles on throughout: its own family at a fixed k and
-/// on a stale tree map, every other family it might be built beside, a
-/// variance forest, a linear leaf and two forests that share no total.
+/// draw, the move's toggles on throughout: its own family at a fixed k, every
+/// other family it might be built beside, a variance forest, a linear leaf and
+/// two forests that share no total.
 /// declines is a callable on a chain of either leaf, true where the move
 /// declines without a draw.
 template <typename Declines>
@@ -623,13 +623,6 @@ void checkOrbitDeclines(const char* move, const RescaleData& data,
     return sampler;
   };
   report(declines(build(eligible, false, 0)->chain(0)), "at a fixed k");
-  {
-    std::unique_ptr<ConstantLeafSampler> stale = build(eligible, true, 0);
-    stale->sampleTreesFromPrior();
-    report(TestPeer::leafOfStale(stale->chain(0), 0) != 0 &&
-             declines(stale->chain(0)),
-           "on a stale tree map");
-  }
   const std::pair<ResponseFamily, const char*> families[] = {
     {ResponseFamily::probit, "under the probit family"},
     {ResponseFamily::logistic, "under the logistic family"},
@@ -1833,11 +1826,11 @@ void runEnsembleTests() {
   ext_rng_destroy(levelRng);
 
   // The same arm entered from a prior tree draw, which is where a fresh
-  // bart2 sampler starts. That entry leaves every obs-to-leaf map marked for
-  // rebuild and every leaf at zero against a zeroed aggregate, so a shift
-  // taken through the stale maps would put a constant in the residual that
-  // totalFits then carries for the rest of the run - and, being carried, it
-  // shows on every later sweep rather than only the first.
+  // bart2 sampler starts, every leaf at zero against a zeroed aggregate. A
+  // shift that did not reach the rows, their maps not naming the leaves it
+  // moved, would put a constant in the residual that totalFits then carries
+  // for the rest of the run - and, being carried, it shows on every later
+  // sweep rather than only the first.
   ext_rng* priorRng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
   ext_rng_setSeed(priorRng, 777u);
   ConstantLeafSampler fromPrior(x.data(), y.data(), ensembleN, ensembleP,

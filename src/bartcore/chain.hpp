@@ -1045,8 +1045,6 @@ struct LiveTrees {};
 
 /// What Chain::checkFusedSuffstatAgainstStock reports.
 struct FusedSuffstatCheck {
-  /// Trees whose eligibility predicate accepted; the rest declined to stock.
-  std::size_t numTreesFused = 0;
   /// The fused roll wrote treeY bit-for-bit as rollTreeResidual does.
   bool residualsAgreeBitwise = true;
   /// Every leaf's sumWeights and sumWeightedResponse agreed bitwise.
@@ -2521,7 +2519,6 @@ public:
       if constexpr (TreeDrawLeafModel<L>)
         if (restartMonotone) std::fill(table->begin(), table->end(), 0.0);
       writeLeafOfBelow(tree, 0, forest.leafOf.data() + t * n);
-      forest.leafOfStale[t] = 0;
     } else if constexpr (L::hasVectorParams) {
       writeParameterFitsBelow(forest, tree, 0, table->data(),
                               forest.treeFits.data() + t * n);
@@ -3055,16 +3052,7 @@ public:
           if constexpr (!leafIsConstant)
             treeFits = forest.treeFits.data() + t * n;
 
-          // the roll and the node-average suffstat go in one obs-order pass
-          // where the fusion is eligible; everywhere else the stock pair runs
-          if (!rollAndSetNodeAveragesFused(forest, t, forestY, forestWeights)) {
-            rollTreeResidual(forest, t, forestY);
-
-            // constant-leaf node means, recomputed against this sweep's residual
-            if constexpr (leafTracksNodeAverages)
-              forest.trees[t].setNodeAverages(forest.treeY.data(),
-                                              forestWeights);
-          }
+          rollAndSetNodeAverages(forest, t, forestY, forestWeights);
 
           bool stepTaken = false;
           StepType stepType = StepType::change;
@@ -3095,27 +3083,20 @@ public:
               forest.trees[t].compactMaskPoolIfNeeded(data_);
           }
 
-          // leafOf catches up with the settled move: rejections restore the
-          // partition exactly and write nothing, an accepted move patches only
-          // its repartitioned subtree, and a tree marked stale (wholesale
-          // structure reset with fits left cached) rebuilds in full
-          if constexpr (leafIsConstant) {
-            bool wasStale = forest.leafOfStale[t] != 0;
-            if (wasStale) {
-              rebuildLeafOf(forest, t);
-            } else if (stepTaken) {
+          // leafOf catches up with an accepted move, which moves rows in the
+          // subtree it changed alone; a rejected one moves none
+          if constexpr (leafIsConstant)
+            if (stepTaken) {
               updateLeafOfBelow(forest, t, changedNode);
+              // the constrained leaf reads muByTree through the move phase
+              // (frozen neighbors) and its draw updates the block in place, so
+              // it must stay sized and feasible across a birth or a death. A
+              // birth draws its two children and a death its merged leaf from
+              // their exact constrained conditionals; the draw then redraws
+              // every leaf.
+              if constexpr (TreeDrawLeafModel<L>)
+                maintainMonotoneLeafStore(forest, t, stepType, changedNode);
             }
-            // the constrained leaf reads muByTree through the move phase (frozen
-            // neighbors) and its draw updates the surviving block in place, so it
-            // must stay sized and feasible across an accepted birth/death rather
-            // than be zeroed and refilled. A birth draws its two children and a
-            // death its merged leaf from their exact constrained conditionals;
-            // the draw then redraws every leaf.
-            if constexpr (TreeDrawLeafModel<L>)
-              maintainMonotoneLeafStore(forest, t, wasStale, stepTaken, stepType,
-                                        changedNode);
-          }
 
           // the draw writes this tree's new leaf values: the constant leaf's mu
           // table, or the dense slab
@@ -3764,36 +3745,18 @@ public:
   /// current cut grid - the distribution the move kernels price, so the CGM
   /// prior CONDITIONED on carrying no empty leaf - and return the forest to the
   /// zero-fit state a freshly constructed chain carries: every tree's leaf
-  /// parameters are zero, hence every tree's fit is identically zero,
-  /// totalFits is zero, and the constant leaf's obs-to-leaf map is all-root.
-  /// The cached-fits evaluator the next sweep's residual roll reads -
-  /// mu[leafOf] for the constant leaf, the dense treeFits row otherwise -
-  /// therefore agrees with totalFits, and every map entry is in bounds for the
-  /// reset arena. Leaving the pre-reset fits behind instead is what broke once:
-  /// zeroing mu alone left totalFits summing fits the cache could no longer
-  /// reproduce, and the displacement that injects is carried forward by every
-  /// later sweep rather than healing.
+  /// parameters are zero, hence every tree's fit is identically zero, and so is
+  /// totalFits. The constant leaf's obs-to-leaf map names the leaves of the
+  /// trees drawn. The cached-fits evaluator the next sweep's residual roll
+  /// reads - mu[leafOf] for the constant leaf, the dense treeFits row otherwise
+  /// - therefore agrees with totalFits; a gap between them would be carried
+  /// forward by every later sweep.
   ///
   /// The reset is FOREST-ONLY. sigma, k, the DART probabilities, the BCF /
   /// multinomial glue, the variance forest, the saved-tree buffers and the
   /// response's latent block (z, omega, cutpoints, shape) are untouched,
   /// exactly as sampleNodeParametersFromPrior leaves them; the next sweep
   /// draws the latents from the new trees before anything reads them.
-  ///
-  /// Two deviations from a freshly constructed chain are deliberate, and both
-  /// are load-bearing: leafOfStale[t] is left at 1 where a fresh chain has 0,
-  /// and muByTree[t] is sized to the drawn tree where a fresh chain holds a
-  /// single root.
-  ///
-  /// Do NOT rebuild the map with rebuildLeafOf (or installLeafOfAndAddToTotal)
-  /// here. Either clears leafOfStale, which makes the fused roll+suffstat pass
-  /// eligible on the first post-reset sweep; that pass is bitwise-identical on
-  /// the residual but deliberately NOT on the suffstat association, so it
-  /// would move the draws of every call site - bart2's default init is this
-  /// entry with no parameter draw after it, so its sweep 1 depends on the
-  /// decline. The all-root memset keeps the decline and is in bounds for every
-  /// tree while gathering mu[0] == 0, so the roll's cached term is exactly
-  /// zero against the zeroed totalFits.
   ///
   /// An exception part way, an allocation failure or the attempt cap, leaves
   /// the trees drawn before it drawn, the tree being drawn a single leaf at 0
@@ -3896,25 +3859,10 @@ public:
       zeroLeafTable(forest.paramsByTree[t], forest.trees[t].nodes.size() *
                                               forest.leaf.numParams());
     if constexpr (leafIsConstant) {
-      // mu must be resized to the grown tree here: a ParamScoringLeafModel
-      // (monotone) reads muByTree for frozen neighbors DURING the first
-      // move, before the stale rebuild in maintainMonotoneLeafStore runs,
-      // so a block left at its size-1 root would be read out of bounds.
-      // The all-equal zero seed is monotone-feasible (every neighbor bound
-      // holds with equality) and is exactly what the first draw reassigns,
-      // so the conjugate constant leaf - which never reads mu in the move
-      // - is byte-unchanged.
+      // a ParamScoringLeafModel (monotone) reads the table for frozen
+      // neighbors during the first move, and equal values are in the cone
       zeroLeafTable(forest.muByTree[t], forest.trees[t].nodes.size());
-      // the map is the evaluator's other half and moves with the values:
-      // assign never shrinks capacity, so a draw that SHRINKS the arena
-      // would leave leafOf naming node ids past mu's .size() and the
-      // gather would read stale bytes rather than fault. All-root is in
-      // bounds for every tree (nodes.size() >= 1) and gathers mu[0] == 0.
-      std::memset(forest.leafOf.data() + t * n, 0,
-                  n * sizeof(std::uint32_t));
-      // still marked for rebuild at the tree's own draw, which is also
-      // what declines the fused suffstat pass for this sweep
-      forest.leafOfStale[t] = 1;
+      writeLeafOfBelow(forest.trees[t], 0, forest.leafOf.data() + t * n);
     } else if constexpr (CovariateLeafModel<L>) {
       // vector and function leaves carry the dense slab in place of the
       // (mu, leafOf) pair; for the function leaf the row IS the parameters
@@ -4368,7 +4316,6 @@ public:
           }
 
           setTreeFitsFromParameters(forest, t, forest.paramByNode);
-          if (forest.leafOfStale[t] != 0) rebuildLeafOf(forest, t);
         } else if constexpr (L::hasFunctionParams) {
           // prior fits land directly in the tree's fit slab
           double* treeFits = forest.treeFits.data() + t * n;
@@ -7400,9 +7347,8 @@ private:
   /// weights, so it is meaningful only for a single-forest chain with no
   /// variance forest (elsewhere run() supplies combiner or mean weights).
   /// Draws no rng and makes no move, so the chain's draw sequence is
-  /// untouched; it does advance the fused run counter, and it leaves treeY
-  /// and the node statistics where a roll-only sweep would - both are
-  /// recomputed at the top of every tree body.
+  /// untouched; it leaves treeY and the node statistics where a roll-only
+  /// sweep would - both are recomputed at the top of every tree body.
   FusedSuffstatCheck checkFusedSuffstatAgainstStock() {
     FusedSuffstatCheck result;
     if constexpr (!leafIsConstant) {
@@ -7432,12 +7378,7 @@ private:
         }
 
         std::copy(entering.begin(), entering.end(), forest.treeY.begin());
-        if (!rollAndSetNodeAveragesFused(forest, t, forestY, forestWeights)) {
-          std::copy(stockResid.begin(), stockResid.end(),
-                    forest.treeY.begin());
-          continue;
-        }
-        ++result.numTreesFused;
+        rollAndSetNodeAverages(forest, t, forestY, forestWeights);
         for (size_t i = 0; i < n; ++i)
           if (forest.treeY[i] != stockResid[i])
             result.residualsAgreeBitwise = false;
@@ -8131,7 +8072,6 @@ private:
     if constexpr (leafIsConstant) {
       forest.muByTree.assign(forest.numTrees, std::vector<double>(1, 0.0));
       forest.leafOf.assign(n * forest.numTrees, 0);
-      forest.leafOfStale.assign(forest.numTrees, 0);
     } else {
       forest.treeFits.assign(n * forest.numTrees, 0.0);
     }
@@ -8153,11 +8093,9 @@ private:
     }
   }
 
-  /// Full obs-to-leaf rebuild for a wholesale partition change; clears the
-  /// tree's staleness mark.
+  /// Full obs-to-leaf rebuild for a wholesale partition change.
   void rebuildLeafOf(Forest<L, ResidT>& forest, size_t t) {
     updateLeafOfBelow(forest, t, 0);
-    forest.leafOfStale[t] = 0;
   }
 
   /// rebuildLeafOf + addTreeFitsToTotal in one walk over the new bottoms
@@ -8180,7 +8118,6 @@ private:
         total[obs] += value;
       }
     }
-    forest.leafOfStale[t] = 0;
   }
 
   /// Build the nullable variance forest (heteroscedastic): calibrate its scale
@@ -8702,43 +8639,29 @@ private:
              StoreRow{forest.treeY.data()});
   }
 
-  /// The residual roll and the pre-move node-average suffstat in ONE pass: the
-  /// rows are rolled as rollTreeResidual rolls them, and each is added to its
-  /// node's sums, few enough to stay in L1, so setNodeAverages' gather over the
-  /// rows of each leaf never runs. That gather is the largest single pass in a
-  /// sweep, which is what the fusion removes.
+  /// treeY <- the residual tree t owns, and its leaves' sums of it where the
+  /// leaf reads them (leafTracksNodeAverages).
   ///
-  /// Weighted families sum w beside w r. Unweighted, sumWeights is the member
-  /// count and takes no second sum.
-  ///
-  /// Returns false, having written nothing, when the fusion is not eligible;
-  /// the caller then runs rollTreeResidual and Tree::setNodeAverages, which
-  /// stays the only path for every other caller of either. Eligible iff every
-  /// clause holds, each compile-time or O(1):
-  ///   leafIsConstant     - a row is summed at leafOf[i], and only the
-  ///                        constant leaf keeps that map
-  ///   !leafOfStale[t]    - a stale map still describes the PREVIOUS
-  ///                        partition, so it names node ids the current tree
-  ///                        need not have
-  ///
-  /// The sums are the two passes' to the bit (NodeSums).
-  bool rollAndSetNodeAveragesFused(Forest<L, ResidT>& forest, size_t t,
-                                   const double* forestY,
-                                   const double* forestWeights) {
-    if constexpr (!leafIsConstant) {
-      (void) forest; (void) t; (void) forestY; (void) forestWeights;
-      return false;
-    } else {
-      if (forest.leafOfStale[t] != 0) return false;
+  /// The constant leaf takes both in one pass: each row, as it is rolled, is
+  /// added to the sums of the node its map names, few enough to stay in L1. A
+  /// gather over the rows of each leaf, which the function leaf's dense fits
+  /// leave it with, is the largest single pass of a sweep. The sums are the
+  /// two passes' to the bit (NodeSums).
+  void rollAndSetNodeAverages(Forest<L, ResidT>& forest, size_t t,
+                              const double* forestY,
+                              const double* forestWeights) {
+    if constexpr (leafIsConstant) {
       withRowWeights(forestWeights, [&](auto weights) BARTCORE_ALWAYS_INLINE {
         rollAndSumLeaves(forest, t, forestY, weights);
       });
-      ++fusedSuffstatRuns_;
-      return true;
+    } else {
+      rollTreeResidual(forest, t, forestY);
+      if constexpr (leafTracksNodeAverages)
+        forest.trees[t].setNodeAverages(forest.treeY.data(), forestWeights);
     }
   }
 
-  /// rollAndSetNodeAveragesFused() once eligible, for one kind of sum.
+  /// rollAndSetNodeAverages() of a constant leaf, for one kind of sum.
   template <LeafSum kind>
   BARTCORE_ALWAYS_INLINE void rollAndSumLeaves(Forest<L, ResidT>& forest,
                                                size_t t, const double* forestY,
@@ -8753,9 +8676,8 @@ private:
     const std::uint32_t* leafOf = fit.leafOf;
 
 #ifndef NDEBUG
-    // The map addresses the sums and then the bottoms; a map that is fresh
-    // but wrong adds into nodes no bottom reads back. R's build defines
-    // NDEBUG, so this is live only in tests/cpp.
+    // A row the map sends to a node that is no bottom of the tree would join
+    // sums nothing reads.
     for (size_t i = 0; i < data_.numObservations; ++i)
       assert(leafOf[i] < tree.nodes.size() &&
              tree.at(static_cast<int32_t>(leafOf[i])).isBottom());
@@ -8951,25 +8873,16 @@ private:
   }
 
   /// Keep the constrained leaf's mu block consistent with an accepted move so
-  /// the following draw sweeps a feasible, correctly sized state. A stale tree
-  /// resets to the all-equal (feasible) zero vector; an accepted birth grows
+  /// the following draw sweeps a feasible, correctly sized state. A birth grows
   /// the block and draws the two children from their exact constrained
   /// conditional, never reading their slots, which a recycled node id leaves
-  /// stale; an accepted death draws the merged leaf inside its neighbor
-  /// bounds. Rejections leave the block, which still matches the restored
-  /// structure.
-  void maintainMonotoneLeafStore(Forest<L, ResidT>& forest, size_t t, bool wasStale,
-                                 bool stepTaken, StepType stepType,
-                                 int32_t changedNode)
+  /// stale; a death draws the merged leaf inside its neighbor bounds.
+  void maintainMonotoneLeafStore(Forest<L, ResidT>& forest, size_t t,
+                                 StepType stepType, int32_t changedNode)
     requires TreeDrawLeafModel<L>
   {
     Tree& tree(forest.trees[t]);
     std::vector<double>& mu(forest.muByTree[t]);
-    if (wasStale) {
-      zeroLeafTable(mu, tree.nodes.size());
-      return;
-    }
-    if (!stepTaken) return;
     if (stepType == StepType::birth) {
       // grow the block to the new node count, then draw the two children
       // from their exact constrained conditional, which writes both slots
@@ -9017,9 +8930,7 @@ private:
   /// bookkeeping of its own. f is exact in the algebra and holds to rounding
   /// in the arithmetic, sum_t c_t being zero only to the projection's accuracy,
   /// and that residual rides in totalFits until the trees are next summed
-  /// (totalFitsSumInterval) rather than clearing at the next sweep. All of it
-  /// holds only where tree t's obs-to-leaf map is current, which is what
-  /// accumulateLevelFactors' decline of a stale tree is for.
+  /// (totalFitsSumInterval) rather than clearing at the next sweep.
   ///
   /// A no-op consuming no rng below two eligible trees. shiftOut, when
   /// non-null, receives numTrees shifts, zero for a tree that declined.
@@ -9083,26 +8994,17 @@ private:
   /// their factors. Draws nothing and writes no state: the warm pass runs it
   /// for the scratch it sizes alone.
   ///
-  /// A tree sits out when its obs-to-leaf map is marked for rebuild, when a
-  /// leaf's prior sd is not positive or so small that the sum of its leaves'
-  /// precisions overflows (k at +Inf, or finite past about 1e154 leaf scales:
-  /// the prior pins the leaves), when their precision-weighted sum overflows,
-  /// and, for a constrained leaf, when it has an empty leaf
-  /// (ConstrainedLeafModel). The first, because a move is
-  /// fit-preserving only where the roll reads tree t's cached old fits as
-  /// mu[leafOf], and a stale map does not name this tree's leaves at all: it
-  /// is all-root, which the roll reads as a cached zero, so shifting the
-  /// leaves under it would leave a constant in the residual that totalFits
-  /// then carries for the rest of the run. Rebuilding here instead is refused
-  /// - it clears the mark, which makes the fused suffstat pass eligible a
-  /// sweep early and moves every draw after it.
+  /// A tree sits out when a leaf's prior sd is not positive or so small that
+  /// the sum of its leaves' precisions overflows (k at +Inf, or finite past
+  /// about 1e154 leaf scales: the prior pins the leaves), when their
+  /// precision-weighted sum overflows, and, for a constrained leaf, when it
+  /// has an empty leaf (ConstrainedLeafModel).
   LevelFactors accumulateLevelFactors(Forest<L, ResidT>& forest) {
     size_t m = forest.numTrees;
     levelVariance_.assign(m, 0.0);
     levelDraw_.assign(m, 0.0);
     LevelFactors factors{0, 0.0, 0.0};
     for (size_t t = 0; t < m; ++t) {
-      if (forest.leafOfStale[t] != 0) continue;
       TreeLeafScale<L, ResidT> treeScale(forest, t);
       Tree& tree(forest.trees[t]);
       const std::vector<double>& mu(forest.muByTree[t]);
@@ -9196,11 +9098,9 @@ private:
   /// Whether a move along the scale orbit of orbitForests can apply this
   /// sweep, on what the chain holds alone and whatever the family: one plain
   /// constant-leaf forest with no combiner, or the sharers of a combining
-  /// chain; no variance forest; k drawn and finite and positive; and every
-  /// scaled tree's obs-to-leaf map current. A stale map (the sweep after a
-  /// prior draw or a wholesale reset) does not name the leaves the cached fits
-  /// were gathered from. Every move on the orbit tests these here, so no two
-  /// of them can disagree on one. Reads no generator.
+  /// chain; no variance forest; and k drawn and finite and positive. Every
+  /// move on the orbit tests these here, so no two of them can disagree on
+  /// one. Reads no generator.
   bool forestScaleOrbitApplies() const {
     if constexpr (!std::is_same_v<L, ConstantGaussianLeaf>) {
       return false;
@@ -9212,8 +9112,6 @@ private:
         const Forest<L, ResidT>& forest = forests_[f];
         if (!forest.updateK || !(forest.k > 0.0 && forest.k <= DBL_MAX))
           return false;
-        for (size_t t = 0; t < forest.numTrees; ++t)
-          if (forest.leafOfStale[t] != 0) return false;
       }
       return true;
     }
@@ -10564,10 +10462,6 @@ private:
   // max_i |forestY_i| over the sweeps since its trees were last summed.
   std::vector<double> forestResponseScale_;
 #endif
-  // Diagnostic only, never read by the sampler: how many (tree, sweep) bodies
-  // took the fused pass. Every eligibility clause is otherwise a silent
-  // decline, which would let a refactor give back the gather unnoticed.
-  size_t fusedSuffstatRuns_ = 0;
 };
 
 }  // namespace bartcore

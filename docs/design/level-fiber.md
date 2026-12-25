@@ -496,7 +496,8 @@ Then, in order:
    which the residual roll takes as a cached zero, so shifting under it leaves a constant in the residual that
    `totalFits` carries for the whole run (measured 1.0157 on the response scale in a 25-tree fit); a tree with a stale
    map now declines the sweep, pinned by the prior-draw arm in tests/cpp, rebuilding the map instead being refused
-   since clearing the mark makes the fused suffstat pass eligible a sweep early and moves every draw after it. (2)
+   since clearing the mark makes the fused suffstat pass eligible a sweep early and moves every draw after it. (The
+   prior draw has since come to write the map itself, and no tree declines.) (2)
    Fifteen files, not thirteen: [`ConstrainedLeafModel`](../../src/bartcore/model.hpp) is a new seam so `chain.hpp`
    does not reach into monotone internals, and man/dbartsSampler-class.Rd enumerates the fixed-at-creation slots. (3)
    The projection's rounding residual in `totalFits` accumulates as a random walk rather than clearing - 4.9e-12 at

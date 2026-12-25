@@ -389,9 +389,10 @@ static void testHyperparametersFromPrior() {
     bool held = true;
     for (size_t t = 0; t < chain.numTrees(); ++t)
       held = held && chain.tree(t).bottomNodesAreOccupied() &&
-             TestPeer::leafOfStale(sampler.chain(0), t) != 0;
+             TestPeer::muByTree(sampler.chain(0), t) ==
+               std::vector<double>(chain.tree(t).nodes.size(), 0.0);
     for (double v : forestTotals(sampler, 0)) held = held && v == 0.0;
-    return held;
+    return held && TestPeer::treesRouteTheirRows(chain);
   };
   auto runsOn = [&](ConstantLeafSampler& sampler) {
     sampler.sampleNodeParametersFromPrior();
@@ -2836,24 +2837,14 @@ static void testLeafOfConsistency(ext_rng* /*rng*/) {
   }
   check(allMatch, "leafOf matches the derived map after every sweep");
 
-  // wholesale reset: prior-drawn structures mark the map for rebuild, which
-  // the next sweep must clear tree by tree
-  size_t fusedBefore = TestPeer::fusedSuffstatRuns(sampler.chain(0));
+  // the next sweep sums each tree's rows by the map before any move of it, so
+  // the draw itself has to leave the map on the trees it drew
   sampler.chain(0).sampleTreesFromPrior();
-  sampler.run(1, 0, empty);
-  size_t fusedAfterReset = TestPeer::fusedSuffstatRuns(sampler.chain(0));
   mapsMatch();
-  check(allMatch, "leafOf matches after a prior-drawn structure reset");
-
-  // the same state is the fused roll+suffstat's stale-map decline: over that
-  // sweep the map still describes the PREVIOUS partition, so every tree falls
-  // back to the stock pair, and the fusion resumes once the rebuild lands
-  check(fusedAfterReset == fusedBefore,
-        "a stale leafOf declines the fused suffstat for every tree");
+  check(allMatch, "leafOf matches a prior draw's trees as soon as it is taken");
   sampler.run(1, 0, empty);
-  check(TestPeer::fusedSuffstatRuns(sampler.chain(0)) - fusedAfterReset ==
-          numTrees,
-        "the fused suffstat resumes on the sweep after the leafOf rebuild");
+  mapsMatch();
+  check(allMatch, "leafOf matches after the sweep that follows a prior draw");
 
   ext_rng_destroy(localRng);
   rngState = savedRngState;
@@ -2887,13 +2878,8 @@ static void testPriorResetContract(ext_rng* /*rng*/) {
 
   sampler.chain(0).sampleTreesFromPrior();
 
-  // every tree stays marked for rebuild: clearing the mark here would make the
-  // fused roll+suffstat pass eligible one sweep early and move the draws of
-  // every prior-initialized run
-  bool allStale = true;
-  for (size_t t = 0; t < numTrees; ++t)
-    allStale = allStale && TestPeer::leafOfStale(sampler.chain(0), t) != 0;
-  check(allStale, "a prior reset leaves every tree marked for rebuild");
+  check(TestPeer::treesRouteTheirRows(sampler.chain(0)),
+        "a prior reset leaves every row's map on its leaf");
 
   bool totalZero = true;
   for (double v : forestTotals(sampler, 0))

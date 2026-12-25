@@ -163,14 +163,10 @@ per block, passing (omega_g, a_g) and moving that block by d_g = S, each call a 
 |G| = 1, provided its state is updated between calls; what it may not do is pass a factor for one set of
 blocks and move another.
 
-**Which trees are eligible, and the leaves that move.** A tree is eligible when its obs-to-leaf map is
-current (not marked stale), every occupied leaf's prior sd passes `sd > 0` (a NaN or zero sd sits the tree
-out), and, for the monotone leaf, it has no empty leaf. Staleness comes only from a prior draw or a reset the
-caller asks for and clears at the tree's next visit, so it is history, fixed by the call sequence and
-independent of the state; the other two read the structure and k, which the action fixes. A stale tree's
-leaves and its part of totalFits are left alone, so the identity "totalFits minus the eligible trees' fits"
-is unchanged by the move whatever the stale tree's cache holds. If E is empty the forest cannot move, the
-conditional of S is a point mass at 0, and the entry writes 0 without a draw, which is the identity kernel.
+**Which trees are eligible, and the leaves that move.** A tree is eligible when every occupied leaf's prior sd
+passes `sd > 0` (a NaN or zero sd sits the tree out) and, for the monotone leaf, it has no empty leaf. Both
+read the structure and k, which the action fixes. If E is empty the forest cannot move, the conditional of S
+is a point mass at 0, and the entry writes 0 without a draw, which is the identity kernel.
 
 The occupied set is the same predicate the leaf draw uses to pin an empty leaf at 0 and the k statistic
 uses to skip it, so the leaves the move shifts are exactly the leaves that are coordinates. A leaf holding
@@ -376,8 +372,8 @@ operation that skipped it would move no draw under the current order, so only a 
 
 **Rows out, counts, trials, the monotone leaf.** A leaf whose rows are all outside I (masked, of count 0 or of
 zero trials) is occupied, since occupancy counts every routed row; it is a coordinate with its prior factor and
-no likelihood factor, and it moves. An empty leaf stays at 0; a stale tree, and a monotone tree with an empty
-leaf, sit out, as above. The monotone sds read the geometry, k and the leaf scale, never sigma or omega. Counts
+no likelihood factor, and it moves. An empty leaf stays at 0, and a monotone tree with an empty leaf sits
+out, as above. The monotone sds read the geometry, k and the leaf scale, never sigma or omega. Counts
 and trials must be whole for the latent draw to be exact; that is the response's own premise, with or without
 the move.
 
@@ -418,10 +414,10 @@ leaves the test knows to be constrained), not from the seam. Tolerance: iid draw
 has standard error sd / sqrt(N) and its variance ratio sd sqrt(2 / (N - 1)); bounds of 5 give a false failure
 of about 6e-7 per quantity at any seed, and at N = 4 x 10^4 the variance bound is 0.035. Fixtures: a gaussian
 response with range not 1, a user offset, weights with a leaf of zero-weight rows only, a leaf of masked rows
-only (both move), blocks() factors, a stranded empty leaf (stays 0) and a stale tree (does not move); a probit
+only (both move), blocks() factors and a stranded empty leaf (stays 0); a probit
 response; a monotone forest with and without an empty leaf; and three logistic responses, after a burn-in that
 leaves real Polya-Gamma draws in omega: binary with whole counts (one leaf's rows all of count 0), the mask (a
-leaf of masked rows only), blocks(), an empty leaf and a stale tree; binomial, with trials (one row of none) and
+leaf of masked rows only), blocks() and an empty leaf; binomial, with trials (one row of none) and
 counts; and a monotone forest with no empty leaf. Each call also checks S against rho times the applied sum,
 totalFits moved by S / rho on every row, the working response less totalFits unchanged, and the offset the
 chain borrows; on a logistic response, too, the latents bitwise unchanged, the working response equal on every
@@ -505,7 +501,6 @@ unhooked run.
 | Ordinal, negative binomial, AFT and Student-t responses | dbarts samplers | UNSUPPORTED: each rebuilds its working response from latents of its own, not derived here |
 | Counts or trials not whole on a logistic response | a caller that skips the response's integrality check | outside the response's own premise: the latent draw is not exact there, with or without the move |
 | Monotone forest | stan4bart's bart(monotone()) | derived above: trees with an empty leaf sit out |
-| A stale tree | the sweep after a prior draw or reset | that tree sits out; none eligible: S = 0, no draw |
 | k infinite, or a zero leaf sd | k = Inf | the tree sits out; S = 0 if none remains |
 | precision 0 | a caller with a flat factor | accepted; a promise that the caller still moves a direction by -S |
 | No block with a level direction (only `(0 + x \| g)` blocks, or no random effects) | stan4bart | the caller does not call |

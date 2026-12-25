@@ -182,7 +182,7 @@ struct OrbitCase {
   const char* label;
   ResponseFamily family = ResponseFamily::gaussian;
   bool weighted = false, masked = false, blocked = false, emptyLeaf = false,
-       stale = false, binomial = false;
+       binomial = false;
   std::uint32_t seed = 1;
 };
 
@@ -275,7 +275,7 @@ void runOrbitCase(const OrbitCase& spec) {
   char what[200];
 
   // the fixture's trees: the stranded empty leaf's, then one each for the
-  // masked rows, the zero-weight rows and the stale map, all distinct
+  // masked rows and the zero-weight rows, all distinct
   std::size_t emptyTree = levelTrees;
   if (spec.emptyLeaf) {
     auto [t, node] = TestPeer::strandEmptyLeaf(chain, 0.0);
@@ -304,11 +304,10 @@ void runOrbitCase(const OrbitCase& spec) {
   std::vector<std::size_t> spare;
   for (std::size_t t = 0; t < levelTrees; ++t)
     if (t != emptyTree && smallestLeaf(t) >= 0) spare.push_back(t);
-  std::snprintf(what, sizeof what, "%s: three split trees beside the empty "
+  std::snprintf(what, sizeof what, "%s: two split trees beside the empty "
                 "leaf's", spec.label);
-  check(spare.size() >= 3, what);
-  if (spare.size() < 3) return;
-  std::size_t staleTree = levelTrees;
+  check(spare.size() >= 2, what);
+  if (spare.size() < 2) return;
   if (spec.masked) {
     std::size_t t = spare[0];
     std::int32_t leaf = smallestLeaf(t);
@@ -324,10 +323,6 @@ void runOrbitCase(const OrbitCase& spec) {
       if (TestPeer::leafOf(chain, t)[i] == static_cast<std::uint32_t>(leaf))
         weights[i] = 0.0;
     sampler.setWeights(weights.data());
-  }
-  if (spec.stale) {
-    staleTree = spare[2];
-    TestPeer::markLeafOfStale(chain, staleTree);
   }
 
   // the larger sampler: its effects in the chain's offset, which the chain
@@ -359,7 +354,7 @@ void runOrbitCase(const OrbitCase& spec) {
       scale *= std::sqrt(static_cast<double>(levelTrees) /
                          (2.0 * static_cast<double>(blockTreeCounts[t < 2 ? 0 : 1])));
     double sd = scale / k * (monotone && bottoms.size() > 1 ? cInflation : 1.0);
-    bool moves = t != staleTree && !(monotone && anyEmpty);
+    bool moves = !(monotone && anyEmpty);
     if (moves) movingTrees.push_back(t);
     for (std::int32_t b : bottoms)
       if (count[b] > 0) leaves.push_back({t, b, sd, moves});
@@ -544,7 +539,7 @@ void runOrbitCase(const OrbitCase& spec) {
         movingTrees.begin());
       worstUniform = worse(worstUniform, std::fabs(moved - c[e]));
     }
-    // an empty leaf, a sitting-out tree's every leaf and a stale tree's hold
+    // an empty leaf and a sitting-out tree's every leaf hold
     for (std::size_t t = 0; t < levelTrees; ++t) {
       const Tree& tree = chain.treeInForest(0, t);
       std::vector<std::int32_t> bottoms;
@@ -607,8 +602,8 @@ void runOrbitCase(const OrbitCase& spec) {
   double expectTaken = rho * std::accumulate(c.begin(), c.end(), 0.0);
   for (std::size_t g = 1; g < G; ++g) expectTaken -= host.blocks[g].taken;
   check(std::fabs(host.blocks[0].taken - expectTaken) < 1e-9, what);
-  std::snprintf(what, sizeof what, "%s: an empty leaf, a stale tree and a "
-                "tree sitting out hold their values exactly", spec.label);
+  std::snprintf(what, sizeof what, "%s: an empty leaf and a tree sitting out "
+                "hold their values exactly", spec.label);
   check(heldStill, what);
   std::snprintf(what, sizeof what, "%s: a tree's occupied leaves move together "
                 "(worst %.3g)", spec.label, worstUniform);
@@ -678,9 +673,7 @@ void runOrbitCase(const OrbitCase& spec) {
   sampler.run(0, 1, none);
   std::snprintf(what, sizeof what, "%s: totalFits is the leaves' sum, and a "
                 "sweep follows", spec.label);
-  check(gathered && TestPeer::leafOfStale(chain, staleTree < levelTrees
-                                                   ? staleTree : 0) == 0,
-        what);
+  check(gathered, what);
   printf("ok: shared level orbit, %s (%zu moving trees, rho %.3g, mean z "
          "%.3g, variance %.3g sds)\n", spec.label, numMoving, rho, worstMeanZ,
          worstVarianceZ);
@@ -1088,11 +1081,12 @@ void runStatusCases() {
   expectRefused(sampler, "precision 1e308 at rho 4", DBARTS_INVALID_ARGUMENT,
                 1e308, 1.0);
 
-  // no tree eligible: every map marked for rebuild, as after a prior draw;
-  // the arguments are refused before the trees are read
+  // no tree eligible: an infinite k pins every leaf; the arguments are refused
+  // before the trees are read
   {
-    for (std::size_t t = 0; t < options.numTrees; ++t)
-      TestPeer::markLeafOfStale(sampler.chain(0), t);
+    double& k = TestPeer::forestK(sampler.chain(0));
+    const double finiteK = k;
+    k = inf;
     bool untouched = false;
     int status = viewStatus(sampler, 1.0, inf, untouched);
     check(status == DBARTS_INVALID_ARGUMENT && untouched,
@@ -1114,6 +1108,7 @@ void runStatusCases() {
             statesIdentical(before, after),
           "shared level status, no tree eligible: 0 with S = 0 and nothing "
           "drawn");
+    k = finiteK;
   }
   expectMoved(sampler, "gaussian");
   for (ext_rng* generator : rngs) ext_rng_destroy(generator);
@@ -1207,7 +1202,7 @@ void runThreadCase() {
 void runLevelShiftTests() {
   OrbitCase gaussian{"gaussian"};
   gaussian.weighted = gaussian.masked = gaussian.blocked = gaussian.emptyLeaf =
-    gaussian.stale = true;
+    true;
   gaussian.seed = 7001u;
   runOrbitCase<ConstantGaussianLeaf>(gaussian);
   OrbitCase single = gaussian;
@@ -1216,7 +1211,7 @@ void runLevelShiftTests() {
   runOrbitCase<ConstantGaussianLeaf, float>(single);
   OrbitCase probit{"probit"};
   probit.family = ResponseFamily::probit;
-  probit.emptyLeaf = probit.stale = true;
+  probit.emptyLeaf = true;
   probit.seed = 7002u;
   runOrbitCase<ConstantGaussianLeaf>(probit);
   OrbitCase monotone{"monotone, no empty leaf"};
@@ -1229,7 +1224,7 @@ void runLevelShiftTests() {
   OrbitCase logistic{"logistic"};
   logistic.family = ResponseFamily::logistic;
   logistic.weighted = logistic.masked = logistic.blocked = logistic.emptyLeaf =
-    logistic.stale = true;
+    true;
   logistic.seed = 7005u;
   runOrbitCase<ConstantGaussianLeaf>(logistic);
   OrbitCase binomial{"logistic, binomial"};

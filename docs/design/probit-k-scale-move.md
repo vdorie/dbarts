@@ -70,7 +70,7 @@ took 20, and 300 from 1e8 where it took 5.
 Exactness: the step is a Gibbs draw of the orbit coordinate given the
 orbit-invariant coordinates (k z, k mu, the trees). Every decline - another
 family, a fixed or infinite k, more than one forest or a combiner, a non-constant
-or monotone leaf, a stale tree map, R = 0, C = 0 with n <= nu where the
+or monotone leaf, R = 0, C = 0 with n <= nu where the
 conditional is improper - depends only on orbit-invariant quantities, so mixing
 the step with the identity keeps the posterior. A decline consumes no generator
 draw, so every fit the step does not apply to draws exactly as before.

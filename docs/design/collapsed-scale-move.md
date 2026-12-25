@@ -110,10 +110,10 @@ above omits.
 
 **The schedule and the declines.** A sweep takes the move on a coin of 1/4, drawn independently of the
 state. The move declines with no draw where the family, the forest shape, whether k is drawn or an
-infinite s says so; each of these is constant on an orbit. It also declines on a stale leaf map, which is
-history rather than state: a stale map comes only from a prior draw the caller asks for, so the sweeps on
-which the move declines for it are fixed by the call sequence and independent of the state. A mixture of the
-move and the identity, weighted by a function constant on orbits, keeps the marginal. Last, it declines where
+infinite s says so; each of these is constant on an orbit. A mixture of the
+move and the identity, weighted by a function constant on orbits, keeps the marginal. The sweep after a prior
+draw of the trees finds every leaf at 0: the likelihood is then constant along the orbit, and the move draws
+from k's prior along it, which is proper. Last, it declines where
 k is not finite and positive or where log p_x(0) is not finite. In real arithmetic only a state of zero
 density gives either, but in floating point the k term (k / s)^2 overflows once k / s passes sqrt(DBL_MAX),
 about 1.3e154, and that decline is not constant along the move's path: v moves k / s across the threshold.

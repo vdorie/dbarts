@@ -62,10 +62,10 @@ struct TestPeer {
   }
   /// Whether every tree, mean and variance, holds a row in every leaf, and
   /// holds in each leaf, ascending, the rows the store's codes send there;
-  /// whether each mean tree's map (where it is not marked stale) and a vector leaf's fits
-  /// are those its leaves give; and whether each variance tree's factor is
-  /// one value over each leaf and the variance surface their product. The
-  /// chain against its own store, for a step that moved the store.
+  /// whether each mean tree's map and a vector leaf's fits are those its leaves
+  /// give; and whether each variance tree's factor is one value over each leaf
+  /// and the variance surface their product. The chain against its own store,
+  /// for a step that moved the store.
   template <IntegrableLeafModel L, typename R>
   static bool treesRouteTheirRows(const Chain<L, R>& chain) {
     const ColumnStore& data = chain.data_;
@@ -98,8 +98,7 @@ struct TestPeer {
                                                  std::size_t obs,
                                                  const Node&) {
           if constexpr (Chain<L, R>::leafIsConstant) {
-            return forest.leafOfStale[t] != 0 ||
-                   forest.leafOf[t * n + obs] == static_cast<std::uint32_t>(b);
+            return forest.leafOf[t * n + obs] == static_cast<std::uint32_t>(b);
           } else if constexpr (L::hasVectorParams) {
             const double* params = forest.paramsByTree[t].data() +
                                    static_cast<std::size_t>(b) *
@@ -423,13 +422,6 @@ struct TestPeer {
   static const std::uint32_t* leafOf(const Chain<L, R>& chain, std::size_t t) {
     return chain.forests_[0].leafOf.data() + t * chain.data_.numObservations;
   }
-  /// Tree t's rebuild mark, the fused suffstat pass's eligibility gate (forest
-  /// 0). Non-zero means the map still describes the previous partition, so the
-  /// sweep rebuilds before the tree's draw.
-  template <IntegrableLeafModel L, typename R>
-  static std::uint8_t leafOfStale(const Chain<L, R>& chain, std::size_t t) {
-    return chain.forests_[0].leafOfStale[t];
-  }
   /// The running residual forest f rolls across a sweep, and the working
   /// response it is rolled against. Together with treeFits they pin the
   /// unrolled mu[leafOf] gathers elementwise, tail included.
@@ -543,12 +535,6 @@ struct TestPeer {
   template <IntegrableLeafModel L, typename R>
   static bool drawLevelShift(Chain<L, R>& chain, double* shiftOut) {
     return chain.drawLevelShift(chain.forests_[0], shiftOut);
-  }
-  /// Marks forest 0's tree t for a rebuild of its obs-to-leaf map, as a prior
-  /// draw does, leaving the map and the leaves as they are.
-  template <IntegrableLeafModel L, typename R>
-  static void markLeafOfStale(Chain<L, R>& chain, std::size_t t) {
-    chain.forests_[0].leafOfStale[t] = 1;
   }
   /// The zero-sum step on forest f.
   template <IntegrableLeafModel L, typename R>
@@ -809,12 +795,6 @@ struct TestPeer {
   template <IntegrableLeafModel L, typename R>
   static void afterCombine(Chain<L, R>& chain, ext_rng* rng) {
     chain.combiner_->afterCombine(chain.forests_, false, 0, rng);
-  }
-  /// (tree, sweep) bodies that took the fused roll + suffstat pass since the
-  /// chain was built. Monotone, so tests read differences.
-  template <IntegrableLeafModel L, typename R>
-  static std::size_t fusedSuffstatRuns(const Chain<L, R>& chain) {
-    return chain.fusedSuffstatRuns_;
   }
   template <IntegrableLeafModel L, typename R>
   static FusedSuffstatCheck checkFusedSuffstatAgainstStock(Chain<L, R>& chain) {
