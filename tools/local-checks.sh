@@ -4,15 +4,17 @@
 #   tools/local-checks.sh <library>
 #
 # Checks first that the R files are formatted (air), that those the branch
-# changed have no lint (lintr) and that each planted fault of the mutation
-# battery still finds its line (anchors), and stops at the first that fails.
+# changed have no lint (lintr), that each planted fault of the mutation battery
+# still finds its line (anchors) and that the documents' links and citations hold
+# (docs), and stops at the first that fails.
 # Then installs the package into <library>, an absolute path, and runs the whole
 # R suite and, when their code differs from where the branch left origin/main,
 # the C++ tests as cpp-tests.yaml has them, side by side. Each part's output is
-# in <library>-<part>.log, that of the first three on the terminal. The last
+# in <library>-<part>.log, that of the first four on the terminal. The last
 # line names the parts that ran in parentheses: "local-checks PASS <sha> (air,
-# lintr, anchors, suite, cpp)", exit 0, or "local-checks FAIL <sha> (air, lintr,
-# anchors, suite): <what failed>", exit 1. Exit 2 is a refusal to start.
+# lintr, anchors, docs, suite, cpp)", exit 0, or "local-checks FAIL <sha> (air,
+# lintr, anchors, docs, suite): <what failed>", exit 1. Exit 2 is a refusal to
+# start.
 
 refuse() { echo "local-checks: $1" >&2; exit 2; }
 state() { git rev-parse HEAD; git status --porcelain; }
@@ -62,6 +64,9 @@ ran="${ran:+$ran, }anchors"
 Rscript benchmarks/R/mutation-battery.R verify-anchors > "$lib-anchors.log" 2>&1 || {
   grep -v ' OK ' "$lib-anchors.log" >&2
   echo "local-checks FAIL $sha ($ran): anchors"; exit 1; }
+ran="$ran, docs"
+Rscript tools/check-doc-freshness.R . >&2 || {
+  echo "local-checks FAIL $sha ($ran): docs"; exit 1; }
 R CMD INSTALL --preclean -l "$lib" . > "$lib-install.log" 2>&1 || failed=" install"
 # after a failed install the suite would test an older one
 if [ -z "$failed" ]; then

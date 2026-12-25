@@ -3,12 +3,12 @@ The backlog is the private GitHub project board vdorie/1, not this file.
 Read it with the scripts in .claude/scripts/board/ (not tracked):
   node .claude/scripts/board/list-issues.mjs [--json] [--all]
   node .claude/scripts/board/fetch-issues.mjs <itemId>...
-  node .claude/scripts/board/list-epic.mjs <epic>
 Update an item with edit-issue.mjs (title, body, --status, --field).
 
-An item is titled by its slug. Slugs cited in docs/decisions.md, docs/design/
-and docs/plans/ (including "TODO <slug>" and "TODO item <slug>") resolve to
-the board item of that title.
+An item is titled in plain words, its old label (slug) after them in
+parentheses; an older item may be titled by the slug alone. Slugs cited in
+docs/decisions.md, docs/design/ and docs/plans/ (including "TODO <slug>" and
+"TODO item <slug>") resolve to the board item with that label or title.
 
 The standing rules and facts that headed this file are in docs/plans/README.md,
 "Standing rules and facts of the backlog". The history of this file holds the

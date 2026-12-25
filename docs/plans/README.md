@@ -1,7 +1,8 @@
 # Plan process
 
 The backlog is the private GitHub project board vdorie/1, one draft item
-per open piece of work, titled by its slug (list it with
+per open piece of work, written to the template in
+`.claude/commands/follow-ups.md`, step 4 (list it with
 `node .claude/scripts/board/list-issues.mjs`; the repo-root TODO file is
 a pointer to it). Most items name a plan file here, a few record instead
 in a design doc or a differently-named plan. This document covers the plan-file format, the
@@ -39,7 +40,8 @@ re-run a full census before release.
 
 ## Plan format
 
-One file per board item, `<item>.md`, named by the item's slug (its board title). A small decision-gated stub
+One file per plan, `<plan>.md`, its name a short slug; the board items that
+are part of it hold that name in their Plan field. A small decision-gated stub
 targets roughly 80 lines; a landed or multi-slice item's file commonly
 runs to several hundred lines (occasionally thousands) once Landing
 notes, amendments, and session logs accumulate - there is no enforced
@@ -175,6 +177,10 @@ tiers takes the higher.
   2026-12-11, 15 of 35 R-surface reviewers' fix-round checks owed a
   further fix, 11 leaving out wording-only fixes; 8 of 13 over the twelve
   landings measured on 2026-10-08).
+- When a review sends the same function back a second time, its report names
+  the function, and the next step restates what the code should do, starting
+  from what `lm` or a like function does, and rewrites it if a simpler rule
+  covers the cases, instead of mending it again (dec-B1052).
 - Docs, text, workflows, records: no review, except the process rules of
   this file, which are reviewed as the harness is.
 - Gate-only slices (a test harness or a CI gate, no package code) take
@@ -197,8 +203,9 @@ tiers takes the higher.
 While working, run what helps. Then, once, on the commit you report, run
 `tools/local-checks.sh <library>`: the format of the R files and the lint of
 those the branch changed (air and lintr, each where it is installed), the lines
-the mutation battery's faults are planted at, the whole R suite and, when C, C++
-or configure changed, the C++ tests (dec-B1014). It can take 10 minutes: run it
+the mutation battery's faults are planted at, the documents' links and
+citations, the whole R suite and, when C, C++ or configure changed, the C++
+tests (dec-B1014). It can take 10 minutes: run it
 in the background and wait on it. The lint of names not defined is left to
 GitHub. The pull request opens at the builder's
 report (a stack's: Landing, step 3), and the review runs beside GitHub's
@@ -441,6 +448,9 @@ probes, and no more (Local checks).
   logic or special case where the general shape fits; engine code
   R-agnostic; Doxygen in the LLVM house style; tests that pin what they
   claim. Code below that bar is a finding even when the gates pass.
+- Repeated code, in any language: search for existing code that already does
+  the job, and for the change's siblings (the other families, precisions, paths
+  and packages it should reach). The report says what was searched (dec-B1051).
 
 ## Gate hygiene
 
