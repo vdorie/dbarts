@@ -406,6 +406,49 @@ rowsInLikelihood <- function(
   rows
 }
 
+## Refuses, for the families whose scale is read from the response, a response
+## less its offset whose range over the rows in the likelihood is more than a
+## double holds: no scale can be taken from it. A row out of the likelihood may
+## hold any finite value. The first test settles every ordinary call without
+## forming the difference or evaluating the other arguments, since a setter
+## pays for this on each step.
+refuseResponseOverflow <- function(
+  y,
+  offset,
+  family,
+  weights = NULL,
+  active = NULL
+) {
+  limit <- .Machine$double.xmax / 4
+  if (max(y, offset) <= limit && min(y, offset) >= -limit) {
+    return(invisible(NULL))
+  }
+  if (!(family %in% c("gaussian", "aft"))) {
+    return(invisible(NULL))
+  }
+  value <- if (is.null(offset)) y else y - offset
+  value <- value[rowsInLikelihood(weights, active, length(y))]
+  if (length(value) > 0L && !is.finite(max(value) - min(value))) {
+    stop(
+      "the response values are too far apart: the largest minus the ",
+      "smallest, after subtracting any offset, is not a finite number",
+      call. = FALSE
+    )
+  }
+  invisible(NULL)
+}
+
+## refuseResponseOverflow on a data object.
+refuseDataOverflow <- function(data, family) {
+  refuseResponseOverflow(
+    dataResponse(data),
+    dataOffset(data),
+    family,
+    dataWeights(data),
+    dataActive(data)
+  )
+}
+
 ## Whether a row is out of the likelihood and the rows in hold fewer than two
 ## distinct values of 'value'. Rule 4 of response-scale-rows: nothing is out,
 ## or two values are in, is not that case.
@@ -1056,6 +1099,8 @@ resolveSamplerSpec <- function(
     dataWeights(data)
   )
   data <- enforceWeightPolicy(data, family)
+
+  refuseDataOverflow(data, family)
 
   # the rows in the likelihood, by the weights and by the mask a sampler's
   # data carry, leave nothing to read a scale from: every number is taken over

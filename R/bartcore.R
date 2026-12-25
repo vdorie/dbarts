@@ -2047,6 +2047,17 @@ bartcoreSamplerSetResponse <- function(
   if (any(is.infinite(y))) {
     stop("response contains non-finite values")
   }
+  held <- heldData(sampler)
+  # another length is the bridge's to refuse
+  if (length(y) == length(dataResponse(held))) {
+    refuseResponseOverflow(
+      y,
+      dataOffset(held),
+      sampler$model@family,
+      dataWeights(held),
+      dataActive(held)
+    )
+  }
   if (!is.null(status)) {
     status <- as.double(status)
     if (anyNA(status)) {
@@ -2222,6 +2233,13 @@ bartcoreSamplerSetOffset <- function(sampler, offset, updateScale) {
         "length of replacement offset is not equal to number of observations"
       )
     }
+    refuseResponseOverflow(
+      dataResponse(held),
+      offset,
+      sampler$model@family,
+      dataWeights(held),
+      dataActive(held)
+    )
   }
 
   ptr <- sampler$getPointer()
@@ -2447,6 +2465,8 @@ bartcoreSamplerSetData <- function(
       )
     }
   }
+
+  refuseDataOverflow(newData, sampler$model@family)
 
   ptr <- sampler$getPointer()
   # a hazard fit's subjects in, which the engine cannot count, refused before

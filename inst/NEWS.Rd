@@ -751,6 +751,9 @@
             gaussian fit whose \code{sigma} overflowed returned an infinite
             \code{sigma}, and fitted values that overflowed only once the
             offset was added came back infinite.
+            A gaussian or survival response whose largest value less its
+            smallest, after the offset, is not a finite number is refused
+            when it is given.
       \item Under a \code{k} prior with an infinite scale, such as
             \code{chi(1.5, Inf)}, a fit whose \code{k} grows without bound
             warns once, with class \code{dbartsKDivergenceWarning}, naming
