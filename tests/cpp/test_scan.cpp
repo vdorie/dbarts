@@ -61,6 +61,13 @@ void bruteForcePerCut(const ColumnStore& store, size_t variable,
   }
 }
 
+/// Whether two scores of a cut agree to rounding; at a cut that leaves a side
+/// empty both hold the sentinel, whose difference with itself is not a number.
+bool scoresAgree(double score, double expected) {
+  return score == expected ||
+         std::fabs(score - expected) <= 1e-11 * (1.0 + std::fabs(expected));
+}
+
 // From-scratch histogram (member order) then fresh per-cut collapse, the same
 // left-fold order the scan uses, so this agrees BITWISE with the scan.
 void bitwiseCollapse(const ColumnStore& store, size_t variable,
@@ -130,8 +137,7 @@ void testScanAgreement() {
     bool okTol = true, okBit = true;
     for (size_t cut = 0; cut < numCuts; ++cut) {
       okBit &= scan[cut] == bitwise[cut];
-      okTol &= std::fabs(scan[cut] - brute[cut]) <=
-               1e-11 * (1.0 + std::fabs(brute[cut]));
+      okTol &= scoresAgree(scan[cut], brute[cut]);
     }
     check(okBit, weighted ? "scan == fresh collapse, weighted (bitwise)"
                           : "scan == fresh collapse, unweighted (bitwise)");
@@ -141,7 +147,11 @@ void testScanAgreement() {
 
   // scattered subset of members (a non-root leaf's gather access pattern)
   std::vector<index_t> subset;
-  for (size_t i = 0; i < n; i += 3) subset.push_back((7 * i + 11) % n);
+  for (size_t i = 0; i < n; i += 3) {
+    // none past the last cut, so the last cut's right side is empty
+    index_t row = (7 * i + 11) % n;
+    if (store.codeAt(0, row) < numCuts) subset.push_back(row);
+  }
   scanOrdinalCuts(store, 0, subset.data(), subset.size(), y.data(), w.data(),
                   leaf, k, residualVariance, binScratch, scan.data());
   bruteForcePerCut(store, 0, subset.data(), subset.size(), y.data(), w.data(),
@@ -149,10 +159,11 @@ void testScanAgreement() {
   bitwiseCollapse(store, 0, subset.data(), subset.size(), y.data(), w.data(),
                   leaf, k, residualVariance, bitwise);
   bool okTol = true, okBit = true;
+  check(scan[numCuts - 1] == cutScanEmptySentinel,
+        "scattered-subset scan bars the cut with an empty side");
   for (size_t cut = 0; cut < numCuts; ++cut) {
     okBit &= scan[cut] == bitwise[cut];
-    okTol &= std::fabs(scan[cut] - brute[cut]) <=
-             1e-11 * (1.0 + std::fabs(brute[cut]));
+    okTol &= scoresAgree(scan[cut], brute[cut]);
   }
   check(okBit, "scattered-subset scan == fresh collapse (bitwise)");
   check(okTol, "scattered-subset scan == brute per-cut");
