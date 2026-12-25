@@ -66,7 +66,7 @@
 // only in the R package; a standalone build has the Mersenne Twister and any
 // user-supplied uniform.
 #ifndef DBARTS_HOST_STANDALONE
-#  include <external/R.h> // R version
+#  include <external/R.h> // unif_rand, norm_rand
 #  include <external/Rinternals.h> // SEXP
 #endif
 
