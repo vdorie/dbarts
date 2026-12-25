@@ -1291,6 +1291,10 @@ struct RefreshFixture {
     }
     return isReached();
   }
+  size_t numSplits() {
+    return splitsOnColumn(*sampler, 0).size() +
+           splitsOnColumn(*sampler, 1).size();
+  }
   // what a rolled-back transaction must leave as it was
   struct Image {
     std::vector<xint_t> codes;
@@ -1512,30 +1516,50 @@ static void testRefreshByValue() {
     check(restoresExactly(*f.sampler, forced),
           "refresh by value: the forced sampler restores as stored");
   }
-  {  // unforced, shifted by a point and a half's spacing: put back while the
-     // trees cannot hold it and, once they can, taken, every split moved by
-     // value and no tree's shape changed
+  {  // unforced, shifted by a point and a half's spacing, on the trees of 20
+     // sweeps or more: taken, every split moved by value and no tree's shape
+     // changed, exactly where forcing it on the same trees merges nothing,
+     // and otherwise put back
     RefreshFixture f;
     double spacing = f.sampler->data().cutPoints[0][1] -
                      f.sampler->data().cutPoints[0][0];
     for (size_t i = 0; i < n; ++i) shifted[i] = f.x[i] + 1.5 * spacing;
-    RefreshFixture::Image before;
-    bool isPutBack = true;
-    const bool isTaken = f.runUntil([&] {
-      before = f.image();
-      if (f.sampler->updatePredictor(shifted.data(), &column, 1, false, true,
-                                     SplitPlacement::byValue) ==
-          PredictorUpdateResult::accepted)
-        return true;
-      isPutBack = isPutBack && f.unchangedFrom(before);
-      return false;
+    int numTried = 0, numTaken = 0;
+    bool isRightAnswer = true, isMoved = true, isPutBack = true;
+    f.runUntil([&] {
+      RefreshFixture unforced, forced;
+      SamplerStateData state;
+      f.sampler->getState(state);
+      isRightAnswer &= unforced.sampler->setState(state, nullptr) &&
+                       forced.sampler->setState(state, nullptr);
+      const size_t numSplits = f.numSplits();
+      const RefreshFixture::Image before = unforced.image();
+      const bool isTaken =
+        unforced.sampler->updatePredictor(shifted.data(), &column, 1, false,
+                                          true, SplitPlacement::byValue) ==
+        PredictorUpdateResult::accepted;
+      isRightAnswer &=
+        forced.sampler->updatePredictor(shifted.data(), &column, 1, true, true,
+                                        SplitPlacement::byValue) ==
+          PredictorUpdateResult::accepted &&
+        isTaken == (forced.numSplits() == numSplits);
+      if (isTaken) {
+        size_t numMoved = 0;
+        isMoved &= unforced.numSplits() == numSplits &&
+                   nearest(unforced, before, &numMoved) && numMoved > 0 &&
+                   splitsStand(*unforced.sampler, 0);
+        ++numTaken;
+      } else {
+        isPutBack &= unforced.unchangedFrom(before);
+      }
+      return ++numTried >= 20 && numTaken > 0;
     });
-    size_t numMoved = 0;
-    check(isTaken && isPutBack &&
-            splitsOnColumn(*f.sampler, 0).size() == before.splits.size() &&
-            nearest(f, before, &numMoved) && numMoved > 0 &&
-            splitsStand(*f.sampler, 0),
+    check(isRightAnswer,
+          "refresh by value: unforced, taken where forcing it merges nothing "
+          "and only there");
+    check(numTaken > 0 && isMoved,
           "refresh by value: unforced, taken with every split moved");
+    check(isPutBack, "refresh by value: unforced, a refusal puts all back");
   }
   {  // unforced, shifted far past the old grid: every threshold lies below
      // the new points, a nested split has no point left, and the trees are
