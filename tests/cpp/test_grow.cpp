@@ -43,7 +43,7 @@ size_t positiveGrowthNodeCount(const Tree& tree, const ColumnStore& store,
 void growOnce(const ColumnStore& store, const CGMTreePrior& prior,
               const ConstantGaussianLeaf& leaf, ext_rng* rng, Tree& tree,
               std::vector<index_t>& indexBuffer, const double* y, size_t n) {
-  tree.initialize(indexBuffer.data(), n);
+  tree.initialize(indexBuffer.data(), n, rowScratch(n));
   tree.computeLeafStats(0, y, nullptr);
   GrowScratch scratch;
   growTreeFromRoot(store, prior, leaf, rng, tree, 0, y, nullptr, 2.0, 0.9,
@@ -128,7 +128,7 @@ void testVetoDrawsNothing() {
 
   std::vector<index_t> buf(n);
   Tree tree;
-  tree.initialize(buf.data(), n);
+  tree.initialize(buf.data(), n, rowScratch(n));
   tree.computeLeafStats(0, y.data(), nullptr);
 
   ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
@@ -306,7 +306,7 @@ void testCategoricalSplits() {
   size_t numCategorical = 0, numGrown = 0, absentRight = 0, absentSeen = 0;
   bool inGauge = true, occupied = true, everOrdinal = false;
   for (int iter = 0; iter < 200; ++iter) {
-    tree.initialize(buf.data(), n);
+    tree.initialize(buf.data(), n, rowScratch(n));
     tree.computeLeafStats(0, y.data(), nullptr);
     growTreeFromRoot(store, prior, leaf, rng, tree, 0, y.data(), nullptr, 2.0,
                      0.9, scratch);
@@ -382,7 +382,7 @@ void testPooledCategoricalGrow() {
   size_t numRules = 0, absentRight = 0, absentSeen = 0;
   bool inGauge = true, occupied = true;
   for (int iter = 0; iter < 40; ++iter) {
-    tree.initialize(buf.data(), n);
+    tree.initialize(buf.data(), n, rowScratch(n));
     tree.computeLeafStats(0, y.data(), nullptr);
     growTreeFromRoot(store, prior, leaf, rng, tree, 0, y.data(), nullptr, 2.0,
                      0.9, scratch);
@@ -501,7 +501,7 @@ void testGrowHonorsInteraction() {
   Tree tree;
   bool allFeasible = true, everSplit = false, everDeep = false;
   for (int iter = 0; iter < 400; ++iter) {
-    tree.initialize(indexBuffer.data(), n);
+    tree.initialize(indexBuffer.data(), n, rowScratch(n));
     tree.setInteractionConstraint(&constraint);
     tree.computeLeafStats(0, y.data(), nullptr);
     GrowScratch scratch;
@@ -634,7 +634,7 @@ double measureOrdinalMissingDistribution(double missingResponse,
   ConstantGaussianLeaf leaf{0.5};
   std::vector<index_t> indexBuffer(n);
   Tree tree;
-  tree.initialize(indexBuffer.data(), n);
+  tree.initialize(indexBuffer.data(), n, rowScratch(n));
   tree.computeLeafStats(0, y.data(), nullptr);
   double growth = prior.growthProbability(tree, store, 0);
   double logGrowth = std::log(growth);
@@ -686,7 +686,7 @@ double measureOrdinalMissingDistribution(double missingResponse,
   ext_rng_setSeed(rng, 20260812u);
   GrowScratch scratch;
   for (size_t draw = 0; draw < numDraws; ++draw) {
-    tree.initialize(indexBuffer.data(), n);
+    tree.initialize(indexBuffer.data(), n, rowScratch(n));
     tree.computeLeafStats(0, y.data(), nullptr);
     growTreeFromRoot(store, prior, leaf, rng, tree, 0, y.data(), nullptr, k,
                      sigma, scratch);
@@ -838,7 +838,7 @@ void testCategoricalExactDrawDistribution() {
   ConstantGaussianLeaf leaf{0.5};
   std::vector<index_t> indexBuffer(n);
   Tree tree;
-  tree.initialize(indexBuffer.data(), n);
+  tree.initialize(indexBuffer.data(), n, rowScratch(n));
   tree.computeLeafStats(0, y.data(), nullptr);
   check(std::popcount(tree.reachableCategories(store, 0, 0)) ==
           static_cast<int>(numLevels),
@@ -876,7 +876,7 @@ void testCategoricalExactDrawDistribution() {
   ext_rng_setSeed(rng, 20260813u);
   GrowScratch scratch;
   for (size_t draw = 0; draw < numDraws; ++draw) {
-    tree.initialize(indexBuffer.data(), n);
+    tree.initialize(indexBuffer.data(), n, rowScratch(n));
     tree.computeLeafStats(0, y.data(), nullptr);
     growTreeFromRoot(store, prior, leaf, rng, tree, 0, y.data(), nullptr, k,
                      sigma, scratch);
@@ -960,7 +960,7 @@ void testCategoricalPrefixDrawDistribution() {
   ConstantGaussianLeaf leaf{0.5};
   std::vector<index_t> indexBuffer(n);
   Tree tree;
-  tree.initialize(indexBuffer.data(), n);
+  tree.initialize(indexBuffer.data(), n, rowScratch(n));
   tree.computeLeafStats(0, y.data(), nullptr);
 
   std::vector<ConstantLeafScanBin> bins;
@@ -1025,7 +1025,7 @@ void testCategoricalPrefixDrawDistribution() {
   ext_rng_setSeed(rng, 20260814u);
   GrowScratch scratch;
   for (size_t draw = 0; draw < numDraws; ++draw) {
-    tree.initialize(indexBuffer.data(), n);
+    tree.initialize(indexBuffer.data(), n, rowScratch(n));
     tree.computeLeafStats(0, y.data(), nullptr);
     growTreeFromRoot(store, prior, leaf, rng, tree, 0, y.data(), nullptr, k,
                      sigma, scratch);
@@ -1149,7 +1149,7 @@ void testCategoricalGroupMassClosedForm() {
           "the cross-check store declares every category at its own tier");
     std::vector<index_t> indexBuffer(numReachable);
     Tree tree;
-    tree.initialize(indexBuffer.data(), numReachable);
+    tree.initialize(indexBuffer.data(), numReachable, rowScratch(numReachable));
     tree.at(0).rule.variableIndex = 0;
     double oneMask = prior.ruleForVariableLogProbability(tree, store, 0);
     double group = CGMTreePrior::categoricalGroupLogProbability(
@@ -1342,7 +1342,7 @@ void testCategoricalGrowGaugeAndCoins() {
     std::clock_t started = std::clock();
 
     for (size_t iteration = 0; iteration < fixture.numIterations; ++iteration) {
-      tree.initialize(indexBuffer.data(), n);
+      tree.initialize(indexBuffer.data(), n, rowScratch(n));
       tree.computeLeafStats(0, y.data(), weights);
       growTreeFromRoot(store, prior, leaf, rng, tree, 0, y.data(), weights, 2.0,
                        0.9, scratch);
@@ -1377,7 +1377,7 @@ void testCategoricalGrowGaugeAndCoins() {
       // drawn from and refuses a rule out of gauge, pooled words included
       params.assign(tree.nodes.size(), 0.0);
       tree.flatten(store, params.data(), flat, nullptr, 1, nullptr, &masks);
-      rebuilt.initialize(rebuiltBuffer.data(), n);
+      rebuilt.initialize(rebuiltBuffer.data(), n, rowScratch(n));
       tally.roundTrip &=
         rebuilt.buildFromFlat(store, flat.data(), flat.size(), rebuiltParams, 1,
                               nullptr, masks.data(), masks.size());
@@ -1481,7 +1481,7 @@ void testCategoricalGrowHonorsInteraction() {
   size_t numCategorical = 0, numDeep = 0;
   std::vector<std::int32_t> internal;
   for (int iteration = 0; iteration < 300; ++iteration) {
-    tree.initialize(indexBuffer.data(), n);
+    tree.initialize(indexBuffer.data(), n, rowScratch(n));
     tree.setInteractionConstraint(&constraint);
     tree.computeLeafStats(0, y.data(), nullptr);
     growTreeFromRoot(store, prior, leaf, rng, tree, 0, y.data(), nullptr, 2.0,
@@ -1552,7 +1552,7 @@ void testConditionalDistributionBelowRoot() {
   rootRule.variableIndex = 0;
   rootRule.setSplitIndex(0);
   auto reset = [&]() {
-    tree.initialize(indexBuffer.data(), n);
+    tree.initialize(indexBuffer.data(), n, rowScratch(n));
     tree.computeLeafStats(0, y.data(), nullptr);
     tree.birth(store, 0, rootRule, y.data(), nullptr);
     return tree.at(0).leftChild;
@@ -1713,7 +1713,7 @@ void testWeightedGrowDistribution() {
   ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
   ext_rng_setSeed(rng, 20261009u);
   for (size_t draw = 0; draw < numDraws; ++draw) {
-    tree.initialize(indexBuffer.data(), n);
+    tree.initialize(indexBuffer.data(), n, rowScratch(n));
     tree.computeLeafStats(0, y.data(), nullptr);
     growTreeFromRoot(store, prior, leaf, rng, tree, 0, y.data(), nullptr, k,
                      sigma, scratch);

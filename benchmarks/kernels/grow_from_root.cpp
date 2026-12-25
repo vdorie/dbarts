@@ -34,6 +34,8 @@
 #include <math.h>
 #include <pthread.h>
 
+#include <algorithm>
+
 #include <misc/stddef.h>
 
 #include <bartcore/rowpass.hpp>
@@ -75,8 +77,10 @@ static uint32_t numCuts[P_MAX];
 static double* z;                      // working response, N_POP
 static double* w;                      // weights, N_POP
 static index_t* idxSeq;                 // identity 0..N_POP-1 (root / contiguous)
-static index_t* idxGather;              // a shuffled permutation (scattered leaf)
+static index_t* idxGather;              // a shuffled permutation
+static index_t* idxLeaf;                // a scattered leaf's rows, ascending
 static index_t* idxScratch;             // partition working copy
+static index_t* idxSpare;               // room for the partition
 static double* streamBuf;              // bandwidth probe
 
 static void fillInputs(size_t cutCount) {
@@ -196,7 +200,7 @@ static double scanThreaded(size_t p, const index_t* idx, size_t nLeaf, bool with
 static void singleCutMove(size_t jcol, xint_t cut, size_t nLeaf) {
   const bartcore::AboveCut<bartcore::DenseCodes> goesRight{
     {codes + jcol * N_POP}, cut};
-  size_t numLeft = bartcore::partitionRows(idxScratch, nLeaf, goesRight);
+  size_t numLeft = bartcore::partitionRows(idxScratch, nLeaf, goesRight, idxSpare);
   const bartcore::RowWeights<bartcore::LeafSum::weightAndResponse> weights{w};
   const bartcore::RowSums left =
     bartcore::sumRows(z, idxScratch, numLeft, weights);
@@ -238,6 +242,7 @@ static void correctnessCheck(void) {
   fillInputs(100);
   // direct suffstat over gather members of column 0
   memcpy(idxScratch, idxGather, nLeaf * sizeof(index_t));
+  std::sort(idxScratch, idxScratch + nLeaf);
   const bartcore::RowSums direct = bartcore::sumRows(
     z, idxScratch, nLeaf,
     bartcore::RowWeights<bartcore::LeafSum::weightAndResponse>{w});
@@ -265,8 +270,10 @@ int main(void) {
   idxSeq = static_cast<index_t*>(malloc(N_POP * sizeof(index_t)));
   idxGather = static_cast<index_t*>(malloc(N_POP * sizeof(index_t)));
   idxScratch = static_cast<index_t*>(malloc(N_POP * sizeof(index_t)));
+  idxLeaf = static_cast<index_t*>(malloc(N_POP * sizeof(index_t)));
+  idxSpare = static_cast<index_t*>(malloc(N_POP * sizeof(index_t)));
   streamBuf = static_cast<double*>(malloc(((size_t) 1 << 23) * sizeof(double)));
-  if (!codes || !z || !w || !idxSeq || !idxGather || !idxScratch || !streamBuf) {
+  if (!codes || !z || !w || !idxSeq || !idxGather || !idxLeaf || !idxScratch || !idxSpare || !streamBuf) {
     fprintf(stderr, "alloc failed\n"); return 1;
   }
 
@@ -293,22 +300,24 @@ int main(void) {
       size_t p = pVals[pi];
       for (size_t li = 0; li < 4; ++li) {
         size_t nLeaf = leafSizes[li];
+        memcpy(idxLeaf, idxGather, nLeaf * sizeof(index_t));
+        std::sort(idxLeaf, idxLeaf + nLeaf);
         size_t reps = repsFor(nLeaf * p, SCAN_TARGET, 3);
         size_t moveReps = repsFor(nLeaf, MOVE_TARGET, 8);
 
         // ---- baseline single-cut move (gather members), memcpy subtracted ----
         xint_t cut = (xint_t) (cutCount / 2);
-        memcpy(idxScratch, idxGather, nLeaf * sizeof(index_t));
+        memcpy(idxScratch, idxLeaf, nLeaf * sizeof(index_t));
         singleCutMove(0, cut, nLeaf);            // warmup
         uint64_t start = nsecNow();
         for (size_t r = 0; r < moveReps; ++r) {
-          memcpy(idxScratch, idxGather, nLeaf * sizeof(index_t));
+          memcpy(idxScratch, idxLeaf, nLeaf * sizeof(index_t));
           singleCutMove(r % p, cut, nLeaf);
         }
         uint64_t movePlusCopy = nsecNow() - start;
         start = nsecNow();
         for (size_t r = 0; r < moveReps; ++r) {
-          memcpy(idxScratch, idxGather, nLeaf * sizeof(index_t));
+          memcpy(idxScratch, idxLeaf, nLeaf * sizeof(index_t));
           sink_s += idxScratch[r % nLeaf];
         }
         uint64_t copyOnly = nsecNow() - start;
@@ -318,7 +327,7 @@ int main(void) {
         // ---- cut-scan, both access modes and both sq settings ----
         for (int sq = 0; sq <= 1; ++sq) {
           for (int mode = 0; mode < 2; ++mode) {
-            const index_t* idx = mode == 0 ? idxSeq : idxGather;
+            const index_t* idx = mode == 0 ? idxSeq : idxLeaf;
             const char* modeName = mode == 0 ? "seq" : "gather";
             sink_d += scanColMajor(p, z, w, idx, nLeaf, sq, bins);  // warmup
             start = nsecNow();
@@ -361,6 +370,6 @@ int main(void) {
   }
 
   (void) sink_d; (void) sink_s; (void) idxSeq;
-  free(codes); free(z); free(w); free(idxSeq); free(idxGather); free(idxScratch); free(streamBuf);
+  free(codes); free(z); free(w); free(idxSeq); free(idxGather); free(idxLeaf); free(idxScratch); free(idxSpare); free(streamBuf);
   return 0;
 }

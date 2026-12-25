@@ -142,8 +142,7 @@ and set hasMissing: MIA composes with no new machinery.
 A rank-stored column's codes are read by [`RankedCodes`](../../src/bartcore/rowtest.hpp),
 O(1) rank access per element, under the same row tests a dense column takes,
 missing values included, and [`partitionRows`](../../src/bartcore/rowtest.hpp) moves its
-rows by the plain two-pointer loop. The root is split in place, over the order
-the last partition left; only a dense column starts from the identity. Tree
+rows by the loop a dense column's takes, into the same order. Tree
 descent (findBottomNodeForObservation) and state-restore partition checks
 (setPartitionsFromOrderedIndices) go through a storage-aware codeAt(j, i). Test codes stayed dense and x.test a dense
 matrix in v1: quantization only reads cut points.

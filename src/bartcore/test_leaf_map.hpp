@@ -61,8 +61,9 @@ public:
     for (std::size_t t = first; t < last; ++t) {
       if (stale_[t] == 0) continue;
       const RecordLeaf record{leafOf_.data() + t * numRows_};
-      forEachRowBlock(begin, end, [&](index_t* rows, std::size_t count) {
-        trees[t].routeRows(data, data.test, rows, count, record);
+      forEachRowBlock(begin, end, [&](index_t* rows, std::size_t count,
+                                      index_t* spare) {
+        trees[t].routeRows(data, data.test, rows, count, spare, record);
       });
     }
   }
@@ -90,8 +91,9 @@ public:
     for (std::size_t t = 0; t < trees.size() && same; ++t) {
       if (stale_[t] != 0) continue;
       const std::uint32_t* held = leafOf(t);
-      forEachRowBlock(0, numRows_, [&](index_t* rows, std::size_t count) {
-        trees[t].routeRows(data, data.test, rows, count,
+      forEachRowBlock(0, numRows_, [&](index_t* rows, std::size_t count,
+                                       index_t* spare) {
+        trees[t].routeRows(data, data.test, rows, count, spare,
                            [&](std::int32_t leaf, const index_t* reached,
                                std::size_t numReached) {
           for (std::size_t k = 0; k < numReached; ++k)

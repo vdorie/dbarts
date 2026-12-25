@@ -4,6 +4,7 @@
 // exact-posterior structure match. Needs the data/tree/model/moves layers but
 // not chain/sampler/facade, so a touch there does not force a recompile.
 #include "assert.hpp"
+#include "rowscratch.hpp"
 
 #include <cmath>
 #include <cstdint>
@@ -73,7 +74,7 @@ void testAvailabilityOracle() {
 
   std::vector<index_t> indexBuffer(n);
   Tree tree;
-  tree.initialize(indexBuffer.data(), n);
+  tree.initialize(indexBuffer.data(), n, rowScratch(n));
   tree.computeLeafStats(0, y.data(), nullptr);
 
   // a fixed, multi-level tree touching several variables on some paths
@@ -168,7 +169,7 @@ void testSwapSiblingStrand(ext_rng* rng) {
 
   std::vector<index_t> indexBuffer(n);
   Tree tree;
-  tree.initialize(indexBuffer.data(), n);
+  tree.initialize(indexBuffer.data(), n, rowScratch(n));
   tree.computeLeafStats(0, y.data(), weights.data());
 
   // root x0; left child x1, right child x2, each with two leaves below
@@ -242,7 +243,7 @@ void testChangeStrandInvariant(ext_rng* rng) {
 
   std::vector<index_t> indexBuffer(n);
   Tree tree;
-  tree.initialize(indexBuffer.data(), n);
+  tree.initialize(indexBuffer.data(), n, rowScratch(n));
   tree.computeLeafStats(0, y.data(), weights.data());
 
   // root x1, left child x0 (depth 2): changing the root to x2 strands x0
@@ -334,7 +335,7 @@ void testExactPosterior(ext_rng* rng) {
 
   std::vector<index_t> indexBuffer(n);
   Tree tree;
-  tree.initialize(indexBuffer.data(), n);
+  tree.initialize(indexBuffer.data(), n, rowScratch(n));
   tree.computeLeafStats(0, y.data(), nullptr);
 
   ConstantGaussianLeaf leaf{scale};
@@ -350,7 +351,7 @@ void testExactPosterior(ext_rng* rng) {
     birthOrdinal(tree, store, 0, v, 0, y.data(), nullptr);
     int32_t lc = tree.at(0).leftChild;
     logMarginal[1 + v] = leafIL(lc) + leafIL(lc + 1);
-    tree.orphanChildren(0);
+    tree.undoBirth(0);
     tree.computeLeafStats(0, y.data(), nullptr);
   }
 

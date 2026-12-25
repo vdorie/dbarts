@@ -109,7 +109,7 @@ jobs:
           ' "$out" || true
 
   # The C++ component tests in tests/cpp on the shipped build; then the
-  # reference build (--enable-reference-build, the scalar, fixed-order draw path)
+  # reference build (--enable-reference-build, which sums in one order everywhere)
   # and what is pinned to its bits: the seeded-drift snapshot files and the three
   # recorded equivalence baselines, every seed of them. Both installs are
   # --preclean: R does not track config.hpp as a header dependency, so a second

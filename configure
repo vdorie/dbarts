@@ -663,6 +663,7 @@ CPPFLAGS
 LDFLAGS
 CFLAGS
 CC
+REFERENCE_BUILD_FLAG
 ECHO_T
 ECHO_N
 ECHO_C
@@ -1346,9 +1347,9 @@ Optional Features:
   --disable-FEATURE       do not include FEATURE (same as --enable-FEATURE=no)
   --enable-FEATURE[=ARG]  include FEATURE [ARG=yes]
   --enable-reference-build
-                          compile the scalar, fixed-order draw-path kernels
-                          with -ffp-contract=on, whose draws are bitwise
-                          reproducible (default: no)
+                          sum in one order and round by one rule on every
+                          processor, so that draws can be compared between
+                          them (default: no)
   --enable-match-bayes-tree
                           removed for 1.0-0; dbarts no longer builds a
                           BayesTree-matching stream
@@ -3126,16 +3127,15 @@ ac_config_headers="$ac_config_headers src/include/misc/types.h"
 printf '%s\n' "#define XINT_TYPE uint16_t" >>confdefs.h
 
 
-# The reference build keeps the draw-path kernels scalar and fixed-order, so
-# its draws stay bitwise reproducible should the shipped build ever vectorize
-# those reductions. None does today, so the two builds compile the same
-# kernels; they differ only in multiply-add contraction (below). The recorded
-# equivalence baselines and the seed-locked snapshot tests are keyed to the
-# reference build and run there. Default off. The
-# macro has to reach both the bridge (src/config.hpp) and the kernels
-# (src/misc/config.h), which one AC_DEFINE does because both are
-# AC_CONFIG_HEADERS above. Windows has no configure: src/Makevars.win defines
-# the same macro from an environment variable of the same name.
+# The reference build makes the draws that are compared between processors: it
+# spreads a leaf's rows over the same number of sums on every one
+# (src/bartcore/rowpass.hpp) and fuses multiply-adds by one rule (below). The
+# recorded equivalence baselines and the seed-locked snapshot tests are keyed
+# to it and run there. Default off. The macro goes on the compile line of
+# every source of the package, not into a header, since every one that
+# includes the engine has to compile it alike. Windows has no configure:
+# src/Makevars.win defines the same macro from an environment variable of the
+# same name.
 # Check whether --enable-reference-build was given.
 if test ${enable_reference_build+y}
 then :
@@ -3147,10 +3147,9 @@ fi
 
 if test "x$enable_reference_build" != xno
 then :
-
-printf '%s\n' "#define DBARTS_REFERENCE_BUILD 1" >>confdefs.h
-
+  REFERENCE_BUILD_FLAG=-DDBARTS_REFERENCE_BUILD
 fi
+
 
 # Three 0.9-x configure options, removed for 1.0-0 (dec-B107): DESCRIPTION no
 # longer claims a BayesTree drop-in, so nothing steers a matching build; the

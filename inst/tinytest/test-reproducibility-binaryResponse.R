@@ -4,9 +4,9 @@
 # move by a plausible magnitude.
 
 # The pinned values are exact, so they are checked only where exactness is
-# the contract: the reference build (--enable-reference-build), whose draw
-# path stays scalar and fixed-order should the shipped build ever vectorize it
-# (today both builds compile the same kernels). They were recorded on arm64
+# the contract: the reference build (--enable-reference-build), which sums in
+# one order on every processor where the shipped build takes the fastest for
+# its own. They were recorded on arm64
 # macOS; across hosts draws are never bitwise, but on x86-64 Linux they land
 # within 2e-13 of these values, well inside the tolerance. CI installs that
 # build and runs these files on both; locally, install it the same way and run

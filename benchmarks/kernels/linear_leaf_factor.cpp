@@ -108,6 +108,7 @@ namespace {
     std::size_t n = 0, q = 0, p = 0; // n rows in the node (pad row included)
     std::vector<double> z, w;
     std::vector<index_t> indexBuffer;
+    bartcore::RowScratch rowScratch{0};
     bartcore::ColumnStore store;
     bartcore::Tree tree;
     bartcore::LinearGaussianLeaf leaf;
@@ -176,7 +177,8 @@ namespace {
       std::exit(1);
     }
     b.indexBuffer.assign(n, 0);
-    b.tree.initialize(b.indexBuffer.data(), n);
+    b.rowScratch.resize(n);
+    b.tree.initialize(b.indexBuffer.data(), n, b.rowScratch);
     b.leaf = bartcore::LinearGaussianLeaf{};
     b.leaf.scale = 1.0;
     b.leaf.initialize(b.store, columns.data(), q);

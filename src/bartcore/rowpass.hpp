@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <type_traits>
@@ -19,12 +20,15 @@
 /// forEachRow() forms a row's value and hands it to each consumer in turn:
 ///
 ///     forEachRow<float>(n, ResidualRolled{resid, fit, previousFit},
-///                       StoreRow{resid}, AddToLeaf<LeafSum::response>{...});
+///                       StoreRow{resid}, AddToNode{LeafOfRow{leafOf}, ...});
 ///
 /// A value is called with a row and a consumer with a row, its Lane and the
 /// value. Neither runs a loop: forEachBatch() is the only loop and the only
-/// unroll. sumRows() is the same loop over the rows of one leaf. RowWeights
-/// says whether rows are weighted, for both.
+/// unroll.
+///
+/// AddToNode is the only way a row joins a node's sums, in a pass over every
+/// row and in sumRows() over the rows of one leaf alike, so a node's sums are
+/// the same to the bit whichever takes them.
 ///
 /// The passes are some tens of small calls deep and run once a row: one call
 /// left standing puts the batch on the stack and up to doubles the pass's time,
@@ -32,18 +36,24 @@
 
 namespace bartcore {
 
-/// Covers rows [0, n) in order, n % Width of them one at a time and the rest
-/// Width at a time. body is called with a batch's first row and the
-/// std::index_sequence of its lanes, and does for row first + lane whatever it
-/// does, as a pack expansion over the lanes.
+/// Covers rows [0, n) in order, Width at a time from row 0. body is called with
+/// a batch's first row and the std::index_sequence of its lanes, and does for
+/// row first + lane whatever it does, as a pack expansion over the lanes. The
+/// n % Width last rows are lanes 0, 1, ... of the batch they begin, one call a
+/// lane: a row's lane is its number modulo Width in every call, and known when
+/// the call is compiled.
 template <std::size_t Width, typename Body>
 BARTCORE_ALWAYS_INLINE inline void forEachBatch(std::size_t n,
                                                 const Body& body) {
   std::size_t first = 0;
-  for (const std::size_t head = n % Width; first < head; ++first)
-    body(first, std::make_index_sequence<1>{});
-  for ( ; first < n; first += Width)
+  for ( ; n - first >= Width; first += Width)
     body(first, std::make_index_sequence<Width>{});
+  [&]<std::size_t... lane>(std::index_sequence<lane...>)
+    BARTCORE_ALWAYS_INLINE {
+    (void) ((first + lane < n &&
+             (body(first, std::index_sequence<lane>{}), true)) &&
+            ...);
+  }(std::make_index_sequence<Width>{});
 }
 
 /// The batch a consumer fixes, as its static member batch, because its result
@@ -66,15 +76,9 @@ constexpr std::size_t passBatch() {
   return fixed != 0 ? fixed : 4;
 }
 
-/// A row's place in its batch, known at compile time: lane index of a batch of
-/// width rows. It converts to index.
-template <std::size_t Index, std::size_t Width>
-struct Lane {
-  static constexpr std::size_t index = Index;
-  static constexpr std::size_t width = Width;
-
-  constexpr operator std::size_t() const { return Index; }
-};
+/// A row's place in its batch, known at compile time.
+template <std::size_t Index>
+using Lane = std::integral_constant<std::size_t, Index>;
 
 /// Forms value(i) for every row i of [0, n), converts it to Stored, and calls
 /// consume(i, lane, stored) for each consumer, lane being the row's Lane. The
@@ -96,11 +100,11 @@ BARTCORE_ALWAYS_INLINE inline void forEachRow(std::size_t n,
   forEachBatch<passBatch<Consume...>()>(
     n, [&]<std::size_t... lane>(std::size_t first, std::index_sequence<lane...>)
          BARTCORE_ALWAYS_INLINE {
+      constexpr std::size_t firstLane = std::min({lane...});
       const std::array<Stored, sizeof...(lane)> values{
         static_cast<Stored>(value(first + lane))...};
       const auto eachLane = [&](const auto& consumer) BARTCORE_ALWAYS_INLINE {
-        (consumer(first + lane, Lane<lane, sizeof...(lane)>{}, values[lane]),
-         ...);
+        (consumer(first + lane, Lane<lane>{}, values[lane - firstLane]), ...);
       };
       (eachLane(consume), ...);
     });
@@ -130,6 +134,18 @@ struct DenseFit {
     return fits[i];
   }
 };
+
+/// What is held for a row, as it is.
+template <typename Held>
+struct HeldValue {
+  const Held* held;
+
+  BARTCORE_ALWAYS_INLINE Held operator()(std::size_t i) const {
+    return held[i];
+  }
+};
+template <typename Held>
+HeldValue(const Held*) -> HeldValue<Held>;
 
 /// The one value of a leaf, whatever the row.
 struct ConstantFit {
@@ -244,21 +260,18 @@ void foldFits(std::size_t numTrees, std::size_t numRows, const FitOf& fitOf,
 }
 
 /// Brings an array of row numbers into cache in step with the pass, one hint a
-/// cache line. The batches tile the rows, so the first batch to start in a line
-/// starts within its first width rows and no later one does: hinting there
-/// gives each line one hint at any width up to a line. Does nothing where the
-/// hints do not pay (BARTCORE_WARMS_ROWS).
+/// cache line, at its first row. Does nothing where the hints do not pay
+/// (BARTCORE_WARMS_ROWS).
 struct WarmRows {
   static constexpr std::size_t rowsPerLine = 64 / sizeof(index_t);
 
   const index_t* rows;
 
-  template <std::size_t index, std::size_t width, typename Stored>
+  template <std::size_t lane, typename Stored>
   BARTCORE_ALWAYS_INLINE void operator()([[maybe_unused]] std::size_t i,
-                                         Lane<index, width>, Stored) const {
-    static_assert(width <= rowsPerLine, "a batch spans more than a line");
-    if constexpr (BARTCORE_WARMS_ROWS && index == 0)
-      if (i % rowsPerLine < width) BARTCORE_PREFETCH(rows + i);
+                                         Lane<lane>, Stored) const {
+    if constexpr (BARTCORE_WARMS_ROWS && lane == 0)
+      if (i % rowsPerLine == 0) BARTCORE_PREFETCH(rows + i);
   }
 };
 
@@ -288,53 +301,82 @@ withRowWeights(const double* weights, Body&& body) {
   return body(RowWeights<LeafSum::weightAndResponse>{weights});
 }
 
-template <LeafSum kind>
-class LeafRuns;
+/// How many sums a node's rows are spread over, by the type z is held in.
+///
+/// The number is part of the draws, so the reference build, whose draws are
+/// compared between processors, takes one everywhere. Elsewhere it is a choice
+/// of speed: an add waits for the last add into the same sum.
+template <typename Held>
+inline constexpr std::size_t sumsPerNode =
+#if defined(__aarch64__) || defined(DBARTS_REFERENCE_BUILD)
+  8;
+#else
+  std::is_same_v<Held, float> ? 8 : 4;
+#endif
 
-/// The sums of each node of a tree that a kind takes, each kept in four banks
-/// by the lane a row falls in: with a single accumulator every add would wait
-/// for the last.
+/// sum + w * z, rounded once where the processor has an instruction for it and
+/// twice where it does not. Left as an expression, each loop would have it
+/// rounded the way its compiler vectorized it, and two loops over the same rows
+/// would disagree in the last digit.
+BARTCORE_ALWAYS_INLINE inline double addProduct(double sum, double w,
+                                                double z) {
+#if defined(__FP_FAST_FMA) || defined(__FMA__)
+  return std::fma(w, z, sum);
+#else
+  return sum + w * z;
+#endif
+}
+
+/// The number of nodes of a NodeSums that is told it when it is reset.
+inline constexpr std::size_t anyNumNodes = 0;
+
+/// The sums of each node of a tree that a kind takes, each spread over numSums
+/// sums that are added together at the end.
 ///
-/// The banks fix the order of summation and so are part of the draws. Row i of
-/// n falls in bank 0 among the first n % 4 rows and in bank (i - n % 4) % 4
-/// after them, whatever the build and the thread count.
+/// The order of summation is part of the draws, and it is one order for every
+/// loop, processor and set of leaves: row i goes to sum number i % numSums of
+/// its node, a sum takes its rows in ascending order, and a node's sums are
+/// added ((s0 + s1) + s2) + ..., all in double. What takes rows in another
+/// order, or spreads them by their place in a list, changes the draws.
 ///
-/// A node's sums share one slot a bank, so a row finds its slot once for both:
-/// held apart, the compiler cannot tell that two banks have the same layout.
-template <LeafSum kind>
-class LeafBanks {
+/// A node's sum of w and of w z share one slot, so a row finds its slot once
+/// for both: held apart, the compiler cannot tell that two have the same
+/// layout.
+template <LeafSum kind, std::size_t numSums,
+          std::size_t numFixedNodes = anyNumNodes>
+class NodeSums {
 public:
-  static constexpr std::size_t count = 4;
+  static constexpr std::size_t count = numSums;
 
   /// Zeroes the sums of a tree of numNodes nodes.
-  void reset(std::size_t numNodes) {
+  void reset(std::size_t numNodes)
+    requires(numFixedNodes == anyNumNodes)
+  {
     numNodes_ = numNodes;
-    slots_.assign(count * numNodes, Slot{});
+    slots_.assign(numSums * numNodes, Slot{});
   }
 
-  BARTCORE_ALWAYS_INLINE void add(std::size_t bank, std::size_t node,
-                                  double response)
+  /// Adds a row of response z.
+  BARTCORE_ALWAYS_INLINE void add(std::size_t sum, std::size_t node, double z)
     requires(kind == LeafSum::response)
   {
-    slots_[bank * numNodes_ + node].response += response;
+    slots_[sum * numNodes() + node].response += z;
   }
-
-  BARTCORE_ALWAYS_INLINE void add(std::size_t bank, std::size_t node,
-                                  double weightedResponse, double weight)
+  BARTCORE_ALWAYS_INLINE void add(std::size_t sum, std::size_t node, double z,
+                                  double w)
     requires(kind == LeafSum::weightAndResponse)
   {
-    Slot& slot = slots_[bank * numNodes_ + node];
-    slot.response += weightedResponse;
-    slot.weight += weight;
+    Slot& slot = slots_[sum * numNodes() + node];
+    slot.response = addProduct(slot.response, w, z);
+    slot.weight += w;
   }
 
-  /// A node's sum of z, or of w z, ((b0 + b1) + b2) + b3: any other grouping
-  /// is another draw.
+  /// A node's sum of z, or of w z.
   double response(std::size_t node) const {
     return total(node, &Slot::response);
   }
 
-  /// A node's sum of w, in the same order.
+  /// A node's sum of w.
   double weight(std::size_t node) const
     requires(kind == LeafSum::weightAndResponse)
   {
@@ -351,131 +393,59 @@ private:
   };
   using Slot = std::conditional_t<kind == LeafSum::response, ResponseSlot,
                                   WeightedSlot>;
+  static constexpr bool anyNumber = numFixedNodes == anyNumNodes;
+
+  std::size_t numNodes() const {
+    if constexpr (anyNumber) return numNodes_;
+    else return numFixedNodes;
+  }
 
   double total(std::size_t node, double Slot::* sum) const {
     double result = slots_[node].*sum;
-    for (std::size_t bank = 1; bank < count; ++bank)
-      result += slots_[bank * numNodes_ + node].*sum;
+    for (std::size_t s = 1; s < numSums; ++s)
+      result += slots_[s * numNodes() + node].*sum;
     return result;
   }
 
-  std::vector<Slot> slots_;
-  std::size_t numNodes_ = 0;
-
-  friend class LeafRuns<kind>;
+  std::conditional_t<anyNumber, std::vector<Slot>,
+                     std::array<Slot, numSums * numFixedNodes>> slots_{};
+  std::size_t numNodes_ = numFixedNodes;
 };
 
-/// A pass's sums gathered into LeafBanks with each lane's run of rows in one
-/// node carried in a register: the lane writes the run to the node's slot as
-/// it leaves the node, so no add waits on a store of its own lane. The adds
-/// and their order are the banks', and so are the bits.
-///
-/// Made after the banks' reset; the banks hold the sums once finish() has
-/// written the runs still open.
-template <LeafSum kind>
-class LeafRuns {
-public:
-  static constexpr std::size_t count = LeafBanks<kind>::count;
+/// The node of a row, read from the row-to-leaf map.
+struct LeafOfRow {
+  const std::uint32_t* leafOf;
 
-  explicit LeafRuns(LeafBanks<kind>& banks)
-    : slots_(banks.slots_.data()), numNodes_(banks.numNodes_) {}
-
-  BARTCORE_ALWAYS_INLINE void add(std::size_t bank, std::size_t node,
-                                  double response)
-    requires(kind == LeafSum::response)
-  {
-    // The node's slot is read before the run is written: a lane that stays
-    // in its node does not wait on that store, whose value it does not use.
-    Slot* const slots = slots_ + bank * numNodes_;
-    const double held = slots[node].response;
-    slots[node_[bank]].response = run_[bank].response;
-    run_[bank].response =
-      (node == node_[bank] ? run_[bank].response : held) + response;
-    node_[bank] = node;
+  BARTCORE_ALWAYS_INLINE std::size_t operator()(std::size_t i) const {
+    return leafOf[i];
   }
-
-  BARTCORE_ALWAYS_INLINE void add(std::size_t bank, std::size_t node,
-                                  double weightedResponse, double weight)
-    requires(kind == LeafSum::weightAndResponse)
-  {
-    Slot* const slots = slots_ + bank * numNodes_;
-    const Slot held = slots[node];
-    slots[node_[bank]] = run_[bank];
-    const bool stays = node == node_[bank];
-    run_[bank].response =
-      (stays ? run_[bank].response : held.response) + weightedResponse;
-    run_[bank].weight = (stays ? run_[bank].weight : held.weight) + weight;
-    node_[bank] = node;
-  }
-
-  /// Writes each lane's open run to its node's slot.
-  void finish() {
-    for (std::size_t bank = 0; bank < count; ++bank)
-      slots_[bank * numNodes_ + node_[bank]] = run_[bank];
-  }
-
-private:
-  using Slot = typename LeafBanks<kind>::Slot;
-
-  Slot* slots_;
-  std::size_t numNodes_;
-  // Each lane starts in node 0 with an empty run: until the lane leaves it,
-  // writing the run to node 0's slot writes the zero already there.
-  std::array<std::size_t, count> node_{};
-  std::array<Slot, count> run_{};
 };
 
-/// Whether the combined pass gathers a kind of sum in LeafRuns rather than
-/// straight into its banks: the one place a platform chooses. On arm64 an add
-/// into a node's bank waits on the store of the last add into it, a batch
-/// earlier, wherever rows run in one node, as most rows of a small tree do;
-/// carried in a register, the unweighted sums do not wait. Weighted, the two
-/// runs a lane cost more than the wait, and on x86 the wait is not what limits
-/// the pass.
-template <LeafSum kind>
-inline constexpr bool gathersInRuns =
-#if defined(__aarch64__)
-  kind == LeafSum::response;
-#else
-  false;
-#endif
+/// The one node every row is in.
+struct SameNode {
+  BARTCORE_ALWAYS_INLINE std::size_t operator()(std::size_t) const { return 0; }
+};
 
-/// Calls pass with where a kind of sum is gathered, LeafRuns over banks if
-/// inRuns or banks itself, and leaves every row's value in banks.
-template <LeafSum kind, bool inRuns = gathersInRuns<kind>, typename Pass>
-BARTCORE_ALWAYS_INLINE inline void gatherInBanks(LeafBanks<kind>& banks,
-                                                 const Pass& pass) {
-  if constexpr (inRuns) {
-    LeafRuns<kind> runs(banks);
-    pass(runs);
-    runs.finish();
-  } else {
-    pass(banks);
-  }
-}
-
-/// Adds a row's value to the sums of the node it falls in, in the bank of its
-/// lane: Sums is LeafBanks or LeafRuns.
-template <LeafSum kind, typename Sums = LeafBanks<kind>>
-struct AddToLeaf {
+/// Adds a row's value to the sums of the node nodeOf(i) it is in. The lane is
+/// the row's number modulo Sums::count, which a pass knows as it is compiled.
+template <typename NodeOf, LeafSum kind, typename Sums>
+struct AddToNode {
   static constexpr std::size_t batch = Sums::count;
 
-  const std::uint32_t* leafOf;
+  [[no_unique_address]] NodeOf nodeOf;
   [[no_unique_address]] RowWeights<kind> weights;
   Sums& sums;
 
   BARTCORE_ALWAYS_INLINE void operator()(std::size_t i, std::size_t lane,
                                          double value) const {
-    const std::size_t node = leafOf[i];
-    if constexpr (kind == LeafSum::response) {
-      sums.add(lane, node, value);
-    } else {
-      // read once: the compiler has to allow that the sums overwrite it
-      const double w = weights[i];
-      sums.add(lane, node, w * value, w);
-    }
+    if constexpr (kind == LeafSum::response)
+      sums.add(lane, nodeOf(i), value);
+    else
+      sums.add(lane, nodeOf(i), value, weights[i]);
   }
 };
+template <typename NodeOf, LeafSum kind, typename Sums>
+AddToNode(NodeOf, RowWeights<kind>, Sums&) -> AddToNode<NodeOf, kind, Sums>;
 
 // ---- the sums of one leaf --------------------------------------------------
 
@@ -485,70 +455,33 @@ struct RowSums {
   double response = 0.0;
 };
 
-namespace detail {
-
-/// sumRows() over rows rowAt(0) to rowAt(n - 1).
-template <typename Held, typename RowAt, LeafSum kind>
-BARTCORE_ALWAYS_INLINE inline RowSums sumRowsAt(const Held* z, RowAt rowAt,
-                                                std::size_t n,
-                                                [[maybe_unused]]
-                                                RowWeights<kind> weights) {
-  // rows whose terms are added to one another before they join the sum
-  constexpr std::size_t numTerms = 5;
-  const auto response = [&](std::size_t m) BARTCORE_ALWAYS_INLINE {
-    return static_cast<double>(z[rowAt(m)]);
-  };
-  RowSums sums;
-  if constexpr (kind == LeafSum::response) {
-    sums.weight = static_cast<double>(n);
-    forEachBatch<numTerms>(
-      n, [&]<std::size_t... lane>(std::size_t m, std::index_sequence<lane...>)
-           BARTCORE_ALWAYS_INLINE {
-        sums.response += (... + response(m + lane));
-      });
+/// sum w and sum w z over n rows, spread over numSums sums: rows[0] to
+/// rows[n - 1], which must ascend, or 0 to n - 1 where rows is null.
+template <std::size_t numSums, typename Held, LeafSum kind>
+RowSums sumRows(const Held* z, const index_t* rows, std::size_t n,
+                RowWeights<kind> weights) {
+  NodeSums<kind, numSums, 1> sums;
+  const AddToNode add{SameNode{}, weights, sums};
+  if (rows == nullptr) {
+    forEachRow<Held>(n, HeldValue{z}, add);
   } else {
-    const auto weight = [&](std::size_t m) BARTCORE_ALWAYS_INLINE {
-      return weights[rowAt(m)];
-    };
-    const auto product = [&](std::size_t m) BARTCORE_ALWAYS_INLINE {
-      return weight(m) * response(m);
-    };
-    forEachBatch<numTerms>(
-      n, [&]<std::size_t... lane>(std::size_t m, std::index_sequence<lane...>)
-           BARTCORE_ALWAYS_INLINE {
-        sums.weight += (... + weight(m + lane));
-        // The compiler may fuse a product with an add of the same expression
-        // where the target can, so which of the two a row takes is part of the
-        // draws; clang's vectorizer, taking the loop, forms the products apart.
-        // Each copy of this code decides for itself.
-        if constexpr (sizeof...(lane) == 1)
-          sums.response += weight(m) * response(m);
-        else
-          sums.response += (... + product(m + lane));
-      });
+    assert(std::is_sorted(rows, rows + n));
+    for (std::size_t m = 0; m < n; ++m) {
+      const std::size_t i = rows[m];
+      add(i, i % numSums, static_cast<double>(z[i]));
+    }
   }
-  return sums;
+  if constexpr (kind == LeafSum::response)
+    return {static_cast<double>(n), sums.response(0)};
+  else
+    return {sums.weight(0), sums.response(0)};
 }
 
-}  // namespace detail
-
-/// sum w and sum w z over n rows: rows[0] to rows[n - 1], or 0 to n - 1 where
-/// rows is null. Every term is double, whatever z is held in.
-///
-/// The n % 5 first rows join the sums one by one and the rest in fives, each
-/// five summed first. That order is part of the draws.
+/// sumRows() over the number of sums z's type takes.
 template <typename Held, LeafSum kind>
 RowSums sumRows(const Held* z, const index_t* rows, std::size_t n,
                 RowWeights<kind> weights) {
-  if (rows == nullptr)
-    return detail::sumRowsAt(
-      z, [](std::size_t m) BARTCORE_ALWAYS_INLINE { return m; }, n, weights);
-  return detail::sumRowsAt(
-    z,
-    [rows](std::size_t m) BARTCORE_ALWAYS_INLINE {
-      return static_cast<std::size_t>(rows[m]);
-    },
-    n, weights);
+  return sumRows<sumsPerNode<Held>>(z, rows, n, weights);
 }
 
 }  // namespace bartcore

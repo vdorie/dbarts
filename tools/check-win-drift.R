@@ -45,12 +45,8 @@ absentRaw <- c(
   "src/misc/config.h.win|HAVE_CLOCK_GETTIME|no POSIX clock_gettime; falls back to HAVE_GETTIMEOFDAY (src/misc/thread.c, hierarchicalThreadManager.c)",
   "src/misc/config.h.win|HAVE_ALLOCA_H|no alloca.h on Windows; src/include/misc/alloca.h falls back to _alloca/malloc.h or __builtin_alloca",
   "src/misc/config.h.win|HAVE_FFS|no BSD ffs() on Windows; src/include/misc/intrinsic.h's #elif chain resolves via _MSC_VER/__GNUC__ first",
-  "src/config.hpp.win|DBARTS_REFERENCE_BUILD|opt-in build mode, never on by default; src/Makevars.win defines it from the environment variable of the same name, so no checked-in header carries it",
-  "src/misc/config.h.win|DBARTS_REFERENCE_BUILD|opt-in build mode, never on by default; src/Makevars.win defines it from the environment variable of the same name, so no checked-in header carries it",
   "standalone/config/config.hpp|C_ALLOCA,STACK_DIRECTION|configure leaves both undefined on every POSIX system with a working alloca",
-  "standalone/config/config.hpp|PTHREAD_CREATE_JOINABLE,size_t|configure defines these only where the system lacks them, which no 64-bit POSIX system does",
-  "standalone/config/config.hpp|DBARTS_REFERENCE_BUILD|opt-in build mode, never on by default; a standalone build defines it on its compile line",
-  "standalone/config/misc/config.h|DBARTS_REFERENCE_BUILD|opt-in build mode, never on by default; a standalone build defines it on its compile line"
+  "standalone/config/config.hpp|PTHREAD_CREATE_JOINABLE,size_t|configure defines these only where the system lacks them, which no 64-bit POSIX system does"
 )
 parts <- strsplit(absentRaw, "|", fixed = TRUE)
 field <- function(i) vapply(parts, `[[`, character(1L), i)

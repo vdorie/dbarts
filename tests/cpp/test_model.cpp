@@ -146,7 +146,7 @@ static void testConstantLeafSuffstatEquivalence() {
   built(store.build(x.data(), n, 1, 100));
   std::vector<index_t> indexBuffer(n);
   Tree tree;
-  tree.initialize(indexBuffer.data(), n);
+  tree.initialize(indexBuffer.data(), n, rowScratch(n));
   std::vector<double> zv(z, z + n), wv(w, w + n);
   Rule rule;
   rule.variableIndex = 0;
@@ -829,7 +829,7 @@ static void testVarianceLeafMarginal() {
   built(store.build(x.data(), n, 1, 100));
   std::vector<index_t> indexBuffer(n);
   Tree tree;
-  tree.initialize(indexBuffer.data(), n);
+  tree.initialize(indexBuffer.data(), n, rowScratch(n));
   std::vector<double> rv(r, r + n), wv(w, w + n);
   Rule rule;
   rule.variableIndex = 0;
@@ -875,7 +875,7 @@ static void testVarianceLeafDraw() {
     }
     std::vector<index_t> indexBuffer(c.n);
     Tree tree;
-    tree.initialize(indexBuffer.data(), c.n);
+    tree.initialize(indexBuffer.data(), c.n, rowScratch(c.n));
     ConstantVarianceLeaf leaf{c.df, c.scale};
 
     double posteriorScale = c.df * c.scale + ssr;
@@ -929,7 +929,7 @@ static void testVarianceLeafCalibration() {
   for (size_t i = 0; i < n; ++i) r[i] = 0.2 * (double) i - 0.3;
   std::vector<index_t> indexBuffer(n);
   Tree tree;
-  tree.initialize(indexBuffer.data(), n);
+  tree.initialize(indexBuffer.data(), n, rowScratch(n));
   ChiSquaredScalePrior prior;
   prior.degreesOfFreedom = df;
   prior.scale = scale;
@@ -964,7 +964,7 @@ static void testVarianceLeafCalibration() {
 static void testVarianceDivisorGuard() {
   const size_t n = 4, m = 2;
   VarianceForest vf;
-  vf.initialize(m, n, 1.0);
+  vf.initialize(m, n, 1.0, rowScratch(n));
   double f0[n] = {1.5, 0.8, 2.0, 1.1};
   double f1[n] = {0.7, 1.3, 0.9, 1.6};
   for (size_t i = 0; i < n; ++i) {
@@ -2079,7 +2079,7 @@ struct LinearLeafFixture {
     // production build does, so a leaf reading rawColumn is served
     size_t leafGather[] = {1, 2};
     built(store.build(x.data(), n, 3, 100, false, nullptr, leafGather, 2));
-    tree.initialize(indexBuffer.data(), n);
+    tree.initialize(indexBuffer.data(), n, rowScratch(n));
   }
 };
 
@@ -2159,7 +2159,8 @@ static void testLinearLeafMarginal() {
   leaf2.initialize(f.store, columns2, 2);
   Tree rootTree;
   std::vector<index_t> rootIndices(LinearLeafFixture::n);
-  rootTree.initialize(rootIndices.data(), LinearLeafFixture::n);
+  rootTree.initialize(rootIndices.data(), LinearLeafFixture::n,
+                      rowScratch(LinearLeafFixture::n));
   checkNear(leaf2.logIntegratedLikelihoodForNode(
               rootTree, f.z.data(), f.w.data(), f.k, f.sigmaSq, 0),
             -5.791887259328131 +
@@ -2468,7 +2469,7 @@ struct LinearNodeFixture {
     std::vector<size_t> columns(q);
     for (size_t j = 0; j < q; ++j) columns[j] = j;
     built(store.build(x.data(), n, q, 100, false, nullptr, columns.data(), q));
-    tree.initialize(indexBuffer.data(), n);
+    tree.initialize(indexBuffer.data(), n, rowScratch(n));
     leaf.scale = scale;
     leaf.initialize(store, columns.data(), q);
   }
@@ -3143,7 +3144,7 @@ static void testLinearLeafStatisticsCache() {
   built(storeV1.build(xV1.data(), n, p, 100, false, nullptr, columns, 1));
   std::vector<index_t> indexBuffer(n);
   Tree tree;
-  tree.initialize(indexBuffer.data(), n);
+  tree.initialize(indexBuffer.data(), n, rowScratch(n));
 
   LinearGaussianLeaf leaf;
   leaf.scale = scale;
@@ -3245,7 +3246,7 @@ static void testLinearLeafSums() {
                         q));
       std::vector<index_t> indexBuffer(n);
       Tree tree;
-      tree.initialize(indexBuffer.data(), n);
+      tree.initialize(indexBuffer.data(), n, rowScratch(n));
       for (size_t i = 0; i < n; ++i)
         tree.indices[i] = static_cast<index_t>(n - 1 - i);
 
@@ -3339,7 +3340,7 @@ static void testLinearLeafStatisticsCachePrune() {
   built(store.build(x.data(), n, p, 100, false, nullptr, columns, 1));
   std::vector<index_t> indexBuffer(n);
   Tree tree;
-  tree.initialize(indexBuffer.data(), n);
+  tree.initialize(indexBuffer.data(), n, rowScratch(n));
 
   LinearGaussianLeaf leaf;
   leaf.scale = scale;
@@ -3392,6 +3393,7 @@ static void testLinearLeafStatisticsCachePrune() {
   // both still read as bottom; only the walk to the root tells them apart
   int32_t freed = tree.at(0).leftChild;
   tree.orphanChildren(0);
+  tree.sortRows(0);
   tree.releasePair(freed);
   leaf.drawFromPosteriorForNode(rng, tree, z.data(), w.data(), k, sigmaSq, 0,
                                 draw);
@@ -3452,7 +3454,7 @@ static void testLinearLeafWide(ext_rng* rng) {
                       columns.data(), q));
     std::vector<index_t> indexBuffer(n);
     Tree tree;
-    tree.initialize(indexBuffer.data(), n);
+    tree.initialize(indexBuffer.data(), n, rowScratch(n));
     LinearGaussianLeaf leaf;
     leaf.scale = scale;
     leaf.initialize(store, columns.data(), q);
@@ -4941,7 +4943,7 @@ static void testSparseCategoricalColumnStore() {
 
     // a scrambled index segment, partitioned over either storage by several
     // direction masks
-    std::vector<index_t> segment(n);
+    std::vector<index_t> segment(n), spare(n);
     for (size_t i = 0; i < n; ++i) segment[i] = i;
     for (size_t i = n - 1; i > 0; --i)
       std::swap(segment[i], segment[static_cast<size_t>(
@@ -4957,10 +4959,12 @@ static void testSparseCategoricalColumnStore() {
         std::vector<index_t> a(segment), b(segment);
         size_t leftDense =
           partitionRows(a.data(), a.size(),
-                        InCategories<DenseCodes>{dense, mask});
+                        InCategories<DenseCodes>{dense, mask},
+                        spare.data());
         size_t leftSparse =
           partitionRows(b.data(), b.size(),
-                        InCategories<RankedCodes>{sparse, mask});
+                        InCategories<RankedCodes>{sparse, mask},
+                        spare.data());
         allOk &= leftDense == leftSparse && a == b;
       }
     } else {
@@ -4972,10 +4976,12 @@ static void testSparseCategoricalColumnStore() {
         std::vector<index_t> a(segment), b(segment);
         size_t leftDense =
           partitionRows(a.data(), a.size(),
-                        InPooledCategories<DenseCodes>{dense, mask.data()});
+                        InPooledCategories<DenseCodes>{dense, mask.data()},
+                        spare.data());
         size_t leftSparse =
           partitionRows(b.data(), b.size(),
-                        InPooledCategories<RankedCodes>{sparse, mask.data()});
+                        InPooledCategories<RankedCodes>{sparse, mask.data()},
+                        spare.data());
         allOk &= leftDense == leftSparse && a == b;
       }
     }
@@ -6303,7 +6309,7 @@ struct GPLeafFixture {
     // production build does, so a leaf reading rawColumn is served
     size_t leafGather[] = {1, 2};
     built(store.build(x.data(), n, 3, 100, false, nullptr, leafGather, 2));
-    tree.initialize(indexBuffer.data(), n);
+    tree.initialize(indexBuffer.data(), n, rowScratch(n));
   }
 };
 
@@ -6809,7 +6815,8 @@ static void testGPLeafMarginal() {
   // formula by Sherman-Morrison
   Tree rootTree;
   std::vector<index_t> rootIndices(GPLeafFixture::n);
-  rootTree.initialize(rootIndices.data(), GPLeafFixture::n);
+  rootTree.initialize(rootIndices.data(), GPLeafFixture::n,
+                      rowScratch(GPLeafFixture::n));
   rootTree.setNodeAverages(f.z.data(), f.w.data());
   ConstantGaussianLeaf constant{f.scale};
   double constantScore = constant.logIntegratedLikelihoodForNode(
@@ -6862,7 +6869,7 @@ static void testGPLeafZeroWeights(ext_rng* rng) {
   // a tree whose root holds exactly the positive rows, in the same order
   Tree positiveTree;
   std::vector<index_t> positiveIndices(6);
-  positiveTree.initialize(positiveIndices.data(), 6);
+  positiveTree.initialize(positiveIndices.data(), 6, rowScratch(6));
   size_t positives[] = {0, 1, 3, 4, 6, 7};
   for (size_t i = 0; i < 6; ++i) positiveIndices[i] = positives[i];
   double positiveScore = leaf.logIntegratedLikelihoodForNode(
@@ -6888,7 +6895,7 @@ static void testGPLeafZeroWeights(ext_rng* rng) {
   built(dupStore.build(xd.data(), nd, 2, 100, false, nullptr, dupGather, 1));
   std::vector<index_t> dupIndices(nd);
   Tree dupTree;
-  dupTree.initialize(dupIndices.data(), nd);
+  dupTree.initialize(dupIndices.data(), nd, rowScratch(nd));
   GPGaussianLeaf dupLeaf;
   dupLeaf.scale = f.scale;
   double dupTheta[] = {0.9};
@@ -7026,7 +7033,7 @@ static void testGPLeafVagueLimit() {
   wZero[5] = 0.0;
   Tree positiveTree;
   std::vector<index_t> positiveIndices(6);
-  positiveTree.initialize(positiveIndices.data(), 6);
+  positiveTree.initialize(positiveIndices.data(), 6, rowScratch(6));
   index_t positives[] = {0, 1, 3, 4, 6, 7};
   for (size_t i = 0; i < 6; ++i) positiveIndices[i] = positives[i];
   check(score(wZero.data(), kVague) ==
@@ -8196,7 +8203,7 @@ static void testGPLeafKernelCache(ext_rng*) {
   built(leafStore.build(x.data(), n, p, 100, false, nullptr, leafGather, 1));
   std::vector<index_t> leafIndices(n);
   Tree leafTree;
-  leafTree.initialize(leafIndices.data(), n);
+  leafTree.initialize(leafIndices.data(), n, rowScratch(n));
   GPGaussianLeaf leaf;
   leaf.scale = ySd / std::sqrt(5.0);
   size_t leafColumns[] = {0};
@@ -8258,10 +8265,10 @@ static void testGPLeafKernelCache(ext_rng*) {
 }
 
 // A gp leaf's computations are functions of its membership, not of the order
-// the tree's span holds the members in: a tree rebuilt by a restore holds the
-// same members in another order. Two leaves see the same members, one tree in
-// ascending order and one shuffled, at a size below the kernel cache and one
-// in it, under unit, positive and partly zero weights; everything they
+// the tree's span holds the members in: the leaf a death proposes holds its
+// children's rows one after the other. Two leaves see the same members, one
+// tree in ascending order and one shuffled, at a size below the kernel cache
+// and one in it, under unit, positive and partly zero weights; everything they
 // compute must agree bitwise. Its data come from its own generator, so the
 // shared streams the later tests read stay where they were.
 static void testGPLeafMemberOrder() {
@@ -8292,8 +8299,8 @@ static void testGPLeafMemberOrder() {
     // reversed then pairwise swapped in the other
     std::vector<index_t> ascending(n), shuffled(n);
     Tree sortedTree, shuffledTree;
-    sortedTree.initialize(ascending.data(), n);
-    shuffledTree.initialize(shuffled.data(), n);
+    sortedTree.initialize(ascending.data(), n, rowScratch(n));
+    shuffledTree.initialize(shuffled.data(), n, rowScratch(n));
     for (size_t r = 0; r < numMembers; ++r)
       ascending[r] = shuffled[numMembers - 1 - r] =
         static_cast<index_t>(3 + 2 * r);
@@ -8393,172 +8400,6 @@ static void testGPLeafMemberOrder() {
   check(entriesKept,
         "a cached gp kernel outlives a reordered span and not a resized one");
   printf("ok: gp leaf member order\n");
-}
-
-// A gp leaf sorts a span through a bitmap over the observations or by
-// comparison, as sortsByBitmap rules. A span holds distinct observations, so
-// both return the one ascending arrangement: each is called directly at every
-// span size against std::sort, then through the dispatch, where a member's
-// bit left set beforehand says which ran (only the bitmap's walk clears it).
-// The spans come from the test's own generator in random order and hold rows
-// 0 and n - 1 and, from three members and 64 rows, a row in the upper half of
-// a bitmap word. A repeated member, or one at or past the row count, is
-// outside the helpers' contract: the bitmap's assertions and the address
-// sanitizer are what catch one, and the suite cannot expect an abort, so no
-// case here hands one in.
-static void testGPLeafSortedMembers() {
-  ext_rng* spanRng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-  ext_rng_setSeed(spanRng, 4242);
-  auto below = [&](size_t bound) {
-    double u = ext_rng_simulateContinuousUniform(spanRng);
-    return std::min(bound - 1, static_cast<size_t>(u * (double) bound));
-  };
-  auto drawSpan = [&](size_t n, size_t numMembers) {
-    std::vector<index_t> rows(n);
-    for (size_t i = 0; i < n; ++i) rows[i] = static_cast<index_t>(i);
-    std::swap(rows[1], rows[n - 1]);
-    size_t numFixed = 2;
-    if (numMembers > 2 && n >= 64)
-      std::swap(rows[numFixed++], rows[32 + numMembers % 31]);
-    for (size_t i = numFixed; i < numMembers; ++i)
-      std::swap(rows[i], rows[i + below(n - i)]);
-    for (size_t i = numMembers - 1; i > 0; --i)
-      std::swap(rows[i], rows[below(i + 1)]);
-    rows.resize(numMembers);
-    return rows;
-  };
-  auto leafOver = [](ColumnStore& store, std::vector<double>& x, size_t n) {
-    x.resize(n);
-    for (size_t i = 0; i < n; ++i)
-      x[i] = static_cast<double>((i * 7919) % n) / static_cast<double>(n);
-    size_t gather[] = {0};
-    built(store.build(x.data(), n, 1, 100, false, nullptr, gather, 1));
-  };
-  size_t columns[] = {0};
-
-  // rows, cap, and the bitmap's words: none where 6 words a member is passed
-  // at the cap (64 members: 384 words, 24576 rows) or the cap or the row
-  // count is under 16 members. At 6145 rows the 97 words are one past 6 a
-  // member at 16 members, where 6145 / 64 is not.
-  struct Case { size_t n, cap, numWords; };
-  const Case cases[] = {
-    {64, 64, 1}, {110, 64, 2}, {500, 64, 8}, {4097, 64, 65}, {6145, 64, 97},
-    {24576, 64, 384}, {24577, 64, 0}, {30000, 64, 0}, {500, 256, 8},
-    {500, 16, 8}, {500, 15, 0}, {12, 64, 0}};
-  bool sized = true, comparisonSorts = true, bitmapSorts = true,
-    dispatchSorts = true, dispatchFollowsRule = true, inOrderIsSpan = true,
-    bitmapLeftZero = true;
-  for (const Case& c : cases) {
-    size_t n = c.n;
-    std::vector<double> x;
-    ColumnStore store;
-    leafOver(store, x, n);
-    GPGaussianLeaf leaf;
-    leaf.initialize(store, columns, 1, nullptr, c.cap);
-    std::vector<std::uint64_t>& bits = TestPeer::memberBits(leaf);
-    sized = sized && bits.size() == c.numWords;
-    std::vector<index_t> indices(n);
-    Tree tree;
-    tree.initialize(indices.data(), n);
-
-    std::vector<size_t> sizes;
-    for (size_t m = 2; m <= std::min({n, c.cap, size_t(64)}); ++m)
-      sizes.push_back(m);
-    if (c.cap == 256) sizes.insert(sizes.end(), {65, 128, 200});
-    for (size_t m : sizes) {
-      std::vector<index_t> span = drawSpan(n, m), sorted(span);
-      std::sort(sorted.begin(), sorted.end());
-      std::vector<index_t> byComparison(m), byBitmap(m);
-      TestPeer::sortMembersByComparison(span.data(), m, byComparison.data());
-      comparisonSorts = comparisonSorts && byComparison == sorted;
-      if (!bits.empty()) {
-        TestPeer::sortMembersByBitmap(leaf, span.data(), m, byBitmap.data());
-        bitmapSorts = bitmapSorts && byBitmap == sorted;
-      }
-
-      std::copy(span.begin(), span.end(), indices.begin());
-      tree.at(0).end = m;
-      bool inOrder = span == sorted;
-      std::uint64_t bit = std::uint64_t(1) << (span[0] % 64);
-      if (!bits.empty()) bits[span[0] / 64] |= bit;
-      const index_t* members = TestPeer::sortedMembers(leaf, tree, 0);
-      dispatchSorts = dispatchSorts &&
-        std::equal(sorted.begin(), sorted.end(), members) &&
-        (members == indices.data()) == inOrder;
-      if (!bits.empty()) {
-        bool walked = (bits[span[0] / 64] & bit) == 0;
-        dispatchFollowsRule = dispatchFollowsRule &&
-          walked == (!inOrder && TestPeer::sortsByBitmap(m, bits.size()));
-        bits[span[0] / 64] &= ~bit;
-      }
-      std::copy(sorted.begin(), sorted.end(), indices.begin());
-      inOrderIsSpan = inOrderIsSpan &&
-        TestPeer::sortedMembers(leaf, tree, 0) == indices.data();
-    }
-    for (std::uint64_t word : bits) bitmapLeftZero = bitmapLeftZero && word == 0;
-  }
-  check(sized, "a gp leaf holds a member bitmap only where a span can use it");
-  check(comparisonSorts, "the comparison sort orders a gp leaf's members");
-  check(bitmapSorts, "the bitmap walk orders a gp leaf's members");
-  check(dispatchSorts, "a gp leaf's sorted members are the ascending span");
-  check(dispatchFollowsRule,
-        "a gp leaf sorts by the method its rule names");
-  check(inOrderIsSpan, "an in-order span is returned as it stands");
-  check(bitmapLeftZero, "the bitmap walk leaves the member bitmap zero");
-
-  // the rule: from 16 members, at most 6 words a member
-  check(!TestPeer::sortsByBitmap(15, 1) && TestPeer::sortsByBitmap(16, 1) &&
-          TestPeer::sortsByBitmap(17, 1) && !TestPeer::sortsByBitmap(15, 90) &&
-          TestPeer::sortsByBitmap(16, 96) && !TestPeer::sortsByBitmap(16, 97) &&
-          TestPeer::sortsByBitmap(17, 102) &&
-          !TestPeer::sortsByBitmap(17, 103) &&
-          TestPeer::sortsByBitmap(64, 384) && !TestPeer::sortsByBitmap(64, 385),
-        "the bitmap serves spans of 16 members up to 6 words a member");
-
-  // a leaf moved to data of another row count sizes its bitmap to it
-  std::vector<double> xSmall, xLarge;
-  ColumnStore small, large;
-  leafOver(small, xSmall, 100);
-  leafOver(large, xLarge, 300);
-  GPGaussianLeaf moved;
-  moved.initialize(small, columns, 1, nullptr, 64);
-  bool resized = TestPeer::memberBits(moved).size() == 2;
-  moved.reinitialize(large);
-  resized = resized && TestPeer::memberBits(moved).size() == 5;
-  check(resized, "a reinitialized gp leaf sizes its bitmap to the new rows");
-  std::vector<index_t> high(30), highSorted(30), highOut(30);
-  for (size_t r = 0; r < 30; ++r) {
-    high[r] = static_cast<index_t>(299 - r);
-    highSorted[r] = static_cast<index_t>(270 + r);
-  }
-  TestPeer::sortMembersByBitmap(moved, high.data(), 30, highOut.data());
-  check(highOut == highSorted,
-        "a reinitialized gp leaf sorts rows past its first data");
-
-  // and back to fewer rows: the bitmap shrinks to them, where one left at
-  // its larger size would break the walk's contract, and a leaf moved past
-  // the rows the rule serves at its cap drops it
-  moved.reinitialize(small);
-  bool shrunk = TestPeer::memberBits(moved).size() == 2;
-  check(shrunk, "a gp leaf moved to fewer rows shrinks its bitmap to them");
-  if (shrunk) {
-    std::vector<index_t> low(30), lowSorted(30), lowOut(30);
-    for (size_t r = 0; r < 30; ++r) {
-      low[r] = static_cast<index_t>(99 - r);
-      lowSorted[r] = static_cast<index_t>(70 + r);
-    }
-    TestPeer::sortMembersByBitmap(moved, low.data(), 30, lowOut.data());
-    check(lowOut == lowSorted,
-          "a gp leaf moved to fewer rows sorts its last rows");
-  }
-  std::vector<double> xPast;
-  ColumnStore past;
-  leafOver(past, xPast, 24577);
-  moved.reinitialize(past);
-  check(TestPeer::memberBits(moved).empty(),
-        "a gp leaf moved past the rows its bitmap serves drops it");
-  ext_rng_destroy(spanRng);
-  printf("ok: gp leaf sorted members\n");
 }
 
 // AFT log-normal survival (docs/design/survival.md): the free reduction gate
@@ -12703,7 +12544,7 @@ static void testMonotoneFeasibility() {
   std::vector<double> yg(m, 0.0);
   std::vector<index_t> idx(m);
   Tree tree;
-  tree.initialize(idx.data(), m);
+  tree.initialize(idx.data(), m, rowScratch(m));
   tree.computeLeafStats(0, yg.data(), nullptr);
   std::int32_t left, right;
   tree.splitInterval(store, 0, 0, &left, &right);
@@ -12826,7 +12667,7 @@ static void testMonotoneInteractionCoexistence() {
   Tree scratch;
   bool interactionOk = true, monotoneOk = true;
   for (const std::vector<FlatNode>& flat : state.chains[0].forests[0].trees) {
-    scratch.initialize(idx.data(), n);
+    scratch.initialize(idx.data(), n, rowScratch(n));
     scratch.setInteractionConstraint(&constraint);
     if (!scratch.buildFromFlat(store, flat.data(), flat.size(), params)) continue;
     if (!scratch.interactionSubtreeIsValid(0)) interactionOk = false;
@@ -12921,7 +12762,7 @@ static void testMonotonePriorDraw() {
     sampler.sampleNodeParametersFromPrior();
     for (size_t t = 0; t < options.numTrees; ++t) {
       sampler.flattenTree(0, t, flat, counts);
-      scratch.initialize(idx.data(), n);
+      scratch.initialize(idx.data(), n, rowScratch(n));
       if (!scratch.buildFromFlat(store, flat.data(), flat.size(), params))
         continue;
       // buildFromFlat leaves partitions stale, and the feasibility predicate
@@ -12963,7 +12804,7 @@ static void testMonotoneMarginal() {
   for (size_t i = 0; i < n; ++i) y[i] = 0.5 * x[i] - 0.1;
   std::vector<index_t> idx(n);
   Tree tree;
-  tree.initialize(idx.data(), n);
+  tree.initialize(idx.data(), n, rowScratch(n));
   tree.computeLeafStats(0, y.data(), nullptr);
   std::int32_t left, right;
   tree.splitInterval(store, 0, 0, &left, &right);
@@ -13071,7 +12912,7 @@ static void testMonotoneCInflation() {
   std::vector<double> y(n, 0.0);  // zero response -> posterior mean 0
   std::vector<index_t> idx(n);
   Tree tree;
-  tree.initialize(idx.data(), n);
+  tree.initialize(idx.data(), n, rowScratch(n));
   tree.computeLeafStats(0, y.data(), nullptr);
   std::int32_t left, right;
   tree.splitInterval(store, 0, 0, &left, &right);
@@ -13193,7 +13034,7 @@ static void testMonotonePairRedraw() {
   for (size_t i = 0; i < n; ++i) y[i] = x[i] < 0.5 ? 0.19 : -0.19;
   std::vector<index_t> idx(n);
   Tree tree;
-  tree.initialize(idx.data(), n);
+  tree.initialize(idx.data(), n, rowScratch(n));
   tree.computeLeafStats(0, y.data(), nullptr);
   std::int32_t left, right;
   tree.splitInterval(store, 0, 0, &left, &right);
@@ -13474,7 +13315,7 @@ static void testMonotoneEmptyLeaf() {
   std::vector<double> y(n, 0.0);
   std::vector<index_t> idx(n);
   Tree tree;
-  tree.initialize(idx.data(), n);
+  tree.initialize(idx.data(), n, rowScratch(n));
   tree.computeLeafStats(0, y.data(), nullptr);
   auto cutIndexAbove = [&](double value) {
     const std::vector<double>& cuts(store.cutPoints[0]);
@@ -13610,7 +13451,7 @@ static void testMonotoneReachability() {
     for (size_t t = 0; t < options.numTrees; ++t) {
       s.flattenTree(0, t, flat, counts);
       Tree scratch;
-      scratch.initialize(scratchIdx.data(), n);
+      scratch.initialize(scratchIdx.data(), n, rowScratch(n));
       if (!scratch.buildFromFlat(s.data(), flat.data(), flat.size(), params))
         return false;
       if (!monotoneTreeIsFeasible(scratch, s.data(), dir.data(),
@@ -13829,7 +13670,7 @@ static void testMonotoneWarmStartCollapse() {
       std::vector<index_t> scratchIdx(n);
       std::vector<double> params;
       Tree scratch;
-      scratch.initialize(scratchIdx.data(), n);
+      scratch.initialize(scratchIdx.data(), n, rowScratch(n));
       bool zero = flat.size() > 1;
       for (const FlatNode& node : flat)
         if (node.variable == invalidVariable) zero = zero && node.value == 0.0;
@@ -14446,7 +14287,6 @@ void runModelTests(ext_rng* rng) {
   testGPLeafFormats(rng);
   testGPLeafKernelCache(rng);
   testGPLeafMemberOrder();
-  testGPLeafSortedMembers();
   testGPLeafZeroWeights(rng);
   testGPLeafVagueLimit();
   testGPLeafOverflowingNoise();

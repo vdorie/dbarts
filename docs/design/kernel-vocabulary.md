@@ -42,15 +42,13 @@ compiled for each, moves the rows
 [`Tree::withRowTest`](../../src/bartcore/tree.hpp) picks the test of a rule.
 
 - Returns the number of rows on the left; on exit `rows[0 .. left)` are left
-  rows, the rest right. The rows are any index set, permuted in place.
-- **Unstable**: the k-th misplaced row from the left changes places with the
-  k-th from the right. The one candidate consumer of a stable variant (sparse
-  columns) was prototyped and rejected in favor of a rank-bitmap layout that
-  keeps this contract (docs/design/sparse-columns.md). The pairing is part of
-  the draws, since a leaf is summed in the order its rows lie in.
-- A dense column is read a block at a time, its misplaced rows noted without a
-  branch; a rank-stored one takes the plain two-pointer loop. Portable C++, with
-  no instruction-set variant.
+  rows, the rest right, both in the order they were given: rows that ascend
+  still do on each side. The caller lends a buffer as long as the rows.
+- The order is part of the draws, since row i of the data goes to sum i mod W
+  of its leaf ([`NodeSums`](../../src/bartcore/rowpass.hpp)) and each sum adds
+  its rows in the order they lie in.
+- One loop without a branch on the test, for a dense column and a rank-stored
+  one alike. Portable C++, with no instruction-set variant.
 
 Flat-descent sibling (engine-side, src/bartcore/tree.hpp): the saved-tree
 replay partitions rows over a flattened node rather than a store column, so

@@ -227,8 +227,11 @@ These are timed only when `cells=` names them, by the change that touches their
 code: `testFactor10` and `predictFactor10`, with factor predictors;
 `testThin10`, with `n.thin = 10`; `multinomial5` and `multinomial10`, 5 and 10
 classes in place of 3; `multinomialTrials`, 3 classes and 50 trials a row, one
-class rare; `numeric100`, 100 predictors, meant for 200 rows;
-`setPredictorLinear1`, one `setPredictor` call on a sampler with linear leaves;
+class rare; `deep`, 5 trees, whatever `trees=` says, under a prior that lets
+them grow deep; `numeric100`, 100 predictors, meant for 200 rows;
+`setPredictor`, one call with the values already there, which is accepted, and
+`setPredictorRefused`, one that empties a leaf and is refused, each after 100
+sweeps; `setPredictorLinear1`, the first on a sampler with linear leaves;
 `forests`, two forests, one with a basis; and `gp1`, Gaussian-process leaves,
 which are fitted as constant where they hold more than 256 rows, so time it at
 200.

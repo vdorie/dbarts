@@ -1,6 +1,7 @@
 // Needs the data/tree/model layers (CGMTreePrior) but not moves/chain/
 // sampler/facade, so a touch there does not force this TU to recompile.
 #include "assert.hpp"
+#include "rowscratch.hpp"
 
 #include <external/random.h>
 
@@ -32,7 +33,7 @@ static void testTreeMechanics() {
 
   std::vector<index_t> indexBuffer(n);
   Tree tree;
-  tree.initialize(indexBuffer.data(), n);
+  tree.initialize(indexBuffer.data(), n, rowScratch(n));
   tree.computeLeafStats(0, y.data(), nullptr);
   checkNear(tree.at(0).sumWeightedResponse / tree.at(0).sumWeights, 2.0, 1e-12,
             "root average");
@@ -88,7 +89,7 @@ static void testTreePriorMath() {
 
   std::vector<index_t> indexBuffer(n);
   Tree tree;
-  tree.initialize(indexBuffer.data(), n);
+  tree.initialize(indexBuffer.data(), n, rowScratch(n));
 
   CGMTreePrior prior;  // base 0.95, power 2
 
@@ -125,7 +126,7 @@ static void testGrowthTable() {
   built(store.build(x.data(), n, 1, 100));
   std::vector<index_t> indexBuffer(n);
   Tree tree;
-  tree.initialize(indexBuffer.data(), n);
+  tree.initialize(indexBuffer.data(), n, rowScratch(n));
   std::vector<int32_t> path = {0};
   Rule rule;
   rule.variableIndex = 0;
@@ -181,7 +182,7 @@ static void testSplitProbsRunout(ext_rng* rng) {
 
   std::vector<index_t> indexBuffer(n);
   Tree tree;
-  tree.initialize(indexBuffer.data(), n);
+  tree.initialize(indexBuffer.data(), n, rowScratch(n));
   Rule rule;
   rule.variableIndex = 0;
   rule.setSplitIndex(0);
@@ -238,7 +239,7 @@ static void testCategoricalMechanics() {
   // rule sending {1, 3} right partitions by bit test
   std::vector<index_t> indices(n);
   Tree tree;
-  tree.initialize(indices.data(), n);
+  tree.initialize(indices.data(), n, rowScratch(n));
   Rule rule;
   rule.variableIndex = 0;
   rule.setCategoryDirections((1u << 1) | (1u << 3));
@@ -309,7 +310,7 @@ static void testCategoricalPriorMath(ext_rng* rng) {
 
   std::vector<index_t> indices(n);
   Tree tree;
-  tree.initialize(indices.data(), n);
+  tree.initialize(indices.data(), n, rowScratch(n));
 
   CGMTreePrior prior;
 
@@ -397,7 +398,7 @@ static void testPooledMaskMechanics(ext_rng* rng) {
   // a hand-built rule whose direction bits straddle both words
   std::vector<index_t> indices(n);
   Tree tree;
-  tree.initialize(indices.data(), n);
+  tree.initialize(indices.data(), n, rowScratch(n));
   size_t offset = tree.allocateMask(2);
   {
     std::uint64_t* words = tree.mutableMaskWordsFor(offset);
@@ -441,7 +442,7 @@ static void testPooledMaskMechanics(ext_rng* rng) {
   // each pooled direction bit is marginally 1/2 under the uniform prior on
   // assignments that leave neither side empty
   Tree drawTree;
-  drawTree.initialize(indices.data(), n);
+  drawTree.initialize(indices.data(), n, rowScratch(n));
   CGMTreePrior prior;
   const int numDraws = 20000;
   std::vector<int> bitCounts(K, 0);
@@ -502,7 +503,7 @@ static void testPooledMaskMechanics(ext_rng* rng) {
   std::vector<index_t> rebuiltIndices(n);
   std::vector<double> rebuiltParams;
   Tree rebuilt;
-  rebuilt.initialize(rebuiltIndices.data(), n);
+  rebuilt.initialize(rebuiltIndices.data(), n, rowScratch(n));
   check(rebuilt.buildFromFlat(store, flat.data(), flat.size(), rebuiltParams,
                               1, nullptr, flatMasks.data(), flatMasks.size()),
         "pooled tree rebuilds from flat");
@@ -511,7 +512,7 @@ static void testPooledMaskMechanics(ext_rng* rng) {
         "pooled mask round-trips exactly");
 
   flat[0].maskOffset = 1;  // offsets must be the running cursor
-  rebuilt.initialize(rebuiltIndices.data(), n);
+  rebuilt.initialize(rebuiltIndices.data(), n, rowScratch(n));
   check(!rebuilt.buildFromFlat(store, flat.data(), flat.size(), rebuiltParams,
                                1, nullptr, flatMasks.data(),
                                flatMasks.size()),
@@ -519,7 +520,7 @@ static void testPooledMaskMechanics(ext_rng* rng) {
   flat[0].maskOffset = 0;
   std::vector<std::uint64_t> badMasks(flatMasks);
   maskSetBit(badMasks.data(), 70);  // the missing position must stay clear
-  rebuilt.initialize(rebuiltIndices.data(), n);
+  rebuilt.initialize(rebuiltIndices.data(), n, rowScratch(n));
   check(!rebuilt.buildFromFlat(store, flat.data(), flat.size(), rebuiltParams,
                                1, nullptr, badMasks.data(), badMasks.size()),
         "mask bits past the categories are rejected");
@@ -535,7 +536,7 @@ static void testPooledMaskMechanics(ext_rng* rng) {
           storeMissing.train.codes[0] == 70,
         "pooled NA takes code K");
   Tree missingTree;
-  missingTree.initialize(indices.data(), n);
+  missingTree.initialize(indices.data(), n, rowScratch(n));
   missingTree.reachableCategoriesWide(storeMissing, 0, 0, reachable);
   check(maskPopcount(reachable, 2) == K + 1 && maskTestBit(reachable, 70),
         "the missing pseudo-category enters the reachable set");
@@ -562,7 +563,7 @@ static void testMissingMechanics() {
   // an ordinal rule routes the reserved code by its missing direction
   std::vector<index_t> indices(n);
   Tree tree;
-  tree.initialize(indices.data(), n);
+  tree.initialize(indices.data(), n, rowScratch(n));
   Rule rule;
   rule.variableIndex = 0;
   rule.setSplitIndex(4);
@@ -584,7 +585,7 @@ static void testMissingMechanics() {
 
   std::vector<index_t> indices2(n);
   Tree treeLeft;
-  treeLeft.initialize(indices2.data(), n);
+  treeLeft.initialize(indices2.data(), n, rowScratch(n));
   Rule ruleLeft;
   ruleLeft.variableIndex = 0;
   ruleLeft.setSplitIndex(4);
@@ -600,7 +601,7 @@ static void testMissingMechanics() {
   // mask seeds it and a rule can isolate it
   std::vector<index_t> indices3(n);
   Tree catTree;
-  catTree.initialize(indices3.data(), n);
+  catTree.initialize(indices3.data(), n, rowScratch(n));
   check(catTree.reachableCategories(store, 0, 1) ==
           (0xfull | Rule::missingDirectionBit),
         "the reachable mask includes the missing category");
@@ -638,7 +639,7 @@ static void testMissingMechanics() {
 
   std::vector<index_t> indices4(n);
   Tree rebuilt;
-  rebuilt.initialize(indices4.data(), n);
+  rebuilt.initialize(indices4.data(), n, rowScratch(n));
   std::vector<double> rebuiltParams;
   check(rebuilt.buildFromFlat(store, catFlat.data(), catFlat.size(),
                               rebuiltParams),
@@ -653,7 +654,7 @@ static void testMissingMechanics() {
   built(orderedStore.build(x.data(), n, 2, 10, false, orderedTypes));
   std::vector<index_t> indices5(n);
   Tree orderedTree;
-  orderedTree.initialize(indices5.data(), n);
+  orderedTree.initialize(indices5.data(), n, rowScratch(n));
   Rule orderedRule;
   orderedRule.variableIndex = 1;
   orderedRule.setSplitIndex(1);
@@ -676,7 +677,7 @@ static void testMissingMechanics() {
         "a categorical tag on an ordered-factor column is refused");
   std::vector<index_t> indices6(n);
   Tree orderedRebuilt;
-  orderedRebuilt.initialize(indices6.data(), n);
+  orderedRebuilt.initialize(indices6.data(), n, rowScratch(n));
   std::vector<double> orderedRebuiltParams;
   check(orderedRebuilt.buildFromFlat(orderedStore, orderedFlat.data(),
                                      orderedFlat.size(), orderedRebuiltParams) &&
@@ -914,7 +915,7 @@ static void testRuleMassByColumnKind() {
   Rule rule;
 
   auto ruleMass = [&](int32_t variable, int32_t splitIndex) {
-    tree.initialize(indexBuffer.data(), n);
+    tree.initialize(indexBuffer.data(), n, rowScratch(n));
     tree.computeLeafStats(0, y.data(), nullptr);
     rule.variableIndex = variable;
     rule.setSplitIndex(splitIndex);
@@ -928,7 +929,7 @@ static void testRuleMassByColumnKind() {
             "a missing-bearing column owes the log 2 its two directions cost");
 
   // below the root the interval narrows, and the doubling still applies to it
-  tree.initialize(indexBuffer.data(), n);
+  tree.initialize(indexBuffer.data(), n, rowScratch(n));
   tree.computeLeafStats(0, y.data(), nullptr);
   rule.variableIndex = 0;
   rule.setSplitIndex(middle);
@@ -974,7 +975,7 @@ static void testWeightedRuleMass() {
     rule.setSplitIndex(index);
     tree.birth(store, node, rule, y.data(), nullptr);
   };
-  tree.initialize(indexBuffer.data(), n);
+  tree.initialize(indexBuffer.data(), n, rowScratch(n));
   tree.computeLeafStats(0, y.data(), nullptr);
   split(0, 2);
   int32_t left = tree.at(0).leftChild;
@@ -998,7 +999,7 @@ static void testWeightedRuleMass() {
   ext_rng_setSeed(rng, 20261009u);
   const size_t numDraws = 30000;
   std::vector<double> atRoot(3, 0.0), below(2, 0.0);
-  tree.initialize(indexBuffer.data(), n);
+  tree.initialize(indexBuffer.data(), n, rowScratch(n));
   tree.computeLeafStats(0, y.data(), nullptr);
   for (size_t d = 0; d < numDraws; ++d)
     atRoot[static_cast<size_t>(
@@ -1076,7 +1077,7 @@ static void testOpenColumnsPrior() {
       std::vector<Tree> trees(2);
       for (size_t t = 0; t < 2; ++t) {
         Tree& tree(trees[t]);
-        tree.initialize(indices[t].data(), n);
+        tree.initialize(indices[t].data(), n, rowScratch(n));
         tree.setColumnMask(restriction.masks[t]);
         tree.setInteractionConstraint(restriction.interaction);
         int32_t node = 0;
@@ -1102,7 +1103,7 @@ static void testOpenColumnsPrior() {
       const OpenColumnsScope openColumns(told, trees, store);
       Tree stump;
       std::vector<index_t> stumpIndices(n);
-      stump.initialize(stumpIndices.data(), n);
+      stump.initialize(stumpIndices.data(), n, rowScratch(n));
       isTold = isTold && told.everyNodeCanSplit(stump) == restriction.isTold;
       for (const Tree& tree : trees) {
         std::vector<int32_t> nodes;
@@ -1172,7 +1173,7 @@ static void testBuildOutsideInterval() {
 
   std::vector<index_t> indices(n);
   Tree tree;
-  tree.initialize(indices.data(), n);
+  tree.initialize(indices.data(), n, rowScratch(n));
   std::vector<double> params;
   check(tree.buildFromFlat(store, stacked.data(), stacked.size(), params) &&
           tree.holdsSplitOutsideInterval(),
@@ -1210,11 +1211,11 @@ static void testBuildOutsideInterval() {
                                    leaf(1.0), leaf(3.0), leaf(7.0)};
   std::vector<index_t> indices2(n);
   Tree scratch;
-  scratch.initialize(indices2.data(), n);
+  scratch.initialize(indices2.data(), n, rowScratch(n));
   check(scratch.buildFromFlat(store, stacked.data(), stacked.size(), params) &&
           scratch.holdsSplitOutsideInterval(),
         "a scratch build of the stacked tree is marked");
-  scratch.initialize(indices2.data(), n);
+  scratch.initialize(indices2.data(), n, rowScratch(n));
   check(scratch.buildFromFlat(store, ordered.data(), ordered.size(), params) &&
           !scratch.holdsSplitOutsideInterval(),
         "the same nodes on distinct values in order build unmarked");
@@ -1230,11 +1231,11 @@ static void testBuildOutsideInterval() {
                                  split(cuts[3], true), leaf(3.0), leaf(7.0)};
   std::vector<FlatNode> above = {split(cuts[4], false), split(cuts[6], true),
                                  leaf(1.0), leaf(3.0), leaf(7.0)};
-  scratch.initialize(indices2.data(), n);
+  scratch.initialize(indices2.data(), n, rowScratch(n));
   bool belowMarked =
     scratch.buildFromFlat(store, below.data(), below.size(), params) &&
     scratch.holdsSplitOutsideInterval();
-  scratch.initialize(indices2.data(), n);
+  scratch.initialize(indices2.data(), n, rowScratch(n));
   bool aboveMarked =
     scratch.buildFromFlat(store, above.data(), above.size(), params) &&
     scratch.holdsSplitOutsideInterval();

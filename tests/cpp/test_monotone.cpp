@@ -25,7 +25,7 @@ struct TestTree {
 
   explicit TestTree(const ColumnStore& s)
       : index(s.numObservations), store(&s), y(s.numObservations, 0.0) {
-    tree.initialize(index.data(), s.numObservations);
+    tree.initialize(index.data(), s.numObservations, rowScratch(s.numObservations));
     tree.computeLeafStats(0, y.data(), nullptr);
   }
   std::int32_t split(std::int32_t node, std::int32_t var, std::int32_t cut) {
@@ -1675,7 +1675,7 @@ static void testMonotoneMoveClosedForm() {
       Tree tree;
       std::int32_t a = 0, b = 0, b1 = 0, b2 = 0;
       auto build = [&]() {
-        tree.initialize(idx.data(), n);
+        tree.initialize(idx.data(), n, rowScratch(n));
         tree.computeLeafStats(0, y.data(), weights.data());
         Rule rule;
         rule.variableIndex = 0;
@@ -2008,7 +2008,7 @@ static void testMonotoneSeamDeepTail() {
   // one split at x = 0.1: 40 rows below, 360 above sitting delta lower
   for (double delta : {0.25, 0.6, 1.4}) {
     for (size_t i = 0; i < n; ++i) y[i] = x[i] <= 0.1 ? 0.5 : 0.5 - delta;
-    tree.initialize(idx.data(), n);
+    tree.initialize(idx.data(), n, rowScratch(n));
     tree.computeLeafStats(0, y.data(), weights.data());
     std::int32_t lower = split(0, 3), upper = lower + 1;
     const Node& nL = tree.at(lower);
@@ -2032,7 +2032,7 @@ static void testMonotoneSeamDeepTail() {
   for (double z : {9.0, 25.0}) {
     for (size_t i = 0; i < n; ++i)
       y[i] = x[i] <= 0.5 ? 0.0 : (x[i] <= 0.75 ? -0.2 : 0.1);
-    tree.initialize(idx.data(), n);
+    tree.initialize(idx.data(), n, rowScratch(n));
     tree.computeLeafStats(0, y.data(), weights.data());
     std::int32_t a = split(0, 19), b = a + 1;
     std::int32_t b1 = split(b, 29), b2 = b1 + 1;
@@ -2053,7 +2053,7 @@ static void testMonotoneSeamDeepTail() {
     ++checked;
 
     // the merged leaf B under the same frozen bound, 45 sd above its mean
-    tree.initialize(idx.data(), n);
+    tree.initialize(idx.data(), n, rowScratch(n));
     tree.computeLeafStats(0, y.data(), weights.data());
     a = split(0, 19);
     b = a + 1;

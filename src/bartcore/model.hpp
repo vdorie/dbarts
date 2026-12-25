@@ -3684,12 +3684,11 @@ static_assert(VectorLeafModel<LinearGaussianLeaf>);
 /// is a deterministic function of leaf membership, so the MH comparisons
 /// stay coherent.
 ///
-/// Under the cap every computation reads a leaf's members sorted by
-/// observation index, never in the tree's span order: that order depends on
-/// the history of accepted moves, and a tree rebuilt from a state, copy or
-/// reload holds the same members in another order. A leaf's score, draws and
-/// test fits are therefore functions of its membership, and a restored
-/// sampler continues its source to rounding.
+/// Under the cap every computation reads a leaf's members in ascending order
+/// (Tree::rowsInOrder), a leaf that a move only proposes among them, whose span
+/// is not yet in order. A leaf's score, draws and test fits are therefore
+/// functions of its membership, and a restored sampler continues its source to
+/// rounding.
 struct GPGaussianLeaf {
   static constexpr bool hasVectorParams = false;
   static constexpr bool hasFunctionParams = true;
@@ -3798,13 +3797,6 @@ struct GPGaussianLeaf {
                                             rows.counts)
             : medianPairwiseDistance(u_.data() + j * numObservations_,
                                      numObservations_, rows.rows);
-    // sortsByBitmap grows with the member count, so a bitmap it refuses at
-    // the largest gp leaf serves no span and stays unallocated
-    std::size_t maxMembers = std::min(maxLeafSize_, numObservations_);
-    std::size_t numWords = (numObservations_ + 63) / 64;
-    memberScratch_.clear();
-    memberScratch_.reserve(maxMembers);
-    memberBits_.assign(sortsByBitmap(maxMembers, numWords) ? numWords : 0, 0);
     rebuildTestCovariates(data);
   }
 
@@ -3893,7 +3885,7 @@ struct GPGaussianLeaf {
                                                      residualVariance,
                                                      nodeIndex);
     }
-    const index_t* members = sortedMembers(tree, node);
+    const index_t* members = tree.rowsInOrder(nodeIndex);
     if (weights != nullptr && anyZeroWeight(members, numObs, weights))
       return logIntegratedLikelihoodOverPositiveWeights(
         tree, members, y, weights, k, residualVariance, nodeIndex, numObs);
@@ -3964,7 +3956,7 @@ struct GPGaussianLeaf {
       setConstantCache(nodeIndex, value);
       return FunctionLeafDrawStats{value * value, 1.0};
     }
-    const index_t* members = sortedMembers(tree, node);
+    const index_t* members = tree.rowsInOrder(nodeIndex);
     const double* kernel;
     const double* cholK;
     kernelAndFactorForNode(tree, members, nodeIndex, numObs, &kernel, &cholK);
@@ -4001,7 +3993,7 @@ struct GPGaussianLeaf {
 
     double s = scale / k;
 
-    const index_t* members = sortedMembers(tree, node);
+    const index_t* members = tree.rowsInOrder(nodeIndex);
     const double* kernel;
     const double* cholK;
     kernelAndFactorForNode(tree, members, nodeIndex, numObs, &kernel, &cholK);
@@ -4072,7 +4064,7 @@ struct GPGaussianLeaf {
       return;
     }
 
-    const index_t* members = sortedMembers(tree, node);
+    const index_t* members = tree.rowsInOrder(nodeIndex);
     gatherLeafCovariates(members, numObs);
     buildKernel(numObs, kernel_);
     cholK_.assign(kernel_.begin(),
@@ -4242,78 +4234,6 @@ private:
     double low = atRank(lowRank), high = atRank(highRank);
     double median = lowRank == highRank ? low : 0.5 * (low + high);
     return median > 0.0 ? median : 1.0;
-  }
-
-  /// Spans shorter than this sort by comparison.
-  static constexpr std::size_t bitmapMinMembers = 16;
-  /// Bitmap words a member above which the walk over the words costs more
-  /// than a comparison sort of the span.
-  static constexpr std::size_t bitmapMaxWordsPerMember = 6;
-
-  /// Whether a span of \p numObs members sorts through a bitmap of
-  /// \p numWords words rather than by comparison. Non-decreasing in
-  /// \p numObs. It chooses a cost, never a value: a span holds distinct
-  /// observations, which have one ascending arrangement.
-  static bool sortsByBitmap(std::size_t numObs, std::size_t numWords) {
-    return numObs >= bitmapMinMembers &&
-           numWords <= bitmapMaxWordsPerMember * numObs;
-  }
-
-  /// Fills \p out with the \p numObs members in ascending order by marking
-  /// each in memberBits_ and reading the set bits back, one pass over the
-  /// bitmap's words. The members are distinct and below numObservations_,
-  /// and memberBits_ is allocated; a repeated member would leave \p out
-  /// short. Every word read is cleared, so the bitmap is zero on return as
-  /// it was on entry.
-  void sortMembersByBitmap(const index_t* members, std::size_t numObs,
-                           index_t* out) const {
-    std::size_t numWords = memberBits_.size();
-    assert(numWords == (numObservations_ + 63) / 64);
-    std::uint64_t* bits = memberBits_.data();
-    for (std::size_t r = 0; r < numObs; ++r) {
-      assert(members[r] < numObservations_);
-      bits[members[r] >> 6] |= std::uint64_t(1) << (members[r] & 63);
-    }
-    [[maybe_unused]] const index_t* outEnd = out + numObs;
-    for (std::size_t w = 0; w < numWords; ++w) {
-      std::uint64_t word = bits[w];
-      if (word == 0) continue;
-      bits[w] = 0;
-      do {
-        *out++ = static_cast<index_t>(
-          w * 64 + static_cast<std::size_t>(std::countr_zero(word)));
-        word &= word - 1;
-      } while (word != 0);
-    }
-    assert(out == outEnd);
-  }
-
-  /// Fills \p out with the \p numObs members in ascending order by a
-  /// comparison sort.
-  static void sortMembersByComparison(const index_t* members,
-                                      std::size_t numObs, index_t* out) {
-    std::copy(members, members + numObs, out);
-    std::sort(out, out + numObs);
-  }
-
-  /// A node's members sorted by observation index: the span itself when it
-  /// is already in order, otherwise a sorted copy in a scratch that keeps
-  /// its capacity; valid until the next call or tree change, and no caller
-  /// holds two. The two sorts return the one ascending arrangement of the
-  /// span, so which one runs is not observable in the array.
-  const index_t* sortedMembers(const Tree& tree, const Node& node) const {
-    const index_t* begin = tree.indices + node.begin;
-    const index_t* end = tree.indices + node.end;
-    if (std::is_sorted(begin, end)) return begin;
-    std::size_t numObs = static_cast<std::size_t>(end - begin);
-    memberScratch_.resize(numObs);
-    index_t* out = memberScratch_.data();
-    // the rule alone passes a bitmap of no words, which serves no span
-    if (!memberBits_.empty() && sortsByBitmap(numObs, memberBits_.size()))
-      sortMembersByBitmap(begin, numObs, out);
-    else
-      sortMembersByComparison(begin, numObs, out);
-    return out;
   }
 
   /// Leaf rows' standardized covariates pre-divided by the lengthscales,
@@ -4865,10 +4785,8 @@ private:
   /// Drop entries whose node no longer exists, is no longer a bottom node,
   /// or whose member count changed, keeping the budget for live leaves. An
   /// entry whose count stands but whose members moved stays until its next
-  /// lookup, which re-validates against the sorted members and rebuilds; a
-  /// comparison here would pay a sort per cached leaf per tree draw, and one
-  /// against the unsorted span would evict every leaf whose span is out of
-  /// order. Hygiene, not correctness.
+  /// lookup, which re-validates against the members and rebuilds; a comparison
+  /// here would pay for that twice. Hygiene, not correctness.
   void evictStaleKernelEntries(const Tree& tree) const {
     for (TreeKernelCache& cache : kernelCaches_) {
       if (cache.tree != &tree) continue;
@@ -4932,12 +4850,6 @@ private:
   // the precision form's sqrt(w) / sigma by scored row, and s^2 C h
   mutable std::vector<double> rootPrecision_, precisionScratch_;
   mutable std::vector<std::size_t> positiveScratch_;  // w > 0 member offsets
-  // sortedMembers' scratch; capacity kept across calls
-  mutable std::vector<index_t> memberScratch_;
-  // sortMembersByBitmap's bitmap, one bit an observation and all zero
-  // between calls; empty where sortsByBitmap refuses every gp leaf of this
-  // data
-  mutable std::vector<std::uint64_t> memberBits_;
   // the draw cache: alphaBuffer_[o + r] is the weight of observation
   // memberBuffer_[o + r] for a node's offset o, members in ascending index
   mutable std::vector<double> alphaBuffer_;

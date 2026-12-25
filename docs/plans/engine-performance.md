@@ -71,7 +71,7 @@ measured where possible, and the ones that bind become settings.
   constant-leaf unweighted path takes the in-header fused roll plus
   node-average pass, [`rollAndSetNodeAveragesFused`](../../src/bartcore/chain.hpp),
   whose association is already fixed at four positional banks
-  ([`LeafBanks`](../../src/bartcore/rowpass.hpp)) that the
+  (retired: [`LeafBanks`](../../src/bartcore/rowpass.hpp)) that the
   engine documents as part of the draw rule - independent of ISA, lane
   width and worker count, and explicitly refused a knob. What that pass
   declines (weighted families, fp32 residuals, a stale leaf map, linear
@@ -136,7 +136,7 @@ choice; none remains open.
 2. The vector kernel's accumulator layout: decided by measurement (VD
    2026-09-08, "Shouldn't we do research and evaluation to decide?").
    S2 builds both layouts of each vectorized kernel, a fixed four-bank
-   split matching [`LeafBanks`](../../src/bartcore/rowpass.hpp)
+   split matching retired: [`LeafBanks`](../../src/bartcore/rowpass.hpp)
    and the natural per-ISA width, and times them in the real sampler
    loop on the arm64 Mac (and on the x86 bench box if VD grants it) at
    n in {1e4, 1e5, 1e6} and 75 and 200 trees. Rule: if the natural

@@ -313,7 +313,7 @@ This is the hard part. Moves mutate a block tree mid-sub-sweep and slice atoms.
 
 To split atom c by tree t_j's new cut on v:
   1. Partition c's member slice `atomMembers[c.begin..c.end)` in place by v's
-     code (two-pointer, EXACTLY the order partitionRows leaves
+     code (EXACTLY the order partitionRows leaves
      -- an integer-exact permutation, bitwise across ISAs; section 4.4 keeps the
      order matching the tree's own partition so member order stays canonical).
   2. Accumulate the two children's A and G by reducing w_i and g_i over each
@@ -339,7 +339,7 @@ order reproduces the same regrouped sum on every ISA).
 
 Mirror the tree's existing snapshot/restore ([`Tree::snapshotSubtree`](../../src/bartcore/tree.hpp), [`Tree::restoreSubtree`](../../src/bartcore/tree.hpp)):
 - BIRTH rejected: discard the two child atoms, restore the parent atom's slice
-  order (the two-pointer partition is unstable, so snapshot the affected
+  order (the split leaves the left's rows ahead of the right's, so snapshot the affected
   atomMembers segment before partitioning, exactly as snapshotSubtree snapshots
   the index segment), and restore leafTuple/atomOf. O(touched atoms + n_L).
 - CHANGE/SWAP rejected: snapshot the affected atoms' (A, G, S, members,
@@ -364,8 +364,8 @@ block-entry g build is the current per-tree roll, unchanged and still O(n)). The
   - draw: same (W, sumWResid, sumWZSq) -> same posterior -> same RNG -> same mu.
   - roll: at b=1, block exit writes tree t's fit and the next block (next tree)
     rebuilds g from the rolled residual -- identical to today's per-tree roll.
-  - moves: the atom split/partition IS the tree's partitionChildren (same
-    two-pointer, integer-exact); rollback IS snapshotSubtree/restoreSubtree.
+  - moves: the atom split/partition IS the tree's partitionChildren (the same
+    loop, integer-exact); rollback IS snapshotSubtree/restoreSubtree.
 So the b=1 path is a pure structural refactor of today's per-tree loop expressed
 in atom vocabulary. It exercises the map build, per-leaf atom aggregation, the
 draw, the roll, splitting, and rollback -- everything except the b>1 affine
@@ -425,7 +425,7 @@ refactor, and b>1 delivers the win the standalone reorder could not.
 data-layout.md flags one shared touchpoint: partitionChildren ([`Tree::partitionChildren`](../../src/bartcore/tree.hpp)),
 which the data-ownership program is already reworking (u8/u16 width templating).
 3.4's atom split (section 4.2) partitions atomMembers by a column's codes -- it
-REUSES the same two-pointer primitive, partitionRows, so it inherits the
+REUSES the same primitive, partitionRows, so it inherits the
 width-templated partition rather than forking it. 3.4 should FOLLOW the
 data-ownership partition settling (as the substrate note recommends), then call
 the settled partition on the atom buffer. No conflict: atoms add a second buffer

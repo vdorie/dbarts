@@ -1,12 +1,14 @@
 // The row passes of rowpass.hpp against loops written out here: what a pass
-// hands its consumers, the values it forms, where each row is summed and in
-// what order. No sampler, so nothing here can agree with a pass by sharing it.
-// Every comparison is to the bit.
+// hands its consumers, the values it forms, and the rule every sum of a leaf
+// follows, over four sums and over eight whichever of them this build takes. No
+// sampler, so nothing here can agree with a pass by sharing it. Every
+// comparison is to the bit.
 
 #include "common.hpp"
 
 #include <array>
 #include <functional>
+#include <numeric>
 #include <tuple>
 #include <type_traits>
 
@@ -40,19 +42,58 @@ struct Rows {
   }
 };
 
-/// Row i's bank among n rows, as the draws have it.
-std::size_t bankOf(std::size_t i, std::size_t n) {
-  const std::size_t head = n % 4;
-  return i < head ? 0 : (i - head) % 4;
+/// Responses with full mantissas over 24 binades and weights that are no power
+/// of two: a product rounds, and adding in another order changes a sum.
+template <typename Held>
+void fillRows(std::vector<Held>& z, std::vector<double>& w) {
+  for (std::size_t i = 0; i < z.size(); ++i) {
+    const int scale = static_cast<int>(24.0 * runif01()) - 12;
+    z[i] = static_cast<Held>(std::ldexp(runif01() - 0.5, scale));
+    w[i] = 0.05 + 4.0 * runif01();
+  }
 }
 
-/// Node j's sum of terms, by bank and then left to right.
-double sumByBank(const std::vector<double>& terms,
-                 const std::vector<std::uint32_t>& leafOf, std::size_t j) {
-  double banks[4] = {0.0, 0.0, 0.0, 0.0};
-  for (std::size_t i = 0; i < terms.size(); ++i)
-    if (leafOf[i] == j) banks[bankOf(i, terms.size())] += terms[i];
-  return ((banks[0] + banks[1]) + banks[2]) + banks[3];
+/// The rule: row i of the data goes to sum number i % numSums, a sum takes its
+/// rows in ascending order, and the sums are added in turn. A weighted row's
+/// product and its add round once where the processor has an instruction for
+/// the two. rows ascends.
+template <typename Held>
+RowSums sumsByRule(std::size_t numSums, const std::vector<index_t>& rows,
+                   const std::vector<Held>& z, const std::vector<double>* w) {
+  std::vector<double> response(numSums, 0.0), weight(numSums, 0.0);
+  for (const index_t i : rows) {
+    const double held = static_cast<double>(z[i]);
+    if (w == nullptr) {
+      response[i % numSums] += held;
+      weight[0] += 1.0;
+    } else {
+#if defined(__FP_FAST_FMA) || defined(__FMA__)
+      response[i % numSums] = std::fma((*w)[i], held, response[i % numSums]);
+#else
+      response[i % numSums] += (*w)[i] * held;
+#endif
+      weight[i % numSums] += (*w)[i];
+    }
+  }
+  RowSums sums;
+  for (std::size_t s = 0; s < numSums; ++s) {
+    sums.response = s == 0 ? response[s] : sums.response + response[s];
+    sums.weight = s == 0 ? weight[s] : sums.weight + weight[s];
+  }
+  return sums;
+}
+
+/// The rows of node j, ascending.
+std::vector<index_t> rowsOf(const std::vector<std::uint32_t>& leafOf,
+                            std::size_t j) {
+  std::vector<index_t> rows;
+  for (std::size_t i = 0; i < leafOf.size(); ++i)
+    if (leafOf[i] == j) rows.push_back(static_cast<index_t>(i));
+  return rows;
+}
+
+bool same(const RowSums& a, const RowSums& b) {
+  return a.weight == b.weight && a.response == b.response;
 }
 
 /// The first tree's residual, a later tree's, and the total after the last,
@@ -154,81 +195,99 @@ void testFolds(std::size_t n) {
   overFit("dense", [&](std::size_t t) { return DenseFit{fits.data() + t * n}; });
 }
 
-/// Gives rows runs in one node, of 1 to 12 rows, over nodes 0, 1, 3 and 5:
-/// node 0 is where a lane's run starts.
-void runLeaves(std::vector<std::uint32_t>& leafOf) {
-  for (std::size_t i = 0; i < leafOf.size(); ) {
-    const std::uint32_t node =
-      runif01() < 0.25 ? 0u : 1u + 2u * static_cast<std::uint32_t>(3.0 * runif01());
-    const std::size_t end =
-      std::min(leafOf.size(), i + 1 + static_cast<std::size_t>(12.0 * runif01()));
-    for ( ; i < end; ++i) leafOf[i] = node;
-  }
-}
-
-/// The sums by node of the stored values, weighted and not, beside the store
-/// and the warm-up, as a sweep takes them: gathered straight into the banks or
-/// in runs, over leaves drawn row by row or in runs.
-template <typename Stored, bool inRuns>
-void testLeafSums(std::size_t n, bool leavesInRuns, const char* type) {
-  char what[160];
+/// The sums by node of a pass over every row, beside the store and the warm-up
+/// as a sweep takes them, and the sums sumRows() takes of each node's rows:
+/// both by the rule over the values the pass stored, weighted and not.
+template <typename Stored, std::size_t numSums>
+void testLeafSumsOnce(std::size_t n, const char* type) {
   Rows<Stored> rows(n);
-  if (leavesInRuns) runLeaves(rows.leafOf);
-  const char* form = inRuns ? "runs" : "banks";
-  const char* leaves = leavesInRuns ? "leaves in runs" : "leaves by row";
-  std::vector<index_t> order(n);
-  std::vector<double> values(n), products(n);
-  for (std::size_t i = 0; i < n; ++i) {
-    values[i] = static_cast<double>(static_cast<Stored>(
-      rows.y[i] - rows.total[i] + rows.mu[rows.leafOf[i]]));
-    products[i] = rows.weights[i] * values[i];
-  }
+  fillRows(rows.y, rows.weights);
+  const std::vector<index_t> order(n);
   const ResponseLess value{
     rows.y.data(), rows.total.data(),
     GatheredFit{rows.mu.data(), rows.leafOf.data(), numNodes}};
-  LeafBanks<LeafSum::response> response;
-  LeafBanks<LeafSum::weightAndResponse> weighted;
-  auto expectSums = [&](auto total, const std::vector<double>& terms,
-                        const char* of) {
-    bool same = true;
-    for (std::size_t j = 0; j < numNodes; ++j)
-      same &= total(j) == sumByBank(terms, rows.leafOf, j);
-    std::snprintf(what, sizeof what, "%s, %s, %s, n = %zu: %s by node", type,
-                  form, leaves, n, of);
-    check(same, what);
-  };
-
-  std::vector<Stored> out(n);
-  response.reset(numNodes);
-  gatherInBanks<LeafSum::response, inRuns>(response, [&](auto& sums) {
-    forEachRow<Stored>(
-      n, value, WarmRows{order.data()}, StoreRow{out.data()},
-      AddToLeaf<LeafSum::response, std::remove_reference_t<decltype(sums)>>{
-        rows.leafOf.data(), {}, sums});
-  });
-  expectSums([&](std::size_t j) { return response.response(j); }, values,
-             "sum z");
-
-  weighted.reset(numNodes);
-  gatherInBanks<LeafSum::weightAndResponse, inRuns>(weighted, [&](auto& sums) {
-    forEachRow<Stored>(
-      n, value, WarmRows{order.data()}, StoreRow{out.data()},
-      AddToLeaf<LeafSum::weightAndResponse,
-                std::remove_reference_t<decltype(sums)>>{
-        rows.leafOf.data(),
-        RowWeights<LeafSum::weightAndResponse>{rows.weights.data()}, sums});
-  });
-  expectSums([&](std::size_t j) { return weighted.response(j); }, products,
-             "sum w z");
-  expectSums([&](std::size_t j) { return weighted.weight(j); }, rows.weights,
-             "sum w");
-
-  bool stored = true;
+  std::vector<Stored> z(n), expected(n);
   for (std::size_t i = 0; i < n; ++i)
-    stored &= static_cast<double>(out[i]) == values[i];
-  std::snprintf(what, sizeof what, "%s, %s, %s, n = %zu: the rows stored "
-                "beside the sums", type, form, leaves, n);
+    expected[i] = static_cast<Stored>(rows.y[i] - rows.total[i] +
+                                      rows.mu[rows.leafOf[i]]);
+  const RowWeights<LeafSum::response> noWeights;
+  const RowWeights<LeafSum::weightAndResponse> weights{rows.weights.data()};
+  const LeafOfRow leafOf{rows.leafOf.data()};
+
+  bool passes = true, lists = true, stored = true;
+  NodeSums<LeafSum::response, numSums> response;
+  response.reset(numNodes);
+  forEachRow<Stored>(n, value, WarmRows{order.data()}, StoreRow{z.data()},
+                     AddToNode{leafOf, noWeights, response});
+  stored &= z == expected;
+  for (std::size_t j = 0; j < numNodes; ++j) {
+    const std::vector<index_t> held = rowsOf(rows.leafOf, j);
+    const RowSums byRule = sumsByRule(numSums, held, z, nullptr);
+    passes &= response.response(j) == byRule.response;
+    lists &= same(sumRows<numSums>(z.data(), held.data(), held.size(),
+                                   noWeights),
+                  byRule);
+  }
+
+  NodeSums<LeafSum::weightAndResponse, numSums> weighted;
+  weighted.reset(numNodes);
+  std::fill(z.begin(), z.end(), Stored(0));
+  forEachRow<Stored>(n, value, WarmRows{order.data()}, StoreRow{z.data()},
+                     AddToNode{leafOf, weights, weighted});
+  stored &= z == expected;
+  for (std::size_t j = 0; j < numNodes; ++j) {
+    const std::vector<index_t> held = rowsOf(rows.leafOf, j);
+    const RowSums byRule = sumsByRule(numSums, held, z, &rows.weights);
+    passes &= same({weighted.weight(j), weighted.response(j)}, byRule);
+    lists &= same(sumRows<numSums>(z.data(), held.data(), held.size(), weights),
+                  byRule);
+  }
+
+  char what[160];
+  std::snprintf(what, sizeof what, "%s, n = %zu: a pass takes %zu sums a node "
+                "by the rule", type, n, numSums);
+  check(passes, what);
+  std::snprintf(what, sizeof what, "%s, n = %zu: a list of rows takes %zu sums "
+                "by the rule", type, n, numSums);
+  check(lists, what);
+  std::snprintf(what, sizeof what, "%s, n = %zu: the rows stored beside %zu "
+                "sums a node", type, n, numSums);
   check(stored, what);
+}
+
+/// Every row, as a root holds them, by the rule: read in place and through a
+/// list alike.
+template <typename Stored, std::size_t numSums>
+void testAllRowsOnce(std::size_t n, const char* type) {
+  std::vector<Stored> z(n);
+  std::vector<double> w(n);
+  fillRows(z, w);
+  std::vector<index_t> all(n);
+  std::iota(all.begin(), all.end(), index_t{0});
+  const RowWeights<LeafSum::response> noWeights;
+  const RowWeights<LeafSum::weightAndResponse> weights{w.data()};
+  bool follows = true;
+  const index_t* const reads[] = {nullptr, all.data()};
+  for (const index_t* rows : reads) {
+    follows &= same(sumRows<numSums>(z.data(), rows, n, noWeights),
+                    sumsByRule(numSums, all, z, nullptr));
+    follows &= same(sumRows<numSums>(z.data(), rows, n, weights),
+                    sumsByRule(numSums, all, z, &w));
+  }
+  char what[160];
+  std::snprintf(what, sizeof what, "%s, n = %zu: every row takes %zu sums by "
+                "the rule", type, n, numSums);
+  check(follows, what);
+}
+
+template <typename Stored>
+void testLeafSums(std::size_t n, const char* type) {
+  for (int draw = 0; draw < 4; ++draw) {
+    testLeafSumsOnce<Stored, 4>(n, type);
+    testLeafSumsOnce<Stored, 8>(n, type);
+    testAllRowsOnce<Stored, 4>(n, type);
+    testAllRowsOnce<Stored, 8>(n, type);
+  }
 }
 
 /// A consumer that writes down its calls and fixes its batch at Batch.
@@ -236,30 +295,29 @@ template <std::size_t Batch, typename Stored>
 struct Recorder {
   static constexpr std::size_t batch = Batch;
   int id;
-  std::vector<
-    std::tuple<int, std::size_t, std::size_t, std::size_t, Stored>>& calls;
+  std::vector<std::tuple<int, std::size_t, std::size_t, Stored>>& calls;
 
-  template <std::size_t index, std::size_t width>
-  void operator()(std::size_t i, Lane<index, width> lane, Stored value) const {
-    calls.emplace_back(id, i, lane, width, value);
+  template <std::size_t lane>
+  void operator()(std::size_t i, Lane<lane>, Stored value) const {
+    calls.emplace_back(id, i, lane, value);
   }
 };
 
 /// Two consumers of one pass: each is handed every row once, in order, with
-/// its lane, the width of its batch and its converted value, and the first has
-/// finished a batch before the second starts it.
+/// its number modulo the batch as its lane and its converted value, and the
+/// first has finished a batch before the second starts it.
 template <std::size_t Batch, typename Stored>
 void testCalls(std::size_t n, const char* type) {
-  using Calls = std::vector<
-    std::tuple<int, std::size_t, std::size_t, std::size_t, Stored>>;
+  using Calls =
+    std::vector<std::tuple<int, std::size_t, std::size_t, Stored>>;
   auto valueOf = [](std::size_t i) { return static_cast<double>(i) / 3.0; };
   Calls expected, calls;
   for (std::size_t first = 0; first < n;) {
-    const std::size_t width = first < n % Batch ? 1 : Batch;
+    const std::size_t width = n - first < Batch ? 1 : Batch;
     for (int id = 0; id < 2; ++id)
-      for (std::size_t lane = 0; lane < width; ++lane)
-        expected.emplace_back(id, first + lane, lane, width,
-                              static_cast<Stored>(valueOf(first + lane)));
+      for (std::size_t i = first; i < first + width; ++i)
+        expected.emplace_back(id, i, i % Batch,
+                              static_cast<Stored>(valueOf(i)));
     first += width;
   }
   forEachRow<Stored>(n, valueOf, Recorder<Batch, Stored>{0, calls},
@@ -270,147 +328,6 @@ void testCalls(std::size_t n, const char* type) {
   check(calls == expected, what);
 }
 
-/// Responses with full mantissas over 24 binades and weights that are no power
-/// of two: a product rounds, so fusing it with its add changes the sum, and so
-/// does adding in another order.
-template <typename Held>
-void fillRows(std::vector<Held>& z, std::vector<double>& w) {
-  for (std::size_t i = 0; i < z.size(); ++i) {
-    const int scale = static_cast<int>(24.0 * runif01()) - 12;
-    z[i] = static_cast<Held>(std::ldexp(runif01() - 0.5, scale));
-    w[i] = 0.05 + 4.0 * runif01();
-  }
-}
-
-/// x to its leading 26 bits.
-double leading26(double x) {
-  int exponent;
-  const double fraction = std::frexp(x, &exponent);
-  return std::ldexp(std::trunc(std::ldexp(fraction, 26)), exponent - 26);
-}
-
-/// Makes exact the products of the head, rows rowAt(0) to rowAt(n % 5 - 1):
-/// whether a head row's product fuses with its add is the compiler's choice
-/// for each copy of the code, which may vectorize the head and form the
-/// products apart, and not something this code sets.
-template <typename Held, typename RowAt>
-void exactHead(std::vector<Held>& z, std::vector<double>& w, std::size_t n,
-               const RowAt& rowAt) {
-  for (std::size_t m = 0; m < n % 5; ++m) {
-    const std::size_t i = rowAt(m);
-    z[i] = static_cast<Held>(leading26(static_cast<double>(z[i])));
-    w[i] = leading26(w[i]);
-  }
-}
-
-/// sumRows' order written out over rows 0 to n - 1 as zAt and wAt give them:
-/// the n % 5 first rows one by one, then fives, each five summed first, its
-/// products formed apart from the adds.
-template <typename ZAt, typename WAt>
-RowSums sumsInOrder(std::size_t n, const ZAt& zAt, const WAt& wAt,
-                    double& sumZ) {
-  RowSums sums;
-  sumZ = 0.0;
-  std::size_t m = 0;
-  for ( ; m < n % 5; ++m) {
-    sumZ += zAt(m);
-    sums.weight += wAt(m);
-    sums.response += wAt(m) * zAt(m);
-  }
-  for ( ; m < n; m += 5) {
-    const double p0 = wAt(m) * zAt(m), p1 = wAt(m + 1) * zAt(m + 1),
-                 p2 = wAt(m + 2) * zAt(m + 2), p3 = wAt(m + 3) * zAt(m + 3),
-                 p4 = wAt(m + 4) * zAt(m + 4);
-    sumZ += zAt(m) + zAt(m + 1) + zAt(m + 2) + zAt(m + 3) + zAt(m + 4);
-    sums.weight += wAt(m) + wAt(m + 1) + wAt(m + 2) + wAt(m + 3) + wAt(m + 4);
-    sums.response += p0 + p1 + p2 + p3 + p4;
-  }
-  return sums;
-}
-
-/// sumRows over rows in place and through an index, weighted and not, once.
-template <typename Held>
-void testSumRowsOnce(std::size_t n, const char* type) {
-  const std::size_t numRows = 2 * n + 1;
-  std::vector<Held> z(numRows);
-  std::vector<double> w(numRows);
-  fillRows(z, w);
-  std::vector<index_t> scattered(n);
-  for (std::size_t m = 0; m < n; ++m)
-    scattered[m] = static_cast<index_t>((7 * m + 3) % numRows);
-  exactHead(z, w, n, [](std::size_t m) { return m; });
-  exactHead(z, w, n, [&](std::size_t m) { return scattered[m]; });
-
-  for (const index_t* rows : {static_cast<const index_t*>(nullptr),
-                              static_cast<const index_t*>(scattered.data())}) {
-    auto zAt = [&](std::size_t m) {
-      return static_cast<double>(z[rows == nullptr ? m : rows[m]]);
-    };
-    auto wAt = [&](std::size_t m) { return w[rows == nullptr ? m : rows[m]]; };
-    double sumZ;
-    const RowSums expected = sumsInOrder(n, zAt, wAt, sumZ);
-    const char* how = rows == nullptr ? "in place" : "indexed";
-    char what[160];
-    const RowSums plain =
-      sumRows(z.data(), rows, n, RowWeights<LeafSum::response>{});
-    std::snprintf(what, sizeof what, "%s, %s, n = %zu: sumRows", type, how, n);
-    check(plain.weight == static_cast<double>(n) && plain.response == sumZ,
-          what);
-    const RowSums weighted = sumRows(
-      z.data(), rows, n, RowWeights<LeafSum::weightAndResponse>{w.data()});
-    std::snprintf(what, sizeof what, "%s, %s, n = %zu: weighted sumRows", type,
-                  how, n);
-    check(weighted.weight == expected.weight &&
-            weighted.response == expected.response,
-          what);
-  }
-}
-
-/// testSumRowsOnce() over eight draws.
-template <typename Held>
-void testSumRows(std::size_t n, const char* type) {
-  for (int draw = 0; draw < 8; ++draw) testSumRowsOnce<Held>(n, type);
-}
-
-/// A root sums its rows in place, in row order, whatever order its span of
-/// indices holds them in: summed through the span, they come out otherwise.
-template <typename Held>
-void testRootInRowOrder(const char* type) {
-  const std::size_t n = 1003;
-  std::vector<Held> z(n);
-  std::vector<double> w(n);
-  fillRows(z, w);
-  exactHead(z, w, n, [](std::size_t m) { return m; });
-  std::vector<index_t> indices(n);
-  Tree tree;
-  tree.initialize(indices.data(), n);
-  std::reverse(indices.begin(), indices.end());
-
-  auto zAt = [&](std::size_t m) { return static_cast<double>(z[m]); };
-  auto wAt = [&](std::size_t m) { return w[m]; };
-  auto zBack = [&](std::size_t m) { return static_cast<double>(z[n - 1 - m]); };
-  auto wBack = [&](std::size_t m) { return w[n - 1 - m]; };
-  double sumZ, sumZBack;
-  const RowSums expected = sumsInOrder(n, zAt, wAt, sumZ);
-  const RowSums back = sumsInOrder(n, zBack, wBack, sumZBack);
-  char what[160];
-  std::snprintf(what, sizeof what, "%s: rows summed backward differ", type);
-  check(sumZBack != sumZ || back.response != expected.response, what);
-
-  const Node& root = tree.at(0);
-  tree.computeLeafStats(0, z.data(), nullptr);
-  std::snprintf(what, sizeof what, "%s: the root sums z in row order", type);
-  check(root.sumWeights == static_cast<double>(n) &&
-          root.sumWeightedResponse == sumZ,
-        what);
-  tree.computeLeafStats(0, z.data(), w.data());
-  std::snprintf(what, sizeof what, "%s: the root sums w and w z in row order",
-                type);
-  check(root.sumWeights == expected.weight &&
-          root.sumWeightedResponse == expected.response,
-        what);
-}
-
 /// A float row is summed as it is stored, and in double. Every response is a
 /// third, so a sum taken before the rounding is off by a fixed part of itself;
 /// the second array has ones that a sum in single loses beside 2^24.
@@ -419,25 +336,24 @@ void testFloatRows() {
   const std::vector<double> y(n, 1.0 / 3.0), zeros(n, 0.0), ones(n, 1.0);
   const std::vector<std::uint32_t> leafOf(n, 0);
   std::vector<float> out(n);
-  LeafBanks<LeafSum::response> response;
-  LeafBanks<LeafSum::weightAndResponse> weighted;
+  NodeSums<LeafSum::response, 8> response;
+  NodeSums<LeafSum::weightAndResponse, 8> weighted;
   response.reset(1);
   weighted.reset(1);
   const double held = static_cast<double>(1.0f / 3.0f);
   const ResponseLess value{y.data(), zeros.data(), DenseFit{zeros.data()}};
   forEachRow<float>(n, value, StoreRow{out.data()},
-                    AddToLeaf<LeafSum::response>{leafOf.data(), {},
-                                                 response});
+                    AddToNode{LeafOfRow{leafOf.data()},
+                              RowWeights<LeafSum::response>{}, response});
   check(response.response(0) == static_cast<double>(n) * held,
         "tied float rows: sum z is n times the stored value");
-  forEachRow<float>(n, value, StoreRow{out.data()},
-                    AddToLeaf<LeafSum::weightAndResponse>{
-                      leafOf.data(),
-                      RowWeights<LeafSum::weightAndResponse>{ones.data()},
-                      weighted});
+  forEachRow<float>(
+    n, value, StoreRow{out.data()},
+    AddToNode{LeafOfRow{leafOf.data()},
+              RowWeights<LeafSum::weightAndResponse>{ones.data()}, weighted});
   check(weighted.response(0) == static_cast<double>(n) * held,
         "tied float rows: sum w z is n times the stored value");
-  check(sumRows(out.data(), nullptr, n, RowWeights<LeafSum::response>{})
+  check(sumRows<8>(out.data(), nullptr, n, RowWeights<LeafSum::response>{})
             .response ==
           response.response(0),
         "tied float rows: a later read of the rows gives the same sum");
@@ -451,32 +367,31 @@ void testFloatRows() {
         "float rows are added in double");
 }
 
-/// The banks combine left to right. 1e-16 is below half an ulp of 1, so in
+/// A node's sums are added in turn. 1e-16 is below half an ulp of 1, so in
 /// that order each small term rounds away, while a pairwise grouping adds the
 /// small ones first and returns 1 + 2.2e-16.
-void testBankOrder() {
-  LeafBanks<LeafSum::response> banks;
-  banks.reset(2);
-  banks.add(0, 1, 1.0);
-  for (std::size_t bank = 1; bank < banks.count; ++bank)
-    banks.add(bank, 1, 1e-16);
-  check(banks.response(1) == 1.0, "a node's banks combine left to right");
-  check(banks.response(0) == 0.0, "a node's banks are its own");
-  banks.reset(3);
-  check(banks.response(1) == 0.0, "reset zeroes the banks");
+void testSumOrder() {
+  NodeSums<LeafSum::response, 4> response;
+  response.reset(2);
+  response.add(0, 1, 1.0);
+  for (std::size_t s = 1; s < response.count; ++s) response.add(s, 1, 1e-16);
+  check(response.response(1) == 1.0, "a node's sums are added in turn");
+  check(response.response(0) == 0.0, "a node's sums are its own");
+  response.reset(3);
+  check(response.response(1) == 0.0, "reset zeroes the sums");
 
-  LeafBanks<LeafSum::weightAndResponse> weighted;
+  NodeSums<LeafSum::weightAndResponse, 4> weighted;
   weighted.reset(2);
-  weighted.add(0, 1, 1.0, 2.0);
-  for (std::size_t bank = 1; bank < weighted.count; ++bank)
-    weighted.add(bank, 1, 1e-16, 2e-16);
+  weighted.add(0, 1, 0.5, 2.0);
+  for (std::size_t s = 1; s < weighted.count; ++s)
+    weighted.add(s, 1, 0.5, 2e-16);
   check(weighted.response(1) == 1.0 && weighted.weight(1) == 2.0,
-        "a node's two sums combine left to right");
+        "a node's weighted sums are added in turn");
   check(weighted.response(0) == 0.0 && weighted.weight(0) == 0.0,
-        "a node's two sums are its own");
+        "a node's weighted sums are its own");
   weighted.reset(3);
   check(weighted.response(1) == 0.0 && weighted.weight(1) == 0.0,
-        "reset zeroes both sums");
+        "reset zeroes the weighted sums");
 }
 
 }  // namespace
@@ -484,29 +399,22 @@ void testBankOrder() {
 void runRowPassTests() {
   const std::uint64_t savedRngState = rngState;
   rngState = 20261220u;
-  for (std::size_t n : {0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u, 9u, 10u, 11u, 1000u,
-                        1001u, 1002u, 1003u, 1004u}) {
+  for (std::size_t n : {0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u, 9u, 10u, 11u, 15u,
+                        16u, 17u, 1000u, 1001u, 1002u, 1003u, 1004u, 1005u,
+                        1006u, 1007u}) {
     testValues<double>(n, "double");
     testValues<float>(n, "float");
-    for (bool leavesInRuns : {false, true}) {
-      testLeafSums<double, false>(n, leavesInRuns, "double");
-      testLeafSums<float, false>(n, leavesInRuns, "float");
-      testLeafSums<double, true>(n, leavesInRuns, "double");
-      testLeafSums<float, true>(n, leavesInRuns, "float");
-    }
-    testSumRows<double>(n, "double");
-    testSumRows<float>(n, "float");
+    testLeafSums<double>(n, "double");
+    testLeafSums<float>(n, "float");
     testCalls<1, double>(n, "double");
     testCalls<4, float>(n, "float");
-    testCalls<5, double>(n, "double");
+    testCalls<8, double>(n, "double");
     testFolds(n);
   }
-  testRootInRowOrder<double>("double");
-  testRootInRowOrder<float>("float");
   testFloatRows();
-  testBankOrder();
+  testSumOrder();
   static_assert(passBatch<StoreRow<double>>() == 4 &&
-                  passBatch<StoreRow<float>, Recorder<5, float>>() == 5,
+                  passBatch<StoreRow<float>, Recorder<8, float>>() == 8,
                 "a pass takes the batch its consumers fix");
   rngState = savedRngState;
   printf("ok: row passes against written-out loops\n");

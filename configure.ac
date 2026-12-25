@@ -19,23 +19,22 @@ m4_include([tools/m4/ax_compiler_ext.m4])
 # package reads any more: the engine has its own, xint_t (src/bartcore/data.hpp)
 AC_DEFINE_UNQUOTED(XINT_TYPE, uint16_t, [Define to the integer type used to represent feature map.])
 
-# The reference build keeps the draw-path kernels scalar and fixed-order, so
-# its draws stay bitwise reproducible should the shipped build ever vectorize
-# those reductions. None does today, so the two builds compile the same
-# kernels; they differ only in multiply-add contraction (below). The recorded
-# equivalence baselines and the seed-locked snapshot tests are keyed to the
-# reference build and run there. Default off. The
-# macro has to reach both the bridge (src/config.hpp) and the kernels
-# (src/misc/config.h), which one AC_DEFINE does because both are
-# AC_CONFIG_HEADERS above. Windows has no configure: src/Makevars.win defines
-# the same macro from an environment variable of the same name.
+# The reference build makes the draws that are compared between processors: it
+# spreads a leaf's rows over the same number of sums on every one
+# (src/bartcore/rowpass.hpp) and fuses multiply-adds by one rule (below). The
+# recorded equivalence baselines and the seed-locked snapshot tests are keyed
+# to it and run there. Default off. The macro goes on the compile line of
+# every source of the package, not into a header, since every one that
+# includes the engine has to compile it alike. Windows has no configure:
+# src/Makevars.win defines the same macro from an environment variable of the
+# same name.
 AC_ARG_ENABLE([reference-build],
   [AS_HELP_STRING([--enable-reference-build],
-    [compile the scalar, fixed-order draw-path kernels with -ffp-contract=on, whose draws are bitwise reproducible (default: no)])],
+    [sum in one order and round by one rule on every processor, so that draws can be compared between them (default: no)])],
   [], [enable_reference_build=no])
 AS_IF([test "x$enable_reference_build" != xno],
-  [AC_DEFINE([DBARTS_REFERENCE_BUILD], [1],
-     [Define to 1 to compile the scalar, fixed-order draw-path kernels.])])
+  [REFERENCE_BUILD_FLAG=-DDBARTS_REFERENCE_BUILD])
+AC_SUBST(REFERENCE_BUILD_FLAG)
 
 # Three 0.9-x configure options, removed for 1.0-0 (dec-B107): DESCRIPTION no
 # longer claims a BayesTree drop-in, so nothing steers a matching build; the

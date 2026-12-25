@@ -29,10 +29,9 @@
 # two-tier verdict whose tier 1 is a tight deviation bound. That makes this
 # workflow the cross-host gate of those two; equivalence.yaml has the gaussian
 # arm. Those two compares, and the
-# code-path pins and seeded-drift snapshot files run after them, run against the REFERENCE build (--enable-reference-build, the scalar
-# fixed-order draw path), installed a second time in this job: the tier-1
-# bound is tighter than the shipped build's re-associated draw path can hold
-# across hosts. Everything above them is a shipped-build gate.
+# code-path pins and seeded-drift snapshot files run after them, run against the REFERENCE build (--enable-reference-build, which sums in one
+# order everywhere), installed a second time in this job: the tier-1
+# bound is tighter than the shipped build's own order can hold across hosts. Everything above them is a shipped-build gate.
 #
 # Three more jobs take the long gates, spread so that the four end at about the
 # same time. logistic-and-monotone runs two gates of 7 to 12 minutes each in

@@ -1348,7 +1348,7 @@ void runMaskPoolCompactionArm() {
   std::vector<index_t> indices(n);
   // the root sends categories 1 and 40 right, its left child 2 and 3
   auto grow = [&](Tree& tree) {
-    tree.initialize(indices.data(), n);
+    tree.initialize(indices.data(), n, rowScratch(n));
     for (int g = 0; g < 200; ++g) tree.allocateMask(2);
     std::int32_t node = 0;
     for (std::uint32_t first : {1u, 2u}) {

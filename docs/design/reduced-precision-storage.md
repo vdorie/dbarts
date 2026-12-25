@@ -132,7 +132,7 @@ lower-risk TRACK 1 that lands first and independently of the fp32 work.
   sizeof(misc_index_t)) pinning the C++ buffer type to the C kernel
   param; that guard shipped with the lever and is live as
   ["static_assert(sizeof(index_t) == sizeof(misc_index_t));"](../../src/bartcore/tree.hpp). The partition kernels named
-  here have since been replaced by [`partitionRows`](../../src/bartcore/rowtest.hpp), held to the same swap order.
+  here have since been replaced by [`partitionRows`](../../src/bartcore/rowtest.hpp), whose stable order needs no such guard.
   ACCEPTANCE: the cross-ISA tests/cpp gate AND the bitwise
   equivalence trio must both stay identical - any drift means a kernel was
   rewritten, not retyped.

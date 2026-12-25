@@ -16,7 +16,7 @@ static void testFlattenRoundTrip() {
 
   std::vector<index_t> indices(n);
   Tree tree;
-  tree.initialize(indices.data(), n);
+  tree.initialize(indices.data(), n, rowScratch(n));
   Rule rootRule;
   rootRule.variableIndex = 0;
   rootRule.setCategoryDirections(0x6);  // categories 1, 2 right
@@ -74,7 +74,7 @@ static void testFlattenRoundTrip() {
   // rebuild recovers the rules exactly
   std::vector<index_t> indices2(n);
   Tree tree2;
-  tree2.initialize(indices2.data(), n);
+  tree2.initialize(indices2.data(), n, rowScratch(n));
   std::vector<double> params2;
   check(tree2.buildFromFlat(store, flat.data(), flat.size(), params2),
         "buildFromFlat accepts its own flatten");
@@ -99,17 +99,17 @@ static void testFlattenRoundTrip() {
   // canonical gauge, and a truncated pre-order all refuse
   std::vector<FlatNode> bad(flat);
   bad[1].value += 1.0e-3;
-  tree2.initialize(indices2.data(), n);
+  tree2.initialize(indices2.data(), n, rowScratch(n));
   check(!tree2.buildFromFlat(store, bad.data(), bad.size(), params2),
         "buildFromFlat rejects a value off the cut grid");
   bad = flat;
   bad[1].variable = 0;
   setFlatKind(bad[1], FlatKind::categoricalInline);
   bad[1].mask = 0x2;  // category 1 goes right, but 1 is unreachable here
-  tree2.initialize(indices2.data(), n);
+  tree2.initialize(indices2.data(), n, rowScratch(n));
   check(!tree2.buildFromFlat(store, bad.data(), bad.size(), params2),
         "buildFromFlat rejects an out-of-gauge mask");
-  tree2.initialize(indices2.data(), n);
+  tree2.initialize(indices2.data(), n, rowScratch(n));
   check(!tree2.buildFromFlat(store, flat.data(), flat.size() - 1, params2),
         "buildFromFlat rejects a truncated pre-order");
   check(flatTreeIsWellFormed(store, flat.data(), flat.size()) &&
@@ -137,7 +137,7 @@ static void testCategoricalFlattenBoundaries() {
 
     std::vector<index_t> indices(n);
     Tree tree;
-    tree.initialize(indices.data(), n);
+    tree.initialize(indices.data(), n, rowScratch(n));
     Rule rule;
     rule.variableIndex = 0;
     // send a low category and the top one right, straddling a word top
@@ -172,7 +172,7 @@ static void testCategoricalFlattenBoundaries() {
 
     Tree rebuilt;
     std::vector<index_t> rebuiltIndices(n);
-    rebuilt.initialize(rebuiltIndices.data(), n);
+    rebuilt.initialize(rebuiltIndices.data(), n, rowScratch(n));
     std::vector<double> rebuiltParams;
     check(rebuilt.buildFromFlat(store, flat.data(), flat.size(), rebuiltParams,
                                 1, nullptr, masks.data(), masks.size()),
@@ -1805,7 +1805,7 @@ static void testInteractionContainment() {
   Tree scratch;
   size_t violators = 0;
   for (const std::vector<FlatNode>& flat : donorState.chains[0].forests[0].trees) {
-    scratch.initialize(idx.data(), n);
+    scratch.initialize(idx.data(), n, rowScratch(n));
     scratch.setInteractionConstraint(&k1);
     if (scratch.buildFromFlat(store, flat.data(), flat.size(), params) &&
         !scratch.interactionSubtreeIsValid(0))
@@ -1823,7 +1823,7 @@ static void testInteractionContainment() {
     s.getState(live);
     bool satisfied = true;
     for (const std::vector<FlatNode>& flat : live.chains[0].forests[0].trees) {
-      scratch.initialize(idx.data(), n);
+      scratch.initialize(idx.data(), n, rowScratch(n));
       scratch.setInteractionConstraint(&constraint);
       satisfied &= scratch.buildFromFlat(store, flat.data(), flat.size(),
                                          params) &&
@@ -1960,7 +1960,7 @@ static void testBlockAdditiveConfinement() {
   bool allConfined = true;
   size_t splitters = 0;
   for (size_t t = 0; t < blockedTrees.size(); ++t) {
-    scratch.initialize(idx.data(), n);
+    scratch.initialize(idx.data(), n, rowScratch(n));
     scratch.setColumnMask(maskGroup[groupOfTree(t)].data());
     if (!scratch.buildFromFlat(store, blockedTrees[t].data(),
                                blockedTrees[t].size(), params))
@@ -1981,7 +1981,7 @@ static void testBlockAdditiveConfinement() {
   const auto& donorTrees = donorState.chains[0].forests[0].trees;
   size_t violators = 0;
   for (size_t t = 0; t < donorTrees.size(); ++t) {
-    scratch.initialize(idx.data(), n);
+    scratch.initialize(idx.data(), n, rowScratch(n));
     scratch.setColumnMask(maskGroup[groupOfTree(t)].data());
     if (scratch.buildFromFlat(store, donorTrees[t].data(), donorTrees[t].size(),
                               params) &&
@@ -2008,7 +2008,7 @@ static void testBlockAdditiveConfinement() {
   auto confinedTrees = [&](const std::vector<std::vector<FlatNode>>& trees) {
     bool confined = true;
     for (size_t t = 0; t < trees.size(); ++t) {
-      scratch.initialize(idx.data(), n);
+      scratch.initialize(idx.data(), n, rowScratch(n));
       scratch.setColumnMask(maskGroup[groupOfTree(t)].data());
       confined &= scratch.buildFromFlat(store, trees[t].data(), trees[t].size(),
                                         params) &&
@@ -5806,7 +5806,7 @@ static void testStaleMissingDirectionBuild() {
   bool dropped = false;
   auto buildsOn = [&](const ColumnStore& onto,
                       const std::vector<FlatNode>& flat) {
-    tree.initialize(indices.data(), n);
+    tree.initialize(indices.data(), n, rowScratch(n));
     dropped = false;
     return tree.buildFromFlat(onto, flat.data(), flat.size(), params, 1,
                               nullptr, nullptr, 0, &dropped);
@@ -5871,7 +5871,7 @@ static void testStaleMissingDirectionBuild() {
                           size_t numRows, const std::vector<FlatNode>& flat,
                           const std::uint64_t* masks, size_t numMaskWords,
                           double expected) {
-    tree.initialize(rows, numRows);
+    tree.initialize(rows, numRows, rowScratch(numRows));
     bool needsMerge = false;
     if (!tree.stageFromFlat(onto, flat.data(), flat.size(), params, 1,
                             nullptr, masks, numMaskWords, needsMerge))
@@ -5931,7 +5931,7 @@ static void testStaleMissingDirectionBuild() {
   flat[0].numMaskWords = static_cast<std::uint32_t>(words.size());
   std::vector<index_t> wideIndices(wide.size());
   auto buildsWide = [&]() {
-    tree.initialize(wideIndices.data(), wide.size());
+    tree.initialize(wideIndices.data(), wide.size(), rowScratch(wide.size()));
     dropped = false;
     return tree.buildFromFlat(pooled, flat.data(), flat.size(), params, 1,
                               nullptr, words.data(), words.size(), &dropped);
@@ -6645,7 +6645,7 @@ static void testForcedConstraintRepair() {
     std::vector<FlatNode> nodes;
     std::vector<std::uint32_t> counts;
     Tree scratch;
-    scratch.initialize(indices.data(), n);
+    scratch.initialize(indices.data(), n, rowScratch(n));
     built(scratch.buildFromFlat(store, flat.data(), flat.size(), params));
     scratch.repartitionSubtree(store, 0);
     scratch.flatten(store, params.data(), nodes, &counts);

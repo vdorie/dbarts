@@ -1937,7 +1937,7 @@ static void testEmptyLeafVetoCountsMembers() {
   std::vector<index_t> indexBuffer(n);
   Tree tree;
   auto buildSplit = [&](const double* weights) {
-    tree.initialize(indexBuffer.data(), n);
+    tree.initialize(indexBuffer.data(), n, rowScratch(n));
     tree.computeLeafStats(0, y.data(), weights);
     Rule rule;
     rule.variableIndex = 0;
@@ -1993,7 +1993,7 @@ static void testEmptyLeafVetoCountsMembers() {
   // what a move chain does under those weights: it keeps every leaf occupied
   // and, non-vacuously, it does settle on leaves of only zero-weight rows
   auto driveChain = [&](const double* weights) {
-    tree.initialize(indexBuffer.data(), n);
+    tree.initialize(indexBuffer.data(), n, rowScratch(n));
     tree.computeLeafStats(0, y.data(), weights);
     MoveContext ctx{store, prior, 0.5, 0.1, 0.0, 0.0, 0.5, weights, k, scratch};
     size_t weightless = 0, memberEmpty = 0, accepted = 0;
@@ -2066,7 +2066,7 @@ static void testZeroWeightTreeKeepsMoving() {
   // every arm starts from the same tree, grown under positive weights
   auto growTree = [&](unsigned seed) {
     ext_rng_setSeed(rng, seed);
-    tree.initialize(indexBuffer.data(), n);
+    tree.initialize(indexBuffer.data(), n, rowScratch(n));
     tree.computeLeafStats(0, y.data(), ones.data());
     MoveContext ctx{store,       prior, 0.5, 0.1, 0.0, 0.0, 0.5,
                     ones.data(), k,     scratch};
@@ -2214,7 +2214,7 @@ static void testZeroWeightLeafContributesNothing() {
   std::vector<index_t> indexBuffer(n);
   Tree tree;
   auto buildRoot = [&](const double* weights) {
-    tree.initialize(indexBuffer.data(), n);
+    tree.initialize(indexBuffer.data(), n, rowScratch(n));
     tree.computeLeafStats(0, y.data(), weights);
   };
   auto buildSplit = [&](const double* weights) {
@@ -2992,7 +2992,7 @@ static void testMoveValidityPredicates() {
 
   std::vector<index_t> indexBuffer(n);
   Tree tree;
-  tree.initialize(indexBuffer.data(), n);
+  tree.initialize(indexBuffer.data(), n, rowScratch(n));
   tree.computeLeafStats(0, y.data(), nullptr);
   Rule rule;
   rule.variableIndex = 0;
@@ -3042,7 +3042,7 @@ static void testMoveValidityPredicates() {
         "the categorical fixture has four levels");
 
   Tree categoricalTree;
-  categoricalTree.initialize(indexBuffer.data(), n);
+  categoricalTree.initialize(indexBuffer.data(), n, rowScratch(n));
   categoricalTree.computeLeafStats(0, y.data(), nullptr);
   Rule categoricalRule;
   categoricalRule.variableIndex = 0;
@@ -3120,7 +3120,7 @@ static void testPerturbMove() {
   // A chain of three splits on the SAME column: the middle node carries an
   // ancestor above it and a descendant below, so its interval is pinned on
   // both sides and neither bound is the column's own.
-  tree.initialize(indexBuffer.data(), n);
+  tree.initialize(indexBuffer.data(), n, rowScratch(n));
   tree.computeLeafStats(0, y.data(), ones.data());
   split(0, 0, 6);
   int32_t middle = tree.at(0).leftChild;
@@ -3185,7 +3185,7 @@ static void testPerturbMove() {
   // at three some go farther than one
   for (int32_t width : {perturbWidth, static_cast<int32_t>(3)}) {
     ctx.perturbWidth = width;
-    tree.initialize(indexBuffer.data(), n);
+    tree.initialize(indexBuffer.data(), n, rowScratch(n));
     tree.computeLeafStats(0, y.data(), ones.data());
     split(0, 0, 5);
     split(tree.at(0).leftChild, 1, 4);
@@ -3249,7 +3249,7 @@ static void testPerturbMove() {
   built(categoricalStore.build(source, nullptr, 100, false));
 
   Tree categoricalTree;
-  categoricalTree.initialize(indexBuffer.data(), n);
+  categoricalTree.initialize(indexBuffer.data(), n, rowScratch(n));
   categoricalTree.computeLeafStats(0, y.data(), ones.data());
   Rule categoricalRule;
   categoricalRule.variableIndex = 0;
@@ -3321,7 +3321,7 @@ static void testRuleGibbsMove() {
   ConstantGaussianLeaf constant{0.7};
   std::vector<index_t> indexBuffer(n);
   Tree tree;
-  tree.initialize(indexBuffer.data(), n);
+  tree.initialize(indexBuffer.data(), n, rowScratch(n));
   tree.computeLeafStats(0, y.data(), ones.data());
   Rule rootRule;
   rootRule.variableIndex = 0;
@@ -3553,7 +3553,7 @@ static void testRuleGibbsMove() {
   built(categoricalStore.build(source, nullptr, 100, false));
 
   Tree categoricalTree;
-  categoricalTree.initialize(indexBuffer.data(), n);
+  categoricalTree.initialize(indexBuffer.data(), n, rowScratch(n));
   categoricalTree.computeLeafStats(0, y.data(), ones.data());
   Rule categoricalRule;
   categoricalRule.variableIndex = 0;
@@ -3642,7 +3642,7 @@ static void testWeightedCutKernels() {
   Tree tree;
   const double sigma = 0.3;
   auto install = [&](const int32_t* state) {
-    tree.initialize(indexBuffer.data(), n);
+    tree.initialize(indexBuffer.data(), n, rowScratch(n));
     tree.computeLeafStats(0, y.data(), ones.data());
     Rule rule;
     rule.variableIndex = state[0];
@@ -3728,137 +3728,131 @@ static void testWeightedCutKernels() {
          static_cast<int>(states.size()), worst);
 }
 
-// Cross-implementation oracle for the revalidation path's in-place dense root
-// (Tree::repartitionSubtree): after a predictor update, the leaf MEMBERSHIP
-// the in-place root produces must equal the membership the identity rewrite
-// produces from the same pre-update state, and the leaf sufficient statistics
-// must agree to summation reassociation. Both run on COPIES of the live trees,
-// so the sampler's state is neither read stale nor disturbed: copy A carries
-// the live post-update span (the in-place answer setPredictor just wrote),
-// copy B is re-seeded with the pre-update span and re-routed with its root
-// forced back onto the sampling-time kernel. Every tree of every forest.
-static void testRepartitionRootAgreesWithRewrite(ext_rng*) {
-  // own fixture rng and own sampler rng: whether the update below is accepted
-  // must not depend on which suites ran first
-  std::uint64_t savedRngState = rngState;
+// Every leaf of every tree holds, ascending, the rows its store sends there,
+// after each sweep under every kind of move and after each step that sends rows
+// anew: a predictor update taken, forced and refused, a column's, the one that
+// takes rows one at a time, new cut points, new data of the same length and
+// another, a state put back, a prior draw and a regrowth from the root. The
+// leaf's sums are taken in that order, so a list out of it moves draws and
+// breaks a restored sampler's match with its source.
+template <typename L>
+static void checkRowsStayInOrder(const char* leaf, SamplerOptions options) {
+  const std::uint64_t savedRngState = rngState;
   rngState = 0x243F6A8885A308D3ull;
-  const size_t n = 500;
-  std::vector<double> x, y;
+  const size_t n = 400;
+  std::vector<double> x, y, xLonger, yLonger;
   makeMutationData(x, y, n);
-  // a genuine predictor change: every value nudged, so codes move and the
-  // re-route has work to do
-  std::vector<double> xNew(x);
-  for (double& v : xNew) v = 0.99 * v + 0.01 * runif01();
-  rngState = savedRngState;
+  makeMutationData(xLonger, yLonger, n + 57);
+  const auto nudged = [&](double by) {
+    std::vector<double> moved(x);
+    for (double& v : moved) v = (1.0 - by) * v + by * runif01();
+    return moved;
+  };
 
-  ext_rng* fixtureRng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-  ext_rng_setSeed(fixtureRng, 314159);
-  SamplerOptions options;
-  options.numTrees = 25;
-  ConstantLeafSampler sampler(
-    x.data(), y.data(), n, size_t(2), nullptr, nullptr,
-    ResponseFamily::gaussian, 1.0, 3.0, 0.37804942330213542, options,
-    &fixtureRng);
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(rng, 314159);
+  options.numTrees = 15;
+  options.birthOrDeathProbability = 0.4;
+  options.swapProbability = 0.2;
+  options.changeProbability = 0.2;
+  options.perturbProbability = 0.1;
+  options.ruleGibbsProbability = options.monotoneDirections == nullptr &&
+      ScalarLeafModel<L> ? 0.1 : 0.0;
+  Sampler<L> sampler(x.data(), y.data(), n, size_t(2), nullptr, nullptr,
+                     ResponseFamily::gaussian, 1.0, 3.0, 0.37804942330213542,
+                     options, &rng);
   Results empty;
-  sampler.run(100, 0, empty);
-  const auto& chain(sampler.chain(0));
+  size_t numUnordered = 0, numDeep = 0;
+  const auto sweep = [&](const char* after) {
+    char what[160];
+    std::snprintf(what, sizeof what, "%s leaf: rows ascend after %s", leaf,
+                  after);
+    check(TestPeer::treesRouteTheirRows(sampler.chain(0)), what);
+    for (int s = 0; s < 40; ++s) {
+      sampler.run(1, 0, empty);
+      numUnordered += !TestPeer::treesRouteTheirRows(sampler.chain(0));
+    }
+    for (size_t t = 0; t < options.numTrees; ++t)
+      numDeep += sampler.chain(0).treeInForest(0, t).nodes.size() > 3;
+  };
+  sweep("creation");
 
-  // the pre-update spans, one per tree of every forest
-  std::vector<std::vector<index_t>> before;
-  for (size_t f = 0; f < chain.numForests(); ++f)
-    for (size_t t = 0; t < chain.numTreesInForest(f); ++t)
-      before.emplace_back(chain.treeInForest(f, t).indices,
-                          chain.treeInForest(f, t).indices + n);
-
-  std::vector<xint_t> codesBefore(storageDigest(sampler.data()));
+  std::vector<double> xNew = nudged(0.01);
   check(sampler.setPredictor(xNew.data(), false, false) ==
           PredictorUpdateResult::accepted,
-        "repartition oracle: setPredictor accepted");
-  check(storageDigest(sampler.data()) != codesBefore,
-        "repartition oracle: the update moved codes");
-
-  // a residual and a weight vector spanning decades, so a reassociated sum is
-  // not accidentally exact
-  std::vector<double> resid(n), weights(n);
-  for (size_t i = 0; i < n; ++i) {
-    resid[i] = (i % 7 == 0 ? -1.0 : 1.0) * std::exp(-6.0 + 0.04 * double(i));
-    weights[i] = 0.05 + 4.0 * double((i * 37) % 101) / 101.0;
+        "a small change to the predictors is taken");
+  sweep("setPredictor");
+  // every value on a few cells of the grid, which empties leaves
+  for (size_t i = 0; i < 2 * n; ++i) xNew[i] = 0.5 + 0.001 * x[i];
+  check(sampler.setPredictor(xNew.data(), false, false) ==
+          PredictorUpdateResult::rolledBack,
+        "a large one is refused");
+  sweep("a refused setPredictor");
+  (void) sampler.setPredictor(xNew.data(), true, true);
+  sweep("a forced setPredictor");
+  xNew = nudged(0.02);
+  const size_t column = 1;
+  (void) sampler.updatePredictor(xNew.data() + n, &column, 1, true, false);
+  sweep("updatePredictor");
+  if constexpr (!CovariateLeafModel<L>) {
+    std::unique_ptr<bool[]> flags(new bool[n]);
+    (void) sampler.updatePredictorPerObservation(x.data() + n, column,
+                                                 flags.get());
+    sweep("updatePredictorPerObservation");
   }
+  std::vector<double> cuts;
+  for (int c = 1; c < 12; ++c) cuts.push_back(c / 12.0);
+  const double* grids[] = {cuts.data()};
+  const std::uint32_t count = static_cast<std::uint32_t>(cuts.size());
+  sampler.setCutPoints(grids, &count, &column, 1, x.data());
+  sweep("setCutPoints");
 
-  const ColumnStore& data(sampler.data());
-  std::vector<index_t> bufferA(n), bufferB(n), memberA, memberB;
-  std::vector<int32_t> bottoms;
-  size_t numLeaves = 0, numReordered = 0, numRangeMismatches = 0,
-         numSetMismatches = 0, k = 0;
-  double worstResponseGap = 0.0, worstWeightGap = 0.0;
-  for (size_t f = 0; f < chain.numForests(); ++f)
-    for (size_t t = 0; t < chain.numTreesInForest(f); ++t, ++k) {
-      const Tree& live(chain.treeInForest(f, t));
-      Tree inPlace(live);  // the live, in-place answer
-      std::copy(live.indices, live.indices + n, bufferA.begin());
-      inPlace.indices = bufferA.data();
-
-      Tree rewrite(live);  // same structure, same rules, pre-update span
-      std::copy(before[k].begin(), before[k].end(), bufferB.begin());
-      rewrite.indices = bufferB.data();
-      if (!rewrite.at(0).isBottom()) {
-        rewrite.partitionChildren(data, 0, false);  // the sampling-time root
-        rewrite.repartitionSubtree(data, rewrite.at(0).leftChild);
-        rewrite.repartitionSubtree(data, rewrite.at(0).leftChild + 1);
-      }
-
-      bottoms.clear();
-      inPlace.fillBottom(0, bottoms);
-      for (int32_t b : bottoms) {
-        const Node& a(inPlace.at(b));
-        const Node& r(rewrite.at(b));
-        ++numLeaves;
-        if (a.begin != r.begin || a.end != r.end) {
-          ++numRangeMismatches;
-          continue;
-        }
-        memberA.assign(bufferA.begin() + a.begin, bufferA.begin() + a.end);
-        memberB.assign(bufferB.begin() + r.begin, bufferB.begin() + r.end);
-        if (memberA != memberB) ++numReordered;
-        std::sort(memberA.begin(), memberA.end());
-        std::sort(memberB.begin(), memberB.end());
-        if (memberA != memberB) {
-          ++numSetMismatches;
-          continue;
-        }
-        inPlace.computeLeafStats(b, resid.data(), weights.data());
-        rewrite.computeLeafStats(b, resid.data(), weights.data());
-        double scale = std::abs(r.sumWeightedResponse);
-        worstResponseGap =
-          std::max(worstResponseGap,
-                   std::abs(a.sumWeightedResponse - r.sumWeightedResponse) /
-                     (scale > 0.0 ? scale : 1.0));
-        worstWeightGap =
-          std::max(worstWeightGap, std::abs(a.sumWeights - r.sumWeights) /
-                                     (r.sumWeights > 0.0 ? r.sumWeights : 1.0));
-      }
+  SamplerStateData state;
+  sampler.getState(state);
+  sampler.run(5, 0, empty);
+  check(sampler.setState(state, nullptr), "the state is put back");
+  sweep("setState");
+  check(sampler.setData(x.data(), y.data(), n, nullptr, nullptr, nullptr, 0),
+        "data of the same length are taken");
+  sweep("setData at the same length");
+  check(sampler.setData(xLonger.data(), yLonger.data(), n + 57, nullptr,
+                        nullptr, nullptr, 0),
+        "longer data are taken");
+  sweep("setData at another length");
+  sampler.sampleTreesFromPrior();
+  sweep("sampleTreesFromPrior");
+  if constexpr (ScalarLeafModel<L>) {
+    if (options.monotoneDirections == nullptr) {
+      sampler.growFromRoot(2);
+      sweep("growFromRoot");
     }
-  check(numLeaves > 0, "repartition oracle: the fixture has leaves");
-  check(numRangeMismatches == 0,
-        "repartition oracle: in-place and rewritten leaves span equal ranges");
-  check(numSetMismatches == 0,
-        "repartition oracle: in-place and rewritten leaves hold equal member "
-        "sets");
-  // non-vacuity: the two roots must actually order members differently, or
-  // the comparison above is between identical arrays
-  check(numReordered > 0,
-        "repartition oracle: the in-place root reorders at least one leaf");
-  // tolerance: the same members summed in two orders. One reassociation of at
-  // most 500 terms spanning e-6 to e+8 stays far inside this relative bound.
-  check(worstResponseGap < 1e-12 && worstWeightGap < 1e-12,
-        "repartition oracle: leaf sufficient statistics agree to summation "
-        "reassociation");
+  }
+  char what[160];
+  std::snprintf(what, sizeof what, "%s leaf: rows ascend after every sweep",
+                leaf);
+  check(numUnordered == 0, what);
+  check(numDeep > 0, "some trees split more than once");
+  ext_rng_destroy(rng);
+  rngState = savedRngState;
+}
 
-  ext_rng_destroy(fixtureRng);
-  printf("ok: repartition root oracle (%d leaves, %d reordered, worst "
-         "relative gap %.2e sum wz, %.2e sum w)\n",
-         static_cast<int>(numLeaves), static_cast<int>(numReordered),
-         worstResponseGap, worstWeightGap);
+static void testRowsStayInOrder() {
+  SamplerOptions constant;
+  checkRowsStayInOrder<ConstantGaussianLeaf>("constant", constant);
+  SamplerOptions variance;
+  variance.numVarianceTrees = 5;
+  checkRowsStayInOrder<ConstantGaussianLeaf>("constant and variance", variance);
+  SamplerOptions monotone;
+  const std::int8_t directions[] = {1, 1};
+  monotone.monotoneDirections = directions;
+  checkRowsStayInOrder<MonotoneConstantGaussianLeaf>("monotone", monotone);
+  const size_t covariates[] = {0};
+  SamplerOptions covariate;
+  covariate.leafCovariateColumns = covariates;
+  covariate.numLeafCovariates = 1;
+  checkRowsStayInOrder<LinearGaussianLeaf>("linear", covariate);
+  checkRowsStayInOrder<GPGaussianLeaf>("gp", covariate);
+  printf("ok: rows ascend in every leaf\n");
 }
 
 void runMovesTests(ext_rng* rng) {
@@ -3870,7 +3864,7 @@ void runMovesTests(ext_rng* rng) {
   testDartSparsityRecovery(rng);
   testSetPredictorTransaction(rng);
   testSetPredictorForced(rng);
-  testRepartitionRootAgreesWithRewrite(rng);
+  testRowsStayInOrder();
   testDegenerateReCutRoundTrips(rng);
   testCategoricalMissingRoundTrips(rng);
   testUpdatePredictorColumns(rng);

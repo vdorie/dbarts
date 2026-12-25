@@ -2,6 +2,7 @@
 // not model/moves/chain/sampler/facade, so a touch there does not force
 // this TU to recompile.
 #include "assert.hpp"
+#include "rowscratch.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -431,7 +432,7 @@ static void testSetCutPointsOrphan() {
 
   std::vector<index_t> indices(n);
   Tree tree;
-  tree.initialize(indices.data(), n);
+  tree.initialize(indices.data(), n, rowScratch(n));
   Rule rule;  rule.variableIndex = 0;  rule.setSplitIndex(6);
   rule.setMissingGoesRight(true);
   tree.birth(store, 0, rule, y.data(), nullptr);
@@ -1183,7 +1184,7 @@ static void testSplitPlacement() {
   auto grow = [&](ColumnStore& store, std::vector<index_t>& indices,
                   Tree& tree) {
     built(store.build(x.data(), n, 1, 7, true));
-    tree.initialize(indices.data(), n);
+    tree.initialize(indices.data(), n, rowScratch(n));
     Rule rule;
     rule.variableIndex = 0;
     rule.setSplitIndex(5);
@@ -1308,7 +1309,7 @@ static void testMapOldCutPointsOntoNew() {
   // root splits at index 3 (cut 4.5), its left child at index 1 (cut 2.5)
   std::vector<index_t> indices(n);
   Tree tree;
-  tree.initialize(indices.data(), n);
+  tree.initialize(indices.data(), n, rowScratch(n));
   Rule rootRule;  rootRule.variableIndex = 0;  rootRule.setSplitIndex(3);
   tree.birth(store, 0, rootRule, y.data(), nullptr);
   Rule leftRule;  leftRule.variableIndex = 0;  leftRule.setSplitIndex(1);
@@ -1364,7 +1365,7 @@ static void testMapOldCutPointsStarvedWeightedMerge() {
 
   std::vector<index_t> indices(n);
   Tree tree;
-  tree.initialize(indices.data(), n);
+  tree.initialize(indices.data(), n, rowScratch(n));
   Rule rootRule;  rootRule.variableIndex = 0;  rootRule.setSplitIndex(5);
   tree.birth(store, 0, rootRule, y.data(), nullptr);
   Rule leftRule;  leftRule.variableIndex = 0;  leftRule.setSplitIndex(0);
@@ -1426,7 +1427,7 @@ static void testMapOldCutPointsLiveRowsMerge() {
     std::vector<std::vector<double>> oldCuts(store.cutPoints);
     std::vector<index_t> indices(n);
     Tree tree;
-    tree.initialize(indices.data(), n);
+    tree.initialize(indices.data(), n, rowScratch(n));
     Rule rootRule;  rootRule.variableIndex = 0;  rootRule.setSplitIndex(5);
     tree.birth(store, 0, rootRule, y.data(), nullptr);
     Rule leftRule;  leftRule.variableIndex = 0;  leftRule.setSplitIndex(0);
@@ -1754,7 +1755,7 @@ static void testSparseTestColumnStore() {
   std::vector<index_t> indices(nTrain);
   std::vector<double> yTrain(nTrain, 0.0);
   Tree tree;
-  tree.initialize(indices.data(), nTrain);
+  tree.initialize(indices.data(), nTrain, rowScratch(nTrain));
   Rule root;  root.variableIndex = 0;  root.setSplitIndex(12);
   tree.birth(store, 0, root, yTrain.data(), nullptr);
   Rule left;  left.variableIndex = 1;  left.setSplitIndex(5);
@@ -1774,8 +1775,9 @@ static void testSparseTestColumnStore() {
       denseCodes[j * numTest + i] = store.test.codeAt(j, i);
   const auto route = [&](std::vector<int32_t>& leafOf,
                          std::vector<double>& fits) {
-    forEachRowBlock(0, numTest, [&](index_t* rows, size_t count) {
-      tree.routeRows(store, store.test, rows, count,
+    forEachRowBlock(0, numTest, [&](index_t* rows, size_t count,
+                                    index_t* spare) {
+      tree.routeRows(store, store.test, rows, count, spare,
                      [&](int32_t leaf, const index_t* inLeaf, size_t m) {
         for (size_t k = 0; k < m; ++k) leafOf[inLeaf[k]] = leaf;
         Add{fits.data()}(ConstantFit{params[static_cast<size_t>(leaf)]},

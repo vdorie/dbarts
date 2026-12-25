@@ -161,8 +161,7 @@ expect_identical(calibrated$values, predictWorkers(50000L, 1L)$values)
 rm(calibrated, uncalibrated)
 
 ## -- sparseDensityThreshold: the layout choice a CSC-built column takes at
-## build, which moves no proposal and reaches the answers only in the last
-## bits, so the store is asked directly.
+## build, which moves no draw, so the store is asked directly.
 if (requireNamespace("Matrix", quietly = TRUE)) {
   set.seed(8L)
   nSparse <- 400L
@@ -197,7 +196,8 @@ if (requireNamespace("Matrix", quietly = TRUE)) {
       dbarts:::C_dbarts_bartcore_columnStorageIsSparse,
       sampler$getPointer()
     )
-    # twenty sweeps: see the tolerance comment below
+    # twenty sweeps: the first splits every root from the same order whatever
+    # the layout, so it alone could not tell the layouts apart
     samples <- sampler$run(0L, 20L)
     list(sparse = sparse, fits = samples$train, varcount = samples$varcount)
   }
@@ -207,19 +207,11 @@ if (requireNamespace("Matrix", quietly = TRUE)) {
   # a quarter-dense column is densified at the default and kept sparse above it
   expect_true(!any(atDefault$sparse))
   expect_true(all(raised$sparse))
-  # the layouts propose the same splits: the discrete decisions are bitwise
-  # unmoved, which is the claim the threshold is a memory-time trade
+  # the threshold trades memory for time and nothing else: a split sends the
+  # same rows to each side in the same order from either layout, so the trees
+  # and the leaves' sums agree to the bit
   expect_identical(atDefault$varcount, raised$varcount)
-  # the fits are not bitwise, and a tolerance is the honest contract. A dense
-  # root partition rewrites indices to the identity before it splits where the
-  # rank-bitmap one permutes in place, so a
-  # leaf receives the same members in a different order and its sufficient
-  # statistic reassociates. A single sweep starts both from the identity and
-  # agrees bitwise, so it cannot tell the layouts apart; by twenty the gap is
-  # of order 1e-15 and grows slowly with more. The tolerance covers
-  # reassociation alone - a moved proposal fails varcount above, which no
-  # tolerance hides.
-  expect_equal(atDefault$fits, raised$fits, tolerance = 1e-14)
+  expect_identical(atDefault$fits, raised$fits)
 
   rm(atDefault, raised)
 }

@@ -50,7 +50,7 @@ env:
 
 jobs:
   # Whether the change draws what its base commit draws. Both are built here with
-  # --enable-reference-build, the scalar, fixed-order draw path, and run on this
+  # --enable-reference-build, which sums in one order everywhere, and run on this
   # one machine, so their draws must agree bit for bit. The recorded baselines do
   # not enter as numbers: their bits are the Mac's. They say what the change means to
   # move: a scenario may differ only where the pull request changes its recorded

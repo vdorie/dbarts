@@ -7,6 +7,7 @@
 // chain.hpp or sampler.hpp does not force them to recompile.
 
 #include "assert.hpp"
+#include "rowscratch.hpp"
 #include "test_peer.hpp"
 
 #include <algorithm>

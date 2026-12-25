@@ -61,8 +61,8 @@ struct TestPeer {
     return true;
   }
   /// Whether every tree, mean and variance, holds a row in every leaf, and
-  /// holds in each leaf the rows the store's codes send there; whether each
-  /// mean tree's map (where it is not marked stale) and a vector leaf's fits
+  /// holds in each leaf, ascending, the rows the store's codes send there;
+  /// whether each mean tree's map (where it is not marked stale) and a vector leaf's fits
   /// are those its leaves give; and whether each variance tree's factor is
   /// one value over each leaf and the variance surface their product. The
   /// chain against its own store, for a step that moved the store.
@@ -80,6 +80,8 @@ struct TestPeer {
       for (std::int32_t b : bottoms) {
         const Node& node = tree.at(b);
         if (node.numObservations() == 0) return false;
+        if (!std::is_sorted(tree.indices + node.begin, tree.indices + node.end))
+          return false;
         for (std::size_t m = node.begin; m < node.end; ++m) {
           std::size_t obs = tree.indices[m];
           if (tree.findBottomNodeForObservation(data, obs) != b ||
@@ -1073,28 +1075,17 @@ struct TestPeer {
                              (k / leaf.scale) * sigma, crossproduct, out);
     leaf.drawGivenFactor(rng, sigma, crossproduct, out);
   }
-  /// A gp leaf's member sort: the dispatch, each method on its own, the rule
-  /// that picks between them and the bitmap (empty where the rule refuses
-  /// every gp leaf of the data), writable so a test can leave a member's bit
-  /// set and read which method ran: only the bitmap's walk clears it.
-  static const index_t* sortedMembers(const GPGaussianLeaf& leaf,
-                                      const Tree& tree, std::int32_t nodeIndex) {
-    return leaf.sortedMembers(tree, tree.at(nodeIndex));
+  /// A RowScratch's sort by marks, the rule that picks it and the marks,
+  /// writable so a test can leave one set and read whether the walk ran.
+  static void sortByMarks(RowScratch& scratch, const index_t* rows,
+                          std::size_t count, index_t* out) {
+    scratch.sortByMarks(rows, count, out);
   }
-  static void sortMembersByBitmap(const GPGaussianLeaf& leaf,
-                                  const index_t* members, std::size_t numObs,
-                                  index_t* out) {
-    leaf.sortMembersByBitmap(members, numObs, out);
+  static bool sortsByMarks(std::size_t count, std::size_t numWords) {
+    return RowScratch::sortsByMarks(count, numWords);
   }
-  static void sortMembersByComparison(const index_t* members,
-                                      std::size_t numObs, index_t* out) {
-    GPGaussianLeaf::sortMembersByComparison(members, numObs, out);
-  }
-  static bool sortsByBitmap(std::size_t numObs, std::size_t numWords) {
-    return GPGaussianLeaf::sortsByBitmap(numObs, numWords);
-  }
-  static std::vector<std::uint64_t>& memberBits(const GPGaussianLeaf& leaf) {
-    return leaf.memberBits_;
+  static std::vector<std::uint64_t>& marks(RowScratch& scratch) {
+    return scratch.marks_;
   }
   /// The gp draw's switch between its covariance and noise forms.
   static bool takesNoiseForm(double priorVariance, double minNoise) {

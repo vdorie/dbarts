@@ -815,7 +815,7 @@ every dispatched double-precision kernel is elementwise (vector add and
 subtract, AXPY, a constant added or filled in), and the draw-path
 reductions - the per-node sufficient statistics of
 [`sumRows`](../src/bartcore/rowpass.hpp) and
-[`LeafBanks`](../src/bartcore/rowpass.hpp), and the
+[`NodeSums`](../src/bartcore/rowpass.hpp), and the
 residual sum of squares behind the sigma draw - are scalar with a fixed
 order. The gate is
 ["C_dbarts_getMaxSIMDInstructionSet"](../inst/tinytest/test-simd.R),
@@ -828,11 +828,12 @@ dispatch once, at the host maximum.
 A second build mode, `--enable-reference-build` at configure time, is
 reported at runtime by [`buildInfo`](../R/buildInfo.R) (mode, compiled
 instruction sets, dispatch level, contraction). It fixes contraction as
-above, and keeps a scalar, fixed-order draw path should the shipped build
-ever vectorize those reductions; none does, so today the two builds compile
-the same kernels, and on clang the same code. The seed-locked
+above, and spreads a leaf's rows over eight sums on every processor, where the
+shipped build takes four in double precision on any but arm64
+([`sumsPerNode`](../src/bartcore/rowpass.hpp)); on arm64 under clang the two
+compile the same code. The seed-locked
 snapshot tests and the recorded equivalence baselines are keyed to the
-reference build all the same, and exit on the shipped one; [CI](plans/README.md#ci)
+reference build, and exit on the shipped one; [CI](plans/README.md#ci)
 says where they run. The snapshots, recorded on arm64 macOS, also run on
 x86-64 Linux, where they agree within 2e-13 relative (measured 2026-09-28),
 inside their tolerance.

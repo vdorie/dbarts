@@ -2,12 +2,15 @@
 #define BARTCORE_ROWTEST_HPP
 
 #include <algorithm>
+#include <bit>
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <numeric>
 #include <tuple>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 #include "compiler.hpp"
 #include "data.hpp"
@@ -30,21 +33,13 @@ namespace bartcore {
 
 /// The codes of a densely stored column. Valid while the column is.
 struct DenseCodes {
-  /// Whether partitionRows() reads these a block at a time.
-  static constexpr bool readInBlocks = true;
-
   const xint_t* codes;
 
   BARTCORE_ALWAYS_INLINE xint_t at(std::size_t i) const { return codes[i]; }
 };
 
 /// The codes of a rank-stored sparse column. Valid while the column is.
-///
-/// Nearly every row holds the column's one common code, so the side a row goes
-/// to is seldom mispredicted and a block's notes cost more than they save.
 struct RankedCodes {
-  static constexpr bool readInBlocks = false;
-
   const SparseColumnData* column;
 
   BARTCORE_ALWAYS_INLINE xint_t at(std::size_t i) const {
@@ -73,7 +68,6 @@ decltype(auto) withColumnCodes(const CodeBlock& block, std::size_t variable,
 /// The cells of a column of doubles, a category being its code and NaN missing.
 template <typename Reader>
 struct DoubleCells {
-  static constexpr bool readInBlocks = Reader::readInBlocks;
   using Cut = double;
 
   Reader column;
@@ -92,7 +86,6 @@ struct DoubleCells {
 /// The same over int32 level codes, naDenseCode missing. The cut is the largest
 /// code the value admits.
 struct CodeCells {
-  static constexpr bool readInBlocks = true;
   using Cut = std::int64_t;
 
   const std::int32_t* codes;
@@ -134,8 +127,6 @@ inline bool maskTestBit(const std::uint64_t* words, std::uint32_t bit) {
 /// Right of a cut, a missing row included: naCode is above every cut.
 template <typename Codes>
 struct AboveCut {
-  static constexpr bool readInBlocks = Codes::readInBlocks;
-
   Codes codes;
   xint_t cut;
 
@@ -148,8 +139,6 @@ struct AboveCut {
 /// 0 and keeps every other code's order, so the test is one comparison still.
 template <typename Codes>
 struct AboveCutMissingLeft {
-  static constexpr bool readInBlocks = Codes::readInBlocks;
-
   Codes codes;
   xint_t cut;
 
@@ -163,8 +152,6 @@ struct AboveCutMissingLeft {
 /// (ColumnStore::columnIsPooled): its codes are all below 64.
 template <typename Codes>
 struct InCategories {
-  static constexpr bool readInBlocks = Codes::readInBlocks;
-
   Codes codes;
   std::uint64_t mask;
 
@@ -177,8 +164,6 @@ struct InCategories {
 /// them. The words are the tree's and must outlive the test.
 template <typename Codes>
 struct InPooledCategories {
-  static constexpr bool readInBlocks = Codes::readInBlocks;
-
   Codes codes;
   const std::uint64_t* mask;
 
@@ -196,8 +181,6 @@ struct InPooledCategories {
 /// Right of a cut, the cut being the value the grid held there.
 template <typename Cells>
 struct FlatAboveCut {
-  static constexpr bool readInBlocks = Cells::readInBlocks;
-
   Cells cells;
   typename Cells::Cut cut;
   bool missingGoesRight;
@@ -213,8 +196,6 @@ struct FlatAboveCut {
 /// its size, so any code has an answer.
 template <typename Cells>
 struct FlatInCategories {
-  static constexpr bool readInBlocks = Cells::readInBlocks;
-
   Cells cells;
   std::uint64_t mask;
   bool missingGoesRight;
@@ -232,8 +213,6 @@ struct FlatInCategories {
 /// must outlive the test.
 template <typename Cells>
 struct FlatInPooledCategories {
-  static constexpr bool readInBlocks = Cells::readInBlocks;
-
   Cells cells;
   const std::uint64_t* mask;
   std::uint32_t lastCode;
@@ -283,112 +262,133 @@ decltype(auto) withListedTest(const Test& test, Use&& use) {
 
 // ---- the loop that moves rows ----------------------------------------------
 
-/// The rows partitionRows() has read from one end of its span, and which of
-/// them belong at the other end.
-template <std::size_t Width>
-struct MisplacedRows {
-  static_assert(Width <= 256, "an offset is held in a byte");
+namespace detail {
 
-  std::uint8_t offsets[Width];  ///< from the end, in the order met
-  std::size_t next = 0;         ///< the first in offsets not yet swapped
-  std::size_t count = 0;        ///< how many are not yet swapped
-  std::size_t numRows = 0;      ///< the rows read; 0 once all are in place
-
-  /// Reads \p n rows, isMisplaced(k) saying whether the k-th from the end is.
-  /// Every offset is written and the count alone depends on the row, so there
-  /// is no branch to mispredict.
-  template <typename IsMisplaced>
-  BARTCORE_ALWAYS_INLINE void read(std::size_t n,
-                                   const IsMisplaced& isMisplaced) {
-    std::size_t numMisplaced = 0;
-    for (std::size_t k = 0; k < n; ++k) {
-      offsets[numMisplaced] = static_cast<std::uint8_t>(k);
-      numMisplaced += isMisplaced(k) ? 1 : 0;
-    }
-    next = 0;
-    count = numMisplaced;
-    numRows = n;
+/// partitionRows() of rows rowAt(0) to rowAt(count - 1), which may lie in
+/// \p rows.
+///
+/// Every row is written to both sides and the counts alone depend on where it
+/// goes, so there is no branch to mispredict.
+template <typename RowAt, typename Test>
+BARTCORE_ALWAYS_INLINE inline std::size_t
+partitionRowsAt(const RowAt& rowAt, index_t* rows, std::size_t count,
+                const Test& goesRight, index_t* spare) {
+  std::size_t numOnLeft = 0;
+  for (std::size_t m = 0; m < count; ++m) {
+    const index_t row = rowAt(m);
+    rows[numOnLeft] = row;
+    spare[m - numOnLeft] = row;
+    numOnLeft += goesRight(row) ? 0 : 1;
   }
+  std::copy_n(spare, count - numOnLeft, rows + numOnLeft);
+  return numOnLeft;
+}
 
-  /// Takes \p n misplaced rows as swapped and returns how far the end moves:
-  /// past the rows read, once none of them is misplaced.
-  std::size_t release(std::size_t n) {
-    next += n;
-    count -= n;
-    return count == 0 ? std::exchange(numRows, 0) : 0;
-  }
-};
-
-/// The rows partitionRows() reads from an end at a time.
-constexpr std::size_t partitionBlock = 64;
+}  // namespace detail
 
 /// Moves the rows \p goesRight sends right behind those it sends left and
-/// returns how many went left.
-///
-/// The k-th row from the left that belongs right changes places with the k-th
-/// from the right that belongs left, up to where the two meet. The order the
-/// rows are left in is the order a leaf's sums are taken in, so this pairing
-/// is part of the draws: neither the block nor the choice between the two
-/// loops below may move a row.
-template <std::size_t Block = partitionBlock, typename Test>
-std::size_t partitionRows(index_t* rows, std::size_t length,
-                          const Test goesRight) {
-  // rows outside [lo, hi) are in place
-  std::size_t lo = 0, hi = length;
-
-  if constexpr (Test::readInBlocks) {
-    MisplacedRows<Block> left, right;
-    // An end is read again once its rows are in place. The last rows are split
-    // between the ends where both need some.
-    while (std::size_t unread = hi - lo - left.numRows - right.numRows) {
-      if (left.count == 0) {
-        const bool bothEnds = right.count == 0 && unread < 2 * Block;
-        const std::size_t n = std::min(Block, bothEnds ? unread / 2 : unread);
-        left.read(n, [&](std::size_t k) BARTCORE_ALWAYS_INLINE {
-          return goesRight(rows[lo + k]);
-        });
-        unread -= n;
-      }
-      if (right.count == 0)
-        right.read(std::min(Block, unread),
-                   [&](std::size_t k) BARTCORE_ALWAYS_INLINE {
-                     return !goesRight(rows[hi - 1 - k]);
-                   });
-      const std::size_t numSwaps = std::min(left.count, right.count);
-      for (std::size_t k = 0; k < numSwaps; ++k)
-        std::swap(rows[lo + left.offsets[left.next + k]],
-                  rows[hi - 1 - right.offsets[right.next + k]]);
-      lo += left.release(numSwaps);
-      hi -= right.release(numSwaps);
-    }
-    // One end may hold misplaced rows the other has none for. The rows before
-    // the first of them are in place.
-    if (left.count != 0) lo += left.offsets[left.next];
-    if (right.count != 0) hi -= right.offsets[right.next];
-  }
-
-  while (true) {
-    while (lo < hi && !goesRight(rows[lo])) ++lo;
-    while (lo < hi && goesRight(rows[hi - 1])) --hi;
-    if (hi - lo < 2) return lo;
-    std::swap(rows[lo++], rows[--hi]);
-  }
+/// returns how many went left. Each side keeps the order it had, so rows that
+/// ascend leave two lists that do. \p spare has room for \p count rows and
+/// holds nothing after.
+template <typename Test>
+std::size_t partitionRows(index_t* rows, std::size_t count,
+                          const Test goesRight, index_t* spare) {
+  return detail::partitionRowsAt(
+    [rows](std::size_t m) BARTCORE_ALWAYS_INLINE { return rows[m]; }, rows,
+    count, goesRight, spare);
 }
+
+/// partitionRows() of rows 0 to \p count - 1 in order, whatever \p rows holds
+/// before.
+template <typename Test>
+std::size_t partitionAllRows(index_t* rows, std::size_t count,
+                             const Test goesRight, index_t* spare) {
+  return detail::partitionRowsAt(
+    [](std::size_t m) BARTCORE_ALWAYS_INLINE {
+      return static_cast<index_t>(m);
+    },
+    rows, count, goesRight, spare);
+}
+
+/// What the trees of a chain lend one another to move their rows with: room for
+/// a list of every row, and a bit a row. Neither holds anything between calls.
+class RowScratch {
+public:
+  /// Room for trees over \p numRows rows.
+  explicit RowScratch(std::size_t numRows) { resize(numRows); }
+
+  /// Makes room for trees over \p numRows rows instead.
+  void resize(std::size_t numRows) {
+    spare_.resize(numRows);
+    marks_.assign((numRows + 63) / 64, 0);
+  }
+
+  std::size_t numRows() const { return spare_.size(); }
+
+  index_t* spare() { return spare_.data(); }
+
+  /// Writes \p count rows, no two the same, to \p out in ascending order. The
+  /// two may be one list; otherwise \p rows is left as it is.
+  void sort(const index_t* rows, std::size_t count, index_t* out) {
+    if (sortsByMarks(count, marks_.size())) {
+      sortByMarks(rows, count, out);
+    } else {
+      if (out != rows) std::copy_n(rows, count, out);
+      std::sort(out, out + count);
+    }
+  }
+
+private:
+  friend struct TestPeer;
+
+  /// Lists shorter than this sort by comparison.
+  static constexpr std::size_t minMarkedRows = 16;
+  /// Words of marks a row above which the walk over the words costs more than
+  /// a comparison sort of the list.
+  static constexpr std::size_t maxWordsPerRow = 6;
+
+  /// Whether \p count rows sort by marking them in \p numWords words rather
+  /// than by comparison: a choice of speed, the ascending order of distinct
+  /// rows being one.
+  static bool sortsByMarks(std::size_t count, std::size_t numWords) {
+    return count >= minMarkedRows && numWords <= maxWordsPerRow * count;
+  }
+
+  /// sort() by marking each row and reading the marks back in order. Every
+  /// word read is cleared, so the marks are zero on return as on entry.
+  void sortByMarks(const index_t* rows, std::size_t count, index_t* out) {
+    for (std::size_t m = 0; m < count; ++m) {
+      assert(rows[m] < spare_.size());
+      marks_[rows[m] / 64] |= std::uint64_t{1} << (rows[m] % 64);
+    }
+    [[maybe_unused]] const index_t* const end = out + count;
+    for (std::size_t w = 0; w < marks_.size(); ++w)
+      for (std::uint64_t word = std::exchange(marks_[w], 0); word != 0;
+           word &= word - 1)
+        *out++ = static_cast<index_t>(
+          64 * w + static_cast<std::size_t>(std::countr_zero(word)));
+    assert(out == end);
+  }
+
+  std::vector<index_t> spare_;
+  std::vector<std::uint64_t> marks_;
+};
 
 /// The rows forEachRowBlock() hands over at a time: enough that a block's rows
 /// fill the leaves of a tree, few enough that their numbers and one column's
 /// codes stay in the nearest cache.
 constexpr std::size_t routeBlock = 4096;
 
-/// Calls take(rows, count) for the rows of [begin, end) in order, a block at a
-/// time, rows holding a block's row numbers for take to reorder as it likes.
+/// Calls take(rows, count, spare) for the rows of [begin, end) in order, a
+/// block at a time, rows holding a block's row numbers and spare room for as
+/// many, both for take to write as it likes.
 template <typename Take>
 void forEachRowBlock(std::size_t begin, std::size_t end, const Take& take) {
-  index_t rows[routeBlock];
+  index_t rows[routeBlock], spare[routeBlock];
   while (begin < end) {
     const std::size_t count = std::min(routeBlock, end - begin);
     std::iota(rows, rows + count, static_cast<index_t>(begin));
-    take(rows, count);
+    take(rows, count, spare);
     begin += count;
   }
 }
@@ -431,18 +431,6 @@ struct RecordLeaf {
       leafOf[rows[k]] = static_cast<std::uint32_t>(leaf);
   }
 };
-
-// ---- the order a move leaves its rows in -----------------------------------
-
-/// Whether a split on \p variable that a move makes at the root starts from the
-/// rows in ascending order, where every other split starts from the order its
-/// node holds. The order the children are left in follows, and with it the
-/// draws, so a kind of column cannot change sides without moving them.
-inline bool rootSplitsInRowOrder(const ColumnStore& data,
-                                 std::size_t variable) {
-  return !data.columnIsSparse(variable) && !data.splitsBySubset(variable) &&
-         !data.hasMissing[variable];
-}
 
 }  // namespace bartcore
 

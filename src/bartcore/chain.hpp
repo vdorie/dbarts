@@ -168,11 +168,8 @@ struct SamplerOptions {
   std::size_t predictParallelCutoff = 0;
   // Nonzero fraction at or below which a CSC-built column takes rank-bitmap
   // storage instead of densified codes; the memory-against-time trade is
-  // priced at sparseDensityThreshold in data.hpp. No PROPOSAL depends on it -
-  // both layouts draw the same splits - but the fits are not bitwise across
-  // it: the two root partitions leave a leaf's members in different orders and
-  // the leaf sufficient statistic reassociates. Read at BUILD, so it fixes
-  // each column's layout for the store's life.
+  // priced at sparseDensityThreshold in data.hpp. No draw depends on it. Read
+  // at BUILD, so it fixes each column's layout for the store's life.
   double sparseDensityThreshold = bartcore::sparseDensityThreshold;
 
   // Every predictor value the store ingests, in one borrowed view: the dense
@@ -896,12 +893,14 @@ struct VarianceForest {
 
   /// Build numTrees root trees over n observations and seed every leaf factor
   /// so the product equals initialVariance (each root h = initialVariance^(1/m')).
-  void initialize(std::size_t numTrees_, std::size_t n, double initialVariance) {
+  /// The trees borrow \p rowScratch, which has room for n rows.
+  void initialize(std::size_t numTrees_, std::size_t n, double initialVariance,
+                  RowScratch& rowScratch) {
     numTrees = numTrees_;
     indexBuffer.assign(n * numTrees, 0);
     trees.resize(numTrees);
     for (std::size_t t = 0; t < numTrees; ++t)
-      trees[t].initialize(indexBuffer.data() + t * n, n);
+      trees[t].initialize(indexBuffer.data() + t * n, n, rowScratch);
     double rootFactor =
       std::pow(initialVariance, 1.0 / static_cast<double>(numTrees));
     factorByTree.assign(numTrees * n, rootFactor);
@@ -1050,18 +1049,8 @@ struct FusedSuffstatCheck {
   std::size_t numTreesFused = 0;
   /// The fused roll wrote treeY bit-for-bit as rollTreeResidual does.
   bool residualsAgreeBitwise = true;
-  /// sumWeights agreed bitwise. Meaningful only unweighted, where both sides
-  /// report the member count; a weighted sumWeights is itself a sum of the
-  /// two associations and is reported below instead.
-  bool countsAgreeBitwise = true;
-  /// Worst gap in sumWeightedResponse, relative to max(|stock|, 1): the two
-  /// legitimately differ there, since the fused banks and the stock
-  /// unroll-by-5 associate differently, and a well-fit leaf's sum passes
-  /// through zero, where a purely relative measure is meaningless.
-  double worstRelativeError = 0.0;
-  /// The same measure on sumWeights, which the weighted pass accumulates
-  /// rather than counts. Stays 0 unweighted.
-  double worstWeightRelativeError = 0.0;
+  /// Every leaf's sumWeights and sumWeightedResponse agreed bitwise.
+  bool sumsAgreeBitwise = true;
 };
 
 /// What a warm start did with the trees it gave one chain, summed over that
@@ -1363,8 +1352,7 @@ public:
     forest.indexBuffer.resize(numObservations * forest.numTrees);
     forest.trees.resize(forest.numTrees);
     for (size_t t = 0; t < forest.numTrees; ++t)
-      forest.trees[t].initialize(forest.indexBuffer.data() + t * numObservations,
-                                 numObservations);
+      makeSingleLeaf(forest, t);
     if (!forest.columnMask.empty())
       for (size_t t = 0; t < forest.numTrees; ++t)
         forest.trees[t].setColumnMask(forest.columnMask.data());
@@ -2478,7 +2466,7 @@ public:
       size_t n = data_.numObservations;
       size_t last = restUnreached_ ? vf.numTrees : varianceTreeInFlight_ + 1;
       for (size_t j = varianceTreeInFlight_; j < last; ++j) {
-        vf.trees[j].initialize(vf.indexBuffer.data() + j * n, n);
+        makeSingleLeaf(vf, j);
         vf.testLeaves.markStale(j);
         misc_setVectorToConstant(vf.factorByTree.data() + j * n, n, 1.0);
       }
@@ -2492,6 +2480,15 @@ public:
     varianceTreeInFlight_ = noTreeInFlight;
     restUnreached_ = false;
     rebuildTotalFitsFromTrees();
+  }
+
+  /// Makes tree \p t of \p forest, a mean forest or the variance forest, a
+  /// single leaf of every row.
+  template <typename AnyForest>
+  void makeSingleLeaf(AnyForest& forest, size_t t) {
+    const size_t n = data_.numObservations;
+    forest.trees[t].initialize(forest.indexBuffer.data() + t * n, n,
+                               rowScratch_);
   }
 
   /// settleAfterAllocationFailure's step for forest f's tree t, \p reset
@@ -2514,7 +2511,7 @@ public:
                       table->capacity() < tree.nodes.size() * stride);
     // whether or not it is reset: an update that threw may have moved its splits
     forest.testLeaves.markStale(t);
-    if (reset) tree.initialize(forest.indexBuffer.data() + t * n, n);
+    if (reset) makeSingleLeaf(forest, t);
     if (table != nullptr) {
       if (table->size() < tree.nodes.size() * stride)
         table->resize(tree.nodes.size() * stride, 0.0);
@@ -3879,9 +3876,8 @@ public:
   /// untouched; resetPriorTreeParameters makes an accepted one a chain state.
   PriorTreeDraw drawTreeFromPriorOnce(Forest<L, ResidT>& forest, size_t t,
                                       const double* y, const double* weights) {
-    size_t n = data_.numObservations;
     Tree& tree(forest.trees[t]);
-    tree.initialize(forest.indexBuffer.data() + t * n, n);
+    makeSingleLeaf(forest, t);
     growSubtreeFromPrior(forest, tree, 0, y, weights);
     if (!tree.bottomNodesAreOccupied()) return PriorTreeDraw::emptyLeaf;
     if constexpr (TreeDrawLeafModel<L>)
@@ -3929,8 +3925,7 @@ public:
   /// Sends tree t back to the bare root, which every chain holds, with zero
   /// leaves, map and fits. Draws nothing and allocates nothing.
   void resetTreeToBareRoot(Forest<L, ResidT>& forest, size_t t) {
-    size_t n = data_.numObservations;
-    forest.trees[t].initialize(forest.indexBuffer.data() + t * n, n);
+    makeSingleLeaf(forest, t);
     forest.testLeaves.markStale(t);
     resetPriorTreeParameters(forest, t);
   }
@@ -4142,7 +4137,6 @@ public:
     (void) numSweeps;
     (void) chainIndex;
     if constexpr (!CovariateLeafModel<L>) {
-      size_t n = data_.numObservations;
       GrowScratch growScratch;
       growScratch.categoryScan.exhaustiveCap =
         options_.categoricalExhaustiveCap;
@@ -4196,7 +4190,7 @@ public:
             // root over the full index buffer, then setNodeAverages primes the
             // root statistic the scan's no-split term reads
             beginRegrowth(f, t);
-            forest.trees[t].initialize(forest.indexBuffer.data() + t * n, n);
+            makeSingleLeaf(forest, t);
             forest.trees[t].setNodeAverages(forest.treeY.data(), forestWeights);
             growTreeFromRoot(data_, forest.treePrior, forest.leaf, rng_,
                              forest.trees[t], 0, forest.treeY.data(),
@@ -4300,7 +4294,7 @@ public:
       int rejected = 0;
       beginVarianceRegrowth(j);
       while (true) {
-        tree.initialize(vf.indexBuffer.data() + j * n, n);
+        makeSingleLeaf(vf, j);
         // treeResidual is the sweep's own per-tree scratch and is refilled by
         // formTreeResidual before anything reads it again; birth caches node
         // statistics off it, which no structural draw reads.
@@ -4902,6 +4896,7 @@ public:
     bool varianceCountChanged =
       varianceForest_ && varianceForest_->numObservations() != n;
     if (numObservationsChanged) {
+      rowScratch_.resize(n);
       for (Forest<L, ResidT>& forest : forests_) {
         forest.indexBuffer.resize(n * forest.numTrees);
         if constexpr (leafIsConstant)
@@ -6206,20 +6201,34 @@ public:
     return contradicts(state.varianceTrees, state.varianceTreeMasks);
   }
 
+  /// A tree of no forest, over rows of its own.
+  struct ScratchTree {
+    std::vector<index_t> indices;
+    RowScratch rowScratch;
+    Tree tree;
+
+    explicit ScratchTree(size_t numRows)
+      : indices(numRows), rowScratch(numRows) {}
+
+    /// The tree as a single leaf of every row.
+    Tree& asSingleLeaf() {
+      tree.initialize(indices.data(), indices.size(), rowScratch);
+      return tree;
+    }
+  };
+
   /// One live mean tree of a state as stateIsValid judges it: tree \p t of
-  /// \p fs built on \p scratch, which is initialized over \p scratchIndices
-  /// (one index per row) and given forest \p forest's interaction constraint
-  /// and the column mask of slot \p slot, which a warm start's donor tree
-  /// may be tried in other than its own (Sampler::installForests). False
-  /// where the flat tree does not build.
+  /// \p fs built on \p scratchTree, which is given forest \p forest's
+  /// interaction constraint and the column mask of slot \p slot, which a warm
+  /// start's donor tree may be tried in other than its own
+  /// (Sampler::installForests). False where the flat tree does not build.
   /// With \p notClean non-null and down the tree is staged as the install
   /// stages it (Tree::stageFromFlat) and the flag set where it would not be
   /// installed as stored; otherwise it is only built.
   bool stageLiveTree(const Forest<L, ResidT>& forest, const ForestStateData& fs,
-                     size_t t, size_t slot, Tree& scratch,
-                     index_t* scratchIndices,
+                     size_t t, size_t slot, ScratchTree& scratchTree,
                      std::vector<double>& params, bool* notClean) const {
-    scratch.initialize(scratchIndices, data_.numObservations);
+    Tree& scratch = scratchTree.asSingleLeaf();
     // carry this forest's interaction constraint and column mask (both null
     // when unrestricted, so the walks short-circuit and the default path is
     // unchanged)
@@ -6257,7 +6266,7 @@ public:
   /// false also where the flat tree is not well formed or holds a leaf that
   /// is not a positive, finite scale. Requires a variance forest.
   bool stageLiveVarianceTree(const ChainStateData& state, size_t j,
-                             Tree& scratch, index_t* scratchIndices,
+                             ScratchTree& scratchTree,
                              std::vector<double>& params,
                              bool* notClean) const {
     const std::vector<FlatNode>& tree(state.varianceTrees[j]);
@@ -6272,7 +6281,7 @@ public:
       if (flatKindOf(node) == FlatKind::leaf &&
           !(node.value > 0.0 && std::isfinite(node.value)))
         return false;
-    scratch.initialize(scratchIndices, data_.numObservations);
+    Tree& scratch = scratchTree.asSingleLeaf();
     // the variance forest carries no interaction constraint; clear the mean
     // trees', which a shared scratch would otherwise still hold
     scratch.setInteractionConstraint(nullptr);
@@ -6306,8 +6315,7 @@ public:
                        bool& varianceFailed) const {
     varianceFailed = false;
     if (state.forests.size() != forests_.size()) return false;
-    Tree scratch;
-    std::vector<index_t> scratchIndices(data_.numObservations);
+    ScratchTree scratch(data_.numObservations);
     std::vector<double> params;
     for (size_t f = 0; f < forests_.size(); ++f) {
       const ForestStateData& fs = state.forests[f];
@@ -6316,7 +6324,7 @@ public:
         return false;
       for (size_t t = 0; t < fs.trees.size(); ++t)
         if (!stageLiveTree(forests_[f], fs, t, t % forests_[f].numTrees,
-                           scratch, scratchIndices.data(), params, notClean))
+                           scratch, params, notClean))
           return false;
     }
     if (!varianceForest_) return true;
@@ -6326,8 +6334,7 @@ public:
          state.varianceTreeMasks.size() != state.varianceTrees.size()))
       return false;
     for (size_t j = 0; j < state.varianceTrees.size(); ++j)
-      if (!stageLiveVarianceTree(state, j, scratch, scratchIndices.data(),
-                                 params, notClean))
+      if (!stageLiveVarianceTree(state, j, scratch, params, notClean))
         return false;
     varianceFailed = false;
     return true;
@@ -6446,8 +6453,7 @@ public:
     // be written straight through the live offsets, permuting the blocks
     if (combiner_ && !combiner_->glueIsValid(state)) return false;
     size_t n = data_.numObservations;
-    Tree scratch;
-    std::vector<index_t> scratchIndices(n);
+    ScratchTree scratch(n);
     std::vector<double> params;
     for (size_t f = 0; f < forests_.size(); ++f) {
       const Forest<L, ResidT>& forest = forests_[f];
@@ -6506,8 +6512,7 @@ public:
           return false;
       }
       for (size_t t = 0; t < forest.numTrees; ++t)
-        if (!stageLiveTree(forest, fs, t, t, scratch, scratchIndices.data(),
-                           params, notClean))
+        if (!stageLiveTree(forest, fs, t, t, scratch, params, notClean))
           return false;
     }
     if (!state.latents.empty() &&
@@ -6584,8 +6589,7 @@ public:
             state.savedVarianceTrees.size())
         return false;
       for (size_t j = 0; j < state.varianceTrees.size(); ++j)
-        if (!stageLiveVarianceTree(state, j, scratch, scratchIndices.data(),
-                                   params, notClean))
+        if (!stageLiveVarianceTree(state, j, scratch, params, notClean))
           return false;
       // the saved trees: form and the scale-leaf rule. A saved slot
       // is a historical replay target routed over NEW rows, never over this
@@ -6728,7 +6732,7 @@ public:
     if constexpr (L::hasVectorParams) paramStride = forest.leaf.numParams();
     for (size_t t = 0; t < forest.numTrees; ++t) {
       beginRegrowth(f, t);
-      forest.trees[t].initialize(forest.indexBuffer.data() + t * n, n);
+      makeSingleLeaf(forest, t);
       const std::uint64_t* masks =
         fs.treeMasks.empty() ? nullptr : fs.treeMasks[t].data();
       size_t numMaskWords =
@@ -6877,8 +6881,7 @@ public:
   /// by slot, singleLeaf where none. True where all are placed.
   bool placeDonorTrees(size_t f, const ForestStateData& fs, size_t given,
                        std::vector<size_t>& slots) const {
-    Tree scratch;
-    std::vector<index_t> scratchIndices(data_.numObservations);
+    ScratchTree scratch(data_.numObservations);
     std::vector<double> params;
     std::vector<size_t> order(given), kept;
     for (size_t t = 0; t < given; ++t) order[t] = t;
@@ -6892,8 +6895,8 @@ public:
           size_t t = order[i];
           bool notClean = false;
           if (taken[t] ||
-              !stageLiveTree(forests_[f], fs, t, block[0], scratch,
-                             scratchIndices.data(), params, &notClean) ||
+              !stageLiveTree(forests_[f], fs, t, block[0], scratch, params,
+                             &notClean) ||
               notClean)
             continue;
           taken[t] = true;
@@ -7184,11 +7187,10 @@ public:
   /// keep the forest's column restriction. Requires a variance forest.
   void startVarianceForestFresh() {
     VarianceForest& vf = *varianceForest_;
-    size_t n = data_.numObservations;
     double sigma = varianceSigmaEstimate_ / response_->sigmaScale();
     double initialVariance = sigma * sigma;
     for (size_t j = 0; j < vf.numTrees; ++j)
-      vf.trees[j].initialize(vf.indexBuffer.data() + j * n, n);
+      makeSingleLeaf(vf, j);
     vf.testLeaves.markEveryTreeStale();
     std::fill(vf.factorByTree.begin(), vf.factorByTree.end(),
               std::pow(initialVariance, 1.0 / static_cast<double>(vf.numTrees)));
@@ -7390,10 +7392,9 @@ private:
 
   /// Test hook: for each of forest 0's trees, run the stock
   /// rollTreeResidual + setNodeAverages pair and the fused pass over the SAME
-  /// entering residual, and report whether they agree. The two are specified
-  /// to differ in exactly one way, the suffstat's summation association, and
-  /// nothing else pins that. The residual agrees by construction, both running
-  /// rollPass; a gap in it means the two were handed different trees.
+  /// entering residual, and report whether they agree, which they are
+  /// specified to do to the bit. The residual agrees by construction, both
+  /// running rollPass; a gap in it means the two were handed different trees.
   ///
   /// Drives forest 0 against the response model's own working response and
   /// weights, so it is meaningful only for a single-forest chain with no
@@ -7443,21 +7444,9 @@ private:
         size_t b = 0;
         for (int32_t nodeIndex : tree.bottomScratch) {
           const Node& node(tree.at(nodeIndex));
-          if (forestWeights == nullptr) {
-            if (node.sumWeights != stockSumWeights[b])
-              result.countsAgreeBitwise = false;
-          } else {
-            double wRef = stockSumWeights[b];
-            result.worstWeightRelativeError =
-              std::max(result.worstWeightRelativeError,
-                       std::fabs(node.sumWeights - wRef) /
-                         std::max(std::fabs(wRef), 1.0));
-          }
-          double reference = stockSumResponse[b];
-          double scale = std::max(std::fabs(reference), 1.0);
-          result.worstRelativeError =
-            std::max(result.worstRelativeError,
-                     std::fabs(node.sumWeightedResponse - reference) / scale);
+          if (node.sumWeights != stockSumWeights[b] ||
+              node.sumWeightedResponse != stockSumResponse[b])
+            result.sumsAgreeBitwise = false;
           ++b;
         }
       }
@@ -8222,7 +8211,7 @@ private:
     vf.birthProbability = options.birthProbability;
     vf.treePrior.base = options.varianceBase;
     vf.treePrior.power = options.variancePower;
-    vf.initialize(options.numVarianceTrees, n, initialVariance);
+    vf.initialize(options.numVarianceTrees, n, initialVariance, rowScratch_);
     calibrateVarianceLeaf();
     // restrict the variance trees to the `variance = ~ subset` columns; empty
     // leaves every column available, byte-for-byte the unrestricted path
@@ -8539,7 +8528,7 @@ private:
     for (std::size_t j = 0; j < vf.numTrees; ++j) {
       Tree& tree = vf.trees[j];
       beginVarianceRegrowth(j);
-      tree.initialize(vf.indexBuffer.data() + j * n, n);
+      makeSingleLeaf(vf, j);
       const std::uint64_t* maskWords =
         masks.empty() ? nullptr : masks[j].data();
       std::size_t numMaskWords = masks.empty() ? 0 : masks[j].size();
@@ -8716,7 +8705,7 @@ private:
   /// The residual roll and the pre-move node-average suffstat in ONE pass: the
   /// rows are rolled as rollTreeResidual rolls them, and each is added to its
   /// node's sums, few enough to stay in L1, so setNodeAverages' gather over the
-  /// shuffled indices never runs. That gather is the largest single pass in a
+  /// rows of each leaf never runs. That gather is the largest single pass in a
   /// sweep, which is what the fusion removes.
   ///
   /// Weighted families sum w beside w r. Unweighted, sumWeights is the member
@@ -8732,12 +8721,7 @@ private:
   ///                        partition, so it names node ids the current tree
   ///                        need not have
   ///
-  /// The sums differ from the two passes' in association alone, which is part
-  /// of the draws (LeafBanks): it depends on n and the partition, not on lane
-  /// width or worker count, so within a host draws are the same to the bit at
-  /// every SIMD dispatch level and thread count. Across targets w r and its add
-  /// may fuse to one rounding where the target can and the compiler is gcc,
-  /// which fuses across statements; the reference build forbids it.
+  /// The sums are the two passes' to the bit (NodeSums).
   bool rollAndSetNodeAveragesFused(Forest<L, ResidT>& forest, size_t t,
                                    const double* forestY,
                                    const double* forestWeights) {
@@ -8760,11 +8744,11 @@ private:
                                                size_t t, const double* forestY,
                                                RowWeights<kind> weights) {
     Tree& tree(forest.trees[t]);
-    LeafBanks<kind>& banks = std::get<LeafBanks<kind>>(leafBanks_);
-    // The banks are reset before the map is read, and the map is read once
+    TreeSums<kind>& sums = std::get<TreeSums<kind>>(treeSums_);
+    // The sums are reset before the map is read, and the map is read once
     // for the fit and the sums: a call between two reads of its address, or
     // two reads at all under gcc, loads each row's leaf twice.
-    banks.reset(tree.nodes.size());
+    sums.reset(tree.nodes.size());
     const GatheredFit fit = treeFitByRow(forest, t);
     const std::uint32_t* leafOf = fit.leafOf;
 
@@ -8780,12 +8764,9 @@ private:
     // The gather this replaces walked the tree's whole index array, which
     // the move phase then partitions; warm it here, or that phase pays the
     // misses.
-    gatherInBanks(banks, [&](auto& sums) BARTCORE_ALWAYS_INLINE {
-      rollPass(forest, t, forestY, fit, WarmRows{tree.indices},
-               StoreRow{forest.treeY.data()},
-               AddToLeaf<kind, std::remove_reference_t<decltype(sums)>>{
-                 leafOf, weights, sums});
-    });
+    rollPass(forest, t, forestY, fit, WarmRows{tree.indices},
+             StoreRow{forest.treeY.data()},
+             AddToNode{LeafOfRow{leafOf}, weights, sums});
 
     tree.bottomScratch.clear();
     tree.fillBottom(0, tree.bottomScratch);
@@ -8795,8 +8776,8 @@ private:
       if constexpr (kind == LeafSum::response)
         node.sumWeights = static_cast<double>(node.numObservations());
       else
-        node.sumWeights = banks.weight(slot);
-      node.sumWeightedResponse = banks.response(slot);
+        node.sumWeights = sums.weight(slot);
+      node.sumWeightedResponse = sums.response(slot);
     }
   }
 
@@ -10074,7 +10055,7 @@ private:
     forest.indexBuffer.resize(n * spec.numTrees);
     forest.trees.resize(spec.numTrees);
     for (std::size_t t = 0; t < spec.numTrees; ++t)
-      forest.trees[t].initialize(forest.indexBuffer.data() + t * n, n);
+      makeSingleLeaf(forest, t);
 
     // A restricted forest clears the availability of every unlisted column,
     // installed on its trees exactly as the single-forest ctor does; an empty
@@ -10135,7 +10116,7 @@ private:
     forest.indexBuffer.resize(n * spec.numTrees);
     forest.trees.resize(spec.numTrees);
     for (std::size_t t = 0; t < spec.numTrees; ++t)
-      forest.trees[t].initialize(forest.indexBuffer.data() + t * n, n);
+      makeSingleLeaf(forest, t);
     // the spec's column list, as buildSpecifiedForest installs one; the block
     // rows below intersect it
     if (spec.columns != nullptr && spec.numColumns > 0) {
@@ -10554,6 +10535,9 @@ private:
   double varianceSigmaEstimate_ = 0.0, varianceSigmaDf_ = 0.0,
          varianceSigmaRawScale_ = 0.0;
 
+  // Lent to every tree of the chain, one at a time
+  RowScratch rowScratch_{data_.numObservations};
+
   // Persistent pool for parallel test-fit routing, sized to this chain's
   // share of the thread budget; created lazily, never below the cutoff. The
   // forests borrow it through splitTestRows.
@@ -10563,9 +10547,10 @@ private:
   // largest tree this chain has swept and then stop allocating. Chain-owned
   // mutable scratch: safe only because a chain's sweep is sequential, and any
   // in-chain parallelism has to privatize them.
-  std::tuple<LeafBanks<LeafSum::response>,
-             LeafBanks<LeafSum::weightAndResponse>>
-    leafBanks_;
+  template <LeafSum kind>
+  using TreeSums = NodeSums<kind, sumsPerNode<ResidT>>;
+  std::tuple<TreeSums<LeafSum::response>, TreeSums<LeafSum::weightAndResponse>>
+    treeSums_;
   // Level-fiber scratch, one entry per tree of whichever forest is being
   // shifted: the per-tree conditional variance v_t (zero marks a tree that
   // declined, which is what the projection and the apply pass skip on) and

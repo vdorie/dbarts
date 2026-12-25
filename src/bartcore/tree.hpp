@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cassert>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -231,7 +232,8 @@ inline FlatKind expectedFlatKind(const ColumnStore& data, size_t variable) {
 
 /// Flat-arena node. Children are allocated as adjacent pairs, so
 /// rightChild == leftChild + 1 always. Observation indices live in the tree's
-/// external buffer; a node's subtree owns exactly [begin, end).
+/// external buffer; a node's subtree owns exactly [begin, end). A leaf's
+/// ascend, so that its sums and its draws are functions of which they are.
 struct Node {
   int32_t parent = invalidNode;
   int32_t leftChild = invalidNode;
@@ -311,8 +313,14 @@ public:
   // between moves.
   std::vector<std::uint64_t> maskPool;
 
-  void initialize(index_t* indexBuffer, size_t numObservations) {
+  /// Makes the tree a single leaf of \p numObservations rows, whose numbers it
+  /// keeps in \p indexBuffer. \p scratch has room for as many and, like the
+  /// buffer, must outlive the tree's use of it.
+  void initialize(index_t* indexBuffer, size_t numObservations,
+                  RowScratch& scratch) {
+    assert(scratch.numRows() >= numObservations);
     indices = indexBuffer;
+    rowScratch_ = &scratch;
     nodes.clear();
     freePairs.clear();
     maskPool.clear();
@@ -837,24 +845,43 @@ public:
   // misc_index_t: another width would misread it without a word.
   static_assert(sizeof(index_t) == sizeof(misc_index_t));
 
-  /// Partition a node's observations between its children by its rule.
-  ///
-  /// A move that splits the root on a dense numeric column starts from the rows
-  /// in ascending order (rootSplitsInRowOrder), whatever order they lie in.
-  /// \p inPlaceRoot leaves that out. Which rows go where is the same either
-  /// way, the root holding all of them; only the order within a side differs.
-  void partitionChildren(const ColumnStore& data, int32_t nodeIndex,
-                         bool inPlaceRoot = false) {
+  /// Puts the rows under a node in ascending order, which they are not in
+  /// where they were in two leaves or more: each leaf's ascend, one leaf after
+  /// another. Leaves beneath it no longer hold their own rows after.
+  void sortRows(int32_t nodeIndex) {
     const Node& node(at(nodeIndex));
-    index_t* rows = indices + node.begin;
+    index_t* const rows = indices + node.begin;
+    if (node.parent == invalidNode)
+      std::iota(rows, rows + node.numObservations(), index_t{0});
+    else
+      rowScratch_->sort(rows, node.numObservations(), rows);
+  }
+
+  /// The rows under a node in ascending order: its own list where that
+  /// ascends, as a leaf's does, and otherwise a copy, which stands until a tree
+  /// that borrows the same RowScratch next moves or sorts rows.
+  const index_t* rowsInOrder(int32_t nodeIndex) const {
+    const Node& node(at(nodeIndex));
+    const index_t* const rows = indices + node.begin;
+    if (std::is_sorted(rows, rows + node.numObservations())) return rows;
+    rowScratch_->sort(rows, node.numObservations(), rowScratch_->spare());
+    return rowScratch_->spare();
+  }
+
+  /// Partition a node's observations between its children by its rule. Each
+  /// child's ascend after. The node's own must ascend, but for the root's, which
+  /// are all there are and are not read.
+  void partitionChildren(const ColumnStore& data, int32_t nodeIndex) {
+    const Node& node(at(nodeIndex));
+    index_t* const rows = indices + node.begin;
+    index_t* const spare = rowScratch_->spare();
     const size_t numRows = node.numObservations();
-    if (node.parent == invalidNode && !inPlaceRoot &&
-        rootSplitsInRowOrder(data,
-                             static_cast<size_t>(node.rule.variableIndex)))
-      std::iota(rows, rows + numRows, index_t{0});
+    const bool isRoot = node.parent == invalidNode;
+    assert(isRoot || std::is_sorted(rows, rows + numRows));
     const size_t numOnLeft =
       withRowTest(data, data.train, node.rule, [&](auto goesRight) {
-        return partitionRows(rows, numRows, goesRight);
+        return isRoot ? partitionAllRows(rows, numRows, goesRight, spare)
+                      : partitionRows(rows, numRows, goesRight, spare);
       });
 
     Node& left(at(node.leftChild));
@@ -865,25 +892,12 @@ public:
     right.end = node.end;
   }
 
-  /// Structure-only re-route of a subtree's observations, for predictor
-  /// mutation; leaf stats are left stale and refreshed by the next run().
-  ///
-  /// A dense root partitions IN PLACE here, unlike the sampling-time root.
-  /// The span the predictor-mutation and rollback callers hand it is already
-  /// partitioned under the live rules, so the in-place scan finds nothing out
-  /// of order and writes no index, where starting in row order writes the whole
-  /// span; the callers that instead hand this a freshly initialized span pay
-  /// nothing, that span being in row order. (A data
-  /// replacement that keeps n arrives with a span its OLD rules partitioned,
-  /// which the scan re-partitions like any other - correct, not free.) The
-  /// member order therefore differs from the sampling-time root's, and leaf
-  /// sums over the span reassociate, which is why fits reached through this
-  /// path are recorded separately from fits that only sample.
+  /// Structure-only re-route of a subtree's observations, in whatever order
+  /// they lie, for predictor mutation; leaf stats are left stale and refreshed
+  /// by the next run().
   void repartitionSubtree(const ColumnStore& data, int32_t nodeIndex) {
-    if (at(nodeIndex).isBottom()) return;
-    partitionChildren(data, nodeIndex, true);
-    repartitionSubtree(data, at(nodeIndex).leftChild);
-    repartitionSubtree(data, at(nodeIndex).leftChild + 1);
+    readyRows(nodeIndex);
+    repartitionBelow(data, nodeIndex);
   }
 
   /// Whether no bottom node is empty (leafIsEmpty): the set of trees the moves
@@ -897,13 +911,8 @@ public:
   template <typename ResidT>
   void refreshSubtree(const ColumnStore& data, int32_t nodeIndex, const ResidT* y,
                       const double* weights) {
-    if (at(nodeIndex).isBottom()) {
-      computeLeafStats(nodeIndex, y, weights);
-      return;
-    }
-    partitionChildren(data, nodeIndex);
-    refreshSubtree(data, at(nodeIndex).leftChild, y, weights);
-    refreshSubtree(data, at(nodeIndex).leftChild + 1, y, weights);
+    readyRows(nodeIndex);
+    refreshBelow(data, nodeIndex, y, weights);
   }
 
   /// Split a leaf: acquire a child pair, partition, and compute child stats.
@@ -923,17 +932,20 @@ public:
     computeLeafStats(pair + 1, y, weights);
   }
 
+  /// Makes a leaf of a node a birth has just split, its rows in order again.
   /// The structure goes back before the pair is released, so a release that
   /// cannot grow the free list leaves the tree whole.
   void undoBirth(int32_t nodeIndex) {
     int32_t pair = at(nodeIndex).leftChild;
     at(nodeIndex).leftChild = invalidNode;
     at(nodeIndex).rule = Rule();
+    sortRows(nodeIndex);
     releasePair(pair);
   }
 
   /// Merge children into their parent (death proposal). Does not free the
-  /// pair so the move can be rejected; call releasePair on acceptance.
+  /// pair, nor put the leaf's rows in order, so the move can be rejected; call
+  /// sortRows and releasePair on acceptance.
   void orphanChildren(int32_t nodeIndex) {
     Node& node(at(nodeIndex));
     const Node& left(at(node.leftChild));
@@ -994,12 +1006,12 @@ public:
   /// Takes \p count rows of \p block, the training or the test rows of
   /// \p data, to the leaves at or below \p nodeIndex and calls
   /// atLeaf(leaf, rows, count) at each leaf with those that reach it, none
-  /// perhaps. \p rows holds their numbers and is reordered; the tree's own
-  /// partition is neither read nor written.
+  /// perhaps. \p rows holds their numbers and is reordered, \p spare being
+  /// room for as many; the tree's own partition is neither read nor written.
   template <typename AtLeaf>
   void routeRows(const ColumnStore& data, const CodeBlock& block,
-                 index_t* rows, size_t count, const AtLeaf& atLeaf,
-                 int32_t nodeIndex = 0) const {
+                 index_t* rows, size_t count, index_t* spare,
+                 const AtLeaf& atLeaf, int32_t nodeIndex = 0) const {
     const Node& node(at(nodeIndex));
     if (node.isBottom()) {
       atLeaf(nodeIndex, static_cast<const index_t*>(rows), count);
@@ -1007,10 +1019,10 @@ public:
     }
     const size_t numOnLeft =
       withRowTest(data, block, node.rule, [&](auto goesRight) {
-        return partitionRows(rows, count, goesRight);
+        return partitionRows(rows, count, goesRight, spare);
       });
-    routeRows(data, block, rows, numOnLeft, atLeaf, node.leftChild);
-    routeRows(data, block, rows + numOnLeft, count - numOnLeft, atLeaf,
+    routeRows(data, block, rows, numOnLeft, spare, atLeaf, node.leftChild);
+    routeRows(data, block, rows + numOnLeft, count - numOnLeft, spare, atLeaf,
               node.leftChild + 1);
   }
 
@@ -1094,6 +1106,7 @@ public:
     subtreeMergedParameter<Merge>(
       nodeIndex, weights, paramByNode, paramStride,
       paramByNode.data() + static_cast<size_t>(nodeIndex) * paramStride);
+    sortRows(nodeIndex);
     collapseSubtreeToLeaf(nodeIndex);
   }
 
@@ -1135,14 +1148,13 @@ public:
   }
 
   /// Point the tree at a new observation buffer (whole-data replacement,
-  /// possibly of a different size): identity indices under the root, all
-  /// partitions stale until repartitionSubtree.
+  /// possibly of a different size): every partition is stale until
+  /// repartitionSubtree. The tree's RowScratch has room for as many rows.
   void resetObservations(index_t* indexBuffer, size_t numObservations) {
+    assert(rowScratch_->numRows() >= numObservations);
     indices = indexBuffer;
     at(0).begin = 0;
     at(0).end = numObservations;
-    for (size_t i = 0; i < numObservations; ++i)
-      indices[i] = static_cast<index_t>(i);
   }
 
   /// The rows a merge weighs leaves by where a tree's partition is still the
@@ -1465,6 +1477,35 @@ private:
            bottomNodesAreOccupiedBelow(at(i).leftChild + 1);
   }
 
+  /// Puts a node's rows in ascending order where a loop is to read them: not
+  /// those of a root that is split, which partitionChildren does not.
+  void readyRows(int32_t nodeIndex) {
+    const Node& node(at(nodeIndex));
+    if (node.isBottom() || node.parent != invalidNode) sortRows(nodeIndex);
+  }
+
+  /// repartitionSubtree() over rows in order.
+  void repartitionBelow(const ColumnStore& data, int32_t nodeIndex) {
+    if (at(nodeIndex).isBottom()) return;
+    partitionChildren(data, nodeIndex);
+    repartitionBelow(data, at(nodeIndex).leftChild);
+    repartitionBelow(data, at(nodeIndex).leftChild + 1);
+  }
+
+  /// refreshSubtree() over rows in order.
+  template <typename ResidT>
+  void refreshBelow(const ColumnStore& data, int32_t nodeIndex, const ResidT* y,
+                    const double* weights) {
+    if (at(nodeIndex).isBottom()) {
+      computeLeafStats(nodeIndex, y, weights);
+      return;
+    }
+    partitionChildren(data, nodeIndex);
+    refreshBelow(data, at(nodeIndex).leftChild, y, weights);
+    refreshBelow(data, at(nodeIndex).leftChild + 1, y, weights);
+  }
+
+  /// Makes a leaf of the node, its rows left in the order they lie.
   void collapseSubtreeToLeaf(int32_t nodeIndex) {
     Node& node(at(nodeIndex));
     if (node.isBottom()) return;
@@ -1931,6 +1972,7 @@ private:
     compactMaskPoolBelow(node.leftChild + 1, data, fresh);
   }
 
+  RowScratch* rowScratch_ = nullptr;  // borrowed, as the index buffer is
   std::vector<int32_t> freePairs;
   // set by a build from flat nodes, cleared by the collapse that merges
   bool holdsSplitOutsideInterval_ = false;
@@ -2084,25 +2126,25 @@ struct FlatPlace {
 
 /// Takes \p count rows of \p x down the subtree at \p place, calling
 /// atNode(place, rows, count) at each node, leaves among them, with the rows
-/// that reach it, none perhaps. \p rows holds their numbers and is reordered.
-/// Returns the place after the subtree.
+/// that reach it, none perhaps. \p rows holds their numbers and is reordered,
+/// \p spare being room for as many. Returns the place after the subtree.
 template <typename Columns, typename AtNode>
 FlatPlace routeFlatRowsBelow(const FlatTree& tree, const Columns& x,
                              FlatPlace place, index_t* rows, size_t count,
-                             const AtNode& atNode) {
+                             index_t* spare, const AtNode& atNode) {
   const FlatNode& node(tree.nodes[place.node]);
   atNode(place, static_cast<const index_t*>(rows), count);
   if (node.variable == invalidVariable)
     return {place.node + 1, place.leaf + 1};
   const size_t numOnLeft =
     withFlatRowTest(tree, node, x, [&](auto goesRight) {
-      return partitionRows(rows, count, goesRight);
+      return partitionRows(rows, count, goesRight, spare);
     });
   const FlatPlace right =
     routeFlatRowsBelow(tree, x, {place.node + 1, place.leaf}, rows, numOnLeft,
-                       atNode);
+                       spare, atNode);
   return routeFlatRowsBelow(tree, x, right, rows + numOnLeft,
-                            count - numOnLeft, atNode);
+                            count - numOnLeft, spare, atNode);
 }
 
 /// Takes the first \p numRows rows of \p x to the leaves of a flattened tree,
@@ -2111,9 +2153,10 @@ FlatPlace routeFlatRowsBelow(const FlatTree& tree, const Columns& x,
 template <typename Columns, typename AtLeaf>
 void routeFlatRows(const FlatTree& tree, const Columns& x, size_t numRows,
                    const AtLeaf& atLeaf) {
-  forEachRowBlock(0, numRows, [&](index_t* rows, size_t count) {
+  forEachRowBlock(0, numRows, [&](index_t* rows, size_t count,
+                                  index_t* spare) {
     routeFlatRowsBelow(
-      tree, x, {}, rows, count,
+      tree, x, {}, rows, count, spare,
       [&](FlatPlace place, const index_t* atNode, size_t numAtNode) {
         if (tree.nodes[place.node].variable == invalidVariable)
           atLeaf(place, atNode, numAtNode);
@@ -2127,8 +2170,9 @@ template <typename Columns>
 void countFlatRows(const FlatTree& tree, const Columns& x, size_t numRows,
                    std::uint32_t* counts) {
   std::fill_n(counts, tree.nodes.size(), 0u);
-  forEachRowBlock(0, numRows, [&](index_t* rows, size_t count) {
-    routeFlatRowsBelow(tree, x, {}, rows, count,
+  forEachRowBlock(0, numRows, [&](index_t* rows, size_t count,
+                                  index_t* spare) {
+    routeFlatRowsBelow(tree, x, {}, rows, count, spare,
                        [&](FlatPlace place, const index_t*, size_t numAtNode) {
       counts[place.node] += static_cast<std::uint32_t>(numAtNode);
     });

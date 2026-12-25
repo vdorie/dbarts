@@ -16,10 +16,7 @@ endif
 # Windows has no configure, so --enable-reference-build has no route here:
 # setting DBARTS_REFERENCE_BUILD to any non-empty value in the environment
 # before R CMD INSTALL defines the same macro the autoconf flag defines
-# elsewhere, for the bridge below and for the sub-make that builds the
-# kernels. The checked-in config *.win headers stay untouched, so the macro is
-# recorded on tools/check-win-drift.R's expected-absent table. The reference
-# build also fuses multiply-adds within one expression only, as configure.ac
+# elsewhere. The reference build also fuses multiply-adds within one expression only, as configure.ac
 # arranges elsewhere; the Rtools compilers all accept the flag.
 ifdef DBARTS_REFERENCE_BUILD
   REFERENCE_BUILD_FLAG=-DDBARTS_REFERENCE_BUILD
@@ -72,7 +69,7 @@ sublibs:
            NEON_FLAG="$(NEON_FLAG)" \
            CC="$(CC)" CFLAGS="$(CFLAGS) $(CPICFLAGS) $(FP_CONTRACT_FLAG)" R_CFLAGS="$(R_CFLAGS)" \
            CXX="$(CXX)" CXXFLAGS="$(CXXFLAGS) $(CXXPICFLAGS) $(FP_CONTRACT_FLAG)" \
-           CPPFLAGS="$(CPPFLAGS) $(REFERENCE_BUILD_FLAG)" AR="$(AR)" ARFLAGS="$(PKG_ARFLAGS)" RANLIB="$(RANLIB)") \
+           CPPFLAGS="$(CPPFLAGS)" AR="$(AR)" ARFLAGS="$(PKG_ARFLAGS)" RANLIB="$(RANLIB)") \
            || exit 1; \
 	done
 

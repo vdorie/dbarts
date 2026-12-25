@@ -565,7 +565,7 @@ draw from the same distribution and separated from its source by about
 function of its membership, a restored clone builds the same kernel, and
 it continues its source to rounding (about 1e-11 on train and test fits).
 
-[`GPGaussianLeaf::sortedMembers`](../../src/bartcore/model.hpp) returns
+[`Tree::rowsInOrder`](../../src/bartcore/tree.hpp) returns
 the span itself when it is already in order and otherwise sorts a copy into
 a scratch that keeps its capacity. The draw cache holds each node's sorted
 members beside its alpha weights (`memberBuffer_`), and the test fits and
@@ -585,22 +585,20 @@ pins the identity bitwise across shuffled spans and
 test-gp-leaves.R checks copy, `setState` and reload against an
 uninterrupted twin.
 
-2026-10-11, the sort itself. An in-order span is still returned as it
+2026-10-11, the sort itself (since 2026-12 the tree's, which every leaf model's
+rows need: a split keeps rows ascending, and only a node whose children were
+merged or are being scored as one is out of order). An in-order span is still returned as it
 stands. One out of order is sorted by one of two methods, as
-[`GPGaussianLeaf::sortsByBitmap`](../../src/bartcore/model.hpp) rules:
-[`GPGaussianLeaf::sortMembersByBitmap`](../../src/bartcore/model.hpp)
-sets each member's bit in a bitmap over the observations (`memberBits_`,
-one bit a row) and reads the set bits back word by word, clearing each
+[`RowScratch::sortsByMarks`](../../src/bartcore/rowtest.hpp) rules:
+[`RowScratch::sortByMarks`](../../src/bartcore/rowtest.hpp)
+sets each member's bit in a bitmap over the observations (one bit a row) and
+reads the set bits back word by word, clearing each
 word as it goes, where the span has at least 16 members and the bitmap at
-most 6 words a member;
-[`GPGaussianLeaf::sortMembersByComparison`](../../src/bartcore/model.hpp)
-copies the span and calls `std::sort` otherwise. A span holds distinct
+most 6 words a member; [`RowScratch::sort`](../../src/bartcore/rowtest.hpp)
+calls `std::sort` otherwise. A span holds distinct
 observation indices, which have one ascending arrangement, so the two
 return the same array and the rule chooses a cost, never a value: no draw
-moves, for any sampler. `reinitialize` leaves the bitmap unallocated
-where the rule refuses the largest gp leaf the data can hold (cap 64:
-above 24576 rows; cap 256: above 98304), since the rule grows with the
-member count and no span under the cap can then pass.
+moves, for any sampler.
 
 The rule is read off a microbenchmark of the two methods on spans in
 random order (x86-64 Linux, g++ 13.3; ns a span, `std::sort` then the
@@ -620,7 +618,7 @@ place, a prototype under an earlier rule (8 members, 4 words a member)
 ran a warm sweep at cap 64, 500 rows and 50 trees in 0.941 of its base's
 time on identical chains, and a cold one in 0.934: there 80 of a sweep's
 301 leaf evaluations are gp computations, 96 percent of them on a span
-out of order. `testGPLeafSortedMembers` calls each method at every span
+out of order. `testRowScratch` calls each method at every span
 size against `std::sort`, reads which method the dispatch ran from a
 member's bit left set beforehand (only the walk clears it), and pins the
 rule's two boundaries and the bitmap's allocation; a repeated member or

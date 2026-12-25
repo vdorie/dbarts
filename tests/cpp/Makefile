@@ -507,8 +507,7 @@ signgam-free:
 # for value. In a tree configure has run in, a misc or external source reads
 # configure's config.h, not the checked-in one, so no build here would notice
 # one drifting; this compares what each pair defines, with this compiler and
-# architecture, and names every macro that differs. DBARTS_REFERENCE_BUILD
-# is configure's alone (--enable-reference-build) and is left out.
+# architecture, and names every macro that differs.
 SA_CONFIG_PAIRS := misc/config.h:../../src/misc/config.h \
                    external/config.h:../../src/external/config.h \
                    misc/types.h:../../src/include/misc/types.h
@@ -519,8 +518,8 @@ standalone-config:
 	  if [ ! -f $$generated ]; then \
 	    echo "error: $$generated not found; run 'R CMD INSTALL .' first" >&2; exit 1; \
 	  fi; \
-	  a=$$($(RCC) $(RCFLAGS) -dM -E -x c $$ours | awk '$$2 != "DBARTS_REFERENCE_BUILD"'); \
-	  b=$$($(RCC) $(RCFLAGS) -dM -E -x c $$generated | awk '$$2 != "DBARTS_REFERENCE_BUILD"'); \
+	  a=$$($(RCC) $(RCFLAGS) -dM -E -x c $$ours); \
+	  b=$$($(RCC) $(RCFLAGS) -dM -E -x c $$generated); \
 	  if [ -z "$$a" ] || [ -z "$$b" ]; then \
 	    echo "error: the preprocessor gave no macros for $$ours or $$generated" >&2; exit 1; \
 	  fi; \

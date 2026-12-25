@@ -261,12 +261,10 @@ static void testGatherTailShapes(ext_rng* rng) {
 // rollTreeResidual stores and gives every bottom the sums the gather over its
 // rows gives. The two run the same row pass, so this pins what the chain hands
 // it - the map, the weights, the nodes the sums go to - and test_rowpass.cpp
-// the pass itself. The sums legitimately differ in the last ulps, since the
-// fused banks and the gather's fives associate differently, so they are
-// compared to a mixed absolute/relative bound.
+// the pass itself.
 //
-// n sweeps all four residues of the n % 4 prologue, plus the short shapes where
-// the prologue is the whole vector.
+// n sweeps the rows a pass has left after its whole batches, plus the shapes
+// too short to have one.
 template <typename ResidT>
 static void checkFusedSuffstatShape(size_t n, size_t numBurnIn, ext_rng* rng,
                                     bool weighted) {
@@ -296,43 +294,29 @@ static void checkFusedSuffstatShape(size_t n, size_t numBurnIn, ext_rng* rng,
                 std::is_same_v<ResidT, float> ? "fp32" : "fp64",
                 weighted ? "weighted" : "unweighted");
   std::snprintf(label, sizeof(label),
-                "%s n %% 4 == %lu: fused roll matches the stock roll bitwise",
-                kind, static_cast<unsigned long>(n % 4));
+                "%s n = %lu: fused roll matches the stock roll bitwise", kind,
+                static_cast<unsigned long>(n));
   check(fused.residualsAgreeBitwise, label);
   std::snprintf(label, sizeof(label),
-                "%s n %% 4 == %lu: fused sumWeights matches the stock kernel",
-                kind, static_cast<unsigned long>(n % 4));
-  // unweighted sumWeights is the member count on both sides, so it is pinned
-  // bitwise; weighted, it is a second banked sum and carries the same
-  // association gap as the response sum
-  check(weighted ? fused.worstWeightRelativeError < 1e-12
-                 : fused.countsAgreeBitwise, label);
-  std::snprintf(label, sizeof(label),
-                "%s n %% 4 == %lu: fused suffstat matches the stock gather",
-                kind, static_cast<unsigned long>(n % 4));
-  // 1e-12 sits between what a correct pass produces and what a broken one
-  // does: the worst gap observed here is 2e-15, a float row summed before
-  // its rounding is off by about 1e-8, and dropping the weight from a bank
-  // reports 0.53.
-  check(fused.worstRelativeError < 1e-12, label);
+                "%s n = %lu: fused sums match the stock gather bitwise", kind,
+                static_cast<unsigned long>(n));
+  check(fused.sumsAgreeBitwise, label);
   std::snprintf(label, sizeof(label),
                 "%s n = %lu: every tree took the fused pass",
                 kind, static_cast<unsigned long>(n));
   check(fused.numTreesFused == sampler.chain(0).numTrees(), label);
-  printf("ok: %s fused suffstat at n = %lu (worst statistic gap %.3g, worst "
-         "weight gap %.3g)\n",
-         kind, static_cast<unsigned long>(n), fused.worstRelativeError,
-         fused.worstWeightRelativeError);
+  printf("ok: %s fused suffstat at n = %lu\n", kind,
+         static_cast<unsigned long>(n));
 }
 
 static void testFusedSuffstatMatchesStock(ext_rng* rng) {
   for (bool weighted : {false, true}) {
-    for (size_t n = 1000; n <= 1003; ++n) {
+    for (size_t n : {1000, 1003, 1005, 1007}) {
       checkFusedSuffstatShape<double>(n, 20, rng, weighted);
       checkFusedSuffstatShape<float>(n, 20, rng, weighted);
     }
-    // n < 4: the prologue is the whole vector
-    for (size_t n = 1; n <= 3; ++n) {
+    // too few rows for a whole batch
+    for (size_t n : {1, 3, 7}) {
       checkFusedSuffstatShape<double>(n, 2, rng, weighted);
       checkFusedSuffstatShape<float>(n, 2, rng, weighted);
     }
@@ -3171,7 +3155,7 @@ static void testWideCategorical(ext_rng* rng) {
   // partition and reachability with direction bits past 31
   std::vector<index_t> indices(n);
   Tree tree;
-  tree.initialize(indices.data(), n);
+  tree.initialize(indices.data(), n, rowScratch(n));
   Rule rule;
   rule.variableIndex = 0;
   rule.setCategoryDirections((1ull << 1) | (1ull << 40) | (1ull << 52));
@@ -3210,7 +3194,7 @@ static void testWideCategorical(ext_rng* rng) {
   // nonempty assignments; guards against draw schemes that pin low bits
   // for wide masks
   Tree drawTree;
-  drawTree.initialize(indices.data(), n);
+  drawTree.initialize(indices.data(), n, rowScratch(n));
   CGMTreePrior prior;
   const int numDraws = 20000;
   std::vector<int> bitCounts(K, 0);
@@ -3245,7 +3229,7 @@ static void testWideCategorical(ext_rng* rng) {
         "all-but-one mask is well formed");
   Tree rebuilt;
   std::vector<index_t> rebuiltIndices(n);
-  rebuilt.initialize(rebuiltIndices.data(), n);
+  rebuilt.initialize(rebuiltIndices.data(), n, rowScratch(n));
   std::vector<double> rebuiltParams;
   check(rebuilt.buildFromFlat(store, flat.data(), flat.size(), rebuiltParams),
         "wide mask rebuilds from flat");
@@ -7532,8 +7516,8 @@ static void testForestWeights() {
 
     std::vector<index_t> indicesA(m), indicesB(m);
     Tree treeA, treeB;
-    treeA.initialize(indicesA.data(), m);
-    treeB.initialize(indicesB.data(), m);
+    treeA.initialize(indicesA.data(), m, rowScratch(m));
+    treeB.initialize(indicesB.data(), m, rowScratch(m));
     Rule rule;
     rule.variableIndex = 0;
     rule.setSplitIndex(static_cast<int32_t>(store.numCuts[0] / 2));
@@ -8186,7 +8170,8 @@ static void testMultinomial(ext_rng* rng) {
       forests[k].totalFits = f[k];
       forests[k].indexBuffer.assign(n, 0);
       forests[k].trees.resize(1);
-      forests[k].trees[0].initialize(forests[k].indexBuffer.data(), n);
+      forests[k].trees[0].initialize(forests[k].indexBuffer.data(), n,
+                                     rowScratch(n));
       forests[k].muByTree.assign(1, std::vector<double>(1, leafValue[k]));
     }
 
@@ -8599,7 +8584,8 @@ static void buildSeamForests(std::vector<Forest<ConstantGaussianLeaf>>& forests,
     forests[k].trees.resize(numTrees);
     forests[k].muByTree.assign(numTrees, std::vector<double>(1, 0.0));
     for (size_t t = 0; t < numTrees; ++t) {
-      forests[k].trees[t].initialize(forests[k].indexBuffer.data() + t * n, n);
+      forests[k].trees[t].initialize(forests[k].indexBuffer.data() + t * n, n,
+                                     rowScratch(n));
       forests[k].muByTree[t][0] = leaves[k][t];
     }
   }

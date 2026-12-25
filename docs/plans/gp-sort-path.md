@@ -8,7 +8,7 @@ agent: opus implementer, one; one opus reviewer who runs the mutants below. Tier
 ([Process by risk](README.md#process-by-risk)): the class is neutral, but the sorted list feeds every gp
 draw, so a wrong sort moves them all.
 rng: NEUTRAL, bit for bit, for every sampler. Only how
-[`GPGaussianLeaf::sortedMembers`](../../src/bartcore/model.hpp) produces its array changes, never the array.
+retired: [`GPGaussianLeaf::sortedMembers`](../../src/bartcore/model.hpp) produces its array changes, never the array.
 window: before the merge; base d5b637ee or later. Engine slices stay serial; queued beside this one are the
 variance-forest fix in [`Chain::setModel`](../../src/bartcore/chain.hpp), the forest slices and the
 collapsed scale move. This slice touches `GPGaussianLeaf`, test_peer.hpp and test_model.cpp only; against
@@ -89,7 +89,7 @@ the box timed; it carries an earlier rule (8 members, 4 words a member) and one 
      would otherwise leave a stale tail (tests/cpp keeps asserts; the shipped build defines NDEBUG).
    - `sortMembersByComparison`: today's copy and `std::sort`.
 2. A private static predicate `sortsByBitmap(numObs, numWords)`: at least 16 members and at most 6 words a
-   member. [`GPGaussianLeaf::sortedMembers`](../../src/bartcore/model.hpp) keeps its in-order return of the
+   member. retired: [`GPGaussianLeaf::sortedMembers`](../../src/bartcore/model.hpp) keeps its in-order return of the
    span itself, then calls the helper the predicate names, with `numWords` the bitmap's own
    word count; an empty bitmap sorts by comparison.
 3. [`GPGaussianLeaf::reinitialize`](../../src/bartcore/model.hpp) sizes `memberBits_` to that many zero

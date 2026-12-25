@@ -1,7 +1,7 @@
-// The row tests of rowtest.hpp and the loop that moves rows by them. Each test
-// is held to a rule written out here, partitionRows() to the plain two-pointer
-// loop, row for row, and Tree::withRowTest() and withFlatRowTest() to the test
-// a rule needs.
+// The row tests of rowtest.hpp and the loops that move rows. Each test is held
+// to a rule written out here, partitionRows() to std::stable_partition, row for
+// row, RowScratch::sort() to std::sort, and Tree::withRowTest() and
+// withFlatRowTest() to the test a rule needs.
 
 #include "common.hpp"
 
@@ -15,18 +15,13 @@ namespace {
 
 constexpr std::size_t numRows = 1000;
 
-/// The loop whose order partitionRows() keeps, over a side worked out by the
-/// caller.
+/// The order partitionRows() leaves, over a side worked out by the caller.
 template <typename GoesRight>
 std::size_t partitionPlainly(std::vector<index_t>& rows,
                              const GoesRight& goesRight) {
-  std::size_t lo = 0, hi = rows.size();
-  while (true) {
-    while (lo < hi && !goesRight(rows[lo])) ++lo;
-    while (lo < hi && goesRight(rows[hi - 1])) --hi;
-    if (hi - lo < 2) return lo;
-    std::swap(rows[lo++], rows[--hi]);
-  }
+  const auto middle = std::stable_partition(
+    rows.begin(), rows.end(), [&](index_t row) { return !goesRight(row); });
+  return static_cast<std::size_t>(middle - rows.begin());
 }
 
 /// One column's codes, held both ways, the first of them being the sparse
@@ -234,12 +229,12 @@ void eachShare(std::type_identity<FlatInPooledCategories<Cells>>,
   }
 }
 
-/// A row test against its rule at every row, and partitionRows() by it against
-/// the plain loop: every length to 400, every share, at the engine's block and
-/// at one of 8, which meets the ends of a block fifty times as often.
+/// A row test against its rule at every row, and partitionRows() and
+/// partitionAllRows() by it against the plain one: every length to 400 and
+/// every share.
 template <typename Test>
 void testRowTest() {
-  bool sides = true, order = true;
+  bool sides = true, order = true, all = true;
   eachShare(std::type_identity<Test>{}, [&](const Column& column,
                                             const Test& test,
                                             const auto& sideOf) {
@@ -260,21 +255,28 @@ void testRowTest() {
                                     static_cast<double>(numRows - n));
       const std::vector<index_t> rows(first,
                                       first + static_cast<std::ptrdiff_t>(n));
-      std::vector<index_t> expected(rows), moved(rows), movedBy8(rows);
+      std::vector<index_t> expected(rows), moved(rows), spare(n);
       const std::size_t numLeft = partitionPlainly(expected, goesRight);
-      order &= partitionRows(moved.data(), n, test) == numLeft &&
+      order &= partitionRows(moved.data(), n, test, spare.data()) == numLeft &&
                moved == expected;
-      order &= partitionRows<8>(movedBy8.data(), n, test) == numLeft &&
-               movedBy8 == expected;
+
+      std::iota(expected.begin(), expected.end(), index_t{0});
+      const std::size_t numFirst = partitionPlainly(expected, goesRight);
+      all &= partitionAllRows(moved.data(), n, test, spare.data()) ==
+               numFirst &&
+             moved == expected;
     }
   });
   char what[200];
   std::snprintf(what, sizeof what, "%s sends each row where its rule does",
                 __PRETTY_FUNCTION__);
   check(sides, what);
-  std::snprintf(what, sizeof what, "%s leaves rows in the plain loop's order",
+  std::snprintf(what, sizeof what, "%s leaves each side in the order it had",
                 __PRETTY_FUNCTION__);
   check(order, what);
+  std::snprintf(what, sizeof what, "%s splits the first rows from no list",
+                __PRETTY_FUNCTION__);
+  check(all, what);
 }
 
 template <typename... Test>
@@ -357,8 +359,8 @@ constexpr bool looksForMissing<AboveCutMissingLeft<Codes>> = true;
 /// own descent, live over a store's codes and flattened over the raw cells
 /// however those are held; the rules here reach every row test; the training
 /// rows of a column that has never held a missing value are not asked for one;
-/// and a split starts from the rows in order at the root, for a dense numeric
-/// column of that kind, and nowhere else.
+/// and a split leaves each child's rows ascending, however a re-route finds
+/// them.
 void testRulesInATree() {
   std::array<bool, std::tuple_size_v<RowTests>> reached{};
   bool sides = true, flatSides = true, order = true;
@@ -373,7 +375,7 @@ void testRulesInATree() {
       for (const bool missingGoesRight : {false, true}) {
         std::vector<index_t> rows(numRows);
         Tree tree;
-        tree.initialize(rows.data(), numRows);
+        tree.initialize(rows.data(), numRows, rowScratch(numRows));
         Rule rule;
         rule.variableIndex = static_cast<int32_t>(j);
         if (data.columnIsPooled(j)) {
@@ -412,14 +414,9 @@ void testRulesInATree() {
                 "the test rows alone are missing in the first column");
         }
 
-        // the first split takes the rows as they lie; the second meets them
-        // as the first left them
         const std::vector<double> y(numRows);
         std::vector<index_t> inOrder(rows);
         const std::size_t numLeft = partitionPlainly(inOrder, goesRight);
-        std::reverse(rows.begin(), rows.end());
-        std::vector<index_t> reversed(rows), asHeld(rows);
-        partitionPlainly(asHeld, goesRight);
         tree.birth(data, 0, rule, y.data(), nullptr);
         std::vector<FlatNode> nodes;
         std::vector<std::uint64_t> masks;
@@ -446,24 +443,13 @@ void testRulesInATree() {
           checkFlat(CodedColumn{levelCodes.data()});
         }
 
-        const bool startsInOrder = !sparse && j == 0;
-        order &= rows == (startsInOrder ? inOrder : asHeld) &&
+        order &= rows == inOrder &&
                  tree.at(tree.at(0).leftChild).end == numLeft;
-        rows = reversed;
+        std::reverse(rows.begin(), rows.end());
         tree.repartitionSubtree(data, 0);
-        order &= rows == asHeld && inOrder != asHeld;
-
-        // below the root the rows are taken as held, a plain numeric column's
-        // too
-        Rule below;
-        below.variableIndex = 0;
-        below.setSplitIndex(static_cast<int32_t>(data.numCuts[0] / 4));
-        std::vector<index_t> held(rows.begin(), rows.begin() + numLeft);
-        partitionPlainly(held, [&](std::size_t i) {
-          return tree.ruleSendsRight(data, below, data.codeAt(0, i));
-        });
-        tree.birth(data, tree.at(0).leftChild, below, y.data(), nullptr);
-        order &= std::equal(held.begin(), held.end(), rows.begin());
+        order &= rows == inOrder &&
+                 std::is_sorted(rows.begin(), rows.begin() + numLeft) &&
+                 std::is_sorted(rows.begin() + numLeft, rows.end());
       }
     }
   }
@@ -471,8 +457,7 @@ void testRulesInATree() {
   check(flatSides, "a flattened rule's row test agrees with the live one's");
   check(std::find(reached.begin(), reached.end(), false) == reached.end(),
         "the rules of a tree reach every row test");
-  check(order, "a split starts in row order only at the root, for a plain numeric "
-        "column");
+  check(order, "a split leaves the rows of each child ascending");
 }
 
 /// Every range of rows comes over whole, in order and a block at a time,
@@ -483,17 +468,114 @@ void testRowBlocks() {
     for (const std::size_t n : {std::size_t{0}, std::size_t{1}, routeBlock - 1,
                                 routeBlock, routeBlock + 1, 2 * routeBlock + 9}) {
       std::size_t next = begin, numBlocks = 0;
-      forEachRowBlock(begin, begin + n, [&](index_t* rows, std::size_t count) {
+      forEachRowBlock(begin, begin + n, [&](index_t* rows, std::size_t count,
+                                            index_t* spare) {
         ++numBlocks;
         for (std::size_t k = 0; k < count; ++k) {
           covered &= rows[k] == next++;
-          rows[k] = 0;
+          rows[k] = spare[k] = 0;
         }
       });
       covered &= next == begin + n &&
                  numBlocks == (n + routeBlock - 1) / routeBlock;
     }
   check(covered, "a range of rows is routed whole, a block at a time");
+}
+
+/// A RowScratch sorts a list by marking its rows or by comparison, as
+/// sortsByMarks() rules. Rows are distinct, so both give the one ascending
+/// order: each is called directly at every size against std::sort, then
+/// through sort(), in place and to another list, and through
+/// Tree::rowsInOrder(). A row's mark left set beforehand says which way ran:
+/// only the walk over the marks clears it. A list holds rows 0 and n - 1 and,
+/// from three rows and n = 64, one in the upper half of a word.
+void testRowScratch() {
+  const auto below = [](std::size_t bound) {
+    return std::min(bound - 1, static_cast<std::size_t>(
+                                 runif01() * static_cast<double>(bound)));
+  };
+  const auto drawRows = [&](std::size_t n, std::size_t count) {
+    std::vector<index_t> rows(n);
+    std::iota(rows.begin(), rows.end(), index_t{0});
+    std::swap(rows[1], rows[n - 1]);
+    std::size_t numFixed = 2;
+    if (count > 2 && n >= 64)
+      std::swap(rows[numFixed++], rows[32 + count % 31]);
+    for (std::size_t i = numFixed; i < count; ++i)
+      std::swap(rows[i], rows[i + below(n - i)]);
+    for (std::size_t i = count - 1; i > 0; --i)
+      std::swap(rows[i], rows[below(i + 1)]);
+    rows.resize(count);
+    return rows;
+  };
+
+  // rows and the words that mark them; at 6145 rows the 97 words are one past
+  // 6 a row at 16 rows, where 6145 / 64 is not
+  struct Case { std::size_t n, numWords; };
+  bool sized = true, sorts = true, followsRule = true, dispatches = true,
+       leftZero = true;
+  RowScratch scratch(1);
+  for (const Case& c : {Case{12, 1}, Case{64, 1}, Case{110, 2}, Case{500, 8},
+                        Case{4097, 65}, Case{6145, 97}, Case{30000, 469},
+                        Case{100, 2}}) {
+    const std::size_t n = c.n;
+    scratch.resize(n);
+    std::vector<std::uint64_t>& marks = TestPeer::marks(scratch);
+    sized &= scratch.numRows() == n && marks.size() == c.numWords;
+    std::vector<index_t> indices(n);
+    Tree tree;
+    tree.initialize(indices.data(), n, scratch);
+    std::vector<std::size_t> counts;
+    for (std::size_t m = 2; m <= std::min(n, std::size_t{64}); ++m)
+      counts.push_back(m);
+    if (n >= 500) counts.insert(counts.end(), {65, 128, 200});
+    for (const std::size_t m : counts) {
+      const std::vector<index_t> rows = drawRows(n, m);
+      std::vector<index_t> sorted(rows), out(m), inPlace(rows);
+      std::sort(sorted.begin(), sorted.end());
+      TestPeer::sortByMarks(scratch, rows.data(), m, out.data());
+      sorts &= out == sorted;
+
+      std::uint64_t& word = marks[rows[0] / 64];
+      const std::uint64_t mark = std::uint64_t{1} << (rows[0] % 64);
+      const auto walks = [&](const auto& sort) {
+        word |= mark;
+        sort();
+        const bool walked = (word & mark) == 0;
+        word &= ~mark;
+        return walked;
+      };
+      const bool byMarks = TestPeer::sortsByMarks(m, c.numWords);
+      followsRule &= walks([&] {
+        scratch.sort(rows.data(), m, out.data());
+      }) == byMarks && out == sorted;
+      followsRule &= walks([&] {
+        scratch.sort(inPlace.data(), m, inPlace.data());
+      }) == byMarks && inPlace == sorted;
+
+      std::copy(rows.begin(), rows.end(), indices.begin());
+      tree.at(0).end = m;
+      const index_t* ordered = tree.rowsInOrder(0);
+      dispatches &= std::equal(sorted.begin(), sorted.end(), ordered) &&
+                    (ordered == indices.data()) == (rows == sorted) &&
+                    std::equal(rows.begin(), rows.end(), indices.begin());
+      std::copy(sorted.begin(), sorted.end(), indices.begin());
+      dispatches &= tree.rowsInOrder(0) == indices.data();
+    }
+    for (const std::uint64_t word : marks) leftZero &= word == 0;
+  }
+  check(sized, "a row scratch has a mark for each row it is sized to");
+  check(sorts, "the walk over the marks orders a list of rows");
+  check(followsRule, "a list sorts by the way its rule names");
+  check(dispatches, "a node's rows in order are its list, or a sorted copy");
+  check(leftZero, "a sort leaves every mark clear");
+  // the rule: from 16 rows, at most 6 words a row
+  check(!TestPeer::sortsByMarks(15, 1) && TestPeer::sortsByMarks(16, 1) &&
+          !TestPeer::sortsByMarks(15, 90) && TestPeer::sortsByMarks(16, 96) &&
+          !TestPeer::sortsByMarks(16, 97) && TestPeer::sortsByMarks(17, 102) &&
+          !TestPeer::sortsByMarks(17, 103) &&
+          TestPeer::sortsByMarks(64, 384) && !TestPeer::sortsByMarks(64, 385),
+        "marks serve lists of 16 rows up to 6 words a row");
 }
 
 }  // namespace
@@ -504,6 +586,7 @@ void runRowTestTests() {
   testEachRowTest(std::type_identity<RowTests>{});
   testRulesInATree();
   testRowBlocks();
+  testRowScratch();
   rngState = savedRngState;
   printf("ok: row tests and the loop that moves rows\n");
 }

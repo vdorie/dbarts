@@ -1120,9 +1120,8 @@ double birthOrDeathMove(const MoveContext& ctx, const L& leaf, ext_rng* rng,
     Rule newRule = ctx.treePrior.drawRuleAndVariable(tree, ctx.data, rng, nodeToChange);
     tree.birth(ctx.data, nodeToChange, newRule, y, ctx.weights);
 
-    // Reference behavior: the index segment stays permuted; only structure
-    // and cached leaf stats are restored. A rejected pooled draw is the
-    // last pool allocation, so the mark reclaims it.
+    // A rejected pooled draw is the last pool allocation, so the mark reclaims
+    // it. The leaf's sums go back as they were, no row of it having changed.
     auto undoBirth = [&]() {
       tree.undoBirth(nodeToChange);
       tree.truncateMaskPool(maskPoolMark);
@@ -1301,6 +1300,7 @@ double birthOrDeathMove(const MoveContext& ctx, const L& leaf, ext_rng* rng,
     }
 
     if (accept) {
+      tree.sortRows(nodeToChange);
       tree.releasePair(oldNode.leftChild);
       *stepTaken = true;
       if (changedNode != nullptr) *changedNode = nodeToChange;

@@ -164,15 +164,31 @@ predictStep <- function(sampler, data) {
   }
 }
 
-# the same values again: always accepted, and every tree's fits are rebuilt
-setPredictorStep <- function(sampler, data) {
-  column <- data$formula[, 1L]
-  function(count) {
-    for (i in seq_len(count)) {
-      sampler$setPredictor(column, column = 1L, forceUpdate = FALSE)
+# 'change' makes the new values of the first predictor, and 'accepted' says
+# what becomes of them: a call that answered otherwise would time other work.
+# The trees have grown first, since a tree of one leaf has no row to send
+setPredictorStep <- function(change, accepted) {
+  function(sampler, data) {
+    sampler$run(100L, 0L)
+    column <- change(data$formula[, 1L])
+    function(count) {
+      for (i in seq_len(count)) {
+        taken <- sampler$setPredictor(column, column = 1L, forceUpdate = FALSE)
+        stopifnot(taken == accepted)
+      }
     }
   }
 }
+
+# the same values again: every tree's fits are rebuilt
+sameValuesStep <- setPredictorStep(identity, accepted = TRUE)
+
+# one value in every row, which leaves a leaf without rows: what was rebuilt is
+# put back
+oneValueStep <- setPredictorStep(
+  function(column) rep(column[1L], length(column)),
+  accepted = FALSE
+)
 
 ## The cells. data builds the data; args and control join the calls to
 ## dbarts() and dbartsControl(); trees replaces trees=; step is the timed
@@ -270,11 +286,23 @@ cells <- list(
     list(family = "multinomial"),
     default = FALSE
   ),
+  deep = cell(
+    gaussianData,
+    list(power = 0.5, base = 0.99),
+    trees = 5L,
+    default = FALSE
+  ),
   numeric100 = cell(function(n) gaussianData(n, 100L), default = FALSE),
+  setPredictor = cell(gaussianData, step = sameValuesStep, default = FALSE),
+  setPredictorRefused = cell(
+    gaussianData,
+    step = oneValueStep,
+    default = FALSE
+  ),
   setPredictorLinear1 = cell(
     gaussianData,
     list(leaf.prior = quote(linear(1L))),
-    step = setPredictorStep,
+    step = sameValuesStep,
     default = FALSE
   ),
   forests = cell(

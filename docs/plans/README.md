@@ -576,7 +576,7 @@ Notes on single workflows:
   run there in one process and the others in one each, so every test draws what
   it draws in one run of them all; a suite in neither list fails the job.
 - equivalence: its draws job installs the reference
-  build (`--enable-reference-build`, the scalar fixed-order draw path) of the
+  build (`--enable-reference-build`, which sums in one order everywhere) of the
   base commit and of the change, runs each commit's three equivalence harnesses
   on its own build (the first 2 of the 20 seeds, at full length) and compares
   the two bit for bit, on one machine (`.github/compare-draws.sh`). Two seeds,

@@ -126,8 +126,8 @@ Candidates and their character:
 ### 2.2 Two maintenance strategies
 
 (1a) Physically permute alongside the partition. Keep leaf-order COPIES
-of the arrays and, whenever partitionChildren swaps two index-buffer
-slots, swap the corresponding double(s) too. y/weights (static) then live
+of the arrays and, whenever partitionChildren moves an index-buffer
+slot, move the corresponding double(s) too. y/weights (static) then live
 permanently in leaf order at O(changed)-per-move maintenance. Costs:
 +O(n*m) memory per array held this way (a leaf-order residual copy is
 another n*m doubles == as large as treeFits itself: 160 MB at n=1e5,
@@ -238,7 +238,7 @@ index-buffer order. Therefore:
   reorder + misc_computeSufficientStatisticsFast (scalar) is BITWISE
   IDENTICAL to the current gather kernel. Zero re-record.
 
-The two-pointer partition is unstable, but that only sets what P_t IS;
+The partition only sets what P_t IS;
 whether we read via a gather or via a pre-gathered contiguous copy, the
 summation visits the same elements in the same P_t order. Order is
 preserved by construction.

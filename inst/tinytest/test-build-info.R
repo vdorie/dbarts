@@ -1,6 +1,6 @@
 # The build report and the gate split it drives. dbarts:::buildInfo()$mode is
-# the only thing that tells R whether the loaded shared object has the scalar,
-# fixed-order draw path the recorded bitwise values are pinned to, so this
+# the only thing that tells R whether the loaded shared object sums in the
+# order the recorded bitwise values are pinned to, so this
 # file checks both halves of that contract: the report's own shape, and that
 # the seeded-drift snapshot files actually key off it.
 

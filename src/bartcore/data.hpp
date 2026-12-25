@@ -914,8 +914,6 @@ struct SparseRawColumn {
 /// The reader a dense column-major block hands the flat replay: a bare
 /// pointer at a column's first row, so at(row) is one indexed load.
 struct DenseColumnReader {
-  static constexpr bool readInBlocks = true;
-
   const double* values;
 
   double at(size_t row) const { return values[row]; }
@@ -923,8 +921,6 @@ struct DenseColumnReader {
 
 /// The same for a column of a CSC-backed source: the rank lookup.
 struct SparseColumnReader {
-  static constexpr bool readInBlocks = false;
-
   const SparseRawColumn* column;
 
   double at(size_t row) const { return column->at(row); }
