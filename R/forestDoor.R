@@ -667,8 +667,9 @@ writeForestDoor <- function(sampler, forest, given, supplied, updateState) {
     refuseCoefficientPriorWithNoForest(
       validateForestAmplitude(given$amplitude, label),
       label,
-      lone = TRUE,
-      sharing = FALSE
+      lone = FALSE,
+      sharing = FALSE,
+      multinomial = TRUE
     )
     given$amplitude <- NULL
   }

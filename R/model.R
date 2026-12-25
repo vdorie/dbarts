@@ -2398,12 +2398,14 @@ refuseGivenTwice <- function(name, where, numPlain = 1L, onControl = FALSE) {
 ## `hasBasis` is a per-forest logical recording whether a basis reached that
 ## forest some other way, the data object's held bases; `basisTexts` the text of
 ## each forest's basis, which a refusal names a forest by where it has no name.
+## `multinomial` marks a model whose forests are its categories.
 resolveForests <- function(
   forests,
   interactions,
   blocks,
   hasBasis,
-  basisTexts = list()
+  basisTexts = list(),
+  multinomial = FALSE
 ) {
   if (is.null(forests)) {
     return(NULL)
@@ -2448,7 +2450,8 @@ resolveForests <- function(
       resolved[[index]]$amplitude,
       forestKnobLabel(labels, index),
       lone = numForests == 1L && !any(hasBasis),
-      sharing = length(unsized) > 1L && index %in% unsized
+      sharing = length(unsized) > 1L && index %in% unsized,
+      multinomial = multinomial
     )
   }
   for (name in c("interactions", "blocks")) {
@@ -2504,17 +2507,27 @@ refuseSizelessCoefficient <- function(label, amplitude, hyperprior) {
 }
 
 ## An 'amplitude' that states a prior where a forest has no coefficient of its own
-## to give one: a model of one forest, and where two or more forests with no
-## basis share one total; one stating its 'sd' leaves the share and has its own.
+## to give one: a multinomial model, a model of one forest, and where two or more
+## forests with no basis share one total; one stating its 'sd' leaves the share
+## and has its own.
 ## Creation and $setForest refuse it alike.
 refuseCoefficientPriorWithNoForest <- function(
   amplitude,
   label,
   lone,
-  sharing
+  sharing,
+  multinomial = FALSE
 ) {
   if (!statesCoefficientPrior(amplitude)) {
     return(invisible(NULL))
+  }
+  if (multinomial) {
+    stop(
+      "a multinomial model has one forest for each category, and none has a ",
+      "coefficient to give a prior; leave out 'amplitude' and state the size ",
+      "of every category's forest with leaf.prior = normal(k = )",
+      call. = FALSE
+    )
   }
   if (lone) {
     stop(

@@ -858,9 +858,10 @@ case("refused, a model of one forest and a multinomial model", {
     n.trees = 8L,
     control = ctl()
   )
-  expect_false(identical(
+  expect_true(grepl(
+    "a multinomial model has one forest for each category",
     refusal(softmax$setForest(amplitude = student(3))),
-    "taken"
+    fixed = TRUE
   ))
   same(
     refusal(softmax$setForest(amplitude = fixed())),
