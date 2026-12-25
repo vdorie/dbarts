@@ -153,6 +153,8 @@ wideSampler <- function(keepTrees) {
       n.chains = 1L,
       n.threads = 1L,
       n.samples = nWideSamples,
+      # draws far enough apart that the first's rules are not the last's
+      n.thin = 20L,
       keepTrees = keepTrees,
       updateState = FALSE
     ),

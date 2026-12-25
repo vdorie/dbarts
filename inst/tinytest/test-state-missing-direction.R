@@ -49,9 +49,10 @@ make <- function(data, seed = control@seed) {
   control@seed <- seed
   dbarts(y ~ x1 + f + x2, data, control = control, n.trees = 20L)
 }
+# both at once: a leaf one column's fill empties the other's can fill again,
+# and a stored tree would then fit rows that an update in two steps merged for
 fill <- function(sampler) {
-  sampler$setPredictor(filled$x1, column = 1L, forceUpdate = TRUE)
-  sampler$setPredictor(filled$f, column = 2L, forceUpdate = TRUE)
+  sampler$setPredictor(filled, forceUpdate = TRUE)
 }
 # per live tree of the one forest: its split variables, its split and leaf
 # values, and whether each rule sends a missing value right
@@ -75,10 +76,10 @@ savedFields <- c("saved.vars", "saved.values", "saved.sizes", "saved.flags")
 
 sampler <- make(holed)
 invisible(sampler$run(50L, 3L))
-# on until the trees cannot take the filled column unforced: some leaf holds
-# rows the fill sends elsewhere, and no other
+# on until the trees do not take the filled columns unforced: the fill empties a
+# leaf
 expect_true(runUntil(sampler, function() {
-  !sampler$copy()$setPredictor(filled$x1, column = 1L)
+  !sampler$copy()$setPredictor(filled, forceUpdate = FALSE)
 }))
 sampler$storeState()
 stale <- sampler$state

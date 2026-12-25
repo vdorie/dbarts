@@ -115,7 +115,7 @@ studentDf <- function(data, weights.type) {
     control = dbarts::dbartsControl(
       n.chains = 2L,
       n.threads = 1L,
-      n.samples = 300L,
+      n.samples = 4000L,
       n.burn = 100L,
       updateState = FALSE,
       seed = 3L
