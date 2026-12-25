@@ -5180,7 +5180,8 @@ dbartsData <- function(
       attr(x, "terms") <- attr(formula, "dbartsTerms")
     } else if (!isS4(x) && !inherits(x, "dbartsMixedMatrix")) {
       for (attributeName in names(attributes(formula))) {
-        if (attributeName == "dim") {
+        # the cut has already left a vector's names those of its rows
+        if (attributeName %in% c("dim", "names")) {
           next
         }
         if (attributeName == "dimnames" && !identical(dim(formula), dim(x))) {
