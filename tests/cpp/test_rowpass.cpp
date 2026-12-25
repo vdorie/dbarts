@@ -197,7 +197,8 @@ void testFolds(std::size_t n) {
 
 /// The sums by node of a pass over every row, beside the store and the warm-up
 /// as a sweep takes them, and the sums sumRows() takes of each node's rows:
-/// both by the rule over the values the pass stored, weighted and not.
+/// both by the rule over the values the pass stored, weighted and not, and
+/// weighted with the weights' own sum left out.
 template <typename Stored, std::size_t numSums>
 void testLeafSumsOnce(std::size_t n, const char* type) {
   Rows<Stored> rows(n);
@@ -242,6 +243,18 @@ void testLeafSumsOnce(std::size_t n, const char* type) {
     lists &= same(sumRows<numSums>(z.data(), held.data(), held.size(), weights),
                   byRule);
   }
+
+  NodeSums<LeafSum::weightedResponse, numSums> beside;
+  beside.reset(numNodes);
+  std::fill(z.begin(), z.end(), Stored(0));
+  forEachRow<Stored>(
+    n, value, WarmRows{order.data()}, StoreRow{z.data()},
+    AddToNode{leafOf,
+              RowWeights<LeafSum::weightedResponse>{rows.weights.data()},
+              beside});
+  stored &= z == expected;
+  for (std::size_t j = 0; j < numNodes; ++j)
+    passes &= beside.response(j) == weighted.response(j);
 
   char what[160];
   std::snprintf(what, sizeof what, "%s, n = %zu: a pass takes %zu sums a node "

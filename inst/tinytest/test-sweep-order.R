@@ -3,7 +3,10 @@
 # applied inside the hook and the same setter applied between run(0, 1) calls
 # give the same draws, bit for bit: the sweep draws its latents against the
 # change and reads the family's working response and weights after that draw
-# every sweep, which a mask installed in the hook moves. And the ordinal
+# every sweep, which a mask installed in the hook moves. The leaves' sums of the
+# weights are taken again in every sweep of a run that has a hook, and in the
+# first of one that has none, so new weights or predictors reach them either
+# way. And the ordinal
 # latents a run returns are drawn under the cutpoints that run records. The
 # entry refuses a result buffer of the wrong type or length, and stops a run
 # whose hook changes the number of observations or test rows.
@@ -18,6 +21,8 @@ y.continuous <- eta + rnorm(n, 0, 0.5)
 numSweeps <- 8L
 masks <- lapply(seq_len(numSweeps), function(i) as.double(runif(n) > 0.3))
 offsets <- lapply(seq_len(numSweeps), function(i) rnorm(n, 0, 0.3))
+weights <- lapply(seq_len(numSweeps), function(i) rexp(n) + 0.1)
+predictors <- lapply(seq_len(numSweeps), function(i) x + runif(2L * n, 0, 0.1))
 
 control <- dbarts::dbartsControl(
   n.chains = 1L,
@@ -30,13 +35,19 @@ families <- list(
   logistic = list(y = y.binary, family = "logistic"),
   nbinom = list(y = y.counts, family = "nbinom"),
   student = list(y = y.continuous, family = dbarts:::student()),
-  gaussian = list(y = y.continuous, family = "gaussian")
+  gaussian = list(y = y.continuous, family = "gaussian"),
+  weighted = list(
+    y = y.continuous,
+    family = "gaussian",
+    weights = rep(c(0.7, 1.9, 0.3), length.out = n)
+  )
 )
 make <- function(arm) {
   dbarts::dbarts(
     x,
     arm$y,
     family = arm$family,
+    weights = arm$weights,
     n.trees = 5L,
     control = control
   )
@@ -67,10 +78,19 @@ inHook <- function(sampler, setter) {
 }
 setters <- list(
   setOffset = function(sampler, i) sampler$setOffset(offsets[[i]]),
-  setActiveRows = function(sampler, i) sampler$setActiveRows(masks[[i]])
+  setActiveRows = function(sampler, i) sampler$setActiveRows(masks[[i]]),
+  setPredictor = function(sampler, i) {
+    sampler$setPredictor(predictors[[i]], forceUpdate = TRUE)
+  },
+  setWeights = function(sampler, i) sampler$setWeights(weights[[i]])
 )
 for (familyName in names(families)) {
+  # the other families here take no weights that are not counts
+  takesWeights <- familyName %in% c("student", "gaussian", "weighted")
   for (setterName in names(setters)) {
+    if (setterName == "setWeights" && !takesWeights) {
+      next
+    }
     arm <- families[[familyName]]
     setter <- setters[[setterName]]
     expect_identical(
@@ -79,6 +99,13 @@ for (familyName in names(families)) {
       info = paste0(familyName, ", ", setterName, " in the hook")
     )
   }
+}
+
+# a hook that changes nothing leaves the draws of a run without one
+for (familyName in c("gaussian", "weighted")) {
+  hooked <- inHook(make(families[[familyName]]), function(sampler, i) NULL)
+  plain <- make(families[[familyName]])$run(0L, numSweeps)$train
+  expect_identical(hooked, matrix(plain, n, numSweeps), info = familyName)
 }
 
 # every z an ordinal run returns lies in its category's interval under the

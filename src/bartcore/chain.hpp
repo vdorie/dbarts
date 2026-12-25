@@ -2849,6 +2849,13 @@ public:
     size_t n = data_.numObservations;
     size_t numThin = options_.numThin;
 
+    // Whether the trees see the same weights in every sweep of this run, as
+    // they do where they are the data's own: not where a draw makes them, a
+    // variance forest's or a combiner's, nor where a hook may change them, or
+    // the leaves they are summed over.
+    const bool weightsStand = onSweep == nullptr && !combiner_ &&
+                              !varianceForest_ && !workingWeightsVaryPerSweep();
+
     size_t totalIterations = (numBurnIn + numSamples) * numThin;
     for (size_t iteration = 0; iteration < totalIterations; ++iteration) {
       // cooperative cancellation: stop between sweeps so no draw is left
@@ -3044,7 +3051,9 @@ public:
           if constexpr (!leafIsConstant)
             treeFits = forest.treeFits.data() + t * n;
 
-          rollAndSetNodeAverages(forest, t, forestY, forestWeights);
+          // a run's first sweep sums the weights, whatever changed before it
+          rollAndSetNodeAverages(forest, t, forestY, forestWeights,
+                                 weightsStand && iteration > 0);
 
           bool stepTaken = false;
           StepType stepType = StepType::change;
@@ -7354,7 +7363,7 @@ private:
         }
 
         std::copy(entering.begin(), entering.end(), forest.treeY.begin());
-        rollAndSetNodeAverages(forest, t, forestY, forestWeights);
+        rollAndSetNodeAverages(forest, t, forestY, forestWeights, false);
         for (size_t i = 0; i < n; ++i)
           if (forest.treeY[i] != stockResid[i])
             result.residualsAgreeBitwise = false;
@@ -8610,15 +8619,23 @@ private:
   /// added to the sums of the node its map names, few enough to stay in L1. A
   /// gather over the rows of each leaf, which the function leaf's dense fits
   /// leave it with, is the largest single pass of a sweep. The sums are the
-  /// two passes' to the bit (NodeSums).
+  /// two passes' to the bit (NodeSums). Where \p weightSumsStand, no weight and
+  /// no leaf's rows have changed since each leaf was last summed, and its sum
+  /// of the weights is read and not taken again.
   void rollAndSetNodeAverages(Forest<L, ResidT>& forest, size_t t,
                               const double* forestY,
-                              const double* forestWeights) {
+                              const double* forestWeights,
+                              bool weightSumsStand) {
     if constexpr (leafIsConstant) {
-      withRowWeights(forestWeights, [&](auto weights) BARTCORE_ALWAYS_INLINE {
-        rollAndSumLeaves(forest, t, forestY, weights);
-      });
+      if (forestWeights != nullptr && weightSumsStand)
+        rollAndSumLeaves(forest, t, forestY,
+                         RowWeights<LeafSum::weightedResponse>{forestWeights});
+      else
+        withRowWeights(forestWeights, [&](auto weights) BARTCORE_ALWAYS_INLINE {
+          rollAndSumLeaves(forest, t, forestY, weights);
+        });
     } else {
+      (void) weightSumsStand;
       rollTreeResidual(forest, t, forestY);
       if constexpr (leafTracksNodeAverages)
         forest.trees[t].setNodeAverages(forest.treeY.data(), forestWeights);
@@ -8658,9 +8675,13 @@ private:
     tree.fillBottom(0, tree.bottomScratch);
     for (int32_t b : tree.bottomScratch) {
       Node& node(tree.at(b));
-      node.setSums(rowSumsOf(sums, static_cast<size_t>(b),
-                             node.numObservations()));
+      const size_t leaf = static_cast<size_t>(b);
+      if constexpr (kind == LeafSum::weightedResponse)
+        node.sumWeightedResponse = sums.response(leaf);
+      else
+        node.setSums(rowSumsOf(sums, leaf, node.numObservations()));
     }
+    assert(tree.leafSumsMatchRows(forest.treeY.data(), weights));
   }
 
   /// Rebuild totalFits after the sweep loop: the last tree's new fits retire
@@ -10399,7 +10420,8 @@ private:
   // in-chain parallelism has to privatize them.
   template <LeafSum kind>
   using TreeSums = NodeSums<kind, sumsPerNode<ResidT>>;
-  std::tuple<TreeSums<LeafSum::response>, TreeSums<LeafSum::weightAndResponse>>
+  std::tuple<TreeSums<LeafSum::response>, TreeSums<LeafSum::weightAndResponse>,
+             TreeSums<LeafSum::weightedResponse>>
     treeSums_;
   // Level-fiber scratch, one entry per tree of whichever forest is being
   // shifted: the per-tree conditional variance v_t (zero marks a tree that

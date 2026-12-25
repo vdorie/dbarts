@@ -239,8 +239,9 @@ struct Node {
   int32_t leftChild = invalidNode;
   Rule rule;
   size_t begin = 0, end = 0;
-  // Constant-leaf sufficient statistic (sum w, sum wz); sumWeights is the
-  // effective count (n unweighted). Raw sum wz^2 cancels in every MH ratio.
+  // Constant-leaf sufficient statistic (sum w, sum wz), each what sumRows()
+  // gives for the leaf's rows; sumWeights is the effective count (n
+  // unweighted). Raw sum wz^2 cancels in every MH ratio.
   double sumWeights = 0.0;
   double sumWeightedResponse = 0.0;
 
@@ -803,6 +804,37 @@ public:
     }));
   }
 
+  /// Whether every leaf's sums are its rows', to the bit. For an assertion.
+  template <typename ResidT, LeafSum kind>
+  bool leafSumsMatchRows(const ResidT* y, RowWeights<kind> weights) const {
+    const auto fresh = [&]() {
+      if constexpr (kind == LeafSum::response) return weights;
+      else return RowWeights<LeafSum::weightAndResponse>{weights.values};
+    }();
+    std::vector<int32_t> leaves;
+    fillBottom(0, leaves);
+    return std::all_of(leaves.begin(), leaves.end(), [&](int32_t i) {
+      const Node& node(at(i));
+      const RowSums own =
+        sumRows(y, leafRows(node), node.numObservations(), fresh);
+      return sameSum(node.sumWeights, own.weight) &&
+             sameSum(node.sumWeightedResponse, own.response);
+    });
+  }
+
+  /// Takes a leaf's sum w from its rows, to the bit what computeLeafStats()
+  /// gives for a response held in ResidT, whose sums the weights are added
+  /// over.
+  template <typename ResidT>
+  void sumLeafWeights(int32_t nodeIndex, const double* weights) {
+    Node& node(at(nodeIndex));
+    node.sumWeights =
+      sumRows<sumsPerNode<ResidT>>(weights, leafRows(node),
+                                   node.numObservations(),
+                                   RowWeights<LeafSum::response>{})
+        .response;
+  }
+
   template <typename ResidT>
   void setNodeAverages(const ResidT* y, const double* weights) {
     bottomScratch.clear();
@@ -972,7 +1004,8 @@ public:
 
   /// Merge children into their parent (death proposal). Does not free the
   /// pair, nor put the leaf's rows in order, so the move can be rejected; call
-  /// sortRows and releasePair on acceptance.
+  /// sortRows and releasePair on acceptance. The leaf's sums are its children's
+  /// added together, a last digit from those of its own rows.
   void orphanChildren(int32_t nodeIndex) {
     Node& node(at(nodeIndex));
     const Node& left(at(node.leftChild));
@@ -1566,14 +1599,16 @@ private:
         ++count;
       }
       const RowSums own = rowSumsOf(sums, 0, count);
-      // a response that is not finite sums to a NaN, which is no number's equal
-      const auto same = [](double a, double b) {
-        return a == b || (std::isnan(a) && std::isnan(b));
-      };
       return child.numObservations() == count &&
-             same(child.sumWeights, own.weight) &&
-             same(child.sumWeightedResponse, own.response);
+             sameSum(child.sumWeights, own.weight) &&
+             sameSum(child.sumWeightedResponse, own.response);
     });
+  }
+
+  /// Whether two sums of the same rows agree: a response that is not finite
+  /// sums to a NaN, which is no number's equal.
+  static bool sameSum(double a, double b) {
+    return a == b || (std::isnan(a) && std::isnan(b));
   }
 
   /// Puts a node's rows in ascending order where a loop is to read them: not

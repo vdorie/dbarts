@@ -1340,6 +1340,10 @@ double birthOrDeathMove(const MoveContext& ctx, const L& leaf, ext_rng* rng,
     if (accept) {
       tree.sortRows(nodeToChange);
       tree.releasePair(oldNode.leftChild);
+      // a later sweep may read the sum of the weights where it stands, and is
+      // to find what it would sum
+      if (ctx.weights != nullptr)
+        tree.template sumLeafWeights<ResidT>(nodeToChange, ctx.weights);
       *stepTaken = true;
       if (changedNode != nullptr) *changedNode = nodeToChange;
 #ifdef BARTCORE_MOVE_CENSUS

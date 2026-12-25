@@ -275,22 +275,23 @@ struct WarmRows {
   }
 };
 
-/// What is summed over a node's rows: z, the rows unweighted, or w and w z.
-enum class LeafSum { response, weightAndResponse };
+/// What is summed over a node's rows: z, the rows unweighted; w and w z; or
+/// w z alone, where the node's sum of w is known.
+enum class LeafSum { response, weightAndResponse, weightedResponse };
 
-/// The rows' weights as a kind of sum takes them: none for LeafSum::response,
-/// whose sum of w is the row count.
+/// The rows' weights as a kind of sum takes them.
 template <LeafSum kind>
-struct RowWeights {};
-
-template <>
-struct RowWeights<LeafSum::weightAndResponse> {
+struct RowWeights {
   const double* values;
 
   BARTCORE_ALWAYS_INLINE double operator[](std::size_t i) const {
     return values[i];
   }
 };
+
+/// None for LeafSum::response, whose sum of w is the row count.
+template <>
+struct RowWeights<LeafSum::response> {};
 
 /// Calls body with the RowWeights weights names, unweighted where it is null:
 /// the one place a null pointer stands for unit weights.
@@ -362,13 +363,14 @@ public:
   {
     slots_[sum * numNodes() + node].response += z;
   }
+  /// Adds a row of response z and weight w.
   BARTCORE_ALWAYS_INLINE void add(std::size_t sum, std::size_t node, double z,
                                   double w)
-    requires(kind == LeafSum::weightAndResponse)
+    requires(kind != LeafSum::response)
   {
     Slot& slot = slots_[sum * numNodes() + node];
     slot.response = addProduct(slot.response, w, z);
-    slot.weight += w;
+    if constexpr (kind == LeafSum::weightAndResponse) slot.weight += w;
   }
 
   /// A node's sum of z, or of w z.
@@ -391,8 +393,8 @@ private:
     double response = 0.0;
     double weight = 0.0;
   };
-  using Slot = std::conditional_t<kind == LeafSum::response, ResponseSlot,
-                                  WeightedSlot>;
+  using Slot = std::conditional_t<kind == LeafSum::weightAndResponse,
+                                  WeightedSlot, ResponseSlot>;
   static constexpr bool anyNumber = numFixedNodes == anyNumNodes;
 
   std::size_t numNodes() const {
@@ -457,6 +459,7 @@ struct RowSums {
 
 /// The RowSums of a node that holds numRows rows.
 template <LeafSum kind, std::size_t numSums, std::size_t numNodes>
+  requires(kind != LeafSum::weightedResponse)
 RowSums rowSumsOf(const NodeSums<kind, numSums, numNodes>& sums,
                   std::size_t node, std::size_t numRows) {
   if constexpr (kind == LeafSum::response)
