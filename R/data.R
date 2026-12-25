@@ -273,7 +273,7 @@ takeOwnNaAction <- function(matched) {
       at,
       n,
       attr(taken$frame, "na.action"),
-      table$y,
+      as.matrix(table$y)[, 1L],
       handedOver
     )
   )
@@ -298,8 +298,8 @@ takeOwnNaAction <- function(matched) {
 
 ## The 'na.action' that stands for one that has been applied: it keeps every
 ## row, and says which of the `total` rows handed over the rows are, `rows`, each
-## NA where nothing tells, the record of those left out, `omitted`, and the
-## `response` and the predictors, `x`, that it was given.
+## NA where nothing tells, the record of those left out, `omitted`, the first
+## column of the response it was given, `response`, and the predictors, `x`.
 settledNaAction <- function(rows, total, omitted, response = NULL, x = NULL) {
   structure(
     function(object, ...) object,
@@ -4288,7 +4288,10 @@ callNaAction <- function(na.action, given, sparse, rows) {
   told <- match(names, if (is.character(names)) row.names(given))
   # R names a copy of the row "1" "1.1", which can be another row's name
   first <- sub("[.][0-9]+$", "", names)
-  copied <- match(replace(first, first == names, NA), row.names(given))
+  copied <- match(
+    replace(first, first == names | first %not_in% names, NA),
+    row.names(given)
+  )
   copied <- !is.na(copied) & !is.na(told) & agrees(copied) & !agrees(told)
   told[copied] <- NA
   named <- !anyNA(told) && !anyDuplicated(told)
@@ -4336,7 +4339,8 @@ callNaAction <- function(na.action, given, sparse, rows) {
           alike,
           agrees
         )
-        rows[from]
+        # a row that 'subset' padded has no row in the data
+        if (anyNA(rows[from])) knownRows(NA) else rows[from]
       },
       sparse,
       names(sparse)
@@ -4829,7 +4833,7 @@ dbartsData <- function(
       if (!is.null(naOmitted)) {
         survivalRecord$omitted <- as.double(unclass(model.response(
           eval(modelFrameCall, parent.frame())
-        ))[unclass(naOmitted), 1L])
+        ))[, 1L][unclass(naOmitted)])
       }
       # a status missing beside a time is a missing response, which only
       # na.pass lets reach here

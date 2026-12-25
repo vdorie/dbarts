@@ -226,7 +226,11 @@ sparseRowsReturned <- function(
   from <- match(as.vector(returned), given)
   times <- function(v) tabulate(match(v, given), length(given))
   wasMissing <- !is.na(told) & is.na(given[told])
-  if (anyNA(from) || sum(missing) < sum(wasMissing)) {
+  if (
+    length(from) != length(told) ||
+      anyNA(from) ||
+      sum(missing) < sum(wasMissing)
+  ) {
     refuseChangedSparse(name)
   }
   if (any(times(returned[!missing]) > times(given[!is.na(given)]))) {

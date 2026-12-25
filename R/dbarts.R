@@ -1567,12 +1567,14 @@ dbarts <- function(
     if (!is.null(settled)) {
       # a caller's own na.action has been applied to the subjects
       if (!is.null(settled$omitted)) {
-        settled$omitted <- hazardOmittedRows(
+        omittedRows <- hazardOmittedRows(
           settled$omitted,
           settled$response[unclass(settled$omitted)],
           expansion,
           observationRowNames(xForExpansion)
-        )$record
+        )
+        settled$omitted <- omittedRows$record
+        hazardNames$train <- omittedRows$names
       }
       # the rows are the subjects' periods now, not rows handed over
       matchedCall <- handOn(

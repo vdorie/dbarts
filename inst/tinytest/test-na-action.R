@@ -1853,10 +1853,14 @@ expect_equal(
   rev(beside)
 )
 # the record of a function's own na.exclude pads the periods of a hazard fit
-hazardFit <- function(action) {
+hazardFit <- function(
+  action,
+  x = rowData[c("x1", "x2")],
+  y = cbind(rep(1:4, 15L), rep(c(1, 1, 0), 20L))
+) {
   fit <- dbarts::bart(
-    rowData[c("x1", "x2")],
-    cbind(rep(1:4, 15L), rep(c(1, 1, 0), 20L)),
+    x,
+    y,
     family = "hazard",
     na.action = action,
     n.trees = 5L,
@@ -1877,6 +1881,41 @@ expect_equal(
 expect_equal(
   hazardFit(function(o) head(stats::na.omit(o), 20L))[[1L]],
   hazardFit(function(o) head(complete(o), 20L))[[1L]]
+)
+# and the rows are named and counted as on a formula where the names were lost
+# or the record is of more rows than the function was given
+if (requireNamespace("survival", quietly = TRUE)) {
+  subjects <- rowData[c("x1", "x2")]
+  subjects$time <- survival::Surv(rep(1:4, 15L), rep(c(1, 1, 0), 20L))
+  for (action in list(
+    function(o) {
+      o <- stats::na.exclude(o)
+      row.names(o) <- NULL
+      o
+    },
+    function(o) stats::na.omit(o[rep(seq_len(nrow(o)), 2L), ])
+  )) {
+    expect_silent(
+      onMatrix <- hazardFit(action, subjects[c("x1", "x2")], subjects$time)
+    )
+    onFormula <- hazardFit(action, time ~ x1 + x2, subjects)
+    expect_identical(names(onMatrix[[1L]]), names(onFormula[[1L]]))
+    expect_equal(onMatrix, onFormula)
+  }
+}
+# a name such as "2.1" is a row's own where the row "2" is not there
+ownName <- rowData
+row.names(ownName)[2:3] <- c("2", "2.1")
+ownName[2L, c("x1", "y")] <- NA
+expect_identical(
+  names(
+    dbarts::dbartsData(y ~ x1, ownName, na.action = function(o) {
+      o <- complete(o)
+      o$x1 <- 2 * o$x1
+      o
+    })@na.action
+  ),
+  c("2", "4", "22", "41")
 )
 # a function is called as lm calls it, whatever attributes it has
 calledFrom <- NULL
@@ -1934,6 +1973,29 @@ if (requireNamespace("Matrix", quietly = TRUE)) {
       expect_equal(ofFormula[, -(1:2), drop = FALSE], expected, info = name)
     }
   }
+  # a row that is no row of the data, as an NA in 'subset' makes, has no value
+  # of a sparse predictor, and one of two columns is not what was given
+  sparseLeft <- function(o) {
+    o$y[is.na(o$y)] <- 0
+    o$x2[is.na(o$x2)] <- 0
+    o
+  }
+  expect_error(
+    predictorsOf(
+      y ~ x2 + s,
+      rowData,
+      subset = c(1:10, NA, 12:40),
+      na.action = sparseLeft
+    ),
+    "cannot tell which rows 'na.action' returned"
+  )
+  expect_error(
+    predictorsOf(y ~ x2 + s, rowData, na.action = function(o) {
+      o$s <- cbind(o$s, NA)
+      o
+    }),
+    "changed values of 's', which is sparse"
+  )
   # the numbers are the rows', also under names put back on sorted rows
   renamed <- function(o) {
     names <- row.names(o)
