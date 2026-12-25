@@ -14,6 +14,14 @@ source(
   system.file("common", "reload.R", package = "dbarts"),
   local = TRUE
 )
+source(
+  system.file("common", "runUntil.R", package = "dbarts"),
+  local = TRUE
+)
+source(
+  system.file("common", "withTree.R", package = "dbarts"),
+  local = TRUE
+)
 
 cutPointsOf <- function(sampler) {
   sampler$storeState()
@@ -372,10 +380,14 @@ warmed <- function(
   sampler
 }
 for (word in refreshWords) {
-  # unforced, the trees cannot hold four points where they held a hundred:
-  # the call declines and the sampler is its untouched twin's equal
+  # unforced, a tree of five nested splits on the column cannot hold them on
+  # four points: the call declines and the sampler is its untouched twin's
+  # equal
   sampler <- warmed(cbind(z, w))
   twin <- warmed(cbind(z, w))
+  stacked <- withStackedTree(sampler$state, 1L)
+  expect_true(sampler$setState(stacked), info = word)
+  expect_true(twin$setState(stacked), info = word)
   expect_true(nrow(splitsOn(sampler, 1L)) > 3L, info = word)
   expect_identical(
     sampler$setPredictor(narrow, 1L, updateCutPoints = word),
@@ -972,8 +984,28 @@ onOnePoint <- function(node, rows, point, beneath = FALSE) {
   node$right <- onOnePoint(node$right, rows[!goesLeft], point, beneath)
   node
 }
+# whether a tree holds a split on z beneath another
+hasNested <- function(nodes) {
+  below <- function(node, beneath) {
+    if (node$var < 0L) {
+      return(FALSE)
+    }
+    onZ <- node$var == 1L
+    (onZ && beneath) ||
+      below(node$left, beneath || onZ) ||
+      below(node$right, beneath || onZ)
+  }
+  below(nested(nodes), FALSE)
+}
 for (door in c("sampler", "copy")) {
   sampler <- warmed(design, weights = caseWeights)
+  expect_true(
+    runUntil(sampler, function() {
+      trees <- sampler$getTrees()
+      sum(vapply(split(trees, trees$tree), hasNested, NA)) >= 3L
+    }),
+    info = door
+  )
   if (door == "copy") {
     sampler <- sampler$copy()
   }

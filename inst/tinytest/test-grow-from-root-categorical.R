@@ -42,39 +42,29 @@ expect_true(any(trees$var == 2L))
 expect_true(!anyNA(trees$directions[isSignalRule]))
 
 ## a bart fit warm-started off two grow sweeps reaches a lower early training
-## RMSE than a cold start, shaped like test-bart-grow-from-root.R's assertion
-earlyRMSEGrowFromRootCategorical <- function(fit) {
-  yh <- fit$yhat.train
-  perSample <- sqrt(rowMeans(sweep(yh, 2L, d$y)^2))
-  mean(perSample[seq_len(min(10L, length(perSample)))])
+## RMSE than a cold start, over the first ten draws of five fits each
+earlyRMSE <- function(...) {
+  mean(vapply(
+    1:5,
+    function(seed) {
+      fit <- dbarts::bart(
+        d$x,
+        d$y,
+        n.trees = 50L,
+        power = 1.5,
+        n.samples = 10L,
+        n.burn = 0L,
+        n.chains = 1L,
+        verbose = FALSE,
+        seed = seed,
+        ...
+      )
+      mean(sqrt(rowMeans(sweep(fit$yhat.train, 2L, d$y)^2)))
+    },
+    0
+  ))
 }
-coldFit <- dbarts::bart(
-  d$x,
-  d$y,
-  n.trees = 50L,
-  power = 1.5,
-  n.samples = 20L,
-  n.burn = 0L,
-  n.chains = 1L,
-  verbose = FALSE,
-  seed = 2L
-)
-growFit <- dbarts::bart(
-  d$x,
-  d$y,
-  n.trees = 50L,
-  power = 1.5,
-  n.samples = 20L,
-  n.burn = 0L,
-  n.chains = 1L,
-  verbose = FALSE,
-  seed = 2L,
-  n.grow.sweeps = 2L
-)
-expect_true(
-  earlyRMSEGrowFromRootCategorical(growFit) <
-    0.9 * earlyRMSEGrowFromRootCategorical(coldFit)
-)
+expect_true(earlyRMSE(n.grow.sweeps = 2L) < 0.9 * earlyRMSE())
 
 ## the DART assertion: the grow sweeps' own close-of-sweep DART update
 ## (chain.hpp) now sees real categorical split counts instead of structural

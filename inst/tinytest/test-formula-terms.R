@@ -1091,12 +1091,14 @@ expect_identical(
 )
 
 # the written first forest's constraints are the fit's: served there, and
-# refused when the fitting function is given them too
-constrained <- fit(
+# refused when the fitting function is given them too. Long enough a fit that
+# without them its trees split on both predictors
+longFit <- function(...) fit(..., n.trees = 20L, n.burn = 100L)
+constrained <- longFit(
   y ~ forest(x1 + x2, interactions = interactions(max.order = 1L)) +
     forest(x1, basis = ~z)
 )
-constrainedAtTop <- fit(
+constrainedAtTop <- longFit(
   y ~ x1 + x2 + forest(x1, basis = ~z),
   interactions = dbarts::dbartsForests$interactions(max.order = 1L)
 )
@@ -1105,7 +1107,7 @@ expect_identical(forestRecords(constrained), forestRecords(constrainedAtTop))
 expect_identical(constrained$yhat.train, constrainedAtTop$yhat.train)
 expect_false(identical(
   constrained$yhat.train,
-  fit(y ~ x1 + x2 + forest(x1, basis = ~z))$yhat.train
+  longFit(y ~ x1 + x2 + forest(x1, basis = ~z))$yhat.train
 ))
 refuses(
   y ~ forest(x1 + x2, interactions = interactions(max.order = 1L)) +
@@ -1113,17 +1115,20 @@ refuses(
   "'interactions' is given to the fitting function and to the forest with no basis",
   interactions = dbarts::dbartsForests$interactions(max.order = 2L)
 )
-constrainedAlone <- fit(
+constrainedAlone <- longFit(
   y ~ forest(x1 + x2, interactions = interactions(max.order = 1L))
 )
 expect_identical(
   constrainedAlone$yhat.train,
-  fit(
+  longFit(
     y ~ x1 + x2,
     interactions = dbarts::dbartsForests$interactions(max.order = 1L)
   )$yhat.train
 )
-expect_false(identical(constrainedAlone$yhat.train, plain$yhat.train))
+expect_false(identical(
+  constrainedAlone$yhat.train,
+  longFit(y ~ x1 + x2)$yhat.train
+))
 
 ## --- Block E: the tree count given twice ------------------------------------
 # bart()'s own 'n.trees' is the count of the forest with no basis

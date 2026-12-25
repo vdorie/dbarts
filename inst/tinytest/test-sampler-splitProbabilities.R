@@ -173,7 +173,7 @@ rm(fitCall)
 
 # test that split probabilities sample from prior
 set.seed(0L)
-n.trees <- 200L
+n.trees <- 5000L
 control <- dbarts::dbartsControl(
   n.burn = 0L,
   n.samples = 1L,
@@ -197,12 +197,15 @@ trees <- sampler$getTrees()
 treeTable <- table(trees$var)
 treeTable <- treeTable[setdiff(names(treeTable), "-1")]
 names(treeTable) <- colnames(dbarts:::dataPredictors(sampler$data))
+# X4 weighs two and every other column one; the bounds are passed once in half
+# a million draws
 expect_true(
-  abs(
-    treeTable[["X4"]] - 2 * mean(treeTable[setdiff(names(treeTable), "X4")])
-  ) /
-    n.trees <
-    0.05
+  stats::binom.test(
+    treeTable[["X4"]],
+    sum(treeTable),
+    2 / (length(treeTable) + 1)
+  )$p.value >
+    2e-6
 )
 
 rm(treeTable, trees, sampler, control, n.trees)

@@ -240,7 +240,8 @@ expect_equal(
   result.zeroed$train[, 5L],
   tolerance = 1e-10
 )
-expect_true(abs(mean(tau0)) > 0.1)
+# above the tolerance, or leaving the treatment forest out would pass
+expect_true(max(abs(scale0 * bz0 * tau0)) > 1e-6)
 
 # --- the two refusals reachable through the public method: an
 # ordinary (non-BCF) sampler, and a multinomial fit's $fit, whose per-forest

@@ -346,11 +346,13 @@ expect_false(any(grepl("taken from a column", summary(fLine)$forests)))
 # same forest block, and the effect header counts the trials
 set.seed(20261114)
 mb <- 24L
-trialsB <- sample(3:30, mb, TRUE)
+# the trials and the effect of z both grow with x1, so the effect's average
+# over the trials is not its average over the rows
 xb1 <- runif(mb)
 xb2 <- runif(mb)
 zb <- runif(mb) * 3
-succB <- rbinom(mb, trialsB, plogis(-0.5 + xb1 + 0.4 * zb))
+trialsB <- 3L + as.integer(27 * xb1)
+succB <- rbinom(mb, trialsB, plogis(-0.5 + (2 * xb1 - 0.5) * zb))
 cbindData <- data.frame(
   s = succB,
   f = trialsB - succB,

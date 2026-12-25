@@ -16,6 +16,10 @@ source(
   system.file("common", "reload.R", package = "dbarts"),
   local = TRUE
 )
+source(
+  system.file("common", "runUntil.R", package = "dbarts"),
+  local = TRUE
+)
 
 set.seed(83)
 n <- 200L
@@ -71,6 +75,11 @@ savedFields <- c("saved.vars", "saved.values", "saved.sizes", "saved.flags")
 
 sampler <- make(holed)
 invisible(sampler$run(50L, 3L))
+# on until the trees cannot take the filled column unforced: some leaf holds
+# rows the fill sends elsewhere, and no other
+expect_true(runUntil(sampler, function() {
+  !sampler$copy()$setPredictor(filled$x1, column = 1L)
+}))
 sampler$storeState()
 stale <- sampler$state
 stored <- liveTrees(stale)

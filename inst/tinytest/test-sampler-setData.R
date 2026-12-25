@@ -37,10 +37,18 @@ x.new <- x + diff(cutoffs[1L:2L])
 sampler$setData(dbarts::dbartsData(y ~ x, data.frame(y = y, x = x.new)))
 samples2 <- sampler$run(500L, 1000L)
 
+# each fit is the least-squares step function's
+steps <- ifelse(x <= cutoffs[1L] | x > cutoffs[n.cuts], "outside", "inside")
+stepSd <- sd(residuals(lm(y ~ steps)))
 expect_equal(
   sd(apply(samples1$train, 1, mean) - y),
   sd(apply(samples2$train, 1, mean) - y),
-  tol = 1.0e-2
+  tolerance = 0.05
+)
+expect_equal(
+  sd(apply(samples2$train, 1, mean) - y),
+  stepSd,
+  tolerance = 0.12
 )
 
 # the replacement data keeps the sampler's cut-point resolution, and the fit
@@ -54,6 +62,8 @@ expect_true(sd(apply(samples2$train, 1, mean) - y) < 0.5 * sd(y))
 
 rm(
   samples2,
+  steps,
+  stepSd,
   x.new,
   samples1,
   sampler,

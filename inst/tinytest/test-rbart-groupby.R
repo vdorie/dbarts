@@ -126,6 +126,12 @@ expect_equal(
 )
 
 # check that predicts works for completely new levels
+# A group the fit has not seen draws its effect at the draw's own tau, so the
+# squares over tau^2 add up to a chi-square variable
+isDrawnAtTau <- function(effects, tau) {
+  total <- sum((effects / as.numeric(tau))^2)
+  abs(pchisq(total, length(effects)) - 0.5) < 0.5 - 1e-6
+}
 levels(g.test) <- c(levels(g.test)[-5L], as.character(seq.int(7L, 28L)))
 set.seed(0L)
 ranef.pred <- suppressWarnings(
@@ -183,13 +189,7 @@ expect_equal(
   as.numeric(ranef.pred[, as.character(1L:4L)]),
   as.numeric(rbartFit$ranef[, as.character(1L:4L)])
 )
-expect_true(
-  cor(
-    as.numeric(rbartFit$tau),
-    as.numeric(apply(ranef.pred[, 5L:26L], 1L, sd))
-  ) >
-    0.90
-)
+expect_true(isDrawnAtTau(ranef.pred[, 5L:26L], rbartFit$tau))
 
 # check one last time with one chain
 g.test <- droplevels(g.test)
@@ -225,13 +225,7 @@ expect_equal(
   as.numeric(ranef.pred[, as.character(1L:4L)]),
   as.numeric(rbartFit$ranef[, as.character(1L:4L)])
 )
-expect_true(
-  cor(
-    as.numeric(rbartFit$tau),
-    as.numeric(apply(ranef.pred[, 5L:26L], 1L, sd))
-  ) >
-    0.90
-)
+expect_true(isDrawnAtTau(ranef.pred[, 5L:26L], rbartFit$tau))
 
 # check with more than one missing level
 levels(g.test)[4L] <- "7"

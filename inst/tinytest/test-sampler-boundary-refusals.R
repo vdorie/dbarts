@@ -306,14 +306,15 @@ yw <- xw$a + rnorm(nw)
 warmControl <- dbartsControl(
   n.chains = 2L,
   n.threads = 1L,
+  n.thin = 5L,
   keepTrees = TRUE,
   updateState = FALSE,
   verbose = FALSE,
   seed = 3L
 )
 donor <- dbarts(yw ~ ., xw, control = warmControl, n.trees = 3L)
-invisible(donor$run(2L, 2L))
-invisible(donor$setPredictor(xw$c * 2, 3L))
+invisible(donor$run(2L, 500L))
+expect_null(donor$setPredictor(xw$c * 2, 3L, forceUpdate = TRUE))
 # the grid derived again for the doubled column, which the record the data
 # object carries would otherwise hold
 donor$setData(donor$data, updateCutPoints = "value")
@@ -326,8 +327,23 @@ invisible(recipient$run(5L, 1L))
 invisible(twin$run(5L, 1L))
 predictBefore <- recipient$predict(xw)
 treesBefore <- recipient$getTrees()
+# chain 1 takes a draw with no split on the doubled column, which rebuilds,
+# and chain 2 one that has such a split
+donorTrees <- donor$getTrees()
+onDoubled <- tapply(
+  donorTrees$var == 3L,
+  donorTrees[c("chain", "sample")],
+  any
+)
+expect_true(any(!onDoubled[1L, ]) && any(onDoubled[2L, ]))
 expect_error(
-  recipient$installTrees(donor, samples = c(1L, 3L)),
+  recipient$installTrees(
+    donor,
+    samples = c(
+      match(FALSE, onDoubled[1L, ]),
+      500L + match(TRUE, onDoubled[2L, ])
+    )
+  ),
   "cannot be rebuilt on this sampler's data"
 )
 expect_identical(recipient$predict(xw), predictBefore)

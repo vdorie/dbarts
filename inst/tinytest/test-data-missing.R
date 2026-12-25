@@ -138,7 +138,20 @@ control.mv <- dbartsControl(
 )
 sampler.mv <- dbarts(y.mv ~ x1 + x2, df.mv, control = control.mv, n.trees = 50L)
 fits.before <- rowMeans(sampler.mv$run(200L, 200L)$train)
-sampler.mv$setPredictor(x1.moved, "x1")
+# its trees may send no row of the new pattern to some leaf, so the call is
+# forced; single leaves take any pattern
+sampler.mv$setPredictor(x1.moved, "x1", forceUpdate = TRUE)
+expect_true(
+  dbarts(
+    y.mv ~ x1 + x2,
+    df.mv,
+    control = control.mv,
+    n.trees = 50L
+  )$setPredictor(
+    x1.moved,
+    "x1"
+  )
+)
 run.after <- sampler.mv$run(200L, 200L)
 fits.after <- rowMeans(run.after$train)
 expect_true(mean(fits.before[m2.mv]) - mean(fits.before[!m2.mv]) < 1)

@@ -16,6 +16,10 @@ source(
   system.file("common", "reload.R", package = "dbarts"),
   local = TRUE
 )
+source(
+  system.file("common", "withTree.R", package = "dbarts"),
+  local = TRUE
+)
 
 visibly <- function(value) list(value = value, visible = TRUE)
 forcedValue <- list(value = NULL, visible = FALSE)
@@ -29,31 +33,6 @@ treeFields <- c("tree.vars", "tree.values", "tree.sizes", "tree.flags")
 # the live mean trees of every chain, as stored
 liveOf <- function(state) {
   lapply(state, function(chain) lapply(chain$forests, `[`, treeFields))
-}
-# A state with tree 1 of a chain's forest replaced by a hand-built one in
-# pre-order: vars holds a column, counted from one, for a split and -1 for a
-# leaf, values a threshold or a leaf value, and flags 2 for a split on a
-# threshold, plus 1 where it sends a missing value right.
-withTree <- function(
-  state,
-  vars,
-  values,
-  chain = 1L,
-  flags = ifelse(vars > 0, 2L, 0L),
-  forest = 1L
-) {
-  index <- forest
-  forest <- state[[chain]]$forests[[index]]
-  first <- seq_len(forest$tree.sizes[1L])
-  forest$tree.vars <- c(as.integer(vars), forest$tree.vars[-first])
-  forest$tree.values <- c(
-    writeBin(as.double(values), raw()),
-    forest$tree.values[-seq_len(8L * length(first))]
-  )
-  forest$tree.flags <- c(as.raw(flags), forest$tree.flags[-first])
-  forest$tree.sizes[1L] <- length(vars)
-  state[[chain]]$forests[[index]] <- forest
-  state
 }
 firstTree <- function(state, chain = 1L, forest = 1L) {
   forest <- state[[chain]]$forests[[forest]]
@@ -362,11 +341,11 @@ expect_equal(tree$values[2L], expected, tolerance = 1e-12)
 
 # ---- equals the two calls -------------------------------------------------
 
-# a fitted state forced across grids leaves the sampler a twin is left in by
+# a fitted state, one of its trees five splits deep on the column, forced
+# across grids leaves the sampler a twin is left in by
 # the state installed on its own grid and setCutPoints(splits = "value")
 # then called: every tree, leaf value and generator, and the next draws
-donor <- make()
-stored <- stateOf(donor)
+stored <- withStackedTree(stateOf(make()), 1L)
 sampler <- make()
 invisible(sampler$run(0L, 3L))
 sampler$setCutPoints(three, 1L)

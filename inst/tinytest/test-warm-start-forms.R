@@ -577,10 +577,9 @@ expect_true(
     1e-12
 )
 
-# The critique's fixture, a free donor into x1 and x2 increasing on its rows:
-# forced, 14 trees collapsed to 94 nodes, as its prototype did, none at zero,
-# the rest as stored, each tree's mean over the rows the donor's, the fit in
-# order
+# A free donor into x1 and x2 increasing on its rows: forced, each tree is what
+# the rule worked here in R makes of the donor's, none at zero, its mean over
+# the rows the donor's, the fit in order
 gen <- function(n, seed) {
   set.seed(seed)
   x <- matrix(runif(n * 4L), n, 4L, dimnames = list(NULL, columns))
@@ -619,6 +618,79 @@ treesOf <- function(sampler) {
   rownames(trees) <- NULL
   lapply(split(trees[c("var", "value", "n")], trees$tree), `rownames<-`, NULL)
 }
+# The rule, on a tree's nodes in preorder: from the leaves up, a split on x1 or
+# x2 whose left leaves do not all lie at or below the right ones they share a
+# range of every other column with is merged on one side, the smaller first and
+# the left on a tie, else on the other, else on both, else whole
+mergedInOrder <- function(nodes) {
+  at <- 0L
+  walk <- function(low, high) {
+    at <<- at + 1L
+    here <- nodes[at, ]
+    if (here$var < 0L) {
+      sum <- here$n * here$value
+      return(list(
+        nodes = here,
+        leaves = rbind(c(low = low, high = high, n = here$n, sum = sum))
+      ))
+    }
+    j <- here$var
+    left <- walk(low, replace(high, j, here$value))
+    right <- walk(replace(low, j, here$value), high)
+    inOrder <- function(l, r) {
+      others <- setdiff(1L:4L, j)
+      for (a in seq_len(nrow(l$leaves))) {
+        for (b in seq_len(nrow(r$leaves))) {
+          one <- l$leaves[a, ]
+          two <- r$leaves[b, ]
+          if (
+            all(
+              pmax(one[others], two[others]) <
+                pmin(one[4L + others], two[4L + others])
+            ) &&
+              one[["sum"]] / one[["n"]] > two[["sum"]] / two[["n"]] + 1e-9
+          ) {
+            return(FALSE)
+          }
+        }
+      }
+      TRUE
+    }
+    merged <- function(side, low, high) {
+      n <- sum(side$leaves[, "n"])
+      total <- sum(side$leaves[, "sum"])
+      list(
+        nodes = data.frame(var = -1L, value = total / n, n = n),
+        leaves = rbind(c(low = low, high = high, n = n, sum = total))
+      )
+    }
+    if (j <= 2L && !inOrder(left, right)) {
+      oneLeft <- merged(left, low, replace(high, j, here$value))
+      oneRight <- merged(right, replace(low, j, here$value), high)
+      tries <- list(list(oneLeft, right), list(left, oneRight))
+      if (nrow(right$leaves) < nrow(left$leaves)) {
+        tries <- rev(tries)
+      }
+      held <- Filter(
+        function(sides) inOrder(sides[[1L]], sides[[2L]]),
+        c(tries, list(list(oneLeft, oneRight)))
+      )
+      if (length(held) == 0L) {
+        both <- list(leaves = rbind(left$leaves, right$leaves))
+        return(merged(both, low, high))
+      }
+      left <- held[[1L]][[1L]]
+      right <- held[[1L]][[2L]]
+    }
+    list(
+      nodes = rbind(here, left$nodes, right$nodes),
+      leaves = rbind(left$leaves, right$leaves)
+    )
+  }
+  result <- walk(rep(-Inf, 4L), rep(Inf, 4L))$nodes
+  rownames(result) <- NULL
+  result
+}
 rowMean <- function(nodes) sum((nodes$n * nodes$value)[nodes$var < 0L]) / 300
 allZero <- function(nodes) {
   nrow(nodes) > 1L && all(nodes$value[nodes$var < 0L] == 0)
@@ -642,12 +714,14 @@ expect_true(fitFalls(freeDonor) > 0.1)
 onRows <- expectChanged(increasing, freeDonor, "monotone, the fixture")
 given30 <- treesOf(freeDonor)
 got30 <- treesOf(onRows$sampler)
+byRule <- lapply(given30, mergedInOrder)
+expect_equal(got30, byRule, tolerance = 1e-12)
 asStored <- mapply(function(a, b) identical(a[1:2], b[1:2]), given30, got30)
-expect_identical(sum(!asStored), 9L)
-expect_true(all(
-  vapply(got30[!asStored], nrow, 0L) < vapply(given30[!asStored], nrow, 0L)
-))
-expect_identical(sum(vapply(got30, nrow, 0L)), 96L)
+expect_identical(
+  unname(asStored),
+  unname(mapply(function(a, b) nrow(a) == nrow(b), given30, byRule))
+)
+expect_true(any(!asStored) && any(asStored))
 expect_false(any(vapply(got30, allZero, NA)))
 expect_true(
   max(abs(vapply(got30, rowMean, 0) - vapply(given30, rowMean, 0))) < 1e-12
@@ -655,7 +729,7 @@ expect_true(
 expect_true(fitFalls(onRows$sampler) <= 1e-8)
 expect_identical(
   onRows$line,
-  "warm start: 30 of 30 donor trees taken; 9 pruned"
+  sprintf("warm start: 30 of 30 donor trees taken; %d pruned", sum(!asStored))
 )
 # A tree in order on the donor's points that the move onto this sampler's
 # puts out of order: x2 held at one point here, the right side's lower x2

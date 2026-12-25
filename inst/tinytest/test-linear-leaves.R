@@ -445,12 +445,14 @@ local({
 # A k so small that a linear leaf's values are set by rounding rather than by
 # its rows and prior stops the fit with the sweep check's error, naming that
 # cause and k: a fixed k, a small scale in k's prior, and a logistic offset of
-# 1e14, which draws k down with it. Leaves the rows determine run at every k
-# from 1e-10 to 1e-20, their fits those of the limit k -> 0.
+# 1e16, which draws k down with it. Leaves the rows determine run at every k
+# from 1e-10 to 1e-20, their fits those of the limit k -> 0. Two leaf covariates
+# with the same values make every leaf one its rows do not determine.
 local({
   set.seed(20261215L)
   n <- 60L
   d <- data.frame(x1 = runif(n), x2 = runif(n), xd = sample(0:3, n, TRUE))
+  d$x1Twin <- d$x1
   d$y <- d$x1 + 0.3 * rnorm(n)
   d$yb <- rbinom(n, 1L, plogis(2 * d$x1 - 1))
   caughtBy <- function(call) {
@@ -464,9 +466,9 @@ local({
   }
 
   fixedK <- quote(bart(
-    y ~ x1 + x2,
+    y ~ x1 + x2 + x1Twin,
     d,
-    leaf.prior = linear("x1", k = 1e-20),
+    leaf.prior = linear(c("x1", "x1Twin"), k = 1e-20),
     n.trees = 5L,
     n.samples = 20L,
     n.burn = 20L,
@@ -490,9 +492,9 @@ local({
   )
 
   priorScale <- quote(bart(
-    y ~ x1 + x2 + xd,
+    y ~ x1 + x2 + x1Twin,
     d,
-    leaf.prior = linear("x1", k = chi(1.5, 1e-16)),
+    leaf.prior = linear(c("x1", "x1Twin"), k = chi(1.5, 1e-16)),
     n.trees = 5L,
     n.samples = 20L,
     n.burn = 20L,
@@ -515,11 +517,11 @@ local({
   ))
 
   offset <- quote(bart(
-    yb ~ x1 + x2 + xd,
+    yb ~ x1 + x2 + x1Twin,
     d,
     family = "logistic",
-    offset = rep(1e14, n),
-    leaf.prior = linear("xd"),
+    offset = rep(1e16, n),
+    leaf.prior = linear(c("x1", "x1Twin")),
     n.trees = 5L,
     n.samples = 100L,
     n.burn = 100L,
