@@ -276,7 +276,7 @@ frame$category <- ordered(rep_len(c("a", "b", "c"), n))
 frame$count <- rep_len(0:4, n)
 
 # one ordinal chain has a margin of its own where the chains are not combined,
-# and the counts of splits are doubles in an ordinal and a negative binomial fit
+# and the counts of splits are integers in every fit
 for (combineChains in c(TRUE, FALSE)) {
   fit <- fitOf(
     dbarts::bart,
@@ -290,7 +290,7 @@ for (combineChains in c(TRUE, FALSE)) {
     dim(fit$yhat.train),
     c(if (!combineChains) 1L, 5L, n, 3L)
   )
-  expect_identical(typeof(fit$varcount), "double")
+  expect_identical(typeof(fit$varcount), "integer")
 }
 fit <- fitOf(
   dbarts::bart,
@@ -299,10 +299,9 @@ fit <- fitOf(
   family = "nbinom",
   n.chains = 2L
 )
-expect_identical(typeof(fit$varcount), "double")
+expect_identical(typeof(fit$varcount), "integer")
 
-# rbart_vi's are integers, and a variance forest's test draws have the test
-# rows' names
+# a variance forest's test draws have the test rows' names
 fit <- fitOf(
   dbarts::rbart_vi,
   y ~ X1 + X2,

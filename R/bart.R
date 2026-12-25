@@ -3239,9 +3239,6 @@ bart2Ordinal <- function(
 # reporting.
 packageOrdinalResults <- function(control, sampler, samples, combineChains) {
   levels <- sampler$data@response.levels
-  # an ordinal fit stores its counts as doubles
-  varcount <- samples$varcount
-  storage.mode(varcount) <- "double"
   # (chains x) draws x n x K, one chain with a margin of its own where the
   # chains are not combined
   categoryProbabilities <- function(latent) {
@@ -3274,7 +3271,7 @@ packageOrdinalResults <- function(control, sampler, samples, combineChains) {
     thresholds = samples$thresholds,
     yhat.train = categoryProbabilities(samples$train),
     latent.train = samples$train,
-    varcount = varcount
+    varcount = samples$varcount
   )
   if (!is.null(samples$test)) {
     result$yhat.test <- categoryProbabilities(samples$test)
@@ -3414,10 +3411,6 @@ bart2Negbin <- function(
 # count analog of gaussian's sigma; k is the drawn leaf scale, absent when
 # fixed; y is the observed counts.
 packageNegbinResults <- function(control, sampler, samples) {
-  # a negative-binomial fit stores its counts as doubles
-  varcount <- samples$varcount
-  storage.mode(varcount) <- "double"
-
   result <- list(
     call = storedFitCall(control@call),
     family = "nbinom",
@@ -3427,7 +3420,7 @@ packageNegbinResults <- function(control, sampler, samples) {
     shape = samples$shape,
     yhat.train = negbinMeanCounts(samples$train),
     latent.train = samples$train,
-    varcount = varcount
+    varcount = samples$varcount
   )
   if (!is.null(samples$test)) {
     result$yhat.test <- negbinMeanCounts(samples$test)
