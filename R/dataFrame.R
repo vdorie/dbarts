@@ -873,7 +873,8 @@ matrixTemplates <- function(templates) {
 
 ## The predictor columns with each that has a record in `templates` in the class
 ## the user gave it. One whose values can no longer be of that class, set to
-## others on a sampler, stays as it is.
+## others on a sampler, stays as it is. A factor's levels are fixed when its
+## sampler is made, so the record's are its own.
 columnsAsGiven <- function(predictors, templates) {
   for (name in intersect(names(templates), names(predictors))) {
     given <- templates[[name]]$column
@@ -887,8 +888,6 @@ columnsAsGiven <- function(predictors, templates) {
         column <- as.character(column)
       } else if (!is.factor(given)) {
         next
-      } else if (!identical(levels(column), levels(given))) {
-        kept <- list(levels = levels(column), class = class(given))
       }
     } else if (is.factor(given) || is.character(given)) {
       next
