@@ -1,6 +1,7 @@
 #!/bin/bash
-# build.sh <outdir> <checkout of dbarts at 324dfc7c4>: the simulation programs, one per mutant, from the package's sources;
-# one core. That commit is the last before the draw went in, which is what make_random.py puts in.
+# build.sh <outdir> <checkout of dbarts at 324dfc7c4, with ./configure run in it>: the simulation programs, one per
+# mutant, from the package's sources; one core. That commit is the last before the draw
+# went in, which is what make_random.py puts in.
 R=$(cd "$2" && pwd); O=$1; H=$(cd $(dirname $0) && pwd); mkdir -p $O; cd $O
 python3 $H/make_random.py $R/src/external/random.c random-l2.c || exit 1
 I="-DDBARTS_HOST_STANDALONE -DMATHLIB_STANDALONE -include $R/standalone/nmath/prefix.h -I$R/src/include -I$R/src/external -I$R/src -I$R/standalone/nmath/include -I$R/standalone/nmath"

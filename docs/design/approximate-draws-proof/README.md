@@ -33,7 +33,7 @@ constant of that draw. It builds as s1-evaluator.tex does.
 
 `scripts/unit-draw/` holds the checks its appendix names, with their `.out` files. The two that simulate build the
 package's C source as it was before the draw went in and put the note's draw into it, one program for the draw and one
-for each planted error, so they need a checkout of dbarts at 324dfc7c4:
+for each planted error, so they need a checkout of dbarts at 324dfc7c4 with `./configure` run in it:
 
 ```sh
 U=docs/design/approximate-draws-proof/scripts/unit-draw
@@ -43,7 +43,8 @@ cd $U && BUILD/sim-NONE tail > tail-grid.txt       # the computed tail probabili
 VENV/bin/python checks.py
 ```
 
-`cells.py` wrote `cells.txt`, the cells' exact bounds. `scripts/unit-draw/referee/` holds the referee's own programs; `PLAN.md` there says what each was for.
+`cells.py` wrote `cells.txt`, the cells' exact bounds. `scripts/unit-draw/referee/` holds the referee's
+own programs; `PLAN.md` there says what each was for.
 
 ## Scripts
 
