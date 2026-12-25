@@ -52,6 +52,38 @@ warmed <- function(..., control = controlWith(), data = x, response = y) {
   sampler$storeState()
   sampler
 }
+# Tree 1 of a stored block, split variables and values (cut points and leaf
+# values as stored), and the block with a hand-built tree in its place.
+firstTree <- function(block, prefix) {
+  size <- block[[paste0(prefix, ".sizes")]][1L]
+  list(
+    vars = block[[paste0(prefix, ".vars")]][seq_len(size)],
+    values = readBin(block[[paste0(prefix, ".values")]], "double", size)
+  )
+}
+withFirstTree <- function(block, prefix, tree) {
+  field <- function(name) paste0(prefix, ".", name)
+  old <- seq_len(block[[field("sizes")]][1L])
+  block[[field("vars")]] <- c(tree$vars, block[[field("vars")]][-old])
+  block[[field("values")]] <- c(
+    writeBin(tree$values, raw()),
+    block[[field("values")]][-seq_len(length(old) * 8L)]
+  )
+  # 2 tags a threshold split, and 3 one that sends missing values right
+  if (is.null(tree$flags)) {
+    tree$flags <- as.raw(2L * (tree$vars > 0L))
+  }
+  block[[field("flags")]] <- c(
+    tree$flags,
+    block[[field("flags")]][-old]
+  )
+  block[[field("sizes")]][1L] <- length(tree$vars)
+  block
+}
+cutOf <- function(j, share = 0.5, state = own$state) {
+  cuts <- attr(state, "cutPoints")[[j]]
+  cuts[floor(length(cuts) * share)]
+}
 visibly <- function(value) list(value = value, visible = TRUE)
 forcedValue <- list(value = NULL, visible = FALSE)
 keptDraws <- function(sampler) sampler$predict(xTest)
@@ -210,6 +242,17 @@ expectClean(
 xMissing <- x
 xMissing[seq(3L, n, by = 9L), 2L] <- NA
 withMissing <- warmed(data = xMissing)
+sided <- withMissing$state
+sided[[1L]]$forests[[1L]] <- withFirstTree(
+  sided[[1L]]$forests[[1L]],
+  "tree",
+  list(
+    vars = c(2L, -1L, -1L),
+    values = c(cutOf(2L, state = sided), 0.03, -0.05),
+    flags = as.raw(c(3L, 0L, 0L))
+  )
+)
+expect_true(withMissing$setState(sided))
 expect_true(any(withMissing$state[[1L]]$forests[[1L]]$tree.flags == as.raw(3L)))
 expectClean(
   function() {
@@ -297,13 +340,52 @@ expect_identical(attr(ten$state, "currentSampleNum"), 8L)
 
 # ---- not clean: a leaf no row reaches -------------------------------------
 
-# the extremes stay, so the cut grid does not move; the interior collapses
+# A stored state whose first tree, of the variance forest too where there is
+# one, splits on a in the middle and again on each side.
+nestedIn <- function(state) {
+  nested <- function(values) {
+    list(
+      vars = c(1L, 1L, -1L, -1L, 1L, -1L, -1L),
+      values = c(
+        cutOf(1L, 0.5, state),
+        cutOf(1L, 0.25, state),
+        values[1:2],
+        cutOf(1L, 0.75, state),
+        values[3:4]
+      )
+    )
+  }
+  state[[1L]]$forests[[1L]] <- withFirstTree(
+    state[[1L]]$forests[[1L]],
+    "tree",
+    nested(c(0.03, -0.05, 0.11, -0.02))
+  )
+  if (!is.null(state[[1L]]$variance.sizes)) {
+    state[[1L]] <- withFirstTree(
+      state[[1L]],
+      "variance",
+      nested(c(0.7, 1.9, 1.1, 0.8))
+    )
+  }
+  state
+}
+# a past-burn-in sampler holding such a state
+nested <- function(...) {
+  sampler <- warmed(...)
+  expect_true(sampler$setState(nestedIn(sampler$state)))
+  sampler
+}
+nestedState <- nested()$state
+
+# The extremes stay, so the cut grid does not move; the interior collapses to
+# one side of the middle cut and leaves a single row on the other, where the
+# split below then has an empty side.
 xCollapsed <- x
 interior <- x[, 1L] > min(x[, 1L]) & x[, 1L] < max(x[, 1L])
 xCollapsed[interior, 1L] <- 0.5
 afterCollapse <- function(...) {
   function() {
-    sampler <- warmed(...)
+    sampler <- nested(...)
     sampler$setPredictor(xCollapsed, forceUpdate = TRUE)
     sampler
   }
@@ -311,10 +393,10 @@ afterCollapse <- function(...) {
 # forced, the install merges as the forced update merged
 merged <- afterCollapse()()
 merged$storeState()
-forced <- expectDeclined(afterCollapse(), own$state, "a leaf no row reaches")
+forced <- expectDeclined(afterCollapse(), nestedState, "a leaf no row reaches")
 expect_false(identical(
   merged$state[[1L]]$forests[[1L]]$tree.sizes,
-  own$state[[1L]]$forests[[1L]]$tree.sizes
+  nestedState[[1L]]$forests[[1L]]$tree.sizes
 ))
 expect_identical(
   forced$state[[1L]]$forests[[1L]][c("tree.vars", "tree.sizes", "tree.values")],
@@ -339,7 +421,7 @@ heteroscedastic <- afterCollapse(variance = TRUE)
 merged <- heteroscedastic()
 merged$storeState()
 staleVariance <- merged$state
-staleVariance[[1L]][varianceFields] <- warmed(variance = TRUE)$state[[
+staleVariance[[1L]][varianceFields] <- nested(variance = TRUE)$state[[
   1L
 ]][varianceFields]
 expect_false(identical(
@@ -366,10 +448,10 @@ reloaded <- reloadOf(stored)
 revived <- reloadOf(stored)
 stateless <- reloadOf(stored)
 expect_false(isLive(reloaded))
-expect_identical(reloaded$state, own$state)
-expect_identical(reloaded$setState(own$state), FALSE)
+expect_identical(reloaded$state, nestedState)
+expect_identical(reloaded$setState(nestedState), FALSE)
 expect_true(isLive(reloaded))
-expect_identical(reloaded$state, own$state)
+expect_identical(reloaded$state, nestedState)
 # the engine it is left with holds the saved state repaired, as the engine
 # any other call rebuilds does, and not the trees of a new sampler
 engineState <- function(sampler) {
@@ -381,16 +463,16 @@ expect_false(identical(
   engineState(reloaded)[[1L]]$forests[[1L]]$tree.sizes,
   rep(1L, 10L)
 ))
-expect_null(reloaded$setState(own$state, forceUpdate = TRUE))
+expect_null(reloaded$setState(nestedState, forceUpdate = TRUE))
 expect_true(isLive(reloaded))
 stateless$state <- NULL
-expect_identical(stateless$setState(own$state), FALSE)
+expect_identical(stateless$setState(nestedState), FALSE)
 expect_false(isLive(stateless))
 expect_null(stateless$state)
-expect_null(stateless$setState(own$state, forceUpdate = TRUE))
+expect_null(stateless$setState(nestedState, forceUpdate = TRUE))
 expect_true(isLive(stateless))
 # the field is the chain the forced install left, not the state handed in
-expect_false(identical(stateless$state, own$state))
+expect_false(identical(stateless$state, nestedState))
 expect_identical(stateless$state[[1L]], engineState(stateless)[[1L]])
 
 # ---- not clean: a side for missing values on a column never missing -------
@@ -406,35 +488,6 @@ expect_false(any(forced$state[[1L]]$forests[[1L]]$tree.flags == as.raw(3L)))
 
 # ---- not clean, and repaired: a tree its forest does not allow ------------
 
-# Tree 1 of a stored block, split variables and values (cut points and leaf
-# values as stored), and the block with a hand-built tree in its place.
-firstTree <- function(block, prefix) {
-  size <- block[[paste0(prefix, ".sizes")]][1L]
-  list(
-    vars = block[[paste0(prefix, ".vars")]][seq_len(size)],
-    values = readBin(block[[paste0(prefix, ".values")]], "double", size)
-  )
-}
-withFirstTree <- function(block, prefix, tree) {
-  field <- function(name) paste0(prefix, ".", name)
-  old <- seq_len(block[[field("sizes")]][1L])
-  block[[field("vars")]] <- c(tree$vars, block[[field("vars")]][-old])
-  block[[field("values")]] <- c(
-    writeBin(tree$values, raw()),
-    block[[field("values")]][-seq_len(length(old) * 8L)]
-  )
-  # 2 tags a threshold split
-  block[[field("flags")]] <- c(
-    as.raw(2L * (tree$vars > 0L)),
-    block[[field("flags")]][-old]
-  )
-  block[[field("sizes")]][1L] <- length(tree$vars)
-  block
-}
-cutOf <- function(j) {
-  cuts <- attr(own$state, "cutPoints")[[j]]
-  cuts[length(cuts) %/% 2L]
-}
 cut <- vapply(1:3, cutOf, 0)
 left <- x[, 1L] <= cut[1L]
 weightedMean <- function(values, rows) sum(values * rows) / sum(rows)
