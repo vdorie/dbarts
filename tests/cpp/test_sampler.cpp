@@ -9114,9 +9114,8 @@ static void testMultinomialSetData() {
           "multinomial setData: a swap to more rows draws as a twin created "
           "on them, the old buffers overwritten");
   }
-  // E2: the same rows back. At an unchanged row count each tree keeps its
-  // rows' order, so the swapped sampler and its twin both start from an
-  // install of one state, which routes the rows in the same order
+  // E2: the same rows back, into one of two samplers that start from an install
+  // of one state
   {
     MultinomialRows rows(40, 10, true);
     ext_rng* rngRun = makeSeamRng(82u);
