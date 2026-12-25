@@ -2313,8 +2313,8 @@ public:
   /// vector.
   bool fitsWithoutOffset(double* out) {
     if (numReportedLocations() > 1) return false;
-    scaleAndShift(combinedFits(), data_.numObservations, response_->fitScale(),
-                  response_->fitShift(), out);
+    scaleAndShift(combinedFits(), nullptr, data_.numObservations,
+                  response_->fitScale(), response_->fitShift(), out);
     return true;
   }
 
@@ -7692,37 +7692,33 @@ private:
     return finite;
   }
 
-  /// Writes \p scale times each of \p count values plus \p shift to \p out
-  /// and returns whether every value written is finite, tested as written.
-  static bool scaleAndShift(const double* values, std::size_t count,
-                            double scale, double shift, double* out) {
-    bool finite = true;
-    for (std::size_t i = 0; i < count; ++i) {
-      out[i] = scale * values[i] + shift;
-      finite &= std::fabs(out[i]) <= DBL_MAX;
-    }
-    return finite;
-  }
-
-  /// Adds each of \p count values to \p out and returns whether every sum
-  /// is finite, tested as written.
-  static bool addInPlace(const double* values, std::size_t count,
-                         double* out) {
-    bool finite = true;
-    for (std::size_t i = 0; i < count; ++i) {
-      out[i] += values[i];
-      finite &= std::fabs(out[i]) <= DBL_MAX;
-    }
-    return finite;
+  /// Writes \p scale times each of \p count values plus \p shift, and plus its
+  /// \p offset where that is not null, to \p out and returns whether every
+  /// value written is finite.
+  static bool scaleAndShift(const double* values, const double* offset,
+                            std::size_t count, double scale, double shift,
+                            double* out) {
+    const auto write = [out, count](const auto& valueOf) {
+      bool finite = true;
+      for (std::size_t i = 0; i < count; ++i) {
+        out[i] = valueOf(i);
+        finite &= std::fabs(out[i]) <= DBL_MAX;
+      }
+      return finite;
+    };
+    if (offset == nullptr)
+      return write([=](std::size_t i) { return scale * values[i] + shift; });
+    return write(
+      [=](std::size_t i) { return scale * values[i] + shift + offset[i]; });
   }
 
   /// Forms the training fits a draw reports in reportedFits_, one channel per
   /// reported location, location-major: each channel of the combined fits
   /// under the response's scale and shift, as fitsWithoutOffset writes the
-  /// one, plus any offset; and returns whether every value is finite, tested
-  /// as the last pass writes it. checkSweep forms them, passing the result to
-  /// firstNonFinite, every sweep that keeps a draw and no linear-leaf mark
-  /// stops, and every other sweep whose totals do not answer for them;
+  /// one, plus any offset, which is part of the fit as in the test fits; and
+  /// returns whether every value is finite. checkSweep forms them, passing the
+  /// result to firstNonFinite, every sweep that keeps a draw and no linear-leaf
+  /// mark stops, and every other sweep whose totals do not answer for them;
   /// storeSample copies the values, so a draw stores exactly the values the
   /// check passed.
   bool formReportedFits() {
@@ -7732,21 +7728,13 @@ private:
     const double* combined = combinedFits();
     const double scale = response_->fitScale();
     const double shift = response_->fitShift();
-    // any offset is part of the fit, as in the test fits; its add stays a
-    // SEPARATE pass over the whole vector, never fused into the scale/shift
-    // loop: fusing would move the draws off their recorded bitwise class. A
-    // softmax's probability channels would take no per-observation offset,
-    // but multinomial creation carries none and the pointer stays null.
+    // a softmax's probability channels take no offset, and multinomial creation
+    // carries none
     const double* offset = response_->offset();
     bool finite = true;
-    for (std::size_t loc = 0; loc < numLocations; ++loc) {
-      double* out = reportedFits_.data() + loc * n;
-      bool written = scaleAndShift(combined + loc * n, n, scale, shift, out);
-      // under an offset the add's test alone answers for both passes: a value
-      // the scale pass left infinite or NaN stays so whatever is added to it,
-      // and an infinite offset makes the sum not finite
-      finite &= offset != nullptr ? addInPlace(offset, n, out) : written;
-    }
+    for (std::size_t loc = 0; loc < numLocations; ++loc)
+      finite &= scaleAndShift(combined + loc * n, offset, n, scale, shift,
+                              reportedFits_.data() + loc * n);
     return finite;
   }
 
