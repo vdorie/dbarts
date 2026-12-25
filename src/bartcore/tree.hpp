@@ -1062,8 +1062,8 @@ public:
   void restoreSubtree(const SubtreeSnapshot& snapshot) {
     for (size_t i = 0; i < snapshot.nodeIds.size(); ++i)
       at(snapshot.nodeIds[i]) = snapshot.nodeCopies[i];
-    std::memcpy(indices + snapshot.begin, snapshot.indexSegment.data(),
-                snapshot.indexSegment.size() * sizeof(index_t));
+    std::copy(snapshot.indexSegment.begin(), snapshot.indexSegment.end(),
+              indices + snapshot.begin);
   }
 
   /// Takes \p count rows of \p block, the training or the test rows of
