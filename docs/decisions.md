@@ -11240,6 +11240,13 @@ The rule: (a). The alternative was (b). The cost is those 57 to 88 hours before 
 Nothing to build. Confirms dec-B1030. See also: [dec-B1030], [dec-B1032].
 Record: docs/plans/engine-abstractions.md, Totals; scratch/retro-2026-12-25/REPLAY.md. Marked: ruled by the maintainer, 2026-12-25. [dec-B1045]
 
+**New work joins the 1.0-0 list as it has; there is no entry test**
+From 2026-12-11 to 2026-12-25, 111 items were filed for 1.0-0 and 113 closed. Of about 412 agent hours on the new ones, 197 went to items labeled neither a needed fix nor a regression: 136 from the maintainer's rulings and requests, 61 from what agents and reviewers found (labels by one agent, a second agreeing on 29 of 30).
+Shown: (a) the filing script takes an item for 1.0-0 only with a reason (a wrong answer, something that cannot change after release, a promise, something users meet early, or his word), and each decision brought to him gives its fix's hours, recommended; (b) a closed list: wrong answers and what cannot change after release alone; (c) as it stands. The maintainer, 2026-12-25: "So far I've agreed with what has been added, so (c) feels fine".
+The rule: (c). The alternatives were (a) and (b). The cost: at the window's rate of new work the list takes about 27 to 45 days (estimate).
+Nothing to build. See also: [dec-B1045].
+Record: scratch/retro-2026-12-25/P.md, R.md, REPLAY.md. Marked: ruled by the maintainer, 2026-12-25. [dec-B1046]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
