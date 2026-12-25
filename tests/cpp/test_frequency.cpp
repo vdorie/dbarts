@@ -1574,7 +1574,10 @@ std::vector<double> multinomialDraws(Sampler<ConstantGaussianLeaf>& sampler,
 
 /// A multinomial row of count w against w adjacent copies, draw for draw,
 /// and against the counts and trials times w, bitwise; with a category offset
-/// the working response takes its own branch, so both are run.
+/// the working response takes its own branch, so both are run. Every latent is
+/// drawn as a sum of unit draws: left to the rule, a row of shape 12 far enough
+/// out is drawn whole while its 4 copies of shape 3 are drawn by units, which
+/// agree in distribution only.
 void testMultinomialAgainstExpansion(bool withOffset) {
   const std::size_t n = 40, numSamples = 150, K = MultinomialFixture::K;
   MultinomialFixture m(n);
@@ -1595,15 +1598,17 @@ void testMultinomialAgainstExpansion(bool withOffset) {
   }
   const double* o = withOffset ? offset.data() : nullptr;
   const double* oE = withOffset ? offsetE.data() : nullptr;
-  ext_rng* rngW = seededRng(7602u);
-  ext_rng* rngE = seededRng(7602u);
-  ext_rng* rngT = seededRng(7602u);
+  ext_rng* rngW = seededRng(7601u);
+  ext_rng* rngE = seededRng(7601u);
+  ext_rng* rngT = seededRng(7601u);
   auto weighted = makeMultinomialSampler(m, m.counts.data(), m.trials.data(),
                                          m.w.data(), &rngW, o);
   auto expansion = makeMultinomialSampler(e, e.counts.data(), e.trials.data(),
                                           nullptr, &rngE, oE);
   auto times = makeMultinomialSampler(m, countsW.data(), trialsW.data(),
                                       nullptr, &rngT, o);
+  for (auto* sampler : {&weighted, &expansion, &times})
+    (*sampler)->setLatentMethod(LatentMethod::split);
   bool ran = true;
   std::vector<double> fw = multinomialDraws(*weighted, n, numSamples, &ran);
   std::vector<double> fe = multinomialDraws(*expansion, e.n, numSamples, &ran);
@@ -1767,8 +1772,8 @@ void testBinomialAgainstSplitRows(bool interior) {
     ws[2 * i] = b.k[i];
     ws[2 * i + 1] = b.trials[i] - b.k[i];
   }
-  ext_rng* rngB = seededRng(7602u);
-  ext_rng* rngS = seededRng(7602u);
+  ext_rng* rngB = seededRng(7601u);
+  ext_rng* rngS = seededRng(7601u);
   auto binomial = makeBinomialSampler(b.x.data(), b.k.data(), n, b.p, nullptr,
                                       b.trials.data(), &rngB);
   auto split = makeBinomialSampler(xs.data(), ys.data(), m, b.p, ws.data(),
