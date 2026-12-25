@@ -619,7 +619,10 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   vector or
   [`sparseFactor`](https://vdorie.github.io/dbarts/reference/sparseFactor.md),
   matched by label against the training levels, as a whole data-frame
-  update is coded; several columns take a data frame. A label the column
+  update is coded; several columns take a data frame, whose columns are
+  matched by name to those of `column`, as a matrix with column names
+  is; one column given for one is taken whatever its name. A data frame
+  given to `setPredictor` may hold sparse columns. A label the column
   does not declare is refused by name, as is a number, which could only
   be read as an internal code. A missing label is a missing value:
   `setPredictor` takes it whether or not the column has held one, and

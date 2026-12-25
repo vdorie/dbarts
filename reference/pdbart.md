@@ -62,8 +62,10 @@ plot(
   passed first. A `bart` model kept without its trees or sampler is
   refit from its stored call by the function that made it, with a
   warning of class `dbartsFallbackWarning`, and is refused if no call
-  was kept; a sampler without `keepTrees` is run, generating fresh
-  samples and changing its state, with the same warning.
+  was kept; a sampler with `keepTrees` is read at the draws it has kept,
+  and one without is run, generating fresh samples and changing its
+  state, with the same warning. With a variance forest the curve is that
+  of the mean.
 
 - data:
 
@@ -76,14 +78,15 @@ plot(
   Integer, character vector, or the right-hand side of a formula
   indicating which variables are to be plotted. In a formula fit, these
   are variables of the data, named, and every term built from one -
-  `log(a)`, `poly(a, 2)` - moves with it; a column number is refused.
-  Otherwise, in `pdbart`, corresponds to the variables (columns of the
-  predictor matrix) for which a plot is to be constructed. In
-  `plot.pdbart`, the positions in the list returned by `pdbart`, or the
-  names of its variables, for which plots are to be constructed. In
-  `pd2bart`, the indices of a pair of variables (columns of the
-  predictor matrix) to plot. If `NULL` a default of all columns is used
-  for `pdbart` and the first two columns is used for `pd2bart`.
+  `log(a)`, `poly(a, 2)` - moves with it; a column number is refused,
+  and so is a variable that is a matrix of several columns. Otherwise,
+  in `pdbart`, corresponds to the variables (columns of the predictor
+  matrix) for which a plot is to be constructed. In `plot.pdbart`, the
+  positions in the list returned by `pdbart`, or the names of its
+  variables, for which plots are to be constructed. In `pd2bart`, the
+  indices of a pair of variables (columns of the predictor matrix) to
+  plot. If `NULL` a default of all columns is used for `pdbart` and the
+  first two columns is used for `pd2bart`.
 
 - levs:
 

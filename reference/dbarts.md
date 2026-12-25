@@ -185,7 +185,9 @@ dbarts(
   link directly: a `"probit"` fit assumes \\P(Y = 1 \mid X = x) =
   \Phi(f(x) + \mathrm{offset})\\, where \\\Phi\\ is the standard normal
   cumulative distribution function, and a `"logistic"` fit the analogous
-  model on the logistic link.
+  model on the logistic link. One number, or one value for each row. A
+  matrix of one column, as [`scale`](https://rdrr.io/r/base/scale.html)
+  returns, is read as a vector, for `offset.test` as well.
 
 - offset.test:
 
