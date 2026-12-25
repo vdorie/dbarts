@@ -4722,16 +4722,12 @@ public:
   /// Rollback re-route: every tree \p state was prepared for, which are all the
   /// validate phase can have re-routed, goes back to the partition it had once
   /// the sampler has restored the store's old codes. Nothing else has to be put
-  /// back: the validate phase writes no fit, no leaf value, no variance factor.
+  /// back: the validate phase writes no fit, no leaf value, no variance factor,
+  /// and leaf covariates are gathered with the fits, after it.
   void repartitionTrees(const ForestRevalidation& state) noexcept {
-    for (size_t f = 0; f < forests_.size(); ++f) {
-      Forest<L, ResidT>& forest = forests_[f];
-      // the restored raw values re-gather to exactly the old covariates
-      if constexpr (CovariateLeafModel<L>)
-        forest.leaf.regatherTrainingCovariates(data_);
+    for (size_t f = 0; f < forests_.size(); ++f)
       for (size_t t : state.survivors[f])
-        forest.trees[t].repartitionSubtree(data_, 0);
-    }
+        forests_[f].trees[t].repartitionSubtree(data_, 0);
     for (size_t j : state.varianceSurvivors)
       varianceForest_->trees[j].repartitionSubtree(data_, 0);
   }

@@ -7576,10 +7576,9 @@ static std::vector<double> creationDraws(SamplerBase& sampler,
   return fits;
 }
 
-// Every factory's sampler reads a sparse design through its CSC arrays: where
-// the store densifies the columns its draws are the dense block's bit for bit,
-// and where it keeps them in rank storage they are to rounding, sums there
-// running over the rows in another order.
+// Every factory's sampler reads a sparse design through its CSC arrays, and its
+// draws are the dense block's bit for bit, whether the store densifies the
+// columns or keeps them in rank storage.
 static void testCreationsReadSparsePredictors() {
   std::uint64_t savedRngState = rngState;
   CreationFixture fixture;
@@ -7608,12 +7607,8 @@ static void testCreationsReadSparsePredictors() {
       if (made) {
         std::vector<double> dense = creationDraws(*ofDense, numSweeps);
         std::vector<double> csc = creationDraws(*ofSparse, numSweeps);
-        double worst = 0.0;
-        for (size_t i = 0; i < dense.size(); ++i)
-          worst = std::max(worst, std::fabs(dense[i] - csc[i]));
-        check(rank ? worst < 1e-9 : dense == csc,
-              (name + (rank ? ": rank storage draws the dense block's to "
-                              "rounding"
+        check(dense == csc,
+              (name + (rank ? ": rank storage draws the dense block's"
                             : ": densified columns draw the dense block's"))
                 .c_str());
       }

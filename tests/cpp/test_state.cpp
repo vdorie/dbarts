@@ -5494,11 +5494,7 @@ static void testWeightedGridState() {
     results.sigma = draws[k].data();
     samplers[k]->run(0, 5, results);
   }
-  // to rounding: a rebuild routes rows in an order its history sets
-  double gap = 0.0;
-  for (size_t d = 0; d < draws[0].size(); ++d)
-    gap = std::max(gap, std::fabs(draws[0][d] - draws[1][d]));
-  check(gap < 1e-10,
+  check(draws[0] == draws[1],
         "a sampler whose weights went out and back draws what its twin draws");
 
   // setCutPoints: the held grid keeps its weights, another drops them

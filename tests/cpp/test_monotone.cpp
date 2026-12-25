@@ -1047,14 +1047,11 @@ struct Arrival {
 // What of b differs from a among the things a refused update leaves alone,
 // or null: the codes, has-missing flags and cut grids, and per chain the
 // generator, every tree with its leaf values and row-to-leaf map, the cached
-// fits and sigma. At tolerance 0 all of it bit for bit; a positive tolerance
-// is for the leaf values, fits and sigma alone. The order a leaf's rows are
-// held in is left out: a refusal re-routes twice and may leave another. Each
-// partition is held to its own chain's map instead.
-const char* arrivalDifference(Arrival& a, Arrival& b, double tolerance) {
-  auto same = [tolerance](double u, double v) {
-    return tolerance > 0.0 ? std::fabs(u - v) <= tolerance
-                           : std::memcmp(&u, &v, sizeof(double)) == 0;
+// fits and sigma, all of it bit for bit. Each partition is held to its own
+// chain's map.
+const char* arrivalDifference(Arrival& a, Arrival& b) {
+  auto same = [](double u, double v) {
+    return std::memcmp(&u, &v, sizeof(double)) == 0;
   };
   auto& sa = a.sampler();
   auto& sb = b.sampler();
@@ -1117,17 +1114,14 @@ void checkAt(bool condition, const std::string& label, const char* what) {
   check(condition, message.c_str());
 }
 
-// a and b are twins bit for bit, and three sweeps of each later draw the same
-// trees with values, fits and sigma equal to rounding. Not bit for bit then:
-// a sweep sums over a leaf's rows in the order the leaf holds them, which any
-// re-route can change, a refused update's included.
+// a and b are twins bit for bit, and are still after three sweeps of each.
 void checkTwins(Arrival& a, Arrival& b, const std::string& label) {
   for (int pass = 0; pass < 2; ++pass) {
     if (pass == 1) {
       a.sweep(3);
       b.sweep(3);
     }
-    const char* difference = arrivalDifference(a, b, pass == 0 ? 0.0 : 1e-12);
+    const char* difference = arrivalDifference(a, b);
     std::string what = pass == 0 ? "the sampler is its twin"
                                  : "three sweeps later it draws as its twin";
     if (difference != nullptr)

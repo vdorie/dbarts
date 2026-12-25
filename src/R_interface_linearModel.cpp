@@ -4,7 +4,7 @@
 #include <cfloat>    // DBL_EPSILON
 #include <cmath>     // isfinite, sqrt
 #include <cstddef>
-#include <numeric>   // inner_product, iota
+#include <numeric>   // iota
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -80,9 +80,14 @@ public:
                     &numResponses, &tolerance, coefficients.data(),
                     residuals.data(), effects.data(), &result.rank,
                     pivot.data(), auxiliary.data(), work.data());
-    // summed as R's sum() does
-    result.sumOfSquares = std::inner_product(
-      residuals.begin(), residuals.end(), residuals.begin(), 0.0L);
+    // summed as R's sum() sums the squares: each is rounded before it is added,
+    // so it has a statement of its own, which no compiler may fuse with the sum
+    long double sum = 0.0L;
+    for (double residual : residuals) {
+      const double square = residual * residual;
+      sum += square;
+    }
+    result.sumOfSquares = static_cast<double>(sum);
     return result;
   }
 

@@ -426,18 +426,12 @@ struct Twin {
   }
 };
 
-/// How much of a twin a failed step must leave. A repartition that is put
-/// back orders the rows within a leaf otherwise, so the next draws then sum
-/// them in another order and agree only to rounding.
-enum class Alike { stateAndNextDraws, state };
-
-/// Whether \p sampler is bit for bit \p twin.
+/// Whether \p sampler is bit for bit \p twin, its next draws included.
 template <typename S>
-bool isTheTwin(S& sampler, const Twin& twin,
-               Alike alike = Alike::stateAndNextDraws) {
+bool isTheTwin(S& sampler, const Twin& twin) {
   Twin mine(sampler);
   return mine.store == twin.store && statesIdentical(mine.state, twin.state) &&
-         (alike == Alike::state || statesIdentical(mine.next, twin.next));
+         statesIdentical(mine.next, twin.next);
 }
 
 /// A step that leaves the sampler as it was whenever it fails: the sampler
@@ -446,8 +440,7 @@ bool isTheTwin(S& sampler, const Twin& twin,
 template <typename Started, typename Step>
 void checkFailuresLeaveTheTwin(Started&& started, Step&& step,
                                const std::string& name,
-                               Failing failing = Failing::one,
-                               Alike alike = Alike::stateAndNextDraws) {
+                               Failing failing = Failing::one) {
   const Twin twin(*started());
   auto counted = started();
   long allocations = countAllocations([&]() { step(*counted); });
@@ -460,14 +453,13 @@ void checkFailuresLeaveTheTwin(Started&& started, Step&& step,
                  nullptr, failing))
       continue;
     ++failed;
-    if (isTheTwin(*sampler, twin, alike)) ++twins;
+    if (isTheTwin(*sampler, twin)) ++twins;
   }
   check(failed > 0 && !otherException,
         (name + ": allocation failures reach the caller").c_str());
   check(twins == failed,
         (name + ": after each failure the sampler is bit for bit one never "
-                "given the call" +
-         (alike == Alike::state ? "" : ", and its next sweep draws the same"))
+                "given the call, and its next sweep draws the same")
           .c_str());
   printf("ok: %s, the sampler as it was (%ld failures)\n", name.c_str(),
          failed);
@@ -525,7 +517,7 @@ void checkFailuresLeaveACopy(Make&& make, const SamplerStateData& start,
     if (make()->setState(left, nullptr)) ++copied;
     if (again == MadeAgain::goesOn || keptDrawsIdentical(left, held)) ++kept;
     step(*sampler);
-    if (again == MadeAgain::goesOn || isTheTwin(*sampler, twin, Alike::state))
+    if (again == MadeAgain::goesOn || isTheTwin(*sampler, twin))
       ++completed;
   }
   check(failed > 0 && !otherException,
@@ -1857,7 +1849,7 @@ void runWholeUpdateArms(const MissingData& data, Make&& make, bool pairs,
       [&](S& s) {
         (void) s.setPredictor(moved, false, true, SplitPlacement::byValue);
       },
-      "setPredictor with new grids" + which, Failing::one, Alike::state);
+      "setPredictor with new grids" + which);
   }
   if (!pairs) return;
 
