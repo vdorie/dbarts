@@ -3951,9 +3951,8 @@ private:
   using Revalidation = typename Chain<L, ResidT>::ForestRevalidation;
 
   /// Chain::prepareRevalidation over every chain, before a change to
-  /// \p columns (null for a whole-matrix swap), which prunes the trees of
-  /// forests past the first that cannot be affected. A throw leaves the
-  /// sampler as it was.
+  /// \p columns (null for a whole-matrix swap), which leaves out the trees that
+  /// cannot be affected. A throw leaves the sampler as it was.
   std::vector<Revalidation> prepareRevalidation(const size_t* columns,
                                                 size_t numColumns) {
     std::vector<Revalidation> state(chains_.size());
@@ -4264,7 +4263,8 @@ private:
       data_.gatheredRawValues = std::move(oldGatheredRaw);
       data_.restoreOwnedDenseColumns(oldOwnedDense);
       strategy.restore(updateCutPoints);
-      for (auto& chain : chains_) chain->repartitionTrees();
+      for (size_t c = 0; c < chains_.size(); ++c)
+        chains_[c]->repartitionTrees(revalidation[c]);
     };
     bool allValid;
     try {
@@ -4427,13 +4427,10 @@ private:
       }
     }
 
-    /// The session moves exactly one column, so the revalidation prunes
-    /// against that column alone - the same predicate that built the cache.
-    /// The cache is the subset of the revalidated set that drops forest 0's
-    /// non-splitting trees, whose partitions the revalidation reproduces
-    /// unchanged, so no leaf it did not guard can empty and this returns true
-    /// by construction. The variance arm is guarded and revalidated on the same
-    /// predicate with no exemption, so the two sets coincide there. The
+    /// The session moves exactly one column, so the revalidation visits the
+    /// trees the cache holds and, where a linear leaf reads the column, the
+    /// rest, whose partitions it reproduces unchanged. No leaf the cache did
+    /// not guard can empty, and this returns true by construction. The
     /// monotone order the revalidation also judges can move only with the
     /// column's has-missing flag, which the guard lets rise only where the
     /// order holds under the directions drawn with it.

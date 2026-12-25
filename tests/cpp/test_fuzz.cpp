@@ -64,26 +64,13 @@ struct FuzzNode {
   bool operator==(const FuzzNode&) const = default;
 };
 
-// One tree's live geometry: its arena, its pooled-mask pool, and the partition
-// its index buffer expresses - observation i's owning bottom node, read off
-// the live begin/end ranges.
-//
-// leafOwner, and NOT the raw index buffer: the rollback re-routes from the root
-// (Chain::repartitionTrees), and the kernel's partition is not order-stable, so
-// a rejected transaction restores each leaf's MEMBERSHIP but generally permutes
-// its members. Measured on the shipped rollback, across both the old
-// forest-0-only revalidation and the widened per-forest one: every other
-// family below - codes, cuts, the whole persisted state, split
-// rules, index RANGES, fits and totalFits - comes back bitwise, and only the
-// within-leaf order moves. Recorded here rather than asserted because it is
-// pre-existing behavior with a live baseline over it (the predreject
-// equivalence scenario runs a second leg after a rejected transaction, so
-// whatever the permutation does to a later sweep's reduction order is pinned
-// bitwise there).
+// One tree's live geometry: its arena, its pooled-mask pool, and its index
+// buffer. A leaf's rows ascend, so a rollback that re-routes a tree from its
+// root brings back the buffer itself and not each leaf's members alone.
 struct FuzzTree {
   std::vector<FuzzNode> nodes;
   std::vector<std::uint64_t> maskPool;
-  std::vector<int32_t> leafOwner;
+  std::vector<index_t> indices;
   bool operator==(const FuzzTree&) const = default;
 };
 
@@ -117,8 +104,7 @@ static FuzzTree fuzzCaptureTree(const Tree& tree, size_t n) {
                             nd.begin, nd.end};
   }
   out.maskPool = tree.maskPool;
-  out.leafOwner.assign(n, invalidNode);
-  fuzzFillOwner(tree, 0, out.leafOwner);
+  out.indices.assign(tree.indices, tree.indices + n);
   return out;
 }
 
@@ -1468,9 +1454,9 @@ static void testSnapshotCoversEveryFamily() {
       {"a tau partition range",
        [](FuzzSnap& t) { ++t.geom.trees[0][1][0].nodes[0].end; }},
       {"a mean leaf assignment",
-       [](FuzzSnap& t) { ++t.geom.trees[0][0][0].leafOwner[0]; }},
+       [](FuzzSnap& t) { ++t.geom.trees[0][0][0].indices[0]; }},
       {"a tau leaf assignment",
-       [](FuzzSnap& t) { ++t.geom.trees[0][1][0].leafOwner[0]; }},
+       [](FuzzSnap& t) { ++t.geom.trees[0][1][0].indices[0]; }},
       {"a pooled mask word",
        [](FuzzSnap& t) { t.geom.trees[0][0][0].maskPool.push_back(1ull); }},
       {"mean tree fits", [](FuzzSnap& t) { t.geom.fits[0][0][0] += 1.0; }},
@@ -1479,7 +1465,7 @@ static void testSnapshotCoversEveryFamily() {
       {"tau totalFits", [](FuzzSnap& t) { t.geom.totals[0][1][0] += 1.0; }},
       {"chain 1's tau fits", [](FuzzSnap& t) { t.geom.fits[1][1][0] += 1.0; }},
       {"chain 1's tau partition",
-       [](FuzzSnap& t) { ++t.geom.trees[1][1][0].leafOwner[0]; }},
+       [](FuzzSnap& t) { ++t.geom.trees[1][1][0].indices[0]; }},
     });
     for (size_t c = 0; c < 2; ++c) ext_rng_destroy(rngs[c]);
   }
@@ -1513,7 +1499,7 @@ static void testSnapshotCoversEveryFamily() {
       {"a variance partition range",
        [](FuzzSnap& t) { ++t.geom.varianceTrees[0][0].nodes[0].end; }},
       {"a variance leaf assignment",
-       [](FuzzSnap& t) { ++t.geom.varianceTrees[0][0].leafOwner[0]; }},
+       [](FuzzSnap& t) { ++t.geom.varianceTrees[0][0].indices[0]; }},
       {"a variance factor",
        [](FuzzSnap& t) { t.geom.varianceFactors[0][0] += 1.0; }},
       {"the combined variance",
@@ -1954,15 +1940,10 @@ static F6Capture f6Capture(Sampler<ConstantGaussianLeaf>& s) {
 // totalFits keeps every contribution bitwise, where an unpruned rebuild would
 // round trip it through a subtract and an add.
 //
-// Asserted for f >= 1 and for the variance forest, whose factor slab and
-// combined variance are the scale analogs of a fit slab and a totalFits.
-// Forest 0 is NEVER pruned, by rule: its subtract-then-add round trip IS the
-// recorded single-forest arithmetic, and (T - f) + f differs from T at the last
-// ulp on a few percent of rows, so pruning it would move an equivalence
-// baseline. The asymmetry is deliberate and the count this test prints is the
-// measurement of it - not a bug.
+// Asserted for every forest, the variance forest among them, whose factor slab
+// and combined variance are the scale analogs of a fit slab and a totalFits.
 static void testUntouchedTreeExactness() {
-  size_t skipped = 0, forestZeroTotalMoves = 0, varianceSkipped = 0;
+  size_t skipped = 0, forestsSkipped = 0, varianceSkipped = 0;
   size_t varianceForestsSkipped = 0;
   for (int shape = 0; shape < 4; ++shape) {
     rngState = 0x6C1F3A55D0027Bull + static_cast<uint64_t>(shape);
@@ -1997,7 +1978,7 @@ static void testUntouchedTreeExactness() {
 
       for (size_t c = 0; c < s.numChains(); ++c) {
         const auto& ch(s.chain(c));
-        for (size_t f = 1; f < ch.numForests(); ++f) {
+        for (size_t f = 0; f < ch.numForests(); ++f) {
           bool forestUntouched = true;
           for (size_t t = 0; t < ch.numTreesInForest(f); ++t) {
             std::memset(uses.data(), 0, p * sizeof(std::uint32_t));
@@ -2012,13 +1993,13 @@ static void testUntouchedTreeExactness() {
                   "an untouched tree's leaf parameters are bitwise "
                   "unchanged");
           }
-          if (forestUntouched)
+          if (forestUntouched) {
+            ++forestsSkipped;
             check(before.totals[c][f] == after.totals[c][f],
                   "a forest no touched column reaches keeps its totalFits "
                   "bitwise");
+          }
         }
-        // the same for the variance forest, which prunes on the same predicate
-        // with no forest-0 exemption
         if (ch.hasVarianceForest()) {
           bool varianceUntouched = true;
           for (size_t j = 0; j < ch.numVarianceTrees(); ++j) {
@@ -2041,22 +2022,97 @@ static void testUntouchedTreeExactness() {
                   "s^2(x) bitwise");
           }
         }
-        // the measured asymmetry, reported rather than asserted
-        for (size_t i = 0; i < n; ++i)
-          if (before.totals[c][0][i] != after.totals[c][0][i])
-            ++forestZeroTotalMoves;
       }
     }
     ext_rng_destroy(r);
   }
   check(skipped > 0, "the pruning actually skipped trees");
+  check(forestsSkipped > 0, "the pruning skipped a whole forest");
   check(varianceSkipped > 0, "the pruning skipped variance trees too");
   check(varianceForestsSkipped > 0,
         "the pruning skipped a whole variance forest");
-  printf("ok: untouched-tree exactness (%zu pruned trees checked, %zu of them "
-         "variance, %zu whole variance forests; forest 0's unpruned round trip "
-         "moved totalFits on %zu rows)\n", skipped, varianceSkipped,
-         varianceForestsSkipped, forestZeroTotalMoves);
+  printf("ok: untouched-tree exactness (%zu trees and %zu forests, %zu trees "
+         "and %zu forests of the variance)\n", skipped, forestsSkipped,
+         varianceSkipped, varianceForestsSkipped);
+}
+
+// A linear leaf's covariate moves the fits of every tree, those that split on
+// no column that moved among them: after an accepted transaction each tree fits
+// its unmoved leaf parameters on the new values, and the total is their sum. A
+// state put back into its own sampler rebuilds every fit from the parameters
+// and the covariates as they stand, which is what the transaction's are held
+// to. Another column leaves the trees that do not split on it as they were.
+static void testLinearCovariateMove() {
+  rngState = 0x2F9C51E07A3D44ull;
+  const size_t n = 200, p = 3;
+  std::vector<double> x(n * p), y(n);
+  for (double& value : x) value = runif01();
+  for (size_t i = 0; i < n; ++i)
+    y[i] = (x[i] > 0.5 ? 2.0 * x[i + 2 * n] : 0.0) + x[i + n] +
+           0.3 * (runif01() - 0.5);
+  size_t covariate = 2;
+  SamplerOptions options;
+  options.numTrees = 12;
+  options.leafCovariateColumns = &covariate;
+  options.numLeafCovariates = 1;
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(rng, 5150u);
+  Sampler<LinearGaussianLeaf> s(x.data(), y.data(), n, p, nullptr, nullptr,
+                                ResponseFamily::gaussian, 1.0, 3.0, 0.4,
+                                options, &rng);
+  Results none;
+  s.run(40, 0, none);
+  const auto& chain(s.chain(0));
+
+  auto treeFits = [&]() {
+    std::vector<double> fits(n * options.numTrees);
+    TestPeer::forestTreeFits(chain, 0, fits.data());
+    return fits;
+  };
+  auto splitsOn = [&](size_t t, size_t column) {
+    std::vector<std::uint32_t> uses(p, 0);
+    chain.tree(t).countVariableUses(uses.data());
+    return uses[column] != 0;
+  };
+
+  size_t followed = 0, left = 0;
+  for (size_t column : {covariate, size_t(0)}) {
+    std::vector<double> candidate(n);
+    for (size_t i = 0; i < n; ++i)
+      candidate[i] = x[column * n + i] + 0.004 * (runif01() - 0.5);
+    std::vector<double> fitsBefore = treeFits();
+    check(s.updatePredictor(candidate.data(), &column, 1, false, false) ==
+            PredictorUpdateResult::accepted,
+          "a small move of a linear leaf's data is accepted");
+    std::vector<double> fits = treeFits(), totals = forestTotals(s, 0);
+    for (size_t t = 0; t < options.numTrees; ++t) {
+      if (splitsOn(t, column)) continue;
+      const bool same = std::equal(fits.begin() + static_cast<long>(t * n),
+                                   fits.begin() + static_cast<long>((t + 1) * n),
+                                   fitsBefore.begin() + static_cast<long>(t * n));
+      if (column == covariate) followed += !same;
+      else left += same;
+      check(same == (column != covariate),
+            "a tree that does not split on the column follows it where its "
+            "leaves read it, and stays where they do not");
+    }
+    SamplerStateData state;
+    s.getState(state);
+    check(s.setState(state, nullptr), "the state returns to its own sampler");
+    std::vector<double> rebuilt = treeFits(), sums = forestTotals(s, 0);
+    double worst = 0.0;
+    for (size_t i = 0; i < fits.size(); ++i)
+      worst = std::max(worst, std::fabs(fits[i] - rebuilt[i]));
+    for (size_t i = 0; i < n; ++i)
+      worst = std::max(worst, std::fabs(totals[i] - sums[i]));
+    check(worst < 1.0e-12,
+          "every tree fits its leaf parameters on the values that moved");
+  }
+  check(followed > 0 && left > 0,
+        "trees that do not split on the column occur both ways");
+  ext_rng_destroy(rng);
+  printf("ok: a linear leaf's covariate moves every tree's fits (%zu followed, "
+         "%zu left alone)\n", followed, left);
 }
 
 // ---------------------------------------------------------------------------
@@ -2298,6 +2354,7 @@ void runFuzzTests(int numSeeds) {
   testSnapshotSeesSparseCodes();
   testPerObservationMaskExactness();
   testUntouchedTreeExactness();
+  testLinearCovariateMove();
   testVarianceRecoveryOrdering();
   testVarianceRollback();
   testMutationFuzzer(numSeeds);

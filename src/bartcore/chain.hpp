@@ -4337,21 +4337,17 @@ public:
   using ForestParameters = std::vector<TreeParameters>;
 
   /// What the validate phase of a predictor transaction hands the rebuild
-  /// phase: every forest's recovered leaf parameters, plus the per-forest list
-  /// of trees the two phases agree to visit. Forest 0's list is always every
-  /// tree in order - its subtract-then-add round trip is the recorded
-  /// single-forest arithmetic, and (T - f) + f != T at the ULP, so pruning it
-  /// would move a baseline - while a forest past it lists only the trees that
-  /// split on a column the transaction touched. Skipping the rest is exact,
-  /// not approximate: an untouched tree's partition, parameters and fits are
-  /// unchanged, and leaving its contribution to forest.totalFits alone
-  /// preserves it bitwise where a round trip would perturb it. An empty
-  /// params[f][t] is NOT a legal skip marker - a function-valued leaf
-  /// legitimately produces one - so the list is explicit and shared.
+  /// phase and a rollback: the trees of each forest the transaction can change
+  /// (collectSurvivors), which are all that any of the three visits, and their
+  /// recovered leaf parameters. Any other tree keeps its partition and its fits,
+  /// so its part of forest.totalFits is left alone: taking it out and putting it
+  /// back would round. An empty params[f][t] is NOT a legal skip marker - a
+  /// function-valued leaf legitimately produces one - so the list is explicit
+  /// and shared.
   ///
   /// The variance forest rides the same handoff in its own pair of members: it
-  /// lives outside forests_, carries node-indexed leaf FACTORS rather than mean
-  /// parameters, and prunes on the same predicate a forest past the first does.
+  /// lives outside forests_ and carries node-indexed leaf FACTORS rather than
+  /// mean parameters.
   struct ForestRevalidation {
     ForestParameters params;
     std::vector<std::vector<std::size_t>> survivors;
@@ -4404,12 +4400,10 @@ public:
   }
 
   /// THE pruning predicate: forest's trees that split on at least one of the
-  /// numTouched columns, in tree order. Both consumers share it - the
-  /// transaction's revalidate/rebuild pair through collectSurvivors, which
-  /// exempts forest 0, and the per-observation session's cell guard through
-  /// treesSplittingOnColumn, which does not. scratch is a numPredictors-sized
-  /// census buffer the caller owns so the census does not allocate per tree.
-  /// Templated on the ensemble so the variance forest, which is not a
+  /// numTouched columns, in tree order; a null list means every column. The
+  /// transaction and the per-observation session's cell guard share it.
+  /// scratch is a census buffer the caller owns so the census does not allocate
+  /// per tree. Templated on the ensemble so the variance forest, which is not a
   /// Forest<L, ResidT>, prunes on the same predicate rather than a copy of it.
   template <typename Ensemble>
   void collectSplittingTrees(const Ensemble& forest,
@@ -4419,6 +4413,10 @@ public:
     out.clear();
     scratch.resize(data_.numPredictors);
     for (size_t t = 0; t < forest.numTrees; ++t) {
+      if (touched == nullptr) {
+        if (!forest.trees[t].hasSingleNode()) out.push_back(t);
+        continue;
+      }
       std::memset(scratch.data(), 0,
                   data_.numPredictors * sizeof(std::uint32_t));
       forest.trees[t].countVariableUses(scratch.data());
@@ -4430,58 +4428,53 @@ public:
     }
   }
 
-  /// Forest f's survivor list for a transaction touching numTouched columns
-  /// (a null list means every column, where the predicate is vacuous):
-  /// forest 0 keeps every tree, a forest past it keeps the trees that split on
-  /// a touched column.
-  void collectSurvivors(const Forest<L, ResidT>& forest, std::size_t f,
+  /// Whether forest's linear leaf reads one of the numTouched columns, null for
+  /// every column, as a covariate, so that its fits move with the column where
+  /// no row changes leaf. A function-valued leaf's fits are its parameters and
+  /// stay.
+  bool leafFitsRead(const Forest<L, ResidT>& forest, const std::size_t* touched,
+                    std::size_t numTouched) const {
+    if constexpr (L::hasVectorParams) {
+      const std::vector<std::size_t>& read = forest.leaf.covariateColumns();
+      return touched == nullptr ||
+             std::find_first_of(touched, touched + numTouched, read.begin(),
+                                read.end()) != touched + numTouched;
+    } else {
+      (void) forest; (void) touched; (void) numTouched;
+      return false;
+    }
+  }
+
+  /// The trees of a forest that a transaction touching numTouched columns, null
+  /// for every column, can change, in tree order: those that split on one, and
+  /// every tree where the leaf's fits read one.
+  void collectSurvivors(const Forest<L, ResidT>& forest,
                         const std::size_t* touched, std::size_t numTouched,
                         std::vector<std::uint32_t>& scratch,
                         std::vector<std::size_t>& out) const {
-    if (f == 0 || touched == nullptr) {
-      out.clear();
+    if (leafFitsRead(forest, touched, numTouched)) {
       out.resize(forest.numTrees);
-      for (size_t t = 0; t < forest.numTrees; ++t) out[t] = t;
+      std::iota(out.begin(), out.end(), std::size_t(0));
       return;
     }
     collectSplittingTrees(forest, touched, numTouched, scratch, out);
   }
 
   /// Forest f's trees that split on column: what a per-observation session
-  /// caches for that forest. The same predicate the rebuild prunes with,
-  /// WITHOUT forest 0's exemption - that exemption preserves forest 0's
-  /// recorded subtract-then-add arithmetic and is no part of the predicate.
-  /// So the guarded set is a subset of the revalidated set in every forest,
-  /// and a tree in the difference is one whose partition the revalidation
-  /// reproduces unchanged from an occupied pre-state: that is why the session's
-  /// finalize cannot fail. Dropping a tree from the cache cannot move the
-  /// returned mask either: with no node splitting on column the override never
-  /// fires during the descent, so the new leaf is the old one and no move is
-  /// ever staged.
+  /// caches for that forest. A tree the rebuild visits beside them, for its
+  /// linear leaves, keeps its partition, so no leaf the session did not guard
+  /// can empty: that is why its finalize cannot fail. Leaving a tree out of the
+  /// cache cannot move the returned mask either: with no node splitting on
+  /// column the override never fires during the descent, so the new leaf is the
+  /// old one and no move is ever staged.
   void treesSplittingOnColumn(std::size_t f, std::size_t column,
                               std::vector<std::uint32_t>& scratch,
                               std::vector<std::size_t>& out) const {
     collectSplittingTrees(forests_[f], &column, 1, scratch, out);
   }
 
-  /// The variance forest's own pair. It sits outside forests_ and has no
-  /// numTreesInForest entry, so it is addressed by numVarianceTrees() and
-  /// reached through these rather than through a forest index. The pruning is
-  /// the f >= 1 rule (no forest-0 exemption): the variance path carries no
-  /// recorded subtract-then-add arithmetic to preserve, so skipping a tree no
-  /// touched column reaches is the exact implementation, not an optimization.
-  void varianceSurvivors(const std::size_t* touched, std::size_t numTouched,
-                         std::vector<std::uint32_t>& scratch,
-                         std::vector<std::size_t>& out) const {
-    const VarianceForest& vf = *varianceForest_;
-    if (touched == nullptr) {
-      out.clear();
-      out.resize(vf.numTrees);
-      for (std::size_t j = 0; j < vf.numTrees; ++j) out[j] = j;
-      return;
-    }
-    collectSplittingTrees(vf, touched, numTouched, scratch, out);
-  }
+  /// The variance forest's own, which sits outside forests_ and so has no
+  /// forest index.
   void varianceTreesSplittingOnColumn(std::size_t column,
                                       std::vector<std::uint32_t>& scratch,
                                       std::vector<std::size_t>& out) const {
@@ -4493,9 +4486,7 @@ public:
   /// for scalar leaves, from the persisted blocks for vector ones;
   /// function-valued leaves keep their per-observation fits in place, so
   /// nothing is recovered), and the room its later phases write in. touched
-  /// names the columns the transaction moves (null for a whole-matrix swap);
-  /// it drives the j-split pruning of forests past the first, which forest 0
-  /// does not take.
+  /// names the columns the transaction moves, null for a whole-matrix swap.
   ///
   /// The variance trees' node-indexed leaf factors are read off the
   /// per-observation slab through each leaf's current members, so this must
@@ -4512,7 +4503,7 @@ public:
     std::size_t numTotals = 0;
     for (size_t f = 0; f < forests_.size(); ++f) {
       Forest<L, ResidT>& forest = forests_[f];
-      collectSurvivors(forest, f, touched, numTouched, census,
+      collectSurvivors(forest, touched, numTouched, census,
                        state.survivors[f]);
       state.params[f].resize(forest.numTrees);
       for (size_t t : state.survivors[f]) {
@@ -4525,7 +4516,8 @@ public:
     reserveOrderChecks(state);
     if (varianceForest_ == nullptr) return;
     VarianceForest& vf = *varianceForest_;
-    varianceSurvivors(touched, numTouched, census, state.varianceSurvivors);
+    collectSplittingTrees(vf, touched, numTouched, census,
+                          state.varianceSurvivors);
     state.varianceParams.resize(vf.numTrees);
     for (std::size_t j : state.varianceSurvivors) {
       recoverVarianceLeafValues(vf, j, state.varianceParams[j]);
@@ -4718,23 +4710,21 @@ public:
     }
   }
 
-  /// Rollback re-route: restore partitions consistent with the store after
-  /// the sampler has restored its old codes.
-  void repartitionTrees() noexcept {
-    for (Forest<L, ResidT>& forest : forests_) {
+  /// Rollback re-route: every tree \p state was prepared for, which are all the
+  /// validate phase can have re-routed, goes back to the partition it had once
+  /// the sampler has restored the store's old codes. Nothing else has to be put
+  /// back: the validate phase writes no fit, no leaf value, no variance factor.
+  void repartitionTrees(const ForestRevalidation& state) noexcept {
+    for (size_t f = 0; f < forests_.size(); ++f) {
+      Forest<L, ResidT>& forest = forests_[f];
       // the restored raw values re-gather to exactly the old covariates
       if constexpr (CovariateLeafModel<L>)
         forest.leaf.regatherTrainingCovariates(data_);
-      for (size_t t = 0; t < forest.numTrees; ++t)
+      for (size_t t : state.survivors[f])
         forest.trees[t].repartitionSubtree(data_, 0);
     }
-    // the variance trees the validate phase re-routed. Load-bearing: without
-    // it a rejected transaction leaves s^2(x) routed by the proposal. Nothing
-    // else has to be put back - the validate phase leaves factorByTree and
-    // combinedVariance alone, so restoring the partition restores the state.
-    if (varianceForest_)
-      for (Tree& tree : varianceForest_->trees)
-        tree.repartitionSubtree(data_, 0);
+    for (size_t j : state.varianceSurvivors)
+      varianceForest_->trees[j].repartitionSubtree(data_, 0);
   }
 
   /// First phase of a whole-data replacement: recover every forest's leaf

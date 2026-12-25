@@ -965,8 +965,8 @@ mutations <- c(
     r3(
       "m72",
       "src/bartcore/sampler.hpp",
-      "      for (auto& chain : chains_) chain->repartitionTrees();\n",
-      "",
+      "        chains_[c]->repartitionTrees(revalidation[c]);\n",
+      "        (void) c;\n",
       c(
         kTests("test-sampler-predictors.R", "test-data-mixed-mutation.R"),
         kCpp()
