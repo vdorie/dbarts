@@ -57,17 +57,30 @@ there is nothing to fit it against.
 On the matrix (`x.train`, `y.train`) interface these functions mean what
 they mean with a formula.
 
-A function of your own may drop rows and fill in missing values, and the
-fit uses what it returns, as [`lm`](https://rdrr.io/r/stats/lm.html)
-does. It should keep the row names, and may be called up to three times,
-after the first with a column of row numbers added, and the third time
-with other row names; it cannot repeat a row. With a formula it is given
-the model frame. On the matrix interface it is given a data frame of the
+A function of your own is called once, and what it returns is fitted, as
+in [`lm`](https://rdrr.io/r/stats/lm.html): it may fill in or change
+values, and drop, sort or repeat rows. With a formula it is given the
+model frame. On the matrix interface it is given a data frame of the
 response, `y`, each predictor in a column under its own name, and
-`(weights)` and `(offset)` where there are any; the rows stay in the
-order of the data. A sparse predictor is shown as the row numbers,
-missing where it is, and a sparse matrix as one such column `x`. Its
-values cannot be changed, nor those of a sparse column of a formula.
+`(weights)` and `(offset)` where there are any. It must return those
+columns. The results are in the order of the rows returned.
+`na.action(fit)` is the record the function left of the rows it dropped,
+or one made from the row names.
+
+Something the function is not given, such as a forest's `basis` given as
+a vector or an `offset` given as a list, is matched to the rows returned
+by their row names. So the function should keep the row names, not put
+them back on rows it has sorted or left out, and not repeat rows.
+Without the names the rows are taken to be all of them, in order, if no
+value that was there has changed; otherwise the call stops.
+
+A forest's `basis` that names a predictor the function changed uses the
+values it returned.
+
+A sparse predictor is shown under its own name as row numbers, missing
+where the predictor is, and a sparse matrix as one such column (`x` if
+it is all the predictors). Its missing values cannot be filled in: a
+changed number stops the call.
 
 ## At Prediction
 

@@ -124,21 +124,22 @@ positions in it of the rows kept after `subset` and the `na.action`,
 read from the model frame as `lm` reads them, so an `na.action` that
 records nothing of what it drops keeps the rows it returns (`NULL` when
 every row is kept in order; a repeated row, and a `NA` in `subset` that
-the `na.action` keeps, appear as they are), `rows.total`, the number of
-rows handed over, which `rows` are positions within (`NULL` where `rows`
-is), `frame.columns`, the names of its columns, `frame.source`,
-`"frame"` (`"environment"` beside the names of an environment the data
-were read from, and `NULL` where no data were given), and what reads the
-formula, `weights` and `offset` against the frame again. A caller's
-variable the formula, `weights` or `offset` names is kept as its value
-at the build, a function of no package among them, with the names it
-reads, so that a later change to the workspace, a function redefined or
-removed included, leaves the object unchanged; a function local to a
-caller's function is kept without the rest of that function's variables,
-and a package's function by name. A later change to `data` leaves the
-object unchanged. The slots `x`, `y`, and where they were given
-`weights` and `offset` hold a stand-in that stops, naming
-`model.frame(object)`, under `dim`, `length`, `[`, `as.matrix`,
+the `na.action` keeps, appear as they are, and all are `NA` where a
+function of your own returned rows that nothing tells), `rows.total`,
+the number of rows handed over, which `rows` are positions within
+(`NULL` where `rows` is), `frame.columns`, the names of its columns,
+`frame.source`, `"frame"` (`"environment"` beside the names of an
+environment the data were read from, and `NULL` where no data were
+given), and what reads the formula, `weights` and `offset` against the
+frame again. A caller's variable the formula, `weights` or `offset`
+names is kept as its value at the build, a function of no package among
+them, with the names it reads, so that a later change to the workspace,
+a function redefined or removed included, leaves the object unchanged; a
+function local to a caller's function is kept without the rest of that
+function's variables, and a package's function by name. A later change
+to `data` leaves the object unchanged. The slots `x`, `y`, and where
+they were given `weights` and `offset` hold a stand-in that stops,
+naming `model.frame(object)`, under `dim`, `length`, `[`, `as.matrix`,
 `as.numeric`, arithmetic, `sum`, `mean`, `c`, `rep`, `unique`, `cbind`,
 `rbind` and `sd`; `is.na`, `anyNA` and `is.finite` stop too, rather than
 answer for values the slot does not hold; `var` and `paste` read it in
@@ -599,7 +600,7 @@ data
 #> Slot "build":
 #> $formula
 #> y ~ x + g
-#> <environment: 0x56306d329128>
+#> <environment: 0x55f3528a1430>
 #> 
 #> $weights
 #> NULL
