@@ -1546,34 +1546,38 @@ pdbart.runSampler <- function(sampler) {
   )
 }
 
+# A sampler's predictions at 'x.test' from its saved trees, one for each row and
+# draw it holds; of a sampler with a variance forest, those of the mean.
+pdbart.predictSampler <- function(sampler, x.test, offset) {
+  pred <- withCodedPredictors(
+    if (is.null(offset)) {
+      sampler$predict(x.test)
+    } else {
+      sampler$predict(x.test, offset)
+    }
+  )
+  if (is.list(pred)) pred$mean else pred
+}
+
 # Per-draw averages of a sampler's predictions over 'rows' at each of
 # 'settings', draws x settings. Each row's offset enters its prediction. A
-# sampler with saved trees predicts from them; one without runs once over
-# every setting's rows stacked, changing its state, and its samples come back
-# for the result.
+# sampler with saved trees predicts from them, at the draws it holds, which are
+# fewer than its n.samples until it has run that many; one without runs once
+# over every setting's rows stacked, changing its state, and its samples come
+# back for the result.
 pdbart.drawsAt <- function(sampler, rows, settings) {
   n.chains <- sampler$control@n.chains
-  fd <- matrix(
-    NA_real_,
-    sampler$control@n.samples * n.chains,
-    length(settings)
-  )
   setRow <- function(setting) {
     pdbart.setVariables(rows$x, setting$keys, setting$values)
   }
   if (sampler$control@keepTrees) {
-    for (i in seq_along(settings)) {
-      x.test <- setRow(settings[[i]])
-      pred <- withCodedPredictors(
-        if (is.null(rows$offset)) {
-          sampler$predict(x.test)
-        } else {
-          sampler$predict(x.test, rows$offset)
-        }
+    draws <- lapply(settings, function(setting) {
+      pdbart.drawMeans(
+        pdbart.predictSampler(sampler, setRow(setting), rows$offset),
+        n.chains
       )
-      .Call(C_dbarts_assignInPlace, fd, i, pdbart.drawMeans(pred, n.chains))
-    }
-    return(list(fd = fd, samples = NULL))
+    })
+    return(list(fd = do.call(cbind, draws), samples = NULL))
   }
   numRows <- nrow(rows$x)
   withCodedPredictors(
@@ -1582,6 +1586,7 @@ pdbart.drawsAt <- function(sampler, rows, settings) {
   samples <- pdbart.runSampler(sampler)
   # averaging is linear on this scale, so the rows' offsets enter as their mean
   offsetMean <- if (is.null(rows$offset)) 0 else mean(rows$offset)
+  fd <- matrix(NA_real_, nrow(samples$test), length(settings))
   for (i in seq_along(settings)) {
     indices <- seq.int((i - 1L) * numRows + 1L, i * numRows)
     pred <- samples$test[, indices, drop = FALSE]
@@ -2324,12 +2329,10 @@ pd2bart <- function(
             grid
           )
           if (sampler$control@keepTrees) {
-            fdr <- pdbart.drawsByRow(withCodedPredictors(
-              if (length(offset) == 0L) {
-                sampler$predict(gridRows)
-              } else {
-                sampler$predict(gridRows, rep_len(offset[1L], nrow(gridRows)))
-              }
+            fdr <- pdbart.drawsByRow(pdbart.predictSampler(
+              sampler,
+              gridRows,
+              if (length(offset) > 0L) offset[1L]
             ))
           } else {
             withCodedPredictors(sampler$setTestPredictor(gridRows))
