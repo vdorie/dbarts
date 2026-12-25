@@ -865,56 +865,6 @@ inline PredictorSource creationPredictorSource(const PredictorSource& source,
   return view;
 }
 
-/// Materialize rows [rowBegin, rowEnd) of a borrowed view as a column-major
-/// (rowEnd - rowBegin) x source.numColumns block of raw doubles: each column is
-/// filled with its implicit value, then its stored entries scatter over it.
-///
-/// A CSC column's implicit rows read \p storeTypes[j] == categorical ?
-/// referenceCodeOf(j) : 0 - the rule quantizeCscColumnInto applies, keyed on
-/// the STORE's type rather than on whether the source declared a reference. A
-/// null \p storeTypes means all-ordinal. \p out holds one block's worth of
-/// doubles; the row range exists so a caller may stream a wide source in
-/// chunks without materializing it whole.
-inline void materializePredictorSource(const PredictorSource& source,
-                                       const ColumnKind* storeTypes,
-                                       size_t rowBegin, size_t rowEnd,
-                                       double* out) {
-  size_t numRows = rowEnd - rowBegin;
-  for (size_t j = 0; j < source.numColumns; ++j) {
-    double* target = out + j * numRows;
-    std::int32_t which = source.sourceOf(j);
-    if (which >= 0) {
-      DenseColumnValues column = source.denseColumn(j);
-      if (column.isCoded()) {
-        // the one place the code channel meets a double-typed consumer: the
-        // widen is total, naDenseCode becoming the NaN the reader tests for
-        for (size_t i = 0; i < numRows; ++i)
-          target[i] = column.at(rowBegin + i);
-        continue;
-      }
-      // an empty row range has no block to read: memcpy is undefined on a
-      // null source even for zero bytes, and a view carrying no rows carries
-      // no values pointer either
-      if (numRows != 0)
-        std::memcpy(target, column.values + rowBegin,
-                    numRows * sizeof(double));
-      continue;
-    }
-    bool categorical =
-      storeTypes != nullptr && kindSplitsBySubset(storeTypes[j]);
-    double implicitValue =
-      categorical ? static_cast<double>(source.referenceCodeOf(j)) : 0.0;
-    for (size_t i = 0; i < numRows; ++i) target[i] = implicitValue;
-    size_t column = static_cast<size_t>(~which);
-    for (int k = source.cscColumnPointers[column];
-         k < source.cscColumnPointers[column + 1]; ++k) {
-      size_t row = static_cast<size_t>(source.cscRowIndices[k]);
-      if (row >= rowBegin && row < rowEnd)
-        target[row - rowBegin] = source.cscValues[k];
-    }
-  }
-}
-
 /// SparseColumnData's shape over RAW values: the same fixed pattern (bits,
 /// wordRanks) and O(1) at(i), holding the borrowed nonzero doubles of one CSC
 /// column and the double its implicit rows read. No cut grid and no
@@ -1016,15 +966,14 @@ struct PredictorSourceColumnReader {
 /// dense n x p materialization. column(j) answers for STORE column j, which is
 /// what the routing hoist and the leaf-covariate loads both index by.
 ///
-/// A CSC-backed column's implicit rows read \p storeTypes[j] == categorical ?
-/// referenceCodeOf(j) : 0, the same rule materializePredictorSource applies;
-/// a null \p storeTypes means all-ordinal. A dense-backed column's slice is
-/// whichever channel holds it, so a view whose host split its dense storage
-/// across the two replays off the codes rather than off a block built to hold
-/// them widened. Everything is built in the constructor and freed with the
-/// object: the rank bitmaps cost O(numRows / 64) words per CSC-backed column
-/// against the O(numRows) doubles a densification would cost, and the values
-/// themselves stay borrowed.
+/// A CSC-backed column's implicit rows read as ColumnStore::sourceImplicitValue
+/// has them, \p storeTypes standing for the store's types; a null \p storeTypes
+/// means all-ordinal. A dense-backed column's slice is whichever channel holds
+/// it, so a view whose host split its dense storage across the two replays off
+/// the codes rather than off a block built to hold them widened. Everything is
+/// built in the constructor and freed with the object: the rank bitmaps cost
+/// O(numRows / 64) words per CSC-backed column against the O(numRows) doubles a
+/// densification would cost, and the values themselves stay borrowed.
 struct PredictorSourceColumns {
   PredictorSourceColumns(const PredictorSource& source,
                          const ColumnKind* storeTypes) {
@@ -2825,7 +2774,10 @@ struct ColumnStore {
   }
 
   /// What an absent row of CSC view column k reads when it fills store column
-  /// j: keyed on the STORE's type, as materializePredictorSource keys it.
+  /// j: the reference code the view declares where the store splits the column
+  /// by level subsets, else 0. The STORE's type decides, not whether the view
+  /// declares a reference, so one view reads zeros into a numeric column and
+  /// its reference into a categorical one.
   double sourceImplicitValue(size_t j, const PredictorSource& source,
                              size_t k) const {
     return splitsBySubset(j) ? static_cast<double>(source.referenceCodeOf(k))

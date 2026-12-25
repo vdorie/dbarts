@@ -2089,13 +2089,14 @@ static void testPredictorViewEquivalence() {
   printf("ok: predictor view builder equivalence\n");
 }
 
-// The materializer answers the implicit question the same way the quantizers
-// do: a CSC column's unstored rows read the reference code where the STORE
-// types the column categorical and zero otherwise - so the same source read
-// against an all-ordinal store fills zeros where a categorical one fills the
-// reference - and a mapped dense column is read from the index the map names,
-// not from its own position.
-static void testMaterializePredictorSource() {
+// The two readers of a view's raw values, one filling a column for a dense
+// consumer and one answering a row at a time, agree cell for cell. A CSC
+// column's unstored rows read the reference code where the STORE types the
+// column categorical and zero otherwise - so the same source read against an
+// all-ordinal store gives zeros where a categorical one gives the reference -
+// and a mapped dense column is read from the index the map names, not from its
+// own position.
+static void testPredictorSourceReaders() {
   const size_t n = 64, p = 4;
   const xint_t reference = 2;
 
@@ -2127,8 +2128,26 @@ static void testMaterializePredictorSource() {
   source.columnSources = sources;
   source.referenceCodes = references;
 
-  std::vector<double> block(n * p);
-  materializePredictorSource(source, types, 0, n, block.data());
+  // the stores hold fewer rows than the views, as at a whole-data
+  // replacement: a column is sized by the view it is read from
+  const size_t numHeld = 16;
+  std::vector<double> held(numHeld * p);
+  for (size_t i = 0; i < held.size(); ++i) held[i] = static_cast<double>(i % 5);
+  ColumnStore store, ordinalStore;
+  built(store.build(held.data(), numHeld, p, 20, false, types));
+  built(ordinalStore.build(held.data(), numHeld, p, 20, false));
+  auto columnsRead = [&](const ColumnStore& into, const PredictorSource& from) {
+    std::vector<double> read(n * p), scratch;
+    bool sized = true;
+    for (size_t j = 0; j < p; ++j) {
+      const double* column = into.denseSourceColumn(j, from, j, scratch);
+      if (column == scratch.data() && scratch.size() != n) sized = false;
+      else std::copy_n(column, n, read.begin() + j * n);
+    }
+    check(sized, "a column filled for a dense consumer has the view's rows");
+    return read;
+  };
+  std::vector<double> block = columnsRead(store, source);
 
   bool ordinalHolds = true;
   for (size_t i = 0; i < n; ++i) {
@@ -2156,8 +2175,7 @@ static void testMaterializePredictorSource() {
   check(denseHolds,
         "a mapped dense column is read from the index the map names");
 
-  std::vector<double> ordinalBlock(n * p);
-  materializePredictorSource(source, nullptr, 0, n, ordinalBlock.data());
+  std::vector<double> ordinalBlock = columnsRead(ordinalStore, source);
   bool typeKeyed = true;
   for (size_t i = 0; i < n; ++i)
     if (i != 0 && i != 5) typeKeyed &= ordinalBlock[n + i] == 0.0;
@@ -2165,28 +2183,14 @@ static void testMaterializePredictorSource() {
         "the implicit rule keys on the store's type, not the declared "
         "reference");
 
-  const size_t begin = 8, end = 24;
-  std::vector<double> chunk((end - begin) * p);
-  materializePredictorSource(source, types, begin, end, chunk.data());
-  bool chunkHolds = true;
-  for (size_t j = 0; j < p; ++j)
-    for (size_t i = begin; i < end; ++i) {
-      double whole = block[j * n + i];
-      double part = chunk[j * (end - begin) + (i - begin)];
-      chunkHolds &= std::isnan(whole) ? std::isnan(part) : whole == part;
-    }
-  check(chunkHolds, "a row range materializes the whole block's own rows");
-
-  // the resident reader is the materializer's answer without the block: every
+  // the resident reader gives the same answers without the block: every
   // cell agrees, for the mapped dense column and the CSC ones alike, and
   // duplicate stored values are no different (the rank indexes the pattern)
   std::vector<double> duplicated(values, values + 5);
   duplicated[0] = duplicated[2] = 2.5;
   PredictorSource duplicateSource = source;
   duplicateSource.cscValues = duplicated.data();
-  std::vector<double> duplicateBlock(n * p);
-  materializePredictorSource(duplicateSource, types, 0, n,
-                             duplicateBlock.data());
+  std::vector<double> duplicateBlock = columnsRead(store, duplicateSource);
   PredictorSourceColumns columns(source, types);
   PredictorSourceColumns duplicateColumns(duplicateSource, types);
   bool readerHolds = true;
@@ -2222,8 +2226,7 @@ static void testMaterializePredictorSource() {
   PredictorSource codedSource = source;
   codedSource.denseCodes = codes.data();
   codedSource.denseChannels = codedChannels;
-  std::vector<double> codedBlock(n * p);
-  materializePredictorSource(codedSource, types, 0, n, codedBlock.data());
+  std::vector<double> codedBlock = columnsRead(store, codedSource);
 
   bool implicitHolds = true;
   for (size_t j = 0; j < 3; ++j)
@@ -2306,7 +2309,7 @@ static void testMaterializePredictorSource() {
           columns.column(0).dense.codes == nullptr,
         "a double-channel column and a CSC one offer the descent no codes");
 
-  printf("ok: predictor source materialization\n");
+  printf("ok: predictor source readers\n");
 }
 
 // The kind axis: three kinds, one derived splitting predicate. An ordered
@@ -3768,7 +3771,7 @@ void runDataTests() {
   testSparseTestColumnStore();
   testSparseCategoricalTestColumnStore();
   testPredictorViewEquivalence();
-  testMaterializePredictorSource();
+  testPredictorSourceReaders();
   testCodeChannelIngestion();
   testMixedStoreRetention();
   testTestStoreRetention();

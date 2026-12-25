@@ -154,8 +154,8 @@ widened into the same scratch through `DenseColumnValues::at` before any dense p
 sends one today, since its mutation parse assembles every dense column as doubles, but the plain-C specification
 (dec-B85) fills the same struct, and a null read there would crash.
 
-The implicit value of a source CSC column is decided by the store's type, as
-[`materializePredictorSource`](../../src/bartcore/data.hpp) decides it today: the source's reference code on a
+The implicit value of a source CSC column is decided by the store's type
+([`ColumnStore::sourceImplicitValue`](../../src/bartcore/data.hpp)): the source's reference code on a
 categorical store column, 0 otherwise. The existing view overloads of `setPredictor` and `updatePredictor` on
 [`SamplerBase`](../../src/bartcore/facade.hpp) and [`Sampler`](../../src/bartcore/sampler.hpp) widen to accept
 mapped and CSC views: no new virtual, no vtable change. A plain dense block is the identity map, so every dense
