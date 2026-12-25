@@ -1,0 +1,8 @@
+"scenario","metric","value","rev","date","quick"
+"run-n1000-p10-t75","ms_per_iteration",0.12,"ccefef32d","2026-12-24",FALSE
+"run-n1000-p10-t200","ms_per_iteration",0.316,"ccefef32d","2026-12-24",FALSE
+"run-n10000-p10-t75","ms_per_iteration",1.01,"ccefef32d","2026-12-24",FALSE
+"run-binary-n1000-p10-t75","ms_per_iteration",0.166,"ccefef32d","2026-12-24",FALSE
+"embedded-offset-run1-n1000-t75","ms_per_gibbs_step",0.24,"ccefef32d","2026-12-24",FALSE
+"setPredictor-accept-n1000-t75","ms_per_update",0.214,"ccefef32d","2026-12-24",FALSE
+"setPredictor-reject-n1000-t75","ms_per_update",0.139,"ccefef32d","2026-12-24",FALSE

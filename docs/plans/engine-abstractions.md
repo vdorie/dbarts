@@ -505,7 +505,7 @@ Batteries, used below by name (exact commands under [Verification](#verification
 - **bench-sampler**: once a landing that touches a sweep (C1, D, E1, E2, H2, I), not once a slice: bench-sampler.R
   compare against the current baseline on a quiet laptop, maintainer-run. When the run shows a sweep faster, its CSV
   becomes the baseline (a MANIFEST row), so a later landing is not compared against a slower main; the baseline on main
-  today is bench-sampler-127f04ee.csv.
+  today is bench-sampler-f57a7782.csv, recorded after M.
 
 ### S12. pnorm: the package's own, the one pnorm
 
@@ -1540,16 +1540,19 @@ scratch/latent-loops-audit/synthesis/slices.md. Hours are to build.
   fit of each kind on L6's build and again on M's. A carried chain at a count of 1e6 is left out, too slow to finish.
 - **L6** is built: a whole ordinal sweep takes 0.79 to 0.81 of its time at 5 categories on x86, against the line of 0.95
   set before the timing.
-- **Owed after M, once the laptop is idle, all on arm64:** the timing of L3's rule, the step's floors of 700 and 1,000
-  trials among it; the four multinomial cells (L4), nbinom and logistic (L5), ordinal at 3, 5 and 10 categories (L6);
-  and the cost of the trees' sum. One script runs them, scratch/latent-landing/arm64/run.sh, about a quarter of an hour.
-  M does not wait for it: the edges stay as the x86 timings set them. Each edge between two draws is a choice of speed
-  only, since every draw is exact or a step that keeps the exact distribution, and the choice reads the shape, the
-  log-odds and the mark, never the row's value. So a poor edge costs time and biases nothing, but a moved one
-  changes which random numbers a row takes: it would mean another re-record, S7a's if it lands with S7a. Not among these
-  edges are the bounds that the exactness proofs or the pinned error bounds rest on (`kMeanDrawEdge`, `kLevyEdge`,
-  `kStepLargestShape`), which no timing may move. The sums' interval of 100 sweeps trades time against rounding, so a
-  timing alone does not lengthen it. No Windows timing: the draw is exact there.
+- **Timed on arm64 after M,** on the idle laptop, 2026-12-24 (scratch/latent-landing/arm64/run.sh, its figures under
+  out/run-20261224-174908 there); every line set beforehand held, so the edges stay as the x86 timings set them. A
+  sweep's time over that of the slice before: L3 0.77 and 0.75 at rare counts of 15 and 20 trials; L4 0.97, 0.88 and
+  0.86 at 3, 5 and 10 categories, 0.74 with several trials a row; L5's running product 0.90 nbinom and 0.85 logistic; L6
+  0.81 to 0.83 at 5 categories. The step's floor of 700 trials against 1,000: 0.69 to 1.00. L3's rule takes at worst
+  1.96 times its fastest draw (the line is 2), at 10,000 trials and log-odds 9. The trees' sum adds 0.2 percent at most.
+  Each edge between two draws is a choice of speed only, since every draw is exact or a step that keeps the exact
+  distribution, and the choice reads the shape, the log-odds and the mark, never the row's value. So a poor edge costs
+  time and biases nothing, but a moved one changes which random numbers a row takes: it would mean another re-record,
+  S7a's if it lands with S7a. Not among these edges are the bounds that the exactness proofs or the pinned error bounds
+  rest on (`kMeanDrawEdge`, `kLevyEdge`, `kStepLargestShape`), which no timing may move. The sums' interval of 100
+  sweeps trades time against rounding, so a timing alone does not lengthen it. No Windows timing: the draw is exact
+  there.
 - **Recorded with M:** the three baselines, with the first records of k3trials, logistick and binomialonesided, and the
   snapshots. NEWS takes no line for M (dec-A683).
 - **x86 timings of S7** are taken on another box than M's (an i3-14100), so each compares its own two builds there.

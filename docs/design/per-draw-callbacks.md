@@ -451,8 +451,8 @@ DISCARDS the draws.
 ## 7. Threading interaction
 
 The per-draw cost is an indirect call plus whatever the callback does, once
-per saved draw. A sweep at n = 1000, p = 10, T = 75 measures 0.174 ms
-(benchmarks/baselines/bench-sampler-127f04ee.csv) and the example's callback
+per saved draw. A sweep at n = 1000, p = 10, T = 75 measures 0.120 ms
+(benchmarks/baselines/bench-sampler-f57a7782.csv) and the example's callback
 touches 8 KB, so at that size it is a fraction of a percent. How it SCALES is
 not asserted: the sweep is cache-resident at small n while the callback is an
 O(n) streaming pass over 8 MB per draw at n = 1e6, so the ratio could move

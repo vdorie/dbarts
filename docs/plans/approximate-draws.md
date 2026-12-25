@@ -1519,7 +1519,7 @@ Each item of the proof's "Changes the design needs", and where it is built:
 - A sharp certified bound on f/q, so the rate of convergence has no usable number.
 - The break-even region with the cache built and on S2's finer grid (S2 times it); S1's crossovers are
   log-interpolated between grid points 64 and 1e3 and 1e3 to 1e5; every timing on arm64 beyond the fix round's
-  check.
+  check (the edges between draws were timed there on 2026-12-24, dec-A683).
 - K past |psi| 64 is from the closed form of D, not from chains at those K.
 - Gamma and normal below 75 trees: arithmetic only, until step 13.
 - That effective draws per sweep match across arms beyond the two high-ESS cells and theory.
