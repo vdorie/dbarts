@@ -707,6 +707,9 @@ predictTermOffset <- function(data, newdata, offset, caller = "predict") {
     return(offset)
   }
   offset <- offsetVector(offset)
+  if (is.matrix(offset) && nrow(offset) == 1L && isTRUE(nrow(newdata) > 1L)) {
+    refuseMatrixOffset(offset, "offset")
+  }
   argument <- evaluateOffsetArgument(dataWritten(data, "offset"), newdata)
   if (isFALSE(argument)) {
     if (is.null(offset)) {

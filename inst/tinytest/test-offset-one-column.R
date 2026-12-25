@@ -159,6 +159,38 @@ for (name in names(doors)) {
   )
 }
 
+# a matrix of one row is refused, with what to do
+aRow <- "a 1 x [0-9]+ matrix was supplied; use as.vector\\(\\) to make it a vector$"
+for (name in setdiff(names(doors), "hazard")) {
+  expect_error(doors[[name]](t(w)), aRow, info = name)
+}
+s <- sampler(x, d$y)
+s$run(1L, 2L)
+several <- "must be a numeric vector of length n or a single number; a "
+expect_error(s$predict(x, matrix(w, n / 2L)), several)
+expect_error(s$predict(x, t(w)), aRow)
+
+# a logical column is taken where a logical vector is, and refused elsewhere
+# for its type
+flag <- w > 0
+s$setOffset(flag)
+kept <- model.offset(model.frame(s$data))
+s$setOffset(as.matrix(flag))
+expect_identical(model.offset(model.frame(s$data)), kept)
+expect_identical(s$predict(x, as.matrix(flag)), s$predict(x, flag))
+expect_error(dbartsData(x, d$y, offset = as.matrix(flag)), "must be numeric")
+
+# a multinomial fit's offset has a column for each category, and one column is
+# one category's
+expect_error(
+  dbartsData(
+    x,
+    counts = matrix(1L, n, 3L),
+    offset = as.matrix(w)
+  ),
+  "must have one column per category \\(K = 3\\); a 40 x 1 matrix was supplied"
+)
+
 # what the fit kept of it is a vector
 kept <- doors$dbartsData(offsets[[2L]])
 expect_identical(kept, list(w[1:20], w))

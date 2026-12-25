@@ -3941,6 +3941,7 @@ warnZeroTrials <- function(counts, binomial = FALSE) {
 # 'argument' is the spelling the caller used, which is the only one they can act
 # on, and 'multinomial' whether the caller can still choose that family.
 refuseMatrixOffset <- function(offset, argument, multinomial = TRUE) {
+  isRow <- is.matrix(offset) && nrow(offset) == 1L
   stop(
     "'",
     argument,
@@ -3950,19 +3951,20 @@ refuseMatrixOffset <- function(offset, argument, multinomial = TRUE) {
     ncol(offset),
     if (is.data.frame(offset)) " data frame" else " matrix",
     " was supplied",
-    if (multinomial && ncol(offset) > 1L) {
+    if (isRow) {
+      "; use as.vector() to make it a vector"
+    } else if (multinomial && ncol(offset) > 1L) {
       ", which only family = \"multinomial\" accepts"
     }
   )
 }
 
-# An offset for each row as its vector: a numeric matrix of one column, which
-# scale(x) is, is that column, as in lm, and a one-dimensional array its values.
+# An offset for each row as its vector: a matrix of one column, which scale(x)
+# is, is that column, as in lm, and a one-dimensional array its values, of any
+# type, which is the caller's to take or refuse as it does a vector's.
 # Anything else is returned as it is.
 offsetVector <- function(offset) {
-  if (
-    is.numeric(offset) && length(dim(offset)) %in% 1:2 && NCOL(offset) == 1L
-  ) {
+  if (is.atomic(offset) && length(dim(offset)) %in% 1:2 && NCOL(offset) == 1L) {
     as.vector(offset)
   } else {
     offset
