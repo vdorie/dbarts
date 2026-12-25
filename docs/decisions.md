@@ -11247,6 +11247,13 @@ The rule: (c). The alternatives were (a) and (b). The cost: at the window's rate
 Nothing to build. See also: [dec-B1045].
 Record: scratch/retro-2026-12-25/P.md, R.md, REPLAY.md. Marked: ruled by the maintainer, 2026-12-25. [dec-B1046]
 
+**The board stays on GitHub Projects, with an hours field and two views of the 1.0-0 list**
+The board's one view shows title, status and pull requests, not order, release, epic or size; 39 percent of the latest items state hours, in their text alone. Our items are drafts, which cannot nest without a repository of issues. The maintainer, 2026-12-02: "Let's stick with GitHub projects for now while I think it through."
+Shown: (a) GitHub, a number field for hours and two views of 1.0-0, by order and grouped by epic with the hours summed, recommended; (b) YouTrack's hosted version, which nests; (c) OpenProject on his own server, which nests and totals children, about an agent-day to move, with a server to keep. The maintainer, 2026-12-25: "(a) is fine, but I don't mind self hosting openproject".
+The rule: (a). The orchestrator's reading: if the views do not tell him what is left, OpenProject is the next candidate, and keeping a server is no reason against it. The alternatives were (b) and (c). The cost is under an hour to set up and an hours figure on each item. Read in the next retro: his questions about what is scheduled, done or left, 5 in the window, to 2 or fewer.
+Not built. Settles the board item "Decide: the work-management tool". See also: [dec-B832].
+Record: scratch/retro-2026-12-25/R.md; scratch/pm-tools/survey.md. Marked: ruled by the maintainer, 2026-12-25 (the reading is the orchestrator's). [dec-B1047]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
