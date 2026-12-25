@@ -221,7 +221,7 @@ run.linear <- sampler.linear$run()
 expect_true(all(is.finite(run.linear$sigma)))
 expect_error(
   dbarts(x.frame, y, leaf.prior = linear("sv"), sigest = 1),
-  pattern = "sparse-backed"
+  pattern = "plain numeric columns, not sparse ones: 'sv'"
 )
 
 # a mixed dense/sparse container takes column-granular AND whole-matrix

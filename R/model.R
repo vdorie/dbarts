@@ -457,14 +457,15 @@ resolveTreePrior <- function(matchedCall, numVars, parentEnv, record = NULL) {
 ## `prefix` names the caller where that is not a creation. Dense predictors
 ## leave `columns` unread.
 refuseSparseLeafCovariates <- function(x, columns, prefix = "") {
-  if (
-    predictorSourceIsSparse(x) &&
-      any(vapply(columns, predictorColumnIsSparseBacked, NA, x = x))
-  ) {
+  if (!predictorSourceIsSparse(x)) {
+    return(invisible())
+  }
+  sparse <- columns[vapply(columns, predictorColumnIsSparseBacked, NA, x = x)]
+  if (length(sparse) > 0L) {
     stop(
       prefix,
-      "leaf covariates must be dense columns; sparse-backed columns hold ",
-      "no raw values",
+      "leaf covariates must be plain numeric columns, not sparse ones: ",
+      paste0("'", columnLabels(colnames(x), sparse), "'", collapse = ", "),
       call. = FALSE
     )
   }

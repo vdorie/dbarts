@@ -385,7 +385,7 @@ Implemented per the plan above; deltas and specifics:
   validateCategoricalPredictors reads through rawTrainingColumn;
   createDataHandle builds mixed parents.
 - resolveLeafCovariates allows containers but refuses sparse-backed
-  designations ("leaf covariates must be dense columns ..."); the
+  designations ("leaf covariates must be plain numeric columns ..."); the
   setPredictor guard refuses via the existing !is.matrix check.
 - Tests: component testMixedColumnStore/EndToEnd/LinearLeaves/
   StateRoundTrip (41 total now) - the store and both samplers (constant

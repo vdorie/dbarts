@@ -351,13 +351,14 @@ rewritten <- function(rows, reference) {
 for (threshold in c(0, 1)) {
   agree <- if (threshold == 0) expect_identical else expect_equal
   plain <- given(storages$mixed(after$more), storages$mixed(tested), threshold)
-  for (reference in c("a", "e")) {
+  # the training and the test rows name their references apart
+  for (references in list(c("a", "a"), c("a", "e"), c("e", "a"))) {
     moved <- given(
-      rewritten(after$more, reference),
-      rewritten(tested, reference),
+      rewritten(after$more, references[1L]),
+      rewritten(tested, references[2L]),
       threshold
     )
-    info <- paste(threshold, reference)
+    info <- paste(c(threshold, references), collapse = " ")
     agree(moved[[1L]], plain[[1L]], info = info)
     expect_identical(
       as.data.frame(moved[[2L]]),
@@ -366,6 +367,33 @@ for (threshold in c(0, 1)) {
     )
   }
 }
+
+# ---- data that declare fewer levels leave the sampler every level it had ----
+
+# the draws after the call, those of a copy, and those after a level the data
+# did not declare comes back
+fewerLevels <- function(storage, threshold) {
+  sampler <- dbarts(
+    storages[[storage]](before),
+    before$y,
+    sigest = 0.5,
+    n.trees = 8L,
+    control = control(threshold)
+  )
+  invisible(draws(sampler))
+  rows <- after$more[after$more$f %in% c("a", "c", "d"), ]
+  rows$f <- factor(as.character(rows$f), levels = c("a", "d", "c"))
+  sampler$setData(dbartsData(storages[[storage]](rows), rows$y))
+  copied <- sampler$copy()
+  first <- draws(sampler)
+  expect_identical(draws(copied), first, info = paste(storage, threshold))
+  rows$f <- factor(rep_len(c("a", "f"), nrow(rows)), levels = letters[1:6])
+  sampler$setPredictor(rows$f, "f", forceUpdate = TRUE)
+  list(first, draws(sampler))
+}
+oracle <- fewerLevels("frame", 0)
+expect_identical(fewerLevels("mixed", 0), oracle)
+expect_equal(fewerLevels("mixed", 1), oracle)
 
 # ---- cut points kept, and missing values ----
 
@@ -419,7 +447,7 @@ otherLevels$f <- sparseFactor(factor(rep(c("a", "zz"), length.out = nrow(x))))
 otherType <- x
 otherType$v <- factor(rep(c("a", "b"), length.out = nrow(x)))
 refusals <- list(
-  list("leaf covariates must be dense columns", sparseLeaf(x), NULL),
+  list("plain numeric columns, not sparse ones: 'u'", sparseLeaf(x), NULL),
   list("leaf covariate", x, sparseLeaf(x.test)),
   list("zz", otherLevels, NULL),
   list("same predictor types", otherType, NULL)
