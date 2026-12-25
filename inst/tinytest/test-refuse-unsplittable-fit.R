@@ -147,6 +147,20 @@ expect_inherits(fitWith(some, y), "bart")
 every <- Matrix::sparseMatrix(i = 1:n, j = rep(1L, n), x = 1, dims = c(n, 1L))
 expect_error(fitWith(every, y), "every predictor holds one")
 
+# a sparse factor holds its reference level there, its first or another
+for (reference in c("p", "q")) {
+  codes <- function(values) {
+    x <- data.frame(d = cst)
+    x$f <- sparseFactor(
+      factor(values, levels = c("p", "q")),
+      reference = reference
+    )
+    x
+  }
+  expect_error(fitWith(codes(rep("q", n)), y), "'d', 'f'")
+  expect_inherits(fitWith(codes(rep(c("p", "q"), c(4L, n - 4L))), y), "bart")
+}
+
 # a missing value is a value of its own: one value and a missing one can split
 withNA <- cst
 withNA[1:5] <- NA

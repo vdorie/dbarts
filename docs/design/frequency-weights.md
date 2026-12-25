@@ -254,8 +254,8 @@ and the predictive and log-likelihood code reads n.
 2. Student-t's nu step is the shipped grid draw generalized as derived above. Alternative: the marginal-t grid
    draw, also exact and better mixing, but a second mechanism and a changed draw at w = 1.
 3. Under frequency every quantity the package reads off the rows is read off the expanded rows: the starting
-   sigma's regression with residual df sum(w) - p ([`residualStandardError`](../../R/utility.R) reads lm.wfit's
-   positive-row df today), its stand-in a weighted sd, a linear or gp leaf covariate's center and scale, a
+   sigma's regression with residual df sum(w) - p ([`residualStandardError`](../../R/utility.R) takes the
+   positive rows less p under precision), its stand-in a weighted sd, a linear or gp leaf covariate's center and scale, a
    forest's default sd and nbinom's center. The quantile cut rule is not among them: its grid is built over unique
    values, which copies leave as they are (plan critique p5). Where sum(w) - p is not positive the stand-in is
    used. The data object's sigma is derived under the model's reading; a stated one is taken as
@@ -339,7 +339,7 @@ On a fit that chooses frequency, or a count family whose own reading is counts; 
 | where a weight is read | precision (default) | frequency |
 |---|---|---|
 | sigma's posterior | df nu + positive rows, SSR sum(w r^2) | df nu + sum(w), same SSR |
-| sigest and the chi prior's anchor | lm.wfit, df positive rows - p | df sum(w) - p |
+| sigest and the chi prior's anchor | weighted least squares, df positive rows - p | df sum(w) - p |
 | starting sigma's stand-in | weighted sd over positive rows, df positive rows - 1 (dec-B660) | weighted sd, df sum(w) - 1 |
 | mean forest: leaf updates, tree moves, k | precision w | unchanged |
 | variance forest | leaf count: positive rows | leaf count sum(w), in its leaf draw and tree moves |

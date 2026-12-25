@@ -369,11 +369,10 @@ packageBartResults <- function(
   # folded in - $getForestFits' meaning up to that one scalar) and glue the
   # multiplier channel unchanged, so yhat = response.shift +
   # sum_k (basis_k %*% glue_k) * forestFits_k reconstructs train exactly.
-  # Gated on the COUPLING, not
-  # the forest count: forestReportingIsDefined() is true only for the
-  # amplitude-coupled combiner, so a K-forest multinomial run has numForests
-  # > 1 but samples$forestFits NULL,
-  # and samples$forestFits's presence is this R-side shadow of that predicate.
+  # Gated on the COUPLING, not the forest count: forestReportingIsDefined() is
+  # true only for the amplitude-coupled combiner, so a K-forest multinomial run
+  # has numForests > 1 but samples$forestFits NULL, and samples$forestFits's
+  # presence is this R-side shadow of that predicate.
   # The glue is kept whatever keepFits says, which drops only the per-row
   # arrays: a prediction at new rows reads the per-draw amplitudes and nothing
   # keepFits drops.
@@ -3112,49 +3111,23 @@ packageMultinomialResults <- function(
   result
 }
 
-# The cumulative-probit category probabilities for one posterior draw: given
-# the latent means eta (length n) and the K-1 finite thresholds gamma
-# (gamma_1 < ... < gamma_{K-1}), returns the
-# n x K matrix P(y = k) = Phi(gamma_k - eta) - Phi(gamma_{k-1} - eta), with
-# gamma_0 = -Inf and gamma_K = +Inf supplying the boundary columns of 0 and 1.
-# predict.bartOrdinal's replay.
+# The cumulative-probit category probabilities P(y = k) = Phi(gamma_k - eta) -
+# Phi(gamma_{k-1} - eta), with gamma_0 = -Inf and gamma_K = Inf. 'eta' holds the
+# latent means of one draw, a vector, or of many, their margins first, and
+# 'thresholds' the K - 1 finite gammas in increasing order, under the same
+# margins, so a draw's threshold recycles over its observations. Returns eta's
+# margins and one more for the categories.
 ordinalCategoryProbabilities <- function(eta, thresholds) {
-  n <- length(eta)
-  K <- length(thresholds) + 1L
-  bounds <- matrix(0, n, K + 1L)
-  bounds[, K + 1L] <- 1
-  for (j in seq_len(K - 1L)) {
-    bounds[, j + 1L] <- pnorm(thresholds[j] - eta)
-  }
-  bounds[, 2L:(K + 1L), drop = FALSE] - bounds[, 1L:K, drop = FALSE]
-}
-
-# The same probabilities for every draw of a fit at once, (chains x) draws x n x
-# K. 'latent' and 'thresholds' are the fit's, (chains x) draws x n and (chains
-# x) draws x (K - 1), so a draw's threshold recycles over the observations.
-# 'splitsChains' gives one chain a margin of its own.
-ordinalProbabilityDraws <- function(latent, thresholds, levels, splitsChains) {
-  K <- length(levels)
-  numDims <- length(dim(latent))
-  drawDims <- dim(latent)[-numDims]
-  if (splitsChains && length(drawDims) == 1L) {
-    drawDims <- c(1L, drawDims)
-  }
-  size <- length(latent)
-  numDraws <- prod(drawDims)
-  probabilities <- array(
-    0,
-    c(drawDims, dim(latent)[numDims], K),
-    c(
-      vector("list", length(drawDims)),
-      list(dimnames(latent)[[numDims]], levels)
-    )
-  )
+  size <- length(eta)
+  extents <- function(x) if (is.null(dim(x))) length(x) else dim(x)
+  numThresholds <- extents(thresholds)[length(extents(thresholds))]
+  numDraws <- length(thresholds) / numThresholds
+  probabilities <- array(0, c(extents(eta), numThresholds + 1L))
   below <- 0
-  for (k in seq_len(K)) {
-    through <- if (k < K) {
-      threshold <- thresholds[seq.int((k - 1L) * numDraws + 1L, k * numDraws)]
-      pnorm(threshold - as.vector(latent))
+  for (k in seq_len(numThresholds + 1L)) {
+    through <- if (k <= numThresholds) {
+      threshold <- thresholds[seq.int((k - 1) * numDraws + 1, k * numDraws)]
+      pnorm(threshold - as.vector(eta))
     } else {
       1
     }
@@ -3252,13 +3225,19 @@ packageOrdinalResults <- function(control, sampler, samples, combineChains) {
   # an ordinal fit stores its counts as doubles
   varcount <- samples$varcount
   storage.mode(varcount) <- "double"
+  # (chains x) draws x n x K, one chain with a margin of its own where the
+  # chains are not combined
   categoryProbabilities <- function(latent) {
-    ordinalProbabilityDraws(
-      latent,
-      samples$thresholds,
-      levels,
-      !combineChains
+    probabilities <- ordinalCategoryProbabilities(latent, samples$thresholds)
+    if (!combineChains && length(dim(latent)) == 2L) {
+      dim(probabilities) <- c(1L, dim(probabilities))
+    }
+    rowNames <- dimnames(latent)[[length(dim(latent))]]
+    dimnames(probabilities) <- c(
+      vector("list", length(dim(probabilities)) - 2L),
+      list(rowNames, levels)
     )
+    probabilities
   }
 
   result <- list(
@@ -3349,10 +3328,10 @@ negbinPpd <- function(mu, r, trials = NULL) {
 # The negative-binomial count fit path, reached from bart2's family =
 # "nbinom" branch. A SINGLE forest fits the log mean eta = f(x) + c + o under
 # the Polya-Gamma augmentation; the mean counts mu = exp(eta), the per-draw
-# shape r and the leaf-scale k come from the run's own per-draw channels. dbarts(family = "nbinom") does the count
-# validation, the fixed unit scale, and attaches the shape spec, so this
-# reuses the standard bart2 sampler-build machinery. The fit is class
-# "bartNegbin", never "bart".
+# shape r and the leaf-scale k come from the run's own per-draw channels.
+# dbarts(family = "nbinom") does the count validation, the fixed unit scale, and
+# attaches the shape spec, so this reuses the standard bart2 sampler-build
+# machinery. The fit is class "bartNegbin", never "bart".
 bart2Negbin <- function(
   matchedCall,
   callingEnv,

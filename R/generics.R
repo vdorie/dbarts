@@ -993,12 +993,7 @@ withTrainingOffset <- function(object, offset, complete = TRUE) {
       thresholds <- combineChains(thresholds)
     }
     probs <- reshapeChainedChannel(object$yhat.train, n.chains, TRUE, 2L)
-    for (draw in seq_len(nrow(latent))) {
-      probs[draw, , ] <- ordinalCategoryProbabilities(
-        latent[draw, ],
-        thresholds[draw, ]
-      )
-    }
+    probs[] <- ordinalCategoryProbabilities(latent, thresholds)
     shifted$latent.train <- latent
     shifted$yhat.train <- probs
   } else if (inherits(object, "bartMultinomial")) {

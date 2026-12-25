@@ -2602,11 +2602,9 @@ samplePriorPredictive <- function(
     result <- exp(result)
   } else if (identical(family, "ordinal")) {
     # one cutpoint set per sample, shared by every row
-    result <- aperm(
-      simplify2array(lapply(seq_len(n.samples), function(i) {
-        ordinalCategoryProbabilities(result[i, ], hyper[[i]]$thresholds)
-      })),
-      c(3L, 1L, 2L)
+    result <- ordinalCategoryProbabilities(
+      result,
+      do.call(rbind, lapply(hyper, `[[`, "thresholds"))
     )
   }
 
@@ -4164,12 +4162,9 @@ dbartsSampler <- setRefClass(
       numSamples <- resolveRunCount(numSamples, "numSamples")
 
       samples <- withFitCall(
-        bartcoreSamplerRun(.self, numBurnIn, numSamples, callback),
+        runStoringState(.self, numBurnIn, numSamples, updateState, callback),
         sys.call()
       )
-      if (resolveUpdateState(updateState, control)) {
-        storeState()
-      }
       if (is.null(samples)) {
         return(invisible(NULL))
       }

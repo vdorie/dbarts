@@ -628,6 +628,29 @@ bartcoreSamplerRun <- function(
   result
 }
 
+# bartcoreSamplerRun, and then the sampler's state stored where 'updateState',
+# or the control where it is NULL, asks for it.
+runStoringState <- function(
+  sampler,
+  numBurnIn,
+  numSamples,
+  updateState = NULL,
+  callback = NULL,
+  layout = NULL
+) {
+  samples <- bartcoreSamplerRun(
+    sampler,
+    numBurnIn,
+    numSamples,
+    callback,
+    layout
+  )
+  if (resolveUpdateState(updateState, sampler$control)) {
+    sampler$storeState()
+  }
+  samples
+}
+
 # The layout a fit stores its draws in, for bartcoreSamplerRun, which returns
 # them so and named, each array the only copy of its draws. A channel is
 # draws x values where 'combineChains' merges the chains, one chain's draws

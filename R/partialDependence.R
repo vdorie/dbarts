@@ -1503,18 +1503,14 @@ pdbart.averagedRows <- function(sampler, x) {
 }
 
 # The draws of one run of a sampler, which changes its state, in a fit's layout
-# (fitLayout) with the chains merged. The state is stored as $run stores it.
+# (fitLayout) with the chains merged.
 pdbart.runSampler <- function(sampler) {
-  samples <- bartcoreSamplerRun(
+  runStoringState(
     sampler,
     0L,
     sampler$control@n.samples,
     layout = fitLayout(sampler, TRUE)
   )
-  if (resolveUpdateState(NULL, sampler$control)) {
-    sampler$storeState()
-  }
-  samples
 }
 
 # Per-draw averages of a sampler's predictions over 'rows' at each of

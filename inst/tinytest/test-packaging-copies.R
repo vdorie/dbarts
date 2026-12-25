@@ -248,6 +248,79 @@ after <- dbarts:::bartcoreSamplerRun(
 expect_identical(dim(after$train), c(40L, n))
 expect_false(anyNA(after$train))
 
+# More merged draws than one margin counts, 2^31 of them here, are refused before
+# anything is allocated.
+expect_error(
+  dbarts:::bartcoreSamplerRun(
+    stoppedSampler,
+    0L,
+    1073741824L,
+    layout = stoppedLayout
+  ),
+  "too many draws to merge the chains; use 'combineChains = FALSE'",
+  fixed = TRUE
+)
+
+# --- what each kind of fit stores ---
+fitOf <- function(FUN, ...) {
+  suppressWarnings(suppressMessages(FUN(
+    ...,
+    n.trees = 5L,
+    n.burn = 2L,
+    n.samples = 5L,
+    n.threads = 1L,
+    verbose = FALSE
+  )))
+}
+frame$category <- ordered(rep_len(c("a", "b", "c"), n))
+frame$count <- rep_len(0:4, n)
+
+# one ordinal chain has a margin of its own where the chains are not combined,
+# and the counts of splits are doubles in an ordinal and a negative binomial fit
+for (combineChains in c(TRUE, FALSE)) {
+  fit <- fitOf(
+    dbarts::bart,
+    category ~ X1 + X2,
+    frame,
+    family = "ordinal",
+    n.chains = 1L,
+    combineChains = combineChains
+  )
+  expect_identical(
+    dim(fit$yhat.train),
+    c(if (!combineChains) 1L, 5L, n, 3L)
+  )
+  expect_identical(typeof(fit$varcount), "double")
+}
+fit <- fitOf(
+  dbarts::bart,
+  count ~ X1 + X2,
+  frame,
+  family = "nbinom",
+  n.chains = 2L
+)
+expect_identical(typeof(fit$varcount), "double")
+
+# rbart_vi's are integers, and a variance forest's test draws have the test
+# rows' names
+fit <- fitOf(
+  dbarts::rbart_vi,
+  y ~ X1 + X2,
+  frame,
+  group.by = rep_len(1:4, n),
+  n.chains = 2L
+)
+expect_identical(typeof(fit$varcount), "integer")
+fit <- fitOf(
+  dbarts::bart,
+  y ~ X1 + X2,
+  frame,
+  test = frame.test,
+  variance = ~X2,
+  n.chains = 1L
+)
+expect_identical(colnames(fit$s.test), rownames(frame.test))
+
 # The heap's high-water mark over a run and its packaging: the one array of
 # draws, with half of one as the margin.
 maxUsedMiB <- function() gc()[2L, "max used"] * 8 / 1048576
@@ -280,12 +353,23 @@ usedMiB <- gc(reset = TRUE)[2L, "used"] * 8 / 1048576
 data <- dbarts::dbartsData(named, response)
 expect_true(maxUsedMiB() - usedMiB < namedMiB)
 expect_identical(dbarts:::dataPredictors(data)[], named)
-rm(data)
 usedMiB <- gc(reset = TRUE)[2L, "used"] * 8 / 1048576
-sigma <- dbarts:::residualStandardError(response, named, NULL, NULL)
+sigma <- dbarts:::estimateStartingSigma(data)
 expect_true(maxUsedMiB() - usedMiB < 0.5 * namedMiB)
 expect_identical(sigma, summary(lm(response ~ named))$sigma)
-rm(named)
+# nor does the look for an infinite predictor before it copy a column, which the
+# mark would miss, since the collector can take one column's copy before the next
+allocations <- tempfile()
+if (capabilities("profmem")) {
+  Rprofmem(allocations, threshold = 8 * nrow(named) / 2)
+  expect_identical(
+    dbarts:::nonFinitePredictorNames(dbarts:::dataPredictors(data)),
+    character(0L)
+  )
+  Rprofmem(NULL)
+  expect_identical(length(grep("^[0-9]", readLines(allocations))), 0L)
+}
+rm(data, named)
 
 # The allocation count of the turning in R: the old pair's extra copy is
 # visible in the same mark.

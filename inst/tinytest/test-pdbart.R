@@ -1395,3 +1395,28 @@ expect_error(
   "object 'absentRows' not found"
 )
 rm(subsetFrame, subsetX, subsetText, twoKept, oneKept, pd, twoValues)
+
+# --- the sampler's stored state ---
+# a sampler without saved trees is run on, and where its control asks for the
+# state to be stored after a run, the state stored is the one it ends in
+local({
+  x <- matrix(rnorm(60L), 30L)
+  sampler <- dbarts::dbarts(
+    x,
+    rnorm(30L),
+    n.trees = 5L,
+    control = dbarts::dbartsControl(
+      n.chains = 1L,
+      n.threads = 1L,
+      n.samples = 5L,
+      updateState = TRUE,
+      verbose = FALSE
+    )
+  )
+  before <- sampler$state
+  invisible(dbarts::pdbart(sampler, xind = 1L, pl = FALSE))
+  stored <- sampler$state
+  expect_false(identical(stored, before))
+  sampler$storeState()
+  expect_identical(stored, sampler$state)
+})

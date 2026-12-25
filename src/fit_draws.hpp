@@ -54,8 +54,9 @@ public:
   FitDraws(const FitDraws&) = delete;
   FitDraws& operator=(const FitDraws&) = delete;
 
-  /// Takes over every channel \p results stores, leaving it null there, so the
-  /// engine hands the channel to the observer a draw at a time. Each array
+  /// Takes over every channel \p results stores but the log likelihoods, which
+  /// no fit keeps, leaving it null there, so the engine hands the channel to the
+  /// observer a draw at a time. Each array
   /// has a column per value of the channel's draw. Two channels are written in
   /// the units a fit reports: the variances as standard deviations and the
   /// forests' fits times \p forestFitsScale. A channel the coupling declares
@@ -94,8 +95,6 @@ public:
          [](const DrawInfo& d) { return d.varcount; }, asIs);
     take(results.splitProbabilities, p, bartcore::drawSplitProbabilities,
          [](const DrawInfo& d) { return d.splitProbabilities; }, asIs);
-    take(results.logLikelihood, n, bartcore::drawLogLikelihood,
-         [](const DrawInfo& d) { return d.logLikelihood; }, asIs);
     take(results.ordinalThresholds, results.numOrdinalThresholds,
          bartcore::drawOrdinalThresholds,
          [](const DrawInfo& d) { return d.ordinalThresholds; }, asIs);
