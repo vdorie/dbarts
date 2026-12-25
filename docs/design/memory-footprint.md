@@ -5,7 +5,7 @@ Status: VALIDATED against measured peak resident set size by
 arm64 macOS, first at 80ff32b4, again after the transient copies came out of
 packaging, again once the follow-ons had moved the starting-sigma, ingestion
 and leaf-cache rows, and again against
-[benchmarks/baselines/memory-footprint-04ae96c1.csv](../../benchmarks/baselines/memory-footprint-04ae96c1.csv),
+[benchmarks/baselines/memory-footprint-ac2ee27c.csv](../../benchmarks/baselines/memory-footprint-ac2ee27c.csv),
 recorded once a fit held its draws once. Every one of the 30 grid cells falls
 within max(10 pct, 20 MB) of the model and the median absolute relative
 residual is 1.6 pct against a 5 pct limit. The worst cell is probit at
