@@ -428,7 +428,7 @@ samples.dart <- fit.dart$run(100L, 30L)
 round(rowMeans(samples.dart$varprobs), 3)
 ```
 
-    ## [1] 0.991 0.000 0.005 0.001 0.000 0.000 0.001 0.002
+    ## [1] 0.999 0.000 0.000 0.000 0.000 0.000 0.000 0.001
 
 The Dirichlet concentration `alpha` is itself sampled by default
 (`update.alpha = TRUE`); a smaller `alpha` concentrates the split
@@ -566,7 +566,7 @@ for (i in seq_len(n_warmup_ri + n_samples_ri)) {
 cor(colMeans(samples_b) - mean(colMeans(samples_b)), b_true - mean(b_true))
 ```
 
-    ## [1] 0.99589
+    ## [1] 0.9964723
 
 The same shape carries any outer block whose contribution to the linear
 predictor is a per-observation vector: a parametric term, a spatial

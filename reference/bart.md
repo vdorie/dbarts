@@ -2761,14 +2761,14 @@ fit.logit <- bart(y.bin ~ x.bin, family = "logistic",
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001115
+#> total seconds in loop: 0.000853
 #> 
 #> Tree sizes, last iteration:
-#> [1] 2 2 3 3 2 2 2 2 2 2 2 3 3 1 1 2 3 3 
-#> 2 3 
+#> [1] 2 4 3 1 3 3 2 3 3 3 2 2 2 2 1 2 2 1 
+#> 2 4 
 #> 
 #> Variable Usage, last iteration (var:count):
-#> (1: 13) (2: 12) 
+#> (1: 17) (2: 10) 
 #> DONE BART
 #> 
 
@@ -2798,14 +2798,14 @@ fit.shallow <- bart(y.bin ~ x.bin, power = 3, base = 0.5,
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000669
+#> total seconds in loop: 0.000561
 #> 
 #> Tree sizes, last iteration:
-#> [1] 2 2 2 3 2 1 2 1 1 2 2 1 1 1 2 2 2 2 
-#> 1 2 
+#> [1] 2 1 1 1 1 1 2 1 2 2 2 1 1 1 2 1 2 2 
+#> 2 1 
 #> 
 #> Variable Usage, last iteration (var:count):
-#> (1: 7) (2: 7) 
+#> (1: 5) (2: 4) 
 #> DONE BART
 #> 
 fit.dart <- bart(y.bin ~ x.bin, split.probs = dart(),
@@ -2833,14 +2833,14 @@ fit.dart <- bart(y.bin ~ x.bin, split.probs = dart(),
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001022
+#> total seconds in loop: 0.000849
 #> 
 #> Tree sizes, last iteration:
-#> [1] 2 2 2 2 3 3 2 4 2 2 3 2 2 2 2 3 3 2 
+#> [1] 2 1 2 3 2 2 2 2 3 2 2 2 2 2 1 3 2 5 
 #> 2 2 
 #> 
 #> Variable Usage, last iteration (var:count):
-#> (1: 18) (2: 9) 
+#> (1: 17) (2: 7) 
 #> DONE BART
 #> 
 
@@ -2887,13 +2887,13 @@ fit.bcf <- bart(y ~ forest(x1 + x2) + forest(x1 + x2, basis = factor(z)),
 #>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)
 #>   trees: 10, 50; 60 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.001343
+#> total seconds in loop: 0.001102
 #> 
 #> Tree sizes, last iteration:
-#> [1] 1 2 2 2 2 2 2 3 3 2 
+#> [1] 3 2 2 3 2 2 2 2 2 2 
 #> 
 #> Variable Usage, last iteration (var:count):
-#> (1: 6) (2: 5) 
+#> (1: 7) (2: 5) 
 #> DONE BART
 #> 
 fit.bcf$n.forests

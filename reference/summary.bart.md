@@ -173,7 +173,7 @@ summary(fit)
 #>     n.threads = 1L, verbose = FALSE)
 #> 
 #>   variable     mean   median         sd        mad        q5      q95      rhat
-#> 1    sigma 1.071629 1.056783 0.08315055 0.08252557 0.9504061 1.195286 0.9996105
+#> 1    sigma 1.071629 1.056796 0.08315188 0.08249515 0.9503937 1.195294 0.9996105
 #>   ess_bulk ess_tail
 #> 1 44.60904 43.93939
 #> (Fixed, not sampled: k = 2)
@@ -195,6 +195,6 @@ group <- x[, 1L] > 0.5
 contrast <- apply(yhat[, , group, drop = FALSE], 1:2, mean) -
   apply(yhat[, , !group, drop = FALSE], 1:2, mean)
 dbarts::rhat(t(contrast)) # rhat() takes iterations by chains
-#> [1] 1.022329
+#> [1] 1.015981
 # }
 ```

@@ -1780,6 +1780,11 @@ surface, which is the division rather than an omission.
 A setter only stores what you give it. It draws no latents, and neither
 does `setState`. The next sweep draws the latents using the new values.
 
+A sampler given a state goes on from that state, latents included, even
+a new sampler. So if the offset or the weights change too, call
+`setState` first and then `setOffset` or `setWeights`. The latents are
+then drawn fresh.
+
 The rest of this section is about `logistic`, `binomial` and `nbinom`
 samplers.
 
@@ -1819,11 +1824,14 @@ them is not exact in any order.
 of
 [`dbartsControl`](https://vdorie.github.io/dbarts/reference/dbartsControl.md)
 is on by default. With it off, only the rows a change reached are drawn
-fresh. The other rows keep the step.
+fresh. The other rows keep the step. Forest weights are an exception:
+while a weight given to `setForestWeights` is not 1, every row is drawn
+fresh, with this on or off.
 
 Your code can see the latents through `getLatents()` or a callback. If
-nothing your code draws depends on them, you can safely turn this off.
-If something does, leave it on unless all three of these hold:
+every update is one of the two kinds above and none depends on the
+latents, you can safely turn this off. If one does depend on them, leave
+it on unless all three of these hold:
 
 - Your updates come in the order given above.
 
@@ -1840,20 +1848,23 @@ every latent is drawn fresh anyway. Turning this off then saves nothing.
 shapes. A row's shape is its weight. For a `binomial` row, multiply the
 weight by the trials. For an `nbinom` row, multiply it by \\y_i + r\\.
 
-Below a shape of about 200, every row is drawn fresh anyway. Above that,
-a fresh draw takes about 160 nanoseconds per unit of shape. At a shape
-of 3,000 that is about 18 times as long as the step, and at 30,000 about
-110 times.
+Below a shape of 700, every row is drawn fresh anyway. From 700 to
+1,000, so is a row whose log-odds are between -3 and 3. Above those
+shapes, so is a row that expects at most about one of its rarer outcome,
+or about three from a shape of 50,000. From a shape of 5,000, a fresh
+draw of a row that expects one to three takes at most about 0.4
+milliseconds. For the others, a fresh draw takes about 40 to 80
+nanoseconds per unit of shape. At a shape of 2,000 that is about 2 to 3
+times as long as the step, and at 10,000 about 5 to 11 times.
 
 Over a whole run the difference can be much smaller, because some sweeps
 draw every row fresh even with this off. An `nbinom` sampler does so
 whenever its \\r\\ changes. A `logistic` or `binomial` sampler usually
 does so on about one sweep in four, when it rescales its trees and `k`
 together. Over a long run, its sweeps then take at most about 4 times as
-long with this on. We timed three runs of a `binomial` sampler with 200
-rows, 3,000 trials a row and the default 75 trees. After one change,
-sweeps took 3.2 to 4.0 times as long on average with this on as with it
-off.
+long with this on. We timed a `binomial` sampler with 200 rows, 3,000
+trials a row and the default 75 trees. After one change, sweeps took
+about 1.8 times as long on average with this on as with it off.
 
 A `logistic` or `binomial` sampler rescales only if it has the default
 leaves, draws `k` under a prior with a finite scale, and has
@@ -2830,15 +2841,17 @@ report latents, and they are precisions.
 
 For `getLatentStepCounts`, a matrix with one row per chain counting how
 the chain has drawn its Polya-Gamma latents since the sampler was
-created, for `"logistic"` and `"nbinom"` samplers; `NULL` for every
-other family. Its columns are `steps`, rows updated from their previous
-value; `rejections`, rows drawn in one exact draw; `rejection.splits`,
-rows of a fractional shape drawn as a sum of exact draws; and
-`close.calls`, draws that rounding left undecided, so that the row kept
-its previous value. Other rows are not counted: most were drawn as a sum
-of exact draws, a row whose linear predictor is extreme takes the mean
-of its distribution, and a row whose linear predictor is not finite
-takes `NaN`. A run with close calls warns once.
+created, for `"logistic"`, `"nbinom"` and `"multinomial"` samplers, a
+multinomial one drawing one latent for each row and category; `NULL` for
+every other family. Its columns are `steps`, rows updated from their
+previous value, always 0 on a multinomial sampler; `rejections`, rows
+drawn in one exact draw; `rejection.splits`, rows of a fractional shape
+drawn as a sum of exact draws; and `close.calls`, draws that rounding
+left undecided, so that the row kept its previous value or, on a
+multinomial sampler, was drawn again. Other rows are not counted: most
+were drawn as a sum of exact draws, a row whose linear predictor is
+extreme takes the mean of its distribution, and a row whose linear
+predictor is not finite takes `NaN`. A run with close calls warns once.
 
 For `getFitsWithoutOffset`, the sampler's combined per-observation
 location on the response scale and *without* the installed offset, an

@@ -95,14 +95,14 @@ print(head(trees, n = 10))
     ##    chain sample tree   n var       value
     ## 1      1      1    1 100   2  0.46454671
     ## 2      1      1    1  35   7  0.24853041
-    ## 3      1      1    1   6  -1  0.04584981
-    ## 4      1      1    1  29  -1 -0.02522418
+    ## 3      1      1    1   6  -1  0.04585850
+    ## 4      1      1    1  29  -1 -0.02521485
     ## 5      1      1    1  65   5  0.26888559
-    ## 6      1      1    1  15  -1  0.04883142
-    ## 7      1      1    1  50  -1  0.17614013
+    ## 6      1      1    1  15  -1  0.04884066
+    ## 7      1      1    1  50  -1  0.17614952
     ## 8      1      1    2 100   4  0.25606734
     ## 9      1      1    2  32   3  0.93191654
-    ## 10     1      1    2  31  -1 -0.11875045
+    ## 10     1      1    2  31  -1 -0.11875464
 
 The columns refer to:
 
@@ -288,7 +288,7 @@ print(rebuildTree(treeOfInterest, variableNames))
     ## 
     ## $left
     ## $left$value
-    ## [1] 0.009059387
+    ## [1] 0.009068372
     ## 
     ## $left$n
     ## [1] 35
@@ -306,7 +306,7 @@ print(rebuildTree(treeOfInterest, variableNames))
     ## 
     ## $right$left
     ## $right$left$value
-    ## [1] 0.06530634
+    ## [1] 0.06531524
     ## 
     ## $right$left$n
     ## [1] 15
@@ -314,7 +314,7 @@ print(rebuildTree(treeOfInterest, variableNames))
     ## 
     ## $right$right
     ## $right$right$value
-    ## [1] 0.1580289
+    ## [1] 0.158038
     ## 
     ## $right$right$n
     ## [1] 50
@@ -444,7 +444,7 @@ getPredictionsForTree <- function(tree, x, orderedColumns = integer(0)) {
 getPredictionsForTree(treeOfInterest, as.matrix(data[1:5, variableNames]))
 ```
 
-    ## [1] 0.009059387 0.158028894 0.158028894 0.009059387 0.065306342
+    ## [1] 0.009068372 0.158037953 0.158037953 0.009068372 0.065315242
 
 A `by` statement can be used to obtain all predictions for all trees.
 
@@ -466,10 +466,10 @@ print(subset(newTrees, chain == 1))
 
     ##   chain sample tree n var       value
     ## 1     1      3    1 5   2 0.464546706
-    ## 2     1      3    1 2  -1 0.009059387
+    ## 2     1      3    1 2  -1 0.009068372
     ## 3     1      3    1 3   5 0.268885592
-    ## 4     1      3    1 1  -1 0.065306342
-    ## 5     1      3    1 2  -1 0.158028894
+    ## 4     1      3    1 1  -1 0.065315242
+    ## 5     1      3    1 2  -1 0.158037953
 
 ## Advanced Traversal
 

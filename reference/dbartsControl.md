@@ -504,11 +504,9 @@ dbartsControl(
   change reaches any row, every later sweep draws all the latents fresh.
   With `FALSE`, only the rows a change reached are drawn fresh. The
   other rows are drawn by a step from their last latents, which is
-  faster at large shapes. If nothing your code draws depends on the
-  latents, you can safely turn this off. If something does, see
-  ‘Changing data between sweeps’ in
+  faster at large shapes. ‘Changing data between sweeps’ in
   [`dbartsSampler`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)
-  before you do. That section also gives what the fresh draws cost and
+  says when you can safely turn this off, what the fresh draws cost and
   the order your updates must come in. A fit that nothing changes
   between sweeps, such as one from
   [`bart`](https://vdorie.github.io/dbarts/reference/bart.md), draws the
@@ -673,5 +671,5 @@ y <- x[, 1L] - x[, 2L] + rnorm(n, 0, 0.2)
 sampler <- dbarts(y ~ x, control = control, n.trees = 25L)
 samples <- sampler$run()
 str(samples$train)
-#>  num [1:50, 1] 0.813341 -0.12176 0.60572 -0.54332 0.000992 ...
+#>  num [1:50, 1] -0.5566 0.2986 -0.0376 0.2718 0.5772 ...
 ```

@@ -97,7 +97,7 @@ c(agreement = cor(rowMeans(composed), nativeFit),
 ```
 
     ## agreement    signal 
-    ## 0.9927714 0.9277347
+    ## 0.9931257 0.9239002
 
 Agreement, not identity: these are two chains of one posterior, so they
 differ by Monte Carlo error. The package’s tests state the tolerance.
@@ -148,7 +148,7 @@ c(mean = mean(keepAlpha), sd = sd(keepAlpha), truth = alphaTrue)
 ```
 
     ##       mean         sd      truth 
-    ## 1.25913691 0.03649663 1.25000000
+    ## 1.25915236 0.03649868 1.25000000
 
 ### Checking the composition
 
@@ -309,7 +309,7 @@ c(composed = cor(rowMeans(total), fTrue),
 ```
 
     ##  composed    single 
-    ## 0.9673282 0.9553002
+    ## 0.9713353 0.9576233
 
 `setResponse` leaves the response transform where creation put it
 (`updateScale = FALSE`, the default), which is what makes a per-sweep
@@ -388,7 +388,7 @@ c(wanted = sum(wanted), accepted = sum(installed), n = nJ)
 ```
 
     ##   wanted accepted        n 
-    ##       69       65       80
+    ##       69       63       80
 
 ## 5. An outer sampler that owns sigma
 
@@ -488,13 +488,13 @@ c(mean = mean(keepGamma), truth = gammaTrue,
 ```
 
     ##         mean        truth    shortfall 
-    ## 1.483963e+00 1.500000e+00 4.440892e-16
+    ## 1.355542e+00 1.500000e+00 4.440892e-16
 
 After the run, `z` and `f` are a joint draw: `z` is the value the trees
 that produced `f` were drawn from. The last column is zero by
 construction, which is the point: `z - train` and `z - f` differ by the
 installed offset exactly. Substituting `train` for `f` above pulls the
-posterior mean of $`\gamma`$ from 1.48 to about 0.28, roughly seventeen
+posterior mean of $`\gamma`$ from 1.36 to about 0.28, roughly seventeen
 oracle standard errors below the truth, on a run that reports no error
 at all.
 

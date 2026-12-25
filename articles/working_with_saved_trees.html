@@ -157,14 +157,14 @@ left-hand-side tree traversal.</p>
 <pre><code><span><span class="co">##    chain sample tree   n var       value</span></span>
 <span><span class="co">## 1      1      1    1 100   2  0.46454671</span></span>
 <span><span class="co">## 2      1      1    1  35   7  0.24853041</span></span>
-<span><span class="co">## 3      1      1    1   6  -1  0.04584981</span></span>
-<span><span class="co">## 4      1      1    1  29  -1 -0.02522418</span></span>
+<span><span class="co">## 3      1      1    1   6  -1  0.04585850</span></span>
+<span><span class="co">## 4      1      1    1  29  -1 -0.02521485</span></span>
 <span><span class="co">## 5      1      1    1  65   5  0.26888559</span></span>
-<span><span class="co">## 6      1      1    1  15  -1  0.04883142</span></span>
-<span><span class="co">## 7      1      1    1  50  -1  0.17614013</span></span>
+<span><span class="co">## 6      1      1    1  15  -1  0.04884066</span></span>
+<span><span class="co">## 7      1      1    1  50  -1  0.17614952</span></span>
 <span><span class="co">## 8      1      1    2 100   4  0.25606734</span></span>
 <span><span class="co">## 9      1      1    2  32   3  0.93191654</span></span>
-<span><span class="co">## 10     1      1    2  31  -1 -0.11875045</span></span></code></pre>
+<span><span class="co">## 10     1      1    2  31  -1 -0.11875464</span></span></code></pre>
 <p>The columns refer to:</p>
 <ul>
 <li>
@@ -349,7 +349,7 @@ ahead the appropriate number of rows. For example:</p>
 <span><span class="co">## </span></span>
 <span><span class="co">## $left</span></span>
 <span><span class="co">## $left$value</span></span>
-<span><span class="co">## [1] 0.009059387</span></span>
+<span><span class="co">## [1] 0.009068372</span></span>
 <span><span class="co">## </span></span>
 <span><span class="co">## $left$n</span></span>
 <span><span class="co">## [1] 35</span></span>
@@ -367,7 +367,7 @@ ahead the appropriate number of rows. For example:</p>
 <span><span class="co">## </span></span>
 <span><span class="co">## $right$left</span></span>
 <span><span class="co">## $right$left$value</span></span>
-<span><span class="co">## [1] 0.06530634</span></span>
+<span><span class="co">## [1] 0.06531524</span></span>
 <span><span class="co">## </span></span>
 <span><span class="co">## $right$left$n</span></span>
 <span><span class="co">## [1] 15</span></span>
@@ -375,7 +375,7 @@ ahead the appropriate number of rows. For example:</p>
 <span><span class="co">## </span></span>
 <span><span class="co">## $right$right</span></span>
 <span><span class="co">## $right$right$value</span></span>
-<span><span class="co">## [1] 0.1580289</span></span>
+<span><span class="co">## [1] 0.158038</span></span>
 <span><span class="co">## </span></span>
 <span><span class="co">## $right$right$n</span></span>
 <span><span class="co">## [1] 50</span></span></code></pre>
@@ -492,7 +492,7 @@ those.</p>
 <span><span class="op">}</span></span>
 <span></span>
 <span><span class="fu">getPredictionsForTree</span><span class="op">(</span><span class="va">treeOfInterest</span>, <span class="fu"><a href="https://rdrr.io/r/base/matrix.html" class="external-link">as.matrix</a></span><span class="op">(</span><span class="va">data</span><span class="op">[</span><span class="fl">1</span><span class="op">:</span><span class="fl">5</span>, <span class="va">variableNames</span><span class="op">]</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
-<pre><code><span><span class="co">## [1] 0.009059387 0.158028894 0.158028894 0.009059387 0.065306342</span></span></code></pre>
+<pre><code><span><span class="co">## [1] 0.009068372 0.158037953 0.158037953 0.009068372 0.065315242</span></span></code></pre>
 <p>A <code>by</code> statement can be used to obtain all predictions for
 all trees.</p>
 </div>
@@ -512,10 +512,10 @@ tree. The predictors are supplied in the same form as for
 <span><span class="fu"><a href="https://rdrr.io/r/base/print.html" class="external-link">print</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/subset.html" class="external-link">subset</a></span><span class="op">(</span><span class="va">newTrees</span>, <span class="va">chain</span> <span class="op">==</span> <span class="fl">1</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
 <pre><code><span><span class="co">##   chain sample tree n var       value</span></span>
 <span><span class="co">## 1     1      3    1 5   2 0.464546706</span></span>
-<span><span class="co">## 2     1      3    1 2  -1 0.009059387</span></span>
+<span><span class="co">## 2     1      3    1 2  -1 0.009068372</span></span>
 <span><span class="co">## 3     1      3    1 3   5 0.268885592</span></span>
-<span><span class="co">## 4     1      3    1 1  -1 0.065306342</span></span>
-<span><span class="co">## 5     1      3    1 2  -1 0.158028894</span></span></code></pre>
+<span><span class="co">## 4     1      3    1 1  -1 0.065315242</span></span>
+<span><span class="co">## 5     1      3    1 2  -1 0.158037953</span></span></code></pre>
 </div>
 <div class="section level2">
 <h2 id="advanced-traversal">Advanced Traversal<a class="anchor" aria-label="anchor" href="#advanced-traversal"></a>

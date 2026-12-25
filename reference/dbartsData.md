@@ -89,9 +89,9 @@ dbartsData(
   multinomial (softmax) model, column `k` holding category `k`'s
   successes. A row may carry no trial: it enters no likelihood and still
   receives fitted probabilities. A row's trials, its count total, may
-  not exceed \\10^6\\, as each trial costs a Polya-Gamma draw per
-  category per sweep. A row with any `NA` cell is a missing response,
-  routed through `na.action` exactly as for every other family (see
+  not exceed \\10^6\\, as a row's draws can take longer the more trials
+  it has. A row with any `NA` cell is a missing response, routed through
+  `na.action` exactly as for every other family (see
   [`na.keepPredictors`](https://vdorie.github.io/dbarts/reference/na.keepPredictors.md)).
   It is restricted by `subset` exactly as `weights` is, and it IS the
   response: `y` is derived as its row sums - the trials \\n_i\\ - so no
@@ -599,7 +599,7 @@ data
 #> Slot "build":
 #> $formula
 #> y ~ x + g
-#> <environment: 0x55bb8545a9b0>
+#> <environment: 0x5561bb2d52c8>
 #> 
 #> $weights
 #> NULL
@@ -696,5 +696,5 @@ sampler <- dbarts(data, control = dbartsControl(
   updateState = FALSE), n.trees = 25L)
 samples <- sampler$run()
 str(samples$test)
-#>  num [1:20, 1:10] 0.283 0.78 0.663 0.536 0.478 ...
+#>  num [1:20, 1:10] 0.284 0.782 0.661 0.536 0.479 ...
 ```

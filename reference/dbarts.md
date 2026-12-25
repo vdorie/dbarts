@@ -815,9 +815,9 @@ dbarts(
   Polya-Gamma augmentation. The response is an \\n \times K\\ matrix of
   non-negative integer counts - column \\k\\ holding category \\k\\'s
   successes, with trials \\n_i = \sum_k y\_{ik} \ge 0\\, no larger than
-  \\10^6\\ since each trial costs a Polya-Gamma draw per category per
-  sweep - or, the single-trial special case, a factor or character
-  vector (a numeric or logical one is refused, as
+  \\10^6\\ since a row's draws can take longer the more trials it has -
+  or, the single-trial special case, a factor or character vector (a
+  numeric or logical one is refused, as
   [`bart`](https://vdorie.github.io/dbarts/reference/bart.md) refuses
   it: a number names no category), which is one-hot expanded to exactly
   that matrix with every trial 1. Column names on the matrix, or the
@@ -845,8 +845,7 @@ dbarts(
   and still receives fitted probabilities, as `glm` fits a row of zero
   prior weight; the first such row a sampler takes in a session warns.
   Like probit there is no residual scale to draw, and weights are whole
-  counts of identical rows: a non-integer one has no exact augmentation
-  sampler. The sampler is an ordinary
+  counts of identical rows. The sampler is an ordinary
   [`dbartsSampler`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)
   whose response and per-category offsets are mutable through
   `$setResponse`, which takes the count matrix, `$setData`, whose data
@@ -1153,7 +1152,7 @@ control <- dbartsControl(n.chains = 1L, n.threads = 1L, n.burn = 0L,
 sampler <- dbarts(y ~ x, control = control, n.trees = 25L)
 samples <- sampler$run(numBurnIn = 50L, numSamples = 1L)
 str(samples$train)
-#>  num [1:100, 1] 0.1826 0.3443 1.2289 0.8974 -0.0939 ...
+#>  num [1:100, 1] 0.306 0.2674 1.3096 0.7539 -0.0656 ...
 
 ## an outer step revises the response; the sampler picks it up on the next
 ## run() without being rebuilt. The prior scale set at creation stays locked
