@@ -11312,6 +11312,13 @@ The rule: (a). Only a run one of our agents started, and only after TaskStop has
 Not built: goes live after the two reviews of dec-B1016. Revises: [dec-B922], its limit to this checkout. See also: [dec-B1053].
 Record: scratch/retro-2026-12-25/SF.md. Marked: ruled by the maintainer, 2026-12-25. [dec-B1054]
 
+**at() lands whole in 1.0-0, its speedups included**
+The design of `at()` (dec-B906 to dec-B909, dec-B941 to dec-B944) is finished and nothing is built. Its plan left the release to the maintainer; the board had it in 1.0-0 on the orchestrator's proposal. It takes about 65 agent hours in four landings; the first two, 27 hours, are the whole feature at about the speed of rows built by hand, the others the speed.
+Shown: (a) after 1.0-0, recommended; (b) the first two landings in 1.0-0; (c) all of it in 1.0-0. He was told that 1.0-0 is now estimated at about 610 agent hours, one agent's figures, not checked item by item, against 315 to 535 when he ruled dec-B1046. The maintainer, 2026-12-25: "(c)".
+The rule: (c). The alternatives were (a) and (b). The cost is about 65 agent hours before the release.
+Not built. See also: [dec-B906], [dec-B1046], [dec-B1048].
+Record: docs/plans/test-mutations.md on branch tm-plan; board item test-mutations. Marked: ruled by the maintainer, 2026-12-25. [dec-B1055]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
