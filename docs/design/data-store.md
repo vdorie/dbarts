@@ -110,9 +110,9 @@ What stays store-level, not block-level, and why:
 - `ownedTestValues`, `ownedTestCscValues`, `ownedTestCscRows`,
   `testOffset` are store-level: the test store owns every raw it keeps
   (below), and the offset is a fit concern, not a code concern.
-- `isView` (provenance), `builtFromCsc`, `hasSparse` are store-level flags
-  with external readers; the bridge's refusal helper reads the capability
-  predicate `hasRequantizeSource` derived from them, not the flags directly.
+- `isView` (provenance), `builtFromCsc`, `hasSparse` are store-level flags;
+  the bridge's refusal helper reads the capability predicate
+  `hasRequantizeSource`, not the flags directly.
 
 ## ColumnSource and its five kinds
 

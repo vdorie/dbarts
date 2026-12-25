@@ -1183,6 +1183,17 @@ bool installTestContainer(bartcore::SamplerBase& sampler,
   return sampler.setTestData(parsed.view);
 }
 
+// The dense counterpart, a null matrix of no rows removing the test data. The
+// callers check every value against the store first, so a refusal here is a
+// fault of the package and none of the data.
+void installTestMatrix(bartcore::SamplerBase& sampler, const double* xTest,
+                       size_t numRows) {
+  if (!sampler.setTestPredictors(xTest, numRows))
+    bartcore_bridge::refuse(
+      DBARTS_FAILED,
+      "internal error: the sampler did not take the test predictors");
+}
+
 // Take each factor column's declared level count from the per-column level
 // tables attr(x, "factor.levels") carries (one list element per predictor,
 // NULL where the column is not a factor). BOTH factor kinds read it: the
@@ -6470,7 +6481,7 @@ SEXP bartcore_setTestPredictor(SEXP ptrExpr, SEXP xTestExpr) {
     // removal: back to the no-test-data state, both offsets included
     refuseStaleCategoryTestOffset(!holder.ownedCategoryTestOffset.empty(),
                                   "$setTestPredictor");
-    holder.sampler->setTestPredictors(NULL, 0);
+    installTestMatrix(*holder.sampler, NULL, 0);
     holder.sampler->setTestOffset(NULL);
     holder.ownedTestOffset.clear();
     return R_NilValue;
@@ -6513,7 +6524,7 @@ SEXP bartcore_setTestPredictor(SEXP ptrExpr, SEXP xTestExpr) {
                          REAL(xTestExpr) + j * numTestObservations,
                          numTestObservations);
   // buildTest copies the test values into owned storage, so nothing is pinned
-  holder.sampler->setTestPredictors(REAL(xTestExpr), numTestObservations);
+  installTestMatrix(*holder.sampler, REAL(xTestExpr), numTestObservations);
   // the standing offset survives a same-count rebuild (the refusal above is
   // what holds the two lengths together), so the buffer follows the rows
   holder.ownedTestOffset.resize(numTestObservations);
@@ -6575,7 +6586,7 @@ SEXP bartcore_setTestPredictorAndOffset(SEXP ptrExpr, SEXP xTestExpr,
       Rf_error("when test matrix is NULL, test offset must be as well");
     refuseStaleCategoryTestOffset(!holder.ownedCategoryTestOffset.empty(),
                                   "$setTestPredictorAndOffset");
-    holder.sampler->setTestPredictors(NULL, 0);
+    installTestMatrix(*holder.sampler, NULL, 0);
     holder.sampler->setTestOffset(NULL);
     holder.ownedTestOffset.clear();
     return R_NilValue;
@@ -6625,7 +6636,7 @@ SEXP bartcore_setTestPredictorAndOffset(SEXP ptrExpr, SEXP xTestExpr,
 
   // buildTest owns the test values; only the borrowed test offset is pinned
   NewTestOffset testOffset(offsetExpr, numTestObservations);
-  holder.sampler->setTestPredictors(REAL(xTestExpr), numTestObservations);
+  installTestMatrix(*holder.sampler, REAL(xTestExpr), numTestObservations);
   testOffset.installIn(holder);
   return R_NilValue;
 }

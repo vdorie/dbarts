@@ -323,15 +323,16 @@ public:
   virtual const double* weights() const = 0;
   /// Build the typed test store from a borrowed predictor view against the
   /// training cut grid, owning its raw. Returns false without touching the
-  /// test store when a designated leaf covariate column would be CSC-backed.
+  /// test store when a designated leaf covariate column would be CSC-backed or
+  /// a factor cell is not a level code of its column's table.
   virtual bool setTestData(const PredictorSource& source) = 0;
   /// Dense convenience spelling (the dbarts.h shape): a plain column-major
-  /// test matrix. Every column is dense, so the CSC-backed leaf-covariate
-  /// refusal cannot fire.
-  void setTestPredictors(const double* x_test,
+  /// test matrix, no rows leaving no test data. Every column is dense, so
+  /// false says that a factor column holds a value that is no level code.
+  bool setTestPredictors(const double* x_test,
                          std::size_t numTestObservations) {
-    setTestData(densePredictorSource(x_test, numTestObservations,
-                                     data().numPredictors));
+    return setTestData(densePredictorSource(x_test, numTestObservations,
+                                            data().numPredictors));
   }
   virtual void setTestOffset(const double* testOffset) = 0;
   /// Replace the whole data set, the predictors read as a creation reads them,
