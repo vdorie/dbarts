@@ -144,8 +144,8 @@ S3 adds a forced-unroll macro, `BARTCORE_UNROLL`, beside `BARTCORE_ALWAYS_INLINE
   [`finalizeTotalFits`](../../src/bartcore/chain.hpp). It moves every fit of 100 sweeps or more by rounding, so it landed
   with the latent draws, in M (dec-A679). S7a keeps the choice between the two where the sweep makes it.
 - **setdata-sparse-predictors** (Order 43.7, dec-B1037, before 1.0-0): `$setData` takes sparse predictors. Its engine
-  half, in the store, lands while S7a and S7b are built and before S7c, so that S7c's bitwise gate covers it; if S7c has
-  started, after S7c. Built: a creation and a replacement read their predictors through one
+  half, in the store, landed on 2026-12-25 (dec-A688, pull request 185), before S7a, so that S7c's bitwise gate covers
+  it. Built: a creation and a replacement read their predictors through one
   [`ingest`](../../src/bartcore/data.hpp), and [`setData`](../../src/bartcore/sampler.hpp) takes two predictor views.
 - **cheaper-normal-draws** (Order 32.45): published exact normal draws are tried before S7a records, since they change
   every draw. If they pay they are a commit of their own in S7a; if not, that is said here.

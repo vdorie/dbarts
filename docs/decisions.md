@@ -6061,6 +6061,18 @@ No call here changes what a user of the package gets; all are internal:
 3. [Builder, orchestrator] bcf-exact.R, the gaussian gate, passes in quick mode with the variance doubled in the engine as well; its header now says so and names the same two tests. Its data stay, for the reason in call 1. The alternative was to leave its header as it was.
 Record: benchmarks/R/bcf-latent-exact.R, benchmarks/R/bcf-exact.R, tests/cpp/test_sampler.cpp; pull request 183. Marked: no calls (dec-B893), 2026-12-24. See also: [dec-A650]. [dec-A687]
 
+**`$setData` takes sparse predictors, in any storage and matched by name: the calls made building it**
+Under dec-B1037. The replacement of the data reads predictors as a sampler's creation does, in 326 lines of source for 387. No fit that ran before moves a draw. What a user meets first; each with its alternative:
+1. [Builder] New data may be held in any storage, whatever the sampler held: dense for sparse, sparse for dense, or a mix, since `factors = "indicators"` picks a column's storage from the rows at hand. The alternative was to require the storage the sampler was made with.
+2. [Builder] Columns and levels of sparse data are matched to the sampler's by name, as for dense data: another order of columns or levels, or another reference level, is taken, and an unknown label is refused by name. The alternative was to refuse sparse data whose tables differ.
+3. [Builder] A linear or gp leaf's covariate that is stored sparse is refused, as at creation, and the message now names the column. Under `factors = "indicators"` this takes a common level's indicator and refuses a rare one's, which dec-B370 does not allow: a fix owed, board leaf-covariate-rare-level. The alternative was to expand that column here alone.
+4. [Builder] `$setTestPredictor(NULL)` drops the test rows of a sampler with a factor column; before, the data lost them and fits went on being reported at them. Found on the way. The alternative was a change of its own.
+5. [Builder] `sampler$setData(sampler$data)` keeps the trees exactly and the fits to rounding where a column is held as a bitmap, as any repartition does.
+6. [Builder] The new data are read into a second store that moves in whole, so old and new codes are both held during the call: 76 MiB more at the peak for 400,000 rows and 100 columns, only where no new data object is made. The alternative, writing over the old codes, needs an undo for each kind of storage.
+7. [Builder] `setTestPredictors` returns whether the store took the rows, and the bridge stops as on an internal error where it did not. The alternative was an assert, which a shipped build does not run.
+Still refused, as for dense data: a view of a data handle; a sampler of several forests with amplitudes, and an aft one; names, kinds or labels that are not the sampler's.
+Record: src/bartcore/data.hpp, src/R_interface_bartcore.cpp, R/bartcore.R; pull request 185; board setdata-sparse-predictors, leaf-covariate-rare-level. Marked: agents' calls, not yet read by the maintainer. See also: [dec-B1037], [dec-A680], [dec-B370], [dec-B756]. [dec-A688]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
