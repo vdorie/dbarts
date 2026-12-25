@@ -4719,20 +4719,11 @@ private:
                        (residualVariance / w) * vectorScratch_[a];
       }
     }
-    // with no zero weight P is every member and C's row is read in place: a
-    // gathered row may contract differently, and these draws are pinned
-    // bitwise
     for (std::size_t r = 0; r < numObs; ++r) {
       if (noiseForm && isPositive(r)) continue;
       double value = 0.0;
-      if (numPos == numObs) {
-        for (std::size_t a = 0; a < numObs; ++a)
-          value += kernel[r * numObs + a] * vectorScratch_[a];
-      } else {
-        for (std::size_t a = 0; a < numPos; ++a)
-          value +=
-            kernel[r * numObs + positiveScratch_[a]] * vectorScratch_[a];
-      }
+      for (std::size_t a = 0; a < numPos; ++a)
+        value += kernel[r * numObs + positiveScratch_[a]] * vectorScratch_[a];
       fScratch_[r] += s2 * value;
     }
   }
