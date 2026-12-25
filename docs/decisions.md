@@ -11319,6 +11319,13 @@ The rule: (c). The alternatives were (a) and (b). The cost is about 65 agent hou
 Not built; four board items, the first two landing together. See also: [dec-B906], [dec-B1046], [dec-B1048].
 Record: docs/plans/test-mutations.md on branch tm-plan; board item test-mutations. Marked: ruled by the maintainer, 2026-12-25. [dec-B1055]
 
+**Faults are planted by the reviewers of draw-changing work alone; Mull is tried once on a finished engine review**
+From 2026-12-11 to 2026-12-25 breaking the code on purpose, to see whether a test notices, took about 90 agent hours: 51 by builders, 29 by engine reviewers, 10 by reviewers of R changes. The maintainer's rulings ask it of engine reviewers (dec-B383, dec-B769); no ruling was found behind the rest. A shared script was offered first: 8 faults took 31 minutes one at a time, 12 two at a time, each stopped at its first catch (dbarts-bench). The maintainer, 2026-12-25: "Can it be done consistently with a script? Is there a standard framework we should be using? Is this type of breaking the code standard in these applications, or something we have drifted into?" Answered: mutation testing is standard, its spread here is drift; Mull (C++) builds once with every fault behind a switch, mutator (R, on CRAN) runs tinytest, both make generic changes only and neither has been tried here; the script was withdrawn.
+Shown: (a) reviewers of engine changes only, and one trial of Mull on a finished engine review, recommended; (b) everyone who does it now, and the same trial; (c) as now, with a shared script of our own. The maintainer, 2026-12-25: "(a)".
+The rule: (a). The alternatives were (b) and (c). The cost is weaker tests of R code: in 4 of 8 sampled R changes planted faults showed gaps in the tests, none itself a wrong answer. Prediction, read in the next retro's window: the hours from 90 to about 30, builders' and R reviewers' to 5 or fewer.
+Not built: goes live after the two reviews of dec-B1016; the trial is run once. The mutation battery (benchmarks/R/mutation-battery.R) stays. See also: [dec-B383], [dec-B769], [dec-B1016].
+Record: scratch/retro-2026-12-25/FT/report.md, FR.md, E/faults_all.py. Marked: ruled by the maintainer, 2026-12-25. [dec-B1056]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
