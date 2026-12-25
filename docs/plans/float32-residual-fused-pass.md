@@ -155,7 +155,7 @@ Settled here, each with its alternative:
 | place | today | plan |
 |---|---|---|
 | [`rollTreeResidual`](../../src/bartcore/chain.hpp), two tests | float rolled, double unrolled | unify: the stated reason fails |
-| `fusedRollPass`, [`rollAndSetNodeAveragesFused`](../../src/bartcore/chain.hpp) | float refused | unify: same comment, never measured |
+| `fusedRollPass`, retired: [`rollAndSetNodeAveragesFused`](../../src/bartcore/chain.hpp) | float refused | unify: same comment, never measured |
 | [`finalizeTotalFits`](../../src/bartcore/chain.hpp) | float rolled | unify: same comment |
 | [`computeLeafStats`](../../src/bartcore/tree.hpp), four tests | picks one of eight C kernels | unify: one template, `sumRows` |
 | the eight kernels in [moments.c](../../src/misc/moments.c) | four for double, four copies for float | gone: `sumRows` is all eight |
@@ -401,7 +401,7 @@ Tests:
   single precision would lose; and the order the banks combine in.
 - [`testFusedSuffstatMatchesStock`](../../tests/cpp/test_sampler.cpp) runs for both types, weighted and not, at n of
   1 to 3 and 1000 to 1003.
-- [`testFusedSuffstatDeclines`](../../tests/cpp/test_sampler.cpp) now expects the float chain to take the combined
+- retired: [`testFusedSuffstatDeclines`](../../tests/cpp/test_sampler.cpp) now expects the float chain to take the combined
   pass for every tree.
 - The shared level shift at float, in [test_level_shift.cpp](../../tests/cpp/test_level_shift.cpp): its orbit, as for
   each family allowed so far, and fit plus offset unchanged; the refusal case goes (D2).

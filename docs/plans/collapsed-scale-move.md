@@ -76,7 +76,7 @@ likelihood and no others ([The move](#the-move)).
   plan [probit-k-scale-move.md](probit-k-scale-move.md); in code [`Chain::drawForestRescale`](../../src/bartcore/chain.hpp),
   [`Chain::forestRescaleApplies`](../../src/bartcore/chain.hpp),
   [`sliceFromZero`](../../src/bartcore/chain.hpp), the cache bound
-  [`totalFitsScaleBound`](../../src/bartcore/chain.hpp) with
+  retired: [`totalFitsScaleBound`](../../src/bartcore/chain.hpp) with
   [`rebuildForestTotalFits`](../../src/bartcore/chain.hpp), the test-only toggle
   retired: [`probitRescaleForest`](../../src/bartcore/chain.hpp) (gone, folded into the one
   toggle `rescaleTrees` that dbartsControl sets, dec-B951) in

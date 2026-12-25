@@ -75,7 +75,7 @@ why (a) cannot reach the slow cases, why carrying k matters (b0), and (c) as a d
 Taken every sweep, per chain, when all hold (read before any generator call; otherwise nothing is drawn):
 `treeScale` is "auto"; one forest, no combiner, no variance forest; family probit; the plain constant leaf (not
 monotone, linear or gp); the forest draws k and k is finite and positive; no tree's map is stale
-([`leafOfStale`](../../src/bartcore/combiner.hpp), the sweep after `sampleTreesFromPrior` or a wholesale reset);
+(retired: [`leafOfStale`](../../src/bartcore/combiner.hpp), the sweep after `sampleTreesFromPrior` or a wholesale reset);
 R > 0; and, under an infinite prior scale (C = 0), n > nu, where the conditional is otherwise improper.
 
 Reached through: `bart`, `dbarts` and `xbart` on a 0/1 response, `hazard` (one forest), the zero part of

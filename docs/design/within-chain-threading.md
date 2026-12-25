@@ -541,7 +541,7 @@ exists.
   half of the prototype was dropped rather than rebased.
 - The O(n) SUFFSTAT GATHER is gone as a separate pass. The random gather over
   `indices[]` that section 1 called the #1 hotspot was replaced by
-  [`rollAndSetNodeAveragesFused`](../../src/bartcore/chain.hpp): one
+  retired: [`rollAndSetNodeAveragesFused`](../../src/bartcore/chain.hpp): one
   observation-order pass that rolls the residual and scatter-adds it into a
   node-indexed four-bank accumulator, weighted families included.
 

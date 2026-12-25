@@ -301,7 +301,7 @@ alternative.
   which needs each leaf's list of test rows, a second partition to keep current.
 - **C24. Which sites mark the map, conservatively:** a step taken on tree t (any leaf kind, as the prototype
   marks), and every site that rewrites tree t outside the moves (for constant leaves, the sites that call
-  [`rebuildLeafOf`](../../src/bartcore/chain.hpp) or set [`leafOfStale`](../../src/bartcore/chain.hpp); for linear
+  [`rebuildLeafOf`](../../src/bartcore/chain.hpp) or set retired: [`leafOfStale`](../../src/bartcore/chain.hpp); for linear
   and gp leaves, the same sites, which have no training map), mark tree t's test map; `setTestPredictor` (all
   columns or one), `setTestPredictorAndOffset`, `setData`, `setCutPoints`, a `setPredictor` that moves cut points,
   `setState`, warm starts and a resized test set mark every tree; `setTestOffset` marks none. Some marks rebuild a
@@ -1170,9 +1170,9 @@ Three commits, each reviewable alone; one re-record at the end.
      accepted death sums its leaf anew. Not where weights change each sweep
      ([`workingWeightsVaryPerSweep`](../../src/bartcore/chain.hpp), multinomial, a mean forest beside a variance forest,
      several forests with multipliers). The builder checks that nothing else can change them inside a run;
-   - the prior draw rebuilds the map; [`leafOfStale`](../../src/bartcore/chain.hpp) goes. The builder checks the
+   - the prior draw rebuilds the map; retired: [`leafOfStale`](../../src/bartcore/chain.hpp) goes. The builder checks the
      rescaling moves, which then run on sweep 1 with every leaf at zero;
-   - a rescaling step scales the cached total in place; [`totalFitsScaleBound`](../../src/bartcore/chain.hpp) goes;
+   - a rescaling step scales the cached total in place; retired: [`totalFitsScaleBound`](../../src/bartcore/chain.hpp) goes;
    - [`drawByMatheronsRule`](../../src/bartcore/model.hpp) keeps the gathered loop alone;
    - [`formReportedFits`](../../src/bartcore/chain.hpp) adds the offset in its one pass;
    - the two sums of squares join the total-fit pass if that gains (C22);

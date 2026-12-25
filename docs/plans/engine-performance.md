@@ -69,7 +69,7 @@ measured where possible, and the ones that bind become settings.
   has [`misc_mt_runTasksWithInfo`](../../src/include/misc/thread.h).
 - The draw-path reduction is NOT one kernel. The default gaussian
   constant-leaf unweighted path takes the in-header fused roll plus
-  node-average pass, [`rollAndSetNodeAveragesFused`](../../src/bartcore/chain.hpp),
+  node-average pass, retired: [`rollAndSetNodeAveragesFused`](../../src/bartcore/chain.hpp),
   whose association is already fixed at four positional banks
   (retired: [`LeafBanks`](../../src/bartcore/rowpass.hpp)) that the
   engine documents as part of the draw rule - independent of ISA, lane
@@ -391,7 +391,7 @@ with the re-record the P17 rule owes. S4 no longer waits on S2.
 ### Fused pass, weighted families (measurement, 2026-09-09)
 
 A measurement slice, not a landing: VD asked whether extending
-[`rollAndSetNodeAveragesFused`](../../src/bartcore/chain.hpp) to the
+retired: [`rollAndSetNodeAveragesFused`](../../src/bartcore/chain.hpp) to the
 families it declines is worth it. Prototyped on wt/fused-weights, gated
 and timed; nothing re-recorded, and whether it ships is not decided
 here. Step 4's re-profile is what made it worth asking - the weighted
@@ -1157,7 +1157,7 @@ place of S2's vector kernels (dec-B113):
 - 037fa9b6573b5a720431984dba261fc03985a700 Re-record the three equivalence baselines at f0236082
 - 046c35d7083f01e6260e9f6d2a6371e589a03c42 Record the shipping ruling in NEWS, TODO and the plan
 
-[`rollAndSetNodeAveragesFused`](../../src/bartcore/chain.hpp) no longer
+retired: [`rollAndSetNodeAveragesFused`](../../src/bartcore/chain.hpp) no longer
 declines `weights != nullptr`: a second bank set (sum w beside sum w r)
 under the same positional assignment and combine order, the product named
 before it is accumulated so no FMA contraction can occur, the body

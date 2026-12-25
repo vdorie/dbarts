@@ -293,7 +293,7 @@ roll, and its fixed sweep point:
 [`VarianceForest`, `sweepVarianceForest`](../../src/bartcore/chain.hpp).
 The chain templated on the leaf, and the constant-leaf whole-sweep specialization
 of section 7:
-[`Chain`, `rollAndSetNodeAveragesFused`](../../src/bartcore/chain.hpp).
+retired: [`Chain`, `rollAndSetNodeAveragesFused`](../../src/bartcore/chain.hpp).
 
 The erasure boundary, its capability record, the per-leaf instantiation set, and
 the composition refusals of section 3:

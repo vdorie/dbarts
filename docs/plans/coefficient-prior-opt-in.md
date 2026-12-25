@@ -205,7 +205,7 @@ R-agnostic: no R name, record or object. `--preclean` on every commit.
    forest ignores a df. Where none is stated every output is today's, operand for operand. A stated df below 1 or
    not finite throws `std::invalid_argument` (the backstop; R refuses each first). t_nu,.75 comes from the support library: `ext_quantileOfStudentT`, one
    line in src/include/external/stats.h over Rmath's `Rf_qt`, beside
-   [`ext_quantileOfNormal`](../../src/include/external/stats.h), and combiner.hpp includes that header.
+   retired: [`ext_quantileOfNormal`](../../src/include/external/stats.h), and combiner.hpp includes that header.
 4. `drawAmplitudes`: where `mixtureDf` is NaN, today's two lines of shape and rate, verbatim; where stated, the
    nu expressions. Neutrality is then structure, not an argument about `0.5 * 1.0`.
 5. [`ForestCalibration`](../../src/bartcore/chain.hpp) gains `amplitudeDf`, the stated df, NaN where none;

@@ -303,7 +303,7 @@ see Status at the top of this file for what shipped.
 The 32 percent above was measured before the fused roll existed. This
 section is what [Steps](engine-performance.md#steps) S2 step 4 owes: the
 same shares re-taken at 1622aafaff43fe253deecf7a9e4645b256e662e8, with
-[`rollAndSetNodeAveragesFused`](../../src/bartcore/chain.hpp) live, on
+retired: [`rollAndSetNodeAveragesFused`](../../src/bartcore/chain.hpp) live, on
 both hosts, shipped build, no code changed.
 
 Method, arm64 (Apple M1 Max, macOS 26.6.2, Apple clang 21.0.0, R 4.6.1,
