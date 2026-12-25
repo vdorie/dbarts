@@ -1476,7 +1476,7 @@ dbarts <- function(
   hazardNames <- NULL
   hazardExpandedFirst <- FALSE
   hazardOffsetArgument <- NULL
-  settled <- attr(na.action, "taken")
+  settled <- attr(na.action, "dbartsSettled")
   # each row's subject, where a hazard fit repeats a subject's basis over its
   # periods after the data object is built
   basisExpansion <- NULL
@@ -1576,18 +1576,11 @@ dbarts <- function(
         settled$omitted <- omittedRows$record
         hazardNames$train <- omittedRows$names
       }
-      subjects <- settled$rows
-      if (is.null(subjects)) {
-        subjects <- seq_len(settled$total)
-      }
+      # the rows are the subjects' periods now, not rows handed over
       matchedCall <- handOn(
         matchedCall,
         list(
-          na.action = settledNaAction(
-            subjects[expansion$subject],
-            settled$total,
-            settled$omitted
-          )
+          na.action = settledNaAction(NULL, settled$total, settled$omitted)
         ),
         list(na.action = writtenCall(matchedCall)$na.action)
       )
@@ -1913,7 +1906,19 @@ dbarts <- function(
   # interface, which expanded its subjects first, each period row's subject
   # among the subjects handed over
   basisRows <- data@rows
-  if (hazardExpandedFirst && is.null(settled) && !is.null(basisReads)) {
+  # with a caller's own na.action a formula's bases read the columns it
+  # returned, as those of a data object do
+  if (
+    is.formula(formula) && !is.null(basisReads) && !onlyDropsRows(na.action)
+  ) {
+    declared <- if (is.null(termIngestion)) forests else termIngestion$forests
+    basisReads <- readReturnedBases(basisReads, declared, basisSource, data)
+  }
+  if (hazardExpandedFirst && !is.null(settled)) {
+    # what na.action returned is read over the subjects, and repeated
+    basisRows <- settled$rows
+    basisExpansion <- expansion$subject
+  } else if (hazardExpandedFirst && !is.null(basisReads)) {
     subjects <- seq_len(NROW(formula))
     if (!missing(subset)) {
       subjects <- subjects[subset]

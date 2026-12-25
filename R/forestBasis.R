@@ -1695,9 +1695,10 @@ forwardedBasis <- function(code, evaluate, env) {
 ## holds that the bases name, read over its own `heldRows`, `heldBases` the
 ## bases it holds with the text each was written as, `columns` the names of
 ## the data it was built from and `environment` whether those were an
-## environment's. `held` are also the predictors a caller's own na.action
-## returned, on the matrix interface. `onlyHeld` says that nothing tells which
-## rows it returned (settledNaAction), so that a basis may name no other variable.
+## environment's. `held` are also the columns a caller's own na.action returned,
+## which are read there by a basis that names one of the `changed` and nothing
+## else. `onlyHeld` says that nothing puts them beside the other variables, so
+## that a basis which names both is refused (returnedBasisSource).
 formulaBasisSource <- function(formula, data) {
   if (!is.list(data) && !is.environment(data)) {
     data <- NULL
@@ -1706,24 +1707,101 @@ formulaBasisSource <- function(formula, data) {
 }
 
 matrixBasisSource <- function(x, forests, settled = NULL) {
-  columns <- namedBlockColumns(x, declaredBasisNames(forests))
+  names <- declaredBasisNames(forests)
+  columns <- namedBlockColumns(x, names)
   if (is.null(settled$rows)) {
     return(list(data = columns, total = NROW(x)))
   }
-  if (all(is.na(settled$rows))) {
-    return(list(
-      total = settled$total,
-      held = columns,
-      heldRows = NROW(x),
-      onlyHeld = TRUE
-    ))
-  }
-  # in the places of the rows handed over, as every other variable is
-  places <- match(seq_len(settled$total), settled$rows)
-  list(
-    data = if (!is.null(columns)) lapply(columns, cutBasisRows, places),
-    total = settled$total
+  returnedBasisSource(
+    columns,
+    settled$rows,
+    settled$total,
+    NROW(x),
+    namedBlockColumns(settled$x, names)
   )
+}
+
+## Where the bases of a fit are read whose predictors, `columns`, a caller's own
+## na.action returned, `numRows` of them: the `rows` of the `total` handed over,
+## of which `data` holds the columns as they were. One returned as it was is
+## still read there, on every row. The `changed` ones go there in the places of
+## their rows, for a basis that also reads another variable, unless nothing tells
+## the rows or copies of one differ.
+returnedBasisSource <- function(columns, rows, total, numRows, data) {
+  columns <- as.list(columns)
+  source <- list(total = total, held = columns, heldRows = numRows)
+  values <- function(column) {
+    if (is.numeric(column)) as.double(column) else as.vector(column)
+  }
+  isChanged <- vapply(
+    names(columns),
+    function(name) {
+      was <- cutBasisRows(data[[name]], rows)
+      !identical(values(was), values(columns[[name]]))
+    },
+    NA
+  )
+  placed <- lapply(columns, cutBasisRows, match(seq_len(total), rows))
+  if (
+    all(is.na(rows)) || !identical(lapply(placed, cutBasisRows, rows), columns)
+  ) {
+    source$onlyHeld <- TRUE
+    source$changed <- names(columns)
+  } else {
+    source$changed <- names(columns)[isChanged]
+    data[source$changed] <- placed[source$changed]
+    source["data"] <- list(data)
+  }
+  source
+}
+
+## The bases a formula's fit read from the data it was given, `reads`, with
+## those that name a column of the data object made of it, `object`, read again
+## from what a caller's own na.action returned for that column. `source` is
+## where they were read and `forests` declares them.
+readReturnedBases <- function(reads, forests, source, object) {
+  isRead <- !vapply(reads, is.null, NA)
+  bases <- lapply(forests, `[[`, "basis")
+  named <- unique(unlist(lapply(bases[isRead], basisNames)))
+  columns <- heldDataColumns(object, named)
+  numRows <- NROW(dataResponse(object))
+  rows <- if (is.null(object@rows)) seq_len(numRows) else object@rows
+  total <- if (is.null(object@rows)) numRows else dataRowsTotal(object)
+  data <- source$data
+  if (is.environment(data)) {
+    data <- mget(intersect(named, ls(data, all.names = TRUE)), envir = data)
+  }
+  terms <- predictorAttr(object, "terms")
+  predictors <- lapply(attr(terms, "term.labels"), str2lang)
+  predictors <- as.character(Filter(is.name, predictors))
+  # the block has one that is a matrix by its columns
+  for (name in setdiff(intersect(named, predictors), names(columns))) {
+    was <- as.matrix(cutBasisRows(data[[name]], knownRows(rows)))
+    is <- as.matrix(dataPredictors(object))
+    is <- is[, startsWith(colnames(is), paste0(name, ".")), drop = FALSE]
+    if (!identical(as.vector(was), as.vector(is))) {
+      stop(
+        "'basis' cannot read '",
+        name,
+        "' as 'na.action' returned it, a matrix; name a column that is a vector",
+        call. = FALSE
+      )
+    }
+  }
+  if (is.null(columns)) {
+    return(reads)
+  }
+  # a block has no logical columns
+  classes <- attr(terms, "dataClasses")[names(columns)]
+  isLogical <- classes %in% "logical"
+  columns[isLogical] <- lapply(columns[isLogical], as.logical)
+  source <- returnedBasisSource(columns, rows, total, numRows, data)
+  for (index in which(isRead)) {
+    if (any(basisNames(bases[[index]]) %in% source$changed)) {
+      reads[[index]] <- readFitBasis(bases[[index]], source)
+    }
+  }
+  reads
 }
 
 objectBasisSource <- function(object, forests) {
@@ -1882,11 +1960,13 @@ readFitBasis <- function(basis, source) {
       return(list(held = held, label = label))
     }
     names <- basisNames(basis)
-    others <- setdiff(names, names(source$held))
+    # but for a name that only holds the code
+    read <- if (is.null(basis$heldCode)) names else basisNames(basis$heldCode)
+    others <- setdiff(read, names(source$held))
     if (
       isTRUE(source$onlyHeld) &&
         length(others) > 0L &&
-        (any(names %in% names(source$held)) || any(others %in% source$columns))
+        (length(others) < length(read) || any(others %in% source$columns))
     ) {
       knownRows(NA)
     }
@@ -1896,7 +1976,12 @@ readFitBasis <- function(basis, source) {
         refuseUnheldColumn(label, absent[[1L]], source)
       }
     }
-    if (any(names %in% names(source$held))) {
+    onHeldRows <- if (is.null(source$changed)) {
+      any(names %in% names(source$held))
+    } else {
+      any(names %in% source$changed) && length(others) == 0L
+    }
+    if (onHeldRows) {
       # a caller's variable of another length recycles against the held
       # columns; the refusal says why, so R's warning waits on the read
       deferred <- list()

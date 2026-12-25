@@ -1463,3 +1463,438 @@ expect_equal(
   unname(predict(scaled, data.frame(xWhole[1:5, ]))),
   unname(scaled$yhat.train[, 1:5, ])
 )
+
+# what a caller's own na.action is not given goes with the rows it returned,
+# also beside 'subset': sparse columns by their numbers, a basis by the names
+set.seed(11)
+rowData <- data.frame(x1 = rnorm(60L), x2 = runif(60L))
+rowData$y <- rnorm(60L)
+rowData$x1[c(4L, 22L, 41L)] <- NA
+beside <- rowData$x2 * 7
+chosen <- c(50:12, 8L, 5L, 3L)
+rowActions <- list(
+  dropped = function(o) o[!is.na(o$x1), ],
+  sorted = function(o) o[order(o$x2), ],
+  changed = function(o) {
+    o <- o[order(o$x2), ]
+    o$x1[is.na(o$x1)] <- 0
+    o[-(1:3), ]
+  }
+)
+quiet <- dbarts::dbartsControl(
+  n.chains = 1L,
+  n.threads = 1L,
+  verbose = FALSE
+)
+basisOf <- function(..., basis) {
+  sampler <- dbarts::dbarts(
+    ...,
+    forests = list(forest(), forest(basis = basis)),
+    control = quiet
+  )
+  as.double(dbarts:::dataBases(sampler$data)[[2L]])
+}
+periodsOf <- cbind(rep(1:3, 20L), 1)
+for (action in rowActions) {
+  returned <- action(rowData[chosen, ])
+  from <- match(returned$x2, rowData$x2)
+  expect_equal(
+    basisOf(
+      rowData[c("x1", "x2")],
+      rowData$y,
+      subset = chosen,
+      na.action = action,
+      basis = beside
+    ),
+    beside[from]
+  )
+  expect_equal(
+    basisOf(
+      rowData[c("x1", "x2")],
+      periodsOf,
+      family = "hazard",
+      subset = chosen,
+      na.action = function(o) action(cbind(o["y"], o[c("x1", "x2")])),
+      basis = beside
+    ),
+    rep(beside[from], periodsOf[from, 1L])
+  )
+}
+# a basis that names a predictor reads what was returned for it, on a formula,
+# a matrix and a data object alike; any other variable goes by the rows
+rescaled <- function(o) {
+  o <- o[!is.na(o$x1), ]
+  o <- o[order(o$x2), ]
+  o$x2 <- 10 - 5 * o$x2
+  o
+}
+unnamedRescaled <- function(o) {
+  o <- rescaled(o)
+  row.names(o) <- NULL
+  o
+}
+returned <- rescaled(rowData)
+from <- match(returned$y, rowData$y)
+rowData$other <- beside
+for (action in list(rescaled, unnamedRescaled)) {
+  for (basis in list("x2", ~x2)) {
+    expect_equal(
+      basisOf(y ~ x1 + x2, rowData, na.action = action, basis = basis),
+      returned$x2
+    )
+    expect_equal(
+      basisOf(
+        rowData[c("x1", "x2")],
+        rowData$y,
+        na.action = action,
+        basis = basis
+      ),
+      returned$x2
+    )
+  }
+  ofTerm <- dbarts::dbarts(
+    y ~ forest(x1 + x2) + forest(x1, basis = x2),
+    rowData,
+    na.action = action,
+    control = quiet
+  )
+  expect_equal(
+    as.double(dbarts:::dataBases(ofTerm$data)[[2L]]),
+    returned$x2
+  )
+}
+expect_equal(
+  basisOf(y ~ x1 + x2, rowData, na.action = rescaled, basis = ~ I(x2 * other)),
+  returned$x2 * beside[from]
+)
+expect_equal(
+  basisOf(
+    y ~ x1 + x2,
+    list2env(rowData, new.env()),
+    na.action = rescaled,
+    basis = ~ I(x2 * other)
+  ),
+  returned$x2 * beside[from]
+)
+expect_error(
+  basisOf(
+    y ~ x1 + x2,
+    rowData,
+    na.action = unnamedRescaled,
+    basis = ~ I(x2 * other)
+  ),
+  "it should keep the row names and not repeat rows"
+)
+# code computed across rows reads every row where the function changed none of
+# the column, as with na.omit, and otherwise the rows it returned
+dropOnly <- function(o) o[!is.na(o$x1), ]
+inOrder <- function(o) {
+  o <- dropOnly(o)
+  o[order(o$x1), ]
+}
+rescaledSpread <- function(o) {
+  o <- inOrder(o)
+  o$x2 <- 10 - 5 * o$x2
+  o
+}
+threePeriods <- cbind(rep(1:3, 20L), 1)
+for (case in list(
+  list(dropOnly, function(o, r) scale(o$x2)[match(r$y, o$y)]),
+  list(inOrder, function(o, r) scale(o$x2)[match(r$y, o$y)]),
+  list(rescaledSpread, function(o, r) as.vector(scale(r$x2)))
+)) {
+  returned <- case[[1L]](rowData)
+  expected <- case[[2L]](rowData, returned)
+  subjects <- match(returned$y, rowData$y)
+  expect_equal(
+    basisOf(
+      y ~ x1 + x2,
+      rowData,
+      na.action = case[[1L]],
+      basis = ~ scale(x2)
+    ),
+    expected
+  )
+  expect_equal(
+    basisOf(
+      rowData[c("x1", "x2")],
+      rowData$y,
+      na.action = case[[1L]],
+      basis = ~ scale(x2)
+    ),
+    expected
+  )
+  expect_equal(
+    basisOf(
+      rowData[c("x1", "x2")],
+      threePeriods,
+      family = "hazard",
+      na.action = case[[1L]],
+      basis = ~ scale(x2)
+    ),
+    rep(expected, threePeriods[subjects, 1L])
+  )
+}
+expect_equal(
+  basisOf(
+    y ~ x1 + x2,
+    rowData,
+    na.action = rescaledSpread,
+    basis = ~ poly(x2, 1)
+  ),
+  as.vector(stats::poly(rescaledSpread(rowData)$x2, 1))
+)
+# one filled in is a value of the basis too, and one made a matrix is none
+fillFirst <- function(o) {
+  o$x1[is.na(o$x1)] <- 1
+  o
+}
+expect_equal(
+  basisOf(y ~ x1 + x2, rowData, na.action = fillFirst, basis = ~x1),
+  replace(rowData$x1, is.na(rowData$x1), 1)
+)
+expect_error(
+  basisOf(
+    y ~ x1 + x2,
+    rowData,
+    na.action = function(o) {
+      o$x2 <- scale(o$x2)
+      o
+    },
+    basis = ~x2
+  ),
+  "cannot read 'x2' as 'na.action' returned it, a matrix"
+)
+withMatrix <- rowData[c("x1", "y")]
+withMatrix$m <- cbind(a = rowData$x2, b = beside)
+expect_equal(
+  basisOf(y ~ x1 + m, withMatrix, na.action = dropOnly, basis = ~ I(m[, 1])),
+  dropOnly(rowData)$x2
+)
+expect_error(
+  basisOf(
+    y ~ x1 + m,
+    withMatrix,
+    na.action = function(o) {
+      o$m <- 2 * o$m
+      dropOnly(o)
+    },
+    basis = ~ I(m[, 1])
+  ),
+  "cannot read 'm' as 'na.action' returned it, a matrix"
+)
+twoLevels <- rowData
+twoLevels$late <- twoLevels$x2 > 0.5
+expect_equal(
+  basisOf(y ~ x1 + late, twoLevels, na.action = fillFirst, basis = ~late),
+  basisOf(y ~ x1 + late, fillFirst(twoLevels), basis = ~late)
+)
+# copies of a row that 'subset' made and the function told apart
+apart <- function(o) {
+  o <- fillFirst(o)
+  o$x2 <- o$x2 + seq_len(nrow(o))
+  o
+}
+expect_equal(
+  basisOf(
+    y ~ x1 + x2,
+    rowData,
+    subset = c(1:30, 1:9),
+    na.action = apart,
+    basis = ~x2
+  ),
+  apart(rowData[c(1:30, 1:9), ])$x2
+)
+expect_error(
+  basisOf(
+    y ~ x1 + x2,
+    rowData,
+    subset = c(1:30, 1:9),
+    na.action = apart,
+    basis = ~ I(x2 * other)
+  ),
+  "cannot tell which rows 'na.action' returned"
+)
+# in data whose names are those of copies already, a copy is not the row that
+# has its name
+copies <- rowData[c(1L, 1:59), c("x1", "x2", "y")]
+copies$x1 <- beside
+expect_equal(row.names(copies)[1:3], c("1", "1.1", "2"))
+expect_error(
+  basisOf(
+    y ~ x1 + x2,
+    transform(copies, x2 = seq_along(x2)),
+    na.action = function(o) o[c(1L, 1L, 3:60), ],
+    basis = beside
+  ),
+  "cannot tell which rows 'na.action' returned"
+)
+expect_equal(
+  basisOf(
+    y ~ x1 + x2,
+    transform(copies, x2 = seq_along(x2)),
+    na.action = function(o) o[60:1, ],
+    basis = beside
+  ),
+  rev(beside)
+)
+# the record of a function's own na.exclude pads the periods of a hazard fit
+hazardFit <- function(action) {
+  fit <- dbarts::bart(
+    rowData[c("x1", "x2")],
+    cbind(rep(1:4, 15L), rep(c(1, 1, 0), 20L)),
+    family = "hazard",
+    na.action = action,
+    n.trees = 5L,
+    n.samples = 5L,
+    n.burn = 2L,
+    n.chains = 1L,
+    n.threads = 1L,
+    seed = 1L,
+    verbose = FALSE
+  )
+  list(fitted(fit), fit$na.action)
+}
+expect_equal(
+  hazardFit(function(o) stats::na.exclude(o)),
+  hazardFit(stats::na.exclude)
+)
+# a function is called as lm calls it, whatever attributes it has
+calledFrom <- NULL
+marked <- structure(
+  function(o) {
+    calledFrom <<- parent.frame()
+    fillFirst(o)
+  },
+  taken = "mine"
+)
+for (data in list(rowData, NULL)) {
+  calledFrom <- NULL
+  made <- if (is.null(data)) {
+    dbarts::dbartsData(rowData[c("x1", "x2")], rowData$y, na.action = marked)
+  } else {
+    dbarts::dbartsData(y ~ x1 + x2, data, na.action = marked)
+  }
+  expect_identical(calledFrom, globalenv())
+  expect_equal(
+    model.frame(made)$x1,
+    replace(rowData$x1, is.na(rowData$x1), 1)
+  )
+}
+if (requireNamespace("Matrix", quietly = TRUE)) {
+  numbers <- ifelse(rowData$x2 > 0.5, 100 + 1:60, 0)
+  numbers[c(5L, 20L)] <- NA
+  wide <- cbind(p = numbers, q = (1:60) * (rowData$x2 < 0.5))
+  rowData$s <- methods::as(numbers, "sparseVector")
+  rowData$S <- methods::as(
+    Matrix::Matrix(wide, sparse = TRUE),
+    "CsparseMatrix"
+  )
+  predictorsOf <- function(...) {
+    object <- dbarts:::resolveDataObject(dbarts::dbartsData(...))
+    unname(as.matrix(dbarts:::dataPredictors(object)))
+  }
+  for (action in rowActions) {
+    from <- match(action(rowData[chosen, ])$x2, rowData$x2)
+    for (name in c("s", "S")) {
+      expected <- if (name == "s") as.matrix(numbers) else unname(wide)
+      expected <- expected[from, , drop = FALSE]
+      ofFrame <- predictorsOf(
+        rowData[c("x1", "x2", name)],
+        rowData$y,
+        subset = chosen,
+        na.action = action
+      )
+      ofFormula <- predictorsOf(
+        stats::reformulate(c("x1", "x2", name), "y"),
+        rowData,
+        subset = chosen,
+        na.action = action
+      )
+      expect_equal(ofFrame[, -(1:2), drop = FALSE], expected, info = name)
+      expect_equal(ofFormula[, -(1:2), drop = FALSE], expected, info = name)
+    }
+  }
+  # the numbers are the rows', also under names put back on sorted rows
+  renamed <- function(o) {
+    names <- row.names(o)
+    o <- o[order(o$x2), ]
+    row.names(o) <- names
+    o
+  }
+  expect_equal(
+    predictorsOf(y ~ x2 + s, rowData, na.action = renamed)[, 2L],
+    numbers[order(rowData$x2)]
+  )
+  # a number that is another row's, though its own is gone and no name is left
+  overwritten <- function(o) {
+    o$s[2L] <- o$s[1L]
+    o <- o[order(o$x2), ]
+    row.names(o) <- NULL
+    o
+  }
+  medianFilled <- function(o) {
+    o <- o[!is.na(o$y), ]
+    o[] <- lapply(o, function(v) {
+      replace(v, is.na(v), stats::median(v, na.rm = TRUE))
+    })
+    row.names(o) <- NULL
+    o
+  }
+  # or the number of a row left out, in a row with a name or in a copy of one
+  leftOut <- function(o) {
+    o <- o[!is.na(o$y), ]
+    o$s[2L] <- 31
+    o
+  }
+  copyFilled <- function(o) {
+    o <- o[!is.na(o$y), ]
+    o <- o[c(which(is.na(o$s)), seq_len(nrow(o))), ]
+    o$s[row.names(o) == "5.1"] <- 31
+    o
+  }
+  # the median of the row numbers left is 31, the row that is left out
+  oneMissing <- rowData[c("x1", "x2", "y")]
+  oneMissing$s <- methods::as(replace(numbers, 20L, 0), "sparseVector")
+  oneMissing$y[31L] <- NA
+  for (case in list(
+    list(rowData, overwritten, "changed values of 's'"),
+    list(oneMissing, medianFilled, "cannot tell which rows"),
+    list(oneMissing, leftOut, "changed values of 's'"),
+    list(
+      oneMissing,
+      function(o) {
+        o <- o[!is.na(o$y), ]
+        o$s[is.na(o$s)] <- 31
+        o$x2 <- 2 * o$x2
+        o
+      },
+      "changed values of 's'"
+    ),
+    list(
+      oneMissing,
+      function(o) {
+        o$s[2L] <- 1000
+        o$x2 <- 2 * o$x2
+        o
+      },
+      "changed values of 's'"
+    ),
+    list(oneMissing, copyFilled, "cannot tell which rows")
+  )) {
+    for (door in 1:2) {
+      expect_error(
+        if (door == 1L) {
+          predictorsOf(y ~ x2 + s, case[[1L]], na.action = case[[2L]])
+        } else {
+          predictorsOf(
+            case[[1L]][c("x2", "s")],
+            case[[1L]]$y,
+            na.action = case[[2L]]
+          )
+        },
+        case[[3L]]
+      )
+    }
+  }
+}

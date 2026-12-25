@@ -209,9 +209,19 @@ sparseRowNumbers <- function(column, rows) {
 ## rows 'told' had, as one filled in can be the number of another row; and a
 ## number that came back more often than it was given, unless it is in copies of
 ## one row: 'alike' says whether the rows at the places it is given hold the same
-## in every column. A number filled in that no other row returned has, in a row
-## that nothing tells, looks like that row and is not found.
-sparseRowsReturned <- function(name, given, returned, told, isMatrix, alike) {
+## in every column. So are a number in a row that holds what the row 'told' did in
+## every other column, and not what the row of that number did, and a row that
+## nothing tells, where one may have been filled in, that does not hold what the
+## row of its number did: 'agrees' says which rows do.
+sparseRowsReturned <- function(
+  name,
+  given,
+  returned,
+  told,
+  isMatrix,
+  alike,
+  agrees
+) {
   missing <- is.na(returned)
   from <- match(as.vector(returned), given)
   times <- function(v) tabulate(match(v, given), length(given))
@@ -230,6 +240,21 @@ sparseRowsReturned <- function(name, given, returned, told, isMatrix, alike) {
     }
     # it may have been filled in, in a row like the one of that number
     if (all(is.na(told)) && sum(missing) < sum(is.na(given))) {
+      knownRows(NA)
+    }
+  }
+  moved <- !missing & !is.na(told) & from != told
+  if (any(moved) && any(moved & agrees(told, name) & !agrees(from, name))) {
+    refuseChangedSparse(name)
+  }
+  mayBeFilled <- if (all(is.na(told))) {
+    sum(missing) < sum(is.na(given))
+  } else {
+    anyNA(given)
+  }
+  if (mayBeFilled) {
+    unlike <- is.na(told) & !agrees(replace(from, missing, NA))
+    if (any(unlike)) {
       knownRows(NA)
     }
   }
