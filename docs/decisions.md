@@ -11268,6 +11268,13 @@ The rule: (a). The alternatives were (b) and (c). The cost is about 30 lines of 
 Not built. See also: [dec-B1047], [dec-B1048].
 Record: scratch/retro-2026-12-25/P.md, R.md. Marked: ruled by the maintainer, 2026-12-25. [dec-B1049]
 
+**A new board item keeps the place its filer gives it, and the queue is re-sorted from time to time**
+Items filed from 2026-12-11 to 2026-12-25 held 15 of the first 16 places of 1.0-0, and seven older items free to start were passed over, two of them studies of `k` the maintainer had asked for.
+Shown: (a) a new item goes to the back of its release, ahead only if he asked for it or work under way needs it, and today's list is re-sorted once, recommended; (b) one agent in three takes the oldest item that can run; (c) as it stands. The maintainer, 2026-12-25: "(c) but we can resort periodically to keep the board tidy".
+The rule: (c), with a periodic re-sort. The orchestrator's reading: the re-sort is a step of /follow-ups, once a close-out, looking first at what has waited longest, and one is done now with the board pass of dec-B1049. The alternatives were (a) and (b). The cost is a few minutes a close-out.
+Not built. See also: [dec-B1048], [dec-B1049].
+Record: scratch/retro-2026-12-25/P.md, REPLAY.md. Marked: ruled by the maintainer, 2026-12-25 (the reading is the orchestrator's). [dec-B1050]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
