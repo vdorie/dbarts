@@ -146,7 +146,7 @@ S3 adds a forced-unroll macro, `BARTCORE_UNROLL`, beside `BARTCORE_ALWAYS_INLINE
 - **setdata-sparse-predictors** (Order 43.7, dec-B1037, before 1.0-0): `$setData` takes sparse predictors. Its engine
   half, in the store, lands while S7a and S7b are built and before S7c, so that S7c's bitwise gate covers it; if S7c has
   started, after S7c.
-- **cheaper-normal-draws** (Order 32.7): published exact normal draws are tried before S7a records, since they change
+- **cheaper-normal-draws** (Order 32.45): published exact normal draws are tried before S7a records, since they change
   every draw. If they pay they are a commit of their own in S7a; if not, that is said here.
 - **one-thread-mechanism** (dec-B765) is a slice here, after S4 and before 1.0-0:
   [S13. One way to run threads, then the cutoffs](#s13-one-way-to-run-threads-then-the-cutoffs).
