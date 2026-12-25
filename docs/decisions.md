@@ -11275,6 +11275,13 @@ The rule: (c), with a periodic re-sort. The orchestrator's reading: the re-sort 
 Not built. See also: [dec-B1048], [dec-B1049].
 Record: scratch/retro-2026-12-25/P.md, REPLAY.md. Marked: ruled by the maintainer, 2026-12-25 (the reading is the orchestrator's). [dec-B1050]
 
+**Repeated code is looked for as it is added: by each branch's reviewer, and by one independent reader at each close-out**
+The maintainer, 2026-12-22: "I do want agents' work double checked to ensure that we aren't making a mess of the code base", and of a review day on the Fridays without a retro: "to the degree to which we can catch these things as they are added we should do so." A trial that day, one agent reading a session's code across the packages, found 11 rules written twice or siblings missed in about 6 minutes, none moving a draw.
+Shown: (a) each reviewer searches for existing code that does the job and for the change's siblings, and reports what it searched; at each close-out one independent agent reads the session's new code across the packages, its findings filed as fixes, not questions; the Friday review is decided at the next retro by what these miss, recommended; (b) both and the Friday review now; (c) the Friday review alone. The maintainer, 2026-12-25: "(a)".
+The rule: (a). The alternatives were (b) and (c). The cost is a few minutes a review and one short agent a close-out. Read in the next retro: the close-out reader's findings, and how many of them a branch's review had passed.
+Not built: goes live after the two reviews of dec-B1016. See also: [dec-B1044].
+Record: scratch/internal-choices-check/report.md; board harness-retros. Marked: ruled by the maintainer, 2026-12-25. [dec-B1051]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
