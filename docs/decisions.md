@@ -11289,6 +11289,21 @@ The rule: (a). The alternative was (b). The cost is one sentence in Process by r
 Not built: goes live after the two reviews of dec-B1016. See also: [dec-B1031], [dec-B1016].
 Record: scratch/retro-2026-12-25/FR.md. Marked: ruled by the maintainer, 2026-12-25. [dec-B1052]
 
+**The retro's small harness changes: eight, as an independent evaluator corrected them**
+At the retro of 2026-12-25 nine small changes were put to the maintainer as one list. His answer: "Have the evaluated by an independent agent with an appropriate model and role." An auditor's verdicts came back; all but the ninth, stopping stuck runs on the x86 machines, were shown again as corrected, recommended. The maintainer, 2026-12-25: "Yes to all of it".
+The changes:
+1. The retro's cost scripts: prices for the two 5.6 models, the Sonnet 5.5 cache-read rate and the Sonnet 5 price corrected, a printed sentence the new rate makes false, a stop on a model without a price, the median hours to land beside the mean.
+2. `tools/local-checks.sh` runs `tools/check-doc-freshness.R`.
+3. Only a whole read of the ruleset with the Read tool counts as reading it. A retro still reads all of it: the proposal to read named sections only was rejected by the evaluator and withdrawn.
+4. The other project's name comes out of /retro and the other live rules and commands; each rule stands without it. Comments on where a script came from stay.
+5. The weekly-usage rule is his words of 2026-12-18: "You can ignore usage for any decision making."; "I'll tell you when I want you to pay attention to usage."
+6. A wind-down that will take hours says so in its first message, with where the long work could stop sooner, and he chooses (2026-12-18, 2026-12-22: "let's not take hours and hours").
+7. Two ruleset passages that only tell history come out.
+8. Five changes that went live unasked stay: the transcript archive, the correction that bartCause has CI, the merge script passing a check skipped by label, the orchestrator checking for itself a state it promised to report, and his instructions passed on in his words and not widened.
+The alternative was to leave any out. The cost is the upkeep of a price file and 12 seconds a local check.
+Not built, save 8: goes live after the two reviews of dec-B1016. See also: [dec-B1044], [dec-B1016].
+Record: scratch/retro-2026-12-25/SF.md, SF/edits.md. Marked: ruled by the maintainer, 2026-12-25. [dec-B1053]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
