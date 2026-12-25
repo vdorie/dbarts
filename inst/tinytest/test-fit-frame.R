@@ -315,6 +315,13 @@ expect_equal(
   as.list(model.frame(fit, subset = 1:9)),
   as.list(model.frame(theirs, subset = 1:9))
 )
+expect_equal(coef(lm(fit, other)), coef(lm(theirs, other)))
+expect_equal(model.offset(model.frame(fit, data = other)), other$o)
+fit <- fitOf(quote(bart(level ~ a, d)), FALSE)
+expect_identical(
+  levels(model.frame(fit, data = d[d$level != "high", ])$level),
+  c("low", "mid")
+)
 gap <- other
 gap$a[2L] <- NA
 fit <- fitOf(quote(bartBT(y ~ a + b, d)), TRUE)
@@ -383,6 +390,7 @@ lost <- "formula of a fit of several forests"
 for (now in list(
   y ~ forest(b) + forest(a, basis = z),
   y ~ forest(a) + forest(b, basis = o),
+  y ~ forest(a) + forest(a + b, basis = z),
   y ~ a + b
 )) {
   split <- now
@@ -589,12 +597,22 @@ local({
 })
 
 # --- reading the call again says nothing the fit has said ----------------------------
+# expect_silent() lets a message pass
+saidIn <- function(expr) {
+  said <- character()
+  withCallingHandlers(expr, message = function(m) {
+    said <<- c(said, conditionMessage(m))
+    invokeRestart("muffleMessage")
+  })
+  said
+}
 once <- dbarts:::onceWarnState
 key <- dbarts:::frontDoorDefaultsKey
 noted <- once[[key]]
-fit <- fitOf(quote(bart(y ~ a + b, d)), FALSE)
+fit <- fitOf(quote(bart(X, d$y)), FALSE)
 once[[key]] <- NULL
-expect_silent(model.frame(fit))
+expect_identical(saidIn(model.frame(fit)), character())
+# left for the user's own first call to give
 expect_null(once[[key]])
 once[[key]] <- noted
 # the package's own warnings and messages, given at the fit
@@ -621,7 +639,7 @@ expect_silent(model.frame(fit))
 fit <- suppressMessages(
   fitOf(quote(bart(g ~ a, d, family = "ordinal")), FALSE)
 )
-expect_silent(model.frame(fit))
+expect_identical(saidIn(model.frame(fit)), character())
 
 # a sampler 0.9-x saved is refused as everywhere
 fit <- fitOf(quote(bart(y ~ a + b, d)), TRUE)
