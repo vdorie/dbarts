@@ -3828,7 +3828,7 @@ ingestHurdleData <- function(
       zeroCall$offset <- zeroElement
     }
     zeroData <- eval(handOn(zeroCall, zeroHanded), callingEnv)
-    if (ownAction || !is.null(attr(na.action, "taken"))) {
+    if (ownAction || !is.null(attr(na.action, "dbartsSettled"))) {
       zero$offset <- dataOffset(zeroData)
     } else {
       merged <- mergeZeroOffsetRows(ingested, zeroData)

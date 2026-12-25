@@ -56,10 +56,13 @@ na.keepPredictors(object, \dots)
 
   Something the function is not given, such as a forest's \code{basis}
   given as a vector or an \code{offset} given as a list, is matched to the rows
-  returned by their row names. So the function should keep the row names, and
-  should not put them back on rows it has sorted. Without them the rows
-  are taken to be all of them, in order, if no value that was there has changed;
-  otherwise the call stops.
+  returned by their row names. So the function should keep the row names, not
+  put them back on rows it has sorted or left out, and not repeat rows. Without
+  the names the rows are taken to be all of them, in order, if no value that was
+  there has changed; otherwise the call stops.
+
+  A forest's \code{basis} that names a predictor the function changed uses the
+  values it returned.
 
   A sparse predictor is shown under its own name as row numbers, missing where
   the predictor is, and a sparse matrix as one such column (\code{x} if it is
