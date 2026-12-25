@@ -11254,6 +11254,13 @@ The rule: (a). The orchestrator's reading: if the views do not tell him what is 
 Not built. Settles the board item "Decide: the work-management tool". See also: [dec-B832].
 Record: scratch/retro-2026-12-25/R.md; scratch/pm-tools/survey.md. Marked: ruled by the maintainer, 2026-12-25 (the reading is the orchestrator's). [dec-B1047]
 
+**On the board an epic is a plan that ends, each landing is an item of its own, and every item carries one subject from a fixed list**
+Of 126 open items, 51 had no epic; the rest were spread over 20, some of them plans (the release procedure), some topics with no end (mixing, harness). A few items were whole plans: the engine work is one item of about a dozen landings and over half the hours left in 1.0-0.
+Shown: (a) an epic is a plan and ends with it, each landing its own item, closed when it lands; topic epics go and other items need none, recommended; (b) an epic on every item, topics allowed; (c) as it stands. The maintainer, 2026-12-25: "We can do (a), but should we have other ways of organizing work as well? I don't particularly care for the names we use, so long as the board itself makes sense". Answered: one more field, Subject, one value an item from ten (sampling and mixing; priors and defaults; outcome types; trees and leaves; several forests; data and updates between samples; predictions, plots and printing; causal effects; speed and engine code; release and process), required at filing; Epic renamed Plan; no sprints, due dates or priority levels. The maintainer, 2026-12-25: "Sure".
+The rule: (a), with Subject. The alternatives were (b) and (c). The cost is one pass over the open items and one field at each filing; the count of 1.0-0 items rises by about a dozen when the engine plan is split.
+Not built. See also: [dec-B1047], [dec-B832].
+Record: scratch/retro-2026-12-25/R.md, P.md. Marked: ruled by the maintainer, 2026-12-25. [dec-B1048]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
