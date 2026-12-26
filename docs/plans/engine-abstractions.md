@@ -1,9 +1,9 @@
 # engine-abstractions: each question a row loop asks, answered once
 
 Status: PLANNED (dec-B987, with dec-B984 to dec-B986, dec-B988 to dec-B990 and dec-B994). Built in the slices below,
-each with its own board item. S0, S1b, S2, S3, S4, S4b, S6, S7a, S9, S11a, S12 and L1 to L6 are on main; the calls this
+each with its own board item. S0, S1b, S2, S3, S4, S4b, S6, S7a, S7b, S9, S11a, S12 and L1 to L6 are on main; the calls this
 plan makes are dec-A630, those made building S4 dec-A663, S1b dec-A671, S4b dec-A670, S3 with S9 dec-A672, S6 dec-A680,
-L2 to L6 dec-A665, S7a dec-A698 and the normal draws that landed with it dec-A699. Amended 2026-12-22 on main b9b4c0b54:
+L2 to L6 dec-A665, S7a dec-A698, the normal draws that landed with it dec-A699 and S7b dec-A706. Amended 2026-12-22 on main b9b4c0b54:
 the latent draws' slices are ruled in (dec-B1004, dec-B1009), and [Order](#order) holds one order for this plan's
 landings, sampler-core-and-family-records (dec-B1006) and host-neutral-engine. Amended 2026-12-24: S7 takes all five
 steps of the trial builds (dec-B1030) and is eight landings, S7a to S7h, whose letters no longer mean what they did (C40
@@ -1254,6 +1254,8 @@ Three commits, each reviewable alone; one re-record at the end.
 
 #### S7b. The map in one byte
 
+On main 2026-12-26 (pull request 199, at 8aa2f5665); the calls are dec-A706.
+
 - **States once:** a type, `LeafMap`, holds which leaf a row is in, for training rows and test rows alike, and from S7f
   for the variance forest. It starts at one byte, the node's index in its tree. When a tree of the forest passes 256
   nodes the whole map becomes four bytes a row, once, and stays so. No refusal, and no limit a user sees. The byte is a
@@ -1273,6 +1275,18 @@ Three commits, each reviewable alone; one re-record at the end.
   arm64,** before it merges, the pass is counted in cycles, which a laptop in use allows: no more than over S7a's map,
   weighted and not.
 - **Hours:** 5 to 8.
+- **As built (dec-A706).** Where the text above and this differ, this holds.
+  - A tree drawn from the prior or grown from the root has no known size until it stands, so its map is widened just
+    after; a refused allocation there leaves that tree one leaf.
+  - The word is read on x86 too, faster than the bytes in 8 of 8 cells.
+  - The pass that rolls the residual and sums the leaves has a function for each sum and each width of the map, since
+    one function for all of them took rchk past a GitHub runner's memory.
+  - No draw moved. The sweep's pass on arm64 takes 0.79 to 0.97 of main's cycles; on x86, 1,000,000 rows on 4 chains
+    take 0.833 of main's time.
+  - The bench bar is not all met: `numeric` at 100,000 rows ends its interval at 0.984, `linear1` is at 1.023 to 1.063
+    at 5,000 and 100,000 rows, and `linear1` at 200 rows, `predict` at 100,000 and `setPredictor` at 5,000 are
+    unsettled. `linear1`'s loop is the same machine code at another address.
+  - The 30-cell memory grid of docs/design/memory-footprint.md is not recorded again (needs an idle machine).
 
 #### S7c. No stored lists
 
