@@ -198,8 +198,8 @@ noting as prior art: sigma by iteration, **percent acceptance of MH
 proposals per iteration**, average leaves per tree and average tree depth
 (Figure 4). Its nine-dataset bake-off is boston, triazine, ozone,
 baseball, wine.red, ankara, wine.white, pole and compactiv, 10-fold CV
-averaged over 20 replicates; random forests beat both BART implementations
-on triazine, ozone and pole (Table 3).
+averaged over 20 replicates; random forests have the lower RMSE of the three
+on triazine, ozone and pole, differences the paper did not test (Table 3).
 
 ### 1.6 Ronen, Saarinen, Tan, Duncan and Yu 2022
 
@@ -207,8 +207,9 @@ This is the paper that ran dbarts itself. Two experiments, and the survey
 record in `tree-mixing-proposals.md` carries only the second.
 
 **Experiment 1 is the one this battery should take.** Four PMLB datasets -
-Breast Tumor (n = 116640, p = 9), California Housing (20640, 8), Echo
-Months (17496, 9), Satellite Image (6435, 36) - subsampled to n = 200,
+Breast Tumor (n = 116640, p = 9; artificial, section 5), California Housing
+(20640, 8), Echo Months (17496, 9; artificial, section 5), Satellite Image
+(6435, 36) - subsampled to n = 200,
 n = 2000 and full; **full BART at ntree = 200**, 8 chains, nskip = 5000, 20
 replicates; the statistic is the Gelman-Rubin diagnostic of the held-out
 test RMSE across the 8 chains. The finding: "even when running the chain
@@ -236,7 +237,8 @@ yet carries Experiment 1.
 
 ### 1.7 Tan, Ronen, Saarinen and Yu 2024
 
-The follow-up keeps the four PMLB sets and adds two synthetic DGPs
+The follow-up keeps the four PMLB sets, two of them artificial (section 5),
+and adds two synthetic DGPs
 "borrowed from recent papers on heterogeneous treatment effect modeling"
 [verified: arXiv 2406.19958 sec 9.1.3]:
 
@@ -808,15 +810,23 @@ held-out error and coverage of the posterior PREDICTIVE. That is a real
 restriction, and it is why sections 1 to 4 carry the weight. Three
 clusters are worth having anyway.
 
-**The four PMLB sets, because two groups have already published dbarts'
-failure on them.** Breast Tumor (n = 116640, p = 9), California Housing
-(20640, 8), Echo Months (17496, 9), Satellite Image (6435, 36), each
-subsampled to n = 200 and 2000 as well as full, with a fixed 10% held-out
-set. Ronen et al. report BART at m = 200 failing Gelman-Rubin on all four
-at full size; Tan et al. reuse the same four and report R-hat rising with
-n on every one [verified: arXiv 2210.09352 sec 4.1, arXiv 2406.19958 sec
-9.1.3]. They are the only real datasets in this survey with a published,
-reproducible dbarts mixing failure attached.
+**The four PMLB sets, because two groups have already published BART's
+failure on them.** Breast Tumor (n = 116640, p = 9; artificial), California
+Housing (20640, 8), Echo Months (17496, 9; artificial), Satellite Image
+(6435, 36). Ronen et al. ran dbarts on each at n = 200, 2000 and full, with
+10% held out, and report BART at m = 200 failing Gelman-Rubin on all four
+at full size; Tan et al. reuse the same four at n = 200 to 10000 (5000 for
+Satellite Image) with a fixed 10% held-out set and report R-hat rising with
+n on every one [verified: arXiv 2210.09352 sec 4.1, arXiv 2406.19958 sec 9.1
+and 9.1.3]. California Housing and Satellite Image are the only real
+datasets in this survey with a published dbarts mixing failure attached.
+
+Breast Tumor and Echo Months are **artificial**, although both papers call
+all four real. PMLB's names for them are `1201_BNG_breastTumor` and
+`1199_BNG_echoMonths`, after OpenML sets 1201 and 1199, "BNG(breastTumor)"
+and "BNG(echoMonths)", which OpenML tags "artificial" and "BNG" [verified:
+the PMLB repository's directory names, OpenML's records of the two sets].
+A result on them says nothing about real data.
 
 One warning that comes with them. Tan et al.'s Experiment 4 explains why
 R-hat rises with longer burn-in: "having a longer burn-in leaves the
@@ -836,14 +846,23 @@ losses are worth keeping as named cells:
 - **tecator**: BART-CV 1.87 and DART 1.63 against SBART 0.98, with the
   authors' own reading that smoothness is essential here [verified: arXiv
   1707.09461 Table 1]. The strongest published "smooth beats trees" case.
-- **ozone**, **triazine** and **pole**: random forests beat both BayesTree
-  and bartMachine [verified: JSS 70(4) Table 3, values 4.068 vs 4.105 and
-  4.129; 0.119 vs 0.130 and 0.130; 10.699 vs 11.731 and 12.764]. These are
-  small margins on small data and are worth having as a "BART is not
-  uniformly best" reminder rather than as a diagnostic.
-- **boston**: bartMachine 3.003 against random forests 4.581, a
-  significant win, and the set Gramacy and Lee also used for treed GPs. It
-  belongs in the average-case group, not the hard one.
+- **ozone**, **triazine** and **pole**: random forests have a lower RMSE
+  than both bartMachine and BayesTree [verified: JSS 70(4) Table 3, values
+  4.068 vs 4.105 and 4.129; 0.119 vs 0.130 and 0.130; 10.699 vs 11.731 and
+  12.764, in that order]. The paper did not test any difference from random
+  forests. The sets are worth having as a "BART is not uniformly best"
+  reminder rather than as a diagnostic.
+- **boston**: bartMachine 3.003, BayesTree 4.506, random forests 4.581
+  [verified: JSS 70(4) Table 3, out-of-sample RMSE from 10-fold
+  cross-validation, averaged over 20 replicates]. The table marks
+  bartMachine as significantly different from BayesTree (5 percent, with a
+  Bonferroni correction); comparisons with random forests "were not
+  conducted". The preprint has 4.451, 4.503 and 4.582 and no mark on this
+  set [verified: arXiv 1312.2171v3 Table 3], and neither version explains
+  the change, so do not use 3.003 as a reference number. Both versions
+  conclude that bartMachine predicts "approximately the same" as BayesTree.
+  Gramacy and Lee also used the set for treed GPs. It belongs in the
+  average-case group, not the hard one.
 
 **Gramacy's nonstationary examples**, for a failure mode nothing else in
 this survey reads directly. The motorcycle data (Silverman 1985) is
@@ -954,7 +973,7 @@ Each covers a mode the others do not.
 |---|---|---|---|---|---|---|---|---|
 | P1 | Low-noise Friedman | arXiv 1312.1895 sec 2.2 | yes | n 5000, p 10, m 200, sigma^2 0.1 | structure freezes as sigma falls; acceptance collapse | one-shot | 90% pointwise coverage of true f; per-move acceptance rate | ~80 unit fits |
 | P2 | Confounded predictors (Wu, Tjelmeland and West step function) | arXiv 1312.1895 sec 2.3 | yes, plus an exact symmetry | n 300, p 3, m 1, 8 chains | representation multimodality with two exactly equiprobable modes | one-shot, structural | between-chain sd of the fraction of draws with the root on x1, against the 0.5 symmetry null | ~3 unit fits |
-| P3 | PMLB R-hat ladder (California Housing, Echo Months) | arXiv 2210.09352 sec 4.1 | no | n 200 / 2000 / full, p 8 and 9; 8 chains, m 200 | mixing degrades with n on real data | one-shot | R-hat of held-out RMSE across 8 chains at a FIXED sweep budget, and its slope in n | ~4000 unit fits |
+| P3 | PMLB R-hat ladder (California Housing; Echo Months, artificial) | arXiv 2210.09352 sec 4.1 | no | n 200 / 2000 / full, p 8 and 9; 8 chains, m 200 | mixing degrades with n, on one real set and one artificial one | one-shot | R-hat of held-out RMSE across 8 chains at a FIXED sweep budget, and its slope in n | ~4000 unit fits |
 | P4 | Doppler embedded in nuisance columns | Donoho and Johnstone 1994 | yes | n 2048, p 10 (1 signal + 9 noise), SD(f)/sigma 7 | inhomogeneous smoothness: required cut density varies by orders of magnitude | one-shot | pointwise coverage split by region (high-frequency third vs flat third) | ~10 unit fits |
 | P5 | Checkerboard on an autocorrelated design | Zhu, Zeng and Kosorok 2015 scenario 3, via arXiv 2012.10737 | yes | n 1600, p 40, Sigma_jk 0.9^abs(j-k) | pure two-way interaction plus a design where inclusion is ambiguous | one-shot, structural | between-chain sd of inclusion on {x5,x10,x15,x20} and their immediate neighbors | ~50 unit fits |
 | P6 | The diagonal shelf with targeted selection | arXiv 1706.09523v4 sec 4, Table 1 | yes | n 250, d 2 plus Z; 200 replications | rotated boundary plus regularization-induced confounding | causal | ATE bias and 95% interval coverage (published BART: 0.27 and 65%) | ~40 unit fits |
@@ -980,10 +999,11 @@ column null control alongside it (`x1 == x2`, where both the likelihood and
 prior ratios are exactly 1, so both arms must return pooled p1 within Monte
 Carlo error of 1/2 with non-zero switch counts in every chain).
 
-**P3** is the only real-data cell with a published dbarts mixing failure,
-which makes it the battery's external credibility, and the most expensive
-thing in it. Restrict it to California Housing and Echo Months; Breast
-Tumor at n = 116640 costs roughly six times as much for the same finding.
+**P3** is the only cell with real data and a published dbarts mixing
+failure, which makes it the battery's external credibility, and the most
+expensive thing in it. Restrict it to California Housing and Echo Months,
+of which only California Housing is real; Breast Tumor, artificial too, at
+n = 116640 costs roughly six times as much for the same finding.
 Gate at a FIXED sweep budget, never comparing arms with different burn-in,
 for the reason section 5 gives.
 
