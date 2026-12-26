@@ -1148,7 +1148,8 @@ processor and on tuned limits. In place of all of them:
 
 #### S7a. The order, scoring in place, the small fixes
 
-Built (dec-A698); the normal draws of cheaper-normal-draws came with it, before the one re-record.
+On main 2026-12-26 (pull request 194, at 09f01d660), with the normal draws of cheaper-normal-draws, before the one
+re-record; the calls are dec-A698 and dec-A699.
 
 Three commits, each reviewable alone; one re-record at the end.
 
@@ -1234,6 +1235,22 @@ Three commits, each reviewable alone; one re-record at the end.
   accepted call.
 - **Hours:** 22 to 31 (the order 4 to 6, scoring 5 to 7, the fixes 7 to 10, 2 to 3 of them the regression, the re-record
   with the shifted seeds, the exact gates and the two consumers 6 to 8).
+- **As built.** On main (pull request 194, at 09f01d660).
+  - What landed: the one order, moves scored before any row moves, and the small fixes (dec-A698); the normal draws
+    (dec-A699); all three baselines and the snapshots recorded again; the free-coefficient BCF gate (mode 2b of
+    benchmarks/R/bcf-exact.R), rebuilt.
+  - The last review's fix: a sampler given a stored state now drops the sums a linear leaf kept of its own past, which
+    on a build that fuses multiplications with additions could change the last digits of what it drew next. It moves no
+    draw of a reference build, so nothing was recorded again.
+  - Gates: on the reference build, the three compares to the bit and the snapshot files, after the last fix too; the
+    exact gates, quick (the one that failed, bcf-exact.R, passes as rebuilt); 60 chains a side against main for bcf and
+    multinomial; the same trees as main once main's normal draws and its skip of the rescaling steps after a prior draw
+    are put back. Against the old baselines by z-score, 60 of 61 scenarios pass (MANIFEST's row gives the miss). After
+    the last fix, on x86, the R suite (57,172 results, none failing) and tests/cpp. The nightly checks on the branch
+    (run 51923944437) passed.
+  - Owed: S7c's bar, which holds `sparse5` and `deep` to under 1.02 of the build before S7; S7a's Mac timings on an
+    idle laptop, taken in the sitting S7c's bar describes, and with them the normal draws' Mac run, not yet taken; the
+    re-recorded pins of stan4bart and bartCause, built on their branches and not yet on their mains.
 
 #### S7b. The map in one byte
 

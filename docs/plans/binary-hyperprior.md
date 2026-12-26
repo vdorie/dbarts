@@ -1,6 +1,7 @@
 # The binary node hyperprior: a default for now
 
-Status: RUN AND REPORTED, 2026-09-14.
+Status: RUN AND REPORTED, 2026-09-14. The choice was put once more on 2026-12-25, with a small study at the default run
+length, and chi(1.5, 2) stays; no full study of k is made (dec-B1064).
 
 This note answers a ruling of 2026-09-13:
 
