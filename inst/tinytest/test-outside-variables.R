@@ -305,6 +305,23 @@ for (term in c(
 )) {
   expect_null(neededBy(term), info = term)
 }
+# a generic that attaching a package makes of a base function, as Matrix does of
+# mean, is that function still
+local({
+  methods::setGeneric("mean", where = environment())
+  for (term in c(
+    "I(cumsum(x1 - mean(x1)))",
+    "I(vapply(seq_along(x1), function(i) mean(x1[max(1, i - 2):i]), 0))"
+  )) {
+    expect_null(neededBy(term), info = term)
+  }
+  centered <- function(x) cumsum(x - mean(x))
+  outside <- fitTo(y ~ forest(x1) + forest(x1, basis = centered(x1)))
+  inside <- fitTo(
+    y ~ forest(x1) + forest(x1, basis = I(cumsum(x1 - base::mean(x1))))
+  )
+  expect_equal(predict(outside, newRows[[2L]]), predict(inside, newRows[[2L]]))
+})
 # a function written out in a term, or a NULL, has no value for a row, whether or
 # not R kept the function's source; what the function reads is read by name
 missingPart <- list(k = 2, u = NULL)

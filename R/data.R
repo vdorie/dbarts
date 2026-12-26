@@ -1935,7 +1935,7 @@ countValues <- function(x, seen = new.env()) {
     sum(vapply(parts, countValues, 0, seen))
   } else if (is.atomic(x) && !isS4(x)) {
     length(x)
-  } else if (is.null(x) || is.symbol(x) || isPackageFunction(x)) {
+  } else if (is.null(x) || is.symbol(x) || isPackageCode(x)) {
     0
   } else if (is.function(x) && !isS4(x) && !isMadeByPackage(x)) {
     countValuesRead(x, seen)
@@ -2042,13 +2042,20 @@ readsByString <- function(expr, values, place) {
   any(c(strings, unlist(inCode)) %in% reachableNames(place))
 }
 
-isPackageFunction <- function(x) {
-  is.primitive(x) || (is.function(x) && isNamespace(environment(x)))
+## Whether a function is a package's own, a generic that attaching another package
+## made of one, as Matrix does of mean, among them.
+isPackageCode <- function(x) {
+  if (methods::is(x, "genericFunction")) {
+    return(isNamespaceLoaded(x@package))
+  }
+  env <- environment(x)
+  is.primitive(x) ||
+    (is.function(x) && (isNamespace(env) || identical(env, baseenv())))
 }
 
 ## Whether a package's code made the function, as splinefun() and Vectorize() do.
 isMadeByPackage <- function(x) {
-  !isPackageFunction(x) && isNamespace(topenv(environment(x)))
+  !isPackageCode(x) && isNamespace(topenv(environment(x)))
 }
 
 ## `x` with NA for `rows` in each part of it that has a value for each of `n`
@@ -2236,7 +2243,7 @@ storeExpression <- function(
   # by way of them
   called <- lapply(functionsNamed(expr), get0, envir = place, mode = "function")
   called <- called[
-    !vapply(called, function(f) is.null(f) || isPackageFunction(f), NA)
+    !vapply(called, function(f) is.null(f) || isPackageCode(f), NA)
   ]
   unseen <- if (readsUnseen(expr)) Inf else countValues(called)
   byString <- !is.symbol(expr) &&
