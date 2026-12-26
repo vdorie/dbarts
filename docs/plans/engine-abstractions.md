@@ -1200,8 +1200,8 @@ Three commits, each reviewable alone; one re-record at the end.
   `numeric` at 5,000 and 100,000 under 0.98; every other cell under 1.02. Commit 1 is timed alone too, with four sums
   and with eight on x86, so the price of the order is on record.
 - **Built, it misses that bar in `sparse5` and `deep`.** On x86 (i3-14100, one chain), time over that of main at
-  d2566e212, three small changes after M's build, with the 95 percent interval over 5 or 10 rounds. The ratio is of the
-  medians, so it can lie outside its interval:
+  d2566e212, three small changes after M's build, with the 95 percent interval over 5 or 10 rounds. The ratio is of each
+  side's fastest round, so it can lie outside its interval:
 
   | cell | rows | S7a alone | as landed, with the new normal draws |
   |---|---|---|---|
@@ -1213,6 +1213,17 @@ Three commits, each reviewable alone; one re-record at the end.
   | | 1,000 | 1.005 (1.006, 1.022) | 0.959 (0.911, 1.006) |
   | | 5,000 | 1.047 (1.040, 1.049) | 1.020 (0.974, 1.025) |
   | | 100,000 | 1.029 (1.030, 1.047) | 1.025 (1.007, 1.036) |
+
+  Where that number and the ratio of the medians say different things, as landed:
+
+  | cell | rows | fastest rounds | medians | interval |
+  |---|---|---|---|---|
+  | `sparse5` | 200 | 1.050 | 1.022 | 1.010, 1.038 |
+  | | 1,000 | 1.023 | 1.049 | 1.035, 1.057 |
+  | `deep` | 5,000 | 1.020 | 0.997 | 0.974, 1.025 |
+
+  So as landed `sparse5` loses 2 to 5 percent at 200 and 1,000 rows and `deep` 2 to 3 at 100,000; `deep` at 5,000 shows
+  no loss. S7c is judged on the interval's upper end, as every cell is.
 
   `numeric` at 100,000 rows takes 0.969 (0.947, 0.982), its interval's end past 0.98. Every other cell is under its bar.
   The stored lists' end should bring `deep` back; of `sparse5`'s loss about 2 points are a second reading of the column
