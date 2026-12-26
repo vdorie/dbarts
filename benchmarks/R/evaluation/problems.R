@@ -97,14 +97,16 @@ makeFriedman <- function(n, p, sigma, training = FALSE) {
 }
 
 # He and Hahn's section 4.1 design with 30 independent predictors and kappa 1,
-# the noise sd equal to the sd of f.
-makeHeHahn <- function(n, which) {
+# the noise sd equal to the sd of f. The predictors are standard normal, as the
+# paper has them, or uniform on -2 to 2, as its authors' script has them.
+makeHeHahn <- function(n, which, design = "independent") {
   force(n)
   force(which)
+  force(design)
   function(seed, rep, size) {
     d <- withSeed(
       seed,
-      surfacesHeHahn(n, 1000L, 30L, which, 1, design = "independent")
+      surfacesHeHahn(n, 1000L, 30L, which, 1, design = design)
     )
     list(x = d$x, y = d$y, xNew = d$xTest, fNew = d$fTest)
   }
@@ -564,6 +566,27 @@ publishedProblems <- list(
     0L,
     0L,
     1
+  ),
+  # He and Hahn's table 4 as their script has it (JingyuHe/XBART at 7c72084,
+  # tests/test_BART_init.R). It differs from index10k and trig10k under the arm
+  # heHahn in two settings: the predictors are uniform on -2 to 2, not standard
+  # normal, and BART has 30 trees, not 200 (the arm heHahn30). The rows, the
+  # number of predictors, the functions, the noise and the chain are the same.
+  # The script scores 5,000 new rows, and the suite 1,000. That the script made
+  # the table is inferred from its columns and from the match.
+  index10kUniform = problem(
+    "known",
+    makeHeHahn(10000L, "singleindex", "uniform"),
+    0L,
+    0L,
+    10
+  ),
+  trig10kUniform = problem(
+    "known",
+    makeHeHahn(10000L, "trigpoly", "uniform"),
+    0L,
+    0L,
+    10
   )
 )
 for (n in c(250L, 500L)) {

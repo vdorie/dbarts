@@ -52,7 +52,7 @@ arms <- list(
   ),
   # the settings of the published studies (published.csv); the contest's BART
   # saw its factors as indicators; heHahn's 200 trees are not that paper's, whose
-  # own script has 30 (README.md)
+  # own script has the 30 of heHahn30 (README.md)
   chipman = arm(
     args = list(
       n.trees = 200L,
@@ -64,6 +64,14 @@ arms <- list(
   heHahn = arm(
     args = list(
       n.trees = 200L,
+      n.chains = 1L,
+      n.burn = 1000L,
+      n.samples = 2500L
+    )
+  ),
+  heHahn30 = arm(
+    args = list(
+      n.trees = 30L,
       n.chains = 1L,
       n.burn = 1000L,
       n.samples = 2500L

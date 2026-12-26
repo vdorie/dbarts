@@ -271,17 +271,28 @@ surfacesIndependentDesign <- function(n, p) {
   x
 }
 
+# The predictors of the authors' own script, not of the paper, which says
+# standard normal (JingyuHe/XBART at 7c72084, tests/test_BART_init.R).
+surfacesUniformDesign <- function(n, p) {
+  x <- matrix(runif(n * p, -2, 2), n, p)
+  colnames(x) <- paste0("x", seq_len(p))
+  x
+}
+
 # One replicate of C1: a training set and a held-out set drawn from the same
 # design, with sigma calibrated on the TRAINING f so kappa is the training
 # signal-to-noise ratio the paper defines. Section 5 of the paper, which
 # carries the coverage table, does not say which of the two predictor arms
 # it used, so the arm is a parameter here.
 surfacesHeHahn <- function(n, nTest, p, which, kappa, design = "correlated") {
-  x <- if (design == "correlated") {
-    surfacesFactorDesign(n + nTest, p)
-  } else {
-    surfacesIndependentDesign(n + nTest, p)
-  }
+  makeDesign <- switch(
+    design,
+    correlated = surfacesFactorDesign,
+    independent = surfacesIndependentDesign,
+    uniform = surfacesUniformDesign,
+    stop("unknown design '", design, "'")
+  )
+  x <- makeDesign(n + nTest, p)
   f <- surfacesHeHahnMean(x, which)
   train <- seq_len(n)
   sigma <- kappa * sd(f[train])

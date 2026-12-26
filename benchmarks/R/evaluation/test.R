@@ -543,6 +543,17 @@ trig <- function(x) 5 * sin(3 * x[, 1L]) + 2 * x[, 2L]^2 + 3 * x[, 3L] * x[, 4L]
 d <- problemData("trig10k", "full", 1L)
 near(d$fNew, trig(d$xNew))
 near(sd(d$y - trig(d$x)) / sd(trig(d$x)), 1, 0.03)
+# the authors' own setting: the same function and noise, the predictors uniform
+d <- problemData("trig10kUniform", "published", 1L)
+near(d$fNew, trig(d$xNew))
+near(sd(d$y - trig(d$x)) / sd(trig(d$x)), 1, 0.03)
+near(c(dim(d$x), length(d$fNew)), c(10000, 30, 1000))
+near(range(d$x, d$xNew), c(-2, 2), 1e-3)
+near(var(unlist(d$x)), 4 / 3, 0.01)
+d <- problemData("index10kUniform", "published", 1L)
+near(d$fNew, surfacesHeHahnMean(as.matrix(d$xNew), "singleindex"))
+near(range(d$x), c(-2, 2), 1e-3)
+near(range(problemData("index10k", "published", 1L)$x), c(-4.6, 4.6), 0.9)
 
 # the study's own problems, marked as its own wherever problems are listed: the
 # same two functions at their rows, and 1,000 rows of the contest's same data
