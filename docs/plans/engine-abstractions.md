@@ -1,13 +1,13 @@
 # engine-abstractions: each question a row loop asks, answered once
 
 Status: PLANNED (dec-B987, with dec-B984 to dec-B986, dec-B988 to dec-B990 and dec-B994). Built in the slices below,
-each with its own board item. S0, S1b, S2, S3, S4, S4b, S6, S9, S11a, S12 and L1 to L6 are on main; the calls this plan
-makes are dec-A630, those made building S4 dec-A663, S1b dec-A671, S4b dec-A670, S3 with S9 dec-A672, S6 dec-A680 and L2
-to L6 dec-A665. Amended 2026-12-22 on main b9b4c0b54: the latent draws' slices are ruled in (dec-B1004, dec-B1009), and
-[Order](#order) holds one order for this plan's landings, sampler-core-and-family-records (dec-B1006) and
-host-neutral-engine. Amended 2026-12-24: S7 takes all five steps of the trial builds (dec-B1030) and is eight landings,
-S7a to S7h, whose letters no longer mean what they did (C40 to C52; dec-B1032, dec-B1033, dec-B1035, dec-A685,
-dec-A686).
+each with its own board item. S0, S1b, S2, S3, S4, S4b, S6, S7a, S9, S11a, S12 and L1 to L6 are on main; the calls this
+plan makes are dec-A630, those made building S4 dec-A663, S1b dec-A671, S4b dec-A670, S3 with S9 dec-A672, S6 dec-A680,
+L2 to L6 dec-A665, S7a dec-A698 and the normal draws that landed with it dec-A699. Amended 2026-12-22 on main b9b4c0b54:
+the latent draws' slices are ruled in (dec-B1004, dec-B1009), and [Order](#order) holds one order for this plan's
+landings, sampler-core-and-family-records (dec-B1006) and host-neutral-engine. Amended 2026-12-24: S7 takes all five
+steps of the trial builds (dec-B1030) and is eight landings, S7a to S7h, whose letters no longer mean what they did (C40
+to C52; dec-B1032, dec-B1033, dec-B1035, dec-A685, dec-A686).
 
 agent: one opus implementer a slice; one opus reviewer a landing who runs the mutants; a sonnet reviewer for the
 R-surface and gate-only slices (S1b, S11).
@@ -147,8 +147,9 @@ S3 adds a forced-unroll macro, `BARTCORE_UNROLL`, beside `BARTCORE_ALWAYS_INLINE
   half, in the store, landed on 2026-12-25 (dec-A688, pull request 185), before S7a, so that S7c's bitwise gate covers
   it. Built: a creation and a replacement read their predictors through one
   [`ingest`](../../src/bartcore/data.hpp), and [`setData`](../../src/bartcore/sampler.hpp) takes two predictor views.
-- **cheaper-normal-draws** (Order 32.45): published exact normal draws are tried before S7a records, since they change
-  every draw. If they pay they are a commit of their own in S7a; if not, that is said here.
+- **cheaper-normal-draws** (Order 32.45): published exact normal draws change every draw, so they were tried before S7a
+  recorded. They paid and landed with S7a, in commits of their own (dec-A699): normals by the ziggurat, and the truncated
+  normals of probit, ordinal and aft from strips.
 - **one-thread-mechanism** (dec-B765) is a slice here, after S4 and before 1.0-0:
   [S13. One way to run threads, then the cutoffs](#s13-one-way-to-run-threads-then-the-cutoffs).
 - **composition-matrix-disagreements** (Order 41.5): resolved. benchmarks/R/composition-matrix.R passes, and
@@ -1147,6 +1148,8 @@ processor and on tuned limits. In place of all of them:
 
 #### S7a. The order, scoring in place, the small fixes
 
+Built (dec-A698); the normal draws of cheaper-normal-draws came with it, before the one re-record.
+
 Three commits, each reviewable alone; one re-record at the end.
 
 1. **The order.** `LeafBanks`, `sumRows` and `AddToLeaf` follow the rule, the count a constant by stored type and
@@ -1196,6 +1199,25 @@ Three commits, each reviewable alone; one re-record at the end.
   `setPredictorRefused` (new) and `deep` (new: 5 trees under a prior that favors depth) at 200 to 100,000 rows.
   `numeric` at 5,000 and 100,000 under 0.98; every other cell under 1.02. Commit 1 is timed alone too, with four sums
   and with eight on x86, so the price of the order is on record.
+- **Built, it misses that bar in `sparse5` and `deep`.** On x86 (i3-14100, one chain), time over that of main at
+  d2566e212, three small changes after M's build, with the 95 percent interval over 5 or 10 rounds. The ratio is of the
+  medians, so it can lie outside its interval:
+
+  | cell | rows | S7a alone | as landed, with the new normal draws |
+  |---|---|---|---|
+  | `sparse5` | 200 | 1.086 (1.061, 1.091) | 1.050 (1.010, 1.038) |
+  | | 1,000 | 1.073 (1.056, 1.079) | 1.023 (1.035, 1.057) |
+  | | 5,000 | 1.015 (1.015, 1.032) | 0.996 (0.997, 1.022) |
+  | | 100,000 | 0.971 (0.968, 0.994) | 0.945 (0.935, 0.988) |
+  | `deep` | 200 | 0.982 (0.977, 1.003) | 0.843 (0.839, 0.937) |
+  | | 1,000 | 1.005 (1.006, 1.022) | 0.959 (0.911, 1.006) |
+  | | 5,000 | 1.047 (1.040, 1.049) | 1.020 (0.974, 1.025) |
+  | | 100,000 | 1.029 (1.030, 1.047) | 1.025 (1.007, 1.036) |
+
+  `numeric` at 100,000 rows takes 0.969 (0.947, 0.982), its interval's end past 0.98. Every other cell is under its bar.
+  The stored lists' end should bring `deep` back; of `sparse5`'s loss about 2 points are a second reading of the column
+  and most of the rest the one order, which S7c does not remove (an estimate). S7c's bench holds both to the build
+  before S7.
 - **A refused one-column `$setPredictor`** takes 0.139 ms (1,000 rows, 75 trees; bench-sampler.R on the laptop) and took
   about 0.09 after 28b3ac2a; the cause is not traced, since S7a and S7c rewrite the path. Both time it beside the
   accepted call.
@@ -1277,13 +1299,18 @@ good on a processor without AVX2.
   loses the partition it rewrote the map from: a kept move writes tree and map with nothing allocated between, so a tree
   in a sweep needs no repair, and a tree being installed or routed anew becomes one leaf of value 0 with its map all one
   id. The state's format does not change: it holds trees, not rows.
+- **A forced change of some columns, and a new grid for some,** visit every tree today
+  ([`refreshEveryTree`](../../src/bartcore/chain.hpp)). They are to take the columns that moved, as the unforced change
+  does, and leave the other trees alone; every row is still marked for the latent draw (`markEveryRow`). A tree left
+  alone is not taken out of the total and put back, so this moves last digits after such a change.
 - **Kept, with the reason:** linear and gp leaves hold a fit for each row, 8 bytes a row a tree. It is a value, not a
   place; for a gp leaf it is the state itself.
 - **Removes:** `indexBuffer`, `Tree::indices`, a node's begin and end, `snapshotSubtree`'s copy of the rows,
   `repartitionSubtree`, `WarmRows`, the row lists in the covariate cache (up to 256 MB).
-- **Draws:** none. The lent list ascends where S7a's three scoring scans read left child, then right, so there it rests
-  on no uniform draw falling between two scores a last digit apart: with `rule_gibbs` at 0.3, a fit whose scan read
-  its rows in order was the same to the bit (stage 1's review of S7a).
+- **Draws:** none, but for last digits after a forced change of some columns or a new grid for some (above), whose
+  scenarios are recorded anew. The lent list ascends where S7a's three scoring scans read left child, then right, so
+  there it rests on no uniform draw falling between two scores a last digit apart: with `rule_gibbs` at 0.3, a fit whose
+  scan read its rows in order was the same to the bit (stage 1's review of S7a).
   **Gates:** the bitwise battery, setters and restores among its scenarios, and `$setData` with sparse
   predictors if setdata-sparse-predictors is in; the standing check of the map against a walk of the tree, after every
   move, setter and restore in the fuzzer; a refused `setPredictor` leaves map, trees, leaf values and marks as they
@@ -1291,6 +1318,9 @@ good on a processor without AVX2.
 - **Bench:** `numeric` at 1,000,000 rows and 4 chains under 0.98; all others under 1.02, `linear1`, `linear3`, `gp1`,
   `setPredictorLinear1`, `setPredictor`, `setPredictorRefused` and `deep` among them, at 200 to 100,000 rows. On the
   laptop the bar for a refused one-column `$setPredictor` at 1,000 rows and 75 trees is about 0.09 ms (S7a).
+- **On x86, `sparse5` and `deep`** at 200, 1,000, 5,000 and 100,000 rows are timed against M's build too, and come under
+  1.02 of it in every cell: S7a landed slower there (dec-A698, call 2), and S7c is where that is won back. If a cell
+  misses, S7c waits and the maintainer gets the figures, before 1.0-0.
 - **On arm64** (C52) `numeric` and `weighted` at 5,000 and 100,000 rows with one chain and at 1,000,000 with 4 are timed
   for M's build, S7a, S7b and S7c, in one sitting on an idle laptop, before S7c merges. S7b under 1.02 of S7a. S7c under
   1.02 of M's build in every cell: a Mac's default fit is then no slower than before S7, on about a sixth of the memory.
@@ -1668,9 +1698,9 @@ bitwise gates; every engine commit installs with `--preclean`.
 tools/local-checks.sh $LIB                                # once, on the reported commit: all a neutral slice owes
 # the draw compares; GitHub makes its own before the merge. Here while working, and for M's and S7a's recordings
 R CMD INSTALL --preclean --configure-args=--enable-reference-build -l $REF .
-R_LIBS=$REF Rscript benchmarks/R/equivalence.R compare benchmarks/baselines/equivalence-f57a7782.rds --bitwise --strict-coverage
-R_LIBS=$REF Rscript benchmarks/R/bcf-equivalence.R compare benchmarks/baselines/bcf-equivalence-f57a7782.rds --bitwise
-R_LIBS=$REF Rscript benchmarks/R/multinomial-equivalence.R compare benchmarks/baselines/multinomial-equivalence-f57a7782.rds --bitwise
+R_LIBS=$REF Rscript benchmarks/R/equivalence.R compare benchmarks/baselines/equivalence-41890bd7.rds --bitwise --strict-coverage
+R_LIBS=$REF Rscript benchmarks/R/bcf-equivalence.R compare benchmarks/baselines/bcf-equivalence-41890bd7.rds --bitwise
+R_LIBS=$REF Rscript benchmarks/R/multinomial-equivalence.R compare benchmarks/baselines/multinomial-equivalence-41890bd7.rds --bitwise
 ```
 
 - Neutral slices: every equivalence scenario reports "identical draws (same RNG stream)", counted against the
@@ -1683,8 +1713,8 @@ R_LIBS=$REF Rscript benchmarks/R/multinomial-equivalence.R compare benchmarks/ba
   rounding alone: it owes the same trees on short fits of every scenario instead, and the many chains too if
   cheaper-normal-draws joins it. S7d and S7f record only the scenarios they move, the rest compared `--bitwise`. Then
   the exact gates listed under the landing in quick mode, and the MANIFEST rows naming those gates as the oracle.
-- The three baselines are MANIFEST's current rows, recorded at M (61, 19 and 12 scenarios), until S7a records them anew;
-  a slice reads MANIFEST again at its start.
+- The three baselines are MANIFEST's current rows, recorded at S7a (61, 19 and 12 scenarios); a slice reads MANIFEST
+  again at its start.
 
 ## Totals
 
