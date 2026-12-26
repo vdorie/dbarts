@@ -76,7 +76,7 @@ pd2bart(
     On a result with times, \code{"dependence"}, the partial dependence plot, puts the varied variable on the horizontal axis with one line (\code{plot.pd2bart}: one image) per time; \code{"curves"}, adjusted survival curves or direct adjustment, puts time on the axis with one median curve per grid value and needs at least three times. The dependence view draws the median and the \code{plquants} interval at each time, in \code{cols}, the times told apart by line type.
   }
   \item{newdata}{
-    Rows to average over in place of the fit's own, coded as \code{\link[=predict.bart]{predict}} codes them, a data frame in a formula fit. The fit's offset is evaluated on them as \code{predict} evaluates it; an offset given as a vector that is not a column of the data has no values for them, and is refused: write it as a column of the data. The default grid is taken from these rows.
+    Rows to average over in place of the fit's own, coded as \code{\link[=predict.bart]{predict}} codes them, a data frame in a formula fit. The fit's offset is evaluated on them as \code{predict} evaluates it; an offset given as a vector that is not a column of the data has no values for them, and is refused: write it as a column of the data. Left out, a variable of the formula that is not a column of the data is read where the function is called, and must be as it was at the fit. The default grid is taken from these rows.
   }
   \item{n.average.rows}{
     A number of the fit's rows to average over, drawn at random without replacement from those with a positive \code{average.weights} (all rows when none are given); \code{set.seed} beforehand reproduces it. Refused with \code{newdata}.

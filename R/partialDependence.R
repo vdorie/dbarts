@@ -1000,6 +1000,9 @@ variablesOfTerms <- function(terms, data, env) {
   } else {
     data[character()]
   }
+  if (any(vapply(values, NROW, 0L) != nrow(rows))) {
+    stop("a variable is not of the rows")
+  }
   rows[read] <- values
   rows
 }
@@ -1077,7 +1080,62 @@ pdbart.trainingRows <- function(
   for (name in sparse) {
     rows[[name]] <- subsetSparseColumn(data[[1L]][[name]], index)
   }
+  pdbart.refuseChanged(sampler, rows, caller)
   rows
+}
+
+# Stops where a fit read variables outside its data and 'rows', which have them
+# as they are now, do not give the predictors and the bases it was made with.
+pdbart.refuseChanged <- function(sampler, rows, caller) {
+  outside <- function(terms) names(attr(terms, "outside"))
+  gives <- function(coded, kept) {
+    isTRUE(all(sameRows(unname(as.matrix(coded)), unname(as.matrix(kept)))))
+  }
+  changed <- outside(predictorAttr(sampler$data, "terms"))
+  if (!is.null(changed)) {
+    kept <- dataPredictorMatrix(sampler$data)
+    period <- ncol(kept)
+    same <- if (is.null(sampler$model@hazard.periods)) {
+      gives(validateXTest(rows, dataPredictors(sampler$data), FALSE), kept)
+    } else {
+      first <- kept[, period] == 1
+      gives(
+        pdbart.codeSubjects(sampler, rows),
+        kept[first, -period, drop = FALSE]
+      )
+    }
+    if (same) {
+      changed <- NULL
+    }
+  }
+  forests <- sampler$model@forests
+  for (k in seq_along(forests)) {
+    term <- forests[[k]]@basis.term
+    # a basis that read no column of the data has nothing noted yet
+    # (buildCodeBasis)
+    names <- if (is.null(attr(term$terms, "reads"))) {
+      columnsRead(term$terms)
+    } else {
+      outside(term$terms)
+    }
+    if (
+      length(names) > 0L &&
+        !gives(replayForestBasis(term, rows, k), dataBases(sampler$data)[[k]])
+    ) {
+      changed <- c(changed, names)
+    }
+  }
+  if (length(changed) > 0L) {
+    stop(
+      "'",
+      caller,
+      "' reads the fit's rows again, and ",
+      paste0("'", unique(changed), "'", collapse = ", "),
+      ", outside its data, is not what it was at the fit; give the rows as ",
+      "'newdata'",
+      call. = FALSE
+    )
+  }
 }
 
 # 'average.weights' checked and kept as given, or NULL when absent.
