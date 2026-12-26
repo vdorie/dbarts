@@ -188,7 +188,8 @@ below $2^{106}$. At $y=+\infty$, $b\le1$ goes to the first step; at $b>1$, $t_1=
 it does where $s$ is the NaN of $0\cdot\infty$, a comparison with which is false. An $s$ that overflows accepts nothing.
 
 \begin{proof}[Proof of Theorem~\ref{thm:claim}(a)]
-Let $e_1=4{,}710\eps$. An accept at an odd $n$ has $U^-\le S_n-s-m+e_1$, so by Lemmas~\ref{lem:first}, \ref{lem:small}
+Let $e_1$ be $2{,}010\eps$ at $b\le1$ and $4{,}710\eps$ above. An accept at an odd $n$ has
+$U^-\le S_n-s-m+e_1$, so by Lemmas~\ref{lem:first}, \ref{lem:small}
 and~\ref{lem:tilt}, $h\ge S_n-s\ge U^-+m-e_1>U^+$. A reject at an even $n$ has $h\le g\le S_n\le U^--m+e_1<U^-$. A reject past
 $y=3$ has $h\le g<2^{-13}\le U^-$ by Lemma~\ref{lem:tail}. At $y=+\infty$, $h=0$.
 \end{proof}
@@ -234,7 +235,8 @@ $\log h$ alone. The try is rejected.
 \begin{itemize}
 \item $y=+\infty$ is rejected outright.
 \item $y\ge9$, or $y\ge1+2/b$ as rounded: the closed form is asked first. Its upper end is Lemma~\ref{lem:tail}'s bound with
-the rounding of fewer than 100 operations on terms whose sizes sum to at most $40+6y$, below $1.5\times10^{-13}(40+6y)$.
+the rounding of fewer than 100 operations on terms whose sizes, those log-gamma is summed from included, come to at most
+$2(40+6y)$, below $3\times10^{-13}(40+6y)$.
 The bound lies $0.44$ below $\log U^-$ at $y=3$ and more than 4 further for each unit of $y$, so the try is rejected. Where
 $\frac{\pi^2}2y$ overflows, the end is minus the largest double.
 \item $3\le y<9$ and $y<1+2/b$: the series runs from index 0 or 1. Its terms, at most $(2n+1)e^{-n^2/18}$, are below
