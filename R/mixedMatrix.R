@@ -71,10 +71,10 @@ pullOutSparseFormulaColumns <- function(data) {
 ## Takes the sparse columns of a formula's 'data' out of the way of
 ## model.frame: the formula without them, the data without them, and the
 ## columns the formula used, by name, for the caller to put back in the
-## predictor frame at the rows model.frame kept, and the names of all of the
-## formula's variables, in the order it has them. NULL where there is none to
-## lift; a list or an environment holding one that the formula names is
-## refused.
+## predictor frame at the rows model.frame kept (putBackSparseColumns), the
+## names of all of the formula's variables, in the order it has them, and which
+## of its terms are sparse columns. NULL where there is none to lift; a list or
+## an environment holding one that the formula names is refused.
 liftSparseFormulaColumns <- function(formula, data) {
   if (!is.data.frame(data)) {
     refuseSparseFormulaColumns(formula, data)
@@ -173,13 +173,24 @@ liftSparseFormulaColumns <- function(formula, data) {
   list(
     formula = formula,
     data = denseData,
-    columns = sparseColumns[unique(usedSparseNames)],
+    columns = sparseColumns[usedSparseNames],
+    sparseTerms = expandedNames %in% names(sparseColumns),
     variables = vapply(
       as.list(attr(expandedTerms, "variables"))[-1L],
       deparse1,
       ""
     )
   )
+}
+
+## A formula's predictors, a data frame of its ordinary terms in the formula's
+## order, with the sparse 'columns', in that order too, put back at their places
+## in it: 'sparseTerms', as liftSparseFormulaColumns gives it.
+putBackSparseColumns <- function(predictors, columns, sparseTerms) {
+  for (name in names(columns)) {
+    predictors[[name]] <- columns[[name]]
+  }
+  predictors[order(c(which(!sparseTerms), which(sparseTerms)))]
 }
 
 ## What stands for lifted columns with a missing value in the model frame of

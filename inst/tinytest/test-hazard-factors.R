@@ -83,11 +83,11 @@ expect_identical(
   "period"
 )
 
-# the sparse factor's design order is z, sf, period
+# the sparse factor keeps its place before z, and the period is last
 fh.sf <- hazardFit("sf + z")
 fb.sf <- do.call(
   bart,
-  c(list(e[c("z", "sf", "period")], e$y, family = "probit"), args)
+  c(list(e[c("sf", "z", "period")], e$y, family = "probit"), args)
 )
 expect_identical(unname(fh.sf$yhat.train), unname(fb.sf$yhat.train))
 

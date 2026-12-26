@@ -2052,11 +2052,6 @@ if (requireNamespace("Matrix", quietly = TRUE)) {
             error = conditionMessage
           )
         })
-        # a formula has its sparse predictors last
-        if (is.matrix(outcomes[[1L]])) {
-          sorted <- function(x) x[, do.call(order, as.data.frame(t(x)))]
-          outcomes <- lapply(outcomes, sorted)
-        }
         expect_identical(outcomes[[2L]], outcomes[[1L]], info = name)
       }
     }

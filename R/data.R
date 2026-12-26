@@ -3119,9 +3119,9 @@ predictorDataNames <- function(x.train) {
 ## the model frame replay reads its values (a data-dependent term such as
 ## poly() included), and on a fit with no level table the indicator expansion
 ## does. A sparseFactor becomes the factor over its levels, a sparseVector or
-## a one-column sparse matrix a vector, a wider sparse matrix a matrix. A
-## column the training design itself holds sparse, and every sparse column of
-## a categorical fit made from a data frame, stays as given.
+## a one-column sparse matrix a vector, a wider sparse matrix a matrix. Of a
+## fit with a level table, a column the training design itself holds sparse, and
+## every sparse column where it was made from a data frame, stays as given.
 densifyUnheldSparseColumns <- function(x.test, x.train) {
   isSparseColumn <- vapply(x.test, isSparseDataFrameColumn, FALSE)
   if (
@@ -3131,7 +3131,9 @@ densifyUnheldSparseColumns <- function(x.test, x.train) {
   ) {
     return(x.test)
   }
-  heldSparse <- if (predictorSourceIsSparse(x.train)) {
+  expandsLevels <- is.null(attr(x.train, "factor.levels")) &&
+    !is.null(attr(x.train, "drop"))
+  heldSparse <- if (predictorSourceIsSparse(x.train) && !expandsLevels) {
     if (inherits(x.train, "dgCMatrix")) {
       colnames(x.train)
     } else {
@@ -3313,6 +3315,7 @@ validateXTest <- function(
           for (name in sparseNames) {
             x.test[[name]] <- sparseColumns[[name]]
           }
+          x.test <- x.test[termLabels]
         } else {
           x.test <- sparseColumns
         }
@@ -5838,13 +5841,15 @@ dbartsData <- function(
       # a sparse column is indexed by the source rows the frame carries,
       # which 'subset' and na.action have already shaped; a caller's own
       # na.action returned the column itself
-      for (sparseName in names(sparseColumns)) {
-        predictorFrame[[sparseName]] <- if (ownAction) {
-          rowCount$sparse[[sparseName]]
+      predictorFrame <- putBackSparseColumns(
+        predictorFrame,
+        if (ownAction) {
+          rowCount$sparse
         } else {
-          subsetSparseColumn(sparseColumns[[sparseName]], framePositions)
-        }
-      }
+          lapply(sparseColumns, subsetSparseColumn, framePositions)
+        },
+        lifted$sparseTerms
+      )
     }
     x <- makeModelMatrix(predictorFrame)
     # what a matrix term (poly(), scale(), a matrix variable) was, its columns'

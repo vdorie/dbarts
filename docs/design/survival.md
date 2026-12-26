@@ -655,7 +655,8 @@ certifies the feature by tying it to already-gated code.
 
 A formula fit's reduction target is the hand-expanded frame fit through the
 same formula plus period (for a sparse column, the x/y frame in the design's
-column order, which places sparse columns last on the formula path).
+column order, which is the formula's with period last, a sparse column in its
+place).
 
 **No engine gate is needed.** The engine, bridge, and ResponseModels are
 untouched, so tests/cpp does not change and no exact-posterior gate is

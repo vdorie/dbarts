@@ -388,20 +388,23 @@ writtenFitFormula <- function(object, env) {
 }
 
 ## The formula of the terms record a fit was made with, with '.' as the
-## predictors it stood for and the sparse columns of `data`, which the record
-## leaves out.
+## predictors it stood for and, in their places, the sparse columns of `data`,
+## which the record leaves out.
 formulaOfTerms <- function(terms, data, env) {
+  every <- predictorAttr(data, "term.labels")
   sparse <- setdiff(
-    predictorAttr(data, "term.labels"),
+    every,
     c(termNames(terms), if (isTRUE(data@layout$hazard)) "period")
   )
+  # a term with no column stays behind the one before it
+  places <- match(termNames(terms), every, nomatch = 0L)
+  predictors <- c(
+    attr(terms, "term.labels"),
+    if (length(sparse) > 0L) asTermCode(sparse)
+  )[order(c(cummax(places), match(sparse, every)))]
   offsets <- as.list(attr(terms, "variables"))[-1L][attr(terms, "offset")]
   stats::reformulate(
-    c(
-      attr(terms, "term.labels"),
-      if (length(sparse) > 0L) asTermCode(sparse),
-      vapply(offsets, deparse1, "")
-    ),
+    c(predictors, vapply(offsets, deparse1, "")),
     response = attr(terms, "response.variable"),
     intercept = attr(terms, "intercept") == 1L,
     env = env

@@ -674,18 +674,17 @@ decodeBlockFrame <- function(object, hazard = FALSE, as.given = FALSE) {
   frame
 }
 
-## A terms record on the predictor columns a frame has: without the variables
-## that have none, and with each sparse column listed as a term, after the
-## others, so that a fitter that cannot read one stops at it, as lm does on
-## the frame a kept formula gives, and does not fit the dense terms alone.
+## A terms record on the predictor columns a frame has, in their order: without
+## the variables that have none, and with each sparse column listed as a term, so
+## that a fitter that cannot read one stops at it, as lm does on the frame a kept
+## formula gives, and does not fit the dense terms alone.
 termsOfColumns <- function(terms, columns, sparse) {
   if (length(sparse) == 0L && all(modelFrameNames(terms)[-1L] %in% columns)) {
     return(terms)
   }
-  rhs <- c(
-    attr(terms, "term.labels")[termNames(terms) %in% columns],
-    asTermCode(sparse)
-  )
+  named <- termNames(terms) %in% columns
+  rhs <- c(attr(terms, "term.labels")[named], asTermCode(sparse))
+  rhs <- rhs[order(match(c(termNames(terms)[named], sparse), columns))]
   result <- stats::terms(
     stats::reformulate(
       if (length(rhs) > 0L) rhs else "1",
@@ -707,10 +706,13 @@ termsOfColumns <- function(terms, columns, sparse) {
     ))
   }
   classes <- attr(terms, "dataClasses")
-  attr(result, "dataClasses") <- c(
+  classes <- c(
     classes[names(classes) %in% modelFrameNames(result)],
     structure(rep("other", length(sparse)), names = sparse)
   )
+  attr(result, "dataClasses") <- classes[
+    order(match(names(classes), modelFrameNames(result)))
+  ]
   result
 }
 

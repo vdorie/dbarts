@@ -2279,14 +2279,18 @@ extractMultinomialFormulaData <- function(
   # the predictor terms, with their predvars, ride to the coded design so
   # predict rebuilds a data-dependent basis from the training values
   x <- formulaPredictorFrame(modelFrame, modelTerms)
-  for (name in names(sparseColumns)) {
-    x[[name]] <- if (ownAction) {
-      rowCount$sparse[[name]]
-    } else if (is.null(rows)) {
-      sparseColumns[[name]]
-    } else {
-      subsetSparseColumn(sparseColumns[[name]], rows)
-    }
+  if (length(sparseColumns) > 0L) {
+    x <- putBackSparseColumns(
+      x,
+      if (ownAction) {
+        rowCount$sparse
+      } else if (is.null(rows)) {
+        sparseColumns
+      } else {
+        lapply(sparseColumns, subsetSparseColumn, rows)
+      },
+      lifted$sparseTerms
+    )
   }
   attr(x, "dbartsTerms") <- predictorTerms(modelTerms, data)
   weights <- model.weights(modelFrame)
