@@ -972,6 +972,38 @@ pdbart.setVariables <- function(rows, keys, values) {
   rows
 }
 
+# The variables of a terms record on the rows it was made from, as
+# get_all_vars() collects them; of a record that reads any outside the data,
+# the columns new rows would need, a held variable's own value among them
+# (storeTerms).
+variablesOfTerms <- function(terms, data, env) {
+  if (is.null(attr(terms, "reads"))) {
+    environment(terms) <- env
+    return(
+      if (is.null(data)) {
+        stats::get_all_vars(terms)
+      } else {
+        stats::get_all_vars(terms, data)
+      }
+    )
+  }
+  outside <- attr(terms, "outside")
+  variables <- as.list(attr(terms, "variables"))[-1L]
+  names(variables) <- modelFrameNames(terms)
+  read <- columnsRead(terms)
+  values <- lapply(read, function(name) {
+    held <- isTRUE(as.vector(outside[name]))
+    eval(if (held) variables[[name]] else as.name(name), data, env)
+  })
+  rows <- if (is.null(data)) {
+    data.frame(row.names = seq_len(NROW(values[[1L]])))
+  } else {
+    data[character()]
+  }
+  rows[read] <- values
+  rows
+}
+
 # A formula fit's rows as the variables of its data, collected as
 # get_all_vars collects them and cut to the rows the fit was made on by their
 # names. 'getData' gives the data as list(value), NULL when the call named
@@ -1001,30 +1033,25 @@ pdbart.trainingRows <- function(
   }
   # a variable the data does not carry is found where pdbart was called, as
   # the call's own data is
+  readRows <- function(terms, env) {
+    tryCatch(
+      variablesOfTerms(
+        terms,
+        if (!is.null(data)) as.data.frame(data[[1L]]),
+        env
+      ),
+      error = function(e) NULL
+    )
+  }
   terms <- predictorAttr(sampler$data, "terms")
-  environment(terms) <- callingEnv
-  rows <- tryCatch(
-    if (is.null(data)) {
-      stats::get_all_vars(terms)
-    } else {
-      stats::get_all_vars(terms, as.data.frame(data[[1L]]))
-    },
-    error = function(e) NULL
-  )
+  rows <- readRows(terms, callingEnv)
   if (!is.null(rows)) {
     for (record in sampler$model@forests) {
       basisTerm <- record@basis.term
       if (is.null(basisTerm)) {
         next
       }
-      basisRows <- tryCatch(
-        if (is.null(data)) {
-          stats::get_all_vars(basisTerm$terms)
-        } else {
-          stats::get_all_vars(basisTerm$terms, as.data.frame(data[[1L]]))
-        },
-        error = function(e) NULL
-      )
+      basisRows <- readRows(basisTerm$terms, environment(basisTerm$terms))
       if (is.null(basisRows) || nrow(basisRows) != nrow(rows)) {
         next
       }

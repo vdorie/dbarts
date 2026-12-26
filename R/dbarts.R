@@ -1554,9 +1554,9 @@ dbarts <- function(
       hazardOffsetArgument <- offsetArgumentFormula(
         writtenCall(matchedCall)$offset,
         evalEnv,
-        as.character(colnames(formula)),
-        NROW(formula),
-        length(offset)
+        NULL,
+        offset,
+        as.character(colnames(formula))
       )
       matchedCall$offset <- expansion$offset
     }

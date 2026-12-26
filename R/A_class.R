@@ -1063,8 +1063,9 @@ methods::setClass(
     useQuantiles = "logical",
     # the arguments as the caller wrote them, where the slot of the name holds
     # only what they came to: NULL, or a list of those there are. offset:
-    # list(formula = , text = , training.rows = ), evaluated again on new rows
-    # or, where it belongs to the training rows, not (evaluateOffsetArgument).
+    # list(formula = , values = , text = , training.rows = , outside = ),
+    # evaluated again on new rows or, where it belongs to the training rows, not
+    # (evaluateOffsetArgument).
     # offset.test: "offset" where the test offset was taken from the training
     # one, until a setter changes it; it links nothing, and $setOffset reads it
     # for its warning alone. weights: a formula, where they name columns of the

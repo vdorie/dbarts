@@ -1589,31 +1589,27 @@ expandForestBasis <- function(
 ## the fit-time levels of every factor are imposed, so that a level set in
 ## another order cannot move a coefficient to another level, and the columns
 ## are built as at the fit (basisColumns). model.frame() finds a variable the
-## new rows lack in the terms' own environment, which for a column of the
-## data would be the fitted rows' values taken for the new rows, so each such
-## variable is looked at first: a column of the fit's data and any other
-## variable with a value for every fitted row are refused by name, and
-## anything else, a number written beside a column among it, is used as it is
-## found, as lm() uses it.
+## new rows lack in the terms' own environment, so what they need (columnsRead)
+## is looked for first, and anything else, a number written beside a column
+## among it, is used as it is found, as lm() uses it.
 replayForestBasis <- function(term, newdata, index) {
   terms <- term$terms
-  env <- environment(terms)
-  vars <- basisVariables(terms[[2L]])
-  absent <- vars[vars %not_in% names(newdata)]
-  # a column of the fit's data is a column of the new rows; any other variable
-  # with a value for every fitted row has none for the new ones
-  perRow <- vapply(
-    absent,
-    function(name) {
-      if (name %in% term$columns) {
-        return(TRUE)
-      }
-      found <- tryCatch(eval(as.name(name), env), error = function(e) e)
-      inherits(found, "error") || (term$rows > 1L && NROW(found) == term$rows)
-    },
-    NA
-  )
-  missingVars <- absent[perRow]
+  if (is.null(attr(terms, "reads"))) {
+    terms <- storeTerms(terms, NULL, keepsEnvironment = TRUE)
+  }
+  missingVars <- setdiff(columnsRead(terms), names(newdata))
+  outside <- attr(terms, "outside")
+  if (any(outside[names(outside) %in% missingVars])) {
+    stop(
+      "forest ",
+      index,
+      "'s basis (",
+      term$label,
+      ") has one value for each training row and none for new rows; add it to ",
+      "the data as a column and fit again, or give that basis at the new rows ",
+      "with 'bases ='"
+    )
+  }
   if (length(missingVars) > 0L) {
     stop(
       "'newdata' is missing ",

@@ -946,8 +946,9 @@ joinedTermColumns <- function(x, predictors, parts, term, template) {
 }
 
 ## A one-sided terms record with `response` put back in front of its variables,
-## as the record of the two-sided formula.
+## as the record of the two-sided formula, which R evaluates by itself.
 termsWithResponse <- function(terms, response) {
+  terms <- evaluableTerms(terms)
   result <- call("~", response, terms[[2L]])
   attributes(result) <- attributes(terms)
   prepend <- function(variables) {

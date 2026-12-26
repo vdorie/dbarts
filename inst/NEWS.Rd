@@ -300,11 +300,20 @@
       \item A formula calling a function from no package, such as one
             defined in the session, is refused, naming it; compute the
             column in \code{data} instead. A fit stores its formula's terms
-            and \code{offset} expression without their environment, with
-            every name that is not a data column fixed at its value when
-            fitting, so a fit predicts from \code{newdata} alone, the same
-            after a reload, and carries no frame of the function it was made
-            in.
+            and \code{offset} expression without their environment, so it
+            predicts the same after a reload and carries no frame of the
+            function it was made in.
+      \item A formula may use a variable that is not a column of the data,
+            as \code{v} in \code{bart(y ~ x + v, data)}. If it has a value
+            for each training row and the new rows have no column of its
+            name, \code{predict}, \code{test} and the sampler's
+            \code{$predict} and \code{$setTestPredictor} now stop and name
+            it, however many new rows there are: add it to them as a column,
+            or use \code{fitted} for the training rows. 0.9-34 gave as many
+            new rows as training rows the training rows' values, with no
+            message. A variable with one value for all rows, such as
+            \code{k} in \code{I(x * k)}, still keeps its value from the
+            fit.
       \item A fit made with \code{keepCall = FALSE} stores \code{call =
             NULL}, as base R fits without a call do, so \code{update}
             refuses it as it refuses such an \code{lm} fit; 0.9-34 stored

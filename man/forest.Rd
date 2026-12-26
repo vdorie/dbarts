@@ -319,7 +319,8 @@ forest(
     mean of the new rows, and \code{factor(dose > median(dose))} their
     median; see
     \code{\link[stats]{SafePrediction}}. Every column of \code{data} the basis
-    names must be among the new rows, a factor's columns keep the order of the
+    names must be among the new rows, and so must a variable that is not a
+    column of \code{data} and had a value for each fitted row, a factor's columns keep the order of the
     fit's levels, and a level the fit did not have is refused. A basis given
     as a value cannot be built again: give it at the new rows through
     \code{predict}'s \code{bases} argument.

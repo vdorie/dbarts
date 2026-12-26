@@ -1736,7 +1736,7 @@ bart <- function(
         multinomialWeightsArgument <- weightsArgumentFormula(
           writtenCall(matchedCall)$weights,
           environment(formula),
-          formulaDataNames(data)
+          data
         )
         matchedCall$weights <- extracted$weights
       }
@@ -2284,11 +2284,7 @@ extractMultinomialFormulaData <- function(
       subsetSparseColumn(sparseColumns[[name]], rows)
     }
   }
-  attr(x, "dbartsTerms") <- predictorTerms(
-    modelTerms,
-    formulaDataNames(data),
-    if (is.data.frame(data)) nrow(data) else NA_integer_
-  )
+  attr(x, "dbartsTerms") <- predictorTerms(modelTerms, data)
   weights <- model.weights(modelFrame)
   list(
     y = y,

@@ -194,13 +194,8 @@ qualified <- code(
   offset = d$o + 0.5
 )
 
-# What is not one. The weights' expression is read again on the test rows. An
-# offset beside a column has the parts that read none evaluated a second time,
-# for their length alone: a part as long as the training rows has no value for
-# other rows.
-rowCounts <- list(
-  formula = list(weights = c(2L, 2L, 2L, 1L), offset = c(2L, 2L, 2L, 1L))
-)
+# What is not one. The weights' expression is read again on the test rows.
+rowCounts <- list(formula = list(weights = c(2L, 2L, 2L, 1L)))
 
 general <- code(
   sigest = 1,
@@ -525,7 +520,7 @@ for (iface in names(rowsFor)) {
     expected <- matrix(1L, length(values), 3L)
     if (iface == "formula" && "offset" %in% names(values)) {
       # one forwarded is also read for a list of the two parts' offsets
-      expected[names(values) == "offset", ] <- c(2L, 3L, 3L)
+      expected[names(values) == "offset", ] <- c(1L, 2L, 2L)
     }
     expect_equal(
       unname(countEvaluations("bart", base, values)[, 1:3, drop = FALSE]),

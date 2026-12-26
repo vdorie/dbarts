@@ -204,13 +204,117 @@ fitFrame <- function(object, env, dots = list(), generic = NULL) {
   call <- call[!names(call) %in% c("factors", "family")]
   call[[1L]] <- quote(stats::model.frame)
   offsets <- attr(terms, "offset")
+  if ("data" %in% names(given)) {
+    refuseOutsideVariables(terms, given$data)
+    values <- attr(terms, "values")
+    call["weights"] <- list(weightsOnRows(object, data, given$data, call, env))
+    call["offset"] <- list(offsetOnRows(object, data, given$data))
+  } else {
+    # the rows are the fit's, whose variables are where its formula was made
+    values <- valuesAtFormula(terms, environment(first))
+    terms <- termsAsWritten(terms)
+  }
   call$formula <- termsWithResponse(terms, attr(terms, "response.variable"))
   attr(call$formula, "offset") <- if (!is.null(offsets)) offsets + 1L
-  environment(call$formula) <- env
+  environment(call$formula) <- if (length(values) > 0L) {
+    list2env(values, parent = env)
+  } else {
+    env
+  }
   call$drop.unused.levels <- TRUE
   call$xlev <- stats::.getXlevels(attr(frame, "terms"), frame)
   call[names(given)] <- given
   eval(call, env)
+}
+
+## The constants a fit's terms are evaluated with (storeTerms) and the variables
+## found outside its data, read again in `env`, where its formula was made: those
+## of a held term, written with them, among them.
+valuesAtFormula <- function(terms, env) {
+  outside <- attr(terms, "outside")
+  if (is.null(outside)) {
+    return(attr(terms, "values"))
+  }
+  variables <- as.list(attr(terms, "variables"))[-1L]
+  held <- modelFrameNames(terms) %in% names(outside)[outside]
+  names <- c(
+    names(outside)[!outside],
+    unlist(lapply(variables[held], expressionDataNames))
+  )
+  found <- lapply(names, get0, envir = env)
+  names(found) <- names
+  values <- c(attr(terms, "values"), found[!vapply(found, is.null, NA)])
+  values[!duplicated(names(values))]
+}
+
+## A fit's terms with each held variable evaluated as it was written, for the
+## fit's own rows.
+termsAsWritten <- function(terms) {
+  outside <- attr(terms, "outside")
+  for (i in which(modelFrameNames(terms) %in% names(outside)[outside])) {
+    attr(terms, "predvars")[[i + 1L]] <- attr(terms, "variables")[[i + 1L]]
+  }
+  terms
+}
+
+## A fit's 'offset' argument on the rows of model.frame()'s 'data', as predict
+## evaluates it, one value for each; NULL where the fit has none.
+offsetOnRows <- function(object, data, rows) {
+  positive <- if (inherits(object, "bartHurdle")) object$positive$fit
+  if (!is.null(positive)) {
+    data <- positive$data
+  }
+  argument <- dataWritten(data, "offset")
+  value <- evaluateOffsetArgument(argument, rows)
+  if (isFALSE(value)) {
+    refuseOffsetElsewhere(
+      argument,
+      "data",
+      "add what it reads to 'data' as columns",
+      sameRows = ", or leave 'data' out if they are the training rows",
+      subject = "the fit's 'offset'"
+    )
+  }
+  if (length(value) == 1L) rep_len(value, NROW(rows)) else value
+}
+
+## A fit's 'weights' on the rows of model.frame()'s 'data', evaluated on their
+## columns, or the call's own expression where it reads none of the fit's data.
+weightsOnRows <- function(object, data, rows, call, env) {
+  expr <- call[["weights"]]
+  if (is.null(expr)) {
+    return(NULL)
+  }
+  argument <- dataWritten(data, "weights")
+  lacking <- setdiff(weightsColumns(argument), names(rows))
+  if (!is.null(argument) && length(lacking) == 0L) {
+    return(eval(
+      argument[[2L]],
+      rows,
+      storedValues(attr(argument, "values"))
+    ))
+  }
+  if (is.null(argument)) {
+    # no column of the fit's data; the rows may have what it reads
+    stored <- storeExpression(expr, NULL, env)
+    lacking <- setdiff(stored$reads, names(rows))
+    if (!stored$held && length(lacking) == 0L) {
+      return(expr)
+    }
+  }
+  text <- paste(deparse(expr), collapse = " ")
+  stop(
+    "the fit's 'weights' were given as '",
+    if (nchar(text) > 60L) paste0(substr(text, 1L, 57L), "...") else text,
+    "', which has no value for the rows of 'data'; ",
+    if (length(lacking) > 0L) {
+      paste0("add ", paste0("'", lacking, "'", collapse = ", "), " to them")
+    } else {
+      "fit with the weights as a column of the data"
+    },
+    ", or leave 'data' out if they are the training rows",
+    call. = FALSE
+  )
 }
 
 termsOfFit <- function(x, ...) {

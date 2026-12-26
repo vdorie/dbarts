@@ -625,9 +625,9 @@ refuseSingleBasisValue <- function(value, holder = NULL) {
 
 ## A declared basis read for a fit of `numRows` observations, every row of
 ## the data the fit was given. NULL when the forest has none; list(value = )
-## for a value handed over; and for code list(frame = , label = ,
-## columns = ), its model frame over those rows, its text and the columns of
-## the data it names.
+## for a value handed over; and for code list(frame = , label = , data = ),
+## its model frame over those rows, its text and the data it names columns of,
+## NULL where it names none.
 ##
 ## The code of a term of the fit's formula, and of the formula given to
 ## $setForestBasis, is read against the data and then the formula's
@@ -841,7 +841,11 @@ readForestBasis <- function(
       call. = FALSE
     )
   }
-  list(frame = frame, label = code$label, columns = atColumns)
+  list(
+    frame = frame,
+    label = code$label,
+    data = if (length(atColumns) > 0L) data
+  )
 }
 
 ## The column names of a basis handed over as a value: kept when every column
@@ -1567,12 +1571,16 @@ buildCodeBasis <- function(read, rows = NULL, allowEmptyColumns = FALSE) {
   list(
     basis = built$basis,
     record = list(
-      terms = terms,
+      # code that names no column was evaluated once, where it was written, and
+      # is not again before new rows ask (replayForestBasis)
+      terms = if (is.null(read$data)) {
+        terms
+      } else {
+        storeTerms(terms, read$data, keepsEnvironment = TRUE)
+      },
       xlev = stats::.getXlevels(terms, frame),
       levels = built$levels,
-      label = read$label,
-      columns = read$columns,
-      rows = nrow(frame)
+      label = read$label
     )
   )
 }
