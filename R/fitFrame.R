@@ -279,7 +279,7 @@ sameForests <- function(object, env) {
       lapply(sampler$model@forests, function(forest) {
         list(forest@vars, forest@label)
       }),
-      attr(sampler$model, "forest.options"),
+      attr(sampler, "forest.options"),
       format(predictorAttr(sampler$data, "terms")),
       predictorAttr(sampler$data, "term.labels")
     )
@@ -315,7 +315,7 @@ fitFormula <- function(x, env) {
   # the terms alone would drop what is written inside forest()
   if (
     isTRUE(x[["n.forests"]] > 1L) ||
-      !is.null(attr(fitSampler(x)$model, "forest.options"))
+      !is.null(attr(fitSampler(x), "forest.options"))
   ) {
     stop(
       "the formula of a fit with several forests, or with settings in ",

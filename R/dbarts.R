@@ -2148,13 +2148,6 @@ dbarts <- function(
     }
   )
 
-  # what a formula's forest() states is noted for formula() and update() of a
-  # fit, which would otherwise take another formula's settings for its own
-  options <- lapply(termIngestion$forests, forestOptions)
-  if (!all(vapply(options, is.null, NA))) {
-    attr(spec$model, "forest.options") <- options
-  }
-
   # a latent family's 0/1 case weights are membership, which ride the data
   # object and which the engine composes with any mask installed later
   sampler <- new(
@@ -2165,6 +2158,13 @@ dbarts <- function(
     periods = heldPeriods,
     sigmaFromRows = isTRUE(heldWarning$sigma)
   )
+  # what a formula's forest() states is noted for formula() and update() of a
+  # fit, which would otherwise take another formula's settings for its own. It
+  # is on the sampler, as two models that are alike stay alike.
+  options <- lapply(termIngestion$forests, forestOptions)
+  if (!all(vapply(options, is.null, NA))) {
+    attr(sampler, "forest.options") <- options
+  }
   # the sampler raised one text naming the response with whatever else was
   # read from every row, a multiplier's scale or a leaf's standardization
   if (
