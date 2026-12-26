@@ -1704,7 +1704,8 @@ protectRandomSeed <- function() {
 
 ## The names an expression reads as data: its symbols, less the function in
 ## each call, the pieces of a pkg::name reference and what follows a '$' or
-## '@'.
+## '@'. A function written out in it reads those of its body and of its
+## arguments' defaults that are neither its arguments nor assigned there.
 expressionDataNames <- function(expr) {
   if (is.symbol(expr)) {
     name <- as.character(expr)
@@ -1714,8 +1715,13 @@ expressionDataNames <- function(expr) {
     return(NULL)
   }
   head <- expr[[1L]]
-  if (is.symbol(head) && as.character(head) %in% c("::", ":::", "function")) {
+  if (is.symbol(head) && as.character(head) %in% c("::", ":::")) {
     return(NULL)
+  }
+  if (identical(head, as.name("function"))) {
+    parts <- c(as.list(expr[[2L]]), expr[[3L]])
+    own <- c(names(expr[[2L]]), unlist(lapply(parts, namesAssigned)))
+    return(setdiff(unlist(lapply(parts, expressionDataNames)), own))
   }
   arguments <- as.list(expr)[-1L]
   if (is.symbol(head) && as.character(head) %in% c("$", "@")) {
@@ -1729,14 +1735,20 @@ expressionDataNames <- function(expr) {
 
 ## The function a call names, as a stored expression resolves it with no
 ## environment: a base function by its own name, a package function as
-## pkg::name (or the function itself, when it sits in its namespace under
-## another name). A function from no package is refused by name, since nothing
+## pkg::name, and either by the function itself where the name is not its own,
+## f after f <- exp. A function from no package is refused by name, since nothing
 ## would carry it to another session.
 qualifyFunctionName <- function(head, env) {
   name <- as.character(head)
   fn <- get0(name, envir = env, mode = "function")
-  if (is.null(fn) || is.primitive(fn)) {
+  if (is.null(fn)) {
     return(head)
+  }
+  inBase <- function() {
+    if (identical(get0(name, envir = baseenv()), fn)) head else fn
+  }
+  if (is.primitive(fn)) {
+    return(inBase())
   }
   fnEnv <- environment(fn)
   # attaching a package may make a generic of a function of another, as Matrix
@@ -1746,7 +1758,7 @@ qualifyFunctionName <- function(head, env) {
     fn <- get0(name, envir = fnEnv, mode = "function", ifnotfound = fn)
   }
   if (identical(fnEnv, baseenv()) || identical(fnEnv, .BaseNamespaceEnv)) {
-    return(head)
+    return(inBase())
   }
   if (!isNamespace(fnEnv)) {
     stop(
@@ -1853,19 +1865,29 @@ rowsOf <- function(x, rows) {
 }
 
 ## How many values there are in `x` that may be those of rows, a list's and an
-## expression's among them; Inf for what cannot be looked into.
+## expression's among them; Inf for what cannot be looked into. A function
+## written out in an expression is counted without the record of its source.
 countValues <- function(x) {
   if (is.list(x)) {
     sum(vapply(x, countValues, 0))
   } else if (is.call(x)) {
-    sum(vapply(as.list(x), countValues, 0))
+    parts <- if (identical(x[[1L]], as.name("function"))) {
+      c(as.list(x[[2L]]), x[[3L]])
+    } else {
+      as.list(x)
+    }
+    sum(vapply(parts, countValues, 0))
   } else if (is.atomic(x) && !isS4(x)) {
     length(x)
-  } else if (is.symbol(x) || is.primitive(x)) {
+  } else if (is.null(x) || is.symbol(x) || isPackageFunction(x)) {
     0
   } else {
     Inf
   }
+}
+
+isPackageFunction <- function(x) {
+  is.primitive(x) || (is.function(x) && isNamespace(environment(x)))
 }
 
 ## `x` with NA for `rows` in each part of it that has a value for each of `n`

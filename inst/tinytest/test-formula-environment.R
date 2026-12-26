@@ -273,3 +273,24 @@ expect_equal(
   as.vector(withGeneric(rows)@x.test),
   rows$x[1:3] - mean(rows$x[1:3])
 )
+
+# ---- a variable that holds a base or package function is that function ------
+
+withAliases <- function(data) {
+  f <- exp
+  total <- rowSums
+  middle <- stats::median
+  log <- exp
+  dbartsData(
+    y ~ f(x) + total(cbind(x, y)) + I(x - middle(x)) + log(x),
+    data,
+    test = data[1:3, ]
+  )
+}
+expect_equal(
+  unname(as.matrix(withAliases(rows)@x.test)),
+  unname(with(
+    rows[1:3, ],
+    cbind(exp(x), x + y, x - stats::median(x), exp(x))
+  ))
+)

@@ -289,6 +289,55 @@ for (term in c(
 )) {
   expect_null(neededBy(term), info = term)
 }
+# a function written out in a term, or a NULL, has no value for a row, whether or
+# not R kept the function's source; what the function reads is read by name
+missingPart <- list(k = 2, u = NULL)
+cuts <- c(-Inf, 0, Inf)
+written <- c(
+  "I(vapply(seq_along(x1), function(i) mean(x1[max(1, i - 2):i]), 0))",
+  "I(Reduce(function(a, b) .8 * a + .2 * b, x1, accumulate = TRUE))",
+  "I(ave(x1, g, FUN = function(z) cumsum(z)))",
+  "cut(cumsum(x1), cuts, labels = NULL)",
+  "I(cumsum(x1) * missingPart$k)",
+  "I(sapply(x1, function(z) z * k))",
+  "I(sapply(x1, \\(z) z * k))",
+  "I(vapply(x1, function(z) min(z, k), 0))",
+  "I(sapply(x1, function(z, m = k) z * m))",
+  "I(sapply(x1, function(z, m = k * s) { s <- 3; z * m }))"
+)
+previousOptions <- options(keep.source = TRUE)
+for (keep in c(TRUE, FALSE)) {
+  options(keep.source = keep)
+  readTerm <- function(term) {
+    # str2lang() never keeps the source
+    parse(text = paste("y ~ g +", term), keep.source = keep)[[1L]]
+  }
+  for (term in written) {
+    formula <- eval(readTerm(term))
+    column <- function(rows) {
+      value <- eval(formula[[3L]][[3L]], rows)
+      cbind(rows, term = if (is.factor(value)) value else as.numeric(value))
+    }
+    outside <- fitTo(formula)
+    inside <- fitTo(y ~ g + term, column(d))
+    for (rows in newRows) {
+      expect_equal(
+        predict(outside, without(rows)),
+        predict(inside, column(rows)),
+        info = paste(term, keep)
+      )
+    }
+  }
+  outside <- fitTo(eval(readTerm(
+    "I(vapply(seq_along(x1), function(i) v[i], 0))"
+  )))
+  expect_error(predict(outside, without(newRows[[1L]])), lacking)
+  # an argument is no variable of that name
+  outside <- fitTo(eval(readTerm("I(sapply(x1, function(v) v * 2))")))
+  expect_equal(dim(predict(outside, without(newRows[[2L]]))), c(6L, 9L))
+}
+options(previousOptions)
+
 # seeing which leaves the random stream as it was
 set.seed(4L)
 before <- .Random.seed
