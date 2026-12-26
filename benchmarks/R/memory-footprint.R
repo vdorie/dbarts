@@ -201,14 +201,14 @@ predictBytes <- function(cell, warmup = 0, ingest = function(n, p) 0) {
   per.chain <- 4 *
     n *
     n.trees +
-    (if (constant.leaf) 4 else 8) * n * n.trees +
+    (if (constant.leaf) 1 else 8) * n * n.trees +
     20 * n +
     (if (binary) 16 else 8) * n +
     56 * n.trees * m +
     296 * n.trees +
     (if (constant.leaf) 8 * n.trees * m + 24 * n.trees else 0) +
     8 * n.test +
-    4 * n.test * n.trees
+    n.test * n.trees
 
   saved.trees <- if (cell$keepTrees) draws * n.trees * (24 * m + 40) else 0
 

@@ -2809,6 +2809,112 @@ void runFlatEntriesArm() {
   printf("ok: no exception leaves a flat entry whose allocation fails\n");
 }
 
+/// How many maps of the training rows take four bytes a leaf.
+template <typename S>
+std::size_t numWideMaps(S& sampler) {
+  std::size_t numWide = 0;
+  for (std::size_t c = 0; c < sampler.numChains(); ++c)
+    for (std::size_t f = 0; f < sampler.chain(c).numForests(); ++f)
+      numWide += TestPeer::leafMapIsWide(
+        *TestPeer::forestLeafOf(sampler.chain(c), f, 0).map) ? 1 : 0;
+  return numWide;
+}
+
+/// The widening of a leaf map refused, on two chains whose maps take four bytes
+/// from a tree's first split, over the steps that can split a single leaf: a
+/// move leaves its tree as the sweep before did, a state's install and a warm
+/// start leave the sampler as it was, and the other steps leave it whole.
+template <typename L>
+void runWideningArms(const HarnessData& data, SamplerOptions options,
+                     const std::string& leaf, std::uint32_t seed) {
+  options.numChains = 2;
+  std::vector<ext_rng*> rngs;
+  const auto make = [&]() {
+    for (std::uint32_t c = 0; c < 2; ++c) {
+      rngs.push_back(ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL));
+      ext_rng_setSeed(rngs.back(), seed + c);
+    }
+    auto sampler =
+      makeHarnessSampler<L>(data, options, rngs.data() + rngs.size() - 2);
+    for (std::size_t c = 0; c < 2; ++c)
+      TestPeer::setMaxByteNodes(sampler->chain(c), 2);
+    return sampler;
+  };
+  Results none;
+  SamplerStateData stumps, grown;
+  std::vector<SamplerStateData> sweeps(4);
+  {
+    auto sampler = make();
+    sampler->getState(stumps);
+    sweeps[0] = stumps;
+    for (std::size_t k = 1; k < sweeps.size(); ++k) {
+      sampler->run(0, 1, none);
+      sampler->getState(sweeps[k]);
+    }
+    sampler->run(0, 5, none);
+    sampler->getState(grown);
+  }
+  const auto widens = [&](auto&& step, const std::string& name) {
+    auto sampler = make();
+    sampler->setState(stumps, nullptr);
+    const std::size_t before = numWideMaps(*sampler);
+    step(*sampler);
+    check(before == 0 && numWideMaps(*sampler) == 2,
+          (name + ": the step widens both chains' maps").c_str());
+  };
+  const auto refuse = [&](auto&& step, const std::string& what,
+                          const std::vector<SamplerStateData>* kept = nullptr) {
+    const std::string name =
+      "allocation failure as leaf maps widen, " + leaf + " leaf, " + what;
+    widens(step, name);
+    report(failEachAllocation(make, stumps, step, RowsIn::newSampler, nullptr,
+                              kept),
+           name);
+  };
+  refuse(
+    [&](Sampler<L>& s) {
+      for (int k = 0; k < 3; ++k) s.run(0, 1, none);
+    },
+    "sweeps", &sweeps);
+  refuse(sweepTestRows<Sampler<L>>, "sweeps that fit test rows");
+  refuse([](Sampler<L>& s) { s.sampleTreesFromPrior(); }, "a prior tree draw");
+  refuse([](Sampler<L>& s) { s.growFromRoot(1); }, "a grow from the root");
+
+  const auto install = [&](Sampler<L>& s) { s.setState(grown, nullptr); };
+  refuse(install, "a state install");
+  const auto started = [&]() {
+    auto sampler = make();
+    sampler->setState(stumps, nullptr);
+    return sampler;
+  };
+  const std::string name =
+    "allocation failure as leaf maps widen, " + leaf + " leaf";
+  const Twin twin(*started());
+  long refused[] = {0, 0}, twins = 0;
+  bool otherException = false, reached = true;
+  for (long n = 1; reached; ++n) {
+    auto sampler = started();
+    if (!failsAt(n, [&]() { install(*sampler); }, otherException, reached))
+      continue;
+    const std::size_t numWide = numWideMaps(*sampler);
+    if (numWide == 2) continue;
+    ++refused[numWide];
+    twins += isTheTwin(*sampler, twin) ? 1 : 0;
+  }
+  check(!otherException && refused[0] > 0 && refused[1] > 0,
+        (name + ": a state install is refused at either chain's map").c_str());
+  check(twins == refused[0] + refused[1],
+        (name + ": a state install refused there leaves the sampler bit for "
+                "bit one never given it").c_str());
+  const std::vector<std::pair<std::size_t, int>> live = {{0, -1}, {1, -1}};
+  const auto warmStart = [&](Sampler<L>& s) {
+    (void) s.installForests(grown, live, data.x.data());
+  };
+  refuse(warmStart, "a warm start");
+  checkFailuresLeaveTheTwin(started, warmStart, name + ", a warm start");
+  for (ext_rng* rng : rngs) ext_rng_destroy(rng);
+}
+
 }  // namespace
 
 void runAllocTests() {
@@ -2860,6 +2966,10 @@ void runAllocTests() {
   runVarianceArms(tested, "variance forest" + testRows);
   runVarianceSweepArms(tested, sweptMoves, 2, "variance forest" + testRows);
   runPredictorArms(tested, twoChains, "two chains" + testRows, 20261229u);
+  runWideningArms<ConstantGaussianLeaf>(tested, SamplerOptions(), "constant",
+                                        20261230u);
+  runWideningArms<MonotoneConstantGaussianLeaf>(tested, monotone, "monotone",
+                                                20261231u);
   runCreationArm();
   runMultinomialTestRowsArm(tested);
   runMonotoneSettleArm(data);

@@ -2919,7 +2919,7 @@ static void testLeafOfConsistency(ext_rng* /*rng*/) {
         for (size_t m = node.begin; m < node.end; ++m)
           expected[tree.indices[m]] = static_cast<std::uint32_t>(b);
       }
-      const std::uint32_t* actual = TestPeer::leafOf(sampler.chain(0), t);
+      const auto actual = TestPeer::leafOf(sampler.chain(0), t);
       for (size_t i = 0; i < n; ++i)
         if (actual[i] != expected[i]) { allMatch = false; break; }
     }
@@ -3030,7 +3030,7 @@ static void testPriorResetContract(ext_rng* /*rng*/) {
 
   bool insideArena = true;
   for (size_t t = 0; t < numTrees; ++t) {
-    const std::uint32_t* leafOf = TestPeer::leafOf(shrunk.chain(0), t);
+    const auto leafOf = TestPeer::leafOf(shrunk.chain(0), t);
     size_t arenaSize = shrunk.chain(0).tree(t).nodes.size();
     for (size_t i = 0; i < n; ++i)
       if (leafOf[i] >= arenaSize) { insideArena = false; break; }

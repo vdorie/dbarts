@@ -1467,6 +1467,77 @@ inline bool drawCategoricalRuleFromPrior(const MoveContext& ctx, ext_rng* rng,
     });
 }
 
+/// Puts \p newRule in place of interior node \p nodeIndex's, the subtree below
+/// keeping its shape and rules, or leaves the tree as it was: the
+/// Metropolis-Hastings step of a move that replaces one rule. It is taken with
+/// probability
+///   alpha = exp( B(T') - B(T) + yLogL - xLogL + logProposalCorrection )
+/// capped at one, which is returned. B is the tree-prior log-probability of the
+/// subtree STRICTLY BELOW the node, the prior's other factors being the
+/// caller's to cancel or to put into the correction.
+///
+/// \p maskPoolMark is the tree's from before newRule was drawn. A pooled rule's
+/// words are the last allocation, so they go with the rule; where it is taken,
+/// those of the rule it replaces are garbage the chain compacts later. \p move
+/// names the move in the census.
+template <MoveScorableLeafModel L, typename ResidT>
+double metropolisJumpToRule(const MoveContext& ctx, const L& leaf, ext_rng* rng,
+                            Tree& tree, int32_t nodeIndex, const Rule& newRule,
+                            size_t maskPoolMark, double logProposalCorrection,
+                            const ResidT* y, double sigma, bool* stepTaken,
+                            int32_t* changedNode,
+                            [[maybe_unused]] const char* move) {
+  const int32_t leftChild = tree.at(nodeIndex).leftChild;
+  const auto logPriorBelow = [&] {
+    return ctx.treePrior.treeLogProbability(tree, ctx.data, leftChild) +
+           ctx.treePrior.treeLogProbability(tree, ctx.data, leftChild + 1);
+  };
+  const double belowX = logPriorBelow();
+  const BranchScore xScore =
+    logLikelihoodForBranch(ctx, leaf, tree, nodeIndex, y, sigma);
+
+  const bool inPlace = ruleScoresInPlace<L>(tree, nodeIndex);
+  tree.snapshotSubtree(nodeIndex, ctx.scratch.snapshot, !inPlace);
+  const auto putBack = [&] {
+    tree.restoreSubtree(ctx.scratch.snapshot);
+    tree.truncateMaskPool(maskPoolMark);
+  };
+
+  // a throw while T' is in place, an allocation failure in its score, puts
+  // T back before it goes on, as a rejection does
+  tree.at(nodeIndex).rule = newRule;
+  double belowY = 0.0;
+  BranchScore yScore{};
+  try {
+    applyRule(ctx, tree, nodeIndex, inPlace, y);
+    belowY = logPriorBelow();
+    yScore = logLikelihoodForBranch(ctx, leaf, tree, nodeIndex, y, sigma);
+  } catch (...) {
+    putBack();
+    throw;
+  }
+
+  // the veto gates the one exp the acceptance has always taken: the resolved
+  // pair reproduces its exact argument wherever neither branch holds an empty
+  // leaf
+  double xLogL, yLogL;
+  resolveEmptyLeafVeto(xScore, yScore, &xLogL, &yLogL);
+  double alpha =
+    std::exp((belowY - belowX) + (yLogL - xLogL) + logProposalCorrection);
+  alpha = alpha > 1.0 ? 1.0 : alpha;
+
+  if (ext_rng_simulateBernoulli(rng, alpha) == 1) {
+    if (inPlace) tree.repartitionSubtree(ctx.data, nodeIndex);
+    *stepTaken = true;
+    if (changedNode != nullptr) *changedNode = nodeIndex;
+  } else {
+    putBack();
+  }
+  BARTCORE_CENSUS_PROPOSAL(move, false, *stepTaken, yLogL - xLogL,
+                           belowY - belowX, logProposalCorrection);
+  return alpha;
+}
+
 /// Change-move proposal kernel: redraw the split variable and rule at an
 /// internal node, keeping the subtree below in place. The acceptance satisfies
 /// detailed balance,
@@ -1520,9 +1591,7 @@ double changeMove(const MoveContext& ctx, const L& leaf, ext_rng* rng, Tree& tre
 
   Rule newRule;
   newRule.variableIndex = newVariableIndex;
-  // covers every exit: a pooled proposal's words are the last allocation,
-  // so aborts and MH rejections truncate back; acceptance keeps them (the
-  // replaced rule's words become garbage the chain compacts later)
+  // every exit that does not take the rule truncates the pool back to here
   size_t maskPoolMark = tree.maskPoolMark();
 
   const bool newIsCategorical =
@@ -1620,54 +1689,10 @@ double changeMove(const MoveContext& ctx, const L& leaf, ext_rng* rng, Tree& tre
   }
 
   // the node's own split-variable and rule-prior factors cancel against the
-  // proposal (or are carried by logProposalCorrection), so the pi ratio
-  // reduces to the subtree strictly below the changed node
-  int32_t leftChild = tree.at(nodeToChange).leftChild;
-  double belowX =
-    ctx.treePrior.treeLogProbability(tree, ctx.data, leftChild) +
-    ctx.treePrior.treeLogProbability(tree, ctx.data, leftChild + 1);
-  BranchScore xScore =
-    logLikelihoodForBranch(ctx, leaf, tree, nodeToChange, y, sigma);
-
-  const bool inPlace = ruleScoresInPlace<L>(tree, nodeToChange);
-  tree.snapshotSubtree(nodeToChange, ctx.scratch.snapshot, !inPlace);
-
-  // a throw while T' is in place, an allocation failure in its score, puts
-  // T back before it goes on, as a rejection does
-  tree.at(nodeToChange).rule = newRule;
-  double belowY = 0.0;
-  BranchScore yScore{};
-  try {
-    applyRule(ctx, tree, nodeToChange, inPlace, y);
-    belowY = ctx.treePrior.treeLogProbability(tree, ctx.data, leftChild) +
-             ctx.treePrior.treeLogProbability(tree, ctx.data, leftChild + 1);
-    yScore = logLikelihoodForBranch(ctx, leaf, tree, nodeToChange, y, sigma);
-  } catch (...) {
-    tree.restoreSubtree(ctx.scratch.snapshot);
-    tree.truncateMaskPool(maskPoolMark);
-    throw;
-  }
-
-  // the veto gates the one exp the acceptance has always taken: the resolved
-  // pair reproduces its exact argument wherever neither branch holds an empty
-  // leaf
-  double xLogL, yLogL;
-  resolveEmptyLeafVeto(xScore, yScore, &xLogL, &yLogL);
-  double alpha =
-    std::exp((belowY - belowX) + (yLogL - xLogL) + logProposalCorrection);
-  alpha = alpha > 1.0 ? 1.0 : alpha;
-
-  if (ext_rng_simulateBernoulli(rng, alpha) == 1) {
-    if (inPlace) tree.repartitionSubtree(ctx.data, nodeToChange);
-    *stepTaken = true;
-    if (changedNode != nullptr) *changedNode = nodeToChange;
-  } else {
-    tree.restoreSubtree(ctx.scratch.snapshot);
-    tree.truncateMaskPool(maskPoolMark);
-  }
-  BARTCORE_CENSUS_PROPOSAL("change", false, *stepTaken, yLogL - xLogL,
-                           belowY - belowX, logProposalCorrection);
-  return alpha;
+  // proposal or are carried by logProposalCorrection
+  return metropolisJumpToRule(ctx, leaf, rng, tree, nodeToChange, newRule,
+                              maskPoolMark, logProposalCorrection, y, sigma,
+                              stepTaken, changedNode, "change");
 }
 
 /// ordinalRuleIsValid: every descendant split on variableIndex must fall
@@ -1871,7 +1896,7 @@ double swapMove(const MoveContext& ctx, const L& leaf, ext_rng* rng, Tree& tree,
     logLikelihoodForBranch(ctx, leaf, tree, parent, y, sigma);
 
   tree.snapshotSubtree(parent, ctx.scratch.snapshot);
-  // as in changeMove, a throw while T' is in place puts T back
+  // as in metropolisJumpToRule, a throw while T' is in place puts T back
   applySwap();
   double yLogPi = 0.0;
   BranchScore yScore{};
@@ -1884,7 +1909,7 @@ double swapMove(const MoveContext& ctx, const L& leaf, ext_rng* rng, Tree& tree,
     throw;
   }
 
-  // as in changeMove, the veto gates the existing single exp
+  // as in metropolisJumpToRule, the veto gates the existing single exp
   double xLogL, yLogL;
   resolveEmptyLeafVeto(xScore, yScore, &xLogL, &yLogL);
   alpha = std::exp(yLogPi + yLogL - xLogPi - xLogL);
@@ -1997,48 +2022,13 @@ double perturbMove(const MoveContext& ctx, const L& leaf, ext_rng* rng,
     logProposalCorrection += std::log(ctx.data.cutWeight(column, target)) -
                              std::log(ctx.data.cutWeight(column, current));
 
-  // the node's own split-variable and rule-prior factors cancel exactly, so
-  // the pi ratio reduces to the subtree strictly below the perturbed node
-  int32_t leftChild = tree.at(nodeToPerturb).leftChild;
-  double belowX =
-    ctx.treePrior.treeLogProbability(tree, ctx.data, leftChild) +
-    ctx.treePrior.treeLogProbability(tree, ctx.data, leftChild + 1);
-  BranchScore xScore =
-    logLikelihoodForBranch(ctx, leaf, tree, nodeToPerturb, y, sigma);
-
-  const bool inPlace = ruleScoresInPlace<L>(tree, nodeToPerturb);
-  tree.snapshotSubtree(nodeToPerturb, ctx.scratch.snapshot, !inPlace);
-
-  // as in changeMove, a throw while T' is in place puts T back
-  tree.at(nodeToPerturb).rule.setSplitIndex(target);
-  double belowY = 0.0;
-  BranchScore yScore{};
-  try {
-    applyRule(ctx, tree, nodeToPerturb, inPlace, y);
-    belowY = ctx.treePrior.treeLogProbability(tree, ctx.data, leftChild) +
-             ctx.treePrior.treeLogProbability(tree, ctx.data, leftChild + 1);
-    yScore = logLikelihoodForBranch(ctx, leaf, tree, nodeToPerturb, y, sigma);
-  } catch (...) {
-    tree.restoreSubtree(ctx.scratch.snapshot);
-    throw;
-  }
-
-  // as in changeMove, the veto gates the single exp the acceptance takes
-  double xLogL, yLogL;
-  resolveEmptyLeafVeto(xScore, yScore, &xLogL, &yLogL);
-  double alpha =
-    std::exp((belowY - belowX) + (yLogL - xLogL) + logProposalCorrection);
-  alpha = alpha > 1.0 ? 1.0 : alpha;
-
-  if (ext_rng_simulateBernoulli(rng, alpha) == 1) {
-    if (inPlace) tree.repartitionSubtree(ctx.data, nodeToPerturb);
-    *stepTaken = true;
-    if (changedNode != nullptr) *changedNode = nodeToPerturb;
-  } else {
-    tree.restoreSubtree(ctx.scratch.snapshot);
-  }
-  BARTCORE_CENSUS_PROPOSAL("perturb", false, *stepTaken, yLogL - xLogL,
-                           belowY - belowX, logProposalCorrection);
+  // the node's own split-variable and rule-prior factors cancel exactly, and an
+  // ordinal rule holds no words of the pool
+  Rule newRule = tree.at(nodeToPerturb).rule;
+  newRule.setSplitIndex(target);
+  const double alpha = metropolisJumpToRule(
+    ctx, leaf, rng, tree, nodeToPerturb, newRule, tree.maskPoolMark(),
+    logProposalCorrection, y, sigma, stepTaken, changedNode, "perturb");
   BARTCORE_CENSUS_PERTURB(nodeToPerturb, current, target, *stepTaken);
   return alpha;
 }

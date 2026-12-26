@@ -80,6 +80,18 @@ constexpr std::size_t passBatch() {
 template <std::size_t Index>
 using Lane = std::integral_constant<std::size_t, Index>;
 
+/// \p byRow, a value or a consumer of a pass, as the Width rows from \p first
+/// on read it: what its own overBatch() gives, one that has read what they
+/// share, and itself where it has none.
+template <std::size_t Width, typename ByRow>
+BARTCORE_ALWAYS_INLINE inline decltype(auto) overBatch(const ByRow& byRow,
+                                                       std::size_t first) {
+  if constexpr (requires { byRow.template overBatch<Width>(first); })
+    return byRow.template overBatch<Width>(first);
+  else
+    return (byRow);
+}
+
 /// Forms value(i) for every row i of [0, n), converts it to Stored, and calls
 /// consume(i, lane, stored) for each consumer, lane being the row's Lane. The
 /// first consumer takes every row of a batch, then the next.
@@ -93,6 +105,9 @@ using Lane = std::integral_constant<std::size_t, Index>;
 /// and clang pair the loads and the arithmetic. It also makes a consumer free
 /// to write the array the values are read from, since a row's value reads no
 /// row but its own.
+///
+/// What the value and the consumers read once a batch (overBatch()) they read
+/// before any of it is written, so what two of them share is loaded once.
 template <typename Stored, typename RowValue, typename... Consume>
 BARTCORE_ALWAYS_INLINE inline void forEachRow(std::size_t n,
                                               const RowValue& value,
@@ -101,30 +116,45 @@ BARTCORE_ALWAYS_INLINE inline void forEachRow(std::size_t n,
     n, [&]<std::size_t... lane>(std::size_t first, std::index_sequence<lane...>)
          BARTCORE_ALWAYS_INLINE {
       constexpr std::size_t firstLane = std::min({lane...});
-      const std::array<Stored, sizeof...(lane)> values{
-        static_cast<Stored>(value(first + lane))...};
-      const auto eachLane = [&](const auto& consumer) BARTCORE_ALWAYS_INLINE {
-        (consumer(first + lane, Lane<lane>{}, values[lane - firstLane]), ...);
-      };
-      (eachLane(consume), ...);
+      constexpr std::size_t numLanes = sizeof...(lane);
+      [&](const auto& batchValue, const auto&... batchConsume)
+        BARTCORE_ALWAYS_INLINE {
+        const std::array<Stored, numLanes> values{
+          static_cast<Stored>(batchValue(first + lane))...};
+        const auto eachLane = [&](const auto& consumer) BARTCORE_ALWAYS_INLINE {
+          (consumer(first + lane, Lane<lane>{}, values[lane - firstLane]), ...);
+        };
+        (eachLane(batchConsume), ...);
+      }(overBatch<numLanes>(value, first),
+        overBatch<numLanes>(consume, first)...);
     });
 }
 
 // ---- the value of a row ----------------------------------------------------
 
-/// One tree's fit by row, gathered from its leaf values through the
-/// row-to-leaf map. numNodes is mu's length: a map that outran its table reads
-/// stale capacity, which no sanitizer here sees, hence the assert.
+/// One tree's fit by row, gathered from its leaf values, leafOf(i) being row
+/// i's node. numNodes is mu's length: a map that outran its table reads stale
+/// capacity, which no sanitizer here sees, hence the assert.
+template <typename LeafOf>
 struct GatheredFit {
   const double* mu;
-  const std::uint32_t* leafOf;
+  LeafOf leafOf;
   std::size_t numNodes;
 
   BARTCORE_ALWAYS_INLINE double operator()(std::size_t i) const {
-    assert(leafOf[i] < numNodes);
-    return mu[leafOf[i]];
+    const std::size_t leaf = leafOf(i);
+    assert(leaf < numNodes);
+    return mu[leaf];
+  }
+
+  template <std::size_t Width>
+  BARTCORE_ALWAYS_INLINE auto overBatch(std::size_t first) const {
+    return bartcore::GatheredFit{mu, bartcore::overBatch<Width>(leafOf, first),
+                                 numNodes};
   }
 };
+template <typename LeafOf>
+GatheredFit(const double*, LeafOf, std::size_t) -> GatheredFit<LeafOf>;
 
 /// One tree's fit by row, read from the dense slab.
 struct DenseFit {
@@ -169,6 +199,17 @@ struct Folded {
       return value;
     }(std::make_index_sequence<N>{});
   }
+
+  template <std::size_t Width>
+  BARTCORE_ALWAYS_INLINE auto overBatch(std::size_t first) const {
+    using BatchFit =
+      std::decay_t<decltype(bartcore::overBatch<Width>(fits[0], first))>;
+    return [&]<std::size_t... tree>(std::index_sequence<tree...>)
+             BARTCORE_ALWAYS_INLINE {
+      return Folded<Op, BatchFit, N>{
+        held, {bartcore::overBatch<Width>(fits[tree], first)...}};
+    }(std::make_index_sequence<N>{});
+  }
 };
 
 /// The response less what is held against it, plus one tree's fit: the first
@@ -182,6 +223,12 @@ struct ResponseLess {
 
   BARTCORE_ALWAYS_INLINE double operator()(std::size_t i) const {
     return y[i] - static_cast<double>(held[i]) + fit(i);
+  }
+
+  template <std::size_t Width>
+  BARTCORE_ALWAYS_INLINE auto overBatch(std::size_t first) const {
+    return bartcore::ResponseLess{y, held,
+                                  bartcore::overBatch<Width>(fit, first)};
   }
 };
 template <typename Held, typename Fit>
@@ -197,6 +244,13 @@ struct ResidualRolled {
 
   BARTCORE_ALWAYS_INLINE double operator()(std::size_t i) const {
     return static_cast<double>(resid[i]) + (fit(i) - previousFit(i));
+  }
+
+  template <std::size_t Width>
+  BARTCORE_ALWAYS_INLINE auto overBatch(std::size_t first) const {
+    return bartcore::ResidualRolled{
+      resid, bartcore::overBatch<Width>(fit, first),
+      bartcore::overBatch<Width>(previousFit, first)};
   }
 };
 template <typename Held, typename Fit>
@@ -417,15 +471,6 @@ private:
   std::size_t numNodes_ = numFixedNodes;
 };
 
-/// The node of a row, read from the row-to-leaf map.
-struct LeafOfRow {
-  const std::uint32_t* leafOf;
-
-  BARTCORE_ALWAYS_INLINE std::size_t operator()(std::size_t i) const {
-    return leafOf[i];
-  }
-};
-
 /// The one node every row is in.
 struct SameNode {
   BARTCORE_ALWAYS_INLINE std::size_t operator()(std::size_t) const { return 0; }
@@ -447,6 +492,12 @@ struct AddToNode {
       sums.add(lane, nodeOf(i), value);
     else
       sums.add(lane, nodeOf(i), value, weights[i]);
+  }
+
+  template <std::size_t Width>
+  BARTCORE_ALWAYS_INLINE auto overBatch(std::size_t first) const {
+    return bartcore::AddToNode{bartcore::overBatch<Width>(nodeOf, first),
+                               weights, sums};
   }
 };
 template <typename NodeOf, LeafSum kind, typename Sums>
