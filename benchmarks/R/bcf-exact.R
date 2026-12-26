@@ -9,15 +9,33 @@
 # marginal), leaving a low-dimensional quadrature over the glue and a 1-D
 # quadrature over sigma against the sampler's actual prior on the range-scaled
 # response. The gate reproduces dbarts's range scaling, the chisq sigma
-# calibration, and the deliverable-1 leaf-scale map, so it validates the map
-# and the two-forest backfit end to end. Failure means the backfit, the glue
-# draw, or the calibration map is wrong. Quick mode passes with the prior
-# variance of b0 and b1 doubled in the engine, which the sampler suite of
-# tests/cpp catches (testForestMapStatements, testForestSizeFromPriorDraws).
+# calibration, and the leaf-scale map, so it validates the map and the
+# two-forest backfit end to end. Failure means the backfit, the glue draw, or
+# the calibration map is wrong.
 #
 # Modes: (1) glue fixed a = 1, b0 = 0, b1 = 1 - match E[mu], E[tau];
 # (2a) a free (Cauchy(0, aPriorScale)), b fixed - match E[a mu], E[tau];
-# (2b) b0/b1 free (N(0, 1/2)), a fixed - match E[mu], E[(b1-b0)tau].
+# (2b) b0/b1 free (N(0, 1/2)), a fixed - match E[mu], E[tau] with its sign
+# turned where b1 < b0, E[(b1-b0) tau], the two arms' means E[mu + b0 tau] and
+# E[mu + b1 tau], and E[b0^2 + b1^2].
+#
+# Modes 1 and 2a mix well and average long chains, to a tolerance. In mode 2b
+# the data fix the two arms' means and leave mu, and the size of b, to the
+# priors: a chain forgets where its b0 / (b1 - b0), and with it mu, started only
+# over some 100,000 sweeps. So no chain is asked to find the posterior. Each
+# starts at an independent draw of it, trees, leaves, glue and sigma, and its
+# last draw is then one too, however slowly it moves, if the sampler is right.
+# The mean over the chains is held to |z| 4.5 on 16 values, the standard errors
+# from the exact posterior: a false failure once in 8,000 fresh seeds.
+# A wrong prior shows in the sizes of b and tau, which move in 1,000 to 3,000
+# sweeps, long before mu does. The gate fails, quick or full, with the prior
+# variance of b doubled or its 0.674 left out, with the sd of tau's trees off by
+# 0.674 or by 2 either way, and with the prior precision or the design's square
+# left out of the draw of b. The arms' means hardly read the priors: they hold
+# the backfit, and E[mu] holds that nothing carries mu off. The sd of mu's trees
+# off by 2 is not seen in any mode; the sampler suite of tests/cpp holds it
+# (testForestMapStatements).
+#
 # A held forest's leaf prior sd is its sd exactly; a drawn treatment forest's
 # is its sd over the half-normal median 0.674, and a drawn prognostic
 # forest's is s, its sd being the median of a's half-Cauchy prior. These are
@@ -28,27 +46,21 @@
 # Usage: Rscript bcf-exact.R [quick]
 
 suppressPackageStartupMessages(library(dbarts))
+source(system.file("common", "withTree.R", package = "dbarts"))
 
 args <- commandArgs(trailingOnly = TRUE)
 quick <- "quick" %in% args
 
-nSigma <- if (quick) 50L else 90L
 aN <- if (quick) 121L else 201L
-bN <- if (quick) 45L else 71L
-bRange <- if (quick) 3.5 else 4.0
 nburn <- if (quick) 1000L else 3000L
 nSeeds <- if (quick) 1L else 3L
 tolerance <- if (quick) 0.05 else 0.015
-# modes 1 and 2a mix well. Mode 2b frees b0/b1, whose scale trades off with
-# tau's (the bscale ridge); mu couples to the poorly-mixing ratio
-# (b0 + b1) / (b1 - b0), so its E[mu] is a high-variance MCMC target needing
-# many chains and a looser bound. The identified E[(b1-b0)tau] stays tight.
-toleranceMu2b <- if (quick) 0.07 else 0.035
 ndLight <- if (quick) 1200L else 2500L
 thinLight <- if (quick) 6L else 15L
-nSeeds2b <- if (quick) 4L else 8L
-nd2b <- if (quick) 2000L else 3000L
-thin2b <- if (quick) 150L else 200L
+# mode 2b: independent chains, and the sweeps from each one's start to its draw
+nChains2b <- if (quick) 600L else 1200L
+nSweeps2b <- if (quick) 2000L else 4000L
+zLimit <- 4.5
 
 # ---- fixed design ----
 
@@ -59,7 +71,7 @@ cell <- rep(seq_len(K), each = nPerCell)
 x <- matrix(as.double(cell), ncol = 1L)
 z <- as.double(rep(rep(c(0, 1), nPerCell / 2L), K))
 # controls carry a treatment-scaled signal too (b0True != 0), so both b
-# coefficients are identifiable and mode 2b's mu is well conditioned
+# coefficients are identifiable
 muTrue <- c(-2.0, 0.0, 2.0)
 tauFun <- c(0.8, 1.0, 1.2)
 b0True <- 0.5
@@ -118,6 +130,7 @@ enumerate <- function(loCell, hiCell, loCut, hiCut, depth, base, power) {
   growth <- if (hiCut >= loCut) base / (1 + depth)^power else 0
   result <- list(list(
     leaves = list(c(loCell, hiCell)),
+    splits = 0L, # in pre-order: the cut a node splits at, 0 for a leaf
     logPrior = log(1 - growth)
   ))
   if (hiCut < loCut) {
@@ -130,6 +143,7 @@ enumerate <- function(loCell, hiCell, loCut, hiCut, depth, base, power) {
       for (right in rights) {
         result[[length(result) + 1L]] <- list(
           leaves = c(left$leaves, right$leaves),
+          splits = c(j, left$splits, right$splits),
           logPrior = log(growth) -
             log(hiCut - loCut + 1) +
             left$logPrior +
@@ -175,111 +189,137 @@ syy <- sum(yScaled^2)
 
 # ---- sigma quadrature grid and its log prior density ----
 
-sigmaGrid <- seq(0.03 * s, 1.5 * s, length.out = nSigma)
-invSig2 <- 1 / sigmaGrid^2
-logSigmaPrior <- (sigDf / 2) *
-  log(sigDf * lambda / 2) -
-  lgamma(sigDf / 2) -
-  (sigDf / 2 + 1) * log(sigmaGrid^2) -
+# the posterior of sigma lies within these multiples of s in every mode, and the
+# step is under one of its standard deviations, where the midpoint rule is exact
+# to rounding
+nSigma <- 30L
+sigmaGrid <- s * (0.06 + (seq_len(nSigma) - 0.5) * 0.14 / nSigma)
+logSigmaPrior <- -(sigDf / 2 + 1) *
+  log(sigmaGrid^2) -
   sigDf * lambda / (2 * sigmaGrid^2) +
   log(2 * sigmaGrid)
 
 # ---- exact posterior over the enumerated joint space ----
 
-# glueGrid columns: a, b0, b1, logPrior. Conditional on a glue row and sigma
-# the leaf block integrates in closed form; the sigma dimension is vectorized
-# through the whitened eigendecomposition of the design crossproduct.
-logDet2pi <- n * log(2 * pi)
+# One pair of trees at many nodes at once: glue holds the columns a, b0 and b1,
+# and sigma is a number or has one value a row of glue. Given a node the leaves
+# are jointly Gaussian; returned are the log of their marginal likelihood times
+# the trees' prior, up to a constant, and each cell's mu and tau, a column a
+# cell: their conditional means, or with draw a draw of the leaves.
+leafBlock <- function(muTree, tauTree, glue, sigma, draw = FALSE) {
+  pmu <- muP[muTree]
+  k <- pmu + tauP[tauTree]
+  muLeaf <- muAssign[[muTree]]
+  tauLeaf <- pmu + tauAssign[[tauTree]]
+  priorPrec <- rep(c(priorPrecMu, priorPrecTau), c(pmu, k - pmu))
+  # the lower triangle of the precision and its Cholesky factor, over the nodes
+  at <- matrix(seq_len(k * k), k)
+  chol <- lapply(as.vector(diag(priorPrec, k)), rep, nrow(glue))
+  z <- rep(list(numeric(nrow(glue))), k)
+  for (c in seq_len(K)) {
+    l <- muLeaf[c]
+    m <- tauLeaf[c]
+    for (zg in 1:2) {
+      b <- glue[, 1L + zg]
+      w <- nCz[c, zg] / sigma^2
+      sy <- syCz[c, zg] / sigma^2
+      chol[[at[l, l]]] <- chol[[at[l, l]]] + glue[, 1L]^2 * w
+      chol[[at[m, m]]] <- chol[[at[m, m]]] + b^2 * w
+      chol[[at[m, l]]] <- chol[[at[m, l]]] + glue[, 1L] * b * w
+      z[[l]] <- z[[l]] + glue[, 1L] * sy
+      z[[m]] <- z[[m]] + b * sy
+    }
+  }
+  logWeight <- muTrees[[muTree]]$logPrior +
+    tauTrees[[tauTree]]$logPrior +
+    0.5 * sum(log(priorPrec)) -
+    0.5 * syy / sigma^2 -
+    n * log(sigma)
+  for (j in seq_len(k)) {
+    for (q in seq_len(j - 1L)) {
+      for (i in j:k) {
+        chol[[at[i, j]]] <- chol[[at[i, j]]] -
+          chol[[at[i, q]]] * chol[[at[j, q]]]
+      }
+      z[[j]] <- z[[j]] - chol[[at[j, q]]] * z[[q]]
+    }
+    chol[[at[j, j]]] <- sqrt(chol[[at[j, j]]])
+    for (i in j + seq_len(k - j)) {
+      chol[[at[i, j]]] <- chol[[at[i, j]]] / chol[[at[j, j]]]
+    }
+    z[[j]] <- z[[j]] / chol[[at[j, j]]]
+    logWeight <- logWeight - log(chol[[at[j, j]]]) + 0.5 * z[[j]]^2
+  }
+  for (j in rev(seq_len(k))) {
+    if (draw) {
+      z[[j]] <- z[[j]] + rnorm(nrow(glue))
+    }
+    for (q in j + seq_len(k - j)) {
+      z[[j]] <- z[[j]] - chol[[at[q, j]]] * z[[q]]
+    }
+    z[[j]] <- z[[j]] / chol[[at[j, j]]]
+  }
+  leaves <- matrix(unlist(z), ncol = k)
+  list(
+    logWeight = logWeight,
+    mu = leaves[, muLeaf, drop = FALSE],
+    tau = leaves[, tauLeaf, drop = FALSE]
+  )
+}
 
+# glueGrid columns: a, b0, b1, logPrior. The posterior means of what the modes
+# compare, and the weight of every glue row at every sigma.
 exactBCF <- function(glueGrid) {
-  maxLW <- -Inf
-  wSum <- 0
-  accMu <- numeric(K)
-  accTau <- numeric(K)
-  accAMu <- numeric(K)
-  accBTau <- numeric(K)
-  for (gi in seq_len(nrow(glueGrid))) {
-    a <- glueGrid[gi, 1L]
-    bz <- c(glueGrid[gi, 2L], glueGrid[gi, 3L])
-    gluePrior <- glueGrid[gi, 4L]
+  glue <- glueGrid[, 1:3, drop = FALSE]
+  top <- -Inf
+  weights <- matrix(0, nrow(glue), nSigma)
+  total <- 0
+  for (si in seq_len(nSigma)) {
     for (mt in seq_along(muTrees)) {
-      muLeaf <- muAssign[[mt]]
-      pmu <- muP[mt]
-      muPrior <- muTrees[[mt]]$logPrior
       for (tt in seq_along(tauTrees)) {
-        tauLeaf <- tauAssign[[tt]]
-        qtau <- tauP[tt]
-        k <- pmu + qtau
-        dtd <- matrix(0, k, k)
-        dty <- numeric(k)
-        for (c in seq_len(K)) {
-          l <- muLeaf[c]
-          m <- pmu + tauLeaf[c]
-          for (zg in 1:2) {
-            ncz <- nCz[c, zg]
-            if (ncz == 0) {
-              next
-            }
-            sycz <- syCz[c, zg]
-            dtd[l, l] <- dtd[l, l] + a * a * ncz
-            dtd[m, m] <- dtd[m, m] + bz[zg]^2 * ncz
-            dtd[l, m] <- dtd[l, m] + a * bz[zg] * ncz
-            dtd[m, l] <- dtd[l, m]
-            dty[l] <- dty[l] + a * sycz
-            dty[m] <- dty[m] + bz[zg] * sycz
-          }
+        block <- leafBlock(mt, tt, glue, sigmaGrid[si])
+        logW <- block$logWeight + glueGrid[, 4L] + logSigmaPrior[si]
+        # a weight is held relative to the largest yet seen
+        if (max(logW) > top) {
+          weights <- weights * exp(top - max(logW))
+          total <- total * exp(top - max(logW))
+          top <- max(logW)
         }
-        lVec <- sqrt(c(rep(priorPrecMu, pmu), rep(priorPrecTau, qtau)))
-        logDetLambda0 <- 2 * sum(log(lVec))
-        mMat <- dtd / outer(lVec, lVec)
-        eg <- eigen(mMat, symmetric = TRUE)
-        eVal <- eg$values
-        eVal[eVal < 0] <- 0
-        c0 <- as.vector(crossprod(eg$vectors, dty / lVec))
-        den <- 1 + outer(eVal, invSig2) # k x nSigma
-        logDetA <- logDetLambda0 + colSums(log(den))
-        quad <- (invSig2^2) * colSums((c0^2) / den)
-        logMarg <- 0.5 *
-          logDetLambda0 -
-          0.5 * logDetA -
-          0.5 * syy * invSig2 +
-          0.5 * quad -
-          0.5 * (logDet2pi - n * log(invSig2))
-        gMat <- (c0 %o% invSig2) / den
-        theta <- (eg$vectors %*% gMat) / lVec # k x nSigma
-        logW <- muPrior +
-          tauTrees[[tt]]$logPrior +
-          gluePrior +
-          logSigmaPrior +
-          logMarg
-        muCellByS <- theta[muLeaf, , drop = FALSE]
-        tauCellByS <- theta[pmu + tauLeaf, , drop = FALSE]
-        batchMax <- max(logW)
-        if (batchMax > maxLW) {
-          f <- exp(maxLW - batchMax)
-          wSum <- wSum * f
-          accMu <- accMu * f
-          accTau <- accTau * f
-          accAMu <- accAMu * f
-          accBTau <- accBTau * f
-          maxLW <- batchMax
-        }
-        wS <- exp(logW - maxLW)
-        wSum <- wSum + sum(wS)
-        muW <- as.vector(muCellByS %*% wS)
-        tauW <- as.vector(tauCellByS %*% wS)
-        accMu <- accMu + muW
-        accTau <- accTau + tauW
-        accAMu <- accAMu + a * muW
-        accBTau <- accBTau + (bz[2L] - bz[1L]) * tauW
+        w <- exp(logW - top)
+        weights[, si] <- weights[, si] + w
+        total <- total +
+          colSums(w * statistics(glue, block$mu, block$tau))
       }
     }
   }
-  list(
-    mu = accMu / wSum,
-    tau = accTau / wSum,
-    aMu = accAMu / wSum,
-    bTau = accBTau / wSum
+  list(means = total / sum(weights), weights = weights)
+}
+
+# What the modes compare, from the glue and each cell's mu and tau, a row a node
+# or a draw: a column a cell for each quantity, and one for the last. Given the
+# glue each is linear in the leaves, so their conditional means may stand for
+# them. (b, tau) and (-b, -tau) are one model, so tau is read where b1 > b0.
+quantities <- c(
+  "mu",
+  "sign(b1-b0) tau",
+  "a mu",
+  "(b1-b0) tau",
+  "a mu + b0 tau",
+  "a mu + b1 tau",
+  "b0^2 + b1^2"
+)
+quantityOf <- rep(quantities, c(rep(K, 6L), 1L))
+statistics <- function(glue, mu, tau) {
+  aMu <- glue[, 1L] * mu
+  difference <- glue[, 3L] - glue[, 2L]
+  cbind(
+    mu,
+    sign(difference) * tau,
+    aMu,
+    difference * tau,
+    aMu + glue[, 2L] * tau,
+    aMu + glue[, 3L] * tau,
+    glue[, 2L]^2 + glue[, 3L]^2
   )
 }
 
@@ -287,17 +327,11 @@ exactBCF <- function(glueGrid) {
 
 repObs <- vapply(seq_len(K), function(c) which(cell == c)[1L], integer(1L))
 
-samplerFit <- function(seed, updateA, updateB, ndpost, thin) {
-  set.seed(seed)
-  control <- dbartsControl(
-    n.chains = 1L,
-    n.threads = 1L,
-    updateState = FALSE
-  )
-  bc <- dbarts(
+createSampler <- function(updateA, updateB, ...) {
+  dbarts(
     x,
     y,
-    control = control,
+    control = dbartsControl(n.threads = 1L, updateState = FALSE, ...),
     sigest = sigEst,
     power = muPower,
     base = muBase,
@@ -318,142 +352,218 @@ samplerFit <- function(seed, updateA, updateB, ndpost, thin) {
     n.trees = 1L,
     n.cuts = K - 1L
   )
-  bc$run(nburn, 1L)
-  muM <- matrix(0, ndpost, K)
-  tauM <- matrix(0, ndpost, K)
-  aVec <- numeric(ndpost)
-  bDiff <- numeric(ndpost)
-  for (d in seq_len(ndpost)) {
-    bc$run(0L, thin)
-    muM[d, ] <- bc$getForestFits(1L)[repObs, 1L]
-    tauM[d, ] <- bc$getForestFits(2L)[repObs, 1L]
-    g <- bc$getForestAmplitudes()[, 1L]
-    aVec[d] <- g[1L]
-    bDiff[d] <- g[3L] - g[2L]
-  }
-  list(
-    mu = colMeans(muM),
-    tau = colMeans(tauM),
-    aMu = colMeans(muM * aVec),
-    bTau = colMeans(tauM * bDiff)
-  )
 }
 
-samplerAverage <- function(updateA, updateB, ndpost, thin, seeds) {
-  fits <- lapply(
-    seq_len(seeds),
-    samplerFit,
-    updateA = updateA,
-    updateB = updateB,
-    ndpost = ndpost,
-    thin = thin
-  )
-  list(
-    mu = rowMeans(vapply(fits, function(f) f$mu, numeric(K))),
-    tau = rowMeans(vapply(fits, function(f) f$tau, numeric(K))),
-    aMu = rowMeans(vapply(fits, function(f) f$aMu, numeric(K))),
-    bTau = rowMeans(vapply(fits, function(f) f$bTau, numeric(K)))
-  )
+# The quantities at a sampler's last draw, a row a chain. The engine holds a
+# drawn b over 0.674 and its trees times 0.674; bScale takes both back
+readStatistics <- function(sampler, bScale = 1) {
+  fits <- lapply(1:2, function(f) {
+    t(sampler$getForestFits(f)[repObs, , drop = FALSE])
+  })
+  glue <- t(sampler$getForestAmplitudes())
+  glue[, 2:3] <- glue[, 2:3] * bScale
+  statistics(glue, fits[[1L]], fits[[2L]] / bScale)
+}
+
+samplerFit <- function(seed, updateA) {
+  set.seed(seed)
+  sampler <- createSampler(updateA, FALSE, n.chains = 1L)
+  sampler$run(nburn, 1L)
+  total <- 0
+  for (d in seq_len(ndLight)) {
+    sampler$run(0L, thinLight)
+    total <- total + readStatistics(sampler)
+  }
+  total / ndLight
 }
 
 # ---- run the three modes ----
 
-reportMode <- function(
-  name,
-  exLeft,
-  exRight,
-  fitLeft,
-  fitRight,
-  labLeft,
-  labRight,
-  tolLeft,
-  tolRight
-) {
-  gapLeft <- max(abs(exLeft - fitLeft))
-  gapRight <- max(abs(exRight - fitRight))
+# prints each quantity's exact and sampled values, a value a cell, and the
+# largest gap between them; TRUE where a gap is over the limit
+reportMode <- function(name, compared, exact, sampled, gap, limit, unit) {
   cat(sprintf("mode %s\n", name))
-  cat(sprintf(
-    "  %-10s exact %s | sampler %s (gap %.4f)\n",
-    labLeft,
-    paste(sprintf("%+.4f", exLeft), collapse = " "),
-    paste(sprintf("%+.4f", fitLeft), collapse = " "),
-    gapLeft
-  ))
-  cat(sprintf(
-    "  %-10s exact %s | sampler %s (gap %.4f)\n",
-    labRight,
-    paste(sprintf("%+.4f", exRight), collapse = " "),
-    paste(sprintf("%+.4f", fitRight), collapse = " "),
-    gapRight
-  ))
-  failed <- gapLeft > tolLeft || gapRight > tolRight
+  for (quantity in compared) {
+    columns <- quantityOf == quantity
+    cat(sprintf(
+      "  E[%s]: exact %s | sampler %s (%s %.4f)\n",
+      quantity,
+      paste(sprintf("%+.4f", exact[columns]), collapse = " "),
+      paste(sprintf("%+.4f", sampled[columns]), collapse = " "),
+      unit,
+      max(gap[columns])
+    ))
+  }
+  failed <- !all(gap[quantityOf %in% compared] <= limit)
   if (failed) {
     cat("  <- FAIL\n")
   }
   failed
 }
 
+# modes 1 and 2a: averages over long chains, held to a tolerance
+checkByAverage <- function(name, compared, updateA, glueGrid) {
+  leafScales(heldA = !updateA, heldB = TRUE)
+  exact <- exactBCF(glueGrid)$means
+  fits <- vapply(
+    seq_len(nSeeds),
+    function(seed) samplerFit(seed, updateA)[1L, ],
+    exact
+  )
+  sampled <- rowMeans(fits)
+  reportMode(
+    name,
+    compared,
+    exact,
+    sampled,
+    abs(sampled - exact),
+    tolerance,
+    "gap"
+  )
+}
+
 anyFailure <- FALSE
 
 # mode 1: glue fixed at (1, 0, 1)
-leafScales(heldA = TRUE, heldB = TRUE)
-ex1 <- exactBCF(matrix(c(1, 0, 1, 0), nrow = 1L))
-fit1 <- samplerAverage(FALSE, FALSE, ndLight, thinLight, nSeeds)
-anyFailure <- reportMode(
+anyFailure <- checkByAverage(
   "1 (fixed glue)",
-  ex1$mu,
-  ex1$tau,
-  fit1$mu,
-  fit1$tau,
-  "E[mu]",
-  "E[tau]",
-  tolerance,
-  tolerance
+  c("mu", "sign(b1-b0) tau"),
+  FALSE,
+  cbind(1, 0, 1, 0)
 ) ||
   anyFailure
 
 # mode 2a: a free ~ Cauchy(0, aPriorScale); b fixed at (0, 1)
 aGrid <- seq(-6, 6, length.out = aN)
-glue2a <- cbind(aGrid, 0, 1, dcauchy(aGrid, 0, aPriorScale, log = TRUE))
-leafScales(heldA = FALSE, heldB = TRUE)
-ex2a <- exactBCF(glue2a)
-fit2a <- samplerAverage(TRUE, FALSE, ndLight, thinLight, nSeeds)
-anyFailure <- reportMode(
+anyFailure <- checkByAverage(
   "2a (a free)",
-  ex2a$aMu,
-  ex2a$tau,
-  fit2a$aMu,
-  fit2a$tau,
-  "E[a mu]",
-  "E[tau]",
-  tolerance,
-  tolerance
+  c("a mu", "sign(b1-b0) tau"),
+  TRUE,
+  cbind(aGrid, 0, 1, dcauchy(aGrid, 0, aPriorScale, log = TRUE))
 ) ||
   anyFailure
 
-# mode 2b: b0/b1 free ~ N(0, bPriorVariance); a fixed at 1
-bGrid <- seq(-bRange, bRange, length.out = bN)
-bPair <- expand.grid(b0 = bGrid, b1 = bGrid)
+# mode 2b: b0/b1 free ~ N(0, bVar); a fixed at 1. The grid is polar, over half a
+# turn: (b0, b1, tau) and (-b0, -b1, -tau) have one posterior density and one
+# value of every quantity.
+nAngles <- 140L
+nRadii <- 60L
+polar <- expand.grid(
+  angle = (seq_len(nAngles) - 0.5) * pi / nAngles,
+  radius = (seq_len(nRadii) - 0.5) * 5 / nRadii
+)
 glue2b <- cbind(
   1,
-  bPair$b0,
-  bPair$b1,
-  dnorm(bPair$b0, 0, sqrt(bVar), log = TRUE) +
-    dnorm(bPair$b1, 0, sqrt(bVar), log = TRUE)
+  polar$radius * cos(polar$angle),
+  polar$radius * sin(polar$angle),
+  log(polar$radius) - polar$radius^2 / (2 * bVar)
 )
+
+# Independent draws of the exact posterior: a node by its weight, given it a
+# pair of trees by theirs, and given both the leaves.
+drawExact <- function(numDraws, exact, glueGrid) {
+  node <- arrayInd(
+    sample.int(length(exact$weights), numDraws, TRUE, exact$weights),
+    dim(exact$weights)
+  )
+  draws <- list(
+    glue = glueGrid[node[, 1L], 1:3, drop = FALSE],
+    sigma = sigmaGrid[node[, 2L]],
+    mu = matrix(0, numDraws, K),
+    tau = matrix(0, numDraws, K)
+  )
+  pairs <- expand.grid(mu = seq_along(muTrees), tau = seq_along(tauTrees))
+  logWeight <- mapply(
+    function(mt, tt) leafBlock(mt, tt, draws$glue, draws$sigma)$logWeight,
+    pairs$mu,
+    pairs$tau
+  )
+  # the largest of the log weights plus Gumbel draws is a draw by weight
+  pair <- max.col(logWeight - log(-log(runif(length(logWeight)))))
+  draws$muTree <- pairs$mu[pair]
+  draws$tauTree <- pairs$tau[pair]
+  for (p in unique(pair)) {
+    at <- which(pair == p)
+    block <- leafBlock(
+      pairs$mu[p],
+      pairs$tau[p],
+      draws$glue[at, , drop = FALSE],
+      draws$sigma[at],
+      draw = TRUE
+    )
+    draws$mu[at, ] <- block$mu
+    draws$tau[at, ] <- block$tau
+  }
+  draws
+}
+
+# A sampler whose chains each stand at one of the draws
+samplerAt <- function(draws, bScale, ...) {
+  numChains <- length(draws$sigma)
+  sampler <- createSampler(FALSE, TRUE, n.chains = numChains, ...)
+  sampler$storeState()
+  state <- sampler$state
+  installTree <- function(state, chain, forest, tree, cellValues) {
+    isLeaf <- tree$splits == 0L
+    values <- numeric(length(isLeaf))
+    values[!isLeaf] <- cuts[tree$splits]
+    values[isLeaf] <- cellValues[vapply(tree$leaves, `[`, 0L, 1L)]
+    withTree(
+      state,
+      ifelse(isLeaf, -1L, 1L),
+      values,
+      chain = chain,
+      forest = forest
+    )
+  }
+  for (c in seq_len(numChains)) {
+    state <- installTree(
+      state,
+      c,
+      1L,
+      muTrees[[draws$muTree[c]]],
+      draws$mu[c, ]
+    )
+    state <- installTree(
+      state,
+      c,
+      2L,
+      tauTrees[[draws$tauTree[c]]],
+      draws$tau[c, ] * bScale
+    )
+    state[[c]]$sigma <- draws$sigma[c]
+    state[[c]]$glue[5:6] <- draws$glue[c, 2:3] / bScale
+  }
+  sampler$setState(state)
+  stopifnot(isTRUE(all.equal(
+    readStatistics(sampler, bScale),
+    statistics(draws$glue, draws$mu, draws$tau),
+    tolerance = 1e-10,
+    check.attributes = FALSE
+  )))
+  sampler
+}
+
+bScale <- 0.674
 leafScales(heldA = TRUE, heldB = FALSE)
-ex2b <- exactBCF(glue2b)
-fit2b <- samplerAverage(FALSE, TRUE, nd2b, thin2b, nSeeds2b)
+exact2b <- exactBCF(glue2b)
+set.seed(1L)
+starts2b <- drawExact(nChains2b, exact2b, glue2b)
+sampler2b <- samplerAt(starts2b, bScale, n.thin = nSweeps2b)
+invisible(sampler2b$run(0L, 1L))
+means2b <- colMeans(readStatistics(sampler2b, bScale))
+# The standard deviations are the posterior's, not the chains' own: where a
+# coefficient runs off, the chains' spread would grow with the gap and hide it
+pool2b <- drawExact(50000L, exact2b, glue2b)
+sd2b <- apply(statistics(pool2b$glue, pool2b$mu, pool2b$tau), 2L, sd)
 anyFailure <- reportMode(
   "2b (b free)",
-  ex2b$mu,
-  ex2b$bTau,
-  fit2b$mu,
-  fit2b$bTau,
-  "E[mu]",
-  "E[(b1-b0)tau]",
-  toleranceMu2b,
-  tolerance
+  setdiff(quantities, "a mu"), # a is 1
+  exact2b$means,
+  means2b,
+  abs(means2b - exact2b$means) / (sd2b / sqrt(nChains2b)),
+  zLimit,
+  "largest |z|"
 ) ||
   anyFailure
 

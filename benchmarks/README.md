@@ -489,6 +489,22 @@ counts at 90% by randomized PIT; a cell with no spread fails as undefined, and
 on the 95% set over the six runs (the header of the script says what each
 catches).
 
+bcf-exact is the gate for a forest beside a treatment forest: one tree each,
+their spaces enumerated, with the coefficients held, with a drawn (both by
+averages over long chains, to a tolerance), and with b0 and b1 drawn (mode 2b).
+There the data fix the two arms' means and leave mu and the size of b to the
+priors, and a chain forgets the mu it started from only over some 100,000 sweeps.
+So 600 chains (`quick`; 1,200 in full) start at independent draws of the exact
+posterior, installed through the stored state, and their draws after 2,000
+sweeps (4,000) are held to it: E[mu], E[tau] with its sign turned where b1 < b0,
+E[(b1-b0) tau], E[mu + b0 tau], E[mu + b1 tau] and E[b0^2 + b1^2], 16 values at
+|z| 4.5, the standard errors the exact posterior's, a false failure once in 8,000
+fresh seeds for a correct sampler. It fails, quick or full, if the prior
+variance of b is doubled or misses its 0.674, if the sd of tau's trees is off by
+as much, or if the draw of b leaves out the prior precision or the square of its
+design. A wrong prior shows in the sizes of b and tau first: these chains are too
+short for it to show in E[mu], and a wrong sd of mu's trees is left to tests/cpp.
+
 mask-redraw-exact is the gate for a mask redrawn every sweep by a larger
 sampler: a two-part mixture over ten rows and one tree, whose joint posterior
 over trees and masks is enumerated, against a combined sampler that alternates
