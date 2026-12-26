@@ -207,8 +207,20 @@ fitFrame <- function(object, env, dots = list(), generic = NULL) {
   if ("data" %in% names(given)) {
     refuseOutsideVariables(terms, given$data)
     values <- attr(terms, "values")
-    call["weights"] <- list(weightsOnRows(object, data, given$data, call, env))
     call["offset"] <- list(offsetOnRows(object, data, given$data))
+    own <- list(
+      response = attr(terms, "response.variable"),
+      weights = call$weights
+    )
+    for (what in names(own)) {
+      refuseOtherRows(
+        what,
+        own[[what]],
+        eval(call$data, env),
+        given$data,
+        env
+      )
+    }
   } else {
     # the rows are the fit's, whose variables are where its formula was made
     values <- valuesAtFormula(terms, environment(first))
@@ -278,39 +290,36 @@ offsetOnRows <- function(object, data, rows) {
   if (length(value) == 1L) rep_len(value, NROW(rows)) else value
 }
 
-## A fit's 'weights' on the rows of model.frame()'s 'data', evaluated on their
-## columns, or the call's own expression where it reads none of the fit's data.
-weightsOnRows <- function(object, data, rows, call, env) {
-  expr <- call[["weights"]]
-  if (is.null(expr)) {
-    return(NULL)
+## Stops where `expr`, the response or the weights as a fit's call has them, has
+## a value for each row of `data`, the fit's, and none for `rows`, those given to
+## model.frame(), which finds what the rows lack in `env` all the same.
+refuseOtherRows <- function(what, expr, data, rows, env) {
+  names <- expressionDataNames(expr)
+  if (length(names) > 0L && all(names %in% names(rows))) {
+    return(invisible(NULL))
   }
-  argument <- dataWritten(data, "weights")
-  lacking <- setdiff(weightsColumns(argument), names(rows))
-  if (!is.null(argument) && length(lacking) == 0L) {
-    return(eval(
-      argument[[2L]],
-      rows,
-      storedValues(attr(argument, "values"))
-    ))
+  restoreSeed <- protectRandomSeed()
+  on.exit(restoreSeed())
+  # what cannot be had here is model.frame()'s to refuse
+  if (is.null(tryCatch(eval(expr, data, env), error = function(e) NULL))) {
+    return(invisible(NULL))
   }
-  if (is.null(argument)) {
-    # no column of the fit's data; the rows may have what it reads
-    stored <- storeExpression(expr, NULL, env)
-    lacking <- setdiff(stored$reads, names(rows))
-    if (!stored$held && length(lacking) == 0L) {
-      return(expr)
-    }
+  stored <- storeExpression(expr, data, env, keepsFunctions = TRUE)
+  lacking <- setdiff(stored$reads, names(rows))
+  if (length(lacking) == 0L && !stored$held) {
+    return(invisible(NULL))
   }
-  text <- paste(deparse(expr), collapse = " ")
+  text <- deparse1(expr)
   stop(
-    "the fit's 'weights' were given as '",
+    "the rows of 'data' have no value for the fit's ",
+    what,
+    " '",
     if (nchar(text) > 60L) paste0(substr(text, 1L, 57L), "...") else text,
-    "', which has no value for the rows of 'data'; ",
+    "'; ",
     if (length(lacking) > 0L) {
       paste0("add ", paste0("'", lacking, "'", collapse = ", "), " to them")
     } else {
-      "fit with the weights as a column of the data"
+      "add it to the fit's data as a column and fit again"
     },
     ", or leave 'data' out if they are the training rows",
     call. = FALSE

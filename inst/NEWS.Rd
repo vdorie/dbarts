@@ -306,10 +306,11 @@
       \item A formula may use a variable that is not a column of the data,
             as \code{v} in \code{bart(y ~ x + v, data)}. If it has a value
             for each training row and the new rows have no column of its
-            name, \code{predict}, \code{test} and the sampler's
-            \code{$predict} and \code{$setTestPredictor} now stop and name
-            it, however many new rows there are: add it to them as a column,
-            or use \code{fitted} for the training rows. 0.9-34 gave as many
+            name, \code{predict}, \code{test}, the sampler's
+            \code{$predict} and \code{$setTestPredictor}, and
+            \code{model.frame} and \code{model.matrix} with \code{data} now
+            stop and name it, however many new rows there are: add it to
+            them as a column, or use \code{fitted} for the training rows. 0.9-34 gave as many
             new rows as training rows the training rows' values, with no
             message. A variable with one value for all rows, such as
             \code{k} in \code{I(x * k)}, still keeps its value from the

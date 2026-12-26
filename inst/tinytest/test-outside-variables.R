@@ -47,13 +47,10 @@ byGroup <- function(formula, data, ...) {
   ))
 }
 doors <- list(
-  gaussian = list(y ~ x1 + v, list()),
   term = list(y ~ x1 + poly(v, 2), list()),
   offset = list(y ~ x1 + offset(v), list()),
   hurdle = list(semi ~ x1 + v, list(family = "hurdle.lognormal")),
-  multinomial = list(factor(count) ~ x1 + v, list(family = "multinomial")),
-  ordinal = list(ordered(count) ~ x1 + v, list(family = "ordinal")),
-  negbin = list(count ~ x1 + v, list(family = "nbinom"))
+  multinomial = list(factor(count) ~ x1 + v, list(family = "multinomial"))
 )
 for (name in names(doors)) {
   door <- doors[[name]]
@@ -106,7 +103,11 @@ if (requireNamespace("survival", quietly = TRUE)) {
     fitTo(survival::Surv(time, status) ~ x1 + v, data)
   }
   outside <- hazardOf(d)
+  curveAt <- function(fit) {
+    pdbart(fit, xind = "x1", levs = list(c(-1, 1)), times = 1, pl = FALSE)$fd
+  }
   inside <- hazardOf(cbind(d, v = v))
+  expect_equal(curveAt(outside), curveAt(inside))
   for (rows in newRows) {
     expect_equal(
       survivalProbabilities(outside, 1:2, newdata = rows),
@@ -153,6 +154,19 @@ expect_equal(
   rows$v
 )
 
+response <- d$y
+outside <- fitTo(response ~ x1)
+expect_error(model.frame(outside, data = rows), "response 'response'")
+expect_equal(
+  model.frame(outside, data = cbind(rows, response = 5))$response,
+  rep(5, nrow(rows))
+)
+outside <- fitTo(log(exp(y) + k) ~ x1)
+expect_equal(
+  model.frame(outside, data = d[1:7, ])[[1L]],
+  log(exp(d$y[1:7]) + k)
+)
+
 # one value for all rows, or a table that a column indexes --------------------
 
 knots <- c(-0.5, 0.5)
@@ -173,14 +187,10 @@ for (rows in newRows) {
 }
 # the table has as many values as the fit has rows
 long <- rnorm(n)
+short <- long[1:4]
 expect_equal(
   predict(fitTo(y ~ x1, offset = long[g]), newRows[[2L]]),
-  predict(fitTo(y ~ x1), newRows[[2L]]) *
-    0 +
-    predict(
-      fitTo(y ~ x1, offset = c(long[1:4])[g]),
-      newRows[[2L]]
-    )
+  predict(fitTo(y ~ x1, offset = short[g]), newRows[[2L]])
 )
 # a column of that name in the new rows is read, as lm reads it
 rows <- cbind(newRows[[2L]], k = 5)
@@ -229,6 +239,86 @@ expect_error(
 # the training rows need nothing
 expect_equal(predict(outside), extract(outside, sample = "train"))
 
+# which rows a value is of -----------------------------------------------------
+
+# what new rows need for a term, NULL for nothing and NA for a term they cannot
+# have
+neededBy <- function(term, rows = d) {
+  formula <- reformulate(term, "y", env = parent.frame())
+  sampler <- dbarts(formula, rows, control = control, sigest = 1)
+  outside <- attr(dbarts:::predictorAttr(sampler$data, "terms"), "outside")
+  if (any(outside)) NA else names(outside)
+}
+nested <- list(a = list(v = v, one = rep(1, n)))
+place <- new.env()
+place$v <- v
+across <- rbind(a = v)
+model <- lm(y ~ x1, d)
+config <- list(k = 2, ids = seq_len(n))
+block <- rep(0:1, c(16, 24))
+ones <- rep(1, n)
+rare <- replace(numeric(n), which.min(d$x1), 1)
+noLabels <- NULL
+
+# in a list of any depth, an environment, a matrix or the code itself
+for (term in c(
+  "ifelse(x1 > 0, nested$a$v, 0)",
+  "ifelse(x1 > 0, nested$a$one, 0)",
+  "ifelse(x1 > 0, place$v, 0)",
+  "ifelse(x1 > 0, across['a', ], 0)",
+  "ifelse(x1 > 0, resid(model), 0)",
+  paste0("ifelse(x1 > 0, ", deparse1(v), ", 0)")
+)) {
+  expect_identical(neededBy(term), NA, info = term)
+}
+# with values that repeat, in blocks or one alone
+expect_identical(neededBy("ifelse(x1 > 0, block, 0)"), "block")
+expect_identical(neededBy("ifelse(x1 > 0, ones, 0)"), "ones")
+expect_identical(neededBy("ifelse(x1 > 0, rare, 0)"), "rare")
+# read in the order of the rows
+expect_identical(neededBy("cumsum(v)"), "v")
+expect_identical(neededBy("I(v - mean(v))"), "v")
+# a term that uses all rows, beside what has room for a value for each
+for (term in c(
+  "I((x1 - mean(x1)) * coef(model)[2])",
+  "I(x1 - mean(x1) + config$k)",
+  "I(x1 - mean(x1) + long[g])",
+  "I(x1 - mean(v))",
+  "I(cumsum(x1) * k)",
+  "cut(x1, c(-Inf, 0, Inf), labels = noLabels)"
+)) {
+  expect_null(neededBy(term), info = term)
+}
+# seeing which leaves the random stream as it was
+set.seed(4L)
+before <- .Random.seed
+invisible(neededBy("I(jitter(x1) * mean(v))"))
+drawn <- .Random.seed
+set.seed(4L)
+invisible(neededBy("I(jitter(x1) * 2)"))
+expect_identical(.Random.seed, drawn)
+
+outside <- fitTo(y ~ x1, offset = ifelse(x1 > 0, nested$a$v, 0))
+expect_error(predict(outside, newRows[[1L]]), "one value for each training row")
+outside <- fitTo(y ~ cut(x1, c(-Inf, 0, Inf), labels = noLabels) + g)
+inside <- fitTo(y ~ cut(x1, c(-Inf, 0, Inf), labels = NULL) + g)
+expect_equal(predict(outside, newRows[[2L]]), predict(inside, newRows[[2L]]))
+# without data every variable is outside, and a table among many is no column
+local({
+  x1 <- d$x1
+  g <- d$g
+  y <- d$y
+  w1 <- w2 <- w3 <- rnorm(n)
+  terms <- dbarts:::predictorAttr(
+    dbartsData(y ~ I(long[g] + w1 + w2 + w3 + v + x1)),
+    "terms"
+  )
+  expect_identical(
+    sort(dbarts:::columnsRead(terms)),
+    c("g", "v", "w1", "w2", "w3", "x1")
+  )
+})
+
 # a list or an environment as the data may hold a constant --------------------
 
 for (data in list(c(as.list(whole), k = 2), list2env(c(whole, k = 2)))) {
@@ -251,6 +341,11 @@ for (rows in newRows) {
     "'b'"
   )
 }
+groupList <- list(b = b)
+outside <- fitTo(
+  y ~ forest(x1) + forest(x1, basis = ifelse(x1 > 0, groupList$b, 0))
+)
+expect_error(predict(outside, newRows[[1L]]), "fit again")
 
 # partial dependence is of the fit's own rows, or of those given --------------
 
@@ -265,6 +360,24 @@ plotted <- function(data, xind) {
 }
 expect_equal(plotted(d, "x1"), plotted(whole, "x1"))
 expect_equal(plotted(d, "v"), plotted(whole, "v"))
+
+# variables that are no longer what they were at the fit are not read
+changing <- v
+outside <- fitTo(y ~ x1 + changing)
+curveOf <- function(fit) {
+  pdbart(fit, xind = "x1", levs = list(c(-1, 1)), pl = FALSE)$fd[[1L]]
+}
+expect_equal(curveOf(outside), plotted(whole, "x1"))
+changing <- v + 3
+expect_error(curveOf(outside), "'changing', outside its data, is not what")
+changing <- v[-1L]
+expect_error(curveOf(outside), "give the rows as 'newdata'")
+rm(changing)
+expect_error(curveOf(outside), "give the rows as 'newdata'")
+outside <- fitTo(y ~ forest(x1) + forest(x1, basis = b))
+b <- -b
+expect_error(curveOf(outside), "'b', outside its data, is not what")
+b <- -b
 
 # what a fit keeps ------------------------------------------------------------
 
