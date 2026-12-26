@@ -385,12 +385,30 @@ for (rows in newRows) {
   inside <- fitTo(y ~ forest(x1) + forest(x1, basis = I(cumsum(x1) * 2)))
   expect_equal(predict(outside, rows), predict(inside, rows))
 }
-# a level that only the row left out has
-lone <- replace(d$g, 1L, 9)
-expect_null(neededBy(
-  "factor(lone, labels = letters[1:5])",
-  cbind(d, lone = lone)
-))
+# a level that only one row has, or each of the first, middle and last
+for (at in list(1L, n, c(1L, n %/% 2L + 1L, n))) {
+  lone <- cbind(d, lone = letters[replace(d$g, at, 4L + seq_along(at))])
+  labels <- 1:20
+  for (term in c(
+    sprintf("factor(lone, labels = labels[1:%d])", 4L + length(at)),
+    "relevel(factor(lone), ref = 'e')",
+    "I(x1 * tapply(x1, lone, mean)[['e']])"
+  )) {
+    expect_null(neededBy(term, lone), info = paste(term, at[1L]))
+  }
+}
+# a value for each row beside a table with as many rows
+states <- cbind(d, state = rev(state.name[seq_len(n)]))
+areas <- list(name = state.name[seq_len(n)], area = state.area[seq_len(n)])
+stateNames <- areas$name
+stateAreas <- areas$area
+for (term in c(
+  "I(v + sapply(state, function(s) stateAreas[stateNames == s]))",
+  "I(v * unlist(lapply(state, function(s) stateAreas[[match(s, stateNames)]])))",
+  "I(v + stateAreas[match(state, stateNames)])"
+)) {
+  expect_identical(neededBy(term, states), "v", info = term)
+}
 for (few in 2:3) {
   rows <- d[seq_len(few), ]
   expect_null(neededBy("I(x1 * k)", rows))
@@ -492,6 +510,58 @@ for (data in list(whole, as.list(whole), list2env(whole))) {
       rows$v
     )
   }
+}
+
+# a variable outside the data read by a computed name is asked for by its own
+constantName <- "k"
+for (term in c(
+  "I(x1 + get(columnName))",
+  "ifelse(x1 > 0, get(columnName), 0)",
+  "ifelse(x1 > 0, get('v'), 0)",
+  "I(x1 + eval(as.name(columnName)))",
+  "I(x1 + eval(str2lang('v * 2')))"
+)) {
+  expect_identical(neededBy(term), "v", info = term)
+}
+expect_null(neededBy("I(x1 * get(constantName))"))
+for (rows in newRows) {
+  outside <- list(
+    fitTo(y ~ x1, offset = ifelse(x1 > 0, get(columnName), 0)),
+    fitTo(
+      y ~
+        forest(x1) + forest(x1, basis = ifelse(x1 > 0, get(columnName), 0))
+    )
+  )
+  inside <- list(
+    fitTo(y ~ x1, whole, offset = ifelse(x1 > 0, v, 0)),
+    fitTo(
+      y ~ forest(x1) + forest(x1, basis = ifelse(x1 > 0, v, 0)),
+      whole
+    )
+  )
+  for (i in 1:2) {
+    expect_equal(predict(outside[[i]], rows), predict(inside[[i]], rows))
+    expect_error(
+      predict(outside[[i]], without(rows)),
+      "for new rows|for the rows|'v'"
+    )
+  }
+}
+# and not one that a function of its name is found past
+outside <- fitTo(
+  y ~ forest(x1) + forest(x1, basis = sapply(x1, "abs")),
+  cbind(d, abs = 1)
+)
+expect_equal(dim(predict(outside, newRows[[2L]])), c(6L, 9L))
+# what a term assigns, itself or beyond it, is no column either
+last <- NULL
+for (term in c("{ own <- x1; own * 2 }", "{ last <<- x1; last * 2 }")) {
+  outside <- fitTo(reformulate(c("g", term), "y"))
+  inside <- fitTo(reformulate(c("g", "I(x1 * 2)"), "y"))
+  expect_equal(
+    unname(predict(outside, newRows[[2L]])),
+    unname(predict(inside, newRows[[2L]]))
+  )
 }
 
 # a forest's basis ------------------------------------------------------------
