@@ -362,8 +362,9 @@ The constructor is not exported: it resolves by bare name inside the
     mean of the new rows, and <code>factor(dose &gt; median(dose))</code> their
     median; see
     <code><a href="https://rdrr.io/r/stats/makepredictcall.html" class="external-link">SafePrediction</a></code>. Every column of <code>data</code> the basis
-    names must be among the new rows, a factor's columns keep the order of the
-    fit's levels, and a level the fit did not have is refused. A basis given
+    names must be among the new rows, and so must a variable that is not a
+    column of <code>data</code> and had a value for each fitted row. A factor's
+    columns keep the order of the fit's levels, and a level the fit did not have is refused. A basis given
     as a value cannot be built again: give it at the new rows through
     <code>predict</code>'s <code>bases</code> argument.</p>
 <p><strong>Where a name is found.</strong> It depends on who wrote the code.</p>
@@ -965,7 +966,7 @@ The constructor is not exported: it resolves by bare name inside the
 <span class="r-out co"><span class="r-pr">#&gt;</span>   2 scale(w): numeric basis, mean 0, sd 1, range -2.666 to 1.923; sd 1.139 per unit, 1.139 per sd (default)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   trees: 10, 10; 20 in all</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Running mcmc loop:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.000605</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.000597</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Tree sizes, last iteration:</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 3 2 2 2 3 2 2 3 3 2 </span>

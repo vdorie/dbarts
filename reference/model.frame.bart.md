@@ -97,9 +97,15 @@ differs from the frame of an `lm` fit in these ways:
 Given `data`, `subset` or `na.action`, `model.frame` and `model.matrix`
 make a new frame from the fit's terms, as they do for an `lm` fit, and
 so `lm(fit, newdata)` works. The rest is read from the fit's call: its
-`weights` and `offset`, and its data if no `data` are given. Rows with a
-missing value are dropped unless the call or `na.action` says otherwise.
-This needs a fit made from a formula that kept its call, with no
+`weights` and `offset`, and its data if no `data` are given. With
+`data`, a variable of the formula, its response among them, of the
+`weights` or of the `offset` that is not a column of the fit's data and
+has a value for each of its rows must be a column of `data`, or the call
+stops, as
+[`predict`](https://vdorie.github.io/dbarts/reference/bartBT.md) does.
+Rows with a missing value are dropped unless the call or `na.action`
+says otherwise. This needs a fit made from a formula that kept its call,
+with no
 [`forest()`](https://vdorie.github.io/dbarts/reference/forest.md) that
 has a `basis` and no sparse column. A `subset` or `na.action` without
 `data` stops for a fit made from a data object. For a discrete-time
@@ -150,7 +156,7 @@ fit <- bart(y ~ . - x2, d, n.trees = 5, n.samples = 10, n.burn = 10,
             n.chains = 1, n.threads = 1, verbose = FALSE)
 formula(fit)
 #> y ~ x1 + g
-#> <environment: 0x5589519ab3b0>
+#> <environment: 0x55bb9d4f0dd0>
 head(model.frame(fit))
 #>             y          x1 g
 #> 1  0.07141219 0.467115116 1

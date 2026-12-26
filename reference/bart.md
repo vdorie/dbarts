@@ -271,10 +271,11 @@ nobs(object, ...)
   a formula fit reads one, every predictor's name among its columns
   taken by name and any other column ignored (a matrix keeps its exact
   width), and an unnamed matrix against named predictors is read in the
-  fit's column order, with no message. Refused, by name, when `formula`
-  writes a model of several forests (‘Formula Terms’): an
-  amplitude-coupled fit has no per-observation test replay. A formula
-  whose one
+  fit's column order, with no message. A variable of the formula that is
+  not a column of `data` is looked for in `test` as in `newdata`
+  (below). Refused, by name, when `formula` writes a model of several
+  forests (‘Formula Terms’): an amplitude-coupled fit has no
+  per-observation test replay. A formula whose one
   [`forest()`](https://vdorie.github.io/dbarts/reference/forest.md) has
   no `basis` is a single-forest fit and takes `test`.
 
@@ -459,14 +460,15 @@ nobs(object, ...)
   argument are evaluated on `newdata`, as
   [`predict.lm`](https://rdrr.io/r/stats/predict.lm.html) evaluates
   them, and added to it, so `newdata` must then be a data frame carrying
-  their data columns; every other name in them was fixed at its value
-  when fitting. An `offset` argument given as a vector that is not a
-  column of the data, `d$o` included, holds one value for each training
-  row and says nothing of other rows, however many there are, so
-  `predict` then stops and asks for an `offset` for `newdata`, which
-  takes its place. For the training rows themselves leave `newdata` out.
-  The same holds for `predict` on a `bartOrdinal` fit, whose latent is
-  shifted by the offset before the thresholds are applied, and for
+  their data columns. A variable in them that is not a column of the
+  data is treated as one in the rest of the formula is (see `newdata`).
+  An `offset` argument given as a vector that is not a column of the
+  data, `d$o` included, holds one value for each training row and says
+  nothing of other rows, however many there are, so `predict` then stops
+  and asks for an `offset` for `newdata`, which takes its place. For the
+  training rows themselves leave `newdata` out. The same holds for
+  `predict` on a `bartOrdinal` fit, whose latent is shifted by the
+  offset before the thresholds are applied, and for
   [`survivalProbabilities`](https://vdorie.github.io/dbarts/reference/survivalProbabilities.md).
 
   For `predict` on a `bartMultinomial` fit, the same name carries a
@@ -1774,7 +1776,18 @@ nobs(object, ...)
   Test data for prediction. Obeys the same rules as `data`/`test`; a
   numeric matrix is taken only where every predictor column is numeric,
   and is refused by name on a fit with a factor column, which takes a
-  data frame. Left out (or `NULL`), `predict` returns each `type` at the
+  data frame. A variable of the formula that is not a column of the data
+  is read from the new rows if they have a column of its name. If they
+  do not, one that holds a single value for all rows, such as `k` in
+  `I(x * k)`, or the knots of a spline, keeps its value from the fit.
+  One with a value for each training row has none for other rows,
+  however many there are, so the call stops and names it: add it to the
+  new rows as a column. A variable that is part of a list, `rates$v`,
+  has no name that a column could have, so make it a column of the data
+  before fitting. The call also stops where a term makes values for the
+  training rows itself, as `x + rep(0:1, each = 30)` or `x + 1:60` does.
+  `test` is read the same way. For the training rows leave `newdata`
+  out. Left out (or `NULL`), `predict` returns each `type` at the
   training rows from the draws the fit stored, as `extract` with
   `sample = "train"` does, on every family's fit and without saved
   trees; an `offset` given then replaces the fit's own at the training
@@ -2771,7 +2784,7 @@ fit.logit <- bart(y.bin ~ x.bin, family = "logistic",
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001305
+#> total seconds in loop: 0.001278
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 3 2 2 1 3 3 3 2 1 2 2 3 2 3 
@@ -2808,7 +2821,7 @@ fit.shallow <- bart(y.bin ~ x.bin, power = 3, base = 0.5,
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000735
+#> total seconds in loop: 0.000719
 #> 
 #> Tree sizes, last iteration:
 #> [1] 1 2 2 1 1 2 3 1 3 1 1 1 1 1 1 2 1 1 
@@ -2843,7 +2856,7 @@ fit.dart <- bart(y.bin ~ x.bin, split.probs = dart(),
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001116
+#> total seconds in loop: 0.001092
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 1 2 2 2 3 2 2 3 2 2 3 2 2 2 2 2 1 
@@ -2897,7 +2910,7 @@ fit.bcf <- bart(y ~ forest(x1 + x2) + forest(x1 + x2, basis = factor(z)),
 #>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)
 #>   trees: 10, 50; 60 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.001597
+#> total seconds in loop: 0.001804
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 2 3 3 2 4 3 

@@ -41,22 +41,23 @@ dbarts(
   [`splines::ns()`](https://rdrr.io/r/splines/ns.html) or
   [`scale()`](https://rdrr.io/r/base/scale.html) is rebuilt on `test`
   and on `predict`'s `newdata` from the training values, as
-  [`predict.lm`](https://rdrr.io/r/stats/predict.lm.html) rebuilds it. A
-  fit stores these terms, and the `offset` expression, without an
-  environment: a name that is a column of `data` is read from the new
-  rows alone, and every other name is fixed at its value when fitting,
-  so a fit carries no frame of the function that made it. A formula
-  calling a function from no package, such as one defined in the
-  session, is refused, naming it. For backwards compatibility, can also
-  be the [`bartBT`](https://vdorie.github.io/dbarts/reference/bartBT.md)
-  matrix `x.train`, whose integer and logical values are taken as
-  numbers, as in a data frame, including a sparse `Matrix::dgCMatrix`
-  (any other sparse `Matrix` class, or a `sparseVector` as one column,
-  is converted to one, and a dense `Matrix` is taken as a plain matrix):
-  its columns enter as ordinal predictors, sufficiently sparse columns
-  are stored in a compact rank-bitmap layout instead of being expanded,
-  and the predictor-mutation surface accepts both whole-matrix
-  replacement, `setPredictor(x)`, and the column-granular
+  [`predict.lm`](https://rdrr.io/r/stats/predict.lm.html) rebuilds it.
+  For a variable of the formula that is not a column of `data`, see
+  `newdata` in
+  [`bart`](https://vdorie.github.io/dbarts/reference/bart.md). A fit
+  stores its terms, and the `offset` expression, without an environment,
+  so it carries no frame of the function that made it. A formula calling
+  a function from no package, such as one defined in the session, is
+  refused, naming it. For backwards compatibility, can also be the
+  [`bartBT`](https://vdorie.github.io/dbarts/reference/bartBT.md) matrix
+  `x.train`, whose integer and logical values are taken as numbers, as
+  in a data frame, including a sparse `Matrix::dgCMatrix` (any other
+  sparse `Matrix` class, or a `sparseVector` as one column, is converted
+  to one, and a dense `Matrix` is taken as a plain matrix): its columns
+  enter as ordinal predictors, sufficiently sparse columns are stored in
+  a compact rank-bitmap layout instead of being expanded, and the
+  predictor-mutation surface accepts both whole-matrix replacement,
+  `setPredictor(x)`, and the column-granular
   `setPredictor(x, column = j)`, which replaces a sparse column whole; a
   replaced sparse-backed column stays sparse, storing only the
   replacement's nonzeros, and a replacement's sparse columns are never
