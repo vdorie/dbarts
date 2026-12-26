@@ -123,9 +123,9 @@ AR ?= ar
 
 STANDALONE := ../../standalone
 SA_BUILD := build-standalone
-# standalone/config ahead of src/include, so its misc/types.h wins; a source's
-# own "config.h" resolves next to the source first, so in a tree configure has
-# run in, misc and external read configure's copy of the same values
+# A source's own "config.h" resolves next to the source first, so in a tree
+# configure has run in, misc and external read configure's copy of the same
+# values
 SA_CPPFLAGS := -DDBARTS_HOST_STANDALONE -DNDEBUG -I$(STANDALONE)/config -I../../src/include
 
 NMATH_DIR := $(STANDALONE)/nmath
@@ -511,8 +511,7 @@ signgam-free:
 # one drifting; this compares what each pair defines, with this compiler and
 # architecture, and names every macro that differs.
 SA_CONFIG_PAIRS := misc/config.h:../../src/misc/config.h \
-                   external/config.h:../../src/external/config.h \
-                   misc/types.h:../../src/include/misc/types.h
+                   external/config.h:../../src/external/config.h
 standalone-config:
 	@status=0; \
 	for pair in $(SA_CONFIG_PAIRS); do \

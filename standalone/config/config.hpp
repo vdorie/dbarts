@@ -40,5 +40,4 @@
 #if defined(__linux__) && defined(_GNU_SOURCE)
 #  define STRERROR_R_CHAR_P 1
 #endif
-#define XINT_TYPE uint16_t
 #define restrict /**/

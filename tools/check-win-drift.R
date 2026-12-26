@@ -34,7 +34,6 @@ macroNames <- function(file, directive) {
 # but none are needed here.
 absentRaw <- c(
   "src/config.hpp.win|COMPILER_SUPPORTS_AVX,COMPILER_SUPPORTS_AVX2,COMPILER_SUPPORTS_NEON|SIMD dispatch reads misc/config.h, not config.hpp (src/misc/simd.c)",
-  "src/config.hpp.win|XINT_TYPE|provided instead by types.h.win's own ifndef-guarded default",
   "src/config.hpp.win|STRERROR_R_CHAR_P|read only in guessNumCores.cpp's #elif defined(__linux__) branch, unreachable under #ifdef _WIN32",
   "src/config.hpp.win|C_ALLOCA,HAVE_ALLOCA,HAVE_ALLOCA_H,HAVE_CLOCK_GETTIME,HAVE_DECL_STRERROR_R,HAVE_GETTIMEOFDAY,HAVE_INTTYPES_H,HAVE_PTHREAD,HAVE_PTHREAD_PRIO_INHERIT,HAVE_STDIO_H,HAVE_STDLIB_H,HAVE_STRERROR_R,HAVE_STRINGS_H,HAVE_STRING_H,HAVE_SYS_STAT_H,HAVE_SYS_TYPES_H,HAVE_UNISTD_H,PACKAGE_URL,PTHREAD_CREATE_JOINABLE,STACK_DIRECTION,restrict,size_t|unused via config.hpp: no dbarts source reads this macro from config.hpp",
   "src/external/config.h.win|HAVE_UNISTD_H|no unistd.h on Windows (POSIX-only header)",
@@ -91,11 +90,9 @@ headerPairs <- list(
   c("src/config.hpp.win", "src/config.hpp.in"),
   c("src/external/config.h.win", "src/external/config.h.in"),
   c("src/misc/config.h.win", "src/misc/config.h.in"),
-  c("src/include/misc/types.h.win", "src/include/misc/types.h.in"),
   c("standalone/config/config.hpp", "src/config.hpp.in"),
   c("standalone/config/external/config.h", "src/external/config.h.in"),
-  c("standalone/config/misc/config.h", "src/misc/config.h.in"),
-  c("standalone/config/misc/types.h", "src/include/misc/types.h.in")
+  c("standalone/config/misc/config.h", "src/misc/config.h.in")
 )
 for (pair in headerPairs) {
   win <- pair[1L]

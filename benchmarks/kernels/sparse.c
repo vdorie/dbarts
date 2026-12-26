@@ -30,7 +30,6 @@
 #include <time.h>
 
 #include <misc/stddef.h>
-#include <misc/types.h>
 
 #define N ((size_t) 262144)
 #define TARGET_ELEMS ((size_t) 1 << 27)
@@ -53,7 +52,7 @@ static uint64_t nsecNow(void) {
 }
 
 // ----- dense layout, by the same two-pointer loop as the others
-static size_t partitionDense(const misc_xint_t* codes, misc_xint_t cut,
+static size_t partitionDense(const uint16_t* codes, uint16_t cut,
                              size_t* indices, size_t length) {
   size_t lo = 0, hi = length;
   while (1) {
@@ -74,11 +73,11 @@ static size_t partitionDense(const misc_xint_t* codes, misc_xint_t cut,
 typedef struct {
   uint64_t* bits;      // N / 64 words
   uint32_t* wordRanks; // nonzeros before each word
-  misc_xint_t* nzCodes;
-  misc_xint_t zeroCode;
+  uint16_t* nzCodes;
+  uint16_t zeroCode;
 } RankColumn;
 
-static inline misc_xint_t rankCodeFor(const RankColumn* col, size_t i) {
+static inline uint16_t rankCodeFor(const RankColumn* col, size_t i) {
   uint64_t word = col->bits[i >> 6];
   uint64_t bit = 1ull << (i & 63u);
   if ((word & bit) == 0) return col->zeroCode;
@@ -87,7 +86,7 @@ static inline misc_xint_t rankCodeFor(const RankColumn* col, size_t i) {
   return col->nzCodes[rank];
 }
 
-static size_t partitionRank(const RankColumn* col, misc_xint_t cut,
+static size_t partitionRank(const RankColumn* col, uint16_t cut,
                             size_t* indices, size_t length) {
   size_t lo = 0, hi = length;
   while (1) {
@@ -106,12 +105,12 @@ static size_t partitionRank(const RankColumn* col, misc_xint_t cut,
 // ----- CSC layout: sorted nonzero row ids + codes
 typedef struct {
   uint32_t* rows;
-  misc_xint_t* codes;
+  uint16_t* codes;
   size_t numNonzero;
-  misc_xint_t zeroCode;
+  uint16_t zeroCode;
 } CscColumn;
 
-static inline misc_xint_t cscCodeFor(const CscColumn* col, size_t i) {
+static inline uint16_t cscCodeFor(const CscColumn* col, size_t i) {
   size_t lo = 0, hi = col->numNonzero;
   while (lo < hi) {
     size_t mid = (lo + hi) / 2;
@@ -122,7 +121,7 @@ static inline misc_xint_t cscCodeFor(const CscColumn* col, size_t i) {
                                                     : col->zeroCode;
 }
 
-static size_t partitionBsearch(const CscColumn* col, misc_xint_t cut,
+static size_t partitionBsearch(const CscColumn* col, uint16_t cut,
                                size_t* indices, size_t length) {
   size_t lo = 0, hi = length;
   while (1) {
@@ -141,7 +140,7 @@ static size_t partitionBsearch(const CscColumn* col, misc_xint_t cut,
 // stable partition of a SORTED segment against the CSC nonzeros in tandem;
 // left-bound rows to scratch front, right-bound to scratch back (reversed),
 // then copied back preserving order within each side
-static size_t partitionMerge(const CscColumn* col, misc_xint_t cut,
+static size_t partitionMerge(const CscColumn* col, uint16_t cut,
                              size_t* indices, size_t length,
                              size_t* scratch) {
   size_t numLeft = 0, numRight = 0;
@@ -170,7 +169,7 @@ static int compareIndices(const void* a, const void* b) {
   return x < y ? -1 : (x > y ? 1 : 0);
 }
 
-static misc_xint_t denseCodes[N];
+static uint16_t denseCodes[N];
 static size_t masterIndices[N];
 static size_t sortedIndices[N];
 static size_t workIndices[N];
@@ -192,7 +191,7 @@ int main(void) {
     size_t numNonzero = 0;
     for (size_t i = 0; i < N; ++i) {
       if ((double) (nextRand() >> 11) * 0x1.0p-53 < f) {
-        denseCodes[i] = (misc_xint_t) (1 + nextRand() % MAX_CODE);
+        denseCodes[i] = (uint16_t) (1 + nextRand() % MAX_CODE);
         ++numNonzero;
       } else {
         denseCodes[i] = 0;
@@ -202,11 +201,11 @@ int main(void) {
     RankColumn rank;
     rank.bits = calloc(N / 64, sizeof(uint64_t));
     rank.wordRanks = malloc((N / 64) * sizeof(uint32_t));
-    rank.nzCodes = malloc(numNonzero * sizeof(misc_xint_t));
+    rank.nzCodes = malloc(numNonzero * sizeof(uint16_t));
     rank.zeroCode = 0;
     CscColumn csc;
     csc.rows = malloc(numNonzero * sizeof(uint32_t));
-    csc.codes = malloc(numNonzero * sizeof(misc_xint_t));
+    csc.codes = malloc(numNonzero * sizeof(uint16_t));
     csc.numNonzero = numNonzero;
     csc.zeroCode = 0;
     size_t nz = 0;
@@ -222,7 +221,7 @@ int main(void) {
     }
 
     // the cut splits the nonzero codes roughly in half; zeros go left
-    misc_xint_t cut = MAX_CODE / 2;
+    uint16_t cut = MAX_CODE / 2;
 
     for (size_t si = 0; si < sizeof(segments) / sizeof(segments[0]); ++si) {
       size_t k = segments[si];

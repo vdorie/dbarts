@@ -15,8 +15,6 @@
 #  define COMPILER_SUPPORTS_NEON 1
 #endif
 
-#define XINT_TYPE uint16_t
-
 #define PACKAGE_BUGREPORT "vdorie@gmail.com"
 #define PACKAGE_NAME "dbarts"
 #define PACKAGE_STRING "dbarts 1.0-0"

@@ -33,8 +33,7 @@ generated <- file.path(
     "src/Makevars",
     "src/config.hpp",
     "src/misc/config.h",
-    "src/external/config.h",
-    "src/include/misc/types.h"
+    "src/external/config.h"
   )
 )
 files <- list.files(

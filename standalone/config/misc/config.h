@@ -20,4 +20,3 @@
 #if defined(__aarch64__)
 #  define COMPILER_SUPPORTS_NEON 1
 #endif
-#define XINT_TYPE uint16_t

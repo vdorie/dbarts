@@ -72,7 +72,7 @@ sublibs:
 	done
 
 clean: subclean
-	@-rm -f include/misc/types.h config.hpp
+	@-rm -f config.hpp
 	@-rm -rf .libs _libs
 	@-rm -f *.o $(SHLIB)
 

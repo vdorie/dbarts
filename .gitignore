@@ -13,7 +13,6 @@ autom4te.cache
 src/config.hpp
 src/external/config.h
 src/misc/config.h
-src/include/misc/types.h
 scratch
 
 # clangd: machine-specific paths / local index (regenerate per machine)

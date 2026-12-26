@@ -8,16 +8,11 @@ AC_CONFIG_AUX_DIR([tools/build-aux])
 AC_CONFIG_HEADERS([src/config.hpp])
 AC_CONFIG_HEADERS([src/misc/config.h])
 AC_CONFIG_HEADERS([src/external/config.h])
-AC_CONFIG_HEADERS([src/include/misc/types.h])
 
 m4_include([tools/m4/ax_check_compile_flag.m4])
 m4_include([tools/m4/ax_pthread.m4])
 m4_include([tools/m4/ax_compiler_vendor.m4])
 m4_include([tools/m4/ax_compiler_ext.m4])
-
-# the type of a predictor code in src/include/misc/types.h, which no code of the
-# package reads any more: the engine has its own, xint_t (src/bartcore/data.hpp)
-AC_DEFINE_UNQUOTED(XINT_TYPE, uint16_t, [Define to the integer type used to represent feature map.])
 
 # The reference build makes the draws that are compared between processors: it
 # spreads a leaf's rows over the same number of sums on every one
@@ -41,10 +36,11 @@ AC_SUBST(REFERENCE_BUILD_FLAG)
 # Three 0.9-x configure options, removed for 1.0-0 (dec-B107): DESCRIPTION no
 # longer claims a BayesTree drop-in, so nothing steers a matching build; the
 # second blocked while fits were added or deleted, for package reloading, and
-# the engine no longer has that hazard; XINT_TYPE is fixed at uint16_t
-# engine-wide (above). Each errors only when the caller passes it explicitly,
-# so a build that never touched these flags is unaffected. Stubs for one
-# release only; NEWS and TODO track outright removal next release.
+# the engine no longer has that hazard; a predictor's cut codes are always 16
+# bits wide (xint_t, src/bartcore/data.hpp). Each errors only when the caller
+# passes it explicitly, so a build that never touched these flags is
+# unaffected. Stubs for one release only; NEWS and TODO track outright removal
+# next release.
 AC_ARG_ENABLE([match-bayes-tree],
   [AS_HELP_STRING([--enable-match-bayes-tree],
     [removed for 1.0-0; dbarts no longer builds a BayesTree-matching stream])],
@@ -55,8 +51,8 @@ AC_ARG_ENABLE([thread-safe-unload],
   [AC_MSG_ERROR([--enable-thread-safe-unload was removed for 1.0-0; it blocked while fits were added or deleted, for package reloading, which the engine no longer needs, so there is no replacement, and this stub itself is deleted in the next release])])
 AC_ARG_WITH([xint-size],
   [AS_HELP_STRING([--with-xint-size],
-    [removed for 1.0-0; XINT_TYPE is fixed at uint16_t engine-wide])],
-  [AC_MSG_ERROR([--with-xint-size was removed for 1.0-0; XINT_TYPE is fixed at uint16_t engine-wide with no build-time override, and this stub itself is deleted in the next release])])
+    [removed for 1.0-0; predictors are always stored in 16 bits])],
+  [AC_MSG_ERROR([--with-xint-size was removed for 1.0-0; predictors are always stored in 16 bits, so there is no replacement, and this stub itself is deleted in the next release])])
 
 # Checks for programs.
 : ${R_HOME=`R RHOME`}
