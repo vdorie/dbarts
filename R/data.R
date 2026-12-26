@@ -1739,6 +1739,12 @@ qualifyFunctionName <- function(head, env) {
     return(head)
   }
   fnEnv <- environment(fn)
+  # attaching a package may make a generic of a function of another, as Matrix
+  # does of mean; it is that function still
+  if (methods::is(fn, "genericFunction") && isNamespaceLoaded(fn@package)) {
+    fnEnv <- asNamespace(fn@package)
+    fn <- get0(name, envir = fnEnv, mode = "function", ifnotfound = fn)
+  }
   if (identical(fnEnv, baseenv()) || identical(fnEnv, .BaseNamespaceEnv)) {
     return(head)
   }

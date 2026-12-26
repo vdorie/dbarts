@@ -259,3 +259,17 @@ rm(
   xbartInside,
   bartBTInside
 )
+
+# ---- a generic that a package makes of a function of another is that function
+
+rows <- data.frame(x = c(0.1, 0.4, 0.9, 0.2), y = c(1, 2, 3, 5))
+withGeneric <- function(data) {
+  # as attaching Matrix makes one of mean
+  suppressMessages(methods::setGeneric("mean", where = environment()))
+  expect_true(methods::is(get("mean"), "genericFunction"))
+  dbartsData(y ~ I(x - mean(x)), data, test = data[1:3, ])
+}
+expect_equal(
+  as.vector(withGeneric(rows)@x.test),
+  rows$x[1:3] - mean(rows$x[1:3])
+)
