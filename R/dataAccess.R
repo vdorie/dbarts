@@ -153,9 +153,9 @@ dataOffset <- function(data) {
   data
 }
 
-## The response of a multinomial or binomial object, its n x K counts, the
-## aft status, and the multinomial category offset: slots on a block-holding
-## object, columns of a model frame.
+## The response of a multinomial or binomial object, its n x K counts, which no
+## other object carries, the aft status, and the multinomial category offset:
+## slots on a block-holding object, columns of a model frame.
 dataCounts <- function(data) {
   if (dataHoldsModelFrame(data)) {
     response <- .subset2(data@model.frame, 1L)

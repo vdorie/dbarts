@@ -4035,15 +4035,12 @@ zeroTestOffset <- function(
       )
     }
   }
-  value <- valuePerRow(value, "offset.test", testRows)
-  if (!is.numeric(value) || !(length(value) %in% c(1L, testRows))) {
-    stop(
-      "the zero part's 'offset.test' must be one number or one per test row (",
-      testRows,
-      ")",
-      call. = FALSE
-    )
-  }
+  value <- valuePerRow(
+    value,
+    "offset.test",
+    testRows,
+    rows = "test row for the zero part"
+  )
   if (anyNA(value)) {
     stop("'offset.test' contains missing values", call. = FALSE)
   }
@@ -4664,15 +4661,7 @@ hazardSurvivalProbabilities <- function(
       # an offset given with no newdata replaces each subject's own at every
       # period (dec-B340), off the stored latent draws and so with no trees:
       # the subject's own comes off, the new one goes on, then the link
-      offset <- valuePerRow(offset, "offset", n)
-      if (!length(offset) %in% c(1L, n)) {
-        stop(
-          "'offset' must be one number or one per test subject (",
-          n,
-          ")",
-          call. = FALSE
-        )
-      }
+      offset <- valuePerRow(offset, "offset", n, rows = "test subject")
       subjects <- trainingRowsAnswered(n, na.action, offset, NULL)
       offset <- fillMissingChannel(offset, 0)
       latent <- extract(
@@ -4738,15 +4727,7 @@ hazardSurvivalProbabilities <- function(
       # period (dec-B340); the hazards of a subject past its event period are
       # not stored, so this arm replays the trees as it always has
       if (!is.null(offset)) {
-        offset <- valuePerRow(offset, "offset", n)
-        if (!length(offset) %in% c(1L, n)) {
-          stop(
-            "'offset' must be one number or one per training subject (",
-            n,
-            ")",
-            call. = FALSE
-          )
-        }
+        offset <- valuePerRow(offset, "offset", n, rows = "training subject")
         subjects <- trainingRowsAnswered(n, na.action, offset, NULL)
         offset <- fillMissingChannel(offset, 0)
         bigOffset <- rep(rep_len(as.double(offset), n), times = K)
@@ -5076,7 +5057,12 @@ survivalProbabilities.bart <- function(
     } else {
       numTrainingRows(object)
     }
-    offset <- valuePerRow(offset, "offset", numSubjects)
+    offset <- valuePerRow(
+      offset,
+      "offset",
+      numSubjects,
+      rows = if (sample == "test") "test row" else "training row"
+    )
     subjects <- trainingRowsAnswered(numSubjects, na.action, offset, NULL)
     if (!is.null(subjects)) {
       offset <- fillMissingChannel(offset, 0)
@@ -5087,7 +5073,7 @@ survivalProbabilities.bart <- function(
       if (is.null(offset)) {
         object
       } else {
-        withTestOffset(object, offset, complete = FALSE)
+        withTestOffset(object, offset)
       },
       type = "bart",
       sample = "test",
@@ -5098,7 +5084,7 @@ survivalProbabilities.bart <- function(
       if (is.null(offset)) {
         object
       } else {
-        withTrainingOffset(object, offset, complete = FALSE)
+        withTrainingOffset(object, offset)
       },
       type = "bart",
       sample = "train",

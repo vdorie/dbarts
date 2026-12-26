@@ -3110,6 +3110,27 @@ resolveUpdateState <- function(updateState, control) {
   if (is.null(updateState)) control@updateState else updateState
 }
 
+## The test offset a sampler is given for the coded test rows 'x.test': one value
+## for each, one number standing for all, or NULL for none.
+testOffsetPerRow <- function(offset.test, x.test) {
+  if (is.null(offset.test)) {
+    return(NULL)
+  }
+  if (is.null(x.test)) {
+    stop("when test matrix is NULL, test offset must be as well")
+  }
+  n <- nrow(x.test)
+  offset.test <- as.double(valuePerRow(offset.test, "offset.test", n))
+  refuseMissingTestOffset(offset.test)
+  if (length(offset.test) == 1L) {
+    offset.test <- rep_len(offset.test, n)
+  }
+  if (length(offset.test) != n) {
+    stop("'offset.test' must have the same number of rows as 'x.test'")
+  }
+  offset.test
+}
+
 ## NULL is the one way to say "no test offset", as it is for lm's offset; an
 ## NA is a missing value, and nothing on these paths routes missing rows.
 refuseMissingTestOffset <- function(offset.test) {
@@ -3159,20 +3180,8 @@ predictCodedTest <- function(sampler, x.test, offset.test, n.threads) {
         " categories"
       )
     }
-  } else if (!is.null(offset.test)) {
-    offset.test <- as.double(
-      valuePerRow(offset.test, "offset.test", nrow(x.test))
-    )
-    refuseMissingTestOffset(offset.test)
-    if (length(offset.test) == 1L) {
-      offset.test <- rep_len(offset.test, nrow(x.test))
-    }
-
-    if (!identical(length(offset.test), nrow(x.test))) {
-      stop(
-        "'offset.test' must have the same number of rows as 'x.test'"
-      )
-    }
+  } else {
+    offset.test <- testOffsetPerRow(offset.test, x.test)
   }
 
   .Call(
@@ -5305,23 +5314,7 @@ dbartsSampler <- setRefClass(
         dataPredictors(data),
         missing.seen = dataMissingSeen(data)
       )
-      if (is.null(x.test) && !is.null(offset.test)) {
-        stop("when test matrix is NULL, test offset must be as well")
-      }
-      if (!is.null(offset.test)) {
-        offset.test <- as.double(
-          valuePerRow(offset.test, "offset.test", nrow(x.test))
-        )
-        refuseMissingTestOffset(offset.test)
-        if (length(offset.test) == 1L) {
-          offset.test <- rep_len(offset.test, nrow(x.test))
-        }
-        if (!identical(length(offset.test), nrow(x.test))) {
-          stop(
-            "'offset.test' must have the same number of rows as 'x.test'"
-          )
-        }
-      }
+      offset.test <- testOffsetPerRow(offset.test, x.test)
 
       selfEnv <- parent.env(environment())
       oldX.test <- data@x.test
@@ -5358,23 +5351,7 @@ dbartsSampler <- setRefClass(
       ptr <- getPointer()
       selfEnv <- parent.env(environment())
 
-      if (!is.null(offset.test)) {
-        offset.test <- as.double(
-          valuePerRow(offset.test, "offset.test", NROW(data@x.test))
-        )
-        refuseMissingTestOffset(offset.test)
-        if (is.null(data@x.test)) {
-          stop("when test matrix is NULL, test offset must be as well")
-        }
-        if (length(offset.test) == 1L) {
-          offset.test <- rep_len(offset.test, nrow(data@x.test))
-        }
-        if (length(offset.test) != nrow(data@x.test)) {
-          stop(
-            "'offset.test' must have the same number of rows as 'x.test'"
-          )
-        }
-      }
+      offset.test <- testOffsetPerRow(offset.test, data@x.test)
       oldOffset.test <- data@offset.test
       selfEnv$dataHeld@offset.test <- offset.test
       tryResult <- tryCatch(

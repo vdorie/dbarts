@@ -707,7 +707,7 @@ predictTermOffset <- function(data, newdata, offset, caller = "predict") {
   if (missing(newdata) || is.null(newdata)) {
     return(offset)
   }
-  offset <- valuePerRow(offset, "offset", NROW(newdata))
+  offset <- valuePerRow(offset, "offset", numNewRows(newdata))
   argument <- evaluateOffsetArgument(dataWritten(data, "offset"), newdata)
   if (isFALSE(argument)) {
     if (is.null(offset)) {
@@ -850,7 +850,9 @@ newdataWeightsColumn <- function(object, newdata) {
     eval(argument[[2L]], columns, storedValues(attr(argument, "values"))),
     error = function(e) NULL
   )
-  if (is.null(dim(value)) && length(value) == NROW(newdata)) {
+  n <- numNewRows(newdata)
+  value <- rowValues(value, n)
+  if (is.null(dim(value)) && length(value) == n) {
     if (is.character(value) || is.factor(value) || is.logical(value)) {
       stop(
         "the fit's weights column in 'newdata' must be numeric",
@@ -861,7 +863,7 @@ newdataWeightsColumn <- function(object, newdata) {
   if (
     !is.numeric(value) ||
       !is.null(dim(value)) ||
-      length(value) != NROW(newdata)
+      length(value) != n
   ) {
     return(NULL)
   }
@@ -934,31 +936,14 @@ newdataPrecisionWeights <- function(object, column) {
   }
 }
 
-## the replacement offset as one number per row of the set 'rows' names, less
-## the fit's own there ('old'). A missing value is refused unless the caller
-## has answered it already ('complete' FALSE, predict's, whose na.action has
-## filled the rows it sets aside).
+## the replacement offset, one number or one per row (valuePerRow) with the rows
+## na.action sets aside filled, less the fit's own there ('old')
 trainingOffsetShift <- function(
   object,
   offset,
   nObs,
-  old = object[["offset"]],
-  rows = "training row",
-  complete = TRUE
+  old = object[["offset"]]
 ) {
-  if (
-    !is.numeric(offset) || !(length(offset) %in% c(1L, nObs)) || anyNA(offset)
-  ) {
-    stop(
-      "'offset' must be one number or one per ",
-      rows,
-      " (",
-      nObs,
-      ")",
-      if (complete) ", none missing",
-      call. = FALSE
-    )
-  }
   if (!all(is.finite(offset))) {
     stop("'offset' must be finite", call. = FALSE)
   }
@@ -971,14 +956,14 @@ shiftObservations <- function(x, shift) {
 }
 
 ## the fit with its training draws moved onto the replacement offset
-withTrainingOffset <- function(object, offset, complete = TRUE) {
+withTrainingOffset <- function(object, offset) {
   shifted <- object
   if (inherits(object, "bartNegbin")) {
     latent <- object$latent.train
     nObs <- dim(latent)[length(dim(latent))]
     shifted$latent.train <- shiftObservations(
       latent,
-      trainingOffsetShift(object, offset, nObs, complete = complete)
+      trainingOffsetShift(object, offset, nObs)
     )
     shifted$yhat.train <- negbinMeanCounts(shifted$latent.train)
   } else if (inherits(object, "bartOrdinal")) {
@@ -987,7 +972,7 @@ withTrainingOffset <- function(object, offset, complete = TRUE) {
     nObs <- ncol(latent)
     latent <- shiftObservations(
       latent,
-      trainingOffsetShift(object, offset, nObs, complete = complete)
+      trainingOffsetShift(object, offset, nObs)
     )
     thresholds <- object$thresholds
     if (length(dim(thresholds)) > 2L) {
@@ -1018,7 +1003,7 @@ withTrainingOffset <- function(object, offset, complete = TRUE) {
     nObs <- dim(yhat)[length(dim(yhat))]
     shifted$yhat.train <- shiftObservations(
       yhat,
-      trainingOffsetShift(object, offset, nObs, complete = complete)
+      trainingOffsetShift(object, offset, nObs)
     )
   }
   shifted
@@ -1073,7 +1058,7 @@ withTrainingBases <- function(object, bases) {
 
 ## the fit with its test draws moved onto the replacement offset of the test
 ## rows, which a fit stores as offset.test
-withTestOffset <- function(object, offset, complete = TRUE) {
+withTestOffset <- function(object, offset) {
   shifted <- object
   yhat <- object$yhat.test
   nObs <- dim(yhat)[length(dim(yhat))]
@@ -1083,9 +1068,7 @@ withTestOffset <- function(object, offset, complete = TRUE) {
       object,
       offset,
       nObs,
-      old = object[["offset.test"]],
-      rows = "test row",
-      complete = complete
+      old = object[["offset.test"]]
     )
   )
   shifted
@@ -1250,7 +1233,7 @@ trainingRowDraws <- function(
   }
   nObs <- trainingRowCount(object)
   if (!inherits(object, "bartMultinomial")) {
-    offset <- valuePerRow(offset, "offset", nObs)
+    offset <- valuePerRow(offset, "offset", nObs, rows = "training row")
   }
   if (!is.null(weights)) {
     weights <- readTrainingRowWeights(nObs, weights)
@@ -1265,7 +1248,7 @@ trainingRowDraws <- function(
   }
   source <- if (is.null(bases)) object else withTrainingBases(object, bases)
   if (!is.null(offset)) {
-    source <- withTrainingOffset(source, offset, complete = FALSE)
+    source <- withTrainingOffset(source, offset)
   }
   if (!is.null(weights)) {
     source[["ppd.weights"]] <- weights
@@ -1611,7 +1594,7 @@ predict.bart <- function(
     ))
   }
 
-  weights <- readPredictWeights(weights, NROW(newdata))
+  weights <- readPredictWeights(weights, numNewRows(newdata))
   # a binomial's new rows giving its trials, and no weights stated, draw at
   # them (dec-B638, dec-B734); a row whose trials are unknown is answered by
   # na.action as a missing weight is (dec-B641)
@@ -3624,7 +3607,7 @@ predict.bartMultinomial <- function(
     "offset",
     identical(object$levels.source, "index")
   )
-  weights <- readPredictWeights(weights, NROW(newdata))
+  weights <- readPredictWeights(weights, numNewRows(newdata))
   # a count fit's new rows giving its trials, and no weights stated, draw at
   # them, as a binomial's do (dec-B741)
   trials <- NULL
@@ -4070,7 +4053,7 @@ predict.bartOrdinal <- function(
   # after the store check, whose absence the default here would otherwise
   # report as a missing slot
   n.threads <- validatePredictThreads(n.threads)
-  weights <- readPredictWeights(weights, NROW(newdata))
+  weights <- readPredictWeights(weights, numNewRows(newdata))
   offset <- predictTermOffset(object$fit$data, newdata, offset)
   column <- if (type == "ppd" && is.null(weights)) {
     newdataWeightsColumn(object, newdata)
@@ -4450,7 +4433,7 @@ predict.bartNegbin <- function(
   # after the store check, whose absence the default here would otherwise
   # report as a missing slot
   n.threads <- validatePredictThreads(n.threads)
-  weights <- readPredictWeights(weights, NROW(newdata))
+  weights <- readPredictWeights(weights, numNewRows(newdata))
   offset <- predictTermOffset(object$fit$data, newdata, offset)
   # a missing offset or weight row is incomplete the same way an unroutable
   # predictor is (dec-A89)
@@ -5319,7 +5302,7 @@ predict.bartHurdle <- function(
       na.action
     ))
   }
-  weights <- readPredictWeights(weights, NROW(newdata))
+  weights <- readPredictWeights(weights, numNewRows(newdata))
   if (is.null(object$zero[["fit"]]) || !object$zero$fit$control@keepTrees) {
     refuseWithoutTrees("predict")
   }
@@ -5413,8 +5396,7 @@ withPositiveTrainingOffset <- function(object, offset, nObs) {
     object,
     offset,
     nObs,
-    old = if (!is.null(old)) old[seq_len(nObs)],
-    complete = FALSE
+    old = if (!is.null(old)) old[seq_len(nObs)]
   )
   object$yhat.test <- shiftObservations(
     yhat,
@@ -5495,19 +5477,9 @@ hurdleTrainingDraws <- function(
     weights <- readTrainingRowWeights(nObs, weights)
   }
   for (name in names(given)) {
-    element <- valuePerRow(given[[name]], "offset", nObs)
-    given[name] <- list(element)
-    if (
-      !is.null(element) &&
-        (!is.numeric(element) || !(length(element) %in% c(1L, nObs)))
-    ) {
-      stop(
-        "'offset' must be one number or one per training row (",
-        nObs,
-        ")",
-        call. = FALSE
-      )
-    }
+    given[name] <- list(
+      valuePerRow(given[[name]], "offset", nObs, rows = "training row")
+    )
   }
   rows <- trainingRowsAnswered(
     nObs,
@@ -5526,7 +5498,7 @@ hurdleTrainingDraws <- function(
   # draws: the zero part's training channel is shifted, and the positive part's
   # are the first n columns of its test channel
   if (!is.null(given$zero)) {
-    object$zero <- withTrainingOffset(object$zero, given$zero, complete = FALSE)
+    object$zero <- withTrainingOffset(object$zero, given$zero)
   }
   if (!is.null(given$positive)) {
     object$positive <- withPositiveTrainingOffset(

@@ -1097,14 +1097,6 @@ nameObservationMargin <- function(x, names, trailing = 0L) {
   x
 }
 
-# The multinomial capability probe: a data object carrying the n x K count
-# response is a multinomial one, on both the fitting and the mutation surfaces.
-# A capability test rather than a forest count, for the reason
-# samplerCarriesAmplitudes is one.
-dataCounts <- function(data) {
-  data@counts
-}
-
 ## Whether a multinomial data object's response was written as a factor (TRUE)
 ## or as a count matrix (FALSE); NA where it carries no counts, and for an
 ## object saved before the slot existed.
@@ -2788,11 +2780,12 @@ formulaTermOffset <- function(x.train, newdata, argument) {
     argument,
     "the formula's offset() term"
   )
-  n <- if (is.data.frame(newdata)) nrow(newdata) else NROW(newdata[[1L]])
+  n <- numNewRows(newdata)
   result <- numeric(n)
   values <- storedValues(attr(terms, "values"))
   for (i in offsets) {
-    value <- as.double(eval(predvars[[i + 1L]], newdata, values))
+    value <- eval(predvars[[i + 1L]], newdata, values)
+    value <- as.double(rowValues(value, n))
     if (length(value) != n && length(value) != 1L) {
       stop(
         "the formula's offset() term '",
@@ -2990,12 +2983,11 @@ evaluateOffsetArgument <- function(argument, newdata, training = FALSE) {
   if (isTRUE(argument$training.rows) && !training && !given) {
     return(FALSE)
   }
-  n <- NROW(newdata)
+  n <- numNewRows(newdata)
   value <- tryCatch(
-    as.double(eval(
-      argument$formula[[2L]],
-      data,
-      storedValues(argument$values)
+    as.double(rowValues(
+      eval(argument$formula[[2L]], data, storedValues(argument$values)),
+      n
     )),
     error = function(e) NULL
   )
@@ -3174,6 +3166,20 @@ denseColumn <- function(column) {
   }
 }
 
+## A plain list of columns as a data frame. as.data.frame() refuses a sparse one,
+## which is held as it is.
+dataFrameOfColumns <- function(columns) {
+  n <- numNewRows(columns)
+  sparse <- vapply(columns, isSparseDataFrameColumn, FALSE)
+  columns[!sparse] <- lapply(columns[!sparse], rowValues, n)
+  frame <- as.data.frame(columns[!sparse], optional = TRUE)
+  if (!any(sparse)) {
+    return(frame)
+  }
+  columns[!sparse] <- frame
+  structure(columns, class = "data.frame", row.names = .set_row_names(n))
+}
+
 validateXTest <- function(
   x.test,
   x.train,
@@ -3196,7 +3202,7 @@ validateXTest <- function(
     if (length(x.test) == 0L || length(unique(lengths(x.test))) != 1L) {
       stop("'test' must be a data frame, a matrix or a vector")
     }
-    x.test <- as.data.frame(x.test, optional = TRUE)
+    x.test <- dataFrameOfColumns(x.test)
   }
   x.test <- asNumericPredictors(x.test)
   # a vector is one row, its names those of the columns
@@ -4715,13 +4721,44 @@ rowValues <- function(value, n) {
 }
 
 # The same where a vector is what is taken: any other shape is refused.
-# 'single' is whether one number stands for every row.
-valuePerRow <- function(value, argument, n, single = TRUE) {
+# 'single' is whether one number stands for every row. 'rows', the word for a
+# row, has the length held to one or 'n' and the values to numbers, a missing
+# one being its row's na.action's to answer; without it both are the caller's
+# to refuse.
+valuePerRow <- function(value, argument, n, single = TRUE, rows = NULL) {
   value <- rowValues(value, n)
   if (length(dim(value)) > 1L) {
     refuseMatrixValues(value, argument, multinomial = FALSE, single = single)
   }
+  if (is.null(rows) || is.null(value)) {
+    return(value)
+  }
+  isNumber <- is.numeric(value) || (is.logical(value) && all(is.na(value)))
+  if (!isNumber || !(length(value) %in% c(1L, n))) {
+    stop(
+      "'",
+      argument,
+      "' must be one number or one per ",
+      rows,
+      " (",
+      n,
+      ")",
+      call. = FALSE
+    )
+  }
   value
+}
+
+# The number of rows of new data, given as a data frame, a matrix, a plain list
+# of columns or a vector, which is one row.
+numNewRows <- function(newdata) {
+  if (is.list(newdata) && !is.object(newdata)) {
+    if (length(newdata) > 0L) NROW(newdata[[1L]]) else 0L
+  } else if (is.numeric(newdata) && is.null(dim(newdata))) {
+    1L
+  } else {
+    NROW(newdata)
+  }
 }
 
 # The refusal of a matrix where a value for each row is taken. A matrix 'offset'
@@ -5396,6 +5433,13 @@ dbartsData <- function(
     # names no row.
     matchedCall <- handOn(matchedCall, list(formula = formula))
     if (!dataIsMissing) {
+      if (is.list(data) && !is.data.frame(data)) {
+        # a plain list may hold a value for each row as a matrix of one row
+        total <- formulaRowsTotal(formula, data)
+        data[] <- lapply(data, function(column) {
+          if (NROW(column) == 1L) rowValues(column, total) else column
+        })
+      }
       matchedCall <- handOn(matchedCall, list(data = data))
       frameData <- data
       frameColumns <- if (is.environment(data)) {
