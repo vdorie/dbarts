@@ -236,8 +236,6 @@ void misc_simd_init(void) {
   misc_simd_setSIMDInstructionSet(i);
 }
 
-extern void misc_stat_setSIMDInstructionSet(misc_simd_instructionSet i);
-
 void misc_simd_setSIMDInstructionSet(misc_simd_instructionSet i)
 {
   // Mutates the global dispatch function pointers without synchronization:
@@ -295,7 +293,5 @@ void misc_simd_setSIMDInstructionSet(misc_simd_instructionSet i)
     misc_addScalarToVectorInPlace = & misc_addScalarToVectorInPlace_c;
     misc_setVectorToConstant = &misc_setVectorToConstant_c;
   }
-  
-  misc_stat_setSIMDInstructionSet(i);
 }
 

@@ -601,7 +601,6 @@ clean:
 	rm -f build-standalone/misc/simd.o
 	rm -f build-standalone/misc/thread.o build-standalone/misc/linearAlgebra_neon.o
 	rm -f build-standalone/misc/linearAlgebra_sse2.o
-	rm -f build-standalone/misc/moments_sse2.o
 	rm -f build-standalone/misc/linearAlgebra_avx.o
 	rm -f build-standalone/misc/libmisc.a
 	rm -f build-standalone/external/pnorm.o build-standalone/external/pnorm.d

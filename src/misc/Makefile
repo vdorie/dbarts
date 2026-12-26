@@ -21,7 +21,7 @@ INCLUDE_DIR=../include
 
 PKG_CPPFLAGS=-I$(INCLUDE_DIR) $(PTHREAD_CPPFLAGS)
 
-simd.source.sse2.true = linearAlgebra_sse2.c moments_sse2.c
+simd.source.sse2.true = linearAlgebra_sse2.c
 simd.source.sse2.false =
 simd.source.sse2 = $(simd.source.sse2.$(have.sse2))
 
@@ -91,15 +91,8 @@ linearAlgebra_neon.o : linearAlgebra_neon.c $(INCLUDE_DIR)/misc/linearAlgebra.h
 logGamma.o : logGamma.c $(INCLUDE_DIR)/misc/stats.h
 	$(CC) $(ALL_CPPFLAGS) $(ALL_CFLAGS) -c $< -o $@
 
-moments.o : moments.c $(INCLUDE_DIR)/misc/stats.h $(INCLUDE_DIR)/misc/simd.h
+moments.o : moments.c $(INCLUDE_DIR)/misc/stats.h
 	$(CC) $(ALL_CPPFLAGS) $(ALL_CFLAGS) -c $< -o $@
-
-moments_sse2.true = $(CC) $(ALL_CPPFLAGS) $(ALL_CFLAGS) $(SSE2_FLAG) -c $< -o $@
-moments_sse2.false = touch $@
-compile.moments_sse2 = $(moments_sse2.$(have.sse2))
-
-moments_sse2.o : moments_sse2.c $(INCLUDE_DIR)/misc/stats.h
-	$(compile.moments_sse2)
 
 simd.o : simd.c $(INCLUDE_DIR)/misc/simd.h
 	$(CC) $(ALL_CPPFLAGS) $(ALL_CFLAGS) -c $< -o $@

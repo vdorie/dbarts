@@ -13,7 +13,6 @@
 
 #include <misc/stddef.h>
 #include <misc/simd.h>
-#include <misc/stats.h>
 #include <misc/linearAlgebra.h>
 
 static const size_t sizes[] = { 1024, 16384, 262144 };
@@ -67,54 +66,12 @@ static void report(const char* kernel, const char* variant, const char* inst,
 }
 
 // Shared buffers, sized once.
-static misc_index_t pristineIndices[MAX_N];
-static double z[MAX_N], w[MAX_N], y2[MAX_N];
+static double z[MAX_N], y2[MAX_N];
 
 static void fillInputs(void) {
   for (size_t i = 0; i < MAX_N; ++i) {
     z[i] = nextUniform() - 0.5;
-    w[i] = nextUniform() + 0.5;
     y2[i] = nextUniform();
-    pristineIndices[i] = (misc_index_t) i;
-  }
-  // Fisher-Yates so indexed kernels see scattered access.
-  for (size_t i = MAX_N - 1; i > 0; --i) {
-    size_t j = nextRand() % (i + 1);
-    misc_index_t temp = pristineIndices[i];
-    pristineIndices[i] = pristineIndices[j];
-    pristineIndices[j] = temp;
-  }
-}
-
-static void benchMoments(const char* inst) {
-  for (size_t s = 0; s < NUM_SIZES; ++s) {
-    size_t n = sizes[s], reps = repsFor(n);
-    double nEff;
-
-    uint64_t start = nsecNow();
-    for (size_t r = 0; r < reps; ++r)
-      sink_d = misc_computeMean(z, n);
-    report("computeMean", "full", inst, n, reps, nsecNow() - start);
-
-    start = nsecNow();
-    for (size_t r = 0; r < reps; ++r)
-      sink_d = misc_computeIndexedMean(z, pristineIndices, n);
-    report("computeIndexedMean", "shuffled", inst, n, reps, nsecNow() - start);
-
-    start = nsecNow();
-    for (size_t r = 0; r < reps; ++r)
-      sink_d = misc_computeWeightedMean(z, n, w, &nEff);
-    report("computeWeightedMean", "full", inst, n, reps, nsecNow() - start);
-
-    start = nsecNow();
-    for (size_t r = 0; r < reps; ++r)
-      sink_d = misc_computeVarianceForKnownMean(z, n, 0.0);
-    report("computeVarianceForKnownMean", "full", inst, n, reps, nsecNow() - start);
-
-    start = nsecNow();
-    for (size_t r = 0; r < reps; ++r)
-      sink_d = misc_computeIndexedWeightedVarianceForKnownMean(z, pristineIndices, n, w, 0.0);
-    report("computeIndexedWeightedVarianceForKnownMean", "shuffled", inst, n, reps, nsecNow() - start);
   }
 }
 
@@ -158,7 +115,6 @@ int main(void) {
   for (size_t c = 0; c < numCandidates; ++c) {
     misc_simd_setSIMDInstructionSet(candidates[c]);
     const char* inst = instName(candidates[c]);
-    benchMoments(inst);
     benchVectorOps(inst);
   }
 
