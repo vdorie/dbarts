@@ -468,6 +468,24 @@ weighted <- dbartsData(
 )
 expect_identical(weightReadings, 1L)
 expect_identical(weighted@weights, onceData$w)
+readers <- list(read = readWeights)
+for (weights in list(
+  quote(readWeights(onceData$w)),
+  quote((function(w) readWeights(w))(w)),
+  quote(readers$read(w))
+)) {
+  weightReadings <- 0L
+  weighted <- eval(
+    bquote(dbartsData(
+      y ~ x1 + id,
+      onceData,
+      weights = .(weights),
+      keep.data = FALSE
+    ))
+  )
+  expect_identical(weightReadings, 1L, info = deparse1(weights))
+  expect_identical(weighted@weights, onceData$w)
+}
 # With the matrix interface the predictors and the response are each
 # evaluated once, in the order written: a response that names the rows the
 # predictors drew is the response of the rows the fit holds, at every door.
@@ -643,7 +661,17 @@ stackSizes <- vapply(
 expect_true(all(stackSizes > 0))
 expect_true(all(stackSizes < 20000))
 expect_true(all(abs(stackSizes[, 2L] - stackSizes[, 1L]) < 100))
-rm(weightReadings, readWeights, weighted, onceX, xDraws, drawX, ofDrawn)
+rm(
+  weightReadings,
+  readWeights,
+  readers,
+  weights,
+  weighted,
+  onceX,
+  xDraws,
+  drawX,
+  ofDrawn
+)
 rm(onceCounts, onceLevels, matrixDoors, stackSize, stackSizes)
 # 'subset' selects training rows and never rows of 'test'
 onceTest <- onceData[1:25, ]

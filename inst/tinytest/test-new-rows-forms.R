@@ -528,6 +528,26 @@ others <- d[n:1, ]
 rates <- list(v = d$w)
 v <- d$w
 twice <- function(x) 2 * x
+perRow <- function(x) x * v
+some <- function(x) ifelse(x > 1.5, v, 1)
+byDefault <- function(x, z = v) x * z
+byClosure <- local({
+  z <- v
+  function(x) x * z
+})
+byCall <- function(x) perRow(x)
+byDollar <- function(x) x * d$w
+byGet <- function(x) x * get("v")
+byEval <- function(x) x * eval(parse(text = "v"))
+byName <- function(x) do.call("perRow", list(x))
+half <- n / 2
+byPlace <- function(x) x * rep(1:2, each = half)
+# mean() as attaching Matrix makes it
+large <- local({
+  mean <- methods::getGeneric("mean", where = asNamespace("Matrix"))
+  function(x) ifelse(x > 100, 1000, 100 * x) / mean(x)
+})
+own <- list(twice = twice)
 weightsOf <- list(
   list(quote(d$w), NULL),
   list(quote(rates$v), NULL),
@@ -538,6 +558,24 @@ weightsOf <- list(
   list(quote(twice(w)), quote(2 * w)),
   list(quote(twice(v)), quote(2 * v)),
   list(quote(twice(d$w)), NULL),
+  list(quote(sapply(w, function(z) twice(z))), quote(2 * w)),
+  list(quote(sapply(w, twice)), quote(2 * w)),
+  list(quote((function(z) twice(z) * 3)(w)), quote(6 * w)),
+  list(quote(own$twice(w)), quote(2 * w)),
+  list(quote(large(w)), quote(100 * w / mean(w))),
+  # what a function of the user's reads or makes for these very rows
+  list(quote(perRow(w)), NULL),
+  list(quote(some(w)), NULL),
+  list(quote(byDefault(w)), NULL),
+  list(quote(byClosure(w)), NULL),
+  list(quote(byCall(w)), NULL),
+  list(quote(byDollar(w)), NULL),
+  list(quote(byGet(w)), NULL),
+  list(quote(byEval(w)), NULL),
+  list(quote(byName(w)), NULL),
+  list(quote(byPlace(w)), NULL),
+  list(quote(twice(w) * rates$v), NULL),
+  list(quote(twice(w) * rep(1:2, each = half)), NULL),
   list(quote(w / sum(d$w)), quote(w / sum(d$w)))
 )
 for (weights in weightsOf) {

@@ -2141,8 +2141,11 @@ variablesReached <- function(expr, place, restoreSeed) {
 ## `values`, what else it reads, by name, with the values of `outside` beside
 ## them. `known` is the expression's value on the training rows, where its
 ## caller has it. With `keepsFunctions` the calls are not qualified, for a
-## caller that keeps the environment. `place` is where the expression finds its
-## variables, given to make it once for many.
+## caller that keeps the environment. With `once` an expression that calls a
+## function of the user's is not refused, nor evaluated, since the function may
+## count or draw: it is judged by what it can read (storeOwnCall), and kept with
+## its environment, `env`. `place` is where the expression finds its variables,
+## given to make it once for many.
 storeExpression <- function(
   expr,
   data,
@@ -2150,6 +2153,7 @@ storeExpression <- function(
   columns = names(data),
   known = NULL,
   keepsFunctions = FALSE,
+  once = FALSE,
   place = variablesPlace(data, env)
 ) {
   variables <- setdiff(expressionDataNames(expr), namesAssigned(expr))
@@ -2179,10 +2183,19 @@ storeExpression <- function(
   ofRows <- function(values, n) {
     is <- vapply(
       values,
-      function(x) (is.atomic(x) || isS4(x)) && NROW(x) == n,
+      function(x) (is.atomic(x) || isS4(x)) && (is.null(n) || NROW(x) == n),
       NA
     )
     names(values)[is]
+  }
+  if (once) {
+    own <- ownFunctions(expr, values, place)
+    if (length(own) > 0L) {
+      sizes <- vapply(values[ofRows(values, NULL)], NROW, 0L)
+      n <- if (isFrame) nrow(data) else max(sizes, 0L)
+      reads <- union(fixed, ofRows(values, n))
+      return(storeOwnCall(expr, values, reads, own, n, env, place))
+    }
   }
 
   restoreSeed <- protectRandomSeed()
@@ -2397,6 +2410,94 @@ storeExpression <- function(
     }
   }
   result(cut)
+}
+
+## The functions of no package that an expression calls or names, those of the
+## user's in a list, tools$scale(w), among them.
+ownFunctions <- function(expr, values, place) {
+  called <- lapply(
+    functionsNamed(expr),
+    get0,
+    envir = place,
+    mode = "function"
+  )
+  inLists <- unlist(lapply(unname(values), function(x) {
+    if (is.list(x)) Filter(function(f) is.function(f) && !isMadeByPackage(f), x)
+  }))
+  Filter(
+    function(f) is.function(f) && !isPackageCode(f),
+    c(called, unname(values), inLists)
+  )
+}
+
+## As storeExpression returns, for an expression that calls the functions `own`
+## of the user's: what other rows need is `reads`, the columns of the data and
+## the variables of `n` values that it names. The values are held at the training
+## rows' where there are none, and where what else it reads, itself or by way of
+## the functions, or the numbers written there could give a value to each of the
+## `n` rows.
+storeOwnCall <- function(expr, values, reads, own, n, env, place) {
+  values <- values[
+    !names(values) %in% reads & !vapply(values, is.function, NA)
+  ]
+  seen <- new.env()
+  count <- countValues(c(list(expr), values, own), seen)
+  # each piece of code, with the numbers it reads by name written in it
+  code <- list(writeNumbers(expr, values))
+  isUnseen <- readsUnseen(expr) || readsByWays(expr, place)
+  for (fn in seen$functions) {
+    parts <- c(unname(formals(fn)), body(fn))
+    # an argument with no default is an empty name
+    parts <- parts[!vapply(parts, identical, NA, quote(expr = ))]
+    names <- c(names(formals(fn)), unlist(lapply(parts, namesAssigned)))
+    names <- setdiff(unlist(lapply(parts, expressionDataNames)), names)
+    found <- mget(
+      as.character(names),
+      envir = environment(fn),
+      ifnotfound = list(NULL),
+      inherits = TRUE
+    )
+    code <- c(code, lapply(parts, writeNumbers, found))
+    isUnseen <- isUnseen ||
+      any(vapply(parts, readsByWays, NA, environment(fn)))
+  }
+  made <- prod(vapply(code, lengthMade, 0))
+  list(
+    expr = expr,
+    reads = reads,
+    held = length(reads) == 0L || isUnseen || count >= n || made >= n,
+    values = values,
+    env = env
+  )
+}
+
+## Whether code may read a variable that it does not name as one.
+readsByWays <- function(expr, place) {
+  ways <- c("get", "get0", "mget", "dynGet", "eval", "evalq")
+  any(ways %in% all.names(expr)) || readsByString(expr, list(), place)
+}
+
+writeNumbers <- function(expr, values) {
+  isNumber <- vapply(values, function(x) is.numeric(x) && length(x) == 1L, NA)
+  do.call(substitute, list(expr, values[isNumber]))
+}
+
+## As valuesMade, but 1 for a number that is an operand alone, x * 100, or is
+## compared with or chosen, ifelse(x > 100, 2, 1).
+lengthMade <- function(expr) {
+  if (!is.call(expr)) {
+    return(max(length(expr), 1))
+  }
+  elementwise <- c(
+    c("(", "{", "+", "-", "*", "/", "^", "%%", "%/%"),
+    c("==", "!=", "<", "<=", ">", ">=", "!", "&", "|", "&&", "||"),
+    c("if", "ifelse", "pmin", "pmax", "sqrt", "exp", "log", "abs", "round")
+  )
+  if (is.symbol(expr[[1L]]) && as.character(expr[[1L]]) %in% elementwise) {
+    prod(vapply(as.list(expr)[-1L], lengthMade, 0))
+  } else {
+    valuesMade(expr)
+  }
 }
 
 ## Where an expression finds its variables: in `data`, NULL for none, and then
@@ -2863,46 +2964,20 @@ offsetArgumentFormula <- function(
 ## training row, and evaluated nowhere else.
 matrixOffsetArgument <- list(training.rows = TRUE, matrix = TRUE)
 
-## As storeExpression, for one that calls a function of no package. It is kept
-## with the environment it was written in, to find the function, and is not
-## evaluated to see what it follows, since a function may count or draw: it reads
-## the columns of the data and the variables of as many values that it names, and
-## is held where it names none.
-storeOwnCall <- function(expr, data, env) {
-  names <- as.character(setdiff(expressionDataNames(expr), namesAssigned(expr)))
-  place <- variablesPlace(data, env)
-  found <- mget(names, envir = place, ifnotfound = list(NULL), inherits = TRUE)
-  found <- found[vapply(found, function(x) is.atomic(x) || isS4(x), NA)]
-  sizes <- vapply(found, NROW, 0L)
-  n <- if (is.data.frame(data)) nrow(data) else max(sizes, 0L)
-  reads <- union(
-    intersect(names, formulaDataNames(data)),
-    names(found)[sizes == n & sizes > 1L]
-  )
-  list(
-    expr = expr,
-    reads = reads,
-    held = length(reads) == 0L,
-    values = found[!names(found) %in% reads & sizes > 0L],
-    env = env
-  )
-}
-
 ## The 'weights' argument of a formula fit as written, kept in the data object's
 ## written slot: a one-sided formula of the expression as it is stored
 ## (storeExpression), with the columns other rows need for it as its "reads",
 ## be they columns of the fit's data or in the place of variables outside them,
 ## and what else it is evaluated with as its "values", so that other rows'
-## weights are found in them and never in the caller's frame. "held" is TRUE
+## weights are found in them and never in the caller's frame. One that calls a
+## function of the user's has its environment, to find it. "held" is TRUE
 ## where the values are the training rows' alone, as those of d$w and w[1:n] are.
 ## NULL for a constant.
 weightsArgumentFormula <- function(expr, env, data) {
   if (is.null(expr) || isDotsReference(expr)) {
     return(NULL)
   }
-  stored <- tryCatch(storeExpression(expr, data, env), error = function(e) {
-    storeOwnCall(expr, data, env)
-  })
+  stored <- storeExpression(expr, data, env, once = TRUE)
   if (!stored$held && length(stored$reads) == 0L) {
     return(NULL)
   }
