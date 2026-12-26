@@ -742,6 +742,14 @@ fit <- fitOf(quote(bart(given, d$y)), TRUE)
 fit$fit$setPredictor(d$a, "flag", forceUpdate = TRUE)
 expect_equal(model.frame(fit)$flag, d$a)
 expect_identical(model.frame(fit)$day, given$day)
+# a missing value set as NaN is missing in the class of the column as NA is
+fit <- fitOf(quote(bart(y ~ flag + g, d, factors = "indicators")), TRUE)
+fit$fit$setPredictor(replace(as.double(d$flag), 3L, NaN), "flag")
+expect_identical(model.frame(fit)$flag, replace(d$flag, 3L, NA))
+levelColumns <- outer(as.integer(d$g), 1:3, `==`) + 0
+levelColumns[5L, ] <- NaN
+fit$fit$setPredictor(levelColumns, paste0("g.", levels(d$g)))
+expect_identical(model.frame(fit)$g, replace(d$g, 5L, NA))
 # a row with a missing factor
 holes <- d
 holes$g[c(2L, 9L)] <- NA

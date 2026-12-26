@@ -839,8 +839,11 @@ withFactorsWhole <- function(predictors, x) {
       if (width == 1L) {
         indicators <- cbind(1 - indicators, indicators)
       }
+      # R may give NaN for a sum over NA, and %in% tells the two apart
+      totals <- rowSums(indicators)
       if (
-        all(indicators %in% c(0, 1, NA) & rowSums(indicators) %in% c(1, NA))
+        all(is.na(indicators) | indicators %in% c(0, 1)) &&
+          all(is.na(totals) | totals == 1)
       ) {
         codes <- present[drop(indicators %*% seq_along(present))]
         columns <- list(factor(levels[[term]][codes], levels[[term]]))
@@ -903,7 +906,7 @@ columnsAsGiven <- function(predictors, templates) {
     } else if (is.factor(given) || is.character(given)) {
       next
     } else if (is.logical(given)) {
-      if (!all(column %in% c(0, 1, NA))) {
+      if (!all(is.na(column) | column %in% c(0, 1))) {
         next
       }
       column <- column == 1
