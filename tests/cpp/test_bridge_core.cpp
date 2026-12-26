@@ -350,8 +350,8 @@ void testValueRefusals(Samplers& samplers) {
                "response",
                "bridge: an nbinom response is a count");
   const std::string overCap =
-    "e: family \"nbinom\" requires counts no larger than 1000000; each unit of "
-    "a count can be a draw on every sweep";
+    "e: family \"nbinom\" requires counts no larger than 1000000; the time a "
+    "fit takes grows with its counts";
   checkAccepted(support(ResponseKind::nbinom, { bartcore::maximumCount }),
                 "bridge: a count at the cap passes");
   checkRefused(support(ResponseKind::nbinom, { bartcore::maximumCount + 1 }),

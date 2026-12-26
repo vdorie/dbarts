@@ -34,6 +34,7 @@
 #include "moves.hpp"
 #include "rowpass.hpp"
 #include "scan.hpp"
+#include "slice.hpp"
 #include "sweep_check.hpp"
 #include "test_leaf_map.hpp"
 #include "tree.hpp"

@@ -114,7 +114,7 @@ is whether the likelihood to the power w keeps a one-draw form (dec-B563).
 | truncated-normal | probit, ordinal, the probit hazard, censored aft rows | Phi^w and its kin, with no one-draw form | one latent per copy | not taken (dec-B563): they keep what they take |
 
 On the Polya-Gamma families nothing about the latent changes but its shape, exactly as logistic's counts
-already work ([weighted-logistic.md](weighted-logistic.md)); nbinom's shape grid and multinomial's softmax
+already work ([weighted-logistic.md](weighted-logistic.md)); nbinom's shape step and multinomial's softmax
 margins read the likelihood and take the power. At the cap of dec-B202 a sweep is long: about 160 ns per unit
 draw, 0.16 s a sweep for one row of a million and 16 s for 100 such rows, and 5.2 s a sweep for 100
 multinomial rows of 100,000 trials over three categories. Real w there waits on a real-shape draw, dated after
@@ -379,7 +379,7 @@ today except the count families' training predictive draws (dec-B566).
 ## Slices a plan would take
 
 1. Engine, gaussian-type: the reading flag and per-row count, sigma's df, the variance leaf, Student-t; C++ tests against the expanded data and the w = 1 identity. About 250 lines, 250 of tests.
-2. Engine, Polya-Gamma: nbinom's and multinomial's shapes times w, the shape grid and softmax margins under the
+2. Engine, Polya-Gamma: nbinom's and multinomial's shapes times w, the shape step and softmax margins under the
    power, the cap on the product. About 150 lines, 200 of tests.
 3. R and bridge: weights.type, the model record, the refusals, sigest and the read-off quantities, the
    log-likelihood, the predictive draws of dec-B565 and dec-B566, help and NEWS. About 500 lines, 400 of tests.

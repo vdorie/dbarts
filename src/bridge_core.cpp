@@ -467,8 +467,7 @@ void validateResponseSupport(bartcore::ResponseKind kind,
                "(count) response", caller);
       if (y[i] > bartcore::maximumCount)
         refuseCountOverCap(caller, "nbinom", "counts",
-                           "each unit of a count can be a draw on every "
-                           "sweep");
+                           "the time a fit takes grows with its counts");
     }
     break;
   // Every enumerator is listed and there is no default arm: a support added

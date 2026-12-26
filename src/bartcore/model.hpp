@@ -9051,7 +9051,8 @@ public:
   /// Embedded-Gibbs y swap: keep r and omega, tally a drawn r's counts,
   /// re-anchor c to the new counts when updateScale, and rebuild the working
   /// response; the next sweep draws r and then omega under the new counts.
-  /// Allocates nothing.
+  /// Allocates nothing: creation and every change of the rows make room for as
+  /// many distinct counts as there are rows.
   void setResponse(const double* y, bool updateScale, double*) override {
     y_ = y;
     tallyCounts();
