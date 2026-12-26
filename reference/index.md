@@ -63,6 +63,11 @@ Fit BART models to fixed data.
   [`residuals(`*`<bart>`*`)`](https://vdorie.github.io/dbarts/reference/bartBT.md)
   [`family(`*`<bart>`*`)`](https://vdorie.github.io/dbarts/reference/bartBT.md)
   : Bayesian Additive Regression Trees
+- [`model.frame(`*`<bart>`*`)`](https://vdorie.github.io/dbarts/reference/model.frame.bart.md)
+  [`terms(`*`<bart>`*`)`](https://vdorie.github.io/dbarts/reference/model.frame.bart.md)
+  [`formula(`*`<bart>`*`)`](https://vdorie.github.io/dbarts/reference/model.frame.bart.md)
+  [`model.matrix(`*`<bart>`*`)`](https://vdorie.github.io/dbarts/reference/model.frame.bart.md)
+  : The Data and Formula of a Fit
 - [`xbart()`](https://vdorie.github.io/dbarts/reference/xbart.md) :
   Crossvalidation For Bayesian Additive Regression Trees
 - [`pdbart()`](https://vdorie.github.io/dbarts/reference/pdbart.md)

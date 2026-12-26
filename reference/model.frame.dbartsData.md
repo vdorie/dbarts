@@ -75,14 +75,16 @@ so a rejoined matrix has none of the attributes
 coefficients and centers); the terms record carries them in its
 `predvars`, as `lm`'s does. That record is the formula's, each sparse
 column listed as a term after the others, so that `lm` on the frame
-stops at it as it does on the frame a formula and data give; with no
-formula (the matrix interface) the frame of an object has none and
-`model.response` does not read it: its first column is the response. A
-sampler's data and an object built from an environment hold the frame,
-and where no formula made it they give it the terms of the response on
-the other columns (`y ~ x` for a matrix, and for a data frame given to
-the matrix interface `y` on that frame's own columns), so that
-`model.response` reads it.
+stops at it as it does on the frame a formula and data give, without the
+variables that have no column in the frame: an
+[`offset()`](https://rdrr.io/r/stats/offset.html) term, whose values are
+in `(offset)`, and a constant that `factors = "indicators"` drops. Where
+no formula made the frame its terms are those of the response on the
+predictors (`y ~ x` for a matrix, and for a data frame given to the
+matrix interface `y` on that frame's own columns), so that
+`model.response` reads it. A name the user gave a column is kept: beside
+a predictor `y` the response of the matrix interface is `y.1`, and
+beside a column `(offset)` the offset is `(offset).1`.
 
 `nobs` counts the rows in with a positive weight, as the build counted
 them, evaluating nothing again, as `nobs` of a fit and of an `lm` fit
@@ -95,4 +97,6 @@ A data frame, and a number.
 
 ## See also
 
-[`dbartsData`](https://vdorie.github.io/dbarts/reference/dbartsData.md)
+[`dbartsData`](https://vdorie.github.io/dbarts/reference/dbartsData.md);
+[`model.frame.bart`](https://vdorie.github.io/dbarts/reference/model.frame.bart.md)
+for a fit
