@@ -1951,15 +1951,6 @@ storeExpression <- function(
   written <- function(functions = character()) {
     if (keepsFunctions) expr else qualifyFunctions(expr, place, functions)
   }
-  total <- if (isFrame) nrow(data) else NROW(known)
-  if (
-    length(fixed) > 0L &&
-      length(fixed) == length(variables) &&
-      countValues(expr) < total
-  ) {
-    return(list(expr = written(), reads = fixed, held = FALSE))
-  }
-
   values <- list()
   for (name in variables) {
     # base's own (T, pi) are found again by name
@@ -1980,14 +1971,6 @@ storeExpression <- function(
       NA
     )
     names(values)[is]
-  }
-  if (
-    !is.null(known) &&
-      length(c(fixed, ofRows(values, NROW(known)))) == 0L
-  ) {
-    # there is no more to ask, and it is not evaluated a second time
-    held <- NROW(known) > 1L
-    return(list(expr = written(), reads = NULL, held = held, values = values))
   }
 
   restoreSeed <- protectRandomSeed()
@@ -2010,10 +1993,55 @@ storeExpression <- function(
     }
     # what the expression assigns is its own
     tryCatch(
-      suppressWarnings(eval(expr, new.env(parent = found))),
+      suppressMessages(suppressWarnings(
+        eval(expr, new.env(parent = found))
+      )),
       error = function(e) NULL
     )
   }
+  # `values` with the rows of those named `moved` in this order
+  reordered <- function(values, moved, order, n) {
+    values[moved] <- lapply(values[moved], function(x) {
+      if (NROW(x) == n) rowsOf(x, order) else x
+    })
+    values
+  }
+  # How many values there are where `moved` have one row fewer, 0 where there
+  # are none to be had. A row may be the only one of its level, so there are
+  # three to try.
+  countWithoutOne <- function(expr, values, moved, parent, n) {
+    for (row in unique(c(1L, n, n %/% 2L + 1L))) {
+      value <- evaluate(expr, reordered(values, moved, -row, n), parent)
+      if (!is.null(value)) {
+        return(NROW(value))
+      }
+    }
+    0L
+  }
+
+  total <- if (isFrame) nrow(data) else NROW(known)
+  if (
+    length(fixed) > 0L &&
+      length(fixed) == length(variables) &&
+      countValues(expr) < total &&
+      (is.symbol(expr) ||
+        total == 1L ||
+        # or one value for all rows
+        countWithoutOne(expr, values, fixed, place, total) %in%
+          c(1L, total - 1L))
+  ) {
+    return(list(expr = written(), reads = fixed, held = FALSE))
+  }
+  if (
+    !is.null(known) &&
+      length(c(fixed, ofRows(values, NROW(known)))) == 0L
+  ) {
+    # there is no more to ask, and it is not evaluated a second time
+    held <- NROW(known) > 1L
+    return(list(expr = written(), reads = NULL, held = held, values = values))
+  }
+
+  seen <- character()
   all <- evaluate(expr, values, place)
   n <- NROW(all)
   values <- values[names(values) %in% seen]
@@ -2030,9 +2058,12 @@ storeExpression <- function(
   }
   kept <- isS4(all) || gives(values)
   if (isFrame && !kept) {
-    # a column may be read by no name that the expression has, get("v")
+    # a column may be read by no name that the expression has, get("v"); one
+    # with the name of a function it calls is passed over
     seen <- character()
-    whole <- c(values, as.list(data)[setdiff(names(data), names(values))])
+    called <- setdiff(all.names(expr), all.names(expr, functions = FALSE))
+    others <- setdiff(names(data), c(names(values), called))
+    whole <- c(values, as.list(data)[others])
     kept <- gives(whole)
     values <- whole[names(whole) %in% c(names(values), seen)]
     fixed <- intersect(names(data), names(values))
@@ -2050,14 +2081,24 @@ storeExpression <- function(
       training = if (held) all
     )
   }
-  if (isS4(all)) {
-    return(result(perRow, length(c(fixed, perRow)) == 0L))
+  # as many values on fewer rows are for these very rows, whether the code has
+  # them, `x + rep(0:1, each = 30)`, or finds them where no other rows can
+  hasOneFewer <- function(cut) {
+    moved <- c(fixed, cut)
+    countWithoutOne(expr, values, moved, parent, n) == n - 1L
   }
-  if (!kept || (n > 1L && length(c(fixed, perRow)) == 0L)) {
+  if (!kept || (n > 1L && !hasOneFewer(NULL) && !hasOneFewer(perRow))) {
     return(result(held = TRUE))
   }
+  if (isS4(all)) {
+    return(result(perRow))
+  }
   counts <- vapply(outside, countValues, 0)
-  if (n <= 1L || (!keepsFunctions && countValues(expr) + sum(counts) < n)) {
+  # a function from no package, which only an expression that keeps its
+  # functions may call, can have values of its own
+  callsOwn <- keepsFunctions &&
+    is.null(tryCatch(qualifyFunctions(expr, place), error = function(e) NULL))
+  if (n <= 1L || (!callsOwn && countValues(expr) + sum(counts) < n)) {
     # nothing outside the data has room for a value for each row
     return(result())
   }
@@ -2067,17 +2108,11 @@ storeExpression <- function(
     cycle <- order((seq_len(n)^2 * step) %% 1)
     replace(integer(n), cycle, cycle[c(2:n, 1L)])
   })
-  reordered <- function(cut, order) {
-    moved <- c(fixed, cut)
-    values[moved] <- lapply(values[moved], function(x) {
-      if (NROW(x) == n) rowsOf(x, order) else x
-    })
-    values
-  }
   follows <- function(cut) {
-    all(vapply(orders, function(o) gives(reordered(cut, o), o), NA)) &&
-      # and there may be fewer rows
-      NROW(evaluate(expr, reordered(cut, -1L), parent)) == n - 1L
+    inOrder <- function(order) {
+      gives(reordered(values, c(fixed, cut), order, n), order)
+    }
+    all(vapply(orders, inOrder, NA)) && hasOneFewer(cut)
   }
   # the fewest that have to; of many, a few or all but a few are tried
   sizes <- seq(0L, length(perRow))
@@ -2091,9 +2126,6 @@ storeExpression <- function(
       break
     }
   }
-  if (length(c(fixed, cut)) == 0L && !is.null(cut)) {
-    return(result(held = TRUE))
-  }
   if (is.null(cut)) {
     # the order of the rows matters, cumsum(v), or they are not to be had
     others <- countValues(expr) + sum(counts[!names(counts) %in% perRow])
@@ -2104,7 +2136,7 @@ storeExpression <- function(
   ofItsRow <- function(name) {
     order <- orders[[1L]]
     half <- seq_len(n) %in% order[seq_len(n %/% 2L)]
-    moved <- reordered(cut, order)
+    moved <- reordered(values, c(fixed, cut), order, n)
     x <- moved[[name]]
     changed <- lapply(list(half, !half), function(rows) {
       moved[[name]] <<- if (is.environment(x)) {

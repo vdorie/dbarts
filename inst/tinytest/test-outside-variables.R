@@ -338,6 +338,89 @@ for (keep in c(TRUE, FALSE)) {
 }
 options(previousOptions)
 
+# values that the code itself makes for these very rows are those rows' own, on
+# as many rows as on fewer
+levelsOf <- c(0.2, 0.9)
+for (term in c(
+  "x1 + rep(0:1, each = 20)",
+  "x1 + rep(0:1, 20)",
+  "x1 + 1:40",
+  "x1 * seq_len(n)",
+  "x1 + rep(levelsOf, c(10, 30))",
+  "x1 + v + rep(0:1, each = 20)",
+  "ifelse(1:40 > 20, x1, 0)"
+)) {
+  expect_identical(neededBy(sprintf("I(%s)", term)), NA, info = term)
+  expect_identical(neededBy(sprintf("x1 + offset(%s)", term)), NA, info = term)
+}
+made <- "one value for each training row"
+offsetFit <- fitTo(y ~ x1, offset = x1 + rep(0:1, each = 20))
+basisFit <- fitTo(
+  y ~ forest(x1) + forest(x1, basis = I(x1 + rep(0:1, each = 20)))
+)
+weightsFit <- fitTo(y ~ x1, weights = exp(x1) + rep(0:1, each = 20))
+responseFit <- fitTo(y + rep(0:1, each = 20) ~ x1)
+for (rows in newRows) {
+  expect_error(predict(offsetFit, rows), made)
+  expect_error(predict(basisFit, rows), "fit again")
+  expect_warning(predict(weightsFit, rows, type = "ppd"), "no weights")
+  expect_error(
+    model.frame(responseFit, data = cbind(rows, y = 0)),
+    "have no value for the fit's response"
+  )
+}
+# what follows the rows, in their order or by their number, goes on
+for (term in c(
+  "I(c(0, head(x1, -1)) * k)",
+  "I(x1 + rep(0:1, length.out = length(x1)))",
+  "I(ave(x1, g))"
+)) {
+  expect_null(neededBy(term), info = term)
+}
+for (rows in newRows) {
+  outside <- fitTo(y ~ forest(x1) + forest(x1, basis = I(cumsum(x1) * k)))
+  inside <- fitTo(y ~ forest(x1) + forest(x1, basis = I(cumsum(x1) * 2)))
+  expect_equal(predict(outside, rows), predict(inside, rows))
+}
+# a level that only the row left out has
+lone <- replace(d$g, 1L, 9)
+expect_null(neededBy(
+  "factor(lone, labels = letters[1:5])",
+  cbind(d, lone = lone)
+))
+for (few in 2:3) {
+  rows <- d[seq_len(few), ]
+  expect_null(neededBy("I(x1 * k)", rows))
+  expect_null(neededBy("log(x1^2)", rows))
+  expect_null(neededBy("I(cumsum(x1))", rows))
+  expect_identical(neededBy("I(x1 + seq_len(few))", rows), NA)
+}
+
+# a column with the name of a function that a term calls is not asked for
+named <- cbind(d, c = rnorm(n), cut = rnorm(n), ifelse = rnorm(n))
+for (term in c(
+  "cut(x1, c(-Inf, 0, Inf))",
+  "I(ifelse(get('g') > 2, x1, 0))",
+  "I(c(1, 2)[1 + (x1 > 0)])"
+)) {
+  outside <- fitTo(reformulate(c("g", term), "y"), named)
+  inside <- fitTo(reformulate(c("g", term), "y"))
+  expect_equal(
+    predict(outside, newRows[[2L]]),
+    predict(inside, newRows[[2L]]),
+    info = term
+  )
+}
+# a function of the user's may assign outside itself
+calls <- 0
+counted <- function(x) {
+  calls <<- calls + 1
+  x * 2
+}
+outside <- fitTo(y ~ forest(x1) + forest(x1, basis = counted(x1)))
+inside <- fitTo(y ~ forest(x1) + forest(x1, basis = I(x1 * 2)))
+expect_equal(predict(outside, newRows[[2L]]), predict(inside, newRows[[2L]]))
+
 # seeing which leaves the random stream as it was
 set.seed(4L)
 before <- .Random.seed

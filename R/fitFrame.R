@@ -263,10 +263,6 @@ offsetOnRows <- function(object, data, rows) {
 ## a value for each row of `data`, the fit's, and none for `rows`, those given to
 ## model.frame(), which finds what the rows lack in `env` all the same.
 refuseOtherRows <- function(what, expr, data, rows, env) {
-  names <- expressionDataNames(expr)
-  if (length(names) > 0L && all(names %in% names(rows))) {
-    return(invisible(NULL))
-  }
   restoreSeed <- protectRandomSeed()
   on.exit(restoreSeed())
   # what cannot be had here is model.frame()'s to refuse
