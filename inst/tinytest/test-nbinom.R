@@ -204,7 +204,9 @@ for (shape in c(4, 0.6)) {
     n.chains = 1L,
     verbose = FALSE
   )
-  expect_true(all(fitFixed$shape == shape))
+  # a held shape is no channel of draws; the fit says the number it was held at
+  expect_null(fitFixed$shape)
+  expect_identical(fitFixed$fixed$shape, shape)
   expect_true(all(is.finite(fitFixed$yhat.train)))
 }
 
@@ -402,12 +404,12 @@ expect_identical(
 )
 
 # --- the magnitude cap: 1e6, at creation and on both mutation conduits ---
-# each unit of a count can be a draw on every sweep, so a count has a bound,
+# the time a fit takes grows with its counts, so a count has a bound,
 # which creation and every conduit that swaps y state alike (the flat C
 # surface's half is in test-capi.R)
 capRefusal <- paste0(
-  "counts no larger than 1000000; each unit of a count can be a draw on ",
-  "every sweep"
+  "counts no larger than 1000000; the time a fit takes grows with its ",
+  "counts"
 )
 overBound <- as.double(replace(y, 1L, 1000001))
 expect_error(dbarts(x, overBound, family = "nbinom"), capRefusal)

@@ -788,10 +788,8 @@ dbarts_status dbarts_sampler_setResponse(dbarts_sampler* sampler,
     for (double& code : sampler->ownedResponse) code += 1.0;
   } else {
     // the one place minimal validation is not enough: an out-of-support y is a
-    // silently garbage latent draw for probit/ordinal and, for nbinom, an
-    // uncatchable crash inside the count histogram (see
-    // validateResponseSupport) or, past the weighted count cap, a sweep that
-    // never ends
+    // silently garbage latent draw (see validateResponseSupport) or, for a
+    // count past the caps, a sweep that never ends
     refuseSwappedResponse(samplerOf(sampler), y, "dbarts_sampler_setResponse");
     owned = adoptVector(sampler->ownedResponse, y, shape.numObservations);
   }

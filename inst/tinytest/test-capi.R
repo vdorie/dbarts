@@ -1101,8 +1101,8 @@ specCount <- dbarts(
 )
 ptrCount <- specCount$getPointer()
 capRefusal <- paste0(
-  "counts no larger than 1000000; each unit of a count can be a draw on ",
-  "every sweep"
+  "counts no larger than 1000000; the time a fit takes grows with its ",
+  "counts"
 )
 expect_error(
   CALL("capi_set_response", ptrCount, replace(yCount, 1L, 1000001), FALSE),

@@ -2785,6 +2785,19 @@ void runFlatEntriesArm() {
         }) == 0,
         "flat entries: a count response set allocates nothing where the shape "
         "is drawn, every count another");
+  {
+    // so has one that new data gave more rows, whatever counts they held
+    const double few[] = {1.0, 1.0}, one[] = {2.0, 2.0, 2.0, 2.0, 2.0, 2.0};
+    const double each[] = {1.0, 2.0, 3.0, 4.0, 5.0, 6.0};
+    double unused = 1.0;
+    bartcore::NBResponse response(few, nullptr, 2, 0.0);
+    response.setData(one, nullptr, nullptr, nullptr, nullptr, 6, &unused);
+    check(countAllocations([&] {
+            response.setResponse(each, true, &unused);
+          }) == 0,
+          "a count response has room for every row's own count after a set of "
+          "more rows");
+  }
   spec.family = DBARTS_FAMILY_AFT;
   spec.y = y.data();
   spec.survivalStatus = events.data();
