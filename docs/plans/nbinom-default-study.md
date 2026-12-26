@@ -1324,3 +1324,18 @@ updated or closed.
 - That C4 and C5 behave as their reweighted scores say once drawn by an engine step; only the guard's scratch
   build tests that, at the default length.
 - That the box is free after the k study's first tranche, about 20 hours from 2026-10-29.
+
+## Amendment of 2026-12-26: the shape is any positive number
+
+For the study that reopens the question; nothing above is rescored. The shape r is now any positive number, drawn by a
+slice step under a stand-in prior, exponential with rate 0.1 (dec-B1068,
+[negbin-real-dispersion.md](negbin-real-dispersion.md)). So:
+
+- C6, a set of weights on 13 sizes, no longer names a prior the sampler can have. In its place, smooth priors on r:
+  exponential(0.1), in force; gamma(2, 0.2); exponential(1), rstanarm's; beta-prime(5, 3), Murray's; and one set
+  directly on 1 / sqrt(r), the relative spread of the counts beyond Poisson, a half-normal say. Their points and a first
+  paired comparison at 50 rows are in [Decision](negbin-real-dispersion.md#decision).
+- Truths need no floor at 1: a data set is simulated at its own fitted size, and the five real data sets whose size is below 1
+  are cells like the others.
+- With 50 rows and a true size of .3 or less, chains from different starts can still disagree after 2,500 sweeps, so such a
+  cell's runs are checked for it ([Constraints](negbin-real-dispersion.md#constraints)).

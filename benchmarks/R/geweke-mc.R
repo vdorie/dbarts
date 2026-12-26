@@ -94,7 +94,8 @@
 # at theta and y, drawn as the sum of b draws of PG(1, psi) by
 # dbartsDrawLatents, which the sampler's accept-or-keep step shares nothing with
 # but the unit draw. A fresh draw shares that; tests/cpp's pgunit suite holds it
-# to PG(1, psi)'s distribution. Each refresh of y marks every row, and a
+# to PG(1, psi)'s distribution. Where b is not whole, its fraction is drawn from
+# the gamma series of the Polya-Gamma, which the sampler does not use at all. Each refresh of y marks every row, and a
 # marked row is drawn fresh, so the chain runs three sweeps between refreshes
 # and the second and third take the step from the row's own omega: the method is
 # forced to the step (setLatentMethod), except in binomial-rule, which runs the
@@ -111,9 +112,20 @@
 # sqrt(n), is the omega pivot. nbinom-r starts each chain at a prior draw of r
 # installed through setState, so the chain is stationary from step 0 there too.
 # The arms: logistic (b 1), binomial (trials 2 to 90), binomial-rule, nbinom (r
-# fixed at 5) and nbinom-r (r on the shipped grid under its prior). An engine
+# fixed at 5) and nbinom-r (r under its prior, any positive number). An engine
 # mutant that breaks the step's exactness (the mutation battery's Polya-Gamma
-# entries) must fire one of them.
+# entries) must fire one of the first four. In nbinom-r r moves on every sweep, so
+# every row is drawn fresh on every sweep: that arm holds the step on r, the fresh
+# draws at shapes that are not whole and their order.
+#
+# nbinom-r on x86-64, full, over 16 seeds: 14 pass and two fire by chance, the
+# default (n.leaves, .0569 against a band of .0541) and 2 (log.r, .0663, and the
+# two log.omega with it). Pooled over seeds 1 to 5, 5,000 chains, the choice made
+# before they ran, and over ten seeds more, 10,000 chains, no functional passes
+# its band (log.r .0134 of .0239 and .0134 of .0171; n.leaves .0151 and .0055).
+# The weekly job runs it at seed 1. What it catches: an r 20% high at every step
+# puts log.r at z = +60; the Jacobian of log r left out, or r moved after omega,
+# lets r run off until the counts it draws are no numbers, an error.
 #
 # Usage: Rscript geweke-mc.R [quick] [poison=noise|sigmalag|fshrink|skip]
 #   [family=gaussian|logistic|binomial|binomial-rule|nbinom|nbinom-r]
@@ -130,10 +142,15 @@ gewekeScriptDir <- function() {
     dirname(sub("^--file=", "", fileArg[1L]))
   }
 }
-# rankUniformity, sbcDiscreteRank, sbcSigmaDraw, sbcCheckSigmaPrior
+# rankUniformity, sbcDiscreteRank, sbcSigmaDraw, sbcCheckSigmaPrior,
+# sbcShapeDraw, sbcCheckShapePrior
 source(file.path(gewekeScriptDir(), "sbc.R"))
 
 args <- commandArgs(trailingOnly = TRUE)
+unknown <- args[!grepl("^(quick$|poison=|family=|seed=|keep=)", args)]
+if (length(unknown) > 0L) {
+  stop("unknown argument: ", paste(unknown, collapse = ", "))
+}
 quick <- "quick" %in% args
 poisonArg <- grep("^poison=", args, value = TRUE)
 poison <- if (length(poisonArg) == 0L) {
@@ -588,14 +605,9 @@ gewekeReport <- function(label, comparison, steps, elapsed) {
 
 ## ---- the Polya-Gamma families -------------------------------------------
 
-# nbinom's shape grid and its prior, the gamma(2, 0.1) kernel r exp(-0.1 r)
-# renormalized over the grid (NBShapePrior; negbin-exact.R gates the same
-# transcription against the sampler's posterior)
-shapeGrid <- c(1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 30, 50)
-shapePrior <- shapeGrid *
-  exp(-0.1 * shapeGrid) /
-  sum(shapeGrid * exp(-0.1 * shapeGrid))
 fixedShape <- 5
+# terms of the gamma series summed, the rest put at their mean
+numSeriesTerms <- 200L
 
 ## PG(b, psi)'s mean and variance, by their series where |psi| is small.
 pgMoments <- function(b, psi) {
@@ -611,12 +623,36 @@ pgMoments <- function(b, psi) {
   )
 }
 
-## One draw of PG(b, psi) per row at whole shapes b, as the sum of b draws of
-## PG(1, psi), each a logistic row of weight 1.
-drawUnitSum <- function(b, psi) {
-  row <- rep(seq_along(b), b)
-  units <- dbartsDrawLatents("logistic", psi[row], rep(1, length(row)))
-  as.vector(rowsum(as.vector(units), row))
+## One draw of PG(b, psi) per row: the whole part of b as the sum of as many
+## draws of PG(1, psi), each a logistic row of weight 1, and what is left of b,
+## where it is not 0, by the gamma series.
+drawReferenceLatents <- function(b, psi) {
+  whole <- floor(b)
+  omega <- numeric(length(b))
+  row <- rep(seq_along(b), whole)
+  if (length(row) > 0L) {
+    units <- dbartsDrawLatents("logistic", psi[row], rep(1, length(row)))
+    omega[unique(row)] <- rowsum(as.vector(units), row)
+  }
+  part <- b > whole
+  if (any(part)) {
+    omega[part] <- omega[part] + drawSeries((b - whole)[part], psi[part])
+  }
+  omega
+}
+
+## PG(b, psi) as (1 / (2 pi^2)) sum_k g_k / ((k - 1/2)^2 + psi^2 / (4 pi^2)), g_k
+## independent gamma(b, 1): the first numSeriesTerms terms drawn, the others put
+## at their mean. What they would add in spread is under 1e-8 of the variance of
+## the whole at log-odds near 0.
+drawSeries <- function(b, psi) {
+  k <- seq_len(numSeriesTerms)
+  scale <- 1 / (2 * pi^2 * outer(psi^2 / (4 * pi^2), (k - 0.5)^2, `+`))
+  terms <- matrix(
+    rgamma(length(scale), shape = rep(b, numSeriesTerms)),
+    length(b)
+  )
+  rowSums(terms * scale) + pgMoments(b, psi)$mean - b * rowSums(scale)
 }
 
 ## The family's pieces: its response at build, its draws of y and r, each
@@ -642,7 +678,7 @@ latentSpec <- function(family) {
     },
     drawShape = function() {
       if (family == "nbinom-r") {
-        sample(shapeGrid, 1L, prob = shapePrior)
+        sbcShapeDraw(1L)
       } else if (nbinomRows) {
         fixedShape
       } else {
@@ -746,7 +782,7 @@ latentMarginalPool <- function(sampler, arm, spec, nDraw) {
     pool[i, ] <- latentFunctionals(
       f,
       y,
-      drawUnitSum(spec$shape(y, r, arm), spec$logOdds(f, r)),
+      drawReferenceLatents(spec$shape(y, r, arm), spec$logOdds(f, r)),
       r,
       sampler$getTrees(current = TRUE),
       arm,
@@ -829,6 +865,19 @@ gewekeLatent <- function() {
     identical(calibration, generator$getLeafPrior()),
     identical(calibration$leaf.prior@k, kLeaf)
   )
+  if (spec$estimatesShape) {
+    shapeCheck <- sbcCheckShapePrior(generator)
+    cat(sprintf(
+      "shape prior: ks P %.4f, median %.3f vs %.3f -> %s\n",
+      shapeCheck$ksP,
+      shapeCheck$medianEmpirical,
+      shapeCheck$medianTheory,
+      if (shapeCheck$pass) "PASS" else "FAIL"
+    ))
+    if (!shapeCheck$pass) {
+      stop("the shape's prior here is not the sampler's; the arms cannot agree")
+    }
+  }
   dbarts:::setLatentMethod(chainSampler, spec$method)
   dbarts:::setLatentTestSettings(
     chainSampler,
@@ -882,7 +931,8 @@ gewekeLatent <- function() {
 
   # the step must have run, with no close call; under the automatic rule
   # some rows must have taken the units, which the counts do not hold, so
-  # fewer steps than the step-eligible draws
+  # fewer steps than the step-eligible draws. Where r is drawn no row may step,
+  # and the fractions of the shapes must have been drawn, by rejection
   counts <- chainSampler$getLatentStepCounts()
   eligible <- nChain * nStep * (sweepsPerRefresh - 1L) * arm$n
   cat(sprintf(
@@ -896,11 +946,15 @@ gewekeLatent <- function() {
     counts[1L, "rejection.splits"],
     counts[1L, "close.calls"]
   ))
-  stepsRan <- counts[1L, "steps"] > 0 &&
-    counts[1L, "close.calls"] == 0 &&
-    (spec$method == "step" || counts[1L, "steps"] < eligible)
-  if (!stepsRan) {
-    cat("FAIL: the step did not run as the arm requires\n")
+  asRequired <- if (spec$estimatesShape) {
+    counts[1L, "steps"] == 0 && counts[1L, "rejections"] > 0
+  } else {
+    counts[1L, "steps"] > 0 &&
+      counts[1L, "close.calls"] == 0 &&
+      (spec$method == "step" || counts[1L, "steps"] < eligible)
+  }
+  if (!asRequired) {
+    cat("FAIL: the latents were not drawn as the arm requires\n")
   }
 
   # the null self-check, both arms marginal (see the gaussian arms)
@@ -920,8 +974,10 @@ gewekeLatent <- function() {
       "fault, so the arm above cannot be adjudicated"
     )
   }
-  if (any(fired) || !stepsRan) {
+  if (any(fired)) {
     cat("\nFAIL: the two joint simulators disagree\n")
+  }
+  if (any(fired) || !asRequired) {
     quit(status = 1L)
   }
   cat("\nOK: marginal-conditional and successive-conditional agree\n")
