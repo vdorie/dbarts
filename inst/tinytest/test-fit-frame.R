@@ -226,19 +226,17 @@ expect_identical(
   "y ~ forest(a + b) + forest(a + g, basis = z)"
 )
 
-# a sparse column is given sparse, and has no place in a model matrix
+# a sparse column is given sparse, and written out in a model matrix
 sparse <- d
 sparse$s <- methods::as(d$z * d$a, "sparseVector")
 held <- both(quote(bart(y ~ a + s, sparse)))
 expect_true(isS4(held$frame$s))
 expect_identical(as.vector(held$frame$s), d$z * d$a)
 expect_identical(format(held$formula), "y ~ a + s")
-expect_identical(
+expect_equal(
   held$matrix,
-  paste0(
-    "model.matrix() cannot read the sparse column 's'; model.frame() gives it ",
-    "as it is"
-  )
+  model.matrix(~ a + s, data.frame(a = d$a, s = d$z * d$a)),
+  check.attributes = FALSE
 )
 expect_identical(
   names(

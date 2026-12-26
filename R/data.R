@@ -5870,7 +5870,13 @@ dbartsData <- function(
       )
     }
     termTemplates <- c(termTemplates, columnTemplates(predictorFrame))
-    x <- takeTerms(x, predictorTerms(modelTerms, if (!dataIsMissing) data))
+    x <- takeTerms(
+      x,
+      withLiftedVariables(
+        predictorTerms(modelTerms, if (!dataIsMissing) data),
+        lifted
+      )
+    )
 
     if (!testIsMissing) {
       testCall <- matchedCall

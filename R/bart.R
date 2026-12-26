@@ -2292,7 +2292,10 @@ extractMultinomialFormulaData <- function(
       lifted$sparseTerms
     )
   }
-  attr(x, "dbartsTerms") <- predictorTerms(modelTerms, data)
+  attr(x, "dbartsTerms") <- withLiftedVariables(
+    predictorTerms(modelTerms, data),
+    lifted
+  )
   weights <- model.weights(modelFrame)
   list(
     y = y,

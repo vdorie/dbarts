@@ -683,8 +683,17 @@ termsOfColumns <- function(terms, columns, sparse) {
     return(terms)
   }
   named <- termNames(terms) %in% columns
-  rhs <- c(attr(terms, "term.labels")[named], asTermCode(sparse))
-  rhs <- rhs[order(match(c(termNames(terms)[named], sparse), columns))]
+  offsets <- as.list(attr(terms, "variables"))[-1L][attr(terms, "offset")]
+  names <- c(
+    termNames(terms)[named],
+    sparse,
+    modelFrameNames(terms)[attr(terms, "offset")]
+  )
+  rhs <- c(
+    attr(terms, "term.labels")[named],
+    asTermCode(sparse),
+    vapply(offsets, deparse1, "")
+  )[order(match(names, columns))]
   result <- stats::terms(
     stats::reformulate(
       if (length(rhs) > 0L) rhs else "1",

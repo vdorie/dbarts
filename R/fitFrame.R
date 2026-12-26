@@ -166,18 +166,14 @@ fitFrame <- function(object, env, dots = list(), generic = NULL) {
     return(frame)
   }
   terms <- predictorAttr(data, "terms")
-  if (
-    is.null(terms) ||
-      !all(is.na(data@layout$bases$columns)) ||
-      any(vapply(frame, isS4, NA))
-  ) {
+  if (is.null(terms) || !all(is.na(data@layout$bases$columns))) {
     stop(
       "'",
       names(given)[1L],
       "' can be given to ",
       generic,
       "() only for a fit made from a formula, with no forest() that has a ",
-      "'basis' and no sparse column",
+      "'basis'",
       call. = FALSE
     )
   }
@@ -243,20 +239,166 @@ fitFrame <- function(object, env, dots = list(), generic = NULL) {
     }
   }
   call[names(given)] <- given
+  # model.frame() reads no sparse column: one that is a predictor of the fit's is
+  # put in after it, and any other that is read is written out
+  held <- as.list(frame)[vapply(frame, isSparseDataFrameColumn, NA)]
+  rows <- eval(call$data, env)
+  sparse <- Map(sparseColumnOf, list(rows), names(held), held)
+  names(sparse) <- names(held)
+  if (!is.null(rows)) {
+    call$data <- withReadColumnsDense(
+      rows,
+      c(all.vars(call$formula), all.vars(call$weights), all.vars(call$subset))
+    )
+  }
+  if (length(sparse) > 0L) {
+    call$dbartsRowIndex <- seq_len(NROW(sparse[[1L]]))
+  }
   levels <- stats::.getXlevels(attr(frame, "terms"), frame)
+  variables <- attr(terms, "all.variables")
   na.action <- eval(call$na.action, env)
   if (onlyDropsRows(na.action)) {
     call$drop.unused.levels <- TRUE
     call$xlev <- levels
-    return(eval(call, env))
+    call$dbartsSparseMissing <-
+      sparseMissingColumn(sparse, NROW(sparse[[1L]]))$dbartsSparseMissing
+    made <- eval(call, env)
+    if (length(sparse) == 0L) {
+      return(made)
+    }
+    dropped <- dropRowIndex(made)
+    sparse <- lapply(sparse, sparseColumnRows, dropped$rows)
+    return(frameWithSparse(dropped$frame, sparse, held, variables))
   }
   # a function of the caller's may change a factor's levels, which are the
   # fit's after it and not before
   told <- new.env(parent = emptyenv())
-  call$na.action <- besideRowIndex(na.action, told)
+  call$na.action <- besideRowIndex(na.action, told, sparse, variables)
   # evaluated first, since it is what gives `told` its columns
   made <- eval(call, env)
-  frameWithLevels(frameColumnsPut(made, told$columns), levels)
+  made <- frameWithLevels(frameColumnsPut(made, told$columns), levels)
+  if (length(sparse) == 0L) {
+    return(made)
+  }
+  frameWithSparse(dropRowIndex(made)$frame, told$sparse, held, variables)
+}
+
+## The column `name` of model.frame()'s 'data', stored sparse as `held`, the one
+## the fit was made with, is.
+sparseColumnOf <- function(data, name, held) {
+  column <- data[[name]]
+  if (is.null(column)) {
+    stop("'data' has no column '", name, "'", call. = FALSE)
+  }
+  if (identical(class(column), class(held))) {
+    return(column)
+  }
+  column <- denseColumn(column)
+  if (methods::is(held, "sparseFactor")) {
+    column <- as.factor(column)
+    if (held@reference %not_in% levels(column)) {
+      levels(column) <- c(levels(column), held@reference)
+    }
+  }
+  stored <- storedAs(column, held)
+  if (is.null(stored)) {
+    stop(
+      "'",
+      name,
+      "' in 'data' must hold ",
+      if (methods::is(held, "sparseFactor")) {
+        "a factor with no missing level"
+      } else {
+        "numbers"
+      },
+      ", as in the fit's data",
+      call. = FALSE
+    )
+  }
+  stored
+}
+
+## The rows of a sparse column that a model frame kept, each missing where the
+## row is.
+sparseColumnRows <- function(column, rows) {
+  absent <- which(is.na(rows))
+  column <- subsetSparseColumn(column, rows)
+  if (length(absent) == 0L || methods::is(column, "sparseFactor")) {
+    column
+  } else if (length(dim(column)) == 2L) {
+    column[absent, ] <- NA_real_
+    column
+  } else {
+    column[absent] <- NA_real_
+    column
+  }
+}
+
+## model.frame()'s 'data' with each sparse column that is `read` written out.
+withReadColumnsDense <- function(data, read) {
+  for (name in intersect(read, names(data))) {
+    if (isSparseDataFrameColumn(data[[name]])) {
+      data[[name]] <- denseColumn(data[[name]])
+    }
+  }
+  data
+}
+
+## A model frame with the `sparse` columns put in where the formula's
+## `variables` have them, a factor on the levels of the fit's, `held`.
+frameWithSparse <- function(frame, sparse, held, variables) {
+  frame[["(dbartsSparseMissing)"]] <- NULL
+  terms <- attr(frame, "terms")
+  classes <- attr(terms, "dataClasses")
+  omitted <- attr(frame, "na.action")
+  for (name in names(sparse)) {
+    column <- sparse[[name]]
+    if (methods::is(held[[name]], "sparseFactor")) {
+      column <- withLevelsOf(column, held[[name]], name)
+    }
+    frame[[name]] <- column
+  }
+  frame <- frame[order(match(names(frame), variables))]
+  terms <- termsOfColumns(terms, names(frame), names(sparse))
+  # '(weights)' and '(offset)'
+  beside <- setdiff(
+    names(classes),
+    c(names(attr(terms, "dataClasses")), "(dbartsSparseMissing)")
+  )
+  attr(terms, "dataClasses") <- c(attr(terms, "dataClasses"), classes[beside])
+  attr(frame, "terms") <- terms
+  attr(frame, "na.action") <- omitted
+  frame
+}
+
+## The factor `column` on the levels of the sparseFactor `held`, and with its
+## reference where it is stored sparse too.
+withLevelsOf <- function(column, held, name) {
+  stored <- isS4(column)
+  if (
+    stored &&
+      identical(column@levels, held@levels) &&
+      identical(column@reference, held@reference)
+  ) {
+    return(column)
+  }
+  column <- as.factor(denseColumn(column))
+  refuseNewLevels(name, column, held@levels)
+  column <- factor(column, levels = held@levels)
+  if (stored) sparseFactor(column, reference = held@reference) else column
+}
+
+refuseNewLevels <- function(name, column, levels) {
+  unknown <- setdiff(levels(droplevels(column)), levels)
+  if (length(unknown) > 0L) {
+    stop(
+      "factor '",
+      name,
+      "' has levels the fit did not have: ",
+      quotedLevelList(unknown),
+      call. = FALSE
+    )
+  }
 }
 
 ## A model frame with its factors on `levels`, by variable, as model.frame()'s
@@ -270,16 +412,7 @@ frameWithLevels <- function(frame, levels) {
       next
     }
     column <- as.factor(frame[[name]])
-    unknown <- setdiff(levels(droplevels(column)), levels[[name]])
-    if (length(unknown) > 0L) {
-      stop(
-        "factor '",
-        name,
-        "' has levels the fit did not have: ",
-        quotedLevelList(unknown),
-        call. = FALSE
-      )
-    }
+    refuseNewLevels(name, column, levels[[name]])
     coding <- attr(column, "contrasts")
     column <- factor(column, levels = levels[[name]], exclude = NULL)
     attr(column, "contrasts") <- coding
@@ -351,21 +484,17 @@ termsOfFit <- function(x, ...) {
 
 modelMatrixOfFit <- function(object, ...) {
   dots <- list(...)
-  frame <- fitFrame(object, parent.frame(), dots, "model.matrix")
-  sparse <- names(frame)[vapply(frame, isS4, NA)]
-  if (length(sparse) > 0L) {
-    stop(
-      "model.matrix() cannot read the sparse column '",
-      sparse[1L],
-      "'; model.frame() gives it as it is",
-      call. = FALSE
-    )
+  # a sparse column is written out, which is all that model.matrix() reads
+  frameOf <- function(...) {
+    frame <- fitFrame(object, ...)
+    withReadColumnsDense(frame, names(frame))
   }
+  frame <- frameOf(parent.frame(), dots, "model.matrix")
   contrasts <- dots$contrasts.arg
   other <- !all(vapply(dots[c("data", "subset", "na.action")], is.null, NA))
   if (is.null(contrasts) && other) {
     # the fit's own, as model.matrix() of an lm fit uses
-    own <- fitFrame(object, parent.frame())
+    own <- frameOf(parent.frame())
     contrasts <- attr(
       stats::model.matrix(attr(own, "terms"), own),
       "contrasts"

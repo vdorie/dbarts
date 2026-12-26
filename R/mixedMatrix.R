@@ -123,6 +123,8 @@ liftSparseFormulaColumns <- function(formula, data) {
       )
     }
   }
+  variables <- modelFrameNames(expandedTerms)
+  denseNames <- expandedNames[expandedNames %not_in% names(sparseColumns)]
   # offset() terms never reach term.labels (they carry their own
   # "offset" attribute instead, a 1-based position over the response
   # plus predictors that "variables" also carries - but "variables"
@@ -135,9 +137,8 @@ liftSparseFormulaColumns <- function(formula, data) {
   # like any other
   offsetPositions <- attr(expandedTerms, "offset")
   if (!is.null(offsetPositions)) {
-    variables <- attr(expandedTerms, "variables")
     for (position in offsetPositions) {
-      offsetTerm <- variables[[position + 1L]]
+      offsetTerm <- attr(expandedTerms, "variables")[[position + 1L]]
       offsetHits <- intersect(
         all.vars(offsetTerm),
         names(sparseColumns)
@@ -150,9 +151,11 @@ liftSparseFormulaColumns <- function(formula, data) {
           "be its own term"
         )
       }
-      denseTermLabels <- c(denseTermLabels, deparse(offsetTerm))
+      denseTermLabels <- c(denseTermLabels, deparse1(offsetTerm))
+      denseNames <- c(denseNames, variables[position])
     }
   }
+  denseTermLabels <- denseTermLabels[order(match(denseNames, variables))]
   # reformulate refuses an empty term list before R 4.3
   formula <- if (length(denseTermLabels) > 0L) {
     stats::reformulate(
@@ -175,11 +178,7 @@ liftSparseFormulaColumns <- function(formula, data) {
     data = denseData,
     columns = sparseColumns[usedSparseNames],
     sparseTerms = expandedNames %in% names(sparseColumns),
-    variables = vapply(
-      as.list(attr(expandedTerms, "variables"))[-1L],
-      deparse1,
-      ""
-    )
+    variables = variables
   )
 }
 
@@ -191,6 +190,15 @@ putBackSparseColumns <- function(predictors, columns, sparseTerms) {
     predictors[[name]] <- columns[[name]]
   }
   predictors[order(c(which(!sparseTerms), which(sparseTerms)))]
+}
+
+## A terms record with the names of all of the formula's variables, in its order,
+## where some are the sparse columns that liftSparseFormulaColumns 'lifted'.
+withLiftedVariables <- function(terms, lifted) {
+  if (length(lifted$columns) > 0L) {
+    attr(terms, "all.variables") <- lifted$variables
+  }
+  terms
 }
 
 ## What stands for lifted columns with a missing value in the model frame of
@@ -215,7 +223,19 @@ sparseMissingColumn <- function(columns, n) {
 ## two thirds of the values; a factor's stored level takes 8 against 4, so below
 ## half.
 sparseAgain <- function(returned, column) {
-  again <- if (methods::is(column, "sparseFactor")) {
+  again <- storedAs(returned, column)
+  share <- if (methods::is(column, "sparseFactor")) 1 / 2 else 2 / 3
+  if (!is.null(again) && length(again@i) < share * length(returned)) {
+    again
+  } else {
+    returned
+  }
+}
+
+## The ordinary column 'returned' stored sparse as 'column' is; NULL where it is
+## not of that kind.
+storedAs <- function(returned, column) {
+  if (methods::is(column, "sparseFactor")) {
     # a sparseFactor has no missing level, which addNA() makes
     if (
       identical(oldClass(returned), "factor") &&
@@ -237,12 +257,6 @@ sparseAgain <- function(returned, column) {
         length = length(returned)
       )
     }
-  }
-  share <- if (methods::is(column, "sparseFactor")) 1 / 2 else 2 / 3
-  if (!is.null(again) && length(again@i) < share * length(returned)) {
-    again
-  } else {
-    returned
   }
 }
 

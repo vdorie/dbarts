@@ -33,6 +33,17 @@ sparse$f <- sparseFactor(f, reference = "r")
 sparse$pair <- Matrix::Matrix(d$pair, sparse = TRUE)
 sparse$pair <- methods::as(sparse$pair, "CsparseMatrix")
 new <- c(4L, 50L, 9L, 88L)
+# other rows, some with a missing value, the first 29 with a response
+unlike <- d[30:1, ]
+unlike$x1[4L] <- NA
+unlike$f[8L] <- NA
+unlike$s[6L] <- NA
+unlike[30L, c("y", "g", "time", "event")] <- NA
+unlikeSparse <- unlike
+unlikeSparse$s <- methods::as(unlike$s, "sparseVector")
+unlikeSparse$`half full` <- methods::as(unlike$`half full`, "sparseVector")
+unlikeSparse$f <- sparseFactor(unlike$f, reference = "r")
+unlikeSparse$pair <- Matrix::Matrix(unlike$pair, sparse = TRUE)
 
 settings <- list(
   n.trees = 10L,
@@ -100,6 +111,8 @@ cases <- c(
 if (!requireNamespace("survival", quietly = TRUE)) {
   cases <- Filter(function(case) !identical(case$family, "hazard"), cases)
 }
+# how many rows predictions are for, which are draws by rows by any classes
+rowsOf <- function(p) if (length(dim(p)) > 1L) dim(p)[2L] else length(p)
 for (case in cases) {
   info <- deparse1(case)
   of <- function(data) {
@@ -166,7 +179,115 @@ for (case in cases) {
   expect_identical(format(formula(own)), format(formula(theirs)), info = info)
   held <- intersect(names(frame), c("s", "f", "half full", "pair"))
   expect_true(all(vapply(frame[held], isS4, NA)), info = info)
+
+  # the same of other data, which have a row for each that predict() gives,
+  # however either stores its columns
+  if (grepl("basis", info)) {
+    next
+  }
+  for (more in list(
+    list(),
+    list(na.action = stats::na.omit),
+    list(na.action = stats::na.pass, subset = c(5L, 1:3, NA))
+  )) {
+    read <- function(fit, data) {
+      do.call(model.frame, c(list(fit), list(data = data), more))
+    }
+    expected <- read(theirs, unlike)
+    for (data in list(unlikeSparse, unlike)) {
+      frame <- read(own, data)
+      expect_true(all(vapply(frame[held], isS4, NA)), info = info)
+      expect_identical(row.names(frame), row.names(expected), info = info)
+      expect_identical(
+        attr(frame, "na.action"),
+        attr(expected, "na.action"),
+        info = info
+      )
+      # as in an lm frame, one that '-' takes out of '.' stays in theirs
+      expect_equal(
+        ordinary(frame),
+        ordinary(expected[names(frame)]),
+        info = info
+      )
+      if (!"." %in% all.vars(case[[1L]])) {
+        expect_identical(names(frame), names(expected), info = info)
+        expect_identical(
+          attr(terms(frame), "variables"),
+          attr(terms(expected), "variables"),
+          info = info
+        )
+        expect_equal(
+          attr(terms(frame), "offset"),
+          attr(terms(expected), "offset"),
+          info = info
+        )
+      }
+    }
+    # a column that was ordinary in the fit is so here
+    written <- read(theirs, unlikeSparse)
+    attr(written, "terms") <- attr(expected, "terms") <- NULL
+    expect_identical(written, expected, info = info)
+    if (length(more) == 0L && !inherits(own, "rbart")) {
+      # a subset in the fit's call is used again, as lm's is
+      if (!identical(case$family, "hazard") && is.null(case$subset)) {
+        expect_identical(
+          nrow(frame),
+
+          rowsOf(predict(
+            own,
+            unlikeSparse[1:29, ],
+            na.action = stats::na.pass
+          )),
+          info = info
+        )
+      }
+      expect_equal(
+        unname(model.matrix(own, data = unlikeSparse)),
+        unname(model.matrix(theirs, data = unlike)),
+        check.attributes = FALSE,
+        info = info
+      )
+    }
+  }
 }
+
+# what a fit's own na.action does is done to other data too
+filled <- function(object, ...) {
+  levels(object$f) <- c(levels(object$f), "none")
+  object$f[is.na(object$f)] <- "none"
+  object[stats::complete.cases(object), ]
+}
+both <- lapply(list(unlike, unlikeSparse), function(data) {
+  model.frame(fitted(y ~ x1 + f + s, data, na.action = filled), data = data)
+})
+expect_identical(ordinary(both[[2L]]), ordinary(both[[1L]]))
+expect_true(isS4(both[[2L]]$f))
+expect_identical(levels(both[[2L]]$f), c("p", "q", "r", "none"))
+expect_identical(attr(both[[2L]], "na.action"), attr(both[[1L]], "na.action"))
+
+# a sparseFactor on the fit's levels and reference; a column of another kind, or
+# none, or a level that the fit did not have
+own <- fitted(y ~ s + f, sparse)
+fewer <- sparse
+fewer$f <- sparseFactor(rep(c("q", "p"), n / 2), reference = "q")
+frame <- model.frame(own, data = fewer)
+expect_identical(frame$f@levels, sparse$f@levels)
+expect_identical(frame$f@reference, "r")
+expect_identical(as.character(frame$f), rep(c("q", "p"), n / 2))
+fewer$f <- rep(c("r", "new"), n / 2)
+expect_error(
+  model.frame(own, data = fewer),
+  "factor 'f' has levels the fit did not have: 'new'"
+)
+fewer <- transform(d, s = letters[1:3])
+expect_error(
+  model.frame(own, data = fewer),
+  "'s' in 'data' must hold numbers, as in the fit's data"
+)
+expect_error(
+  model.frame(own, data = d[c("y", "f")]),
+  "'data' has no column 's'"
+)
 
 # a fit from a fit's own frame is that fit to the bit
 for (formula in plain[c(1:2, 4:5, 7L)]) {
