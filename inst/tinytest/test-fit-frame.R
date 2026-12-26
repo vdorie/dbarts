@@ -373,6 +373,23 @@ local({
     expect_identical(nrow(model.frame(fit, data = d, subset = 1:5)), 5L)
   }
 })
+# a formula handed through a function's argument is gone once it returns, and
+# the message does not call the fit one of a data object
+local({
+  wrapped <- function(fo) fitOf(quote(bart(fo, d)), TRUE)
+  fit <- wrapped(y ~ a + b)
+  for (given in list(list(subset = 1:4), list(na.action = na.omit))) {
+    expect_identical(
+      refusal(do.call(model.frame, c(list(fit), given))),
+      paste0(
+        "to use '",
+        names(given),
+        "' with model.frame() of this fit, also give 'data': the formula in ",
+        "its call cannot be read now"
+      )
+    )
+  }
+})
 # a formula fit made without 'data' reads them there, as lm does
 local({
   y <- d$y

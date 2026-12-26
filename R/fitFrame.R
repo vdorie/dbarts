@@ -183,16 +183,21 @@ fitFrame <- function(object, env, dots = list(), generic = NULL) {
   call <- fitDataCall(object)
   # without a formula in the call, stats would look the names of the terms up
   # among the caller's variables
-  if (
-    !"data" %in% names(given) &&
-      !is.formula(tryCatch(eval(call$formula, env), error = function(e) NULL))
-  ) {
+  first <- if (!"data" %in% names(given)) {
+    tryCatch(eval(call$formula, env), error = function(e) NULL)
+  }
+  if (!"data" %in% names(given) && !is.formula(first)) {
     stop(
       "to use '",
       names(given)[1L],
       "' with ",
       generic,
-      "() of this fit, also give 'data': the fit was made from a data object",
+      "() of this fit, also give 'data': ",
+      if (inherits(first, "dbartsData")) {
+        "the fit was made from a data object"
+      } else {
+        "the formula in its call cannot be read now"
+      },
       call. = FALSE
     )
   }
@@ -319,8 +324,7 @@ fitFormula <- function(x, env) {
   ) {
     stop(
       "the formula of a fit with several forests, or with settings in ",
-      "forest(), is read from its call, which was not kept or no longer ",
-      "gives it",
+      "forest(), is read from its call, which cannot give it now",
       call. = FALSE
     )
   }
