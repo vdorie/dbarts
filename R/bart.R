@@ -1758,7 +1758,7 @@ bart <- function(
     }
     # a data frame of counts is its numeric matrix and a one-column character
     # matrix its labels, as dbarts() reads them
-    y <- readMultinomialShape(y)
+    y <- readMultinomialShape(y, NROW(formula))
     # on the matrix interface 'subset' is an index, read once: the sampler
     # takes the positions, and the response and the offset are cut by them
     responseRows <- NULL
@@ -2507,9 +2507,9 @@ autoRawResponse <- function(
     return(NULL)
   } else if (is.data.frame(data)) {
     # a frame that cannot be a response is refused where it is read
-    tryCatch(readResponseFrame(data), error = function(e) NULL)
+    tryCatch(readResponseFrame(data, NROW(formula)), error = function(e) NULL)
   } else {
-    readResponseFrame(data)
+    readResponseFrame(data, NROW(formula))
   }
   if (is.null(subset) || !responseJudgedByRows(response)) {
     return(response)
@@ -4655,6 +4655,7 @@ hazardSurvivalProbabilities <- function(
       # an offset given with no newdata replaces each subject's own at every
       # period (dec-B340), off the stored latent draws and so with no trees:
       # the subject's own comes off, the new one goes on, then the link
+      offset <- valuePerRow(offset, "offset", n)
       if (!length(offset) %in% c(1L, n)) {
         stop(
           "'offset' must be one number or one per test subject (",
@@ -4728,6 +4729,7 @@ hazardSurvivalProbabilities <- function(
       # period (dec-B340); the hazards of a subject past its event period are
       # not stored, so this arm replays the trees as it always has
       if (!is.null(offset)) {
+        offset <- valuePerRow(offset, "offset", n)
         if (!length(offset) %in% c(1L, n)) {
           stop(
             "'offset' must be one number or one per training subject (",
@@ -5065,6 +5067,7 @@ survivalProbabilities.bart <- function(
     } else {
       numTrainingRows(object)
     }
+    offset <- valuePerRow(offset, "offset", numSubjects)
     subjects <- trainingRowsAnswered(numSubjects, na.action, offset, NULL)
     if (!is.null(subjects)) {
       offset <- fillMissingChannel(offset, 0)
@@ -5290,7 +5293,7 @@ bartBT <- function(
   if (
     matrixRoute &&
       !missing(y.train) &&
-      length(binaryOffset) %not_in% c(1L, NROW(y.train))
+      length(binaryOffset) %not_in% c(1L, NROW(x.train))
   ) {
     stop(
       "'binaryOffset' must be one value or one per row of 'y.train'",
@@ -5335,8 +5338,7 @@ bartBT <- function(
   if (
     !is.formula(x.train) &&
       !missing(y.train) &&
-      is.matrix(y.train) &&
-      ncol(y.train) > 1L &&
+      is.matrix(rowValues(y.train, NROW(x.train))) &&
       !inherits(y.train, "Surv")
   ) {
     restateMatrixResponseError(list(y = y.train), "bartBT()", "auto")

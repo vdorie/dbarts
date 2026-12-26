@@ -222,7 +222,7 @@ sampler.mn <- buildSamplerCountsMutation(countsA)
 sampler.gaussian <- dbarts(x, rnorm(n), control = control, n.trees = 25L)
 expect_error(
   sampler.gaussian$setResponse(countsA),
-  "y must be of length equal to 120"
+  "a 120 x 3 matrix was supplied"
 )
 set.seed(17)
 z <- rbinom(n, 1L, 0.5)
@@ -235,7 +235,7 @@ sampler.bcf <- dbarts(
 )
 expect_error(
   sampler.bcf$setResponse(countsA),
-  "y must be of length equal to 120"
+  "a 120 x 3 matrix was supplied"
 )
 
 # the bridge's own memory-safety backstop on a multi-forest sampler's

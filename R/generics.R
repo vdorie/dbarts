@@ -706,10 +706,7 @@ predictTermOffset <- function(data, newdata, offset, caller = "predict") {
   if (missing(newdata) || is.null(newdata)) {
     return(offset)
   }
-  offset <- offsetVector(offset)
-  if (is.matrix(offset) && nrow(offset) == 1L && isTRUE(nrow(newdata) > 1L)) {
-    refuseMatrixOffset(offset, "offset")
-  }
+  offset <- valuePerRow(offset, "offset", NROW(newdata))
   argument <- evaluateOffsetArgument(dataWritten(data, "offset"), newdata)
   if (isFALSE(argument)) {
     if (is.null(offset)) {
@@ -946,9 +943,6 @@ trainingOffsetShift <- function(
   rows = "training row",
   complete = TRUE
 ) {
-  if (is.data.frame(offset)) {
-    offset <- as.matrix(offset)
-  }
   if (
     !is.numeric(offset) || !(length(offset) %in% c(1L, nObs)) || anyNA(offset)
   ) {
@@ -1252,6 +1246,9 @@ trainingRowDraws <- function(
     refuseWithoutTrainingDraws(object)
   }
   nObs <- trainingRowCount(object)
+  if (!inherits(object, "bartMultinomial")) {
+    offset <- valuePerRow(offset, "offset", nObs)
+  }
   if (!is.null(weights)) {
     refuseTrainingRowWeightsForm(nObs, weights)
   }
@@ -5493,7 +5490,9 @@ hurdleTrainingDraws <- function(
   if (!is.null(weights)) {
     refuseTrainingRowWeightsForm(nObs, weights)
   }
-  for (element in given) {
+  for (name in names(given)) {
+    element <- valuePerRow(given[[name]], "offset", nObs)
+    given[name] <- list(element)
     if (
       !is.null(element) &&
         (!is.numeric(element) || !(length(element) %in% c(1L, nObs)))

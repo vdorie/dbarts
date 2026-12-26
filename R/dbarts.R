@@ -1411,15 +1411,14 @@ dbarts <- function(
   directResponse <- !is.formula(formula) &&
     !inherits(formula, "dbartsData") &&
     !missing(data)
-  # a data frame of numbers is its matrix on every family; the multinomial
-  # and the survival families read their own shapes (resolveMultinomialCounts,
-  # extractSurvivalTimes)
+  # a data frame of numbers is its matrix on every family, and a matrix of one
+  # row its vector; the multinomial and the survival families read their own
+  # shapes (resolveMultinomialCounts, extractSurvivalTimes)
   if (
     directResponse &&
-      is.data.frame(data) &&
       family %not_in% c("multinomial", "aft", hazardFamilyTokens)
   ) {
-    data <- readResponseFrame(data)
+    data <- readResponseFrame(data, NROW(formula))
   }
   responseIsSurv <- directResponse && inherits(data, "Surv")
   # a survival response's and a binomial's rows are read where 'subset' keeps
@@ -1490,7 +1489,9 @@ dbarts <- function(
     xForExpansion <- formula
     timeForExpansion <- survival$time
     statusForExpansion <- survival$status
-    offsetForExpansion <- if (!missing(offset)) offsetForRows(offset, "offset")
+    offsetForExpansion <- if (!missing(offset)) {
+      valuePerRow(offset, "offset", NROW(formula))
+    }
     weightsForExpansion <- if (missing(weights)) NULL else weights
     # the original row indices no longer mean anything once the design is
     # expanded to N' person-period rows (dec-B97), so 'subset' is applied
@@ -1605,14 +1606,15 @@ dbarts <- function(
       offsetTestForExpansion <- if (missing(offset.test)) {
         evaluateOffsetArgument(hazardOffsetArgument, test)
       } else {
-        offsetForRows(
+        valuePerRow(
           readTestOffset(
             matchedCall$offset.test,
             evalEnv,
             offsetForExpansion,
             offset.test
           ),
-          "offset.test"
+          "offset.test",
+          n.test
         )
       }
       if (isFALSE(offsetTestForExpansion)) {
@@ -1732,11 +1734,11 @@ dbarts <- function(
       )
     }
     multinomialCounts <- resolveMultinomialCounts(textOfKeptRows(
-      readMultinomialShape(data),
+      readMultinomialShape(data, NROW(formula)),
       if (!missing(subset)) subset
     ))
     multinomialAsFactor <- !is.data.frame(data) &&
-      (!is.matrix(data) || (is.character(data) && ncol(data) == 1L))
+      (!is.matrix(data) || is.character(data))
     matchedCall$data <- NULL
   }
   # the binomial on the matrix interface: a two-column response under a
@@ -3151,7 +3153,9 @@ predictCodedTest <- function(sampler, x.test, offset.test, n.threads) {
       )
     }
   } else if (!is.null(offset.test)) {
-    offset.test <- as.double(offsetForRows(offset.test, "offset.test"))
+    offset.test <- as.double(
+      valuePerRow(offset.test, "offset.test", nrow(x.test))
+    )
     refuseMissingTestOffset(offset.test)
     if (length(offset.test) == 1L) {
       offset.test <- rep_len(offset.test, nrow(x.test))
@@ -4809,7 +4813,7 @@ dbartsSampler <- setRefClass(
           status <- survivalResponse$status
         }
         frameColumns <- if (is.data.frame(y)) length(y) else 1L
-        y <- readResponseFrame(y)
+        y <- readResponseFrame(y, length(dataResponse(dataHeld)))
         if (frameColumns > 1L && !samplerHoldsTrials(.self)) {
           stop(
             "$setResponse: y is a data frame of ",
@@ -4911,8 +4915,9 @@ dbartsSampler <- setRefClass(
           "fixed at creation; use updateScale = FALSE instead"
         )
       }
-      weights <- as.double(weights)
-      if (length(weights) != length(dataResponse(dataHeld))) {
+      n <- length(dataResponse(dataHeld))
+      weights <- as.double(valuePerRow(weights, "weights", n, single = FALSE))
+      if (length(weights) != n) {
         stop("'weights' must have the same length as 'y'")
       }
       if (anyNA(weights)) {
@@ -5294,7 +5299,9 @@ dbartsSampler <- setRefClass(
         stop("when test matrix is NULL, test offset must be as well")
       }
       if (!is.null(offset.test)) {
-        offset.test <- as.double(offsetForRows(offset.test, "offset.test"))
+        offset.test <- as.double(
+          valuePerRow(offset.test, "offset.test", nrow(x.test))
+        )
         refuseMissingTestOffset(offset.test)
         if (length(offset.test) == 1L) {
           offset.test <- rep_len(offset.test, nrow(x.test))
@@ -5342,7 +5349,9 @@ dbartsSampler <- setRefClass(
       selfEnv <- parent.env(environment())
 
       if (!is.null(offset.test)) {
-        offset.test <- as.double(offsetForRows(offset.test, "offset.test"))
+        offset.test <- as.double(
+          valuePerRow(offset.test, "offset.test", NROW(data@x.test))
+        )
         refuseMissingTestOffset(offset.test)
         if (is.null(data@x.test)) {
           stop("when test matrix is NULL, test offset must be as well")

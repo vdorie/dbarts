@@ -242,14 +242,13 @@ xbart <- function(
   # off the model frame, and on the matrix interface they ride its counts
   handed <- list(formula = formula)
   # a data frame of numbers as the matrix interface's response is its matrix,
-  # as at bart()
+  # and a matrix of one row its vector, as at bart()
   if (
     !is.formula(formula) &&
       !inherits(formula, "dbartsData") &&
-      !missing(data) &&
-      is.data.frame(data)
+      !missing(data)
   ) {
-    data <- readResponseFrame(data)
+    data <- readResponseFrame(data, NROW(formula))
   }
   if (identical(family, "logistic")) {
     if (is.formula(formula)) {

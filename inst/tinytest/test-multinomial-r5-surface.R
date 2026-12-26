@@ -367,7 +367,7 @@ expect_null(sampler$data@offset.category.test)
 # the category offsets are the softmax's own, refused by name elsewhere, and a
 # count matrix is a response of the wrong length there
 plain <- dbarts(x, rnorm(n), control = control, n.trees = 25L)
-expect_error(plain$setResponse(oneHot), "y must be of length equal to")
+expect_error(plain$setResponse(oneHot), "a 120 x 3 matrix was supplied")
 expect_error(
   plain$setCategoryOffset(matrix(0.0, n, K)),
   "carries no count response"

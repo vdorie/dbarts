@@ -204,8 +204,8 @@ takeOwnNaAction <- function(matched) {
   y <- given(response)
   if (is.null(y)) {
     y <- numeric(n)
-  } else if (is.data.frame(y) && all(vapply(y, is.numeric, NA))) {
-    y <- readResponseFrame(y)
+  } else if (!is.data.frame(y) || all(vapply(y, is.numeric, NA))) {
+    y <- readResponseFrame(y, if (response == "data") n else NA)
   }
   subset <- given("subset")
   wide <- is.data.frame(x) || is.matrix(x)
@@ -219,10 +219,10 @@ takeOwnNaAction <- function(matched) {
     return(matched)
   }
 
-  offset <- given("offset")
+  offset <- rowValues(given("offset"), n)
   outside <- is.list(offset)
   beside <- list(
-    "(weights)" = given("weights"),
+    "(weights)" = rowValues(given("weights"), n),
     "(offset)" = if (!outside) offset
   )
   beside <- Filter(function(v) !is.null(v) && length(v) != 1L, beside)
@@ -3012,11 +3012,13 @@ markFitDoor <- function(formula) {
 ## of that width; a frame with a column that is not numeric is refused,
 ## advising the vector, which says what the column is. A one-column character
 ## matrix is its vector of labels, as a one-column basis is its vector, so the
-## vector's rules apply to it at every door. Anything else is returned as it
+## vector's rules apply to it at every door, and so is a matrix of one row of
+## the 'n' values that a response of n rows has. Anything else is returned as it
 ## is.
-readResponseFrame <- function(y) {
-  if (is.matrix(y) && is.character(y) && ncol(y) == 1L) {
-    return(as.vector(y))
+readResponseFrame <- function(y, n) {
+  if (is.matrix(y) && !inherits(y, "Surv")) {
+    aRow <- nrow(y) == 1L
+    return(if (aRow || is.character(y)) rowValues(y, n) else y)
   }
   if (!is.data.frame(y)) {
     return(y)
@@ -3744,10 +3746,10 @@ multinomialOneLevelMessage <- paste0(
 
 # The shapes a multinomial response is written in, read alike by bart() and
 # dbarts(): a data frame is the numeric matrix of its columns (one that is
-# not numeric is refused, a column of labels included), and a one-column character matrix is its vector of
-# labels, as a one-column matrix is read where a vector is wanted. Returns a
-# numeric matrix, or a vector for the caller's label path.
-readMultinomialShape <- function(y) {
+# not numeric is refused, a column of labels included), and a character matrix
+# of one column, or of one row of the 'n' labels of n rows, is its vector.
+# Returns a numeric matrix, or a vector for the caller's label path.
+readMultinomialShape <- function(y, n = NA) {
   refuse <- function(type) {
     stop(
       "a multinomial count-matrix response must be numeric, not ",
@@ -3766,10 +3768,10 @@ readMultinomialShape <- function(y) {
     }
     y <- as.matrix(y)
   }
+  if (is.character(y)) {
+    y <- rowValues(y, n)
+  }
   if (is.matrix(y) && !is.numeric(y)) {
-    if (is.character(y) && ncol(y) == 1L) {
-      return(as.vector(y))
-    }
     refuse(typeof(y))
   }
   y
@@ -3935,49 +3937,60 @@ warnZeroTrials <- function(counts, binomial = FALSE) {
   invisible(NULL)
 }
 
-# A matrix 'offset'/'offset.test' of several columns is only ever meaningful
-# on a counts-carrying (multinomial) data object, where it is the n x K category
-# shift; reached whenever one arrives without 'counts' to pair it with.
-# 'argument' is the spelling the caller used, which is the only one they can act
-# on, and 'multinomial' whether the caller can still choose that family.
-refuseMatrixOffset <- function(offset, argument, multinomial = TRUE) {
-  isRow <- is.matrix(offset) && nrow(offset) == 1L
+# A value for each of 'n' rows, given as an array: a matrix of one column, which
+# scale(x) is, a matrix of one row that holds exactly n values, which
+# t(b) %*% t(x) is, and an array of one dimension are their vector, of any type,
+# which is the caller's to take or refuse as it does a vector's. Anything else
+# is returned as it is. 'n' is read for a matrix of one row alone.
+rowValues <- function(value, n) {
+  shape <- dim(value)
+  isVector <- length(shape) == 1L ||
+    (length(shape) == 2L &&
+      (shape[2L] == 1L || (shape[1L] == 1L && isTRUE(shape[2L] == n))))
+  if (is.atomic(value) && isVector) as.vector(value) else value
+}
+
+# The same where a vector is what is taken: any other shape is refused.
+# 'single' is whether one number stands for every row.
+valuePerRow <- function(value, argument, n, single = TRUE) {
+  value <- rowValues(value, n)
+  if (length(dim(value)) > 1L) {
+    refuseMatrixValues(value, argument, multinomial = FALSE, single = single)
+  }
+  value
+}
+
+# The refusal of a matrix where a value for each row is taken. A matrix 'offset'
+# of several columns is only ever meaningful on a counts-carrying (multinomial)
+# data object, where it is the n x K category shift. 'argument' is the spelling
+# the caller used, which is the only one they can act on, and 'multinomial'
+# whether the caller can still choose that family.
+refuseMatrixValues <- function(
+  value,
+  argument,
+  multinomial = TRUE,
+  single = TRUE
+) {
+  shape <- dim(value)
   stop(
     "'",
     argument,
-    "' must be a numeric vector of length n or a single number; a ",
-    nrow(offset),
-    " x ",
-    ncol(offset),
-    if (is.data.frame(offset)) " data frame" else " matrix",
+    "' must be a numeric vector of length n",
+    if (single) " or a single number",
+    "; a ",
+    paste(shape, collapse = " x "),
+    if (is.data.frame(value)) {
+      " data frame"
+    } else if (length(shape) == 2L) {
+      " matrix"
+    } else {
+      " array"
+    },
     " was supplied",
-    if (isRow) {
-      "; use as.vector() to make it a vector"
-    } else if (multinomial && ncol(offset) > 1L) {
+    if (multinomial && length(shape) == 2L && all(shape > 1L)) {
       ", which only family = \"multinomial\" accepts"
     }
   )
-}
-
-# An offset for each row as its vector: a matrix of one column, which scale(x)
-# is, is that column, as in lm, and a one-dimensional array its values, of any
-# type, which is the caller's to take or refuse as it does a vector's.
-# Anything else is returned as it is.
-offsetVector <- function(offset) {
-  if (is.atomic(offset) && length(dim(offset)) %in% 1:2 && NCOL(offset) == 1L) {
-    as.vector(offset)
-  } else {
-    offset
-  }
-}
-
-# The same where the family is known not to take a matrix, which is refused.
-offsetForRows <- function(offset, argument) {
-  offset <- offsetVector(offset)
-  if (is.matrix(offset) || is.data.frame(offset)) {
-    refuseMatrixOffset(offset, argument, multinomial = FALSE)
-  }
-  offset
 }
 
 # A flat (per-observation) offset is the softmax's own null direction - a
@@ -4475,13 +4488,13 @@ dbartsData <- function(
   # interface branches below set these aside as they resolve the ordinary
   # flat offset, and validateDataCategoryOffset installs them once 'counts'
   # is known. Without counts, or with a binomial's two columns of them, an
-  # offset of one column is for each row
+  # offset of one column or one row is for each row
   categoryOffset <- NULL
   categoryTestOffset <- NULL
   readOffset <- if (is.null(counts) || NCOL(counts) == 2L) {
-    offsetVector
+    rowValues
   } else {
-    identity
+    function(offset, n) offset
   }
 
   # "indicators" dummy-expands factor columns as always; "categorical" keeps
@@ -4664,7 +4677,10 @@ dbartsData <- function(
           call. = FALSE
         )
       }
-      offset <- readOffset(offsetRead$value)
+      offset <- readOffset(
+        offsetRead$value,
+        formulaRowsTotal(formula, if (!dataIsMissing) data)
+      )
 
       if (is.null(offset)) {
         modelFrameArgs <- c("formula", "data", "subset", "weights")
@@ -4675,7 +4691,7 @@ dbartsData <- function(
       # refuse it where there is no 'counts' for it to belong to
       if (!is.null(offset) && (is.matrix(offset) || is.data.frame(offset))) {
         if (is.null(counts)) {
-          refuseMatrixOffset(offset, "offset")
+          refuseMatrixValues(offset, "offset")
         }
         categoryOffset <- if (is.data.frame(offset)) {
           as.matrix(offset)
@@ -5079,7 +5095,7 @@ dbartsData <- function(
       )
     }
 
-    data <- readResponseFrame(data)
+    data <- readResponseFrame(data, NROW(formula))
     refuseMultiColumnResponse(data)
     coded <- codeResponse(
       textOfKeptRows(data, if (!missing(subset)) subset)
@@ -5120,10 +5136,10 @@ dbartsData <- function(
     }
     weights <- validateXYWeights(weights, initialNumObservations, subset)
 
-    offset <- if (!offsetIsMissing) readOffset(offset)
+    offset <- if (!offsetIsMissing) readOffset(offset, initialNumObservations)
     if (is.matrix(offset) || is.data.frame(offset)) {
       if (is.null(counts)) {
-        refuseMatrixOffset(offset, "offset")
+        refuseMatrixValues(offset, "offset")
       }
       categoryOffset <- if (is.data.frame(offset)) as.matrix(offset) else offset
       offset <- NULL
@@ -5254,7 +5270,7 @@ dbartsData <- function(
       }
       testOffsetInfo <- eval(getTestOffset)
 
-      offset.test <- readOffset(testOffsetInfo$offset.test)
+      offset.test <- readOffset(testOffsetInfo$offset.test, nrow(x.test))
       testOffsetFromOffset <- testOffsetInfo$fromOffset
 
       if (
@@ -5290,7 +5306,7 @@ dbartsData <- function(
       (is.matrix(offset.test) || is.data.frame(offset.test))
   ) {
     if (is.null(counts)) {
-      refuseMatrixOffset(offset.test, "offset.test")
+      refuseMatrixValues(offset.test, "offset.test")
     }
     categoryTestOffset <- if (is.data.frame(offset.test)) {
       as.matrix(offset.test)

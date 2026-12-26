@@ -385,6 +385,7 @@ bartcoreSamplerSetBinomialResponse <- function(sampler, y) {
   if (is.data.frame(y)) {
     y <- as.matrix(y)
   }
+  y <- rowValues(y, n)
   if (is.matrix(y)) {
     if (!is.numeric(y) || nrow(y) != n || ncol(y) != 2L) {
       stop(
@@ -2100,17 +2101,20 @@ bartcoreSamplerSetResponse <- function(
   status = NULL
 ) {
   updateScale <- checkUpdateScale(updateScale)
+  held <- heldData(sampler)
   # a pair of successes and failures is a binomial sampler's response, which
   # reaches here only from a sampler that is not one
   if (is.matrix(y) && ncol(y) == 2L) {
     stop(
       "y must be of length equal to ",
-      length(dataResponse(heldData(sampler))),
+      length(dataResponse(held)),
       ", one value per observation; a two-column y, the successes and ",
       "failures of a binomial response, is not this sampler's response"
     )
   }
-  y <- as.double(y)
+  y <- as.double(
+    valuePerRow(y, "y", length(dataResponse(held)), single = FALSE)
+  )
   if (anyNA(y)) {
     stop("response contains missing values")
   }
@@ -2119,7 +2123,6 @@ bartcoreSamplerSetResponse <- function(
   if (any(is.infinite(y))) {
     stop("response contains non-finite values")
   }
-  held <- heldData(sampler)
   # another length is the bridge's to refuse
   if (length(y) == length(dataResponse(held))) {
     refuseResponseOverflow(
@@ -2292,7 +2295,9 @@ bartcoreSamplerSetOffset <- function(sampler, offset, updateScale) {
   held <- heldData(sampler)
   offsetRange <- NULL
   if (!is.null(offset)) {
-    offset <- as.double(offsetForRows(offset, "offset"))
+    offset <- as.double(
+      valuePerRow(offset, "offset", length(dataResponse(held)))
+    )
     if (length(offset) == 1L) {
       offset <- rep_len(offset, length(dataResponse(held)))
     } else if (length(offset) != length(dataResponse(held))) {

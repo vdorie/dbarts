@@ -1030,7 +1030,7 @@ resolveSamplerSpec <- function(
     # their trials, which no 0/1 rule reads. Its offset is flat, as every
     # logistic fit's
     if (!is.null(data@offset.category)) {
-      refuseMatrixOffset(data@offset.category, "offset")
+      refuseMatrixValues(data@offset.category, "offset")
     }
     if (
       all(counts[, 1L] == 0L, na.rm = TRUE) ||
