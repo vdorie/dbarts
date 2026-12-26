@@ -223,6 +223,7 @@ takeOwnNaAction <- function(matched) {
   if (length(rows) == 0L) {
     return(matched)
   }
+  chosen <- function(v) if (is.null(subset)) v else cutBasisRows(v, rows)
 
   offset <- rowValues(given("offset"), n)
   outside <- is.list(offset)
@@ -243,8 +244,12 @@ takeOwnNaAction <- function(matched) {
   sparse <- Filter(isSparseDataFrameColumn, columns)
   columns[names(sparse)] <- lapply(sparse, denseColumn)
   names <- observationRowNames(x)
+  if (is.matrix(x)) {
+    # its values are in 'columns', and a second copy can be very large
+    x <- selectDesignRows(x, 0L)
+  }
   table <- structure(
-    lapply(c(list(y = y), columns, beside), cutBasisRows, rows),
+    lapply(c(list(y = y), columns, beside), chosen),
     class = "data.frame",
     row.names = make.unique(paste(if (is.null(names)) rows else names[rows])),
     terms = stats::terms(y ~ 1)
@@ -256,9 +261,13 @@ takeOwnNaAction <- function(matched) {
   if (
     is.matrix(x) && all(vapply(new, is.numeric, NA) & lengths(new) == taken$n)
   ) {
-    x <- selectDesignRows(x, rep_len(1L, taken$n))
-    x[] <- as.double(unlist(new, use.names = FALSE))
-    rownames(x) <- if (!is.null(names)) row.names(taken$frame)
+    held <- attributes(x)
+    held$dim[1L] <- taken$n
+    held$dimnames <- if (!is.null(names) || !is.null(colnames(x))) {
+      list(if (!is.null(names)) row.names(taken$frame), colnames(x))
+    }
+    x <- as.double(unlist(new, use.names = FALSE))
+    attributes(x) <- held
     if (isS4(handedOver)) {
       x <- sparseAgain(x, handedOver)
     }
@@ -2822,7 +2831,7 @@ findOffsetBinding <- function(name, env) {
   while (!identical(env, emptyenv())) {
     if (exists(name, envir = env, inherits = FALSE)) {
       value <- get(name, envir = env, inherits = FALSE)
-      if (mode(value) %in% c("numeric", "list", "NULL")) {
+      if (mode(ordinaryValues(value)) %in% c("numeric", "list", "NULL")) {
         return(list(value = value))
       }
     }
@@ -2834,7 +2843,7 @@ findOffsetBinding <- function(name, env) {
 ## A block of code rather than a function: evaluating a function this way in
 ## the caller's frame triggers an R CMD check warning.
 getTestOffset <- quote({
-  if (is.numeric(matchedCall$offset.test)) {
+  if (is.numeric(ordinaryValues(matchedCall$offset.test))) {
     return(list(offset.test = offset.test, fromOffset = FALSE))
   }
   if (is.null(matchedCall$offset.test)) {
@@ -3023,6 +3032,7 @@ markFitDoor <- function(formula) {
 ## the 'n' values that a response of n rows has. Anything else is returned as it
 ## is.
 readResponseFrame <- function(y, n) {
+  y <- ordinaryValues(y)
   if (is.matrix(y) && !inherits(y, "Surv")) {
     aRow <- nrow(y) == 1L
     return(if (aRow || is.character(y)) rowValues(y, n) else y)
@@ -3945,12 +3955,27 @@ warnZeroTrials <- function(counts, binomial = FALSE) {
   invisible(NULL)
 }
 
+# A vector or a matrix of the Matrix package, which Z %*% b is where Z is sparse,
+# as the ordinary one; anything else as it is.
+ordinaryValues <- function(value) {
+  if (!isS4(value)) {
+    value
+  } else if (methods::is(value, "Matrix")) {
+    as.matrix(value)
+  } else if (methods::is(value, "sparseVector")) {
+    as.vector(value)
+  } else {
+    value
+  }
+}
+
 # A value for each of 'n' rows, given as an array: a matrix of one column, which
 # scale(x) is, a matrix of one row that holds exactly n values, which
 # t(b) %*% t(x) is, and an array of one dimension are their vector, of any type,
 # which is the caller's to take or refuse as it does a vector's. Anything else
 # is returned as it is. 'n' is read for a matrix of one row alone.
 rowValues <- function(value, n) {
+  value <- ordinaryValues(value)
   shape <- dim(value)
   isVector <- length(shape) == 1L ||
     (length(shape) == 2L &&
@@ -4164,7 +4189,7 @@ readWeightsOnce <- function(matchedCall, formula, data, callerEnv) {
   }
   expr <- matchedCall$weights
   # a constant that is no number is the model frame's to judge
-  if (!(is.language(expr) || is.numeric(expr))) {
+  if (!(is.language(expr) || is.numeric(ordinaryValues(expr)))) {
     return(matchedCall)
   }
   read <- readInPlaces(expr, places, written$env)
@@ -4347,14 +4372,13 @@ callNaAction <- function(na.action, given) {
   kept <- as.list(kept)[names(given)]
   attributes(kept) <- held
 
-  # columns of values alone
-  read <- function(frame, at) {
-    lapply(as.list(frame), function(column) {
-      column <- cutBasisRows(column, at)
-      if (is.numeric(column)) as.double(column) else as.vector(column)
-    })
+  # a column's values alone, in the rows `at`; one column at a time, since a
+  # copy of them all can be very large
+  read <- function(column, at) {
+    column <- cutBasisRows(column, at)
+    if (is.numeric(column)) as.double(column) else as.vector(column)
   }
-  returned <- read(kept, seq_len(count))
+  every <- seq_len(count)
   # whether each row holds every value that was there in the row of 'given' at
   # its place in `from`, where it has one
   agrees <- function(from) {
@@ -4365,7 +4389,12 @@ callNaAction <- function(na.action, given) {
       alike <- is.na(was) | (!is.na(is) & was == is)
       rowSums(!matrix(alike, count)) == 0
     }
-    Reduce(`&`, Map(alike, read(given, from), returned))
+    result <- rep_len(TRUE, count)
+    for (name in names(given)) {
+      result <- result &
+        alike(read(given[[name]], from), read(kept[[name]], every))
+    }
+    result
   }
   names <- attr(kept, "row.names")
   told <- match(names, if (is.character(names)) row.names(given))
@@ -4408,7 +4437,13 @@ callNaAction <- function(na.action, given) {
     at = at,
     intact = !is.null(at) &&
       !any(recast) &&
-      identical(read(given, at), returned),
+      all(vapply(
+        names(given),
+        function(name) {
+          identical(read(given[[name]], at), read(kept[[name]], every))
+        },
+        NA
+      )),
     recast = names(given)[recast]
   )
 }
@@ -4488,7 +4523,7 @@ dbartsData <- function(
   readOffset <- if (is.null(counts) || NCOL(counts) == 2L) {
     rowValues
   } else {
-    function(offset, n) offset
+    function(offset, n) ordinaryValues(offset)
   }
 
   # "indicators" dummy-expands factor columns as always; "categorical" keeps

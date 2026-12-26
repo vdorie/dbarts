@@ -50,7 +50,7 @@ dbartsWorkingResponse(family, latent, y, weights = NULL, offset = NULL,
   }
   \item{offset}{
     A numeric vector of length \eqn{n}{n} added to \code{fit} to form the linear predictor, or
-    \code{NULL} for none.
+    \code{NULL} for none. It, and every other value for each row, may be a matrix of one column or one row.
   }
   \item{sigma}{
     \code{"aft"} and \code{"student"} only: the residual standard deviation, in response units.

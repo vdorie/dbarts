@@ -67,9 +67,9 @@ na.keepPredictors(object, \dots)
   A sparse predictor is given to a function of your own as an ordinary column, and
   a sparse matrix as an ordinary matrix, with every zero written out. What it
   returns is fitted, and is stored sparse again unless it now has few zeros. The
-  copy needs memory for as long as the function runs: 8 MB a column at 1,000,000
-  rows, 400 MB for 500 columns at 100,000 rows, and 80 GB for 10,000 columns at
-  1,000,000 rows. The default and the functions of \R named above never make it.
+  copy is 8 MB a column at 1,000,000 rows, so 400 MB for 500 columns at 100,000
+  rows, and 80 GB for 10,000 columns at 1,000,000 rows. While it runs, the call
+  needs two to four times the memory of the copy. The default and the functions of \R named above never make it.
 }
 \section{At Prediction}{
   Every \code{predict} method on a fit (\code{\link{predict.bart}} and

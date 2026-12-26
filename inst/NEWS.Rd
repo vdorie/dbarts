@@ -362,7 +362,8 @@
             name, and refuse names that are not those of \code{column}.
       \item An offset given as a matrix is read as its vector where it has
             one column, or one row of a value for each row of the data, and
-            is an error otherwise. So are \code{weights}, in every fitting
+            is an error otherwise. A matrix of the \pkg{Matrix} package, as
+            \code{Z \%*\% b} is for a sparse \code{Z}, is read the same way. So are \code{weights}, in every fitting
             function, and what \code{$setResponse} and \code{$setWeights}
             take. 0.9-34's sampler methods, and \code{weights} given with a
             matrix of predictors, took any matrix that held as many values as

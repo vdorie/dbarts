@@ -434,7 +434,7 @@ weightDoors <- list(
       pmax(d$y, 0),
       weights = (v > 2) + 0,
       family = "hurdle.lognormal"
-    )$sigma
+    )$weights
   },
   hazard = function(v) {
     bart(
@@ -475,4 +475,57 @@ for (name in names(weightDoors)) {
       info = name
     )
   }
+}
+
+# a matrix of the Matrix package is read as the ordinary one is; Z %*% b, a random
+# effect's share of the fit, is one where Z is sparse
+if (requireNamespace("Matrix", quietly = TRUE)) {
+  Z <- Matrix::sparse.model.matrix(~ 0 + factor(g))
+  effect <- c(-1, 0.5, 2, 0)
+  product <- Z %*% effect
+  u <- effect[g]
+  expect_true(isS4(product))
+  shapes <- function(v) {
+    list(
+      Matrix::Matrix(v, ncol = 1L, sparse = FALSE),
+      Matrix::Matrix(v, ncol = 1L, sparse = TRUE),
+      Matrix::Matrix(v, nrow = 1L, sparse = FALSE),
+      methods::as(v, "sparseVector")
+    )
+  }
+  everyDoor <- c(doors, setters, responseDoors)
+  for (name in names(everyDoor)) {
+    door <- everyDoor[[name]]
+    given <- door(u)
+    for (shape in c(product, shapes(u))) {
+      expect_identical(door(shape), given, info = name)
+    }
+  }
+  for (name in names(weightDoors)) {
+    given <- weightDoors[[name]](heavy)
+    for (shape in shapes(heavy)) {
+      expect_identical(weightDoors[[name]](shape), given, info = name)
+    }
+  }
+  for (name in names(fits)) {
+    survival <- name %in% c("hazard", "aft")
+    for (answer in if (survival) survivals else answers) {
+      given <- answer(fits[[name]], u)
+      for (shape in c(product, shapes(u))) {
+        expect_identical(answer(fits[[name]], shape), given, info = name)
+      }
+    }
+  }
+  expect_error(
+    s$setOffset(Matrix::Matrix(w, 2L)),
+    paste0(several, "2 x 20 matrix was supplied")
+  )
+  # a category offset too
+  shift <- unname(cbind(u, 0, w))
+  held <- function(o) bart(x, kinds, offset = o, offset.test = o, test = x)
+  given <- held(shift)
+  expect_identical(
+    held(Matrix::Matrix(shift))[c("yhat.train", "yhat.test")],
+    given[c("yhat.train", "yhat.test")]
+  )
 }

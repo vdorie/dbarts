@@ -44,4 +44,42 @@ expect_equal(
 )
 expect_equal(data.mixed@y, y[-4L])
 
+# what a function of the caller's returns that cannot be stored sparse is fitted
+# as it is: a factor with a level for its missing values, an ordered one, and one
+# without the level left unstored
+f <- factor(c("a", "a", "b", "a", "a", NA, "c", "a", "a", "a"))
+frames <- list(data.frame(x1 = seq_len(n), f = f), data.frame(x1 = seq_len(n)))
+frames[[2L]]$f <- sparseFactor(f, reference = "a")
+changes <- list(
+  addNA = addNA,
+  ordered = function(v) factor(v, ordered = TRUE),
+  other = function(v) factor(ifelse(v %in% "a", "z", as.character(v))),
+  text = as.character
+)
+for (name in names(changes)) {
+  own <- function(o) {
+    o$f <- changes[[name]](o$f)
+    o
+  }
+  designs <- lapply(frames, function(x) {
+    as.matrix(dbartsData(x, y, na.action = own)@x)
+  })
+  expect_equal(
+    designs[[2L]],
+    designs[[1L]],
+    check.attributes = FALSE,
+    info = name
+  )
+}
+# the rows and columns of a matrix keep their names
+dimnames(x.sparse) <- list(letters[seq_len(n)], c("u", "v"))
+own <- function(o) replace(o[-1L, ], 2L, 0)
+designs <- lapply(list(x.sparse, as.matrix(x.sparse)), function(x) {
+  data <- dbartsData(x, y, na.action = own)
+  list(as.matrix(data@x), data@rowNames)
+})
+expect_equal(designs[[1L]], designs[[2L]], check.attributes = FALSE)
+expect_identical(designs[[1L]][[2L]], designs[[2L]][[2L]])
+
+rm(frames, changes, own, designs, f)
 rm(data.sparse, data.mixed, x.sparse, x.mixed, x1, sv, y, n, omittedRows)

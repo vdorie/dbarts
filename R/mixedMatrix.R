@@ -204,14 +204,17 @@ sparseMissingColumn <- function(columns, n) {
 ## caller's was denser than that share itself; else as it is.
 sparseAgain <- function(returned, column) {
   again <- if (methods::is(column, "sparseFactor")) {
+    # a sparseFactor has no missing level, which addNA() makes
     if (
       identical(oldClass(returned), "factor") &&
+        is.null(dim(returned)) &&
+        !anyNA(levels(returned)) &&
         column@reference %in% levels(returned)
     ) {
       sparseFactor(returned, reference = column@reference)
     }
   } else if (is.numeric(returned) || is.logical(returned)) {
-    if (length(dim(column)) == 2L) {
+    if (length(dim(column)) == 2L && length(dim(returned)) < 3L) {
       asDgCMatrix(methods::as(as.matrix(returned), "CsparseMatrix"))
     } else if (is.null(dim(returned))) {
       stored <- which(is.na(returned) | returned != 0)

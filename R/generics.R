@@ -686,6 +686,7 @@ refusePredictOffsetChannel <- function(offset, class) {
 # value would be coerced silently into one (TRUE an offset of 1), so it is
 # refused by name. A missing scalar stays for the refusals that name it.
 refuseNonNumericOffset <- function(offset) {
+  offset <- ordinaryValues(offset)
   if (
     is.null(offset) ||
       is.numeric(offset) ||

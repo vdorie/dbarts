@@ -2747,9 +2747,17 @@ refuseSparseTestReferenceAgainstTrainTypes <- function(
     if (source > 0L || is.na(x.test$sparseReference[-source])) {
       next
     }
+    name <- if (!is.null(predictorNames)) predictorNames[j]
     stop(
-      "a sparse predictor column may declare a reference level only for a ",
-      "categorical predictor"
+      if (is.null(name)) paste("column", j) else paste0("'", name, "'"),
+      " of the test rows is a sparseFactor, but the fit read it as ",
+      if (isTRUE(varTypes[j] == ORDERED_FACTOR_VARIABLE)) {
+        "an ordered factor"
+      } else {
+        "numbers"
+      },
+      "; give the test rows' as that too",
+      call. = FALSE
     )
   }
   invisible(NULL)

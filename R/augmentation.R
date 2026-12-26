@@ -12,6 +12,9 @@ augFamilies <- c("probit", "logistic", "ordinal", "aft", "nbinom", "student")
 # negative numbers: each is the shape of its row's Polya-Gamma draw, whole or
 # not, and 0 a row with no weight.
 augVector <- function(x, name, n = NULL, reference = "fit", counts = FALSE) {
+  # the argument 'n' is read off sets it, given as a column or a row
+  rows <- if (is.null(n)) length(x) else n
+  x <- valuePerRow(x, name, rows, single = FALSE)
   if (!is.numeric(x) || length(x) == 0L || !all(is.finite(x))) {
     stop(sprintf("'%s' must be a finite, non-empty numeric vector", name))
   }

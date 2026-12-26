@@ -739,3 +739,41 @@ expect_error(
   dbartsDrawLatents("probit", c(1, NA), c(1, 0)),
   "'fit' must be a finite"
 )
+
+# a value for each row is taken as a column or a row, as an offset of a fit is,
+# and in no other shape
+perRow <- list(
+  latents = function(shape) {
+    set.seed(4L)
+    dbartsDrawLatents(
+      "logistic",
+      shape(c(0.1, -0.2, 0.3, 0)),
+      shape(c(0, 1, 1, 0)),
+      weights = shape(c(1, 2, 0, 1)),
+      offset = shape(c(0, 1, 0.5, 1))
+    )
+  },
+  response = function(shape) {
+    dbartsWorkingResponse(
+      "logistic",
+      shape(c(0.1, 0.2, 0.3, 1)),
+      shape(c(0, 1, 1, 0)),
+      weights = shape(c(1, 2, 1, 1)),
+      offset = shape(c(0, 1, 0.5, 1))
+    )
+  }
+)
+for (door in perRow) {
+  expect_identical(door(as.matrix), door(identity))
+  expect_identical(door(t), door(identity))
+}
+for (offset in list(matrix(0, 2L, 2L), t(rep(0, 3L)))) {
+  expect_error(
+    dbartsDrawLatents("probit", rep(0, 4L), rep(1, 4L), offset = offset),
+    "'offset' must be a numeric vector of length n; a "
+  )
+  expect_error(
+    dbartsWorkingResponse("probit", rep(0, 4L), rep(1, 4L), offset = offset),
+    "'offset' must be a numeric vector of length n; a "
+  )
+}

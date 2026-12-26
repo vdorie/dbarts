@@ -1191,7 +1191,7 @@ test.ord.bad <- data.frame(
 test.ord.bad$f <- sparseFactor(test.ord.bad$f, reference = "hi")
 
 referenceMessage <-
-  "a sparse predictor column may declare a reference level only for a categorical predictor"
+  "'f' of the test rows is a sparseFactor, but the fit read it as an ordered factor"
 expect_error(sampler.ord$predict(test.ord.bad), pattern = referenceMessage)
 expect_error(
   sampler.ord$setTestPredictor(test.ord.bad),
@@ -1208,7 +1208,7 @@ expect_error(
     sampler.ord$getPointer(),
     bad.container.ord
   ),
-  pattern = referenceMessage
+  pattern = "may declare a reference level only for a categorical predictor"
 )
 
 # NO FALSE REFUSALS, continued: an NA test code must not be read as an

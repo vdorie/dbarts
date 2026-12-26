@@ -1570,8 +1570,10 @@ bart <- function(
     multinomialOffset <- NULL
     multinomialTestWeights <- NULL
     multinomialWeightsArgument <- NULL
-    offsetIsMatrix <- !missing(offset) && is.matrix(offset)
+    offsetIsMatrix <- FALSE
     if (!missing(offset)) {
+      offset <- ordinaryValues(offset)
+      offsetIsMatrix <- is.matrix(offset)
       if (is.data.frame(offset)) {
         offset <- as.matrix(offset)
       }
@@ -1623,6 +1625,7 @@ bart <- function(
       # beside a data object: left in the call for dbarts()'s warning
     } else if (!missing(offset.test)) {
       refuseOffsetFunction(offset.test)
+      offset.test <- ordinaryValues(offset.test)
       if (!is.matrix(offset.test) && !is.data.frame(offset.test)) {
         refuseFlatOffsetOnMultinomial(offset.test, "offset.test")
       }
@@ -4028,6 +4031,7 @@ zeroTestOffset <- function(
       )
     }
   }
+  value <- valuePerRow(value, "offset.test", testRows)
   if (!is.numeric(value) || !(length(value) %in% c(1L, testRows))) {
     stop(
       "the zero part's 'offset.test' must be one number or one per test row (",
@@ -5275,7 +5279,7 @@ bartBT <- function(
   keepcall <- checkFlag(keepcall, "keepcall")
   sampleronly <- checkFlag(sampleronly, "sampleronly")
   keepsampler <- checkFlag(keepsampler, "keepsampler")
-  if (!is.numeric(binaryOffset)) {
+  if (!is.numeric(ordinaryValues(binaryOffset))) {
     stop("'binaryOffset' must be numeric", call. = FALSE)
   }
   if (
