@@ -1,0 +1,808 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\setlist{nosep,leftmargin=2em}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{remark}[theorem]{Remark}
+\newcommand{\PG}{\mathrm{PG}}
+\newcommand{\Ga}{\mathrm{Ga}}
+\newcommand{\fl}{\mathrm{fl}}
+\newcommand{\nd}{\mathrm{dn}}
+\newcommand{\nup}{\mathrm{up}}
+\newcommand{\E}{\mathbb E}
+\newcommand{\Dhat}{\widehat D}
+\title{Bounds on the Polya-Gamma density,\\ and the exact draws and decisions that rest on them}
+\author{dbarts}
+\date{2026-12-26}
+\emergencystretch=3em
+\begin{document}
+\maketitle
+
+\section{What is proven}
+
+Logistic and negative binomial models draw latents from the Polya-Gamma distribution $\PG(b,\psi)$, $b>0$ real. This
+note proves the bounds and draws that src/bartcore/pgbounds.hpp and src/bartcore/pgdraw.hpp use:
+\begin{itemize}
+\item closed-form bounds on the density $f$ of $\PG(b,\psi)$ at every $b>0$ and $x>0$ (Theorem~\ref{thm:f}), on the
+density $q$ of a finite sum of gammas used as a proposal (Theorem~\ref{thm:q}), and on $\log f-\log q$
+(Theorem~\ref{thm:W});
+\item the alternating series of the density at $\psi=0$ as a bracket, with the terms from which it is one stated
+explicitly at every $b>0$ and $x>0$ (Section~\ref{sec:left}), and that its first term bounds the density everywhere
+(Theorem~\ref{thm:fzero});
+\item that a comparison decided through such bounds, rounded outward in binary64, is decided as exact arithmetic would
+(Sections~\ref{sec:decide} to~\ref{sec:lgamma});
+\item two draws that keep no state: the mean, where the distribution is narrower than the spacing of the doubles
+(Section~\ref{sec:mean}), and an exact rejection draw from an inverse Gaussian, for a whole shape or for the fraction
+left when whole units are drawn apart (Section~\ref{sec:ig}).
+\end{itemize}
+The accept-or-keep step that also uses the bounds is the subject of the proof that \texttt{build.py} makes, cited as
+\emph{the step's proof}; the contour evaluator of $\log f$ and $\log q$ is that of \texttt{s1-evaluator.tex}, cited as
+\emph{the evaluator's note}. A cheaper test ahead of the rejection draw's decision is in \texttt{quick-test.tex}.
+
+\paragraph{What is published and what is the project's own.} Published: the definition of $\PG(b,\psi)$, its sum of
+gammas, its Laplace transform and its closure under convolution \cite{psw}; the alternating series for the density of
+$\PG(b,0)$ \cite[Fact~3, item~2, which credits Biane, Pitman and Yor]{wps}; deciding a uniform by partial sums, Devroye's
+series method, as \cite[Section~4]{psw} describe it; the inverse Gaussian as the envelope of the left series' first term,
+used up to a truncation point \cite[Section~4]{psw}, \cite[Section~4]{wps}; drawing a large shape as a sum of draws at
+smaller ones \cite{psw}, \cite[Sections~4.3 and~6]{wps}; the inverse Gaussian draw from a normal and a uniform \cite{msh};
+the sign and size of Stirling's remainder at a real positive argument \cite[\S5.11(ii)]{dlmf}. Exponential tilting,
+Jensen's inequality, Chernoff's bound, Fourier inversion and the alternating series bound are used without citation. The
+rest is the project's own, among it the bounds of Lemma~\ref{lem:rho} and Lemma~\ref{lem:dir} and their use on $f$ and
+$q$; the explicit ranges in which the series' partial sums are bounds (\cite[Proposition~5 and Corollary~6]{wps} show, at
+$b\ge1$, that the terms decrease past an index found at run time); that the first term bounds the density at every $x>0$
+and $b>0$, which \cite[Figure~1]{wps} observe numerically for $b$ from 1 to 4, so that the inverse Gaussian alone is an
+envelope; the draw of a fraction below 1; and the rounding.
+
+\paragraph{Notation.} $d_k=2\pi^2(k-\frac12)^2$; $\sigma=\psi^2/2$ for the double $\psi$; $C=d_1+\sigma=
+\frac{\pi^2}2+\frac{\psi^2}2$, a real number; $\lambda(a)=\log\cosh a$. $\PG(b,\psi)\overset d=\sum_{k\ge1}G_k/(d_k+
+\sigma)$ with $G_k\sim\Ga(b,1)$ independent \cite[Definition~1]{psw}, so the $k$th term is $\Ga(b,d_k+\sigma)$, the
+second argument a rate. $f$ is the density of $\PG(b,\psi)$ and $f_0$ that of $\PG(b,0)$, and
+$f(x)=\cosh^b(\psi/2)e^{-\sigma x}f_0(x)$ \cite[eq.~(5)]{psw}. The proposal $q$ is the density of
+$\sum_{k=1}^K\Ga(b,r_k)+\Ga(\alpha,\beta)$ with the doubles $r_1,\dots,r_K,\alpha,\beta$ of
+\texttt{Proposal::build}. $u=2^{-53}$, $\Omega$ is the largest double, $\Gamma$ the gamma function, and $\psi$ never the
+digamma.
+
+\paragraph{Assumptions.} (A1) IEEE 754 binary64, round to nearest, with $+,-,\times,/$ and the square root correctly
+rounded and subnormal numbers kept; $a\times b+c$ may be contracted, and is then rounded once. (A2) The library's $\log$,
+$\mathrm{log1p}$ and $\exp$ return, (i) at a normal true result, a value within $2^{-51}$ relative error; (ii) at a true
+result below the smallest normal $2^{-1022}$, a value within $2^{-1074}$ absolutely, $0$ included; (iii) $+\infty$ only
+at a true result above $\Omega(1-2^{-51})$. inst/tinytest/test-math-library.R checks it on the library the package runs
+with. (A3) The gamma sampler returns $0$ only for a draw whose exact value, from the same uniforms, is at most
+$2^{-1000}$; used only by Proposition~\ref{prop:zero}(a). (A4) The normal $z$ of the inverse Gaussian draw is a double
+with $|z|\le2^{64}$ and its uniform $U$ a double in $(0,1)$; used only by Propositions~\ref{prop:igdraw}
+and~\ref{prop:igzero}.
+
+\section{A gamma plus an independent sum of gammas}\label{sec:family}
+
+Let $a,\lambda>0$, $Y\sim\Ga(a,\lambda)$, and $T=\sum_{j\in J}Z_j$ independent of $Y$, with $J$ finite or countable,
+$Z_j\sim\Ga(a_j,\lambda_j)$ independent, $\lambda_j>\lambda$, $\delta_j=\lambda_j-\lambda$, $\delta_{\min}=
+\inf_j\delta_j>0$ and $\sum_ja_j/\delta_j<\infty$. Let $S=Y+T$, $h(y)=\lambda^ay^{a-1}e^{-\lambda y}/\Gamma(a)$
+($y>0$) the density of $Y$, and
+\begin{gather*}
+M=\E e^{\lambda T}=\prod_j\Bigl(\frac{\lambda_j}{\delta_j}\Bigr)^{a_j},\qquad
+\mu=\sum_j\frac{a_j}{\delta_j},\\
+\Psi(s)=\sum_ja_j\log\Bigl(1+\frac s{\delta_j}\Bigr)\ (s\ge0),\qquad
+\Phi(\tau)=-\sum_ja_j\log\Bigl(1-\frac\tau{\delta_j}\Bigr)\ (0\le\tau<\delta_{\min}).
+\end{gather*}
+$M<\infty$, since $\log M=\sum_ja_j\log(1+\lambda/\delta_j)\le\lambda\mu$.
+
+\begin{lemma}[Factorization]\label{lem:factor}
+For every $x>0$, $p_S(x)=h(x)\,M\,\rho(x)$, where $\rho(x)=\E\,\varphi_x(\widetilde T)$, $\varphi_x(t)=(1-t/x)^{a-1}$
+for $0\le t<x$ and $0$ for $t\ge x$, and $\widetilde T=\sum_j\widetilde Z_j$ with $\widetilde Z_j\sim\Ga(a_j,\delta_j)$
+independent. $\widetilde T$ has mean $\mu$, $\E e^{-s\widetilde T}=e^{-\Psi(s)}$ and $\E e^{\tau\widetilde T}=
+e^{\Phi(\tau)}$.
+\end{lemma}
+\begin{proof}
+$Y$ has density $h$ and is independent of $T$, so $p_S(x)=\E[h(x-T)\mathbf 1\{T<x\}]$. For $0\le t<x$, $h(x-t)=
+h(x)(1-t/x)^{a-1}e^{\lambda t}$, so $p_S(x)=h(x)\E[e^{\lambda T}\varphi_x(T)]$. The distribution with density $e^{\lambda T}/M$
+relative to that of $T$ has Laplace transform $\E[e^{(\lambda-s)T}]/M=\prod_j(\delta_j/(\delta_j+s))^{a_j}$, $s\ge0$,
+which is that of $\widetilde T$; so $\E[e^{\lambda T}\varphi(T)]=M\E\varphi(\widetilde T)$ for every measurable
+$\varphi\ge0$. The moments follow from the gamma distributions.
+\end{proof}
+
+\begin{remark}[Which density]\label{rem:version}
+The engine's evaluator encloses the density continuous on $(0,\infty)$ (the inverse Laplace transform). The
+convolution $\E[h(x-T)\mathbf 1\{T<x\}]$ is that version: $T$ has a density $p_T$ continuous on $(0,\infty)$ and
+bounded by $c\,t^{A-1}$ near $0$ ($A$ its total shape; for infinitely many terms $p_T$ is smooth, its
+characteristic function being integrable, as in the proof of Lemma~\ref{lem:rho}(e)), $h$ is continuous on
+$(0,\infty)$ with $h(y)\le c'y^{a-1}$ near $0$, and the convolution of two such functions is continuous on $(0,\infty)$
+by dominated convergence on $[\epsilon,x-\epsilon]$, the two end pieces being $O(\epsilon^{a})+O(\epsilon^{A})$
+uniformly near $x$. Two continuous densities equal almost everywhere are equal everywhere on $(0,\infty)$.
+\end{remark}
+
+\begin{lemma}[Bounds on $\rho$]\label{lem:rho}
+Let $c=a-1$.
+\begin{enumerate}[label=(\alph*)]
+\item If $a\ge1$: $\rho(x)\le e^{-\Psi(c/x)}\le1$.
+\item If $a\ge2$ and $x>\mu$: $\rho(x)\ge(1-\mu/x)^{c}\ge1-c\mu/x$.
+\item If $1\le a<2$: $\rho(x)\ge1-\mu/x$.
+\item If $0<a\le1$ and $0<\tau<\delta_{\min}$: $\rho(x)\ge1-\exp(\Phi(\tau)-\tau x)$.
+\item If $0<a<1$, $0<\theta<1$, $0<\tau<\delta_{\min}$, and $J'\subseteq J$ is finite with $\sum_{J'}a_j\ge2$, then
+with $\kappa_\theta=((1-\theta)^{a-1}-1)/\theta$ and $\Lambda=\max_{J'}(\delta_j-\tau)$:
+\[
+\rho(x)\le1+\kappa_\theta\frac\mu x+\frac{x(1-\theta)^a}{a}\cdot\frac\Lambda2\cdot\exp\bigl(\Phi(\tau)-\tau\theta x
+\bigr).
+\]
+\end{enumerate}
+\end{lemma}
+\begin{proof}
+(a) For $0\le r<1$, $(1-r)^c=e^{c\log(1-r)}\le e^{-cr}$; for $r\ge1$, $\varphi_x=0\le e^{-cr}$. So $\rho(x)\le\E
+e^{-c\widetilde T/x}=e^{-\Psi(c/x)}$, and $\Psi\ge0$.
+
+(b) For $c\ge1$, $t\mapsto((x-t)_+)^c$ is convex on $[0,\infty)$ (a nondecreasing convex function of a convex
+nonnegative one), so $\varphi_x$ is, and Jensen gives $\rho(x)\ge\varphi_x(\mu)$. Bernoulli's inequality gives the
+second form.
+
+(c) For $0\le c<1$ and $0\le r<1$, $(1-r)^c\ge1-r$; for $r\ge1$, $0\ge1-r$. Take expectations.
+
+(d) For $c\le0$, $\varphi_x\ge\mathbf 1\{t<x\}$, so $\rho(x)\ge1-P(\widetilde T\ge x)\ge1-e^{-\tau x}\E e^{\tau
+\widetilde T}$ (Chernoff).
+
+(e) Split on $\widetilde T\le\theta x$. There $r=\widetilde T/x\in[0,\theta]$ and $(1-r)^{a-1}$ is convex in $r$ (its
+second derivative is $(1-a)(2-a)(1-r)^{a-3}>0$), so it lies below its chord, $1+\kappa_\theta r$, which is
+nonnegative; hence this part is at most $1+\kappa_\theta\mu/x$. On $\theta x<\widetilde T<x$: $\widetilde T$ has a
+bounded continuous density $\tilde p$ (below), so this part is at most $\sup_{t\ge\theta x}\tilde p(t)\cdot
+\int_{\theta x}^x(1-t/x)^{a-1}dt=\sup_{t\ge\theta x}\tilde p(t)\cdot x(1-\theta)^a/a$. Let $\widetilde T_\tau=\sum_j
+\Ga(a_j,\delta_j-\tau)$ (independent terms), the distribution with density $e^{\tau t}\tilde p(t)/\E e^{\tau\widetilde T}$; its
+characteristic function has modulus $\prod_j(1+v^2/(\delta_j-\tau)^2)^{-a_j/2}\le(1+v^2/\Lambda^2)^{-\sum_{J'}a_j/2}
+\le(1+v^2/\Lambda^2)^{-1}$, whose integral over $v\in\mathbb R$ is $\pi\Lambda$. By Fourier inversion
+$\widetilde T_\tau$ has a continuous density bounded by $\pi\Lambda/(2\pi)=\Lambda/2$ (the same bound with $\tau=0$
+shows $\tilde p$ is bounded and continuous). So $\tilde p(t)=e^{-\tau t}e^{\Phi(\tau)}\tilde p_\tau(t)\le
+e^{\Phi(\tau)-\tau\theta x}\Lambda/2$ for $t\ge\theta x$.
+\end{proof}
+
+\begin{lemma}[A finite sum of gammas]\label{lem:dir}
+Let $Z_j\sim\Ga(a_j,\lambda_j)$, $j=1,\dots,n$, be independent, $A=\sum_ja_j>0$, $P_\lambda=\prod_j\lambda_j^{a_j}$,
+$\lambda_{\min}=\min_j\lambda_j$, $\lambda_{\max}=\max_j\lambda_j$. The density of $\sum_jZ_j$ continuous on
+$(0,\infty)$ satisfies, for every $t>0$,
+\[
+\frac{P_\lambda\,t^{A-1}e^{-\lambda_{\max}t}}{\Gamma(A)}\le p(t)\le\frac{P_\lambda\,t^{A-1}e^{-\lambda_{\min}t}}{\Gamma(A)}.
+\]
+\end{lemma}
+\begin{proof}
+By induction on $n$; $n=1$ is the gamma density, between the two sides. Write $p_{n}=p_{n-1}*g_n$ with $p_{n-1}$ the
+density of the first $n-1$ terms (total shape $A'$, product $P'$) and $g_n$ the last term's. Then
+$p_n(t)=\int_0^tp_{n-1}(s)g_n(t-s)\,ds$, and by the induction hypothesis, with $e^{-\lambda's-\lambda_n(t-s)}$ between
+$e^{-\lambda_{\max}t}$ and $e^{-\lambda_{\min}t}$ for $\lambda'$ either of the first $n-1$ extremes,
+\[
+p_n(t)\le\frac{P'\lambda_n^{a_n}e^{-\lambda_{\min}t}}{\Gamma(A')\Gamma(a_n)}\int_0^ts^{A'-1}(t-s)^{a_n-1}ds
+=\frac{P'\lambda_n^{a_n}e^{-\lambda_{\min}t}}{\Gamma(A')\Gamma(a_n)}B(A',a_n)\,t^{A'+a_n-1},
+\]
+and $B(A',a_n)=\Gamma(A')\Gamma(a_n)/\Gamma(A'+a_n)$; the lower side is the same with $\lambda_{\max}$. The
+convolution is the continuous version (Remark~\ref{rem:version}).
+\end{proof}
+
+\begin{corollary}[Lemma~\ref{lem:rho}(e) at any remainder shape]\label{cor:rhoe}
+If $J$ is finite, $0<a<1$, $0<\theta<1$, and $A_J=\sum_Ja_j>0$ (no lower limit), then with $P_\delta=\prod_J
+\delta_j^{a_j}$ and $S(t_0)=\sup_{t\ge t_0}t^{A_J-1}e^{-\delta_{\min}t}$,
+\[
+\rho(x)\le1+\kappa_\theta\frac\mu x+\frac{x(1-\theta)^a}{a}\cdot\frac{P_\delta\,S(\theta x)}{\Gamma(A_J)},
+\]
+where $S(t_0)=t_0^{A_J-1}e^{-\delta_{\min}t_0}$ if $A_J\le1$ or $t_0\ge(A_J-1)/\delta_{\min}$, and
+$((A_J-1)/\delta_{\min})^{A_J-1}e^{-(A_J-1)}$ otherwise.
+\end{corollary}
+\begin{proof}
+The proof of (e) up to the bound on $\sup_{t\ge\theta x}\tilde p(t)$, which Lemma~\ref{lem:dir} gives for
+$\widetilde T$ (rates $\delta_j$) directly; $t^{A_J-1}e^{-\delta_{\min}t}$ decreases past $(A_J-1)/\delta_{\min}$
+and everywhere if $A_J\le1$.
+\end{proof}
+
+\section{The target}\label{sec:target}
+
+\begin{proposition}[$f$ in the family]\label{prop:f}
+$\PG(b,\psi)$ is $S$ of Section~\ref{sec:family} with $a=b$, $\lambda=C$, $J=\{2,3,\dots\}$, $a_k=b$,
+$\lambda_k=d_k+\sigma$, so $\delta_k=d_k-d_1=2\pi^2k(k-1)$, $\delta_{\min}=4\pi^2$, $\mu=b/(2\pi^2)$, and
+\begin{gather*}
+M_f=\Bigl(\frac4\pi\cosh\frac\psi2\cdot\frac{d_1}C\Bigr)^b,\qquad
+\log f(x)=L_f(x)+\log\rho_f(x),\\
+L_f(x)=b\bigl[\lambda(|\psi|/2)+\log2\pi\bigr]+(b-1)\log x-Cx-\log\Gamma(b),
+\end{gather*}
+with $\rho_f$ the $\rho$ of Lemma~\ref{lem:factor}, which does not depend on $\psi$ and equals
+$f_0(x)/((4/\pi)^bg(x))$, $g$ the $\Ga(b,\pi^2/2)$ density. Moreover
+$\Psi_f(s)\ge b\,(y-c_2y^2)$ with $y=s/(2\pi^2)$, $c_2=\frac12(\frac{\pi^2}3-3)$, and $\Phi_f(3\pi^2)=b\phi_f$ with
+$\phi_f=-\sum_{k\ge2}\log(1-\frac3{2k(k-1)})=-\log\frac{4\cos(\pi\sqrt7/2)}{-6\pi}=2.1885183302\ldots$.
+\end{proposition}
+\begin{proof}
+The representation is \cite[Definition~1]{psw}. From the Laplace transform $\E e^{-t\PG(1,0)}=1/\cosh\sqrt{t/2}=
+\prod_k(1+t/d_k)^{-1}$ \cite[eq.~(3)]{psw}, $\prod_k(1+\sigma/d_k)=\cosh(|\psi|/2)$, and by analytic continuation
+$\prod_k(1-s/d_k)=\cos\sqrt{s/2}$ for $s<d_1$; dividing by $1-s/d_1$ and letting $s\to d_1$ gives $\prod_{k\ge2}(1-
+d_1/d_k)=\pi/4$. Then $M_f=\prod_{k\ge2}((d_k+\sigma)/(d_k-d_1))^b=[\cosh(|\psi|/2)\frac{d_1}C\cdot\frac4\pi]^b$.
+$\log h(x)+\log M_f=L_f(x)$ since $\frac4\pi d_1=2\pi$. The $\delta_k$ do not involve $\sigma$, so neither does
+$\rho_f$; at $\psi=0$, $h=g$ and $M_f=(4/\pi)^b$. $\log(1+z)\ge z-z^2/2$ for $z\ge0$ with $\sum_{k\ge2}\frac1{k(k-1)}=1$
+and $\sum_{k\ge2}\frac1{k^2(k-1)^2}=\frac{\pi^2}3-3$ gives $\Psi_f$'s bound. For $\phi_f$: $1-\tau/\delta_k=(1-s/d_k)/(1-
+d_1/d_k)$ with $s=d_1+\tau$, so $\prod_{k\ge2}(1-\tau/\delta_k)=\frac4\pi\cos(\sqrt{s/2})/(1-s/d_1)$, $\sqrt{s/2}=
+\pi\sqrt7/2$ and $s/d_1=7$ at $\tau=3\pi^2$.
+\end{proof}
+
+\begin{theorem}[The target's bounds]\label{thm:f}
+For every $b>0$, $\psi$ and $x>0$, with $y=(b-1)/(2\pi^2x)$ and $\mu=b/(2\pi^2)$:
+\begin{enumerate}[label=(\roman*)]
+\item If $b\ge1$: $\log f(x)\le L_f(x)-b\max(0,y-c_2y^2)\le L_f(x)$; the second is $f_0\le(4/\pi)^bg$.
+\item If $b\ge2$ and $x>\mu$: $\log f(x)\ge L_f(x)+(b-1)\log(1-\mu/x)$. If $1\le b<2$ and $x>\mu$:
+$\log f(x)\ge L_f(x)+\log(1-\mu/x)$. Both imply $f_0(x)\ge(4/\pi)^bg(x)(1-\max(b-1,1)\,b/(2\pi^2x))$.
+\item If $b\le1$ and $x>b\phi_f/(3\pi^2)$: $\log f(x)\ge L_f(x)+\log(1-e^{b\phi_f-3\pi^2x})$.
+\item If $0<b<1$: with $n=\lceil2/b\rceil$ (in exact arithmetic) and $\Lambda_n=2\pi^2n(n+1)-3\pi^2$,
+\[
+\log f(x)\le L_f(x)+\log\Bigl(1+2(2^{1-b}-1)\frac{b}{2\pi^2x}+\frac{x\,2^{-b}\Lambda_n}{2b}e^{b\phi_f-
+\frac32\pi^2x}\Bigr).
+\]
+\end{enumerate}
+\end{theorem}
+\begin{proof}
+Proposition~\ref{prop:f} and Lemma~\ref{lem:rho}: (i) is (a) with $\Psi_f(c/x)\ge\max(0,b(y-c_2y^2))$; (ii) is (b) and
+(c), and the last form follows by Bernoulli's inequality ($b\ge2$) or directly; (iii) is (d) with $\tau=3\pi^2<
+\delta_{\min}$ (any $\tau\in(0,4\pi^2)$ is valid, and a fixed one needs one constant, $\phi_f$); (iv) is (e) with $\theta=\frac12$, $\tau=3\pi^2$, $J'=\{2,\dots,n+1\}$ ($\sum_{J'}a_k=nb\ge2$,
+$\max_{J'}(\delta_k-\tau)=\delta_{n+1}-\tau=\Lambda_n$), $\kappa_{1/2}=2(2^{1-b}-1)$ and $(1-\theta)^b/b=2^{-b}/b$.
+\end{proof}
+
+\section{The proposal}\label{sec:q}
+
+\begin{lemma}[The engine's rates]\label{lem:rates}
+With $\hat\pi=\fl(\pi)$, $\hat P=\fl(2\hat\pi\cdot\hat\pi)$, $\hat c_k=\fl(\hat P(k-\frac12)^2)$, $\hat\sigma=
+\fl(\fl(\frac12\psi)\psi)$, $r_k=\fl(\hat c_k+\hat\sigma)$ for $2\le k\le K$ and $r_1=\fl(\fl(\hat c_1+\hat\sigma)
+(1-2^{-50}))$, as \texttt{Proposal::build} forms them under (A1), for $K\le2^{25}$ and $\hat\sigma$ finite:
+(i) $r_1<r_k$ for $k\ge2$; (ii) $0<C-r_1\le14u\,C$.
+\end{lemma}
+\begin{proof}
+(i) $(k-\frac12)^2$ is exact and larger than $\frac14$, and rounding is monotone, so $\hat c_k\ge\hat c_1=\hat P/4$ and
+$\fl(\hat c_k+\hat\sigma)\ge s:=\fl(\hat c_1+\hat\sigma)>0$. $s(1-2^{-50})=s-2^{-50}s$ lies at least two units in the
+last place below $s$, so its rounding is below $s$. (ii) $\hat\pi=\pi(1+\epsilon_0)$, $|\epsilon_0|\le u$, so
+$\hat c_1=\frac{\pi^2}2(1+\eta)$, $|\eta|\le(1+u)^3-1\le3.01u$; $\hat\sigma=\sigma(1+\epsilon_2)+e$, $|\epsilon_2|\le
+u$, $|e|\le2^{-1074}$; so $\hat c_1+\hat\sigma\in C[1-3.01u,1+3.01u]\pm2^{-1074}$, and with two more roundings and
+the factor $1-8u$, $C(1-13.1u)-2^{-1070}\le r_1\le C(1+3.01u)(1+u)^2(1-8u)+2^{-1070}<C(1-2.9u)$, as $C\ge\pi^2/2$.
+Under contraction ((A1)'s last clause) the product $\fl(\frac12\psi)\psi$ may be fused into the sum, rounded once
+with it: then $\hat c_1+\hat\sigma$ is replaced by $\fl(\hat c_1+\sigma')$ with $\sigma'=\fl(\frac12\psi)\psi$
+exact, which lies in the same interval with one rounding fewer, so (i) and (ii) hold as stated.
+\end{proof}
+
+\paragraph{The guard.} The bounds on $q$ are for a proposal whose doubles $\hat\sigma$, $\alpha$ and $\beta$ are finite,
+with $\alpha>0$ and $\beta>r_1$, so that every gap below is positive. The program checks this, on intervals; a proposal
+that fails has no bounds and its step is a close call. With the guard, $q$ is $S$ of Section~\ref{sec:family} with
+$a=b$, $\lambda=r_1$, the terms $\Ga(b,r_k)$, $2\le k\le K$, and $\Ga(\alpha,\beta)$, gaps $\delta_k=r_k-r_1$ and
+$\delta_\beta=\beta-r_1$, $\mu_q=\sum_{k=2}^Kb/\delta_k+\alpha/\delta_\beta$,
+$\log M_q=b\sum_{k=2}^K\log(r_k/\delta_k)+\alpha\log(\beta/\delta_\beta)$, and
+\[
+\log q(x)=L_q(x)+\log\rho_q(x),\qquad L_q(x)=b\log r_1+(b-1)\log x-r_1x-\log\Gamma(b)+\log M_q.
+\]
+
+\begin{theorem}[The proposal's bounds]\label{thm:q}
+Let $\tau_q=\frac34\min_j\delta_j$ and $\Phi_q,\Psi_q$ the sums of Section~\ref{sec:family} over $q$'s terms (finite
+sums). For every $x>0$: if $b\ge2$ and $x>\mu_q$, $\log q\ge L_q+(b-1)\log(1-\mu_q/x)$; if $1\le b<2$ and $x>\mu_q$,
+$\log q\ge L_q+\log(1-\mu_q/x)$; if $b\le1$, $\log q\ge L_q+\log(1-e^{\Phi_q(\tau_q)-\tau_qx})$ where the argument is
+positive. If $b\ge1$, $\log q\le L_q-\Psi_q((b-1)/x)$. If $b<1$, at every remainder shape $A_J=(K-1)b+\alpha$,
+\[
+\log q\le L_q+\log\Bigl(1+2(2^{1-b}-1)\frac{\mu_q}x+E_q\Bigr),\qquad E_q=\frac{x2^{-b}}b\cdot\frac{P_\delta\,S(x/2)}
+{\Gamma(A_J)},
+\]
+with $P_\delta$ and $S$ of Corollary~\ref{cor:rhoe} over $q$'s gaps, and where $A_J\ge2$ also with
+$E_q=\frac{x2^{-b}\Lambda_q}{2b}e^{\Phi_q(\tau_q)-\tau_qx/2}$, $\Lambda_q=\max_j\delta_j-\tau_q$. At every $b$ and
+$x>0$, $\log q$ also lies between Lemma~\ref{lem:dir}'s two bounds applied to all $K+1$ of $q$'s terms.
+\end{theorem}
+\begin{proof}
+Lemma~\ref{lem:rho} (b) to (e) with $J'$ all of $q$'s remainder terms in (e), Corollary~\ref{cor:rhoe} with
+$\theta=\frac12$, and Lemma~\ref{lem:dir}. The program tests $A_J\ge2$ on the lower end of $A_J$ summed as an
+interval (Section~\ref{sec:round}), not on a float sum, whose error can reach about $K$ units in the last place.
+\end{proof}
+
+\begin{lemma}[A left lower bound on $q$]\label{lem:qleft}
+For the family of Section~\ref{sec:family} with $J$ finite, $|J|=n$, and every $x>0$:
+\[
+p_S(x)\ge\min\bigl(h(x/2),h(x)\bigr)\prod_{j\in J}\frac{(\lambda_js)^{a_j}e^{-\lambda_js}}{\Gamma(a_j+1)},\qquad
+s=\frac x{2n}.
+\]
+\end{lemma}
+\begin{proof}
+$p_S(x)\ge\E[h(x-T)\mathbf 1\{T<x/2\}]\ge\min_{[x/2,x]}h\cdot P(T<x/2)$, and a gamma density is unimodal, so the
+minimum is at an end. $T<x/2$ if every $Z_j<s$, and $P(Z_j<s)=\int_0^s\lambda_j^{a_j}t^{a_j-1}e^{-\lambda_jt}dt/
+\Gamma(a_j)\ge e^{-\lambda_js}(\lambda_js)^{a_j}/(a_j\Gamma(a_j))$.
+\end{proof}
+
+Lemma~\ref{lem:qleft} is crude, off by constants such as $(2n)^{\sum a_j}$, but needs nothing at small $x$; there it only
+has to show that $q(x)$ is not tiny next to $f(x)$, which is of order $e^{-b^2/(8x)}$. Lemma~\ref{lem:dir} on all of
+$q$'s terms is valid too, and the bounds are intersected.
+
+\section{The log weight}\label{sec:W}
+
+A step from $x$ to a proposed $y$ reads $\log r=W(y)-W(x)$, $W=\log f-\log q$. Bounding $W$ directly removes
+$\log\Gamma(b)$, $(b-1)\log x$ and, on the upper side, every term that grows with $x$.
+
+\begin{theorem}[$W$]\label{thm:W}
+With $b\Dhat=b[\lambda(|\psi|/2)+\log2\pi-\log r_1]-\log M_q=b[\lambda(|\psi|/2)+\log2\pi-\log r_1]+b\sum_{k=2}^K
+\log(1-\frac{r_1}{r_k})+\alpha\log(1-\frac{r_1}\beta)$, for every $x>0$,
+\[
+W(x)=b\Dhat-(C-r_1)x+\log\rho_f(x)-\log\rho_q(x),
+\]
+so $W(x)\le b\Dhat+\log\rho_f^+(x)-\log\rho_q^-(x)$ and $W(x)\ge b\Dhat-14uCx+\log\rho_f^-(x)-\log\rho_q^+(x)$,
+where $\rho^\pm$ are any of the bounds of Theorems~\ref{thm:f} and~\ref{thm:q} (written there on $\log f-L_f$ and
+$\log q-L_q$).
+\end{theorem}
+\begin{proof}
+Subtract the factorizations: $\log h_C(x)-\log h_{r_1}(x)=b\log(C/r_1)-(C-r_1)x$, the shape being $b$ in both, and
+$b\log(C/r_1)+\log M_f-\log M_q=b\Dhat$ by Proposition~\ref{prop:f}. Lemma~\ref{lem:rates} gives $0<(C-r_1)x\le
+14uCx$.
+\end{proof}
+
+\section{The left series}\label{sec:left}
+
+\begin{theorem}[The left series' first terms]\label{thm:left}
+Let $a_n(x)=\frac{2^{b-1}}{\Gamma(b)}\frac{\Gamma(n+b)}{n!}\frac{2n+b}{\sqrt{2\pi x^3}}e^{-(2n+b)^2/(8x)}$, so
+$f_0(x)=\sum_{n\ge0}(-1)^na_n(x)$ \cite[Fact~3, item~2, with $\PG(b,0)=J^*(b)/4$]{wps}. If
+\[
+x\le x_L(b):=\frac{b+1}{2\log\bigl(\max(1,b)(1+2/b)\bigr)},
+\]
+then $a_0(x)-a_1(x)\le f_0(x)\le a_0(x)$, that is $\log f_0(x)\in[\ell_0+\log(1-(b+2)e^{-(b+1)/(2x)}),\ \ell_0]$ with
+$\ell_0=(b-1)\log2+\log b-\frac12\log(2\pi)-\frac32\log x-\frac{b^2}{8x}$, and $\log f=\log f_0+b\lambda(|\psi|/2)-
+\sigma x$.
+\end{theorem}
+\begin{proof}
+$f_0(x)=4p_{J^*}(4x\mid b)$ turns the density of $J^*(b)$ in \cite[Fact~3, item~2]{wps} into $\sum(-1)^na_n$. The ratio
+$a_{n+1}/a_n=\frac{n+b}{n+1}\cdot\frac{2n+b+2}{2n+b}\cdot e^{-(2n+b+1)/(2x)}$ (as in \cite[Proposition~5]{wps}, which assumes $b\ge1$).
+For every $n\ge0$, $\frac{n+b}{n+1}\le\max(1,b)$ and $\frac{2n+b+2}{2n+b}\le1+\frac2b$, while the exponential is at
+most $e^{-(b+1)/(2x)}$; so at $x\le x_L(b)$ the ratio is at most 1 for every $n$, the terms are nonincreasing and
+tend to 0, and the alternating series lies between consecutive partial sums. $a_0$ has no $\Gamma$:
+$a_0=2^{b-1}b(2\pi x^3)^{-1/2}e^{-b^2/(8x)}$, and $a_1/a_0$ is the ratio at $n=0$.
+\end{proof}
+
+\begin{corollary}[Theorem~\ref{thm:left} in completed-square form]\label{cor:square}
+For the doubles $b>0$, $\psi$ and $0<x\le x_L(b)$, with $D=b-2|\psi|x$,
+\[
+\ell_0+b\lambda(|\psi|/2)-\sigma x=-\log2+\log b-\tfrac12\log(2\pi)-\tfrac32\log x+b\,\mathrm{log1p}(e^{-|\psi|})-
+\frac{D^2}{8x},
+\]
+so Theorem~\ref{thm:left} encloses $\log f(x)$ between this quantity plus $\log(1-(b+2)e^{-(b+1)/(2x)})$ and the
+quantity itself.
+\end{corollary}
+\begin{proof}
+$\lambda(a)=\log\cosh a=a-\log2+\mathrm{log1p}(e^{-2a})$ at $a=|\psi|/2$; $-\frac{b^2}{8x}+\frac{b|\psi|}2-
+\frac{\psi^2x}2=-\frac{(b-2|\psi|x)^2}{8x}$, with $\sigma=\psi^2/2$ for the double $\psi$; and $(b-1)\log2-b\log2=
+-\log2$.
+\end{proof}
+
+\begin{corollary}[Theorem~\ref{thm:left} from the second term]\label{cor:second}
+If $0<x\le1+2/b$, then $a_1(x)-a_2(x)\le a_0(x)-f_0(x)\le a_1(x)$, that is
+\[
+1-(b+2)e^{-(b+1)/(2x)}\le\frac{f_0(x)}{a_0(x)}\le1-(b+2)e^{-(b+1)/(2x)}+\tfrac12(b+1)(b+4)e^{-(b+2)/x}.
+\]
+So $f_0\le a_0$ at every $x\le\max(x_L(b),1+2/b)$.
+\end{corollary}
+\begin{proof}
+The two rational factors of $a_{n+1}/a_n$ multiply to $1+\frac{b(2n+1+b)}{(n+1)(2n+b)}$, and $\log(1+z)\le z$, so
+$\log(a_{n+1}/a_n)\le(2n+1+b)\bigl(\frac b{(n+1)(2n+b)}-\frac1{2x}\bigr)\le0$ when $x\le\frac{(n+1)(2n+b)}{2b}$, which
+increases with $n$ and is $1+2/b$ at $n=1$. So at $x\le1+2/b$ the terms from $n=1$ on are nonincreasing and tend to
+0, and $a_0-f_0=\sum_{n\ge1}(-1)^{n-1}a_n$ lies between $a_1-a_2$ and $a_1$. $a_1/a_0=(b+2)e^{-(b+1)/(2x)}$ and
+$a_2/a_0=\frac12(b+1)(b+4)e^{-(b+2)/x}$. At $x\le x_L(b)$, Theorem~\ref{thm:left} gives $f_0\le a_0$.
+\end{proof}
+
+\begin{corollary}[The left series from any term]\label{cor:anyterm}
+Let $b>0$, $x>0$, and $m\ge1$ an integer with $x\le(m+1)(2m+b)/(2b)$, or $m=0$ with $x\le x_L(b)$. Then $f_0(x)$ lies
+between $S_N(x)$ and $S_{N+1}(x)$ for every $N\ge\max(m-1,0)$, and $|S_{N+1}-S_N|=a_{N+1}$. Such an $m$ exists at
+every $x>0$: the least $m\ge1$ is $\lceil(-(b+2)+\sqrt{(b+2)^2+8b(2x-1)})/4\rceil$ (at least 1), about $\sqrt{bx}$ when
+$b\le1$ or $x$ is large against $b$, and about $2x$ when $b$ is large against $x$.
+\end{corollary}
+\begin{proof}
+By Corollary~\ref{cor:second}'s proof, $\log(a_{n+1}/a_n)\le(2n+1+b)\bigl(\frac b{(n+1)(2n+b)}-\frac1{2x}\bigr)$, at
+most 0 when $x\le(n+1)(2n+b)/(2b)$, which increases with $n$; so the terms from $a_m$ on are nonincreasing ($m=0$:
+Theorem~\ref{thm:left}), and they tend to 0 since the ratio tends to 0. For $N\ge m-1$ the remainder
+$\sum_{k>N}(-1)^ka_k$ is an alternating series of nonincreasing terms from $a_{N+1}$, so it lies between 0 and
+$(-1)^{N+1}a_{N+1}$.
+\end{proof}
+
+\begin{theorem}[$f_0\le a_0$]\label{thm:fzero}
+For every $b>0$ and $x>0$, $f_0(x)\le a_0(x)$, that is $g=f_0/a_0\le1$. At $0<b\le1$ and $x\ge1+2/b$, moreover
+$\log g(x)\le3.65+(b+\frac12)\log x-\pi^2x/2\le-9.5$.
+\end{theorem}
+\begin{proof}
+(1) $0<b\le1$, $x\le1+2/b$: Corollary~\ref{cor:second}. (2) $0<b\le1$, $x\ge1+2/b$, so $x\ge3$: by
+Theorem~\ref{thm:f}(iv) at $\psi=0$ when $b<1$, and (i) when $b=1$ (there $\rho_f\le1$),
+\[
+\log g(x)\le b\log2\pi+(1-b)\log2+\tfrac12\log2\pi-\log\Gamma(1+b)+\bigl(b+\tfrac12\bigr)\log x-\frac{\pi^2x}2+
+\frac{b^2}{8x}+\log\rho^+,
+\]
+with $\log\rho^+\le(2^{1-b}-1)\frac b{\pi^2x}+E$ and $E=\frac{x2^{-b}\Lambda_n}{2b}e^{b\phi_f-\frac32\pi^2x}$. Each
+term is bounded at $b\le1$, $x\ge3$: $b\log2\pi\le1.8379$, $(1-b)\log2\le0.6932$, $\frac12\log2\pi\le0.9190$,
+$-\log\Gamma(1+b)\le0.1215$ ($\Gamma\ge0.8856$ on $[1,2]$), $b^2/(8x)\le0.0417$, $(2^{1-b}-1)b/(\pi^2x)\le
+1/(3\pi^2)\le0.0338$; $(b+\frac12)\log x-\pi^2x/2$ decreases in $x$ past $x=3$ and is at most $\frac32\log3-
+\frac32\pi^2\le-13.1564$ there; and with $n\le2/b+1\le3/b$, $\Lambda_n\le24\pi^2/b^2$, while $xe^{-\frac32\pi^2x}$
+decreases past $x=1+2/b$, so $E\le36\pi^2e^{\phi_f}b^{-4}e^{-\frac32\pi^2(1+2/b)}\le36\pi^2e^{\phi_f-\frac92\pi^2}<
+2\times10^{-16}$, as $b^{-4}e^{-3\pi^2/b}$ increases on $(0,1]$. The constant terms and $E$ sum to below 3.65,
+which is the $x$-dependent form, and with the bound at $x=3$ the sum is below $-9.50$. (3) $b>1$: write
+$b=k+\beta$ with $k=\lceil b\rceil-1\ge1$ and $\beta\in(0,1]$. $\PG(b,0)$ is the sum of $k$ independent $\PG(1,0)$
+and an independent $\PG(\beta,0)$ (the Laplace transform $\cosh^{-b}\sqrt{t/2}$ \cite[eq.~(3)]{psw}), so $f_0$ at $b$
+is the convolution of $f_0$ at $1$, $k$ times, with $f_0$ at $\beta$. And $a_0$ at $c$ is $2^c\ell_{c^2/4}$, with
+$\ell_\lambda(x)=\sqrt{\lambda/(2\pi x^3)}\,e^{-\lambda/(2x)}$ the L\'evy density, whose Laplace transform is
+$e^{-\sqrt{2\lambda t}}$; so $\ell_{\lambda_1}*\ell_{\lambda_2}=\ell_{(\sqrt{\lambda_1}+\sqrt{\lambda_2})^2}$ and $a_0$
+at $c_1$ convolved with $a_0$ at $c_2$ is $a_0$ at $c_1+c_2$. Convolution of nonnegative functions keeps a pointwise
+order, so (1) and (2) at $1$ and at $\beta$ give $f_0\le a_0$ at $b$.
+\end{proof}
+
+\section{The decision}\label{sec:decide}
+
+An enclosure is a pair $(\ell^-,\ell^+)$ of extended doubles with $\ell^-\le v\le\ell^+$, $\ell^-<+\infty$ and
+$\ell^+>-\infty$, which Lemma~\ref{lem:dirround} keeps so. With $\nd,\nup$ the next double down and up, the evaluator's
+midpoint and radius $(m,r)$ give the enclosure $(\nd(\fl(m-r)),\nup(\fl(m+r)))$, and $(-\infty,+\infty)$ when $m$ or $r$
+is not finite. Enclosures of one value are intersected: the larger lower end and the smaller upper end. A uniform $U$ is
+known to lie in $[U^-,U^+)$, $U^-=k2^{-53}$ and $U^+=(k+1)2^{-53}$; $\log^+$ and $\log^-$ are an upper and a lower
+bound on the log.
+
+\begin{theorem}[Decisions through bounds are exact]\label{thm:decide}
+At a level, let $W_x^\pm$ and $W_y^\pm$ enclose $W(x)$ and $W(y)$, each the intersection of any of: the pair
+$(\nd(\fl(\ell_f^--\ell_q^+)),\ \nup(\fl(\ell_f^+-\ell_q^-)))$ from enclosures $(\ell_f^-,\ell_f^+)$ and
+$(\ell_q^-,\ell_q^+)$ of $\log f$ and $\log q$ at that point (the evaluator's or the bounds', themselves rounded
+outward), each difference rounded outward in its turn; Theorem~\ref{thm:W}'s bounds. Let $L^-=\nd(\fl(W_y^--W_x^+))$,
+$L^+=\nup(\fl(W_y^+-W_x^-))$. Accept if $L^-\ge\min(0,\log^+U^+)$, keep if $L^+\le\log^-U^-$ (the thresholds of the evaluator's
+note, ``The step and the uniform''), otherwise refine, and at the last level keep $x$: a close call. Then
+every accept and keep taken is the one $\mathbf 1\{U<r\}$ of the exact Metropolis-Hastings step; the kernel differs
+from the exact one only on the undecided set; and no two valid sources of enclosures can lead to different decisions.
+At the current point an accept is certified only through $W_x^+$, so through $f$'s upper and $q$'s lower bound, and a
+keep only through $W_x^-$, so through $f$'s lower and $q$'s upper bound; at the proposed point the roles swap.
+\end{theorem}
+\begin{proof}
+Every source is a valid enclosure, so each intersection is, and $\log r=W(y)-W(x)\in[W_y^--W_x^+,W_y^+-W_x^-]$; by
+Lemma~\ref{lem:dirround}, $L^-\le W_y^--W_x^+$ and $L^+\ge W_y^+-W_x^-$, including overflow ($W_y^-\le$ the largest
+double and $W_x^+\ge$ minus it, so the difference is never $\infty-\infty$). So an accept has $\log r\ge L^-\ge\min(0,\log^+U^+)$, so $r\ge1$ or $r\ge U^+>U$; a keep has $r\le U^-\le U$.
+Since $\log^-U^-<\min(0,\log^+U^+)$, no valid enclosure can certify the opposite of what another certifies: the true
+$\log r$ would lie on both sides. A one-sided enclosure ($W_x^-=-\infty$, say) still decides on its finite side. The
+bounds change only which steps are decided, never a decision, so the step stays the kernel of the
+step's proof.
+\end{proof}
+
+\begin{proposition}[Draws of $0$ and $+\infty$]\label{prop:zero}
+Let the proposal pass the guard, so a draw $y$ is a double in $[0,+\infty]$, and let $\epsilon=2^{-1000}$.
+\begin{enumerate}[label=(\alph*)]
+\item A draw $y=0$ stands for a true draw $Y\in(0,\epsilon]$: the step takes a draw as the exact draw from $q$
+rounded, the standard the proof applies to every draw, so a computed $0$ stands for a true draw below $2^{-1075}$;
+$\epsilon$ leaves a margin of $2^{75}$ for the gamma sampler's own arithmetic at underflow, which is assumption
+(A3). If $\epsilon\le b^2/(8(\max(A,1)+\frac12))$, $A$
+the total shape of $q$, then for every such $Y$
+\[
+W(Y)\le W_0^+:=\ell_0(\epsilon)+b\lambda(|\psi|/2)-\Bigl[\log P_\lambda+(A-1)\log\epsilon-\lambda_{\max}\epsilon-\log
+\Gamma(A)\Bigr],
+\]
+$\ell_0$ of Theorem~\ref{thm:left} and $P_\lambda,\lambda_{\max}$ of Lemma~\ref{lem:dir} over $q$'s terms; the step
+decides with $W_y^+=W_0^+$ (and $W_y^-=-\infty$) as for any other point.
+\item A draw $y=+\infty$ stands for $Y\ge\Omega$, and $W(Y)\le b\Dhat+u_f-\log\rho_q^-(\Omega)-2.9u\,C\,\Omega$,
+with $u_f=0$ at $b\ge1$ and Theorem~\ref{thm:f}(iv)'s bound at $\Omega$ below shape 1, and $\rho_q^-$
+Theorem~\ref{thm:q}'s Jensen or Chernoff lower bound on $\rho_q$ (not Lemma~\ref{lem:dir}'s bound on $q$, which in
+$\rho_q$ form is $\mathrm{const}+(A-b)\log x-(\lambda_{\max}-r_1)x$ and does not increase in $x$); the step decides
+with that $W_y^+$.
+\item A NaN draw cannot come from a proposal passing the guard; it is a close call.
+\end{enumerate}
+\end{proposition}
+\begin{proof}
+(a) Theorem~\ref{thm:left} applies, as $\epsilon<x_L(b)$ for every $b>0$ ($x_L(b)\ge1/(2\log(1+2/b))>1/1491$ for
+$b\ge2^{-1074}$): $\log f(Y)\le\ell_0(Y)+b\lambda(|\psi|/2)-\sigma Y\le\ell_0(Y)+b\lambda(|\psi|/2)$. Lemma~\ref{lem:dir}
+gives $\log q(Y)\ge\log P_\lambda+(A-1)\log Y-\lambda_{\max}Y-\log\Gamma(A)$, and $-\lambda_{\max}Y\ge-\lambda_{\max}
+\epsilon$. So $W(Y)\le c+g(Y)$ with $c$ free of $Y$ and $g(Y)=-(A+\frac12)\log Y-b^2/(8Y)$, since $\ell_0$ carries
+$-\frac32\log Y$; $g'(Y)=(b^2/(8Y)-(A+\frac12))/Y>0$ for $Y<b^2/(8(A+\frac12))$, so on $(0,\epsilon]$ the sup is at
+$\epsilon$. (b) Theorem~\ref{thm:W} gives $W(Y)=b\Dhat-(C-r_1)Y+\log\rho_f(Y)-\log\rho_q(Y)$; past $f$'s mean the
+$\log\rho_f\le0$ at $b\ge1$ (Theorem~\ref{thm:f}(i)), Theorem~\ref{thm:f}(iv)'s bound decreases in $x$ past $2/(3\pi^2)$ (both its
+terms do), and the Jensen and Chernoff lower bounds on $\log\rho_q$ of Theorem~\ref{thm:q} increase in $x$
+($\log(1-\mu_q/x)$ and $\mathrm{log1p}(-e^{\Phi_q-\tau_qx})$), so at $Y\ge\Omega$ each is bounded by its value at
+$\Omega$; and $C-r_1>2.9uC$ (Lemma~\ref{lem:rates}'s proof). Theorem~\ref{thm:decide} needs only valid enclosures. (c) The draw is a sum of
+nonnegative terms each finite or $+\infty$.
+\end{proof}
+
+\section{Rounding}\label{sec:round}
+
+Every bound is evaluated in binary64 interval arithmetic: an interval $[\ell,h]$ of extended doubles holds the
+value; each operation is rounded to nearest and its result widened one step outward.
+
+\begin{lemma}[Directed rounding from round to nearest]\label{lem:dirround}
+For every real $v$, $\nd(\fl(v))\le v\le\nup(\fl(v))$, where $\fl$ rounds to nearest with overflow to $\pm\infty$,
+and $\nd(+\infty)$ is the largest double $\Omega$, $\nup(-\infty)=-\Omega$.
+\end{lemma}
+\begin{proof}
+If $\fl(v)$ is finite, $|\fl(v)-v|$ is at most half the spacing of the doubles at $v$, which is at most the spacing
+on either side of $\fl(v)$ (at a power of two the spacing below is half that above, and $v$ below it lies within a
+quarter of the spacing above); subnormals are evenly spaced; at $\fl(v)=0$, $|v|\le2^{-1075}$. If $\fl(v)=+\infty$
+then $v\ge\Omega+2^{970}>\Omega=\nd(+\infty)$; symmetrically for $-\infty$.
+\end{proof}
+
+\begin{lemma}[A library function's value widened]\label{lem:library}
+Let $F$ be $\log$, $\mathrm{log1p}$ or $\exp$, $l$ the library's value of $F(v)$, $k=2^{-51}+2^{-53}+2^{-98}$, and
+$w^+=\fl(\fl(l+\fl(k|l|))+2^{-1000})$. Under (A1) and (A2), $F(v)\le w^+$, and $F(v)\ge w^-$, the mirror image. An
+$l$ of $+\infty$ gives $w^+=+\infty$ and $w^-=\nd(\fl(\Omega(1-2^{-50})))$, and a NaN no information.
+\end{lemma}
+\begin{proof}
+$k$ is a double, and a contracted $l+k|l|$ only drops a rounding. \emph{A normal result.} $|F(v)-l|\le2^{-51}|F(v)|\le(4u+17u^2)|l|$. The computed $l+k|l|$ falls short of
+the real one by at most $uk|l|+u(1+2k)|l|+2^{-1074}\le(u+16u^2)|l|+2^{-1074}$, and $k=5u+256u^2$, so
+$\fl(l+\fl(k|l|))\ge F(v)+223u^2|l|-2^{-1074}$. Where $223u^2|l|\ge2^{-1074}$ that is at least $F(v)$, and adding a
+positive number and rounding does not lower a double. Where it is not, $|l|<2^{-975}$; then rounding the last sum loses at
+most $u(2|l|+2^{-1000})+2^{-1074}<2^{-1026}$, and $2^{-1000}$ exceeds that and $2^{-1074}$. \emph{A subnormal result.} The
+error is at most $2^{-1074}$ and the last case applies. \emph{Overflow.} (A2)(iii), with
+$\Omega(1-2^{-50})<\Omega(1-2^{-51})$.
+\end{proof}
+
+The rules: $[a,b]+[c,d]=[\nd(\fl(a+c)),\nup(\fl(b+d))]$; subtraction, product (four products) and quotient (divisor
+not containing 0) likewise; a NaN anywhere gives $(-\infty,\infty)$. An increasing library function maps
+$[a,b]$ into $[w^-(F(a)),w^+(F(b))]$, with $w^\pm$ those of
+Lemma~\ref{lem:library}. $\exp$ is clamped below at 0. A fused multiply-add of doubles
+$p,q,c$ gives $[\nd(\fl(pq+c)),\nup(\fl(pq+c))]$, which holds $pq+c$ as $\fl$ rounds the exact $pq+c$ once ((A1);
+an overflow is covered by Lemma~\ref{lem:dirround}). $2x$ and $8x$ are exact at every $x\le x_L(b)$ (scaling by a power of two is
+exact short of overflow, subnormals included, and $8x_L(b)$ is far below the largest double). The square of $[\ell,h]$ is $[0,\nup(\fl(\max(\ell^2,h^2)))]$ when it
+holds 0, else $[\nd(\fl(m^2)),\nup(\fl(M^2))]$ with $m\le M$ the ends' magnitudes. These give
+Corollary~\ref{cor:square}'s $D$ from $\mathrm{fma}(-|\psi|,2x,b)$, its square and $D^2/(8x)$. Constants ($\pi$, $\pi^2$, $\log2\pi$, $c_2$,
+$\phi_f$, Stirling's coefficients) enter as the nearest double widened one step each way.
+
+\paragraph{Log form.} A bound of the form $\log(1+s+E)$ with $s=\kappa\mu/x$ and $E$ a product with an exponential
+(Theorem~\ref{thm:f}(iv), Theorem~\ref{thm:q} below shape 1) is never formed as a product. Each term's log is
+formed as a sum: $\log E=\log x-b\log2+\log\Lambda-\log2b+b\phi_f-\frac32\pi^2x$ for $f$, with
+$\log\Lambda_n\le\log\Lambda^+=\log2\pi^2+\log(2+b)+\log(2+2b)-2\log b$ (from $n\le2/b+1$; no $n$ is formed, so
+the program meets the lemma's $nb\ge2$ exactly and nothing overflows at any $b>0$); $\log s=\log\kappa+\log b-
+\log2\pi^2-\log x$; and for $q$, $\log E_q=\log x-b\log2-\log b+\log P_\delta+\log S(t_0)-\log\Gamma(A_J)$, with $t_0$ a double at
+or below $x/2$ ($\fl(\frac12x)$ where that is exact, else the next double below it: $\frac12x$ rounds, possibly up,
+only at a subnormal $x$ with its last bit set; a smaller $t_0$ takes the supremum over a larger set, so the bound
+stays valid), $\log S$ from its two cases (when $A_J$'s interval straddles the case boundary, the larger of the value at $x/2$ and
+the global maximum, whose log $c\log(c/\delta_{\min})-c$, $c=A_J-1$, is convex in $c$ and $0$ at $c=0$, so at most
+$\max(0,\cdot)$ at $c$'s upper end) and $\log\Gamma(A_J)$ bounded below by Theorem~\ref{thm:lgamma} at the end of
+$A_J$'s interval nearer the minimizer of $\log\Gamma$ ($1.4616\ldots$; $\log\Gamma$ decreases left of it and increases
+right of it), or, when the interval holds the minimizer, by the minimum, $-0.1214862905\ldots$, rounded down.
+Then with $t_i$ the upper ends of these logs and $M=\max_it_i$: $\mathrm{log1p}(\sum_ie^{t_i})$ when $M\le0$, else
+$M+\log(e^{-M}+\sum_ie^{t_i-M})$, each by the rules. $A_J$, $P_\delta$ and every gap are intervals; the test
+$A_J\ge2$ for the Fourier form is on $A_J$'s lower end. For $f$ the replacement of $\Lambda_n$ costs a factor of at most $\frac83$ on a term
+of order $e^{-3\pi^2x/2}$, as $\Lambda^+/\Lambda_n\le(z+1)(z+2)/(z(z+1)-\frac32)$ at $z=2/b>2$.
+
+\begin{theorem}[Outward rounding]\label{thm:round}
+Every bound of Theorems~\ref{thm:f}, \ref{thm:q}, \ref{thm:W}, \ref{thm:left}, \ref{thm:lgamma},
+Corollary~\ref{cor:square} and Lemma~\ref{lem:qleft}, evaluated as a straight-line program of these rules from the doubles $b,\psi,x$ and the
+proposal's doubles, gives a lower end at or below the true lower bound and an upper end at or above the true upper
+bound, at every $x>0$ up to the largest double, every finite $b>0$ and every $\psi$ whose proposal passes the guard
+(Section~\ref{sec:q}).
+\end{theorem}
+\begin{proof}
+Each rule maps intervals holding the true operands to an interval holding the true result (Lemma~\ref{lem:dirround}
+and the library rule); induction over the program. Overflow is safe by Lemma~\ref{lem:dirround}: an end that
+overflows toward the side it bounds becomes $\pm\infty$, valid; one that overflows the other way becomes $\pm\Omega$,
+valid because the true value lies beyond. A $\max(0,\cdot)$ or $\min$ of valid ends is valid.
+\end{proof}
+
+\section{Log-gamma}\label{sec:lgamma}
+
+\begin{theorem}[Certified $\log\Gamma$]\label{thm:lgamma}
+For a double $z\ge10$ let $S_7(z)=(z-\frac12)\log z-z+\frac12\log2\pi+\sum_{k=1}^7\frac{B_{2k}}{2k(2k-1)z^{2k-1}}$ and
+$t_8(z)=\frac{B_{16}}{240z^{15}}<0$. Then $\log\Gamma(z)\in[S_7(z)+t_8(z),S_7(z)]$. For every finite double $b>0$:
+\begin{itemize}
+\item $b\ge2^{1014}$: $\log\Gamma(b)\in[2^{1023},+\infty)$;
+\item $10\le b<2^{1014}$: the enclosure above at $z=b$;
+\item $0<b<10$: with $N=11-\lfloor b\rfloor$, $\log\Gamma(b)=\log\Gamma(b+N)-\log b-\sum_{j=1}^{N-1}\log(b+j)$,
+the first term enclosed by $[S_7(z^-)+t_8(z^-),S_7(z^+)]$ with $z^\pm$ the doubles $\nd(\fl(b+N))$ (raised to 10 if
+below) and $\nup(\fl(b+N))$, and each $\log(b+j)$ by the interval rules with $b+j$ an interval.
+\end{itemize}
+Evaluated by the rules of Section~\ref{sec:round}, each is an enclosure; it uses $\log$ alone.
+\end{theorem}
+\begin{proof}
+Stirling's series terminated after $k=7$ has, for real positive $z$, a remainder of the sign of the first neglected
+term and at most its size \cite[\S5.11(ii)]{dlmf}; $B_{16}=-3617/510<0$. $\log\Gamma$ is increasing on $[2,\infty)$,
+so an interval $[z^-,z^+]\ni b+N$ with $z^-\ge10$ maps into $[\log\Gamma(z^-),\log\Gamma(z^+)]$; $b+N\in[11,12)$
+exactly, and $\fl(b+N)$ is within one step of it, so $z^-\ge10$. The recurrence $\Gamma(z+1)=z\Gamma(z)$ gives the
+shift. For $b\ge2^{1014}$: the remainder after no terms is positive, so $\log\Gamma(b)>(b-\frac12)\log b-b\ge
+2^{1014}(1014\log2-1)-\frac12\cdot1014\log 2>2^{1023.4}$.
+\end{proof}
+
+\section{The mean draw}\label{sec:mean}
+
+\begin{proposition}[The mean draw]\label{prop:mean}
+Let $b<2^{52}$ (a fractional shape: every double from $2^{52}$ is whole) and $\fl(b|\psi|)\ge2^{222}$. Then
+$|\psi|>2^{169}$, and with $X\sim\PG(b,\psi)$, $m=\E X$ and $d=\fl(\fl(\frac12b)/|\psi|)$:
+$P(|X/m-1|>2^{-60})<2^{-99}$, and outside that event $\fl(X)$ is $d$ or a neighbor of $d$. The row takes
+$\max(d,2^{-1074})$, which is $d$, or when $d=0$ its neighbor, so it meets the same standard and stays in $(0,\infty)$.
+\end{proposition}
+\begin{proof}
+$b|\psi|\ge2^{222}(1-u)$ and $b<2^{52}$ give $|\psi|>2^{169}$. With $A=|\psi|/2$ and the Laplace transform
+\cite[eq.~(5)]{psw}, $\kappa(t)=\log\E e^{-tX}=b\log\cosh A-b\log\cosh w$, $w=\sqrt{A^2+t/2}$, so $m=-\kappa'(0)=
+b\tanh A/(4A)$ and $\mathrm{Var}\,X=\kappa''(0)=b(\tanh A-A\,\mathrm{sech}^2A)/(16A^3)$, whence
+$\mathrm{Var}\,X/m^2=(\tanh A-A\,\mathrm{sech}^2A)/(bA\tanh^2A)\le2\coth(|\psi|/2)/(b|\psi|)<2.0001/(b|\psi|)$.
+Chebyshev: $P(|X-m|>2^{-60}m)\le2^{120}\cdot2.0001/(2^{222}(1-u))<2^{-99}$. $b\ge2^{222}/\Omega>2^{-803}$ is normal,
+so $\fl(\frac12b)=\frac12b$ and $d$ is $b/(2|\psi|)$ correctly rounded; $b/(2|\psi|)=m/\tanh A$ with
+$1-\tanh A<2e^{-2^{169}}$. If $|X/m-1|\le2^{-60}$ then $|X-b/(2|\psi|)|\le2^{-59}b/(2|\psi|)$, less than the spacing of
+the doubles at $b/(2|\psi|)$ (at least $2^{-53}$ of it at a normal value, $2^{-1074}$ below), so $X$ and
+$b/(2|\psi|)$ round to the same double or to neighbors. $\fl(b|\psi|)\ge2^{222}$ certifies the real product's bound
+whether or not the product overflows.
+\end{proof}
+
+So the mean draw meets the standard every binary64 draw meets, the exact draw rounded, and is not exact itself.
+
+\section{The rejection draw from the inverse Gaussian}\label{sec:ig}
+
+\begin{proposition}[The inverse-Gaussian identity]\label{prop:ig}
+For every $b>0$, $\psi\ne0$ and $x>0$, with $g=f_0/a_0$ ($f_0$ the $\PG(b,0)$ density, $a_0$ as in
+Theorem~\ref{thm:left}),
+\[
+f(x)=(1+e^{-|\psi|})^b\,\mathrm{IG}\Bigl(x;\frac b{2|\psi|},\frac{b^2}4\Bigr)\,g(x),\qquad
+\mathrm{IG}(x;\mu,\lambda)=\sqrt{\frac\lambda{2\pi x^3}}\,e^{-\lambda(x-\mu)^2/(2\mu^2x)}.
+\]
+At $\psi=0$ the same holds with the L\'evy density $\sqrt{\lambda/(2\pi x^3)}\,e^{-\lambda/(2x)}$, $\lambda=b^2/4$, in
+place of $\mathrm{IG}$ and the factor $2^b$. Only the bracket on $g$ needs $x\le x_L(b)$ (Theorem~\ref{thm:left}) or
+$x\le1+2/b$ (Corollary~\ref{cor:second}).
+\end{proposition}
+\begin{proof}
+$f(x)=\cosh^b(|\psi|/2)e^{-\sigma x}f_0(x)$ at every $x>0$ (the exponential tilt, from the Laplace transform
+\cite[eq.~(5)]{psw}). $a_0e^{b\lambda(|\psi|/2)-\sigma x}=(1+e^{-|\psi|})^b\,\mathrm{IG}$ is Corollary~\ref{cor:square}'s
+algebra, since $\lambda(x-\mu)^2/(2\mu^2x)=(b-2|\psi|x)^2/(8x)$ and $\sqrt{\lambda/(2\pi x^3)}=\frac b2(2\pi
+x^3)^{-1/2}$. At $\psi=0$, $a_0=2^b\cdot\frac b2(2\pi x^3)^{-1/2}e^{-b^2/(8x)}$.
+\end{proof}
+
+\begin{proposition}[Exact rejection]\label{prop:igreject}
+Let $b>0$ and $\psi$, $M=(1+e^{-|\psi|})^b$ and $q=\mathrm{IG}(b/(2|\psi|),b^2/4)$, or, where $\fl(b|\psi|)<2^{-20}$,
+$M=(2\cosh(|\psi|/2))^b$, $q=\ell_{b^2/4}$ and $h(y)=e^{-\sigma y}g(y)$ in place of $g$. Repeat: draw $Y$ from $q$ and
+$U$ uniform on $(0,1)$, independent of each other and of the past; stop when $U\le g(Y)$ (or $h(Y)$). The stopped
+value has density $f=\mathrm{PG}(b,\psi)$ and is independent of everything drawn before
+given $(b,\psi)$; each proposal stops with probability exactly $1/M$, $(1+e^{-|\psi|})^{-b}$ under the inverse
+Gaussian and $(2\cosh(|\psi|/2))^{-b}$ under the L\'evy form, which differ by a factor $e^{b|\psi|/2}<1+2^{-20}$ where
+the L\'evy form is used. So the number of proposals is geometric with mean $M$.
+\end{proposition}
+\begin{proof}
+$f=Mq\,g$ by Proposition~\ref{prop:ig} (with the tilt, $f=M\ell_{b^2/4}h$), and $0\le g\le1$ by
+Theorem~\ref{thm:fzero}, so $0\le h\le1$ too. For a measurable $A$, $P(Y\in A,U\le g(Y))=\int_Aq\,g=M^{-1}\int_Af$; so
+each proposal stops with probability $1/M$, and the stopped value, the first success of independent trials, has
+density $f$ and does not depend on anything drawn before.
+\end{proof}
+
+\paragraph{Close calls.} A try whose comparison no enclosure decides can reject the proposal and draw again, or end the
+draw and keep the row's previous value. Let $d(y)$ be the probability that $U\le g(y)$ and the try is undecided, and
+$c=\int q\,d$. The first way draws from the density proportional to $q\,(g-d)$; the second has that density as its stationary
+one, since each update ends either in such a draw or in a keep, whatever the row's value. With $f=Mqg$,
+\[
+\frac{q(g-d)}{1/M-c}-f=\frac{M}{1-Mc}\,q\,(Mc\,g-d),\qquad\text{so}\qquad
+\int\Bigl|\frac{q(g-d)}{1/M-c}-f\Bigr|\le\frac{2Mc}{1-Mc},
+\]
+and $c$ is at most the probability of a close call at a try.
+
+\begin{proposition}[The split]\label{prop:split}
+Let $0<b<2^{52}$, $n=\lfloor b\rfloor$ and $\varphi=b-n\in[0,1)$, computed exactly in binary64 ($n\le b<n+1\le2n$ when $n\ge1$,
+so $b-n$ is exact by Sterbenz's lemma). Let $W\sim\PG(n,\psi)$ ($W=0$ at $n=0$) and $F\sim\PG(\varphi,\psi)$
+($F=0$ at $\varphi=0$) be independent and independent of the row's previous value. Then $W+F\sim\PG(b,\psi)$. If $F$
+is drawn by Proposition~\ref{prop:igreject} and a try no enclosure decides is a close call that keeps the
+row's previous value $\omega$, the update's kernel is $P(\omega,\cdot)=\alpha\tilde\pi+(1-\alpha)
+\delta_\omega$ with $\alpha\in(0,1]$ and $\tilde\pi$ not depending on $\omega$, so $\tilde\pi$ is its unique
+stationary distribution, and $\tilde\pi$ is within $2Mc/(1-Mc)$ of $\PG(b,\psi)$ in total variation, with
+$M=(1+e^{-|\psi|})^\varphi\le2^\varphi$, or $M=(2\cosh(|\psi|/2))^\varphi\le2^\varphi e^{2^{-21}}$ under the
+L\'evy form, and $c$ the close-call probability per try.
+\end{proposition}
+\begin{proof}
+The Laplace transform of $\PG(b,\psi)$ is $\prod_{k\ge1}(1+t/d_k)^{-b}$, $d_k=2(k-\frac12)^2\pi^2+\psi^2/2$
+\cite[eq.~(6) and Section~2.3, which states the closure under convolution]{psw}; the product of the transforms at
+$n$ and $\varphi$ is the transform at $b$, and a Laplace transform determines a distribution on $[0,\infty)$. The
+sum of $n$ independent $\PG(1,\psi)$ draws is $\PG(n,\psi)$ by the same fact. Each sweep either ends in a close call,
+with probability $1-\alpha$ that depends on $(\varphi,\psi)$ only, and keeps $\omega$, or returns $W+F'$, $F'$ the
+accepted try, whose distribution $\tilde p_\varphi$ (proportional to $q(g-d)$, Proposition~\ref{prop:igreject})
+does not depend on $\omega$; so $\tilde\pi=\PG(n,\psi)*\tilde p_\varphi$ and $\int\tilde\pi(d\omega)P(\omega,A)=
+\alpha\tilde\pi(A)+(1-\alpha)\tilde\pi(A)$. Uniqueness: $P(\omega,\cdot)\ge\alpha\tilde\pi$ (Doeblin). Convolution with
+$\PG(n,\psi)$ does not increase total variation, and $\tilde p_\varphi$ is within $2Mc/(1-Mc)$ of $\PG(\varphi,\psi)$
+by the paragraph above.
+\end{proof}
+
+The update keeps no state of its own, and the fraction's draw takes on average at most $2^\varphi e^{2^{-21}}$ tries.
+
+\paragraph{Deciding a try, with bounded work.} The comparison $U\le g(y)$ is decided as in Theorem~\ref{thm:decide} with
+$\log g(y)$ in the place of $\log r$: accepted when its lower end is at least $\min(0,\log^+U^+)$, rejected when its upper
+end is at most $\log^-U^-$. The L\'evy form's $\log h(y)=\log g(y)-\sigma y$ takes the tilt as
+$\frac12|\psi|\,(|\psi|y)$, rounded outward: $\sigma$ itself would overflow at $|\psi|>1.34\times10^{154}$. At $\psi=0$ no
+tilt is formed. The enclosures of $\log g(y)$ are taken in order and intersected, with $0$ the first upper end
+(Theorem~\ref{thm:fzero}):
+\begin{enumerate}
+\item where $y\ge9$ or $y\ge1+2/b$, the closed-form ends of Theorem~\ref{thm:f} at $\psi=0$ less $\log a_0$: the upper
+end, and at $b\le1$ the lower end (iii);
+\item but for $b\le1$ and $y\ge9$, the left series from the least index of Corollary~\ref{cor:anyterm}, at most 64 terms;
+\item at $b>1$, the evaluator of $\log f_0$ less $\log a_0$, level by level.
+\end{enumerate}
+A try these leave undecided is a close call, so every try's work is bounded. At $b\le1$ and $y\ge9$ a close call needs $U$
+below about $2^{-53}$ when $b\ge1.1\times10^{-18}$: at $y\ge1+2/b$, $\log g\le3.65+1.5\log9-4.5\pi^2<-37.4<\log2^{-53}$ by
+Theorem~\ref{thm:fzero}; at $9\le y<1+2/b$ the same terms are bounded the same way, but for
+$E\le12\pi^2e^{\phi_f}yb^{-3}e^{-3\pi^2y/2}\le1.3\times10^{-54}b^{-3}$, by $\Lambda_n\le24\pi^2/b^2$ and
+$ye^{-3\pi^2y/2}$ decreasing past 9; there $b<\frac14$, the constant terms are at most 1.998, and $E\le1.65$ from
+$b\ge9.2\times10^{-19}$ on. Below $y=9$ the terms $e^{-n(n+b)/(2y)}$ fall under the sum's rounding by about $n=26$.
+
+\begin{proposition}[The inverse-Gaussian draw]\label{prop:igdraw}
+Assume (A1) and (A4). Let $b\in(0,2^{52})$ and $2^{-20}\le
+p=\fl(b|\psi|)<2^{222}$, and compute
+\begin{gather*}
+v=\fl(z^2),\quad s=\fl\bigl(\sqrt{\fl(v\,\fl(v+2p))}\bigr),\quad D=\fl(\fl(p+v)+s),\quad \hat x_1=\fl(p/D),\\
+\hat y_1=\fl\bigl(b\,\fl(b/(2D))\bigr),\quad \hat y_2=\fl\bigl(\tfrac12\fl(\fl(b\,\fl(D/p))/|\psi|)\bigr);
+\end{gather*}
+take $\hat y=\hat y_1$ if $\fl(U\fl(1+\hat x_1))\le1$, else $\hat y_2$. Let $P=b|\psi|$ and $V=z^2$ be the reals,
+$S=\sqrt{V(V+2P)}$, $x_1=P/(P+V+S)$, $\mu=b/(2|\psi|)$, $Y_1=\mu x_1=b^2/(2(P+V+S))$ and $Y_2=\mu/x_1$, and $Y=Y_1$
+if $U(1+x_1)\le1$, else $Y_2$: an exact $\mathrm{IG}(\mu,b^2/4)$ draw from $(z,U)$ \cite{msh}. Then, with
+$\gamma_k=ku/(1-ku)$:
+\begin{enumerate}[label=(\alph*)]
+\item $|\hat y_i-Y_i|\le\gamma_8Y_i+2^{-1073}$ for $i=1,2$, and no step overflows or forms a NaN;
+\item the computed choice of root differs from the exact one only where $|U(1+x_1)-1|\le\gamma_8$, for a given $z$ an
+interval of $U$ of length at most $2\gamma_8$.
+\end{enumerate}
+So the row's draw is the exact draw rounded, to within 8 units in its last place (2 units of $2^{-1074}$ below
+$2^{-1022}$), except where the computed choice of root differs. There it is the exact draw for a uniform within
+relative $\gamma_8$ of $U$: a backward-error standard, which every binary64 sampler that branches on a uniform meets,
+not the forward standard of the mean draw. The uniform of the root's choice is one 32-bit word, a multiple of $2^{-32}$, so for a given $z$ the interval of (b) holds
+at most one of its values, a probability of at most about $2.3\times10^{-10}$; averaged over $z$ the rate is about
+$2\gamma_8\approx1.8\times10^{-15}$ a draw. For the L\'evy step, $\hat y=\fl(h^2)$ with
+$h=\fl(\frac12\fl(b/|z|))$, a $\ell_{b^2/4}$ draw $Y=(b/(2z))^2$ from $z$, has $|\hat y-Y|\le\gamma_3Y+2^{-1073}$
+wherever $Y\le\Omega(1-\gamma_3)$, and $\hat y=+\infty$ only where $Y\ge\Omega(1-\gamma_3)$.
+\end{proposition}
+\begin{proof}
+Write each rounding as $\fl(a\circ c)=(a\circ c)(1+\delta)+\eta$, $|\delta|\le u$, $|\eta|\le2^{-1075}$, $\eta=0$
+unless the result is below $2^{-1022}$. Bounds: $p<2^{222}$, $v\le2^{128}$ by (A4), so $\fl(v+2p)<2^{224}$, the product
+$<2^{352}$, $D<2^{225}$; $D\ge p\ge2^{-20}>0$, so no division by 0; $D/p\le1+(v+s)/p<2^{197}$; $|\psi|\ge p/b>2^{-72}$;
+nothing overflows, and every operand is finite and nonnegative, so nothing is a NaN. \emph{The sum $D$.} As a function
+of the reals $(P,V)$, $D(P,V)=P+V+\sqrt{V(V+2P)}$ increases in each and is homogeneous of degree 1, so
+$D(P(1+\delta_1),V(1+\delta_2))\in D(P,V)[1-u,1+u]$ for $|\delta_i|\le u$. With $p=P(1+\delta_1)$ and $v=V(1+\delta_2)$
+(when $v$ is normal), the computed $s$ carries the factors $(1+\delta)^{1/2}$ of the sum and of the product and
+$(1+\delta)$ of the square root, and the two additions one or two more, so $D=D(P,V)(1+\theta)$ with $|\theta|\le
+\gamma_4$. Where $v$ or $v\,\fl(v+2p)$ is below $2^{-1022}$, its $\eta$ changes $s^2$ by at most $2^{-1075}(2D+1)\le
+3\cdot2^{-1075}\max(D,1)$, so $s$ by at most $(3\cdot2^{-1075}\max(D,1))^{1/2}$, which is below $2^{-500}D$ as $D\ge
+2^{-20}$: far inside $\gamma_4$. A compiler that contracts $p+z\cdot z$ or $z\cdot z+2p$ into a fused multiply-add
+(allowed by (A1)) only removes a rounding, so every bound here holds with it.
+\emph{The roots.} Each is $D$, $p=P(1+\delta_1)$, $b$ and $|\psi|$ combined by two or three more roundings:
+$\hat x_1=p/D$ is within $\gamma_6$ of $x_1$; $\hat y_1=b\cdot b/(2D)$, with $2D$ exact, within $\gamma_6$ of $Y_1$
+when $b/(2D)$ is normal, and when it is not, $b<2^{-1022}\cdot2D<2^{-796}$, so its $\eta$ times $b$, with the last
+rounding's, is below $2^{-1074}$; $\fl(D/p)$ is within $\gamma_6$ of $D(P,V)/P$, and $\hat y_2=b(D/p)/(2|\psi|)$ two
+roundings later (the halving exact at a normal value) within $\gamma_8$ of $Y_2=\mu/x_1=b\,D(P,V)/(2|\psi|P)$. A
+subnormal $b\,\fl(D/p)$ needs $b<2^{-1022}$, so $|\psi|>2^{1000}$, and its $\eta$ divided by $|\psi|$ is negligible;
+the division and the halving add at most $2^{-1075}$ each. (b) As $x_1\le1$, $\fl(1+\hat x_1)$ is within $\gamma_5$ of $1+x_1$ and $\fl(U\fl(1+\hat x_1))$ within
+$\gamma_6$ of $U(1+x_1)$; the comparison with 1 can differ only where $U(1+x_1)\in[1-\gamma_8,1+\gamma_8]$, for a given
+$z$ an interval of $U$ of length at most $2\gamma_8$. The L\'evy draw: $b/|z|$, the halving and the
+square, at most three roundings; a subnormal $h$ means $Y<2^{-2040}$, and $\hat y=0$ is within $2^{-1074}$.
+\end{proof}
+
+\begin{proposition}[Proposals of $0$ and $+\infty$]\label{prop:igzero}
+(a) A computed proposal $\hat y=0$ stands for an exact one below $2^{-1073}/(1-\gamma_8)$, so $2^{-1074}$ is that proposal
+rounded up to the smallest positive double, within the standard of Proposition~\ref{prop:igdraw}. It occurs only at
+$b<2^{-423}$ under the inverse Gaussian and $b<2^{-471}$ under the L\'evy form. (b) A computed proposal
+$\hat y=+\infty$, which needs $Y\ge\Omega(1-\gamma_3)$ and the L\'evy form, is rejected; $g(Y)$ is below $e^{-\Omega/2}$
+there.
+\end{proposition}
+\begin{proof}
+(a) By Proposition~\ref{prop:igdraw}, $\hat y_i=0$ forces $Y_i(1-\gamma_8)\le2^{-1073}$. As $Y_2\ge\mu\ge Y_1=
+b^2/(2D(P,V))$ with $D<2^{225}$, a proposal of 0 needs $b<2^{-423}$; for the L\'evy form, $(b/(2z))^2<2^{-1072}$ with
+$|z|\le2^{64}$, so $b<2^{-471}$. (b) At $x\ge3$, Theorem~\ref{thm:f} (i) or (iv) at $\psi=0$ bounds $\log g(x)$ by a
+constant plus $(b+\frac12)\log x-\pi^2x/2$ plus terms that decrease in $x$ (the proof of Theorem~\ref{thm:fzero}, (2), at
+$b\le1$; at $b>1$ the same with $\log\rho_f\le0$ and the constant
+$b\log2\pi-(b-1)\log2-\log b+\frac12\log2\pi-\log\Gamma(b)$), which decreases past $x=(2b+1)/\pi^2<2^{51}$ and at
+$x=\Omega(1-\gamma_3)$ is below $-\Omega/2$.
+\end{proof}
+A draw whose proposal rounds to 0 ends at $2^{-1074}$ with no comparison, because the L\'evy form's tilt at that value can be
+large enough to reject every try; the algorithm section of the step's proof bounds what that changes.
+
+\section{A row at a vanishing latent}
+
+A Gaussian process leaf takes a row's noise variance as $s^2/\omega$, $s^2$ the residual variance, which overflows at an
+$\omega$ below about $5.6\times10^{-309}$ at $s^2=1$. Such an $\omega$ is a positive double, and the leaf is computed with
+the row's precision instead.
+
+\begin{proposition}[The limit of a row's factor]\label{prop:gpzero}
+Given $\omega>0$, a row enters a leaf as a Gaussian observation of its fit $f$ with variance $s^2/\omega$ and mean $z$,
+the working response the trees see, $s^2$ the residual variance. Its factor in the leaf's likelihood is
+\[
+(2\pi s^2/\omega)^{-1/2}e^{-\omega(z-f)^2/(2s^2)}=(2\pi s^2/\omega)^{-1/2}e^{-\omega z^2/(2s^2)}\cdot
+e^{(\omega z)f/s^2-\omega f^2/(2s^2)}.
+\]
+The first two factors depend on neither $f$ nor the tree, so with the rows, their $\omega$ and $s^2$ fixed they cancel
+from every ratio over trees and from $f$'s conditional. As $\omega\to0$ with $\omega z$ held, the last factor tends to
+$e^{(\omega z)f/s^2}$, not to 1. So the exact limit of a row whose $s^2/\omega$ overflows is a row of precision 0 and
+linear term $\omega z/s^2$. Dropping the row in place of that would remove
+$e^{(\omega z)f/s^2}$, which is below rounding only where $\omega z$ is.
+\end{proposition}
+\begin{proof}
+Expand the square. In the augmented model $\omega z=\kappa-\omega o$ for a row with offset $o$ ($z=\kappa/\omega-o$),
+which stays bounded as $\omega\to0$: the conditional of $f$ given $\omega$ is $\propto e^{\kappa(f+o)-\omega(f+o)^2/2}$.
+\end{proof}
+
+So the row enters by its precision $\omega/s^2$ and its linear term $\omega z/s^2$, both finite, and the first two factors
+are never formed.
+
+\begin{thebibliography}{9}
+\bibitem{psw} N.~G. Polson, J.~G. Scott and J.~Windle (2013). Bayesian inference for logistic models using
+P\'olya-Gamma latent variables. \emph{Journal of the American Statistical Association} 108, 1339--1349.
+\bibitem{wps} J.~Windle, N.~G. Polson and J.~G. Scott (2014). Sampling P\'olya-Gamma random variates: alternate and
+approximate techniques. arXiv:1405.0506.
+\bibitem{msh} J.~R. Michael, W.~R. Schucany and R.~W. Haas (1976). Generating random variates using
+transformations with multiple roots. \emph{The American Statistician} 30(2), 88--90.
+\bibitem{dlmf} NIST Digital Library of Mathematical Functions, \S5.11, Gamma function: asymptotic expansions.
+https://dlmf.nist.gov/5.11.
+\end{thebibliography}
+\end{document}

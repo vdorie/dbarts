@@ -94,6 +94,12 @@ fraction and e^-3 at a whole shape. A proposal that rounds to 0, which needs b b
 taken as 2^-1074, the smallest double, without its test: where psi^2 2^-1075 is large the test at the raised value fails
 at every try, and the draw would not end. The proof's algorithm section bounds what this changes by 2^-43.
 
+Most tries need no enclosure. A test in plain doubles
+([`decideQuickly`](../../src/bartcore/pgdraw.hpp)) compares the uniform with up to six terms of the left series, each
+partial sum a bound on the acceptance probability, and settles a try that is further than 2^-30 from the sum. It settles
+a try only as the enclosures would, so no draw, count of tries or close call depends on it; the rest go to the
+enclosures.
+
 A rejection draw can end in a close call too, as the step can: the row keeps its value, which is then not a fresh draw,
 the call is counted, and the run warns. A draw's chance of one is no larger for more tries, as one try is undecided with a
 chance in proportion to its own chance of being accepted. It grows with the shape and with the log of the mean tries, c:
@@ -172,6 +178,11 @@ there, s1-evaluator.tex, states and proves what the engine's evaluator adds to t
 the lean node form for f at large shapes and the second-order form for q, a smaller J_0 in the aggregated
 majorant, the monotone tail's constants, log sinh past a double's range, the dyadic far tail for q, the edge lines'
 distance cap and the uniform as an interval, with the cheaper certificate's settings.
+
+Two more notes cover the stateless draws
+([The density's bounds and the rejection draw](approximate-draws-proof/README.md#the-densitys-bounds-and-the-rejection-draw)):
+bounds.tex proves the closed-form bounds and the left series, the decisions made through them, the mean draw, the
+rejection draw and the split; quick-test.tex proves that the test ahead of a try's enclosures changes no draw.
 
 The enclosures assume that the platform's math library is accurate to two ulps, which
 [test-math-library.R](../../inst/tinytest/test-math-library.R) checks on each platform. For sin and cos the assumption
