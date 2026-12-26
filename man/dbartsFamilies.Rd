@@ -99,10 +99,9 @@
       the mean count, and the variance is \eqn{\mu + \mu^2 / r}{mu + mu^2 / r}
       for shape \eqn{r}. A larger shape is closer to Poisson; \eqn{r} is
       \code{size} in \code{rnbinom} and \code{theta} in MASS and mgcv.
-      \code{NULL} estimates the shape
-      \eqn{r} on a capped positive-integer grid; a positive integer fixes
-      it. Each sweep's latent draw costs time in proportion to
-      \eqn{y + r}{y + r}, so a large fixed \eqn{r} is slow: at
+      \code{NULL} estimates it, under an exponential prior with rate 0.1.
+      A positive number holds it there. Each sweep's latent draw costs
+      time in proportion to \eqn{y + r}{y + r}, so a large fixed \eqn{r} is slow: at
       \eqn{r = 10^4}{r = 1e4}, a thousand sweeps over a thousand
       observations take about half an hour. By \eqn{r}{r} in the hundreds
       the model is already close to a Poisson one. A fixed shape above
