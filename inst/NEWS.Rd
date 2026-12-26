@@ -360,10 +360,11 @@
       \item \code{$setPredictor} and \code{$setTestPredictor} given
             several columns match those of a data frame or a named matrix by
             name, and refuse names that are not those of \code{column}.
-      \item An offset given as a matrix of one row or of several columns is
-            an error: a row is made a vector with \code{as.vector}. 0.9-34's
-            \code{$setOffset}, \code{$setTestPredictorAndOffset} and
-            \code{$predict} took one that held as many values as rows.
+      \item An offset given as a matrix is read as its vector where it has
+            one column, or one row of a value for each row of the data, and
+            is an error otherwise, as it is for \code{$setResponse} and
+            \code{$setWeights}. 0.9-34's sampler methods took any matrix that
+            held as many values as rows, column after column.
       \item \code{$setPredictor}, \code{$setTestPredictor} and
             \code{$setCutPoints} refuse a logical \code{column} and a column
             given twice; 0.9-34 read \code{TRUE} as column 1 and installed
@@ -427,7 +428,10 @@
             response's scale, which the leaf prior is stated against, so a
             fit with zero weights has the leaf prior of the fit on the
             remaining rows; 0.9-34 took the scale over every row. The
-            observation is still in the design.
+            observation is still in the design. Where the rows of positive
+            weight hold fewer than two distinct values of the response, the
+            scale is still taken over every row, now with a warning of class
+            \code{dbartsScaleFallbackWarning}.
             \code{xbart} counts, under \code{verbose}, the folds that took
             the scale over every training row because the rows of positive
             weight held fewer than two distinct values of the response.
@@ -686,8 +690,8 @@
             \code{deprecatedWarning}), the slow-count warning of a monotone
             fit (\code{dbartsSlowCountWarning}), and warnings that a supplied
             input was replaced by another (\code{dbartsFallbackWarning}
-            and \code{dbartsGPFallbackWarning}). Every other warning is an
-            ordinary one. A fixed residual scale,
+            and \code{dbartsGPFallbackWarning}), among others that
+            \code{\link{bart}}'s help lists. A fixed residual scale,
             \code{sigma = fixed(value)}, is new; a \code{sigest} (or
             \code{sigma}) beside it is refused when it differs
             from the square root of \code{value}, and accepted with a
@@ -758,9 +762,9 @@
             gaussian fit whose \code{sigma} overflowed returned an infinite
             \code{sigma}, and fitted values that overflowed only once the
             offset was added came back infinite.
-            A gaussian, survival or count response whose largest value less
-            its smallest, after the offset, is not a finite number is refused
-            when it or the offset is given.
+            A response whose largest value less its smallest, after the
+            offset, is not a finite number is refused when it or the offset
+            is given.
       \item Under a \code{k} prior with an infinite scale, such as
             \code{chi(1.5, Inf)}, a fit whose \code{k} grows without bound
             warns once, with class \code{dbartsKDivergenceWarning}, naming
