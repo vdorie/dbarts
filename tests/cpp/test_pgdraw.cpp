@@ -15,6 +15,9 @@
 //   and a close call where they leave it, the closed lower end's accept, the
 //   evaluator after the series, the series' 64-term budget, the Levy form's
 //   tilt at its value);
+// - the quick test ahead of the decision: the decision's own verdict wherever
+//   it settles a try, at its edges and at every edge of either; draws, tries,
+//   close calls and stream those of the decision alone; and most tries settled;
 // - the distribution: the rejection draw of small and whole shapes and the
 //   split against PG(b, psi)'s quantiles, and the rejection draw's moments at
 //   large shapes;
@@ -31,6 +34,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <limits>
@@ -540,6 +544,228 @@ void testDecisionPins() {
     d.verdict == pg::Verdict::reject && d.terms == 0,
     "pgdraw: a draw of +inf is rejected outright"
   );
+}
+
+/// decideQuickly against decideTry alone at one try, false where it settles
+/// the try the other way or settles one that decideTry does not.
+bool quickAgrees(
+  double b,
+  double absPsi,
+  double y,
+  const pg::UniformInterval& U
+) {
+  const bool levy = b * absPsi < pg::kLevyEdge;
+  const pg::Verdict quick = pg::decideQuickly(b, absPsi, levy, y, U);
+  if (quick == pg::Verdict::undecided ||
+      quick == pg::decideTry(b, absPsi, levy, y, U.thresholds(), 0.0).verdict)
+    return true;
+  std::printf(
+    "pgdraw: decideQuickly differs at b %.17g psi %.17g y %.17g k %llu\n",
+    b,
+    absPsi,
+    y,
+    static_cast<unsigned long long>(U.k)
+  );
+  return false;
+}
+
+/// quickAgrees at one (b, |psi|, y), at uniforms on both sides of its own
+/// threshold, random ones, and the last it accepts and the first it rejects,
+/// found by bisection, with two neighbors on each side: a margin that does not
+/// cover the rounding shows there alone.
+bool quickAgreesAtEdges(
+  double b,
+  double absPsi,
+  double y,
+  std::mt19937_64& g
+) {
+  constexpr std::int64_t numUniforms = std::int64_t{1} << 53;
+  constexpr std::int64_t threshold = std::int64_t{1} << 40;
+  auto agrees = [&](std::int64_t k) {
+    return k < 0 || k >= numUniforms ||
+           quickAgrees(
+             b,
+             absPsi,
+             y,
+             pg::UniformInterval{static_cast<std::uint64_t>(k)}
+           );
+  };
+  for (std::int64_t k :
+       {std::int64_t{0},
+        std::int64_t{1},
+        threshold - 1,
+        threshold,
+        threshold + 1,
+        numUniforms - 1})
+    if (!agrees(k)) return false;
+  for (int i = 0; i < 8; ++i)
+    if (!agrees(static_cast<std::int64_t>(g() >> 11))) return false;
+
+  // the first uniform at which the quick test no longer accepts, and the first
+  // it rejects: its verdict runs accept, undecided, reject as the uniform grows
+  auto firstPast = [&](auto&& before) {
+    std::int64_t lo = 0, hi = numUniforms;
+    while (lo < hi) {
+      const std::int64_t mid = lo + (hi - lo) / 2;
+      const pg::UniformInterval U{static_cast<std::uint64_t>(mid)};
+      if (before(pg::decideQuickly(b, absPsi, b * absPsi < pg::kLevyEdge, y, U)
+          ))
+        lo = mid + 1;
+      else
+        hi = mid;
+    }
+    return lo;
+  };
+  const std::int64_t edges[] = {
+    firstPast([](pg::Verdict v) { return v == pg::Verdict::accept; }),
+    firstPast([](pg::Verdict v) { return v != pg::Verdict::reject; })
+  };
+  for (std::int64_t edge : edges)
+    for (std::int64_t k = edge - 3; k <= edge + 2; ++k)
+      if (!agrees(k)) return false;
+  return true;
+}
+
+/// Wherever decideQuickly settles a try, decideTry settles it alike: over
+/// shapes from the smallest double to the last below 2^52, and proposals to
+/// +inf with those next to each edge of either test. It stops at the first
+/// that differs, since above shape 1 one try decideTry cannot settle takes up
+/// to a second.
+void testQuickVerdicts() {
+  const double shapes[] = {
+    0x1p-1074, 1e-300, 1e-19, 1e-10, 0x1p-17, 0x1p-16, 1e-3, 0.1, 0.3, 0.5, 0.7,
+    0.9, 0.99, 1.0 - 0x1p-53, 1.0, 1.0 + 0x1p-52, 1.5, 2.5, 8.0, 30.0, 100.5,
+    1e4, 1e8, 0x1p52 - 1.0
+  };
+  std::mt19937_64 g(20261226u);
+  bool same = true;
+  for (double b : shapes) {
+    // g reaches 2^-13, the least uniform rejected past y = 3, at y = 2.695 for
+    // b = 1: 2.6 and 2.69 lie between there and the edge's safe side
+    std::vector<double> ys = {
+      0x1p-1074, 1e-310, 0x1p-1022, 1e-100, 1e-3, 0.02, 0.05, 0.1, 0.2, 0.3,
+      0.5, 0.64, 0.8, 1.0, 1.5, 2.0, 2.5, 2.6, 2.69, 2.9, 3.5, 5.0, 12.0, 40.0,
+      1e3, 1e10, 1e300, std::numeric_limits<double>::max(), kInf
+    };
+    auto addWithNeighbors = [&](double y) {
+      ys.insert(ys.end(), {std::nextafter(y, 0.0), y, std::nextafter(y, kInf)});
+    };
+    addWithNeighbors(3.0);
+    addWithNeighbors(9.0);
+    if (1.0 + 2.0 / b < 1e300) addWithNeighbors(1.0 + 2.0 / b);
+    // t_1 = e^-d, from next to 1 down
+    if (b >= 1.0)
+      for (double d : {1e-9, 1e-3, 0.05, 0.3, 1.0, 3.0, 10.0, 30.0})
+        ys.push_back((1.0 + b) / (2.0 * (std::log(2.0 + b) + d)));
+
+    // psi 0, far inside the Levy form, next to its edge, and past it
+    for (double absPsi :
+         {0.0, 1e-3 * pg::kLevyEdge / b, 0.999 * pg::kLevyEdge / b, 5.0}) {
+      if (!std::isfinite(absPsi)) continue;
+      std::vector<double> all = ys;
+      if (absPsi > 0.0 && b * absPsi < pg::kLevyEdge)
+        for (double tilt : {1e-9, 1e-3, 0.3, 0.9, 1.1})
+          all.push_back(2.0 * tilt / absPsi / absPsi);
+      for (double y : all) {
+        if (!(y >= pg::kSmallestDraw)) continue;
+        same = same && quickAgreesAtEdges(b, absPsi, y, g);
+      }
+    }
+  }
+  check(same, "pgdraw: decideQuickly settles no try but as decideTry does");
+}
+
+/// The rejection draw is the one that decides every try by decideTry, its
+/// value, tries, close calls and stream alike, and decideQuickly settles all
+/// but one in a thousand of the tries at the shapes a fraction takes.
+void testQuickDraws() {
+  struct Cell {
+    double b, absPsi;
+    int numDraws;
+    bool mostlyQuick;
+  };
+  const Cell cells[] = {
+    {1e-300, 0.5, 5000, false},
+    {1e-5, 0.0, 20000, false},
+    {1e-5, 0.09, 20000, false},
+    {1e-8, 60.0, 20000, false},
+    {0.1, 0.5, 20000, false},
+    {0.5, 0.0, 20000, true},
+    {0.5, 0.5, 20000, true},
+    {0.9, 0.0, 20000, true},
+    {0.9, 0.5, 20000, true},
+    {0.999, 0.2, 20000, false},
+    {0.5, 3.5, 20000, false},
+    {8.0, 7.0, 20000, false},
+    {30.0, 5.0, 20000, false},
+    {100.0, 6.0, 5000, false},
+    {1e4, 10.0, 1000, false}
+  };
+  for (const Cell& cell : cells) {
+    ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
+    ext_rng* hand = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
+    ext_rng_setSeed(rng, 26u);
+    ext_rng_setSeed(hand, 26u);
+    pg::ExtRngWordSource words{rng}, handWords{hand};
+    const double b = cell.b, absPsi = cell.absPsi, p = b * absPsi;
+    const bool levy = p < pg::kLevyEdge;
+    const double oldOmega = -1.0;
+    long numTries = 0, numQuick = 0;
+    bool same = true;
+    for (int i = 0; same && i < cell.numDraws; ++i) {
+      const pg::FreshDraw r =
+        pg::drawRejection(b, absPsi, oldOmega, rng, words, 0.0);
+      double y = 0.0;
+      pg::Verdict verdict = pg::Verdict::reject;
+      long tries = 0;
+      while (verdict == pg::Verdict::reject) {
+        ++tries;
+        const double z = ext_rng_simulateStandardNormal(hand);
+        y = levy ? pg::levyDraw(b, z)
+                 : pg::inverseGaussianDraw(
+                     b,
+                     absPsi,
+                     p,
+                     z,
+                     ext_rng_simulateContinuousUniform(hand)
+                   );
+        const pg::UniformInterval U = pg::drawUniformInterval(handWords);
+        if (y < pg::kSmallestDraw) {
+          y = pg::kSmallestDraw;
+          verdict = pg::Verdict::accept;
+          break;
+        }
+        verdict =
+          pg::decideTry(b, absPsi, levy, y, U.thresholds(), 0.0).verdict;
+        numQuick += pg::decideQuickly(b, absPsi, levy, y, U) !=
+                    pg::Verdict::undecided;
+      }
+      numTries += tries;
+      const bool closeCall = verdict == pg::Verdict::undecided;
+      same = sameBits(r.omega, closeCall ? oldOmega : y) && r.tries == tries &&
+             r.closeCall == closeCall;
+    }
+    same = same && ext_rng_simulateContinuousUniform(rng) ==
+                     ext_rng_simulateContinuousUniform(hand);
+    if (!same || (cell.mostlyQuick && numQuick < 0.999 * numTries))
+      std::printf(
+        "pgdraw: b %g psi %g, %ld of %ld tries settled quickly\n",
+        b,
+        absPsi,
+        numQuick,
+        numTries
+      );
+    check(
+      same,
+      "pgdraw: the rejection draw is the one decideTry alone would make"
+    );
+    check(
+      !cell.mostlyQuick || numQuick >= 0.999 * numTries,
+      "pgdraw: decideQuickly settles 99.9 percent of a fraction's tries"
+    );
+    ext_rng_destroy(rng);
+    ext_rng_destroy(hand);
+  }
 }
 
 /// The chi-square test of draws against a cell's 19 quantiles.
@@ -1146,6 +1372,8 @@ void runPgdrawTests() {
   testUpperEndPins();
   testProposals();
   testDecisionPins();
+  testQuickVerdicts();
+  testQuickDraws();
   testMeanDraw();
   testRejectionEdges();
   testSelector();
