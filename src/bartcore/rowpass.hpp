@@ -80,13 +80,20 @@ constexpr std::size_t passBatch() {
 template <std::size_t Index>
 using Lane = std::integral_constant<std::size_t, Index>;
 
-/// \p byRow, a value or a consumer of a pass, as the Width rows from \p first
-/// on read it: what its own overBatch() gives, one that has read what they
-/// share, and itself where it has none.
+/// Whether a value or a consumer of a pass has an overBatch() for \p Width rows,
+/// which gives one that has read what they share. One made of others has it
+/// where they do.
+template <typename ByRow, std::size_t Width>
+concept ReadsBatch = requires(const ByRow& byRow, std::size_t first) {
+  byRow.template overBatch<Width>(first);
+};
+
+/// \p byRow as the \p Width rows from \p first on read it: what its overBatch()
+/// gives, and itself where it has none (ReadsBatch).
 template <std::size_t Width, typename ByRow>
 BARTCORE_ALWAYS_INLINE inline decltype(auto) overBatch(const ByRow& byRow,
                                                        std::size_t first) {
-  if constexpr (requires { byRow.template overBatch<Width>(first); })
+  if constexpr (ReadsBatch<ByRow, Width>)
     return byRow.template overBatch<Width>(first);
   else
     return (byRow);
@@ -119,7 +126,7 @@ BARTCORE_ALWAYS_INLINE inline void forEachRow(std::size_t n,
       constexpr std::size_t numLanes = sizeof...(lane);
       [&](const auto& batchValue, const auto&... batchConsume)
         BARTCORE_ALWAYS_INLINE {
-        const std::array<Stored, numLanes> values{
+        const Stored values[numLanes] = {
           static_cast<Stored>(batchValue(first + lane))...};
         const auto eachLane = [&](const auto& consumer) BARTCORE_ALWAYS_INLINE {
           (consumer(first + lane, Lane<lane>{}, values[lane - firstLane]), ...);
@@ -148,6 +155,7 @@ struct GatheredFit {
   }
 
   template <std::size_t Width>
+    requires ReadsBatch<LeafOf, Width>
   BARTCORE_ALWAYS_INLINE auto overBatch(std::size_t first) const {
     return bartcore::GatheredFit{mu, bartcore::overBatch<Width>(leafOf, first),
                                  numNodes};
@@ -201,6 +209,7 @@ struct Folded {
   }
 
   template <std::size_t Width>
+    requires ReadsBatch<Fit, Width>
   BARTCORE_ALWAYS_INLINE auto overBatch(std::size_t first) const {
     using BatchFit =
       std::decay_t<decltype(bartcore::overBatch<Width>(fits[0], first))>;
@@ -226,6 +235,7 @@ struct ResponseLess {
   }
 
   template <std::size_t Width>
+    requires ReadsBatch<Fit, Width>
   BARTCORE_ALWAYS_INLINE auto overBatch(std::size_t first) const {
     return bartcore::ResponseLess{y, held,
                                   bartcore::overBatch<Width>(fit, first)};
@@ -247,6 +257,7 @@ struct ResidualRolled {
   }
 
   template <std::size_t Width>
+    requires ReadsBatch<Fit, Width>
   BARTCORE_ALWAYS_INLINE auto overBatch(std::size_t first) const {
     return bartcore::ResidualRolled{
       resid, bartcore::overBatch<Width>(fit, first),
@@ -495,6 +506,7 @@ struct AddToNode {
   }
 
   template <std::size_t Width>
+    requires ReadsBatch<NodeOf, Width>
   BARTCORE_ALWAYS_INLINE auto overBatch(std::size_t first) const {
     return bartcore::AddToNode{bartcore::overBatch<Width>(nodeOf, first),
                                weights, sums};

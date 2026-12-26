@@ -8650,7 +8650,7 @@ private:
   /// treeY <- the residual tree t owns.
   void rollTreeResidual(Forest<L, ResidT>& forest, size_t t,
                         const double* forestY) {
-    withTreeFits(forest, [&](const auto& fitOf) BARTCORE_ALWAYS_INLINE {
+    withTreeFits(forest, [&](const auto& fitOf) {
       rollPass(forest, t, forestY, fitOf, fitOf(t),
                StoreRow{forest.treeY.data()});
     });
@@ -8675,7 +8675,7 @@ private:
         rollAndSumLeaves(forest, t, forestY,
                          RowWeights<LeafSum::weightedResponse>{forestWeights});
       else
-        withRowWeights(forestWeights, [&](auto weights) BARTCORE_ALWAYS_INLINE {
+        withRowWeights(forestWeights, [&](auto weights) {
           rollAndSumLeaves(forest, t, forestY, weights);
         });
     } else {
@@ -8686,18 +8686,20 @@ private:
     }
   }
 
-  /// rollAndSetNodeAverages() of a constant leaf, for one kind of sum.
+  /// rollAndSetNodeAverages() of a constant leaf, for one kind of sum. Neither
+  /// it nor its pass for one width of the map is forced into its caller: every
+  /// sum at both widths in one function takes the analyzer CRAN runs (rchk) more
+  /// than 16 GB.
   template <LeafSum kind>
-  BARTCORE_ALWAYS_INLINE void rollAndSumLeaves(Forest<L, ResidT>& forest,
-                                               size_t t, const double* forestY,
-                                               RowWeights<kind> weights) {
+  void rollAndSumLeaves(Forest<L, ResidT>& forest, size_t t,
+                        const double* forestY, RowWeights<kind> weights) {
     Tree& tree(forest.trees[t]);
     TreeSums<kind>& sums = std::get<TreeSums<kind>>(treeSums_);
     // The sums are reset before the map is read, and the map is read once
     // for the fit and the sums: a call between two reads of its address, or
     // two reads at all under gcc, loads each row's leaf twice.
     sums.reset(tree.nodes.size());
-    withTreeFits(forest, [&](const auto& fitOf) BARTCORE_ALWAYS_INLINE {
+    withTreeFits(forest, [&](const auto& fitOf) {
       const auto fit = fitOf(t);
 
 #ifndef NDEBUG
