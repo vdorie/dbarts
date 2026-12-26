@@ -3071,8 +3071,9 @@ struct LinearGaussianLeaf {
 
   /// Drop the crossproduct cache when U'WU's other inputs change: the case
   /// weights (setWeights) or the per-sweep Polya-Gamma refresh of a latent
-  /// family. Covariate and whole-data mutations clear it through the two
-  /// regather paths above.
+  /// family; and when a stored state is installed, which must leave nothing of
+  /// the chain's own past. Covariate and whole-data mutations clear it through
+  /// the two regather paths above.
   void invalidateStatistics() const { clearStatisticsCache(); }
 
   /// Regather the test covariates under the training standardization; called
@@ -3486,8 +3487,9 @@ private:
   /// and rebuilds - the key is rollback-stable with no per-move hook. U'WU's
   /// other inputs (covariates, weights) are held fixed within a cache
   /// lifetime by clearing wholesale from the two covariate regathers and from
-  /// invalidateStatistics (weights); within a sweep the score and draw phases
-  /// see identical weights, so a served value is bitwise the fresh scan's.
+  /// invalidateStatistics (weights, a stored state); within a sweep the score
+  /// and draw phases see identical weights, so a served value is bitwise the
+  /// fresh scan's.
   struct CachedNodeStatistics {
     std::vector<index_t> members;
     std::vector<double> crossproduct;  // p * p while members is non-empty
@@ -3831,11 +3833,6 @@ struct GPGaussianLeaf {
         u[i] = isNA(column[i]) ? 0.0 : (column[i] - means_[j]) / sds_[j];
     }
   }
-
-  /// Drop the cached kernels when the trees they were keyed to are rebuilt
-  /// whole. Covariate and whole-data mutations clear them through the two
-  /// regather paths above.
-  void invalidateKernels() const { clearKernelCaches(); }
 
   /// Holds the kernel lengthscales at \p lengthscales, one per covariate on
   /// the standardized scale, as supplied ones, and drops the cached kernels.

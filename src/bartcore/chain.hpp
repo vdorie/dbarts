@@ -3384,8 +3384,9 @@ public:
     // formed from the working weights the response has already composed
     if (combiner_) combiner_->setActiveRows(active);
     // the linear leaf's U'WU cache re-validates on the ordered member list
-    // alone, so a mask toggle that moves no membership is invisible to it;
-    // a served value is bitwise the fresh scan's, so the clear moves no draw
+    // alone, so a mask toggle that moves no membership is invisible to it; a
+    // served U'WU is the fresh scan's to the bit, so the clear moves no draw
+    // but where a compiler fuses the two scans' U'Wz differently
     if constexpr (L::hasVectorParams)
       forests_[0].leaf.invalidateStatistics();
     return true;
@@ -7179,6 +7180,11 @@ public:
     for (size_t f = 0; f < forests_.size(); ++f) {
       Forest<L, ResidT>& forest = forests_[f];
       const ForestStateData& fs = state.forests[f];
+      // a leaf whose U'WU is served sums U'Wz in a loop of its own, which a
+      // compiler that fuses multiply-adds may round another way, so two chains
+      // draw alike from one state only where neither has anything to serve
+      if constexpr (L::hasVectorParams)
+        forest.leaf.invalidateStatistics();
       if (!rebuildLiveForest(f, fs, params, &moved)) return false;
       if (forest.updateK && !std::isnan(fs.k)) forest.k = fs.k;
     }

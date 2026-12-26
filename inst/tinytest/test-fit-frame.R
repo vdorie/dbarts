@@ -635,7 +635,7 @@ for (call in list(
 }
 # values that are no longer of the class are given as they are
 fit <- fitOf(quote(bart(given, d$y)), TRUE)
-fit$fit$setPredictor(d$a, "flag")
+fit$fit$setPredictor(d$a, "flag", forceUpdate = TRUE)
 expect_equal(model.frame(fit)$flag, d$a)
 expect_identical(model.frame(fit)$day, given$day)
 # a row with a missing factor

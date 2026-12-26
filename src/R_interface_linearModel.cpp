@@ -81,7 +81,8 @@ public:
                     residuals.data(), effects.data(), &result.rank,
                     pivot.data(), auxiliary.data(), work.data());
     // summed as R's sum() sums the squares: each is rounded before it is added,
-    // so it has a statement of its own, which no compiler may fuse with the sum
+    // so it has a statement of its own, which contraction within one expression
+    // does not fuse with the sum
     long double sum = 0.0L;
     for (double residual : residuals) {
       const double square = residual * residual;
