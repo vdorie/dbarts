@@ -382,15 +382,11 @@ dbartsControl(
   rather than as one code per row. Memory against time: at the default a
   rank-stored column costs about 38 percent of a sweep in decode and
   holds about 3.5 times less than the dense layout. The layout changes
-  no proposal - the same splits are drawn either way, and the split
-  counts are identical - but it is not bitwise: a rank-stored column
-  hands a leaf its rows in a different order, so the leaf's sufficient
-  statistic reassociates and fits and `sigma` can differ in their last
-  bits, by an amount that grows slowly with the number of samples. Which
-  side of that trade is worth taking depends on the design and the
-  machine, which is why it is a setting. Read once, when the sampler's
-  data are built, and fixed thereafter: a change through `setControl` is
-  refused by name rather than silently relayouting nothing.
+  no draw: a fit is the same to the last bit either way. Which side of
+  that trade is worth taking depends on the design and the machine,
+  which is why it is a setting. Read once, when the sampler's data are
+  built, and fixed thereafter: a change through `setControl` is refused
+  by name rather than silently relayouting nothing.
 
 - proposal.probs:
 
@@ -537,10 +533,9 @@ where a measurement supports one.
 Of the settings in this table, the categorical enumeration cap and the
 Gaussian-process leaf size change what is sampled. The perturb window
 changes how a proposal moves, so it changes the draws, but not the
-posterior they target. The two parallel cutoffs buy time and return
-bit-for-bit the same draws either side of themselves. The density
-threshold buys memory and draws the same splits either side, but is not
-bitwise, as its entry above says.
+posterior they target. The two parallel cutoffs buy time, and the
+density threshold buys memory; all three return bit-for-bit the same
+draws either side of themselves.
 
 ## Value
 
@@ -671,5 +666,5 @@ y <- x[, 1L] - x[, 2L] + rnorm(n, 0, 0.2)
 sampler <- dbarts(y ~ x, control = control, n.trees = 25L)
 samples <- sampler$run()
 str(samples$train)
-#>  num [1:50, 1] -0.5566 0.2986 -0.0376 0.2718 0.5772 ...
+#>  num [1:50, 1] -0.159 -0.339 0.88 -0.315 0.359 ...
 ```

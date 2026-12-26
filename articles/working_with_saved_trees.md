@@ -93,16 +93,16 @@ print(head(trees, n = 10))
 ```
 
     ##    chain sample tree   n var       value
-    ## 1      1      1    1 100   2  0.46454671
-    ## 2      1      1    1  35   7  0.24853041
-    ## 3      1      1    1   6  -1  0.04585850
-    ## 4      1      1    1  29  -1 -0.02521485
-    ## 5      1      1    1  65   5  0.26888559
-    ## 6      1      1    1  15  -1  0.04884066
-    ## 7      1      1    1  50  -1  0.17614952
-    ## 8      1      1    2 100   4  0.25606734
-    ## 9      1      1    2  32   3  0.93191654
-    ## 10     1      1    2  31  -1 -0.11875464
+    ## 1      1      1    1 100   5  0.32695753
+    ## 2      1      1    1  41  -1 -0.18257100
+    ## 3      1      1    1  59   3  0.11890031
+    ## 4      1      1    1   5  -1  0.15655510
+    ## 5      1      1    1  54  -1 -0.10501127
+    ## 6      1      1    2 100   1  0.27600326
+    ## 7      1      1    2  27  -1 -0.13998059
+    ## 8      1      1    2  73   2  0.33639681
+    ## 9      1      1    2  17  -1 -0.03511857
+    ## 10     1      1    2  56  -1  0.14612080
 
 The columns refer to:
 
@@ -161,7 +161,8 @@ print(subset(catTrees, var != -1))
 
     ##   chain sample tree  n var value directions
     ## 1     1      1    1 60   1    NA       LLRR
-    ## 5     1      1    3 60   1    NA       LLRR
+    ## 4     1      1    2 60   1    NA       LLRL
+    ## 7     1      1    3 60   1    NA       LLRL
 
 `g`’s levels are `"a"`, `"b"`, `"c"`, `"d"`, in that order, so the first
 tree’s `directions` of `"LLRR"` sends `a` and `b` left and `c` and `d`
@@ -278,46 +279,64 @@ print(rebuildTree(treeOfInterest, variableNames))
 ```
 
     ## $value
-    ## [1] 0.4645467
+    ## [1] 0.3269575
     ## 
     ## $n
     ## [1] 100
     ## 
     ## $var
-    ## [1] "X2"
+    ## [1] "X5"
     ## 
     ## $left
     ## $left$value
-    ## [1] 0.009068372
+    ## [1] -0.2127236
     ## 
     ## $left$n
-    ## [1] 35
+    ## [1] 41
     ## 
     ## 
     ## $right
     ## $right$value
-    ## [1] 0.2688856
+    ## [1] 0.1189003
     ## 
     ## $right$n
-    ## [1] 65
+    ## [1] 59
     ## 
     ## $right$var
-    ## [1] "X5"
+    ## [1] "X3"
     ## 
     ## $right$left
     ## $right$left$value
-    ## [1] 0.06531524
+    ## [1] 0.03025939
     ## 
     ## $right$left$n
-    ## [1] 15
+    ## [1] 5
     ## 
     ## 
     ## $right$right
     ## $right$right$value
-    ## [1] 0.158038
+    ## [1] 0.191387
     ## 
     ## $right$right$n
-    ## [1] 50
+    ## [1] 54
+    ## 
+    ## $right$right$var
+    ## [1] "X10"
+    ## 
+    ## $right$right$left
+    ## $right$right$left$value
+    ## [1] -0.06387049
+    ## 
+    ## $right$right$left$n
+    ## [1] 15
+    ## 
+    ## 
+    ## $right$right$right
+    ## $right$right$right$value
+    ## [1] -0.1251306
+    ## 
+    ## $right$right$right$n
+    ## [1] 39
 
 Under a `linear` leaf prior, the same function attaches each leaf’s
 slopes as `$beta`:
@@ -341,34 +360,13 @@ print(rebuildTree(linearTrees, c("x1.lin", "x2.lin")))
 ```
 
     ## $value
-    ## [1] 0.3726957
+    ## [1] -0.04267711
     ## 
     ## $n
     ## [1] 60
     ## 
-    ## $var
-    ## [1] "x1.lin"
-    ## 
-    ## $left
-    ## $left$value
-    ## [1] 0.0758541
-    ## 
-    ## $left$n
-    ## [1] 20
-    ## 
-    ## $left$beta
-    ## [1] 0.343214
-    ## 
-    ## 
-    ## $right
-    ## $right$value
-    ## [1] -0.04398386
-    ## 
-    ## $right$n
-    ## [1] 40
-    ## 
-    ## $right$beta
-    ## [1] 0.2875415
+    ## $beta
+    ## [1] 0.2236371
 
 Using a `by` statement, it is possible to “rebuild” all trees at once:
 
@@ -444,7 +442,7 @@ getPredictionsForTree <- function(tree, x, orderedColumns = integer(0)) {
 getPredictionsForTree(treeOfInterest, as.matrix(data[1:5, variableNames]))
 ```
 
-    ## [1] 0.009068372 0.158037953 0.158037953 0.009068372 0.065315242
+    ## [1] -0.21272356 -0.06387049 -0.06387049 -0.21272356 -0.21272356
 
 A `by` statement can be used to obtain all predictions for all trees.
 
@@ -465,11 +463,13 @@ print(subset(newTrees, chain == 1))
 ```
 
     ##   chain sample tree n var       value
-    ## 1     1      3    1 5   2 0.464546706
-    ## 2     1      3    1 2  -1 0.009068372
-    ## 3     1      3    1 3   5 0.268885592
-    ## 4     1      3    1 1  -1 0.065315242
-    ## 5     1      3    1 2  -1 0.158037953
+    ## 1     1      3    1 5   5  0.32695753
+    ## 2     1      3    1 3  -1 -0.21272356
+    ## 3     1      3    1 2   3  0.11890031
+    ## 4     1      3    1 0  -1  0.03025939
+    ## 5     1      3    1 2  10  0.19138698
+    ## 6     1      3    1 2  -1 -0.06387049
+    ## 7     1      3    1 0  -1 -0.12513059
 
 ## Advanced Traversal
 
@@ -585,10 +585,10 @@ print(interactionData$hasInteraction)
     ##         descendant
     ## ancestor    X1    X2    X3    X4    X5    X6    X7    X8    X9   X10
     ##      X1  FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE
-    ##      X2  FALSE FALSE FALSE FALSE  TRUE FALSE FALSE FALSE FALSE FALSE
-    ##      X3  FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE
+    ##      X2  FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE
+    ##      X3  FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE  TRUE
     ##      X4  FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE
-    ##      X5  FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE
+    ##      X5  FALSE FALSE  TRUE FALSE FALSE FALSE FALSE FALSE FALSE  TRUE
     ##      X6  FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE
     ##      X7  FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE
     ##      X8  FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE

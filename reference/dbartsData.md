@@ -600,7 +600,7 @@ data
 #> Slot "build":
 #> $formula
 #> y ~ x + g
-#> <environment: 0x55a527391940>
+#> <environment: 0x55894fceaef0>
 #> 
 #> $weights
 #> NULL
@@ -697,5 +697,5 @@ sampler <- dbarts(data, control = dbartsControl(
   updateState = FALSE), n.trees = 25L)
 samples <- sampler$run()
 str(samples$test)
-#>  num [1:20, 1:10] 0.284 0.782 0.661 0.536 0.479 ...
+#>  num [1:20, 1:10] 0.301 0.943 0.697 0.543 0.368 ...
 ```

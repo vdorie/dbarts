@@ -97,7 +97,7 @@ c(agreement = cor(rowMeans(composed), nativeFit),
 ```
 
     ## agreement    signal 
-    ## 0.9931257 0.9239002
+    ## 0.9920678 0.9211132
 
 Agreement, not identity: these are two chains of one posterior, so they
 differ by Monte Carlo error. The package’s tests state the tolerance.
@@ -148,7 +148,7 @@ c(mean = mean(keepAlpha), sd = sd(keepAlpha), truth = alphaTrue)
 ```
 
     ##       mean         sd      truth 
-    ## 1.25915236 0.03649868 1.25000000
+    ## 1.24816649 0.03742728 1.25000000
 
 ### Checking the composition
 
@@ -226,8 +226,8 @@ dbartsValidateComposition(drawPrior, simulateData, initState, step,
     ## band alpha 0.05 over 2 functional(s) is 0.025; uniform mean rank 25.0
     ## 
     ##  functional mean.rank ecdf.diff  band chisq.p  ks.p verdict
-    ##       alpha      25.3    0.0725 0.223   0.522 0.865    PASS
-    ##      f.mean      22.2    0.1260 0.223   0.337 0.352    PASS
+    ##       alpha      24.4    0.0897 0.223   0.886 0.859    PASS
+    ##      f.mean      23.3    0.1040 0.223   0.395 0.601    PASS
 
 Reporting `v * sum(wSbc * (state$y - state$f)) / sigma0^2` in place of
 the draw – the defect this diagnostic exists to catch – flags `alpha`
@@ -290,7 +290,7 @@ c(composed = priorSd(samplers), single = priorSd(list(single)))
 ```
 
     ## composed   single 
-    ## 1.315185 1.411570
+    ## 1.389901 1.329918
 
 ``` r
 
@@ -309,7 +309,7 @@ c(composed = cor(rowMeans(total), fTrue),
 ```
 
     ##  composed    single 
-    ## 0.9713353 0.9576233
+    ## 0.9663320 0.9599416
 
 `setResponse` leaves the response transform where creation put it
 (`updateScale = FALSE`, the default), which is what makes a per-sweep
@@ -388,7 +388,7 @@ c(wanted = sum(wanted), accepted = sum(installed), n = nJ)
 ```
 
     ##   wanted accepted        n 
-    ##       69       63       80
+    ##       69       68       80
 
 ## 5. An outer sampler that owns sigma
 
@@ -423,7 +423,7 @@ c(mean = mean(keepSigma), truth = 0.75)
 ```
 
     ##      mean     truth 
-    ## 0.6693388 0.7500000
+    ## 0.6818119 0.7500000
 
 The channel exists only where the model has a residual scale to own. A
 family that fixes it by definition refuses the write rather than
@@ -488,13 +488,13 @@ c(mean = mean(keepGamma), truth = gammaTrue,
 ```
 
     ##         mean        truth    shortfall 
-    ## 1.355542e+00 1.500000e+00 4.440892e-16
+    ## 1.457299e+00 1.500000e+00 4.440892e-16
 
 After the run, `z` and `f` are a joint draw: `z` is the value the trees
 that produced `f` were drawn from. The last column is zero by
 construction, which is the point: `z - train` and `z - f` differ by the
 installed offset exactly. Substituting `train` for `f` above pulls the
-posterior mean of $`\gamma`$ from 1.36 to about 0.28, roughly seventeen
+posterior mean of $`\gamma`$ from 1.46 to about 0.28, roughly seventeen
 oracle standard errors below the truth, on a run that reports no error
 at all.
 

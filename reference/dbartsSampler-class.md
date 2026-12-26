@@ -3276,7 +3276,7 @@ sampler <- dbarts(
 ## first draw: response as given at creation
 samples <- sampler$run()
 str(samples$train) # a plain n.obs x n.samples matrix (n.chains == 1)
-#>  num [1:100, 1] -0.709 0.304 0.291 -0.472 -0.126 ...
+#>  num [1:100, 1] -0.676 0.308 0.567 -0.405 -0.319 ...
 
 ## an outer Gibbs step changes the response (e.g. after updating some
 ## other part of a joint model); the sampler picks the new target up on
@@ -3285,5 +3285,5 @@ newY <- y + rnorm(n, 0, 0.05)
 sampler$setResponse(newY)
 samples <- sampler$run()
 str(samples$train)
-#>  num [1:100, 1] -0.828054 0.520308 0.337472 -0.489366 0.000512 ...
+#>  num [1:100, 1] -0.748 0.54 0.216 -0.393 -0.307 ...
 ```

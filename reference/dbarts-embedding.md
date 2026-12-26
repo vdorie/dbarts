@@ -312,5 +312,5 @@ for (i in seq_len(nrow(uDraws))) {
 }
 ## posterior means of the intercepts, after 100 iterations of burn-in
 colMeans(uDraws[-(1:100), ])
-#> [1]  0.5367504 -0.1081107 -1.1103817 -0.5833343 -0.7080957  1.4549474
+#> [1]  0.5105055 -0.1135779 -1.0600824 -0.5640272 -0.7194418  1.5187885
 ```

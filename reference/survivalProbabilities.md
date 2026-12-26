@@ -228,9 +228,9 @@ dim(surv) # draws x times x observations
 
 ## posterior-mean survival curve and 90% band for the first observation
 apply(surv[, , 1L], 2L, mean)
-#> [1] 0.9959827 0.9237112 0.5667769
+#> [1] 0.9977615 0.9366996 0.5657945
 apply(surv[, , 1L], 2L, quantile, probs = c(0.05, 0.95))
 #>          [,1]      [,2]      [,3]
-#> 5%  0.9857878 0.8233967 0.3126906
-#> 95% 0.9998150 0.9800147 0.7695348
+#> 5%  0.9929850 0.8699517 0.3825556
+#> 95% 0.9999073 0.9852579 0.7435915
 ```

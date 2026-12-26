@@ -291,10 +291,10 @@ bart's four own-class fits (&quot;bartMultinomial&quot;,
 <span class="r-out co"><span class="r-pr">#&gt;</span>     n.trees = 5L, n.samples = 20L, n.burn = 20L, n.chains = 2L, </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>     n.threads = 1L, verbose = FALSE)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   variable     mean   median         sd        mad        q5      q95      rhat</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 1    sigma 1.071629 1.056796 0.08315188 0.08249515 0.9503937 1.195294 0.9996105</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   variable     mean   median         sd        mad       q5      q95      rhat</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 1    sigma 1.067362 1.069271 0.07334557 0.06698795 0.954977 1.180077 0.9736912</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   ess_bulk ess_tail</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 1 44.60904 43.93939</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 1  64.0824 49.57265</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> (Fixed, not sampled: k = 2)</span>
 <span class="r-in"><span><span class="co"># }</span></span></span>
 <span class="r-in"><span></span></span>
@@ -314,7 +314,7 @@ bart's four own-class fits (&quot;bartMultinomial&quot;,
 <span class="r-in"><span><span class="va">contrast</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/apply.html" class="external-link">apply</a></span><span class="op">(</span><span class="va">yhat</span><span class="op">[</span>, , <span class="va">group</span>, drop <span class="op">=</span> <span class="cn">FALSE</span><span class="op">]</span>, <span class="fl">1</span><span class="op">:</span><span class="fl">2</span>, <span class="va">mean</span><span class="op">)</span> <span class="op">-</span></span></span>
 <span class="r-in"><span>  <span class="fu"><a href="https://rdrr.io/r/base/apply.html" class="external-link">apply</a></span><span class="op">(</span><span class="va">yhat</span><span class="op">[</span>, , <span class="op">!</span><span class="va">group</span>, drop <span class="op">=</span> <span class="cn">FALSE</span><span class="op">]</span>, <span class="fl">1</span><span class="op">:</span><span class="fl">2</span>, <span class="va">mean</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="fu">dbarts</span><span class="fu">::</span><span class="fu"><a href="rhat.html">rhat</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/t.html" class="external-link">t</a></span><span class="op">(</span><span class="va">contrast</span><span class="op">)</span><span class="op">)</span> <span class="co"># rhat() takes iterations by chains</span></span></span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 1.015981</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 1.037861</span>
 <span class="r-in"><span><span class="co"># }</span></span></span>
 </code></pre></div>
     </div>

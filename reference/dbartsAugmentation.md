@@ -162,11 +162,11 @@ z <- dbartsDrawLatents("probit", fit = f, y = y, offset = o)
 attr(z, "quantity")
 #> [1] "location"
 head(dbartsWorkingResponse("probit", latent = z, y = y, offset = o))
-#> [1]  0.3553914 -0.4324456 -1.3783459  0.6824471  0.3779343 -0.6559072
+#> [1]  0.7383320 -1.1444968 -1.8112032  0.3012050  0.5381222 -0.8277289
 
 # logistic draws a PRECISION, so its working response is a quotient, not the
 # latent shifted
 w <- dbartsDrawLatents("logistic", fit = f, y = y, offset = o)
 head(dbartsWorkingResponse("logistic", latent = w, y = y, offset = o))
-#> [1]  5.5978413 -2.3038998 -0.9423015  2.1995079  2.7684670 -3.3050673
+#> [1]  5.632584 -2.669626 -4.595117  3.990604  4.017511 -1.794315
 ```

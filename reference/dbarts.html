@@ -227,7 +227,7 @@
 <span class="r-in"><span><span class="va">sampler</span> <span class="op">&lt;-</span> <span class="fu">dbarts</span><span class="op">(</span><span class="va">y</span> <span class="op">~</span> <span class="va">x</span>, control <span class="op">=</span> <span class="va">control</span>, n.trees <span class="op">=</span> <span class="fl">25L</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="va">samples</span> <span class="op">&lt;-</span> <span class="va">sampler</span><span class="op">$</span><span class="fu">run</span><span class="op">(</span>numBurnIn <span class="op">=</span> <span class="fl">50L</span>, numSamples <span class="op">=</span> <span class="fl">1L</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/utils/str.html" class="external-link">str</a></span><span class="op">(</span><span class="va">samples</span><span class="op">$</span><span class="va">train</span><span class="op">)</span></span></span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  num [1:100, 1] 0.306 0.2674 1.3096 0.7539 -0.0656 ...</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  num [1:100, 1] 0.1336 0.5095 1.3589 0.8058 -0.0318 ...</span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## an outer step revises the response; the sampler picks it up on the next</span></span></span>
 <span class="r-in"><span><span class="co">## run() without being rebuilt. The prior scale set at creation stays locked</span></span></span>

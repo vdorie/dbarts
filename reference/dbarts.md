@@ -1160,7 +1160,7 @@ control <- dbartsControl(n.chains = 1L, n.threads = 1L, n.burn = 0L,
 sampler <- dbarts(y ~ x, control = control, n.trees = 25L)
 samples <- sampler$run(numBurnIn = 50L, numSamples = 1L)
 str(samples$train)
-#>  num [1:100, 1] 0.306 0.2674 1.3096 0.7539 -0.0656 ...
+#>  num [1:100, 1] 0.1336 0.5095 1.3589 0.8058 -0.0318 ...
 
 ## an outer step revises the response; the sampler picks it up on the next
 ## run() without being rebuilt. The prior scale set at creation stays locked

@@ -155,16 +155,16 @@ left-hand-side tree traversal.</p>
 <div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/print.html" class="external-link">print</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/utils/head.html" class="external-link">head</a></span><span class="op">(</span><span class="va">trees</span>, n <span class="op">=</span> <span class="fl">10</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
 <pre><code><span><span class="co">##    chain sample tree   n var       value</span></span>
-<span><span class="co">## 1      1      1    1 100   2  0.46454671</span></span>
-<span><span class="co">## 2      1      1    1  35   7  0.24853041</span></span>
-<span><span class="co">## 3      1      1    1   6  -1  0.04585850</span></span>
-<span><span class="co">## 4      1      1    1  29  -1 -0.02521485</span></span>
-<span><span class="co">## 5      1      1    1  65   5  0.26888559</span></span>
-<span><span class="co">## 6      1      1    1  15  -1  0.04884066</span></span>
-<span><span class="co">## 7      1      1    1  50  -1  0.17614952</span></span>
-<span><span class="co">## 8      1      1    2 100   4  0.25606734</span></span>
-<span><span class="co">## 9      1      1    2  32   3  0.93191654</span></span>
-<span><span class="co">## 10     1      1    2  31  -1 -0.11875464</span></span></code></pre>
+<span><span class="co">## 1      1      1    1 100   5  0.32695753</span></span>
+<span><span class="co">## 2      1      1    1  41  -1 -0.18257100</span></span>
+<span><span class="co">## 3      1      1    1  59   3  0.11890031</span></span>
+<span><span class="co">## 4      1      1    1   5  -1  0.15655510</span></span>
+<span><span class="co">## 5      1      1    1  54  -1 -0.10501127</span></span>
+<span><span class="co">## 6      1      1    2 100   1  0.27600326</span></span>
+<span><span class="co">## 7      1      1    2  27  -1 -0.13998059</span></span>
+<span><span class="co">## 8      1      1    2  73   2  0.33639681</span></span>
+<span><span class="co">## 9      1      1    2  17  -1 -0.03511857</span></span>
+<span><span class="co">## 10     1      1    2  56  -1  0.14612080</span></span></code></pre>
 <p>The columns refer to:</p>
 <ul>
 <li>
@@ -233,7 +233,8 @@ rules, and the split instead appears in <code>directions</code>.</p>
 <span><span class="fu"><a href="https://rdrr.io/r/base/print.html" class="external-link">print</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/subset.html" class="external-link">subset</a></span><span class="op">(</span><span class="va">catTrees</span>, <span class="va">var</span> <span class="op">!=</span> <span class="op">-</span><span class="fl">1</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
 <pre><code><span><span class="co">##   chain sample tree  n var value directions</span></span>
 <span><span class="co">## 1     1      1    1 60   1    NA       LLRR</span></span>
-<span><span class="co">## 5     1      1    3 60   1    NA       LLRR</span></span></code></pre>
+<span><span class="co">## 4     1      1    2 60   1    NA       LLRL</span></span>
+<span><span class="co">## 7     1      1    3 60   1    NA       LLRL</span></span></code></pre>
 <p><code>g</code>’s levels are <code>"a"</code>, <code>"b"</code>,
 <code>"c"</code>, <code>"d"</code>, in that order, so the first tree’s
 <code>directions</code> of <code>"LLRR"</code> sends <code>a</code> and
@@ -339,46 +340,64 @@ ahead the appropriate number of rows. For example:</p>
 <span><span class="va">treeOfInterest</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/subset.html" class="external-link">subset</a></span><span class="op">(</span><span class="va">trees</span>, <span class="va">chain</span> <span class="op">==</span> <span class="fl">1</span> <span class="op">&amp;</span> <span class="va">sample</span> <span class="op">==</span> <span class="fl">3</span> <span class="op">&amp;</span> <span class="va">tree</span> <span class="op">==</span> <span class="fl">1</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/print.html" class="external-link">print</a></span><span class="op">(</span><span class="fu">rebuildTree</span><span class="op">(</span><span class="va">treeOfInterest</span>, <span class="va">variableNames</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
 <pre><code><span><span class="co">## $value</span></span>
-<span><span class="co">## [1] 0.4645467</span></span>
+<span><span class="co">## [1] 0.3269575</span></span>
 <span><span class="co">## </span></span>
 <span><span class="co">## $n</span></span>
 <span><span class="co">## [1] 100</span></span>
 <span><span class="co">## </span></span>
 <span><span class="co">## $var</span></span>
-<span><span class="co">## [1] "X2"</span></span>
+<span><span class="co">## [1] "X5"</span></span>
 <span><span class="co">## </span></span>
 <span><span class="co">## $left</span></span>
 <span><span class="co">## $left$value</span></span>
-<span><span class="co">## [1] 0.009068372</span></span>
+<span><span class="co">## [1] -0.2127236</span></span>
 <span><span class="co">## </span></span>
 <span><span class="co">## $left$n</span></span>
-<span><span class="co">## [1] 35</span></span>
+<span><span class="co">## [1] 41</span></span>
 <span><span class="co">## </span></span>
 <span><span class="co">## </span></span>
 <span><span class="co">## $right</span></span>
 <span><span class="co">## $right$value</span></span>
-<span><span class="co">## [1] 0.2688856</span></span>
+<span><span class="co">## [1] 0.1189003</span></span>
 <span><span class="co">## </span></span>
 <span><span class="co">## $right$n</span></span>
-<span><span class="co">## [1] 65</span></span>
+<span><span class="co">## [1] 59</span></span>
 <span><span class="co">## </span></span>
 <span><span class="co">## $right$var</span></span>
-<span><span class="co">## [1] "X5"</span></span>
+<span><span class="co">## [1] "X3"</span></span>
 <span><span class="co">## </span></span>
 <span><span class="co">## $right$left</span></span>
 <span><span class="co">## $right$left$value</span></span>
-<span><span class="co">## [1] 0.06531524</span></span>
+<span><span class="co">## [1] 0.03025939</span></span>
 <span><span class="co">## </span></span>
 <span><span class="co">## $right$left$n</span></span>
-<span><span class="co">## [1] 15</span></span>
+<span><span class="co">## [1] 5</span></span>
 <span><span class="co">## </span></span>
 <span><span class="co">## </span></span>
 <span><span class="co">## $right$right</span></span>
 <span><span class="co">## $right$right$value</span></span>
-<span><span class="co">## [1] 0.158038</span></span>
+<span><span class="co">## [1] 0.191387</span></span>
 <span><span class="co">## </span></span>
 <span><span class="co">## $right$right$n</span></span>
-<span><span class="co">## [1] 50</span></span></code></pre>
+<span><span class="co">## [1] 54</span></span>
+<span><span class="co">## </span></span>
+<span><span class="co">## $right$right$var</span></span>
+<span><span class="co">## [1] "X10"</span></span>
+<span><span class="co">## </span></span>
+<span><span class="co">## $right$right$left</span></span>
+<span><span class="co">## $right$right$left$value</span></span>
+<span><span class="co">## [1] -0.06387049</span></span>
+<span><span class="co">## </span></span>
+<span><span class="co">## $right$right$left$n</span></span>
+<span><span class="co">## [1] 15</span></span>
+<span><span class="co">## </span></span>
+<span><span class="co">## </span></span>
+<span><span class="co">## $right$right$right</span></span>
+<span><span class="co">## $right$right$right$value</span></span>
+<span><span class="co">## [1] -0.1251306</span></span>
+<span><span class="co">## </span></span>
+<span><span class="co">## $right$right$right$n</span></span>
+<span><span class="co">## [1] 39</span></span></code></pre>
 <p>Under a <code>linear</code> leaf prior, the same function attaches
 each leaf’s slopes as <code>$beta</code>:</p>
 <div class="sourceCode" id="cb18"><pre class="downlit sourceCode r">
@@ -397,34 +416,13 @@ each leaf’s slopes as <code>$beta</code>:</p>
 <span><span class="va">linearTrees</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/subset.html" class="external-link">subset</a></span><span class="op">(</span><span class="va">linearFit</span><span class="op">$</span><span class="fu">getTrees</span><span class="op">(</span><span class="op">)</span>, <span class="va">sample</span> <span class="op">==</span> <span class="fl">1</span> <span class="op">&amp;</span> <span class="va">tree</span> <span class="op">==</span> <span class="fl">1</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/print.html" class="external-link">print</a></span><span class="op">(</span><span class="fu">rebuildTree</span><span class="op">(</span><span class="va">linearTrees</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"x1.lin"</span>, <span class="st">"x2.lin"</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
 <pre><code><span><span class="co">## $value</span></span>
-<span><span class="co">## [1] 0.3726957</span></span>
+<span><span class="co">## [1] -0.04267711</span></span>
 <span><span class="co">## </span></span>
 <span><span class="co">## $n</span></span>
 <span><span class="co">## [1] 60</span></span>
 <span><span class="co">## </span></span>
-<span><span class="co">## $var</span></span>
-<span><span class="co">## [1] "x1.lin"</span></span>
-<span><span class="co">## </span></span>
-<span><span class="co">## $left</span></span>
-<span><span class="co">## $left$value</span></span>
-<span><span class="co">## [1] 0.0758541</span></span>
-<span><span class="co">## </span></span>
-<span><span class="co">## $left$n</span></span>
-<span><span class="co">## [1] 20</span></span>
-<span><span class="co">## </span></span>
-<span><span class="co">## $left$beta</span></span>
-<span><span class="co">## [1] 0.343214</span></span>
-<span><span class="co">## </span></span>
-<span><span class="co">## </span></span>
-<span><span class="co">## $right</span></span>
-<span><span class="co">## $right$value</span></span>
-<span><span class="co">## [1] -0.04398386</span></span>
-<span><span class="co">## </span></span>
-<span><span class="co">## $right$n</span></span>
-<span><span class="co">## [1] 40</span></span>
-<span><span class="co">## </span></span>
-<span><span class="co">## $right$beta</span></span>
-<span><span class="co">## [1] 0.2875415</span></span></code></pre>
+<span><span class="co">## $beta</span></span>
+<span><span class="co">## [1] 0.2236371</span></span></code></pre>
 <p>Using a <code>by</code> statement, it is possible to “rebuild” all
 trees at once:</p>
 <div class="sourceCode" id="cb20"><pre class="downlit sourceCode r">
@@ -492,7 +490,7 @@ those.</p>
 <span><span class="op">}</span></span>
 <span></span>
 <span><span class="fu">getPredictionsForTree</span><span class="op">(</span><span class="va">treeOfInterest</span>, <span class="fu"><a href="https://rdrr.io/r/base/matrix.html" class="external-link">as.matrix</a></span><span class="op">(</span><span class="va">data</span><span class="op">[</span><span class="fl">1</span><span class="op">:</span><span class="fl">5</span>, <span class="va">variableNames</span><span class="op">]</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
-<pre><code><span><span class="co">## [1] 0.009068372 0.158037953 0.158037953 0.009068372 0.065315242</span></span></code></pre>
+<pre><code><span><span class="co">## [1] -0.21272356 -0.06387049 -0.06387049 -0.21272356 -0.21272356</span></span></code></pre>
 <p>A <code>by</code> statement can be used to obtain all predictions for
 all trees.</p>
 </div>
@@ -511,11 +509,13 @@ tree. The predictors are supplied in the same form as for
 <span><span class="va">newTrees</span> <span class="op">&lt;-</span> <span class="fu">dbarts</span><span class="fu">::</span><span class="fu"><a href="../reference/bartBT.html">extract</a></span><span class="op">(</span><span class="va">bartFit</span>, <span class="st">"trees"</span>, newdata <span class="op">=</span> <span class="va">newData</span>, sampleNums <span class="op">=</span> <span class="fl">3</span>, treeNums <span class="op">=</span> <span class="fl">1</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/print.html" class="external-link">print</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/subset.html" class="external-link">subset</a></span><span class="op">(</span><span class="va">newTrees</span>, <span class="va">chain</span> <span class="op">==</span> <span class="fl">1</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
 <pre><code><span><span class="co">##   chain sample tree n var       value</span></span>
-<span><span class="co">## 1     1      3    1 5   2 0.464546706</span></span>
-<span><span class="co">## 2     1      3    1 2  -1 0.009068372</span></span>
-<span><span class="co">## 3     1      3    1 3   5 0.268885592</span></span>
-<span><span class="co">## 4     1      3    1 1  -1 0.065315242</span></span>
-<span><span class="co">## 5     1      3    1 2  -1 0.158037953</span></span></code></pre>
+<span><span class="co">## 1     1      3    1 5   5  0.32695753</span></span>
+<span><span class="co">## 2     1      3    1 3  -1 -0.21272356</span></span>
+<span><span class="co">## 3     1      3    1 2   3  0.11890031</span></span>
+<span><span class="co">## 4     1      3    1 0  -1  0.03025939</span></span>
+<span><span class="co">## 5     1      3    1 2  10  0.19138698</span></span>
+<span><span class="co">## 6     1      3    1 2  -1 -0.06387049</span></span>
+<span><span class="co">## 7     1      3    1 0  -1 -0.12513059</span></span></code></pre>
 </div>
 <div class="section level2">
 <h2 id="advanced-traversal">Advanced Traversal<a class="anchor" aria-label="anchor" href="#advanced-traversal"></a>
@@ -621,10 +621,10 @@ tree.</p>
 <pre><code><span><span class="co">##         descendant</span></span>
 <span><span class="co">## ancestor    X1    X2    X3    X4    X5    X6    X7    X8    X9   X10</span></span>
 <span><span class="co">##      X1  FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE</span></span>
-<span><span class="co">##      X2  FALSE FALSE FALSE FALSE  TRUE FALSE FALSE FALSE FALSE FALSE</span></span>
-<span><span class="co">##      X3  FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE</span></span>
+<span><span class="co">##      X2  FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE</span></span>
+<span><span class="co">##      X3  FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE  TRUE</span></span>
 <span><span class="co">##      X4  FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE</span></span>
-<span><span class="co">##      X5  FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE</span></span>
+<span><span class="co">##      X5  FALSE FALSE  TRUE FALSE FALSE FALSE FALSE FALSE FALSE  TRUE</span></span>
 <span><span class="co">##      X6  FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE</span></span>
 <span><span class="co">##      X7  FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE</span></span>
 <span><span class="co">##      X8  FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE FALSE</span></span>
