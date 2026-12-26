@@ -298,7 +298,7 @@ void validateWeightedResponse(bartcore::ResponseKind kind,
   refuseWeightedTrialsOverCap(caller, weights, trials, numObservations);
   if (!bartcore::responseFacts(kind).carriesShape) return;
   // a fixed shape r is a Polya-Gamma draw per unit per row per sweep, the
-  // cost the counts carry; the grid a drawn one comes from stops at 50
+  // cost the counts carry; a drawn one's prior keeps it far below the cap
   if (shape > bartcore::maximumCount)
     refuseCountOverCap(caller, "nbinom", "a fixed 'shape'",
                        "each unit of the shape is a Polya-Gamma draw per row "

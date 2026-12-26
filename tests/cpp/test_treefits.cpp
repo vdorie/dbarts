@@ -886,6 +886,37 @@ void testGrowingSweepsSum() {
         "the total's sums: a growing sweep sums the trees");
 }
 
+/// A negative binomial shape near 0 puts the working response of a row of
+/// count 0 near its inverse, so a sweep there sums the trees itself; one at an
+/// ordinary shape leaves them to the count.
+void testShapeNearZeroSums() {
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(rng, 11);
+  const DoorData data(1, rng);
+  std::vector<double> counts(DoorData::n, 0.0);
+  for (std::size_t i = 0; i < DoorData::n; i += 40) counts[i] = 3.0;
+  for (const double shape : {1e-9, 1.0}) {
+    SamplerOptions options = sumOptions();
+    options.shape = shape;
+    ConstantLeafSampler sampler(data.x.data(), counts.data(), DoorData::n,
+                                DoorData::p, nullptr, nullptr,
+                                ResponseFamily::nbinom, 1.0, 3.0, 1.0, options,
+                                &rng);
+    Results none;
+    bool sums = true, leaves = true;
+    for (int sweep = 0; sweep < 20; ++sweep) {
+      sampler.run(1, 0, none);
+      const double gap = totalGap(sampler.chain(0), 0);
+      sums = sums && gap == 0.0;
+      leaves = leaves && gap > 0.0;
+    }
+    check(shape < 1e-6 ? sums : leaves,
+          shape < 1e-6 ? "the total's sums: a shape near 0 sums at every sweep"
+                       : "the total's sums: an ordinary shape does not");
+  }
+  ext_rng_destroy(rng);
+}
+
 /// An offset of 1e16 at the rows of weight zero alone: through two sums, the
 /// trees, sigma and the total at every other row are, bit for bit, those of a
 /// sampler without it, for one forest and for two.
@@ -982,6 +1013,7 @@ void runTreeFitsTests() {
   testSchedules();
   testCountIsTheChains();
   testGrowingSweepsSum();
+  testShapeNearZeroSums();
   testRowsOut<double>("fp64");
   testRowsOut<float>("fp32");
   printf("ok: a forest's trees are summed again every 100 sweeps\n");

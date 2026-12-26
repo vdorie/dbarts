@@ -293,11 +293,14 @@ compound. So every 100th sweep of a chain
 (`totalFitsSumInterval`) ends each forest by summing its trees in place of the
 last difference update. The chain counts its own sweeps, over any number of
 runs, and nothing it holds decides when, so neither the cutting of a run, the
-threads, nor a value at a row out of the likelihood moves a draw. A state
-carries neither the count nor the cache: an install sums the trees and starts
-the count again. Up to 99 sweeps after a visit to a far larger scale therefore
-still run on totals that are off by its rounding. A growing sweep, whose scan
-costs many times a sum, sums its trees each time.
+threads, nor a value at a row out of the likelihood moves a draw. One family
+adds sums of its own: at a negative binomial shape r under 1e-6 the working
+response is near 1/r, and such a sweep ends in a sum
+(`ResponseModel::workingResponseIsFar`). A state carries neither the count nor
+the cache: an install sums the trees and starts the count again. Up to 99
+sweeps after a visit to a far larger scale therefore still run on totals that
+are off by its rounding. A growing sweep, whose scan costs many times a sum,
+sums its trees each time.
 
 Two per-observation channels ride alongside, only one of them per-forest.
 `Chain::setForestWeights` installs a precision factor composed into forest f's

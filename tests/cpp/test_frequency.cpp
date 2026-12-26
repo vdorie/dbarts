@@ -1325,48 +1325,42 @@ Expansion countExpansion(const CountFixture& c,
   return Expansion(f, weights);
 }
 
-/// An nbinom row of count w against w adjacent copies, at a fixed and at a
-/// drawn r: the fits, r, and a row's log-likelihood against its copies' sum.
+/// An nbinom row of count w against w adjacent copies: the fits, and a row's
+/// log-likelihood against its copies' sum. At a held whole r, since the two draw
+/// the same latents only there: a fraction is one draw a row, whatever its count.
 void testNBinomAgainstExpansion() {
   const std::size_t n = 40, numSamples = 200;
   CountFixture c(n);
   Expansion e = countExpansion(c, c.w);
-  for (double shape : {3.0, -1.0}) {
-    ext_rng* rngW = seededRng(7301u);
-    ext_rng* rngE = seededRng(7301u);
-    auto weighted = makeCountSampler(c.x.data(), c.y.data(), n, c.p,
-                                     c.w.data(), shape, &rngW);
-    auto expansion = makeCountSampler(e.x.data(), e.y.data(), e.n, c.p,
-                                      nullptr, shape, &rngE);
-    CountDraws dw(n, numSamples), de(e.n, numSamples);
-    Results rw = dw.results(), re = de.results();
-    bool ran = !weighted->run(0, numSamples, rw) &&
-               !expansion->run(0, numSamples, re);
-    double gap = 0.0;
-    bool shapeSame = true;
-    for (std::size_t s = 0; s < numSamples; ++s) {
-      shapeSame = shapeSame && dw.shape[s] == de.shape[s];
-      std::vector<double> summed(n, 0.0);
-      for (std::size_t r = 0; r < e.n; ++r) {
-        std::size_t i = e.rowOf[r];
-        gap = std::max(gap, relativeGap(dw.fits[s * n + i],
-                                        de.fits[s * e.n + r]));
-        summed[i] += de.logLikelihood[s * e.n + r];
-      }
-      for (std::size_t i = 0; i < n; ++i)
-        gap = std::max(gap,
-                       relativeGap(dw.logLikelihood[s * n + i], summed[i]));
+  const double shape = 3.0;
+  ext_rng* rngW = seededRng(7301u);
+  ext_rng* rngE = seededRng(7301u);
+  auto weighted = makeCountSampler(c.x.data(), c.y.data(), n, c.p,
+                                   c.w.data(), shape, &rngW);
+  auto expansion = makeCountSampler(e.x.data(), e.y.data(), e.n, c.p,
+                                    nullptr, shape, &rngE);
+  CountDraws dw(n, numSamples), de(e.n, numSamples);
+  Results rw = dw.results(), re = de.results();
+  bool ran = !weighted->run(0, numSamples, rw) &&
+             !expansion->run(0, numSamples, re);
+  double gap = 0.0;
+  for (std::size_t s = 0; s < numSamples; ++s) {
+    std::vector<double> summed(n, 0.0);
+    for (std::size_t r = 0; r < e.n; ++r) {
+      std::size_t i = e.rowOf[r];
+      gap = std::max(gap, relativeGap(dw.fits[s * n + i],
+                                      de.fits[s * e.n + r]));
+      summed[i] += de.logLikelihood[s * e.n + r];
     }
-    const char* what = shape > 0.0 ? "nbinom at a fixed r" : "nbinom at a drawn r";
-    printf("  %s: largest gap %.3g over %zu sweeps\n", what, gap, numSamples);
-    check(ran && shapeSame && gap < 1e-10,
-          shape > 0.0 ? "frequency nbinom at a fixed r equals its expansion "
-                        "draw for draw"
-                      : "frequency nbinom at a drawn r equals its expansion "
-                        "draw for draw");
-    ext_rng_destroy(rngW);
-    ext_rng_destroy(rngE);
+    for (std::size_t i = 0; i < n; ++i)
+      gap = std::max(gap,
+                     relativeGap(dw.logLikelihood[s * n + i], summed[i]));
   }
+  printf("  nbinom: largest gap %.3g over %zu sweeps\n", gap, numSamples);
+  check(ran && gap < 1e-10,
+        "frequency nbinom at a fixed r equals its expansion draw for draw");
+  ext_rng_destroy(rngW);
+  ext_rng_destroy(rngE);
 }
 
 /// Whether two runs' fits over \p n rows and \p locations per row agree:

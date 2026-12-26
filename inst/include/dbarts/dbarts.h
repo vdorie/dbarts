@@ -1527,10 +1527,10 @@ dbarts_status dbarts_sampler_setSweepHook(dbarts_sampler* sampler,
 /// support: 0/1 for probit and logistic, an integer category index in [0, K -
 /// 1] for ordinal (counted from 0 here, as every category code in this header
 /// is; R's $setResponse counts them from 1), a non-negative integer count no
-/// larger than 1e6 for nbinom (the shape grid's count histogram is sized from
-/// the largest count, so a larger one allocates without bound). A non-finite or
-/// out-of-support value is an invalid argument, as it is at creation; gaussian
-/// and aft (log survival times) constrain nothing beyond finiteness.
+/// larger than 1e6 for nbinom (each unit of a count can be a draw on every
+/// sweep). A non-finite or out-of-support value is an invalid argument, as it
+/// is at creation; gaussian and aft (log survival times) constrain nothing
+/// beyond finiteness.
 /// updateScale re-derives the internal response transform from the new
 /// response, as dbarts_sampler_setOffset's argument does (gaussian and nbinom);
 /// pass false once burned in so fits stay comparable. true is refused on any

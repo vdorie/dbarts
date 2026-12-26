@@ -195,12 +195,14 @@ conditional is
     log w_k = K_k - sum_i (y_i + r_k) log(1 + mu_i / r_k) + log prior_k,
     K_k = sum_c n_c [lgamma(c + r_k) - lgamma(r_k)] - Y log r_k,   Y = sum_i y_i,
 
-with n_c the count histogram, so K_k precomputes once per response
-([`NBShapePrior::computeKernel`](../../src/bartcore/model.hpp)). The rest
+with n_c the count histogram, so K_k precomputes once per response. (Replaced 2026-12-26: r is any positive number,
+moved by a slice step on log r under the same collapsed conditional,
+[`NBShapeConditional`](../../src/bartcore/model.hpp);
+[Decision](../plans/negbin-real-dispersion.md#decision).) The rest
 does not separate - p_i moves with r_k - so a sweep costs one exp per row and,
 per row and grid point, a few products: the sums of logarithms are taken as
 logarithms of products ([`LogProductSum`](../../src/bartcore/logsum.hpp),
-[`NBShapePrior::drawIndex`](../../src/bartcore/model.hpp)), beside the PG
+[`NBShapeConditional::logDensity`](../../src/bartcore/model.hpp)), beside the PG
 draw's sum_i (y_i + r) unit draws. (Under logit-p the conditional was
 L_k + r_k S + log prior_k with one O(n) statistic S = sum_i log(1 - p_i), cheaper,
 and useless for the reason section 1 gives.) No tuning. All PG shapes stay integer, the shipped

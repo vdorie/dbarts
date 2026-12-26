@@ -30,14 +30,10 @@ augVector <- function(x, name, n = NULL, reference = "fit", counts = FALSE) {
   as.double(x)
 }
 
-# A single positive number; whole = TRUE additionally requires an integer, the
-# rule a sampler holds a fixed negative-binomial shape to.
-augScalar <- function(x, name, whole = FALSE) {
+# A single positive number.
+augScalar <- function(x, name) {
   if (!is.numeric(x) || length(x) != 1L || !is.finite(x) || x <= 0) {
     stop(sprintf("'%s' must be a single positive finite number", name))
-  }
-  if (whole && x != round(x)) {
-    stop(sprintf("'%s' must be a whole number", name))
   }
   as.double(x)
 }
@@ -97,7 +93,7 @@ dbartsDrawLatents <- function(
     offset <- augVector(offset, "offset", n)
   }
   if (!is.null(shape)) {
-    shape <- augScalar(shape, "shape", whole = TRUE)
+    shape <- augScalar(shape, "shape")
   }
   if (!is.null(df)) {
     df <- augScalar(df, "df")
@@ -196,7 +192,7 @@ dbartsWorkingResponse <- function(
     offset <- augVector(offset, "offset", n, "latent")
   }
   if (!is.null(shape)) {
-    shape <- augScalar(shape, "shape", whole = TRUE)
+    shape <- augScalar(shape, "shape")
   }
 
   .Call(

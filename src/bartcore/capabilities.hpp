@@ -57,9 +57,8 @@ protected:
 /// A negative-binomial response's shape r.
 class ShapeControl {
 public:
-  /// Installs a shape on every chain, one not positive drawing it on its grid;
-  /// false, writing nothing, at a NaN or a positive shape that is not whole or
-  /// exceeds maximumCount.
+  /// Installs a shape on every chain, one not positive drawing it; false,
+  /// writing nothing, at a NaN or a shape above maximumCount.
   virtual bool setNegativeBinomialShape(double shape) = 0;
   /// Chain chainNum's shape in force - the same scalar the recorded shape
   /// channel stores once per kept draw, read mid-sweep and without serializing

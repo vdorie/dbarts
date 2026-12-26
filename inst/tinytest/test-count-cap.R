@@ -107,9 +107,8 @@ expect_equal(drawn$getShape(), 1e6)
 state[[1L]]$shape <- 1e6 + 1
 expect_error(drawn$setState(state), "not consistent with this sampler")
 
-# --- the augmentation helpers take the same cap, though they build no count
-# histogram: dbartsDrawLatents for the time its draws take, and
-# dbartsWorkingResponse held to its bound ---
+# --- the augmentation helpers take the same cap: dbartsDrawLatents for the time
+# its draws take, and dbartsWorkingResponse held to its bound ---
 helperReasons <- c(
   dbartsDrawLatents = "; the time a row's latent takes to draw grows with it",
   dbartsWorkingResponse = ", as dbartsDrawLatents does"

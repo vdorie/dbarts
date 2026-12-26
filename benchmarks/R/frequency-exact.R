@@ -17,9 +17,11 @@
 #   quantiles    the same with useQuantiles and fewer cuts than unique values:
 #                the quantile grid reads unique values, which copies leave
 #   hetero       a variance forest, each variance leaf counting w
-#   nbinom       nbinom at a fixed and at a drawn shape: a row of count w
-#                draws its Polya-Gamma latent as w unit draws, in row order,
-#                the sum of units forced on both fits
+#   nbinom       nbinom at a fixed whole shape: a row of count w draws its
+#                Polya-Gamma latent as w unit draws, in row order, the sum of
+#                units forced on both fits. At any other shape a row takes one
+#                draw for the fraction and its copies one each, so a drawn
+#                shape is held to its exact posterior in negbin-exact.R
 #   multinomial  the K softmax forests the same way
 #   binomial     cbind(k, f) at row weight v against two adjacent rows of
 #                logistic counts v k and v f, within 1e-12, 0 < k < n, the
@@ -238,15 +240,6 @@ if ("nbinom" %in% arms) {
       counts,
       n.trees = 20L,
       family = dbartsFamilies$nbinom(shape = 3),
-      weights.type = NULL
-    ))
-  )
-  runExpansionArm(
-    "nbinom r",
-    splitPair(expansionPair(
-      counts,
-      n.trees = 20L,
-      family = "nbinom",
       weights.type = NULL
     ))
   )

@@ -2055,7 +2055,6 @@ public:
                                  IncomingVector::response, y);
     updateScale = updateScale && !keep;
     SavedDrawSlots kept = savedDrawSlots();
-    for (auto& chain : chains_) chain->reserveResponse(y);
     for (auto& chain : chains_) chain->setResponse(y, updateScale, kept);
     if (updateScale) recordAnchor();
     return keep ? ResponseUpdateResult::scaleKept
@@ -2289,11 +2288,9 @@ public:
 
   /// Installs a negative-binomial shape on every chain
   /// (ResponseModel::installShape); false, writing nothing, off a family
-  /// carrying one, or at a NaN or a positive shape that is not whole or exceeds
-  /// maximumCount.
+  /// carrying one, or at a NaN or a shape above maximumCount.
   bool setNegativeBinomialShape(double shape) override {
-    if (!facts_->carriesShape || std::isnan(shape) ||
-        (shape > 0.0 && (shape != std::round(shape) || shape > maximumCount)))
+    if (!facts_->carriesShape || std::isnan(shape) || shape > maximumCount)
       return false;
     for (auto& chain : chains_) chain->setNegativeBinomialShape(shape);
     return true;
@@ -3000,7 +2997,7 @@ public:
   size_t numOrdinalThresholds() const {
     return chains_[0]->numOrdinalThresholds();
   }
-  /// Whether an nbinom shape is drawn on its grid rather than fixed.
+  /// Whether an nbinom shape is drawn rather than fixed.
   bool drawsShape() const { return chains_[0]->drawsShape(); }
   /// The case weights in force, null for none; every chain holds the same.
   const double* weights() const override { return chains_[0]->weights(); }

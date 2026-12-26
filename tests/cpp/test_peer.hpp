@@ -1157,22 +1157,31 @@ struct TestPeer {
   static const double* proposalScales(const OrdinalResponse& response) {
     return response.proposalScale_.data();
   }
-  /// The precomputed shape kernel K_k, the one a negative binomial
-  /// response has installed, and the grid probabilities the last drawIndex
-  /// normalized in place.
-  static double kernelValue(const NBShapePrior& prior, std::size_t k) {
-    return prior.kernel_[k];
+  /// The distinct counts a drawn negative-binomial shape reads, each with its
+  /// rows, by count; and those a response has tallied.
+  static std::vector<std::pair<double, double>>
+  tally(const NBShapeConditional& conditional) {
+    std::vector<std::pair<double, double>> result;
+    for (const NBShapeConditional::Tally& t : conditional.tally_)
+      result.emplace_back(t.count, t.rows);
+    return result;
   }
-  static double shapeKernel(const NBResponse& response, std::size_t k) {
-    return kernelValue(response.rPrior_, k);
+  static std::vector<std::pair<double, double>>
+  tally(const NBResponse& response) {
+    return tally(response.shapeConditional_);
+  }
+  /// The log density a draw of the shape reads, at each of \p shapes.
+  static std::vector<double> logDensity(NBShapeConditional& conditional,
+                                        const NBRows& rows,
+                                        const std::vector<double>& shapes) {
+    conditional.takeMeans(rows);
+    std::vector<double> result;
+    for (double r : shapes) result.push_back(conditional.logDensity(r, rows));
+    return result;
   }
   /// Row \p i's log-odds less its fit: offset, shift and -log r.
   static double anchor(const NBResponse& response, std::size_t i) {
     return response.anchor(i);
-  }
-  static double drawnProbability(const NBShapePrior& prior,
-                                 std::size_t k) {
-    return prior.weight_[k];
   }
 
   // pgdensity::TargetDensity

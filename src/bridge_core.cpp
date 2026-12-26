@@ -277,9 +277,7 @@ void refuseWeightedCountsOverCap(const char* caller, const double* weights,
                                  const double* y, size_t numObservations,
                                  double shape, bool drawsShape) {
   if (weights == NULL || y == NULL) return;
-  double r = drawsShape
-    ? bartcore::NBShapePrior::grid[bartcore::NBShapePrior::gridSize - 1]
-    : shape;
+  const double r = drawsShape ? bartcore::NBShapePrior::costBound() : shape;
   for (size_t i = 0; i < numObservations; ++i)
     if (weights[i] > 1.0 && weights[i] * (y[i] + r) > bartcore::maximumCount)
       refuseCountOverCap(caller, "nbinom", "'weights' times (y + r)",
@@ -423,13 +421,11 @@ void refuseBinaryWeightChange(const bartcore::SamplerBase& sampler) {
          "weighted likelihood can be set after creation");
 }
 
-// Two harms, both confirmed: probit/ordinal latents drawn against an
-// out-of-support y are silently garbage (a non-0/1 y drives probit latents into
-// the hundreds), and the nbinom histogram holds maxCount + 1 doubles, so a
-// negative count underflows its size and y = 1e9 asks for 8 GB where no R error
-// can be raised. A multinomial sampler's counts are held to theirs as they are
-// parsed, and every conduit of one response vector refuses that sampler ahead
-// of this.
+// Latents drawn against an out-of-support y are silently garbage (a non-0/1 y
+// drives probit latents into the hundreds), and an nbinom count of 1e9 can ask
+// for as many draws at its row on every sweep. A multinomial sampler's counts
+// are held to theirs as they are parsed, and every conduit of one response
+// vector refuses that sampler ahead of this.
 void validateResponseSupport(bartcore::ResponseKind kind,
                              size_t numCategories, const double* y,
                              size_t numObservations, const char* caller,
@@ -471,14 +467,13 @@ void validateResponseSupport(bartcore::ResponseKind kind,
                "(count) response", caller);
       if (y[i] > bartcore::maximumCount)
         refuseCountOverCap(caller, "nbinom", "counts",
-                           "the shape grid's count histogram is sized from "
-                           "the largest count, so a larger one allocates "
-                           "without bound");
+                           "each unit of a count can be a draw on every "
+                           "sweep");
     }
     break;
   // Every enumerator is listed and there is no default arm: a support added
-  // without one would get NO validation, which is exactly the silent-garbage
-  // and huge-allocation pair above, so it must fail the build instead.
+  // without one would get NO validation, and with it the garbage and the cost
+  // above, so it must fail the build instead.
   case bartcore::ResponseSupport::real:
   case bartcore::ResponseSupport::categoryCounts:
     break;

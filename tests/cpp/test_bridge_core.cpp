@@ -350,9 +350,8 @@ void testValueRefusals(Samplers& samplers) {
                "response",
                "bridge: an nbinom response is a count");
   const std::string overCap =
-    "e: family \"nbinom\" requires counts no larger than 1000000; the shape "
-    "grid's count histogram is sized from the largest count, so a larger one "
-    "allocates without bound";
+    "e: family \"nbinom\" requires counts no larger than 1000000; each unit of "
+    "a count can be a draw on every sweep";
   checkAccepted(support(ResponseKind::nbinom, { bartcore::maximumCount }),
                 "bridge: a count at the cap passes");
   checkRefused(support(ResponseKind::nbinom, { bartcore::maximumCount + 1 }),
@@ -391,6 +390,22 @@ void testValueRefusals(Samplers& samplers) {
     "e: family \"nbinom\" requires 'weights' times (y + r) no larger than "
     "1000000; each unit of a count is a Polya-Gamma draw per sweep",
     "bridge: weighted counts meet the cap");
+  // where r is drawn its prior's bound, 138.2, stands for it
+  const double ones[2] = { 1.0, 1.0 };
+  auto drawnShape = [&](double weight) {
+    return [&ones, weight] {
+      const double counts[2] = { 1.0, weight };
+      bartcore_bridge::refuseWeightedCountsOverCap("e", counts, ones, 2, -1.0,
+                                                   true);
+    };
+  };
+  checkAccepted(drawnShape(7180.0),
+                "bridge: weighted counts under the cap pass at a drawn shape");
+  checkRefused(drawnShape(7190.0), DBARTS_INVALID_ARGUMENT,
+               "e: family \"nbinom\" requires 'weights' times (y + r) no larger "
+               "than 1000000; each unit of a count is a Polya-Gamma draw per "
+               "sweep",
+               "bridge: weighted counts at a drawn shape read the prior's bound");
 
   auto policy = [](ResponseKind kind, double weight) {
     return [kind, weight] {

@@ -75,7 +75,7 @@ likelihood and no others ([The move](#the-move)).
 - The built step: [probit-k-scale-move.md](../design/probit-k-scale-move.md) and its
   plan [probit-k-scale-move.md](probit-k-scale-move.md); in code [`Chain::drawForestRescale`](../../src/bartcore/chain.hpp),
   [`Chain::forestRescaleApplies`](../../src/bartcore/chain.hpp),
-  [`sliceFromZero`](../../src/bartcore/chain.hpp), the cache bound
+  [`sliceFromZero`](../../src/bartcore/slice.hpp), the cache bound
   retired: [`totalFitsScaleBound`](../../src/bartcore/chain.hpp) with
   [`rebuildForestTotalFits`](../../src/bartcore/chain.hpp), the test-only toggle
   retired: [`probitRescaleForest`](../../src/bartcore/chain.hpp) (gone, folded into the one
@@ -174,7 +174,7 @@ laptop's bits is not known until the re-recorded probit scenarios run there, and
 
 The draw. The conditional has no closed form and log p is not concave in v in general (a row with
 s_i f_i > 0 contributes a locally convex term), so neither an exact inverse nor adaptive rejection
-applies. v is moved by one slice step from v = 0 through the built [`sliceFromZero`](../../src/bartcore/chain.hpp)
+applies. v is moved by one slice step from v = 0 through the built [`sliceFromZero`](../../src/bartcore/slice.hpp)
 (Neal 2003: stepping out with the step limit split at random, then shrinkage), at the survey's width 0.5
 and the built limit 1000. Each evaluation is one pass over the rows; a step takes about 6 to 10 at the
 widths the census and the large-n cells showed (posterior sd of log k 0.1 to 0.9). Then the latents are
