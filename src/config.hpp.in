@@ -11,14 +11,6 @@
 /* Define to 1 if the compiler can issue NEON instructions. */
 #undef COMPILER_SUPPORTS_NEON
 
-/* Define to 1 if the compiler can issue Streaming SIMD Extensions
-   instructions. */
-#undef COMPILER_SUPPORTS_SSE2
-
-/* Define to 1 if the compiler can issue Streaming SIMD Extensions 4.1
-   instructions. */
-#undef COMPILER_SUPPORTS_SSE4_1
-
 /* Define to 1 if using 'alloca.c'. */
 #undef C_ALLOCA
 
@@ -34,9 +26,6 @@
 /* Define to 1 if you have the declaration of 'strerror_r', and to 0 if you
    don't. */
 #undef HAVE_DECL_STRERROR_R
-
-/* Define to 1 if you have the 'ffs' function. */
-#undef HAVE_FFS
 
 /* Define to 1 if you have the 'gettimeofday' function. */
 #undef HAVE_GETTIMEOFDAY

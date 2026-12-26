@@ -33,18 +33,16 @@ macroNames <- function(file, directive) {
 # each reason for the forensics behind it); UNKNOWN is an acceptable reason
 # but none are needed here.
 absentRaw <- c(
-  "src/config.hpp.win|COMPILER_SUPPORTS_AVX,COMPILER_SUPPORTS_AVX2,COMPILER_SUPPORTS_NEON,COMPILER_SUPPORTS_SSE2,COMPILER_SUPPORTS_SSE4_1|SIMD dispatch reads misc/config.h, not config.hpp (src/misc/simd.c, src/include/misc/intrinsic.h)",
+  "src/config.hpp.win|COMPILER_SUPPORTS_AVX,COMPILER_SUPPORTS_AVX2,COMPILER_SUPPORTS_NEON|SIMD dispatch reads misc/config.h, not config.hpp (src/misc/simd.c)",
   "src/config.hpp.win|XINT_TYPE|provided instead by types.h.win's own ifndef-guarded default",
   "src/config.hpp.win|STRERROR_R_CHAR_P|read only in guessNumCores.cpp's #elif defined(__linux__) branch, unreachable under #ifdef _WIN32",
-  "src/config.hpp.win|C_ALLOCA,HAVE_ALLOCA,HAVE_ALLOCA_H,HAVE_CLOCK_GETTIME,HAVE_DECL_STRERROR_R,HAVE_FFS,HAVE_GETTIMEOFDAY,HAVE_INTTYPES_H,HAVE_PTHREAD,HAVE_PTHREAD_PRIO_INHERIT,HAVE_STDIO_H,HAVE_STDLIB_H,HAVE_STRERROR_R,HAVE_STRINGS_H,HAVE_STRING_H,HAVE_SYS_STAT_H,HAVE_SYS_TYPES_H,HAVE_UNISTD_H,PACKAGE_URL,PTHREAD_CREATE_JOINABLE,STACK_DIRECTION,restrict,size_t|unused via config.hpp: no dbarts source reads this macro from config.hpp",
+  "src/config.hpp.win|C_ALLOCA,HAVE_ALLOCA,HAVE_ALLOCA_H,HAVE_CLOCK_GETTIME,HAVE_DECL_STRERROR_R,HAVE_GETTIMEOFDAY,HAVE_INTTYPES_H,HAVE_PTHREAD,HAVE_PTHREAD_PRIO_INHERIT,HAVE_STDIO_H,HAVE_STDLIB_H,HAVE_STRERROR_R,HAVE_STRINGS_H,HAVE_STRING_H,HAVE_SYS_STAT_H,HAVE_SYS_TYPES_H,HAVE_UNISTD_H,PACKAGE_URL,PTHREAD_CREATE_JOINABLE,STACK_DIRECTION,restrict,size_t|unused via config.hpp: no dbarts source reads this macro from config.hpp",
   "src/external/config.h.win|HAVE_UNISTD_H|no unistd.h on Windows (POSIX-only header)",
   "src/external/config.h.win|HAVE_CLOCK_GETTIME|no POSIX clock_gettime; falls back to HAVE_GETTIMEOFDAY (src/external/randomBase.c)",
   "src/external/config.h.win|HAVE_ALLOCA_H|no alloca.h on Windows; falls back to _alloca/malloc.h or __builtin_alloca",
-  "src/external/config.h.win|HAVE_FFS|no BSD ffs() on Windows; unreached in intrinsic.h's #elif chain (see misc/config.h.win entry)",
   "src/misc/config.h.win|HAVE_UNISTD_H|no unistd.h on Windows (POSIX-only header)",
   "src/misc/config.h.win|HAVE_CLOCK_GETTIME|no POSIX clock_gettime; falls back to HAVE_GETTIMEOFDAY (src/misc/thread.c, hierarchicalThreadManager.c)",
   "src/misc/config.h.win|HAVE_ALLOCA_H|no alloca.h on Windows; src/include/misc/alloca.h falls back to _alloca/malloc.h or __builtin_alloca",
-  "src/misc/config.h.win|HAVE_FFS|no BSD ffs() on Windows; src/include/misc/intrinsic.h's #elif chain resolves via _MSC_VER/__GNUC__ first",
   "standalone/config/config.hpp|C_ALLOCA,STACK_DIRECTION|configure leaves both undefined on every POSIX system with a working alloca",
   "standalone/config/config.hpp|PTHREAD_CREATE_JOINABLE,size_t|configure defines these only where the system lacks them, which no 64-bit POSIX system does"
 )

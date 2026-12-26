@@ -1,7 +1,5 @@
 ARCH=$(shell "${R_HOME}/bin/R" --no-echo -e 'cat(R.version$$arch)')
 ifeq "$(ARCH)" "x86_64"
-  SSE2_FLAG=-msse2
-  SSE4_1_FLAG=-msse4.1
   AVX_FLAG=-mavx
   AVX2_FLAG=-mavx2
 endif
@@ -65,7 +63,7 @@ sublibs:
 	@for d in $(SUBDIRS); do \
 	  (cd $${d} && $(MAKE) -f "$(MkInclude)" -f Makefile library \
 	   PTHREAD_CPPFLAGS="$(PTHREAD_CPPFLAGS)" INST_DIR="$(INST_DIR)" \
-           SSE2_FLAG="$(SSE2_FLAG)" SSE4_1_FLAG="$(SSE4_1_FLAG)" AVX_FLAG="$(AVX_FLAG)" AVX2_FLAG="$(AVX2_FLAG)" \
+           AVX_FLAG="$(AVX_FLAG)" AVX2_FLAG="$(AVX2_FLAG)" \
            NEON_FLAG="$(NEON_FLAG)" \
            CC="$(CC)" CFLAGS="$(CFLAGS) $(CPICFLAGS) $(FP_CONTRACT_FLAG)" R_CFLAGS="$(R_CFLAGS)" \
            CXX="$(CXX)" CXXFLAGS="$(CXXFLAGS) $(CXXPICFLAGS) $(FP_CONTRACT_FLAG)" \

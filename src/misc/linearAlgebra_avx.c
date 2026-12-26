@@ -1,9 +1,6 @@
 #include "config.h"
 #include <misc/linearAlgebra.h>
 
-#include <misc/alloca.h>
-#include <misc/intrinsic.h>
-
 void misc_addVectorsInPlace_avx(const double* restrict x, size_t length, double* restrict y)
 {
   if (length == 0) return;

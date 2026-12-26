@@ -296,14 +296,8 @@ static SEXP getMaxSIMDInstructionSet() {
 /// -ffast-math wins. An explicit -ffp-contract=fast under clang (or icx,
 /// which defines __clang__) defines no macro and still reads "on".
 static SEXP buildInfo(void) {
-  const char* isaNames[8];
+  const char* isaNames[3];
   int numISA = 0;
-#ifdef COMPILER_SUPPORTS_SSE2
-  isaNames[numISA++] = "sse2";
-#endif
-#ifdef COMPILER_SUPPORTS_SSE4_1
-  isaNames[numISA++] = "sse4.1";
-#endif
 #ifdef COMPILER_SUPPORTS_AVX
   isaNames[numISA++] = "avx";
 #endif

@@ -3,9 +3,6 @@
 #define HAVE_STDINT_H 1
 #define STDC_HEADERS 1
 #define HAVE_SYS_TYPES_H 1
-#if (defined(_MSC_VER) && _M_IX86_FP >= 2) || defined(__SSE2__) || defined(__ia64) || defined(__x64_64__) || defined(_M_X64)
-#  define HAVE_SSE2 1
-#endif
 
 #define PACKAGE_BUGREPORT "vdorie@gmail.com"
 #define PACKAGE_NAME "dbarts"

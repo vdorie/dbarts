@@ -5,10 +5,15 @@ architectureIsArm <- R.version$arch %in% c("aarch64", "arm", "arm64")
 
 maxSIMDLevel <- .Call(dbarts:::C_dbarts_getMaxSIMDInstructionSet)
 
-if (maxSIMDLevel == 0L) {
-  # no non-scalar instruction set detected: neither fit below asserts
-  # anything, so say so explicitly rather than exiting quietly at 0 tests
-  exit_file("no non-scalar SIMD instruction set detected at runtime")
+# the levels that install other kernels than the scalar ones: NEON on arm64, AVX
+# on x86, which keeps the scalar ones below it
+simdLevels <- if (architectureIsArm) 1L else 7L
+simdLevels <- simdLevels[simdLevels <= maxSIMDLevel]
+
+if (length(simdLevels) == 0L) {
+  # neither fit below asserts anything, so say so explicitly rather than
+  # exiting quietly at 0 tests
+  exit_file("no non-scalar SIMD kernels run on this host")
 }
 
 # The kernels and their scalar twins are separate compiled copies of one
@@ -17,14 +22,6 @@ if (maxSIMDLevel == 0L) {
 # contraction stays within one expression or cannot happen.
 if (identical(dbarts:::buildInfo()$fp.contract, "fast")) {
   exit_file("multiply-adds fuse across statements in this build")
-}
-
-# non-scalar levels this host supports, in dispatch order: arm64 has only
-# NEON, x86 walks SSE2, SSE4_1, AVX, AVX2 as each becomes available
-simdLevels <- if (architectureIsArm) {
-  if (maxSIMDLevel >= 1L) 1L else integer(0)
-} else {
-  Filter(function(level) maxSIMDLevel >= level, c(2L, 5L, 7L, 8L))
 }
 
 # Fits x/y at every non-scalar level this host supports and pins each fit

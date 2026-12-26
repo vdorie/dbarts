@@ -27,15 +27,6 @@
 /* Define to 1 if you have the alloca header file. */
 #undef HAVE_ALLOCA_H
 
-/* Define to 1 if you have the function ffs. */
-#undef HAVE_FFS
-
-/* Define 1 to if your processor supports SSE2. */
-#undef COMPILER_SUPPORTS_SSE2
-
-/* Define 1 to if your processor supports SSE4.1. */
-#undef COMPILER_SUPPORTS_SSE4_1
-
 /* Define 1 to if your processor supports AVX. */
 #undef COMPILER_SUPPORTS_AVX
 

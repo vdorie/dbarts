@@ -26,6 +26,3 @@
 
 /* Define to 1 if you have the alloca header file. */
 #undef HAVE_ALLOCA_H
-
-/* Define to 1 if you have the function ffs. */
-#undef HAVE_FFS

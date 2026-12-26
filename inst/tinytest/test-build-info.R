@@ -25,9 +25,7 @@ expect_identical(
 
 # Every instruction set the binary reports must be one the dispatcher knows,
 # and a nonzero dispatch level cannot be reached with nothing compiled in.
-expect_true(all(
-  info$compiled.isa %in% c("sse2", "sse4.1", "avx", "avx2", "neon")
-))
+expect_true(all(info$compiled.isa %in% c("avx", "avx2", "neon")))
 expect_true(info$simd.level == 0L || length(info$compiled.isa) > 0L)
 
 # The four seeded-drift files and their recorded assertion counts on the

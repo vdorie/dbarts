@@ -3,13 +3,6 @@ BOOL,1 = true
 BOOL,false = false
 BOOL,0 = false
 BOOL, = true
-OR,true,true  = true
-OR,true,false = true
-OR,false,true = true
-OR,false,false = false
-
-have.sse2.test, = false
-have.sse2 = $(BOOL,$(have.sse2.test,$(SSE2_FLAG)))
 
 have.avx.test, = false
 have.avx = $(BOOL,$(have.avx.test,$(AVX_FLAG)))
@@ -21,13 +14,9 @@ INCLUDE_DIR=../include
 
 PKG_CPPFLAGS=-I$(INCLUDE_DIR) $(PTHREAD_CPPFLAGS)
 
-simd.source.sse2.true = linearAlgebra_sse2.c
-simd.source.sse2.false =
-simd.source.sse2 = $(simd.source.sse2.$(have.sse2))
-
 simd.source.avx.true = linearAlgebra_avx.c
 simd.source.avx.false =
-simd.source.avx = $(simd.source.sse2) $(simd.source.avx.$(have.avx))
+simd.source.avx = $(simd.source.avx.$(have.avx))
 
 simd.source.neon.true = linearAlgebra_neon.c
 simd.source.neon.false = 
@@ -57,7 +46,6 @@ clean :
 rebuild : clean all
 
 $(INCLUDE_DIR)/misc/alloca.h : $(INCLUDE_DIR)/misc/stddef.h
-$(INCLUDE_DIR)/misc/intrinsic.h :
 $(INCLUDE_DIR)/misc/linearAlgebra.h : $(INCLUDE_DIR)/misc/stddef.h
 $(INCLUDE_DIR)/misc/simd.h :
 $(INCLUDE_DIR)/misc/stats.h : $(INCLUDE_DIR)/misc/stddef.h
@@ -66,13 +54,6 @@ $(INCLUDE_DIR)/misc/thread.h : $(INCLUDE_DIR)/misc/stddef.h
 
 linearAlgebra.o : linearAlgebra.c $(INCLUDE_DIR)/misc/linearAlgebra.h
 	$(CC) $(ALL_CPPFLAGS) $(ALL_CFLAGS) -c $< -o $@
-
-linearAlgebra_sse2.true = $(CC) $(ALL_CPPFLAGS) $(ALL_CFLAGS) $(SSE2_FLAG) -c $< -o $@
-linearAlgebra_sse2.false = touch $@
-compile.linearAlgebra_sse2 = $(linearAlgebra_sse2.$(have.sse2))
-
-linearAlgebra_sse2.o : linearAlgebra_sse2.c $(INCLUDE_DIR)/misc/linearAlgebra.h
-	$(compile.linearAlgebra_sse2)
 
 linearAlgebra_avx.true = $(CC) $(ALL_CPPFLAGS) $(ALL_CFLAGS) $(AVX_FLAG) -c $< -o $@
 linearAlgebra_avx.false = touch $@

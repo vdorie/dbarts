@@ -12,8 +12,6 @@
 #include <misc/stddef.h>
 #include <stdint.h>
 
-#include <misc/intrinsic.h>
-
 // if not on any x86 descendent, use pure C no matter what
 #if !defined(__i386) && !defined(_X86_) && !defined(__x86_64__) && !defined(_M_AMD64) && !defined (_M_X64)
 
@@ -204,15 +202,6 @@ extern void misc_addScalarToVectorInPlace_avx(double* x, misc_size_t length, dou
 extern void misc_setVectorToConstant_avx(double* x, misc_size_t length, double alpha);
 #endif
 
-#ifdef COMPILER_SUPPORTS_SSE2
-extern void misc_addVectorsInPlace_sse2(const double* restrict x, misc_size_t length, double* restrict y);
-extern void misc_subtractVectorsInPlace_sse2(const double* restrict x, misc_size_t length, double* restrict y);
-extern void misc_addVectorsInPlaceWithMultiplier_sse2(const double* restrict x, misc_size_t length, double alpha, double* restrict y);
-
-extern void misc_addScalarToVectorInPlace_sse2(double* x, misc_size_t length, double alpha);
-extern void misc_setVectorToConstant_sse2(double* x, misc_size_t length, double alpha);
-#endif
-
 #ifdef COMPILER_SUPPORTS_NEON
 extern void misc_addVectorsInPlace_neon(const double* restrict x, misc_size_t length, double* restrict y);
 extern void misc_subtractVectorsInPlace_neon(const double* restrict x, misc_size_t length, double* restrict y);
@@ -263,16 +252,6 @@ void misc_simd_setSIMDInstructionSet(misc_simd_instructionSet i)
 
     misc_addScalarToVectorInPlace = &misc_addScalarToVectorInPlace_avx;
     misc_setVectorToConstant = &misc_setVectorToConstant_avx;
-  } else
-#endif
-#ifdef COMPILER_SUPPORTS_SSE2
-  if (i >= MISC_INST_SSE2) {
-    misc_addVectorsInPlace = &misc_addVectorsInPlace_sse2;
-    misc_subtractVectorsInPlace = &misc_subtractVectorsInPlace_sse2;
-    misc_addVectorsInPlaceWithMultiplier = &misc_addVectorsInPlaceWithMultiplier_sse2;
-
-    misc_addScalarToVectorInPlace = &misc_addScalarToVectorInPlace_sse2;
-    misc_setVectorToConstant = & misc_setVectorToConstant_sse2;
   } else
 #endif
 #ifdef COMPILER_SUPPORTS_NEON

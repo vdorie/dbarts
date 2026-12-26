@@ -13,10 +13,7 @@
 #define HAVE_UNISTD_H 1
 #define HAVE_CLOCK_GETTIME 1
 #define HAVE_ALLOCA_H 1
-#define HAVE_FFS 1
 #if defined(__x86_64__)
-#  define COMPILER_SUPPORTS_SSE2 1
-#  define COMPILER_SUPPORTS_SSE4_1 1
 #  define COMPILER_SUPPORTS_AVX 1
 #  define COMPILER_SUPPORTS_AVX2 1
 #endif

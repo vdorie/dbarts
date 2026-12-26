@@ -289,7 +289,7 @@ $(NMATH_LIB): $(NMATH_OBJECTS)
 # the per-file instruction-set flags configure passes on this architecture
 SA_ARCH := $(shell uname -m)
 ifeq ($(SA_ARCH),x86_64)
-  SA_SIMD_FLAGS := SSE2_FLAG=-msse2 SSE4_1_FLAG=-msse4.1 AVX_FLAG=-mavx AVX2_FLAG=-mavx2
+  SA_SIMD_FLAGS := AVX_FLAG=-mavx AVX2_FLAG=-mavx2
 endif
 ifneq (,$(filter arm64 aarch64,$(SA_ARCH)))
   SA_SIMD_FLAGS := NEON_FLAG="-mfloat-abi=softfp -mfpu=neon"
@@ -600,7 +600,6 @@ clean:
 	rm -f build-standalone/misc/logGamma.o
 	rm -f build-standalone/misc/simd.o
 	rm -f build-standalone/misc/thread.o build-standalone/misc/linearAlgebra_neon.o
-	rm -f build-standalone/misc/linearAlgebra_sse2.o
 	rm -f build-standalone/misc/linearAlgebra_avx.o
 	rm -f build-standalone/misc/libmisc.a
 	rm -f build-standalone/external/pnorm.o build-standalone/external/pnorm.d

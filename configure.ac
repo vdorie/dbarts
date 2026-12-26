@@ -123,7 +123,6 @@ AC_CHECK_HEADERS([unistd.h])
 # Checks for library functions.
 AC_CHECK_FUNCS([gettimeofday])
 AC_CHECK_FUNCS([clock_gettime])
-AC_CHECK_FUNCS([ffs])
 AC_FUNC_ALLOCA
 
 AC_LANG_PUSH(C++)

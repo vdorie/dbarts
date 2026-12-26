@@ -9,14 +9,11 @@
 #
 #   On x86 platforms, this macro calls:
 #
-#     AC_SUBST(SSE2_FLAGS)
-#     AC_SUBST(SSE4_1_FLAGS)
 #     AC_SUBST(AVX_FLAGS)
 #     AC_SUBST(AVX2_FLAGS)
 #
 #   And defines:
 #
-#     COMPILER_SUPPORTS_SSE2 / COMPILER_SUPPORTS_SSE4_1
 #     COMPILER_SUPPORTS_AVX / COMPILER_SUPPORTS_AVX2
 #
 #   On ARM platforms, it calls:
@@ -51,21 +48,11 @@ AC_DEFUN([AX_COMPILER_EXT],
   case $host_cpu in
   i[[3456]]86*|x86_64*|amd64*)
     
-    SSE2_FLAG=""
-    SSE4_1_FLAG=""
     AVX_FLAG=""
     AVX2_FLAG=""
     
     case "$ax_cv_c_compiler_vendor" in
     sun)
-      AC_CHECK_HEADER("xmmintrin.h",[
-        ax_compiler_supports_sse2_ext=yes
-        SSE2_FLAG=-xarch=sse2
-      ])
-      AC_CHECK_HEADER("nmmintrin.h",[
-        ax_compiler_supports_sse4_1_ext=yes
-        SSE4_1_FLAG=-xarch=sse4_1
-      ])
       AC_CHECK_HEADER("immintrin.h",[
         ax_compiler_supports_avx_ext=yes
         AVX_FLAG=-xarch=avx
@@ -79,14 +66,6 @@ AC_DEFUN([AX_COMPILER_EXT],
       ;;
     
     *)
-      AX_CHECK_COMPILE_FLAG(-msse2,[
-        ax_compiler_supports_sse2_ext=yes
-        SSE2_FLAG=-msse2
-      ])
-      AX_CHECK_COMPILE_FLAG(-msse4.1,[
-        ax_compiler_supports_sse4_1_ext=yes
-        SSE4_1_FLAG=-msse4.1
-      ])
       AX_CHECK_COMPILE_FLAG(-mavx,[
         ax_compiler_supports_avx_ext=yes
         AVX_FLAG=-mavx
@@ -105,14 +84,6 @@ AC_DEFUN([AX_COMPILER_EXT],
     ;;
     esac
 
-    if test x"$ax_compiler_supports_sse2_ext" = x"yes"; then
-      AC_DEFINE(COMPILER_SUPPORTS_SSE2,1,[Support SSE2 (Streaming SIMD Extensions 2) instructions])
-    fi
-    
-    if test x"$ax_compiler_supports_sse4_1_ext" = x"yes"; then
-      AC_DEFINE(COMPILER_SUPPORTS_SSE4_1,1,[Support SSSE4.1 (Streaming SIMD Extensions 4.1) instructions])
-    fi
-    
     if test x"$ax_compiler_supports_avx_ext" = x"yes"; then
       AC_DEFINE(COMPILER_SUPPORTS_AVX,1,[Support AVX (Advanced Vector Extensions) instructions])
     fi
@@ -121,13 +92,9 @@ AC_DEFUN([AX_COMPILER_EXT],
       AC_DEFINE(COMPILER_SUPPORTS_AVX2,1,[Support AVX2 (Advanced Vector Extensions 2) instructions])
     fi
     
-    AH_TEMPLATE([COMPILER_SUPPORTS_SSE2],[Define to 1 if the compiler can issue Streaming SIMD Extensions instructions.])
-    AH_TEMPLATE([COMPILER_SUPPORTS_SSE4_1],[Define to 1 if the compiler can issue Streaming SIMD Extensions 4.1 instructions.])
     AH_TEMPLATE([COMPILER_SUPPORTS_AVX],[Define to 1 if the compiler can issue Advanced Vector Extensions instructions.])
     AH_TEMPLATE([COMPILER_SUPPORTS_AVX2],[Define to 1 if the compiler can issue Advanced Vector Extensions 2 instructions.])
     
-    AC_SUBST(SSE2_FLAG)
-    AC_SUBST(SSE4_1_FLAG)
     AC_SUBST(AVX_FLAG)
     AC_SUBST(AVX2_FLAG)
   ;;

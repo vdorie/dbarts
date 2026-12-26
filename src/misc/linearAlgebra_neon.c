@@ -3,7 +3,11 @@
 
 #include <stdint.h> // uintptr_t
 
-#include <misc/intrinsic.h>
+#if defined(_MSC_VER) && !defined(__clang__)
+#  include <arm64_neon.h> // the name MSVC's own compiler gives it
+#else
+#  include <arm_neon.h>
+#endif
 
 void misc_addVectorsInPlace_neon(const double* restrict x, size_t length, double* restrict y)
 {
