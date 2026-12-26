@@ -16,6 +16,7 @@
 #include <misc/linearAlgebra.h>
 
 #include "data.hpp"
+#include "leaf_map.hpp"
 #include "model.hpp"
 #include "moves.hpp"
 #include "test_leaf_map.hpp"
@@ -267,13 +268,13 @@ struct Forest {
   std::vector<ResidT> treeY;
   std::vector<double> paramByNode;
   // constant leaf only: each live tree's node-indexed leaf values, and the
-  // per-observation bottom-node map (tree-major, numObservations x numTrees),
-  // so tree t's fit for observation i is muByTree[t][leafOf[t * n + i]]. Empty
-  // for vector and function leaves, which keep the dense treeFits slab.
-  // leafOf is patched on an accepted move and rewritten by whatever else
-  // changes a tree, so it always names the leaves of the trees held.
+  // bottom node each observation is in, so tree t's fit for observation i is
+  // muByTree[t][leafOf.at(t, i)]. Empty for vector and function leaves, which
+  // keep the dense treeFits slab. leafOf is patched on an accepted move and
+  // rewritten by whatever else changes a tree, so it always names the leaves
+  // of the trees held.
   std::vector<std::vector<double>> muByTree;
-  std::vector<std::uint32_t> leafOf;
+  LeafMap leafOf;
   // vector-parameter leaves: each live tree's parameter blocks, arena-
   // indexed with stride numParams and kept consistent with the tree's
   // structure between sweeps (fits are no longer constant per leaf, so

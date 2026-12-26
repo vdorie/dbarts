@@ -1413,6 +1413,10 @@ public:
         stores.push_back(
           chains_[c]->prepareSavedTrees(capacity, chainStates[c], newest));
     }
+    // the largest thing an install may allocate, and rarely, likewise asked
+    // for while a refusal still leaves the sampler as it was
+    for (size_t c = 0; c < chains_.size(); ++c)
+      chains_[c]->provideLeafMaps(chainStates[c]);
     auto installChains = [&]() {
       for (size_t c = 0; c < chains_.size(); ++c) {
         if (!chains_[c]->setState(chainStates[c], &installAltered))

@@ -155,7 +155,7 @@ lower-risk TRACK 1 that lands first and independently of the fp32 work.
   index change above - but ultimately DECLINED once the post-landing
   re-profile (section 6) showed the roll's cost is dominated by treeY, not
   leafOf, so the win would be negligible; see section 6 for the full
-  disposition.
+  disposition, and for the one byte leafOf has taken since.
 
 ### 3b. CHANGING (feeds precision-sensitive arithmetic; SBC/coverage gate +
 one re-record; OPT-IN only). The primary target.
@@ -388,6 +388,11 @@ ERROR if any tree ever exceeds 65535 nodes (a uniform vector<uint16> cannot
 host a per-tree fallback) - a surprising new failure mode for deep-tree
 priors, not worth ~400MB. Reopen only if a concrete memory-constrained
 large-n user needs the last halving AND accepts the node cap.
+
+SUPERSEDED (dec-B1030): leafOf takes one byte a row a tree
+([`LeafMap`](../../src/bartcore/leaf_map.hpp)). The cap is gone with the
+refusal: the first tree past 256 nodes widens the forest's map to four bytes,
+whole and once.
 
 No other live storage lever remains; the arc is complete.
 

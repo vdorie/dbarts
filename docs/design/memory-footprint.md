@@ -47,7 +47,7 @@ differently.
 | owned test offset | [`BartcoreHolder::ownedTestOffset`](../../src/bridge_core.hpp) | test row | 8 | nTest | always, same site |
 | predictor-update cache | [`UpdateSessionImpl`](../../src/bartcore/sampler.hpp) | sampler | 4 | n per tree splitting on the column | an open update session, over every chain |
 | index buffer | [`Forest::indexBuffer`](../../src/bartcore/combiner.hpp), sliced into [`Tree::indices`](../../src/bartcore/tree.hpp) | chain | 4 | n*T per forest | always |
-| leaf map | [`Forest::leafOf`](../../src/bartcore/combiner.hpp), from [`Chain::initForestFitStorage`](../../src/bartcore/chain.hpp) | chain | 4 | n*T per forest | constant leaf |
+| leaf map | [`Forest::leafOf`](../../src/bartcore/combiner.hpp), a [`LeafMap`](../../src/bartcore/leaf_map.hpp), from [`Chain::initForestFitStorage`](../../src/bartcore/chain.hpp) | chain | 1, or 4 from the first tree of the forest past 256 nodes on | n*T per forest | constant leaf |
 | dense tree fits | [`Forest::treeFits`](../../src/bartcore/combiner.hpp) | chain | 8 | n*T per forest | non-constant leaf, replacing the leaf map |
 | total fits | [`Forest::totalFits`](../../src/bartcore/combiner.hpp) | chain | 8 | n per forest | always |
 | residual store | [`Forest::treeY`](../../src/bartcore/combiner.hpp) | chain | 8, or 4 under storage="single" | n per forest | always |
@@ -62,7 +62,7 @@ differently.
 | multinomial glue | [`MultinomialForestCombiner::omega_`](../../src/bartcore/combiner.hpp), [`MultinomialForestCombiner::above_`](../../src/bartcore/combiner.hpp), [`MultinomialForestCombiner::combined_`](../../src/bartcore/combiner.hpp) | chain | 8 | 3*n*K, plus n*K more under a category offset | multinomial; and every per-forest row above runs K times |
 | ordinal cutpoints | [`OrdinalResponse::gamma_`](../../src/bartcore/model.hpp) | chain | 8 | 2*(K-1) | ordinal |
 | test fits | [`Forest::totalTestFits`](../../src/bartcore/combiner.hpp), from [`Chain::resizeTestStorage`](../../src/bartcore/chain.hpp) | test row | 8 | nTest per forest per chain | a test set |
-| test-row leaf map | [`Forest::testLeaves`](../../src/bartcore/combiner.hpp) and [`VarianceForest::testLeaves`](../../src/bartcore/chain.hpp), a [`TestLeafMap`](../../src/bartcore/test_leaf_map.hpp), from [`Chain::resizeTestStorage`](../../src/bartcore/chain.hpp) | test row | 4 | nTest*T per forest per chain, plus 1 per tree | a test set, and for a mean forest a coupling that defines test fits (BCF does not) |
+| test-row leaf map | [`Forest::testLeaves`](../../src/bartcore/combiner.hpp) and [`VarianceForest::testLeaves`](../../src/bartcore/chain.hpp), a [`TestLeafMap`](../../src/bartcore/test_leaf_map.hpp), from [`Chain::resizeTestStorage`](../../src/bartcore/chain.hpp) | test row | 1, or 4 as the leaf map's row has it | nTest*T per forest per chain, plus 1 per tree | a test set, and for a mean forest a coupling that defines test fits (BCF does not) |
 | saved trees | [`Forest::savedTrees`](../../src/bartcore/combiner.hpp) | saved sample | 24 | S*T*m per forest per chain, plus about 40 per saved tree of vector object and allocator header | keepTrees |
 | stored state trees | [`storeFlatTrees`](../../src/R_interface_bartcore.cpp) | saved sample | 13 (4 variable + 8 value + 1 flags) | T*m per forest per chain, plus 4 per tree; times S again under keepTrees | storeState called |
 | result train channel | [`allocChannel`](../../src/R_interface_bartcore.cpp), [`installChannel`](../../src/R_interface_bartcore.cpp) | saved sample | 8 | n*L*S*C, L the reported locations (K for multinomial, else 1) | keepTrainingFits |
@@ -210,16 +210,16 @@ Case 1: n = 1e5, p = 20, T = 200, C = 4, S = 500.
 | cut codes 2*n*p, cut grid 8*100*p | sampler | 4.02 |
 | owned conditioning vectors 24*n | sampler | 2.40 |
 | index buffer 4*n*T | chain | 80.00 |
-| leaf map 4*n*T | chain | 80.00 |
+| leaf map n*T | chain | 20.00 |
 | total fits, residual, rescaled response 24*n | chain | 2.40 |
 | move scratch 4*n | chain | 0.40 |
 | live trees, leaf values, Tree objects | chain | 0.17 |
-| per chain | | 162.97 |
-| engine total, 4.02 + 2.40 + 4*162.97 | | 658.3 |
+| per chain | | 102.97 |
+| engine total, 4.02 + 2.40 + 4*102.97 | | 418.3 |
 | x 8*n*p, y 8*n, sigma, varcount | R | 17.0 |
 | yhat.train 8*n*S*C | R | 1600.0 |
 | draw blocks 8*n*C*17 | R | 54.4 |
-| peak, of which the engine is 28 pct | | 2329.7 |
+| peak, of which the engine is 20 pct | | 2089.7 |
 
 Case 2: n = 1e6, p = 50, C = 1, everything else as above.
 
@@ -228,23 +228,23 @@ Case 2: n = 1e6, p = 50, C = 1, everything else as above.
 | cut codes and cut grid | sampler | 100.04 |
 | owned conditioning vectors 24*n | sampler | 24.00 |
 | index buffer 4*n*T | chain | 800.00 |
-| leaf map 4*n*T | chain | 800.00 |
+| leaf map n*T | chain | 200.00 |
 | total fits, residual, rescaled response 24*n | chain | 24.00 |
 | move scratch 4*n | chain | 4.00 |
 | live trees, leaf values, Tree objects | chain | 0.17 |
-| per chain | | 1628.17 |
-| engine total | | 1752.2 |
+| per chain | | 1028.17 |
+| engine total | | 1152.2 |
 | x 8*n*p, y, sigma, varcount | R | 408.1 |
 | yhat.train 8*n*S | R | 4000.0 |
 | draw blocks 8*n*17 | R | 136.0 |
-| peak, of which the engine is again 28 pct | | 6296.3 |
+| peak, of which the engine is again 20 pct | | 5696.3 |
 
 Both cases were measured on this host while packaging held three arrays and
 then two, each as a single `bart` call under `/usr/bin/time -l` with
 n.burn = 0 and `sigest` supplied: 5847.0 MB and then 4234.8 in case 1, 15172.7
 and then 11161.5 in case 2, each drop one whole prediction array to within
 12 MB. Neither has been measured since the last copy went; "What the single
-copy moved" has the grid.
+copy moved" has the grid. Those runs, and the grid, held four bytes to a leaf.
 
 Two channels carry no row above, both owed once
 [6. Memory consequence](per-draw-callbacks.md#6-memory-consequence)'s
@@ -258,8 +258,8 @@ writes `yhat.train`, so each is held once beside its blocks.
 
 What the consuming arcs read off this: the three owned conditioning vectors
 plus the test offset (dec-B87, [docs/decisions.md](../decisions.md)) are
-24*n + 8*nTest, 2.4 MB in case 1 (0.4 pct of the engine) and 24.0 MB in case 2
-(1.4 pct); one more chain costs the per-chain line, 163.0 MB and 1628.2 MB,
+24*n + 8*nTest, 2.4 MB in case 1 (0.6 pct of the engine) and 24.0 MB in case 2
+(2.1 pct); one more chain costs the per-chain line, 103.0 MB and 1028.2 MB,
 keepTrees costs 24*S*T*m + 40*S*T = 23.2 MB per chain in both. The cost of one
 more thread inside a chain is a FORWARD claim this note does not make:
 within-chain threading is not in the tree, and dec-B89's arc measures it.
@@ -271,7 +271,7 @@ within-chain threading is not in the tree, and dec-B89's arc measures it.
   unconditionally on the ordinary creation route, so they are already in the
   baseline rather than added by dec-B87, and the total is 3*8*n + 8*nTest,
   not 4*8*n. The reference-case engine totals rise by that amount.
-- The per-chain block is 163.0 MB, not 162.5: the move scratch's high-water
+- The per-chain block was 163.0 MB, not 162.5, with four bytes to a leaf: the move scratch's high-water
   4*n and the per-tree Tree/muByTree objects are real and were unlisted.
 - dec-B104's "about 2.8 times the training predictions" is FIXTURE-SPECIFIC,
   and the disagreement is with that decision's wording alone (the plan's step 4
@@ -442,15 +442,15 @@ second row is its own TODO entry rather than a change in this arc.
 | a cheaper starting sigma than an `lm` over the whole design | 0 today (packaging peaks higher) | 0 today | a few lines in [`estimateSigmaFromLinearModel`](../../R/utility.R) | TAKEN, in two steps: [`residualStandardError`](../../R/utility.R) called the QR routine `lm` calls on the design matrix `model.matrix` would have built, with no model frame and no second design; it now reduces the rows a block at a time to as many as there are columns, with no copy of the design, and its estimate is `lm`'s to rounding. The figures are the first step's. Measured at n = 1e5, T = 200, S = 10 with no `sigest`: 348.9 to 318.5 MB at p = 10, 411.8 to 357.3 MB at p = 20, 588.5 to 511.2 MB at p = 50. Zero at either reference case, which supplies `sigest` |
 | a flat arena for saved trees instead of a vector per tree (keepTrees only) | 4 MB/chain at keepTrees TRUE | 4 MB/chain at keepTrees TRUE | one engine struct | own TODO entry, post-release |
 | drop the raw x when no mutation surface is in use | 16 MB | 400 MB | ingestion and predict both touched | not recommended; re-quantization needs it |
-| leafOf as uint16 | 40 MB/chain | 400 MB/chain | declined by measurement | do not reopen |
+| leafOf in one byte, four from the first tree past 256 nodes on | 60 MB/chain | 600 MB/chain | [`LeafMap`](../../src/bartcore/leaf_map.hpp) | TAKEN (dec-B1030). Two bytes, with a refusal past 65535 nodes, were declined by measurement before it |
 
 What the consuming arcs take from this. Within-chain threading (dec-B89,
-[docs/decisions.md](../decisions.md)) weighs the per-chain block, 163.0 MB in
-case 1 and 1628.2 MB in case 2, against a per-thread block this note contains
+[docs/decisions.md](../decisions.md)) weighs the per-chain block, 103.0 MB in
+case 1 and 1028.2 MB in case 2, against a per-thread block this note contains
 no row for at all: no allocation here is indexed by thread, so at large n
 threads inside a chain are the cheap parallelism and chains are the expensive
 one. The header arc (dec-B87) takes its owned conditioning vectors as a share
-of the per-sampler total: 24*n + 8*nTest is 2.4 MB of case 1's 658.3 MB engine
-(0.4 pct) and 24.0 MB of case 2's 1752.2 MB (1.4 pct), and the measurement
+of the per-sampler total: 24*n + 8*nTest is 2.4 MB of case 1's 418.3 MB engine
+(0.6 pct) and 24.0 MB of case 2's 1152.2 MB (2.1 pct), and the measurement
 leaves both unchanged - the rows the audit moved are all R-side or leaf-model
 rows, none of them on the conditioning path.

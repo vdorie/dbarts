@@ -564,9 +564,9 @@ void testNewRowsKeepTheRoom() {
   check(TestPeer::numTestLeavesStale(sampler.chain(0)) == 8,
         "test rows: as many new ones mark every tree");
   sampler.setTestPredictors(more.data(), 20);
-  check(TestPeer::testLeafMapBytes(sampler.chain(0)) ==
-          20 * 8 * sizeof(std::uint32_t),
-        "test rows: fewer of them give back the room they do not need");
+  check(TestPeer::testLeafMapBytes(sampler.chain(0)) == 20 * 8,
+        "test rows: fewer of them give back the room they do not need, and "
+        "take a byte a tree");
   ext_rng_destroy(rng);
 }
 

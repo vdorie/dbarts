@@ -1085,13 +1085,13 @@ const char* arrivalDifference(Arrival& a, Arrival& b) {
           return "tree";
         if (leaf && !same(fa[i].value, fb[i].value)) return "leaf values";
       }
-      const std::uint32_t* la = TestPeer::leafOf(sa.chain(c), t);
-      const std::uint32_t* lb = TestPeer::leafOf(sb.chain(c), t);
-      if (std::memcmp(la, lb, n * sizeof(std::uint32_t)) != 0)
-        return "row-to-leaf map";
+      const auto la = TestPeer::leafOf(sa.chain(c), t);
+      const auto lb = TestPeer::leafOf(sb.chain(c), t);
+      for (std::size_t i = 0; i < n; ++i)
+        if (la[i] != lb[i]) return "row-to-leaf map";
       for (int which = 0; which < 2; ++which) {
         const Tree& tree = (which == 0 ? sa : sb).chain(c).tree(t);
-        const std::uint32_t* leaf = which == 0 ? la : lb;
+        const auto& leaf = which == 0 ? la : lb;
         std::vector<std::int32_t> bottoms;
         tree.fillBottom(0, bottoms);
         size_t numRows = 0;
@@ -2314,7 +2314,7 @@ bool chainMatchesItsTrees(MonotoneSampler& sampler, std::size_t c,
   bool ok = true;
   for (std::size_t t = 0; t < numTrees; ++t) {
     const Tree& tree = chain.tree(t);
-    const std::uint32_t* leaf = TestPeer::leafOf(chain, t);
+    const auto leaf = TestPeer::leafOf(chain, t);
     std::vector<double>& mu = TestPeer::muByTree(chain, t);
     std::vector<std::int32_t> bottoms;
     tree.fillBottom(0, bottoms);

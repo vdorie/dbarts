@@ -648,7 +648,8 @@ one of no sweeps included:
   thread budget, serial below `testFitParallelCutoff` test rows. Each worker
   takes a range of the rows through every tree that changed since the last
   recorded sweep, noting the leaf each reaches (`TestLeafMap`,
-  `test_leaf_map.hpp`), then sums the range's fits.
+  `test_leaf_map.hpp`; the map itself, a byte a row a tree as the training
+  rows' is, `leaf_map.hpp`), then sums the range's fits.
   General within-chain parallelism is deliberately not used
   (docs/design/within-chain-threading.md); this pool is the one sanctioned
   exception, because it is RNG-free and output-disjoint, and so bitwise

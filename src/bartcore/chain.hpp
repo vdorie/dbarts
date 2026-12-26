@@ -29,6 +29,7 @@
 #include "combiner.hpp"
 #include "data.hpp"
 #include "grow.hpp"
+#include "leaf_map.hpp"
 #include "model.hpp"
 #include "moves.hpp"
 #include "rowpass.hpp"
@@ -2425,8 +2426,8 @@ public:
   /// may have changed without its obs-to-leaf map, leaf table or fits
   /// following, keeps its structure and has its table cover its nodes,
   /// inside the room reserveForMove made, a new leaf at 0; a tree being
-  /// regrown, installed or re-routed, or one whose table cannot cover it,
-  /// goes back to a single leaf at 0. The tree's map is then rewritten from
+  /// regrown, installed or re-routed, or one whose table or map cannot cover
+  /// it, goes back to a single leaf at 0. The tree's map is then rewritten from
   /// its partition and its fits from its table, the monotone leaf's block
   /// restarting at the all-equal zero. A variance tree being drawn from its
   /// prior, installed or re-routed goes back to a single factor of 1, and the
@@ -2501,6 +2502,8 @@ public:
     }
     reset = reset || (table != nullptr &&
                       table->capacity() < tree.nodes.size() * stride);
+    if constexpr (leafIsConstant)
+      reset = reset || !forest.leafOf.holds(tree.nodes.size());
     // whether or not it is reset: an update that threw may have moved its splits
     forest.testLeaves.markStale(t);
     if (reset) makeSingleLeaf(forest, t);
@@ -2512,7 +2515,7 @@ public:
     if constexpr (leafIsConstant) {
       if constexpr (TreeDrawLeafModel<L>)
         if (restartMonotone) std::fill(table->begin(), table->end(), 0.0);
-      writeLeafOfBelow(tree, 0, forest.leafOf.data() + t * n);
+      updateLeafOfBelow(forest, t, 0);
     } else if constexpr (L::hasVectorParams) {
       writeParameterFitsBelow(forest, tree, 0, table->data(),
                               forest.treeFits.data() + t * n);
@@ -2591,18 +2594,18 @@ public:
     settleAfterAllocationFailure();
   }
 
-  /// Points every member row of node \p i's subtree at its bottom, read from
-  /// the partition alone, so it allocates nothing.
-  static void writeLeafOfBelow(const Tree& tree, int32_t i,
-                               std::uint32_t* leafOf) noexcept {
+  /// Hands \p record each bottom node below node \p i, with its rows and their
+  /// number, read from the partition alone, so it allocates nothing.
+  template <typename Record>
+  static void recordLeavesBelow(const Tree& tree, int32_t i,
+                                const Record& record) noexcept {
     const Node& node(tree.at(i));
     if (node.isBottom()) {
-      for (size_t m = node.begin; m < node.end; ++m)
-        leafOf[tree.indices[m]] = static_cast<std::uint32_t>(i);
+      record(i, tree.indices + node.begin, node.numObservations());
       return;
     }
-    writeLeafOfBelow(tree, node.leftChild, leafOf);
-    writeLeafOfBelow(tree, node.leftChild + 1, leafOf);
+    recordLeavesBelow(tree, node.leftChild, record);
+    recordLeavesBelow(tree, node.leftChild + 1, record);
   }
 
   /// setTreeFitsFromParameterBlocks for node \p i's subtree, read from the
@@ -2645,13 +2648,14 @@ public:
     tree.reserveReleasedPair();
     return numNodes;
   }
-  /// reserveTreeForMove for forest's tree t, and the same room in its leaf
-  /// table.
+  /// reserveTreeForMove for forest's tree t, the same room in its leaf table,
+  /// and a map that can name as many nodes.
   void reserveForMove(Forest<L, ResidT>& forest, size_t t) {
     size_t numNodes = reserveTreeForMove(forest.trees[t]);
-    if constexpr (leafIsConstant)
+    if constexpr (leafIsConstant) {
       reserveAtLeast(forest.muByTree[t], numNodes);
-    else if constexpr (L::hasVectorParams)
+      forest.leafOf.provideFor(numNodes);
+    } else if constexpr (L::hasVectorParams)
       reserveAtLeast(forest.paramsByTree[t],
                      numNodes * forest.leaf.numParams());
   }
@@ -2836,10 +2840,10 @@ public:
   /// One forest's totalFits re-summed from its trees' fits.
   void rebuildForestTotalFits(Forest<L, ResidT>& forest) {
     std::fill(forest.totalFits.begin(), forest.totalFits.end(), 0.0);
-    foldFits<std::plus<>>(
-      forest.numTrees, data_.numObservations,
-      [&](size_t t) { return treeFitByRow(forest, t); },
-      forest.totalFits.data());
+    withTreeFits(forest, [&](const auto& fitOf) {
+      foldFits<std::plus<>>(forest.numTrees, data_.numObservations, fitOf,
+                            forest.totalFits.data());
+    });
   }
 
   bool runSweeps(size_t numBurnIn, size_t numSamples, Results& results,
@@ -3855,7 +3859,6 @@ public:
   /// Gives a freshly drawn tree t the zero leaves, map and fits a freshly
   /// constructed chain carries (sampleTreesFromPrior's contract).
   void resetPriorTreeParameters(Forest<L, ResidT>& forest, size_t t) {
-    size_t n = data_.numObservations;
     // fresh structures carry zero parameter blocks until the next draw
     if constexpr (L::hasVectorParams)
       zeroLeafTable(forest.paramsByTree[t], forest.trees[t].nodes.size() *
@@ -3864,10 +3867,11 @@ public:
       // a ParamScoringLeafModel (monotone) reads the table for frozen
       // neighbors during the first move, and equal values are in the cone
       zeroLeafTable(forest.muByTree[t], forest.trees[t].nodes.size());
-      writeLeafOfBelow(forest.trees[t], 0, forest.leafOf.data() + t * n);
+      rebuildLeafOf(forest, t);
     } else if constexpr (CovariateLeafModel<L>) {
       // vector and function leaves carry the dense slab in place of the
       // (mu, leafOf) pair; for the function leaf the row IS the parameters
+      const size_t n = data_.numObservations;
       misc_setVectorToConstant(forest.treeFits.data() + t * n, n, 0.0);
     }
   }
@@ -4833,7 +4837,7 @@ public:
       for (Forest<L, ResidT>& forest : forests_) {
         forest.indexBuffer.resize(n * forest.numTrees);
         if constexpr (leafIsConstant)
-          forest.leafOf.assign(n * forest.numTrees, 0);
+          forest.leafOf.reset(n, forest.numTrees);
         else
           forest.treeFits.resize(n * forest.numTrees);
         forest.totalFits.resize(n);
@@ -5606,6 +5610,16 @@ public:
                               std::vector<std::uint64_t>());
     }
     return store;
+  }
+
+  /// Makes the maps able to name the nodes of every live tree of \p state, so
+  /// that installing it widens none. A throw leaves the chain as it was, but
+  /// for the width of a map.
+  void provideLeafMaps(const ChainStateData& state) {
+    if constexpr (leafIsConstant)
+      for (size_t f = 0; f < forests_.size(); ++f)
+        for (const std::vector<FlatNode>& tree : state.forests[f].trees)
+          forests_[f].leafOf.provideFor(tree.size());
   }
 
   /// A store of \p capacity slots holding the kept draws of \p state, which
@@ -6911,18 +6925,11 @@ public:
   /// not being read, so no latent draw moves the ranking.
   void liveTreeVariation(size_t f, std::vector<double>& out) const {
     const Forest<L, ResidT>& forest = forests_[f];
-    size_t n = data_.numObservations;
     out.resize(forest.numTrees);
-    for (size_t t = 0; t < forest.numTrees; ++t) {
-      if constexpr (leafIsConstant) {
-        const double* mu = forest.muByTree[t].data();
-        const std::uint32_t* leaf = forest.leafOf.data() + t * n;
-        out[t] = rowVariance([&](size_t i) { return mu[leaf[i]]; });
-      } else {
-        const double* fits = forest.treeFits.data() + t * n;
-        out[t] = rowVariance([&](size_t i) { return fits[i]; });
-      }
-    }
+    withTreeFits(forest, [&](const auto& fitOf) {
+      for (size_t t = 0; t < forest.numTrees; ++t)
+        out[t] = rowVariance(fitOf(t));
+    });
   }
 
   /// The variance forest's twin, of the log of each tree's factors. Requires
@@ -7284,8 +7291,10 @@ private:
   void forestTreeFits(std::size_t f, double* out) const {
     const Forest<L, ResidT>& forest = forests_[f];
     const size_t n = data_.numObservations;
-    for (size_t t = 0; t < forest.numTrees; ++t)
-      forEachRow<double>(n, treeFitByRow(forest, t), StoreRow{out + t * n});
+    withTreeFits(forest, [&](const auto& fitOf) {
+      for (size_t t = 0; t < forest.numTrees; ++t)
+        forEachRow<double>(n, fitOf(t), StoreRow{out + t * n});
+    });
   }
 
   /// Test hook: split forest 0's tree 0 at (variableIndex, splitIndex) and
@@ -7972,23 +7981,24 @@ private:
     fn(0, numTest);
   }
 
-  /// Tree t's fit by test row, counted from test row \p begin: treeFitByRow's
-  /// twin, read through the test rows' map from the leaf values the tree holds.
-  /// For a function-valued leaf those are what its last draw cached.
-  auto testFitByRow(const Forest<L, ResidT>& forest, size_t t,
+  /// Tree t's fit by test row, counted from test row \p begin: a tree's fit as
+  /// withTreeFits hands it, read from the leaf values the tree holds at the
+  /// leaf \p leafOf gives each test row, so counted. For a function-valued leaf
+  /// those are what its last draw cached.
+  template <typename LeafOf>
+  auto testFitByRow(const Forest<L, ResidT>& forest, size_t t, LeafOf leafOf,
                     size_t begin) const {
-    const std::uint32_t* leafOf = forest.testLeaves.leafOf(t) + begin;
     if constexpr (L::hasFunctionParams)
       return [&leaf = forest.leaf, &tree = forest.trees[t], leafOf,
               begin](size_t i) BARTCORE_ALWAYS_INLINE {
         return leaf.fitForTestObservationForNode(
-          tree, static_cast<int32_t>(leafOf[i]), begin + i);
+          tree, static_cast<int32_t>(leafOf(i)), begin + i);
       };
     else if constexpr (L::hasVectorParams)
       return [&leaf = forest.leaf, params = forest.paramsByTree[t].data(),
               stride = forest.leaf.numParams(), leafOf,
               begin](size_t i) BARTCORE_ALWAYS_INLINE {
-        return leaf.fitForTestObservation(params + leafOf[i] * stride,
+        return leaf.fitForTestObservation(params + leafOf(i) * stride,
                                           begin + i);
       };
     else
@@ -8001,14 +8011,33 @@ private:
   /// again. A function-valued leaf's next draw writes over what the last one
   /// cached, so its trees come one at a time, each before the next is drawn.
   void addTestFits(Forest<L, ResidT>& forest, size_t first, size_t last) {
+    foldOverTestRows(
+      forest.testLeaves, forest.trees, first, last,
+      [&](const auto& rowsOf, size_t begin, size_t end) {
+        foldFits<std::plus<>>(
+          last - first, end - begin,
+          [&](size_t k) {
+            return testFitByRow(forest, first + k,
+                                LeafOfRow{rowsOf(first + k) + begin}, begin);
+          },
+          forest.totalTestFits.data() + begin);
+      });
+  }
+
+  /// Routes the test rows of the marked trees of [\p first, \p last), of those
+  /// \p map is for, and calls fold(rowsOf, begin, end) for ranges that cover
+  /// the test rows once, rowsOf(t) being tree t's leaf by test row
+  /// (LeafMap::withRows). Leaves none of the trees marked.
+  template <typename Fold>
+  void foldOverTestRows(TestLeafMap& map, const std::vector<Tree>& trees,
+                        size_t first, size_t last, const Fold& fold) {
+    map.provideFor(trees, first, last);
     splitTestRows([&](size_t begin, size_t end) {
-      forest.testLeaves.route(data_, forest.trees, first, last, begin, end);
-      foldFits<std::plus<>>(
-        last - first, end - begin,
-        [&](size_t k) { return testFitByRow(forest, first + k, begin); },
-        forest.totalTestFits.data() + begin);
+      map.route(data_, trees, first, last, begin, end);
+      map.leafOf().withRows(
+        [&](const auto& rowsOf) { fold(rowsOf, begin, end); });
     });
-    forest.testLeaves.clearMarks(first, last);
+    map.clearMarks(first, last);
   }
 
   /// Recursive growth from the UNRESTRICTED prior: growth is Bernoulli in the
@@ -8046,7 +8075,7 @@ private:
   void initForestFitStorage(Forest<L, ResidT>& forest, size_t n) {
     if constexpr (leafIsConstant) {
       forest.muByTree.assign(forest.numTrees, std::vector<double>(1, 0.0));
-      forest.leafOf.assign(n * forest.numTrees, 0);
+      forest.leafOf.reset(n, forest.numTrees);
     } else {
       forest.treeFits.assign(n * forest.numTrees, 0.0);
     }
@@ -8055,21 +8084,23 @@ private:
   /// Rewrite tree t's obs-to-leaf entries for the members of nodeIndex's
   /// subtree (constant leaf): every member of a bottom node points at that
   /// node. Entries outside the subtree's segment are untouched, so an accepted
-  /// move's patch costs its repartitioned members, not n.
-  void updateLeafOfBelow(Forest<L, ResidT>& forest, size_t t, int32_t nodeIndex) {
-    Tree& tree(forest.trees[t]);
-    std::uint32_t* leaf = forest.leafOf.data() + t * data_.numObservations;
-    tree.bottomScratch.clear();
-    tree.fillBottom(nodeIndex, tree.bottomScratch);
-    for (int32_t i : tree.bottomScratch) {
-      const Node& node(tree.at(i));
-      for (size_t m = node.begin; m < node.end; ++m)
-        leaf[tree.indices[m]] = static_cast<std::uint32_t>(i);
-    }
+  /// move's patch costs its repartitioned members, not n. The map must hold the
+  /// tree: reserveForMove saw to it before the move, rebuildLeafOf before any
+  /// other change that adds nodes.
+  void updateLeafOfBelow(Forest<L, ResidT>& forest, size_t t,
+                         int32_t nodeIndex) noexcept {
+    const Tree& tree(forest.trees[t]);
+    assert(forest.leafOf.holds(tree.nodes.size()));
+    forest.leafOf.withRows([&](const auto& rowsOf) {
+      recordLeavesBelow(tree, nodeIndex, RecordLeaf{rowsOf(t)});
+    });
   }
 
-  /// Full obs-to-leaf rebuild for a wholesale partition change.
+  /// Full obs-to-leaf rebuild for a wholesale partition change. Every route
+  /// that installs a tree, drawn, grown or given, names its leaves here, so a
+  /// map too narrow for one widens here.
   void rebuildLeafOf(Forest<L, ResidT>& forest, size_t t) {
+    forest.leafOf.provideFor(forest.trees[t].nodes.size());
     updateLeafOfBelow(forest, t, 0);
   }
 
@@ -8077,22 +8108,24 @@ private:
   /// (each observation receives one map write and one add either way, so the
   /// fusion is value-identical); the data-mutation transaction runs this per
   /// tree, where the separate passes measurably cost.
-  void installLeafOfAndAddToTotal(Forest<L, ResidT>& forest, size_t t) {
-    Tree& tree(forest.trees[t]);
-    const std::vector<double>& mu(forest.muByTree[t]);
-    std::uint32_t* leaf = forest.leafOf.data() + t * data_.numObservations;
+  void installLeafOfAndAddToTotal(Forest<L, ResidT>& forest,
+                                  size_t t) noexcept {
+    const Tree& tree(forest.trees[t]);
+    const double* mu = forest.muByTree[t].data();
     double* total = forest.totalFits.data();
-    tree.bottomScratch.clear();
-    tree.fillBottom(0, tree.bottomScratch);
-    for (int32_t i : tree.bottomScratch) {
-      const Node& node(tree.at(i));
-      double value = mu[static_cast<size_t>(i)];
-      for (size_t m = node.begin; m < node.end; ++m) {
-        size_t obs = tree.indices[m];
-        leaf[obs] = static_cast<std::uint32_t>(i);
-        total[obs] += value;
-      }
-    }
+    assert(forest.leafOf.holds(tree.nodes.size()));
+    forest.leafOf.withRows([&](const auto& rowsOf) {
+      auto* leafOf = rowsOf(t);
+      using Leaf = std::remove_pointer_t<decltype(leafOf)>;
+      recordLeavesBelow(
+        tree, 0, [&](int32_t leaf, const index_t* rows, size_t count) {
+          const double value = mu[leaf];
+          for (size_t k = 0; k < count; ++k) {
+            leafOf[rows[k]] = static_cast<Leaf>(leaf);
+            total[rows[k]] += value;
+          }
+        });
+    });
   }
 
   /// Build the nullable variance forest (heteroscedastic): calibrate its scale
@@ -8388,19 +8421,19 @@ private:
     TreeParameters factors(vf.numTrees);
     for (std::size_t j = 0; j < vf.numTrees; ++j)
       recoverVarianceLeafValues(vf, j, factors[j]);
-    splitTestRows([&](std::size_t begin, std::size_t end) {
-      vf.testLeaves.route(data_, vf.trees, 0, vf.numTrees, begin, end);
-      double* fits = vf.combinedVarianceTest.data() + begin;
-      std::fill(fits, fits + (end - begin), 1.0);
-      foldFits<std::multiplies<>>(
-        vf.numTrees, end - begin,
-        [&](std::size_t j) {
-          return GatheredFit{factors[j].data(), vf.testLeaves.leafOf(j) + begin,
-                             factors[j].size()};
-        },
-        fits);
-    });
-    vf.testLeaves.clearMarks(0, vf.numTrees);
+    foldOverTestRows(
+      vf.testLeaves, vf.trees, 0, vf.numTrees,
+      [&](const auto& rowsOf, std::size_t begin, std::size_t end) {
+        double* fits = vf.combinedVarianceTest.data() + begin;
+        std::fill(fits, fits + (end - begin), 1.0);
+        foldFits<std::multiplies<>>(
+          vf.numTrees, end - begin,
+          [&](std::size_t j) {
+            return GatheredFit{factors[j].data(), LeafOfRow{rowsOf(j) + begin},
+                               factors[j].size()};
+          },
+          fits);
+      });
   }
 
   /// Rebuild the variance forest from a flat state's variance trees: rebuild
@@ -8571,30 +8604,37 @@ private:
     }
   }
 
-  /// Tree t's current fit by row: gathered from its leaf values for the
-  /// constant leaf, read from the dense slab otherwise.
-  auto treeFitByRow(const Forest<L, ResidT>& forest, size_t t) const {
-    const size_t n = data_.numObservations;
+  /// Calls use(fitOf), fitOf(t) being tree t's current fit by row, of one type
+  /// for every tree: gathered from its leaf values for the constant leaf, read
+  /// from the dense slab otherwise.
+  template <typename Use>
+  BARTCORE_ALWAYS_INLINE void withTreeFits(const Forest<L, ResidT>& forest,
+                                           const Use& use) const {
     if constexpr (leafIsConstant)
-      return GatheredFit{forest.muByTree[t].data(),
-                         forest.leafOf.data() + t * n,
-                         forest.muByTree[t].size()};
+      forest.leafOf.withRows([&](const auto& rowsOf) BARTCORE_ALWAYS_INLINE {
+        use([&](size_t t) BARTCORE_ALWAYS_INLINE {
+          return GatheredFit{forest.muByTree[t].data(), LeafOfRow{rowsOf(t)},
+                             forest.muByTree[t].size()};
+        });
+      });
     else
-      return DenseFit{forest.treeFits.data() + t * n};
+      use([&](size_t t) BARTCORE_ALWAYS_INLINE {
+        return DenseFit{forest.treeFits.data() + t * data_.numObservations};
+      });
   }
 
-  /// Forms the residual tree t owns, admitting fit, tree t's old fits, and
-  /// (t > 0) retiring tree t - 1's new fits, and hands it to the consumers,
-  /// StoreRow into treeY among them: tree t + 1 rolls on from it. The
-  /// arithmetic is double, rounded once, to ResidT.
+  /// Forms the residual tree t owns, admitting fit, tree t's old fits as
+  /// fitOf(t) gives them (withTreeFits), and (t > 0) retiring tree t - 1's new
+  /// fits, and hands it to the consumers, StoreRow into treeY among them: tree
+  /// t + 1 rolls on from it. The arithmetic is double, rounded once, to ResidT.
   ///
   /// Inlined into its callers: out of line clang cannot see that the consumers
   /// write the array the values are read from, pairs a batch's rows unevenly
   /// and runs the fused pass a tenth slower.
-  template <typename Fit, typename... Consume>
+  template <typename FitOf, typename Fit, typename... Consume>
   BARTCORE_ALWAYS_INLINE void rollPass(const Forest<L, ResidT>& forest,
                                        size_t t, const double* forestY,
-                                       const Fit& fit,
+                                       const FitOf& fitOf, const Fit& fit,
                                        const Consume&... consume) const {
     const size_t n = data_.numObservations;
     if (t == 0)
@@ -8603,15 +8643,17 @@ private:
     else
       forEachRow<ResidT>(n,
                          ResidualRolled{forest.treeY.data(), fit,
-                                        treeFitByRow(forest, t - 1)},
+                                        fitOf(t - 1)},
                          consume...);
   }
 
   /// treeY <- the residual tree t owns.
   void rollTreeResidual(Forest<L, ResidT>& forest, size_t t,
                         const double* forestY) {
-    rollPass(forest, t, forestY, treeFitByRow(forest, t),
-             StoreRow{forest.treeY.data()});
+    withTreeFits(forest, [&](const auto& fitOf) BARTCORE_ALWAYS_INLINE {
+      rollPass(forest, t, forestY, fitOf, fitOf(t),
+               StoreRow{forest.treeY.data()});
+    });
   }
 
   /// treeY <- the residual tree t owns, and its leaves' sums of it where the
@@ -8655,23 +8697,24 @@ private:
     // for the fit and the sums: a call between two reads of its address, or
     // two reads at all under gcc, loads each row's leaf twice.
     sums.reset(tree.nodes.size());
-    const GatheredFit fit = treeFitByRow(forest, t);
-    const std::uint32_t* leafOf = fit.leafOf;
+    withTreeFits(forest, [&](const auto& fitOf) BARTCORE_ALWAYS_INLINE {
+      const auto fit = fitOf(t);
 
 #ifndef NDEBUG
-    // A row the map sends to a node that is no bottom of the tree would join
-    // sums nothing reads.
-    for (size_t i = 0; i < data_.numObservations; ++i)
-      assert(leafOf[i] < tree.nodes.size() &&
-             tree.at(static_cast<int32_t>(leafOf[i])).isBottom());
+      // A row the map sends to a node that is no bottom of the tree would join
+      // sums nothing reads.
+      for (size_t i = 0; i < data_.numObservations; ++i)
+        assert(fit.leafOf(i) < tree.nodes.size() &&
+               tree.at(static_cast<int32_t>(fit.leafOf(i))).isBottom());
 #endif
 
-    // The gather this replaces walked the tree's whole index array, which
-    // the move phase then partitions; warm it here, or that phase pays the
-    // misses.
-    rollPass(forest, t, forestY, fit, WarmRows{tree.indices},
-             StoreRow{forest.treeY.data()},
-             AddToNode{LeafOfRow{leafOf}, weights, sums});
+      // The gather this replaces walked the tree's whole index array, which
+      // the move phase then partitions; warm it here, or that phase pays the
+      // misses.
+      rollPass(forest, t, forestY, fitOf, fit, WarmRows{tree.indices},
+               StoreRow{forest.treeY.data()},
+               AddToNode{fit.leafOf, weights, sums});
+    });
 
     tree.bottomScratch.clear();
     tree.fillBottom(0, tree.bottomScratch);
@@ -8692,10 +8735,12 @@ private:
   /// the trees (totalFitsSumInterval) clears them.
   void finalizeTotalFits(Forest<L, ResidT>& forest, const double* forestY) {
     if (forest.numTrees == 0) return;
-    forEachRow<double>(data_.numObservations,
-                       ResponseLess{forestY, forest.treeY.data(),
-                                    treeFitByRow(forest, forest.numTrees - 1)},
-                       StoreRow{forest.totalFits.data()});
+    withTreeFits(forest, [&](const auto& fitOf) {
+      forEachRow<double>(data_.numObservations,
+                         ResponseLess{forestY, forest.treeY.data(),
+                                      fitOf(forest.numTrees - 1)},
+                         StoreRow{forest.totalFits.data()});
+    });
   }
 
 #ifndef NDEBUG
@@ -8725,12 +8770,12 @@ private:
                             double scale) const {
     size_t n = data_.numObservations;
     if (forest.totalFits.size() < n || forest.muByTree.size() < forest.numTrees ||
-        forest.leafOf.size() < n * forest.numTrees)
+        forest.leafOf.numRows() < n)
       return true;
     for (size_t i = 0; i < n; ++i) {
       double gather = 0.0;
       for (size_t t = 0; t < forest.numTrees; ++t)
-        gather += forest.muByTree[t][forest.leafOf[t * n + i]];
+        gather += forest.muByTree[t][forest.leafOf.at(t, i)];
       double total = forest.totalFits[i];
       if (!(std::fabs(total - gather) <=
             forestCacheTolerance<ResidT> * (1.0 + std::fabs(total) + scale)))
@@ -8768,14 +8813,18 @@ private:
 
   /// totalFits += tree t's fits.
   void addTreeFitsToTotal(Forest<L, ResidT>& forest, size_t t) {
-    forEachRow<double>(data_.numObservations, treeFitByRow(forest, t),
-                       AddRow{forest.totalFits.data()});
+    withTreeFits(forest, [&](const auto& fitOf) {
+      forEachRow<double>(data_.numObservations, fitOf(t),
+                         AddRow{forest.totalFits.data()});
+    });
   }
 
   /// totalFits -= tree t's current fits, the inverse of addTreeFitsToTotal.
   void subtractTreeFitsFromTotal(Forest<L, ResidT>& forest, size_t t) {
-    forEachRow<double>(data_.numObservations, treeFitByRow(forest, t),
-                       SubtractRow{forest.totalFits.data()});
+    withTreeFits(forest, [&](const auto& fitOf) {
+      forEachRow<double>(data_.numObservations, fitOf(t),
+                         SubtractRow{forest.totalFits.data()});
+    });
   }
 
   /// Leaf parameters recovered for tree t, indexed by arena node id. The

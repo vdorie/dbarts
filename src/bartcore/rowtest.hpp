@@ -420,17 +420,21 @@ struct Multiply {
   }
 };
 
-/// Writes the leaf each of a set of rows reached, as Tree::routeRows() hands a
-/// leaf's over.
+/// Writes the leaf each of a set of rows reached in one tree, at the width of
+/// the LeafMap that holds them, as Tree::routeRows() hands a leaf's over.
+template <typename Leaf>
 struct RecordLeaf {
-  std::uint32_t* leafOf;
+  Leaf* leafOf;
 
   void operator()(std::int32_t leaf, const index_t* rows,
                   std::size_t count) const {
-    for (std::size_t k = 0; k < count; ++k)
-      leafOf[rows[k]] = static_cast<std::uint32_t>(leaf);
+    const Leaf held = static_cast<Leaf>(leaf);
+    assert(static_cast<std::int32_t>(held) == leaf);
+    for (std::size_t k = 0; k < count; ++k) leafOf[rows[k]] = held;
   }
 };
+template <typename Leaf>
+RecordLeaf(Leaf*) -> RecordLeaf<Leaf>;
 
 }  // namespace bartcore
 

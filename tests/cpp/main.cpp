@@ -142,6 +142,8 @@ int main(int argc, char** argv) {
   if (suiteSelected(filter, "rowpass")) runRowPassTests();
   // its own rngs, and draws nothing from rngState
   if (suiteSelected(filter, "treefits")) runTreeFitsTests();
+  // its own rngs, and draws nothing from rngState
+  if (suiteSelected(filter, "leafmap")) runLeafMapTests();
   // it restores rngState
   if (suiteSelected(filter, "rowtest")) runRowTestTests();
   // its own rngs, and draws nothing from rngState

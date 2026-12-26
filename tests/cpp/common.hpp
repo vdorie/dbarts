@@ -717,6 +717,7 @@ void runRowPassTests();
 /// A tree's fits by row and what is summed from them; its own rngs, and draws
 /// nothing from rngState.
 void runTreeFitsTests();
+void runLeafMapTests();
 // The row tests and the loop that moves rows; restores the shared runif01
 // stream.
 void runRowTestTests();
