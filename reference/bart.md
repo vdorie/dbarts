@@ -931,7 +931,7 @@ nobs(object, ...)
   `family = hazard(breaks = )` replaces it (a single integer bins at
   that many quantiles of those times, a boundary vector gives explicit
   right-closed intervals), and no expansion size is refused: a row takes
-  about 35 KB at the peak of a fit at `bart`'s defaults, most of it the
+  about 34 KB at the peak of a fit at `bart`'s defaults, most of it the
   kept draws of the training fits, and a fit whose projected peak
   exceeds the machine's physical memory warns once per session (class
   `dbartsMemoryWarning`) before its rows are built, then runs (see
@@ -2791,7 +2791,7 @@ fit.logit <- bart(y.bin ~ x.bin, family = "logistic",
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001076
+#> total seconds in loop: 0.001279
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 3 2 2 1 3 3 3 2 1 2 2 3 2 3 
@@ -2828,7 +2828,7 @@ fit.shallow <- bart(y.bin ~ x.bin, power = 3, base = 0.5,
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000603
+#> total seconds in loop: 0.000712
 #> 
 #> Tree sizes, last iteration:
 #> [1] 1 2 2 1 1 2 3 1 3 1 1 1 1 1 1 2 1 1 
@@ -2863,7 +2863,7 @@ fit.dart <- bart(y.bin ~ x.bin, split.probs = dart(),
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000956
+#> total seconds in loop: 0.001087
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 1 2 2 2 3 2 2 3 2 2 3 2 2 2 2 2 1 
@@ -2917,7 +2917,7 @@ fit.bcf <- bart(y ~ forest(x1 + x2) + forest(x1 + x2, basis = factor(z)),
 #>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)
 #>   trees: 10, 50; 60 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.001309
+#> total seconds in loop: 0.001586
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 2 3 3 2 4 3 

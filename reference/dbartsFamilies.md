@@ -150,12 +150,12 @@ A list of functions:
   subjects give about 500,000 rows) and on a grid of \\K\\ periods as
   \\K\\ times the subjects. Memory, not time, is what a row costs: at
   [`bart`](https://vdorie.github.io/dbarts/reference/bart.md)'s defaults
-  (four chains of 500 kept draws, 75 trees) about 35 KB a row at its
+  (four chains of 500 kept draws, 75 trees) about 34 KB a row at its
   peak, about 32 KB of which are the kept draws of the training fits (8
   bytes a draw a chain in the fit returned, and about 16 while they are
-  copied out), so a million rows take about 35 GB.
-  `keepTrainingFits = FALSE` leaves about 3 KB a row: about 300 bytes
-  the chains share and about 620 a chain, 8 bytes a tree. A predictor
+  copied out), so a million rows take about 34 GB.
+  `keepTrainingFits = FALSE` leaves about 2 KB a row: about 300 bytes
+  the chains share and about 400 a chain, 5 bytes a tree. A predictor
   column beyond three adds about 34 bytes a row, and a held-out subject
   passed as `test` is expanded to every period. No row count is refused:
   when the peak projected from these figures exceeds the machine's
