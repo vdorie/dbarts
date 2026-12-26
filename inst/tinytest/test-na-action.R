@@ -2065,16 +2065,15 @@ if (requireNamespace("Matrix", quietly = TRUE)) {
   ))
   expect_identical(unclass(given)[1:5], unclass(asLm)[1:5])
 
-  # it is stored sparse again where it holds as few values as the engine keeps
-  # sparse, or no more than the caller's column did, and where the caller's
-  # was denser than that
+  # it is stored sparse again where that takes less memory: below two thirds
+  # of the values stored, or half of a factor's
   storedSparse <- function(x, ...) {
     object <- dbarts::dbartsData(x, rowData$y, ...)
     x <- dbarts:::dataPredictors(dbarts:::resolveDataObject(object))
     if (is.matrix(x)) rep_len(FALSE, ncol(x)) else x$map < 0L
   }
   few <- replace(numeric(60L), 1:6, NA)
-  many <- replace(rep_len(c(0, 2, 3), 60L), 1L, NA)
+  many <- replace(rep_len(c(0, 0, 2, 3, 0), 60L), 1L, NA)
   fill <- function(with) {
     function(o) {
       o[] <- lapply(o, function(v) replace(v, is.na(v), with))
@@ -2100,8 +2099,62 @@ if (requireNamespace("Matrix", quietly = TRUE)) {
   )
   expect_identical(
     storedSparse(columns, na.action = shifted),
-    c(FALSE, FALSE, TRUE)
+    c(FALSE, FALSE, FALSE)
   )
+  holding <- function(stored) {
+    function(o) {
+      o$few <- rep(c(1, 0), c(stored, 60L - stored))
+      o
+    }
+  }
+  expect_true(storedSparse(columns, na.action = holding(39L))[2L])
+  expect_false(storedSparse(columns, na.action = holding(40L))[2L])
+  leveled <- data.frame(x1 = rowData$x2)
+  leveled$f <- sparseFactor(
+    factor(rep(c("a", "b"), c(50L, 10L))),
+    reference = "a"
+  )
+  taking <- function(stored) {
+    function(o) {
+      o$f <- factor(rep(c("b", "a"), c(stored, 60L - stored)), c("a", "b"))
+      o
+    }
+  }
+  expect_true(storedSparse(leveled, na.action = taking(29L))[2L])
+  expect_false(storedSparse(leveled, na.action = taking(30L))[2L])
+
+  # which way it is stored moves the last digits of a fit alone
+  y <- rowData$y
+  asked <- function(data, action) {
+    fit <- dbarts::bart(
+      y ~ s + x1,
+      data,
+      na.action = action,
+      n.trees = 10L,
+      n.samples = 10L,
+      n.burn = 5L,
+      n.chains = 1L,
+      n.threads = 1L,
+      seed = 4L,
+      verbose = FALSE
+    )
+    fit$yhat.train
+  }
+  own <- function(o) o[stats::complete.cases(o), ]
+  for (stored in c(9L, 18L, 36L, 54L)) {
+    ordinary <- data.frame(y = y, s = 0, x1 = seq_len(60L))
+    ordinary$s[seq(1L, by = 7L, length.out = stored) %% 60L + 1L] <- 2 +
+      seq_len(stored)
+    ordinary$x1[3L] <- NA
+    held <- ordinary
+    held$s <- methods::as(ordinary$s, "sparseVector")
+    expect_equal(asked(held, own), asked(ordinary, own), tolerance = 1e-9)
+    expect_equal(
+      asked(held, own),
+      asked(held, stats::na.omit),
+      tolerance = 1e-9
+    )
+  }
   block <- asSparse(cbind(few, few))
   held <- function(...) {
     object <- dbarts::dbartsData(block, rowData$y, ...)

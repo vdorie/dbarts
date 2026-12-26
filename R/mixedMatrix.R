@@ -210,9 +210,10 @@ sparseMissingColumn <- function(columns, n) {
 
 ## What a caller's own 'na.action' returned for the sparse predictor 'column',
 ## of which it was given every value (denseColumn): sparse again where it is
-## still of that kind and stores no more than the share of the values that the
-## engine keeps sparse, or no more values than the caller's did, or where the
-## caller's was denser than that share itself; else as it is.
+## still of that kind and takes less memory so, else as it is. A stored number
+## takes 12 bytes, with its position, against 8 for each row, so that is below
+## two thirds of the values; a factor's stored level takes 8 against 4, so below
+## half.
 sparseAgain <- function(returned, column) {
   again <- if (methods::is(column, "sparseFactor")) {
     # a sparseFactor has no missing level, which addNA() makes
@@ -237,13 +238,11 @@ sparseAgain <- function(returned, column) {
       )
     }
   }
-  stored <- length(column@i)
-  denser <- stored > sparseIndicatorDensity * length(column)
-  most <- max(stored, sparseIndicatorDensity * length(returned))
-  if (is.null(again) || !(denser || length(again@i) <= most)) {
-    returned
-  } else {
+  share <- if (methods::is(column, "sparseFactor")) 1 / 2 else 2 / 3
+  if (!is.null(again) && length(again@i) < share * length(returned)) {
     again
+  } else {
+    returned
   }
 }
 
