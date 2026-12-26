@@ -107,6 +107,7 @@ updatePredictorPerObservationJointly <- function(
       ),
       columnIndices[i]
     )
+    dropOutsideValues(samplers[[i]])
     recordMissingSeen(samplers[[i]], ptrs[[i]])
   }
 

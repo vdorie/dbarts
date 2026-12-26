@@ -308,7 +308,11 @@ fitWeightsRecord <- function(sampler) {
 ## a value.
 samplerBasisTerms <- function(sampler) {
   records <- sampler$model@forests
-  terms <- lapply(records, methods::slot, "basis.term")
+  terms <- lapply(records, function(record) {
+    # the training rows' values are the sampler's, for its own rows
+    term <- record@basis.term
+    term[names(term) != "training"]
+  })
   if (all(vapply(terms, is.null, NA))) {
     return(NULL)
   }

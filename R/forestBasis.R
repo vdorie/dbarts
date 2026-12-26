@@ -1556,8 +1556,8 @@ cutBasisFrame <- function(frame, rows) {
 ## compute comes from every row, as in lm(). Returns list(basis = ,
 ## record = ), the record being what builds the same columns at new rows: R's
 ## terms with their environment, the levels of the frame's factors, the levels
-## kept, the basis's text, the columns of the data it names and the number of
-## rows it was read over.
+## kept, the basis's text and, where it reads variables outside the data, their
+## values at the training rows.
 buildCodeBasis <- function(read, rows = NULL, allowEmptyColumns = FALSE) {
   frame <- read$frame
   terms <- attr(frame, "terms")
@@ -1568,19 +1568,32 @@ buildCodeBasis <- function(read, rows = NULL, allowEmptyColumns = FALSE) {
     read$label,
     allowEmptyColumns = allowEmptyColumns
   )
+  # code that names no column was evaluated once, where it was written, and is
+  # not again before new rows ask (replayForestBasis)
+  stored <- if (is.null(read$data)) {
+    named <- columnsRead(terms)
+    values <- mget(
+      named,
+      envir = environment(terms),
+      ifnotfound = list(NULL),
+      inherits = TRUE
+    )
+    perRow <- vapply(values, function(x) NROW(x) == nrow(frame), NA)
+    structure(terms, training = values[perRow])
+  } else {
+    storeTerms(terms, read$data, keepsEnvironment = TRUE)
+  }
+  training <- attr(stored, "training")
   list(
     basis = built$basis,
-    record = list(
-      # code that names no column was evaluated once, where it was written, and
-      # is not again before new rows ask (replayForestBasis)
-      terms = if (is.null(read$data)) {
-        terms
-      } else {
-        storeTerms(terms, read$data, keepsEnvironment = TRUE)
-      },
-      xlev = stats::.getXlevels(terms, frame),
-      levels = built$levels,
-      label = read$label
+    record = c(
+      list(
+        terms = structure(stored, training = NULL),
+        xlev = stats::.getXlevels(terms, frame),
+        levels = built$levels,
+        label = read$label
+      ),
+      if (!is.null(training)) list(training = training)
     )
   )
 }
@@ -2309,13 +2322,25 @@ refuseBasisLength <- function(numRows, source, numObservations, index, labels) {
 ## What the model records of each forest's basis (buildFitBases): the record
 ## of a basis written as code, which builds it again at new rows, the text of
 ## a held basis kept by it, from which the forest's label is derived; NULL
-## where no forest has either.
-fitBasisRecords <- function(built) {
+## where no forest has either. A training value the data or an earlier record
+## keep is left out.
+fitBasisRecords <- function(built, data) {
   if (is.null(built) || all(vapply(built$codeLabels, is.null, NA))) {
     return(NULL)
   }
   records <- built$records
+  kept <- predictorAttr(data, "outside.values")
   for (index in seq_along(records)) {
+    values <- records[[index]]$training
+    if (!is.null(values)) {
+      again <- vapply(
+        names(values),
+        function(name) identical(values[[name]], kept[[name]]),
+        NA
+      )
+      records[[index]]$training <- values[!again]
+      kept <- c(kept, values[!again])
+    }
     if (is.null(records[[index]]) && !is.null(built$codeLabels[[index]])) {
       records[index] <- list(list(label = built$codeLabels[[index]]))
     }

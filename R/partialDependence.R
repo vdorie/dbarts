@@ -974,10 +974,10 @@ pdbart.setVariables <- function(rows, keys, values) {
 
 # The variables of a terms record on the rows it was made from, as
 # get_all_vars() collects them; of a record that reads any outside the data,
-# the columns new rows would need, a held variable's own value among them
-# (storeTerms).
-variablesOfTerms <- function(terms, data, env) {
-  if (is.null(attr(terms, "reads"))) {
+# the columns new rows would need, with the values 'kept' for them. Of a basis
+# that reads no column 'kept' has them all ('noColumn').
+variablesOfTerms <- function(terms, data, env, kept, noColumn = FALSE) {
+  if (is.null(attr(terms, "reads")) && !noColumn) {
     environment(terms) <- env
     return(
       if (is.null(data)) {
@@ -987,13 +987,16 @@ variablesOfTerms <- function(terms, data, env) {
       }
     )
   }
-  outside <- attr(terms, "outside")
-  variables <- as.list(attr(terms, "variables"))[-1L]
-  names(variables) <- modelFrameNames(terms)
-  read <- columnsRead(terms)
+  read <- if (noColumn) names(kept) else columnsRead(terms)
+  if (!all(names(attr(terms, "outside")) %in% names(kept))) {
+    stop("a variable outside the data was not kept")
+  }
   values <- lapply(read, function(name) {
-    held <- isTRUE(as.vector(outside[name]))
-    eval(if (held) variables[[name]] else as.name(name), data, env)
+    if (name %in% names(kept)) {
+      kept[[name]]
+    } else {
+      eval(as.name(name), data, env)
+    }
   })
   rows <- if (is.null(data)) {
     data.frame(row.names = seq_len(NROW(values[[1L]])))
@@ -1034,14 +1037,17 @@ pdbart.trainingRows <- function(
   if (isFALSE(data)) {
     refuse()
   }
-  # a variable the data does not carry is found where pdbart was called, as
-  # the call's own data is
-  readRows <- function(terms, env) {
+  # with no data a variable is found where pdbart was called, as the call's own
+  # data is; one outside the data has the values the fit kept
+  kept <- predictorAttr(sampler$data, "outside.values")
+  readRows <- function(terms, env, noColumn = FALSE) {
     tryCatch(
       variablesOfTerms(
         terms,
         if (!is.null(data)) as.data.frame(data[[1L]]),
-        env
+        env,
+        kept,
+        noColumn
       ),
       error = function(e) NULL
     )
@@ -1054,7 +1060,19 @@ pdbart.trainingRows <- function(
       if (is.null(basisTerm)) {
         next
       }
-      basisRows <- readRows(basisTerm$terms, environment(basisTerm$terms))
+      own <- basisTerm$training
+      # two variables of one name cannot both be a column of the rows
+      for (name in intersect(names(own), names(rows))) {
+        if (!identical(unname(own[[name]]), unname(rows[[name]]))) {
+          refuse()
+        }
+      }
+      kept <- c(kept, own)
+      basisRows <- readRows(
+        basisTerm$terms,
+        environment(basisTerm$terms),
+        !is.null(own) && is.null(attr(basisTerm$terms, "reads"))
+      )
       if (is.null(basisRows) || nrow(basisRows) != nrow(rows)) {
         next
       }
@@ -1080,62 +1098,7 @@ pdbart.trainingRows <- function(
   for (name in sparse) {
     rows[[name]] <- subsetSparseColumn(data[[1L]][[name]], index)
   }
-  pdbart.refuseChanged(sampler, rows, caller)
   rows
-}
-
-# Stops where a fit read variables outside its data and 'rows', which have them
-# as they are now, do not give the predictors and the bases it was made with.
-pdbart.refuseChanged <- function(sampler, rows, caller) {
-  outside <- function(terms) names(attr(terms, "outside"))
-  gives <- function(coded, kept) {
-    isTRUE(all(sameRows(unname(as.matrix(coded)), unname(as.matrix(kept)))))
-  }
-  changed <- outside(predictorAttr(sampler$data, "terms"))
-  if (!is.null(changed)) {
-    kept <- dataPredictorMatrix(sampler$data)
-    period <- ncol(kept)
-    same <- if (is.null(sampler$model@hazard.periods)) {
-      gives(validateXTest(rows, dataPredictors(sampler$data), FALSE), kept)
-    } else {
-      first <- kept[, period] == 1
-      gives(
-        pdbart.codeSubjects(sampler, rows),
-        kept[first, -period, drop = FALSE]
-      )
-    }
-    if (same) {
-      changed <- NULL
-    }
-  }
-  forests <- sampler$model@forests
-  for (k in seq_along(forests)) {
-    term <- forests[[k]]@basis.term
-    # a basis that read no column of the data has nothing noted yet
-    # (buildCodeBasis)
-    names <- if (is.null(attr(term$terms, "reads"))) {
-      columnsRead(term$terms)
-    } else {
-      outside(term$terms)
-    }
-    if (
-      length(names) > 0L &&
-        !gives(replayForestBasis(term, rows, k), dataBases(sampler$data)[[k]])
-    ) {
-      changed <- c(changed, names)
-    }
-  }
-  if (length(changed) > 0L) {
-    stop(
-      "'",
-      caller,
-      "' reads the fit's rows again, and ",
-      paste0("'", unique(changed), "'", collapse = ", "),
-      ", outside its data, is not what it was at the fit; give the rows as ",
-      "'newdata'",
-      call. = FALSE
-    )
-  }
 }
 
 # 'average.weights' checked and kept as given, or NULL when absent.
@@ -1199,7 +1162,7 @@ pdbart.storedOffset <- function(
 # the training rows is evaluated here, which predict does not do.
 pdbart.offsetAt <- function(sampler, held, rows) {
   argument <- dataWritten(sampler$data, "offset")
-  if (!is.null(held) || !isTRUE(argument$training.rows)) {
+  if (!is.null(held) || !isFALSE(evaluateOffsetArgument(argument, rows))) {
     return(held)
   }
   evaluateOffsetArgument(argument, rows, training = TRUE)

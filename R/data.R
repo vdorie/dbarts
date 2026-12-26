@@ -2024,7 +2024,8 @@ storeExpression <- function(
       reads = c(fixed, cut),
       outside = if (!is.null(columns)) cut[!cut %in% columns],
       held = held,
-      values = outside
+      values = outside,
+      training = if (held) all
     )
   }
   if (isS4(all)) {
@@ -2159,7 +2160,9 @@ predictorTerms <- function(modelTerms, data) {
 ## needs, by the variable's name, and "outside" those of them that the fit found
 ## outside its data, TRUE for a held variable; neither is there where every
 ## variable reads the columns it names and nothing else. With `keepsEnvironment`
-## the record's own environment stays, and has the "values".
+## the record's own environment stays, and has the "values". "training" has the
+## training rows' values of what is "outside", for its caller to take off the
+## record (takeTerms): new rows are never read from them.
 storeTerms <- function(terms, data, keepsEnvironment = FALSE) {
   predvars <- attr(terms, "predvars")
   if (is.null(predvars)) {
@@ -2207,8 +2210,58 @@ storeTerms <- function(terms, data, keepsEnvironment = FALSE) {
   if (keepsEnvironment || !all(plain)) {
     attr(terms, "reads") <- structure(reads, names = named)
     attr(terms, "outside") <- if (length(outside) > 0L) outside
+    training <- c(
+      do.call(c, lapply(stored[!held], function(x) x$values[x$outside])),
+      structure(lapply(stored[held], `[[`, "training"), names = named[held])
+    )
+    training <- training[!duplicated(names(training))]
+    attr(terms, "training") <- if (length(training) > 0L) training
   }
   terms
+}
+
+## A formula fit's design with its predictor terms, and beside them the training
+## rows' values of the variables outside the data, which a reader of the fit's
+## own rows takes (outsideValues).
+takeTerms <- function(x, terms) {
+  attr(x, "outside.values") <- attr(terms, "training")
+  attr(terms, "training") <- NULL
+  attr(x, "terms") <- terms
+  x
+}
+
+## Those values, for the rows the fit's data had before 'subset' and na.action;
+## NULL where the fit has none, and stops where new predictors have replaced the
+## rows they were for (dropOutsideValues).
+outsideValues <- function(data) {
+  outside <- names(attr(predictorAttr(data, "terms"), "outside"))
+  values <- predictorAttr(data, "outside.values")
+  if (!all(outside %in% names(values))) {
+    stop(
+      "the fit's predictors have been changed, and its rows cannot be read ",
+      "again",
+      call. = FALSE
+    )
+  }
+  values
+}
+
+## Takes those values, and those the bases keep (fitBasisRecords), off a sampler
+## whose predictors or whose basis were replaced: its rows are no longer theirs.
+dropOutsideValues <- function(sampler) {
+  data <- heldData(sampler)
+  if (!is.null(data@layout$coding$outside.values)) {
+    layout <- data@layout
+    layout$coding$outside.values <- NULL
+    putHeldData(sampler, putSlot(data, "layout", layout))
+  }
+  model <- get0("modelHeld", envir = as.environment(sampler), inherits = FALSE)
+  for (index in seq_along(model@forests)) {
+    if (length(model@forests[[index]]@basis.term$training) > 0L) {
+      model@forests[[index]]@basis.term$training <- list()
+      assign("modelHeld", model, envir = as.environment(sampler))
+    }
+  }
 }
 
 ## A terms record as model.frame() takes it, with its "values" for environment.
@@ -2470,8 +2523,9 @@ formulaTermOffset <- function(x.train, newdata, argument) {
 ## call$offset, `text`, the expression for messages, NULL for a plain vector,
 ## `training.rows`, whether it has one value for each training row that came from
 ## no column of the data, and `outside`, the columns that other rows can have such
-## values in, NULL for none. The values of `outside` at the training rows are among `values`, for
-## partial dependence. An argument forwarded through a wrapper's dots is
+## values in, NULL for none. The values of `outside` at the training rows, for
+## partial dependence, are among `values` or, where the predictors read the
+## variable too, with theirs (outsideValues). An argument forwarded through a wrapper's dots is
 ## recovered as written.
 offsetArgumentFormula <- function(
   expr,
@@ -5458,10 +5512,7 @@ dbartsData <- function(
       )
     }
     termTemplates <- c(termTemplates, columnTemplates(predictorFrame))
-    attr(x, "terms") <- predictorTerms(
-      modelTerms,
-      if (!dataIsMissing) data
-    )
+    x <- takeTerms(x, predictorTerms(modelTerms, if (!dataIsMissing) data))
 
     if (!testIsMissing) {
       testCall <- matchedCall
@@ -5604,7 +5655,7 @@ dbartsData <- function(
       # (extractMultinomialFormulaData)
       termTemplates <- columnTemplates(x)
       x <- makeModelMatrix(x)
-      attr(x, "terms") <- attr(formula, "dbartsTerms")
+      x <- takeTerms(x, attr(formula, "dbartsTerms"))
     } else if (!isS4(x) && !inherits(x, "dbartsMixedMatrix")) {
       for (attributeName in names(attributes(formula))) {
         # the cut has already left a vector's names those of its rows
@@ -6026,6 +6077,15 @@ dbartsData <- function(
       "frame"
     }
   }
+  # a value the predictors keep is read from the fit's rows
+  kept <- attr(x, "outside.values")
+  shared <- intersect(offsetArgument$outside, names(kept))
+  shared <- shared[vapply(
+    shared,
+    function(name) identical(offsetArgument$values[[name]], kept[[name]]),
+    NA
+  )]
+  offsetArgument$values[shared] <- NULL
   dataWritten(result, "offset") <- offsetArgument
   if (testOffsetFromOffset && !is.null(result@offset.test)) {
     dataWritten(result, "offset.test") <- "offset"

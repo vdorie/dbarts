@@ -1608,6 +1608,7 @@ permutePredictorColumns <- function(x, order, x.train) {
     for (name in c("values", "reads", "outside")) {
       attr(attr(result, "terms"), name) <- attr(newTerms, name)
     }
+    attr(result, "outside.values") <- attr(x, "outside.values")
   }
   result
 }
@@ -2062,6 +2063,9 @@ bartcoreSamplerSetPredictor <- function(
         }
       )
     }
+  }
+  if (forceUpdate || isTRUE(updateSuccessful)) {
+    dropOutsideValues(sampler)
   }
   recordMissingSeen(sampler, ptr)
   # a grid or a standardization derived again for the new values is the

@@ -402,7 +402,8 @@ predictorAttrNames <- c(
   "varTypes",
   "factor.levels",
   "indicator.levels",
-  "terms"
+  "terms",
+  "outside.values"
 )
 
 ## The attributes the predictors' stand-in on a sampler's data carries, and the
@@ -411,7 +412,8 @@ standInAttrs <- c("term.labels", "drop")
 
 ## What the predictors' builders recorded of them: "term.labels", "terms",
 ## "factor.levels", and for a design of indicators "drop" and
-## "indicator.levels", its factor levels. The predictors carry it as attributes
+## "indicator.levels", its factor levels, and "outside.values" (takeTerms). The
+## predictors carry it as attributes
 ## on a block-holding object. A sampler's data keep standInAttrs on the
 ## stand-in in x and the rest in the layout, for its model frame does not
 ## answer for them: a sparse factor's column is not in it, nor is any

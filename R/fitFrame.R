@@ -222,9 +222,8 @@ fitFrame <- function(object, env, dots = list(), generic = NULL) {
       )
     }
   } else {
-    # the rows are the fit's, whose variables are where its formula was made
-    values <- valuesAtFormula(terms, environment(first))
-    terms <- termsAsWritten(terms)
+    # the rows are the fit's
+    values <- c(attr(terms, "values"), outsideValues(data))
   }
   call$formula <- termsWithResponse(terms, attr(terms, "response.variable"))
   attr(call$formula, "offset") <- if (!is.null(offsets)) offsets + 1L
@@ -237,36 +236,6 @@ fitFrame <- function(object, env, dots = list(), generic = NULL) {
   call$xlev <- stats::.getXlevels(attr(frame, "terms"), frame)
   call[names(given)] <- given
   eval(call, env)
-}
-
-## The constants a fit's terms are evaluated with (storeTerms) and the variables
-## found outside its data, read again in `env`, where its formula was made: those
-## of a held term, written with them, among them.
-valuesAtFormula <- function(terms, env) {
-  outside <- attr(terms, "outside")
-  if (is.null(outside)) {
-    return(attr(terms, "values"))
-  }
-  variables <- as.list(attr(terms, "variables"))[-1L]
-  held <- modelFrameNames(terms) %in% names(outside)[outside]
-  names <- c(
-    names(outside)[!outside],
-    unlist(lapply(variables[held], expressionDataNames))
-  )
-  found <- lapply(names, get0, envir = env)
-  names(found) <- names
-  values <- c(attr(terms, "values"), found[!vapply(found, is.null, NA)])
-  values[!duplicated(names(values))]
-}
-
-## A fit's terms with each held variable evaluated as it was written, for the
-## fit's own rows.
-termsAsWritten <- function(terms) {
-  outside <- attr(terms, "outside")
-  for (i in which(modelFrameNames(terms) %in% names(outside)[outside])) {
-    attr(terms, "predvars")[[i + 1L]] <- attr(terms, "variables")[[i + 1L]]
-  }
-  terms
 }
 
 ## A fit's 'offset' argument on the rows of model.frame()'s 'data', as predict

@@ -361,23 +361,103 @@ plotted <- function(data, xind) {
 expect_equal(plotted(d, "x1"), plotted(whole, "x1"))
 expect_equal(plotted(d, "v"), plotted(whole, "v"))
 
-# variables that are no longer what they were at the fit are not read
-changing <- v
-outside <- fitTo(y ~ x1 + changing)
+# the training rows' values are the fit's, whatever the variables are now
 curveOf <- function(fit) {
   pdbart(fit, xind = "x1", levs = list(c(-1, 1)), pl = FALSE)$fd[[1L]]
 }
+inFunction <- function(formula, ...) {
+  own <- v
+  parts <- list(own = v)
+  multiplier <- b
+  environment(formula) <- environment()
+  fitTo(formula, ...)
+}
+outside <- inFunction(y ~ x1 + own)
 expect_equal(curveOf(outside), plotted(whole, "x1"))
-changing <- v + 3
-expect_error(curveOf(outside), "'changing', outside its data, is not what")
-changing <- v[-1L]
-expect_error(curveOf(outside), "give the rows as 'newdata'")
+expect_equal(
+  pd2bart(outside, xind = c("x1", "own"), pl = FALSE)$fd,
+  pd2bart(fitTo(y ~ x1 + v, whole), xind = c("x1", "v"), pl = FALSE)$fd
+)
+expect_equal(
+  model.frame(outside, subset = d$x1 > 0)$own,
+  v[d$x1 > 0]
+)
+expect_equal(
+  dim(model.matrix(outside, subset = d$x1 > 0)),
+  c(sum(d$x1 > 0), 3L)
+)
+expect_equal(curveOf(inFunction(y ~ x1 + parts$own)), plotted(whole, "x1"))
+expect_equal(
+  curveOf(inFunction(y ~ forest(x1) + forest(x1, basis = multiplier))),
+  curveOf(fitTo(y ~ forest(x1) + forest(x1, basis = b), cbind(d, b = b)))
+)
+changing <- v
+outside <- fitTo(y ~ x1 + changing, offset = changing + 0)
+inside <- fitTo(y ~ x1 + v, whole, offset = v + 0)
+changing <- v[-1L] + 3
+expect_equal(curveOf(outside), curveOf(inside))
 rm(changing)
+expect_equal(curveOf(outside), curveOf(inside))
+# and kept once
+record <- dbarts:::dataWritten(outside$fit$data, "offset")
+expect_identical(names(record$values), character())
+
+# no path with new rows reads them
+spoil <- function(fit) {
+  held <- fit$fit$dataHeld
+  held@layout$coding$outside.values$v <- "not a number"
+  fit$fit$dataHeld <- held
+  fit
+}
+outside <- fitTo(y ~ x1 + v)
+spoiled <- spoil(fitTo(y ~ x1 + v))
+expect_error(curveOf(spoiled), "give the rows as 'newdata'")
+for (rows in list(d, d[1:7, ])) {
+  given <- cbind(rows, v = rev(rows$x1))
+  expect_error(predict(spoiled, rows), "'v' is not a column")
+  expect_error(spoiled$fit$predict(rows), "'v' is not a column")
+  expect_error(spoiled$fit$setTestPredictor(rows), "'v' is not a column")
+  expect_error(model.frame(spoiled, data = rows), "'v' is not a column")
+  expect_error(
+    pdbart(spoiled, xind = "x1", newdata = rows, pl = FALSE),
+    "'v' is not a column"
+  )
+  expect_equal(predict(spoiled, given), predict(outside, given))
+  expect_equal(spoiled$fit$predict(given), outside$fit$predict(given))
+  expect_equal(
+    model.frame(spoiled, data = given),
+    model.frame(outside, data = given)
+  )
+}
+
+# they go when the predictors or a basis are replaced, and change with the data
+outside <- fitTo(y ~ x1 + v)
+outside$fit$setPredictor(rev(v), "v", forceUpdate = TRUE)
 expect_error(curveOf(outside), "give the rows as 'newdata'")
+expect_error(model.frame(outside, subset = d$x1 > 0), "have been changed")
+outside <- fitTo(y ~ x1 + v)
+inside <- fitTo(y ~ x1 + v, whole)
+other <- transform(whole, v = rev(v))
+outside$fit$setData(local({
+  v <- rev(v)
+  dbartsData(y ~ x1 + v, d)
+}))
+inside$fit$setData(dbartsData(y ~ x1 + v, other))
+expect_equal(
+  pdbart(outside, xind = "x1", levs = list(c(-1, 1)), pl = FALSE)$fd,
+  pdbart(
+    inside,
+    xind = "x1",
+    levs = list(c(-1, 1)),
+    newdata = other,
+    pl = FALSE
+  )$fd
+)
+outside$fit$setData(dbartsData(whole[c("x1", "v")], d$y))
+expect_null(dbarts:::predictorAttr(outside$fit$data, "outside.values"))
 outside <- fitTo(y ~ forest(x1) + forest(x1, basis = b))
-b <- -b
-expect_error(curveOf(outside), "'b', outside its data, is not what")
-b <- -b
+outside$fit$setForestBasis(2, -b)
+expect_error(curveOf(outside), "'b'")
 
 # what a fit keeps ------------------------------------------------------------
 

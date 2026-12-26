@@ -310,7 +310,9 @@
             \code{$predict} and \code{$setTestPredictor}, and
             \code{model.frame} and \code{model.matrix} with \code{data} now
             stop and name it, however many new rows there are: add it to
-            them as a column, or use \code{fitted} for the training rows. 0.9-34 gave as many
+            them as a column, or use \code{fitted} for the training rows. The
+            fit keeps the training rows' values for \code{pdbart} and
+            \code{model.frame} alone. 0.9-34 gave as many
             new rows as training rows the training rows' values, with no
             message. A variable with one value for all rows, such as
             \code{k} in \code{I(x * k)}, still keeps its value from the

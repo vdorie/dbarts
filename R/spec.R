@@ -2191,7 +2191,7 @@ dbartsSpec <- function(
     )
   }
   data <- installFitBases(data, built)
-  basisRecords <- fitBasisRecords(built)
+  basisRecords <- fitBasisRecords(built, data)
 
   spec <- resolveSamplerSpec(
     matchedCall,

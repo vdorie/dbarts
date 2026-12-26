@@ -623,6 +623,7 @@ appendHazardPeriodColumn <- function(x, period) {
   # read back by name
   if (!is.null(kept$terms)) {
     attr(out, "terms") <- kept$terms
+    attr(out, "outside.values") <- kept$outside.values
   }
   out
 }
@@ -2096,7 +2097,7 @@ dbarts <- function(
       )
     }
     data <- installFitBases(data, built)
-    basisRecords <- fitBasisRecords(built)
+    basisRecords <- fitBasisRecords(built, data)
   }
 
   # a term's predictors name design columns, which exist only now
@@ -5182,6 +5183,7 @@ dbartsSampler <- setRefClass(
       if (inherits(tryResult, "error")) {
         stop(tryResult)
       }
+      dropOutsideValues(.self)
 
       if (resolveUpdateState(updateState, control)) {
         storeState(ptr)
