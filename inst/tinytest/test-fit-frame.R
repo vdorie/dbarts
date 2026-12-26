@@ -351,6 +351,61 @@ expect_error(
   "did not keep its call"
 )
 
+# a fit made from a data object has no formula in its call, so its rows are not
+# looked up among the caller's variables: 'data' says where they are
+local({
+  y <- c(100, 200)
+  a <- c(1, 2)
+  b <- c(3, 4)
+  for (keep in c(TRUE, FALSE)) {
+    fit <- fitOf(quote(bart(dbartsData(y ~ a + b, d[1:30, ]))), keep)
+    for (given in list(list(subset = 1:2), list(na.action = na.omit))) {
+      expect_identical(
+        refusal(do.call(model.frame, c(list(fit), given))),
+        paste0(
+          "to use '",
+          names(given),
+          "' with model.frame() of this fit, also give 'data': the fit was ",
+          "made from a data object"
+        )
+      )
+    }
+    expect_identical(nrow(model.frame(fit, data = d, subset = 1:5)), 5L)
+  }
+})
+# a formula fit made without 'data' reads them there, as lm does
+local({
+  y <- d$y
+  a <- d$a
+  fit <- fitOf(quote(bart(y ~ a)), FALSE)
+  expect_equal(
+    as.list(model.frame(fit, subset = 1:5)),
+    as.list(model.frame(lm(y ~ a), subset = 1:5))
+  )
+})
+# the fit's contrasts and orderings go with other rows, as lm's do
+coded <- d
+contrasts(coded$g) <- contr.sum(3L)
+asText <- d
+asText$level <- as.character(d$level)
+fit <- fitOf(quote(bart(y ~ g + level + a, coded)), FALSE)
+theirs <- lm(y ~ g + level + a, coded)
+for (given in list(
+  list(data = d),
+  list(data = asText),
+  list(subset = 1:12)
+)) {
+  expect_equal(
+    do.call(model.matrix, c(list(fit), given)),
+    do.call(model.matrix, c(list(theirs), given))
+  )
+}
+own <- list(g = "contr.treatment")
+expect_identical(
+  colnames(model.matrix(fit, data = coded, contrasts.arg = own))[2:3],
+  c("gb", "gc")
+)
+
 fit <- fitOf(quote(bart(y ~ a + b, d)), FALSE)
 # data changed since the fit are the data shown
 before <- d
@@ -391,6 +446,8 @@ for (now in list(
   y ~ forest(b) + forest(a, basis = z),
   y ~ forest(a) + forest(b, basis = o),
   y ~ forest(a) + forest(a + b, basis = z),
+  y ~ forest(a, n.trees = 50) + forest(b, basis = z),
+  y ~ forest(a, base = 0.5) + forest(b, basis = z),
   y ~ a + b
 )) {
   split <- now

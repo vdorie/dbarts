@@ -969,7 +969,7 @@ loneForestFormula <- function(formula) {
 
 ## The arguments of a forest() other than its predictors and basis, or NULL
 ## where it has none.
-loneForestOptions <- function(forest) {
+forestOptions <- function(forest) {
   options <- unclass(forest)
   options <- options[!names(options) %in% c("vars", "basis")]
   options <- options[!vapply(options, is.null, NA)]

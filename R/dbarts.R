@@ -2148,12 +2148,11 @@ dbarts <- function(
     }
   )
 
-  # what a formula's one forest() states goes into the fitting function's own
-  # settings, so it is noted here for formula() and update() of a fit
-  if (length(termIngestion$forests) == 1L) {
-    attr(spec$model, "forest.options") <- loneForestOptions(
-      termIngestion$forests[[1L]]
-    )
+  # what a formula's forest() states is noted for formula() and update() of a
+  # fit, which would otherwise take another formula's settings for its own
+  options <- lapply(termIngestion$forests, forestOptions)
+  if (!all(vapply(options, is.null, NA))) {
+    attr(spec$model, "forest.options") <- options
   }
 
   # a latent family's 0/1 case weights are membership, which ride the data

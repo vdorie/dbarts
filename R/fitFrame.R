@@ -181,6 +181,21 @@ fitFrame <- function(object, env, dots = list(), generic = NULL) {
     )
   }
   call <- fitDataCall(object)
+  # without a formula in the call, stats would look the names of the terms up
+  # among the caller's variables
+  if (
+    !"data" %in% names(given) &&
+      !is.formula(tryCatch(eval(call$formula, env), error = function(e) NULL))
+  ) {
+    stop(
+      "to use '",
+      names(given)[1L],
+      "' with ",
+      generic,
+      "() of this fit, also give 'data': the fit was made from a data object",
+      call. = FALSE
+    )
+  }
   call <- call[!names(call) %in% c("factors", "family")]
   call[[1L]] <- quote(stats::model.frame)
   offsets <- attr(terms, "offset")
@@ -209,11 +224,17 @@ modelMatrixOfFit <- function(object, ...) {
       call. = FALSE
     )
   }
-  stats::model.matrix(
-    attr(frame, "terms"),
-    frame,
-    contrasts.arg = dots$contrasts.arg
-  )
+  contrasts <- dots$contrasts.arg
+  other <- !all(vapply(dots[c("data", "subset", "na.action")], is.null, NA))
+  if (is.null(contrasts) && other) {
+    # the fit's own, as model.matrix() of an lm fit uses
+    own <- fitFrame(object, parent.frame())
+    contrasts <- attr(
+      stats::model.matrix(attr(own, "terms"), own),
+      "contrasts"
+    )
+  }
+  stats::model.matrix(attr(frame, "terms"), frame, contrasts.arg = contrasts)
 }
 
 ## The name a fit's call gives its first argument.
