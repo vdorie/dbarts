@@ -237,24 +237,21 @@ jobs:
   # and lazy, against each other. Statistical like the SBC arms, each arm's
   # band Bonferroni'd to a 5% false-alarm level over its functionals, so it
   # runs here, on the schedule, rather than gating pushes. The logistic arm,
-  # the slowest, took 5.4 minutes on one x86 core. nbinom-r takes a seed of its
-  # own: at the script's, its leaf count passes the band by chance on x86-64
-  # (the script's header has the runs that say so).
+  # the slowest, took 5.4 minutes on one x86 core. An arm that fires is run
+  # again at five further seeds before it fails (the script's header has the
+  # rule), which makes that 33 minutes; the step's limit allows a runner twice as
+  # slow, and the job's the setup beside it.
   geweke-latent:
     runs-on: ubuntu-latest
 
     name: geweke (${{ matrix.family }})
 
-    timeout-minutes: 60
+    timeout-minutes: 90
 
     strategy:
       fail-fast: false
       matrix:
-        family: [logistic, binomial, binomial-rule, nbinom]
-        seed: [20260818]
-        include:
-          - family: nbinom-r
-            seed: 1
+        family: [logistic, binomial, binomial-rule, nbinom, nbinom-r]
 
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
@@ -291,10 +288,8 @@ jobs:
         run: R CMD INSTALL .
 
       - name: Run the joint-distribution check
-        timeout-minutes: 30
-        run: >
-          Rscript benchmarks/R/geweke-mc.R family=${{ matrix.family }}
-          seed=${{ matrix.seed }}
+        timeout-minutes: 70
+        run: Rscript benchmarks/R/geweke-mc.R family=${{ matrix.family }}
 
   # The two Polya-Gamma arms of the matrix's count, logistic at unit weights
   # and binomial rows with the accept-or-keep step forced, each run as chunks

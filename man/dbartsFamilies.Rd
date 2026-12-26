@@ -100,11 +100,12 @@
       for shape \eqn{r}. A larger shape is closer to Poisson; \eqn{r} is
       \code{size} in \code{rnbinom} and \code{theta} in MASS and mgcv.
       \code{NULL} estimates it, under an exponential prior with rate 0.1
-      (mean 10). A positive number holds it there. Estimating the shape takes
-      longer than holding it at a whole number. Each sweep's latent draw costs
-      time in proportion to \eqn{y + r}{y + r}, so a large fixed \eqn{r} is slow: at
-      \eqn{r = 10^4}{r = 1e4}, a thousand sweeps over a thousand
-      observations take about half an hour. By \eqn{r}{r} in the hundreds
+      (mean 10). A positive number holds it there. The trees can take up some
+      of the extra spread in the counts, so an estimated shape tends to be
+      somewhat too large; predictions of new counts are not affected.
+      A fit takes longer the larger the counts are, and the larger a fixed
+      \eqn{r}: at \eqn{r = 10^4}{r = 1e4}, a thousand sweeps over a thousand
+      observations take about two minutes. By \eqn{r}{r} in the hundreds
       the model is already close to a Poisson one. A fixed shape above
       \eqn{10^6}{1e6} is refused, as a count above it is.
     }

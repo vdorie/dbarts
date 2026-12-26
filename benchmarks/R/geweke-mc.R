@@ -95,41 +95,50 @@
 # dbartsDrawLatents, which the sampler's accept-or-keep step shares nothing with
 # but the unit draw. A fresh draw shares that; tests/cpp's pgunit suite holds it
 # to PG(1, psi)'s distribution. Where b is not whole, its fraction is drawn from
-# the gamma series of the Polya-Gamma, which the sampler does not use at all. Each refresh of y marks every row, and a
-# marked row is drawn fresh, so the chain runs three sweeps between refreshes
-# and the second and third take the step from the row's own omega: the method is
-# forced to the step (setLatentMethod), except in binomial-rule, which runs the
-# automatic rule with its step region scaled by 40 (setLatentTestSettings) so the
-# binomial rows' trials straddle its edge. The step is lazy, keeping its row
-# without proposing with chance keep= (0.5 by default; setLatentTestSettings'
-# stepKeep): the lazy step keeps every distribution the step keeps, and a row
-# stepped from a value that is not a draw of its conditional (a stale latent, a
-# choice read from omega) stays there where the functionals see it, where the
-# step's proposal, accepted nearly always, would replace it. The recorded triple
-# is (theta_t, omega_t, y_t-1), omega_t being the values the last sweep's trees
-# were drawn from, so its conditional at theta_t is PG(b, psi) exactly; omega.z,
-# the rows' omega standardized by PG(b, psi)'s mean and sd and summed over
-# sqrt(n), is the omega pivot. nbinom-r starts each chain at a prior draw of r
-# installed through setState, so the chain is stationary from step 0 there too.
-# The arms: logistic (b 1), binomial (trials 2 to 90), binomial-rule, nbinom (r
-# fixed at 5) and nbinom-r (r under its prior, any positive number). An engine
-# mutant that breaks the step's exactness (the mutation battery's Polya-Gamma
-# entries) must fire one of the first four. In nbinom-r r moves on every sweep, so
-# every row is drawn fresh on every sweep: that arm holds the step on r, the fresh
-# draws at shapes that are not whole and their order.
+# the gamma series of the Polya-Gamma, which the sampler does not use at all.
+# Each refresh of y marks every row, and a marked row is drawn fresh, so the
+# chain runs three sweeps between refreshes and the second and third take the
+# step from the row's own omega: the method is forced to the step
+# (setLatentMethod), except in binomial-rule, which runs the automatic rule with
+# its step region scaled by 40 (setLatentTestSettings) so the binomial rows'
+# trials straddle its edge. The step is lazy, keeping its row without proposing
+# with chance keep= (0.5 by default; setLatentTestSettings' stepKeep): the lazy
+# step keeps every distribution the step keeps, and a row stepped from a value
+# that is not a draw of its conditional (a stale latent, a choice read from
+# omega) stays there where the functionals see it, where the step's proposal,
+# accepted nearly always, would replace it. The recorded triple is (theta_t,
+# omega_t, y_t-1), omega_t being the values the last sweep's trees were drawn
+# from, so its conditional at theta_t is PG(b, psi) exactly; omega.z, the rows'
+# omega standardized by PG(b, psi)'s mean and sd and summed over sqrt(n), is the
+# omega pivot. nbinom-r starts each chain at a prior draw of r installed through
+# setState, so the chain is stationary from step 0 there too. The arms: logistic
+# (b 1), binomial (trials 2 to 90), binomial-rule, nbinom (r fixed at 5) and
+# nbinom-r (r under its prior, any positive number). An engine mutant that
+# breaks the step's exactness (the mutation battery's Polya-Gamma entries) must
+# fire one of the first four. In nbinom-r r moves on every sweep, so every row
+# is drawn fresh on every sweep: that arm holds the step on r, the fresh draws
+# at shapes that are not whole and their order.
 #
-# nbinom-r on x86-64, full, over 16 seeds: 14 pass and two fire by chance, the
-# default (n.leaves, .0569 against a band of .0541) and 2 (log.r, .0663, and the
-# two log.omega with it). Pooled over seeds 1 to 5, 5,000 chains, the choice made
-# before they ran, and over ten seeds more, 10,000 chains, no functional passes
-# its band (log.r .0134 of .0239 and .0134 of .0171; n.leaves .0151 and .0055).
-# The weekly job runs it at seed 1. What it catches: an r 20% high at every step
-# puts log.r at z = +60; the Jacobian of log r left out, or r moved after omega,
-# lets r run off until the counts it draws are no numbers, an error.
+# What nbinom-r catches, on x86-64 in full: an r 3% high at every step puts
+# log.r at z = +11, and at +26 over the further seeds; the Jacobian of log r left
+# out puts it at -25, and there or with r moved after omega r runs off until the
+# counts it draws are no numbers, and the script stops.
+#
+# A fire at the script's seed is not yet a failure. Each check, and each null
+# self-check, is a test at 5%, so among a few arms one fires on a right sampler
+# at some changes of draws. A check that fires is run again at the five
+# furtherSeeds, and their chains are read as one test at 1% over its
+# functionals, band and z together; it fails if that fires. What fires at one
+# seed is no part of the second test, so a right sampler fails a check in fewer
+# than one stream in a thousand, and a gap wide enough to fire at one seed is
+# about twice the band of five. A run that stops (a precondition, a functional
+# that is no number, latents not drawn as the arm requires) fails at once, at
+# any seed.
 #
 # Usage: Rscript geweke-mc.R [quick] [poison=noise|sigmalag|fshrink|skip]
 #   [family=gaussian|logistic|binomial|binomial-rule|nbinom|nbinom-r]
-#   [seed=<integer>]  (the stream's seed, 20260818 by default)
+#   [seed=<integer>]  (the stream's seed, 20260818 by default; none of the
+#   furtherSeeds)
 #   [keep=<0 to 1>]   (a latent family's lazy step, 0.5 by default)
 
 suppressPackageStartupMessages(library(dbarts))
@@ -197,6 +206,11 @@ gewekeSeed <- if (length(seedArg) == 0L) {
 } else {
   as.integer(sub("^seed=", "", seedArg[1L]))
 }
+
+# where a check that fires is run again, and the level of that second test
+furtherSeeds <- 20261001:20261005
+furtherLevel <- 0.01
+stopifnot(!is.na(gewekeSeed), !(gewekeSeed %in% furtherSeeds))
 
 # chains and steps per chain; the second half of each chain feeds the moment
 # test and the final iterate the band. nStep is set at a few times the slowest
@@ -463,12 +477,33 @@ gewekeFitGap <- function(sampler, arm, drawSigma) {
   max(abs(result$train[, 1L] - as.numeric(sampler$predict(arm$x))))
 }
 
-## Ranks of each chain's final iterate in that chain's own block of the pool,
-## plus the across-chain z. Every rank must be taken before any rankUniformity
-## call, which re-seeds the stream for its own null simulation. nAverage is the
-## number of iterates behind each row of chainMeans, and turns the chain-mean
-## variance into the reported tau.
-gewekeCompare <- function(pool, chainMeans, finals, nAverage) {
+## One check's draws at one seed: the marginal pool, nPool rows a chain, and each
+## chain's mean and final iterate. nAverage is the number of iterates behind a
+## mean, steps the chain's length.
+gewekeDraws <- function(pool, chainMeans, finals, nAverage, steps, started) {
+  if (!all(is.finite(pool), is.finite(chainMeans), is.finite(finals))) {
+    stop("a functional is not a finite number")
+  }
+  list(
+    pool = pool,
+    chainMeans = chainMeans,
+    finals = finals,
+    nAverage = nAverage,
+    steps = steps,
+    elapsed = proc.time()[["elapsed"]] - started
+  )
+}
+
+## The draws of one or more seeds read as one: ranks of each chain's final
+## iterate in that chain's own block of the pool, plus the across-chain z. Every
+## rank must be taken before any rankUniformity call, which re-seeds the stream
+## for its own null simulation. tau is the chain-mean variance over that of an
+## iid run.
+gewekeCompare <- function(runs) {
+  stacked <- function(name) do.call(rbind, lapply(runs, `[[`, name))
+  pool <- stacked("pool")
+  chainMeans <- stacked("chainMeans")
+  finals <- stacked("finals")
   ranks <- matrix(NA_integer_, nrow(finals), nFunctional)
   for (i in seq_len(nrow(finals))) {
     block <- pool[((i - 1L) * nPool + 1L):(i * nPool), , drop = FALSE]
@@ -484,8 +519,29 @@ gewekeCompare <- function(pool, chainMeans, finals, nAverage) {
     chainMean = colMeans(chainMeans),
     z = (colMeans(chainMeans) - colMeans(pool)) /
       sqrt(chainVar / nrow(chainMeans) + poolVar / nrow(pool)),
-    tau = chainVar * nAverage / poolVar
+    tau = chainVar * runs[[1L]]$nAverage / poolVar
   )
+}
+
+## Stops where predict() and the recorded fits disagree, a gap past rounding. The
+## recorded fits are sums and differences with the working response, whose
+## largest size is scale, and so carry its rounding; the ceiling keeps a scale
+## that runs off from passing a real gap.
+gewekeRequireFits <- function(label, fitGap, scale = 1) {
+  tolerance <- min(1e-6, fitTolerance * max(1, scale))
+  cat(sprintf(
+    "\n%s precondition: predict vs recorded fits %.3g of %.3g -> %s\n",
+    label,
+    fitGap,
+    tolerance,
+    if (fitGap < tolerance) "PASS" else "FAIL"
+  ))
+  if (!(fitGap < tolerance)) {
+    stop(
+      "predict() and the recorded fits disagree, so the two arms read ",
+      "different f and the comparison is meaningless"
+    )
+  }
 }
 
 ## The adjudication arm: sampleTreesFromPrior's distribution against the
@@ -569,14 +625,17 @@ gewekeReportProbe <- function(label, probe, elapsed) {
   fired
 }
 
-gewekeReport <- function(label, comparison, steps, elapsed) {
+## Prints the comparison of the runs' draws and returns which functionals fire,
+## by a band at level alpha each or a z past zLimit.
+gewekeReport <- function(label, runs, alpha, zLimit) {
+  comparison <- gewekeCompare(runs)
   cat(sprintf(
     "\n%s | %d chains x %d steps, %d marginal draws | %.1fs\n",
     label,
     nrow(comparison$ranks),
-    steps,
+    runs[[1L]]$steps,
     nrow(comparison$ranks) * nPool,
-    elapsed
+    sum(vapply(runs, `[[`, 0, "elapsed"))
   ))
   gewekeColumns("marginal", "successive")
   fired <- logical(nFunctional)
@@ -584,9 +643,9 @@ gewekeReport <- function(label, comparison, steps, elapsed) {
     uniformity <- rankUniformity(
       comparison$ranks[, j],
       nPool,
-      alpha = bandAlpha
+      alpha = alpha
     )
-    bad <- !isTRUE(uniformity$pass) || abs(comparison$z[j]) > zBound
+    bad <- !isTRUE(uniformity$pass) || abs(comparison$z[j]) > zLimit
     fired[j] <- bad
     cat(sprintf(
       "%-13s %9.4f %10.4f %+7.2f %6.1f %8.4f %8.4f %7s\n",
@@ -601,6 +660,54 @@ gewekeReport <- function(label, comparison, steps, elapsed) {
     ))
   }
   fired
+}
+
+## Which functionals of a check fail. check(seed) returns its gewekeDraws; it is
+## read at the script's seed and, where a functional fires there, at the further
+## seeds as one test, whose answer stands.
+gewekeRead <- function(label, check) {
+  fired <- gewekeReport(label, list(check(gewekeSeed)), bandAlpha, zBound)
+  if (!any(fired)) {
+    return(fired)
+  }
+  cat(sprintf(
+    "\n%s: fired at seed %d; run again at seeds %s, read as one test at %g%%\n",
+    label,
+    gewekeSeed,
+    paste(furtherSeeds, collapse = ", "),
+    100 * furtherLevel
+  ))
+  # a band and a z a functional
+  level <- furtherLevel / (2 * nFunctional)
+  gewekeReport(
+    paste0(label, ", further seeds"),
+    lapply(furtherSeeds, check),
+    level,
+    qnorm(1 - level / 2)
+  )
+}
+
+## The null self-check: the chains replaced by marginal draws from the OTHER
+## sampler, which is the nStep = 0 limit of the chain. Ranks are uniform there by
+## construction, so a failure is the rank machinery, the tie-break or the
+## functionals, never the sweep. makeSampler() builds one of the two samplers,
+## and drawPool(sampler, n) draws n rows of the pool from it.
+gewekeCheckNull <- function(makeSampler, drawPool) {
+  failed <- gewekeRead("null self-check (both arms marginal)", function(seed) {
+    set.seed(seed + 101L)
+    generator <- makeSampler()
+    other <- makeSampler()
+    started <- proc.time()[["elapsed"]]
+    pool <- drawPool(generator, nNull * nPool)
+    draws <- drawPool(other, nNull)
+    gewekeDraws(pool, draws, draws, 1L, 0L, started)
+  })
+  if (any(failed)) {
+    stop(
+      "null self-check fired: the rank machinery or the functionals are at ",
+      "fault, so the check above cannot be adjudicated"
+    )
+  }
 }
 
 ## ---- the Polya-Gamma families -------------------------------------------
@@ -839,25 +946,9 @@ latentChain <- function(sampler, arm, spec) {
   kept
 }
 
-gewekeLatent <- function() {
-  spec <- latentSpec(gewekeFamily)
-  cat(sprintf(
-    paste0(
-      "Geweke marginal-conditional check, family %s | %s | %d sweeps a ",
-      "refresh, method %s, region scale %g, step keep %g | band alpha %.5f, ",
-      "|z| < %g\n"
-    ),
-    gewekeFamily,
-    if (quick) "quick" else "full",
-    sweepsPerRefresh,
-    spec$method,
-    spec$regionScale,
-    stepKeep,
-    bandAlpha,
-    zBound
-  ))
-  arm <- latentDesign(gewekeArms[[1L]], spec)
-  set.seed(gewekeSeed + 1L)
+## A latent family's draws at one seed, in samplers of their own.
+latentCheck <- function(arm, spec, seed) {
+  set.seed(seed + 1L)
   generator <- latentSampler(arm, spec)
   chainSampler <- latentSampler(arm, spec)
   calibration <- chainSampler$getLeafPrior()
@@ -889,25 +980,17 @@ gewekeLatent <- function() {
   generator$sampleTreesFromPrior()
   generator$sampleLeafParametersFromPrior()
   f <- as.numeric(generator$predict(arm$x))
-  generator$setResponse(
-    spec$drawY(f, spec$drawShape(), arm),
-    updateScale = FALSE
-  )
-  fitGap <- max(abs(
-    generator$run(0L, 1L)$train[, 1L] - as.numeric(generator$predict(arm$x))
-  ))
-  cat(sprintf(
-    "\n%s precondition: predict vs recorded fits %.3g -> %s\n",
+  y <- spec$drawY(f, spec$drawShape(), arm)
+  generator$setResponse(y, updateScale = FALSE)
+  recorded <- generator$run(0L, 1L)$train[, 1L]
+  # the working response is (y - b / 2) / omega less an offset, omega ~ PG(b, .):
+  # in the millions where the counts are nearly all 0 and r is drawn near 0
+  r <- if (spec$nbinomRows) generator$getShape() else NA_real_
+  gewekeRequireFits(
     arm$label,
-    fitGap,
-    if (fitGap < fitTolerance) "PASS" else "FAIL"
-  ))
-  if (!(fitGap < fitTolerance)) {
-    stop(
-      "predict() and the recorded fits disagree, so the two arms read ",
-      "different f and the comparison is meaningless"
-    )
-  }
+    max(abs(recorded - as.numeric(generator$predict(arm$x)))),
+    max(abs(y - spec$shape(y, r, arm) / 2) / generator$getLatents())
+  )
 
   started <- proc.time()[["elapsed"]]
   pool <- latentMarginalPool(generator, arm, spec, nChain * nPool)
@@ -918,16 +1001,10 @@ gewekeLatent <- function() {
     chainMeans[i, ] <- colMeans(kept)
     finals[i, ] <- kept[nrow(kept), ]
   }
-  elapsed <- proc.time()[["elapsed"]] - started
+  draws <- gewekeDraws(pool, chainMeans, finals, nStep %/% 2L, nStep, started)
   if (!identical(chainSampler$getLeafPrior(), calibration)) {
     stop("the build calibration moved during the run; p(theta) is not fixed")
   }
-  fired <- gewekeReport(
-    arm$label,
-    gewekeCompare(pool, chainMeans, finals, nStep %/% 2L),
-    nStep,
-    elapsed
-  )
 
   # the step must have run, with no close call; under the automatic rule
   # some rows must have taken the units, which the counts do not hold, so
@@ -954,30 +1031,36 @@ gewekeLatent <- function() {
       (spec$method == "step" || counts[1L, "steps"] < eligible)
   }
   if (!asRequired) {
-    cat("FAIL: the latents were not drawn as the arm requires\n")
+    stop("the latents were not drawn as the arm requires")
   }
+  draws
+}
 
-  # the null self-check, both arms marginal (see the gaussian arms)
-  set.seed(gewekeSeed + 101L)
-  started <- proc.time()[["elapsed"]]
-  nullPool <- latentMarginalPool(generator, arm, spec, nNull * nPool)
-  nullDraws <- latentMarginalPool(chainSampler, arm, spec, nNull)
-  nullFire <- any(gewekeReport(
-    "null self-check (both arms marginal)",
-    gewekeCompare(nullPool, nullDraws, nullDraws, 1L),
-    0L,
-    proc.time()[["elapsed"]] - started
+gewekeLatent <- function() {
+  spec <- latentSpec(gewekeFamily)
+  cat(sprintf(
+    paste0(
+      "Geweke marginal-conditional check, family %s | %s | %d sweeps a ",
+      "refresh, method %s, region scale %g, step keep %g | band alpha %.5f, ",
+      "|z| < %g\n"
+    ),
+    gewekeFamily,
+    if (quick) "quick" else "full",
+    sweepsPerRefresh,
+    spec$method,
+    spec$regionScale,
+    stepKeep,
+    bandAlpha,
+    zBound
   ))
-  if (nullFire) {
-    stop(
-      "null self-check fired: the rank machinery or the functionals are at ",
-      "fault, so the arm above cannot be adjudicated"
-    )
-  }
+  arm <- latentDesign(gewekeArms[[1L]], spec)
+  fired <- gewekeRead(arm$label, function(seed) latentCheck(arm, spec, seed))
+  gewekeCheckNull(
+    function() latentSampler(arm, spec),
+    function(sampler, n) latentMarginalPool(sampler, arm, spec, n)
+  )
   if (any(fired)) {
     cat("\nFAIL: the two joint simulators disagree\n")
-  }
-  if (any(fired) || !asRequired) {
     quit(status = 1L)
   }
   cat("\nOK: marginal-conditional and successive-conditional agree\n")
@@ -986,6 +1069,35 @@ gewekeLatent <- function() {
 
 if (latent) {
   gewekeLatent()
+}
+
+## A gaussian arm's draws from one stream, in samplers of their own.
+gewekeCheck <- function(arm, drawSigma, streamSeed) {
+  set.seed(streamSeed)
+  generator <- gewekeSampler(arm)
+  chainSampler <- gewekeSampler(arm)
+  calibration <- chainSampler$getLeafPrior()
+  # one scale, one leaf prior, no k hyperprior: what the marginal arm assumes
+  stopifnot(
+    identical(calibration, generator$getLeafPrior()),
+    identical(calibration$leaf.prior@k, kLeaf)
+  )
+  gewekeRequireFits(arm$label, gewekeFitGap(generator, arm, drawSigma))
+
+  started <- proc.time()[["elapsed"]]
+  pool <- gewekeMarginalPool(generator, arm, drawSigma, nChain * nPool)
+  chainMeans <- matrix(NA_real_, nChain, nFunctional)
+  finals <- matrix(NA_real_, nChain, nFunctional)
+  for (i in seq_len(nChain)) {
+    kept <- gewekeChain(chainSampler, arm, drawSigma)
+    chainMeans[i, ] <- colMeans(kept)
+    finals[i, ] <- kept[nrow(kept), ]
+  }
+  # the scale both arms speak must not have moved under the run's setResponse
+  if (!identical(chainSampler$getLeafPrior(), calibration)) {
+    stop("the build calibration moved during the run; p(theta) is not fixed")
+  }
+  gewekeDraws(pool, chainMeans, finals, nStep %/% 2L, nStep, started)
 }
 
 cat(sprintf(
@@ -1025,52 +1137,9 @@ responseFire <- FALSE
 probeFire <- FALSE
 for (armIndex in seq_along(gewekeArms)) {
   arm <- gewekeDesign(gewekeArms[[armIndex]])
-  set.seed(gewekeSeed + armIndex)
-  generator <- gewekeSampler(arm)
-  chainSampler <- gewekeSampler(arm)
-  calibration <- chainSampler$getLeafPrior()
-  # one scale, one leaf prior, no k hyperprior: what the marginal arm assumes
-  stopifnot(
-    identical(calibration, generator$getLeafPrior()),
-    identical(calibration$leaf.prior@k, kLeaf)
-  )
-
-  fitGap <- gewekeFitGap(generator, arm, drawSigma)
-  cat(sprintf(
-    "\n%s precondition: predict vs recorded fits %.3g -> %s\n",
-    arm$label,
-    fitGap,
-    if (fitGap < fitTolerance) "PASS" else "FAIL"
-  ))
-  if (!(fitGap < fitTolerance)) {
-    stop(
-      "predict() and the recorded fits disagree, so the two arms read ",
-      "different f and the comparison is meaningless"
-    )
-  }
-
-  started <- proc.time()[["elapsed"]]
-  pool <- gewekeMarginalPool(generator, arm, drawSigma, nChain * nPool)
-  chainMeans <- matrix(NA_real_, nChain, nFunctional)
-  finals <- matrix(NA_real_, nChain, nFunctional)
-  for (i in seq_len(nChain)) {
-    kept <- gewekeChain(chainSampler, arm, drawSigma)
-    chainMeans[i, ] <- colMeans(kept)
-    finals[i, ] <- kept[nrow(kept), ]
-  }
-  elapsed <- proc.time()[["elapsed"]] - started
-
-  # the scale both arms speak must not have moved under the run's setResponse
-  if (!identical(chainSampler$getLeafPrior(), calibration)) {
-    stop("the build calibration moved during the run; p(theta) is not fixed")
-  }
-
-  fired <- gewekeReport(
-    arm$label,
-    gewekeCompare(pool, chainMeans, finals, nStep %/% 2L),
-    nStep,
-    elapsed
-  )
+  fired <- gewekeRead(arm$label, function(seed) {
+    gewekeCheck(arm, drawSigma, seed + armIndex)
+  })
   armFire <- any(fired) || armFire
   responseFire <- any(fired[responseIndex]) || responseFire
 
@@ -1088,29 +1157,11 @@ for (armIndex in seq_along(gewekeArms)) {
   }
 }
 
-## Null self-check: the successive-conditional arm replaced by marginal-
-## conditional draws from the OTHER sampler, which is the nStep = 0 limit of the
-## chain. Ranks are uniform there by construction, so a fire is the rank
-## machinery, the tie-break or the functionals, never the sweep.
 arm <- gewekeDesign(gewekeArms[[1L]])
-set.seed(gewekeSeed + 101L)
-generator <- gewekeSampler(arm)
-chainSampler <- gewekeSampler(arm)
-started <- proc.time()[["elapsed"]]
-nullPool <- gewekeMarginalPool(generator, arm, drawSigma, nNull * nPool)
-nullDraws <- gewekeMarginalPool(chainSampler, arm, drawSigma, nNull)
-nullFire <- any(gewekeReport(
-  "null self-check (both arms marginal)",
-  gewekeCompare(nullPool, nullDraws, nullDraws, 1L),
-  0L,
-  proc.time()[["elapsed"]] - started
-))
-if (nullFire) {
-  stop(
-    "null self-check fired: the rank machinery or the functionals are at ",
-    "fault, so the arms above cannot be adjudicated"
-  )
-}
+gewekeCheckNull(
+  function() gewekeSampler(arm),
+  function(sampler, n) gewekeMarginalPool(sampler, arm, drawSigma, n)
+)
 
 if (poison != "none") {
   # skip is the negative control: it leaves the joint invariant and must NOT

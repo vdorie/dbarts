@@ -5,7 +5,7 @@ nbinom-log-mean ([Landing](../plans/nbinom-log-mean.md#landing)), LANDED 2026-10
 mean and r is drawn given the means (dec-B170). Section 4 is also AMENDED by
 [front-door](../plans/front-door.md#front-door) S2, LANDED 2026-09-09
 (44b3fa6d): shape is not a `bart()`/`dbarts()` formal; it is the
-`nbinom(shape = NA)` [`dbartsFamily`](../../R/family.R) constructor's
+`nbinom(shape = NULL)` [`dbartsFamily`](../../R/family.R) constructor's
 argument, and `family = "nbinom"` resolves to `nbinom()`'s default. The name
 shape for r is nbinom-dispersion-name ([Landing](../plans/nbinom-dispersion-name.md#landing)), LANDED 2026-10-02 (32ea44b2;
 dec-B189). Section 2 is REPLACED, and 3 to 7 amended, by negbin-real-dispersion
@@ -27,11 +27,10 @@ addition plus its family plumbing, the robust-errors and ordinal precedent.
 ## 1. The model and link (the parameterization fork)
 
 A negative binomial with shape (size) r > 0 and a mean set by the forest.
-RESOLVED twice: logit-p shipped first (2026-07-18) and was replaced by the
-log-mean parameterization (dec-B170, 2026-10-01) after the third whole-branch
-review measured that r never moved under logit-p. Both are written down here,
-since they share every piece of machinery and differ in what f means and in
-what the r step holds fixed.
+The forest fits the log mean (dec-B170). The other choice, a forest on the
+log-odds, is written down beside it: the two share every piece of machinery and
+differ in what f means and in what the r step holds fixed, and r does not move
+under the second.
 
 **Log-mean (shipped): log mu_i = eta_i = f(x_i) + c + o_i.** The count
 distribution is NB2, the MASS::glm.nb and Stan `neg_binomial_2` convention:
@@ -92,9 +91,8 @@ sd is stated on the log-mean scale with no conversion.
 
 RULED (dec-B1068, the maintainer, 2026-12-26): r is any positive number, estimated or held at one the user gives.
 Its prior is exponential with rate 0.1 (mean 10, median 6.9) until the default-prior study rules
-([Decision](../plans/negbin-real-dispersion.md#decision)). The first design (2026-07-18) took r whole, held or drawn on 13 sizes from 1 to 50,
-since no exact Polya-Gamma draw was known at a shape that is not whole. It could not fit counts of size below 1: at a
-true r of .3 and 300 rows the error of the log mean was .86, against .34 now.
+([Decision](../plans/negbin-real-dispersion.md#decision)). Sizes below 1 are common in real counts, and a list of whole sizes cannot
+fit them: at a true r of .3 and 300 rows the error of the log mean is .86 on whole sizes from 1 to 50, against .34.
 
 ### 2A: how r moves
 
@@ -136,20 +134,20 @@ conditional: every row is drawn fresh on every sweep, again after a comparison t
 
 ### 2C: what it costs
 
-`bart()` at its defaults, one chain, one thread, 5 columns, r drawn, against the design before on x86-64 (Zen 2; the
-machine shared):
+Whole calls of `bart()`, one chain, one thread, r drawn, against the version before, whose r was one of 13 whole sizes; medians of 5
+on an idle x86-64 machine (i3-14100), of 3 in the last row:
 
 | rows | mean count | times as long |
 |---|---|---|
-| 200 | 3 | 1.5 |
-| 1,000 | 3 | 2.2 |
-| 10,000 | 3 | 3.0 |
-| 1,000 and 10,000 | 100 | 1.1 |
+| 200 | 3 | 1.04 |
+| 1,000 | 3 | 1.14 |
+| 10,000 | 3 | 1.23 |
+| 1,000 | 100 | 1.02 |
+| 200 | 10,000 | 2.7 (44 against 16 seconds) |
 
-These are from before a faster draw of the fraction, which is being worked on and moves no draw. At small counts most of the
-rise is that draw, one a row; the step on r is under a tenth of a sweep. A held r that is not whole pays for the fraction as well, and a held whole
-one costs what it did. At mean counts near 10,000 the rise is 2 to 4 times, since rows that the accept-or-keep step
-took are now drawn fresh.
+At ordinary counts the rise is the step on r and the draw of the fraction, one a row. At large counts it is the
+units: every row is drawn fresh on every sweep, and a fresh draw takes one unit for each count, where a held r lets
+the accept-or-keep step do without them.
 
 ### 2D: considered
 
@@ -236,41 +234,25 @@ BART-specific caveat: under the log-mean model r is orthogonal to the means
 identified when counts are small (the variance mu + mu^2/r is then close to mu)
 and at large r: at ordinary counts r = 30 and r = 50 are barely
 distinguishable, the posterior there leans on the prior, and the
-help says so. A flexible mean can still absorb part of the over-dispersion at
-small n; the SBC arm at n = 150 is where that would show.
+help says so. A flexible mean also takes up part of the over-dispersion, so an
+estimated r reads high at one fixed truth (section 6). SBC cannot show it: it
+draws the truth from the model's own prior, and a right sampler passes it
+however high r reads elsewhere.
 
 ## 4. Surface
 
-**Family value: `family = "nbinom"` (recommend).** The plan's choice, and it
-matches R's own distribution vocabulary - `stats::dnbinom`/`rnbinom` - the same
-token dbarts otherwise leans on. The ecosystem alternatives are `"negbinomial"`
-(brms, VGAM) and `"negative.binomial"` (MASS); `"negbin"` (the task's working
-name) is an abbreviation no major package uses. Recommend `"nbinom"` for the
-R-core `dnbinom` alignment; `"negbinomial"` is the runner-up if brms-alignment is
-valued over R-core. Added to the dbarts and bart2 family vectors ([`dbarts`](../../R/dbarts.R),
-[`bart2`](../../R/bart.R)) and to the A_class whitelist ([`dbartsModel`](../../R/A_class.R)).
+**The family is `"nbinom"`,** R's own word for the distribution (`stats::dnbinom`, `rnbinom`). brms and VGAM say
+`"negbinomial"` and MASS `"negative.binomial"`. `dbarts()` and `bart()` take it ([`dbarts`](../../R/dbarts.R), [`bart`](../../R/bart.R)), and
+the model object's check lists it ([`dbartsModel`](../../R/A_class.R)).
 
-**Response validation.** y must be non-negative integers. The check belongs in
-the numeric-response branch of the family resolution ([`resolveSamplerSpec`](../../R/spec.R), where
-the binary families run their 0/1 test): a "nbinom" arm beside the binary check,
-refusing a non-integer or negative response by name with a message like
-`family "nbinom" requires a non-negative integer (count) response`. This is a
-REQUIREMENT, not a nicety: the NB pmf puts zero mass on non-integers. Unlike the binary check, counts are
-unbounded, so validation is integrality + non-negativity, not a two-value test.
+**Response validation.** y is non-negative whole numbers, unbounded above but for the cap of 1e6 on a count. The
+check is in the numeric-response branch of the family resolution ([`resolveSamplerSpec`](../../R/spec.R)), beside the binary
+families' 0/1 test, and refuses anything else by name: the distribution puts no mass off the whole numbers.
 
-**A third response-shape channel (the ordinal precedent).** resolveFamily
-([`resolveFamily`](../../src/R_interface_bartcore.cpp)) branches on control.responseIsBinary and
-control.numOrdinalCategories; a count response is neither, so - exactly as ordinal
-added a K-level channel (docs/design/ordinal.md section 4) - NB needs a `count`
-response-shape flag plumbed through ParsedControl beside responseIsBinary, with
-resolveFamily accepting `"nbinom"` only on that shape and refusing it by name
-everywhere else. The engine enum gains ResponseFamily::nbinom (shipped under
-that name, not the "negbin" this note originally proposed;
-[`ResponseFamily`](../../src/bartcore/model.hpp)),
-and the chain family switch ([`Chain::Chain`](../../src/bartcore/chain.hpp)) a case constructing
-NBResponse(y, offset, numObservations, rSpec), with the r spec (the residualDf
-convention: a positive number holds r there, a non-positive one estimates it) threaded through the options struct as
-residualDf and numCategories are ([`fillOptions`](../../src/sampler_build.cpp)).
+**A count is a response shape of its own,** as a K-level response is (docs/design/ordinal.md section 4): R marks the response as a
+count, and the bridge takes `"nbinom"` on that shape alone and refuses it by name on every other
+([`resolveFamily`](../../src/R_interface_bartcore.cpp)). The chain builds an [`NBResponse`](../../src/bartcore/model.hpp) from the options' shape, under
+the residualDf convention: a positive number holds r there, a non-positive one estimates it.
 
 **Offset.** o_i = log(exposure_i), entering the mean multiplicatively (section 1);
 a fixed-unit-scale family keeps its zero offset meaningful ([`resolveSamplerSpec`](../../R/spec.R)),
@@ -292,35 +274,17 @@ and loglik (dnbinom at the same pair) read. A drawn k rides `k` (or `sd`), as on
 a bart fit. fitted()/predict() mean shapes match the gaussian single-column ev
 shape. predict requires keepTrees (the predict.bart guard).
 
-**xbart refusal.** xbart's mechanism is match.arg over its family
-vector `c("auto", "gaussian", "probit", "logistic")` ([`xbart`](../../R/xbart.R), matched at
-[`xbart`](../../R/xbart.R)): omitting "nbinom" from the vector makes match.arg itself the refusal,
-BEFORE resolveClassificationFamily ([`xbart`](../../R/xbart.R)) ever sees the value - and its losses
-are misclassification/continuous, so a count loss (NB deviance / log-loss) is a
-separate xbart pass. The refusal is the vector-omission mechanism, the
-ordinal precedent.
+**xbart does not take the family.** Its `family` argument lists gaussian, probit and logistic
+([`xbart`](../../R/xbart.R)), so `match.arg` refuses the name; its losses are for those responses, and a loss on counts is not built.
 
 ## 5. State and mutation
 
-**r in a new by-name scalar state block - the resid.df pattern EXACTLY.** Add the
-virtual trio carriesR() / r() / restoreR() to ResponseModel (default false / 0 /
-no-op - retired: shipped as shape() / restoreShape() and a fixed fact of the kind,
-[`carriesShape`](../../src/bartcore/model.hpp), instead, [`NBResponse::shape`](../../src/bartcore/model.hpp), [`NBResponse::restoreShape`](../../src/bartcore/model.hpp)), mirroring
-[`carriesResidualDf`](../../src/bartcore/model.hpp) / residualDf() / restoreResidualDf()
-([`TResponse::residualDf`](../../src/bartcore/model.hpp), [`TResponse::restoreResidualDf`](../../src/bartcore/model.hpp)). r is a scalar, so it needs no length (the residualDf
-analog, not the thresholds vector analog), and any positive number up to 1e6 is one.
-ChainStateData gains a scalar field near its residualDf field, named
-`shape` as shipped (retired: proposed as `r`; [`ChainStateData::shape`](../../src/bartcore/combiner.hpp), NaN
-marking absent);
-getState writes it when carriesR() ([`Chain::getState`](../../src/bartcore/chain.hpp), the residualDf line);
-stateIsValid refuses an NB state with a non-finite/non-positive r
-([`Chain::stateIsValid`](../../src/bartcore/chain.hpp)); setState restoreR()s it ([`Chain::setState`](../../src/bartcore/chain.hpp)). The bridge adds a
-SLOT_SHAPE enum (retired: renamed from SLOT_R) + name to slotNames
-([`storeState`](../../src/R_interface_bartcore.cpp)), a
-conditional write when finite ([`storeState`](../../src/R_interface_bartcore.cpp), the resid.df line), and a by-name
-read tolerating absence ([`setState`](../../src/R_interface_bartcore.cpp)). Old states omit the slot and load
-unchanged - the whole point of the additive by-name block; no
-state-format-version bump (additive, per the [`stateFormatVersion`](../../src/R_interface_bartcore.cpp) rule).
+**r is a scalar state block, read by name.** The response model says whether it carries a shape and whether it draws it
+([`carriesShape`](../../src/bartcore/model.hpp), [`NBResponse::drawsShape`](../../src/bartcore/model.hpp)), and reads and
+restores it ([`NBResponse::shape`](../../src/bartcore/model.hpp), [`NBResponse::restoreShape`](../../src/bartcore/model.hpp)), as the Student t does its degrees
+of freedom. Where r is drawn, a chain's state holds it ([`ChainStateData::shape`](../../src/bartcore/combiner.hpp), NaN where absent) and the bridge writes it
+as the block `shape` ([`storeState`](../../src/R_interface_bartcore.cpp)). [`Chain::stateIsValid`](../../src/bartcore/chain.hpp) refuses one that is
+not positive, not finite or over 1e6. A state without the block leaves the sampler's own r, and a held r stays as the sampler was given it.
 
 **c rides the existing fit.scale block as (c, c + 1).** The response
 transform is state: under updateScale = FALSE it is not recoverable from the
@@ -342,14 +306,11 @@ bitwise the same state.
 **omega rides the existing latents slot.** The per-observation PG draws omega_i
 are the latents, serialized through the existing `latents` slot exactly as
 LogisticResponse's omega does ([`NBResponse::latents`](../../src/bartcore/model.hpp)); latents() returns omega_.data().
-**Restore-ordering REQUIREMENT: restoreR runs before restoreLatents.** The
+**r is restored before the latents.** The
 working response is ((y_i - r)/2)/omega_i - a_i, so restoreLatents rebuilds
 working from omega AND the current r and c; a restore that installs latents before r
-rebuilds working against the stale r. setState must sequence the r block ahead
-of the latents block (or restoreLatents must be the sole working-rebuild site
-and restoreR must re-trigger it); this ordering is a stated contract of the
-implementation, tested by a state round-trip. workingWeightsVaryPerSweep() is
-true (per-sweep omega), dropping the sufficient-statistic caches each sweep
+would rebuild against the stale r. [`Chain::setState`](../../src/bartcore/chain.hpp) keeps the order,
+and a state round trip tests it. The precisions move on every sweep with omega, so the caches of the leaves' statistics are dropped each sweep
 ([`Chain::run`](../../src/bartcore/chain.hpp)), the logistic behavior.
 
 **refreshLatents order - r FIRST, then omega (the invariance requirement).**
@@ -374,7 +335,8 @@ setResponse (same n, new y - the embedded-
 Gibbs count swap): KEEP the current r (a slow-moving global the outer sampler
 wants persisted across a small y perturbation - the ordinal kept-cutpoints
 clause), tally the new counts for the r step, and rebuild working from the omega in force. setData
-(n may change): start omega as a new sampler does and KEEP r, tallying the counts
+(n may change): KEEP r, tallying the counts, and at an unchanged number of rows keep each row's omega and rebuild working
+from it; at another number every omega starts as a new sampler's does
 (the shape is drawn with omega integrated out, so a kept r is a valid state under any data);
 a new fixed shape through setModel keeps omega too and rebuilds working under it. A new sampler starts omega at its PG(y+r, 0) mean
 (y_i + r)/4 - the LogisticResponse coldStart generalization
@@ -398,12 +360,13 @@ formula first. Tolerances bound Monte Carlo and quadrature error and are never w
 
 **Joint-distribution check** ([geweke-mc.R](../../benchmarks/R/geweke-mc.R), `family=nbinom-r`). r from its prior, f, omega and y drawn from the model
 one way, and by sweeps with y redrawn between them the other. The reference's omega takes unit draws for the whole part of
-its shape and the gamma series for the fraction, which the sampler does not use. Over ten seeds, 10,000 chains, log r's
-rank ecdf is within .013 of uniform, its band .017.
+its shape, which the sampler uses too and tests/cpp's pgunit suite holds to its distribution, and the gamma series for the
+fraction, which the sampler does not use. Over ten seeds, 10,000 chains, log r's
+rank ecdf is within .006 of uniform, its band .017.
 
 **Calibration** ([sbc.R](../../benchmarks/R/sbc.R), `nbinom`). r from its prior, ranked beside the average mean count and the average log mean at new rows. At
-the weekly job's size r's rank ecdf is within .046 of uniform, its band .140; with the Jacobian of log r left out it is at .142, so the arm
-sees that fault only just, where the joint check and negbin-exact.R see it plainly. About 1 data set in 10
+the weekly job's size r's rank ecdf is within .051 of uniform, its band .140; with the Jacobian of log r left out it is at .163, so the arm
+sees that fault only just. negbin-exact.R sees it at 4 to 9 times its tolerance, and the joint check stops, r having run off. About 1 data set in 10
 has r below 1, so that region is negbin-exact.R's to hold.
 
 **Component tests** (tests/cpp): the density of log r against sums of R's own negative-binomial densities, with offset, mask and
@@ -432,18 +395,12 @@ log 4 + 1.5 (x1 - .5) + sin(2 pi x2) / 2, 40 data sets a size, 75 trees, 1,000 s
 
 At a size of 8 or 10 with 400 or 500 rows the forest takes up part of the dispersion, and r reads high: of 90 data sets of the
 mixing gate's two larger cells, the 95% interval lay above the truth in 15 and below it in none. That is the model's and
-not the draw's: on 8 of those data sets the sampler before this one, whose sizes were 13 whole numbers, puts r's mean within
-1% of what these draws give under its prior.
+not the draw's: on 8 of those data sets a sampler that draws r from 13 whole sizes puts r's mean within
+1% of what these draws give under its prior, and with the log means held at the truth r's exact posterior is right on both sides. Predictions of
+fresh counts do not suffer: 90% intervals cover .90.
 
-**Equivalence fixture and neutrality.** A NEW scenario in
-benchmarks/R/equivalence.R (count response, family = "nbinom") recording the NB
-channels: mean counts, r draws, and the omega latents. Existing anchors are
-untouched - NB is a new family behind a new enum value and a new response-shape
-flag, adds NO draw to any existing family's stream, and does not touch the
-gaussian/probit/logistic paths - so the frozen baselines and every RNG-locked
-snapshot stay stable; the neutrality trail is verified by re-running
-equivalence.R compare and expecting IDENTICAL draws for the existing families (no
-re-record), the robust-errors and ordinal precedent.
+**Equivalence.** The `nbinom` scenario of [equivalence.R](../../benchmarks/R/equivalence.R) records the mean counts, r's draws and
+the omega latents.
 
 ## 7. Out of scope, and the doors
 
@@ -468,11 +425,8 @@ re-record), the robust-errors and ordinal precedent.
 - **Log-mean surface.** CLOSED: it is the shipped model (section 1,
   dec-B170).
 
-- **dbarts.h exposure.** NONE in v1, the robust-errors / ordinal precedent. The
-  flat C API (inst/include/dbarts/dbarts.h) is unchanged; NB is reachable only
-  through the R surface and the internal bartcore .Call path, so no LinkingTo
-  consumer (stan4bart) sees an ABI change. Door: a future dbarts.h entry could
-  expose the count family for embedded use, deferred until demand.
+The flat C API has the family: `DBARTS_FAMILY_NBINOM`, the creation spec's `shape` (positive holds r, else it is estimated) and the
+draws' `shape` ([dbarts.h](../../inst/include/dbarts/dbarts.h)).
 
 Amended 2026-10-11 by [Which rows a prior's scale is read from](response-scale-rows.md#which-rows-a-priors-scale-is-read-from): c is taken over the rows in the
 likelihood when the sampler is created (the rows of weight 1 under a 0/1 mask, the mask followed by the

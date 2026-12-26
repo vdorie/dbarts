@@ -2786,12 +2786,13 @@ void runFlatEntriesArm() {
         "flat entries: a count response set allocates nothing where the shape "
         "is drawn, every count another");
   {
-    // so has one that new data gave more rows, whatever counts they held
-    const double few[] = {1.0, 1.0}, one[] = {2.0, 2.0, 2.0, 2.0, 2.0, 2.0};
+    // so does one that new data gave more rows, all of count 0, which the tally
+    // of the distinct positive counts passes over: its room is by the rows
+    const double few[] = {1.0, 1.0}, zeros[] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
     const double each[] = {1.0, 2.0, 3.0, 4.0, 5.0, 6.0};
     double unused = 1.0;
     bartcore::NBResponse response(few, nullptr, 2, 0.0);
-    response.setData(one, nullptr, nullptr, nullptr, nullptr, 6, &unused);
+    response.setData(zeros, nullptr, nullptr, nullptr, nullptr, 6, &unused);
     check(countAllocations([&] {
             response.setResponse(each, true, &unused);
           }) == 0,
