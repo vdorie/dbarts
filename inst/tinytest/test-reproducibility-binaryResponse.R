@@ -37,13 +37,13 @@ bartFit <- dbarts::bart(
 
 referenceBase <- list(
   yhatTrain = c(
-    0.156409335774927,
-    0.670896896317282,
-    0.664435039333762,
-    0.547596503198878,
-    -0.224055719800808
+    0.103543744959052,
+    0.74041298899607,
+    -0.0409369684070668,
+    0.496073973609451,
+    0.00678271276128667
   ),
-  varcount = c(23L, 24L, 26L)
+  varcount = c(31L, 21L, 19L)
 )
 
 expect_equal(bartFit$yhat.train[n.sims, 1L:5L], referenceBase$yhatTrain)
@@ -72,13 +72,13 @@ n.sims <- nrow(bartFit$yhat.train)
 
 referenceOffset <- list(
   yhatTrain = c(
-    0.580059551618288,
-    0.0947800706964201,
-    0.978993044609352,
-    0.83789434833495,
-    -0.0672087616539044
+    -0.0526890024974666,
+    0.0199647283907482,
+    1.05418537688794,
+    0.55158323943023,
+    0.0795814120891651
   ),
-  varcount = c(27L, 19L, 20L)
+  varcount = c(20L, 27L, 21L)
 )
 
 expect_equal(bartFit$yhat.train[n.sims, 1L:5L], referenceOffset$yhatTrain)

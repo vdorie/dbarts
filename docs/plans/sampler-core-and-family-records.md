@@ -477,11 +477,11 @@ one suite (`./test_bartcore <suite>`) or R test file that should catch it:
 
     R CMD INSTALL --preclean --configure-args=--enable-reference-build -l <reflib> .
     export R_LIBS=<reflib>                                    # dbarts:::buildInfo()$mode is "reference"
-    Rscript benchmarks/R/equivalence.R compare benchmarks/baselines/equivalence-f57a7782.rds --bitwise --strict-coverage
-    Rscript benchmarks/R/bcf-equivalence.R compare benchmarks/baselines/bcf-equivalence-f57a7782.rds --bitwise
-    Rscript benchmarks/R/multinomial-equivalence.R compare benchmarks/baselines/multinomial-equivalence-f57a7782.rds --bitwise
+    Rscript benchmarks/R/equivalence.R compare benchmarks/baselines/equivalence-41890bd7.rds --bitwise --strict-coverage
+    Rscript benchmarks/R/bcf-equivalence.R compare benchmarks/baselines/bcf-equivalence-41890bd7.rds --bitwise
+    Rscript benchmarks/R/multinomial-equivalence.R compare benchmarks/baselines/multinomial-equivalence-41890bd7.rds --bitwise
 
-The three baselines are MANIFEST's current rows on 2026-12-24 (61, 19 and 12 scenarios); a slice reads MANIFEST again at
+The three baselines are MANIFEST's current rows on 2026-12-25 (61, 19 and 12 scenarios); a slice reads MANIFEST again at
 its start, since S7 re-records them.
 
 Expected: `local-checks PASS`, every message pin unchanged; each compare prints its full count of "identical draws (same

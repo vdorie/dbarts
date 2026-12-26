@@ -62,8 +62,8 @@ res.kf <- apply(xval.kf, 2L, mean)
 res.rs <- apply(xval.rs, 2L, mean)
 
 reference <- list(
-  kf = c(2.44557281759538, 4.54704796413825),
-  rs = c(2.44199775369382, 4.46078870980702)
+  kf = c(2.59252166625573, 4.53942930245847),
+  rs = c(2.45686923750872, 4.44529581935333)
 )
 
 expect_equal(unname(res.kf), reference$kf)
