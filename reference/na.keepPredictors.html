@@ -104,10 +104,12 @@
   there has changed; otherwise the call stops.</p>
 <p>A forest's <code>basis</code> that names a predictor the function changed uses the
   values it returned.</p>
-<p>A sparse predictor is shown under its own name as row numbers, missing where
-  the predictor is, and a sparse matrix as one such column (<code>x</code> if it is
-  all the predictors). Its missing values cannot be filled in: a changed
-  number stops the call.</p>
+<p>A sparse predictor is given to a function of your own as an ordinary column, and
+  a sparse matrix as an ordinary matrix, with every zero written out. What it
+  returns is fitted, and is stored sparse again unless it now has few zeros. The
+  copy is 8 MB a column at 1,000,000 rows, so 400 MB for 500 columns at 100,000
+  rows, and 80 GB for 10,000 columns at 1,000,000 rows. While it runs, the call
+  needs two to four times the memory of the copy. The default and the functions of <span style="R">R</span> named above never make it.</p>
     </div>
     <div class="section level2">
     <h2 id="at-prediction">At Prediction<a class="anchor" aria-label="anchor" href="#at-prediction"></a></h2>

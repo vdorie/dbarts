@@ -68,7 +68,8 @@ dbartsWorkingResponse(family, latent, y, weights = NULL, offset = NULL,
 - offset:
 
   A numeric vector of length \\n\\ added to `fit` to form the linear
-  predictor, or `NULL` for none.
+  predictor, or `NULL` for none. It, and every other value for each row,
+  may be a matrix of one column or one row.
 
 - sigma:
 

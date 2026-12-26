@@ -77,10 +77,14 @@ value that was there has changed; otherwise the call stops.
 A forest's `basis` that names a predictor the function changed uses the
 values it returned.
 
-A sparse predictor is shown under its own name as row numbers, missing
-where the predictor is, and a sparse matrix as one such column (`x` if
-it is all the predictors). Its missing values cannot be filled in: a
-changed number stops the call.
+A sparse predictor is given to a function of your own as an ordinary
+column, and a sparse matrix as an ordinary matrix, with every zero
+written out. What it returns is fitted, and is stored sparse again
+unless it now has few zeros. The copy is 8 MB a column at 1,000,000
+rows, so 400 MB for 500 columns at 100,000 rows, and 80 GB for 10,000
+columns at 1,000,000 rows. While it runs, the call needs two to four
+times the memory of the copy. The default and the functions of R named
+above never make it.
 
 ## At Prediction
 

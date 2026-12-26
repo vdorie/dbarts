@@ -260,7 +260,8 @@ nobs(object, ...)
   successes and failures, three or more multinomial counts); a frame
   with a column that is not numeric is refused, advising the vector
   (`d$y` or `d[[1]]`). A one-column character matrix is read as its
-  vector of labels, so the vector's rules apply to it.
+  vector of labels, so the vector's rules apply to it, and so is a
+  matrix of one row that holds a value for each row of the predictors.
 
 - test:
 
@@ -293,29 +294,31 @@ nobs(object, ...)
 
 - weights:
 
-  An optional vector of weights to be used in the fitting process. For a
-  gaussian response, BART fits a model with observations \\y \mid x \sim
-  N(f(x), \sigma^2 / w)\\, where \\f(x)\\ is the unknown function. A
-  weight of 0 takes an observation out of the likelihood and out of the
-  residual degrees of freedom but not out of the design: it still
-  occupies a leaf and receives a fitted value, so a fit with zero
-  weights is close to the fit on the remaining rows alone without being
-  that fit: the trees may split off regions of zero-weight rows, whose
-  fitted values then come from the prior. A row of weight 0 takes no
-  part in the response's scale, which the leaf prior is stated against,
-  in the center of a count fit's leaf prior, or in the default sd of a
-  forest in a model of several forests: they are taken over the rows of
-  positive weight when the sampler is created. The step is at 0 and not
-  at a small weight, and weights or a mask set after creation leave the
-  numbers creation set, so the three ways to leave a row out - weights
-  or a mask at creation, weights or a mask set later, and `subset` -
-  differ by when the row left. Where rows are out and the rows in hold
-  fewer than two distinct values of the response, every row is used
-  instead, under a warning of class `dbartsScaleFallbackWarning`. In one
-  measured case (300 rows, 50 trees, the cut points held equal) the
-  fitted mean at the remaining rows moved by no more than 0.02 of a
-  posterior standard deviation with a random half of the rows at weight
-  zero, and 0.05 with a whole region at weight zero;
+  An optional vector of weights to be used in the fitting process; a
+  matrix of one column, or of one row with a value for each row of the
+  data, is read as the vector, as for `offset`. For a gaussian response,
+  BART fits a model with observations \\y \mid x \sim N(f(x), \sigma^2 /
+  w)\\, where \\f(x)\\ is the unknown function. A weight of 0 takes an
+  observation out of the likelihood and out of the residual degrees of
+  freedom but not out of the design: it still occupies a leaf and
+  receives a fitted value, so a fit with zero weights is close to the
+  fit on the remaining rows alone without being that fit: the trees may
+  split off regions of zero-weight rows, whose fitted values then come
+  from the prior. A row of weight 0 takes no part in the response's
+  scale, which the leaf prior is stated against, in the center of a
+  count fit's leaf prior, or in the default sd of a forest in a model of
+  several forests: they are taken over the rows of positive weight when
+  the sampler is created. The step is at 0 and not at a small weight,
+  and weights or a mask set after creation leave the numbers creation
+  set, so the three ways to leave a row out - weights or a mask at
+  creation, weights or a mask set later, and `subset` - differ by when
+  the row left. Where rows are out and the rows in hold fewer than two
+  distinct values of the response, every row is used instead, under a
+  warning of class `dbartsScaleFallbackWarning`. In one measured case
+  (300 rows, 50 trees, the cut points held equal) the fitted mean at the
+  remaining rows moved by no more than 0.02 of a posterior standard
+  deviation with a random half of the rows at weight zero, and 0.05 with
+  a whole region at weight zero;
   [`dbartsSampler`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)'s
   `weights` item has the figures. `subset` drops rows, and with them
   their part in the cut points and the response scale. How a weight is
@@ -2153,10 +2156,14 @@ response's scale from, so every row is used
 a hazard fit's projected memory exceeds the machine's
 (`dbartsMemoryWarning`; see
 [`dbartsFamilies`](https://vdorie.github.io/dbarts/reference/dbartsFamilies.md)),
-and the warning that a sampler's `setOffset` left the test rows' offset
+the warning that a sampler's `setOffset` left the test rows' offset
 where dbarts 0.9-x moved it (`dbartsTestOffsetKeptWarning`; see
-[`dbartsSampler-class`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)).
-Every other warning is an ordinary one, matched by its text.
+[`dbartsSampler-class`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)),
+the warning that `k` grew without bound (`dbartsKDivergenceWarning`),
+the warning that a setting of a control is not used by the call it is
+given to (`dbartsControlNotUsedWarning`), and the warning that rounding
+error left some random draws undecided (`dbartsCloseCallWarning`). Every
+other warning is an ordinary one, matched by its text.
 
 **Chains and `n.threads`.** Results never depend on the thread count: a
 fit, its `predict`, and
@@ -2764,7 +2771,7 @@ fit.logit <- bart(y.bin ~ x.bin, family = "logistic",
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001058
+#> total seconds in loop: 0.001006
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 4 3 1 3 3 2 3 3 3 2 2 2 2 1 2 2 1 
@@ -2801,7 +2808,7 @@ fit.shallow <- bart(y.bin ~ x.bin, power = 3, base = 0.5,
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000775
+#> total seconds in loop: 0.000683
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 1 1 1 1 1 2 1 2 2 2 1 1 1 2 1 2 2 
@@ -2836,7 +2843,7 @@ fit.dart <- bart(y.bin ~ x.bin, split.probs = dart(),
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001105
+#> total seconds in loop: 0.001038
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 1 2 3 2 2 2 2 3 2 2 2 2 2 1 3 2 5 
@@ -2890,7 +2897,7 @@ fit.bcf <- bart(y ~ forest(x1 + x2) + forest(x1 + x2, basis = factor(z)),
 #>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)
 #>   trees: 10, 50; 60 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.001505
+#> total seconds in loop: 0.001377
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 2 2 3 2 2 2 2 2 2 

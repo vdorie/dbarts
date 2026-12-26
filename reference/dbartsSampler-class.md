@@ -655,9 +655,14 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
 - offset:
 
   A numeric vector of length equal to that with which the sampler was
-  created, or `NULL`. `setOffset` changes the offset of the training
-  rows only; the test rows keep theirs, which `setTestOffset` changes
-  (see ‘Test offset after creation’ in
+  created, or `NULL`. A matrix of one column or of one row that holds
+  those values is read as the vector, for the `weights` of `setWeights`
+  and `setForestWeights`, `offset.test` and a `y` with one value for
+  each row as well, and any other matrix is an error. In every method a
+  matrix of the Matrix package is read as the ordinary matrix is.
+  `setOffset` changes the offset of the training rows only; the test
+  rows keep theirs, which `setTestOffset` changes (see ‘Test offset
+  after creation’ in
   [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md)).
 
   For `setCategoryOffset`, a multinomial sampler's per-category shift

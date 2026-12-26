@@ -187,7 +187,13 @@ dbarts(
   cumulative distribution function, and a `"logistic"` fit the analogous
   model on the logistic link. One number, or one value for each row. A
   matrix of one column, as [`scale`](https://rdrr.io/r/base/scale.html)
-  returns, is read as a vector, for `offset.test` as well.
+  returns, or of one row with a value for each row of the data, as
+  `t(b) %*% t(x)` is, is read as a vector, for `offset.test` and
+  `weights` as well. Any other matrix is an error, but for the one
+  column for each category that a multinomial fit takes. An offset, a
+  response or weights may be a matrix of the Matrix package, which is
+  read as the ordinary matrix is; a formula takes one as none of its
+  variables or [`offset()`](https://rdrr.io/r/stats/offset.html) terms.
 
 - offset.test:
 
