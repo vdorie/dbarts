@@ -61,20 +61,29 @@ expect_error(
   fixed = TRUE,
   info = "nbinom: y = 999,999 at a count of 2 is refused"
 )
-# a drawn r is bounded by its grid's largest point, 50; a fixed one by itself
-middle <- replace(y, 1L, 499975)
+# a drawn r is read as the number its prior passes with chance 1e-6, 138.2; a
+# fixed one as itself
+middle <- replace(y, 1L, 499870)
 twice <- replace(rep(1, n), 1L, 2)
+expect_true(
+  created(
+    counts$model,
+    withCounts(replace(y, 1L, 499860), twice),
+    "nbinom"
+  ),
+  info = "nbinom: a drawn r takes 2 (499860 + 138.2)"
+)
 expect_error(
   create(counts$model, withCounts(middle, twice), "nbinom"),
   capText,
   fixed = TRUE,
-  info = "nbinom: a drawn r is capped at its grid's largest point"
+  info = "nbinom: a drawn r is capped at its prior's bound"
 )
 fixed <- counts$model
 fixed@shape <- 3
 expect_true(
   created(fixed, withCounts(middle, twice), "nbinom"),
-  info = "nbinom: a fixed r of 3 takes 2 (499975 + 3)"
+  info = "nbinom: a fixed r of 3 takes 2 (499870 + 3)"
 )
 expect_error(
   create(counts$model, withCounts(y, replace(rep(1, n), 2L, 0.5)), "nbinom"),

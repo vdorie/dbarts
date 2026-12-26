@@ -6920,12 +6920,9 @@ SEXP bartcore_setModel(SEXP ptrExpr, SEXP modelExpr, SEXP dataExpr,
                "('resid.df') to change");
     bool installsShape = model.countResponse;
     if (installsShape &&
-        (has.shape == nullptr ||
-         (model.shape > 0.0 && (model.shape != std::round(model.shape) ||
-                                model.shape > bartcore::maximumCount))))
-      Rf_error("$setModel: the negative-binomial shape must be a whole number "
-               "no larger than %g, on a negative-binomial sampler",
-               bartcore::maximumCount);
+        (has.shape == nullptr || model.shape > bartcore::maximumCount))
+      Rf_error("$setModel: the negative-binomial shape must be no larger than "
+               "%g, on a negative-binomial sampler", bartcore::maximumCount);
     if (installsShape)
       bartcore_bridge::refuseWeightedCountsOverCap(
         "$setModel", sampler.weights(), holder.ownedResponse.data(),
@@ -8811,7 +8808,7 @@ static AugmentationInputs augmentationInputs(SEXP fitExpr, SEXP yExpr,
 // cost what a sampler's do, gives that reason, and dbartsWorkingResponse,
 // which takes what dbartsDrawLatents takes, is held to its bound. It runs
 // ahead of validateResponseSupport, whose reason for the same bound on the
-// counts is a histogram only a sampler builds.
+// counts is a sampler's sweep.
 static void refuseAugmentationCountsOverCap(
     AugmentationDistribution distribution, const AugmentationInputs& in,
     bool drawing) {

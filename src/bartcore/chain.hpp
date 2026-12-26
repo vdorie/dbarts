@@ -347,9 +347,8 @@ struct SamplerOptions {
   std::size_t numCategories = 0;
 
   // negative-binomial counts (nbinom family) only: the shape spec, the
-  // residualDf sign convention - a positive value fixes r there (an
-  // integer), a non-positive value estimates r on the capped grid. Only the
-  // nbinom construction reads it;
+  // residualDf sign convention - a positive value fixes r there, a
+  // non-positive value estimates it. Only the nbinom construction reads it;
   // NaN (default) is ignored by every other family.
   double shape = std::numeric_limits<double>::quiet_NaN();
 
@@ -585,7 +584,7 @@ struct Results {
   // per-draw negative-binomial shape r, numSamples, or null; filled only
   // for a response that carriesShape (nbinom alone). A pure read of
   // state the sweep already settled on - fixed r repeats the installed value,
-  // grid-estimated r reports that sweep's draw - so the channel consumes no rng.
+  // a drawn r reports that sweep's draw - so the channel consumes no rng.
   // Every other family leaves it null and allocates nothing.
   double* shape = nullptr;
   // per-draw Student-t residual degrees of freedom nu, numSamples, or null;
@@ -974,44 +973,6 @@ constexpr double collapsedRescaleProbability = 0.25;
 /// total.
 constexpr std::size_t totalFitsSumInterval = 100;
 
-/// One slice-sampling update (Neal 2003, stepping out then shrinkage) of a
-/// one-dimensional target from the current point v = 0, returning the new
-/// point. logDensity is the log target up to a constant and must return a
-/// finite value at 0; a non-finite value anywhere else is read as outside the
-/// slice. The step limit is split at random into stepLimit - 1 widths to the
-/// left and right, as reversibility requires; a fixed split does not leave the
-/// target invariant. Shrinkage terminates because 0 is always in the slice.
-/// This is a reversible kernel for the target, not an independent draw from
-/// it: a test of it starts from a point drawn from the target.
-template <typename LogDensity>
-double sliceFromZero(ext_rng* rng, const LogDensity& logDensity, double width,
-                     int stepLimit) {
-  auto inSlice = [&](double v, double level) {
-    double value = logDensity(v);
-    return value == value && value >= level;
-  };
-  double level = logDensity(0.0) - ext_rng_simulateExponential(rng, 1.0);
-  double lower = -width * ext_rng_simulateContinuousUniform(rng);
-  double upper = lower + width;
-  int stepsLeft = static_cast<int>(static_cast<double>(stepLimit) *
-                                   ext_rng_simulateContinuousUniform(rng));
-  int stepsRight = stepLimit - 1 - stepsLeft;
-  while (stepsLeft > 0 && inSlice(lower, level)) {
-    lower -= width;
-    --stepsLeft;
-  }
-  while (stepsRight > 0 && inSlice(upper, level)) {
-    upper += width;
-    --stepsRight;
-  }
-  for (;;) {
-    double v = lower + ext_rng_simulateContinuousUniform(rng) * (upper - lower);
-    if (v == 0.0 || inSlice(v, level)) return v;
-    if (v < 0.0) lower = v;
-    else upper = v;
-  }
-}
-
 /// Per-worker buffers for the out-of-sample replay entry points. Every vector
 /// a replay would otherwise construct is held here instead, so a call
 /// allocates once per worker rather than once per (chain, draw) slab. One
@@ -1274,7 +1235,7 @@ public:
     case ResponseKind::nbinom:
       // y holds non-negative counts; the forest fits the log-odds latent under
       // the Polya-Gamma augmentation, sigma fixed at 1, with shape r fixed
-      // (options.shape > 0) or grid-estimated; the weights are counts
+      // (options.shape > 0) or drawn; the weights are counts
       response_ = std::make_unique<NBResponse>(y, offset, numObservations,
                                                options.shape, weights,
                                                options.activeRows);
@@ -1658,7 +1619,7 @@ public:
   /// Whether an nbinom shape r is drawn rather than fixed.
   bool drawsShape() const { return response_->drawsShape(); }
   /// The shape r in force, 0 off a family carrying one. Fixed at creation
-  /// (options.shape > 0) or redrawn on the grid every sweep.
+  /// (options.shape > 0) or redrawn every sweep.
   double shape() const { return response_->shape(); }
   /// Whether the recorded test-fit channel carries a defined value: true off any
   /// combiner (single forest) and for a combiner that blends a test surface
@@ -3324,7 +3285,6 @@ public:
   }
   /// Each makes the room its setter needs, so that a sampler can make every
   /// chain's before it writes to the first.
-  void reserveResponse(const double* y) { response_->reserveResponse(y); }
   void reserveForestBasis(std::size_t f, std::size_t numColumns) {
     if (combiner_) combiner_->reserveForestBasis(f, numColumns);
   }
@@ -3986,12 +3946,8 @@ public:
       response_->restoreResidualDf(ResidualDfPrior::grid[drawFromLogWeights(
         rng_, weights.data(), ResidualDfPrior::gridSize)]);
     }
-    if (response_->drawsShape()) {
-      std::array<double, NBShapePrior::gridSize> weights =
-        NBShapePrior().logPriorWeights();
-      response_->restoreShape(NBShapePrior::grid[drawFromLogWeights(
-        rng_, weights.data(), NBShapePrior::gridSize)]);
-    }
+    if (response_->drawsShape())
+      response_->restoreShape(NBShapePrior::draw(rng_));
     if (facts_->carriesOrdinalThresholds) {
       std::vector<double> gamma(response_->numOrdinalThresholds());
       gamma[0] = 0.0;
@@ -6493,15 +6449,12 @@ public:
     }
     // an NB sampler needs its omega latents (in latents); a state from
     // another family carries none and cannot continue. The shape is judged
-    // only where this sampler draws it and the state holds one - finite,
-    // positive and whole, the only kind the augmentation draws, and no larger
-    // than maximumCount, since a y swap draws omega at it without first
-    // redrawing it - and absent leaves the sampler's own.
+    // only where this sampler draws it and the state holds one - positive,
+    // finite and no larger than maximumCount, as a held one is - and absent
+    // leaves the sampler's own.
     if (facts_->carriesShape && state.latents.size() != n) return false;
     if (response_->drawsShape() && !std::isnan(state.shape) &&
-        (!(state.shape > 0.0) || !std::isfinite(state.shape) ||
-         state.shape != std::round(state.shape) ||
-         state.shape > maximumCount))
+        !(state.shape > 0.0 && state.shape <= maximumCount))
       return false;
     if (forests_[0].useDart && !state.dartProbabilities.empty() &&
         state.dartProbabilities.size() != data_.numPredictors)
@@ -10313,7 +10266,7 @@ private:
       results.shape[sampleNum] = response_->shape();
 
     // the residual df nu this draw is conditioned on, the t analog of the
-    // shape r; the grid draw ran inside refreshLatents before this store,
+    // shape r; its draw ran inside refreshLatents before this store,
     // so nu is the value the recorded latents and fits are consistent with
     if (results.residualDf != nullptr && facts_->carriesResidualDf)
       results.residualDf[sampleNum] = response_->residualDf();

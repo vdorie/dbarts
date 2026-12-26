@@ -2889,13 +2889,15 @@ static void testModelParameterInstalls() {
   held9.shape = 9.0;
   auto installed = constant(held4, ResponseFamily::nbinom, counts.data(), 200u);
   auto created = constant(held9, ResponseFamily::nbinom, counts.data(), 200u);
-  check(!installed->setNegativeBinomialShape(4.5) &&
+  check(!installed->setNegativeBinomialShape(std::nan("")) &&
           !installed->setNegativeBinomialShape(2.0e6) &&
           installed->shapeParameter(0) == 4.0,
-        "setNegativeBinomialShape: a shape not whole or past maximumCount is "
-        "refused, writing nothing");
-  check(installed->setNegativeBinomialShape(9.0),
-        "setNegativeBinomialShape: a whole shape is taken");
+        "setNegativeBinomialShape: a shape not a number or past maximumCount "
+        "is refused, writing nothing");
+  check(installed->setNegativeBinomialShape(0.3) &&
+          installed->shapeParameter(0) == 0.3 &&
+          installed->setNegativeBinomialShape(9.0),
+        "setNegativeBinomialShape: any positive shape is taken");
   for (size_t c = 0; c < 2; ++c) {
     const double* omega = installed->latents(c);
     const double* working = TestPeer::workingResponse(installed->chain(c));

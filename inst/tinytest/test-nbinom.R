@@ -63,12 +63,10 @@ expect_equal(dim(fit$latent.test), c(n.samples, 10L))
 expect_equal(length(fit$shape), n.samples)
 expect_equal(dim(fit$varcount), c(n.samples, 3L))
 expect_equal(length(fit$y), n)
-# mean counts are positive; shape draws lie on the shipped positive grid
+# mean counts are positive, and so are the shape draws, each a new number
 expect_true(all(fit$yhat.train > 0))
-expect_true(all(
-  fit$shape %in%
-    c(1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 30, 50)
-))
+expect_true(all(fit$shape > 0 & is.finite(fit$shape)))
+expect_identical(anyDuplicated(fit$shape), 0L)
 # the forest models the log mean: mu = exp(link) holds draw by draw, and r
 # does not enter it
 expect_equal(fit$yhat.train, exp(fit$latent.train))
@@ -193,19 +191,22 @@ expect_equal(
   c(2L, 20L, 10L)
 )
 
-# --- fixed shape: r held at the supplied integer, no grid draw ---
+# --- fixed shape: r held at the supplied number, whole or not, below 1 too ---
 
-fitFixed <- bart(
-  x,
-  y,
-  family = nbinom(shape = 4),
-  n.samples = 20L,
-  n.burn = 10L,
-  n.trees = n.trees,
-  n.chains = 1L,
-  verbose = FALSE
-)
-expect_true(all(fitFixed$shape == 4))
+for (shape in c(4, 0.6)) {
+  fitFixed <- bart(
+    x,
+    y,
+    family = nbinom(shape = shape),
+    n.samples = 20L,
+    n.burn = 10L,
+    n.trees = n.trees,
+    n.chains = 1L,
+    verbose = FALSE
+  )
+  expect_true(all(fitFixed$shape == shape))
+  expect_true(all(is.finite(fitFixed$yhat.train)))
+}
 
 # --- validation refusals ---
 
@@ -217,14 +218,13 @@ expect_error(
   dbarts(x, y + 0.5, family = "nbinom"),
   pattern = "non-negative integer"
 )
-expect_error(
-  dbarts(x, y, family = nbinom(shape = 2.5)),
-  pattern = "single positive whole number"
-)
-expect_error(
-  dbarts(x, y, family = nbinom(shape = -3)),
-  pattern = "positive"
-)
+for (shape in list(-3, 0, Inf, c(1, 2), "2")) {
+  expect_error(
+    dbartsFamilies$nbinom(shape = shape),
+    "nbinom 'shape' must be NULL (estimate it) or a single positive number",
+    fixed = TRUE
+  )
+}
 expect_error(
   dbarts(x, y, family = "nbinom", weights = runif(n, 0.5, 2)),
   pattern = "weights"
@@ -326,12 +326,14 @@ rB <- samplerB$run(0L, 5L)
 rC <- samplerC$run(0L, 5L)
 expect_identical(rB$train, rC$train)
 
-# a state whose shape is not a whole number is refused, as the augmentation
-# draws only whole shapes
-fractional <- saved
-fractional[[1L]]$shape <- 2.5
-expect_error(samplerC$setState(fractional), "not consistent with this sampler")
-rm(fractional)
+# any positive shape is taken with a state, and no other
+otherShape <- saved
+otherShape[[1L]]$shape <- 0.37
+samplerC$setState(otherShape)
+expect_identical(samplerC$getShape(), 0.37)
+otherShape[[1L]]$shape <- 0
+expect_error(samplerC$setState(otherShape), "not consistent with this sampler")
+rm(otherShape)
 
 # the state carries the log-mean shift c as the increasing pair (c, c + 1); a
 # state without it - (0, 0), every state written before the log-mean model -
@@ -371,12 +373,9 @@ after <- sampler$state
 expect_identical(after[[1L]]$shape, rBefore)
 expect_identical(after[[1L]]$latents, latentsBefore)
 
-# the support rule creation applies is applied at mutation too. A negative
-# element is memory safety, not taste: it used to size the shape kernel's
-# count histogram through static_cast<size_t>(lround(y)), underflowing into a
-# ~1.8e19 allocation that took the process down uncatchably. Magnitude is the
-# same allocation defect from the other side (see the cap below); a non-finite
-# element is refused ahead of the support rule, as for every family.
+# the support rule creation applies is applied at mutation too, the cap on a
+# count's size with it (below); a non-finite element is refused ahead of the
+# support rule, as for every family.
 countRefusal <- "family \"nbinom\" requires a non-negative integer"
 expect_error(
   sampler$setResponse(replace(as.double(yNew), 1L, -1)),
@@ -403,12 +402,13 @@ expect_identical(
 )
 
 # --- the magnitude cap: 1e6, at creation and on both mutation conduits ---
-# NBShapePrior::computeKernel allocates maxCount + 1 doubles, 8 bytes per
-# unit of the largest count, so an unbounded y is the same allocation defect a
-# negative one is: y = 1e9 asks for 8 GB where no R error can be raised. The
-# bound pins that at 8 MB, and creation and every conduit that swaps y state it
-# alike (the flat C surface's half is in test-capi.R)
-capRefusal <- "counts no larger than 1000000"
+# each unit of a count can be a draw on every sweep, so a count has a bound,
+# which creation and every conduit that swaps y state alike (the flat C
+# surface's half is in test-capi.R)
+capRefusal <- paste0(
+  "counts no larger than 1000000; each unit of a count can be a draw on ",
+  "every sweep"
+)
 overBound <- as.double(replace(y, 1L, 1000001))
 expect_error(dbarts(x, overBound, family = "nbinom"), capRefusal)
 
@@ -435,7 +435,7 @@ expect_identical(
   as.double(y)
 )
 # the bound itself is IN - the comparison is > and not >= - so a response whose
-# largest count is exactly 1e6 builds, at an 8 MB histogram
+# largest count is exactly 1e6 builds
 atBound <- dbarts(
   x,
   as.double(replace(y, 1L, 1000000)),

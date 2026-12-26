@@ -1011,20 +1011,17 @@ resolveSamplerSpec <- function(
       warnSingleCategory(family)
     }
   } else if (identical(family, "nbinom")) {
-    # negative-binomial counts: the
-    # count response has no unambiguous class, so "nbinom" is never auto - only
-    # explicit. y must be a non-negative integer count (the NB pmf has zero mass
-    # off the integers and the grid kernel's count histogram presumes integer
-    # y), validated here beside the binary 0/1 test.
+    # negative-binomial counts: the count response has no unambiguous class, so
+    # "nbinom" is never auto - only explicit. y must be a non-negative integer
+    # count (the NB pmf has zero mass off the integers), validated here beside
+    # the binary 0/1 test.
     y <- dataResponse(data)
     if (anyNA(y) || any(y < 0) || any(y != round(y))) {
       stop("family \"nbinom\" requires a non-negative integer (count) response")
     }
-    # the shape r: NA (the default) estimates it on the capped integer grid;
-    # a supplied value FIXES it and must be a positive integer (v1 ships the
-    # exact integer envelope, section 2). The model records the resolved spec,
-    # where the bridge reads it: a positive value fixes r, a non-positive value
-    # estimates it on the grid.
+    # the shape r: NA (the default) estimates it and a supplied positive number
+    # holds it. The model records the resolved spec, where the bridge reads it:
+    # a positive value fixes r, a non-positive value estimates it.
     shapeSpec <- resolveShape(shape)
   } else if (binomial) {
     # the counts are the response, checked where they were read; the response is

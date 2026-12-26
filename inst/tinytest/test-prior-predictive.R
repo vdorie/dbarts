@@ -424,9 +424,7 @@ pit <- randomizedPit(
 )
 expect_true(ksP(as.vector(pit), "punif") > pAbove)
 
-shapeGrid <- c(1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 30, 50)
-shapeWeights <- shapeGrid * exp(-0.1 * shapeGrid)
-shapeWeights <- shapeWeights / sum(shapeWeights)
+# a drawn shape's prior is exponential with rate 0.1
 countDrawn <- dbarts(
   xPrior,
   counts,
@@ -439,26 +437,20 @@ set.seed(seedBase + 7L)
 ev <- samplePriorPredictive(countDrawn, n.samples = 2000L, type = "ev")[, 1L]
 set.seed(seedBase + 7L)
 ppd <- samplePriorPredictive(countDrawn, n.samples = 2000L, type = "ppd")[, 1L]
+# f averaged over that prior, at 1000 even steps of its distribution
 mixture <- function(f, y) {
-  rowSums(vapply(
-    seq_along(shapeGrid),
-    function(j) shapeWeights[j] * f(y, mu = ev, size = shapeGrid[j]),
+  rowMeans(vapply(
+    qexp((seq_len(1000L) - 0.5) / 1000, 0.1),
+    function(shape) f(y, mu = ev, size = shape),
     numeric(length(y))
   ))
 }
 pit <- randomizedPit(ppd, mixture(pnbinom, ppd - 1), mixture(dnbinom, ppd))
 expect_true(ksP(pit, "punif") > pAbove)
 
-# the entry's drawn shape, over 3,000 calls, against the grid's weights
+# the entry's drawn shape, over 3,000 calls, against the prior
 shapeDraws <- hyperDraws(countDrawn, "shape")
-expect_true(all(shapeDraws %in% shapeGrid))
-expect_true(
-  chiSquaredP(
-    tabulate(match(shapeDraws, shapeGrid), length(shapeGrid)),
-    length(shapeDraws) * shapeWeights
-  ) >
-    pAbove
-)
+expect_true(ksP(shapeDraws, "pexp", 0.1) > pAbove)
 
 # ordinal (K = 4, fixed k = 2): one x row at a grid of offsets, so that each
 # cutpoint reads back at a row where its cumulative probability resolves. The
@@ -1131,7 +1123,7 @@ expect_false(identical(dartEv, uniformEv))
 # two hundred), every sample is still the accepted joint draw, with no cap on
 # the attempts: 400 samples take about 80,000. k and the shape are drawn once
 # the joint draw is held, so on a negative-binomial sampler k follows its
-# chi(1.5, 2) prior and the shape its grid's weights
+# chi(1.5, 2) prior and the shape its exponential one
 set.seed(seedBase + 14L)
 xWide <- matrix(runif(nPrior * 8L), nPrior, 8L)
 wide <- dbarts(
@@ -1168,14 +1160,7 @@ expect_true(
     pAbove
 )
 wideShapes <- vapply(wideDraws, `[[`, numeric(1L), "shape")
-expect_true(all(wideShapes %in% shapeGrid))
-expect_true(
-  chiSquaredP(
-    tabulate(match(wideShapes, shapeGrid), length(shapeGrid)),
-    length(wideShapes) * shapeWeights
-  ) >
-    pAbove
-)
+expect_true(ksP(wideShapes, "pexp", 0.1) > pAbove)
 
 # elapsed time sizes the engine calls the attempts are made in, and how they
 # are divided moves nothing: under one seed the draws are the same on a clock
@@ -1354,8 +1339,6 @@ rm(
   randomizedPit,
   countFixed,
   pit,
-  shapeGrid,
-  shapeWeights,
   countDrawn,
   mixture,
   ordinal,

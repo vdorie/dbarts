@@ -174,7 +174,7 @@ their draws and needs its own ruling (dec-B143 names nbinom only).
    b tanh(psi/2)/(2 psi) within 5 SE and variance b (sinh psi - psi)/(4 psi^3 cosh^2(psi/2)) within 3%);
    extreme-argument finiteness; sanitizers ([Gate hygiene](README.md#gate-hygiene)).
 6. benchmarks/R/pg-large-shape.R (new): distributional check and benchmark table, below.
-7. [`rFixed`](../../benchmarks/R/negbin-exact.R): add a fixed-r arm at r = 200, so every row runs the new path.
+7. [`arms`](../../benchmarks/R/negbin-exact.R): add a fixed-r arm at r = 200, so every row runs the new path.
 8. Design section in [negative-binomial.md](../design/negative-binomial.md): the construction, the bound, the
    threshold.
 

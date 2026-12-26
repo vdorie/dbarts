@@ -2107,14 +2107,13 @@ void runSetterArms(const MissingData& data) {
   });
 
   std::vector<double> binary(n), grades(n), trials(n, 3.0), successes(n);
-  std::vector<double> more(n), events(n);
+  std::vector<double> events(n);
   std::vector<double> lastOut(trials), without(n);
   lastOut[n - 1] = 0.0;
   for (std::size_t i = 0; i < n; ++i) {
     binary[i] = data.y[i] > 3.0;
     grades[i] = 1.0 + static_cast<double>(i % 3);
     successes[i] = static_cast<double>(i % 4);
-    more[i] = 2.0 * data.counts[i] + 1.0;
     events[i] = i % 4 != 0;
     without[i] = i + 1 < n ? successes[i] : 0.0;
   }
@@ -2160,9 +2159,7 @@ void runSetterArms(const MissingData& data) {
               [](SamplerOptions& o) { o.numCategories = 3; }),
        setActiveRows, setWeights);
   arms("nbinom", family(ResponseFamily::nbinom, data.counts, plain),
-       setActiveRows, setWeights, std::make_pair("setResponse", [&](S& s) {
-         (void) s.setResponse(more.data(), false);
-       }));
+       setActiveRows, setWeights);
 
   AmplitudeSpec spec;
   spec.mu.numTrees = 4;
@@ -2661,8 +2658,7 @@ int doNothing(void*, dbarts_chain_view*, std::size_t, int) { return 0; }
 void runFlatEntriesArm() {
   constexpr std::size_t n = 40, p = 2, draws = 3, chains = 2;
   std::vector<double> x(n * p), y(n), codes(n), others(n), events(n);
-  // counts past the most codes holds, whose histogram needs more room
-  std::vector<double> larger(n);
+  std::vector<double> distinct(n);
   std::vector<double> fits(n * draws * chains);
   for (std::size_t i = 0; i < n; ++i) {
     x[i] = static_cast<double>((7 * i) % n);
@@ -2670,7 +2666,7 @@ void runFlatEntriesArm() {
     y[i] = 0.1 * x[i] + std::sin(static_cast<double>(i));
     codes[i] = static_cast<double>(i % 3);
     others[i] = static_cast<double>((i / 3) % 3);
-    larger[i] = 3.0 * others[i] + 5.0;
+    distinct[i] = static_cast<double>(3 * i + 5);
     events[i] = i % 4 != 0;
   }
   const dbarts_predictor_source source =
@@ -2783,9 +2779,12 @@ void runFlatEntriesArm() {
     );
   }
   spec.family = DBARTS_FAMILY_NBINOM;
-  setAgainAfterFailure("a count response", spec, [&](dbarts_sampler* s) {
-    return dbarts_sampler_setResponse(s, larger.data(), 1);
-  });
+  renew();
+  check(countAllocations([&] {
+          dbarts_sampler_setResponse(sampler, distinct.data(), 1);
+        }) == 0,
+        "flat entries: a count response set allocates nothing where the shape "
+        "is drawn, every count another");
   spec.family = DBARTS_FAMILY_AFT;
   spec.y = y.data();
   spec.survivalStatus = events.data();

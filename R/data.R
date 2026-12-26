@@ -4481,24 +4481,17 @@ resolveOrdinalResponse <- function(data) {
 
 # Resolve the negative-binomial shape argument to the length-1 real the C
 # bridge reads off the model's shape slot. NA (the
-# default) estimates r on the capped integer grid, encoded as a non-positive
-# spec; a supplied value FIXES r as a single positive integer - the exact
-# integer envelope v1 ships, real shape not yet supported.
+# default) estimates r, encoded as a non-positive spec; a supplied value holds
+# r at that positive number.
 resolveShape <- function(shape) {
   if (length(shape) != 1L) {
     stop("'shape' must be a single value")
   }
   if (is.na(shape)) {
-    return(-1) # a non-positive spec estimates r on the grid
+    return(-1) # a non-positive spec estimates r
   }
   if (!is.numeric(shape) || shape <= 0) {
     stop("'shape' must be a positive number")
-  }
-  if (shape != round(shape)) {
-    stop(
-      "family \"nbinom\" fits an integer shape; real shape is not ",
-      "yet supported"
-    )
   }
   as.double(shape)
 }

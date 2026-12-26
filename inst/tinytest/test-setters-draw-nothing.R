@@ -174,11 +174,11 @@ expect_identical(stateOf(heavy, "resid.df"), nu)
 
 # --- what the setters rebuild ------------------------------------------------
 # setResponse recomputes what creation derives from the response - the ordinal
-# proposal scale from the category counts, the negative-binomial count kernel
-# from the histogram and, under updateScale, its shift - so a sampler created
+# proposal scale from the category counts, the negative-binomial counts a drawn
+# shape reads and, under updateScale, its shift - so a sampler created
 # with one response, given a stored state and then a new response, runs as one
 # created with the new response and given the same state. Each new response
-# moves the category counts or the histogram; a permutation would not.
+# moves the category counts or the counts' tally; a permutation would not.
 recomputed <- list(
   ordinal = list(
     make = function(y) build(y, family = "ordinal"),

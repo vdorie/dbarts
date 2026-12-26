@@ -36,6 +36,7 @@
 #include "data.hpp"
 #include "logsum.hpp"
 #include "pgrows.hpp"
+#include "slice.hpp"
 #include "tree.hpp"
 
 namespace bartcore {
@@ -5312,8 +5313,8 @@ private:
 /// sum-exp (subtract the max, exponentiate, sum, divide), then draw a discrete
 /// index. `logWeights` is overwritten in place with the normalized
 /// probabilities. Shared by the grid full conditionals (DartPrior's alpha,
-/// ResidualDfPrior's nu, NBShapePrior's r), each of which fills the array
-/// with its own log-posterior first.
+/// ResidualDfPrior's nu), each of which fills the array with its own
+/// log-posterior first.
 inline std::size_t drawFromLogWeights(ext_rng* rng, double* logWeights,
                                       std::size_t n) {
   double maxLog = -HUGE_VAL;
@@ -5814,10 +5815,8 @@ enum class WeightsReading { precision, frequency };
 /// The largest count any surface accepts, one bound for a negative-binomial
 /// response, a logistic count weight, a fixed negative-binomial shape and a
 /// multinomial row's trial total. A count of c can cost c Polya-Gamma draws per
-/// row per sweep, so the time a sweep takes grows with it without limit; the
-/// response's count histogram is also sized by its largest count, at 8 bytes
-/// a unit. A drawn shape stays on NBShapePrior's grid, which stops far below
-/// it.
+/// row per sweep, so the time a sweep takes grows with it without limit. A
+/// drawn shape is not held to it: NBShapePrior puts next to no weight there.
 inline constexpr double maximumCount = 1.0e6;
 
 /// Thrown from inside a Polya-Gamma latent refresh whose cancel function
@@ -5987,10 +5986,6 @@ public:
   /// nothing the family serves.
   virtual void reserveRowsOut() = 0;
 
-  /// Makes the room setResponse needs for \p y, after which it allocates
-  /// nothing; changes nothing else.
-  virtual void reserveResponse(const double* /*y*/) {}
-
   /// Replace the residual-variance prior: re-anchors to the supplied
   /// original-scale sigma estimate exactly as construction does, so a swap
   /// before any run matches creating with the new prior. A no-op for the
@@ -6145,17 +6140,15 @@ public:
   /// Count responses under a negative-binomial distribution (NBResponse) carry
   /// a scalar shape r. drawsShape says r is drawn rather than held fixed, and
   /// gates the state's by-name "shape" block (the residualDf scalar analog).
-  /// The name is parameterization-neutral and the value real-valued (grid mode
-  /// stores an integer-valued double), so a later real-r mode loads and saves
-  /// with no state-format change. RESTORE CONTRACT: restoreShape MUST run
-  /// before restoreLatents, which rebuilds the working response from omega
+  /// The name is parameterization-neutral. RESTORE CONTRACT: restoreShape MUST
+  /// run before restoreLatents, which rebuilds the working response from omega
   /// AND r.
   virtual bool drawsShape() const { return false; }
   virtual double shape() const { return 0.0; }
   virtual void restoreShape(double /*r*/) {}
-  /// Installs the shape as a model change: \p shape > 0, whole, holds r
-  /// there, a non-positive value draws it from the next sweep on, starting at
-  /// the value in force. Does nothing off a family carrying one.
+  /// Installs the shape as a model change: \p shape > 0 holds r there, a
+  /// non-positive value draws it from the next sweep on, starting at the value
+  /// in force. Does nothing off a family carrying one.
   virtual void installShape(double /*shape*/) {}
 
   /// The run's cancel function, which the Polya-Gamma refreshes poll inside
@@ -8699,131 +8692,192 @@ private:
   std::array<double, ResidualDfPrior::gridSize> countConstants_{};
 };
 
-/// Sampled negative-binomial shape r on a capped positive-integer grid
-/// under a normalized gamma(2, 0.1) prior. This is the r-update seam: a grid
-/// full conditional today, a slice or Metropolis step for a real r later, with
-/// integrality assumed only inside it. r is drawn given the log means
-/// eta_i = log mu_i, collapsed over the Polya-Gamma latents, so the log full
-/// conditional at grid point r_k is, dropping r-free terms,
-///   K_k - sum_i (y_i + r_k) log(1 + mu_i / r_k) + log p(r_k),
-///   K_k = sum_c n_c [lgamma(c + r_k) - lgamma(r_k)] - Y log r_k,
-/// over the count histogram n_c, with Y = sum_i y_i. K_k derives ONLY from the
-/// counts, so it precomputes once per response (computeKernel); each sweep is
-/// one exp per row and, over the grid, a few products a row (LogProductSum).
-/// The grid is dense where overdispersion matters and sparse toward the
-/// Poisson-like cap at r = 50.
+/// The prior a negative-binomial shape r is drawn under: a gamma on r > 0, an
+/// exponential at a concentration of 1. The spread of the counts beyond
+/// Poisson, relative to their mean, is 1 / sqrt(r).
 struct NBShapePrior {
-  static constexpr std::size_t gridSize = 13;
-  static constexpr double grid[gridSize] = {1.0,  2.0,  3.0,  4.0,  5.0,
-                                            6.0,  8.0,  10.0, 12.0, 15.0,
-                                            20.0, 30.0, 50.0};
-  static constexpr std::size_t medianIndex = 6;  // r = 8, the cold-start value
+  static constexpr double concentration = 1.0;
+  static constexpr double rate = 0.1;
+  /// The r a chain that draws it starts from, near the prior's median.
+  static constexpr double start = 8.0;
 
-  NBShapePrior() {
-    double priorTotal = 0.0;
-    for (std::size_t k = 0; k < gridSize; ++k) {
-      kernel_[k] = 0.0;
-      logPrior_[k] = grid[k] * std::exp(-0.1 * grid[k]);  // gamma(2, 0.1) kernel
-      priorTotal += logPrior_[k];
-    }
-    for (std::size_t k = 0; k < gridSize; ++k)
-      logPrior_[k] = std::log(logPrior_[k] / priorTotal);
+  static double draw(ext_rng* rng) {
+    return ext_rng_simulateGamma(rng, concentration, 1.0 / rate);
+  }
+  /// The log density of log r, up to a constant, at \p r, whose log is
+  /// \p logR: the gamma's, and logR more for the Jacobian.
+  static double logDensityOfLog(double r, double logR) {
+    return concentration * logR - rate * r;
+  }
+  /// The r the prior passes with chance 1e-6. It stands for the largest drawn
+  /// r where the cost of a fit is bounded ahead of it.
+  static double costBound() {
+    return 0.5 * ext_quantileOfChiSquared(1.0 - 1.0e-6, 2.0 * concentration) /
+           rate;
+  }
+};
+
+/// c -> log[Gamma(r + c) / (Gamma(r) r^c)] at one r > 0, the part of a
+/// negative-binomial log density in r that a count c >= 0 brings. It is near
+/// c^2 / (2 r) for a large r, where the log-gammas it is the difference of are
+/// near r log r; from seriesFrom on, Stirling's series takes that size out ahead
+/// of the subtraction.
+class LogRisingRatio {
+public:
+  /// \p logR is the log of \p r.
+  LogRisingRatio(double r, double logR)
+    : r_(r), logR_(logR), usesSeries_(r >= seriesFrom),
+      atR_(usesSeries_ ? seriesTail(r) : misc_logGamma(r)) {}
+
+  double operator()(double c) const {
+    const double sum = r_ + c;
+    if (usesSeries_)
+      return (sum - 0.5) * std::log1p(c / r_) - c + (seriesTail(sum) - atR_);
+    return misc_logGamma(sum) - atR_ - c * logR_;
   }
 
-  /// Room for the histogram of \p y whichever of its rows are read.
-  void reserveCounts(const double* y, std::size_t numObservations) {
-    double largest = 0.0;
+  static constexpr double seriesFrom = 100.0;
+
+private:
+  /// log Gamma(z) - [(z - 1/2) log z - z + log(2 pi) / 2], off by less than
+  /// 1 / (1680 z^7).
+  static double seriesTail(double z) {
+    const double inverse = 1.0 / z, square = inverse * inverse;
+    return inverse * (1.0 / 12.0 - square * (1.0 / 360.0 - square / 1260.0));
+  }
+
+  double r_, logR_;
+  bool usesSeries_;
+  double atR_;  // the log-gamma at r, or its series' tail
+};
+
+/// The rows a negative-binomial shape is drawn given: counts y over the log
+/// means eta_i = fits_i + shift + offset_i.
+struct NBRows {
+  const double* y;
+  const double* fits;
+  const double* offset;  ///< null for none
+  double shift;
+  std::size_t numObservations;
+  const double* active;   ///< 0 at a row out of the likelihood; null for none
+  const double* weights;  ///< whole row counts; null for one row each
+
+  bool isIn(std::size_t i) const {
+    return active == nullptr || active[i] != 0.0;
+  }
+  double weight(std::size_t i) const {
+    return weights != nullptr ? weights[i] : 1.0;
+  }
+  double logMean(std::size_t i) const {
+    return fits[i] + shift + (offset != nullptr ? offset[i] : 0.0);
+  }
+};
+
+/// The conditional of a negative-binomial shape r given the counts and their
+/// log means eta_i, the Polya-Gamma latents summed out, and the step that moves
+/// r under it. With mu_i = exp(eta_i), w_i a row's count and the sums over the
+/// rows in, the log density of log r is, dropping r-free terms,
+///   log p(r) + log r + sum_i w_i log[Gamma(y_i + r) / (Gamma(r) r^(y_i))]
+///     - sum_i w_i (y_i + r) log(1 + mu_i / r).
+/// As r falls to 0 the likelihood falls as r to the number of positive counts,
+/// and is flat where there is none; as r grows it levels off at the Poisson's.
+/// The prior is proper at both ends, so r takes no bound.
+///
+/// The first sum runs over the distinct positive counts, gathered when the
+/// counts, the rows in or their weights change (tallyCounts); the second is a
+/// product or two a row (LogProductSum), the means taken once a draw.
+class NBShapeConditional {
+public:
+  /// Room for \p numObservations rows, after which tallyCounts allocates
+  /// nothing at that many.
+  void reserve(std::size_t numObservations) { tally_.reserve(numObservations); }
+
+  /// Gathers the distinct positive counts of the rows \p active keeps (null:
+  /// all), each with its rows, a row standing for \p weights of them (null:
+  /// one). Owed before a draw whenever any of the three changes.
+  void tallyCounts(const double* y, std::size_t numObservations,
+                   const double* active, const double* weights) {
+    tally_.clear();
     for (std::size_t i = 0; i < numObservations; ++i)
-      largest = std::max(largest, y[i]);
-    histogram_.reserve(static_cast<std::size_t>(std::lround(largest)) + 1);
+      if (y[i] > 0.0 && (active == nullptr || active[i] != 0.0))
+        tally_.push_back({y[i], weights != nullptr ? weights[i] : 1.0});
+    std::sort(tally_.begin(), tally_.end(),
+              [](const Tally& a, const Tally& b) { return a.count < b.count; });
+    std::size_t numDistinct = 0;
+    for (const Tally& next : tally_) {
+      if (numDistinct > 0 && tally_[numDistinct - 1].count == next.count)
+        tally_[numDistinct - 1].rows += next.rows;
+      else
+        tally_[numDistinct++] = next;
+    }
+    tally_.resize(numDistinct);
   }
 
-  /// Precompute the count-only kernel K_k from the response: tally the
-  /// integer-count histogram n_c, then K_k = sum_c n_c [lgamma(c + r_k) -
-  /// lgamma(r_k)] - Y log r_k. Called at construction and whenever y changes
-  /// (setResponse/setData). A non-null active restricts BOTH passes to the rows
-  /// in the data set, so the kernel is the retained subsample's; that makes an
-  /// active-row mask change a rebuild, at O(n + maxCount * gridSize). A
-  /// non-null \p counts reads row i as counts[i] identical rows: the histogram
-  /// adds the count and Y the count times y. It allocates nothing where
-  /// reserveCounts or an earlier call was given the same y, whichever rows
-  /// either read, and nothing is written before what it does allocate.
-  void computeKernel(const double* y, std::size_t numObservations,
-                     const double* active = nullptr,
-                     const double* counts = nullptr) {
-    reserveCounts(y, numObservations);
-    std::size_t maxCount = 0;
-    double total = 0.0;
-    for (std::size_t i = 0; i < numObservations; ++i) {
-      if (active != nullptr && active[i] == 0.0) continue;
-      std::size_t c = static_cast<std::size_t>(std::lround(y[i]));
-      if (c > maxCount) maxCount = c;
-      total += counts != nullptr ? counts[i] * y[i] : y[i];
-    }
-    histogram_.assign(maxCount + 1, 0.0);
-    for (std::size_t i = 0; i < numObservations; ++i) {
-      if (active != nullptr && active[i] == 0.0) continue;
-      histogram_[static_cast<std::size_t>(std::lround(y[i]))] +=
-        counts != nullptr ? counts[i] : 1.0;
-    }
-    for (std::size_t k = 0; k < gridSize; ++k) {
-      double lgammaR = misc_logGamma(grid[k]);
-      double L = 0.0;
-      for (std::size_t c = 0; c <= maxCount; ++c)
-        if (histogram_[c] != 0.0)
-          L += histogram_[c] *
-               (misc_logGamma(static_cast<double>(c) + grid[k]) - lgammaR);
-      kernel_[k] = L - total * std::log(grid[k]);
-    }
-  }
-
-  /// Draw a grid index from the discrete full conditional given the log means
-  /// eta_i = fits_i + shift + offset_i (offset may be null) over the rows
-  /// active marks (null: all), a row's term times its count where \p counts
-  /// is not null. The rows' sum is taken in two, sum_i w_i y_i log(1 + mu_i /
-  /// r) and r sum_i w_i log(1 + mu_i / r), so that both multiply by whole
-  /// numbers.
-  std::size_t drawIndex(ext_rng* rng, const double* y, const double* fits,
-                        const double* offset, double shift,
-                        std::size_t numObservations,
-                        const double* active = nullptr,
-                        const double* counts = nullptr) {
-    typename GridSum::Lanes inverseGrid{}, factors;
-    for (std::size_t k = 0; k < gridSize; ++k)
-      inverseGrid[k] = 1.0 / grid[k];
-    GridSum overCounts, overRows;
-    for (std::size_t i = 0; i < numObservations; ++i) {
-      if (active != nullptr && active[i] == 0.0) continue;
-      const double mean =
-        std::exp(fits[i] + shift + (offset != nullptr ? offset[i] : 0.0));
-      for (std::size_t k = 0; k < factors.size(); ++k)
-        factors[k] = 1.0 + mean * inverseGrid[k];
-      const double weight = counts != nullptr ? counts[i] : 1.0;
-      overCounts.add(factors, weight * y[i]);
-      overRows.add(factors, weight);
-    }
-    const typename GridSum::Lanes countSum = overCounts.total(),
-                                  rowSum = overRows.total();
-    for (std::size_t k = 0; k < gridSize; ++k)
-      weight_[k] =
-        kernel_[k] + logPrior_[k] - (countSum[k] + grid[k] * rowSum[k]);
-    return drawFromLogWeights(rng, weight_.data(), gridSize);
-  }
-
-  /// The prior's normalized log weights over the grid, the gamma(2, 0.1)
-  /// kernel; a draw from the prior alone reads these.
-  const std::array<double, gridSize>& logPriorWeights() const {
-    return logPrior_;
+  /// One slice update of log r from \p r, returned as the new r; its kernel
+  /// leaves the conditional over \p rows, those last tallied, invariant. An r
+  /// whose log density is not finite, as under a fit that is not, is returned
+  /// as it came, no number drawn.
+  double draw(ext_rng* rng, double r, const NBRows& rows) {
+    takeMeans(rows);
+    const double current = logDensity(r, rows);
+    if (!(std::fabs(current) <= DBL_MAX)) return r;
+    return r * std::exp(sliceFromZero(
+      rng,
+      [&](double v) {
+        return v == 0.0 ? current : logDensity(r * std::exp(v), rows);
+      },
+      sliceWidth, sliceStepLimit));
   }
 
 private:
   friend struct TestPeer;
-  using GridSum = LogProductSum<gridSize>;
 
-  std::array<double, gridSize> kernel_;
-  std::vector<double> histogram_;  // computeKernel's tally of the counts
-  std::array<double, gridSize> logPrior_;
-  std::array<double, gridSize> weight_;
+  /// A distinct count and how many rows hold it.
+  struct Tally {
+    double count, rows;
+  };
+
+  /// The slice's width on log r, whose conditional sd runs from about 0.05 at
+  /// thousands of rows to 0.7 at 50. The interval steps out for as long as its
+  /// ends are in the slice: both tails of the log density fall at least as fast
+  /// as a line, and the doubles' whole range of log r, 1500 widths, is far under
+  /// the limit.
+  static constexpr double sliceWidth = 1.0;
+  static constexpr int sliceStepLimit = std::numeric_limits<int>::max();
+
+  void takeMeans(const NBRows& rows) {
+    means_.resize(rows.numObservations);
+    for (std::size_t i = 0; i < rows.numObservations; ++i)
+      if (rows.isIn(i)) means_[i] = std::exp(rows.logMean(i));
+  }
+
+  /// The log density of log r at \p r, up to a constant, over the rows whose
+  /// means are taken; minus infinity at an \p r no double holds. The rows' sum
+  /// is taken in two, sum_i w_i y_i log(1 + mu_i / r) and r sum_i w_i log(1 +
+  /// mu_i / r), so that both multiply by whole numbers, except at a row whose
+  /// mu_i / r overflows, which reads eta_i.
+  double logDensity(double r, const NBRows& rows) const {
+    if (!(r > 0.0 && r <= DBL_MAX)) return -HUGE_VAL;
+    const double logR = std::log(r), inverse = 1.0 / r;
+    double sum = NBShapePrior::logDensityOfLog(r, logR);
+    const LogRisingRatio risingRatio(r, logR);
+    for (const Tally& t : tally_) sum += t.rows * risingRatio(t.count);
+    LogProductSum<1> overCounts, overRows;
+    for (std::size_t i = 0; i < rows.numObservations; ++i) {
+      if (!rows.isIn(i)) continue;
+      const double weight = rows.weight(i), factor = 1.0 + means_[i] * inverse;
+      if (factor <= DBL_MAX) {
+        overCounts.add({factor}, weight * rows.y[i]);
+        overRows.add({factor}, weight);
+      } else {
+        sum -= weight * (rows.y[i] + r) * logOnePlusExp(rows.logMean(i) - logR);
+      }
+    }
+    return sum - overCounts.total()[0] - r * overRows.total()[0];
+  }
+
+  std::vector<Tally> tally_;   // by count, ascending
+  std::vector<double> means_;  // mu_i, unset at a row out
 };
 
 /// Negative-binomial counts by the Polya-Gamma augmentation (Polson-Scott-Windle
@@ -8831,10 +8885,9 @@ private:
 /// eta_i = f(x_i) + c + offset_i = log E[y_i], the count distribution
 /// is y_i ~ NB(r, p_i) with p_i = mu_i / (mu_i + r), so the offset is a
 /// log-exposure. In log-odds terms psi_i = eta_i - log r and
-/// omega_i ~ PG(y_i + r, psi_i) (integer shape while r is integer-valued),
-/// kappa_i = (y_i - r)/2, working response z_i = kappa_i/omega_i - a_i under
-/// per-sweep precisions omega_i with the anchor a_i = offset_i + c - log r;
-/// sigma is fixed at 1.
+/// omega_i ~ PG(y_i + r, psi_i), kappa_i = (y_i - r)/2, working response
+/// z_i = kappa_i/omega_i - a_i under per-sweep precisions omega_i with the
+/// anchor a_i = offset_i + c - log r; sigma is fixed at 1.
 ///
 /// c is the response transform: log(max(sum y, 1/2) / sum exp(offset)), the
 /// intercept of the Poisson model with offset, over the rows in at creation.
@@ -8844,15 +8897,15 @@ private:
 /// (c, c + 1), which decodes exactly; a state whose pair is not increasing is
 /// not from this model.
 ///
-/// r is a positive integer, fixed (user-supplied) or estimated on the capped
-/// grid given the means (NBShapePrior), which is orthogonal to them in the
+/// r is any positive number, fixed (user-supplied) or drawn given the means
+/// under NBShapePrior (NBShapeConditional). It is orthogonal to them in the
 /// Fisher information, so a move of r costs nothing through the mean.
 /// latents() exposes the omega draws.
 ///
 /// Weights are observation counts (an exposure belongs in the offset): a row
 /// of count w is w identical rows, so omega_i ~ PG(w_i (y_i + r), psi_i), the
-/// sum of the copies' draws, kappa_i = w_i (y_i - r)/2, the r step's per-row
-/// term and count histogram take w_i, and c is the weighted center. A row of
+/// sum of the copies' draws, kappa_i = w_i (y_i - r)/2, the r step's row and
+/// count terms take w_i, and c is the weighted center. A row of
 /// count 0 is out of the likelihood, composed with the mask: its draw is
 /// skipped and its precision served as 0, its omega positive and finite.
 ///
@@ -8871,9 +8924,8 @@ public:
     .weights = WeightsMeaning::counts,
     .support = ResponseSupport::count};
 
-  /// shape > 0 fixes r there (an integer; the host validates integrality);
-  /// a non-positive shape estimates r on the grid, cold-started at its
-  /// median. offset may be null, and weights, whole counts the host
+  /// shape > 0 fixes r there; a non-positive shape draws it, from
+  /// NBShapePrior::start. offset may be null, and weights, whole counts the host
   /// validates, null for one row each, and \p active, the 0/1 mask in force
   /// from the start, copied, null for none.
   NBResponse(const double* y, const double* offset,
@@ -8881,16 +8933,16 @@ public:
              const double* weights = nullptr, const double* active = nullptr)
     : y_(y), offset_(offset), weights_(weights),
       numObservations_(numObservations), estimateR_(!(shape > 0.0)),
-      r_(estimateR_ ? NBShapePrior::grid[NBShapePrior::medianIndex]
-                    : shape),
+      r_(estimateR_ ? NBShapePrior::start : shape),
       logR_(std::log(r_)), shift_(0.0) {
     omega_.resize(numObservations);
     working_.resize(numObservations);
     copyOrClear(activeRows_, active, numObservations_);
     resetRowMarks(numObservations);
+    shapeConditional_.reserve(numObservations);
     composeRowsIn();
     shift_ = deriveShift();
-    rPrior_.computeKernel(y, numObservations, rowsInPointer(), weights_);
+    tallyCounts();
     coldStart();
   }
 
@@ -8907,11 +8959,12 @@ public:
   }
   const double* offset() const override { return offset_; }
 
-  /// Per sweep, as a two-block Gibbs step: (1) r from its grid full
-  /// conditional given the log means, COLLAPSED over omega (it never reads the
-  /// omega draws); then (2) omega_i ~ PG(y_i + r_new, psi_i) at the NEW r and
-  /// (3) the working response rebuilt with r_new. Together (1)-(3) draw
-  /// (r, omega) jointly given the trees. The reverse order is not invariant -
+  /// Per sweep: (1) r moved by a kernel that leaves its conditional given the
+  /// log means invariant, COLLAPSED over omega (it never reads the omega
+  /// draws); then (2) omega_i ~ PG(y_i + r_new, psi_i) at the NEW r and (3) the
+  /// working response rebuilt with r_new. Together (1)-(3) leave the joint
+  /// distribution of (r, omega) given the trees invariant (partially collapsed
+  /// Gibbs, van Dyk and Park 2008). The reverse order does not -
   /// the trees would consume an omega whose shape carries the stale r. sigma
   /// is ignored (fixed at 1). Fixed-r mode skips step (1) and draws no
   /// shape variate. Under a mask the r step is the subsample's.
@@ -8924,23 +8977,24 @@ public:
   /// one. The refresh is put back whole instead - r, every omega and every
   /// row mark as they were, the working response rebuilt from them - which is
   /// the state ahead of the refresh, the sweep stopping before any tree of it
-  /// is drawn. A forced draw's refusal puts it back the same way. Each row is
-  /// drawn by PolyaGammaRows' rule at shape w (y + r), every row marked on a
-  /// sweep whose r moved: r's draw never reads omega, so a row's omega is a
-  /// draw from its conditional only at the r it was drawn at, and a step from
-  /// it at another r would not keep the joint distribution of (r, omega).
+  /// is drawn. A forced draw's refusal puts it back the same way.
+  ///
+  /// A row's omega is a draw from its conditional only at the r it was drawn
+  /// at, so where r is drawn neither a step from it nor a close call that kept
+  /// it would keep the joint distribution of (r, omega): every row is marked,
+  /// and drawOmega draws each one afresh.
   void refreshLatents(ext_rng* rng, const double* totalFits, double) override {
     if (!estimateR_) {
       drawOmega(rng, totalFits);
       return;
     }
-    double previousR = r_;
-    setShape(NBShapePrior::grid[rPrior_.drawIndex(
-      rng, y_, totalFits, offset_, shift_, numObservations_,
-      rowsInPointer(), weights_)]);
+    const double previousR = r_;
     previousOmega_.assign(omega_.begin(), omega_.end());
     previousMarks_ = rowMarks();
-    if (r_ != previousR) markEveryRow();
+    setShape(shapeConditional_.draw(
+      rng, r_, {y_, totalFits, offset_, shift_, numObservations_,
+                rowsInPointer(), weights_}));
+    markEveryRow();
     try {
       drawOmega(rng, totalFits);
     } catch (...) {
@@ -8953,13 +9007,13 @@ public:
     }
   }
 
-  /// Beyond the logistic composition, the shape block is the subsample's:
-  /// the count kernel is REBUILT over the active rows here, which is the
-  /// channel's one per-install cost. The shift c is held where it was.
+  /// Beyond the logistic composition, a drawn r's conditional is the
+  /// subsample's, so its counts are tallied again over the rows in. The shift c
+  /// is held where it was.
   void setActiveRows(const double* active) override {
     copyOrClear(activeRows_, active, numObservations_);
     composeRowsIn();
-    rPrior_.computeKernel(y_, numObservations_, rowsInPointer(), weights_);
+    tallyCounts();
   }
   void reserveRowsOut() override {
     activeRows_.reserve(numObservations_);
@@ -8967,14 +9021,14 @@ public:
     composite_.reserve(numObservations_);
   }
 
-  /// New counts: the rows they leave out recomposed, the count kernel rebuilt
+  /// New counts: the rows they leave out recomposed, a drawn r's counts tallied
   /// and the working response rebuilt from omega under them; c is held, as at
   /// a mask change, and r and omega stand. The next sweep draws omega as
   /// PG(w (y + r), psi) under these before the trees read it.
   void setWeights(const double* weights) override {
     weights_ = weights;
     composeRowsIn();
-    rPrior_.computeKernel(y_, numObservations_, rowsInPointer(), weights_);
+    tallyCounts();
     rebuildWorking();
   }
 
@@ -8982,18 +9036,13 @@ public:
     return sigma;
   }
 
-  /// Embedded-Gibbs y swap: keep r and omega, re-anchor c to the new counts
-  /// when updateScale, recompute the count kernel, and rebuild the working
+  /// Embedded-Gibbs y swap: keep r and omega, tally a drawn r's counts,
+  /// re-anchor c to the new counts when updateScale, and rebuild the working
   /// response; the next sweep draws r and then omega under the new counts.
-  void reserveResponse(const double* y) override {
-    rPrior_.reserveCounts(y, numObservations_);
-  }
-  /// The kernel, whose count histogram can fail to allocate, comes before c
-  /// moves: the chain restates its saved draws by how far c did, so a c moved
-  /// by a failed call would leave them behind when the call is made again.
+  /// Allocates nothing.
   void setResponse(const double* y, bool updateScale, double*) override {
     y_ = y;
-    rPrior_.computeKernel(y, numObservations_, rowsInPointer(), weights_);
+    tallyCounts();
     if (updateScale) shift_ = deriveShift();
     rebuildWorking();
   }
@@ -9006,10 +9055,10 @@ public:
     rebuildWorking();
   }
 
-  /// Data swap: re-anchor c, keep r and rebuild the kernel. At an unchanged
-  /// row count each row keeps its omega, at another count every row starts
-  /// as at creation, at its PG(w (y + r), 0) mean; the next sweep's draw
-  /// replaces it.
+  /// Data swap: re-anchor c, keep r and tally the counts it is drawn against.
+  /// At an unchanged row count each row keeps its omega, at another count every
+  /// row starts as at creation, at its PG(w (y + r), 0) mean; the next sweep's
+  /// draw replaces it.
   void setData(const double* y, const double* offset, const double* weights,
                const double*, const double* active,
                std::size_t numObservations, double*) override {
@@ -9033,6 +9082,7 @@ public:
     omega_.resize(numObservations);
     working_.resize(numObservations);
     resetRowMarks(numObservations);
+    shapeConditional_.reserve(numObservations);
     // the mask in force is length-n and n may have changed; the new rows' is
     // held for the read of c and dropped
     copyOrClear(activeRows_, active, numObservations_);
@@ -9042,7 +9092,7 @@ public:
       activeRows_.clear();
       composeRowsIn();
     }
-    rPrior_.computeKernel(y, numObservations, rowsInPointer(), weights_);
+    tallyCounts();
     if (keepLatents) rebuildWorking();
     else coldStart();
   }
@@ -9098,6 +9148,7 @@ public:
   /// it; the next sweep draws omega as PG(y + r, psi) at the new r.
   void installShape(double shape) override {
     estimateR_ = !(shape > 0.0);
+    tallyCounts();
     if (estimateR_ || shape == r_) return;
     setShape(shape);
     rebuildWorking();
@@ -9236,6 +9287,15 @@ private:
     logR_ = std::log(r);
   }
 
+  /// Gathers the counts a drawn r's conditional reads, for the response, the
+  /// rows in and the counts in force; every change of one of them, and of
+  /// whether r is drawn, calls it. A held r reads none.
+  void tallyCounts() {
+    if (estimateR_)
+      shapeConditional_.tallyCounts(y_, numObservations_, rowsInPointer(),
+                                    weights_);
+  }
+
   /// c_i = a_i omega_i, the served precisions while a row is out.
   void recompose() {
     if (rowsIn_.empty()) return;
@@ -9261,16 +9321,23 @@ private:
 
   /// Steps (2)-(3) of the sweep at the CURRENT r: draw omega_i ~ PG(w_i (y_i +
   /// r), psi_i), the copies' unit draws in row order, and rebuild the working
-  /// response. A row out's draw is skipped for logistic's reason.
+  /// response. Where r is drawn no row's omega is one to step from or to keep,
+  /// so each is drawn afresh, again after a close call; a held r leaves that to
+  /// the row's mark. A row out's draw is skipped for logistic's reason.
   void drawOmega(ext_rng* rng, const double* totalFits) {
     try {
       for (std::size_t i = 0; i < numObservations_; ++i) {
         if (!isActive(i)) continue;
         double a = anchor(i);
         double omega = omega_[i];
-        const RowDraw drawn = polyaGammaRows_.draw(
-          i, polyaGammaShape(i), totalFits[i] + a, rowIsMarked(i), rng,
-          refreshPoll_, omega);
+        const double b = polyaGammaShape(i), psi = totalFits[i] + a;
+        RowDraw drawn = RowDraw::drawn;
+        if (!estimateR_)
+          drawn = polyaGammaRows_.draw(i, b, psi, rowIsMarked(i), rng,
+                                       refreshPoll_, omega);
+        else if (!polyaGammaRows_.drawFresh(i, b, psi, rng, refreshPoll_,
+                                            omega))
+          drawn = RowDraw::stopped;
         if (drawn == RowDraw::stopped) throw RefreshCanceled();
         omega_[i] = omega;
         working_[i] = kappa(i) / omega - a;
@@ -9314,7 +9381,7 @@ private:
   std::vector<double> previousOmega_;  // omega ahead of a refresh drawing r
   std::vector<std::uint8_t> previousMarks_;  // the row marks beside it
   std::vector<double> working_;
-  NBShapePrior rPrior_;
+  NBShapeConditional shapeConditional_;
 };
 
 /// Every kind's row, in ResponseKind's order.

@@ -41,7 +41,7 @@ or rule says so.
 | probit | Binary probit ([`ProbitResponse`](../../src/bartcore/model.hpp)) |
 | logistic | Binary logistic, weights = observation counts ([`LogisticResponse`](../../src/bartcore/model.hpp)) |
 | ordinal | Ordered categorical, cumulative probit ([`OrdinalResponse`](../../src/bartcore/model.hpp)) |
-| nbinom | Negative binomial, positive-integer shape ([`NBResponse`](../../src/bartcore/model.hpp)) |
+| nbinom | Negative binomial, any positive shape, held or drawn ([`NBResponse`](../../src/bartcore/model.hpp)) |
 | multinom | Multinomial softmax, K forests ([`MultinomialResponse`](../../src/bartcore/model.hpp) + combiner) |
 | aft | AFT survival, log-normal ([`AFTResponse`](../../src/bartcore/model.hpp)) |
 | hazard | Discrete-time hazard (person-period sugar, [`expandDiscreteTimeHazard`](../../R/dbarts.R)) |
@@ -255,7 +255,6 @@ is VD's. REFUSED (`R`) cells are absent, being part of the models.
 |---|---|---|
 | `xbart()` family coverage ([`xbart`](../../R/xbart.R) admits only auto/gaussian/probit/logistic) | student, nbinom, aft, hazard, hurdle, bcf, hetero | ordinal/multinom redirect to `bart()` instead |
 | Multi-forest donor warm start | bcf, multinomial | [`refuseMultiForestWarmStart`](../../src/R_interface_bartcore.cpp), [f12] |
-| Real-valued (continuous) shape | nbinom | TODO `negbin-real-dispersion` |
 | SBC at full chain length (r/agg.psi ridge) | nbinom | docs/plans/sbc-family-tiers.md |
 | SBC gamma3 re-run at full chain length | ordinal | docs/plans/sbc-family-tiers.md |
 | An engine per-observation log-likelihood channel | multinomial | [`multinomialLogLik`](../../R/generics.R) |

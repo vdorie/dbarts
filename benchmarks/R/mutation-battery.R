@@ -858,27 +858,27 @@ mutations <- c(
     r3(
       "m61",
       mh,
-      paste0(
-        "      if (active != nullptr && active[i] == 0.0) continue;\n",
-        "      histogram_["
-      ),
-      "      histogram_[",
+      "      if (y[i] > 0.0 && (active == nullptr || active[i] != 0.0))",
+      "      if (y[i] > 0.0)",
       c(kTests("test-nbinom.R", "test-active-rows-pins.R"), kCpp()),
-      "nbinom shape kernel: count histogram ignores the active-row mask"
+      "nbinom shape step: the tally of counts ignores the active-row mask"
     ),
     r3(
       "m62",
       mh,
       paste0(
-        "    rPrior_.computeKernel(y_, numObservations_, rowsInPointer(), weights_);\n",
-        "  }"
+        "    composeRowsIn();\n",
+        "    tallyCounts();\n",
+        "  }\n",
+        "  void reserveRowsOut() override {"
       ),
       paste0(
-        "    rPrior_.computeKernel(y_, numObservations_, nullptr, weights_);\n",
-        "  }"
+        "    composeRowsIn();\n",
+        "  }\n",
+        "  void reserveRowsOut() override {"
       ),
       c(kTests("test-nbinom.R", "test-active-rows-pins.R"), kCpp()),
-      "nbinom setActiveRows: kernel not rebuilt over the subsample"
+      "nbinom setActiveRows: the counts not tallied over the subsample"
     ),
     r3(
       "m63",
@@ -1188,10 +1188,16 @@ mutations <- c(
     r3(
       "m93",
       "src/bartcore/model.hpp",
-      "    if (r_ != previousR) markEveryRow();",
-      "    if (false && r_ != previousR) markEveryRow();",
+      paste0(
+        "        if (!estimateR_)\n",
+        "          drawn = polyaGammaRows_.draw(i, b, psi, rowIsMarked(i), rng,"
+      ),
+      paste0(
+        "        if (true)\n",
+        "          drawn = polyaGammaRows_.draw(i, b, psi, rowIsMarked(i) && !estimateR_, rng,"
+      ),
       c(kGeweke("nbinom-r"), kCppSuite("pgrows")),
-      "per-row rule: an nbinom refresh whose shape moved steps rows from omega drawn at the old shape"
+      "per-row rule: an nbinom refresh that drew the shape steps rows from omega drawn at the old shape"
     ),
     r3(
       "m94",

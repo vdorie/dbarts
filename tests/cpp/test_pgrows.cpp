@@ -815,41 +815,60 @@ void testMarksThroughTheLoop() {
   printf("ok: pgrows, marks through the loop\n");
 }
 
-/// nbinom with a drawn shape at counts past the crossover, the fits held: a
-/// refresh whose r moved draws every row fresh (no step), and one whose r
-/// stayed steps the rows the last refresh drew.
-void testMovedShapeDrawsFresh() {
-  const std::vector<double> counts = cycled({100, 900, 250, 2000, 400});
-  NBResponse nb(counts.data(), nullptr, loopN, -1.0);
+/// nbinom at counts past the crossover, the fits held. Where r is held a refresh
+/// steps the rows the last one drew; where it is drawn no row's latent outlives
+/// the r it was drawn at: every refresh draws every row, none by the step, and
+/// again after a close call; the marks go in at every row, and stay at one out
+/// of the likelihood.
+void testDrawnShapeDrawsFresh() {
+  const std::vector<double> counts = cycled({100, 900, 1250, 2000, 400});
   const std::vector<double> fits(loopN, 0.0);
   ext_rng* rng = seeded(71u);
-  nb.refreshLatents(rng, fits.data(), 1.0);
-  long moved = 0, stayed = 0, movedStepped = 0, stayedStill = 0;
-  for (int sweep = 0; sweep < 200; ++sweep) {
-    const double r = nb.shape();
-    const std::uint64_t steps = nb.polyaGammaRows()->counts().steps;
-    nb.refreshLatents(rng, fits.data(), 1.0);
-    const std::uint64_t taken = nb.polyaGammaRows()->counts().steps - steps;
-    if (nb.shape() != r) {
-      ++moved;
-      movedStepped += taken != 0;
-    } else {
-      ++stayed;
-      stayedStill += taken == 0;
-    }
-  }
-  printf(
-    "pgrows: drawn shape moved on %ld of 200 refreshes, stayed on %ld\n",
-    moved,
-    stayed
-  );
+  NBResponse held(counts.data(), nullptr, loopN, 3.5);
+  NBResponse drawn(counts.data(), nullptr, loopN, -1.0);
+  held.refreshLatents(rng, fits.data(), 1.0);
+  held.refreshLatents(rng, fits.data(), 1.0);
+  bool everyRow = true;
+  auto refresh = [&] {
+    const std::vector<double> before(drawn.latents(), drawn.latents() + loopN);
+    drawn.refreshLatents(rng, fits.data(), 1.0);
+    for (std::size_t i = 0; i < loopN; ++i)
+      everyRow = everyRow && drawn.latents()[i] != before[i];
+  };
+  // whether the rows marked are those out of the likelihood
+  std::vector<double> active(loopN, 1.0);
+  auto marksAreRowsOut = [&] {
+    for (std::size_t i = 0; i < loopN; ++i)
+      if ((drawn.rowMarks()[i] != 0) != (active[i] == 0.0)) return false;
+    return true;
+  };
+  for (int sweep = 0; sweep < 200; ++sweep) refresh();
   check(
-    moved > 0 && stayed > 0 && movedStepped == 0 && stayedStill == 0,
-    "pgrows: a refresh whose drawn shape moved draws every row fresh, and "
-    "one whose shape stayed steps"
+    held.polyaGammaRows()->counts().steps > 0 &&
+      drawn.polyaGammaRows()->counts().steps == 0 && everyRow,
+    "pgrows: a drawn shape draws every row fresh at every refresh"
+  );
+
+  drawn.polyaGammaRows()->setTestSettings(LatentTestSettings{.widen = 0.05});
+  const std::uint64_t closeBefore = drawn.polyaGammaRows()->counts().closeCalls;
+  for (int sweep = 0; sweep < 200; ++sweep) refresh();
+  check(
+    drawn.polyaGammaRows()->counts().closeCalls > closeBefore + 20 &&
+      everyRow && marksAreRowsOut(),
+    "pgrows: at a drawn shape a row whose draw was a close call is drawn "
+    "again, not left at the last shape's latent"
+  );
+  drawn.polyaGammaRows()->setTestSettings(LatentTestSettings{});
+
+  active[1] = 0.0;
+  drawn.setActiveRows(active.data());
+  drawn.refreshLatents(rng, fits.data(), 1.0);
+  check(
+    marksAreRowsOut(),
+    "pgrows: a drawn shape leaves a row out of the likelihood marked"
   );
   ext_rng_destroy(rng);
-  printf("ok: pgrows, a moved shape draws fresh\n");
+  printf("ok: pgrows, a drawn shape draws fresh\n");
 }
 
 /// A cancel through LogisticResponse at rows that step: each is charged
@@ -927,15 +946,17 @@ void testRefusalsPutBack() {
     ext_rng_destroy(rng);
   }
   {
-    // The refused refresh must move r for the put-back to show. These rows
-    // hold r at the grid's least value, 1, so r is set to 8 ahead of it, as a
-    // restore would; an unrefused twin on the same stream draws the r the
-    // refused refresh drew, since r is drawn ahead of every omega.
-    std::vector<double> counts(n, 0.0);
-    counts[refusedRow] = 5000.0;
-    const double heldShape = 8.0;
+    // The refused refresh must move r for the put-back to show: an unrefused
+    // twin on the same stream draws the r the refused refresh drew, since r is
+    // drawn ahead of every omega. The counts stand to their means as at an r
+    // near 1, where only the row of the small mean meets the refusal.
+    std::vector<double> counts(n, 200.0);
+    counts[refusedRow] = 20.0;
+    const double heldShape = 1.0;
     NBResponse response(counts.data(), nullptr, n, -1.0);
     NBResponse twin(counts.data(), nullptr, n, -1.0);
+    fits.assign(n, std::log(1000.0) - response.fitShift());
+    fits[refusedRow] = std::log(4.0) - response.fitShift();
     ext_rng* rng = seeded(112u);
     ext_rng* twinRng = seeded(112u);
     response.refreshLatents(rng, fits.data(), 1.0);
@@ -1814,8 +1835,8 @@ std::vector<std::uint64_t> stepsPerSweep(ConstantLeafSampler& sampler,
 /// with no new change. Off from creation, the sweep after a change steps the
 /// rows it did not reach. A change inside a sweep hook and a state install
 /// count as a change, and so do one made while off and one whose marks
-/// growFromRoot's own draw clears; a drawn negative-binomial shape, which
-/// marks every row inside the sweeps where it moves, does not.
+/// growFromRoot's own draw clears. At a drawn negative-binomial shape no row
+/// steps at any sweep, with no change.
 void testFreshAfterChange() {
   const BalancedData data;
   std::vector<double> counts = cycled({2000}, samplerN);
@@ -1896,10 +1917,8 @@ void testFreshAfterChange() {
   ConstantLeafSampler nb(data.x.data(), nbCounts.data(), samplerN, 2, nullptr,
                          nullptr, ResponseFamily::nbinom, 1.0, 3.0, 1.0,
                          options, &rng);
-  const std::vector<std::uint64_t> nbSteps = stepsPerSweep(nb, 20);
-  check(std::count(nbSteps.begin() + 1, nbSteps.end(), 0L) <
-          static_cast<std::ptrdiff_t>(nbSteps.size()) - 1,
-        "pgrows: a drawn negative-binomial shape is no change");
+  check(stepsPerSweep(nb, 3) == none,
+        "pgrows: at a drawn negative-binomial shape no row steps");
   ext_rng_destroy(rng);
   printf("ok: pgrows, fresh latents after a change\n");
 }
@@ -2438,7 +2457,7 @@ void runPgrowsTests() {
   testRejectionRows();
   testBelowCrossover();
   testMarksThroughTheLoop();
-  testMovedShapeDrawsFresh();
+  testDrawnShapeDrawsFresh();
   testCancelOnTheStep();
   testRefusalsPutBack();
   testLoopMoments();

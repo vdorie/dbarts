@@ -1088,10 +1088,9 @@ expect_identical(
 rm(unsupported)
 
 # the nbinom magnitude cap at the flat funnel, which has no R layer ahead of it
-# to state the rule: the shape grid's count histogram is sized from the
-# largest count, so the bound is an allocation bound, and creation and the one
-# conduit that swaps y here both carry it. The counts are built without drawing,
-# so the stream stays where the seeds above put it
+# to state the rule: creation and the one conduit that swaps y here both carry
+# it. The counts are built without drawing, so the stream stays where the seeds
+# above put it
 yCount <- as.double(seq_len(n) %% 7L)
 specCount <- dbarts(
   x,
@@ -1101,7 +1100,10 @@ specCount <- dbarts(
   n.trees = 25L
 )
 ptrCount <- specCount$getPointer()
-capRefusal <- "counts no larger than 1000000"
+capRefusal <- paste0(
+  "counts no larger than 1000000; each unit of a count can be a draw on ",
+  "every sweep"
+)
 expect_error(
   CALL("capi_set_response", ptrCount, replace(yCount, 1L, 1000001), FALSE),
   capRefusal
@@ -2054,9 +2056,9 @@ invisible(gc(FALSE))
 
 # a negative-binomial row of count w draws w (y + r) Polya-Gamma units a
 # sweep, so the flat response conduit holds a counted sampler to the cap
-# $setResponse states, r at the drawn shape's largest grid point (50); the
-# counts reach the sampler through the bridge entry, which the fitting
-# functions do not yet open
+# $setResponse states, r read as the number a drawn shape's prior passes with
+# chance 1e-6 (138); the counts reach the sampler through the bridge entry,
+# which the fitting functions do not yet open
 countY <- as.double(rpois(n, 3))
 nbinomCounts <- dbarts(
   x,
@@ -2077,7 +2079,7 @@ expect_error(
   CALL(
     "capi_set_response",
     nbinomCounts$getPointer(),
-    replace(countY, 1L, 499975),
+    replace(countY, 1L, 499870),
     FALSE
   ),
   paste0(
@@ -2086,12 +2088,12 @@ expect_error(
   ),
   fixed = TRUE
 )
-# the bound itself is taken: 2 (499950 + 50) is the cap
+# 2 (499860 + 138.2) is under it
 expect_equal(
   CALL(
     "capi_set_response",
     nbinomCounts$getPointer(),
-    replace(countY, 1L, 499950),
+    replace(countY, 1L, 499860),
     FALSE
   ),
   0L

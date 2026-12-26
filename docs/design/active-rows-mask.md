@@ -171,11 +171,11 @@ Logistic and negative binomial serve a *separate* composite `a * omega` rather
 than writing the zero into omega itself: the working response divides by omega,
 and 0 times infinity in the node kernels is a NaN
 ([`LogisticResponse::workingWeights`](../../src/bartcore/model.hpp)). Negative
-binomial also restricts the collapsed statistic the shape grid draw reads,
-and rebuilds the count histogram the grid's own kernel is built from over the
-active rows at every mask change - the channel's only per-install cost above a
+binomial also restricts the likelihood the shape's draw reads, and gathers the
+distinct counts that draw runs over from the
+active rows at every mask change, a sort of them - the channel's only per-install cost above a
 pass over the rows ([`NBResponse::setActiveRows`](../../src/bartcore/model.hpp),
-[`NBShapePrior::computeKernel`](../../src/bartcore/model.hpp)).
+[`NBShapeConditional::tallyCounts`](../../src/bartcore/model.hpp)).
 
 AFT composes into its contained gaussian, inheriting that recount, and skips an
 inactive censored row's log-time draw; the response transform stays

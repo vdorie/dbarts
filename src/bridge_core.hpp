@@ -699,7 +699,8 @@ void enforceBinaryWeightPolicy(bartcore::ResponseKind kind,
 
 /// Errors where a row of count w > 1 would draw more than
 /// bartcore::maximumCount Polya-Gamma units per sweep: w (y + r) on nbinom,
-/// \p shape the fixed r or, where \p drawsShape, the grid's largest point.
+/// \p shape the fixed r, NBShapePrior::costBound() read instead where
+/// \p drawsShape.
 /// At w = 1 today's caps on y and r stand. Null weights or y are a no-op.
 void refuseWeightedCountsOverCap(const char* caller, const double* weights,
                                  const double* y, std::size_t numObservations,
@@ -730,14 +731,12 @@ void refuseBinaryWeightChange(const bartcore::SamplerBase& sampler);
 /// built: 0/1 for probit and logistic, a logistic response's successes whole
 /// and from 0 to its \p trials where it is binomial, an integer category
 /// index in [1, K] for ordinal, a finite non-negative integer count no larger
-/// than 1e6 for nbinom. gaussian and aft (log survival times) constrain
-/// nothing, so they pass through. Memory safety, not only modeling:
-/// NBShapePrior::computeKernel sizes its count histogram from lround(max y),
-/// which a negative element underflows into a ~1.8e19 allocation and an
-/// unbounded positive one grows linearly out of memory. numCategories is K for
-/// ordinal and ignored otherwise; a null y is a no-op. Called at creation (so
-/// the flat C API, which has no R surface ahead of it, states the same rule)
-/// and on every conduit that swaps y. caller labels the error.
+/// than 1e6 for nbinom, whose sweep can cost a draw a unit of each count.
+/// gaussian and aft (log survival times) constrain nothing, so they pass
+/// through. numCategories is K for ordinal and ignored otherwise; a null y is a
+/// no-op. Called at creation (so the flat C API, which has no R surface ahead
+/// of it, states the same rule) and on every conduit that swaps y. caller
+/// labels the error.
 void validateResponseSupport(bartcore::ResponseKind kind,
                              std::size_t numCategories, const double* y,
                              std::size_t numObservations, const char* caller,

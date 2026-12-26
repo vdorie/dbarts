@@ -1,7 +1,7 @@
 #include "common.hpp"
 
-// R's own dt from libR, the oracle for the engine's Student-t log density
-extern "C" double Rf_dt(double, double, int);
+// R's own distribution functions from libR, the oracles for the engine's
+#include <Rmath.h>
 
 static void testIntegratedLikelihood() {
   ConstantGaussianLeaf leaf{0.5 / std::sqrt(200.0)};
@@ -10671,8 +10671,8 @@ static void testScaleRowsRange() {
       NBResponse countBare(counts.data(), nullptr, n, 3.0);
       agree(countCreated, countReplaced, countBare, counts.data(), a,
             "a count setData under a mask is a creation's");
-      // the center alone reads the mask: the shape's kernel is that of the
-      // rows the weights keep, which one built under the mask is not
+      // the center alone reads the mask: a drawn shape's counts are those of
+      // the rows the weights keep, which those tallied under the mask are not
       NBResponse shapeCreated(counts.data(), offset.data(), n, -1.0,
                               ten.data(), a);
       NBResponse shapeReplaced(counts.data(), nullptr, n, -1.0);
@@ -10682,17 +10682,11 @@ static void testScaleRowsRange() {
                             a, n, &shapeSigma);
       shapeBare.setData(counts.data(), offset.data(), ten.data(), nullptr,
                         nullptr, n, &shapeSigma);
-      bool kernelIsBare = true, kernelReadsMask = false;
-      for (std::size_t k = 0; k < NBShapePrior::gridSize; ++k) {
-        double bareAt = TestPeer::shapeKernel(shapeBare, k);
-        if (TestPeer::shapeKernel(shapeReplaced, k) != bareAt)
-          kernelIsBare = false;
-        if (TestPeer::shapeKernel(shapeCreated, k) != bareAt)
-          kernelReadsMask = true;
-      }
-      check(kernelReadsMask, "a mask in force moves the shape's kernel");
-      check(kernelIsBare,
-            "a count setData builds the shape's kernel with the mask dropped");
+      const auto bareTally = TestPeer::tally(shapeBare);
+      check(TestPeer::tally(shapeCreated) != bareTally,
+            "a mask in force moves the counts a drawn shape reads");
+      check(TestPeer::tally(shapeReplaced) == bareTally,
+            "a count setData tallies them with the mask dropped");
       // aft takes no weights
       std::vector<double> status(n, 1.0);
       status[3] = 0.0;
@@ -11083,10 +11077,10 @@ static void testActiveRowsLogisticKernel(ext_rng*) {
 }
 
 // The logistic omega arm above PLUS the shape block, which is where
-// nbinom carries more than a composition. The count kernel K_k is REBUILT
-// over the active counts at every mask change and the r weights sum only
-// active rows, so the whole grid full conditional - hence the r draw, hence
-// every omega shape after it - is the retained subsample's. The log-mean shift
+// nbinom carries more than a composition. The counts are tallied again over the
+// active rows at every mask change and the r density sums only active rows, so
+// the whole conditional - hence the r draw, hence every omega shape after it -
+// is the retained subsample's. The log-mean shift
 // c is the full-data one by design, so the compacted twin is handed the
 // masked response's c before the streams are compared. Local generators,
 // restored rngState.
@@ -11099,7 +11093,7 @@ static void testActiveRowsNBKernels(ext_rng*) {
     y[i] = static_cast<double>(i % 7);
     fits[i] = 0.08 * static_cast<double>(i) - 1.1;
     // drop every third row, and every row carrying the largest count, so the
-    // masked histogram is shorter as well as lighter
+    // masked tally is shorter as well as lighter
     active[i] = (i % 3 == 0 || y[i] == 6.0) ? 0.0 : 1.0;
     if (active[i] != 0.0) {
       activeIndex.push_back(i);
@@ -11108,24 +11102,15 @@ static void testActiveRowsNBKernels(ext_rng*) {
     }
   }
 
-  NBResponse masked(y.data(), nullptr, n, -1.0);  // grid mode
+  NBResponse masked(y.data(), nullptr, n, -1.0);  // r drawn
   NBResponse full(y.data(), nullptr, n, -1.0);
   NBResponse compact(yCompact.data(), nullptr, yCompact.size(), -1.0);
   masked.setActiveRows(active.data());
 
-  bool kernelExact = true, kernelMoved = false;
-  for (std::size_t k = 0; k < NBShapePrior::gridSize; ++k) {
-    if (TestPeer::shapeKernel(masked, k) !=
-        TestPeer::shapeKernel(compact, k))
-      kernelExact = false;
-    if (TestPeer::shapeKernel(full, k) !=
-        TestPeer::shapeKernel(compact, k))
-      kernelMoved = true;
-  }
-  check(kernelMoved,
-        "the inactive counts do move the kernel, so the pin can fail");
-  check(kernelExact,
-        "a masked nbinom rebuilds the shape kernel over the active counts");
+  check(TestPeer::tally(full) != TestPeer::tally(compact),
+        "the inactive counts do move the tally, so the pin can fail");
+  check(TestPeer::tally(masked) == TestPeer::tally(compact),
+        "a masked nbinom tallies the active counts alone");
   check(masked.fitShift() == full.fitShift() &&
           masked.fitShift() != compact.fitShift(),
         "a mask leaves the nbinom log-mean shift at its full-data value");
@@ -11153,7 +11138,7 @@ static void testActiveRowsNBKernels(ext_rng*) {
   }
   check(masked.shape() == compact.shape(),
         "a masked nbinom draws r from the retained subsample's conditional");
-  check(exact, "masked nbinom omega is bitwise the compacted kernel's");
+  check(exact, "masked nbinom omega is bitwise the compacted response's");
   check(held && composed,
         "an inactive nbinom row keeps a positive stale omega, zeroed only in "
         "the composite");
@@ -11173,7 +11158,7 @@ static void testActiveRowsNBKernels(ext_rng*) {
   ext_rng_destroy(rngCompact);
   ext_rng_destroy(rngMasked);
   rngState = savedRngState;
-  printf("ok: active rows, nbinom omega and shape kernels\n");
+  printf("ok: active rows, nbinom omega and shape\n");
 }
 
 // The masked aft censored-row redraw. The comparator PRESERVES ROW ORDER, since
@@ -11438,105 +11423,177 @@ static void testNBPolyaGammaShapeMoments(ext_rng*) {
   printf("ok: nb polya-gamma shape moments\n");
 }
 
-// The NB shape grid draw reproduces the discrete full conditional given
-// the log means: w_k proportional to prod_i dnbinom(y_i; r_k, mu_i) times the
-// renormalized gamma(2, 0.1) prior, the reference evaluated row by row in the
-// plain dnbinom form. The kernel K_k is checked against a direct lgamma sum
-// less Y log r_k, the drawn probabilities against the reference, and a sampled
-// histogram against both. Local generator, restored global rngState.
-static void testNBShapeGridConditional(ext_rng*) {
-  std::uint64_t savedRngState = rngState;
-  NBShapePrior prior;
-  std::vector<double> y = {0, 1, 2, 2, 3, 5, 1, 0, 4, 2, 7, 1};
-  std::vector<double> offset = {0.0, 0.2, -0.1, 0.0, 0.3, 0.0,
-                                -0.2, 0.1, 0.0, 0.0, 0.4, -0.3};
-  const std::size_t n = y.size();
-  const double shift = 0.4;
-  prior.computeKernel(y.data(), n);
-  std::vector<double> fits(n), logMean(n);
-  for (std::size_t i = 0; i < n; ++i) {
-    fits[i] = 0.3 * static_cast<double>(i) - 1.2;
-    logMean[i] = fits[i] + shift + offset[i];
+/// NBShapePrior: its draw's distribution, its density up to a constant with
+/// the Jacobian of log r in it, and the bound the prior passes with chance 1e-6.
+static void testNBShapePrior() {
+  const double a = NBShapePrior::concentration, scale = 1.0 / NBShapePrior::rate;
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(rng, 20261226u);
+  checkUniform("model", "the nb shape's prior draw", [&] {
+    return Rf_pgamma(NBShapePrior::draw(rng), a, scale, 1, 0);
+  });
+  ext_rng_destroy(rng);
+  bool same = true;
+  const double atOne = NBShapePrior::logDensityOfLog(1.0, 0.0) -
+                       Rf_dgamma(1.0, a, scale, 1);
+  for (double r : {1e-8, 0.03, 0.7, 6.0, 40.0, 900.0}) {
+    const double logR = std::log(r);
+    same = same && std::fabs(NBShapePrior::logDensityOfLog(r, logR) - atOne -
+                             Rf_dgamma(r, a, scale, 1) - logR) < 1e-11;
   }
+  check(same, "nb shape prior: the density of log r is the gamma's times r");
+  checkNear(Rf_pgamma(NBShapePrior::costBound(), a, scale, 0, 0) * 1e6, 1.0,
+            1e-6, "nb shape prior: the bound's tail is 1e-6");
+  printf("ok: nb shape prior\n");
+}
 
-  // (a) the kernel matches a direct lgamma evaluation less Y log r_k
-  double total = 0.0;
-  for (double count : y) total += count;
-  bool kernelExact = true;
-  for (std::size_t k = 0; k < NBShapePrior::gridSize; ++k) {
-    double rk = NBShapePrior::grid[k];
-    double K = 0.0;
-    for (std::size_t i = 0; i < n; ++i)
-      K += std::lgamma(y[i] + rk) - std::lgamma(rk);
-    K -= total * std::log(rk);
-    if (std::fabs(TestPeer::kernelValue(prior, k) - K) > 1e-9)
-      kernelExact = false;
-  }
-  check(kernelExact, "nb shape kernel matches direct lgamma sum");
-
-  // (b) reference posterior over the grid from the per-row dnbinom form
-  double expected[NBShapePrior::gridSize];
-  double maxLog = -HUGE_VAL;
-  for (std::size_t k = 0; k < NBShapePrior::gridSize; ++k) {
-    double rk = NBShapePrior::grid[k];
-    double logPost = std::log(rk) - 0.1 * rk;
+/// The step under a held fit against its conditional by quadrature, the
+/// reference the sum of the rows' own dnbinom logs: at conditionals about 0.2, 2
+/// and 40, with an offset, a mask and row counts, at counts all 0 and at every
+/// row out, where the conditional is the prior, the cdf of r at ten points across
+/// the conditional. The lag 1 autocorrelation of log r is under 0.1, so the
+/// tolerance is about 6 standard errors.
+static void testNBShapeDraw() {
+  const std::size_t n = 48;
+  struct Case {
+    const char* name;
+    double r;
+    double meanCount;
+    bool rowsVary;  ///< an offset, a mask and row counts
+  };
+  const Case cases[] = {{"r near 0.2", 0.2, 6.0, true},
+                        {"r near 2", 2.0, 6.0, false},
+                        {"r near 40", 40.0, 60.0, true},
+                        {"counts all 0", 1.0, 0.0, true},
+                        {"every row out", 1.0, -1.0, false}};
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(rng, 1729u);
+  for (const Case& c : cases) {
+    std::vector<double> y(n, 0.0), fits(n), offset(n), active(n, 1.0),
+      weights(n, 1.0);
+    const double shift = 0.4;
+    const bool everyRowOut = c.meanCount < 0.0;
     for (std::size_t i = 0; i < n; ++i) {
-      double mu = std::exp(logMean[i]);
-      logPost += std::lgamma(y[i] + rk) - std::lgamma(rk) -
-                 std::lgamma(y[i] + 1.0) + y[i] * std::log(mu / (mu + rk)) +
-                 rk * std::log(rk / (mu + rk));
+      offset[i] = 0.1 * static_cast<double>(i % 5) - 0.2;
+      const double logMean = std::log(std::max(c.meanCount, 2.0)) +
+                             0.3 * std::sin(static_cast<double>(i));
+      fits[i] = logMean - shift - (c.rowsVary ? offset[i] : 0.0);
+      if (c.meanCount > 0.0) {
+        // counts at even steps of their distribution, in a shuffled order
+        const double u = (static_cast<double>((i * 29) % n) + 0.5) / n;
+        const double mean = std::exp(logMean);
+        y[i] = Rf_qnbinom(u, c.r, c.r / (c.r + mean), 1, 0);
+      }
+      if (c.rowsVary) {
+        active[i] = i % 7 == 3 ? 0.0 : 1.0;
+        weights[i] = static_cast<double>(1 + i % 3);
+      }
+      if (everyRowOut) active[i] = 0.0;
     }
-    expected[k] = logPost;
-    if (logPost > maxLog) maxLog = logPost;
-  }
-  double norm = 0.0;
-  for (std::size_t k = 0; k < NBShapePrior::gridSize; ++k) {
-    expected[k] = std::exp(expected[k] - maxLog);
-    norm += expected[k];
-  }
-  for (std::size_t k = 0; k < NBShapePrior::gridSize; ++k)
-    expected[k] /= norm;
+    const NBRows rows{y.data(), fits.data(),
+                      c.rowsVary ? offset.data() : nullptr, shift, n,
+                      c.rowsVary || everyRowOut ? active.data() : nullptr,
+                      c.rowsVary ? weights.data() : nullptr};
+    // the posterior of x = log r on a fine even grid
+    const std::size_t numPoints = 60001;
+    const double from = -30.0, by = 40.0 / static_cast<double>(numPoints - 1);
+    std::vector<double> cdf(numPoints);
+    double largest = -HUGE_VAL;
+    for (std::size_t k = 0; k < numPoints; ++k) {
+      const double x = from + by * static_cast<double>(k), r = std::exp(x);
+      double sum = Rf_dgamma(r, NBShapePrior::concentration,
+                             1.0 / NBShapePrior::rate, 1) + x;
+      for (std::size_t i = 0; i < n; ++i)
+        if (rows.isIn(i))
+          sum += rows.weight(i) *
+                 Rf_dnbinom_mu(y[i], r, std::exp(rows.logMean(i)), 1);
+      cdf[k] = sum;
+      largest = std::max(largest, sum);
+    }
+    double total = 0.0;
+    for (double& at : cdf) at = total += std::exp(at - largest);
 
-  // (c) the draw's own probabilities, then a sampled histogram
-  ext_rng* localRng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-  ext_rng_setSeed(localRng, 1729u);
-  prior.drawIndex(localRng, y.data(), fits.data(), offset.data(), shift, n);
-  bool weightsExact = true;
-  for (std::size_t k = 0; k < NBShapePrior::gridSize; ++k)
-    if (std::fabs(TestPeer::drawnProbability(prior, k) - expected[k]) > 1e-10)
-      weightsExact = false;
-  check(weightsExact,
-        "nb shape weights match the per-row dnbinom posterior");
-  // the log means alone enter: the same eta through a null offset and its
-  // shift folded into the fits draws the same weights
-  {
-    NBShapePrior folded;
-    folded.computeKernel(y.data(), n);
-    folded.drawIndex(localRng, y.data(), logMean.data(), nullptr, 0.0, n);
-    bool same = true;
-    for (std::size_t k = 0; k < NBShapePrior::gridSize; ++k)
-      if (std::fabs(TestPeer::drawnProbability(folded, k) - expected[k]) >
-          1e-10)
-        same = false;
-    check(same, "nb shape weights read only the log means");
+    NBShapeConditional conditional;
+    conditional.tallyCounts(y.data(), n, rows.active, rows.weights);
+    const int numDraws = 400000;
+    std::vector<double> below(10, 0.0), cuts;
+    for (std::size_t j = 0; j < below.size(); ++j) {
+      const double level = (static_cast<double>(j) + 0.5) / 10.0 * total;
+      cuts.push_back(from + by * static_cast<double>(
+        std::lower_bound(cdf.begin(), cdf.end(), level) - cdf.begin()));
+    }
+    double r = NBShapePrior::start;
+    for (int d = -100; d < numDraws; ++d) {
+      r = conditional.draw(rng, r, rows);
+      if (d < 0) continue;
+      const double x = std::log(r);
+      for (std::size_t j = 0; j < cuts.size(); ++j) below[j] += x <= cuts[j];
+    }
+    double gap = 0.0;
+    for (std::size_t j = 0; j < cuts.size(); ++j) {
+      const std::size_t k =
+        static_cast<std::size_t>(std::lround((cuts[j] - from) / by));
+      gap = std::max(gap, std::fabs(below[j] / numDraws - cdf[k] / total));
+    }
+    printf("  nb shape draw, %s: median r %.3g, largest cdf gap %.4f\n", c.name,
+           std::exp(cuts[5]), gap);
+    check(gap < 0.005,
+          (std::string("nb shape draw: the conditional's cdf, ") + c.name)
+            .c_str());
   }
+  ext_rng_destroy(rng);
+  printf("ok: nb shape draw against quadrature\n");
+}
 
-  const int numDraws = 400000;
-  std::vector<int> counts(NBShapePrior::gridSize, 0);
-  for (int d = 0; d < numDraws; ++d)
-    ++counts[prior.drawIndex(localRng, y.data(), fits.data(), offset.data(),
-                             shift, n)];
+/// The step where its numbers run out: a fit that is not finite keeps r and
+/// draws nothing; so large a log density that a slice's level rounds to it still
+/// ends; from the least and the largest r a state holds the step ends at a
+/// positive finite one; and a count of a million is one term, not a million.
+static void testNBShapeDrawEdges() {
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng* twin = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(rng, 7u);
+  ext_rng_setSeed(twin, 7u);
+  const std::vector<double> y = {1.0e6, 0.0, 3.0, 1.0e6, 3.0};
+  const std::size_t n = y.size();
+  NBShapeConditional conditional;
+  conditional.tallyCounts(y.data(), n, nullptr, nullptr);
+  check(TestPeer::tally(conditional) ==
+          std::vector<std::pair<double, double>>{{3.0, 2.0}, {1.0e6, 2.0}},
+        "nb shape draw: one term a distinct positive count");
 
-  for (std::size_t k = 0; k < NBShapePrior::gridSize; ++k) {
-    double freq = static_cast<double>(counts[k]) / numDraws;
-    double se = std::sqrt(expected[k] * (1.0 - expected[k]) / numDraws);
-    checkNear(freq, expected[k], std::max(0.003, 5.0 * se),
-              "nb shape grid frequency matches the hand-computed posterior");
+  std::vector<double> fits(n, 1.0);
+  const NBRows rows{y.data(), fits.data(), nullptr, 0.0, n, nullptr, nullptr};
+  bool kept = true;
+  for (double bad : {std::numeric_limits<double>::quiet_NaN(), HUGE_VAL}) {
+    fits[2] = bad;
+    kept = kept && conditional.draw(rng, 2.5, rows) == 2.5;
   }
+  fits[2] = 1.0;
+  check(kept && rngStreamsAgree(rng, twin),
+        "nb shape draw: a fit that is not finite keeps r and draws nothing");
 
-  ext_rng_destroy(localRng);
-  rngState = savedRngState;
-  printf("ok: nb shape grid full conditional\n");
+  bool ends = true;
+  for (double r : {std::numeric_limits<double>::denorm_min(), 1e-300, maximumCount,
+                   1e300}) {
+    const double drawn = conditional.draw(rng, r, rows);
+    ends = ends && drawn > 0.0 && drawn <= DBL_MAX;
+  }
+  check(ends, "nb shape draw: ends from the least and the largest r");
+
+  const std::vector<double> many(n, 1e18);
+  NBShapeConditional heavy;
+  heavy.tallyCounts(y.data(), n, nullptr, many.data());
+  const NBRows heavyRows{y.data(), fits.data(), nullptr, 0.0, n, nullptr,
+                         many.data()};
+  const double level =
+    TestPeer::logDensity(heavy, heavyRows, {2.0}).front();
+  const double drawn = heavy.draw(rng, 2.0, heavyRows);
+  check(level - 1.0 == level && drawn > 0.0 && drawn <= DBL_MAX,
+        "nb shape draw: ends where the level rounds to the log density");
+  ext_rng_destroy(twin);
+  ext_rng_destroy(rng);
+  printf("ok: nb shape draw, edges\n");
 }
 
 /// LogProductSum against sum_i m_i log1p(t_i) in twice double precision, at
@@ -11713,24 +11770,22 @@ static void testLogProductSumEdges() {
   printf("ok: log product sum, range and counts\n");
 }
 
-/// NBShapePrior's draw against the sum of the rows' own logs: over many fits,
-/// with counts small and to the thousands, a mask, weights, an offset, one row,
-/// tied rows, every row out and means past the doubles' middle, the same index
-/// from the same generator, and probabilities within rounding.
-static void testNBShapeDrawMatchesRowSums() {
+/// The density a drawn shape's step reads against the prior's and the sum of the
+/// rows' own dnbinom logs, both less what r does not enter: over many fits, with
+/// counts small and to the thousands, a mask, weights, an offset, one row, tied
+/// rows, every row out, and means past the largest double, at shapes from 1e-12
+/// to 1e9.
+static void testNBShapeDensityMatchesRowSums() {
   std::uint64_t savedRngState = rngState;
-  constexpr std::size_t gridSize = NBShapePrior::gridSize;
-  ext_rng* rngs[2];
-  for (ext_rng*& r : rngs) {
-    r = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-    ext_rng_setSeed(r, 20261224u);
-  }
-  std::vector<int> drawn(gridSize, 0);
-  bool sameIndex = true, sameWeights = true;
+  const std::vector<double> shapes = {1e-12, 1e-3, 0.2, 1.0,  7.3,
+                                      99.0,  101., 5e3, 1e6, 1e9};
+  double worst = 0.0, worstAt = 0.0;
+  bool finite = true;
   for (int round = 0; round < 3000; ++round) {
     const std::size_t n = round % 10 == 0 ? 1 : 5 + round % 60;
     const bool tied = round % 7 == 0, everyRowOut = round % 50 == 1;
-    const double center = round % 40 == 3 ? 380.0 : 0.0;
+    const double center = round % 40 == 3 ? 380.0 : round % 40 == 13 ? 800.0
+                                                                     : 0.0;
     std::vector<double> y(n), fits(n), offset(n), active(n), weights(n);
     for (std::size_t i = 0; i < n; ++i) {
       fits[i] = tied && i > 0 ? fits[0] : center + 5.0 * runif01() - 2.0;
@@ -11740,62 +11795,66 @@ static void testNBShapeDrawMatchesRowSums() {
       active[i] = everyRowOut || runif01() < 0.2 ? 0.0 : 1.0;
       weights[i] = std::floor(20.0 * runif01());
     }
-    const double* offsetOrNull = round % 2 == 0 ? offset.data() : nullptr;
-    const double* activeOrNull =
-      everyRowOut || round % 3 == 0 ? active.data() : nullptr;
-    const double* weightsOrNull = round % 4 < 2 ? weights.data() : nullptr;
-    NBShapePrior prior;
-    prior.computeKernel(y.data(), n, activeOrNull, weightsOrNull);
-    double expected[gridSize];
-    for (std::size_t k = 0; k < gridSize; ++k) {
-      double sum = 0.0;
+    const NBRows rows{y.data(),
+                      fits.data(),
+                      round % 2 == 0 ? offset.data() : nullptr,
+                      0.3,
+                      n,
+                      everyRowOut || round % 3 == 0 ? active.data() : nullptr,
+                      round % 4 < 2 ? weights.data() : nullptr};
+    NBShapeConditional conditional;
+    conditional.tallyCounts(y.data(), n, rows.active, rows.weights);
+    const std::vector<double> density =
+      TestPeer::logDensity(conditional, rows, shapes);
+    for (std::size_t k = 0; k < shapes.size(); ++k) {
+      const double r = shapes[k], logR = std::log(r);
+      double expected = NBShapePrior::logDensityOfLog(r, logR);
+      double size = std::fabs(expected) + 1.0;
       for (std::size_t i = 0; i < n; ++i) {
-        if (activeOrNull != nullptr && active[i] == 0.0)
-          continue;
-        const double mean =
-          std::exp(fits[i] + 0.3 + (offsetOrNull != nullptr ? offset[i] : 0.0));
-        sum += (weightsOrNull != nullptr ? weights[i] : 1.0) *
-               (y[i] + NBShapePrior::grid[k]) *
-               std::log1p(mean / NBShapePrior::grid[k]);
+        if (rows.active != nullptr && active[i] == 0.0) continue;
+        const double weight = rows.weights != nullptr ? weights[i] : 1.0;
+        const double logMean =
+          fits[i] + 0.3 + (rows.offset != nullptr ? offset[i] : 0.0);
+        // log[Gamma(r + y) / (Gamma(r) r^y)], a term a unit of the count
+        double rising = 0.0;
+        for (double j = 0.0; j < y[i]; ++j) rising += std::log1p(j / r);
+        const double falling = (y[i] + r) * logOnePlusExp(logMean - logR);
+        expected += weight * (rising - falling);
+        // r (1 + mu / r) is rounded at the size of r
+        size += weight * (rising + falling + r);
       }
-      expected[k] =
-        TestPeer::kernelValue(prior, k) + prior.logPriorWeights()[k] - sum;
+      finite = finite && std::isfinite(density[k]);
+      const double gap = std::fabs(density[k] - expected) / size;
+      if (gap > worst) {
+        worst = gap;
+        worstAt = r;
+      }
     }
-    const std::size_t index = prior.drawIndex(
-      rngs[0],
-      y.data(),
-      fits.data(),
-      offsetOrNull,
-      0.3,
-      n,
-      activeOrNull,
-      weightsOrNull
-    );
-    ++drawn[index];
-    if (drawFromLogWeights(rngs[1], expected, gridSize) != index)
-      sameIndex = false;
-    for (std::size_t k = 0; k < gridSize; ++k)
-      if (!(std::fabs(TestPeer::drawnProbability(prior, k) - expected[k]) <
-            1e-8))
-        sameWeights = false;
   }
-  check(sameIndex, "nb shape draw: the index the rows' own logs give");
-  check(
-    sameWeights,
-    "nb shape draw: the probabilities the rows' own logs give"
-  );
-  check(
-    std::count_if(
-      drawn.begin(),
-      drawn.end(),
-      [](int times) { return times > 5; }
-    ) >= 8,
-    "nb shape draw: the fixture reaches most of the grid"
-  );
-  for (ext_rng* r : rngs)
-    ext_rng_destroy(r);
+  printf("  nb shape density: largest relative gap %.3g, at r %g\n", worst,
+         worstAt);
+  check(finite && worst < 1e-13,
+        "nb shape density: the sum of the rows' own logs");
   rngState = savedRngState;
-  printf("ok: nb shape draw against the rows' own logs\n");
+  printf("ok: nb shape density against the rows' own logs\n");
+}
+
+/// The count term of that density against its product of units,
+/// sum_{j < c} log(1 + j / r): on both sides of the switch to Stirling's
+/// series, and at shapes so large that the log-gammas would leave it no digits.
+static void testLogRisingRatio() {
+  double worst = 0.0;
+  for (double r : {1e-9, 0.04, 0.9, 12.0, 99.99, 100.0, 317.0, 1e5, 1e9, 1e15})
+    for (double c : {1.0, 2.0, 5.0, 40.0, 700.0, 20000.0}) {
+      double expected = 0.0;
+      for (double j = 0.0; j < c; ++j) expected += std::log1p(j / r);
+      const double gap =
+        std::fabs(LogRisingRatio(r, std::log(r))(c) - expected);
+      worst = std::max(worst, gap / (c + expected));
+    }
+  printf("  nb count term: largest gap %.3g of the count\n", worst);
+  check(worst < 1e-13, "nb shape density: the count term at every size of r");
+  printf("ok: nb count term\n");
 }
 
 /// logLikelihoodAtScaledFits against computeLogLikelihood's rows, on binary
@@ -11958,7 +12017,7 @@ static void testTResidualDfReadsLogLambda() {
 }
 
 // The r-FIRST sweep order, reconstructed bit for bit: refreshLatents must (1)
-// draw r from the grid conditional given the CURRENT log means, then (2) draw
+// draw r from its conditional given the CURRENT log means, then (2) draw
 // omega at r_new against psi = fit + a_i, a_i = offset_i + c - log r_new, then
 // (3) rebuild working as kappa / omega - a_i. An independent replay on an
 // identically seeded generator reproduces the shape, the omega and the
@@ -11976,7 +12035,7 @@ static void testNBSweepOrderAndRestore(ext_rng*) {
   for (std::size_t i = 0; i < n; ++i)
     totalFits[i] = 0.2 * static_cast<double>(i) - 0.7;
 
-  NBResponse resp(y.data(), offset.data(), n, -1.0);  // grid mode
+  NBResponse resp(y.data(), offset.data(), n, -1.0);  // r drawn
   const double c = resp.fitShift();
   auto anchor = [&](std::size_t i, double r) {
     return offset[i] + c - std::log(r);
@@ -11989,19 +12048,22 @@ static void testNBSweepOrderAndRestore(ext_rng*) {
   resp.refreshLatents(rResp, totalFits.data(), 1.0);
 
   // independent replay in the mandated order on the same rng stream
-  NBShapePrior refPrior;
-  refPrior.computeKernel(y.data(), n);
-  double rNew = NBShapePrior::grid[refPrior.drawIndex(
-    rRef, y.data(), totalFits.data(), offset.data(), c, n)];
-  check(rNew == resp.shape(),
-        "nb r drawn first from the grid conditional at the current fit");
+  NBShapeConditional conditional;
+  conditional.tallyCounts(y.data(), n, nullptr, nullptr);
+  double rNew = conditional.draw(
+    rRef, NBShapePrior::start,
+    {y.data(), totalFits.data(), offset.data(), c, n, nullptr, nullptr});
+  check(rNew == resp.shape() && rNew != NBShapePrior::start,
+        "nb r drawn first from its conditional at the current fit");
+  PolyaGammaRows rows;
+  RefreshPoll poll;
   bool omegaMatch = true, workingMatch = true;
   const double* omega = resp.latents();
   const double* working = resp.workingResponse();
   for (std::size_t i = 0; i < n; ++i) {
     double a = anchor(i, rNew);
-    double refOmega =
-      simulatePolyaGammaShape(rRef, y[i] + rNew, totalFits[i] + a);
+    double refOmega = 0.0;
+    rows.drawFresh(i, y[i] + rNew, totalFits[i] + a, rRef, poll, refOmega);
     if (refOmega != omega[i]) omegaMatch = false;
     if (working[i] != 0.5 * (y[i] - rNew) / refOmega - a) workingMatch = false;
   }
@@ -12072,19 +12134,20 @@ static void testNBSweepOrderAndRestore(ext_rng*) {
   check(differsFromSaved,
         "nb restoring latents under a stale r yields a different working");
 
-  // sweeps: a fixed r never moves and a grid r does
+  // sweeps: a fixed r never moves and a drawn r does
   {
     ext_rng* rSweep = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
     ext_rng_setSeed(rSweep, 31337u);
-    bool fixedHeld = true, gridMoved = false;
-    const double gridR = dst.shape();
+    bool fixedHeld = true, drawnMoved = true;
     for (int sweep = 0; sweep < 20; ++sweep) {
+      const double drawnR = dst.shape();
       stale.refreshLatents(rSweep, totalFits.data(), 1.0);
       dst.refreshLatents(rSweep, totalFits.data(), 1.0);
       fixedHeld = fixedHeld && stale.shape() == staleR;
-      gridMoved = gridMoved || dst.shape() != gridR;
+      drawnMoved = drawnMoved && dst.shape() != drawnR;
     }
-    check(fixedHeld && gridMoved, "nb fixed r is held across sweeps, grid moves");
+    check(fixedHeld && drawnMoved,
+          "nb fixed r is held across sweeps, a drawn one moves on each");
     ext_rng_destroy(rSweep);
   }
 
@@ -12282,13 +12345,13 @@ static void testNBShiftRowsIn() {
 
 // The nbinom shape state block round-trips through the Chain serialization
 // (getState/setState): the scalar r rides its own by-name block and the omega
-// latents ride the shared latents block, both exact, in fixed and grid-estimated
-// modes. The restore ORDER (restoreShape before restoreLatents) is a stated
+// latents ride the shared latents block, both exact, at a fixed and a drawn
+// r. The restore ORDER (restoreShape before restoreLatents) is a stated
 // contract - a wrong order rebuilds the working response against a stale r, the
 // sensitivity testNBSweepOrderAndRestore proves at the model level above; here
 // the sampler-level round trip is asserted exact under setState's ordering. A
 // fresh sampler seeded differently must let the serialized r and omega win over
-// the cold-start median. RNG-insulated: local generators, restored global
+// its own start. RNG-insulated: local generators, restored global
 // rngState, so its fixture draws shift no later test.
 static void testNBStateRoundTrip() {
   std::uint64_t savedRngState = rngState;
@@ -12341,7 +12404,7 @@ static void testNBStateRoundTrip() {
             "a fixed-r nb state carries no shape");
 
     // a fresh sampler with a DIFFERENT seed: the serialized shape and omega
-    // must win over the cold-start median r
+    // must win over the r it starts from
     auto restored = buildNB(shape, rngs2, 99000);
     check(restored->setState(state, nullptr), "an nb state restores");
     // statesAgree compares the shape and omega, both bitwise: restore
@@ -12379,19 +12442,23 @@ static void testNBStateRoundTrip() {
     check(restored->setState(noR, nullptr) &&
             restored->chain(0).shape() == held,
           "an nb state lacking a shape installs and keeps the sampler's");
-    // a non-positive shape is refused where r is drawn (the grid holds
-    // positive integers) and not read where it is fixed
-    SamplerStateData badR(state);
-    for (auto& ch : badR.chains) ch.shape = 0.0;
-    check(restored->setState(badR, nullptr) != estimated,
+    // a shape that is not positive is refused where r is drawn and not read
+    // where it is fixed; any positive one is taken
+    SamplerStateData otherR(state);
+    for (auto& ch : otherR.chains) ch.shape = 0.0;
+    check(restored->setState(otherR, nullptr) != estimated,
           "an nb state with a non-positive shape is refused where r is drawn");
+    for (auto& ch : otherR.chains) ch.shape = 0.37;
+    check(restored->setState(otherR, nullptr) &&
+            restored->chain(0).shape() == (estimated ? 0.37 : shape),
+          "an nb state's shape below 1 installs where r is drawn");
 
     for (ext_rng* r : rngs) ext_rng_destroy(r);
     for (ext_rng* r : rngs2) ext_rng_destroy(r);
     printf("ok: nb shape state round trip (%s)\n", tag);
   };
 
-  runOneMode(-1.0, true, "grid estimated");
+  runOneMode(-1.0, true, "drawn r");
   runOneMode(4.0, false, "fixed r");
 
   // an nb sampler refuses a gaussian state: it carries neither the omega latents
@@ -14269,10 +14336,13 @@ void runModelTests(ext_rng* rng) {
   testNBPolyaGammaShapeMoments(rng);
   testLogProductSumError();
   testLogProductSumEdges();
-  testNBShapeDrawMatchesRowSums();
+  testNBShapeDensityMatchesRowSums();
+  testLogRisingRatio();
   testLogisticScaledLikelihoodRange();
   testTResidualDfReadsLogLambda();
-  testNBShapeGridConditional(rng);
+  testNBShapePrior();
+  testNBShapeDraw();
+  testNBShapeDrawEdges();
   testNBSweepOrderAndRestore(rng);
   testNBLogMeanAnchor();
   testNBShiftRowsIn();

@@ -55,7 +55,7 @@ At nu = inf, which chi() refuses and only an engine caller can state, log p_x(0)
 declines without drawing.
 
 **The slice step and condition (1).** The move replaces Theorem 1's exact draw by one transition
-T_x(v, v') of [`sliceFromZero`](../../src/bartcore/chain.hpp) from v = 0, the identity. That transition is
+T_x(v, v') of [`sliceFromZero`](../../src/bartcore/slice.hpp) from v = 0, the identity. That transition is
 Neal's stepping out (his Figure 3) and shrinkage (his Figure 5) on the log scale, the level
 log p_x(0) - Exp(1) standing for his vertical draw from (0, p_x(0)). His section 4.3 shows the update
 leaves p_x invariant, the step limit split at random as his Figure 3 does. Liu and Sabatti's Theorem 2 lets such a

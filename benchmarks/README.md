@@ -635,7 +635,9 @@ misses.
 
     Rscript benchmarks/R/bd-balance.R quick zerocreate
 
-negbin-exact takes a third arm, run inside the script: a fixed shape with 4 rows
+negbin-exact runs six arms: the shape drawn on counts of size 5, of size 0.4
+(its posterior below 1) and with rows standing for 1 to 3 rows each; the shape
+held at 5 and at 0.6; and a held shape with 4 rows
 in of 25 a cell and the rows out 30 higher, left out by 0/1 weights at creation.
 The reference takes its likelihood and its center over the rows in, and the gate
 also requires the fit to miss the reference whose center is over every row.
@@ -647,7 +649,7 @@ frequency-exact is the gate for frequency weights (docs/plans/frequency-weights.
 S7). Seven arms hold a weighted fit to the fit on its rows written out, draw for
 draw over 300 sweeps within 1e-12: gaussian, a linear leaf, two forests (the
 second on a factor basis, within 1e-10), useQuantiles with fewer cuts than
-unique values, a variance forest, nbinom at a fixed and a drawn shape, and
+unique values, a variance forest, nbinom at a fixed whole shape, and
 multinomial; an eighth holds cbind(k, f) at a row weight to its two adjacent
 logistic rows of counts within 1e-12. Three are in
 distribution, at |z| 4.5 by batch means: sigma on one leaf at real weights

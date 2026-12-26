@@ -609,12 +609,10 @@ nbinom <- function(shape = NULL) {
     length(shape) != 1L ||
       !is.numeric(shape) ||
       !is.finite(shape) ||
-      shape <= 0.0 ||
-      shape != round(shape)
+      shape <= 0.0
   ) {
     stop(
-      "nbinom 'shape' must be NULL (estimate it) or a single positive ",
-      "whole number"
+      "nbinom 'shape' must be NULL (estimate it) or a single positive number"
     )
   }
   newValidated(

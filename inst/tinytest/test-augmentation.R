@@ -718,8 +718,8 @@ expect_error(
   "'weights' are observation counts: they must not be negative"
 )
 expect_error(
-  dbartsDrawLatents("nbinom", fitRng, rep(2, 6L), shape = 1.5),
-  "'shape' must be a whole number"
+  dbartsDrawLatents("nbinom", fitRng, rep(2, 6L), shape = 0),
+  "'shape' must be a single positive finite number"
 )
 expect_error(
   dbartsDrawLatents("ordinal", fitRng, rep(1, 6L), thresholds = c(1, 0)),

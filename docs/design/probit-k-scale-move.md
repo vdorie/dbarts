@@ -52,7 +52,7 @@ leaves sit at zero and stay there; an inactive row is not in the model, so its
 latent is neither counted nor scaled; a leaf whose members are all inactive is
 drawn from its prior and scales like any other. Without an offset alpha^2 is
 generalized inverse Gaussian; with one it is not, so v is moved by one slice
-step from v = 0 ([`sliceFromZero`](../../src/bartcore/chain.hpp); Neal 2003,
+step from v = 0 ([`sliceFromZero`](../../src/bartcore/slice.hpp); Neal 2003,
 stepping out at width 0.25 with a step limit of 20 split at random, then
 shrinkage). One slice step is a reversible kernel for the conditional, which is
 all a Gibbs component needs.
