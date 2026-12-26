@@ -65,6 +65,30 @@ void testTheMap() {
         "a leaf map: new rows start in node 0 at the width there was");
 }
 
+/// The leaves of a batch's rows, read as this machine reads them and as a
+/// big-endian one does, are those read a row at a time, up to the last row the
+/// map has.
+void testTheBatch() {
+  std::vector<ByteLeaf> leaves(259);
+  for (std::size_t i = 0; i < leaves.size(); ++i)
+    leaves[i] = static_cast<ByteLeaf>((67 * i + 5) % 256);
+  const LeafOfRow leafOf{leaves.data()};
+  const auto agree = [&]<std::size_t Width, std::endian order>() {
+    bool same = true;
+    for (std::size_t first = 0; first + Width <= leaves.size(); ++first) {
+      const auto batch = leafOf.template overBatch<Width, order>(first);
+      for (std::size_t i = first; i < first + Width; ++i)
+        same = same && batch(i) == static_cast<std::size_t>(leaves[i]);
+    }
+    return same;
+  };
+  check(agree.operator()<4, std::endian::native>() &&
+          agree.operator()<8, std::endian::native>() &&
+          agree.operator()<4, std::endian::big>() &&
+          agree.operator()<8, std::endian::big>(),
+        "a leaf map: a batch's leaves are its rows', in either byte order");
+}
+
 /// Two uniform predictors and a response both of them move, and as many rows
 /// to replace them with and to test at.
 struct Rows {
@@ -374,6 +398,7 @@ void testLargeTree() {
 
 void runLeafMapTests() {
   testTheMap();
+  testTheBatch();
   const std::size_t covariates[] = {1};
   const std::int8_t directions[] = {1, 0};
   const SamplerOptions plain;

@@ -1,9 +1,11 @@
 #ifndef BARTCORE_LEAF_MAP_HPP
 #define BARTCORE_LEAF_MAP_HPP
 
+#include <bit>
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -24,6 +26,18 @@ enum class ByteLeaf : std::uint8_t {};
 /// A leaf's arena node number held in four bytes.
 using WideLeaf = std::uint32_t;
 
+/// The nodes of the rows of one batch, a byte each in one word, the first row's
+/// lowest.
+template <typename Word>
+struct LeafOfBatchRow {
+  Word leaves;
+  std::size_t first;
+
+  BARTCORE_ALWAYS_INLINE std::size_t operator()(std::size_t i) const {
+    return static_cast<std::size_t>((leaves >> (8 * (i - first))) & 0xff);
+  }
+};
+
 /// The node of a row in one tree, read from the tree's part of a LeafMap.
 template <typename Leaf>
 struct LeafOfRow {
@@ -31,6 +45,22 @@ struct LeafOfRow {
 
   BARTCORE_ALWAYS_INLINE std::size_t operator()(std::size_t i) const {
     return static_cast<std::size_t>(leafOf[i]);
+  }
+
+  /// The same for the \p Width rows from \p first on: one load for them all,
+  /// where the machine's byte \p order puts the first row's leaf lowest.
+  template <std::size_t Width, std::endian order = std::endian::native>
+    requires(std::is_same_v<Leaf, ByteLeaf> && (Width == 4 || Width == 8))
+  BARTCORE_ALWAYS_INLINE auto overBatch(std::size_t first) const {
+    if constexpr (order == std::endian::little) {
+      using Word =
+        std::conditional_t<Width == 8, std::uint64_t, std::uint32_t>;
+      Word leaves;
+      std::memcpy(&leaves, leafOf + first, sizeof leaves);
+      return LeafOfBatchRow<Word>{leaves, first};
+    } else {
+      return *this;
+    }
   }
 };
 template <typename Leaf>
