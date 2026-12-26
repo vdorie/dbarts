@@ -1697,8 +1697,8 @@ bart <- function(
       if (!is.null(matchedCall$weights)) {
         matchedCall <- readWeightsOnce(
           matchedCall,
+          formula,
           data,
-          environment(formula),
           callingEnv
         )
       }

@@ -362,9 +362,11 @@
             name, and refuse names that are not those of \code{column}.
       \item An offset given as a matrix is read as its vector where it has
             one column, or one row of a value for each row of the data, and
-            is an error otherwise, as it is for \code{$setResponse} and
-            \code{$setWeights}. 0.9-34's sampler methods took any matrix that
-            held as many values as rows, column after column.
+            is an error otherwise. So are \code{weights}, in every fitting
+            function, and what \code{$setResponse} and \code{$setWeights}
+            take. 0.9-34's sampler methods, and \code{weights} given with a
+            matrix of predictors, took any matrix that held as many values as
+            rows, column after column.
       \item \code{$setPredictor}, \code{$setTestPredictor} and
             \code{$setCutPoints} refuse a logical \code{column} and a column
             given twice; 0.9-34 read \code{TRUE} as column 1 and installed

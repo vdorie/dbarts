@@ -403,3 +403,76 @@ for (shape in list(t(1L - binary), as.matrix(1L - binary))) {
   trials$setResponse(shape)
   expect_identical(dbarts:::dataCounts(trials$data), given)
 }
+
+# case weights are read alike when a fit or a sampler is made, by either
+# interface and in every family that reads them, and a forest's own weights are
+heavy <- rep_len(c(1, 2, 3, 4, 0.5), n)
+weightOf <- function(object) dbarts:::dataWeights(object$data)
+kinds <- factor(rep_len(1:3, n))
+weightDoors <- list(
+  dbartsData = function(v) dbarts::dbartsData(x, d$y, weights = v)@weights,
+  dbarts = function(v) weightOf(sampler(x, d$y, weights = v)),
+  dbartsSubset = function(v) {
+    weightOf(sampler(x, d$y, weights = v, subset = n:3))
+  },
+  dbartsFormula = function(v) {
+    weightOf(sampler(y ~ a, d, weights = v, subset = n:3))
+  },
+  dbartsNoData = function(v) weightOf(sampler(d$y ~ x, weights = v)),
+  bart = function(v) bart(x, d$y, weights = v)$yhat.train,
+  bartFormula = function(v) bart(y ~ a, d, weights = v)$yhat.train,
+  na.action = function(v) {
+    weightOf(sampler(x, d$y, weights = v, na.action = half))
+  },
+  multinomial = function(v) bart(x, kinds, weights = v * 2)$yhat.train,
+  multinomialFormula = function(v) {
+    bart(kinds ~ a, d, weights = v * 2, family = "multinomial")$yhat.train
+  },
+  hurdle = function(v) {
+    bart(
+      x,
+      pmax(d$y, 0),
+      weights = (v > 2) + 0,
+      family = "hurdle.lognormal"
+    )$sigma
+  },
+  hazard = function(v) {
+    bart(
+      x,
+      cbind(rep_len(1:3, n), 1),
+      weights = (v > 2) + 0,
+      family = "hazard"
+    )$yhat.train
+  },
+  bartBT = function(v) legacy(x, d$y, weights = v)$yhat.train,
+  bartBTFormula = function(v) legacy(y ~ a, d, weights = v)$yhat.train,
+  xbart = function(v) xbarted(x, d$y, weights = v),
+  xbartFormula = function(v) xbarted(y ~ a, d, weights = v),
+  rbart_vi = function(v) rbart(y ~ a, d, weights = v, group.by = g)$yhat.train,
+  setForestWeights = function(v) {
+    set.seed(2)
+    s <- sampler(x, d$y, forests = list(forest(), forest(basis = w)))
+    s$setForestWeights(2L, v)
+    s$run(1L, 2L)$train
+  }
+)
+for (name in names(weightDoors)) {
+  door <- weightDoors[[name]]
+  given <- door(heavy)
+  expect_false(identical(door(rev(heavy)), given), info = name)
+  expect_identical(door(as.matrix(heavy)), given, info = name)
+  expect_identical(door(t(heavy)), given, info = name)
+  for (shape in list(matrix(heavy, 2L), t(heavy[-1L]))) {
+    expect_error(
+      door(shape),
+      paste0(
+        "'weights' must be a numeric vector of length n",
+        if (name != "setForestWeights") " or a single number",
+        "; a ",
+        paste(dim(shape), collapse = " x "),
+        " matrix was supplied"
+      ),
+      info = name
+    )
+  }
+}

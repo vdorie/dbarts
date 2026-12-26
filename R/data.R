@@ -3627,6 +3627,7 @@ validateXYWeights <- function(weights, initialNumObservations, subset) {
   if (is.null(weights)) {
     return(NULL)
   }
+  weights <- valuePerRow(weights, "weights", initialNumObservations)
   if (!is.numeric(weights)) {
     stop("'weights' must be a numeric vector")
   }
@@ -4148,7 +4149,8 @@ forwardedRowPlaces <- function(written, data, formulaEnv) {
 ## kept beside the value (writtenCall), for the rows of a test set: as written
 ## where the formula's environment read it, and otherwise with what the
 ## caller's frame gave for the names that are not the data's.
-readWeightsOnce <- function(matchedCall, data, formulaEnv, callerEnv) {
+readWeightsOnce <- function(matchedCall, formula, data, callerEnv) {
+  formulaEnv <- environment(formula)
   if (isHandedOn(matchedCall$weights)) {
     return(matchedCall)
   }
@@ -4185,7 +4187,13 @@ readWeightsOnce <- function(matchedCall, data, formulaEnv, callerEnv) {
   }
   handOn(
     matchedCall,
-    list(weights = read$value),
+    list(
+      weights = valuePerRow(
+        read$value,
+        "weights",
+        formulaRowsTotal(formula, data)
+      )
+    ),
     if (!is.null(kept)) list(weights = kept)
   )
 }
@@ -4729,8 +4737,8 @@ dbartsData <- function(
     if (!missing(weights)) {
       matchedCall <- readWeightsOnce(
         matchedCall,
+        formula,
         if (!dataIsMissing) data,
-        environment(formula),
         parent.frame()
       )
       if (!is.na(dataLength) && isHandedOn(matchedCall$weights)) {

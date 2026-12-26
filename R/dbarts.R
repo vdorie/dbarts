@@ -1492,7 +1492,9 @@ dbarts <- function(
     offsetForExpansion <- if (!missing(offset)) {
       valuePerRow(offset, "offset", NROW(formula))
     }
-    weightsForExpansion <- if (missing(weights)) NULL else weights
+    weightsForExpansion <- if (!missing(weights)) {
+      valuePerRow(weights, "weights", NROW(formula))
+    }
     # the original row indices no longer mean anything once the design is
     # expanded to N' person-period rows (dec-B97), so 'subset' is applied
     # HERE, before expansion, rather than forwarded to dbartsData()
@@ -5051,8 +5053,9 @@ dbartsSampler <- setRefClass(
         "its forests are its categories, whose margin is a log-sum-exp over ",
         "the other K - 1, so no forest carries a precision of its own"
       )
-      weights <- as.double(weights)
-      if (length(weights) != length(dataResponse(dataHeld))) {
+      n <- length(dataResponse(dataHeld))
+      weights <- as.double(valuePerRow(weights, "weights", n, single = FALSE))
+      if (length(weights) != n) {
         stop("'weights' must have the same length as 'y'")
       }
       # matches the bridge's !R_FINITE(w) || w < 0.0: a forest weight, unlike
