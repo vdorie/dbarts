@@ -112,7 +112,9 @@ log mean tries, b log1p(e^-|psi|), of 0.01 to 3; each cell the least of 5 rounds
     cd benchmarks/kernels && make pg_region && ./pg_region 0.05 && ./pg_region 0.3 levels
 
 Microseconds a row on an AMD Ryzen 7 3700X, GCC 13.3, -O2, one core, 0.05 seconds a measurement (blank where |psi|
-would be under 4.5, or where the step is not timed):
+would be under 4.5, or where the step is not timed). The rejection column was timed with every try decided on its
+enclosures, before the test in plain doubles ahead of them (`decideQuickly`), so where the left series settles the
+tries its times are now several times too large, and the rejection draw wins from smaller shapes than the edges say:
 
               units at |psi|        step at |psi|   rejection at b log1p(e^-|psi|)
     b           0   3.25    4.5       0     4.5   0.01    0.2    0.5      1    1.5      2      3

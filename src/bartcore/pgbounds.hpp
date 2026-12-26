@@ -391,7 +391,8 @@ inline Interval logGammaLeadPsi0(double b, double x) {
   return sub(r, logGamma(b));
 }
 
-/// The upper end of log rho_f(x) at 0 < b < 1, Theorem f(iv) in log form:
+/// The upper end of log rho_f(x) at 0 < b < 1, (iv) of bounds.tex's theorem
+/// "The target's bounds" in log form:
 /// log(1 + kappa b / (2 pi^2 x) + E) with kappa = 2 (2^(1 - b) - 1),
 /// E = x 2^-b Lambda / (2b) exp(b phi_f - (3/2) pi^2 x) and Lambda =
 /// 2 pi^2 (2/b + 1)(2/b + 2), each term's log formed as a sum, so nothing

@@ -17,7 +17,8 @@
 //   tilt at its value);
 // - the quick test ahead of the decision: the decision's own verdict wherever
 //   it settles a try, at its edges and at every edge of either; draws, tries,
-//   close calls and stream those of the decision alone; and most tries settled;
+//   close calls and stream those of the decision alone; most tries settled;
+//   and the Levy form's tilt passed to it by the draw;
 // - the distribution: the rejection draw of small and whole shapes and the
 //   split against PG(b, psi)'s quantiles, and the rejection draw's moments at
 //   large shapes;
@@ -768,6 +769,51 @@ void testQuickDraws() {
   }
 }
 
+/// 32-bit words from a list, for a uniform a test chooses.
+struct ListedWords {
+  const std::uint32_t* next;
+  std::uint32_t operator()() { return *next++; }
+};
+
+/// The rejection draw passes its tilt to the decision under the Levy form: it
+/// rejects a uniform halfway between exp(-s) g and g and accepts the next. The
+/// tilt s lies between 2e-8 and 5e-7, where a random uniform falls in that gap
+/// too seldom for testQuickDraws, and decideQuickly's margin is under a tenth
+/// of the half.
+void testLevyTiltAtDraw() {
+  const double b = 1e-5, absPsi = 0.95 * pg::kLevyEdge / b;
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
+
+  // stop short of the first normal small enough for a tilt of that size
+  ext_rng_setSeed(rng, 26u);
+  int numSkipped = -1;
+  double z;
+  do {
+    z = std::fabs(ext_rng_simulateStandardNormal(rng));
+    ++numSkipped;
+  } while (z < 5e-4 || z > 2e-3);
+  ext_rng_setSeed(rng, 26u);
+  for (int i = 0; i < numSkipped; ++i)
+    ext_rng_simulateStandardNormal(rng);
+
+  // the proposal is below 1e-4, where g is 1 to rounding
+  const double tilt = 0.5 * absPsi * absPsi * pg::levyDraw(b, z);
+  const auto k = static_cast<std::uint64_t>(std::ldexp(1.0 - 0.5 * tilt, 53));
+  const std::uint32_t list[] = {
+    static_cast<std::uint32_t>(k >> 21),
+    static_cast<std::uint32_t>(k << 11),
+    0x80000000u, // the second try's uniform, 1/2
+    0u
+  };
+  ListedWords words{list};
+  const pg::FreshDraw r = pg::drawRejection(b, absPsi, -1.0, rng, words, 0.0);
+  check(
+    r.tries == 2 && !r.closeCall && r.omega > 0.0,
+    "pgdraw: the rejection draw's Levy try is decided with its tilt"
+  );
+  ext_rng_destroy(rng);
+}
+
 /// The chi-square test of draws against a cell's 19 quantiles.
 double
 quantilePValue(const QuantileCell& cell, const std::vector<double>& draws) {
@@ -1374,6 +1420,7 @@ void runPgdrawTests() {
   testDecisionPins();
   testQuickVerdicts();
   testQuickDraws();
+  testLevyTiltAtDraw();
   testMeanDraw();
   testRejectionEdges();
   testSelector();
