@@ -253,7 +253,7 @@ expect_error(
     test = charTest,
     weights = weights
   ),
-  "'weights' must be a numeric vector"
+  "'weights.test' must be numeric"
 )
 for (coerce in list(as.factor, function(w) w > 0)) {
   nonNumericTest <- noResponse
@@ -265,7 +265,7 @@ for (coerce in list(as.factor, function(w) w > 0)) {
       test = nonNumericTest,
       weights = weights
     ),
-    "'weights' must be a numeric vector"
+    "'weights.test' must be numeric"
   )
 }
 intTest <- noResponse

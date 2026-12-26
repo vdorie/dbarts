@@ -3181,6 +3181,9 @@ denseColumn <- function(column) {
 # the fit held it: as a vector, whose predictor is 'X', or as a matrix of one
 # column, whose predictor is 'X.1' or has the column's own name after the dot.
 singleColumnsAsTrained <- function(x, predictorNames, termLabels) {
+  if (is.null(names(x))) {
+    return(x)
+  }
   for (j in seq_along(x)) {
     column <- x[[j]]
     name <- names(x)[j]
@@ -3356,8 +3359,8 @@ validateXTest <- function(
       if (!is.null(termLabels)) {
         x.test <- replayTerms(x.test, termLabels)
       }
-      x.test <- singleColumnsAsTrained(x.test, predictorNames, termLabels)
       if (!is.null(factorLevels)) {
+        x.test <- singleColumnsAsTrained(x.test, predictorNames, termLabels)
         # trained with factors unexpanded: code against the training levels
         x.test <- mapFactorColumnsToTrainingLevels(
           x.test,
@@ -3374,6 +3377,9 @@ validateXTest <- function(
             drop
           )
         }
+        # a number for a factor, whose one indicator may look like the column of
+        # a matrix, has been refused
+        x.test <- singleColumnsAsTrained(x.test, predictorNames, termLabels)
         if (is.list(drop) && length(drop) == length(x.test)) {
           refuseWiderTestColumns(x.test, drop)
         }
@@ -6277,61 +6283,16 @@ dbartsData <- function(
       (is.null(counts) || binomialResponse)
   ) {
     if (is.formula(formula)) {
-      weightsExpression <- writtenCall(matchedCall)$weights
-      # the weights alone are read, in the test rows as model.frame reads
-      # them: 'test' first, then the formula's environment. A frame built
-      # from the predictors would need columns 'test' need not hold (the
-      # response), and the training call's offset and 'subset' belong to the
-      # training rows
-      testFrameCall <- handOn(
-        as.call(list(
-          quote(stats::model.frame),
-          stats::reformulate("1", env = environment(formula)),
-          weights = weightsExpression,
-          na.action = stats::na.pass
-        )),
-        list(data = test)
-      )
-      # what the expression names that has a value for each row has to be in
-      # the test frame: a variable of that name elsewhere is not the test rows',
-      # which would read weights the fit never meant for them
-      absentColumns <- absentTestWeightColumns(
-        weightsExpression,
+      weights.test <- testRowWeights(
+        writtenCall(matchedCall)$weights,
+        environment(formula),
         c(
           if (!dataIsMissing) formulaDataNames(data),
           if (!is.null(weightsArgument)) weightsColumns(weightsArgument)
         ),
-        test
+        test,
+        nrow(x.test)
       )
-      tryResult <- if (length(absentColumns) > 0L) {
-        simpleError("absent")
-      } else {
-        tryCatch(
-          eval(testFrameCall, parent.frame()),
-          error = function(e) e
-        )
-      }
-      testWeights <- if (inherits(tryResult, "error")) {
-        NULL
-      } else {
-        tryResult[["(weights)"]]
-      }
-      # as many weights as test rows, as model.frame requires of a column
-      # (otherwise the test rows carry none, and predictive draws there say so)
-      if (
-        !inherits(tryResult, "error") &&
-          (is.null(testWeights) || length(testWeights) == nrow(x.test))
-      ) {
-        # the training weights' own checks and coding
-        if (!is.null(testWeights)) {
-          testWeights <- as.vector(testWeights)
-          if (!is.numeric(testWeights)) {
-            stop("'weights' must be a numeric vector")
-          }
-          testWeights <- as.double(testWeights)
-        }
-        weights.test <- testWeights
-      }
     }
   }
 

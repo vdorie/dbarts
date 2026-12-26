@@ -461,6 +461,84 @@ expect_error(
   "'weights.test' must be numeric"
 )
 
+# every family reads the weights of test rows by one rule: text is refused, and
+# an expression without a value for each test row gives none, with a warning at
+# the draws that read them
+textual <- as.data.frame(new)
+textual$w <- letters[1:m]
+textual$zero <- letters[1:m]
+kinds <- list(
+  gaussian = quote(y),
+  binary = quote(binary),
+  nbinom = quote(count),
+  ordinal = quote(ordered),
+  multinomial = quote(category)
+)
+for (name in names(kinds)) {
+  family <- if (name %in% c("nbinom", "ordinal", "multinomial")) name
+  formula <- eval(call("~", kinds[[name]], quote(a + b)))
+  given <- list(formula, d, test = textual)
+  given$family <- family
+  for (weights in list(quote(zero), quote(zero + 0))) {
+    expect_error(
+      do.call(fitted, c(given, list(weights = weights)), quote = TRUE),
+      "weights.* numeric|numeric.* operator",
+      info = name
+    )
+  }
+  given$test <- as.data.frame(new)
+  fit <- do.call(
+    fitted,
+    c(given, list(weights = quote(zero[1:30]))),
+    quote = TRUE
+  )
+  expect_null(fit$weights.test, info = name)
+  said <- NULL
+  withCallingHandlers(
+    expect_false(anyNA(extract(fit, "ppd", sample = "test")), info = name),
+    warning = function(w) {
+      said <<- c(said, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    }
+  )
+  # the column is there, so the warning does not ask for it
+  expect_identical(
+    said,
+    if (name == "gaussian") {
+      "predictive draws at rows with no weights assume weight 1"
+    },
+    info = name
+  )
+  # predict says how to give them
+  expect_error(
+    predict(fit, given$test, type = "ppd"),
+    "'zero\\[1:30\\]', does not have one value for each row .* give predict",
+    info = name
+  )
+  expect_silent(predict(fit, given$test, type = "ppd", weights = rep(1, m)))
+}
+
+# ---- rows of other shapes ------------------------------------------------------
+
+unnamed <- as.data.frame(new[1:2])
+names(unnamed) <- NULL
+expect_error(
+  predict(fitted(as.matrix(d[c("a", "b")]), d$y), unnamed),
+  "column names of 'test' do not match those of 'x'"
+)
+expect_error(
+  predict(fitted(y ~ a + b, d), unnamed),
+  "missing variables required by the model: 'a, b'"
+)
+d$two <- factor(rep_len(c("p", "q"), n))
+expect_error(
+  predict(
+    fitted(y ~ a + two, d, factors = "indicators"),
+    data.frame(a = new$a, two = 1)
+  ),
+  "'two' is numeric but the training column 'two' is a factor"
+)
+
 # ---- weights and an offset given to predict -----------------------------------
 
 fits <- list(

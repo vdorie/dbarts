@@ -852,11 +852,27 @@ newdataWeightsColumn <- function(object, newdata) {
   if (!all(weightsColumns(argument) %in% names(columns))) {
     return(NULL)
   }
-  columnWeights(
+  n <- numNewRows(newdata)
+  what <- "the fit's weights column in 'newdata'"
+  value <- tryCatch(
     eval(argument[[2L]], columns, storedValues(attr(argument, "values"))),
-    numNewRows(newdata),
+    error = function(e) stop(what, ": ", conditionMessage(e), call. = FALSE)
+  )
+  value <- rowValues(value, n)
+  if (NROW(value) != n) {
+    stop(
+      "the fit's 'weights', '",
+      deparse1(argument[[2L]]),
+      "', does not have one value for each row of 'newdata'; give predict ",
+      "'weights' for them",
+      call. = FALSE
+    )
+  }
+  columnWeights(
+    value,
+    n,
     fitEngineFamily(object),
-    "the fit's weights column in 'newdata'"
+    what
   )
 }
 
@@ -869,9 +885,6 @@ columnWeights <- function(value, n, family, what) {
       value <- valuePerRow(value, "weights", n, single = FALSE)
       if (!is.numeric(value)) {
         stop(what, " must be numeric")
-      }
-      if (length(value) != n) {
-        stop("'weights' must have one value for each row")
       }
       value <- as.double(value)
       refuseFamilyWeightValues(value[!is.na(value)], family, what)
@@ -2273,15 +2286,21 @@ fitPpdWeights <- function(object, sample) {
   )
 }
 
-## The columns of its data a fit's weights named, as predict reads them from
-## new rows; none where the weights were a value, a vector or an outside
-## variable.
+## The columns that would give new rows weights by the fit's own 'weights'
+## expression, for a warning to name: none for a vector, or for an expression
+## that has no value for each row whatever its columns hold, as w[1:n].
 fitWeightsColumns <- function(object) {
   argument <- dataWritten(object$fit$data, "weights")
   if (is.null(argument)) {
     argument <- object[["weights.argument"]]
   }
-  if (is.null(argument)) character() else weightsColumns(argument)
+  columns <- if (!is.null(argument)) weightsColumns(argument)
+  rows <- lapply(stats::setNames(nm = columns), function(name) c(1, 1))
+  value <- tryCatch(
+    eval(argument[[2L]], rows, storedValues(attr(argument, "values"))),
+    error = function(e) NULL
+  )
+  if (is.null(value) || NROW(value) == 2L) columns else character()
 }
 
 ## Says once that predictive draws at rows holding no weights took weight 1,

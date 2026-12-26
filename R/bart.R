@@ -2322,33 +2322,14 @@ formulaTestWeights <- function(matchedCall, callingEnv, formula, dataNames) {
   if (is.null(newRowsNames(test))) {
     return(list(weights = NULL))
   }
-  # what the expression names that has a value for each row has to be in the test
-  # frame: a variable of that name elsewhere is not the column
-  weights <- writtenCall(matchedCall)$weights
-  if (length(absentTestWeightColumns(weights, dataNames, test))) {
-    return(list(weights = NULL))
-  }
-  n <- numNewRows(test)
-  read <- all.vars(weights)
-  frameCall <- as.call(list(
-    quote(stats::model.frame),
-    stats::reformulate("1", env = environment(formula)),
-    data = readColumns(test, read),
-    weights = weights,
-    na.action = stats::na.pass
-  ))
-  # weights that name nothing with a value for each row are the training rows'
-  ofRows <- any(read %in% dataNames)
-  frame <- tryCatch(eval(frameCall, callingEnv), error = function(e) {
-    if (ofRows) {
-      stop("the weights column in 'test': ", conditionMessage(e), call. = FALSE)
-    }
-  })
-  weights <- frame[["(weights)"]]
-  if (is.null(weights) || (!ofRows && NROW(weights) != n)) {
-    return(list(weights = NULL))
-  }
-  weights <- columnWeights(weights, n, "multinomial", "'weights.test'")
+  weights <- testRowWeights(
+    writtenCall(matchedCall)$weights,
+    environment(formula),
+    dataNames,
+    test,
+    numNewRows(test),
+    "multinomial"
+  )
   refuseMissingTestWeights(weights)
   list(weights = weights)
 }

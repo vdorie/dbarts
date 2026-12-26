@@ -1731,6 +1731,7 @@ pdbart.setup <- function(
       call. = FALSE
     )
   }
+  newdata <- newRows(newdata)
   if (!is.null(newdata) && NROW(newdata) == 0L) {
     stop("'newdata' has no rows to average over", call. = FALSE)
   }

@@ -321,6 +321,33 @@ expect_equal(
   pdGroup$fd[[1L]][, 4L],
   rowMeanAt(gaussianFit, subgroup, list(a = pdGroup$levs[[1L]][4L]))
 )
+# a plain list of columns is the data frame it holds, in either function and
+# where a fit was made from a matrix
+asList <- as.list(subgroup)
+asList$b <- matrix(asList$b, 1L)
+expect_identical(
+  dbarts::pdbart(gaussianFit, xind = "a", newdata = asList, pl = FALSE)[
+    c("levs", "fd")
+  ],
+  pdGroup[c("levs", "fd")]
+)
+matrixFit <- fitSmall(as.matrix(df[c("a", "b")]), df$y)
+for (fit in list(gaussianFit, matrixFit)) {
+  pairs <- lapply(
+    list(subgroup[c("a", "b")], asList[c("b", "a")]),
+    function(x) {
+      dbarts::pd2bart(
+        fit,
+        xind = c("a", "b"),
+        levs = list(c(0, 1), c(0, 1)),
+        newdata = x,
+        pl = FALSE
+      )[c("levs", "fd")]
+    }
+  )
+  # a data frame's row names show in its curves
+  expect_equal(pairs[[2L]], pairs[[1L]], check.attributes = FALSE)
+}
 # a factor shows every level the fit knows, whatever the subgroup holds
 factorFit <- fitSmall(y ~ a + f, df)
 pdLevels <- dbarts::pdbart(
