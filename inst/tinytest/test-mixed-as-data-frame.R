@@ -79,7 +79,7 @@ fitSparse <- dbarts::bart(
   seed = 1L
 )
 asDfSparse <- as.data.frame(dbarts:::dataPredictors(fitSparse$fit$data))
-expect_identical(names(asDfSparse), c("z", "sf"))
+expect_identical(names(asDfSparse), c("sf", "z"))
 expect_true(is.factor(asDfSparse$sf))
 expect_identical(levels(asDfSparse$sf), c("a", "b", "c", "d"))
 expect_false("d" %in% as.character(asDfSparse$sf))
