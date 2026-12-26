@@ -2148,6 +2148,14 @@ dbarts <- function(
     }
   )
 
+  # what a formula's one forest() states goes into the fitting function's own
+  # settings, so it is noted here for formula() and update() of a fit
+  if (length(termIngestion$forests) == 1L) {
+    attr(spec$model, "forest.options") <- loneForestOptions(
+      termIngestion$forests[[1L]]
+    )
+  }
+
   # a latent family's 0/1 case weights are membership, which ride the data
   # object and which the engine composes with any mask installed later
   sampler <- new(

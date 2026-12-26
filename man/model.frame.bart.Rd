@@ -63,7 +63,7 @@
 
   \code{terms} are those of the model frame, and \code{model.matrix} is made from the two, with \code{\link{contrasts}} as \code{lm} has them. It is not the matrix the trees split on, which keeps a factor whole or has a column for each level. It stops at a sparse column.
 
-  \code{formula} is the formula the fit was called with, \code{forest()} terms included, and with \code{.} replaced by the variables it stood for unless there is a \code{forest()} term. Without a sampler it needs the data only to replace a \code{.}. If the call names a formula, as \code{bart(f, d)} does, and \code{f} has changed since, a fit that kept its sampler still gives its own formula. It stops if the fit has several forests, whose \code{forest()} terms are written only there. \code{update} changes the same formula. For a fit made from a matrix or a data object it is the formula of the model frame, \code{y ~ x} for a matrix.
+  \code{formula} is the formula the fit was called with, \code{forest()} terms included, and with \code{.} replaced by the variables it stood for unless there is a \code{forest()} term. Without a sampler it needs the data only to replace a \code{.}. If the call names a formula, as \code{bart(f, d)} does, and \code{f} has changed since, a fit that kept its sampler still gives its own formula. It stops instead if the fit has several forests, or settings inside \code{forest()}, since only that formula holds them. \code{update} changes the same formula. For a fit made from a matrix or a data object it is the formula of the model frame, \code{y ~ x} for a matrix.
 }
 \value{
   \code{model.frame} gives a data frame, \code{terms} its \code{\link{terms.object}}, \code{formula} a formula and \code{model.matrix} a matrix.

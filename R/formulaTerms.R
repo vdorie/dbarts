@@ -967,6 +967,15 @@ loneForestFormula <- function(formula) {
   formula
 }
 
+## The arguments of a forest() other than its predictors and basis, or NULL
+## where it has none.
+loneForestOptions <- function(forest) {
+  options <- unclass(forest)
+  options <- options[!names(options) %in% c("vars", "basis")]
+  options <- options[!vapply(options, is.null, NA)]
+  if (length(options) > 0L) options
+}
+
 ## The fitting function's 'n.trees', 'power' and 'base' are the forest with no
 ## basis's own, so a formula that writes that forest with one of its own
 ## states one setting twice. `names` are those the fitting function was given.

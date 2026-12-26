@@ -286,7 +286,7 @@ bare <- fitOf(
   TRUE
 )
 expect_identical(names(model.frame(bare)), c("y", "a", "b", "(basis.z)"))
-expect_error(formula(bare), "formula of a fit of several forests")
+expect_error(formula(bare), "formula of a fit with several forests")
 # rows drawn at random are not drawn again, and the stream stays where it was
 drawn <- fitOf(quote(bart(y ~ a + b, d, subset = runif(n) > 0.3)), FALSE)
 stream <- .Random.seed
@@ -386,7 +386,7 @@ changed <- update(fit, . ~ . + g)
 expect_identical(format(formula(changed)), "y ~ a + g")
 expect_identical(names(model.frame(changed)), c("y", "a", "g"))
 # the forests' own arguments are in the call alone
-lost <- "formula of a fit of several forests"
+lost <- "formula of a fit with several forests"
 for (now in list(
   y ~ forest(b) + forest(a, basis = z),
   y ~ forest(a) + forest(b, basis = o),
@@ -397,6 +397,62 @@ for (now in list(
   expect_error(formula(several), lost)
   expect_error(update(several, . ~ . + g), lost)
 }
+# one forest() with settings is not rebuilt from the terms either
+ofLone <- function(now, keepCall = TRUE) {
+  alone <- y ~ forest(a, base = b0, power = 1)
+  b0 <- 0.5
+  fit <- fitOf(quote(bart(alone, d, keepCall = keepCall)), TRUE)
+  alone <- now(alone)
+  list(
+    formula = refusal(formula(fit)),
+    update = refusal(format(formula(update(fit, . ~ .))))
+  )
+}
+expect_identical(
+  lapply(ofLone(identity), format),
+  list(
+    formula = "y ~ forest(a, base = b0, power = 1)",
+    update = "y ~ forest(a, base = b0, power = 1)"
+  )
+)
+for (now in list(
+  function(f) y ~ a,
+  function(f) y ~ forest(a),
+  function(f) y ~ forest(a, base = 0.7, power = 1),
+  function(f) y ~ forest(b, base = 0.5, power = 1),
+  function(f) NULL
+)) {
+  answered <- ofLone(now)
+  info <- deparse1(body(now))
+  expect_true(grepl("settings in forest()", answered$formula, fixed = TRUE), info)
+  expect_identical(answered$update, answered$formula, info = info)
+}
+expect_true(
+  grepl(
+    "settings in forest()",
+    ofLone(identity, keepCall = FALSE)$formula,
+    fixed = TRUE
+  )
+)
+# the call's n.trees divided among the blocks is read again with them
+halves <- y ~ forest(
+  a + b,
+  blocks = blocks(list("a", "b"), trees.per.group = c(2, 1))
+)
+expect_identical(formula(fitOf(quote(bart(halves, d)), TRUE)), halves)
+# the call holds the formula itself
+b0 <- 0.5
+fit <- fitOf(quote(bart(y ~ forest(a, base = b0), d)), TRUE)
+b0 <- 0.7
+expect_identical(format(formula(fit)), "y ~ forest(a, base = b0)")
+# a forest() with no settings is as the plain terms
+alone <- y ~ forest(a)
+fit <- fitOf(quote(bart(alone, d)), TRUE)
+expect_identical(formula(fit), alone)
+alone <- y ~ b
+expect_identical(format(formula(fit)), "y ~ a")
+expect_identical(format(formula(update(fit, . ~ . + g))), "y ~ a + g")
+
 # gone, or no formula now
 rm(named)
 expect_identical(format(formula(fit)), "y ~ a")

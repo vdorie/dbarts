@@ -94,9 +94,14 @@ readFitAgain <- function(object, env) {
   call[c("n.chains", "n.threads", "seed")] <- list(1L, 1L, 1L)
   call[c("samplerOnly", "verbose")] <- list(TRUE, FALSE)
   written <- tryCatch(writtenFitFormula(object, env), error = function(e) NULL)
-  if (!formulaHasForestTerm(written)) {
-    # a forest() may state its own number
-    call$n.trees <- 1L
+  call$n.trees <- if (formulaHasForestTerm(written)) {
+    # a forest() may state its own number, or divide the call's among blocks
+    tryCatch(
+      eval(stats::getCall(object)[["n.trees"]], env),
+      error = function(e) NULL
+    )
+  } else {
+    1L
   }
 
   # the fit gave its warnings and messages
@@ -268,6 +273,7 @@ sameForests <- function(object, env) {
       lapply(sampler$model@forests, function(forest) {
         list(forest@vars, forest@label)
       }),
+      attr(sampler$model, "forest.options"),
       format(predictorAttr(sampler$data, "terms")),
       predictorAttr(sampler$data, "term.labels")
     )
@@ -300,10 +306,15 @@ fitFormula <- function(x, env) {
   if (!known && formulaHasForestTerm(written) && sameForests(x, env)) {
     return(written)
   }
-  if (isTRUE(x[["n.forests"]] > 1L)) {
+  # the terms alone would drop what is written inside forest()
+  if (
+    isTRUE(x[["n.forests"]] > 1L) ||
+      !is.null(attr(fitSampler(x)$model, "forest.options"))
+  ) {
     stop(
-      "the formula of a fit of several forests is read from its call, ",
-      "which was not kept or no longer gives it",
+      "the formula of a fit with several forests, or with settings in ",
+      "forest(), is read from its call, which was not kept or no longer ",
+      "gives it",
       call. = FALSE
     )
   }
