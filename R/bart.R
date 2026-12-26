@@ -1732,7 +1732,7 @@ bart <- function(
       if (!is.null(matchedCall$weights)) {
         multinomialWeightsArgument <- weightsArgumentFormula(
           writtenCall(matchedCall)$weights,
-          environment(formula),
+          weightsPlace(matchedCall, environment(formula)),
           data
         )
         if (!is.null(matchedCall$test)) {

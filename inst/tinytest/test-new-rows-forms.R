@@ -602,6 +602,79 @@ for (weights in weightsOf) {
   }
 }
 
+# weights passed through a wrapper's dots are read as the direct call reads them,
+# where the variables are local to the wrapper's caller
+wrap <- function(data, ...) {
+  dbarts::bart(
+    y ~ a + b,
+    data,
+    ...,
+    n.trees = 5L,
+    n.samples = 4L,
+    n.burn = 2L,
+    n.chains = 1L,
+    n.threads = 1L,
+    keepTrees = TRUE,
+    verbose = FALSE,
+    seed = 3L
+  )
+}
+local({
+  z <- d$w
+  double <- function(x) 2 * x
+  rows <- others
+  rows$z <- rows$w + 1
+  bare <- d[c("a", "b", "y")]
+  cases <- list(
+    "a variable outside the data" = list(quote(z), bare, rows$z),
+    "a column of the data" = list(quote(w), d, rows$w),
+    "a function of a variable outside" = list(
+      quote(double(z)),
+      bare,
+      2 * rows$z
+    ),
+    "a function of a column" = list(quote(double(w)), d, 2 * rows$w)
+  )
+  for (info in names(cases)) {
+    expr <- cases[[info]][[1L]]
+    data <- cases[[info]][[2L]]
+    wanted <- cases[[info]][[3L]]
+    for (call in list(
+      bquote(wrap(data, weights = .(expr), test = rows)),
+      bquote((function(...) wrap(...))(data, weights = .(expr), test = rows))
+    )) {
+      expect_silent(fit <- eval(call))
+      expect_equal(fit$weights.test, wanted, info = info)
+      expect_silent(predict(fit, rows, type = "ppd"))
+      expect_equal(
+        dbarts:::newdataWeightsColumn(fit, rows),
+        wanted,
+        info = info
+      )
+    }
+    # the object's frame finds them again
+    expect_silent(
+      object <- eval(bquote(
+        (function(...) dbarts::dbartsData(y ~ a + b, data, ...))(
+          weights = .(expr)
+        )
+      ))
+    )
+    expect_equal(
+      model.frame(object)[["(weights)"]],
+      eval(expr, data),
+      info = info
+    )
+  }
+  # a value handed over has no expression to read, and the warning says so
+  fit <- do.call(wrap, list(bare, weights = z))
+  expect_warning(
+    predict(fit, rows, type = "ppd"),
+    "the fit's weights have values for the training rows alone",
+    fixed = TRUE
+  )
+})
+
 # ---- rows of other shapes ------------------------------------------------------
 
 unnamed <- as.data.frame(new[1:2])

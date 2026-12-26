@@ -134,10 +134,20 @@ derivedRowNames <- function(frame, rows) {
 ## name). A function from no package is held by value too (heldFunction), and a
 ## package's function by name. Its parent is the formula's environment where
 ## that is the global, a namespace or a package environment, which supply the
-## package functions, and otherwise the global one.
-frozenBuildEnvironment <- function(formula, expressions, dataNames, fallback) {
+## package functions, and otherwise the global one. `places` are where each of
+## the expressions was read, which for one written outside the formula's
+## environment is looked in first for what the formula does not name.
+frozenBuildEnvironment <- function(
+  formula,
+  expressions,
+  dataNames,
+  fallback,
+  places
+) {
+  formulaNames <- namesRead(formula)
+  expressionNames <- lapply(expressions, namesRead)
   names <- unique(unlist(
-    lapply(c(list(formula), expressions), namesRead),
+    c(list(formulaNames), expressionNames),
     use.names = FALSE
   ))
   home <- environment(formula)
@@ -151,7 +161,17 @@ frozenBuildEnvironment <- function(formula, expressions, dataNames, fallback) {
   copies$from <- list()
   copies$to <- list()
   for (name in setdiff(names, c(dataNames, "."))) {
-    value <- get0(name, home)
+    value <- NULL
+    if (!name %in% formulaNames) {
+      for (i in which(vapply(expressionNames, `%in%`, x = name, NA))) {
+        if (is.null(value) && is.environment(places[[i]])) {
+          value <- get0(name, places[[i]])
+        }
+      }
+    }
+    if (is.null(value)) {
+      value <- get0(name, home)
+    }
     if (is.null(value)) {
       value <- get0(name, fallback)
     }
