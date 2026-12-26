@@ -1735,14 +1735,15 @@ bart <- function(
           environment(formula),
           data
         )
-        testRead <- formulaTestWeights(
-          matchedCall,
-          callingEnv,
-          formula,
-          formulaDataNames(data),
-          multinomialWeightsArgument
-        )
-        multinomialTestWeights <- testRead$weights
+        if (!is.null(matchedCall$test)) {
+          multinomialTestWeights <- readRowWeights(
+            multinomialWeightsArgument,
+            newRows(eval(matchedCall$test, callingEnv), "test"),
+            "test",
+            "multinomial"
+          )
+          refuseMissingTestWeights(multinomialTestWeights)
+        }
         matchedCall$weights <- extracted$weights
       }
       # from here on, y drives the same factor-vs-count-matrix dispatch as the
@@ -2307,34 +2308,6 @@ extractMultinomialFormulaData <- function(
     rows = rows,
     rows.total = if (!is.null(rows)) rowCount$total
   )
-}
-
-# The weights of a multinomial fit's test rows on the formula route, read
-# from 'test' as the training weights were read from 'data': a list of the
-# weights, NULL where there is no test frame or it does not hold them.
-formulaTestWeights <- function(
-  matchedCall,
-  callingEnv,
-  formula,
-  dataNames,
-  argument
-) {
-  test <- if (!is.null(matchedCall$test)) eval(matchedCall$test, callingEnv)
-  test <- newRows(test, "test")
-  if (is.null(newRowsNames(test))) {
-    return(list(weights = NULL))
-  }
-  weights <- testRowWeights(
-    writtenCall(matchedCall)$weights,
-    environment(formula),
-    dataNames,
-    argument,
-    test,
-    numNewRows(test),
-    "multinomial"
-  )
-  refuseMissingTestWeights(weights)
-  list(weights = weights)
 }
 
 # A packaged multinomial fit with its test rows' weights, which its test

@@ -239,7 +239,7 @@ expect_error(
     test = negativeTest,
     weights = weights
   ),
-  "'weights.test' must all be non-negative",
+  "the fit's weights column in 'test' must all be non-negative",
   fixed = TRUE
 )
 
@@ -253,7 +253,7 @@ expect_error(
     test = charTest,
     weights = weights
   ),
-  "'weights.test' must be numeric"
+  "weights column in 'test' must be numeric"
 )
 for (coerce in list(as.factor, function(w) w > 0)) {
   nonNumericTest <- noResponse
@@ -265,7 +265,7 @@ for (coerce in list(as.factor, function(w) w > 0)) {
       test = nonNumericTest,
       weights = weights
     ),
-    "'weights.test' must be numeric"
+    "weights column in 'test' must be numeric"
   )
 }
 intTest <- noResponse

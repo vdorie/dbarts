@@ -458,7 +458,7 @@ expect_error(
     family = "multinomial",
     test = holders(new, "zero", as.character(new$zero))$frame
   ),
-  "'weights.test' must be numeric"
+  "weights column in 'test' must be numeric"
 )
 
 # every family reads the weights of test rows by one rule: text is refused, and
@@ -505,7 +505,10 @@ for (name in names(kinds)) {
   expect_identical(
     said,
     if (name == "gaussian") {
-      "predictive draws at rows with no weights assume weight 1"
+      paste(
+        "predictive draws at rows with no weights assume weight 1; the fit's",
+        "'zero[1:30]' has values for the training rows alone"
+      )
     },
     info = name
   )
@@ -517,6 +520,48 @@ for (name in names(kinds)) {
     )
   }
   expect_silent(predict(fit, given$test, type = "ppd", weights = rep(1, m)))
+}
+
+# test rows and new rows get the same weights, also where they are as many as the
+# fit's: those of the training rows are no other rows'
+others <- d[n:1, ]
+rates <- list(v = d$w)
+v <- d$w
+twice <- function(x) 2 * x
+weightsOf <- list(
+  list(quote(d$w), NULL),
+  list(quote(rates$v), NULL),
+  list(quote(v[1:n]), NULL),
+  list(quote(rep(1, n)), NULL),
+  list(quote(get("v")), quote(v)),
+  list(quote(v), quote(v)),
+  list(quote(twice(w)), quote(2 * w)),
+  list(quote(twice(v)), quote(2 * v)),
+  list(quote(twice(d$w)), NULL),
+  list(quote(w / sum(d$w)), quote(w / sum(d$w)))
+)
+for (weights in weightsOf) {
+  for (rows in list(others, cbind(others, v = 1:n))) {
+    info <- deparse1(weights[[1L]])
+    known <- all(intersect(all.vars(weights[[2L]]), "v") %in% names(rows))
+    wanted <- if (known) eval(weights[[2L]], rows)
+    fit <- fitted(y ~ a + b, d, weights = weights[[1L]], test = rows)
+    expect_equal(fit$weights.test, wanted, info = info)
+    expect_equal(dbarts:::newdataWeightsColumn(fit, rows), wanted, info = info)
+    if (is.null(wanted)) {
+      said <- if (is.null(weights[[2L]])) {
+        paste0("the fit's '", info, "' has values for the training rows alone")
+      } else {
+        "add the column 'v' to"
+      }
+      for (draws in list(
+        quote(extract(fit, "ppd", sample = "test")),
+        quote(predict(fit, rows, type = "ppd"))
+      )) {
+        expect_warning(eval(draws), said, fixed = TRUE, info = info)
+      }
+    }
+  }
 }
 
 # ---- rows of other shapes ------------------------------------------------------

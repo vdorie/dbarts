@@ -2863,30 +2863,59 @@ offsetArgumentFormula <- function(
 ## training row, and evaluated nowhere else.
 matrixOffsetArgument <- list(training.rows = TRUE, matrix = TRUE)
 
-## The 'weights' argument of a formula fit as written when it names what has a
-## value for each row, a column of the fit's data or a variable outside them,
-## kept in the data object's written slot: a one-sided formula of the expression
-## as it is stored (storeExpression), with the columns new rows need for it as
-## its "reads" and what else it is evaluated with as its "values", so that
-## predict finds them in newdata and never in the caller's frame. "held" is TRUE
-## where they read such a column and are the training rows' all the same, as
-## w[1:n] is. NULL where they name no such thing: a vector or a constant.
+## As storeExpression, for one that calls a function of no package. It is kept
+## with the environment it was written in, to find the function, and is not
+## evaluated to see what it follows, since a function may count or draw: it reads
+## the columns of the data and the variables of as many values that it names, and
+## is held where it names none.
+storeOwnCall <- function(expr, data, env) {
+  names <- as.character(setdiff(expressionDataNames(expr), namesAssigned(expr)))
+  place <- variablesPlace(data, env)
+  found <- mget(names, envir = place, ifnotfound = list(NULL), inherits = TRUE)
+  found <- found[vapply(found, function(x) is.atomic(x) || isS4(x), NA)]
+  sizes <- vapply(found, NROW, 0L)
+  n <- if (is.data.frame(data)) nrow(data) else max(sizes, 0L)
+  reads <- union(
+    intersect(names, formulaDataNames(data)),
+    names(found)[sizes == n & sizes > 1L]
+  )
+  list(
+    expr = expr,
+    reads = reads,
+    held = length(reads) == 0L,
+    values = found[!names(found) %in% reads & sizes > 0L],
+    env = env
+  )
+}
+
+## The 'weights' argument of a formula fit as written, kept in the data object's
+## written slot: a one-sided formula of the expression as it is stored
+## (storeExpression), with the columns other rows need for it as its "reads",
+## be they columns of the fit's data or in the place of variables outside them,
+## and what else it is evaluated with as its "values", so that other rows'
+## weights are found in them and never in the caller's frame. "held" is TRUE
+## where the values are the training rows' alone, as those of d$w and w[1:n] are.
+## NULL for a constant.
 weightsArgumentFormula <- function(expr, env, data) {
-  # d$w reads a vector from an object, not a column of the data
-  if (
-    is.null(expr) ||
-      isDotsReference(expr) ||
-      any(c("$", "@") %in% all.names(expr))
-  ) {
+  if (is.null(expr) || isDotsReference(expr)) {
     return(NULL)
   }
-  stored <- tryCatch(storeExpression(expr, data, env), error = function(e) NULL)
-  if (is.null(stored) || length(stored$reads) == 0L) {
+  stored <- tryCatch(storeExpression(expr, data, env), error = function(e) {
+    storeOwnCall(expr, data, env)
+  })
+  if (!stored$held && length(stored$reads) == 0L) {
     return(NULL)
   }
-  formula <- stats::as.formula(call("~", stored$expr), env = baseenv())
+  if (stored$held) {
+    formula <- stats::as.formula(call("~", expr), env = baseenv())
+    attr(formula, "held") <- TRUE
+    return(formula)
+  }
+  formula <- stats::as.formula(
+    call("~", stored$expr),
+    env = if (is.null(stored$env)) baseenv() else stored$env
+  )
   attr(formula, "reads") <- stored$reads
-  attr(formula, "held") <- if (stored$held) TRUE
   values <- stored$values[setdiff(names(stored$values), stored$reads)]
   attr(formula, "values") <- if (length(values) > 0L) values
   formula
@@ -6280,14 +6309,7 @@ dbartsData <- function(
       (is.null(counts) || binomialResponse)
   ) {
     if (is.formula(formula)) {
-      weights.test <- testRowWeights(
-        writtenCall(matchedCall)$weights,
-        environment(formula),
-        if (!dataIsMissing) formulaDataNames(data),
-        weightsArgument,
-        test,
-        nrow(x.test)
-      )
+      weights.test <- readRowWeights(weightsArgument, test, "test")
     }
   }
 

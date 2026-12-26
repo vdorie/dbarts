@@ -86,7 +86,7 @@ expect_identical(
 )
 # a fit whose weights were a vector draws at weight 1 whatever newdata holds
 vectorFit <- quick(y ~ x1 + x2, d, weights = d$w)
-expect_null(vectorFit$fit$data@written$weights)
+expect_true(attr(vectorFit$fit$data@written$weights, "held"))
 expect_identical(drawn(vectorFit, d), drawn(vectorFit, noColumn))
 callerWeights <- d$w
 # one whose weights were a variable outside the data reads a column of that name

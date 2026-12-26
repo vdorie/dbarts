@@ -65,8 +65,16 @@ expect_silent(fitHeld <- fitWith(test = testWithW, weights = w))
 expect_silent(extract(fitHeld, "ppd", "test"))
 expect_silent(fitted(fitHeld, "ppd", "test"))
 
-# weights with no name to ask for read at no rows but the training rows': the
-# base text, with no column to name
+# weights with no name to ask for read at no rows but the training rows', and the
+# warning says that they are theirs
+alone <- function(written) {
+  paste0(
+    weightOne,
+    "; the fit's '",
+    written,
+    "' has values for the training rows alone"
+  )
+}
 expect_silent(fitVector <- fitWith(test = testNoW, weights = dat$w))
 expect_warning(
   extract(fitVector, "ppd", "test"),
@@ -78,14 +86,14 @@ expect_identical(
     extract(fitVector, "ppd", "test"),
     warning = function(w) conditionMessage(w)
   ),
-  weightOne
+  alone("dat$w")
 )
 expect_identical(
   tryCatch(
     predict(fitVector, testWithW, type = "ppd"),
     warning = function(w) conditionMessage(w)
   ),
-  weightOne
+  paste0(alone("dat$w"), ", so give predict 'weights'")
 )
 expect_silent(extract(fitVector, "ev", "test"))
 expect_silent(extract(fitVector, "ppd", "train"))
@@ -252,7 +260,7 @@ expect_identical(
     extract(rbartContinuous, "ppd", "test"),
     warning = function(w) conditionMessage(w)
   ),
-  weightOne
+  alone("dat[[weightsName]]")
 )
 # a continuous rbart fit reads its weights column at test and new rows as
 # bart's do, so a frame holding it is silent and one lacking it is told

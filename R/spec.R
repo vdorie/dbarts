@@ -804,61 +804,6 @@ refuseMissingTestWeights <- function(weights, fit = TRUE) {
   invisible(NULL)
 }
 
-## The columns, of the fit's data or in the place of a variable outside them,
-## that a weights expression names and the test
-## frame lacks. A variable of such a name elsewhere is not the column, so the
-## test rows are read at weight 1 and not at weights the fit never meant for
-## them, as predict reads them from the new data alone.
-absentTestWeightColumns <- function(weights, dataNames, test) {
-  testNames <- if (is.data.frame(test)) names(test) else colnames(test)
-  setdiff(intersect(all.vars(weights), dataNames), testNames)
-}
-
-## The weights of the 'n' rows of 'test' (newRows): a formula fit's 'weights'
-## expression, evaluated on their columns and then in 'env', the formula's
-## environment, as model.frame evaluates it. What it names of the data,
-## 'dataNames', or of the variables outside them with a value for each row, as
-## 'argument' records them (weightsArgumentFormula), has to be a column of
-## 'test'. NULL, for a weight of 1, where one is not, or where the expression has
-## values for the training rows alone, as w[1:n] has. Values that the fit would
-## not take as weights are refused.
-testRowWeights <- function(
-  weights,
-  env,
-  dataNames,
-  argument,
-  test,
-  n,
-  family = "gaussian"
-) {
-  rowNames <- c(dataNames, attr(argument, "reads"))
-  if (
-    isTRUE(attr(argument, "held")) ||
-      length(absentTestWeightColumns(weights, rowNames, test)) > 0L
-  ) {
-    return(NULL)
-  }
-  read <- all.vars(weights)
-  ofRows <- any(read %in% rowNames)
-  value <- tryCatch(
-    eval(weights, readColumns(test, read), env),
-    error = function(e) {
-      if (ofRows) {
-        stop(
-          "the weights column in 'test': ",
-          conditionMessage(e),
-          call. = FALSE
-        )
-      }
-    }
-  )
-  value <- rowValues(value, n)
-  if (is.null(value) || NROW(value) != n) {
-    return(NULL)
-  }
-  columnWeights(value, n, family, "'weights.test'")
-}
-
 ## The values 'family' takes as weights, 'what' naming whose they are.
 refuseFamilyWeightValues <- function(w, family, what) {
   # a data object's slot can be edited past its validity check, and a gaussian

@@ -835,25 +835,34 @@ trainingRowWeights <- function(object, weights, type) {
 ## (weightsArgumentFormula).
 weightsColumns <- function(argument) attr(argument, "reads")
 
-## The weights a fit read by name, from its data or outside them, found in
-## newdata alone (dec-B648): the fit's recorded weights expression evaluated on
-## newdata, its names all columns there, never in the caller's frame. NULL where
-## the fit's weights had no name to ask for, or are the training rows' alone
-## ("held"), or newdata lacks one of the columns; the rows then draw as they do
-## with no weights.
+## The weights of newdata by the fit's own 'weights' argument (readRowWeights).
 newdataWeightsColumn <- function(object, newdata) {
-  argument <- fitWeightsArgument(object)
+  readRowWeights(
+    fitWeightsArgument(object),
+    newdata,
+    "newdata",
+    fitEngineFamily(object)
+  )
+}
+
+## The weights of new rows (newRows), `newdata` or a test sample as 'where' says,
+## by the 'weights' argument a fit recorded (weightsArgumentFormula). NULL, for
+## rows without weights, where there is none, where it is held to the training
+## rows, or where the rows lack one of the columns it reads. What the fit would
+## not take as weights is refused.
+readRowWeights <- function(argument, rows, where, family = "gaussian") {
   if (is.null(argument) || isTRUE(attr(argument, "held"))) {
     return(NULL)
   }
-  columns <- readColumns(newdata, weightsColumns(argument))
-  if (!all(weightsColumns(argument) %in% names(columns))) {
+  read <- weightsColumns(argument)
+  columns <- readColumns(rows, read)
+  if (!all(read %in% names(columns))) {
     return(NULL)
   }
-  n <- numNewRows(newdata)
-  what <- "the fit's weights column in 'newdata'"
+  n <- numNewRows(rows)
+  what <- paste0("the fit's weights column in '", where, "'")
   value <- tryCatch(
-    eval(argument[[2L]], columns, storedValues(attr(argument, "values"))),
+    evaluateWeights(argument, columns),
     error = function(e) stop(what, ": ", conditionMessage(e), call. = FALSE)
   )
   value <- rowValues(value, n)
@@ -861,17 +870,22 @@ newdataWeightsColumn <- function(object, newdata) {
     stop(
       "the fit's 'weights', '",
       deparse1(argument[[2L]]),
-      "', does not have one value for each row of 'newdata'; give predict ",
-      "'weights' for them",
+      "', does not have one value for each row of '",
+      where,
+      "'",
+      if (where == "newdata") "; give predict 'weights' for them",
       call. = FALSE
     )
   }
-  columnWeights(
-    value,
-    n,
-    fitEngineFamily(object),
-    what
+  columnWeights(value, n, family, what)
+}
+
+evaluateWeights <- function(argument, columns) {
+  values <- list2env(
+    as.list(attr(argument, "values")),
+    parent = environment(argument)
   )
+  eval(argument[[2L]], columns, values)
 }
 
 ## The weights 'value', read from columns of the 'n' new rows, as numbers. What
@@ -2291,6 +2305,21 @@ fitWeightsArgument <- function(object) {
   if (is.null(argument)) object[["weights.argument"]] else argument
 }
 
+## What a warning says of weights that are the training rows' alone, naming them
+## unless they are long, as a vector handed over by value is; NULL for others.
+heldWeightsAdvice <- function(object) {
+  argument <- fitWeightsArgument(object)
+  if (!isTRUE(attr(argument, "held"))) {
+    return(NULL)
+  }
+  written <- if (is.language(argument[[2L]])) deparse1(argument[[2L]])
+  if (is.null(written) || nchar(written) > 60L) {
+    "; the fit's weights have values for the training rows alone"
+  } else {
+    paste0("; the fit's '", written, "' has values for the training rows alone")
+  }
+}
+
 ## The columns that would give new rows weights by the fit's own 'weights'
 ## expression, for a warning to name: none for a vector, or for an expression
 ## that has no value for each row whatever its columns hold, as w[1:n].
@@ -2302,7 +2331,7 @@ fitWeightsColumns <- function(object) {
   columns <- weightsColumns(argument)
   rows <- lapply(stats::setNames(nm = columns), function(name) c(1, 1))
   value <- tryCatch(
-    eval(argument[[2L]], rows, storedValues(attr(argument, "values"))),
+    evaluateWeights(argument, rows),
     error = function(e) NULL
   )
   if (is.null(value) || NROW(value) == 2L) columns else character()
@@ -2370,7 +2399,11 @@ warnPredictiveTestRowsWeightOne <- function(object, source = object) {
     return(invisible(NULL))
   }
   columns <- fitWeightsColumns(source)
-  warnPredictiveWeightOne("test", if (length(columns) == 1L) columns)
+  warnPredictiveWeightOne(
+    "test",
+    if (length(columns) == 1L) columns,
+    heldWeightsAdvice(source)
+  )
   invisible(NULL)
 }
 
@@ -2383,17 +2416,11 @@ warnPredictiveNewdataWeightOne <- function(object, newdata, source = object) {
     return(invisible(NULL))
   }
   columns <- fitWeightsColumns(source)
-  argument <- fitWeightsArgument(source)
+  advice <- heldWeightsAdvice(source)
   warnPredictiveWeightOne(
     "newdata",
     setdiff(columns, newRowsNames(newdata)),
-    if (isTRUE(attr(argument, "held"))) {
-      paste0(
-        "; the fit's '",
-        deparse1(argument[[2L]]),
-        "' has values for the training rows alone, so give predict 'weights'"
-      )
-    }
+    if (!is.null(advice)) paste0(advice, ", so give predict 'weights'")
   )
   invisible(NULL)
 }
