@@ -144,15 +144,16 @@ cc -O2 -o termbench $B/termbench.c -lm
 - `reports/referee6-unit-draw.md`: a second referee's report (2026-12-25), on the note with the ziggurat and the
   strips. Its repairs are in the note; its line numbers are those of the note before them.
 - `reports/referee7-bounds.md` and `reports/referee8-bounds.md`: the two referees of bounds.tex, each with the first
-  round on its theorems and the last two, on the split, the left series from any term and the rule for a try. The
-  rounds between them, not kept, checked the mean draw, f_0 <= a_0, the inverse Gaussian draw, the exact rejection
-  and the row at a vanishing latent, and found each sound after repairs. Line numbers and section names are those of
-  the versions they read, which also held a use of the inverse Gaussian in the step and the choice between the draws.
+  round on its theorems (the second report also the repairs after it) and the last two, on the split, the left series
+  from any term and the rule for a try. The rounds between them, not kept, checked the mean draw, f_0 <= a_0, the
+  inverse Gaussian draw, the exact rejection and the row at a vanishing latent, and found each sound after repairs.
+  Line numbers and section names are those of the versions they read, which also held a use of the inverse Gaussian
+  in the step and the choice between the draws.
 - `reports/referee9-quick-test.md`: the referee's report on the argument of quick-test.tex. Its six corrections are in the
   note and the tests, and two of its proofs replace longer ones.
 - `reports/review-quick-test.md`: the review of the test, its code and both notes as built. Its repairs are in them, but
   for a timed test of the cost (its F4), left out because a build without the quick test draws the same and only
   takes longer.
 
-The reports are the referees' own text, with paths shortened and scripts renamed to those here; where one names
-`scratch/` or a probe not listed, it was not kept.
+The reports are the referees' own text, with paths shortened, scripts renamed to those here and lines on housekeeping
+cut; where one names `scratch/` or a probe not listed, it was not kept.

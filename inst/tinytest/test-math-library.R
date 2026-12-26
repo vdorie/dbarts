@@ -55,7 +55,8 @@ failing <- function(passes, rows) {
   )
 }
 
-passes <- abs(error) <= 2^-51 * abs(refs$hi)
+# no finite value is near a reference past overflow, which is Inf
+passes <- is.finite(refs$hi) & abs(error) <= 2^-51 * abs(refs$hi)
 expect_true(all(passes[relative]), info = failing(passes, relative))
 passes <- abs(error) <= tolerance
 expect_true(all(passes[absolute]), info = failing(passes, absolute))
