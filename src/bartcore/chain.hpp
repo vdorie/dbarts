@@ -2426,8 +2426,8 @@ public:
   /// may have changed without its obs-to-leaf map, leaf table or fits
   /// following, keeps its structure and has its table cover its nodes,
   /// inside the room reserveForMove made, a new leaf at 0; a tree being
-  /// regrown, installed or re-routed, or one whose table or map cannot cover
-  /// it, goes back to a single leaf at 0. The tree's map is then rewritten from
+  /// regrown, installed or re-routed, or one whose table cannot cover it,
+  /// goes back to a single leaf at 0. The tree's map is then rewritten from
   /// its partition and its fits from its table, the monotone leaf's block
   /// restarting at the all-equal zero. A variance tree being drawn from its
   /// prior, installed or re-routed goes back to a single factor of 1, and the
@@ -2502,8 +2502,6 @@ public:
     }
     reset = reset || (table != nullptr &&
                       table->capacity() < tree.nodes.size() * stride);
-    if constexpr (leafIsConstant)
-      reset = reset || !forest.leafOf.holds(tree.nodes.size());
     // whether or not it is reset: an update that threw may have moved its splits
     forest.testLeaves.markStale(t);
     if (reset) makeSingleLeaf(forest, t);

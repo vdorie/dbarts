@@ -426,18 +426,18 @@ argued for the callback, when it held them twice:
 
 | | today | callback, `keepFits = FALSE` |
 | --- | --- | --- |
-| engine | 658.3 MB | 658.3 MB |
+| engine | 418.3 MB | 418.3 MB |
 | R, predictors and scalars | 17.0 MB | 17.0 MB |
 | yhat.train | 1600.0 MB | 0 |
 | per-draw scratch, 8*n*L*C, and a fit's blocks | 54.4 MB | 3.2 MB |
 | caller's accumulator, 8*n*C | 0 | 3.2 MB |
-| peak | 2329.7 MB | 681.7 MB |
+| peak | 2089.7 MB | 441.7 MB |
 
 Case 2 (n = 1e6, p = 50, C = 1) carries a much larger R-side predictor block
 (408.1 MB): 4000.0 MB of `yhat.train` and 136.0 of blocks become 8.0 MB of
-scratch plus 8.0 MB of accumulator and the peak falls from 6296.3 MB to
-2176.3 MB. The engine's share rises from 28 to 97 pct in case 1 and 28 to
-81 pct in case 2.
+scratch plus 8.0 MB of accumulator and the peak falls from 5696.3 MB to
+1576.3 MB. The engine's share rises from 20 to 95 pct in case 1 and 20 to
+73 pct in case 2.
 
 Two families are worth more than this: a heteroscedastic fit adds an n*S*C
 variance channel and a BCF fit n*F*S*C forest fits, neither reachable by

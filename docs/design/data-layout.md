@@ -61,12 +61,15 @@ Per forest ([`Forest`](../../src/bartcore/combiner.hpp)):
 - `treeFits` : `n * numTrees` doubles. Tree t's fitted contribution, in
   OBSERVATION order (treeFits[obs]). Persistent - but EMPTY for the
   constant leaf, which carries `muByTree` (a node-indexed leaf value per
-  live tree) plus `leafOf` (the tree-major per-observation bottom-node
-  map, a [`LeafMap`](../../src/bartcore/leaf_map.hpp): one byte an entry until
-  a tree passes 256 nodes, then four for them all; a pass reads the bytes of
-  a batch of rows as one word, except on a big-endian machine) instead, so tree t's fit for
-  observation i is `muByTree[t][leafOf.at(t, i)]` ([`Forest::muByTree`](../../src/bartcore/combiner.hpp), [`Forest::leafOf`](../../src/bartcore/combiner.hpp)). The
-  dense slab survives for the vector and function leaves only.
+  live tree, [`Forest::muByTree`](../../src/bartcore/combiner.hpp)) plus
+  `leafOf` (the tree-major per-observation bottom-node map,
+  [`Forest::leafOf`](../../src/bartcore/combiner.hpp)) instead. Tree t's fit
+  for observation i is `muByTree[t][leafOf.at(t, i)]`. The map is a
+  [`LeafMap`](../../src/bartcore/leaf_map.hpp). An entry takes one byte until
+  a tree of the forest passes 256 nodes, and from then on every entry takes
+  four. A pass reads the bytes of a batch of rows as one word, except on a
+  big-endian machine. The dense slab survives for the vector and function
+  leaves only.
 - `treeY` : ONE `n` buffer, the running residual, OBSERVATION order,
   reused across all trees, rolled incrementally ([`rollTreeResidual`](../../src/bartcore/chain.hpp)).
   Its element type is the forest's `ResidT` ([`Forest::treeY`](../../src/bartcore/combiner.hpp)):
