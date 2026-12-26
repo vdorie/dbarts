@@ -12,15 +12,15 @@
 # thresholds - the variance-channel check a mean-only gate is blind to -
 # alongside the identified E[a mu] and E[tau].
 #
-# The exact side reuses bcf-exact.R's machinery (range scaling, chisq sigma
-# calibration, leaf-scale map, tree enumeration, closed-form leaf block with
-# sigma vectorized through the whitened eigendecomposition), with the a
-# integral substituted a = sd.control * tan(t): the Cauchy prior becomes
-# uniform in t, so the quadrature covers the whole real line and the heavy
-# tails cost nothing. An SBC experiment (bcf-weak) validated that this
-# prior-dominant configuration is well-behaved; per its caution about the
-# (a, mu) scale ridge, burn-in is generous and draws are thinned (the |a|
-# autocorrelation at this n is reported).
+# The exact side takes bcf-exact.R's range scaling, chisq sigma calibration,
+# leaf-scale map and tree enumeration. Its leaf block is in closed form, with
+# sigma vectorized through the whitened eigendecomposition, and the a integral
+# is substituted a = sd.control * tan(t): the Cauchy prior becomes uniform in t,
+# so the quadrature covers the whole real line and the heavy tails cost nothing.
+# An SBC experiment (bcf-weak) validated that this prior-dominant configuration
+# is well-behaved; per its caution about the (a, mu) scale ridge, burn-in is
+# generous and draws are thinned (the |a| autocorrelation at this n is
+# reported).
 #
 # Usage: Rscript bcf-exact-weak.R [quick]
 
@@ -165,8 +165,9 @@ logSigmaPrior <- (sigDf / 2) *
 #
 # glueGrid columns: a, b0, b1, logPrior. With the tan substitution the
 # Cauchy prior on a is uniform in t, so every row carries logPrior = 0 and
-# the normalizing constant absorbs the (dt / pi) factor. The rest is
-# bcf-exact.R's exactBCF, with P(|a| <= q) accumulators added.
+# the normalizing constant absorbs the (dt / pi) factor. Conditional on a row
+# and sigma the leaves integrate in closed form, over all of sigma's grid at once;
+# what is summed is E[tau], E[a mu] and P(|a| <= q).
 
 logDet2pi <- n * log(2 * pi)
 priorPrecMu <- 1 / scaleMu^2

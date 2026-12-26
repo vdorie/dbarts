@@ -15,9 +15,9 @@
 #
 # Modes: (1) glue fixed a = 1, b0 = 0, b1 = 1 - match E[mu], E[tau];
 # (2a) a free (Cauchy(0, aPriorScale)), b fixed - match E[a mu], E[tau];
-# (2b) b0/b1 free (N(0, 1/2)), a fixed - match E[mu], E[tau] with its sign
-# turned where b1 < b0, E[(b1-b0) tau], the two arms' means E[mu + b0 tau] and
-# E[mu + b1 tau], and E[b0^2 + b1^2].
+# (2b) b0/b1 free (N(0, 1/2)), a fixed - match E[mu], E[tau] with tau's sign
+# reversed in draws where b1 < b0, E[(b1-b0) tau], the two arms' means
+# E[mu + b0 tau] and E[mu + b1 tau], and E[b0^2 + b1^2].
 #
 # Modes 1 and 2a mix well and average long chains, to a tolerance. In mode 2b
 # the data fix the two arms' means and leave mu, and the size of b, to the
@@ -26,15 +26,17 @@
 # starts at an independent draw of it, trees, leaves, glue and sigma, and its
 # last draw is then one too, however slowly it moves, if the sampler is right.
 # The mean over the chains is held to |z| 4.5 on 16 values, the standard errors
-# from the exact posterior: a false failure once in 8,000 fresh seeds.
-# A wrong prior shows in the sizes of b and tau, which move in 1,000 to 3,000
-# sweeps, long before mu does. The gate fails, quick or full, with the prior
-# variance of b doubled or its 0.674 left out, with the sd of tau's trees off by
-# 0.674 or by 2 either way, and with the prior precision or the design's square
-# left out of the draw of b. The arms' means hardly read the priors: they hold
-# the backfit, and E[mu] holds that nothing carries mu off. The sd of mu's trees
-# off by 2 is not seen in any mode; the sampler suite of tests/cpp holds it
-# (testForestMapStatements).
+# from the exact posterior: a false failure once in 8,000 fresh seeds. Starts
+# from the posterior hide a draw that never happens, since what stays put stays
+# in the posterior, so b0 and b1 must each have moved in every chain. A wrong
+# prior shows in the sizes of b and tau, which move in 1,000 to 3,000 sweeps,
+# long before mu does. The gate fails, quick or full, with the prior variance of
+# b doubled or its 0.674 left out, with the sd of tau's trees off by 0.674 or by
+# 2 either way, and with the prior precision or the design's square left out of
+# the draw of b. The arms' means hardly read the priors: they hold the backfit,
+# and E[mu] holds that nothing carries mu off. The sd of mu's trees off by 2 is
+# not seen in any mode; bcf-exact-weak.R holds it, and the sampler suite of
+# tests/cpp (testForestMapStatements).
 #
 # A held forest's leaf prior sd is its sd exactly; a drawn treatment forest's
 # is its sd over the half-normal median 0.674, and a drawn prognostic
@@ -479,7 +481,10 @@ drawExact <- function(numDraws, exact, glueGrid) {
     pairs$tau
   )
   # the largest of the log weights plus Gumbel draws is a draw by weight
-  pair <- max.col(logWeight - log(-log(runif(length(logWeight)))))
+  pair <- max.col(
+    logWeight - log(-log(runif(length(logWeight)))),
+    ties.method = "first"
+  )
   draws$muTree <- pairs$mu[pair]
   draws$tauTree <- pairs$tau[pair]
   for (p in unique(pair)) {
@@ -535,6 +540,7 @@ samplerAt <- function(draws, bScale, ...) {
     state[[c]]$glue[5:6] <- draws$glue[c, 2:3] / bScale
   }
   sampler$setState(state)
+  # the fits and coefficients are as drawn; sigma is not checked
   stopifnot(isTRUE(all.equal(
     readStatistics(sampler, bScale),
     statistics(draws$glue, draws$mu, draws$tau),
@@ -552,6 +558,12 @@ starts2b <- drawExact(nChains2b, exact2b, glue2b)
 sampler2b <- samplerAt(starts2b, bScale, n.thin = nSweeps2b)
 invisible(sampler2b$run(0L, 1L))
 means2b <- colMeans(readStatistics(sampler2b, bScale))
+# a coefficient that is never drawn keeps its start, and with it every mean
+ends2b <- t(sampler2b$getForestAmplitudes())[, 2:3] * bScale
+if (any(abs(ends2b - starts2b$glue[, 2:3]) < 1e-10)) {
+  cat("mode 2b: a coefficient did not move from its start  <- FAIL\n")
+  anyFailure <- TRUE
+}
 # The standard deviations are the posterior's, not the chains' own: where a
 # coefficient runs off, the chains' spread would grow with the gap and hide it
 pool2b <- drawExact(50000L, exact2b, glue2b)
