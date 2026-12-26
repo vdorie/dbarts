@@ -260,6 +260,15 @@ ones <- rep(1, n)
 rare <- replace(numeric(n), which.min(d$x1), 1)
 noLabels <- NULL
 
+# an array of three dimensions
+layers <- array(rnorm(2 * n), c(n, 2L, 1L))
+expect_identical(neededBy("layers[, 1, 1]"), "layers")
+expect_null(neededBy("layers[g, 1, 1]"))
+expect_null(neededBy("layers[g, 1, 1]", as.list(d)))
+expect_error(
+  predict(fitTo(y ~ x1, offset = layers[, 2, 1]), newRows[[1L]]),
+  "one value for each training row"
+)
 # in a list of any depth, an environment, a matrix or the code itself
 for (term in c(
   "ifelse(x1 > 0, nested$a$v, 0)",
@@ -585,6 +594,112 @@ for (rows in newRows) {
     "'b'"
   )
 }
+# a basis that names no variable
+for (written in expression(
+  rep(0:1, each = 20),
+  factor(rep(1:2, 20)),
+  get("b")
+)) {
+  outside <- fitTo(eval(bquote(
+    y ~ forest(x1) + forest(x1, basis = .(written))
+  )))
+  expect_error(predict(outside, newRows[[1L]]), "one value|'b'")
+}
+# what a function of the user's reads is not a column of any name, whether it
+# reads it itself, by a default, or through another that calls it in turn
+positive <- function(x) ifelse(x > 0, v, 0)
+byDefault <- function(x, values = v) ifelse(x > 0, values, 0)
+inTurn <- function(x, again = TRUE) if (again) inTurn(x, FALSE) else positive(x)
+enclosed <- local({
+  own <- v
+  function(x) ifelse(x > 0, own, 0)
+})
+fromWorkspace <- function(x) ifelse(x > 0, globalenv()$dbartsTestValues, 0)
+assign("dbartsTestValues", v, envir = globalenv())
+for (written in expression(
+  positive(x1),
+  positive(x1) * k,
+  byDefault(x1),
+  inTurn(x1),
+  enclosed(x1),
+  fromWorkspace(x1),
+  ifelse(x1 > 0, .GlobalEnv$dbartsTestValues, 0),
+  ifelse(x1 > 0, get("dbartsTestValues", envir = .GlobalEnv), 0)
+)) {
+  outside <- fitTo(eval(bquote(
+    y ~ forest(x1) + forest(x1, basis = I(.(written)))
+  )))
+  for (rows in newRows) {
+    expect_error(
+      predict(outside, rows),
+      "fit again",
+      info = deparse1(written)
+    )
+  }
+}
+outside <- fitTo(positive(y) ~ x1)
+expect_error(
+  model.frame(outside, data = cbind(newRows[[1L]], y = 1)),
+  "have no value for the fit's response"
+)
+outside <- fitTo(y ~ x1, weights = exp(positive(x1)))
+expect_error(
+  model.frame(outside, data = cbind(newRows[[1L]], y = 1)),
+  "have no value for the fit's weights"
+)
+expect_identical(
+  neededBy("I(ifelse(x1 > 0, .GlobalEnv$dbartsTestValues, 0))"),
+  NA
+)
+expect_error(
+  predict(
+    fitTo(y ~ x1, offset = ifelse(x1 > 0, .GlobalEnv$dbartsTestValues, 0)),
+    newRows[[1L]]
+  ),
+  "one value for each training row"
+)
+rm("dbartsTestValues", envir = globalenv())
+# one that reads none of them answers, whatever the order of the rows does
+lagged <- function(x) c(0, x[-length(x)])
+twice <- function(x, depth = 1) if (depth > 0) twice(x * 2, depth - 1) else x
+curve <- splinefun(seq_len(n), rnorm(n))
+for (terms in list(
+  expression(lagged(x1), c(0, x1[-length(x1)])),
+  expression(lagged(x1) * k, c(0, x1[-length(x1)]) * 2),
+  expression(twice(x1), x1 * 2),
+  expression(curve(g), curve(g) + 0)
+)) {
+  fits <- lapply(terms, function(written) {
+    fitTo(eval(bquote(y ~ forest(x1) + forest(x1, basis = I(.(written))))))
+  })
+  for (rows in newRows) {
+    expect_equal(
+      predict(fits[[1L]], rows),
+      predict(fits[[2L]], rows),
+      info = deparse1(terms[[1L]])
+    )
+  }
+}
+# a function that writes down what it is given has the rows as they are
+noted <- NULL
+notes <- new.env()
+note <- function(x) {
+  noted <<- x
+  notes$last <- x
+  x * 2
+}
+outside <- fitTo(y ~ forest(x1) + forest(x1, basis = note(x1)))
+expect_identical(noted, d$x1)
+expect_identical(notes$last, d$x1)
+notes$last <- NULL
+outside <- fitTo(
+  y ~ I({
+    notes$last <- x1
+    x1 * k
+  })
+)
+expect_identical(notes$last, d$x1)
+
 groupList <- list(b = b)
 outside <- fitTo(
   y ~ forest(x1) + forest(x1, basis = ifelse(x1 > 0, groupList$b, 0))

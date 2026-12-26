@@ -1862,29 +1862,124 @@ sameRows <- function(value, all) {
 }
 
 rowsOf <- function(x, rows) {
-  if (length(dim(x)) < 2L) x[rows] else x[rows, , drop = FALSE]
+  others <- length(dim(x)) - 1L
+  if (others < 1L) {
+    x[rows]
+  } else if (others == 1L) {
+    x[rows, , drop = FALSE]
+  } else {
+    do.call(`[`, c(list(x, rows), rep(list(TRUE), others), drop = FALSE))
+  }
 }
 
-## How many values there are in `x` that may be those of rows, a list's and an
-## expression's among them; Inf for what cannot be looked into. A function
-## written out in an expression is counted without the record of its source.
-countValues <- function(x) {
+## `values` with those named in `moved` that have `n` rows at the rows `rows`.
+moveRows <- function(values, moved, rows, n) {
+  values[moved] <- lapply(values[moved], function(x) {
+    if (NROW(x) == n) rowsOf(x, rows) else x
+  })
+  values
+}
+
+## Whether leaving out a row leaves out one of `n` values, where `countWithout`
+## gives how many there are without a row, 0 for none to be had. That is no
+## answer, as where the row has the only value of a level, and another row is
+## left out. `columns` are the variables the row is left out of.
+losesOne <- function(countWithout, columns, n) {
+  for (row in unique(c(1L, n, n %/% 2L + 1L))) {
+    count <- countWithout(row)
+    if (count > 0L) {
+      return(count == n - 1L)
+    }
+  }
+  row <- repeatedRow(columns, n)
+  !is.null(row) && countWithout(row) == n - 1L
+}
+
+## Whether `x` has a value for each of `n` rows, by which rows of a result change
+## when `x` lacks some: `isSame` gives, for `x` as it then is, the rows that did
+## not. `order` puts neighbors in different halves.
+isOfItsRow <- function(x, isSame, order, n) {
+  half <- seq_len(n) %in% order[seq_len(n %/% 2L)]
+  changed <- vapply(
+    list(half, !half),
+    function(rows) {
+      same <- isSame(
+        if (is.environment(x)) {
+          list2env(blankRows(as.list(x), which(rows), n), parent = x)
+        } else {
+          blankRows(x, which(rows), n)
+        }
+      )
+      c(any(!same[rows]), any(!same[!rows]))
+    },
+    c(NA, NA)
+  )
+  isTRUE(any(changed[1L, ]) && !any(changed[2L, ]))
+}
+
+## How many values there are in `x` that may be those of rows: a list's, an
+## expression's and those of the variables a function of the user's reads, in its
+## own environment and through the functions it calls; Inf for what cannot be
+## looked into, a function that a package's code made among it. A function written
+## out in an expression is counted without the record of its source. `seen` holds
+## the functions counted already.
+countValues <- function(x, seen = new.env()) {
   if (is.list(x)) {
-    sum(vapply(x, countValues, 0))
+    sum(vapply(x, countValues, 0, seen))
   } else if (is.call(x)) {
     parts <- if (identical(x[[1L]], as.name("function"))) {
       c(as.list(x[[2L]]), x[[3L]])
     } else {
       as.list(x)
     }
-    sum(vapply(parts, countValues, 0))
+    sum(vapply(parts, countValues, 0, seen))
   } else if (is.atomic(x) && !isS4(x)) {
     length(x)
   } else if (is.null(x) || is.symbol(x) || isPackageFunction(x)) {
     0
+  } else if (is.function(x) && !isS4(x) && !isMadeByPackage(x)) {
+    countValuesRead(x, seen)
   } else {
     Inf
   }
+}
+
+countValuesRead <- function(fn, seen) {
+  if (any(vapply(seen$functions, identical, NA, fn))) {
+    return(0)
+  }
+  seen$functions <- c(seen$functions, fn)
+  parts <- c(unname(formals(fn)), body(fn))
+  if (any(vapply(parts, readsUnseen, NA))) {
+    return(Inf)
+  }
+  own <- c(names(formals(fn)), unlist(lapply(parts, namesAssigned)))
+  names <- unlist(lapply(parts, function(part) {
+    c(expressionDataNames(part), functionsNamed(part))
+  }))
+  read <- lapply(setdiff(names, own), function(name) {
+    tryCatch(get0(name, envir = environment(fn)), error = function(e) NULL)
+  })
+  countValues(parts, seen) + countValues(read, seen)
+}
+
+## The names of the functions an expression calls.
+functionsNamed <- function(expr) {
+  setdiff(all.names(expr), all.names(expr, functions = FALSE))
+}
+
+## Whether an expression reads by way of what it does not show: an environment it
+## takes whole, .GlobalEnv$v, or the methods of a generic.
+readsUnseen <- function(expr) {
+  ways <- c(
+    ".GlobalEnv",
+    "globalenv",
+    "parent.frame",
+    "sys.frame",
+    "UseMethod",
+    "standardGeneric"
+  )
+  any(ways %in% all.names(expr))
 }
 
 ## A bound on how many values an expression makes by the numbers written in it,
@@ -1951,6 +2046,11 @@ isPackageFunction <- function(x) {
   is.primitive(x) || (is.function(x) && isNamespace(environment(x)))
 }
 
+## Whether a package's code made the function, as splinefun() and Vectorize() do.
+isMadeByPackage <- function(x) {
+  !isPackageFunction(x) && isNamespace(topenv(environment(x)))
+}
+
 ## `x` with NA for `rows` in each part of it that has a value for each of `n`
 ## rows, whatever its depth in a list, or in an environment that is `x`.
 blankRows <- function(x, rows, n) {
@@ -1963,6 +2063,8 @@ blankRows <- function(x, rows, n) {
       x[, rows] <- NA
     } else if (length(dim(x)) == 2L && nrow(x) >= n) {
       x[rows, ] <- NA
+    } else if (length(dim(x)) > 2L && nrow(x) >= n) {
+      x[slice.index(x, 1L) %in% rows] <- NA
     } else if (length(x) >= n) {
       x[rows] <- NA
     }
@@ -1987,7 +2089,7 @@ repeatedRow <- function(columns, n) {
 ## evaluated, whether or not it has them written.
 variablesReached <- function(expr, place, restoreSeed) {
   on.exit(restoreSeed())
-  called <- setdiff(all.names(expr), all.names(expr, functions = FALSE))
+  called <- functionsNamed(expr)
   read <- character()
   found <- new.env(parent = place)
   for (name in setdiff(unique(reachableNames(place)), called)) {
@@ -2082,6 +2184,11 @@ storeExpression <- function(
   }
 
   restoreSeed <- protectRandomSeed()
+  # a function may write down what it is given, and is last given the rows as
+  # they are
+  parent <- place
+  hasMoved <- FALSE
+  on.exit(if (hasMoved) evaluate(expr, values, parent))
   seen <- character()
   evaluate <- function(expr, values, parent) {
     on.exit(restoreSeed())
@@ -2112,34 +2219,26 @@ storeExpression <- function(
       error = function(e) NULL
     )
   }
-  # `values` with the rows of those named `moved` in this order
-  reordered <- function(values, moved, order, n) {
-    values[moved] <- lapply(values[moved], function(x) {
-      if (NROW(x) == n) rowsOf(x, order) else x
-    })
-    values
+  # the values where the rows of the data's columns and of `cut` are `rows`
+  evaluateAt <- function(rows, cut, n) {
+    hasMoved <<- TRUE
+    evaluate(expr, moveRows(values, c(fixed, cut), rows, n), parent)
   }
-  # Whether leaving out a row of `moved` leaves out one of the values. Where they
-  # cannot be had without a row, as one with the only value of a level, that is
-  # no answer, and another is left out.
-  losesOne <- function(expr, values, moved, parent, n) {
-    without <- function(row) {
-      NROW(evaluate(expr, reordered(values, moved, -row, n), parent))
-    }
-    for (row in unique(c(1L, n, n %/% 2L + 1L))) {
-      count <- without(row)
-      if (count > 0L) {
-        return(count == n - 1L)
-      }
-    }
-    row <- repeatedRow(values[moved], n)
-    !is.null(row) && without(row) == n - 1L
+  cuts <- function(cut, n) {
+    losesOne(
+      function(row) NROW(evaluateAt(-row, cut, n)),
+      values[c(fixed, cut)],
+      n
+    )
   }
 
-  # a function from no package, which only an expression that keeps its
-  # functions may call, can have values of its own
-  callsOwn <- keepsFunctions &&
-    is.null(tryCatch(qualifyFunctions(expr, place), error = function(e) NULL))
+  # the functions of the user's that it calls, and how many values it may read
+  # by way of them
+  called <- lapply(functionsNamed(expr), get0, envir = place, mode = "function")
+  called <- called[
+    !vapply(called, function(f) is.null(f) || isPackageFunction(f), NA)
+  ]
+  unseen <- if (readsUnseen(expr)) Inf else countValues(called)
   byString <- !is.symbol(expr) &&
     readsByString(expr, values[!names(values) %in% fixed], place)
   total <- if (isFrame) nrow(data) else NROW(known)
@@ -2155,11 +2254,8 @@ storeExpression <- function(
       stored$values <- list()
     }
     # it is evaluated again only where it could make a value for each row
-    if (
-      total <= 1L ||
-        (!callsOwn && valuesMade(expr) < total) ||
-        losesOne(expr, values, fixed, place, total)
-    ) {
+    makesFew <- length(called) == 0L && valuesMade(expr) < total
+    if (total <= 1L || (unseen < total && (makesFew || cuts(NULL, total)))) {
       return(stored)
     }
   }
@@ -2184,9 +2280,9 @@ storeExpression <- function(
     values <- values[!names(values) %in% functions]
     parent <- baseenv()
   }
-  # whether the kept expression has the value of `all`, its rows in this order
-  gives <- function(values, order = seq_len(n)) {
-    isTRUE(all(sameRows(evaluate(expr, values, parent), rowsOf(all, order))))
+  # whether the kept expression has the value of `all`
+  gives <- function(values) {
+    isTRUE(all(sameRows(evaluate(expr, values, parent), all)))
   }
   kept <- isS4(all) || gives(values)
   # A variable may be read by no name that the expression has, get("v"); one with
@@ -2235,34 +2331,30 @@ storeExpression <- function(
   # out a row of those and the data leaves out one of the values, and another
   # order of the rows orders them. Values the code makes for these very rows,
   # `x + rep(0:1, each = 30)`, stay as many.
-  cuts <- function(cut) losesOne(expr, values, c(fixed, cut), parent, n)
-  if (!callsOwn && countValues(expr) + sum(counts) < n) {
+  if (countValues(expr) + sum(counts) + unseen < n) {
     # nothing outside the data has room for a value for each row
-    return(result(held = !cuts(NULL)))
+    return(result(held = !cuts(NULL, n)))
   }
   # two orders that leave no row in its place
   orders <- lapply(sqrt(2:3), function(step) {
     cycle <- order((seq_len(n)^2 * step) %% 1)
     replace(integer(n), cycle, cycle[c(2:n, 1L)])
   })
-  isOrdered <- function(cut) {
+  largest <- NULL
+  follows <- function(cut) {
+    if (!cuts(cut, n)) {
+      return(FALSE)
+    }
+    largest <<- cut
     # a sparse one is not compared, and has all of them
     !isS4(all) &&
       all(vapply(
         orders,
         function(order) {
-          gives(reordered(values, c(fixed, cut), order, n), order)
+          isTRUE(all(sameRows(evaluateAt(order, cut, n), rowsOf(all, order))))
         },
         NA
       ))
-  }
-  largest <- NULL
-  follows <- function(cut) {
-    if (!cuts(cut)) {
-      return(FALSE)
-    }
-    largest <<- cut
-    isOrdered(cut)
   }
   # the fewest that have to; of many, a few or all but a few are tried
   sizes <- seq(0L, length(perRow))
@@ -2279,30 +2371,21 @@ storeExpression <- function(
   if (is.null(cut)) {
     # the order of the rows matters, cumsum(v), which new rows with those can
     # give, or the values are had by no name
-    others <- countValues(expr) + sum(counts[!names(counts) %in% perRow])
+    others <- countValues(expr) +
+      sum(counts[!names(counts) %in% perRow]) +
+      unseen
     return(result(largest, length(largest) == 0L || others >= n))
   }
   # Values that repeat may agree with those of other rows. What stayed is a
   # value for each row if its row alone changes when it is missing there.
-  ofItsRow <- function(name) {
-    order <- orders[[1L]]
-    half <- seq_len(n) %in% order[seq_len(n %/% 2L)]
-    moved <- reordered(values, c(fixed, cut), order, n)
-    x <- moved[[name]]
-    changed <- lapply(list(half, !half), function(rows) {
-      moved[[name]] <<- if (is.environment(x)) {
-        list2env(blankRows(as.list(x), which(rows), n), parent = x)
-      } else {
-        blankRows(x, which(rows), n)
-      }
-      same <- sameRows(evaluate(expr, moved, parent), rowsOf(all, order))
-      c(any(!same[rows]), any(!same[!rows]))
-    })
-    changed <- Reduce(`|`, changed)
-    isTRUE(changed[1L] && !changed[2L])
-  }
   for (name in setdiff(names(counts)[counts >= n], cut)) {
-    if (ofItsRow(name)) {
+    order <- orders[[1L]]
+    moved <- moveRows(values, c(fixed, cut), order, n)
+    isSame <- function(x) {
+      moved[[name]] <- x
+      sameRows(evaluate(expr, moved, parent), rowsOf(all, order))
+    }
+    if (isOfItsRow(moved[[name]], isSame, order, n)) {
       if (!name %in% perRow) {
         return(result(held = TRUE))
       }

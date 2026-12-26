@@ -1571,7 +1571,8 @@ buildCodeBasis <- function(read, rows = NULL, allowEmptyColumns = FALSE) {
   # code that names no column was evaluated once, where it was written, and is
   # not again before new rows ask (replayForestBasis)
   stored <- if (is.null(read$data)) {
-    named <- columnsRead(terms)
+    # none where the code names no variable
+    named <- as.character(columnsRead(terms))
     values <- mget(
       named,
       envir = environment(terms),
