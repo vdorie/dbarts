@@ -223,17 +223,15 @@ Data frame columns - through the formula interface or a frame passed as
   interfaces accept them, the same pull-out/re-attach the other sparse
   column kinds get on the formula path.
 
-On the formula path, a sparse column re-attaches after every dense term
-regardless of where it was named, each in the order its name appears in
-`formula` (after `.` expansion) rather than its position in `data`;
-`test` is matched to `x.train` by name (or by position when neither
-carries names), so the two stay aligned regardless of this reordering.
-Factor level tables are retained so that test data are coded
-identically, and a factor predictor's level count - ordered or
-unordered - is the *declared* level table rather than the levels the
-training rows happen to take. A level declared but unobserved in
-training therefore keeps its own bin, and test or replacement data
-carrying it are accepted at every entrance (creation,
+With a formula, the predictors have the order the formula gives them
+(after `.` expansion), a sparse column among them, as the columns of a
+data frame keep theirs. `test` is matched to `x.train` by name, or by
+position when neither has names. Factor level tables are retained so
+that test data are coded identically, and a factor predictor's level
+count - ordered or unordered - is the *declared* level table rather than
+the levels the training rows happen to take. A level declared but
+unobserved in training therefore keeps its own bin, and test or
+replacement data carrying it are accepted at every entrance (creation,
 `setTestPredictor`, `predict`, `setPredictor`, `setData`, which reads a
 factor of the new data by label against the sampler's table whatever
 levels it declares); conversely a value that is not an existing integer
@@ -600,7 +598,7 @@ data
 #> Slot "build":
 #> $formula
 #> y ~ x + g
-#> <environment: 0x55bb9eb79ef0>
+#> <environment: 0x557a5069ac38>
 #> 
 #> $weights
 #> NULL

@@ -96,27 +96,37 @@ differs from the frame of an `lm` fit in these ways:
 
 Given `data`, `subset` or `na.action`, `model.frame` and `model.matrix`
 make a new frame from the fit's terms, as they do for an `lm` fit, and
-so `lm(fit, newdata)` works. The rest is read from the fit's call: its
-`weights` and `offset`, and its data if no `data` are given. With
-`data`, a variable of the formula, its response among them, of the
-`weights` or of the `offset` that is not a column of the fit's data and
-has a value for each of its rows must be a column of `data`, or the call
-stops, as
+so `lm(fit, newdata)` works unless there is a sparse column, which `lm`
+cannot read. The rest is read from the fit's call: its `weights`,
+`offset` and `subset`, and its data if no `data` are given. With `data`,
+a variable of the formula, its response among them, of the `weights` or
+of the `offset` that is not a column of the fit's data and has a value
+for each of its rows must be a column of `data`, or the call stops, as
 [`predict`](https://vdorie.github.io/dbarts/reference/bartBT.md) does.
-Rows with a missing value are dropped unless the call or `na.action`
-says otherwise. This needs a fit made from a formula that kept its call,
-with no
+Missing values are treated as they were at the fit: `bart` keeps a row
+with a missing predictor and drops one with a missing response, `bartBT`
+and `rbart_vi` drop both, and an `na.action` in the fit's call is used
+again; `predict` does not use it, so a function of your own that fills
+in values or drops rows can make the two differ, and one given to
+[`dbartsData`](https://vdorie.github.io/dbarts/reference/dbartsData.md)
+is not kept, so `bart`'s rule is used in its place. An `na.action` given
+here is used instead: with `na.pass` every row stays, as `predict` gives
+a value for each, whether or not it has a response. `lm(fit, newdata)`
+stops at a missing predictor that the fit would keep; add
+`na.action = na.omit`. A predictor that was sparse in the fit's data is
+sparse in the new frame, however `data` has it, and any other is an
+ordinary column. This needs a fit made from a formula that kept its
+call, with no
 [`forest()`](https://vdorie.github.io/dbarts/reference/forest.md) that
-has a `basis` and no sparse column. A `subset` or `na.action` without
-`data` stops for a fit made from a data object. For a discrete-time
-hazard fit the new frame has one row for each subject, as the data do,
-and no column `period`.
+has a `basis`. A `subset` or `na.action` without `data` stops for a fit
+made from a data object. For a discrete-time hazard fit the new frame
+has one row for each subject, as the data do, and no column `period`.
 
 `terms` are those of the model frame, and `model.matrix` is made from
 the two, with [`contrasts`](https://rdrr.io/r/stats/contrasts.html) as
 `lm` has them. It is not the matrix the trees split on, which keeps a
-factor whole or has a column for each level. It stops at a sparse
-column.
+factor whole or has a column for each level. It writes a sparse column
+out in full.
 
 `formula` is the formula the fit was called with,
 [`forest()`](https://vdorie.github.io/dbarts/reference/forest.md) terms
@@ -156,7 +166,7 @@ fit <- bart(y ~ . - x2, d, n.trees = 5, n.samples = 10, n.burn = 10,
             n.chains = 1, n.threads = 1, verbose = FALSE)
 formula(fit)
 #> y ~ x1 + g
-#> <environment: 0x55bb9d4f0dd0>
+#> <environment: 0x557a4ee18928>
 head(model.frame(fit))
 #>             y          x1 g
 #> 1  0.07141219 0.467115116 1

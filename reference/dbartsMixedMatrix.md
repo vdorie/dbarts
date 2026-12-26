@@ -21,8 +21,8 @@ this one wherever a column is sparse. The formula interface accepts a
 sparse column too, named like any other (including through `.`): a bare
 S4 column cannot survive
 [`model.frame`](https://rdrr.io/r/stats/model.frame.html), so it is
-lifted out of `data` first and re-attached, row-subset under `subset`
-and `na.action`, to the assembled predictor matrix afterward.
+lifted out of `data` first and put back afterward, row-subset under
+`subset` and `na.action`, at the place the formula gives it.
 
 ## Usage
 

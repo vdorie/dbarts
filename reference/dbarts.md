@@ -83,7 +83,7 @@ dbarts(
   other sparse columns are; a `formula` object accepts one too, named
   like any other column (including through `.`), since `dbartsData`
   lifts it out of `data` ahead of `model.frame` (which cannot carry it)
-  and re-attaches it to the assembled predictor matrix afterward. See
+  and puts it back afterward, at the place the formula gives it. See
   [`dbartsData`](https://vdorie.github.io/dbarts/reference/dbartsData.md)
   for the full data-frame-to-predictor mapping.
 

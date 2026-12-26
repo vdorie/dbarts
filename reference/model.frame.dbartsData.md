@@ -67,15 +67,15 @@ the formula wrote it, with the column names the term gave (an unnamed
 matrix stays unnamed, as in the frame `lm` gives), and a column the
 block holds sparse as a sparse vector, sparse factor or sparse matrix.
 The columns come in the formula's order, those the block holds sparse
-after the others, and a column no term of the formula names (a hazard
+among them, and a column no term of the formula names (a hazard
 sampler's `period`) after them. The block holds no more than the values,
 so a rejoined matrix has none of the attributes
 [`poly()`](https://rdrr.io/r/stats/poly.html) or
 [`scale()`](https://rdrr.io/r/base/scale.html) give it (their class,
 coefficients and centers); the terms record carries them in its
 `predvars`, as `lm`'s does. That record is the formula's, each sparse
-column listed as a term after the others, so that `lm` on the frame
-stops at it as it does on the frame a formula and data give, without the
+column listed as a term in its place, so that `lm` on the frame stops at
+it as it does on the frame a formula and data give, without the
 variables that have no column in the frame: an
 [`offset()`](https://rdrr.io/r/stats/offset.html) term, whose values are
 in `(offset)`, and a constant that `factors = "indicators"` drops. Where
