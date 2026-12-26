@@ -552,7 +552,7 @@ makeScenarios <- function() {
   # negative-binomial counts (NBResponse, docs/design/negative-binomial.md),
   # newly reachable via family = "nbinom": overdispersed counts drawn from an
   # NB with a nonlinear log-mean, estimated shape (the default). The
-  # Polya-Gamma count augmentation, the grid r update, and the mean-count
+  # Polya-Gamma count augmentation, the step on log r, and the mean-count
   # reporting all do real work. Recorded channels: the test log means
   # (fhat.test = eta, the forest models the log mean), varcount, the per-draw
   # shape r, and the

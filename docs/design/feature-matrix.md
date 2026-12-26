@@ -255,7 +255,6 @@ is VD's. REFUSED (`R`) cells are absent, being part of the models.
 |---|---|---|
 | `xbart()` family coverage ([`xbart`](../../R/xbart.R) admits only auto/gaussian/probit/logistic) | student, nbinom, aft, hazard, hurdle, bcf, hetero | ordinal/multinom redirect to `bart()` instead |
 | Multi-forest donor warm start | bcf, multinomial | [`refuseMultiForestWarmStart`](../../src/R_interface_bartcore.cpp), [f12] |
-| SBC at full chain length (r/agg.psi ridge) | nbinom | docs/plans/sbc-family-tiers.md |
 | SBC gamma3 re-run at full chain length | ordinal | docs/plans/sbc-family-tiers.md |
 | An engine per-observation log-likelihood channel | multinomial | [`multinomialLogLik`](../../R/generics.R) |
 | Whole-data `setData` | bcf | docs/design/model-space-survey.md, Doors 1 and 3 |

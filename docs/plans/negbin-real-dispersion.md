@@ -142,12 +142,14 @@ The order of work is not a question: this comes first ([How it meets boards 45 a
 
 Settled here, with the alternative each was chosen over:
 
-3. **The step: one slice update a sweep of x = log r, width 1, stepping out without limit, shrinkage.** Metropolis
+3. **The step: one slice update a sweep of x = log r, width 1, stepping out at most 20 times, shrinkage.** Metropolis
    on log r needs a scale: the posterior sd of log r ran from .05 (n 2,000) to .7 (n 50), so it would have to adapt. The
    slice at width 1 took 4.8 to 6.0 evaluations a sweep over n 50, 200, 2,000 and r .2, 1, 5, 50; lag-1
    autocorrelation stayed under .06 with the mean held; moments matched quadrature. A width of .25 cost up to 12
    evaluations, 2 up to 7. A finer real grid would reuse today's code but keeps two ends and a rounding. A conjugate draw
-   (Zhou and Carin's table counts) needs the logit form dec-B170 left.
+   (Zhou and Carin's table counts) needs the logit form dec-B170 left. Stepping out without limit, as first built, let
+   one draw from a poor start put r at 1e-300, where the fits' running total keeps no digit
+   (negative-binomial.md, [2A: how r moves](../design/negative-binomial.md#2a-how-r-moves)).
 4. **The density evaluated**, up to a constant, with A the rows of mask 1 and weight above 0:
 
         log h(x) = log p(r) + x + sum_c n_c [lgamma(c + r) - lgamma(r)] - Y x
@@ -222,8 +224,8 @@ src/R_interface_bartcore.cpp, src/sampler_build.cpp; R/family.R, R/data.R, R/aug
    - Loop over the distinct counts, not 0 to the largest: one count of a million is otherwise a million lgamma an
      evaluation. For r large against the counts, lgamma(c + r) - lgamma(r) - c x loses digits (r from about 1e5): take
      the difference from Stirling's series there.
-2. The loops end with probability 1, and keep today's interrupt behavior. No cap on stepping out (a cap needs
-   Neal's randomized split to stay exact).
+2. The loops end with probability 1, and keep today's interrupt behavior. The cap of 20 on stepping out takes
+   Neal's randomized split, which keeps the step exact.
 3. `refreshLatents`: r by the step, then every row marked. On such a sweep each row is drawn by `drawFresh`, which draws again after a close call
    and counts it. Cancel restores r, omega and the marks, as now.
 4. Held real sizes: the whole-number tests go from `nbinom()`, `resolveShape`, `stateIsValid`,

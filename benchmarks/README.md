@@ -481,15 +481,14 @@ host-portable (unlike the equivalence bitwise check). Two further gates,
 hazard-reduction and hurdle-reduction, compare draws bitwise against a
 hand-built reference fit instead of an analytic target, take no `quick`
 argument, and otherwise run and exit like the rest. negbin-mixing is a
-fixed-seed mixing gate rather than an exactness one: on two cells whose
-posterior on r spreads over several grid values (r0 = 8 at n = 400, r0 = 10 at
-n = 500) with the default forest, two chains whose shapes are set apart before
-the run (1 and 50, through the stored state: the sampler has no setter) must
-leave their starts, agree by split-Rhat, cover the true r and cover fresh
-counts at 90% by randomized PIT; a cell with no spread fails as undefined, and
-`quick` runs one dataset a cell and full three, with a further check
-on the 95% set over the six runs (the header of the script says what each
-catches).
+fixed-seed mixing gate rather than an exactness one: on three cells (r0 = 0.5
+and 8 at n = 400, r0 = 10 at n = 500) with the default forest, two chains whose
+shapes are set apart before the run (0.2 and 50, through the stored state: the
+sampler has no setter) must leave their starts, agree by split-Rhat, cover the
+true r and cover fresh counts at 90% by randomized PIT; a chain whose r never
+moves fails as undefined, and `quick` runs one dataset a cell and full three,
+with a further check on the 95% set over the nine runs (the header of the
+script says what each catches).
 
 bcf-exact is the gate for a forest beside a treatment forest: one tree each,
 their spaces enumerated, with the coefficients held, with a drawn (both by

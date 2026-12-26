@@ -187,8 +187,8 @@ sbcCheckSigmaPrior <- function(sigest, df, quant, nDraws = 2e5L) {
 # TWO kinds of atom need it, which is why the family driver applies it to every
 # functional rather than only the declared-discrete ones (with no ties it is
 # #{draws < theta0} exactly, and it consumes no rng, so an atomless functional
-# is untouched). The obvious kind is a genuinely DISCRETE parameter - nbinom's
-# grid shape r, the Student-t grid nu. The second is NUMERICAL: an ordinal
+# is untouched). The obvious kind is a genuinely DISCRETE parameter, the
+# Student-t grid nu. The second is NUMERICAL: an ordinal
 # top-category probability is mean_i (1 - Phi(gamma_K-1 - eta_i)), which
 # UNDERFLOWS to exactly 0 whenever the prior draws the top cutpoint far out (a
 # quarter of replications at K = 4, the empty-cell case ordinal.md section 9
@@ -206,30 +206,26 @@ sbcDiscreteRank <- function(draws, theta0) {
   below + sum(runif(ties) < tag0)
 }
 
-# The engine's two DISCRETE grid priors, transcribed from src/bartcore/model.hpp
-# (NBShapePrior, ResidualDfPrior): both normalize the same gamma(2, 0.1)
-# kernel w_k propto grid_k * exp(-0.1 * grid_k) over a fixed capped grid, so a
-# self-consistent prior draw must use the identical grid AND weights.
-sbcNbGrid <- c(1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 30, 50)
+# The engine's DISCRETE prior, transcribed from src/bartcore/model.hpp
+# (ResidualDfPrior): the gamma(2, 0.1) kernel w_k propto grid_k * exp(-0.1 *
+# grid_k) over a fixed capped grid, so a self-consistent prior draw must use the
+# identical grid AND weights.
 sbcTGrid <- c(3, 4, 5, 6, 8, 10, 12, 15, 20)
+sbcTWeights <- sbcTGrid *
+  exp(-0.1 * sbcTGrid) /
+  sum(sbcTGrid * exp(-0.1 * sbcTGrid))
 
-sbcGridWeights <- function(grid) {
-  w <- grid * exp(-0.1 * grid)
-  w / sum(w)
+sbcTDfDraw <- function(nDraws = 1L) {
+  sample(sbcTGrid, nDraws, replace = TRUE, prob = sbcTWeights)
 }
 
-sbcGridDraw <- function(grid) {
-  w <- sbcGridWeights(grid)
-  function(nDraws = 1L) sample(grid, nDraws, replace = TRUE, prob = w)
-}
-
-# Moment/calibration check for a grid prior: the empirical cell frequencies and
+# Moment/calibration check for the grid prior: the empirical cell frequencies and
 # the mean must match the normalized kernel.
-sbcCheckGridPrior <- function(grid, nDraws = 2e5L) {
-  w <- sbcGridWeights(grid)
-  draws <- sbcGridDraw(grid)(nDraws)
-  emp <- as.numeric(table(factor(draws, levels = grid))) / nDraws
-  meanTheory <- sum(grid * w)
+sbcCheckTDfPrior <- function(nDraws = 2e5L) {
+  draws <- sbcTDfDraw(nDraws)
+  emp <- as.numeric(table(factor(draws, levels = sbcTGrid))) / nDraws
+  w <- sbcTWeights
+  meanTheory <- sum(sbcTGrid * w)
   list(
     maxCellDiff = max(abs(emp - w)),
     meanEmpirical = mean(draws),
@@ -242,38 +238,29 @@ sbcCheckGridPrior <- function(grid, nDraws = 2e5L) {
 # Step-1 self-check for sbcDiscreteRank: a synthetic conjugate case whose
 # posterior is available in CLOSED FORM, so the L "posterior draws" are exact
 # and iid and any non-uniformity is the ranking rule's fault rather than a
-# sampler's. The case mirrors the engine's own shape update - r0 from the
-# nbinom grid prior, counts y_i ~ NB(r0, p) at a KNOWN p, posterior propto
-# prior_k * prod_i dnbinom(y_i, r_k, p) over the same grid - so it also
-# exercises the grid prior the nbinom arm draws from. n is small on purpose:
-# the posterior must stay diffuse enough to tie often, which is the case the
-# tie-breaker exists for.
+# sampler's. The case is the Student-t arm's own parameter - nu0 from the grid
+# prior, y_i ~ t(nu0) at a KNOWN location and scale, posterior propto prior_k *
+# prod_i dt(y_i, nu_k) over the same grid - so it also exercises the prior that
+# arm draws from. n is small on purpose: the posterior must stay diffuse enough
+# to tie often, which is the case the tie-breaker exists for.
 sbcDiscreteSelfCheck <- function(
   R = 400L,
   L = 150L,
   n = 25L,
-  prob = 0.5,
   seed = 20260804L
 ) {
   set.seed(seed)
-  grid <- sbcNbGrid
-  logPrior <- log(sbcGridWeights(grid))
-  drawR <- sbcGridDraw(grid)
   ranks <- integer(R)
   tieFrac <- numeric(R)
   for (rep in seq_len(R)) {
-    r0 <- drawR(1L)
-    y <- rnbinom(n, size = r0, prob = prob)
-    logPost <- logPrior +
-      vapply(
-        grid,
-        function(rk) sum(dnbinom(y, size = rk, prob = prob, log = TRUE)),
-        numeric(1)
-      )
+    nu0 <- sbcTDfDraw(1L)
+    y <- rt(n, nu0)
+    logPost <- log(sbcTWeights) +
+      vapply(sbcTGrid, function(nu) sum(dt(y, nu, log = TRUE)), numeric(1))
     post <- exp(logPost - max(logPost))
-    draws <- sample(grid, L, replace = TRUE, prob = post)
-    ranks[rep] <- sbcDiscreteRank(draws, r0)
-    tieFrac[rep] <- mean(draws == r0)
+    draws <- sample(sbcTGrid, L, replace = TRUE, prob = post)
+    ranks[rep] <- sbcDiscreteRank(draws, nu0)
+    tieFrac[rep] <- mean(draws == nu0)
   }
   uniformity <- rankUniformity(ranks, L)
   list(
@@ -281,6 +268,38 @@ sbcDiscreteSelfCheck <- function(
     uniformity = uniformity,
     tieFrac = mean(tieFrac),
     pass = isTRUE(uniformity$pass)
+  )
+}
+
+# --- the negative-binomial shape -------------------------------------------
+
+# The shape's prior, transcribed from src/bartcore/model.hpp (NBShapePrior):
+# exponential with rate 0.1.
+sbcShapeRate <- 0.1
+
+sbcShapeDraw <- function(nDraws = 1L) rexp(nDraws, sbcShapeRate)
+
+# The transcription against the sampler: its own draws of the shape from the
+# prior, by the entry samplePriorPredictive() takes, held to it by a
+# Kolmogorov-Smirnov test. It fails a rate, or a prior, other than the one here.
+sbcCheckShapePrior <- function(sampler, nDraws = 4000L) {
+  draws <- vapply(
+    seq_len(nDraws),
+    function(i) {
+      .Call(
+        dbarts:::C_dbarts_bartcore_sampleHyperparametersFromPrior,
+        sampler$getPointer(),
+        0L
+      )[["shape"]]
+    },
+    numeric(1L)
+  )
+  ksP <- suppressWarnings(ks.test(draws, "pexp", sbcShapeRate)$p.value)
+  list(
+    ksP = ksP,
+    medianEmpirical = median(draws),
+    medianTheory = log(2) / sbcShapeRate,
+    pass = ksP > 1e-4
   )
 }
 
@@ -1785,9 +1804,9 @@ runSbcBCF <- function(
 #   burnRun(f, b) b thinned units of burn-in, no samples kept
 #   sample(f)     one retained draw's functionals, same names as theta
 #
-# sample() collects ONE draw at a time because the two grid parameters (nbinom's
-# r, the Student-t nu) ride the STATE, not a run channel, so they are only
-# readable between samples; the extra .Call per draw is microseconds against a
+# sample() collects ONE draw at a time because the Student-t nu rides the STATE,
+# not a run channel, so it is only readable between samples, as nbinom's r is
+# read here by getShape(); the extra .Call per draw is microseconds against a
 # thinned sweep block. Every functional is ranked by sbcDiscreteRank.
 #
 # Rebuild policy (plan step 3): ordinal, nbinom and multinomial REBUILD the fit
@@ -2067,7 +2086,6 @@ sbcFamilySpec <- function(config, thin = 30L, seed = 20260709L) {
     )
   } else if (config$family == "nbinom") {
     gen <- sbcMakeSampler(config, 1L, 1L, seed)
-    drawR <- sbcGridDraw(sbcNbGrid)
     spec <- list(
       draw = function() {
         gen$sampleTreesFromPrior()
@@ -2076,7 +2094,7 @@ sbcFamilySpec <- function(config, thin = 30L, seed = 20260709L) {
         # the build response's log mean count
         eta0 <- as.numeric(gen$predict(config$x))
         eta0Test <- as.numeric(gen$predict(config$xTest))
-        r0 <- drawR(1L)
+        r0 <- sbcShapeDraw(1L)
         y0 <- rnbinom(config$n, size = r0, mu = exp(eta0))
         list(
           y = as.double(y0),
@@ -2107,7 +2125,6 @@ sbcFamilySpec <- function(config, thin = 30L, seed = 20260709L) {
   } else if (config$family == "t") {
     sampler <- sbcMakeSampler(config, 1L, thin, seed)
     drawSigma <- sbcSigmaDraw(config$sigest, config$sigDf, config$sigQuant)
-    drawNu <- sbcGridDraw(sbcTGrid)
     spec <- list(
       draw = function() {
         sampler$sampleTreesFromPrior()
@@ -2115,7 +2132,7 @@ sbcFamilySpec <- function(config, thin = 30L, seed = 20260709L) {
         f0 <- as.numeric(sampler$predict(config$x))
         f0Test <- as.numeric(sampler$predict(config$xTest))
         sig0 <- drawSigma(1L)
-        nu0 <- drawNu(1L)
+        nu0 <- sbcTDfDraw(1L)
         # r_i | lambda_i ~ N(0, sigma^2 / lambda_i), lambda_i ~ Gamma(nu/2,
         # nu/2) is exactly r_i = sigma * t_nu, so the mixture never needs
         # drawing: sigma is the CONDITIONAL scale the engine reports.
@@ -2723,7 +2740,7 @@ runSbcFamily <- function(
       }
       # every functional is ranked with the tie-break: it reduces to
       # #{draws < theta0} (and consumes no rng) unless the distribution has an
-      # atom, and both a grid parameter and an underflowed tail probability do
+      # atom, and both the t grid and an underflowed tail probability do
       row[j] <- sbcDiscreteRank(draws[j, ], theta[[j]])
     }
     if (is.null(ranks)) {
@@ -3824,24 +3841,22 @@ if (sys.nframe() == 0L) {
   }
 
   # Step-1 self-check mode: the discrete rank against a closed-form conjugate
-  # posterior. No engine involved, so it runs in seconds and gates the two grid
-  # functionals (nbinom r, Student-t nu) before either arm is trusted.
+  # posterior. No engine involved, so it runs in seconds and gates the grid
+  # functional (Student-t nu) before its arm is trusted.
   if (which == "discrete-selfcheck") {
     cat("== discrete-rank self-check (closed-form conjugate posterior) ==\n")
-    for (grid in list(sbcNbGrid, sbcTGrid)) {
-      g <- sbcCheckGridPrior(grid)
-      cat(sprintf(
-        "  grid prior (%d cells, max %g): max cell diff %.5f; mean %.4f vs %.4f -> %s\n",
-        length(grid),
-        max(grid),
-        g$maxCellDiff,
-        g$meanEmpirical,
-        g$meanTheory,
-        if (g$pass) "PASS" else "FAIL"
-      ))
-      if (!isTRUE(g$pass)) {
-        stop("grid prior moment check failed")
-      }
+    g <- sbcCheckTDfPrior()
+    cat(sprintf(
+      "  grid prior (%d cells, max %g): max cell diff %.5f; mean %.4f vs %.4f -> %s\n",
+      length(sbcTGrid),
+      max(sbcTGrid),
+      g$maxCellDiff,
+      g$meanEmpirical,
+      g$meanTheory,
+      if (g$pass) "PASS" else "FAIL"
+    ))
+    if (!isTRUE(g$pass)) {
+      stop("grid prior moment check failed")
     }
     chk <- sbcDiscreteSelfCheck(R = if (length(args) >= 2L) R else 400L, L = L)
     u <- chk$uniformity
@@ -4094,9 +4109,19 @@ if (sys.nframe() == 0L) {
       ))
       selfCheckPass["cutpoints"] <- isTRUE(oc$pass)
     }
-    if (config$family %in% c("nbinom", "t")) {
-      grid <- if (config$family == "nbinom") sbcNbGrid else sbcTGrid
-      gp <- sbcCheckGridPrior(grid)
+    if (config$family == "nbinom") {
+      sp <- sbcCheckShapePrior(sbcMakeSampler(config, 1L, 1L, 99L))
+      cat(sprintf(
+        "  shape prior: ks P %.4f; median %.4f vs %.4f -> %s\n",
+        sp$ksP,
+        sp$medianEmpirical,
+        sp$medianTheory,
+        if (sp$pass) "PASS" else "FAIL"
+      ))
+      selfCheckPass["shape"] <- sp$pass
+    }
+    if (config$family == "t") {
+      gp <- sbcCheckTDfPrior()
       cat(sprintf(
         "  grid prior: max cell diff %.5f; mean %.4f vs %.4f -> %s\n",
         gp$maxCellDiff,

@@ -9,31 +9,24 @@
 # predictive distribution covers fresh counts.
 #
 # Design: mu = 8 exp(x1), five uniform predictors, default bart() settings
-# except n.chains = 2, on two cells whose posterior on r spreads over several
-# grid values, so agreement between chains can be measured: r0 = 8 at n = 400
-# (mass on 5, 6, 8 and 10) and r0 = 10 at n = 500 (mass on 8 to 20). A cell whose
-# posterior is a single value is not a cell: split-Rhat is undefined there and
-# the gate reports it as a failure of the cell, not a pass. r0 = 30 is left
-# out on purpose: at these means 30 and 50 are hard to tell apart, the forest
-# absorbs the variance difference, and a correct sampler can put most mass on
-# 50.
+# except n.chains = 2, on three cells: r0 = 0.5 at n = 400, where the counts are
+# far from Poisson and r is known to about a tenth, and r0 = 8 at n = 400 and 10
+# at n = 500, where its posterior is wide (central 95% from 7 to 12 and 9 to 14
+# in the median data set). r0 = 30 is left out on purpose: at these means 30 and
+# 50 are hard to tell apart, and the forest absorbs the variance difference.
 #
-# A chain keeps 2000 draws in quick mode and 4000 in full, not bart()'s 500: r
-# is a grid draw that drifts with the forest, and 500 split halves can differ
-# by more than 1.05 in Rhat on a correct sampler. Full mode takes 4000 because
-# at 2000 one pinned dataset (r0 = 10, seed 3) failed the Rhat check in about
-# 1 stream in 100.
-
+# A chain keeps 2000 draws in quick mode and 4000 in full, not bart()'s 500.
+#
 # The sampler has no setter for the shape; its stored state carries one per
 # chain and setState installs it, so the fit is built with samplerOnly, chain 1
-# is set to the grid's smallest value (1) and chain 2 to its largest (50), and
-# the sampler is run. A sampler that does not move r leaves chain 1 at 1 and
-# chain 2 at 50, which fails (i), (ii) and (iv), the set [1, 50] holding r0.
+# is set to 0.2 and chain 2 to 50, either side of every cell's r0, and the
+# sampler is run. A sampler that does not move r leaves both where they were,
+# which fails (i) and (ii), the set [0.2, 50] holding r0.
 #
 # Pass, per cell and seed:
 #   (i)   each chain left its start: under half its draws at its start value;
 #   (ii)  the chains agree: split-Rhat on r below 1.05 (undefined, from no
-#         spread in any split half, fails);
+#         spread in any split half, fails). On log r it reads the same;
 #   (iii) the pooled central 99.9% set of r contains r0;
 #   (iv)  90% predictive coverage of 1000 fresh counts by randomized PIT,
 #         u = F(y - 1) + V (F(y) - F(y - 1)) with F the ppd draws' ecdf and V
@@ -42,49 +35,40 @@
 #         ppd is drawn here from the run's own test log means and shapes, as
 #         predict(type = "ppd") draws it;
 #   (v)   full only: the pooled central 95% set contains r0 in all but at most
-#         2 of the 6 runs. A 95% set misses the truth in about one dataset in
-#         twenty by construction, so it is read over the runs, not in each.
+#         2 of the 9 runs. It is read over the runs, not in each: the set can
+#         miss the truth on a correct sampler, and does so above it (below).
 # quick runs seed 1 of each cell and checks (i) to (iv); full runs seeds 1 to 3
 # and adds (v).
 #
 # False failures, measured on the correct sampler. The coverage of a run is set
-# by its data far more than by the engine's stream (sd 0.016 over datasets,
-# 0.002 to 0.004 over streams), so its limits are the mean 0.897 of 90 fresh
-# datasets plus and minus 3.5 sd, rounded. Full mode (4000 draws): the six
-# pinned datasets on fresh engine streams, 100 for r0 = 10 seed 3 and 12 for
-# each of the other five, 160 runs, none failed (i) to (iv) (95% interval for
-# a run 0 to 2.3%). Seed 3 of the r0 = 10 cell is the one dataset with a
-# tail: 0 of 100, largest Rhat 1.027, coverage 0.849 to 0.870 (sd 0.004); an
-# exponential fit to its Rhat tail puts a run above 1.05 near 2 in 10000 (at
-# 2000 draws that dataset failed 1 stream in 100). The other five: largest
-# Rhat 1.007, coverage 0.870 to 0.931. The 95% set missed r0 in 10 of the 160
-# runs, all 10 on that dataset, so (v) needs two more misses on the other
-# five; a fresh dataset misses 4% of the time (7 of 180, 2000 draws), which
-# makes that 0.2% a full run. The full script itself, run on 14 engine streams: 0 of 14
-# exited 1 (95% interval 0 to 23%, so the estimate rests on the run counts
-# above: well under 1% a full run). Quick mode (2000 draws, seed 1 of each
-# cell): 0 of 48 runs failed over 24 engine streams on the two pinned datasets;
-# over 45 fresh datasets a cell none of (i) to (iv) failed: 0 of 90, largest
-# Rhat 1.018, coverage 0.858 to 0.929 (2000 draws).
+# by its data far more than by the engine's stream (sd 0.016 over data sets,
+# 0.002 to 0.007 over streams), so its limits are the mean 0.899 of 135 fresh
+# data sets plus and minus 3.5 sd, rounded; those lie between 0.853 and 0.940.
+# Full mode, the nine pinned data sets on 14 fresh engine streams, 126 runs:
+# none failed (i) to (iv), and no stream failed (v) (95% interval for a stream
+# 0 to 23%). Largest split-Rhat 1.020, coverage 0.852 to 0.926. The 95% set
+# missed r0 on one data set, seed 3 of r0 = 10, in all 14 streams, and on no
+# other, so (v) needs two more. Quick mode, 100 fresh streams, 300 runs: none
+# failed (0 to 3.6% a stream), largest split-Rhat 1.029.
+#
+# On data sets that are not pinned (iii) does fail a correct sampler: 2 of 45 at
+# r0 = 8. The forest takes up part of the dispersion, so r reads high: the 95%
+# set lay above r0 in 3, 8 and 7 of the 45 data sets a cell and below it in none.
+# The sampler before this one, whose r was one of 13 whole numbers, gives the
+# same posterior of r under its prior on 8 of these data sets, to 1% in the mean.
+# So a new seed or cell is measured before it is pinned.
 #
 # What it catches, measured with the shape draw mutated in a build of its own,
-# over 12 engine streams on the six pinned datasets (full numbers at 4000
-# draws; quick and the notes marked 2000 at 2000):
-#   - a shape that never moves: caught, quick and full;
-#   - a move applied one sweep in 100: caught in full 12 of 12 streams (41 of
-#     72 runs, by Rhat), in quick 11 of 12 (2000);
-#   - one sweep in 20: caught by Rhat about 1 time in 12 in full (1 of 12;
-#     7 of 12 at 2000 draws, which the longer chains lost) and a third in
-#     quick (3 of 12, 2000);
-#   - every draw one grid step up: caught in full 12 of 12, by (iii), (iv)
-#     and (v), quick 0 of 12 (2000);
-#   - every draw one step DOWN: caught by (iii) on r0 = 8 seed 1, at the
-#     edge of its 99.9% set, in quick 6 of 8 streams (2000) and in full 3 of
-#     5 (4000);
-#   - half the draws one step up: not caught, quick or full. A stationary
-#     distribution shifted by less than a grid step is what neither mode sees.
-# Full mode catches fewer slowed or shifted shapes than quick for some
-# mutants: its longer chains fill in the tails that Rhat and the sets read.
+# over 12 engine streams in quick mode and 4 in full:
+#   - a shape that never moves: quick 12 of 12, by (i) and (ii), and by (iv) on
+#     the two larger r0;
+#   - a move applied one sweep in 100: quick 11 of 12, full 4 of 4, by split-Rhat;
+#   - one sweep in 20: quick 0 of 12 (split-Rhat up to 1.045), full 0 of 4;
+#   - every draw 20% too large: quick 0 of 12, full 4 of 4, by (iii),
+#     (iv) and (v);
+#   - every draw 10% too large: quick 0 of 12, full 4 of 4, by (v).
+# So quick mode sees a shape that does not move or hardly does, and full mode a
+# shift of a tenth or more upward as well.
 # negbin-exact.R holds the stationary distribution at n = 50.
 #
 # A failure is a finding.
@@ -98,11 +82,12 @@ quick <- "quick" %in% args
 
 seeds <- if (quick) 1L else 1:3
 cells <- list(
+  list(r0 = 0.5, n = 400L),
   list(r0 = 8, n = 400L),
   list(r0 = 10, n = 500L)
 )
-# the shape each chain is set to before the run: the grid's ends
-startShapes <- c(1, 50)
+# the shape each chain is set to before the run, either side of every cell's
+startShapes <- c(0.2, 50)
 numPredictors <- 5L
 numTest <- 1000L
 numSamples <- if (quick) 2000L else 4000L
@@ -187,14 +172,6 @@ runCell <- function(cell, seed, engineSeed = seed) {
   run <- sampler$run(sampler$control@n.burn, numSamples)
   r <- matrix(run$shape, ncol = 2L)
   u <- randomizedPit(posteriorPredictive(run$test, r), test$y)
-  tab <- vapply(
-    seq_len(ncol(r)),
-    function(chain) {
-      counts <- table(r[, chain])
-      paste(names(counts), counts, sep = ":", collapse = " ")
-    },
-    ""
-  )
   list(
     cell = cell,
     seed = seed,
@@ -207,7 +184,7 @@ runCell <- function(cell, seed, engineSeed = seed) {
     wide = quantile(as.vector(r), c(0.0005, 0.9995), names = FALSE, type = 1L),
     set95 = quantile(as.vector(r), c(0.025, 0.975), names = FALSE, type = 1L),
     coverage = mean(u >= 0.05 & u <= 0.95),
-    table = tab
+    byChain = apply(r, 2L, quantile, c(0.025, 0.5, 0.975), names = FALSE)
   )
 }
 
@@ -223,16 +200,24 @@ judge <- function(res) {
 
 report <- function(res, pass) {
   cat(sprintf(
-    "r0 = %g, n = %d, seed %d, chains set to %s\n  r by chain: %s\n",
+    "r0 = %g, n = %d, seed %d, chains set to %s\n  r by chain, median and central 95%%: %s\n",
     res$cell$r0,
     res$cell$n,
     res$seed,
     paste(startShapes, collapse = "/"),
-    paste(res$table, collapse = " | ")
+    paste(
+      sprintf(
+        "%.3g (%.3g, %.3g)",
+        res$byChain[2L, ],
+        res$byChain[1L, ],
+        res$byChain[3L, ]
+      ),
+      collapse = " | "
+    )
   ))
   flag <- function(name) if (pass[[name]]) "" else " <- FAIL"
   cat(sprintf(
-    "  at start %s%s; split-Rhat %s%s; 99.9%% set [%g, %g]%s; 95%% set [%g, %g]; coverage %.3f%s\n",
+    "  at start %s%s; split-Rhat %s%s; 99.9%% set [%.3g, %.3g]%s; 95%% set [%.3g, %.3g]; coverage %.3f%s\n",
     paste(sprintf("%.2f", res$atStart), collapse = "/"),
     flag("moved"),
     if (is.na(res$rhat)) "undefined (no spread)" else sprintf("%.3f", res$rhat),
