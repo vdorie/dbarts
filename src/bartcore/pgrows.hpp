@@ -13,7 +13,9 @@
 // 5. otherwise the split: floor(b) unit draws, plus an exact rejection draw of
 //    the fraction where b is not whole.
 //
-// Each case takes the rows it draws at the least cost, to within round edges.
+// Cases 3 to 5 share the rows by round edges near where their times met, case 3
+// timed with every try decided on its enclosures. Its tries mostly cost less
+// than that (decideQuickly), so some rows take a slower draw than they could.
 // The rule reads b, psi and the mark, never the row's value, so each row's
 // update keeps its conditional distribution.
 
@@ -205,7 +207,8 @@ public:
 
 private:
   /// A rejection try's charge to the poll, in unit draws: about what one costs
-  /// at the shapes the rule gives the rejection draw.
+  /// where the contour evaluator decides it. Most cost about one unit, so a
+  /// refresh by rejection draws polls more often than RefreshPoll sets out to.
   static constexpr long kTryPollCharge = 16;
   /// The step's charge to the poll, in unit draws: about what one costs at
   /// the shapes where the rule starts to take it.

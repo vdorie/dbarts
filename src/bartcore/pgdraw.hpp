@@ -56,7 +56,7 @@ inline double meanDraw(double b, double absPsi) {
 }
 
 /// fl(b log1p(e^-|psi|)), the log of the rejection draw's mean tries
-/// (1 + e^-|psi|)^b to within a relative 2^-48.
+/// (1 + e^-|psi|)^b, to within a relative 2^-49.
 inline double logMeanTries(double b, double absPsi) {
   return b * std::log1p(std::exp(-absPsi));
 }
@@ -66,17 +66,15 @@ inline bool inMeanRegion(double b, double absPsi) {
   return b < kWholeShapeEdge && b * absPsi >= kMeanDrawEdge;
 }
 
-/// The rule's edges between the exact draws, round numbers read off the timed
-/// cost of each with every try decided on its enclosures: about 6 units where
-/// the left series settles it, as it does at small b / |psi|, and about 20
-/// where it takes the contour evaluator; the mean tries are
-/// (1 + e^-|psi|)^b. So the rejection draw is the cheaper from about that many
-/// units on, until its mean tries pass about e. At a large shape the other
-/// draws' costs have grown with b, the units' in proportion and the step's
-/// from a shape of about 10,000, and a try's has not, so about 20 tries still
-/// cost less there. decideQuickly makes most tries cheaper than that, so the
-/// edges leave to the other draws some rows the rejection draw would serve in
-/// less time.
+/// The rule's edges between the exact draws: round numbers, set where one
+/// draw's time met the other's with every try decided on its enclosures, at 6
+/// units a try where the left series settles it and 20 where it takes the
+/// contour evaluator. decideQuickly settles most tries for about one unit, so
+/// the rejection draw is also the faster at some rows the edges leave to the
+/// other draws. The mean tries are (1 + e^-|psi|)^b, and from a mean of about e
+/// on they take the evaluator. At a large shape the other draws' costs have
+/// grown with b, the units' in proportion and the step's from a shape of about
+/// 10,000, and a try's has not, so about 20 tries still cost less there.
 /// The edges decide the time a row takes, never its distribution: both draws
 /// are exact at every (b, psi).
 ///
@@ -96,16 +94,16 @@ inline constexpr double kRejectionLargeLogTries = 3.0;
 inline constexpr double kRejectionMarkedLargeShape = 5e3;
 inline constexpr double kRejectionLargeShape = 5e4;
 
-/// Whether a whole shape's units cost less than one rejection try. A shape that
-/// is not whole costs a try for its fraction besides, so it is never so.
+/// Whether the edges leave a whole shape to its units for being few. A shape
+/// that is not whole takes a try for its fraction besides, so it is never so.
 inline bool unitsCostLess(double b, double absPsi) {
   return b < kRejectionManyUnits &&
          (b < kRejectionWholeShape || absPsi < kRejectionFewUnitsAbsPsi) &&
          b == std::floor(b);
 }
 
-/// Whether one rejection draw of the whole shape costs less than the draw the
-/// row, marked or not, would take in its place.
+/// Whether the edges give a row, marked or not, one rejection draw of the whole
+/// shape.
 inline bool rejectionCostsLess(double b, double absPsi, bool marked) {
   const double largeShape =
     marked ? kRejectionMarkedLargeShape : kRejectionLargeShape;
@@ -125,11 +123,12 @@ enum class LatentDraw {
 };
 
 /// The one rule for a row of shape b > 0 at log-odds psi, tested in order: a
-/// non-finite psi; the mean draw; the rejection draw where it costs less than
-/// the row's other draw; the step where takesStep(b, |psi|) says it costs less
-/// than the split, at an unmarked row only (a marked row is owed a fresh draw);
-/// otherwise the split. It reads b, psi and the mark, never the row's value, so
-/// each row's update keeps its conditional distribution.
+/// non-finite psi; the mean draw; the rejection draw where
+/// rejectionCostsLess's edges give it the row; the step where
+/// takesStep(b, |psi|) says it costs less than the split, at an unmarked row
+/// only (a marked row is owed a fresh draw); otherwise the split. It reads b,
+/// psi and the mark, never the row's value, so each row's update keeps its
+/// conditional distribution.
 template <class StepRegion>
 LatentDraw
 selectLatentDraw(double b, double psi, bool marked, StepRegion&& takesStep) {
@@ -270,7 +269,7 @@ static_assert(
 /// decideTry's verdict at a testWiden of 0, or undecided, in plain doubles and
 /// at most two exponentials, so a draw's value, tries and close calls are the
 /// same with it as without. That holds at every b in (0, 2^52), finite psi and
-/// y in (0, +inf], given of the library what interval's functions take.
+/// y in (0, +inf], given a math library as accurate as pgbounds.hpp assumes.
 ///
 /// g = 1 - t_1 + t_2 - ... with t_1 = (2 + b) exp(-(1 + b) / (2y)) and
 ///
@@ -283,8 +282,8 @@ static_assert(
 /// exp(-s) g, s = psi^2 y / 2, which is at most g and at least g - s.
 ///
 /// Past y = 3 at b <= 1, g < 2^-13, so a uniform from there up is rejected
-/// with no exponential. At b = 1 that bound on g fails below y = 2.7. The least
-/// b there is for decideTry, which leaves such a try a close call at b below
+/// with no exponential. At b = 1 that bound on g fails below y = 2.695. The
+/// least b is there because decideTry leaves such a try a close call at b below
 /// about 1e-18.
 ///
 /// Fewer terms, and past y = 3 a larger least b or least uniform, would cost
