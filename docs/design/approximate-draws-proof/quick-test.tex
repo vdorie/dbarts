@@ -1,0 +1,274 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\setlist{nosep,leftmargin=2em}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\theoremstyle{definition}
+\newtheorem{remark}[theorem]{Remark}
+\newcommand{\PG}{\mathrm{PG}}
+\newcommand{\E}{\mathbb E}
+\newcommand{\eps}{\varepsilon}
+\title{A test in plain doubles ahead of the Polya-Gamma rejection draw's decision:\\ a proof that no draw changes}
+\author{dbarts}
+\date{2026-12-26}
+\emergencystretch=3em
+\begin{document}
+\maketitle
+
+\section{The test and the claim}\label{sec:test}
+
+The rejection draw of $\PG(b,\psi)$ proposes $y$ and accepts it when a uniform $U$ is at most $g(y)=f_0(y)/a_0(y)$, the
+density of $\PG(b,0)$ over the first term of its alternating series; under its L\'evy form, when
+$U\le e^{-s}g(y)$, $s=\psi^2y/2$. \texttt{bounds.tex} proves the draw exact and the comparison, made on enclosures of
+$\log g(y)$ rounded outward, right wherever it is decided. That decision (\texttt{decideTry} in
+src/bartcore/pgdraw.hpp) takes thousands of instructions, though most tries are settled by one or two terms of the
+series. This note is about a test in plain doubles that is asked first (\texttt{decideQuickly} there), and proves that
+the draw is the same with it as without, bit for bit.
+
+\paragraph{Notation.} $\eps=2^{-53}$. The uniform is known to lie in $[U^-,U^+)$, $U^-=k\eps$, $U^+=(k+1)\eps$,
+$0\le k<2^{53}$. With $t_0=1$ and, for $n\ge1$,
+\[
+t_n=C_ne^{-X_n},\qquad C_n=\frac{\prod_{k=1}^{n-1}(b+k)}{n!}\,(2n+b),\qquad X_n=\frac{n(n+b)}{2y},
+\]
+the series is $g=\sum_{n\ge0}(-1)^nt_n$, and $S_n=1-t_1+t_2-\dots\pm t_n$. So $t_1=(2+b)e^{-(1+b)/(2y)}$ and
+\begin{equation}\label{eq:ratio}
+\frac{t_{n+1}}{t_n}=\frac{(n+b)(2n+2+b)}{(n+1)(2n+b)}\,e^{-(2n+1+b)/(2y)}.
+\end{equation}
+$s$ stands for 0 when the draw is not under its L\'evy form, and $h=e^{-s}g$ is what the uniform is compared with.
+
+\paragraph{The test.} Let $m=2^{-30}$ and $\mu=U^-$, which is a double. All arithmetic is binary64.
+\begin{enumerate}
+\item If $b\le1$ and $y\ge3$: reject if $b\ge2^{-16}$ and $\mu\ge2^{-13}$, else leave the try undecided.
+\item Form $S_1$ and $s=(\frac12|\psi|)(|\psi|y)$. Accept if $\mu\le S_1-s-m$.
+\item If $b>1$ and not $t_1\le1-m$, leave the try undecided.
+\item For $n=2,\dots,6$ form $S_n$, its terms by~\eqref{eq:ratio} with the exponentials as products of
+$e^{-(1+b)/(2y)}$ and $e^{-1/y}$. At even $n$ reject if $\mu\ge S_n+m$; at odd $n$ accept if $\mu\le S_n-s-m$.
+\item Otherwise leave the try undecided.
+\end{enumerate}
+A try left undecided goes to the decision on enclosures. That decision is also asked alone wherever its enclosures are
+widened on purpose, as tests do to provoke close calls: the claim is not true of a widened one.
+
+\begin{theorem}\label{thm:claim}
+Let $b\in(0,2^{52})$, $\psi$ finite and $y\in(0,+\infty]$ be doubles, and let the test accept or reject. Then
+\begin{enumerate}[label=(\alph*)]
+\item the verdict is right for every uniform in $[U^-,U^+)$: an accept has $h>U^+$ and a reject $h<U^-$;
+\item the decision on enclosures gives the same verdict.
+\end{enumerate}
+So the draw's value, its number of tries, whether it ends in a close call, and the state of the generator are the same with
+the test as without it.
+\end{theorem}
+The last sentence follows from (b), the normal, the uniform and the words of $U$ being drawn before the test. (a) alone
+would allow the test to settle a try that the enclosures leave as a close call. (b) holds because $m$ is far wider than the
+enclosures are.
+
+\paragraph{What is assumed.} (A1) and (A2) of \texttt{bounds.tex}: binary64 arithmetic rounded to nearest with subnormal
+numbers kept, and a library whose $\exp$ is within $2^{-51}$ relative of a normal result and $2^{-1074}$ of a smaller one.
+Part (a) needs that of $\exp$ alone. Part (b) also needs it of $\log$ and $\mathrm{log1p}$, which the enclosures take. A
+library that is worse than that by a factor of thousands would still leave the test's own verdicts right, by
+Section~\ref{sec:rounding}'s margin, but not the enclosures.
+
+\paragraph{What is published and what is the project's own.} The series for a real shape is in Polson, Scott and
+Windle~\cite{psw} and Windle, Polson and Scott~\cite{wps}, and deciding a uniform by partial sums is Devroye's series method
+as~\cite{psw} describe it. Windle, Polson and Scott show, for $b\ge1$, that the terms decrease from an index found at run
+time. The project's own are the ranges below in which each partial sum is a bound, those at $b<1$ among them, the step
+past $y=3$, the margin and Theorem~\ref{thm:claim}, and Proposition~\ref{prop:everywhere}.
+
+\section{The bounds, in exact arithmetic}\label{sec:bounds}
+
+\begin{lemma}\label{lem:first}
+For every $b>0$ and $y>0$, $S_1\le g$. If $t_1\le1$, then $S_n\le g$ at every odd $n$ and $g\le S_n$ at every even $n$.
+\end{lemma}
+\begin{proof}
+If $t_1>1$, $S_1<0<g$. If $t_1\le1$, then $e^{-(1+b)/(2y)}\le1/(2+b)$, and for $n\ge1$ the ratio~\eqref{eq:ratio} is at most
+\[
+\frac{(n+b)(2n+2+b)}{(n+1)(2n+b)(2+b)}\le1,
+\]
+as $n+b\le2n+b$ and $2n+2+b\le(n+1)(2+b)$. So the terms do not increase from $t_0=1$ on, and they tend to 0; an
+alternating series of such terms lies between its consecutive partial sums.
+\end{proof}
+
+\begin{lemma}\label{lem:small}
+For $0<b\le1$ and $0<y<3$, $S_n\le g$ at every odd $n$ and $g\le S_n$ at every even $n\ge2$.
+\end{lemma}
+\begin{proof}
+It is enough that the terms do not increase from $t_1$ on. The ratio~\eqref{eq:ratio} increases in $y$, so take $y=3$. At
+$n=1$ it is $\frac{(1+b)(4+b)}{2(2+b)}e^{-(3+b)/6}$, the derivative of whose log in $b$,
+$\frac1{1+b}+\frac1{4+b}-\frac1{2+b}-\frac16$, is at least $\frac12+\frac15-\frac12-\frac16>0$; so it is at most its value at
+$b=1$, $\frac53e^{-2/3}<0.86$. At $n\ge2$, $\frac{n+b}{n+1}\le1$ and $\frac{2n+2+b}{2n+b}\le1+\frac1n$, so it is at most
+$(1+\frac1n)e^{-(2n+1)/6}\le\frac32e^{-5/6}<0.66$.
+\end{proof}
+
+\begin{lemma}\label{lem:tail}
+For $2^{-16}\le b\le1$ and $y\ge3$,
+\[
+\log g(y)\le-9.46+\tfrac32\log\frac y3-\frac{\pi^2}2(y-3),
+\]
+so $g(y)<7.8\times10^{-5}<2^{-13}$.
+\end{lemma}
+\begin{proof}
+By the target's bounds in \texttt{bounds.tex} at $\psi=0$, (iv) at $b<1$ and (i) at $b=1$, and as in the proof there that
+$f_0\le a_0$,
+\[
+\log g\le b\log2\pi+(1-b)\log2+\tfrac12\log2\pi-\log\Gamma(1+b)+\frac{b^2}{8y}+\frac{(2^{1-b}-1)b}{\pi^2y}+E
++\bigl(b+\tfrac12\bigr)\log y-\frac{\pi^2y}2 .
+\]
+At $b=1$ the terms before $E$ hold with $E=0$. At $b<1$, $E=\frac{y2^{-b}\Lambda}{2b}e^{b\phi_f-\frac32\pi^2y}$ with
+$\Lambda=2\pi^2(\frac2b+1)(\frac2b+2)\le24\pi^2/b^2$ and $\phi_f=2.1885\ldots$, the value the program encloses. So
+$E\le12\pi^2e^{\phi_f}yb^{-3}e^{-\frac32\pi^2y}$, which decreases in $y$, is at most $1.64\times10^{-16}b^{-3}$ at $y=3$, and
+so at most $0.047$ at $b\ge2^{-16}$. The six terms before it are at most $1.838$, $0.694$, $0.919$, $0.122$, $0.042$ and
+$0.034$, in all $3.649$. The last two are at most $\frac32\log y-\frac{\pi^2}2y$, which is
+$\frac32\log3-\frac32\pi^2<-13.156$ plus $\frac32\log\frac y3-\frac{\pi^2}2(y-3)$. The sum of the constants is below $-9.46$,
+and $\frac32\log\frac y3-\frac{\pi^2}2(y-3)\le0$ at $y\ge3$.
+\end{proof}
+The enclosure's closed-form upper end is this bound as the program evaluates it, and Section~\ref{sec:same} uses the lemma
+for it as well as for $g$.
+
+\begin{lemma}\label{lem:tilt}
+$g-s\le h\le g$.
+\end{lemma}
+\begin{proof}
+$s\ge0$ and $0\le g\le1$, so $h\le g$ and $h\ge(1-s)g\ge g-s$.
+\end{proof}
+
+The ranges of Lemmas~\ref{lem:first} and~\ref{lem:small} are not needed for the partial sums to be bounds.
+
+\begin{proposition}\label{prop:everywhere}
+For every $b>0$, $y>0$ and $N\ge0$, $(-1)^{N+1}(g-S_N)\ge0$.
+\end{proposition}
+\begin{proof}
+Let $a_n=t_na_0$, so $f_0=\sum_n(-1)^na_n$, and $w=\sqrt{t/2}$ for the transform's argument $t\ge0$. $a_n$ is
+$2^b\frac{(b)_n}{n!}$ times a one-sided stable density of index $\frac12$ with transform $e^{-(2n+b)w}$, $(b)_n$ the rising
+factorial, and the transform of $f_0$ is
+$\cosh(w)^{-b}=2^be^{-bw}(1+e^{-2w})^{-b}$. Taylor's formula with the integral remainder for $(1+z)^{-b}$ at $z=e^{-2w}$, and
+$1+\theta e^{-2w}=e^{-w}(1+\theta)(\cosh w+\alpha_\theta\sinh w)$ with $\alpha_\theta=\frac{1-\theta}{1+\theta}\in[0,1]$,
+give the transform of $(-1)^{N+1}\bigl(f_0-\sum_{n\le N}(-1)^na_n\bigr)$ as
+\[
+2^b\,\frac{(b)_{N+1}}{N!}\int_0^1(1-\theta)^N(1+\theta)^{-c}\,e^{-(N+1)w}\,(\cosh w+\alpha_\theta\sinh w)^{-c}\,d\theta,
+\qquad c=b+N+1.
+\]
+$e^{-(N+1)w}$ is the transform of a stable density. $1/(\cosh w+\alpha\sinh w)$ is that of the time $T$ a skew Brownian
+motion takes from 0 to 1, with generator $2\,d^2/dx^2$ and $v'(0+)=\alpha v'(0-)$ on its domain: $v(x)=\E_xe^{-tT}$ solves
+$2v''=tv$ on both sides of 0, is $v(0)e^{wx}$ at $x<0$ and $v(0)(\cosh wx+\alpha\sinh wx)$ at $x>0$, and is 1 at $x=1$. The
+paths being continuous, $T$ is the sum of the independent times between successive points of any subdivision of $[0,1]$,
+each of which tends to 0 with the mesh, uniformly; so $T$ is infinitely divisible and $(\cosh w+\alpha\sinh w)^{-c}$ is the
+transform of a probability for every $c>0$. The displayed transform is then a mixture of transforms of nonnegative
+functions, and $f_0-\sum_{n\le N}(-1)^na_n$ is continuous, so it has the sign claimed everywhere.
+\end{proof}
+Theorem~\ref{thm:claim} does not use this proposition. It shows that two conditions of the test guard no verdict: past
+$y=3$ at $b\le1$, and at $t_1>1$ at $b>1$, the partial sums are still bounds, so a test that used them there would still
+satisfy (a). Whether it would satisfy (b) is not shown.
+
+\section{Rounding, and part (a)}\label{sec:rounding}
+
+Each operation is within $\eps$ relative of the exact result, plus $2^{-1075}$ where that is subnormal, and $\exp$ within
+$4\eps$ of a normal result. A fused multiply-add only drops a rounding.
+
+\paragraph{The terms.} $2y$ is exact. The arguments of the exponentials in $t_n$ sum to
+$n\frac{1+b}{2y}+\frac{n(n-1)}{2y}=X_n$, each within $2.01\eps$ relative. The factor of $t_n$ that step $j<n$ brings holds
+$j+1$ exponentials, $j$ products among them and at most 8 more operations, so at most $4.1(j+1)+j+8$ units of $\eps$, and
+240 over $j<8$. So for $n\le8$ the computed $t_n$ is within $1.01\,t_n(2.01X_n+240)\eps$ of $t_n$. The test uses $n\le6$.
+\begin{itemize}
+\item $b\le1$, $y<3$. $C_n\le2n+1$ and $X_n\ge n^2/6$, so $t_n\le(2n+1)e^{-n^2/6}$, whose sum over $1\le n\le8$ is below
+$7.52$, and $t_nX_n\le(2n+1)/e$, whose sum is below $29.5$. With the additions, the computed $S_n$ is within
+$2{,}000\eps$ of $S_n$.
+\item $b>1$, $t_1\le1$. $t_n\le1$ and $1\le C_n\le(b+2)^n$, so $t_nX_n\le\log C_n+1/e\le36.1n+0.4$. The computed $S_n$
+is within $4{,}700\eps$ of $S_n$.
+\item $s$, where it can matter, at $s\le1$, is within $5\eps$, also where $|\psi|y$ is subnormal, as $|\psi|<2^{1024}$.
+\end{itemize}
+The computed guard $t_1\le1-m$ is at $b>1$ certain to mean $t_1\le1$.
+
+\paragraph{The ends of the range.} At small $y$ the exponents may overflow; both exponentials are then 0, as they are to
+$2^{-1074}$. At $b<2^{-53}$, $1+b$ and $2+b$ round to 1 and 2, within the bounds above. At $b$ near $2^{52}$ the products stay
+below $2^{106}$. At $y=+\infty$, $b\le1$ goes to the first step; at $b>1$, $t_1=2+b$ and the guard leaves the try undecided, as
+it does where $s$ is the NaN of $0\cdot\infty$, a comparison with which is false. An $s$ that overflows accepts nothing.
+
+\begin{proof}[Proof of Theorem~\ref{thm:claim}(a)]
+Let $e_1=4{,}710\eps$. An accept at an odd $n$ has $U^-\le S_n-s-m+e_1$, so by Lemmas~\ref{lem:first}, \ref{lem:small}
+and~\ref{lem:tilt}, $h\ge S_n-s\ge U^-+m-e_1>U^+$. A reject at an even $n$ has $h\le g\le S_n\le U^--m+e_1<U^-$. A reject past
+$y=3$ has $h\le g<2^{-13}\le U^-$ by Lemma~\ref{lem:tail}. At $y=+\infty$, $h=0$.
+\end{proof}
+
+\section{Part (b): the enclosures settle the try too}\label{sec:same}
+
+It is enough that the decision on enclosures settles the try: by (a) and its own correctness it cannot settle it the
+other way. It accepts when the lower end of $\log h$ is at least an upper bound on $\log U^+$, or 0, and rejects when the
+upper end is at most a lower bound on $\log U^-$. Each of its operations gives ends within $3.01\eps$ relative of the exact
+ones, and each library call within $10.1\eps$.
+
+\paragraph{Its partial sums.} It forms $\log t_n$ as a sum of logs less $X_n$. With every log and every partial sum bounded
+by the largest in the range, for $n\le8$:
+\begin{itemize}
+\item at $b\le1$, $y<3$, $\log t_n$ is within $(481+15.2X_n)\eps$ and the ends of $S_n$ within $4{,}200\eps$;
+\item at $b>1$, $t_1\le1$, where a log is at most $36.1$, $\log t_n$ is within $(15{,}480+15.2X_n)\eps$ and the ends of
+$S_n$ within $146{,}000\eps$.
+\end{itemize}
+
+\paragraph{It reaches the sum the test used.} At $b\le1$ and $y<3$, $y<1+2/b$, also as rounded, so it goes to the
+series at once, and the series is certified from index 0, or from index 1 where $y$ is within rounding of $1+2/b$, since
+$y\le3(4+b)/(2b)$ there. At $b>1$ the test had $t_1\le1-m/2$, so $y$ is a relative $1.2\times10^{-11}$ or more inside the
+range in which every term is certified to fall, and the index is 0. If the closed form is asked first, at $y\ge1+2/b$, it is
+an enclosure and settles the try rightly or not at all. So $S_1,S_2,\dots$ are taken as bounds until the try is settled, or
+the test's $n$ is reached, or the series stops because its last term is at most $\eps$ times the sum of the terms'
+sizes, which is at most 9: then both ends are within $10\eps$ of $g$, besides the errors above.
+
+\paragraph{An accept.} Let $L$ be the lower end for $g$ by then, and $e$ the sum of $e_1$ and the errors above, at most
+$6{,}300\eps$ at $b\le1$ and $151{,}000\eps$ at $b>1$. Then $L\ge U^-+s+m-e$, and as $0\le L\le1$, $e^{-s}L\ge L-s\ge
+U^-+m-e$, so
+\[
+\log(e^{-s}L)-\log U^+\ge\log\Bigl(1+\frac{m-e-\eps}{U^+}\Bigr)\ge0.99(m-e-\eps).
+\]
+The rounding of the logs, the tilt and the threshold comes to less than $700\eps$, since $|\log L|\le21.5$ and
+$|\log U^+|\le36.8$. $m=8{,}388{,}608\eps$ exceeds $e+700\eps$ with more than the hundredth to spare, so the try is
+accepted.
+
+\paragraph{A reject at an even $n$.} The upper end $H$ for $g$ has $0<H\le U^--m+e$. So $\log H\le\log U^--(m-e)$, and the
+rounding of the two logs is at most $(23.4|\log U^-|+10)\eps<700\eps$, as $U^-\ge m-e_1$. The tilt lowers the upper end of
+$\log h$ alone. The try is rejected.
+
+\paragraph{A reject past $y=3$.} Here $2^{-16}\le b\le1$ and $U^-\ge2^{-13}$, whose log is above $-9.011$.
+\begin{itemize}
+\item $y=+\infty$ is rejected outright.
+\item $y\ge9$, or $y\ge1+2/b$ as rounded: the closed form is asked first. Its upper end is Lemma~\ref{lem:tail}'s bound with
+the rounding of fewer than 100 operations on terms whose sizes sum to at most $40+6y$, below $1.5\times10^{-13}(40+6y)$.
+The bound lies $0.44$ below $\log U^-$ at $y=3$ and more than 4 further for each unit of $y$, so the try is rejected. Where
+$\frac{\pi^2}2y$ overflows, the end is minus the largest double.
+\item $3\le y<9$ and $y<1+2/b$: the series runs from index 0 or 1. Its terms, at most $(2n+1)e^{-n^2/18}$, are below
+$7\times10^{-18}$ at $n=28$, so it stops before its limit of 64 terms with an upper end of at most $7.8\times10^{-5}+10^{-11}$.
+The try is rejected there or before.
+\end{itemize}
+This proves Theorem~\ref{thm:claim}(b).\hfill$\square$
+
+\section{What each constant is for}
+
+The margin is absolute, in $g$, since the error of sums of order 1 is. (b) needs $7{,}000\eps$ at $b\le1$ and
+$152{,}000\eps$ above, against $2^{-30}=8{,}388{,}608\eps$. About $2m$ of the tries fall within the margin, one in
+$5\times10^8$, so a narrower one would save nothing. A margin of $\eps$'s size would satisfy neither part, and one
+between that and $152{,}000\eps$ is not shown to satisfy (b), though a comparison of verdicts may show nothing wrong; hence the
+check at compile time.
+
+\begin{center}\small
+\begin{tabular}{@{}p{0.27\textwidth}p{0.66\textwidth}@{}}\toprule
+constant & what holds it \\ \midrule
+$y\ge3$, from below & (a): at $b=1$, $g$ exceeds $2^{-13}$ below $y=2.6954$ \\
+$y\ge3$, from above & the proof of (b); by Proposition~\ref{prop:everywhere}, (a) holds with a later edge \\
+$\mu\ge2^{-13}$ & (a); a larger one costs time alone \\
+$b\ge2^{-16}$ & (b): at $y\ge9$ and $b$ below about $10^{-18}$ the closed form's upper end is not small and the enclosures leave
+the try a close call; a larger one costs time alone \\
+$t_1\le1-m$ at $b>1$ & the proof of (b); by Proposition~\ref{prop:everywhere}, (a) holds without it \\
+six terms & time alone, up to the eight for which the rounding is bounded \\
+$U^-$ and not $U^+$ & nothing: they differ by $\eps$ \\ \bottomrule
+\end{tabular}
+\end{center}
+
+\begin{thebibliography}{9}
+\bibitem{psw} N.~G. Polson, J.~G. Scott and J.~Windle (2013). Bayesian inference for logistic models using
+P\'olya-Gamma latent variables. \emph{Journal of the American Statistical Association} 108, 1339--1349.
+\bibitem{wps} J.~Windle, N.~G. Polson and J.~G. Scott (2014). Sampling P\'olya-Gamma random variates: alternate and
+approximate techniques. arXiv:1405.0506.
+\end{thebibliography}
+\end{document}

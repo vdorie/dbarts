@@ -56,6 +56,19 @@ VENV/bin/python $U/normal.py
 `cells.py` wrote `cells.txt`, the cells' exact bounds. `scripts/unit-draw/referee/` holds the referee's
 own programs; `PLAN.md` there says what each was for.
 
+## The density's bounds and the rejection draw
+
+`bounds.tex`, "Bounds on the Polya-Gamma density, and the exact draws and decisions that rest on them" (2026-12-26),
+is a standalone note: the closed-form bounds and the left series of src/bartcore/pgbounds.hpp, why a decision made
+through them is exact with its rounding, the rejection draw from an inverse Gaussian, the split of a real shape and
+the mean draw of src/bartcore/pgdraw.hpp. Whoever changes a constant or an edge of those bounds starts there.
+
+`quick-test.tex`, "A test in plain doubles ahead of the Polya-Gamma rejection draw's decision: a proof that no draw
+changes" (2026-12-26), rests on it: the test (`decideQuickly`) settles a try only as the enclosures settle it. Its last
+section says what each of the test's constants must satisfy and which only cost time.
+
+Both build as s1-evaluator.tex does.
+
 ## Scripts
 
 `scripts/` holds the checks the proof's appendix "Numerical verification" lists, each with the `.out` file it
