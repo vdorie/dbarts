@@ -19,14 +19,22 @@ xTest <- x[1:4, ]
 
 # Each argument has a counter of its own, so that one call counts many. It is
 # code of base functions alone: an offset's expression is stored with the fit,
-# which refuses a function from no package.
+# which refuses a function from no package. The counters are an option, since an
+# environment written into an expression may hold a value for each row, which
+# has the expression evaluated again to see.
 counter <- new.env()
+previousOptions <- options(dbarts.test.counter = counter)
 counted <- function(argument, value) {
   bquote({
     assign(
       .(argument),
-      get0(.(argument), .(counter), ifnotfound = 0L) + 1L,
-      envir = .(counter)
+      get0(
+        .(argument),
+        getOption("dbarts.test.counter"),
+        ifnotfound = 0L
+      ) +
+        1L,
+      envir = getOption("dbarts.test.counter")
     )
     .(value)
   })
@@ -988,3 +996,5 @@ expect_warning(
   predict(weighted, twice[1:3, "x", drop = FALSE], type = "ppd"),
   "add the column 'w'"
 )
+
+options(previousOptions)
