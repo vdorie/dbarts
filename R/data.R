@@ -1886,6 +1886,41 @@ countValues <- function(x) {
   }
 }
 
+## A bound on how many values an expression makes by the numbers written in it,
+## 60 or more for 1:60 and rep(0:1, each = 30), and few for x^2; Inf where a
+## string may have it read a variable of `place`, get("v").
+valuesMade <- function(expr, place) {
+  if (is.character(expr)) {
+    named <- vapply(
+      expr[!is.na(expr) & nzchar(expr)],
+      function(name) {
+        found <- get0(name, envir = place)
+        !is.null(found) && !is.function(found)
+      },
+      NA
+    )
+    return(if (any(named)) Inf else 1)
+  }
+  if (is.numeric(expr)) {
+    return(max(length(expr), abs(expr[is.finite(expr)])) + 1)
+  }
+  if (!is.call(expr)) {
+    return(1)
+  }
+  if (identical(expr[[1L]], as.name("function"))) {
+    parts <- c(as.list(expr[[2L]]), expr[[3L]])
+  } else {
+    parts <- as.list(expr)
+  }
+  made <- vapply(parts, valuesMade, 0, place)
+  isPower <- identical(expr[[1L]], as.name("^"))
+  if (isPower && length(all.names(expr, functions = FALSE)) == 0L) {
+    made[2L]^made[3L]
+  } else {
+    prod(made)
+  }
+}
+
 isPackageFunction <- function(x) {
   is.primitive(x) || (is.function(x) && isNamespace(environment(x)))
 }
@@ -2019,18 +2054,26 @@ storeExpression <- function(
     0L
   }
 
+  # a function from no package, which only an expression that keeps its
+  # functions may call, can have values of its own
+  callsOwn <- keepsFunctions &&
+    is.null(tryCatch(qualifyFunctions(expr, place), error = function(e) NULL))
   total <- if (isFrame) nrow(data) else NROW(known)
   if (
     length(fixed) > 0L &&
       length(fixed) == length(variables) &&
-      countValues(expr) < total &&
-      (is.symbol(expr) ||
-        total == 1L ||
-        # or one value for all rows
-        countWithoutOne(expr, values, fixed, place, total) %in%
-          c(1L, total - 1L))
+      countValues(expr) < total
   ) {
-    return(list(expr = written(), reads = fixed, held = FALSE))
+    stored <- list(expr = written(), reads = fixed, held = FALSE)
+    # it is evaluated again only where it could make a value for each row
+    if (total <= 1L || (!callsOwn && valuesMade(expr, place) < total)) {
+      return(stored)
+    }
+    # or one value for all rows
+    count <- countWithoutOne(expr, values, fixed, place, total)
+    if (count %in% c(1L, total - 1L)) {
+      return(stored)
+    }
   }
   if (
     !is.null(known) &&
@@ -2057,16 +2100,19 @@ storeExpression <- function(
     isTRUE(all(sameRows(evaluate(expr, values, parent), rowsOf(all, order))))
   }
   kept <- isS4(all) || gives(values)
-  if (isFrame && !kept) {
-    # a column may be read by no name that the expression has, get("v"); one
-    # with the name of a function it calls is passed over
+  # A column may be read by no name that the expression has, get("v"); one with
+  # the name of a function it calls is passed over. An expression that keeps its
+  # environment may have found the same values there.
+  if (!is.null(data) && (!kept || keepsFunctions)) {
     seen <- character()
     called <- setdiff(all.names(expr), all.names(expr, functions = FALSE))
-    others <- setdiff(names(data), c(names(values), called))
-    whole <- c(values, as.list(data)[others])
-    kept <- gives(whole)
+    others <- setdiff(names(data), c(names(values), called, ""))
+    whole <- c(values, as.list(data, all.names = TRUE)[others])
+    kept <- isS4(all) || gives(whole)
     values <- whole[names(whole) %in% c(names(values), seen)]
-    fixed <- intersect(names(data), names(values))
+    if (isFrame) {
+      fixed <- intersect(names(data), names(values))
+    }
   }
   fixed <- fixed[fixed %in% names(values)]
   outside <- values[!names(values) %in% fixed]
@@ -2094,10 +2140,6 @@ storeExpression <- function(
     return(result(perRow))
   }
   counts <- vapply(outside, countValues, 0)
-  # a function from no package, which only an expression that keeps its
-  # functions may call, can have values of its own
-  callsOwn <- keepsFunctions &&
-    is.null(tryCatch(qualifyFunctions(expr, place), error = function(e) NULL))
   if (n <= 1L || (!callsOwn && countValues(expr) + sum(counts) < n)) {
     # nothing outside the data has room for a value for each row
     return(result())

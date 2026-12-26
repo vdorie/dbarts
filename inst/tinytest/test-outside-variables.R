@@ -348,7 +348,10 @@ for (term in c(
   "x1 * seq_len(n)",
   "x1 + rep(levelsOf, c(10, 30))",
   "x1 + v + rep(0:1, each = 20)",
-  "ifelse(1:40 > 20, x1, 0)"
+  "ifelse(1:40 > 20, x1, 0)",
+  "x1 + rep(0:1, each = 4 * 5)",
+  "x1 + rep(1:2^3, 5)",
+  "rep(x1[1:20], 2)"
 )) {
   expect_identical(neededBy(sprintf("I(%s)", term)), NA, info = term)
   expect_identical(neededBy(sprintf("x1 + offset(%s)", term)), NA, info = term)
@@ -458,6 +461,37 @@ for (data in list(c(as.list(whole), k = 2), list2env(c(whole, k = 2)))) {
     predict(fitTo(y ~ x1 + I(v * k), data), newRows[[2L]]),
     predict(fitTo(y ~ x1 + I(v * 2), whole), newRows[[2L]])
   )
+}
+
+# and in either, or in a data frame, a column may be read by a name that is
+# computed
+columnName <- "v"
+for (data in list(whole, as.list(whole), list2env(whole))) {
+  for (term in c(
+    "I(x1 + 5 * get(columnName))",
+    "I(x1 + mget(columnName, inherits = TRUE)[[1L]])",
+    "I(x1 + eval(as.name(columnName)))"
+  )) {
+    expect_null(neededBy(term, data), info = term)
+  }
+  outside <- list(
+    fitTo(y ~ x1, data, offset = x1 + get(columnName)),
+    fitTo(y ~ forest(x1) + forest(x1, basis = I(x1 + get(columnName))), data)
+  )
+  inside <- list(
+    fitTo(y ~ x1, whole, offset = x1 + v),
+    fitTo(y ~ forest(x1) + forest(x1, basis = I(x1 + v)), whole)
+  )
+  response <- fitTo(y + get(columnName) ~ x1, data)
+  for (rows in newRows) {
+    for (i in 1:2) {
+      expect_equal(predict(outside[[i]], rows), predict(inside[[i]], rows))
+    }
+    expect_equal(
+      model.frame(response, data = cbind(rows, y = 0))[[1L]],
+      rows$v
+    )
+  }
 }
 
 # a forest's basis ------------------------------------------------------------
