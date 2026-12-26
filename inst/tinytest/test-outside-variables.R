@@ -278,6 +278,13 @@ expect_identical(neededBy("ifelse(x1 > 0, rare, 0)"), "rare")
 # read in the order of the rows
 expect_identical(neededBy("cumsum(v)"), "v")
 expect_identical(neededBy("I(v - mean(v))"), "v")
+# and gives the right value where the new rows have it
+outside <- fitTo(y ~ x1 + cumsum(v))
+inside <- fitTo(y ~ x1 + cumsum(v), whole)
+for (rows in newRows) {
+  expect_equal(predict(outside, rows), predict(inside, rows))
+  expect_error(predict(outside, without(rows)), lacking)
+}
 # a term that uses all rows, beside what has room for a value for each
 for (term in c(
   "I((x1 - mean(x1)) * coef(model)[2])",
@@ -405,7 +412,8 @@ stateAreas <- areas$area
 for (term in c(
   "I(v + sapply(state, function(s) stateAreas[stateNames == s]))",
   "I(v * unlist(lapply(state, function(s) stateAreas[[match(s, stateNames)]])))",
-  "I(v + stateAreas[match(state, stateNames)])"
+  "I(v + stateAreas[match(state, stateNames)])",
+  "I(cumsum(v) * stateAreas[[40]])"
 )) {
   expect_identical(neededBy(term, states), "v", info = term)
 }

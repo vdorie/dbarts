@@ -2256,12 +2256,12 @@ storeExpression <- function(
         NA
       ))
   }
-  anyCuts <- FALSE
+  largest <- NULL
   follows <- function(cut) {
     if (!cuts(cut)) {
       return(FALSE)
     }
-    anyCuts <<- TRUE
+    largest <<- cut
     isOrdered(cut)
   }
   # the fewest that have to; of many, a few or all but a few are tried
@@ -2276,13 +2276,11 @@ storeExpression <- function(
       break
     }
   }
-  if (is.null(cut) && !anyCuts) {
-    return(result(held = TRUE))
-  }
   if (is.null(cut)) {
-    # the order of the rows matters, cumsum(v)
+    # the order of the rows matters, cumsum(v), which new rows with those can
+    # give, or the values are had by no name
     others <- countValues(expr) + sum(counts[!names(counts) %in% perRow])
-    return(result(perRow, length(perRow) == 0L || others >= n))
+    return(result(largest, length(largest) == 0L || others >= n))
   }
   # Values that repeat may agree with those of other rows. What stayed is a
   # value for each row if its row alone changes when it is missing there.
