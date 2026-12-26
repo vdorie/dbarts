@@ -572,8 +572,9 @@ publishedProblems <- list(
   # heHahn in two settings: the predictors are uniform on -2 to 2, not standard
   # normal, and BART has 30 trees, not 200 (the arm heHahn30). The rows, the
   # number of predictors, the functions, the noise and the chain are the same.
-  # The script scores 5,000 new rows, and the suite 1,000. That the script made
-  # the table is inferred from its columns and from the match.
+  # The script fits the BART package and scores 5,000 new rows, the suite 1,000.
+  # That the script made the table is inferred from its columns and from most of
+  # the difference in coverage and width going away at its settings.
   index10kUniform = problem(
     "known",
     makeHeHahn(10000L, "singleindex", "uniform"),

@@ -198,7 +198,7 @@ noting as prior art: sigma by iteration, **percent acceptance of MH
 proposals per iteration**, average leaves per tree and average tree depth
 (Figure 4). Its nine-dataset bake-off is boston, triazine, ozone,
 baseball, wine.red, ankara, wine.white, pole and compactiv, 10-fold CV
-averaged over 20 replicates; random forests have the lower RMSE of the three
+averaged over 20 replicates; random forests have the lowest RMSE of the three
 on triazine, ozone and pole, differences the paper did not test (Table 3).
 
 ### 1.6 Ronen, Saarinen, Tan, Duncan and Yu 2022
