@@ -486,7 +486,10 @@ padOmittedRows <- function(naOmitted, x) {
 ## frame's automatic names count as "1".."n", and a matrix, sparse matrix or
 ## vector without them gives NULL, as lm.fit does.
 observationRowNames <- function(x) {
-  if (is.data.frame(x) || is.matrix(x) || inherits(x, "dgCMatrix")) {
+  if (is.data.frame(x) && isTRUE(attr(x, "unnamed"))) {
+    # a plain list's rows (newRows)
+    NULL
+  } else if (is.data.frame(x) || is.matrix(x) || inherits(x, "dgCMatrix")) {
     rownames(x)
   } else {
     NULL
@@ -2763,7 +2766,7 @@ formulaTermOffset <- function(x.train, newdata, argument) {
   if (is.null(offsets)) {
     return(NULL)
   }
-  if (!is.data.frame(newdata) && !(is.list(newdata) && !is.object(newdata))) {
+  if (!is.data.frame(newdata)) {
     stop(
       "the fit's formula has an offset() term, which is evaluated on '",
       argument,
@@ -2773,10 +2776,12 @@ formulaTermOffset <- function(x.train, newdata, argument) {
     )
   }
   predvars <- attr(terms, "predvars")
-  refuseOutsideVariables(terms, newdata, offsets)
+  reads <- columnsRead(terms, offsets)
+  columns <- readColumns(newdata, reads)
+  refuseOutsideVariables(terms, columns, offsets)
   refuseMissingVariables(
-    columnsRead(terms, offsets),
-    newdata,
+    reads,
+    columns,
     argument,
     "the formula's offset() term"
   )
@@ -2784,8 +2789,12 @@ formulaTermOffset <- function(x.train, newdata, argument) {
   result <- numeric(n)
   values <- storedValues(attr(terms, "values"))
   for (i in offsets) {
-    value <- eval(predvars[[i + 1L]], newdata, values)
-    value <- as.double(rowValues(value, n))
+    value <- rowValues(eval(predvars[[i + 1L]], columns, values), n)
+    # as the fit does, which takes TRUE as 1 in an offset() term
+    if (!is.logical(value)) {
+      refuseNonNumericOffset(value)
+    }
+    value <- as.double(unlist(value, use.names = FALSE))
     if (length(value) != n && length(value) != 1L) {
       stop(
         "the formula's offset() term '",
@@ -2854,18 +2863,18 @@ offsetArgumentFormula <- function(
 ## training row, and evaluated nowhere else.
 matrixOffsetArgument <- list(training.rows = TRUE, matrix = TRUE)
 
-## The 'weights' argument of a formula fit as written when it names columns of
-## the fit's data, kept in the data object's written slot: a one-sided formula
-## of the expression as it is stored (storeExpression), with the columns it needs
-## as its "reads" and what else it is evaluated with as its "values", so that
+## The 'weights' argument of a formula fit as written when it names what has a
+## value for each row, a column of the fit's data or a variable outside them,
+## kept in the data object's written slot: a one-sided formula of the expression
+## as it is stored (storeExpression), with the columns new rows need for it as
+## its "reads" and what else it is evaluated with as its "values", so that
 ## predict finds them in newdata and never in the caller's frame. NULL where the
-## weights read no column: a vector, a constant, or a fit with no data to name
-## columns.
+## weights name no such thing: a vector, a constant, or one that new rows cannot
+## have.
 weightsArgumentFormula <- function(expr, env, data) {
   # d$w reads a vector from an object, not a column of the data
   if (
     is.null(expr) ||
-      is.null(data) ||
       isDotsReference(expr) ||
       any(c("$", "@") %in% all.names(expr))
   ) {
@@ -2875,13 +2884,13 @@ weightsArgumentFormula <- function(expr, env, data) {
   if (
     is.null(stored) ||
       stored$held ||
-      length(setdiff(stored$reads, stored$outside)) == 0L
+      length(stored$reads) == 0L
   ) {
     return(NULL)
   }
   formula <- stats::as.formula(call("~", stored$expr), env = baseenv())
   attr(formula, "reads") <- stored$reads
-  values <- stored$values[setdiff(names(stored$values), stored$outside)]
+  values <- stored$values[setdiff(names(stored$values), stored$reads)]
   attr(formula, "values") <- if (length(values) > 0L) values
   formula
 }
@@ -2972,29 +2981,29 @@ evaluateOffsetArgument <- function(argument, newdata, training = FALSE) {
   if (is.null(argument)) {
     return(NULL)
   }
-  data <- if (
-    is.data.frame(newdata) || (is.list(newdata) && !is.object(newdata))
-  ) {
-    newdata
-  } else if (is.matrix(newdata) && !is.null(colnames(newdata))) {
-    as.data.frame(newdata)
-  }
+  data <- readColumns(
+    newdata,
+    c(all.vars(argument$formula), argument$outside)
+  )
   given <- !is.null(argument$outside) && all(argument$outside %in% names(data))
   if (isTRUE(argument$training.rows) && !training && !given) {
     return(FALSE)
   }
   n <- numNewRows(newdata)
   value <- tryCatch(
-    as.double(rowValues(
-      eval(argument$formula[[2L]], data, storedValues(argument$values)),
-      n
-    )),
+    eval(argument$formula[[2L]], data, storedValues(argument$values)),
     error = function(e) NULL
   )
-  if (is.null(value) || (length(value) != 1L && length(value) != n)) {
+  if (is.null(value)) {
     return(FALSE)
   }
-  value
+  # what the fit refuses as an offset is refused here
+  refuseNonNumericOffset(value)
+  value <- valuePerRow(value, "offset", n)
+  if (length(value) != 1L && length(value) != n) {
+    return(FALSE)
+  }
+  as.double(value)
 }
 
 ## Stops where a fit's offset has no value on the rows of the argument named
@@ -3168,18 +3177,41 @@ denseColumn <- function(column) {
   }
 }
 
-## A plain list of columns as a data frame. as.data.frame() refuses a sparse one,
-## which is held as it is.
-dataFrameOfColumns <- function(columns) {
-  n <- numNewRows(columns)
-  sparse <- vapply(columns, isSparseDataFrameColumn, FALSE)
-  columns[!sparse] <- lapply(columns[!sparse], rowValues, n)
-  frame <- as.data.frame(columns[!sparse], optional = TRUE)
-  if (!any(sparse)) {
-    return(frame)
+# The variables 'x' of test rows with each that is one column of numbers held as
+# the fit held it: as a vector, whose predictor is 'X', or as a matrix of one
+# column, whose predictor is 'X.1' or has the column's own name after the dot.
+singleColumnsAsTrained <- function(x, predictorNames, termLabels) {
+  for (j in seq_along(x)) {
+    column <- x[[j]]
+    name <- names(x)[j]
+    if (NCOL(column) != 1L || is.na(name) || !nzchar(name)) {
+      next
+    }
+    sparse <- isSparseDataFrameColumn(column) &&
+      !methods::is(column, "sparseFactor")
+    if (!sparse && !is.numeric(column) && !is.logical(column)) {
+      next
+    }
+    fitted <- if (name %in% termLabels && !anyNA(predictorNames)) {
+      predictorNames[resolveTermColumns(name, predictorNames, termLabels)]
+    }
+    if (length(fitted) == 1L && startsWith(fitted, paste0(name, "."))) {
+      column <- if (sparse) {
+        asDgCMatrix(methods::as(column, "sparseMatrix"))
+      } else {
+        matrix(column, ncol = 1L)
+      }
+      dimnames(column) <- list(NULL, substring(fitted, nchar(name) + 2L))
+      x[[j]] <- column
+    } else if (length(dim(column)) > 0L) {
+      x[[j]] <- if (sparse) {
+        methods::as(column, "sparseVector")
+      } else {
+        as.vector(column)
+      }
+    }
   }
-  columns[!sparse] <- frame
-  structure(columns, class = "data.frame", row.names = .set_row_names(n))
+  x
 }
 
 validateXTest <- function(
@@ -3198,14 +3230,7 @@ validateXTest <- function(
   if (is.null(x.test)) {
     return(x.test)
   }
-  # a plain list of columns is the data frame it holds, as predict.lm reads
-  # one
-  if (is.list(x.test) && !is.object(x.test)) {
-    if (length(x.test) == 0L || length(unique(lengths(x.test))) != 1L) {
-      stop("'test' must be a data frame, a matrix or a vector")
-    }
-    x.test <- dataFrameOfColumns(x.test)
-  }
+  x.test <- newRows(x.test, "test")
   x.test <- asNumericPredictors(x.test)
   # a vector is one row, its names those of the columns
   if (is.numeric(x.test) && is.null(dim(x.test)) && length(x.test) > 0L) {
@@ -3320,6 +3345,7 @@ validateXTest <- function(
           x.test <- sparseColumns
         }
       }
+      x.test <- singleColumnsAsTrained(x.test, predictorNames, termLabels)
       x.test <- mapFactorColumnsToTrainingLevels(
         x.test,
         predictorNames,
@@ -3330,6 +3356,7 @@ validateXTest <- function(
       if (!is.null(termLabels)) {
         x.test <- replayTerms(x.test, termLabels)
       }
+      x.test <- singleColumnsAsTrained(x.test, predictorNames, termLabels)
       if (!is.null(factorLevels)) {
         # trained with factors unexpanded: code against the training levels
         x.test <- mapFactorColumnsToTrainingLevels(
@@ -3371,7 +3398,7 @@ validateXTest <- function(
   # any other sparse Matrix class takes the same path as its dgCMatrix
   x.test <- asDgCMatrix(x.test)
   if (inherits(x.test, "dgCMatrix")) {
-    if (!is.null(factorLevels)) {
+    if (any(lengths(factorLevels) > 0L)) {
       stop(
         "a sparse matrix test set cannot supply values for a ",
         "categorical training column; supply 'test' as a dense matrix or ",
@@ -3635,7 +3662,7 @@ getTestOffset <- quote({
     # rows, as predict.lm evaluates an offset in newdata
     if (
       !testIsMissing &&
-        (is.data.frame(test) || (is.list(test) && !is.object(test))) &&
+        is.data.frame(test) &&
         any(names(test) == testOffsetName)
     ) {
       return(list(
@@ -3697,7 +3724,7 @@ getTestOffset <- quote({
     places <- c(
       if (
         !testIsMissing &&
-          (is.data.frame(test) || (is.list(test) && !is.object(test))) &&
+          is.data.frame(test) &&
           any(all.vars(testOffset) %in% names(test))
       ) {
         rowPlaces(test, testOffsetEnclos)
@@ -4752,16 +4779,115 @@ valuePerRow <- function(value, argument, n, single = TRUE, rows = NULL) {
   value
 }
 
-# The number of rows of new data, given as a data frame, a matrix, a plain list
-# of columns or a vector, which is one row.
-numNewRows <- function(newdata) {
-  if (is.list(newdata) && !is.object(newdata)) {
-    if (length(newdata) > 0L) NROW(newdata[[1L]]) else 0L
-  } else if (is.numeric(newdata) && is.null(dim(newdata))) {
-    1L
-  } else {
-    NROW(newdata)
+# New rows in the form that every reader of them takes, whoever holds them: a
+# plain list of columns is a data frame, as predict.lm reads one, and a column of
+# a list or a data frame is ordinary (rowValues), or as given where it is sparse.
+# In a list one value stands for every row, as in data.frame(). A matrix and a
+# vector, which is one row, stay as they are, and so does a data frame's own
+# matrix of one column, which the fit may read as X[, 1]. A list's rows have no
+# names.
+# 'argument' is what a refusal calls the rows.
+newRows <- function(rows, argument = "newdata") {
+  if (is.data.frame(rows)) {
+    for (j in which(vapply(rows, isS4, NA))) {
+      if (!isSparseDataFrameColumn(rows[[j]])) {
+        rows[[j]] <- rowValues(rows[[j]], nrow(rows))
+      }
+    }
+    return(rows)
   }
+  if (!is.list(rows) || is.object(rows)) {
+    return(rows)
+  }
+  if (length(rows) == 0L) {
+    stop("'", argument, "' must be a data frame, a matrix or a vector")
+  }
+  n <- numListRows(rows)
+  rows <- lapply(rows, function(column) {
+    if (isSparseDataFrameColumn(column) && NROW(column) == n) {
+      return(column)
+    }
+    column <- rowValues(column, n)
+    if (is.null(dim(column)) && is.atomic(column) && length(column) == 1L) {
+      rep(column, n)
+    } else {
+      column
+    }
+  })
+  if (any(vapply(rows, NROW, 0L) != n)) {
+    stop(
+      "the columns of '",
+      argument,
+      "' do not all have the same number of rows",
+      call. = FALSE
+    )
+  }
+  # as.data.frame() would refuse a sparse column and take a matrix apart
+  whole <- vapply(rows, function(v) isS4(v) || length(dim(v)) > 1L, NA)
+  frame <- as.data.frame(rows[!whole], optional = TRUE)
+  if (any(whole)) {
+    if (is.null(names(rows))) {
+      names(rows) <- rep("", length(rows))
+    }
+    rows[!whole] <- frame
+    frame <- structure(
+      rows,
+      class = "data.frame",
+      row.names = .set_row_names(n)
+    )
+  }
+  attr(frame, "unnamed") <- TRUE
+  frame
+}
+
+# The number of rows that a plain list of columns has. A matrix of one row is a
+# row, or a value for each row that a longer column shows there to be; where
+# every column is one, of the same width, they are values.
+numListRows <- function(columns) {
+  rows <- vapply(columns, NROW, 0L)
+  widths <- vapply(columns, NCOL, 0L)
+  if (all(rows == 1L) && all(widths == widths[1L])) widths[1L] else max(rows)
+}
+
+# The number of rows of new data (newRows).
+numNewRows <- function(rows) {
+  if (is.numeric(rows) && is.null(dim(rows))) 1L else NROW(rows)
+}
+
+# The names of the columns of new data (newRows), NULL where they have none.
+newRowsNames <- function(rows) {
+  if (is.environment(rows)) {
+    NULL
+  } else if (is.data.frame(rows) || is.null(dim(rows))) {
+    names(rows)
+  } else {
+    colnames(rows)
+  }
+}
+
+# The columns of new data (newRows) for an expression to be evaluated on, as a
+# data frame, those named in 'read' ordinary. The others are there for one read
+# by get("w"), and are left out where they would be a sparse matrix written out.
+readColumns <- function(rows, read) {
+  n <- numNewRows(rows)
+  names <- newRowsNames(rows)
+  columns <- if (is.null(names)) {
+    structure(list(), names = character())
+  } else if (is.data.frame(rows)) {
+    withReadColumnsDense(rows, read)
+  } else if (is.null(dim(rows))) {
+    rows
+  } else {
+    if (isSparseDataFrameColumn(rows)) {
+      rows <- rows[, names %in% read, drop = FALSE]
+    }
+    as.data.frame(as.matrix(rows), optional = TRUE)
+  }
+  structure(
+    as.list(columns),
+    class = "data.frame",
+    row.names = .set_row_names(n)
+  )
 }
 
 # The refusal of a matrix where a value for each row is taken. A matrix 'offset'
@@ -5574,13 +5700,11 @@ dbartsData <- function(
           stop("'weights' must have the same length as 'y'")
         }
       }
-      if (!dataIsMissing) {
-        weightsArgument <- weightsArgumentFormula(
-          writtenCall(matchedCall)$weights,
-          environment(formula),
-          data
-        )
-      }
+      weightsArgument <- weightsArgumentFormula(
+        writtenCall(matchedCall)$weights,
+        environment(formula),
+        if (!dataIsMissing) data
+      )
     }
 
     modelFrameCall <- matchedCall
@@ -6050,6 +6174,7 @@ dbartsData <- function(
   x.test <- NULL
   testRowNames <- NULL
   if (!testIsMissing && !is.null(test)) {
+    test <- newRows(test, "test")
     testRowNames <- observationRowNames(test)
     refuseMatrixOfCodes(test, x, "'test'")
     x.test <- validateXTest(test, x)
@@ -6167,12 +6292,15 @@ dbartsData <- function(
         )),
         list(data = test)
       )
-      # a column of the data that the expression names has to be in the test
-      # frame: a variable of that name elsewhere is not the column, so the
-      # test rows would read weights the fit never meant for them
+      # what the expression names that has a value for each row has to be in
+      # the test frame: a variable of that name elsewhere is not the test rows',
+      # which would read weights the fit never meant for them
       absentColumns <- absentTestWeightColumns(
         weightsExpression,
-        if (!dataIsMissing) formulaDataNames(data),
+        c(
+          if (!dataIsMissing) formulaDataNames(data),
+          if (!is.null(weightsArgument)) weightsColumns(weightsArgument)
+        ),
         test
       )
       tryResult <- if (length(absentColumns) > 0L) {

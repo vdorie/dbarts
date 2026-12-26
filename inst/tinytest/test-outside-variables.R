@@ -136,6 +136,66 @@ expect_error(
   "'v/2', which has one value for each training row"
 )
 
+# the weights of a predictive draw are read as the weights of a column are, and
+# at 1 where the new rows have none
+u <- rep_len(1:3, n) / 2
+few <- data.frame(x1 = d$x1[1:4], u = c(0, 1, 2, 0))
+known <- cbind(d, u = u)
+groups <- rep_len(1:4, n)
+response <- d$y
+x1 <- d$x1
+varying <- function(formula, ..., door = bart) {
+  suppressMessages(eval(substitute(
+    door(
+      formula,
+      weights = u / 2,
+      n.trees = 5L,
+      n.samples = 4L,
+      n.burn = 2L,
+      n.chains = 1L,
+      n.threads = 1L,
+      keepTrees = TRUE,
+      verbose = FALSE,
+      seed = 3L,
+      ...
+    )
+  )))
+}
+fits <- list(
+  varying(y ~ x1, d),
+  varying(y ~ x1, d, door = rbart_vi, group.by = groups, n.thin = 1L),
+  varying(response ~ x1)
+)
+insides <- list(
+  varying(y ~ x1, known),
+  varying(y ~ x1, known, door = rbart_vi, group.by = groups, n.thin = 1L),
+  varying(y ~ x1, known)
+)
+draws <- function(fit, rows) {
+  set.seed(8)
+  if (inherits(fit, "rbart")) {
+    predict(fit, rows, group.by = 1:4, type = "ppd")
+  } else {
+    predict(fit, rows, type = "ppd")
+  }
+}
+for (i in seq_along(fits)) {
+  for (rows in list(few, as.list(few))) {
+    expect_silent(own <- draws(fits[[i]], rows))
+    expect_equal(unname(is.na(own[1L, ])), few$u == 0, info = i)
+    expect_equal(own, draws(insides[[i]], rows), info = i)
+    expect_warning(
+      none <- draws(fits[[i]], rows["x1"]),
+      "assume weight 1; add the column 'u' to 'newdata'",
+      info = i
+    )
+    expect_false(anyNA(none), info = i)
+  }
+}
+# a test sample's too: the training rows' values are not its own
+expect_equal(varying(y ~ x1, d, test = few)$weights.test, few$u / 2)
+expect_null(varying(y ~ x1, d, test = d["x1"])$weights.test)
+
 # model.frame and model.matrix ------------------------------------------------
 
 outside <- fitTo(y ~ x1 + v)

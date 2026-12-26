@@ -69,7 +69,7 @@ binomialObserved <- function(y, type) {
 }
 
 # The trials new rows of a count fit carry (dec-B638, dec-B741): the fit's
-# response expression, as its formula wrote it, evaluated on the data frame
+# response expression, as its formula wrote it, evaluated on the columns of
 # 'newdata' to a matrix of 'width' columns of non-negative whole numbers,
 # whose row totals are the trials. Where a variable the expression reads is
 # absent from newdata, or missing at a row, the expression is evaluated with
@@ -89,14 +89,15 @@ countNewDataTrials <- function(
   what,
   argument = "newdata"
 ) {
-  if (is.null(response) || !is.data.frame(newdata) || nrow(newdata) == 0L) {
+  numRows <- if (is.null(response)) 0L else numNewRows(newdata)
+  if (numRows == 0L) {
     return(NULL)
   }
   expression <- response[[2L]]
   columns <- all.vars(expression)
+  newdata <- readColumns(newdata, columns)
   present <- intersect(columns, names(newdata))
   prefix <- paste0("'", argument, "': ")
-  numRows <- nrow(newdata)
   # a character or factor column is not a count, as at fit time, and is
   # refused before arithmetic on it can warn
   unknown <- rep_len(length(present) < length(columns), numRows)
@@ -130,6 +131,17 @@ countNewDataTrials <- function(
     value
   })
   if (any(vapply(rounds, is.null, NA))) {
+    if (length(present) == length(columns) && length(columns) > 0L) {
+      stop(
+        prefix,
+        "the response '",
+        deparse1(expression),
+        "' does not give ",
+        width,
+        " columns of counts",
+        call. = FALSE
+      )
+    }
     return(NULL)
   }
   # a row no probe reached reads the same in every round; its counts are the
@@ -823,11 +835,11 @@ trainingRowWeights <- function(object, weights, type) {
 ## (weightsArgumentFormula).
 weightsColumns <- function(argument) attr(argument, "reads")
 
-## The weights a fit read from a column of its data, found in newdata alone
-## (dec-B648): the fit's recorded weights expression evaluated on newdata, its
-## names all columns there, never in the caller's frame. NULL where the fit's
-## weights were not a column, newdata lacks one of its columns, or the value is
-## not one number per row; the rows then draw as they do with no weights.
+## The weights a fit read by name, from its data or outside them, found in
+## newdata alone (dec-B648): the fit's recorded weights expression evaluated on
+## newdata, its names all columns there, never in the caller's frame. NULL where
+## the fit's weights had no name to ask for or newdata lacks one of the columns;
+## the rows then draw as they do with no weights.
 newdataWeightsColumn <- function(object, newdata) {
   argument <- dataWritten(object$fit$data, "weights")
   if (is.null(argument)) {
@@ -836,51 +848,38 @@ newdataWeightsColumn <- function(object, newdata) {
   if (is.null(argument)) {
     return(NULL)
   }
-  columns <- if (is.data.frame(newdata)) {
-    newdata
-  } else if (is.matrix(newdata) && !is.null(colnames(newdata))) {
-    as.data.frame(newdata)
-  } else if (is.list(newdata) && !is.object(newdata)) {
-    newdata
-  }
+  columns <- readColumns(newdata, weightsColumns(argument))
   if (!all(weightsColumns(argument) %in% names(columns))) {
     return(NULL)
   }
-  value <- tryCatch(
+  columnWeights(
     eval(argument[[2L]], columns, storedValues(attr(argument, "values"))),
-    error = function(e) NULL
+    numNewRows(newdata),
+    fitEngineFamily(object),
+    "the fit's weights column in 'newdata'"
   )
-  n <- numNewRows(newdata)
-  value <- rowValues(value, n)
-  if (is.null(dim(value)) && length(value) == n) {
-    if (is.character(value) || is.factor(value) || is.logical(value)) {
-      stop(
-        "the fit's weights column in 'newdata' must be numeric",
-        call. = FALSE
-      )
-    }
-  }
-  if (
-    !is.numeric(value) ||
-      !is.null(dim(value)) ||
-      length(value) != n
-  ) {
-    return(NULL)
-  }
-  value <- as.double(value)
-  # the values present are held to the fit's rule, as a test frame's are
+}
+
+## The weights 'value', read from columns of the 'n' new rows, as numbers. What
+## the fit refuses as weights is refused here in its words, after 'what'; a
+## missing one is its row's to answer.
+columnWeights <- function(value, n, family, what) {
   tryCatch(
-    refuseFamilyWeightValues(
-      value[!is.na(value)],
-      fitEngineFamily(object),
-      "the fit's weights column in 'newdata'"
-    ),
+    {
+      value <- valuePerRow(value, "weights", n, single = FALSE)
+      if (!is.numeric(value)) {
+        stop(what, " must be numeric")
+      }
+      if (length(value) != n) {
+        stop("'weights' must have one value for each row")
+      }
+      value <- as.double(value)
+      refuseFamilyWeightValues(value[!is.na(value)], family, what)
+    },
     error = function(e) {
       message <- conditionMessage(e)
       stop(
-        if (!grepl("weights column", message, fixed = TRUE)) {
-          "the fit's weights column in 'newdata': "
-        },
+        if (!grepl(what, message, fixed = TRUE)) paste0(what, ": "),
         message,
         call. = FALSE
       )
@@ -1594,6 +1593,7 @@ predict.bart <- function(
     ))
   }
 
+  newdata <- newRows(newdata)
   weights <- readPredictWeights(weights, numNewRows(newdata))
   # a binomial's new rows giving its trials, and no weights stated, draw at
   # them (dec-B638, dec-B734); a row whose trials are unknown is answered by
@@ -2354,12 +2354,7 @@ warnPredictiveNewdataWeightOne <- function(object, newdata, source = object) {
     return(invisible(NULL))
   }
   columns <- fitWeightsColumns(source)
-  have <- if (is.data.frame(newdata) || is.list(newdata)) {
-    names(newdata)
-  } else {
-    colnames(newdata)
-  }
-  warnPredictiveWeightOne("newdata", setdiff(columns, have))
+  warnPredictiveWeightOne("newdata", setdiff(columns, newRowsNames(newdata)))
   invisible(NULL)
 }
 
@@ -2762,9 +2757,7 @@ predictBasisByName <- function(value, newdata, forest) {
   if (is.null(name)) {
     return(value)
   }
-  column <- if (is.list(newdata) && !is.data.frame(newdata)) {
-    newdata[[name]]
-  } else if (!is.null(newdata)) {
+  column <- if (!is.null(newdata)) {
     namedBlockColumns(newdata, name)[[name]]
   }
   if (!is.null(column)) {
@@ -3607,6 +3600,7 @@ predict.bartMultinomial <- function(
     "offset",
     identical(object$levels.source, "index")
   )
+  newdata <- newRows(newdata)
   weights <- readPredictWeights(weights, numNewRows(newdata))
   # a count fit's new rows giving its trials, and no weights stated, draw at
   # them, as a binomial's do (dec-B741)
@@ -4053,6 +4047,7 @@ predict.bartOrdinal <- function(
   # after the store check, whose absence the default here would otherwise
   # report as a missing slot
   n.threads <- validatePredictThreads(n.threads)
+  newdata <- newRows(newdata)
   weights <- readPredictWeights(weights, numNewRows(newdata))
   offset <- predictTermOffset(object$fit$data, newdata, offset)
   column <- if (type == "ppd" && is.null(weights)) {
@@ -4433,6 +4428,7 @@ predict.bartNegbin <- function(
   # after the store check, whose absence the default here would otherwise
   # report as a missing slot
   n.threads <- validatePredictThreads(n.threads)
+  newdata <- newRows(newdata)
   weights <- readPredictWeights(weights, numNewRows(newdata))
   offset <- predictTermOffset(object$fit$data, newdata, offset)
   # a missing offset or weight row is incomplete the same way an unroutable
@@ -5302,6 +5298,7 @@ predict.bartHurdle <- function(
       na.action
     ))
   }
+  newdata <- newRows(newdata)
   weights <- readPredictWeights(weights, numNewRows(newdata))
   if (is.null(object$zero[["fit"]]) || !object$zero$fit$control@keepTrees) {
     refuseWithoutTrees("predict")

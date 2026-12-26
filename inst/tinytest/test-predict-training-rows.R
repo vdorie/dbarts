@@ -1705,12 +1705,12 @@ expect_identical(
 )
 expect_error(
   predict(fit.l, list(a = 1:2, b = 1:3, g = "p")),
-  pattern = "'test' must be a data frame, a matrix or a vector",
+  pattern = "the columns of 'newdata' do not all have the same number of rows",
   fixed = TRUE
 )
 expect_error(
   predict(fit.l, list()),
-  pattern = "'test' must be a data frame, a matrix or a vector",
+  pattern = "'newdata' must be a data frame, a matrix or a vector",
   fixed = TRUE
 )
 

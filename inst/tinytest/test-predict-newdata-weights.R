@@ -89,10 +89,18 @@ vectorFit <- quick(y ~ x1 + x2, d, weights = d$w)
 expect_null(vectorFit$fit$data@written$weights)
 expect_identical(drawn(vectorFit, d), drawn(vectorFit, noColumn))
 callerWeights <- d$w
+# one whose weights were a variable outside the data reads a column of that name
 callerFit <- quick(y ~ x1 + x2, d, weights = callerWeights)
 asColumn <- d
 asColumn$callerWeights <- 7
-expect_identical(drawn(callerFit, asColumn), drawn(callerFit, noColumn))
+expect_identical(
+  drawn(callerFit, asColumn),
+  drawn(callerFit, noColumn, weights = 7)
+)
+expect_identical(
+  drawn(callerFit, noColumn),
+  drawn(callerFit, noColumn, weights = 1)
+)
 rm(callerWeights)
 # an expression of columns is evaluated on newdata
 exprFit <- quick(y ~ x1 + x2, d, weights = 2 * w)

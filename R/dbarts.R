@@ -1491,6 +1491,9 @@ dbarts <- function(
     }
     # a written NULL is no test set, as everywhere else
     hazardTestGiven <- !missing(test) && !is.null(test)
+    if (hazardTestGiven) {
+      test <- newRows(test, "test")
+    }
     xForExpansion <- formula
     timeForExpansion <- survival$time
     statusForExpansion <- survival$status

@@ -14,7 +14,6 @@ dat <- data.frame(x1 = rnorm(n), x2 = rnorm(n), w = runif(n, 1, 3))
 dat$y <- dat$x1 + rnorm(n)
 testNoW <- dat[1:8, c("x1", "x2")]
 testWithW <- dat[1:8, c("x1", "x2", "w")]
-wVector <- dat$w
 
 fitWith <- function(...) {
   dbarts::bart(
@@ -66,9 +65,9 @@ expect_silent(fitHeld <- fitWith(test = testWithW, weights = w))
 expect_silent(extract(fitHeld, "ppd", "test"))
 expect_silent(fitted(fitHeld, "ppd", "test"))
 
-# weights that were not a column read at no rows but the training rows': the
+# weights with no name to ask for read at no rows but the training rows': the
 # base text, with no column to name
-expect_silent(fitVector <- fitWith(test = testNoW, weights = wVector))
+expect_silent(fitVector <- fitWith(test = testNoW, weights = dat$w))
 expect_warning(
   extract(fitVector, "ppd", "test"),
   weightOne,

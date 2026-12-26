@@ -34,6 +34,7 @@ forms <- list(
   row = function(v) matrix(v, nrow = 1L),
   array = function(v) array(v, length(v)),
   Matrix = function(v) Matrix::Matrix(v, ncol = 1L),
+  MatrixRow = function(v) Matrix::Matrix(v, nrow = 1L),
   sparse = function(v) Matrix::Matrix(v, ncol = 1L, sparse = TRUE),
   sparseVector = function(v) methods::as(v, "sparseVector")
 )
@@ -77,11 +78,15 @@ predicted <- function(fit, newdata, ...) {
   # a data frame's rows have names, a list's none
   list(unname(draws), said)
 }
-# the new rows as a data frame, for a column one can hold, and as a list
+# the new rows as a data frame, for a column one can hold, and as a list, with
+# the column in every place, the first among them, which shows no row count
 holders <- function(rows, name, value) {
   asList <- rows
   asList[[name]] <- value
-  held <- list(list = asList)
+  held <- lapply(seq_along(rows), function(place) {
+    append(asList[names(rows) != name], asList[name], place - 1L)
+  })
+  names(held) <- paste("list", seq_along(rows))
   if (NROW(value) == m) {
     frame <- as.data.frame(rows)
     frame[[name]] <- value
@@ -141,11 +146,70 @@ for (name in names(fits)) {
     }
   }
 }
+# a matrix, one of the Matrix package and a vector with names, which are to have
+# the fit's columns and no other
+read <- new[c("a", "b", "w", "o")]
+fit <- fitted(y ~ a + b + w + o, d, weights = quote(w), offset = quote(o))
+plain <- predicted(fit, read, type = "ppd")
+expect_true(anyNA(plain[[1L]]))
+for (rows in list(
+  do.call(cbind, read),
+  Matrix::Matrix(do.call(cbind, read)),
+  methods::as(
+    Matrix::Matrix(do.call(cbind, read), sparse = TRUE),
+    "CsparseMatrix"
+  )
+)) {
+  expect_identical(
+    predicted(fit, rows, type = "ppd"),
+    plain,
+    info = class(rows)
+  )
+}
+# one row, one of them the row of weight 0
+for (i in 1:2) {
+  one <- predicted(fit, as.data.frame(read)[i, ], type = "ppd")
+  expect_identical(anyNA(one[[1L]]), i == 1L)
+  expect_null(one[[2L]])
+  for (rows in list(
+    lapply(read, `[`, i),
+    sapply(read, `[`, i),
+    do.call(cbind, read)[i, , drop = FALSE],
+    lapply(read, function(v) matrix(v[i])),
+    lapply(read, function(v) Matrix::Matrix(v[i]))
+  )) {
+    expect_identical(predicted(fit, rows, type = "ppd"), one)
+  }
+}
+# a value a fit does not take as weights is refused, in place of a draw that is
+# said to have none
+unfit <- list(
+  "must be a numeric vector of length n; a 7 x 2 matrix" = cbind(new$w, new$w),
+  "must be numeric" = as.character(new$w),
+  "must be numeric" = factor(new$w),
+  "must be numeric" = new$w > 0
+)
+for (i in seq_along(unfit)) {
+  for (rows in holders(new, "w", unfit[[i]])) {
+    expect_error(
+      predict(fits$gaussian, rows, type = "ppd"),
+      paste0("weights column in 'newdata'.*", names(unfit)[i])
+    )
+  }
+}
+inverse <- fitted(y ~ a + b, d, weights = quote(1 / w))
+expect_error(
+  predict(inverse, holders(new, "w", as.character(new$w))$frame, type = "ppd"),
+  "weights column in 'newdata': non-numeric argument"
+)
 # a fit made from each form reads new rows as the plain fit does
 plain <- predicted(fits$gaussian, new, type = "ppd")
 for (form in names(forms)) {
   # a data frame holds no matrix of one row, and a plain list given to a fit no
   # value of the Matrix package
+  if (form == "MatrixRow") {
+    next
+  }
   own <- if (form == "row") as.list(d) else d
   own$w <- forms[[form]](d$w)
   expect_identical(
@@ -194,6 +258,208 @@ for (name in names(fits)) {
     }
   }
 }
+
+# what a fit refuses as an offset is refused in the new rows
+for (name in names(fits)) {
+  for (value in list(factor(new$o), as.character(new$o))) {
+    for (rows in holders(new, "o", value)) {
+      expect_error(
+        predicted(fits[[name]], rows),
+        "'offset' must be numeric",
+        info = name
+      )
+    }
+  }
+}
+expect_error(
+  predict(fits$argument, holders(new, "o", cbind(new$o, 1))$frame),
+  "'offset' must be a numeric vector of length n or a single number; a 7 x 2"
+)
+
+# ---- predictors ---------------------------------------------------------------
+
+fits <- list(
+  formula = fitted(y ~ a + b, d),
+  term = fitted(y ~ poly(a, 2) + b, d),
+  frame = fitted(d[c("a", "b")], d$y),
+  matrix = fitted(as.matrix(d[c("a", "b")]), d$y),
+  rbart = fitted(y ~ a + b, d, group.by = g, door = dbarts::rbart_vi)
+)
+for (name in names(fits)) {
+  plain <- predicted(fits[[name]], as.data.frame(new[1:2]))
+  for (form in names(forms)) {
+    for (column in c("a", "b")) {
+      rows <- holders(new[1:2], column, forms[[form]](new[[column]]))
+      rows$both <- lapply(new[1:2], forms[[form]])
+      if (name == "term" && form == "column" && column == "a") {
+        # poly() itself refuses a matrix of one column, as in lm
+        rows$frame <- NULL
+      }
+      for (holder in names(rows)) {
+        expect_equal(
+          predicted(fits[[name]], rows[[holder]]),
+          plain,
+          info = paste(name, form, column, holder)
+        )
+      }
+    }
+  }
+}
+# a list holds a matrix that is one term of the fit
+wide <- d
+wide$X <- cbind(d$a, d$b)
+fit <- fitted(y ~ X + w, wide)
+rows <- list(X = cbind(new$a, new$b), w = new$w)
+frame <- data.frame(w = new$w)
+frame$X <- rows$X
+expect_identical(predicted(fit, rows), predicted(fit, frame))
+expect_identical(predicted(fit, rows[2:1]), predicted(fit, frame))
+# a matrix of one column and a vector stand for one another, in fit and new rows
+for (names in list(NULL, "q")) {
+  wide$X <- matrix(d$a, ncol = 1L, dimnames = list(NULL, names))
+  frame$X <- matrix(new$a, ncol = 1L, dimnames = list(NULL, names))
+  vectors <- data.frame(X = new$a, w = new$w)
+  fits$shape <- fitted(y ~ X + w, wide)
+  plain <- predicted(fits$shape, frame)
+  for (rows in list(as.list(frame), vectors, as.list(vectors))) {
+    expect_identical(predicted(fits$shape, rows), plain)
+  }
+  indexed <- fitted(y ~ X[, 1] + w, wide)
+  expect_silent(predict(indexed, frame))
+}
+# and so do the sparse forms, whichever the fit holds
+few <- rep_len(c(0, 0, 1, 2), n)
+for (held in c("sparse", "sparseVector")) {
+  wide$X <- forms[[held]](few)
+  fit <- fitted(y ~ X + w, wide)
+  plain <- predicted(fit, data.frame(X = few[1:m], w = new$w))
+  for (form in names(forms)) {
+    rows <- holders(list(X = few[1:m], w = new$w), "X", forms[[form]](few[1:m]))
+    for (holder in names(rows)) {
+      expect_equal(
+        predicted(fit, rows[[holder]]),
+        plain,
+        info = paste(held, form, holder)
+      )
+    }
+  }
+}
+# and one value for every row, as in data.frame()
+expect_identical(
+  predicted(fits$formula, list(a = 1, b = new$b)),
+  predicted(fits$formula, data.frame(a = 1, b = new$b))
+)
+
+# ---- the trials of a count response -------------------------------------------
+
+d$trials <- rep_len(1:3, n)
+d$k <- rep_len(c(0, 1, 1, 2), n)
+d$k <- pmin(d$k, d$trials)
+d$j <- d$trials - d$k
+counts <- c(new[1:2], list(trials = rep_len(c(5, 40), m), k = rep(0, m)))
+counts$j <- counts$trials
+fits <- list(
+  binomial = function(...) {
+    fitted(cbind(k, trials - k) ~ a + b, d, family = "binomial", ...)
+  },
+  multinomial = function(...) {
+    fitted(cbind(k, j, 1) ~ a + b, d, family = "multinomial", ...)
+  }
+)
+drawn <- function(fit) {
+  set.seed(8)
+  unname(extract(fit, "ppd", sample = "test"))
+}
+for (name in names(fits)) {
+  fit <- fits[[name]]()
+  frame <- as.data.frame(counts)
+  plain <- predicted(fit, frame, type = "ppd")
+  expect_true(max(plain[[1L]]) > 5, info = name)
+  tested <- fits[[name]](test = frame)
+  expect_true(max(drawn(tested)) > 5, info = name)
+  for (form in names(forms)) {
+    for (column in if (name == "binomial") c("trials", "k") else c("j", "k")) {
+      rows <- holders(counts, column, forms[[form]](counts[[column]]))
+      for (holder in names(rows)) {
+        expect_identical(
+          predicted(fit, rows[[holder]], type = "ppd"),
+          plain,
+          info = paste(name, form, column, holder)
+        )
+      }
+    }
+    for (rows in rows[c("list 1", "frame")]) {
+      if (!is.null(rows)) {
+        expect_identical(
+          drawn(fits[[name]](test = rows)),
+          drawn(tested),
+          info = paste(name, form)
+        )
+      }
+    }
+  }
+}
+counted <- fitted(
+  cbind(k, trials - k) ~ a + b + trials + k,
+  d,
+  family = "binomial"
+)
+rows <- counts[c("a", "b", "trials", "k")]
+expect_identical(
+  predicted(counted, do.call(cbind, rows), type = "ppd"),
+  predicted(counted, as.data.frame(rows), type = "ppd")
+)
+expect_error(
+  predict(
+    fits$binomial(),
+    holders(counts, "k", cbind(counts$k, 0))$frame,
+    type = "ppd"
+  ),
+  "the response 'cbind(k, trials - k)' does not give 2 columns of counts",
+  fixed = TRUE
+)
+
+# ---- the weights and the offset of test rows -----------------------------------
+
+plain <- fitted(
+  category ~ a + b,
+  d,
+  weights = quote(zero),
+  family = "multinomial",
+  test = as.data.frame(new)
+)
+shifted <- fitted(y ~ a + b, d, offset = quote(o), test = as.data.frame(new))
+expect_true(anyNA(drawn(plain)))
+for (form in names(forms)) {
+  for (rows in holders(new, "zero", forms[[form]](new$zero))) {
+    fit <- fitted(
+      category ~ a + b,
+      d,
+      weights = quote(zero),
+      family = "multinomial",
+      test = rows
+    )
+    expect_identical(drawn(fit), drawn(plain), info = form)
+  }
+  for (rows in holders(new, "o", forms[[form]](new$o))) {
+    fit <- fitted(y ~ a + b, d, offset = quote(o), test = rows)
+    expect_identical(
+      unname(fit$yhat.test),
+      unname(shifted$yhat.test),
+      info = form
+    )
+  }
+}
+expect_error(
+  fitted(
+    category ~ a + b,
+    d,
+    weights = quote(zero),
+    family = "multinomial",
+    test = holders(new, "zero", as.character(new$zero))$frame
+  ),
+  "'weights.test' must be numeric"
+)
 
 # ---- weights and an offset given to predict -----------------------------------
 

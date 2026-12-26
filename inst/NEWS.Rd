@@ -183,7 +183,7 @@
             \code{predict} at \code{newdata} given no \code{weights}, warn
             once per call, for \code{type = "ppd"} only, "predictive draws
             at rows with no weights assume weight 1". Where the weights were
-            a column of the data it ends "; add the column 'w' to 'test'"
+            a column of the data, or a variable outside them, it ends "; add the column 'w' to 'test'"
             (or 'newdata'). A fit whose test rows are never drawn as
             \code{"ppd"} is no longer told. A fit whose draw does not
             read a row's weight as a precision never warns: probit,
@@ -381,6 +381,10 @@
             take. 0.9-34's sampler methods, and \code{weights} given with a
             matrix of predictors, took any matrix that held as many values as
             rows, column after column.
+      \item \code{newdata} and \code{test} may be a plain list of columns,
+            read as the data frame it holds. There and in a data frame, what
+            the fit refuses as weights or as an offset is refused, not
+            drawn at weight 1 or coded as numbers.
       \item \code{$setPredictor}, \code{$setTestPredictor} and
             \code{$setCutPoints} refuse a logical \code{column} and a column
             given twice; 0.9-34 read \code{TRUE} as column 1 and installed

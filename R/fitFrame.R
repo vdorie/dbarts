@@ -202,6 +202,20 @@ fitFrame <- function(object, env, dots = list(), generic = NULL) {
   call[[1L]] <- quote(stats::model.frame)
   offsets <- attr(terms, "offset")
   if ("data" %in% names(given)) {
+    if (is.list(given$data) && !is.object(given$data)) {
+      # those of its columns that are read, by name
+      read <- unique(c(
+        all.vars(terms),
+        columnsRead(terms),
+        all.vars(attr(terms, "response.variable")),
+        all.vars(call$weights),
+        all.vars(call$subset),
+        all.vars(dataWritten(data, "offset")$formula),
+        names(frame)
+      ))
+      given$data <- given$data[names(given$data) %in% read]
+    }
+    given$data <- newRows(given$data, "data")
     refuseOutsideVariables(terms, given$data)
     values <- attr(terms, "values")
     call["offset"] <- list(offsetOnRows(object, data, given$data))
@@ -293,7 +307,7 @@ sparseColumnOf <- function(data, name, held) {
   if (identical(class(column), class(held))) {
     return(column)
   }
-  column <- denseColumn(column)
+  column <- rowValues(denseColumn(column), NROW(column))
   if (methods::is(held, "sparseFactor")) {
     column <- as.factor(column)
     if (held@reference %not_in% levels(column)) {
@@ -485,22 +499,38 @@ termsOfFit <- function(x, ...) {
 modelMatrixOfFit <- function(object, ...) {
   dots <- list(...)
   # a sparse column is written out, which is all that model.matrix() reads
-  frameOf <- function(...) {
-    frame <- fitFrame(object, ...)
-    withReadColumnsDense(frame, names(frame))
-  }
-  frame <- frameOf(parent.frame(), dots, "model.matrix")
+  frame <- fitFrame(object, parent.frame(), dots, "model.matrix")
+  frame <- withReadColumnsDense(frame, names(frame))
   contrasts <- dots$contrasts.arg
   other <- !all(vapply(dots[c("data", "subset", "na.action")], is.null, NA))
   if (is.null(contrasts) && other) {
     # the fit's own, as model.matrix() of an lm fit uses
-    own <- frameOf(parent.frame())
-    contrasts <- attr(
-      stats::model.matrix(attr(own, "terms"), own),
-      "contrasts"
-    )
+    contrasts <- contrastsOfFrame(fitFrame(object, parent.frame()))
   }
   stats::model.matrix(attr(frame, "terms"), frame, contrasts.arg = contrasts)
+}
+
+## The contrasts that model.matrix() codes a model frame's factors by, asked of
+## one row of the factors alone; NULL where it has none.
+contrastsOfFrame <- function(frame) {
+  named <- intersect(termNames(attr(frame, "terms")), names(frame))
+  factors <- lapply(as.list(frame)[named], function(column) {
+    if (methods::is(column, "sparseFactor") || is.character(column)) {
+      column <- as.factor(denseColumn(column))
+    }
+    if (is.factor(column) || is.logical(column)) {
+      column[!is.na(column)][1L]
+    }
+  })
+  factors <- factors[!vapply(factors, is.null, NA)]
+  if (length(factors) == 0L) {
+    return(NULL)
+  }
+  one <- structure(factors, class = "data.frame", row.names = 1L)
+  attr(
+    stats::model.matrix(stats::reformulate(asTermCode(names(one))), one),
+    "contrasts"
+  )
 }
 
 ## The name a fit's call gives its first argument.

@@ -884,3 +884,44 @@ old <- fit$fit$data
 attr(old, "counts") <- NULL
 fit$fit <- list2env(list(data = old))
 expect_error(model.frame(fit), "0.9")
+
+# --- other data in a plain list, whose columns may be matrices ---------------
+beside <- data.frame(a = rnorm(30L), b = rnorm(30L), w = 1:30 / 10)
+beside$y <- beside$a + rnorm(30L)
+beside$s <- rep_len(c(0, 0, 2), 30L)
+stored <- beside
+stored$s <- methods::as(beside$s, "sparseVector")
+for (own in list(beside, stored)) {
+  fit <- fitOf(quote(bart(y ~ s + a, own, weights = w)), TRUE)
+  plain <- model.frame(fit, data = beside[1:9, ])
+  for (name in c("w", "a", "s", "y")) {
+    rows <- as.list(beside[1:9, ])
+    rows[[name]] <- matrix(rows[[name]], 1L)
+    rows <- c(rows[name], rows[names(rows) != name], list(other = 1:2))
+    expect_equal(model.frame(fit, data = rows), plain, info = name)
+    rows <- beside[1:9, ]
+    rows[[name]] <- matrix(rows[[name]], ncol = 1L)
+    if (name == "s") {
+      expect_equal(
+        as.vector(model.frame(fit, data = rows)$s),
+        beside$s[1:9]
+      )
+    }
+  }
+}
+
+# --- the contrasts of other rows are the fit's -------------------------------
+coded <- data.frame(y = rnorm(40L), x = rnorm(40L), l = rep_len(0:1, 40L) > 0)
+coded$g <- factor(rep_len(c("u", "v", "w"), 40L))
+coded$h <- as.character(coded$g)
+coded$o <- factor(coded$g, ordered = TRUE)
+contrasts(coded$g) <- "contr.sum"
+fit <- fitOf(quote(bart(y ~ x + g + h + o + l, coded)), TRUE)
+expect_identical(
+  attr(model.matrix(fit, data = coded[1:5, ]), "contrasts"),
+  attr(model.matrix(fit), "contrasts")
+)
+expect_equal(
+  model.matrix(fit, data = coded[1:5, ])[,],
+  model.matrix(fit)[1:5, ]
+)

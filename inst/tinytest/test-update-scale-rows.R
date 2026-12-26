@@ -1077,11 +1077,13 @@ expect_equal(length(specWarned$scale), 1L)
 handWarned <- caught(byHandOf(specWarned$value))
 expect_equal(length(handWarned$scale), 0L)
 countFrame2 <- data.frame(y = threeCounts, x)
+# the data keep the name that the weights were given by, as countSpec() does
+weights <- three
 viaDbarts <- caught(
   dbarts(
     y ~ x1 + x2,
     countFrame2,
-    weights = three,
+    weights = weights,
     offset = off,
     family = "nbinom",
     control = ctl,

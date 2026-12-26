@@ -1349,6 +1349,7 @@ predict.rbart <- function(
   }
   # a formula's offset() terms are evaluated on newdata, as predict.lm does
   if (type != "ranef") {
+    newdata <- newRows(newdata)
     offset <- predictTermOffset(object$fit[[1L]]$data, newdata, offset)
   }
 

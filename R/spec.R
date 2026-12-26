@@ -804,7 +804,8 @@ refuseMissingTestWeights <- function(weights, fit = TRUE) {
   invisible(NULL)
 }
 
-## The columns of the fit's data that a weights expression names and the test
+## The columns, of the fit's data or in the place of a variable outside them,
+## that a weights expression names and the test
 ## frame lacks. A variable of such a name elsewhere is not the column, so the
 ## test rows are read at weight 1 and not at weights the fit never meant for
 ## them, as predict reads them from the new data alone.

@@ -1730,18 +1730,23 @@ bart <- function(
       # being built from the predictors alone, and a test frame's from the
       # test rows, as the formula route of every other family reads them
       if (!is.null(matchedCall$weights)) {
-        testRead <- formulaTestWeights(
-          matchedCall,
-          callingEnv,
-          formula,
-          formulaDataNames(data)
-        )
-        multinomialTestWeights <- testRead$weights
         multinomialWeightsArgument <- weightsArgumentFormula(
           writtenCall(matchedCall)$weights,
           environment(formula),
           data
         )
+        testRead <- formulaTestWeights(
+          matchedCall,
+          callingEnv,
+          formula,
+          c(
+            formulaDataNames(data),
+            if (!is.null(multinomialWeightsArgument)) {
+              weightsColumns(multinomialWeightsArgument)
+            }
+          )
+        )
+        multinomialTestWeights <- testRead$weights
         matchedCall$weights <- extracted$weights
       }
       # from here on, y drives the same factor-vs-count-matrix dispatch as the
@@ -2313,30 +2318,38 @@ extractMultinomialFormulaData <- function(
 # weights, NULL where there is no test frame or it does not hold them.
 formulaTestWeights <- function(matchedCall, callingEnv, formula, dataNames) {
   test <- if (!is.null(matchedCall$test)) eval(matchedCall$test, callingEnv)
-  if (!is.data.frame(test)) {
+  test <- newRows(test, "test")
+  if (is.null(newRowsNames(test))) {
     return(list(weights = NULL))
   }
-  # a column of the data that the expression names has to be in the test
+  # what the expression names that has a value for each row has to be in the test
   # frame: a variable of that name elsewhere is not the column
   weights <- writtenCall(matchedCall)$weights
   if (length(absentTestWeightColumns(weights, dataNames, test))) {
     return(list(weights = NULL))
   }
+  n <- numNewRows(test)
+  read <- all.vars(weights)
   frameCall <- as.call(list(
     quote(stats::model.frame),
     stats::reformulate("1", env = environment(formula)),
-    data = test,
+    data = readColumns(test, read),
     weights = weights,
     na.action = stats::na.pass
   ))
-  frame <- tryCatch(eval(frameCall, callingEnv), error = function(e) NULL)
-  weights <- if (!is.null(frame)) frame[["(weights)"]]
-  if (is.null(weights) || length(weights) != nrow(test)) {
+  # weights that name nothing with a value for each row are the training rows'
+  ofRows <- any(read %in% dataNames)
+  frame <- tryCatch(eval(frameCall, callingEnv), error = function(e) {
+    if (ofRows) {
+      stop("the weights column in 'test': ", conditionMessage(e), call. = FALSE)
+    }
+  })
+  weights <- frame[["(weights)"]]
+  if (is.null(weights) || (!ofRows && NROW(weights) != n)) {
     return(list(weights = NULL))
   }
-  weights <- as.double(weights)
+  weights <- columnWeights(weights, n, "multinomial", "'weights.test'")
   refuseMissingTestWeights(weights)
-  refuseFamilyWeightValues(weights, "multinomial", "'weights.test'")
   list(weights = weights)
 }
 
@@ -2369,7 +2382,7 @@ countFitTrials <- function(formula, matchedCall, env, width, what) {
   response[[2L]] <- formula[[2L]]
   result <- list(trials.response = response)
   if (!is.null(matchedCall$test)) {
-    test <- eval(matchedCall$test, env)
+    test <- newRows(eval(matchedCall$test, env), "test")
     trials <- countNewDataTrials(response, test, width, what, "test")
     if (!is.null(trials)) {
       # a test row whose trials are unknown is refused before the run
@@ -4006,6 +4019,7 @@ zeroTestOffset <- function(
   if (testRows == 0L) {
     return(NULL)
   }
+  test <- newRows(test, "test")
   stated <- zeroSpec[["offset.test"]]
   # an element written as NULL is no test offset; one left out, the default
   if ("zero" %in% offsets$offset.test$given && is.null(stated[[1L]])) {
@@ -4015,7 +4029,7 @@ zeroTestOffset <- function(
     value <- if (offsets$offset.test$values) {
       stated[[1L]]
     } else {
-      data <- if (is.data.frame(test) || is.list(test)) test else NULL
+      data <- if (is.data.frame(test)) test
       evaluated <- evaluateOffsetExpression(stated[[1L]], data, callingEnv)
       if (inherits(evaluated, "error")) {
         stop(
@@ -4753,7 +4767,7 @@ hazardSurvivalProbabilities <- function(
         "survivalProbabilities"
       )
       n <- nrow(newdata)
-      subjectNames <- rownames(newdata)
+      subjectNames <- observationRowNames(newdata)
       bigX <- newdata[rep(seq_len(n), times = K), , drop = FALSE]
       bigX[["period"]] <- rep(seq_len(K), each = n)
     } else {
@@ -5018,6 +5032,7 @@ survivalProbabilities.bart <- function(
       call. = FALSE
     )
   }
+  newdata <- newRows(newdata)
   # with no newdata an offset replaces the fit's own at the subjects asked
   # for, read off the stored draws (dec-B340)
   if (fitIsHazard(object)) {
