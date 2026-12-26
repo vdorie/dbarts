@@ -353,7 +353,7 @@ unnamedRows <- function(object) {
   object
 }
 for (response in c("y", "label")) {
-  fit <- function(terms, data, action) {
+  fit <- function(terms, data, action, sigest = NULL) {
     bart(
       stats::reformulate(terms, response),
       data,
@@ -365,17 +365,27 @@ for (response in c("y", "label")) {
       n.threads = 1L,
       seed = 5L,
       verbose = FALSE,
+      sigest = sigest,
       control = dbartsControl(sparseDensityThreshold = 0)
     )$yhat.train
   }
   terms <- c("x4", "x1", "group")
   seen <- NULL
+  # the starting sigma is given, since a sparse column's is by a regression
+  # that agrees with the dense column's only up to rounding; a multinomial fit
+  # has none
+  sigest <- if (response == "y") 0.5
   expect_identical(
-    fit(terms, sparseFrame, function(object, ...) {
-      seen <<- object
-      fillIn("x4")(object)
-    }),
-    fit(terms, denseFrame, fillIn("x4")),
+    fit(
+      terms,
+      sparseFrame,
+      function(object, ...) {
+        seen <<- object
+        fillIn("x4")(object)
+      },
+      sigest = sigest
+    ),
+    fit(terms, denseFrame, fillIn("x4"), sigest = sigest),
     info = response
   )
   expect_identical(
@@ -398,6 +408,7 @@ for (response in c("y", "label")) {
       alike(terms, action)
     }
   }
+  alike(terms, fillIn("x4"))
   alike(terms, fillIn(c("x4", "x1")))
   alike(c("x1", "both"), fillIn("both"))
   alike("x1", function(object, ...) transform(object, x1 = x1 * 2))
