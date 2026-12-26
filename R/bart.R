@@ -2212,7 +2212,7 @@ extractMultinomialFormulaData <- function(
   rowCount <- new.env(parent = emptyenv())
   if (ownAction) {
     modelFrameCall["na.action"] <- list(
-      besideRowIndex(na.action, rowCount, sparseColumns)
+      besideRowIndex(na.action, rowCount, sparseColumns, lifted$variables)
     )
     # one of another length is refused by the caller
     if (NROW(offset) == NROW(data)) {
@@ -2273,11 +2273,12 @@ extractMultinomialFormulaData <- function(
   # predict rebuilds a data-dependent basis from the training values
   x <- formulaPredictorFrame(modelFrame, modelTerms)
   for (name in names(sparseColumns)) {
-    at <- if (ownAction) rowCount$sparse[[name]] else rows
-    x[[name]] <- if (is.null(at)) {
+    x[[name]] <- if (ownAction) {
+      rowCount$sparse[[name]]
+    } else if (is.null(rows)) {
       sparseColumns[[name]]
     } else {
-      subsetSparseColumn(sparseColumns[[name]], at)
+      subsetSparseColumn(sparseColumns[[name]], rows)
     }
   }
   attr(x, "dbartsTerms") <- predictorTerms(

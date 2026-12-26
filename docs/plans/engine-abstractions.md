@@ -1035,9 +1035,8 @@ createSamplerOverStore: if (monotone) ... else double only      [&]<class L, cla
     held sparse without the caller asking, stopped a fit of several forests or multinomial; and a multinomial formula
     refused a data frame's sparse columns
     ([`liftSparseFormulaColumns`](../../R/mixedMatrix.R) serves it and `dbartsData`).
-  - A caller's `na.action` that fills in a sparse column of a formula stops, in every family
-    ([`refuseChangedSparse`](../../R/mixedMatrix.R)): the function sees a sparse column as row numbers, so the fill
-    would be lost.
+  - A caller's `na.action` is given a sparse predictor with every value written out, and what it returns is fitted
+    ([`sparseAgain`](../../R/mixedMatrix.R)).
   - `$getTrees()` of saved trees counts the training rows where the predictors are sparse.
   - Tests pin the engine's refusals of single precision under a probit response and with Student-t errors, and of a
     kind of response that several forests do not take, and that a sampler made under a mask of all ones holds none.

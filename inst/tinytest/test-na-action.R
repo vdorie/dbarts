@@ -1132,40 +1132,57 @@ for (x in list(twoMissing, as.data.frame(twoMissing))) {
     seq_len(40L)[-9L]
   )
 }
-# a sparse predictor is shown by its missing rows, and takes no value
+# a sparse predictor, or a sparse matrix of them, is given with every value
+# written out, so a function makes of it what it makes of the same call's with
+# the predictors dense, and refuses what it refuses there
 if (requireNamespace("Matrix", quietly = TRUE)) {
-  sparse <- methods::as(Matrix::Matrix(xHoled, sparse = TRUE), "CsparseMatrix")
-  holding <- data.frame(b = replace(xWhole[, 2L], 5L, NA))
-  holding$s <- methods::as(sparse[, 1L, drop = FALSE], "sparseVector")
-  for (case in list(list(sparse, "x"), list(holding, "s"))) {
-    expect_error(
-      own(case[[1L]], yWhole, na.action = halve),
-      paste0("changed values of '", case[[2L]], "', which is sparse")
+  asSparse <- function(x) {
+    methods::as(
+      methods::as(Matrix::Matrix(x, sparse = TRUE), "CsparseMatrix"),
+      "generalMatrix"
     )
   }
-  sameDraws(
-    own(sparse, yHoled, na.action = function(object, ...) {
-      object$y <- halve(object["y"])$y
-      object[!is.na(object$x), ]
-    }),
-    own(sparse[-3L, ], yFilled[-3L])
-  )
-  # its rows go with their numbers, and a missing one with its name
-  for (rows in list(40:1, c(1L, 1:20, 2L))) {
-    returned <- function(object, ...) object[rows, ]
-    sameDraws(
-      own(sparse, yWhole, na.action = returned),
-      own(sparse[rows, ], yWhole[rows])
-    )
-  }
-  expect_error(
-    own(sparse, yWhole, na.action = function(object, ...) {
-      object <- object[40:1, ]
-      row.names(object) <- NULL
+  returns <- function(rows, names = TRUE) {
+    function(object, ...) {
+      object <- halve(object)[rows, ]
+      if (!names) {
+        row.names(object) <- NULL
+      }
       object
-    }),
-    "cannot tell which rows 'na.action' returned"
-  )
+    }
+  }
+  holed <- replace(xWhole[, 2L], 5L, NA)
+  holding <- data.frame(b = holed, s = xHoled[, 1L])
+  sparseHolding <- holding["b"]
+  sparseHolding$s <- methods::as(xHoled[, 1L], "sparseVector")
+  whole <- NULL
+  for (case in list(
+    list(xHoled, asSparse(xHoled)),
+    list(xHoled[, 1L, drop = FALSE], asSparse(xHoled[, 1L, drop = FALSE])),
+    list(holding, sparseHolding)
+  )) {
+    for (action in list(
+      halve,
+      returns(40:1),
+      returns(40:1, FALSE),
+      returns(c(1L, 1:20, 2L)),
+      function(object, ...) {
+        whole <<- object
+        object$a <- object$s <- NULL
+        object
+      }
+    )) {
+      outcomes <- lapply(case, function(x) {
+        tryCatch(
+          own(x, yHoled, na.action = action, sigest = 1)$yhat.train,
+          error = conditionMessage
+        )
+      })
+      expect_identical(outcomes[[2L]], outcomes[[1L]])
+    }
+  }
+  expect_identical(whole$b, holding$b)
+  expect_identical(whole$s, holding$s)
 }
 # rows that 'subset' repeats or pads are given and returned as they are
 sameDraws(
@@ -1521,7 +1538,7 @@ expect_equal(
 )
 
 # what a caller's own na.action is not given goes with the rows it returned,
-# also beside 'subset': sparse columns by their numbers, a basis by the names
+# also beside 'subset': a basis by the names
 set.seed(11)
 rowData <- data.frame(x1 = rnorm(60L), x2 = runif(60L))
 rowData$y <- rnorm(60L)
@@ -1973,109 +1990,171 @@ if (requireNamespace("Matrix", quietly = TRUE)) {
       expect_equal(ofFormula[, -(1:2), drop = FALSE], expected, info = name)
     }
   }
-  # a row that is no row of the data, as an NA in 'subset' makes, has no value
-  # of a sparse predictor, and one of two columns is not what was given
-  sparseLeft <- function(o) {
-    o$y[is.na(o$y)] <- 0
-    o$x2[is.na(o$x2)] <- 0
+  # a function has the values of the formula's variables where the formula has
+  # them, and what it makes of them is fitted
+  dense <- rowData[c("x1", "x2", "y")]
+  dense$s <- numbers
+  dense$k <- factor(ifelse(rowData$x2 < 0.2, "b", "a"))
+  dense$k[9L] <- NA
+  sparse <- dense
+  sparse$s <- rowData$s
+  sparse$k <- dbarts::sparseFactor(dense$k)
+  given <- NULL
+  impute <- function(v) {
+    replace(v, is.na(v), sample(v[!is.na(v)], sum(is.na(v)), TRUE))
+  }
+  unnamed <- function(o) {
+    row.names(o) <- NULL
     o
   }
-  expect_error(
-    predictorsOf(
-      y ~ x2 + s,
-      rowData,
-      subset = c(1:10, NA, 12:40),
-      na.action = sparseLeft
-    ),
-    "cannot tell which rows 'na.action' returned"
-  )
-  expect_error(
-    predictorsOf(y ~ x2 + s, rowData, na.action = function(o) {
-      o$s <- cbind(o$s, NA)
+  actions <- list(
+    impute = function(o) {
+      given <<- o
+      o[] <- lapply(o, impute)
       o
-    }),
-    "changed values of 's', which is sparse"
+    },
+    permuted = function(o) unnamed(o[order(o$x2), ]),
+    zeroed = function(o) {
+      o$s <- replace(o$s, is.na(o$s) | o$s < 130, 0)
+      unnamed(o[!is.na(o$k), ])
+    },
+    centered = function(o) {
+      o$s <- o$s - mean(o$s, na.rm = TRUE)
+      o$k <- factor(o$k, c("b", "a"))
+      o[sample(60L, 60L, TRUE), ]
+    },
+    recast = function(o) {
+      o$s <- cut(o$s, c(-1, 1, 130, 200))
+      o$k <- as.integer(o$k)
+      o
+    },
+    widened = function(o) {
+      o$s <- cbind(u = o$s, v = 1)
+      o
+    },
+    dropped = function(o) {
+      o$s <- NULL
+      o
+    }
   )
-  # the numbers are the rows', also under names put back on sorted rows
-  renamed <- function(o) {
-    names <- row.names(o)
-    o <- o[order(o$x2), ]
-    row.names(o) <- names
-    o
-  }
-  expect_equal(
-    predictorsOf(y ~ x2 + s, rowData, na.action = renamed)[, 2L],
-    numbers[order(rowData$x2)]
-  )
-  # a number that is another row's, though its own is gone and no name is left
-  overwritten <- function(o) {
-    o$s[2L] <- o$s[1L]
-    o <- o[order(o$x2), ]
-    row.names(o) <- NULL
-    o
-  }
-  medianFilled <- function(o) {
-    o <- o[!is.na(o$y), ]
-    o[] <- lapply(o, function(v) {
-      replace(v, is.na(v), stats::median(v, na.rm = TRUE))
-    })
-    row.names(o) <- NULL
-    o
-  }
-  # or the number of a row left out, in a row with a name or in a copy of one
-  leftOut <- function(o) {
-    o <- o[!is.na(o$y), ]
-    o$s[2L] <- 31
-    o
-  }
-  copyFilled <- function(o) {
-    o <- o[!is.na(o$y), ]
-    o <- o[c(which(is.na(o$s)), seq_len(nrow(o))), ]
-    o$s[row.names(o) == "5.1"] <- 31
-    o
-  }
-  # the median of the row numbers left is 31, the row that is left out
-  oneMissing <- rowData[c("x1", "x2", "y")]
-  oneMissing$s <- methods::as(replace(numbers, 20L, 0), "sparseVector")
-  oneMissing$y[31L] <- NA
-  for (case in list(
-    list(rowData, overwritten, "changed values of 's'"),
-    list(oneMissing, medianFilled, "cannot tell which rows"),
-    list(oneMissing, leftOut, "changed values of 's'"),
-    list(
-      oneMissing,
-      function(o) {
-        o <- o[!is.na(o$y), ]
-        o$s[is.na(o$s)] <- 31
-        o$x2 <- 2 * o$x2
-        o
-      },
-      "changed values of 's'"
-    ),
-    list(
-      oneMissing,
-      function(o) {
-        o$s[2L] <- 1000
-        o$x2 <- 2 * o$x2
-        o
-      },
-      "changed values of 's'"
-    ),
-    list(oneMissing, copyFilled, "cannot tell which rows")
-  )) {
-    for (door in 1:2) {
-      expect_error(
-        if (door == 1L) {
-          predictorsOf(y ~ x2 + s, case[[1L]], na.action = case[[2L]])
-        } else {
-          predictorsOf(
-            case[[1L]][c("x2", "s")],
-            case[[1L]]$y,
-            na.action = case[[2L]]
+  for (name in names(actions)) {
+    for (door in list(
+      function(data, ...) predictorsOf(y ~ x1 + s + x2 + k, data, ...),
+      function(data, ...) {
+        predictorsOf(data[c("x1", "s", "x2", "k")], data$y, ...)
+      }
+    )) {
+      for (rows in list(1:60, c(NA, 50:3))) {
+        outcomes <- lapply(list(dense, sparse), function(data) {
+          set.seed(3)
+          tryCatch(
+            door(data, subset = rows, na.action = actions[[name]]),
+            error = conditionMessage
           )
-        },
-        case[[3L]]
-      )
+        })
+        # a formula has its sparse predictors last
+        if (is.matrix(outcomes[[1L]])) {
+          sorted <- function(x) x[, do.call(order, as.data.frame(t(x)))]
+          outcomes <- lapply(outcomes, sorted)
+        }
+        expect_identical(outcomes[[2L]], outcomes[[1L]], info = name)
+      }
     }
   }
+  stats::model.frame(y ~ x1 + s + x2 + k, dense, na.action = actions$impute)
+  asLm <- given
+  invisible(dbarts::dbartsData(
+    y ~ x1 + s + x2 + k,
+    sparse,
+    na.action = actions$impute
+  ))
+  expect_identical(unclass(given)[1:5], unclass(asLm)[1:5])
+
+  # it is stored sparse again where it holds as few values as the engine keeps
+  # sparse, or no more than the caller's column did, and where the caller's
+  # was denser than that
+  storedSparse <- function(x, ...) {
+    object <- dbarts::dbartsData(x, rowData$y, ...)
+    x <- dbarts:::dataPredictors(dbarts:::resolveDataObject(object))
+    if (is.matrix(x)) rep_len(FALSE, ncol(x)) else x$map < 0L
+  }
+  few <- replace(numeric(60L), 1:6, NA)
+  many <- replace(rep_len(c(0, 2, 3), 60L), 1L, NA)
+  fill <- function(with) {
+    function(o) {
+      o[] <- lapply(o, function(v) replace(v, is.na(v), with))
+      o
+    }
+  }
+  columns <- data.frame(x1 = rowData$x2)
+  columns$few <- methods::as(few, "sparseVector")
+  columns$many <- methods::as(many, "sparseVector")
+  shifted <- function(o) {
+    o$few <- o$few + 1
+    o$many <- pmax(o$many, 1)
+    o
+  }
+  half <- function(o) o[c(1:8, 40:60), ]
+  expect_identical(
+    storedSparse(columns, na.action = fill(1)),
+    c(FALSE, TRUE, TRUE)
+  )
+  expect_identical(
+    storedSparse(columns, na.action = half),
+    c(FALSE, TRUE, TRUE)
+  )
+  expect_identical(
+    storedSparse(columns, na.action = shifted),
+    c(FALSE, FALSE, TRUE)
+  )
+  block <- asSparse(cbind(few, few))
+  held <- function(...) {
+    object <- dbarts::dbartsData(block, rowData$y, ...)
+    dbarts:::dataPredictors(dbarts:::resolveDataObject(object))
+  }
+  expect_true(inherits(held(na.action = fill(1)), "dgCMatrix"))
+  expect_true(is.matrix(held(na.action = function(o) {
+    o[-1L] <- lapply(o[-1L], function(v) replace(v, is.na(v) | v == 0, 1))
+    o
+  })))
+
+  # nothing is written out for a function that only drops rows
+  count <- quote(
+    assign("written", globalenv()$written + 1L, globalenv())
+  )
+  assign("written", 0L, globalenv())
+  for (name in c("denseColumn", "callNaAction")) {
+    suppressMessages(trace(
+      name,
+      count,
+      print = FALSE,
+      where = asNamespace("dbarts")
+    ))
+  }
+  complete <- transform(rowData["y"], x1 = 1:60)
+  complete$s <- methods::as(replace(numbers, c(5L, 20L), 0), "sparseVector")
+  for (action in list(
+    dbarts::na.keepPredictors,
+    stats::na.omit,
+    stats::na.exclude,
+    stats::na.pass,
+    stats::na.fail,
+    "na.omit",
+    NULL
+  )) {
+    invisible(predictorsOf(y ~ x1 + s, complete, na.action = action))
+    invisible(predictorsOf(complete[-1L], complete$y, na.action = action))
+    invisible(predictorsOf(
+      asSparse(cbind(complete$x1, 0)),
+      complete$y,
+      na.action = action
+    ))
+  }
+  expect_identical(globalenv()$written, 0L)
+  invisible(predictorsOf(y ~ x1 + s, complete, na.action = identity))
+  expect_true(globalenv()$written > 0L)
+  for (name in c("denseColumn", "callNaAction")) {
+    suppressMessages(untrace(name, where = asNamespace("dbarts")))
+  }
+  rm(written, envir = globalenv())
 }

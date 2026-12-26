@@ -71,7 +71,8 @@ pullOutSparseFormulaColumns <- function(data) {
 ## Takes the sparse columns of a formula's 'data' out of the way of
 ## model.frame: the formula without them, the data without them, and the
 ## columns the formula used, by name, for the caller to put back in the
-## predictor frame at the rows model.frame kept. NULL where there is none to
+## predictor frame at the rows model.frame kept, and the names of all of the
+## formula's variables, in the order it has them. NULL where there is none to
 ## lift; a list or an environment holding one that the formula names is
 ## refused.
 liftSparseFormulaColumns <- function(formula, data) {
@@ -97,6 +98,7 @@ liftSparseFormulaColumns <- function(formula, data) {
   for (sparseName in names(sparseColumns)) {
     placeholderFrame[[sparseName]] <- numeric(0)
   }
+  placeholderFrame <- placeholderFrame[names(data)]
   expandedTerms <- terms(formula, data = placeholderFrame)
   denseTermLabels <- character(0)
   expandedNames <- termNames(expandedTerms)
@@ -171,7 +173,12 @@ liftSparseFormulaColumns <- function(formula, data) {
   list(
     formula = formula,
     data = denseData,
-    columns = sparseColumns[unique(usedSparseNames)]
+    columns = sparseColumns[unique(usedSparseNames)],
+    variables = vapply(
+      as.list(attr(expandedTerms, "variables"))[-1L],
+      deparse1,
+      ""
+    )
   )
 }
 
@@ -190,89 +197,40 @@ sparseMissingColumn <- function(columns, n) {
   list(dbartsSparseMissing = replace(as.double(seq_len(n)), rows, NA_real_))
 }
 
-## What a caller's own 'na.action' is shown for the sparse 'column': the numbers
-## that its rows have in the data, 'rows', NA where it is missing.
-sparseRowNumbers <- function(column, rows) {
-  missing <- rows %in% sparseColumnMissingRows(column)
-  replace(as.double(rows), missing, NA)
-}
-
-## The rows of 'given', the numbers a caller's own 'na.action' was shown for the
-## sparse column 'name' (sparseRowNumbers), that the rows it returned are in
-## 'returned', what it made of them: a number is that of its row, wherever the
-## function put it, and a missing value that of the row 'told' says, by its name
-## or its place, or else of any row the column is missing in, unless the column
-## is a matrix, whose other values differ. 'told' has an NA for a row that
-## nothing says.
-##
-## Refused are a value that is no number given; fewer missing values than the
-## rows 'told' had, as one filled in can be the number of another row; and a
-## number that came back more often than it was given, unless it is in copies of
-## one row: 'alike' says whether the rows at the places it is given hold the same
-## in every column. So are a number in a row that holds what the row 'told' did in
-## every other column, and not what the row of that number did, and a row that
-## nothing tells, where one may have been filled in, that does not hold what the
-## row of its number did: 'agrees' says which rows do.
-sparseRowsReturned <- function(
-  name,
-  given,
-  returned,
-  told,
-  isMatrix,
-  alike,
-  agrees
-) {
-  missing <- is.na(returned)
-  from <- match(as.vector(returned), given)
-  times <- function(v) tabulate(match(v, given), length(given))
-  wasMissing <- !is.na(told) & is.na(given[told])
-  if (
-    length(from) != length(told) ||
-      anyNA(from) ||
-      sum(missing) < sum(wasMissing)
-  ) {
-    refuseChangedSparse(name)
-  }
-  if (any(times(returned[!missing]) > times(given[!is.na(given)]))) {
-    first <- replace(match(from, from), missing, which(missing))
-    if (!anyNA(told) || !alike(first)) {
-      refuseChangedSparse(name)
+## What a caller's own 'na.action' returned for the sparse predictor 'column',
+## of which it was given every value (denseColumn): sparse again where it is
+## still of that kind and stores no more than the share of the values that the
+## engine keeps sparse, or no more values than the caller's did, or where the
+## caller's was denser than that share itself; else as it is.
+sparseAgain <- function(returned, column) {
+  again <- if (methods::is(column, "sparseFactor")) {
+    if (
+      identical(oldClass(returned), "factor") &&
+        column@reference %in% levels(returned)
+    ) {
+      sparseFactor(returned, reference = column@reference)
     }
-    # it may have been filled in, in a row like the one of that number
-    if (all(is.na(told)) && sum(missing) < sum(is.na(given))) {
-      knownRows(NA)
+  } else if (is.numeric(returned) || is.logical(returned)) {
+    if (length(dim(column)) == 2L) {
+      asDgCMatrix(methods::as(as.matrix(returned), "CsparseMatrix"))
+    } else if (is.null(dim(returned))) {
+      stored <- which(is.na(returned) | returned != 0)
+      methods::new(
+        "dsparseVector",
+        i = stored,
+        x = as.double(returned[stored]),
+        length = length(returned)
+      )
     }
   }
-  moved <- !missing & !is.na(told) & from != told
-  if (any(moved) && any(moved & agrees(told, name) & !agrees(from, name))) {
-    refuseChangedSparse(name)
-  }
-  mayBeFilled <- if (all(is.na(told))) {
-    sum(missing) < sum(is.na(given))
+  stored <- length(column@i)
+  denser <- stored > sparseIndicatorDensity * length(column)
+  most <- max(stored, sparseIndicatorDensity * length(returned))
+  if (is.null(again) || !(denser || length(again@i) <= most)) {
+    returned
   } else {
-    anyNA(given)
+    again
   }
-  if (mayBeFilled) {
-    unlike <- is.na(told) & !agrees(replace(from, missing, NA))
-    if (any(unlike)) {
-      knownRows(NA)
-    }
-  }
-  if (isMatrix && any(missing & !wasMissing)) {
-    knownRows(NA)
-  }
-  ifelse(missing & wasMissing, told, from)
-}
-
-## Stops for a caller's 'na.action' that changed values of the sparse predictor
-## 'name'.
-refuseChangedSparse <- function(name) {
-  stop(
-    "'na.action' changed values of '",
-    name,
-    "', which is sparse; fill in the values before the call",
-    call. = FALSE
-  )
 }
 
 ## The 1-based rows a pulled-out sparse column holds a missing value at, read
