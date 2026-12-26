@@ -424,7 +424,10 @@ for (now in list(
 )) {
   answered <- ofLone(now)
   info <- deparse1(body(now))
-  expect_true(grepl("settings in forest()", answered$formula, fixed = TRUE), info)
+  expect_true(
+    grepl("settings in forest()", answered$formula, fixed = TRUE),
+    info
+  )
   expect_identical(answered$update, answered$formula, info = info)
 }
 expect_true(
