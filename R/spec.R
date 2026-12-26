@@ -406,33 +406,43 @@ rowsInLikelihood <- function(
   rows
 }
 
+## The smallest and largest of a replacement response's or offset's values, from
+## the one pass over them that also refuses a missing or an infinite one. 'name'
+## is what the refusal calls them.
+finiteRange <- function(value, name) {
+  # a missing value is among these two, as an infinite one is
+  range <- c(min(value), max(value))
+  if (anyNA(range)) {
+    stop(name, " contains missing values", call. = FALSE)
+  }
+  if (any(is.infinite(range))) {
+    stop(name, " contains non-finite values", call. = FALSE)
+  }
+  range
+}
+
 ## Refuses a response less its offset whose range over the rows in the
-## likelihood is more than a double holds, for gaussian and aft, whose scale is
-## read from it, and for nbinom, whose sampler cannot be created on one. An
-## nbinom sampler given such an offset later can run, by the rows it falls on,
-## and is refused all the same, so that every call answers alike. The other
-## families' latents have a scale of their own, and their fits run or are
-## stopped at a sweep. A row out of the likelihood may hold any finite value.
-## 'offsetRange' is the offset's smallest and largest values. The first test
-## settles every ordinary call without forming the difference or evaluating the
-## other arguments, since a setter pays for this on each step.
+## likelihood is more than a double holds, in every family alike: the scale read
+## from it, or a latent at one end of it, is not finite. An 'offset' of a column
+## for each category is taken over all of them, its response 0. A row out of the
+## likelihood may hold any finite value. 'yRange' and 'offsetRange' are the
+## smallest and largest values of each. The first test settles every ordinary
+## call without forming the difference or evaluating the other arguments, since
+## a setter pays for this on each step.
 refuseResponseOverflow <- function(
   y,
   offset,
-  family,
   weights = NULL,
   active = NULL,
+  yRange = y,
   offsetRange = offset
 ) {
   limit <- .Machine$double.xmax / 4
-  if (max(y, offsetRange) <= limit && min(y, offsetRange) >= -limit) {
+  if (max(yRange, offsetRange) <= limit && min(yRange, offsetRange) >= -limit) {
     return(invisible(NULL))
   }
-  if (!(family %in% c("gaussian", "aft", "nbinom"))) {
-    return(invisible(NULL))
-  }
-  value <- if (is.null(offset)) y else y - offset
-  value <- value[rowsInLikelihood(weights, active, length(y))]
+  value <- as.matrix(if (is.null(offset)) y else y - offset)
+  value <- value[rowsInLikelihood(weights, active, nrow(value)), ]
   if (length(value) > 0L && !is.finite(max(value) - min(value))) {
     stop(
       "the response or offset values are too far apart: the range of the ",
@@ -444,14 +454,14 @@ refuseResponseOverflow <- function(
 }
 
 ## refuseResponseOverflow on a data object.
-refuseDataOverflow <- function(data, family) {
-  refuseResponseOverflow(
-    dataResponse(data),
-    dataOffset(data),
-    family,
-    dataWeights(data),
-    dataActive(data)
-  )
+refuseDataOverflow <- function(data) {
+  refuse <- function(y, offset) {
+    refuseResponseOverflow(y, offset, dataWeights(data), dataActive(data))
+  }
+  refuse(dataResponse(data), dataOffset(data))
+  if (!is.null(dataCategoryOffset(data))) {
+    refuse(0, dataCategoryOffset(data))
+  }
 }
 
 ## Whether a row is out of the likelihood and the rows in hold fewer than two
@@ -1105,7 +1115,7 @@ resolveSamplerSpec <- function(
   )
   data <- enforceWeightPolicy(data, family)
 
-  refuseDataOverflow(data, family)
+  refuseDataOverflow(data)
 
   # the rows in the likelihood, by the weights and by the mask a sampler's
   # data carry, leave nothing to read a scale from: every number is taken over

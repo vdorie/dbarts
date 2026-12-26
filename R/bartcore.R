@@ -479,6 +479,10 @@ bartcoreSamplerSetCategoryOffset <- function(sampler, offset) {
     stop("'offset' must have ", ncol(current), " categories")
   }
   offset <- alignSamplerCategoryColumns(offset, current, "offset")
+  if (!is.null(offset)) {
+    held <- heldData(sampler)
+    refuseResponseOverflow(0, offset, dataWeights(held), dataActive(held))
+  }
   ptr <- sampler$getPointer()
   .Call(C_dbarts_bartcore_setCategoryOffset, ptr, offset)
   dataCategoryOffset(sampler$dataHeld) <- offset
@@ -2115,22 +2119,17 @@ bartcoreSamplerSetResponse <- function(
   y <- as.double(
     valuePerRow(y, "y", length(dataResponse(held)), single = FALSE)
   )
-  if (anyNA(y)) {
-    stop("response contains missing values")
-  }
-  # as creation refuses one: a single infinite value leaves sigma and every
-  # fit NaN, even after the response is put back
-  if (any(is.infinite(y))) {
-    stop("response contains non-finite values")
-  }
   # another length is the bridge's to refuse
   if (length(y) == length(dataResponse(held))) {
+    # an infinite value is refused as creation refuses one: it leaves sigma and
+    # every fit NaN, even after the response is put back
+    yRange <- finiteRange(y, "response")
     refuseResponseOverflow(
       y,
       dataOffset(held),
-      sampler$model@family,
       dataWeights(held),
-      dataActive(held)
+      dataActive(held),
+      yRange = yRange
     )
   }
   if (!is.null(status)) {
@@ -2305,22 +2304,14 @@ bartcoreSamplerSetOffset <- function(sampler, offset, updateScale) {
         "length of replacement offset is not equal to number of observations"
       )
     }
-    # a missing or an infinite value is among these two
-    offsetRange <- c(min(offset), max(offset))
-    if (anyNA(offsetRange)) {
-      stop("'offset' contains missing values")
-    }
-    if (any(is.infinite(offsetRange))) {
-      stop("'offset' contains non-finite values")
-    }
+    offsetRange <- finiteRange(offset, "'offset'")
   }
   refuseResponseOverflow(
     dataResponse(held),
     offset,
-    sampler$model@family,
     dataWeights(held),
     dataActive(held),
-    offsetRange
+    offsetRange = offsetRange
   )
 
   ptr <- sampler$getPointer()
@@ -2547,7 +2538,7 @@ bartcoreSamplerSetData <- function(
     }
   }
 
-  refuseDataOverflow(newData, sampler$model@family)
+  refuseDataOverflow(newData)
 
   ptr <- sampler$getPointer()
   # a hazard fit's subjects in, which the engine cannot count, refused before

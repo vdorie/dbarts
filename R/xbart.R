@@ -373,7 +373,7 @@ xbart <- function(
     weights = dataWeights(data)
   )
   data <- enforceWeightPolicy(data, family)
-  refuseDataOverflow(data, family)
+  refuseDataOverflow(data)
 
   # match.arg's reading, as 'parallel' has: the default vector is its first
   # entry, and one string is matched partially
