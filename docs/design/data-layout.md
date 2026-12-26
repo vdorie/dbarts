@@ -63,7 +63,8 @@ Per forest ([`Forest`](../../src/bartcore/combiner.hpp)):
   constant leaf, which carries `muByTree` (a node-indexed leaf value per
   live tree) plus `leafOf` (the tree-major per-observation bottom-node
   map, a [`LeafMap`](../../src/bartcore/leaf_map.hpp): one byte an entry until
-  a tree passes 256 nodes, then four for them all) instead, so tree t's fit for
+  a tree passes 256 nodes, then four for them all; a pass reads the bytes of
+  a batch of rows as one word, except on a big-endian machine) instead, so tree t's fit for
   observation i is `muByTree[t][leafOf.at(t, i)]` ([`Forest::muByTree`](../../src/bartcore/combiner.hpp), [`Forest::leafOf`](../../src/bartcore/combiner.hpp)). The
   dense slab survives for the vector and function leaves only.
 - `treeY` : ONE `n` buffer, the running residual, OBSERVATION order,
