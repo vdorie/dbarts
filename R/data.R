@@ -5180,12 +5180,14 @@ forwardedRowPlaces <- function(written, data, formulaEnv) {
 ## 'weights' is read here and its value handed on. Forwarded weights that cannot
 ## be read fail here, as a forwarded 'subset' does. Any others, and a name that
 ## reaches a function, are left for the model frame to refuse. The expression is
-## kept beside the value (writtenCall), as written, with the environment that
-## read it (weightsPlace), for the rows of a test set and new rows.
+## kept beside the value (writtenCall), as written, for the rows of a test set
+## and new rows. Returns the 'call' and 'place', the environment that read the
+## weights, the formula's where they were not read here.
 readWeightsOnce <- function(matchedCall, formula, data, callerEnv) {
   formulaEnv <- environment(formula)
+  unread <- function() list(call = matchedCall, place = formulaEnv)
   if (isHandedOn(matchedCall$weights)) {
-    return(matchedCall)
+    return(unread())
   }
   if (isDotsReference(matchedCall$weights)) {
     written <- recoverForwardedArgument(matchedCall$weights, callerEnv)
@@ -5198,14 +5200,14 @@ readWeightsOnce <- function(matchedCall, formula, data, callerEnv) {
   expr <- matchedCall$weights
   # a constant that is no number is the model frame's to judge
   if (!(is.language(expr) || is.numeric(ordinaryValues(expr)))) {
-    return(matchedCall)
+    return(unread())
   }
   read <- readInPlaces(expr, places, written$env)
   if (is.null(read$place) && !is.null(written)) {
     stop(read$error)
   }
   if (is.null(read$place) || is.function(read$value)) {
-    return(matchedCall)
+    return(unread())
   }
   matchedCall <- handOn(
     matchedCall,
@@ -5219,19 +5221,7 @@ readWeightsOnce <- function(matchedCall, formula, data, callerEnv) {
     # a reference that could not be recovered (..N) has nothing to keep
     if (!isDotsReference(expr)) list(weights = expr)
   )
-  attr(matchedCall$weights[[2L]], "dbarts.place") <-
-    placeRead(read, places, formulaEnv)
-  matchedCall
-}
-
-## The environment the 'weights' of a matched call were read in (readWeightsOnce),
-## `otherwise` where this call did not read them.
-weightsPlace <- function(matchedCall, otherwise) {
-  argument <- matchedCall$weights
-  place <- if (isHandedOn(argument)) {
-    attr(argument[[2L]], "dbarts.place", exact = TRUE)
-  }
-  if (is.null(place)) otherwise else place
+  list(call = matchedCall, place = placeRead(read, places, formulaEnv))
 }
 
 ## 'subset' is evaluated once, here, as the model frame would evaluate it, in
@@ -5604,7 +5594,9 @@ dbartsData <- function(
   rowsTotal <- NA_integer_
   frameColumns <- NULL
   offsetExpression <- NULL
-  offsetPlace <- NULL
+  # where the weights were read, and the offset as a kept frame reads it again
+  weightsPlace <- NULL
+  offsetKept <- NULL
   # whether the build drew from R's generator where a frame is read again
   drawsAtBuild <- FALSE
 
@@ -5744,6 +5736,12 @@ dbartsData <- function(
         offsetRead$value,
         formulaRowsTotal(formula, if (!dataIsMissing) data)
       )
+      offsetPlace <- placeRead(offsetRead, places, environment(formula))
+      offsetKept <- if (identical(offsetPlace, environment(formula))) {
+        offsetExpression
+      } else {
+        offsetRead$value
+      }
 
       if (is.null(offset)) {
         modelFrameArgs <- c("formula", "data", "subset", "weights")
@@ -5766,7 +5764,6 @@ dbartsData <- function(
       }
 
       if (!is.null(offset)) {
-        offsetPlace <- placeRead(offsetRead, places, environment(formula))
         offsetArgument <- offsetArgumentFormula(
           written$expr,
           offsetPlace,
@@ -5800,12 +5797,14 @@ dbartsData <- function(
       }
     }
     if (!missing(weights)) {
-      matchedCall <- readWeightsOnce(
+      weightsRead <- readWeightsOnce(
         matchedCall,
         formula,
         if (!dataIsMissing) data,
         parent.frame()
       )
+      matchedCall <- weightsRead$call
+      weightsPlace <- weightsRead$place
       if (!is.na(dataLength) && isHandedOn(matchedCall$weights)) {
         weightsValue <- eval(matchedCall$weights)
         if (!is.null(weightsValue) && length(weightsValue) != dataLength) {
@@ -5814,7 +5813,7 @@ dbartsData <- function(
       }
       weightsArgument <- weightsArgumentFormula(
         writtenCall(matchedCall)$weights,
-        weightsPlace(matchedCall, environment(formula)),
+        weightsPlace,
         if (!dataIsMissing) data
       )
     }
@@ -6657,13 +6656,20 @@ dbartsData <- function(
       (is.data.frame(frameData) || is.list(frameData)) &&
       !drawsAtBuild
   ) {
+    # One read outside the formula's environment is kept as its value: read
+    # again, a name of its could be found holding another.
     weightsExpression <- writtenCall(matchedCall)$weights
+    if (
+      !is.null(weightsPlace) &&
+        !identical(weightsPlace, environment(formulaGiven))
+    ) {
+      weightsExpression <- eval(matchedCall$weights)
+    }
     environment(formulaGiven) <- frozenBuildEnvironment(
       formulaGiven,
-      list(weightsExpression, offsetExpression),
+      list(weightsExpression, offsetKept),
       frameColumns,
-      callerEnv,
-      list(weightsPlace(matchedCall, NULL), offsetPlace)
+      callerEnv
     )
     result <- keepFrameInObject(
       result,
@@ -6671,7 +6677,7 @@ dbartsData <- function(
       list(
         formula = formulaGiven,
         weights = weightsExpression,
-        offset = offsetExpression,
+        offset = offsetKept,
         factors = factors
       )
     )

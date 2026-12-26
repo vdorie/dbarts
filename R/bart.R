@@ -1701,13 +1701,16 @@ bart <- function(
         environment(formula),
         callingEnv
       )
+      weightsPlace <- environment(formula)
       if (!is.null(matchedCall$weights)) {
-        matchedCall <- readWeightsOnce(
+        weightsRead <- readWeightsOnce(
           matchedCall,
           formula,
           data,
           callingEnv
         )
+        matchedCall <- weightsRead$call
+        weightsPlace <- weightsRead$place
       }
       extracted <- extractMultinomialFormulaData(
         matchedCall,
@@ -1732,7 +1735,7 @@ bart <- function(
       if (!is.null(matchedCall$weights)) {
         multinomialWeightsArgument <- weightsArgumentFormula(
           writtenCall(matchedCall)$weights,
-          weightsPlace(matchedCall, environment(formula)),
+          weightsPlace,
           data
         )
         if (!is.null(matchedCall$test)) {

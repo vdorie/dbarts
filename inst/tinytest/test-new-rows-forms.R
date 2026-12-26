@@ -675,6 +675,92 @@ local({
   )
 })
 
+# a fit from a data object takes each of the weights and the offset with the
+# values it was first read with, whatever the formula or the other one calls the
+# same name
+sampled <- function(x, ...) {
+  dbarts::bart(
+    x,
+    ...,
+    n.trees = 5L,
+    n.samples = 4L,
+    n.burn = 2L,
+    n.chains = 1L,
+    n.threads = 1L,
+    verbose = FALSE,
+    seed = 3L
+  )
+}
+held <- function(formula, data, ...) dbarts::dbartsData(formula, data, ...)
+local({
+  bare <- d[c("a", "b", "y")]
+  # formulas made where the caller's variables are not in sight, the first two
+  # with a 'k' of their own, the second with an 'o'
+  apart <- function(code) {
+    eval(substitute(code), new.env(parent = globalenv()))
+  }
+  shared <- apart({
+    k <- 1
+    y ~ a + I(b * k)
+  })
+  others <- apart({
+    k <- 1
+    o <- c(rep(c(0.5, 1, 1.5), 10))
+    y ~ a + b
+  })
+  plain <- apart(y ~ a + b)
+  z <- d$w
+  k <- 2
+  same <- function(object, formula, ...) {
+    wanted <- sampled(dbarts::dbartsData(formula, bare, ...))
+    fit <- sampled(object)
+    expect_equal(fit$weights, wanted$weights)
+    expect_equal(fit$yhat.train, wanted$yhat.train)
+    frame <- model.frame(object)
+    expected <- model.frame(dbarts::dbartsData(formula, bare, ...))
+    for (name in c("(weights)", "(offset)")) {
+      expect_equal(frame[[name]], expected[[name]])
+    }
+  }
+  same(held(shared, bare, weights = z + k), shared, weights = d$w + 2)
+  same(held(shared, bare, offset = z * k), shared, offset = d$w * 2)
+  same(
+    held(others, bare, weights = z * k, offset = o * k),
+    others,
+    weights = d$w * 2,
+    offset = rep(c(0.5, 1, 1.5), 10)
+  )
+  # an offset alone, by a name that only the caller has
+  same(held(plain, bare, offset = z), plain, offset = d$w)
+})
+
+# a multinomial fit reads them where they were written too, and a call evaluated
+# away from where it was made has no expression left to read
+local({
+  z <- rep_len(1:3, n)
+  classes <- d[c("a", "b")]
+  classes$y <- factor(rep_len(c("p", "q", "r"), n))
+  rows <- others
+  rows$z <- rev(z)
+  expect_silent(fit <- wrap(classes, weights = z, test = rows))
+  expect_equal(fit$weights.test, rows$z)
+  expect_silent(predict(fit, rows, type = "ppd"))
+  expect_equal(dbarts:::newdataWeightsColumn(fit, rows), rows$z)
+
+  elsewhere <- list2env(list(z = z), parent = globalenv())
+  fit <- do.call(
+    wrap,
+    list(d[c("a", "b", "y")], weights = quote(z)),
+    envir = elsewhere
+  )
+  expect_equal(fit$weights, z)
+  expect_warning(
+    predict(fit, rows, type = "ppd"),
+    "the fit's weights have values for the training rows alone",
+    fixed = TRUE
+  )
+})
+
 # ---- rows of other shapes ------------------------------------------------------
 
 unnamed <- as.data.frame(new[1:2])
