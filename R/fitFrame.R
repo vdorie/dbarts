@@ -271,21 +271,6 @@ formulaOfTerms <- function(terms, data, env) {
   )
 }
 
-## Whether two formulas with no '.' have the same response, terms, offsets and
-## intercept.
-sameFormula <- function(a, b) {
-  parts <- lapply(list(a, b), function(formula) {
-    read <- stats::terms(formula)
-    list(
-      formula[[2L]],
-      sort(attr(read, "term.labels")),
-      sort(modelFrameNames(read)[attr(read, "offset")]),
-      attr(read, "intercept")
-    )
-  })
-  identical(parts[[1L]], parts[[2L]])
-}
-
 ## Whether the call of a fit of forest() terms gives the forests its sampler
 ## has.
 sameForests <- function(object, env) {
@@ -343,12 +328,7 @@ fitFormula <- function(x, env) {
     return(stats::formula(attr(fitFrame(x, env), "terms")))
   }
   from <- if (is.null(written)) env else environment(written)
-  own <- formulaOfTerms(terms, data, from)
-  same <- !is.null(written) &&
-    !formulaHasForestTerm(written) &&
-    "." %not_in% all.vars(written) &&
-    sameFormula(written, own)
-  if (same) written else own
+  formulaOfTerms(terms, data, from)
 }
 
 ## The formula update() changes: fitFormula()'s, or, without a sampler, the
