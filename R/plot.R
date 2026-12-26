@@ -347,8 +347,7 @@ plot.bartOrdinal <- function(x, plquants = c(0.05, 0.95), cols = NULL, ...) {
 
 # P1: the shape trace, left out when the shape was held fixed. There is no
 # burn-in channel (bart2 negbin drives one run(n.burn, n.samples), so there is
-# no first.shape to bridge from, unlike plot.bart's sigma panel), and r is
-# drawn on an integer grid, so the trace is a step plot rather than a scatter.
+# no first.shape to bridge from, unlike plot.bart's sigma panel).
 # P2: plot.bart's gaussian panel verbatim on counts - observed y vs the
 # posterior interval of the mean count.
 plot.bartNegbin <- function(
@@ -363,7 +362,7 @@ plot.bartNegbin <- function(
     par(mfrow = c(1L, 2L))
     disp <- x$shape
     if (is.null(dim(disp))) {
-      plot(disp, type = "s", xlab = "iteration", ylab = "shape (r)")
+      plot(disp, type = "l", xlab = "iteration", ylab = "shape (r)")
     } else {
       plot(
         NULL,
@@ -374,7 +373,7 @@ plot.bartNegbin <- function(
         ylab = "shape (r)"
       )
       for (i in seq_len(nrow(disp))) {
-        lines(disp[i, ], type = "s", lty = i)
+        lines(disp[i, ], lty = i)
       }
     }
   }

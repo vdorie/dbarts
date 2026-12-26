@@ -80,7 +80,7 @@ samplePriorPredictive(
 
   The hyperparameters drawn are those the sampler draws: \eqn{k}{k} from its \code{chi()}
   hyperprior (which \code{normal(sd = invchi())} is), a Student-t df from its prior on the
-  family's grid when the df is estimated, a negative-binomial shape from its prior on its grid when
+  family's grid when the df is estimated, a negative-binomial shape from its prior when
   the shape is estimated, and an ordinal sampler's cutpoints (the first at 0, each gap log-normal),
   one set per sample shared by every row. A fixed \eqn{k}{k}, df or shape is used as it stands.
   An improper leaf prior, \code{invchi()} with scale 0 or \code{chi()} with an infinite scale, has
