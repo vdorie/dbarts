@@ -16,6 +16,14 @@ namespace {
 
 constexpr std::size_t numNodes = 7;
 
+/// A map of one tree as a LeafMap holds it in one byte.
+std::vector<ByteLeaf> inBytes(const std::vector<std::uint32_t>& leafOf) {
+  std::vector<ByteLeaf> bytes(leafOf.size());
+  std::transform(leafOf.begin(), leafOf.end(), bytes.begin(),
+                 [](std::uint32_t leaf) { return static_cast<ByteLeaf>(leaf); });
+  return bytes;
+}
+
 /// One tree's and the next one's leaf values and maps, over the odd nodes,
 /// with a response, a total, a residual and weights.
 template <typename Stored>
@@ -110,7 +118,7 @@ bool same(const RowSums& a, const RowSums& b) {
 }
 
 /// The first tree's residual, a later tree's, and the total after the last,
-/// over a fit of either kind.
+/// over a fit of each kind.
 template <typename Stored>
 void testValues(std::size_t n, const char* type) {
   char what[160];
@@ -152,15 +160,21 @@ void testValues(std::size_t n, const char* type) {
                   "the last tree", type, kind, n);
     check(outTotal == total, what);
   };
-  overFit("gathered",
-          GatheredFit{rows.mu.data(), rows.leafOf.data(), numNodes},
-          GatheredFit{rows.previousMu.data(), rows.previousLeafOf.data(),
-                      numNodes});
+  const auto overMaps = [&](const char* kind, const auto& leafOf,
+                            const auto& previousLeafOf) {
+    overFit(kind,
+            GatheredFit{rows.mu.data(), LeafOfRow{leafOf.data()}, numNodes},
+            GatheredFit{rows.previousMu.data(),
+                        LeafOfRow{previousLeafOf.data()}, numNodes});
+  };
+  overMaps("gathered", rows.leafOf, rows.previousLeafOf);
+  overMaps("gathered by bytes", inBytes(rows.leafOf),
+           inBytes(rows.previousLeafOf));
   overFit("dense", DenseFit{fits.data()}, DenseFit{previousFits.data()});
 }
 
 /// The fits of 0 to 9 trees summed in tree order, and one tree's added to and
-/// taken from a total, over a fit of either kind.
+/// taken from a total, over a fit of each kind.
 void testFolds(std::size_t n) {
   char what[160];
   constexpr std::size_t maxTrees = 9;
@@ -201,32 +215,36 @@ void testFolds(std::size_t n) {
     forEachRow<double>(n, fitOf(0), SubtractRow{out.data()});
     check(adds && out == difference, what);
   };
-  overFit("gathered", [&](std::size_t t) {
-    return GatheredFit{mu.data() + t * numNodes, leafOf.data() + t * n,
-                       numNodes};
-  });
+  const auto overMap = [&](const char* kind, const auto& map) {
+    overFit(kind, [&](std::size_t t) {
+      return GatheredFit{mu.data() + t * numNodes,
+                         LeafOfRow{map.data() + t * n}, numNodes};
+    });
+  };
+  overMap("gathered", leafOf);
+  overMap("gathered by bytes", inBytes(leafOf));
   overFit("dense", [&](std::size_t t) { return DenseFit{fits.data() + t * n}; });
 }
 
 /// The sums by node of a pass over every row, beside the store and the warm-up
 /// as a sweep takes them, and the sums sumRows() takes of each node's rows:
 /// both by the rule over the values the pass stored, weighted and not, and
-/// weighted with the weights' own sum left out.
-template <typename Stored, std::size_t numSums>
-void testLeafSumsOnce(std::size_t n, const char* type) {
-  Rows<Stored> rows(n);
-  fillRows(rows.y, rows.weights);
+/// weighted with the weights' own sum left out. \p map is rows.leafOf as a
+/// LeafMap of either width holds it.
+template <std::size_t numSums, typename Stored, typename Leaf>
+void testLeafSumsOnce(const Rows<Stored>& rows, const std::vector<Leaf>& map,
+                      const char* type) {
+  const std::size_t n = map.size();
   const std::vector<index_t> order(n);
-  const ResponseLess value{
-    rows.y.data(), rows.total.data(),
-    GatheredFit{rows.mu.data(), rows.leafOf.data(), numNodes}};
+  const LeafOfRow leafOf{map.data()};
+  const ResponseLess value{rows.y.data(), rows.total.data(),
+                           GatheredFit{rows.mu.data(), leafOf, numNodes}};
   std::vector<Stored> z(n), expected(n);
   for (std::size_t i = 0; i < n; ++i)
     expected[i] = static_cast<Stored>(rows.y[i] - rows.total[i] +
                                       rows.mu[rows.leafOf[i]]);
   const RowWeights<LeafSum::response> noWeights;
   const RowWeights<LeafSum::weightAndResponse> weights{rows.weights.data()};
-  const LeafOfRow leafOf{rows.leafOf.data()};
 
   bool passes = true, lists = true, stored = true;
   NodeSums<LeafSum::response, numSums> response;
@@ -353,8 +371,14 @@ void testSplitSumsOnce(std::size_t n, const char* type) {
 template <typename Stored>
 void testLeafSums(std::size_t n, const char* type) {
   for (int draw = 0; draw < 4; ++draw) {
-    testLeafSumsOnce<Stored, 4>(n, type);
-    testLeafSumsOnce<Stored, 8>(n, type);
+    Rows<Stored> rows(n);
+    fillRows(rows.y, rows.weights);
+    const auto overMap = [&](const auto& map) {
+      testLeafSumsOnce<4>(rows, map, type);
+      testLeafSumsOnce<8>(rows, map, type);
+    };
+    overMap(rows.leafOf);
+    overMap(inBytes(rows.leafOf));
     testAllRowsOnce<Stored, 4>(n, type);
     testAllRowsOnce<Stored, 8>(n, type);
     testSplitSumsOnce<Stored, 4>(n, type);

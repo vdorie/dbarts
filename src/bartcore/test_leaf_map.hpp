@@ -2,11 +2,13 @@
 #define BARTCORE_TEST_LEAF_MAP_HPP
 
 #include <algorithm>
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
 
 #include "data.hpp"
+#include "leaf_map.hpp"
 #include "rowtest.hpp"
 #include "tree.hpp"
 
@@ -16,8 +18,8 @@
 
 namespace bartcore {
 
-/// The leaves the test rows reach in the trees of one forest, 4 bytes a row a
-/// tree, and a mark for each tree that says its rows are to be routed again.
+/// The leaves the test rows reach in the trees of one forest, and a mark for
+/// each tree that says its rows are to be routed again.
 ///
 /// The map is scratch: it follows from the trees and the test rows and is in no
 /// saved state. Whatever changes where a test row falls in a tree - the tree's
@@ -30,18 +32,15 @@ public:
   /// Makes room for \p numRows test rows in each of \p numTrees trees and marks
   /// every tree. A map of that size already keeps its room and writes nothing to
   /// it, so new test rows may come before every draw. Otherwise the room held
-  /// before is given back first, so the two are never held at once; a throw
-  /// leaves a map of no rows.
+  /// before is given back first; a throw leaves a map of no rows.
   void resize(std::size_t numRows, std::size_t numTrees) {
-    if (numRows == numRows_ && numTrees == stale_.size()) {
+    if (numRows == leafOf_.numRows() && numTrees == stale_.size()) {
       markEveryTreeStale();
       return;
     }
-    numRows_ = 0;
-    std::vector<std::uint32_t>().swap(leafOf_);
+    leafOf_.reset(0, 0);
     stale_.assign(numTrees, 1);
-    leafOf_.resize(numRows * numTrees);
-    numRows_ = numRows;
+    leafOf_.reset(numRows, numTrees);
   }
 
   /// Marks tree \p t.
@@ -52,20 +51,32 @@ public:
     std::fill(stale_.begin(), stale_.end(), std::uint8_t(1));
   }
 
+  /// Makes the map able to name every node of the marked trees of [\p first,
+  /// \p last), before any thread routes a row through one. A throw leaves the
+  /// map as it was.
+  void provideFor(const std::vector<Tree>& trees, std::size_t first,
+                  std::size_t last) {
+    for (std::size_t t = first; t < last; ++t)
+      if (stale_[t] != 0) leafOf_.provideFor(trees[t].nodes.size());
+  }
+
   /// Routes test rows [\p begin, \p end) of \p data through each marked tree of
-  /// [\p first, \p last). Threads may each take a range of the rows at once, so
-  /// the marks stay until clearMarks().
+  /// [\p first, \p last), which provideFor() has seen. Threads may each take a
+  /// range of the rows at once, so the marks stay until clearMarks().
   void route(const ColumnStore& data, const std::vector<Tree>& trees,
              std::size_t first, std::size_t last, std::size_t begin,
              std::size_t end) {
-    for (std::size_t t = first; t < last; ++t) {
-      if (stale_[t] == 0) continue;
-      const RecordLeaf record{leafOf_.data() + t * numRows_};
-      forEachRowBlock(begin, end, [&](index_t* rows, std::size_t count,
-                                      index_t* spare) {
-        trees[t].routeRows(data, data.test, rows, count, spare, record);
-      });
-    }
+    leafOf_.withRows([&](auto rowsOf) {
+      for (std::size_t t = first; t < last; ++t) {
+        if (stale_[t] == 0) continue;
+        assert(leafOf_.holds(trees[t].nodes.size()));
+        const RecordLeaf record{rowsOf(t)};
+        forEachRowBlock(begin, end, [&](index_t* rows, std::size_t count,
+                                        index_t* spare) {
+          trees[t].routeRows(data, data.test, rows, count, spare, record);
+        });
+      }
+    });
   }
 
   /// Clears the marks of trees [\p first, \p last), every test row having been
@@ -76,29 +87,26 @@ public:
               std::uint8_t(0));
   }
 
-  /// Tree \p t's leaf by test row, an arena node number. Read only where the
-  /// tree is not marked.
-  const std::uint32_t* leafOf(std::size_t t) const {
-    return leafOf_.data() + t * numRows_;
-  }
+  /// The leaves by test row, read only for trees that are not marked.
+  const LeafMap& leafOf() const { return leafOf_; }
 
 #ifndef NDEBUG
   /// Whether every tree of \p trees that is not marked sends each test row of
   /// \p data to the leaf the map holds.
   bool matches(const ColumnStore& data, const std::vector<Tree>& trees) const {
     bool same = stale_.size() == trees.size() &&
-                numRows_ == data.numTestObservations;
+                leafOf_.numRows() == data.numTestObservations;
     for (std::size_t t = 0; t < trees.size() && same; ++t) {
       if (stale_[t] != 0) continue;
-      const std::uint32_t* held = leafOf(t);
-      forEachRowBlock(0, numRows_, [&](index_t* rows, std::size_t count,
-                                       index_t* spare) {
+      forEachRowBlock(0, leafOf_.numRows(), [&](index_t* rows,
+                                                std::size_t count,
+                                                index_t* spare) {
         trees[t].routeRows(data, data.test, rows, count, spare,
                            [&](std::int32_t leaf, const index_t* reached,
                                std::size_t numReached) {
           for (std::size_t k = 0; k < numReached; ++k)
-            same = same &&
-                   held[reached[k]] == static_cast<std::uint32_t>(leaf);
+            same = same && leafOf_.at(t, reached[k]) ==
+                             static_cast<std::size_t>(leaf);
         });
       });
     }
@@ -109,8 +117,7 @@ public:
 private:
   friend struct TestPeer;
 
-  std::size_t numRows_ = 0;
-  std::vector<std::uint32_t> leafOf_;  // tree-major: numRows_ entries a tree
+  LeafMap leafOf_;
   std::vector<std::uint8_t> stale_;
 };
 

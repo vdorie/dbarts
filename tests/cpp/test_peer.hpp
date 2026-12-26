@@ -60,6 +60,46 @@ struct TestPeer {
       }
     return true;
   }
+  /// One tree's leaf by row, as a LeafMap of either width holds it.
+  struct HeldLeaves {
+    const LeafMap* map;
+    std::size_t tree;
+
+    std::uint32_t operator[](std::size_t i) const {
+      return static_cast<std::uint32_t>(map->at(tree, i));
+    }
+  };
+  /// The rows of every tree \p map has room for, and the bytes it takes.
+  static std::size_t numLeavesHeld(const LeafMap& map) {
+    return std::visit([](const auto& leaves) { return leaves.size(); },
+                      map.leaves_);
+  }
+  static std::size_t leafMapBytes(const LeafMap& map) {
+    return std::visit(
+      [](const auto& leaves) { return leaves.capacity() * sizeof(leaves[0]); },
+      map.leaves_);
+  }
+  static bool leafMapIsWide(const LeafMap& map) {
+    return map.leaves_.index() != 0;
+  }
+  /// Calls visit(map) for the map of the training rows of each forest that
+  /// keeps one, then for each map of the test rows, the variance forest's last.
+  template <IntegrableLeafModel L, typename R, typename Visit>
+  static void eachLeafMap(Chain<L, R>& chain, Visit&& visit) {
+    if constexpr (Chain<L, R>::leafIsConstant)
+      for (auto& forest : chain.forests_) visit(forest.leafOf);
+    for (auto& forest : chain.forests_) visit(forest.testLeaves.leafOf_);
+    if (chain.varianceForest_) visit(chain.varianceForest_->testLeaves.leafOf_);
+  }
+  /// Has every map of the chain take four bytes a leaf from the first tree of
+  /// more than \p maxByteNodes nodes, 0 for from the start.
+  template <IntegrableLeafModel L, typename R>
+  static void setMaxByteNodes(Chain<L, R>& chain, std::size_t maxByteNodes) {
+    eachLeafMap(chain, [&](LeafMap& map) {
+      map.maxByteNodes_ = maxByteNodes;
+      if (maxByteNodes == 0) map.provideFor(1);
+    });
+  }
   /// Whether every tree, mean and variance, holds a row in every leaf, and
   /// holds in each leaf, ascending, the rows the store's codes send there;
   /// whether each mean tree's map and a vector leaf's fits are those its leaves
@@ -94,11 +134,13 @@ struct TestPeer {
     };
     for (const auto& forest : chain.forests_)
       for (std::size_t t = 0; t < forest.numTrees; ++t) {
+        if constexpr (Chain<L, R>::leafIsConstant)
+          if (!forest.leafOf.holds(forest.trees[t].nodes.size())) return false;
         bool holds = routes(forest.trees[t], [&](std::int32_t b,
                                                  std::size_t obs,
                                                  const Node&) {
           if constexpr (Chain<L, R>::leafIsConstant) {
-            return forest.leafOf[t * n + obs] == static_cast<std::uint32_t>(b);
+            return forest.leafOf.at(t, obs) == static_cast<std::size_t>(b);
           } else if constexpr (L::hasVectorParams) {
             const double* params = forest.paramsByTree[t].data() +
                                    static_cast<std::size_t>(b) *
@@ -208,11 +250,14 @@ struct TestPeer {
     std::size_t k = 0;
     eachTestLeafMap(chain, [&](TestLeafMap& map,
                                const std::vector<Tree>& trees) {
-      hold = hold && map.numRows_ == m && map.stale_.size() == trees.size() &&
-        map.leafOf_.size() == m * trees.size();
-      for (std::size_t t = 0; t < trees.size() && hold; ++t, ++k)
-        hold = map.stale_[t] != 0 ||
-          std::equal(routed[k].begin(), routed[k].end(), map.leafOf(t));
+      hold = hold && map.leafOf().numRows() == m &&
+        map.stale_.size() == trees.size() &&
+        numLeavesHeld(map.leafOf()) == m * trees.size();
+      for (std::size_t t = 0; t < trees.size() && hold; ++t, ++k) {
+        if (map.stale_[t] != 0) continue;
+        for (std::size_t i = 0; i < m && hold; ++i)
+          hold = map.leafOf().at(t, i) == routed[k][i];
+      }
     });
     return hold;
   }
@@ -257,19 +302,24 @@ struct TestPeer {
   static std::vector<std::uint32_t> heldTestLeaves(Chain<L, R>& chain) {
     std::vector<std::uint32_t> held;
     eachTestLeafMap(chain, [&](TestLeafMap& map, const std::vector<Tree>&) {
-      held.insert(held.end(), map.leafOf_.begin(), map.leafOf_.end());
+      std::visit(
+        [&](const auto& leaves) {
+          for (auto leaf : leaves)
+            held.push_back(static_cast<std::uint32_t>(leaf));
+        },
+        map.leafOf_.leaves_);
     });
     return held;
   }
   /// The bytes the chain's maps of the test rows' leaves take.
   template <IntegrableLeafModel L, typename R>
   static std::size_t testLeafMapBytes(const Chain<L, R>& chain) {
-    std::size_t numEntries = 0;
+    std::size_t bytes = 0;
     for (const auto& forest : chain.forests_)
-      numEntries += forest.testLeaves.leafOf_.capacity();
+      bytes += leafMapBytes(forest.testLeaves.leafOf());
     if (chain.varianceForest_)
-      numEntries += chain.varianceForest_->testLeaves.leafOf_.capacity();
-    return numEntries * sizeof(std::uint32_t);
+      bytes += leafMapBytes(chain.varianceForest_->testLeaves.leafOf());
+    return bytes;
   }
   /// Marks every tree, so the next recorded sweep routes every test row.
   template <IntegrableLeafModel L, typename R>
@@ -285,6 +335,7 @@ struct TestPeer {
     const ColumnStore& data = chain.data_;
     eachTestLeafMap(chain, [&](TestLeafMap& map,
                                const std::vector<Tree>& trees) {
+      map.provideFor(trees, 0, trees.size());
       map.route(data, trees, 0, trees.size(), 0, data.numTestObservations);
       map.clearMarks(0, trees.size());
     });
@@ -419,8 +470,8 @@ struct TestPeer {
   /// Tree t's obs-to-leaf map (constant leaf, forest 0), where entry i is the
   /// arena bottom-node index owning observation i.
   template <IntegrableLeafModel L, typename R>
-  static const std::uint32_t* leafOf(const Chain<L, R>& chain, std::size_t t) {
-    return chain.forests_[0].leafOf.data() + t * chain.data_.numObservations;
+  static HeldLeaves leafOf(const Chain<L, R>& chain, std::size_t t) {
+    return forestLeafOf(chain, 0, t);
   }
   /// The running residual forest f rolls across a sweep, and the working
   /// response it is rolled against. Together with treeFits they pin the
@@ -657,11 +708,10 @@ struct TestPeer {
   static double heldTreeFit(const Chain<L, R>& chain, std::size_t f,
                             std::size_t t, std::size_t i) {
     const auto& forest = chain.forests_[f];
-    const std::size_t at = t * chain.data_.numObservations + i;
     if constexpr (Chain<L, R>::leafIsConstant)
-      return forest.muByTree[t][forest.leafOf[at]];
+      return forest.muByTree[t][forest.leafOf.at(t, i)];
     else
-      return forest.treeFits[at];
+      return forest.treeFits[t * chain.data_.numObservations + i];
   }
   /// The chain's generator, so a test can read the stream a kernel left.
   template <IntegrableLeafModel L, typename R>
@@ -751,9 +801,9 @@ struct TestPeer {
   }
   /// Forest f's obs-to-leaf map for tree t.
   template <IntegrableLeafModel L, typename R>
-  static const std::uint32_t* forestLeafOf(const Chain<L, R>& chain,
-                                           std::size_t f, std::size_t t) {
-    return chain.forests_[f].leafOf.data() + t * chain.data_.numObservations;
+  static HeldLeaves forestLeafOf(const Chain<L, R>& chain, std::size_t f,
+                                 std::size_t t) {
+    return {&chain.forests_[f].leafOf, t};
   }
   /// The forests sharing one total, and the group's k draw against the
   /// statistics the last sweep left.

@@ -112,19 +112,23 @@ BARTCORE_ALWAYS_INLINE inline void forEachRow(std::size_t n,
 
 // ---- the value of a row ----------------------------------------------------
 
-/// One tree's fit by row, gathered from its leaf values through the
-/// row-to-leaf map. numNodes is mu's length: a map that outran its table reads
-/// stale capacity, which no sanitizer here sees, hence the assert.
+/// One tree's fit by row, gathered from its leaf values, leafOf(i) being row
+/// i's node. numNodes is mu's length: a map that outran its table reads stale
+/// capacity, which no sanitizer here sees, hence the assert.
+template <typename LeafOf>
 struct GatheredFit {
   const double* mu;
-  const std::uint32_t* leafOf;
+  LeafOf leafOf;
   std::size_t numNodes;
 
   BARTCORE_ALWAYS_INLINE double operator()(std::size_t i) const {
-    assert(leafOf[i] < numNodes);
-    return mu[leafOf[i]];
+    const std::size_t leaf = leafOf(i);
+    assert(leaf < numNodes);
+    return mu[leaf];
   }
 };
+template <typename LeafOf>
+GatheredFit(const double*, LeafOf, std::size_t) -> GatheredFit<LeafOf>;
 
 /// One tree's fit by row, read from the dense slab.
 struct DenseFit {
@@ -415,15 +419,6 @@ private:
   std::conditional_t<anyNumber, std::vector<Slot>,
                      std::array<Slot, numSums * numFixedNodes>> slots_{};
   std::size_t numNodes_ = numFixedNodes;
-};
-
-/// The node of a row, read from the row-to-leaf map.
-struct LeafOfRow {
-  const std::uint32_t* leafOf;
-
-  BARTCORE_ALWAYS_INLINE std::size_t operator()(std::size_t i) const {
-    return leafOf[i];
-  }
 };
 
 /// The one node every row is in.

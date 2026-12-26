@@ -62,8 +62,9 @@ Per forest ([`Forest`](../../src/bartcore/combiner.hpp)):
   OBSERVATION order (treeFits[obs]). Persistent - but EMPTY for the
   constant leaf, which carries `muByTree` (a node-indexed leaf value per
   live tree) plus `leafOf` (the tree-major per-observation bottom-node
-  map) instead, so tree t's fit for observation i is
-  `muByTree[t][leafOf[t * n + i]]` ([`Forest::muByTree`](../../src/bartcore/combiner.hpp), [`Forest::leafOf`](../../src/bartcore/combiner.hpp)). The
+  map, a [`LeafMap`](../../src/bartcore/leaf_map.hpp): one byte an entry until
+  a tree passes 256 nodes, then four for them all) instead, so tree t's fit for
+  observation i is `muByTree[t][leafOf.at(t, i)]` ([`Forest::muByTree`](../../src/bartcore/combiner.hpp), [`Forest::leafOf`](../../src/bartcore/combiner.hpp)). The
   dense slab survives for the vector and function leaves only.
 - `treeY` : ONE `n` buffer, the running residual, OBSERVATION order,
   reused across all trees, rolled incrementally ([`rollTreeResidual`](../../src/bartcore/chain.hpp)).

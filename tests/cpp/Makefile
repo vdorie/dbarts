@@ -84,6 +84,7 @@ SOURCES := main.cpp assert.cpp common.cpp engine.cpp test_data.cpp test_tree.cpp
            test_pgfreed.cpp test_pgrows.cpp test_pgunit.cpp test_exponential.cpp \
            test_normal.cpp \
            test_sweep_check.cpp test_marks.cpp test_rowpass.cpp test_treefits.cpp \
+           test_leafmap.cpp \
            test_rowtest.cpp test_bridge_core.cpp test_fit_draws.cpp \
            test_response_facts.cpp
 OBJECTS := $(SOURCES:.cpp=.o)
@@ -553,6 +554,7 @@ clean:
 	rm -f suite-alloc suite-fuzz suite-nmath suite-frequency suite-pgdensity
 	rm -f suite-pgdraw suite-pgstep suite-pgfreed suite-pgrows suite-sweep_check
 	rm -f suite-marks suite-rowpass suite-treefits suite-rowtest suite-bridge_core
+	rm -f suite-leafmap
 	rm -f suite-fit_draws
 	rm -f suite-response_facts suite-pgunit suite-exponential suite-normal
 	rm -f main.o assert.o common.o engine.o test_data.o test_tree.o test_scan.o test_grow.o
@@ -563,7 +565,7 @@ clean:
 	rm -f test_pgdraw.o test_pgstep.o test_pgfreed.o test_pgrows.o test_pgunit.o
 	rm -f test_exponential.o test_normal.o
 	rm -f test_sweep_check.o test_marks.o test_rowpass.o test_treefits.o
-	rm -f test_rowtest.o test_fit_draws.o
+	rm -f test_rowtest.o test_fit_draws.o test_leafmap.o
 	rm -f test_response_facts.o
 	rm -f test_bridge_core.o bridge_core.o refusal.o captured_error.o
 	rm -f sampler_build.o C_interface.o host_standalone.o
@@ -575,7 +577,7 @@ clean:
 	rm -f test_pgdraw.d test_pgstep.d test_pgfreed.d test_pgrows.d test_pgunit.d
 	rm -f test_exponential.d test_normal.d
 	rm -f test_sweep_check.d test_marks.d test_rowpass.d test_treefits.d
-	rm -f test_rowtest.d test_fit_draws.d
+	rm -f test_rowtest.d test_fit_draws.d test_leafmap.d
 	rm -f test_response_facts.d
 	rm -f test_bridge_core.d bridge_core.d refusal.d captured_error.d
 	rm -f sampler_build.d C_interface.d host_standalone.d
