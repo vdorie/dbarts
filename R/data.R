@@ -5065,6 +5065,20 @@ onlyDropsRows <- function(na.action) {
     any(vapply(known, identical, NA, na.action))
 }
 
+## The name of an 'na.action' of R's that drops rows, and NULL for any other.
+droppingRuleName <- function(na.action) {
+  if (is.character(na.action)) {
+    na.action <- get(na.action, globalenv(), mode = "function")
+  }
+  known <- c("na.omit", "na.exclude", "na.pass", "na.fail")
+  is <- vapply(
+    known,
+    function(name) identical(na.action, getExportedValue("stats", name)),
+    NA
+  )
+  if (any(is)) known[is]
+}
+
 ## The 'na.action' for a model frame that carries addRowIndex's column. A
 ## caller's own function is given, in its place, the 'sparse' columns lifted out
 ## of the frame, with every value written out, where the formula's 'variables'
@@ -6430,6 +6444,10 @@ dbartsData <- function(
     dataWritten(result, "offset.test") <- "offset"
   }
   dataWritten(result, "weights") <- weightsArgument
+  if (formulaBuild && !fitDoor) {
+    # a fit's own call says it, where it was not given to this function
+    dataWritten(result, "na.action") <- droppingRuleName(na.action)
+  }
   if (!is.null(trainRowNames) || !is.null(testRowNames)) {
     result@rowNames <- list(train = trainRowNames, test = testRowNames)
   }

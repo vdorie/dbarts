@@ -331,6 +331,112 @@ expect_identical(
   nrow(gap)
 )
 expect_equal(coef(lm(fit, other)), coef(lm(y ~ a + b, other)))
+
+# --- a missing value in other data is answered as the fit's was -----------------
+# a missing predictor in r3, a missing factor in r5 and a missing response in r7
+holed <- d
+holed$a[3L] <- NA
+holed$g[5L] <- NA
+holed$y[7L] <- NA
+holed$positive[7L] <- NA
+holed$positive[3L] <- 1
+holed$level[7L] <- NA
+filled <- function(frame) {
+  frame$a[is.na(frame$a)] <- 0
+  na.omit(frame)
+}
+# one that adds a level to a factor
+leveled <- function(frame) {
+  levels(frame$g) <- c(levels(frame$g), "none")
+  frame$g[is.na(frame$g)] <- "none"
+  na.omit(frame)
+}
+dropped <- function(rows) row.names(d)[-rows]
+omitting <- dbartsData(y ~ a + g, holed, na.action = na.omit)
+for (case in list(
+  list(quote(bart(y ~ a + g, holed)), 7L),
+  list(quote(bart(y ~ a + g, holed, variance = TRUE)), 7L),
+  list(quote(bart(y ~ forest(a) + forest(g), holed)), 7L),
+  list(quote(bart(y ~ a + g + offset(o), holed, weights = w)), 7L),
+  list(quote(bart(y ~ a + g, holed, factors = "indicators")), 7L),
+  list(quote(bart(level ~ a + g, holed)), 7L),
+  list(quote(bart(positive ~ a + g, holed, family = "hurdle.lognormal")), 7L),
+  list(quote(bart(dbartsData(y ~ a + g, holed))), 7L),
+  list(quote(bart(omitting)), c(3L, 5L, 7L)),
+  list(quote(bart(y ~ a + g, holed, na.action = na.omit)), c(3L, 5L, 7L)),
+  list(quote(bart(y ~ a + g, holed, na.action = "na.exclude")), c(3L, 5L, 7L)),
+  list(quote(bart(y ~ a + g, holed, na.action = filled)), c(5L, 7L)),
+  list(quote(bart(y ~ a + g, holed, na.action = leveled)), c(3L, 7L)),
+  list(quote(bartBT(y ~ a + g, holed)), c(3L, 5L, 7L))
+)) {
+  info <- deparse1(case[[1L]])
+  for (keep in c(TRUE, FALSE)) {
+    fit <- fitOf(case[[1L]], keep)
+    own <- model.frame(fit)
+    again <- model.frame(fit, data = holed)
+    expect_identical(row.names(again), dropped(case[[2L]]), info = info)
+    expect_equal(model.offset(again), model.offset(own), info = info)
+    # an offset() term is the column (offset) of the fit's own frame
+    columns <- setdiff(names(own), "(offset)")
+    expect_equal(
+      lapply(again[columns], as.vector),
+      lapply(own[columns], as.vector),
+      info = info
+    )
+    expect_identical(
+      lapply(again[columns], levels),
+      lapply(own[columns], levels),
+      info = info
+    )
+    expect_identical(
+      nrow(model.matrix(fit, data = holed)),
+      nrow(own),
+      info = info
+    )
+    # what the call says decides
+    expect_identical(
+      row.names(model.frame(fit, data = holed, na.action = na.omit)),
+      dropped(c(3L, 5L, 7L)),
+      info = info
+    )
+    expect_identical(
+      row.names(model.frame(fit, data = holed, na.action = na.pass)),
+      row.names(d),
+      info = info
+    )
+  }
+}
+# an na.action of NULL is none
+fit <- fitOf(quote(bart(y ~ a + g, holed[-7L, ], na.action = NULL)), TRUE)
+expect_identical(row.names(model.frame(fit, data = holed)), row.names(d))
+# the fit's own rows, chosen again
+fit <- fitOf(quote(bart(y ~ a + g, holed)), TRUE)
+expect_identical(
+  row.names(model.frame(fit, subset = 1:10)),
+  row.names(d)[setdiff(1:10, 7L)]
+)
+# row by row with predict() and the survival curves, where a response is there
+present <- holed[-7L, ]
+expect_identical(
+  row.names(model.frame(fit, data = present)),
+  colnames(predict(fit, present))
+)
+expect_identical(
+  row.names(model.frame(fit, data = holed, na.action = na.pass)),
+  colnames(predict(fit, holed))
+)
+fit <- fitOf(quote(bart(Surv(time, z) ~ a + g, holed, family = "hazard")), TRUE)
+expect_identical(nrow(model.frame(fit, data = holed)), n)
+expect_identical(
+  row.names(model.frame(fit, data = holed)),
+  dimnames(survivalProbabilities(fit, newdata = holed))[[3L]]
+)
+fit <- fitOf(quote(rbart_vi(y ~ a + g, d, group.by = two)), TRUE)
+expect_identical(
+  row.names(model.frame(fit, data = holed)),
+  dropped(c(3L, 5L, 7L))
+)
+
 for (name in c("weights", "offset")) {
   expect_error(
     do.call(model.frame, c(list(fit), structure(list(d$w), names = name))),

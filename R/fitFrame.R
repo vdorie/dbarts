@@ -140,7 +140,8 @@ modelFrameOfFit <- function(formula, ...) {
 }
 
 ## The frame of a fit, or, given other 'data', 'subset' or 'na.action', the one
-## its terms make of them, as model.frame() of an lm fit reads them.
+## its terms make of them, as model.frame() of an lm fit reads them. Missing
+## values are answered as the fit's were unless an 'na.action' is given.
 fitFrame <- function(object, env, dots = list(), generic = NULL) {
   dots <- dots[!vapply(dots, is.null, NA)]
   refused <- intersect(names(dots), c("weights", "offset"))
@@ -167,7 +168,7 @@ fitFrame <- function(object, env, dots = list(), generic = NULL) {
   terms <- predictorAttr(data, "terms")
   if (
     is.null(terms) ||
-      !is.null(data@layout$bases) ||
+      !all(is.na(data@layout$bases$columns)) ||
       any(vapply(frame, isS4, NA))
   ) {
     stop(
@@ -232,10 +233,59 @@ fitFrame <- function(object, env, dots = list(), generic = NULL) {
   } else {
     env
   }
-  call$drop.unused.levels <- TRUE
-  call$xlev <- stats::.getXlevels(attr(frame, "terms"), frame)
+  if (!"na.action" %in% names(call)) {
+    # bart()'s default, or what a data object was made with
+    known <- dataWritten(data, "na.action")
+    call$na.action <- if (is.null(known)) {
+      quote(dbarts::na.keepPredictors)
+    } else {
+      known
+    }
+  }
   call[names(given)] <- given
-  eval(call, env)
+  levels <- stats::.getXlevels(attr(frame, "terms"), frame)
+  na.action <- eval(call$na.action, env)
+  if (onlyDropsRows(na.action)) {
+    call$drop.unused.levels <- TRUE
+    call$xlev <- levels
+    return(eval(call, env))
+  }
+  # a function of the caller's may change a factor's levels, which are the
+  # fit's after it and not before
+  told <- new.env(parent = emptyenv())
+  call$na.action <- besideRowIndex(na.action, told)
+  # evaluated first, since it is what gives `told` its columns
+  made <- eval(call, env)
+  frameWithLevels(frameColumnsPut(made, told$columns), levels)
+}
+
+## A model frame with its factors on `levels`, by variable, as model.frame()'s
+## `xlev` puts them, and any other factor without the levels no row has.
+frameWithLevels <- function(frame, levels) {
+  for (name in names(frame)) {
+    if (!name %in% names(levels)) {
+      if (is.factor(frame[[name]])) {
+        frame[[name]] <- frame[[name]][, drop = TRUE]
+      }
+      next
+    }
+    column <- as.factor(frame[[name]])
+    unknown <- setdiff(levels(droplevels(column)), levels[[name]])
+    if (length(unknown) > 0L) {
+      stop(
+        "factor '",
+        name,
+        "' has levels the fit did not have: ",
+        quotedLevelList(unknown),
+        call. = FALSE
+      )
+    }
+    coding <- attr(column, "contrasts")
+    column <- factor(column, levels = levels[[name]], exclude = NULL)
+    attr(column, "contrasts") <- coding
+    frame[[name]] <- column
+  }
+  frame
 }
 
 ## A fit's 'offset' argument on the rows of model.frame()'s 'data', as predict
@@ -244,6 +294,10 @@ offsetOnRows <- function(object, data, rows) {
   positive <- if (inherits(object, "bartHurdle")) object$positive$fit
   if (!is.null(positive)) {
     data <- positive$data
+  }
+  if (is.null(dataOffset(data))) {
+    # bartBT() writes an offset of 0
+    return(NULL)
   }
   argument <- dataWritten(data, "offset")
   value <- evaluateOffsetArgument(argument, rows)
@@ -256,7 +310,7 @@ offsetOnRows <- function(object, data, rows) {
       subject = "the fit's 'offset'"
     )
   }
-  if (length(value) == 1L) rep_len(value, NROW(rows)) else value
+  if (length(value) == 1L) rep_len(value, numNewRows(rows)) else value
 }
 
 ## Stops where `expr`, the response or the weights as a fit's call has them, has

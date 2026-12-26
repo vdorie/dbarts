@@ -807,7 +807,8 @@
             (now \code{bartBT()}) and returned the predictors of a
             \code{bart2()} fit made from a matrix. \code{update()} takes a
             new formula for a \code{bartBT()} fit and for one whose formula
-            has a \code{.}.
+            has a \code{.}. Given other \code{data}, \code{model.frame()}
+            and \code{model.matrix()} treat missing values as the fit did.
       \item \code{dbarts} and \code{dbartsSpec} take \code{n.trees}, the
             tree count of the forest with no \code{basis}, and \code{dbarts}
             and \code{dbartsData} take \code{n.cuts} and
