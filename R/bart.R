@@ -2720,6 +2720,7 @@ alignCategoryColumns <- function(
   if (is.null(offset) || isFALSE(offset) || is.function(offset)) {
     return(offset)
   }
+  offset <- ordinaryValues(offset)
   if (is.data.frame(offset)) {
     offset <- as.matrix(offset)
   }
@@ -3617,6 +3618,9 @@ ingestHurdleData <- function(
   handed <- list(formula = formula)
   dataObject <- inherits(formula, "dbartsData")
   matrixRoute <- !is.formula(formula) && !dataObject
+  if (dataGiven) {
+    data <- ordinaryValues(data)
+  }
   kept <- if (matrixRoute && !is.null(subset)) {
     keptRows(subset[[1L]], NROW(data))
   }

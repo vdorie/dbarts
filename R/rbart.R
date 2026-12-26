@@ -1253,7 +1253,7 @@ refuseLegacyRbart <- function(object) {
 ## said once). A binary fit's weights only mark rows in or out, so a stated one
 ## is warned of and its 0 gives NA, as the fit's own and a column's do.
 rbartNewdataWeights <- function(object, newdata, weights, nObs) {
-  refusePredictWeightsForm(weights)
+  weights <- readPredictWeights(weights, nObs)
   if (!is.null(weights)) {
     if (length(weights) %not_in% c(1L, nObs)) {
       stop(

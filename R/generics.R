@@ -782,10 +782,11 @@ refusePredictWeightsClass <- function(weights) {
 }
 
 ## the form of the weights given for the training rows, as the weights of
-## newdata are held to one: one value or one per row, a vector or a one-column
-## matrix. Asked before a missing value is answered, so that a malformed value
+## newdata are held to one: one value or one per row, a vector or a matrix that
+## rowValues reads as one. Asked before a missing value is answered, so that a malformed value
 ## is refused as malformed whatever na.action says.
-refuseTrainingRowWeightsForm <- function(nObs, weights) {
+readTrainingRowWeights <- function(nObs, weights) {
+  weights <- rowValues(weights, nObs)
   refusePredictWeightsClass(weights)
   if (
     !is.atomic(weights) ||
@@ -799,7 +800,7 @@ refuseTrainingRowWeightsForm <- function(nObs, weights) {
       call. = FALSE
     )
   }
-  invisible(NULL)
+  weights
 }
 
 ## the replacement weights for the training rows, checked as the weights of
@@ -810,7 +811,7 @@ refuseTrainingRowWeightsForm <- function(nObs, weights) {
 ## fit's own weights standing.
 trainingRowWeights <- function(object, weights, type) {
   nObs <- trainingRowCount(object)
-  refuseTrainingRowWeightsForm(nObs, weights)
+  weights <- readTrainingRowWeights(nObs, weights)
   if (type != "ppd") {
     return(NULL)
   }
@@ -1251,7 +1252,7 @@ trainingRowDraws <- function(
     offset <- valuePerRow(offset, "offset", nObs)
   }
   if (!is.null(weights)) {
-    refuseTrainingRowWeightsForm(nObs, weights)
+    weights <- readTrainingRowWeights(nObs, weights)
   }
   rows <- trainingRowsAnswered(nObs, na.action, offset, weights)
   if (!is.null(rows)) {
@@ -1330,8 +1331,9 @@ trainingRowClass <- function(
   )
 }
 
-## predict's weights at newdata: one number or one per row.
-refusePredictWeightsForm <- function(weights) {
+## predict's weights at the 'n' rows of newdata: one number or one per row.
+readPredictWeights <- function(weights, n) {
+  weights <- rowValues(weights, n)
   refusePredictWeightsClass(weights)
   if (
     !is.null(weights) && (!is.atomic(weights) || weightsNotOneColumn(weights))
@@ -1341,7 +1343,7 @@ refusePredictWeightsForm <- function(weights) {
       call. = FALSE
     )
   }
-  invisible(NULL)
+  weights
 }
 
 ## The weights of a posterior predictive draw at rows the fit never saw (newdata,
@@ -1572,7 +1574,7 @@ predict.bart <- function(
       # answered by na.action here as at newdata
       nObs <- numTrainingRows(object)
       if (!is.null(weights)) {
-        refuseTrainingRowWeightsForm(nObs, weights)
+        weights <- readTrainingRowWeights(nObs, weights)
       }
       rows <- trainingRowsAnswered(nObs, na.action, NULL, weights)
       source <- object
@@ -1608,7 +1610,7 @@ predict.bart <- function(
     ))
   }
 
-  refusePredictWeightsForm(weights)
+  weights <- readPredictWeights(weights, NROW(newdata))
   # a binomial's new rows giving its trials, and no weights stated, draw at
   # them (dec-B638, dec-B734); a row whose trials are unknown is answered by
   # na.action as a missing weight is (dec-B641)
@@ -3621,7 +3623,7 @@ predict.bartMultinomial <- function(
     "offset",
     identical(object$levels.source, "index")
   )
-  refusePredictWeightsForm(weights)
+  weights <- readPredictWeights(weights, NROW(newdata))
   # a count fit's new rows giving its trials, and no weights stated, draw at
   # them, as a binomial's do (dec-B741)
   trials <- NULL
@@ -4067,7 +4069,7 @@ predict.bartOrdinal <- function(
   # after the store check, whose absence the default here would otherwise
   # report as a missing slot
   n.threads <- validatePredictThreads(n.threads)
-  refusePredictWeightsForm(weights)
+  weights <- readPredictWeights(weights, NROW(newdata))
   offset <- predictTermOffset(object$fit$data, newdata, offset)
   column <- if (type == "ppd" && is.null(weights)) {
     newdataWeightsColumn(object, newdata)
@@ -4447,7 +4449,7 @@ predict.bartNegbin <- function(
   # after the store check, whose absence the default here would otherwise
   # report as a missing slot
   n.threads <- validatePredictThreads(n.threads)
-  refusePredictWeightsForm(weights)
+  weights <- readPredictWeights(weights, NROW(newdata))
   offset <- predictTermOffset(object$fit$data, newdata, offset)
   # a missing offset or weight row is incomplete the same way an unroutable
   # predictor is (dec-A89)
@@ -5316,7 +5318,7 @@ predict.bartHurdle <- function(
       na.action
     ))
   }
-  refusePredictWeightsForm(weights)
+  weights <- readPredictWeights(weights, NROW(newdata))
   if (is.null(object$zero[["fit"]]) || !object$zero$fit$control@keepTrees) {
     refuseWithoutTrees("predict")
   }
@@ -5489,7 +5491,7 @@ hurdleTrainingDraws <- function(
   }
   nObs <- length(object$y)
   if (!is.null(weights)) {
-    refuseTrainingRowWeightsForm(nObs, weights)
+    weights <- readTrainingRowWeights(nObs, weights)
   }
   for (name in names(given)) {
     element <- valuePerRow(given[[name]], "offset", nObs)

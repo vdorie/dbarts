@@ -18,6 +18,7 @@ setMethod("initialize", "dbartsControl", function(.Object, ...) {
 # 'rows', the positions a 'subset' keeps, leaves what the others hold unread
 # and gives them as missing.
 parseSurvivalResponse <- function(value, rows = NULL) {
+  value <- ordinaryValues(value)
   if (inherits(value, "Surv")) {
     type <- attr(value, "type")
     if (identical(type, "mright")) {
@@ -1411,6 +1412,9 @@ dbarts <- function(
   directResponse <- !is.formula(formula) &&
     !inherits(formula, "dbartsData") &&
     !missing(data)
+  if (directResponse) {
+    data <- ordinaryValues(data)
+  }
   # a data frame of numbers is its matrix on every family, and a matrix of one
   # row its vector; the multinomial and the survival families read their own
   # shapes (resolveMultinomialCounts, extractSurvivalTimes)
@@ -4802,6 +4806,7 @@ dbartsSampler <- setRefClass(
         )
       }
       updateScale <- checkUpdateScale(updateScale)
+      y <- ordinaryValues(y)
       # a factor (or a character vector read as one) is read against the
       # levels the sampler recorded: a multinomial sampler's one-trial rows
       # as categories, a binary sampler's two as 0 and 1

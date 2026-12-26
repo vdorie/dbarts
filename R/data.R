@@ -3776,6 +3776,7 @@ readMultinomialShape <- function(y, n = NA) {
       call. = FALSE
     )
   }
+  y <- ordinaryValues(y)
   if (is.data.frame(y)) {
     if (!all(vapply(y, is.numeric, NA))) {
       # a factor column reads as the factor it is, not the text as.matrix
@@ -4057,6 +4058,7 @@ validateDataCategoryOffset <- function(
   if (is.null(offset)) {
     return(NULL)
   }
+  offset <- ordinaryValues(offset)
   if (is.data.frame(offset)) {
     offset <- as.matrix(offset)
   }
@@ -4520,6 +4522,7 @@ dbartsData <- function(
   # offset of one column or one row is for each row
   categoryOffset <- NULL
   categoryTestOffset <- NULL
+  counts <- ordinaryValues(counts)
   readOffset <- if (is.null(counts) || NCOL(counts) == 2L) {
     rowValues
   } else {
@@ -5112,6 +5115,7 @@ dbartsData <- function(
     if (missing(data) || is.null(data)) {
       data <- rep(0, NROW(formula))
     }
+    data <- ordinaryValues(data)
     if (
       !is.numeric(data) &&
         !is.data.frame(data) &&

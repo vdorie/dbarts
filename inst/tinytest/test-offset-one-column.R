@@ -528,4 +528,98 @@ if (requireNamespace("Matrix", quietly = TRUE)) {
     held(Matrix::Matrix(shift))[c("yhat.train", "yhat.test")],
     given[c("yhat.train", "yhat.test")]
   )
+
+  # a value of several columns is read at every door too, and so is what the
+  # other families take as a response
+  counted <- outer(rep_len(1:3, n), 1:3, "==") * 2
+  successes <- cbind(rep_len(0:2, n), 2)
+  pair <- cbind(exp(d$y), binary)
+  periods <- cbind(rep_len(1:3, n), event)
+  softmax <- bart(x, kinds, offset = shift, keepTrees = TRUE)
+  category <- function(...) sampler(x, kinds, x, family = "multinomial", ...)
+  wide <- list(
+    predict = list(shift, function(v) predict(softmax, x, offset = v)),
+    training = list(shift, function(v) predict(softmax, offset = v)),
+    setCategoryOffset = list(shift, function(v) {
+      s <- category()
+      s$setCategoryOffset(v)
+      s$data@offset.category
+    }),
+    setCategoryTestOffset = list(shift, function(v) {
+      s <- category()
+      s$setCategoryTestOffset(v)
+      s$data@offset.category.test
+    }),
+    bart = list(counted, function(v) {
+      bart(x, v, family = "multinomial")$yhat.train
+    }),
+    auto = list(counted, function(v) bart(x, v)$yhat.train),
+    dbarts = list(counted, function(v) {
+      dbarts:::dataCounts(sampler(x, v, family = "multinomial")$data)
+    }),
+    dbartsData = list(counted, function(v) {
+      dbarts::dbartsData(x, counts = v)@counts
+    }),
+    setResponse = list(counted, function(v) {
+      s <- category()
+      s$setResponse(v)
+      dbarts:::dataCounts(s$data)
+    }),
+    aft = list(pair, function(v) bart(x, v, family = "aft")$yhat.train),
+    setResponseAft = list(pair, function(v) {
+      set.seed(3)
+      s <- sampler(x, cbind(exp(-d$y), 1), family = "aft")
+      s$setResponse(v)
+      s$run(1L, 2L)$train
+    }),
+    hazard = list(periods, function(v) {
+      bart(x, v, family = "hazard")$yhat.train
+    }),
+    binomial = list(successes, function(v) {
+      bart(x, v, family = "binomial")$yhat.train
+    })
+  )
+  for (name in names(wide)) {
+    value <- unname(wide[[name]][[1L]])
+    door <- wide[[name]][[2L]]
+    given <- door(value)
+    for (sparse in c(FALSE, TRUE)) {
+      expect_identical(
+        door(Matrix::Matrix(value, sparse = sparse)),
+        given,
+        info = name
+      )
+    }
+  }
+  weighted <- function(fit, rows = NULL) {
+    function(v) {
+      set.seed(3)
+      if (is.null(rows)) {
+        predict(fit, weights = v, type = "ppd")
+      } else {
+        predict(fit, rows, weights = v, type = "ppd")
+      }
+    }
+  }
+  plain <- bart(x, d$y, keepTrees = TRUE)
+  narrow <- list(
+    dbartsData = list(d$y, function(v) dbarts::dbartsData(x, v)@y),
+    hurdle = list(pmax(d$y, 0), function(v) {
+      bart(x, v, family = "hurdle.lognormal")$sigma
+    }),
+    predictWeights = list(heavy, weighted(plain, x)),
+    trainingWeights = list(heavy, weighted(plain))
+  )
+  for (name in names(narrow)) {
+    door <- narrow[[name]][[2L]]
+    given <- door(narrow[[name]][[1L]])
+    for (shape in shapes(narrow[[name]][[1L]])) {
+      expect_identical(door(shape), given, info = name)
+    }
+  }
+  expect_identical(weighted(plain, x)(t(heavy)), weighted(plain, x)(heavy))
+  expect_error(
+    sampler(x, Matrix::Matrix(pair), family = "gaussian"),
+    "matrix"
+  )
 }
