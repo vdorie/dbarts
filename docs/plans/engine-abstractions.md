@@ -1249,8 +1249,8 @@ Three commits, each reviewable alone; one re-record at the end.
     the last fix, on x86, the R suite (57,172 results, none failing) and tests/cpp. The nightly checks on the branch
     (run 51923944437) passed.
   - Owed: S7c's bar, which holds `sparse5` and `deep` to under 1.02 of the build before S7; S7a's Mac timings on an
-    idle laptop, taken in the sitting S7c's bar describes, and with them the normal draws' Mac run, not yet taken; the
-    re-recorded pins of stan4bart and bartCause, built on their branches and not yet on their mains.
+    idle laptop, taken in the sitting S7c's bar describes, and with them the normal draws' Mac run, not yet taken. The
+    re-recorded pins of stan4bart and bartCause are on their mains (stan4bart pull request 42, bartCause 50).
 
 #### S7b. The map in one byte
 
