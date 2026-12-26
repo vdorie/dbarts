@@ -125,7 +125,8 @@ shape 1e9.
 
 Cases 3 and 4 take a row where they cost less than the units, to within round edges
 ([`rejectionCostsLess`](../../src/bartcore/pgdraw.hpp), [`stepCostsLess`](../../src/bartcore/pgstep.hpp)), read off one
-x86 core's times ([kernels/pg_region - what each way to draw a row
+x86 core's times, the rejection draw's taken without the test in plain doubles, so that it is now also the faster at
+some rows the edges leave to the units ([kernels/pg_region - what each way to draw a row
 costs](../../benchmarks/README.md#kernelspg_region---what-each-way-to-draw-a-row-costs)). A marked row's other draw is the
 units, which many tries undercut from a lesser shape than they do the step. An edge decides the time a row
 takes and never its distribution: the units and the rejection draw are exact at every b and psi, and the step keeps

@@ -61,11 +61,15 @@ own programs; `PLAN.md` there says what each was for.
 `bounds.tex`, "Bounds on the Polya-Gamma density, and the exact draws and decisions that rest on them" (2026-12-26),
 is a standalone note: the closed-form bounds and the left series of src/bartcore/pgbounds.hpp, why a decision made
 through them is exact with its rounding, the rejection draw from an inverse Gaussian, the split of a real shape and
-the mean draw of src/bartcore/pgdraw.hpp. Whoever changes a constant or an edge of those bounds starts there.
+the mean draw of src/bartcore/pgdraw.hpp. Whoever changes a constant or an edge of those bounds starts there. Two
+independent referees checked it over ten rounds (`reports/referee7-bounds.md`, `reports/referee8-bounds.md`).
 
 `quick-test.tex`, "A test in plain doubles ahead of the Polya-Gamma rejection draw's decision: a proof that no draw
 changes" (2026-12-26), rests on it: the test (`decideQuickly`) settles a try only as the enclosures settle it. Its last
-section says what each of the test's constants must satisfy and which only cost time.
+section says what each of the test's constants must satisfy and which only cost time. An independent referee checked the
+argument (`reports/referee9-quick-test.md`), and a reviewer the note against the code, with the two proofs in bounds.tex
+that are newer than its referees' last round: the widening of a library's value and the bias a close call leaves
+(`reports/review-quick-test.md`).
 
 Both build as s1-evaluator.tex does.
 
@@ -139,6 +143,16 @@ cc -O2 -o termbench $B/termbench.c -lm
   changes it still asks for there are in the note.
 - `reports/referee6-unit-draw.md`: a second referee's report (2026-12-25), on the note with the ziggurat and the
   strips. Its repairs are in the note; its line numbers are those of the note before them.
+- `reports/referee7-bounds.md` and `reports/referee8-bounds.md`: the two referees of bounds.tex, each with the first
+  round on its theorems and the last two, on the split, the left series from any term and the rule for a try. The
+  rounds between them, not kept, checked the mean draw, f_0 <= a_0, the inverse Gaussian draw, the exact rejection
+  and the row at a vanishing latent, and found each sound after repairs. Line numbers and section names are those of
+  the versions they read, which also held a use of the inverse Gaussian in the step and the choice between the draws.
+- `reports/referee9-quick-test.md`: the referee's report on the argument of quick-test.tex. Its six corrections are in the
+  note and the tests, and two of its proofs replace longer ones.
+- `reports/review-quick-test.md`: the review of the test, its code and both notes as built. Its repairs are in them, but
+  for a timed test of the cost (its F4), left out because a build without the quick test draws the same and only
+  takes longer.
 
 The reports are the referees' own text, with paths shortened and scripts renamed to those here; where one names
 `scratch/` or a probe not listed, it was not kept.

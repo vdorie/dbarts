@@ -70,7 +70,8 @@ digamma.
 
 \paragraph{Assumptions.} (A1) IEEE 754 binary64, round to nearest, with $+,-,\times,/$ and the square root correctly
 rounded and subnormal numbers kept; $a\times b+c$ may be contracted, and is then rounded once. (A2) The library's $\log$,
-$\mathrm{log1p}$ and $\exp$ return, (i) at a normal true result, a value within $2^{-51}$ relative error; (ii) at a true
+$\mathrm{log1p}$ and $\exp$ return, (i) at a true result of at least $2^{-1022}$ in size, a value within $2^{-51}$ relative
+error wherever the value is finite, one above $\Omega$ included; (ii) at a true
 result below the smallest normal $2^{-1022}$, a value within $2^{-1074}$ absolutely, $0$ included; (iii) $+\infty$ only
 at a true result above $\Omega(1-2^{-51})$. inst/tinytest/test-math-library.R checks it on the library the package runs
 with. (A3) The gamma sampler returns $0$ only for a draw whose exact value, from the same uniforms, is at most
@@ -510,7 +511,8 @@ $w^+=\fl(\fl(l+\fl(k|l|))+2^{-1000})$. Under (A1) and (A2), $F(v)\le w^+$, and $
 $l$ of $+\infty$ gives $w^+=+\infty$ and $w^-=\nd(\fl(\Omega(1-2^{-50})))$, and a NaN no information.
 \end{lemma}
 \begin{proof}
-$k$ is a double, and a contracted $l+k|l|$ only drops a rounding. \emph{A normal result.} $|F(v)-l|\le2^{-51}|F(v)|\le(4u+17u^2)|l|$. The computed $l+k|l|$ falls short of
+$k$ is a double, and a contracted $l+k|l|$ only drops a rounding.
+\emph{A finite $l$ at a result of at least $2^{-1022}$ in size.} $|F(v)-l|\le2^{-51}|F(v)|\le(4u+17u^2)|l|$. The computed $l+k|l|$ falls short of
 the real one by at most $uk|l|+u(1+2k)|l|+2^{-1074}\le(u+16u^2)|l|+2^{-1074}$, and $k=5u+256u^2$, so
 $\fl(l+\fl(k|l|))\ge F(v)+223u^2|l|-2^{-1074}$. Where $223u^2|l|\ge2^{-1074}$ that is at least $F(v)$, and adding a
 positive number and rounding does not lower a double. Where it is not, $|l|<2^{-975}$; then rounding the last sum loses at
@@ -635,13 +637,17 @@ $U$ uniform on $(0,1)$, independent of each other and of the past; stop when $U\
 value has density $f=\mathrm{PG}(b,\psi)$ and is independent of everything drawn before
 given $(b,\psi)$; each proposal stops with probability exactly $1/M$, $(1+e^{-|\psi|})^{-b}$ under the inverse
 Gaussian and $(2\cosh(|\psi|/2))^{-b}$ under the L\'evy form, which differ by a factor $e^{b|\psi|/2}<1+2^{-20}$ where
-the L\'evy form is used. So the number of proposals is geometric with mean $M$.
+the L\'evy form is used. So the number of proposals is geometric with mean $M$. Under (A1) and (A2) the program's
+$\fl(b\,\mathrm{log1p}(e^{-|\psi|}))$, which its choice of draw compares, is within a relative $2^{-49}$ of the real
+$b\log(1+e^{-|\psi|})$, where that and $e^{-|\psi|}$ are at least $2^{-1021}$.
 \end{proposition}
 \begin{proof}
 $f=Mq\,g$ by Proposition~\ref{prop:ig} (with the tilt, $f=M\ell_{b^2/4}h$), and $0\le g\le1$ by
 Theorem~\ref{thm:fzero}, so $0\le h\le1$ too. For a measurable $A$, $P(Y\in A,U\le g(Y))=\int_Aq\,g=M^{-1}\int_Af$; so
 each proposal stops with probability $1/M$, and the stopped value, the first success of independent trials, has
-density $f$ and does not depend on anything drawn before.
+density $f$ and does not depend on anything drawn before. As $\log(1+t)$ is concave and 0 at 0, a
+relative change of $t>0$ changes it by no more than that; so the exponential, $\mathrm{log1p}$ and the product bring
+relative errors of at most $4u$, $4u$ and $u$, together below $16u=2^{-49}$.
 \end{proof}
 
 \paragraph{Close calls.} A try whose comparison no enclosure decides can reject the proposal and draw again, or end the
