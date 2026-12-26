@@ -816,20 +816,26 @@ absentTestWeightColumns <- function(weights, dataNames, test) {
 
 ## The weights of the 'n' rows of 'test' (newRows): a formula fit's 'weights'
 ## expression, evaluated on their columns and then in 'env', the formula's
-## environment, as model.frame evaluates it. What it names of 'rowNames', the
-## names that have a value for each training row, has to be a column of 'test'.
-## NULL, for a weight of 1, where one is not, or where the expression does not
-## have a value for each of the rows, as w[1:n] does not. Values that the fit
-## would not take as weights are refused.
+## environment, as model.frame evaluates it. What it names of the data,
+## 'dataNames', or of the variables outside them with a value for each row, as
+## 'argument' records them (weightsArgumentFormula), has to be a column of
+## 'test'. NULL, for a weight of 1, where one is not, or where the expression has
+## values for the training rows alone, as w[1:n] has. Values that the fit would
+## not take as weights are refused.
 testRowWeights <- function(
   weights,
   env,
-  rowNames,
+  dataNames,
+  argument,
   test,
   n,
   family = "gaussian"
 ) {
-  if (length(absentTestWeightColumns(weights, rowNames, test)) > 0L) {
+  rowNames <- c(dataNames, attr(argument, "reads"))
+  if (
+    isTRUE(attr(argument, "held")) ||
+      length(absentTestWeightColumns(weights, rowNames, test)) > 0L
+  ) {
     return(NULL)
   }
   read <- all.vars(weights)

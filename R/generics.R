@@ -838,14 +838,12 @@ weightsColumns <- function(argument) attr(argument, "reads")
 ## The weights a fit read by name, from its data or outside them, found in
 ## newdata alone (dec-B648): the fit's recorded weights expression evaluated on
 ## newdata, its names all columns there, never in the caller's frame. NULL where
-## the fit's weights had no name to ask for or newdata lacks one of the columns;
-## the rows then draw as they do with no weights.
+## the fit's weights had no name to ask for, or are the training rows' alone
+## ("held"), or newdata lacks one of the columns; the rows then draw as they do
+## with no weights.
 newdataWeightsColumn <- function(object, newdata) {
-  argument <- dataWritten(object$fit$data, "weights")
-  if (is.null(argument)) {
-    argument <- object[["weights.argument"]]
-  }
-  if (is.null(argument)) {
+  argument <- fitWeightsArgument(object)
+  if (is.null(argument) || isTRUE(attr(argument, "held"))) {
     return(NULL)
   }
   columns <- readColumns(newdata, weightsColumns(argument))
@@ -2286,15 +2284,22 @@ fitPpdWeights <- function(object, sample) {
   )
 }
 
+## The 'weights' argument that a fit recorded (weightsArgumentFormula), NULL for
+## none.
+fitWeightsArgument <- function(object) {
+  argument <- dataWritten(object$fit$data, "weights")
+  if (is.null(argument)) object[["weights.argument"]] else argument
+}
+
 ## The columns that would give new rows weights by the fit's own 'weights'
 ## expression, for a warning to name: none for a vector, or for an expression
 ## that has no value for each row whatever its columns hold, as w[1:n].
 fitWeightsColumns <- function(object) {
-  argument <- dataWritten(object$fit$data, "weights")
-  if (is.null(argument)) {
-    argument <- object[["weights.argument"]]
+  argument <- fitWeightsArgument(object)
+  if (is.null(argument) || isTRUE(attr(argument, "held"))) {
+    return(character())
   }
-  columns <- if (!is.null(argument)) weightsColumns(argument)
+  columns <- weightsColumns(argument)
   rows <- lapply(stats::setNames(nm = columns), function(name) c(1, 1))
   value <- tryCatch(
     eval(argument[[2L]], rows, storedValues(attr(argument, "values"))),
@@ -2307,7 +2312,11 @@ fitWeightsColumns <- function(object) {
 ## on a fit that was weighted: 'where' is the frame the rows came in ("test"
 ## or "newdata") and 'columns' the weights' columns the frame lacks, named as
 ## what to add when they are known.
-warnPredictiveWeightOne <- function(where, columns = character()) {
+warnPredictiveWeightOne <- function(
+  where,
+  columns = character(),
+  advice = NULL
+) {
   warning(
     "predictive draws at rows with no weights assume weight 1",
     if (length(columns) > 0L) {
@@ -2321,6 +2330,7 @@ warnPredictiveWeightOne <- function(where, columns = character()) {
         "'"
       )
     },
+    advice,
     call. = FALSE
   )
 }
@@ -2373,7 +2383,18 @@ warnPredictiveNewdataWeightOne <- function(object, newdata, source = object) {
     return(invisible(NULL))
   }
   columns <- fitWeightsColumns(source)
-  warnPredictiveWeightOne("newdata", setdiff(columns, newRowsNames(newdata)))
+  argument <- fitWeightsArgument(source)
+  warnPredictiveWeightOne(
+    "newdata",
+    setdiff(columns, newRowsNames(newdata)),
+    if (isTRUE(attr(argument, "held"))) {
+      paste0(
+        "; the fit's '",
+        deparse1(argument[[2L]]),
+        "' has values for the training rows alone, so give predict 'weights'"
+      )
+    }
+  )
   invisible(NULL)
 }
 

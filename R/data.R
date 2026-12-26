@@ -2868,9 +2868,9 @@ matrixOffsetArgument <- list(training.rows = TRUE, matrix = TRUE)
 ## kept in the data object's written slot: a one-sided formula of the expression
 ## as it is stored (storeExpression), with the columns new rows need for it as
 ## its "reads" and what else it is evaluated with as its "values", so that
-## predict finds them in newdata and never in the caller's frame. NULL where the
-## weights name no such thing: a vector, a constant, or one that new rows cannot
-## have.
+## predict finds them in newdata and never in the caller's frame. "held" is TRUE
+## where they read such a column and are the training rows' all the same, as
+## w[1:n] is. NULL where they name no such thing: a vector or a constant.
 weightsArgumentFormula <- function(expr, env, data) {
   # d$w reads a vector from an object, not a column of the data
   if (
@@ -2881,15 +2881,12 @@ weightsArgumentFormula <- function(expr, env, data) {
     return(NULL)
   }
   stored <- tryCatch(storeExpression(expr, data, env), error = function(e) NULL)
-  if (
-    is.null(stored) ||
-      stored$held ||
-      length(stored$reads) == 0L
-  ) {
+  if (is.null(stored) || length(stored$reads) == 0L) {
     return(NULL)
   }
   formula <- stats::as.formula(call("~", stored$expr), env = baseenv())
   attr(formula, "reads") <- stored$reads
+  attr(formula, "held") <- if (stored$held) TRUE
   values <- stored$values[setdiff(names(stored$values), stored$reads)]
   attr(formula, "values") <- if (length(values) > 0L) values
   formula
@@ -6286,10 +6283,8 @@ dbartsData <- function(
       weights.test <- testRowWeights(
         writtenCall(matchedCall)$weights,
         environment(formula),
-        c(
-          if (!dataIsMissing) formulaDataNames(data),
-          if (!is.null(weightsArgument)) weightsColumns(weightsArgument)
-        ),
+        if (!dataIsMissing) formulaDataNames(data),
+        weightsArgument,
         test,
         nrow(x.test)
       )

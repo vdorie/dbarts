@@ -1739,12 +1739,8 @@ bart <- function(
           matchedCall,
           callingEnv,
           formula,
-          c(
-            formulaDataNames(data),
-            if (!is.null(multinomialWeightsArgument)) {
-              weightsColumns(multinomialWeightsArgument)
-            }
-          )
+          formulaDataNames(data),
+          multinomialWeightsArgument
         )
         multinomialTestWeights <- testRead$weights
         matchedCall$weights <- extracted$weights
@@ -2316,7 +2312,13 @@ extractMultinomialFormulaData <- function(
 # The weights of a multinomial fit's test rows on the formula route, read
 # from 'test' as the training weights were read from 'data': a list of the
 # weights, NULL where there is no test frame or it does not hold them.
-formulaTestWeights <- function(matchedCall, callingEnv, formula, dataNames) {
+formulaTestWeights <- function(
+  matchedCall,
+  callingEnv,
+  formula,
+  dataNames,
+  argument
+) {
   test <- if (!is.null(matchedCall$test)) eval(matchedCall$test, callingEnv)
   test <- newRows(test, "test")
   if (is.null(newRowsNames(test))) {
@@ -2326,6 +2328,7 @@ formulaTestWeights <- function(matchedCall, callingEnv, formula, dataNames) {
     writtenCall(matchedCall)$weights,
     environment(formula),
     dataNames,
+    argument,
     test,
     numNewRows(test),
     "multinomial"

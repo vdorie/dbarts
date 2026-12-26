@@ -510,11 +510,12 @@ for (name in names(kinds)) {
     info = name
   )
   # predict says how to give them
-  expect_error(
-    predict(fit, given$test, type = "ppd"),
-    "'zero\\[1:30\\]', does not have one value for each row .* give predict",
-    info = name
-  )
+  if (name == "gaussian") {
+    expect_warning(
+      predict(fit, given$test, type = "ppd"),
+      "'zero\\[1:30\\]' has values for the training rows alone, so give predict"
+    )
+  }
   expect_silent(predict(fit, given$test, type = "ppd", weights = rep(1, m)))
 }
 
