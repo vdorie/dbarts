@@ -47,10 +47,8 @@ own and leave with it. Real data are in the full size alone.
 
 Downloads and fits go under `DBARTS_EVALUATION_DIR`, or, when it is not set, the
 directory `tools::R_user_dir("dbarts-evaluation", "cache")` gives. Nothing
-downloaded is copied into the repository. The licenses in `sources.csv` are what
-each source states, and were not reviewed. The infant health data (`ihdp`)
-states none. Four real sets say only "Public", which names no license:
-Bank_Customer_Churn, heloc, houses and Marketing_Campaign.
+downloaded is copied into the repository; [Licenses](#licenses-of-the-data) has
+what each source allows.
 
     Rscript test.R
     Rscript run.R fetch
@@ -119,6 +117,56 @@ is given `force=<reason>`.
 - Commit `log.csv` and `results/` after each run, quick ones included.
 - Seconds are of processor time on one thread. Compare them within one run on
   one machine only.
+
+## Licenses of the data
+
+No copy of a downloaded data set is in the repository: `run.R fetch` gets each
+from the address in `sources.csv` and checks its sha256. The license is what the
+place it is fetched from states (read 2026-12-26), and is not checked against the
+original's. The other problems are generated and have no data of anyone's.
+
+Read this before keeping a copy. `ihdp` and the four sets marked "Public" name no
+license, so nothing stated allows one. `miami_housing` allows no commercial use,
+and it and `hazelnut-spread-contaminant-detection` ask that what is made from them
+carry the same license.
+
+| Set | Source | License as stated there | Kept or fetched |
+|---|---|---|---|
+| `acic2016`: predictors and settings of the 2016 contest | The R package `aciccomp2016` (github.com/vdorie/aciccomp, `2016/`); the predictors are from the Collaborative Perinatal Project | GPL (>= 2), of the package; none is stated for the predictors themselves | Fetched |
+| `ihdp`: the infant health study's children | github.com/vdorie/stan4bart, `ihdp/sim.data.gz` | None stated for the file; the package there is GPL (>= 3) | Fetched |
+| `blood-transfusion-service-center` | OpenML 46913; from <https://doi.org/10.24432/C5GS39> | CC BY 4.0 | Fetched |
+| `diabetes` | OpenML 46921; the original at UCI is lost, OpenML 37 and Kaggle have copies | CC0: Public Domain | Fetched |
+| `credit-g` | OpenML 46918; from <https://doi.org/10.24432/C5NC77> | CC BY 4.0 | Fetched |
+| `qsar-biodeg` | OpenML 46952; from <https://doi.org/10.24432/C5H60M> | CC BY 4.0 | Fetched |
+| `Fitness_Club` | OpenML 46927; from <https://www.kaggle.com/datasets/ddosad/datacamps-data-science-associate-certification> | Public Domain | Fetched |
+| `Is-this-a-good-customer` | OpenML 46938; from <https://www.kaggle.com/datasets/podsyp/is-this-a-good-customer> | CC0: Public Domain | Fetched |
+| `Marketing_Campaign` | OpenML 46940; from <https://www.kaggle.com/datasets/rodsaldanha/arketing-campaign> | "Public", which names no license | Fetched |
+| `hazelnut-spread-contaminant-detection` | OpenML 46930; from <https://www.openml.org/search?type=data&status=active&id=45538> | CC BY-SA | Fetched |
+| `seismic-bumps` | OpenML 46956; from <https://doi.org/10.24432/C5W902> | CC BY 4.0 | Fetched |
+| `churn` | OpenML 46915; the original is lost, PMLB and OpenML 40701 have copies | MIT License | Fetched |
+| `polish_companies_bankruptcy` | OpenML 46950; from <https://doi.org/10.24432/C5F600> | CC BY 4.0 | Fetched |
+| `taiwanese_bankruptcy_prediction` | OpenML 46962; from <https://doi.org/10.24432/C5004D> | CC BY 4.0 | Fetched |
+| `NATICUSdroid` | OpenML 46969; from <https://doi.org/10.24432/C5FS64> | CC BY 4.0 | Fetched |
+| `coil2000_insurance_policies` | OpenML 46916; from <https://doi.org/10.24432/C5630S> | CC BY 4.0 | Fetched |
+| `Bank_Customer_Churn` | OpenML 46911; from <https://www.kaggle.com/datasets/gauravtopre/bank-customer-churn-dataset> | "Public", which names no license | Fetched |
+| `heloc` | OpenML 46932; from <https://www.kaggle.com/datasets/averkiyoliabev/home-equity-line-of-creditheloc> | "Public", which names no license | Fetched |
+| `jm1` | OpenML 46979; from <https://www.openml.org/d/1053> | Public Domain | Fetched |
+| `E-CommereShippingData` | OpenML 46924; from <https://www.kaggle.com/datasets/prachi13/customer-analytics> | Public Domain | Fetched |
+| `online_shoppers_intention` | OpenML 46947; from <https://doi.org/10.24432/C5F88Q> | CC BY 4.0 | Fetched |
+| `in_vehicle_coupon_recommendation` | OpenML 46937; from <https://doi.org/10.24432/C5GS4P> | CC BY 4.0 | Fetched |
+| `HR_Analytics_Job_Change_of_Data_Scientists` | OpenML 46935; from <https://www.kaggle.com/datasets/arashnic/hr-analytics-job-change-of-data-scientists> | CC0: Public Domain | Fetched |
+| `QSAR_fish_toxicity` | OpenML 46954; from <https://doi.org/10.24432/C5JG7B> | CC BY 4.0 | Fetched |
+| `concrete_compressive_strength` | OpenML 46917; from <https://doi.org/10.24432/C5PK67> | CC BY 4.0 | Fetched |
+| `healthcare_insurance_expenses` | OpenML 46931; from <https://www.kaggle.com/datasets/arunjangir245/healthcare-insurance-expenses/> | Database Contents License (DbCL) v1.0 | Fetched |
+| `airfoil_self_noise` | OpenML 46904; from <https://doi.org/10.24432/C5VW2C> | CC BY 4.0 | Fetched |
+| `Another-Dataset-on-used-Fiat-500` | OpenML 46907; from <https://www.kaggle.com/datasets/paolocons/another-fiat-500-dataset-1538-rows> | CC0: Public Domain | Fetched |
+| `wine_quality` | OpenML 46964; from <https://doi.org/10.24432/C56S3T> | CC BY 4.0 | Fetched |
+| `miami_housing` | OpenML 46942; from <https://www.openml.org/search?type=data&id=43093&sort=runs&status=active> | CC BY-NC-SA | Fetched |
+| `houses` | OpenML 46934; from <https://lib.stat.cmu.edu/datasets/> | "Public", which names no license | Fetched |
+| `superconductivity` | OpenML 46961; from <https://doi.org/10.24432/C53P47> | CC BY 4.0 | Fetched |
+| `Food_Delivery_Time` | OpenML 46928; from <https://www.kaggle.com/datasets/rajatkumar30/food-delivery-time> | Database Contents License (DbCL) v1.0 | Fetched |
+| `physiochemical_protein` | OpenML 46949; from <https://doi.org/10.24432/C5QW3H> | CC BY 4.0 | Fetched |
+| `diamonds` | OpenML 46923; from <https://github.com/tidyverse/ggplot2/blob/main/data-raw/diamonds.csv> | MIT License | Fetched |
 
 ## Seeds
 
