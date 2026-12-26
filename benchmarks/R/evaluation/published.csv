@@ -89,6 +89,12 @@ trig10k,heHahn,width,mean,y,2.89,100,"He and Hahn 2023, Table 4",our setting: 20
 index10k,heHahn,rmse,mean,y,2.08,100,"He and Hahn 2023, Table 4",our setting: 200 trees and normal x; at 30 trees and x uniform on -2 to 2 dbarts gives 2.10
 index10k,heHahn,cover,mean,y,0.73,100,"He and Hahn 2023, Table 4",our setting: 200 trees and normal x; at 30 trees and x uniform on -2 to 2 dbarts gives .74
 index10k,heHahn,width,mean,y,4.62,100,"He and Hahn 2023, Table 4",our setting: 200 trees and normal x; at 30 trees and x uniform on -2 to 2 dbarts gives 4.78
+trig10kUniform,heHahn30,rmse,mean,y,1.27,100,"He and Hahn 2023, Table 4","agrees: 1.26 (.02) on 10 sets of 2026-12-22, run outside the suite"
+trig10kUniform,heHahn30,cover,mean,y,0.74,100,"He and Hahn 2023, Table 4","agrees: .73 (.01) on 10 sets of 2026-12-22, run outside the suite"
+trig10kUniform,heHahn30,width,mean,y,2.89,100,"He and Hahn 2023, Table 4","agrees: 2.94 (.04) on 10 sets of 2026-12-22, run outside the suite"
+index10kUniform,heHahn30,rmse,mean,y,2.08,100,"He and Hahn 2023, Table 4","agrees: 2.10 (.02) on 10 sets of 2026-12-22, run outside the suite"
+index10kUniform,heHahn30,cover,mean,y,0.73,100,"He and Hahn 2023, Table 4","agrees: .74 (.01) on 10 sets of 2026-12-22, run outside the suite"
+index10kUniform,heHahn30,width,mean,y,4.62,100,"He and Hahn 2023, Table 4","agrees: 4.78 (.09) on 10 sets of 2026-12-22, run outside the suite"
 acic,contest,ate.coverTails,one,sd,0.81,7700,"Hahn 2020, Table 4",agrees
 acic,contest,ate.coverTails,one,sd,0.82,7700,"Dorie 2019, section 6",agrees
 acic,contest,ate.length,mean,sd,0.040,7700,"Hahn 2020, Table 4",open: 3 percent short of the contest's own .0400 on these sets

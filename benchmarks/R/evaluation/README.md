@@ -247,14 +247,17 @@ agreement, which 28 of the 94 readings meet (2026-12-22: 100 repetitions for
 Chipman and for He and Hahn, 200 for each of Hahn's eight designs, the
 contest's 7,700 sets); 29 are within two errors, one of them by accident. The
 errors are Monte Carlo errors alone and take no account of the digits a paper
-prints. No fit failed or warned. Where the table names a cause, a run showed it
+prints. The table's six further rows, He and Hahn's readings at the settings of
+their own script, are not among the 94: the suite has not run them, their verdict
+is from the 10 sets below, and the report leaves them out until it has. No fit
+failed or warned. Where the table names a cause, a run showed it
 unless it says likely. The suite does not reproduce these papers as a whole.
 
 | Published | Ours | Reading |
 |---|---|---|
 | 2016 contest: coverage .81 and .82 | .814 (.004) | Agrees. Both are percentile intervals from one chain. The contest's own stored intervals cover .81 on the same sets. The normal interval, which the suite reports elsewhere, covers .857 (.004) |
 | The same: length .040, error of individual effects .36 | .0389 (.0002), .350 (.002) | Open: 3 percent lower. Ours is the normal interval's length; the percentile one's was 1 percent shorter still on 77 sets. The contest's BART saw factors as indicators, and its effects are scored against y1 - y0, in sds of y |
-| He and Hahn 2023, Table 4: RMSE 1.27 and 2.08; coverage .74 and .73; width 2.89 and 4.62 | 1.25 (.009), 2.02 (.008); .92, .92; 4.20, 7.05 | Our settings: 200 trees, and normal predictors as the paper has them. The authors' script of January 2020 (XBART repository, `tests/test_BART_init.R` at 7c72084) has 30 trees of the `BART` package and predictors uniform on -2 to 2. At those settings dbarts gives 1.26 (.02), 2.10 (.02); .73 (.01), .74 (.01); 2.94 (.04), 4.78 (.09) on 10 sets, all six within two errors, and `BART` too. The RMSE of 1.25 is near 1.27 by accident |
+| He and Hahn 2023, Table 4: RMSE 1.27 and 2.08; coverage .74 and .73; width 2.89 and 4.62 | 1.25 (.009), 2.02 (.008); .92, .92; 4.20, 7.05 | Our settings: 200 trees, and normal predictors as the paper has them. The authors' script of January 2020 (XBART repository, `tests/test_BART_init.R` at 7c72084) has 30 trees of the `BART` package and predictors uniform on -2 to 2. At those settings dbarts gives 1.26 (.02), 2.10 (.02); .73 (.01), .74 (.01); 2.94 (.04), 4.78 (.09) on 10 sets, all six within two errors, and `BART` too. The problems `trig10kUniform` and `index10kUniform` under the arm `heHahn30` have those settings. The RMSE of 1.25 is near 1.27 by accident |
 | Chipman 2010, Table 4: RMSE .89, .94 | 1.73, 1.80 at new rows; .87, .92 at the training rows | The paper's gap: the text says new rows. Random forests too have the table's 1.25 at the training rows (1.23) and not at new ones (2.70); the `BART` package has 1.77 at new rows |
 | Hahn 2020, Tables 2 and 3, eight designs, 80 readings | 25 within two errors | Average effect's RMSE 7 of 16, its coverage 7, its length 2; individual effects' RMSE 4, coverage 5. See below |
 
