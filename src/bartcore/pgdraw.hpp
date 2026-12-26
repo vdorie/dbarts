@@ -16,7 +16,8 @@
 // and the tilt exp(-psi^2 y / 2) moves into the test. U <= g(Y) is decided
 // on enclosures of log g(Y) against the thresholds of a 53-bit interval
 // uniform; a try no enclosure decides is a close call, which keeps the row's
-// old value and is counted.
+// old value and is counted. A test in plain doubles settles most tries first,
+// each as the enclosures would.
 //
 // A shape b = n + phi, n = floor(b), is drawn as n units of PG(1, psi) by the
 // package's alternating-series draw plus a fresh PG(phi, psi) by rejection:
@@ -66,13 +67,16 @@ inline bool inMeanRegion(double b, double absPsi) {
 }
 
 /// The rule's edges between the exact draws, round numbers read off the timed
-/// cost of each. A rejection try costs about 6 units where the left series
-/// settles it, as it does at small b / |psi|, and about 20 where it takes the
-/// contour evaluator; the mean tries are (1 + e^-|psi|)^b. So the rejection
-/// draw is the cheaper from about that many units on, until its mean tries pass
-/// about e. At a large shape the other draws' costs have grown with b, the
-/// units' in proportion and the step's from a shape of about 10,000, and a
-/// try's has not, so about 20 tries still cost less there.
+/// cost of each with every try decided on its enclosures: about 6 units where
+/// the left series settles it, as it does at small b / |psi|, and about 20
+/// where it takes the contour evaluator; the mean tries are
+/// (1 + e^-|psi|)^b. So the rejection draw is the cheaper from about that many
+/// units on, until its mean tries pass about e. At a large shape the other
+/// draws' costs have grown with b, the units' in proportion and the step's
+/// from a shape of about 10,000, and a try's has not, so about 20 tries still
+/// cost less there. decideQuickly makes most tries cheaper than that, so the
+/// edges leave to the other draws some rows the rejection draw would serve in
+/// less time.
 /// The edges decide the time a row takes, never its distribution: both draws
 /// are exact at every (b, psi).
 ///
@@ -251,6 +255,78 @@ inline TryDecision decideTry(
   return d;
 }
 
+/// The absolute margin in g by which decideQuickly clears the uniform, wide
+/// enough that decideTry settles each try decideQuickly does. In units of
+/// 2^-53 it covers the rounding of decideQuickly's sums, at most 4,710, of
+/// decideTry's, at most 146,000, and of the logs and thresholds decideTry
+/// compares, at most 700. A wider one costs time alone, and at this one about
+/// one try in 5e8 falls within it.
+inline constexpr double kQuickMargin = 0x1p-30;
+static_assert(
+  kQuickMargin >= 152000 * 0x1p-53,
+  "decideTry is not proven to settle what a narrower margin lets through"
+);
+
+/// decideTry's verdict at a testWiden of 0, or undecided, in plain doubles and
+/// at most two exponentials, so a draw's value, tries and close calls are the
+/// same with it as without. That holds at every b in (0, 2^52), finite psi and
+/// y in (0, +inf], given of the library what interval's functions take.
+///
+/// g = 1 - t_1 + t_2 - ... with t_1 = (2 + b) exp(-(1 + b) / (2y)) and
+///
+///   t_n / t_(n-1) = (n - 1 + b)(2n + b) / (n (2n - 2 + b))
+///                   * exp(-(2n - 1 + b) / (2y)).
+///
+/// 1 - t_1 is at most g everywhere. Each later partial sum is at most g at an
+/// odd n and at least g at an even one where the terms fall from t_1 on: at
+/// b <= 1 and y < 3, and at b > 1 where t_1 <= 1. The Levy form tests
+/// exp(-s) g, s = psi^2 y / 2, which is at most g and at least g - s.
+///
+/// Past y = 3 at b <= 1, g < 2^-13, so a uniform from there up is rejected
+/// with no exponential. At b = 1 that bound on g fails below y = 2.7. The least
+/// b there is for decideTry, which leaves such a try a close call at b below
+/// about 1e-18.
+///
+/// Fewer terms, and past y = 3 a larger least b or least uniform, would cost
+/// time alone. The sums bracket g past y = 3 and at t_1 > 1 too, but decideTry
+/// is not proven to settle the same tries there.
+inline Verdict decideQuickly(
+  double b,
+  double absPsi,
+  bool levy,
+  double y,
+  const UniformInterval& U
+) {
+  const double u = U.lower();
+  if (b <= 1.0 && y >= 3.0)
+    return b >= 0x1p-16 && u >= 0x1p-13 ? Verdict::reject : Verdict::undecided;
+
+  const double tilt = levy ? (0.5 * absPsi) * (absPsi * y) : 0.0;
+  double decay = std::exp(-(1.0 + b) / (2.0 * y));
+  double term = (2.0 + b) * decay;
+  double sum = 1.0 - term;
+  if (u <= sum - tilt - kQuickMargin)
+    return Verdict::accept;
+  if (b > 1.0 && !(term <= 1.0 - kQuickMargin))
+    return Verdict::undecided;
+
+  const double decayStep = std::exp(-1.0 / y);
+  for (int n = 2; n <= 6; ++n) {
+    decay *= decayStep;
+    term *= decay * (((n - 1 + b) * (2 * n + b)) / (n * (2 * n - 2 + b)));
+    if (n % 2 == 0) {
+      sum += term;
+      if (u >= sum + kQuickMargin)
+        return Verdict::reject;
+    } else {
+      sum -= term;
+      if (u <= sum - tilt - kQuickMargin)
+        return Verdict::accept;
+    }
+  }
+  return Verdict::undecided;
+}
+
 /// A latent drawn without state: the value, whether a close call kept the
 /// row's old value, and the rejection draw's tries.
 struct FreshDraw {
@@ -299,13 +375,18 @@ FreshDraw drawRejection(
       r.omega = kSmallestDraw;
       return r;
     }
-    const TryDecision d =
-      decideTry(b, absPsi, levy, y, U.thresholds(), testWiden);
-    if (d.verdict == Verdict::accept) {
+    // decideQuickly stands in for decideTry at a testWiden of 0 only
+    Verdict verdict = testWiden > 0.0
+                        ? Verdict::undecided
+                        : decideQuickly(b, absPsi, levy, y, U);
+    if (verdict == Verdict::undecided)
+      verdict =
+        decideTry(b, absPsi, levy, y, U.thresholds(), testWiden).verdict;
+    if (verdict == Verdict::accept) {
       r.omega = y;
       return r;
     }
-    if (d.verdict == Verdict::undecided) {
+    if (verdict == Verdict::undecided) {
       r.closeCall = true;
       return r;
     }
