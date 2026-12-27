@@ -862,8 +862,8 @@
             continuous responses with constant leaves.
       \item A step of a user's own sampling loop, \code{$run(0, 1)} and the
             calls that set the offset, the response or the weights, takes
-            0.60 to 0.85 of its 0.9-34 time at 200 observations and 75
-            trees, on an x86-64 machine.
+            six to nine tenths of its 0.9-34 time at 200 observations and
+            75 trees, on an x86-64 machine.
       \item Large fits use less memory: a fit holds its training and test
             draws once as it is made, where it held them three times, which
             lowers peak memory by 3.2 GB on a 100,000-observation,
