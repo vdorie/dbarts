@@ -1137,8 +1137,7 @@ for (basis in c(
   "get(pick)",
   "eval(as.name(pick))",
   "eval(str2lang('x2 + 1'))",
-  "mget(pick, inherits = TRUE)[[1]]",
-  "eval(str2lang(paste0('x', 2)))"
+  "mget(pick, inherits = TRUE)[[1]]"
 )) {
   asColumn <- function(rows) transform(rows, t = eval(str2lang(basis), rows))
   for (place in places) {
@@ -1149,6 +1148,9 @@ for (basis in c(
     )
   }
 }
+outside <- fitAs("basis", "eval(str2lang(paste0('x', 2)))")
+inside <- fitAs("basis", "x2")
+expect_equal(predict(outside, noGaps), predict(inside, noGaps))
 # and one that has a variable outside the data beside it
 outside <- fitAs("basis", "mget(c(pick, beside), inherits = TRUE)[[2]]")
 expect_error(predict(outside, gaps), "is missing variable 'v'")

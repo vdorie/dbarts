@@ -2300,12 +2300,10 @@ storeExpression <- function(
   isFunctionToo <- function(name) {
     !is.symbol(expr) && exists(name, envir = place, mode = "function")
   }
-  # whether the names it has written are the variables it reads: it may make up
-  # the name of another, get(paste0("x", 2)); one that it assigns,
-  # { v <- 2 * v; v }, may have been read before; and one that a function has
-  # too, sapply(x1, mean), may stand for that
+  # whether the names it has written are the variables it reads: one that it
+  # assigns, { v <- 2 * v; v }, may have been read before, and one that a
+  # function has too, sapply(x1, mean), may stand for that
   isPlain <- !byString &&
-    !readsByCall(expr) &&
     !any(vapply(fixed, isFunctionToo, NA)) &&
     !any(vapply(namesAssigned(expr), exists, NA, envir = place))
   if (
@@ -2632,12 +2630,9 @@ storeOwnCall <- function(expr, values, reads, own, n, env, place) {
 
 ## Whether code may read a variable that it does not name as one.
 readsByWays <- function(expr, place) {
-  readsByCall(expr) || length(namesByString(expr, list(), place)) > 0L
-}
-
-readsByCall <- function(expr) {
   ways <- c("get", "get0", "mget", "dynGet", "eval", "evalq")
-  any(ways %in% all.names(expr))
+  any(ways %in% all.names(expr)) ||
+    length(namesByString(expr, list(), place)) > 0L
 }
 
 writeNumbers <- function(expr, values) {
