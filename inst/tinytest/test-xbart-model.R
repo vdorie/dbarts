@@ -369,6 +369,35 @@ expect_error(
   pattern = "requires a response coded 0/1"
 )
 
+# fits whose gp leaves pass the cap are reported once a call, with the share
+# over all the fits that warned
+source(
+  system.file("common", "captureWarnings.R", package = "dbarts"),
+  local = TRUE
+)
+overCap <- captureWarnings(dbarts::xbart(
+  x,
+  z,
+  n.samples = 6L,
+  n.burn = c(5L, 3L),
+  n.test = 3,
+  n.reps = 1L,
+  n.trees = c(2L, 5L),
+  k = c(1, 3),
+  leaf.prior = gp(1L, max.leaf.size = 20L),
+  family = "gaussian",
+  seed = 5L,
+  n.threads = 1L
+))
+expect_equal(length(overCap), 1L)
+expect_inherits(overCap[[1L]], "dbartsGPFallbackWarning")
+tally <- overCap[[1L]]$tally
+expect_true(startsWith(
+  conditionMessage(overCap[[1L]]),
+  sprintf("%.1f%%", 100 * tally[["fallbacks"]] / tally[["evaluations"]])
+))
+rm(captureWarnings, overCap, tally)
+
 rm(xval.logistic, xval.gaussian, power, n.reps, z, x)
 
 rm(testData)

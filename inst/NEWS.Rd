@@ -864,7 +864,8 @@
             time this can make a fit about 1.3 times as fast, depending on
             the machine; the gain is smaller with one chain, and there is
             none at 100,000 observations or fewer. It is opt-in, for
-            continuous responses with constant leaves.
+            continuous responses with constant leaves and no
+            \code{monotone} constraint.
       \item A step of a user's own sampling loop, \code{$run(0, 1)} and the
             calls that set the offset, the response or the weights, takes
             six to nine tenths of its 0.9-34 time at 200 observations and

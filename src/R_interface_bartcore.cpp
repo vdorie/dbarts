@@ -4273,11 +4273,13 @@ SEXP bartcore_createFromHandle(SEXP controlExpr, SEXP modelExpr,
         columns[static_cast<size_t>(j)] = static_cast<size_t>(column - 1);
       }
     }
-    // a forest's column restriction addresses the handle's columns, which a
-    // column subset renumbers
+    // a forest's column restriction and a constraint's directions address the
+    // handle's columns, which a column subset renumbers
     if (!columns.empty() && !model.forestColumns.empty())
       Rf_error("a column-subset view does not support a column-restricted "
                "forest");
+    if (!columns.empty() && !model.monotoneDirections.empty())
+      Rf_error("a column-subset view does not support a monotone constraint");
 
     // leaf covariates address the view's own columns; translate the
     // parent-space designation onto the subset (identity for a full-span view)

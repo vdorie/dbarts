@@ -1523,7 +1523,7 @@ xbartRunUnits <- function(spec, unitRows, unitSeeds) {
 ## xbartRunUnits with every warning its fits raise captured rather than
 ## signaled, so a chunk run in this process and one run on a worker, whose
 ## own warnings would never reach the caller, report the same way. Returns
-## the loss matrix, the distinct warnings in the order first raised, the
+## the loss matrix, the warnings as addWarning collects them, the
 ## warned-once keys the chunk set, and the number of its units whose starting
 ## sigma was the sd of their response for want of a regression. Under
 ## options(warn = 2) a warning is left to abort the run where it is raised,
@@ -1536,7 +1536,6 @@ xbartRunChunk <- function(spec, unitRows, unitSeeds) {
     onceWarnState[[key]] <- TRUE
   }
   captured <- list()
-  keys <- character()
   loss <- withCallingHandlers(
     xbartRunUnits(spec, unitRows, unitSeeds),
     warning = function(w) {
@@ -1546,17 +1545,11 @@ xbartRunChunk <- function(spec, unitRows, unitSeeds) {
       # the call names this chunk's internals, not the caller's code, and can
       # carry a frame too large to send back from a worker
       w$call <- NULL
-      key <- warningKey(w)
-      if (key %not_in% keys) {
-        keys <<- c(keys, key)
-        captured[[length(captured) + 1L]] <<- w
-      }
+      captured <<- addWarning(captured, w)
       invokeRestart("muffleWarning")
     },
     error = function(e) {
-      for (w in captured) {
-        warning(w)
-      }
+      signalCollected(captured)
     }
   )
   list(
@@ -1582,23 +1575,48 @@ xbartRunChunkCaught <- function(spec, unitRows, unitSeeds) {
 }
 
 ## Re-signals the chunks' captured warnings once all units have finished, in
-## unit order, each distinct (class, message) pair once, so a warning with a
-## fixed message that recurs in every fit is reported once. The chunks'
-## warned-once keys are marked in this session.
+## unit order, each once for the call however many fits raised it (addWarning).
+## The chunks' warned-once keys are marked in this session.
 signalChunkWarnings <- function(chunkResults) {
   for (key in unlist(lapply(chunkResults, `[[`, "onceKeys"))) {
     onceWarnState[[key]] <- TRUE
   }
   captured <- unlist(lapply(chunkResults, `[[`, "warnings"), recursive = FALSE)
-  keys <- vapply(captured, warningKey, "")
-  for (w in captured[!duplicated(keys)]) {
-    warning(w)
-  }
-  invisible(NULL)
+  signalCollected(Reduce(addWarning, captured, list()))
 }
 
-warningKey <- function(w) {
-  paste(c(class(w), conditionMessage(w)), collapse = "\n")
+## The warnings collected so far with one more: each distinct (class, message)
+## pair once, in the order first raised, but one whose words state a tally
+## (tallyWarnings) once whatever they state, its tally added to the one held.
+addWarning <- function(collected, w) {
+  tallied <- intersect(class(w), names(tallyWarnings))
+  key <- if (length(tallied) > 0L) {
+    tallied
+  } else {
+    paste(c(class(w), conditionMessage(w)), collapse = "\n")
+  }
+  held <- collected[[key]]
+  if (is.null(held)) {
+    collected[[key]] <- w
+  } else if (length(tallied) > 0L) {
+    collected[[key]]$tally <- tallyWarnings[[tallied]]$merge(
+      held$tally,
+      w$tally
+    )
+  }
+  collected
+}
+
+## Signals what addWarning collected, a tallied warning in the words of its sum.
+signalCollected <- function(collected) {
+  for (key in names(collected)) {
+    if (key %in% names(tallyWarnings)) {
+      tallyWarnings[[key]]$warn(collected[[key]]$tally)
+    } else {
+      warning(collected[[key]])
+    }
+  }
+  invisible(NULL)
 }
 
 ## The k axis, normalized to one leaf hyperprior per grid cell: a numeric

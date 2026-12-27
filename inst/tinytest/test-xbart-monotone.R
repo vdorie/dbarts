@@ -2,6 +2,11 @@
 # in every draw of every cell and fold, the fixed k, bart()'s refusals in its
 # words ahead of any fit, and the losses at one and two threads.
 
+source(
+  system.file("common", "captureWarnings.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(353L)
 n <- 60L
 x <- cbind(
@@ -143,6 +148,25 @@ for (family in c("probit", "logistic")) {
   expect_identical(
     quick(y = binary, family = family, monotone = directions),
     quick(y = binary, family = family, monotone = directions, k = 2)
+  )
+}
+# what each of these gives is not what it would were its constraint lost, the
+# moves and k the constraint takes kept
+birthDeath <- dbarts::dbartsControl(
+  proposal.probs = c(birth_death = 1, swap = 0, change = 0)
+)
+for (arm in list(
+  list(y = binary, family = "probit"),
+  list(y = binary, family = "logistic"),
+  list(method = "random subsample"),
+  list(useQuantiles = TRUE)
+)) {
+  expect_false(
+    identical(
+      do.call(quick, c(arm, list(k = 2, monotone = directions))),
+      do.call(quick, c(arm, list(k = 2, control = birthDeath)))
+    ),
+    info = toString(names(arm))
   )
 }
 # a fixed sd is a fixed k
@@ -299,7 +323,7 @@ expect_equal(dim(own), c(1L, 2L, 2L, 2L))
 expect_true(all(own[,,, 1L] < own[,,, 2L]))
 expect_identical(atThreads(2L, loss = loss), own)
 
-# ---- a slow leaf-order count is reported, as by a fit ----
+# ---- slow leaf-order counts are reported once a call, as by a fit ----
 
 countHooks <- function(slowSeconds) {
   .Call(
@@ -310,11 +334,31 @@ countHooks <- function(slowSeconds) {
   )
 }
 # below 0 every count is slow; "joint" counts nothing
-countHooks(-1)
-expect_warning(
-  quick(monotone = monotone(directions, prior = "leaf")),
-  "monotone leaf-order count",
-  class = "dbartsSlowCountWarning"
-)
+slowSeconds <- countHooks(-1)
+slowCounts <- function(...) {
+  captureWarnings(xval(
+    monotone = monotone(directions, prior = "leaf"),
+    n.trees = c(2L, 4L),
+    k = c(1, 3),
+    ...
+  ))
+}
+slow <- slowCounts(n.threads = 1L)
+expect_equal(length(slow), 1L)
+expect_inherits(slow[[1L]], "dbartsSlowCountWarning")
+expect_true(grepl(
+  sprintf("^%d monotone leaf-order counts", slow[[1L]]$tally[["counts"]]),
+  conditionMessage(slow[[1L]])
+))
+# 12 fits of 6 kept draws and the burn-in before them, most counting each draw
+expect_true(slow[[1L]]$tally[["counts"]] > 100)
+if (.Platform$OS.type != "windows") {
+  forked <- slowCounts(n.threads = 2L, parallel = "fork")
+  expect_equal(length(forked), 1L)
+  expect_identical(
+    forked[[1L]]$tally[["counts"]],
+    slow[[1L]]$tally[["counts"]]
+  )
+}
 expect_silent(quick(monotone = directions))
-countHooks(NA_real_)
+countHooks(slowSeconds)

@@ -722,6 +722,7 @@ warnOnGPFallback <- function(result) {
   if (share <= 0.25) {
     return(invisible(NULL))
   }
+  # the tally rides the condition, so that a caller of many runs can add them
   warning(warningCondition(
     sprintf(
       paste0(
@@ -734,7 +735,8 @@ warnOnGPFallback <- function(result) {
       ),
       100.0 * share
     ),
-    class = c("dbartsGPFallbackWarning", "dbartsWarning")
+    class = c("dbartsGPFallbackWarning", "dbartsWarning"),
+    tally = tally
   ))
   invisible(NULL)
 }
@@ -990,6 +992,23 @@ mergeSlowCountTallies <- function(a, b) {
   merged[["counts"]] <- a[["counts"]] + b[["counts"]]
   merged
 }
+
+# The warnings whose words state what a run counted: how the tallies of two
+# add, and what warns of the sum. One call of many runs signals one of each.
+tallyWarnings <- list(
+  dbartsGPFallbackWarning = list(
+    merge = `+`,
+    warn = function(tally) {
+      warnOnGPFallback(structure(list(), gp.fallback = tally))
+    }
+  ),
+  dbartsSlowCountWarning = list(
+    merge = mergeSlowCountTallies,
+    warn = function(tally) {
+      warnOnSlowCount(structure(list(), slow.count = tally))
+    }
+  )
+)
 
 # Resolves a character 'column' against source's colnames into a 1-based
 # integer index (or indices); NULL or an already-numeric 'column' passes

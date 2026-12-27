@@ -233,12 +233,12 @@ expect_identical(unname(splits(door$run(0L, 100L))[3L]), 0)
 # built, numbers its columns afresh, so a restricted model is refused there
 # and not read against other columns; a view over every column takes it
 handle <- dbarts:::bartcoreDataHandle(spec$control, spec$data)
-viewOver <- function(columns) {
+viewOver <- function(columns, of = spec) {
   dbarts:::bartcoreSamplerFromHandle(
     handle,
-    spec$control,
-    spec$model,
-    spec$data,
+    of$control,
+    of$model,
+    of$data,
     trainRows = seq_len(100L),
     columns = columns
   )
@@ -248,6 +248,19 @@ expect_error(
   pattern = "a column-subset view does not support a column-restricted forest"
 )
 expect_true(is.environment(viewOver(NULL)))
+# and so are a constraint's directions, one a column of the handle
+constrained <- dbartsSpec(
+  dbartsData(x, y),
+  control,
+  monotone = c(1, 0, 0),
+  sigest = 1,
+  n.trees = 20L
+)
+expect_error(
+  viewOver(c(2L, 3L), constrained),
+  pattern = "a column-subset view does not support a monotone constraint"
+)
+expect_true(is.environment(viewOver(NULL, constrained)))
 
 # the attribute alone restricts a model built without it, and the bridge
 # checks what it is handed
