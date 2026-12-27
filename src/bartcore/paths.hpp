@@ -33,7 +33,9 @@ enum class Path : std::size_t {
   birthByMoving,
   /// A new rule above two leaves scored once its rows were moved.
   splitByMoving,
-  /// A new rule above another split scored once its rows were moved.
+  /// A new rule above another split scored once its rows were moved. Counted by
+  /// the leaf model as the way before it is, and by Tree, where the rows are
+  /// moved, for either of the two.
   branchByMoving,
   /// The test fits of a forest formed from the map of its test rows' leaves.
   testFitsGathered,

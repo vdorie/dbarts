@@ -257,6 +257,12 @@ void runCell(const Cell& cell, ext_rng* rng) {
            taken<Mean>(Path::birthByMoving) +
              taken<Variance>(Path::birthByMoving),
          "no birth moves its rows but where the move takes that way");
+  expect(taken<Tree>(Path::branchByMoving) ==
+           taken<Mean>(Path::splitByMoving) +
+             taken<Mean>(Path::branchByMoving) +
+             taken<Variance>(Path::splitByMoving) +
+             taken<Variance>(Path::branchByMoving),
+         "no new rule moves its rows but where the move takes that way");
   expect(taken<CodeBlock>(Path::codeLookedUp) == 0,
          "no row's code is looked up by itself");
 

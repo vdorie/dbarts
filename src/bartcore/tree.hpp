@@ -950,6 +950,7 @@ public:
   template <typename ResidT>
   void refreshSubtree(const ColumnStore& data, int32_t nodeIndex, const ResidT* y,
                       const double* weights) {
+    BARTCORE_COUNT_PATH(Tree, Path::branchByMoving);
     readyRows(nodeIndex);
     refreshBelow(data, nodeIndex, y, weights);
   }
