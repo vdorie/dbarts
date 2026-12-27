@@ -75,7 +75,7 @@ namespace bartcore {
       return leaf.u_.data();
     }
     static bool wouldHit(const LinearGaussianLeaf& leaf, const Tree& tree) {
-      return leaf.crossproducts_.find(tree, 0) != nullptr;
+      return leaf.heldSums_.find(tree, 0) != nullptr;
     }
     static void statistics(
       const LinearGaussianLeaf& leaf,
@@ -102,8 +102,6 @@ namespace bartcore {
 using bartcore::index_t;
 
 namespace {
-
-  constexpr std::size_t minCachedLeafSize = 32; // model.hpp's, for emulation
 
   // ---- One leaf: a ColumnStore, the shipped leaf over it, a one-node tree
   // ----
@@ -193,8 +191,6 @@ namespace {
     std::vector<double> payload;
     mutable std::size_t lookups = 0, hits = 0; // the bench's own check
     const double* lookup(const Bench& b) const {
-      if (b.n < minCachedLeafSize)
-        return nullptr;
       ++lookups;
       if (rowsMark != b.tree.at(0).rowsMark)
         return nullptr;
@@ -202,8 +198,6 @@ namespace {
       return payload.data();
     }
     void store(const Bench& b, const double* values, std::size_t size) {
-      if (b.n < minCachedLeafSize)
-        return;
       rowsMark = b.tree.at(0).rowsMark;
       payload.assign(values, values + size);
     }
@@ -592,7 +586,6 @@ namespace {
     const double* z = b.z.data();
     const double* w = b.w.data();
     b.tree.giveRows(0, b.n);
-    bool cached = b.n >= minCachedLeafSize;
     bool ok = !bartcore::TestPeer::wouldHit(b.leaf, b.tree);
     bartcore::TestPeer::statistics(
       b.leaf,
@@ -605,21 +598,18 @@ namespace {
     );
     Cache cache;
     copyStatistics(b, s, &cache);
-    ok = ok && same();
-    if (cached) {
-      ok = ok && bartcore::TestPeer::wouldHit(b.leaf, b.tree);
-      bartcore::TestPeer::statistics(
-        b.leaf,
-        b.tree,
-        b.members(),
-        z,
-        w,
-        m.data(),
-        v.data()
-      );
-      copyStatistics(b, s, &cache);
-      ok = ok && same() && cache.hits == 1;
-    }
+    ok = ok && same() && bartcore::TestPeer::wouldHit(b.leaf, b.tree);
+    bartcore::TestPeer::statistics(
+      b.leaf,
+      b.tree,
+      b.members(),
+      z,
+      w,
+      m.data(),
+      v.data()
+    );
+    copyStatistics(b, s, &cache);
+    ok = ok && same() && cache.hits == 1;
     if (!ok)
       selfCheckFailed = true;
     return ok;
@@ -880,8 +870,6 @@ namespace {
           s.size(b.n, b.p);
           for (int hit = 0; hit < 2; ++hit) {
             bool miss = hit == 0;
-            if (!miss && b.n < minCachedLeafSize)
-              continue;
             std::vector<int> arms;
             for (int arm = 0; arm < numArms; ++arm)
               if (miss || armCached(arm))
@@ -908,26 +896,22 @@ namespace {
             // (a hit mode's one miss is its warming call)
             for (int arm : {aCopy, aFast}) {
               const Cache& c = caches[arm];
-              if (b.n < minCachedLeafSize)
-                continue;
               ++cacheTotal;
               cacheAsAsked += miss ? c.hits == 0 : c.hits + 1 == c.lookups;
             }
             // the shipped leaf's own cache, read before each of a few calls
             // made exactly as the timed ones are
-            if (b.n >= minCachedLeafSize) {
-              bool asAsked = true;
-              for (int call = 0; call < 4; ++call) {
-                perturb(b, miss);
-                asAsked =
-                  asAsked &&
-                  bartcore::TestPeer::wouldHit(b.leaf, b.tree) ==
-                    !miss;
-                sink = sink + callArm(aLeaf, b, k, s, caches[aLeaf]);
-              }
-              ++shippedTotal;
-              shippedAsAsked += asAsked;
+            bool asAsked = true;
+            for (int call = 0; call < 4; ++call) {
+              perturb(b, miss);
+              asAsked =
+                asAsked &&
+                bartcore::TestPeer::wouldHit(b.leaf, b.tree) ==
+                  !miss;
+              sink = sink + callArm(aLeaf, b, k, s, caches[aLeaf]);
             }
+            ++shippedTotal;
+            shippedAsAsked += asAsked;
             for (int arm : arms) {
               std::vector<double>& x = t[arm];
               std::sort(x.begin(), x.end());

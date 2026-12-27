@@ -168,11 +168,12 @@ struct TestPeer {
                               &forest - chain.forests_.data()), t),
                             [&](std::int32_t b, std::size_t obs, std::size_t) {
           if constexpr (L::hasVectorParams) {
-            const double* params = forest.paramsByTree[t].data() +
-                                   static_cast<std::size_t>(b) *
-                                     forest.leaf.numParams();
+            const std::size_t q = forest.leaf.numCovariates();
+            const double* const params = forest.paramsByTree[t].data() +
+                                         static_cast<std::size_t>(b) * (q + 1);
+            const double* const u = forest.leaf.u_.data() + obs * q;
             return near(forest.treeFits[t * n + obs],
-                        forest.leaf.fitForObservation(params, obs));
+                        std::inner_product(u, u + q, params + 1, params[0]));
           } else {
             (void) b;
             (void) obs;
@@ -704,12 +705,12 @@ struct TestPeer {
     chain.response_->refreshLatents(chain.rng_, chain.combinedFits(),
                                     chain.sigma_);
   }
-  /// Has every forest's linear leaf keep no crossproduct, so that each is
-  /// summed anew.
+  /// Has every forest's linear leaf hold no sums, so that each is taken over the
+  /// rows of its leaf when it is read.
   template <typename R>
-  static void keepNoCrossproducts(Chain<LinearGaussianLeaf, R>& chain) {
+  static void holdNoSums(Chain<LinearGaussianLeaf, R>& chain) {
     for (Forest<LinearGaussianLeaf, R>& forest : chain.forests_)
-      forest.leaf.crossproducts_.setBudget(0);
+      forest.leaf.heldSums_.setBudget(0);
   }
   /// totalFits re-derived from the leaf tables in tree order, for a test that
   /// writes the tables directly.
@@ -994,13 +995,15 @@ struct TestPeer {
 
   // Leaf and response models
 
-  /// The bytes of crossproducts the linear leaf keeps.
-  static std::size_t crossproductBytes(const LinearGaussianLeaf& leaf) {
-    return leaf.crossproducts_.numBytesUsed();
+  /// Drops the sums the linear leaf holds and gives it \p numBytes for more.
+  static void setHeldSumBudget(LinearGaussianLeaf& leaf,
+                               std::size_t numBytes) {
+    leaf.heldSums_.setBudget(numBytes);
   }
-  /// The fewest rows of a leaf whose crossproduct the linear leaf keeps.
-  static constexpr std::size_t minCachedLeafSize =
-    LinearGaussianLeaf::minCachedLeafSize;
+  /// The bytes of sums the linear leaf holds.
+  static std::size_t heldSumBytes(const LinearGaussianLeaf& leaf) {
+    return leaf.heldSums_.numBytesUsed();
+  }
   /// The linear leaf's standardized training covariates, row-major.
   static const double* linearCovariates(const LinearGaussianLeaf& leaf) {
     return leaf.u_.data();
@@ -1010,14 +1013,15 @@ struct TestPeer {
     return leaf.u_.data();
   }
   /// A node's U'WU and U'Wz as the score and the draw read them.
-  static void linearNodeSums(const LinearGaussianLeaf& leaf,
-                             const RowedTree& tree, const double* y,
-                             const double* weights, double* crossproduct,
-                             double* projection) {
-    leaf.accumulateNodeStatistics(tree, tree.rowsAt(0), y, weights, 0,
-                                  crossproduct, projection);
+  static void linearNodeSums(const LinearGaussianLeaf& leaf, const Tree& tree,
+                             std::int32_t node, const index_t* rows,
+                             const double* y, const double* weights,
+                             double* crossproduct, double* projection) {
+    leaf.accumulateNodeStatistics(tree, rows, y, weights, node, crossproduct,
+                                  projection);
   }
-  /// The same over rows, by the loop that takes any number of covariates.
+  /// The same over rows, by the loop that takes any number of covariates, the
+  /// upper triangle alone.
   template <bool withCrossproduct>
   static void linearRowSumsOfAny(const LinearGaussianLeaf& leaf,
                                  const index_t* rows, std::size_t n,
@@ -1026,9 +1030,9 @@ struct TestPeer {
     leaf.sumRowsOfAny<withCrossproduct>(rows, n, y, weights, crossproduct,
                                         projection);
   }
-  static bool choleskyIsAccurate(const double* m, std::size_t p,
+  static bool choleskyIsAccurate(const double* crossproduct, std::size_t p,
                                  double ridge) {
-    return LinearGaussianLeaf::choleskyIsAccurate(m, p, ridge);
+    return LinearGaussianLeaf::choleskyIsAccurate(crossproduct, p, ridge);
   }
   /// The linear leaf's M for a node, U'WU + ridge I, into its crossproduct
   /// scratch and b into \p b, as the score and the draw form them; returns
@@ -1042,7 +1046,7 @@ struct TestPeer {
     double* crossproduct = leaf.crossproductScratch_.data();
     leaf.accumulateNodeStatistics(tree, tree.rowsAt(nodeIndex), y, weights,
                                   nodeIndex, crossproduct, b);
-    double ridge = (k / leaf.scale) * (k / leaf.scale) * residualVariance;
+    const double ridge = leaf.ridgeOf(k, residualVariance);
     for (std::size_t a = 0; a < p; ++a) crossproduct[a * p + a] += ridge;
     return ridge;
   }
@@ -1051,11 +1055,12 @@ struct TestPeer {
                                   const RowedTree& tree, const double* y,
                                   const double* weights, double k,
                                   double residualVariance, int32_t nodeIndex) {
-    double ridge = linearNodeSystem(leaf, tree, y, weights, k,
-                                    residualVariance, nodeIndex,
-                                    leaf.projectionScratch_.data());
+    leaf.accumulateNodeStatistics(tree, tree.rowsAt(nodeIndex), y, weights,
+                                  nodeIndex, leaf.crossproductScratch_.data(),
+                                  leaf.projectionScratch_.data());
     return LinearGaussianLeaf::choleskyIsAccurate(
-      leaf.crossproductScratch_.data(), leaf.numParams(), ridge);
+      leaf.crossproductScratch_.data(), leaf.numParams(),
+      leaf.ridgeOf(k, residualVariance));
   }
   /// A node's score by the path \p cholesky names, whichever side of the
   /// switch it lies on, through the leaf's own arithmetic.

@@ -2107,12 +2107,14 @@ static void testLinearLeafMarginal() {
             -5.517188945419923 +
               droppedSumOfSquaresTerm(f.z, f.w.data(), 0, f.n, f.sigmaSq),
             1e-9, "linear marginal, weighted root");
+  leaf.invalidateStatistics();
   checkNear(leaf.logIntegratedLikelihoodForNode(f.tree, f.tree.rowsAt(0),
                                                 f.z.data(), nullptr,
                                                 f.k, f.sigmaSq, 0),
             -5.256174278535296 +
               droppedSumOfSquaresTerm(f.z, nullptr, 0, f.n, f.sigmaSq),
             1e-9, "linear marginal, unit-weight root");
+  leaf.invalidateStatistics();
   // an infinite k pins the coefficients at zero: the marginal takes its limit
   check(leaf.logIntegratedLikelihoodForNode(f.tree, f.tree.rowsAt(0),
                                             f.z.data(), f.w.data(),
@@ -2796,10 +2798,11 @@ static void testLinearLeafSwitch() {
     // exactly, a relative 2^-50 (four units in the last place) from theta*
     for (double side : {1.0 - 0x1p-50, 1.0 + 0x1p-50})
       for (bool largestFirst : {true, false}) {
-        double m[4] = {largestFirst ? 1.0 : 1.0 / 3.0, 0.0, 0.0,
-                       largestFirst ? 1.0 / 3.0 : 1.0};
-        check(TestPeer::choleskyIsAccurate(m, 2, thetaStar * side) ==
-                (side > 1.0),
+        const double ridge = thetaStar * side, largest = 1.0 - ridge;
+        check(largest + ridge == 1.0, "linear switch fixture is exact");
+        double m[4] = {largestFirst ? largest : 1.0 / 3.0, 0.0, 0.0,
+                       largestFirst ? 1.0 / 3.0 : largest};
+        check(TestPeer::choleskyIsAccurate(m, 2, ridge) == (side > 1.0),
               "linear switch is theta = ridge / max M_aa against theta*");
       }
     double m[4] = {1.0 + 1e-300, 0.0, 0.0, 1.0};
@@ -3135,7 +3138,7 @@ static void testLinearLeafRoundingCheck() {
 // The U'WU crossproduct cache must be invisible: a warm score or draw is
 // bitwise a cold one, and the covariate (setPredictor/setData) and weight
 // (setWeights) mutation hooks must drop it, or a later leaf reuses a stale
-// U'WU. A single root over 80 > minCachedLeafSize observations is cacheable.
+// U'WU.
 static void testLinearLeafStatisticsCache() {
   const size_t n = 80, p = 2;  // column 0 splits, column 1 is the leaf basis
   std::vector<double> xV0(n * p), xV1(n * p), z(n), w0(n), w1(n);
@@ -3280,8 +3283,8 @@ static void testLinearLeafSums() {
                       std::vector<double>& m, std::vector<double>& b) {
         m.assign(p * p, 7.0);
         b.assign(p, 7.0);
-        TestPeer::linearNodeSums(leaf, tree, response, weights, m.data(),
-                                 b.data());
+        TestPeer::linearNodeSums(leaf, tree, 0, tree.rowsAt(0), response,
+                                 weights, m.data(), b.data());
       };
       std::vector<double> m, b, anyM(p * p, 7.0), anyB(p, 7.0),
         aloneB(p, 7.0);
@@ -3293,6 +3296,8 @@ static void testLinearLeafSums() {
                                            anyM.data(), anyB.data());
         TestPeer::linearRowSumsOfAny<false>(leaf, all, n, y.data(), weights,
                                             nullptr, aloneB.data());
+        for (size_t r = 0; r < p; ++r)
+          for (size_t c = 0; c < r; ++c) anyM[r * p + c] = anyM[c * p + r];
         for (const char* pass : {"scanned", "cached"}) {
           sums(y.data(), weights, m, b);
           std::snprintf(what, sizeof(what),
@@ -3332,6 +3337,204 @@ static void testLinearLeafSums() {
     }
   rngState = savedRngState;
   printf("ok: linear leaf sums\n");
+}
+
+// The sums of every linear leaf of a tree, taken in the pass that forms its
+// residual, are to the bit those over each leaf's listed rows: for 1 to 6
+// covariates, trees of 1 to 7 leaves, leaves of a few rows and of many, weights
+// of every kind, and maps of one byte a row and of four. The pass is asked with
+// U'WU held for no leaf, for all but two and for all, and the response is new
+// each time, so that what it replaces is not what it is to be. The leaves that
+// had no U'WU, and they alone, read their rows, where they have any. Restores
+// the shared runif01 stream.
+static void testLinearLeafSumsInPass() {
+  const uint64_t savedRngState = rngState;
+  char what[200];
+  enum class Weights { none, positive, someZero, counts, allZero };
+  constexpr std::pair<Weights, const char*> weightings[] = {
+    {Weights::none, "unweighted"},
+    {Weights::positive, "weighted"},
+    {Weights::someZero, "weighted, some 0"},
+    {Weights::counts, "counted"},
+    {Weights::allZero, "every weight 0"}};
+  for (size_t q = 1; q <= 6; ++q)
+    for (size_t n : {20u, 700u}) {
+      std::vector<double> x(n * q), y(n), w(n);
+      for (double& value : x) value = runif01();
+      std::vector<size_t> columns(q);
+      std::iota(columns.begin(), columns.end(), size_t{0});
+      ColumnStore store;
+      built(store.build(x.data(), n, q, 100, false, nullptr, columns.data(),
+                        q));
+      LinearGaussianLeaf leaf, listed;
+      leaf.scale = listed.scale = 0.2;
+      leaf.initialize(store, columns.data(), q);
+      listed.initialize(store, columns.data(), q);
+      const size_t p = q + 1;
+
+      for (const auto& [weighting, weightName] : weightings) {
+        for (double& weight : w) {
+          const double u = runif01();
+          weight = weighting == Weights::positive   ? 0.05 + 4.0 * u
+                   : weighting == Weights::someZero ? std::max(0.0, u - 0.3)
+                   : weighting == Weights::counts   ? std::floor(4.0 * u)
+                                                    : 0.0;
+        }
+        const double* const weights =
+          weighting == Weights::none ? nullptr : w.data();
+        RowedTree tree;
+        tree.initialize(n);
+        leaf.invalidateStatistics();
+        std::vector<int32_t> newLeaves = {0};
+        const auto numWithRows = [&](const std::vector<int32_t>& nodes) {
+          return static_cast<size_t>(
+            std::count_if(nodes.begin(), nodes.end(), [&](int32_t node) {
+              return tree.at(node).numObservations > 0;
+            }));
+        };
+        for (size_t numLeaves = 1; numLeaves <= 7; ++numLeaves) {
+          std::vector<int32_t> leaves;
+          tree.fillBottom(0, leaves);
+          LeafMap narrow, wide;
+          narrow.reset(n, 1);
+          wide.reset(n, 1);
+          wide.provideFor(257);
+          for (LeafMap* map : {&narrow, &wide})
+            map->withRows([&](auto rowsOf) {
+              using Leaf = std::remove_reference_t<decltype(*rowsOf(0))>;
+              const std::vector<int32_t> leafOf = tree.leafOfRows();
+              for (size_t i = 0; i < n; ++i)
+                rowsOf(0)[i] = static_cast<Leaf>(leafOf[i]);
+            });
+
+          bool match = true, countsMatch = true, needRows = true;
+          const std::pair<const LeafMap*, size_t> passes[] = {
+            {&narrow, numWithRows(newLeaves)},
+            {&wide, numWithRows(leaves)},
+            {&narrow, 0}};
+          for (const auto& [map, numWithout] : passes) {
+            if (map == &wide) leaf.invalidateStatistics();
+            for (double& value : y) value = runif01() - 0.5;
+            map->withRows([&](auto rowsOf) {
+              leaf.sumLeaves(tree, leaves, LeafOfRow{rowsOf(0)}, weights,
+                             [&](const auto&... add) {
+                forEachRow<double>(n, HeldValue{y.data()}, add...);
+              });
+            });
+            size_t numReading = 0;
+            for (const int32_t node : leaves) {
+              const bool readsRows = leaf.readsRows(tree, node, 1.0, 1.0);
+              numReading += readsRows;
+              std::vector<double> m(p * p, 7.0), b(p, 7.0), listedM(p * p),
+                listedB(p);
+              TestPeer::linearNodeSums(
+                leaf, tree, node, readsRows ? tree.rowsAt(node) : nullptr,
+                y.data(), weights, m.data(), b.data());
+              countsMatch &= !leaf.readsRows(tree, node, 1.0, 1.0);
+              listed.invalidateStatistics();
+              TestPeer::linearNodeSums(listed, tree, node, tree.rowsAt(node),
+                                       y.data(), weights, listedM.data(),
+                                       listedB.data());
+              match &= m == listedM && b == listedB;
+            }
+            countsMatch &= numReading == numWithout;
+            leaf.endTreeDraw();
+            for (const int32_t node : leaves)
+              needRows &= leaf.readsRows(tree, node, 1.0, 1.0) ==
+                          (tree.at(node).numObservations > 0);
+          }
+          std::snprintf(what, sizeof(what),
+                        "linear leaf sums in a pass, q %zu, n %zu, %zu leaves, "
+                        "%s: ",
+                        q, n, numLeaves, weightName);
+          const std::string name(what);
+          check(match, (name + "those over the listed rows").c_str());
+          check(countsMatch, (name + "rows are read where they must").c_str());
+          check(needRows, (name + "rows are read out of it").c_str());
+
+          // the leaf of the most rows is split next
+          const int32_t largest = *std::max_element(
+            leaves.begin(), leaves.end(), [&](int32_t a, int32_t b) {
+              return tree.at(a).numObservations < tree.at(b).numObservations;
+            });
+          Rule rule;
+          rule.variableIndex = static_cast<int32_t>(numLeaves % q);
+          int32_t low, high;
+          tree.splitInterval(store, largest, rule.variableIndex, &low, &high);
+          rule.setSplitIndex(low + (high - low) / 2);
+          tree.birth(store, largest, rule, y.data(), nullptr);
+          const int32_t left = tree.at(largest).leftChild;
+          newLeaves = {left, left + 1};
+        }
+      }
+    }
+  rngState = savedRngState;
+  printf("ok: linear leaf sums in a pass\n");
+}
+
+// When a linear leaf reads its rows (readsRows) in a turn: not where its sums
+// are held and it is above the switch to the square-root factor; where it is
+// below, though they are held; where there was no room to hold them. A score and
+// a draw given no rows are then those given them.
+static void testLinearLeafReadsRows() {
+  const uint64_t savedRngState = rngState;
+  const size_t n = 90, columns[] = {0};
+  std::vector<double> x(n), y(n);
+  for (double& value : x) value = runif01();
+  for (double& value : y) value = runif01() - 0.5;
+  ColumnStore store;
+  built(store.build(x.data(), n, 1, 100, false, nullptr, columns, 1));
+  RowedTree tree;
+  tree.initialize(n);
+  LeafMap map;
+  map.reset(n, 1);
+  LinearGaussianLeaf leaf;
+  leaf.scale = 0.2;
+  leaf.initialize(store, columns, 1);
+  const auto openTurn = [&] {
+    map.withRows([&](auto rowsOf) {
+      leaf.sumLeaves(tree, {0}, LeafOfRow{rowsOf(0)}, nullptr,
+                     [&](const auto&... add) {
+        forEachRow<double>(n, HeldValue{y.data()}, add...);
+      });
+    });
+  };
+  const double k = 2.0, sigmaSq = 0.04, vagueK = 1e-9;
+
+  check(leaf.readsRows(tree, 0, k, sigmaSq),
+        "a linear leaf no pass has summed reads its rows");
+  const double score = leaf.logIntegratedLikelihoodForNode(
+    tree, tree.rowsAt(0), y.data(), nullptr, k, sigmaSq, 0);
+  ext_rng* const rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  double drawn[2], drawnUnlisted[2];
+  ext_rng_setSeed(rng, 4711u);
+  leaf.drawFromPosteriorForNode(rng, tree, tree.rowsAt(0), y.data(), nullptr, k,
+                                sigmaSq, 0, drawn);
+  openTurn();
+  check(!leaf.readsRows(tree, 0, k, sigmaSq),
+        "a linear leaf summed this turn reads no row");
+  check(leaf.logIntegratedLikelihoodForNode(tree, nullptr, y.data(), nullptr, k,
+                                            sigmaSq, 0) == score,
+        "a linear leaf's score off held sums is the one off its rows");
+  ext_rng_setSeed(rng, 4711u);
+  leaf.drawFromPosteriorForNode(rng, tree, nullptr, y.data(), nullptr, k,
+                                sigmaSq, 0, drawnUnlisted);
+  check(std::equal(drawn, drawn + 2, drawnUnlisted),
+        "a linear leaf's draw off held sums is the one off its rows");
+  ext_rng_destroy(rng);
+  check(leaf.readsRows(tree, 0, vagueK, sigmaSq) &&
+          leaf.readsRows(tree, 0, 0.0, sigmaSq),
+        "a linear leaf below the switch reads its rows");
+
+  TestPeer::setHeldSumBudget(leaf, 0);
+  openTurn();
+  check(leaf.readsRows(tree, 0, k, sigmaSq) && TestPeer::heldSumBytes(leaf) == 0,
+        "a linear leaf there was no room to hold the sums of reads its rows");
+  check(leaf.logIntegratedLikelihoodForNode(tree, tree.rowsAt(0), y.data(),
+                                            nullptr, k, sigmaSq, 0) == score,
+        "and scores the same");
+  rngState = savedRngState;
+  printf("ok: when a linear leaf reads its rows\n");
 }
 
 // What a leaf model keeps for its leaves (LeafCache) is found for the rows it
@@ -3379,6 +3582,23 @@ static void testLeafCache() {
   other.initialize(n);
   cache.dropAllButLeaves(other);
 
+  const uint64_t rootsMark = tree.at(0).rowsMark;
+  tree.giveRows(0, n);
+  check(cache.find(tree, 0) == nullptr,
+        "leaf cache: other rows of a node have none");
+  keep(tree, 0, 30, 13);
+  check(holds(tree, 0, 13) && cache.numBytesUsed() == 70,
+        "leaf cache: the rows proposed for a node are kept beside its own");
+  tree.giveRows(0, n);
+  keep(tree, 0, 20, 14);
+  check(holds(tree, 0, 14) && cache.numBytesUsed() == 60,
+        "leaf cache: the next proposed take the place of the last");
+  tree.at(0).rowsMark = rootsMark;
+  check(holds(tree, 0, 1), "leaf cache: and the node's own stand");
+  cache.dropAllButLeaves(tree);
+  check(holds(tree, 0, 1) && cache.numBytesUsed() == 40,
+        "leaf cache: what was kept for rows refused makes room");
+
   int32_t left = birth(0, 50);
   check(cache.find(tree, left) == nullptr &&
           cache.find(tree, left + 1) == nullptr,
@@ -3416,6 +3636,7 @@ static void testLeafCache() {
   tree.place(store);
   check(cache.find(tree, left) == nullptr,
         "leaf cache: rows placed again are new rows");
+  cache.dropAllButLeaves(tree);
   keep(tree, left, 10, 9);
   bool threw = false;
   try {
@@ -3528,8 +3749,8 @@ static void testLinearLeafWide(ext_rng* rng) {
     check(std::fabs(form - sigmaSq * epsSq) <= 1e-10 * sigmaSq * epsSq,
           "a wide linear leaf's draw is the dense posterior's");
 
-    check(TestPeer::crossproductBytes(leaf) == p * p * sizeof(double),
-          "a wide leaf's crossproduct is counted by its size");
+    check(TestPeer::heldSumBytes(leaf) == p * (p + 1) * sizeof(double),
+          "a wide leaf's sums are counted by their size");
   }
   printf("ok: linear leaf past eight covariates\n");
 }
@@ -3630,15 +3851,14 @@ static void testLinearLeafEndToEnd(ext_rng* rng) {
   size_t numKept = 0;
   for (size_t t = 0; t < options.numTrees; ++t)
     for (const Node& node : linear->chain(0).tree(t).nodes)
-      numKept += node.rowsMark != 0 && node.isBottom() &&
-        node.numObservations >= TestPeer::minCachedLeafSize;
+      numKept += node.rowsMark != 0 && node.isBottom();
   const LinearGaussianLeaf& leaf = linear->chain(0).leaf();
   const size_t numParams = leaf.numParams();
   check(numKept > 0 &&
-          TestPeer::crossproductBytes(leaf) ==
-            numKept * numParams * numParams * sizeof(double),
-        "after a sweep a linear fit keeps the crossproduct of each leaf of "
-        "enough rows and of no other node");
+          TestPeer::heldSumBytes(leaf) ==
+            numKept * numParams * (numParams + 1) * sizeof(double),
+        "after a sweep a linear fit holds the sums of each leaf and of no "
+        "other node");
 
   // the slope structure: within x1 > 0.5, fits track x2 with slope ~1;
   // within x1 < 0.5, slope ~0 (simple regression of fits on x2)
@@ -14288,6 +14508,8 @@ void runModelTests(ext_rng* rng) {
   testLinearLeafLimits();
   testLinearLeafRoundingCheck();
   testLinearLeafSums();
+  testLinearLeafSumsInPass();
+  testLinearLeafReadsRows();
   testLinearLeafStatisticsCache();
   testLeafCache();
   testLinearLeafWide(rng);
