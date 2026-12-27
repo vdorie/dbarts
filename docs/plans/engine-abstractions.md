@@ -1575,11 +1575,14 @@ everything a user reads stay double.
 
 ### S10. R per-call costs
 
-Arm 7, with outer-loop-call-overhead (Order 45): the first interrupt check of a run skipped when the last was under
-50 ms ago, inside [`userInterrupted`](../../src/R_interface_bartcore.cpp) and off while a test fakes an interrupt;
-the sampler's environment read directly inside its methods; [`controlMovesReadByNoForest`](../../R/forestDoor.R)'s
-default control built once. Gates: test-monotone.R and test-capi.R (whose first form failed), then the R-surface
-battery. `setModel`, `setTestPredictor`, one-row `predict`, `setPredictor` and `storeState` stay open on 45.
+Built with outer-loop-call-overhead (Order 45), over every call of a loop and not only arm 7's three. An interrupt
+check asks R only when the last was 50 ms ago or more, inside [`userInterrupted`](../../src/host_r.cpp), and a
+faked interrupt of the tests still counts each poll; a method reads the sampler's fields from its environment, once;
+[`controlMovesReadByNoForest`](../../R/forestDoor.R) builds a default control only where every forest states a move
+setting of its own; a setter's values are checked in one pass in C; a test set or new rows are read against the predictors'
+names and level tables, not a copy of their values; and a state's kept draws are written from the store. Gates:
+test-monotone.R and test-capi.R (whose first form failed), then the R-surface battery.
+[`bench-calls.R`](../../benchmarks/R/bench-calls.R) times the calls beside 0.9-34.
 
 ## The checks that catch the next case (S11)
 

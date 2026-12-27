@@ -631,7 +631,10 @@ which on Linux, where the sanitizer intercepts `lgamma`, reports a write on
 any path its suites reach. Two execution paths across chains, and one pool
 inside a chain. On either path across chains the calling thread polls for an
 interrupt once before any chain draws, so every run is polled however short,
-one of no sweeps included:
+one of no sweeps included. In the R package a poll asks R only where 50 ms have
+passed since it last did
+([`userInterrupted`](../src/host_r.cpp)), so a loop of short runs does not pay
+for the question at each one and still stops within about that time:
 
 - **Inline** (one worker or fewer): chains run sequentially on the calling
   thread; progress prints directly and the interrupt poll runs between
