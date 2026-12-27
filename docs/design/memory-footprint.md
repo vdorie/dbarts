@@ -74,7 +74,8 @@ differently.
 | raw predictors, caller's | the matrix the caller passes | sampler | 8 | n*p | always, beside the store's 2*n*p codes |
 | raw predictors, ingestion high-water | [`dbartsData`](../../R/data.R) | sampler | 8 | up to n*p, plus nTest*p | a copy where `subset` or a missing value drops a row; a matrix kept whole is held as the caller passed it, named or not. Measured per host and shape, not derived - see below |
 | starting-sigma linear model | [`estimateSigmaFromLinearModel`](../../R/utility.R), [`residualStandardError`](../../R/utility.R) | sampler | 8 | twice 5 (p+2)^2 transiently, or twice 512 (p+2) more than its square where that is greater - the rows [`dbarts_linearModelSumOfSquares`](../../src/R_interface_linearModel.cpp) holds at once, p + 2 being the columns of the design with its intercept and the response, and the copy the last regression writes over; factors enter as indicator columns, which are a design of n*p made in R where the predictors hold one; under the sparse routine ([`sparseResidualStandardError`](../../R/utility.R)) the stored entries and two dense squares as wide as the columns left beside the widest factor | no number given as `sigest`, and the family estimates a residual sd (not binary, not a fixed residual scale) |
-| leaf cache | [`LeafCache`](../../src/bartcore/leaf_cache.hpp), of a linear leaf's cross-products ([`LinearGaussianLeaf::crossproducts_`](../../src/bartcore/model.hpp)) or a gp leaf's kernels ([`GPGaussianLeaf::kernels_`](../../src/bartcore/model.hpp)) | chain | 8 | (q + 1)^2 a leaf, or 2*n_leaf^2, for leaves of 32 rows or more, and no more than 256 MiB over all chains | the linear and gp leaves |
+| leaf cache | [`LeafCache`](../../src/bartcore/leaf_cache.hpp), of a linear leaf's sums ([`LinearGaussianLeaf::heldSums_`](../../src/bartcore/model.hpp)) or a gp leaf's kernels ([`GPGaussianLeaf::kernels_`](../../src/bartcore/model.hpp)) | chain | 8 | (q + 1)(q + 2) a leaf of a linear fit, or 2*n_leaf^2 a leaf of 32 rows or more of a gp fit, and as much for each leaf a move proposes until its tree is drawn, and no more than 256 MiB over all chains | the linear and gp leaves |
+| linear-leaf pass scratch | [`LinearGaussianLeaf`](../../src/bartcore/model.hpp)'s `slots_` and `isIn_` | chain | 8 | q + 1 and up to 4 a node of the largest tree so far | the linear leaf |
 | linear-leaf factor scratch | [`LinearGaussianLeaf`](../../src/bartcore/model.hpp)'s `factorScratch_` | chain | 8 | (n_leaf + q + 1)(q + 2) at the largest leaf below the switch so far, up to (n + q + 1)(q + 2) | the linear leaf, only once a leaf's relative ridge falls below theta* (k / scale near 1e-8 on tied leaves, or leaves of hundreds of thousands of rows); empty otherwise |
 | fit-path warm-up | the R session itself | sampler | not a byte count | one-off: byte-compiling the fit closures and populating the S4 dispatch tables | the first fit of a session |
 | ingestion transients | [`makeIndicatorModelMatrix`](../../R/data.R) | sampler | 8 | up to 2*n*p live at once - the model frame's columns and the numeric matrix built from them, before the store quantizes | the formula and data-frame doors |
@@ -151,10 +152,11 @@ live count, and 56*T*m is a LOWER bound on the live-tree row, not an upper one.
 Step 2 can measure only the flattened count; the arena high-water is not
 observable from R, and no channel reports it.
 
-The leaf cache holds no rows. An entry is a leaf's cross-products or kernel and
-the mark that names the set of rows it was made from
-([`Node::rowsMark`](../../src/bartcore/tree.hpp)), and an entry goes when its
-node stops being a leaf, so what it holds is bounded by its budget alone and is
+The leaf cache holds no rows. An entry is a leaf's cross-products and sums, or
+its kernel, and the mark that names the set of rows it was made from
+([`Node::rowsMark`](../../src/bartcore/tree.hpp)). A node has two while a move
+proposes other rows for it, and an entry goes at its tree's draw where its node is
+no longer a leaf of those rows, so what it holds is bounded by its budget alone and is
 small for a linear leaf. Until 2026-12-27 a linear entry kept a copy of its
 leaf's rows to be compared, 4*n a tree and chain, which was the largest single
 term of such a fit after its own fits; "What the measurement moved" has how that

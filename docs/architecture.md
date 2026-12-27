@@ -33,7 +33,7 @@ it are in docs/design/, anchored by core-generalization.md.
                                |
                                v  one vtable hop per call thereafter
     src/bartcore/{sampler,chain,combiner,model,moves,grow,scan,tree,
-                  tree_rows,leaf_map,leaf_cache,data,sweep_check}.hpp
+                  tree_rows,leaf_map,leaf_cache,linear_sums,data,sweep_check}.hpp
                                the header-only C++20 engine (bartcore.hpp
                                is the umbrella include)
                                |
@@ -567,7 +567,13 @@ built on top of `FlatNode`.
   each ([`StoredRows`](../src/bartcore/tree_rows.hpp)) in place of the map. What a
   linear or gp leaf keeps of its rows from one sweep to the next, cross-products
   or a kernel, is keyed by the node's mark
-  ([`LeafCache`](../src/bartcore/leaf_cache.hpp)).
+  ([`LeafCache`](../src/bartcore/leaf_cache.hpp)). A constant or linear leaf's
+  sums of the residual are taken by leaf in the pass that forms it
+  ([`rollPass`](../src/bartcore/chain.hpp)), so that their rows need no listing.
+  A linear leaf's rows are listed all the same where its cross-products do not
+  stand, a logistic fit's changing with every sweep, and where it is drawn from
+  the square-root factor
+  ([`LinearGaussianLeaf::readsRows`](../src/bartcore/model.hpp)).
 - **Flat**: `FlatNode` is one node of a pre-order-flattened tree - an
   ordinal cut point, a categorical direction mask (inline or pooled, tagged
   by `FlatKind`), or a leaf parameter - replayable against raw predictors
