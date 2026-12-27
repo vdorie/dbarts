@@ -22,8 +22,9 @@
 
 /// \file
 /// Where the rows of a tree are. A Tree holds its splits and how many rows each
-/// node has; which they are is held beside it, by MappedRows in the forest's
-/// map of rows to leaves or by StoredRows in lists.
+/// node has; which they are is held beside it: by MappedRows in the forest's
+/// map of rows to leaves, or, for the trees of the variance forest alone, by
+/// StoredRows in lists.
 ///
 /// Both answer the same calls (TreeRows). reset() and place() put every row
 /// where the tree has it. A move works on the rows under one node: it calls
@@ -321,11 +322,12 @@ private:
   const index_t* inOrder_ = nullptr;
 };
 
-/// Puts lists of rows in ascending order. Holds a bit a row.
+/// Puts lists of rows in ascending order, for StoredRows, whose leaves lie in
+/// the order of the tree. Holds a bit a row.
 class RowSorter {
 public:
   /// Room for lists of the rows below \p numRows.
-  explicit RowSorter(std::size_t numRows) { resize(numRows); }
+  explicit RowSorter(std::size_t numRows = 0) { resize(numRows); }
 
   /// Makes the room for lists of the rows below \p numRows instead.
   void resize(std::size_t numRows) { marks_.assign((numRows + 63) / 64, 0); }
@@ -376,9 +378,9 @@ private:
   std::vector<std::uint64_t> marks_;
 };
 
-/// The rows of a tree in a list of its own, leaf after leaf, the left first and
-/// each leaf's ascending: MappedRows for a tree no map has. Made for the tree's
-/// turn and thrown away after.
+/// The rows of a tree of the variance forest, the one forest without a map, in
+/// a list of its own, leaf after leaf, the left first and each leaf's
+/// ascending. Made for the tree's turn and thrown away after.
 class StoredRows {
 public:
   /// \p rows is the tree's list of all \p numRows.

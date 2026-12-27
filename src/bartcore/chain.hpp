@@ -869,7 +869,10 @@ struct VarianceForest {
   ConstantVarianceLeaf leaf;
   CGMTreePrior treePrior;
   std::vector<Tree> trees;
+  // each tree's list of its rows, leaf after leaf, and what sorts one
+  // (StoredRows): a mean forest has a map of rows to leaves in place of both
   std::vector<index_t> indexBuffer;
+  RowSorter rowSorter;
   // per-tree multiplicative factor h_j(x_i), tree-major (numTrees x n); the
   // combined variance s^2(x_i) = prod_j factorByTree[j * n + i]
   std::vector<double> factorByTree;
@@ -893,7 +896,7 @@ struct VarianceForest {
 
   std::size_t numObservations() const { return combinedVariance.size(); }
 
-  /// Tree t's list of its rows (StoredRows).
+  /// Tree t's list of its rows.
   index_t* listOf(std::size_t t) {
     return indexBuffer.data() + t * numObservations();
   }
@@ -908,6 +911,7 @@ struct VarianceForest {
     numTrees = numTrees_;
     combinedVariance.assign(n, initialVariance);
     indexBuffer.resize(n * numTrees);
+    rowSorter.resize(n);
     trees.resize(numTrees);
     for (std::size_t t = 0; t < numTrees; ++t) {
       trees[t].initialize(n);
@@ -2468,7 +2472,7 @@ public:
   /// The variance forest's.
   StoredRows treeRows(VarianceForest& vf, size_t t) noexcept {
     return StoredRows(vf.listOf(t), data_.numObservations, rowScratch_,
-                      rowSorter_);
+                      vf.rowSorter);
   }
 
   /// Calls take(leaf, rows, count) for each leaf of \p forest's tree \p t, a
@@ -4792,7 +4796,6 @@ public:
       varianceForest_ && varianceForest_->numObservations() != n;
     if (numObservationsChanged) {
       rowScratch_.resize(n);
-      rowSorter_.resize(n);
       for (Forest<L, ResidT>& forest : forests_) {
         forest.leafOf.reset(n, forest.numTrees);
         if constexpr (!leafIsConstant)
@@ -4801,7 +4804,7 @@ public:
         forest.treeY.resize(n);
       }
     }
-    // the variance forest lives outside forests_ and pins seven n-sized
+    // the variance forest lives outside forests_ and pins eight n-sized
     // allocations at the creation count, so a replacement data set of a
     // different length overruns them (meanWeights_ first, in formMeanWeights)
     if (varianceCountChanged) resizeVarianceStorage(n);
@@ -8368,17 +8371,18 @@ private:
     return true;
   }
 
-  /// Re-length the seven n-sized allocations a variance forest pins at the
-  /// creation count - meanWeights_ and the forest's indexBuffer, factorByTree,
-  /// combinedVariance, meanResidual, divisor, treeResidual - for a replacement
-  /// data set. Every one is scratch or re-derived: refreshVarianceForest,
-  /// which the caller must run next, places the rows, fills factorByTree from
-  /// their leaves and rebuilds combinedVariance from it, and each sweep fills
-  /// the other four before reading them. combinedVarianceTest belongs to
-  /// resizeTestStorage.
+  /// Re-length the eight n-sized allocations a variance forest pins at the
+  /// creation count - meanWeights_ and the forest's indexBuffer, rowSorter,
+  /// factorByTree, combinedVariance, meanResidual, divisor, treeResidual - for
+  /// a replacement data set. Every one is scratch or re-derived:
+  /// refreshVarianceForest, which the caller must run next, places the rows,
+  /// fills factorByTree from their leaves and rebuilds combinedVariance from
+  /// it, and each sweep fills the other four before reading them.
+  /// combinedVarianceTest belongs to resizeTestStorage.
   void resizeVarianceStorage(std::size_t n) {
     VarianceForest& vf = *varianceForest_;
     vf.indexBuffer.resize(n * vf.numTrees);
+    vf.rowSorter.resize(n);
     vf.factorByTree.assign(n * vf.numTrees, 1.0);
     vf.combinedVariance.assign(n, 1.0);
     vf.meanResidual.assign(n, 0.0);
@@ -10333,7 +10337,6 @@ private:
 
   // Lent to every tree of the chain, one at a time
   RowScratch rowScratch_{data_.numObservations};
-  RowSorter rowSorter_{data_.numObservations};
 
   // Persistent pool for parallel test-fit routing, sized to this chain's
   // share of the thread budget; created lazily, never below the cutoff. The
