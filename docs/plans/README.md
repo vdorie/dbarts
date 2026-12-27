@@ -578,8 +578,11 @@ Notes on single workflows:
   which the cpp-tests job also runs, so a suite in neither fails the pull
   request. That job also runs `./test_bartcore cells`
   ([test_cells.cpp](../../tests/cpp/test_cells.cpp)): one fit for each
-  combination of what a fit can carry, in a second program whose engine counts
-  the ways its passes take, held to the few slow ways the test names.
+  combination of storage, kind of rule, weights, precision, variance forest and
+  test rows, in a second program whose engine counts the ways its passes take,
+  held to the few slow ways the test names. Each fit is one forest with
+  constant leaves, with a variance forest beside it or without, and none is
+  predicted from: other leaves, several forests and predict have no such check.
 - lint: tools/check-engine-shapes.R holds a few patterns of the engine's
   sources, those a second copy of a loop would bring back, to the files where
   each belongs, and plants a line for each to show that it is caught.
