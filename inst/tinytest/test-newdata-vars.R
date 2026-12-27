@@ -214,6 +214,11 @@ expect_error(
   valueOn(quote(ifelse(is.na(x1), beside$v, x1)), gaps),
   "'beside' has values for the training rows"
 )
+# no column can stand for it
+expect_identical(
+  newdataVars(~ ifelse(is.na(x1), beside$v, x1), d)$unread,
+  character()
+)
 named <- cbind(d, df = 1)
 expect_identical(needs(quote(ifelse(is.na(x1), df, x1)), named), c("df", "x1"))
 # a column of the data beside a constant

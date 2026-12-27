@@ -46,7 +46,8 @@ newdataVars <- function(formula, data = NULL, env = environment(formula)) {
     columns = needs$columns,
     outside = needs$outside,
     held = needs$held,
-    unread = as.character(names(needs$unread)),
+    # a column is no help to rates$v
+    unread = as.character(names(Filter(isTRUE, needs$unread))),
     env = place
   )
 }

@@ -30,9 +30,12 @@ newdataVars(formula, data = NULL, env = environment(formula))
 
   Some values belong to the training rows and to no variable that a column could replace, as those
   of \code{rates$v} and \code{x + rep(0:1, each = 50)} do. Such a term is \code{held}: it cannot
-  be evaluated on new rows. So is one that reads from an environment it does not name, as
-  \code{globalenv()$k} does, or that reads an option while an option has a value for each training
-  row.
+  be evaluated on new rows.
+
+  A term can also name a value of the global environment or an option, as \code{globalenv()$k} and
+  \code{getOption("digits")} do. Such a term is held only if that value has a value for each
+  training row. One that uses them in another way, such as \code{with(globalenv(), k)}, is always
+  held.
 
   Check \code{columns} against the names of the new rows before evaluating a term. A column that
   is missing could otherwise be found in \code{env}, with the training rows' values. A column of
@@ -47,14 +50,21 @@ newdataVars(formula, data = NULL, env = environment(formula))
   \code{coef(fit)[1]} does of a model fit. Make what you use a variable of its own:
   \code{slope <- coef(fit)[1]}.
 
-  Two cases cannot be told apart from a table, and new rows can get the training rows' values. One is
-  a vector longer than the training data that has their values in it: with \code{vv <- c(v, v)}, the
-  term \code{ifelse(is.na(x), vv[seq_along(x)], x)}. The other is a variable that a function uses
-  only on some rows: make it an argument of the function.
+  Some cases cannot be told apart from a table, and new rows can then get the training rows' values
+  without an error. They are terms that no training row makes use such values, for example:
+  \itemize{
+    \item a vector longer than the training data that has their values in it, as
+      \code{vv[seq_along(x)]} with \code{vv <- c(v, v)};
+    \item their values split or put in another shape, as \code{split(v, g)} and
+      \code{matrix(v, 30)} do;
+    \item a variable that a function you wrote uses only on some rows. Make it an argument of the
+      function.
+  }
 
   To judge a term it is evaluated several times: on all the training rows but one, on the training
-  rows in another order, and with half of the values from outside \code{data} set to \code{NA}. The random number stream is put back each time. A function that you wrote is called
-  too, so it must allow this, and anything else it does, such as counting its calls, is done again.
+  rows in another order, and with half of the values from outside \code{data} set to \code{NA}.
+  The random number stream is put back each time. A function that you wrote is called too, so it
+  must allow this, and anything else it does, such as counting its calls, is done again.
 
   A saved \code{env} takes the variables of the function that called \code{newdataVars} with it,
   because its parent does, and they can be large. To leave them out, use
@@ -77,8 +87,9 @@ newdataVars(formula, data = NULL, env = environment(formula))
     evaluated.
   }
   \item{unread}{
-    The names of variables with a value for each training row that no training row used. Some new rows
-    may need them, so pass on those that are columns of the new rows.
+    The names of variables with a value for each training row that no training row used, if a column
+    could replace them. Some new rows may need them, so pass on those that are columns of the new
+    rows.
   }
   \item{env}{
     The environment to evaluate the terms in on new rows. It holds the values kept from the fit,
