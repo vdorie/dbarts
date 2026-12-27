@@ -724,6 +724,8 @@ void runLeafMapTests();
 // The row tests and the loop that moves rows; restores the shared runif01
 // stream.
 void runRowTestTests();
+// The bytes misc_findBytes finds against a plain loop's; its own generator.
+void runByteScanTests();
 // Each kind of response's row of facts against its class and the factories;
 // own rngs, draws nothing from the runif01 stream.
 void runResponseFactsTests();

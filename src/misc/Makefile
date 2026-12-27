@@ -25,8 +25,8 @@ simd.source.neon = $(simd.source.neon.$(have.neon))
 simd.sources = $(simd.source.avx) $(simd.source.neon)
 simd.objects = $(simd.sources:.c=.o)
 
-LOCAL_SOURCES=linearAlgebra.c logGamma.c moments.c simd.c thread.c $(simd.sources)
-LOCAL_OBJECTS=linearAlgebra.o logGamma.o moments.o simd.o thread.o $(simd.objects)
+LOCAL_SOURCES=byteScan.c linearAlgebra.c logGamma.c moments.c simd.c thread.c $(simd.sources)
+LOCAL_OBJECTS=byteScan.o linearAlgebra.o logGamma.o moments.o simd.o thread.o $(simd.objects)
 
 all : library
 
@@ -46,11 +46,15 @@ clean :
 rebuild : clean all
 
 $(INCLUDE_DIR)/misc/alloca.h : $(INCLUDE_DIR)/misc/stddef.h
+$(INCLUDE_DIR)/misc/byteScan.h : $(INCLUDE_DIR)/misc/stddef.h
 $(INCLUDE_DIR)/misc/linearAlgebra.h : $(INCLUDE_DIR)/misc/stddef.h
 $(INCLUDE_DIR)/misc/simd.h :
 $(INCLUDE_DIR)/misc/stats.h : $(INCLUDE_DIR)/misc/stddef.h
 $(INCLUDE_DIR)/misc/stddef.h :
 $(INCLUDE_DIR)/misc/thread.h : $(INCLUDE_DIR)/misc/stddef.h
+
+byteScan.o : byteScan.c $(INCLUDE_DIR)/misc/byteScan.h
+	$(CC) $(ALL_CPPFLAGS) $(ALL_CFLAGS) -c $< -o $@
 
 linearAlgebra.o : linearAlgebra.c $(INCLUDE_DIR)/misc/linearAlgebra.h
 	$(CC) $(ALL_CPPFLAGS) $(ALL_CFLAGS) -c $< -o $@

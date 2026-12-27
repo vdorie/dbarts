@@ -136,6 +136,8 @@ int main(int argc, char** argv) {
   if (suiteSelected(filter, "leafmap")) runLeafMapTests();
   // it restores rngState
   if (suiteSelected(filter, "rowtest")) runRowTestTests();
+  // its own generator, and draws nothing from rngState
+  if (suiteSelected(filter, "byte_scan")) runByteScanTests();
   // its own rngs, and draws nothing from rngState
   if (suiteSelected(filter, "response_facts")) runResponseFactsTests();
 

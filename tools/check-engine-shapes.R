@@ -3,8 +3,8 @@
 # Patterns the engine's sources may hold only in the files named here, each of
 # them how a second, slower copy of a loop has started: a branch on the
 # precision of the residuals or on how a column is stored, a source file
-# compiled into another, and vector code outside the file that is chosen for
-# the processor it runs on. A copy that uses none of them passes.
+# compiled into another, and vector code outside the files that hold it, each
+# chosen for the processor or written for what every one of its kind has. A copy that uses none of them passes.
 #
 # Every line under src/ is read, less its comments. The script first
 # plants what each rule must catch in a temporary copy of src/, a line at a
@@ -66,7 +66,7 @@ rules <- list(
     )
   ),
   list(
-    says = "vector code belongs in the files chosen by processor",
+    says = "vector code belongs in the files that hold it, by name",
     pattern = paste0(
       "#\\s*include\\s*[<\"]([a-z0-9]*intrin|arm(64)?_neon|misc/intrinsic)\\.h|",
       "\\b_mm(256|512)?_|",
@@ -74,7 +74,11 @@ rules <- list(
       "\\b(float|u?int|poly)(8|16|32|64)x[0-9]+(x[0-9]+)?_t\\b"
     ),
     within = "src",
-    files = c("src/misc/simd.c", "src/misc/linearAlgebra_neon.c"),
+    files = c(
+      "src/misc/simd.c",
+      "src/misc/linearAlgebra_neon.c",
+      "src/misc/byteScan.c"
+    ),
     planted = c(
       "src/bartcore/rowtest.hpp" = "#include <immintrin.h>",
       "src/bartcore/scan.hpp" = "#include <arm_neon.h>",
