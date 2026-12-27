@@ -32,6 +32,8 @@
 # row join it, unnoticed; so does a refusal pinned here that no cell states,
 # as where an R was edited to S. Change a pin deliberately when the matrix
 # changes.
+# Each R carries a mark, [rN], defined in the matrix's section of reasons; one
+# with none stops the run, but for the cells pinned as openReasons.
 # The prose rules (construction reach, the universal capabilities, zero
 # weights, variance forest, DART, warm start and grow-from-root, whole-data
 # setData, and section 6: single precision, sparse predictors, subset,
@@ -113,6 +115,9 @@ matrixPath <- file.path(
 pinNonDash <- c(table1 = 50L, table2 = 24L)
 pinChecks <- c(table1 = 61L, table2 = 27L, prose = 260L)
 
+# the refused cells for which no reason is on record, "row|capability"
+openReasons <- c("ordinal|xbart", "multinom|xbart")
+
 pinStop <- function(what, got, pinned) {
   stop(
     "composition-matrix: ",
@@ -168,13 +173,18 @@ tables <- list(
 parseCell <- function(text) {
   alts <- strsplit(text, " / ", fixed = TRUE)[[1L]]
   lapply(alts, function(a) {
+    reasons <- regmatches(a, gregexpr("\\[r[0-9]+\\]", a))[[1L]]
     a <- gsub("\\[[^]]*\\]\\([^)]*\\)", "", a) # cites
-    a <- gsub("\\[f[0-9]+\\]", "", a) # footnote marks
+    a <- gsub("\\[[fr][0-9]+\\]", "", a) # footnote and reason marks
     a <- gsub("\\s+", " ", trimws(a))
     a <- sub(" ,", ",", a, fixed = TRUE)
     a <- sub("[ ,]+$", "", a)
     if (grepl("^as [a-z]+$", a)) {
-      return(list(token = "as", qualifier = sub("^as ", "", a)))
+      return(list(
+        token = "as",
+        qualifier = sub("^as ", "", a),
+        reasons = reasons
+      ))
     }
     m <- regmatches(a, regexec("^(S|R|M|-)(?:, (.+))?$", a))[[1L]]
     if (length(m) == 0L) {
@@ -184,7 +194,11 @@ parseCell <- function(text) {
         "' has no legend token - matrix vocabulary needs a human look"
       )
     }
-    list(token = m[2L], qualifier = if (nzchar(m[3L])) m[3L] else "")
+    list(
+      token = m[2L],
+      qualifier = if (nzchar(m[3L])) m[3L] else "",
+      reasons = reasons
+    )
   })
 }
 
@@ -263,7 +277,8 @@ parseTables <- function(lines) {
             family = family,
             capability = names(cols)[j],
             token = alt$token,
-            qualifier = alt$qualifier
+            qualifier = alt$qualifier,
+            reasons = alt$reasons
           )
           n <- n + (alt$token != "-")
         }
@@ -274,6 +289,69 @@ parseTables <- function(lines) {
     }
   }
   claims
+}
+
+# an R says that a refusal is part of the model, so each states why: a mark in
+# the cell, defined in the matrix's section of reasons. A mark nothing carries,
+# or one on a cell that is not refused, is left over from an edit.
+checkReasons <- function(claims, lines) {
+  start <- which(lines == "## Reasons for the refusals")
+  if (length(start) != 1L) {
+    stop("composition-matrix: no one section 'Reasons for the refusals'")
+  }
+  section <- lines[-seq_len(start)]
+  section <- section[cumsum(startsWith(section, "## ")) == 0L]
+  defined <- grep("^\\[r[0-9]+\\] +[^ ]", section, value = TRUE)
+  defined <- sub("^(\\[r[0-9]+\\]).*", "\\1", defined)
+  if (anyDuplicated(defined)) {
+    stop(
+      "composition-matrix: ",
+      defined[anyDuplicated(defined)],
+      " is defined twice"
+    )
+  }
+  open <- character()
+  for (claim in claims) {
+    cell <- paste(claim$family, claim$capability, sep = "|")
+    if (claim$token != "R") {
+      if (length(claim$reasons) > 0L) {
+        stop(
+          "composition-matrix: ",
+          cell,
+          " is ",
+          claim$token,
+          " and carries the reason of a refusal"
+        )
+      }
+    } else if (length(claim$reasons) == 0L) {
+      if (!cell %in% openReasons) {
+        stop("composition-matrix: ", cell, " is refused with no reason")
+      }
+      open <- c(open, cell)
+    } else if (!all(claim$reasons %in% defined)) {
+      stop(
+        "composition-matrix: ",
+        cell,
+        " carries a mark with no reason: ",
+        paste(setdiff(claim$reasons, defined), collapse = ", ")
+      )
+    }
+  }
+  settled <- setdiff(openReasons, open)
+  if (length(settled) > 0L) {
+    stop(
+      "composition-matrix: ",
+      paste(settled, collapse = ", "),
+      " has a reason, or is not refused: drop it from openReasons"
+    )
+  }
+  unused <- setdiff(defined, unlist(lapply(claims, `[[`, "reasons")))
+  if (length(unused) > 0L) {
+    stop(
+      "composition-matrix: no refused cell carries ",
+      paste(unused, collapse = ", ")
+    )
+  }
 }
 
 ## ---- 2. Shared fixture data -----------------------------------------------
@@ -1051,7 +1129,9 @@ lines <- readLines(matrixPath)
 matrixText <- gsub("\\s+", " ", paste(lines, collapse = " "))
 
 # -- tables 1 and 2, read from the file
-invisible(lapply(parseTables(lines), function(cl) {
+claims <- parseTables(lines)
+checkReasons(claims, lines)
+invisible(lapply(claims, function(cl) {
   fam <- cl$family
   cap <- cl$capability
   label <- sprintf("%-8s %-11s %s", fam, cap, cl$token)

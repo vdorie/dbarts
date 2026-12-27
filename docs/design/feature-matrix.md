@@ -20,7 +20,8 @@ against the live tree.
 No cell carries `P` (planned) or `?` (unverified), and `[fN by family]` flags a cell whose
 code varies with the base family the row is built over. A code followed by a comma and words
 qualifies the cell (`S, as probit` is shipped through the sampler the probit row names), and
-`as probit` alone copies that row's cell.
+`as probit` alone copies that row's cell. An `R` carries a mark, `[rN]`, for its reason under
+[Reasons for the refusals](#reasons-for-the-refusals).
 
 Cites are markdown links whose text is the symbol and whose target is the file, and they are
 existence-checked by `tools/check-doc-freshness.R`; a cell's VALUE is adjudicated separately
@@ -66,16 +67,16 @@ combined out-of-sample fit defined at all
 |---|---|---|---|---|---|
 | gaussian | S [`GaussianResponse::setWeights`](../../src/bartcore/model.hpp) | S [`bartcore_setSigma`](../../src/R_interface_bartcore.cpp) | - [`bartcore_getLatents`](../../src/R_interface_bartcore.cpp) | S [`GaussianResponse::setOffset`](../../src/bartcore/model.hpp) | S [`bartcore_setTestPredictor`](../../src/R_interface_bartcore.cpp) |
 | student | S [`TResponse::setWeights`](../../src/bartcore/model.hpp) | S [`bartcore_setSigma`](../../src/R_interface_bartcore.cpp) | S [`TResponse::latents`](../../src/bartcore/model.hpp) | S [`TResponse::setOffset`](../../src/bartcore/model.hpp) | S [`bartcore_setTestPredictor`](../../src/R_interface_bartcore.cpp) |
-| probit | R [`refuseBinaryWeightChange`](../../src/R_interface_bartcore.cpp) | R [`refusePinnedSigmaChange`](../../src/R_interface_bartcore.cpp) | S [`ProbitResponse::latents`](../../src/bartcore/model.hpp) | - [f7] | S [`bartcore_setTestPredictor`](../../src/R_interface_bartcore.cpp) |
-| logistic | S [`LogisticResponse::setWeights`](../../src/bartcore/model.hpp) [f8] | R [`refusePinnedSigmaChange`](../../src/R_interface_bartcore.cpp) | S [`LogisticResponse::latents`](../../src/bartcore/model.hpp) | - [f7] | S [`bartcore_setTestPredictor`](../../src/R_interface_bartcore.cpp) |
-| ordinal | R [`refuseBinaryWeightChange`](../../src/R_interface_bartcore.cpp) | R [`refusePinnedSigmaChange`](../../src/R_interface_bartcore.cpp) | S [`OrdinalResponse::latents`](../../src/bartcore/model.hpp) | - [f7] | S [`bartcore_setTestPredictor`](../../src/R_interface_bartcore.cpp) |
-| nbinom | S [`NBResponse::setWeights`](../../src/bartcore/model.hpp) [f14] | R [`refusePinnedSigmaChange`](../../src/R_interface_bartcore.cpp) | S [`NBResponse::latents`](../../src/bartcore/model.hpp) | - [f7] | S [`bartcore_setTestPredictor`](../../src/R_interface_bartcore.cpp) |
-| multinom | S [`MultinomialForestCombiner::setWeights`](../../src/bartcore/combiner.hpp) [f14] | R [`refuseCountsMutation`](../../R/bartcore.R) [f9] | R ["reports nothing, by a DECIDED decline"](multinomial.md) | - [f7] | S [`bartcore_setTestPredictor`](../../src/R_interface_bartcore.cpp) |
-| aft | R [`refuseBinaryWeightChange`](../../src/R_interface_bartcore.cpp) | S, no variance forest [`bartcore_setSigma`](../../src/R_interface_bartcore.cpp) / R, variance forest [`refusePinnedSigmaChange`](../../src/R_interface_bartcore.cpp) | S [`AFTResponse::latents`](../../src/bartcore/model.hpp) | S [`AFTResponse::setOffset`](../../src/bartcore/model.hpp), a variance forest re-anchored with it [`Chain::reanchorVarianceForest`](../../src/bartcore/chain.hpp) | S [`bartcore_setTestPredictor`](../../src/R_interface_bartcore.cpp) |
+| probit | R [`isMaskedWeightFamily`](../../R/spec.R) [r3] | R [`refusePinnedSigmaChange`](../../src/R_interface_bartcore.cpp) [r1] | S [`ProbitResponse::latents`](../../src/bartcore/model.hpp) | - [f7] | S [`bartcore_setTestPredictor`](../../src/R_interface_bartcore.cpp) |
+| logistic | S [`LogisticResponse::setWeights`](../../src/bartcore/model.hpp) [f8] | R [`refusePinnedSigmaChange`](../../src/R_interface_bartcore.cpp) [r1] | S [`LogisticResponse::latents`](../../src/bartcore/model.hpp) | - [f7] | S [`bartcore_setTestPredictor`](../../src/R_interface_bartcore.cpp) |
+| ordinal | R [`isMaskedWeightFamily`](../../R/spec.R) [r3] | R [`refusePinnedSigmaChange`](../../src/R_interface_bartcore.cpp) [r1] | S [`OrdinalResponse::latents`](../../src/bartcore/model.hpp) | - [f7] | S [`bartcore_setTestPredictor`](../../src/R_interface_bartcore.cpp) |
+| nbinom | S [`NBResponse::setWeights`](../../src/bartcore/model.hpp) [f14] | R [`refusePinnedSigmaChange`](../../src/R_interface_bartcore.cpp) [r1] | S [`NBResponse::latents`](../../src/bartcore/model.hpp) | - [f7] | S [`bartcore_setTestPredictor`](../../src/R_interface_bartcore.cpp) |
+| multinom | S [`MultinomialForestCombiner::setWeights`](../../src/bartcore/combiner.hpp) [f14] | R [`refuseCountsMutation`](../../R/bartcore.R) [f9] [r1] | R ["reports nothing, by a DECIDED decline"](multinomial.md) [r5] | - [f7] | S [`bartcore_setTestPredictor`](../../src/R_interface_bartcore.cpp) |
+| aft | R [`refuseBinaryWeightChange`](../../src/R_interface_bartcore.cpp) [r4] | S, no variance forest [`bartcore_setSigma`](../../src/R_interface_bartcore.cpp) / R, variance forest [`refusePinnedSigmaChange`](../../src/R_interface_bartcore.cpp) [r2] | S [`AFTResponse::latents`](../../src/bartcore/model.hpp) | S [`AFTResponse::setOffset`](../../src/bartcore/model.hpp), a variance forest re-anchored with it [`Chain::reanchorVarianceForest`](../../src/bartcore/chain.hpp) | S [`bartcore_setTestPredictor`](../../src/R_interface_bartcore.cpp) |
 | hazard | as probit [f5] | as probit | as probit | as probit | as probit |
 | hurdle | - [f10] | - | - | - | - |
-| bcf | S, gaussian/logistic [`bartcore_setWeights`](../../src/R_interface_bartcore.cpp) [f11] | S, gaussian only [`bartcore_setSigma`](../../src/R_interface_bartcore.cpp) [f11] | S, probit/logistic only [`Chain::latents`](../../src/bartcore/chain.hpp) [f11] | R [`refuseAmplitudeMutation`](../../R/bartcore.R) | M [`refuseUndefinedTestFits`](../../src/R_interface_bartcore.cpp) [f15] |
-| hetero | S, gaussian [`bartcore_setWeights`](../../src/R_interface_bartcore.cpp) / R, aft [`refuseBinaryWeightChange`](../../src/R_interface_bartcore.cpp) [f13] | R [`refusePinnedSigmaChange`](../../src/R_interface_bartcore.cpp) | -, gaussian [`bartcore_getLatents`](../../src/R_interface_bartcore.cpp) / S, aft [`AFTResponse::latents`](../../src/bartcore/model.hpp) [f13] | S [`Chain::reanchorVarianceForest`](../../src/bartcore/chain.hpp) | S [`bartcore_setTestPredictor`](../../src/R_interface_bartcore.cpp) |
+| bcf | S, gaussian/logistic [`bartcore_setWeights`](../../src/R_interface_bartcore.cpp) [f11] | S, gaussian only [`bartcore_setSigma`](../../src/R_interface_bartcore.cpp) [f11] | S, probit/logistic only [`Chain::latents`](../../src/bartcore/chain.hpp) [f11] | R [`refuseAmplitudeMutation`](../../R/bartcore.R) [r6] | M [`refuseUndefinedTestFits`](../../src/R_interface_bartcore.cpp) [f15] |
+| hetero | S, gaussian [`bartcore_setWeights`](../../src/R_interface_bartcore.cpp) / R, aft [`refuseBinaryWeightChange`](../../src/R_interface_bartcore.cpp) [r4] [f13] | R [`refusePinnedSigmaChange`](../../src/R_interface_bartcore.cpp) [r2] | -, gaussian [`bartcore_getLatents`](../../src/R_interface_bartcore.cpp) / S, aft [`AFTResponse::latents`](../../src/bartcore/model.hpp) [f13] | S [`Chain::reanchorVarianceForest`](../../src/bartcore/chain.hpp) | S [`bartcore_setTestPredictor`](../../src/R_interface_bartcore.cpp) |
 
 Mutation channels and row subsetting read off the table: `setWeights`/`setSigma`/`getLatents`
 follow their columns; `updateScale = TRUE`, on `setResponse`, `setOffset`, `setWeights` and
@@ -278,6 +279,32 @@ is VD's. REFUSED (`R`) cells are absent, being part of the models.
   engine's draws to an analytic or brute-force-enumerated target computed in-script, reading no
   recorded baseline file, so none of them - not just aft's - carries a MANIFEST row; the file
   documents only the `.rds`/`.csv` baselines under benchmarks/baselines/.
+
+## Reasons for the refusals
+
+One for each mark on an `R` cell of the two tables: the constraint, or the ruling. A cell that shares
+a reason shares its mark. [composition-matrix.R](../../benchmarks/R/composition-matrix.R) stops on an
+`R` without one; it names two it lets pass until they are ruled on, ordinal and multinomial in
+`xbart()`, for which no constraint of the model is on record.
+
+[r1] The model has no residual scale to set: a binary, ordered or categorical outcome's spread is fixed by its
+link, a count's by its mean and shape.
+
+[r2] The variance forest draws each row's residual scale, so there is no one sigma to set.
+
+[r3] A weight of w stands for w identical rows, which puts a row's normal probability to the power w, and that
+power has no latent of one draw; there is no residual scale for a weight read as a precision to multiply. The
+weights 0 and 1, a row out or in, are taken (ruled, dec-B563 and dec-B564).
+
+[r4] Ruled, dec-B563: aft keeps taking no weights. For a weight that counts identical rows the constraint is
+[r3]'s, at each censored row; for a weight read as a precision there is the ruling alone.
+
+[r5] A category's latent is drawn against the other categories' fits, which move within the same sweep, so read
+between sweeps it is conditional on fits no longer there. Every use of it is reached through the fits and the
+category offset.
+
+[r6] Ruled, dec-B362: each forest's sd is stated against the response scale fixed at creation, and the engine
+does not restate those sizes on a new one.
 
 ## Footnotes
 
