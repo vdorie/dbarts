@@ -64,8 +64,8 @@ the forest's level and the common part of `ranef` get usable Monte Carlo error.
   part of `ranef`, `bart_train`, a prediction's forest part) mix in the sampling phase. The posterior, and so every
   summary in expectation, is unchanged; seeded draws of a fit with such a block change (call C12).
 - Which fits: any fit with a random-effect block whose design holds a constant, `(1 | g)`, `(1 + x | g)`,
-  `(0 + f | g)` on a factor `f`, on a continuous or binary response, with no user offset or with
-  `offset_type = "default"`. A block like `(0 + x | g)` sits out; a fit with only such blocks, or none, draws
+  `(0 + f | g)` on a factor `f`, on a continuous or binary response, unless a user offset replaces the
+  forest (`offset_type = "bart"`) or the random effects ("ranef", "parametric"). A block like `(0 + x | g)` sits out; a fit with only such blocks, or none, draws
   exactly as before. Linear and gp leaves (`bart_args = list(leaf.prior = linear(...))`) get no move: the engine
   answers unsupported and the fit runs as today. A step whose numbers are not finite (a group sd near 0) skips the
   move for that iteration and the fit goes on.
@@ -494,8 +494,9 @@ Each with its alternative. Marked "maintainer" where it changes what a user sees
 - C13. Sampling only. Alternative: warmup too, which needs a position setter on AdaptiveWalnuts (a vendored
   patch); the first sampling iteration redraws the level from its orbit conditional anyway.
 - C14. C only: no R method on `dbartsSampler`. Alternative: an R method for R loops, a later separate call.
-- C15. stan4bart calls only with no user offset or `offset_type = "default"` (the proof's table). Alternative: none
-  exact; the other types break invariance or leave no joint target.
+- C15. stan4bart does not call where a user offset replaces the forest (`offset_type = "bart"`) or the random effects
+  ("ranef", "parametric"); under "default" and "fixef" it does (the proof's table). Alternative: none exact; there is
+  no forest, or no group intercept, to move.
 - C16 (maintainer, ruled (a), dec-B912; S3 builds it). What a fixed-effect design that loses a rank to stan4bart's
   centering reports, `0 + f` its common case. Options drafted for the maintainer: fit `0 + f` as `f` (reports
   `fb fc`, the same as `y ~ f`, with a message), recommended; keep the first of each dependent set, as lm does

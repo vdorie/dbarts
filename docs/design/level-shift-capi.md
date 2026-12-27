@@ -61,7 +61,7 @@ Every lik_i reads the forest and the caller only through the sum f_i + eta_i + o
 residual sd) are parameters the move holds. h reads z only through its N(0, I) term and through b (stan4bart's
 parametric model: z enters b and the term -z'z/2 and nothing else). The forest's prior does not involve theta,
 and the caller's prior does not involve the forest. This is the joint stan4bart's two blocks sample under
-offset_type "default": the BART sweep draws the forest from its conditional given the caller's part plus o as
+offset_type "default", and under "fixef" without the fixed effects the offset replaces: the BART sweep draws the forest from its conditional given the caller's part plus o as
 offset, and the parametric sampler targets h times the likelihood given the forest's fit plus o as offset. The
 move is exact relative to that joint, and only there.
 
@@ -506,7 +506,8 @@ unhooked run.
 | No block with a level direction (only `(0 + x \| g)` blocks, or no random effects) | stan4bart | the caller does not call |
 | precision < 0 or not finite; location not finite; a factor that overflows once converted | misuse | INVALID_ARGUMENT, nothing touched |
 | A hook that shifts and writes no offset | any hook | exact: the operation lowered the chain's offset itself |
-| A user offset with offset_type other than "default" | stan4bart | the caller does not call: "bart", "ranef" and "parametric" break invariance, and "fixef" feeds the two blocks different likelihoods, so there is no joint target to keep. With no user offset every type is the default joint, so the rule keys on "no offset, or type default" |
+| A user offset with offset_type "bart", "ranef" or "parametric" | stan4bart | the caller does not call: under "bart" the forest is no part of the model, and under "ranef" and "parametric" the model has no group intercept |
+| A user offset with offset_type "fixef" | stan4bart | the caller calls: the fixed effects the offset replaces are taken out, so the model left is the default joint |
 | A block with no level direction, `(0 + x \| g)` | stan4bart | sits out (d_g = 0) |
 | A level direction with no intercept column, `(0 + f \| g)` | stan4bart | the caller may include it with v_g = 1 or skip it; both exact |
 | Non-Gaussian group effects, or a level held by a t or Laplace prior | no stan4bart prior today | the caller must not call |
