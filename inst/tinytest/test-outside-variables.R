@@ -678,11 +678,27 @@ for (rows in newRows) {
   }
 }
 # and not one that a function of its name is found past
-outside <- fitTo(
-  y ~ forest(x1) + forest(x1, basis = sapply(x1, "abs")),
-  cbind(d, abs = 1)
-)
-expect_equal(dim(predict(outside, newRows[[2L]])), c(6L, 9L))
+for (written in expression(
+  sapply(x1, "abs"),
+  sapply(x1, abs),
+  vapply(x1, FUN = abs, 0)
+)) {
+  outside <- fitsOf(written, cbind(d, abs = rnorm(n)))
+  inside <- fitsOf(quote(abs(x1)), d)
+  for (i in seq_along(outside)) {
+    expect_equal(
+      unname(predict(outside[[i]], newRows[[2L]])),
+      unname(predict(inside[[i]], newRows[[2L]])),
+      info = deparse1(written)
+    )
+  }
+}
+# while one that is read is asked for
+for (written in expression(I(x1 * mean), I(x1 + mean(mean)))) {
+  for (fit in fitsOf(written, cbind(d, mean = v))[-2L]) {
+    expect_error(predict(fit, newRows[[2L]]), "'mean'")
+  }
+}
 # what a term reads before it assigns a value of its own to the name
 asks <- c(
   lacking,

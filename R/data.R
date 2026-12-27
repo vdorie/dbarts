@@ -2232,9 +2232,14 @@ storeExpression <- function(
   byString <- !is.symbol(expr) &&
     readsByString(expr, values[!names(values) %in% fixed], place)
   total <- if (isFrame) nrow(data) else NROW(known)
-  # whether the names it has written are all the variables it can read: one that
-  # it assigns, { v <- 2 * v; v }, may have been read before
+  isFunctionToo <- function(name) {
+    !is.symbol(expr) && exists(name, envir = place, mode = "function")
+  }
+  # whether the names it has written are the variables it reads: one that it
+  # assigns, { v <- 2 * v; v }, may have been read before, and one that a
+  # function has too, sapply(x1, mean), may stand for that
   isPlain <- !byString &&
+    !any(vapply(fixed, isFunctionToo, NA)) &&
     !any(vapply(namesAssigned(expr), exists, NA, envir = place))
   if (
     isPlain &&
@@ -2292,16 +2297,16 @@ storeExpression <- function(
     own <- vapply(found, is.function, NA)
     values <- c(values, found[!own])
     kept <- isS4(all) || gives(values)
-    # one passed over on the way to a function of its name, sapply(x1, "abs")
-    for (name in names(found)[!own]) {
-      if (exists(name, envir = place, mode = "function") && !isS4(all)) {
-        if (gives(replace(values, name, list(NULL)))) {
-          values <- values[names(values) != name]
-        }
-      }
-    }
     if (isFrame) {
       fixed <- intersect(names(data), names(values))
+    }
+  }
+  # one passed over on the way to a function of its name, sapply(x1, "abs")
+  if (kept && !isS4(all)) {
+    for (name in Filter(isFunctionToo, names(values))) {
+      if (gives(replace(values, name, list(NULL)))) {
+        values <- values[names(values) != name]
+      }
     }
   }
   fixed <- fixed[fixed %in% names(values)]
