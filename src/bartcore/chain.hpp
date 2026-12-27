@@ -5434,13 +5434,16 @@ public:
       collectSurvivors(forest, touched, numTouched, census, reached);
       // the total is summed anew after a change of every column, and where that
       // goes over the rows no more often than taking each of these trees out of
-      // it and putting it back
+      // it and putting it back; a function-valued leaf's fits stay, and it
+      // with them
       const bool sumsAnew =
-        touched == nullptr || 2 * reached.size() >= forest.numTrees;
+        !L::hasFunctionParams &&
+        (touched == nullptr || 2 * reached.size() >= forest.numTrees);
+      const bool patches = !L::hasFunctionParams && !sumsAnew;
       for (const auto [t, rowsMayMove] : reached) {
         markRebuildAt(f, t);
         // while the rows are where the fits the total still sums have them
-        if (!sumsAnew) subtractTreeFitsFromTotal(forest, t);
+        if (patches) subtractTreeFitsFromTotal(forest, t);
         if constexpr (L::hasFunctionParams)
           paramByNode.assign(forest.trees[t].nodes.size(), 0.0);
         else
@@ -5455,7 +5458,7 @@ public:
         }
         if constexpr (!L::hasFunctionParams)
           setTreeFits(forest, t, paramByNode);
-        if (!sumsAnew) addTreeFitsToTotal(forest, t);
+        if (patches) addTreeFitsToTotal(forest, t);
       }
       if (sumsAnew) rebuildForestTotalFits(forest);
     }
