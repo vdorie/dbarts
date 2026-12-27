@@ -3364,10 +3364,8 @@ public:
     // softmax); inert for an additive coupling, whose per-forest precisions are
     // formed from the working weights the response has already composed
     if (combiner_) combiner_->setActiveRows(active);
-    // what the linear leaf keeps of a leaf stands while the leaf has its rows,
-    // and a mask moves the weights of those with none of them moved; a
-    // served U'WU is the fresh scan's to the bit, so the clear moves no draw
-    // but where a compiler fuses the two scans' U'Wz differently
+    // what the linear leaf holds of a leaf stands while the leaf has its rows,
+    // and a mask changes the weights of those with none of them moved
     if constexpr (L::hasVectorParams)
       forests_[0].leaf.invalidateStatistics();
     return true;
@@ -7127,9 +7125,8 @@ public:
     for (size_t f = 0; f < forests_.size(); ++f) {
       Forest<L, ResidT>& forest = forests_[f];
       const ForestStateData& fs = state.forests[f];
-      // a leaf whose U'WU is served sums U'Wz in a loop of its own, which a
-      // compiler that fuses multiply-adds may round another way, so two chains
-      // draw alike from one state only where neither has anything to serve
+      // a restored chain keeps nothing of its own past: what the linear leaf
+      // holds of the trees that were here goes with them
       if constexpr (L::hasVectorParams)
         forest.leaf.invalidateStatistics();
       if (!rebuildLiveForest(f, fs, params, &moved)) return false;
@@ -8518,13 +8515,15 @@ private:
   /// treeY <- the residual tree t owns, and its leaves' sums of it where the
   /// leaf reads them.
   ///
-  /// The constant leaf takes both in one pass: each row, as it is rolled, is
-  /// added to the sums of the node its map names, few enough to stay in L1,
-  /// where a gather over the rows of each leaf would be the largest single pass
-  /// of a sweep. The sums are the two passes' to the bit (NodeSums). Where
+  /// The constant leaf and the linear one take both in one pass: each row, as it
+  /// is rolled, is added to the sums of the node its map names, few enough to
+  /// stay in L1, where a gather over the rows of each leaf would be the largest
+  /// single pass of a sweep. The sums are the two passes' to the bit (NodeSums,
+  /// linear_sums.hpp). The constant leaf's go to the nodes. Where
   /// \p weightSumsStand, no weight and no leaf's rows have changed since each
-  /// leaf was last summed, and its sum of the weights is read and not taken
-  /// again.
+  /// was last summed, and its sum of the weights is read and not taken again.
+  /// The linear leaf holds its own, and knows whether those of the weights
+  /// stand (LinearGaussianLeaf::sumLeaves).
   void rollAndSetNodeAverages(Forest<L, ResidT>& forest, size_t t,
                               const double* forestY,
                               const double* forestWeights,
@@ -8537,13 +8536,25 @@ private:
         withRowWeights(forestWeights, [&](auto weights) {
           rollAndSumLeaves(forest, t, forestY, weights);
         });
+    } else if constexpr (L::hasVectorParams) {
+      (void) weightSumsStand;
+      Tree& tree(forest.trees[t]);
+      tree.bottomScratch.clear();
+      tree.fillBottom(0, tree.bottomScratch);
+      withTreeFits(forest, [&](const auto& fitOf) {
+        forest.leafOf.withRows([&](auto rowsOf) {
+          forest.leaf.sumLeaves(
+            tree, tree.bottomScratch, LeafOfRow{rowsOf(t)}, forestWeights,
+            [&](const auto&... add) BARTCORE_ALWAYS_INLINE {
+              rollPass(forest, t, forestY, fitOf, fitOf(t),
+                       StoreRow{forest.treeY.data()}, add...);
+            });
+        });
+      });
     } else {
       (void) weightSumsStand;
       rollTreeResidual(forest, t, forestY);
-      if constexpr (L::hasFunctionParams)
-        sumLeavesPastCap(forest, t, forestWeights);
-      else
-        BARTCORE_COUNT_PATH(L, Path::leafSumsByLeaf);
+      sumLeavesPastCap(forest, t, forestWeights);
     }
   }
 
@@ -8784,13 +8795,18 @@ private:
                                       const std::vector<double>& paramByNode)
     requires VectorLeafModel<L>
   {
-    double* treeFits = forest.treeFits.data() + t * data_.numObservations;
-    const size_t numParams = forest.leaf.numParams();
+    setFitsFromParameterBlocks(forest, t, paramByNode,
+                               forest.treeFits.data() +
+                                 t * data_.numObservations);
+  }
+  /// The same into \p fits, a value a row.
+  void setFitsFromParameterBlocks(const Forest<L, ResidT>& forest, size_t t,
+                                  const std::vector<double>& paramByNode,
+                                  double* fits) const
+    requires VectorLeafModel<L>
+  {
     forest.leafOf.withRows([&](auto rowsOf) {
-      const LeafOfRow leafOf{rowsOf(t)};
-      for (size_t i = 0; i < data_.numObservations; ++i)
-        treeFits[i] = forest.leaf.fitForObservation(
-          paramByNode.data() + leafOf(i) * numParams, i);
+      forest.leaf.setFits(paramByNode.data(), LeafOfRow{rowsOf(t)}, fits);
     });
   }
 
@@ -9428,8 +9444,8 @@ private:
       std::vector<double>& treeParams(forest.paramsByTree[t]);
       zeroLeafTable(treeParams, tree.nodes.size() * numParams);
       forest.leaf.beginTreeDraw(tree);
-      forEachLeafOf(forest, t,
-                    [&](int32_t leaf, const index_t* rows, size_t count) {
+      const auto drawLeaf = [&](int32_t leaf, const index_t* rows,
+                                size_t count) {
         double* params = treeParams.data() +
                          static_cast<size_t>(leaf) * numParams;
         // empty leaves keep the zero block without consuming draws, matching
@@ -9455,10 +9471,16 @@ private:
           }
           forest.kNumLeaves += static_cast<double>(numParams);
         }
-
-        for (size_t k = 0; k < count; ++k)
-          fits[rows[k]] = forest.leaf.fitForObservation(params, rows[k]);
-      });
+      };
+      if (readsRowsBelow(forest.leaf, tree, 0, forest.k, sigma_ * sigma_)) {
+        BARTCORE_COUNT_PATH(L, Path::leafSumsByLeaf);
+        forEachLeafOf(forest, t, drawLeaf);
+      } else {
+        for (const int32_t leaf : bottoms)
+          drawLeaf(leaf, nullptr, tree.at(leaf).numObservations);
+      }
+      forest.leaf.endTreeDraw();
+      setFitsFromParameterBlocks(forest, t, treeParams, fits);
     }
   }
 

@@ -28,7 +28,9 @@
 ///
 /// AddToNode is the only way a row joins a node's sums, in a pass over every
 /// row, in sumRows() over the rows of one leaf and in sumSplit() over those of
-/// two alike, so a node's sums are the same to the bit whichever takes them.
+/// two alike, so a node's sums are the same to the bit whichever takes them. A
+/// linear leaf's sums are other ones, with consumers of their own
+/// (linear_sums.hpp).
 ///
 /// The passes are some tens of small calls deep and run once a row: one call
 /// left standing puts the batch on the stack and up to doubles the pass's time,
@@ -57,7 +59,7 @@ BARTCORE_ALWAYS_INLINE inline void forEachBatch(std::size_t n,
 }
 
 /// The batch a consumer fixes, as its static member batch, because its result
-/// depends on it; 0 for one that takes rows however they come.
+/// or its speed depends on it; 0 for one that takes rows however they come.
 template <typename Consume>
 constexpr std::size_t fixedBatch() {
   if constexpr (requires { Consume::batch; }) return Consume::batch;

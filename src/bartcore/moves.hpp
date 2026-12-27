@@ -119,6 +119,26 @@ struct BranchScore {
 template <typename L>
 inline constexpr bool scoresFromSums = ScalarLeafModel<L>;
 
+/// Whether the score or the draw of one of the leaves at and below
+/// \p branchIndex reads its rows: never where the leaf scoresFromSums, where a
+/// linear leaf has not its sums at hand, and otherwise always.
+template <typename L>
+bool readsRowsBelow(const L& leaf, Tree& tree, int32_t branchIndex, double k,
+                    double residualVariance) {
+  if constexpr (scoresFromSums<L>) {
+    return false;
+  } else if constexpr (VectorLeafModel<L>) {
+    std::vector<int32_t>& bottoms(tree.bottomScratch);
+    bottoms.clear();
+    tree.fillBottom(branchIndex, bottoms);
+    return std::any_of(bottoms.begin(), bottoms.end(), [&](int32_t i) {
+      return leaf.readsRows(tree, i, k, residualVariance);
+    });
+  } else {
+    return true;
+  }
+}
+
 /// Whether the score or the draw of some leaf of the model reads its sums.
 template <typename L>
 inline constexpr bool readsSums = ScalarLeafModel<L> || FunctionLeafModel<L>;
@@ -145,8 +165,8 @@ void sumLeavesRead(const L& leaf, Tree& tree, int32_t nodeIndex,
 }
 
 /// The score of the leaves at and below \p branchIndex, \p rows being the
-/// branch's as Tree::forEachLeaf() takes them, null and not read where the leaf
-/// scoresFromSums.
+/// branch's as Tree::forEachLeaf() takes them, or null where none of them is
+/// read (readsRowsBelow).
 template <MoveScorableLeafModel L, typename ResidT = double>
 BranchScore logLikelihoodForBranch(const MoveContext& ctx, const L& leaf,
                                    Tree& tree, int32_t branchIndex,
@@ -175,7 +195,7 @@ BranchScore logLikelihoodForBranch(const MoveContext& ctx, const L& leaf,
       if (!leafEmpty)
         result += leaf.logIntegratedLikelihoodForNode(
           tree, rows, y, ctx.weights, ctx.k, sigma * sigma, i);
-      rows += tree.at(i).numObservations;
+      if (rows != nullptr) rows += tree.at(i).numObservations;
     }
   }
 
@@ -187,19 +207,15 @@ BranchScore logLikelihoodForBranch(const MoveContext& ctx, const L& leaf,
   return {empty, result};
 }
 
-/// The chosen rows of \p rows as logLikelihoodForBranch() takes them for the
-/// tree they were chosen in.
+/// The rows under \p nodeIndex, which \p rows has chosen, as
+/// logLikelihoodForBranch() takes them for the tree they were chosen in.
 template <typename L, TreeRows Rows>
-const index_t* rowsToScore(const ColumnStore& data, const Tree& tree,
-                           Rows& rows) {
-  if constexpr (scoresFromSums<L>) {
-    (void) data;
-    (void) tree;
-    (void) rows;
+const index_t* rowsToScore(const MoveContext& ctx, const L& leaf, Tree& tree,
+                           Rows& rows, int32_t nodeIndex, double sigma) {
+  if (!readsRowsBelow(leaf, tree, nodeIndex, ctx.k, sigma * sigma))
     return nullptr;
-  } else {
-    return rows.listLeaves(data, tree);
-  }
+  if constexpr (VectorLeafModel<L>) BARTCORE_COUNT_PATH(L, Path::leafSumsByLeaf);
+  return rows.listLeaves(ctx.data, tree);
 }
 
 /// Readies the leaves below \p nodeIndex, whose rows \p rows has chosen, to be
@@ -732,7 +748,8 @@ void cutProbe(const MoveContext& ctx, const L& leaf, Tree& tree, Rows& rows,
                   prior.treeLogProbability(tree, ctx.data, leftChild + 1);
   rows.choose(tree, node);
   BranchScore xScore = logLikelihoodForBranch(
-    ctx, leaf, tree, node, rowsToScore<L>(ctx.data, tree, rows), y, sigma);
+    ctx, leaf, tree, node, rowsToScore(ctx, leaf, tree, rows, node, sigma), y,
+    sigma);
 
   static thread_local Tree::SubtreeSnapshot snapshot;
   const State& s = state();
@@ -1198,8 +1215,8 @@ double birthOrDeathMove(const MoveContext& ctx, const L& leaf, ext_rng* rng,
     double oldPriorProbability = 1.0 - parentPriorGrowthProbability;
     rows.choose(tree, nodeToChange);
     BranchScore oldScore = logLikelihoodForBranch(
-      ctx, leaf, tree, nodeToChange, rowsToScore<L>(ctx.data, tree, rows), y,
-      sigma);
+      ctx, leaf, tree, nodeToChange,
+      rowsToScore(ctx, leaf, tree, rows, nodeToChange, sigma), y, sigma);
 
     // The proposal rule is drawn from the prior, so its density cancels with
     // the prior's in the acceptance ratio.
@@ -1318,7 +1335,8 @@ double birthOrDeathMove(const MoveContext& ctx, const L& leaf, ext_rng* rng,
     double rightPriorGrowthProbability = ctx.treePrior.growthProbability(
       tree, ctx.data, tree.at(nodeToChange).leftChild + 1);
     rows.choose(tree, nodeToChange);
-    const index_t* const oldRows = rowsToScore<L>(ctx.data, tree, rows);
+    const index_t* const oldRows =
+      rowsToScore(ctx, leaf, tree, rows, nodeToChange, sigma);
     BranchScore oldScore = logLikelihoodForBranch(ctx, leaf, tree, nodeToChange,
                                                   oldRows, y, sigma);
     // the merged leaf's sums are its children's together, which neither of
@@ -1557,7 +1575,8 @@ double metropolisJumpToRule(const MoveContext& ctx, const L& leaf, ext_rng* rng,
   const double belowX = logPriorBelow();
   rows.choose(tree, nodeIndex);
   const BranchScore xScore = logLikelihoodForBranch(
-    ctx, leaf, tree, nodeIndex, rowsToScore<L>(ctx.data, tree, rows), y, sigma);
+    ctx, leaf, tree, nodeIndex,
+    rowsToScore(ctx, leaf, tree, rows, nodeIndex, sigma), y, sigma);
 
   tree.snapshotSubtree(nodeIndex, ctx.scratch.snapshot);
   const auto putBack = [&] {
@@ -1957,7 +1976,8 @@ double swapMove(const MoveContext& ctx, const L& leaf, ext_rng* rng, Tree& tree,
   double xLogPi = ctx.treePrior.treeLogProbability(tree, ctx.data, parent);
   rows.choose(tree, parent);
   BranchScore xScore = logLikelihoodForBranch(
-    ctx, leaf, tree, parent, rowsToScore<L>(ctx.data, tree, rows), y, sigma);
+    ctx, leaf, tree, parent,
+    rowsToScore(ctx, leaf, tree, rows, parent, sigma), y, sigma);
 
   tree.snapshotSubtree(parent, ctx.scratch.snapshot);
   // as in metropolisJumpToRule, a throw while T' is in place puts T back

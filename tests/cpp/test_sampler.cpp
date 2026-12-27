@@ -2204,53 +2204,87 @@ static void testGrowFromRootDrawsFirst() {
   printf("ok: grow from root draws first\n");
 }
 
-// The draw that opens a sweep drops the linear leaf's U'WU cache, which the
-// Polya-Gamma precisions it redraws are stated against. On logistic, with
-// leaves above the cache's minimum size, a sampler's sweeps draw bit for bit
-// as a twin's whose cache holds nothing, every node statistic a fresh scan.
-static void testLinearLeafCacheAcrossDraws() {
-  std::uint64_t savedRngState = rngState;
-  const size_t n = 400, p = 2, numSamples = 12;
-  std::vector<double> x(n * p), y(n), w(n, 2.0);
-  for (double& v : x) v = runif01();
-  for (size_t i = 0; i < n; ++i)
-    y[i] = runif01() < 0.3 + 0.4 * x[i] ? 1.0 : 0.0;
-  const size_t columns[] = {1};
-  SamplerOptions options;
-  options.numTrees = 3;
-  options.leafCovariateColumns = columns;
-  options.numLeafCovariates = 1;
-  // shallow trees keep the leaves above the cache's minimum size
-  options.base = 0.5;
-  options.power = 3.0;
-  auto make = [&](ext_rng*& rng) {
-    rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-    ext_rng_setSeed(rng, 20261105u);
-    return std::make_unique<Sampler<LinearGaussianLeaf>>(
-      x.data(), y.data(), n, p, w.data(), nullptr, ResponseFamily::logistic,
-      1.0, 3.0, 1.0, options, &rng);
+// A linear leaf's sweeps draw to the bit as those of a twin that holds no sums,
+// which takes every leaf's over its listed rows as it reads them. What the sums
+// are stated against changes on the way: the Polya-Gamma precisions each sweep
+// of a logistic fit, and the weights and the rows in the likelihood between two
+// runs. A vague prior puts leaves below the switch to the square-root factor,
+// which read their rows though their sums are held.
+static void testLinearLeafHeldSumsAcrossDraws() {
+  struct Case {
+    const char* name;
+    size_t numRows, numCovariates;
+    ResponseFamily family = ResponseFamily::gaussian;
+    bool weighted = false;
+    double leafScale = 1.0;
   };
-  ext_rng *rngA, *rngB;
-  auto a = make(rngA);
-  auto b = make(rngB);
-  TestPeer::keepNoCrossproducts(b->chain(0));
-  std::vector<double> fitsA(n * numSamples), fitsB(n * numSamples);
-  Results ra, rb;
-  ra.trainingFits = fitsA.data();
-  rb.trainingFits = fitsB.data();
-  a->run(3, numSamples, ra);
-  b->run(3, numSamples, rb);
-  check(TestPeer::crossproductBytes(a->chain(0).leaf()) > 0 &&
-          TestPeer::crossproductBytes(b->chain(0).leaf()) == 0,
-        "the sampler keeps U'WU and the twin keeps nothing");
-  check(fitsA == fitsB,
-        "a linear leaf's sweeps draw as a twin's that keeps no U'WU");
-  a.reset();
-  b.reset();
-  ext_rng_destroy(rngA);
-  ext_rng_destroy(rngB);
+  const Case cases[] = {
+    {"one covariate", 400, 1},
+    {"three covariates, few rows", 60, 3},
+    {"six covariates", 400, 6},
+    {"weights", 400, 2, ResponseFamily::gaussian, true},
+    {"a wide prior", 200, 1, ResponseFamily::gaussian, false, 1e2},
+    {"a vague prior", 200, 1, ResponseFamily::gaussian, false, 1e8},
+    {"probit", 400, 1, ResponseFamily::probit},
+    {"logistic", 400, 1, ResponseFamily::logistic, true}};
+  constexpr size_t p = 6, numSamples = 12;
+  const std::uint64_t savedRngState = rngState;
+  for (const Case& c : cases) {
+    const size_t n = c.numRows;
+    std::vector<double> x(n * p), y(n), w(n), otherW(n), isActive(n);
+    for (double& v : x) v = runif01();
+    for (size_t i = 0; i < n; ++i) {
+      y[i] = c.family == ResponseFamily::gaussian
+               ? 3.0 * x[i] * x[n + i] + 0.3 * runif01()
+               : (runif01() < 0.3 + 0.4 * x[i] ? 1.0 : 0.0);
+      w[i] = std::floor(1.0 + 3.0 * runif01());
+      otherW[i] = std::floor(1.0 + 3.0 * runif01());
+      isActive[i] = runif01() < 0.7 ? 1.0 : 0.0;
+    }
+    const size_t columns[] = {0, 1, 2, 3, 4, 5};
+    SamplerOptions options;
+    options.numTrees = 5;
+    options.leafCovariateColumns = columns;
+    options.numLeafCovariates = c.numCovariates;
+    options.nodeScale *= c.leafScale;
+    const auto run = [&](bool holdsSums, std::vector<double>& fits) {
+      ext_rng* rng =
+        ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+      ext_rng_setSeed(rng, 20261105u);
+      {
+        Sampler<LinearGaussianLeaf> sampler(
+          x.data(), y.data(), n, p, c.weighted ? w.data() : nullptr, nullptr,
+          c.family, 1.0, 3.0, 1.0, options, &rng);
+        if (!holdsSums) TestPeer::holdNoSums(sampler.chain(0));
+        fits.assign(3 * n * numSamples, 0.0);
+        const auto runAt = [&](size_t part) {
+          Results results;
+          results.trainingFits = fits.data() + part * n * numSamples;
+          sampler.run(3, numSamples, results);
+        };
+        runAt(0);
+        if (c.weighted) {
+          sampler.setWeights(otherW.data());
+          runAt(1);
+        }
+        check(sampler.setActiveRows(isActive.data()), "the mask is taken");
+        runAt(2);
+        check((TestPeer::heldSumBytes(sampler.chain(0).leaf()) > 0) ==
+                holdsSums,
+              "a sampler holds its leaves' sums and its twin holds none");
+      }
+      ext_rng_destroy(rng);
+    };
+    std::vector<double> held, listed;
+    run(true, held);
+    run(false, listed);
+    check(held == listed && held[0] != 0.0,
+          (std::string("a linear leaf draws as a twin that holds no sums: ") +
+           c.name)
+            .c_str());
+  }
   rngState = savedRngState;
-  printf("ok: linear leaf cache across draws\n");
+  printf("ok: linear leaf held sums across draws\n");
 }
 
 // A cancel polled inside a multinomial glue draw stops the sweep ahead of
@@ -3540,12 +3574,12 @@ static void testActiveRows() {
   // ---- the vector leaf: a mid-run install must drop the U'WU cache ----
   // Both arms move the same weights by the same values and both invalidate,
   // so their draws agree bitwise; the mask install moves no MEMBERSHIP, so a
-  // cache that was not dropped would serve stale statistics on the leaves at
-  // or over minCachedLeafSize and this comparison would part.
+  // cache that was not dropped would serve stale statistics and this comparison
+  // would part.
   {
     const size_t columns[] = {1};
     SamplerOptions leafOptions = options;
-    leafOptions.numTrees = 5;  // few trees, so the leaves clear the cache floor
+    leafOptions.numTrees = 5;
     leafOptions.leafCovariateColumns = columns;
     leafOptions.numLeafCovariates = 1;
 
@@ -19517,7 +19551,7 @@ void runSamplerTests(ext_rng* rng) {
   testRefreshInterruptScope();
   testLatentsDrawnFirst();
   testGrowFromRootDrawsFirst();
-  testLinearLeafCacheAcrossDraws();
+  testLinearLeafHeldSumsAcrossDraws();
   testEndToEndCategorical(rng);
   testWideCategorical(rng);
   testPooledMaskSampler(rng);

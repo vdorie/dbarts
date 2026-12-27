@@ -35,9 +35,11 @@
 #include "compiler.hpp"
 #include "data.hpp"
 #include "leaf_cache.hpp"
+#include "linear_sums.hpp"
 #include "logsum.hpp"
 #include "paths.hpp"
 #include "pgrows.hpp"
+#include "rowpass.hpp"
 #include "slice.hpp"
 #include "tree.hpp"
 #include "tree_rows.hpp"
@@ -91,11 +93,13 @@ concept VectorLeafModel = RowScoredLeafModel<L> && L::hasVectorParams &&
            const index_t* rows, const double* v, double d, std::int32_t node,
            double* out, std::size_t i) {
     { leaf.numParams() } -> std::same_as<std::size_t>;
+    { leaf.readsRows(tree, node, d, d) } -> std::same_as<bool>;
     { leaf.beginTreeDraw(tree) } -> std::same_as<void>;
     { leaf.drawFromPosteriorForNode(rng, tree, rows, v, v, d, d, node, out) }
       -> std::same_as<void>;
+    { leaf.endTreeDraw() } -> std::same_as<void>;
     { leaf.drawFromPrior(rng, d, out) } -> std::same_as<void>;
-    { leaf.fitForObservation(v, i) } -> std::same_as<double>;
+    { leaf.setFits(v, LeafOfRow<ByteLeaf>{}, out) } -> std::same_as<void>;
     { leaf.fitForTestObservation(v, i) } -> std::same_as<double>;
     { leaf.drewInaccurateLeaf() } -> std::same_as<bool>;
     { mutableLeaf.clearInaccurateLeaves() } -> std::same_as<void>;
@@ -2986,10 +2990,17 @@ inline void convertLinearCoefficients(double& intercept, double* slopes,
 /// term in q designated ordinal predictor columns, standardized internally
 /// to the training mean and sample sd. All q + 1 coefficients are iid
 /// N(0, (scale / k)^2), so the marginal over them is a closed-form ridge
-/// regression and the conjugate MH moves apply unchanged. The sufficient
-/// statistics (U'WU, U'Wz, z'Wz) accumulate per call over the node's index
-/// segment - the same O(n_leaf) walk as the constant leaf's variance,
-/// widened by (q + 1)^2 - so move rollbacks need no cache invalidation.
+/// regression and the conjugate MH moves apply unchanged.
+///
+/// What is read of a leaf's rows is U'WU and U'Wz, z the residual. Both are held
+/// for the rows a leaf has (LeafCache), so a move that is refused has nothing to
+/// put back. U'WU holds from sweep to sweep until a covariate or a weight
+/// changes. U'Wz holds for its tree's turn: sumLeaves() takes that of every leaf
+/// in the pass that forms the residual, and endTreeDraw() ends the turn. A leaf
+/// is then scored and drawn with no row read, unless it is one a move proposes,
+/// one with no U'WU held, or one below the switch to the square-root factor
+/// (readsRows). Outside a turn every call sums U'Wz over the rows it is given.
+///
 /// Missing covariate values enter at the standardized mean (zero); rules on
 /// the same column still route the missingness itself. Linear leaves read
 /// raw predictor values through ColumnStore::rawColumn: the borrowed matrix
@@ -3041,9 +3052,8 @@ struct LinearGaussianLeaf {
     std::size_t p = numColumns + 1;
     crossproductScratch_.assign(p * p, 0.0);
     projectionScratch_.assign(p, 0.0);
-    rowScratch_.assign(p, 0.0);
-    crossproducts_.setBudget(crossproductBudgetBytes /
-                             (numChains == 0 ? 1 : numChains));
+    diagonalScratch_.assign(p, 0.0);
+    heldSums_.setBudget(sumsBudgetBytes / (numChains == 0 ? 1 : numChains));
     reinitialize(data, supplied, rows);
   }
 
@@ -3058,7 +3068,7 @@ struct LinearGaussianLeaf {
   void reinitialize(const ColumnStore& data,
                     const SuppliedStandardization& supplied = {},
                     const LeafRows& rows = {}) {
-    crossproducts_.clear();
+    heldSums_.clear();
     std::size_t numColumns = numCovariates_;
     numObservations_ = data.numObservations;
     means_.assign(numColumns, 0.0);
@@ -3085,7 +3095,7 @@ struct LinearGaussianLeaf {
   /// across in-place value changes. Whole-data replacement re-initializes
   /// instead, refreshing the constants the way setData rebuilds the cut grid.
   void regatherTrainingCovariates(const ColumnStore& data) {
-    crossproducts_.clear();
+    heldSums_.clear();
     for (std::size_t j = 0; j < numCovariates_; ++j) {
       const double* column = data.rawColumn(columns_[j]);
       for (std::size_t i = 0; i < numObservations_; ++i)
@@ -3094,12 +3104,12 @@ struct LinearGaussianLeaf {
     }
   }
 
-  /// Empties crossproducts_ when U'WU's other inputs change: the case
+  /// Drops the held sums when U'WU's other inputs change: the case
   /// weights (setWeights) or the per-sweep Polya-Gamma refresh of a latent
   /// family; and when a stored state is installed, which must leave nothing of
   /// the chain's own past. Covariate and whole-data mutations clear it through
   /// the two regather paths above.
-  void invalidateStatistics() const { crossproducts_.clear(); }
+  void invalidateStatistics() const { heldSums_.clear(); }
 
   /// Regather the test covariates under the training standardization; called
   /// whenever the store's test data changes.
@@ -3120,11 +3130,16 @@ struct LinearGaussianLeaf {
     }
   }
 
-  double fitForObservation(const double* params, std::size_t i) const {
-    double result = params[0];
-    for (std::size_t j = 0; j < numCovariates_; ++j)
-      result += params[j + 1] * u_[i * numCovariates_ + j];
-    return result;
+  /// Writes every training row's fit in one tree to \p fits, \p leafOf(i) being
+  /// row i's node and \p paramsByNode having numParams() values a node.
+  template <typename LeafOf>
+  void setFits(const double* paramsByNode, LeafOf leafOf, double* fits) const {
+    withCovariateCount([&](auto count) {
+      forEachRow<double>(
+        numObservations_,
+        LinearFit<decltype(count), LeafOf>{paramsByNode, leafOf, u_, count},
+        StoreRow{fits});
+    });
   }
 
   double fitForTestObservation(const double* params, std::size_t i) const {
@@ -3134,11 +3149,50 @@ struct LinearGaussianLeaf {
     return result;
   }
 
-  /// Before the draws of \p tree's leaves: the U'WU of leaves it proposed and
+  /// Opens the turn of \p tree, whose \p leaves have the rows \p leafOf(i)
+  /// sends them, and has pass(add) form its residual, a pass over every row
+  /// (forEachRow) that ends in add, which sums U'Wz of the leaves whose U'WU is
+  /// held; pass() where none is. The others are summed over their listed rows,
+  /// both at once: with U'WU a leaf's sums are so many that a pass over the
+  /// rows of all the leaves is the slower way to it.
+  template <typename LeafOf, typename Pass>
+  void sumLeaves(const Tree& tree, const std::vector<std::int32_t>& leaves,
+                 LeafOf leafOf, const double* weights, const Pass& pass) const {
+    ++turn_;
+    inTurn_ = true;
+    if (std::none_of(leaves.begin(), leaves.end(), [&](std::int32_t leaf) {
+          return heldSums_.find(tree, leaf) != nullptr;
+        })) {
+      pass();
+      return;
+    }
+    BARTCORE_COUNT_PATH(LinearGaussianLeaf, Path::leafSumsInRoll);
+    sumInPass(tree, leaves, leafOf, weights, pass);
+    for (const std::int32_t leaf : leaves)
+      if (Held* const held = heldSums_.find(tree, leaf))
+        holdProjection(*held, slots_.data() +
+                                static_cast<std::size_t>(leaf) * numParams());
+  }
+
+  /// Whether the score or the draw of a leaf reads its rows. Those a call below
+  /// is given may be null where it does not.
+  bool readsRows(const Tree& tree, int32_t nodeIndex, double k,
+                 double residualVariance) const {
+    if (tree.at(nodeIndex).numObservations == 0) return false;
+    const Held* const held = heldSums_.find(tree, nodeIndex);
+    if (held == nullptr || !isOfThisTurn(*held)) return true;
+    const std::size_t p = numParams();
+    return !choleskyIsAccurate(held->values.data() + p, p,
+                               ridgeOf(k, residualVariance));
+  }
+
+  /// Before the draws of \p tree's leaves: the sums of leaves it proposed and
   /// did not keep make room.
   void beginTreeDraw(const Tree& tree) const {
-    crossproducts_.dropAllButLeaves(tree);
+    heldSums_.dropAllButLeaves(tree);
   }
+  /// After them: the turn is over, and U'Wz with it.
+  void endTreeDraw() const { inTurn_ = false; }
 
   /// log integral of prod N(z_i; b0 + b'u_i, sigma^2 / w_i) against the
   /// N(0, (scale / k)^2 I) prior on (b0, b), dropping the same terms the
@@ -3170,10 +3224,10 @@ struct LinearGaussianLeaf {
 
     double rho0 = (k / scale) * std::sqrt(residualVariance);
     if (pinsCoefficientsAtZero(rho0)) return 0.0;
-    double ridge = (k / scale) * (k / scale) * residualVariance;
-    for (std::size_t a = 0; a < p; ++a) crossproduct[a * p + a] += ridge;
+    const double ridge = ridgeOf(k, residualVariance);
     if (!choleskyIsAccurate(crossproduct, p, ridge))
       return scoreBelowSwitch(rows, numObs, y, weights, residualVariance, rho0);
+    for (std::size_t a = 0; a < p; ++a) crossproduct[a * p + a] += ridge;
     return scoreAboveSwitch(ridge, residualVariance);
   }
 
@@ -3211,13 +3265,14 @@ struct LinearGaussianLeaf {
       }
       return;
     }
-    double ridge = (k / scale) * (k / scale) * residualVariance;
+    const double ridge = ridgeOf(k, residualVariance);
+    const bool isAccurate = choleskyIsAccurate(crossproduct, p, ridge);
     for (std::size_t a = 0; a < p; ++a) crossproduct[a * p + a] += ridge;
-    if (choleskyIsAccurate(crossproduct, p, ridge)) {
+    if (isAccurate) {
       factorAboveSwitch(crossproduct, out);
     } else {
       // M's diagonal outlives the factor that overwrites M
-      double* diagonal = rowScratch_.data();
+      double* diagonal = diagonalScratch_.data();
       for (std::size_t a = 0; a < p; ++a) diagonal[a] = crossproduct[a * p + a];
       factorBelowSwitch(rows, numObs, y, weights, rho0, crossproduct, out);
       if (isSetByRounding(diagonal, crossproduct, p))
@@ -3250,16 +3305,21 @@ private:
   /// leaf of twelve ordinary fits came within twenty times of it.
   static constexpr double minCholeskyRelativeRidge = 25.0 * DBL_EPSILON / 1e-9;
 
-  /// Whether M, \p m (row-major p x p, holding U'WU + \p ridge I), is
-  /// factored by Cholesky: where the ridge is finite and theta = ridge /
+  /// tau sigma^2, what the prior adds to U'WU's diagonal.
+  double ridgeOf(double k, double residualVariance) const {
+    return (k / scale) * (k / scale) * residualVariance;
+  }
+
+  /// Whether M = U'WU + \p ridge I is factored by Cholesky, \p crossproduct
+  /// being U'WU, row-major p x p: where the ridge is finite and theta = ridge /
   /// max_a M_aa is at least minCholeskyRelativeRidge. Elsewhere the leaf
   /// takes the square-root factor, which a NaN k or sigma reaches too and
   /// propagates through.
-  static bool choleskyIsAccurate(const double* m, std::size_t p,
+  static bool choleskyIsAccurate(const double* crossproduct, std::size_t p,
                                  double ridge) {
     double largest = 0.0;
     for (std::size_t a = 0; a < p; ++a)
-      largest = std::max(largest, m[a * p + a]);
+      largest = std::max(largest, crossproduct[a * p + a] + ridge);
     return ridge <= DBL_MAX && ridge / largest >= minCholeskyRelativeRidge;
   }
 
@@ -3359,6 +3419,7 @@ private:
   void factorBelowSwitch(const index_t* rows, std::size_t numObs,
                          const double* y, const double* weights, double rho0,
                          double* lower, double* c) const {
+    assert(rows != nullptr);
     std::size_t p = numParams();
     std::size_t size = (numObs + p) * (p + 1);
     if (factorScratch_.size() < size) factorScratch_.resize(size);
@@ -3377,132 +3438,202 @@ private:
     solveLowerTriangularTransposed(lower, p, out);
   }
 
-  /// One pass over the node's rows: crossproduct receives the full
-  /// symmetric U'WU (row-major (q+1) x (q+1), leading intercept column) and
-  /// projection U'Wz. U'WU is served from crossproducts_ where that has it for
-  /// the rows the node has, bitwise what the pass would sum, since the same
-  /// loop summed it over the same rows, covariates and weights; the
-  /// residual-dependent projection is summed anew every time.
+  /// What is kept of a leaf from one look at its rows to the next.
+  struct Held {
+    /// U'Wz and then the full U'WU, row-major p x p.
+    std::vector<double> values;
+    /// The turn U'Wz was summed in.
+    std::uint64_t turn = 0;
+  };
+
+  std::size_t numHeldValues() const {
+    const std::size_t p = numParams();
+    return p + p * p;
+  }
+  std::size_t numHeldBytes() const { return numHeldValues() * sizeof(double); }
+
+  /// Whether U'Wz is that of the residual of the turn under way.
+  bool isOfThisTurn(const Held& held) const {
+    return inTurn_ && held.turn == turn_;
+  }
+
+  /// U'WU, the full symmetric matrix, row-major (q + 1) x (q + 1) with the
+  /// intercept's column leading, and U'Wz of a node. Each is read where it is
+  /// held and summed over \p rows, which may be null where both are, otherwise;
+  /// what is held is to the bit what the sum would be, taken over the same
+  /// rows, covariates, weights and residual.
   void accumulateNodeStatistics(const Tree& tree, const index_t* rows,
                                 const double* y, const double* weights,
                                 int32_t nodeIndex, double* crossproduct,
                                 double* projection) const {
     const std::size_t n = tree.at(nodeIndex).numObservations, p = numParams();
-    const bool isKept = n >= minCachedLeafSize;
-    const std::vector<double>* const kept =
-      isKept ? crossproducts_.find(tree, nodeIndex) : nullptr;
-    if (kept != nullptr) {
-      BARTCORE_COUNT_PATH(LinearGaussianLeaf, Path::leafRowsKept);
-      sumNodeRows<false>(rows, n, y, weights, crossproduct, projection);
-      std::copy(kept->begin(), kept->end(), crossproduct);
+    Held* const held = heldSums_.find(tree, nodeIndex);
+    if (held == nullptr) {
+      sumNodeRows<true>(rows, n, y, weights, crossproduct, projection);
+      hold(tree, nodeIndex, crossproduct, projection);
       return;
     }
-    sumNodeRows<true>(rows, n, y, weights, crossproduct, projection);
-    if (isKept)
-      crossproducts_.keep(tree, nodeIndex, p * p * sizeof(double),
-                          [&](std::vector<double>& held) {
-                            held.assign(crossproduct, crossproduct + p * p);
-                          });
+    BARTCORE_COUNT_PATH(LinearGaussianLeaf, Path::leafRowsKept);
+    std::copy_n(held->values.data() + p, p * p, crossproduct);
+    if (isOfThisTurn(*held)) {
+      std::copy_n(held->values.data(), p, projection);
+      return;
+    }
+    sumNodeRows<false>(rows, n, y, weights, nullptr, projection);
+    holdProjection(*held, projection);
   }
 
-  /// Leaves below this are summed anew: their U'WU is cheap and churns fast.
-  static constexpr std::size_t minCachedLeafSize = 32;
-  /// The most bytes of kept U'WU, split across chains at initialize: the size
-  /// of one grows as q^2 with no cap on q.
-  static constexpr std::size_t crossproductBudgetBytes =
+  /// Holds a leaf's sums, where there is room.
+  void hold(const Tree& tree, int32_t nodeIndex, const double* crossproduct,
+            const double* projection) const {
+    const std::size_t p = numParams();
+    heldSums_.keep(tree, nodeIndex, numHeldBytes(), [&](Held& held) {
+      held.values.resize(numHeldValues());
+      std::copy_n(crossproduct, p * p, held.values.data() + p);
+      holdProjection(held, projection);
+    });
+  }
+  void holdProjection(Held& held, const double* projection) const {
+    std::copy_n(projection, numParams(), held.values.data());
+    held.turn = turn_;
+  }
+
+  /// The most bytes of held sums, split across chains at initialize: the size
+  /// of one leaf's grows as q^2 with no cap on q.
+  static constexpr std::size_t sumsBudgetBytes =
     static_cast<std::size_t>(256) << 20;
 
-  /// The most covariates whose sums are taken with their number a constant.
+  /// The most covariates that loops are compiled for the number of.
   static constexpr std::size_t maxFixedCovariates = 4;
 
+  /// Whether a count withCovariateCount() gives is known as loops are compiled.
+  template <typename Count>
+  static constexpr bool isFixedCount = !std::is_same_v<Count, std::size_t>;
+
+  /// Calls use(count), count being the number of covariates: a
+  /// std::integral_constant where loops are compiled for it, and otherwise a
+  /// std::size_t.
+  template <typename Use>
+  void withCovariateCount(const Use& use) const {
+    const bool isFixed = [&]<std::size_t... lane>(std::index_sequence<lane...>) {
+      return ((numCovariates_ == lane + 1 &&
+               (use(std::integral_constant<std::size_t, lane + 1>{}), true)) ||
+              ...);
+    }(std::make_index_sequence<maxFixedCovariates>{});
+    if (isFixed) return;
+    BARTCORE_COUNT_PATH(LinearGaussianLeaf, Path::covariatesCountedByRow);
+    use(numCovariates_);
+  }
+
+  LinearRows linearRows(const double* weights) const {
+    return {u_.data(), weights};
+  }
+
   /// U'Wz over \p n rows into \p projection and, where \p withCrossproduct,
-  /// the full U'WU into \p crossproduct, which is left alone otherwise. The
-  /// number of covariates is looked up here, once a node.
+  /// the full U'WU into \p crossproduct, which is left alone otherwise.
   template <bool withCrossproduct>
   void sumNodeRows(const index_t* rows, std::size_t n, const double* y,
                    const double* weights, double* crossproduct,
                    double* projection) const {
-    const bool isFixed = [&]<std::size_t... lane>(std::index_sequence<lane...>) {
-      return ((numCovariates_ == lane + 1 &&
-               (sumRowsOfFixed<lane + 1, withCrossproduct>(
-                  rows, n, y, weights, crossproduct, projection),
-                true)) ||
-              ...);
-    }(std::make_index_sequence<maxFixedCovariates>{});
-    if (!isFixed)
-      sumRowsOfAny<withCrossproduct>(rows, n, y, weights, crossproduct,
-                                     projection);
+    assert(rows != nullptr || n == 0);
+    withCovariateCount([&](auto count) {
+      if constexpr (isFixedCount<decltype(count)>)
+        sumRowsOfFixed<decltype(count)::value, withCrossproduct>(
+          rows, n, y, weights, crossproduct, projection);
+      else
+        sumRowsOfAny<withCrossproduct>(rows, n, y, weights, crossproduct,
+                                       projection);
+    });
+    if constexpr (withCrossproduct) fillLowerTriangle(crossproduct);
   }
 
-  /// sumNodeRows() for \p q covariates: over a constant count every loop of a
-  /// row unrolls and the sums stay in registers. A weighted covariate and its
-  /// product with the response are statements apart, as sumRowsOfAny() has
-  /// them: a compiler may fuse a product with an add of the same expression,
-  /// and both must round alike.
+  /// sumNodeRows() for \p q covariates, of U'WU the upper triangle alone.
   template <std::size_t q, bool withCrossproduct>
   void sumRowsOfFixed(const index_t* rows, std::size_t n, const double* y,
-                      const double* weights,
-                      [[maybe_unused]] double* crossproduct,
+                      const double* weights, double* crossproduct,
                       double* projection) const {
-    constexpr std::size_t p = q + 1;
-    const double* u = u_.data();
-    double products[p * p] = {}, projections[p] = {};
-    for (std::size_t m = 0; m < n; ++m) {
-      const std::size_t i = rows[m];
-      const double w = weights == nullptr ? 1.0 : weights[i];
-      const double z = y[i];
-      double row[p];
-      row[0] = 1.0;
-      BARTCORE_UNROLL
-      for (std::size_t j = 0; j < q; ++j) row[j + 1] = u[i * q + j];
-      BARTCORE_UNROLL
-      for (std::size_t a = 0; a < p; ++a) {
-        const double scaled = w * row[a];
-        projections[a] += scaled * z;
-        if constexpr (withCrossproduct) {
-          BARTCORE_UNROLL
-          for (std::size_t b = a; b < p; ++b)
-            products[a * p + b] += scaled * row[b];
-        }
-      }
-    }
-    std::copy_n(projections, p, projection);
-    if constexpr (withCrossproduct) {
-      std::copy_n(products, p * p, crossproduct);
-      fillLowerTriangle(crossproduct, p);
-    }
+    LinearLanes<q, 1, withCrossproduct> sums;
+    addRows(y, rows, n, AddToLanes{OneLane{}, linearRows(weights), sums});
+    sums.copyLane(0, crossproduct, projection);
   }
 
-  /// sumNodeRows() for any number of covariates.
+  /// The same for any number of covariates.
   template <bool withCrossproduct>
   void sumRowsOfAny(const index_t* rows, std::size_t n, const double* y,
                     const double* weights,
                     [[maybe_unused]] double* crossproduct,
                     double* projection) const {
-    BARTCORE_COUNT_PATH(LinearGaussianLeaf, Path::covariatesCountedByRow);
-    const std::size_t q = numCovariates_, p = q + 1;
-    double* row = rowScratch_.data();
-    row[0] = 1.0;
-    std::fill_n(projection, p, 0.0);
-    if constexpr (withCrossproduct) std::fill_n(crossproduct, p * p, 0.0);
-    for (std::size_t m = 0; m < n; ++m) {
-      const std::size_t i = rows[m];
-      const double w = weights == nullptr ? 1.0 : weights[i];
-      const double z = y[i];
-      for (std::size_t j = 0; j < q; ++j) row[j + 1] = u_[i * q + j];
-      for (std::size_t a = 0; a < p; ++a) {
-        const double scaled = w * row[a];
-        projection[a] += scaled * z;
-        if constexpr (withCrossproduct)
-          for (std::size_t b = a; b < p; ++b)
-            crossproduct[a * p + b] += scaled * row[b];
-      }
-    }
-    if constexpr (withCrossproduct) fillLowerTriangle(crossproduct, p);
+    const std::size_t p = numParams();
+    double* const slot = slotsOf<withCrossproduct>(1);
+    addRows(y, rows, n,
+            addToSlots<withCrossproduct>(numCovariates_, SameNode{}, weights));
+    std::copy_n(slot, p, projection);
+    if constexpr (withCrossproduct) std::copy_n(slot + p, p * p, crossproduct);
   }
 
-  /// Copies a row-major \p p x \p p matrix's upper triangle onto its lower.
-  static void fillLowerTriangle(double* matrix, std::size_t p) {
+  /// The number of values a leaf's sums take in a slot.
+  template <bool withCrossproduct>
+  std::size_t numPerSlot() const {
+    return withCrossproduct ? numHeldValues() : numParams();
+  }
+
+  /// slots_ made \p numSlots leaves' sums of 0.
+  template <bool withCrossproduct>
+  double* slotsOf(std::size_t numSlots) const {
+    slots_.assign(numSlots * numPerSlot<withCrossproduct>(), 0.0);
+    return slots_.data();
+  }
+
+  /// What adds a row to the sums in slots_ of the leaf \p slotOf names.
+  template <bool withCrossproduct, typename Count, typename SlotOf>
+  auto addToSlots(Count count, SlotOf slotOf, const double* weights) const {
+    return AddToSlots<withCrossproduct, Count, SlotOf>{
+      slotOf, linearRows(weights), count,
+      numPerSlot<withCrossproduct>(), slots_.data()};
+  }
+
+  /// The most leaves whose sums a pass over a tree's rows holds in registers.
+  static constexpr std::size_t maxLanes = 4;
+
+  /// Sums U'Wz of the leaves of \p tree in the pass \p pass makes over its
+  /// rows, as sumLeaves() has it, into slots_, a slot a node.
+  template <typename LeafOf, typename Pass>
+  void sumInPass(const Tree& tree, const std::vector<std::int32_t>& leaves,
+                 LeafOf leafOf, const double* weights, const Pass& pass) const {
+    slotsOf<false>(tree.nodes.size());
+    withCovariateCount([&](auto count) {
+      if constexpr (isFixedCount<decltype(count)>) {
+        constexpr std::size_t q = decltype(count)::value;
+        if (leaves.size() <= 2)
+          return sumInLanes<q, 2>(tree, leaves, leafOf, weights, pass);
+        if (leaves.size() <= maxLanes)
+          return sumInLanes<q, maxLanes>(tree, leaves, leafOf, weights, pass);
+      }
+      pass(addToSlots<false>(count, leafOf, weights));
+    });
+  }
+
+  /// sumInPass() for \p q covariates and at most \p numLanes leaves.
+  template <std::size_t q, std::size_t numLanes, typename LeafOf, typename Pass>
+  void sumInLanes(const Tree& tree, const std::vector<std::int32_t>& leaves,
+                  LeafOf leafOf, const double* weights,
+                  const Pass& pass) const {
+    isIn_.assign(tree.nodes.size() * numLanes, 0.0);
+    for (std::size_t l = 0; l < leaves.size(); ++l)
+      isIn_[static_cast<std::size_t>(leaves[l]) * numLanes + l] = 1.0;
+
+    LinearLanes<q, numLanes, false> sums;
+    pass(AddToLanes{LaneOfLeaf<numLanes, LeafOf>{isIn_.data(), leafOf},
+                    linearRows(weights), sums});
+    for (std::size_t l = 0; l < leaves.size(); ++l)
+      sums.copyLane(l, nullptr,
+                    slots_.data() +
+                      static_cast<std::size_t>(leaves[l]) * numParams());
+  }
+
+  /// Copies the upper triangle of a row-major p x p matrix onto its lower.
+  void fillLowerTriangle(double* matrix) const {
+    const std::size_t p = numParams();
     for (std::size_t a = 0; a < p; ++a)
       for (std::size_t b = a + 1; b < p; ++b)
         matrix[b * p + a] = matrix[a * p + b];
@@ -3516,18 +3647,26 @@ private:
   std::vector<std::uint8_t> fromAllRows_;
   std::vector<double> u_;      // standardized, row-major n x q
   std::vector<double> uTest_;  // standardized, column-major numTest x q
-  // Each leaf's U'WU, row-major p x p. The covariates and the weights it was
-  // summed over are held fixed for as long as one is kept: both regathers and
+  // Each leaf's sums. The covariates and the weights they were taken over are
+  // fixed for as long as they are kept: both regathers and
   // invalidateStatistics() empty it.
-  mutable LeafCache<std::vector<double>> crossproducts_;
+  mutable LeafCache<Held> heldSums_;
+  // The turn last opened, and whether it is still under way. They are numbered,
+  // since a turn that an exception ends has no draw to drop the sums of a node
+  // that is no longer a leaf, and such a node keeps its rowsMark: merged into a
+  // leaf again in a later turn, it would be scored from the earlier residual.
+  mutable std::uint64_t turn_ = 0;
+  mutable bool inTurn_ = false;
   // Node-statistic scratch sized at initialize, (q + 1)^2, q + 1 and q + 1,
-  // the last a row of U during the sums and M's diagonal during a draw below
-  // the switch: no cap on q, so it cannot live on the stack. Touched only on
-  // the owning chain's thread, as crossproducts_ is; the test-row
-  // replay reads fitForTestObservation, which needs none.
+  // the last M's diagonal during a draw below the switch: no cap on q, so it
+  // cannot live on the stack. Touched only on the owning chain's thread, as
+  // heldSums_ is; the test-row replay reads fitForTestObservation, which needs
+  // none.
   mutable std::vector<double> crossproductScratch_ = std::vector<double>(1),
     projectionScratch_ = std::vector<double>(1),
-    rowScratch_ = std::vector<double>(1);
+    diagonalScratch_ = std::vector<double>(1);
+  // a pass's: the sums of each node, and the lane of each
+  mutable std::vector<double> slots_, isIn_;
   // The square-root factor's stacked system, (n_leaf + q + 1) (q + 2)
   // doubles at the largest leaf below the switch so far; empty in a fit with
   // none.

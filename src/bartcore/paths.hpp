@@ -23,7 +23,7 @@ namespace bartcore {
 enum class Path : std::size_t {
   /// A tree's leaves summed in the pass that forms its residual.
   leafSumsInRoll,
-  /// The rows of each leaf of a tree gone over after that pass.
+  /// The rows of a tree's leaves gone over again, after that pass.
   leafSumsByLeaf,
   /// The weights of a tree's rows summed by leaf again, where the sums of the
   /// sweep before do not stand.

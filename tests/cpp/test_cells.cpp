@@ -344,9 +344,10 @@ SlowWay slowWays[] = {
   {varianceLeaves, Path::splitListed,
    "not built yet: a node that holds the sum of squares of a variance leaf"},
   {linearLeaves, Path::leafSumsByLeaf,
-   "a linear leaf is scored and drawn from the covariates of its rows"},
+   "a linear leaf's U'WU is summed over its listed rows once, a pass over the "
+   "rows of every leaf being the slower way to it"},
   {linearLeaves, Path::splitListed,
-   "a linear leaf is scored and drawn from the covariates of its rows"},
+   "not built yet: a linear leaf's sums of a split taken where its rows lie"},
   {linearLeaves, Path::covariatesCountedByRow,
    "a loop that sums a leaf's rows is compiled for each number of covariates, "
    "so they end at some one",
@@ -574,9 +575,14 @@ void runCell(const Cell& cell, ext_rng* rng) {
     numMeanTrees + (cell.withVariance ? numTrees : 0);
   expect(tookListedWaysAlone(cell, name), "no slow way but those listed");
 
-  if (cell.leaf == LeafKind::constant || cell.leaf == LeafKind::monotone) {
-    expect(leaves.taken(Path::leafSumsInRoll) == numMeanTrees * numSweeps,
+  if (cell.leaf != LeafKind::gp) {
+    // no linear leaf has U'WU held in the first sweep
+    const std::size_t numListed = cell.leaf == LeafKind::linear ? 1 : 0;
+    expect(leaves.taken(Path::leafSumsInRoll) ==
+             numMeanTrees * (numSweeps - numListed),
            "every tree's leaves are summed as its residual is formed");
+  }
+  if (cell.leaf == LeafKind::constant || cell.leaf == LeafKind::monotone) {
     expect(leaves.taken(Path::splitInPlace) > 0,
            "splits are scored where their rows lie");
     // a draw writes the weights a sweep reads beside a variance forest, and one
