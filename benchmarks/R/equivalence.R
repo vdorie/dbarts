@@ -748,6 +748,47 @@ makeScenarios <- function() {
     mutate = list(forced = matrix(runif(500L * 10L), 500L))
   )
 
+  # one column forced and another given a new grid, neither with a veto: only
+  # the trees that split on the column are visited, and where they are under
+  # half of the forest its total is patched rather than summed anew. The whole
+  # swap above visits every tree, so it reaches neither. x4 is split on by some
+  # of the trees and x8, noise, by few; the grid is coarser than x8's own, so
+  # splits move and some merge.
+  set.seed(5158L)
+  x <- matrix(runif(500L * 10L), 500L)
+  result$columnforce <- list(
+    x = x,
+    y = friedman(x) + rnorm(500L),
+    x.test = matrix(runif(n.test * 10L), n.test),
+    binary = FALSE,
+    samplerApi = TRUE,
+    recordTrain = TRUE,
+    mutate = list(
+      forcedColumn = list(index = 4L, values = runif(500L)),
+      grid = list(index = 8L, cuts = c(0.2, 0.45, 0.7))
+    )
+  )
+
+  # the same on a linear leaf that reads neither column: the trees left out
+  # keep their rows, and with them the cross-products kept from the sweep
+  # before, while the weights and the fits go on
+  set.seed(5159L)
+  x <- matrix(runif(500L * 10L), 500L)
+  result$linearcolumnforce <- list(
+    x = x,
+    y = friedman(x) + rnorm(500L),
+    x.test = matrix(runif(n.test * 10L), n.test),
+    binary = FALSE,
+    samplerApi = TRUE,
+    recordTrain = TRUE,
+    weights = runif(500L, 0.5, 2),
+    samplerArgs = list(leaf.prior = dbarts:::linear(1L)),
+    mutate = list(
+      forcedColumn = list(index = 4L, values = runif(500L)),
+      grid = list(index = 8L, cuts = c(0.2, 0.45, 0.7))
+    )
+  )
+
   # a HETEROSCEDASTIC sampler taking the forced whole-matrix swap. There was no
   # heteroscedastic scenario in this harness at all, so refreshVarianceForest -
   # the forced path's variance arm - had zero equivalence coverage. Recorded
@@ -1739,6 +1780,17 @@ fitViaSamplerApi <- function(scenario) {
     }
     if (!is.null(mutate[["forced"]])) {
       sampler$setPredictor(mutate[["forced"]], forceUpdate = TRUE)
+    }
+    if (!is.null(mutate[["forcedColumn"]])) {
+      sampler$setPredictor(
+        mutate[["forcedColumn"]]$values,
+        column = mutate[["forcedColumn"]]$index,
+        forceUpdate = TRUE,
+        updateCutPoints = "none"
+      )
+    }
+    if (!is.null(mutate[["grid"]])) {
+      sampler$setCutPoints(mutate[["grid"]]$cuts, mutate[["grid"]]$index)
     }
     sampler$run(ceiling(nskip / 4), ndpost)
   } else {
