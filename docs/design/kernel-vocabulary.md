@@ -87,9 +87,6 @@ Backfitting state maintenance (`totalFits` updates), all over `double`:
   (dispatched pointers), `misc_setIndexedVectorToConstant`,
   `misc_scalarMultiplyVectorInPlace`.
 - reduction: `misc_sumIndexedVectorElements`.
-- called by nothing: `misc_scalarMultiplyVector`,
-  `misc_hadamardMultiplyVectors[InPlace]`, `misc_sumVectorElements`,
-  `misc_multiplyMatrixIntoVector`.
 
 ### Support (not hot-path)
 

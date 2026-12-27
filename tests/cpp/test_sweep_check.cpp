@@ -1146,7 +1146,6 @@ void testDroppedMultinomialSweeps() {
   SweepData data;
   const size_t n = SweepData::n, K = SweepData::K, row = n / 2;
   const SamplerOptions drawn = drawnKOptions();
-  Results none;
   using S = Sampler<ConstantGaussianLeaf>;
   std::vector<ext_rng*> rngs;
   auto build = [&](const double* offset) {
