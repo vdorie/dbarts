@@ -974,19 +974,14 @@ pdbart.setVariables <- function(rows, keys, values) {
 
 # The variables of a terms record on the rows it was made from: the columns new
 # rows would need, those of an offset() term that it has no more among them,
-# with the values 'kept' for those outside the data. A basis that names no
-# column of the data has no record of them, and 'kept' has them all.
+# with the values 'kept' for those outside the data.
 variablesOfTerms <- function(terms, data, env, kept) {
   needs <- attr(terms, "needs")
-  read <- if (is.null(needs)) {
-    names(kept)
-  } else {
-    # and what a grid value may make the terms read
-    unique(c(
-      unlist(needs$columns, use.names = FALSE),
-      intersect(names(needs$unread), names(kept))
-    ))
-  }
+  # and what a grid value may make the terms read
+  read <- unique(c(
+    unlist(needs$columns, use.names = FALSE),
+    intersect(names(needs$unread), names(kept))
+  ))
   if (!all(c(needs$outside, needs$held) %in% names(kept))) {
     stop("a variable outside the data was not kept")
   }
@@ -1054,9 +1049,9 @@ pdbart.trainingRows <- function(
   rows <- readRows(terms, callingEnv)
   if (!is.null(rows)) {
     for (record in sampler$model@forests) {
-      basisTerm <- record@basis.term
-      own <- basisTerm$training
-      if (is.null(own) && is.null(attr(basisTerm$terms, "needs"))) {
+      own <- record@basis.term$training
+      terms <- basisTerms(record@basis.term)
+      if (is.null(terms)) {
         next
       }
       # two variables of one name cannot both be a column of the rows
@@ -1066,7 +1061,7 @@ pdbart.trainingRows <- function(
         }
       }
       kept <- c(kept, own)
-      basisRows <- readRows(basisTerm$terms, environment(basisTerm$terms))
+      basisRows <- readRows(terms, environment(terms))
       if (is.null(basisRows) || nrow(basisRows) != nrow(rows)) {
         next
       }

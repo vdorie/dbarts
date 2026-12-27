@@ -1571,7 +1571,8 @@ buildCodeBasis <- function(read, rows = NULL, allowEmptyColumns = FALSE) {
     allowEmptyColumns = allowEmptyColumns
   )
   # code that names no column was evaluated once, where it was written, and is
-  # not again before new rows ask (replayForestBasis)
+  # not again before its record is asked what other rows need (basisTerms). That
+  # is told by the variables as they were, a table as long as the data among them
   stored <- if (is.null(read$data)) {
     # none where the code names no variable
     named <- as.character(columnsRead(terms))
@@ -1582,6 +1583,7 @@ buildCodeBasis <- function(read, rows = NULL, allowEmptyColumns = FALSE) {
       inherits = TRUE
     )
     perRow <- vapply(values, function(x) NROW(x) == nrow(frame), NA)
+    environment(terms) <- list2env(values[perRow], parent = environment(terms))
     structure(terms, training = values[perRow])
   } else {
     storeTerms(terms, read$data, keepsEnvironment = TRUE)

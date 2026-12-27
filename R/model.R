@@ -1599,6 +1599,20 @@ expandForestBasis <- function(
   basis
 }
 
+## The terms of a basis written as code, from the record its fit kept of it, with
+## what other rows need for them as their "needs" (storeTerms). One that names no
+## column of the data has all of its variables outside.
+basisTerms <- function(term) {
+  terms <- term$terms
+  if (is.null(terms) || !is.null(attr(terms, "needs"))) {
+    return(terms)
+  }
+  terms <- storeTerms(terms, NULL, keepsEnvironment = TRUE)
+  needs <- attr(terms, "needs")
+  attr(terms, "needs")$outside <- setdiff(columnsRead(terms), needs$held)
+  terms
+}
+
 ## One forest's basis at new rows, from the record its fit kept of a basis
 ## written as code (buildCodeBasis): R's terms rebuild every term from what
 ## the fitted rows gave it, a center, a scale or knots, through model.frame(),
@@ -1609,10 +1623,7 @@ expandForestBasis <- function(
 ## is looked for first, and anything else, a number written beside a column
 ## among it, is used as it is found, as lm() uses it.
 replayForestBasis <- function(term, newdata, index) {
-  terms <- term$terms
-  if (is.null(attr(terms, "needs"))) {
-    terms <- storeTerms(terms, NULL, keepsEnvironment = TRUE)
-  }
+  terms <- basisTerms(term)
   missingVars <- setdiff(columnsRead(terms), names(newdata))
   if (any(attr(terms, "needs")$held %in% missingVars)) {
     stop(

@@ -1883,9 +1883,11 @@ losesOne <- function(countWithout, columns, n) {
 ## blankRows all go over: its elements, and its attributes (valuesBeside), the
 ## slots of an S4 object among them. A list's are those with its class off, since
 ## a class may have elements of its own class, as POSIXlt has. A function of the
-## user's has its code and the variables that names, found from its own
-## environment, and one that a package's code made has that environment. What
-## encloses an environment is no part of it.
+## user's has its code and what that reads, by a name, a string or as an option,
+## found from its own environment, and one that a package's code made has that
+## environment. What encloses an environment is no part of it. A call with
+## nothing but numbers and strings written in it, seq(0.1, 6, 0.1), has the
+## values it makes.
 ## `seen`, a walk's, keeps the names found in a function's code, which many
 ## objects may share as they do a method: it is gone over once.
 elementsOf <- function(x, seen = utils::hashtab()) {
@@ -1917,17 +1919,47 @@ elementsOf <- function(x, seen = utils::hashtab()) {
       names <- unlist(lapply(code, function(part) {
         c(expressionDataNames(part), functionsNamed(part))
       }))
-      names <- utils::sethash(seen, key, setdiff(names, own))
+      names <- setdiff(names, own)
+      if (any(waysByString %in% names)) {
+        names <- union(names, namesByString(NULL, code, environment(x)))
+      }
+      utils::sethash(seen, key, names)
+      options <- lapply(code, readByName)
+      code <- c(code, unlist(options, recursive = FALSE))
     }
     read <- lapply(names, function(name) {
       tryCatch(get0(name, envir = environment(x)), error = function(e) NULL)
     })
     c(code, read)
+  } else if (isWrittenOut(x)) {
+    list(tryCatch(eval(x, baseenv()), error = function(e) NULL))
   } else if (is.call(x) || is.pairlist(x)) {
     codeOf(x)
   } else if (is.list(x) || is.expression(x)) {
     as.list(unclass(x))
   }
+}
+
+## Whether a call has nothing but numbers and strings written in it, and only
+## makes values of them: 1:60, rep(0:1, each = 30), paste0("x", 1), or names an
+## attached table, as.environment("rates").
+isWrittenOut <- function(x) {
+  makers <- c(
+    c("(", "+", "-", "*", "/", "^", ":", "c"),
+    c("paste", "paste0", "sprintf"),
+    c("seq", "seq.int", "seq_len", "rep", "rep.int", "rep_len"),
+    "as.environment"
+  )
+  is.call(x) &&
+    is.symbol(x[[1L]]) &&
+    as.character(x[[1L]]) %in% makers &&
+    all(vapply(
+      as.list(x)[-1L],
+      function(part) {
+        is.atomic(part) || isWrittenOut(part)
+      },
+      NA
+    ))
 }
 
 ## The pieces of a function or a call, without the record of its source.
@@ -2094,6 +2126,9 @@ waysUnseen <- c(
 )
 readsUnseen <- function(expr) any(waysUnseen %in% all.names(expr))
 
+## Those by which it reads a variable that it need not have written as one.
+waysByString <- c("get", "get0", "mget", "dynGet", "eval", "evalq")
+
 ## What an expression reads of the global environment or the options where the
 ## name is written out, globalenv()$k, get("k", globalenv()), getOption("k"), a
 ## list of the values; NULL where it reads otherwise by way of what it does not
@@ -2185,8 +2220,9 @@ valuesMade <- function(expr, inCall = FALSE) {
 }
 
 ## The variables an expression evaluated in `place` could reach by a name: those
-## of `place` and of what encloses it, up to the workspace. A package's own are
-## not among them, but the workspace is in reach of its functions too.
+## of `place` and of what encloses it, up to the workspace, and of the tables
+## attached. A package's own are not among them, but the workspace is in reach of
+## its functions too.
 reachableNames <- function(place) {
   names <- character()
   while (!identical(place, emptyenv())) {
@@ -2195,6 +2231,15 @@ reachableNames <- function(place) {
     }
     names <- c(names, ls(place, all.names = TRUE, sorted = FALSE))
     if (identical(place, globalenv())) {
+      attached <- grep(
+        "^package:|^tools:|^Autoloads$",
+        search()[-1L],
+        invert = TRUE
+      )
+      for (position in attached + 1L) {
+        attachedNames <- ls(as.environment(position), all.names = TRUE)
+        names <- c(names, attachedNames)
+      }
       break
     }
     place <- parent.env(place)
@@ -2588,6 +2633,8 @@ storeExpression <- function(
     return(result(held = TRUE))
   }
   counts <- vapply(outside, countValues, 0)
+  # the code's own, of a number read by name too, seq_len(k)
+  inCode <- countValues(writeNumbers(expr, outside))
   if (n <= 1L) {
     return(result())
   }
@@ -2596,7 +2643,7 @@ storeExpression <- function(
   # out a row of those and the data leaves out one of the values, and another
   # order of the rows orders them. Values the code makes for these very rows,
   # `x + rep(0:1, each = 30)`, stay as many.
-  if (countValues(expr) + sum(counts) + unseen < n) {
+  if (inCode + sum(counts) + unseen < n) {
     # nothing outside the data has room for a value for each row
     return(result(held = !cuts(NULL, n)))
   }
@@ -2663,7 +2710,7 @@ storeExpression <- function(
   if (is.null(cut)) {
     # the order of the rows matters, cumsum(v), which new rows with those can
     # give, or the values are had by no name
-    others <- countValues(expr) +
+    others <- inCode +
       sum(counts[!names(counts) %in% perRow]) +
       unseen
     return(result(largest, length(largest) == 0L || others >= n))
@@ -2753,9 +2800,9 @@ storeOwnCall <- function(expr, values, reads, own, n, env, place) {
   ]
   seen <- utils::hashtab()
   byName <- readByName(expr)
-  count <- countValues(c(list(expr), values, byName, own), seen)
   # each piece of code, with the numbers it reads by name written in it
   code <- list(writeNumbers(expr, values))
+  count <- countValues(c(code, values, byName, own), seen)
   isUnseen <- is.null(byName) || readsByWays(expr, place)
   functions <- list()
   utils::maphash(seen, function(part, ...) {
@@ -2787,11 +2834,11 @@ storeOwnCall <- function(expr, values, reads, own, n, env, place) {
 
 ## Whether code may read a variable that it does not name as one.
 readsByWays <- function(expr, place) {
-  ways <- c("get", "get0", "mget", "dynGet", "eval", "evalq")
-  any(ways %in% all.names(expr)) ||
+  any(waysByString %in% all.names(expr)) ||
     length(namesByString(expr, list(), place)) > 0L
 }
 
+## An expression with the numbers it reads by name written in it.
 writeNumbers <- function(expr, values) {
   isNumber <- vapply(values, function(x) is.numeric(x) && length(x) == 1L, NA)
   do.call(substitute, list(expr, values[isNumber]))

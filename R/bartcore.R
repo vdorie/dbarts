@@ -1948,6 +1948,9 @@ bartcoreSamplerSetPredictor <- function(
           column
         )
       )
+      if (any(installed)) {
+        dropOutsideValues(sampler)
+      }
       recordMissingSeen(sampler, ptr)
     })
     return(list(value = installed, visible = TRUE, kept = NULL))

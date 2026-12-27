@@ -465,7 +465,12 @@ for (term in c(
   "ifelse(1:40 > 20, x1, 0)",
   "x1 + rep(0:1, each = 4 * 5)",
   "x1 + rep(1:2^3, 5)",
-  "rep(x1[1:20], 2)"
+  "rep(x1[1:20], 2)",
+  "x1 + seq(0.1, 4, 0.1)",
+  "x1 + seq(0.1, 4, by = 1 / 10)",
+  "ifelse(x1 > 0, 1:40, 0)",
+  "ifelse(x1 > 0, seq_len(n), 0)",
+  "ifelse(x1 > 0, seq(0.1, 4, 0.1), 0)"
 )) {
   expect_identical(neededBy(sprintf("I(%s)", term)), NA, info = term)
   expect_identical(neededBy(sprintf("x1 + offset(%s)", term)), NA, info = term)
@@ -486,11 +491,22 @@ for (rows in newRows) {
     "have no value for the fit's response"
   )
 }
+# a table written out in a term holds for any rows, however long it is
+for (term in c(
+  "findInterval(x1, seq(-3, 3, 0.05))",
+  "approx(seq(-5, 5, 0.1), seq(-5, 5, 0.1)^2, x1)$y",
+  "I(g %in% seq(2, 200, 2))",
+  "I(c(5, 1, 3, 2)[g])",
+  "I(rep(1:4, 10)[g])"
+)) {
+  expect_null(neededBy(term), info = term)
+}
 # what follows the rows, in their order or by their number, goes on
 for (term in c(
   "I(c(0, head(x1, -1)) * k)",
   "I(x1 + rep(0:1, length.out = length(x1)))",
-  "I(ave(x1, g))"
+  "I(ave(x1, g))",
+  "I(sin(2 * pi * cumsum(x1) / 365))"
 )) {
   expect_null(neededBy(term), info = term)
 }
@@ -750,6 +766,126 @@ for (term in c("{ own <- x1; own * 2 }", "{ last <<- x1; last * 2 }")) {
   )
 }
 
+# a variable found by a name that is put together, or in an attached table ---
+
+assign("dbartsTestValues", v, envir = globalenv())
+assign("dbartsTestConstant", 2, envir = globalenv())
+attach(list(attachedValues = v, attachedConstant = 2), name = "dbartsTestTable")
+withDoors <- function(term, check) {
+  term <- str2lang(term)
+  check(fitTo(eval(bquote(y ~ x1 + .(term)))))
+  check(fitTo(eval(bquote(y ~ x1 + offset(.(term))))))
+  check(eval(bquote(fitTo(y ~ x1, offset = .(term)))))
+  check(fitTo(eval(bquote(y ~ forest(x1) + forest(x1, basis = .(term))))))
+}
+for (term in c(
+  "I(x1 + get(paste0('dbartsTest', 'Values')))",
+  "ifelse(x1 > 0, get(paste0('dbartsTest', 'Values')), 0)",
+  "ifelse(x1 > 0, get(sprintf('dbartsTest%s', 'Values')), 0)",
+  "ifelse(x1 > 0, eval(str2lang(paste0('dbartsTest', 'Values'))), 0)",
+  "ifelse(x1 > 0, attachedValues, 0)",
+  "ifelse(x1 > 0, get('attachedValues'), 0)",
+  "ifelse(x1 > 0, get(paste0('attached', 'Values')), 0)"
+)) {
+  name <- if (grepl("attached", term)) "attachedValues" else "dbartsTestValues"
+  withDoors(term, function(fit) {
+    for (rows in newRows) {
+      expect_error(predict(fit, rows), "one value|missing", info = term)
+      rows[[name]] <- rows$v
+      expect_equal(length(predict(fit, rows)), 6L * nrow(rows), info = term)
+    }
+  })
+}
+withDoors(
+  "ifelse(x1 > 0, as.environment('dbartsTestTable')$attachedValues, 0)",
+  function(fit) expect_error(predict(fit, newRows[[1L]]), "one value")
+)
+# as a response and as weights
+for (written in expression(
+  I(y + get(paste0("dbartsTest", "Values"))),
+  ifelse(y > 0, get(paste0("dbartsTest", "Values")), 0),
+  ifelse(y > 0, get("attachedValues"), 0)
+)) {
+  outside <- fitTo(eval(bquote(.(written) ~ x1)))
+  for (rows in newRows) {
+    expect_error(
+      model.frame(outside, data = cbind(rows, y = rows$x1)),
+      "have no value for the fit's response"
+    )
+  }
+}
+outside <- fitTo(y ~ x1, weights = exp(get("attachedValues")))
+expect_warning(
+  predict(outside, newRows[[1L]], type = "ppd"),
+  "add the column 'attachedValues'"
+)
+# a constant is used, with no message
+for (term in c(
+  "I(x1 * get(paste0('dbartsTest', 'Constant')))",
+  "I(x1 * attachedConstant)",
+  "I(x1 * get('attachedConstant'))"
+)) {
+  inside <- list()
+  withDoors("I(x1 * 2)", function(fit) inside[[length(inside) + 1L]] <<- fit)
+  door <- 0L
+  withDoors(term, function(fit) {
+    door <<- door + 1L
+    for (rows in newRows) {
+      expect_silent(result <- predict(fit, rows))
+      expect_equal(result, predict(inside[[door]], rows), info = term)
+    }
+  })
+}
+# a function of the user's that finds them so, reads an option or makes them
+options(dbarts.test.values = v, dbarts.test.constant = 2)
+own <- list(
+  function(x) ifelse(x > 0, get("dbartsTestValues"), 0),
+  function(x) ifelse(x > 0, get(paste0("dbartsTest", "Values")), 0),
+  function(x) ifelse(x > 0, get("attachedValues"), 0),
+  function(x) ifelse(x > 0, getOption("dbarts.test.values"), 0),
+  function(x) ifelse(x > 0, options()$dbarts.test.values, 0),
+  function(x) ifelse(x > 0, seq(0.1, 4, 0.1), 0)
+)
+for (ownFunction in own) {
+  outside <- fitTo(y ~ forest(x1) + forest(x1, basis = ownFunction(x1)))
+  weighted <- fitTo(y ~ x1, weights = 1 + abs(ownFunction(x1)))
+  for (rows in newRows) {
+    expect_error(
+      predict(outside, rows),
+      "fit again",
+      info = deparse1(body(ownFunction))
+    )
+    expect_warning(
+      predict(weighted, rows, type = "ppd"),
+      "for the training rows alone",
+      info = deparse1(body(ownFunction))
+    )
+  }
+}
+# and one that reads or makes nothing of the kind; in a test file options() is
+# tinytest's own
+own <- list(
+  function(x) x * getOption("dbarts.test.constant"),
+  function(x) x * getOption("dbarts.test.none", 2),
+  function(x) {
+    old <- base::options(digits = 4)
+    on.exit(base::options(old))
+    x * 2
+  }
+)
+inside <- fitTo(y ~ forest(x1) + forest(x1, basis = I(x1 * 2)))
+for (ownFunction in own) {
+  outside <- fitTo(y ~ forest(x1) + forest(x1, basis = ownFunction(x1)))
+  weighted <- fitTo(y ~ x1, weights = exp(ownFunction(x1)))
+  for (rows in newRows) {
+    expect_equal(predict(outside, rows), predict(inside, rows))
+    expect_silent(predict(weighted, rows, type = "ppd"))
+  }
+}
+options(dbarts.test.values = NULL, dbarts.test.constant = NULL)
+detach("dbartsTestTable", character.only = TRUE)
+rm("dbartsTestValues", "dbartsTestConstant", envir = globalenv())
+
 # a forest's basis ------------------------------------------------------------
 
 b <- rep(c(-1, 1), length.out = n)
@@ -919,6 +1055,27 @@ expect_equal(
   curveOf(inFunction(y ~ forest(x1) + forest(x1, basis = multiplier))),
   curveOf(fitTo(y ~ forest(x1) + forest(x1, basis = b), cbind(d, b = b)))
 )
+# a basis that names no column of the data has a table as long as the data cut
+# by no subset, and is asked for what it was at the fit
+position <- rev(seq_len(n))
+inside <- NULL
+for (written in expression(long[position], I(b - mean(long)))) {
+  asColumn <- cbind(d, value = eval(written))
+  outside <- fitTo(
+    eval(bquote(y ~ forest(x1) + forest(x1, basis = .(written)))),
+    subset = c(TRUE, FALSE, TRUE, TRUE)
+  )
+  inside <- fitTo(
+    y ~ forest(x1) + forest(x1, basis = value),
+    asColumn,
+    subset = c(TRUE, FALSE, TRUE, TRUE)
+  )
+  expect_equal(curveOf(outside), curveOf(inside), info = deparse1(written))
+}
+passing <- b
+outside <- fitTo(y ~ forest(x1) + forest(x1, basis = passing))
+passing <- 7
+expect_error(predict(outside, newRows[[1L]][1L, ]), "'passing'")
 changing <- v
 outside <- fitTo(y ~ x1 + changing, offset = changing + 0)
 inside <- fitTo(y ~ x1 + v, whole, offset = v + 0)
@@ -966,6 +1123,13 @@ expect_error(model.frame(outside, subset = d$x1 > 0), "have been changed")
 outside <- fitTo(y ~ x1 + v)
 inside <- fitTo(y ~ x1 + v, whole)
 other <- transform(whole, v = rev(v))
+# one row's value is enough
+outside <- fitTo(y ~ x1 + v)
+installed <- outside$fit$setPredictor(v + 1e-8, "v", forceUpdate = "partial")
+expect_true(any(installed))
+expect_error(curveOf(outside), "give the rows as 'newdata'")
+expect_error(model.frame(outside, subset = d$x1 > 0), "have been changed")
+outside <- fitTo(y ~ x1 + v)
 outside$fit$setData(local({
   v <- rev(v)
   dbartsData(y ~ x1 + v, d)
