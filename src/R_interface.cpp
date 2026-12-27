@@ -283,8 +283,9 @@ static SEXP getMaxSIMDInstructionSet() {
 /// snapshot values are pinned to the reference build, so this string is what
 /// decides whether such a test may run at all; it must never be derived from
 /// anything but the macro. simd.level is misc_simd_getMaxSIMDInstructionSet(),
-/// which is both the level misc_simd_init() installed at load and the value
-/// the R-level SIMD tests already dispatch on - one source of truth, not two.
+/// the level of the processor, which the R-level SIMD tests read too. The object
+/// may carry nothing for it: misc_simd_init() installs what it does carry at or
+/// below it.
 /// fp.contract is the multiply-add contraction this file's C++ compile ran
 /// under: "on" (within one expression only) for the reference build, which
 /// configure refuses without -ffp-contract=on, and for clang at its default
