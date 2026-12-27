@@ -190,13 +190,15 @@ BranchScore logLikelihoodForBranch(const MoveContext& ctx, const L& leaf,
 /// The chosen rows of \p rows as logLikelihoodForBranch() takes them for the
 /// tree they were chosen in.
 template <typename L, TreeRows Rows>
-const index_t* rowsToScore(const Tree& tree, Rows& rows) {
+const index_t* rowsToScore(const ColumnStore& data, const Tree& tree,
+                           Rows& rows) {
   if constexpr (scoresFromSums<L>) {
+    (void) data;
     (void) tree;
     (void) rows;
     return nullptr;
   } else {
-    return rows.listLeaves(tree);
+    return rows.listLeaves(data, tree);
   }
 }
 
@@ -730,7 +732,7 @@ void cutProbe(const MoveContext& ctx, const L& leaf, Tree& tree, Rows& rows,
                   prior.treeLogProbability(tree, ctx.data, leftChild + 1);
   rows.choose(tree, node);
   BranchScore xScore = logLikelihoodForBranch(
-    ctx, leaf, tree, node, rowsToScore<L>(tree, rows), y, sigma);
+    ctx, leaf, tree, node, rowsToScore<L>(ctx.data, tree, rows), y, sigma);
 
   static thread_local Tree::SubtreeSnapshot snapshot;
   const State& s = state();
@@ -860,8 +862,8 @@ void nogProbe(const MoveContext& ctx, const L& leaf, Tree& tree, Rows& rows,
       // weights the move draws from
       const Rule incumbent = tree.at(node).rule;
       rows.choose(tree, node);
-      enumerateNogRuleNeighborhood(ctx, leaf, tree, node, rows.listLeaves(tree),
-                                   y, sigma);
+      enumerateNogRuleNeighborhood(ctx, leaf, tree, node,
+                                   rows.listLeaves(ctx.data, tree), y, sigma);
       std::size_t incumbentIndex = 0;
       bool foundIncumbent = false;
       logWeight.clear();
@@ -1196,7 +1198,8 @@ double birthOrDeathMove(const MoveContext& ctx, const L& leaf, ext_rng* rng,
     double oldPriorProbability = 1.0 - parentPriorGrowthProbability;
     rows.choose(tree, nodeToChange);
     BranchScore oldScore = logLikelihoodForBranch(
-      ctx, leaf, tree, nodeToChange, rowsToScore<L>(tree, rows), y, sigma);
+      ctx, leaf, tree, nodeToChange, rowsToScore<L>(ctx.data, tree, rows), y,
+      sigma);
 
     // The proposal rule is drawn from the prior, so its density cancels with
     // the prior's in the acceptance ratio.
@@ -1315,7 +1318,7 @@ double birthOrDeathMove(const MoveContext& ctx, const L& leaf, ext_rng* rng,
     double rightPriorGrowthProbability = ctx.treePrior.growthProbability(
       tree, ctx.data, tree.at(nodeToChange).leftChild + 1);
     rows.choose(tree, nodeToChange);
-    const index_t* const oldRows = rowsToScore<L>(tree, rows);
+    const index_t* const oldRows = rowsToScore<L>(ctx.data, tree, rows);
     BranchScore oldScore = logLikelihoodForBranch(ctx, leaf, tree, nodeToChange,
                                                   oldRows, y, sigma);
     // the merged leaf's sums are its children's together, which neither of
@@ -1554,7 +1557,7 @@ double metropolisJumpToRule(const MoveContext& ctx, const L& leaf, ext_rng* rng,
   const double belowX = logPriorBelow();
   rows.choose(tree, nodeIndex);
   const BranchScore xScore = logLikelihoodForBranch(
-    ctx, leaf, tree, nodeIndex, rowsToScore<L>(tree, rows), y, sigma);
+    ctx, leaf, tree, nodeIndex, rowsToScore<L>(ctx.data, tree, rows), y, sigma);
 
   tree.snapshotSubtree(nodeIndex, ctx.scratch.snapshot);
   const auto putBack = [&] {
@@ -1954,7 +1957,7 @@ double swapMove(const MoveContext& ctx, const L& leaf, ext_rng* rng, Tree& tree,
   double xLogPi = ctx.treePrior.treeLogProbability(tree, ctx.data, parent);
   rows.choose(tree, parent);
   BranchScore xScore = logLikelihoodForBranch(
-    ctx, leaf, tree, parent, rowsToScore<L>(tree, rows), y, sigma);
+    ctx, leaf, tree, parent, rowsToScore<L>(ctx.data, tree, rows), y, sigma);
 
   tree.snapshotSubtree(parent, ctx.scratch.snapshot);
   // as in metropolisJumpToRule, a throw while T' is in place puts T back
@@ -2177,7 +2180,7 @@ double ruleGibbsMove(const MoveContext& ctx, const L& leaf, ext_rng* rng,
     std::size_t numScanned = 0;
     rows.choose(tree, nodeToDraw);
     bool anyCandidate = enumerateNogRuleNeighborhood(
-      ctx, leaf, tree, nodeToDraw, rows.listLeaves(tree), y, sigma,
+      ctx, leaf, tree, nodeToDraw, rows.listLeaves(ctx.data, tree), y, sigma,
       &numScanned);
     const std::vector<NogRuleCandidate>& candidates(ctx.scratch.candidates);
     if (!anyCandidate) {

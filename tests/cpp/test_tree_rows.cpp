@@ -183,7 +183,7 @@ private:
     const std::vector<index_t> expected =
       walked(tree_, table_.data, isUnder_, node);
     listed_ &= std::equal(expected.begin(), expected.end(),
-                          rows_.listLeaves(tree_));
+                          rows_.listLeaves(table_.data, tree_));
   }
 
   /// Parts the chosen rows by the rules now below \p node and holds the list
@@ -361,9 +361,46 @@ private:
        weighed_ = true, marked_ = true;
 };
 
+/// Tree::rowsReachEveryLeaf(), which reads no further than it has to: a leaf
+/// that one row alone reaches is found wherever that row lies, and one that no
+/// row reaches never is.
+void testRowsReachEveryLeaf() {
+  bool found = true, missed = true, kept = true;
+  for (const std::size_t n : {std::size_t{2}, std::size_t{64}, std::size_t{65},
+                              std::size_t{193}, std::size_t{9000}}) {
+    for (const std::size_t alone :
+         {std::size_t{0}, std::size_t{63}, std::size_t{64}, std::size_t{191},
+          std::size_t{192}, n / 2, n - 1}) {
+      if (alone >= n) continue;
+      std::vector<double> x(2 * n, 0.0);
+      x[alone] = 1.0;
+      for (std::size_t i = 0; i < n; ++i)
+        x[n + i] = static_cast<double>(i % 2);
+      ColumnStore data;
+      built(data.build(x.data(), n, 2, 10, false, nullptr, nullptr, 0, nullptr));
+      Tree tree;
+      tree.initialize(n);
+      Rule rule;
+      rule.variableIndex = 0;
+      rule.setSplitIndex(0);
+      tree.splitLeaf(0, rule);
+      std::vector<std::size_t> counts;
+      found &= tree.rowsReachEveryLeaf(data, counts);
+      rule.variableIndex = 1;
+      tree.splitLeaf(tree.at(0).leftChild + 1, rule);
+      missed &= !tree.rowsReachEveryLeaf(data, counts);
+      kept &= tree.at(0).numObservations == n;
+    }
+  }
+  check(found, "a leaf that one row reaches is reached, wherever the row lies");
+  check(missed, "a leaf that no row reaches is not");
+  check(kept, "asking leaves the tree its counts");
+}
+
 }  // namespace
 
 void runTreeRowsTests() {
+  testRowsReachEveryLeaf();
   const std::uint64_t savedRngState = rngState;
   rngState = 20261227u;
   for (const std::size_t n : {std::size_t{12}, std::size_t{300},

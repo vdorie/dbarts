@@ -905,7 +905,8 @@ public:
   template <typename AtLeaf>
   void placeRows(const ColumnStore& data, const AtLeaf& atLeaf) {
     clearCountsBelow(0);
-    routeEveryRow(data, [&](int32_t leaf, const index_t* rows, size_t count) {
+    routeRowsBetween(data, 0, data.numObservations,
+                     [&](int32_t leaf, const index_t* rows, size_t count) {
       at(leaf).numObservations += count;
       atLeaf(leaf, rows, count);
     });
@@ -917,16 +918,25 @@ public:
     placeRows(data, [](int32_t, const index_t*, size_t) {});
   }
 
-  /// Whether a training row reaches every leaf by the rules as they stand. The
-  /// tree keeps the counts it holds; \p counts is scratch, and with room for
-  /// one a node nothing is allocated.
+  /// Whether a training row reaches every leaf by the rules as they stand,
+  /// reading rows from the first until one has reached each, and no more than
+  /// about twice as many as that takes. The tree keeps the counts it holds; \p
+  /// counts is scratch, and with room for one a node nothing is allocated.
   bool rowsReachEveryLeaf(const ColumnStore& data,
                           std::vector<size_t>& counts) const {
     counts.assign(nodes.size(), 0);
-    routeEveryRow(data, [&](int32_t leaf, const index_t*, size_t count) {
-      counts[static_cast<size_t>(leaf)] += count;
-    });
-    return leavesAreCountedBelow(0, counts);
+    size_t first = 0, last = 64;  // fewer cost as much to hand over as to route
+    do {
+      last = std::min(last, data.numObservations);
+      routeRowsBetween(data, first, last,
+                       [&](int32_t leaf, const index_t*, size_t count) {
+        counts[static_cast<size_t>(leaf)] += count;
+      });
+      if (leavesAreCountedBelow(0, counts)) return true;
+      first = last;
+      last *= 2;
+    } while (first < data.numObservations);
+    return false;
   }
 
   /// Whether no bottom node is empty (leafIsEmpty): the set of trees the moves
@@ -1040,10 +1050,12 @@ public:
               node.leftChild + 1);
   }
 
-  /// routeRows() from the root for every training row, a block at a time.
+  /// routeRows() from the root for the training rows of [\p begin, \p end), a
+  /// block at a time.
   template <typename AtLeaf>
-  void routeEveryRow(const ColumnStore& data, const AtLeaf& atLeaf) const {
-    forEachRowBlock(0, data.numObservations,
+  void routeRowsBetween(const ColumnStore& data, size_t begin, size_t end,
+                        const AtLeaf& atLeaf) const {
+    forEachRowBlock(begin, end,
                     [&](index_t* rows, size_t count, index_t* spare) {
       routeRows(data, data.train, rows, count, spare, atLeaf);
     });

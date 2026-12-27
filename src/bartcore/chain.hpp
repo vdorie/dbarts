@@ -2483,7 +2483,7 @@ public:
     const Tree& tree(forest.trees[t]);
     auto rows = treeRows(forest, t);
     rows.choose(tree, 0);
-    tree.forEachLeaf(0, rows.listLeaves(tree), take);
+    tree.forEachLeaf(0, rows.listLeaves(data_, tree), take);
   }
 
   /// Takes the sums of the leaves of \p forest's tree \p t, a mean forest's or
@@ -2494,7 +2494,7 @@ public:
     Tree& tree(forest.trees[t]);
     auto rows = treeRows(forest, t);
     rows.choose(tree, 0);
-    tree.sumLeaves(0, rows.listLeaves(tree), y, weights);
+    tree.sumLeaves(0, rows.listLeaves(data_, tree), y, weights);
   }
 
   /// Merges in \p tree what collapseEmptyNodes() would, each leaf weighed by
@@ -4635,26 +4635,12 @@ public:
         // vector leaves read raw covariate values: pick up the installed ones
         if constexpr (L::hasVectorParams)
           forest.leaf.regatherTrainingCovariates(data_);
-        for (size_t k = 0; k < survivors.size(); ++k) {
-          size_t t = survivors[k];
-          Tree& tree(forest.trees[t]);
+        for (size_t t : survivors) {
           // while the rows are where the fits totalFits still sums have them
           subtractTreeFitsFromTotal(forest, t);
-          if constexpr (leafIsConstant) {
-            setTreeFits(forest, t, params[t]);
-            const double* mu = forest.muByTree[t].data();
-            double* total = forest.totalFits.data();
-            treeRows(forest, t).place(
-              data_, tree,
-              [&](int32_t leaf, const index_t* rows, size_t count) {
-                const double value = mu[leaf];
-                for (size_t m = 0; m < count; ++m) total[rows[m]] += value;
-              });
-          } else {
-            treeRows(forest, t).place(data_, tree);
-            setTreeFits(forest, t, params[t]);
-            addTreeFitsToTotal(forest, t);
-          }
+          treeRows(forest, t).place(data_, forest.trees[t]);
+          setTreeFits(forest, t, params[t]);
+          addTreeFitsToTotal(forest, t);
         }
       }
     }
@@ -8565,7 +8551,7 @@ private:
     BARTCORE_COUNT_PATH(L, Path::leafSumsByLeaf);
     MappedRows rows = treeRows(forest, t);
     rows.choose(tree, 0);
-    sumLeavesRead(forest.leaf, tree, 0, rows.listLeaves(tree),
+    sumLeavesRead(forest.leaf, tree, 0, rows.listLeaves(data_, tree),
                   forest.treeY.data(), weights);
   }
 

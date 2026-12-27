@@ -126,9 +126,7 @@ public:
   template <typename ResidT>
   void sumLeavesUnder(std::int32_t node, const ResidT* y,
                       const double* weights) {
-    bartcore::MappedRows& its = rows();
-    its.choose(*this, node);
-    sumLeaves(node, its.listLeaves(*this), y, weights);
+    sumLeaves(node, rowsAt(node), y, weights);
   }
 
 private:

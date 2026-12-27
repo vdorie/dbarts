@@ -61,7 +61,6 @@ private:
   std::vector<index_t> list_, spare_;
   LeafSet chosen_;
   std::vector<std::int32_t> leaves_;
-  std::vector<index_t> nextOfLeaf_;
 };
 
 /// The rows of tree t of a forest, each held as the leaf it is in and nowhere
@@ -89,30 +88,19 @@ public:
   }
 
   /// Puts every row in the leaf the tree takes it to and counts them
-  /// (Tree::placeRows), handing them on to \p atLeaf. The map is made able to
-  /// name the tree's nodes first, which allocates only where the tree has
-  /// grown.
-  template <typename AtLeaf>
-  void place(const ColumnStore& data, Tree& tree, const AtLeaf& atLeaf) {
+  /// (Tree::placeRows). The map is made able to name the tree's nodes first,
+  /// which allocates only where the tree has grown.
+  void place(const ColumnStore& data, Tree& tree) {
     map_.provideFor(tree.nodes.size());
     map_.withRows([&](auto rowsOf) {
-      const RecordLeaf record{rowsOf(t_)};
-      tree.placeRows(data, [&](std::int32_t leaf, const index_t* rows,
-                               std::size_t count) {
-        record(leaf, rows, count);
-        atLeaf(leaf, rows, count);
-      });
+      tree.placeRows(data, RecordLeaf{rowsOf(t_)});
     });
-  }
-  void place(const ColumnStore& data, Tree& tree) {
-    place(data, tree, [](std::int32_t, const index_t*, std::size_t) {});
   }
 
   /// Takes the rows under \p nodeIndex for the calls below.
   void choose(const Tree& tree, std::int32_t nodeIndex) {
     node_ = nodeIndex;
     split_ = false;
-    inOrder_ = nullptr;
     std::vector<std::int32_t>& leaves = scratch_.leaves_;
     leaves.clear();
     tree.fillBottom(nodeIndex, leaves);
@@ -123,34 +111,14 @@ public:
   }
 
   /// The chosen rows leaf after leaf, as Tree::forEachLeaf() takes them, the
-  /// tree being as it was when they were chosen. The list stands until the next
-  /// is asked for.
-  const index_t* listLeaves(const Tree& tree) {
-    const std::vector<std::int32_t>& leaves = scratch_.leaves_;
-    if (leaves.size() == 1) {
-      listInOrder(list_);
-      return inOrder_ = list_;
-    }
-    std::vector<index_t>& next = scratch_.nextOfLeaf_;
-    next.resize(tree.nodes.size());
-    std::size_t first = 0;
-    for (const std::int32_t leaf : leaves) {
-      next[static_cast<std::size_t>(leaf)] = static_cast<index_t>(first);
-      first += tree.at(leaf).numObservations;
-    }
-    map_.withRows([&](auto rowsOf) {
-      const LeafOfRow leafOf{rowsOf(t_)};
-      const auto put = [&](std::size_t i) BARTCORE_ALWAYS_INLINE {
-        list_[next[leafOf(i)]++] = static_cast<index_t>(i);
-      };
-      if (node_ == 0) {
-        for (std::size_t i = 0; i < numRows(); ++i) put(i);
-      } else {
-        const std::size_t count = listInOrder(spare_);
-        for (std::size_t k = 0; k < count; ++k) put(spare_[k]);
-        inOrder_ = spare_;
-      }
-    });
+  /// tree and its rules being as they were when the rows were chosen. The list
+  /// stands until the next is asked for.
+  const index_t* listLeaves(const ColumnStore& data, const Tree& tree) {
+    const std::size_t count = listInOrder(list_);
+    // by the rules, which say what the map does: to part a list at each split
+    // costs a fraction of counting it by the leaves the map has
+    tree.routeRows(data, data.train, list_, count, spare_,
+                   [](std::int32_t, const index_t*, std::size_t) {}, node_);
     return list_;
   }
 
@@ -159,13 +127,7 @@ public:
   /// asked for, and is for the caller to part further.
   index_t* split(const ColumnStore& data, Tree& tree) {
     // a split root's rows are all there are, and nothing reads their list
-    if (node_ != 0 || tree.at(0).isBottom()) {
-      if (inOrder_ == spare_)
-        std::swap(list_, spare_);
-      else if (inOrder_ == nullptr)
-        listInOrder(list_);
-    }
-    inOrder_ = nullptr;
+    if (node_ != 0 || tree.at(0).isBottom()) listInOrder(list_);
     tree.partitionBelow(data, node_, list_, spare_);
     split_ = true;
     return list_;
@@ -313,13 +275,10 @@ private:
   LeafMap& map_;
   std::size_t t_;
   RowScratch& scratch_;
-  // the scratch's two lists, whichever way round
-  index_t* list_;
+  index_t* list_;  // the scratch's two lists
   index_t* spare_;
   std::int32_t node_ = invalidNode;
   bool split_ = false;  // whether list_ is what split() made
-  // the one of the two that has the chosen rows ascending, if either does
-  const index_t* inOrder_ = nullptr;
 };
 
 /// Puts lists of rows in ascending order, for StoredRows, whose leaves lie in
@@ -393,17 +352,12 @@ public:
   /// Puts every row in the root.
   void reset() noexcept { std::iota(rows_, rows_ + numRows_, index_t{0}); }
 
-  /// Puts every row in the leaf the tree takes it to and counts them, handing
-  /// them on to \p atLeaf leaf by leaf. Allocates nothing.
-  template <typename AtLeaf>
-  void place(const ColumnStore& data, Tree& tree, const AtLeaf& atLeaf) {
+  /// Puts every row in the leaf the tree takes it to and counts them. Allocates
+  /// nothing.
+  void place(const ColumnStore& data, Tree& tree) {
     tree.giveRows(0, numRows_);
     if (tree.hasSingleNode()) reset();
     tree.partitionBelow(data, 0, rows_, scratch_.spare());
-    tree.forEachLeaf(0, rows_, atLeaf);
-  }
-  void place(const ColumnStore& data, Tree& tree) {
-    place(data, tree, [](std::int32_t, const index_t*, std::size_t) {});
   }
 
   /// Takes the rows under \p nodeIndex for the calls below.
@@ -415,7 +369,9 @@ public:
 
   /// The chosen rows leaf after leaf, as Tree::forEachLeaf() takes them, the
   /// tree being as it was when they were chosen.
-  const index_t* listLeaves(const Tree&) const { return first_; }
+  const index_t* listLeaves(const ColumnStore&, const Tree&) const {
+    return first_;
+  }
 
   /// The chosen rows parted among the leaves now below their node, which get
   /// their counts (Tree::partitionBelow). The list stands until the next is
@@ -467,7 +423,7 @@ concept TreeRows =
     { rows.reset() } noexcept;
     { rows.place(data, tree) };
     { rows.choose(tree, node) };
-    { rows.listLeaves(tree) } -> std::same_as<const index_t*>;
+    { rows.listLeaves(data, tree) } -> std::same_as<const index_t*>;
     { rows.split(data, tree) } -> std::same_as<index_t*>;
     { rows.keep(data, tree) } noexcept;
     { rows.rowsOfLeaf(tree, node) } -> std::same_as<OneList>;
