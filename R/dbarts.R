@@ -4313,11 +4313,6 @@ dbartsSampler <- setRefClass(
       )
       numBurnIn <- resolveRunCount(numBurnIn, "numBurnIn")
       numSamples <- resolveRunCount(numSamples, "numSamples")
-      # ahead of the draws, so that a warning turned into an error leaves the
-      # sampler as it was; a run of burn-in alone makes no test draws
-      if (testOffsetNoted && !isTRUE(numSamples == 0L)) {
-        warnTestOffsetMissing(.self)
-      }
 
       samples <- runStoringState(
         .self,
@@ -4479,6 +4474,8 @@ dbartsSampler <- setRefClass(
           installing
         }
       }
+      # new test rows the original has yet to speak of are the copy's too
+      dupe$testOffsetNoted <- testOffsetNoted
       dupe
     },
     show = function() {

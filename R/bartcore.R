@@ -580,7 +580,8 @@ bartcoreSamplerRun <- function(
   layout = NULL,
   call = NULL
 ) {
-  control <- samplerFields(sampler)$control
+  fields <- samplerFields(sampler)
+  control <- fields$control
   numBurnIn <- coerceOrError(numBurnIn, "integer")
   numSamples <- coerceOrError(numSamples, "integer")
   if (length(numBurnIn) != 1L) {
@@ -611,6 +612,12 @@ bartcoreSamplerRun <- function(
   }
   if (numBurnIn == 0L && numSamples == 0L) {
     stop("either number of burn-in or samples must be positive", call. = FALSE)
+  }
+
+  # ahead of the draws, so that a warning turned into an error leaves the
+  # sampler as it was; a run that keeps no draws has none of the test rows
+  if (fields$testOffsetNoted && numSamples > 0L) {
+    warnTestOffsetMissing(sampler)
   }
 
   # keepFits is a per-RUN argument at the .Call boundary, but this layer's

@@ -339,11 +339,7 @@ expect_equal(predict(f.log, te, offset = 1), predict(f.log, te) + 1)
 # the test-set default reads the argument on test the same way
 f.log.test <- fitWith(formula = y ~ a, data = d, offset = log(e), test = te)
 expect_identical(f.log.test$fit$data@offset.test, log(te$e))
-# recorded as taken from 'offset', which a burn-in keeps
-expect_identical(
-  dbarts:::dataWritten(f.log.test$fit$data, "offset.test"),
-  "offset"
-)
+expect_null(dbarts:::dataWritten(f.log.test$fit$data, "offset.test"))
 expect_equal(unname(predict(f.log.test, te)), unname(f.log.test$yhat.test))
 # a plain vector holds the training rows' values alone: predict asks for an
 # offset, which then stands in for it

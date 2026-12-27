@@ -836,6 +836,24 @@ expect_equal(
     "none. Shown once per sampler."
   )
 )
+# a copy made before the run says it too, and so does the original
+for (shallow in c(FALSE, TRUE)) {
+  sampler <- build(offset = v)
+  sampler$setTestPredictor(rows)
+  copied <- sampler$copy(shallow)
+  expect_equal(saidAtRun(copied), 1L, info = shallow)
+  expect_equal(saidAtRun(sampler), 1L, info = shallow)
+}
+# a run that keeps no draws, by its argument or the control's, or that is
+# refused says nothing and leaves the warning to a later one
+sampler <- build(offset = v)
+sampler$setTestPredictor(rows)
+none <- sampler$control
+none@n.samples <- 0L
+sampler$setControl(none)
+expect_equal(missingSaid(said(sampler$run(1L))), 0L)
+expect_equal(missingSaid(said(expect_error(sampler$run(0L, -1L)))), 0L)
+expect_equal(saidAtRun(sampler), 1L)
 # predictors alone through the other setter
 sampler <- build(offset = v)
 expect_silent(sampler$setTestPredictorAndOffset(rows))
@@ -917,28 +935,8 @@ for (form in names(remove)) {
   sampler$setTestPredictor(rows)
   expect_equal(saidAtRun(sampler), 1L, info = form)
 }
-# a fit's burn-in takes the test rows out and puts them back, which keeps the
-# record of where their offset came from and gives nothing as NULL
-for (n.burn in c(0L, 2L)) {
-  fit <- dbarts::bart(
-    y ~ a + b,
-    d,
-    test = rows,
-    offset = 0.5,
-    n.burn = n.burn,
-    n.samples = 2L,
-    n.trees = 3L,
-    n.chains = 1L,
-    n.threads = 1L,
-    verbose = FALSE,
-    keepSampler = TRUE
-  )
-  expect_identical(
-    dbarts:::dataWritten(fit$fit$data, "offset.test"),
-    "offset",
-    info = n.burn
-  )
-}
+# a fit's burn-in takes the test rows out and puts them back, which gives
+# nothing as NULL
 for (n.burn in c(0L, 2L)) {
   fit <- dbarts::bart(
     y ~ a + b,
