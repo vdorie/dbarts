@@ -1,10 +1,10 @@
 # engine-abstractions: each question a row loop asks, answered once
 
 Status: PLANNED (dec-B987, with dec-B984 to dec-B986, dec-B988 to dec-B990 and dec-B994). Built in the slices below,
-each with its own board item. S0, S1b, S2, S3, S4, S4b, S6, S7a, S7b, S8, S9, S11a, S11b, S12 and L1 to L6 are on main; the calls
+each with its own board item. S0, S1b, S2, S3, S4, S4b, S6, S7a, S7b, S8, S9, S10, S11a, S11b, S12 and L1 to L6 are on main; the calls
 this plan makes are dec-A630, those made building S4 dec-A663, S1b dec-A671, S4b dec-A670, S3 with S9 dec-A672, S6 dec-A680,
-L2 to L6 dec-A665, S7a dec-A698, the normal draws that landed with it dec-A699, S7b dec-A706 and S8 with S11b
-dec-A713. Amended 2026-12-22 on main b9b4c0b54:
+L2 to L6 dec-A665, S7a dec-A698, the normal draws that landed with it dec-A699, S7b dec-A706, S8 with S11b
+dec-A713, S10 dec-A718 and the further axes of S11b's cells dec-A719. Amended 2026-12-22 on main b9b4c0b54:
 the latent draws' slices are ruled in (dec-B1004, dec-B1009), and [Order](#order) holds one order for this plan's
 landings, sampler-core-and-family-records (dec-B1006) and host-neutral-engine. Amended 2026-12-24: S7 takes all five
 steps of the trial builds (dec-B1030) and is eight landings, S7a to S7h, whose letters no longer mean what they did (C40
@@ -352,7 +352,7 @@ alternative.
   once the threads change. Alternative: at S4's end, and again when the threads change.
 - **C39. S11b builds the 160-cell grid;** each further axis comes with the slice that reaches it. Alternative: all of
   them in S11b, 3 to 4 hours for cells that wait on later slices. Done otherwise: the slices before S8 landed without
-  their axes, which came together after it.
+  their axes, which came together after it, on main at 48dee9d6e (dec-A719).
 - **C40. One order for every leaf sum, settled first (S7a):** by row number mod W, whatever loop, processor or leaf
   count; in single by blocks of 1,024. After it the map, the lists and the vector loops move no draw. W is ruled
   (dec-B1035): in double 4 on x86 and 8 on arm64, in single 8, in the reference build 8 throughout; S7a times 8 on x86
@@ -1577,6 +1577,8 @@ everything a user reads stay double.
 
 ### S10. R per-call costs
 
+On main 2026-12-27 (pull request 207, at 9f579f949; dec-A718).
+
 Built with outer-loop-call-overhead (Order 45), over every call of a loop and not only arm 7's three. An interrupt
 check asks R only when the last was 50 ms ago or more, inside [`userInterrupted`](../../src/host_r.cpp), and a
 faked interrupt of the tests still counts each poll; a method reads the sampler's fields from its environment, once;
@@ -1604,7 +1606,8 @@ Gate-only slices, reviewed at the R-surface tier.
   weighted gain at 5,000 rows is about a third on x86 and 7 percent on arm64 (S0's plan), and a library against
   itself, where 19 in 20 of the 95 percent intervals should cover 1.
 
-**S11b, landing C2: the source check, the cell test and the refusal reasons.** On main 2026-12-26 with S8 (dec-A713).
+**S11b, landing C2: the source check, the cell test and the refusal reasons.** On main 2026-12-26 with S8 (dec-A713);
+the cells' further axes on main 2026-12-27 (pull request 208, at 48dee9d6e; dec-A719).
 
 - tools/check-engine-shapes.R, run by lint.yaml: (1) `is_same_v<ResidT` in src/bartcore only on a line holding
   `static_assert`; (2) `columnIsSparse(` and `sparseColumn(` in src/bartcore only in data.hpp and rowtest.hpp, and
@@ -1638,8 +1641,8 @@ Gate-only slices, reviewed at the R-surface tier.
   other than a plain cut; test rows and predict route a row at a time (until S4). From S4b on, a
   cell with test rows also asserts that the test map was gathered and that it was rebuilt for fewer trees than the
   sweeps' trees in all (a rebuild of every tree every sweep is the fallback). S4, S7a, S7c and S7f each shrink the list in their
-  own landing; S5 and S6 turn refused cells into running ones. The further axes are in but for `createSamplerOverStore`,
-  whose sweep is the same; [README.md](README.md), under cpp-tests, says what the cells are, which slow ways are left
+  own landing; S5 and S6 turn refused cells into running ones. The further axes are on main but for `createSamplerOverStore`,
+  whose sweep is the same, and two slow ways they list are board linear-leaf-covariate-loops; [README.md](README.md), under cpp-tests, says what the cells are, which slow ways are left
   and what ends each. S5, S7c, S7f and S7h each change the test and that list. Of dec-B985's eight gaps, the grid with
   its later axes reaches 1 (rule), 3 (model kind with test rows), 4 (predict, live), 5 (model kind with sparse) and 7
   (uneven cuts); 6 (factory with single) is S6's bitwise test, and 2 and 8 are R-side and are composition-matrix.R's
