@@ -8849,8 +8849,8 @@ private:
   /// thousands of rows to 0.7 at 50.
   static constexpr double sliceWidth = 1.0;
   /// While the fits are still far from the counts the slice can reach hundreds
-  /// of log units, and one draw over all of it puts r where the working
-  /// response, near 1 / r at a count of 0, leaves no digit of the fits. The
+  /// of log units down, and one draw over all of it can put r near the least
+  /// double: the limit keeps a draw within this many widths of the last. The
   /// slice splits a limit at random, so it keeps the target at any limit.
   static constexpr int sliceStepLimit = 20;
 
