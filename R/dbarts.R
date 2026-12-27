@@ -716,7 +716,7 @@ dbartsControl <- function(
   n.burn = 200L,
   n.trees = NULL,
   n.chains = 4L,
-  n.threads = dbarts::defaultNumThreads(n.chains),
+  n.threads = defaultNumThreads(n.chains),
   n.thin = 1L,
   printEvery = 100L,
   printCutoffs = 0L,

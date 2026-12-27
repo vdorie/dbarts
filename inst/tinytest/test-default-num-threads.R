@@ -26,15 +26,15 @@ tryCatch(
       } else {
         Sys.setenv("_R_CHECK_LIMIT_CORES_" = value)
       }
-      expect_identical(dbarts::defaultNumThreads(100L), tasks(100L))
-      expect_identical(dbarts::defaultNumThreads(), tasks(Inf))
+      expect_identical(dbarts:::defaultNumThreads(100L), tasks(100L))
+      expect_identical(dbarts:::defaultNumThreads(), tasks(Inf))
     }
-    expect_identical(dbarts::defaultNumThreads(1L), tasks(1L))
+    expect_identical(dbarts:::defaultNumThreads(1L), tasks(1L))
     for (value in c("TRUE", "warn", "true", "WARN")) {
       Sys.setenv("_R_CHECK_LIMIT_CORES_" = value)
-      expect_identical(dbarts::defaultNumThreads(100L), capped(100L))
-      expect_identical(dbarts::defaultNumThreads(), capped(Inf))
-      expect_identical(dbarts::defaultNumThreads(1L), capped(1L))
+      expect_identical(dbarts:::defaultNumThreads(100L), capped(100L))
+      expect_identical(dbarts:::defaultNumThreads(), capped(Inf))
+      expect_identical(dbarts:::defaultNumThreads(1L), capped(1L))
     }
     # the defaults call it; a stated count is never capped, mc.cores is no
     # input to it. A count left out is marked as unwritten, so its value is
@@ -48,9 +48,9 @@ tryCatch(
       dbarts::dbartsControl(n.chains = 4L, n.threads = 4L)@n.threads,
       4L
     )
-    expect_identical(dbarts::defaultNumThreads(4L), capped(4L))
+    expect_identical(dbarts:::defaultNumThreads(4L), capped(4L))
     # no task count: the door of the caller refuses it, not this default
-    expect_identical(dbarts::defaultNumThreads(0), capped(Inf))
+    expect_identical(dbarts:::defaultNumThreads(0), capped(Inf))
   },
   finally = restore()
 )

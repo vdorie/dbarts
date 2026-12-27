@@ -66,4 +66,3 @@ reference:
   - makeModelMatrixFromDataFrame
   - dbartsMixedMatrix
   - guessNumCores
-  - defaultNumThreads
