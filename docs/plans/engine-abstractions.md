@@ -1,9 +1,10 @@
 # engine-abstractions: each question a row loop asks, answered once
 
 Status: PLANNED (dec-B987, with dec-B984 to dec-B986, dec-B988 to dec-B990 and dec-B994). Built in the slices below,
-each with its own board item. S0, S1b, S2, S3, S4, S4b, S6, S7a, S7b, S9, S11a, S12 and L1 to L6 are on main; the calls this
-plan makes are dec-A630, those made building S4 dec-A663, S1b dec-A671, S4b dec-A670, S3 with S9 dec-A672, S6 dec-A680,
-L2 to L6 dec-A665, S7a dec-A698, the normal draws that landed with it dec-A699 and S7b dec-A706. Amended 2026-12-22 on main b9b4c0b54:
+each with its own board item. S0, S1b, S2, S3, S4, S4b, S6, S7a, S7b, S8, S9, S11a, S11b, S12 and L1 to L6 are on main; the calls
+this plan makes are dec-A630, those made building S4 dec-A663, S1b dec-A671, S4b dec-A670, S3 with S9 dec-A672, S6 dec-A680,
+L2 to L6 dec-A665, S7a dec-A698, the normal draws that landed with it dec-A699, S7b dec-A706 and S8 with S11b
+dec-A713. Amended 2026-12-22 on main b9b4c0b54:
 the latent draws' slices are ruled in (dec-B1004, dec-B1009), and [Order](#order) holds one order for this plan's
 landings, sampler-core-and-family-records (dec-B1006) and host-neutral-engine. Amended 2026-12-24: S7 takes all five
 steps of the trial builds (dec-B1030) and is eight landings, S7a to S7h, whose letters no longer mean what they did (C40
@@ -432,7 +433,7 @@ code asks for.
 | G2 | the header stage S3, then its ports S4 and records S5 | engine, C header | none | on main | |
 | L1 | the Polya-Gamma unit draw's two cheap tests | engine | none | on main | |
 | D | S12 pnorm; S3 covariate count; S9 small loop fixes | engine | none | on main | |
-| C2 | S8 src/misc; S11b source check, cell test, refusal reasons | engine (S11b gate-only) | none | S2 (the partition files, the row-test types) | 5-13 |
+| C2 | S8 src/misc; S11b source check, cell test, refusal reasons | engine (S11b gate-only) | none | on main | |
 | H1 | S1b per-column n.cuts | R surface | none | on main | |
 | H2 | S6 store build and leaf chooser | engine | none | on main | |
 | E2 | S4b test-row leaf map, the off-sweep sites, `CovariateLeafModel` (C35) | engine, with help text | none | on main | |
@@ -631,6 +632,8 @@ else isRoot ? misc_partitionRange(...)           // missing sent left: one added
   neutral (C12). **Hours:** 10 to 16 (the width timed on both machines, the 200-row risk).
 
 ### S8. src/misc without per-instruction-set kernels
+
+On main 2026-12-26 (pull request 206, at 7a39da2ce), with S11b; the calls are dec-A713. The arm64 add file stays.
 
 - **Removes:** the moments code with no caller in the package and moments_sse2.c (W13; about 1,620 lines, the
   861 of moments_sse2.c and all of moments.c but the two sums of squares the engine calls (C22);
@@ -1596,7 +1599,7 @@ Gate-only slices, reviewed at the R-surface tier.
   weighted gain at 5,000 rows is about a third on x86 and 7 percent on arm64 (S0's plan), and a library against
   itself, where 19 in 20 of the 95 percent intervals should cover 1.
 
-**S11b, landing C2: the source check, the cell test and the refusal reasons.**
+**S11b, landing C2: the source check, the cell test and the refusal reasons.** On main 2026-12-26 with S8 (dec-A713).
 
 - tools/check-engine-shapes.R, run by lint.yaml: (1) `is_same_v<ResidT` in src/bartcore only on a line holding
   `static_assert`; (2) `columnIsSparse(` and `sparseColumn(` in src/bartcore only in data.hpp and rowtest.hpp, and
