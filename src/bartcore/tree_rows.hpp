@@ -101,6 +101,7 @@ public:
   void choose(const Tree& tree, std::int32_t nodeIndex) {
     node_ = nodeIndex;
     split_ = false;
+    inOrder_ = false;
     std::vector<std::int32_t>& leaves = scratch_.leaves_;
     leaves.clear();
     tree.fillBottom(nodeIndex, leaves);
@@ -115,6 +116,7 @@ public:
   /// stands until the next is asked for.
   const index_t* listLeaves(const ColumnStore& data, const Tree& tree) {
     const std::size_t count = listInOrder(list_);
+    inOrder_ = scratch_.leaves_.size() == 1;
     // by the rules, which say what the map does: to part a list at each split
     // costs a fraction of counting it by the leaves the map has
     tree.routeRows(data, data.train, list_, count, spare_,
@@ -127,9 +129,10 @@ public:
   /// asked for, and is for the caller to part further.
   index_t* split(const ColumnStore& data, Tree& tree) {
     // a split root's rows are all there are, and nothing reads their list
-    if (node_ != 0 || tree.at(0).isBottom()) listInOrder(list_);
+    if (!inOrder_ && (node_ != 0 || tree.at(0).isBottom())) listInOrder(list_);
     tree.partitionBelow(data, node_, list_, spare_);
     split_ = true;
+    inOrder_ = false;
     return list_;
   }
 
@@ -279,6 +282,9 @@ private:
   index_t* spare_;
   std::int32_t node_ = invalidNode;
   bool split_ = false;  // whether list_ is what split() made
+  // whether list_ holds the chosen rows in ascending order, as listLeaves()
+  // leaves those of one leaf and the split of a leaf wants them
+  bool inOrder_ = false;
 };
 
 /// Puts lists of rows in ascending order, for StoredRows, whose leaves lie in
