@@ -583,7 +583,8 @@ Notes on single workflows:
     precision, variance forest and test rows, with one forest of constant
     leaves. Beside them, over each storage and kind of rule: monotone, linear
     and gp leaves; two forests with amplitudes, and multinomial's; and a column
-    of 3 cuts or levels beside one of 1000 cuts or 300 levels. Every fit
+    of 3 cuts or levels beside one of 1000 cuts or 300 levels. One more has gp
+    leaves and rows of weight 0. Every fit
     predicts, a weighted one from kept trees and the others from the current
     ones, from a matrix (which R makes of a data frame), from columns of values
     and of codes (which the C interface takes), or from sparse columns.
@@ -593,18 +594,24 @@ Notes on single workflows:
     and growing from the root, threads, what runs between sweeps, and a tree
     past 256 nodes, which the leafmap suite has.
   - The slow ways that a slice of
-    [engine-abstractions.md](engine-abstractions.md) ends: constant and monotone
-    leaves scoring a branch by moving its rows (S7c), and every pass of the
-    variance forest (S7f). S7h turns the monotone and the several-forest cells
-    refused in single precision into fits, and S5 gives the forests with
-    amplitudes the test fits that the engine does not form for them today.
+    [engine-abstractions.md](engine-abstractions.md) ends: every tree stores the
+    lists of its leaves' rows, in which a swap, or a new rule above other rules,
+    is scored by moving the rows (S7c: no tree stores a list, and these moves
+    run on one list the chain lends); a gp leaf's rows are summed in every tree
+    though only a leaf past `gp(max.leaf.size = )` reads the sum (S7c); and the
+    variance forest moves rows to score a birth or a new rule of a leaf's parent
+    and sums its leaves after the residual (S7f). S7h turns the monotone and the
+    several-forest cells refused in single precision into fits, and S5 gives the
+    forests with amplitudes the test fits that the engine does not form for them
+    today.
+  - Those that a board item is for: `predict` with linear or gp leaves asks how
+    a covariate is stored at every cell where other columns are sparse or a
+    factor's come as codes; and a linear leaf's fits and predictions read the
+    number of covariates at each row, which nothing counts.
   - Those that stay: linear and gp leaves list the rows of each leaf, whose
-    covariates they read, and a linear leaf past 4 covariates reads their number
-    at each row.
-  - Those with neither a slice nor a reason: `predict` with linear or gp leaves
-    asks how a covariate is stored at every cell where other columns are sparse
-    or a factor's come as codes, and a gp leaf's rows are summed in every tree
-    though only a leaf past `gp(max.leaf.size = )` reads the sum.
+    covariates they read; a linear leaf past 4 covariates reads their number at
+    each row in its sums; and a gp leaf with a row of weight 0 is scored from a
+    copy of the others' kernel.
 - lint: tools/check-engine-shapes.R holds a few patterns of the engine's
   sources, those a second copy of a loop would bring back, to the files where
   each belongs, and plants a line for each to show that it is caught.

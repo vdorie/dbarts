@@ -81,6 +81,8 @@ struct Cell {
   /// Whether the first column has few cuts or levels and the second more than a
   /// byte counts, where they otherwise have the same number.
   bool unlikeColumns = false;
+  /// Whether every tenth row has weight zero.
+  bool withZeroWeights = false;
 
   std::string name() const {
     static const char* const kinds[] = {"cut", "missing left", "missing right",
@@ -92,6 +94,7 @@ struct Cell {
            kinds[static_cast<int>(kind)] +
            (unlikeColumns ? ", unlike columns" : "") +
            (weighted ? ", weighted" : ", unweighted") +
+           (withZeroWeights ? " with zeros" : "") +
            (single ? ", single" : ", double") +
            (withVariance ? ", variance forest" : "") +
            (withTest ? ", test rows" : "") + leaves[static_cast<int>(leaf)] +
@@ -112,6 +115,11 @@ struct Cell {
     if (!isFactor() || j >= numColumns) return 0;
     if (unlikeColumns) return j == 0 ? 3 : 300;
     return kind == RuleKind::pooledFactor ? 100 : 9;
+  }
+  /// The columns whose values a row's fit is formed from.
+  std::size_t numCovariates() const {
+    return leaf == LeafKind::linear || leaf == LeafKind::gp ? numLeafColumns
+                                                            : 0;
   }
   std::size_t numForests() const {
     return forests == Forests::one          ? 1
@@ -208,6 +216,8 @@ struct Rows {
                           : 0.5 + runif01());
       trials.push_back(1);
     }
+    if (cell.withZeroWeights)
+      for (std::size_t i = 0; i < numRows; i += 10) weights[i] = 0.0;
     for (std::size_t k = 0; k < numCategories; ++k)
       for (std::size_t i = 0; i < numRows; ++i)
         counts.push_back(k == static_cast<std::size_t>(
@@ -327,12 +337,13 @@ std::size_t takenByLeaves(Path path) {
 
 // ---- the slow ways ---------------------------------------------------------
 
-/// A slow way the cells may take, and what has to be built before the entry can
-/// go, or what keeps it. "No reason" is one that nothing planned ends.
+/// A slow way, what has to be built before the entry can go or what keeps it,
+/// and the cells that may take it, where isFor is null each that has its taker.
 struct SlowWay {
   const Taker& by;
   Path path;
   const char* why;
+  bool (*isFor)(const Cell&) = nullptr;
   bool seen = false;
 };
 SlowWay slowWays[] = {
@@ -357,26 +368,35 @@ SlowWay slowWays[] = {
   {linearLeaves, Path::branchByMoving,
    "a linear leaf is scored and drawn from the covariates of its rows"},
   {linearLeaves, Path::covariatesCountedByRow,
-   "a loop is compiled for each number of covariates, so they end at some one"},
+   "a loop that sums a leaf's rows is compiled for each number of covariates, "
+   "so they end at some one",
+   [](const Cell& cell) { return cell.numCovariates() > 4; }},
   {gpLeaves, Path::leafSumsByLeaf,
-   "no reason: no plan sums a gp leaf's rows, which only one too large for its "
-   "kernel reads, as the residual is formed"},
+   "not built yet: sums taken for those gp leaves alone that read them, the "
+   "ones too large for a kernel"},
   {gpLeaves, Path::birthByMoving,
    "a gp leaf is scored and drawn from the covariates of its rows"},
   {gpLeaves, Path::splitByMoving,
    "a gp leaf is scored and drawn from the covariates of its rows"},
   {gpLeaves, Path::branchByMoving,
    "a gp leaf is scored and drawn from the covariates of its rows"},
+  {gpLeaves, Path::positiveRowsCopied,
+   "a row of weight zero has infinite noise, so it is in no kernel that is "
+   "scored",
+   [](const Cell& cell) { return cell.withZeroWeights; }},
   {newRows, Path::flatCellLookedUp,
-   "no reason: no plan has a linear or gp leaf's covariates read by the "
-   "storage of their columns where others are sparse or come as codes"},
+   "not built yet: covariates read by the storage of their columns where "
+   "others are sparse or come as codes",
+   [](const Cell& cell) { return cell.numCovariates() > 0; }},
 };
 
-/// Fails for each slow way that was taken and slowWays does not list.
-bool tookListedWaysAlone(const std::string& name) {
+/// Fails for each slow way that was taken and slowWays does not list for the
+/// cell. \p name says what was run.
+bool tookListedWaysAlone(const Cell& cell, const std::string& name) {
   constexpr std::pair<Path, const char*> slowPaths[] = {
     {Path::leafSumsByLeaf, "summed a tree a leaf at a time"},
     {Path::covariatesCountedByRow, "asked at a row how many covariates it has"},
+    {Path::positiveRowsCopied, "copied the kernel of the rows with weight"},
     {Path::birthByMoving, "scored a birth by moving its rows"},
     {Path::splitByMoving, "scored a split by moving its rows"},
     {Path::branchByMoving, "scored a branch by moving its rows"},
@@ -389,7 +409,9 @@ bool tookListedWaysAlone(const std::string& name) {
       if (by.taken(path) == 0) continue;
       bool listed = false;
       for (SlowWay& way : slowWays)
-        if (&way.by == &by && way.path == path) way.seen = listed = true;
+        if (&way.by == &by && way.path == path &&
+            (way.isFor == nullptr || way.isFor(cell)))
+          way.seen = listed = true;
       if (listed) continue;
       listedAlone = false;
       std::printf("%s: the %s %s, %zu times\n", name.c_str(), by.name, what,
@@ -481,8 +503,17 @@ std::unique_ptr<SamplerBase> makeSampler(const Cell& cell, const Rows& rows,
                        &rng);
 }
 
+/// Whether every forest of \p state holds a rule of the cell's kind.
+bool holdsRules(const Cell& cell, const SamplerStateData& state) {
+  const ChainStateData& chain = state.chains[0];
+  bool result = !cell.withVariance || holdRuleOf(cell, chain.varianceTrees);
+  for (const ForestStateData& forest : chain.forests)
+    result = result && holdRuleOf(cell, forest.trees);
+  return result;
+}
+
 /// Predicts rows from one sampler and holds each tree it replays to parting
-/// them once a split, all together.
+/// them once a split, all together, and to reading a covariate of a row once.
 class PredictionCheck {
 public:
   PredictionCheck(const Cell& cell, SamplerBase& sampler,
@@ -490,9 +521,11 @@ public:
     : cell_(cell), sampler_(sampler),
       fits_(numRows * numCategories * numSweeps) {
     const ChainStateData& chain = state.chains[0];
-    for (const ForestStateData& forest : chain.forests)
-      numMeanSplits_ +=
-        numSplits(cell.weighted ? forest.savedTrees : forest.trees);
+    for (const ForestStateData& forest : chain.forests) {
+      const auto& replayed = cell.weighted ? forest.savedTrees : forest.trees;
+      numMeanSplits_ += numSplits(replayed);
+      numCovariateCells_ += replayed.size() * numRows * cell.numCovariates();
+    }
     numVarianceSplits_ =
       numSplits(cell.weighted ? chain.savedVarianceTrees : chain.varianceTrees);
   }
@@ -518,17 +551,20 @@ private:
     const std::string name = cell_.name() + ", " + what + " predicted from " +
                              (cell_.weighted ? "kept" : "current") +
                              " trees over " + layout;
-    check(tookListedWaysAlone(name),
+    check(tookListedWaysAlone(cell_, name),
           (name + ": no slow way but those listed").c_str());
     check(numSplitsReplayed > 0 &&
             flatTrees.taken(Path::flatRowsParted) == numSplitsReplayed,
           (name + ": the rows are parted once a split").c_str());
+    check(newRows.taken(Path::flatCellLookedUp) <= numCovariateCells_,
+          (name + ": no cell is read by itself but a covariate's").c_str());
   }
 
   const Cell& cell_;
   SamplerBase& sampler_;
   std::vector<double> fits_;
   std::size_t numMeanSplits_ = 0, numVarianceSplits_ = 0;
+  std::size_t numCovariateCells_ = 0;
 };
 
 /// Runs a cell and holds its sweeps and its predictions to the quick ways.
@@ -562,7 +598,7 @@ void runCell(const Cell& cell, ext_rng* rng) {
   const std::size_t numMeanTrees = cell.numForests() * numTrees;
   const std::size_t numAllTrees =
     numMeanTrees + (cell.withVariance ? numTrees : 0);
-  expect(tookListedWaysAlone(name), "no slow way but those listed");
+  expect(tookListedWaysAlone(cell, name), "no slow way but those listed");
   expect(trees.taken(Path::birthByMoving) == takenByLeaves(Path::birthByMoving),
          "no birth moves its rows but where the move takes that way");
   expect(trees.taken(Path::branchByMoving) ==
@@ -609,16 +645,20 @@ void runCell(const Cell& cell, ext_rng* rng) {
 
   SamplerStateData state;
   sampler->getState(state);
-  const ChainStateData& chain = state.chains[0];
-  bool holdsRules = !cell.withVariance || holdRuleOf(cell, chain.varianceTrees);
-  for (const ForestStateData& forest : chain.forests)
-    holdsRules = holdsRules && holdRuleOf(cell, forest.trees);
+  // a few cells end the sweeps without one of their rules, by the draws alone
+  for (int extra = 0; extra < 20 && !holdsRules(cell, state); ++extra) {
+    sampler->run(0, 1, results);
+    sampler->getState(state);
+  }
+  expect(holdsRules(cell, state), "its trees hold its rules");
   const ColumnStore& data = sampler->data();
+  bool holdsColumns = true;
   for (std::size_t j = 0; j < numColumns; ++j)
-    holdsRules = holdsRules && data.columnIsSparse(j) == cell.sparse;
+    holdsColumns = holdsColumns && data.columnIsSparse(j) == cell.sparse;
   if (cell.unlikeColumns && !cell.isFactor())
-    holdsRules = holdsRules && data.numCuts[0] < 256 && data.numCuts[1] > 256;
-  expect(holdsRules, "its trees hold its rules, over its storage");
+    holdsColumns =
+      holdsColumns && data.numCuts[0] < 256 && data.numCuts[1] > 256;
+  expect(holdsColumns, "its columns are stored and cut as it asks");
 
   PredictionCheck prediction(cell, *sampler, state);
   if (cell.sparse) {
@@ -683,6 +723,13 @@ std::vector<Cell> allCells() {
     cells.push_back({.withTest = true,
                      .leaf = LeafKind::linear,
                      .numLeafColumns = numCovariates});
+
+  // a gp leaf with rows of weight zero, which the other leaves multiply out
+  cells.push_back({.weighted = true,
+                   .withTest = true,
+                   .leaf = LeafKind::gp,
+                   .numLeafColumns = 1,
+                   .withZeroWeights = true});
 
   // single precision, which only one forest of constant leaves has
   for (LeafKind leaf : {LeafKind::monotone, LeafKind::linear, LeafKind::gp})

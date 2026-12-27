@@ -4444,6 +4444,7 @@ private:
     const Tree& tree, const index_t* members, const double* y,
     const double* weights, double k, double residualVariance,
     int32_t nodeIndex, std::size_t numObs) const {
+    BARTCORE_COUNT_PATH(GPGaussianLeaf, Path::positiveRowsCopied);
     positiveScratch_.clear();
     for (std::size_t r = 0; r < numObs; ++r)
       if (weights[members[r]] > 0.0)

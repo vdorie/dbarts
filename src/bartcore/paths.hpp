@@ -34,6 +34,9 @@ enum class Path : std::size_t {
   /// The rows of a linear leaf summed by a loop that reads the number of
   /// covariates at each, there being none compiled for that number.
   covariatesCountedByRow,
+  /// A gp leaf that holds a row of weight zero, scored from the kernel of the
+  /// others, copied out of the kernel of them all.
+  positiveRowsCopied,
   /// A split into two leaves, a birth's or a new rule's, scored where its rows
   /// lie.
   splitInPlace,

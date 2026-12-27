@@ -1326,7 +1326,8 @@ good on a processor without AVX2.
 - **Monotone leaves** go as constant leaves: their draw reads sums and the tree, never a row. **Linear and gp leaves:**
   the map joins their fits; one counting pass over it lists every leaf's rows in order for the draw. A linear leaf's
   cache of cross-products is keyed by a mark on the node, set when a move or a setter touches it, not by a copy of its
-  rows. **The variance forest** keeps its lists until S7f.
+  rows. A gp leaf's rows are summed in every tree today, though only a leaf past `gp(max.leaf.size = )` reads the sum:
+  they are summed for those leaves alone. **The variance forest** keeps its lists until S7f.
 - **`setPredictor` and `setCutPoints`, a change that may be refused:**
   1. *check:* the trees that split on a moved column are routed under the new codes, counting alone. An empty leaf, or a
      monotone order broken by a new missing direction, refuses. Nothing was written to a map, so a refusal puts back the
