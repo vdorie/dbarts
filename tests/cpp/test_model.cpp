@@ -3373,6 +3373,11 @@ static void testLeafCache() {
         "leaf cache: a root's is found");
   check(cache.find(other, 0) == nullptr,
         "leaf cache: one tree's is not another's");
+  keep(other, 0, 10, 12);
+  check(holds(tree, 0, 1) && holds(other, 0, 12) && holds(tree, 0, 1),
+        "leaf cache: each tree's own is found, whichever was asked for last");
+  other.initialize(n);
+  cache.dropAllButLeaves(other);
 
   int32_t left = birth(0, 50);
   check(cache.find(tree, left) == nullptr &&

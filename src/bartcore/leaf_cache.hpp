@@ -32,6 +32,7 @@ public:
 
   void clear() {
     trees_.clear();
+    lastFound_ = 0;
     numBytesUsed_ = 0;
   }
 
@@ -100,14 +101,20 @@ private:
     std::vector<Entry> nodes;  // by node index
   };
 
+  /// The search starts at the tree last found and goes round, a chain asking
+  /// about one tree many times and then about the next.
   std::vector<Entry>& nodesOf(const Tree& tree) {
-    for (TreeEntries& entries : trees_)
-      if (entries.tree == &tree) return entries.nodes;
+    for (std::size_t k = 0; k < trees_.size(); ++k) {
+      if (trees_[lastFound_].tree == &tree) return trees_[lastFound_].nodes;
+      if (++lastFound_ == trees_.size()) lastFound_ = 0;
+    }
     trees_.push_back({&tree, {}});
+    lastFound_ = trees_.size() - 1;
     return trees_.back().nodes;
   }
 
   std::vector<TreeEntries> trees_;
+  std::size_t lastFound_ = 0;  // below the number of trees, where there are any
   std::size_t numBytesUsed_ = 0;
   std::size_t budget_ = 0;
 };
