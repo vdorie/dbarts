@@ -515,6 +515,8 @@ bartcoreSamplerSetCategoryTestOffset <- function(sampler, offset.test) {
   holdInterrupts({
     .Call(C_dbarts_bartcore_setCategoryTestOffset, ptr, offset.test)
     sampler$dataHeld@offset.category.test <- offset.test
+    dataWritten(sampler$dataHeld, "offset.test") <-
+      if (is.null(offset.test)) "none"
   })
   invisible(ptr)
 }
@@ -2329,11 +2331,11 @@ bartcoreSamplerSetOffset <- function(sampler, offset, updateScale) {
   # the test offset is its own from the start; a caller whose test offset was
   # the training one is told once that it stays behind, comparing the two as
   # they are, with what the flat C API has set of either
-  fromTraining <- !is.null(dataWritten(held, "offset.test"))
+  fromTraining <- identical(dataWritten(held, "offset.test"), "offset")
   if (fromTraining) {
     takeFlatSets(sampler, ptr)
     held <- heldData(sampler)
-    fromTraining <- !is.null(dataWritten(held, "offset.test"))
+    fromTraining <- identical(dataWritten(held, "offset.test"), "offset")
   }
   y <- dataResponse(held)
   if (!is.null(offset)) {
@@ -3286,7 +3288,8 @@ installTestSet <- function(
         x.test,
         offset.test
       )
-      dataWritten(data, "offset.test") <- NULL
+      dataWritten(data, "offset.test") <-
+        if (is.null(offset.test) && !is.null(x.test)) "none"
     }
     installed <- TRUE
     data <- putSlot(data, "x.test", x.test)
@@ -3313,7 +3316,13 @@ codeTestRows <- function(data, x.test) {
   x.test
 }
 
-bartcoreSamplerSetTestPredictor <- function(sampler, x.test, column) {
+# 'say' is FALSE for a caller that adds the rows' offset to the draws itself
+bartcoreSamplerSetTestPredictor <- function(
+  sampler,
+  x.test,
+  column,
+  say = TRUE
+) {
   # before the data are read: a value computed from the sampler can write them
   force(x.test)
   force(column)
@@ -3379,6 +3388,57 @@ bartcoreSamplerSetTestPredictor <- function(sampler, x.test, column) {
   }
 
   installTestSet(sampler, ptr, data, x.test, testRowNames)
+  # raised last, so a warning turned into an error leaves the rows installed
+  if (say) {
+    warnTestOffsetMissing(sampler)
+  }
+  invisible(NULL)
+}
+
+## Said once a sampler, of test rows left with no offset where the training rows
+## have one; not where the test offset was given as NULL. 'testOffsetSaid' holds
+## TRUE once said, or the last training offset found all zero, which identical()
+## knows again without reading it.
+warnTestOffsetMissing <- function(sampler) {
+  if (isTRUE(sampler$testOffsetSaid)) {
+    return(invisible(NULL))
+  }
+  data <- heldData(sampler)
+  if (
+    is.null(data@x.test) ||
+      identical(dataWritten(data, "offset.test"), "none")
+  ) {
+    return(invisible(NULL))
+  }
+  offset <- dataCategoryOffset(data)
+  if (is.null(offset)) {
+    offset <- dataOffset(data)
+    testOffset <- data@offset.test
+    setter <- "$setTestOffset() or $setTestPredictorAndOffset()"
+  } else {
+    testOffset <- data@offset.category.test
+    setter <- "$setCategoryTestOffset()"
+  }
+  if (
+    !is.null(testOffset) ||
+      is.null(offset) ||
+      identical(offset, sampler$testOffsetSaid)
+  ) {
+    return(invisible(NULL))
+  }
+  if (!any(offset != 0)) {
+    sampler$testOffsetSaid <- offset
+    return(invisible(NULL))
+  }
+  sampler$testOffsetSaid <- TRUE
+  warnClassed(
+    "dbartsTestOffsetMissingWarning",
+    "the training rows have an offset and the test rows have none, so the ",
+    "test draws leave it out. Give the test rows' offset with ",
+    setter,
+    ", or NULL if they have none. Shown once per sampler."
+  )
+  invisible(NULL)
 }
 
 # A built predictor store (cuts + codes) shared across row-subset samplers;

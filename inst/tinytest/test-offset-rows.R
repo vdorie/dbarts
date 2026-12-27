@@ -718,7 +718,7 @@ expect_error(
   "set the predictors and offset together"
 )
 sampler <- make(offset = v)
-sampler$setTestPredictor(x)
+expect_warning(sampler$setTestPredictor(x), "the test draws leave it out")
 expect_null(sampler$data@offset.test)
 invisible(sampler$run(0L, 1L))
 expect_equal(
@@ -751,3 +751,175 @@ expect_equal(
   0L
 )
 resetWarning()
+
+# test rows put into a sampler with no offset for them are said to be without
+# one, once a sampler, where the training rows have one
+said <- function(expr) {
+  seen <- list()
+  withCallingHandlers(expr, warning = function(w) {
+    seen[[length(seen) + 1L]] <<- w
+    invokeRestart("muffleWarning")
+  })
+  seen
+}
+missingSaid <- function(seen) {
+  sum(vapply(seen, inherits, NA, "dbartsTestOffsetMissingWarning"))
+}
+control <- dbartsControl(n.chains = 1L, n.threads = 1L, updateState = FALSE)
+build <- function(...) {
+  dbarts::dbarts(y ~ a + b, d, ..., n.trees = 3L, control = control)
+}
+rows <- d[1:6, ]
+for (made in list(
+  quote(build(offset = v)),
+  quote(build(offset = 0.5)),
+  quote(build(offset = o)),
+  quote(dbarts::dbarts(
+    y ~ a + b + offset(o),
+    d,
+    n.trees = 3L,
+    control = control
+  ))
+)) {
+  info <- deparse1(made)
+  sampler <- eval(made)
+  seen <- said(sampler$setTestPredictor(rows))
+  expect_equal(missingSaid(seen), 1L, info = info)
+  expect_null(sampler$data@offset.test, info = info)
+  expect_equal(nrow(sampler$data@x.test), 6L, info = info)
+  # once a sampler, whatever setter brings the rows
+  expect_equal(missingSaid(said(sampler$setTestPredictor(rows))), 0L)
+  expect_equal(missingSaid(said(sampler$setTestPredictor(rows$a, 1L))), 0L)
+  # a copy is a sampler of its own
+  expect_equal(missingSaid(said(sampler$copy()$setTestPredictor(rows))), 1L)
+}
+expect_equal(
+  conditionMessage(said(build(offset = v)$setTestPredictor(rows))[[1L]]),
+  paste0(
+    "the training rows have an offset and the test rows have none, so the ",
+    "test draws leave it out. Give the test rows' offset with ",
+    "$setTestOffset() or $setTestPredictorAndOffset(), or NULL if they have ",
+    "none. Shown once per sampler."
+  )
+)
+# predictors alone through the other setter
+expect_equal(
+  missingSaid(said(build(offset = v)$setTestPredictorAndOffset(rows))),
+  1L
+)
+# an offset given to the sampler after its creation, with and without test rows
+for (sampler in list(build(), build(test = rows))) {
+  sampler$setOffset(v)
+  expect_equal(missingSaid(said(sampler$setTestPredictor(rows))), 1L)
+}
+# a zero offset says nothing, and a later one still does
+sampler <- build(offset = numeric(n))
+expect_equal(missingSaid(said(sampler$setTestPredictor(rows))), 0L)
+expect_equal(missingSaid(said(sampler$setTestPredictor(rows))), 0L)
+sampler$setOffset(numeric(n))
+expect_equal(missingSaid(said(sampler$setTestPredictor(rows))), 0L)
+sampler$setOffset(v)
+expect_equal(missingSaid(said(sampler$setTestPredictor(rows))), 1L)
+
+# nothing is said where there is no offset, a test offset, or NULL for it
+quiet <- list(
+  none = quote(build()),
+  zero = quote(build(offset = 0)),
+  null = quote(build(offset = v, offset.test = NULL)),
+  set.null = quote({
+    sampler <- build(offset = v)
+    sampler$setTestOffset(NULL)
+    sampler
+  }),
+  both.null = quote({
+    sampler <- build(offset = v)
+    sampler$setTestPredictorAndOffset(rows, NULL)
+    sampler
+  }),
+  given = quote({
+    sampler <- build(offset = v)
+    sampler$setTestPredictorAndOffset(rows, v[1:6])
+    sampler
+  }),
+  removed.offset = quote({
+    sampler <- build(offset = v)
+    sampler$setOffset(NULL)
+    sampler
+  })
+)
+for (form in names(quiet)) {
+  sampler <- eval(quiet[[form]])
+  expect_equal(
+    missingSaid(said(sampler$setTestPredictor(rows))),
+    0L,
+    info = form
+  )
+}
+# rows removed are no rows to speak of
+expect_equal(missingSaid(said(build(offset = v)$setTestPredictor(NULL))), 0L)
+
+# a multinomial sampler's offset is its category matrix
+categories <- matrix(rnorm(3L * n), n, 3L)
+categorical <- function(...) {
+  dbarts::dbarts(
+    x,
+    d$kind,
+    offset = categories,
+    family = "multinomial",
+    n.trees = 3L,
+    control = control,
+    ...
+  )
+}
+seen <- said(categorical()$setTestPredictor(x))
+expect_equal(missingSaid(seen), 1L)
+expect_true(grepl(
+  "$setCategoryTestOffset()",
+  conditionMessage(seen[[1L]]),
+  fixed = TRUE
+))
+expect_equal(
+  missingSaid(said(categorical(offset.test = NULL)$setTestPredictor(x))),
+  0L
+)
+sampler <- categorical()
+sampler$setCategoryTestOffset(NULL)
+expect_equal(missingSaid(said(sampler$setTestPredictor(x))), 0L)
+
+# pdbart adds the rows' offset to the draws itself, so it says nothing
+sampler <- build(offset = v)
+invisible(sampler$run(0L, 1L))
+expect_equal(
+  missingSaid(said(dbarts::pdbart(sampler, xind = "a", pl = FALSE))),
+  0L
+)
+expect_equal(
+  missingSaid(said(dbarts::pd2bart(sampler, xind = c("a", "b"), pl = FALSE))),
+  0L
+)
+
+# model.frame() of a data object gives one number for every row kept, as the
+# data hold it
+holes <- d
+holes$a[3L] <- NA
+half <- 0.5
+objects <- list(
+  number = dbartsData(y ~ a + b, holes, offset = 0.5),
+  variable = dbartsData(y ~ a + b, holes, offset = half),
+  subset = dbartsData(y ~ a + b, holes, offset = 0.5, subset = 2:9),
+  test = dbartsData(y ~ a + b, holes, holes[1:4, ], offset = 0.5),
+  term = dbartsData(y ~ a + b + offset(o), holes, offset = 0.5),
+  one.row = dbartsData(y ~ a + b, holes, offset = t(rep(0.5, n)))
+)
+half <- 9
+for (form in names(objects)) {
+  frame <- model.frame(objects[[form]])
+  kept <- if (form == "subset") 2:9 else seq_len(n)
+  expect_identical(row.names(frame), as.character(kept), info = form)
+  expect_identical(
+    as.vector(frame[["(offset)"]]),
+    rep(0.5, length(kept)),
+    info = form
+  )
+}
+expect_identical(model.offset(model.frame(objects$term)), d$o + 0.5)

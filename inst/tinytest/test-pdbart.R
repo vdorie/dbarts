@@ -129,7 +129,11 @@ pdbRunOffset <- suppressWarnings(dbarts::pdbart(
 handSampler <- offsetSampler()
 atHalf <- x
 atHalf[, 1L] <- 0.5
-handSampler$setTestPredictor(atHalf)
+# the hand count adds the offset to these draws itself, as pdbart does
+expect_warning(
+  handSampler$setTestPredictor(atHalf),
+  "the test draws leave it out"
+)
 handSamples <- handSampler$run(0L, 10L)
 expect_equal(
   pdbRunOffset$fd[[1L]][, 1L],

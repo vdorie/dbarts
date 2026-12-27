@@ -695,6 +695,10 @@
             \code{offset.test = offset}. Change it with
             \code{$setTestOffset}. The first call of a session that leaves
             such a test offset behind warns.
+      \item A sampler with an offset warns, once, when its
+            \code{$setTestPredictor} sets test rows that have none: their
+            draws leave the offset out, as in 0.9-34, which did not say so.
+            Give it with \code{$setTestOffset}, or \code{NULL} for none.
       \item An \code{offset()} term in a formula is used, as in \code{lm}:
             it is added to any \code{offset} argument at fit time and
             evaluated on \code{test} and on \code{predict}'s

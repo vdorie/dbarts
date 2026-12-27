@@ -737,7 +737,8 @@ takeFlatSets <- function(sampler, pointer) {
   }
   if ("offset.test" %in% names(sets)) {
     data@offset.test <- sets[["offset.test"]]
-    dataWritten(data, "offset.test") <- NULL
+    dataWritten(data, "offset.test") <-
+      if (is.null(sets[["offset.test"]])) "none"
   }
   putHeldData(sampler, data)
   recordResponseRange(sampler, pointer)

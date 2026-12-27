@@ -4110,6 +4110,8 @@ dbartsSampler <- setRefClass(
       dataHeld
     },
     dataHeld = "ANY",
+    # warnTestOffsetMissing's record
+    testOffsetSaid = "ANY",
     state = "ANY" # is either a list of states, or a promise to evaluate
   ),
   methods = list(
@@ -5250,7 +5252,7 @@ dbartsSampler <- setRefClass(
       invisible(NULL)
     },
     setTestPredictor = function(x.test, column) {
-      "Changes a single column of the test predictor matrix, or the whole test set if column is missing, where x.test is a data frame or a numeric matrix, taken only where every predictor column is numeric."
+      "Changes a single column of the test predictor matrix, or the whole test set if column is missing, where x.test is a data frame or a numeric matrix, taken only where every predictor column is numeric. No offset is set: test rows that have none draw without the training rows' offset, which the sampler says once."
 
       bartcoreSamplerSetTestPredictor(
         .self,
@@ -5289,7 +5291,7 @@ dbartsSampler <- setRefClass(
       holdInterrupts({
         .Call(C_dbarts_bartcore_setTestOffset, ptr, offset.test)
         held <- putSlot(held, "offset.test", offset.test)
-        dataWritten(held, "offset.test") <- NULL
+        dataWritten(held, "offset.test") <- if (is.null(offset.test)) "none"
         dataHeld <<- held
       })
 

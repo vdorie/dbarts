@@ -416,7 +416,15 @@ between <- list(
   sigma = function(s) s$setSigma(0.8),
   data = function(s) s$setData(dbartsData(x / 2, d$y, offset = offset)),
   own = function(s) s$setData(s$data),
-  test = function(s) s$setTestPredictor(x[1:5, ])
+  # the rows come without an offset, which is said
+  test = function(s) {
+    withCallingHandlers(
+      s$setTestPredictor(x[1:5, ]),
+      dbartsTestOffsetMissingWarning = function(w) {
+        invokeRestart("muffleWarning")
+      }
+    )
+  }
 )
 for (door in names(between)) {
   pair <- pairOf("matrix")

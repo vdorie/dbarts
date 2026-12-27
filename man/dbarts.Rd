@@ -147,6 +147,8 @@ dbarts(
 
   \subsection{Test offset after creation}{
     The default of \code{offset.test} gives the test offset its first value only, and so does \code{offset.test = offset}. From then on the two offsets are separate: the sampler's \code{setOffset} method changes the offset of the training rows, and \code{setTestOffset} or \code{setTestPredictorAndOffset} that of the test rows. In dbarts 0.9-x \code{setOffset} changed both where the test offset had been taken from \code{offset}; the first \code{setOffset} call of a session that would have done so warns that the test rows keep theirs (class \code{dbartsTestOffsetKeptWarning}).
+
+    \code{setTestPredictor} takes predictors only and never works out an offset from the call that made the sampler, a single number included. Test rows set on a sampler that has none are without one, and their draws leave it out. Where the training rows have a nonzero offset the sampler says so once (class \code{dbartsTestOffsetMissingWarning}), unless \code{NULL} was given as the test offset. Test rows that replace others of the same number keep their offset.
   }
 
   \subsection{Response scaling}{

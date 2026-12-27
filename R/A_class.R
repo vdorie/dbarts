@@ -1073,8 +1073,8 @@ methods::setClass(
     # evaluated again on new rows or, where it belongs to the training rows, not
     # (evaluateOffsetArgument).
     # offset.test: "offset" where the test offset was taken from the training
-    # one, until a setter changes it; it links nothing, and $setOffset reads it
-    # for its warning alone. weights: a formula, where they name columns of the
+    # one and "none" where it was given as NULL, until a setter changes it; it
+    # links nothing, and the warnings about a test offset alone read it. weights: a formula, where they name columns of the
     # data, which new rows supply.
     # n.cuts: the count, which a sampler reads again over the columns it holds
     # and then drops. useQuantiles: NA on a sampler's data whose FALSE no

@@ -6607,6 +6607,14 @@ dbartsData <- function(
   dataWritten(result, "offset") <- offsetArgument
   if (testOffsetFromOffset && !is.null(result@offset.test)) {
     dataWritten(result, "offset.test") <- "offset"
+  } else if (
+    !testOffsetIsMissing &&
+      is.null(result@offset.test) &&
+      is.null(result@offset.category.test) &&
+      !identical(matchedCall$offset.test, quote(offset))
+  ) {
+    # given as NULL: warnTestOffsetMissing says nothing of such rows
+    dataWritten(result, "offset.test") <- "none"
   }
   dataWritten(result, "weights") <- weightsArgument
   if (formulaBuild && !fitDoor) {

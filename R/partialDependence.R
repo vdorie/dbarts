@@ -1628,9 +1628,12 @@ pdbart.drawsAt <- function(sampler, rows, settings) {
     return(list(fd = do.call(cbind, draws), samples = NULL))
   }
   numRows <- nrow(rows$x)
-  withCodedPredictors(
-    sampler$setTestPredictor(do.call(rbind, lapply(settings, setRow)))
-  )
+  withCodedPredictors(bartcoreSamplerSetTestPredictor(
+    sampler,
+    do.call(rbind, lapply(settings, setRow)),
+    column = NULL,
+    say = FALSE
+  ))
   samples <- pdbart.runSampler(sampler)
   # averaging is linear on this scale, so the rows' offsets enter as their mean
   offsetMean <- if (is.null(rows$offset)) 0 else mean(rows$offset)
@@ -2384,7 +2387,12 @@ pd2bart <- function(
               if (length(offset) > 0L) offset[1L]
             ))
           } else {
-            withCodedPredictors(sampler$setTestPredictor(gridRows))
+            withCodedPredictors(bartcoreSamplerSetTestPredictor(
+              sampler,
+              gridRows,
+              column = NULL,
+              say = FALSE
+            ))
             samples <- pdbart.runSampler(sampler)
             fdr <- unname(samples$test) +
               if (length(offset) == 0L) 0 else offset[1L]
