@@ -13,7 +13,7 @@
 #include "rowtest.hpp"
 
 // Leaf-model-templated cut-scan primitive: for one ordinal variable over a
-// node's index segment, histogram the members' sufficient statistics per code,
+// node's rows, histogram the members' sufficient statistics per code,
 // prefix-scan the histogram into every candidate cut's collapsed left/right
 // statistics, and score each cut by the leaf's integrated log-likelihood. The
 // shared building block of grow-from-root (grow.hpp) and the informed-proposal

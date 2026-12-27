@@ -5096,7 +5096,7 @@ public:
   /// there, keeps its direction (drawFlatMissingDirections). A column whose
   /// flag was already up must not be marked: its directions are the chain's
   /// state.
-  /// Partitions and fits are left to the caller's refresh. \p blocked is
+  /// The rows and the fits are left to the caller's refresh. \p blocked is
   /// numPredictors zeros of scratch, zero again on return. \p record, when
   /// non-null, receives what swapMissingDirections needs to take the draw
   /// back; reserveMissingDirections must have made its room for these
@@ -5714,7 +5714,7 @@ public:
     }
   }
 
-  /// Flatten live tree t; counts receive the current partition sizes.
+  /// Flatten live tree t; counts receive the number of rows each node has.
   /// Scalar leaves recover parameters from the fits; vector leaves emit
   /// their persisted blocks, the slopes (numParams - 1 per leaf, pre-order)
   /// into slopes when non-null.
@@ -6482,7 +6482,7 @@ public:
           return false;
       // the saved trees: form and the scale-leaf rule. A saved slot
       // is a historical replay target routed over NEW rows, never over this
-      // sampler's partition.
+      // sampler's own.
       for (size_t s = 0; s < state.savedVarianceTrees.size(); ++s) {
         const std::vector<FlatNode>& saved(state.savedVarianceTrees[s]);
         const std::uint64_t* masks = state.savedVarianceTreeMasks.empty()
@@ -6569,10 +6569,10 @@ public:
     return false;
   }
 
-  /// Rebuilds forest f's live trees, partitions, and fits from a flat state's
-  /// live channel against the current cut grid, zeroing and re-accumulating
-  /// totalFits. False if a flat tree fails to rebuild. Shared by setState and
-  /// the warm-start installForest.
+  /// Rebuilds forest f's live trees, their rows and their fits from a flat
+  /// state's live channel against the current cut grid, zeroing and
+  /// re-accumulating totalFits. False if a flat tree fails to rebuild. Shared
+  /// by setState and the warm-start installForest.
   ///
   /// A tree that routes no row of the current data to some bottom node (its
   /// predictors changed after it was drawn) is merged as forceRefreshTrees
@@ -9368,8 +9368,8 @@ private:
     if constexpr (L::hasFunctionParams) {
       // function-valued draws land one value per member observation directly
       // in `fits` (the fits ARE the parameters); the per-node prediction cache
-      // filled by the draws serves the test rows while this tree's
-      // partitions are unchanged
+      // filled by the draws serves the test rows while this tree's rows
+      // stay where they are
       forest.leaf.beginTreeDraw(tree);
       forEachLeafOf(forest, t,
                     [&](int32_t leaf, const index_t* rows, size_t) {

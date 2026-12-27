@@ -2589,7 +2589,7 @@ public:
                                                      replacement, held),
         leafRows.derive);
     }
-    // recover parameters against the old fits and partitions before anything
+    // recover parameters against the old fits and rows before anything
     // moves; the old cut values drive the split remap. The variance forest's
     // factors ride the same phase: their per-observation slab is strided by
     // the store's observation count, which the replacement moves.
@@ -3551,8 +3551,8 @@ private:
   /// The stored grid goes in on every column where the two differ,
   /// unweighted, its codes re-quantized from \p currentPredictors (null for
   /// CSC/mixed stores); \p install, called as install() and returning
-  /// whether it succeeded, then builds and partitions every chain's live
-  /// trees there, so each stored leaf holds the rows the stored tree sends
+  /// whether it succeeded, then builds every chain's live trees there and
+  /// places their rows, so each stored leaf holds the rows the stored tree sends
   /// it; the store's own grid is put back; and each chain moves its splits
   /// on the differing columns by value and re-routes
   /// (Chain::forceRefreshTrees), a merged leaf weighing the leaves beneath it
@@ -4461,7 +4461,7 @@ private:
     /// Whether every tree of every chain stays in the monotone order with
     /// the column's flag up and its first-sight directions on, which is how
     /// it is asked. Leaf values do not move within a session, the order reads
-    /// no partition and the directions are the same each time they are put
+    /// no row's leaf and the directions are the same each time they are put
     /// on, so the answer is the same for whichever row asks and is found
     /// once.
     bool orderHoldsWithMissing() {

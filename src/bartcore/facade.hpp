@@ -128,7 +128,8 @@ struct WarmStartReport {
 ///
 /// Beginning a session makes every allocation the update needs and changes
 /// nothing; no call on one throws, so rows once committed are always carried
-/// through to the fits.
+/// through to the fits. An observation is committed at most once and not judged
+/// again after: its old leaves are read as they were when the session began.
 class PredictorUpdateSession {
 public:
   virtual ~PredictorUpdateSession() = default;

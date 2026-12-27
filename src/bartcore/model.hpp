@@ -1028,7 +1028,7 @@ inline void monotoneNeighborBounds(const Tree& tree, const ColumnStore& data,
 /// True when every leaf's value lies within its neighbor bounds - the monotone
 /// feasibility invariant. Empty leaves are held to it too: they carry drawn
 /// values, and the cone and its normalizer range over every leaf. It reads
-/// the rules and the leaf values only, never the partition. Each related
+/// the rules and the leaf values only, never where the rows are. Each related
 /// pair is tested as both of its leaves' bounds would test it.
 /// tol is a test slack for rounding at a bound; it changes no draw. It
 /// allocates nothing where \p s has once held the geometry of a tree of this
@@ -3726,7 +3726,7 @@ struct GPGaussianLeaf {
 
   /// Reset the per-draw prediction cache before one tree's parameter sweep;
   /// draws fill it node by node and the test-fit loop reads it while the
-  /// tree's partitions are unchanged.
+  /// tree's rows stay where they are.
   void beginTreeDraw(const Tree& tree) const {
     nodeConstant_.assign(tree.nodes.size(), 0.0);
     nodeAlphaOffset_.assign(tree.nodes.size(), -1);
