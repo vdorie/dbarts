@@ -493,7 +493,7 @@ below) rather than on the arm64 development machine, and check `/proc/loadavg` f
 
 The exact-posterior gates (aft-exact, aft-hetero-pit, backfit-exact,
 bcf-exact[-weak, -restricted], bcf-latent-exact, blocks-exact, categorical-exact,
-hazard-exact, heteroscedastic-exact, hurdle-exact, k-draw-exact, level-shift-exact, linear-exact,
+hazard-exact, heteroscedastic-exact, hurdle-exact, k-draw-exact, latent-column-exact, level-shift-exact, linear-exact,
 mask-redraw-exact, multinomial-exact, negbin-exact, ordinal-exact,
 outer-step-exact, probit-k-scale-exact, split-probs-exact, t-exact, logistic-reference, monotone-reference) and the detailed-balance gates (bd-balance = birth/death,
 change-balance = change, swap-balance = swap, perturb-balance = perturb,
@@ -548,6 +548,19 @@ false failure once in 1400 fresh seeds for a correct sampler; an arm can be
 run alone by naming it.
 
     Rscript benchmarks/R/mask-redraw-exact.R quick probit
+
+latent-column-exact is the gate for a forced change of one predictor column
+inside a user's loop: 16 rows of two binary predictors, one of them unknown for
+four rows and drawn for them after every sweep given the fit, and five trees,
+whose joint posterior with the 16 values of the unknown rows is enumerated. It
+compares the probability of each unknown value and the fit at each cell, plain
+and with observation weights, at |z| 4.5 on 16 statistics, a false failure once
+in 1900 fresh seeds. A change reaches the trees that split on the column, and
+the forest's total is patched where they are few and summed anew where they are
+many; the gate fails if either leaves the total off the sum of the fits. Quick
+mode is about 45 seconds.
+
+    Rscript benchmarks/R/latent-column-exact.R quick
 
 outer-step-exact is the gate for where a sweep draws its augmentation variables
 against an outer step that reads the fit: 32 rows in four cells of one ordinal
