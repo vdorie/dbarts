@@ -3474,8 +3474,8 @@ refuseBasisScaleUpdate <- function(raw, name) {
 ## from the object is to be handed.
 recordBasisScale <- function(sampler, ptr, index) {
   raw <- .Call(C_dbarts_bartcore_getLeafPrior, ptr, index)
-  # as held: on an error the caller puts back the data it held before this, and
-  # a read of the field would have taken the flat C API's sets into the rest
+  # as held: a read of the field would have taken the flat C API's sets into the
+  # rest
   data <- heldData(sampler)
   scales <- dataBasisScale(data)
   if (is.null(scales)) {
@@ -4612,29 +4612,31 @@ dbartsSampler <- setRefClass(
       oldControl <- control
       # the engine takes the control first: a refusal there leaves the stored
       # control the one the engine still has
-      .Call(C_dbarts_bartcore_setControl, ptr, newControl)
-      control <<- newControl
-      # A changed mixture or window goes through the prior install where the
-      # sampler's $setModel takes one, which writes the mode too. Everything
-      # else takes the move install, which writes no prior: any change where
-      # $setModel refuses, and a changed treeShift alone, since the prior
-      # install would also put a fixed sigma back. Either way a refusal rolls
-      # the whole control back: the stored one must never name settings the
-      # engine does not have.
-      if (mixtureMoved || shiftMoved) {
-        tryCatch(
-          if (mixtureMoved && !setModelRefused(.self)) {
-            .self$setModel(modelHeld)
-          } else {
-            bartcoreSetMoveSettings(ptr, newControl, modelHeld)
-          },
-          error = function(e) {
-            control <<- oldControl
-            .Call(C_dbarts_bartcore_setControl, ptr, oldControl)
-            stop(e)
-          }
-        )
-      }
+      suspendInterrupts({
+        .Call(C_dbarts_bartcore_setControl, ptr, newControl)
+        control <<- newControl
+        # A changed mixture or window goes through the prior install where the
+        # sampler's $setModel takes one, which writes the mode too. Everything
+        # else takes the move install, which writes no prior: any change where
+        # $setModel refuses, and a changed treeShift alone, since the prior
+        # install would also put a fixed sigma back. Either way a refusal rolls
+        # the whole control back: the stored one must never name settings the
+        # engine does not have.
+        if (mixtureMoved || shiftMoved) {
+          tryCatch(
+            if (mixtureMoved && !setModelRefused(.self)) {
+              .self$setModel(modelHeld)
+            } else {
+              bartcoreSetMoveSettings(ptr, newControl, modelHeld)
+            },
+            error = function(e) {
+              control <<- oldControl
+              .Call(C_dbarts_bartcore_setControl, ptr, oldControl)
+              stop(e)
+            }
+          )
+        }
+      })
       # once the control is in, so a refusal never spends the message
       warnWrittenCopies(names(held$written))
       warnNotUsed(held$carried, takes, notUsedWords("sampler"))
@@ -4754,22 +4756,23 @@ dbartsSampler <- setRefClass(
       # several forests take the fitting function's level by its own route,
       # which stores only once the engine holds it
       if (bartcoreNumForests(ptr) > 1L) {
-        modelHeld <<- setModelOnForests(.self, newModel, given)
-        return(invisible(NULL))
+        return(setModelOnForests(.self, newModel, given))
       }
       # the engine takes the model first: one it refuses leaves the stored model
       # the one it still has
-      .Call(
-        C_dbarts_bartcore_setModel,
-        ptr,
-        newModel,
-        namesOnlyData(dataHeld),
-        control
-      )
-      modelHeld <<- modelWithVarianceDepth(newModel, varianceDepth$stated)
-      if (length(varianceDepth$changed) > 0L) {
-        installForestDepth(ptr, -1L, modelHeld@variance)
-      }
+      suspendInterrupts({
+        .Call(
+          C_dbarts_bartcore_setModel,
+          ptr,
+          newModel,
+          namesOnlyData(dataHeld),
+          control
+        )
+        modelHeld <<- modelWithVarianceDepth(newModel, varianceDepth$stated)
+        if (length(varianceDepth$changed) > 0L) {
+          installForestDepth(ptr, -1L, modelHeld@variance)
+        }
+      })
 
       invisible(NULL)
     },
@@ -4873,9 +4876,6 @@ dbartsSampler <- setRefClass(
         return(invisible(NULL))
       }
       scaleKept <- bartcoreSamplerSetResponse(.self, y, updateScale, status)
-      if (isTRUE(updateScale)) {
-        recordResponseRange(.self, getPointer())
-      }
       if (resolveUpdateState(updateState, control)) {
         storeState()
       }
@@ -4894,9 +4894,6 @@ dbartsSampler <- setRefClass(
       )
       updateScale <- checkUpdateScale(updateScale)
       set <- bartcoreSamplerSetOffset(.self, offset, updateScale)
-      if (isTRUE(updateScale)) {
-        recordResponseRange(.self, getPointer())
-      }
       if (resolveUpdateState(updateState, control)) {
         storeState()
       }
@@ -4967,19 +4964,20 @@ dbartsSampler <- setRefClass(
       )
       # the data take the weights once the engine has: refused, both keep what
       # they had
-      kept <- .Call(
-        C_dbarts_bartcore_setWeights,
-        ptr,
-        weights,
-        updateScale,
-        updateStandardization,
-        if (!is.null(units)) TRUE
-      )
-      dataWeights(dataHeld) <<- weights
-
-      if (updateScale || updateStandardization) {
-        recordResponseRange(.self, ptr, updateScale, updateStandardization)
-      }
+      suspendInterrupts({
+        kept <- .Call(
+          C_dbarts_bartcore_setWeights,
+          ptr,
+          weights,
+          updateScale,
+          updateStandardization,
+          if (!is.null(units)) TRUE
+        )
+        dataWeights(dataHeld) <<- weights
+        if (updateScale || updateStandardization) {
+          recordResponseRange(.self, ptr, updateScale, updateStandardization)
+        }
+      })
       if (resolveUpdateState(updateState, control)) {
         storeState(ptr)
       }
@@ -5067,9 +5065,11 @@ dbartsSampler <- setRefClass(
       if (index >= length(modelHeld@forests)) {
         stop("forest index out of range")
       }
-      .Call(C_dbarts_bartcore_setForestWeights, ptr, index, weights)
       label <- forestColumnLabels(modelHeld)[[index + 1L]]
-      dataForestWeights(dataHeld, label) <<- weights
+      suspendInterrupts({
+        .Call(C_dbarts_bartcore_setForestWeights, ptr, index, weights)
+        dataForestWeights(dataHeld, label) <<- weights
+      })
 
       if (resolveUpdateState(updateState, control)) {
         storeState(ptr)
@@ -5134,33 +5134,22 @@ dbartsSampler <- setRefClass(
           forestName(index + 1L, labels)
         )
       }
-      selfEnv <- parent.env(environment())
-
-      oldData <- dataHeld
-      selfEnv$dataHeld <- putBasis(dataHeld, index + 1L, values)
-      tryResult <- tryCatch(
-        {
-          kept <- .Call(
-            C_dbarts_bartcore_setForestBasis,
-            ptr,
-            index,
-            values,
-            updateBasisScale
-          )
-          if (updateBasisScale) {
-            recordBasisScale(.self, ptr, index)
-          }
-          kept
-        },
-        error = function(e) {
-          selfEnv$dataHeld <- oldData
-          e
+      # the data take the basis once the engine has: refused, both keep what
+      # they had
+      suspendInterrupts({
+        kept <- .Call(
+          C_dbarts_bartcore_setForestBasis,
+          ptr,
+          index,
+          values,
+          updateBasisScale
+        )
+        dataHeld <<- putBasis(dataHeld, index + 1L, values)
+        if (updateBasisScale) {
+          recordBasisScale(.self, ptr, index)
         }
-      )
-      if (inherits(tryResult, "error")) {
-        stop(tryResult)
-      }
-      dropOutsideValues(.self)
+        dropOutsideValues(.self)
+      })
 
       if (resolveUpdateState(updateState, control)) {
         storeState(ptr)
@@ -5169,7 +5158,7 @@ dbartsSampler <- setRefClass(
       # leaves the record and the stored state the update's
       if (updateBasisScale) {
         warnBasisScaleKept(
-          tryResult,
+          kept,
           forestName(index + 1L, labels),
           length(dataResponse(dataHeld)),
           sum(rowsInLikelihood(
@@ -5198,12 +5187,14 @@ dbartsSampler <- setRefClass(
       }
 
       ptr <- getPointer()
-      .Call(C_dbarts_bartcore_setSigma, ptr, sigma)
       # a sigma the sampler holds fixed is model: the write rewrites the
       # fixed value, so a copy or a reload keeps it, and replaces one set
       # through the flat C API
-      takeFlatSigma(.self, ptr)
-      recordFixedSigma(.self, sigma)
+      suspendInterrupts({
+        .Call(C_dbarts_bartcore_setSigma, ptr, sigma)
+        takeFlatSigma(.self, ptr)
+        recordFixedSigma(.self, sigma)
+      })
       if (resolveUpdateState(updateState, control)) {
         storeState(ptr)
       }
@@ -5289,10 +5280,12 @@ dbartsSampler <- setRefClass(
       takeFlatSets(.self, ptr)
       held <- dataHeld
       offset.test <- testOffsetPerRow(offset.test, held@x.test)
-      .Call(C_dbarts_bartcore_setTestOffset, ptr, offset.test)
-      held <- putSlot(held, "offset.test", offset.test)
-      dataWritten(held, "offset.test") <- NULL
-      dataHeld <<- held
+      suspendInterrupts({
+        .Call(C_dbarts_bartcore_setTestOffset, ptr, offset.test)
+        held <- putSlot(held, "offset.test", offset.test)
+        dataWritten(held, "offset.test") <- NULL
+        dataHeld <<- held
+      })
 
       invisible(NULL)
     },

@@ -400,8 +400,8 @@ refuseLevelSplitProbabilities <- function(sampler, door) {
 ## depth and leaf prior, the residual prior and the move settings, through one
 ## bridge entry that never takes the single forest's install. `newModel` has
 ## passed the structural checks and carries the sampler's records
-## (keepModelRecords); `given` is the model as the caller wrote it. Returns the
-## model to store.
+## (keepModelRecords); `given` is the model as the caller wrote it. The sampler
+## records the model once the engine holds it.
 setModelOnForests <- function(sampler, newModel, given) {
   model <- sampler$model
   if (varySplitProbabilities(given@tree.prior)) {
@@ -430,45 +430,48 @@ setModelOnForests <- function(sampler, newModel, given) {
   stored <- coefficients$model
   stored@tree.prior@splitProbabilities <- numeric()
   ptr <- sampler$getPointer()
-  withSizeRefusal(
-    sampler,
-    "$setModel",
-    .Call(
-      C_dbarts_bartcore_setModelForests,
-      ptr,
-      stored,
-      engineData(sampler$data),
-      sampler$control,
-      depths$bases,
-      depths$powers,
-      leaf$install
+  suspendInterrupts({
+    withSizeRefusal(
+      sampler,
+      "$setModel",
+      .Call(
+        C_dbarts_bartcore_setModelForests,
+        ptr,
+        stored,
+        engineData(sampler$data),
+        sampler$control,
+        depths$bases,
+        depths$powers,
+        leaf$install
+      )
     )
-  )
-  # checked above, so none of these refuses; a forest whose coefficient
-  # changes takes its sd in the coefficient's call, as $setForest's does
-  for (index in setdiff(names(sds$installs), names(coefficients$installs))) {
-    .Call(
-      C_dbarts_bartcore_setForestSd,
-      ptr,
-      as.integer(index) - 1L,
-      sds$installs[[index]]
-    )
-  }
-  for (index in names(coefficients$installs)) {
-    position <- as.integer(index)
-    record <- stored@forests[[position]]
-    .Call(
-      C_dbarts_bartcore_setForestCoefficient,
-      ptr,
-      position - 1L,
-      record@held.amplitude,
-      record@amplitude.df,
-      coefficients$installs[[index]]
-    )
-    stored <- modelWithStatedSd(sampler, stored, position, ptr)
-  }
+    # checked above, so none of these refuses; a forest whose coefficient
+    # changes takes its sd in the coefficient's call, as $setForest's does
+    for (index in setdiff(names(sds$installs), names(coefficients$installs))) {
+      .Call(
+        C_dbarts_bartcore_setForestSd,
+        ptr,
+        as.integer(index) - 1L,
+        sds$installs[[index]]
+      )
+    }
+    for (index in names(coefficients$installs)) {
+      position <- as.integer(index)
+      record <- stored@forests[[position]]
+      .Call(
+        C_dbarts_bartcore_setForestCoefficient,
+        ptr,
+        position - 1L,
+        record@held.amplitude,
+        record@amplitude.df,
+        coefficients$installs[[index]]
+      )
+      stored <- modelWithStatedSd(sampler, stored, position, ptr)
+    }
+    sampler$modelHeld <- stored
+  })
+  # last: a caller's handler of the message may leave the call
   noteSetModelKept(sampler, stored, given)
-  stored
 }
 
 ## The sds `givenSds` a model given to $setModel states, each written on

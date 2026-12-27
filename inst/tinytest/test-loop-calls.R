@@ -249,6 +249,76 @@ expect_equal(length(framed$predict(rows)), 2L)
 rows$a[1L] <- NA
 expect_error(framed$predict(rows), "missing values")
 
+# --- an interrupt waits while the engine takes a value and R records it, so it
+# never leaves one of them with the new value and the other with the old ---
+
+# for each call of 'name' while 'code' runs, whether it came from inside a
+# suspendInterrupts() that holds the engine's call too
+heldBack <- function(name, code) {
+  options(dbartsHeldBack = logical())
+  suppressMessages(trace(
+    name,
+    tracer = quote(options(
+      dbartsHeldBack = c(
+        getOption("dbartsHeldBack"),
+        any(vapply(
+          sys.calls(),
+          function(call) {
+            identical(call[[1L]], quote(suspendInterrupts)) &&
+              any(grepl("^C_dbarts_bartcore_(set|update)", all.names(call)))
+          },
+          NA
+        ))
+      )
+    )),
+    where = asNamespace("dbarts"),
+    print = FALSE
+  ))
+  on.exit({
+    suppressMessages(untrace(name, where = asNamespace("dbarts")))
+    options(dbartsHeldBack = NULL)
+  })
+  force(code)
+  getOption("dbartsHeldBack")
+}
+# the function each setter writes its record with
+recorders <- c(
+  setResponse = "putHeldData",
+  setOffset = "putHeldData",
+  setWeights = "dataWeights<-",
+  setSigma = "recordFixedSigma",
+  setPredictor = "putHeldData",
+  setPredictors = "putHeldData",
+  setControl = "bartcoreSetMoveSettings",
+  setModel = "modelWithVarianceDepth",
+  setTestPredictor = "putHeldData",
+  setTestColumn = "putHeldData",
+  setTestOffset = "dataWritten<-",
+  setTestBoth = "putHeldData",
+  setPartly = "putHeldData",
+  setMask = "dataActive<-"
+)
+calls1$setPartly <- function(s) s$setPredictor(rev(x[, 3L]), 3L, "partial")
+calls1$setMask <- function(s) s$setActiveRows(rep_len(c(1, 1, 0), n))
+calls1$setControl <- function(s) {
+  control <- s$control
+  control@levelGibbs <- FALSE
+  s$setControl(control)
+}
+for (name in names(recorders)) {
+  sampler <- build()
+  held <- heldBack(recorders[[name]], calls1[[name]](sampler))
+  expect_true(length(held) > 0L && all(held), info = name)
+}
+sampler <- build(2L)
+held <- heldBack("putBasis", sampler$setForestBasis(2L, factor(rev(z))))
+expect_identical(held, TRUE)
+held <- heldBack(
+  "dataForestWeights<-",
+  sampler$setForestWeights(2L, rep_len(c(1, 2), n))
+)
+expect_identical(held, TRUE)
+
 # --- an interrupt that comes during a loop of short runs stops it ---
 
 interruptAfter <- function(polls) {

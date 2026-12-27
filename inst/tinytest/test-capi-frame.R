@@ -449,6 +449,36 @@ for (door in names(between)) {
 }
 rm(between, door)
 
+# nor does an R setter lose one where the value it is given is worked out from
+# the sampler's data, which are read while the setter runs
+fromData <- list(
+  offset = function(s) s$setOffset(dbarts:::dataResponse(s$data) / 10),
+  weights = function(s) s$setWeights(1 + (dbarts:::dataResponse(s$data) > 0)),
+  predictor = function(s) {
+    s$setPredictor(dbarts:::dataPredictors(s$data)[, "a"] / 2, column = "a")
+  },
+  predictors = function(s) {
+    s$setPredictor(dbarts:::dataPredictors(s$data) / 2, forceUpdate = TRUE)
+  },
+  partial = function(s) {
+    s$setPredictor(dbarts:::dataPredictors(s$data)[, "a"] / 2, "a", "partial")
+  },
+  testColumn = function(s) {
+    s$setTestPredictor(s$data@x.test[, "a"] / 2, column = "a")
+  },
+  testRows = function(s) s$setTestPredictor(s$data@x.test / 2)
+)
+for (door in names(fromData)) {
+  sampler <- make(x, d$y, x[1:7, ])
+  invisible(sampler$run(2L, 1L))
+  CALL("capi_set_response", sampler$getPointer(), value, FALSE)
+  fromData[[door]](sampler)
+  expect_identical(dbarts:::dataResponse(sampler$data), value, info = door)
+  dupe <- sampler$copy()
+  expect_equal(drawsOf(dupe), drawsOf(sampler), info = door)
+}
+rm(fromData, door, dupe)
+
 # the values are copied in once per change: a read takes them, and the next has
 # nothing to take until another set
 pair <- pairOf("matrix")
@@ -490,8 +520,7 @@ for (step in c("putHeldData", "recordResponseRange")) {
   expectSameData(pair, step)
 }
 
-# nor does a setter that puts its data back after an error put back the old
-# values
+# nor does a setter that stops part way through its record lose them
 sampler <- dbarts(
   y ~ a + b,
   d,

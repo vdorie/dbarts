@@ -116,11 +116,13 @@ bartcoreSamplerSetCounts <- function(sampler, counts, asFactor = FALSE) {
   )
   counts <- matchCountColumns(counts, colnames(current))
   ptr <- sampler$getPointer()
-  .Call(C_dbarts_bartcore_setCounts, ptr, counts)
-  # the trials are what the counts imply, never an independent quantity
-  dataCounts(sampler$dataHeld) <- counts
-  # the form the response was written in just now, whatever it was first
-  sampler$dataHeld@counts.as.factor <- asFactor
+  suspendInterrupts({
+    .Call(C_dbarts_bartcore_setCounts, ptr, counts)
+    # the trials are what the counts imply, never an independent quantity
+    dataCounts(sampler$dataHeld) <- counts
+    # the form the response was written in just now, whatever it was first
+    sampler$dataHeld@counts.as.factor <- asFactor
+  })
   # after the mirror, so a warning promoted to an error leaves them in step
   warnZeroTrials(counts)
   invisible(ptr)
@@ -439,8 +441,10 @@ bartcoreSamplerSetBinomialResponse <- function(sampler, y) {
   storage.mode(counts) <- "integer"
   dimnames(counts) <- dimnames(current)
   ptr <- sampler$getPointer()
-  .Call(C_dbarts_bartcore_setCounts, ptr, counts)
-  dataCounts(sampler$dataHeld) <- counts
+  suspendInterrupts({
+    .Call(C_dbarts_bartcore_setCounts, ptr, counts)
+    dataCounts(sampler$dataHeld) <- counts
+  })
   # after the mirror, as the multinomial setter's is
   warnZeroTrials(counts, binomial = TRUE)
   invisible(ptr)
@@ -484,8 +488,10 @@ bartcoreSamplerSetCategoryOffset <- function(sampler, offset) {
     refuseResponseOverflow(0, offset, dataWeights(held), dataActive(held))
   }
   ptr <- sampler$getPointer()
-  .Call(C_dbarts_bartcore_setCategoryOffset, ptr, offset)
-  dataCategoryOffset(sampler$dataHeld) <- offset
+  suspendInterrupts({
+    .Call(C_dbarts_bartcore_setCategoryOffset, ptr, offset)
+    dataCategoryOffset(sampler$dataHeld) <- offset
+  })
   invisible(ptr)
 }
 
@@ -506,8 +512,10 @@ bartcoreSamplerSetCategoryTestOffset <- function(sampler, offset.test) {
     "offset.test"
   )
   ptr <- sampler$getPointer()
-  .Call(C_dbarts_bartcore_setCategoryTestOffset, ptr, offset.test)
-  sampler$dataHeld@offset.category.test <- offset.test
+  suspendInterrupts({
+    .Call(C_dbarts_bartcore_setCategoryTestOffset, ptr, offset.test)
+    sampler$dataHeld@offset.category.test <- offset.test
+  })
   invisible(ptr)
 }
 
@@ -1766,6 +1774,9 @@ bartcoreSamplerSetPredictor <- function(
   updateCutPoints,
   updateStandardization = FALSE
 ) {
+  # before the data are read: a value computed from the sampler can write them
+  force(x)
+  force(column)
   updateCutPoints <- matchCutPointRule(
     resolveUpdateCutPoints(updateCutPoints),
     names(cutPointRuleCodes),
@@ -1866,25 +1877,27 @@ bartcoreSamplerSetPredictor <- function(
       column,
       "$setPredictor: "
     )
-    installed <- .Call(
-      C_dbarts_bartcore_updatePredictorPerObservation,
-      ptr,
-      namesOnlyData(held),
-      x,
-      as.integer(column)
-    )
     # the engine keeps no predictor matrix, so maintain the predictors R-side
     # for the observations the scan installed; install by reference - the merge
     # starts from the old column and overwrites only the installed rows
-    putHeldData(
-      sampler,
-      absorbPredictors(
-        held,
-        installPredictorColumns(currentX, installed, column, x[installed]),
-        column
+    suspendInterrupts({
+      installed <- .Call(
+        C_dbarts_bartcore_updatePredictorPerObservation,
+        ptr,
+        namesOnlyData(held),
+        x,
+        as.integer(column)
       )
-    )
-    recordMissingSeen(sampler, ptr)
+      putHeldData(
+        sampler,
+        absorbPredictors(
+          held,
+          installPredictorColumns(currentX, installed, column, x[installed]),
+          column
+        )
+      )
+      recordMissingSeen(sampler, ptr)
+    })
     return(list(value = installed, visible = TRUE, kept = NULL))
   }
 
@@ -1978,49 +1991,13 @@ bartcoreSamplerSetPredictor <- function(
       NULL,
       "$setPredictor: "
     )
-    if (!sparseSource) {
-      # the engine copies the values it is given, so the predictors are
-      # written once it has accepted them, as the other branches do
-      updateSuccessful <- .Call(
-        C_dbarts_bartcore_setPredictor,
-        ptr,
-        namesOnlyData(held),
-        x,
-        forceUpdate,
-        updateCutPoints,
-        updateStandardization,
-        tooFew
-      )
-      if (forceUpdate || isTRUE(updateSuccessful)) {
-        putHeldData(sampler, putWholePredictors(held, x))
-      }
+    # a container takes the replacement columns BEFORE the engine is asked, as
+    # below. A replaced sparse column stays sparse: the engine and the splice
+    # both keep only the entries that differ from its implicit value.
+    newX <- if (sparseSource) {
+      installPredictorColumns(currentX, NULL, seq_len(ncol(currentX)), x)
     } else {
-      # a sparse-bearing source: the engine borrows the argument matrix rather
-      # than the predictors, so nothing needs installing until it accepts.
-      # Splice the replacement columns into the container BEFORE the call, so a
-      # throw there cannot leave the predictors describing the old design
-      # (sampler re-creation after save/load reads it). A replaced sparse column
-      # stays sparse: the engine and the splice both keep only the entries that
-      # differ from its implicit value.
-      newX <- installPredictorColumns(
-        currentX,
-        NULL,
-        seq_len(ncol(currentX)),
-        x
-      )
-      updateSuccessful <- .Call(
-        C_dbarts_bartcore_setPredictor,
-        ptr,
-        namesOnlyData(held),
-        x,
-        forceUpdate,
-        updateCutPoints,
-        updateStandardization,
-        tooFew
-      )
-      if (isTRUE(updateSuccessful)) {
-        putHeldData(sampler, putWholePredictors(held, newX))
-      }
+      x
     }
   } else {
     # length() counts a container's fields rather than its cells, so the shape
@@ -2039,14 +2016,6 @@ bartcoreSamplerSetPredictor <- function(
     if (!(sparseSource && predictorSourceIsSparse(x))) {
       x <- as.double(x)
     }
-    # the engine keeps no predictor matrix, so maintain the predictors R-side
-    # when the update is applied (forceUpdate, or a non-rolled-back
-    # transaction); install by reference - only the addressed columns change,
-    # the rest of the container is shared. Build the replacement BEFORE the
-    # engine commits: a CSC-backed column's install rewrites the container's
-    # sparse slots, and a throw there after acceptance would leave the
-    # predictors describing the old design (sampler re-creation after save/load
-    # reads it).
     refusePeriodUpdate(
       model,
       currentX,
@@ -2057,24 +2026,51 @@ bartcoreSamplerSetPredictor <- function(
     # a column of the matrix interface's matrix or of a matrix term is
     # recorded, not written: writing it copies the whole matrix
     defer <- is.double(x) && columnsDefer(held, column)
+    # A container alone is built BEFORE the engine is asked: a CSC-backed
+    # column's install rewrites the container's sparse slots, and a throw there
+    # after acceptance would leave the predictors describing the old design
+    # (sampler re-creation after save/load reads it). A column recorded, or
+    # written into a dense one's place, has no such step and waits.
     newX <- if (!defer && !denseColumns) {
       installPredictorColumns(currentX, NULL, column, x)
     }
-    updateSuccessful <- .Call(
-      C_dbarts_bartcore_updatePredictor,
-      ptr,
-      namesOnlyData(held),
-      x,
-      column,
-      forceUpdate,
-      updateCutPoints,
-      updateStandardization,
-      tooFew
-    )
+  }
+
+  # the engine copies the values and keeps no predictor matrix, so the
+  # predictors are the sampler's to write, once the engine has accepted them:
+  # an update it rolls back leaves both as they were. A forced one is accepted
+  # or refused with an error.
+  suspendInterrupts({
+    updateSuccessful <- if (is.null(column)) {
+      .Call(
+        C_dbarts_bartcore_setPredictor,
+        ptr,
+        namesOnlyData(held),
+        x,
+        forceUpdate,
+        updateCutPoints,
+        updateStandardization,
+        tooFew
+      )
+    } else {
+      .Call(
+        C_dbarts_bartcore_updatePredictor,
+        ptr,
+        namesOnlyData(held),
+        x,
+        column,
+        forceUpdate,
+        updateCutPoints,
+        updateStandardization,
+        tooFew
+      )
+    }
     if (isTRUE(updateSuccessful)) {
       putHeldData(
         sampler,
-        if (defer) {
+        if (is.null(column)) {
+          putWholePredictors(held, newX)
+        } else if (defer) {
           deferColumns(held, column, x)
         } else if (denseColumns) {
           dropPending(writeColumns(held, column, x), column)
@@ -2082,17 +2078,17 @@ bartcoreSamplerSetPredictor <- function(
           dropPending(absorbPredictors(held, newX, column), column)
         }
       )
+      dropOutsideValues(sampler)
     }
-  }
-  if (forceUpdate || isTRUE(updateSuccessful)) {
-    dropOutsideValues(sampler)
-  }
-  recordMissingSeen(sampler, ptr)
-  # a grid or a standardization derived again for the new values is the
-  # sampler's record, written where a call could have derived one
-  if (updateCutPoints != cutPointRuleCodes[["none"]] || updateStandardization) {
-    recordDerived(sampler, ptr)
-  }
+    recordMissingSeen(sampler, ptr)
+    # a grid or a standardization derived again for the new values is the
+    # sampler's record, written where a call could have derived one
+    if (
+      updateCutPoints != cutPointRuleCodes[["none"]] || updateStandardization
+    ) {
+      recordDerived(sampler, ptr)
+    }
+  })
   # the leaf covariates whose numbers were kept, the rows in holding too
   # little of them, named where the bridge says to warn now
   kept <- attr(updateSuccessful, "standardization.kept", exact = TRUE)
@@ -2176,21 +2172,26 @@ bartcoreSamplerSetResponse <- function(
   # validate (the C length, family and support checks) before installing, so a
   # rejected y or status never leaves the response or the status holding the bad
   # replacement
-  scaleKept <- .Call(
-    C_dbarts_bartcore_setResponse,
-    ptr,
-    y,
-    updateScale,
-    status
-  )
-  dataResponse(held) <- y
-  if (!is.null(status)) {
-    # re-creation after save and load rebuilds the sampler from the control,
-    # model and data it holds, so the status it reads must be the current one,
-    # as the response is
-    dataStatus(held) <- status
-  }
-  putHeldData(sampler, held)
+  suspendInterrupts({
+    scaleKept <- .Call(
+      C_dbarts_bartcore_setResponse,
+      ptr,
+      y,
+      updateScale,
+      status
+    )
+    dataResponse(held) <- y
+    if (!is.null(status)) {
+      # re-creation after save and load rebuilds the sampler from the control,
+      # model and data it holds, so the status it reads must be the current
+      # one, as the response is
+      dataStatus(held) <- status
+    }
+    putHeldData(sampler, held)
+    if (updateScale) {
+      recordResponseRange(sampler, ptr)
+    }
+  })
   invisible(scaleKept)
 }
 
@@ -2310,6 +2311,8 @@ rowSetterUnits <- function(
 }
 
 bartcoreSamplerSetOffset <- function(sampler, offset, updateScale) {
+  # before the data are read: a value computed from the sampler can write them
+  force(offset)
   if (updateScale) {
     refuseAmplitudeMutation(
       sampler,
@@ -2346,15 +2349,20 @@ bartcoreSamplerSetOffset <- function(sampler, offset, updateScale) {
     refuseResponseOverflow(y, offset, dataWeights(held), dataActive(held))
   }
 
-  # the engine copies the offset, so the mirror is installed only once the
-  # engine has taken it: a refused swap leaves the offset what the live
-  # sampler holds, which a save and load re-creates from
-  scaleKept <- .Call(C_dbarts_bartcore_setOffset, ptr, offset, updateScale)
   leftBehind <- fromTraining &&
     !is.null(held@offset.test) &&
     !identical(dataOffset(held), offset)
-  dataOffset(held) <- offset
-  putHeldData(sampler, held)
+  # the engine copies the offset, so the mirror is installed only once the
+  # engine has taken it: a refused swap leaves the offset what the live
+  # sampler holds, which a save and load re-creates from
+  suspendInterrupts({
+    scaleKept <- .Call(C_dbarts_bartcore_setOffset, ptr, offset, updateScale)
+    dataOffset(held) <- offset
+    putHeldData(sampler, held)
+    if (updateScale) {
+      recordResponseRange(sampler, ptr)
+    }
+  })
 
   list(scaleKept = scaleKept, leftBehind = leftBehind)
 }
@@ -3140,18 +3148,20 @@ bartcoreSamplerSetActiveRows <- function(
   units = NULL
 ) {
   ptr <- sampler$getPointer()
-  kept <- .Call(
-    C_dbarts_bartcore_setActiveRows,
-    ptr,
-    active,
-    updateScale,
-    updateStandardization,
-    if (!is.null(units)) TRUE
-  )
-  dataActive(sampler$dataHeld) <- maskOrNone(active)
-  if (updateScale || updateStandardization) {
-    recordResponseRange(sampler, ptr, updateScale, updateStandardization)
-  }
+  suspendInterrupts({
+    kept <- .Call(
+      C_dbarts_bartcore_setActiveRows,
+      ptr,
+      active,
+      updateScale,
+      updateStandardization,
+      if (!is.null(units)) TRUE
+    )
+    dataActive(sampler$dataHeld) <- maskOrNone(active)
+    if (updateScale || updateStandardization) {
+      recordResponseRange(sampler, ptr, updateScale, updateStandardization)
+    }
+  })
   invisible(kept)
 }
 
@@ -3263,22 +3273,24 @@ installTestSet <- function(
 ) {
   installed <- FALSE
   on.exit(if (!installed) restoreTestSet(sampler, ptr))
-  if (missing(offset.test)) {
-    .Call(C_dbarts_bartcore_setTestPredictor, ptr, x.test)
-    offset.test <- if (!is.null(x.test)) data@offset.test
-  } else {
-    .Call(
-      C_dbarts_bartcore_setTestPredictorAndOffset,
-      ptr,
-      x.test,
-      offset.test
-    )
-    dataWritten(data, "offset.test") <- NULL
-  }
-  installed <- TRUE
-  data <- putSlot(data, "x.test", x.test)
-  data <- putSlot(data, "offset.test", offset.test)
-  putHeldData(sampler, setDataRowNames(data, "test", rowNames))
+  suspendInterrupts({
+    if (missing(offset.test)) {
+      .Call(C_dbarts_bartcore_setTestPredictor, ptr, x.test)
+      offset.test <- if (!is.null(x.test)) data@offset.test
+    } else {
+      .Call(
+        C_dbarts_bartcore_setTestPredictorAndOffset,
+        ptr,
+        x.test,
+        offset.test
+      )
+      dataWritten(data, "offset.test") <- NULL
+    }
+    installed <- TRUE
+    data <- putSlot(data, "x.test", x.test)
+    data <- putSlot(data, "offset.test", offset.test)
+    putHeldData(sampler, setDataRowNames(data, "test", rowNames))
+  })
   invisible(NULL)
 }
 
