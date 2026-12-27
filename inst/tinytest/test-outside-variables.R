@@ -517,6 +517,26 @@ for (term in c(
 )) {
   expect_identical(neededBy(term, states), "v", info = term)
 }
+# a table in another order, where one row less leaves a state with no value
+shuffled <- rev(seq_len(n))
+shuffledNames <- stateNames[shuffled]
+sizes <- log(stateAreas[shuffled])
+sizeOf <- quote(sapply(state, function(s) sizes[shuffledNames == s]))
+tabled <- cbind(states, size = unname(eval(sizeOf, states)))
+expect_null(neededBy(deparse1(sizeOf), states))
+fitsOf <- function(size, data) {
+  eval(bquote(list(
+    fitTo(y ~ x1 + .(size), data),
+    fitTo(y ~ x1, data, offset = .(size)),
+    fitTo(y ~ forest(x1) + forest(x1, basis = .(size)), data)
+  )))
+}
+outside <- fitsOf(sizeOf, states)
+inside <- fitsOf(quote(size), tabled)
+rows <- cbind(tabled[7:1, c("state", "size")], x1 = rnorm(7L))
+for (i in seq_along(outside)) {
+  expect_equal(predict(outside[[i]], rows), predict(inside[[i]], rows))
+}
 for (few in 2:3) {
   rows <- d[seq_len(few), ]
   beside <- v[seq_len(few)]

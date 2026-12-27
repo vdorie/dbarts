@@ -1800,12 +1800,15 @@ qualifyFunctions <- function(expr, env, functions = character()) {
 }
 
 ## Which rows of `value` are those of `all`, two values of one expression, NA
-## where the two are not of one shape. A basis is built by matrix products,
-## whose rounding depends on the order of the rows.
+## where the two are not of one shape, or are lists that differ. A basis is
+## built by matrix products, whose rounding depends on the order of the rows.
 sameRows <- function(value, all) {
   n <- NROW(all)
   if (NROW(value) != n || NCOL(value) != NCOL(all)) {
     return(NA)
+  }
+  if (is.list(value) || is.list(all)) {
+    return(if (identical(value, all)) rep_len(TRUE, n) else NA)
   }
   numeric <- is.numeric(value) && is.numeric(all)
   value <- as.vector(value)
