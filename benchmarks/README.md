@@ -304,12 +304,13 @@ first is what the others are read against, and may be 0.9-34:
 
 The defaults are 200, 2,000 and 100,000 rows and 15 rounds. The calls are
 timed on a sampler of one tree, where a call's time is nearly all its own, and
-the steps on 75 trees. Each round starts one process a library, and the
-library that goes first alternates; a process times five blocks of about 30 ms
-of each call and keeps the median. The table gives the median microseconds a
-call over the rounds, a column a library, and the median over the rounds of
-each library's time over the first's (`B/A`). A call a library does not have
-is `NA`.
+the steps on 75 trees. The predictors' values are in no order, and the time
+to set one that comes sorted can differ. Each round starts one process a
+library, and the library that goes first alternates; a process times five
+blocks of about 30 ms of each call and keeps the median. The table gives the
+median microseconds a call over the rounds, a column a library, and the median
+over the rounds of each library's time over the first's (`B/A`). A call a
+library does not have is `NA`.
 
 It judges nothing: time on one pinned core of an idle machine and read the
 ratios. A ratio at 100,000 rows is mostly the engine's work on the values.
