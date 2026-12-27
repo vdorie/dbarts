@@ -683,6 +683,39 @@ outside <- fitTo(
   cbind(d, abs = 1)
 )
 expect_equal(dim(predict(outside, newRows[[2L]])), c(6L, 9L))
+# what a term reads before it assigns a value of its own to the name
+asks <- c(
+  lacking,
+  "which has one value for each training row",
+  "'newdata' is missing variable 'v'"
+)
+for (written in expression(
+  {
+    v <- 2 * v
+    v + x1
+  },
+  local({
+    v <- v * 2
+    x1 + v
+  }),
+  {
+    x1 <- x1 + 2 * v
+    x1
+  }
+)) {
+  outside <- fitsOf(written, d)
+  inside <- fitsOf(quote(I(x1 + 2 * v)), whole)
+  for (i in seq_along(outside)) {
+    for (rows in newRows) {
+      expect_equal(
+        unname(predict(outside[[i]], rows)),
+        unname(predict(inside[[i]], rows)),
+        info = i
+      )
+      expect_error(predict(outside[[i]], without(rows)), asks[i])
+    }
+  }
+}
 # what a term assigns, itself or beyond it, is no column either
 last <- NULL
 for (term in c("{ own <- x1; own * 2 }", "{ last <<- x1; last * 2 }")) {

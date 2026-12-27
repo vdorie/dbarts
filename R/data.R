@@ -2232,8 +2232,12 @@ storeExpression <- function(
   byString <- !is.symbol(expr) &&
     readsByString(expr, values[!names(values) %in% fixed], place)
   total <- if (isFrame) nrow(data) else NROW(known)
+  # whether the names it has written are all the variables it can read: one that
+  # it assigns, { v <- 2 * v; v }, may have been read before
+  isPlain <- !byString &&
+    !any(vapply(namesAssigned(expr), exists, NA, envir = place))
   if (
-    !byString &&
+    isPlain &&
       length(fixed) > 0L &&
       length(fixed) == length(variables) &&
       countValues(expr) < total
@@ -2250,7 +2254,7 @@ storeExpression <- function(
     }
   }
   if (
-    !byString &&
+    isPlain &&
       !is.null(known) &&
       length(c(fixed, ofRows(values, NROW(known)))) == 0L
   ) {
