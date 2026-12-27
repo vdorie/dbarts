@@ -2172,6 +2172,8 @@ storeExpression <- function(
   # they are
   parent <- place
   hasMoved <- FALSE
+  # whether its value is one row that has a value for each row, t(v)
+  isOneRow <- FALSE
   on.exit(if (hasMoved) evaluate(expr, values, parent))
   seen <- character()
   evaluate <- function(expr, values, parent) {
@@ -2196,12 +2198,13 @@ storeExpression <- function(
       })
     }
     # what the expression assigns is its own
-    tryCatch(
+    value <- tryCatch(
       suppressMessages(suppressWarnings(
         eval(expr, new.env(parent = found))
       )),
       error = function(e) NULL
     )
+    if (isOneRow) rowValues(value, length(value)) else value
   }
   # the values where the rows of the data's columns and of `cut` are `rows`
   evaluateAt <- function(rows, cut, n) {
@@ -2255,6 +2258,10 @@ storeExpression <- function(
 
   seen <- character()
   all <- evaluate(expr, values, place)
+  if (NROW(all) == 1L && total != 1L) {
+    isOneRow <- TRUE
+    all <- rowValues(all, length(all))
+  }
   n <- NROW(all)
   values <- values[names(values) %in% seen]
   parent <- env

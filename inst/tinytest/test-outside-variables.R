@@ -329,6 +329,20 @@ expect_error(
   predict(fitTo(y ~ x1, offset = layers[, 2, 1]), newRows[[1L]]),
   "one value for each training row"
 )
+# one row that holds a value for each row
+for (data in list(d, as.list(d))) {
+  outside <- fitTo(y ~ x1, data, offset = t(v))
+  for (rows in newRows) {
+    expect_equal(
+      predict(outside, rows),
+      predict(fitTo(y ~ x1, whole, offset = v + 0), rows)
+    )
+    expect_error(
+      predict(outside, without(rows)),
+      "'t\\(v\\)', which has one value for each training row"
+    )
+  }
+}
 # in a list of any depth, an environment, a matrix or the code itself
 for (term in c(
   "ifelse(x1 > 0, nested$a$v, 0)",
@@ -505,6 +519,8 @@ for (term in c(
 }
 for (few in 2:3) {
   rows <- d[seq_len(few), ]
+  beside <- v[seq_len(few)]
+  expect_identical(neededBy("cbind(x1, beside)", rows), "beside")
   expect_null(neededBy("I(x1 * k)", rows))
   expect_null(neededBy("log(x1^2)", rows))
   expect_null(neededBy("I(cumsum(x1))", rows))
