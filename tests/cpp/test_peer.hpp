@@ -998,6 +998,9 @@ struct TestPeer {
   static std::size_t crossproductBytes(const LinearGaussianLeaf& leaf) {
     return leaf.crossproducts_.numBytesUsed();
   }
+  /// The fewest rows of a leaf whose crossproduct the linear leaf keeps.
+  static constexpr std::size_t minCachedLeafSize =
+    LinearGaussianLeaf::minCachedLeafSize;
   /// The linear leaf's standardized training covariates, row-major.
   static const double* linearCovariates(const LinearGaussianLeaf& leaf) {
     return leaf.u_.data();

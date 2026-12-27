@@ -3623,6 +3623,23 @@ static void testLinearLeafEndToEnd(ext_rng* rng) {
                                 trainingFits[i + s * n]) < 1e-8;
   check(testFitsMatch, "test fits of duplicated rows match training fits");
 
+  // each draw drops what its tree's old leaves and proposed ones had kept
+  const auto* const linear =
+    dynamic_cast<const Sampler<LinearGaussianLeaf>*>(sampler.get());
+  check(linear != nullptr, "a linear leaf designation makes a linear sampler");
+  size_t numKept = 0;
+  for (size_t t = 0; t < options.numTrees; ++t)
+    for (const Node& node : linear->chain(0).tree(t).nodes)
+      numKept += node.rowsMark != 0 && node.isBottom() &&
+        node.numObservations >= TestPeer::minCachedLeafSize;
+  const LinearGaussianLeaf& leaf = linear->chain(0).leaf();
+  const size_t numParams = leaf.numParams();
+  check(numKept > 0 &&
+          TestPeer::crossproductBytes(leaf) ==
+            numKept * numParams * numParams * sizeof(double),
+        "after a sweep a linear fit keeps the crossproduct of each leaf of "
+        "enough rows and of no other node");
+
   // the slope structure: within x1 > 0.5, fits track x2 with slope ~1;
   // within x1 < 0.5, slope ~0 (simple regression of fits on x2)
   double slope[2];
