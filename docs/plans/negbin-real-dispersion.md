@@ -1,6 +1,6 @@
 # negbin-real-dispersion: an estimated negative binomial size that is any positive number
 
-Status: IN PROGRESS, 2026-12-26, ruled by the maintainer (dec-B1068). Written against main c4aa6214f and revised the same
+Status: LANDED on dbarts main, 2026-12-26 (pull request 205, d02204aed to 521335d0c), ruled by the maintainer (dec-B1068); the calls are in dec-A712, and the code's refusal wording replaces the one quoted in S1.6. Written against main c4aa6214f and revised the same
 day by its blind critique ([The critique](#the-critique)). Board 44.5, item 326895196.
 
 agent: opus for S1 and its review with mutants; sonnet for S2 and its review; opus for S3 (gate scripts, records).
