@@ -180,7 +180,7 @@ move kept, in the same words.
   prior and breaks the Gibbs conditional distribution, which is the same reason the constrained prior draw uses rejection rather than
   a sweep of truncated conditionals.
 - **Linear leaves: the ALGEBRA is section 1's, but they are OUT of slice 1 and recorded as a door.**
-  [`LinearGaussianLeaf`](../../src/bartcore/model.hpp)'s `fitForObservation` is `params[0] + sum_j beta_j u_ij`, so `params[0]`
+  [`LinearGaussianLeaf`](../../src/bartcore/model.hpp)'s `fitForTestObservation` is `params[0] + sum_j beta_j u_ij`, so `params[0]`
   adds to every row of the leaf and is the level; the slope block is not. Every coordinate shares the `scale / k` prior sd and the
   prior is independent across coordinates, so conditioning on the slopes leaves the intercepts' restricted conditional exactly
   section 1's, with `L_t` the occupied leaf count. What holds it back is section 2's bookkeeping and not the draw: the leaf is a
