@@ -130,6 +130,147 @@ for (forests in 1:2) {
   }
 }
 
+# --- a value that writes to the sampler as it is worked out loses nothing ---
+
+# each call with 'write' run inside the value it is given
+inValue <- list(
+  setResponse = function(s, write) {
+    s$setResponse({
+      write(s)
+      rev(y)
+    })
+  },
+  setOffset = function(s, write) {
+    s$setOffset({
+      write(s)
+      rep_len(c(0.25, 0, 1), n)
+    })
+  },
+  setWeights = function(s, write) {
+    s$setWeights({
+      write(s)
+      rep_len(c(3, 1), n)
+    })
+  },
+  setMask = function(s, write) {
+    s$setActiveRows({
+      write(s)
+      rep_len(c(1, 1, 0), n)
+    })
+  },
+  setPredictor = function(s, write) {
+    value <- function() {
+      write(s)
+      rev(x[, 3L])
+    }
+    s$setPredictor(value(), 3L, TRUE)
+  },
+  setPartly = function(s, write) {
+    value <- function() {
+      write(s)
+      rev(x[, 3L])
+    }
+    s$setPredictor(value(), 3L, "partial")
+  },
+  setPredictors = function(s, write) {
+    s$setPredictor({
+      write(s)
+      x[n:1, ]
+    })
+  },
+  setTestPredictor = function(s, write) {
+    s$setTestPredictor({
+      write(s)
+      x.test / 2
+    })
+  },
+  setTestColumn = function(s, write) {
+    value <- function() {
+      write(s)
+      x.test[5:1, 2L]
+    }
+    s$setTestPredictor(value(), 2L)
+  },
+  setTestColumnOf = function(s, write) {
+    column <- function() {
+      write(s)
+      2L
+    }
+    s$setTestPredictor(x.test[5:1, 2L], column())
+  },
+  setTestOffset = function(s, write) {
+    s$setTestOffset({
+      write(s)
+      1:5 / 10
+    })
+  },
+  setTestBoth = function(s, write) {
+    offset <- function() {
+      write(s)
+      1:3 / 10
+    }
+    s$setTestPredictorAndOffset(x.test[1:3, ], offset())
+  }
+)
+writes <- list(
+  offset = function(s) s$setOffset(rep_len(c(1, 0.5), n)),
+  response = function(s) s$setResponse(2 * y),
+  weights = function(s) s$setWeights(rep_len(c(1, 1, 2), n)),
+  predictor = function(s) s$setPredictor(rev(x[, 1L]), 1L, TRUE)
+)
+nothing <- function(s) NULL
+# a call given the value while it writes against the write and then the call,
+# and against its own copy
+expectNoneLost <- function(make, call, write, info) {
+  within <- make()
+  call(within, write)
+  first <- make()
+  write(first)
+  call(first, nothing)
+  dupe <- within$copy()
+  expect_equal(within$data, first$data, info = info)
+  draws <- within$run(0L, 2L)
+  expect_equal(draws, first$run(0L, 2L), info = info)
+  expect_equal(draws$train, dupe$run(0L, 2L)$train, info = info)
+}
+for (name in names(inValue)) {
+  for (write in names(writes)) {
+    info <- paste(write, "in", name)
+    expectNoneLost(build, inValue[[name]], writes[[write]], info)
+  }
+}
+censored <- function() {
+  sampler <- dbarts(
+    x,
+    cbind(exp(y), rep_len(c(1, 0, 1), n)),
+    family = "aft",
+    n.trees = 8L,
+    control = dbartsControl(
+      n.chains = 1L,
+      n.threads = 1L,
+      updateState = FALSE,
+      seed = 11L
+    )
+  )
+  sampler$run(5L, 1L)
+  sampler
+}
+setStatus <- function(s, write) {
+  status <- function() {
+    write(s)
+    rep_len(c(1, 1, 0), n)
+  }
+  s$setResponse(y + 0.1, status = status())
+}
+for (write in c("offset", "predictor")) {
+  expectNoneLost(
+    censored,
+    setStatus,
+    writes[[write]],
+    paste(write, "in status")
+  )
+}
+
 # --- a field written by hand is what the next call reads ---
 
 sampler <- build()
@@ -252,72 +393,143 @@ expect_error(framed$predict(rows), "missing values")
 # --- an interrupt waits while the engine takes a value and R records it, so it
 # never leaves one of them with the new value and the other with the old ---
 
-# for each call of 'name' while 'code' runs, whether it came from inside a
-# suspendInterrupts() that holds the engine's call too
-heldBack <- function(name, code) {
-  options(dbartsHeldBack = logical())
+fieldsOf <- function(sampler) {
+  held <- as.environment(sampler)
+  list(held$dataHeld, held$modelHeld, held$control)
+}
+# What is wrong with how 'call' holds interrupts on 'sampler', NULL where
+# nothing is: the engine is called while they are held, and all that R records
+# is written then too, none of it before they are held or after they are let go.
+faultsOfHold <- function(sampler, call) {
+  atStart <- NULL
+  atEnd <- NULL
+  callsEngine <- FALSE
+  started <- function() {
+    if (is.null(atStart)) {
+      atStart <<- fieldsOf(sampler)
+    }
+    for (frame in sys.calls()) {
+      if (identical(frame[[1L]], quote(holdInterrupts))) {
+        entries <- grepl("^C_dbarts_bartcore_(set|update)", all.names(frame))
+        callsEngine <<- callsEngine || any(entries)
+      }
+    }
+  }
+  ended <- function() atEnd <<- fieldsOf(sampler)
+  namespace <- asNamespace("dbarts")
   suppressMessages(trace(
-    name,
-    tracer = quote(options(
-      dbartsHeldBack = c(
-        getOption("dbartsHeldBack"),
-        any(vapply(
-          sys.calls(),
-          function(call) {
-            identical(call[[1L]], quote(suspendInterrupts)) &&
-              any(grepl("^C_dbarts_bartcore_(set|update)", all.names(call)))
-          },
-          NA
-        ))
-      )
-    )),
-    where = asNamespace("dbarts"),
+    "holdInterrupts",
+    tracer = as.call(list(started)),
+    exit = as.call(list(ended)),
+    where = namespace,
     print = FALSE
   ))
-  on.exit({
-    suppressMessages(untrace(name, where = asNamespace("dbarts")))
-    options(dbartsHeldBack = NULL)
-  })
-  force(code)
-  getOption("dbartsHeldBack")
+  on.exit(suppressMessages(untrace("holdInterrupts", where = namespace)))
+  before <- fieldsOf(sampler)
+  call(sampler)
+  if (is.null(atStart)) {
+    return("interrupts not held")
+  }
+  c(
+    if (!callsEngine) "engine called outside",
+    if (!identical(before, atStart)) "recorded before",
+    if (identical(atStart, atEnd)) "nothing recorded",
+    if (!identical(atEnd, fieldsOf(sampler))) "recorded after"
+  )
 }
-# the function each setter writes its record with
-recorders <- c(
-  setResponse = "putHeldData",
-  setOffset = "putHeldData",
-  setWeights = "dataWeights<-",
-  setSigma = "recordFixedSigma",
-  setPredictor = "putHeldData",
-  setPredictors = "putHeldData",
-  setControl = "bartcoreSetMoveSettings",
-  setModel = "modelWithVarianceDepth",
-  setTestPredictor = "putHeldData",
-  setTestColumn = "putHeldData",
-  setTestOffset = "dataWritten<-",
-  setTestBoth = "putHeldData",
-  setPartly = "putHeldData",
-  setMask = "dataActive<-"
+
+onOne <- c(
+  calls1[names(calls1) != "setSigma"],
+  list(
+    setPartly = function(s) s$setPredictor(rev(x[, 3L]), 3L, "partial"),
+    setCutsToo = function(s) {
+      s$setPredictor(rev(x[, 3L]), 3L, TRUE, updateCutPoints = "position")
+    },
+    setMask = function(s) s$setActiveRows(rep_len(c(1, 1, 0), n)),
+    setScaleOfResponse = function(s) s$setResponse(3 * y, updateScale = TRUE),
+    setScaleOfOffset = function(s) s$setOffset(y / 2, updateScale = TRUE),
+    setScaleOfWeights = function(s) {
+      s$setWeights(rep_len(c(3, 1, 0), n), updateScale = TRUE)
+    },
+    setScaleOfMask = function(s) {
+      s$setActiveRows(as.numeric(y < 1), updateScale = TRUE)
+    },
+    setMoves = function(s) {
+      control <- s$control
+      control@levelGibbs <- FALSE
+      s$setControl(control)
+    }
+  )
 )
-calls1$setPartly <- function(s) s$setPredictor(rev(x[, 3L]), 3L, "partial")
-calls1$setMask <- function(s) s$setActiveRows(rep_len(c(1, 1, 0), n))
-calls1$setControl <- function(s) {
-  control <- s$control
-  control@levelGibbs <- FALSE
-  s$setControl(control)
-}
-for (name in names(recorders)) {
-  sampler <- build()
-  held <- heldBack(recorders[[name]], calls1[[name]](sampler))
-  expect_true(length(held) > 0L && all(held), info = name)
-}
-sampler <- build(2L)
-held <- heldBack("putBasis", sampler$setForestBasis(2L, factor(rev(z))))
-expect_identical(held, TRUE)
-held <- heldBack(
-  "dataForestWeights<-",
-  sampler$setForestWeights(2L, rep_len(c(1, 2), n))
+onTwo <- list(
+  setModel = calls$setModel,
+  setBasis = function(s) s$setForestBasis(2L, factor(rev(z))),
+  setBasisWeights = function(s) s$setForestWeights(2L, rep_len(c(1, 2), n))
 )
-expect_identical(held, TRUE)
+for (name in names(onOne)) {
+  expect_null(faultsOfHold(build(), onOne[[name]]), info = name)
+}
+# a set sigma is in R's record where the sampler holds it fixed
+fixedSigma <- dbarts(
+  x,
+  y,
+  family = gaussian(sigma = fixed(0.5)),
+  n.trees = 8L,
+  control = dbartsControl(n.chains = 1L, n.threads = 1L, updateState = FALSE)
+)
+expect_null(faultsOfHold(fixedSigma, calls$setSigma))
+for (name in names(onTwo)) {
+  expect_null(faultsOfHold(build(2L), onTwo[[name]]), info = name)
+}
+
+counted <- function(family, counts) {
+  sampler <- dbarts(
+    x,
+    counts,
+    x.test,
+    family = family,
+    n.trees = 8L,
+    control = dbartsControl(
+      n.chains = 1L,
+      n.threads = 1L,
+      updateState = FALSE,
+      seed = 11L
+    )
+  )
+  sampler$run(5L, 1L)
+  sampler
+}
+counts <- unname(cbind(z, 1 - z, 1))
+onCounts <- list(
+  setCounts = function(s) s$setResponse(counts[, c(2L, 3L, 1L)]),
+  setCategoryOffset = function(s) s$setCategoryOffset(counts / 5),
+  setCategoryTestOffset = function(s) {
+    s$setCategoryTestOffset(counts[1:5, ] / 5)
+  }
+)
+for (name in names(onCounts)) {
+  expect_null(
+    faultsOfHold(counted("multinomial", counts), onCounts[[name]]),
+    info = name
+  )
+}
+expect_null(faultsOfHold(
+  counted("binomial", counts[, 1:2] + 1),
+  function(s) s$setResponse(counts[, 2:1] + 1)
+))
+
+# and what holds them does: they are let go again after, and an error raised
+# while they are held shows its words and no call
+frames <- function() sys.calls()
+inside <- dbarts:::holdInterrupts(frames())
+expect_true(any(vapply(
+  inside,
+  function(call) identical(call[[1L]], quote(suspendInterrupts)),
+  NA
+)))
+caught <- tryCatch(dbarts:::holdInterrupts(stop("words")), error = identity)
+expect_equal(conditionMessage(caught), "words")
+expect_null(conditionCall(caught))
 
 # --- an interrupt that comes during a loop of short runs stops it ---
 

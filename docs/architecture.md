@@ -636,8 +636,8 @@ passed since it last did
 ([`userInterrupted`](../src/host_r.cpp)), so a loop of short runs does not pay
 for the question at each one and still stops within about that time. The
 setters a user's own sampling loop calls hold interrupts, with
-`suspendInterrupts()`, while the engine takes a value and R records it, so that
-neither is left with the old one. The two paths:
+[`holdInterrupts`](../R/utility.R), while the engine takes a value and R records
+it, so that neither is left with the old one. The two paths:
 
 - **Inline** (one worker or fewer): chains run sequentially on the calling
   thread; progress prints directly and the interrupt poll runs between

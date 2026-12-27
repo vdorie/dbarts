@@ -738,6 +738,21 @@ writtenCall <- function(call) {
   call
 }
 
+## Evaluates 'expr', the engine's call of a setter and R's record of what it
+## took, with interrupts held, so that none leaves one of them with the old
+## value. An error raised in it is shown with no call, which would name this
+## function's frame and not what the user wrote. A calling handler, as
+## withFitCall's is, so traceback() and recover() still reach the frames.
+holdInterrupts <- function(expr) {
+  withCallingHandlers(
+    suspendInterrupts(expr),
+    error = function(e) {
+      e$call <- NULL
+      stop(e)
+    }
+  )
+}
+
 ## A call that hands arguments on evaluated in 'env'. A condition raised in one
 ## of the arguments names the call that forced it, which is shown with what the
 ## caller wrote.

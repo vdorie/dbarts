@@ -430,7 +430,7 @@ setModelOnForests <- function(sampler, newModel, given) {
   stored <- coefficients$model
   stored@tree.prior@splitProbabilities <- numeric()
   ptr <- sampler$getPointer()
-  suspendInterrupts({
+  holdInterrupts({
     withSizeRefusal(
       sampler,
       "$setModel",

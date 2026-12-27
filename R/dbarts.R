@@ -4612,7 +4612,7 @@ dbartsSampler <- setRefClass(
       oldControl <- control
       # the engine takes the control first: a refusal there leaves the stored
       # control the one the engine still has
-      suspendInterrupts({
+      holdInterrupts({
         .Call(C_dbarts_bartcore_setControl, ptr, newControl)
         control <<- newControl
         # A changed mixture or window goes through the prior install where the
@@ -4760,7 +4760,7 @@ dbartsSampler <- setRefClass(
       }
       # the engine takes the model first: one it refuses leaves the stored model
       # the one it still has
-      suspendInterrupts({
+      holdInterrupts({
         .Call(
           C_dbarts_bartcore_setModel,
           ptr,
@@ -4964,7 +4964,7 @@ dbartsSampler <- setRefClass(
       )
       # the data take the weights once the engine has: refused, both keep what
       # they had
-      suspendInterrupts({
+      holdInterrupts({
         kept <- .Call(
           C_dbarts_bartcore_setWeights,
           ptr,
@@ -5066,7 +5066,7 @@ dbartsSampler <- setRefClass(
         stop("forest index out of range")
       }
       label <- forestColumnLabels(modelHeld)[[index + 1L]]
-      suspendInterrupts({
+      holdInterrupts({
         .Call(C_dbarts_bartcore_setForestWeights, ptr, index, weights)
         dataForestWeights(dataHeld, label) <<- weights
       })
@@ -5136,7 +5136,7 @@ dbartsSampler <- setRefClass(
       }
       # the data take the basis once the engine has: refused, both keep what
       # they had
-      suspendInterrupts({
+      holdInterrupts({
         kept <- .Call(
           C_dbarts_bartcore_setForestBasis,
           ptr,
@@ -5190,7 +5190,7 @@ dbartsSampler <- setRefClass(
       # a sigma the sampler holds fixed is model: the write rewrites the
       # fixed value, so a copy or a reload keeps it, and replaces one set
       # through the flat C API
-      suspendInterrupts({
+      holdInterrupts({
         .Call(C_dbarts_bartcore_setSigma, ptr, sigma)
         takeFlatSigma(.self, ptr)
         recordFixedSigma(.self, sigma)
@@ -5266,6 +5266,9 @@ dbartsSampler <- setRefClass(
         return(bartcoreSamplerSetTestPredictor(.self, x.test, column = NULL))
       }
 
+      # before the data are read: a value computed from the sampler can write
+      # them
+      force(offset.test)
       testRowNames <- observationRowNames(x.test)
       ptr <- getPointer()
       takeFlatSets(.self, ptr)
@@ -5276,11 +5279,14 @@ dbartsSampler <- setRefClass(
     },
     setTestOffset = function(offset.test) {
       "Changes the test offset."
+      # before the data are read: a value computed from the sampler can write
+      # them
+      force(offset.test)
       ptr <- getPointer()
       takeFlatSets(.self, ptr)
       held <- dataHeld
       offset.test <- testOffsetPerRow(offset.test, held@x.test)
-      suspendInterrupts({
+      holdInterrupts({
         .Call(C_dbarts_bartcore_setTestOffset, ptr, offset.test)
         held <- putSlot(held, "offset.test", offset.test)
         dataWritten(held, "offset.test") <- NULL

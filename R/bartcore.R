@@ -116,7 +116,7 @@ bartcoreSamplerSetCounts <- function(sampler, counts, asFactor = FALSE) {
   )
   counts <- matchCountColumns(counts, colnames(current))
   ptr <- sampler$getPointer()
-  suspendInterrupts({
+  holdInterrupts({
     .Call(C_dbarts_bartcore_setCounts, ptr, counts)
     # the trials are what the counts imply, never an independent quantity
     dataCounts(sampler$dataHeld) <- counts
@@ -441,7 +441,7 @@ bartcoreSamplerSetBinomialResponse <- function(sampler, y) {
   storage.mode(counts) <- "integer"
   dimnames(counts) <- dimnames(current)
   ptr <- sampler$getPointer()
-  suspendInterrupts({
+  holdInterrupts({
     .Call(C_dbarts_bartcore_setCounts, ptr, counts)
     dataCounts(sampler$dataHeld) <- counts
   })
@@ -488,7 +488,7 @@ bartcoreSamplerSetCategoryOffset <- function(sampler, offset) {
     refuseResponseOverflow(0, offset, dataWeights(held), dataActive(held))
   }
   ptr <- sampler$getPointer()
-  suspendInterrupts({
+  holdInterrupts({
     .Call(C_dbarts_bartcore_setCategoryOffset, ptr, offset)
     dataCategoryOffset(sampler$dataHeld) <- offset
   })
@@ -512,7 +512,7 @@ bartcoreSamplerSetCategoryTestOffset <- function(sampler, offset.test) {
     "offset.test"
   )
   ptr <- sampler$getPointer()
-  suspendInterrupts({
+  holdInterrupts({
     .Call(C_dbarts_bartcore_setCategoryTestOffset, ptr, offset.test)
     sampler$dataHeld@offset.category.test <- offset.test
   })
@@ -1880,7 +1880,7 @@ bartcoreSamplerSetPredictor <- function(
     # the engine keeps no predictor matrix, so maintain the predictors R-side
     # for the observations the scan installed; install by reference - the merge
     # starts from the old column and overwrites only the installed rows
-    suspendInterrupts({
+    holdInterrupts({
       installed <- .Call(
         C_dbarts_bartcore_updatePredictorPerObservation,
         ptr,
@@ -2040,7 +2040,7 @@ bartcoreSamplerSetPredictor <- function(
   # predictors are the sampler's to write, once the engine has accepted them:
   # an update it rolls back leaves both as they were. A forced one is accepted
   # or refused with an error.
-  suspendInterrupts({
+  holdInterrupts({
     updateSuccessful <- if (is.null(column)) {
       .Call(
         C_dbarts_bartcore_setPredictor,
@@ -2128,6 +2128,8 @@ bartcoreSamplerSetResponse <- function(
   updateScale = FALSE,
   status = NULL
 ) {
+  # before the data are read: a value computed from the sampler can write them
+  force(status)
   # first: an engine made again here folds what the data hold pending
   ptr <- samplerPointer(sampler)
   held <- heldData(sampler)
@@ -2172,7 +2174,7 @@ bartcoreSamplerSetResponse <- function(
   # validate (the C length, family and support checks) before installing, so a
   # rejected y or status never leaves the response or the status holding the bad
   # replacement
-  suspendInterrupts({
+  holdInterrupts({
     scaleKept <- .Call(
       C_dbarts_bartcore_setResponse,
       ptr,
@@ -2355,7 +2357,7 @@ bartcoreSamplerSetOffset <- function(sampler, offset, updateScale) {
   # the engine copies the offset, so the mirror is installed only once the
   # engine has taken it: a refused swap leaves the offset what the live
   # sampler holds, which a save and load re-creates from
-  suspendInterrupts({
+  holdInterrupts({
     scaleKept <- .Call(C_dbarts_bartcore_setOffset, ptr, offset, updateScale)
     dataOffset(held) <- offset
     putHeldData(sampler, held)
@@ -3148,7 +3150,7 @@ bartcoreSamplerSetActiveRows <- function(
   units = NULL
 ) {
   ptr <- sampler$getPointer()
-  suspendInterrupts({
+  holdInterrupts({
     kept <- .Call(
       C_dbarts_bartcore_setActiveRows,
       ptr,
@@ -3273,7 +3275,7 @@ installTestSet <- function(
 ) {
   installed <- FALSE
   on.exit(if (!installed) restoreTestSet(sampler, ptr))
-  suspendInterrupts({
+  holdInterrupts({
     if (missing(offset.test)) {
       .Call(C_dbarts_bartcore_setTestPredictor, ptr, x.test)
       offset.test <- if (!is.null(x.test)) data@offset.test
@@ -3312,6 +3314,9 @@ codeTestRows <- function(data, x.test) {
 }
 
 bartcoreSamplerSetTestPredictor <- function(sampler, x.test, column) {
+  # before the data are read: a value computed from the sampler can write them
+  force(x.test)
+  force(column)
   ptr <- samplerPointer(sampler)
   takeFlatSets(sampler, ptr)
   data <- currentData(sampler)
