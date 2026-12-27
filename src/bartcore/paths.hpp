@@ -2,9 +2,9 @@
 #define BARTCORE_PATHS_HPP
 
 /// \file
-/// Counts of the ways the sweeps of a chain went, where there is a quick way
-/// and a slower one with the same values, so that a program can ask of each
-/// composition which it takes. Only a program built with
+/// Counts of the ways the sweeps of a chain and its predictions went, where
+/// there is a quick way and a slower one with the same values, so that a
+/// program can ask of each composition which it takes. Only a program built with
 /// BARTCORE_PATH_COUNTERS, all of it, counts anything: elsewhere
 /// BARTCORE_COUNT_PATH is empty and evaluates nothing.
 ///
@@ -25,6 +25,15 @@ enum class Path : std::size_t {
   leafSumsInRoll,
   /// The rows of each leaf of a tree gone over after that pass.
   leafSumsByLeaf,
+  /// The weights of a tree's rows summed by leaf again, where the sums of the
+  /// sweep before do not stand.
+  leafWeightsSummed,
+  /// A covariate leaf's sums, or its kernel, read as they were last formed,
+  /// its rows being the same.
+  leafRowsKept,
+  /// The rows of a linear leaf summed by a loop that reads the number of
+  /// covariates at each, there being none compiled for that number.
+  covariatesCountedByRow,
   /// A split into two leaves, a birth's or a new rule's, scored where its rows
   /// lie.
   splitInPlace,
@@ -41,6 +50,14 @@ enum class Path : std::size_t {
   testFitsGathered,
   /// The test rows routed through one tree to bring that map up to date.
   testTreeRouted,
+  /// A map of rows' leaves used at four bytes a row and not at one.
+  leafMapWide,
+  /// The new rows of a prediction that reach one split of a flattened tree,
+  /// parted together.
+  flatRowsParted,
+  /// One cell of a prediction's new rows read by itself, which asks again how
+  /// its column is stored.
+  flatCellLookedUp,
   /// One row's code looked up by itself, which asks again how its column is
   /// stored. A row test asks once for all the rows of a rule.
   codeLookedUp,

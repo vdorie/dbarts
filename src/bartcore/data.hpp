@@ -968,6 +968,7 @@ struct PredictorSourceColumnReader {
   DenseColumnValues dense;
   const SparseRawColumn* sparse;
   double at(size_t row) const {
+    BARTCORE_COUNT_PATH(PredictorSourceColumnReader, Path::flatCellLookedUp);
     if (dense.values != nullptr) return dense.values[row];
     if (dense.codes != nullptr) return dense.at(row);
     return sparse->at(row);

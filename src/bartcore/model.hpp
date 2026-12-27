@@ -35,6 +35,7 @@
 #include "compiler.hpp"
 #include "data.hpp"
 #include "logsum.hpp"
+#include "paths.hpp"
 #include "pgrows.hpp"
 #include "slice.hpp"
 #include "tree.hpp"
@@ -3378,6 +3379,7 @@ private:
     const std::size_t n = node.numObservations(), p = numParams();
     const double* cached = lookupCrossproduct(tree, node, nodeIndex);
     if (cached != nullptr) {
+      BARTCORE_COUNT_PATH(LinearGaussianLeaf, Path::leafRowsKept);
       sumNodeRows<false>(rows, n, y, weights, crossproduct, projection);
       std::memcpy(crossproduct, cached, p * p * sizeof(double));
     } else {
@@ -3453,6 +3455,7 @@ private:
                     const double* weights,
                     [[maybe_unused]] double* crossproduct,
                     double* projection) const {
+    BARTCORE_COUNT_PATH(LinearGaussianLeaf, Path::covariatesCountedByRow);
     const std::size_t q = numCovariates_, p = q + 1;
     double* row = rowScratch_.data();
     row[0] = 1.0;
@@ -4367,8 +4370,10 @@ private:
     CachedLeafKernel& entry = cache.nodes[index];
     if (entry.members.size() == numObs &&
         std::memcmp(entry.members.data(), members,
-                    numObs * sizeof(index_t)) == 0)
+                    numObs * sizeof(index_t)) == 0) {
+      BARTCORE_COUNT_PATH(GPGaussianLeaf, Path::leafRowsKept);
       return &entry;
+    }
 
     std::size_t oldBytes = kernelEntryBytes(entry.members.size());
     std::size_t newBytes = kernelEntryBytes(numObs);

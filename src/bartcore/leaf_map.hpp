@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "compiler.hpp"
+#include "paths.hpp"
 
 /// \file
 /// Which leaf each row is in, in each tree of a forest.
@@ -90,6 +91,7 @@ class LeafMap {
   BARTCORE_ALWAYS_INLINE static decltype(auto) withRowsOf(Map& map, Use& use) {
     if (auto* narrow = std::get_if<std::vector<ByteLeaf>>(&map.leaves_))
       return use(RowsOf{narrow->data(), map.numRows_});
+    BARTCORE_COUNT_PATH(LeafMap, Path::leafMapWide);
     auto* wide = std::get_if<std::vector<WideLeaf>>(&map.leaves_);
     return use(RowsOf{wide->data(), map.numRows_});
   }

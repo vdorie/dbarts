@@ -2232,6 +2232,7 @@ struct FlatTree {
 template <typename Columns, typename Use>
 decltype(auto) withFlatRowTest(const FlatTree& tree, const FlatNode& node,
                                const Columns& x, Use&& use) {
+  BARTCORE_COUNT_PATH(FlatTree, Path::flatRowsParted);
   const bool missingGoesRight = (node.flags & flatMissingGoesRight) != 0;
   return withColumnCells(
     x.column(static_cast<size_t>(node.variable)),

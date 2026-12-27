@@ -8665,6 +8665,8 @@ private:
   void rollAndSumLeaves(Forest<L, ResidT>& forest, size_t t,
                         const double* forestY, RowWeights<kind> weights) {
     BARTCORE_COUNT_PATH(L, Path::leafSumsInRoll);
+    if constexpr (kind == LeafSum::weightAndResponse)
+      BARTCORE_COUNT_PATH(L, Path::leafWeightsSummed);
     Tree& tree(forest.trees[t]);
     TreeSums<kind>& sums = std::get<TreeSums<kind>>(treeSums_);
     // The sums are reset before the map is read, and the map is read once
