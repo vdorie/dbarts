@@ -896,14 +896,14 @@ dbarts(
   the offset enters the mean multiplicatively as a log-exposure; \\c\\,
   the log of the total count over the total exposure, is a data
   transform that centers the leaf prior, and fits carry it. The response
-  must be a non-negative integer no larger than \\10^6\\ (the shape
-  grid's count histogram is sized from the largest count), and
-  `"nbinom"` is never inferred - a count carries no unambiguous class,
-  so it must be requested explicitly. The shape `r` is estimated by
-  default (see `shape`); like probit, there is no residual scale, fits
-  are on the log-mean scale, and weights are accepted only as 0 and 1,
-  marking rows in and out of the likelihood (exposure belongs in the
-  offset). `bart` reports mean counts; see
+  must be a non-negative integer no larger than \\10^6\\ (the time a fit
+  takes grows with its counts), and `"nbinom"` is never inferred - a
+  count carries no unambiguous class, so it must be requested
+  explicitly. The shape `r` is estimated by default (see `shape`); like
+  probit, there is no residual scale, fits are on the log-mean scale,
+  and `weights` are observation counts, non-negative whole numbers, a
+  weight of 0 or 1 marking a row out of or in the likelihood (exposure
+  belongs in the offset). `bart` reports mean counts; see
   [`bart`](https://vdorie.github.io/dbarts/reference/bart.md).
 
   `"hazard"` and `"hazard.logistic"` fit a discrete-time survival hazard

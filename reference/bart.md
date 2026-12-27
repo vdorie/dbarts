@@ -884,29 +884,26 @@ nobs(object, ...)
   `y.train` must be a non-negative integer count, and
   `family = "nbinom"` is always explicit - a count carries no
   unambiguous class, so it is never inferred under `family = "auto"` (a
-  numeric response there stays gaussian). The shape `r` is estimated by
-  default on a capped positive-integer grid (\\\\1, 2, 3, 4, 5, 6, 8,
-  10, 12, 15, 20, 30, 50\\\\) under a renormalized \\\mathrm{gamma}(2,
-  0.1)\\ prior, drawn each sweep from its discrete full conditional
-  given the means; at ordinary counts a shape above about 20 is hard to
-  tell from a larger one, so the posterior there leans on the grid's cap
-  and prior. Passing `shape` as a positive integer fixes \\r\\ instead
-  (a real fixed shape is refused). Like probit, there is no residual
-  scale; `weights` are observation counts, non-negative whole numbers, a
-  weight of 0 or 1 marking a row out of or in the likelihood (exposure
-  belongs in the offset, not in a weight); `warm.start` and
-  `n.grow.sweeps` are taken as on a gaussian fit. `samplerOnly` is
-  supported, unlike multinomial: it returns the fitted sampler unrun,
-  the same object `fit` is under `keepSampler`. `test` and `keepTrees`
-  are supported as for ordinal, and `predict` replays the saved trees at
-  new predictors, reporting mean counts \\e^{\eta}\\, with
-  `type = "ppd"` drawing at the stored per-draw shape (a log-exposure
-  offset enters \\\eta\\ additively). `xbart` does not fit count
-  responses. `y.train` is additionally capped at \\10^6\\: the shape
-  grid's count histogram is sized from the largest count, so a larger
-  one allocates without bound, and a count above it is refused at
-  creation and at every response swap alike. The fit's class is
-  `"bartNegbin"`, not `"bart"`: see ‘Value’ below.
+  numeric response there stays gaussian). The shape \\r\\ is any
+  positive number. It is estimated by default, under an exponential
+  prior with rate 0.1, and moved on each sweep given the means; at
+  ordinary counts a shape above about 20 is hard to tell from a larger
+  one, so the posterior there leans on the prior.
+  `family = nbinom(shape = )` holds \\r\\ at the number given instead.
+  Like probit, there is no residual scale; `weights` are observation
+  counts, non-negative whole numbers, a weight of 0 or 1 marking a row
+  out of or in the likelihood (exposure belongs in the offset, not in a
+  weight); `warm.start` and `n.grow.sweeps` are taken as on a gaussian
+  fit. `samplerOnly` is supported, unlike multinomial: it returns the
+  fitted sampler unrun, the same object `fit` is under `keepSampler`.
+  `test` and `keepTrees` are supported as for ordinal, and `predict`
+  replays the saved trees at new predictors, reporting mean counts
+  \\e^{\eta}\\, with `type = "ppd"` drawing at the stored per-draw shape
+  (a log-exposure offset enters \\\eta\\ additively). `xbart` does not
+  fit count responses. `y.train` is additionally capped at \\10^6\\: the
+  time a fit takes grows with its counts, and a count above it is
+  refused at creation and at every response swap alike. The fit's class
+  is `"bartNegbin"`, not `"bart"`: see ‘Value’ below.
 
   `family = "hazard"` and `family = "hazard.logistic"` fit a
   discrete-time survival hazard model as *ingestion sugar* over the
@@ -2645,10 +2642,10 @@ including `combineChains`'s refusal on `fitted`/`residuals` and
 \\\mathrm{dnbinom}(y_i, \mathrm{size} = r_s, \mathrm{mu} =
 \mu\_{s,i})\\, extract-only, `sample = "test"` refused by name.
 `forest`/`contribution` on `extract`/`predict` and `sample` on `fitted`
-are refused by name. `plot(object)` traces the integer-gridded shape
-\\r\\ (a step plot; there is no burn-in channel to bridge from, since
-`bart` drives one `n.burn`/`n.samples` sweep for this family; no trace
-is drawn for a shape held fixed, which `print` names instead) alongside
+are refused by name. `plot(object)` traces the shape \\r\\ (there is no
+burn-in channel to bridge from, since `bart` drives one
+`n.burn`/`n.samples` sweep for this family; no trace is drawn for a
+shape held fixed, which `print` names instead) alongside
 [`bartBT`](https://vdorie.github.io/dbarts/reference/bartBT.md)'s own
 gaussian observed-vs-fitted panel, applied to the counts. The shape
 trace shows the kept draws only; the burn-in draws of the shape are not
@@ -2791,7 +2788,7 @@ fit.logit <- bart(y.bin ~ x.bin, family = "logistic",
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001036
+#> total seconds in loop: 0.001288
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 3 2 2 1 3 3 3 2 1 2 2 3 2 3 
@@ -2828,7 +2825,7 @@ fit.shallow <- bart(y.bin ~ x.bin, power = 3, base = 0.5,
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000580
+#> total seconds in loop: 0.000743
 #> 
 #> Tree sizes, last iteration:
 #> [1] 1 2 2 1 1 2 3 1 3 1 1 1 1 1 1 2 1 1 
@@ -2863,7 +2860,7 @@ fit.dart <- bart(y.bin ~ x.bin, split.probs = dart(),
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000887
+#> total seconds in loop: 0.001125
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 1 2 2 2 3 2 2 3 2 2 3 2 2 2 2 2 1 
@@ -2917,7 +2914,7 @@ fit.bcf <- bart(y ~ forest(x1 + x2) + forest(x1 + x2, basis = factor(z)),
 #>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)
 #>   trees: 10, 50; 60 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.001274
+#> total seconds in loop: 0.001632
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 2 3 3 2 4 3 

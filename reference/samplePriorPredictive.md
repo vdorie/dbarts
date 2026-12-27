@@ -110,12 +110,11 @@ of the result, unlike a posterior sample from `run`.
 The hyperparameters drawn are those the sampler draws: \\k\\ from its
 `chi()` hyperprior (which `normal(sd = invchi())` is), a Student-t df
 from its prior on the family's grid when the df is estimated, a
-negative-binomial shape from its prior on its grid when the shape is
-estimated, and an ordinal sampler's cutpoints (the first at 0, each gap
-log-normal), one set per sample shared by every row. A fixed \\k\\, df
-or shape is used as it stands. An improper leaf prior, `invchi()` with
-scale 0 or `chi()` with an infinite scale, has no prior draws and is
-refused.
+negative-binomial shape from its prior when the shape is estimated, and
+an ordinal sampler's cutpoints (the first at 0, each gap log-normal),
+one set per sample shared by every row. A fixed \\k\\, df or shape is
+used as it stands. An improper leaf prior, `invchi()` with scale 0 or
+`chi()` with an infinite scale, has no prior draws and is refused.
 
 Under `split.probs = dart()` the prior the sampler runs is not the
 stated Dirichlet on the split probabilities alone: the sampler never

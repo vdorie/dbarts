@@ -112,11 +112,13 @@ A list of functions:
   Negative-binomial counts on a log link: the forest models the log of
   the mean count, and the variance is \\\mu + \mu^2 / r\\ for shape
   \\r\\. A larger shape is closer to Poisson; \\r\\ is `size` in
-  `rnbinom` and `theta` in MASS and mgcv. `NULL` estimates the shape
-  \\r\\ on a capped positive-integer grid; a positive integer fixes it.
-  Each sweep's latent draw costs time in proportion to \\y + r\\, so a
-  large fixed \\r\\ is slow: at \\r = 10^4\\, a thousand sweeps over a
-  thousand observations take about half an hour. By \\r\\ in the
+  `rnbinom` and `theta` in MASS and mgcv. `NULL` estimates it, under an
+  exponential prior with rate 0.1 (mean 10). A positive number holds it
+  there. The trees can take up some of the extra spread in the counts,
+  so an estimated shape tends to be somewhat too large; predictions of
+  new counts are not affected. A fit takes longer the larger the counts
+  are, and the larger a fixed \\r\\: at \\r = 10^4\\, a thousand sweeps
+  over a thousand observations take about two minutes. By \\r\\ in the
   hundreds the model is already close to a Poisson one. A fixed shape
   above \\10^6\\ is refused, as a count above it is.
 

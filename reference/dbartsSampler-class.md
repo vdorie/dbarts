@@ -504,8 +504,7 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   the response family's support: 0/1 for `probit` and `logistic`, an
   integer category index in \\\[1, K\]\\ for `ordinal`, and a finite
   non-negative integer count no larger than \\10^6\\ for `nbinom` (the
-  shape grid's count histogram is sized from the largest count, so a
-  larger one allocates without bound). Values off the support are
+  time a fit takes grows with its counts). Values off the support are
   refused, as they are at creation; `gaussian` and `aft` (log survival
   times) constrain nothing. An `aft` sampler also reads, as creation
   does, a `Surv` or a two-column (time, status) matrix or data frame:
@@ -1866,13 +1865,14 @@ nanoseconds per unit of shape. At a shape of 2,000 that is about 2 to 3
 times as long as the step, and at 10,000 about 5 to 11 times.
 
 Over a whole run the difference can be much smaller, because some sweeps
-draw every row fresh even with this off. An `nbinom` sampler does so
-whenever its \\r\\ changes. A `logistic` or `binomial` sampler usually
-does so on about one sweep in four, when it rescales its trees and `k`
-together. Over a long run, its sweeps then take at most about 4 times as
-long with this on. We timed a `binomial` sampler with 200 rows, 3,000
-trials a row and the default 75 trees. After one change, sweeps took
-about 1.8 times as long on average with this on as with it off.
+draw every row fresh even with this off. An `nbinom` sampler that
+estimates its \\r\\ does so on every sweep. A `logistic` or `binomial`
+sampler usually does so on about one sweep in four, when it rescales its
+trees and `k` together. Over a long run, its sweeps then take at most
+about 4 times as long with this on. We timed a `binomial` sampler with
+200 rows, 3,000 trials a row and the default 75 trees. After one change,
+sweeps took about 1.8 times as long on average with this on as with it
+off.
 
 A `logistic` or `binomial` sampler rescales only if it has the default
 leaves, draws `k` under a prior with a finite scale, and has
@@ -2569,12 +2569,12 @@ own: `shape`, the negative-binomial \\r\\ each draw is conditioned on,
 shaped exactly as `sigma` (a length n.samples vector at one chain, an
 n.samples x n.chains matrix otherwise) because it is the count analog of
 it - fixed at the value the sampler was created with under a fixed
-`shape`, and that sweep's grid draw otherwise. It is written from the
-same state `storeState` serializes and consumes no random numbers, so
-reading it costs a run nothing. No other family carries the element at
-all: it is absent from the list, not `NULL` within it, so `run()$shape`
-is `NULL` on every non-`"nbinom"` sampler and a test of the channel must
-be `!is.null(...)` rather than a comparison, which `NULL` would satisfy
+`shape`, and that sweep's draw otherwise. It is written from the same
+state `storeState` serializes and consumes no random numbers, so reading
+it costs a run nothing. No other family carries the element at all: it
+is absent from the list, not `NULL` within it, so `run()$shape` is
+`NULL` on every non-`"nbinom"` sampler and a test of the channel must be
+`!is.null(...)` rather than a comparison, which `NULL` would satisfy
 vacuously. A sampler built with `family = student()` adds `resid.df` on
 exactly the same terms - the degrees of freedom \\\nu\\ each draw is
 conditioned on, shaped as `sigma`, written from settled state and
