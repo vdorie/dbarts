@@ -276,7 +276,7 @@ expect_identical(
   list(
     paste(
       "storage = \"single\" is currently supported only for gaussian models",
-      "with constant leaves"
+      "with constant leaves and no monotone constraint"
     ),
     unmoved
   )

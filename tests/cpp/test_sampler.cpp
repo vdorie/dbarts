@@ -7666,7 +7666,7 @@ static void testFactoriesRefuseAlike() {
     {"nothing more", [](SamplerOptions&) {}, {true, true, true, true}},
     {"trials", [&](SamplerOptions& o) { o.trials = trials.data(); },
      {false, false, false, false}},
-    {"a monotone constraint", monotone, {true, false, false, false}},
+    {"a monotone constraint", monotone, {true, true, false, false}},
     {"directions all 0",
      [&](SamplerOptions& o) { o.monotoneDirections = none; },
      {true, true, true, true}},
