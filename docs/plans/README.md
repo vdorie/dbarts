@@ -585,7 +585,8 @@ Notes on single workflows:
     and gp leaves; two forests with amplitudes, and multinomial's; and a column
     of 3 cuts or levels beside one of 1000 cuts or 300 levels. Every fit
     predicts, a weighted one from kept trees and the others from the current
-    ones, from a matrix, a data frame or sparse columns.
+    ones, from a matrix (which R makes of a data frame), from columns of values
+    and of codes (which the C interface takes), or from sparse columns.
   - Left out, since the engine chooses nothing by them: pairs of the added
     things, the response families, one-byte codes (there are none) and a sampler
     made over a store. Left out though they have ways of their own: `rule_gibbs`
@@ -601,10 +602,9 @@ Notes on single workflows:
     covariates they read, and a linear leaf past 4 covariates reads their number
     at each row.
   - Those with neither a slice nor a reason: `predict` with linear or gp leaves
-    from a data frame that holds a factor, or from sparse columns, asks how a
-    covariate is stored at every cell (an all-numeric frame comes as a matrix);
-    and a gp leaf's rows are summed in every tree though only a leaf past
-    `gp(max.leaf.size = )` reads the sum.
+    asks how a covariate is stored at every cell where other columns are sparse
+    or a factor's come as codes, and a gp leaf's rows are summed in every tree
+    though only a leaf past `gp(max.leaf.size = )` reads the sum.
 - lint: tools/check-engine-shapes.R holds a few patterns of the engine's
   sources, those a second copy of a loop would bring back, to the files where
   each belongs, and plants a line for each to show that it is caught.

@@ -143,9 +143,9 @@ struct Rows {
   std::vector<ColumnKind> kinds;
   std::vector<std::uint32_t> levels;
   std::vector<xint_t> references;
-  // the dense columns as a data frame has them, a factor's cells its codes
-  std::vector<double> frameValues;
-  std::vector<std::int32_t> frameCodes, frameChannels;
+  // the dense columns with a factor's cells as its codes
+  std::vector<double> valueCells;
+  std::vector<std::int32_t> codeCells, cellChannels;
 
   explicit Rows(const Cell& cell)
     : numAllColumns(numColumns + cell.numLeafColumns), sparse(cell.sparse),
@@ -184,13 +184,13 @@ struct Rows {
                                      : ColumnKind::numeric);
       const double* const column = dense.data() + j * numRows;
       if (levels[j] != 0) {
-        frameChannels.push_back(
-          ~static_cast<std::int32_t>(frameCodes.size() / numRows));
-        frameCodes.insert(frameCodes.end(), column, column + numRows);
+        cellChannels.push_back(
+          ~static_cast<std::int32_t>(codeCells.size() / numRows));
+        codeCells.insert(codeCells.end(), column, column + numRows);
       } else {
-        frameChannels.push_back(
-          static_cast<std::int32_t>(frameValues.size() / numRows));
-        frameValues.insert(frameValues.end(), column, column + numRows);
+        cellChannels.push_back(
+          static_cast<std::int32_t>(valueCells.size() / numRows));
+        valueCells.insert(valueCells.end(), column, column + numRows);
       }
     }
 
@@ -223,12 +223,13 @@ struct Rows {
       sparse ? values.data() : nullptr, sparse ? sources.data() : nullptr,
       kinds.data(), levels.data(), references.data());
   }
-  /// The same rows as a data frame of dense columns gives them.
-  PredictorSource frame() const {
+  /// The same rows as columns of values and columns of codes, all dense, as the
+  /// C interface may give them.
+  PredictorSource valuesAndCodes() const {
     PredictorSource view = densePredictorSource(
-      frameValues.data(), numRows, numAllColumns, kinds.data(), levels.data());
-    view.denseCodes = frameCodes.data();
-    view.denseChannels = frameChannels.data();
+      valueCells.data(), numRows, numAllColumns, kinds.data(), levels.data());
+    view.denseCodes = codeCells.data();
+    view.denseChannels = cellChannels.data();
     return view;
   }
 };
@@ -367,8 +368,8 @@ SlowWay slowWays[] = {
   {gpLeaves, Path::branchByMoving,
    "a gp leaf is scored and drawn from the covariates of its rows"},
   {newRows, Path::flatCellLookedUp,
-   "no reason: no plan has a linear or gp leaf's covariates read by the storage "
-   "of their columns where the rows come with factors or sparse columns"},
+   "no reason: no plan has a linear or gp leaf's covariates read by the "
+   "storage of their columns where others are sparse or come as codes"},
 };
 
 /// Fails for each slow way that was taken and slowWays does not list.
@@ -626,7 +627,7 @@ void runCell(const Cell& cell, ext_rng* rng) {
     prediction.run(densePredictorSource(rows.dense.data(), numRows,
                                         rows.numAllColumns),
                    "a matrix");
-    prediction.run(rows.frame(), "a data frame");
+    prediction.run(rows.valuesAndCodes(), "values and codes");
   }
 }
 
