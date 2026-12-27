@@ -90,6 +90,12 @@ SOURCES := main.cpp assert.cpp common.cpp engine.cpp test_data.cpp test_tree.cpp
 OBJECTS := $(SOURCES:.cpp=.o)
 DEPS := $(SOURCES:.cpp=.d) absent.d
 
+# The cell test reads counts the engine takes only under BARTCORE_PATH_COUNTERS,
+# which every object of its program is compiled with: one without would give the
+# linker a second, silent copy of the same functions.
+COUNTED := assert.counted.o common.counted.o engine.counted.o test_cells.counted.o
+DEPS += $(COUNTED:.o=.d)
+
 # The half of the bridge with no R in it, built here with the suites' own
 # options so its suite can link it; bridge-core-standalone below compiles the
 # same sources where no R header can be found.
@@ -213,6 +219,13 @@ suite-%: main.o assert.o common.o absent.o test_%.o \
          $(LIBS) $(NMATH_LIB)
 	$(link)
 
+suite-cells: $(COUNTED) $(LIBS)
+	$(link)
+%.counted.o: CPPFLAGS += -DBARTCORE_PATH_COUNTERS
+# The counts are the same at any level, and at this one the engine compiles in a
+# quarter of the time
+%.counted.o: OPT := -O0
+
 # main() calls every suite, so a program of one needs the others defined: here
 # each is a failure, taken from common.hpp's declarations, and weak, so that the
 # suite linked beside it is the one that runs.
@@ -241,6 +254,8 @@ before=$(call ago,1); $(CXX) $(OPT) $(CXXFLAGS) $(CPPFLAGS) -c -o $@ $< && \
 endef
 %.o: %.cpp
 	$(compile)
+%.counted.o: %.cpp
+	$(compile)
 $(BRIDGE_CORE:=.o): %.o: ../../src/%.cpp
 	$(compile)
 # The suites run no R, so what the bridge asks of the program around it is the
@@ -257,7 +272,7 @@ sampler_build.o: CPPFLAGS += -include engine.hpp
 # object still compiling with the old flags would come out newer than the new
 # ones. The first pause makes it newer than everything there already, the second
 # no newer than the objects that follow.
-$(OBJECTS) absent.o: build-flags
+$(OBJECTS) $(COUNTED) absent.o: build-flags
 ifndef BUILT
 build-flags: FORCE
 	@printf '%s\n' "$$BUILD_FLAGS" | cmp -s - $@ 2>/dev/null || { exec 9< launcher.sh; \
@@ -553,7 +568,9 @@ clean:
 	rm -f suite-alloc suite-fuzz suite-nmath suite-frequency suite-pgdensity
 	rm -f suite-pgdraw suite-pgstep suite-pgfreed suite-pgrows suite-sweep_check
 	rm -f suite-marks suite-rowpass suite-treefits suite-rowtest suite-bridge_core
-	rm -f suite-leafmap
+	rm -f suite-leafmap suite-cells
+	rm -f assert.counted.o common.counted.o engine.counted.o test_cells.counted.o
+	rm -f assert.counted.d common.counted.d engine.counted.d test_cells.counted.d
 	rm -f suite-fit_draws
 	rm -f suite-response_facts suite-pgunit suite-exponential suite-normal
 	rm -f main.o assert.o common.o engine.o test_data.o test_tree.o test_scan.o test_grow.o

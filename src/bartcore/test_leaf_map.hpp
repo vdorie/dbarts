@@ -9,6 +9,7 @@
 
 #include "data.hpp"
 #include "leaf_map.hpp"
+#include "paths.hpp"
 #include "rowtest.hpp"
 #include "tree.hpp"
 
@@ -69,6 +70,7 @@ public:
     leafOf_.withRows([&](auto rowsOf) {
       for (std::size_t t = first; t < last; ++t) {
         if (stale_[t] == 0) continue;
+        BARTCORE_COUNT_PATH(TestLeafMap, Path::testTreeRouted);
         assert(leafOf_.holds(trees[t].nodes.size()));
         const RecordLeaf record{rowsOf(t)};
         forEachRowBlock(begin, end, [&](index_t* rows, std::size_t count,

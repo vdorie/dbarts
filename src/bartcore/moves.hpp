@@ -18,6 +18,7 @@
 
 #include "data.hpp"
 #include "model.hpp"
+#include "paths.hpp"
 #include "scan.hpp"
 #include "tree.hpp"
 
@@ -1150,10 +1151,13 @@ double birthOrDeathMove(const MoveContext& ctx, const L& leaf, ext_rng* rng,
     Node oldNode = tree.at(nodeToChange);
     size_t maskPoolMark = tree.maskPoolMark();
     Rule newRule = ctx.treePrior.drawRuleAndVariable(tree, ctx.data, rng, nodeToChange);
-    if constexpr (scoresFromSums<L>)
+    if constexpr (scoresFromSums<L>) {
+      BARTCORE_COUNT_PATH(L, Path::splitInPlace);
       tree.birthInPlace(ctx.data, nodeToChange, newRule, y, ctx.weights);
-    else
+    } else {
+      BARTCORE_COUNT_PATH(L, Path::splitByMoving);
       tree.birth(ctx.data, nodeToChange, newRule, y, ctx.weights);
+    }
 
     // A rejected pooled draw is the last pool allocation, so the mark reclaims
     // it. The leaf's sums go back as they were, no row of it having changed.
@@ -1497,6 +1501,10 @@ double metropolisJumpToRule(const MoveContext& ctx, const L& leaf, ext_rng* rng,
     logLikelihoodForBranch(ctx, leaf, tree, nodeIndex, y, sigma);
 
   const bool inPlace = ruleScoresInPlace<L>(tree, nodeIndex);
+  BARTCORE_COUNT_PATH(L, inPlace ? Path::splitInPlace
+                         : tree.childrenAreBottom(nodeIndex)
+                           ? Path::splitByMoving
+                           : Path::branchByMoving);
   tree.snapshotSubtree(nodeIndex, ctx.scratch.snapshot, !inPlace);
   const auto putBack = [&] {
     tree.restoreSubtree(ctx.scratch.snapshot);
@@ -1901,6 +1909,7 @@ double swapMove(const MoveContext& ctx, const L& leaf, ext_rng* rng, Tree& tree,
   double yLogPi = 0.0;
   BranchScore yScore{};
   try {
+    BARTCORE_COUNT_PATH(L, Path::branchByMoving);
     tree.refreshSubtree(ctx.data, parent, y, ctx.weights);
     yLogPi = ctx.treePrior.treeLogProbability(tree, ctx.data, parent);
     yScore = logLikelihoodForBranch(ctx, leaf, tree, parent, y, sigma);

@@ -582,6 +582,9 @@ double forestCacheGapRatio(const C& chain, std::size_t f, std::size_t sweeps,
 // (logistic) at the latent gate's shape within 5000 sweeps.
 constexpr double forestCacheGapBound = 50.0;
 
+// What a program of component tests does before the first of them.
+void readyTestProcess();
+
 // ext_printf is Rprintf (external/io.h), whose real implementation needs a
 // live R session and segfaults without one, so this host defines the symbol
 // itself and the executable's definition binds ahead of the framework's.

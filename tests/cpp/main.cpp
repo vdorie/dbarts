@@ -8,10 +8,10 @@
 //               full name, which runs only when named. Several names run their
 //               suites in main()'s order. A name no suite has exits 2 and lists
 //               them. The arguments come in any order.
+//
+// test_cells.cpp is a program of its own: test_bartcore cells runs it.
 
 #include "common.hpp"
-
-#include <R_ext/Arith.h>
 
 namespace {
 
@@ -54,17 +54,7 @@ bool slowSuiteSelected(Filter& filter, const char* suite) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  // libR's math reads these and only R's startup sets them: a quantile that
-  // reaches them (the chi-square's) reads 0 in a process that is not R
-  R_PosInf = HUGE_VAL;
-  R_NegInf = -HUGE_VAL;
-  R_NaN = std::numeric_limits<double>::quiet_NaN();
-  // line-buffered stdout: a check that crashes the process (a bad index, a
-  // stale map) otherwise takes the buffered "ok:" and "FAIL:" lines with it,
-  // leaving a red CI job that names nothing.
-  std::setvbuf(stdout, nullptr, _IOLBF, 0);
-
-  misc_simd_init();
+  readyTestProcess();
 
   int numFuzzSeeds = 3;
   Filter filter;

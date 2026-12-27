@@ -32,6 +32,7 @@
 #include "leaf_map.hpp"
 #include "model.hpp"
 #include "moves.hpp"
+#include "paths.hpp"
 #include "rowpass.hpp"
 #include "scan.hpp"
 #include "slice.hpp"
@@ -7966,6 +7967,7 @@ private:
   /// again. A function-valued leaf's next draw writes over what the last one
   /// cached, so its trees come one at a time, each before the next is drawn.
   void addTestFits(Forest<L, ResidT>& forest, size_t first, size_t last) {
+    BARTCORE_COUNT_PATH(L, Path::testFitsGathered);
     foldOverTestRows(
       forest.testLeaves, forest.trees, first, last,
       [&](const auto& rowsOf, size_t begin, size_t end) {
@@ -8248,6 +8250,7 @@ private:
 
     const OpenColumnsScope openColumns(vf.treePrior, vf.trees, data_);
     for (std::size_t j = 0; j < vf.numTrees; ++j) {
+      BARTCORE_COUNT_PATH(ConstantVarianceLeaf, Path::leafSumsByLeaf);
       vf.formTreeResidual(j, vf.meanResidual.data());
       MoveContext ctx{data_,
                       vf.treePrior,
@@ -8372,6 +8375,7 @@ private:
   /// test row: the test analog of the maintained combined variance. Called only
   /// when a recorded sweep needs the test channel, or a caller reads it.
   void refreshVarianceTestFits() {
+    BARTCORE_COUNT_PATH(ConstantVarianceLeaf, Path::testFitsGathered);
     VarianceForest& vf = *varianceForest_;
     TreeParameters factors(vf.numTrees);
     for (std::size_t j = 0; j < vf.numTrees; ++j)
@@ -8635,6 +8639,7 @@ private:
         });
     } else {
       (void) weightSumsStand;
+      BARTCORE_COUNT_PATH(L, Path::leafSumsByLeaf);
       rollTreeResidual(forest, t, forestY);
       if constexpr (leafTracksNodeAverages)
         forest.trees[t].setNodeAverages(forest.treeY.data(), forestWeights);
@@ -8648,6 +8653,7 @@ private:
   template <LeafSum kind>
   void rollAndSumLeaves(Forest<L, ResidT>& forest, size_t t,
                         const double* forestY, RowWeights<kind> weights) {
+    BARTCORE_COUNT_PATH(L, Path::leafSumsInRoll);
     Tree& tree(forest.trees[t]);
     TreeSums<kind>& sums = std::get<TreeSums<kind>>(treeSums_);
     // The sums are reset before the map is read, and the map is read once

@@ -2,6 +2,8 @@
 
 #include <cstdarg>
 
+#include <R_ext/Arith.h>
+
 namespace {
 
 std::string* printSink = nullptr;
@@ -18,6 +20,20 @@ extern "C" void Rprintf(const char* format, ...) {
   if (written <= 0) return;
   size_t length = static_cast<size_t>(written);
   printSink->append(line, length < sizeof(line) ? length : sizeof(line) - 1);
+}
+
+void readyTestProcess() {
+  // libR's math reads these and only R's startup sets them: a quantile that
+  // reaches them (the chi-square's) reads 0 in a process that is not R
+  R_PosInf = HUGE_VAL;
+  R_NegInf = -HUGE_VAL;
+  R_NaN = std::numeric_limits<double>::quiet_NaN();
+  // line-buffered stdout: a check that crashes the process (a bad index, a
+  // stale map) otherwise takes the buffered "ok:" and "FAIL:" lines with it,
+  // leaving a red CI job that names nothing.
+  std::setvbuf(stdout, nullptr, _IOLBF, 0);
+
+  misc_simd_init();
 }
 
 void beginPrintCapture(std::string& sink) {

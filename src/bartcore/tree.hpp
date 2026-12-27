@@ -18,6 +18,7 @@
 #include <misc/linearAlgebra.h>
 
 #include "data.hpp"
+#include "paths.hpp"
 #include "rowpass.hpp"
 #include "rowtest.hpp"
 
@@ -1094,6 +1095,7 @@ public:
   int32_t findBottomNodeForObservation(const ColumnStore& data, size_t i,
                                        int32_t overrideVariable = invalidVariable,
                                        xint_t overrideCode = 0) const {
+    BARTCORE_COUNT_PATH(Tree, Path::rowRoutedAlone);
     int32_t current = 0;
     while (!at(current).isBottom()) {
       const Rule& rule(at(current).rule);

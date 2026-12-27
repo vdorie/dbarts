@@ -80,7 +80,7 @@ if ! git diff --quiet "$base" HEAD -- src inst/include standalone tests/cpp \
   ran="${ran:+$ran, }cpp"
   # one job, since the suite has the other core
   (export MAKEFLAGS=-j1; cd tests/cpp && make && ./test_bartcore 3 && ./test_bartcore pgdensity &&
-    make launcher-check) > "$lib-cpp.log" 2>&1 || failed="$failed cpp"
+    ./test_bartcore cells && make launcher-check) > "$lib-cpp.log" 2>&1 || failed="$failed cpp"
 fi
 { [ -n "$suite" ] && wait "$suite"; } || failed="$failed suite"
 [ "$(state)" = "$sha" ] || failed="$failed tree-changed"

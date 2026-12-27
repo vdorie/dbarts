@@ -92,7 +92,9 @@ jobs:
       # quick, more run locally. The tests compile when test_bartcore starts,
       # with the jobs MAKEFLAGS gives. pgdensity runs on its own too: in the
       # program of every suite the linker may take its inline functions from
-      # objects without the contraction flag its own is compiled with.
+      # objects without the contraction flag its own is compiled with. cells is
+      # a second program, the engine compiled again to count the ways its
+      # sweeps take.
       - name: Build and run the C++ component tests
         run: |
           cd tests/cpp
@@ -100,6 +102,7 @@ jobs:
           export LD_LIBRARY_PATH="$(R RHOME)/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           MAKEFLAGS="-j$(nproc)" ./test_bartcore 3
           ./test_bartcore pgdensity
+          ./test_bartcore cells
           make launcher-check
 
       - name: Check that the leak job's lists have every suite
