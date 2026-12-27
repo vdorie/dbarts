@@ -1735,7 +1735,7 @@ for (v in samplerVariants) {
     addMutation(
       "prose",
       sprintf("%-8s %s", v, probe),
-      if (refused) "R" else "S",
+      if (refused) "M" else "S",
       v,
       probe,
       anchor = scaleAnchor,
