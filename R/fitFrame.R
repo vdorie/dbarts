@@ -207,6 +207,8 @@ fitFrame <- function(object, env, dots = list(), generic = NULL) {
       read <- unique(c(
         all.vars(terms),
         columnsRead(terms),
+        names(attr(terms, "needs")$unread),
+        names(dataWritten(data, "offset")$needs$unread),
         all.vars(attr(terms, "response.variable")),
         all.vars(call$weights),
         all.vars(call$subset),
@@ -217,7 +219,7 @@ fitFrame <- function(object, env, dots = list(), generic = NULL) {
     }
     given$data <- newRows(given$data, "data")
     refuseOutsideVariables(terms, given$data)
-    values <- attr(terms, "needs")$values
+    place <- storedValues(attr(terms, "needs"), env)
     call["offset"] <- list(offsetOnRows(object, data, given$data))
     own <- list(
       response = attr(terms, "response.variable"),
@@ -234,15 +236,11 @@ fitFrame <- function(object, env, dots = list(), generic = NULL) {
     }
   } else {
     # the rows are the fit's
-    values <- c(attr(terms, "needs")$values, outsideValues(data))
+    place <- storedValues(attr(terms, "needs"), env, outsideValues(data))
   }
   call$formula <- termsWithResponse(terms, attr(terms, "response.variable"))
   attr(call$formula, "offset") <- if (!is.null(offsets)) offsets + 1L
-  environment(call$formula) <- if (length(values) > 0L) {
-    list2env(values, parent = env)
-  } else {
-    env
-  }
+  environment(call$formula) <- place
   if (!"na.action" %in% names(call)) {
     # bart()'s default, or what a data object was made with
     known <- dataWritten(data, "na.action")
@@ -454,7 +452,8 @@ offsetOnRows <- function(object, data, rows) {
       "data",
       "add what it reads to 'data' as columns",
       sameRows = ", or leave 'data' out if they are the training rows",
-      subject = "the fit's 'offset'"
+      subject = "the fit's 'offset'",
+      value = value
     )
   }
   if (length(value) == 1L) rep_len(value, numNewRows(rows)) else value
@@ -473,6 +472,20 @@ refuseOtherRows <- function(what, expr, data, rows, env) {
   needs <- newdataVars(structure(list(expr), names = what), data, env)
   isHeld <- length(needs$held) > 0L
   lacking <- if (!isHeld) setdiff(needs$columns[[what]], names(rows))
+  if (!isHeld && length(lacking) == 0L) {
+    # which can read a variable that the fit's rows did not
+    isHeld <- tryCatch(
+      {
+        eval(expr, rows, needs$env)
+        FALSE
+      },
+      dbartsNoValueError = function(e) {
+        lacking <<- e$column
+        TRUE
+      },
+      error = function(e) FALSE
+    )
+  }
   if (!isHeld && length(lacking) == 0L) {
     return(invisible(NULL))
   }

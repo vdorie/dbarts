@@ -178,6 +178,53 @@ expect_equal(valueOn(quote(v + v[id]), other), 1:7 + 7:1)
 result <- newdataVars(~ v + v[id], d)
 expect_identical(result$columns, list(v = "v", `v[id]` = c("id", "v")))
 
+# one that no training row makes a term read is not asked for: a constant or a
+# table is kept, and one with a value for each row stops the evaluation that
+# reads it, each time and once saved, never giving the training rows' values
+gaps <- rbind(d, d)[seq_len(n), ]
+gaps$x1[1:3] <- NA
+for (expr in expression(
+  ifelse(is.na(x1), v, x1),
+  ifelse(is.na(x1), get("v"), x1)
+)) {
+  result <- newdataVars(list(term = expr), d, environment())
+  expect_identical(result$columns$term, "x1")
+  expect_identical(result$outside, character())
+  again <- unserialize(serialize(result, NULL))
+  for (env in list(result$env, result$env, again$env)) {
+    expect_error(
+      eval(expr, gaps, env),
+      "'v' has one value for each training row"
+    )
+  }
+  filled <- eval(expr, cbind(gaps, v = 0), result$env)
+  expect_equal(filled, ifelse(is.na(gaps$x1), 0, gaps$x1))
+  expect_equal(eval(expr, rows, result$env), rows$x1)
+}
+expect_equal(
+  valueOn(quote(ifelse(is.na(x1), k, x1)), gaps)[1:4],
+  c(2, 2, 2, d$x1[4L])
+)
+beside <- list(v = v)
+expect_error(
+  valueOn(quote(ifelse(is.na(x1), beside$v, x1)), gaps),
+  "'beside' has values for the training rows"
+)
+named <- cbind(d, df = 1)
+expect_identical(needs(quote(ifelse(is.na(x1), df, x1)), named), c("df", "x1"))
+# where the term calls a function of its name it is asked for
+c <- v
+expect_identical(needs(quote(ifelse(is.na(x1), c, c(2, 3)[1]))), c("c", "x1"))
+rm(c)
+
+# a list is data as a data frame is
+expect_identical(
+  newdataVars(y ~ ., as.list(d))$columns,
+  newdataVars(y ~ ., d)$columns
+)
+# values for each row in one row of a wider array
+expect_identical(needs(quote(array(v, c(1, length(v), 1)))), "v")
+
 # reading leaves the random stream as it was
 set.seed(5L)
 before <- .Random.seed

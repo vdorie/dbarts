@@ -1632,7 +1632,8 @@ dbarts <- function(
           hazardOffsetArgument,
           "test",
           "give 'offset.test' for them",
-          sameRows = sameTestRows
+          sameRows = sameTestRows,
+          value = offsetTestForExpansion
         )
       }
       if (length(offsetTestForExpansion) == 1L) {

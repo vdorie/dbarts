@@ -1624,6 +1624,8 @@ replayForestBasis <- function(term, newdata, index) {
       ", or give that basis at the new rows with 'bases ='"
     )
   }
+  # what no training row read is not found in the caller's environment either
+  environment(terms) <- storedValues(attr(terms, "needs"), environment(terms))
   frame <- stats::model.frame(
     terms,
     newdata,

@@ -25,7 +25,7 @@ newdataVars <- function(formula, data = NULL, env = environment(formula)) {
     terms <- if (inherits(formula, "terms")) {
       formula
     } else {
-      stats::terms(formula, data = if (is.data.frame(data)) data)
+      stats::terms(formula, data = if (is.list(data)) data)
     }
     exprs <- attr(terms, "predvars")
     if (is.null(exprs)) {
@@ -41,6 +41,6 @@ newdataVars <- function(formula, data = NULL, env = environment(formula)) {
     columns = needs$columns,
     outside = needs$outside,
     held = needs$held,
-    env = storedValues(needs$values, env)
+    env = storedValues(needs, env)
   )
 }

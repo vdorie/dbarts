@@ -730,7 +730,8 @@ predictTermOffset <- function(data, newdata, offset, caller = "predict") {
         caller,
         " an 'offset' for them",
         sameRows = ", or leave 'newdata' out if they are the training rows",
-        subject = "the fit's 'offset'"
+        subject = "the fit's 'offset'",
+        value = argument
       )
     }
     argument <- NULL

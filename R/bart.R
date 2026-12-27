@@ -3766,7 +3766,8 @@ ingestHurdleData <- function(
           "test",
           "give offset.test = list(zero = , positive = ) for them",
           sameRows = sameTestRows,
-          subject = "the positive part's 'offset'"
+          subject = "the positive part's 'offset'",
+          value = e$value
         )
       }
     }
@@ -4018,7 +4019,8 @@ zeroTestOffset <- function(
         "test",
         "give offset.test = list(zero = , positive = ) for them",
         sameRows = sameTestRows,
-        subject = "the zero part's 'offset'"
+        subject = "the zero part's 'offset'",
+        value = value
       )
     }
   }

@@ -981,7 +981,11 @@ variablesOfTerms <- function(terms, data, env, kept) {
   read <- if (is.null(needs)) {
     names(kept)
   } else {
-    unique(unlist(needs$columns, use.names = FALSE))
+    # and what a grid value may make the terms read
+    unique(c(
+      unlist(needs$columns, use.names = FALSE),
+      intersect(names(needs$unread), names(kept))
+    ))
   }
   if (!all(c(needs$outside, needs$held) %in% names(kept))) {
     stop("a variable outside the data was not kept")
@@ -1249,12 +1253,14 @@ pdbart.hurdleConstantOffset <- function(fit) {
 pdbart.hurdleRefuseNewdataOffset <- function(fit, newdata) {
   for (name in names(pdbart.hurdleParts(fit))) {
     argument <- dataWritten(fit[[name]]$fit$data, "offset")
-    if (isFALSE(evaluateOffsetArgument(argument, newdata))) {
+    value <- evaluateOffsetArgument(argument, newdata)
+    if (isFALSE(value)) {
       refuseOffsetElsewhere(
         argument,
         "newdata",
         "write the offset as a column of the data",
-        subject = paste0("the ", name, " part's 'offset'")
+        subject = paste0("the ", name, " part's 'offset'"),
+        value = value
       )
     }
   }
@@ -1264,12 +1270,14 @@ pdbart.hurdleRefuseNewdataOffset <- function(fit, newdata) {
 # for the training rows, is refused naming how to write it instead.
 pdbart.refuseNewdataOffset <- function(sampler, newdata) {
   argument <- dataWritten(sampler$data, "offset")
-  if (isFALSE(evaluateOffsetArgument(argument, newdata))) {
+  value <- evaluateOffsetArgument(argument, newdata)
+  if (isFALSE(value)) {
     refuseOffsetElsewhere(
       argument,
       "newdata",
       "write the offset as a column of the data",
-      subject = "the fit's 'offset'"
+      subject = "the fit's 'offset'",
+      value = value
     )
   }
 }

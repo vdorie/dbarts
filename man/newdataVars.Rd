@@ -36,10 +36,22 @@ newdataVars(formula, data = NULL, env = environment(formula))
   is missing could otherwise be found in \code{env}, with the training rows' values. A column of
   the new rows is read before a value kept from the fit, as it is by \code{\link{predict.lm}}.
 
-  To tell these apart, the terms are evaluated several times, on all the training rows but one and
-  on the training rows in another order. The random number stream is put back each time.
-  A function that you wrote is called too, so anything else it does, such as counting its calls, is
-  done again.
+  A term is judged by what it does on the training rows. In \code{ifelse(is.na(x), v, x)} a
+  \code{v} from outside \code{data} is never used if no training row has a missing \code{x}. If
+  \code{v} is one number or a table, its value is kept. If it has a value for each training row, it
+  is not in \code{columns}, and new rows that use it get an error that asks for a column \code{v};
+  they never get the training rows' values. This cannot be done for a variable that a function you
+  wrote uses only on some rows: make it an argument of the function.
+
+  To tell these apart, the terms are evaluated several times: on all the training rows but one, on
+  the training rows in another order, and with half of the values from outside \code{data} set to
+  \code{NA}. The random number stream is put back each time. A function that you wrote is called
+  too, so it must allow this, and anything else it does, such as counting its calls, is done again.
+
+  A saved \code{env} takes the variables of the function that called \code{newdataVars} with it,
+  because its parent does, and they can be large. To leave them out, use
+  \code{parent.env(needs$env) <- topenv()} on the result \code{needs}, unless the terms call
+  functions defined there.
 }
 \value{
   A list:
@@ -53,7 +65,8 @@ newdataVars(formula, data = NULL, env = environment(formula))
     is empty if \code{data} is \code{NULL}.
   }
   \item{held}{
-    The names of the variables whose values belong to the training rows.
+    The names of the variables whose values belong to the training rows, or that could not be
+    evaluated.
   }
   \item{env}{
     The environment to evaluate the terms in on new rows. It holds the values kept from the fit,

@@ -214,7 +214,7 @@ expect_error(
   testOffset(y ~ a, d, te[c("a", "b")], offset = o),
   paste0(
     "'offset' was given as 'o', which cannot be evaluated on the rows of ",
-    "'test'; give 'offset.test' for them"
+    "'test' as they have no column 'o'; give 'offset.test' for them"
   ),
   fixed = TRUE
 )

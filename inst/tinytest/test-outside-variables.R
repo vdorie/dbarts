@@ -987,6 +987,148 @@ outside <- fitTo(y ~ forest(x1) + forest(x1, basis = b))
 outside$fit$setForestBasis(2, -b)
 expect_error(curveOf(outside), "'b'")
 
+# a variable that no training row makes a term read --------------------------
+
+# New rows that do read it have the fit's value of a constant or a table; one
+# with a value for each training row stops the call there, whatever the fit's
+# caller has of its name, unless the new rows have a column for it.
+full <- data.frame(x1 = d$x1, x2 = rnorm(n), s = "Ohio", y = d$y)
+gaps <- data.frame(x1 = rnorm(n), x2 = rnorm(n), s = "Ohio")
+gaps$x1[1:3] <- NA
+gaps$s[4L] <- "Texas"
+filler <- 0.7
+rate <- c(Ohio = 1, Texas = 2, Iowa = 3)
+kept <- list(v = v)
+fitAs <- function(place, term, data = full) {
+  term <- str2lang(term)
+  switch(
+    place,
+    term = fitTo(eval(bquote(y ~ x2 + .(term))), data),
+    `offset()` = fitTo(eval(bquote(y ~ x2 + offset(.(term)))), data),
+    basis = fitTo(
+      eval(bquote(y ~ forest(x2) + forest(x2, basis = .(term)))),
+      data
+    ),
+    offset = eval(bquote(fitTo(y ~ x2, .(data), offset = .(term)))),
+    weights = eval(bquote(fitTo(y ~ x2, .(data), weights = abs(.(term)) + 1)))
+  )
+}
+onRows <- function(place, fit, rows) {
+  set.seed(8L)
+  predict(fit, rows, type = if (place == "weights") "ppd" else "ev")
+}
+places <- c("term", "offset()", "basis", "offset", "weights")
+for (place in places) {
+  # the same fit with the term's values a column
+  expectSame <- function(term, rows) {
+    asColumn <- function(rows) {
+      transform(rows, t = unname(eval(str2lang(term), rows)))
+    }
+    expect_equal(
+      onRows(place, fitAs(place, term), rows),
+      onRows(place, fitAs(place, "t", asColumn(full)), asColumn(rows)),
+      info = paste(place, term)
+    )
+  }
+  expectSame("ifelse(is.na(x1), filler, x1)", gaps)
+  expectSame("ifelse(is.na(x1), x2 * k, x1)", gaps)
+  expectSame("ifelse(s == 'Texas', rate[['Texas']], x2)", gaps)
+  withV <- cbind(gaps, v = seq_len(n) / n)
+  noGaps <- transform(gaps, x1 = x2)
+  for (term in c(
+    "ifelse(is.na(x1), v, x1)",
+    "ifelse(is.na(x1), get('v'), x1)"
+  )) {
+    expectSame(term, withV)
+    # rows that do not read it need none
+    expectSame(term, noGaps)
+    fit <- fitAs(place, term)
+    file <- tempfile(fileext = ".rds")
+    saveRDS(fit, file)
+    again <- readRDS(file)
+    unlink(file)
+    wanted <- if (place == "offset") "no column 'v'" else "add a column 'v'"
+    for (rows in list(gaps, gaps[1:9, ])) {
+      for (x in list(fit, fit, again)) {
+        expect_error(onRows(place, x, rows), wanted, info = paste(place, term))
+      }
+    }
+  }
+  # one that no column can stand for
+  expect_error(
+    onRows(place, fitAs(place, "ifelse(is.na(x1), kept$v, x1)"), gaps),
+    if (place == "offset") "cannot be evaluated" else "add what is read of it",
+    info = place
+  )
+  # a column of the data is asked for, one with a function's name too
+  named <- cbind(full, df = rnorm(n))
+  fit <- fitAs(place, "ifelse(is.na(x1), df, x1)", named)
+  if (place == "weights") {
+    set.seed(8L)
+    expect_warning(predict(fit, noGaps, type = "ppd"), "add the column 'df'")
+  } else {
+    expect_error(onRows(place, fit, noGaps), "'df'", info = place)
+  }
+}
+
+# the other readers of a fit
+term <- "ifelse(is.na(x1), v, x1)"
+expect_error(
+  fitTo(eval(bquote(y ~ x2 + .(str2lang(term)))), full, test = gaps),
+  "add a column 'v'"
+)
+outside <- fitAs("term", term)
+expect_error(model.frame(outside, data = cbind(gaps, y = 0)), "a column 'v'")
+expect_equal(model.frame(outside)[[3L]], full$x1)
+for (what in c("offset", "weights")) {
+  expect_error(
+    model.frame(fitAs(what, term), data = cbind(gaps, y = 0)),
+    "'v'",
+    info = what
+  )
+}
+# partial dependence sets a value in the training rows, which have theirs
+high <- "ifelse(x1 > 50, v, x2)"
+asColumn <- cbind(full, v = v)
+for (place in setdiff(places, "weights")) {
+  curves <- lapply(list(full, asColumn), function(data) {
+    pdbart(
+      fitAs(place, high, data),
+      xind = "x2",
+      levs = list(c(-1, 1)),
+      pl = FALSE
+    )$fd
+  })
+  expect_equal(curves[[1L]], curves[[2L]], info = place)
+}
+high <- y ~ x2 + x1 + ifelse(x1 > 50, v, x2)
+curves <- lapply(list(full, asColumn), function(data) {
+  pdbart(fitTo(high, data), xind = "x1", levs = list(c(0, 60)), pl = FALSE)$fd
+})
+expect_equal(curves[[1L]], curves[[2L]])
+
+# where another term looks values up in it, or calls a function of its name, it
+# is asked for
+table <- sample.int(n)
+outside <- fitTo(y ~ x2 + v[table[1:4]][g] + ifelse(is.na(x1), v, x1), {
+  cbind(full, g = d$g)
+})
+expect_error(predict(outside, cbind(noGaps, g = 1)), "add a column 'v'")
+c <- rnorm(n)
+outside <- fitTo(y ~ x2 + I(x1 * c(2, 3)[g]) + ifelse(is.na(x1), c, x1), {
+  cbind(full, g = d$g)
+})
+expect_error(predict(outside, cbind(noGaps, g = 1)), "add a column 'c'")
+expect_equal(dim(predict(outside, cbind(noGaps, g = 1, c = 1))), c(6L, n))
+rm(c)
+
+# an offset says which column of the data its new rows lack
+outside <- fitTo(y ~ x1, full, offset = {
+  x2 <- x2 * 2
+  x2
+})
+expect_error(predict(outside, gaps["x1"]), "as they have no column 'x2'; give")
+
 # what a fit keeps ------------------------------------------------------------
 
 termsSize <- function(formula, data) {
