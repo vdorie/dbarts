@@ -365,6 +365,7 @@ public:
     node_ = nodeIndex;
     count_ = tree.at(nodeIndex).numObservations;
     first_ = rows_ + numBefore(tree, nodeIndex);
+    isLeaf_ = tree.at(nodeIndex).isBottom();
   }
 
   /// The chosen rows leaf after leaf, as Tree::forEachLeaf() takes them, the
@@ -378,7 +379,13 @@ public:
   /// asked for.
   index_t* split(const ColumnStore& data, Tree& tree) {
     index_t* const list = scratch_.list();
-    if (node_ != 0 || tree.at(0).isBottom()) sorter_.sort(first_, count_, list);
+    // a split root's rows are all there are, and nothing reads their list
+    if (node_ != 0 || tree.at(0).isBottom()) {
+      if (isLeaf_)
+        std::copy_n(first_, count_, list);
+      else
+        sorter_.sort(first_, count_, list);
+    }
     tree.partitionBelow(data, node_, list, scratch_.spare());
     return list;
   }
@@ -414,6 +421,7 @@ private:
   std::int32_t node_ = invalidNode;
   std::size_t count_ = 0;
   index_t* first_ = nullptr;
+  bool isLeaf_ = false;  // whether the chosen rows were one leaf's
 };
 
 /// What the moves and the installs ask of a tree's rows.
