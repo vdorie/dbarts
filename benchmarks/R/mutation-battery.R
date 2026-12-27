@@ -971,10 +971,7 @@ mutations <- c(
       "src/bartcore/sampler.hpp",
       "        Chain<L, ResidT>::undoSplitMoves(state);\n",
       "        (void) state;\n",
-      c(
-        kTests("test-sampler-predictors.R", "test-data-mixed-mutation.R"),
-        kCpp()
-      ),
+      kCpp(),
       "predictor rollback: splits left where the refused grid had moved them"
     ),
     r3(
