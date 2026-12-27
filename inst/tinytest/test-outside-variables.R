@@ -1268,6 +1268,31 @@ for (part in c(
 assign("dbartsTestValues", c(v, v), envir = globalenv())
 fit <- fitAs("term", "I(x1 + globalenv()$dbartsTestValues[seq_along(x1)])")
 expect_error(predict(fit, noGaps), "one value for each training row")
+assign("dbartsTestValues", list2env(list(v = c(v, v))), envir = globalenv())
+fit <- fitAs("term", "I(x1 + globalenv()$dbartsTestValues$v[seq_along(x1)])")
+expect_error(predict(fit, noGaps), "one value for each training row")
+# weights that call a function of the user's too
+ownWeights <- function(x) abs(x) + 1
+drawn <- function(weights) {
+  set.seed(8L)
+  fit <- eval(bquote(fitTo(y ~ x2, full, weights = .(str2lang(weights)))))
+  set.seed(8L)
+  predict(fit, noGaps, type = "ppd")
+}
+for (part in c(
+  "globalenv()$dbartsTestConstant",
+  "getOption('digits')"
+)) {
+  expect_equal(
+    drawn(paste("ownWeights(x1) *", part)),
+    drawn(paste("ownWeights(x1) *", eval(str2lang(part)))),
+    info = part
+  )
+}
+expect_warning(
+  drawn("ownWeights(x1) + abs(getOption('dbartsTestValues'))"),
+  "training rows alone"
+)
 options(previous)
 rm("dbartsTestValues", "dbartsTestConstant", envir = globalenv())
 fit <- fitAs("term", "round(x1, getOption('digits'))")

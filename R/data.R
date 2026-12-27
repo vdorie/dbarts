@@ -2016,11 +2016,11 @@ sizesOf <- function(x) {
 }
 
 ## Whether `x` has a value for each of `n` rows, itself or in a part of it. A size
-## that cannot be had, of a closed file, is none.
-hasRows <- function(x, n) {
+## that cannot be had, of a closed file, is none. With `>=` for `is`, or more.
+hasRows <- function(x, n, is = `==`) {
   anyPart(x, function(part) {
     sizes <- tryCatch(sizesOf(part), error = function(e) NULL)
-    any(sizes == n, na.rm = TRUE)
+    any(is(sizes, n), na.rm = TRUE)
   })
 }
 
@@ -2437,7 +2437,14 @@ storeExpression <- function(
   called <- lapply(functionsNamed(expr), get0, envir = place, mode = "function")
   called <- Filter(isOwnFunction, called)
   byName <- readByName(expr)
-  unseen <- if (is.null(byName)) Inf else countValues(c(called, byName))
+  inNamed <- vapply(byName, countValues, 0)
+  isBounded <- inNamed < Inf
+  isLarge <- any(vapply(byName[!isBounded], hasRows, NA, total, `>=`))
+  unseen <- if (is.null(byName) || isLarge) {
+    Inf
+  } else {
+    countValues(called) + sum(inNamed[isBounded])
+  }
   mentioned <- if (!is.symbol(expr)) {
     namesByString(expr, values[!names(values) %in% fixed], place)
   }
