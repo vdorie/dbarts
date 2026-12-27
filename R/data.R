@@ -1886,28 +1886,40 @@ losesOne <- function(countWithout, columns, n) {
 ## user's has its code and the variables that names, found from its own
 ## environment, and one that a package's code made has that environment. What
 ## encloses an environment is no part of it.
-elementsOf <- function(x) {
+## `seen`, a walk's, keeps the names found in a function's code, which many
+## objects may share as they do a method: it is gone over once.
+elementsOf <- function(x, seen = utils::hashtab()) {
   if (is.environment(x)) {
     if (identical(topenv(x), x) && !identical(x, globalenv())) {
       # a package's
       return(NULL)
     }
-    parts <- tryCatch(
-      as.list.environment(x, all.names = TRUE),
-      error = function(e) NULL
-    )
     # the class of a reference object has none of its values
-    parts[names(parts) != ".refClassDef"]
+    bound <- setdiff(ls(x, all.names = TRUE, sorted = FALSE), ".refClassDef")
+    # an active binding or a promise may stop, which hides none of the others
+    structure(
+      lapply(bound, function(name) {
+        tryCatch(get(name, envir = x, inherits = FALSE), error = function(e) {
+          NULL
+        })
+      }),
+      names = bound
+    )
   } else if (is.function(x)) {
     if (isMadeByPackage(x)) {
       return(list(environment(x)))
     }
-    code <- codeOf(x)
-    own <- c(names(formals(x)), unlist(lapply(code, namesAssigned)))
-    names <- unlist(lapply(code, function(part) {
-      c(expressionDataNames(part), functionsNamed(part))
-    }))
-    read <- lapply(setdiff(names, own), function(name) {
+    key <- list(formals(x), body(x))
+    names <- utils::gethash(seen, key)
+    code <- if (is.null(names)) codeOf(x)
+    if (is.null(names)) {
+      own <- c(names(formals(x)), unlist(lapply(code, namesAssigned)))
+      names <- unlist(lapply(code, function(part) {
+        c(expressionDataNames(part), functionsNamed(part))
+      }))
+      names <- utils::sethash(seen, key, setdiff(names, own))
+    }
+    read <- lapply(names, function(name) {
       tryCatch(get0(name, envir = environment(x)), error = function(e) NULL)
     })
     c(code, read)
@@ -1939,7 +1951,8 @@ valuesBeside <- function(x) {
 }
 
 ## Whether `is` holds for `x` or a part of it at any depth, but for a package's
-## own functions. `seen` has as keys the environments and functions gone over.
+## own functions. `seen` has as keys the environments and functions gone over,
+## and the code of these.
 ## It goes by depth and does not call itself: a chain of environments may be long.
 anyPart <- function(x, is, seen = utils::hashtab()) {
   isNew <- function(part) {
@@ -1961,7 +1974,7 @@ anyPart <- function(x, is, seen = utils::hashtab()) {
       }
     }
     within <- lapply(parts, function(part) {
-      c(elementsOf(part), valuesBeside(part))
+      c(elementsOf(part, seen), valuesBeside(part))
     })
     parts <- Filter(isNew, unlist(within, recursive = FALSE, use.names = FALSE))
   }
@@ -2002,9 +2015,13 @@ sizesOf <- function(x) {
   }
 }
 
-## Whether `x` has a value for each of `n` rows, itself or in a part of it.
+## Whether `x` has a value for each of `n` rows, itself or in a part of it. A size
+## that cannot be had, of a closed file, is none.
 hasRows <- function(x, n) {
-  anyPart(x, function(part) any(sizesOf(part) == n))
+  anyPart(x, function(part) {
+    sizes <- tryCatch(sizesOf(part), error = function(e) NULL)
+    any(sizes == n, na.rm = TRUE)
+  })
 }
 
 ## Whether a column of `n` rows could stand for `x`, of any number for NULL.
@@ -2063,25 +2080,71 @@ functionsNamed <- function(expr) {
   ))
 }
 
-## Whether an expression reads by way of what it does not show: an environment it
-## takes whole, .GlobalEnv$v, the methods of a generic, or an option, where one
-## has a value for each of `n` rows.
-readsUnseen <- function(expr, n = NULL) {
-  ways <- c(
-    ".GlobalEnv",
-    "globalenv",
-    "global_env",
-    "topenv",
-    "parent.frame",
-    "sys.frame",
-    "UseMethod",
-    "standardGeneric"
-  )
-  names <- all.names(expr)
-  any(ways %in% names) ||
-    (!is.null(n) &&
-      any(c("getOption", "options", ".Options") %in% names) &&
-      hasRows(options(), n))
+## The names by which code reads what it does not show: an environment it takes
+## whole, or the methods of a generic.
+waysUnseen <- c(
+  ".GlobalEnv",
+  "globalenv",
+  "global_env",
+  "topenv",
+  "parent.frame",
+  "sys.frame",
+  "UseMethod",
+  "standardGeneric"
+)
+readsUnseen <- function(expr) any(waysUnseen %in% all.names(expr))
+
+## What an expression reads of the global environment or the options where the
+## name is written out, globalenv()$k, get("k", globalenv()), getOption("k"), a
+## list of the values; NULL where it reads otherwise by way of what it does not
+## show, or reads a function or nothing there.
+readByName <- function(expr) {
+  ways <- c(waysUnseen, "getOption", "options", ".Options")
+  values <- list()
+  # whether it is all read by name
+  walk <- function(x) {
+    if (is.symbol(x)) {
+      return(!as.character(x) %in% ways)
+    } else if (!is.call(x) && !is.pairlist(x)) {
+      return(TRUE)
+    }
+    parts <- lapply(codeOf(x), function(part) {
+      # base::getOption
+      isQualified <- is.call(part) && identical(part[[1L]], quote(`::`))
+      if (isQualified) part[[3L]] else part
+    })
+    head <- if (is.call(x) && is.symbol(parts[[1L]])) as.character(parts[[1L]])
+    isOption <- identical(head, "getOption") && length(parts) > 1L
+    if (isOption && is.character(parts[[2L]])) {
+      value <- getOption(parts[[2L]])
+      values <<- c(values, list(value))
+      # it may have a default
+      return(!is.function(value) && all(vapply(parts[-(1:2)], walk, NA)))
+    }
+    if (length(parts) == 3L && isTRUE(head %in% c("$", "[[", "get", "get0"))) {
+      isGet <- head %in% c("get", "get0")
+      from <- deparse(parts[[if (isGet) 3L else 2L]])[1L]
+      name <- parts[[if (isGet) 2L else 3L]]
+      from <- switch(
+        sub("^.*::", "", from),
+        .GlobalEnv = ,
+        `globalenv()` = ,
+        `global_env()` = globalenv(),
+        .Options = ,
+        `options()` = list2env(options(), parent = emptyenv())
+      )
+      if (
+        !is.null(from) &&
+          (is.character(name) || (head == "$" && is.symbol(name)))
+      ) {
+        value <- get0(as.character(name), envir = from, inherits = isGet)
+        values <<- c(values, list(value))
+        return(!is.null(value) && !is.function(value))
+      }
+    }
+    all(vapply(parts, walk, NA))
+  }
+  if (!any(ways %in% all.names(expr)) || walk(expr)) values
 }
 
 ## A bound on how many values an expression makes by the numbers written in it,
@@ -2373,7 +2436,8 @@ storeExpression <- function(
   # by way of them
   called <- lapply(functionsNamed(expr), get0, envir = place, mode = "function")
   called <- Filter(isOwnFunction, called)
-  unseen <- if (readsUnseen(expr, total)) Inf else countValues(called)
+  byName <- readByName(expr)
+  unseen <- if (is.null(byName)) Inf else countValues(c(called, byName))
   mentioned <- if (!is.symbol(expr)) {
     namesByString(expr, values[!names(values) %in% fixed], place)
   }
@@ -2507,7 +2571,8 @@ storeExpression <- function(
   }
   # nor is what cannot be evaluated for any other rows, or takes what it reads
   # from where that cannot be seen
-  isUnseen <- numRows > 1L && readsUnseen(expr, numRows)
+  isUnseen <- numRows > 1L &&
+    (is.null(byName) || any(vapply(byName, hasRows, NA, numRows)))
   if (!kept || is.null(all) || isUnseen) {
     return(result(held = TRUE))
   }
@@ -2676,10 +2741,11 @@ storeOwnCall <- function(expr, values, reads, own, n, env, place) {
     !names(values) %in% reads & !vapply(values, is.function, NA)
   ]
   seen <- utils::hashtab()
-  count <- countValues(c(list(expr), values, own), seen)
+  byName <- readByName(expr)
+  count <- countValues(c(list(expr), values, byName, own), seen)
   # each piece of code, with the numbers it reads by name written in it
   code <- list(writeNumbers(expr, values))
-  isUnseen <- readsUnseen(expr) || readsByWays(expr, place)
+  isUnseen <- is.null(byName) || readsByWays(expr, place)
   functions <- list()
   utils::maphash(seen, function(part, ...) {
     if (is.function(part)) functions <<- c(functions, part)
@@ -2769,8 +2835,8 @@ errorWhenRead <- function(name, isColumn) {
         )
       } else {
         paste0(
-          "values for the training rows and none for new rows; add what is ",
-          "read of it to the data as a column and fit again"
+          "values for the training rows and none for new rows; make what is ",
+          "used of it a variable of its own and fit again"
         )
       }
     ),

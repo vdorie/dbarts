@@ -1056,7 +1056,11 @@ for (place in places) {
   # one that no column can stand for
   expect_error(
     onRows(place, fitAs(place, "ifelse(is.na(x1), kept$v, x1)"), gaps),
-    if (place == "offset") "cannot be evaluated" else "add what is read of it",
+    if (place == "offset") {
+      "cannot be evaluated"
+    } else {
+      "make what is used of it a variable"
+    },
     info = place
   )
   # a column of the data is asked for, one with a function's name too
@@ -1101,6 +1105,21 @@ closed <- list(
   })
 )
 made <- list(f = splinefun(seq_len(n), v))
+# a binding or a size that cannot be had hides none of the others
+failing <- list2env(list(v = v, k = 2))
+makeActiveBinding("open", function() stop("not open yet"), failing)
+Closed <- methods::setClass(
+  "dbartsTestClosed",
+  representation(k = "numeric"),
+  where = environment()
+)
+methods::setMethod(
+  "dim",
+  "dbartsTestClosed",
+  function(x) stop("not open yet"),
+  where = environment()
+)
+closedFile <- list(Closed(k = 2), v = v)
 parts <- c(
   "inList[[2]]$a$v",
   "unlist(oneEach)",
@@ -1115,7 +1134,9 @@ parts <- c(
   "eval(inCode[[2]])",
   "inFunction$f()",
   "closed$f()",
-  "made$f(seq_along(x1))"
+  "made$f(seq_along(x1))",
+  "failing$v",
+  "closedFile$v"
 )
 filled <- fitAs("term", "x1")
 for (place in places) {
@@ -1155,14 +1176,50 @@ for (place in places) {
     }
   }
 }
-# what is read from where it cannot be seen is the training rows' too, and an
-# option where one has a value for each of them
+# one that has none answers, whatever stops beside it
+failing <- list2env(list(k = 2))
+makeActiveBinding("open", function() stop("not open yet"), failing)
+closedFile <- Closed(k = 2)
+methods::setClass(
+  "dbartsTestUnsized",
+  representation(k = "numeric"),
+  where = environment()
+)
+methods::setMethod(
+  "dim",
+  "dbartsTestUnsized",
+  function(x) c(NA_integer_, 3L),
+  where = environment()
+)
+unsized <- methods::new("dbartsTestUnsized", k = 2)
+expected <- predict(fitAs("term", "ifelse(is.na(x1), 2, x1)"), gaps)
+for (part in c("failing$k", "closedFile@k", "unsized@k")) {
+  fit <- fitAs("term", paste0("ifelse(is.na(x1), ", part, ", x1)"))
+  expect_equal(predict(fit, gaps), expected, info = part)
+}
+# a method that many objects share is gone over for each of them
+sharing <- lapply(seq_len(20L), function(i) {
+  own <- if (i == 20L) v else i
+  function() own
+})
+fit <- fitAs("term", "ifelse(is.na(x1), sharing[[20]](), x1)")
+expect_error(predict(fit, gaps), "'sharing' has values for the training rows")
+
+# a value of the global environment or an option is the training rows' where it
+# has one for each, and what is read there by no written name is held
 assign("dbartsTestValues", v, envir = globalenv())
-previous <- options(dbartsTestValues = v)
+assign("dbartsTestConstant", 2, envir = globalenv())
+previous <- options(dbartsTestValues = v, dbartsTestConstant = 2)
 for (part in c(
   "globalenv()$dbartsTestValues",
   "get('dbartsTestValues', envir = .GlobalEnv)",
-  "getOption('dbartsTestValues')"
+  "get('dbartsTestValues', globalenv())",
+  "globalenv()[['dbartsTestValues']]",
+  "with(globalenv(), dbartsTestConstant)",
+  "getOption('dbartsTestValues')",
+  "getOption('noSuchOption', getOption('dbartsTestValues'))",
+  "base::options()$dbartsTestValues",
+  "getOption(paste0('dbartsTest', 'Constant'))"
 )) {
   term <- paste0("ifelse(is.na(x1), ", part, ", x1)")
   for (place in setdiff(places, "weights")) {
@@ -1179,8 +1236,40 @@ for (part in c(
     info = part
   )
 }
+for (part in c(
+  "globalenv()$dbartsTestConstant",
+  ".GlobalEnv[['dbartsTestConstant']]",
+  "get('dbartsTestConstant', globalenv())",
+  "get('dbartsTestConstant', envir = .GlobalEnv)",
+  "getOption('dbartsTestConstant')",
+  "base::getOption('noSuchOption', 2)",
+  "base::options()$dbartsTestConstant"
+)) {
+  for (term in c("x1 * PART", "ifelse(is.na(x1), PART, x1)")) {
+    rows <- if (startsWith(term, "x1")) noGaps else gaps
+    for (place in places) {
+      expect_equal(
+        onRows(
+          place,
+          fitAs(place, paste0("I(", sub("PART", part, term), ")")),
+          rows
+        ),
+        onRows(
+          place,
+          fitAs(place, paste0("I(", sub("PART", "2", term), ")")),
+          rows
+        ),
+        info = paste(place, part, term)
+      )
+    }
+  }
+}
+# a longer one read row by row
+assign("dbartsTestValues", c(v, v), envir = globalenv())
+fit <- fitAs("term", "I(x1 + globalenv()$dbartsTestValues[seq_along(x1)])")
+expect_error(predict(fit, noGaps), "one value for each training row")
 options(previous)
-rm("dbartsTestValues", envir = globalenv())
+rm("dbartsTestValues", "dbartsTestConstant", envir = globalenv())
 fit <- fitAs("term", "round(x1, getOption('digits'))")
 expect_equal(predict(fit, noGaps), predict(filled, noGaps), tolerance = 1e-6)
 # a class whose elements are of its own class
