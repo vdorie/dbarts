@@ -3097,6 +3097,16 @@ refuseLeafScaleOverflow <- function(sd) {
   invisible(NULL)
 }
 
+## A specification built outside the constructors, such as one read back from
+## $getLeafPrior, is held to their rules.
+refuseInvalidLeafPrior <- function(leaf.prior) {
+  refusal <- leafPriorRefusal(leaf.prior)
+  if (!is.null(refusal)) {
+    stop(refusal, call. = FALSE)
+  }
+  invisible(NULL)
+}
+
 ## The model's encoding of a leaf prior, its prior.scale and its leaf
 ## hyperprior, from whichever of 'k' and 'sd' it names. A named sd rides a
 ## reference k of 2: a fixed sd x is prior.scale 2x beside k fixed at 2, and
@@ -3109,16 +3119,6 @@ refuseLeafScaleOverflow <- function(sd) {
 ## invchi(df, 0) is the improper limit, which no scale can state and
 ## chi(df, Inf) is. A multi-forest fit refuses a named sd before any of this:
 ## each of its forests states its size on the forest.
-## A specification built outside the constructors, such as one read back from
-## $getLeafPrior, is held to their rules.
-refuseInvalidLeafPrior <- function(leaf.prior) {
-  refusal <- leafPriorRefusal(leaf.prior)
-  if (!is.null(refusal)) {
-    stop(refusal, call. = FALSE)
-  }
-  invisible(NULL)
-}
-
 resolveLeafPrior <- function(
   leaf.prior,
   binary,
