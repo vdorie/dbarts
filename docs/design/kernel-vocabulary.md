@@ -88,6 +88,23 @@ Backfitting state maintenance (`totalFits` updates), all over `double`:
   `misc_scalarMultiplyVectorInPlace`.
 - reduction: `misc_sumIndexedVectorElements`.
 
+Tried, and not taken: the plain loops of linearAlgebra.c stepping one element
+at a time to a cache line of the vector written, then going by fours, so that
+linearAlgebra_neon.c could go. Cycles against the plain loops as they are:
+
+- arm64, clang, M1 Max: 0.99 to 1.06 where that vector starts on 16 bytes and
+  0.60 to 0.87 where it does not. At 200 and 1,000 elements that is as quick
+  as the NEON loops or quicker, to within 3 percent; on 100,000, setting a
+  vector to a constant takes NEON 0.70 and the stepped loop 1.00.
+- x86-64, gcc 13 at -O2, Ryzen 7 3700X, the loops a processor without AVX gets,
+  at 200 and 1,000 elements from 16 bytes: adding a vector takes 0.82 to 0.84,
+  but subtracting one 1.20 to 1.28 and adding a number 1.44 to 1.48. The loops
+  by fours are the same instructions, and with both put on 64-byte boundaries
+  every ratio is 0.99 to 1.06: it is where the loops fall in the object, which
+  no source says.
+- Going by eights takes 0.74 to 1.04 there, and 1.7 to 1.9 under clang on arm64
+  for all but setting a constant.
+
 ### Support (not hot-path)
 
 The thread manager (misc/thread.h, `misc_mt_*`), and `misc_vectorIsConstant`,
