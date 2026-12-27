@@ -351,7 +351,8 @@ alternative.
   figures, S4b: both change what a row costs at that site, and the cutoffs measured on the old threads would be stale
   once the threads change. Alternative: at S4's end, and again when the threads change.
 - **C39. S11b builds the 160-cell grid;** each further axis comes with the slice that reaches it. Alternative: all of
-  them in S11b, 3 to 4 hours for cells that wait on later slices.
+  them in S11b, 3 to 4 hours for cells that wait on later slices. Done otherwise: the slices before S8 landed without
+  their axes, which came together after it.
 - **C40. One order for every leaf sum, settled first (S7a):** by row number mod W, whatever loop, processor or leaf
   count; in single by blocks of 1,024. After it the map, the lists and the vector loops move no draw. W is ruled
   (dec-B1035): in double 4 on x86 and 8 on arm64, in single 8, in the reference build 8 throughout; S7a times 8 on x86
@@ -1622,7 +1623,7 @@ Gate-only slices, reviewed at the R-surface tier.
   other build it is empty. The chain's `fusedSuffstatRuns_`, which the ordinary program's tests read, stays. Paths:
   block partition, plain partition, score in place, score by reordering, combined pass, update then sum by leaf, block
   routing, row-at-a-time routing, block replay, flat replay a row at a time, test map gathered, test map rebuilt.
-- tests/cpp/test_cells.cpp, 10 sweeps of 5 trees at 300 rows a cell. The base grid is every cell of (dense, sparse) x
+- tests/cpp/test_cells.cpp, 10 sweeps of 5 trees a cell. The base grid is every cell of (dense, sparse) x
   (cut, missing left, missing right, factor of at most 63 levels, pooled factor) x (weighted, not) x (double, single) x
   (mean forest, with a variance forest) x (no test rows, test rows), 160 cells. A further axis is crossed with the
   row-test axes (storage x rule, 10 cells) by the slice that reaches it (C39): predict (kept trees, live trees) with S4;
@@ -1636,9 +1637,12 @@ Gate-only slices, reviewed at the R-surface tier.
   other than a plain cut; test rows and predict route a row at a time (until S4). From S4b on, a
   cell with test rows also asserts that the test map was gathered and that it was rebuilt for fewer trees than the
   sweeps' trees in all (a rebuild of every tree every sweep is the fallback). S4, S7a, S7c and S7f each shrink the list in their
-  own landing; S5 and S6 turn refused cells into running ones. Of dec-B985's eight gaps, the grid with its later axes
-  reaches 1 (rule), 3 (model kind with test rows), 4 (predict, live), 5 (model kind with sparse), 6 (factory with
-  single) and 7 (uneven cuts); 2 and 8 are R-side and are composition-matrix.R's cells.
+  own landing; S5 and S6 turn refused cells into running ones. The further axes are in but for `createSamplerOverStore`,
+  whose sweep is the same; [README.md](README.md), under cpp-tests, says what the cells are, which slow ways are left
+  and what ends each. S5, S7c, S7f and S7h each change the test and that list. Of dec-B985's eight gaps, the grid with
+  its later axes reaches 1 (rule), 3 (model kind with test rows), 4 (predict, live), 5 (model kind with sparse) and 7
+  (uneven cuts); 6 (factory with single) is S6's bitwise test, and 2 and 8 are R-side and are composition-matrix.R's
+  cells.
 - What the counters cannot see: they report an existing fallback being taken. A new copy written apart, with no
   counter, is seen only by the source check's rules and the review questions below; nothing catches it mechanically
   in general.

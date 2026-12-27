@@ -577,12 +577,33 @@ Notes on single workflows:
   it draws in one run of them all. The lists are in .github/cpp-leak-suites.sh,
   which the cpp-tests job also runs, so a suite in neither fails the pull
   request. That job also runs `./test_bartcore cells`
-  ([test_cells.cpp](../../tests/cpp/test_cells.cpp)): one fit for each
-  combination of storage, kind of rule, weights, precision, variance forest and
-  test rows, in a second program whose engine counts the ways its passes take,
-  held to the few slow ways the test names. Each fit is one forest with
-  constant leaves, with a variance forest beside it or without, and none is
-  predicted from: other leaves, several forests and predict have no such check.
+  ([test_cells.cpp](../../tests/cpp/test_cells.cpp)), a second program whose
+  engine counts the ways its passes take, held to the slow ways the test lists:
+  - Its cells: one fit for each combination of storage, kind of rule, weights,
+    precision, variance forest and test rows, with one forest of constant
+    leaves. Beside them, over each storage and kind of rule: monotone, linear
+    and gp leaves; two forests with amplitudes, and multinomial's; and a column
+    of 3 cuts or levels beside one of 1000 cuts or 300 levels. Every fit
+    predicts, a weighted one from kept trees and the others from the current
+    ones, from a matrix, a data frame or sparse columns.
+  - Left out, since the engine chooses nothing by them: pairs of the added
+    things, the response families, one-byte codes (there are none) and a sampler
+    made over a store. Left out though they have ways of their own: `rule_gibbs`
+    and growing from the root, threads, what runs between sweeps, and a tree
+    past 256 nodes, which the leafmap suite has.
+  - The slow ways that a slice of
+    [engine-abstractions.md](engine-abstractions.md) ends: constant and monotone
+    leaves scoring a branch by moving its rows (S7c), and every pass of the
+    variance forest (S7f). S7h turns the monotone and the several-forest cells
+    refused in single precision into fits, and S5 gives the forests with
+    amplitudes the test fits that the engine does not form for them today.
+  - Those that stay: linear and gp leaves list the rows of each leaf, whose
+    covariates they read, and a linear leaf past 4 covariates reads their number
+    at each row.
+  - Those with neither a slice nor a reason: `predict` with linear or gp leaves
+    from a data frame or sparse columns asks how a covariate is stored at every
+    cell, and a gp leaf's rows are summed in every tree though only a leaf past
+    `gp(max.leaf.size = )` reads the sum.
 - lint: tools/check-engine-shapes.R holds a few patterns of the engine's
   sources, those a second copy of a loop would bring back, to the files where
   each belongs, and plants a line for each to show that it is caught.

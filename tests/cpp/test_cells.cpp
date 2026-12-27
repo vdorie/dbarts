@@ -589,8 +589,8 @@ void runCell(const Cell& cell, ext_rng* rng) {
 
   // Each forest's trees are all routed once, and then only those that change. A
   // gp leaf's fits at the test rows are read before the next tree's draw writes
-  // over what they are formed from, so its trees come one at a time. Forests
-  // with amplitudes have no test fits.
+  // over what they are formed from, so its trees come one at a time. Test fits
+  // of forests with amplitudes are not built yet.
   const bool testsMean = cell.withTest && cell.forests != Forests::amplitudes;
   const std::size_t numGathers =
     cell.leaf == LeafKind::gp ? numTrees : cell.numForests();
