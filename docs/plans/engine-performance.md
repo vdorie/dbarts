@@ -76,7 +76,7 @@ measured where possible, and the ones that bind become settings.
   width and worker count, and explicitly refused a knob. What that pass
   declines (weighted families, fp32 residuals, a stale leaf map, linear
   and GP leaves) and every per-move child statistic
-  ([`computeLeafStats`](../../src/bartcore/tree.hpp)) goes instead to the
+  (retired: [`computeLeafStats`](../../src/bartcore/tree.hpp)) goes instead to the
   eight scalar single-accumulator entry points of
   retired: [`misc_computeSufficientStatisticsFast`](../../src/include/misc/stats.h)'s
   family - plain, indexed, weighted and indexed-weighted, each with a

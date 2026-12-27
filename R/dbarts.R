@@ -276,8 +276,8 @@ hazardRunSettings <- function(control, n.trees, setData = FALSE) {
 # training rows and 'testRows' held-out ones, with 'numPredictors' predictor
 # columns besides the period, run as 'run' (hazardRunSettings) says. Measured
 # on one build: a training row takes about 200 bytes and 34 a predictor
-# column, which the chains share, and each chain about 20 bytes and 5 a tree,
-# the row's place in it and its leaf; a held-out row about 30 bytes and 36 a
+# column, which the chains share, and each chain about 20 bytes and 1 a tree,
+# the leaf the row is in; a held-out row about 30 bytes and 36 a
 # predictor column, and in each chain a byte a tree, the leaf it reaches. A
 # kept draw of a row's fit is 8 bytes a chain in the fit returned and about 16
 # at the peak, while it is copied out: the training rows' are kept under
@@ -289,7 +289,7 @@ hazardFitBytes <- function(rows, testRows, numPredictors, run) {
   rows *
     (200 +
       34 * numPredictors +
-      run$n.chains * (20 + 5 * run$n.trees) +
+      run$n.chains * (20 + run$n.trees) +
       16 * trainingDraws) +
     testRows *
       (30 +

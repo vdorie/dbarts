@@ -59,9 +59,9 @@ leaf's draw loses its two C++ nits and gains a tests/cpp pin on its switch.
 - The gp leaf's house pattern at small k (dec-A548): one predicate for score and draw
   ([`GPGaussianLeaf::priorIsVague`](../../src/bartcore/model.hpp)), a switch between two forms
   ([`GPGaussianLeaf::drawByMatheronsRule`](../../src/bartcore/model.hpp)) pinned in tests, a NaN k left NaN.
-- The crossproduct cache ([`LinearGaussianLeaf::CachedNodeStatistics`](../../src/bartcore/model.hpp),
-  [`LinearGaussianLeaf::lookupCrossproduct`](../../src/bartcore/model.hpp),
-  [`LinearGaussianLeaf::storeCrossproduct`](../../src/bartcore/model.hpp)) keeps U'WU per leaf across sweeps;
+- The crossproduct cache (retired: [`LinearGaussianLeaf::CachedNodeStatistics`](../../src/bartcore/model.hpp),
+  retired: [`LinearGaussianLeaf::lookupCrossproduct`](../../src/bartcore/model.hpp),
+  retired: [`LinearGaussianLeaf::storeCrossproduct`](../../src/bartcore/model.hpp)) keeps U'WU per leaf across sweeps;
   S0 measured hits on 43 to 52% of leaf calls in gaussian fits and 12 to 17% in logistic ones, whose cache
   the chain drops each sweep through [`invalidateStatistics`](../../src/bartcore/chain.hpp).
 - Board follow-up 2 (gpk0-review items 7 and 8, dec-A548 call 13): s^2 is computed twice; epsScratch_ is

@@ -628,7 +628,7 @@ After the review, by the implementer who took the slice over; reversible, open f
 2. The news item on quantile cut points is amended, not the plan: against 0.9-34 a refresh onto more
    distinct values no longer keeps the lowest ones, and it no longer keeps the column's count either.
 3. How a forced merge weighs leaves is pinned twice.
-   [`testMapOldCutPointsLiveRowsMerge`](../../tests/cpp/test_data.cpp) merges two leaves of one row and
+   retired: [`testMapOldCutPointsLiveRowsMerge`](../../tests/cpp/test_data.cpp) merges two leaves of one row and
    five under node statistics set the other way round, with unit weights and with weights of 4 and
    2.5. From R,
    ["a forced merge weighs each leaf by the rows it holds"](../../inst/tinytest/test-cut-grid-distinct.R)

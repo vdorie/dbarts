@@ -22,12 +22,12 @@ defaults <- hazardRunSettings(
   dbartsControl(n.chains = 4L, n.threads = 1L, n.samples = 500L),
   75L
 )
-# bart()'s defaults: 200 + 34 * 3 shared, 20 + 5 * 75 a chain, and 16 bytes a
+# bart()'s defaults: 200 + 34 * 3 shared, 20 + 75 a chain, and 16 bytes a
 # kept draw at the peak, 4 x 500 of them a training row
-expect_equal(hazardFitBytes(1, 0, 3L, defaults), 33882)
+expect_equal(hazardFitBytes(1, 0, 3L, defaults), 32682)
 expect_equal(
   hazardFitBytes(1e7, 0, 3L, defaults),
-  1e7 * (200 + 34 * 3 + 4 * (20 + 5 * 75) + 16 * 4 * 500)
+  1e7 * (200 + 34 * 3 + 4 * (20 + 75) + 16 * 4 * 500)
 )
 # a held-out row: 30 + 36 a predictor column, 1 a tree a chain and every kept
 # draw
@@ -51,7 +51,7 @@ noTraining <- hazardRunSettings(
   ),
   75L
 )
-expect_equal(hazardFitBytes(1, 0, 3L, noTraining), 1882)
+expect_equal(hazardFitBytes(1, 0, 3L, noTraining), 682)
 expect_equal(
   hazardFitBytes(0, 1, 3L, noTraining),
   30 + 36 * 3 + 4 * 75 + 16 * 2000
@@ -68,10 +68,10 @@ noFits <- hazardRunSettings(
 )
 expect_equal(
   hazardFitBytes(1, 1, 3L, noFits),
-  1882 + 30 + 36 * 3 + 4 * 75
+  682 + 30 + 36 * 3 + 4 * 75
 )
 # a row count past the integer range is projected in double precision
-expect_equal(hazardFitBytes(3e9, 0, 3L, defaults), 3e9 * 33882)
+expect_equal(hazardFitBytes(3e9, 0, 3L, defaults), 3e9 * 32682)
 
 # ---- the machine's memory, read in C ----
 options(dbarts.physicalMemory = NULL)

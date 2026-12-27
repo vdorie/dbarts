@@ -45,19 +45,18 @@ differently.
 | gathered leaf raw | [`ColumnStore::gatheredRawValues`](../../src/bartcore/data.hpp) and the leaf's standardized copy of it | sampler | 16 | n*q | a designated-covariate leaf (linear, gp) |
 | owned conditioning vectors | [`BartcoreHolder::ownedResponse`](../../src/bridge_core.hpp), [`BartcoreHolder::ownedWeights`](../../src/bridge_core.hpp), [`BartcoreHolder::ownedOffset`](../../src/bridge_core.hpp) | sampler | 8 | 3*n | always, sized in [`createHolder`](../../src/R_interface_bartcore.cpp) whether filled or not |
 | owned test offset | [`BartcoreHolder::ownedTestOffset`](../../src/bridge_core.hpp) | test row | 8 | nTest | always, same site |
-| predictor-update cache | [`UpdateSessionImpl`](../../src/bartcore/sampler.hpp) | sampler | 4 | n per tree splitting on the column | an open update session, over every chain |
-| index buffer | [`Forest::indexBuffer`](../../src/bartcore/combiner.hpp), sliced into [`Tree::indices`](../../src/bartcore/tree.hpp) | chain | 4 | n*T per forest | always |
-| leaf map | [`Forest::leafOf`](../../src/bartcore/combiner.hpp), a [`LeafMap`](../../src/bartcore/leaf_map.hpp), from [`Chain::initForestFitStorage`](../../src/bartcore/chain.hpp) | chain | 1, or 4 from the first tree of the forest past 256 nodes on | n*T per forest | constant leaf |
-| dense tree fits | [`Forest::treeFits`](../../src/bartcore/combiner.hpp) | chain | 8 | n*T per forest | non-constant leaf, replacing the leaf map |
+| predictor-update cache | [`UpdateSessionImpl`](../../src/bartcore/sampler.hpp) | sampler | 4 | n per variance tree splitting on the column | an open update session under a variance forest, over every chain; a mean tree's leaves are read from its map |
+| leaf map | [`Forest::leafOf`](../../src/bartcore/combiner.hpp), a [`LeafMap`](../../src/bartcore/leaf_map.hpp), from [`Chain::initForestFitStorage`](../../src/bartcore/chain.hpp) | chain | 1, or 4 from the first tree of the forest past 256 nodes on | n*T per forest | always |
+| dense tree fits | [`Forest::treeFits`](../../src/bartcore/combiner.hpp) | chain | 8 | n*T per forest | non-constant leaf, beside the leaf map |
 | total fits | [`Forest::totalFits`](../../src/bartcore/combiner.hpp) | chain | 8 | n per forest | always |
 | residual store | [`Forest::treeY`](../../src/bartcore/combiner.hpp) | chain | 8, or 4 under storage="single" | n per forest | always |
-| move scratch | [`Tree::SubtreeSnapshot`](../../src/bartcore/tree.hpp)'s [`indexSegment`](../../src/bartcore/tree.hpp), in [`Forest::scratch`](../../src/bartcore/combiner.hpp) | chain | 4 | high-water n per forest, reached at a root-level change proposal | always |
+| move scratch | [`RowScratch`](../../src/bartcore/tree_rows.hpp), two lists of rows lent to every tree of the chain in turn | chain | 4 | 2*n, whatever the forests | always |
 | live trees | [`Tree::nodes`](../../src/bartcore/tree.hpp) | tree | 56 | T*m per forest, plus 296 per tree for the Tree object | always |
 | live leaf values | [`Forest::muByTree`](../../src/bartcore/combiner.hpp) | tree | 8 | T*m per forest, plus 24 per tree | constant leaf |
 | rescaled response | [`GaussianResponse::yRescaled_`](../../src/bartcore/model.hpp) | chain | 8 | n | gaussian, aft |
 | latent channels | [`ProbitResponse::latents_`](../../src/bartcore/model.hpp) and its working twin | chain | 8 | 2*n | probit, ordinal, logistic, nbinom |
 | row mask | [`GaussianResponse::activeRows_`](../../src/bartcore/model.hpp), [`GaussianResponse::composite_`](../../src/bartcore/model.hpp) | chain | 8 | 2*n | an active-row mask installed |
-| variance forest | [`VarianceForest::indexBuffer`](../../src/bartcore/chain.hpp) 4*n*Tv, [`VarianceForest::factorByTree`](../../src/bartcore/chain.hpp) 8*n*Tv | chain | 12 | n*Tv | heteroscedastic |
+| variance forest | [`VarianceForest::indexBuffer`](../../src/bartcore/chain.hpp) 4*n*Tv, [`VarianceForest::factorByTree`](../../src/bartcore/chain.hpp) 8*n*Tv, and a bit a row ([`VarianceForest::rowSorter`](../../src/bartcore/chain.hpp)) | chain | 12 | n*Tv | heteroscedastic |
 | variance scratch | [`VarianceForest::combinedVariance`](../../src/bartcore/chain.hpp) and three siblings, plus the chain's mean weights | chain | 8 | 5*n | heteroscedastic |
 | multinomial glue | [`MultinomialForestCombiner::omega_`](../../src/bartcore/combiner.hpp), [`MultinomialForestCombiner::above_`](../../src/bartcore/combiner.hpp), [`MultinomialForestCombiner::combined_`](../../src/bartcore/combiner.hpp) | chain | 8 | 3*n*K, plus n*K more under a category offset | multinomial; and every per-forest row above runs K times |
 | ordinal cutpoints | [`OrdinalResponse::gamma_`](../../src/bartcore/model.hpp) | chain | 8 | 2*(K-1) | ordinal |
@@ -75,7 +74,7 @@ differently.
 | raw predictors, caller's | the matrix the caller passes | sampler | 8 | n*p | always, beside the store's 2*n*p codes |
 | raw predictors, ingestion high-water | [`dbartsData`](../../R/data.R) | sampler | 8 | up to n*p, plus nTest*p | a copy where `subset` or a missing value drops a row; a matrix kept whole is held as the caller passed it, named or not. Measured per host and shape, not derived - see below |
 | starting-sigma linear model | [`estimateSigmaFromLinearModel`](../../R/utility.R), [`residualStandardError`](../../R/utility.R) | sampler | 8 | twice 5 (p+2)^2 transiently, or twice 512 (p+2) more than its square where that is greater - the rows [`dbarts_linearModelSumOfSquares`](../../src/R_interface_linearModel.cpp) holds at once, p + 2 being the columns of the design with its intercept and the response, and the copy the last regression writes over; factors enter as indicator columns, which are a design of n*p made in R where the predictors hold one; under the sparse routine ([`sparseResidualStandardError`](../../R/utility.R)) the stored entries and two dense squares as wide as the columns left beside the widest factor | no number given as `sigest`, and the family estimates a residual sd (not binary, not a fixed residual scale) |
-| leaf statistics cache | [`LinearGaussianLeaf`](../../src/bartcore/model.hpp)'s per-tree crossproduct cache | chain | 4 | n per tree per chain - one live partition, the draw's prune having released everything else - plus up to as much again in retained capacity; 1.1 levels measured | the linear leaf; the gp leaf keeps its own kernel cache, arena-indexed and unpruned for dead slots |
+| leaf cache | [`LeafCache`](../../src/bartcore/leaf_cache.hpp), of a linear leaf's cross-products ([`LinearGaussianLeaf::crossproducts_`](../../src/bartcore/model.hpp)) or a gp leaf's kernels ([`GPGaussianLeaf::kernels_`](../../src/bartcore/model.hpp)) | chain | 8 | (q + 1)^2 a leaf, or 2*n_leaf^2, for leaves of 32 rows or more, and no more than 256 MiB over all chains | the linear and gp leaves |
 | linear-leaf factor scratch | [`LinearGaussianLeaf`](../../src/bartcore/model.hpp)'s `factorScratch_` | chain | 8 | (n_leaf + q + 1)(q + 2) at the largest leaf below the switch so far, up to (n + q + 1)(q + 2) | the linear leaf, only once a leaf's relative ridge falls below theta* (k / scale near 1e-8 on tied leaves, or leaves of hundreds of thousands of rows); empty otherwise |
 | fit-path warm-up | the R session itself | sampler | not a byte count | one-off: byte-compiling the fit closures and populating the S4 dispatch tables | the first fit of a session |
 | ingestion transients | [`makeIndicatorModelMatrix`](../../R/data.R) | sampler | 8 | up to 2*n*p live at once - the model frame's columns and the numeric matrix built from them, before the store quantizes | the formula and data-frame doors |
@@ -98,8 +97,8 @@ Which INSTANT a total describes matters. Two compete: ingestion, where the
 starting-sigma least squares is live, and the run, where the per-chain blocks
 and the result channels are. The least squares frees its design before the
 sampler takes its memory, so the peak is the larger of the two and not their
-sum. The design is 8*n*(p + 1) bytes and the per-chain n*T pair 8*n*T*C, so
-the estimate sets the peak only where p is past T*C. At n = 6e5, p = 100,
+sum. The design is 8*n*(p + 1) bytes and the per-chain leaf maps n*T*C, so
+the estimate sets the peak only where 8*p is past T*C. At n = 6e5, p = 100,
 T = 75, C = 1, S = 5 on Linux, the peak above a named matrix's fit's start:
 
 | x | `sigest` | before | now |
@@ -152,50 +151,14 @@ live count, and 56*T*m is a LOWER bound on the live-tree row, not an upper one.
 Step 2 can measure only the flattened count; the arena high-water is not
 observable from R, and no channel reports it.
 
-The leaf statistics cache's level count was another, and is no longer one:
-the cache is pruned, and what stays resident is one partition per tree. The
-mechanism, not a node count: a cached entry is one leaf's ordered member list
-plus its (q + 1)^2-double crossproduct, and the cache is indexed by ARENA slot
-([`TreeStatisticsCache`](../../src/bartcore/model.hpp)). Leaf memberships
-partition the observations, so the lists live in one tree sum to at most 4*n -
-and that, with each live entry's crossproduct beside it
-([`statisticsEntryBytes`](../../src/bartcore/model.hpp)), is what the 256 MiB
-budget counts; the crossproduct is counted because q has no cap.
-
-What the audit found resident was three times that, for two reasons the budget
-did not see. `assign` leaves each slot's member vector at the capacity of the
-largest membership that slot ever held, and nothing released a slot when its
-node stopped being a leaf, so a run that started from stumps parked 4*n in the
-root's slot and 4*n more across each depth level below it; separately, each
-populated slot carries 648 bytes of inline crossproduct plus its vector header
-whatever q is. The first dominates and the second is noise: instrumented at
-n = 1e5, T = 200, C = 1 on the linear leaf, the member lists held 248.3 MB
-resident against 178.1 MB counted, over 1097 populated slots whose inline
-crossproducts came to 0.8 MB - 99.7 pct of the cache was member lists, live
-and stale together, and 0.3 pct was the inline entry. An honest budget alone
-would not have helped: it would have started refusing at a ceiling the cache
-was already near, trading the megabytes for rescans.
-
-Both are now bounded at the source.
-[`drawFromPosteriorForNode`](../../src/bartcore/model.hpp) runs on the settled
-tree - a rejected move has already rolled back - and releases the slots that
-are not live leaves, which is what the interior nodes an accepted grow leaves
-behind and the pairs an accepted death frees have in common;
-[`storeCrossproduct`](../../src/bartcore/model.hpp) reallocates rather than
-reuse a capacity that has run past twice its membership. Neither can move a
-value: every lookup re-validates its member list, so a released entry costs a
-rescan and a rescan is bitwise what the entry would have served. What remains
-resident is the live partition, 4*n per tree per chain, plus at most as much
-again in retained capacity and `sizeof(CachedNodeStatistics)` per arena slot
-ever touched. The same instrumented cell reads 86.1 MB of member lists against
-80.0 MB counted (exactly 4*n*T) over 447 populated slots, so the model's
-multiplier is 1.1 levels rather than 3.2, and process peak RSS for that fit
-fell from 689.0 MB to 518.2 MB, medians of nine and six runs. The six-cell
-excursion behind the old 3.2 (n in {1e4, 1e5, 2e5}, T in {75, 200}, C in
-{1, 2}) has not been re-run, and neither has the grid; the multiplier
-[`memory-footprint.R`](../../benchmarks/R/memory-footprint.R) carries is the
-post-prune measurement at the one cell. The budget still never bound at any
-cell measured, and now bounds residency within the factor above when it does.
+The leaf cache holds no rows. An entry is a leaf's cross-products or kernel and
+the mark that names the set of rows it was made from
+([`Node::rowsMark`](../../src/bartcore/tree.hpp)), and an entry goes when its
+node stops being a leaf, so what it holds is bounded by its budget alone and is
+small for a linear leaf. Until 2026-12-27 a linear entry kept a copy of its
+leaf's rows to be compared, 4*n a tree and chain, which was the largest single
+term of such a fit after its own fits; "What the measurement moved" has how that
+was found and pruned.
 
 ## Reference cases
 
@@ -209,17 +172,16 @@ Case 1: n = 1e5, p = 20, T = 200, C = 4, S = 500.
 | --- | --- | --- |
 | cut codes 2*n*p, cut grid 8*100*p | sampler | 4.02 |
 | owned conditioning vectors 24*n | sampler | 2.40 |
-| index buffer 4*n*T | chain | 80.00 |
 | leaf map n*T | chain | 20.00 |
 | total fits, residual, rescaled response 24*n | chain | 2.40 |
-| move scratch 4*n | chain | 0.40 |
+| move scratch 8*n | chain | 0.80 |
 | live trees, leaf values, Tree objects | chain | 0.17 |
-| per chain | | 102.97 |
-| engine total, 4.02 + 2.40 + 4*102.97 | | 418.3 |
+| per chain | | 23.37 |
+| engine total, 4.02 + 2.40 + 4*23.37 | | 99.9 |
 | x 8*n*p, y 8*n, sigma, varcount | R | 17.0 |
 | yhat.train 8*n*S*C | R | 1600.0 |
 | draw blocks 8*n*C*17 | R | 54.4 |
-| peak, of which the engine is 20 pct | | 2089.7 |
+| peak, of which the engine is 6 pct | | 1771.3 |
 
 Case 2: n = 1e6, p = 50, C = 1, everything else as above.
 
@@ -227,24 +189,41 @@ Case 2: n = 1e6, p = 50, C = 1, everything else as above.
 | --- | --- | --- |
 | cut codes and cut grid | sampler | 100.04 |
 | owned conditioning vectors 24*n | sampler | 24.00 |
-| index buffer 4*n*T | chain | 800.00 |
 | leaf map n*T | chain | 200.00 |
 | total fits, residual, rescaled response 24*n | chain | 24.00 |
-| move scratch 4*n | chain | 4.00 |
+| move scratch 8*n | chain | 8.00 |
 | live trees, leaf values, Tree objects | chain | 0.17 |
-| per chain | | 1028.17 |
-| engine total | | 1152.2 |
+| per chain | | 232.17 |
+| engine total | | 356.2 |
 | x 8*n*p, y, sigma, varcount | R | 408.1 |
 | yhat.train 8*n*S | R | 4000.0 |
 | draw blocks 8*n*17 | R | 136.0 |
-| peak, of which the engine is again 20 pct | | 5696.3 |
+| peak, of which the engine is 7 pct | | 4900.3 |
 
 Both cases were measured on this host while packaging held three arrays and
 then two, each as a single `bart` call under `/usr/bin/time -l` with
 n.burn = 0 and `sigest` supplied: 5847.0 MB and then 4234.8 in case 1, 15172.7
 and then 11161.5 in case 2, each drop one whole prediction array to within
 12 MB. Neither has been measured since the last copy went; "What the single
-copy moved" has the grid. Those runs, and the grid, held four bytes to a leaf.
+copy moved" has the grid. Those runs, and the grid, held four bytes to a leaf and a list of rows for
+every tree, 8*n*T a chain where there is 1 now.
+
+What the lists took was measured on this host as they went (2026-12-27), as the
+peak footprint of a sampler built and swept three times, p = 5, medians of 3:
+
+| n | T | C | leaf | with lists | without |
+| --- | --- | --- | --- | --- | --- |
+| 1e5 | 200 | 1 | constant | 204.7 | 124.6 |
+| 1e5 | 200 | 4 | constant | 515.8 | 200.0 |
+| 1e6 | 75 | 1 | constant | 688.6 | 388.3 |
+| 1e6 | 200 | 1 | constant | 1313.5 | 513.6 |
+| 1e5 | 200 | 1, and 1e5 test rows | constant | 237.9 | 157.9 |
+| 1e5 | 200 | 1 | linear, q = 1 | 432.1 | 291.2 |
+| 1e5 | 75 | 1 | gp, q = 1 | 195.6 | 173.3 |
+| 1e5 | 75, and 40 variance trees | 1 | constant | 194.5 | 164.2 |
+
+From T = 75 to 200 a tree takes 1.0 byte a row, 5.0 with lists, and from C = 1
+to 4 at 1e6 rows and 75 trees a chain takes 107 a row, 75 of them the map.
 
 Two channels carry no row above, both owed once
 [6. Memory consequence](per-draw-callbacks.md#6-memory-consequence)'s
@@ -258,8 +237,8 @@ writes `yhat.train`, so each is held once beside its blocks.
 
 What the consuming arcs read off this: the three owned conditioning vectors
 plus the test offset (dec-B87, [docs/decisions.md](../decisions.md)) are
-24*n + 8*nTest, 2.4 MB in case 1 (0.6 pct of the engine) and 24.0 MB in case 2
-(2.1 pct); one more chain costs the per-chain line, 103.0 MB and 1028.2 MB,
+24*n + 8*nTest, 2.4 MB in case 1 (2.4 pct of the engine) and 24.0 MB in case 2
+(6.7 pct); one more chain costs the per-chain line, 23.4 MB and 232.2 MB,
 keepTrees costs 24*S*T*m + 40*S*T = 23.2 MB per chain in both. The cost of one
 more thread inside a chain is a FORWARD claim this note does not make:
 within-chain threading is not in the tree, and dec-B89's arc measures it.
@@ -438,19 +417,20 @@ second row is its own TODO entry rather than a change in this arc.
 | take the column means over the returned layout and build that layout in one permutation, so neither extra copy exists | 1600 MB | 4000 MB | the R reshape and mean | TAKEN, measured 1612.2 MB and 4011.2 MB |
 | write the draws in the returned layout as the run makes them, so the last copy goes too | 1546 MB | 3864 MB | a draw observer in the bridge ([`FitDraws`](../../src/fit_draws.hpp)) | TAKEN: 1600 and 4000 MB of copy for 54.4 and 136.0 of blocks. Finishing a fit is faster by the copy and by the means |
 | drop the transient complete-cases copy of the predictor matrix when nothing is missing | 16 MB | 400 MB | one branch in [`dbartsData`](../../R/data.R) | TAKEN, one guard in [`dbartsData`](../../R/data.R): the row selection runs only when a row is actually dropped. Measured at n = 1e5, p = 50, T = 200, S = 10 with `sigest` supplied, 410.0 MB to 367.6 MB - 42.4 MB against the derived 8*n*p of 40.0 |
-| prune the leaf statistics cache, or bound it by resident bytes rather than by tracked member bytes | 0 (constant leaf) | 0 (constant leaf) | the store and the draw | TAKEN, as the prune: [`drawFromPosteriorForNode`](../../src/bartcore/model.hpp) releases the slots that are not live leaves and [`storeCrossproduct`](../../src/bartcore/model.hpp) caps retained capacity at twice the membership. CONDITIONAL on a designated-covariate leaf, where the cache was 4*n per arena level per tree per chain and is now one partition per tree. Measured at n = 1e5, T = 200, C = 1 on the linear leaf: peak RSS 689.0 MB to 518.2 MB, member lists 248.3 MB to 86.1 MB, the fit 1.8 pct slower on the same cell. The honest-budget alternative was declined: it would have refused entries at a ceiling the cache was already near instead of giving the bytes back |
+| prune the leaf statistics cache, or bound it by resident bytes rather than by tracked member bytes | 0 (constant leaf) | 0 (constant leaf) | the store and the draw | TAKEN, as the prune: [`drawFromPosteriorForNode`](../../src/bartcore/model.hpp) releases the slots that are not live leaves and retired: [`storeCrossproduct`](../../src/bartcore/model.hpp) caps retained capacity at twice the membership. CONDITIONAL on a designated-covariate leaf, where the cache was 4*n per arena level per tree per chain and became one partition per tree; since 2026-12-27 it holds no rows and neither function has this to do. Measured at n = 1e5, T = 200, C = 1 on the linear leaf: peak RSS 689.0 MB to 518.2 MB, member lists 248.3 MB to 86.1 MB, the fit 1.8 pct slower on the same cell. The honest-budget alternative was declined: it would have refused entries at a ceiling the cache was already near instead of giving the bytes back |
 | a cheaper starting sigma than an `lm` over the whole design | 0 today (packaging peaks higher) | 0 today | a few lines in [`estimateSigmaFromLinearModel`](../../R/utility.R) | TAKEN, in two steps: [`residualStandardError`](../../R/utility.R) called the QR routine `lm` calls on the design matrix `model.matrix` would have built, with no model frame and no second design; it now reduces the rows a block at a time to as many as there are columns, with no copy of the design, and its estimate is `lm`'s to rounding. The figures are the first step's. Measured at n = 1e5, T = 200, S = 10 with no `sigest`: 348.9 to 318.5 MB at p = 10, 411.8 to 357.3 MB at p = 20, 588.5 to 511.2 MB at p = 50. Zero at either reference case, which supplies `sigest` |
 | a flat arena for saved trees instead of a vector per tree (keepTrees only) | 4 MB/chain at keepTrees TRUE | 4 MB/chain at keepTrees TRUE | one engine struct | own TODO entry, post-release |
 | drop the raw x when no mutation surface is in use | 16 MB | 400 MB | ingestion and predict both touched | not recommended; re-quantization needs it |
 | leafOf in one byte, four from the first tree past 256 nodes on | 60 MB/chain | 600 MB/chain | [`LeafMap`](../../src/bartcore/leaf_map.hpp) | TAKEN (dec-B1030). Two bytes, with a refusal past 65535 nodes, were declined by measurement before it |
+| no list of rows for a mean tree, its rows read off the leaf map | 80 MB/chain | 800 MB/chain | [`MappedRows`](../../src/bartcore/tree_rows.hpp), and the moves over it | TAKEN, for every leaf: a linear leaf's cache, keyed by a mark in place of its rows, gives up as much again. The variance forest alone keeps its lists |
 
 What the consuming arcs take from this. Within-chain threading (dec-B89,
-[docs/decisions.md](../decisions.md)) weighs the per-chain block, 103.0 MB in
-case 1 and 1028.2 MB in case 2, against a per-thread block this note contains
+[docs/decisions.md](../decisions.md)) weighs the per-chain block, 23.4 MB in
+case 1 and 232.2 MB in case 2, against a per-thread block this note contains
 no row for at all: no allocation here is indexed by thread, so at large n
 threads inside a chain are the cheap parallelism and chains are the expensive
 one. The header arc (dec-B87) takes its owned conditioning vectors as a share
-of the per-sampler total: 24*n + 8*nTest is 2.4 MB of case 1's 418.3 MB engine
-(0.6 pct) and 24.0 MB of case 2's 1152.2 MB (2.1 pct), and the measurement
+of the per-sampler total: 24*n + 8*nTest is 2.4 MB of case 1's 99.9 MB engine
+(2.4 pct) and 24.0 MB of case 2's 356.2 MB (6.7 pct), and the measurement
 leaves both unchanged - the rows the audit moved are all R-side or leaf-model
 rows, none of them on the conditioning path.

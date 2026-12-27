@@ -955,7 +955,7 @@ the class lost it. The hooks with bodies of their own stay as private
 members: [`Chain::forestTreeFits`](../../src/bartcore/chain.hpp),
 [`Chain::accountStrandedLeafKStats`](../../src/bartcore/chain.hpp),
 [`Chain::checkFusedSuffstatAgainstStock`](../../src/bartcore/chain.hpp)
-and [`LinearGaussianLeaf::statisticsCacheResidentBytes`](../../src/bartcore/model.hpp).
+and retired: [`LinearGaussianLeaf::statisticsCacheResidentBytes`](../../src/bartcore/model.hpp).
 The ForTesting suffix is dropped throughout: a private member or a peer
 function is test-only by construction. The two dynamic_cast forwarders
 on Chain and AFT's forward to its contained Gaussian moved onto the peer,

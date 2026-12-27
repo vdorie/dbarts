@@ -96,7 +96,7 @@ uint8 - no float anywhere today.
 by the equivalence trio staying identical). DEFAULT-ON - a separate,
 lower-risk TRACK 1 that lands first and independently of the fp32 work.
 
-- **Index narrowing size_t -> uint32** (Forest::indexBuffer [`Forest::indexBuffer`](../../src/bartcore/combiner.hpp),
+- **Index narrowing size_t -> uint32** (Forest::indexBuffer retired: [`Forest::indexBuffer`](../../src/bartcore/combiner.hpp),
   its Tree::indices alias [`Tree::indices`](../../src/bartcore/tree.hpp), and VarianceForest::indexBuffer
   [`VarianceForest::indexBuffer`](../../src/bartcore/chain.hpp)). THE TOP LEVER: footprint n*trees*8B (the single biggest hot
   array; ~1.6 GB at n=1e6/200 trees) -> halves to 4B, and it halves the
@@ -124,7 +124,7 @@ lower-risk TRACK 1 that lands first and independently of the fp32 work.
   suffstat/mean/variance kernels AND their misc_mt_ variants,
   misc_sumIndexedVectorElements, misc_setIndexedVectorToConstant; plus
   Tree::indices ([`Tree::indices`](../../src/bartcore/tree.hpp)), the 8 scalar C++ partition kernels, and
-  SubtreeSnapshot.indexSegment ([`SubtreeSnapshot::indexSegment`](../../src/bartcore/tree.hpp), std::vector<size_t> + a sizeof(size_t) memcpy).
+  SubtreeSnapshot.indexSegment (retired: [`SubtreeSnapshot::indexSegment`](../../src/bartcore/tree.hpp), std::vector<size_t> + a sizeof(size_t) memcpy).
   THE TRAP: preservation holds ONLY if each SIMD kernel is
   RETYPED, not REWRITTEN - a fresh uint32 SIMD partition with a different swap
   sequence changes the permutation and silently turns a "preserving" lever

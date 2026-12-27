@@ -39,7 +39,7 @@ turned the residual roll and the totalFits rebuild into STREAMING passes
 [`rollTreeResidual`](../../src/bartcore/chain.hpp), [`finalizeTotalFits`](../../src/bartcore/chain.hpp)). What survives as the latency-bound hotspot is now a SINGLE shape:
 the random suffstat GATHER treeY[indices[k]] over each tree's shuffled per-tree
 index buffer (retired: [`misc_computeIndexedSufficientStatisticsFast`](../../src/misc/moments.c);
-[`computeLeafStats`](../../src/bartcore/tree.hpp); plus the two move-phase child-suffstat gathers). The docs' old
+retired: [`computeLeafStats`](../../src/bartcore/tree.hpp); plus the two move-phase child-suffstat gathers). The docs' old
 32%-gather / 15%-scatter four-way split no longer describes reality - the
 gather now dominates. This made the cheapest decisive first action obvious:
 re-profile HEAD on the x86 quiet box (dbarts-bench) to re-baseline before

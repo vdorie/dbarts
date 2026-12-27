@@ -105,7 +105,7 @@ pair of leaves the constraint relates has its values the right way round.
   codes, has-missing flags, the cut grid under `updateCutPoints`, sparse storage, raw copies. Phase one,
   [`Chain::revalidateTrees`](../../src/bartcore/chain.hpp), reads each tree's leaf values, re-routes its
   rows and asks whether every leaf is occupied; it writes no fit, leaf value or rule. A failure restores
-  the store from its snapshot and re-routes ([`Chain::repartitionTrees`](../../src/bartcore/chain.hpp)).
+  the store from its snapshot and re-routes (retired: [`Chain::repartitionTrees`](../../src/bartcore/chain.hpp)).
   Phase two, [`Chain::rebuildFitsFromParameters`](../../src/bartcore/chain.hpp), is not undone: it drops
   stale missing directions, rewrites the row-to-leaf map and the cached fits, and holds today's call of
   retired: [`Chain::reseedInfeasibleMonotoneLeaves`](../../src/bartcore/chain.hpp) (gone under dec-B693).

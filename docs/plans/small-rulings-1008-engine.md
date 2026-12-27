@@ -95,7 +95,7 @@ retired: [`maxFunctionLeafCovariates`](../../src/bartcore/tree.hpp) go.
   and [`accumulateNodeStatistics`](../../src/bartcore/model.hpp). They are used only on the chain's own
   thread, as the statistics cache already is; the test-row pool calls `fitForTestObservation`, which
   needs none.
-- [`CachedNodeStatistics`](../../src/bartcore/model.hpp) holds `p * p` doubles in place of a fixed 81, and
+- retired: [`CachedNodeStatistics`](../../src/bartcore/model.hpp) holds `p * p` doubles in place of a fixed 81, and
   `statisticsCacheUsedBytes_` counts them beside the member lists, so the budget still bounds the cache
   at large q. Counting them caches fewer leaves where the budget binds, at any q: speed only, since a
   served value is bitwise a fresh scan's.

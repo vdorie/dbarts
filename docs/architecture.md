@@ -32,8 +32,8 @@ it are in docs/design/, anchored by core-generalization.md.
     src/bartcore/factory.hpp   the factories, which choose Sampler<L>
                                |
                                v  one vtable hop per call thereafter
-    src/bartcore/{sampler,chain,combiner,model,moves,grow,scan,tree,data,
-                  sweep_check}.hpp
+    src/bartcore/{sampler,chain,combiner,model,moves,grow,scan,tree,
+                  tree_rows,leaf_map,leaf_cache,data,sweep_check}.hpp
                                the header-only C++20 engine (bartcore.hpp
                                is the umbrella include)
                                |
@@ -521,12 +521,15 @@ mutations are legal when. Three kinds:
 - **Predictor-side** (`setPredictor`, `updatePredictor`, and the
   per-observation session API): transactional, with three outcomes -
   `enum class PredictorUpdateResult { accepted, rolledBack,
-  invalidCutPoints }`. With `forceUpdate` set, every chain force-refreshes
-  its trees, collapsing any split that would empty a leaf into its parent
+  invalidCutPoints }`. Both ways visit only the trees the change can reach:
+  those that split on a column it names, and every tree where a linear leaf
+  reads one. With `forceUpdate` set, every chain force-refreshes those
+  trees, collapsing any split that would empty a leaf into its parent
   with an effective-observation-weighted parameter merge, and the call always
-  returns `accepted`. Without it, `revalidateAllChains()` validates every
-  tree of every chain first and only rebuilds fits if all stay valid,
-  restoring the snapshot and repartitioning every tree on failure. A
+  returns `accepted`. Without it, `revalidateAllChains()` first asks of every
+  such tree of every chain whether the new values reach each of its leaves,
+  and writes no map, leaf value or fit until all have passed; on failure the
+  store's snapshot goes back, with any split the check moved. A
   quantile-mode cut refresh that would induce fewer cuts than an existing
   split needs is rejected before any mutation happens. The snapshot and
   rollback mechanics are [Predictor mutation transaction](design/data-store.md#predictor-mutation-transaction).
@@ -552,9 +555,19 @@ built on top of `FlatNode`.
 - **Live**: `Tree` (`src/bartcore/tree.hpp`) is a flat arena -
   `std::vector<Node> nodes`, children allocated as adjacent pairs so
   `rightChild == leftChild + 1` always holds. A `Node` carries its `Rule`,
-  its `[begin, end)` span into the tree's external observation-index buffer,
-  and, for scalar and function leaves, the constant-leaf sufficient
-  statistic. The moves and the sweep operate on this directly.
+  how many rows it holds, a mark that names that set of rows, and, for scalar
+  and function leaves, the constant-leaf sufficient statistic. Which rows they
+  are is held once for a mean forest, in its map of rows to leaves
+  ([`Forest::leafOf`](../src/bartcore/combiner.hpp), a
+  [`LeafMap`](../src/bartcore/leaf_map.hpp)): one byte a row and tree, four once
+  a tree of the forest passes 256 nodes. A move finds the rows under its node in
+  the map, listing them where it must in scratch the chain lends each tree in
+  turn ([`MappedRows`](../src/bartcore/tree_rows.hpp)), and writes the map only
+  if it is kept. The variance forest's trees keep a list of their rows
+  each ([`StoredRows`](../src/bartcore/tree_rows.hpp)) in place of the map. What a
+  linear or gp leaf keeps of its rows from one sweep to the next, cross-products
+  or a kernel, is keyed by the node's mark
+  ([`LeafCache`](../src/bartcore/leaf_cache.hpp)).
 - **Flat**: `FlatNode` is one node of a pre-order-flattened tree - an
   ordinal cut point, a categorical direction mask (inline or pooled, tagged
   by `FlatKind`), or a leaf parameter - replayable against raw predictors
@@ -576,8 +589,8 @@ built on top of `FlatNode`.
   in other units than the sampler's is converted into them ahead of the
   install; [A saved state holds the chain, not the model](design/state-not-model.md#a-saved-state-holds-the-chain-not-the-model)
   has the inventory. Restore is
-  semantic, not bitwise: a restored chain rebuilds partitions from tree
-  structure and cut points and `totalFits` by summing tree fits, and
+  semantic, not bitwise: a restored chain finds each row's leaf again from
+  tree structure and cut points and `totalFits` by summing tree fits, and
   restates the residual prior - a variance forest's included - on the
   restored response transform, so it continues equivalently but not
   bit-for-bit.

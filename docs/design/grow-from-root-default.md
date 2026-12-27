@@ -838,7 +838,7 @@ from proposal. But once proposed, the move keeps the ENTIRE descendant
 skeleton fixed (every split rule below the changed node is untouched) and
 only swaps the changed node's own rule, then reroutes every observation
 through that unchanged skeleton (`Tree::refreshSubtree`, called at
-[`refreshSubtree`](../../src/bartcore/moves.hpp)) and rescores the FULL subtree's likelihood under the new
+retired: [`refreshSubtree`](../../src/bartcore/moves.hpp)) and rescores the FULL subtree's likelihood under the new
 routing (`logLikelihoodForBranch`, [`logLikelihoodForBranch`](../../src/bartcore/moves.hpp), walking every
 bottom descendant via `fillBottom` and vetoing with `-HUGE_VAL` if any
 leaf empties, [`resolveEmptyLeafVeto`](../../src/bartcore/moves.hpp)). Acceptance is `alpha = exp((belowY-belowX) +

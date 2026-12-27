@@ -338,15 +338,16 @@ The transaction sequence ([`runPredictorTransaction`](../../src/bartcore/sampler
    feasibility for numeric columns when cuts refresh, level-code validity
    always for a factor column of either kind. A failure returns
    `invalidCutPoints`, nothing mutated.
-2. `forceUpdate`: apply, `forceRefreshTrees` (every forest, collapsing
-   emptied leaves), requantize the test columns, accept.
+2. `forceUpdate`: apply, `forceRefreshTrees` (in every forest the trees the
+   columns can reach, collapsing emptied leaves), requantize the test columns, accept.
 3. Otherwise snapshot-apply, then `revalidateAllChains`. The raw a reject
    must put back is snapshotted HERE, in the transaction: the gathered
    leaf-covariate copies (`oldGatheredRaw`) and, on a mixed store, the owned
    dense block of the touched columns (`oldOwnedDense`), both of which the
    store's re-quantize writes in place. On success requantize test and
-   accept; on failure restore both, `strategy.restore`, repartition every
-   chain, and return `rolledBack`.
+   accept; on failure restore both, `strategy.restore`, and return
+   `rolledBack`: no row has been placed and no fit written, so the chains have
+   nothing to undo but the splits a refreshed grid moved.
 
 Both strategies hold the caller's view and route each column by storage
 kind through `ColumnStore::mutateColumnFromSource`; the precheck reads a CSC

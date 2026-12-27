@@ -22,7 +22,7 @@ on the history-dependent order of the tree's span. No state format, C API or fac
 
 - Cause (diagnosis in scratch/gpcopy/diagnosis.md): a restore rebuilds each live tree from the identity order
   ([`Chain::rebuildLiveForest`](../../src/bartcore/chain.hpp), [`Tree::initialize`](../../src/bartcore/tree.hpp),
-  [`Tree::repartitionSubtree`](../../src/bartcore/tree.hpp)), while the live order comes from
+  retired: [`Tree::repartitionSubtree`](../../src/bartcore/tree.hpp)), while the live order comes from
   [`partitionRows`](../../src/bartcore/rowtest.hpp)'s unstable swap partition.
   [`GPGaussianLeaf::drawFromPosteriorForNode`](../../src/bartcore/model.hpp) builds the kernel and its
   Cholesky factor in member order and assigns standard normals by position, so a permuted span is a different
@@ -38,7 +38,7 @@ on the history-dependent order of the tree's span. No state format, C API or fac
 - Prototype speed, re-measured 2026-10-09 (loaded machine, interleaved, two rounds, min of 3; speed.R, n = 2000,
   50 trees, 77 to 92 percent of evaluations over the cap): base 0.074 / 4.10 s at caps 64 / 256, prototype
   0.085 / 5.01 s. Most of the loss is the kernel cache, not the sort:
-  [`GPGaussianLeaf::evictStaleKernelEntries`](../../src/bartcore/model.hpp) runs in `beginTreeDraw` outside the
+  retired: [`GPGaussianLeaf::evictStaleKernelEntries`](../../src/bartcore/model.hpp) runs in `beginTreeDraw` outside the
   prototype's sort and compares each entry's (sorted) members with the tree's span, so it evicts every cached
   leaf not already in order and the draw rebuilds its kernel and factor each sweep. With that comparison made
   in sorted order the prototype runs 0.080 / 4.06 to 4.20 s; the cap-64 remainder is presumably its
@@ -80,7 +80,7 @@ All in [`GPGaussianLeaf`](../../src/bartcore/model.hpp).
 3. Helpers take `const index_t* members` in place of `(tree, node)`:
    [`GPGaussianLeaf::gatherLeafCovariates`](../../src/bartcore/model.hpp),
    [`GPGaussianLeaf::appendLeafRows`](../../src/bartcore/model.hpp),
-   [`GPGaussianLeaf::cachedKernelForNode`](../../src/bartcore/model.hpp) (the entry key is the sorted list),
+   retired: [`GPGaussianLeaf::cachedKernelForNode`](../../src/bartcore/model.hpp) (the entry key is the sorted list),
    [`GPGaussianLeaf::kernelAndFactorForNode`](../../src/bartcore/model.hpp),
    [`GPGaussianLeaf::logIntegratedLikelihoodOverPositiveWeights`](../../src/bartcore/model.hpp) and
    retired: [`GPGaussianLeaf::drawFromPosteriorOverPositiveWeights`](../../src/bartcore/model.hpp) (`positiveScratch_`

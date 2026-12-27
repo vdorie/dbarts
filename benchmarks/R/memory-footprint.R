@@ -56,16 +56,6 @@ mode <- if (length(args) >= 1L) args[[1L]] else "print"
 # the live-tree and saved-tree rows, both small at the grid's draw counts.
 MEAN.NODES <- 5.73
 
-# Mean number of populated arena depth levels per tree in the designated-leaf
-# statistics cache: 4.3 measured bytes per n*T*C over 4 bytes per index_t.
-# The draw now releases the slots that are not live leaves, so what stays is
-# one leaf partition per tree plus the capacity the store leaves behind; the
-# figure is the post-prune instrumented reading at n = 1e5, T = 200, C = 1,
-# not the six-cell excursion that gave the pre-prune 3.2. See the leaf
-# statistics cache row of the design note for why a level count rather than
-# a node count is the right multiplier.
-CACHE.LEVELS <- 1.1
-
 baseCell <- function() {
   list(
     n = 1e5,
@@ -181,28 +171,19 @@ predictBytes <- function(cell, warmup = 0, ingest = function(n, p) 0) {
   # owned conditioning vectors, and a designated leaf's gathered raw columns
   sampler <- 2 * n * p + 2 * n.test * p + 800 * p + 70 * p + 24 * n + 8 * n.test
   if (!constant.leaf) {
-    # the gathered raw columns and the standardized copy the leaf keeps, plus
-    # the leaf's sufficient-statistic cache. Leaf memberships partition the
-    # observations, so the member lists LIVE in one tree sum to at most 4*n,
-    # and the draw's prune releases the arena slots that are no longer live
-    # leaves while the store caps a live slot's retained capacity at twice
-    # its membership, so the resident total is that live partition plus the
-    # retained capacity beside it - CACHE.LEVELS above carries the measured
-    # ratio. The 256 MiB budget bounds the tracked live bytes only, and at
-    # every cell here those stay well under it.
-    sampler <- sampler +
-      16 * n * length(cell$leaf.columns) +
-      4 * n * n.trees * cell$n.chains * CACHE.LEVELS
+    # the gathered raw columns and the standardized copy the leaf keeps. The
+    # cross-products kept for the leaves have no row in them and are small
+    sampler <- sampler + 16 * n * length(cell$leaf.columns)
   }
 
-  # per chain: the dominant n*T pair, the total-fit, residual and move
-  # scratch slabs, the family's own channels, the live trees, and per test row
+  # per chain: each row's leaf in each tree, and its fit there where the leaf
+  # is not constant, the total-fit and residual slabs and the two lists of rows
+  # a move works on, the family's own channels, the live trees, and per test row
   # its fit and its leaf in each tree
-  per.chain <- 4 *
+  per.chain <- (if (constant.leaf) 1 else 9) *
     n *
     n.trees +
-    (if (constant.leaf) 1 else 8) * n * n.trees +
-    20 * n +
+    24 * n +
     (if (binary) 16 else 8) * n +
     56 * n.trees * m +
     296 * n.trees +

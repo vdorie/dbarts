@@ -565,8 +565,8 @@ draw from the same distribution and separated from its source by about
 function of its membership, a restored clone builds the same kernel, and
 it continues its source to rounding (about 1e-11 on train and test fits).
 
-[`Tree::rowsInOrder`](../../src/bartcore/tree.hpp) returns
-the span itself when it is already in order and otherwise sorts a copy into
+retired: [`Tree::rowsInOrder`](../../src/bartcore/tree.hpp) (gone, see the last
+paragraph of this section) returns the span itself when it is already in order and otherwise sorts a copy into
 a scratch that keeps its capacity. The draw cache holds each node's sorted
 members beside its alpha weights (`memberBuffer_`), and the test fits and
 saved blocks read them from there, never from the tree. The kernel cache is
@@ -589,12 +589,12 @@ uninterrupted twin.
 rows need: a split keeps rows ascending, and only a node whose children were
 merged or are being scored as one is out of order). An in-order span is still returned as it
 stands. One out of order is sorted by one of two methods, as
-[`RowScratch::sortsByMarks`](../../src/bartcore/rowtest.hpp) rules:
-[`RowScratch::sortByMarks`](../../src/bartcore/rowtest.hpp)
+[`RowSorter::sortsByMarks`](../../src/bartcore/tree_rows.hpp) rules:
+[`RowSorter::sortByMarks`](../../src/bartcore/tree_rows.hpp)
 sets each member's bit in a bitmap over the observations (one bit a row) and
 reads the set bits back word by word, clearing each
 word as it goes, where the span has at least 16 members and the bitmap at
-most 6 words a member; [`RowScratch::sort`](../../src/bartcore/rowtest.hpp)
+most 6 words a member; [`RowSorter::sort`](../../src/bartcore/tree_rows.hpp)
 calls `std::sort` otherwise. A span holds distinct
 observation indices, which have one ascending arrangement, so the two
 return the same array and the rule chooses a cost, never a value: no draw
@@ -618,12 +618,23 @@ place, a prototype under an earlier rule (8 members, 4 words a member)
 ran a warm sweep at cap 64, 500 rows and 50 trees in 0.941 of its base's
 time on identical chains, and a cold one in 0.934: there 80 of a sweep's
 301 leaf evaluations are gp computations, 96 percent of them on a span
-out of order. `testRowScratch` calls each method at every span
+out of order. `testRowSorter` calls each method at every span
 size against `std::sort`, reads which method the dispatch ran from a
 member's bit left set beforehand (only the walk clears it), and pins the
 rule's two boundaries and the bitmap's allocation; a repeated member or
 one past the row count is outside the walk's contract and is caught by
 its assertions, which the shipped build compiles out.
+
+2026-12-27, no span: a gp tree stores no rows. The forest's map of rows to
+leaves says which leaf each row is in, and a pass over it lists a leaf's rows
+in ascending order ([`MappedRows`](../../src/bartcore/tree_rows.hpp)), so a gp
+leaf's rows are never sorted; the sort above is left to the variance forest,
+whose trees keep lists. The kernel cache is keyed by a mark a tree gives a node
+with each set of rows ([`Node::rowsMark`](../../src/bartcore/tree.hpp),
+[`LeafCache`](../../src/bartcore/leaf_cache.hpp)) in place of a copy of the
+list, and the sums of a gp leaf's rows, which only the constant fallback reads,
+are taken past the cap alone. No draw moved. `testGPLeafMemberOrder`, with no
+order left to shuffle, is gone.
 
 ## Stage 4 addendum: the k -> 0 limit (2026-12-12)
 

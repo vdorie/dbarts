@@ -48,12 +48,18 @@ layout is the substrate.
 
 ## 1. The engine's current access pattern (verified in code)
 
+As of the proposal. Since 2026-12 no mean forest has the index buffer, and no
+node a range of it: `leafOf`, below, is the one record of where a row is, for
+every leaf model, and a move lists the rows under a node as it needs them
+([`MappedRows`](../../src/bartcore/tree_rows.hpp)). The variance forest alone
+keeps an index buffer.
+
 Per forest ([`Forest`](../../src/bartcore/combiner.hpp)):
 
 - `indexBuffer` : `n * numTrees` index_t (uint32). Tree t owns the contiguous slice
   `indexBuffer + t*n`; `Tree::indices` points at it ([`Tree::indices`](../../src/bartcore/tree.hpp), [`Tree::initialize`](../../src/bartcore/tree.hpp)).
   It is a PERSISTENT per-tree permutation P_t: initialized to identity
-  ([`Tree::initialize`](../../src/bartcore/tree.hpp)), partitioned in place by moves ([`partitionChildren`](../../src/bartcore/tree.hpp)
+  ([`Tree::initialize`](../../src/bartcore/tree.hpp)), partitioned in place by moves (retired: [`partitionChildren`](../../src/bartcore/tree.hpp)
   partitionChildren), and carried across sweeps. Each node owns a
   contiguous RANGE `[node.begin, node.end)` of P_t ([`Node::begin`](../../src/bartcore/tree.hpp), [`Node::end`](../../src/bartcore/tree.hpp)); the
   node's members are `indices[begin .. end)`, which are SCATTERED
@@ -69,7 +75,7 @@ Per forest ([`Forest`](../../src/bartcore/combiner.hpp)):
   a tree of the forest passes 256 nodes, and from then on every entry takes
   four. A pass reads the bytes of a batch of rows as one word, except on a
   big-endian machine. The dense slab survives for the vector and function
-  leaves only.
+  leaves only, beside the same map.
 - `treeY` : ONE `n` buffer, the running residual, OBSERVATION order,
   reused across all trees, rolled incrementally ([`rollTreeResidual`](../../src/bartcore/chain.hpp)).
   Its element type is the forest's `ResidT` ([`Forest::treeY`](../../src/bartcore/combiner.hpp)):
@@ -83,7 +89,7 @@ The per-sweep, per-tree O(n) passes and their memory access shape:
 1. Residual roll ([`rollTreeResidual`](../../src/bartcore/chain.hpp)): `treeY[i] += oldFits[i] -
    prevFits[i]` etc. Fully CONTIGUOUS (obs order); 3 streams; already
    near-optimal, bandwidth-bound (~15% inside Chain::run's 28.7% self).
-2. setNodeAverages -> computeLeafStats ([`computeLeafStats`](../../src/bartcore/tree.hpp)): per leaf,
+2. setNodeAverages -> computeLeafStats (retired: [`computeLeafStats`](../../src/bartcore/tree.hpp)): per leaf,
    `misc_computeIndexedSufficientStatisticsFast(treeY, indices+begin,
    len, ...)`, i.e. read `treeY[indices[begin+k]]` for k in 0..len and
    accumulate (sumW, sumWZ). This is a GATHER over the residual
@@ -323,7 +329,7 @@ layout, and this redesign has nothing to say about the frame.
 
 ### 6.2 The one shared touchpoint: partitionChildren
 
-The single place the two axes meet is partitionChildren ([`partitionChildren`](../../src/bartcore/tree.hpp)),
+The single place the two axes meet is partitionChildren (retired: [`partitionChildren`](../../src/bartcore/tree.hpp)),
 which permutes the index buffer using the codes. Under strategy 1a it
 would ALSO move the response-axis doubles alongside; and the data-
 ownership program is ALREADY reworking this function (plan-1 step 3-4:

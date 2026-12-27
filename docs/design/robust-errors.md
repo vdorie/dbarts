@@ -33,11 +33,11 @@ for a gross outlier -- that downweighting IS the robustness.
 
 lambda enters the tree stage exactly as logistic's omega does: the engine weights
 node sufficient statistics by ResponseModel::workingWeights() ([`Chain::run`](../../src/bartcore/chain.hpp);
-into setNodeAverages [`Tree::setNodeAverages`](../../src/bartcore/tree.hpp) and MoveContext.weights [`MoveContext::weights`](../../src/bartcore/moves.hpp)), where
+into the sums each sweep takes of its leaves, [`Chain::rollAndSumLeaves`](../../src/bartcore/chain.hpp), and MoveContext.weights [`MoveContext::weights`](../../src/bartcore/moves.hpp)), where
 the t family returns the composite precision c_i = w_i lambda_i.
 **No engine change, no GaussianResponse edit (item 2).** The constant leaf
 recomputes (sumWeights, sumWeightedResponse, sumWeightedResponseSq) each sweep
-from the current weights ([`Tree::setNodeAverages`](../../src/bartcore/tree.hpp)); the vector-leaf crossproduct cache
+from the current weights; the vector-leaf crossproduct cache
 drops when workingWeightsVaryPerSweep() is true ([`Chain::run`](../../src/bartcore/chain.hpp)). Both were
 built for logistic's per-sweep omega, so this is a pure ResponseModel addition.
 

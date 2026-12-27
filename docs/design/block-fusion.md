@@ -51,6 +51,13 @@ preserved by a fixed atom-iteration order.
 
 ## 1. What the engine does today (verified in code, the baseline to preserve)
 
+As of the proposal. Since 2026-12 a mean forest's trees hold no index buffer:
+[`Forest::leafOf`](../../src/bartcore/combiner.hpp) says which leaf each row is
+in, one pass over the rows takes every leaf's sums, and a move works on one list
+of the rows under a node, which the chain lends
+([`MappedRows`](../../src/bartcore/tree_rows.hpp)). The functions marked retired
+below went with the buffer.
+
 The per-forest sweep is Chain::run ([`Chain::run`](../../src/bartcore/chain.hpp)). Per tree t, in order:
 
 1. Residual roll ([`Chain::rollTreeResidual`](../../src/bartcore/chain.hpp)): treeY carries a running residual across the
@@ -59,7 +66,7 @@ The per-forest sweep is Chain::run ([`Chain::run`](../../src/bartcore/chain.hpp)
    previous tree's new fits and admits this tree's old ones. treeFits[t*n..] is
    tree t's per-observation contribution (obs order, persistent); totalFits is
    the running sum, rebuilt after the loop ([`Chain::finalizeTotalFits`](../../src/bartcore/chain.hpp)).
-2. setNodeAverages -> computeLeafStats ([`Tree::setNodeAverages`](../../src/bartcore/tree.hpp), [`Tree::computeLeafStats`](../../src/bartcore/tree.hpp)): for each leaf, an
+2. setNodeAverages -> computeLeafStats (retired: [`Tree::setNodeAverages`](../../src/bartcore/tree.hpp), retired: [`Tree::computeLeafStats`](../../src/bartcore/tree.hpp)): for each leaf, an
    O(n_leaf) GATHER-reduce of the residual over the leaf's members,
    `misc_computeIndexedSufficientStatisticsFast(treeY, indices+begin, len, ...)`,
    producing (sumWeights, sumWeightedResponse) cached on
@@ -69,12 +76,12 @@ The per-forest sweep is Chain::run ([`Chain::run`](../../src/bartcore/chain.hpp)
    the outcome fact 1.2 below argued for). This is E2's dominant "whole-tree suffstat
    recompute" and x86's #1 hotspot (32%).
 3. metropolisJumpForTree (moves.hpp): a birth sums one leaf's members into 2
-   child suffstats where they lie ([`Tree::birthInPlace`](../../src/bartcore/tree.hpp)) and, if accepted, partitions
-   them ([`Tree::partitionChildren`](../../src/bartcore/tree.hpp) -> [`partitionRows`](../../src/bartcore/rowtest.hpp)), and
+   child suffstats where they lie (retired: [`Tree::birthInPlace`](../../src/bartcore/tree.hpp)) and, if accepted, partitions
+   them (retired: [`Tree::partitionChildren`](../../src/bartcore/tree.hpp) -> [`partitionRows`](../../src/bartcore/rowtest.hpp)), and
    a change of a node above two leaves does the same; death merges incrementally (orphanChildren, [`Tree::orphanChildren`](../../src/bartcore/tree.hpp));
    any other change/swap snapshots the affected index segment (snapshotSubtree,
    [`Tree::snapshotSubtree`](../../src/bartcore/tree.hpp)), refreshes the subtree (repartition + recompute stats,
-   refreshSubtree [`Tree::refreshSubtree`](../../src/bartcore/tree.hpp)), and restores on rejection (restoreSubtree,
+   refreshSubtree retired: [`Tree::refreshSubtree`](../../src/bartcore/tree.hpp)), and restores on rejection (restoreSubtree,
    [`Tree::restoreSubtree`](../../src/bartcore/tree.hpp)). Scoring uses logLikelihoodForBranch -> the leaf's
    logIntegratedLikelihoodForNode over the cached node suffstat.
 4. sampleParametersAndSetFits ([`Chain::sampleParametersAndSetFits`](../../src/bartcore/chain.hpp), constant-leaf branch
@@ -386,7 +393,7 @@ change, or as an optional periodic re-canonicalization to bound fragmentation
 (atoms can accumulate near-empty slivers after many splits/merges; a rebuild
 every K sweeps re-tightens occupancy -- tunable, measure if needed).
 
-This generalizes the landed U'WU cache ([`LinearGaussianLeaf::CachedNodeStatistics`](../../src/bartcore/model.hpp), [`LinearGaussianLeaf::lookupCrossproduct`](../../src/bartcore/model.hpp)): there, each leaf's
+This generalizes the landed U'WU cache (retired: [`LinearGaussianLeaf::CachedNodeStatistics`](../../src/bartcore/model.hpp), retired: [`LinearGaussianLeaf::lookupCrossproduct`](../../src/bartcore/model.hpp)): there, each leaf's
 residual-INDEPENDENT crossproduct is cached and re-validated by comparing the
 ordered member list against tree.indices[begin..end); a structural move that
 alters membership fails the compare and rebuilds. Here the residual-INDEPENDENT
@@ -423,7 +430,7 @@ refactor, and b>1 delivers the win the standalone reorder could not.
 
 ### 5.2 Interaction with the data-ownership partition rework
 
-data-layout.md flags one shared touchpoint: partitionChildren ([`Tree::partitionChildren`](../../src/bartcore/tree.hpp)),
+data-layout.md flags one shared touchpoint: partitionChildren (retired: [`Tree::partitionChildren`](../../src/bartcore/tree.hpp)),
 which the data-ownership program is already reworking (u8/u16 width templating).
 3.4's atom split (section 4.2) partitions atomMembers by a column's codes -- it
 REUSES the same primitive, partitionRows, so it inherits the

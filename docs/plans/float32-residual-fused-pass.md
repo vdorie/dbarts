@@ -27,7 +27,7 @@ the timing shows.
 Since [commit 34da658b9](https://github.com/vdorie/dbarts/commit/34da658b9badc16078c862fe2cfea13e90f63484), a
 double fit updates the residual and sums it by leaf in one pass over the rows
 (`fusedRollPass`, which this plan replaces). A single fit still makes two: the update, then each leaf's
-rows gathered in scattered order ([`Tree::setNodeAverages`](../../src/bartcore/tree.hpp)). The second pass costs
+rows gathered in scattered order (retired: [`Tree::setNodeAverages`](../../src/bartcore/tree.hpp)). The second pass costs
 more than the halved residual saves, except where several chains compete for memory.
 
 Milliseconds a sweep in a chain; 200 trees, 10 predictors, unweighted, timers inside the sweep. Each row's parts
@@ -157,7 +157,7 @@ Settled here, each with its alternative:
 | [`rollTreeResidual`](../../src/bartcore/chain.hpp), two tests | float rolled, double unrolled | unify: the stated reason fails |
 | `fusedRollPass`, retired: [`rollAndSetNodeAveragesFused`](../../src/bartcore/chain.hpp) | float refused | unify: same comment, never measured |
 | [`finalizeTotalFits`](../../src/bartcore/chain.hpp) | float rolled | unify: same comment |
-| [`computeLeafStats`](../../src/bartcore/tree.hpp), four tests | picks one of eight C kernels | unify: one template, `sumRows` |
+| retired: [`computeLeafStats`](../../src/bartcore/tree.hpp), four tests | picks one of eight C kernels | unify: one template, `sumRows` |
 | the eight kernels in [moments.c](../../src/misc/moments.c) | four for double, four copies for float | gone: `sumRows` is all eight |
 | the unweighted float kernel for a root | adds five values in single before widening | fix: a defect. Its comment and `?dbartsControl` both promise double sums |
 | [`growForestFromRoot`](../../src/bartcore/chain.hpp) | updates, then sums the root in a second pass, at both precisions | keep two passes: between them the tree is reset to one leaf, so the rows are summed in place and not by leaf, in the fives `sumRows` fixes. It runs only with `n.grow.sweeps` above 0, and gets the float root fix |

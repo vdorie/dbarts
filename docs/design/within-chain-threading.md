@@ -62,7 +62,8 @@ lives INSIDE each pass, not across trees. Per tree t, in order:
 - RESIDUAL ROLL ([`rollTreeResidual`](../../src/bartcore/chain.hpp)). A fused O(n) streaming pass: read totalFits and the
   tree's old/prev fit slabs, write the running residual treeY. PARALLELIZE
   (flat obs-order, split [0,n) into blocks). Streaming.
-- SUFFSTAT GATHER (setNodeAverages -> computeLeafStats, [`setNodeAverages`](../../src/bartcore/chain.hpp)). Per leaf an
+- SUFFSTAT GATHER (setNodeAverages -> computeLeafStats, since replaced by one pass over the
+  rows: retired: [`setNodeAverages`](../../src/bartcore/chain.hpp)). Per leaf an
   O(n_leaf) GATHER-reduce of treeY over the leaf's shuffled member slice; O(n)
   over the tree. PARALLELIZE (a reduction, needs the fixed-block scheme,
   section 3). x86's #1 hotspot (~32%); latency-bound on the shuffled index

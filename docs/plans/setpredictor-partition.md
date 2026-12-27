@@ -28,7 +28,7 @@ spans that are already in partitioned order.
 
 - [`revalidateTrees`](../../src/bartcore/chain.hpp) re-partitions every
   tree from the root through
-  [`repartitionSubtree`](../../src/bartcore/tree.hpp) after a
+  retired: [`repartitionSubtree`](../../src/bartcore/tree.hpp) after a
   predictor changes. The root partition it reaches uses the dense
   identity rewrite (`misc_partitionRange`) for a dense column, which
   writes the whole span; the span it receives is already partitioned
@@ -70,7 +70,7 @@ spans that are already in partitioned order.
 ## Steps
 
 S1:
-1. In [`repartitionSubtree`](../../src/bartcore/tree.hpp)'s path only,
+1. In retired: [`repartitionSubtree`](../../src/bartcore/tree.hpp)'s path only,
    route a dense root through the in-place kernel; the sampling-time
    dispatch keeps the identity rewrite. State the constraint in the
    comment: the span arriving here is already partitioned under the
@@ -114,8 +114,8 @@ commits:
 - ba20491cb1c1d815aa754ea5ec59c0c5bf9e6f34 Restore the gp regather's bitwise pin and record the vehicle change
 - b5cc939510c6782681a5527d42c825ce3d8de20a Say which callers the in-place root's constraint covers
 
-S1: [`partitionChildren`](../../src/bartcore/tree.hpp) takes an
-in-place-root flag that only [`repartitionSubtree`](../../src/bartcore/tree.hpp)
+S1: retired: [`partitionChildren`](../../src/bartcore/tree.hpp) takes an
+in-place-root flag that only retired: [`repartitionSubtree`](../../src/bartcore/tree.hpp)
 sets; the sampling-time callers keep the identity rewrite. Of its
 callers in chain.hpp, the revalidation, rollback and forced-refresh
 paths hand it a span already partitioned under the live rules; the

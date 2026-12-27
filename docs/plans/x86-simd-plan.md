@@ -66,7 +66,7 @@ x86-64 = SSE2). So bartcore inline loops are 2-wide; misc kernels are 4-wide AVX
 ## PIVOT (coordinator correction): suffstat kernel is the PRIORITY target
 misc_compute*SufficientStatisticsFast (retired: [`misc_computeSufficientStatisticsFast`](../../src/misc/moments.c), retired: [`misc_computeIndexedSufficientStatisticsFast`](../../src/misc/moments.c), retired: [`misc_computeWeightedSufficientStatisticsFast`](../../src/misc/moments.c), retired: [`misc_computeIndexedWeightedSufficientStatisticsFast`](../../src/misc/moments.c); 4 variants
 contig/indexed x unweighted/weighted) accumulate (Sw, Swz, Swz2) per constant-
-leaf node EVERY sweep ([`computeLeafStats`](../../src/bartcore/tree.hpp)). SCALAR-ONLY, unroll-by-5, single
+leaf node EVERY sweep (retired: [`computeLeafStats`](../../src/bartcore/tree.hpp)). SCALAR-ONLY, unroll-by-5, single
 accumulator, NOT in simd.c dispatch. This is the live hot reduction (NOT the
 Mean/Variance family, which is genuinely uncalled - both statements true).
 PIVOTAL DELIVERABLE:
@@ -361,8 +361,8 @@ n = 1e4 cell:
   twin is not merely cheap, it is dead on this path: the fused pass takes
   every pre-move node average including a stump's root, so the only
   surviving caller is
-  [`Tree::refreshSubtree`](../../src/bartcore/tree.hpp)'s per-move child
-  statistic through [`computeLeafStats`](../../src/bartcore/tree.hpp),
+  retired: [`Tree::refreshSubtree`](../../src/bartcore/tree.hpp)'s per-move child
+  statistic through retired: [`computeLeafStats`](../../src/bartcore/tree.hpp),
   and a child is never the root, so it is always the indexed form.
 - weighted gaussian: `misc_computeIndexedWeightedSufficientStatisticsFast`
   448869 calls and `misc_computeWeightedSufficientStatisticsFast` 12741

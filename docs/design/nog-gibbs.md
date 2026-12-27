@@ -353,7 +353,7 @@ statistic 3's conditioning, not the run, is what has to be paid for.
 program ([The gate](change-move-balance.md#the-gate)), and it is what tests the scan entries themselves.
 
 **The census identity, as a tests/cpp assertion rather than a script.** Assemble the neighborhood twice at a fixed tree: once by the
-kernel, once by a reference that installs each candidate rule, calls [`Tree::refreshSubtree`](../../src/bartcore/tree.hpp) - without
+kernel, once by a reference that installs each candidate rule, calls retired: [`Tree::refreshSubtree`](../../src/bartcore/tree.hpp) - without
 it [`ConstantGaussianLeaf`](../../src/bartcore/model.hpp)'s per-node marginal reads the STALE cached `sumWeights` and
 `sumWeightedResponse`, which is why `changeMove` refreshes before it scores - and only then calls
 [`CGMTreePrior::treeLogProbability`](../../src/bartcore/model.hpp) and `logLikelihoodForBranch`. One thing cannot be asserted per

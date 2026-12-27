@@ -155,7 +155,7 @@ weights; probit on two chains; three designated columns).
      returns the span's own pointer. The predicate's table at 15, 16 and 17 members and at 6 words a member
      and one more. `memberBits_` empty at 30000 rows and sized at the others. A leaf reinitialized from 100
      rows to 300 sorts a span of rows above 200.
-   - [`testGPLeafMemberOrder`](../../tests/cpp/test_model.cpp), at 48 members: the score builds the entry,
+   - retired: [`testGPLeafMemberOrder`](../../tests/cpp/test_model.cpp), at 48 members: the score builds the entry,
      the span is reshuffled, `beginTreeDraw` runs, and `holdsKernelEntry` is read THEN, before any score or
      draw of the node (the next lookup rebuilds a dropped entry and would hide it). This pins without a
      clock the mutant the member-order review caught by timing alone, eviction against the unsorted span.

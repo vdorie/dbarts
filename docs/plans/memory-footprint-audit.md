@@ -109,7 +109,7 @@ Case 2: n = 1e6, p = 50, 200 trees, 1 chain, everything else as above.
   [`ColumnStore::gatheredRawValues`](../../src/bartcore/data.hpp) only under a
   designated-covariate leaf.
 - Per chain, the dominant pair:
-  [`Forest::indexBuffer`](../../src/bartcore/combiner.hpp) at 4*n*T, sliced
+  retired: [`Forest::indexBuffer`](../../src/bartcore/combiner.hpp) at 4*n*T, sliced
   per tree into [`Tree::indices`](../../src/bartcore/tree.hpp) and sized by
   the forest initializer in [`Chain`](../../src/bartcore/chain.hpp)'s
   constructor, and, under a constant leaf,
@@ -487,7 +487,7 @@ The ranked list's leaf-cache item is taken as the prune rather than as an
 honest budget. [`drawFromPosteriorForNode`](../../src/bartcore/model.hpp)
 releases the cache slots that are not live leaves, which is what an
 accepted grow's interior nodes and an accepted death's freed pairs have in
-common, and [`storeCrossproduct`](../../src/bartcore/model.hpp) reallocates
+common, and retired: [`storeCrossproduct`](../../src/bartcore/model.hpp) reallocates
 rather than reuse a capacity that has run past twice its membership. The
 draw is the hook because it alone runs on the settled tree: a proposal is
 scored with the tree mutated, so a prune during scoring would drop the
