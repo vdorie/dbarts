@@ -259,6 +259,19 @@ beside <- parent.env(globalenv())
 expect_false(exists("d", envir = author(workspace, d)$env))
 expect_identical(parent.env(globalenv()), beside)
 
+# a package's function that finds a variable of the workspace by a string
+assign("ofWorkspace", rnorm(nrow(d)), envir = globalenv())
+inPackage <- new.env(parent = asNamespace("stats"))
+expect_identical(
+  newdataVars(
+    alist(a = ifelse(x1 > 0, get("ofWorkspace"), 0)),
+    d,
+    inPackage
+  )$outside,
+  "ofWorkspace"
+)
+rm("ofWorkspace", envir = globalenv())
+
 # reading leaves the random stream as it was
 set.seed(5L)
 before <- .Random.seed

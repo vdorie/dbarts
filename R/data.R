@@ -2185,10 +2185,14 @@ valuesMade <- function(expr, inCall = FALSE) {
 }
 
 ## The variables an expression evaluated in `place` could reach by a name: those
-## of `place` and of what encloses it, up to the workspace.
+## of `place` and of what encloses it, up to the workspace. A package's own are
+## not among them, but the workspace is in reach of its functions too.
 reachableNames <- function(place) {
   names <- character()
-  while (!(identical(place, emptyenv()) || isNamespace(place))) {
+  while (!identical(place, emptyenv())) {
+    if (isNamespace(place)) {
+      place <- globalenv()
+    }
     names <- c(names, ls(place, all.names = TRUE, sorted = FALSE))
     if (identical(place, globalenv())) {
       break
