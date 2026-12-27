@@ -19177,6 +19177,126 @@ static void testShortSpellingsPlaceByPosition() {
   printf("ok: the short spellings place splits by position\n");
 }
 
+/// A forced change of one column, and a new grid for one, goes to the trees
+/// that split on it, mean and variance, and to no other: the rest keep their
+/// nodes' rows and leaf values, and the totals are the sum of the fits. A tree
+/// placed again has new marks on its nodes, so one with its marks was left
+/// alone. Under a linear leaf that reads the column every tree is given new
+/// fits.
+static void testForcedChangeLeavesOtherTrees() {
+  std::uint64_t savedRngState = rngState;
+  rngState = 0x8f1bbcdc6ed9eba1ull;
+  TwoChains data;
+  const std::size_t n = TwoChains::n, p = TwoChains::p;
+  std::size_t numLeft = 0, numSummedAnew = 0, numPatched = 0;
+
+  auto usesColumn = [&](const Tree& tree, std::size_t column) {
+    std::vector<std::uint32_t> uses(p, 0);
+    tree.countVariableUses(uses.data());
+    return uses[column] != 0;
+  };
+  struct TreeRead {
+    bool reached;
+    std::vector<std::uint64_t> marks;
+  };
+  auto readTree = [&](const Tree& tree, bool reached) {
+    TreeRead read{reached, {}};
+    for (const Node& node : tree.nodes) read.marks.push_back(node.rowsMark);
+    return read;
+  };
+
+  auto checkLeaf = [&](auto leafKind, bool leafReads, SamplerOptions options,
+                       const char* label) {
+    using L = typename decltype(leafKind)::type;
+    options.numChains = 1;
+    for (std::size_t column = 0; column < p; ++column) {
+      const double cuts[] = {0.13, 0.31, 0.52, 0.77};
+      const double* const newCuts[] = {cuts};
+      const std::uint32_t numCuts[] = {4};
+      std::vector<double> values(n);
+      for (std::size_t i = 0; i < n; ++i)
+        values[i] = 0.8 * data.x[column * n + i] + 0.2 * runif01();
+      const std::function<void(Sampler<L>&)> changes[] = {
+        [&](Sampler<L>& s) {
+          (void) s.updatePredictor(values.data(), &column, 1, true, false); },
+        [&](Sampler<L>& s) {
+          (void) s.updatePredictor(values.data(), &column, 1, true, true); },
+        [&](Sampler<L>& s) {
+          s.setCutPoints(newCuts, numCuts, &column, 1, data.x.data()); }};
+      for (const auto& change : changes) {
+        auto sampler = data.single<L>(data.x, data.y, ResponseFamily::gaussian,
+                                      options, 77003u);
+        const Chain<L>& chain = sampler->chain(0);
+        Results none;
+        sampler->run(30, 0, none);
+
+        const bool readsAll = leafReads && column == 0;
+        std::vector<TreeRead> before;
+        std::size_t numReached = 0;
+        for (std::size_t t = 0; t < options.numTrees; ++t) {
+          before.push_back(readTree(
+            chain.tree(t), readsAll || usesColumn(chain.tree(t), column)));
+          numReached += before.back().reached;
+        }
+        for (std::size_t j = 0; j < options.numVarianceTrees; ++j)
+          before.push_back(readTree(chain.varianceTree(j),
+                                    usesColumn(chain.varianceTree(j), column)));
+        const std::vector<double> fitsBefore = TestPeer::treeFits(chain);
+
+        change(*sampler);
+
+        const std::vector<double> fits = TestPeer::treeFits(chain);
+        for (std::size_t t = 0; t < before.size(); ++t) {
+          const Tree& tree = t < options.numTrees
+            ? chain.tree(t) : chain.varianceTree(t - options.numTrees);
+          // a tree that is a root alone has no row to place
+          if (before[t].marks.size() > 1 || !before[t].reached)
+            check((readTree(tree, false).marks == before[t].marks) ==
+                    !before[t].reached, label);
+          if (before[t].reached || t >= options.numTrees) continue;
+          ++numLeft;
+          check(std::equal(fits.begin() + static_cast<long>(t * n),
+                           fits.begin() + static_cast<long>((t + 1) * n),
+                           fitsBefore.begin() + static_cast<long>(t * n)),
+                label);
+        }
+        check(TestPeer::treesRouteTheirRows(chain), label);
+        const std::vector<double>& totals =
+          TestPeer::totalFitsInForest(chain, 0);
+        double worst = 0.0;
+        for (std::size_t i = 0; i < n; ++i) {
+          double sum = 0.0;
+          for (std::size_t t = 0; t < options.numTrees; ++t)
+            sum += fits[t * n + i];
+          worst = std::max(worst, std::fabs(sum - totals[i]));
+        }
+        check(worst < 1.0e-12, label);
+        ++(2 * numReached >= options.numTrees ? numSummedAnew : numPatched);
+      }
+    }
+  };
+
+  SamplerOptions constant = TwoChains::options(20);
+  constant.numVarianceTrees = 6;
+  checkLeaf(std::type_identity<ConstantGaussianLeaf>{}, false, constant,
+            "forced change: constant leaves and a variance forest");
+  const std::size_t leafCovariate = 0;
+  SamplerOptions covariates = TwoChains::options(20);
+  covariates.leafCovariateColumns = &leafCovariate;
+  covariates.numLeafCovariates = 1;
+  checkLeaf(std::type_identity<LinearGaussianLeaf>{}, true, covariates,
+            "forced change: linear leaves");
+  checkLeaf(std::type_identity<GPGaussianLeaf>{}, false, covariates,
+            "forced change: gp leaves");
+  check(numLeft > 0 && numSummedAnew > 0 && numPatched > 0,
+        "forced change: trees are left alone, and the totals both summed anew "
+        "and patched");
+  rngState = savedRngState;
+  printf("ok: a forced change of a column leaves the trees that do not split "
+         "on it (%zu left, %zu totals patched, %zu summed anew)\n",
+         numLeft, numPatched, numSummedAnew);
+}
+
 // The prior is told once a sweep which columns can split at a root. A twin whose
 // interaction constraint forbids two columns that can never split anyway draws
 // from the same prior but is never told, so it asks the trees each time. After
@@ -19427,5 +19547,6 @@ void runSamplerTests(ext_rng* rng) {
   testDerivedRecordsByCoupling();
   testLeafCovariateRefusal();
   testShortSpellingsPlaceByPosition();
+  testForcedChangeLeavesOtherTrees();
   testOpenColumnsFollowSetters();
 }

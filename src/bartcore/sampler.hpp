@@ -2772,9 +2772,9 @@ public:
 
   /// Install externally chosen cut points (strictly increasing) for a subset
   /// of columns, unweighted unless a column is handed back the grid it holds,
-  /// and unconditionally refresh the trees: each split on a named
-  /// column goes where placement says (splitsToMove), and one whose interval
-  /// empties or that loses its observations collapses into its parent,
+  /// and unconditionally refresh the trees that split on a named column: each
+  /// split on one goes where placement says (splitsToMove), and one whose
+  /// interval empties or that loses its observations collapses into its parent,
   /// exactly as in a forced predictor update.
   /// currentPredictors is the call-time predictor matrix the columns
   /// re-quantize from (data@x); null for CSC/mixed stores, whose columns read
@@ -2810,11 +2810,13 @@ public:
       throw;
     }
     refreshEveryChain(
-      [&](Chain<L, ResidT>& chain) { chain.forceRefreshTrees(moved, placement); });
+      [&](Chain<L, ResidT>& chain) {
+        chain.forceRefreshTrees(columns, numColumns, moved, placement);
+      });
   }
 
-  /// Runs \p refresh, a re-route of every tree over a store that has moved,
-  /// on each chain in order. A throw in one, which settles that chain, sends
+  /// Runs \p refresh, a re-route of trees over a store that has moved, on
+  /// each chain in order. A throw in one, which settles that chain, sends
   /// every later chain's trees back to a single leaf
   /// (Chain::resetEveryTree), since the store has moved under them too,
   /// before it goes on.
@@ -3544,7 +3546,7 @@ private:
   /// store's, and moves them onto the store's, which with its weights and
   /// codes is the same before and after, byte for byte. \p storedCutPoints
   /// holds one entry per predictor, empty exactly where the column splits by
-  /// subset and a valid grid elsewhere.
+  /// subset and a valid grid elsewhere, not the store's in every column.
   ///
   /// The stored grid goes in on every column where the two differ,
   /// unweighted, its codes re-quantized from \p currentPredictors (null for
@@ -3570,10 +3572,14 @@ private:
       const std::vector<std::vector<double>>& storedCutPoints,
       const double* currentPredictors, Install&& install) {
     std::vector<std::vector<double>> moved(data_.numPredictors);
+    std::vector<size_t> movedColumns;
     for (size_t j = 0; j < data_.numPredictors; ++j)
       if (data_.splitsByThreshold(j) &&
-          storedCutPoints[j] != data_.cutPoints[j])
+          storedCutPoints[j] != data_.cutPoints[j]) {
         moved[j] = storedCutPoints[j];
+        movedColumns.push_back(j);
+      }
+    assert(!movedColumns.empty());
     GridSnapshot own(data_);
     bool installed = false;
     bool installing = false;
@@ -3594,7 +3600,8 @@ private:
     own.restore(data_);
     if (!installed) return false;
     refreshEveryChain([&](Chain<L, ResidT>& chain) {
-      chain.forceRefreshTrees(&moved, SplitPlacement::byValue);
+      chain.forceRefreshTrees(movedColumns.data(), movedColumns.size(), &moved,
+                              SplitPlacement::byValue);
     });
     return true;
   }
@@ -4251,7 +4258,8 @@ private:
       }
       requantizeTestColumns(strategy, updateCutPoints);
       refreshEveryChain([&](Chain<L, ResidT>& chain) {
-        chain.forceRefreshTrees(moved, placement);
+        chain.forceRefreshTrees(strategy.columns, strategy.numColumns(), moved,
+                                placement);
       });
       return PredictorUpdateResult::accepted;
     }

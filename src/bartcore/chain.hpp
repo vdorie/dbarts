@@ -4908,18 +4908,11 @@ public:
     if (raisedMissing != nullptr) drawMissingDirections(raisedMissing, kept);
     for (size_t f = 0; f < forests_.size(); ++f) {
       Forest<L, ResidT>& forest = forests_[f];
-      size_t paramStride = 1;
-      if constexpr (L::hasVectorParams) paramStride = forest.leaf.numParams();
       for (size_t t = 0; t < forest.numTrees; ++t) {
         markRebuildAt(f, t);
-        Tree& tree(forest.trees[t]);
-        auto rows = treeRows(forest, t);
-        tree.mapOldCutPointsOntoNew(data_, oldCutPoints, WeightHeld{tree},
-                                    params[f][t], paramStride,
-                                    replacement.placement);
-        rows.place(data_, tree);
-        collapseTree(tree, rows, params[f][t], paramStride);
-        repairInfeasibleMonotoneTree(forest, t, params[f][t]);
+        MappedRows rows = treeRows(forest, t);
+        rerouteTree(forest, t, rows, WeightHeld{forest.trees[t]}, params[f][t],
+                    &oldCutPoints, replacement.placement);
         if constexpr (!L::hasVectorParams) {
           setTreeFitsFromParameters(forest, t, params[f][t]);
         } else {
@@ -4942,7 +4935,9 @@ public:
     // mean forests: nothing above it moves, so a homoscedastic chain draws
     // what it drew.
     if (varianceForest_) {
-      refreshVarianceForest(&oldCutPoints, replacement.placement,
+      std::vector<std::size_t> everyTree(varianceForest_->numTrees);
+      std::iota(everyTree.begin(), everyTree.end(), std::size_t{0});
+      refreshVarianceForest(everyTree, &oldCutPoints, replacement.placement,
                             &varianceParams);
       clearRebuildMarks();
       // the refresh re-routes the recovered factors through the new partition,
@@ -5398,16 +5393,18 @@ public:
     record = MissingDirectionDraw();
   }
 
-  /// Unconditional refresh: re-route and collapse any node an empty leaf
-  /// leaves behind, merging leaf parameters into the collapsed node.
-  /// Function-valued leaves keep their per-observation fits (they remain a
-  /// coherent state under any partition) and collapse structure only. Every
-  /// row is marked.
+  /// Unconditional refresh after a change of numTouched columns, null for every
+  /// column: re-route each tree the change can reach (collectSurvivors) and
+  /// collapse any node an empty leaf leaves behind, merging leaf parameters
+  /// into the collapsed node. Any other tree keeps its rows, its leaf values
+  /// and its part of the totals. Function-valued leaves keep their
+  /// per-observation fits (they remain a coherent state under any partition)
+  /// and collapse structure only. Every row is marked.
   ///
   /// movedCutPoints, when non-null, is the old grid of each column whose
   /// splits move onto the grid the store now holds, empty for every other
-  /// column; each tree's splits are moved by placement before it is
-  /// re-routed, a split whose interval is empty merging there
+  /// column, each of them touched; a tree's splits are moved by placement
+  /// before it is re-routed, a split whose interval is empty merging there
   /// (Tree::mapOldCutPointsOntoNew). A monotone tree the refresh leaves out
   /// of order is merged where the order breaks (repairInfeasibleMonotoneTree).
   ///
@@ -5415,11 +5412,12 @@ public:
   /// and the tree being refreshed and every one after it a single leaf
   /// (settleAfterAllocationFailure).
   void forceRefreshTrees(
-      const std::vector<std::vector<double>>* movedCutPoints = nullptr,
-      SplitPlacement placement = SplitPlacement::byPosition) {
+      const std::size_t* touched, std::size_t numTouched,
+      const std::vector<std::vector<double>>* movedCutPoints,
+      SplitPlacement placement) {
     response_->markEveryRow();
     try {
-      refreshEveryTree(movedCutPoints, placement);
+      refreshTouchedTrees(touched, numTouched, movedCutPoints, placement);
     } catch (...) {
       settleAfterAllocationFailure();
       throw;
@@ -5428,66 +5426,74 @@ public:
   }
 
   /// forceRefreshTrees' re-route, tree by tree.
-  void refreshEveryTree(
+  void refreshTouchedTrees(
+      const std::size_t* touched, std::size_t numTouched,
       const std::vector<std::vector<double>>* movedCutPoints,
       SplitPlacement placement) {
-    size_t n = data_.numObservations;
-    // moves the splits of \p forest's tree t, places its rows and collapses it
-    const auto refresh = [&](Forest<L, ResidT>& forest, size_t t,
-                             std::vector<double>& paramByNode,
-                             size_t paramStride) {
-      Tree& tree(forest.trees[t]);
-      auto rows = treeRows(forest, t);
-      if (movedCutPoints != nullptr)
-        tree.mapOldCutPointsOntoNew(
-          data_, *movedCutPoints,
-          WeightOfRows{tree, rows, response_->workingWeights()}, paramByNode,
-          paramStride, placement);
-      rows.place(data_, tree);
-      collapseTree(tree, rows, paramByNode, paramStride);
-    };
-
+    std::vector<std::uint32_t> census;
+    std::vector<std::size_t> reached;
+    std::vector<double> paramByNode;
     for (size_t f = 0; f < forests_.size(); ++f) {
       Forest<L, ResidT>& forest = forests_[f];
       markRebuildAt(f, 0);
-      forest.testLeaves.markEveryTreeStale();
-      misc_setVectorToConstant(forest.totalFits.data(), n, 0.0);
-
-      if constexpr (L::hasFunctionParams) {
+      if constexpr (CovariateLeafModel<L>)
         forest.leaf.regatherTrainingCovariates(data_);
-        std::vector<double> dummyParams;
-        for (size_t t = 0; t < forest.numTrees; ++t) {
-          markRebuildAt(f, t);
-          dummyParams.assign(forest.trees[t].nodes.size(), 0.0);
-          refresh(forest, t, dummyParams, 1);
-          addTreeFitsToTotal(forest, t);
-        }
-      } else if constexpr (!L::hasVectorParams) {
-        std::vector<double> paramByNode;
-        for (size_t t = 0; t < forest.numTrees; ++t) {
-          markRebuildAt(f, t);
-          recoverParametersFromFits(forest, t, paramByNode);
-          refresh(forest, t, paramByNode, 1);
-          repairInfeasibleMonotoneTree(forest, t, paramByNode);
-          setTreeFitsFromParameters(forest, t, paramByNode);
-          addTreeFitsToTotal(forest, t);
-        }
-      } else {
-        forest.leaf.regatherTrainingCovariates(data_);
-        size_t numParams = forest.leaf.numParams();
-        for (size_t t = 0; t < forest.numTrees; ++t) {
-          markRebuildAt(f, t);
-          refresh(forest, t, forest.paramsByTree[t], numParams);
-          setTreeFitsFromParameterBlocks(forest, t, forest.paramsByTree[t]);
-          addTreeFitsToTotal(forest, t);
-        }
+      collectSurvivors(forest, touched, numTouched, census, reached);
+      // the total is summed anew after a change of every column, and where that
+      // goes over the rows no more often than taking each of these trees out of
+      // it and putting it back
+      const bool sumsAnew =
+        touched == nullptr || 2 * reached.size() >= forest.numTrees;
+      for (size_t t : reached) {
+        markRebuildAt(f, t);
+        forest.testLeaves.markStale(t);
+        // while the rows are where the fits the total still sums have them
+        if (!sumsAnew) subtractTreeFitsFromTotal(forest, t);
+        if constexpr (L::hasFunctionParams)
+          paramByNode.assign(forest.trees[t].nodes.size(), 0.0);
+        else
+          recoverLeafParameters(forest, t, paramByNode);
+        MappedRows rows = treeRows(forest, t);
+        rerouteTree(forest, t, rows,
+                    WeightOfRows{forest.trees[t], rows,
+                                 response_->workingWeights()},
+                    paramByNode, movedCutPoints, placement);
+        if constexpr (!L::hasFunctionParams)
+          setTreeFits(forest, t, paramByNode);
+        if (!sumsAnew) addTreeFitsToTotal(forest, t);
       }
+      if (sumsAnew) rebuildForestTotalFits(forest);
     }
 
     // the variance forest lives outside forests_ and needs the same re-route
     // and the same move
-    if (varianceForest_)
-      refreshVarianceForest(movedCutPoints, placement);
+    if (varianceForest_) {
+      markVarianceRebuildAt(0);
+      collectSplittingTrees(*varianceForest_, touched, numTouched, census,
+                            reached);
+      refreshVarianceForest(reached, movedCutPoints, placement);
+    }
+  }
+
+  /// Puts \p rows, those of forest's tree t, where its rules now take them, and
+  /// merges what that leaves without a row or, on the monotone leaf, out of
+  /// order, with its parameters. Where \p movedCutPoints is not null the splits
+  /// are first moved onto the grid the store holds, a leaf that merges there
+  /// weighed by \p weightOf (Tree::mapOldCutPointsOntoNew). Writes no fit.
+  template <typename WeightOf>
+  void rerouteTree(Forest<L, ResidT>& forest, size_t t, MappedRows& rows,
+                   const WeightOf& weightOf, std::vector<double>& paramByNode,
+                   const std::vector<std::vector<double>>* movedCutPoints,
+                   SplitPlacement placement) {
+    Tree& tree(forest.trees[t]);
+    size_t paramStride = 1;
+    if constexpr (L::hasVectorParams) paramStride = forest.leaf.numParams();
+    if (movedCutPoints != nullptr)
+      tree.mapOldCutPointsOntoNew(data_, *movedCutPoints, weightOf, paramByNode,
+                                  paramStride, placement);
+    rows.place(data_, tree);
+    collapseTree(tree, rows, paramByNode, paramStride);
+    repairInfeasibleMonotoneTree(forest, t, paramByNode);
   }
 
   // Saved-tree (keepTrees) storage: a circular buffer of capacity slots,
@@ -8395,9 +8401,10 @@ private:
   /// Re-anchor the variance forest to the store after a mutation moved the
   /// predictors, the cut grid, or the observation count: the scale analog of
   /// the forests_ body of forceRefreshTrees and applyNewData, which loop
-  /// forests_ and so never reach it. oldCutPoints remaps split indices onto a
-  /// rebuilt grid (null when the grid is installed rather than rebuilt, as
-  /// setCutPoints and a forced predictor swap leave it).
+  /// forests_ and so never reach it. trees are those the mutation can reach;
+  /// any other keeps its rows and its factors. oldCutPoints remaps split
+  /// indices onto a rebuilt grid (null when the grid is installed rather than
+  /// rebuilt, as setCutPoints and a forced predictor swap leave it).
   ///
   /// The order is load-bearing. Recovery reads the per-observation slab through
   /// each leaf's CURRENT members, so it must come before a row is placed again;
@@ -8413,16 +8420,17 @@ private:
   /// replacement took away being gone, by the sum of their weights taken with
   /// the factors.
   void refreshVarianceForest(
+      const std::vector<std::size_t>& trees,
       const std::vector<std::vector<double>>* oldCutPoints,
       SplitPlacement placement,
       const TreeParameters* recoveredFactors = nullptr) {
     VarianceForest& vf = *varianceForest_;
     std::size_t n = data_.numObservations;
-    vf.testLeaves.markEveryTreeStale();
     std::vector<double> leafValues;
-    for (std::size_t j = 0; j < vf.numTrees; ++j) {
+    for (std::size_t j : trees) {
       Tree& tree = vf.trees[j];
       markVarianceRebuildAt(j);
+      vf.testLeaves.markStale(j);
       // the empty-leaf veto admits no unoccupied bottom into live state, so
       // every factor recovered HERE is a drawn (positive) scale. A
       // caller supplying recoveredFactors read them itself and owns that
