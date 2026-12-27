@@ -367,8 +367,8 @@ SlowWay slowWays[] = {
   {gpLeaves, Path::branchByMoving,
    "a gp leaf is scored and drawn from the covariates of its rows"},
   {newRows, Path::flatCellLookedUp,
-   "no reason: no plan has a linear or gp leaf's covariates read from a data "
-   "frame or a sparse matrix by the storage of their columns"},
+   "no reason: no plan has a linear or gp leaf's covariates read by the storage "
+   "of their columns where the rows come with factors or sparse columns"},
 };
 
 /// Fails for each slow way that was taken and slowWays does not list.

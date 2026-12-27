@@ -601,8 +601,9 @@ Notes on single workflows:
     covariates they read, and a linear leaf past 4 covariates reads their number
     at each row.
   - Those with neither a slice nor a reason: `predict` with linear or gp leaves
-    from a data frame or sparse columns asks how a covariate is stored at every
-    cell, and a gp leaf's rows are summed in every tree though only a leaf past
+    from a data frame that holds a factor, or from sparse columns, asks how a
+    covariate is stored at every cell (an all-numeric frame comes as a matrix);
+    and a gp leaf's rows are summed in every tree though only a leaf past
     `gp(max.leaf.size = )` reads the sum.
 - lint: tools/check-engine-shapes.R holds a few patterns of the engine's
   sources, those a second copy of a loop would bring back, to the files where
