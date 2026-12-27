@@ -4316,6 +4316,14 @@ public:
   /// One entry per forest of forests_, in forest order.
   using ForestParameters = std::vector<TreeParameters>;
 
+  /// A tree that a change of some columns can change (collectSurvivors).
+  struct Survivor {
+    std::size_t tree;
+    /// Whether it splits on one of the columns. One that does not keeps every
+    /// row in its leaf, and only the fits its linear leaves give them change.
+    bool rowsMayMove;
+  };
+
   /// What the validate phase of a predictor transaction hands the rebuild
   /// phase and a rollback: the trees of each forest the transaction can change
   /// (collectSurvivors), which are all that any of the three visits, and their
@@ -4330,7 +4338,7 @@ public:
   /// mean parameters.
   struct ForestRevalidation {
     ForestParameters params;
-    std::vector<std::vector<std::size_t>> survivors;
+    std::vector<std::vector<Survivor>> survivors;
     TreeParameters varianceParams;
     std::vector<std::size_t> varianceSurvivors;
     // every split position phase one moved, mean and variance, in the order
@@ -4381,33 +4389,32 @@ public:
     }
   }
 
-  /// THE pruning predicate: forest's trees that split on at least one of the
-  /// numTouched columns, in tree order; a null list means every column. The
-  /// transaction and the per-observation session's cell guard share it.
-  /// scratch is a census buffer the caller owns so the census does not allocate
-  /// per tree. Templated on the ensemble so the variance forest, which is not a
-  /// Forest<L, ResidT>, prunes on the same predicate rather than a copy of it.
+  /// THE pruning predicate: whether \p tree splits on at least one of the
+  /// numTouched columns, null for every column. The transaction and the
+  /// per-observation session's cell guard share it. scratch is a census buffer
+  /// the caller owns so the census does not allocate per tree.
+  bool splitsOnTouched(const Tree& tree, const std::size_t* touched,
+                       std::size_t numTouched,
+                       std::vector<std::uint32_t>& scratch) const {
+    if (touched == nullptr) return !tree.hasSingleNode();
+    scratch.assign(data_.numPredictors, 0);
+    tree.countVariableUses(scratch.data());
+    return std::any_of(touched, touched + numTouched,
+                       [&](std::size_t column) { return scratch[column] != 0; });
+  }
+
+  /// The trees of \p forest that splitsOnTouched, in tree order. Templated on
+  /// the ensemble so the variance forest, which is not a Forest<L, ResidT>,
+  /// is pruned here too.
   template <typename Ensemble>
   void collectSplittingTrees(const Ensemble& forest,
                              const std::size_t* touched, std::size_t numTouched,
                              std::vector<std::uint32_t>& scratch,
                              std::vector<std::size_t>& out) const {
     out.clear();
-    scratch.resize(data_.numPredictors);
-    for (size_t t = 0; t < forest.numTrees; ++t) {
-      if (touched == nullptr) {
-        if (!forest.trees[t].hasSingleNode()) out.push_back(t);
-        continue;
-      }
-      std::memset(scratch.data(), 0,
-                  data_.numPredictors * sizeof(std::uint32_t));
-      forest.trees[t].countVariableUses(scratch.data());
-      for (size_t k = 0; k < numTouched; ++k)
-        if (scratch[touched[k]] != 0) {
-          out.push_back(t);
-          break;
-        }
-    }
+    for (size_t t = 0; t < forest.numTrees; ++t)
+      if (splitsOnTouched(forest.trees[t], touched, numTouched, scratch))
+        out.push_back(t);
   }
 
   /// Whether forest's linear leaf reads one of the numTouched columns, null for
@@ -4433,19 +4440,20 @@ public:
   void collectSurvivors(const Forest<L, ResidT>& forest,
                         const std::size_t* touched, std::size_t numTouched,
                         std::vector<std::uint32_t>& scratch,
-                        std::vector<std::size_t>& out) const {
-    if (leafFitsRead(forest, touched, numTouched)) {
-      out.resize(forest.numTrees);
-      std::iota(out.begin(), out.end(), std::size_t(0));
-      return;
+                        std::vector<Survivor>& out) const {
+    const bool fitsChange = leafFitsRead(forest, touched, numTouched);
+    out.clear();
+    for (size_t t = 0; t < forest.numTrees; ++t) {
+      const bool splits =
+        splitsOnTouched(forest.trees[t], touched, numTouched, scratch);
+      if (splits || fitsChange) out.push_back({t, splits});
     }
-    collectSplittingTrees(forest, touched, numTouched, scratch, out);
   }
 
   /// Forest f's trees that split on column: what a per-observation session
   /// caches for that forest. A tree the rebuild visits beside them, for its
-  /// linear leaves, keeps its partition, so no leaf the session did not guard
-  /// can empty: that is why its finalize cannot fail. Leaving a tree out of the
+  /// linear leaves, keeps its rows, so no leaf the session did not guard can
+  /// empty: that is why its finalize cannot fail. Leaving a tree out of the
   /// cache cannot move the returned mask either: with no node splitting on
   /// column the override never fires during the descent, so the new leaf is the
   /// old one and no move is ever staged.
@@ -4464,7 +4472,7 @@ public:
   }
 
   /// What a transaction makes before anything of the store or the chain
-  /// moves: the lists of trees it re-routes, their leaf parameters (from fits
+  /// moves: the lists of trees it changes, their leaf parameters (from fits
   /// for scalar leaves, from the persisted blocks for vector ones;
   /// function-valued leaves keep their per-observation fits in place, so
   /// nothing is recovered), and the room its later phases write in. touched
@@ -4488,10 +4496,11 @@ public:
       collectSurvivors(forest, touched, numTouched, census,
                        state.survivors[f]);
       state.params[f].resize(forest.numTrees);
-      for (size_t t : state.survivors[f]) {
+      for (const auto [t, rowsMayMove] : state.survivors[f]) {
         recoverLeafParameters(forest, t, state.params[f][t]);
         reserveForRebuild(forest, t);
-        reserveAtLeast(state.rowsByNode, forest.trees[t].nodes.size());
+        if (rowsMayMove)
+          reserveAtLeast(state.rowsByNode, forest.trees[t].nodes.size());
       }
       numTotals += forest.totalFits.size();
     }
@@ -4556,9 +4565,10 @@ public:
     for (size_t f = 0; f < forests_.size() && allValid; ++f) {
       Forest<L, ResidT>& forest = forests_[f];
       const TreeParameters& params = state.params[f];
-      const std::vector<std::size_t>& survivors = state.survivors[f];
+      const std::vector<Survivor>& survivors = state.survivors[f];
       for (size_t k = 0; k < survivors.size() && allValid; ++k) {
-        size_t t = survivors[k];
+        if (!survivors[k].rowsMayMove) continue;
+        const size_t t = survivors[k].tree;
         if (movedCutPoints != nullptr &&
             !forest.trees[t].tryMapOldCutPointsOntoNew(
               data_, *movedCutPoints, placement, state.splitUndo)) {
@@ -4603,8 +4613,8 @@ public:
   }
 
   /// Last phase of a successful transaction: put the rows of the trees
-  /// prepareRevalidation listed where the store's codes now take them, and
-  /// rewrite the fits from the parameters it recovered.
+  /// prepareRevalidation listed where the store's codes now take them, those
+  /// that may move, and rewrite the fits from the parameters it recovered.
   /// Those parameters are installed as recovered: revalidateTrees has found
   /// every monotone tree in order at them, and nothing here is put back, so
   /// it writes within the room prepareRevalidation made and cannot throw.
@@ -4621,25 +4631,21 @@ public:
                             forest.totalFits.end());
     for (size_t f = 0; f < forests_.size(); ++f) {
       Forest<L, ResidT>& forest = forests_[f];
-      TreeParameters& params = state.params[f];
-      const std::vector<std::size_t>& survivors = state.survivors[f];
-      // the transaction may have moved a split or drawn where its missing rows
-      // go; a tree that splits on no touched column reads no test code it moved
-      for (size_t t : survivors) forest.testLeaves.markStale(t);
-      if constexpr (L::hasFunctionParams) {
-        (void) params;
+      // covariate leaves read raw values: pick up the installed ones
+      if constexpr (CovariateLeafModel<L>)
         forest.leaf.regatherTrainingCovariates(data_);
-        for (size_t t : survivors)
-          treeRows(forest, t).place(data_, forest.trees[t]);
-      } else {
-        // vector leaves read raw covariate values: pick up the installed ones
-        if constexpr (L::hasVectorParams)
-          forest.leaf.regatherTrainingCovariates(data_);
-        for (size_t t : survivors) {
-          // while the rows are where the fits totalFits still sums have them
+      for (const auto [t, rowsMayMove] : state.survivors[f]) {
+        // while the rows are where the fits totalFits still sums have them
+        if constexpr (!L::hasFunctionParams)
           subtractTreeFitsFromTotal(forest, t);
+        if (rowsMayMove) {
+          // the transaction may have moved a split or drawn where its missing
+          // rows go; no other tree reads a test code it moved
+          forest.testLeaves.markStale(t);
           treeRows(forest, t).place(data_, forest.trees[t]);
-          setTreeFits(forest, t, params[t]);
+        }
+        if constexpr (!L::hasFunctionParams) {
+          setTreeFits(forest, t, state.params[f][t]);
           addTreeFitsToTotal(forest, t);
         }
       }
@@ -5380,12 +5386,13 @@ public:
   }
 
   /// Unconditional refresh after a change of numTouched columns, null for every
-  /// column: re-route each tree the change can reach (collectSurvivors) and
-  /// collapse any node an empty leaf leaves behind, merging leaf parameters
-  /// into the collapsed node. Any other tree keeps its rows, its leaf values
-  /// and its part of the totals. Function-valued leaves keep their
-  /// per-observation fits (they remain a coherent state under any partition)
-  /// and collapse structure only. Every row is marked.
+  /// column: re-route each tree that splits on one and collapse any node an
+  /// empty leaf leaves behind, merging leaf parameters into the collapsed node.
+  /// Any other tree keeps its rows and its leaf values, and its part of the
+  /// totals but where its linear leaves read a column (collectSurvivors).
+  /// Function-valued leaves keep their per-observation fits (they remain a
+  /// coherent state wherever the rows go) and collapse structure only. Every
+  /// row is marked.
   ///
   /// movedCutPoints, when non-null, is the old grid of each column whose
   /// splits move onto the grid the store now holds, empty for every other
@@ -5417,7 +5424,7 @@ public:
       const std::vector<std::vector<double>>* movedCutPoints,
       SplitPlacement placement) {
     std::vector<std::uint32_t> census;
-    std::vector<std::size_t> reached;
+    std::vector<Survivor> reached;
     std::vector<double> paramByNode;
     for (size_t f = 0; f < forests_.size(); ++f) {
       Forest<L, ResidT>& forest = forests_[f];
@@ -5430,20 +5437,22 @@ public:
       // it and putting it back
       const bool sumsAnew =
         touched == nullptr || 2 * reached.size() >= forest.numTrees;
-      for (size_t t : reached) {
+      for (const auto [t, rowsMayMove] : reached) {
         markRebuildAt(f, t);
-        forest.testLeaves.markStale(t);
         // while the rows are where the fits the total still sums have them
         if (!sumsAnew) subtractTreeFitsFromTotal(forest, t);
         if constexpr (L::hasFunctionParams)
           paramByNode.assign(forest.trees[t].nodes.size(), 0.0);
         else
           recoverLeafParameters(forest, t, paramByNode);
-        MappedRows rows = treeRows(forest, t);
-        rerouteTree(forest, t, rows,
-                    WeightOfRows{forest.trees[t], rows,
-                                 response_->workingWeights()},
-                    paramByNode, movedCutPoints, placement);
+        if (rowsMayMove) {
+          forest.testLeaves.markStale(t);
+          MappedRows rows = treeRows(forest, t);
+          rerouteTree(forest, t, rows,
+                      WeightOfRows{forest.trees[t], rows,
+                                   response_->workingWeights()},
+                      paramByNode, movedCutPoints, placement);
+        }
         if constexpr (!L::hasFunctionParams)
           setTreeFits(forest, t, paramByNode);
         if (!sumsAnew) addTreeFitsToTotal(forest, t);
@@ -5455,9 +5464,10 @@ public:
     // and the same move
     if (varianceForest_) {
       markVarianceRebuildAt(0);
+      std::vector<std::size_t> splitting;
       collectSplittingTrees(*varianceForest_, touched, numTouched, census,
-                            reached);
-      refreshVarianceForest(reached, movedCutPoints, placement);
+                            splitting);
+      refreshVarianceForest(splitting, movedCutPoints, placement);
     }
   }
 

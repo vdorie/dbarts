@@ -4440,8 +4440,8 @@ private:
 
     /// The session moves exactly one column, so the revalidation visits the
     /// trees the cache holds and, where a linear leaf reads the column, the
-    /// rest, whose partitions it reproduces unchanged. No leaf the cache did
-    /// not guard can empty, and this returns true by construction. The
+    /// fits of the rest, whose rows stay. No leaf the cache did not guard can
+    /// empty, and this returns true by construction. The
     /// monotone order the revalidation also judges can move only with the
     /// column's has-missing flag, which the guard lets rise only where the
     /// order holds under the directions drawn with it.

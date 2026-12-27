@@ -19177,18 +19177,19 @@ static void testShortSpellingsPlaceByPosition() {
   printf("ok: the short spellings place splits by position\n");
 }
 
-/// A forced change of one column, and a new grid for one, goes to the trees
-/// that split on it, mean and variance, and to no other: the rest keep their
-/// nodes' rows and leaf values, and the totals are the sum of the fits. A tree
-/// placed again has new marks on its nodes, so one with its marks was left
-/// alone. Under a linear leaf that reads the column every tree is given new
-/// fits.
-static void testForcedChangeLeavesOtherTrees() {
+/// A change of one column, forced or accepted, and a new grid for one, places
+/// the rows of the trees that split on it, mean and variance, and of no other:
+/// the rest keep their nodes' rows and their fits, and the totals are the sum
+/// of the fits. A tree placed again has new marks on its nodes, so one with its
+/// marks was left alone. Under a linear leaf that reads the column every tree
+/// is given new fits, and still no other tree's rows are placed.
+static void testColumnChangeLeavesOtherTrees() {
   std::uint64_t savedRngState = rngState;
   rngState = 0x8f1bbcdc6ed9eba1ull;
   TwoChains data;
   const std::size_t n = TwoChains::n, p = TwoChains::p;
-  std::size_t numLeft = 0, numSummedAnew = 0, numPatched = 0;
+  std::size_t numLeft = 0, numFitsAlone = 0, numAccepted = 0;
+  std::size_t numSummedAnew = 0, numPatched = 0;
 
   auto usesColumn = [&](const Tree& tree, std::size_t column) {
     std::vector<std::uint32_t> uses(p, 0);
@@ -19196,11 +19197,11 @@ static void testForcedChangeLeavesOtherTrees() {
     return uses[column] != 0;
   };
   struct TreeRead {
-    bool reached;
+    bool splits;
     std::vector<std::uint64_t> marks;
   };
-  auto readTree = [&](const Tree& tree, bool reached) {
-    TreeRead read{reached, {}};
+  auto readTree = [&](const Tree& tree, bool splits) {
+    TreeRead read{splits, {}};
     for (const Node& node : tree.nodes) read.marks.push_back(node.rowsMark);
     return read;
   };
@@ -19213,17 +19214,31 @@ static void testForcedChangeLeavesOtherTrees() {
       const double cuts[] = {0.13, 0.31, 0.52, 0.77};
       const double* const newCuts[] = {cuts};
       const std::uint32_t numCuts[] = {4};
-      std::vector<double> values(n);
-      for (std::size_t i = 0; i < n; ++i)
+      std::vector<double> values(n), near(n);
+      for (std::size_t i = 0; i < n; ++i) {
         values[i] = 0.8 * data.x[column * n + i] + 0.2 * runif01();
-      const std::function<void(Sampler<L>&)> changes[] = {
-        [&](Sampler<L>& s) {
-          (void) s.updatePredictor(values.data(), &column, 1, true, false); },
-        [&](Sampler<L>& s) {
-          (void) s.updatePredictor(values.data(), &column, 1, true, true); },
-        [&](Sampler<L>& s) {
-          s.setCutPoints(newCuts, numCuts, &column, 1, data.x.data()); }};
-      for (const auto& change : changes) {
+        near[i] = data.x[column * n + i] + 0.004 * (runif01() - 0.5);
+      }
+      struct Change {
+        bool forced;
+        std::function<bool(Sampler<L>&)> make;  // whether it is taken
+      };
+      const auto update = [&](const std::vector<double>& to, bool force,
+                              bool updateCutPoints) {
+        return Change{force, [&column, &to, force, updateCutPoints](
+                               Sampler<L>& s) {
+          return s.updatePredictor(to.data(), &column, 1, force,
+                                   updateCutPoints) ==
+            PredictorUpdateResult::accepted;
+        }};
+      };
+      const Change changes[] = {
+        update(near, false, false), update(values, true, false),
+        update(values, true, true), {true, [&](Sampler<L>& s) {
+          s.setCutPoints(newCuts, numCuts, &column, 1, data.x.data());
+          return true;
+        }}};
+      for (const Change& change : changes) {
         auto sampler = data.single<L>(data.x, data.y, ResponseFamily::gaussian,
                                       options, 77003u);
         const Chain<L>& chain = sampler->chain(0);
@@ -19234,30 +19249,31 @@ static void testForcedChangeLeavesOtherTrees() {
         std::vector<TreeRead> before;
         std::size_t numReached = 0;
         for (std::size_t t = 0; t < options.numTrees; ++t) {
-          before.push_back(readTree(
-            chain.tree(t), readsAll || usesColumn(chain.tree(t), column)));
-          numReached += before.back().reached;
+          before.push_back(
+            readTree(chain.tree(t), usesColumn(chain.tree(t), column)));
+          numReached += readsAll || before.back().splits;
         }
         for (std::size_t j = 0; j < options.numVarianceTrees; ++j)
           before.push_back(readTree(chain.varianceTree(j),
                                     usesColumn(chain.varianceTree(j), column)));
         const std::vector<double> fitsBefore = TestPeer::treeFits(chain);
 
-        change(*sampler);
+        const bool isTaken = change.make(*sampler);
+        check(isTaken || !change.forced, label);
+        if (!isTaken) continue;
 
         const std::vector<double> fits = TestPeer::treeFits(chain);
         for (std::size_t t = 0; t < before.size(); ++t) {
           const Tree& tree = t < options.numTrees
             ? chain.tree(t) : chain.varianceTree(t - options.numTrees);
-          // a tree that is a root alone has no row to place
-          if (before[t].marks.size() > 1 || !before[t].reached)
-            check((readTree(tree, false).marks == before[t].marks) ==
-                    !before[t].reached, label);
-          if (before[t].reached || t >= options.numTrees) continue;
-          ++numLeft;
-          check(std::equal(fits.begin() + static_cast<long>(t * n),
-                           fits.begin() + static_cast<long>((t + 1) * n),
-                           fitsBefore.begin() + static_cast<long>(t * n)),
+          check((readTree(tree, false).marks == before[t].marks) ==
+                  !before[t].splits, label);
+          if (before[t].splits || t >= options.numTrees) continue;
+          ++(readsAll ? numFitsAlone : numLeft);
+          check(readsAll ||
+                  std::equal(fits.begin() + static_cast<long>(t * n),
+                             fits.begin() + static_cast<long>((t + 1) * n),
+                             fitsBefore.begin() + static_cast<long>(t * n)),
                 label);
         }
         check(TestPeer::treesRouteTheirRows(chain), label);
@@ -19271,7 +19287,9 @@ static void testForcedChangeLeavesOtherTrees() {
           worst = std::max(worst, std::fabs(sum - totals[i]));
         }
         check(worst < 1.0e-12, label);
-        ++(2 * numReached >= options.numTrees ? numSummedAnew : numPatched);
+        ++(!change.forced                       ? numAccepted
+             : 2 * numReached >= options.numTrees ? numSummedAnew
+                                                  : numPatched);
       }
     }
   };
@@ -19279,22 +19297,25 @@ static void testForcedChangeLeavesOtherTrees() {
   SamplerOptions constant = TwoChains::options(20);
   constant.numVarianceTrees = 6;
   checkLeaf(std::type_identity<ConstantGaussianLeaf>{}, false, constant,
-            "forced change: constant leaves and a variance forest");
+            "column change: constant leaves and a variance forest");
   const std::size_t leafCovariate = 0;
   SamplerOptions covariates = TwoChains::options(20);
   covariates.leafCovariateColumns = &leafCovariate;
   covariates.numLeafCovariates = 1;
   checkLeaf(std::type_identity<LinearGaussianLeaf>{}, true, covariates,
-            "forced change: linear leaves");
+            "column change: linear leaves");
   checkLeaf(std::type_identity<GPGaussianLeaf>{}, false, covariates,
-            "forced change: gp leaves");
-  check(numLeft > 0 && numSummedAnew > 0 && numPatched > 0,
-        "forced change: trees are left alone, and the totals both summed anew "
-        "and patched");
+            "column change: gp leaves");
+  check(numLeft > 0 && numFitsAlone > 0 && numAccepted > 0 &&
+          numSummedAnew > 0 && numPatched > 0,
+        "column change: trees are left alone or given new fits alone, changes "
+        "are accepted as well as forced, and the totals both summed anew and "
+        "patched");
   rngState = savedRngState;
-  printf("ok: a forced change of a column leaves the trees that do not split "
-         "on it (%zu left, %zu totals patched, %zu summed anew)\n",
-         numLeft, numPatched, numSummedAnew);
+  printf("ok: a change of a column leaves the rows of the trees that do not "
+         "split on it (%zu left, %zu given new fits, %zu changes accepted, "
+         "%zu totals patched, %zu summed anew)\n",
+         numLeft, numFitsAlone, numAccepted, numPatched, numSummedAnew);
 }
 
 // The prior is told once a sweep which columns can split at a root. A twin whose
@@ -19547,6 +19568,6 @@ void runSamplerTests(ext_rng* rng) {
   testDerivedRecordsByCoupling();
   testLeafCovariateRefusal();
   testShortSpellingsPlaceByPosition();
-  testForcedChangeLeavesOtherTrees();
+  testColumnChangeLeavesOtherTrees();
   testOpenColumnsFollowSetters();
 }
