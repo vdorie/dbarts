@@ -49,8 +49,7 @@ rhat(x)
   \code{rhat}: \pkg{posterior} and \pkg{bayesplot} (and \pkg{brms}
   re-exports \pkg{posterior}'s), and \pkg{rstan} exports \code{Rhat}.
   Whichever is attached last masks the others, and \pkg{bayesplot}'s takes a
-  fitted Stan model, not a matrix. The \pkg{stan4bart} package attaches
-  \pkg{dbarts}, so it brings this name in.
+  fitted Stan model, not a matrix.
 }
 \value{
   A single number, \code{NA_real_} where the draws carry no information.

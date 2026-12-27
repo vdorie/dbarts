@@ -385,8 +385,8 @@ Friedman, J.H. (1991)
   Call it as \code{dbarts::extract}. Other packages export a function named
   \code{extract}: \pkg{rstan}, \pkg{tidyr}, \pkg{terra}, \pkg{raster},
   \pkg{magrittr} and \pkg{R.utils}. Whichever is attached last masks the
-  others, so a bare \code{extract(fit, ...)} may reach the wrong one. The
-  \pkg{stan4bart} package attaches \pkg{dbarts}, so it brings this name in.
+  others, so a bare \code{extract(fit, ...)} may reach the wrong one.
+  \pkg{stan4bart} and \pkg{bartCause} export this same function.
 }
 
 \author{
