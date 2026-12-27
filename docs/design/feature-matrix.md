@@ -128,9 +128,9 @@ family but multinomial.
 | student | M [`xbart`](../../R/xbart.R) | S [`parseSamplerSpecification`](../../src/R_interface_bartcore.cpp), [`residualDf`](../../src/R_interface_bartcore.cpp) [f2] |
 | probit | S [`xbart`](../../R/xbart.R), [`probit`](../../R/xbart.R) | S [`DBARTS_FAMILY_PROBIT`](../../inst/include/dbarts/dbarts.h) |
 | logistic | S [`xbart`](../../R/xbart.R), [`logistic`](../../R/xbart.R) | S [`resolveFamily`](../../src/R_interface_bartcore.cpp), [`logistic`](../../src/R_interface_bartcore.cpp) |
-| ordinal | R [`resolveClassificationFamily`](../../R/data.R) | S [`resolveFamily`](../../src/R_interface_bartcore.cpp), [`ordinal`](../../src/R_interface_bartcore.cpp) [f3] |
+| ordinal | M [`resolveClassificationFamily`](../../R/data.R) | S [`resolveFamily`](../../src/R_interface_bartcore.cpp), [`ordinal`](../../src/R_interface_bartcore.cpp) [f3] |
 | nbinom | M [`xbart`](../../R/xbart.R) | S [`resolveFamily`](../../src/R_interface_bartcore.cpp), [`nbinom`](../../src/R_interface_bartcore.cpp) [f3] |
-| multinom | R [`resolveClassificationFamily`](../../R/data.R) | S [`numFittedValuesPerObservation`](../../inst/include/dbarts/dbarts.h) [f4] |
+| multinom | M [`resolveClassificationFamily`](../../R/data.R) | S [`numFittedValuesPerObservation`](../../inst/include/dbarts/dbarts.h) [f4] |
 | aft | M [`xbart`](../../R/xbart.R) | S [`DBARTS_FAMILY_AFT`](../../inst/include/dbarts/dbarts.h) |
 | hazard | M [`xbart`](../../R/xbart.R) | S, as probit [f5] |
 | hurdle | M | M [f10] |
@@ -254,7 +254,7 @@ is VD's. REFUSED (`R`) cells are absent, being part of the models.
 
 | work item | unblocks | pointer |
 |---|---|---|
-| `xbart()` family coverage ([`xbart`](../../R/xbart.R) admits only auto/gaussian/probit/logistic) | student, nbinom, aft, hazard, hurdle, bcf, hetero | ordinal/multinom redirect to `bart()` instead |
+| `xbart()` family coverage ([`xbart`](../../R/xbart.R) admits only auto/gaussian/probit/logistic) | student, ordinal, nbinom, multinom, aft, hazard, hurdle, bcf, hetero | the ordinal and multinomial refusals name `bart()` |
 | Multi-forest donor warm start | bcf, multinomial | [`refuseMultiForestWarmStart`](../../src/R_interface_bartcore.cpp), [f12] |
 | SBC gamma3 re-run at full chain length | ordinal | docs/plans/sbc-family-tiers.md |
 | An engine per-observation log-likelihood channel | multinomial | [`multinomialLogLik`](../../R/generics.R) |
@@ -284,8 +284,7 @@ is VD's. REFUSED (`R`) cells are absent, being part of the models.
 
 One for each mark on an `R` cell of the two tables: the constraint, or the ruling. A cell that shares
 a reason shares its mark. [composition-matrix.R](../../benchmarks/R/composition-matrix.R) stops on an
-`R` without one; it names two it lets pass until they are ruled on, ordinal and multinomial in
-`xbart()`, for which no constraint of the model is on record.
+`R` without one.
 
 [r1] The model has no residual scale to set: a binary, ordered or categorical outcome's spread is fixed by its
 link, a count's by its mean and shape.

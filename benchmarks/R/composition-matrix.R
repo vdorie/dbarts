@@ -33,7 +33,7 @@
 # as where an R was edited to S. Change a pin deliberately when the matrix
 # changes.
 # Each R carries a mark, [rN], defined in the matrix's section of reasons; one
-# with none stops the run, but for the cells pinned as openReasons.
+# with none stops the run.
 # The prose rules (construction reach, the universal capabilities, zero
 # weights, variance forest, DART, warm start and grow-from-root, whole-data
 # setData, and section 6: single precision, sparse predictors, subset,
@@ -114,9 +114,6 @@ matrixPath <- file.path(
 # purpose. nonDash counts the non-"-" alternatives parsed per table.
 pinNonDash <- c(table1 = 50L, table2 = 24L)
 pinChecks <- c(table1 = 61L, table2 = 27L, prose = 260L)
-
-# the refused cells for which no reason is on record, "row|capability"
-openReasons <- c("ordinal|xbart", "multinom|xbart")
 
 pinStop <- function(what, got, pinned) {
   stop(
@@ -310,7 +307,6 @@ checkReasons <- function(claims, lines) {
       " is defined twice"
     )
   }
-  open <- character()
   for (claim in claims) {
     cell <- paste(claim$family, claim$capability, sep = "|")
     if (claim$token != "R") {
@@ -324,10 +320,7 @@ checkReasons <- function(claims, lines) {
         )
       }
     } else if (length(claim$reasons) == 0L) {
-      if (!cell %in% openReasons) {
-        stop("composition-matrix: ", cell, " is refused with no reason")
-      }
-      open <- c(open, cell)
+      stop("composition-matrix: ", cell, " is refused with no reason")
     } else if (!all(claim$reasons %in% defined)) {
       stop(
         "composition-matrix: ",
@@ -336,14 +329,6 @@ checkReasons <- function(claims, lines) {
         paste(setdiff(claim$reasons, defined), collapse = ", ")
       )
     }
-  }
-  settled <- setdiff(openReasons, open)
-  if (length(settled) > 0L) {
-    stop(
-      "composition-matrix: ",
-      paste(settled, collapse = ", "),
-      " has a reason, or is not refused: drop it from openReasons"
-    )
   }
   unused <- setdiff(defined, unlist(lapply(claims, `[[`, "reasons")))
   if (length(unused) > 0L) {

@@ -375,8 +375,7 @@ show, a refused or missing one must stop with the words pinned for it. The
 tables are parsed cell by cell and the prose rules are probes anchored to
 their sentences; pins on the cell and check counts stop a row leaving or
 joining unnoticed, and a refusal pinned but stated by no cell stops the run.
-A refused cell with no reason written in the matrix stops it too, but for the
-two it names as open.
+A refused cell with no reason written in the matrix stops it too.
 About 350 checks in 5 seconds, needing a C compiler for the
 flat C consumer. It exits 1 on a disagreement, naming the cell. equivalence.yaml
 runs it on every pull request that changes package code; doc-freshness.yaml runs `--parse`, the pins and anchors alone,
