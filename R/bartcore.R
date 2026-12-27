@@ -1799,9 +1799,7 @@ bartcoreSamplerSetPredictor <- function(
   denseColumns <- layoutIsDenseColumns(held@layout)
   currentX <- if (!is.null(standIn)) {
     standIn
-  } else if (
-    denseColumns && !partialUpdate && is.null(model@hazard.periods)
-  ) {
+  } else if (denseColumns && !partialUpdate && is.null(model@hazard.periods)) {
     predictorShape(held)
   } else {
     dataPredictors(held)

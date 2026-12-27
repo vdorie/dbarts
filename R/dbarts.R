@@ -2822,9 +2822,7 @@ readSetResponse <- function(sampler, y, status) {
   isLabels <- is.factor(y) || is.character(y)
   if (isLabels && carriesCounts) {
     y <- factorAsCounts(sampler, y)
-  } else if (
-    isLabels && !holdsTrials && family %in% c("probit", "logistic")
-  ) {
+  } else if (isLabels && !holdsTrials && family %in% c("probit", "logistic")) {
     y <- factorAsBinaryCodes(sampler, y)
   }
   list(y = y, status = status, as.factor = isLabels && carriesCounts)

@@ -207,7 +207,8 @@ controlMovesReadByNoForest <- function(control, model) {
   fresh <- dbarts::dbartsControl(n.threads = 1L)
   Filter(
     function(slotName) {
-      controlMoveArgument(slotName) %in% controlSuppliedSlots(control) ||
+      controlMoveArgument(slotName) %in%
+        controlSuppliedSlots(control) ||
         !identical(
           methods::slot(control, slotName),
           methods::slot(fresh, slotName)
