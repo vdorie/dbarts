@@ -3396,22 +3396,19 @@ bartcoreSamplerSetTestPredictor <- function(
   # offset itself drops what was noted of the rows it replaces
   if (is.null(column) && !is.null(x.test) && is.null(data@offset.test)) {
     fields <- samplerFields(sampler)
-    if (!identical(fields$testOffsetNote, "said")) {
-      fields$testOffsetNote <- if (say) "noted"
-    }
+    fields$testOffsetNoted <- say && !fields$testOffsetSaid
   }
   invisible(NULL)
 }
 
 ## Asked before the draws of a run where new test rows were noted: said once a
 ## sampler, where they still have no offset, the training rows have one and the
-## test offset was not given as NULL. 'testOffsetNote' is "noted", "said" or
-## NULL.
+## test offset was not given as NULL.
 warnTestOffsetMissing <- function(sampler) {
   takeFlatSets(sampler, samplerPointer(sampler))
   data <- heldData(sampler)
   fields <- samplerFields(sampler)
-  fields$testOffsetNote <- NULL
+  fields$testOffsetNoted <- FALSE
   offset <- dataOffset(data)
   category <- is.null(offset)
   if (category) {
@@ -3428,7 +3425,7 @@ warnTestOffsetMissing <- function(sampler) {
     return(invisible(NULL))
   }
   # before the warning, which may be turned into an error
-  fields$testOffsetNote <- "said"
+  fields$testOffsetSaid <- TRUE
   setter <- if (category) {
     "$setCategoryTestOffset()"
   } else {

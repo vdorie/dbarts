@@ -4110,8 +4110,10 @@ dbartsSampler <- setRefClass(
       dataHeld
     },
     dataHeld = "ANY",
-    # warnTestOffsetMissing's record
-    testOffsetNote = "ANY",
+    # new test rows with no offset, for the next run to speak of, and whether
+    # it has: warnTestOffsetMissing's
+    testOffsetNoted = "ANY",
+    testOffsetSaid = "ANY",
     state = "ANY" # is either a list of states, or a promise to evaluate
   ),
   methods = list(
@@ -4288,6 +4290,8 @@ dbartsSampler <- setRefClass(
         )
       }
 
+      testOffsetNoted <<- FALSE
+      testOffsetSaid <<- FALSE
       callSuper(...)
     },
     run = function(
@@ -4311,7 +4315,7 @@ dbartsSampler <- setRefClass(
       numSamples <- resolveRunCount(numSamples, "numSamples")
       # ahead of the draws, so that a warning turned into an error leaves the
       # sampler as it was; a run of burn-in alone makes no test draws
-      if (identical(testOffsetNote, "noted") && !isTRUE(numSamples == 0L)) {
+      if (testOffsetNoted && !isTRUE(numSamples == 0L)) {
         warnTestOffsetMissing(.self)
       }
 
