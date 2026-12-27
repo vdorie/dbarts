@@ -41,6 +41,7 @@ newdataVars <- function(formula, data = NULL, env = environment(formula)) {
     columns = needs$columns,
     outside = needs$outside,
     held = needs$held,
+    unread = as.character(names(needs$unread)),
     env = storedValues(needs, env)
   )
 }

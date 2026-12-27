@@ -30,7 +30,9 @@ newdataVars(formula, data = NULL, env = environment(formula))
 
   Some values belong to the training rows and to no variable that a column could replace, as those
   of \code{rates$v} and \code{x + rep(0:1, each = 50)} do. Such a term is \code{held}: it cannot
-  be evaluated on new rows.
+  be evaluated on new rows. So is one that reads from an environment it does not name, as
+  \code{globalenv()$k} does, or that reads an option while an option has a value for each training
+  row.
 
   Check \code{columns} against the names of the new rows before evaluating a term. A column that
   is missing could otherwise be found in \code{env}, with the training rows' values. A column of
@@ -39,13 +41,19 @@ newdataVars(formula, data = NULL, env = environment(formula))
   A term is judged by what it does on the training rows. In \code{ifelse(is.na(x), v, x)} a
   \code{v} from outside \code{data} is never used if no training row has a missing \code{x}. If
   \code{v} is one number or a table, its value is kept. If it has a value for each training row, it
-  is not in \code{columns}, and new rows that use it get an error that asks for a column \code{v};
-  they never get the training rows' values. This cannot be done for a variable that a function you
-  wrote uses only on some rows: make it an argument of the function.
+  is not in \code{columns} but in \code{unread}, and new rows that use it get an error that asks for
+  a column \code{v}. The same holds for a list, an environment or another object with a value for
+  each training row anywhere in it, even if the term uses something else of it, as
+  \code{coef(fit)[1]} does of a model fit. Make what you use a variable of its own:
+  \code{slope <- coef(fit)[1]}.
 
-  To tell these apart, the terms are evaluated several times: on all the training rows but one, on
-  the training rows in another order, and with half of the values from outside \code{data} set to
-  \code{NA}. The random number stream is put back each time. A function that you wrote is called
+  Two cases cannot be told apart from a table, and new rows can get the training rows' values. One is
+  a vector longer than the training data that has their values in it: with \code{vv <- c(v, v)}, the
+  term \code{ifelse(is.na(x), vv[seq_along(x)], x)}. The other is a variable that a function uses
+  only on some rows: make it an argument of the function.
+
+  To judge a term it is evaluated several times: on all the training rows but one, on the training
+  rows in another order, and with half of the values from outside \code{data} set to \code{NA}. The random number stream is put back each time. A function that you wrote is called
   too, so it must allow this, and anything else it does, such as counting its calls, is done again.
 
   A saved \code{env} takes the variables of the function that called \code{newdataVars} with it,
@@ -67,6 +75,10 @@ newdataVars(formula, data = NULL, env = environment(formula))
   \item{held}{
     The names of the variables whose values belong to the training rows, or that could not be
     evaluated.
+  }
+  \item{unread}{
+    The names of variables with a value for each training row that no training row used. Some new rows
+    may need them, so pass on those that are columns of the new rows.
   }
   \item{env}{
     The environment to evaluate the terms in on new rows. It holds the values kept from the fit,
@@ -91,6 +103,12 @@ newdata <- data.frame(x = 7:8, g = c(3, 1))
 term <- quote(sizes[g])
 setdiff(needs$columns[["sizes[g]"]], names(newdata))
 eval(term, newdata, needs$env)
+
+# a predict method passes on the columns that all new rows need, and those that some may
+needs <- newdataVars(~ ifelse(is.na(x), v, x), data)
+newdata <- data.frame(x = c(7, NA), v = 1:2, other = 0)
+used <- c(unlist(needs$columns), needs$unread)
+newdata[intersect(names(newdata), used)]
 
 # an offset given as an expression
 newdataVars(list(offset = quote(v / 2)), data, environment())$columns

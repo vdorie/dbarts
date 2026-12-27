@@ -37,7 +37,10 @@ result <- newdataVars(
   d,
   env = list2env(list(rates = list(v = v)), parent = environment())
 )
-expect_identical(names(result), c("columns", "outside", "held", "env"))
+expect_identical(
+  names(result),
+  c("columns", "outside", "held", "unread", "env")
+)
 expect_identical(
   result$columns,
   list(
@@ -190,6 +193,7 @@ for (expr in expression(
   result <- newdataVars(list(term = expr), d, environment())
   expect_identical(result$columns$term, "x1")
   expect_identical(result$outside, character())
+  expect_identical(result$unread, "v")
   again <- unserialize(serialize(result, NULL))
   for (env in list(result$env, result$env, again$env)) {
     expect_error(
@@ -212,6 +216,10 @@ expect_error(
 )
 named <- cbind(d, df = 1)
 expect_identical(needs(quote(ifelse(is.na(x1), df, x1)), named), c("df", "x1"))
+# a column of the data beside a constant
+result <- newdataVars(~ ifelse(is.na(x1), g * k, x1), d)
+expect_identical(result$columns[[1L]], "x1")
+expect_identical(result$unread, "g")
 # where the term calls a function of its name it is asked for
 c <- v
 expect_identical(needs(quote(ifelse(is.na(x1), c, c(2, 3)[1]))), c("c", "x1"))
@@ -224,6 +232,27 @@ expect_identical(
 )
 # values for each row in one row of a wider array
 expect_identical(needs(quote(array(v, c(1, length(v), 1)))), "v")
+
+# the environment is the author's to change, whatever is kept in it
+author <- function(formula, data) {
+  needs <- newdataVars(formula, data)
+  parent.env(needs$env) <- baseenv()
+  needs
+}
+caller <- function() {
+  inCaller <- 1
+  result <- author(y ~ x1, d)
+  # what the caller calls is found from its own frame still
+  expect_identical(inCaller, 1)
+  expect_true(exists("expect_true"))
+  result
+}
+expect_false(exists("d", envir = caller()$env))
+workspace <- y ~ x1
+environment(workspace) <- globalenv()
+beside <- parent.env(globalenv())
+expect_false(exists("d", envir = author(workspace, d)$env))
+expect_identical(parent.env(globalenv()), beside)
 
 # reading leaves the random stream as it was
 set.seed(5L)
