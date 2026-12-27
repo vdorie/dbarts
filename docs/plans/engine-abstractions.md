@@ -1,9 +1,9 @@
 # engine-abstractions: each question a row loop asks, answered once
 
 Status: PLANNED (dec-B987, with dec-B984 to dec-B986, dec-B988 to dec-B990 and dec-B994). Built in the slices below,
-each with its own board item. S0, S1b, S2, S3, S4, S4b, S6, S7a, S7b, S8, S9, S10, S11a, S11b, S12 and L1 to L6 are on main; the calls
+each with its own board item. S0, S1b, S2, S3, S4, S4b, S6, S7a, S7b, S7c, S8, S9, S10, S11a, S11b, S12 and L1 to L6 are on main; the calls
 this plan makes are dec-A630, those made building S4 dec-A663, S1b dec-A671, S4b dec-A670, S3 with S9 dec-A672, S6 dec-A680,
-L2 to L6 dec-A665, S7a dec-A698, the normal draws that landed with it dec-A699, S7b dec-A706, S8 with S11b
+L2 to L6 dec-A665, S7a dec-A698, the normal draws that landed with it dec-A699, S7b dec-A706, S7c dec-A727, S8 with S11b
 dec-A713, S10 dec-A718 and the further axes of S11b's cells dec-A719. Amended 2026-12-22 on main b9b4c0b54:
 the latent draws' slices are ruled in (dec-B1004, dec-B1009), and [Order](#order) holds one order for this plan's
 landings, sampler-core-and-family-records (dec-B1006) and host-neutral-engine. Amended 2026-12-24: S7 takes all five
@@ -1254,7 +1254,7 @@ Three commits, each reviewable alone; one re-record at the end.
     the last fix, on x86, the R suite (57,172 results, none failing) and tests/cpp. The nightly checks on the branch
     (run 51923944437) passed.
   - Owed: S7c's bar, which holds `sparse5` and `deep` to under 1.02 of the build before S7; S7a's Mac timings on an
-    idle laptop, taken in the sitting S7c's bar describes, and with them the normal draws' Mac run, not yet taken. The
+    idle laptop, not yet taken; the normal draws' Mac run is taken (under 1.01 in all 9 cells). The
     re-recorded pins of stan4bart and bartCause are on their mains (stan4bart pull request 42, bartCause 50).
 
 #### S7b. The map in one byte
@@ -1294,6 +1294,8 @@ On main 2026-12-26 (pull request 199, at 8aa2f5665); the calls are dec-A706.
   - The 30-cell memory grid of docs/design/memory-footprint.md is not recorded again (needs an idle machine).
 
 #### S7c. No stored lists
+
+On main 2026-12-27 (pull request 215, at e62e653e1); the calls are dec-A727, and the landing with its costs dec-B1084.
 
 A tree then holds its nodes and their counts; where a row is, the map alone says. Two routines replace the lists, and
 one of them exists:
@@ -1378,6 +1380,26 @@ good on a processor without AVX2.
 - **Hours:** 18 to 28 (the scan and the moves 4 to 6, setters and restores 7 to 10, linear and gp leaves 4 to 7, tests
   that read lists, in 14 files of tests/cpp, 3 to 5). Two commits at least: constant and monotone leaves, then linear
   and gp.
+- **As built (dec-A727, dec-B1084).** Where the text above and this differ, this holds.
+  - No mean forest keeps a list of rows: each finds them in the map. A node carries a mark that names its set of rows,
+    and one cache (src/bartcore/leaf_cache.hpp) holds what linear and gp leaves keep. The variance forest keeps its
+    lists, and one row at a time its table, until S7f. A mean tree takes 1 byte a row, 5 before.
+  - A map is filled again after a collapse by routing the tree's rows, with no table of old id to new. A linear or gp
+    tree's rows are listed by parting them at each split, not by one counting pass. The check of a change that may be
+    refused reads rows until every leaf has one.
+  - A forced change of the whole matrix no longer sums a gp forest's total anew.
+  - Draws: none moved but the last digits named above. No scenario moved, since every forced change in them was of all
+    columns, so two were added (`columnforce`, `linearcolumnforce`; 63 in all), and an exact gate,
+    benchmarks/R/latent-column-exact.R.
+  - The x86 bar for `sparse5` and `deep` is missed against M's build, measured before the review's small fixes:
+    `sparse5` 1.06 at 1,000 rows and 1.03 at 5,000, `deep` 1.09 at 5,000 and 1.06 at 100,000. Linear leaves on x86
+    are slower than in the build just before (dec-B1084). The maintainer accepted both and had it merge.
+  - arm64 (C52, dec-B1033): on an idle M1 Max `numeric` and `weighted` take 0.59 to 0.91 of M's time, at 5,000 and
+    100,000 rows on one chain and 1,000,000 on 4. A Mac's default fit is no slower than before S7, so the lists do not
+    stay there and the logical of C52 is not designed.
+  - Blocks of 2,048 rows showed no gain over one list on arm64 (2 chains at most); they stay as planned.
+  - Owed: linear leaves' sums taken as constant leaves' are, before 1.0-0 (board linear-leaf-sums); S7a's and S7b's
+    timings on the idle laptop; the 30-cell memory grid of docs/design/memory-footprint.md.
 
 #### S7d. Single precision throughout
 

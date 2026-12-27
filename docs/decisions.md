@@ -6504,7 +6504,7 @@ Record: R/dbarts.R, R/bartcore.R, R/bart.R, R/data.R; man; inst/tinytest/test-of
 **One rule for the outside variables a term needs: the calls made**
 Under dec-B976, dec-B1060, dec-B1061, dec-B1062. On dbarts's main (pull request 210, at 0cedca812). `predict`, `test =`, `model.frame` and the basis, offset and weights now ask one rule which variables new rows must have. No draw moves. Each with its alternative:
 1. [Builder] The rule is dbarts' own with six mends; an offset given as `t(v)` is asked for, and a term that looks rows up in a table fits again as in 0.9-34. The alternative was to move stan4bart's rule into dbarts.
-2. [Coordinator] It is exported as `newdataVars(formula, data, env)`, for the packages that write a `predict` method; the maintainer had not been asked. The alternatives were `outsideVars`, `rowVars`, or no export. Undone by dec-B1080: the function is not to be exported.
+2. [Coordinator] It is exported as `newdataVars(formula, data, env)`, for the packages that write a `predict` method; the maintainer had not been asked. The alternatives were `outsideVars`, `rowVars`, or no export. Undone by dec-B1080: it is not exported (pull request 214, at 72a08065f), and stan4bart and bartCause take it from dbarts' namespace (dec-A730).
 3. [Builder] It returns the environment to evaluate in on new rows, not the values. The alternative was the values, each caller making its environment.
 4. [Builder] No second helper is exported, and bartCause's own `sparseAgain` takes dbarts' limits. The alternative, the board item's, was to export `sparseAgain` and delete bartCause's.
 5. [Builder] There is no reader for saved fits. The alternative was to work one out for the `indiv.fixef` of a 0.0-13 stan4bart fit.
@@ -6568,7 +6568,7 @@ Reviews: LAND after fixes, calls 6 and 7 and a missing test; the fix round was L
 Record: R/xbart.R, R/bartcore.R, src; man; inst/tinytest/test-xbart-monotone.R; NEWS; scratch/xbart-monotone-build/ledger.md; scratch/xbart-monotone-review/review.md. Marked: not brought yet. See also: [dec-A692], [dec-B1032]. [dec-A725]
 
 **stan4bart's energy limit is 1 and can be set, with help on tuning: the calls made**
-Under dec-B1075. In stan4bart pull request 57, not yet merged. `max_energy_error`, how large an error one step of the parametric sampler may make before it is taken again in smaller ones, is an argument of `stan4bart()`, 1 by default where it was .5 inside; the posterior is the same and seeded draws of a fit with a parametric part move. The default stays 1 parametric step a sweep. Each with its alternative:
+Under dec-B1075. On stan4bart's main (pull request 57, at 13c87de5f), with bartCause's help of it (pull request 56, at 6b3b4a8). `max_energy_error`, how large an error one step of the parametric sampler may make before it is taken again in smaller ones, is an argument of `stan4bart()`, 1 by default where it was .5 inside; the posterior is the same and seeded draws of a fit with a parametric part move. The default stays 1 parametric step a sweep. Each with its alternative:
 1. [Coordinator] The name is `max_energy_error`. The maintainer was told of it on 2026-12-27 and said nothing against it, which is no ruling. No alternative name is on record.
 2. [Coordinator] The help's order of what to try: more iterations or chains, more parametric draws, a higher `adapt_delta` (.95 alone), more for the trees, then the limit, seldom. It gives no rule for lowering the limit, the review's runs showing that a lower one gives fewer effective draws where the first draft advised it. The alternative was that draft, or `adapt_delta` before the parametric draws.
 3. [Coordinator] `adapt_delta`, `max_energy_error` and `init_r` share one check: a value that is not one number in range stops, where text or `NA` in the first and last was ignored with no message, and a whole-number `init_r`, as `1L`, is now used. The alternative was a change of its own.
@@ -6576,8 +6576,71 @@ Under dec-B1075. In stan4bart pull request 57, not yet merged. `max_energy_error
 5. [Builder] The argument is `stan4bart()`'s own: the deprecated `stan_args` refuses it and `mvbart()` does not take it. The alternative was to take it in `stan_args`.
 6. [Builder] One limit serves warmup and sampling. The alternative was warmup at .5, untried.
 Reviews: LAND after fixes, five required, all in the help or its tests; the fix round was LAND.
-Open: the help's advice on `hs()`, `hs_plus()` and `lasso()` is to be read again when dec-B1076's draw lands.
+The help's advice on `hs()`, `hs_plus()` and `lasso()` was read again when dec-B1076's draw landed (dec-A728).
 Record: stan4bart src, man, NEWS.md, docs/design/walnuts.md; board stan4bart-parametric-steps (357685462); scratch/s4b-steps-default/ledger.md, report.md; scratch/s4b-steps-default-review/review.md. Marked: not brought yet. See also: [dec-B1075]. [dec-A726]
+
+**No mean forest stores lists of rows: the calls made**
+Under dec-B1030, dec-B1033, dec-B1084. On dbarts's main (pull request 215, at e62e653e1). No draw moves but the last digits after a forced change of some columns or a new grid for some, and after a forced change of every column on Gaussian-process leaves. Each with its alternative:
+1. [Builder] After a forced change of some columns, or a new grid for some, a forest's total of fits is patched where the change reaches under half of the trees and summed anew otherwise, so a change of every column moves no digit. The alternatives were always to patch, and always to sum anew, at a pass for every tree on a change of one column.
+2. [Builder] A linear or Gaussian-process tree forced by a new grid alone, on a column its leaves read, is visited though its rows' values did not move. The alternative was a third case for a call that is rare.
+3. [Builder] The memory projected for a hazard fit, and the help beside it, counts 1 byte a tree for a row where it counted 5: 33 KB a row at the defaults, not 34. The other constants were left, so a fit on one chain is projected at 397 bytes a row where 304 was measured. The alternative was to fit them again.
+4. [Builder] A node carries a mark that names its set of rows, never reused, and what a linear or Gaussian-process leaf keeps is found by it. A node that gets back the rows it had takes a new mark and its values are made again. The alternatives were a hash of the rows and the old copy of them.
+5. [Builder] One cache serves both leaf kinds, and the linear leaf's 256 MB budget now prices the cross-products alone. The alternative was the two caches.
+6. [Builder] A Gaussian-process leaf is summed only past `gp(max.leaf.size = )`, and a death that makes such a leaf sums the children first, to keep the bits. The alternative, one sum over the merged rows, moves last digits.
+7. [Builder] A leaf's sum of weights in a linear or variance tree is taken just before `$setData` lets the rows go, where it was read from the last sweep. It differs only where weights had changed since, or after a restore, and it only weighs leaves that merge.
+8. [Builder] A linear or Gaussian-process tree's rows are listed by parting them at each split, not by the plan's one counting pass over the map, which took 1.26 to 1.30 of the time. A search of the map for each leaf, .93 to .96 of parting where a tree has few leaves, was not taken: it is a second way, with a number to choose by.
+9. [Builder] A change that may be refused reads rows only until every leaf has one. The alternative, the plan's, counted every row.
+10. [Builder] One row at a time: the table of each row's leaf stays for variance trees alone, until S7f. The alternative was to keep it for mean trees too.
+11. [Builder, after the review] A forced change of every column no longer sums a Gaussian-process forest's total anew, as an accepted change never did. The alternative kept the sum, work for no value.
+12. [Builder, after the review] NEWS compares memory with 0.9-34: 3.3 GB to about 340 MB at 1,000,000 observations, 10 predictors, 200 trees and one chain, peak memory less that of the data. The alternative was the review's figures, from a development build.
+13. [Builder, after the review] That a row in a session of one-row changes is committed at most once, and not judged again, is a rule stated for the caller, not a check. The alternative was an assert, at a mark a row.
+14. [Builder] The variance forest keeps its lists, their sorter and the product over its trees, written out five times, for S7f.
+Reviews: LAND after fixes, the bench missing its bar (dec-B1084); the fix round was LAND.
+Open: linear leaves whose sums are taken as constant leaves' are (dec-B1084, the next step); chain.hpp does not include `<numeric>` itself; no test chooses a node again after listing its rows; a planted fault that leaves a kept move unwritten above 8,192 rows only is caught by no test; a failed allocation inside a forced change still sends every later tree to a single leaf, as before; the `linearcolumnforce` scenario guards only the comparison to the bit; benchmarks/R/memory-footprint.R's grid was not run again.
+Record: src/bartcore, src/misc; benchmarks/R (equivalence.R, latent-column-exact.R); docs/plans/engine-abstractions.md, S7c; board 357087074; scratch/ea-s7c/ledger.md, report.md; scratch/ea-s7c-mend/ledger.md, report.md; scratch/ea-s7c-review/review.md. Marked: not brought yet, but for the landing and its costs (dec-B1084). See also: [dec-A698], [dec-B1033], [dec-B1084]. [dec-A727]
+
+**The coefficient draw of `hs()`, `hs_plus()` and `lasso()`: the calls made**
+Under dec-B1076, dec-B1077. On stan4bart's main (pull request 59, at 708d6f0). Seeded fits with these three priors move and no other; the posterior is the same. At 1,000 rows, 5 coefficients and 20 groups, the worst coefficient's effective draws went from 527, 294 and 1,820 to 3,246, 3,208 and 3,753 of 4,000. It does not help a coefficient that trades with the slopes of a few groups (6 groups: 97 with the draw, 65 without, under `hs()`), and an iteration took 1.2, 1.5 and 2.5 times as long at 100, 300 and 1,000 coefficients (one run each, on a busy laptop). The option `stan4bart.coef_move` switches it off. Each with its alternative:
+1. [Builder] `normal()` and `laplace()` do not take the draw (dec-B1077). Over 11 designs, 24 data sets each, the worst settled quantity gained 1.04 and 1.03 times in effective draws a second (standard error .03), where the rule set before the runs asked a gain of two standard errors; `normal()`'s group sds and sigma fell to .94. The alternative was to keep it for `laplace()`, no kind of quantity losing more than 5 percent over all designs, though effects in some designs lose a quarter.
+2. [Builder] The residual sd is moved as log sigma, a conditional the first proof did not cover and a referee read before it was built. The alternative was to move the stored number, whose unit changes with the prior's location.
+3. [Builder] Three cycles of the draw a call. The alternative was to tune the number, for `hs_plus()` above all.
+4. [Builder] There is no form for more coefficients than rows, since columns that depend on others are dropped before the fit. The alternative kept it for a later caller.
+5. [Builder] Where a drawn scale passes the largest double, the position goes back to the one before the draw. That is not exact; it takes an sd near 1e308. The alternative was to stop the fit.
+6. [Builder] The help's advice to raise `adapt_delta` first now names `product_normal()` alone: .95 lowered the coefficients' effective draws a second under `hs()`, `hs_plus()` and `lasso()` without group slopes. The NEWS sentence saying so was cut, at the review's finding, no release having given the old advice.
+Reviews: LAND after fixes (undefined behavior in the draw's setup, a test too weak to hold the slab's term, no test of a stale offset or response); the fix round was LAND.
+Record: stan4bart src, man, inst/tinytest (test-55), docs/design/coefficient-draw.md; board stan4bart-horseshoe-mixing (358079436); scratch/s4b-coef-draw/ledger.md, report.md; scratch/s4b-coef-draw-review/review.md; scratch/s4b-coef-draw-referee/. Marked: not brought yet; he is told of call 1. See also: [dec-B1076], [dec-B1077]. [dec-A728]
+
+**`bartc()` takes `treatment.split.prob`: the calls made**
+Under dec-B1078. On bartCause's main (pull request 57, at e4d56c0). The argument is the prior probability that a split of the response model's trees is on the treatment; the other columns share the rest in the proportions they had. A call without it that fit before draws what it drew. Each with its alternative:
+1. [Coordinator] The name is `treatment.split.prob`. The alternative was `split.prob.treatment`, which sorts beside `split.probs`.
+2. [Builder] It comes after `...`, so it is written in full. Before it, `treat = z` would no longer match `treatment` alone.
+3. [Builder, after the review] The treatment is its own column, by its name; a confounder computed from it, as `I(z * x1)`, is one of the others. The first build shared the number among every column the treatment changes, and took confounders such as `poly(x2, 2)` for the treatment.
+4. [Builder] With the argument, these stop: `split.probs` naming the treatment, `split.probs` without names, `dart()`, and `method.rsp = "bcf"` or `bcf()`. The alternatives were to hold the treatment's share and learn the others, which dbarts does not offer, and to read unnamed values as the confounders'. A vector is refused, with cross-validation too.
+5. [Builder] In `args.trt` it is reported as not used and the fit goes on; in `args.rsp` it governs over the call, with the usual warning. The alternative for `args.trt` was to stop.
+6. [Builder] Values that `split.probs`, or `bart_args`' `split.probs`, or `n.cuts` in the call give for the treatment or the propensity score are left out of the propensity fit with no message, where the response fit reads that same argument; the help says so. These calls stopped before. A name that neither model has still stops. The alternative was to keep the stop and have it point to `args.rsp`.
+7. [Builder] On a stan4bart fit the number is of its trees, and a `split.probs` written in the call itself is still reported as not used, as on main. Carrying it into `bart_args` changes the draws of calls that give it now.
+8. [Builder] With `variance = TRUE` the number is of the trees of the mean.
+9. [Builder] It reads two of dbarts' internals and one of stan4bart's from their namespaces, tied to those packages' mains. The alternative was a second copy of the reading.
+Reviews: LAND after fixes (an ordinary confounder taken for the treatment, a shortened name used while the warning said it was not); the second round was LAND.
+Open: with vectors and no data frame, a confounder's column named z stops a `split.probs` that names it, the treatment's column there being `zz`; loud and rare.
+Record: bartCause R/splitProbs.R, man/bartc.Rd, tests/testthat; board 358791496; scratch/bc-treatment-split-knob/ledger.md, report.md; scratch/bc-treatment-split-review/review.md. Marked: not brought yet. See also: [dec-B1078]. [dec-A729]
+
+**stan4bart and bartCause read new rows by dbarts' rule and take its internals from its namespace: the calls made**
+Under dec-B976, dec-B1080, dec-B1081, dec-B1082, dec-B1083. On stan4bart's main (pull request 58, at 0f1fb6c), dbarts's (pull request 214, at 72a08065f) and bartCause's (pull request 56, at 6b3b4a8). Draws are the same; bartCause's comparison differs in a reworded message. Each with its alternative:
+1. [Coordinator] A variable that no training row made a term read stops `predict` with its name when new rows read it, as in dbarts (dec-A721, call 7). The alternative was to ask for every such name up front.
+2. [Coordinator] `v + v[id]` in bartCause reads the new `v` in both places, as `lm` does and as 1.0-10 did. The alternative kept the fit's table.
+3. [Coordinator] bartCause's `sparseAgain` stays, with dbarts' limits. The alternative was to export dbarts'.
+4. [Builder] In bartCause, a term that reads the treatment has its unread variable as a column of the fit, since the rows at the other treatment can read it.
+5. [Builder] `treatment =` and `group.by =` are read on new rows where the fit read them, not in the frame that calls `predict`, as 1.0-10 did.
+6. [Builder] A glm or glmer propensity model's terms keep the value a constant had at the fit; 1.0-10 read it again.
+7. [Builder] There is no message of our own for a dbarts without the function: DESCRIPTION refuses 0.9-34, and only a development build could lack it. The alternative named the version needed.
+8. [Builder] stan4bart reaches dbarts' internals through one helper and bartCause through one wrapper, each looking the function up at each call.
+9. [Builder] dbarts' own message still says "give predict an 'offset' for them"; the new wording is in the two consumers alone. The alternative was the same words in dbarts.
+10. [Builder] dbarts' NEWS keeps the item on `n.threads`, in words, without the function's name.
+11. [Builder] stan4bart passes on `extract()` alone, and its readme's way round a clash of names is `stan4bart::extract(fit)`.
+12. [Builder] The test of stan4bart's imports reads DESCRIPTION, not the search path, which a user or an earlier test file may have filled.
+Open: stan4bart 0.0-13 does not load over dbarts 1.0-0, and `bartc()` with a parametric term then says stan4bart is not available; a second try in that session gives an unrelated message, cause not found.
+Record: stan4bart and bartCause R, man, NEWS, tests; dbarts NAMESPACE; board 357640802; scratch/term-needs/ledger.md (calls 30 to 42), report.md. Marked: not brought yet. See also: [dec-A721], [dec-B1080], [dec-B1081], [dec-B1082], [dec-B1083]. [dec-A730]
 
 ## B. Decisions with maintainer evidence
 
@@ -12014,28 +12077,28 @@ Record: stan4bart, board stan4bart-parametric-steps; scratch/s4b-steps-measure/r
 dec-B1074 set 3 steps. It was chosen on the worst single parameter. Measured again on what the data settle (fitted values, effects, a group's whole level and slope, sds, correlations, sigma), 1 step beats 2, 3 and 5 in draws a second, and a looser limit on the sampler's energy error, 1 in place of .5, left every posterior as it is in the exact gates.
 Shown: (a) 1 step, limit at 1, recommended; (b) 3 steps, limit left at .5; (c) 3 steps, limit at 1. He asked "Is the ess/sec better?" and was given (a) against (b) and (c) by quantity: 1.19 to 1.47 times (b) and 1.07 to 1.42 times (c), but .91 and .67 for single coefficients that trade off with group effects; 1.07 times the default of the day for the slowest settled quantity. The maintainer, 2026-12-27: "(a). Make sure it can be tuned by the user and give them tuning recommendations in the help. Don't over index in your experiments, but be generally helpful about what one might want to change and when."
 The rule: (a); the number of steps and the energy limit are both arguments a user can set (the coordinator's reading), and the help says what one might change and when. The alternatives were (b) and (c). The cost is fewer effective draws than 3 steps for a coefficient that trades off with group effects. Revises dec-B1074.
-In stan4bart pull request 57, with the calls in dec-A726; not yet merged. See also: [dec-B1074], [dec-B1066], [dec-A726].
+On stan4bart's main (pull request 57, at 13c87de5f), with the calls in dec-A726. See also: [dec-B1074], [dec-B1066], [dec-A726].
 Record: stan4bart, board stan4bart-parametric-steps (357685462); scratch/s4b-stable-mixing/report.md, scratch/s4b-energy-bound/report.md, scratch/rulings-2026-12-27.md (item 1). Marked: ruled by the maintainer, 2026-12-27. [dec-B1075]
 
 **stan4bart gets an extra draw for `hs()`, `hs_plus()` and `lasso()` before 1.0-0**
 These priors mix badly where strong and weak effects stand together: the worst coefficient of a default fit had 165, 74 and 260 effective draws of 4,000 where `normal()` had 945. A published draw of all coefficients given their scales and the scales given the coefficients, between the sampler's steps, gives 1,175, 1,030 and 1,155 for 4 to 15 percent more time.
 Shown: (a) build it, recommended; (b) leave it out and say in the help that these priors mix slowly. He asked "Are they just poorly parameterized?" and was told: partly; weak coefficients do better as a standardized value times a scale, strong ones as themselves, so no one form serves a mix; reparameterizing the strong ones alone gives 493, 381, 783 effective draws against 1,175, 1,030, 1,155, and needs a rule of ours; the draw alternates between the two forms (Yu and Meng 2011). The maintainer, 2026-12-27: "Ok, (a)".
 The rule: (a). The alternative was (b). The cost is the added time, and it does not help where the forest trades with the coefficients, as on the house sales.
-Not built. See also: [dec-B1077].
+Built (stan4bart pull request 59, at 708d6f0), with the calls in dec-A728. See also: [dec-B1077].
 Record: stan4bart, board stan4bart-horseshoe-mixing (358079436); scratch/s4b-horseshoe-mixing/report.md, scratch/s4b-horseshoe-referee/, scratch/rulings-2026-12-27.md (item 2). Marked: ruled by the maintainer, 2026-12-27. [dec-B1076]
 
 **`normal()` and `laplace()` take the same draw, if the gain holds up**
 The draw of dec-B1076 also serves stan4bart's other two shrinkage priors.
 Shown: (a) yes, for all five priors, if the gain holds up: the build measures both again with the new energy limit and keeps the draw for them only if it still clearly helps, recommended; (b) only for the three. The maintainer, 2026-12-27: "(a), if the gains hold up".
 The rule: (a). The alternative was (b). The cost is that every seeded fit under these priors moves.
-Not built. See also: [dec-B1075], [dec-B1076].
+Measured by the rule set before the runs, the gains did not hold up: the worst settled quantity gained 1.04 times under `normal()` and 1.03 under `laplace()` in effective draws a second (standard error .03). Both priors are left as they were, and no fit under them moves. He is told so. See also: [dec-B1075], [dec-B1076], [dec-A728].
 Record: stan4bart, board stan4bart-horseshoe-mixing (358079436); scratch/rulings-2026-12-27.md (item 3). Marked: ruled by the maintainer, 2026-12-27. [dec-B1077]
 
 **bartCause gets an argument for the treatment's share of the splits in 1.0-0, default unchanged, and the study waits until after**
 How often the trees split on the treatment can be set today only as `args.rsp = list(split.probs = c(z = .25, .default = .75 / 9))`.
 Shown, on the study's first question: (a) let the default serve effects that vary, recommended; (b) effects that are constant or absent. He asked "Can it be a knob that the user can turn?" and was told: it can be set today only as above, and that an argument such as `treatment.share = 1/4` is a small change. The maintainer, 2026-12-27: "Treatment share is a little vague. Find a plainer name. Add the knob now, and we'll do a study with my colleagues after 1.0. They'll want to know about other ways to encourage splits, either through tree constraints / constructions or things like bcf."
 The rule: the argument is added in 1.0-0 and the default does not change; the study is after 1.0-0, with his colleagues, on more ways than the share. The design's three questions are not ruled. The coordinator's name for the argument is `treatment.split.prob`.
-Not built. See also: [dec-B1064].
+The argument is built (bartCause pull request 57, at e4d56c0), with the calls in dec-A729; the study is not. See also: [dec-B1064], [dec-A729].
 Record: bartCause, board bartcause-treatment-split-prob, bartcause-treatment-split-share; scratch/rulings-2026-12-27.md (item 4). Marked: ruled by the maintainer, 2026-12-27; the name is the coordinator's. [dec-B1078]
 
 **The small study of default priors for negative binomial fits is run before 1.0-0**
@@ -12047,23 +12110,36 @@ Record: board nbinom-default-prior; scratch/nbinom-default-design/design.pdf, sc
 **`newdataVars` is not exported: stan4bart and bartCause take it from dbarts' namespace**
 dec-A721 (call 2) exported the rule for outside variables under a name of the agents' choosing. Asked "Where did `newdataVars` come from?", the maintainer was told that the export and its name were ours, that nothing is released, so the name can change or the export be dropped, and that dropping it would mean the other two packages use `dbarts:::` or go back to keeping copies. The maintainer, 2026-12-27: "We can't use triple colon without pissing off CRAN, but I have no qualms about explicitly pulling namespaces and snagging internal functions, especially when they're our own."
 The rule, the coordinator's reading: the function is not exported, and stan4bart and bartCause take it from dbarts' namespace. He did not say "drop the export" in words; he is told that this is being done. The alternative was to keep the export under this or another name.
-Not built. See also: [dec-A721], [dec-B1081].
+Built (dbarts pull request 214, at 72a08065f; stan4bart 58, at 0f1fb6c; bartCause 56, at 6b3b4a8), with the calls in dec-A730. See also: [dec-A721], [dec-B1081], [dec-A730].
 Record: scratch/rulings-2026-12-27.md (item 7). Marked: the maintainer's words, 2026-12-27; that they drop the export is the coordinator's reading. [dec-B1080]
 
 **A package exports only what its users are meant to use**
 Told that `newdataVars` is dropped from the exports and that a new public name comes to him before it merges, the maintainer, 2026-12-27: "I don't like to pollute people's namespaces and risk collisions. I'd like us only to export what we want people to use"
 The rule: that. He had also been told that a new public name comes to him before it merges, of which his words do not speak. The coordinator then read the NAMESPACE of the three mains against 0.9-34, 0.0-13 and 1.0-10: 15 other new names in dbarts, each with a help page for users; `defaultNumThreads` is the visible default of `n.threads` (dec-B1083); stan4bart has dbarts in `Depends`, as 0.0-13 had, so `library(stan4bart)` attaches every name dbarts exports (dec-B1082).
-See also: [dec-B1080], [dec-B1082], [dec-B1083].
+Built, with the calls in dec-A730. See also: [dec-B1080], [dec-B1082], [dec-B1083], [dec-A730].
 Record: scratch/rulings-2026-12-27.md (item 8). Marked: ruled by the maintainer, 2026-12-27. [dec-B1081]
 
 **stan4bart imports dbarts and no longer attaches it**
 Told that stan4bart's `Depends` on dbarts attaches every dbarts name, that importing would stop that and break scripts that load only stan4bart and call `bart2()`, the maintainer, 2026-12-27: "For the stan4bart dbarts link, it didn't used to load the `.so` unless you depended it. If that's fixed or we don't need the shared object, we can change it."
 The rule: dbarts moves from `Depends` to `Imports`, his condition holding: tried on stan4bart 1fb6214, dbarts' shared object is loaded, and all but bare calls of dbarts' functions work. The coordinator's call: stan4bart passes on `extract` and nothing else. The alternative was to leave `Depends`, as 0.0-13 had. The cost is that a script that calls `bart()` or `bart2()` after `library(stan4bart)` alone adds `library(dbarts)`.
-Not built. See also: [dec-B1081].
+Built (stan4bart pull request 58, at 0f1fb6c), with the calls in dec-A730. See also: [dec-B1081], [dec-A730].
 Record: scratch/rulings-2026-12-27.md (item 9); scratch/s4b-dbarts-import/prompt.md. Marked: ruled by the maintainer, 2026-12-27; passing on `extract` is the coordinator's. [dec-B1082]
 
 **`defaultNumThreads` is not exported**
 The maintainer, 2026-12-27, before the coordinator's question on it reached him: "Should `defaultNumThreads` be exported? Without respect to the specific package, that seems vague and a potential source of collisions?" He had asked "Is `defaultNumThreads` exported?" and been told yes.
 The rule, the coordinator's reading of a question with its reason under dec-B1081: it goes internal. He is told so. The alternative was to keep the export, it being the visible default of `n.threads`.
-Not built. See also: [dec-B1081].
+Built (dbarts pull request 214, at 72a08065f, and stan4bart 58, at 0f1fb6c), with the calls in dec-A730. See also: [dec-B1081], [dec-A730].
 Record: scratch/rulings-2026-12-27.md (items 9 and 10). Marked: a question of the maintainer's, not a ruling; the answer is the coordinator's reading, 2026-12-27. [dec-B1083]
+
+**The step that ends the stored lists of rows lands with its known costs, and linear leaves are mended in the next step, before 1.0-0**
+Two rows of S7c's bench miss the bar of dec-A698 (call 2): on x86, against the build before S7a, sparse columns take 1.06 and 1.03 of the time at 1,000 and 5,000 rows (0.92 at 100,000), and 5 deep trees 1.09 and 1.06 at 5,000 and 100,000. Against the build just before it, one-column linear leaves take 1.10 to 1.14 on x86 at every size and 1.07 on arm64 at 100,000 rows, three-column ones 1.03 to 1.09, ordinary fits 1.03 to 1.05 at 200 rows, 0.83 to 0.93 at 100,000 and more. dec-B1033's condition holds: on an M1 Max default and weighted fits take 0.59 to 0.91 of the time before S7. The review reads the linear leaves' loss as the way the step lists their rows, twice a sweep, and not as the price of having no lists.
+Shown: (a) merge after the review's small fixes, linear leaves mended as the next step before 1.0-0, recommended; (b) hold the merge until the mend is done; (c) merge and leave them slower. The maintainer, 2026-12-27: "(a) I guess - might as well test everything faster while we work"
+The rule: (a). The misses of sparse columns, deep trees and fits of 200 rows are accepted, as the question said of all three options. If the mend falls short, he gets the numbers. The alternatives were (b) and (c). The cost is that main is slower for linear leaves until the mend lands. Measured after it on x86, the merged head takes 1.02, 1.05, 1.11 and 1.13 of the time of the build just before it for one linear column at 200, 1,000, 5,000 and 100,000 rows, 1.02, 1.02, 1.03 and 1.08 for three, and .91, .82, .78 and .67 for changing a column that a linear leaf reads.
+Not built: the mend (board linear-leaf-sums). See also: [dec-A698], [dec-B1033].
+Record: docs/plans/engine-abstractions.md, S7c; scratch/rulings-2026-12-27.md (item 11); scratch/ea-s7c/bench/; scratch/ea-s7c-mend/bench/out-x86/cells.txt; scratch/ea-s7c-review/review.md. Marked: ruled by the maintainer, 2026-12-27. [dec-B1084]
+
+**Gaussian-process leaves: two other ways are tried before a decision**
+Shown: (a) leaves as sums of cosines and sines, recommended; (b) today's leaves with their predictions mended; (c) both. He asked "Is your GP suggestion standard, even outside of BART? Would it make sense to a generic user?" and "Are there other ways we might do GPs that haven't been considered?", and was told of four, two called worth pursuing: waves of one or a few columns each, and a Gaussian process only for predictions outside the data (Wang, He and Hahn 2023). The maintainer, 2026-12-27: "Let's "pursue" before making a decision."
+Nothing is chosen among (a) to (c). The coordinator's reading: "pursue" is of the two so called; both are tried, and the decision comes back to him with the results. The alternative reading was one of the two alone.
+Not built.
+Record: scratch/rulings-2026-12-27.md (item 12); scratch/gp-basis-leaves/memo.md; scratch/gp-two-more-ways/prompt.md. Marked: the maintainer's words, not a ruling on the choices shown; what is pursued is the coordinator's reading, 2026-12-27. [dec-B1085]
