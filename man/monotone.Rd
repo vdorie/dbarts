@@ -6,8 +6,8 @@
   increasing or decreasing in chosen predictors (monotone BART; Chipman,
   George, McCulloch, and Shively 2022), and name the prior it is read under.
   Pass the result as the \code{monotone} argument of \code{\link{dbarts}},
-  \code{\link{bart}} or \code{\link{dbartsSpec}}; a plain direction vector
-  passed there is shorthand for \code{monotone(directions)} at the default
+  \code{\link{bart}}, \code{\link{dbartsSpec}} or \code{\link{xbart}}; a
+  plain direction vector passed there is shorthand for \code{monotone(directions)} at the default
   prior.
 
   The constructor is not exported: it resolves by bare name inside the
@@ -61,6 +61,13 @@ monotone(directions, prior = c("joint", "leaf"))
   shapes under either prior: a tree that has picked up extra splits tends to
   keep them, and the constraint then holds their leaves apart, which can
   overstate how steep the fitted function is. Use more trees.
+
+  Many trees have a cost of their own. The prior itself rises along a
+  constrained predictor, more steeply with more trees and with a smaller
+  \code{k}: in a simulation with all 5 predictors constrained and
+  \code{k = 2}, a fit of 200 trees had twice the error of one of 25.
+  \code{\link{xbart}}, given the same \code{monotone}, compares numbers of
+  trees and values of \code{k} by cross-validation.
 
   Under \code{"leaf"} the count is negligible at 10 or more trees, but with
   one to five trees a tree can grow large enough that a count takes seconds
@@ -156,8 +163,8 @@ monotone(directions, prior = c("joint", "leaf"))
 }
 \seealso{
   \code{\link{dbartsForests}}, \code{\link{dbartsPriors}},
-  \code{\link{dbarts}}, \code{\link{bart}}, \code{\link{interactions}},
-  \code{\link{blocks}}
+  \code{\link{dbarts}}, \code{\link{bart}}, \code{\link{xbart}},
+  \code{\link{interactions}}, \code{\link{blocks}}
 }
 \examples{
 set.seed(0)

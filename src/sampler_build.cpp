@@ -24,7 +24,7 @@ double stated(double value) { return value != 0.0 ? value : notStated; }
 
 const char* const storageSingleUnsupportedMessage =
   "storage = \"single\" is currently supported only for gaussian models "
-  "with constant leaves";
+  "with constant leaves and no monotone constraint";
 
 /// Calls \p visit on every value column \p j's storage holds, which of a sparse
 /// column is its stored ones alone.
@@ -881,10 +881,11 @@ std::unique_ptr<bartcore::SamplerBase> SamplerBuild::createEngine() {
     message = "invalid fold specification: either a leaf covariate column "
               "is not among those the data handle was told to gather raw "
               "values for at creation, or the fold's sampler cannot take the "
-              "composition: a monotone constraint, trials outside the "
-              "logistic family, or a variance forest combined with a family "
-              "other than gaussian or aft, Student-t residuals, or leaf "
-              "covariates";
+              "composition: a monotone direction on a categorical predictor "
+              "or beside leaf covariates, trials outside the logistic family, "
+              "or a variance forest combined with a family other than "
+              "gaussian or aft, Student-t residuals, leaf covariates, or a "
+              "monotone constraint";
     sampler = bartcore::createSamplerOverStore(
       std::move(*extension_.store), spec_.y, weights_, spec_.offset, family_,
       spec_.sigmaEstimate, spec_.sigmaPriorDf, spec_.sigmaPriorScale, options_,

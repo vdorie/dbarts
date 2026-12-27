@@ -1589,12 +1589,18 @@ void testCreationRefusals(const Samplers& samplers) {
     d.spec.singlePrecisionResidual = 1;
   });
   const std::string single = "storage = \"single\" is currently supported only "
-                             "for gaussian models with constant leaves";
+                             "for gaussian models with constant leaves "
+                             "and no monotone constraint";
   for (int family : { DBARTS_FAMILY_PROBIT, DBARTS_FAMILY_AFT })
     unsupported(single, [=](Described& d) {
       d.fit(family);
       d.spec.singlePrecisionResidual = 1;
     });
+  unsupported(single, [](Described& d) {
+    d.extension.leaf.model = DBARTS_LEAF_MONOTONE;
+    d.extension.leaf.monotoneDirections = rising;
+    d.spec.singlePrecisionResidual = 1;
+  });
   checkAccepted(prepared([](Described& d) {
     d.fit(DBARTS_FAMILY_STUDENT);
     d.spec.singlePrecisionResidual = 1;

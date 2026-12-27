@@ -107,6 +107,10 @@ sign on a categorical column, is a hard error at spec time (see below). The
 argument also rides `dbartsData`/`dbartsSampler` and `setModel` refuses to change
 it after construction (the constraint is structural, like the tree/chain counts
 setControl freezes, core-generalization.md).
+`xbart` takes the same argument (dec-A692): one constraint for every cell and
+fold, not a grid axis, read by the same resolver, with `k` fixed at 2 unless its
+grid gives numbers. A fold's sampler, built over a view of the shared store,
+draws what one handed the predictors draws.
 
 Naming rationale (fork 6, a collision trap): NEVER `mbart`. CRAN's BART package
 exports `mbart`/`mbart2` for MULTINOMIAL BART; a `dbarts::mbart` or a

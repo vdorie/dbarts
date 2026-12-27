@@ -17,7 +17,8 @@ xbart(
     factors = c("categorical", "indicators"),
     family = c("auto", "gaussian", "probit", "logistic"),
     weights.type = NULL,
-    leaf.prior = NULL, n.cuts = 100L, useQuantiles = FALSE, n.thin = 1L,
+    leaf.prior = NULL, monotone = NULL,
+    n.cuts = 100L, useQuantiles = FALSE, n.thin = 1L,
     storage = c("double", "single"),
     parallel = getOption("dbarts.parallel", "auto"), cl = NULL,
     control = dbarts::dbartsControl(), sigma = NULL,
@@ -82,7 +83,7 @@ xbart(
      A vector of positive integers setting the BART hyperparameter for the number of trees in the sum-of-trees formulation. See \sQuote{Number of Trees} in \code{\link{bart}}. A written \code{NULL} is refused, saying to leave the argument out for its default.
    }
    \item{k}{
-     The grid for the BART hyperparameter setting the leaf-mean prior standard deviation: a vector of positive real numbers, each a cell of its own, or a \code{\link{list}} whose entries are positive numbers and \code{k} hyperpriors (\code{\link{dbartsPriors}}), so that \code{k = list(1, 2, chi())} sweeps two fixed values against the modeled one. A modeled cell holds its hyperprior and DRAWS \code{k} every sweep, so its loss is computed under a shrinkage that moves within the fit rather than under a named value; it is labeled in the result by the constructor call that rebuilds it. If \code{NULL}, one cell is run at the default \code{\link{bart}} would fit for the response type: fixed 2 for a continuous response and \code{chi(1.5, 2)} for a binary one. A \code{k} carried by a supplied \code{leaf.prior} stands in for a missing argument. Fixed cells are always swept largest to smallest, with a modeled cell last, and the reported \code{k} axis is un-permuted back to the order given, so results do not depend on the order \code{k} is listed in; cells still warm-start off the previous one, so this is order-invariance, not an unbiased estimate for each cell taken alone. A written \code{NULL} is the argument left out.
+     The grid for the BART hyperparameter setting the leaf-mean prior standard deviation: a vector of positive real numbers, each a cell of its own, or a \code{\link{list}} whose entries are positive numbers and \code{k} hyperpriors (\code{\link{dbartsPriors}}), so that \code{k = list(1, 2, chi())} sweeps two fixed values against the modeled one. A modeled cell holds its hyperprior and DRAWS \code{k} every sweep, so its loss is computed under a shrinkage that moves within the fit rather than under a named value; it is labeled in the result by the constructor call that rebuilds it. If \code{NULL}, one cell is run at the default \code{\link{bart}} would fit for the response type: fixed 2 for a continuous response and \code{chi(1.5, 2)} for a binary one, or fixed 2 for either under a \code{monotone} constraint. A \code{k} carried by a supplied \code{leaf.prior} stands in for a missing argument. Fixed cells are always swept largest to smallest, with a modeled cell last, and the reported \code{k} axis is un-permuted back to the order given, so results do not depend on the order \code{k} is listed in; cells still warm-start off the previous one, so this is order-invariance, not an unbiased estimate for each cell taken alone. A written \code{NULL} is the argument left out.
    }
    \item{sd}{
      The same grid axis stated in absolute spreads instead, exclusive with \code{k}: a vector of leaf-prior sds on the family's scale (see \code{normal(sd = )} in \code{\link{dbartsPriors}}), or a \code{\link{list}} mixing them with \code{invchi} priors. Each spread is held fixed across folds, where a \code{k} is relative to each fold's own training range; on a binary family, whose \code{k.scale} is a constant of the latent scale, a grid of fixed cells is the same sweep either way (\code{sd = k.scale / k}); a modeled cell is not, since \code{invchi(df, c)} starts its chain at the spread \code{c} where \code{chi(df, k.scale / c)} starts at \code{k.scale / 2}. Those starts are the first cell's: each later cell of the warm sweep starts at the spread the previous cell ended on, whichever of \code{k} and \code{sd} the grid is stated in. A \code{k} inside \code{leaf.prior} beside an \code{sd} grid is refused, as an \code{sd} there is beside either grid. The cells are swept most shrunk first - the smallest sd - with the warm starts and unit parallelism the \code{k} grid has, and the result's axis is labeled \code{sd}.
@@ -122,6 +123,9 @@ xbart(
 
      A named \code{sd} inside the prior (\code{normal(sd = )}, and likewise for \code{linear} and \code{gp}) stands in for a missing \code{sd} argument, as a one-cell \code{sd} axis. Beside a \code{k} or \code{sd} grid it is refused, since both would state the spread: name the spreads in the \code{sd} grid. Two calls with the same \code{seed} use the same folds whatever their spreads, so one call per \code{sd} reproduces each cell a grid's fresh start would.
    }
+   \item{monotone}{
+     Optional per-predictor monotonicity constraints, in the forms \code{\link{bart}}'s \code{monotone} takes: directions by name or by position, or a \code{\link{monotone}} specification, which also names the prior. The constraint holds in every fit, whatever the cell of the grid and the fold; it is not part of the grid. To choose settings for a constrained fit, give the constraint here too: with two or more constrained predictors the best \code{n.trees} and \code{k} can be others than without it. Under a constraint \code{k} is fixed, at 2 unless numbers are given, and a \code{k} or \code{sd} grid with a hyperprior in it is an error, as is a \code{linear} or \code{gp} leaf prior. A constrained cross-validation takes longer: in a simulation with 5 predictors, about 1.6 times as long with 1 of them constrained and 7 to 9 times with all 5. \code{NULL} (the default) is no constraint.
+   }
    \item{n.cuts}{
      The number of decision rules used for each predictor, as \code{\link{bart}}'s \code{n.cuts} reads: one positive integer for every column, one per column, or by column or term name with \code{.default} for the rest. A \code{\link{dbartsData}} object given as \code{formula} keeps its own, and a grid it carries, its \code{cutPoints}, is the one every fold takes, as \code{\link{dbarts}} takes it; stating \code{n.cuts} or \code{useQuantiles} derives the grid again.
    }
@@ -132,7 +136,7 @@ xbart(
      A positive integer; as in \code{\link{dbartsControl}}, thins each cell's chain against serial correlation. \code{n.samples} are still returned regardless.
    }
    \item{storage}{
-     The precision in which each fit keeps its running residual, \code{"double"} (the default) or \code{"single"}; see \code{\link{dbartsControl}}'s \code{storage}. \code{"single"} is supported only for continuous responses with constant leaves, and changes the losses slightly.
+     The precision in which each fit keeps its running residual, \code{"double"} (the default) or \code{"single"}; see \code{\link{dbartsControl}}'s \code{storage}. \code{"single"} is supported only for continuous responses with constant leaves and no \code{monotone} constraint, and changes the losses slightly.
    }
 }
 \details{
