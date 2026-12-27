@@ -852,7 +852,13 @@ none <- sampler$control
 none@n.samples <- 0L
 sampler$setControl(none)
 expect_equal(missingSaid(said(sampler$run(1L))), 0L)
-expect_equal(missingSaid(said(expect_error(sampler$run(0L, -1L)))), 0L)
+expect_equal(
+  missingSaid(said(expect_error(
+    sampler$run(0L, -1L),
+    "number of samples must be greater than or equal to 0"
+  ))),
+  0L
+)
 expect_equal(saidAtRun(sampler), 1L)
 # predictors alone through the other setter
 sampler <- build(offset = v)
