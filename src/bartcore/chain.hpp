@@ -1148,7 +1148,7 @@ inline bool convertFlatLinearTree(std::vector<FlatNode>& tree,
 /// The three leaf shapes (scalar, vector, function-valued parameters) each
 /// discriminate in exactly one method per concern. Adding a leaf shape
 /// touches: the constructor's leaf initialization, resizeTestStorage,
-/// leafTracksNodeAverages, storeSavedTreeRecord, sampleParametersAndSetFits,
+/// storeSavedTreeRecord, sampleParametersAndSetFits,
 /// sampleNodeParametersFromPrior, recoverLeafParameters, setTreeFits,
 /// rebuildFitsFromParameters, applyNewData, forceRefreshTrees,
 /// initializeSavedTrees, flattenTree, printTree, printSavedTree,
@@ -1161,14 +1161,9 @@ public:
   // ResidT is the running-residual (treeY) element type: double by default,
   // float only for the opt-in gaussian constant-leaf path the factory mints.
 
-  /// Scalar and function-valued leaves read per-node weighted means
-  /// (function leaves because their over-cap nodes delegate to the constant
-  /// leaf); vector leaves accumulate their own statistics.
-  static constexpr bool leafTracksNodeAverages = !L::hasVectorParams;
-
-  /// The constant leaf stores compact node-indexed mu tables plus a per-tree
-  /// obs-to-leaf map in place of the dense per-tree fit slab; vector and
-  /// function leaves keep the slab.
+  /// The constant leaf stores compact node-indexed mu tables, read through the
+  /// forest's map of rows to leaves, in place of the dense per-tree fit slab;
+  /// vector and function leaves keep the slab.
   static constexpr bool leafIsConstant = !CovariateLeafModel<L>;
 
   /// Only the plain constant leaf ever builds a variance forest - the
@@ -2467,12 +2462,8 @@ public:
 
   /// Where the rows of \p forest's tree \p t are, for this chain to read or
   /// move.
-  auto treeRows(Forest<L, ResidT>& forest, size_t t) noexcept {
-    if constexpr (leafIsConstant)
-      return MappedRows(forest.leafOf, t, rowScratch_);
-    else
-      return StoredRows(forest.indexBuffer.data() + t * data_.numObservations,
-                        data_.numObservations, rowScratch_, rowSorter_);
+  MappedRows treeRows(Forest<L, ResidT>& forest, size_t t) noexcept {
+    return MappedRows(forest.leafOf, t, rowScratch_);
   }
   /// The variance forest's.
   StoredRows treeRows(VarianceForest& vf, size_t t) noexcept {
@@ -2638,10 +2629,10 @@ public:
   /// and a map that can name as many nodes.
   void reserveForMove(Forest<L, ResidT>& forest, size_t t) {
     size_t numNodes = reserveTreeForMove(forest.trees[t]);
-    if constexpr (leafIsConstant) {
+    forest.leafOf.provideFor(numNodes);
+    if constexpr (leafIsConstant)
       reserveAtLeast(forest.muByTree[t], numNodes);
-      forest.leafOf.provideFor(numNodes);
-    } else if constexpr (L::hasVectorParams)
+    else if constexpr (L::hasVectorParams)
       reserveAtLeast(forest.paramsByTree[t],
                      numNodes * forest.leaf.numParams());
   }
@@ -3368,8 +3359,8 @@ public:
     // softmax); inert for an additive coupling, whose per-forest precisions are
     // formed from the working weights the response has already composed
     if (combiner_) combiner_->setActiveRows(active);
-    // the linear leaf's U'WU cache re-validates on the ordered member list
-    // alone, so a mask toggle that moves no membership is invisible to it; a
+    // what the linear leaf keeps of a leaf stands while the leaf has its rows,
+    // and a mask moves the weights of those with none of them moved; a
     // served U'WU is the fresh scan's to the bit, so the clear moves no draw
     // but where a compiler fuses the two scans' U'Wz differently
     if constexpr (L::hasVectorParams)
@@ -3847,7 +3838,7 @@ public:
       zeroLeafTable(forest.muByTree[t], forest.trees[t].nodes.size());
     } else if constexpr (CovariateLeafModel<L>) {
       // vector and function leaves carry the dense slab in place of the
-      // (mu, leafOf) pair; for the function leaf the row IS the parameters
+      // mu table; for the function leaf the row IS the parameters
       const size_t n = data_.numObservations;
       misc_setVectorToConstant(forest.treeFits.data() + t * n, n, 0.0);
     }
@@ -4120,7 +4111,7 @@ public:
             index_t* const list = rows.split(data_, tree);
             tree.sumLeaves(0, list, forest.treeY.data(), forestWeights);
             growTreeFromRoot(data_, forest.treePrior, forest.leaf, rng_, tree,
-                             0, list, rowScratch_.spare(), forest.treeY.data(),
+                             0, list, rows.spare(), forest.treeY.data(),
                              forestWeights, forest.k, sigma_, growScratch);
             forest.leafOf.provideFor(tree.nodes.size());
             rows.keep(data_, tree);
@@ -4700,7 +4691,8 @@ public:
   /// parameters, one set per forest in forest order, against the current
   /// fits, before the store or any per-observation storage moves. Each leaf's
   /// sum of its rows' weights, by which replaceData weighs a leaf it merges
-  /// when the rows are gone, is taken where the sweeps keep none.
+  /// when the rows are gone, is taken where the sweeps keep none; a function
+  /// leaf has 0 to merge, whatever its leaves weigh.
   ///
   /// Not for a coupling that carries amplitudes, as applyNewData is not: each
   /// forest's amplitude basis is held at the observation count it was
@@ -4802,12 +4794,9 @@ public:
       rowScratch_.resize(n);
       rowSorter_.resize(n);
       for (Forest<L, ResidT>& forest : forests_) {
-        if constexpr (leafIsConstant) {
-          forest.leafOf.reset(n, forest.numTrees);
-        } else {
-          forest.indexBuffer.resize(n * forest.numTrees);
+        forest.leafOf.reset(n, forest.numTrees);
+        if constexpr (!leafIsConstant)
           forest.treeFits.resize(n * forest.numTrees);
-        }
         forest.totalFits.resize(n);
         forest.treeY.resize(n);
       }
@@ -5571,10 +5560,9 @@ public:
   /// that installing it widens none. A throw leaves the chain as it was, but
   /// for the width of a map.
   void provideLeafMaps(const ChainStateData& state) {
-    if constexpr (leafIsConstant)
-      for (size_t f = 0; f < forests_.size(); ++f)
-        for (const std::vector<FlatNode>& tree : state.forests[f].trees)
-          forests_[f].leafOf.provideFor(tree.size());
+    for (size_t f = 0; f < forests_.size(); ++f)
+      for (const std::vector<FlatNode>& tree : state.forests[f].trees)
+        forests_[f].leafOf.provideFor(tree.size());
   }
 
   /// A store of \p capacity slots holding the kept draws of \p state, which
@@ -7204,14 +7192,9 @@ public:
   const Tree& treeInForest(std::size_t f, std::size_t t) const {
     return forests_[f].trees[t];
   }
-  /// The leaf row \p i is in, in forest f's tree t: read off the map, or, for a
-  /// tree the map does not have, found by the row's codes, which must then be
-  /// those it was placed by.
+  /// The leaf row \p i is in, in forest f's tree t.
   int32_t leafHolding(std::size_t f, std::size_t t, std::size_t i) const {
-    if constexpr (leafIsConstant)
-      return static_cast<int32_t>(forests_[f].leafOf.at(t, i));
-    else
-      return forests_[f].trees[t].findBottomNodeForObservation(data_, i);
+    return static_cast<int32_t>(forests_[f].leafOf.at(t, i));
   }
   /// Variance tree j. The scale twin of treeInForest: the variance forest sits
   /// outside forests_ and has no numTreesInForest entry, so a whole-sampler
@@ -7275,8 +7258,7 @@ private:
     forest.updateK = true;
     forest.kSumSquaredParams = 0.0;
     forest.kNumLeaves = 0.0;
-    if constexpr (leafTracksNodeAverages)
-      sumLeaves(forest, 0, residual, weights);
+    if constexpr (readsSums<L>) sumLeaves(forest, 0, residual, weights);
     if constexpr (CovariateLeafModel<L>)
       std::copy(residual, residual + n, forest.treeY.begin());
 
@@ -8013,17 +7995,15 @@ private:
     growSubtreeFromPrior(treePrior, tree, leftChild + 1);
   }
 
-  /// Constant-leaf fit storage sizing: node-indexed mu tables (one zero-value
-  /// root per tree) and the tree-major obs-to-leaf map (all-root is all zeros).
-  /// Vector and function leaves size the dense slab instead.
+  /// Sizes what the forest's fits are held in, every tree a single leaf at 0:
+  /// the map of rows to leaves, and the constant leaf's node-indexed mu tables
+  /// or the vector and function leaves' dense slab.
   void initForestFitStorage(Forest<L, ResidT>& forest, size_t n) {
-    if constexpr (leafIsConstant) {
+    forest.leafOf.reset(n, forest.numTrees);
+    if constexpr (leafIsConstant)
       forest.muByTree.assign(forest.numTrees, std::vector<double>(1, 0.0));
-      forest.leafOf.reset(n, forest.numTrees);
-    } else {
-      forest.indexBuffer.resize(n * forest.numTrees);
+    else
       forest.treeFits.assign(n * forest.numTrees, 0.0);
-    }
   }
 
   /// Build the nullable variance forest (heteroscedastic): calibrate its scale
@@ -8524,15 +8504,15 @@ private:
   }
 
   /// treeY <- the residual tree t owns, and its leaves' sums of it where the
-  /// leaf reads them (leafTracksNodeAverages).
+  /// leaf reads them.
   ///
   /// The constant leaf takes both in one pass: each row, as it is rolled, is
-  /// added to the sums of the node its map names, few enough to stay in L1. A
-  /// gather over the rows of each leaf, which the function leaf's dense fits
-  /// leave it with, is the largest single pass of a sweep. The sums are the
-  /// two passes' to the bit (NodeSums). Where \p weightSumsStand, no weight and
-  /// no leaf's rows have changed since each leaf was last summed, and its sum
-  /// of the weights is read and not taken again.
+  /// added to the sums of the node its map names, few enough to stay in L1,
+  /// where a gather over the rows of each leaf would be the largest single pass
+  /// of a sweep. The sums are the two passes' to the bit (NodeSums). Where
+  /// \p weightSumsStand, no weight and no leaf's rows have changed since each
+  /// leaf was last summed, and its sum of the weights is read and not taken
+  /// again.
   void rollAndSetNodeAverages(Forest<L, ResidT>& forest, size_t t,
                               const double* forestY,
                               const double* forestWeights,
@@ -8547,11 +8527,34 @@ private:
         });
     } else {
       (void) weightSumsStand;
-      BARTCORE_COUNT_PATH(L, Path::leafSumsByLeaf);
       rollTreeResidual(forest, t, forestY);
-      if constexpr (leafTracksNodeAverages)
-        sumLeaves(forest, t, forest.treeY.data(), forestWeights);
+      if constexpr (L::hasFunctionParams)
+        sumLeavesPastCap(forest, t, forestWeights);
+      else
+        BARTCORE_COUNT_PATH(L, Path::leafSumsByLeaf);
     }
+  }
+
+  /// Takes the sums of a function leaf's tree t that are read, those of leaves
+  /// past the size it takes a kernel to. A tree without one has no row listed.
+  void sumLeavesPastCap(Forest<L, ResidT>& forest, size_t t,
+                        const double* weights)
+    requires FunctionLeafModel<L>
+  {
+    Tree& tree(forest.trees[t]);
+    tree.bottomScratch.clear();
+    tree.fillBottom(0, tree.bottomScratch);
+    if (std::none_of(tree.bottomScratch.begin(), tree.bottomScratch.end(),
+                     [&](int32_t leaf) {
+                       return readsSumsOf(forest.leaf,
+                                          tree.at(leaf).numObservations);
+                     }))
+      return;
+    BARTCORE_COUNT_PATH(L, Path::leafSumsByLeaf);
+    MappedRows rows = treeRows(forest, t);
+    rows.choose(tree, 0);
+    sumLeavesRead(forest.leaf, tree, 0, rows.listLeaves(tree),
+                  forest.treeY.data(), weights);
   }
 
   /// rollAndSetNodeAverages() of a constant leaf, for one kind of sum. Neither
@@ -8732,15 +8735,19 @@ private:
   void functionLeafValues(Forest<L, ResidT>& forest, size_t t,
                           const double* fits,
                           std::vector<double>& valueByNode) {
-    valueByNode.assign(forest.trees[t].nodes.size(), 0.0);
-    forEachLeafOf(forest, t,
-                  [&](int32_t leaf, const index_t* rows, size_t count) {
-      if (count == 0) return;
-      double total = 0.0;
-      for (size_t k = 0; k < count; ++k) total += fits[rows[k]];
-      valueByNode[static_cast<size_t>(leaf)] =
-        total / static_cast<double>(count);
+    Tree& tree(forest.trees[t]);
+    valueByNode.assign(tree.nodes.size(), 0.0);
+    forest.leafOf.withRows([&](auto rowsOf) {
+      const LeafOfRow leafOf{rowsOf(t)};
+      for (size_t i = 0; i < data_.numObservations; ++i)
+        valueByNode[leafOf(i)] += fits[i];
     });
+    tree.bottomScratch.clear();
+    tree.fillBottom(0, tree.bottomScratch);
+    for (int32_t leaf : tree.bottomScratch)
+      if (!tree.leafIsEmpty(leaf))
+        valueByNode[static_cast<size_t>(leaf)] /=
+          static_cast<double>(tree.at(leaf).numObservations);
   }
 
   /// Gives a constant leaf's tree t its leaf values, and a function leaf's,
@@ -8767,12 +8774,11 @@ private:
   {
     double* treeFits = forest.treeFits.data() + t * data_.numObservations;
     const size_t numParams = forest.leaf.numParams();
-    forEachLeafOf(forest, t,
-                  [&](int32_t leaf, const index_t* rows, size_t count) {
-      const double* params =
-        paramByNode.data() + static_cast<size_t>(leaf) * numParams;
-      for (size_t k = 0; k < count; ++k)
-        treeFits[rows[k]] = forest.leaf.fitForObservation(params, rows[k]);
+    forest.leafOf.withRows([&](auto rowsOf) {
+      const LeafOfRow leafOf{rowsOf(t)};
+      for (size_t i = 0; i < data_.numObservations; ++i)
+        treeFits[i] = forest.leaf.fitForObservation(
+          paramByNode.data() + leafOf(i) * numParams, i);
     });
   }
 
@@ -9409,6 +9415,7 @@ private:
       // truth for flatten, state, prediction, and the mutation flows
       std::vector<double>& treeParams(forest.paramsByTree[t]);
       zeroLeafTable(treeParams, tree.nodes.size() * numParams);
+      forest.leaf.beginTreeDraw(tree);
       forEachLeafOf(forest, t,
                     [&](int32_t leaf, const index_t* rows, size_t count) {
         double* params = treeParams.data() +

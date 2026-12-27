@@ -3334,124 +3334,103 @@ static void testLinearLeafSums() {
   printf("ok: linear leaf sums\n");
 }
 
-// The crossproduct cache is indexed by arena slot, so left alone it parks the
-// largest membership a slot ever held for the life of the run: a stump's
-// whole index buffer under the root, a big leaf's under a slot a later, much
-// smaller leaf recycles. The draw releases slots that are not live leaves and
-// the store caps a live slot's retained capacity at twice its membership.
-// Both are capacity policy only, so the pinned values below must not move.
-static void testLinearLeafStatisticsCachePrune() {
-  const size_t n = 400, p = 2;  // column 0 splits, column 1 is the leaf basis
-  std::vector<double> x(n * p), z(n), w(n);
-  for (size_t i = 0; i < n; ++i) {
-    double t = (double) i / (double) n;
-    x[i] = t;
-    x[i + n] = std::sin(3.0 * t);
-    z[i] = 0.3 * t - 0.15;
-    w[i] = 0.5 + (i % 4 == 0 ? 1.0 : 0.25);
-  }
-  const double scale = 0.5 / std::sqrt(10.0), k = 2.0, sigmaSq = 0.04;
-  const size_t indexBytes = sizeof(index_t);
-  size_t columns[] = {1};
-
+// What a leaf model keeps for its leaves (LeafCache) is found for the rows it
+// was made from and no others, through births, deaths, rejections and rows
+// placed again; it spends its budget on the leaves there are; and one whose
+// making fails is not kept.
+static void testLeafCache() {
+  const size_t n = 200;
+  std::vector<double> x(n), y(n, 0.0);
+  for (size_t i = 0; i < n; ++i) x[i] = static_cast<double>(i);
   ColumnStore store;
-  built(store.build(x.data(), n, p, 100, false, nullptr, columns, 1));
-  RowedTree tree;
+  built(store.build(x.data(), n, 1, 100, false));
+  RowedTree tree, other;
   tree.initialize(n);
+  other.initialize(n);
+  const auto birth = [&](int32_t node, int32_t cut) {
+    Rule rule;
+    rule.variableIndex = 0;
+    rule.setSplitIndex(cut);
+    tree.birth(store, node, rule, y.data(), nullptr);
+    return tree.at(node).leftChild;
+  };
 
-  LinearGaussianLeaf leaf;
-  leaf.scale = scale;
-  leaf.initialize(store, columns, 1);
+  LeafCache<int> cache;
+  cache.setBudget(100);
+  const auto keep = [&](const Tree& of, int32_t node, size_t numBytes,
+                        int value) {
+    return cache.keep(of, node, numBytes, [&](int& held) { held = value; });
+  };
+  const auto holds = [&](const Tree& of, int32_t node, int value) {
+    const int* const held = cache.find(of, node);
+    return held != nullptr && *held == value;
+  };
 
-  leaf.logIntegratedLikelihoodForNode(tree, tree.rowsAt(0),
-                                      z.data(), w.data(), k, sigmaSq, 0);
-  check(TestPeer::statisticsCacheResidentBytes(leaf) == n * indexBytes,
-        "the stump caches one member list");
+  check(cache.find(tree, 0) == nullptr, "leaf cache: nothing is kept at first");
+  const int* const kept = keep(tree, 0, 40, 1);
+  check(kept != nullptr && *kept == 1 && holds(tree, 0, 1) &&
+          cache.numBytesUsed() == 40,
+        "leaf cache: a root's is found");
+  check(cache.find(other, 0) == nullptr,
+        "leaf cache: one tree's is not another's");
 
-  Rule rule;
-  rule.variableIndex = 0;
-  rule.setSplitIndex(50);
-  tree.birth(store, 0, rule, z.data(), w.data());
-  int32_t left = tree.at(0).leftChild, right = left + 1;
-  size_t leftObs = tree.at(left).numObservations;
-  check(leftObs >= 32 && tree.at(right).numObservations >= 32,
-        "both grown children are cacheable");
-  leaf.logIntegratedLikelihoodForNode(tree, tree.rowsAt(left),
-                                      z.data(), w.data(), k, sigmaSq,
-                                      left);
-  leaf.logIntegratedLikelihoodForNode(tree, tree.rowsAt(right),
-                                      z.data(), w.data(), k, sigmaSq,
-                                      right);
-  check(TestPeer::statisticsCacheResidentBytes(leaf) == 2 * n * indexBytes,
-        "the children cache beside the root's now-dead entry");
+  int32_t left = birth(0, 50);
+  check(cache.find(tree, left) == nullptr &&
+          cache.find(tree, left + 1) == nullptr,
+        "leaf cache: a birth's leaves have none");
+  keep(tree, left, 20, 2);
+  keep(tree, left + 1, 20, 3);
+  check(holds(tree, 0, 1) && holds(tree, left, 2) &&
+          holds(tree, left + 1, 3) && cache.numBytesUsed() == 80,
+        "leaf cache: each leaf's own is found, and the node above keeps its");
+  tree.unsplitLeaf(0);
+  tree.rows().reset();
+  check(holds(tree, 0, 1), "leaf cache: a birth not taken leaves its leaf's");
+  cache.dropAllButLeaves(tree);
+  check(holds(tree, 0, 1) && cache.numBytesUsed() == 40,
+        "leaf cache: the leaves of a birth not taken make room");
 
-  // the draw runs on the settled tree, where the root really is interior
-  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-  ext_rng_setSeed(rng, 8123u);
-  double draw[2];
-  leaf.drawFromPosteriorForNode(rng, tree, tree.rowsAt(left),
-                                z.data(), w.data(), k, sigmaSq,
-                                left, draw);
-  check(TestPeer::statisticsCacheResidentBytes(leaf) == n * indexBytes,
-        "the draw releases the interior root's entry");
+  check(birth(0, 10) == left && cache.find(tree, left) == nullptr,
+        "leaf cache: a node used again does not find what was kept under it");
+  cache.dropAllButLeaves(tree);
+  check(cache.numBytesUsed() == 0 && cache.find(tree, 0) == nullptr,
+        "leaf cache: a node that splits makes room");
+  keep(tree, left, 60, 4);
+  check(keep(tree, left + 1, 60, 5) == nullptr &&
+          cache.find(tree, left + 1) == nullptr && holds(tree, left, 4) &&
+          cache.numBytesUsed() == 60,
+        "leaf cache: a leaf past the budget is not kept, and costs no other");
+  check(keep(tree, left, 90, 6) != nullptr && holds(tree, left, 6) &&
+          cache.numBytesUsed() == 90,
+        "leaf cache: one kept again takes its own room first");
+  check(keep(tree, left, 110, 7) == nullptr &&
+          cache.find(tree, left) == nullptr && cache.numBytesUsed() == 0,
+        "leaf cache: one that no longer fits is dropped, not served");
 
-  // a slot recycled onto a much smaller leaf gives the old capacity back
-  tree.takeBack(0, store);
-  rule.setSplitIndex(10);
-  tree.birth(store, 0, rule, z.data(), w.data());
-  int32_t small = tree.at(0).leftChild;
-  size_t smallObs = tree.at(small).numObservations;
-  check(smallObs >= 32 && 2 * smallObs < leftObs,
-        "the recycled slot's membership shrank past the capacity bound");
-  leaf.logIntegratedLikelihoodForNode(tree, tree.rowsAt(small),
-                                      z.data(), w.data(), k, sigmaSq,
-                                      small);
-  leaf.logIntegratedLikelihoodForNode(tree, tree.rowsAt(small + 1),
-                                      z.data(), w.data(), k, sigmaSq,
-                                      small + 1);
-  check(TestPeer::statisticsCacheResidentBytes(leaf) == n * indexBytes,
-        "the recycled slot holds its membership, not its old capacity");
-
-  // an accepted death frees the pair without touching either freed node, so
-  // both still read as bottom; only the walk to the root tells them apart
-  int32_t freed = tree.at(0).leftChild;
-  tree.orphanChildren(0);
-  tree.releasePair(freed);
+  keep(tree, left, 10, 8);
   tree.place(store);
-  leaf.drawFromPosteriorForNode(rng, tree, tree.rowsAt(0),
-                                z.data(), w.data(), k, sigmaSq, 0,
-                                draw);
-  check(TestPeer::statisticsCacheResidentBytes(leaf) == n * indexBytes,
-        "the draw releases the pair the death freed");
+  check(cache.find(tree, left) == nullptr,
+        "leaf cache: rows placed again are new rows");
+  keep(tree, left, 10, 9);
+  bool threw = false;
+  try {
+    cache.keep(tree, left, 10, [](int&) { throw std::bad_alloc(); });
+  } catch (const std::bad_alloc&) {
+    threw = true;
+  }
+  check(threw && cache.find(tree, left) == nullptr &&
+          cache.numBytesUsed() == 0,
+        "leaf cache: one whose making fails is not kept");
 
-  // capacity policy, never a value: what the pruned cache serves is bitwise
-  // what a leaf that never cached anything computes
-  LinearGaussianLeaf cold;
-  cold.scale = scale;
-  cold.initialize(store, columns, 1);
-  check(leaf.logIntegratedLikelihoodForNode(tree, tree.rowsAt(0),
-                                            z.data(), w.data(), k,
-                                            sigmaSq, 0) ==
-        cold.logIntegratedLikelihoodForNode(tree, tree.rowsAt(0),
-                                            z.data(), w.data(), k,
-                                            sigmaSq, 0),
-        "the pruned cache scores the scanned score");
-  ext_rng* rngCold = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-  ext_rng_setSeed(rng, 4231u);
-  ext_rng_setSeed(rngCold, 4231u);
-  double drawWarm[2], drawCold[2];
-  leaf.drawFromPosteriorForNode(rng, tree, tree.rowsAt(0),
-                                z.data(), w.data(), k, sigmaSq, 0,
-                                drawWarm);
-  cold.drawFromPosteriorForNode(rngCold, tree, tree.rowsAt(0),
-                                z.data(), w.data(), k, sigmaSq,
-                                0, drawCold);
-  check(drawWarm[0] == drawCold[0] && drawWarm[1] == drawCold[1],
-        "the pruned cache draws the scanned draw");
-  ext_rng_destroy(rngCold);
-  ext_rng_destroy(rng);
-
-  printf("ok: linear leaf statistics cache prune\n");
+  tree.initialize(n);
+  keep(tree, 0, 10, 10);
+  tree.initialize(n);
+  check(cache.find(tree, 0) == nullptr,
+        "leaf cache: a tree begun again finds nothing of its past");
+  cache.clear();
+  check(cache.numBytesUsed() == 0 && keep(tree, 0, 100, 11) != nullptr,
+        "leaf cache: emptied, it has its budget back");
+  printf("ok: leaf cache\n");
 }
 
 // Past eight leaf covariates the node statistics no longer fit a stack
@@ -3544,10 +3523,8 @@ static void testLinearLeafWide(ext_rng* rng) {
     check(std::fabs(form - sigmaSq * epsSq) <= 1e-10 * sigmaSq * epsSq,
           "a wide linear leaf's draw is the dense posterior's");
 
-    // the root's entry is priced as its member list and its p x p block
-    check(TestPeer::statisticsCacheUsedBytes(leaf) ==
-            n * sizeof(index_t) + p * p * sizeof(double),
-          "the cache prices a wide entry's crossproduct");
+    check(TestPeer::crossproductBytes(leaf) == p * p * sizeof(double),
+          "a wide leaf's crossproduct is counted by its size");
   }
   printf("ok: linear leaf past eight covariates\n");
 }
@@ -8277,7 +8254,7 @@ static void testGPLeafKernelCache(ext_rng*) {
   size_t leafColumns[] = {0};
   leaf.initialize(leafStore, leafColumns, 1, nullptr, 60);
   const size_t leafSize = 50;  // >= minCachedLeafSize so the cache engages
-  leafTree.at(0).numObservations = leafSize;
+  leafTree.giveRows(0, leafSize);
   std::vector<index_t> leafRows(leafSize);
   std::iota(leafRows.begin(), leafRows.end(), index_t{0});
 
@@ -8292,6 +8269,7 @@ static void testGPLeafKernelCache(ext_rng*) {
 
   std::iota(leafRows.begin(), leafRows.end(),
             static_cast<index_t>(n - leafSize));
+  leafTree.giveRows(0, leafSize);
   double reroutedScore = leaf.logIntegratedLikelihoodForNode(
     leafTree, leafRows.data(), y.data(), nullptr, k, sigmaSq, 0);
   leaf.regatherTrainingCovariates(leafStore);  // drop the kernel cache
@@ -8301,7 +8279,7 @@ static void testGPLeafKernelCache(ext_rng*) {
   check(reroutedScore == rescannedScore, "member re-route rebuilds the kernel");
 
   // covariate move under standing members: the cache cannot see it - the
-  // members are the key - so only the regather can drop it. This is the half
+  // rows' mark is the key - so only the regather can drop it. This is the half
   // the sampler-level comparison above cannot reach: a leaf that regathered
   // its values but kept the kernel built over the old ones would separate the
   // two chains up there just the same.
@@ -8337,10 +8315,10 @@ static void testGPLeafKernelCache(ext_rng*) {
   printf("ok: gp leaf kernel cache\n");
 }
 
-// A gp leaf's kernel is kept from 32 rows on for as long as its node has as
-// many, and a leaf over the cap is one constant from one normal, at a size on
-// either side of the first. Its data come from its own generator, so the shared
-// streams the later tests read stay where they were.
+// A gp leaf's kernel is kept from 32 rows on for as long as its node has the
+// same ones, and a leaf over the cap is one constant from one normal, at a size
+// on either side of the first. Its data come from its own generator, so the
+// shared streams the later tests read stay where they were.
 static void testGPLeafSizes() {
   const size_t n = 110;
   ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
@@ -8372,13 +8350,10 @@ static void testGPLeafSizes() {
     // read straight after beginTreeDraw: the node's next lookup would rebuild
     // a dropped entry
     leaf.beginTreeDraw(tree);
-    bool isKept = TestPeer::holdsKernelEntry(leaf, tree, 0);
-    tree.at(0).numObservations = numMembers - 1;
-    leaf.beginTreeDraw(tree);
-    check(isKept == (numMembers >= 32) &&
-            !TestPeer::holdsKernelEntry(leaf, tree, 0),
-          "a cached gp kernel outlives a sweep and not a resized leaf");
-    tree.at(0).numObservations = numMembers;
+    bool isKept = TestPeer::keepsKernel(leaf, tree, 0);
+    tree.giveRows(0, numMembers);
+    check(isKept == (numMembers >= 32) && !TestPeer::keepsKernel(leaf, tree, 0),
+          "a gp leaf's kernel outlives a sweep and not its rows");
 
     GPGaussianLeaf capped;
     capped.scale = scale;
@@ -14292,7 +14267,7 @@ void runModelTests(ext_rng* rng) {
   testLinearLeafRoundingCheck();
   testLinearLeafSums();
   testLinearLeafStatisticsCache();
-  testLinearLeafStatisticsCachePrune();
+  testLeafCache();
   testLinearLeafWide(rng);
   testLinearLeafEndToEnd(rng);
   testLinearLeafFormats(rng);

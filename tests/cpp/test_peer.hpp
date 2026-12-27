@@ -84,12 +84,11 @@ struct TestPeer {
   static bool leafMapIsWide(const LeafMap& map) {
     return map.leaves_.index() != 0;
   }
-  /// Calls visit(map) for the map of the training rows of each forest that
-  /// keeps one, then for each map of the test rows, the variance forest's last.
+  /// Calls visit(map) for the map of the training rows of each mean forest,
+  /// then for each map of the test rows, the variance forest's last.
   template <IntegrableLeafModel L, typename R, typename Visit>
   static void eachLeafMap(Chain<L, R>& chain, Visit&& visit) {
-    if constexpr (Chain<L, R>::leafIsConstant)
-      for (auto& forest : chain.forests_) visit(forest.leafOf);
+    for (auto& forest : chain.forests_) visit(forest.leafOf);
     for (auto& forest : chain.forests_) visit(forest.testLeaves.leafOf_);
     if (chain.varianceForest_) visit(chain.varianceForest_->testLeaves.leafOf_);
   }
@@ -102,25 +101,18 @@ struct TestPeer {
       if (maxByteNodes == 0) map.provideFor(1);
     });
   }
-  /// The leaf forest \p f's tree \p t has each row in, by the chain's own
-  /// record: its map, or its list, where a row out of its leaf's ascending
-  /// order is given none.
+  /// The leaf forest \p f's tree \p t has each row in, by the chain's map.
   template <IntegrableLeafModel L, typename R>
   static std::vector<std::int32_t> leafOfRows(const Chain<L, R>& chain,
                                               std::size_t f, std::size_t t) {
     const auto& forest = chain.forests_[f];
-    const std::size_t n = chain.data_.numObservations;
-    if constexpr (Chain<L, R>::leafIsConstant) {
-      std::vector<std::int32_t> result(n);
-      for (std::size_t i = 0; i < n; ++i)
-        result[i] = static_cast<std::int32_t>(forest.leafOf.at(t, i));
-      return result;
-    } else {
-      return leafOfListed(forest.trees[t], forest.indexBuffer.data() + t * n,
-                          n);
-    }
+    std::vector<std::int32_t> result(chain.data_.numObservations);
+    for (std::size_t i = 0; i < result.size(); ++i)
+      result[i] = static_cast<std::int32_t>(forest.leafOf.at(t, i));
+    return result;
   }
-  /// leafOfRows() for variance tree \p j.
+  /// leafOfRows() for variance tree \p j, by its list: a row out of its leaf's
+  /// ascending order is given none.
   template <IntegrableLeafModel L, typename R>
   static std::vector<std::int32_t> varianceLeafOfRows(const Chain<L, R>& chain,
                                                       std::size_t j) {
@@ -170,8 +162,7 @@ struct TestPeer {
     };
     for (const auto& forest : chain.forests_)
       for (std::size_t t = 0; t < forest.numTrees; ++t) {
-        if constexpr (Chain<L, R>::leafIsConstant)
-          if (!forest.leafOf.holds(forest.trees[t].nodes.size())) return false;
+        if (!forest.leafOf.holds(forest.trees[t].nodes.size())) return false;
         bool holds = routes(forest.trees[t],
                             leafOfRows(chain, static_cast<std::size_t>(
                               &forest - chain.forests_.data()), t),
@@ -713,14 +704,12 @@ struct TestPeer {
     chain.response_->refreshLatents(chain.rng_, chain.combinedFits(),
                                     chain.sigma_);
   }
-  /// Every forest's linear-leaf crossproduct cache given no budget, so each
-  /// node statistic is a fresh scan.
+  /// Has every forest's linear leaf keep no crossproduct, so that each is
+  /// summed anew.
   template <typename R>
-  static void disableStatisticsCache(Chain<LinearGaussianLeaf, R>& chain) {
-    for (Forest<LinearGaussianLeaf, R>& forest : chain.forests_) {
-      forest.leaf.clearStatisticsCache();
-      forest.leaf.statisticsCacheBudget_ = 0;
-    }
+  static void keepNoCrossproducts(Chain<LinearGaussianLeaf, R>& chain) {
+    for (Forest<LinearGaussianLeaf, R>& forest : chain.forests_)
+      forest.leaf.crossproducts_.setBudget(0);
   }
   /// totalFits re-derived from the leaf tables in tree order, for a test that
   /// writes the tables directly.
@@ -1005,13 +994,9 @@ struct TestPeer {
 
   // Leaf and response models
 
-  static std::size_t statisticsCacheResidentBytes(
-    const LinearGaussianLeaf& leaf) {
-    return leaf.statisticsCacheResidentBytes();
-  }
-  /// The bytes the crossproduct cache prices against its budget.
-  static std::size_t statisticsCacheUsedBytes(const LinearGaussianLeaf& leaf) {
-    return leaf.statisticsCacheUsedBytes_;
+  /// The bytes of crossproducts the linear leaf keeps.
+  static std::size_t crossproductBytes(const LinearGaussianLeaf& leaf) {
+    return leaf.crossproducts_.numBytesUsed();
   }
   /// The linear leaf's standardized training covariates, row-major.
   static const double* linearCovariates(const LinearGaussianLeaf& leaf) {
@@ -1148,17 +1133,11 @@ struct TestPeer {
   static bool takesNoiseForm(double priorVariance, double minNoise) {
     return GPGaussianLeaf::takesNoiseForm(priorVariance, minNoise);
   }
-  /// Whether the kernel cache holds an entry for the tree's node. Read it
-  /// before the node's next score or draw, whose lookup rebuilds a dropped
-  /// entry.
-  static bool holdsKernelEntry(const GPGaussianLeaf& leaf, const Tree& tree,
-                               std::int32_t nodeIndex) {
-    std::size_t index = static_cast<std::size_t>(nodeIndex);
-    for (const auto& cache : leaf.kernelCaches_)
-      if (cache.tree == &tree)
-        return index < cache.nodes.size() &&
-               !cache.nodes[index].members.empty();
-    return false;
+  /// Whether the gp leaf keeps a kernel for the rows the tree's node has. Read
+  /// it before the node's next score or draw, which makes one.
+  static bool keepsKernel(const GPGaussianLeaf& leaf, const Tree& tree,
+                          std::int32_t nodeIndex) {
+    return leaf.kernels_.find(tree, nodeIndex) != nullptr;
   }
   /// The residual-variance posterior's degrees of freedom, nu_0 + #{w_i > 0}
   /// over the model's own precisions, nu_0 + sum of the counts over the rows

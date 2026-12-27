@@ -74,12 +74,8 @@ namespace bartcore {
     static const double* covariates(const LinearGaussianLeaf& leaf) {
       return leaf.u_.data();
     }
-    static bool wouldHit(
-      const LinearGaussianLeaf& leaf,
-      const Tree& tree,
-      const index_t* rows
-    ) {
-      return leaf.lookupCrossproduct(tree, rows, 0) != nullptr;
+    static bool wouldHit(const LinearGaussianLeaf& leaf, const Tree& tree) {
+      return leaf.crossproducts_.find(tree, 0) != nullptr;
     }
     static void statistics(
       const LinearGaussianLeaf& leaf,
@@ -119,7 +115,6 @@ namespace {
     bartcore::Tree tree;
     bartcore::LinearGaussianLeaf leaf;
     const double* u = nullptr; // standardized, row-major n x q
-    bool swapped = false;      // members 0 and 1 traded, for a forced miss
 
     const index_t* members() const { return rows.data(); }
   };
@@ -191,19 +186,17 @@ namespace {
     b.u = bartcore::TestPeer::covariates(b.leaf);
   }
 
-  // ---- The emulated cache: today's member-list key, any payload ----
+  // ---- The emulated cache: the leaf's key, the mark of its rows, and any
+  // payload ----
   struct Cache {
-    std::vector<index_t> members;
+    std::uint64_t rowsMark = 0;
     std::vector<double> payload;
     mutable std::size_t lookups = 0, hits = 0; // the bench's own check
     const double* lookup(const Bench& b) const {
       if (b.n < minCachedLeafSize)
         return nullptr;
       ++lookups;
-      if (
-        members.size() != b.n ||
-        std::memcmp(members.data(), b.members(), b.n * sizeof(index_t)) != 0
-      )
+      if (rowsMark != b.tree.at(0).rowsMark)
         return nullptr;
       ++hits;
       return payload.data();
@@ -211,12 +204,12 @@ namespace {
     void store(const Bench& b, const double* values, std::size_t size) {
       if (b.n < minCachedLeafSize)
         return;
-      members.assign(b.members(), b.members() + b.n);
+      rowsMark = b.tree.at(0).rowsMark;
       payload.assign(values, values + size);
     }
     // keys the entry and hands back a payload of size doubles to fill
     double* storeInPlace(const Bench& b, std::size_t size) {
-      members.assign(b.members(), b.members() + b.n);
+      rowsMark = b.tree.at(0).rowsMark;
       payload.resize(size);
       return payload.data();
     }
@@ -587,7 +580,7 @@ namespace {
   bool selfCheckFailed = false;
 
   // The copy's statistics against the shipped leaf's, U'WU and U'Wz bit for
-  // bit: at a miss on both sides (a member order neither cache holds), then,
+  // bit: at a miss on both sides (rows marked as neither cache holds), then,
   // where the leaf is cached, at a hit on both sides.
   bool statisticsPinned(Bench& b, Scratch& s) {
     std::size_t p = b.p;
@@ -598,12 +591,9 @@ namespace {
     };
     const double* z = b.z.data();
     const double* w = b.w.data();
-    if (b.n >= 2) {
-      std::swap(b.rows[0], b.rows[1]);
-      b.swapped = !b.swapped;
-    }
+    b.tree.giveRows(0, b.n);
     bool cached = b.n >= minCachedLeafSize;
-    bool ok = !bartcore::TestPeer::wouldHit(b.leaf, b.tree, b.members());
+    bool ok = !bartcore::TestPeer::wouldHit(b.leaf, b.tree);
     bartcore::TestPeer::statistics(
       b.leaf,
       b.tree,
@@ -617,7 +607,7 @@ namespace {
     copyStatistics(b, s, &cache);
     ok = ok && same();
     if (cached) {
-      ok = ok && bartcore::TestPeer::wouldHit(b.leaf, b.tree, b.members());
+      ok = ok && bartcore::TestPeer::wouldHit(b.leaf, b.tree);
       bartcore::TestPeer::statistics(
         b.leaf,
         b.tree,
@@ -629,10 +619,6 @@ namespace {
       );
       copyStatistics(b, s, &cache);
       ok = ok && same() && cache.hits == 1;
-    }
-    if (b.n >= 2) { // the member order the leaf came with
-      std::swap(b.rows[0], b.rows[1]);
-      b.swapped = !b.swapped;
     }
     if (!ok)
       selfCheckFailed = true;
@@ -802,12 +788,7 @@ namespace {
   const char* armNames[] = {"leaf", "copy", "copyfast", "factor"};
   bool armCached(int arm) { return arm != aFactor; }
 
-  struct ArmState {
-    Cache cache;
-    bool swapped = false; // the member order this arm last saw
-  };
-
-  double callArm(int arm, Bench& b, double k, Scratch& s, ArmState& st) {
+  double callArm(int arm, Bench& b, double k, Scratch& s, Cache& cache) {
     switch (arm) {
     case aLeaf:
       return b.leaf.logIntegratedLikelihoodForNode(
@@ -820,25 +801,19 @@ namespace {
         0
       );
     case aCopy:
-      return todayCopy(b, k, s, &st.cache);
+      return todayCopy(b, k, s, &cache);
     case aFast:
-      return copyFast(b, k, s, st.cache);
+      return copyFast(b, k, s, cache);
     default:
       return factor(b, k, s);
     }
   }
 
-  // A miss: two members trade places wherever the order is the one this arm
-  // last saw, so every member-list key fails and is re-stored (the shipped
-  // leaf's and the emulated ones) whatever the other arms did between.
-  inline void perturb(Bench& b, ArmState& st, bool miss) {
-    if (!miss || b.n < 2)
-      return;
-    if (b.swapped == st.swapped) {
-      std::swap(b.rows[0], b.rows[1]);
-      b.swapped = !b.swapped;
-    }
-    st.swapped = b.swapped;
+  // A miss: the rows are marked anew, as a move that gave the node others
+  // would, so that no cache has them.
+  inline void perturb(Bench& b, bool miss) {
+    if (miss)
+      b.tree.giveRows(0, b.n);
   }
 
   double timeBatch(
@@ -846,14 +821,14 @@ namespace {
     Bench& b,
     double k,
     Scratch& s,
-    ArmState& st,
+    Cache& cache,
     bool miss,
     std::size_t reps
   ) {
     auto t0 = Clock::now();
     for (std::size_t r = 0; r < reps; ++r) {
-      perturb(b, st, miss);
-      sink = sink + callArm(arm, b, k, s, st);
+      perturb(b, miss);
+      sink = sink + callArm(arm, b, k, s, cache);
     }
     return std::chrono::duration<double, std::nano>(Clock::now() - t0).count() /
            static_cast<double>(reps);
@@ -911,12 +886,12 @@ namespace {
             for (int arm = 0; arm < numArms; ++arm)
               if (miss || armCached(arm))
                 arms.push_back(arm);
-            std::vector<ArmState> state(numArms);
+            std::vector<Cache> caches(numArms);
             std::vector<std::size_t> reps(numArms, 1);
             std::vector<std::vector<double>> t(numArms);
             for (int arm : arms) { // warm (a hit needs a stored entry) and size
-              timeBatch(arm, b, k, s, state[arm], miss, 1);
-              double one = timeBatch(arm, b, k, s, state[arm], miss, 3);
+              timeBatch(arm, b, k, s, caches[arm], miss, 1);
+              double one = timeBatch(arm, b, k, s, caches[arm], miss, 3);
               reps[arm] = std::max<std::size_t>(
                 1,
                 static_cast<std::size_t>(batchNs / std::max(one, 1.0))
@@ -926,13 +901,13 @@ namespace {
               for (std::size_t i = 0; i < arms.size(); ++i) {
                 int arm = arms[(i + round) % arms.size()];
                 t[arm].push_back(
-                  timeBatch(arm, b, k, s, state[arm], miss, reps[arm])
+                  timeBatch(arm, b, k, s, caches[arm], miss, reps[arm])
                 );
               }
             // every timed call of an emulated cache missed, or hit, as asked
             // (a hit mode's one miss is its warming call)
             for (int arm : {aCopy, aFast}) {
-              const Cache& c = state[arm].cache;
+              const Cache& c = caches[arm];
               if (b.n < minCachedLeafSize)
                 continue;
               ++cacheTotal;
@@ -943,12 +918,12 @@ namespace {
             if (b.n >= minCachedLeafSize) {
               bool asAsked = true;
               for (int call = 0; call < 4; ++call) {
-                perturb(b, state[aLeaf], miss);
+                perturb(b, miss);
                 asAsked =
                   asAsked &&
-                  bartcore::TestPeer::wouldHit(b.leaf, b.tree, b.members()) ==
+                  bartcore::TestPeer::wouldHit(b.leaf, b.tree) ==
                     !miss;
-                sink = sink + callArm(aLeaf, b, k, s, state[aLeaf]);
+                sink = sink + callArm(aLeaf, b, k, s, caches[aLeaf]);
               }
               ++shippedTotal;
               shippedAsAsked += asAsked;

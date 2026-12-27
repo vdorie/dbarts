@@ -10,6 +10,7 @@
 #include <numeric>
 #include <string>
 #include <type_traits>
+#include <unordered_map>
 
 namespace {
 
@@ -117,6 +118,9 @@ public:
   Drive(const Table& table, std::size_t maxNodes)
     : table_(table), maxNodes_(maxNodes), room_(table.numRows(), maxNodes),
       scratch_(table.numRows()), rows_(room_.rows(scratch_)) {
+    for (std::size_t i = 0; i < table.numRows(); ++i)
+      numberOfRow_.push_back(
+        static_cast<std::uint64_t>(runif01() * 0x1p53) * 2u + 1u);
     tree_.initialize(table.numRows());
     rows_.reset();
     hold();
@@ -149,6 +153,7 @@ public:
     expect(parted_, "new rules part them as a walk does, and count them");
     expect(summed_, "two leaves are summed as their lists are");
     expect(weighed_, "the weights of a merged leaf are those of its rows");
+    expect(marked_, "a mark names one set of rows, and a node let go has none");
   }
 
   std::size_t numNodes() const { return tree_.nodes.size(); }
@@ -248,7 +253,10 @@ private:
     before_ = tree_;
     tree_.splitLeaf(node, table_.drawRule());
     sumTwo(node, true);
-    settle(taken);
+    if (taken)
+      rows_.keep(table_.data, tree_);
+    else
+      tree_.unsplitLeaf(node);
   }
 
   void change(bool taken) {
@@ -258,12 +266,17 @@ private:
     const std::int32_t node = drawFrom(interior);
     choose(node);
     before_ = tree_;
+    Tree::SubtreeSnapshot snapshot;
+    tree_.snapshotSubtree(node, snapshot);
     tree_.at(node).rule = table_.drawRule();
     if (tree_.childrenAreBottom(node))
       sumTwo(node, true);
     else
       part(node);
-    settle(taken);
+    if (taken)
+      rows_.keep(table_.data, tree_);
+    else
+      tree_.restoreSubtree(snapshot);
   }
 
   void merge(bool taken) {
@@ -275,30 +288,45 @@ private:
     if (interior.empty()) return;
     const std::int32_t node = drawFrom(interior);
     choose(node);
-    before_ = tree_;
-    const std::int32_t pair = tree_.at(node).leftChild;
+    const Node unmerged = tree_.at(node);
     tree_.orphanChildren(node);
     const index_t* const list = part(node);
     const std::size_t count = tree_.at(node).numObservations;
     const std::vector<index_t> its(list, list + count);
-    weighed_ &= rows_.template sumOfWeights<double>(table_.weights.data()) ==
-                sumRows(table_.y.data(), OneList{its.data(), count},
-                        RowWeights<LeafSum::weightAndResponse>{
-                          table_.weights.data()})
-                  .weight;
+    if constexpr (std::is_same_v<typename Room::Rows, MappedRows>)
+      weighed_ &= rows_.template sumOfWeights<double>(table_.weights.data()) ==
+                  sumRows(table_.y.data(), OneList{its.data(), count},
+                          RowWeights<LeafSum::weightAndResponse>{
+                            table_.weights.data()})
+                    .weight;
     if (taken) {
       rows_.keep(table_.data, tree_);
-      tree_.releasePair(pair);
+      tree_.releasePair(unmerged.leftChild);
     } else {
-      tree_ = before_;
+      tree_.at(node) = unmerged;
     }
   }
 
-  void settle(bool taken) {
-    if (taken)
-      rows_.keep(table_.data, tree_);
-    else
-      tree_ = before_;
+  /// Holds each node's mark to the rows it had wherever it was seen before.
+  void holdMarks() {
+    std::vector<std::uint64_t> rowsOfNode(tree_.nodes.size(), 0);
+    for (std::size_t i = 0; i < table_.numRows(); ++i)
+      for (std::int32_t at =
+             tree_.findBottomNodeForObservation(table_.data, i);
+           at != invalidNode; at = tree_.at(at).parent)
+        rowsOfNode[static_cast<std::size_t>(at)] += numberOfRow_[i];
+    std::vector<std::int32_t> live;
+    tree_.fillSubtree(0, live);
+    std::vector<std::uint8_t> isLive(tree_.nodes.size(), 0);
+    for (const std::int32_t node : live) {
+      const std::size_t index = static_cast<std::size_t>(node);
+      isLive[index] = 1;
+      const std::uint64_t mark = tree_.at(node).rowsMark;
+      marked_ &= mark != 0 && rowsOfMark_.try_emplace(mark, rowsOfNode[index])
+                                  .first->second == rowsOfNode[index];
+    }
+    for (std::size_t index = 0; index < isLive.size(); ++index)
+      marked_ &= isLive[index] != 0 || tree_.nodes[index].rowsMark == 0;
   }
 
   /// Holds every leaf's rows to a walk.
@@ -316,6 +344,7 @@ private:
       next += tree_.at(leaf).numObservations;
     }
     held_ &= countsAreThoseOfTheirRows(0);
+    holdMarks();
   }
 
   const Table& table_;
@@ -325,8 +354,11 @@ private:
   typename Room::Rows rows_;
   Tree tree_, before_;
   std::vector<std::uint8_t> isUnder_;
+  // a set of rows is known by the sum of its rows' numbers here
+  std::vector<std::uint64_t> numberOfRow_;
+  std::unordered_map<std::uint64_t, std::uint64_t> rowsOfMark_;
   bool held_ = true, listed_ = true, parted_ = true, summed_ = true,
-       weighed_ = true;
+       weighed_ = true, marked_ = true;
 };
 
 }  // namespace

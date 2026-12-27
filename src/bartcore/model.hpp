@@ -34,6 +34,7 @@
 
 #include "compiler.hpp"
 #include "data.hpp"
+#include "leaf_cache.hpp"
 #include "logsum.hpp"
 #include "paths.hpp"
 #include "pgrows.hpp"
@@ -90,6 +91,7 @@ concept VectorLeafModel = RowScoredLeafModel<L> && L::hasVectorParams &&
            const index_t* rows, const double* v, double d, std::int32_t node,
            double* out, std::size_t i) {
     { leaf.numParams() } -> std::same_as<std::size_t>;
+    { leaf.beginTreeDraw(tree) } -> std::same_as<void>;
     { leaf.drawFromPosteriorForNode(rng, tree, rows, v, v, d, d, node, out) }
       -> std::same_as<void>;
     { leaf.drawFromPrior(rng, d, out) } -> std::same_as<void>;
@@ -162,6 +164,7 @@ concept FunctionLeafModel = RowScoredLeafModel<L> && L::hasFunctionParams &&
   requires(const L leaf, ext_rng* rng, const Tree& tree, const index_t* rows,
            const double* v, double d, std::int32_t node, double* fits,
            std::size_t i) {
+    { leaf.isConstantAt(i) } -> std::same_as<bool>;
     { leaf.beginTreeDraw(tree) } -> std::same_as<void>;
     { leaf.drawFromPosteriorForNode(rng, tree, rows, v, v, d, d, node, fits) }
       -> std::same_as<FunctionLeafDrawStats>;
@@ -3039,8 +3042,8 @@ struct LinearGaussianLeaf {
     crossproductScratch_.assign(p * p, 0.0);
     projectionScratch_.assign(p, 0.0);
     rowScratch_.assign(p, 0.0);
-    statisticsCacheBudget_ =
-      statisticsCacheTotalBudgetBytes / (numChains == 0 ? 1 : numChains);
+    crossproducts_.setBudget(crossproductBudgetBytes /
+                             (numChains == 0 ? 1 : numChains));
     reinitialize(data, supplied, rows);
   }
 
@@ -3055,7 +3058,7 @@ struct LinearGaussianLeaf {
   void reinitialize(const ColumnStore& data,
                     const SuppliedStandardization& supplied = {},
                     const LeafRows& rows = {}) {
-    clearStatisticsCache();
+    crossproducts_.clear();
     std::size_t numColumns = numCovariates_;
     numObservations_ = data.numObservations;
     means_.assign(numColumns, 0.0);
@@ -3082,7 +3085,7 @@ struct LinearGaussianLeaf {
   /// across in-place value changes. Whole-data replacement re-initializes
   /// instead, refreshing the constants the way setData rebuilds the cut grid.
   void regatherTrainingCovariates(const ColumnStore& data) {
-    clearStatisticsCache();
+    crossproducts_.clear();
     for (std::size_t j = 0; j < numCovariates_; ++j) {
       const double* column = data.rawColumn(columns_[j]);
       for (std::size_t i = 0; i < numObservations_; ++i)
@@ -3091,12 +3094,12 @@ struct LinearGaussianLeaf {
     }
   }
 
-  /// Drop the crossproduct cache when U'WU's other inputs change: the case
+  /// Empties crossproducts_ when U'WU's other inputs change: the case
   /// weights (setWeights) or the per-sweep Polya-Gamma refresh of a latent
   /// family; and when a stored state is installed, which must leave nothing of
   /// the chain's own past. Covariate and whole-data mutations clear it through
   /// the two regather paths above.
-  void invalidateStatistics() const { clearStatisticsCache(); }
+  void invalidateStatistics() const { crossproducts_.clear(); }
 
   /// Regather the test covariates under the training standardization; called
   /// whenever the store's test data changes.
@@ -3129,6 +3132,12 @@ struct LinearGaussianLeaf {
     for (std::size_t j = 0; j < numCovariates_; ++j)
       result += params[j + 1] * uTest_[i + j * numTestObservations_];
     return result;
+  }
+
+  /// Before the draws of \p tree's leaves: the U'WU of leaves it proposed and
+  /// did not keep make room.
+  void beginTreeDraw(const Tree& tree) const {
+    crossproducts_.dropAllButLeaves(tree);
   }
 
   /// log integral of prod N(z_i; b0 + b'u_i, sigma^2 / w_i) against the
@@ -3183,10 +3192,6 @@ struct LinearGaussianLeaf {
                                 double residualVariance, int32_t nodeIndex,
                                 double* out) const {
     std::size_t p = numParams();
-    // the draw runs on the settled tree (a rejected move has already rolled
-    // back), so this is the one point where a slot that is not a live leaf
-    // really is dead rather than mid-proposal
-    releaseStaleStatisticsEntries(tree);
     const std::size_t numObs = tree.at(nodeIndex).numObservations;
     if (numObs == 0) {
       for (std::size_t a = 0; a < p; ++a) out[a] = 0.0;
@@ -3372,40 +3377,40 @@ private:
     solveLowerTriangularTransposed(lower, p, out);
   }
 
-  /// Bytes the crossproduct cache holds resident in member lists - vector
-  /// capacity, not the live member count the budget prices. A footprint read
-  /// for tests; the draw's prune and the store's capacity bound are what keep
-  /// the two within a factor of two of each other.
-  std::size_t statisticsCacheResidentBytes() const {
-    std::size_t bytes = 0;
-    for (const TreeStatisticsCache& cache : statisticsCaches_)
-      for (const CachedNodeStatistics& entry : cache.nodes)
-        bytes += entry.members.capacity() * sizeof(index_t);
-    return bytes;
-  }
-
   /// One pass over the node's rows: crossproduct receives the full
   /// symmetric U'WU (row-major (q+1) x (q+1), leading intercept column) and
-  /// projection U'Wz. U'WU is served from the crossproduct cache when the
-  /// node's member list matches an entry; the residual-dependent projection
-  /// always rescans. A served value is bitwise the fresh scan's, since the
-  /// entry was built by the identical fused loop over the same members,
-  /// covariates, and weights.
+  /// projection U'Wz. U'WU is served from crossproducts_ where that has it for
+  /// the rows the node has, bitwise what the pass would sum, since the same
+  /// loop summed it over the same rows, covariates and weights; the
+  /// residual-dependent projection is summed anew every time.
   void accumulateNodeStatistics(const Tree& tree, const index_t* rows,
                                 const double* y, const double* weights,
                                 int32_t nodeIndex, double* crossproduct,
                                 double* projection) const {
     const std::size_t n = tree.at(nodeIndex).numObservations, p = numParams();
-    const double* cached = lookupCrossproduct(tree, rows, nodeIndex);
-    if (cached != nullptr) {
+    const bool isKept = n >= minCachedLeafSize;
+    const std::vector<double>* const kept =
+      isKept ? crossproducts_.find(tree, nodeIndex) : nullptr;
+    if (kept != nullptr) {
       BARTCORE_COUNT_PATH(LinearGaussianLeaf, Path::leafRowsKept);
       sumNodeRows<false>(rows, n, y, weights, crossproduct, projection);
-      std::memcpy(crossproduct, cached, p * p * sizeof(double));
-    } else {
-      sumNodeRows<true>(rows, n, y, weights, crossproduct, projection);
-      storeCrossproduct(tree, rows, nodeIndex, crossproduct);
+      std::copy(kept->begin(), kept->end(), crossproduct);
+      return;
     }
+    sumNodeRows<true>(rows, n, y, weights, crossproduct, projection);
+    if (isKept)
+      crossproducts_.keep(tree, nodeIndex, p * p * sizeof(double),
+                          [&](std::vector<double>& held) {
+                            held.assign(crossproduct, crossproduct + p * p);
+                          });
   }
+
+  /// Leaves below this are summed anew: their U'WU is cheap and churns fast.
+  static constexpr std::size_t minCachedLeafSize = 32;
+  /// The most bytes of kept U'WU, split across chains at initialize: the size
+  /// of one grows as q^2 with no cap on q.
+  static constexpr std::size_t crossproductBudgetBytes =
+    static_cast<std::size_t>(256) << 20;
 
   /// The most covariates whose sums are taken with their number a constant.
   static constexpr std::size_t maxFixedCovariates = 4;
@@ -3503,153 +3508,6 @@ private:
         matrix[b * p + a] = matrix[a * p + b];
   }
 
-  /// One leaf's cached U'WU (row-major p x p), tagged with the exact ordered
-  /// member list that built it. Coherence: every lookup re-validates by
-  /// comparing that list against the node's rows, so any structural
-  /// move or rejected-move rollback that alters membership fails the compare
-  /// and rebuilds - the key is rollback-stable with no per-move hook. U'WU's
-  /// other inputs (covariates, weights) are held fixed within a cache
-  /// lifetime by clearing wholesale from the two covariate regathers and from
-  /// invalidateStatistics (weights, a stored state); within a sweep the score
-  /// and draw phases see identical weights, so a served value is bitwise the
-  /// fresh scan's.
-  struct CachedNodeStatistics {
-    std::vector<index_t> members;
-    std::vector<double> crossproduct;  // p * p while members is non-empty
-  };
-  struct TreeStatisticsCache {
-    const Tree* tree = nullptr;
-    std::vector<CachedNodeStatistics> nodes;  // arena-indexed
-  };
-
-  /// Leaves below this rescan; their U'WU is cheap and churns fast.
-  static constexpr std::size_t minCachedLeafSize = 32;
-  /// Byte ceiling over cached entries, member lists and crossproducts,
-  /// split across chains at initialize; when spent, further leaves rescan
-  /// (still correct, just uncached). The ceiling counts live bytes, so it
-  /// bounds residency only because the two sources of untracked bytes are
-  /// bounded in turn: dead slots are released at the draw, and a live slot's
-  /// retained member capacity is held under twice its member count by the
-  /// store below. What escapes is sizeof(CachedNodeStatistics) per arena slot
-  /// ever touched - kilobytes per tree, not megabytes. The crossproduct is
-  /// counted because it grows as q^2 with no cap on q.
-  static constexpr std::size_t statisticsCacheTotalBudgetBytes =
-    static_cast<std::size_t>(256) << 20;
-
-  /// Bytes an entry of numObs members holds against the budget; an empty
-  /// entry holds none, its crossproduct released with its members.
-  std::size_t statisticsEntryBytes(std::size_t numObs) const {
-    if (numObs == 0) return 0;
-    std::size_t p = numParams();
-    return numObs * sizeof(index_t) + p * p * sizeof(double);
-  }
-
-  TreeStatisticsCache& statisticsCacheForTree(const Tree& tree) const {
-    for (TreeStatisticsCache& cache : statisticsCaches_)
-      if (cache.tree == &tree) return cache;
-    statisticsCaches_.emplace_back();
-    statisticsCaches_.back().tree = &tree;
-    return statisticsCaches_.back();
-  }
-
-  void clearStatisticsCache() const {
-    statisticsCaches_.clear();
-    statisticsCacheUsedBytes_ = 0;
-  }
-
-  /// The node's cached U'WU when its ordered member list matches, else null.
-  const double* lookupCrossproduct(const Tree& tree, const index_t* rows,
-                                   int32_t nodeIndex) const {
-    std::size_t numObs = tree.at(nodeIndex).numObservations;
-    if (numObs < minCachedLeafSize) return nullptr;
-    TreeStatisticsCache& cache = statisticsCacheForTree(tree);
-    std::size_t index = static_cast<std::size_t>(nodeIndex);
-    if (index >= cache.nodes.size()) return nullptr;
-    const CachedNodeStatistics& entry = cache.nodes[index];
-    if (entry.members.size() == numObs &&
-        std::memcmp(entry.members.data(), rows, numObs * sizeof(index_t)) == 0)
-      return entry.crossproduct.data();
-    return nullptr;
-  }
-
-  /// Record the freshly scanned U'WU for the node, subject to the byte budget.
-  void storeCrossproduct(const Tree& tree, const index_t* rows,
-                         int32_t nodeIndex, const double* crossproduct) const {
-    std::size_t numObs = tree.at(nodeIndex).numObservations;
-    if (numObs < minCachedLeafSize) return;
-    std::size_t p = numParams();
-    TreeStatisticsCache& cache = statisticsCacheForTree(tree);
-    std::size_t index = static_cast<std::size_t>(nodeIndex);
-    if (index >= cache.nodes.size()) cache.nodes.resize(index + 1);
-    CachedNodeStatistics& entry = cache.nodes[index];
-    std::size_t oldBytes = statisticsEntryBytes(entry.members.size());
-    std::size_t newBytes = statisticsEntryBytes(numObs);
-    if (statisticsCacheUsedBytes_ - oldBytes + newBytes >
-        statisticsCacheBudget_) {
-      if (!entry.members.empty()) {
-        statisticsCacheUsedBytes_ -= oldBytes;
-        // give the pages back, not just the count: over the budget is
-        // exactly where a retained capacity would be least affordable
-        std::vector<index_t>().swap(entry.members);
-        std::vector<double>().swap(entry.crossproduct);
-      }
-      return;
-    }
-    statisticsCacheUsedBytes_ += newBytes - oldBytes;
-    // assign alone would park the largest membership this slot ever held for
-    // the life of the run - a recycled arena slot that once held half the
-    // data keeps 4*n/2 bytes behind a member list of 40. Reallocating when
-    // the retained capacity has run to twice the membership bounds the
-    // untracked excess at one times the tracked bytes while leaving the
-    // common re-store, where membership barely moves, allocation-free.
-    if (entry.members.capacity() > 2 * numObs)
-      std::vector<index_t>().swap(entry.members);
-    entry.members.assign(rows, rows + numObs);
-    entry.crossproduct.assign(crossproduct, crossproduct + p * p);
-  }
-
-  /// True when the arena slot holds a bottom node of the live tree: it is in
-  /// the arena, has no children, and its parent chain reaches the root
-  /// through links that still claim it. A slot freed by an accepted death
-  /// keeps both its invalid left child and its stale parent index, so the
-  /// walk up - not isBottom alone - is what tells the two apart.
-  static bool isLiveBottomNode(const Tree& tree, std::size_t index) {
-    if (index >= tree.nodes.size()) return false;
-    int32_t node = static_cast<int32_t>(index);
-    if (!tree.at(node).isBottom()) return false;
-    while (node != 0) {
-      int32_t parent = tree.at(node).parent;
-      if (parent == invalidNode) return false;
-      int32_t left = tree.at(parent).leftChild;
-      if (left != node && left + 1 != node) return false;
-      node = parent;
-    }
-    return true;
-  }
-
-  /// Release the entries of slots that are no longer live leaves - interior
-  /// nodes an accepted grow left behind, slots an accepted death freed - and
-  /// with them the member-list capacity that would otherwise sit in the
-  /// arena until the cache is cleared wholesale. Bytes tracked against the
-  /// budget go back with them, so the budget prices live leaves only.
-  ///
-  /// Capacity policy, never a value: every lookup re-validates its member
-  /// list, so a released entry can only cost a rescan, and a rescan is
-  /// bitwise what the entry would have served.
-  void releaseStaleStatisticsEntries(const Tree& tree) const {
-    for (TreeStatisticsCache& cache : statisticsCaches_) {
-      if (cache.tree != &tree) continue;
-      for (std::size_t index = 0; index < cache.nodes.size(); ++index) {
-        CachedNodeStatistics& entry = cache.nodes[index];
-        if (entry.members.empty() || isLiveBottomNode(tree, index)) continue;
-        statisticsCacheUsedBytes_ -= statisticsEntryBytes(entry.members.size());
-        std::vector<index_t>().swap(entry.members);
-        std::vector<double>().swap(entry.crossproduct);
-      }
-      return;
-    }
-  }
-
   std::size_t numCovariates_ = 0;
   std::size_t numObservations_ = 0;
   std::size_t numTestObservations_ = 0;
@@ -3658,13 +3516,14 @@ private:
   std::vector<std::uint8_t> fromAllRows_;
   std::vector<double> u_;      // standardized, row-major n x q
   std::vector<double> uTest_;  // standardized, column-major numTest x q
-  mutable std::vector<TreeStatisticsCache> statisticsCaches_;
-  mutable std::size_t statisticsCacheUsedBytes_ = 0;
-  std::size_t statisticsCacheBudget_ = statisticsCacheTotalBudgetBytes;
+  // Each leaf's U'WU, row-major p x p. The covariates and the weights it was
+  // summed over are held fixed for as long as one is kept: both regathers and
+  // invalidateStatistics() empty it.
+  mutable LeafCache<std::vector<double>> crossproducts_;
   // Node-statistic scratch sized at initialize, (q + 1)^2, q + 1 and q + 1,
   // the last a row of U during the sums and M's diagonal during a draw below
   // the switch: no cap on q, so it cannot live on the stack. Touched only on
-  // the owning chain's thread, as the statistics cache is; the test-row
+  // the owning chain's thread, as crossproducts_ is; the test-row
   // replay reads fitForTestObservation, which needs none.
   mutable std::vector<double> crossproductScratch_ = std::vector<double>(1),
     projectionScratch_ = std::vector<double>(1),
@@ -3766,8 +3625,7 @@ struct GPGaussianLeaf {
     numCovariates_ = numColumns;
     columns_.assign(columns, columns + numColumns);
     maxLeafSize_ = maxLeafSize;
-    kernelCacheBudget_ =
-      kernelCacheTotalBudgetBytes / (numChains == 0 ? 1 : numChains);
+    kernels_.setBudget(kernelBudgetBytes / (numChains == 0 ? 1 : numChains));
     if (lengthscales != nullptr)
       suppliedLengthscales_.assign(lengthscales, lengthscales + numColumns);
     else
@@ -3787,7 +3645,7 @@ struct GPGaussianLeaf {
   void reinitialize(const ColumnStore& data,
                     const SuppliedStandardization& supplied = {},
                     const LeafRows& rows = {}) {
-    clearKernelCaches();
+    kernels_.clear();
     std::size_t numColumns = numCovariates_;
     numObservations_ = data.numObservations;
     means_.assign(numColumns, 0.0);
@@ -3826,7 +3684,7 @@ struct GPGaussianLeaf {
   /// constants and lengthscales, for the predictor-mutation surface; the
   /// prior's calibration is sticky across in-place value changes.
   void regatherTrainingCovariates(const ColumnStore& data) {
-    clearKernelCaches();
+    kernels_.clear();
     for (std::size_t j = 0; j < numCovariates_; ++j) {
       const double* column = data.rawColumn(columns_[j]);
       double* u = u_.data() + j * numObservations_;
@@ -3859,8 +3717,12 @@ struct GPGaussianLeaf {
   void setLengthscales(const double* lengthscales) {
     suppliedLengthscales_.assign(lengthscales, lengthscales + numCovariates_);
     lengthscales_ = suppliedLengthscales_;
-    clearKernelCaches();
+    kernels_.clear();
   }
+
+  /// Whether a leaf of \p numObs rows is over the size cap, and so scored and
+  /// drawn as a constant leaf: from its node's sums, which no other leaf reads.
+  bool isConstantAt(std::size_t numObs) const { return numObs > maxLeafSize_; }
 
   /// Reset the per-draw prediction cache before one tree's parameter sweep;
   /// draws fill it node by node and the test-fit loop reads it while the
@@ -3870,7 +3732,7 @@ struct GPGaussianLeaf {
     nodeAlphaOffset_.assign(tree.nodes.size(), -1);
     alphaBuffer_.clear();
     memberBuffer_.clear();
-    evictStaleKernelEntries(tree);
+    kernels_.dropAllButLeaves(tree);
   }
 
   /// score = -0.5 log det V + 0.5 log det(sigma^2 W^-1)
@@ -3895,7 +3757,7 @@ struct GPGaussianLeaf {
     std::size_t numObs = tree.at(nodeIndex).numObservations;
     if (numObs == 0) return 0.0;
     ++tally_.evaluations;
-    if (numObs > maxLeafSize_) {
+    if (isConstantAt(numObs)) {
       ++tally_.fallbacks;
       ConstantGaussianLeaf fallback{scale};
       return fallback.logIntegratedLikelihoodForNode(tree, y, weights, k,
@@ -3911,12 +3773,11 @@ struct GPGaussianLeaf {
     bool vague = priorIsVague(priorVariance(s2));
     double kernelScale = vague ? 1.0 : s2;
 
-    const CachedLeafKernel* entry =
-      cachedKernelForNode(tree, members, nodeIndex, numObs);
-    if (entry != nullptr) {
+    if (const LeafKernel* const kept =
+          keptKernel(tree, members, nodeIndex, numObs)) {
       cholV_.resize(numObs * numObs);
       for (std::size_t a = 0; a < numObs * numObs; ++a)
-        cholV_[a] = entry->kernel[a] * kernelScale;
+        cholV_[a] = kept->kernel[a] * kernelScale;
     } else {
       gatherLeafCovariates(members, numObs);
       buildKernel(numObs, cholV_);
@@ -3960,7 +3821,7 @@ struct GPGaussianLeaf {
       return FunctionLeafDrawStats();
     }
     ++tally_.evaluations;
-    if (numObs > maxLeafSize_) {
+    if (isConstantAt(numObs)) {
       ++tally_.fallbacks;
       ConstantGaussianLeaf fallback{scale};
       double value = fallback.drawFromPosteriorForNode(rng, tree, k,
@@ -3994,7 +3855,7 @@ struct GPGaussianLeaf {
       return FunctionLeafDrawStats();
     }
     ++tally_.evaluations;
-    if (numObs > maxLeafSize_) {
+    if (isConstantAt(numObs)) {
       ++tally_.fallbacks;
       ConstantGaussianLeaf fallback{scale};
       double value = fallback.drawFromPrior(rng, k);
@@ -4068,7 +3929,7 @@ struct GPGaussianLeaf {
       return;
     }
     ++tally_.evaluations;
-    if (numObs > maxLeafSize_) {
+    if (isConstantAt(numObs)) {
       ++tally_.fallbacks;
       blocks.push_back(0.0);
       blocks.push_back(fits[members[0]]);
@@ -4319,89 +4180,37 @@ private:
                                  static_cast<double>(numObs)};
   }
 
-  /// One leaf's cached correlation kernel (nugget included) and its lower
-  /// Cholesky factor, tagged with the sorted member list that built it. The
-  /// kernel depends only on membership and the fixed lengthscales - not
-  /// sigma, k, or the response - so entries survive across sweeps until
-  /// an accepted move re-routes observations; every lookup re-validates by
-  /// comparing the member list, making a hit bitwise identical to a fresh
-  /// build with no invalidation hooks to miss. A vacant slot has an empty
-  /// member list.
-  struct CachedLeafKernel {
-    std::vector<index_t> members;
+  /// One leaf's correlation kernel (nugget included) and its lower Cholesky
+  /// factor, functions of its rows and the lengthscales alone: neither sigma,
+  /// k nor the response enters.
+  struct LeafKernel {
     std::vector<double> kernel;
-    std::vector<double> cholK;  // filled lazily by the first draw
-  };
-  struct TreeKernelCache {
-    const Tree* tree = nullptr;
-    std::vector<CachedLeafKernel> nodes;  // arena-indexed
+    std::vector<double> cholK;  // filled by the first draw
   };
 
   /// Leaves below this recompute; their kernels are cheap and churn fast.
   static constexpr std::size_t minCachedLeafSize = 32;
-  /// Hard byte ceiling over all cached kernels, split evenly across chains
-  /// at initialize; when spent, further leaves recompute (still correct,
-  /// just uncached).
-  static constexpr std::size_t kernelCacheTotalBudgetBytes =
+  /// The most bytes of kept kernels, split evenly across chains at initialize.
+  static constexpr std::size_t kernelBudgetBytes =
     static_cast<std::size_t>(256) << 20;
 
-  static std::size_t kernelEntryBytes(std::size_t numObs) {
-    return numObs * sizeof(index_t) +
-           2 * numObs * numObs * sizeof(double);
-  }
-
-  TreeKernelCache& kernelCacheForTree(const Tree& tree) const {
-    for (TreeKernelCache& cache : kernelCaches_)
-      if (cache.tree == &tree) return cache;
-    kernelCaches_.emplace_back();
-    kernelCaches_.back().tree = &tree;
-    return kernelCaches_.back();
-  }
-
-  void clearKernelCaches() const {
-    kernelCaches_.clear();
-    kernelCacheUsedBytes_ = 0;
-  }
-
-  /// The validated cache entry for a leaf, building the kernel into a fresh
-  /// entry when none matches and the budget allows; null when the leaf is
-  /// too small to bother or the budget refuses, in which case the caller
-  /// computes into scratch. The returned pointer is valid until the next
-  /// cache mutation, which no caller spans.
-  CachedLeafKernel* cachedKernelForNode(const Tree& tree,
-                                        const index_t* members,
-                                        int32_t nodeIndex,
-                                        std::size_t numObs) const {
+  /// The kernel kept for a leaf's rows, built where there is none yet; null
+  /// where the leaf is too small to bother or the budget is spent, and the
+  /// caller computes into scratch. Stands until the next is asked for.
+  LeafKernel* keptKernel(const Tree& tree, const index_t* members,
+                         int32_t nodeIndex, std::size_t numObs) const {
     if (numObs < minCachedLeafSize) return nullptr;
-    TreeKernelCache& cache = kernelCacheForTree(tree);
-    std::size_t index = static_cast<std::size_t>(nodeIndex);
-    if (index >= cache.nodes.size()) cache.nodes.resize(index + 1);
-    CachedLeafKernel& entry = cache.nodes[index];
-    if (entry.members.size() == numObs &&
-        std::memcmp(entry.members.data(), members,
-                    numObs * sizeof(index_t)) == 0) {
+    if (LeafKernel* const kept = kernels_.find(tree, nodeIndex)) {
       BARTCORE_COUNT_PATH(GPGaussianLeaf, Path::leafRowsKept);
-      return &entry;
+      return kept;
     }
-
-    std::size_t oldBytes = kernelEntryBytes(entry.members.size());
-    std::size_t newBytes = kernelEntryBytes(numObs);
-    if (kernelCacheUsedBytes_ - oldBytes + newBytes > kernelCacheBudget_) {
-      if (!entry.members.empty()) {
-        kernelCacheUsedBytes_ -= oldBytes;
-        entry = CachedLeafKernel();
-      }
-      return nullptr;
-    }
-    entry = CachedLeafKernel();  // release any stale capacity
-    kernelCacheUsedBytes_ -= oldBytes;
-    gatherLeafCovariates(members, numObs);
-    buildKernel(numObs, entry.kernel);
-    // the members are the entry's key, so they go in last: an allocation
-    // failure part way leaves an entry no leaf matches
-    entry.members.assign(members, members + numObs);
-    kernelCacheUsedBytes_ += newBytes;
-    return &entry;
+    return kernels_.keep(tree, nodeIndex, 2 * numObs * numObs * sizeof(double),
+                         [&](LeafKernel& held) {
+                           // the capacity of a larger leaf's goes with it
+                           held = LeafKernel();
+                           gatherLeafCovariates(members, numObs);
+                           buildKernel(numObs, held.kernel);
+                         });
   }
 
   /// The leaf's correlation kernel and lower Cholesky factor for a draw,
@@ -4412,15 +4221,14 @@ private:
                               int32_t nodeIndex, std::size_t numObs,
                               const double** kernel,
                               const double** cholK) const {
-    CachedLeafKernel* entry =
-      cachedKernelForNode(tree, members, nodeIndex, numObs);
-    if (entry != nullptr) {
-      if (entry->cholK.empty()) {
-        entry->cholK.assign(entry->kernel.begin(), entry->kernel.end());
-        choleskyDecompose(entry->cholK.data(), numObs);
+    if (LeafKernel* const kept =
+          keptKernel(tree, members, nodeIndex, numObs)) {
+      if (kept->cholK.empty()) {
+        kept->cholK.assign(kept->kernel.begin(), kept->kernel.end());
+        choleskyDecompose(kept->cholK.data(), numObs);
       }
-      *kernel = entry->kernel.data();
-      *cholK = entry->cholK.data();
+      *kernel = kept->kernel.data();
+      *cholK = kept->cholK.data();
       return;
     }
     gatherLeafCovariates(members, numObs);
@@ -4465,11 +4273,10 @@ private:
     bool vague = priorIsVague(priorVariance(s2));
     double kernelScale = vague ? 1.0 : s2;
 
-    const CachedLeafKernel* entry =
-      cachedKernelForNode(tree, members, nodeIndex, numObs);
     const double* kernel;
-    if (entry != nullptr) {
-      kernel = entry->kernel.data();
+    if (const LeafKernel* const kept =
+          keptKernel(tree, members, nodeIndex, numObs)) {
+      kernel = kept->kernel.data();
     } else {
       gatherLeafCovariates(members, numObs);
       buildKernel(numObs, kernel_);
@@ -4786,32 +4593,6 @@ private:
     }
   }
 
-  /// Drop entries whose node no longer exists, is no longer a bottom node,
-  /// or whose member count changed, keeping the budget for live leaves. An
-  /// entry whose count stands but whose members moved stays until its next
-  /// lookup, which re-validates against the members and rebuilds; a comparison
-  /// here would pay for that twice. Hygiene, not correctness.
-  void evictStaleKernelEntries(const Tree& tree) const {
-    for (TreeKernelCache& cache : kernelCaches_) {
-      if (cache.tree != &tree) continue;
-      for (std::size_t index = 0; index < cache.nodes.size(); ++index) {
-        CachedLeafKernel& entry = cache.nodes[index];
-        if (entry.members.empty()) continue;
-        bool live = index < tree.nodes.size();
-        if (live) {
-          const Node& node(tree.at(static_cast<int32_t>(index)));
-          live = node.isBottom() &&
-                 node.numObservations == entry.members.size();
-        }
-        if (!live) {
-          kernelCacheUsedBytes_ -= kernelEntryBytes(entry.members.size());
-          entry = CachedLeafKernel();
-        }
-      }
-      break;
-    }
-  }
-
   std::size_t numCovariates_ = 0;
   std::size_t numObservations_ = 0;
   std::size_t numTestObservations_ = 0;
@@ -4860,11 +4641,9 @@ private:
   mutable std::vector<index_t> memberBuffer_;
   mutable std::vector<double> nodeConstant_;         // arena-indexed
   mutable std::vector<std::ptrdiff_t> nodeAlphaOffset_;  // -1 = constant
-  // the cross-sweep kernel cache, keyed by tree address (stable for a
-  // chain's lifetime) and node arena index
-  mutable std::vector<TreeKernelCache> kernelCaches_;
-  mutable std::size_t kernelCacheUsedBytes_ = 0;
-  std::size_t kernelCacheBudget_ = kernelCacheTotalBudgetBytes;
+  // Each leaf's kernel. Emptied where the covariates or the lengthscales it was
+  // built from move.
+  mutable LeafCache<LeafKernel> kernels_;
 
   friend struct TestPeer;
 };

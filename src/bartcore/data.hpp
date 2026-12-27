@@ -31,7 +31,7 @@ struct TestPeer;
 using xint_t = std::uint16_t;
 
 /// Per-observation GATHER INDEX type for lists of rows (RowScratch,
-/// Forest/VarianceForest::indexBuffer): a subscript into the n-length columns,
+/// VarianceForest::indexBuffer): a subscript into the n-length columns,
 /// narrowed from size_t to halve them. Must match the C kernel index type
 /// misc_index_t (pinned by a static_assert in tree.hpp); DISTINCT from
 /// length/count storage, which stays size_t. Capped by a guard that

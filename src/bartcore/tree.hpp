@@ -239,6 +239,10 @@ struct Node {
   int32_t leftChild = invalidNode;
   Rule rule;
   size_t numObservations = 0;
+  // Which set of rows those are, among all that any node of the tree has had
+  // since the tree was made (Tree::giveRows): two nodes with one mark, or one
+  // node with it at two times, have the same rows. 0 is no set's.
+  std::uint64_t rowsMark = 0;
   // Constant-leaf sufficient statistic (sum w, sum wz), each what sumRows()
   // gives for the leaf's rows; sumWeights is the effective count (n
   // unweighted). Raw sum wz^2 cancels in every MH ratio.
@@ -316,6 +320,10 @@ void mergeLeafParameters(size_t numLeaves, WeightOf&& weightOf,
 }
 
 class Tree {
+  struct OfAnyCount {
+    bool operator()(size_t) const { return true; }
+  };
+
 public:
   std::vector<Node> nodes;
   // Pooled categorical masks: rules on columns of more than 63 categories
@@ -331,9 +339,14 @@ public:
     freePairs.clear();
     maskPool.clear();
     maskPoolHighWater_ = minMaskPoolCompactionSize;
-    Node root;
-    root.numObservations = numObservations;
-    nodes.push_back(root);
+    nodes.emplace_back();
+    giveRows(0, numObservations);
+  }
+
+  /// Gives a node \p count rows, not known to be a set any node has had.
+  void giveRows(int32_t nodeIndex, size_t count) {
+    at(nodeIndex).numObservations = count;
+    at(nodeIndex).rowsMark = ++lastRowsMark_;
   }
 
   size_t maskPoolMark() const { return maskPool.size(); }
@@ -808,12 +821,14 @@ public:
   /// Takes the sums of each leaf at or below \p nodeIndex, in double whatever
   /// the residual is held in, its rows being as forEachLeaf() has them, each
   /// leaf's ascending. Null rows are a root's that is a leaf: all there are.
-  template <typename ResidT>
+  /// Where \p isRead is given, only those of the leaves whose count it takes.
+  template <typename ResidT, typename IsRead = OfAnyCount>
   void sumLeaves(int32_t nodeIndex, const index_t* rows, const ResidT* y,
-                 const double* weights) {
+                 const double* weights, const IsRead& isRead = {}) {
     withRowWeights(weights, [&](auto rowWeights) {
       forEachLeaf(nodeIndex, rows,
                   [&](int32_t leaf, const index_t* its, size_t count) {
+        if (!isRead(count)) return;
         at(leaf).setSums(sumRows(y, OneList{its, count}, rowWeights));
       });
     });
@@ -879,8 +894,8 @@ public:
   /// Gives a node's left child \p numOnLeft of its rows and the right the rest.
   void setChildCounts(int32_t nodeIndex, size_t numOnLeft) {
     const Node& node(at(nodeIndex));
-    at(node.leftChild).numObservations = numOnLeft;
-    at(node.leftChild + 1).numObservations = node.numObservations - numOnLeft;
+    giveRows(node.leftChild, numOnLeft);
+    giveRows(node.leftChild + 1, node.numObservations - numOnLeft);
   }
 
   /// Takes every training row from the root to its leaf by the rules as they
@@ -970,7 +985,12 @@ public:
     return result;
   }
 
-  void releasePair(int32_t pair) { freePairs.push_back(pair); }
+  /// Gives back a pair the tree no longer reaches. It names no rows from here
+  /// on, so nothing kept for a leaf by its mark is found under it.
+  void releasePair(int32_t pair) {
+    freePairs.push_back(pair);
+    at(pair).rowsMark = at(pair + 1).rowsMark = 0;
+  }
 
   /// Room for one more released pair, so the release a rejected birth or an
   /// accepted death makes allocates nothing.
@@ -1460,8 +1480,8 @@ private:
   }
 
   void clearCountsBelow(int32_t i) {
-    Node& node(at(i));
-    node.numObservations = 0;
+    giveRows(i, 0);
+    const Node& node(at(i));
     if (node.isBottom()) return;
     clearCountsBelow(node.leftChild);
     clearCountsBelow(node.leftChild + 1);
@@ -1931,6 +1951,8 @@ private:
   }
 
   std::vector<int32_t> freePairs;
+  // the last mark given, which no initialize() takes back
+  std::uint64_t lastRowsMark_ = 0;
   // set by a build from flat nodes, cleared by the collapse that merges
   bool holdsSplitOutsideInterval_ = false;
   // set by stageFromFlat, cleared by the collapse that merges

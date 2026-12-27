@@ -73,7 +73,8 @@ private:
 class MappedRows {
 public:
   MappedRows(LeafMap& map, std::size_t t, RowScratch& scratch)
-    : map_(map), t_(t), scratch_(scratch) {
+    : map_(map), t_(t), scratch_(scratch), list_(scratch.list()),
+      spare_(scratch.spare()) {
     assert(scratch.numRows() >= map.numRows());
   }
 
@@ -110,6 +111,7 @@ public:
   void choose(const Tree& tree, std::int32_t nodeIndex) {
     node_ = nodeIndex;
     split_ = false;
+    inOrder_ = nullptr;
     std::vector<std::int32_t>& leaves = scratch_.leaves_;
     leaves.clear();
     tree.fillBottom(nodeIndex, leaves);
@@ -124,10 +126,9 @@ public:
   /// is asked for.
   const index_t* listLeaves(const Tree& tree) {
     const std::vector<std::int32_t>& leaves = scratch_.leaves_;
-    index_t* const list = scratch_.list();
     if (leaves.size() == 1) {
-      listInOrder(list);
-      return list;
+      listInOrder(list_);
+      return inOrder_ = list_;
     }
     std::vector<index_t>& next = scratch_.nextOfLeaf_;
     next.resize(tree.nodes.size());
@@ -139,30 +140,38 @@ public:
     map_.withRows([&](auto rowsOf) {
       const LeafOfRow leafOf{rowsOf(t_)};
       const auto put = [&](std::size_t i) BARTCORE_ALWAYS_INLINE {
-        list[next[leafOf(i)]++] = static_cast<index_t>(i);
+        list_[next[leafOf(i)]++] = static_cast<index_t>(i);
       };
       if (node_ == 0) {
         for (std::size_t i = 0; i < numRows(); ++i) put(i);
       } else {
-        index_t* const inOrder = scratch_.spare();
-        const std::size_t count = listInOrder(inOrder);
-        for (std::size_t k = 0; k < count; ++k) put(inOrder[k]);
+        const std::size_t count = listInOrder(spare_);
+        for (std::size_t k = 0; k < count; ++k) put(spare_[k]);
+        inOrder_ = spare_;
       }
     });
-    return list;
+    return list_;
   }
 
   /// The chosen rows parted among the leaves now below their node, which get
   /// their counts (Tree::partitionBelow). The list stands until the next is
   /// asked for, and is for the caller to part further.
   index_t* split(const ColumnStore& data, Tree& tree) {
-    index_t* const list = scratch_.list();
     // a split root's rows are all there are, and nothing reads their list
-    if (node_ != 0 || tree.at(0).isBottom()) listInOrder(list);
-    tree.partitionBelow(data, node_, list, scratch_.spare());
+    if (node_ != 0 || tree.at(0).isBottom()) {
+      if (inOrder_ == spare_)
+        std::swap(list_, spare_);
+      else if (inOrder_ == nullptr)
+        listInOrder(list_);
+    }
+    inOrder_ = nullptr;
+    tree.partitionBelow(data, node_, list_, spare_);
     split_ = true;
-    return list;
+    return list_;
   }
+
+  /// Room for as many rows as split() lists, to part them further with.
+  index_t* spare() { return spare_; }
 
   /// Gives the children of the chosen rows' node, both leaves, their counts and
   /// sums, and lists no row: what split() and Tree::sumLeaves() would, to the
@@ -204,7 +213,7 @@ public:
       auto* const leafOf = rowsOf(t_);
       const RecordLeaf record{leafOf};
       if (split_)
-        tree.forEachLeaf(node_, scratch_.list(), record);
+        tree.forEachLeaf(node_, list_, record);
       else
         forEachBlockOf(leafOf, [&](index_t* rows, std::size_t count,
                                    index_t* spare) {
@@ -217,8 +226,8 @@ public:
   /// since they were placed. The list stands until the next is asked for.
   OneList rowsOfLeaf(const Tree& tree, std::int32_t leaf) {
     choose(tree, leaf);
-    const std::size_t count = listInOrder(scratch_.list());
-    return {scratch_.list(), count};
+    const std::size_t count = listInOrder(list_);
+    return {list_, count};
   }
 
 private:
@@ -303,8 +312,13 @@ private:
   LeafMap& map_;
   std::size_t t_;
   RowScratch& scratch_;
+  // the scratch's two lists, whichever way round
+  index_t* list_;
+  index_t* spare_;
   std::int32_t node_ = invalidNode;
-  bool split_ = false;  // whether scratch_.list() is what split() made
+  bool split_ = false;  // whether list_ is what split() made
+  // the one of the two that has the chosen rows ascending, if either does
+  const index_t* inOrder_ = nullptr;
 };
 
 /// Puts lists of rows in ascending order. Holds a bit a row.
@@ -381,7 +395,7 @@ public:
   /// them on to \p atLeaf leaf by leaf. Allocates nothing.
   template <typename AtLeaf>
   void place(const ColumnStore& data, Tree& tree, const AtLeaf& atLeaf) {
-    tree.at(0).numObservations = numRows_;
+    tree.giveRows(0, numRows_);
     if (tree.hasSingleNode()) reset();
     tree.partitionBelow(data, 0, rows_, scratch_.spare());
     tree.forEachLeaf(0, rows_, atLeaf);
@@ -409,17 +423,6 @@ public:
     if (node_ != 0 || tree.at(0).isBottom()) sorter_.sort(first_, count_, list);
     tree.partitionBelow(data, node_, list, scratch_.spare());
     return list;
-  }
-
-  /// The sum of \p weights over the chosen rows, now one leaf's, to the bit
-  /// what that leaf's sum of them would be beside a response held in ResidT.
-  /// Asked after split().
-  template <typename ResidT>
-  double sumOfWeights(const double* weights) const {
-    return sumRows<sumsPerNode<ResidT>>(weights,
-                                        OneList{scratch_.list(), count_},
-                                        RowWeights<LeafSum::response>{})
-      .response;
   }
 
   /// Puts the chosen rows where the tree now has them, as split() parted them.

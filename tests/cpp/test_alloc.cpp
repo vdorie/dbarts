@@ -2922,7 +2922,9 @@ void runWideningArms(const HarnessData& data, SamplerOptions options,
     "sweeps", &sweeps);
   refuse(sweepTestRows<Sampler<L>>, "sweeps that fit test rows");
   refuse([](Sampler<L>& s) { s.sampleTreesFromPrior(); }, "a prior tree draw");
-  refuse([](Sampler<L>& s) { s.growFromRoot(1); }, "a grow from the root");
+  // the leaves that take covariates grow no tree from its root
+  if constexpr (!CovariateLeafModel<L>)
+    refuse([](Sampler<L>& s) { s.growFromRoot(1); }, "a grow from the root");
 
   const auto install = [&](Sampler<L>& s) { s.setState(grown, nullptr); };
   refuse(install, "a state install");
@@ -3038,6 +3040,8 @@ void runAllocTests() {
                                         20261230u);
   runWideningArms<MonotoneConstantGaussianLeaf>(tested, monotone, "monotone",
                                                 20261231u);
+  runWideningArms<LinearGaussianLeaf>(tested, linear, "linear", 20270103u);
+  runWideningArms<GPGaussianLeaf>(tested, gp, "gp", 20270104u);
   runWideningForestsArm(data, 20270102u);
   runCreationArm();
   runMultinomialTestRowsArm(tested);

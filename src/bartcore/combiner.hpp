@@ -265,11 +265,13 @@ struct Forest {
   double kNumLeaves = 0.0;
 
   std::vector<Tree> trees;
-  // each tree's list of its rows (StoredRows); empty for the constant leaf,
-  // whose rows leafOf has
-  std::vector<index_t> indexBuffer;
+  // the leaf each observation is in, in each tree, and nothing else says where
+  // a tree's rows are (MappedRows). An accepted move writes to it, and so does
+  // whatever else changes a tree, so it always names the leaves of the trees
+  // held.
+  LeafMap leafOf;
   // dense per-tree fit slab (numObservations x numTrees, tree-major); empty for
-  // the constant leaf, which carries muByTree + leafOf instead
+  // the constant leaf, which carries muByTree instead
   std::vector<double> treeFits;
   std::vector<double> totalFits, totalTestFits;
   // which leaf each test row reaches in each live tree
@@ -278,14 +280,10 @@ struct Forest {
   // storage axis
   std::vector<ResidT> treeY;
   std::vector<double> paramByNode;
-  // constant leaf only: each live tree's node-indexed leaf values, and the
-  // bottom node each observation is in, so tree t's fit for observation i is
-  // muByTree[t][leafOf.at(t, i)]. Empty for vector and function leaves, which
-  // keep the dense treeFits slab. leafOf is patched on an accepted move and
-  // rewritten by whatever else changes a tree, so it always names the leaves
-  // of the trees held.
+  // constant leaf only: each live tree's node-indexed leaf values, so tree t's
+  // fit for observation i is muByTree[t][leafOf.at(t, i)]. Empty for vector and
+  // function leaves, which keep the dense treeFits slab.
   std::vector<std::vector<double>> muByTree;
-  LeafMap leafOf;
   // vector-parameter leaves: each live tree's parameter blocks, arena-
   // indexed with stride numParams and kept consistent with the tree's
   // structure between sweeps (fits are no longer constant per leaf, so

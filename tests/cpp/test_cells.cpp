@@ -352,8 +352,8 @@ SlowWay slowWays[] = {
    "so they end at some one",
    [](const Cell& cell) { return cell.numCovariates() > 4; }},
   {gpLeaves, Path::leafSumsByLeaf,
-   "not built yet: sums taken for those gp leaves alone that read them, the "
-   "ones too large for a kernel"},
+   "a gp leaf too large for a kernel is scored from sums, and few trees have "
+   "one"},
   {gpLeaves, Path::splitListed,
    "a gp leaf is scored and drawn from the covariates of its rows"},
   {gpLeaves, Path::positiveRowsCopied,

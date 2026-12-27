@@ -2233,18 +2233,18 @@ static void testLinearLeafCacheAcrossDraws() {
   ext_rng *rngA, *rngB;
   auto a = make(rngA);
   auto b = make(rngB);
-  TestPeer::disableStatisticsCache(b->chain(0));
+  TestPeer::keepNoCrossproducts(b->chain(0));
   std::vector<double> fitsA(n * numSamples), fitsB(n * numSamples);
   Results ra, rb;
   ra.trainingFits = fitsA.data();
   rb.trainingFits = fitsB.data();
   a->run(3, numSamples, ra);
   b->run(3, numSamples, rb);
-  check(TestPeer::statisticsCacheUsedBytes(a->chain(0).leaf()) > 0 &&
-          TestPeer::statisticsCacheUsedBytes(b->chain(0).leaf()) == 0,
-        "the sampler caches U'WU and the twin caches nothing");
+  check(TestPeer::crossproductBytes(a->chain(0).leaf()) > 0 &&
+          TestPeer::crossproductBytes(b->chain(0).leaf()) == 0,
+        "the sampler keeps U'WU and the twin keeps nothing");
   check(fitsA == fitsB,
-        "a linear leaf's sweeps draw as a twin's with no U'WU cache");
+        "a linear leaf's sweeps draw as a twin's that keeps no U'WU");
   a.reset();
   b.reset();
   ext_rng_destroy(rngA);
@@ -8054,7 +8054,7 @@ static void testMultinomial(ext_rng* rng) {
       forests[k].k = 2.0;
       forests[k].treeFits.assign(n, 0.0);
       forests[k].totalFits = f[k];
-      forests[k].indexBuffer.assign(n, 0);
+      forests[k].leafOf.reset(n, 1);
       forests[k].trees.resize(1);
       forests[k].trees[0].initialize(n);
       forests[k].muByTree.assign(1, std::vector<double>(1, leafValue[k]));
