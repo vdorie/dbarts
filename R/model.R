@@ -305,14 +305,8 @@ parsePriors <- function(
   # NULL); it only gates the leaf-model refusal and the fixed-k rule here, as
   # `multiForest` - whether this fit declares per-forest bases - gates the
   # second half of that same rule
-  if (
-    !is.null(monotone) &&
-      (is(leaf.prior, "dbartsLinearPrior") || is(leaf.prior, "dbartsGPPrior"))
-  ) {
-    stop(
-      "monotone constraints require the constant leaf; they are not ",
-      "supported with linear or gp leaf priors"
-    )
+  if (!is.null(monotone)) {
+    refuseMonotoneLeafCovariates(leaf.prior)
   }
   resolved <- resolveLeafPrior(
     leaf.prior,
@@ -732,6 +726,19 @@ resolveLeafHyperprior <- function(
   stop("'k' must be a positive scalar or a hyperprior specification")
 }
 
+## A monotone constraint orders constant leaves, so a linear or gp leaf prior is
+## refused beside one, at the fitting functions and at xbart.
+refuseMonotoneLeafCovariates <- function(leaf.prior) {
+  if (is(leaf.prior, "dbartsLinearPrior") || is(leaf.prior, "dbartsGPPrior")) {
+    stop(
+      "monotone constraints require the constant leaf; they are not ",
+      "supported with linear or gp leaf priors",
+      call. = FALSE
+    )
+  }
+  invisible(NULL)
+}
+
 ## The monotone direction vocabulary: the words, matched as base R matches a
 ## choice (case-sensitive, a unique abbreviation taken), and the codes as the
 ## numbers 1, -1 and 0 or as the strings c() makes of them when words and codes
@@ -1023,6 +1030,15 @@ resolveMonotone <- function(spec, data) {
     return(NULL)
   }
   list(directions = result, prior = spec$prior)
+}
+
+## The model under a constraint resolveMonotone gives: its directions and its
+## prior ride two attributes the C bridge reads into SamplerOptions; a copy or
+## reload rebuilds from the model, so both persist.
+withMonotone <- function(model, resolved) {
+  attr(model, "monotone") <- resolved$directions
+  attr(model, "monotone.prior") <- resolved$prior
+  model
 }
 
 # Whether `variance` states the constant variance: NULL, FALSE, an empty
@@ -3462,8 +3478,8 @@ interactions <- function(max.order = NULL, groups = NULL, forbid = NULL) {
 MONOTONE_PRIORS <- c("joint", "leaf")
 
 ## Per-predictor monotone constraint and the prior it is read under, passed as
-## monotone = to dbarts()/bart()/dbartsSpec(). directions is the vector the
-## plain shorthand takes, named or positional, so a predictor named "prior"
+## monotone = to dbarts()/bart()/dbartsSpec()/xbart(). directions is the vector
+## the plain shorthand takes, named or positional, so a predictor named "prior"
 ## needs nothing special; it resolves against the model matrix, and every
 ## element is validated, at fit time in resolveMonotone. prior is matched here.
 ## Not exported, like interactions().

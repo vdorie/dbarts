@@ -385,7 +385,7 @@ bart(
    \strong{Engine.}
 
    \item{storage}{
-     Passed through to \code{\link{dbartsControl}}; a \code{bart} formal. The precision in which a fit keeps its running residual, \code{"double"} (the default) or \code{"single"}. \code{"single"} changes the sampled values slightly and can be faster at about a million observations with several chains; see \code{dbartsControl}'s \code{storage}. It is supported only for continuous responses with constant leaves.
+     Passed through to \code{\link{dbartsControl}}; a \code{bart} formal. The precision in which a fit keeps its running residual, \code{"double"} (the default) or \code{"single"}. \code{"single"} changes the sampled values slightly and can be faster at about a million observations with several chains; see \code{dbartsControl}'s \code{storage}. It is supported only for continuous responses with constant leaves and no \code{monotone} constraint.
    }
    \item{updateState}{
      Passed through to \code{\link{dbartsControl}}. A logical setting the default behavior for many \code{\link[=dbartsSampler-class]{sampler}} methods with regards to the immediate updating of the cached state of the object; see \code{dbartsControl}'s \code{updateState}.

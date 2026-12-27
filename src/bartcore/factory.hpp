@@ -24,10 +24,9 @@ inline std::unique_ptr<SamplerBase> makeSampler(Args&&... args) {
   return sampler;
 }
 
-/// What a factory builds, which bounds the compositions it takes: one forest
-/// over predictors it is handed, one over a store built beforehand, or several
-/// forests, by amplitudes or by category.
-enum class SamplerForm { oneForest, oneForestOverStore, severalForests };
+/// What a factory builds, which bounds the compositions it takes: one forest,
+/// or several by amplitudes or by category.
+enum class SamplerForm { oneForest, severalForests };
 
 /// Whether any predictor carries a nonzero monotone direction (the constrained
 /// leaf's construction-time selector); a null spec or an all-zero vector keeps
@@ -76,7 +75,7 @@ inline bool leafCovariateDesignationIsValid(const SamplerOptions& options,
 ///
 /// - Trials belong to a kind that takes them.
 /// - A monotone constraint is the constant leaf's, on columns split by
-///   threshold, of one forest over predictors handed to the factory.
+///   threshold, of one forest.
 /// - Leaf covariates are one forest's, designated as
 ///   leafCovariateDesignationIsValid asks.
 /// - A variance forest stands beside one forest of unconstrained constant
@@ -98,7 +97,7 @@ inline bool compositionIsRefused(SamplerForm form,
 
   const bool monotone = monotoneConstraintIsActive(options, numPredictors);
   if (monotone) {
-    if (form != SamplerForm::oneForest) return true;
+    if (form == SamplerForm::severalForests) return true;
     for (std::size_t j = 0; j < numPredictors; ++j)
       if (options.monotoneDirections[j] != 0 && predictors.splitsBySubset(j))
         return true;
@@ -177,7 +176,7 @@ inline std::unique_ptr<SamplerBase> createSamplerOverStore(
   double sigmaDf, double sigmaRawScale, const SamplerOptions& options,
   ext_rng* const* rngs) {
   if (compositionIsRefused(
-        SamplerForm::oneForestOverStore, options,
+        SamplerForm::oneForest, options,
         responseFacts(responseKindFor(family, options.residualDf)), store,
         store.numPredictors))
     return nullptr;

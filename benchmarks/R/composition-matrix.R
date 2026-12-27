@@ -2040,7 +2040,7 @@ singleRefusals <- list(
   monotone = list(
     "gaussian",
     function() list(monotone = c(1L, 0L)),
-    singleFamilyText
+    "with constant leaves and no monotone constraint"
   ),
   linear = list(
     "gaussian",

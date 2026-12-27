@@ -2961,9 +2961,10 @@ static void testMonotoneCollapse() {
 // Every factory refuses a monotone direction it cannot honor rather than
 // build a sampler without it: createSampler a direction on a subset-splitting
 // column (alone or beside a variance forest) and any direction beside leaf
-// covariates; the store-view, amplitude and multinomial factories, which have
-// no monotone instantiation, any direction. An ordered factor's direction and
-// a numeric column's beside an unconstrained factor build the monotone leaf.
+// covariates; the store factory the same; the amplitude and multinomial
+// factories, which have no monotone instantiation, any direction. An ordered
+// factor's direction and a numeric column's beside an unconstrained factor
+// build the monotone leaf.
 static void testMonotoneFactoryRefusal() {
   const size_t n = 40, p = 2;
   std::vector<double> x(n * p), y(n), z(n, 0.0);
@@ -3037,27 +3038,28 @@ static void testMonotoneFactoryRefusal() {
           "direction");
   }
 
-  // the store-view factory, over an all-numeric view of the same rows
+  // the store factory, over a view of the same rows
   {
     ColumnStore parent;
-    built(parent.build(x.data(), n, p, options.maxNumCuts, false));
+    built(parent.build(x.data(), n, p, options.maxNumCuts, false, factor));
     std::vector<size_t> rows(n);
     for (size_t i = 0; i < n; ++i) rows[i] = i;
-    SamplerOptions viewOptions = accepted;
-    viewOptions.predictors = PredictorSource();
-    for (bool constrained : {true, false}) {
+    for (const std::int8_t* directions : {onFactor, onNumeric}) {
       ColumnStore view;
       view.buildFromParent(parent, rows.data(), n, nullptr, 0);
-      viewOptions.monotoneDirections = constrained ? onNumeric : nullptr;
+      SamplerOptions viewOptions = accepted;
+      viewOptions.predictors = PredictorSource();
+      viewOptions.monotoneDirections = directions;
       bool made = createSamplerOverStore(std::move(view), y.data(), nullptr,
                                          nullptr, ResponseFamily::gaussian,
                                          1.0, 3.0, 0.378, viewOptions,
                                          rngs) != nullptr;
-      check(made != constrained,
-            constrained ? "monotone factories: the store-view factory "
-                          "refuses a direction"
-                        : "monotone factories: the store-view fixture builds "
-                          "without a direction");
+      check(made == (directions == onNumeric),
+            directions == onNumeric
+              ? "monotone factories: the store factory takes a numeric "
+                "column's direction"
+              : "monotone factories: the store factory refuses a direction on "
+                "a subset-splitting column");
     }
   }
 
@@ -3095,6 +3097,82 @@ static void testMonotoneFactoryRefusal() {
   }
   ext_rng_destroy(rng);
   printf("ok: monotone factories refuse a direction they cannot honor\n");
+}
+
+// A constrained sampler over a view of every row draws what one handed the
+// predictors draws, bit for bit, under either prior, and not what an
+// unconstrained one draws.
+static void testMonotoneOverStore() {
+  const size_t n = 200, p = 3, numSamples = 40;
+  ext_rng* dataRng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
+  ext_rng_setSeed(dataRng, 20261227u);
+  std::vector<double> x(n * p), y(n);
+  for (double& value : x) value = ext_rng_simulateContinuousUniform(dataRng);
+  for (size_t i = 0; i < n; ++i)
+    y[i] = x[i] - x[n + i] + 0.3 * ext_rng_simulateStandardNormal(dataRng);
+  ext_rng_destroy(dataRng);
+
+  SamplerOptions options;
+  options.numTrees = 10;
+  options.birthOrDeathProbability = 1.0;
+  options.swapProbability = 0.0;
+  options.changeProbability = 0.0;
+  ColumnStore parent;
+  built(parent.build(x.data(), n, p, options.maxNumCuts, false));
+  std::vector<size_t> rows(n);
+  for (size_t i = 0; i < n; ++i) rows[i] = i;
+
+  struct Draws {
+    std::vector<double> sigma, fits;
+  };
+  auto run = [&](const SamplerOptions& o, bool overStore) {
+    Draws draws = {std::vector<double>(numSamples),
+                   std::vector<double>(n * numSamples)};
+    ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
+    ext_rng_setSeed(rng, 8128u);
+    std::unique_ptr<SamplerBase> sampler;
+    if (overStore) {
+      ColumnStore view;
+      view.buildFromParent(parent, rows.data(), n, nullptr, 0);
+      sampler = createSamplerOverStore(std::move(view), y.data(), nullptr,
+                                       nullptr, ResponseFamily::gaussian, 1.0,
+                                       3.0, 0.378, o, &rng);
+    } else {
+      sampler = createSampler(x.data(), y.data(), n, p, nullptr, nullptr,
+                              ResponseFamily::gaussian, 1.0, 3.0, 0.378, o,
+                              &rng);
+    }
+    check(sampler != nullptr &&
+            sampler->shape().leafModel ==
+              (o.monotoneDirections != nullptr ? LeafModelKind::monotone
+                                               : LeafModelKind::constant),
+          "monotone over a store: the sampler builds with its leaf");
+    if (sampler != nullptr) {
+      Results results;
+      results.sigma = draws.sigma.data();
+      results.trainingFits = draws.fits.data();
+      sampler->run(30, numSamples, results);
+    }
+    ext_rng_destroy(rng);
+    return draws;
+  };
+
+  const Draws unconstrained = run(options, true);
+  const std::int8_t directions[p] = {1, -1, 0};
+  options.monotoneDirections = directions;
+  for (std::uint8_t prior : {0, 1}) {
+    options.monotonePrior = prior;
+    const Draws direct = run(options, false), stored = run(options, true);
+    check(sameBits(direct.sigma, stored.sigma) &&
+            sameBits(direct.fits, stored.fits),
+          prior == 0 ? "monotone over a store: the \"leaf\" prior's draws are "
+                       "those of a sampler handed the predictors"
+                     : "monotone over a store: the \"joint\" prior's draws are "
+                       "those of a sampler handed the predictors");
+    check(!sameBits(stored.fits, unconstrained.fits),
+          "monotone over a store: the constraint moves the draws");
+  }
+  printf("ok: monotone sampler over a store\n");
 }
 
 void runMonotoneTests() {
@@ -3142,5 +3220,6 @@ void runMonotoneTests() {
   }
   testMonotoneCollapse();
   testMonotoneFactoryRefusal();
+  testMonotoneOverStore();
   rngState = saved;
 }

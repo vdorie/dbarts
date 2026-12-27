@@ -25,6 +25,7 @@ xbart <- function(
   family = c("auto", "gaussian", "probit", "logistic"),
   weights.type = NULL,
   leaf.prior = NULL,
+  monotone = NULL,
   n.cuts = 100L,
   useQuantiles = FALSE,
   n.thin = 1L,
@@ -375,6 +376,17 @@ xbart <- function(
   data <- enforceWeightPolicy(data, family)
   refuseDataOverflow(data)
 
+  # one constraint for every cell and fold, read as the fitting functions read
+  # it; it takes the tree moves and the fixed k it takes there
+  monotoneResolved <- resolveMonotone(
+    resolveForestArguments(matchedCall, evalEnv, "monotone")$monotone,
+    data
+  )
+  constrained <- !is.null(monotoneResolved)
+  if (constrained) {
+    control@proposal.probs <- monotoneProposalProbs(control@proposal.probs)
+  }
+
   # match.arg's reading, as 'parallel' has: the default vector is its first
   # entry, and one string is matched partially
   methods <- eval(formals(xbart)$method)
@@ -459,6 +471,9 @@ xbart <- function(
       )
     )
   }
+  if (constrained) {
+    refuseMonotoneLeafCovariates(leafSpec)
+  }
 
   # the k axis is 0.9-x's numeric vector or a list whose entries are numbers
   # and hyperprior objects, so one sweep scores fixed k against modeled k.
@@ -466,9 +481,9 @@ xbart <- function(
   # prior argument here is, so k = list(1, chi()) resolves without the
   # constructor standing on the caller's search path. An absent k is ONE cell
   # at the front door's own default for the response type - fixed 2
-  # continuous, chi(1.5, 2) binary - so a default xbart call scores the model
-  # a default bart call fits; a k carried by a supplied leaf.prior stands in
-  # for a missing argument.
+  # continuous or under a monotone constraint, chi(1.5, 2) binary - so a
+  # default xbart call scores the model a default bart call fits; a k carried
+  # by a supplied leaf.prior stands in for a missing argument.
   kGiven <- !is.null(matchedCall[["k"]])
   sdGiven <- !is.null(matchedCall[["sd"]])
   if (kGiven && sdGiven) {
@@ -503,7 +518,7 @@ xbart <- function(
     } else {
       leafSd
     }
-    sdGrid <- resolveSdGrid(sdSpec)
+    sdGrid <- resolveSdGrid(sdSpec, constrained)
     kGrid <- lapply(sdGrid, function(cell) cell$leaf.hyperprior)
     kAnchors <- vapply(sdGrid, function(cell) cell$prior.scale, 0.0)
     kLabels <- vapply(sdGrid, function(cell) cell$label, "")
@@ -514,7 +529,7 @@ xbart <- function(
     } else if (!is.null(leafSpec)) {
       leafSpec@k
     }
-    kGrid <- resolveKGrid(kSpec, control@binary)
+    kGrid <- resolveKGrid(kSpec, control@binary, constrained)
     kAnchors <- rep(NA_real_, length(kGrid))
     kLabels <- vapply(kGrid, kGridLabel, "")
     sortKeys <- vapply(kGrid, kGridSortKey, 0.0)
@@ -667,6 +682,9 @@ xbart <- function(
     leaf.scale = defaultLeafScale(family)
   )
   model@weights.type <- weightsType
+  if (constrained) {
+    model <- withMonotone(model, monotoneResolved)
+  }
   # each cell's tree count goes on its model's record (cellModel); the
   # quantile rule is the data object's, which the shared handle takes
   model@forests <- list(plainForestRecord(n.trees[1L]))
@@ -1456,6 +1474,7 @@ xbartRunUnits <- function(spec, unitRows, unitSeeds) {
       warnOnGPFallback(samples)
       warnOnKDivergence(samples)
       warnOnCloseCalls(samples)
+      warnOnSlowCount(samples)
       lossValue <- spec$lossFunction(y.test, samples$test, weights.test)
 
       if (
@@ -1585,10 +1604,11 @@ warningKey <- function(w) {
 ## The k axis, normalized to one leaf hyperprior per grid cell: a numeric
 ## vector is 0.9-x's fixed grid, a list mixes fixed values with hyperprior
 ## objects, a bare number or hyperprior is a one-cell grid, and NULL takes
-## the response type's own front-door default.
-resolveKGrid <- function(k, binary) {
+## the response type's own front-door default. Under a monotone constraint that
+## default is a fixed k and a hyperprior is refused, as at the fitting functions.
+resolveKGrid <- function(k, binary, monotone) {
   if (is.null(k)) {
-    return(list(resolveLeafHyperprior(NULL, binary = binary)))
+    return(list(resolveLeafHyperprior(NULL, binary, monotone)))
   }
   entries <- if (is.list(k)) {
     k
@@ -1600,14 +1620,16 @@ resolveKGrid <- function(k, binary) {
   if (length(entries) == 0L) {
     stop("'k' must name at least one value")
   }
-  lapply(entries, resolveKEntry)
+  lapply(entries, function(entry) {
+    resolveLeafHyperprior(kGridValue(resolveKEntry(entry)), binary, monotone)
+  })
 }
 
 ## The sd axis: a numeric vector of absolute spreads, or a list mixing them
 ## with invchi() distributions, each translated to the leaf hyperprior and
 ## anchor a leaf prior naming that sd reaches the engine with
-## (resolveLeafPrior).
-resolveSdGrid <- function(sd) {
+## (resolveLeafPrior), which refuses invchi() under a monotone constraint.
+resolveSdGrid <- function(sd, monotone) {
   entries <- if (is.list(sd)) {
     sd
   } else if (is.numeric(sd)) {
@@ -1628,7 +1650,8 @@ resolveSdGrid <- function(sd) {
     }
     translated <- resolveLeafPrior(
       new("dbartsNormalPrior", prior.sd = entry),
-      binary = FALSE
+      binary = FALSE,
+      monotone = monotone
     )
     c(
       translated,

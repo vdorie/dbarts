@@ -1432,12 +1432,8 @@ resolveSamplerSpec <- function(
     attr(model, "family.spec") <- specifiedFamily(familySpec, family)
   }
 
-  # the resolved per-column monotone directions and the prior ride two model
-  # attributes the C bridge reads into SamplerOptions (the resid.df
-  # precedent); a copy or reload rebuilds from the model, so both persist
-  if (!is.null(monotoneDirections)) {
-    attr(model, "monotone") <- monotoneDirections
-    attr(model, "monotone.prior") <- monotoneResolved$prior
+  if (!is.null(monotoneResolved)) {
+    model <- withMonotone(model, monotoneResolved)
   }
 
   # the resolved per-forest interaction constraint (max-order cap + forbidden

@@ -1114,7 +1114,9 @@
             All three on
             \code{bart} and \code{dbarts}; \code{interactions} and
             \code{blocks} also hold on each category forest of a
-            multinomial fit.
+            multinomial fit. \code{xbart} takes \code{monotone}, so that
+            \code{n.trees} and \code{k} can be chosen for a fit with the
+            constraint.
       \item Predictors. Factors split on level subsets, with up to 65535
             levels; missing predictor values are modeled in place, each
             split learning which way they go (Twala et al. 2008). Sparse

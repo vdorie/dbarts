@@ -1009,7 +1009,8 @@ A landing of its own (E3) on S4: dec-B765's option (a), then dec-A624's first ca
   (R/xbart.R) and has no `monotone` argument. So S6 builds no monotone arm for the store path: the chooser it shares
   refuses a monotone constraint there, as `createSamplerOverStore` does today, and a tests/cpp case pins the
   refusal. A monotone xbart would be a new capability ([Engine work not in this
-  plan](#engine-work-not-in-this-plan)).
+  plan](#engine-work-not-in-this-plan)). Built since (dec-A692): `xbart` takes `monotone`, the store path takes the
+  constraint, and the tests/cpp case pins that its draws are those of a sampler handed the predictors.
 - **The creation mask (C34).** The shared part of the constructors installs the mask the options give
   (`SamplerOptions::activeRows`), which today they read for the response's scale and the leaf's numbers only; the
   bridge's installation after creation goes, with R's `reapplyActiveRows` on the creation path.
@@ -1737,7 +1738,8 @@ Each with who placed it. An agent moves no engine work past 1.0-0 (dec-B1010).
   the release, ruled (dec-B764, dec-B987).
 - The `rule_gibbs` move on linear leaves and the variance forest: ruled to be built, with no date (dec-B1001, board item
   rule-gibbs-linear-variance-leaves). It needs S3's and S7f's sums, so it can follow S7f.
-- A monotone constraint on xbart's folds: a new capability no R door asks for, left out by an agent (dec-A624).
+- A monotone constraint on xbart's folds: a new capability no R door asks for, left out by an agent (dec-A624); built
+  after S7a on its own item (dec-A692).
 - The refusals of scratch/path-consistency/inventory.md outside dec-B985's eight: `dart()`, survival times and Student-t
   errors for several forests were shown with the eight as option (c), and the eight alone were ruled. The others that
   list marks as open have no ruling and no date.
