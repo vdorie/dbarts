@@ -1156,6 +1156,24 @@ expect_error(predict(outside, gaps), "is missing variable 'v'")
 inside <- fitAs("basis", "v", cbind(full, v = v))
 expect_equal(predict(outside, withV), predict(inside, withV))
 
+# a function written out in a term calls those of the packages attached -------
+
+for (term in c(
+  "sapply(seq_along(x1), function(i) median(x1[max(1, i - 2):i]))",
+  "sapply(x1, function(z, w = sd(c(1, 2))) sum(dnorm(z, rate, w)))",
+  "sapply(x1, function(z) sapply(z, median))",
+  "sapply(x1, function(sd) dnorm(sd) + sd)"
+)) {
+  asColumn <- function(rows) transform(rows, t = eval(str2lang(term), rows))
+  for (place in places) {
+    expect_equal(
+      onRows(place, fitAs(place, term), noGaps[1:9, ]),
+      onRows(place, fitAs(place, "t", asColumn(full)), asColumn(noGaps[1:9, ])),
+      info = paste(place, term)
+    )
+  }
+}
+
 # what a fit keeps ------------------------------------------------------------
 
 termsSize <- function(formula, data) {

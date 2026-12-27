@@ -1760,13 +1760,22 @@ namesAssigned <- function(expr) {
   )
 }
 
+## Whether `name`, called in a function that has the names `own`, is a package's
+## function.
+isPackagesOwn <- function(name, own, env) {
+  fn <- if (!name %in% own) get0(name, envir = env, mode = "function")
+  !is.null(fn) && isPackageCode(fn)
+}
+
 ## `expr` with every function call qualified (qualifyFunctionName), so that it
 ## evaluates with no environment but base; `functions` are the variables that
-## hold a function, `f` in sapply(x, f).
+## hold a function, `f` in sapply(x, f). In a function written out its arguments
+## and the names it assigns stay, and so does a function from no package, which
+## the caller finds by the value it then lacks.
 qualifyFunctions <- function(expr, env, functions = character()) {
-  qualify <- function(e) {
+  qualify <- function(e, own = NULL) {
     if (is.symbol(e)) {
-      if (as.character(e) %in% functions) {
+      if (as.character(e) %in% setdiff(functions, own)) {
         e <- qualifyFunctionName(e, env)
       }
       return(e)
@@ -1775,21 +1784,31 @@ qualifyFunctions <- function(expr, env, functions = character()) {
       return(e)
     }
     head <- e[[1L]]
-    if (is.symbol(head) && as.character(head) %in% c("::", ":::", "function")) {
+    if (is.symbol(head) && as.character(head) %in% c("::", ":::")) {
       return(e)
+    }
+    if (identical(head, as.name("function"))) {
+      parts <- c(as.list(e[[2L]]), e[[3L]])
+      own <- c(own, names(e[[2L]]), unlist(lapply(parts, namesAssigned)), "")
+      arguments <- as.list(e[[2L]])
+      isEmpty <- vapply(arguments, identical, NA, quote(expr = ))
+      arguments[!isEmpty] <- lapply(arguments[!isEmpty], qualify, own)
+      arguments <- if (length(arguments) > 0L) as.pairlist(arguments)
+      # without the record of its source, which has other code
+      return(as.call(list(head, arguments, qualify(e[[3L]], own))))
     }
     positions <- seq_along(e)[-1L]
     if (is.symbol(head) && as.character(head) %in% c("$", "@")) {
       positions <- 2L
     }
-    if (is.symbol(head)) {
+    if (!is.symbol(head)) {
+      e[[1L]] <- qualify(head, own)
+    } else if (is.null(own) || isPackagesOwn(as.character(head), own, env)) {
       e[[1L]] <- qualifyFunctionName(head, env)
-    } else {
-      e[[1L]] <- qualify(head)
     }
     for (i in positions) {
       if (!identical(e[[i]], quote(expr = ))) {
-        e[i] <- list(qualify(e[[i]]))
+        e[i] <- list(qualify(e[[i]], own))
       }
     }
     e
