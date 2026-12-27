@@ -831,10 +831,6 @@ trainingRowWeights <- function(object, weights, type) {
   rep_len(as.double(weights), nObs)
 }
 
-## The columns a fit's weights expression, a formula, reads
-## (weightsArgumentFormula).
-weightsColumns <- function(argument) attr(argument, "reads")
-
 ## The weights of newdata by the fit's own 'weights' argument (readRowWeights).
 newdataWeightsColumn <- function(object, newdata) {
   readRowWeights(
@@ -846,30 +842,27 @@ newdataWeightsColumn <- function(object, newdata) {
 }
 
 ## The weights of new rows (newRows), `newdata` or a test sample as 'where' says,
-## by the 'weights' argument a fit recorded (weightsArgumentFormula). NULL, for
-## rows without weights, where there is none, where it is held to the training
-## rows, or where the rows lack one of the columns it reads. What the fit would
-## not take as weights is refused.
+## by the 'weights' argument a fit recorded (weightsArgumentRecord). NULL, for
+## rows without weights, where there is none or it has no value for them
+## (evaluateArgument). What the fit would not take as weights is refused.
 readRowWeights <- function(argument, rows, where, family = "gaussian") {
-  if (is.null(argument) || isTRUE(attr(argument, "held"))) {
-    return(NULL)
-  }
-  read <- weightsColumns(argument)
-  columns <- readColumns(rows, read)
-  if (!all(read %in% names(columns))) {
+  if (is.null(argument)) {
     return(NULL)
   }
   n <- numNewRows(rows)
   what <- paste0("the fit's weights column in '", where, "'")
   value <- tryCatch(
-    evaluateWeights(argument, columns),
+    evaluateArgument(argument, rows),
     error = function(e) stop(what, ": ", conditionMessage(e), call. = FALSE)
   )
+  if (is.null(value)) {
+    return(NULL)
+  }
   value <- rowValues(value, n)
   if (NROW(value) != n) {
     stop(
       "the fit's 'weights', '",
-      deparse1(argument[[2L]]),
+      argument$text,
       "', does not have one value for each row of '",
       where,
       "'",
@@ -878,14 +871,6 @@ readRowWeights <- function(argument, rows, where, family = "gaussian") {
     )
   }
   columnWeights(value, n, family, what)
-}
-
-evaluateWeights <- function(argument, columns) {
-  values <- list2env(
-    as.list(attr(argument, "values")),
-    parent = environment(argument)
-  )
-  eval(argument[[2L]], columns, values)
 }
 
 ## The weights 'value', read from columns of the 'n' new rows, as numbers. What
@@ -2298,7 +2283,7 @@ fitPpdWeights <- function(object, sample) {
   )
 }
 
-## The 'weights' argument that a fit recorded (weightsArgumentFormula), NULL for
+## The 'weights' argument that a fit recorded (weightsArgumentRecord), NULL for
 ## none.
 fitWeightsArgument <- function(object) {
   argument <- dataWritten(object$fit$data, "weights")
@@ -2309,10 +2294,10 @@ fitWeightsArgument <- function(object) {
 ## unless they are long, as a vector handed over by value is; NULL for others.
 heldWeightsAdvice <- function(object) {
   argument <- fitWeightsArgument(object)
-  if (!isTRUE(attr(argument, "held"))) {
+  if (length(argument$needs$held) == 0L) {
     return(NULL)
   }
-  written <- if (is.language(argument[[2L]])) deparse1(argument[[2L]])
+  written <- argument$text
   if (is.null(written) || nchar(written) > 60L) {
     "; the fit's weights have values for the training rows alone"
   } else {
@@ -2325,13 +2310,13 @@ heldWeightsAdvice <- function(object) {
 ## that has no value for each row whatever its columns hold, as w[1:n].
 fitWeightsColumns <- function(object) {
   argument <- fitWeightsArgument(object)
-  if (is.null(argument) || isTRUE(attr(argument, "held"))) {
+  if (is.null(argument) || length(argument$needs$held) > 0L) {
     return(character())
   }
-  columns <- weightsColumns(argument)
+  columns <- argument$needs$columns$weights
   rows <- lapply(stats::setNames(nm = columns), function(name) c(1, 1))
   value <- tryCatch(
-    evaluateWeights(argument, rows),
+    evaluateArgument(argument, rows),
     error = function(e) NULL
   )
   if (is.null(value) || NROW(value) == 2L) columns else character()

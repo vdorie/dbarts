@@ -217,7 +217,7 @@ fitFrame <- function(object, env, dots = list(), generic = NULL) {
     }
     given$data <- newRows(given$data, "data")
     refuseOutsideVariables(terms, given$data)
-    values <- attr(terms, "values")
+    values <- attr(terms, "needs")$values
     call["offset"] <- list(offsetOnRows(object, data, given$data))
     own <- list(
       response = attr(terms, "response.variable"),
@@ -234,7 +234,7 @@ fitFrame <- function(object, env, dots = list(), generic = NULL) {
     }
   } else {
     # the rows are the fit's
-    values <- c(attr(terms, "values"), outsideValues(data))
+    values <- c(attr(terms, "needs")$values, outsideValues(data))
   }
   call$formula <- termsWithResponse(terms, attr(terms, "response.variable"))
   attr(call$formula, "offset") <- if (!is.null(offsets)) offsets + 1L

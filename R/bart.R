@@ -1739,7 +1739,7 @@ bart <- function(
       # being built from the predictors alone, and a test frame's from the
       # test rows, as the formula route of every other family reads them
       if (!is.null(matchedCall$weights)) {
-        multinomialWeightsArgument <- weightsArgumentFormula(
+        multinomialWeightsArgument <- weightsArgumentRecord(
           writtenCall(matchedCall)$weights,
           weightsPlace,
           data

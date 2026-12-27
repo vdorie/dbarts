@@ -972,23 +972,18 @@ pdbart.setVariables <- function(rows, keys, values) {
   rows
 }
 
-# The variables of a terms record on the rows it was made from, as
-# get_all_vars() collects them; of a record that reads any outside the data,
-# the columns new rows would need, with the values 'kept' for them. Of a basis
-# that reads no column 'kept' has them all ('noColumn').
-variablesOfTerms <- function(terms, data, env, kept, noColumn = FALSE) {
-  if (is.null(attr(terms, "reads")) && !noColumn) {
-    environment(terms) <- env
-    return(
-      if (is.null(data)) {
-        stats::get_all_vars(terms)
-      } else {
-        stats::get_all_vars(terms, data)
-      }
-    )
+# The variables of a terms record on the rows it was made from: the columns new
+# rows would need, those of an offset() term that it has no more among them,
+# with the values 'kept' for those outside the data. A basis that names no
+# column of the data has no record of them, and 'kept' has them all.
+variablesOfTerms <- function(terms, data, env, kept) {
+  needs <- attr(terms, "needs")
+  read <- if (is.null(needs)) {
+    names(kept)
+  } else {
+    unique(unlist(needs$columns, use.names = FALSE))
   }
-  read <- if (noColumn) names(kept) else columnsRead(terms)
-  if (!all(names(attr(terms, "outside")) %in% names(kept))) {
+  if (!all(c(needs$outside, needs$held) %in% names(kept))) {
     stop("a variable outside the data was not kept")
   }
   values <- lapply(read, function(name) {
@@ -1040,14 +1035,13 @@ pdbart.trainingRows <- function(
   # with no data a variable is found where pdbart was called, as the call's own
   # data is; one outside the data has the values the fit kept
   kept <- predictorAttr(sampler$data, "outside.values")
-  readRows <- function(terms, env, noColumn = FALSE) {
+  readRows <- function(terms, env) {
     tryCatch(
       variablesOfTerms(
         terms,
         if (!is.null(data)) as.data.frame(data[[1L]]),
         env,
-        kept,
-        noColumn
+        kept
       ),
       error = function(e) NULL
     )
@@ -1057,10 +1051,10 @@ pdbart.trainingRows <- function(
   if (!is.null(rows)) {
     for (record in sampler$model@forests) {
       basisTerm <- record@basis.term
-      if (is.null(basisTerm)) {
+      own <- basisTerm$training
+      if (is.null(own) && is.null(attr(basisTerm$terms, "needs"))) {
         next
       }
-      own <- basisTerm$training
       # two variables of one name cannot both be a column of the rows
       for (name in intersect(names(own), names(rows))) {
         if (!identical(unname(own[[name]]), unname(rows[[name]]))) {
@@ -1068,11 +1062,7 @@ pdbart.trainingRows <- function(
         }
       }
       kept <- c(kept, own)
-      basisRows <- readRows(
-        basisTerm$terms,
-        environment(basisTerm$terms),
-        !is.null(own) && is.null(attr(basisTerm$terms, "reads"))
-      )
+      basisRows <- readRows(basisTerm$terms, environment(basisTerm$terms))
       if (is.null(basisRows) || nrow(basisRows) != nrow(rows)) {
         next
       }

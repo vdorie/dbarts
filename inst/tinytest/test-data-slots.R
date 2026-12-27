@@ -358,7 +358,7 @@ expect_identical(
 expect_identical(samplers$frame$data@term.templates, block@term.templates)
 expect_null(objects$frame@term.templates)
 expect_identical(block@written$offset$text, "off")
-expect_identical(block@written$weights[[2L]], quote(w))
+expect_identical(block@written$weights$formula[[2L]], quote(w))
 expect_identical(samplers$frame$data@written$offset, block@written$offset)
 expect_identical(samplers$frame$data@written$weights, block@written$weights)
 expect_identical(objects[["matrix, test, cuts"]]@written$n.cuts, 7L)

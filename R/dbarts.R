@@ -1555,7 +1555,7 @@ dbarts <- function(
     if (!is.null(expansion$offset)) {
       # the per-subject 'offset' as written, which the expanded data object's
       # record of it replaces once that object exists (below)
-      hazardOffsetArgument <- offsetArgumentFormula(
+      hazardOffsetArgument <- offsetArgumentRecord(
         writtenCall(matchedCall)$offset,
         evalEnv,
         NULL,

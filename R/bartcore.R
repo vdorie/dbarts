@@ -1626,9 +1626,9 @@ permutePredictorColumns <- function(x, order, x.train) {
       as.list(attr(newTerms, "predvars"))[-1L][index]
     ))
     # and with them what they are evaluated with (storeTerms)
-    for (name in c("values", "reads", "outside")) {
-      attr(attr(result, "terms"), name) <- attr(newTerms, name)
-    }
+    needs <- attr(newTerms, "needs")
+    needs$columns <- needs$columns[index]
+    attr(attr(result, "terms"), "needs") <- needs
     attr(result, "outside.values") <- attr(x, "outside.values")
   }
   result

@@ -2153,7 +2153,9 @@ storeExpression <- function(
       sizes <- vapply(values[ofRows(values, NULL)], NROW, 0L)
       n <- if (isFrame) nrow(data) else max(sizes, 0L)
       reads <- union(fixed, ofRows(values, n))
-      return(storeOwnCall(expr, values, reads, own, n, env, place))
+      stored <- storeOwnCall(expr, values, reads, own, n, env, place)
+      stored$outside <- if (!is.null(columns)) reads[!reads %in% columns]
+      return(stored)
     }
   }
 
@@ -2390,6 +2392,40 @@ storeExpression <- function(
   result(cut)
 }
 
+## The same for each of `exprs`, by the names of their variables, in one place:
+## `stored`, what storeExpression gives for each, and `needs`, the record that a
+## fit keeps of them, a list:
+## - `columns`, for each variable the names of the columns that other rows need
+##   for it, its own name where it is held;
+## - `outside`, those that the fit found outside its data, `columns` in '...';
+## - `held`, the variables that have the training rows' own values;
+## - `values`, what else they are evaluated with (storedValues). New rows are
+##   never read from the values that the training rows have of a column.
+storeExpressions <- function(exprs, data, env, ...) {
+  place <- variablesPlace(data, env)
+  stored <- lapply(exprs, storeExpression, data, env, ..., place = place)
+  held <- vapply(stored, `[[`, NA, "held")
+  answers <- unname(stored[!held])
+  # a column for one variable is a column for all of them
+  needed <- unique(unlist(lapply(answers, `[[`, "reads")))
+  values <- do.call(c, lapply(answers, `[[`, "values"))
+  values <- values[!names(values) %in% needed & !duplicated(names(values))]
+  columns <- lapply(stored, function(x) {
+    as.character(unique(c(x$reads, intersect(names(x$values), needed))))
+  })
+  columns[held] <- as.list(names(exprs)[held])
+  outside <- unique(unlist(lapply(answers, `[[`, "outside")))
+  list(
+    stored = stored,
+    needs = list(
+      columns = columns,
+      outside = as.character(outside),
+      held = as.character(names(exprs)[held]),
+      values = as.list(values)
+    )
+  )
+}
+
 ## The functions of no package that an expression calls or names, those of the
 ## user's in a list, tools$scale(w), among them.
 ownFunctions <- function(expr, values, place) {
@@ -2492,12 +2528,9 @@ variablesPlace <- function(data, env) {
 }
 
 ## An environment holding the values an expression was stored with, for its
-## evaluation on other rows; base R's where it needs none.
-storedValues <- function(values) {
-  if (length(values) == 0L) {
-    return(baseenv())
-  }
-  list2env(values, parent = baseenv())
+## evaluation on other rows; `parent`, base R's, where it needs none.
+storedValues <- function(values, parent = baseenv()) {
+  if (length(values) == 0L) parent else list2env(values, parent = parent)
 }
 
 ## A formula fit's predictor terms, kept on the design matrix as its "terms"
@@ -2505,10 +2538,10 @@ storedValues <- function(values) {
 ## model.frame stamped on them, so that a data-dependent basis (poly(), ns(),
 ## scale()) is rebuilt on the test set and on predict's newdata from the
 ## training values, as predict.lm rebuilds it, and the offset() terms can be
-## evaluated there. They keep no environment but base, and the constants they
-## read outside the data as their "values" (evaluableTerms), so a fit carries
-## neither its caller's frame nor the global environment; the variables stay as
-## written, since they name the columns.
+## evaluated there. They keep no environment but base, and what they read
+## outside the data in their "needs" (evaluableTerms), so a fit carries neither
+## its caller's frame nor the global environment; the variables stay as written,
+## since they name the columns.
 predictorTerms <- function(modelTerms, data) {
   terms <- stats::delete.response(modelTerms)
   # the response as written, which names its column again in a record of both
@@ -2523,69 +2556,47 @@ predictorTerms <- function(modelTerms, data) {
   storeTerms(terms, data)
 }
 
-## A terms record whose variables are stored to be evaluated on other rows
-## (storeExpression). A variable that is held at the training rows' values is
-## read as a column of its own name. "reads" has the columns each variable
-## needs, by the variable's name, and "outside" those of them that the fit found
-## outside its data, TRUE for a held variable; neither is there where every
-## variable reads the columns it names and nothing else. With `keepsEnvironment`
-## the record's own environment stays, and has the "values". "training" has the
-## training rows' values of what is "outside", for its caller to take off the
+## A terms record whose variables are stored to be evaluated on other rows, with
+## what those need for them as its "needs" (storeExpressions). A variable that is
+## held is read as a column of its own name. With `keepsEnvironment` the record's
+## own environment stays, and has the values. "training" has the training rows'
+## values of what is outside the data or held, for its caller to take off the
 ## record (takeTerms): new rows are never read from them.
 storeTerms <- function(terms, data, keepsEnvironment = FALSE) {
   predvars <- attr(terms, "predvars")
   if (is.null(predvars)) {
     predvars <- attr(terms, "variables")
   }
-  named <- modelFrameNames(terms)
-  stored <- lapply(
-    as.list(predvars)[-1L],
-    storeExpression,
+  read <- storeExpressions(
+    structure(as.list(predvars)[-1L], names = modelFrameNames(terms)),
     data,
     environment(terms),
-    keepsFunctions = keepsEnvironment,
-    place = variablesPlace(data, environment(terms))
+    keepsFunctions = keepsEnvironment
   )
-  held <- vapply(stored, `[[`, NA, "held")
-  outside <- unique(unlist(lapply(stored[!held], `[[`, "outside")))
-  outside <- structure(
-    rep(c(FALSE, TRUE), c(length(outside), sum(held))),
-    names = c(outside, named[held])
-  )
-  columns <- unique(unlist(lapply(stored[!held], `[[`, "reads")))
-  values <- do.call(c, lapply(stored[!held], `[[`, "values"))
-  # a column for one variable is a column for all of them
-  shared <- intersect(names(values), columns)
-  values <- values[!names(values) %in% columns]
-  values <- values[!duplicated(names(values))]
-  reads <- lapply(seq_along(stored), function(i) {
-    if (held[i]) {
-      return(named[i])
-    }
-    used <- names(stored[[i]]$values)
-    unique(c(stored[[i]]$reads, used[used %in% shared]))
-  })
   attr(terms, "predvars") <- as.call(c(
     list(predvars[[1L]]),
-    lapply(seq_along(stored), function(i) {
-      if (held[i]) as.name(named[i]) else stored[[i]]$expr
-    })
+    unname(Map(
+      function(stored, name) if (stored$held) as.name(name) else stored$expr,
+      read$stored,
+      names(read$stored)
+    ))
   ))
-  if (!keepsEnvironment) {
+  if (keepsEnvironment) {
+    read$needs$values <- list()
+  } else {
     environment(terms) <- baseenv()
-    attr(terms, "values") <- if (length(values) > 0L) values
   }
-  plain <- vapply(stored, function(x) is.null(x$values), NA)
-  if (keepsEnvironment || !all(plain)) {
-    attr(terms, "reads") <- structure(reads, names = named)
-    attr(terms, "outside") <- if (length(outside) > 0L) outside
-    training <- c(
-      do.call(c, lapply(stored[!held], function(x) x$values[x$outside])),
-      structure(lapply(stored[held], `[[`, "training"), names = named[held])
-    )
-    training <- training[!duplicated(names(training))]
-    attr(terms, "training") <- if (length(training) > 0L) training
-  }
+  attr(terms, "needs") <- read$needs
+  held <- vapply(read$stored, `[[`, NA, "held")
+  training <- c(
+    do.call(
+      c,
+      lapply(unname(read$stored[!held]), function(x) x$values[x$outside])
+    ),
+    lapply(read$stored[held], `[[`, "training")
+  )
+  training <- training[!duplicated(names(training))]
+  attr(terms, "training") <- if (length(training) > 0L) training
   terms
 }
 
@@ -2599,13 +2610,23 @@ takeTerms <- function(x, terms) {
   x
 }
 
-## Those values, for the rows the fit's data had before 'subset' and na.action;
-## NULL where the fit has none, and stops where new predictors have replaced the
-## rows they were for (dropOutsideValues).
+## The training rows' `values` that are not among those `kept` already.
+valuesNotKept <- function(values, kept) {
+  again <- vapply(
+    names(values),
+    function(name) identical(values[[name]], kept[[name]]),
+    NA
+  )
+  values[!again]
+}
+
+## Those of the terms, for the rows the fit's data had before 'subset' and
+## na.action; NULL where the fit has none, and stops where new predictors have
+## replaced the rows they were for (dropOutsideValues).
 outsideValues <- function(data) {
-  outside <- names(attr(predictorAttr(data, "terms"), "outside"))
+  needs <- attr(predictorAttr(data, "terms"), "needs")
   values <- predictorAttr(data, "outside.values")
-  if (!all(outside %in% names(values))) {
+  if (!all(c(needs$outside, needs$held) %in% names(values))) {
     stop(
       "the fit's predictors have been changed, and its rows cannot be read ",
       "again",
@@ -2634,49 +2655,45 @@ dropOutsideValues <- function(sampler) {
   }
 }
 
-## A terms record as model.frame() takes it, with its "values" for environment.
+## A terms record as model.frame() takes it, with the values it was stored with
+## for environment.
 evaluableTerms <- function(terms) {
-  environment(terms) <- storedValues(attr(terms, "values"))
-  for (name in c("values", "reads", "outside")) {
-    attr(terms, name) <- NULL
-  }
+  environment(terms) <- storedValues(attr(terms, "needs")$values)
+  attr(terms, "needs") <- NULL
   terms
 }
 
 ## The columns new rows need for the variables of a terms record, or for those
 ## at `positions` (storeTerms).
 columnsRead <- function(terms, positions = NULL) {
-  predvars <- as.list(attr(terms, "predvars"))[-1L]
-  if (is.null(positions)) {
-    positions <- seq_along(predvars)
+  needs <- attr(terms, "needs")
+  columns <- if (is.null(needs)) {
+    lapply(as.list(attr(terms, "predvars"))[-1L], expressionDataNames)
+  } else {
+    # which has a variable that `terms` has no more (dropOffsetTerms)
+    needs$columns[modelFrameNames(terms)]
   }
-  reads <- attr(terms, "reads")
-  unique(unlist(
-    if (is.null(reads)) {
-      lapply(predvars[positions], expressionDataNames)
-    } else {
-      reads[modelFrameNames(terms)[positions]]
-    },
-    use.names = FALSE
-  ))
+  if (!is.null(positions)) {
+    columns <- columns[positions]
+  }
+  unique(unlist(columns, use.names = FALSE))
 }
 
 ## Stops where `data`, new rows, lack a variable of a terms record that the fit
 ## found outside its data with a value for each training row: these are not the
 ## new rows' values, however many rows there are.
 refuseOutsideVariables <- function(terms, data, positions = NULL) {
-  outside <- attr(terms, "outside")
-  if (length(outside) == 0L) {
-    return(invisible(NULL))
-  }
+  needs <- attr(terms, "needs")
   lacking <- setdiff(columnsRead(terms, positions), names(data))
-  outside <- outside[names(outside) %in% lacking]
-  if (length(outside) == 0L) {
+  # one that no column can stand for is told of first
+  named <- intersect(needs$held, lacking)
+  held <- length(named) > 0L
+  if (!held) {
+    named <- intersect(needs$outside, lacking)
+  }
+  if (length(named) == 0L) {
     return(invisible(NULL))
   }
-  # one that no column can stand for is told of first
-  held <- any(outside)
-  named <- names(outside)[outside == held]
   several <- length(named) > 1L
   quoted <- paste0("'", named, "'", collapse = ", ")
   stop(
@@ -2870,7 +2887,7 @@ formulaTermOffset <- function(x.train, newdata, argument) {
   )
   n <- numNewRows(newdata)
   result <- numeric(n)
-  values <- storedValues(attr(terms, "values"))
+  values <- storedValues(attr(terms, "needs")$values)
   for (i in offsets) {
     value <- rowValues(eval(predvars[[i + 1L]], columns, values), n)
     # as the fit does, which takes TRUE as 1 in an offset() term
@@ -2896,18 +2913,34 @@ formulaTermOffset <- function(x.train, newdata, argument) {
   result
 }
 
-## The 'offset' argument as written, kept in the data object's written slot:
-## `formula`, a one-sided formula of the expression, and `values`, what it is
-## evaluated with beside the rows (storeExpression), so that predict and the
-## test-set default re-evaluate it on new rows, as predict.lm re-evaluates lm's
-## call$offset, `text`, the expression for messages, NULL for a plain vector,
-## `training.rows`, whether it has one value for each training row that came from
-## no column of the data, and `outside`, the columns that other rows can have such
-## values in, NULL for none. The values of `outside` at the training rows, for
-## partial dependence, are among `values` or, where the predictors read the
-## variable too, with theirs (outsideValues). An argument forwarded through a wrapper's dots is
-## recovered as written.
-offsetArgumentFormula <- function(
+## An argument with a value for each row as written, `what`, for the data object's
+## written slot, so that predict and the test-set default evaluate it again on
+## new rows (evaluateArgument), as predict.lm does lm's call$offset: `formula`, a
+## one-sided formula of the expression, whose environment is base's but for one
+## that calls a function of the user's and needs its own; `text`, the expression
+## for messages, NULL for a plain vector; `needs`, what other rows need for it
+## (storeExpressions); and `training`, what the training rows have in the place
+## of the columns, for partial dependence. '...' is storeExpression's.
+argumentRecord <- function(what, expr, env, data, ...) {
+  read <- storeExpressions(structure(list(expr), names = what), data, env, ...)
+  stored <- read$stored[[1L]]
+  # held, it is evaluated for the training rows alone, with all that it reads
+  training <- if (stored$held) stored$values else stored$values[stored$outside]
+  ownPlace <- if (!stored$held) stored$env
+  list(
+    formula = stats::as.formula(
+      call("~", stored$expr),
+      env = if (is.null(ownPlace)) baseenv() else ownPlace
+    ),
+    text = if (is.language(expr)) deparse1(expr),
+    needs = read$needs,
+    training = training
+  )
+}
+
+## The record of an 'offset' argument. One forwarded through a wrapper's dots is
+## recovered as written. `value` is its value on the training rows.
+offsetArgumentRecord <- function(
   expr,
   env,
   data,
@@ -2920,8 +2953,8 @@ offsetArgumentFormula <- function(
     env <- written$env
   }
   # a function from no package is refused, as in a formula
-  stored <- tryCatch(
-    storeExpression(expr, data, env, columns, value),
+  tryCatch(
+    argumentRecord("offset", expr, env, data, columns = columns, known = value),
     error = function(e) {
       stop(
         sub(
@@ -2933,29 +2966,15 @@ offsetArgumentFormula <- function(
       )
     }
   )
-  list(
-    formula = stats::as.formula(call("~", stored$expr), env = baseenv()),
-    values = stored$values,
-    text = if (is.language(expr)) deparse1(expr),
-    training.rows = stored$held || length(stored$outside) > 0L,
-    outside = if (!stored$held && length(stored$outside) > 0L) stored$outside
-  )
 }
 
 ## A multinomial fit's offset matrix as an offset argument: one row for each
 ## training row, and evaluated nowhere else.
-matrixOffsetArgument <- list(training.rows = TRUE, matrix = TRUE)
+matrixOffsetArgument <- list(needs = list(held = "offset"), matrix = TRUE)
 
-## The 'weights' argument of a formula fit as written, kept in the data object's
-## written slot: a one-sided formula of the expression as it is stored
-## (storeExpression), with the columns other rows need for it as its "reads",
-## be they columns of the fit's data or in the place of variables outside them,
-## and what else it is evaluated with as its "values", so that other rows'
-## weights are found in them and never in the caller's frame. One that calls a
-## function of the user's has its environment, to find it. "held" is TRUE
-## where the values are the training rows' alone, as those of d$w and w[1:n] are.
-## NULL for a constant.
-weightsArgumentFormula <- function(expr, env, data) {
+## The record of a formula fit's 'weights' argument; NULL for a constant. Its
+## values at the training rows are the fit's weights.
+weightsArgumentRecord <- function(expr, env, data) {
   if (is.null(expr) || isDotsReference(expr)) {
     return(NULL)
   }
@@ -2963,23 +2982,32 @@ weightsArgumentFormula <- function(expr, env, data) {
   if (isHandedOn(expr)) {
     expr <- eval(expr)
   }
-  stored <- storeExpression(expr, data, env, once = TRUE)
-  if (!stored$held && length(stored$reads) == 0L) {
+  record <- argumentRecord("weights", expr, env, data, once = TRUE)
+  record$training <- NULL
+  if (length(record$needs$columns$weights) > 0L) record
+}
+
+## The value of an argument on `rows`, new rows or, with `training`, the training
+## rows in their order, by what the fit recorded of it (argumentRecord). NULL
+## where they have none: it is the training rows' own, or a column that it reads
+## is not there, which could otherwise be found as something else of its name.
+evaluateArgument <- function(argument, rows, training = FALSE) {
+  isHeld <- length(argument$needs$held) > 0L
+  if (isHeld && !training) {
     return(NULL)
   }
-  if (stored$held) {
-    formula <- stats::as.formula(call("~", expr), env = baseenv())
-    attr(formula, "held") <- TRUE
-    return(formula)
+  expr <- argument$formula[[2L]]
+  read <- argument$needs$columns[[1L]]
+  columns <- readColumns(rows, c(all.vars(expr), read))
+  own <- if (training) argument$training
+  if (!isHeld && !all(read %in% c(names(columns), names(own)))) {
+    return(NULL)
   }
-  formula <- stats::as.formula(
-    call("~", stored$expr),
-    env = if (is.null(stored$env)) baseenv() else stored$env
+  values <- storedValues(
+    c(argument$needs$values, own),
+    environment(argument$formula)
   )
-  attr(formula, "reads") <- stored$reads
-  values <- stored$values[setdiff(names(stored$values), stored$reads)]
-  attr(formula, "values") <- if (length(values) > 0L) values
-  formula
+  eval(expr, columns, values)
 }
 
 ## A formula fit's 'offset' expression evaluated as model.frame evaluates
@@ -3056,29 +3084,18 @@ describeOffsetArgument <- function(argument) {
 }
 
 ## The fit's 'offset' argument evaluated on new rows: NULL when the fit had
-## none, FALSE when it has no value there (it belongs to the training rows, as
-## many as the new ones or not, and the new rows have no column for it; its names
-## are found neither in the new rows nor among the values kept with it; or its
-## value is of the wrong length), and otherwise one
-## value or one per row. Every reader of an offset at rows other than the
-## training ones asks here whether it has one, and refuseOffsetElsewhere says
-## that it has none. 'training' says that the rows are the training rows, all
-## of them and in order.
+## none, FALSE when it has no value there (evaluateArgument, or its value is of
+## the wrong length), and otherwise one value or one per row. Every reader of an
+## offset at rows other than the training ones asks here whether it has one, and
+## refuseOffsetElsewhere says that it has none. 'training' says that the rows are
+## the training rows, all of them and in order.
 evaluateOffsetArgument <- function(argument, newdata, training = FALSE) {
   if (is.null(argument)) {
     return(NULL)
   }
-  data <- readColumns(
-    newdata,
-    c(all.vars(argument$formula), argument$outside)
-  )
-  given <- !is.null(argument$outside) && all(argument$outside %in% names(data))
-  if (isTRUE(argument$training.rows) && !training && !given) {
-    return(FALSE)
-  }
   n <- numNewRows(newdata)
   value <- tryCatch(
-    eval(argument$formula[[2L]], data, storedValues(argument$values)),
+    evaluateArgument(argument, newdata, training),
     error = function(e) NULL
   )
   if (is.null(value)) {
@@ -3106,7 +3123,8 @@ refuseOffsetElsewhere <- function(
   sameRows = NULL,
   subject = "'offset'"
 ) {
-  ofTraining <- isTRUE(argument$training.rows)
+  needs <- argument$needs
+  ofTraining <- length(c(needs$outside, needs$held)) > 0L
   stop(errorCondition(
     paste0(
       subject,
@@ -5553,10 +5571,10 @@ dbartsData <- function(
   # nolint next: object_usage_linter. getTestOffset reads it, through eval.
   argumentOffset <- NULL
   # the 'offset' argument as written, re-evaluated on new rows
-  # (offsetArgumentFormula)
+  # (offsetArgumentRecord)
   offsetArgument <- NULL
   # the 'weights' argument as written when it names data columns, re-read from
-  # new rows (weightsArgumentFormula)
+  # new rows (weightsArgumentRecord)
   weightsArgument <- NULL
   # what a formula's matrix terms were, for the object's slot of the name
   termTemplates <- NULL
@@ -5742,7 +5760,7 @@ dbartsData <- function(
       }
 
       if (!is.null(offset)) {
-        offsetArgument <- offsetArgumentFormula(
+        offsetArgument <- offsetArgumentRecord(
           written$expr,
           offsetPlace,
           if (!dataIsMissing) data,
@@ -5789,7 +5807,7 @@ dbartsData <- function(
           stop("'weights' must have the same length as 'y'")
         }
       }
-      weightsArgument <- weightsArgumentFormula(
+      weightsArgument <- weightsArgumentRecord(
         writtenCall(matchedCall)$weights,
         weightsPlace,
         if (!dataIsMissing) data
@@ -6180,7 +6198,7 @@ dbartsData <- function(
       offset <- NULL
     }
     if (!is.null(offset)) {
-      offsetArgument <- offsetArgumentFormula(
+      offsetArgument <- offsetArgumentRecord(
         writtenCall(matchedCall)$offset,
         parent.frame(),
         NULL,
@@ -6605,14 +6623,12 @@ dbartsData <- function(
     }
   }
   # a value the predictors keep is read from the fit's rows
-  kept <- attr(x, "outside.values")
-  shared <- intersect(offsetArgument$outside, names(kept))
-  shared <- shared[vapply(
-    shared,
-    function(name) identical(offsetArgument$values[[name]], kept[[name]]),
-    NA
-  )]
-  offsetArgument$values[shared] <- NULL
+  if (!is.null(offsetArgument$training)) {
+    offsetArgument$training <- valuesNotKept(
+      offsetArgument$training,
+      attr(x, "outside.values")
+    )
+  }
   dataWritten(result, "offset") <- offsetArgument
   if (testOffsetFromOffset && !is.null(result@offset.test)) {
     dataWritten(result, "offset.test") <- "offset"

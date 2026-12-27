@@ -121,6 +121,14 @@ expect_equal(
   unname(extract(withTerm, type = "ev")),
   tolerance = 1e-8
 )
+# partial dependence has the offset() term's column where a term reads a
+# constant outside the data too
+twice <- 2
+curves <- lapply(list(y ~ I(a * twice) + b, y ~ I(a * 2) + b), function(f) {
+  fit <- fitHurdle(update(f, ~ . + offset(log(t))), data = d)
+  pdbart(fit, xind = "b", levs = list(c(-1, 1)), pl = FALSE)$fd
+})
+expect_equal(curves[[1L]], curves[[2L]])
 # an offset given adds to the recorded one, on its part (dec-B184)
 extra <- runif(n)
 shifted <- predict(both, d, type = "bart", offset = list(positive = extra))

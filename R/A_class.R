@@ -1069,13 +1069,12 @@ methods::setClass(
     useQuantiles = "logical",
     # the arguments as the caller wrote them, where the slot of the name holds
     # only what they came to: NULL, or a list of those there are. offset:
-    # list(formula = , values = , text = , training.rows = , outside = ),
-    # evaluated again on new rows or, where it belongs to the training rows, not
-    # (evaluateOffsetArgument).
+    # list(formula = , text = , needs = , training = ), evaluated again on new
+    # rows or, where it belongs to the training rows, not (argumentRecord).
     # offset.test: "offset" where the test offset was taken from the training
     # one and "none" where it was given as NULL, until a setter changes it; it
-    # links nothing, and the warnings about a test offset alone read it. weights: a formula, where they name columns of the
-    # data, which new rows supply.
+    # links nothing, and the warnings about a test offset alone read it.
+    # weights: as offset, without `training`, for any but a constant.
     # n.cuts: the count, which a sampler reads again over the columns it holds
     # and then drops. useQuantiles: NA on a sampler's data whose FALSE no
     # caller wrote. Read and set through dataWritten: the data of a fit saved by

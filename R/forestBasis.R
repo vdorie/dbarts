@@ -2334,13 +2334,9 @@ fitBasisRecords <- function(built, data) {
   for (index in seq_along(records)) {
     values <- records[[index]]$training
     if (!is.null(values)) {
-      again <- vapply(
-        names(values),
-        function(name) identical(values[[name]], kept[[name]]),
-        NA
-      )
-      records[[index]]$training <- values[!again]
-      kept <- c(kept, values[!again])
+      values <- valuesNotKept(values, kept)
+      records[[index]]$training <- values
+      kept <- c(kept, values)
     }
     if (is.null(records[[index]]) && !is.null(built$codeLabels[[index]])) {
       records[index] <- list(list(label = built$codeLabels[[index]]))

@@ -1594,12 +1594,11 @@ expandForestBasis <- function(
 ## among it, is used as it is found, as lm() uses it.
 replayForestBasis <- function(term, newdata, index) {
   terms <- term$terms
-  if (is.null(attr(terms, "reads"))) {
+  if (is.null(attr(terms, "needs"))) {
     terms <- storeTerms(terms, NULL, keepsEnvironment = TRUE)
   }
   missingVars <- setdiff(columnsRead(terms), names(newdata))
-  outside <- attr(terms, "outside")
-  if (any(outside[names(outside) %in% missingVars])) {
+  if (any(attr(terms, "needs")$held %in% missingVars)) {
     stop(
       "forest ",
       index,

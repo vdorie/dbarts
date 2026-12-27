@@ -306,8 +306,12 @@ expect_equal(predict(outside), extract(outside, sample = "train"))
 neededBy <- function(term, rows = d) {
   formula <- reformulate(term, "y", env = parent.frame())
   sampler <- dbarts(formula, rows, control = control, sigest = 1)
-  outside <- attr(dbarts:::predictorAttr(sampler$data, "terms"), "outside")
-  if (any(outside)) NA else names(outside)
+  needs <- attr(dbarts:::predictorAttr(sampler$data, "terms"), "needs")
+  if (length(needs$held) > 0L) {
+    NA
+  } else if (length(needs$outside) > 0L) {
+    needs$outside
+  }
 }
 nested <- list(a = list(v = v, one = rep(1, n)))
 place <- new.env()
@@ -698,8 +702,8 @@ for (written in expression(
 }
 # while one that is read is asked for
 for (written in expression(I(x1 * mean), I(x1 + mean(mean)))) {
-  for (fit in fitsOf(written, cbind(d, mean = v))[-2L]) {
-    expect_error(predict(fit, newRows[[2L]]), "'mean'")
+  for (fit in fitsOf(written, cbind(d, mean = v))) {
+    expect_error(predict(fit, newRows[[2L]]), "'mean'|, which cannot be eval")
   }
 }
 # what a term reads before it assigns a value of its own to the name
@@ -924,7 +928,7 @@ rm(changing)
 expect_equal(curveOf(outside), curveOf(inside))
 # and kept once
 record <- dbarts:::dataWritten(outside$fit$data, "offset")
-expect_identical(names(record$values), character())
+expect_identical(names(record$training), character())
 
 # no path with new rows reads them
 spoil <- function(fit) {
@@ -992,6 +996,16 @@ termsSize <- function(formula, data) {
 wide <- function(rows) {
   data.frame(x1 = seq_len(rows) / rows, y = rep(0:1, length.out = rows))
 }
+# weights that are the training rows' alone keep no more than their code, though
+# a function of the caller's makes them
+weighted <- local({
+  beside <- numeric(1e5)
+  ownWeights <- function(x) rep_len(1:2, 50L)
+  dbartsData(y ~ x1, wide(50L), weights = ownWeights(x1) + seq_len(50L))
+})
+record <- dbarts:::dataWritten(weighted, "weights")
+expect_identical(record$needs$held, "weights")
+expect_true(length(serialize(record, NULL)) < 5000)
 u <- seq_len(5000L) / 5000
 inData <- termsSize(y ~ x1 + v, cbind(wide(5000L), v = u))
 expect_equal(inData, termsSize(y ~ x1 + v, cbind(wide(50L), v = 1:50 / 50)))
