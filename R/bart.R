@@ -750,6 +750,8 @@ runWithBurnIn <- function(
     oldOffset.test <- sampler$data@offset.test
     # the coded test set restored below carries no row names of its own
     oldTestNames <- dataRowNames(sampler$data, "test")
+    # nor the record of where the offset came from, which removal drops
+    oldTestRecord <- dataWritten(sampler$data, "offset.test")
 
     oldKeepTrainingFits <- control@keepTrainingFits
     oldVerbose <- control@verbose
@@ -779,6 +781,7 @@ runWithBurnIn <- function(
         sampler$setTestPredictorAndOffset(oldX.test, oldOffset.test)
       )
       sampler$dataHeld <- setDataRowNames(sampler$data, "test", oldTestNames)
+      dataWritten(sampler$dataHeld, "offset.test") <- oldTestRecord
     }
     control@keepTrainingFits <- oldKeepTrainingFits
     control@verbose <- oldVerbose

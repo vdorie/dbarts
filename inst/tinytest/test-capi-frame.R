@@ -416,14 +416,10 @@ between <- list(
   sigma = function(s) s$setSigma(0.8),
   data = function(s) s$setData(dbartsData(x / 2, d$y, offset = offset)),
   own = function(s) s$setData(s$data),
-  # the rows come without an offset, which is said
+  # NULL for the new rows' offset, or the runs below would say they have none
   test = function(s) {
-    withCallingHandlers(
-      s$setTestPredictor(x[1:5, ]),
-      dbartsTestOffsetMissingWarning = function(w) {
-        invokeRestart("muffleWarning")
-      }
-    )
+    s$setTestPredictor(x[1:5, ])
+    s$setTestOffset(NULL)
   }
 )
 for (door in names(between)) {

@@ -4111,7 +4111,7 @@ dbartsSampler <- setRefClass(
     },
     dataHeld = "ANY",
     # warnTestOffsetMissing's record
-    testOffsetSaid = "ANY",
+    testOffsetNote = "ANY",
     state = "ANY" # is either a list of states, or a promise to evaluate
   ),
   methods = list(
@@ -4309,6 +4309,11 @@ dbartsSampler <- setRefClass(
       )
       numBurnIn <- resolveRunCount(numBurnIn, "numBurnIn")
       numSamples <- resolveRunCount(numSamples, "numSamples")
+      # ahead of the draws, so that a warning turned into an error leaves the
+      # sampler as it was; a run of burn-in alone makes no test draws
+      if (identical(testOffsetNote, "noted") && !isTRUE(numSamples == 0L)) {
+        warnTestOffsetMissing(.self)
+      }
 
       samples <- runStoringState(
         .self,
@@ -5252,7 +5257,7 @@ dbartsSampler <- setRefClass(
       invisible(NULL)
     },
     setTestPredictor = function(x.test, column) {
-      "Changes a single column of the test predictor matrix, or the whole test set if column is missing, where x.test is a data frame or a numeric matrix, taken only where every predictor column is numeric. No offset is set: test rows that have none draw without the training rows' offset, which the sampler says once."
+      "Changes a single column of the test predictor matrix, or the whole test set if column is missing, where x.test is a data frame or a numeric matrix, taken only where every predictor column is numeric. No offset is set: test rows that have none draw without the training rows' offset, which the next run says once."
 
       bartcoreSamplerSetTestPredictor(
         .self,

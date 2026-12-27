@@ -3288,8 +3288,11 @@ installTestSet <- function(
         x.test,
         offset.test
       )
-      dataWritten(data, "offset.test") <-
-        if (is.null(offset.test) && !is.null(x.test)) "none"
+      dataWritten(data, "offset.test") <- if (is.null(offset.test)) "none"
+    }
+    # removing the rows drops the record of their offset
+    if (is.null(x.test)) {
+      dataWritten(data, "offset.test") <- NULL
     }
     installed <- TRUE
     data <- putSlot(data, "x.test", x.test)
@@ -3388,41 +3391,44 @@ bartcoreSamplerSetTestPredictor <- function(
   }
 
   installTestSet(sampler, ptr, data, x.test, testRowNames)
-  # new rows with no test offset kept for them; raised last, so a warning
-  # turned into an error leaves the rows installed
-  if (say && is.null(column) && !is.null(x.test) && is.null(data@offset.test)) {
-    warnTestOffsetMissing(sampler, data)
+  # new rows with no test offset kept for them are noted for the next run to
+  # speak of, a later setter being free to give them one; a caller that adds the
+  # offset itself drops what was noted of the rows it replaces
+  if (is.null(column) && !is.null(x.test) && is.null(data@offset.test)) {
+    fields <- samplerFields(sampler)
+    if (!identical(fields$testOffsetNote, "said")) {
+      fields$testOffsetNote <- if (say) "noted"
+    }
   }
   invisible(NULL)
 }
 
-## Said once a sampler, of new test rows left with no offset where the training
-## rows have one; not where the test offset was given as NULL. 'data' is what
-## the sampler held before the rows went in. 'testOffsetSaid' holds TRUE once
-## said, or the last training offset found all zero, which identical() knows
-## again without reading it. In the path of a loop's call.
-warnTestOffsetMissing <- function(sampler, data) {
+## Asked before the draws of a run where new test rows were noted: said once a
+## sampler, where they still have no offset, the training rows have one and the
+## test offset was not given as NULL. 'testOffsetNote' is "noted", "said" or
+## NULL.
+warnTestOffsetMissing <- function(sampler) {
+  takeFlatSets(sampler, samplerPointer(sampler))
+  data <- heldData(sampler)
   fields <- samplerFields(sampler)
-  said <- fields$testOffsetSaid
-  if (isTRUE(said)) {
-    return(invisible(NULL))
+  fields$testOffsetNote <- NULL
+  offset <- dataOffset(data)
+  category <- is.null(offset)
+  if (category) {
+    offset <- dataCategoryOffset(data)
   }
-  offset <- heldOffset(data)
-  category <- is.matrix(offset)
-  if (is.null(offset) || (category && !is.null(data@offset.category.test))) {
-    return(invisible(NULL))
-  }
+  testOffset <- if (category) data@offset.category.test else data@offset.test
   if (
-    identical(offset, said) ||
-      identical(dataWritten(data, "offset.test"), "none")
+    is.null(data@x.test) ||
+      !is.null(testOffset) ||
+      is.null(offset) ||
+      identical(dataWritten(data, "offset.test"), "none") ||
+      !any(offset != 0)
   ) {
     return(invisible(NULL))
   }
-  if (!any(offset != 0)) {
-    fields$testOffsetSaid <- offset
-    return(invisible(NULL))
-  }
-  fields$testOffsetSaid <- TRUE
+  # before the warning, which may be turned into an error
+  fields$testOffsetNote <- "said"
   setter <- if (category) {
     "$setCategoryTestOffset()"
   } else {

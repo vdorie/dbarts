@@ -718,9 +718,9 @@ expect_error(
   "set the predictors and offset together"
 )
 sampler <- make(offset = v)
-expect_warning(sampler$setTestPredictor(x), "the test draws leave it out")
+sampler$setTestPredictor(x)
 expect_null(sampler$data@offset.test)
-invisible(sampler$run(0L, 1L))
+expect_warning(sampler$run(0L, 1L), "the test draws leave it out")
 expect_equal(
   sampler$predict(x, v),
   sampler$predict(x) + v,
@@ -752,8 +752,8 @@ expect_equal(
 )
 resetWarning()
 
-# test rows put into a sampler with no offset for them are said to be without
-# one, once a sampler, where the training rows have one
+# new test rows with no offset are said to be without one by the next run that
+# makes test draws, once a sampler, where the training rows have one
 said <- function(expr) {
   seen <- list()
   withCallingHandlers(expr, warning = function(w) {
@@ -765,6 +765,8 @@ said <- function(expr) {
 missingSaid <- function(seen) {
   sum(vapply(seen, inherits, NA, "dbartsTestOffsetMissingWarning"))
 }
+# what the next run says of a missing test offset
+saidAtRun <- function(sampler) missingSaid(said(sampler$run(0L, 1L)))
 control <- dbartsControl(n.chains = 1L, n.threads = 1L, updateState = FALSE)
 build <- function(...) {
   dbarts::dbarts(y ~ a + b, d, ..., n.trees = 3L, control = control)
@@ -783,18 +785,50 @@ for (made in list(
 )) {
   info <- deparse1(made)
   sampler <- eval(made)
-  seen <- said(sampler$setTestPredictor(rows))
-  expect_equal(missingSaid(seen), 1L, info = info)
+  # the setter is silent
+  expect_silent(sampler$setTestPredictor(rows))
   expect_null(sampler$data@offset.test, info = info)
   expect_equal(nrow(sampler$data@x.test), 6L, info = info)
-  # once a sampler, whatever setter brings the rows
-  expect_equal(missingSaid(said(sampler$setTestPredictor(rows))), 0L)
-  expect_equal(missingSaid(said(sampler$setTestPredictor(rows$a, 1L))), 0L)
+  # burn-in alone makes no test draws
+  expect_equal(missingSaid(said(sampler$run(1L, 0L))), 0L, info = info)
+  expect_equal(saidAtRun(sampler), 1L, info = info)
+  # once a sampler, whatever brings the rows
+  sampler$setTestPredictor(rows)
+  expect_equal(saidAtRun(sampler), 0L, info = info)
   # a copy is a sampler of its own
-  expect_equal(missingSaid(said(sampler$copy()$setTestPredictor(rows))), 1L)
+  copied <- sampler$copy()
+  copied$setTestPredictor(rows)
+  expect_equal(saidAtRun(copied), 1L, info = info)
 }
+# turned into an error, the warning comes before anything is drawn
+twin <- function() {
+  set.seed(3)
+  sampler <- build(offset = v)
+  invisible(sampler$run(2L, 1L))
+  sampler$setTestPredictor(rows)
+  sampler
+}
+stopped <- twin()
+kept <- twin()
+seed <- .Random.seed
+old <- options(warn = 2)
+expect_error(stopped$run(0L, 2L), "the test draws leave it out")
+options(old)
+expect_identical(.Random.seed, seed)
+after <- stopped$run(0L, 2L)
+set.seed(3)
+invisible(build(offset = v)$run(2L, 1L))
+invisible(said(expected <- kept$run(0L, 2L)))
+expect_identical(after, expected)
+
 expect_equal(
-  conditionMessage(said(build(offset = v)$setTestPredictor(rows))[[1L]]),
+  conditionMessage(
+    said({
+      sampler <- build(offset = v)
+      sampler$setTestPredictor(rows)
+      sampler$run(0L, 1L)
+    })[[1L]]
+  ),
   paste0(
     "the training rows have an offset and the test rows have none, so the ",
     "test draws leave it out. Give the test rows' offset with ",
@@ -803,23 +837,39 @@ expect_equal(
   )
 )
 # predictors alone through the other setter
-expect_equal(
-  missingSaid(said(build(offset = v)$setTestPredictorAndOffset(rows))),
-  1L
-)
-# an offset given to the sampler after its creation, with and without test rows
+sampler <- build(offset = v)
+expect_silent(sampler$setTestPredictorAndOffset(rows))
+expect_equal(saidAtRun(sampler), 1L)
+# the offset given after the rows, as 0.9-x was called: nothing to say
+sampler <- build(offset = v)
+expect_silent(sampler$setTestPredictor(rows))
+sampler$setTestOffset(v[1:6])
+expect_equal(saidAtRun(sampler), 0L)
+# an offset given to the sampler after its creation or after the rows
 for (sampler in list(build(), build(test = rows))) {
   sampler$setOffset(v)
-  expect_equal(missingSaid(said(sampler$setTestPredictor(rows))), 1L)
+  sampler$setTestPredictor(rows)
+  expect_equal(saidAtRun(sampler), 1L)
 }
+sampler <- build()
+sampler$setTestPredictor(rows)
+sampler$setOffset(v)
+expect_equal(saidAtRun(sampler), 1L)
+# a column update brings no new rows
+sampler <- build(test = rows)
+sampler$setOffset(v)
+sampler$setTestPredictor(rows$a, 1L)
+expect_equal(saidAtRun(sampler), 0L)
 # a zero offset says nothing, and a later one still does
 sampler <- build(offset = numeric(n))
-expect_equal(missingSaid(said(sampler$setTestPredictor(rows))), 0L)
-expect_equal(missingSaid(said(sampler$setTestPredictor(rows))), 0L)
+sampler$setTestPredictor(rows)
+expect_equal(saidAtRun(sampler), 0L)
 sampler$setOffset(numeric(n))
-expect_equal(missingSaid(said(sampler$setTestPredictor(rows))), 0L)
+sampler$setTestPredictor(rows)
+expect_equal(saidAtRun(sampler), 0L)
 sampler$setOffset(v)
-expect_equal(missingSaid(said(sampler$setTestPredictor(rows))), 1L)
+sampler$setTestPredictor(rows)
+expect_equal(saidAtRun(sampler), 1L)
 
 # nothing is said where there is no offset, a test offset, or NULL for it
 quiet <- list(
@@ -849,14 +899,81 @@ quiet <- list(
 )
 for (form in names(quiet)) {
   sampler <- eval(quiet[[form]])
-  expect_equal(
-    missingSaid(said(sampler$setTestPredictor(rows))),
-    0L,
-    info = form
+  sampler$setTestPredictor(rows)
+  expect_equal(saidAtRun(sampler), 0L, info = form)
+}
+# removing the rows drops the NULL given for them, by either setter
+remove <- list(
+  predictors = function(s) s$setTestPredictor(NULL),
+  both = function(s) s$setTestPredictorAndOffset(NULL, NULL),
+  alone = function(s) s$setTestPredictorAndOffset(NULL)
+)
+for (form in names(remove)) {
+  sampler <- build(offset = v)
+  sampler$setTestPredictorAndOffset(rows, NULL)
+  remove[[form]](sampler)
+  expect_null(dbarts:::dataWritten(sampler$data, "offset.test"), info = form)
+  expect_equal(saidAtRun(sampler), 0L, info = form)
+  sampler$setTestPredictor(rows)
+  expect_equal(saidAtRun(sampler), 1L, info = form)
+}
+# a fit's burn-in takes the test rows out and puts them back, which keeps the
+# record of where their offset came from and gives nothing as NULL
+for (n.burn in c(0L, 2L)) {
+  fit <- dbarts::bart(
+    y ~ a + b,
+    d,
+    test = rows,
+    offset = 0.5,
+    n.burn = n.burn,
+    n.samples = 2L,
+    n.trees = 3L,
+    n.chains = 1L,
+    n.threads = 1L,
+    verbose = FALSE,
+    keepSampler = TRUE
+  )
+  expect_identical(
+    dbarts:::dataWritten(fit$fit$data, "offset.test"),
+    "offset",
+    info = n.burn
   )
 }
-# rows removed are no rows to speak of
-expect_equal(missingSaid(said(build(offset = v)$setTestPredictor(NULL))), 0L)
+for (n.burn in c(0L, 2L)) {
+  fit <- dbarts::bart(
+    y ~ a + b,
+    d,
+    test = rows,
+    n.burn = n.burn,
+    n.samples = 2L,
+    n.trees = 3L,
+    n.chains = 1L,
+    n.threads = 1L,
+    verbose = FALSE,
+    keepSampler = TRUE
+  )
+  expect_null(dbarts:::dataWritten(fit$fit$data, "offset.test"), info = n.burn)
+  fit$fit$setOffset(v)
+  fit$fit$setTestPredictor(d[1:3, ])
+  expect_equal(saidAtRun(fit$fit), 1L, info = n.burn)
+  # and keeps a NULL that was given
+  fit <- dbarts::bart(
+    y ~ a + b,
+    d,
+    test = rows,
+    offset = v,
+    offset.test = NULL,
+    n.burn = n.burn,
+    n.samples = 2L,
+    n.trees = 3L,
+    n.chains = 1L,
+    n.threads = 1L,
+    verbose = FALSE,
+    keepSampler = TRUE
+  )
+  fit$fit$setTestPredictor(d[1:3, ])
+  expect_equal(saidAtRun(fit$fit), 0L, info = n.burn)
+}
 
 # a multinomial sampler's offset is its category matrix
 categories <- matrix(rnorm(3L * n), n, 3L)
@@ -871,24 +988,32 @@ categorical <- function(...) {
     ...
   )
 }
-seen <- said(categorical()$setTestPredictor(x))
+sampler <- categorical()
+sampler$setTestPredictor(x)
+seen <- said(sampler$run(0L, 1L))
 expect_equal(missingSaid(seen), 1L)
 expect_true(grepl(
   "$setCategoryTestOffset()",
   conditionMessage(seen[[1L]]),
   fixed = TRUE
 ))
-expect_equal(
-  missingSaid(said(categorical(offset.test = NULL)$setTestPredictor(x))),
-  0L
-)
+sampler <- categorical(offset.test = NULL)
+sampler$setTestPredictor(x)
+expect_equal(saidAtRun(sampler), 0L)
 sampler <- categorical()
 sampler$setCategoryTestOffset(NULL)
-expect_equal(missingSaid(said(sampler$setTestPredictor(x))), 0L)
+sampler$setTestPredictor(x)
+expect_equal(saidAtRun(sampler), 0L)
+sampler <- categorical()
+sampler$setTestPredictor(x)
+sampler$setCategoryTestOffset(categories)
+expect_equal(saidAtRun(sampler), 0L)
 
-# pdbart adds the rows' offset to the draws itself, so it says nothing
+# pdbart adds the rows' offset to the draws itself, so it says nothing, of its
+# own rows or of rows the caller had put in before it
 sampler <- build(offset = v)
 invisible(sampler$run(0L, 1L))
+sampler$setTestPredictor(rows)
 expect_equal(
   missingSaid(said(dbarts::pdbart(sampler, xind = "a", pl = FALSE))),
   0L
@@ -897,6 +1022,7 @@ expect_equal(
   missingSaid(said(dbarts::pd2bart(sampler, xind = c("a", "b"), pl = FALSE))),
   0L
 )
+expect_equal(saidAtRun(sampler), 0L)
 
 # model.frame() of a data object gives one number for every row kept, as the
 # data hold it

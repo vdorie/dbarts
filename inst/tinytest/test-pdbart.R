@@ -130,11 +130,11 @@ handSampler <- offsetSampler()
 atHalf <- x
 atHalf[, 1L] <- 0.5
 # the hand count adds the offset to these draws itself, as pdbart does
+handSampler$setTestPredictor(atHalf)
 expect_warning(
-  handSampler$setTestPredictor(atHalf),
+  handSamples <- handSampler$run(0L, 10L),
   "the test draws leave it out"
 )
-handSamples <- handSampler$run(0L, 10L)
 expect_equal(
   pdbRunOffset$fd[[1L]][, 1L],
   colMeans(handSamples$test) + mean(x[, 3L])
