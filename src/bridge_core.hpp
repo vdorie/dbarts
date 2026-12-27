@@ -748,6 +748,11 @@ void validateResponseSupport(bartcore::ResponseKind kind,
 void refuseBinomialResponseSwap(const bartcore::SamplerBase& sampler,
                                 const char* caller);
 
+/// Whether every one of the \p count doubles at \p values is from \p lower to
+/// \p upper, both included; a NaN is not.
+bool allWithin(const double* values, std::size_t count, double lower,
+               double upper);
+
 /// Errors with "<caller>: <what> contains non-finite values" when any of the
 /// count values is NaN or infinite; a null values is a no-op. The swap
 /// conduits' half of the finiteness rule creation states in R: one infinite

@@ -360,11 +360,11 @@ void enforceBinaryWeightPolicy(bartcore::ResponseKind kind,
   // catches NaN
   case bartcore::ResponseKind::gaussian:
   case bartcore::ResponseKind::studentT:
-    for (size_t i = 0; i < numObservations; ++i)
-      if (!(weights[i] >= 0.0) || !std::isfinite(weights[i]))
-        refuse(DBARTS_INVALID_ARGUMENT,
-               "gaussian case weights must be finite and non-negative: a "
-               "weight is a precision multiplier, sd_i = sigma / sqrt(w_i)");
+    if (!allWithin(weights, numObservations, 0.0,
+                   std::numeric_limits<double>::max()))
+      refuse(DBARTS_INVALID_ARGUMENT,
+             "gaussian case weights must be finite and non-negative: a "
+             "weight is a precision multiplier, sd_i = sigma / sqrt(w_i)");
     break;
   case bartcore::ResponseKind::probit:
     for (size_t i = 0; i < numObservations; ++i)
@@ -486,13 +486,28 @@ const char* const categoryOffsetRequiredMessage =
 const char* const categoryOffsetNotFiniteMessage =
   "requires every category offset entry to be finite";
 
+bool allWithin(const double* values, size_t count, double lower,
+               double upper) {
+  // four at a time without a branch among them, which gcc vectorizes at -O2
+  size_t i = 0;
+  for (; i + 4 <= count; i += 4) {
+    int outside = 0;
+    for (size_t k = 0; k < 4; ++k)
+      outside |= !((values[i + k] >= lower) & (values[i + k] <= upper));
+    if (outside) return false;
+  }
+  for (; i < count; ++i)
+    if (!(values[i] >= lower && values[i] <= upper)) return false;
+  return true;
+}
+
 void refuseNonFinite(const double* values, size_t count, const char* caller,
                      const char* what) {
   if (values == NULL) return;
-  for (size_t i = 0; i < count; ++i)
-    if (!std::isfinite(values[i]))
-      refuse(DBARTS_INVALID_ARGUMENT,
-             "%s: %s contains non-finite values", caller, what);
+  constexpr double largest = std::numeric_limits<double>::max();
+  if (!allWithin(values, count, -largest, largest))
+    refuse(DBARTS_INVALID_ARGUMENT, "%s: %s contains non-finite values",
+           caller, what);
 }
 
 void refuseNaN(const double* values, size_t count, const char* caller,

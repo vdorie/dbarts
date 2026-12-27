@@ -532,7 +532,15 @@ public:
                                  data().numPredictors),
             numTestObservations, nullptr, numThreads, out);
   }
-  virtual void getState(SamplerStateData& state) = 0;
+  /// includeSavedTrees false leaves the saved-tree blocks empty, for a caller
+  /// that writes the kept draws out from where savedTrees() finds them.
+  virtual void getState(SamplerStateData& state, bool includeSavedTrees) = 0;
+  void getState(SamplerStateData& state) { getState(state, true); }
+  /// The kept draws of one forest of one chain; no trees where none are kept.
+  virtual SavedTreesView savedTrees(std::size_t chain,
+                                    std::size_t forest) const = 0;
+  /// The variance forest's, on a sampler that has one.
+  virtual SavedTreesView savedVarianceTrees(std::size_t chain) const = 0;
   /// currentPredictors supplies raw for a cross-grid restore's re-quantization
   /// (null for a same-spec continuation, which re-quantizes nothing).
   /// lengthscaleRefused, when non-null, reports Sampler::setState's refusal

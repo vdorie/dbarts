@@ -186,21 +186,13 @@ controlMovesReadByNoForest <- function(control, model) {
   if (length(records) == 0L && is.null(model@variance)) {
     return(character(0L))
   }
-  fresh <- dbarts::dbartsControl()
-  Filter(
+  unread <- Filter(
     function(slotName) {
       takers <- records
       if (!is.null(model@variance) && slotName != "levelGibbs") {
         takers <- c(takers, list(model@variance))
       }
-      written <- controlMoveArgument(slotName) %in%
-        controlSuppliedSlots(control) ||
-        !identical(
-          methods::slot(control, slotName),
-          methods::slot(fresh, slotName)
-        )
-      written &&
-        length(takers) > 0L &&
+      length(takers) > 0L &&
         all(vapply(
           takers,
           function(record) !is.null(record@moves[[slotName]]),
@@ -208,6 +200,20 @@ controlMovesReadByNoForest <- function(control, model) {
         ))
     },
     c("proposal.probs", "n.perturb.cuts", "levelGibbs")
+  )
+  if (length(unread) == 0L) {
+    return(unread)
+  }
+  fresh <- dbarts::dbartsControl(n.threads = 1L)
+  Filter(
+    function(slotName) {
+      controlMoveArgument(slotName) %in% controlSuppliedSlots(control) ||
+        !identical(
+          methods::slot(control, slotName),
+          methods::slot(fresh, slotName)
+        )
+    },
+    unread
   )
 }
 

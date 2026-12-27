@@ -726,7 +726,7 @@ resolveLeafHyperprior <- function(
   if (is.numeric(k)) {
     return(newValidated("dbartsFixedHyperprior", k = as.double(k)))
   }
-  if (is(k, "dbartsLeafHyperprior")) {
+  if (inherits(k, "dbartsLeafHyperprior")) {
     return(k)
   }
   stop("'k' must be a positive scalar or a hyperprior specification")
@@ -1963,9 +1963,9 @@ refuseUnusableRuleGibbs <- function(control, model) {
   if (length(own) == 0L) {
     own <- list(NULL)
   }
-  leaves <- if (is(model@leaf.prior, "dbartsLinearPrior")) {
+  leaves <- if (inherits(model@leaf.prior, "dbartsLinearPrior")) {
     "linear"
-  } else if (is(model@leaf.prior, "dbartsGPPrior")) {
+  } else if (inherits(model@leaf.prior, "dbartsGPPrior")) {
     "Gaussian-process"
   }
   if (!is.null(leaves)) {
@@ -3024,16 +3024,6 @@ gp <- function(
 ## the unnamed spelling, and NaN carries no intent and cannot serve as a
 ## divisor, so both are refused here rather than surviving to the bridge's own
 ## last-line check. The result is NA_real_ for unnamed.
-## A specification built outside the constructors, such as one read back from
-## $getLeafPrior, is held to their rules.
-refuseInvalidLeafPrior <- function(leaf.prior) {
-  valid <- methods::validObject(leaf.prior, test = TRUE)
-  if (!isTRUE(valid)) {
-    stop(valid, call. = FALSE)
-  }
-  invisible(NULL)
-}
-
 validateNamedScale <- function(value, name) {
   if (is.null(value)) {
     return(NA_real_)
@@ -3119,6 +3109,16 @@ refuseLeafScaleOverflow <- function(sd) {
 ## invchi(df, 0) is the improper limit, which no scale can state and
 ## chi(df, Inf) is. A multi-forest fit refuses a named sd before any of this:
 ## each of its forests states its size on the forest.
+## A specification built outside the constructors, such as one read back from
+## $getLeafPrior, is held to their rules.
+refuseInvalidLeafPrior <- function(leaf.prior) {
+  refusal <- leafPriorRefusal(leaf.prior)
+  if (!is.null(refusal)) {
+    stop(refusal, call. = FALSE)
+  }
+  invisible(NULL)
+}
+
 resolveLeafPrior <- function(
   leaf.prior,
   binary,

@@ -1104,7 +1104,8 @@ public:
   // store's: a state records the ones it was read on, and only an install
   // told to adopt them writes them.
 
-  void getState(SamplerStateData& state) override {
+  using SamplerBase::getState;
+  void getState(SamplerStateData& state, bool includeSavedTrees) override {
     state.chains.resize(chains_.size());
     std::vector<std::uint8_t> markStorage;
     std::vector<double> markCountStorage;
@@ -1112,7 +1113,7 @@ public:
     if constexpr (CovariateLeafModel<L>)
       markRows = leafRowsNow(false, markStorage, markCountStorage);
     for (size_t c = 0; c < chains_.size(); ++c)
-      chains_[c]->getState(state.chains[c], true, markRows);
+      chains_[c]->getState(state.chains[c], includeSavedTrees, markRows);
     state.cutPoints = data_.cutPoints;
     state.cutMass.clear();
     for (size_t j = 0; j < data_.numPredictors && state.cutMass.empty(); ++j)
@@ -1120,6 +1121,14 @@ public:
     state.currentSampleNum = currentSampleNum_;
     state.recordedDraws = recordedDraws_;
     state.missingColumns = data_.hasMissing;
+  }
+
+  SavedTreesView savedTrees(std::size_t chain,
+                            std::size_t forest) const override {
+    return chains_[chain]->savedTrees(forest);
+  }
+  SavedTreesView savedVarianceTrees(std::size_t chain) const override {
+    return chains_[chain]->savedVarianceTrees();
   }
 
   /// Installs \p state's chains onto the store's cut grid and weights, a

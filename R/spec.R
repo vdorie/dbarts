@@ -409,7 +409,7 @@ rowsInLikelihood <- function(
 ## Whether every one of the numbers 'x' is from 'lower' to 'upper', which a
 ## missing value is not: one pass over them, making no vector of answers.
 allWithin <- function(x, lower, upper) {
-  .Call(C_dbarts_allWithin, x, lower, upper)
+  .Call(C_dbarts_bartcore_allWithin, x, lower, upper)
 }
 
 ## Refuses a replacement response's or offset's missing or infinite value;

@@ -62,7 +62,7 @@ controlCopiesHeld <- function(control, x = NULL, hazard = FALSE) {
     }
   }
   held$written$n.cuts <- attr(control, controlCutsAttr, exact = TRUE)
-  if (!is.null(x) && !is.null(held$written$n.cuts)) {
+  if (!is.null(held$written$n.cuts) && !is.null(x)) {
     held$written$n.cuts <- readCutCounts(held$written$n.cuts, x, hazard)
   }
   held$carried$n.cuts <- controlMirror(control)$n.cuts
@@ -169,7 +169,8 @@ clearWrittenCopies <- function(control) {
   attr(control, controlCutsAttr) <- NULL
   named <- attr(control, controlSuppliedAttr, exact = TRUE)
   if (!is.null(named)) {
-    attr(control, controlSuppliedAttr) <- setdiff(named, controlWrittenNames)
+    attr(control, controlSuppliedAttr) <-
+      named[named %not_in% controlWrittenNames]
   }
   control
 }
@@ -340,8 +341,13 @@ heldCopies <- function(model, data) {
 ## rule, and whether the family is binary, a model whose family is "auto"
 ## leaving the control's own. The mirror is written beside them, the slots stop
 ## reading as named by the caller and a written cut count comes off.
-mirrorControl <- function(control, model, data) {
-  copies <- heldCopies(model, data)
+## 'copies' is heldCopies' of the two.
+mirrorControl <- function(
+  control,
+  model,
+  data,
+  copies = heldCopies(model, data)
+) {
   if (!is.null(copies$n.trees)) {
     control@n.trees <- copies$n.trees
   }
@@ -394,9 +400,9 @@ releaseCarriedControl <- function(control, door) {
 ## "%s" standing for what the call takes.
 warnNotUsed <- function(values, takes, says) {
   shown <- function(value) paste(unique(value), collapse = ", ")
-  for (name in intersect(names(takes), names(values))) {
+  for (name in names(takes)) {
     # a carried NA is no count: the fit it came from had none for the call
-    if (anyNA(values[[name]])) {
+    if (is.null(values[[name]]) || anyNA(values[[name]])) {
       next
     }
     if (!sameRecycled(values[[name]], takes[[name]])) {
@@ -640,7 +646,13 @@ bridgeFamily <- function(control, model) {
 ## is not structure: a parameter stays the sampler's and a move setting is
 ## installed (keepModelRecords).
 movedStructureRefusal <- function(newModel, model) {
-  if (length(newModel@forests) == 0L) {
+  if (
+    length(newModel@forests) == 0L ||
+      (identical(newModel@forests, model@forests) &&
+        identical(newModel@variance, model@variance) &&
+        identical(newModel@n.categories, model@n.categories) &&
+        identical(newModel@hazard.periods, model@hazard.periods))
+  ) {
     return(NULL)
   }
   # what, this sampler's and the given model's, and whether the refusal shows them
@@ -757,14 +769,24 @@ movedStructureRefusal <- function(newModel, model) {
 keepModelRecords <- function(newModel, model) {
   given <- newModel@forests
   variance <- newModel@variance
-  newModel@forests <- model@forests
-  newModel@variance <- model@variance
-  newModel@n.categories <- model@n.categories
-  newModel@shape <- model@shape
-  newModel@hazard.periods <- model@hazard.periods
+  for (name in c(
+    "forests",
+    "variance",
+    "n.categories",
+    "shape",
+    "hazard.periods"
+  )) {
+    kept <- methods::slot(model, name)
+    if (!identical(methods::slot(newModel, name), kept)) {
+      newModel <- putSlot(newModel, name, kept)
+    }
+  }
   if (length(given) > 0L) {
     for (index in seq_along(given)) {
-      newModel@forests[[index]]@moves <- given[[index]]@moves
+      moves <- given[[index]]@moves
+      if (!identical(moves, newModel@forests[[index]]@moves)) {
+        newModel@forests[[index]]@moves <- moves
+      }
     }
     if (!is.null(variance)) {
       newModel@variance@moves <- variance@moves

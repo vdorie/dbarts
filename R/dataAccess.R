@@ -70,6 +70,13 @@ dataPredictors <- function(data) {
   data
 }
 
+## The predictors' names, types, levels and terms, and of a matrix that is held
+## whole its values too: what new rows are read against, which makes no copy of
+## the training rows.
+predictorShape <- function(data) {
+  if (dataHoldsModelFrame(data)) engineX(data, values = FALSE) else data@x
+}
+
 ## The predictors as a numeric matrix of codes, a factor as its integer codes:
 ## the form a tree's split variables index.
 dataPredictorMatrix <- function(data) {
@@ -521,20 +528,29 @@ namesOnlyData <- function(data) {
 ## The engine's predictors from the model frame and the layout. A matrix the
 ## object holds whole is the column itself; otherwise the columns the layout
 ## names are put in the engine's order, a matrix term split into its columns,
-## an integer or logical column turned to doubles.
-engineX <- function(data) {
+## an integer or logical column turned to doubles. Where 'values' is FALSE,
+## columns that would be copied are left out.
+engineX <- function(data, values = TRUE) {
   layout <- data@layout
   frame <- unclass(data@model.frame)
   if (identical(layout$kind, "matrix")) {
     return(frame[[layout$column]])
   }
   if (identical(layout$kind, "columns")) {
-    x <- do.call(cbind, lapply(layout$names, function(name) frame[[name]]))
-    dimnames(x) <- layout$dimnames
+    x <- if (values) {
+      do.call(cbind, lapply(layout$names, function(name) frame[[name]]))
+    } else {
+      matrix(0, 0L, length(layout$names))
+    }
+    dimnames(x) <- if (values || is.null(layout$dimnames)) {
+      layout$dimnames
+    } else {
+      list(NULL, layout$dimnames[[2L]])
+    }
     return(withPredictorAttrs(x, data))
   }
   map <- layout$rest$map
-  dense <- if (any(map > 0L)) {
+  dense <- if (values && any(map > 0L)) {
     columns <- vector("list", max(map))
     for (j in which(map > 0L)) {
       columns[[map[j]]] <- engineColumn(frame, layout, j)

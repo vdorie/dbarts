@@ -54,6 +54,7 @@ SEXP bartcore_setTestStoreHooks(SEXP failNextBuild);
 /// Test-only: arms the sweep check to report a quantity at a chain and sweep.
 SEXP bartcore_setSweepCheckHook(SEXP quantity, SEXP chain, SEXP sweep,
                                 SEXP grow);
+SEXP bartcore_allWithin(SEXP x, SEXP lower, SEXP upper);
 SEXP bartcore_setOffset(SEXP ptr, SEXP offset, SEXP updateScale);
 SEXP bartcore_setResponse(SEXP ptr, SEXP y, SEXP updateScale,
                           SEXP status);

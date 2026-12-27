@@ -6028,6 +6028,19 @@ SEXP bartcore_growFromRoot(SEXP ptrExpr, SEXP numSweepsExpr) {
   return R_NilValue;
 }
 
+/// Whether every one of the numbers \p xExpr holds is from \p lowerExpr to
+/// \p upperExpr, both included; a missing value is not. The setters of a value
+/// a row ask it in one pass over the values and without copying them.
+SEXP bartcore_allWithin(SEXP xExpr, SEXP lowerExpr, SEXP upperExpr) {
+  // numbers held as integers are read as doubles
+  xExpr = PROTECT(Rf_coerceVector(xExpr, REALSXP));
+  bool answer = bartcore_bridge::allWithin(
+    REAL(xExpr), static_cast<size_t>(Rf_xlength(xExpr)), Rf_asReal(lowerExpr),
+    Rf_asReal(upperExpr));
+  UNPROTECT(1);
+  return Rf_ScalarLogical(answer);
+}
+
 SEXP bartcore_setOffset(SEXP ptrExpr, SEXP offsetExpr, SEXP updateScaleExpr) {
   BartcoreHolder& holder(holderFromExpression(ptrExpr));
   bartcore::SamplerShape shape = holder.sampler->shape();
@@ -9163,8 +9176,10 @@ static const int stateFormatVersion = 1;
 static const int minReadableStateFormatVersion = 1;
 
 SEXP storeState(bartcore::SamplerBase& sampler) {
+  // the kept draws, most of a state where there are any, are written straight
+  // from the sampler's store
   bartcore::SamplerStateData state;
-  sampler.getState(state);
+  sampler.getState(state, false);
 
   size_t numChains = state.chains.size();
   size_t numObservations = sampler.shape().numObservations;
@@ -9249,13 +9264,14 @@ SEXP storeState(bartcore::SamplerBase& sampler) {
         storeTreeParams(forestExpr, FSLOT_TREE_PARAMS, fs.treeParams);
       if (!fs.treeMasks.empty())
         storeTreeMasks(forestExpr, FSLOT_TREE_MASKS, fs.treeMasks);
-      if (!fs.savedTrees.empty()) {
+      const bartcore::SavedTreesView saved = sampler.savedTrees(c, f);
+      if (!saved.trees.empty()) {
         storeFlatTrees(forestExpr, FSLOT_SAVED_VARS, FSLOT_SAVED_VALUES,
-                       FSLOT_SAVED_SIZES, FSLOT_SAVED_FLAGS, fs.savedTrees);
-        if (!fs.savedTreeParams.empty())
-          storeTreeParams(forestExpr, FSLOT_SAVED_PARAMS, fs.savedTreeParams);
-        if (!fs.savedTreeMasks.empty())
-          storeTreeMasks(forestExpr, FSLOT_SAVED_MASKS, fs.savedTreeMasks);
+                       FSLOT_SAVED_SIZES, FSLOT_SAVED_FLAGS, saved.trees);
+        if (!saved.params->empty())
+          storeTreeParams(forestExpr, FSLOT_SAVED_PARAMS, *saved.params);
+        if (!saved.masks.empty())
+          storeTreeMasks(forestExpr, FSLOT_SAVED_MASKS, saved.masks);
       }
       // k, sigma, the df, the shape and the DART concentration are written
       // only where drawn; the engine marks a fixed one NaN
@@ -9295,15 +9311,14 @@ SEXP storeState(bartcore::SamplerBase& sampler) {
       if (!chainState.varianceTreeMasks.empty())
         storeTreeMasks(chainExpr, SLOT_VARIANCE_MASKS,
                        chainState.varianceTreeMasks);
-    }
-    if (!chainState.savedVarianceTrees.empty()) {
-      storeFlatTrees(chainExpr, SLOT_VARIANCE_SAVED_VARS,
-                     SLOT_VARIANCE_SAVED_VALUES, SLOT_VARIANCE_SAVED_SIZES,
-                     SLOT_VARIANCE_SAVED_FLAGS,
-                     chainState.savedVarianceTrees);
-      if (!chainState.savedVarianceTreeMasks.empty())
-        storeTreeMasks(chainExpr, SLOT_VARIANCE_SAVED_MASKS,
-                       chainState.savedVarianceTreeMasks);
+      const bartcore::SavedTreesView saved = sampler.savedVarianceTrees(c);
+      if (!saved.trees.empty()) {
+        storeFlatTrees(chainExpr, SLOT_VARIANCE_SAVED_VARS,
+                       SLOT_VARIANCE_SAVED_VALUES, SLOT_VARIANCE_SAVED_SIZES,
+                       SLOT_VARIANCE_SAVED_FLAGS, saved.trees);
+        if (!saved.masks.empty())
+          storeTreeMasks(chainExpr, SLOT_VARIANCE_SAVED_MASKS, saved.masks);
+      }
     }
 
     if (!std::isnan(chainState.sigma))

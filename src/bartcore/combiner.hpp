@@ -65,6 +65,15 @@ struct ForestStateData {
   std::vector<double> leafLengthscales;
 };
 
+/// A forest's kept draws where the sampler stores them, as the saved blocks of
+/// its ForestStateData hold them; a variance forest's have no
+/// params. Borrowed, until a call that writes the store.
+struct SavedTreesView {
+  const std::vector<std::vector<FlatNode>>& trees;
+  const std::vector<std::vector<double>>* params;
+  const std::vector<std::vector<std::uint64_t>>& masks;
+};
+
 /// What a chain's Polya-Gamma latents have been through since the chain, or
 /// the one whose state it continues, was built
 /// (SamplerOptions::freshLatentsAfterChange).

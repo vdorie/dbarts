@@ -190,19 +190,25 @@ methods::setValidity("dbartsSdHyperprior", function(object) {
 
 methods::setClass("dbartsLeafPrior")
 # an NA spread states no prior, and it must not write back as the unnamed
-# spelling
-methods::setValidity("dbartsLeafPrior", function(object) {
-  for (name in c("k", "prior.sd")) {
-    value <- methods::slot(object, name)
-    if (is.numeric(value) && anyNA(value)) {
-      return(paste0(
-        "the leaf prior's '",
-        if (name == "k") "k" else "sd",
-        "' is NA, a missing value; name a value"
-      ))
-    }
+# spelling: the refusal's text, or NULL
+leafPriorRefusal <- function(prior) {
+  isMissing <- function(value) is.numeric(value) && anyNA(value)
+  name <- if (isMissing(prior@k)) {
+    "k"
+  } else if (isMissing(prior@prior.sd)) {
+    "sd"
   }
-  TRUE
+  if (!is.null(name)) {
+    paste0(
+      "the leaf prior's '",
+      name,
+      "' is NA, a missing value; name a value"
+    )
+  }
+}
+methods::setValidity("dbartsLeafPrior", function(object) {
+  refusal <- leafPriorRefusal(object)
+  if (is.null(refusal)) TRUE else refusal
 })
 # k and prior.sd hold the raw user specification: k is a positive scalar, a
 # dbartsLeafHyperprior, or NULL for the family-dependent default; prior.sd is

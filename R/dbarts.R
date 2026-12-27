@@ -3233,7 +3233,7 @@ predictCodedTest <- function(sampler, x.test, offset.test, n.threads) {
   # the caller's, so a sampler holding either resident category offset
   # refuses a no-offset call rather than reporting the offset-free surface
   # (an all-zero matrix asks for that surface on purpose).
-  counts <- if (samplerCarriesCounts(sampler)) dataCounts(sampler$data)
+  counts <- if (samplerCarriesCounts(sampler)) dataCounts(heldData(sampler))
   if (!is.null(offset.test) && !is.null(counts)) {
     if (length(offset.test) == 1L) {
       offset.test <- matrix(
@@ -3260,7 +3260,7 @@ predictCodedTest <- function(sampler, x.test, offset.test, n.threads) {
 
   .Call(
     C_dbarts_bartcore_predict,
-    sampler$getPointer(),
+    samplerPointer(sampler),
     x.test,
     offset.test,
     n.threads
@@ -3287,7 +3287,7 @@ predictForestsCodedTest <- function(sampler, x.test, offset.test, n.threads) {
 storedState <- function(ptr, data) {
   state <- .Call(C_dbarts_bartcore_storeState, ptr)
   levels <- dataBasisLevels(data)
-  if (!all(vapply(levels, is.null, NA))) {
+  if (!is.null(levels) && !all(vapply(levels, is.null, NA))) {
     attr(state, "basisLevels") <- levels
   }
   state
@@ -4485,12 +4485,7 @@ dbartsSampler <- setRefClass(
     },
     predict = function(x.test, offset.test, n.threads = control@n.threads) {
       "Using existing sampler to predict for new data without re-running. n.threads is a per-call worker count that does not persist, defaulting to the sampler's own: the replay is partitioned by (chain, saved draw), each partition writing its own rows, so the answer is identical bit for bit at every value."
-      refuseMatrixOfCodes(x.test, dataPredictors(data), "'x.test'")
-      x.test <- validateXTest(
-        x.test,
-        dataPredictors(data),
-        missing.seen = dataMissingSeen(data)
-      )
+      x.test <- codeTestRows(currentData(.self), x.test)
       if (is.null(x.test)) {
         stop("x.test cannot be NULL")
       }
@@ -4507,12 +4502,7 @@ dbartsSampler <- setRefClass(
       n.threads = control@n.threads
     ) {
       "Replays each forest separately at new data, without re-running: an n.new x n.forests x n.samples (x n.chains) array of each forest's own INTERNAL-scale total, the off-sample twin of getForestFits. Only a sampler that composes its forests through scalar amplitude glue reports per-forest fits; every other one, a multinomial sampler included, is refused by name. No glue, no response transform and no offset are folded in: the location an amplitude coupling reports is response.shift + sum_f (basis_f %*% glue_f) * (response.scale * f_f), and off the training rows the bases are the caller's, so the whole recombination is too. offset.test is refused for the same reason - a shift belongs to that recombination. Reports the saved samples under keepTrees, and otherwise the current trees, exactly as predict does. n.threads is predict's per-call worker count, with the same (chain, saved draw) partition and the same bitwise-identical result at every value."
-      refuseMatrixOfCodes(x.test, dataPredictors(data), "'x.test'")
-      x.test <- validateXTest(
-        x.test,
-        dataPredictors(data),
-        missing.seen = dataMissingSeen(data)
-      )
+      x.test <- codeTestRows(currentData(.self), x.test)
       if (is.null(x.test)) {
         stop("x.test cannot be NULL")
       }
@@ -4536,8 +4526,6 @@ dbartsSampler <- setRefClass(
         stop(refusal, call. = FALSE)
       }
 
-      selfEnv <- parent.env(environment())
-
       newControl@binary <- control@binary
       newControl@call <- control@call
 
@@ -4547,10 +4535,10 @@ dbartsSampler <- setRefClass(
       # refused
       held <- controlCopiesHeld(
         newControl,
-        dataPredictors(data),
-        !is.null(model@hazard.periods)
+        dataPredictors(dataHeld),
+        !is.null(modelHeld@hazard.periods)
       )
-      takes <- heldCopies(model, data)
+      takes <- heldCopies(modelHeld, dataHeld)
       for (name in names(held$written)) {
         if (!sameRecycled(held$written[[name]], takes[[name]])) {
           stop(
@@ -4596,23 +4584,23 @@ dbartsSampler <- setRefClass(
       if (is.na(newControl@n.samples)) {
         newControl@n.samples <- control@n.samples
       }
-      newControl <- mirrorControl(newControl, model, data)
+      newControl <- mirrorControl(newControl, modelHeld, dataHeld, takes)
 
       # a monotone sampler is birth/death-only, as creation forces: a defaulted
       # mixture is rewritten and one proposing other moves refused, before
       # anything is installed
-      if (!is.null(attr(model, "monotone"))) {
+      if (!is.null(attr(modelHeld, "monotone"))) {
         newControl@proposal.probs <- monotoneProposalProbs(
           newControl@proposal.probs,
           allowBirthDeath = TRUE
         )
       }
 
-      refusal <- setControlMovesRefusal(newControl, control, model)
+      refusal <- setControlMovesRefusal(newControl, control, modelHeld)
       if (!is.null(refusal)) {
         stop(refusal, call. = FALSE)
       }
-      refuseUnusableRuleGibbs(newControl, model)
+      refuseUnusableRuleGibbs(newControl, modelHeld)
 
       # the perturb window rides the mixture's install
       mixtureMoved <- !identical(
@@ -4627,7 +4615,7 @@ dbartsSampler <- setRefClass(
       # the engine takes the control first: a refusal there leaves the stored
       # control the one the engine still has
       .Call(C_dbarts_bartcore_setControl, ptr, newControl)
-      selfEnv$control <- newControl
+      control <<- newControl
       # A changed mixture or window goes through the prior install where the
       # sampler's $setModel takes one, which writes the mode too. Everything
       # else takes the move install, which writes no prior: any change where
@@ -4638,12 +4626,12 @@ dbartsSampler <- setRefClass(
       if (mixtureMoved || shiftMoved) {
         tryCatch(
           if (mixtureMoved && !setModelRefused(.self)) {
-            .self$setModel(model)
+            .self$setModel(modelHeld)
           } else {
-            bartcoreSetMoveSettings(ptr, newControl, model)
+            bartcoreSetMoveSettings(ptr, newControl, modelHeld)
           },
           error = function(e) {
-            selfEnv$control <- oldControl
+            control <<- oldControl
             .Call(C_dbarts_bartcore_setControl, ptr, oldControl)
             stop(e)
           }
@@ -4664,6 +4652,7 @@ dbartsSampler <- setRefClass(
       }
       refuseObjectSavedBy09x(newModel)
       modelStructureRefusal(.self, newModel)
+      held <- modelHeld
       # the tree prior's depth is read in R, before the bridge could refuse a
       # value in words that name no door
       treePrior <- newModel@tree.prior
@@ -4695,7 +4684,7 @@ dbartsSampler <- setRefClass(
         !is.na(newModel@weights.type) &&
           !identical(
             newModel@weights.type,
-            familyWeightsType(model@weights.type, model@family)
+            familyWeightsType(held@weights.type, held@family)
           )
       ) {
         stop(
@@ -4704,15 +4693,14 @@ dbartsSampler <- setRefClass(
           call. = FALSE
         )
       }
-      refuseInvalidLeafPrior(newModel@leaf.prior)
       # the variance forest recalibrates to the new residual prior
-      if (!is.null(model@variance)) {
-        refuseVarianceCalibration(newModel@resid.prior, model@variance@n.trees)
+      if (!is.null(held@variance)) {
+        refuseVarianceCalibration(newModel@resid.prior, held@variance@n.trees)
       }
       given <- newModel
       # the rest of the structure the model's records name, before anything
       # is stored
-      refusal <- movedStructureRefusal(newModel, model)
+      refusal <- movedStructureRefusal(newModel, held)
       if (!is.null(refusal)) {
         stop(refusal, call. = FALSE)
       }
@@ -4724,41 +4712,40 @@ dbartsSampler <- setRefClass(
       # to on a restricted forest
       refuseNoSplittableColumn(
         newModel@tree.prior@splitProbabilities,
-        attr(model, "forest.columns", exact = TRUE)
+        attr(held, "forest.columns", exact = TRUE)
       )
       ptr <- getPointer()
-      selfEnv <- parent.env(environment())
 
       # a model stating no family, Student-t df or gp lengthscale states the
       # sampler's own, which a copy re-creates from
       if (!modelStatesFamily(newModel)) {
         attr(newModel, "family.spec") <- attr(
-          model,
+          held,
           "family.spec",
           exact = TRUE
         )
       }
       if (is.null(attr(newModel, "resid.df", exact = TRUE))) {
-        attr(newModel, "resid.df") <- attr(model, "resid.df", exact = TRUE)
+        attr(newModel, "resid.df") <- attr(held, "resid.df", exact = TRUE)
       }
-      if (is(newModel@leaf.prior, "dbartsGPPrior")) {
+      if (inherits(newModel@leaf.prior, "dbartsGPPrior")) {
         lengthscale <- newModel@leaf.prior@lengthscale
         newModel@leaf.prior@lengthscale <- if (is.null(lengthscale)) {
-          model@leaf.prior@lengthscale
+          held@leaf.prior@lengthscale
         } else {
           rep_len(as.double(lengthscale), length(newModel@leaf.prior@columns))
         }
       }
-      newModel@family <- model@family
-      newModel@weights.type <- model@weights.type
+      newModel <- putSlot(newModel, "family", held@family)
+      newModel <- putSlot(newModel, "weights.type", held@weights.type)
       # what the sampler holds for its life stays the sampler's
-      newModel <- keepModelRecords(newModel, model)
+      newModel <- keepModelRecords(newModel, held)
       # the given model's records state the move settings the install takes
       refuseUnusableRuleGibbs(control, newModel)
       # a negative-binomial shape the model's family states is a parameter,
       # recorded on the model, which a copy reads
       familySpec <- attr(newModel, "family.spec", exact = TRUE)
-      if (identical(model@family, "nbinom") && !is.null(familySpec)) {
+      if (identical(held@family, "nbinom") && !is.null(familySpec)) {
         newModel@shape <- resolveShape(
           familySetting(familySpec, "shape", NA_real_)
         )
@@ -4769,40 +4756,21 @@ dbartsSampler <- setRefClass(
       # several forests take the fitting function's level by its own route,
       # which stores only once the engine holds it
       if (bartcoreNumForests(ptr) > 1L) {
-        selfEnv$model <- setModelOnForests(.self, newModel, given)
+        modelHeld <<- setModelOnForests(.self, newModel, given)
         return(invisible(NULL))
       }
-      oldModel <- model
-      selfEnv$model <- newModel
-      tryResult <- tryCatch(
-        .Call(
-          C_dbarts_bartcore_setModel,
-          ptr,
-          selfEnv$model,
-          engineData(data),
-          control
-        ),
-        error = function(e) {
-          selfEnv$model <- oldModel
-          e$call <- quote(.Call(
-            C_dbarts_bartcore_setModel,
-            ptr,
-            selfEnv$model,
-            engineData(data),
-            control
-          ))
-          e
-        }
+      # the engine takes the model first: one it refuses leaves the stored model
+      # the one it still has
+      .Call(
+        C_dbarts_bartcore_setModel,
+        ptr,
+        newModel,
+        namesOnlyData(dataHeld),
+        control
       )
-      if (inherits(tryResult, "error")) {
-        stop(tryResult)
-      }
-      selfEnv$model <- modelWithVarianceDepth(
-        selfEnv$model,
-        varianceDepth$stated
-      )
+      modelHeld <<- modelWithVarianceDepth(newModel, varianceDepth$stated)
       if (length(varianceDepth$changed) > 0L) {
-        installForestDepth(ptr, -1L, selfEnv$model@variance)
+        installForestDepth(ptr, -1L, modelHeld@variance)
       }
 
       invisible(NULL)
@@ -5303,7 +5271,6 @@ dbartsSampler <- setRefClass(
     },
     setTestPredictorAndOffset = function(x.test, offset.test) {
       "Changes the test predictor matrix, and optionally the test offset."
-      refuseMatrixOfCodes(x.test, dataPredictors(data), "'x.test'")
       if (missing(offset.test)) {
         # predictors only; the engine keeps the current offset and the
         # bridge refuses if the row count would orphan its length
@@ -5311,62 +5278,23 @@ dbartsSampler <- setRefClass(
       }
 
       testRowNames <- observationRowNames(x.test)
-      x.test <- validateXTest(
-        x.test,
-        dataPredictors(data),
-        missing.seen = dataMissingSeen(data)
-      )
+      ptr <- getPointer()
+      takeFlatSets(.self, ptr)
+      held <- currentData(.self)
+      x.test <- codeTestRows(held, x.test)
       offset.test <- testOffsetPerRow(offset.test, x.test)
-
-      selfEnv <- parent.env(environment())
-      oldX.test <- data@x.test
-      oldOffset.test <- data@offset.test
-
-      selfEnv$dataHeld@x.test <- x.test
-      selfEnv$dataHeld@offset.test <- offset.test
-      tryResult <- tryCatch(
-        .Call(
-          C_dbarts_bartcore_setTestPredictorAndOffset,
-          getPointer(),
-          data@x.test,
-          data@offset.test
-        ),
-        error = function(e) {
-          restored <- restoreTestSet(getPointer(), oldX.test, oldOffset.test)
-          selfEnv$dataHeld@x.test <- restored$x.test
-          selfEnv$dataHeld@offset.test <- restored$offset.test
-          if (is.null(restored$x.test)) {
-            selfEnv$dataHeld <- setDataRowNames(selfEnv$dataHeld, "test", NULL)
-          }
-          e
-        }
-      )
-      if (inherits(tryResult, "error")) {
-        stop(tryResult)
-      }
-      selfEnv$dataHeld <- setDataRowNames(data, "test", testRowNames)
-      dataWritten(selfEnv$dataHeld, "offset.test") <- NULL
-      invisible(NULL)
+      installTestSet(.self, ptr, held, x.test, testRowNames, offset.test)
     },
     setTestOffset = function(offset.test) {
       "Changes the test offset."
       ptr <- getPointer()
-      selfEnv <- parent.env(environment())
-
-      offset.test <- testOffsetPerRow(offset.test, data@x.test)
-      oldOffset.test <- data@offset.test
-      selfEnv$dataHeld@offset.test <- offset.test
-      tryResult <- tryCatch(
-        .Call(C_dbarts_bartcore_setTestOffset, ptr, data@offset.test),
-        error = function(e) {
-          selfEnv$dataHeld@offset.test <- oldOffset.test
-          e
-        }
-      )
-      if (inherits(tryResult, "error")) {
-        stop(tryResult)
-      }
-      dataWritten(selfEnv$dataHeld, "offset.test") <- NULL
+      takeFlatSets(.self, ptr)
+      held <- dataHeld
+      offset.test <- testOffsetPerRow(offset.test, held@x.test)
+      .Call(C_dbarts_bartcore_setTestOffset, ptr, offset.test)
+      held <- putSlot(held, "offset.test", offset.test)
+      dataWritten(held, "offset.test") <- NULL
+      dataHeld <<- held
 
       invisible(NULL)
     },
@@ -5848,10 +5776,9 @@ dbartsSampler <- setRefClass(
     },
     storeState = function(ptr = getPointer()) {
       "Updates the cached internal state used for saving/loading: the chains and the units they are stored in, no prior or fixed value, with the cut points and weights in force, against which a reload moves the stored splits onto the ones its data object records. Call it before saving after the cut points change, so that a reload has the chain as it stands."
-      selfEnv <- parent.env(environment())
       takeFlatSets(.self, ptr)
       takeFlatSigma(.self, ptr)
-      selfEnv$state <- storedState(ptr, dataHeld)
+      state <<- storedState(ptr, dataHeld)
       invisible(NULL)
     },
     installTrees = function(donor, samples = NULL, forceUpdate = FALSE) {

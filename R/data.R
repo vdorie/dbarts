@@ -496,57 +496,43 @@ observationRowNames <- function(x) {
   }
 }
 
-## One channel ("train" or "test") of a data object's row-name record. A data
-## object saved before the slot existed has none.
+## A slot of a data object, NULL too where the object was saved before the slot
+## existed and has none. A slot is the attribute of its name, a NULL one stored
+## as a symbol.
+recordedSlot <- function(data, name) {
+  value <- attr(data, name, exact = TRUE)
+  if (is.name(value)) NULL else value
+}
+
+## One channel ("train" or "test") of a data object's row-name record.
 dataRowNames <- function(data, channel) {
-  if (!methods::.hasSlot(data, "rowNames") || is.null(data@rowNames)) {
-    return(NULL)
-  }
-  data@rowNames[[channel]]
+  recordedSlot(data, "rowNames")[[channel]]
 }
 
 ## The predictor columns a data object's sampler has been given a missing
-## value in: NULL, or a logical per column. A data object saved before the
-## slot existed has none.
-dataMissingSeen <- function(data) {
-  if (!methods::.hasSlot(data, "missing.seen")) {
-    return(NULL)
-  }
-  data@missing.seen
-}
+## value in: NULL, or a logical per column.
+dataMissingSeen <- function(data) recordedSlot(data, "missing.seen")
 
 ## The levels a data object records for its forests' bases: NULL, or a list
-## with one entry per forest. A data object saved before the slot existed has
-## none, and its forests read as multiplying numbers.
-dataBasisLevels <- function(data) {
-  if (!methods::.hasSlot(data, "basis.levels")) {
-    return(NULL)
-  }
-  data@basis.levels
-}
+## with one entry per forest. The forests of an object that has none read as
+## multiplying numbers.
+dataBasisLevels <- function(data) recordedSlot(data, "basis.levels")
 
 ## The scale a data object records for each numeric forest's column: NULL, or
-## a list with one entry per forest. A data object saved before the slot
-## existed has none.
-dataBasisScale <- function(data) {
-  if (!methods::.hasSlot(data, "basis.scale")) {
-    return(NULL)
-  }
-  data@basis.scale
-}
+## a list with one entry per forest.
+dataBasisScale <- function(data) recordedSlot(data, "basis.scale")
 
 ## An argument a data object records as its caller wrote it, NULL where it
-## records none. The data object of a fit saved by 0.9-x, which can still be
-## read, has no such slot.
-dataWritten <- function(data, name) {
-  if (methods::.hasSlot(data, "written")) data@written[[name]]
-}
+## records none.
+dataWritten <- function(data, name) recordedSlot(data, "written")[[name]]
 
 ## Records one, or with NULL drops it; the slot is NULL when nothing is in it.
 `dataWritten<-` <- function(data, name, value) {
   held <- as.list(data@written)
-  held[[name]] <- value
-  data@written <- if (length(held) > 0L) held
+  if (!identical(held[[name]], value)) {
+    held[[name]] <- value
+    data@written <- if (length(held) > 0L) held
+  }
   data
 }
 
@@ -591,25 +577,15 @@ checkBasisRecord <- function(data, refuse = TRUE) {
 recordMissingSeen <- function(sampler, ptr) {
   seen <- .Call(C_dbarts_bartcore_getMissingSeen, ptr)
   if (!identical(seen, dataMissingSeen(heldData(sampler)))) {
-    sampler$dataHeld@missing.seen <- seen
+    putHeldData(sampler, putSlot(heldData(sampler), "missing.seen", seen))
   }
   invisible(NULL)
 }
 
 ## The derived values a data object records for its sampler: NULL where it
-## records none, as one saved before the slots existed does.
-dataCutPoints <- function(data) {
-  if (!methods::.hasSlot(data, "cutPoints")) {
-    return(NULL)
-  }
-  data@cutPoints
-}
-dataResponseRange <- function(data) {
-  if (!methods::.hasSlot(data, "response.range")) {
-    return(NULL)
-  }
-  data@response.range
-}
+## records none.
+dataCutPoints <- function(data) recordedSlot(data, "cutPoints")
+dataResponseRange <- function(data) recordedSlot(data, "response.range")
 ## A data object with its response-based calibration records cleared, so that
 ## a fit made from it derives them from its response: the response's scale
 ## (a count model's center and a survival fit's span ride the same record) and
@@ -623,18 +599,8 @@ clearResponseCalibration <- function(data) {
   }
   data
 }
-dataForestCalibration <- function(data) {
-  if (!methods::.hasSlot(data, "forest.calibration")) {
-    return(NULL)
-  }
-  data@forest.calibration
-}
-dataStandardization <- function(data) {
-  if (!methods::.hasSlot(data, "standardization")) {
-    return(NULL)
-  }
-  data@standardization
-}
+dataForestCalibration <- function(data) recordedSlot(data, "forest.calibration")
+dataStandardization <- function(data) recordedSlot(data, "standardization")
 
 ## The names of the columns a model's linear or gp leaves take, NA for one
 ## whose name cannot key the record: missing, empty, or not that of exactly
@@ -999,7 +965,7 @@ recordDerived <- function(sampler, ptr, records = NULL) {
     data,
     records$standardization
   )
-  sampler$dataHeld <- data
+  putHeldData(sampler, data)
   invisible(NULL)
 }
 
@@ -1058,7 +1024,10 @@ recordResponseRange <- function(
 ## Stores one channel's names on a data object, keeping the slot NULL when
 ## neither channel is named.
 setDataRowNames <- function(data, channel, names) {
-  rowNames <- if (methods::.hasSlot(data, "rowNames")) data@rowNames
+  rowNames <- recordedSlot(data, "rowNames")
+  if (identical(rowNames[[channel]], names)) {
+    return(data)
+  }
   if (is.null(rowNames)) {
     rowNames <- list(train = NULL, test = NULL)
   }

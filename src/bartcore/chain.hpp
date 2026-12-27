@@ -6038,6 +6038,17 @@ public:
     }
   }
 
+  /// The saved-tree blocks of forest \p f's state, and of the variance
+  /// forest's, which the chain must have, as getState copies them.
+  SavedTreesView savedTrees(std::size_t f) const {
+    const Forest<L, ResidT>& forest = forests_[f];
+    return {forest.savedTrees, &forest.savedTreeParams, forest.savedTreeMasks};
+  }
+  SavedTreesView savedVarianceTrees() const {
+    return {varianceForest_->savedTrees, nullptr,
+            varianceForest_->savedTreeMasks};
+  }
+
   /// The number of kept draws a state's saved-tree blocks have slots for,
   /// 0 for a state carrying none. False where a block is not a whole number
   /// of draws or two blocks, the variance forest's among them, name different

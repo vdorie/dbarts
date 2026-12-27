@@ -1316,7 +1316,7 @@ categoricalNumbersMessage <- function(label) {
 # or text that is not numerals (numerals as text read as numbers).
 labelsForNumericColumn <- function(value) {
   is.factor(value) ||
-    methods::is(value, "sparseFactor") ||
+    inherits(value, "sparseFactor") ||
     (is.character(value) &&
       any(is.na(suppressWarnings(as.double(value))) & !is.na(value)))
 }
@@ -1333,6 +1333,9 @@ labelsForNumericColumn <- function(value) {
 # is the sampler's own, which has no refit to advise.
 codeCategoricalColumnUpdate <- function(x.train, x, column, test = FALSE) {
   factorLevels <- attr(x.train, "factor.levels")
+  if (is.null(factorLevels) && is.numeric(x)) {
+    return(x)
+  }
   if (!is.numeric(column) || anyNA(column)) {
     return(x)
   }
@@ -1817,7 +1820,7 @@ bartcoreSamplerSetPredictor <- function(
   # densifying below
   x <- asDgCMatrix(x)
 
-  ptr <- sampler$getPointer()
+  ptr <- samplerPointer(sampler)
 
   if (partialUpdate) {
     if (is.null(column)) {
@@ -1845,7 +1848,7 @@ bartcoreSamplerSetPredictor <- function(
 
     x <- as.double(x)
     refusePeriodUpdate(
-      sampler$model,
+      samplerFields(sampler)$modelHeld,
       currentX,
       x,
       column,
@@ -1957,7 +1960,7 @@ bartcoreSamplerSetPredictor <- function(
       }
     }
     refusePeriodUpdate(
-      sampler$model,
+      samplerFields(sampler)$modelHeld,
       currentX,
       x,
       NULL,
@@ -2033,7 +2036,7 @@ bartcoreSamplerSetPredictor <- function(
     # predictors describing the old design (sampler re-creation after save/load
     # reads it).
     refusePeriodUpdate(
-      sampler$model,
+      samplerFields(sampler)$modelHeld,
       currentX,
       x,
       column,
@@ -2088,7 +2091,7 @@ bartcoreSamplerSetPredictor <- function(
     value = if (!forceUpdate) updateSuccessful,
     visible = !forceUpdate,
     kept = if (!is.null(kept)) {
-      leafCovariateLabels(sampler$model, currentData(sampler))[kept]
+      leafCovariateLabels(samplerFields(sampler)$modelHeld, currentData(sampler))[kept]
     },
     units = units
   )
@@ -3189,77 +3192,124 @@ bartcoreSamplerSetCutPoints <- function(sampler, cuts, column, splits) {
   invisible(NULL)
 }
 
-# After a failed test install, the test set the engine holds, for the caller's
-# slots. Every bridge refusal comes before the install, so the engine keeps
-# the previous set, and so do the slots. An install that failed part way (an
-# allocation) leaves the engine with no test rows: the previous set is then
-# installed again, and if that fails too the engine is cleared and the slots
-# are emptied to match.
-restoreTestSet <- function(ptr, x.test, offset.test) {
-  previous <- list(x.test = x.test, offset.test = offset.test)
-  if (is.null(x.test)) {
-    return(previous)
+# After a failed install of test rows, sees that the engine and the data hold
+# the same ones. Every bridge refusal comes before the install, so the engine
+# keeps the previous rows, as the data do. An install that failed part way (an
+# allocation) leaves the engine with no test rows: the previous ones are then
+# installed again, and if that fails too the engine is cleared and the data are
+# emptied to match.
+restoreTestSet <- function(sampler, ptr) {
+  data <- heldData(sampler)
+  if (is.null(data@x.test)) {
+    return(invisible(NULL))
   }
   engineRows <- tryCatch(
     .Call(C_dbarts_bartcore_numTestObservations, ptr),
     error = function(e) NULL
   )
   if (is.null(engineRows) || engineRows > 0) {
-    return(previous)
+    return(invisible(NULL))
   }
   reinstalled <- tryCatch(
     {
       .Call(
         C_dbarts_bartcore_setTestPredictorAndOffset,
         ptr,
-        x.test,
-        offset.test
+        data@x.test,
+        data@offset.test
       )
       TRUE
     },
     error = function(e) FALSE
   )
-  if (reinstalled) {
-    return(previous)
+  if (!reinstalled) {
+    tryCatch(
+      .Call(C_dbarts_bartcore_setTestPredictorAndOffset, ptr, NULL, NULL),
+      error = function(e) NULL
+    )
+    data <- putSlot(putSlot(data, "x.test", NULL), "offset.test", NULL)
+    putHeldData(sampler, setDataRowNames(data, "test", NULL))
   }
-  tryCatch(
-    .Call(C_dbarts_bartcore_setTestPredictorAndOffset, ptr, NULL, NULL),
-    error = function(e) NULL
-  )
-  list(x.test = NULL, offset.test = NULL)
+  invisible(NULL)
+}
+
+# Installs test rows on the engine at 'ptr' and then writes them and their names
+# into 'data', the data the sampler holds. An 'offset.test' given goes in with
+# them; left out, the engine keeps the one it has, or none where the rows are
+# removed.
+installTestSet <- function(
+  sampler,
+  ptr,
+  data,
+  x.test,
+  rowNames,
+  offset.test
+) {
+  installed <- FALSE
+  on.exit(if (!installed) restoreTestSet(sampler, ptr))
+  if (missing(offset.test)) {
+    .Call(C_dbarts_bartcore_setTestPredictor, ptr, x.test)
+    offset.test <- if (!is.null(x.test)) data@offset.test
+  } else {
+    .Call(
+      C_dbarts_bartcore_setTestPredictorAndOffset,
+      ptr,
+      x.test,
+      offset.test
+    )
+    dataWritten(data, "offset.test") <- NULL
+  }
+  installed <- TRUE
+  data <- putSlot(data, "x.test", x.test)
+  data <- putSlot(data, "offset.test", offset.test)
+  putHeldData(sampler, setDataRowNames(data, "test", rowNames))
+  invisible(NULL)
+}
+
+# New rows 'x.test' coded and checked against the predictors of 'data', the data
+# a sampler holds with nothing pending. The training values are read only where a
+# row is missing one.
+codeTestRows <- function(data, x.test) {
+  x.train <- predictorShape(data)
+  refuseMatrixOfCodes(x.test, x.train, "'x.test'")
+  x.test <- validateXTest(x.test, x.train, refuseMissing = FALSE)
+  if (!is.null(x.test)) {
+    refuseTestMissingness(
+      x.test,
+      dataPredictors(data),
+      missing.seen = dataMissingSeen(data)
+    )
+  }
+  x.test
 }
 
 bartcoreSamplerSetTestPredictor <- function(sampler, x.test, column) {
+  ptr <- samplerPointer(sampler)
+  takeFlatSets(sampler, ptr)
+  data <- currentData(sampler)
+  held <- data@x.test
   column <- resolveColumnIndex(
-    sampler$data@x.test,
+    held,
     column,
     "current test predictor matrix"
   )
 
   # a column update keeps the rows, and so their names
-  testRowNames <- dataRowNames(sampler$data, "test")
+  testRowNames <- dataRowNames(data, "test")
   if (is.null(column)) {
     # NULL removes the test data; a frame/sparse input becomes a container the
     # bridge codes against the training cuts. The bridge clears any test offset
     # with a NULL removal.
     testRowNames <- observationRowNames(x.test)
-    refuseMatrixOfCodes(x.test, dataPredictors(sampler$data), "'x.test'")
-    x.test <- validateXTest(
-      x.test,
-      dataPredictors(sampler$data),
-      missing.seen = dataMissingSeen(sampler$data)
-    )
+    x.test <- codeTestRows(data, x.test)
   } else {
-    column <- checkColumnRange(
-      coerceOrError(column, "integer"),
-      sampler$data@x.test
-    )
+    column <- checkColumnRange(coerceOrError(column, "integer"), held)
     x.test <- codeColumnUpdate(
-      dataPredictors(sampler$data),
+      predictorShape(data),
       x.test,
       column,
       "$setTestPredictor",
-      held = sampler$data@x.test,
+      held = held,
       test = TRUE
     )
     xTestDim <- dim(x.test)
@@ -3268,70 +3318,34 @@ bartcoreSamplerSetTestPredictor <- function(sampler, x.test, column) {
     }
     # length() counts a container's fields, so its shape is read from dim()
     size <- if (is.null(xTestDim)) length(x.test) else prod(xTestDim)
-    if (size != nrow(sampler$data@x.test) * length(column)) {
-      stop(
-        "'x.test' must have length ",
-        nrow(sampler$data@x.test) * length(column)
-      )
+    if (size != nrow(held) * length(column)) {
+      stop("'x.test' must have length ", nrow(held) * length(column))
     }
-    if (inherits(sampler$data@x.test, "dbartsMixedMatrix")) {
+    if (inherits(held, "dbartsMixedMatrix")) {
       # a container's per-column storage decision (dense vs CSC-backed) is
       # preserved; installPredictorColumns splices the replacement in place,
       # canonicalizing a CSC-backed target column against its implicit
       x.test <- installPredictorColumns(
-        sampler$data@x.test,
+        held,
         NULL,
         column,
         x.test
       )
     } else {
       # the engine replaces the whole matrix; column updates copy-modify it
-      new.x.test <- sampler$data@x.test
-      new.x.test[, column] <- as.double(x.test)
-      x.test <- new.x.test
+      held[, column] <- as.double(x.test)
+      x.test <- held
     }
     # as the whole test set is held: no missing value in a column that has
     # never held one in training, which no rule has a side for
     refuseTestMissingness(
       x.test,
-      dataPredictors(sampler$data),
-      missing.seen = dataMissingSeen(sampler$data)
+      dataPredictors(data),
+      missing.seen = dataMissingSeen(data)
     )
   }
 
-  # install the new test set R-side, then roll back if the bridge fails it,
-  # keeping the R-level object and the engine's test store consistent
-  oldX.test <- sampler$data@x.test
-  oldOffset.test <- sampler$data@offset.test
-  sampler$dataHeld@x.test <- x.test
-  if (is.null(x.test)) {
-    sampler$dataHeld@offset.test <- NULL
-  }
-  tryResult <- tryCatch(
-    .Call(
-      C_dbarts_bartcore_setTestPredictor,
-      sampler$getPointer(),
-      sampler$data@x.test
-    ),
-    error = function(e) {
-      restored <- restoreTestSet(
-        sampler$getPointer(),
-        oldX.test,
-        oldOffset.test
-      )
-      sampler$dataHeld@x.test <- restored$x.test
-      sampler$dataHeld@offset.test <- restored$offset.test
-      if (is.null(restored$x.test)) {
-        sampler$dataHeld <- setDataRowNames(sampler$dataHeld, "test", NULL)
-      }
-      e
-    }
-  )
-  if (inherits(tryResult, "error")) {
-    stop(tryResult)
-  }
-  sampler$dataHeld <- setDataRowNames(sampler$data, "test", testRowNames)
-  invisible(NULL)
+  installTestSet(sampler, ptr, data, x.test, testRowNames)
 }
 
 # A built predictor store (cuts + codes) shared across row-subset samplers;
@@ -3736,7 +3750,8 @@ familyHasNoResidualScale <- function(family) {
 # family with no residual scale, and a raw leaf specification out of step
 # with its resolved slots. Messages name the sampler's value and the model's.
 modelStructureRefusal <- function(sampler, newModel) {
-  model <- sampler$model
+  fields <- samplerFields(sampler)
+  model <- fields$modelHeld
   differs <- function(what, own, given) {
     stop(
       "$setModel cannot change ",
@@ -3778,9 +3793,9 @@ modelStructureRefusal <- function(sampler, newModel) {
 
   # the leaf kind and its columns
   leafKind <- function(prior) {
-    if (is(prior, "dbartsLinearPrior")) {
+    if (inherits(prior, "dbartsLinearPrior")) {
       "linear()"
-    } else if (is(prior, "dbartsGPPrior")) {
+    } else if (inherits(prior, "dbartsGPPrior")) {
       "gp()"
     } else {
       "normal()"
@@ -3791,7 +3806,7 @@ modelStructureRefusal <- function(sampler, newModel) {
   if (!identical(leafKind(ownLeaf), leafKind(newLeaf))) {
     differs("the leaf model", leafKind(ownLeaf), leafKind(newLeaf))
   }
-  if (!is(ownLeaf, "dbartsNormalPrior")) {
+  if (!inherits(ownLeaf, "dbartsNormalPrior")) {
     columnsText <- function(prior) {
       paste0("columns ", paste(prior@columns, collapse = ", "))
     }
@@ -3803,7 +3818,7 @@ modelStructureRefusal <- function(sampler, newModel) {
       )
     }
   }
-  if (is(ownLeaf, "dbartsGPPrior")) {
+  if (inherits(ownLeaf, "dbartsGPPrior")) {
     if (!identical(ownLeaf@max.leaf.size, newLeaf@max.leaf.size)) {
       differs(
         "a gp leaf's max.leaf.size",
@@ -3867,8 +3882,8 @@ modelStructureRefusal <- function(sampler, newModel) {
   }
 
   # DART against the ordinary tree prior
-  ownDart <- is(model@tree.prior, "dbartsDartPrior")
-  newDart <- is(newModel@tree.prior, "dbartsDartPrior")
+  ownDart <- inherits(model@tree.prior, "dbartsDartPrior")
+  newDart <- inherits(newModel@tree.prior, "dbartsDartPrior")
   if (ownDart != newDart) {
     kind <- function(dart) if (dart) "dart()" else "cgm()"
     differs("the tree prior's kind", kind(ownDart), kind(newDart))
@@ -3924,7 +3939,7 @@ modelStructureRefusal <- function(sampler, newModel) {
     identical(reading$leaf.hyperprior, newModel@leaf.hyperprior) &&
       identical(reading$prior.scale, newModel@prior.scale)
   }
-  hasBasis <- !vapply(dataBases(sampler$data), is.null, NA)
+  hasBasis <- !vapply(dataBases(fields$dataHeld), is.null, NA)
   statedSd <- vapply(newModel@forests, methods::slot, 0, "sd")
   unclaimed <- length(newModel@forests) > 1L &&
     length(hasBasis) == length(statedSd) &&

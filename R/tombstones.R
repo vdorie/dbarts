@@ -1792,7 +1792,7 @@ refuseObjectSavedBy09x <- function(...) {
     }
     for (className in names(slotsLackingAtDoors)) {
       if (
-        methods::is(part, className) &&
+        inherits(part, className) &&
           !all(slotsLackingAtDoors[[className]] %in% names(attributes(part)))
       ) {
         stop(
