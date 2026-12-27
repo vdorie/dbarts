@@ -32,7 +32,7 @@ No repo files modified. Microbenches are throwaway scratch on the box.
     and they DROPPED the non-temporal _mm256_stream_pd stores.
   - moments (Mean/Variance): dispatched to *_sse2 only (no avx/avx2/neon variant
     exists). moments_sse2.c.
-- The SSE2 linalg bodies ([`misc_addVectorsInPlace_sse2`](../../src/misc/linearAlgebra_sse2.c), [`misc_subtractVectorsInPlace_sse2`](../../src/misc/linearAlgebra_sse2.c), [`misc_addVectorsInPlaceWithMultiplier_sse2`](../../src/misc/linearAlgebra_sse2.c), [`misc_addScalarToVectorInPlace_sse2`](../../src/misc/linearAlgebra_sse2.c), [`misc_setVectorToConstant_sse2`](../../src/misc/linearAlgebra_sse2.c)) are ALSO scalar
+- The SSE2 linalg bodies (`misc_addVectorsInPlace_sse2`, `misc_subtractVectorsInPlace_sse2`, `misc_addVectorsInPlaceWithMultiplier_sse2`, `misc_addScalarToVectorInPlace_sse2`, `misc_setVectorToConstant_sse2`, [src/misc/linearAlgebra_sse2.c:6](https://github.com/vdorie/dbarts/blob/e2c4719676a0db136723a9e5745d0dd1f8099d22/src/misc/linearAlgebra_sse2.c#L6)) are ALSO scalar
   unroll-by-4, intrinsics + _mm_stream_pd commented out -> autovec at -msse2
   = 2-wide, no NT stores.
 - CRITICAL: the bartcore engine headers (chain.hpp etc.) compile into the

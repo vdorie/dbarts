@@ -92,8 +92,8 @@ platforms, configure loses match-bayes-tree, thread-safe-unload, the
 dbarts config headers, and the generated inst/include/dbarts/types.hpp;
 --with-xint-size STAYS (superseded: later removed alongside
 match-bayes-tree and thread-safe-unload) - misc's partition kernels (used
-by bartcore) consume XINT_TYPE through src/include/misc/types.h. The
-cutover is complete: stan4bart ports to dbarts.h in lockstep (Vincent publishes
+by bartcore) consumed XINT_TYPE through src/include/misc/types.h (all three gone since).
+The cutover is complete: stan4bart ports to dbarts.h in lockstep (Vincent publishes
 both).
 
 Landed 2026-07-03 (step 3, R surface): the `engine` argument is gone from

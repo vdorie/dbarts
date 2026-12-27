@@ -574,7 +574,15 @@ Notes on single workflows:
   ASAN and UBSAN with the leak sanitizer on, with clang (sanitizers.yaml keeps
   detect_leaks=0 because R itself leaks). The suites that share a random stream
   run there in one process and the others in one each, so every test draws what
-  it draws in one run of them all; a suite in neither list fails the job.
+  it draws in one run of them all. The lists are in .github/cpp-leak-suites.sh,
+  which the cpp-tests job also runs, so a suite in neither fails the pull
+  request. That job also runs `./test_bartcore cells`
+  ([test_cells.cpp](../../tests/cpp/test_cells.cpp)): one fit for each
+  combination of what a fit can carry, in a second program whose engine counts
+  the ways its passes take, held to the few slow ways the test names.
+- lint: tools/check-engine-shapes.R holds a few patterns of the engine's
+  sources, those a second copy of a loop would bring back, to the files where
+  each belongs, and plants a line for each to show that it is caught.
 - equivalence: its draws job installs the reference
   build (`--enable-reference-build`, which sums in one order everywhere) of the
   base commit and of the change, runs each commit's three equivalence harnesses

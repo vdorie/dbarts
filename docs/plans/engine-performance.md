@@ -221,7 +221,7 @@ choice; none remains open.
   ([Gate hygiene](README.md#gate-hygiene)). Bench compares are
   maintainer-run on the quiet machine, never concurrent.
 - S2 selects the suffstat kernel by build mode only, never through
-  [`misc_stat_setSIMDInstructionSet`](../../src/misc/simd.c), so
+  `misc_stat_setSIMDInstructionSet` ([src/misc/simd.c:239](https://github.com/vdorie/dbarts/blob/e2c4719676a0db136723a9e5745d0dd1f8099d22/src/misc/simd.c#L239)), so
   test-simd.R's level-invariance pin and the windows-arm64-neon job keep
   passing on both builds. S2 must not touch the fused pass. S4 does:
   fork 5(a) overrides that pass's standing refusal of a knob under
@@ -236,7 +236,7 @@ choice; none remains open.
 - Out of scope: the relayout of per-node fits into index-buffer order
   (the real gather lever, a redesign); FMA (measured zero); the
   Mean/Variance family (no callers); widening the cut code past 16 bits,
-  which [`misc_xint_t`](../../src/include/misc/types.h.in) fixes and five
+  which `misc_xint_t` ([src/include/misc/types.h.in:13](https://github.com/vdorie/dbarts/blob/e2c4719676a0db136723a9e5745d0dd1f8099d22/src/include/misc/types.h.in#L13)) fixes and five
   per-ISA partition units carried, so it is its own item; and
   vectorizing [`misc_computeSumOfSquaredResiduals`](../../src/include/misc/stats.h),
   a different reduction feeding the sigma draw, which would move more

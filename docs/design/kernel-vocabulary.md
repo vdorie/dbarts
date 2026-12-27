@@ -1,19 +1,20 @@
 # Kernel vocabulary
 
-The contract between the generic BART core and the compiled kernel library
-(`misc.a`). Everything the sampler does per observation must be expressible
-as calls into this vocabulary; the generic layer only decides which kernel to
-run on which column over which index set, a decision made once per node
-operation. This document is normative for the generalized core: adding or
-changing a kernel requires updating it and running benchmarks/kernels. For
-where the engine calls into this vocabulary, see docs/architecture.md.
+The loops over rows that the engine runs, and which of them are kernels of the
+C library `misc.a`: elementwise passes over vectors of doubles, two sums of
+squares and a log-gamma. The rows of a tree are parted and summed by loops of
+the engine's own, compiled for each kind of rule and leaf. Adding or changing a
+kernel requires updating this document and running benchmarks/kernels. For
+where the engine calls them, see docs/architecture.md.
 
 ## Dispatch mechanism
 
-- SIMD variants live in separate translation units compiled with per-ISA
-  flags (src/misc/Makefile); the dispatched entry points are function
-  pointers (e.g. `misc_addVectorsInPlace`) installed by `misc_simd_init()` at
-  library load (src/misc/simd.c, called from `R_init_dbarts`).
+- Five elementwise passes are function pointers (e.g. `misc_addVectorsInPlace`),
+  installed by `misc_simd_init()` at library load (src/misc/simd.c, called from
+  `R_init_dbarts`): the plain C loops of src/misc/linearAlgebra.c, or those of
+  linearAlgebra_avx.c on x86 with AVX and of linearAlgebra_neon.c on arm64,
+  each file compiled with its own flags (src/misc/Makefile). The plain loops
+  are compiled for SSE2 on x86-64 already, so there is no file for it.
 - `misc_simd_setSIMDInstructionSet(i)` reinstalls pointers for a given level
   (not thread safe; benchmarking/testing use only).
   `misc_simd_getMaxSIMDInstructionSet()` reports the host's ceiling.
@@ -22,13 +23,13 @@ where the engine calls into this vocabulary, see docs/architecture.md.
 
 ## Types
 
-- `misc_xint_t` (misc/types.h): predictor code type, fixed to `uint16_t` by
-  `configure.ac`'s `AC_DEFINE_UNQUOTED(XINT_TYPE, uint16_t, ...)` - there is
-  no configure switch to change it. No kernel takes it.
 - `misc_size_t` (misc/stddef.h): `size_t`; lengths and counts.
 - `misc_index_t` (misc/stddef.h): `uint32_t`; the per-observation gather
   index every indexed kernel takes, narrowed from `size_t` to halve the hot
   index buffers. Matches the engine's `index_t`.
+
+No kernel takes a predictor's codes: their type, `xint_t`, is the engine's
+([`xint_t`](../../src/bartcore/data.hpp)).
 
 ## Current vocabulary
 
@@ -63,33 +64,17 @@ largest code the threshold admits ([`codeThresholdBelow`](../../src/bartcore/dat
 [`withColumnCells`](../../src/bartcore/rowtest.hpp) the channel. A coded column pays one 4-byte
 load per row and no per-row conversion.
 
-### Sufficient statistics / moments (misc/stats.h, src/misc/moments.c)
+### Sums over a leaf's rows (engine-side, src/bartcore/rowpass.hpp)
 
-Family: mean, variance (given or computing mean), sum of squared residuals;
-each crossed with {full-vector, indexed} x {unweighted, weighted}:
+Not a misc.a kernel either: [`NodeSums`](../../src/bartcore/rowpass.hpp) is the
+one accumulator of a leaf's statistic, over the leaves of a tree or a few of
+them, a type for each statistic and number of sums.
 
-    misc_compute[Indexed][Weighted]Mean
-    misc_compute[Indexed][Weighted]VarianceForKnownMean
-    misc_computeVariance / misc_computeIndexedVariance
-    misc_compute[Weighted]SumOfSquaredResiduals
+### Sums of squares (misc/stats.h, src/misc/moments.c)
 
-Weighted mean returns w'x / w'1 and reports w'1 (the effective count) through
-an out-parameter; variance is ssr / (n - 1). These compute exactly the
-constant-leaf sufficient statistic (sum w, sum wz, sum wz^2 in normalized
-form); the generalized `LeafModel::accumulate` for the constant leaf is a
-thin wrapper over them.
-
-Threaded variants: `misc_mt_*` (flat thread manager) and `misc_htm_*`
-(hierarchical thread manager, taskId-scoped so per-chain tasks can subdivide;
-misc/thread.h). Single-thread, mt, and htm variants must agree numerically
-apart from reduction order.
-
-IMPORTANT: the serial fast path is the `misc_compute*Fast` family: the
-unrolled accumulators without the thread-manager indirection. bartcore calls
-them directly; the htm entry points delegate to them when run without a
-manager (or single-threaded). The plain `misc_compute*` moment functions
-dispatch to slower online algorithms at different cutoffs and remain only
-for standalone callers.
+`misc_compute[Weighted]SumOfSquaredResiduals`, over every row, for the draw of
+sigma and the sum of squares a sampler reports. On the calling thread and not
+dispatched.
 
 ### Vector operations (misc/linearAlgebra.h)
 
@@ -98,16 +83,18 @@ Backfitting state maintenance (`totalFits` updates), all over `double`:
 - axpy family: `misc_subtractVectors`, plus the in-place
   `misc_addVectorsInPlace[WithMultiplier]` and
   `misc_subtractVectorsInPlace` (dispatched pointers).
-- scalar ops: `misc_addScalarToVectorInPlace`, `misc_setVectorToConstant`,
-  `misc_setIndexedVectorToConstant`, scalar multiply.
-- elementwise: `misc_hadamardMultiplyVectors[InPlace]`.
-- reductions: `misc_sumVectorElements`, `misc_sumIndexedVectorElements`.
-- layout: `misc_multiplyMatrixIntoVector`.
+- scalar ops: `misc_addScalarToVectorInPlace` and `misc_setVectorToConstant`
+  (dispatched pointers), `misc_setIndexedVectorToConstant`,
+  `misc_scalarMultiplyVectorInPlace`.
+- reduction: `misc_sumIndexedVectorElements`.
+- called by nothing: `misc_scalarMultiplyVector`,
+  `misc_hadamardMultiplyVectors[InPlace]`, `misc_sumVectorElements`,
+  `misc_multiplyMatrixIntoVector`.
 
 ### Support (not hot-path)
 
-Adaptive radix tree (misc/adaptiveRadixTree.h), binary IO, string utilities,
-thread managers themselves. Not part of the per-observation contract.
+The thread manager (misc/thread.h, `misc_mt_*`), and `misc_vectorIsConstant`,
+which the bridge asks of a predictor's column.
 
 `misc_logGamma` (misc/stats.h, src/misc/logGamma.c) is the engine's one
 log-gamma: the C library's own value, bit for bit, through its reentrant
@@ -116,38 +103,13 @@ threads would race on it. The Student-t log-likelihood takes it through the
 engine's own t density (`misc::StudentTLogDensity`, misc/studentT.hpp), not
 R's `dt`, which reaches `lgamma`.
 
-## Planned additions (generalized core)
-
-Each lands with a scalar reference implementation first (same table slot),
-SIMD specializations only when profiling justifies them.
-
-1. **Width variants**: scan kernels for u8 codes alongside u16, where
-   profitable; a u8 partition is another codes object under the row tests.
-2. **Categorical membership partition**: LANDED engine-side, as the row tests
-   [`InCategories`](../../src/bartcore/rowtest.hpp) and
-   [`InPooledCategories`](../../src/bartcore/rowtest.hpp).
-3. **NA-aware variants**: LANDED engine-side: a missing row goes right under
-   the plain test and left under
-   [`AboveCutMissingLeft`](../../src/bartcore/rowtest.hpp). See
-   docs/design/mia-missingness.md.
-4. **Sparse partition**: LANDED engine-side: each row test over
-   [`RankedCodes`](../../src/bartcore/rowtest.hpp).
-5. **Cut-scan histogram**: LANDED 2026-07-10, but not as a misc.a kernel -
-   the cut-scan is header-only in bartcore (src/bartcore/scan.hpp
-   `scanOrdinalCuts` + src/bartcore/grow.hpp `growTreeFromRoot`), leaf-model
-   templated rather than a fixed-suffstat entry point in this vocabulary.
-   See docs/design/grow-from-root.md.
-6. **Fused suffstat updates** as profiling demands (e.g. weighted count+sum
-   in one pass for Polya-Gamma iterations).
-
 ## Invariants
 
 - No kernel allocates, throws, or calls back into generic code.
 - Index arrays are `misc_index_t`; kernels never reorder anything but their
   own `indices` argument.
-- Reduction order may differ between thread counts. The only dispatched
-  kernels are elementwise passes, and no draw-path
-  reduction is dispatched, so a fit is BITWISE identical across the
+- The only dispatched kernels are elementwise passes, and no reduction is, so
+  a fit is BITWISE identical across the
   instruction sets one host dispatches over (inst/tinytest/test-simd.R
   gates it) wherever multiply-adds fuse within one expression or not at
   all; a GCC build for an FMA target does not promise it (the

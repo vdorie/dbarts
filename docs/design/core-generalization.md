@@ -265,7 +265,7 @@ partitioning entirely; a different library sharing only the tree structure).
   work is integer comparison. Hot loops are per-column: partitioning takes a
   column pointer and an integer cut (src/dbarts/node.cpp, and partition
   kernels in src/misc that are gone too), and leaf sufficient statistics are
-  vector reductions (src/misc/moments.c).
+  vector reductions (in src/misc, gone too).
 - SIMD kernels are compiled per-ISA in separate translation units and
   dispatched through function pointers set at load (src/misc/simd.c). This is
   why the core is header-*first*, not header-only: per-ISA compilation cannot
@@ -615,7 +615,8 @@ partitioning entirely; a different library sharing only the tree structure).
    GOTCHA hit and fixed: --with-xint-size is NOT classic-only - misc's
    partition kernels define misc_xint_t from XINT_TYPE
    (src/include/misc/types.h) and bartcore's tree.hpp calls them, so the
-   block stays in configure.ac. Component tests, full suite, and the
+   block stays in configure.ac (superseded: the switch, the macro and the
+   header are gone). Component tests, full suite, and the
    equivalence gate against the saved classic baseline all pass on the
    classic-free build.
    Classic removal, R surface (DONE 2026-07-03, cutover step 3b): the

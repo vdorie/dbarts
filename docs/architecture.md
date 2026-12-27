@@ -39,9 +39,9 @@ it are in docs/design/, anchored by core-generalization.md.
                                |
                                v  calls into
     src/misc/*, src/external/*, src/rc/*
-                               compiled support libraries: linear algebra
-                               and moment kernels with runtime
-                               SIMD dispatch (misc.a); RNG and IO (external.a);
+                               compiled support libraries: vector kernels,
+                               some chosen by processor at load, and threads
+                               (misc.a); RNG and IO (external.a);
                                bounds-checked SEXP extraction (rc.a)
 
 A second path down from compiled code: `inst/include/dbarts/dbarts.h` is the
