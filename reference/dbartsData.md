@@ -598,7 +598,7 @@ data
 #> Slot "build":
 #> $formula
 #> y ~ x + g
-#> <environment: 0x558fca8e1508>
+#> <environment: 0x55e32a422a38>
 #> 
 #> $weights
 #> NULL
@@ -670,6 +670,27 @@ data
 #> "numeric" "numeric"  "factor" 
 #> attr(,"response.variable")
 #> y
+#> attr(,"needs")
+#> attr(,"needs")$columns
+#> attr(,"needs")$columns$x
+#> [1] "x"
+#> 
+#> attr(,"needs")$columns$g
+#> [1] "g"
+#> 
+#> 
+#> attr(,"needs")$outside
+#> character(0)
+#> 
+#> attr(,"needs")$held
+#> character(0)
+#> 
+#> attr(,"needs")$values
+#> list()
+#> 
+#> attr(,"needs")$unread
+#> NULL
+#> 
 #> 
 #> $coding$missing.seen
 #> [1] FALSE FALSE
