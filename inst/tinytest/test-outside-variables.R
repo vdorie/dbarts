@@ -989,6 +989,8 @@ expect_error(curveOf(outside), "'b'")
 
 # a variable that no training row makes a term read --------------------------
 
+source(system.file("common", "reload.R", package = "dbarts"), local = TRUE)
+
 # New rows that do read it have the fit's value of a constant or a table; one
 # with a value for each training row stops the call there, whatever the fit's
 # caller has of its name, unless the new rows have a column for it.
@@ -1043,10 +1045,7 @@ for (place in places) {
     # rows that do not read it need none
     expectSame(term, noGaps)
     fit <- fitAs(place, term)
-    file <- tempfile(fileext = ".rds")
-    saveRDS(fit, file)
-    again <- readRDS(file)
-    unlink(file)
+    again <- reloadOf(fit)
     wanted <- if (place == "offset") "no column 'v'" else "add a column 'v'"
     for (rows in list(gaps, gaps[1:9, ])) {
       for (x in list(fit, fit, again)) {
