@@ -384,7 +384,10 @@ expect_silent(sampler.test$setCategoryOffset(offset, updateState = FALSE))
 # and the reverse direction: test data installs on a sampler already holding a
 # train offset, whose test rows the train offset says nothing about
 sampler.offset <- buildSamplerCategoryOffset(offset)
-expect_silent(sampler.offset$setTestPredictor(x.test))
+expect_warning(
+  sampler.offset$setTestPredictor(x.test),
+  "Give the test rows' offset with \\$setCategoryTestOffset"
+)
 expect_true(all(is.finite(sampler.offset$run(0L, 3L)$test)))
 # the combined entry takes the test rows too; its FLAT offset argument stays
 # refused, and truthfully - after the blend it leaves the simplex, before it a

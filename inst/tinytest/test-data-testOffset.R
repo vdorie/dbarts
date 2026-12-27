@@ -2,8 +2,9 @@ source(system.file("common", "probitData.R", package = "dbarts"), local = TRUE)
 testX <- testData$X
 colnames(testX) <- paste0("X.", seq_len(ncol(testX)))
 
-# the test offset by specification, and the record that it was taken from the
-# training one, which $setOffset's warning reads
+# the test offset by specification, and the record of where it came from:
+# "offset" from the training one, "none" given as NULL, which the two warnings
+# about a test offset read
 fromOffset <- function(data) dbarts:::dataWritten(data, "offset.test")
 data <- dbarts::dbartsData(Z ~ X, testData, testX)
 
@@ -52,7 +53,7 @@ data <- dbarts::dbartsData(
 
 expect_equal(data@offset[1:5], rep(0.2, 5))
 expect_null(data@offset.test)
-expect_null(fromOffset(data))
+expect_identical(fromOffset(data), "none")
 rm(data)
 
 
@@ -148,7 +149,7 @@ data <- dbarts::dbartsData(
 
 expect_equal(data@offset[1:5], otherOffset[1:5])
 expect_null(data@offset.test)
-expect_null(fromOffset(data))
+expect_identical(fromOffset(data), "none")
 rm(data)
 
 
@@ -304,7 +305,7 @@ data <- dbarts::dbartsData(
   offset.test = noOffset
 )
 expect_null(data@offset.test)
-expect_null(fromOffset(data))
+expect_identical(fromOffset(data), "none")
 data <- dbarts::dbartsData(
   as.matrix(nullData["x"]),
   nullData$y,
