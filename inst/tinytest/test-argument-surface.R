@@ -887,8 +887,8 @@ expect_identical(
   names(formals(dbarts::xbart))[length(formals(dbarts::xbart))],
   "..."
 )
-# the sd grid beside k, weights.type, and no tree.prior (35)
-expect_equal(length(formals(dbarts::xbart)), 36L)
+# the sd grid beside k, weights.type, monotone, and no tree.prior
+expect_equal(length(formals(dbarts::xbart)), 37L)
 # The two-door contract (dec-B83): the legacy door is a strict compatibility
 # mode carrying 0.9-34's argument list and nothing else, and every capability
 # the branch had briefly appended to it lives at the modern door instead.

@@ -357,6 +357,7 @@ for (iface in names(rowsFor)) {
       c(rows, valuesFor("xbart", general, folds), folds),
       valuesFor("xbart", c(priors, code(sigma = 1))),
       code(sd = 0.5),
+      constrained["monotone"],
       control,
       rows["formula"]
     ),
