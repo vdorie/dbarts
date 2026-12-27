@@ -38,7 +38,7 @@ do (dec-B990), the package's own pnorm is the one pnorm (dec-B986), and checks f
 The types are sound: the leaf kind and the stored precision are template parameters, the moves are written once for
 every leaf, and the family is a run-time choice (dec-B767). Below them the loops over rows are written once per case:
 
-- **Which way a row goes.** [`Tree::partitionChildren`](../../src/bartcore/tree.hpp) picks among nine arms: two
+- **Which way a row goes.** retired: [`Tree::partitionChildren`](../../src/bartcore/tree.hpp) picks among nine arms: two
   go to the C kernels of [src/misc/partition_body.c:1-350](https://github.com/vdorie/dbarts/blob/638ab9ed9a08184f59930f1d6bdd0bcf44520c29/src/misc/partition_body.c#L1-L350) (350 lines of macros included ten
   times, its vector body written twice, compiled per instruction set), one to
   `misc_partitionIndicesSparse` ([src/misc/partition.c:47-68](https://github.com/vdorie/dbarts/blob/638ab9ed9a08184f59930f1d6bdd0bcf44520c29/src/misc/partition.c#L47-L68)), six to
@@ -81,7 +81,7 @@ every leaf, and the family is a run-time choice (dec-B767). Below them the loops
   ([`factorByTree`](../../src/bartcore/chain.hpp), 8 bytes), which is the only live store of the variance leaf
   values: [`recoverVarianceLeafValues`](../../src/bartcore/chain.hpp) reads a leaf's value from its first row's
   slot, and the predictor-mutation rollback restores the state by restoring the partition alone
-  ([`repartitionTrees`](../../src/bartcore/chain.hpp)). It forms each tree's residual with two divisions and a
+  (retired: [`repartitionTrees`](../../src/bartcore/chain.hpp)). It forms each tree's residual with two divisions and a
   square root a row ([`formTreeResidual`](../../src/bartcore/chain.hpp)), and its leaf
   ([`ConstantVarianceLeaf`](../../src/bartcore/model.hpp), concept [`ScaleLeafModel`](../../src/bartcore/model.hpp))
   walks its rows again each time it is scored, counting a positive-weight row once (w times under frequency
@@ -303,7 +303,7 @@ alternative.
   which needs each leaf's list of test rows, a second partition to keep current.
 - **C24. Which sites mark the map, conservatively:** a step taken on tree t (any leaf kind, as the prototype
   marks), and every site that rewrites tree t outside the moves (for constant leaves, the sites that call
-  [`rebuildLeafOf`](../../src/bartcore/chain.hpp) or set retired: [`leafOfStale`](../../src/bartcore/chain.hpp); for linear
+  retired: [`rebuildLeafOf`](../../src/bartcore/chain.hpp) or set retired: [`leafOfStale`](../../src/bartcore/chain.hpp); for linear
   and gp leaves, the same sites, which have no training map), mark tree t's test map; `setTestPredictor` (all
   columns or one), `setTestPredictorAndOffset`, `setData`, `setCutPoints`, a `setPredictor` that moves cut points,
   `setState`, warm starts and a resized test set mark every tree; `setTestOffset` marks none. Some marks rebuild a
@@ -593,7 +593,7 @@ symbol checks (one rule for the name `pnorm5` under any prefix), are dec-A662. T
   `RankedCodes` takes the tail alone (C5).
 - **Removes:** retired: [`partitionByPredicate`](../../src/bartcore/tree.hpp),
   retired: [`partitionIndicesScalar`](../../src/bartcore/tree.hpp) with its `CodeStorage`, `PartitionRule` and
-  `MissingAwareSplit`, and the nine-arm body of [`Tree::partitionChildren`](../../src/bartcore/tree.hpp) (tree.hpp
+  `MissingAwareSplit`, and the nine-arm body of retired: [`Tree::partitionChildren`](../../src/bartcore/tree.hpp) (tree.hpp
   about -143 +28); partition.c, partition_body.c, partition_sse2.c, partition_sse4_1.c, partition_avx2.c,
   partition_neon.c and partition.h (599 lines of C); the partition half of simd.c's table and its five build rules (S2
   owns these; S8 takes the flags they leave unused). benchmarks/kernels/grow_from_root.cpp, which calls
@@ -1348,7 +1348,7 @@ good on a processor without AVX2.
   in a sweep needs no repair, and a tree being installed or routed anew becomes one leaf of value 0 with its map all one
   id. The state's format does not change: it holds trees, not rows.
 - **A forced change of some columns, and a new grid for some,** visit every tree today
-  ([`refreshEveryTree`](../../src/bartcore/chain.hpp)). They are to take the columns that moved, as the unforced change
+  (retired: [`refreshEveryTree`](../../src/bartcore/chain.hpp)). They are to take the columns that moved, as the unforced change
   does, and leave the other trees alone; every row is still marked for the latent draw (`markEveryRow`). A tree left
   alone is not taken out of the total and put back, so this moves last digits after such a change.
 - **Kept, with the reason:** linear and gp leaves hold a fit for each row, 8 bytes a row a tree. It is a value, not a
