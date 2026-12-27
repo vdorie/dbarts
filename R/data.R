@@ -2346,21 +2346,20 @@ storeExpression <- function(
     replace(integer(n), cycle, cycle[c(2:n, 1L)])
   })
   # Values that repeat may agree with those of other rows, so each order is asked
-  # for once more with each half of the rows missing in the values outside.
-  # `half` puts neighbors in different halves.
+  # for once more with each half of the rows missing in the values that stay in
+  # place. `half` puts neighbors in different halves.
   half <- replace(integer(n), orders[[1L]], seq_len(n))[seq_len(n %/% 2L)]
   large <- names(counts)[counts >= n]
-  compared <- c(
-    list(list(values = values, all = all)),
-    if (length(large) > 0L) {
-      lapply(list(half, seq_len(n)[-half]), function(rows) {
-        values[large] <- lapply(values[large], blankValues, rows, n)
-        list(values = values, all = evaluate(expr, values, parent))
-      })
+  agrees <- function(values, all, cut) {
+    for (order in orders) {
+      moved <- moveRows(values, c(fixed, cut), order, n)
+      same <- sameRows(evaluate(expr, moved, parent), rowsOf(all, order))
+      if (!isTRUE(all(same))) {
+        return(FALSE)
+      }
     }
-  )
-  # code that takes no missing value says nothing by them
-  compared <- Filter(function(x) !is.null(x$all), compared)
+    TRUE
+  }
   largest <- NULL
   follows <- function(cut) {
     if (!cuts(cut, n)) {
@@ -2371,13 +2370,17 @@ storeExpression <- function(
     if (isS4(all)) {
       return(FALSE)
     }
-    for (x in compared) {
-      for (order in orders) {
-        moved <- moveRows(x$values, c(fixed, cut), order, n)
-        same <- sameRows(evaluate(expr, moved, parent), rowsOf(x$all, order))
-        if (!isTRUE(all(same))) {
-          return(FALSE)
-        }
+    if (!agrees(values, all, cut)) {
+      return(FALSE)
+    }
+    stay <- setdiff(large, cut)
+    for (rows in if (length(stay) > 0L) list(half, seq_len(n)[-half])) {
+      blanked <- values
+      blanked[stay] <- lapply(blanked[stay], blankValues, rows, n)
+      without <- evaluate(expr, blanked, parent)
+      # code that takes no missing value says nothing by them
+      if (!is.null(without) && !agrees(blanked, without, cut)) {
+        return(FALSE)
       }
     }
     TRUE
