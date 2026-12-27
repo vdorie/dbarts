@@ -17,6 +17,7 @@ on:
       - 'tools/build-aux/**'
       - 'tests/cpp/**'
       - 'standalone/**'
+      - '.github/cpp-leak-suites.sh'
       - '.github/workflows/cpp-tests.yaml'
   workflow_call:
   workflow_dispatch:
@@ -101,6 +102,12 @@ jobs:
           ./test_bartcore pgdensity
           make launcher-check
 
+      - name: Check that the leak job's lists have every suite
+        run: |
+          cd tests/cpp
+          export LD_LIBRARY_PATH="$(R RHOME)/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          bash ../../.github/cpp-leak-suites.sh ./test_bartcore > /dev/null
+
       # make above ran the C programs that use the library without R; what they
       # drew is held to the draws of the dbarts just installed
       - name: Compare the library without R with the package
@@ -170,38 +177,13 @@ jobs:
           make CXX=clang++ OPT="-O2 -g -fsanitize=address,undefined"
           make BUILT=1 R_LDFLAGS="$(R CMD config --ldflags | sed 's/-fopenmp//')" suite-all
 
-      # Four processes at once. The suites in `together` go on with the random
-      # stream the one before left, so they share a process; each of the others
-      # has a stream of its own. So every test draws what it draws in one run of
-      # them all. The longest start first.
       - name: Run them with leak detection
         shell: bash
         run: |
           set -eo pipefail
           cd tests/cpp
           export LD_LIBRARY_PATH="$(R RHOME)/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-          together="data tree scan grow moves interaction model sampler shape capi state fuzz"
-          alone="pgdensity pgfreed ensemble pgdraw pgstep monotone alloc pgrows level_shift
-            frequency marks capabilities sweep_check rowpass rowtest treefits leafmap
-            bridge_core fit_draws response_facts nmath pgunit exponential normal"
-          # every suite of the program once, but for the slow ones, which run
-          # only when named: the program lists its suites when given a wrong name
-          said=$(./suite-all none 2>&1 || true)
-          all=$(echo "$said" | sed -n 's/^the suites are: //p' | tr ' ' '\n' |
-            sed '/^slow-/d; /^$/d' | sort)
-          if [ -z "$all" ]; then
-            echo "$said"
-            echo "::error::the test program did not list its suites; what it printed is above"
-            exit 1
-          fi
-          if [ "$(printf '%s\n' $together $alone | sort)" != "$all" ]; then
-            echo "::error::the lists here are not the program's suites, each once:" $all
-            exit 1
-          fi
-          {
-            printf '%s\t./suite-all 3 %s\n' "data to fuzz" "$together"
-            for suite in $alone; do printf '%s\t./suite-all 3 %s\n' $suite $suite; done
-          } > suites.txt
+          bash ../../.github/cpp-leak-suites.sh ./suite-all > suites.txt
           bash ../../.github/run-parallel.sh suites.txt 2>&1 | tee cpp-leak.log
           echo "$(grep -c '^ok:' cpp-leak.log) tests passed"
           # a UBSAN diagnostic does not always change the exit status

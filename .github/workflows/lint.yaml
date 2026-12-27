@@ -129,6 +129,9 @@ jobs:
       - name: Check Windows config header drift
         run: Rscript tools/check-win-drift.R .
 
+      - name: Check where the engine's sources may hold what makes a second loop
+        run: Rscript tools/check-engine-shapes.R .
+
       - name: Check dbartsSampler Rd usage against live formals
         run: Rscript tools/check-rc-codoc.R .
 
