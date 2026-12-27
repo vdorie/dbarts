@@ -274,6 +274,15 @@ void testSetterMarks(const std::vector<double>& base) {
              [&] { check(sampler->setState(state, nullptr), "state in"); },
              all);
 
+  // a constant column leaves a side of every split on it empty
+  marksAfter("a refused predictor update", [&] {
+    const std::vector<double> flat(markN, 0.5);
+    const std::size_t which = 0;
+    check(sampler->updatePredictor(flat.data(), &which, 1, false, false) ==
+            PredictorUpdateResult::rolledBack,
+          "marks: a constant column is refused");
+  }, none);
+
   // an unforced update marks the rows whose fit it moves, bit for bit,
   // and those alone: seek a single row whose move a leaf survives
   bool movedSome = false;

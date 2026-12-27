@@ -43,12 +43,14 @@ struct FuzzArena {
 // testSnapshotCoversEveryFamily is the gate that each captured family, when
 // perturbed alone, makes the comparison false.
 
-// One arena node's structure: the split rule and how many rows it holds.
+// One arena node's structure: the split rule, how many rows it holds, and the
+// mark that names them, by which a leaf finds what it kept of them.
 struct FuzzNode {
   int32_t leftChild = invalidNode;
   int32_t variable = invalidVariable;
   std::uint64_t bits = 0;
   size_t numObservations = 0;
+  std::uint64_t rowsMark = 0;
   bool operator==(const FuzzNode&) const = default;
 };
 
@@ -88,7 +90,7 @@ static FuzzTree fuzzCaptureTree(const Tree& tree, std::vector<int32_t> leafOf) {
   for (size_t i = 0; i < tree.nodes.size(); ++i) {
     const Node& nd(tree.nodes[i]);
     out.nodes[i] = FuzzNode{nd.leftChild, nd.rule.variableIndex, nd.rule.bits,
-                            nd.numObservations};
+                            nd.numObservations, nd.rowsMark};
   }
   out.maskPool = tree.maskPool;
   out.leafOf = std::move(leafOf);
@@ -1445,6 +1447,8 @@ static void testSnapshotCoversEveryFamily() {
        [](FuzzSnap& t) { ++t.geom.trees[0][0][0].nodes[0].numObservations; }},
       {"a tau row count",
        [](FuzzSnap& t) { ++t.geom.trees[0][1][0].nodes[0].numObservations; }},
+      {"the mark of a node's rows",
+       [](FuzzSnap& t) { ++t.geom.trees[0][0][0].nodes[0].rowsMark; }},
       {"a mean leaf assignment",
        [](FuzzSnap& t) { ++t.geom.trees[0][0][0].leafOf[0]; }},
       {"a tau leaf assignment",
@@ -2252,7 +2256,7 @@ static void testMutationFuzzer(int numSeeds) {
        (1u << OP_GROW)},
     // setCuts joined the safe surface once setCutPoints re-routed the variance
     // forest through forceRefreshTrees, and setData once applyNewData resized
-    // its seven n-sized allocations and re-routed it - the op the fuzzer runs
+    // its n-sized allocations and re-routed it - the op the fuzzer runs
     // at a fresh count every time. The transactional predictor paths and the
     // per-observation session joined once the two-phase revalidation and the
     // session's cell guard reached the variance forest, and OP_GROW once

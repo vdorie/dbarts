@@ -279,8 +279,9 @@ expect_identical(liveOf(stateOf(onFiner)), liveOf(given))
 # Cut points derived from 30 rows carry weights, which the twin's
 # setCutPoints leaves behind and the forced start keeps: a forced
 # setPredictor of each column as it stands, deriving its grid by value, puts
-# them back and moves no tree. Held so with the weights, and on points set
-# to the donor's and back, which leaves them unweighted
+# them back and moves no tree, but sums the trees' fits in another order, so the
+# draws after it agree to rounding. Held so with the weights, and to the bit
+# on points set to the donor's and back, which leaves them unweighted
 x30 <- xOther[1L:30L, ]
 y30 <- yOther[1L:30L]
 linear2 <- function(...) make(..., leaf.prior = linear(columns = 2L))
@@ -333,7 +334,8 @@ for (case in list(
     }
     sampler <- if (unweighted) forced else weighted
     expect_identical(stateOf(sampler), stateOf(hand), info = case$info)
-    expect_identical(sampler$run(0L, 5L), hand$run(0L, 5L), info = case$info)
+    same <- if (unweighted) expect_identical else expect_equal
+    same(sampler$run(0L, 5L), hand$run(0L, 5L), info = case$info)
   }
 }
 # and the trees of a forced setState

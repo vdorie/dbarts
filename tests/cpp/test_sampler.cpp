@@ -2780,7 +2780,7 @@ static void testSetDataResize(ext_rng* rng) {
 }
 
 // E1 (docs/plans/variance-forest-mutation-routing.md, slice S4): a variance
-// forest pins seven n-sized allocations at the creation count, so a
+// forest pins eight n-sized allocations at the creation count, so a
 // replacement data set of a different length used to overrun them. setData
 // itself returned cleanly and the fault landed on the FOLLOWING run, which
 // segfaulted in 4 tries out of 5 and reported a non-finite variance in the
