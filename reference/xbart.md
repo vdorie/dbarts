@@ -21,7 +21,8 @@ xbart(
     factors = c("categorical", "indicators"),
     family = c("auto", "gaussian", "probit", "logistic"),
     weights.type = NULL,
-    leaf.prior = NULL, n.cuts = 100L, useQuantiles = FALSE, n.thin = 1L,
+    leaf.prior = NULL, monotone = NULL,
+    n.cuts = 100L, useQuantiles = FALSE, n.thin = 1L,
     storage = c("double", "single"),
     parallel = getOption("dbarts.parallel", "auto"), cl = NULL,
     control = dbarts::dbartsControl(), sigma = NULL,
@@ -267,13 +268,14 @@ xbart(
   the default
   [`bart`](https://vdorie.github.io/dbarts/reference/bart.md) would fit
   for the response type: fixed 2 for a continuous response and
-  `chi(1.5, 2)` for a binary one. A `k` carried by a supplied
-  `leaf.prior` stands in for a missing argument. Fixed cells are always
-  swept largest to smallest, with a modeled cell last, and the reported
-  `k` axis is un-permuted back to the order given, so results do not
-  depend on the order `k` is listed in; cells still warm-start off the
-  previous one, so this is order-invariance, not an unbiased estimate
-  for each cell taken alone. A written `NULL` is the argument left out.
+  `chi(1.5, 2)` for a binary one, or fixed 2 for either under a
+  `monotone` constraint. A `k` carried by a supplied `leaf.prior` stands
+  in for a missing argument. Fixed cells are always swept largest to
+  smallest, with a modeled cell last, and the reported `k` axis is
+  un-permuted back to the order given, so results do not depend on the
+  order `k` is listed in; cells still warm-start off the previous one,
+  so this is order-invariance, not an unbiased estimate for each cell
+  taken alone. A written `NULL` is the argument left out.
 
 - sd:
 
@@ -497,6 +499,24 @@ xbart(
   calls with the same `seed` use the same folds whatever their spreads,
   so one call per `sd` reproduces each cell a grid's fresh start would.
 
+- monotone:
+
+  Optional per-predictor monotonicity constraints, in the forms
+  [`bart`](https://vdorie.github.io/dbarts/reference/bart.md)'s
+  `monotone` takes: directions by name or by position, or a
+  [`monotone`](https://vdorie.github.io/dbarts/reference/monotone.md)
+  specification, which also names the prior. The constraint holds in
+  every fit, whatever the cell of the grid and the fold; it is not part
+  of the grid. To choose settings for a constrained fit, give the
+  constraint here too: with two or more constrained predictors the best
+  `n.trees` and `k` can differ from the best without it. Under a
+  constraint `k` is fixed, at 2 unless numbers are given, and a `k` or
+  `sd` grid with a hyperprior in it is an error, as is a `linear` or
+  `gp` leaf prior. A constrained cross-validation takes longer: in
+  simulations with 5 predictors, about 1.6 times as long with 1 of them
+  constrained and 9 to 12 times with all 5. `NULL` (the default) is no
+  constraint.
+
 - n.cuts:
 
   The number of decision rules used for each predictor, as
@@ -532,7 +552,8 @@ xbart(
   (the default) or `"single"`; see
   [`dbartsControl`](https://vdorie.github.io/dbarts/reference/dbartsControl.md)'s
   `storage`. `"single"` is supported only for continuous responses with
-  constant leaves, and changes the losses slightly.
+  constant leaves and no `monotone` constraint, and changes the losses
+  slightly.
 
 ## Details
 

@@ -5,9 +5,10 @@ increasing or decreasing in chosen predictors (monotone BART; Chipman,
 George, McCulloch, and Shively 2022), and name the prior it is read
 under. Pass the result as the `monotone` argument of
 [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md),
-[`bart`](https://vdorie.github.io/dbarts/reference/bart.md) or
-[`dbartsSpec`](https://vdorie.github.io/dbarts/reference/dbartsSpec.md);
-a plain direction vector passed there is shorthand for
+[`bart`](https://vdorie.github.io/dbarts/reference/bart.md),
+[`dbartsSpec`](https://vdorie.github.io/dbarts/reference/dbartsSpec.md)
+or [`xbart`](https://vdorie.github.io/dbarts/reference/xbart.md); a
+plain direction vector passed there is shorthand for
 `monotone(directions)` at the default prior.
 
 The constructor is not exported: it resolves by bare name inside the
@@ -69,6 +70,14 @@ With very few trees a constrained sampler moves slowly between tree
 shapes under either prior: a tree that has picked up extra splits tends
 to keep them, and the constraint then holds their leaves apart, which
 can overstate how steep the fitted function is. Use more trees.
+
+Many trees have a cost of their own. The prior itself rises along a
+constrained predictor, more steeply with more trees and with a smaller
+`k`: in a simulation with all 5 predictors constrained and `k = 2`, a
+fit of 200 trees had twice the error of one of 25.
+[`xbart`](https://vdorie.github.io/dbarts/reference/xbart.md), given the
+same `monotone`, compares numbers of trees and values of `k` by
+cross-validation.
 
 Under `"leaf"` the count is negligible at 10 or more trees, but with one
 to five trees a tree can grow large enough that a count takes seconds to
@@ -174,6 +183,7 @@ Chipman, H. A., George, E. I., McCulloch, R. E., and Shively, T. S.
 [`dbartsPriors`](https://vdorie.github.io/dbarts/reference/dbartsPriors.md),
 [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md),
 [`bart`](https://vdorie.github.io/dbarts/reference/bart.md),
+[`xbart`](https://vdorie.github.io/dbarts/reference/xbart.md),
 [`interactions`](https://vdorie.github.io/dbarts/reference/interactions.md),
 [`blocks`](https://vdorie.github.io/dbarts/reference/blocks.md)
 

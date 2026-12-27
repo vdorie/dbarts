@@ -5,10 +5,11 @@ that the `monotone`, `interactions`, `blocks`, `variance` and `forests`
 arguments of
 [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md),
 [`dbartsSpec`](https://vdorie.github.io/dbarts/reference/dbartsSpec.md)
-and [`bart`](https://vdorie.github.io/dbarts/reference/bart.md) accept.
-The constructors are not exported, so that names like `forest` and
-`blocks` stay out of the search path, where another package could mask
-them or be masked depending on attach order.
+and [`bart`](https://vdorie.github.io/dbarts/reference/bart.md) accept;
+[`xbart`](https://vdorie.github.io/dbarts/reference/xbart.md) accepts
+`monotone` alone of them. The constructors are not exported, so that
+names like `forest` and `blocks` stay out of the search path, where
+another package could mask them or be masked depending on attach order.
 
 Inside those arguments, and inside a formula's
 [`forest()`](https://vdorie.github.io/dbarts/reference/forest.md) term,

@@ -202,8 +202,10 @@ dbartsControl(
   100,000 observations or fewer expect no gain, and on some machines a
   fit is up to about 15 percent slower. `"single"` changes the sampled
   values slightly. It is supported only for continuous responses with
-  the default constant leaves; other models signal an error. Fixed when
-  the sampler is created.
+  the default constant leaves and no
+  [`monotone`](https://vdorie.github.io/dbarts/reference/monotone.md)
+  constraint; other models signal an error. Fixed when the sampler is
+  created.
 
 - n.samples:
 

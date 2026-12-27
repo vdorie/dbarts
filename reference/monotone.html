@@ -3,8 +3,8 @@
   increasing or decreasing in chosen predictors (monotone BART; Chipman,
   George, McCulloch, and Shively 2022), and name the prior it is read under.
   Pass the result as the monotone argument of dbarts,
-  bart or dbartsSpec; a plain direction vector
-  passed there is shorthand for monotone(directions) at the default
+  bart, dbartsSpec or xbart; a
+  plain direction vector passed there is shorthand for monotone(directions) at the default
   prior.
 The constructor is not exported: it resolves by bare name inside the
   arguments that take it, and elsewhere is written
@@ -12,8 +12,8 @@ The constructor is not exported: it resolves by bare name inside the
   increasing or decreasing in chosen predictors (monotone BART; Chipman,
   George, McCulloch, and Shively 2022), and name the prior it is read under.
   Pass the result as the monotone argument of dbarts,
-  bart or dbartsSpec; a plain direction vector
-  passed there is shorthand for monotone(directions) at the default
+  bart, dbartsSpec or xbart; a
+  plain direction vector passed there is shorthand for monotone(directions) at the default
   prior.
 The constructor is not exported: it resolves by bare name inside the
   arguments that take it, and elsewhere is written
@@ -61,8 +61,8 @@ The constructor is not exported: it resolves by bare name inside the
   increasing or decreasing in chosen predictors (monotone BART; Chipman,
   George, McCulloch, and Shively 2022), and name the prior it is read under.
   Pass the result as the <code>monotone</code> argument of <code><a href="dbarts.html">dbarts</a></code>,
-  <code><a href="bart.html">bart</a></code> or <code><a href="dbartsSpec.html">dbartsSpec</a></code>; a plain direction vector
-  passed there is shorthand for <code>monotone(directions)</code> at the default
+  <code><a href="bart.html">bart</a></code>, <code><a href="dbartsSpec.html">dbartsSpec</a></code> or <code><a href="xbart.html">xbart</a></code>; a
+  plain direction vector passed there is shorthand for <code>monotone(directions)</code> at the default
   prior.</p>
 <p>The constructor is not exported: it resolves by bare name inside the
   arguments that take it, and elsewhere is written
@@ -118,6 +118,12 @@ The constructor is not exported: it resolves by bare name inside the
   shapes under either prior: a tree that has picked up extra splits tends to
   keep them, and the constraint then holds their leaves apart, which can
   overstate how steep the fitted function is. Use more trees.</p>
+<p>Many trees have a cost of their own. The prior itself rises along a
+  constrained predictor, more steeply with more trees and with a smaller
+  <code>k</code>: in a simulation with all 5 predictors constrained and
+  <code>k = 2</code>, a fit of 200 trees had twice the error of one of 25.
+  <code><a href="xbart.html">xbart</a></code>, given the same <code>monotone</code>, compares numbers of
+  trees and values of <code>k</code> by cross-validation.</p>
 <p>Under <code>"leaf"</code> the count is negligible at 10 or more trees, but with
   one to five trees a tree can grow large enough that a count takes seconds
   to minutes per move, and its memory grows with it, to hundreds of
@@ -205,8 +211,8 @@ The constructor is not exported: it resolves by bare name inside the
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>
     <div class="dont-index"><p><code><a href="dbartsForests.html">dbartsForests</a></code>, <code><a href="dbartsPriors.html">dbartsPriors</a></code>,
-  <code><a href="dbarts.html">dbarts</a></code>, <code><a href="bart.html">bart</a></code>, <code><a href="interactions.html">interactions</a></code>,
-  <code><a href="blocks.html">blocks</a></code></p></div>
+  <code><a href="dbarts.html">dbarts</a></code>, <code><a href="bart.html">bart</a></code>, <code><a href="xbart.html">xbart</a></code>,
+  <code><a href="interactions.html">interactions</a></code>, <code><a href="blocks.html">blocks</a></code></p></div>
     </div>
 
     <div class="section level2">
