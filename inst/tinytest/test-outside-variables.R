@@ -358,6 +358,9 @@ for (term in c(
 expect_identical(neededBy("ifelse(x1 > 0, block, 0)"), "block")
 expect_identical(neededBy("ifelse(x1 > 0, ones, 0)"), "ones")
 expect_identical(neededBy("ifelse(x1 > 0, rare, 0)"), "rare")
+# or read for another row than their own
+expect_identical(neededBy("ones[rev(seq_along(x1))]"), "ones")
+expect_identical(neededBy("nested$a$one[rev(seq_along(x1))]"), NA)
 # read in the order of the rows
 expect_identical(neededBy("cumsum(v)"), "v")
 expect_identical(neededBy("I(v - mean(v))"), "v")

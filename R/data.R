@@ -1862,28 +1862,6 @@ losesOne <- function(countWithout, columns, n) {
   !is.null(row) && countWithout(row) == n - 1L
 }
 
-## Whether `x` has a value for each of `n` rows, by which rows of a result change
-## when `x` lacks some: `isSame` gives, for `x` as it then is, the rows that did
-## not. `order` puts neighbors in different halves.
-isOfItsRow <- function(x, isSame, order, n) {
-  half <- seq_len(n) %in% order[seq_len(n %/% 2L)]
-  changed <- vapply(
-    list(half, !half),
-    function(rows) {
-      same <- isSame(
-        if (is.environment(x)) {
-          list2env(blankRows(as.list(x), which(rows), n), parent = x)
-        } else {
-          blankRows(x, which(rows), n)
-        }
-      )
-      c(any(!same[rows]), any(!same[!rows]))
-    },
-    c(NA, NA)
-  )
-  isTRUE(any(changed[1L, ]) && !any(changed[2L, ]))
-}
-
 ## How many values there are in `x` that may be those of rows: a list's, an
 ## expression's and those of the variables a function of the user's reads, in its
 ## own environment and through the functions it calls; Inf for what cannot be
@@ -2026,7 +2004,7 @@ isMadeByPackage <- function(x) {
 }
 
 ## `x` with NA for `rows` in each part of it that has a value for each of `n`
-## rows, whatever its depth in a list, or in an environment that is `x`.
+## rows, whatever its depth in a list.
 blankRows <- function(x, rows, n) {
   if (is.list(x)) {
     parts <- lapply(unclass(x), blankRows, rows, n)
@@ -2044,6 +2022,15 @@ blankRows <- function(x, rows, n) {
     }
   }
   x
+}
+
+## The same for `x` as an expression reads it, which may be an environment.
+blankValues <- function(x, rows, n) {
+  if (is.environment(x)) {
+    list2env(blankRows(as.list(x), rows, n), parent = x)
+  } else {
+    blankRows(x, rows, n)
+  }
 }
 
 ## A row whose value in each of `columns` that repeats any is one that repeats,
@@ -2343,6 +2330,22 @@ storeExpression <- function(
     cycle <- order((seq_len(n)^2 * step) %% 1)
     replace(integer(n), cycle, cycle[c(2:n, 1L)])
   })
+  # Values that repeat may agree with those of other rows, so each order is asked
+  # for once more with each half of the rows missing in the values outside.
+  # `half` puts neighbors in different halves.
+  half <- replace(integer(n), orders[[1L]], seq_len(n))[seq_len(n %/% 2L)]
+  large <- names(counts)[counts >= n]
+  compared <- c(
+    list(list(values = values, all = all)),
+    if (length(large) > 0L) {
+      lapply(list(half, seq_len(n)[-half]), function(rows) {
+        values[large] <- lapply(values[large], blankValues, rows, n)
+        list(values = values, all = evaluate(expr, values, parent))
+      })
+    }
+  )
+  # code that takes no missing value says nothing by them
+  compared <- Filter(function(x) !is.null(x$all), compared)
   largest <- NULL
   follows <- function(cut) {
     if (!cuts(cut, n)) {
@@ -2350,14 +2353,19 @@ storeExpression <- function(
     }
     largest <<- cut
     # a sparse one is not compared, and has all of them
-    !isS4(all) &&
-      all(vapply(
-        orders,
-        function(order) {
-          isTRUE(all(sameRows(evaluateAt(order, cut, n), rowsOf(all, order))))
-        },
-        NA
-      ))
+    if (isS4(all)) {
+      return(FALSE)
+    }
+    for (x in compared) {
+      for (order in orders) {
+        moved <- moveRows(x$values, c(fixed, cut), order, n)
+        same <- sameRows(evaluate(expr, moved, parent), rowsOf(x$all, order))
+        if (!isTRUE(all(same))) {
+          return(FALSE)
+        }
+      }
+    }
+    TRUE
   }
   # the fewest that have to; of many, a few or all but a few are tried
   sizes <- seq(0L, length(perRow))
@@ -2378,24 +2386,6 @@ storeExpression <- function(
       sum(counts[!names(counts) %in% perRow]) +
       unseen
     return(result(largest, length(largest) == 0L || others >= n))
-  }
-  # Values that repeat may agree with those of other rows. What stayed is a
-  # value for each row if its row alone changes when it is missing there.
-  for (name in setdiff(names(counts)[counts >= n], cut)) {
-    order <- orders[[1L]]
-    moved <- moveRows(values, c(fixed, cut), order, n)
-    isSame <- function(x) {
-      moved[[name]] <- x
-      sameRows(evaluate(expr, moved, parent), rowsOf(all, order))
-    }
-    if (isOfItsRow(moved[[name]], isSame, order, n)) {
-      if (!name %in% perRow) {
-        return(result(held = TRUE))
-      }
-      if (follows(c(cut, name))) {
-        cut <- c(cut, name)
-      }
-    }
   }
   result(cut)
 }
