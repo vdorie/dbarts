@@ -1417,8 +1417,7 @@ Annals of Statistics*, **19**, 1–67.
 Call it as `dbarts::extract`. Other packages export a function named
 `extract`: rstan, tidyr, terra, raster, magrittr and R.utils. Whichever
 is attached last masks the others, so a bare `extract(fit, ...)` may
-reach the wrong one. The stan4bart package attaches dbarts, so it brings
-this name in.
+reach the wrong one. stan4bart and bartCause export this same function.
 
 ## Author
 
@@ -1509,7 +1508,7 @@ bartFit <- bartBT(x, y)
 #> iteration: 800 (of 1000)
 #> iteration: 900 (of 1000)
 #> iteration: 1000 (of 1000)
-#> total seconds in loop: 0.157934
+#> total seconds in loop: 0.110492
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 2 2 3 2 2 2 2 2 2 1 2 2 2 3 2 3 3 

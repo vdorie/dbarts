@@ -27,7 +27,7 @@ rbart_vi(
     power = 2.0, base = 0.95,
     n.trees = 75L,
     n.samples = 1500L, n.burn = 1500L,
-    n.chains = 4L, n.threads = dbarts::defaultNumThreads(n.chains),
+    n.chains = 4L, n.threads = defaultNumThreads(n.chains),
     combineChains = FALSE,
     n.cuts = 100L, useQuantiles = FALSE,
     n.thin = 5L, keepTrainingFits = TRUE,
@@ -135,7 +135,10 @@ nobs(object, ...)
   [`bart`](https://vdorie.github.io/dbarts/reference/bart.md), except
   `sigdf` and `sigquant`, which `bart` no longer takes and which are as
   in [`bartBT`](https://vdorie.github.io/dbarts/reference/bartBT.md).
-  `k` is applied only when supplied; otherwise the defaults are those of
+  `n.threads` defaults to the number of cores that
+  [`guessNumCores`](https://vdorie.github.io/dbarts/reference/guessNumCores.md)
+  finds, or to `n.chains` if that is smaller. `k` is applied only when
+  supplied; otherwise the defaults are those of
   [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md). A
   `sigest` that is not a number is estimated once for each chain and
   once more beforehand, announced under `verbose` the one time, on one

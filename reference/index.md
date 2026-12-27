@@ -216,8 +216,6 @@ Names kept reachable for one release past their removal or rename.
   : Embedding dbarts In A Larger Sampler
 - [`na.keepPredictors()`](https://vdorie.github.io/dbarts/reference/na.keepPredictors.md)
   : Drop Rows With A Missing Response, Keep Missing Predictors
-- [`newdataVars()`](https://vdorie.github.io/dbarts/reference/newdataVars.md)
-  : The Columns New Rows Need For A Formula
 - [`plotTree()`](https://vdorie.github.io/dbarts/reference/plotTree.md)
   : Plot a Single Tree From a Fitted BART Model
 - [`makeModelMatrixFromDataFrame()`](https://vdorie.github.io/dbarts/reference/makeind.md)
@@ -231,5 +229,4 @@ Names kept reachable for one release past their removal or rename.
   [`as.data.frame(`*`<dbartsMixedMatrix>`*`)`](https://vdorie.github.io/dbarts/reference/dbartsMixedMatrix.md)
   : Mixed Dense/Sparse Predictor Container
 - [`guessNumCores()`](https://vdorie.github.io/dbarts/reference/guessNumCores.md)
-  [`defaultNumThreads()`](https://vdorie.github.io/dbarts/reference/guessNumCores.md)
   : Guess Number of Cores

@@ -22,7 +22,7 @@ dbartsControl(
     keepTrees = FALSE, storage = c("double", "single"),
     n.samples = NULL,
     n.cuts = NULL, n.burn = 200L, n.trees = NULL, n.chains = 4L,
-    n.threads = dbarts::defaultNumThreads(n.chains), n.thin = 1L, printEvery = 100L,
+    n.threads = defaultNumThreads(n.chains), n.thin = 1L, printEvery = 100L,
     printCutoffs = 0L,
     categoricalExhaustiveCap = 10L, testFitParallelCutoff = 65536L,
     predictParallelCutoff = 50000L, sparseDensityThreshold = 0.2,
@@ -304,13 +304,12 @@ dbartsControl(
   outright: it still feeds the test-fit pool, used at or above
   `testFitParallelCutoff` test rows, and
   [`predict`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)'s
-  own fan-out. Defaults to
-  [`defaultNumThreads`](https://vdorie.github.io/dbarts/reference/guessNumCores.md),
-  the
+  own fan-out. Defaults to the number of cores that
   [`guessNumCores`](https://vdorie.github.io/dbarts/reference/guessNumCores.md)
-  count capped at `n.chains`, or to one where the cores cannot be
-  counted (a stated `NA` is refused); a larger, explicit budget is
-  accepted, and
+  finds, or to `n.chains` if that is smaller, and to one where the cores
+  cannot be counted. It is no more than two under `R CMD check`, which
+  sets the environment variable `_R_CHECK_LIMIT_CORES_`. A stated `NA`
+  is refused; a larger, explicit budget is accepted, and
   [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md) and
   [`bart`](https://vdorie.github.io/dbarts/reference/bart.md) warn once
   per fit, naming both counts, that the excess goes unused for sampling.

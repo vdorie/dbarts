@@ -55,8 +55,7 @@ between subgroups, mix far better. See
 Call it as `dbarts::rhat`. Other packages export a function named
 `rhat`: posterior and bayesplot (and brms re-exports posterior's), and
 rstan exports `Rhat`. Whichever is attached last masks the others, and
-bayesplot's takes a fitted Stan model, not a matrix. The stan4bart
-package attaches dbarts, so it brings this name in.
+bayesplot's takes a fitted Stan model, not a matrix.
 
 ## Value
 

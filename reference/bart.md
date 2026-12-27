@@ -27,7 +27,7 @@ bart(
     power = 2, base = 0.95, split.probs = NULL,
     n.trees = 75L,
     n.samples = 500L, n.burn = 500L,
-    n.chains = 4L, n.threads = dbarts::defaultNumThreads(n.chains),
+    n.chains = 4L, n.threads = defaultNumThreads(n.chains),
     combineChains = TRUE,
     n.cuts = 100L, useQuantiles = FALSE,
     n.thin = 1L, keepTrainingFits = TRUE,
@@ -1387,11 +1387,12 @@ nobs(object, ...)
   the sampler's own sweep nothing. The surplus still feeds the test-fit
   pool and `predict`'s own fan-out, and a fit warns once, naming both
   counts, when an explicit budget exceeds the chain count. Defaults to
-  [`defaultNumThreads`](https://vdorie.github.io/dbarts/reference/guessNumCores.md),
-  the
+  the number of cores that
   [`guessNumCores`](https://vdorie.github.io/dbarts/reference/guessNumCores.md)
-  count capped at `n.chains`, or to one where the cores cannot be
-  counted; a stated `NA` is refused.
+  finds, or to `n.chains` if that is smaller, and to one where the cores
+  cannot be counted. It is no more than two under `R CMD check`, which
+  sets the environment variable `_R_CHECK_LIMIT_CORES_`. A stated value
+  is not capped, and a stated `NA` is refused.
 
   On `predict`, `n.threads` is a per-call worker count for the
   saved-tree replay, defaulting to the fit's own: the replay is
@@ -1790,10 +1791,30 @@ nobs(object, ...)
   new rows as a column. A variable that is part of a list, `rates$v`,
   has no name that a column could have, so make it a column of the data
   before fitting. The call also stops where a term makes values for the
-  training rows itself, as `x + rep(0:1, each = 30)` or `x + 1:60` does.
-  `test` is read the same way. For the training rows leave `newdata`
-  out. Left out (or `NULL`), `predict` returns each `type` at the
-  training rows from the draws the fit stored, as `extract` with
+  training rows itself, as `x + rep(0:1, each = 30)` does, or uses the
+  global environment as a whole, as `with(globalenv(), k)` does. `test`
+  is read the same way. For the training rows leave `newdata` out.
+
+  A term is judged by what it does on the training rows. In
+  `ifelse(is.na(x), v, x)`, a `v` with a value for each training row is
+  not used if none of them has a missing `x`; the new rows then need it
+  only where `x` is missing, and the call stops there if they do not
+  have it. It also stops there if the term uses a list, a model fit or
+  another object with a value for each training row in it, even if it
+  takes only one number from it, as `coef(fit)[1]` does. Make what you
+  use a variable of its own before fitting: `slope <- coef(fit)[1]`.
+  Some cases cannot be told apart from a table that a column indexes,
+  and new rows can then get the training rows' values without an error.
+  They are terms that use such values on no training row: a vector
+  longer than the training data that has them in it, as
+  `vv[seq_along(x)]` with `vv <- c(v, v)`; the values split or put in
+  another shape before the fit, as `s[[1]]` with `s <- split(v, g)` and
+  `mv[g]` with `mv <- matrix(v, 30)`; and, in `weights` or in a formula
+  of stan4bart or bartCause, a variable that a function you wrote uses
+  only on some rows, which should be an argument of the function.
+
+  Without `newdata` (or with `NULL`), `predict` returns each `type` at
+  the training rows from the draws the fit stored, as `extract` with
   `sample = "train"` does, on every family's fit and without saved
   trees; an `offset` given then replaces the fit's own at the training
   rows (a category offset matrix on a multinomial fit). An unnamed
@@ -2793,7 +2814,7 @@ fit.logit <- bart(y.bin ~ x.bin, family = "logistic",
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001265
+#> total seconds in loop: 0.001114
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 3 2 2 1 3 3 3 2 1 2 2 3 2 3 
@@ -2830,7 +2851,7 @@ fit.shallow <- bart(y.bin ~ x.bin, power = 3, base = 0.5,
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000681
+#> total seconds in loop: 0.000560
 #> 
 #> Tree sizes, last iteration:
 #> [1] 1 2 2 1 1 2 3 1 3 1 1 1 1 1 1 2 1 1 
@@ -2865,7 +2886,7 @@ fit.dart <- bart(y.bin ~ x.bin, split.probs = dart(),
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001023
+#> total seconds in loop: 0.000833
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 1 2 2 2 3 2 2 3 2 2 3 2 2 2 2 2 1 
@@ -2919,7 +2940,7 @@ fit.bcf <- bart(y ~ forest(x1 + x2) + forest(x1 + x2, basis = factor(z)),
 #>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)
 #>   trees: 10, 50; 60 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.001563
+#> total seconds in loop: 0.001285
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 2 3 3 2 4 3 
