@@ -1047,6 +1047,16 @@ test offset had been taken from `offset`; the first `setOffset` call of
 a session that would have done so warns that the test rows keep theirs
 (class `dbartsTestOffsetKeptWarning`).
 
+`setTestPredictor` takes predictors only and never works out an offset
+from the call that made the sampler, a single number included. If a
+sampler has no test offset, new test rows have none either, and their
+draws leave the offset out. If the training rows have a nonzero offset,
+the next `run` that makes test draws after new test rows were set says
+so before it draws (class `dbartsTestOffsetMissingWarning`), once for
+each sampler. It says nothing if the test rows have been given an offset
+by then, or if `NULL` was given as the test offset. New test rows that
+replace the same number of rows keep their offset.
+
 ### Response scaling
 
 Continuous responses are range-scaled internally: `y` (net of `offset`)

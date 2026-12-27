@@ -756,10 +756,14 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
 
   A numeric vector of length equal to that of the test matrix, or `NULL`
   for no offset; a missing value is refused. Can be missing for
-  `setTestPredictorAndOffset`. Refused, by name, for `predictForests`:
-  an offset shifts the combination of the forests, exactly as the
-  response transform's shift does, and neither is any one forest's own
-  total.
+  `setTestPredictorAndOffset`, which then does as `setTestPredictor`
+  does: the sampler keeps the test offset it has, and test rows that
+  have none draw without the offset of the training rows, which the next
+  `run` says once (see ‘Test offset after creation’ in
+  [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md)).
+  Refused, by name, for `predictForests`: an offset shifts the
+  combination of the forests, exactly as the response transform's shift
+  does, and neither is any one forest's own total.
 
   For `setCategoryTestOffset`, a multinomial sampler's
   \\n\_{\mathrm{test}} \times K\\ per-category test shift, or `NULL` to

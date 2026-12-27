@@ -2176,11 +2176,15 @@ a hazard fit's projected memory exceeds the machine's
 the warning that a sampler's `setOffset` left the test rows' offset
 where dbarts 0.9-x moved it (`dbartsTestOffsetKeptWarning`; see
 [`dbartsSampler-class`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)),
-the warning that `k` grew without bound (`dbartsKDivergenceWarning`),
-the warning that a setting of a control is not used by the call it is
-given to (`dbartsControlNotUsedWarning`), and the warning that rounding
-error left some random draws undecided (`dbartsCloseCallWarning`). Every
-other warning is an ordinary one, matched by its text.
+the warning, from a sampler's `run`, that its new test rows have no
+offset though the training rows have one
+(`dbartsTestOffsetMissingWarning`; see
+[`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md)), the
+warning that `k` grew without bound (`dbartsKDivergenceWarning`), the
+warning that a setting of a control is not used by the call it is given
+to (`dbartsControlNotUsedWarning`), and the warning that rounding error
+left some random draws undecided (`dbartsCloseCallWarning`). Every other
+warning is an ordinary one, matched by its text.
 
 **Chains and `n.threads`.** Results never depend on the thread count: a
 fit, its `predict`, and
@@ -2788,7 +2792,7 @@ fit.logit <- bart(y.bin ~ x.bin, family = "logistic",
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001322
+#> total seconds in loop: 0.001056
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 3 2 2 1 3 3 3 2 1 2 2 3 2 3 
@@ -2825,7 +2829,7 @@ fit.shallow <- bart(y.bin ~ x.bin, power = 3, base = 0.5,
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000702
+#> total seconds in loop: 0.000575
 #> 
 #> Tree sizes, last iteration:
 #> [1] 1 2 2 1 1 2 3 1 3 1 1 1 1 1 1 2 1 1 
@@ -2860,7 +2864,7 @@ fit.dart <- bart(y.bin ~ x.bin, split.probs = dart(),
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001041
+#> total seconds in loop: 0.000851
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 1 2 2 2 3 2 2 3 2 2 3 2 2 2 2 2 1 
@@ -2914,7 +2918,7 @@ fit.bcf <- bart(y ~ forest(x1 + x2) + forest(x1 + x2, basis = factor(z)),
 #>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)
 #>   trees: 10, 50; 60 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.001648
+#> total seconds in loop: 0.001238
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 2 3 3 2 4 3 
