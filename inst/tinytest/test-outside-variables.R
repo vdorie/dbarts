@@ -1141,9 +1141,17 @@ for (place in places) {
     expect_equal(dim(onRows(place, fit, noGaps[1:9, ]))[2L], 9L, info = info)
     fit <- fitAs(place, paste0("I(x1 + ", part, ")"))
     if (place == "weights") {
-      expect_warning(predict(fit, noGaps, type = "ppd"), info = info)
+      expect_warning(
+        predict(fit, noGaps, type = "ppd"),
+        "training rows alone|add the column 'days'",
+        info = info
+      )
     } else {
-      expect_error(onRows(place, fit, noGaps), info = info)
+      expect_error(
+        onRows(place, fit, noGaps),
+        "one value for each training row|missing variable 'days'",
+        info = info
+      )
     }
   }
 }
@@ -1165,7 +1173,11 @@ for (part in c(
       info = paste(place, part)
     )
   }
-  expect_warning(predict(fitAs("weights", term), gaps, type = "ppd"))
+  expect_warning(
+    predict(fitAs("weights", term), gaps, type = "ppd"),
+    "training rows alone",
+    info = part
+  )
 }
 options(previous)
 rm("dbartsTestValues", envir = globalenv())
