@@ -655,8 +655,8 @@ bartRescaled <- function() {
     seed = 53L
   )
 }
-# a term of a formula is read as lm() reads one: the number is looked up when
-# the model is fitted, and again by predict
+# a term of a formula has its number looked up when the model is fitted, and
+# predict uses that one too
 k <- 10
 termRescaled <- bartRescaled()
 expect_identical(
@@ -666,12 +666,8 @@ expect_identical(
 atTen <- dbarts:::replayForestBasis(termRescaled$basis.terms[[2L]], newRows, 2L)
 expect_identical(atTen, column(newRows$dose / 10, "I(dose/k)"))
 k <- 30
-atThirty <- dbarts:::replayForestBasis(
-  termRescaled$basis.terms[[2L]],
-  newRows,
-  2L
-)
-expect_identical(atThirty, column(newRows$dose / 30, "I(dose/k)"))
+later <- dbarts:::replayForestBasis(termRescaled$basis.terms[[2L]], newRows, 2L)
+expect_identical(later, atTen)
 # a tilde written in place changes nothing: its names are bound at the call
 # too, in a loop, by lapply() and by Map(), at the fit and at new rows
 spelled <- function() {

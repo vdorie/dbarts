@@ -1600,11 +1600,18 @@ expandForestBasis <- function(
 }
 
 ## The terms of a basis written as code, from the record its fit kept of it, with
-## what other rows need for them as their "needs" (storeTerms). One that names no
-## column of the data has all of its variables outside.
+## what other rows need for them as their "needs" (storeTerms), in an environment
+## that has the values the fit read first. One that names no column of the data
+## has all of its variables outside.
 basisTerms <- function(term) {
   terms <- term$terms
-  if (is.null(terms) || !is.null(attr(terms, "needs"))) {
+  if (is.null(terms)) {
+    return(NULL)
+  }
+  if (length(term$values) > 0L) {
+    environment(terms) <- list2env(term$values, parent = environment(terms))
+  }
+  if (!is.null(attr(terms, "needs"))) {
     return(terms)
   }
   terms <- storeTerms(terms, NULL, keepsEnvironment = TRUE)
@@ -1620,8 +1627,8 @@ basisTerms <- function(term) {
 ## another order cannot move a coefficient to another level, and the columns
 ## are built as at the fit (basisColumns). model.frame() finds a variable the
 ## new rows lack in the terms' own environment, so what they need (columnsRead)
-## is looked for first, and anything else, a number written beside a column
-## among it, is used as it is found, as lm() uses it.
+## is looked for first. Anything else, a number written beside a column among
+## it, has the value the fit read.
 replayForestBasis <- function(term, newdata, index) {
   terms <- basisTerms(term)
   missingVars <- setdiff(columnsRead(terms), names(newdata))

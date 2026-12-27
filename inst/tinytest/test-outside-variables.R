@@ -1581,6 +1581,168 @@ for (term in c(
   }
 }
 
+# a basis keeps a constant's value from the fit, as a predictor does ----------
+
+# the constants that `fitting` finds beside it, changed once it has fitted
+scaledBy <- function(formula, ..., data = full) {
+  size <- 2
+  levelSizes <- c(1, 3, 2, 5)
+  timesTen <- function(x) x * 10
+  environment(formula) <- environment()
+  fit <- fitTo(formula, data, ...)
+  size <- 50
+  levelSizes <- c(7, 7, 8, 8)
+  timesTen <- function(x) x * 700
+  fit
+}
+curves <- function(fit) {
+  pdbart(fit, xind = "x2", levs = list(c(-1, 0, 1)), pl = FALSE)$fd
+}
+full$g <- d$g
+several <- data.frame(x1 = rnorm(9L), x2 = rnorm(9L), g = c(4:1, 1:4, 2L))
+outsideData <- rnorm(n)
+severalOutside <- cbind(several, outsideData = rnorm(9L))
+bases <- list(
+  "I(x1 * size)" = quote(I(x1 * 2)),
+  "I(x1 * get('size'))" = quote(I(x1 * 2)),
+  "levelSizes[g]" = quote(c(1, 3, 2, 5)[g]),
+  "timesTen(x1)" = quote(I(x1 * 10)),
+  "sapply(x1, timesTen)" = quote(I(x1 * 10)),
+  "sapply(x1, 'timesTen')" = quote(I(x1 * 10)),
+  # that name no column of the data
+  "I(outsideData * size)" = quote(I(outsideData * 2)),
+  "I(outsideData * get('size'))" = quote(I(outsideData * 2)),
+  "timesTen(outsideData)" = quote(I(outsideData * 10))
+)
+for (basis in names(bases)) {
+  asBasis <- function(term) {
+    eval(bquote(y ~ forest(x2) + forest(x2, basis = .(term))))
+  }
+  outside <- scaledBy(asBasis(str2lang(basis)))
+  inside <- fitTo(asBasis(bases[[basis]]), full)
+  expected <- predict(inside, severalOutside)
+  expect_equal(predict(outside, severalOutside), expected, info = basis)
+  expect_equal(curves(outside), curves(inside), info = basis)
+  expect_equal(
+    predict(reloadOf(outside), severalOutside),
+    expected,
+    info = basis
+  )
+  # with the fit's own record and with the sampler's
+  outside <- scaledBy(asBasis(str2lang(basis)), keepFits = FALSE)
+  expect_equal(predict(outside, severalOutside), expected, info = basis)
+  outside$fit <- outside$fit$copy()
+  expect_equal(predict(outside, severalOutside), expected, info = basis)
+  expect_equal(
+    predict(reloadOf(outside), severalOutside),
+    expected,
+    info = basis
+  )
+}
+
+# a variable that is gone is not looked for
+removed <- local({
+  gone <- 2
+  fit <- fitTo(y ~ forest(x2) + forest(x2, basis = I(x1 * gone)), full)
+  rm(gone)
+  fit
+})
+inside <- fitTo(y ~ forest(x2) + forest(x2, basis = I(x1 * 2)), full)
+expect_equal(predict(removed, several), predict(inside, several))
+# and a column of its name in the new rows is read, as for a predictor
+expect_equal(
+  predict(removed, cbind(several, gone = 3)),
+  predict(inside, several, bases = list(NULL, several$x1 * 3))
+)
+
+# several bases of one variable, and a hazard fit's
+outside <- scaledBy(
+  y ~ forest(x2) +
+    forest(x2, basis = I(x1 * size)) +
+    forest(x1, basis = I(x2 / size))
+)
+inside <- fitTo(
+  y ~ forest(x2) +
+    forest(x2, basis = I(x1 * 2)) +
+    forest(x1, basis = I(x2 / 2)),
+  full
+)
+expect_equal(predict(outside, several), predict(inside, several))
+expect_equal(curves(outside), curves(inside))
+if (requireNamespace("survival", quietly = TRUE)) {
+  periods <- cbind(full, time = rep(1:4, 10L), status = rep(1:0, c(30L, 10L)))
+  outside <- scaledBy(
+    survival::Surv(time, status) ~ forest(x2) +
+      forest(x2, basis = I(x1 * size)),
+    family = "hazard",
+    data = periods
+  )
+  inside <- fitTo(
+    survival::Surv(time, status) ~ forest(x2) + forest(x2, basis = I(x1 * 2)),
+    periods,
+    family = "hazard"
+  )
+  rows <- cbind(several, period = 1L)
+  expect_equal(predict(outside, rows), predict(inside, rows))
+}
+
+# two fits of one formula have each its own, and a refit reads it anew
+perFit <- y ~ forest(x2) + forest(x2, basis = I(x1 * perUnit))
+perUnit <- 2
+first <- fitTo(perFit, full)
+perUnit <- 5
+second <- fitTo(perFit, full)
+perUnit <- 9
+expect_equal(
+  predict(first, several),
+  predict(first, several, bases = list(NULL, several$x1 * 2))
+)
+expect_equal(
+  predict(second, several),
+  predict(second, several, bases = list(NULL, several$x1 * 5))
+)
+
+# what a function of the user's finds outside itself is read at the call
+perCall <- 2
+timesPerCall <- function(x) x * perCall
+outside <- fitTo(
+  y ~ forest(x2) + forest(x2, basis = timesPerCall(x1)),
+  full
+)
+perCall <- 3
+expect_equal(
+  predict(outside, several),
+  predict(outside, several, bases = list(NULL, several$x1 * 3))
+)
+
+# A live sampler's basis stays through its other updates. $setForestBasis reads
+# its formula when it is called, and the forest it replaced the basis of reads
+# its code's constants at the call from then on, a fit that has its own record
+# and the other forests what they had.
+for (keepFits in c(TRUE, FALSE)) {
+  perUnit <- 2
+  outside <- fitTo(
+    y ~ forest(x2) +
+      forest(x2, basis = I(x1 * perUnit)) +
+      forest(x1, basis = I(x2 * perUnit)),
+    full,
+    keepFits = keepFits
+  )
+  perUnit <- 3
+  atSize <- function(second, third) {
+    bases <- list(NULL, several$x1 * second, several$x2 * third)
+    predict(outside, several, bases = bases)
+  }
+  outside$fit$setPredictor(full$x2, "x2", forceUpdate = TRUE)
+  expect_equal(predict(outside, several), atSize(2, 2))
+  outside$fit$setForestBasis(2, ~ I(full$x1 * perUnit))
+  expect_equal(
+    as.double(model.frame(outside$fit$data)[["(basis.I(x1 * perUnit))"]]),
+    full$x1 * 3
+  )
+  expect_equal(predict(outside, several), atSize(if (keepFits) 2 else 3, 2))
+}
+
 # what a fit keeps ------------------------------------------------------------
 
 termsSize <- function(formula, data) {

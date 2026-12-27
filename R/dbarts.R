@@ -5157,7 +5157,7 @@ dbartsSampler <- setRefClass(
         if (updateBasisScale) {
           recordBasisScale(.self, ptr, index)
         }
-        dropOutsideValues(.self)
+        dropOutsideValues(.self, index + 1L)
       })
 
       if (resolveUpdateState(updateState, control)) {

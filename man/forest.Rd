@@ -318,7 +318,11 @@ forest(
     is computed again on the rows given: \code{I(age - mean(age))} uses the
     mean of the new rows, and \code{factor(dose > median(dose))} their
     median; see
-    \code{\link[stats]{SafePrediction}}. Every column of \code{data} the basis
+    \code{\link[stats]{SafePrediction}}. A number outside \code{data},
+    \code{k} in \code{I(dose * k)}, keeps its value from the fit, and so do a
+    table that a column looks up, \code{rate[g]}, and a function of your own;
+    a variable that your function finds outside itself is read when
+    \code{predict} is called. Every column of \code{data} the basis
     names must be among the new rows, and so must a variable that is not a
     column of \code{data} and had a value for each fitted row. A factor's
     columns keep the order of the fit's levels, and a level the fit did not have is refused. A basis given

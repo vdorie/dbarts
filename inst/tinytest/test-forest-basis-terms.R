@@ -1117,8 +1117,8 @@ expect_error(
   fixed = TRUE
 )
 rm(age)
-# a number found where the formula was written is used, and looked up again;
-# a vector with a value for every fitted row is refused at new rows
+# a number found where the formula was written keeps its value from the fit; a
+# vector with a value for every fitted row is refused at new rows
 shrink <- 30
 perRow <- frame$dose
 constantFit <- bartFit("I(dose / shrink)")
@@ -1129,7 +1129,7 @@ expect_identical(
 shrink <- 3
 expect_identical(
   as.vector(replayed(constantFit, newRows)),
-  newRows$dose / 3
+  newRows$dose / 30
 )
 perRowFit <- bartFit("I(perRow * 2)")
 expect_error(

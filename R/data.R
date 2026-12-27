@@ -2283,6 +2283,16 @@ isPackageCode <- function(x) {
 
 isOwnFunction <- function(x) is.function(x) && !isPackageCode(x)
 
+## The functions of the user's that an expression has the name of, by name: one it
+## calls, f(x), or one it hands on, sapply(x, f) or sapply(x, "f"), that is no
+## column.
+functionsOfUser <- function(expr, place, columns = NULL) {
+  given <- c(expressionDataNames(expr), namesByString(expr, list(), place))
+  names <- unique(c(functionsNamed(expr), setdiff(given, columns)))
+  found <- lapply(names, get0, envir = place, mode = "function")
+  Filter(isOwnFunction, structure(found, names = names))
+}
+
 ## Whether a package's code made the function, as splinefun() and Vectorize() do.
 isMadeByPackage <- function(x) {
   !isPackageCode(x) && isNamespace(topenv(environment(x)))
@@ -2935,9 +2945,10 @@ predictorTerms <- function(modelTerms, data) {
 ## A terms record whose variables are stored to be evaluated on other rows, with
 ## what those need for them as its "needs" (storeExpressions). A variable that is
 ## held is read as a column of its own name. With `keepsEnvironment` the record's
-## own environment stays, and has the values. "training" has the training rows'
-## values of what is outside the data or held, for its caller to take off the
-## record (takeTerms): new rows are never read from them.
+## own environment stays, and the user's functions that the terms name are among
+## the values. "training" has the training rows' values of what is outside the
+## data or held, for its caller to take off the record (takeTerms): new rows are
+## never read from them.
 storeTerms <- function(terms, data, keepsEnvironment = FALSE) {
   predvars <- attr(terms, "predvars")
   if (is.null(predvars)) {
@@ -2958,7 +2969,9 @@ storeTerms <- function(terms, data, keepsEnvironment = FALSE) {
     ))
   ))
   if (keepsEnvironment) {
-    read$needs$values <- list()
+    own <- functionsOfUser(predvars, environment(terms), names(data))
+    values <- read$needs$values
+    read$needs$values <- c(values, own[!names(own) %in% names(values)])
   } else {
     environment(terms) <- baseenv()
   }
@@ -3016,7 +3029,9 @@ outsideValues <- function(data) {
 
 ## Takes those values, and those the bases keep (fitBasisRecords), off a sampler
 ## whose predictors or whose basis were replaced: its rows are no longer theirs.
-dropOutsideValues <- function(sampler) {
+## `replaced` is the forest that has a new basis, whose code takes at new rows the
+## constants of now, as the new basis may have, and not those of the fit.
+dropOutsideValues <- function(sampler, replaced = NULL) {
   data <- heldData(sampler)
   if (!is.null(data@layout$coding$outside.values)) {
     layout <- data@layout
@@ -3030,6 +3045,13 @@ dropOutsideValues <- function(sampler) {
       model@forests[[index]]@basis.term$training <- list()
       fields$modelHeld <- model
     }
+  }
+  if (
+    !is.null(replaced) &&
+      !is.null(model@forests[[replaced]]@basis.term$values)
+  ) {
+    model@forests[[replaced]]@basis.term$values <- NULL
+    fields$modelHeld <- model
   }
 }
 
