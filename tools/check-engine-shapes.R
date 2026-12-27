@@ -6,7 +6,7 @@
 # compiled into another, and vector code outside the file that is chosen for
 # the processor it runs on. A copy that uses none of them passes.
 #
-# Every line under src/ is read, less what follows // on it. The script first
+# Every line under src/ is read, less its comments. The script first
 # plants what each rule must catch in a temporary copy of src/, a line at a
 # time, and fails if a planted line passes. A file named here that no longer
 # holds the pattern fails too, so the lists stay as short as they can be.
@@ -22,11 +22,16 @@ root <- normalizePath(if (length(args) >= 1L) args[1L] else ".")
 rules <- list(
   list(
     says = "the residuals' type may be named only in a static_assert",
-    pattern = "is_same(_v)?<\\s*ResidT",
+    pattern = paste0(
+      "is_same(_v)?<\\s*(ResidT\\b|[^<>]*,\\s*ResidT\\s*>)|",
+      "sizeof\\(ResidT\\)\\s*[=!]=|[=!]=\\s*sizeof\\(ResidT\\)"
+    ),
     within = "src/bartcore",
     unless = "static_assert",
     planted = c(
       "src/bartcore/chain.hpp" = "if constexpr (std::is_same_v<ResidT, float>)",
+      "src/bartcore/moves.hpp" = "if constexpr (std::is_same_v<float, ResidT>)",
+      "src/bartcore/scan.hpp" = "if constexpr (sizeof(ResidT) == 4)",
       "src/bartcore/tree.hpp" = "if (std::is_same<ResidT, double>::value) return;"
     )
   ),
@@ -36,13 +41,15 @@ rules <- list(
       "withColumnCells(), and nowhere else"
     ),
     pattern = paste0(
-      "columnIsSparse\\(|sparseColumn\\(|",
+      "columnIsSparse\\(|sparseColumn\\(|\\bcscRank\\b|",
       "codes(\\(\\))?\\s*[!=]=\\s*nullptr"
     ),
     within = "src/bartcore",
     files = c("src/bartcore/data.hpp", "src/bartcore/rowtest.hpp"),
+    unless = "\\bassert\\(",
     planted = c(
       "src/bartcore/tree.hpp" = "if (data.columnIsSparse(j)) return;",
+      "src/bartcore/moves.hpp" = "return kind == ColumnSourceKind::cscRank;",
       "src/bartcore/scan.hpp" = "const auto& column = data.sparseColumn(j);",
       "src/bartcore/chain.hpp" = "if (x.codes() != nullptr) return;",
       "src/bartcore/sampler.hpp" = "bool isReal = dense.codes == nullptr;"
@@ -50,11 +57,12 @@ rules <- list(
   ),
   list(
     says = "a source file may not be included in another",
-    pattern = "#\\s*include\\s*[<\"][^>\"]*\\.(c|cc|cpp)[>\"]",
+    pattern = "#\\s*include\\s*[<\"][^>\"]*\\.(c|cc|cpp|inc)[>\"]",
     within = "src",
     planted = c(
       "src/misc/moments.c" = "#include \"linearAlgebra.c\"",
-      "src/refusal.cpp" = "#  include <captured_error.cpp>"
+      "src/refusal.cpp" = "#  include <captured_error.cpp>",
+      "src/bartcore/scan.hpp" = "#include \"loops.inc\""
     )
   ),
   list(
@@ -62,7 +70,7 @@ rules <- list(
     pattern = paste0(
       "#\\s*include\\s*[<\"]([a-z0-9]*intrin|arm(64)?_neon|misc/intrinsic)\\.h|",
       "\\b_mm(256|512)?_|",
-      "\\bv[a-z0-9]+_([a-z]+_)?[fsup](8|16|32|64)|",
+      "\\bv[a-z0-9]+_([a-z]+_)?[fsup](8|16|32|64)(_[a-z0-9]+)*\\s*\\(|",
       "\\b(float|u?int|poly)(8|16|32|64)x[0-9]+(x[0-9]+)?_t\\b"
     ),
     within = "src",
@@ -94,9 +102,19 @@ sources <- function(root, within) {
   )
 }
 
+# The lines of a file with its comments blank, each line in its place.
+codeOf <- function(path) {
+  text <- paste0(readLines(path, warn = FALSE), "\n", collapse = "")
+  comments <- gregexpr("(?s)/\\*.*?\\*/|//[^\n]*", text, perl = TRUE)
+  regmatches(text, comments) <- lapply(regmatches(text, comments), function(x) {
+    gsub("[^\n]", " ", x)
+  })
+  strsplit(text, "\n", fixed = TRUE)[[1L]]
+}
+
 # The lines of a file that break a rule, as "file:line: text".
 broken <- function(rule, root, file) {
-  lines <- sub("//.*", "", readLines(file.path(root, file), warn = FALSE))
+  lines <- codeOf(file.path(root, file))
   at <- grep(rule$pattern, lines, perl = TRUE)
   if (!is.null(rule$unless)) {
     at <- at[!grepl(rule$unless, lines[at])]
