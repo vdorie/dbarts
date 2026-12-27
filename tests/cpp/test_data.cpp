@@ -412,6 +412,20 @@ static void testCodeForOrdinalBoundaries() {
   check(match, "codeFor ordinal binary search matches the linear scan");
   check(store.codeFor(0, std::nan("")) == naCode, "codeFor keeps the NA code");
 
+  // on a grid of any size, each point, each side of it and both infinities
+  bool counted = true;
+  const double inf = std::numeric_limits<double>::infinity();
+  for (size_t size = 0; size <= 70; ++size) {
+    std::vector<double> grid(size);
+    for (size_t k = 0; k < size; ++k) grid[k] = static_cast<double>(k);
+    counted &= countCutsBelow(grid.data(), size, -inf) == 0 &&
+               countCutsBelow(grid.data(), size, inf) == size;
+    for (size_t k = 0; k < size; ++k)
+      counted &= countCutsBelow(grid.data(), size, grid[k]) == k &&
+                 countCutsBelow(grid.data(), size, grid[k] + 0.5) == k + 1;
+  }
+  check(counted, "countCutsBelow counts the points below a value");
+
   rngState = savedRngState;
   printf("ok: codeFor ordinal boundaries\n");
 }

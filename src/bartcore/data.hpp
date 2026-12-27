@@ -101,6 +101,22 @@ constexpr xint_t missingCategoryCode(std::uint32_t numCategories) {
 
 inline bool isNA(double value) { return value != value; }
 
+/// How many of the \p numCuts increasing points at \p cuts lie below
+/// \p value, the answer of std::lower_bound: a search that takes no branch on a
+/// comparison, half of which a processor would guess wrong on a predictor in
+/// no order.
+inline size_t countCutsBelow(const double* cuts, size_t numCuts,
+                             double value) {
+  if (numCuts == 0) return 0;
+  const double* first = cuts;
+  while (numCuts > 1) {
+    const size_t half = numCuts / 2;
+    first += static_cast<size_t>(first[half - 1] < value) * half;
+    numCuts -= half;
+  }
+  return static_cast<size_t>(first - cuts) + (*first < value);
+}
+
 /// Where the splits on a column go when its cut grid is replaced: each keeps
 /// its position, rescaled when the grid's count changes, or moves to the new
 /// point nearest its old threshold's value.
@@ -1363,10 +1379,8 @@ struct ColumnStore {
       return isNA(value) ? missingCategoryCode(categoryCounts[variable])
                          : static_cast<xint_t>(value);
     if (isNA(value)) return naCode;
-    const std::vector<double>& cuts = cutPoints[variable];
-    const double* first = cuts.data();
     return static_cast<xint_t>(
-      std::lower_bound(first, first + numCuts[variable], value) - first);
+      countCutsBelow(cutPoints[variable].data(), numCuts[variable], value));
   }
 
   /// A factor value of either kind is representable when it is an integral
