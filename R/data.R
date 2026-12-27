@@ -1879,50 +1879,175 @@ losesOne <- function(countWithout, columns, n) {
   !is.null(row) && countWithout(row) == n - 1L
 }
 
-## How many values there are in `x` that may be those of rows: a list's, an
-## expression's and those of the variables a function of the user's reads, in its
-## own environment and through the functions it calls; Inf for what cannot be
-## looked into, a function that a package's code made among it. A function written
-## out in an expression is counted without the record of its source. `seen` holds
-## the functions counted already.
-countValues <- function(x, seen = new.env()) {
-  if (is.list(x)) {
-    sum(vapply(x, countValues, 0, seen))
-  } else if (is.call(x)) {
-    parts <- if (identical(x[[1L]], as.name("function"))) {
-      c(as.list(x[[2L]]), x[[3L]])
-    } else {
-      as.list(x)
+## The parts of an object that may have values, which countValues, hasRows and
+## blankRows all go over: its elements, and its attributes (valuesBeside), the
+## slots of an S4 object among them. A list's are those with its class off, since
+## a class may have elements of its own class, as POSIXlt has. A function of the
+## user's has its code and the variables that names, found from its own
+## environment, and one that a package's code made has that environment. What
+## encloses an environment is no part of it.
+elementsOf <- function(x) {
+  if (is.environment(x)) {
+    if (identical(topenv(x), x) && !identical(x, globalenv())) {
+      # a package's
+      return(NULL)
     }
-    sum(vapply(parts, countValues, 0, seen))
-  } else if (is.atomic(x) && !isS4(x)) {
-    length(x)
-  } else if (is.null(x) || is.symbol(x) || isPackageCode(x)) {
-    0
-  } else if (is.function(x) && !isS4(x) && !isMadeByPackage(x)) {
-    countValuesRead(x, seen)
-  } else {
-    Inf
+    parts <- tryCatch(
+      as.list.environment(x, all.names = TRUE),
+      error = function(e) NULL
+    )
+    # the class of a reference object has none of its values
+    parts[names(parts) != ".refClassDef"]
+  } else if (is.function(x)) {
+    if (isMadeByPackage(x)) {
+      return(list(environment(x)))
+    }
+    code <- codeOf(x)
+    own <- c(names(formals(x)), unlist(lapply(code, namesAssigned)))
+    names <- unlist(lapply(code, function(part) {
+      c(expressionDataNames(part), functionsNamed(part))
+    }))
+    read <- lapply(setdiff(names, own), function(name) {
+      tryCatch(get0(name, envir = environment(x)), error = function(e) NULL)
+    })
+    c(code, read)
+  } else if (is.call(x) || is.pairlist(x)) {
+    codeOf(x)
+  } else if (is.list(x) || is.expression(x)) {
+    as.list(unclass(x))
   }
 }
 
-countValuesRead <- function(fn, seen) {
-  if (any(vapply(seen$functions, identical, NA, fn))) {
-    return(0)
+## The pieces of a function or a call, without the record of its source.
+codeOf <- function(x) {
+  code <- if (is.function(x)) c(formals(x), body(x)) else as.list(x)
+  # a formula's are its class and more
+  attributes(code) <- NULL
+  Filter(function(part) !isEmpty(part) && !inherits(part, "srcref"), code)
+}
+
+## Whether `x` is the empty name that an argument with no default has.
+isEmpty <- function(x) identical(x, quote(expr = ))
+
+## The attributes of an object but for those that arrange or name its values or
+## record its source.
+valuesBeside <- function(x) {
+  beside <- attributes(x)
+  arranging <- c("names", "dim", "dimnames", "row.names", "levels", "tsp")
+  source <- c("srcref", "srcfile", "wholeSrcref", ".Environment")
+  beside[!names(beside) %in% c(arranging, source, "class", ".internal.selfref")]
+}
+
+## Whether `is` holds for `x` or a part of it at any depth, but for a package's
+## own functions. `seen` has as keys the environments and functions gone over.
+## It goes by depth and does not call itself: a chain of environments may be long.
+anyPart <- function(x, is, seen = utils::hashtab()) {
+  isNew <- function(part) {
+    if (!is.environment(part) && !is.function(part)) {
+      return(!isEmpty(part))
+    }
+    isKnown <- (is.function(part) && isPackageCode(part)) ||
+      utils::gethash(seen, part, FALSE)
+    if (!isKnown) {
+      utils::sethash(seen, part, TRUE)
+    }
+    !isKnown
   }
-  seen$functions <- c(seen$functions, fn)
-  parts <- c(unname(formals(fn)), body(fn))
-  if (any(vapply(parts, readsUnseen, NA))) {
-    return(Inf)
+  parts <- Filter(isNew, list(x))
+  while (length(parts) > 0L) {
+    for (part in parts) {
+      if (is(part)) {
+        return(TRUE)
+      }
+    }
+    within <- lapply(parts, function(part) {
+      c(elementsOf(part), valuesBeside(part))
+    })
+    parts <- Filter(isNew, unlist(within, recursive = FALSE, use.names = FALSE))
   }
-  own <- c(names(formals(fn)), unlist(lapply(parts, namesAssigned)))
-  names <- unlist(lapply(parts, function(part) {
-    c(expressionDataNames(part), functionsNamed(part))
-  }))
-  read <- lapply(setdiff(names, own), function(name) {
-    tryCatch(get0(name, envir = environment(fn)), error = function(e) NULL)
-  })
-  countValues(parts, seen) + countValues(read, seen)
+  FALSE
+}
+
+## How many values there are in `x` that may be those of rows; Inf for what
+## cannot be bounded: an environment, an S4 object, a function that a package's
+## code made or that reads what it does not show.
+countValues <- function(x, seen = utils::hashtab()) {
+  count <- 0
+  anyPart(
+    x,
+    function(part) {
+      count <<- count +
+        if (is.atomic(part) && !isS4(part)) {
+          length(part)
+        } else if (is.null(part) || is.list(part) || is.language(part)) {
+          0
+        } else if (is.function(part) && !isS4(part) && !isMadeByPackage(part)) {
+          if (any(vapply(codeOf(part), readsUnseen, NA))) Inf else 0
+        } else {
+          Inf
+        }
+      count == Inf
+    },
+    seen
+  )
+  count
+}
+
+## The dimensions of an object that may have a value for each row, or its length
+## where it has none.
+sizesOf <- function(x) {
+  isTable <- is.atomic(x) || (is.list(x) && !is.object(x)) || isS4(x)
+  if (isTable && !is.environment(x)) {
+    if (is.null(dim(x))) length(x) else dim(x)
+  }
+}
+
+## Whether `x` has a value for each of `n` rows, itself or in a part of it.
+hasRows <- function(x, n) {
+  anyPart(x, function(part) any(sizesOf(part) == n))
+}
+
+## Whether a column of `n` rows could stand for `x`, of any number for NULL.
+isColumn <- function(x, n = NULL) {
+  (is.atomic(x) || isS4(x) || inherits(x, "POSIXlt")) &&
+    (is.null(n) || NROW(x) == n)
+}
+
+## `x` with NA for `rows` in each part of it that has a value for each of `n`
+## rows, or more. Functions, S4 objects and calls stay as they are. `made` has
+## the environments made again.
+blankRows <- function(x, rows, n, made = utils::hashtab()) {
+  if (is.environment(x)) {
+    place <- utils::gethash(made, x)
+    if (is.null(place)) {
+      place <- utils::sethash(made, x, new.env(parent = x))
+      list2env(lapply(elementsOf(x), blankRows, rows, n, made), place)
+      if (!isS4(x)) {
+        attributes(place) <- attributes(x)
+      }
+    }
+    return(place)
+  }
+  if (is.pairlist(x) || isS4(x) || !(is.atomic(x) || is.list(x))) {
+    return(x)
+  }
+  beside <- lapply(valuesBeside(x), blankRows, rows, n, made)
+  if (is.list(x)) {
+    parts <- lapply(elementsOf(x), blankRows, rows, n, made)
+    attributes(parts) <- attributes(x)
+    x <- parts
+  }
+  for (name in names(beside)) {
+    attr(x, name) <- beside[[name]]
+  }
+  sizes <- sizesOf(x)
+  along <- c(rev(which(sizes == n)), which(sizes > n))[1L]
+  if (is.na(along)) {
+    return(x)
+  }
+  at <- rep(list(TRUE), length(sizes))
+  at[[along]] <- rows
+  do.call(`[<-`, c(list(x), at, list(value = NA)))
 }
 
 ## The names of the functions an expression calls, `c` in ifelse(x > 0, c, c(1, 2))
@@ -1939,17 +2064,24 @@ functionsNamed <- function(expr) {
 }
 
 ## Whether an expression reads by way of what it does not show: an environment it
-## takes whole, .GlobalEnv$v, or the methods of a generic.
-readsUnseen <- function(expr) {
+## takes whole, .GlobalEnv$v, the methods of a generic, or an option, where one
+## has a value for each of `n` rows.
+readsUnseen <- function(expr, n = NULL) {
   ways <- c(
     ".GlobalEnv",
     "globalenv",
+    "global_env",
+    "topenv",
     "parent.frame",
     "sys.frame",
     "UseMethod",
     "standardGeneric"
   )
-  any(ways %in% all.names(expr))
+  names <- all.names(expr)
+  any(ways %in% names) ||
+    (!is.null(n) &&
+      any(c("getOption", "options", ".Options") %in% names) &&
+      hasRows(options(), n))
 }
 
 ## A bound on how many values an expression makes by the numbers written in it,
@@ -2011,7 +2143,7 @@ namesByString <- function(expr, values, place) {
     if (is.character(x)) {
       x
     } else if (is.call(x) || is.pairlist(x) || is.list(x)) {
-      unlist(lapply(as.list(x), stringsOf), use.names = FALSE)
+      unlist(lapply(elementsOf(x), stringsOf), use.names = FALSE)
     }
   }
   strings <- unique(unlist(lapply(c(list(expr), values), stringsOf)))
@@ -2037,54 +2169,11 @@ isPackageCode <- function(x) {
     (is.function(x) && (isNamespace(env) || identical(env, baseenv())))
 }
 
+isOwnFunction <- function(x) is.function(x) && !isPackageCode(x)
+
 ## Whether a package's code made the function, as splinefun() and Vectorize() do.
 isMadeByPackage <- function(x) {
   !isPackageCode(x) && isNamespace(topenv(environment(x)))
-}
-
-## Whether `x` has a value for each of `n` rows, itself or in a part of it.
-hasRows <- function(x, n) {
-  if (is.environment(x)) {
-    # what an environment in it has is not looked for: it may have itself
-    x <- tryCatch(
-      Filter(Negate(is.environment), as.list(x)),
-      error = function(e) NULL
-    )
-  }
-  if (is.list(x)) {
-    return(any(vapply(unclass(x), hasRows, NA, n)))
-  }
-  (is.atomic(x) || isS4(x)) && NROW(x) == n
-}
-
-## `x` with NA for `rows` in each part of it that has a value for each of `n`
-## rows, whatever its depth in a list.
-blankRows <- function(x, rows, n) {
-  if (is.list(x)) {
-    parts <- lapply(unclass(x), blankRows, rows, n)
-    attributes(parts) <- attributes(x)
-    x <- parts
-  } else if (is.atomic(x) && !isS4(x)) {
-    if (length(dim(x)) == 2L && ncol(x) == n) {
-      x[, rows] <- NA
-    } else if (length(dim(x)) == 2L && nrow(x) >= n) {
-      x[rows, ] <- NA
-    } else if (length(dim(x)) > 2L && nrow(x) >= n) {
-      x[slice.index(x, 1L) %in% rows] <- NA
-    } else if (length(x) >= n) {
-      x[rows] <- NA
-    }
-  }
-  x
-}
-
-## The same for `x` as an expression reads it, which may be an environment.
-blankValues <- function(x, rows, n) {
-  if (is.environment(x)) {
-    list2env(blankRows(as.list(x), rows, n), parent = x)
-  } else {
-    blankRows(x, rows, n)
-  }
 }
 
 ## A value of one row that has a value for each row of the data, t(v), as its
@@ -2213,12 +2302,7 @@ storeExpression <- function(
     }
   }
   ofRows <- function(values, n) {
-    is <- vapply(
-      values,
-      function(x) (is.atomic(x) || isS4(x)) && (is.null(n) || NROW(x) == n),
-      NA
-    )
-    names(values)[is]
+    names(values)[vapply(values, isColumn, NA, n)]
   }
   if (once) {
     own <- ownFunctions(expr, values, place)
@@ -2284,19 +2368,17 @@ storeExpression <- function(
     )
   }
 
+  total <- if (isFrame) nrow(data) else NROW(known)
   # the functions of the user's that it calls, and how many values it may read
   # by way of them
   called <- lapply(functionsNamed(expr), get0, envir = place, mode = "function")
-  called <- called[
-    !vapply(called, function(f) is.null(f) || isPackageCode(f), NA)
-  ]
-  unseen <- if (readsUnseen(expr)) Inf else countValues(called)
+  called <- Filter(isOwnFunction, called)
+  unseen <- if (readsUnseen(expr, total)) Inf else countValues(called)
   mentioned <- if (!is.symbol(expr)) {
     namesByString(expr, values[!names(values) %in% fixed], place)
   }
   byString <- length(mentioned) > 0L
   isOfColumns <- !byString && length(fixed) == length(variables)
-  total <- if (isFrame) nrow(data) else NROW(known)
   isFunctionToo <- function(name) {
     !is.symbol(expr) && exists(name, envir = place, mode = "function")
   }
@@ -2390,11 +2472,7 @@ storeExpression <- function(
     function(x) numRows > 1L && hasRows(x, numRows),
     NA
   )
-  isFunction <- vapply(
-    unread,
-    function(x) is.function(x) && !isPackageCode(x),
-    NA
-  )
+  isFunction <- vapply(unread, isOwnFunction, NA)
   constant <- unread[!isOfRows & !isFunction]
   unread <- unread[isOfRows]
   asked <- if (isOfColumns) names(unread)
@@ -2407,7 +2485,7 @@ storeExpression <- function(
         return(FALSE)
       }
       x <- tryCatch(get(name, envir = place), error = function(e) NULL)
-      (is.atomic(x) || isS4(x)) && NROW(x) == numRows
+      isColumn(x, numRows)
     },
     mentioned
   )
@@ -2419,12 +2497,18 @@ storeExpression <- function(
       held = held,
       values = c(outside, constant),
       unread = unread,
-      mentioned = mentioned,
+      # whether a column of its name would do for new rows
+      isColumn = c(
+        vapply(unread, isColumn, NA, numRows),
+        structure(rep_len(TRUE, length(mentioned)), names = mentioned)
+      ),
       training = if (held) all
     )
   }
-  # nor is what cannot be evaluated for any other rows
-  if (!kept || is.null(all)) {
+  # nor is what cannot be evaluated for any other rows, or takes what it reads
+  # from where that cannot be seen
+  isUnseen <- numRows > 1L && readsUnseen(expr, numRows)
+  if (!kept || is.null(all) || isUnseen) {
     return(result(held = TRUE))
   }
   counts <- vapply(outside, countValues, 0)
@@ -2476,7 +2560,10 @@ storeExpression <- function(
     stay <- setdiff(large, cut)
     for (rows in if (length(stay) > 0L) list(half, seq_len(n)[-half])) {
       blanked <- values
-      blanked[stay] <- lapply(blanked[stay], blankValues, rows, n)
+      blanked[stay] <- lapply(blanked[stay], function(x) {
+        # a chain of environments may be too long to be made again
+        tryCatch(blankRows(x, rows, n), error = function(e) x)
+      })
       without <- evaluate(expr, blanked, parent)
       # code that takes no missing value says nothing by them
       if (!is.null(without) && !agrees(blanked, without, cut)) {
@@ -2526,13 +2613,14 @@ storeExpressions <- function(exprs, data, env, ...) {
   held <- vapply(stored, `[[`, NA, "held")
   answers <- unname(stored[!held])
   values <- do.call(c, lapply(answers, `[[`, "values"))
-  unread <- do.call(c, lapply(answers, `[[`, "unread"))
-  unread <- unread[!duplicated(names(unread))]
+  isColumn <- unlist(lapply(answers, `[[`, "isColumn"))
+  isColumn <- isColumn[!duplicated(names(isColumn))]
   # An unread one that is a table to another variable, or whose name is called
   # as a function, cannot be an error to read: it is asked for.
   called <- c("list", unlist(lapply(exprs, functionsNamed)))
   taken <- c(names(values), called)
-  clash <- intersect(names(unread), taken)
+  unread <- unlist(lapply(answers, function(x) names(x$unread)))
+  clash <- intersect(unread, taken)
   # a column for one variable is a column for all of them
   needed <- unique(c(unlist(lapply(answers, `[[`, "reads")), clash))
   values <- values[!names(values) %in% needed & !duplicated(names(values))]
@@ -2550,13 +2638,6 @@ storeExpressions <- function(exprs, data, env, ...) {
     unlist(lapply(answers, `[[`, "outside")),
     if (!is.null(ofData)) setdiff(clash, ofData)
   ))
-  mentioned <- unique(unlist(lapply(answers, `[[`, "mentioned")))
-  mentioned <- setdiff(mentioned, c(names(unread), taken))
-  unread <- unread[!names(unread) %in% clash]
-  isColumn <- c(
-    vapply(unread, function(x) !is.list(x) && !is.environment(x), NA),
-    structure(rep_len(TRUE, length(mentioned)), names = mentioned)
-  )
   list(
     stored = stored,
     needs = list(
@@ -2564,7 +2645,7 @@ storeExpressions <- function(exprs, data, env, ...) {
       outside = as.character(outside),
       held = as.character(names(exprs)[held]),
       values = as.list(values),
-      unread = isColumn
+      unread = isColumn[!names(isColumn) %in% taken]
     )
   )
 }
@@ -2581,10 +2662,7 @@ ownFunctions <- function(expr, values, place) {
   inLists <- unlist(lapply(unname(values), function(x) {
     if (is.list(x)) Filter(function(f) is.function(f) && !isMadeByPackage(f), x)
   }))
-  Filter(
-    function(f) is.function(f) && !isPackageCode(f),
-    c(called, unname(values), inLists)
-  )
+  Filter(isOwnFunction, c(called, unname(values), inLists))
 }
 
 ## As storeExpression returns, for an expression that calls the functions `own`
@@ -2597,15 +2675,17 @@ storeOwnCall <- function(expr, values, reads, own, n, env, place) {
   values <- values[
     !names(values) %in% reads & !vapply(values, is.function, NA)
   ]
-  seen <- new.env()
+  seen <- utils::hashtab()
   count <- countValues(c(list(expr), values, own), seen)
   # each piece of code, with the numbers it reads by name written in it
   code <- list(writeNumbers(expr, values))
   isUnseen <- readsUnseen(expr) || readsByWays(expr, place)
-  for (fn in seen$functions) {
-    parts <- c(unname(formals(fn)), body(fn))
-    # an argument with no default is an empty name
-    parts <- parts[!vapply(parts, identical, NA, quote(expr = ))]
+  functions <- list()
+  utils::maphash(seen, function(part, ...) {
+    if (is.function(part)) functions <<- c(functions, part)
+  })
+  for (fn in functions) {
+    parts <- codeOf(fn)
     names <- c(names(formals(fn)), unlist(lapply(parts, namesAssigned)))
     names <- setdiff(unlist(lapply(parts, expressionDataNames)), names)
     found <- mget(
@@ -2653,17 +2733,14 @@ variablesPlace <- function(data, env) {
   list2env(data[nzchar(names(data))], parent = env)
 }
 
-## An environment holding the values an expression was stored with, by the record
-## `needs` (storeExpressions) and `training`, those of the training rows where it
-## is evaluated on them; `parent`, base R's, where it needs none. Reading one
-## that was unread is an error each time, by an active binding: a promise that
-## failed would be forced again with a warning.
+## A new environment holding the values an expression was stored with, by the
+## record `needs` (storeExpressions) and `training`, those of the training rows
+## where it is evaluated on them. Reading one that was unread is an error each
+## time, by an active binding: a promise that failed would be forced again with a
+## warning.
 storedValues <- function(needs, parent = baseenv(), training = NULL) {
   values <- c(needs$values, training)
   unread <- needs$unread[!names(needs$unread) %in% names(values)]
-  if (length(values) + length(unread) == 0L) {
-    return(parent)
-  }
   place <- list2env(as.list(values), parent = parent)
   for (name in names(unread)) {
     makeActiveBinding(name, errorWhenRead(name, unread[[name]]), place)

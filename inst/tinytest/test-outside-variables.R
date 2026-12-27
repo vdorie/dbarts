@@ -1070,6 +1070,122 @@ for (place in places) {
   }
 }
 
+# Values for each training row in any part of an object are known for such, read
+# by the training rows or not.
+Slotted <- methods::setClass(
+  "dbartsTestSlotted",
+  representation(v = "ANY"),
+  where = environment()
+)
+Referred <- methods::setRefClass(
+  "dbartsTestReferred",
+  fields = list(v = "numeric"),
+  where = environment()
+)
+inList <- list(1, list(a = list(v = v)))
+oneEach <- as.list(v)
+inEnv <- list2env(list(.v = v))
+inEnv$outer <- list2env(list(inner = inEnv))
+slotted <- Slotted(v = list(inEnv))
+referred <- Referred$new(v = v)
+beside <- structure(list2env(list(k = 2)), v = structure(1, v = v))
+across <- rbind(a = v, b = 1)
+layered <- array(rep(v, each = 2L), c(2L, n, 1L))
+days <- as.POSIXlt(as.Date("2020-01-01") + seq_len(n))
+inCode <- list(expression(1), as.call(list(as.name("c"), v)))
+inFunction <- list(f = function() v)
+closed <- list(
+  f = local({
+    own <- v
+    function() own
+  })
+)
+made <- list(f = splinefun(seq_len(n), v))
+parts <- c(
+  "inList[[2]]$a$v",
+  "unlist(oneEach)",
+  "inEnv$.v",
+  "inEnv$outer$inner$outer$inner$.v",
+  "slotted@v[[1]]$.v",
+  "referred$v",
+  "attr(attr(beside, 'v'), 'v')",
+  "across['a', ]",
+  "layered[1, , 1]",
+  "days$yday + days$year",
+  "eval(inCode[[2]])",
+  "inFunction$f()",
+  "closed$f()",
+  "made$f(seq_along(x1))"
+)
+filled <- fitAs("term", "x1")
+for (place in places) {
+  for (part in parts) {
+    info <- paste(place, part)
+    fit <- fitAs(place, paste0("ifelse(is.na(x1), ", part, ", x1)"))
+    if (place == "weights" && part %in% c("inFunction$f()", "closed$f()")) {
+      # weights that call a function of the user's are judged by what it reads
+      expect_warning(predict(fit, gaps, type = "ppd"), "training rows alone")
+      next
+    }
+    for (rows in list(gaps, gaps[1:9, ])) {
+      expect_error(
+        onRows(place, fit, rows),
+        if (place == "offset") {
+          "cannot be evaluated"
+        } else {
+          "for the training rows|for each training row"
+        },
+        info = info
+      )
+    }
+    expect_equal(dim(onRows(place, fit, noGaps[1:9, ]))[2L], 9L, info = info)
+    fit <- fitAs(place, paste0("I(x1 + ", part, ")"))
+    if (place == "weights") {
+      expect_warning(predict(fit, noGaps, type = "ppd"), info = info)
+    } else {
+      expect_error(onRows(place, fit, noGaps), info = info)
+    }
+  }
+}
+# what is read from where it cannot be seen is the training rows' too, and an
+# option where one has a value for each of them
+assign("dbartsTestValues", v, envir = globalenv())
+previous <- options(dbartsTestValues = v)
+for (part in c(
+  "globalenv()$dbartsTestValues",
+  "get('dbartsTestValues', envir = .GlobalEnv)",
+  "getOption('dbartsTestValues')"
+)) {
+  term <- paste0("ifelse(is.na(x1), ", part, ", x1)")
+  for (place in setdiff(places, "weights")) {
+    fit <- fitAs(place, term)
+    expect_error(
+      onRows(place, fit, gaps),
+      "one value for each training row",
+      info = paste(place, part)
+    )
+  }
+  expect_warning(predict(fitAs("weights", term), gaps, type = "ppd"))
+}
+options(previous)
+rm("dbartsTestValues", envir = globalenv())
+fit <- fitAs("term", "round(x1, getOption('digits'))")
+expect_equal(predict(fit, noGaps), predict(filled, noGaps), tolerance = 1e-6)
+# a class whose elements are of its own class
+start <- strptime("2020-01-01", "%Y-%m-%d", tz = "UTC")
+since <- cbind(full, at = as.POSIXct(start) + seq_len(n) * 86400)
+fit <- fitAs("term", "as.numeric(difftime(at, start, units = 'days'))", since)
+expect_equal(
+  predict(fit, since),
+  predict(
+    fitAs("term", "t", cbind(full, t = seq_len(n))),
+    data.frame(
+      x2 = full$x2,
+      t = seq_len(n)
+    )
+  )
+)
+
 # the other readers of a fit
 term <- "ifelse(is.na(x1), v, x1)"
 expect_error(
