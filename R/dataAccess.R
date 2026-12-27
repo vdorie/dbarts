@@ -146,6 +146,15 @@ dataOffset <- function(data) {
   }
 }
 
+## The training offset of the data a sampler holds, a multinomial one's category
+## matrix included, NULL where there is none: dataOffset() and
+## dataCategoryOffset() in one read, for a setter in a loop's path.
+heldOffset <- function(data) {
+  frame <- attr(data, "model.frame", exact = TRUE)
+  offset <- .subset2(frame, "(offset)")
+  if (is.null(offset)) .subset2(frame, "(offset.category)") else offset
+}
+
 `dataOffset<-` <- function(data, value) {
   if (dataHoldsModelFrame(data)) {
     return(putRowValues(data, "offset", value))

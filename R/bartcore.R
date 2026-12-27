@@ -3388,49 +3388,46 @@ bartcoreSamplerSetTestPredictor <- function(
   }
 
   installTestSet(sampler, ptr, data, x.test, testRowNames)
-  # raised last, so a warning turned into an error leaves the rows installed
-  if (say) {
-    warnTestOffsetMissing(sampler)
+  # new rows with no test offset kept for them; raised last, so a warning
+  # turned into an error leaves the rows installed
+  if (say && is.null(column) && !is.null(x.test) && is.null(data@offset.test)) {
+    warnTestOffsetMissing(sampler, data)
   }
   invisible(NULL)
 }
 
-## Said once a sampler, of test rows left with no offset where the training rows
-## have one; not where the test offset was given as NULL. 'testOffsetSaid' holds
-## TRUE once said, or the last training offset found all zero, which identical()
-## knows again without reading it.
-warnTestOffsetMissing <- function(sampler) {
-  if (isTRUE(sampler$testOffsetSaid)) {
+## Said once a sampler, of new test rows left with no offset where the training
+## rows have one; not where the test offset was given as NULL. 'data' is what
+## the sampler held before the rows went in. 'testOffsetSaid' holds TRUE once
+## said, or the last training offset found all zero, which identical() knows
+## again without reading it. In the path of a loop's call.
+warnTestOffsetMissing <- function(sampler, data) {
+  fields <- samplerFields(sampler)
+  said <- fields$testOffsetSaid
+  if (isTRUE(said)) {
     return(invisible(NULL))
   }
-  data <- heldData(sampler)
+  offset <- heldOffset(data)
+  category <- is.matrix(offset)
+  if (is.null(offset) || (category && !is.null(data@offset.category.test))) {
+    return(invisible(NULL))
+  }
   if (
-    is.null(data@x.test) ||
+    identical(offset, said) ||
       identical(dataWritten(data, "offset.test"), "none")
   ) {
     return(invisible(NULL))
   }
-  offset <- dataCategoryOffset(data)
-  if (is.null(offset)) {
-    offset <- dataOffset(data)
-    testOffset <- data@offset.test
-    setter <- "$setTestOffset() or $setTestPredictorAndOffset()"
-  } else {
-    testOffset <- data@offset.category.test
-    setter <- "$setCategoryTestOffset()"
-  }
-  if (
-    !is.null(testOffset) ||
-      is.null(offset) ||
-      identical(offset, sampler$testOffsetSaid)
-  ) {
-    return(invisible(NULL))
-  }
   if (!any(offset != 0)) {
-    sampler$testOffsetSaid <- offset
+    fields$testOffsetSaid <- offset
     return(invisible(NULL))
   }
-  sampler$testOffsetSaid <- TRUE
+  fields$testOffsetSaid <- TRUE
+  setter <- if (category) {
+    "$setCategoryTestOffset()"
+  } else {
+    "$setTestOffset() or $setTestPredictorAndOffset()"
+  }
   warnClassed(
     "dbartsTestOffsetMissingWarning",
     "the training rows have an offset and the test rows have none, so the ",
