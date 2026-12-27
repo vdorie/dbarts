@@ -5168,7 +5168,7 @@ static void testStateMissingRecord() {
   // leaf, both draws leave the same generators and every other rule alike:
   // the first-sight draw's kept loop (form 0) and the completion (form 1)
   {
-    const FlatNode leaf;
+    const FlatNode leaf{};
     const FlatNode alone = rule(1, FlatKind::categoricalInline, 0, true);
     const FlatNode inReach = rule(1, FlatKind::categoricalInline, 5, false);
     const FlatNode outOfReach = rule(1, FlatKind::categoricalInline, 3, false);
@@ -5397,7 +5397,7 @@ static void testWarmStartMissingDirections() {
   // Beside a twin whose draw holds two leaves in their place the generators
   // end alike. The recipient holds missing values, so the rules stand
   {
-    const FlatNode leaf;
+    const FlatNode leaf{};
     const FlatNode alone = rule(1, FlatKind::categoricalInline, 0, true);
     const FlatNode beneath = rule(1, FlatKind::categoricalInline, 3, false);
     FlatNode pooledAlone = rule(3, FlatKind::categoricalPooled, 0, true);
