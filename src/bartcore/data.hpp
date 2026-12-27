@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "compiler.hpp"
+#include "paths.hpp"
 
 namespace bartcore {
 
@@ -1058,6 +1059,7 @@ struct CodeBlock {
   /// Storage-aware single-code access (tree descent, restore validation),
   /// reading only the columns a rule visits rather than materializing a row.
   xint_t codeAt(size_t j, size_t i) const {
+    BARTCORE_COUNT_PATH(CodeBlock, Path::codeLookedUp);
     return columnIsSparse(j) ? sparseColumn(j).at(i)
                              : codes[codeOffsets[j] + i];
   }

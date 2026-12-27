@@ -1,7 +1,8 @@
 // Which way the sweeps go in each composition of a grid, by the counts of
 // paths.hpp: every cell takes the quick way, but for the slow ones listed here
-// with what makes each necessary. A program of its own, all of it compiled with
-// the counters on: ./test_bartcore cells.
+// with what would end each. A program of its own, all of it compiled with
+// the counters on and the asserts off, since theirs look codes up a row at a
+// time to check the quick way: ./test_bartcore cells.
 
 #include "common.hpp"
 
@@ -133,22 +134,25 @@ bool holdsRuleOf(const Cell& cell,
 /// The trees whose counts are read.
 enum class TreesOf { mean, variance };
 
-/// A slow way that the trees of a forest take in every cell that has one.
+/// A slow way that the trees of a forest take in every cell that has one, and
+/// what has to be built before the entry can go.
 struct SlowWay {
   TreesOf forest;
   Path path;
-  const char* because;
+  const char* until;
   bool seen = false;
 };
 SlowWay slowWays[] = {
   {TreesOf::mean, Path::branchByMoving,
-   "the split under a new rule reads its rows from a list"},
+   "not built yet: a branch scored without the lists of rows a tree stores"},
   {TreesOf::variance, Path::branchByMoving,
-   "the split under a new rule reads its rows from a list"},
+   "not built yet: a branch scored without the lists of rows a tree stores"},
   {TreesOf::variance, Path::leafSumsByLeaf,
-   "a variance leaf's sum is of squares, which no node holds"},
+   "not built yet: a node that holds the sum of squares of a variance leaf"},
+  {TreesOf::variance, Path::birthByMoving,
+   "not built yet: a node that holds the sum of squares of a variance leaf"},
   {TreesOf::variance, Path::splitByMoving,
-   "a variance leaf's sum is of squares, which no node holds"},
+   "not built yet: a node that holds the sum of squares of a variance leaf"},
 };
 
 template <typename Of>
@@ -162,6 +166,7 @@ template <typename L>
 bool tookListedWaysAlone(TreesOf forest, const std::string& name) {
   constexpr std::pair<Path, const char*> slowPaths[] = {
     {Path::leafSumsByLeaf, "summed a tree a leaf at a time"},
+    {Path::birthByMoving, "scored a birth by moving its rows"},
     {Path::splitByMoving, "scored a split by moving its rows"},
     {Path::branchByMoving, "scored a branch by moving its rows"}};
   bool listedAlone = true;
@@ -186,6 +191,7 @@ void clearCounts() {
   pathCounts<ConstantVarianceLeaf>.fill(0);
   pathCounts<TestLeafMap>.fill(0);
   pathCounts<Tree>.fill(0);
+  pathCounts<CodeBlock>.fill(0);
 }
 
 /// Runs a cell and holds it to the quick ways.
@@ -246,8 +252,13 @@ void runCell(const Cell& cell, ext_rng* rng) {
   bool listedAlone = tookListedWaysAlone<Mean>(TreesOf::mean, name);
   listedAlone =
     tookListedWaysAlone<Variance>(TreesOf::variance, name) && listedAlone;
-  expect(listedAlone && taken<Tree>(Path::rowRoutedAlone) == 0,
-         "no slow way but those listed");
+  expect(listedAlone, "no slow way but those listed");
+  expect(taken<Tree>(Path::birthByMoving) ==
+           taken<Mean>(Path::birthByMoving) +
+             taken<Variance>(Path::birthByMoving),
+         "no birth moves its rows but where the move takes that way");
+  expect(taken<CodeBlock>(Path::codeLookedUp) == 0,
+         "no row's code is looked up by itself");
 
   // each forest's trees are all routed once, and then only those that change
   const std::size_t numForests = cell.withVariance ? 2 : 1;
@@ -281,7 +292,7 @@ int main() {
   ext_rng_destroy(rng);
 
   for (const SlowWay& way : slowWays)
-    check(way.seen, (std::string("a listed slow way is taken: ") + way.because)
+    check(way.seen, (std::string("a listed slow way is taken: ") + way.until)
                       .c_str());
 
   if (failures > 0) {

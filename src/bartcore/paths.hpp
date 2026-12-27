@@ -7,6 +7,10 @@
 /// composition which it takes. Only a program built with
 /// BARTCORE_PATH_COUNTERS, all of it, counts anything: elsewhere
 /// BARTCORE_COUNT_PATH is empty and evaluates nothing.
+///
+/// A count says which way was gone, not how fast. A loop within a quick way
+/// that comes to do the same work more slowly, such as a sum that loses its
+/// batches, changes no count: the timings of benchmarks/ are for that.
 
 #ifdef BARTCORE_PATH_COUNTERS
 
@@ -24,7 +28,10 @@ enum class Path : std::size_t {
   /// A split into two leaves, a birth's or a new rule's, scored where its rows
   /// lie.
   splitInPlace,
-  /// The same scored once its rows were moved.
+  /// A birth scored once its rows were moved. Counted by the leaf model where
+  /// a move takes this way and by Tree where the rows are moved.
+  birthByMoving,
+  /// A new rule above two leaves scored once its rows were moved.
   splitByMoving,
   /// A new rule above another split scored once its rows were moved.
   branchByMoving,
@@ -32,8 +39,9 @@ enum class Path : std::size_t {
   testFitsGathered,
   /// The test rows routed through one tree to bring that map up to date.
   testTreeRouted,
-  /// One row taken down a tree by itself.
-  rowRoutedAlone,
+  /// One row's code looked up by itself, which asks again how its column is
+  /// stored. A row test asks once for all the rows of a rule.
+  codeLookedUp,
   count
 };
 

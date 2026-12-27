@@ -221,7 +221,8 @@ suite-%: main.o assert.o common.o absent.o test_%.o \
 
 suite-cells: $(COUNTED) $(LIBS)
 	$(link)
-%.counted.o: CPPFLAGS += -DBARTCORE_PATH_COUNTERS
+# NDEBUG, as in the package: an assert that checks a quick way takes the slow one
+%.counted.o: CPPFLAGS += -DBARTCORE_PATH_COUNTERS -DNDEBUG
 # The counts are the same at any level, and at this one the engine compiles in a
 # quarter of the time
 %.counted.o: OPT := -O0

@@ -971,6 +971,7 @@ public:
   template <typename ResidT>
   void birth(const ColumnStore& data, int32_t nodeIndex, const Rule& rule,
              const ResidT* y, const double* weights) {
+    BARTCORE_COUNT_PATH(Tree, Path::birthByMoving);
     splitLeaf(nodeIndex, rule);
     partitionChildren(data, nodeIndex);
     computeLeafStats(at(nodeIndex).leftChild, y, weights);
@@ -1095,7 +1096,6 @@ public:
   int32_t findBottomNodeForObservation(const ColumnStore& data, size_t i,
                                        int32_t overrideVariable = invalidVariable,
                                        xint_t overrideCode = 0) const {
-    BARTCORE_COUNT_PATH(Tree, Path::rowRoutedAlone);
     int32_t current = 0;
     while (!at(current).isBottom()) {
       const Rule& rule(at(current).rule);

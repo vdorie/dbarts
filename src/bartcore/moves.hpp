@@ -1155,7 +1155,7 @@ double birthOrDeathMove(const MoveContext& ctx, const L& leaf, ext_rng* rng,
       BARTCORE_COUNT_PATH(L, Path::splitInPlace);
       tree.birthInPlace(ctx.data, nodeToChange, newRule, y, ctx.weights);
     } else {
-      BARTCORE_COUNT_PATH(L, Path::splitByMoving);
+      BARTCORE_COUNT_PATH(L, Path::birthByMoving);
       tree.birth(ctx.data, nodeToChange, newRule, y, ctx.weights);
     }
 
