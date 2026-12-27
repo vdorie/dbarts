@@ -178,6 +178,34 @@ static SEXP finalize(void) { return R_NilValue; }
 
 static SEXP deepCopy(SEXP obj) { return Rf_duplicate(obj); }
 
+/// Whether every one of the doubles \p xExpr holds is from \p lowerExpr to
+/// \p upperExpr, both included; a missing value is not. The setters of a value
+/// a row ask it in one pass over the values and without copying them. Numbers
+/// held as integers are read as doubles.
+static SEXP allWithin(SEXP xExpr, SEXP lowerExpr, SEXP upperExpr) {
+  if (!Rf_isReal(xExpr)) {
+    SEXP asReal = PROTECT(Rf_coerceVector(xExpr, REALSXP));
+    SEXP answer = allWithin(asReal, lowerExpr, upperExpr);
+    UNPROTECT(1);
+    return answer;
+  }
+  const double* x = REAL(xExpr);
+  const R_xlen_t length = XLENGTH(xExpr);
+  const double lower = Rf_asReal(lowerExpr), upper = Rf_asReal(upperExpr);
+
+  // four at a time without a branch among them, which gcc vectorizes at -O2
+  R_xlen_t i = 0;
+  for (; i + 4 <= length; i += 4) {
+    int outside = 0;
+    for (int k = 0; k < 4; ++k)
+      outside |= !((x[i + k] >= lower) & (x[i + k] <= upper));
+    if (outside) return Rf_ScalarLogical(FALSE);
+  }
+  for (; i < length; ++i)
+    if (!(x[i] >= lower && x[i] <= upper)) return Rf_ScalarLogical(FALSE);
+  return Rf_ScalarLogical(TRUE);
+}
+
 static SEXP setSIMDInstructionSet(SEXP i) {
   misc_simd_setSIMDInstructionSet(
     static_cast<misc_simd_instructionSet>(INTEGER(i)[0])
@@ -457,6 +485,7 @@ static R_CallMethodDef R_callMethods[] = {
            bartcore_getSumsOfSquaredResiduals, 1),
   DEF_FUNC("dbarts_finalize", finalize, 0),
   DEF_FUNC("dbarts_deepCopy", deepCopy, 1),
+  DEF_FUNC("dbarts_allWithin", allWithin, 3),
   DEF_FUNC(
     "dbarts_makeModelMatrixFromDataFrame",
     dbarts_makeModelMatrixFromDataFrame,

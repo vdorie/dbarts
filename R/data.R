@@ -2646,11 +2646,12 @@ dropOutsideValues <- function(sampler) {
     layout$coding$outside.values <- NULL
     putHeldData(sampler, putSlot(data, "layout", layout))
   }
-  model <- get0("modelHeld", envir = as.environment(sampler), inherits = FALSE)
+  fields <- samplerFields(sampler)
+  model <- fields$modelHeld
   for (index in seq_along(model@forests)) {
     if (length(model@forests[[index]]@basis.term$training) > 0L) {
       model@forests[[index]]@basis.term$training <- list()
-      assign("modelHeld", model, envir = as.environment(sampler))
+      fields$modelHeld <- model
     }
   }
 }
@@ -4846,6 +4847,9 @@ ordinaryValues <- function(value) {
 # which is the caller's to take or refuse as it does a vector's. Anything else
 # is returned as it is. 'n' is read for a matrix of one row alone.
 rowValues <- function(value, n) {
+  if (is.null(attributes(value))) {
+    return(value)
+  }
   value <- ordinaryValues(value)
   shape <- dim(value)
   isVector <- length(shape) == 1L ||

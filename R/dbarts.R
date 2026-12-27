@@ -2785,6 +2785,75 @@ readSurvivalSetResponse <- function(sampler, y, status) {
   list(y = survival$log.time, status = survival$status)
 }
 
+## $setResponse's response as the sampler reads it, for anything but a plain
+## vector of numbers: list(y, status, as.factor), the last whether a multinomial
+## sampler's counts were written as a factor. A factor (or a character vector
+## read as one) is read against the levels the sampler recorded, a multinomial
+## sampler's one-trial rows as categories, a binary sampler's two as 0 and 1.
+readSetResponse <- function(sampler, y, status) {
+  y <- ordinaryValues(y)
+  data <- heldData(sampler)
+  family <- samplerFields(sampler)$modelHeld@family
+  carriesCounts <- samplerCarriesCounts(sampler)
+  holdsTrials <- samplerHoldsTrials(sampler)
+  # a data frame of numbers is its matrix, as at creation; a multinomial
+  # sampler reads its own shapes (bartcoreSamplerSetCounts)
+  if (!carriesCounts) {
+    survival <- readSurvivalSetResponse(sampler, y, status)
+    if (!is.null(survival)) {
+      y <- survival$y
+      status <- survival$status
+    }
+    frameColumns <- if (is.data.frame(y)) length(y) else 1L
+    y <- readResponseFrame(y, length(dataResponse(data)))
+    if (frameColumns > 1L && !holdsTrials) {
+      stop(
+        "$setResponse: y is a data frame of ",
+        frameColumns,
+        " columns, and this sampler's response is one column; give a ",
+        "vector, d$y or d[[1]]",
+        call. = FALSE
+      )
+    }
+  }
+  if (is.character(y) && identical(family, "ordinal")) {
+    stop(ordinalCharacterMessage(unique(y[!is.na(y)]), "y"), call. = FALSE)
+  }
+  isLabels <- is.factor(y) || is.character(y)
+  if (isLabels && carriesCounts) {
+    y <- factorAsCounts(sampler, y)
+  } else if (
+    isLabels && !holdsTrials && family %in% c("probit", "logistic")
+  ) {
+    y <- factorAsBinaryCodes(sampler, y)
+  }
+  list(y = y, status = status, as.factor = isLabels && carriesCounts)
+}
+
+## A caller porting $setResponse(y, updateState) from before 'updateScale' took
+## the second place gets the same TRUE, FALSE or NA read as updateScale, so two
+## unnamed arguments in 'call', the call as written, are warned of. One that
+## names 'updateScale' anywhere, as s$setResponse(updateScale = FALSE, y), is
+## never the ported shape, wherever its own unnamed argument falls.
+warnUpdateScaleByPosition <- function(call) {
+  given <- names(call)[-1L]
+  if (is.null(given)) {
+    given <- character(length(call) - 1L)
+  }
+  if (sum(!nzchar(given)) >= 2L && "updateScale" %not_in% given) {
+    # warnOnce's session-scoped key dedupes repeated calls inside one loop
+    warnOnce(
+      "setResponsePositionalUpdateScale",
+      paste0(
+        "the second argument to $setResponse is 'updateScale' in dbarts ",
+        ">= 1.0-0, and 'updateState' has moved to third; pass both by ",
+        "name to avoid depending on this order"
+      )
+    )
+  }
+  invisible(NULL)
+}
+
 # The refusal of a wrong-shaped offset.test given with no x.test, which draws
 # at the sampler's training rows: one value, or one per training row (a
 # per-category matrix on a multinomial sampler).
@@ -3100,10 +3169,12 @@ resolveRunCount <- function(count, argument) {
   if (is.null(count)) {
     return(NA_integer_)
   }
-  refuseNaN(count, argument)
-  if (isSingleNA(count)) {
-    warnNAForNull(argument, "dbartsSampler")
-    return(NA_integer_)
+  if (anyNA(count)) {
+    refuseNaN(count, argument)
+    if (isSingleNA(count)) {
+      warnNAForNull(argument, "dbartsSampler")
+      return(NA_integer_)
+    }
   }
   count
 }
@@ -4004,16 +4075,22 @@ dbartsSampler <- setRefClass(
     control = "dbartsControl",
     # the model the sampler runs on, held in modelHeld. A read first takes in
     # a fixed sigma the flat C API has set, as $setSigma writes its own; a
-    # write replaces the model, that sigma included
+    # write replaces the model, that sigma included. The two held fields have no
+    # declared class: a field that has one coerces every value written to it,
+    # which costs more than the rest of a setter, and what the package writes
+    # there needs none
     model = function(value) {
       takeFlatSigma(.self, pointer)
       if (missing(value)) {
         return(modelHeld)
       }
+      if (!inherits(value, "dbartsModel")) {
+        stop("'model' must inherit from dbartsModel")
+      }
       modelHeld <<- value
       invisible(value)
     },
-    modelHeld = "dbartsModel",
+    modelHeld = "ANY",
     # the data the sampler runs on, read-only from outside: a write would
     # change the R-side copy and not the engine, so it stops and names the
     # setter; the package writes dataHeld. A read copies in what the flat C
@@ -4034,7 +4111,7 @@ dbartsSampler <- setRefClass(
       dataHeld <<- foldPending(dataHeld)
       dataHeld
     },
-    dataHeld = "dbartsData",
+    dataHeld = "ANY",
     state = "ANY" # is either a list of states, or a promise to evaluate
   ),
   methods = list(
@@ -4233,9 +4310,13 @@ dbartsSampler <- setRefClass(
       numBurnIn <- resolveRunCount(numBurnIn, "numBurnIn")
       numSamples <- resolveRunCount(numSamples, "numSamples")
 
-      samples <- withFitCall(
-        runStoringState(.self, numBurnIn, numSamples, updateState, callback),
-        sys.call()
+      samples <- runStoringState(
+        .self,
+        numBurnIn,
+        numSamples,
+        updateState,
+        callback,
+        call = sys.call()
       )
       if (is.null(samples)) {
         return(invisible(NULL))
@@ -4793,78 +4874,22 @@ dbartsSampler <- setRefClass(
       matrix or data frame as creation does, and a hazard sampler refuses one, its response being the per-period
       event rows (new survival times go through setData). updateState follows control@updateState; see setData. This draws nothing; the next sweep draws the augmentation variables against the change. A larger sampler that changes data between sweeps is exact when it updates its own unknowns given the latents or with them integrated out, those that read the latents first, since from a change between sweeps on every sweep draws every row's latent afresh, at any weight (control@freshLatentsAfterChange; ?dbartsSampler says when it is safe to turn off); one that reads the latents while targeting the conditional without them is not exact in any order (see ?dbarts-embedding). An aft sampler leaves a censored row at its new bound, a Student-t sampler keeps its degrees of freedom and scales, and an ordinal sampler keeps its cutpoints. A count response is written as its formula writes it: a binomial sampler takes an n x 2 matrix of successes and failures, or a vector of successes against each row's trials as they stand, a count above its row's trials refused; a multinomial sampler takes the n x K count matrix, and refuses a vector of numbers, which cannot say how each row's trials split among the categories. A count matrix that names all K columns, each by its own name, is matched to the categories the sampler records by name, in any order, a name it lacks refused by name; one with no column names is read by position, and a sampler that records no category names takes the names the matrix has; a matrix naming some of its columns, or repeating or leaving empty or NA a name, is refused. A factor, or a character vector read as one, is taken by a multinomial sampler whose rows each hold one trial, its labels matched by name to the categories the sampler records in any order (a label it lacks is refused by name, a factor is refused where any row holds more than one trial, naming the count matrix, and the response is then recorded as written as a factor, so draws come back as categories), and by a 0/1 probit or logistic sampler whose response was written as a two-level factor, its labels matched by name to the two recorded levels, the first coded 0 and the second 1 whatever the new factor's level order (a label the sampler lacks is refused by name; a sampler whose response was not given as a factor takes only 0 and 1). A binomial or multinomial sampler has the number of rows fixed, keeps its trees, reads no response scale and mirrors the counts into data@counts and their row sums into dataResponse(data); a 0/1 probit or logistic sampler holds no counts and mirrors none."
       updateState <- checkUpdateState(updateState)
-      # a caller porting $setResponse(y, updateState) from before the
-      # updateScale/updateState reorder gets the same TRUE/FALSE/NA in the
-      # same position, now meaning updateScale; sys.call() carries the raw,
-      # unmatched call, so two unnamed arguments are caught before R's own
-      # positional matching resolves them silently. Naming 'updateScale'
-      # anywhere in the call - s$setResponse(updateScale = FALSE, y) - is
-      # never the ported shape, whatever position its own unnamed argument
-      # then falls into, so it is excluded rather than counted.
-      rawCall <- sys.call()
-      rawCallArgNames <- names(rawCall)[-1L]
-      if (is.null(rawCallArgNames)) {
-        rawCallArgNames <- character(length(rawCall) - 1L)
-      }
-      unnamedArgs <- sum(!nzchar(rawCallArgNames))
-      if (unnamedArgs >= 2L && "updateScale" %not_in% rawCallArgNames) {
-        # warnOnce's session-scoped key dedupes repeated calls inside one loop
-        warnOnce(
-          "setResponsePositionalUpdateScale",
-          paste0(
-            "the second argument to $setResponse is 'updateScale' in dbarts ",
-            ">= 1.0-0, and 'updateState' has moved to third; pass both by ",
-            "name to avoid depending on this order"
-          )
-        )
+      if (!missing(updateScale)) {
+        warnUpdateScaleByPosition(sys.call())
       }
       updateScale <- checkUpdateScale(updateScale)
-      y <- ordinaryValues(y)
-      # a factor (or a character vector read as one) is read against the
-      # levels the sampler recorded: a multinomial sampler's one-trial rows
-      # as categories, a binary sampler's two as 0 and 1
       asFactor <- FALSE
-      # a data frame of numbers is its matrix, as at creation; a multinomial
-      # sampler reads its own shapes (bartcoreSamplerSetCounts)
-      if (!samplerCarriesCounts(.self)) {
-        survivalResponse <- readSurvivalSetResponse(.self, y, status)
-        if (!is.null(survivalResponse)) {
-          y <- survivalResponse$y
-          status <- survivalResponse$status
-        }
-        frameColumns <- if (is.data.frame(y)) length(y) else 1L
-        y <- readResponseFrame(y, length(dataResponse(dataHeld)))
-        if (frameColumns > 1L && !samplerHoldsTrials(.self)) {
-          stop(
-            "$setResponse: y is a data frame of ",
-            frameColumns,
-            " columns, and this sampler's response is one column; give a ",
-            "vector, d$y or d[[1]]",
-            call. = FALSE
-          )
-        }
-      }
-      if (is.character(y) && identical(model@family, "ordinal")) {
-        stop(
-          ordinalCharacterMessage(unique(y[!is.na(y)]), "y"),
-          call. = FALSE
-        )
-      }
-      if (is.factor(y) || is.character(y)) {
-        if (samplerCarriesCounts(.self)) {
-          y <- factorAsCounts(.self, y)
-          asFactor <- TRUE
-        } else if (
-          !samplerHoldsTrials(.self) &&
-            model@family %in% c("probit", "logistic")
-        ) {
-          y <- factorAsBinaryCodes(.self, y)
-        }
+      # numbers in a plain vector are the response as they stand
+      if (!is.numeric(y) || !is.null(attributes(y))) {
+        reading <- readSetResponse(.self, y, status)
+        y <- reading$y
+        status <- reading$status
+        asFactor <- reading$as.factor
       }
       # a count response as its formula writes it: a binomial sampler's
       # successes and failures, or its successes against the trials held, and
       # a multinomial sampler's n x K counts. Neither reads a response scale.
-      if (samplerCarriesCounts(.self) || samplerHoldsTrials(.self)) {
+      if (!is.null(dataCounts(dataHeld))) {
         if (!is.null(status)) {
           stop(
             "$setResponse: 'status' is an aft (survival) sampler's censoring ",
@@ -4940,24 +4965,25 @@ dbartsSampler <- setRefClass(
       if (length(weights) != n) {
         stop("'weights' must have the same length as 'y'")
       }
-      if (anyNA(weights)) {
-        stop("'weights' cannot be NA")
-      }
-      if (any(weights < 0.0)) {
-        stop("'weights' must all be non-negative")
-      }
-      if (!all(is.finite(weights))) {
+      if (!allWithin(weights, 0, .Machine$double.xmax)) {
+        if (anyNA(weights)) {
+          stop("'weights' cannot be NA")
+        }
+        if (any(weights < 0.0)) {
+          stop("'weights' must all be non-negative")
+        }
         stop("'weights' must all be finite")
       }
       # a latent family's weights are membership, 0 or 1, which the engine
       # composes with the active-row mask; nbinom's and multinomial's count
       # identical rows
-      if (model@family %in% c("nbinom", "multinomial")) {
-        refuseNonCountFamilyWeights(weights, model@family)
-      } else if (isMaskedWeightFamily(model@family)) {
+      family <- modelHeld@family
+      if (family %in% c("nbinom", "multinomial")) {
+        refuseNonCountFamilyWeights(weights, family)
+      } else if (isMaskedWeightFamily(family)) {
         if (any(weights != 0 & weights != 1)) {
           stop(
-            model@family,
+            family,
             " models do not support case weights other than 0 and 1, which ",
             "mark rows in and out of the likelihood: a weighted ",
             "truncated-normal latent likelihood is not a coherent model"
@@ -4966,7 +4992,6 @@ dbartsSampler <- setRefClass(
       }
 
       ptr <- getPointer()
-      selfEnv <- parent.env(environment())
       units <- rowSetterUnits(
         .self,
         weights,
@@ -4974,26 +4999,17 @@ dbartsSampler <- setRefClass(
         updateStandardization,
         "$setWeights: "
       )
-
-      oldWeights <- dataWeights(dataHeld)
-      dataWeights(selfEnv$dataHeld) <- weights
-      tryResult <- tryCatch(
-        .Call(
-          C_dbarts_bartcore_setWeights,
-          ptr,
-          weights,
-          updateScale,
-          updateStandardization,
-          if (!is.null(units)) TRUE
-        ),
-        error = function(e) {
-          dataWeights(selfEnv$dataHeld) <- oldWeights
-          e
-        }
+      # the data take the weights once the engine has: refused, both keep what
+      # they had
+      kept <- .Call(
+        C_dbarts_bartcore_setWeights,
+        ptr,
+        weights,
+        updateScale,
+        updateStandardization,
+        if (!is.null(units)) TRUE
       )
-      if (inherits(tryResult, "error")) {
-        stop(tryResult)
-      }
+      dataWeights(dataHeld) <<- weights
 
       if (updateScale || updateStandardization) {
         recordResponseRange(.self, ptr, updateScale, updateStandardization)
@@ -5001,7 +5017,7 @@ dbartsSampler <- setRefClass(
       if (resolveUpdateState(updateState, control)) {
         storeState(ptr)
       }
-      warnRowsKept(.self, tryResult, units)
+      warnRowsKept(.self, kept, units)
       invisible(NULL)
     },
     setCategoryOffset = function(offset, updateState = NULL) {
@@ -5076,35 +5092,18 @@ dbartsSampler <- setRefClass(
       if (length(weights) != n) {
         stop("'weights' must have the same length as 'y'")
       }
-      # matches the bridge's !R_FINITE(w) || w < 0.0: a forest weight, unlike
-      # a case weight, must also be finite, not merely non-negative
-      if (!all(is.finite(weights)) || any(weights < 0.0)) {
+      if (!allWithin(weights, 0, .Machine$double.xmax)) {
         stop("forest weights must be finite and non-negative")
       }
 
-      index <- samplerForestIndex(forest, model, dataHeld, getPointer())
-      if (index >= length(model@forests)) {
+      ptr <- getPointer()
+      index <- samplerForestIndex(forest, modelHeld, dataHeld, ptr)
+      if (index >= length(modelHeld@forests)) {
         stop("forest index out of range")
       }
-      ptr <- getPointer()
-      selfEnv <- parent.env(environment())
-
-      oldData <- dataHeld
-      dataForestWeights(
-        selfEnv$dataHeld,
-        forestColumnLabels(model)[[index + 1L]]
-      ) <-
-        weights
-      tryResult <- tryCatch(
-        .Call(C_dbarts_bartcore_setForestWeights, ptr, index, weights),
-        error = function(e) {
-          selfEnv$dataHeld <- oldData
-          e
-        }
-      )
-      if (inherits(tryResult, "error")) {
-        stop(tryResult)
-      }
+      .Call(C_dbarts_bartcore_setForestWeights, ptr, index, weights)
+      label <- forestColumnLabels(modelHeld)[[index + 1L]]
+      dataForestWeights(dataHeld, label) <<- weights
 
       if (resolveUpdateState(updateState, control)) {
         storeState(ptr)
@@ -5730,8 +5729,6 @@ dbartsSampler <- setRefClass(
     },
     getPointer = function() {
       "Returns the underlying reference pointer, checking for consistency first."
-      selfEnv <- parent.env(environment())
-
       if (.Call(C_dbarts_bartcore_isValidPointer, pointer) == FALSE) {
         if (is.null(state)) {
           stopWithoutStoredState()
@@ -5756,7 +5753,7 @@ dbartsSampler <- setRefClass(
         # a live but unfitted engine that the next run would silently sample
         # from and then store over the fitted state. The abandoned pointer
         # carries its own holder and finalizes itself.
-        selfEnv$pointer <- ptr
+        pointer <<- ptr
         # a state moved onto other cut points than it records is no longer
         # what the engine holds, so the field is the engine's own
         if (status == 2L) {

@@ -11,13 +11,22 @@ savedSamplerFields <- c("pointer", "control", "model", "data", "state")
 refObjectDollar <- methods::getMethod("$", "envRefClass")
 
 setMethod("$", "dbartsSampler", function(x, name) {
+  # every call of a sampling loop comes through here, so what this version's
+  # sampler has at hand is given without the test below
+  fields <- samplerFields(x)
+  value <- fields[[name]]
+  if (
+    !is.null(value) &&
+      !is.null(attr(fields$dataHeld, "counts", exact = TRUE))
+  ) {
+    return(value)
+  }
   if (!(name %in% savedSamplerFields)) {
     # the data as held, so that this test folds nothing pending; a sampler
     # saved by 0.9-x holds its data in the field 'data'
-    selfEnv <- as.environment(x)
-    data <- get0("dataHeld", envir = selfEnv, inherits = FALSE)
+    data <- fields$dataHeld
     if (is.null(data)) {
-      data <- get0("data", envir = selfEnv, inherits = FALSE)
+      data <- fields$data
     }
     if (
       inherits(data, "dbartsData") &&

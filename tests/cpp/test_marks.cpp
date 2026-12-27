@@ -1115,6 +1115,7 @@ const std::map<std::string, std::pair<Entry, const char*>>& entryTable() {
     {"dbarts_bartcore_createDataHandle", {E::reads, "data only"}},
     {"dbarts_bartcore_createFromHandle", {E::marks, "creation"}},
     {"dbarts_deepCopy", {E::reads, "copies an R object"}},
+    {"dbarts_allWithin", {E::reads, "compares an R vector's values"}},
     // the conditioning writes
     {"dbarts_bartcore_setCounts", {E::marks, "Chain::setCounts"}},
     {"dbarts_bartcore_setCategoryOffset",

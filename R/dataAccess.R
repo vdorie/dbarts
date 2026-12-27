@@ -16,7 +16,9 @@
 ## layout whichever way the object holds them.
 
 dataHoldsModelFrame <- function(data) {
-  is.data.frame(attr(data, "model.frame", exact = TRUE))
+  # a data frame is a list; an empty slot is not, and an object without the
+  # slot has no such attribute
+  is.list(attr(data, "model.frame", exact = TRUE))
 }
 
 ## Sets a slot as `@<-` does, without its class check, which the setters and
@@ -75,6 +77,18 @@ dataPredictorMatrix <- function(data) {
   if (inherits(x, "dbartsMixedMatrix")) as.matrix(x) else x
 }
 
+## The weights or the offset of a sampler's data, by the slot's name: the
+## frame's column, and beside it the slot, which holds a stand-in where the frame
+## has the column and is written only where that changes.
+putRowValues <- function(data, slot, value) {
+  column <- paste0("(", slot, ")")
+  frame <- data@model.frame
+  if (is.null(.subset2(frame, column)) != is.null(value)) {
+    data <- putSlot(data, slot, if (!is.null(value)) frameStandIn(slot))
+  }
+  putSlot(data, "model.frame", setFrameColumn(frame, column, value))
+}
+
 ## What the engine reads as the response, weights and offset; NULL for no
 ## weights or offset. A count response is its row sums, the trials.
 dataResponse <- function(data) {
@@ -111,17 +125,7 @@ dataWeights <- function(data) {
 
 `dataWeights<-` <- function(data, value) {
   if (dataHoldsModelFrame(data)) {
-    data <- putSlot(
-      data,
-      "model.frame",
-      setFrameColumn(data@model.frame, "(weights)", value)
-    )
-    data <- putSlot(
-      data,
-      "weights",
-      if (is.null(value)) NULL else frameStandIn("weights")
-    )
-    return(data)
+    return(putRowValues(data, "weights", value))
   }
   data@weights <- value
   data
@@ -137,17 +141,7 @@ dataOffset <- function(data) {
 
 `dataOffset<-` <- function(data, value) {
   if (dataHoldsModelFrame(data)) {
-    data <- putSlot(
-      data,
-      "model.frame",
-      setFrameColumn(data@model.frame, "(offset)", value)
-    )
-    data <- putSlot(
-      data,
-      "offset",
-      if (is.null(value)) NULL else frameStandIn("offset")
-    )
-    return(data)
+    return(putRowValues(data, "offset", value))
   }
   data@offset <- value
   data
@@ -674,26 +668,34 @@ absorbPredictors <- function(
 ## each engine column (`columns`, named by the column's position). A read that
 ## needs the values folds them in first.
 
+## The environment that holds a sampler's fields. `$` on a sampler costs several
+## microseconds a read and one of the environment a tenth of that, which a
+## sampling loop's calls pay for each.
+samplerFields <- function(sampler) sampler@.xData
+
+## The sampler's engine, as $getPointer() gives it, which a sampler whose engine
+## is gone goes through to make a new one.
+samplerPointer <- function(sampler) {
+  pointer <- samplerFields(sampler)$pointer
+  if (.Call(C_dbarts_bartcore_isValidPointer, pointer)) {
+    pointer
+  } else {
+    sampler$getPointer()
+  }
+}
+
 ## The data the sampler holds as they stand: a reader of this one reads no
 ## predictor values, and no predictor structure while a whole matrix is
-## pending. Read from the object's environment, as `$` on a sampler costs
-## several microseconds a read, which a setter pays for each; a sampler saved
-## by 0.9-x holds no such field, and `$` refuses it.
+## pending. A sampler saved by 0.9-x holds no such field, and `$` refuses it.
 heldData <- function(sampler) {
-  held <- get0("dataHeld", envir = as.environment(sampler), inherits = FALSE)
+  held <- samplerFields(sampler)$dataHeld
   if (is.null(held)) sampler$dataHeld else held
 }
 
-## The data the sampler holds replaced by `data`, through the field's binding,
-## which checks its class as `$<-` does at half the cost; a sampler saved by
-## 0.9-x holds no such field, and `$<-` refuses it.
+## The data the sampler holds replaced by `data`.
 putHeldData <- function(sampler, data) {
-  selfEnv <- as.environment(sampler)
-  if (exists("dataHeld", envir = selfEnv, inherits = FALSE)) {
-    assign("dataHeld", data, envir = selfEnv)
-  } else {
-    sampler$dataHeld <- data
-  }
+  fields <- samplerFields(sampler)
+  fields$dataHeld <- data
   invisible(NULL)
 }
 
@@ -730,14 +732,9 @@ takeFlatSets <- function(sampler, pointer) {
 ## Writes a sigma the sampler holds fixed, which is part of the model, into its
 ## model; a drawn sigma is the chains' and is left.
 recordFixedSigma <- function(sampler, sigma) {
-  selfEnv <- as.environment(sampler)
-  model <- get0("modelHeld", envir = selfEnv, inherits = FALSE)
-  if (is.null(model)) {
-    return(invisible(NULL))
-  }
-  if (is(model@resid.prior, "dbartsFixedPrior")) {
-    model@resid.prior@value <- sigma * sigma
-    assign("modelHeld", model, envir = selfEnv)
+  fields <- samplerFields(sampler)
+  if (inherits(fields$modelHeld@resid.prior, "dbartsFixedPrior")) {
+    fields$modelHeld@resid.prior@value <- sigma * sigma
   }
   invisible(NULL)
 }

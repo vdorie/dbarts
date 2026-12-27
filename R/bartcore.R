@@ -54,14 +54,14 @@ refuseAmplitudeMutation <- function(sampler, what, ...) {
 # from a fit saved before the slot existed answers FALSE rather than raising.
 samplerCarriesCounts <- function(sampler) {
   !is.null(dataCounts(heldData(sampler))) &&
-    !identical(sampler$model@family, "logistic")
+    !identical(samplerFields(sampler)$modelHeld@family, "logistic")
 }
 
 # A binomial sampler: a logistic one whose data object carries the n x 2
 # successes and failures, the trials their row sums.
 samplerHoldsTrials <- function(sampler) {
-  identical(sampler$model@family, "logistic") &&
-    !is.null(dataCounts(heldData(sampler)))
+  !is.null(dataCounts(heldData(sampler))) &&
+    identical(samplerFields(sampler)$modelHeld@family, "logistic")
 }
 
 # Capability-specific wording for a channel the K-forest softmax gives no
@@ -560,15 +560,17 @@ validateCallback <- function(
 # defaults and delegating through its external pointer; cf. bartcoreRun,
 # which drives a low-level bartcore handle directly. 'callback' is
 # validateCallback's result, and 'layout' fitLayout's, for the draws in the
-# order a fit stores them, or NULL for the order $run returns.
+# order a fit stores them, or NULL for the order $run returns. 'call' is the
+# user's, which a sweep check's error names; evaluated only for one.
 bartcoreSamplerRun <- function(
   sampler,
   numBurnIn,
   numSamples,
   callback = NULL,
-  layout = NULL
+  layout = NULL,
+  call = NULL
 ) {
-  control <- sampler$control
+  control <- samplerFields(sampler)$control
   numBurnIn <- coerceOrError(numBurnIn, "integer")
   numSamples <- coerceOrError(numSamples, "integer")
   if (length(numBurnIn) != 1L) {
@@ -608,7 +610,7 @@ bartcoreSamplerRun <- function(
   # honors
   result <- .Call(
     C_dbarts_bartcore_run,
-    sampler$getPointer(),
+    samplerPointer(sampler),
     numBurnIn,
     numSamples,
     callback$pointer,
@@ -617,20 +619,17 @@ bartcoreSamplerRun <- function(
     control@keepFits,
     layout
   )
-  stopOnNonFiniteSweep(result)
-  # a burn-only run returns NULL, or an empty list carrying the slow-count
-  # tally and the chains whose k grew without bound
-  if (length(result) == 0L) {
-    warnOnSlowCount(result)
-    warnOnKDivergence(result)
-    warnOnCloseCalls(result)
-    return(invisible(NULL))
+  # what there is to say of a run rides its result as attributes: most have
+  # nothing to say, and return draws with only their names or, burning in, NULL
+  if (is.null(result) || identical(names(attributes(result)), "names")) {
+    return(result)
   }
+  stopOnNonFiniteSweep(result, call)
   warnOnGPFallback(result)
   warnOnSlowCount(result)
   warnOnKDivergence(result)
   warnOnCloseCalls(result)
-  result
+  if (length(result) > 0L) result
 }
 
 # bartcoreSamplerRun, and then the sampler's state stored where 'updateState',
@@ -641,16 +640,18 @@ runStoringState <- function(
   numSamples,
   updateState = NULL,
   callback = NULL,
-  layout = NULL
+  layout = NULL,
+  call = NULL
 ) {
   samples <- bartcoreSamplerRun(
     sampler,
     numBurnIn,
     numSamples,
     callback,
-    layout
+    layout,
+    call
   )
-  if (resolveUpdateState(updateState, sampler$control)) {
+  if (resolveUpdateState(updateState, samplerFields(sampler)$control)) {
     sampler$storeState()
   }
   samples
@@ -2112,32 +2113,31 @@ bartcoreSamplerSetResponse <- function(
   updateScale = FALSE,
   status = NULL
 ) {
-  updateScale <- checkUpdateScale(updateScale)
+  # first: an engine made again here folds what the data hold pending
+  ptr <- samplerPointer(sampler)
   held <- heldData(sampler)
+  n <- length(dataResponse(held))
   # a pair of successes and failures is a binomial sampler's response, which
   # reaches here only from a sampler that is not one
   if (is.matrix(y) && ncol(y) == 2L) {
     stop(
       "y must be of length equal to ",
-      length(dataResponse(held)),
+      n,
       ", one value per observation; a two-column y, the successes and ",
       "failures of a binomial response, is not this sampler's response"
     )
   }
-  y <- as.double(
-    valuePerRow(y, "y", length(dataResponse(held)), single = FALSE)
-  )
+  y <- as.double(valuePerRow(y, "y", n, single = FALSE))
   # another length is the bridge's to refuse
-  if (length(y) == length(dataResponse(held))) {
+  if (length(y) == n && !farFromOverflow(y, dataOffset(held))) {
     # an infinite value is refused as creation refuses one: it leaves sigma and
     # every fit NaN, even after the response is put back
-    yRange <- finiteRange(y, "response")
+    refuseNonFinite(y, "response")
     refuseResponseOverflow(
       y,
       dataOffset(held),
       dataWeights(held),
-      dataActive(held),
-      yRange = yRange
+      dataActive(held)
     )
   }
   if (!is.null(status)) {
@@ -2146,7 +2146,7 @@ bartcoreSamplerSetResponse <- function(
       stop("survival status cannot be NA")
     }
   }
-  if (isTRUE(updateScale)) {
+  if (updateScale) {
     refuseAmplitudeMutation(
       sampler,
       "setResponse(updateScale = TRUE)",
@@ -2159,18 +2159,19 @@ bartcoreSamplerSetResponse <- function(
   # replacement
   scaleKept <- .Call(
     C_dbarts_bartcore_setResponse,
-    sampler$getPointer(),
+    ptr,
     y,
     updateScale,
     status
   )
-  dataResponse(sampler$dataHeld) <- y
+  dataResponse(held) <- y
   if (!is.null(status)) {
     # re-creation after save and load rebuilds the sampler from the control,
     # model and data it holds, so the status it reads must be the current one,
     # as the response is
-    dataStatus(sampler$dataHeld) <- status
+    dataStatus(held) <- status
   }
+  putHeldData(sampler, held)
   invisible(scaleKept)
 }
 
@@ -2269,11 +2270,13 @@ rowSetterUnits <- function(
   updateStandardization,
   prefix
 ) {
+  if (!updateStandardization) {
+    return(NULL)
+  }
   leaf <- sampler$model@leaf.prior
   if (
-    !updateStandardization ||
-      !(methods::is(leaf, "dbartsLinearPrior") ||
-        methods::is(leaf, "dbartsGPPrior"))
+    !methods::is(leaf, "dbartsLinearPrior") &&
+      !methods::is(leaf, "dbartsGPPrior")
   ) {
     return(NULL)
   }
@@ -2288,7 +2291,6 @@ rowSetterUnits <- function(
 }
 
 bartcoreSamplerSetOffset <- function(sampler, offset, updateScale) {
-  updateScale <- checkUpdateScale(updateScale)
   if (updateScale) {
     refuseAmplitudeMutation(
       sampler,
@@ -2297,47 +2299,39 @@ bartcoreSamplerSetOffset <- function(sampler, offset, updateScale) {
       "fixed at creation; use updateScale = FALSE instead"
     )
   }
-  # the data as held, read once: `$` on a sampler costs several microseconds a
-  # read, which a Gibbs step taking an offset pays for each
+  # first: an engine made again here folds what the data hold pending
+  ptr <- samplerPointer(sampler)
   held <- heldData(sampler)
-  offsetRange <- NULL
+  # the test offset is its own from the start; a caller whose test offset was
+  # the training one is told once that it stays behind, comparing the two as
+  # they are, with what the flat C API has set of either
+  fromTraining <- !is.null(dataWritten(held, "offset.test"))
+  if (fromTraining) {
+    takeFlatSets(sampler, ptr)
+    held <- heldData(sampler)
+    fromTraining <- !is.null(dataWritten(held, "offset.test"))
+  }
+  y <- dataResponse(held)
   if (!is.null(offset)) {
-    offset <- as.double(
-      valuePerRow(offset, "offset", length(dataResponse(held)))
-    )
+    offset <- as.double(valuePerRow(offset, "offset", length(y)))
     if (length(offset) == 1L) {
-      offset <- rep_len(offset, length(dataResponse(held)))
-    } else if (length(offset) != length(dataResponse(held))) {
+      offset <- rep_len(offset, length(y))
+    } else if (length(offset) != length(y)) {
       stop(
         "length of replacement offset is not equal to number of observations"
       )
     }
-    offsetRange <- finiteRange(offset, "'offset'")
   }
-  refuseResponseOverflow(
-    dataResponse(held),
-    offset,
-    dataWeights(held),
-    dataActive(held),
-    offsetRange = offsetRange
-  )
-
-  ptr <- sampler$getPointer()
-  # what is said below of a test offset that was the training one compares the
-  # two as they are, with what the flat C API has set of either
-  if (!is.null(dataWritten(heldData(sampler), "offset.test"))) {
-    takeFlatSets(sampler, ptr)
+  if (!farFromOverflow(y, offset)) {
+    refuseNonFinite(offset, "'offset'")
+    refuseResponseOverflow(y, offset, dataWeights(held), dataActive(held))
   }
 
   # the engine copies the offset, so the mirror is installed only once the
   # engine has taken it: a refused swap leaves the offset what the live
   # sampler holds, which a save and load re-creates from
   scaleKept <- .Call(C_dbarts_bartcore_setOffset, ptr, offset, updateScale)
-  # read again: a sampler re-created above has folded what was pending
-  held <- heldData(sampler)
-  # the test offset is its own from the start; a caller whose test offset was
-  # the training one is told once that it stays behind
-  leftBehind <- !is.null(dataWritten(held, "offset.test")) &&
+  leftBehind <- fromTraining &&
     !is.null(held@offset.test) &&
     !identical(dataOffset(held), offset)
   dataOffset(held) <- offset

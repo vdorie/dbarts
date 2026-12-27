@@ -406,39 +406,46 @@ rowsInLikelihood <- function(
   rows
 }
 
-## The smallest and largest of a replacement response's or offset's values, from
-## the one pass over them that also refuses a missing or an infinite one. 'name'
-## is what the refusal calls them.
-finiteRange <- function(value, name) {
-  # a missing value is among these two, as an infinite one is
-  range <- c(min(value), max(value))
-  if (anyNA(range)) {
+## Whether every one of the numbers 'x' is from 'lower' to 'upper', which a
+## missing value is not: one pass over them, making no vector of answers.
+allWithin <- function(x, lower, upper) {
+  .Call(C_dbarts_allWithin, x, lower, upper)
+}
+
+## Refuses a replacement response's or offset's missing or infinite value;
+## 'name' is what the refusal calls the values.
+refuseNonFinite <- function(value, name) {
+  if (anyNA(value)) {
     stop(name, " contains missing values", call. = FALSE)
   }
-  if (any(is.infinite(range))) {
+  if (any(is.infinite(value))) {
     stop(name, " contains non-finite values", call. = FALSE)
   }
-  range
+  invisible(NULL)
+}
+
+## Whether no difference between a response and an offset comes near the most a
+## double holds, and both are finite, which settles every ordinary change of
+## either: a setter asks this first, and looks for what to refuse only where the
+## answer is no.
+farFromOverflow <- function(y, offset) {
+  limit <- .Machine$double.xmax / 4
+  allWithin(y, -limit, limit) &&
+    (is.null(offset) || allWithin(offset, -limit, limit))
 }
 
 ## Refuses a response less its offset whose range over the rows in the
 ## likelihood is more than a double holds, in every family alike: the scale read
 ## from it, or a latent at one end of it, is not finite. An 'offset' of a column
 ## for each category is taken over all of them, its response 0. A row out of the
-## likelihood may hold any finite value. 'yRange' and 'offsetRange' are the
-## smallest and largest values of each. The first test settles every ordinary
-## call without forming the difference or evaluating the other arguments, since
-## a setter pays for this on each step.
+## likelihood may hold any finite value.
 refuseResponseOverflow <- function(
   y,
   offset,
   weights = NULL,
-  active = NULL,
-  yRange = y,
-  offsetRange = offset
+  active = NULL
 ) {
-  limit <- .Machine$double.xmax / 4
-  if (max(yRange, offsetRange) <= limit && min(yRange, offsetRange) >= -limit) {
+  if (farFromOverflow(y, offset)) {
     return(invisible(NULL))
   }
   value <- as.matrix(if (is.null(offset)) y else y - offset)

@@ -5,6 +5,7 @@
 #include "host.hpp"
 
 #include <atomic>  // atomic
+#include <chrono>  // steady_clock
 #include <cstddef> // size_t
 #include <cstdint> // uint64_t
 #include <cstdio>  // snprintf
@@ -128,6 +129,15 @@ bool bartcore_host::userInterrupted() {
   }
   lastPoll.jumped = false;
   lastPoll.isError = false;
+  // The check costs as much as a short run, and every run polls before its
+  // first sweep, so a loop of short runs checks no more often than one long run
+  // does. An interrupt that comes in between is still pending: a later poll
+  // takes it, or R itself between two calls of the loop.
+  using Clock = std::chrono::steady_clock;
+  static Clock::time_point nextCheck{};
+  const Clock::time_point now = Clock::now();
+  if (now < nextCheck) return false;
+  nextCheck = now + std::chrono::milliseconds(50);
   // the exiting handler takes an interrupt or an error before R's top-level
   // processing of either; R_ToplevelExec contains any other jump, among them
   // one out of the handler itself, which leaves what the handler recorded

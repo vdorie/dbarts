@@ -1617,10 +1617,10 @@ noOpThreadMethod <- function(name) {
 ## argument after updateState - is ignored after saying so once. Anything
 ## else in the dots is refused, as an unused argument would be.
 ignoreRunThreadCount <- function(...) {
-  supplied <- dotNames(...)
-  if (length(supplied) == 0L) {
+  if (...length() == 0L) {
     return(invisible(NULL))
   }
+  supplied <- dotNames(...)
   legacy <- supplied %in%
     c("n.threads", "numThreads") |
     (!nzchar(supplied) & seq_along(supplied) == 1L)
