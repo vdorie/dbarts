@@ -1708,23 +1708,7 @@ qualifyFunctionName <- function(head, env) {
   if (is.null(fn)) {
     return(head)
   }
-  inBase <- function() {
-    if (identical(get0(name, envir = baseenv()), fn)) head else fn
-  }
-  if (is.primitive(fn)) {
-    return(inBase())
-  }
-  fnEnv <- environment(fn)
-  # attaching a package may make a generic of a function of another, as Matrix
-  # does of mean; it is that function still
-  if (methods::is(fn, "genericFunction") && isNamespaceLoaded(fn@package)) {
-    fnEnv <- asNamespace(fn@package)
-    fn <- get0(name, envir = fnEnv, mode = "function", ifnotfound = fn)
-  }
-  if (identical(fnEnv, baseenv()) || identical(fnEnv, .BaseNamespaceEnv)) {
-    return(inBase())
-  }
-  if (!isNamespace(fnEnv)) {
+  if (!isPackageCode(fn)) {
     stop(
       "the formula calls '",
       name,
@@ -1732,6 +1716,20 @@ qualifyFunctionName <- function(head, env) {
       "the environment that function lives in, so compute the column in ",
       "'data' instead"
     )
+  }
+  fnEnv <- environment(fn)
+  # a generic that attaching a package made of a function of another is that
+  # function still
+  if (methods::is(fn, "genericFunction")) {
+    fnEnv <- asNamespace(fn@package)
+    fn <- get0(name, envir = fnEnv, mode = "function", ifnotfound = fn)
+  }
+  if (
+    is.primitive(fn) ||
+      identical(fnEnv, baseenv()) ||
+      identical(fnEnv, .BaseNamespaceEnv)
+  ) {
+    return(if (identical(get0(name, envir = baseenv()), fn)) head else fn)
   }
   package <- getNamespaceName(fnEnv)
   if (identical(package, "base")) {
@@ -1928,21 +1926,35 @@ readsUnseen <- function(expr) {
 }
 
 ## A bound on how many values an expression makes by the numbers written in it,
-## 60 or more for 1:60 and rep(0:1, each = 30), and few for x^2.
-valuesMade <- function(expr) {
-  if (is.numeric(expr)) {
-    return(max(length(expr), abs(expr[is.finite(expr)])) + 1)
-  }
+## 60 or more for 1:60 and rep(0:1, each = 30). A number that is an operand
+## alone, x * 100, or is compared with or chosen, ifelse(x > 100, 2, 1), makes
+## one; `inCall` says that it is in a call where it may say how many.
+valuesMade <- function(expr, inCall = FALSE) {
   if (!is.call(expr)) {
-    return(1)
+    size <- max(length(expr), 1)
+    return(
+      if (inCall && is.numeric(expr)) {
+        max(size, abs(expr[is.finite(expr)])) + 1
+      } else {
+        size
+      }
+    )
   }
-  if (identical(expr[[1L]], as.name("function"))) {
+  elementwise <- c(
+    c("(", "{", "+", "-", "*", "/", "^", "%%", "%/%"),
+    c("==", "!=", "<", "<=", ">", ">=", "!", "&", "|", "&&", "||"),
+    c("if", "ifelse", "pmin", "pmax", "sqrt", "exp", "log", "abs", "round")
+  )
+  head <- expr[[1L]]
+  inCall <- inCall ||
+    !(is.symbol(head) && as.character(head) %in% elementwise)
+  if (identical(head, as.name("function"))) {
     parts <- c(as.list(expr[[2L]]), expr[[3L]])
   } else {
     parts <- as.list(expr)
   }
-  made <- vapply(parts, valuesMade, 0)
-  isPower <- identical(expr[[1L]], as.name("^"))
+  made <- vapply(parts, valuesMade, 0, inCall)
+  isPower <- inCall && identical(head, as.name("^"))
   if (isPower && length(all.names(expr, functions = FALSE)) == 0L) {
     made[2L]^made[3L]
   } else {
@@ -2475,7 +2487,7 @@ storeOwnCall <- function(expr, values, reads, own, n, env, place) {
     isUnseen <- isUnseen ||
       any(vapply(parts, readsByWays, NA, environment(fn)))
   }
-  made <- prod(vapply(code, lengthMade, 0))
+  made <- prod(vapply(code, valuesMade, 0))
   list(
     expr = expr,
     reads = reads,
@@ -2494,24 +2506,6 @@ readsByWays <- function(expr, place) {
 writeNumbers <- function(expr, values) {
   isNumber <- vapply(values, function(x) is.numeric(x) && length(x) == 1L, NA)
   do.call(substitute, list(expr, values[isNumber]))
-}
-
-## As valuesMade, but 1 for a number that is an operand alone, x * 100, or is
-## compared with or chosen, ifelse(x > 100, 2, 1).
-lengthMade <- function(expr) {
-  if (!is.call(expr)) {
-    return(max(length(expr), 1))
-  }
-  elementwise <- c(
-    c("(", "{", "+", "-", "*", "/", "^", "%%", "%/%"),
-    c("==", "!=", "<", "<=", ">", ">=", "!", "&", "|", "&&", "||"),
-    c("if", "ifelse", "pmin", "pmax", "sqrt", "exp", "log", "abs", "round")
-  )
-  if (is.symbol(expr[[1L]]) && as.character(expr[[1L]]) %in% elementwise) {
-    prod(vapply(as.list(expr)[-1L], lengthMade, 0))
-  } else {
-    valuesMade(expr)
-  }
 }
 
 ## Where an expression finds its variables: in `data`, NULL for none, and then
@@ -5161,6 +5155,13 @@ placeRead <- function(read, places, formulaEnv) {
   if (is.null(env)) formulaEnv else env
 }
 
+## What reads an argument again on an object that keeps its frame: the expression
+## or, where it was read outside the formula's environment, its `value`, since a
+## name of its could be found holding another there.
+readAgainBy <- function(expr, place, formulaEnv, value) {
+  if (identical(place, formulaEnv)) expr else value
+}
+
 ## The places a recovered 'subset', 'weights' or 'offset' is read in: the data
 ## and the formula's environment, as lm reads one written directly, and then
 ## the data and where the argument was written. A reference that
@@ -5275,26 +5276,15 @@ addRowIndex <- function(
 ## Whether an 'na.action' is one of R's or this package's, which drop rows and
 ## change no value, or stands for one already applied (settledNaAction).
 onlyDropsRows <- function(na.action) {
-  if (is.character(na.action)) {
-    na.action <- get(na.action, globalenv(), mode = "function")
-  }
-  known <- list(
-    na.keepPredictors,
-    stats::na.omit,
-    stats::na.exclude,
-    stats::na.pass,
-    stats::na.fail
-  )
   is.null(na.action) ||
     !is.null(attr(na.action, "dbartsSettled")) ||
-    any(vapply(known, identical, NA, na.action))
+    identical(naActionFunction(na.action), na.keepPredictors) ||
+    !is.null(droppingRuleName(na.action))
 }
 
 ## The name of an 'na.action' of R's that drops rows, and NULL for any other.
 droppingRuleName <- function(na.action) {
-  if (is.character(na.action)) {
-    na.action <- get(na.action, globalenv(), mode = "function")
-  }
+  na.action <- naActionFunction(na.action)
   known <- c("na.omit", "na.exclude", "na.pass", "na.fail")
   is <- vapply(
     known,
@@ -5302,6 +5292,14 @@ droppingRuleName <- function(na.action) {
     NA
   )
   if (any(is)) known[is]
+}
+
+naActionFunction <- function(na.action) {
+  if (is.character(na.action)) {
+    get(na.action, globalenv(), mode = "function")
+  } else {
+    na.action
+  }
 }
 
 ## The 'na.action' for a model frame that carries addRowIndex's column. A
@@ -5590,8 +5588,8 @@ dbartsData <- function(
   rowsTotal <- NA_integer_
   frameColumns <- NULL
   offsetExpression <- NULL
-  # where the weights were read, and the offset as a kept frame reads it again
-  weightsPlace <- NULL
+  # the two as a kept frame reads them again (readAgainBy)
+  weightsKept <- NULL
   offsetKept <- NULL
   # whether the build drew from R's generator where a frame is read again
   drawsAtBuild <- FALSE
@@ -5733,11 +5731,12 @@ dbartsData <- function(
         formulaRowsTotal(formula, if (!dataIsMissing) data)
       )
       offsetPlace <- placeRead(offsetRead, places, environment(formula))
-      offsetKept <- if (identical(offsetPlace, environment(formula))) {
-        offsetExpression
-      } else {
+      offsetKept <- readAgainBy(
+        offsetExpression,
+        offsetPlace,
+        environment(formula),
         offsetRead$value
-      }
+      )
 
       if (is.null(offset)) {
         modelFrameArgs <- c("formula", "data", "subset", "weights")
@@ -5800,7 +5799,12 @@ dbartsData <- function(
         parent.frame()
       )
       matchedCall <- weightsRead$call
-      weightsPlace <- weightsRead$place
+      weightsKept <- readAgainBy(
+        writtenCall(matchedCall)$weights,
+        weightsRead$place,
+        environment(formula),
+        eval(matchedCall$weights)
+      )
       if (!is.na(dataLength) && isHandedOn(matchedCall$weights)) {
         weightsValue <- eval(matchedCall$weights)
         if (!is.null(weightsValue) && length(weightsValue) != dataLength) {
@@ -5809,7 +5813,7 @@ dbartsData <- function(
       }
       weightsArgument <- weightsArgumentRecord(
         writtenCall(matchedCall)$weights,
-        weightsPlace,
+        weightsRead$place,
         if (!dataIsMissing) data
       )
     }
@@ -6658,18 +6662,9 @@ dbartsData <- function(
       (is.data.frame(frameData) || is.list(frameData)) &&
       !drawsAtBuild
   ) {
-    # One read outside the formula's environment is kept as its value: read
-    # again, a name of its could be found holding another.
-    weightsExpression <- writtenCall(matchedCall)$weights
-    if (
-      !is.null(weightsPlace) &&
-        !identical(weightsPlace, environment(formulaGiven))
-    ) {
-      weightsExpression <- eval(matchedCall$weights)
-    }
     environment(formulaGiven) <- frozenBuildEnvironment(
       formulaGiven,
-      list(weightsExpression, offsetKept),
+      list(weightsKept, offsetKept),
       frameColumns,
       callerEnv
     )
@@ -6678,7 +6673,7 @@ dbartsData <- function(
       frameData,
       list(
         formula = formulaGiven,
-        weights = weightsExpression,
+        weights = weightsKept,
         offset = offsetKept,
         factors = factors
       )
