@@ -37,11 +37,16 @@ newdataVars <- function(formula, data = NULL, env = environment(formula)) {
     }
   }
   needs <- storeExpressions(exprs, data, env, keepsFunctions = TRUE)$needs
+  place <- storedValues(needs, env)
+  if (identical(place, env)) {
+    # its parent is for the author to change, not the caller's
+    place <- new.env(parent = env)
+  }
   list(
     columns = needs$columns,
     outside = needs$outside,
     held = needs$held,
     unread = as.character(names(needs$unread)),
-    env = storedValues(needs, env)
+    env = place
   )
 }

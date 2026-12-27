@@ -2733,14 +2733,17 @@ variablesPlace <- function(data, env) {
   list2env(data[nzchar(names(data))], parent = env)
 }
 
-## A new environment holding the values an expression was stored with, by the
-## record `needs` (storeExpressions) and `training`, those of the training rows
-## where it is evaluated on them. Reading one that was unread is an error each
-## time, by an active binding: a promise that failed would be forced again with a
-## warning.
+## An environment holding the values an expression was stored with, by the record
+## `needs` (storeExpressions) and `training`, those of the training rows where it
+## is evaluated on them; `parent`, base R's, where it needs none. Reading one
+## that was unread is an error each time, by an active binding: a promise that
+## failed would be forced again with a warning.
 storedValues <- function(needs, parent = baseenv(), training = NULL) {
   values <- c(needs$values, training)
   unread <- needs$unread[!names(needs$unread) %in% names(values)]
+  if (length(values) + length(unread) == 0L) {
+    return(parent)
+  }
   place <- list2env(as.list(values), parent = parent)
   for (name in names(unread)) {
     makeActiveBinding(name, errorWhenRead(name, unread[[name]]), place)
