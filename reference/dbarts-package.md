@@ -113,15 +113,14 @@ touching R's stream at all. See
 
 ## Memory
 
-The sampler itself holds mostly two arrays, of 4 bytes and of 1 byte per
-observation per tree per chain. The second is the leaf each observation
-is in, and a test set adds one like it, of 1 byte per test row per tree
-per chain. Each entry of these leaf arrays takes 4 bytes in place of 1
-once a tree has more than about 125 leaves, which can happen when a few
-trees are fitted to many rows. So its size is linear in the number of
-rows, the number of trees, and the number of chains, and everything else
-is a rounding error beside them. The predictor store costs 2 bytes per
-cell once, whatever the chain count, because every chain reads the same
+The sampler itself holds the leaf each observation is in, 1 byte per
+observation per tree per chain, and about 32 bytes per observation per
+chain beside it. Each tree of a variance forest takes 12 bytes per
+observation per chain. A test set adds 1 byte per test row per tree per
+chain. An entry of these leaf arrays takes 4 bytes in place of 1 once a
+tree has more than about 125 leaves, which can happen when a few trees
+are fitted to many rows. The predictor store costs 2 bytes per cell
+once, whatever the chain count, because every chain reads the same
 store. A test set also costs its own store, 2 bytes per test cell, and 8
 bytes per test row per chain.
 
@@ -131,16 +130,16 @@ store, not the returned draws):
 |                  |                |           |            |             |
 |------------------|----------------|-----------|------------|-------------|
 | **observations** | **predictors** | **trees** | **chains** | **sampler** |
-| 10,000           | 10             | 75        | 1          | 5 MB        |
-| 100,000          | 20             | 200       | 1          | 110 MB      |
-| 100,000          | 20             | 200       | 4          | 420 MB      |
-| 1,000,000        | 50             | 200       | 1          | 1.2 GB      |
+| 10,000           | 10             | 75        | 1          | 1.5 MB      |
+| 100,000          | 20             | 200       | 1          | 30 MB       |
+| 100,000          | 20             | 200       | 4          | 100 MB      |
+| 1,000,000        | 50             | 200       | 1          | 360 MB      |
 
 A large-\\n\\ fit is usually limited not by the sampler but by the
 training predictions it returns. `yhat.train` is 8 bytes per observation
 per draw per chain, held once, so the 100,000-observation four-chain fit
 above at the default 500 draws holds 1.6 GB of returned array against
-420 MB of sampler. The lever is `keepTrainingFits = FALSE` - an argument
+100 MB of sampler. The lever is `keepTrainingFits = FALSE` - an argument
 of [`bart`](https://vdorie.github.io/dbarts/reference/bart.md) and of
 [`dbartsControl`](https://vdorie.github.io/dbarts/reference/dbartsControl.md),
 and `keeptrainfits` on
@@ -153,20 +152,20 @@ is likewise 8 bytes per test row per draw per chain, and
 `callback` (see
 [`bart`](https://vdorie.github.io/dbarts/reference/bart.md)) goes
 further alongside `keepFits = FALSE` by never allocating the array at
-all, taking the 100,000-observation four-chain fit above from about 2090
-MB to about 442 MB, and a 1,000,000-observation one-chain fit at 50
-predictors from about 5696 MB to about 1576 MB.
+all, taking the 100,000-observation four-chain fit above from about 1770
+MB to about 124 MB, and a 1,000,000-observation one-chain fit at 50
+predictors from about 4900 MB to about 780 MB.
 
 Two options cost more than their names suggest. `keepTrees` keeps every
 draw's trees, about 24 bytes per node per tree per draw per chain, which
 is 23 MB per chain at 200 trees and 500 draws and grows with the tree
 count and the draw count but not with \\n\\. A designated-covariate leaf
-(`leaf.prior = linear(...)` or `gp(...)`) caches sufficient statistics
-keyed on leaf membership; measured, that cache runs about 13 to 14 bytes
-per observation per tree per chain, and at 100,000 observations, 200
-trees and one chain it was 276 MB - larger than everything else the fit
-holds put together. It also replaces the 1-byte array above with an
-8-byte one.
+(`leaf.prior = linear(...)` or `gp(...)`) also holds each observation's
+fit in each tree, 8 bytes per observation per tree per chain beside the
+1 byte above: at 100,000 observations, 200 trees and one chain, 180 MB
+in place of 20 MB. What it keeps of a leaf from one iteration to the
+next, chiefly the kernels of `gp(...)`, takes at most 256 MB over all
+chains.
 
 ## Using dbarts from another package
 
