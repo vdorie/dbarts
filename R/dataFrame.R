@@ -465,6 +465,21 @@ nobs.dbartsData <- function(object, ...) {
   }
 }
 
+## A 'weights' or 'offset' expression as model.frame() takes it for data of
+## 'n' rows: the fit reads one number as that number for every row, and a matrix
+## of one row as a vector, and model.frame() does neither. Evaluated where
+## model.frame() would evaluate 'expr'.
+frameArgument <- function(expr, argument, n) {
+  if (is.null(expr) || is.na(n)) {
+    return(expr)
+  }
+  perRow <- function(value) {
+    value <- valuePerRow(value, argument, n)
+    if (length(value) == 1L) rep_len(value, n) else value
+  }
+  as.call(list(perRow, expr))
+}
+
 ## The model's variables over the rows in, as model.frame() of an lm fit has
 ## them: the response first, the predictors, '(weights)' and the offsets, with
 ## the terms record model.response() reads. From the frame where one is kept,
@@ -503,8 +518,9 @@ model.frame.dbartsData <- function(formula, ...) {
   if (!is.null(object@rows)) {
     arguments$subset <- object@rows
   }
-  arguments$weights <- build$weights
-  arguments$offset <- build$offset
+  rows <- formulaRowsTotal(build$formula, object@frame)
+  arguments$weights <- frameArgument(build$weights, "weights", rows)
+  arguments$offset <- frameArgument(build$offset, "offset", rows)
   frame <- tryCatch(
     eval(as.call(c(list(quote(stats::model.frame)), arguments)), held),
     error = function(e) {
