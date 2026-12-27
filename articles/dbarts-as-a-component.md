@@ -435,7 +435,7 @@ probit <- dbarts(x, rbinom(n, 1L, 0.5), family = "probit", control = control, n.
 probit$setSigma(1)
 ```
 
-    ## Error in `probit$setSigma()`:
+    ## Error:
     ## ! $setSigma: this response family fixes the residual standard deviation by definition; only gaussian and aft samplers carry a sigma to set
 
 ## 6. Reading the fit an incremental scheme needs
