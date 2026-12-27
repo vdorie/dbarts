@@ -1,0 +1,355 @@
+// Where a tree's rows are (tree_rows.hpp): MappedRows and StoredRows, each held
+// after every call to the rows a walk down the tree's rules gives each leaf,
+// over trees that grow, change a rule and shrink, and over numbers of rows on
+// either side of the block a map is searched by.
+
+#include "common.hpp"
+
+#include <algorithm>
+#include <memory>
+#include <numeric>
+#include <string>
+#include <type_traits>
+
+namespace {
+
+/// Two columns cut at many points, one at few and one of five levels, a tenth
+/// of its rows missing in the second and the last.
+class Table {
+public:
+  explicit Table(std::size_t numRows)
+    : numRows_(numRows), x_(4 * numRows), y(numRows), weights(numRows) {
+    for (std::size_t i = 0; i < numRows; ++i) {
+      x_[i] = runif01();
+      x_[numRows + i] = runif01() < 0.1 ? NA : runif01();
+      x_[2 * numRows + i] = std::floor(3.0 * runif01());
+      x_[3 * numRows + i] = runif01() < 0.1 ? NA : std::floor(5.0 * runif01());
+      y[i] = runif01() - 0.5;
+      weights[i] = runif01() < 0.05 ? 0.0 : 0.05 + runif01();
+    }
+    const ColumnKind kinds[] = {ColumnKind::numeric, ColumnKind::numeric,
+                                ColumnKind::numeric, ColumnKind::categorical};
+    const std::uint32_t categoryCounts[] = {0, 0, 0, 5};
+    built(data.build(x_.data(), numRows, 4, 40, false, kinds, nullptr, 0,
+                     categoryCounts));
+  }
+
+  Rule drawRule() const {
+    Rule rule;
+    const std::size_t j = static_cast<std::size_t>(4.0 * runif01());
+    rule.variableIndex = static_cast<std::int32_t>(j);
+    if (data.splitsBySubset(j))
+      rule.setCategoryDirections(1u + static_cast<unsigned>(30.0 * runif01()));
+    else
+      rule.setSplitIndex(static_cast<std::int32_t>(
+        runif01() * static_cast<double>(data.numCuts[j])));
+    rule.setMissingGoesRight(runif01() < 0.5);
+    return rule;
+  }
+
+  std::size_t numRows() const { return numRows_; }
+
+private:
+  static constexpr double NA = std::numeric_limits<double>::quiet_NaN();
+
+  std::size_t numRows_;
+  std::vector<double> x_;
+
+public:
+  std::vector<double> y, weights;
+  ColumnStore data;
+};
+
+/// The room MappedRows keeps rows in, able to name \p maxNodes nodes.
+class Mapped {
+public:
+  using Rows = MappedRows;
+  Mapped(std::size_t numRows, std::size_t maxNodes) {
+    map_.reset(numRows, 2);
+    map_.provideFor(maxNodes);
+  }
+  Rows rows(RowScratch& scratch) { return MappedRows(map_, 1, scratch); }
+
+private:
+  LeafMap map_;
+};
+
+/// The room StoredRows keeps rows in.
+class Stored {
+public:
+  using Rows = StoredRows;
+  Stored(std::size_t numRows, std::size_t)
+    : list_(numRows), sorter_(numRows) {}
+  Rows rows(RowScratch& scratch) {
+    return StoredRows(list_.data(), list_.size(), scratch, sorter_);
+  }
+
+private:
+  std::vector<index_t> list_;
+  RowSorter sorter_;
+};
+
+/// The rows of each leaf below \p node by a walk down the rules, ascending, one
+/// leaf after the other.
+std::vector<index_t> walked(const Tree& tree, const ColumnStore& data,
+                            const std::vector<std::uint8_t>& isUnder,
+                            std::int32_t node) {
+  std::vector<std::int32_t> leaves;
+  tree.fillBottom(node, leaves);
+  std::vector<std::vector<index_t>> byNode(tree.nodes.size());
+  for (std::size_t i = 0; i < isUnder.size(); ++i)
+    if (isUnder[i] != 0)
+      byNode[static_cast<std::size_t>(
+               tree.findBottomNodeForObservation(data, i))]
+        .push_back(static_cast<index_t>(i));
+  std::vector<index_t> result;
+  for (const std::int32_t leaf : leaves) {
+    const std::vector<index_t>& its = byNode[static_cast<std::size_t>(leaf)];
+    result.insert(result.end(), its.begin(), its.end());
+  }
+  return result;
+}
+
+/// Drives one tree over one kind of rows and holds the two together.
+template <typename Room>
+class Drive {
+public:
+  Drive(const Table& table, std::size_t maxNodes)
+    : table_(table), maxNodes_(maxNodes), room_(table.numRows(), maxNodes),
+      scratch_(table.numRows()), rows_(room_.rows(scratch_)) {
+    tree_.initialize(table.numRows());
+    rows_.reset();
+    hold();
+  }
+
+  void run(int numSteps) {
+    for (int step = 0; step < numSteps; ++step) {
+      const double which = runif01();
+      const bool taken = runif01() < 0.7;
+      if (which < 0.6 && tree_.nodes.size() + 2 <= maxNodes_)
+        split(taken);
+      else if (which < 0.8)
+        merge(taken);
+      else
+        change(taken);
+      hold();
+    }
+    rows_.place(table_.data, tree_);
+    hold();
+  }
+
+  void report(const char* kind) const {
+    const std::string name = std::string(kind) + ", " +
+                             std::to_string(table_.numRows()) + " rows: ";
+    const auto expect = [&](bool condition, const char* what) {
+      check(condition, (name + what).c_str());
+    };
+    expect(held_, "each leaf has the rows a walk gives it, whatever was taken");
+    expect(listed_, "the rows under a node are listed leaf after leaf");
+    expect(parted_, "new rules part them as a walk does, and count them");
+    expect(summed_, "two leaves are summed as their lists are");
+    expect(weighed_, "the weights of a merged leaf are those of its rows");
+  }
+
+  std::size_t numNodes() const { return tree_.nodes.size(); }
+
+private:
+  std::int32_t drawFrom(const std::vector<std::int32_t>& nodes) const {
+    return nodes[static_cast<std::size_t>(runif01() *
+                                          static_cast<double>(nodes.size()))];
+  }
+
+  const double* drawWeights() const {
+    return runif01() < 0.5 ? nullptr : table_.weights.data();
+  }
+
+  /// Chooses the rows under \p node and holds their list to a walk.
+  void choose(std::int32_t node) {
+    isUnder_.assign(table_.numRows(), 0);
+    std::vector<std::int32_t> leaves;
+    tree_.fillBottom(node, leaves);
+    for (std::size_t i = 0; i < isUnder_.size(); ++i) {
+      const std::int32_t leaf =
+        tree_.findBottomNodeForObservation(table_.data, i);
+      isUnder_[i] =
+        std::find(leaves.begin(), leaves.end(), leaf) != leaves.end();
+    }
+    rows_.choose(tree_, node);
+    const std::vector<index_t> expected =
+      walked(tree_, table_.data, isUnder_, node);
+    listed_ &= std::equal(expected.begin(), expected.end(),
+                          rows_.listLeaves(tree_));
+  }
+
+  /// Parts the chosen rows by the rules now below \p node and holds the list
+  /// and the counts to a walk.
+  const index_t* part(std::int32_t node) {
+    const index_t* const list = rows_.split(table_.data, tree_);
+    const std::vector<index_t> expected =
+      walked(tree_, table_.data, isUnder_, node);
+    parted_ &= std::equal(expected.begin(), expected.end(), list) &&
+               countsAreThoseOfTheirRows(node);
+    return list;
+  }
+
+  bool countsAreThoseOfTheirRows(std::int32_t node) const {
+    std::vector<std::size_t> counts(tree_.nodes.size(), 0);
+    for (std::size_t i = 0; i < isUnder_.size(); ++i)
+      if (isUnder_[i] != 0)
+        for (std::int32_t at =
+               tree_.findBottomNodeForObservation(table_.data, i);
+             ; at = tree_.at(at).parent) {
+          ++counts[static_cast<std::size_t>(at)];
+          if (at == node) break;
+        }
+    std::vector<std::int32_t> below;
+    tree_.fillSubtree(node, below);
+    return std::all_of(below.begin(), below.end(), [&](std::int32_t i) {
+      return tree_.at(i).numObservations == counts[static_cast<std::size_t>(i)];
+    });
+  }
+
+  /// Sums the two leaves below \p node by their lists and, a map having a way
+  /// of its own, where the rows lie.
+  void sumTwo(std::int32_t node, bool mayListNothing) {
+    const double* const w = drawWeights();
+    if constexpr (std::is_same_v<typename Room::Rows, MappedRows>) {
+      if (mayListNothing && runif01() < 0.5) {
+        rows_.sumChildren(table_.data, tree_, table_.y.data(), w);
+        const Node left = tree_.at(tree_.at(node).leftChild),
+                   right = tree_.at(tree_.at(node).leftChild + 1);
+        // the sums' own answer comes from a holder that has split nothing, so
+        // that keep() is asked to do without
+        MappedRows other = room_.rows(otherScratch_);
+        other.choose(before_, node);
+        Tree twin(tree_);
+        twin.sumLeaves(node, other.split(table_.data, twin), table_.y.data(),
+                       w);
+        for (std::int32_t c = 0; c < 2; ++c) {
+          const Node& scored = c == 0 ? left : right;
+          const Node& listed = twin.at(twin.at(node).leftChild + c);
+          summed_ &= scored.numObservations == listed.numObservations &&
+                     scored.sumWeights == listed.sumWeights &&
+                     scored.sumWeightedResponse == listed.sumWeightedResponse;
+        }
+        parted_ &= countsAreThoseOfTheirRows(node);
+        return;
+      }
+    }
+    (void) mayListNothing;
+    part(node);
+  }
+
+  void split(bool taken) {
+    std::vector<std::int32_t> leaves;
+    tree_.fillBottom(0, leaves);
+    const std::int32_t node = drawFrom(leaves);
+    choose(node);
+    before_ = tree_;
+    tree_.splitLeaf(node, table_.drawRule());
+    sumTwo(node, true);
+    settle(taken);
+  }
+
+  void change(bool taken) {
+    std::vector<std::int32_t> interior;
+    tree_.fillNotBottom(0, interior);
+    if (interior.empty()) return;
+    const std::int32_t node = drawFrom(interior);
+    choose(node);
+    before_ = tree_;
+    tree_.at(node).rule = table_.drawRule();
+    if (tree_.childrenAreBottom(node))
+      sumTwo(node, true);
+    else
+      part(node);
+    settle(taken);
+  }
+
+  void merge(bool taken) {
+    std::vector<std::int32_t> interior;
+    tree_.fillNotBottom(0, interior);
+    std::erase_if(interior, [&](std::int32_t i) {
+      return !tree_.childrenAreBottom(i);
+    });
+    if (interior.empty()) return;
+    const std::int32_t node = drawFrom(interior);
+    choose(node);
+    before_ = tree_;
+    const std::int32_t pair = tree_.at(node).leftChild;
+    tree_.orphanChildren(node);
+    const index_t* const list = part(node);
+    const std::size_t count = tree_.at(node).numObservations;
+    const std::vector<index_t> its(list, list + count);
+    weighed_ &= rows_.template sumOfWeights<double>(table_.weights.data()) ==
+                sumRows(table_.y.data(), OneList{its.data(), count},
+                        RowWeights<LeafSum::weightAndResponse>{
+                          table_.weights.data()})
+                  .weight;
+    if (taken) {
+      rows_.keep(table_.data, tree_);
+      tree_.releasePair(pair);
+    } else {
+      tree_ = before_;
+    }
+  }
+
+  void settle(bool taken) {
+    if (taken)
+      rows_.keep(table_.data, tree_);
+    else
+      tree_ = before_;
+  }
+
+  /// Holds every leaf's rows to a walk.
+  void hold() {
+    isUnder_.assign(table_.numRows(), 1);
+    std::vector<std::int32_t> leaves;
+    tree_.fillBottom(0, leaves);
+    const std::vector<index_t> expected =
+      walked(tree_, table_.data, isUnder_, 0);
+    const index_t* next = expected.data();
+    for (const std::int32_t leaf : leaves) {
+      const OneList its = rows_.rowsOfLeaf(tree_, leaf);
+      held_ &= its.n == tree_.at(leaf).numObservations &&
+               std::equal(its.rows, its.rows + its.n, next);
+      next += tree_.at(leaf).numObservations;
+    }
+    held_ &= countsAreThoseOfTheirRows(0);
+  }
+
+  const Table& table_;
+  std::size_t maxNodes_;
+  Room room_;
+  RowScratch scratch_, otherScratch_{table_.numRows()};
+  typename Room::Rows rows_;
+  Tree tree_, before_;
+  std::vector<std::uint8_t> isUnder_;
+  bool held_ = true, listed_ = true, parted_ = true, summed_ = true,
+       weighed_ = true;
+};
+
+}  // namespace
+
+void runTreeRowsTests() {
+  const std::uint64_t savedRngState = rngState;
+  rngState = 20261227u;
+  for (const std::size_t n : {std::size_t{12}, std::size_t{300},
+                              std::size_t{2047}, std::size_t{2048},
+                              std::size_t{2049}, std::size_t{4500}}) {
+    const Table table(n);
+    // nodes a byte names, and more than it can
+    for (const std::size_t maxNodes : {std::size_t{61}, std::size_t{601}}) {
+      Drive<Mapped> mapped(table, maxNodes);
+      mapped.run(maxNodes == 61 ? 150 : 700);
+      mapped.report(maxNodes == 61 ? "a map of bytes" : "a map of four bytes");
+      check(maxNodes == 61 || mapped.numNodes() > 256,
+            "the tree outgrows a map of bytes");
+    }
+    Drive<Stored> stored(table, 61);
+    stored.run(150);
+    stored.report("a list");
+  }
+  rngState = savedRngState;
+  printf("ok: where a tree's rows are\n");
+}

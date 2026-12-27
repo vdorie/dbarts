@@ -3026,20 +3026,20 @@ static void testWideCategorical(ext_rng* rng) {
 
   // partition and reachability with direction bits past 31
   std::vector<index_t> indices(n);
-  Tree tree;
-  tree.initialize(indices.data(), n, rowScratch(n));
+  RowedTree tree;
+  tree.initialize(n);
   Rule rule;
   rule.variableIndex = 0;
   rule.setCategoryDirections((1ull << 1) | (1ull << 40) | (1ull << 52));
   tree.birth(store, 0, rule, y.data(), nullptr);
   const Node& left(tree.at(tree.at(0).leftChild));
   const Node& right(tree.at(tree.at(0).leftChild + 1));
-  check(right.numObservations() == 8 * 3 &&
-          left.numObservations() == n - 8 * 3,
+  check(right.numObservations == 8 * 3 &&
+          left.numObservations == n - 8 * 3,
         "wide mask partitions by high bits");
   bool sidesMatch = true;
-  for (size_t i = right.begin; i < right.end; ++i) {
-    size_t category = tree.indices[i] % K;
+  for (index_t i : tree.rowsUnder(tree.at(0).leftChild + 1)) {
+    size_t category = i % K;
     sidesMatch &= category == 1 || category == 40 || category == 52;
   }
   check(sidesMatch, "right side holds only right-bound categories");
@@ -3065,8 +3065,8 @@ static void testWideCategorical(ext_rng* rng) {
   // each pattern bit is marginally exactly 1/2 under the uniform prior on
   // nonempty assignments; guards against draw schemes that pin low bits
   // for wide masks
-  Tree drawTree;
-  drawTree.initialize(indices.data(), n, rowScratch(n));
+  RowedTree drawTree;
+  drawTree.initialize(n);
   CGMTreePrior prior;
   const int numDraws = 20000;
   std::vector<int> bitCounts(K, 0);
@@ -3099,9 +3099,8 @@ static void testWideCategorical(ext_rng* rng) {
   flat[0].mask = ((1ull << K) - 1ull) & ~1ull;
   check(flatTreeIsWellFormed(store, flat.data(), flat.size()),
         "all-but-one mask is well formed");
-  Tree rebuilt;
-  std::vector<index_t> rebuiltIndices(n);
-  rebuilt.initialize(rebuiltIndices.data(), n, rowScratch(n));
+  RowedTree rebuilt;
+  rebuilt.initialize(n);
   std::vector<double> rebuiltParams;
   check(rebuilt.buildFromFlat(store, flat.data(), flat.size(), rebuiltParams),
         "wide mask rebuilds from flat");
@@ -3619,7 +3618,9 @@ static void testActiveRowsOnGrownForest() {
   auto countInactiveOnly = [&](const double* mask) {
     size_t inactiveOnly = 0;
     for (size_t t = 0; t < options.numTrees; ++t)
-      inactiveOnly += countWeightlessLeaves(sampler.chain(0).tree(t), mask);
+      inactiveOnly += countWeightlessLeaves(
+        sampler.chain(0).tree(t), TestPeer::leafOfRows(sampler.chain(0), 0, t),
+        mask);
     return inactiveOnly;
   };
   auto occupied = [&]() {
@@ -3769,7 +3770,8 @@ static void testMembershipAcrossForests() {
       sampler.run(1, 0, results);
       for (size_t t = 0; t < spec.tau.numTrees; ++t) {
         const Tree& tree(TestPeer::forestTree(sampler.chain(0), 1, t));
-        held += countWeightlessLeaves(tree, weighted);
+        held += countWeightlessLeaves(
+          tree, TestPeer::leafOfRows(sampler.chain(0), 1, t), weighted);
         occupied = occupied && tree.bottomNodesAreOccupied();
       }
     }
@@ -7404,17 +7406,16 @@ static void testForestWeights() {
       if (sMask[i] == 0.0 && std::fabs(ySub[i]) > 1.0e200) substituted = true;
     check(substituted, "the excluded rows really carry substituted responses");
 
-    std::vector<index_t> indicesA(m), indicesB(m);
-    Tree treeA, treeB;
-    treeA.initialize(indicesA.data(), m, rowScratch(m));
-    treeB.initialize(indicesB.data(), m, rowScratch(m));
+    RowedTree treeA, treeB;
+    treeA.initialize(m);
+    treeB.initialize(m);
     Rule rule;
     rule.variableIndex = 0;
     rule.setSplitIndex(static_cast<int32_t>(store.numCuts[0] / 2));
     treeA.birth(store, 0, rule, yBase.data(), wBase.data());
     treeB.birth(store, 0, rule, ySub.data(), wSub.data());
-    treeA.setNodeAverages(yBase.data(), wBase.data());
-    treeB.setNodeAverages(ySub.data(), wSub.data());
+    treeA.sumLeavesUnder(0, yBase.data(), wBase.data());
+    treeB.sumLeavesUnder(0, ySub.data(), wSub.data());
     treeA.bottomScratch.clear();
     treeA.fillBottom(0, treeA.bottomScratch);
     treeB.bottomScratch.clear();
@@ -7425,7 +7426,7 @@ static void testForestWeights() {
     for (size_t b = 0; b < treeA.bottomScratch.size() && invariant; ++b) {
       const Node& na(treeA.at(treeA.bottomScratch[b]));
       const Node& nb(treeB.at(treeB.bottomScratch[b]));
-      invariant = na.numObservations() > 0 &&
+      invariant = na.numObservations > 0 &&
                   na.sumWeights == nb.sumWeights &&
                   na.sumWeightedResponse == nb.sumWeightedResponse &&
                   std::isfinite(nb.sumWeightedResponse);
@@ -8055,8 +8056,7 @@ static void testMultinomial(ext_rng* rng) {
       forests[k].totalFits = f[k];
       forests[k].indexBuffer.assign(n, 0);
       forests[k].trees.resize(1);
-      forests[k].trees[0].initialize(forests[k].indexBuffer.data(), n,
-                                     rowScratch(n));
+      forests[k].trees[0].initialize(n);
       forests[k].muByTree.assign(1, std::vector<double>(1, leafValue[k]));
     }
 
@@ -8465,12 +8465,10 @@ static void buildSeamForests(std::vector<Forest<ConstantGaussianLeaf>>& forests,
     forests[k].leaf.scale = scale;
     forests[k].k = leafK;
     forests[k].totalFits = fits[k];
-    forests[k].indexBuffer.assign(n * numTrees, 0);
     forests[k].trees.resize(numTrees);
     forests[k].muByTree.assign(numTrees, std::vector<double>(1, 0.0));
     for (size_t t = 0; t < numTrees; ++t) {
-      forests[k].trees[t].initialize(forests[k].indexBuffer.data() + t * n, n,
-                                     rowScratch(n));
+      forests[k].trees[t].initialize(n);
       forests[k].muByTree[t][0] = leaves[k][t];
     }
   }
@@ -16080,7 +16078,7 @@ static void testForestsSharedTotal() {
         std::vector<int32_t> bottoms;
         tree.fillBottom(0, bottoms);
         for (int32_t b : bottoms) {
-          if (tree.at(b).numObservations() == 0) continue;
+          if (tree.at(b).numObservations == 0) continue;
           sumSquares += mu[static_cast<size_t>(b)] * mu[static_cast<size_t>(b)];
           count += 1.0;
         }

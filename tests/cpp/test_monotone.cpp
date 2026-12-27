@@ -18,15 +18,14 @@
 namespace {
 
 struct TestTree {
-  std::vector<index_t> index;
-  Tree tree;
+  RowedTree tree;
   const ColumnStore* store;
   std::vector<double> y;
 
   explicit TestTree(const ColumnStore& s)
-      : index(s.numObservations), store(&s), y(s.numObservations, 0.0) {
-    tree.initialize(index.data(), s.numObservations, rowScratch(s.numObservations));
-    tree.computeLeafStats(0, y.data(), nullptr);
+      : store(&s), y(s.numObservations, 0.0) {
+    tree.initialize(s.numObservations);
+    tree.sumLeavesUnder(0, y.data(), nullptr);
   }
   std::int32_t split(std::int32_t node, std::int32_t var, std::int32_t cut) {
     Rule rule;
@@ -1092,17 +1091,18 @@ const char* arrivalDifference(Arrival& a, Arrival& b) {
       for (int which = 0; which < 2; ++which) {
         const Tree& tree = (which == 0 ? sa : sb).chain(c).tree(t);
         const auto& leaf = which == 0 ? la : lb;
-        std::vector<std::int32_t> bottoms;
-        tree.fillBottom(0, bottoms);
-        size_t numRows = 0;
-        for (std::int32_t bottom : bottoms) {
-          const Node& node(tree.at(bottom));
-          numRows += node.numObservations();
-          for (size_t m = node.begin; m < node.end; ++m)
-            if (leaf[tree.indices[m]] != static_cast<std::uint32_t>(bottom))
-              return "partition against its map";
+        const ColumnStore& data = (which == 0 ? sa : sb).data();
+        std::vector<size_t> counts(tree.nodes.size(), 0);
+        for (size_t i = 0; i < n; ++i) {
+          const std::int32_t held = static_cast<std::int32_t>(leaf[i]);
+          if (tree.findBottomNodeForObservation(data, i) != held)
+            return "map against its tree";
+          ++counts[leaf[i]];
         }
-        if (numRows != n) return "partition against its map";
+        for (size_t node = 0; node < counts.size(); ++node)
+          if (counts[node] > 0 &&
+              counts[node] != tree.nodes[node].numObservations)
+            return "map against its counts";
       }
     }
   }
@@ -1665,12 +1665,11 @@ static void testMonotoneMoveClosedForm() {
       leaf.directions = {1, 0};
       leaf.cInflation = c;
       leaf.prior = which;
-      std::vector<index_t> idx(n);
-      Tree tree;
+      RowedTree tree;
       std::int32_t a = 0, b = 0, b1 = 0, b2 = 0;
       auto build = [&]() {
-        tree.initialize(idx.data(), n, rowScratch(n));
-        tree.computeLeafStats(0, y.data(), weights.data());
+        tree.initialize(n);
+        tree.sumLeavesUnder(0, y.data(), weights.data());
         Rule rule;
         rule.variableIndex = 0;
         rule.setSplitIndex(19);
@@ -1697,7 +1696,7 @@ static void testMonotoneMoveClosedForm() {
         ext_rng_setSeed(rng, seed);
         leaf.count.downSets = 777777;
         bool stepTaken = false, wasBirth = true;
-        alpha = birthOrDeathMove(ctx, leaf, rng, tree, y.data(),
+        alpha = birthOrDeathMove(ctx, leaf, rng, tree, tree.rows(), y.data(),
                                  std::sqrt(sig2), &stepTaken, &wasBirth);
         died = !wasBirth;
         counted = leaf.count.downSets != 777777;
@@ -1986,8 +1985,7 @@ static void testMonotoneSeamDeepTail() {
   leaf.data = &store;
   leaf.directions = {1};
   leaf.cInflation = c;
-  std::vector<index_t> idx(n);
-  Tree tree;
+  RowedTree tree;
   auto split = [&](std::int32_t node, std::int32_t cut) {
     Rule rule;
     rule.variableIndex = 0;
@@ -2002,8 +2000,8 @@ static void testMonotoneSeamDeepTail() {
   // one split at x = 0.1: 40 rows below, 360 above sitting delta lower
   for (double delta : {0.25, 0.6, 1.4}) {
     for (size_t i = 0; i < n; ++i) y[i] = x[i] <= 0.1 ? 0.5 : 0.5 - delta;
-    tree.initialize(idx.data(), n, rowScratch(n));
-    tree.computeLeafStats(0, y.data(), weights.data());
+    tree.initialize(n);
+    tree.sumLeavesUnder(0, y.data(), weights.data());
     std::int32_t lower = split(0, 3), upper = lower + 1;
     const Node& nL = tree.at(lower);
     const Node& nR = tree.at(upper);
@@ -2026,8 +2024,8 @@ static void testMonotoneSeamDeepTail() {
   for (double z : {9.0, 25.0}) {
     for (size_t i = 0; i < n; ++i)
       y[i] = x[i] <= 0.5 ? 0.0 : (x[i] <= 0.75 ? -0.2 : 0.1);
-    tree.initialize(idx.data(), n, rowScratch(n));
-    tree.computeLeafStats(0, y.data(), weights.data());
+    tree.initialize(n);
+    tree.sumLeavesUnder(0, y.data(), weights.data());
     std::int32_t a = split(0, 19), b = a + 1;
     std::int32_t b1 = split(b, 29), b2 = b1 + 1;
     const Node& n1 = tree.at(b1);
@@ -2047,8 +2045,8 @@ static void testMonotoneSeamDeepTail() {
     ++checked;
 
     // the merged leaf B under the same frozen bound, 45 sd above its mean
-    tree.initialize(idx.data(), n, rowScratch(n));
-    tree.computeLeafStats(0, y.data(), weights.data());
+    tree.initialize(n);
+    tree.sumLeavesUnder(0, y.data(), weights.data());
     a = split(0, 19);
     b = a + 1;
     const Node& nB = tree.at(b);
@@ -2316,11 +2314,9 @@ bool chainMatchesItsTrees(MonotoneSampler& sampler, std::size_t c,
     const Tree& tree = chain.tree(t);
     const auto leaf = TestPeer::leafOf(chain, t);
     std::vector<double>& mu = TestPeer::muByTree(chain, t);
-    std::vector<std::int32_t> bottoms;
-    tree.fillBottom(0, bottoms);
-    for (std::int32_t b : bottoms)
-      for (std::size_t m = tree.at(b).begin; m < tree.at(b).end; ++m)
-        ok = ok && leaf[tree.indices[m]] == static_cast<std::uint32_t>(b);
+    for (std::size_t i = 0; i < n; ++i)
+      ok = ok && static_cast<std::int32_t>(leaf[i]) ==
+                   tree.findBottomNodeForObservation(data, i);
     ok = ok && mu.size() >= tree.nodes.size() &&
          monotoneTreeIsFeasible(tree, data, dir, mu.data());
     for (std::size_t i = 0; i < n; ++i) gather[i] += mu[leaf[i]];
@@ -2652,7 +2648,7 @@ static void testSlowCountTally() {
 // The cut on var that sends the number of node's rows nearest want left.
 static std::int32_t cutHolding(const TestTree& t, std::int32_t node,
                                std::int32_t var, size_t want) {
-  const Node& at = t.tree.at(node);
+  const std::vector<index_t> rows = t.tree.rowsUnder(node);
   std::int32_t best = 0;
   size_t bestMiss = std::numeric_limits<size_t>::max();
   std::int32_t numCuts =
@@ -2662,10 +2658,9 @@ static std::int32_t cutHolding(const TestTree& t, std::int32_t node,
     rule.variableIndex = var;
     rule.setSplitIndex(s);
     size_t left = 0;
-    for (size_t k = at.begin; k < at.end; ++k)
+    for (index_t i : rows)
       left += !t.tree.ruleSendsRight(
-        *t.store, rule,
-        t.store->codeAt(static_cast<size_t>(var), t.tree.indices[k]));
+        *t.store, rule, t.store->codeAt(static_cast<size_t>(var), i));
     size_t miss = left > want ? left - want : want - left;
     if (miss < bestMiss) {
       bestMiss = miss;
@@ -2689,14 +2684,15 @@ static std::vector<double> leafValues(const Tree& tree,
 }
 
 // The sum over rows of weight times the leaf value a row reaches.
-static double weightedTotal(const Tree& tree, const std::vector<double>& mu,
+static double weightedTotal(const RowedTree& tree,
+                            const std::vector<double>& mu,
                             const double* weights) {
   std::vector<std::int32_t> leaves;
   tree.fillBottom(0, leaves);
   double total = 0.0;
   for (std::int32_t l : leaves)
-    for (size_t k = tree.at(l).begin; k < tree.at(l).end; ++k)
-      total += (weights == nullptr ? 1.0 : weights[tree.indices[k]]) *
+    for (const index_t i : tree.rowsUnder(l))
+      total += (weights == nullptr ? 1.0 : weights[i]) *
                mu[static_cast<size_t>(l)];
   return total;
 }
@@ -2709,10 +2705,11 @@ static void testMonotoneCollapse() {
                      std::vector<double>& mu,
                      const double* weights = nullptr) {
     mu.resize(t.tree.nodes.size(), 0.0);
-    return collapseMonotoneTree(t.tree, *t.store, dir, weights, mu);
+    return collapseMonotoneTree(t.tree, t.tree.rows(), *t.store, dir, weights,
+                                mu);
   };
   auto numRows = [](const TestTree& t, std::int32_t node) {
-    return static_cast<double>(t.tree.at(node).numObservations());
+    return static_cast<double>(t.tree.at(node).numObservations);
   };
   {  // the split itself: two leaves out of order across a monotone split, 15
      // and 116 rows, become one leaf at their mean by rows, unweighted and
@@ -2811,7 +2808,7 @@ static void testMonotoneCollapse() {
     double rows[3];
     for (int k = 0; k < 3; ++k) rows[k] = numRows(t, leaves[k]);
     bool emptyLeaf = rows[1] == 0.0 && rows[0] > 0.0 && rows[2] > 0.0;
-    t.tree.collapseEmptyNodes(store, nullptr, params, 2);
+    t.tree.collapse(store, nullptr, params, 2);
     bool held = emptyLeaf && t.tree.at(low + 1).isBottom() &&
                 !t.tree.at(left).isBottom();
     for (int j = 0; j < 2; ++j)
@@ -2836,7 +2833,8 @@ static void testMonotoneCollapse() {
     mu[r2] = 0.45;
     mu[r2 + 1] = 0.7;
     double rightMean = 0.0;
-    t.tree.subtreeMergedParameter(left + 1, nullptr, mu, 1, &rightMean);
+    t.tree.subtreeMergedParameter(left + 1, t.tree.rowWeights(nullptr), mu, 1,
+                                  &rightMean);
     check(rightMean > 0.5 + 0.02 && collapse(t, first, mu) &&
             t.tree.at(left).isBottom() && !t.tree.at(r + 1).isBottom() &&
             mu[r2] == 0.45,
@@ -2855,8 +2853,10 @@ static void testMonotoneCollapse() {
     mu[r] = 0.0;
     mu[r + 1] = 0.4;
     double leftMean = 0.0, rightMean = 0.0;
-    t.tree.subtreeMergedParameter(left, nullptr, mu, 1, &leftMean);
-    t.tree.subtreeMergedParameter(left + 1, nullptr, mu, 1, &rightMean);
+    t.tree.subtreeMergedParameter(left, t.tree.rowWeights(nullptr), mu, 1,
+                                  &leftMean);
+    t.tree.subtreeMergedParameter(left + 1, t.tree.rowWeights(nullptr), mu, 1,
+                                  &rightMean);
     check(rightMean < 0.3 - 0.02 && leftMean < rightMean - 0.02 &&
             collapse(t, first, mu) && !t.tree.at(0).isBottom() &&
             t.tree.at(left).isBottom() && t.tree.at(left + 1).isBottom() &&
@@ -2869,8 +2869,7 @@ static void testMonotoneCollapse() {
     heavy.split(heavy.split(0, 0, cutHolding(heavy, 0, 0, 150)), 1, half);
     heavy.split(left + 1, 1, half);
     std::vector<double> w(300, 1.0), heavyMu(heavy.tree.nodes.size(), 0.0);
-    for (size_t k = heavy.tree.at(l).begin; k < heavy.tree.at(l).end; ++k)
-      w[heavy.tree.indices[k]] = 5.0;
+    for (const index_t i : heavy.tree.rowsUnder(l)) w[i] = 5.0;
     heavyMu[l] = 0.3;
     heavyMu[r + 1] = 0.4;
     check(collapse(heavy, first, heavyMu, w.data()) &&
@@ -2889,7 +2888,8 @@ static void testMonotoneCollapse() {
     mu[low + 1] = 0.35;
     mu[left + 1] = 0.45;
     double abMean = 0.0;
-    t.tree.subtreeMergedParameter(low, nullptr, mu, 1, &abMean);
+    t.tree.subtreeMergedParameter(low, t.tree.rowWeights(nullptr), mu, 1,
+                                  &abMean);
     check(abMean < 0.35 - 0.02 && collapse(t, rising, mu) &&
             !t.tree.at(0).isBottom() && !t.tree.at(left).isBottom() &&
             t.tree.at(low).isBottom() && mu[low] == abMean,

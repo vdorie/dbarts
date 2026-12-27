@@ -1338,10 +1338,9 @@ void runMaskPoolCompactionArm() {
   check(store.build(x.data(), n, 1, 10, false, types) &&
           store.columnIsPooled(0),
         "allocation failure, mask pool: the factor's masks are pooled");
-  std::vector<index_t> indices(n);
   // the root sends categories 1 and 40 right, its left child 2 and 3
-  auto grow = [&](Tree& tree) {
-    tree.initialize(indices.data(), n, rowScratch(n));
+  auto grow = [&](RowedTree& tree) {
+    tree.initialize(n);
     for (int g = 0; g < 200; ++g) tree.allocateMask(2);
     std::int32_t node = 0;
     for (std::uint32_t first : {1u, 2u}) {
@@ -1366,7 +1365,7 @@ void runMaskPoolCompactionArm() {
   };
   long allocations = 0;
   {
-    Tree tree;
+    RowedTree tree;
     grow(tree);
     std::vector<std::uint64_t> before = ruleWords(tree);
     allocations =
@@ -1378,7 +1377,7 @@ void runMaskPoolCompactionArm() {
   long failed = 0, intact = 0;
   bool otherException = false;
   for (long k = 1; k <= allocations; ++k) {
-    Tree tree;
+    RowedTree tree;
     grow(tree);
     std::vector<std::uint64_t> before = ruleWords(tree);
     bool reached = false;

@@ -33,18 +33,6 @@ struct FuzzArena {
   }
 };
 
-// owner[i] <- the bottom node whose index range currently holds observation i,
-// read off the live partition alone.
-static void fuzzFillOwner(const Tree& t, int32_t i, std::vector<int32_t>& owner) {
-  const Node& nd(t.at(i));
-  if (nd.isBottom()) {
-    for (size_t m = nd.begin; m < nd.end; ++m) owner[t.indices[m]] = i;
-    return;
-  }
-  fuzzFillOwner(t, nd.leftChild, owner);
-  fuzzFillOwner(t, nd.leftChild + 1, owner);
-}
-
 // The state a rejected or abandoned mutation must leave untouched. An earlier
 // fingerprint carried codes, cuts, sigma and TestPeer::treeFits, which is
 // forest 0 alone: a rollback that restored mu and left tau routed by the
@@ -55,22 +43,21 @@ static void fuzzFillOwner(const Tree& t, int32_t i, std::vector<int32_t>& owner)
 // testSnapshotCoversEveryFamily is the gate that each captured family, when
 // perturbed alone, makes the comparison false.
 
-// One arena node's structure: the split rule and the index range it owns.
+// One arena node's structure: the split rule and how many rows it holds.
 struct FuzzNode {
   int32_t leftChild = invalidNode;
   int32_t variable = invalidVariable;
   std::uint64_t bits = 0;
-  size_t begin = 0, end = 0;
+  size_t numObservations = 0;
   bool operator==(const FuzzNode&) const = default;
 };
 
-// One tree's live geometry: its arena, its pooled-mask pool, and its index
-// buffer. A leaf's rows ascend, so a rollback that re-routes a tree from its
-// root brings back the buffer itself and not each leaf's members alone.
+// One tree's live geometry: its arena, its pooled-mask pool, and the leaf it
+// has each row in (TestPeer::leafOfRows).
 struct FuzzTree {
   std::vector<FuzzNode> nodes;
   std::vector<std::uint64_t> maskPool;
-  std::vector<index_t> indices;
+  std::vector<int32_t> leafOf;
   bool operator==(const FuzzTree&) const = default;
 };
 
@@ -95,16 +82,16 @@ struct FuzzSnapshot {
   FuzzGeometry geom;
 };
 
-static FuzzTree fuzzCaptureTree(const Tree& tree, size_t n) {
+static FuzzTree fuzzCaptureTree(const Tree& tree, std::vector<int32_t> leafOf) {
   FuzzTree out;
   out.nodes.resize(tree.nodes.size());
   for (size_t i = 0; i < tree.nodes.size(); ++i) {
     const Node& nd(tree.nodes[i]);
     out.nodes[i] = FuzzNode{nd.leftChild, nd.rule.variableIndex, nd.rule.bits,
-                            nd.begin, nd.end};
+                            nd.numObservations};
   }
   out.maskPool = tree.maskPool;
-  out.indices.assign(tree.indices, tree.indices + n);
+  out.leafOf = std::move(leafOf);
   return out;
 }
 
@@ -127,7 +114,8 @@ static FuzzSnapshot<S> fuzzCapture(S& s) {
       size_t numTrees = ch.numTreesInForest(f);
       std::vector<FuzzTree> trees(numTrees);
       for (size_t t = 0; t < numTrees; ++t)
-        trees[t] = fuzzCaptureTree(ch.treeInForest(f, t), n);
+        trees[t] = fuzzCaptureTree(ch.treeInForest(f, t),
+                                   TestPeer::leafOfRows(ch, f, t));
       g.trees[c].push_back(std::move(trees));
       std::vector<double> slab(n * numTrees);
       TestPeer::forestTreeFits(ch, f, slab.data());
@@ -137,8 +125,8 @@ static FuzzSnapshot<S> fuzzCapture(S& s) {
     if (!ch.hasVarianceForest()) continue;
     size_t m = ch.numVarianceTrees();
     for (size_t j = 0; j < m; ++j)
-      g.varianceTrees[c].push_back(
-        fuzzCaptureTree(ch.varianceTree(j), n));
+      g.varianceTrees[c].push_back(fuzzCaptureTree(
+        ch.varianceTree(j), TestPeer::varianceLeafOfRows(ch, j)));
     const double* factors = TestPeer::varianceFactors(ch);
     g.varianceFactors[c].assign(factors, factors + m * n);
     const double* combined = TestPeer::varianceFits(ch);
@@ -161,35 +149,39 @@ static bool fuzzSnapshotsEqual(const FuzzSnapshot<S>& a,
          statesAgree(a.state, b.state) && a.geom == b.geom;
 }
 
-// Every internal node's children must nest its index range exactly and every
-// leaf must be occupied; the running sum then equals n iff the leaves cover it.
+// Every internal node's children must have its rows between them and every leaf
+// must be occupied; the running sum then equals n iff the leaves cover it.
 static bool fuzzSubtreeCovers(const Tree& t, int32_t i, size_t& leafObs) {
   const Node& nd(t.at(i));
   if (nd.isBottom()) {
-    if (nd.numObservations() == 0) return false;
-    leafObs += nd.numObservations();
+    if (nd.numObservations == 0) return false;
+    leafObs += nd.numObservations;
     return true;
   }
   const Node& lo(t.at(nd.leftChild));
   const Node& hi(t.at(nd.leftChild + 1));
-  if (lo.begin != nd.begin || hi.end != nd.end || lo.end != hi.begin)
+  if (lo.numObservations + hi.numObservations != nd.numObservations)
     return false;
   return fuzzSubtreeCovers(t, nd.leftChild, leafObs) &&
          fuzzSubtreeCovers(t, nd.leftChild + 1, leafObs);
 }
 
-// Routing agreement: the partition a tree HOLDS must be the partition its split
-// rules DESCRIBE. fuzzSubtreeCovers is interval arithmetic over index ranges
-// and never consults a rule, so a partition left over from the previous
-// predictors satisfies it exactly; this re-descends every observation through
-// the rules against the current codes and demands it land in the leaf that owns
-// it. That is the invariant a missed re-route violates.
+// Routing agreement: each row must be in the leaf the tree's rules take it to.
+// fuzzSubtreeCovers adds counts and never consults a rule, so rows left where
+// the previous predictors had them satisfy it exactly; this descends every
+// observation through the rules against the current codes and demands it land
+// in the leaf `leafOf` has it in, and that each leaf's count is that of its
+// rows. That is the invariant a row not placed again violates.
 static bool fuzzTreeRoutesCorrectly(const Tree& t, const ColumnStore& data,
-                                    size_t n, std::vector<int32_t>& owner) {
-  owner.assign(n, invalidNode);
-  fuzzFillOwner(t, 0, owner);
-  for (size_t i = 0; i < n; ++i)
-    if (t.findBottomNodeForObservation(data, i) != owner[i]) return false;
+                                    const std::vector<int32_t>& leafOf) {
+  std::vector<size_t> counts(t.nodes.size(), 0);
+  for (size_t i = 0; i < leafOf.size(); ++i) {
+    if (t.findBottomNodeForObservation(data, i) != leafOf[i]) return false;
+    ++counts[static_cast<size_t>(leafOf[i])];
+  }
+  for (size_t node = 0; node < counts.size(); ++node)
+    if (counts[node] > 0 && counts[node] != t.nodes[node].numObservations)
+      return false;
   return true;
 }
 
@@ -212,9 +204,9 @@ static const char* fuzzInvariantViolation(S& s, const double* z, size_t sweeps,
         const Tree& tree(ch.treeInForest(f, t));
         if (!tree.bottomNodesAreOccupied()) return "empty leaf";
         size_t leafObs = 0;
-        if (tree.at(0).begin != 0 || tree.at(0).end != n ||
+        if (tree.at(0).numObservations != n ||
             !fuzzSubtreeCovers(tree, 0, leafObs) || leafObs != n)
-          return "partition does not cover n";
+          return "a tree's counts do not add to n";
       }
       size_t slot = c * ch.numForests() + f;
       if (scaleMax.size() <= slot) scaleMax.resize(slot + 1, 1.0);
@@ -265,16 +257,16 @@ static const char* fuzzInvariantViolation(S& s, const double* z, size_t sweeps,
           return "fitsWithoutOffset != the amplitude blend of forest totals";
       }
     }
-    std::vector<int32_t> owner;
     for (size_t f = 0; f < ch.numForests(); ++f)
       for (size_t t = 0; t < ch.numTreesInForest(f); ++t)
-        if (!fuzzTreeRoutesCorrectly(ch.treeInForest(f, t),
-                                     s.data(), n, owner))
+        if (!fuzzTreeRoutesCorrectly(ch.treeInForest(f, t), s.data(),
+                                     TestPeer::leafOfRows(ch, f, t)))
           return "mean tree routes an observation to a foreign leaf";
     if (!ch.hasVarianceForest()) continue;
     size_t m = ch.numVarianceTrees();
     for (size_t j = 0; j < m; ++j)
-      if (!fuzzTreeRoutesCorrectly(ch.varianceTree(j), s.data(), n, owner))
+      if (!fuzzTreeRoutesCorrectly(ch.varianceTree(j), s.data(),
+                                   TestPeer::varianceLeafOfRows(ch, j)))
         return "variance tree routes an observation to a foreign leaf";
     // s^2(x_i) is maintained incrementally across a sweep and recomputed as the
     // fresh product at its end, so it must equal that product exactly here; a
@@ -1449,14 +1441,14 @@ static void testSnapshotCoversEveryFamily() {
          std::vector<FuzzNode>& nodes(t.geom.trees[0][1][0].nodes);
          nodes[fuzzFirstInternal(nodes)].bits ^= 1;
        }},
-      {"a mean partition range",
-       [](FuzzSnap& t) { ++t.geom.trees[0][0][0].nodes[0].end; }},
-      {"a tau partition range",
-       [](FuzzSnap& t) { ++t.geom.trees[0][1][0].nodes[0].end; }},
+      {"a mean row count",
+       [](FuzzSnap& t) { ++t.geom.trees[0][0][0].nodes[0].numObservations; }},
+      {"a tau row count",
+       [](FuzzSnap& t) { ++t.geom.trees[0][1][0].nodes[0].numObservations; }},
       {"a mean leaf assignment",
-       [](FuzzSnap& t) { ++t.geom.trees[0][0][0].indices[0]; }},
+       [](FuzzSnap& t) { ++t.geom.trees[0][0][0].leafOf[0]; }},
       {"a tau leaf assignment",
-       [](FuzzSnap& t) { ++t.geom.trees[0][1][0].indices[0]; }},
+       [](FuzzSnap& t) { ++t.geom.trees[0][1][0].leafOf[0]; }},
       {"a pooled mask word",
        [](FuzzSnap& t) { t.geom.trees[0][0][0].maskPool.push_back(1ull); }},
       {"mean tree fits", [](FuzzSnap& t) { t.geom.fits[0][0][0] += 1.0; }},
@@ -1465,7 +1457,7 @@ static void testSnapshotCoversEveryFamily() {
       {"tau totalFits", [](FuzzSnap& t) { t.geom.totals[0][1][0] += 1.0; }},
       {"chain 1's tau fits", [](FuzzSnap& t) { t.geom.fits[1][1][0] += 1.0; }},
       {"chain 1's tau partition",
-       [](FuzzSnap& t) { ++t.geom.trees[1][1][0].indices[0]; }},
+       [](FuzzSnap& t) { ++t.geom.trees[1][1][0].leafOf[0]; }},
     });
     for (size_t c = 0; c < 2; ++c) ext_rng_destroy(rngs[c]);
   }
@@ -1487,24 +1479,30 @@ static void testSnapshotCoversEveryFamily() {
     check(base.geom.varianceTrees[0].size() == 8,
           "the snapshot captured every variance tree");
 
-    fuzzCheckFamilies(base, {
-      {"a persisted variance leaf", [](FuzzSnap& t) {
-         std::vector<FlatNode>& tree(t.state.chains[0].varianceTrees[0]);
-         tree[fuzzFirstFlatLeaf(tree)].value += 1.0;
-       }},
-      {"a variance split rule", [](FuzzSnap& t) {
-         std::vector<FuzzNode>& nodes(t.geom.varianceTrees[0][0].nodes);
-         nodes[fuzzFirstInternal(nodes)].bits ^= 1;
-       }},
-      {"a variance partition range",
-       [](FuzzSnap& t) { ++t.geom.varianceTrees[0][0].nodes[0].end; }},
-      {"a variance leaf assignment",
-       [](FuzzSnap& t) { ++t.geom.varianceTrees[0][0].indices[0]; }},
-      {"a variance factor",
-       [](FuzzSnap& t) { t.geom.varianceFactors[0][0] += 1.0; }},
-      {"the combined variance",
-       [](FuzzSnap& t) { t.geom.varianceFits[0][0] += 1.0; }},
-    });
+    fuzzCheckFamilies(
+      base,
+      {
+        {"a persisted variance leaf",
+         [](FuzzSnap& t) {
+           std::vector<FlatNode>& tree(t.state.chains[0].varianceTrees[0]);
+           tree[fuzzFirstFlatLeaf(tree)].value += 1.0;
+         }},
+        {"a variance split rule",
+         [](FuzzSnap& t) {
+           std::vector<FuzzNode>& nodes(t.geom.varianceTrees[0][0].nodes);
+           nodes[fuzzFirstInternal(nodes)].bits ^= 1;
+         }},
+        {"a variance row count",
+         [](FuzzSnap& t) {
+           ++t.geom.varianceTrees[0][0].nodes[0].numObservations;
+         }},
+        {"a variance leaf assignment",
+         [](FuzzSnap& t) { ++t.geom.varianceTrees[0][0].leafOf[0]; }},
+        {"a variance factor",
+         [](FuzzSnap& t) { t.geom.varianceFactors[0][0] += 1.0; }},
+        {"the combined variance",
+         [](FuzzSnap& t) { t.geom.varianceFits[0][0] += 1.0; }},
+      });
     ext_rng_destroy(rng);
   }
 
@@ -1851,9 +1849,8 @@ static void testPerObservationMaskExactness() {
 // One tree's untouched-tree families: everything an untouched tree must carry
 // through a transaction unchanged.
 struct F6Tree {
-  std::vector<FuzzNode> nodes;   // split rules and index ranges
-  std::vector<index_t> indices;  // the raw index buffer, within-leaf order too
-  std::vector<double> fits;      // the tree's own fit slab
+  FuzzTree tree;             // split rules, counts and the leaf of every row
+  std::vector<double> fits;  // the tree's own fit slab
   bool operator==(const F6Tree&) const = default;
 };
 
@@ -1894,15 +1891,9 @@ static F6Capture f6Capture(Sampler<ConstantGaussianLeaf>& s) {
       size_t m = ch.numVarianceTrees();
       out.varianceTrees[c].resize(m);
       for (size_t j = 0; j < m; ++j) {
-        const Tree& tree(ch.varianceTree(j));
         F6Tree& e(out.varianceTrees[c][j]);
-        e.nodes.resize(tree.nodes.size());
-        for (size_t i = 0; i < tree.nodes.size(); ++i) {
-          const Node& nd(tree.nodes[i]);
-          e.nodes[i] = FuzzNode{nd.leftChild, nd.rule.variableIndex,
-                                nd.rule.bits, nd.begin, nd.end};
-        }
-        e.indices.assign(tree.indices, tree.indices + n);
+        e.tree = fuzzCaptureTree(ch.varianceTree(j),
+                                 TestPeer::varianceLeafOfRows(ch, j));
         e.fits.assign(factors + j * n, factors + (j + 1) * n);
       }
       const double* combined = TestPeer::varianceFits(ch);
@@ -1914,15 +1905,9 @@ static F6Capture f6Capture(Sampler<ConstantGaussianLeaf>& s) {
       TestPeer::forestTreeFits(ch, f, slab.data());
       std::vector<F6Tree> forestTrees(numTrees);
       for (size_t t = 0; t < numTrees; ++t) {
-        const Tree& tree(ch.treeInForest(f, t));
         F6Tree& e(forestTrees[t]);
-        e.nodes.resize(tree.nodes.size());
-        for (size_t i = 0; i < tree.nodes.size(); ++i) {
-          const Node& nd(tree.nodes[i]);
-          e.nodes[i] = FuzzNode{nd.leftChild, nd.rule.variableIndex,
-                                nd.rule.bits, nd.begin, nd.end};
-        }
-        e.indices.assign(tree.indices, tree.indices + n);
+        e.tree = fuzzCaptureTree(ch.treeInForest(f, t),
+                                 TestPeer::leafOfRows(ch, f, t));
         e.fits.assign(slab.begin() + static_cast<long>(t * n),
                       slab.begin() + static_cast<long>((t + 1) * n));
       }
@@ -1934,8 +1919,8 @@ static F6Capture f6Capture(Sampler<ConstantGaussianLeaf>& s) {
 }
 
 // On the shipped (pruned) build: after an accepted transaction, a tree with
-// no split on a touched column is bitwise where it was - rules, index
-// ranges, the index buffer itself, its fit slab and its persisted leaf
+// no split on a touched column is bitwise where it was - rules, counts,
+// the leaf of every row, its fit slab and its persisted leaf
 // parameters - and if no tree of a forest splits on the column, that forest's
 // totalFits keeps every contribution bitwise, where an unpruned rebuild would
 // round trip it through a subtract and an add.
@@ -1986,7 +1971,7 @@ static void testUntouchedTreeExactness() {
             if (uses[column] != 0) { forestUntouched = false; continue; }
             ++skipped;
             check(before.trees[c][f][t] == after.trees[c][f][t],
-                  "an untouched tree's rules, ranges, indices and fits "
+                  "an untouched tree's rules, counts, rows and fits "
                   "are bitwise unchanged");
             check(f6FlatEqual(before.state.chains[c].forests[f].trees[t],
                               after.state.chains[c].forests[f].trees[t]),
@@ -2008,7 +1993,7 @@ static void testUntouchedTreeExactness() {
             if (uses[column] != 0) { varianceUntouched = false; continue; }
             ++varianceSkipped;
             check(before.varianceTrees[c][j] == after.varianceTrees[c][j],
-                  "an untouched variance tree's rules, ranges, indices and "
+                  "an untouched variance tree's rules, counts, rows and "
                   "factors are bitwise unchanged");
             check(f6FlatEqual(before.state.chains[c].varianceTrees[j],
                               after.state.chains[c].varianceTrees[j]),
@@ -2119,27 +2104,12 @@ static void testLinearCovariateMove() {
 // The two gates on the variance forest's half of the transaction: the
 // rollback identity and the recovery ordering.
 
-// Node-indexed leaf factors of variance tree j, read off the LIVE partition:
-// the same quantity the validate phase recovers, computed independently here
-// so this test compares against a value the engine did not hand us.
-static void f10NodeFactors(const Tree& tree, const double* factor,
-                           int32_t nodeIndex, std::vector<double>& out) {
-  const Node& node(tree.at(nodeIndex));
-  if (node.isBottom()) {
-    if (node.numObservations() > 0)
-      out[static_cast<size_t>(nodeIndex)] = factor[tree.indices[node.begin]];
-    return;
-  }
-  f10NodeFactors(tree, factor, node.leftChild, out);
-  f10NodeFactors(tree, factor, node.leftChild + 1, out);
-}
-
 // After an ACCEPTED transaction, every observation's factor is the
 // PRE-transaction factor of the leaf it now lands in. That is the ordering
-// claim - the recovery reads each leaf's current members before any partition
-// change - stated over a quantity a caller can see. Recovering after the
-// repartition instead reads the new partition's members out of the old leaves'
-// slots, which moves a factor wherever the partition moved.
+// claim - the recovery reads each leaf's current members before any row is
+// placed again - stated over a quantity a caller can see. Recovering after
+// instead reads the new members out of the old leaves' slots, which moves a
+// factor wherever a row changed leaves.
 static void testVarianceRecoveryOrdering() {
   rngState = 0x2D77C41B5E0093ull;
   const size_t n = 240, p = 4;
@@ -2164,11 +2134,11 @@ static void testVarianceRecoveryOrdering() {
       std::vector<std::vector<int32_t>> ownerBefore(m);
       const double* factorsBefore = TestPeer::varianceFactors(ch);
       for (size_t j = 0; j < m; ++j) {
-        const Tree& tree(ch.varianceTree(j));
-        nodeFactors[j].assign(tree.nodes.size(), 0.0);
-        f10NodeFactors(tree, factorsBefore + j * n, 0, nodeFactors[j]);
-        ownerBefore[j].assign(n, invalidNode);
-        fuzzFillOwner(tree, 0, ownerBefore[j]);
+        nodeFactors[j].assign(ch.varianceTree(j).nodes.size(), 0.0);
+        ownerBefore[j] = TestPeer::varianceLeafOfRows(ch, j);
+        for (size_t i = 0; i < n; ++i)
+          nodeFactors[j][static_cast<size_t>(ownerBefore[j][i])] =
+            factorsBefore[j * n + i];
       }
 
       if (s.updatePredictor(candidate.data(), &column, 1, false, false) !=
@@ -2178,9 +2148,9 @@ static void testVarianceRecoveryOrdering() {
       for (size_t i = 0; i < n; ++i) current[column * n + i] = candidate[i];
 
       const double* factorsAfter = TestPeer::varianceFactors(ch);
-      std::vector<int32_t> ownerAfter(n, invalidNode);
       for (size_t j = 0; j < m; ++j) {
-        fuzzFillOwner(ch.varianceTree(j), 0, ownerAfter);
+        const std::vector<int32_t> ownerAfter =
+          TestPeer::varianceLeafOfRows(ch, j);
         for (size_t i = 0; i < n; ++i) {
           if (ownerAfter[i] != ownerBefore[j][i]) ++moved;
           check(factorsAfter[j * n + i] ==
@@ -2192,18 +2162,18 @@ static void testVarianceRecoveryOrdering() {
     }
   }
   check(accepted > 0, "at least one transaction was accepted");
-  check(moved > 0, "the accepted transactions moved variance partitions");
+  check(moved > 0,
+        "the accepted transactions moved rows between variance leaves");
   ext_rng_destroy(r);
   printf("ok: variance recovery ordering (%zu accepted transactions, %zu "
          "observations changed variance leaves)\n", accepted, moved);
 }
 
 // A ROLLED BACK transaction leaves a heteroscedastic sampler bitwise where it
-// was, under the widened snapshot - which covers each variance tree's
-// partition (by leaf assignment), the per-tree factor slab and s^2(x). The
-// validate phase re-routes the variance trees before the veto fires, so
-// repartitionTrees has to put them back; without its variance arm s^2(x) stays
-// routed by the rejected proposal.
+// was, under the widened snapshot - which covers the leaf
+// each variance tree has a row in, the per-tree factor slab and s^2(x). The
+// validate phase judges the variance trees before the veto fires, so it must
+// place none of their rows.
 static void testVarianceRollback() {
   rngState = 0x71B9E0C33A4D15ull;
   const size_t n = 240, p = 4;
@@ -2212,16 +2182,14 @@ static void testVarianceRollback() {
   Sampler<ConstantGaussianLeaf>& s(*fixture.sampler);
   using Snap = FuzzSnapshot<Sampler<ConstantGaussianLeaf>>;
 
-  size_t rejected = 0, varianceRerouted = 0;
+  size_t rejected = 0, varianceJudged = 0;
   std::vector<std::uint32_t> uses(p);
   for (size_t column = 0; column < p; ++column) {
     // two levels of the existing grid: every tree splitting on the column
     // empties a leaf, so the whole transaction reverts
     std::vector<double> candidate(n);
     for (size_t i = 0; i < n; ++i) candidate[i] = i % 2 == 0 ? 0.25 : 0.75;
-    // a rollback only has variance partitions to restore where some variance
-    // tree splits on the column - the arm the repartition's variance step is
-    // load-bearing on
+    // only a variance tree that splits on the column is judged at all
     const auto& ch(s.chain(0));
     size_t varianceSplitters = 0;
     for (size_t j = 0; j < ch.numVarianceTrees(); ++j) {
@@ -2234,7 +2202,7 @@ static void testVarianceRollback() {
       s.updatePredictor(candidate.data(), &column, 1, false, false);
     if (res == PredictorUpdateResult::accepted) continue;
     ++rejected;
-    if (varianceSplitters > 0) ++varianceRerouted;
+    if (varianceSplitters > 0) ++varianceJudged;
     check(fuzzSnapshotsEqual(before, fuzzCapture(s)),
           "a rolled-back transaction leaves the variance forest bitwise");
   }
@@ -2252,10 +2220,10 @@ static void testVarianceRollback() {
     }
   }
   check(rejected > 0, "at least one transaction rolled back");
-  check(varianceRerouted > 0,
-        "at least one rollback had variance partitions to restore");
+  check(varianceJudged > 0,
+        "at least one rollback had judged variance trees");
   printf("ok: variance rollback identity (%zu rolled-back transactions, %zu "
-         "with variance partitions to restore)\n", rejected, varianceRerouted);
+         "with variance trees judged)\n", rejected, varianceJudged);
 }
 
 static void testMutationFuzzer(int numSeeds) {

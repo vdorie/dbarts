@@ -265,6 +265,8 @@ struct Forest {
   double kNumLeaves = 0.0;
 
   std::vector<Tree> trees;
+  // each tree's list of its rows (StoredRows); empty for the constant leaf,
+  // whose rows leafOf has
   std::vector<index_t> indexBuffer;
   // dense per-tree fit slab (numObservations x numTrees, tree-major); empty for
   // the constant leaf, which carries muByTree + leafOf instead
@@ -2383,14 +2385,14 @@ struct MultinomialForestCombiner : ForestCombiner<L, ResidT> {
           const double factor = treeScaleFactor(forest, t);
           const double weight = 1.0 / (factor * factor);
           for (int32_t nodeIndex : tree.bottomScratch) {
-            if (tree.at(nodeIndex).numObservations() == 0) continue;
+            if (tree.at(nodeIndex).numObservations == 0) continue;
             leafCount += weight;
             leafSum += weight * mu[static_cast<std::size_t>(nodeIndex)];
           }
           continue;
         }
         for (int32_t nodeIndex : tree.bottomScratch) {
-          if (tree.at(nodeIndex).numObservations() == 0) continue;
+          if (tree.at(nodeIndex).numObservations == 0) continue;
           leafCount += 1.0;
           leafSum += mu[static_cast<std::size_t>(nodeIndex)];
         }
@@ -2411,7 +2413,7 @@ struct MultinomialForestCombiner : ForestCombiner<L, ResidT> {
         Tree& tree = forest.trees[t];
         std::vector<double>& mu = forest.muByTree[t];
         for (int32_t nodeIndex : tree.bottomScratch) {
-          if (tree.at(nodeIndex).numObservations() == 0) continue;
+          if (tree.at(nodeIndex).numObservations == 0) continue;
           mu[static_cast<std::size_t>(nodeIndex)] += perTree;
         }
       }

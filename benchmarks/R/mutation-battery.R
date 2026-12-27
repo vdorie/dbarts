@@ -144,8 +144,10 @@ mutations <- list(
       "    census::NormalizerRecord record;\n",
       "#endif\n",
       "    try {\n",
-      "      BranchScore newScore =\n",
-      "        logLikelihoodForBranch(ctx, leaf, tree, nodeToChange, y, sigma);\n",
+      "      const index_t* newRows = nullptr;\n",
+      "      if constexpr (!scoresFromSums<L>) newRows = rows.split(ctx.data, tree);\n",
+      "      BranchScore newScore = logLikelihoodForBranch(\n",
+      "        ctx, leaf, tree, nodeToChange, newRows, y, sigma);\n",
       "      double transitionProbabilityOfBirthStepReverse =\n",
       "        probabilityOfBirthStep(ctx, tree, true);\n",
       "      double reverseTransitionProbabilityOfSelectingNodeForBirth =\n",
@@ -165,8 +167,10 @@ mutations <- list(
       "    census::NormalizerRecord record;\n",
       "#endif\n",
       "    try {\n",
-      "      BranchScore newScore =\n",
-      "        logLikelihoodForBranch(ctx, leaf, tree, nodeToChange, y, sigma);\n",
+      "      const index_t* newRows = nullptr;\n",
+      "      if constexpr (!scoresFromSums<L>) newRows = rows.split(ctx.data, tree);\n",
+      "      BranchScore newScore = logLikelihoodForBranch(\n",
+      "        ctx, leaf, tree, nodeToChange, newRows, y, sigma);\n",
       "      double transitionProbabilityOfBirthStepReverse =\n",
       "        probabilityOfBirthStep(ctx, tree, true);"
     ),
@@ -965,13 +969,13 @@ mutations <- c(
     r3(
       "m72",
       "src/bartcore/sampler.hpp",
-      "        chains_[c]->repartitionTrees(revalidation[c]);\n",
-      "        (void) c;\n",
+      "        Chain<L, ResidT>::undoSplitMoves(state);\n",
+      "        (void) state;\n",
       c(
         kTests("test-sampler-predictors.R", "test-data-mixed-mutation.R"),
         kCpp()
       ),
-      "predictor rollback: trees not repartitioned after the restore"
+      "predictor rollback: splits left where the refused grid had moved them"
     ),
     r3(
       "m73",
@@ -1149,7 +1153,7 @@ mutations <- c(
     r3(
       "m90",
       "src/bartcore/tree.hpp",
-      "bool leafIsEmpty(int32_t i) const { return at(i).numObservations() == 0; }",
+      "bool leafIsEmpty(int32_t i) const { return at(i).numObservations == 0; }",
       "bool leafIsEmpty(int32_t i) const { return at(i).sumWeights <= 0.0; }",
       kScript("benchmarks/R/mask-redraw-exact.R", c("quick", "gaussian")),
       "membership rule: the moves' empty-leaf test reads weight, so a leaf of only switched-off rows is vetoed; killed by the mask-redraw gate's gaussian arm"

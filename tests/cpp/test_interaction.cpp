@@ -4,7 +4,7 @@
 // exact-posterior structure match. Needs the data/tree/model/moves layers but
 // not chain/sampler/facade, so a touch there does not force a recompile.
 #include "assert.hpp"
-#include "rowscratch.hpp"
+#include "rowed_tree.hpp"
 
 #include <cmath>
 #include <cstdint>
@@ -46,7 +46,7 @@ RefSet referenceAncestors(const Tree& tree, int32_t nodeIndex, size_t p) {
 }
 
 // birth helper: split nodeIndex on an ordinal variable at a cut index.
-void birthOrdinal(Tree& tree, const ColumnStore& store, int32_t nodeIndex,
+void birthOrdinal(RowedTree& tree, const ColumnStore& store, int32_t nodeIndex,
                   int32_t variableIndex, int32_t cut, const double* y,
                   const double* weights) {
   Rule rule;
@@ -72,10 +72,9 @@ void testAvailabilityOracle() {
   ColumnStore store;
   built(store.build(x.data(), n, p, 10));  // ~10 cuts/column: cuts do not exhaust
 
-  std::vector<index_t> indexBuffer(n);
-  Tree tree;
-  tree.initialize(indexBuffer.data(), n, rowScratch(n));
-  tree.computeLeafStats(0, y.data(), nullptr);
+  RowedTree tree;
+  tree.initialize(n);
+  tree.sumLeavesUnder(0, y.data(), nullptr);
 
   // a fixed, multi-level tree touching several variables on some paths
   birthOrdinal(tree, store, 0, 0, 4, y.data(), nullptr);        // root: x0
@@ -167,10 +166,9 @@ void testSwapSiblingStrand(ext_rng* rng) {
   ColumnStore store;
   built(store.build(x.data(), n, p, 1));  // 2 values/column -> 1 cut each
 
-  std::vector<index_t> indexBuffer(n);
-  Tree tree;
-  tree.initialize(indexBuffer.data(), n, rowScratch(n));
-  tree.computeLeafStats(0, y.data(), weights.data());
+  RowedTree tree;
+  tree.initialize(n);
+  tree.sumLeavesUnder(0, y.data(), weights.data());
 
   // root x0; left child x1, right child x2, each with two leaves below
   birthOrdinal(tree, store, 0, 0, 0, y.data(), weights.data());
@@ -209,7 +207,7 @@ void testSwapSiblingStrand(ext_rng* rng) {
   bool everTaken = false, stayedValid = true;
   for (int iter = 0; iter < 500; ++iter) {
     bool stepTaken = false;
-    swapMove(ctx, leaf, rng, tree, y.data(), 0.5, &stepTaken);
+    swapMove(ctx, leaf, rng, tree, tree.rows(), y.data(), 0.5, &stepTaken);
     everTaken |= stepTaken;
     stayedValid &= tree.interactionSubtreeIsValid(0);
     // structure must be unchanged: root x0, children x1 / x2
@@ -241,10 +239,9 @@ void testChangeStrandInvariant(ext_rng* rng) {
   ColumnStore store;
   built(store.build(x.data(), n, p, 3));
 
-  std::vector<index_t> indexBuffer(n);
-  Tree tree;
-  tree.initialize(indexBuffer.data(), n, rowScratch(n));
-  tree.computeLeafStats(0, y.data(), weights.data());
+  RowedTree tree;
+  tree.initialize(n);
+  tree.sumLeavesUnder(0, y.data(), weights.data());
 
   // root x1, left child x0 (depth 2): changing the root to x2 strands x0
   birthOrdinal(tree, store, 0, 1, 1, y.data(), weights.data());
@@ -281,8 +278,8 @@ void testChangeStrandInvariant(ext_rng* rng) {
   for (int iter = 0; iter < 20000; ++iter) {
     bool stepTaken = false;
     StepType stepType;
-    metropolisJumpForTree(ctx, leaf, rng, tree, y.data(), 0.5, &stepTaken,
-                          &stepType);
+    metropolisJumpForTree(ctx, leaf, rng, tree, tree.rows(), y.data(), 0.5,
+                          &stepTaken, &stepType);
     alwaysValid &= tree.interactionSubtreeIsValid(0);
   }
   check(alwaysValid, "change-strand: feasibility invariant after every move");
@@ -333,10 +330,9 @@ void testExactPosterior(ext_rng* rng) {
   const double base = 0.6, power = 2.0, k = 2.0, sigma = 0.5, scale = 0.5;
   const double sigmaSq = sigma * sigma;
 
-  std::vector<index_t> indexBuffer(n);
-  Tree tree;
-  tree.initialize(indexBuffer.data(), n, rowScratch(n));
-  tree.computeLeafStats(0, y.data(), nullptr);
+  RowedTree tree;
+  tree.initialize(n);
+  tree.sumLeavesUnder(0, y.data(), nullptr);
 
   ConstantGaussianLeaf leaf{scale};
 
@@ -351,8 +347,8 @@ void testExactPosterior(ext_rng* rng) {
     birthOrdinal(tree, store, 0, v, 0, y.data(), nullptr);
     int32_t lc = tree.at(0).leftChild;
     logMarginal[1 + v] = leafIL(lc) + leafIL(lc + 1);
-    tree.undoBirth(0);
-    tree.computeLeafStats(0, y.data(), nullptr);
+    tree.takeBack(0, store);
+    tree.sumLeavesUnder(0, y.data(), nullptr);
   }
 
   // constrained tree prior: pi = (1 - g0, g0/2, g0/2), g0 = base (depth 0)
@@ -385,16 +381,16 @@ void testExactPosterior(ext_rng* rng) {
   for (int iter = 0; iter < numBurn; ++iter) {
     bool stepTaken = false;
     StepType stepType;
-    metropolisJumpForTree(ctx, leaf, rng, tree, y.data(), sigma, &stepTaken,
-                          &stepType);
+    metropolisJumpForTree(ctx, leaf, rng, tree, tree.rows(), y.data(), sigma,
+                          &stepTaken, &stepType);
   }
   long counts[3] = {0, 0, 0};
   bool alwaysLegal = true;
   for (int iter = 0; iter < numDraws; ++iter) {
     bool stepTaken = false;
     StepType stepType;
-    metropolisJumpForTree(ctx, leaf, rng, tree, y.data(), sigma, &stepTaken,
-                          &stepType);
+    metropolisJumpForTree(ctx, leaf, rng, tree, tree.rows(), y.data(), sigma,
+                          &stepTaken, &stepType);
     int s = classifyStructure(tree);
     if (s < 0) { alwaysLegal = false; break; }
     ++counts[s];

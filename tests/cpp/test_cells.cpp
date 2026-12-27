@@ -301,7 +301,6 @@ const Taker monotoneLeaves{"monotone leaves",
 const Taker linearLeaves{"linear leaves", pathCounts<LinearGaussianLeaf>};
 const Taker gpLeaves{"gp leaves", pathCounts<GPGaussianLeaf>};
 const Taker varianceLeaves{"variance leaves", pathCounts<ConstantVarianceLeaf>};
-const Taker trees{"trees", pathCounts<Tree>};
 const Taker leafMaps{"leaf maps", pathCounts<LeafMap>};
 const Taker testRows{"test rows", pathCounts<TestLeafMap>};
 const Taker codes{"codes", pathCounts<CodeBlock>};
@@ -310,8 +309,8 @@ const Taker newRows{"new rows", pathCounts<PredictorSourceColumnReader>};
 
 const Taker* const leafTakers[] = {&constantLeaves, &monotoneLeaves,
                                    &linearLeaves, &gpLeaves, &varianceLeaves};
-const Taker* const otherTakers[] = {&trees,     &leafMaps,  &testRows,
-                                    &codes,     &flatTrees, &newRows};
+const Taker* const otherTakers[] = {&leafMaps, &testRows, &codes, &flatTrees,
+                                    &newRows};
 
 const Taker& leavesOf(const Cell& cell) {
   switch (cell.leaf) {
@@ -328,13 +327,6 @@ void clearCounts() {
   for (const Taker* taker : otherTakers) taker->counts.fill(0);
 }
 
-/// \p path as every kind of leaf together took it.
-std::size_t takenByLeaves(Path path) {
-  std::size_t result = 0;
-  for (const Taker* taker : leafTakers) result += taker->taken(path);
-  return result;
-}
-
 // ---- the slow ways ---------------------------------------------------------
 
 /// A slow way, what has to be built before the entry can go or what keeps it,
@@ -347,25 +339,13 @@ struct SlowWay {
   bool seen = false;
 };
 SlowWay slowWays[] = {
-  {constantLeaves, Path::branchByMoving,
-   "not built yet: a branch scored without the lists of rows a tree stores"},
-  {monotoneLeaves, Path::branchByMoving,
-   "not built yet: a branch scored without the lists of rows a tree stores"},
-  {varianceLeaves, Path::branchByMoving,
-   "not built yet: a branch scored without the lists of rows a tree stores"},
   {varianceLeaves, Path::leafSumsByLeaf,
    "not built yet: a node that holds the sum of squares of a variance leaf"},
-  {varianceLeaves, Path::birthByMoving,
-   "not built yet: a node that holds the sum of squares of a variance leaf"},
-  {varianceLeaves, Path::splitByMoving,
+  {varianceLeaves, Path::splitListed,
    "not built yet: a node that holds the sum of squares of a variance leaf"},
   {linearLeaves, Path::leafSumsByLeaf,
    "a linear leaf is scored and drawn from the covariates of its rows"},
-  {linearLeaves, Path::birthByMoving,
-   "a linear leaf is scored and drawn from the covariates of its rows"},
-  {linearLeaves, Path::splitByMoving,
-   "a linear leaf is scored and drawn from the covariates of its rows"},
-  {linearLeaves, Path::branchByMoving,
+  {linearLeaves, Path::splitListed,
    "a linear leaf is scored and drawn from the covariates of its rows"},
   {linearLeaves, Path::covariatesCountedByRow,
    "a loop that sums a leaf's rows is compiled for each number of covariates, "
@@ -374,11 +354,7 @@ SlowWay slowWays[] = {
   {gpLeaves, Path::leafSumsByLeaf,
    "not built yet: sums taken for those gp leaves alone that read them, the "
    "ones too large for a kernel"},
-  {gpLeaves, Path::birthByMoving,
-   "a gp leaf is scored and drawn from the covariates of its rows"},
-  {gpLeaves, Path::splitByMoving,
-   "a gp leaf is scored and drawn from the covariates of its rows"},
-  {gpLeaves, Path::branchByMoving,
+  {gpLeaves, Path::splitListed,
    "a gp leaf is scored and drawn from the covariates of its rows"},
   {gpLeaves, Path::positiveRowsCopied,
    "a row of weight zero has infinite noise, so it is in no kernel that is "
@@ -397,9 +373,7 @@ bool tookListedWaysAlone(const Cell& cell, const std::string& name) {
     {Path::leafSumsByLeaf, "summed a tree a leaf at a time"},
     {Path::covariatesCountedByRow, "asked at a row how many covariates it has"},
     {Path::positiveRowsCopied, "copied the kernel of the rows with weight"},
-    {Path::birthByMoving, "scored a birth by moving its rows"},
-    {Path::splitByMoving, "scored a split by moving its rows"},
-    {Path::branchByMoving, "scored a branch by moving its rows"},
+    {Path::splitListed, "scored a split by listing its rows"},
     {Path::leafMapWide, "used a map of four bytes a row"},
     {Path::flatCellLookedUp, "read a cell of a prediction by itself"},
     {Path::codeLookedUp, "looked up a row's code by itself"}};
@@ -599,12 +573,6 @@ void runCell(const Cell& cell, ext_rng* rng) {
   const std::size_t numAllTrees =
     numMeanTrees + (cell.withVariance ? numTrees : 0);
   expect(tookListedWaysAlone(cell, name), "no slow way but those listed");
-  expect(trees.taken(Path::birthByMoving) == takenByLeaves(Path::birthByMoving),
-         "no birth moves its rows but where the move takes that way");
-  expect(trees.taken(Path::branchByMoving) ==
-           takenByLeaves(Path::splitByMoving) +
-             takenByLeaves(Path::branchByMoving),
-         "no new rule moves its rows but where the move takes that way");
 
   if (cell.leaf == LeafKind::constant || cell.leaf == LeafKind::monotone) {
     expect(leaves.taken(Path::leafSumsInRoll) == numMeanTrees * numSweeps,

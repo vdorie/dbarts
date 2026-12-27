@@ -18,8 +18,8 @@
 //             weight 0 skipped, the heaviest row first and the ridge rows
 //             last, the response as a column; never cached
 //
-// Every arm reads the leaf's own standardized covariates through the tree's
-// index segment, as the leaf does. Score only (no draw): sigma^2 = 1,
+// Every arm reads the leaf's own standardized covariates through the list of
+// its rows, as the leaf does. Score only (no draw): sigma^2 = 1,
 // scale = 1, so k / scale = k. The accuracy pass covers a one-row leaf (its
 // data row first, then a weight-0 row first), tied leaves, a duplicated
 // column, five rows at q = 8 and generic leaves, against closed forms and
@@ -47,6 +47,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <numeric>
 #include <random>
 #include <string>
 #include <vector>
@@ -73,12 +74,17 @@ namespace bartcore {
     static const double* covariates(const LinearGaussianLeaf& leaf) {
       return leaf.u_.data();
     }
-    static bool wouldHit(const LinearGaussianLeaf& leaf, const Tree& tree) {
-      return leaf.lookupCrossproduct(tree, tree.at(0), 0) != nullptr;
+    static bool wouldHit(
+      const LinearGaussianLeaf& leaf,
+      const Tree& tree,
+      const index_t* rows
+    ) {
+      return leaf.lookupCrossproduct(tree, rows, 0) != nullptr;
     }
     static void statistics(
       const LinearGaussianLeaf& leaf,
       const Tree& tree,
+      const index_t* rows,
       const double* y,
       const double* weights,
       double* crossproduct,
@@ -86,6 +92,7 @@ namespace bartcore {
     ) {
       leaf.accumulateNodeStatistics(
         tree,
+        rows,
         y,
         weights,
         0,
@@ -107,15 +114,14 @@ namespace {
   struct Bench {
     std::size_t n = 0, q = 0, p = 0; // n rows in the node (pad row included)
     std::vector<double> z, w;
-    std::vector<index_t> indexBuffer;
-    bartcore::RowScratch rowScratch{0};
+    std::vector<index_t> rows; // the leaf's, in the order the arms take them
     bartcore::ColumnStore store;
     bartcore::Tree tree;
     bartcore::LinearGaussianLeaf leaf;
     const double* u = nullptr; // standardized, row-major n x q
     bool swapped = false;      // members 0 and 1 traded, for a forced miss
 
-    const index_t* members() const { return tree.indices; }
+    const index_t* members() const { return rows.data(); }
   };
 
   enum class Kind { generic, tied, duplicated };
@@ -176,9 +182,9 @@ namespace {
       std::fprintf(stderr, "store build failed\n");
       std::exit(1);
     }
-    b.indexBuffer.assign(n, 0);
-    b.rowScratch.resize(n);
-    b.tree.initialize(b.indexBuffer.data(), n, b.rowScratch);
+    b.rows.resize(n);
+    std::iota(b.rows.begin(), b.rows.end(), index_t{0});
+    b.tree.initialize(n);
     b.leaf = bartcore::LinearGaussianLeaf{};
     b.leaf.scale = 1.0;
     b.leaf.initialize(b.store, columns.data(), q);
@@ -593,23 +599,39 @@ namespace {
     const double* z = b.z.data();
     const double* w = b.w.data();
     if (b.n >= 2) {
-      std::swap(b.tree.indices[0], b.tree.indices[1]);
+      std::swap(b.rows[0], b.rows[1]);
       b.swapped = !b.swapped;
     }
     bool cached = b.n >= minCachedLeafSize;
-    bool ok = !bartcore::TestPeer::wouldHit(b.leaf, b.tree);
-    bartcore::TestPeer::statistics(b.leaf, b.tree, z, w, m.data(), v.data());
+    bool ok = !bartcore::TestPeer::wouldHit(b.leaf, b.tree, b.members());
+    bartcore::TestPeer::statistics(
+      b.leaf,
+      b.tree,
+      b.members(),
+      z,
+      w,
+      m.data(),
+      v.data()
+    );
     Cache cache;
     copyStatistics(b, s, &cache);
     ok = ok && same();
     if (cached) {
-      ok = ok && bartcore::TestPeer::wouldHit(b.leaf, b.tree);
-      bartcore::TestPeer::statistics(b.leaf, b.tree, z, w, m.data(), v.data());
+      ok = ok && bartcore::TestPeer::wouldHit(b.leaf, b.tree, b.members());
+      bartcore::TestPeer::statistics(
+        b.leaf,
+        b.tree,
+        b.members(),
+        z,
+        w,
+        m.data(),
+        v.data()
+      );
       copyStatistics(b, s, &cache);
       ok = ok && same() && cache.hits == 1;
     }
     if (b.n >= 2) { // the member order the leaf came with
-      std::swap(b.tree.indices[0], b.tree.indices[1]);
+      std::swap(b.rows[0], b.rows[1]);
       b.swapped = !b.swapped;
     }
     if (!ok)
@@ -625,6 +647,7 @@ namespace {
     Arms r{};
     r.leaf = b.leaf.logIntegratedLikelihoodForNode(
       b.tree,
+      b.members(),
       b.z.data(),
       b.w.data(),
       k,
@@ -716,11 +739,11 @@ namespace {
     // the same leaf with its pad row ahead of the data row, at weight 0 and
     // then at a tiny weight: the orders the factor's gather is for (a weight-0
     // row skipped, the heaviest row first)
-    std::swap(b.tree.indices[0], b.tree.indices[1]);
+    std::swap(b.rows[0], b.rows[1]);
     for (double k : smallK)
       report("one-row-pad-first", b, 1, k, referenceTied(b, 1, k));
     for (double light : {1e-300, 1e-4}) {
-      b.w[b.tree.indices[0]] = light;
+      b.w[b.rows[0]] = light;
       for (double k : smallK)
         report(
           light < 1e-100 ? "one-row-1e-300-first" : "one-row-1e-4-first",
@@ -789,6 +812,7 @@ namespace {
     case aLeaf:
       return b.leaf.logIntegratedLikelihoodForNode(
         b.tree,
+        b.members(),
         b.z.data(),
         b.w.data(),
         k,
@@ -811,7 +835,7 @@ namespace {
     if (!miss || b.n < 2)
       return;
     if (b.swapped == st.swapped) {
-      std::swap(b.tree.indices[0], b.tree.indices[1]);
+      std::swap(b.rows[0], b.rows[1]);
       b.swapped = !b.swapped;
     }
     st.swapped = b.swapped;
@@ -920,8 +944,10 @@ namespace {
               bool asAsked = true;
               for (int call = 0; call < 4; ++call) {
                 perturb(b, state[aLeaf], miss);
-                asAsked = asAsked &&
-                          bartcore::TestPeer::wouldHit(b.leaf, b.tree) == !miss;
+                asAsked =
+                  asAsked &&
+                  bartcore::TestPeer::wouldHit(b.leaf, b.tree, b.members()) ==
+                    !miss;
                 sink = sink + callArm(aLeaf, b, k, s, state[aLeaf]);
               }
               ++shippedTotal;

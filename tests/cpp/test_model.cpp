@@ -144,9 +144,8 @@ static void testConstantLeafSuffstatEquivalence() {
   for (size_t i = 0; i < n; ++i) x[i] = (double) i;
   ColumnStore store;
   built(store.build(x.data(), n, 1, 100));
-  std::vector<index_t> indexBuffer(n);
-  Tree tree;
-  tree.initialize(indexBuffer.data(), n, rowScratch(n));
+  RowedTree tree;
+  tree.initialize(n);
   std::vector<double> zv(z, z + n), wv(w, w + n);
   Rule rule;
   rule.variableIndex = 0;
@@ -155,10 +154,8 @@ static void testConstantLeafSuffstatEquivalence() {
   int32_t left = tree.at(0).leftChild;
 
   auto reference = [&](int32_t nodeIndex) {
-    const Node& node = tree.at(nodeIndex);
     double sumW = 0.0, sumWZ = 0.0;
-    for (size_t m = node.begin; m < node.end; ++m) {
-      size_t i = tree.indices[m];
+    for (index_t i : tree.rowsUnder(nodeIndex)) {
       sumW += wv[i]; sumWZ += wv[i] * zv[i];
     }
     return leaf.logIntegratedLikelihood(k, sigmaSq, sumW, sumWZ);
@@ -566,7 +563,7 @@ static void testChiKEmptyLeafAccounting(ext_rng* rng) {
     chain.tree(0).fillBottom(0, bottoms);
     size_t populated = 0, empty = 0;
     for (int32_t i : bottoms)
-      (chain.tree(0).at(i).numObservations() > 0 ? populated : empty) += 1;
+      (chain.tree(0).at(i).numObservations > 0 ? populated : empty) += 1;
     check(populated >= 1 && empty >= 1,
           "fabricated a populated leaf beside a stranded empty one");
     // fixed: exactly the populated leaves' parameters count; before the fix
@@ -827,9 +824,8 @@ static void testVarianceLeafMarginal() {
   for (size_t i = 0; i < n; ++i) x[i] = (double) i;
   ColumnStore store;
   built(store.build(x.data(), n, 1, 100));
-  std::vector<index_t> indexBuffer(n);
-  Tree tree;
-  tree.initialize(indexBuffer.data(), n, rowScratch(n));
+  RowedTree tree;
+  tree.initialize(n);
   std::vector<double> rv(r, r + n), wv(w, w + n);
   Rule rule;
   rule.variableIndex = 0;
@@ -837,10 +833,8 @@ static void testVarianceLeafMarginal() {
   tree.birth(store, 0, rule, rv.data(), wv.data());
   ConstantVarianceLeaf vleaf{4.0, 0.6};
   auto refNode = [&](int32_t nodeIndex) {
-    const Node& node = tree.at(nodeIndex);
     double nn = 0.0, ssr = 0.0;
-    for (size_t m = node.begin; m < node.end; ++m) {
-      size_t i = tree.indices[m];
+    for (index_t i : tree.rowsUnder(nodeIndex)) {
       if (wv[i] <= 0.0) continue;
       nn += 1.0;
       ssr += wv[i] * rv[i] * rv[i];
@@ -848,10 +842,12 @@ static void testVarianceLeafMarginal() {
     return vleaf.logIntegratedLikelihood(nn, ssr);
   };
   int32_t left = tree.at(0).leftChild;
-  checkNear(vleaf.logIntegratedLikelihoodForNode(tree, rv.data(), wv.data(),
+  checkNear(vleaf.logIntegratedLikelihoodForNode(tree, tree.rowsAt(left),
+                                                 rv.data(), wv.data(),
                                                  1.0, 1.0, left),
             refNode(left), 1e-12, "node-context variance marginal, left child");
-  checkNear(vleaf.logIntegratedLikelihoodForNode(tree, rv.data(), wv.data(),
+  checkNear(vleaf.logIntegratedLikelihoodForNode(tree, tree.rowsAt(left + 1),
+                                                 rv.data(), wv.data(),
                                                  1.0, 1.0, left + 1),
             refNode(left + 1), 1e-12,
             "node-context variance marginal, right child");
@@ -873,9 +869,8 @@ static void testVarianceLeafDraw() {
       r[i] = 0.3 + 0.1 * std::sin((double) i);
       ssr += w[i] * r[i] * r[i];
     }
-    std::vector<index_t> indexBuffer(c.n);
-    Tree tree;
-    tree.initialize(indexBuffer.data(), c.n, rowScratch(c.n));
+    RowedTree tree;
+    tree.initialize(c.n);
     ConstantVarianceLeaf leaf{c.df, c.scale};
 
     double posteriorScale = c.df * c.scale + ssr;
@@ -887,7 +882,8 @@ static void testVarianceLeafDraw() {
     const int numDraws = 400000;
     double sum = 0.0, sumOfSquares = 0.0;
     for (int d = 0; d < numDraws; ++d) {
-      double s2 = leaf.drawFromPosteriorForNode(rng, tree, r.data(), w.data(),
+      double s2 = leaf.drawFromPosteriorForNode(rng, tree, tree.rowsAt(0),
+                                                r.data(), w.data(),
                                                 1.0, 1.0, 0);
       sum += s2;
       sumOfSquares += s2 * s2;
@@ -927,16 +923,17 @@ static void testVarianceLeafCalibration() {
   const size_t n = 5;
   std::vector<double> r(n), w(n, 1.0), fits(n, 0.0);
   for (size_t i = 0; i < n; ++i) r[i] = 0.2 * (double) i - 0.3;
-  std::vector<index_t> indexBuffer(n);
-  Tree tree;
-  tree.initialize(indexBuffer.data(), n, rowScratch(n));
+  RowedTree tree;
+  tree.initialize(n);
   ChiSquaredScalePrior prior;
   prior.degreesOfFreedom = df;
   prior.scale = scale;
 
   ext_rng* local = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
   ext_rng_setSeed(local, 20240719u);
-  double leafDraw = collapsed.drawFromPosteriorForNode(local, tree, r.data(),
+  double leafDraw = collapsed.drawFromPosteriorForNode(local, tree,
+                                                       tree.rowsAt(0),
+                                                       r.data(),
                                                        w.data(), 1.0, 1.0, 0);
   ext_rng_setSeed(local, 20240719u);
   double priorDraw = prior.drawSigmaSqFromPosterior(local, r.data(), fits.data(),
@@ -964,7 +961,7 @@ static void testVarianceLeafCalibration() {
 static void testVarianceDivisorGuard() {
   const size_t n = 4, m = 2;
   VarianceForest vf;
-  vf.initialize(m, n, 1.0, rowScratch(n));
+  vf.initialize(m, n, 1.0);
   double f0[n] = {1.5, 0.8, 2.0, 1.1};
   double f1[n] = {0.7, 1.3, 0.9, 1.6};
   for (size_t i = 0; i < n; ++i) {
@@ -2059,11 +2056,10 @@ struct LinearLeafFixture {
   static constexpr size_t n = 8;
   std::vector<double> x, z, w;
   ColumnStore store;
-  std::vector<index_t> indexBuffer;
-  Tree tree;
+  RowedTree tree;
   double k = 2.0, scale = 0.5 / std::sqrt(10.0), sigmaSq = 0.04;
 
-  LinearLeafFixture() : indexBuffer(n) {
+  LinearLeafFixture() {
     double x1[] = {0.1, 0.2, 0.3, 0.4, 0.6, 0.7, 0.8, 0.9};
     double u1[] = {1.3, -0.4, 0.7, 2.2, -1.5, 0.6, 0.1, -0.8};
     double u2[] = {0.2, 1.1, -0.6, 0.4, 0.9, -1.3, 0.5, -0.2};
@@ -2079,7 +2075,7 @@ struct LinearLeafFixture {
     // production build does, so a leaf reading rawColumn is served
     size_t leafGather[] = {1, 2};
     built(store.build(x.data(), n, 3, 100, false, nullptr, leafGather, 2));
-    tree.initialize(indexBuffer.data(), n, rowScratch(n));
+    tree.initialize(n);
   }
 };
 
@@ -2105,18 +2101,21 @@ static void testLinearLeafMarginal() {
   check(leaf.numParams() == 2, "linear leaf parameter count");
 
   // root marginals against the R reference
-  checkNear(leaf.logIntegratedLikelihoodForNode(f.tree, f.z.data(), f.w.data(),
+  checkNear(leaf.logIntegratedLikelihoodForNode(f.tree, f.tree.rowsAt(0),
+                                                f.z.data(), f.w.data(),
                                                 f.k, f.sigmaSq, 0),
             -5.517188945419923 +
               droppedSumOfSquaresTerm(f.z, f.w.data(), 0, f.n, f.sigmaSq),
             1e-9, "linear marginal, weighted root");
-  checkNear(leaf.logIntegratedLikelihoodForNode(f.tree, f.z.data(), nullptr,
+  checkNear(leaf.logIntegratedLikelihoodForNode(f.tree, f.tree.rowsAt(0),
+                                                f.z.data(), nullptr,
                                                 f.k, f.sigmaSq, 0),
             -5.256174278535296 +
               droppedSumOfSquaresTerm(f.z, nullptr, 0, f.n, f.sigmaSq),
             1e-9, "linear marginal, unit-weight root");
   // an infinite k pins the coefficients at zero: the marginal takes its limit
-  check(leaf.logIntegratedLikelihoodForNode(f.tree, f.z.data(), f.w.data(),
+  check(leaf.logIntegratedLikelihoodForNode(f.tree, f.tree.rowsAt(0),
+                                            f.z.data(), f.w.data(),
                                             HUGE_VAL, f.sigmaSq, 0) == 0.0,
         "linear marginal at infinite k");
 
@@ -2125,9 +2124,10 @@ static void testLinearLeafMarginal() {
   interceptOnly.scale = f.scale;
   interceptOnly.initialize(f.store, nullptr, 0);
   ConstantGaussianLeaf constant{f.scale};
-  f.tree.setNodeAverages(f.z.data(), f.w.data());
+  f.tree.sumLeavesUnder(0, f.z.data(), f.w.data());
   checkNear(interceptOnly.logIntegratedLikelihoodForNode(
-              f.tree, f.z.data(), f.w.data(), f.k, f.sigmaSq, 0),
+              f.tree, f.tree.rowsAt(0),
+              f.z.data(), f.w.data(), f.k, f.sigmaSq, 0),
             constant.logIntegratedLikelihoodForNode(
               f.tree, f.z.data(), f.w.data(), f.k, f.sigmaSq, 0),
             1e-9, "q = 0 linear marginal equals the constant leaf's");
@@ -2138,15 +2138,19 @@ static void testLinearLeafMarginal() {
   rule.setSplitIndex(static_cast<int32_t>(f.store.codeFor(0, 0.5)));
   f.tree.birth(f.store, 0, rule, f.z.data(), f.w.data());
   int32_t leftChild = f.tree.at(0).leftChild;
-  check(f.tree.at(leftChild).numObservations() == 4 &&
-        f.tree.at(leftChild + 1).numObservations() == 4,
+  check(f.tree.at(leftChild).numObservations == 4 &&
+        f.tree.at(leftChild + 1).numObservations == 4,
         "fixture split partitions 4/4");
-  checkNear(leaf.logIntegratedLikelihoodForNode(f.tree, f.z.data(), f.w.data(),
+  checkNear(leaf.logIntegratedLikelihoodForNode(f.tree,
+                                                f.tree.rowsAt(leftChild),
+                                                f.z.data(), f.w.data(),
                                                 f.k, f.sigmaSq, leftChild),
             -3.760266419465231 +
               droppedSumOfSquaresTerm(f.z, f.w.data(), 0, 4, f.sigmaSq),
             1e-9, "linear marginal, left child");
-  checkNear(leaf.logIntegratedLikelihoodForNode(f.tree, f.z.data(), f.w.data(),
+  checkNear(leaf.logIntegratedLikelihoodForNode(f.tree,
+                                                f.tree.rowsAt(leftChild + 1),
+                                                f.z.data(), f.w.data(),
                                                 f.k, f.sigmaSq, leftChild + 1),
             -3.062089185586155 +
               droppedSumOfSquaresTerm(f.z, f.w.data(), 4, f.n, f.sigmaSq),
@@ -2157,12 +2161,11 @@ static void testLinearLeafMarginal() {
   leaf2.scale = f.scale;
   size_t columns2[] = {1, 2};
   leaf2.initialize(f.store, columns2, 2);
-  Tree rootTree;
-  std::vector<index_t> rootIndices(LinearLeafFixture::n);
-  rootTree.initialize(rootIndices.data(), LinearLeafFixture::n,
-                      rowScratch(LinearLeafFixture::n));
+  RowedTree rootTree;
+  rootTree.initialize(LinearLeafFixture::n);
   checkNear(leaf2.logIntegratedLikelihoodForNode(
-              rootTree, f.z.data(), f.w.data(), f.k, f.sigmaSq, 0),
+              rootTree, rootTree.rowsAt(0),
+              f.z.data(), f.w.data(), f.k, f.sigmaSq, 0),
             -5.791887259328131 +
               droppedSumOfSquaresTerm(f.z, f.w.data(), 0, f.n, f.sigmaSq),
             1e-9, "linear marginal, two covariates");
@@ -2191,7 +2194,8 @@ static void testLinearLeafDraw(ext_rng* rng) {
   double sumSq[3] = {0.0, 0.0, 0.0};
   double draw[2];
   for (int r = 0; r < numDraws; ++r) {
-    leaf.drawFromPosteriorForNode(rng, f.tree, f.z.data(), f.w.data(), f.k,
+    leaf.drawFromPosteriorForNode(rng, f.tree, f.tree.rowsAt(0),
+                                  f.z.data(), f.w.data(), f.k,
                                   f.sigmaSq, 0, draw);
     sum[0] += draw[0];
     sum[1] += draw[1];
@@ -2210,21 +2214,22 @@ static void testLinearLeafDraw(ext_rng* rng) {
             "posterior draw variance, slope");
 
   // an infinite k pins the coefficients at zero
-  leaf.drawFromPosteriorForNode(rng, f.tree, f.z.data(), f.w.data(), HUGE_VAL,
+  leaf.drawFromPosteriorForNode(rng, f.tree, f.tree.rowsAt(0),
+                                f.z.data(), f.w.data(), HUGE_VAL,
                                 f.sigmaSq, 0, draw);
   check(draw[0] == 0.0 && draw[1] == 0.0, "linear leaf draw at infinite k");
 
   // an empty leaf zeroes its block without consuming generator draws; no
-  // valid rule can empty a child of this fixture, so fabricate the range
+  // valid rule can empty a child of this fixture, so fabricate the count
   Rule rule;
   rule.variableIndex = 0;
   rule.setSplitIndex(static_cast<int32_t>(f.store.codeFor(0, 0.5)));
   f.tree.birth(f.store, 0, rule, f.z.data(), f.w.data());
   int32_t rightChild = f.tree.at(0).leftChild + 1;
-  f.tree.at(rightChild).begin = f.tree.at(rightChild).end;
-  check(f.tree.at(rightChild).numObservations() == 0, "empty right child");
+  f.tree.at(rightChild).numObservations = 0;
   draw[0] = draw[1] = 1.0;
-  leaf.drawFromPosteriorForNode(rng, f.tree, f.z.data(), f.w.data(), f.k,
+  leaf.drawFromPosteriorForNode(rng, f.tree, f.tree.rowsAt(rightChild),
+                                f.z.data(), f.w.data(), f.k,
                                 f.sigmaSq, rightChild, draw);
   check(draw[0] == 0.0 && draw[1] == 0.0, "empty leaf draws a zero block");
 
@@ -2457,19 +2462,18 @@ static void addGenericRows(FactorRows& rows, size_t count, ext_rng* rng) {
 // weight 0 give a tied leaf's columns their spread.
 struct LinearNodeFixture {
   ColumnStore store;
-  std::vector<index_t> indexBuffer;
-  Tree tree;
+  RowedTree tree;
   LinearGaussianLeaf leaf;
   std::vector<double> z, w;
 
   LinearNodeFixture(const std::vector<double>& x, size_t n, size_t q,
                     std::vector<double> response, std::vector<double> weights,
                     double scale)
-    : indexBuffer(n), z(std::move(response)), w(std::move(weights)) {
+    : z(std::move(response)), w(std::move(weights)) {
     std::vector<size_t> columns(q);
     for (size_t j = 0; j < q; ++j) columns[j] = j;
     built(store.build(x.data(), n, q, 100, false, nullptr, columns.data(), q));
-    tree.initialize(indexBuffer.data(), n, rowScratch(n));
+    tree.initialize(n);
     leaf.scale = scale;
     leaf.initialize(store, columns.data(), q);
   }
@@ -2677,8 +2681,9 @@ static void testLinearLeafFactorThroughTheLeaf() {
       for (double kOverScale : kOverScales) {
         double k = kOverScale * scale, rho0 = kOverScale * std::sqrt(sigmaSq);
         double score = f.leaf.logIntegratedLikelihoodForNode(
-          f.tree, f.z.data(), f.w.data(), k, sigmaSq, 0);
-        f.leaf.drawFromPosteriorForNode(rng, f.tree, f.z.data(), f.w.data(),
+          f.tree, f.tree.rowsAt(0), f.z.data(), f.w.data(), k, sigmaSq, 0);
+        f.leaf.drawFromPosteriorForNode(rng, f.tree, f.tree.rowsAt(0),
+                                        f.z.data(), f.w.data(),
                                         k, sigmaSq, 0, draw.data());
         double reference = referenceScoreTied(rows, rho0, sigmaSq);
         finite &= std::isfinite(score);
@@ -2753,7 +2758,8 @@ static void testLinearLeafOneRowPosterior() {
                        near(factor.c[1], c1);
 
       double out[2];
-      f.leaf.drawFromPosteriorForNode(drawRng, f.tree, f.z.data(), f.w.data(),
+      f.leaf.drawFromPosteriorForNode(drawRng, f.tree, f.tree.rowsAt(0),
+                                      f.z.data(), f.w.data(),
                                       kOverScale * scale, sigmaSq, 0, out);
       double e0 = ext_rng_simulateStandardNormal(replayRng);
       double e1 = ext_rng_simulateStandardNormal(replayRng);
@@ -2832,13 +2838,14 @@ static void testLinearLeafSwitch() {
                                         k, sigmaSq, 0) == side.cholesky,
           "switch fixture lies on the side it names");
     double score = f.leaf.logIntegratedLikelihoodForNode(
-      f.tree, f.z.data(), f.w.data(), k, sigmaSq, 0);
+      f.tree, f.tree.rowsAt(0), f.z.data(), f.w.data(), k, sigmaSq, 0);
     double byCholesky = TestPeer::linearScoreByPath(
       f.leaf, f.tree, f.z.data(), f.w.data(), k, sigmaSq, 0, true);
     double byFactor = TestPeer::linearScoreByPath(
       f.leaf, f.tree, f.z.data(), f.w.data(), k, sigmaSq, 0, false);
     double draw[2], drawCholesky[2], drawFactor[2];
-    f.leaf.drawFromPosteriorForNode(drawRng, f.tree, f.z.data(), f.w.data(), k,
+    f.leaf.drawFromPosteriorForNode(drawRng, f.tree, f.tree.rowsAt(0),
+                                    f.z.data(), f.w.data(), k,
                                     sigmaSq, 0, draw);
     ext_rng_setSeed(replayRng, 20261216);
     TestPeer::linearDrawByPath(f.leaf, replayRng, f.tree, f.z.data(),
@@ -2883,10 +2890,12 @@ static void testLinearLeafLimits() {
   ext_rng_setSeed(replayRng, 20261217);
 
   double draw[2] = {1.0, 1.0};
-  check(leaf.logIntegratedLikelihoodForNode(f.tree, f.z.data(), f.w.data(),
+  check(leaf.logIntegratedLikelihoodForNode(f.tree, f.tree.rowsAt(0),
+                                            f.z.data(), f.w.data(),
                                             HUGE_VAL, f.sigmaSq, 0) == 0.0,
         "linear score at infinite k is 0");
-  leaf.drawFromPosteriorForNode(drawRng, f.tree, f.z.data(), f.w.data(),
+  leaf.drawFromPosteriorForNode(drawRng, f.tree, f.tree.rowsAt(0),
+                                f.z.data(), f.w.data(),
                                 HUGE_VAL, f.sigmaSq, 0, draw);
   ext_rng_simulateStandardNormal(replayRng);
   ext_rng_simulateStandardNormal(replayRng);
@@ -2898,7 +2907,8 @@ static void testLinearLeafLimits() {
   // k / scale = 1e160: the ridge overflows, rho0 does not, and the factor
   // gives the score its finite value
   double kHuge = 1e160 * f.scale;
-  double score = leaf.logIntegratedLikelihoodForNode(f.tree, f.z.data(),
+  double score = leaf.logIntegratedLikelihoodForNode(f.tree, f.tree.rowsAt(0),
+                                                     f.z.data(),
                                                      f.w.data(), kHuge,
                                                      f.sigmaSq, 0);
   check(std::isfinite(score) && std::fabs(score) < 1e-300,
@@ -2908,10 +2918,11 @@ static void testLinearLeafLimits() {
   for (bool nanK : {true, false}) {
     double k = nanK ? nan : f.k, sigmaSq = nanK ? f.sigmaSq : nan;
     check(std::isnan(leaf.logIntegratedLikelihoodForNode(
-            f.tree, f.z.data(), f.w.data(), k, sigmaSq, 0)),
+            f.tree, f.tree.rowsAt(0), f.z.data(), f.w.data(), k, sigmaSq, 0)),
           nanK ? "linear score at a NaN k is NaN"
                : "linear score at a NaN sigma is NaN");
-    leaf.drawFromPosteriorForNode(drawRng, f.tree, f.z.data(), f.w.data(), k,
+    leaf.drawFromPosteriorForNode(drawRng, f.tree, f.tree.rowsAt(0),
+                                  f.z.data(), f.w.data(), k,
                                   sigmaSq, 0, draw);
     check(std::isnan(draw[0]) && std::isnan(draw[1]),
           nanK ? "linear draw at a NaN k is NaN"
@@ -2980,7 +2991,8 @@ static void testLinearLeafRoundingCheck() {
         check(std::fabs(ratio - target) <= 1e-6 * target,
               "one-row linear leaf's ratio is the closed form's");
         f.leaf.clearInaccurateLeaves();
-        f.leaf.drawFromPosteriorForNode(rng, f.tree, f.z.data(), f.w.data(),
+        f.leaf.drawFromPosteriorForNode(rng, f.tree, f.tree.rowsAt(0),
+                                        f.z.data(), f.w.data(),
                                         k, sigmaSq, 0, draw.data());
         check(f.leaf.drewInaccurateLeaf() == (target < bound),
               target < bound ? "linear rounding check marks a draw at 65 eps, "
@@ -3072,12 +3084,13 @@ static void testLinearLeafRoundingCheck() {
         double k = kOverScale * scale;
         f.leaf.clearInaccurateLeaves();
         static_cast<void>(f.leaf.logIntegratedLikelihoodForNode(
-          f.tree, f.z.data(), f.w.data(), k, sigmaSq, 0));
+          f.tree, f.tree.rowsAt(0), f.z.data(), f.w.data(), k, sigmaSq, 0));
         scoreMarksNone &= !f.leaf.drewInaccurateLeaf();
 
         ext_rng_setSeed(drawRng, 7);
         ext_rng_setSeed(replayRng, 7);
-        f.leaf.drawFromPosteriorForNode(drawRng, f.tree, f.z.data(),
+        f.leaf.drawFromPosteriorForNode(drawRng, f.tree, f.tree.rowsAt(0),
+                                        f.z.data(),
                                         f.w.data(), k, sigmaSq, 0,
                                         draw.data());
         bool expected = kind.leavesDirection && kOverScale <= 1e-16;
@@ -3142,16 +3155,17 @@ static void testLinearLeafStatisticsCache() {
   ColumnStore storeV0, storeV1;
   built(storeV0.build(xV0.data(), n, p, 100, false, nullptr, columns, 1));
   built(storeV1.build(xV1.data(), n, p, 100, false, nullptr, columns, 1));
-  std::vector<index_t> indexBuffer(n);
-  Tree tree;
-  tree.initialize(indexBuffer.data(), n, rowScratch(n));
+  RowedTree tree;
+  tree.initialize(n);
 
   LinearGaussianLeaf leaf;
   leaf.scale = scale;
   leaf.initialize(storeV0, columns, 1);
-  double cold = leaf.logIntegratedLikelihoodForNode(tree, z.data(), w0.data(),
+  double cold = leaf.logIntegratedLikelihoodForNode(tree, tree.rowsAt(0),
+                                                    z.data(), w0.data(),
                                                     k, sigmaSq, 0);
-  double warm = leaf.logIntegratedLikelihoodForNode(tree, z.data(), w0.data(),
+  double warm = leaf.logIntegratedLikelihoodForNode(tree, tree.rowsAt(0),
+                                                    z.data(), w0.data(),
                                                     k, sigmaSq, 0);
   check(cold == warm, "cached linear score is bitwise the scanned score");
 
@@ -3160,12 +3174,14 @@ static void testLinearLeafStatisticsCache() {
   ext_rng_setSeed(rngWarm, 8123u);
   ext_rng_setSeed(rngCold, 8123u);
   double drawWarm[2], drawCold[2];
-  leaf.drawFromPosteriorForNode(rngWarm, tree, z.data(), w0.data(), k, sigmaSq,
+  leaf.drawFromPosteriorForNode(rngWarm, tree, tree.rowsAt(0),
+                                z.data(), w0.data(), k, sigmaSq,
                                 0, drawWarm);
   LinearGaussianLeaf coldLeaf;
   coldLeaf.scale = scale;
   coldLeaf.initialize(storeV0, columns, 1);
-  coldLeaf.drawFromPosteriorForNode(rngCold, tree, z.data(), w0.data(), k,
+  coldLeaf.drawFromPosteriorForNode(rngCold, tree, tree.rowsAt(0),
+                                    z.data(), w0.data(), k,
                                     sigmaSq, 0, drawCold);
   check(drawWarm[0] == drawCold[0] && drawWarm[1] == drawCold[1],
         "cached linear draw is bitwise the scanned draw");
@@ -3177,16 +3193,18 @@ static void testLinearLeafStatisticsCache() {
   LinearGaussianLeaf regathered;
   regathered.scale = scale;
   regathered.initialize(storeV0, columns, 1);
-  regathered.logIntegratedLikelihoodForNode(tree, z.data(), w0.data(), k,
+  regathered.logIntegratedLikelihoodForNode(tree, tree.rowsAt(0),
+                                            z.data(), w0.data(), k,
                                             sigmaSq, 0);
   regathered.regatherTrainingCovariates(storeV1);
   double afterRegather = regathered.logIntegratedLikelihoodForNode(
-    tree, z.data(), w0.data(), k, sigmaSq, 0);
+    tree, tree.rowsAt(0), z.data(), w0.data(), k, sigmaSq, 0);
   LinearGaussianLeaf scanV1;
   scanV1.scale = scale;
   scanV1.initialize(storeV0, columns, 1);
   scanV1.regatherTrainingCovariates(storeV1);
-  double scannedV1 = scanV1.logIntegratedLikelihoodForNode(tree, z.data(),
+  double scannedV1 = scanV1.logIntegratedLikelihoodForNode(tree, tree.rowsAt(0),
+                                                           z.data(),
                                                            w0.data(), k, sigmaSq,
                                                            0);
   check(afterRegather != cold, "the V1 covariates move the marginal");
@@ -3197,15 +3215,17 @@ static void testLinearLeafStatisticsCache() {
   LinearGaussianLeaf reweighted;
   reweighted.scale = scale;
   reweighted.initialize(storeV0, columns, 1);
-  reweighted.logIntegratedLikelihoodForNode(tree, z.data(), w0.data(), k,
+  reweighted.logIntegratedLikelihoodForNode(tree, tree.rowsAt(0),
+                                            z.data(), w0.data(), k,
                                             sigmaSq, 0);
   reweighted.invalidateStatistics();
   double afterInvalidate = reweighted.logIntegratedLikelihoodForNode(
-    tree, z.data(), w1.data(), k, sigmaSq, 0);
+    tree, tree.rowsAt(0), z.data(), w1.data(), k, sigmaSq, 0);
   LinearGaussianLeaf scanW1;
   scanW1.scale = scale;
   scanW1.initialize(storeV0, columns, 1);
-  double scannedW1 = scanW1.logIntegratedLikelihoodForNode(tree, z.data(),
+  double scannedW1 = scanW1.logIntegratedLikelihoodForNode(tree, tree.rowsAt(0),
+                                                           z.data(),
                                                           w1.data(), k, sigmaSq,
                                                           0);
   check(afterInvalidate != cold, "the w1 weights move the marginal");
@@ -3244,11 +3264,8 @@ static void testLinearLeafSums() {
       ColumnStore store;
       built(store.build(x.data(), n, q, 100, false, nullptr, columns.data(),
                         q));
-      std::vector<index_t> indexBuffer(n);
-      Tree tree;
-      tree.initialize(indexBuffer.data(), n, rowScratch(n));
-      for (size_t i = 0; i < n; ++i)
-        tree.indices[i] = static_cast<index_t>(n - 1 - i);
+      RowedTree tree;
+      tree.initialize(n);
 
       LinearGaussianLeaf leaf;
       const size_t p = q + 1;
@@ -3271,10 +3288,11 @@ static void testLinearLeafSums() {
       for (const double* weights : {static_cast<const double*>(nullptr),
                                     static_cast<const double*>(w.data())}) {
         leaf.invalidateStatistics();
-        TestPeer::linearRowSumsOfAny<true>(leaf, tree.indices, n, y.data(),
-                                           weights, anyM.data(), anyB.data());
-        TestPeer::linearRowSumsOfAny<false>(leaf, tree.indices, n, y.data(),
-                                            weights, nullptr, aloneB.data());
+        const index_t* all = tree.rowsAt(0);
+        TestPeer::linearRowSumsOfAny<true>(leaf, all, n, y.data(), weights,
+                                           anyM.data(), anyB.data());
+        TestPeer::linearRowSumsOfAny<false>(leaf, all, n, y.data(), weights,
+                                            nullptr, aloneB.data());
         for (const char* pass : {"scanned", "cached"}) {
           sums(y.data(), weights, m, b);
           std::snprintf(what, sizeof(what),
@@ -3338,15 +3356,15 @@ static void testLinearLeafStatisticsCachePrune() {
 
   ColumnStore store;
   built(store.build(x.data(), n, p, 100, false, nullptr, columns, 1));
-  std::vector<index_t> indexBuffer(n);
-  Tree tree;
-  tree.initialize(indexBuffer.data(), n, rowScratch(n));
+  RowedTree tree;
+  tree.initialize(n);
 
   LinearGaussianLeaf leaf;
   leaf.scale = scale;
   leaf.initialize(store, columns, 1);
 
-  leaf.logIntegratedLikelihoodForNode(tree, z.data(), w.data(), k, sigmaSq, 0);
+  leaf.logIntegratedLikelihoodForNode(tree, tree.rowsAt(0),
+                                      z.data(), w.data(), k, sigmaSq, 0);
   check(TestPeer::statisticsCacheResidentBytes(leaf) == n * indexBytes,
         "the stump caches one member list");
 
@@ -3355,12 +3373,14 @@ static void testLinearLeafStatisticsCachePrune() {
   rule.setSplitIndex(50);
   tree.birth(store, 0, rule, z.data(), w.data());
   int32_t left = tree.at(0).leftChild, right = left + 1;
-  size_t leftObs = tree.at(left).numObservations();
-  check(leftObs >= 32 && tree.at(right).numObservations() >= 32,
+  size_t leftObs = tree.at(left).numObservations;
+  check(leftObs >= 32 && tree.at(right).numObservations >= 32,
         "both grown children are cacheable");
-  leaf.logIntegratedLikelihoodForNode(tree, z.data(), w.data(), k, sigmaSq,
+  leaf.logIntegratedLikelihoodForNode(tree, tree.rowsAt(left),
+                                      z.data(), w.data(), k, sigmaSq,
                                       left);
-  leaf.logIntegratedLikelihoodForNode(tree, z.data(), w.data(), k, sigmaSq,
+  leaf.logIntegratedLikelihoodForNode(tree, tree.rowsAt(right),
+                                      z.data(), w.data(), k, sigmaSq,
                                       right);
   check(TestPeer::statisticsCacheResidentBytes(leaf) == 2 * n * indexBytes,
         "the children cache beside the root's now-dead entry");
@@ -3369,22 +3389,25 @@ static void testLinearLeafStatisticsCachePrune() {
   ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
   ext_rng_setSeed(rng, 8123u);
   double draw[2];
-  leaf.drawFromPosteriorForNode(rng, tree, z.data(), w.data(), k, sigmaSq,
+  leaf.drawFromPosteriorForNode(rng, tree, tree.rowsAt(left),
+                                z.data(), w.data(), k, sigmaSq,
                                 left, draw);
   check(TestPeer::statisticsCacheResidentBytes(leaf) == n * indexBytes,
         "the draw releases the interior root's entry");
 
   // a slot recycled onto a much smaller leaf gives the old capacity back
-  tree.undoBirth(0);
+  tree.takeBack(0, store);
   rule.setSplitIndex(10);
   tree.birth(store, 0, rule, z.data(), w.data());
   int32_t small = tree.at(0).leftChild;
-  size_t smallObs = tree.at(small).numObservations();
+  size_t smallObs = tree.at(small).numObservations;
   check(smallObs >= 32 && 2 * smallObs < leftObs,
         "the recycled slot's membership shrank past the capacity bound");
-  leaf.logIntegratedLikelihoodForNode(tree, z.data(), w.data(), k, sigmaSq,
+  leaf.logIntegratedLikelihoodForNode(tree, tree.rowsAt(small),
+                                      z.data(), w.data(), k, sigmaSq,
                                       small);
-  leaf.logIntegratedLikelihoodForNode(tree, z.data(), w.data(), k, sigmaSq,
+  leaf.logIntegratedLikelihoodForNode(tree, tree.rowsAt(small + 1),
+                                      z.data(), w.data(), k, sigmaSq,
                                       small + 1);
   check(TestPeer::statisticsCacheResidentBytes(leaf) == n * indexBytes,
         "the recycled slot holds its membership, not its old capacity");
@@ -3393,9 +3416,10 @@ static void testLinearLeafStatisticsCachePrune() {
   // both still read as bottom; only the walk to the root tells them apart
   int32_t freed = tree.at(0).leftChild;
   tree.orphanChildren(0);
-  tree.sortRows(0);
   tree.releasePair(freed);
-  leaf.drawFromPosteriorForNode(rng, tree, z.data(), w.data(), k, sigmaSq, 0,
+  tree.place(store);
+  leaf.drawFromPosteriorForNode(rng, tree, tree.rowsAt(0),
+                                z.data(), w.data(), k, sigmaSq, 0,
                                 draw);
   check(TestPeer::statisticsCacheResidentBytes(leaf) == n * indexBytes,
         "the draw releases the pair the death freed");
@@ -3405,18 +3429,22 @@ static void testLinearLeafStatisticsCachePrune() {
   LinearGaussianLeaf cold;
   cold.scale = scale;
   cold.initialize(store, columns, 1);
-  check(leaf.logIntegratedLikelihoodForNode(tree, z.data(), w.data(), k,
+  check(leaf.logIntegratedLikelihoodForNode(tree, tree.rowsAt(0),
+                                            z.data(), w.data(), k,
                                             sigmaSq, 0) ==
-        cold.logIntegratedLikelihoodForNode(tree, z.data(), w.data(), k,
+        cold.logIntegratedLikelihoodForNode(tree, tree.rowsAt(0),
+                                            z.data(), w.data(), k,
                                             sigmaSq, 0),
         "the pruned cache scores the scanned score");
   ext_rng* rngCold = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
   ext_rng_setSeed(rng, 4231u);
   ext_rng_setSeed(rngCold, 4231u);
   double drawWarm[2], drawCold[2];
-  leaf.drawFromPosteriorForNode(rng, tree, z.data(), w.data(), k, sigmaSq, 0,
+  leaf.drawFromPosteriorForNode(rng, tree, tree.rowsAt(0),
+                                z.data(), w.data(), k, sigmaSq, 0,
                                 drawWarm);
-  cold.drawFromPosteriorForNode(rngCold, tree, z.data(), w.data(), k, sigmaSq,
+  cold.drawFromPosteriorForNode(rngCold, tree, tree.rowsAt(0),
+                                z.data(), w.data(), k, sigmaSq,
                                 0, drawCold);
   check(drawWarm[0] == drawCold[0] && drawWarm[1] == drawCold[1],
         "the pruned cache draws the scanned draw");
@@ -3452,9 +3480,8 @@ static void testLinearLeafWide(ext_rng* rng) {
     ColumnStore store;
     built(store.build(x.data(), n, numColumns, 100, false, nullptr,
                       columns.data(), q));
-    std::vector<index_t> indexBuffer(n);
-    Tree tree;
-    tree.initialize(indexBuffer.data(), n, rowScratch(n));
+    RowedTree tree;
+    tree.initialize(n);
     LinearGaussianLeaf leaf;
     leaf.scale = scale;
     leaf.initialize(store, columns.data(), q);
@@ -3493,7 +3520,7 @@ static void testLinearLeafWide(ext_rng* rng) {
     double expected = 0.5 * static_cast<double>(p) * std::log(ridge) -
                       0.5 * logDet + 0.5 * quadratic / sigmaSq;
     double marginal = leaf.logIntegratedLikelihoodForNode(
-      tree, z.data(), w.data(), k, sigmaSq, 0);
+      tree, tree.rowsAt(0), z.data(), w.data(), k, sigmaSq, 0);
     check(std::fabs(marginal - expected) <= 1e-10 * std::fabs(expected),
           "a wide linear leaf's marginal is the dense one");
 
@@ -3501,7 +3528,8 @@ static void testLinearLeafWide(ext_rng* rng) {
     ext_rng_setSeed(rng, 5813u + static_cast<unsigned>(q));
     ext_rng_setSeed(twin, 5813u + static_cast<unsigned>(q));
     std::vector<double> draw(p);
-    leaf.drawFromPosteriorForNode(rng, tree, z.data(), w.data(), k, sigmaSq, 0,
+    leaf.drawFromPosteriorForNode(rng, tree, tree.rowsAt(0),
+                                  z.data(), w.data(), k, sigmaSq, 0,
                                   draw.data());
     double epsSq = 0.0;
     for (size_t a = 0; a < p; ++a) {
@@ -6299,12 +6327,11 @@ struct GPLeafFixture {
   static constexpr size_t n = 8;
   std::vector<double> x, z, w;
   ColumnStore store;
-  std::vector<index_t> indexBuffer;
-  Tree tree;
+  RowedTree tree;
   double k = 2.0, scale = 0.5 / std::sqrt(10.0), sigmaSq = 0.04;
   double theta[2] = {0.7, 1.3};
 
-  GPLeafFixture() : indexBuffer(n) {
+  GPLeafFixture() {
     double x1[] = {0.1, 0.2, 0.3, 0.4, 0.6, 0.7, 0.8, 0.9};
     double u1[] = {1.3, -0.4, 0.7, 2.2, -1.5, 0.6, 0.1, -0.8};
     double u2[] = {0.2, 1.1, -0.6, 0.4, 0.9, -1.3, 0.5, -0.2};
@@ -6320,7 +6347,7 @@ struct GPLeafFixture {
     // production build does, so a leaf reading rawColumn is served
     size_t leafGather[] = {1, 2};
     built(store.build(x.data(), n, 3, 100, false, nullptr, leafGather, 2));
-    tree.initialize(indexBuffer.data(), n, rowScratch(n));
+    tree.initialize(n);
   }
 };
 
@@ -6765,12 +6792,14 @@ static void testGPLeafMarginal() {
 
   // root marginals against constants computed in R by direct evaluation
   // of the GP integrated likelihood at the fixture's kernel and inputs
-  checkNear(leaf.logIntegratedLikelihoodForNode(f.tree, f.z.data(), f.w.data(),
+  checkNear(leaf.logIntegratedLikelihoodForNode(f.tree, f.tree.rowsAt(0),
+                                                f.z.data(), f.w.data(),
                                                 f.k, f.sigmaSq, 0),
             -8.4818528980077694 +
               droppedSumOfSquaresTerm(f.z, f.w.data(), 0, f.n, f.sigmaSq),
             1e-9, "gp marginal, weighted root");
-  checkNear(leaf.logIntegratedLikelihoodForNode(f.tree, f.z.data(), nullptr,
+  checkNear(leaf.logIntegratedLikelihoodForNode(f.tree, f.tree.rowsAt(0),
+                                                f.z.data(), nullptr,
                                                 f.k, f.sigmaSq, 0),
             -7.7744742015613255 +
               droppedSumOfSquaresTerm(f.z, nullptr, 0, f.n, f.sigmaSq),
@@ -6788,7 +6817,8 @@ static void testGPLeafMarginal() {
   leaf2.scale = f.scale;
   size_t columns2[] = {1, 2};
   leaf2.initialize(f.store, columns2, 2, f.theta, 256);
-  checkNear(leaf2.logIntegratedLikelihoodForNode(f.tree, f.z.data(),
+  checkNear(leaf2.logIntegratedLikelihoodForNode(f.tree, f.tree.rowsAt(0),
+                                                 f.z.data(),
                                                  f.w.data(), f.k, f.sigmaSq, 0),
             -8.7417667358884774 +
               droppedSumOfSquaresTerm(f.z, f.w.data(), 0, f.n, f.sigmaSq),
@@ -6808,15 +6838,19 @@ static void testGPLeafMarginal() {
   rule.setSplitIndex(static_cast<int32_t>(f.store.codeFor(0, 0.5)));
   f.tree.birth(f.store, 0, rule, f.z.data(), f.w.data());
   int32_t leftChild = f.tree.at(0).leftChild;
-  check(f.tree.at(leftChild).numObservations() == 4 &&
-        f.tree.at(leftChild + 1).numObservations() == 4,
+  check(f.tree.at(leftChild).numObservations == 4 &&
+        f.tree.at(leftChild + 1).numObservations == 4,
         "gp fixture split partitions 4/4");
-  checkNear(leaf.logIntegratedLikelihoodForNode(f.tree, f.z.data(), f.w.data(),
+  checkNear(leaf.logIntegratedLikelihoodForNode(f.tree,
+                                                f.tree.rowsAt(leftChild),
+                                                f.z.data(), f.w.data(),
                                                 f.k, f.sigmaSq, leftChild),
             -5.0284693098158764 +
               droppedSumOfSquaresTerm(f.z, f.w.data(), 0, 4, f.sigmaSq),
             1e-9, "gp marginal, left child");
-  checkNear(leaf.logIntegratedLikelihoodForNode(f.tree, f.z.data(), f.w.data(),
+  checkNear(leaf.logIntegratedLikelihoodForNode(f.tree,
+                                                f.tree.rowsAt(leftChild + 1),
+                                                f.z.data(), f.w.data(),
                                                 f.k, f.sigmaSq, leftChild + 1),
             -3.7990612354161635 +
               droppedSumOfSquaresTerm(f.z, f.w.data(), 4, f.n, f.sigmaSq),
@@ -6824,11 +6858,9 @@ static void testGPLeafMarginal() {
 
   // a constant kernel (huge lengthscale) approaches the constant leaf's
   // formula by Sherman-Morrison
-  Tree rootTree;
-  std::vector<index_t> rootIndices(GPLeafFixture::n);
-  rootTree.initialize(rootIndices.data(), GPLeafFixture::n,
-                      rowScratch(GPLeafFixture::n));
-  rootTree.setNodeAverages(f.z.data(), f.w.data());
+  RowedTree rootTree;
+  rootTree.initialize(GPLeafFixture::n);
+  rootTree.sumLeavesUnder(0, f.z.data(), f.w.data());
   ConstantGaussianLeaf constant{f.scale};
   double constantScore = constant.logIntegratedLikelihoodForNode(
     rootTree, f.z.data(), f.w.data(), f.k, f.sigmaSq, 0);
@@ -6837,7 +6869,8 @@ static void testGPLeafMarginal() {
   double bigTheta[] = {1.0e6};
   flatKernel.initialize(f.store, columns, 1, bigTheta, 256);
   checkNear(flatKernel.logIntegratedLikelihoodForNode(
-              rootTree, f.z.data(), f.w.data(), f.k, f.sigmaSq, 0),
+              rootTree, rootTree.rowsAt(0),
+              f.z.data(), f.w.data(), f.k, f.sigmaSq, 0),
             constantScore, 1e-4, "constant-kernel limit matches constant leaf");
 
   // over the size cap the fallback IS the constant leaf's math, exactly;
@@ -6845,12 +6878,14 @@ static void testGPLeafMarginal() {
   GPGaussianLeaf capped;
   capped.scale = f.scale;
   capped.initialize(f.store, columns, 1, f.theta, 4);
-  check(capped.logIntegratedLikelihoodForNode(rootTree, f.z.data(),
+  check(capped.logIntegratedLikelihoodForNode(rootTree, rootTree.rowsAt(0),
+                                              f.z.data(),
                                               f.w.data(), f.k, f.sigmaSq, 0) ==
           constantScore,
         "over-cap marginal equals the constant leaf's exactly");
   checkNear(capped.logIntegratedLikelihoodForNode(
-              f.tree, f.z.data(), f.w.data(), f.k, f.sigmaSq, leftChild),
+              f.tree, f.tree.rowsAt(leftChild),
+              f.z.data(), f.w.data(), f.k, f.sigmaSq, leftChild),
             -5.0284693098158764 +
               droppedSumOfSquaresTerm(f.z, f.w.data(), 0, 4, f.sigmaSq),
             1e-9, "at-cap marginal stays gp");
@@ -6874,17 +6909,18 @@ static void testGPLeafZeroWeights(ext_rng* rng) {
   wZero[2] = 0.0;
   wZero[5] = 0.0;
   double zeroScore = leaf.logIntegratedLikelihoodForNode(
-    f.tree, f.z.data(), wZero.data(), f.k, f.sigmaSq, 0);
+    f.tree, f.tree.rowsAt(0), f.z.data(), wZero.data(), f.k, f.sigmaSq, 0);
   check(std::isfinite(zeroScore), "zero-weight gp marginal is finite");
 
   // a tree whose root holds exactly the positive rows, in the same order
-  Tree positiveTree;
+  RowedTree positiveTree;
   std::vector<index_t> positiveIndices(6);
-  positiveTree.initialize(positiveIndices.data(), 6, rowScratch(6));
+  positiveTree.initialize(6);
   size_t positives[] = {0, 1, 3, 4, 6, 7};
   for (size_t i = 0; i < 6; ++i) positiveIndices[i] = positives[i];
   double positiveScore = leaf.logIntegratedLikelihoodForNode(
-    positiveTree, f.z.data(), f.w.data(), f.k, f.sigmaSq, 0);
+    positiveTree, positiveIndices.data(), f.z.data(), f.w.data(), f.k,
+    f.sigmaSq, 0);
   check(zeroScore == positiveScore,
         "zero-weight marginal equals the positive-subset leaf bitwise");
 
@@ -6904,9 +6940,8 @@ static void testGPLeafZeroWeights(ext_rng* rng) {
   ColumnStore dupStore;
   size_t dupGather[] = {1};
   built(dupStore.build(xd.data(), nd, 2, 100, false, nullptr, dupGather, 1));
-  std::vector<index_t> dupIndices(nd);
-  Tree dupTree;
-  dupTree.initialize(dupIndices.data(), nd, rowScratch(nd));
+  RowedTree dupTree;
+  dupTree.initialize(nd);
   GPGaussianLeaf dupLeaf;
   dupLeaf.scale = f.scale;
   double dupTheta[] = {0.9};
@@ -6918,7 +6953,8 @@ static void testGPLeafZeroWeights(ext_rng* rng) {
   bool allFinite = true;
   for (size_t s = 0; s < numDraws; ++s) {
     dupLeaf.beginTreeDraw(dupTree);
-    dupLeaf.drawFromPosteriorForNode(rng, dupTree, zd.data(), wd.data(),
+    dupLeaf.drawFromPosteriorForNode(rng, dupTree, dupTree.rowsAt(0),
+                                     zd.data(), wd.data(),
                                      f.k, f.sigmaSq, 0, fits.data());
     for (size_t i = 0; i < nd; ++i) allFinite &= std::isfinite(fits[i]);
     double gap = std::fabs(fits[3] - fits[0]);
@@ -6934,12 +6970,13 @@ static void testGPLeafZeroWeights(ext_rng* rng) {
   // no positive members at all: no likelihood - scores like an empty
   // leaf, draws from the prior
   std::vector<double> wAllZero(nd, 0.0);
-  check(dupLeaf.logIntegratedLikelihoodForNode(dupTree, zd.data(),
+  check(dupLeaf.logIntegratedLikelihoodForNode(dupTree, dupTree.rowsAt(0),
+                                               zd.data(),
                                                wAllZero.data(), f.k,
                                                f.sigmaSq, 0) == 0.0,
         "all-zero-weight gp marginal scores like an empty leaf");
   dupLeaf.beginTreeDraw(dupTree);
-  dupLeaf.drawFromPosteriorForNode(rng, dupTree, zd.data(),
+  dupLeaf.drawFromPosteriorForNode(rng, dupTree, dupTree.rowsAt(0), zd.data(),
                                    wAllZero.data(), f.k, f.sigmaSq, 0,
                                    fits.data());
   bool priorFinite = true;
@@ -7019,7 +7056,8 @@ static void testGPLeafVagueLimit() {
            0.5 * logDetNoise + 0.5 * zwz / f.sigmaSq;
   };
   auto score = [&](const double* w, double k) {
-    return leaf.logIntegratedLikelihoodForNode(f.tree, f.z.data(), w, k,
+    return leaf.logIntegratedLikelihoodForNode(f.tree, f.tree.rowsAt(0),
+                                               f.z.data(), w, k,
                                                f.sigmaSq, 0);
   };
 
@@ -7042,15 +7080,16 @@ static void testGPLeafVagueLimit() {
   std::vector<double> wZero(f.w);
   wZero[2] = 0.0;
   wZero[5] = 0.0;
-  Tree positiveTree;
+  RowedTree positiveTree;
   std::vector<index_t> positiveIndices(6);
-  positiveTree.initialize(positiveIndices.data(), 6, rowScratch(6));
+  positiveTree.initialize(6);
   index_t positives[] = {0, 1, 3, 4, 6, 7};
   for (size_t i = 0; i < 6; ++i) positiveIndices[i] = positives[i];
   check(score(wZero.data(), kVague) ==
-          leaf.logIntegratedLikelihoodForNode(positiveTree, f.z.data(),
-                                              f.w.data(), kVague, f.sigmaSq,
-                                              0),
+          leaf.logIntegratedLikelihoodForNode(positiveTree,
+                                              positiveIndices.data(),
+                                              f.z.data(), f.w.data(), kVague,
+                                              f.sigmaSq, 0),
         "vague zero-weight gp marginal is the positive-subset leaf's");
   check(score(wZero.data(), 0.0) == -HUGE_VAL,
         "zero-weight gp marginal at k = 0 is -Inf");
@@ -7072,7 +7111,8 @@ static void testGPLeafVagueLimit() {
   for (double k : {0.0, kVague}) {
     leaf.beginTreeDraw(f.tree);
     FunctionLeafDrawStats stats = leaf.drawFromPosteriorForNode(
-      drawRng, f.tree, f.z.data(), f.w.data(), k, f.sigmaSq, 0, fits.data());
+      drawRng, f.tree, f.tree.rowsAt(0),
+      f.z.data(), f.w.data(), k, f.sigmaSq, 0, fits.data());
     for (size_t i = 0; i < n; ++i) ext_rng_simulateStandardNormal(replayRng);
     bool pathwise = true;
     for (size_t i = 0; i < n; ++i) {
@@ -7107,7 +7147,8 @@ static void testGPLeafVagueLimit() {
   // zero weights at k = 0: the positive rows take the limit, a zero-weight
   // row has none and is NaN
   leaf.beginTreeDraw(f.tree);
-  leaf.drawFromPosteriorForNode(drawRng, f.tree, f.z.data(), wZero.data(), 0.0,
+  leaf.drawFromPosteriorForNode(drawRng, f.tree, f.tree.rowsAt(0),
+                                f.z.data(), wZero.data(), 0.0,
                                 f.sigmaSq, 0, fits.data());
   for (size_t i = 0; i < n; ++i) ext_rng_simulateStandardNormal(replayRng);
   bool zeroWeightLimit = true;
@@ -7125,7 +7166,8 @@ static void testGPLeafVagueLimit() {
         "the rest");
   // a NaN k is not taken for a vague prior: no fit comes out finite
   leaf.beginTreeDraw(f.tree);
-  leaf.drawFromPosteriorForNode(drawRng, f.tree, f.z.data(), f.w.data(), nan,
+  leaf.drawFromPosteriorForNode(drawRng, f.tree, f.tree.rowsAt(0),
+                                f.z.data(), f.w.data(), nan,
                                 f.sigmaSq, 0, fits.data());
   for (size_t i = 0; i < 2 * n; ++i) ext_rng_simulateStandardNormal(replayRng);
   bool noneFinite = true;
@@ -7207,7 +7249,7 @@ static void testGPLeafOverflowingNoise() {
   std::vector<double> mean, variance;
   const double exact = reference(w, all, mean, variance);
   const double score = leaf.logIntegratedLikelihoodForNode(
-    f.tree, z.data(), w.data(), f.k, f.sigmaSq, 0);
+    f.tree, f.tree.rowsAt(0), z.data(), w.data(), f.k, f.sigmaSq, 0);
   checkNear(score, exact, 1e-9 * (1.0 + std::fabs(exact)),
             "gp score with an overflowing row is the precision-form marginal");
 
@@ -7217,7 +7259,8 @@ static void testGPLeafOverflowingNoise() {
   std::vector<double> unusedMean, unusedVariance;
   const double exactZero = reference(wZero, positive, unusedMean,
                                      unusedVariance);
-  checkNear(leaf.logIntegratedLikelihoodForNode(f.tree, z.data(), wZero.data(),
+  checkNear(leaf.logIntegratedLikelihoodForNode(f.tree, f.tree.rowsAt(0),
+                                                z.data(), wZero.data(),
                                                 f.k, f.sigmaSq, 0),
             exactZero, 1e-9 * (1.0 + std::fabs(exactZero)),
             "gp score with an overflowing row and a zero weight is the "
@@ -7231,7 +7274,8 @@ static void testGPLeafOverflowingNoise() {
   for (int d = 0; d < draws; ++d) {
     leaf.beginTreeDraw(f.tree);
     FunctionLeafDrawStats stats = leaf.drawFromPosteriorForNode(
-      rng, f.tree, z.data(), w.data(), f.k, f.sigmaSq, 0, fits.data());
+      rng, f.tree, f.tree.rowsAt(0),
+      z.data(), w.data(), f.k, f.sigmaSq, 0, fits.data());
     finite &= std::isfinite(stats.sumSquaredParams);
     for (size_t i = 0; i < n; ++i) {
       finite &= std::isfinite(fits[i]);
@@ -7264,12 +7308,14 @@ static void testGPLeafOverflowingNoise() {
                              std::log(f.scale / kVague) -
                            0.5 * logDetC + 0.5 * logDetNoise +
                            0.5 * zwz / f.sigmaSq;
-  checkNear(leaf.logIntegratedLikelihoodForNode(f.tree, z.data(), w.data(),
+  checkNear(leaf.logIntegratedLikelihoodForNode(f.tree, f.tree.rowsAt(0),
+                                                z.data(), w.data(),
                                                 kVague, f.sigmaSq, 0),
             expansion, 1e-8 * std::fabs(expansion),
             "vague gp score with an overflowing row is the k -> 0 expansion");
   leaf.beginTreeDraw(f.tree);
-  leaf.drawFromPosteriorForNode(rng, f.tree, z.data(), w.data(), kVague,
+  leaf.drawFromPosteriorForNode(rng, f.tree, f.tree.rowsAt(0),
+                                z.data(), w.data(), kVague,
                                 f.sigmaSq, 0, fits.data());
   bool vagueFinite = true;
   for (size_t i = 0; i < n; ++i) vagueFinite &= std::isfinite(fits[i]);
@@ -7303,13 +7349,15 @@ static void testGPLeafAtInfiniteK() {
   ext_rng_setSeed(replayRng, 20261213);
   std::vector<double> fits(n);
   for (const std::vector<double>* w : {&f.w, &wZero}) {
-    checkNear(leaf.logIntegratedLikelihoodForNode(f.tree, f.z.data(), w->data(),
+    checkNear(leaf.logIntegratedLikelihoodForNode(f.tree, f.tree.rowsAt(0),
+                                                  f.z.data(), w->data(),
                                                   HUGE_VAL, f.sigmaSq, 0),
               0.0, 1e-12, "gp marginal at infinite k is 0");
     fits.assign(n, 1.0);
     leaf.beginTreeDraw(f.tree);
     FunctionLeafDrawStats stats = leaf.drawFromPosteriorForNode(
-      drawRng, f.tree, f.z.data(), w->data(), HUGE_VAL, f.sigmaSq, 0,
+      drawRng, f.tree, f.tree.rowsAt(0),
+      f.z.data(), w->data(), HUGE_VAL, f.sigmaSq, 0,
       fits.data());
     bool allZero = true;
     size_t numPositive = 0;
@@ -7330,7 +7378,8 @@ static void testGPLeafAtInfiniteK() {
   fits.assign(n, 1.0);
   leaf.beginTreeDraw(f.tree);
   FunctionLeafDrawStats prior =
-    leaf.drawFromPriorForNode(drawRng, f.tree, HUGE_VAL, 0, fits.data());
+    leaf.drawFromPriorForNode(drawRng, f.tree, f.tree.rowsAt(0),
+                              HUGE_VAL, 0, fits.data());
   bool priorZero = prior.sumSquaredParams == 0.0;
   for (size_t i = 0; i < n; ++i) {
     priorZero &= fits[i] == 0.0;
@@ -7488,7 +7537,8 @@ static void testGPLeafDrawAtEveryK() {
     for (const Case& c : cases) {
       double k = c.kOverScale * f.scale, s = f.scale / k;
       leaf.beginTreeDraw(f.tree);
-      leaf.drawFromPosteriorForNode(drawRng, f.tree, f.z.data(), w, k,
+      leaf.drawFromPosteriorForNode(drawRng, f.tree, f.tree.rowsAt(0),
+                                    f.z.data(), w, k,
                                     f.sigmaSq, 0, fits.data());
       std::vector<double> expected = matheronPrecisionForm(
         f, kernel, cholC, w, s, f.sigmaSq, replayRng);
@@ -7575,7 +7625,8 @@ static void testGPLeafNoiseFormSwitch() {
           "gp switch fixture lies on the side it names");
 
     leaf.beginTreeDraw(f.tree);
-    leaf.drawFromPosteriorForNode(drawRng, f.tree, f.z.data(), w.data(), f.k,
+    leaf.drawFromPosteriorForNode(drawRng, f.tree, f.tree.rowsAt(0),
+                                  f.z.data(), w.data(), f.k,
                                   sigmaSq, 0, fits.data());
     std::vector<double> expected =
       matheronPrecisionForm(f, kernel, cholC, w.data(), s, sigmaSq, replayRng);
@@ -7622,10 +7673,12 @@ static void testGPLeafDraw(ext_rng* rng) {
   std::vector<double> fits(f.n), sum(f.n, 0.0), sumSq(f.n, 0.0);
   double statsSum = 0.0;
   FunctionLeafDrawStats stats = leaf.drawFromPosteriorForNode(
-    rng, f.tree, f.z.data(), f.w.data(), f.k, f.sigmaSq, 0, fits.data());
+    rng, f.tree, f.tree.rowsAt(0),
+    f.z.data(), f.w.data(), f.k, f.sigmaSq, 0, fits.data());
   check(stats.numParams == 8.0, "gp draw reports one parameter per member");
   for (int r = 0; r < numDraws; ++r) {
-    stats = leaf.drawFromPosteriorForNode(rng, f.tree, f.z.data(), f.w.data(),
+    stats = leaf.drawFromPosteriorForNode(rng, f.tree, f.tree.rowsAt(0),
+                                          f.z.data(), f.w.data(),
                                           f.k, f.sigmaSq, 0, fits.data());
     statsSum += stats.sumSquaredParams;
     for (size_t i = 0; i < f.n; ++i) {
@@ -7651,7 +7704,8 @@ static void testGPLeafDraw(ext_rng* rng) {
   const int numPriorDraws = 20000;
   leaf.beginTreeDraw(f.tree);
   for (int r = 0; r < numPriorDraws; ++r) {
-    leaf.drawFromPriorForNode(rng, f.tree, f.k, 0, fits.data());
+    leaf.drawFromPriorForNode(rng, f.tree, f.tree.rowsAt(0),
+                              f.k, 0, fits.data());
     priorSum += fits[0];
     priorSumSq += fits[0] * fits[0];
   }
@@ -7671,7 +7725,8 @@ static void testGPLeafDraw(ext_rng* rng) {
   built(f.store.buildTest(xTest.data(), numTest));
   leaf.rebuildTestCovariates(f.store);
   leaf.beginTreeDraw(f.tree);
-  leaf.drawFromPosteriorForNode(rng, f.tree, f.z.data(), f.w.data(), f.k,
+  leaf.drawFromPosteriorForNode(rng, f.tree, f.tree.rowsAt(0),
+                                f.z.data(), f.w.data(), f.k,
                                 f.sigmaSq, 0, fits.data());
   bool predictionsMatch = true;
   for (size_t i = 0; i < numTest; ++i)
@@ -7685,8 +7740,9 @@ static void testGPLeafDraw(ext_rng* rng) {
   capped.scale = f.scale;
   capped.initialize(f.store, columns, 1, f.theta, 4);
   capped.beginTreeDraw(f.tree);
-  f.tree.setNodeAverages(f.z.data(), f.w.data());
-  stats = capped.drawFromPosteriorForNode(rng, f.tree, f.z.data(), f.w.data(),
+  f.tree.sumLeavesUnder(0, f.z.data(), f.w.data());
+  stats = capped.drawFromPosteriorForNode(rng, f.tree, f.tree.rowsAt(0),
+                                          f.z.data(), f.w.data(),
                                           f.k, f.sigmaSq, 0, fits.data());
   check(stats.numParams == 1.0, "over-cap draw reports one parameter");
   bool allEqual = true;
@@ -7701,10 +7757,11 @@ static void testGPLeafDraw(ext_rng* rng) {
   rule.setSplitIndex(static_cast<int32_t>(f.store.codeFor(0, 0.5)));
   f.tree.birth(f.store, 0, rule, f.z.data(), f.w.data());
   int32_t rightChild = f.tree.at(0).leftChild + 1;
-  f.tree.at(rightChild).begin = f.tree.at(rightChild).end;
+  f.tree.at(rightChild).numObservations = 0;
   leaf.beginTreeDraw(f.tree);
   fits.assign(f.n, 123.0);
-  leaf.drawFromPosteriorForNode(rng, f.tree, f.z.data(), f.w.data(), f.k,
+  leaf.drawFromPosteriorForNode(rng, f.tree, f.tree.rowsAt(rightChild),
+                                f.z.data(), f.w.data(), f.k,
                                 f.sigmaSq, rightChild, fits.data());
   bool untouched = true;
   for (size_t i = 0; i < f.n; ++i) untouched = untouched && fits[i] == 123.0;
@@ -7783,7 +7840,8 @@ static void testGPLeafPriorSpread() {
   std::vector<double> fits(n), products(n * n, 0.0), squares(numTest, 0.0);
   for (int r = 0; r < numDraws; ++r) {
     leaf.beginTreeDraw(f.tree);
-    leaf.drawFromPriorForNode(rng, f.tree, f.k, 0, fits.data());
+    leaf.drawFromPriorForNode(rng, f.tree, f.tree.rowsAt(0),
+                              f.k, 0, fits.data());
     for (size_t i = 0; i < n; ++i)
       for (size_t j = 0; j <= i; ++j)
         products[i * n + j] += fits[i] * fits[j] / (s * s);
@@ -8212,29 +8270,33 @@ static void testGPLeafKernelCache(ext_rng*) {
   ColumnStore leafStore;
   size_t leafGather[] = {0};
   built(leafStore.build(x.data(), n, p, 100, false, nullptr, leafGather, 1));
-  std::vector<index_t> leafIndices(n);
-  Tree leafTree;
-  leafTree.initialize(leafIndices.data(), n, rowScratch(n));
+  RowedTree leafTree;
+  leafTree.initialize(n);
   GPGaussianLeaf leaf;
   leaf.scale = ySd / std::sqrt(5.0);
   size_t leafColumns[] = {0};
   leaf.initialize(leafStore, leafColumns, 1, nullptr, 60);
   const size_t leafSize = 50;  // >= minCachedLeafSize so the cache engages
-  leafTree.at(0).end = leafSize;  // members [0, leafSize) of the identity index
+  leafTree.at(0).numObservations = leafSize;
+  std::vector<index_t> leafRows(leafSize);
+  std::iota(leafRows.begin(), leafRows.end(), index_t{0});
 
   const double k = 2.0, sigmaSq = 0.04;
-  double warmScore = leaf.logIntegratedLikelihoodForNode(leafTree, y.data(),
+  double warmScore = leaf.logIntegratedLikelihoodForNode(leafTree,
+                                                         leafRows.data(),
+                                                         y.data(),
                                                          nullptr, k, sigmaSq, 0);
   double servedScore = leaf.logIntegratedLikelihoodForNode(
-    leafTree, y.data(), nullptr, k, sigmaSq, 0);
+    leafTree, leafRows.data(), y.data(), nullptr, k, sigmaSq, 0);
   check(warmScore == servedScore, "cached gp score is bitwise the scanned score");
 
-  for (size_t i = 0; i < leafSize; ++i) leafIndices[i] = i + (n - leafSize);
+  std::iota(leafRows.begin(), leafRows.end(),
+            static_cast<index_t>(n - leafSize));
   double reroutedScore = leaf.logIntegratedLikelihoodForNode(
-    leafTree, y.data(), nullptr, k, sigmaSq, 0);
+    leafTree, leafRows.data(), y.data(), nullptr, k, sigmaSq, 0);
   leaf.regatherTrainingCovariates(leafStore);  // drop the kernel cache
   double rescannedScore = leaf.logIntegratedLikelihoodForNode(
-    leafTree, y.data(), nullptr, k, sigmaSq, 0);
+    leafTree, leafRows.data(), y.data(), nullptr, k, sigmaSq, 0);
   check(reroutedScore != warmScore, "the re-routed members move the marginal");
   check(reroutedScore == rescannedScore, "member re-route rebuilds the kernel");
 
@@ -8250,12 +8312,12 @@ static void testGPLeafKernelCache(ext_rng*) {
   built(shiftedStore.build(xShifted.data(), n, p, 100, false, nullptr,
                            leafGather, 1));
   double heldScore = leaf.logIntegratedLikelihoodForNode(
-    leafTree, y.data(), nullptr, k, sigmaSq, 0);
+    leafTree, leafRows.data(), y.data(), nullptr, k, sigmaSq, 0);
   check(heldScore == rescannedScore,
         "a covariate move alone leaves the cached score standing");
   leaf.regatherTrainingCovariates(shiftedStore);
   double shiftedScore = leaf.logIntegratedLikelihoodForNode(
-    leafTree, y.data(), nullptr, k, sigmaSq, 0);
+    leafTree, leafRows.data(), y.data(), nullptr, k, sigmaSq, 0);
   check(shiftedScore != rescannedScore,
         "the regather rebuilds the kernel over the moved covariates");
   // and what it rebuilds is bitwise what a leaf that never cached computes -
@@ -8268,149 +8330,77 @@ static void testGPLeafKernelCache(ext_rng*) {
   coldLeaf.initialize(leafStore, leafColumns, 1, nullptr, 60);
   coldLeaf.regatherTrainingCovariates(shiftedStore);
   double coldScore = coldLeaf.logIntegratedLikelihoodForNode(
-    leafTree, y.data(), nullptr, k, sigmaSq, 0);
+    leafTree, leafRows.data(), y.data(), nullptr, k, sigmaSq, 0);
   check(shiftedScore == coldScore,
         "the regathered kernel is bitwise an uncached leaf's");
 
   printf("ok: gp leaf kernel cache\n");
 }
 
-// A gp leaf's computations are functions of its membership, not of the order
-// the tree's span holds the members in: the leaf a death proposes holds its
-// children's rows one after the other. Two leaves see the same members, one
-// tree in ascending order and one shuffled, at a size below the kernel cache
-// and one in it, under unit, positive and partly zero weights; everything they
-// compute must agree bitwise. Its data come from its own generator, so the
-// shared streams the later tests read stay where they were.
-static void testGPLeafMemberOrder() {
-  const size_t n = 110, p = 2, numTest = 6;
-  ext_rng* dataRng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-  ext_rng_setSeed(dataRng, 2024);
-  auto uniform = [&]() { return ext_rng_simulateContinuousUniform(dataRng); };
-  std::vector<double> x(n * p), y(n), w(n);
+// A gp leaf's kernel is kept from 32 rows on for as long as its node has as
+// many, and a leaf over the cap is one constant from one normal, at a size on
+// either side of the first. Its data come from its own generator, so the shared
+// streams the later tests read stay where they were.
+static void testGPLeafSizes() {
+  const size_t n = 110;
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng* twin = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(rng, 2024);
+  std::vector<double> x(n), y(n), w(n);
   for (size_t i = 0; i < n; ++i) {
-    x[i] = uniform();
-    x[i + n] = uniform();
-    y[i] = std::sin(3.0 * x[i]) - 0.4 * x[i + n] + 0.2 * (uniform() - 0.5);
-    w[i] = 0.5 + uniform();
+    x[i] = ext_rng_simulateContinuousUniform(rng);
+    y[i] = std::sin(3.0 * x[i]);
+    w[i] = 0.5 + ext_rng_simulateContinuousUniform(rng);
   }
-  std::vector<double> xTest(numTest * p);
-  for (double& value : xTest) value = uniform();
-  ext_rng_destroy(dataRng);
   ColumnStore store;
-  size_t gather[] = {0, 1};
-  built(store.build(x.data(), n, p, 100, false, nullptr, gather, 2));
-  built(store.buildTest(xTest.data(), numTest));
+  size_t column = 0;
+  built(store.build(x.data(), n, 1, 100, false, nullptr, &column, 1));
 
-  size_t columns[] = {0, 1};
   const double k = 2.0, sigmaSq = 0.04, scale = 0.5 / std::sqrt(10.0);
-  bool allMatch = true, entriesKept = true;
   for (size_t numMembers : {size_t(8), size_t(48)}) {
-    // members: every other observation from 3, ascending in one tree and
-    // reversed then pairwise swapped in the other
-    std::vector<index_t> ascending(n), shuffled(n);
-    Tree sortedTree, shuffledTree;
-    sortedTree.initialize(ascending.data(), n, rowScratch(n));
-    shuffledTree.initialize(shuffled.data(), n, rowScratch(n));
+    std::vector<index_t> members(numMembers);
     for (size_t r = 0; r < numMembers; ++r)
-      ascending[r] = shuffled[numMembers - 1 - r] =
-        static_cast<index_t>(3 + 2 * r);
-    for (size_t r = 0; r + 1 < numMembers; r += 3)
-      std::swap(shuffled[r], shuffled[r + 1]);
-    sortedTree.at(0).end = shuffledTree.at(0).end = numMembers;
+      members[r] = static_cast<index_t>(3 + 2 * r);
+    Tree tree;
+    tree.initialize(numMembers);
 
-    std::vector<double> wZero(w);
-    wZero[3 + 2 * 1] = wZero[3 + 2 * 4] = 0.0;
-    const double* weightSets[] = {nullptr, w.data(), wZero.data()};
-    for (const double* weights : weightSets) {
-      GPGaussianLeaf leaves[2];
-      Tree* trees[2] = {&sortedTree, &shuffledTree};
-      double scores[2];
-      std::vector<double> fits[2], priorFits[2], cacheBlocks[2],
-        fitBlocks[2], testFits[2];
-      FunctionLeafDrawStats stats[2], priorStats[2];
-      for (int s = 0; s < 2; ++s) {
-        GPGaussianLeaf& leaf(leaves[s]);
-        const Tree& tree(*trees[s]);
-        leaf.scale = scale;
-        leaf.initialize(store, columns, 2, nullptr, 60);
-        scores[s] = leaf.logIntegratedLikelihoodForNode(tree, y.data(),
-                                                        weights, k, sigmaSq, 0);
-        ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-        ext_rng_setSeed(rng, 31);
-        fits[s].assign(n, 0.0);
-        leaf.beginTreeDraw(tree);
-        stats[s] = leaf.drawFromPosteriorForNode(rng, tree, y.data(), weights,
-                                                 k, sigmaSq, 0, fits[s].data());
-        for (size_t i = 0; i < numTest; ++i)
-          testFits[s].push_back(leaf.fitForTestObservationForNode(tree, 0, i));
-        leaf.appendLeafBlockFromCache(tree, 0, cacheBlocks[s]);
-        leaf.appendLeafBlock(tree, 0, fits[s].data(), fitBlocks[s]);
-        priorFits[s].assign(n, 0.0);
-        leaf.beginTreeDraw(tree);
-        priorStats[s] = leaf.drawFromPriorForNode(rng, tree, k, 0,
-                                                  priorFits[s].data());
-        for (size_t i = 0; i < numTest; ++i)
-          testFits[s].push_back(leaf.fitForTestObservationForNode(tree, 0, i));
-        ext_rng_destroy(rng);
-      }
-      allMatch = allMatch && scores[0] == scores[1] && fits[0] == fits[1] &&
-        stats[0].sumSquaredParams == stats[1].sumSquaredParams &&
-        stats[0].numParams == stats[1].numParams &&
-        priorFits[0] == priorFits[1] &&
-        priorStats[0].sumSquaredParams == priorStats[1].sumSquaredParams &&
-        testFits[0] == testFits[1] && cacheBlocks[0] == cacheBlocks[1] &&
-        fitBlocks[0] == fitBlocks[1];
+    GPGaussianLeaf leaf;
+    leaf.scale = scale;
+    leaf.initialize(store, &column, 1, nullptr, 60);
+    leaf.logIntegratedLikelihoodForNode(tree, members.data(), y.data(),
+                                        nullptr, k, sigmaSq, 0);
+    // read straight after beginTreeDraw: the node's next lookup would rebuild
+    // a dropped entry
+    leaf.beginTreeDraw(tree);
+    bool isKept = TestPeer::holdsKernelEntry(leaf, tree, 0);
+    tree.at(0).numObservations = numMembers - 1;
+    leaf.beginTreeDraw(tree);
+    check(isKept == (numMembers >= 32) &&
+            !TestPeer::holdsKernelEntry(leaf, tree, 0),
+          "a cached gp kernel outlives a sweep and not a resized leaf");
+    tree.at(0).numObservations = numMembers;
 
-      // reshuffled again, the shuffled tree serves the same score (from the
-      // cache at the larger size)
-      std::reverse(shuffled.begin(), shuffled.begin() + numMembers);
-      allMatch = allMatch &&
-        leaves[1].logIntegratedLikelihoodForNode(shuffledTree, y.data(),
-                                                 weights, k, sigmaSq, 0) ==
-          scores[0];
-      // eviction keeps an entry whose members stand whatever order the span
-      // holds them in, and drops one whose count moved. Read straight after
-      // beginTreeDraw: the node's next lookup would rebuild a dropped entry.
-      leaves[1].beginTreeDraw(shuffledTree);
-      entriesKept = entriesKept &&
-        TestPeer::holdsKernelEntry(leaves[1], shuffledTree, 0) ==
-          (numMembers >= 32);
-      shuffledTree.at(0).end = numMembers - 1;
-      leaves[1].beginTreeDraw(shuffledTree);
-      entriesKept = entriesKept &&
-        !TestPeer::holdsKernelEntry(leaves[1], shuffledTree, 0);
-      shuffledTree.at(0).end = numMembers;
-      std::reverse(shuffled.begin(), shuffled.begin() + numMembers);
-    }
-
-    // over the cap: the constant fallback, one normal, uniform fits
     GPGaussianLeaf capped;
     capped.scale = scale;
-    capped.initialize(store, columns, 2, nullptr, numMembers - 1);
-    shuffledTree.setNodeAverages(y.data(), w.data());
-    ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-    ext_rng* twin = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+    capped.initialize(store, &column, 1, nullptr, numMembers - 1);
+    tree.sumLeaves(0, members.data(), y.data(), w.data());
     ext_rng_setSeed(rng, 5);
     ext_rng_setSeed(twin, 5);
-    std::vector<double> cappedFits(n, 0.0);
-    capped.beginTreeDraw(shuffledTree);
-    FunctionLeafDrawStats cappedStats = capped.drawFromPosteriorForNode(
-      rng, shuffledTree, y.data(), w.data(), k, sigmaSq, 0, cappedFits.data());
+    std::vector<double> fits(n, 0.0);
+    capped.beginTreeDraw(tree);
+    FunctionLeafDrawStats stats = capped.drawFromPosteriorForNode(
+      rng, tree, members.data(), y.data(), w.data(), k, sigmaSq, 0,
+      fits.data());
     (void) ext_rng_simulateStandardNormal(twin);
-    bool uniform = cappedStats.numParams == 1.0;
-    for (size_t r = 0; r < numMembers; ++r)
-      uniform = uniform && cappedFits[shuffled[r]] == cappedFits[shuffled[0]];
+    bool uniform = stats.numParams == 1.0;
+    for (index_t i : members) uniform = uniform && fits[i] == fits[members[0]];
     check(uniform && ext_rng_simulateStandardNormal(rng) ==
                        ext_rng_simulateStandardNormal(twin),
           "over-cap gp leaf draws one constant from one normal");
-    ext_rng_destroy(rng);
-    ext_rng_destroy(twin);
   }
-  check(allMatch, "gp leaf computations ignore the span's member order");
-  check(entriesKept,
-        "a cached gp kernel outlives a reordered span and not a resized one");
-  printf("ok: gp leaf member order\n");
+  ext_rng_destroy(rng);
+  ext_rng_destroy(twin);
+  printf("ok: gp leaf sizes\n");
 }
 
 // AFT log-normal survival (docs/design/survival.md): the free reduction gate
@@ -12636,10 +12626,9 @@ static void testMonotoneFeasibility() {
   ColumnStore store;
   built(store.build(xg.data(), m, 1, 60));
   std::vector<double> yg(m, 0.0);
-  std::vector<index_t> idx(m);
-  Tree tree;
-  tree.initialize(idx.data(), m, rowScratch(m));
-  tree.computeLeafStats(0, yg.data(), nullptr);
+  RowedTree tree;
+  tree.initialize(m);
+  tree.sumLeavesUnder(0, yg.data(), nullptr);
   std::int32_t left, right;
   tree.splitInterval(store, 0, 0, &left, &right);
   Rule r0;
@@ -12676,9 +12665,7 @@ static void testMonotoneFeasibility() {
   muFeasible[lowLeaf] = -1.0;
   muFeasible[highLeaf] = 1.0;  // increasing, so every cone is non-degenerate
   std::vector<double> unitWeights(m, 1.0), midZeroed(m, 1.0);
-  const Node& midNode = tree.at(midLeaf);
-  for (size_t i = midNode.begin; i < midNode.end; ++i)
-    midZeroed[tree.indices[i]] = 0.0;
+  for (index_t i : tree.rowsUnder(midLeaf)) midZeroed[i] = 0.0;
   check(std::isfinite(leaf.logLikelihoodForBranchWithParams(
           tree, 0, yg.data(), unitWeights.data(), 2.0, 1.0,
           muFeasible.data())),
@@ -12756,18 +12743,17 @@ static void testMonotoneInteractionCoexistence() {
   built(store.build(x.data(), n, p, 100));
   InteractionConstraint constraint;
   constraint.build(p, 2, forbiddenPair, 1);
-  std::vector<index_t> idx(n);
   std::vector<double> params;
-  Tree scratch;
+  RowedTree scratch;
   bool interactionOk = true, monotoneOk = true;
   for (const std::vector<FlatNode>& flat : state.chains[0].forests[0].trees) {
-    scratch.initialize(idx.data(), n, rowScratch(n));
+    scratch.initialize(n);
     scratch.setInteractionConstraint(&constraint);
     if (!scratch.buildFromFlat(store, flat.data(), flat.size(), params)) continue;
     if (!scratch.interactionSubtreeIsValid(0)) interactionOk = false;
-    // buildFromFlat leaves partitions stale, and the feasibility predicate
+    // buildFromFlat places no row, and the feasibility predicate
     // walks them; without this the monotone check passes vacuously
-    scratch.repartitionSubtree(store, 0);
+    scratch.place(store);
     if (!monotoneTreeIsFeasible(scratch, store, dir.data(), params.data()))
       monotoneOk = false;
   }
@@ -12846,9 +12832,8 @@ static void testMonotonePriorDraw() {
     3.0, 0.37804942330213542, options, &rng);
 
   const ColumnStore& store(sampler.data());
-  std::vector<index_t> idx(n);
   std::vector<double> params;
-  Tree scratch;
+  RowedTree scratch;
   bool feasible = true;
   int numTreesChecked = 0;
   for (int rep = 0; rep < 25; ++rep) {
@@ -12856,12 +12841,12 @@ static void testMonotonePriorDraw() {
     sampler.sampleNodeParametersFromPrior();
     for (size_t t = 0; t < options.numTrees; ++t) {
       sampler.flattenTree(0, t, flat, counts);
-      scratch.initialize(idx.data(), n, rowScratch(n));
+      scratch.initialize(n);
       if (!scratch.buildFromFlat(store, flat.data(), flat.size(), params))
         continue;
-      // buildFromFlat leaves partitions stale, and the feasibility predicate
+      // buildFromFlat places no row, and the feasibility predicate
       // skips unoccupied leaves - without this the check is vacuous
-      scratch.repartitionSubtree(store, 0);
+      scratch.place(store);
       ++numTreesChecked;
       if (!monotoneTreeIsFeasible(scratch, store, dir.data(), params.data()))
         feasible = false;
@@ -12896,10 +12881,9 @@ static void testMonotoneMarginal() {
   built(store.build(x.data(), n, 1, 40));
   std::vector<double> y(n);
   for (size_t i = 0; i < n; ++i) y[i] = 0.5 * x[i] - 0.1;
-  std::vector<index_t> idx(n);
-  Tree tree;
-  tree.initialize(idx.data(), n, rowScratch(n));
-  tree.computeLeafStats(0, y.data(), nullptr);
+  RowedTree tree;
+  tree.initialize(n);
+  tree.sumLeavesUnder(0, y.data(), nullptr);
   std::int32_t left, right;
   tree.splitInterval(store, 0, 0, &left, &right);
   Rule rule;
@@ -13004,10 +12988,9 @@ static void testMonotoneCInflation() {
   ColumnStore store;
   built(store.build(x.data(), n, 1, 20));
   std::vector<double> y(n, 0.0);  // zero response -> posterior mean 0
-  std::vector<index_t> idx(n);
-  Tree tree;
-  tree.initialize(idx.data(), n, rowScratch(n));
-  tree.computeLeafStats(0, y.data(), nullptr);
+  RowedTree tree;
+  tree.initialize(n);
+  tree.sumLeavesUnder(0, y.data(), nullptr);
   std::int32_t left, right;
   tree.splitInterval(store, 0, 0, &left, &right);
   Rule rule;
@@ -13126,10 +13109,9 @@ static void testMonotonePairRedraw() {
   built(store.build(x.data(), n, 1, 40));
   std::vector<double> y(n);
   for (size_t i = 0; i < n; ++i) y[i] = x[i] < 0.5 ? 0.19 : -0.19;
-  std::vector<index_t> idx(n);
-  Tree tree;
-  tree.initialize(idx.data(), n, rowScratch(n));
-  tree.computeLeafStats(0, y.data(), nullptr);
+  RowedTree tree;
+  tree.initialize(n);
+  tree.sumLeavesUnder(0, y.data(), nullptr);
   std::int32_t left, right;
   tree.splitInterval(store, 0, 0, &left, &right);
   Rule rule;
@@ -13407,10 +13389,9 @@ static void testMonotoneEmptyLeaf() {
   ColumnStore store;
   built(store.build(x.data(), n, 1, 100));
   std::vector<double> y(n, 0.0);
-  std::vector<index_t> idx(n);
-  Tree tree;
-  tree.initialize(idx.data(), n, rowScratch(n));
-  tree.computeLeafStats(0, y.data(), nullptr);
+  RowedTree tree;
+  tree.initialize(n);
+  tree.sumLeavesUnder(0, y.data(), nullptr);
   auto cutIndexAbove = [&](double value) {
     const std::vector<double>& cuts(store.cutPoints[0]);
     return static_cast<std::int32_t>(
@@ -13427,8 +13408,8 @@ static void testMonotoneEmptyLeaf() {
   tree.birth(store, high, r1, y.data(), nullptr);
   std::int32_t a = tree.at(0).leftChild;
   std::int32_t e = tree.at(high).leftChild, b = e + 1;
-  check(tree.at(e).numObservations() == 0 && tree.at(a).numObservations() > 0 &&
-          tree.at(b).numObservations() > 0,
+  check(tree.at(e).numObservations == 0 && tree.at(a).numObservations > 0 &&
+          tree.at(b).numObservations > 0,
         "empty leaf: the middle cell holds no rows");
 
   std::vector<std::int8_t> d = {1};
@@ -13539,13 +13520,12 @@ static void testMonotoneReachability() {
                           std::vector<double>* valuesOut) {
     std::vector<FlatNode> flat;
     std::vector<std::uint32_t> counts;
-    std::vector<index_t> scratchIdx(n);
     std::vector<double> params;
     bool feasible = true;
     for (size_t t = 0; t < options.numTrees; ++t) {
       s.flattenTree(0, t, flat, counts);
-      Tree scratch;
-      scratch.initialize(scratchIdx.data(), n, rowScratch(n));
+      RowedTree scratch;
+      scratch.initialize(n);
       if (!scratch.buildFromFlat(s.data(), flat.data(), flat.size(), params))
         return false;
       if (!monotoneTreeIsFeasible(scratch, s.data(), dir.data(),
@@ -13761,10 +13741,9 @@ static void testMonotoneWarmStartCollapse() {
       std::vector<FlatNode> flat;
       std::vector<std::uint32_t> counts;
       recipient.flattenTree(0, t, flat, counts);
-      std::vector<index_t> scratchIdx(n);
       std::vector<double> params;
-      Tree scratch;
-      scratch.initialize(scratchIdx.data(), n, rowScratch(n));
+      RowedTree scratch;
+      scratch.initialize(n);
       bool zero = flat.size() > 1;
       for (const FlatNode& node : flat)
         if (node.variable == invalidVariable) zero = zero && node.value == 0.0;
@@ -14383,7 +14362,7 @@ void runModelTests(ext_rng* rng) {
   testGPLeafEndToEnd(rng);
   testGPLeafFormats(rng);
   testGPLeafKernelCache(rng);
-  testGPLeafMemberOrder();
+  testGPLeafSizes();
   testGPLeafZeroWeights(rng);
   testGPLeafVagueLimit();
   testGPLeafOverflowingNoise();

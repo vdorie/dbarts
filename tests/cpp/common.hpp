@@ -7,7 +7,7 @@
 // chain.hpp or sampler.hpp does not force them to recompile.
 
 #include "assert.hpp"
-#include "rowscratch.hpp"
+#include "rowed_tree.hpp"
 #include "test_peer.hpp"
 
 #include <algorithm>
@@ -49,17 +49,18 @@ inline std::vector<xint_t> storageDigest(const ColumnStore& data) {
 // Leaves of `tree` that hold rows and none of positive weight: legal under the
 // membership rule, and what a weight-counting rule would never let a move or a
 // prior draw produce.
-inline std::size_t countWeightlessLeaves(const Tree& tree,
-                                         const double* weights) {
+// `leafOf` has the leaf of each row.
+inline std::size_t
+countWeightlessLeaves(const Tree& tree, const std::vector<std::int32_t>& leafOf,
+                      const double* weights) {
   std::vector<std::int32_t> bottoms;
   tree.fillBottom(0, bottoms);
   std::size_t weightless = 0;
   for (std::int32_t b : bottoms) {
-    const Node& node(tree.at(b));
+    const std::vector<index_t> rows = rowsUnder(tree, leafOf, b);
     bool anyWeight = false;
-    for (std::size_t j = node.begin; j < node.end; ++j)
-      anyWeight = anyWeight || weights[tree.indices[j]] > 0.0;
-    weightless += node.numObservations() > 0 && !anyWeight ? 1 : 0;
+    for (index_t i : rows) anyWeight = anyWeight || weights[i] > 0.0;
+    weightless += !rows.empty() && !anyWeight ? 1 : 0;
   }
   return weightless;
 }
@@ -726,6 +727,8 @@ void runLeafMapTests();
 void runRowTestTests();
 // The bytes misc_findBytes finds against a plain loop's; its own generator.
 void runByteScanTests();
+// tree_rows.hpp: a tree's rows under a map and under a list
+void runTreeRowsTests();
 // Each kind of response's row of facts against its class and the factories;
 // own rngs, draws nothing from the runif01 stream.
 void runResponseFactsTests();

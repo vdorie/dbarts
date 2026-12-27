@@ -203,9 +203,10 @@ static void singleCutMove(size_t jcol, xint_t cut, size_t nLeaf) {
   size_t numLeft = bartcore::partitionRows(idxScratch, nLeaf, goesRight, idxSpare);
   const bartcore::RowWeights<bartcore::LeafSum::weightAndResponse> weights{w};
   const bartcore::RowSums left =
-    bartcore::sumRows(z, idxScratch, numLeft, weights);
+    bartcore::sumRows(z, bartcore::OneList{idxScratch, numLeft}, weights);
   const bartcore::RowSums right =
-    bartcore::sumRows(z, idxScratch + numLeft, nLeaf - numLeft, weights);
+    bartcore::sumRows(
+      z, bartcore::OneList{idxScratch + numLeft, nLeaf - numLeft}, weights);
   sink_d += left.weight + left.response + right.weight + right.response;
 }
 
@@ -244,7 +245,7 @@ static void correctnessCheck(void) {
   memcpy(idxScratch, idxGather, nLeaf * sizeof(index_t));
   std::sort(idxScratch, idxScratch + nLeaf);
   const bartcore::RowSums direct = bartcore::sumRows(
-    z, idxScratch, nLeaf,
+    z, bartcore::OneList{idxScratch, nLeaf},
     bartcore::RowWeights<bartcore::LeafSum::weightAndResponse>{w});
   // histogram totals for column 0
   double tW = 0, tWZ = 0;

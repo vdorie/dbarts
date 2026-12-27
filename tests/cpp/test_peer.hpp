@@ -17,6 +17,8 @@
 #include <bartcore/chain.hpp>
 #include <bartcore/model.hpp>
 
+#include "rowed_tree.hpp"
+
 namespace bartcore {
 
 struct TestPeer {
@@ -100,6 +102,42 @@ struct TestPeer {
       if (maxByteNodes == 0) map.provideFor(1);
     });
   }
+  /// The leaf forest \p f's tree \p t has each row in, by the chain's own
+  /// record: its map, or its list, where a row out of its leaf's ascending
+  /// order is given none.
+  template <IntegrableLeafModel L, typename R>
+  static std::vector<std::int32_t> leafOfRows(const Chain<L, R>& chain,
+                                              std::size_t f, std::size_t t) {
+    const auto& forest = chain.forests_[f];
+    const std::size_t n = chain.data_.numObservations;
+    if constexpr (Chain<L, R>::leafIsConstant) {
+      std::vector<std::int32_t> result(n);
+      for (std::size_t i = 0; i < n; ++i)
+        result[i] = static_cast<std::int32_t>(forest.leafOf.at(t, i));
+      return result;
+    } else {
+      return leafOfListed(forest.trees[t], forest.indexBuffer.data() + t * n,
+                          n);
+    }
+  }
+  /// leafOfRows() for variance tree \p j.
+  template <IntegrableLeafModel L, typename R>
+  static std::vector<std::int32_t> varianceLeafOfRows(const Chain<L, R>& chain,
+                                                      std::size_t j) {
+    const auto& vf = *chain.varianceForest_;
+    return leafOfListed(vf.trees[j], vf.listOf(j), vf.numObservations());
+  }
+  static std::vector<std::int32_t> leafOfListed(const Tree& tree,
+                                                const index_t* list,
+                                                std::size_t numRows) {
+    std::vector<std::int32_t> result(numRows, invalidNode);
+    tree.forEachLeaf(0, list, [&](std::int32_t leaf, const index_t* rows,
+                                  std::size_t count) {
+      for (std::size_t k = 0; k < count; ++k)
+        if (k == 0 || rows[k] > rows[k - 1]) result[rows[k]] = leaf;
+    });
+    return result;
+  }
   /// Whether every tree, mean and variance, holds a row in every leaf, and
   /// holds in each leaf, ascending, the rows the store's codes send there;
   /// whether each mean tree's map and a vector leaf's fits are those its leaves
@@ -113,35 +151,32 @@ struct TestPeer {
     auto near = [](double a, double b) {
       return std::fabs(a - b) <= 1e-9 * (1.0 + std::fabs(b));
     };
-    auto routes = [&](const Tree& tree, auto&& rowHolds) {
+    auto routes = [&](const Tree& tree, const std::vector<std::int32_t>& leafOf,
+                      auto&& rowHolds) {
+      if (tree.at(0).numObservations != n) return false;
+      for (std::size_t obs = 0; obs < n; ++obs)
+        if (tree.findBottomNodeForObservation(data, obs) != leafOf[obs])
+          return false;
       std::vector<std::int32_t> bottoms;
       tree.fillBottom(0, bottoms);
-      std::size_t count = 0;
       for (std::int32_t b : bottoms) {
-        const Node& node = tree.at(b);
-        if (node.numObservations() == 0) return false;
-        if (!std::is_sorted(tree.indices + node.begin, tree.indices + node.end))
+        const std::vector<index_t> rows = rowsUnder(tree, leafOf, b);
+        if (rows.empty() || rows.size() != tree.at(b).numObservations)
           return false;
-        for (std::size_t m = node.begin; m < node.end; ++m) {
-          std::size_t obs = tree.indices[m];
-          if (tree.findBottomNodeForObservation(data, obs) != b ||
-              !rowHolds(b, obs, node))
-            return false;
-          ++count;
-        }
+        for (index_t obs : rows)
+          if (!rowHolds(b, obs, rows[0])) return false;
       }
-      return count == n;
+      return true;
     };
     for (const auto& forest : chain.forests_)
       for (std::size_t t = 0; t < forest.numTrees; ++t) {
         if constexpr (Chain<L, R>::leafIsConstant)
           if (!forest.leafOf.holds(forest.trees[t].nodes.size())) return false;
-        bool holds = routes(forest.trees[t], [&](std::int32_t b,
-                                                 std::size_t obs,
-                                                 const Node&) {
-          if constexpr (Chain<L, R>::leafIsConstant) {
-            return forest.leafOf.at(t, obs) == static_cast<std::size_t>(b);
-          } else if constexpr (L::hasVectorParams) {
+        bool holds = routes(forest.trees[t],
+                            leafOfRows(chain, static_cast<std::size_t>(
+                              &forest - chain.forests_.data()), t),
+                            [&](std::int32_t b, std::size_t obs, std::size_t) {
+          if constexpr (L::hasVectorParams) {
             const double* params = forest.paramsByTree[t].data() +
                                    static_cast<std::size_t>(b) *
                                      forest.leaf.numParams();
@@ -160,9 +195,10 @@ struct TestPeer {
       for (std::size_t j = 0; j < vf.numTrees; ++j) {
         const double* factor = vf.factorByTree.data() + j * n;
         const Tree& tree = vf.trees[j];
-        bool holds = routes(tree, [&](std::int32_t, std::size_t obs,
-                                      const Node& node) {
-          return factor[obs] == factor[tree.indices[node.begin]];
+        bool holds = routes(tree, varianceLeafOfRows(chain, j),
+                            [&](std::int32_t, std::size_t obs,
+                                std::size_t firstRow) {
+          return factor[obs] == factor[firstRow];
         });
         if (!holds) return false;
       }
@@ -736,11 +772,10 @@ struct TestPeer {
       bottoms.clear();
       tree.fillBottom(0, bottoms);
       for (std::int32_t b : bottoms) {
-        const Node& node = tree.at(b);
-        if (node.numObservations() == 0) continue;
+        if (tree.at(b).numObservations == 0) continue;
         xint_t lowest = naCode;
-        for (std::size_t m = node.begin; m < node.end; ++m)
-          lowest = std::min(lowest, chain.data_.codeAt(0, tree.indices[m]));
+        for (index_t i : rowsUnder(tree, leafOfRows(chain, 0, t), b))
+          lowest = std::min(lowest, chain.data_.codeAt(0, i));
         std::int32_t first, last;
         tree.splitInterval(chain.data_, b, 0, &first, &last);
         if (!tree.variableAvailable(chain.data_, b, 0) || lowest == naCode ||
@@ -749,14 +784,13 @@ struct TestPeer {
         Rule rule;
         rule.variableIndex = 0;
         rule.setSplitIndex(static_cast<std::int32_t>(lowest) - 1);
-        tree.birth(chain.data_, b, rule, chain.response_->workingResponse(),
-                   chain.response_->workingWeights());
+        tree.splitLeaf(b, rule);
+        chain.treeRows(forest, t).place(chain.data_, tree);
         std::int32_t left = tree.at(b).leftChild;
         std::vector<double>& mu = forest.muByTree[t];
         mu.resize(tree.nodes.size(), 0.0);
         mu[static_cast<std::size_t>(left)] = emptyValue;
         mu[static_cast<std::size_t>(left + 1)] = mu[static_cast<std::size_t>(b)];
-        chain.rebuildLeafOf(forest, t);
         forest.testLeaves.markStale(t);
         chain.rebuildTotalFitsFromTrees();
         return {t, left};
@@ -988,11 +1022,12 @@ struct TestPeer {
     return leaf.u_.data();
   }
   /// A node's U'WU and U'Wz as the score and the draw read them.
-  static void linearNodeSums(const LinearGaussianLeaf& leaf, const Tree& tree,
-                             const double* y, const double* weights,
-                             double* crossproduct, double* projection) {
-    leaf.accumulateNodeStatistics(tree, y, weights, 0, crossproduct,
-                                  projection);
+  static void linearNodeSums(const LinearGaussianLeaf& leaf,
+                             const RowedTree& tree, const double* y,
+                             const double* weights, double* crossproduct,
+                             double* projection) {
+    leaf.accumulateNodeStatistics(tree, tree.rowsAt(0), y, weights, 0,
+                                  crossproduct, projection);
   }
   /// The same over rows, by the loop that takes any number of covariates.
   template <bool withCrossproduct>
@@ -1011,21 +1046,21 @@ struct TestPeer {
   /// scratch and b into \p b, as the score and the draw form them; returns
   /// the ridge.
   static double linearNodeSystem(const LinearGaussianLeaf& leaf,
-                                 const Tree& tree, const double* y,
+                                 const RowedTree& tree, const double* y,
                                  const double* weights, double k,
                                  double residualVariance, int32_t nodeIndex,
                                  double* b) {
     std::size_t p = leaf.numParams();
     double* crossproduct = leaf.crossproductScratch_.data();
-    leaf.accumulateNodeStatistics(tree, y, weights, nodeIndex, crossproduct,
-                                  b);
+    leaf.accumulateNodeStatistics(tree, tree.rowsAt(nodeIndex), y, weights,
+                                  nodeIndex, crossproduct, b);
     double ridge = (k / leaf.scale) * (k / leaf.scale) * residualVariance;
     for (std::size_t a = 0; a < p; ++a) crossproduct[a * p + a] += ridge;
     return ridge;
   }
   /// Which side of the switch a node's M falls on.
   static bool linearTakesCholesky(const LinearGaussianLeaf& leaf,
-                                  const Tree& tree, const double* y,
+                                  const RowedTree& tree, const double* y,
                                   const double* weights, double k,
                                   double residualVariance, int32_t nodeIndex) {
     double ridge = linearNodeSystem(leaf, tree, y, weights, k,
@@ -1037,7 +1072,7 @@ struct TestPeer {
   /// A node's score by the path \p cholesky names, whichever side of the
   /// switch it lies on, through the leaf's own arithmetic.
   static double linearScoreByPath(const LinearGaussianLeaf& leaf,
-                                  const Tree& tree, const double* y,
+                                  const RowedTree& tree, const double* y,
                                   const double* weights, double k,
                                   double residualVariance, int32_t nodeIndex,
                                   bool cholesky) {
@@ -1046,8 +1081,9 @@ struct TestPeer {
                                     leaf.projectionScratch_.data());
     double rho0 = (k / leaf.scale) * std::sqrt(residualVariance);
     return cholesky ? leaf.scoreAboveSwitch(ridge, residualVariance)
-                    : leaf.scoreBelowSwitch(tree, y, weights, residualVariance,
-                                            nodeIndex, rho0);
+                    : leaf.scoreBelowSwitch(tree.rowsAt(nodeIndex),
+                                            tree.at(nodeIndex).numObservations,
+                                            y, weights, residualVariance, rho0);
   }
   /// The rounding check's predicate on a factor (R' in \p lower) and M's
   /// diagonal.
@@ -1058,7 +1094,7 @@ struct TestPeer {
   /// A node's min_j R_jj / sqrt(M_jj) from the square-root factor, whichever
   /// side of the switch it lies on: the ratio the rounding check bounds.
   static double linearRelativePivot(const LinearGaussianLeaf& leaf,
-                                    const Tree& tree, const double* y,
+                                    const RowedTree& tree, const double* y,
                                     const double* weights, double k,
                                     double residualVariance,
                                     int32_t nodeIndex) {
@@ -1069,7 +1105,8 @@ struct TestPeer {
     double* m = leaf.crossproductScratch_.data();
     std::vector<double> diagonal(p);
     for (std::size_t a = 0; a < p; ++a) diagonal[a] = m[a * p + a];
-    leaf.factorBelowSwitch(tree, y, weights, nodeIndex,
+    leaf.factorBelowSwitch(tree.rowsAt(nodeIndex),
+                           tree.at(nodeIndex).numObservations, y, weights,
                            (k / leaf.scale) * std::sqrt(residualVariance), m,
                            c);
     double ratio = std::numeric_limits<double>::infinity();
@@ -1079,7 +1116,7 @@ struct TestPeer {
   }
   /// A node's draw by the path \p cholesky names, as linearScoreByPath.
   static void linearDrawByPath(const LinearGaussianLeaf& leaf, ext_rng* rng,
-                               const Tree& tree, const double* y,
+                               const RowedTree& tree, const double* y,
                                const double* weights, double k,
                                double residualVariance, int32_t nodeIndex,
                                bool cholesky, double* out) {
@@ -1090,21 +1127,22 @@ struct TestPeer {
     if (cholesky)
       leaf.factorAboveSwitch(crossproduct, out);
     else
-      leaf.factorBelowSwitch(tree, y, weights, nodeIndex,
+      leaf.factorBelowSwitch(tree.rowsAt(nodeIndex),
+                           tree.at(nodeIndex).numObservations, y, weights,
                              (k / leaf.scale) * sigma, crossproduct, out);
     leaf.drawGivenFactor(rng, sigma, crossproduct, out);
   }
-  /// A RowScratch's sort by marks, the rule that picks it and the marks,
+  /// A RowSorter's sort by marks, the rule that picks it and the marks,
   /// writable so a test can leave one set and read whether the walk ran.
-  static void sortByMarks(RowScratch& scratch, const index_t* rows,
+  static void sortByMarks(RowSorter& sorter, const index_t* rows,
                           std::size_t count, index_t* out) {
-    scratch.sortByMarks(rows, count, out);
+    sorter.sortByMarks(rows, count, out);
   }
   static bool sortsByMarks(std::size_t count, std::size_t numWords) {
-    return RowScratch::sortsByMarks(count, numWords);
+    return RowSorter::sortsByMarks(count, numWords);
   }
-  static std::vector<std::uint64_t>& marks(RowScratch& scratch) {
-    return scratch.marks_;
+  static std::vector<std::uint64_t>& marks(RowSorter& sorter) {
+    return sorter.marks_;
   }
   /// The gp draw's switch between its covariance and noise forms.
   static bool takesNoiseForm(double priorVariance, double minNoise) {

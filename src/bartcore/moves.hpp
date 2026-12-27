@@ -21,6 +21,7 @@
 #include "paths.hpp"
 #include "scan.hpp"
 #include "tree.hpp"
+#include "tree_rows.hpp"
 
 // The conjugate Metropolis-Hastings tree moves: birth/death, change, swap,
 // perturb and the nog-node rule draw, with their acceptance ratios.
@@ -112,10 +113,25 @@ struct BranchScore {
   double logLikelihood;
 };
 
+/// Whether a leaf's score reads its count and its sums and nothing else of its
+/// rows. A split into two such leaves is scored from sums taken where the rows
+/// lie, and no list of them is made.
+template <typename L>
+inline constexpr bool scoresFromSums = ScalarLeafModel<L>;
+
+/// Whether a leaf's score or its draw reads its sums at all: a gp leaf's does
+/// past the size it takes a kernel to.
+template <typename L>
+inline constexpr bool readsSums = ScalarLeafModel<L> || FunctionLeafModel<L>;
+
+/// The score of the leaves at and below \p branchIndex, \p rows being the
+/// branch's as Tree::forEachLeaf() takes them, null and not read where the leaf
+/// scoresFromSums.
 template <MoveScorableLeafModel L, typename ResidT = double>
 BranchScore logLikelihoodForBranch(const MoveContext& ctx, const L& leaf,
                                    Tree& tree, int32_t branchIndex,
-                                   const ResidT* y, double sigma) {
+                                   const index_t* rows, const ResidT* y,
+                                   double sigma) {
   std::vector<int32_t>& bottoms(tree.bottomScratch);
   bottoms.clear();
   tree.fillBottom(branchIndex, bottoms);
@@ -130,10 +146,17 @@ BranchScore logLikelihoodForBranch(const MoveContext& ctx, const L& leaf,
     // a leaf whose score reads M owns the branch marginal outright (the
     // constrained joint over the touched leaves given frozen neighbors); the
     // conjugate leaves take the per-leaf marginal sum.
-    if constexpr (!ParamScoringLeafModel<L>)
+    if constexpr (scoresFromSums<L>) {
+      if constexpr (!ParamScoringLeafModel<L>)
+        if (!leafEmpty)
+          result += leaf.logIntegratedLikelihoodForNode(
+            tree, y, ctx.weights, ctx.k, sigma * sigma, i);
+    } else {
       if (!leafEmpty)
-        result += leaf.logIntegratedLikelihoodForNode(tree, y, ctx.weights,
-                                                      ctx.k, sigma * sigma, i);
+        result += leaf.logIntegratedLikelihoodForNode(
+          tree, rows, y, ctx.weights, ctx.k, sigma * sigma, i);
+      rows += tree.at(i).numObservations;
+    }
   }
 
   if constexpr (ParamScoringLeafModel<L>)
@@ -144,36 +167,38 @@ BranchScore logLikelihoodForBranch(const MoveContext& ctx, const L& leaf,
   return {empty, result};
 }
 
-/// Whether a leaf's score reads its count and its sums and nothing else of its
-/// rows. A split into two such leaves is scored where the rows lie, and they
-/// move only where the proposal is kept.
-template <typename L>
-inline constexpr bool scoresFromSums = ScalarLeafModel<L>;
-
-/// Whether a new rule at an interior node is scored where its rows lie: both
-/// children must be leaves that score from their sums. Further down, a split
-/// sends on rows that have to be in lists.
-template <typename L>
-bool ruleScoresInPlace(const Tree& tree, int32_t nodeIndex) {
+/// The chosen rows of \p rows as logLikelihoodForBranch() takes them for the
+/// tree they were chosen in.
+template <typename L, TreeRows Rows>
+const index_t* rowsToScore(const Tree& tree, Rows& rows) {
   if constexpr (scoresFromSums<L>) {
-    const int32_t leftChild = tree.at(nodeIndex).leftChild;
-    return tree.at(leftChild).isBottom() && tree.at(leftChild + 1).isBottom();
+    (void) tree;
+    (void) rows;
+    return nullptr;
   } else {
-    return false;
+    return rows.listLeaves(tree);
   }
 }
 
-/// Readies the leaves under a node whose rule has just changed to be scored,
-/// \p inPlace being what ruleScoresInPlace says of it: its rows are moved, or
-/// are summed where they lie and moved by Tree::repartitionSubtree if the rule
-/// is kept.
-template <typename ResidT>
-void applyRule(const MoveContext& ctx, Tree& tree, int32_t nodeIndex,
-               bool inPlace, const ResidT* y) {
-  if (inPlace)
-    tree.refreshChildrenInPlace(ctx.data, nodeIndex, y, ctx.weights);
-  else
-    tree.refreshSubtree(ctx.data, nodeIndex, y, ctx.weights);
+/// Readies the leaves below \p nodeIndex, whose rows \p rows has chosen, to be
+/// scored under rules that have just changed there: they get their counts and,
+/// where the leaf reads them, their sums. Returns the rows as
+/// logLikelihoodForBranch() takes them.
+template <typename L, TreeRows Rows, typename ResidT>
+const index_t* applyRules(const MoveContext& ctx, Tree& tree, Rows& rows,
+                          int32_t nodeIndex, const ResidT* y) {
+  const bool intoTwoLeaves = tree.childrenAreBottom(nodeIndex);
+  if constexpr (scoresFromSums<L>)
+    if (intoTwoLeaves) {
+      BARTCORE_COUNT_PATH(L, Path::splitInPlace);
+      rows.sumChildren(ctx.data, tree, y, ctx.weights);
+      return nullptr;
+    }
+  BARTCORE_COUNT_PATH(L, intoTwoLeaves ? Path::splitListed
+                                       : Path::branchListed);
+  const index_t* const list = rows.split(ctx.data, tree);
+  if constexpr (readsSums<L>) tree.sumLeaves(nodeIndex, list, y, ctx.weights);
+  return list;
 }
 
 /// Resolves a (current, proposal) score pair into the two log-likelihoods the
@@ -206,7 +231,8 @@ inline void resolveEmptyLeafVeto(const BranchScore& current,
 
 /// Enumerate the closed rule neighborhood at a nog node - an interior node
 /// whose two children are both leaves - into ctx.scratch.candidates, and
-/// return whether any candidate survived. The candidates are every (available ORDINAL variable, admissible
+/// return whether any candidate survived, \p members being the node's rows, in
+/// any order. The candidates are every (available ORDINAL variable, admissible
 /// cut) pair, with the missing direction joining the pair wherever the node
 /// routes a missing row; the categorical variables are left out, which is what
 /// makes a node whose own rule is categorical a fixed point of the move rather
@@ -216,8 +242,8 @@ inline void resolveEmptyLeafVeto(const BranchScore& current,
 /// Tree::splitInterval both ignore the node's own rule, and at a nog node
 /// there is no descendant to keep satisfiable, so findGoodOrdinalRules
 /// coincides with splitInterval and the enumeration is identical from every
-/// state in it. Neither does the node's member set move: a rule change
-/// repartitions those rows, it does not change which rows are there. That is
+/// state in it. Neither does the node's member set move: a rule change parts
+/// those rows anew, it does not change which rows are there. That is
 /// what closes the neighborhood, and it is why the caller needs no reverse
 /// count.
 ///
@@ -253,7 +279,8 @@ inline void resolveEmptyLeafVeto(const BranchScore& current,
 /// restriction is still an exact Gibbs step and what it gives up.
 template <ScannableLeafModel L, typename ResidT = double>
 bool enumerateNogRuleNeighborhood(const MoveContext& ctx, const L& leaf,
-                                  Tree& tree, int32_t node, const ResidT* y,
+                                  Tree& tree, int32_t node,
+                                  const index_t* members, const ResidT* y,
                                   double sigma,
                                   std::size_t* numVariablesScanned = nullptr) {
   const ColumnStore& data(ctx.data);
@@ -266,8 +293,7 @@ bool enumerateNogRuleNeighborhood(const MoveContext& ctx, const L& leaf,
   tree.collectAvailableVariables(data, node, available);
 
   const Node& target(tree.at(node));
-  const index_t* members = tree.indices + target.begin;
-  std::size_t numMembers = target.numObservations();
+  std::size_t numMembers = target.numObservations;
   int32_t leftChild = target.leftChild;
   const Rule incumbent = target.rule;
 
@@ -452,9 +478,9 @@ bool enumerateNogRuleNeighborhood(const MoveContext& ctx, const L& leaf,
 //
 // An 'x' record prices informed death: at every death proposal the nog nodes
 // are weighted by exp of the merged-leaf marginal ratio, the merged leaf's
-// statistic formed as the two children's sum (computeLeafStats re-accumulates
-// over a node's index span instead, which needs a pass this probe does not
-// take), and the realized uniform pick is located in that distribution.
+// statistic formed as the two children's sum (its own rows' need a pass this
+// probe does not take), and the realized uniform pick is located in that
+// distribution.
 //
 // An 'n' record is written once per rule_gibbs proposal, no-ops included: the
 // eligible nog nodes, the ordinal variables scanned at the chosen one, the
@@ -663,9 +689,9 @@ inline void noop(const char* move, const Tree& tree, int32_t node) {
   proposal(move, true, false, na, na, na);
 }
 
-template <MoveScorableLeafModel L, typename ResidT>
-void cutProbe(const MoveContext& ctx, const L& leaf, Tree& tree, int32_t node,
-              const ResidT* y, double sigma) {
+template <MoveScorableLeafModel L, TreeRows Rows, typename ResidT>
+void cutProbe(const MoveContext& ctx, const L& leaf, Tree& tree, Rows& rows,
+              int32_t node, const ResidT* y, double sigma) {
   std::FILE* file = stream();
   if (file == nullptr) return;
   Rule rule = tree.at(node).rule;
@@ -681,7 +707,9 @@ void cutProbe(const MoveContext& ctx, const L& leaf, Tree& tree, int32_t node,
   const CGMTreePrior& prior(ctx.treePrior);
   double belowX = prior.treeLogProbability(tree, ctx.data, leftChild) +
                   prior.treeLogProbability(tree, ctx.data, leftChild + 1);
-  BranchScore xScore = logLikelihoodForBranch(ctx, leaf, tree, node, y, sigma);
+  rows.choose(tree, node);
+  BranchScore xScore = logLikelihoodForBranch(
+    ctx, leaf, tree, node, rowsToScore<L>(tree, rows), y, sigma);
 
   static thread_local Tree::SubtreeSnapshot snapshot;
   const State& s = state();
@@ -694,11 +722,11 @@ void cutProbe(const MoveContext& ctx, const L& leaf, Tree& tree, int32_t node,
 
     tree.snapshotSubtree(node, snapshot);
     tree.at(node).rule.setSplitIndex(target);
-    tree.refreshSubtree(ctx.data, node, y, ctx.weights);
+    const index_t* proposed = applyRules<L>(ctx, tree, rows, node, y);
     double belowY = prior.treeLogProbability(tree, ctx.data, leftChild) +
                     prior.treeLogProbability(tree, ctx.data, leftChild + 1);
     BranchScore yScore =
-      logLikelihoodForBranch(ctx, leaf, tree, node, y, sigma);
+      logLikelihoodForBranch(ctx, leaf, tree, node, proposed, y, sigma);
     double xLogL, yLogL;
     resolveEmptyLeafVeto(xScore, yScore, &xLogL, &yLogL);
     tree.restoreSubtree(snapshot);
@@ -781,9 +809,9 @@ inline void countShape(const Tree& tree, int32_t i, int* leaves, int* interior,
 /// and weights each by the cut scan's collapsed marginal times the surviving
 /// prior factors; the node's rule is written and restored, and no membership,
 /// leaf statistic or draw is touched.
-template <MoveScorableLeafModel L, typename ResidT>
-void nogProbe(const MoveContext& ctx, const L& leaf, Tree& tree, int32_t node,
-              const ResidT* y, double sigma) {
+template <MoveScorableLeafModel L, TreeRows Rows, typename ResidT>
+void nogProbe(const MoveContext& ctx, const L& leaf, Tree& tree, Rows& rows,
+              int32_t node, const ResidT* y, double sigma) {
   std::FILE* file = stream();
   if (file == nullptr) return;
 
@@ -810,7 +838,9 @@ void nogProbe(const MoveContext& ctx, const L& leaf, Tree& tree, int32_t node,
       // the kernel's own enumeration, so the probe cannot drift from the
       // weights the move draws from
       const Rule incumbent = tree.at(node).rule;
-      enumerateNogRuleNeighborhood(ctx, leaf, tree, node, y, sigma);
+      rows.choose(tree, node);
+      enumerateNogRuleNeighborhood(ctx, leaf, tree, node, rows.listLeaves(tree),
+                                   y, sigma);
       std::size_t incumbentIndex = 0;
       bool foundIncumbent = false;
       logWeight.clear();
@@ -1111,9 +1141,9 @@ bool decideNormalizedMove(const L& leaf, double u, double logBound,
   return u < *ratio;
 }
 
-template <MoveScorableLeafModel L, typename ResidT = double>
+template <MoveScorableLeafModel L, TreeRows Rows, typename ResidT = double>
 double birthOrDeathMove(const MoveContext& ctx, const L& leaf, ext_rng* rng,
-                        Tree& tree, const ResidT* y, double sigma,
+                        Tree& tree, Rows& rows, const ResidT* y, double sigma,
                         bool* stepTaken, bool* stepWasBirth,
                         int32_t* changedNode = nullptr) {
   // A root-only tree whose lone leaf admits no split variable can neither birth
@@ -1143,30 +1173,22 @@ double birthOrDeathMove(const MoveContext& ctx, const L& leaf, ext_rng* rng,
     double parentPriorGrowthProbability =
       ctx.treePrior.growthProbability(tree, ctx.data, nodeToChange);
     double oldPriorProbability = 1.0 - parentPriorGrowthProbability;
-    BranchScore oldScore =
-      logLikelihoodForBranch(ctx, leaf, tree, nodeToChange, y, sigma);
+    rows.choose(tree, nodeToChange);
+    BranchScore oldScore = logLikelihoodForBranch(
+      ctx, leaf, tree, nodeToChange, rowsToScore<L>(tree, rows), y, sigma);
 
     // The proposal rule is drawn from the prior, so its density cancels with
     // the prior's in the acceptance ratio.
-    Node oldNode = tree.at(nodeToChange);
     size_t maskPoolMark = tree.maskPoolMark();
     Rule newRule = ctx.treePrior.drawRuleAndVariable(tree, ctx.data, rng, nodeToChange);
-    if constexpr (scoresFromSums<L>) {
-      BARTCORE_COUNT_PATH(L, Path::splitInPlace);
-      tree.birthInPlace(ctx.data, nodeToChange, newRule, y, ctx.weights);
-    } else {
-      BARTCORE_COUNT_PATH(L, Path::birthByMoving);
-      tree.birth(ctx.data, nodeToChange, newRule, y, ctx.weights);
-    }
+    tree.splitLeaf(nodeToChange, newRule);
+    const index_t* newRows = applyRules<L>(ctx, tree, rows, nodeToChange, y);
 
     // A rejected pooled draw is the last pool allocation, so the mark reclaims
-    // it. The leaf's sums go back as they were, no row of it having changed.
+    // it. No row has been moved.
     auto undoBirth = [&]() {
-      if constexpr (scoresFromSums<L>) tree.unsplitLeaf(nodeToChange);
-      else tree.undoBirth(nodeToChange);
+      tree.unsplitLeaf(nodeToChange);
       tree.truncateMaskPool(maskPoolMark);
-      tree.at(nodeToChange).sumWeights = oldNode.sumWeights;
-      tree.at(nodeToChange).sumWeightedResponse = oldNode.sumWeightedResponse;
     };
 
     // a throw from here to the decision, an allocation failure, a cancel
@@ -1188,8 +1210,8 @@ double birthOrDeathMove(const MoveContext& ctx, const L& leaf, ext_rng* rng,
                                    (1.0 - leftPriorGrowthProbability) *
                                    (1.0 - rightPriorGrowthProbability);
 
-      BranchScore newScore =
-        logLikelihoodForBranch(ctx, leaf, tree, nodeToChange, y, sigma);
+      BranchScore newScore = logLikelihoodForBranch(
+        ctx, leaf, tree, nodeToChange, newRows, y, sigma);
 
       // T* is in place: the normalized leaf builds its order here, and counts
       // off it only if the bound leaves the decision open
@@ -1235,8 +1257,7 @@ double birthOrDeathMove(const MoveContext& ctx, const L& leaf, ext_rng* rng,
     }
 
     if (accept) {
-      if constexpr (scoresFromSums<L>)
-        tree.partitionChildren(ctx.data, nodeToChange);
+      rows.keep(ctx.data, tree);
       *stepTaken = true;
       if (changedNode != nullptr) *changedNode = nodeToChange;
     } else {
@@ -1272,8 +1293,9 @@ double birthOrDeathMove(const MoveContext& ctx, const L& leaf, ext_rng* rng,
       tree, ctx.data, tree.at(nodeToChange).leftChild);
     double rightPriorGrowthProbability = ctx.treePrior.growthProbability(
       tree, ctx.data, tree.at(nodeToChange).leftChild + 1);
-    BranchScore oldScore =
-      logLikelihoodForBranch(ctx, leaf, tree, nodeToChange, y, sigma);
+    rows.choose(tree, nodeToChange);
+    BranchScore oldScore = logLikelihoodForBranch(
+      ctx, leaf, tree, nodeToChange, rowsToScore<L>(tree, rows), y, sigma);
 
     // T* is the current tree: the normalized leaf builds its order before the
     // children are orphaned; the count, if needed, reads that order only
@@ -1300,8 +1322,10 @@ double birthOrDeathMove(const MoveContext& ctx, const L& leaf, ext_rng* rng,
     census::NormalizerRecord record;
 #endif
     try {
-      BranchScore newScore =
-        logLikelihoodForBranch(ctx, leaf, tree, nodeToChange, y, sigma);
+      const index_t* newRows = nullptr;
+      if constexpr (!scoresFromSums<L>) newRows = rows.split(ctx.data, tree);
+      BranchScore newScore = logLikelihoodForBranch(
+        ctx, leaf, tree, nodeToChange, newRows, y, sigma);
       double transitionProbabilityOfBirthStepReverse =
         probabilityOfBirthStep(ctx, tree, true);
       double reverseTransitionProbabilityOfSelectingNodeForBirth =
@@ -1342,12 +1366,14 @@ double birthOrDeathMove(const MoveContext& ctx, const L& leaf, ext_rng* rng,
     }
 
     if (accept) {
-      tree.sortRows(nodeToChange);
-      tree.releasePair(oldNode.leftChild);
       // a later sweep may read the sum of the weights where it stands, and is
       // to find what it would sum
-      if (ctx.weights != nullptr)
-        tree.template sumLeafWeights<ResidT>(nodeToChange, ctx.weights);
+      if constexpr (readsSums<L>)
+        if (ctx.weights != nullptr)
+          tree.at(nodeToChange).sumWeights =
+            rows.template sumOfWeights<ResidT>(ctx.weights);
+      rows.keep(ctx.data, tree);
+      tree.releasePair(oldNode.leftChild);
       *stepTaken = true;
       if (changedNode != nullptr) *changedNode = nodeToChange;
 #ifdef BARTCORE_MOVE_CENSUS
@@ -1484,9 +1510,10 @@ inline bool drawCategoricalRuleFromPrior(const MoveContext& ctx, ext_rng* rng,
 /// words are the last allocation, so they go with the rule; where it is taken,
 /// those of the rule it replaces are garbage the chain compacts later. \p move
 /// names the move in the census.
-template <MoveScorableLeafModel L, typename ResidT>
+template <MoveScorableLeafModel L, TreeRows Rows, typename ResidT>
 double metropolisJumpToRule(const MoveContext& ctx, const L& leaf, ext_rng* rng,
-                            Tree& tree, int32_t nodeIndex, const Rule& newRule,
+                            Tree& tree, Rows& rows, int32_t nodeIndex,
+                            const Rule& newRule,
                             size_t maskPoolMark, double logProposalCorrection,
                             const ResidT* y, double sigma, bool* stepTaken,
                             int32_t* changedNode,
@@ -1497,15 +1524,11 @@ double metropolisJumpToRule(const MoveContext& ctx, const L& leaf, ext_rng* rng,
            ctx.treePrior.treeLogProbability(tree, ctx.data, leftChild + 1);
   };
   const double belowX = logPriorBelow();
-  const BranchScore xScore =
-    logLikelihoodForBranch(ctx, leaf, tree, nodeIndex, y, sigma);
+  rows.choose(tree, nodeIndex);
+  const BranchScore xScore = logLikelihoodForBranch(
+    ctx, leaf, tree, nodeIndex, rowsToScore<L>(tree, rows), y, sigma);
 
-  const bool inPlace = ruleScoresInPlace<L>(tree, nodeIndex);
-  BARTCORE_COUNT_PATH(L, inPlace ? Path::splitInPlace
-                         : tree.childrenAreBottom(nodeIndex)
-                           ? Path::splitByMoving
-                           : Path::branchByMoving);
-  tree.snapshotSubtree(nodeIndex, ctx.scratch.snapshot, !inPlace);
+  tree.snapshotSubtree(nodeIndex, ctx.scratch.snapshot);
   const auto putBack = [&] {
     tree.restoreSubtree(ctx.scratch.snapshot);
     tree.truncateMaskPool(maskPoolMark);
@@ -1517,9 +1540,10 @@ double metropolisJumpToRule(const MoveContext& ctx, const L& leaf, ext_rng* rng,
   double belowY = 0.0;
   BranchScore yScore{};
   try {
-    applyRule(ctx, tree, nodeIndex, inPlace, y);
+    const index_t* newRows = applyRules<L>(ctx, tree, rows, nodeIndex, y);
     belowY = logPriorBelow();
-    yScore = logLikelihoodForBranch(ctx, leaf, tree, nodeIndex, y, sigma);
+    yScore = logLikelihoodForBranch(ctx, leaf, tree, nodeIndex, newRows, y,
+                                    sigma);
   } catch (...) {
     putBack();
     throw;
@@ -1535,7 +1559,7 @@ double metropolisJumpToRule(const MoveContext& ctx, const L& leaf, ext_rng* rng,
   alpha = alpha > 1.0 ? 1.0 : alpha;
 
   if (ext_rng_simulateBernoulli(rng, alpha) == 1) {
-    if (inPlace) tree.repartitionSubtree(ctx.data, nodeIndex);
+    rows.keep(ctx.data, tree);
     *stepTaken = true;
     if (changedNode != nullptr) *changedNode = nodeIndex;
   } else {
@@ -1572,9 +1596,9 @@ double metropolisJumpToRule(const MoveContext& ctx, const L& leaf, ext_rng* rng,
 /// equals its value on the changed tree and always contains the old rule
 /// (>= 1, never zero); a same-variable redraw gives correction 1. Omitting the
 /// correction is the CGM-lineage defect this repairs.
-template <MoveScorableLeafModel L, typename ResidT = double>
+template <MoveScorableLeafModel L, TreeRows Rows, typename ResidT = double>
 double changeMove(const MoveContext& ctx, const L& leaf, ext_rng* rng, Tree& tree,
-                  const ResidT* y, double sigma, bool* stepTaken,
+                  Rows& rows, const ResidT* y, double sigma, bool* stepTaken,
                   int32_t* changedNode = nullptr) {
   *stepTaken = false;
 
@@ -1589,8 +1613,8 @@ double changeMove(const MoveContext& ctx, const L& leaf, ext_rng* rng, Tree& tre
   size_t nodeNumber =
     ext_rng_simulateUnsignedIntegerUniformInRange(rng, 0, notBottom.size());
   int32_t nodeToChange = notBottom[nodeNumber];
-  BARTCORE_CENSUS_CUTS(ctx, leaf, tree, nodeToChange, y, sigma);
-  BARTCORE_CENSUS_NOG(ctx, leaf, tree, nodeToChange, y, sigma);
+  BARTCORE_CENSUS_CUTS(ctx, leaf, tree, rows, nodeToChange, y, sigma);
+  BARTCORE_CENSUS_NOG(ctx, leaf, tree, rows, nodeToChange, y, sigma);
   BARTCORE_CENSUS_SHAPE(tree, nodeToChange);
 
   int32_t newVariableIndex =
@@ -1698,7 +1722,7 @@ double changeMove(const MoveContext& ctx, const L& leaf, ext_rng* rng, Tree& tre
 
   // the node's own split-variable and rule-prior factors cancel against the
   // proposal or are carried by logProposalCorrection
-  return metropolisJumpToRule(ctx, leaf, rng, tree, nodeToChange, newRule,
+  return metropolisJumpToRule(ctx, leaf, rng, tree, rows, nodeToChange, newRule,
                               maskPoolMark, logProposalCorrection, y, sigma,
                               stepTaken, changedNode, "change");
 }
@@ -1809,9 +1833,9 @@ inline bool ruleIsValid(const MoveContext& ctx, const Tree& tree, int32_t nodeIn
   return ordinalRuleIsValid(tree, nodeIndex, variableIndex, leftIndex, rightIndex);
 }
 
-template <MoveScorableLeafModel L, typename ResidT = double>
+template <MoveScorableLeafModel L, TreeRows Rows, typename ResidT = double>
 double swapMove(const MoveContext& ctx, const L& leaf, ext_rng* rng, Tree& tree,
-                const ResidT* y, double sigma, bool* stepTaken,
+                Rows& rows, const ResidT* y, double sigma, bool* stepTaken,
                 int32_t* changedNode = nullptr) {
   *stepTaken = false;
 
@@ -1900,8 +1924,9 @@ double swapMove(const MoveContext& ctx, const L& leaf, ext_rng* rng, Tree& tree,
 
   // as in changeMove, prior terms outside the swapped subtree cancel
   double xLogPi = ctx.treePrior.treeLogProbability(tree, ctx.data, parent);
-  BranchScore xScore =
-    logLikelihoodForBranch(ctx, leaf, tree, parent, y, sigma);
+  rows.choose(tree, parent);
+  BranchScore xScore = logLikelihoodForBranch(
+    ctx, leaf, tree, parent, rowsToScore<L>(tree, rows), y, sigma);
 
   tree.snapshotSubtree(parent, ctx.scratch.snapshot);
   // as in metropolisJumpToRule, a throw while T' is in place puts T back
@@ -1909,10 +1934,10 @@ double swapMove(const MoveContext& ctx, const L& leaf, ext_rng* rng, Tree& tree,
   double yLogPi = 0.0;
   BranchScore yScore{};
   try {
-    BARTCORE_COUNT_PATH(L, Path::branchByMoving);
-    tree.refreshSubtree(ctx.data, parent, y, ctx.weights);
+    const index_t* newRows = applyRules<L>(ctx, tree, rows, parent, y);
     yLogPi = ctx.treePrior.treeLogProbability(tree, ctx.data, parent);
-    yScore = logLikelihoodForBranch(ctx, leaf, tree, parent, y, sigma);
+    yScore =
+      logLikelihoodForBranch(ctx, leaf, tree, parent, newRows, y, sigma);
   } catch (...) {
     tree.restoreSubtree(ctx.scratch.snapshot);
     throw;
@@ -1925,6 +1950,7 @@ double swapMove(const MoveContext& ctx, const L& leaf, ext_rng* rng, Tree& tree,
   alpha = alpha > 1.0 ? 1.0 : alpha;
 
   if (ext_rng_simulateBernoulli(rng, alpha) == 1) {
+    rows.keep(ctx.data, tree);
     *stepTaken = true;
     if (changedNode != nullptr) *changedNode = parent;
   } else {
@@ -1975,10 +2001,10 @@ double swapMove(const MoveContext& ctx, const L& leaf, ext_rng* rng, Tree& tree,
 /// sides of the prior ratio. [lo, hi] guarantees satisfiability but never
 /// occupancy, so a displaced cut can still empty a descendant leaf; the veto
 /// resolves that as it does for change.
-template <MoveScorableLeafModel L, typename ResidT = double>
+template <MoveScorableLeafModel L, TreeRows Rows, typename ResidT = double>
 double perturbMove(const MoveContext& ctx, const L& leaf, ext_rng* rng,
-                   Tree& tree, const ResidT* y, double sigma, bool* stepTaken,
-                   int32_t* changedNode = nullptr) {
+                   Tree& tree, Rows& rows, const ResidT* y, double sigma,
+                   bool* stepTaken, int32_t* changedNode = nullptr) {
   *stepTaken = false;
 
   std::vector<int32_t>& eligible(ctx.scratch.nodeScratch);
@@ -2036,7 +2062,7 @@ double perturbMove(const MoveContext& ctx, const L& leaf, ext_rng* rng,
   Rule newRule = tree.at(nodeToPerturb).rule;
   newRule.setSplitIndex(target);
   const double alpha = metropolisJumpToRule(
-    ctx, leaf, rng, tree, nodeToPerturb, newRule, tree.maskPoolMark(),
+    ctx, leaf, rng, tree, rows, nodeToPerturb, newRule, tree.maskPoolMark(),
     logProposalCorrection, y, sigma, stepTaken, changedNode, "perturb");
   BARTCORE_CENSUS_PERTURB(nodeToPerturb, current, target, *stepTaken);
   return alpha;
@@ -2081,9 +2107,9 @@ double perturbMove(const MoveContext& ctx, const L& leaf, ext_rng* rng,
 /// Under the private BARTCORE_RULE_GIBBS_CUT_ONLY build the draw runs over
 /// the incumbent variable's cuts alone and the split variable never moves
 /// through this kernel; the enumerator's own note carries that variant.
-template <MoveScorableLeafModel L, typename ResidT = double>
+template <MoveScorableLeafModel L, TreeRows Rows, typename ResidT = double>
 double ruleGibbsMove(const MoveContext& ctx, const L& leaf, ext_rng* rng,
-                     Tree& tree, const ResidT* y, double sigma,
+                     Tree& tree, Rows& rows, const ResidT* y, double sigma,
                      bool* stepTaken, int32_t* changedNode = nullptr) {
   *stepTaken = false;
 
@@ -2092,6 +2118,7 @@ double ruleGibbsMove(const MoveContext& ctx, const L& leaf, ext_rng* rng,
     (void)leaf;
     (void)rng;
     (void)tree;
+    (void)rows;
     (void)y;
     (void)sigma;
     (void)changedNode;
@@ -2120,8 +2147,10 @@ double ruleGibbsMove(const MoveContext& ctx, const L& leaf, ext_rng* rng,
     BARTCORE_CENSUS_SHAPE(tree, nodeToDraw);
 
     std::size_t numScanned = 0;
+    rows.choose(tree, nodeToDraw);
     bool anyCandidate = enumerateNogRuleNeighborhood(
-      ctx, leaf, tree, nodeToDraw, y, sigma, &numScanned);
+      ctx, leaf, tree, nodeToDraw, rows.listLeaves(tree), y, sigma,
+      &numScanned);
     const std::vector<NogRuleCandidate>& candidates(ctx.scratch.candidates);
     if (!anyCandidate) {
       // no admissible rule at all: only a column mask barring every variable
@@ -2163,7 +2192,8 @@ double ruleGibbsMove(const MoveContext& ctx, const L& leaf, ext_rng* rng,
     }
 
     tree.at(nodeToDraw).rule = newRule;
-    tree.refreshSubtree(ctx.data, nodeToDraw, y, ctx.weights);
+    applyRules<L>(ctx, tree, rows, nodeToDraw, y);
+    rows.keep(ctx.data, tree);
     *stepTaken = true;
     if (changedNode != nullptr) *changedNode = nodeToDraw;
 
@@ -2219,43 +2249,47 @@ struct MoveSettings {
   LevelGibbsMode levelGibbs = LevelGibbsMode::automatic;
 };
 
-/// changedNode, when non-null, receives the index of the node whose subtree an
-/// ACCEPTED move repartitioned (the birthed/died node, or the changed, swapped
-/// or perturbed subtree root); untouched on rejection or no-op, so gate reads
-/// on stepTaken.
+/// changedNode, when non-null, receives the index of the node below which an
+/// ACCEPTED move changed the tree (the birthed/died node, or the changed,
+/// swapped or perturbed subtree root); untouched on rejection or no-op, so gate
+/// reads on stepTaken.
 ///
 /// The perturb branch tests at birthOrDeath + swap + perturb and the
 /// rule_gibbs branch at that sum plus rule_gibbs, with change left as the
 /// else, so at a probability of exactly zero each added test IS the test above
 /// it in IEEE, fails wherever that one failed, and control reaches changeMove
 /// at the same stream position.
-template <MoveScorableLeafModel L, typename ResidT = double>
+template <MoveScorableLeafModel L, TreeRows Rows, typename ResidT = double>
 double metropolisJumpForTree(const MoveContext& ctx, const L& leaf, ext_rng* rng,
-                             Tree& tree, const ResidT* y, double sigma,
-                             bool* stepTaken, StepType* stepType,
+                             Tree& tree, Rows& rows, const ResidT* y,
+                             double sigma, bool* stepTaken, StepType* stepType,
                              int32_t* changedNode = nullptr) {
   double alpha;
   double u = ext_rng_simulateContinuousUniform(rng);
 
   if (u < ctx.birthOrDeathProbability) {
     bool birthed;
-    alpha = birthOrDeathMove(ctx, leaf, rng, tree, y, sigma, stepTaken, &birthed,
-                             changedNode);
+    alpha = birthOrDeathMove(ctx, leaf, rng, tree, rows, y, sigma, stepTaken,
+                             &birthed, changedNode);
     *stepType = birthed ? StepType::birth : StepType::death;
   } else if (u < ctx.birthOrDeathProbability + ctx.swapProbability) {
-    alpha = swapMove(ctx, leaf, rng, tree, y, sigma, stepTaken, changedNode);
+    alpha = swapMove(ctx, leaf, rng, tree, rows, y, sigma, stepTaken,
+                     changedNode);
     *stepType = StepType::swap;
   } else if (u < ctx.birthOrDeathProbability + ctx.swapProbability +
                    ctx.perturbProbability) {
-    alpha = perturbMove(ctx, leaf, rng, tree, y, sigma, stepTaken, changedNode);
+    alpha = perturbMove(ctx, leaf, rng, tree, rows, y, sigma, stepTaken,
+                        changedNode);
     *stepType = StepType::perturb;
   } else if (u < ctx.birthOrDeathProbability + ctx.swapProbability +
                    ctx.perturbProbability + ctx.ruleGibbsProbability) {
     alpha =
-      ruleGibbsMove(ctx, leaf, rng, tree, y, sigma, stepTaken, changedNode);
+      ruleGibbsMove(ctx, leaf, rng, tree, rows, y, sigma, stepTaken,
+                    changedNode);
     *stepType = StepType::ruleGibbs;
   } else {
-    alpha = changeMove(ctx, leaf, rng, tree, y, sigma, stepTaken, changedNode);
+    alpha = changeMove(ctx, leaf, rng, tree, rows, y, sigma, stepTaken,
+                       changedNode);
     *stepType = StepType::change;
   }
 

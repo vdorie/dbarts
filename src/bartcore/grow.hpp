@@ -62,13 +62,13 @@ template <ScalarLeafModel L, typename ResidT = double>
 void growCategoricalRule(const ColumnStore& data, const L& leaf, ext_rng* rng,
                          Tree& tree, std::int32_t nodeIndex, const ResidT* y,
                          const double* weights, double k,
-                         double residualVariance, std::size_t begin,
+                         double residualVariance, const index_t* members,
                          std::size_t numMembers, std::int32_t candidate,
                          GrowScratch& scratch, Rule& rule) {
   std::size_t j = static_cast<std::size_t>(rule.variableIndex);
   std::size_t numPresent =
-    scanCategoryHistogram(data, j, tree.indices + begin, numMembers, y, weights,
-                          leaf, k, residualVariance, scratch.categoryScan);
+    scanCategoryHistogram(data, j, members, numMembers, y, weights, leaf, k,
+                          residualVariance, scratch.categoryScan);
   const std::vector<CategoricalScanEntry>& present =
     scratch.categoryScan.present;
   bool exact = numPresent <= scratch.categoryScan.exhaustiveCap;
@@ -124,9 +124,12 @@ void growCategoricalRule(const ColumnStore& data, const L& leaf, ext_rng* rng,
     });
 }
 
-/// Recursively split `tree` from nodeIndex against the residual y (per-tree
-/// working response) and case weights. The leaf's integrated likelihood scores
-/// each candidate cut through the scan; the discrete outcome is drawn on rng.
+/// Recursively split `tree` from nodeIndex, a leaf whose rows are \p members
+/// and whose sums stand, against the residual y (per-tree working response) and
+/// case weights. \p members, ascending, is left holding the rows leaf after
+/// leaf, as Tree::forEachLeaf() takes them; \p spare is room for as many. The
+/// leaf's integrated likelihood scores each candidate cut through the scan; the
+/// discrete outcome is drawn on rng.
 ///
 /// Draw discipline (documented so the equivalence picture stays predictable):
 ///  - A node whose prior growth probability is zero - the depth veto or no
@@ -181,15 +184,14 @@ void growCategoricalRule(const ColumnStore& data, const L& leaf, ext_rng* rng,
 template <ScalarLeafModel L, typename ResidT = double>
 void growTreeFromRoot(const ColumnStore& data, const CGMTreePrior& treePrior,
                       const L& leaf, ext_rng* rng, Tree& tree,
-                      std::int32_t nodeIndex, const ResidT* y,
-                      const double* weights, double k, double sigma,
-                      GrowScratch& scratch) {
+                      std::int32_t nodeIndex, index_t* members, index_t* spare,
+                      const ResidT* y, const double* weights, double k,
+                      double sigma, GrowScratch& scratch) {
   double growth = treePrior.growthProbability(tree, data, nodeIndex);
   if (growth <= 0.0) return;  // depth / availability veto: a leaf, no draw
 
   double residualVariance = sigma * sigma;
-  std::size_t begin = tree.at(nodeIndex).begin;
-  std::size_t numMembers = tree.at(nodeIndex).numObservations();
+  std::size_t numMembers = tree.at(nodeIndex).numObservations;
   double nodeLogLikelihood =
     leaf.logIntegratedLikelihood(k, residualVariance,
                                  tree.at(nodeIndex).sumWeights,
@@ -233,8 +235,8 @@ void growTreeFromRoot(const ColumnStore& data, const CGMTreePrior& treePrior,
         &tree.inlineReachableMasks()[j]);
 
       std::size_t numEmitted = scanCategoricalPartitions(
-        data, j, tree.indices + begin, numMembers, y, weights, leaf, k,
-        residualVariance, scratch.categoryScan, scratch.cutLogLikelihood);
+        data, j, members, numMembers, y, weights, leaf, k, residualVariance,
+        scratch.categoryScan, scratch.cutLogLikelihood);
       if (numEmitted == 0) continue;  // fewer than two categories present
       std::size_t numPresent = scratch.categoryScan.present.size();
       // a member arrives only by satisfying every ancestor rule, so its
@@ -278,8 +280,8 @@ void growTreeFromRoot(const ColumnStore& data, const CGMTreePrior& treePrior,
     // so allocation cannot drift from that choice
     scratch.cutLogLikelihood.resize(2 * numCuts);
     std::size_t numEmitted =
-      scanOrdinalCuts(data, j, tree.indices + begin, numMembers, y, weights,
-                      leaf, k, residualVariance, scratch.binScratch,
+      scanOrdinalCuts(data, j, members, numMembers, y, weights, leaf, k,
+                      residualVariance, scratch.binScratch,
                       scratch.cutLogLikelihood.data());
     bool routesMissing = numEmitted > numCuts;
 
@@ -329,7 +331,7 @@ void growTreeFromRoot(const ColumnStore& data, const CGMTreePrior& treePrior,
   std::size_t winner = static_cast<std::size_t>(rule.variableIndex);
   if (data.splitsBySubset(winner))
     growCategoricalRule(data, leaf, rng, tree, nodeIndex, y, weights, k,
-                        residualVariance, begin, numMembers,
+                        residualVariance, members, numMembers,
                         scratch.candidateCut[choice], scratch, rule);
   else {
     rule.setSplitIndex(scratch.candidateCut[choice]);
@@ -340,12 +342,15 @@ void growTreeFromRoot(const ColumnStore& data, const CGMTreePrior& treePrior,
       rule.setMissingGoesRight(ext_rng_simulateBernoulli(rng, 0.5) == 1);
   }
 
-  tree.birth(data, nodeIndex, rule, y, weights);
+  tree.splitLeaf(nodeIndex, rule);
+  tree.partitionBelow(data, nodeIndex, members, spare);
+  tree.sumLeaves(nodeIndex, members, y, weights);
   std::int32_t leftChild = tree.at(nodeIndex).leftChild;
-  growTreeFromRoot(data, treePrior, leaf, rng, tree, leftChild, y, weights, k,
-                   sigma, scratch);
-  growTreeFromRoot(data, treePrior, leaf, rng, tree, leftChild + 1, y, weights,
-                   k, sigma, scratch);
+  std::size_t numOnLeft = tree.at(leftChild).numObservations;
+  growTreeFromRoot(data, treePrior, leaf, rng, tree, leftChild, members, spare,
+                   y, weights, k, sigma, scratch);
+  growTreeFromRoot(data, treePrior, leaf, rng, tree, leftChild + 1,
+                   members + numOnLeft, spare, y, weights, k, sigma, scratch);
 }
 
 }  // namespace bartcore

@@ -14,9 +14,8 @@ static void testFlattenRoundTrip() {
   ColumnStore store;
   built(store.build(x.data(), n, 2, 10, false, types));
 
-  std::vector<index_t> indices(n);
-  Tree tree;
-  tree.initialize(indices.data(), n, rowScratch(n));
+  RowedTree tree;
+  tree.initialize(n);
   Rule rootRule;
   rootRule.variableIndex = 0;
   rootRule.setCategoryDirections(0x6);  // categories 1, 2 right
@@ -50,7 +49,7 @@ static void testFlattenRoundTrip() {
         "flatten stores leaf parameters left-first");
   check(counts[0] == n &&
         counts[1] == static_cast<std::uint32_t>(
-                       tree.at(tree.at(0).leftChild).numObservations()) &&
+                       tree.at(tree.at(0).leftChild).numObservations) &&
         counts[2] + counts[3] == counts[1],
         "flatten counts mirror the partitions");
 
@@ -72,9 +71,8 @@ static void testFlattenRoundTrip() {
   check(fitsMatch, "flat prediction routes rows to their leaves");
 
   // rebuild recovers the rules exactly
-  std::vector<index_t> indices2(n);
-  Tree tree2;
-  tree2.initialize(indices2.data(), n, rowScratch(n));
+  RowedTree tree2;
+  tree2.initialize(n);
   std::vector<double> params2;
   check(tree2.buildFromFlat(store, flat.data(), flat.size(), params2),
         "buildFromFlat accepts its own flatten");
@@ -83,11 +81,11 @@ static void testFlattenRoundTrip() {
         "buildFromFlat recovers the categorical mask");
   check(tree2.at(tree2.at(0).leftChild).rule.splitIndex() == 4,
         "buildFromFlat recovers the ordinal split index exactly");
-  tree2.repartitionSubtree(store, 0);
+  tree2.place(store);
   bool partitionsMatch = true;
   for (size_t i = 0; i < tree.nodes.size(); ++i)
-    partitionsMatch &= tree2.at(static_cast<int32_t>(i)).numObservations() ==
-                       tree.at(static_cast<int32_t>(i)).numObservations();
+    partitionsMatch &= tree2.at(static_cast<int32_t>(i)).numObservations ==
+                       tree.at(static_cast<int32_t>(i)).numObservations;
   check(partitionsMatch, "rebuilt tree partitions identically");
   bool paramsMatch = true;
   for (int32_t i : bottoms)
@@ -99,17 +97,17 @@ static void testFlattenRoundTrip() {
   // canonical gauge, and a truncated pre-order all refuse
   std::vector<FlatNode> bad(flat);
   bad[1].value += 1.0e-3;
-  tree2.initialize(indices2.data(), n, rowScratch(n));
+  tree2.initialize(n);
   check(!tree2.buildFromFlat(store, bad.data(), bad.size(), params2),
         "buildFromFlat rejects a value off the cut grid");
   bad = flat;
   bad[1].variable = 0;
   setFlatKind(bad[1], FlatKind::categoricalInline);
   bad[1].mask = 0x2;  // category 1 goes right, but 1 is unreachable here
-  tree2.initialize(indices2.data(), n, rowScratch(n));
+  tree2.initialize(n);
   check(!tree2.buildFromFlat(store, bad.data(), bad.size(), params2),
         "buildFromFlat rejects an out-of-gauge mask");
-  tree2.initialize(indices2.data(), n, rowScratch(n));
+  tree2.initialize(n);
   check(!tree2.buildFromFlat(store, flat.data(), flat.size() - 1, params2),
         "buildFromFlat rejects a truncated pre-order");
   check(flatTreeIsWellFormed(store, flat.data(), flat.size()) &&
@@ -135,9 +133,8 @@ static void testCategoricalFlattenBoundaries() {
             store.columnIsPooled(0) == (K >= 64),
           "the pooling boundary is 64 categories");
 
-    std::vector<index_t> indices(n);
-    Tree tree;
-    tree.initialize(indices.data(), n, rowScratch(n));
+    RowedTree tree;
+    tree.initialize(n);
     Rule rule;
     rule.variableIndex = 0;
     // send a low category and the top one right, straddling a word top
@@ -170,18 +167,17 @@ static void testCategoricalFlattenBoundaries() {
                                masks.size()),
           "boundary flat tree is well formed");
 
-    Tree rebuilt;
-    std::vector<index_t> rebuiltIndices(n);
-    rebuilt.initialize(rebuiltIndices.data(), n, rowScratch(n));
+    RowedTree rebuilt;
+    rebuilt.initialize(n);
     std::vector<double> rebuiltParams;
     check(rebuilt.buildFromFlat(store, flat.data(), flat.size(), rebuiltParams,
                                 1, nullptr, masks.data(), masks.size()),
           "boundary rule rebuilds from flat");
-    rebuilt.repartitionSubtree(store, 0);
+    rebuilt.place(store);
     bool partsMatch = tree.nodes.size() == rebuilt.nodes.size();
     for (size_t i = 0; partsMatch && i < tree.nodes.size(); ++i)
-      partsMatch &= rebuilt.at(static_cast<int32_t>(i)).numObservations() ==
-                    tree.at(static_cast<int32_t>(i)).numObservations();
+      partsMatch &= rebuilt.at(static_cast<int32_t>(i)).numObservations ==
+                    tree.at(static_cast<int32_t>(i)).numObservations;
     check(partsMatch, "boundary rebuilt tree partitions identically");
   }
   printf("ok: categorical flatten boundaries\n");
@@ -1800,12 +1796,11 @@ static void testInteractionContainment() {
   built(store.build(x.data(), n, p, 100));  // the sampler's default cut grid
   InteractionConstraint k1;
   k1.build(p, 1, nullptr, 0);
-  std::vector<index_t> idx(n);
   std::vector<double> params;
-  Tree scratch;
+  RowedTree scratch;
   size_t violators = 0;
   for (const std::vector<FlatNode>& flat : donorState.chains[0].forests[0].trees) {
-    scratch.initialize(idx.data(), n, rowScratch(n));
+    scratch.initialize(n);
     scratch.setInteractionConstraint(&k1);
     if (scratch.buildFromFlat(store, flat.data(), flat.size(), params) &&
         !scratch.interactionSubtreeIsValid(0))
@@ -1823,7 +1818,7 @@ static void testInteractionContainment() {
     s.getState(live);
     bool satisfied = true;
     for (const std::vector<FlatNode>& flat : live.chains[0].forests[0].trees) {
-      scratch.initialize(idx.data(), n, rowScratch(n));
+      scratch.initialize(n);
       scratch.setInteractionConstraint(&constraint);
       satisfied &= scratch.buildFromFlat(store, flat.data(), flat.size(),
                                          params) &&
@@ -1946,9 +1941,8 @@ static void testBlockAdditiveConfinement() {
 
   ColumnStore store;
   built(store.build(x.data(), n, p, 100));  // the sampler's default cut grid
-  std::vector<index_t> idx(n);
   std::vector<double> params;
-  Tree scratch;
+  RowedTree scratch;
 
   // (a) a block-built forest confines every tree to its group's columns
   auto blocked = makeSampler(555, true);
@@ -1960,7 +1954,7 @@ static void testBlockAdditiveConfinement() {
   bool allConfined = true;
   size_t splitters = 0;
   for (size_t t = 0; t < blockedTrees.size(); ++t) {
-    scratch.initialize(idx.data(), n, rowScratch(n));
+    scratch.initialize(n);
     scratch.setColumnMask(maskGroup[groupOfTree(t)].data());
     if (!scratch.buildFromFlat(store, blockedTrees[t].data(),
                                blockedTrees[t].size(), params))
@@ -1981,7 +1975,7 @@ static void testBlockAdditiveConfinement() {
   const auto& donorTrees = donorState.chains[0].forests[0].trees;
   size_t violators = 0;
   for (size_t t = 0; t < donorTrees.size(); ++t) {
-    scratch.initialize(idx.data(), n, rowScratch(n));
+    scratch.initialize(n);
     scratch.setColumnMask(maskGroup[groupOfTree(t)].data());
     if (scratch.buildFromFlat(store, donorTrees[t].data(), donorTrees[t].size(),
                               params) &&
@@ -2008,7 +2002,7 @@ static void testBlockAdditiveConfinement() {
   auto confinedTrees = [&](const std::vector<std::vector<FlatNode>>& trees) {
     bool confined = true;
     for (size_t t = 0; t < trees.size(); ++t) {
-      scratch.initialize(idx.data(), n, rowScratch(n));
+      scratch.initialize(n);
       scratch.setColumnMask(maskGroup[groupOfTree(t)].data());
       confined &= scratch.buildFromFlat(store, trees[t].data(), trees[t].size(),
                                         params) &&
@@ -2091,10 +2085,11 @@ struct KRecordingGPLeaf : GPGaussianLeaf {
     return recorded;
   }
   FunctionLeafDrawStats drawFromPosteriorForNode(
-    ext_rng* rng, const Tree& tree, const double* y, const double* weights,
-    double k, double residualVariance, int32_t nodeIndex, double* fits) const {
+    ext_rng* rng, const Tree& tree, const index_t* rows, const double* y,
+    const double* weights, double k, double residualVariance, int32_t nodeIndex,
+    double* fits) const {
     FunctionLeafDrawStats stats = GPGaussianLeaf::drawFromPosteriorForNode(
-      rng, tree, y, weights, k, residualVariance, nodeIndex, fits);
+      rng, tree, rows, y, weights, k, residualVariance, nodeIndex, fits);
     calls().emplace_back(&tree, stats);
     return stats;
   }
@@ -2282,7 +2277,7 @@ static void testBlockGroupScale() {
     std::vector<int32_t> bottoms;
     tree.fillBottom(0, bottoms);
     for (int32_t b : bottoms) {
-      if (tree.at(b).numObservations() == 0) continue;
+      if (tree.at(b).numObservations == 0) continue;
       double value = mu[static_cast<size_t>(b)];
       double standardized = value / factor[groupOf(t)];
       handSum += standardized * standardized;
@@ -2312,7 +2307,7 @@ static void testBlockGroupScale() {
     std::vector<int32_t> bottoms;
     tree.fillBottom(0, bottoms);
     for (int32_t b : bottoms) {
-      if (tree.at(b).numObservations() == 0) continue;
+      if (tree.at(b).numObservations == 0) continue;
       for (size_t j = 0; j < numParams; ++j) {
         double value = params[static_cast<size_t>(b) * numParams + j];
         double standardized = value / factor[groupOf(t)];
@@ -2411,7 +2406,7 @@ static void testBlockGroupScale() {
       tree.fillBottom(0, bottoms);
       double precisionSum = 0.0, weightedSum = 0.0;
       for (int32_t b : bottoms) {
-        if (tree.at(b).numObservations() == 0) continue;
+        if (tree.at(b).numObservations == 0) continue;
         double precision = 1.0 / (tau[t] * tau[t]);
         precisionSum += precision;
         weightedSum += mu[static_cast<size_t>(b)] * precision;
@@ -2468,7 +2463,7 @@ static void testBlockGroupScale() {
         std::vector<int32_t> bottoms;
         tree.fillBottom(0, bottoms);
         for (int32_t b : bottoms) {
-          if (tree.at(b).numObservations() == 0) continue;
+          if (tree.at(b).numObservations == 0) continue;
           leafCount += 1.0 / (f * f);
           leafSum += mu[static_cast<size_t>(b)] / (f * f);
         }
@@ -2488,7 +2483,7 @@ static void testBlockGroupScale() {
   first.fillBottom(0, firstBottoms);
   double level = std::numeric_limits<double>::quiet_NaN();
   for (int32_t b : firstBottoms)
-    if (first.at(b).numObservations() > 0) {
+    if (first.at(b).numObservations > 0) {
       level = (after[static_cast<size_t>(b)] - before[static_cast<size_t>(b)]) * m;
       break;
     }
@@ -5800,11 +5795,11 @@ static void testStaleMissingDirectionBuild() {
 
   std::vector<index_t> indices(n);
   std::vector<double> params;
-  Tree tree;
+  RowedTree tree;
   bool dropped = false;
   auto buildsOn = [&](const ColumnStore& onto,
                       const std::vector<FlatNode>& flat) {
-    tree.initialize(indices.data(), n, rowScratch(n));
+    tree.initialize(n);
     dropped = false;
     return tree.buildFromFlat(onto, flat.data(), flat.size(), params, 1,
                               nullptr, nullptr, 0, &dropped);
@@ -5865,26 +5860,28 @@ static void testStaleMissingDirectionBuild() {
   const double rowMean =
     (static_cast<double>(numLow) * 1.0 +
      static_cast<double>(n - numLow) * 5.0) / static_cast<double>(n);
-  auto mergesToMean = [&](const ColumnStore& onto, index_t* rows,
-                          size_t numRows, const std::vector<FlatNode>& flat,
+  auto mergesToMean = [&](const ColumnStore& onto, size_t numRows,
+                          const std::vector<FlatNode>& flat,
                           const std::uint64_t* masks, size_t numMaskWords,
                           double expected) {
-    tree.initialize(rows, numRows, rowScratch(numRows));
+    tree.initialize(numRows);
     bool needsMerge = false;
     if (!tree.stageFromFlat(onto, flat.data(), flat.size(), params, 1,
-                            nullptr, masks, numMaskWords, needsMerge))
+                            nullptr, masks, numMaskWords,
+                            [&](Tree&) { tree.place(onto); }, needsMerge))
       return false;
     double merged = 0.0;
-    tree.subtreeMergedParameter(0, nullptr, params, 1, &merged);
-    tree.collapseEmptyNodes(onto, nullptr, params);
+    tree.subtreeMergedParameter(0, tree.rowWeights(nullptr), params, 1,
+                                &merged);
+    tree.collapse(onto, nullptr, params);
     return needsMerge && tree.at(0).isBottom() && params[0] == merged &&
            std::fabs(merged - expected) <= 1e-12 * std::fabs(expected);
   };
   check(numLow > 0 && numLow < n &&
-          mergesToMean(store, indices.data(), n,
+          mergesToMean(store, n,
                        {levels(0x0, true), plain, low, high, far}, nullptr, 0,
                        rowMean) &&
-          mergesToMean(store, indices.data(), n,
+          mergesToMean(store, n,
                        {levels(0xf, false), far, plain, low, high}, nullptr, 0,
                        rowMean),
         "stale direction: staged, it merges into one leaf at the rows' mean");
@@ -5929,7 +5926,7 @@ static void testStaleMissingDirectionBuild() {
   flat[0].numMaskWords = static_cast<std::uint32_t>(words.size());
   std::vector<index_t> wideIndices(wide.size());
   auto buildsWide = [&]() {
-    tree.initialize(wideIndices.data(), wide.size(), rowScratch(wide.size()));
+    tree.initialize(wide.size());
     dropped = false;
     return tree.buildFromFlat(pooled, flat.data(), flat.size(), params, 1,
                               nullptr, words.data(), words.size(), &dropped);
@@ -5969,14 +5966,14 @@ static void testStaleMissingDirectionBuild() {
   half.maskOffset = numWords;
   const double wideMean = 0.5 * (1.0 + 5.0);
   bool noneRightMerges =
-    mergesToMean(pooled, wideIndices.data(), wide.size(),
+    mergesToMean(pooled, wide.size(),
                  {alone, half, high, low, far}, halves.data(), halves.size(),
                  wideMean);
   for (std::uint32_t level = 0; level < K; ++level)
     maskSetBit(halves.data(), level);
   alone.flags &= static_cast<std::uint8_t>(~flatMissingGoesRight);
   check(noneRightMerges &&
-          mergesToMean(pooled, wideIndices.data(), wide.size(),
+          mergesToMean(pooled, wide.size(),
                        {alone, far, half, high, low}, halves.data(),
                        halves.size(), wideMean),
         "stale direction: staged, a pooled one merges into one leaf at the "
@@ -6638,14 +6635,13 @@ static void testForcedConstraintRepair() {
   // the rows each node of a tree holds, in pre-order, by the engine's own
   // routing
   auto rowCounts = [&](const std::vector<FlatNode>& flat) {
-    std::vector<index_t> indices(n);
     std::vector<double> params;
     std::vector<FlatNode> nodes;
     std::vector<std::uint32_t> counts;
-    Tree scratch;
-    scratch.initialize(indices.data(), n, rowScratch(n));
+    RowedTree scratch;
+    scratch.initialize(n);
     built(scratch.buildFromFlat(store, flat.data(), flat.size(), params));
-    scratch.repartitionSubtree(store, 0);
+    scratch.place(store);
     scratch.flatten(store, params.data(), nodes, &counts);
     return counts;
   };

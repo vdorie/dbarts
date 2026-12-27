@@ -2,7 +2,6 @@
 #define BARTCORE_ROWTEST_HPP
 
 #include <algorithm>
-#include <bit>
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
@@ -10,7 +9,6 @@
 #include <tuple>
 #include <type_traits>
 #include <utility>
-#include <vector>
 
 #include "compiler.hpp"
 #include "data.hpp"
@@ -309,70 +307,6 @@ std::size_t partitionAllRows(index_t* rows, std::size_t count,
     },
     rows, count, goesRight, spare);
 }
-
-/// What the trees of a chain lend one another to move their rows with: room for
-/// a list of every row, and a bit a row. Neither holds anything between calls.
-class RowScratch {
-public:
-  /// Room for trees over \p numRows rows.
-  explicit RowScratch(std::size_t numRows) { resize(numRows); }
-
-  /// Makes room for trees over \p numRows rows instead.
-  void resize(std::size_t numRows) {
-    spare_.resize(numRows);
-    marks_.assign((numRows + 63) / 64, 0);
-  }
-
-  std::size_t numRows() const { return spare_.size(); }
-
-  index_t* spare() { return spare_.data(); }
-
-  /// Writes \p count rows, no two the same, to \p out in ascending order. The
-  /// two may be one list; otherwise \p rows is left as it is.
-  void sort(const index_t* rows, std::size_t count, index_t* out) {
-    if (sortsByMarks(count, marks_.size())) {
-      sortByMarks(rows, count, out);
-    } else {
-      if (out != rows) std::copy_n(rows, count, out);
-      std::sort(out, out + count);
-    }
-  }
-
-private:
-  friend struct TestPeer;
-
-  /// Lists shorter than this sort by comparison.
-  static constexpr std::size_t minMarkedRows = 16;
-  /// Words of marks a row above which the walk over the words costs more than
-  /// a comparison sort of the list.
-  static constexpr std::size_t maxWordsPerRow = 6;
-
-  /// Whether \p count rows sort by marking them in \p numWords words rather
-  /// than by comparison: a choice of speed, the ascending order of distinct
-  /// rows being one.
-  static bool sortsByMarks(std::size_t count, std::size_t numWords) {
-    return count >= minMarkedRows && numWords <= maxWordsPerRow * count;
-  }
-
-  /// sort() by marking each row and reading the marks back in order. Every
-  /// word read is cleared, so the marks are zero on return as on entry.
-  void sortByMarks(const index_t* rows, std::size_t count, index_t* out) {
-    for (std::size_t m = 0; m < count; ++m) {
-      assert(rows[m] < spare_.size());
-      marks_[rows[m] / 64] |= std::uint64_t{1} << (rows[m] % 64);
-    }
-    [[maybe_unused]] const index_t* const end = out + count;
-    for (std::size_t w = 0; w < marks_.size(); ++w)
-      for (std::uint64_t word = std::exchange(marks_[w], 0); word != 0;
-           word &= word - 1)
-        *out++ = static_cast<index_t>(
-          64 * w + static_cast<std::size_t>(std::countr_zero(word)));
-    assert(out == end);
-  }
-
-  std::vector<index_t> spare_;
-  std::vector<std::uint64_t> marks_;
-};
 
 /// The rows forEachRowBlock() hands over at a time: enough that a block's rows
 /// fill the leaves of a tree, few enough that their numbers and one column's

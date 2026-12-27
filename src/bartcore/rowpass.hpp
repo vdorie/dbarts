@@ -324,22 +324,6 @@ void foldFits(std::size_t numTrees, std::size_t numRows, const FitOf& fitOf,
                        StoreRow{held});
 }
 
-/// Brings an array of row numbers into cache in step with the pass, one hint a
-/// cache line, at its first row. Does nothing where the hints do not pay
-/// (BARTCORE_WARMS_ROWS).
-struct WarmRows {
-  static constexpr std::size_t rowsPerLine = 64 / sizeof(index_t);
-
-  const index_t* rows;
-
-  template <std::size_t lane, typename Stored>
-  BARTCORE_ALWAYS_INLINE void operator()([[maybe_unused]] std::size_t i,
-                                         Lane<lane>, Stored) const {
-    if constexpr (BARTCORE_WARMS_ROWS && lane == 0)
-      if (i % rowsPerLine == 0) BARTCORE_PREFETCH(rows + i);
-  }
-};
-
 /// What is summed over a node's rows: z, the rows unweighted; w and w z; or
 /// w z alone, where the node's sum of w is known.
 enum class LeafSum { response, weightAndResponse, weightedResponse };
@@ -550,20 +534,36 @@ BARTCORE_ALWAYS_INLINE inline void addRows(const Held* z, const index_t* rows,
   }
 }
 
-/// sum w and sum w z over the n rows addRows() takes, spread over numSums sums.
-template <std::size_t numSums, typename Held, LeafSum kind>
-RowSums sumRows(const Held* z, const index_t* rows, std::size_t n,
-                RowWeights<kind> weights) {
+/// Rows in one list, as addRows() takes them. A sum takes its rows from an
+/// object like this one, called with what is to be done with each list and
+/// each count, the lists ascending one after another: how a leaf's rows are cut
+/// into lists is nothing to its sums.
+struct OneList {
+  const index_t* rows;
+  std::size_t n;
+
+  template <typename Take>
+  BARTCORE_ALWAYS_INLINE void operator()(const Take& take) const {
+    take(rows, n);
+  }
+};
+
+/// sum w and sum w z over the rows of \p lists, spread over numSums sums.
+template <std::size_t numSums, typename Held, LeafSum kind, typename Lists>
+RowSums sumRows(const Held* z, const Lists& lists, RowWeights<kind> weights) {
   NodeSums<kind, numSums, 1> sums;
-  addRows(z, rows, n, AddToNode{SameNode{}, weights, sums});
-  return rowSumsOf(sums, 0, n);
+  std::size_t numRows = 0;
+  lists([&](const index_t* rows, std::size_t n) BARTCORE_ALWAYS_INLINE {
+    addRows(z, rows, n, AddToNode{SameNode{}, weights, sums});
+    numRows += n;
+  });
+  return rowSumsOf(sums, 0, numRows);
 }
 
 /// sumRows() over the number of sums z's type takes.
-template <typename Held, LeafSum kind>
-RowSums sumRows(const Held* z, const index_t* rows, std::size_t n,
-                RowWeights<kind> weights) {
-  return sumRows<sumsPerNode<Held>>(z, rows, n, weights);
+template <typename Held, LeafSum kind, typename Lists>
+RowSums sumRows(const Held* z, const Lists& lists, RowWeights<kind> weights) {
+  return sumRows<sumsPerNode<Held>>(z, lists, weights);
 }
 
 /// What a split sends to each side: how many rows go left, and the sums of
@@ -573,29 +573,32 @@ struct SplitSums {
   RowSums left, right;
 };
 
-/// The SplitSums of the n rows addRows() takes, goesRight(i) saying whether row
-/// i goes right: to the bit what sumRows() gives for each side's rows in a list
-/// of their own.
-template <std::size_t numSums, typename Held, LeafSum kind, typename GoesRight>
-SplitSums sumSplit(const Held* z, const index_t* rows, std::size_t n,
-                   RowWeights<kind> weights, const GoesRight& goesRight) {
+/// The SplitSums of the rows of \p lists, goesRight(i) saying whether row i
+/// goes right: to the bit what sumRows() gives for each side's rows.
+template <std::size_t numSums, typename Held, LeafSum kind, typename Lists,
+          typename GoesRight>
+SplitSums sumSplit(const Held* z, const Lists& lists, RowWeights<kind> weights,
+                   const GoesRight& goesRight) {
   NodeSums<kind, numSums, 2> sums;
-  std::size_t numOnRight = 0;
+  std::size_t numRows = 0, numOnRight = 0;
   const auto side = [&](std::size_t i) BARTCORE_ALWAYS_INLINE {
     const std::size_t right = goesRight(i) ? 1 : 0;
     numOnRight += right;
     return right;
   };
-  addRows(z, rows, n, AddToNode{side, weights, sums});
-  return {n - numOnRight, rowSumsOf(sums, 0, n - numOnRight),
+  lists([&](const index_t* rows, std::size_t n) BARTCORE_ALWAYS_INLINE {
+    addRows(z, rows, n, AddToNode{side, weights, sums});
+    numRows += n;
+  });
+  return {numRows - numOnRight, rowSumsOf(sums, 0, numRows - numOnRight),
           rowSumsOf(sums, 1, numOnRight)};
 }
 
 /// sumSplit() over the number of sums z's type takes.
-template <typename Held, LeafSum kind, typename GoesRight>
-SplitSums sumSplit(const Held* z, const index_t* rows, std::size_t n,
-                   RowWeights<kind> weights, const GoesRight& goesRight) {
-  return sumSplit<sumsPerNode<Held>>(z, rows, n, weights, goesRight);
+template <typename Held, LeafSum kind, typename Lists, typename GoesRight>
+SplitSums sumSplit(const Held* z, const Lists& lists, RowWeights<kind> weights,
+                   const GoesRight& goesRight) {
+  return sumSplit<sumsPerNode<Held>>(z, lists, weights, goesRight);
 }
 
 }  // namespace bartcore

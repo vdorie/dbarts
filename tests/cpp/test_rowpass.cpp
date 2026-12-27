@@ -226,8 +226,8 @@ void testFolds(std::size_t n) {
   overFit("dense", [&](std::size_t t) { return DenseFit{fits.data() + t * n}; });
 }
 
-/// The sums by node of a pass over every row, beside the store and the warm-up
-/// as a sweep takes them, and the sums sumRows() takes of each node's rows:
+/// The sums by node of a pass over every row, beside the store as a sweep takes
+/// them, and the sums sumRows() takes of each node's rows:
 /// both by the rule over the values the pass stored, weighted and not, and
 /// weighted with the weights' own sum left out. \p map is rows.leafOf as a
 /// LeafMap of either width holds it.
@@ -235,7 +235,6 @@ template <std::size_t numSums, typename Stored, typename Leaf>
 void testLeafSumsOnce(const Rows<Stored>& rows, const std::vector<Leaf>& map,
                       const char* type) {
   const std::size_t n = map.size();
-  const std::vector<index_t> order(n);
   const LeafOfRow leafOf{map.data()};
   const ResponseLess value{rows.y.data(), rows.total.data(),
                            GatheredFit{rows.mu.data(), leafOf, numNodes}};
@@ -249,29 +248,38 @@ void testLeafSumsOnce(const Rows<Stored>& rows, const std::vector<Leaf>& map,
   bool passes = true, lists = true, stored = true;
   NodeSums<LeafSum::response, numSums> response;
   response.reset(numNodes);
-  forEachRow<Stored>(n, value, WarmRows{order.data()}, StoreRow{z.data()},
+  forEachRow<Stored>(n, value, StoreRow{z.data()},
                      AddToNode{leafOf, noWeights, response});
   stored &= z == expected;
   for (std::size_t j = 0; j < numNodes; ++j) {
     const std::vector<index_t> held = rowsOf(rows.leafOf, j);
     const RowSums byRule = sumsByRule(numSums, held, z, nullptr);
     passes &= response.response(j) == byRule.response;
-    lists &= same(sumRows<numSums>(z.data(), held.data(), held.size(),
+    // a leaf's rows may come a list at a time, wherever a list ends
+    const std::size_t cut = held.size() / 3;
+    const auto inLists = [&](const auto& take) {
+      take(held.data(), cut);
+      take(held.data(), 0);
+      take(held.data() + cut, held.size() - cut);
+    };
+    lists &= same(sumRows<numSums>(z.data(), OneList{held.data(), held.size()},
                                    noWeights),
-                  byRule);
+                  byRule) &&
+             same(sumRows<numSums>(z.data(), inLists, noWeights), byRule);
   }
 
   NodeSums<LeafSum::weightAndResponse, numSums> weighted;
   weighted.reset(numNodes);
   std::fill(z.begin(), z.end(), Stored(0));
-  forEachRow<Stored>(n, value, WarmRows{order.data()}, StoreRow{z.data()},
+  forEachRow<Stored>(n, value, StoreRow{z.data()},
                      AddToNode{leafOf, weights, weighted});
   stored &= z == expected;
   for (std::size_t j = 0; j < numNodes; ++j) {
     const std::vector<index_t> held = rowsOf(rows.leafOf, j);
     const RowSums byRule = sumsByRule(numSums, held, z, &rows.weights);
     passes &= same({weighted.weight(j), weighted.response(j)}, byRule);
-    lists &= same(sumRows<numSums>(z.data(), held.data(), held.size(), weights),
+    lists &= same(sumRows<numSums>(z.data(), OneList{held.data(), held.size()},
+                                   weights),
                   byRule);
   }
 
@@ -279,7 +287,7 @@ void testLeafSumsOnce(const Rows<Stored>& rows, const std::vector<Leaf>& map,
   beside.reset(numNodes);
   std::fill(z.begin(), z.end(), Stored(0));
   forEachRow<Stored>(
-    n, value, WarmRows{order.data()}, StoreRow{z.data()},
+    n, value, StoreRow{z.data()},
     AddToNode{leafOf,
               RowWeights<LeafSum::weightedResponse>{rows.weights.data()},
               beside});
@@ -313,9 +321,9 @@ void testAllRowsOnce(std::size_t n, const char* type) {
   bool follows = true;
   const index_t* const reads[] = {nullptr, all.data()};
   for (const index_t* rows : reads) {
-    follows &= same(sumRows<numSums>(z.data(), rows, n, noWeights),
+    follows &= same(sumRows<numSums>(z.data(), OneList{rows, n}, noWeights),
                     sumsByRule(numSums, all, z, nullptr));
-    follows &= same(sumRows<numSums>(z.data(), rows, n, weights),
+    follows &= same(sumRows<numSums>(z.data(), OneList{rows, n}, weights),
                     sumsByRule(numSums, all, z, &w));
   }
   char what[160];
@@ -355,9 +363,10 @@ void testSplitSumsOnce(std::size_t n, const char* type) {
       const index_t* const reads[] = {rows->data(), nullptr};
       for (const index_t* list : reads) {
         if (list == nullptr && rows != &all) continue;
-        check(sumSplit<numSums>(z.data(), list, rows->size(), noWeights,
-                                goesRight), nullptr);
-        check(sumSplit<numSums>(z.data(), list, rows->size(), weights,
+        check(sumSplit<numSums>(z.data(), OneList{list, rows->size()},
+                                noWeights, goesRight),
+              nullptr);
+        check(sumSplit<numSums>(z.data(), OneList{list, rows->size()}, weights,
                                 goesRight), &w);
       }
     }
@@ -449,14 +458,14 @@ void testFloatRows() {
               RowWeights<LeafSum::weightAndResponse>{ones.data()}, weighted});
   check(weighted.response(0) == static_cast<double>(n) * held,
         "tied float rows: sum w z is n times the stored value");
-  check(sumRows<8>(out.data(), nullptr, n, RowWeights<LeafSum::response>{})
-            .response ==
-          response.response(0),
-        "tied float rows: a later read of the rows gives the same sum");
+  check(
+    sumRows<8>(out.data(), OneList{nullptr, n}, RowWeights<LeafSum::response>{})
+        .response == response.response(0),
+    "tied float rows: a later read of the rows gives the same sum");
 
   std::vector<float> large(10, 1.0f);
   large[0] = large[5] = 16777216.0f;
-  check(sumRows(large.data(), nullptr, large.size(),
+  check(sumRows(large.data(), OneList{nullptr, large.size()},
                 RowWeights<LeafSum::response>{})
             .response ==
           2.0 * 16777216.0 + 8.0,

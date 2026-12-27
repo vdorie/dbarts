@@ -105,7 +105,7 @@ LevelDistribution levelDistributionOf(ConstantLeafSampler& sampler,
     tree.fillBottom(0, bottoms);
     double leafCount = 0.0, leafSum = 0.0;
     for (int32_t node : bottoms) {
-      if (tree.at(node).numObservations() == 0) continue;
+      if (tree.at(node).numObservations == 0) continue;
       leafCount += 1.0;
       leafSum += mu[static_cast<size_t>(node)];
     }
@@ -443,7 +443,7 @@ struct FrozenForest {
       bottoms.clear();
       tree.fillBottom(0, bottoms);
       for (int32_t b : bottoms) {
-        if (tree.at(b).numObservations() > 0) occupied.emplace_back(t, b);
+        if (tree.at(b).numObservations > 0) occupied.emplace_back(t, b);
         else ++numEmpty;
       }
     }
@@ -550,7 +550,7 @@ OrbitStep takeOrbitStep(ConstantLeafSampler& sampler, FrozenForest& frozen,
       double now = TestPeer::muByTree(chain, t)[static_cast<size_t>(b)];
       double was = frozen.mu[t][static_cast<size_t>(b)];
       mapped.leavesMapped = mapped.leavesMapped &&
-        (tree.at(b).numObservations() > 0
+        (tree.at(b).numObservations > 0
            ? std::fabs(now - factor * was) <=
                rescaleMapTolerance * std::fabs(now)
            : now == was);

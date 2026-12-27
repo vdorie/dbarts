@@ -893,20 +893,29 @@ struct VarianceForest {
 
   std::size_t numObservations() const { return combinedVariance.size(); }
 
+  /// Tree t's list of its rows (StoredRows).
+  index_t* listOf(std::size_t t) {
+    return indexBuffer.data() + t * numObservations();
+  }
+  const index_t* listOf(std::size_t t) const {
+    return indexBuffer.data() + t * numObservations();
+  }
+
   /// Build numTrees root trees over n observations and seed every leaf factor
   /// so the product equals initialVariance (each root h = initialVariance^(1/m')).
-  /// The trees borrow \p rowScratch, which has room for n rows.
-  void initialize(std::size_t numTrees_, std::size_t n, double initialVariance,
-                  RowScratch& rowScratch) {
+  void initialize(std::size_t numTrees_, std::size_t n,
+                  double initialVariance) {
     numTrees = numTrees_;
-    indexBuffer.assign(n * numTrees, 0);
+    combinedVariance.assign(n, initialVariance);
+    indexBuffer.resize(n * numTrees);
     trees.resize(numTrees);
-    for (std::size_t t = 0; t < numTrees; ++t)
-      trees[t].initialize(indexBuffer.data() + t * n, n, rowScratch);
+    for (std::size_t t = 0; t < numTrees; ++t) {
+      trees[t].initialize(n);
+      std::iota(listOf(t), listOf(t) + n, index_t{0});
+    }
     double rootFactor =
       std::pow(initialVariance, 1.0 / static_cast<double>(numTrees));
     factorByTree.assign(numTrees * n, rootFactor);
-    combinedVariance.assign(n, initialVariance);
     meanResidual.assign(n, 0.0);
     divisor.assign(n, 1.0);
     treeResidual.assign(n, 0.0);
@@ -926,19 +935,28 @@ struct VarianceForest {
     }
   }
 
-  /// Scatter tree j leaf b's drawn factor h to every member observation and
+  /// Scatter a drawn factor h of tree j to the \p count rows of its leaf and
   /// fold it back into the combined variance (s^2 = s^2_{-j} * h). divisor must
   /// hold this tree's current s^2_{-j} (from formTreeResidual).
-  void applyLeafFactor(std::size_t j, std::int32_t node, double h) {
-    std::size_t n = numObservations();
-    double* __restrict factor = factorByTree.data() + j * n;
-    const Tree& tree = trees[j];
-    const Node& b = tree.at(node);
-    for (std::size_t m = b.begin; m < b.end; ++m) {
-      std::size_t i = tree.indices[m];
+  void applyLeafFactor(std::size_t j, const index_t* rows, std::size_t count,
+                       double h) {
+    double* __restrict factor = factorByTree.data() + j * numObservations();
+    for (std::size_t k = 0; k < count; ++k) {
+      std::size_t i = rows[k];
       factor[i] = h;
       combinedVariance[i] = divisor[i] * h;
     }
+  }
+
+  /// Gives every row its leaf's factor in tree j, \p leafValues by node.
+  void spreadFactors(std::size_t j, const std::vector<double>& leafValues) {
+    double* factor = factorByTree.data() + j * numObservations();
+    trees[j].forEachLeaf(
+      0, listOf(j),
+      [&](std::int32_t leaf, const index_t* rows, std::size_t count) {
+        const double h = leafValues[static_cast<std::size_t>(leaf)];
+        for (std::size_t k = 0; k < count; ++k) factor[rows[k]] = h;
+      });
   }
 };
 
@@ -1307,7 +1325,7 @@ public:
     if (forest.updateK && std::isfinite(forest.namedSd))
       forest.k = forest.kHyperprior.scale;
 
-    forest.indexBuffer.resize(numObservations * forest.numTrees);
+    initForestFitStorage(forest, numObservations);
     forest.trees.resize(forest.numTrees);
     for (size_t t = 0; t < forest.numTrees; ++t)
       makeSingleLeaf(forest, t);
@@ -1331,7 +1349,6 @@ public:
     options_.blockOfColumn = nullptr;    // consumed above
     options_.blockTreeCounts = nullptr;  // consumed above
 
-    initForestFitStorage(forest, numObservations);
     forest.totalFits.assign(numObservations, 0.0);
     forest.treeY.resize(numObservations);
     forest.paramByNode.clear();
@@ -2392,13 +2409,13 @@ public:
   /// following, keeps its structure and has its table cover its nodes,
   /// inside the room reserveForMove made, a new leaf at 0; a tree being
   /// regrown, installed or re-routed, or one whose table cannot cover it,
-  /// goes back to a single leaf at 0. The tree's map is then rewritten from
-  /// its partition and its fits from its table, the monotone leaf's block
-  /// restarting at the all-equal zero. A variance tree being drawn from its
-  /// prior, installed or re-routed goes back to a single factor of 1, and the
-  /// variance surface is the product of the factors again; a sweep leaves
-  /// none to settle (sweepVarianceForest). Under
-  /// restUnreached_ every tree a rebuild of them all had not reached goes
+  /// goes back to a single leaf at 0. Its rows are where the tree has them, a
+  /// move writing them only as it is taken, and its fits are then rewritten
+  /// from its table, the monotone leaf's block restarting at the all-equal
+  /// zero. A variance tree being drawn from its prior, installed or re-routed
+  /// goes back to a single factor of 1, and the variance surface is the product
+  /// of the factors again; a sweep leaves none to settle (sweepVarianceForest).
+  /// Under restUnreached_ every tree a rebuild of them all had not reached goes
   /// back to a single leaf too: after a mean tree, the rest of its forest,
   /// every later forest and every variance tree; after a variance tree, the
   /// later variance trees. Every forest's totalFits is then re-summed from
@@ -2444,9 +2461,58 @@ public:
   /// single leaf of every row.
   template <typename AnyForest>
   void makeSingleLeaf(AnyForest& forest, size_t t) {
-    const size_t n = data_.numObservations;
-    forest.trees[t].initialize(forest.indexBuffer.data() + t * n, n,
-                               rowScratch_);
+    forest.trees[t].initialize(data_.numObservations);
+    treeRows(forest, t).reset();
+  }
+
+  /// Where the rows of \p forest's tree \p t are, for this chain to read or
+  /// move.
+  auto treeRows(Forest<L, ResidT>& forest, size_t t) noexcept {
+    if constexpr (leafIsConstant)
+      return MappedRows(forest.leafOf, t, rowScratch_);
+    else
+      return StoredRows(forest.indexBuffer.data() + t * data_.numObservations,
+                        data_.numObservations, rowScratch_, rowSorter_);
+  }
+  /// The variance forest's.
+  StoredRows treeRows(VarianceForest& vf, size_t t) noexcept {
+    return StoredRows(vf.listOf(t), data_.numObservations, rowScratch_,
+                      rowSorter_);
+  }
+
+  /// Calls take(leaf, rows, count) for each leaf of \p forest's tree \p t, a
+  /// mean forest's or the variance forest's, the left first and its rows
+  /// ascending.
+  template <typename AnyForest, typename Take>
+  void forEachLeafOf(AnyForest& forest, size_t t, const Take& take) {
+    const Tree& tree(forest.trees[t]);
+    auto rows = treeRows(forest, t);
+    rows.choose(tree, 0);
+    tree.forEachLeaf(0, rows.listLeaves(tree), take);
+  }
+
+  /// Takes the sums of the leaves of \p forest's tree \p t, a mean forest's or
+  /// the variance forest's, over the rows each has.
+  template <typename AnyForest, typename Y>
+  void sumLeaves(AnyForest& forest, size_t t, const Y* y,
+                 const double* weights) {
+    Tree& tree(forest.trees[t]);
+    auto rows = treeRows(forest, t);
+    rows.choose(tree, 0);
+    tree.sumLeaves(0, rows.listLeaves(tree), y, weights);
+  }
+
+  /// Merges in \p tree what collapseEmptyNodes() would, each leaf weighed by
+  /// its rows under the working weights, \p rows having them where the tree
+  /// does before and after. Returns whether anything was merged.
+  template <typename Merge = ArithmeticMerge, TreeRows Rows>
+  bool collapseTree(Tree& tree, Rows& rows, std::vector<double>& paramByNode,
+                    size_t paramStride = 1) {
+    const bool merged = tree.template collapseEmptyNodes<Merge>(
+      data_, WeightOfRows<Rows>{tree, rows, response_->workingWeights()},
+      paramByNode, paramStride);
+    if (merged) rows.place(data_, tree);
+    return merged;
   }
 
   /// settleAfterAllocationFailure's step for forest f's tree t, \p reset
@@ -2478,10 +2544,8 @@ public:
     if constexpr (leafIsConstant) {
       if constexpr (TreeDrawLeafModel<L>)
         if (restartMonotone) std::fill(table->begin(), table->end(), 0.0);
-      updateLeafOfBelow(forest, t, 0);
     } else if constexpr (L::hasVectorParams) {
-      writeParameterFitsBelow(forest, tree, 0, table->data(),
-                              forest.treeFits.data() + t * n);
+      setTreeFitsFromParameterBlocks(forest, t, *table);
     } else {
       if (reset) misc_setVectorToConstant(forest.treeFits.data() + t * n,
                                           n, 0.0);
@@ -2489,9 +2553,9 @@ public:
   }
 
   /// What an exception out of a standardization rederive leaves, made
-  /// consistent without allocating: every mean tree keeps its structure and
-  /// leaf values, its map and fits rewritten from its partition and the
-  /// leaf's covariates gathered again, and the totals are re-summed. The
+  /// consistent without allocating: every mean tree keeps its structure, its
+  /// rows and its leaf values, its fits written again and the leaf's covariates
+  /// gathered again, and the totals are re-summed. The
   /// variance forest is as it was.
   void settleMeanTreesInPlace() noexcept {
     clearRebuildMarks();
@@ -2555,47 +2619,6 @@ public:
         forest.leaf.regatherTrainingCovariates(data_);
     markRebuildAt(0, 0);
     settleAfterAllocationFailure();
-  }
-
-  /// Hands \p record each bottom node below node \p i, with its rows and their
-  /// number, read from the partition alone, so it allocates nothing.
-  template <typename Record>
-  static void recordLeavesBelow(const Tree& tree, int32_t i,
-                                const Record& record) noexcept {
-    const Node& node(tree.at(i));
-    if (node.isBottom()) {
-      record(i, tree.indices + node.begin, node.numObservations());
-      return;
-    }
-    recordLeavesBelow(tree, node.leftChild, record);
-    recordLeavesBelow(tree, node.leftChild + 1, record);
-  }
-
-  /// setTreeFitsFromParameterBlocks for node \p i's subtree, read from the
-  /// partition alone, so it allocates nothing.
-  void writeParameterFitsBelow(const Forest<L, ResidT>& forest,
-                               const Tree& tree, int32_t i,
-                               const double* paramByNode,
-                               double* treeFits) const noexcept {
-    if constexpr (L::hasVectorParams) {
-      const Node& node(tree.at(i));
-      if (node.isBottom()) {
-        const double* params =
-          paramByNode + static_cast<size_t>(i) * forest.leaf.numParams();
-        for (size_t m = node.begin; m < node.end; ++m) {
-          size_t obs = tree.indices[m];
-          treeFits[obs] = forest.leaf.fitForObservation(params, obs);
-        }
-        return;
-      }
-      writeParameterFitsBelow(forest, tree, node.leftChild, paramByNode,
-                              treeFits);
-      writeParameterFitsBelow(forest, tree, node.leftChild + 1, paramByNode,
-                              treeFits);
-    } else {
-      (void) forest; (void) tree; (void) i; (void) paramByNode;
-      (void) treeFits;
-    }
   }
 
   /// Room, ahead of \p tree's move, for the one child pair a birth adds, in
@@ -3039,7 +3062,8 @@ public:
             // the conjugate leaves, which read no leaf parameters
             if constexpr (leafIsConstant && ParamScoringLeafModel<L>)
               ctx.leafParams = forest.muByTree[t].data();
-            metropolisJumpForTree(ctx, forest.leaf, rng_, forest.trees[t],
+            auto rows = treeRows(forest, t);
+            metropolisJumpForTree(ctx, forest.leaf, rng_, forest.trees[t], rows,
                                   forest.treeY.data(), sigma_, &stepTaken,
                                   &stepType, &changedNode);
             if (stepTaken) forest.testLeaves.markStale(t);
@@ -3051,20 +3075,14 @@ public:
               forest.trees[t].compactMaskPoolIfNeeded(data_);
           }
 
-          // leafOf catches up with an accepted move, which moves rows in the
-          // subtree it changed alone; a rejected one moves none
-          if constexpr (leafIsConstant)
-            if (stepTaken) {
-              updateLeafOfBelow(forest, t, changedNode);
-              // the constrained leaf reads muByTree through the move phase
-              // (frozen neighbors) and its draw updates the block in place, so
-              // it must stay sized and feasible across a birth or a death. A
-              // birth draws its two children and a death its merged leaf from
-              // their exact constrained conditionals; the draw then redraws
-              // every leaf.
-              if constexpr (TreeDrawLeafModel<L>)
-                maintainMonotoneLeafStore(forest, t, stepType, changedNode);
-            }
+          // the constrained leaf reads muByTree through the move phase
+          // (frozen neighbors) and its draw updates the block in place, so it
+          // must stay sized and feasible across a birth or a death. A birth
+          // draws its two children and a death its merged leaf from their exact
+          // constrained conditionals; the draw then redraws every leaf.
+          if constexpr (TreeDrawLeafModel<L>)
+            if (stepTaken)
+              maintainMonotoneLeafStore(forest, t, stepType, changedNode);
 
           // the draw writes this tree's new leaf values: the constant leaf's mu
           // table, or the dense slab
@@ -3742,8 +3760,6 @@ public:
 
   /// sampleTreesFromPrior's draws.
   void drawTreesFromPrior() {
-    const double* y = response_->workingResponse();
-    const double* weights = response_->workingWeights();
     for (size_t f = 0; f < forests_.size(); ++f) {
       Forest<L, ResidT>& forest = forests_[f];
       for (size_t t = 0; t < forest.numTrees; ++t) {
@@ -3759,10 +3775,6 @@ public:
         // membership: the conditioning event reads the predictors alone, so
         // it is the same for every forest and under every weight vector and
         // mask, an all-zero one included.
-        // y and weights stay the chain's working ones under a coupling: no
-        // structural draw reads either, only the node statistics birth caches,
-        // which the next sweep recomputes against the per-forest residual and
-        // precisions.
         // Under the monotone "joint" prior the tree marginal is p_CGM(T) Z_T,
         // so the same rejection also keeps a tree only when iid leaves drawn
         // for it land in its cone (acceptance the prior mean of Z_T; the bare
@@ -3771,7 +3783,7 @@ public:
         int rejected = 0, outsideCone = 0;
         beginRegrowth(f, t);
         while (true) {
-          PriorTreeDraw drawn = drawTreeFromPriorOnce(forest, t, y, weights);
+          PriorTreeDraw drawn = drawTreeFromPriorOnce(forest, t);
           if (drawn == PriorTreeDraw::accepted) break;
           if (drawn == PriorTreeDraw::outsideCone) ++outsideCone;
           // a C++ throw, never a raise into R: the engine is R-agnostic, and
@@ -3805,12 +3817,13 @@ public:
   /// under the monotone "joint" prior, iid leaves drawn for it inside its
   /// cone. Every prior draw that conditions on that event rejects on this
   /// one predicate. The tree is left as drawn either way, its leaf table
-  /// untouched; resetPriorTreeParameters makes an accepted one a chain state.
-  PriorTreeDraw drawTreeFromPriorOnce(Forest<L, ResidT>& forest, size_t t,
-                                      const double* y, const double* weights) {
+  /// untouched and its rows only counted; resetPriorTreeParameters makes an
+  /// accepted one a chain state.
+  PriorTreeDraw drawTreeFromPriorOnce(Forest<L, ResidT>& forest, size_t t) {
     Tree& tree(forest.trees[t]);
     makeSingleLeaf(forest, t);
-    growSubtreeFromPrior(forest, tree, 0, y, weights);
+    growSubtreeFromPrior(forest.treePrior, tree, 0);
+    tree.countRows(data_);
     if (!tree.bottomNodesAreOccupied()) return PriorTreeDraw::emptyLeaf;
     if constexpr (TreeDrawLeafModel<L>)
       if (forest.leaf.prior == MonotonePrior::joint &&
@@ -3819,9 +3832,11 @@ public:
     return PriorTreeDraw::accepted;
   }
 
-  /// Gives a freshly drawn tree t the zero leaves, map and fits a freshly
-  /// constructed chain carries (sampleTreesFromPrior's contract).
+  /// Puts the rows of a freshly drawn tree t in its leaves and gives it the
+  /// zero leaves and fits a freshly constructed chain carries
+  /// (sampleTreesFromPrior's contract).
   void resetPriorTreeParameters(Forest<L, ResidT>& forest, size_t t) {
+    treeRows(forest, t).place(data_, forest.trees[t]);
     // fresh structures carry zero parameter blocks until the next draw
     if constexpr (L::hasVectorParams)
       zeroLeafTable(forest.paramsByTree[t], forest.trees[t].nodes.size() *
@@ -3830,7 +3845,6 @@ public:
       // a ParamScoringLeafModel (monotone) reads the table for frozen
       // neighbors during the first move, and equal values are in the cone
       zeroLeafTable(forest.muByTree[t], forest.trees[t].nodes.size());
-      rebuildLeafOf(forest, t);
     } else if constexpr (CovariateLeafModel<L>) {
       // vector and function leaves carry the dense slab in place of the
       // (mu, leafOf) pair; for the function leaf the row IS the parameters
@@ -3974,8 +3988,6 @@ public:
   /// nothing.
   bool drawForestsWithSplitWeights(std::size_t maxAttempts,
                                    std::size_t& attempts) {
-    const double* y = response_->workingResponse();
-    const double* weights = response_->workingWeights();
     for (attempts = 1; attempts <= maxAttempts; ++attempts) {
       for (Forest<L, ResidT>& forest : forests_)
         if (forest.useDart) forest.dart.drawFromPrior(rng_);
@@ -3984,7 +3996,7 @@ public:
         Forest<L, ResidT>& forest = forests_[f];
         for (size_t t = 0; t < forest.numTrees; ++t) {
           beginRegrowth(f, t);
-          bool held = drawTreeFromPriorOnce(forest, t, y, weights) ==
+          bool held = drawTreeFromPriorOnce(forest, t) ==
                       PriorTreeDraw::accepted;
           // a refused tree goes back to the bare root, so no tree outside
           // the one in flight is ever refused
@@ -4099,19 +4111,21 @@ public:
 
             // grow a fresh tree from the root against tree t's residual, in
             // place of metropolisJumpForTree; the reset returns it to a single
-            // root over the full index buffer, then setNodeAverages primes the
-            // root statistic the scan's no-split term reads
+            // root, whose sums the scan's no-split term reads
             beginRegrowth(f, t);
             makeSingleLeaf(forest, t);
-            forest.trees[t].setNodeAverages(forest.treeY.data(), forestWeights);
-            growTreeFromRoot(data_, forest.treePrior, forest.leaf, rng_,
-                             forest.trees[t], 0, forest.treeY.data(),
+            Tree& tree(forest.trees[t]);
+            MappedRows rows = treeRows(forest, t);
+            rows.choose(tree, 0);
+            index_t* const list = rows.split(data_, tree);
+            tree.sumLeaves(0, list, forest.treeY.data(), forestWeights);
+            growTreeFromRoot(data_, forest.treePrior, forest.leaf, rng_, tree,
+                             0, list, rowScratch_.spare(), forest.treeY.data(),
                              forestWeights, forest.k, sigma_, growScratch);
-            if (data_.hasPooledCategorical)
-              forest.trees[t].compactMaskPoolIfNeeded(data_);
+            forest.leafOf.provideFor(tree.nodes.size());
+            rows.keep(data_, tree);
+            if (data_.hasPooledCategorical) tree.compactMaskPoolIfNeeded(data_);
 
-            // regrowth replaces the partition wholesale
-            rebuildLeafOf(forest, t);
             // the constrained draw reads its frozen neighbors from mu, which
             // still holds the old tree's values at recycled node ids; the
             // all-zero seed satisfies every constraint of the new tree
@@ -4200,18 +4214,15 @@ public:
   void drawVarianceForestFromPrior() {
     VarianceForest& vf = *varianceForest_;
     size_t n = data_.numObservations;
-    const double* weights = response_->workingWeights();
+    std::vector<double> leafValues;
     for (size_t j = 0; j < vf.numTrees; ++j) {
       Tree& tree = vf.trees[j];
       int rejected = 0;
       beginVarianceRegrowth(j);
       while (true) {
         makeSingleLeaf(vf, j);
-        // treeResidual is the sweep's own per-tree scratch and is refilled by
-        // formTreeResidual before anything reads it again; birth caches node
-        // statistics off it, which no structural draw reads.
-        growSubtreeFromPrior(vf.treePrior, tree, 0, vf.treeResidual.data(),
-                             weights);
+        growSubtreeFromPrior(vf.treePrior, tree, 0);
+        tree.countRows(data_);
         if (tree.bottomNodesAreOccupied()) break;
         if (++rejected == priorTreeDrawMaxAttempts)
           throw std::runtime_error(
@@ -4219,15 +4230,13 @@ public:
             std::to_string(priorTreeDrawMaxAttempts) +
             " draws left an empty leaf");
       }
-      double* factor = vf.factorByTree.data() + j * n;
+      leafValues.assign(tree.nodes.size(), 1.0);
       tree.bottomScratch.clear();
       tree.fillBottom(0, tree.bottomScratch);
-      for (int32_t b : tree.bottomScratch) {
-        double h = vf.leaf.drawFromPrior(rng_);
-        const Node& node = tree.at(b);
-        for (size_t m = node.begin; m < node.end; ++m)
-          factor[tree.indices[m]] = h;
-      }
+      for (int32_t b : tree.bottomScratch)
+        leafValues[static_cast<size_t>(b)] = vf.leaf.drawFromPrior(rng_);
+      treeRows(vf, j).place(data_, tree);
+      vf.spreadFactors(j, leafValues);
       varianceTreeInFlight_ = noTreeInFlight;
     }
     for (size_t i = 0; i < n; ++i) {
@@ -4283,8 +4292,11 @@ public:
           // prior fits land directly in the tree's fit slab
           double* treeFits = forest.treeFits.data() + t * n;
           forest.leaf.beginTreeDraw(tree);
-          for (int32_t i : tree.bottomScratch)
-            forest.leaf.drawFromPriorForNode(rng_, tree, forest.k, i, treeFits);
+          forEachLeafOf(forest, t,
+                        [&](int32_t leaf, const index_t* rows, size_t) {
+            forest.leaf.drawFromPriorForNode(rng_, tree, rows, forest.k, leaf,
+                                             treeFits);
+          });
         } else {
           size_t numParams = forest.leaf.numParams();
           std::vector<double>& treeParams(forest.paramsByTree[t]);
@@ -4312,7 +4324,7 @@ public:
   /// What the validate phase of a predictor transaction hands the rebuild
   /// phase and a rollback: the trees of each forest the transaction can change
   /// (collectSurvivors), which are all that any of the three visits, and their
-  /// recovered leaf parameters. Any other tree keeps its partition and its fits,
+  /// recovered leaf parameters. Any other tree keeps its rows and its fits,
   /// so its part of forest.totalFits is left alone: taking it out and putting it
   /// back would round. An empty params[f][t] is NOT a legal skip marker - a
   /// function-valued leaf legitimately produces one - so the list is explicit
@@ -4331,6 +4343,8 @@ public:
     std::vector<Tree::SplitUndo> splitUndo;
     // room for every forest's totals, which the rebuild marks moved rows by
     std::vector<double> previousTotals;
+    // room to count a tree's rows by node, the counts it holds left alone
+    std::vector<std::size_t> rowsByNode;
     MonotoneNeighborScratch orderScratch;
   };
 
@@ -4463,7 +4477,7 @@ public:
   ///
   /// The variance trees' node-indexed leaf factors are read off the
   /// per-observation slab through each leaf's current members, so this must
-  /// come before the trees are re-routed.
+  /// come before their rows are placed again.
   ///
   /// A throw leaves the chain as it was: no tree moves here, and room is the
   /// one thing any of its vectors is given.
@@ -4482,6 +4496,7 @@ public:
       for (size_t t : state.survivors[f]) {
         recoverLeafParameters(forest, t, state.params[f][t]);
         reserveForRebuild(forest, t);
+        reserveAtLeast(state.rowsByNode, forest.trees[t].nodes.size());
       }
       numTotals += forest.totalFits.size();
     }
@@ -4494,7 +4509,7 @@ public:
     state.varianceParams.resize(vf.numTrees);
     for (std::size_t j : state.varianceSurvivors) {
       recoverVarianceLeafValues(vf, j, state.varianceParams[j]);
-      reserveAtLeast(vf.trees[j].bottomScratch, vf.trees[j].nodes.size());
+      reserveAtLeast(state.rowsByNode, vf.trees[j].nodes.size());
     }
   }
 
@@ -4522,22 +4537,22 @@ public:
       (void) state;
   }
 
-  /// Re-routes every tree \p state was prepared for (prepareRevalidation)
-  /// against the store's current codes, and reports whether all leaves stay
-  /// occupied and, on the monotone leaf, every tree's recovered values stay
-  /// in order as the store now stands.
+  /// Judges every tree \p state was prepared for (prepareRevalidation) against
+  /// the store's current codes: whether all leaves stay occupied and, on the
+  /// monotone leaf, every tree's recovered values stay in order as the store
+  /// now stands.
   ///
   /// movedCutPoints, when non-null, is the old grid of each column whose
   /// splits move onto the grid the store now holds, empty for every other
   /// column: each surviving tree's splits are moved first, by placement, with
   /// nothing merged, and a split whose interval is empty fails the tree.
   ///
-  /// Writes no fit and no leaf value, and no rule but the positions it
-  /// records in state, so undoSplitMoves and a repartition against the
-  /// restored store undo it. The order is judged here for that reason: the
-  /// rebuild phase is not undone. It allocates only where it moves splits:
-  /// those records, and the order checks' scratch where a longer grid needs
-  /// more than prepareRevalidation gave it.
+  /// Places no row, writes no fit and no leaf value, and no rule but the
+  /// positions it records in state, so undoSplitMoves and the store's restore
+  /// undo it. The order is judged here for that reason: the rebuild phase is
+  /// not undone. It allocates only where it moves splits: those records, and
+  /// the order checks' scratch where a longer grid needs more than
+  /// prepareRevalidation gave it.
   bool revalidateTrees(
       ForestRevalidation& state,
       const std::vector<std::vector<double>>* movedCutPoints = nullptr,
@@ -4555,10 +4570,10 @@ public:
           allValid = false;
           break;
         }
-        forest.trees[t].repartitionSubtree(data_, 0);
         // a factor column's first missing value gives its axis a position
         // that can relate leaves the order did not
-        allValid = forest.trees[t].bottomNodesAreOccupied() &&
+        allValid = forest.trees[t].rowsReachEveryLeaf(data_,
+                                                      state.rowsByNode) &&
                    monotoneLeavesInOrder(forest, t, params[t].data(),
                                          state.orderScratch);
       }
@@ -4570,13 +4585,10 @@ public:
     return allValid;
   }
 
-  /// The variance forest's validate phase: repartition each surviving tree
-  /// against the store's current codes and report occupancy.
-  ///
-  /// Collapses nothing and scatters nothing: this
-  /// half must be undoable by undoSplitMoves and a repartition alone, and
-  /// factorByTree and combinedVariance stay untouched so a rollback restores
-  /// the state exactly. movedCutPoints and placement are revalidateTrees'.
+  /// The variance forest's validate phase: whether the store's current codes
+  /// reach every leaf of each surviving tree. Like revalidateTrees, whose
+  /// movedCutPoints and placement these are, it writes nothing but the moved
+  /// positions.
   bool revalidateVarianceTrees(
       ForestRevalidation& state,
       const std::vector<std::vector<double>>* movedCutPoints,
@@ -4590,14 +4602,14 @@ public:
           !vf.trees[j].tryMapOldCutPointsOntoNew(data_, *movedCutPoints,
                                                  placement, state.splitUndo))
         return false;
-      vf.trees[j].repartitionSubtree(data_, 0);
-      allValid = vf.trees[j].bottomNodesAreOccupied();
+      allValid = vf.trees[j].rowsReachEveryLeaf(data_, state.rowsByNode);
     }
     return allValid;
   }
 
-  /// Last phase of a successful transaction: rewrite tree fits from the
-  /// parameters prepareRevalidation recovered, over the same survivor lists.
+  /// Last phase of a successful transaction: put the rows of the trees
+  /// prepareRevalidation listed where the store's codes now take them, and
+  /// rewrite the fits from the parameters it recovered.
   /// Those parameters are installed as recovered: revalidateTrees has found
   /// every monotone tree in order at them, and nothing here is put back, so
   /// it writes within the room prepareRevalidation made and cannot throw.
@@ -4622,20 +4634,30 @@ public:
       if constexpr (L::hasFunctionParams) {
         (void) params;
         forest.leaf.regatherTrainingCovariates(data_);
+        for (size_t t : survivors)
+          treeRows(forest, t).place(data_, forest.trees[t]);
       } else {
         // vector leaves read raw covariate values: pick up the installed ones
         if constexpr (L::hasVectorParams)
           forest.leaf.regatherTrainingCovariates(data_);
         for (size_t k = 0; k < survivors.size(); ++k) {
           size_t t = survivors[k];
-          // the subtract reads the pre-reroute (mu, leafOf) pair, exactly the
-          // cached fits totalFits still sums; the map then tracks the
-          // repartition revalidateTrees performed
+          Tree& tree(forest.trees[t]);
+          // while the rows are where the fits totalFits still sums have them
           subtractTreeFitsFromTotal(forest, t);
-          setTreeFits(forest, t, params[t]);
           if constexpr (leafIsConstant) {
-            installLeafOfAndAddToTotal(forest, t);
+            setTreeFits(forest, t, params[t]);
+            const double* mu = forest.muByTree[t].data();
+            double* total = forest.totalFits.data();
+            treeRows(forest, t).place(
+              data_, tree,
+              [&](int32_t leaf, const index_t* rows, size_t count) {
+                const double value = mu[leaf];
+                for (size_t m = 0; m < count; ++m) total[rows[m]] += value;
+              });
           } else {
+            treeRows(forest, t).place(data_, tree);
+            setTreeFits(forest, t, params[t]);
             addTreeFitsToTotal(forest, t);
           }
         }
@@ -4650,10 +4672,10 @@ public:
     if (varianceForest_) rebuildVarianceFactors(state);
   }
 
-  /// The variance forest's rebuild phase: scatter each surviving tree's
-  /// recovered factors through the partition the validate phase installed,
-  /// and recompute s^2(x) as the fresh product. A pruned tree keeps its slab
-  /// entries, which its unchanged partition still describes, so the product is
+  /// The variance forest's rebuild phase: place each surviving tree's rows,
+  /// give them its recovered factors, and recompute s^2(x) as the fresh
+  /// product. A pruned tree keeps its slab
+  /// entries, which its unchanged rows still describe, so the product is
   /// the same one it would have been round tripped to. A row whose product
   /// moves is marked.
   void rebuildVarianceFactors(const ForestRevalidation& state) noexcept {
@@ -4662,17 +4684,8 @@ public:
     for (std::size_t k = 0; k < state.varianceSurvivors.size(); ++k) {
       std::size_t j = state.varianceSurvivors[k];
       vf.testLeaves.markStale(j);
-      Tree& tree = vf.trees[j];
-      const std::vector<double>& leafValues = state.varianceParams[j];
-      double* factor = vf.factorByTree.data() + j * n;
-      tree.bottomScratch.clear();
-      tree.fillBottom(0, tree.bottomScratch);
-      for (std::int32_t b : tree.bottomScratch) {
-        double h = leafValues[static_cast<std::size_t>(b)];
-        const Node& node = tree.at(b);
-        for (std::size_t m = node.begin; m < node.end; ++m)
-          factor[tree.indices[m]] = h;
-      }
+      treeRows(vf, j).place(data_, vf.trees[j]);
+      vf.spreadFactors(j, state.varianceParams[j]);
     }
     for (std::size_t i = 0; i < n; ++i) {
       double product = 1.0;
@@ -4683,23 +4696,11 @@ public:
     }
   }
 
-  /// Rollback re-route: every tree \p state was prepared for, which are all the
-  /// validate phase can have re-routed, goes back to the partition it had once
-  /// the sampler has restored the store's old codes. Nothing else has to be put
-  /// back: the validate phase writes no fit, no leaf value, no variance factor,
-  /// and leaf covariates are gathered with the fits, after it.
-  void repartitionTrees(const ForestRevalidation& state) noexcept {
-    for (size_t f = 0; f < forests_.size(); ++f)
-      for (size_t t : state.survivors[f])
-        forests_[f].trees[t].repartitionSubtree(data_, 0);
-    for (size_t j : state.varianceSurvivors)
-      varianceForest_->trees[j].repartitionSubtree(data_, 0);
-  }
-
   /// First phase of a whole-data replacement: recover every forest's leaf
   /// parameters, one set per forest in forest order, against the current
-  /// fits and partitions, before the store or any per-observation storage
-  /// moves.
+  /// fits, before the store or any per-observation storage moves. Each leaf's
+  /// sum of its rows' weights, by which replaceData weighs a leaf it merges
+  /// when the rows are gone, is taken where the sweeps keep none.
   ///
   /// Not for a coupling that carries amplitudes, as applyNewData is not: each
   /// forest's amplitude basis is held at the observation count it was
@@ -4712,13 +4713,17 @@ public:
     for (size_t f = 0; f < forests_.size(); ++f) {
       Forest<L, ResidT>& forest = forests_[f];
       params[f].resize(forest.numTrees);
-      for (size_t t = 0; t < forest.numTrees; ++t)
+      for (size_t t = 0; t < forest.numTrees; ++t) {
         recoverLeafParameters(forest, t, params[f][t]);
+        if constexpr (L::hasVectorParams)
+          sumLeaves(forest, t, forest.treeY.data(),
+                    response_->workingWeights());
+      }
     }
   }
 
   /// Companion first phase for the variance forest: the node-indexed leaf
-  /// factors of every variance tree, read through the LIVE partition. The
+  /// factors of every variance tree, read through each leaf's rows. The
   /// recovery strides the per-observation slab by data_.numObservations, so it
   /// cannot wait until applyNewData - by then the store carries the
   /// replacement count and the stride is wrong. Left empty (and unread) off a
@@ -4727,8 +4732,10 @@ public:
     if (varianceForest_ == nullptr) return;
     VarianceForest& vf = *varianceForest_;
     params.resize(vf.numTrees);
-    for (std::size_t j = 0; j < vf.numTrees; ++j)
+    for (std::size_t j = 0; j < vf.numTrees; ++j) {
       recoverVarianceLeafValues(vf, j, params[j]);
+      sumLeaves(vf, j, vf.treeResidual.data(), response_->workingWeights());
+    }
   }
 
   /// Second phase, after the shared store holds the new predictors and
@@ -4793,12 +4800,14 @@ public:
       varianceForest_ && varianceForest_->numObservations() != n;
     if (numObservationsChanged) {
       rowScratch_.resize(n);
+      rowSorter_.resize(n);
       for (Forest<L, ResidT>& forest : forests_) {
-        forest.indexBuffer.resize(n * forest.numTrees);
-        if constexpr (leafIsConstant)
+        if constexpr (leafIsConstant) {
           forest.leafOf.reset(n, forest.numTrees);
-        else
+        } else {
+          forest.indexBuffer.resize(n * forest.numTrees);
           forest.treeFits.resize(n * forest.numTrees);
+        }
         forest.totalFits.resize(n);
         forest.treeY.resize(n);
       }
@@ -4809,8 +4818,7 @@ public:
     if (varianceCountChanged) resizeVarianceStorage(n);
     try {
       replaceData(y, weights, offset, oldCutPoints, params, varianceParams,
-                  kept, raisedMissing, replacement, leafRows,
-                  numObservationsChanged, varianceCountChanged);
+                  kept, raisedMissing, replacement, leafRows);
     } catch (...) {
       // the store holds the replacement's values, which covariates gathered
       // before the leaf was reinitialized do not
@@ -4824,8 +4832,7 @@ public:
     clearRebuildMarks();
   }
 
-  /// applyNewData past its sizing; \p numObservationsChanged and
-  /// \p varianceCountChanged say the storage moved.
+  /// applyNewData past its sizing.
   void replaceData(const double* y, const double* weights,
                    const double* offset,
                    const std::vector<std::vector<double>>& oldCutPoints,
@@ -4833,10 +4840,9 @@ public:
                    const TreeParameters& varianceParams, SavedDrawSlots kept,
                    const std::uint8_t* raisedMissing,
                    const DataReplacement& replacement,
-                   const ReplacementLeafRows& leafRows,
-                   bool numObservationsChanged, bool varianceCountChanged) {
+                   const ReplacementLeafRows& leafRows) {
     size_t n = data_.numObservations;
-    // every tree indexes rows the store no longer holds until it is re-routed
+    // every tree has the rows of the data replaced until they are placed again
     markRebuildAt(0, 0);
 
     // each forest's old standardization, its mark read at the old rows in
@@ -4914,15 +4920,13 @@ public:
       if constexpr (L::hasVectorParams) paramStride = forest.leaf.numParams();
       for (size_t t = 0; t < forest.numTrees; ++t) {
         markRebuildAt(f, t);
-        forest.trees[t].mapOldCutPointsOntoNew(data_, oldCutPoints,
-                                               params[f][t], paramStride,
-                                               replacement.placement);
-        if (numObservationsChanged)
-          forest.trees[t].resetObservations(forest.indexBuffer.data() + t * n,
-                                            n);
-        forest.trees[t].repartitionSubtree(data_, 0);
-        forest.trees[t].collapseEmptyNodes(data_, response_->workingWeights(),
-                                           params[f][t], paramStride);
+        Tree& tree(forest.trees[t]);
+        auto rows = treeRows(forest, t);
+        tree.mapOldCutPointsOntoNew(data_, oldCutPoints, WeightHeld{tree},
+                                    params[f][t], paramStride,
+                                    replacement.placement);
+        rows.place(data_, tree);
+        collapseTree(tree, rows, params[f][t], paramStride);
         repairInfeasibleMonotoneTree(forest, t, params[f][t]);
         if constexpr (!L::hasVectorParams) {
           setTreeFitsFromParameters(forest, t, params[f][t]);
@@ -4930,11 +4934,10 @@ public:
           setLeafTable(forest.paramsByTree[t], params[f][t]);
           setTreeFitsFromParameterBlocks(forest, t, params[f][t]);
         }
-        if constexpr (leafIsConstant) rebuildLeafOf(forest, t);
         addTreeFitsToTotal(forest, t);
       }
     }
-    // the variance trees still index rows the store no longer holds
+    // the variance trees still have the rows of the data replaced
     if (varianceForest_)
       markVarianceRebuildAt(0);
     else
@@ -4947,8 +4950,8 @@ public:
     // mean forests: nothing above it moves, so a homoscedastic chain draws
     // what it drew.
     if (varianceForest_) {
-      refreshVarianceForest(&oldCutPoints, &varianceParams,
-                            varianceCountChanged, replacement.placement);
+      refreshVarianceForest(&oldCutPoints, replacement.placement,
+                            &varianceParams);
       clearRebuildMarks();
       // the refresh re-routes the recovered factors through the new partition,
       // which is scale-free: they are still in the ABANDONED working units and
@@ -5437,9 +5440,20 @@ public:
       const std::vector<std::vector<double>>* movedCutPoints,
       SplitPlacement placement) {
     size_t n = data_.numObservations;
-    // every tree still holds the partition its fits were drawn on, so a
-    // merge at the move weighs leaves by their rows, as the collapse does
-    const Tree::LiveRows liveRows{response_->workingWeights()};
+    // moves the splits of \p forest's tree t, places its rows and collapses it
+    const auto refresh = [&](Forest<L, ResidT>& forest, size_t t,
+                             std::vector<double>& paramByNode,
+                             size_t paramStride) {
+      Tree& tree(forest.trees[t]);
+      auto rows = treeRows(forest, t);
+      if (movedCutPoints != nullptr)
+        tree.mapOldCutPointsOntoNew(
+          data_, *movedCutPoints,
+          WeightOfRows{tree, rows, response_->workingWeights()}, paramByNode,
+          paramStride, placement);
+      rows.place(data_, tree);
+      collapseTree(tree, rows, paramByNode, paramStride);
+    };
 
     for (size_t f = 0; f < forests_.size(); ++f) {
       Forest<L, ResidT>& forest = forests_[f];
@@ -5453,12 +5467,7 @@ public:
         for (size_t t = 0; t < forest.numTrees; ++t) {
           markRebuildAt(f, t);
           dummyParams.assign(forest.trees[t].nodes.size(), 0.0);
-          if (movedCutPoints != nullptr)
-            forest.trees[t].mapOldCutPointsOntoNew(
-              data_, *movedCutPoints, dummyParams, 1, placement, &liveRows);
-          forest.trees[t].repartitionSubtree(data_, 0);
-          forest.trees[t].collapseEmptyNodes(data_, response_->workingWeights(),
-                                             dummyParams);
+          refresh(forest, t, dummyParams, 1);
           addTreeFitsToTotal(forest, t);
         }
       } else if constexpr (!L::hasVectorParams) {
@@ -5466,15 +5475,9 @@ public:
         for (size_t t = 0; t < forest.numTrees; ++t) {
           markRebuildAt(f, t);
           recoverParametersFromFits(forest, t, paramByNode);
-          if (movedCutPoints != nullptr)
-            forest.trees[t].mapOldCutPointsOntoNew(
-              data_, *movedCutPoints, paramByNode, 1, placement, &liveRows);
-          forest.trees[t].repartitionSubtree(data_, 0);
-          forest.trees[t].collapseEmptyNodes(data_, response_->workingWeights(),
-                                             paramByNode);
+          refresh(forest, t, paramByNode, 1);
           repairInfeasibleMonotoneTree(forest, t, paramByNode);
           setTreeFitsFromParameters(forest, t, paramByNode);
-          if constexpr (leafIsConstant) rebuildLeafOf(forest, t);
           addTreeFitsToTotal(forest, t);
         }
       } else {
@@ -5482,13 +5485,7 @@ public:
         size_t numParams = forest.leaf.numParams();
         for (size_t t = 0; t < forest.numTrees; ++t) {
           markRebuildAt(f, t);
-          if (movedCutPoints != nullptr)
-            forest.trees[t].mapOldCutPointsOntoNew(
-              data_, *movedCutPoints, forest.paramsByTree[t], numParams,
-              placement, &liveRows);
-          forest.trees[t].repartitionSubtree(data_, 0);
-          forest.trees[t].collapseEmptyNodes(data_, response_->workingWeights(),
-                                             forest.paramsByTree[t], numParams);
+          refresh(forest, t, forest.paramsByTree[t], numParams);
           setTreeFitsFromParameterBlocks(forest, t, forest.paramsByTree[t]);
           addTreeFitsToTotal(forest, t);
         }
@@ -5498,8 +5495,7 @@ public:
     // the variance forest lives outside forests_ and needs the same re-route
     // and the same move
     if (varianceForest_)
-      refreshVarianceForest(movedCutPoints, nullptr, false, placement,
-                            &liveRows);
+      refreshVarianceForest(movedCutPoints, placement);
   }
 
   // Saved-tree (keepTrees) storage: a circular buffer of capacity slots,
@@ -5706,7 +5702,7 @@ public:
                               &forest.savedTreeParams[slot * forest.numTrees + t],
                               masks);
     } else {
-      functionLeafValues(forest.trees[t], treeFits, forest.paramByNode);
+      functionLeafValues(forest, t, treeFits, forest.paramByNode);
       std::vector<double>& blocks(
         forest.savedTreeParams[slot * forest.numTrees + t]);
       size_t numValues = 0;
@@ -5743,15 +5739,16 @@ public:
       // the saved-format side-channel blocks recomputed from the fits
       size_t n = data_.numObservations;
       std::vector<double> values;
-      functionLeafValues(forest.trees[t], forest.treeFits.data() + t * n,
-                         values);
+      functionLeafValues(forest, t, forest.treeFits.data() + t * n, values);
       forest.trees[t].flatten(data_, values.data(), nodes, &counts, 1, nullptr,
                               masks);
       if (slopes != nullptr) {
         slopes->clear();
-        for (int32_t i : forest.trees[t].bottomScratch)
-          forest.leaf.appendLeafBlock(forest.trees[t], i,
+        forEachLeafOf(forest, t,
+                      [&](int32_t leaf, const index_t* rows, size_t) {
+          forest.leaf.appendLeafBlock(forest.trees[t], rows, leaf,
                                       forest.treeFits.data() + t * n, *slopes);
+        });
       }
     } else if constexpr (!L::hasVectorParams) {
       if (slopes != nullptr) slopes->clear();
@@ -5772,7 +5769,7 @@ public:
     Forest<L, ResidT>& forest = forests_[forestIndex];
     if constexpr (L::hasFunctionParams) {
       std::vector<double> values;
-      functionLeafValues(forest.trees[t],
+      functionLeafValues(forest, t,
                          forest.treeFits.data() + t * data_.numObservations,
                          values);
       forest.trees[t].print(data_, values.data(), indentation);
@@ -5926,8 +5923,7 @@ public:
         std::vector<double> values;
         fs.treeParams.resize(forest.numTrees);
         for (size_t t = 0; t < forest.numTrees; ++t) {
-          functionLeafValues(forest.trees[t], forest.treeFits.data() + t * n,
-                             values);
+          functionLeafValues(forest, t, forest.treeFits.data() + t * n, values);
           forest.trees[t].flatten(data_, values.data(), fs.trees[t], nullptr, 1,
                                   nullptr,
                                   data_.hasPooledCategorical ? &fs.treeMasks[t]
@@ -6115,34 +6111,18 @@ public:
     return contradicts(state.varianceTrees, state.varianceTreeMasks);
   }
 
-  /// A tree of no forest, over rows of its own.
-  struct ScratchTree {
-    std::vector<index_t> indices;
-    RowScratch rowScratch;
-    Tree tree;
-
-    explicit ScratchTree(size_t numRows)
-      : indices(numRows), rowScratch(numRows) {}
-
-    /// The tree as a single leaf of every row.
-    Tree& asSingleLeaf() {
-      tree.initialize(indices.data(), indices.size(), rowScratch);
-      return tree;
-    }
-  };
-
   /// One live mean tree of a state as stateIsValid judges it: tree \p t of
-  /// \p fs built on \p scratchTree, which is given forest \p forest's
-  /// interaction constraint and the column mask of slot \p slot, which a warm
-  /// start's donor tree may be tried in other than its own
+  /// \p fs built on \p scratch, a tree of no forest, which is given
+  /// \p forest's interaction constraint and the column mask of slot \p slot,
+  /// which a warm start's donor tree may be tried in other than its own
   /// (Sampler::installForests). False where the flat tree does not build.
   /// With \p notClean non-null and down the tree is staged as the install
   /// stages it (Tree::stageFromFlat) and the flag set where it would not be
   /// installed as stored; otherwise it is only built.
   bool stageLiveTree(const Forest<L, ResidT>& forest, const ForestStateData& fs,
-                     size_t t, size_t slot, ScratchTree& scratchTree,
+                     size_t t, size_t slot, Tree& scratch,
                      std::vector<double>& params, bool* notClean) const {
-    Tree& scratch = scratchTree.asSingleLeaf();
+    scratch.initialize(data_.numObservations);
     // carry this forest's interaction constraint and column mask (both null
     // when unrestricted, so the walks short-circuit and the default path is
     // unchanged)
@@ -6163,10 +6143,11 @@ public:
       return scratch.buildFromFlat(data_, fs.trees[t].data(),
                                    fs.trees[t].size(), params, 1, nullptr,
                                    masks, numMaskWords);
+    const auto countRows = [&](Tree& tree) { tree.countRows(data_); };
     bool needsMerge = false, directionDropped = false;
     if (!scratch.stageFromFlat(data_, fs.trees[t].data(), fs.trees[t].size(),
                                params, 1, nullptr, masks, numMaskWords,
-                               needsMerge, &directionDropped))
+                               countRows, needsMerge, &directionDropped))
       return false;
     bool inCone = true;
     if constexpr (TreeDrawLeafModel<L>)
@@ -6180,7 +6161,7 @@ public:
   /// false also where the flat tree is not well formed or holds a leaf that
   /// is not a positive, finite scale. Requires a variance forest.
   bool stageLiveVarianceTree(const ChainStateData& state, size_t j,
-                             ScratchTree& scratchTree,
+                             Tree& scratch,
                              std::vector<double>& params,
                              bool* notClean) const {
     const std::vector<FlatNode>& tree(state.varianceTrees[j]);
@@ -6195,7 +6176,7 @@ public:
       if (flatKindOf(node) == FlatKind::leaf &&
           !(node.value > 0.0 && std::isfinite(node.value)))
         return false;
-    Tree& scratch = scratchTree.asSingleLeaf();
+    scratch.initialize(data_.numObservations);
     // the variance forest carries no interaction constraint; clear the mean
     // trees', which a shared scratch would otherwise still hold
     scratch.setInteractionConstraint(nullptr);
@@ -6204,10 +6185,11 @@ public:
     if (notClean == nullptr || *notClean)
       return scratch.buildFromFlat(data_, tree.data(), tree.size(), params, 1,
                                    nullptr, masks, numMaskWords);
+    const auto countRows = [&](Tree& tree) { tree.countRows(data_); };
     bool needsMerge = false, directionDropped = false;
     if (!scratch.stageFromFlat(data_, tree.data(), tree.size(), params, 1,
-                               nullptr, masks, numMaskWords, needsMerge,
-                               &directionDropped))
+                               nullptr, masks, numMaskWords, countRows,
+                               needsMerge, &directionDropped))
       return false;
     if (needsMerge || directionDropped) *notClean = true;
     return true;
@@ -6229,7 +6211,7 @@ public:
                        bool& varianceFailed) const {
     varianceFailed = false;
     if (state.forests.size() != forests_.size()) return false;
-    ScratchTree scratch(data_.numObservations);
+    Tree scratch;
     std::vector<double> params;
     for (size_t f = 0; f < forests_.size(); ++f) {
       const ForestStateData& fs = state.forests[f];
@@ -6367,7 +6349,7 @@ public:
     // be written straight through the live offsets, permuting the blocks
     if (combiner_ && !combiner_->glueIsValid(state)) return false;
     size_t n = data_.numObservations;
-    ScratchTree scratch(n);
+    Tree scratch;
     std::vector<double> params;
     for (size_t f = 0; f < forests_.size(); ++f) {
       const Forest<L, ResidT>& forest = forests_[f];
@@ -6545,8 +6527,8 @@ public:
   /// Whether tree t's leaf values, indexed by arena id and read at its bottom
   /// nodes alone, lie in the monotone order as the store stands. Reads the
   /// rules, the values, the cut and level counts and the has-missing flags,
-  /// never the partition, so it holds for a tree mid-repartition. Trivially
-  /// true off the monotone leaf.
+  /// never where a row is, so it holds for a tree whose rows are yet to be
+  /// placed. Trivially true off the monotone leaf.
   bool monotoneLeavesInOrder(const Forest<L, ResidT>& forest, size_t t,
                              const double* paramByNode,
                              MonotoneNeighborScratch& scratch) const {
@@ -6568,19 +6550,21 @@ public:
   /// a remap merged or newly related - is merged where the order breaks
   /// (collapseMonotoneTree), each merged leaf at the mean of the leaves it
   /// replaces weighted by their rows under the working weights; no leaf is
-  /// set to 0. The tree's rows must be routed. A tree in order keeps its
-  /// values. Returns whether the tree was changed. Compiled out off the
-  /// monotone leaf.
+  /// set to 0. The rows are where the tree has them, before and after. A tree
+  /// in order keeps its values. Returns whether the tree was changed. Compiled
+  /// out off the monotone leaf.
   bool repairInfeasibleMonotoneTree(Forest<L, ResidT>& forest, size_t t,
                                     std::vector<double>& paramByNode) {
     if constexpr (TreeDrawLeafModel<L>) {
       if (paramByNode.size() < forest.trees[t].nodes.size())
         paramByNode.resize(forest.trees[t].nodes.size(), 0.0);
       MonotoneNeighborScratch scratch;
-      if (!monotoneLeavesInOrder(forest, t, paramByNode.data(), scratch))
-        return collapseMonotoneTree(forest.trees[t], data_,
+      if (!monotoneLeavesInOrder(forest, t, paramByNode.data(), scratch)) {
+        auto rows = treeRows(forest, t);
+        return collapseMonotoneTree(forest.trees[t], rows, data_,
                                     forest.leaf.directions.data(),
                                     response_->workingWeights(), paramByNode);
+      }
     } else {
       (void) forest;
       (void) t;
@@ -6647,24 +6631,17 @@ public:
         fs.treeMasks.empty() ? nullptr : fs.treeMasks[t].data();
       size_t numMaskWords =
         fs.treeMasks.empty() ? 0 : fs.treeMasks[t].size();
+      const double* slopes = nullptr;
+      if constexpr (L::hasVectorParams) slopes = fs.treeParams[t].data();
+      auto rows = treeRows(forest, t);
       bool needsMerge = false;
-      if constexpr (!L::hasVectorParams) {
-        if (!forest.trees[t].stageFromFlat(data_, fs.trees[t].data(),
-                                           fs.trees[t].size(), params, 1,
-                                           nullptr, masks, numMaskWords,
-                                           needsMerge, altered))
-          return false;
-      } else {
-        if (!forest.trees[t].stageFromFlat(data_, fs.trees[t].data(),
-                                           fs.trees[t].size(), params,
-                                           forest.leaf.numParams(),
-                                           fs.treeParams[t].data(), masks,
-                                           numMaskWords, needsMerge, altered))
-          return false;
-      }
+      if (!forest.trees[t].stageFromFlat(
+            data_, fs.trees[t].data(), fs.trees[t].size(), params, paramStride,
+            slopes, masks, numMaskWords,
+            [&](Tree& tree) { rows.place(data_, tree); }, needsMerge, altered))
+        return false;
       if (needsMerge) {
-        forest.trees[t].collapseEmptyNodes(data_, response_->workingWeights(),
-                                           params, paramStride);
+        collapseTree(forest.trees[t], rows, params, paramStride);
         if (altered != nullptr) *altered = true;
       }
       // containment backstop (design): the live tree carries this forest's
@@ -6686,7 +6663,6 @@ public:
           *altered = true;
         setTreeFits(forest, t, params);
       }
-      if constexpr (leafIsConstant) rebuildLeafOf(forest, t);
       addTreeFitsToTotal(forest, t);
       treeInFlight_ = noTreeInFlight;
       treeInFlightRegrown_ = false;
@@ -6791,7 +6767,7 @@ public:
   /// by slot, singleLeaf where none. True where all are placed.
   bool placeDonorTrees(size_t f, const ForestStateData& fs, size_t given,
                        std::vector<size_t>& slots) const {
-    ScratchTree scratch(data_.numObservations);
+    Tree scratch;
     std::vector<double> params;
     std::vector<size_t> order(given), kept;
     for (size_t t = 0; t < given; ++t) order[t] = t;
@@ -7228,6 +7204,15 @@ public:
   const Tree& treeInForest(std::size_t f, std::size_t t) const {
     return forests_[f].trees[t];
   }
+  /// The leaf row \p i is in, in forest f's tree t: read off the map, or, for a
+  /// tree the map does not have, found by the row's codes, which must then be
+  /// those it was placed by.
+  int32_t leafHolding(std::size_t f, std::size_t t, std::size_t i) const {
+    if constexpr (leafIsConstant)
+      return static_cast<int32_t>(forests_[f].leafOf.at(t, i));
+    else
+      return forests_[f].trees[t].findBottomNodeForObservation(data_, i);
+  }
   /// Variance tree j. The scale twin of treeInForest: the variance forest sits
   /// outside forests_ and has no numTreesInForest entry, so a whole-sampler
   /// walk - the per-observation session's survivor table, the structural
@@ -7264,12 +7249,13 @@ private:
     });
   }
 
-  /// Test hook: split forest 0's tree 0 at (variableIndex, splitIndex) and
-  /// strand its right child empty, then run tree 0's parameter draw exactly
-  /// as a sweep does (updateK forced on) and report the k accounting the
-  /// chi-k draw consumes. The stranded empty leaf must contribute nothing to
-  /// the leaf count or the sum of squares, matching the function-leaf path.
-  /// No public mutation strands an empty leaf, so this fabricates one.
+  /// Test hook: split forest 0's tree 0 at (variableIndex, splitIndex) and its
+  /// left child there again, which leaves a child with no row, then run tree
+  /// 0's parameter draw exactly as a sweep does (updateK forced on) and report
+  /// the k accounting the chi-k draw consumes. The stranded empty leaf must
+  /// contribute nothing to the leaf count or the sum of squares, matching the
+  /// function-leaf path. No public mutation strands an empty leaf, so this
+  /// fabricates one.
   FunctionLeafDrawStats accountStrandedLeafKStats(int32_t variableIndex,
                                                   int32_t splitIndex) {
     Forest<L, ResidT>& forest = forests_[0];
@@ -7281,17 +7267,16 @@ private:
     Rule rule;
     rule.variableIndex = variableIndex;
     rule.setSplitIndex(splitIndex);
-    tree.birth(data_, 0, rule, residual, weights);
-    int32_t rightChild = tree.at(0).leftChild + 1;
-    tree.at(rightChild).begin = tree.at(rightChild).end;
+    tree.splitLeaf(0, rule);
+    tree.splitLeaf(tree.at(0).leftChild, rule);
+    treeRows(forest, 0).place(data_, tree);
     forest.testLeaves.markStale(0);
-    if constexpr (leafIsConstant) rebuildLeafOf(forest, 0);
 
     forest.updateK = true;
     forest.kSumSquaredParams = 0.0;
     forest.kNumLeaves = 0.0;
     if constexpr (leafTracksNodeAverages)
-      tree.setNodeAverages(residual, weights);
+      sumLeaves(forest, 0, residual, weights);
     if constexpr (CovariateLeafModel<L>)
       std::copy(residual, residual + n, forest.treeY.begin());
 
@@ -7301,7 +7286,7 @@ private:
   }
 
   /// Test hook: for each of forest 0's trees, run the stock
-  /// rollTreeResidual + setNodeAverages pair and the fused pass over the SAME
+  /// rollTreeResidual + sumLeaves pair and the fused pass over the SAME
   /// entering residual, and report whether they agree, which they are
   /// specified to do to the bit. The residual agrees by construction, both
   /// running rollPass; a gap in it means the two were handed different trees.
@@ -7329,7 +7314,7 @@ private:
         entering.assign(forest.treeY.begin(), forest.treeY.end());
 
         rollTreeResidual(forest, t, forestY);
-        tree.setNodeAverages(forest.treeY.data(), forestWeights);
+        sumLeaves(forest, t, forest.treeY.data(), forestWeights);
         stockResid.assign(forest.treeY.begin(), forest.treeY.end());
         stockSumWeights.clear();
         stockSumResponse.clear();
@@ -8012,18 +7997,9 @@ private:
   /// depth-decayed prior probability, rules come from the prior, and empty
   /// children keep growing (availability is rule-based). The caller owns the
   /// no-empty-leaf conditioning and applies it by rejecting the whole draw.
-  void growSubtreeFromPrior(Forest<L, ResidT>& forest, Tree& tree, int32_t nodeIndex,
-                            const double* y, const double* weights) {
-    growSubtreeFromPrior(forest.treePrior, tree, nodeIndex, y, weights);
-  }
-
-  /// The recursion itself, over a bare tree prior: the mean forests reach it
-  /// through the overload above and the variance forest - which owns a
-  /// CGMTreePrior but no Forest<L, ResidT> - directly. Draw for draw the same
-  /// call sequence either way, so the mean path is unmoved.
+  /// No row is moved or counted.
   void growSubtreeFromPrior(const CGMTreePrior& treePrior, Tree& tree,
-                            int32_t nodeIndex, const double* y,
-                            const double* weights) {
+                            int32_t nodeIndex) {
     double growthProbability =
       treePrior.growthProbability(tree, data_, nodeIndex);
     if (growthProbability <= 0.0 ||
@@ -8031,10 +8007,10 @@ private:
       return;
 
     Rule rule = treePrior.drawRuleAndVariable(tree, data_, rng_, nodeIndex);
-    tree.birth(data_, nodeIndex, rule, y, weights);
+    tree.splitLeaf(nodeIndex, rule);
     int32_t leftChild = tree.at(nodeIndex).leftChild;
-    growSubtreeFromPrior(treePrior, tree, leftChild, y, weights);
-    growSubtreeFromPrior(treePrior, tree, leftChild + 1, y, weights);
+    growSubtreeFromPrior(treePrior, tree, leftChild);
+    growSubtreeFromPrior(treePrior, tree, leftChild + 1);
   }
 
   /// Constant-leaf fit storage sizing: node-indexed mu tables (one zero-value
@@ -8045,55 +8021,9 @@ private:
       forest.muByTree.assign(forest.numTrees, std::vector<double>(1, 0.0));
       forest.leafOf.reset(n, forest.numTrees);
     } else {
+      forest.indexBuffer.resize(n * forest.numTrees);
       forest.treeFits.assign(n * forest.numTrees, 0.0);
     }
-  }
-
-  /// Rewrite tree t's obs-to-leaf entries for the members of nodeIndex's
-  /// subtree (constant leaf): every member of a bottom node points at that
-  /// node. Entries outside the subtree's segment are untouched, so an accepted
-  /// move's patch costs its repartitioned members, not n. The map must hold the
-  /// tree: reserveForMove saw to it before the move, rebuildLeafOf before any
-  /// other change that adds nodes.
-  void updateLeafOfBelow(Forest<L, ResidT>& forest, size_t t,
-                         int32_t nodeIndex) noexcept {
-    const Tree& tree(forest.trees[t]);
-    assert(forest.leafOf.holds(tree.nodes.size()));
-    forest.leafOf.withRows([&](const auto& rowsOf) {
-      recordLeavesBelow(tree, nodeIndex, RecordLeaf{rowsOf(t)});
-    });
-  }
-
-  /// Full obs-to-leaf rebuild for a wholesale partition change. Every route
-  /// that installs a tree, drawn, grown or given, names its leaves here, so a
-  /// map too narrow for one widens here.
-  void rebuildLeafOf(Forest<L, ResidT>& forest, size_t t) {
-    forest.leafOf.provideFor(forest.trees[t].nodes.size());
-    updateLeafOfBelow(forest, t, 0);
-  }
-
-  /// rebuildLeafOf + addTreeFitsToTotal in one walk over the new bottoms
-  /// (each observation receives one map write and one add either way, so the
-  /// fusion is value-identical); the data-mutation transaction runs this per
-  /// tree, where the separate passes measurably cost.
-  void installLeafOfAndAddToTotal(Forest<L, ResidT>& forest,
-                                  size_t t) noexcept {
-    const Tree& tree(forest.trees[t]);
-    const double* mu = forest.muByTree[t].data();
-    double* total = forest.totalFits.data();
-    assert(forest.leafOf.holds(tree.nodes.size()));
-    forest.leafOf.withRows([&](const auto& rowsOf) {
-      auto* leafOf = rowsOf(t);
-      using Leaf = std::remove_pointer_t<decltype(leafOf)>;
-      recordLeavesBelow(
-        tree, 0, [&](int32_t leaf, const index_t* rows, size_t count) {
-          const double value = mu[leaf];
-          for (size_t k = 0; k < count; ++k) {
-            leafOf[rows[k]] = static_cast<Leaf>(leaf);
-            total[rows[k]] += value;
-          }
-        });
-    });
   }
 
   /// Build the nullable variance forest (heteroscedastic): calibrate its scale
@@ -8124,7 +8054,7 @@ private:
     vf.birthProbability = options.birthProbability;
     vf.treePrior.base = options.varianceBase;
     vf.treePrior.power = options.variancePower;
-    vf.initialize(options.numVarianceTrees, n, initialVariance, rowScratch_);
+    vf.initialize(options.numVarianceTrees, n, initialVariance);
     calibrateVarianceLeaf();
     // restrict the variance trees to the `variance = ~ subset` columns; empty
     // leaves every column available, byte-for-byte the unrestricted path
@@ -8282,7 +8212,8 @@ private:
         // the variance forest takes forest index -1 in the census
         BARTCORE_CENSUS_LOCATION(census::state().sweep, -1,
                                  static_cast<int>(j));
-        metropolisJumpForTree(ctx, vf.leaf, rng_, vf.trees[j],
+        StoredRows rows = treeRows(vf, j);
+        metropolisJumpForTree(ctx, vf.leaf, rng_, vf.trees[j], rows,
                               vf.treeResidual.data(), 1.0, &stepTaken,
                               &stepType, &changedNode);
         if (stepTaken) vf.testLeaves.markStale(j);
@@ -8290,14 +8221,13 @@ private:
         BARTCORE_CENSUS_TREE(vf.trees[j]);
       }
 
-      std::vector<int32_t>& bottoms(vf.trees[j].bottomScratch);
-      bottoms.clear();
-      vf.trees[j].fillBottom(0, bottoms);
-      for (int32_t b : bottoms) {
+      forEachLeafOf(vf, j, [&](int32_t leaf, const index_t* rows,
+                               std::size_t count) {
         double h = vf.leaf.drawFromPosteriorForNode(
-          rng_, vf.trees[j], vf.treeResidual.data(), userWeights, 1.0, 1.0, b);
-        vf.applyLeafFactor(j, b, h);
-      }
+          rng_, vf.trees[j], rows, vf.treeResidual.data(), userWeights, 1.0,
+          1.0, leaf);
+        vf.applyLeafFactor(j, rows, count, h);
+      });
       // a compaction that cannot allocate leaves the pool as it was
       if (!structureFrozen && data_.hasPooledCategorical)
         vf.trees[j].compactMaskPoolIfNeeded(data_);
@@ -8334,26 +8264,11 @@ private:
     const Tree& tree = vf.trees[j];
     const double* factor = vf.factorByTree.data() + j * data_.numObservations;
     out.assign(tree.nodes.size(), 1.0);
-    recoverVarianceLeafValuesBelow(tree, 0, factor, out);
-  }
-
-  /// The recursion, over the LIVE tree rather than the node arena: a released
-  /// pair stays in `nodes` on the free list, reads as a bottom, and keeps the
-  /// index range it held when it was live - which a setData that SHRINKS n
-  /// puts past the end of the resized index buffer. Walking from the root is
-  /// also what the mean side's functionLeafValues does.
-  void recoverVarianceLeafValuesBelow(const Tree& tree, std::int32_t nodeIndex,
-                                      const double* factor,
-                                      std::vector<double>& out) const {
-    const Node& node = tree.at(nodeIndex);
-    if (node.isBottom()) {
-      if (node.numObservations() > 0)
-        out[static_cast<std::size_t>(nodeIndex)] =
-          factor[tree.indices[node.begin]];
-      return;
-    }
-    recoverVarianceLeafValuesBelow(tree, node.leftChild, factor, out);
-    recoverVarianceLeafValuesBelow(tree, node.leftChild + 1, factor, out);
+    tree.forEachLeaf(
+      0, vf.listOf(j),
+      [&](std::int32_t leaf, const index_t* rows, std::size_t count) {
+        if (count > 0) out[static_cast<std::size_t>(leaf)] = factor[rows[0]];
+      });
   }
 
   /// Flattens live variance tree j, each leaf's record holding its factor.
@@ -8407,8 +8322,8 @@ private:
   }
 
   /// Rebuild the variance forest from a flat state's variance trees: rebuild
-  /// each tree, scatter its positive leaf factors to the per-observation slab
-  /// through the restored partition, then recompute s^2(x) as the product. A
+  /// each tree, scatter its positive leaf factors to the per-observation slab,
+  /// then recompute s^2(x) as the product. A
   /// bottom no row of the current data reaches is merged into its parent with
   /// the geometric mean, as refreshVarianceForest merges it, and so are a
   /// split outside its interval and the first split on each path that the
@@ -8448,13 +8363,15 @@ private:
         masks.empty() ? nullptr : masks[j].data();
       std::size_t numMaskWords = masks.empty() ? 0 : masks[j].size();
       bool needsMerge = false;
-      if (!tree.stageFromFlat(data_, trees[j].data(), trees[j].size(),
-                              leafValues, 1, nullptr, maskWords, numMaskWords,
-                              needsMerge, altered))
+      StoredRows rows = treeRows(vf, j);
+      if (!tree.stageFromFlat(
+            data_, trees[j].data(), trees[j].size(), leafValues, 1, nullptr,
+            maskWords, numMaskWords,
+            [&](Tree& staged) { rows.place(data_, staged); }, needsMerge,
+            altered))
         return false;
       if (needsMerge) {
-        tree.collapseEmptyNodes<GeometricMerge>(
-          data_, response_->workingWeights(), leafValues);
+        collapseTree<GeometricMerge>(tree, rows, leafValues);
         if (altered != nullptr) *altered = true;
       }
       // containment backstop, the variance analog of rebuildLiveForest's:
@@ -8463,18 +8380,9 @@ private:
       // live-install path. Trivially passes for an unrestricted variance
       // forest.
       if (!tree.columnMaskSubtreeIsValid(0)) return false;
-      double* factor = vf.factorByTree.data() + j * n;
-      tree.bottomScratch.clear();
-      tree.fillBottom(0, tree.bottomScratch);
-      for (int32_t b : tree.bottomScratch) {
-        double h = leafValues[static_cast<std::size_t>(b)];
-        const Node& node = tree.at(b);
-        for (std::size_t m = node.begin; m < node.end; ++m) {
-          std::size_t i = tree.indices[m];
-          factor[i] = h;
-          vf.combinedVariance[i] *= h;
-        }
-      }
+      vf.spreadFactors(j, leafValues);
+      const double* factor = vf.factorByTree.data() + j * n;
+      for (std::size_t i = 0; i < n; ++i) vf.combinedVariance[i] *= factor[i];
       varianceTreeInFlight_ = noTreeInFlight;
     }
     return true;
@@ -8484,13 +8392,13 @@ private:
   /// creation count - meanWeights_ and the forest's indexBuffer, factorByTree,
   /// combinedVariance, meanResidual, divisor, treeResidual - for a replacement
   /// data set. Every one is scratch or re-derived: refreshVarianceForest,
-  /// which the caller must run next, scatters factorByTree through the new
-  /// partition and rebuilds combinedVariance from it, and each sweep fills the
-  /// other four before reading them. combinedVarianceTest belongs to
+  /// which the caller must run next, places the rows, fills factorByTree from
+  /// their leaves and rebuilds combinedVariance from it, and each sweep fills
+  /// the other four before reading them. combinedVarianceTest belongs to
   /// resizeTestStorage.
   void resizeVarianceStorage(std::size_t n) {
     VarianceForest& vf = *varianceForest_;
-    vf.indexBuffer.assign(n * vf.numTrees, 0);
+    vf.indexBuffer.resize(n * vf.numTrees);
     vf.factorByTree.assign(n * vf.numTrees, 1.0);
     vf.combinedVariance.assign(n, 1.0);
     vf.meanResidual.assign(n, 0.0);
@@ -8508,28 +8416,22 @@ private:
   /// setCutPoints and a forced predictor swap leave it).
   ///
   /// The order is load-bearing. Recovery reads the per-observation slab through
-  /// each leaf's CURRENT members, so it must precede every partition change;
-  /// recovering afterwards reads the new partition's members out of the old
-  /// leaves' slots. Everything downstream then works on node-indexed factors,
-  /// exactly as the mean forest's parameters do.
+  /// each leaf's CURRENT members, so it must come before a row is placed again;
+  /// recovering afterwards reads the new members out of the old leaves' slots.
+  /// Everything downstream then works on node-indexed factors, exactly as the
+  /// mean forest's parameters do.
   ///
   /// recoveredFactors supplies those node-indexed factors from an EARLIER
   /// recovery, which is what a whole-data replacement needs: the slab's stride
   /// is the old observation count and the store no longer reports it. Null
-  /// recovers here instead. numObservationsChanged says the caller has already
-  /// resized the storage (resizeVarianceStorage), so the trees must be
-  /// re-pointed at the moved index buffer; the paths that install a grid over
-  /// unchanged data leave it false.
-  ///
-  /// placement is the rule the splits of oldCutPoints' columns move by and
-  /// liveRows how a merge at that move weighs leaves
-  /// (Tree::mapOldCutPointsOntoNew).
+  /// recovers here instead. A merge at the splits' move, by \p placement
+  /// (Tree::mapOldCutPointsOntoNew), weighs a leaf by its rows, or, the rows a
+  /// replacement took away being gone, by the sum of their weights taken with
+  /// the factors.
   void refreshVarianceForest(
       const std::vector<std::vector<double>>* oldCutPoints,
-      const TreeParameters* recoveredFactors = nullptr,
-      bool numObservationsChanged = false,
-      SplitPlacement placement = SplitPlacement::byValue,
-      const Tree::LiveRows* liveRows = nullptr) {
+      SplitPlacement placement,
+      const TreeParameters* recoveredFactors = nullptr) {
     VarianceForest& vf = *varianceForest_;
     std::size_t n = data_.numObservations;
     vf.testLeaves.markEveryTreeStale();
@@ -8546,25 +8448,20 @@ private:
         leafValues = (*recoveredFactors)[j];
       else
         recoverVarianceLeafValues(vf, j, leafValues);
-      if (oldCutPoints != nullptr)
-        tree.mapOldCutPointsOntoNew<GeometricMerge>(data_, *oldCutPoints,
-                                                    leafValues, 1, placement,
-                                                    liveRows);
-      if (numObservationsChanged)
-        tree.resetObservations(vf.indexBuffer.data() + j * n, n);
-      tree.repartitionSubtree(data_, 0);
-      tree.collapseEmptyNodes<GeometricMerge>(
-        data_, response_->workingWeights(), leafValues);
-      // scatter the surviving factors back through the new partition
-      double* factor = vf.factorByTree.data() + j * n;
-      tree.bottomScratch.clear();
-      tree.fillBottom(0, tree.bottomScratch);
-      for (int32_t b : tree.bottomScratch) {
-        double h = leafValues[static_cast<std::size_t>(b)];
-        const Node& node = tree.at(b);
-        for (std::size_t m = node.begin; m < node.end; ++m)
-          factor[tree.indices[m]] = h;
+      StoredRows rows = treeRows(vf, j);
+      if (oldCutPoints != nullptr) {
+        const auto moveSplits = [&](const auto& weightOf) {
+          tree.mapOldCutPointsOntoNew<GeometricMerge>(
+            data_, *oldCutPoints, weightOf, leafValues, 1, placement);
+        };
+        if (recoveredFactors != nullptr)
+          moveSplits(WeightHeld{tree});
+        else
+          moveSplits(WeightOfRows{tree, rows, response_->workingWeights()});
       }
+      rows.place(data_, tree);
+      collapseTree<GeometricMerge>(tree, rows, leafValues);
+      vf.spreadFactors(j, leafValues);
     }
     for (std::size_t i = 0; i < n; ++i) {
       double product = 1.0;
@@ -8653,7 +8550,7 @@ private:
       BARTCORE_COUNT_PATH(L, Path::leafSumsByLeaf);
       rollTreeResidual(forest, t, forestY);
       if constexpr (leafTracksNodeAverages)
-        forest.trees[t].setNodeAverages(forest.treeY.data(), forestWeights);
+        sumLeaves(forest, t, forest.treeY.data(), forestWeights);
     }
   }
 
@@ -8684,11 +8581,7 @@ private:
                tree.at(static_cast<int32_t>(fit.leafOf(i))).isBottom());
 #endif
 
-      // The gather this replaces walked the tree's whole index array, which
-      // the move phase then partitions; warm it here, or that phase pays the
-      // misses.
-      rollPass(forest, t, forestY, fitOf, fit, WarmRows{tree.indices},
-               StoreRow{forest.treeY.data()},
+      rollPass(forest, t, forestY, fitOf, fit, StoreRow{forest.treeY.data()},
                AddToNode{fit.leafOf, weights, sums});
     });
 
@@ -8700,10 +8593,30 @@ private:
       if constexpr (kind == LeafSum::weightedResponse)
         node.sumWeightedResponse = sums.response(leaf);
       else
-        node.setSums(rowSumsOf(sums, leaf, node.numObservations()));
+        node.setSums(rowSumsOf(sums, leaf, node.numObservations));
     }
-    assert(tree.leafSumsMatchRows(forest.treeY.data(), weights));
+    assert(leafSumsMatchRows(forest, t, weights));
   }
+
+#ifndef NDEBUG
+  /// Whether the sums of tree t's leaves are, to the bit, those of the rows the
+  /// map has in them, each leaf's gone over by itself.
+  template <LeafSum kind>
+  bool leafSumsMatchRows(Forest<L, ResidT>& forest, size_t t,
+                         RowWeights<kind> weights) {
+    const auto fresh = [&]() {
+      if constexpr (kind == LeafSum::response) return weights;
+      else return RowWeights<LeafSum::weightAndResponse>{weights.values};
+    }();
+    bool match = true;
+    forEachLeafOf(forest, t,
+                  [&](int32_t leaf, const index_t* rows, size_t count) {
+      match = match && forest.trees[t].at(leaf).holdsSums(sumRows(
+                         forest.treeY.data(), OneList{rows, count}, fresh));
+    });
+    return match;
+  }
+#endif
 
   /// Rebuild totalFits after the sweep loop: the last tree's new fits retire
   /// here instead of in a pass of their own. The rounding the total came into
@@ -8816,70 +8729,51 @@ private:
   /// node id: the mean of the leaf's fits (fits indexed by observation),
   /// zero for empty leaves. FlatNode.value carries this for reporting; the
   /// saved side channel serves prediction.
-  void functionLeafValues(Tree& tree, const double* fits,
+  void functionLeafValues(Forest<L, ResidT>& forest, size_t t,
+                          const double* fits,
                           std::vector<double>& valueByNode) {
-    valueByNode.assign(tree.nodes.size(), 0.0);
-    tree.bottomScratch.clear();
-    tree.fillBottom(0, tree.bottomScratch);
-    for (int32_t i : tree.bottomScratch) {
-      const Node& node(tree.at(i));
-      if (node.numObservations() == 0) continue;
+    valueByNode.assign(forest.trees[t].nodes.size(), 0.0);
+    forEachLeafOf(forest, t,
+                  [&](int32_t leaf, const index_t* rows, size_t count) {
+      if (count == 0) return;
       double total = 0.0;
-      for (size_t m = node.begin; m < node.end; ++m)
-        total += fits[tree.indices[m]];
-      valueByNode[static_cast<size_t>(i)] =
-        total / static_cast<double>(node.numObservations());
-    }
+      for (size_t k = 0; k < count; ++k) total += fits[rows[k]];
+      valueByNode[static_cast<size_t>(leaf)] =
+        total / static_cast<double>(count);
+    });
   }
 
-  /// Constant leaves install the mu table only: callers whose partitions
-  /// changed rebuild leafOf themselves, and the rest keep the current map.
+  /// Gives a constant leaf's tree t its leaf values, and a function leaf's,
+  /// which start cold, a fit of 0 at every row, \p paramByNode then being all
+  /// zeros.
   void setTreeFitsFromParameters(Forest<L, ResidT>& forest, size_t t,
                                  const std::vector<double>& paramByNode) {
     if constexpr (leafIsConstant) {
       setLeafTable(forest.muByTree[t], paramByNode);
     } else {
-      // function-leaf cold-start over a fresh partition: scatter the per-node
-      // value into the dense slab
-      Tree& tree(forest.trees[t]);
-      double* treeFits = forest.treeFits.data() + t * data_.numObservations;
-      tree.bottomScratch.clear();
-      tree.fillBottom(0, tree.bottomScratch);
-      for (int32_t i : tree.bottomScratch) {
-        const Node& node(tree.at(i));
-        double param = paramByNode[static_cast<size_t>(i)];
-        if (node.parent == invalidNode) {
-          misc_setVectorToConstant(treeFits, node.numObservations(), param);
-        } else {
-          misc_setIndexedVectorToConstant(treeFits, tree.indices + node.begin,
-                                          node.numObservations(), param);
-        }
-      }
+      assert(std::all_of(paramByNode.begin(), paramByNode.end(),
+                         [](double param) { return param == 0.0; }));
+      const size_t n = data_.numObservations;
+      misc_setVectorToConstant(forest.treeFits.data() + t * n, n, 0.0);
     }
   }
 
-  /// The vector-parameter sibling of setTreeFitsFromParameters: each member
-  /// observation's fit evaluates its leaf's block against the leaf model's
-  /// current covariates.
+  /// The vector-parameter sibling of setTreeFitsFromParameters: each row's fit
+  /// evaluates its leaf's block against the leaf model's current covariates.
+  /// Allocates nothing.
   void setTreeFitsFromParameterBlocks(Forest<L, ResidT>& forest, size_t t,
                                       const std::vector<double>& paramByNode)
     requires VectorLeafModel<L>
   {
-    Tree& tree(forest.trees[t]);
     double* treeFits = forest.treeFits.data() + t * data_.numObservations;
-    size_t numParams = forest.leaf.numParams();
-
-    tree.bottomScratch.clear();
-    tree.fillBottom(0, tree.bottomScratch);
-    for (int32_t i : tree.bottomScratch) {
-      const Node& node(tree.at(i));
+    const size_t numParams = forest.leaf.numParams();
+    forEachLeafOf(forest, t,
+                  [&](int32_t leaf, const index_t* rows, size_t count) {
       const double* params =
-        paramByNode.data() + static_cast<size_t>(i) * numParams;
-      for (size_t m = node.begin; m < node.end; ++m) {
-        size_t obs = tree.indices[m];
-        treeFits[obs] = forest.leaf.fitForObservation(params, obs);
-      }
-    }
+        paramByNode.data() + static_cast<size_t>(leaf) * numParams;
+      for (size_t k = 0; k < count; ++k)
+        treeFits[rows[k]] = forest.leaf.fitForObservation(params, rows[k]);
+    });
   }
 
   /// Keep the constrained leaf's mu block consistent with an accepted move so
@@ -9171,7 +9065,7 @@ private:
           tree.bottomScratch.clear();
           tree.fillBottom(0, tree.bottomScratch);
           for (int32_t nodeIndex : tree.bottomScratch)
-            if (tree.at(nodeIndex).numObservations() != 0)
+            if (tree.at(nodeIndex).numObservations != 0)
               mu[static_cast<size_t>(nodeIndex)] *= factor;
         }
         forest.k = scaledK;
@@ -9460,10 +9354,11 @@ private:
       // filled by the draws serves the test rows while this tree's
       // partitions are unchanged
       forest.leaf.beginTreeDraw(tree);
-      for (int32_t i : bottoms) {
+      forEachLeafOf(forest, t,
+                    [&](int32_t leaf, const index_t* rows, size_t) {
         FunctionLeafDrawStats stats = forest.leaf.drawFromPosteriorForNode(
-          rng_, tree, forest.treeY.data(), response_->workingWeights(),
-          forest.k, sigma_ * sigma_, i, fits);
+          rng_, tree, rows, forest.treeY.data(), response_->workingWeights(),
+          forest.k, sigma_ * sigma_, leaf, fits);
         if (forest.updateK) {
           if (factored)
             forest.kSumSquaredParams += stats.sumSquaredParams / (factor * factor);
@@ -9471,10 +9366,9 @@ private:
             forest.kSumSquaredParams += stats.sumSquaredParams;
           forest.kNumLeaves += stats.numParams;
         }
-      }
+      });
     } else if constexpr (!L::hasVectorParams) {
-      // the constant leaf fills its mu table only; leafOf is already current
-      // (patched at move acceptance, or rebuilt when marked stale)
+      // the constant leaf fills its mu table only
       (void) fits;
       std::vector<double>& mu(forest.muByTree[t]);
       if constexpr (TreeDrawLeafModel<L>) {
@@ -9490,7 +9384,7 @@ private:
         zeroLeafTable(mu, tree.nodes.size());
         for (int32_t i : bottoms) {
           const Node& node(tree.at(i));
-          double param = node.numObservations() == 0
+          double param = node.numObservations == 0
             ? 0.0
             : forest.leaf.drawFromPosteriorForNode(rng_, tree, forest.k,
                                                    sigma_ * sigma_, i);
@@ -9498,7 +9392,7 @@ private:
 
           // a forced-zero empty leaf is not a draw from the k-scaled prior, so
           // it carries no information about k; skip it as the function path does
-          if (forest.updateK && node.numObservations() > 0) {
+          if (forest.updateK && node.numObservations > 0) {
             if (factored) {
               double standardized = param / factor;
               forest.kSumSquaredParams += standardized * standardized;
@@ -9515,21 +9409,20 @@ private:
       // truth for flatten, state, prediction, and the mutation flows
       std::vector<double>& treeParams(forest.paramsByTree[t]);
       zeroLeafTable(treeParams, tree.nodes.size() * numParams);
-      for (int32_t i : bottoms) {
-        const Node& node(tree.at(i));
+      forEachLeafOf(forest, t,
+                    [&](int32_t leaf, const index_t* rows, size_t count) {
         double* params = treeParams.data() +
-                         static_cast<size_t>(i) * numParams;
+                         static_cast<size_t>(leaf) * numParams;
         // empty leaves keep the zero block without consuming draws, matching
         // the scalar path's zero parameter
-        if (node.numObservations() > 0)
-          forest.leaf.drawFromPosteriorForNode(rng_, tree, forest.treeY.data(),
-                                               response_->workingWeights(),
-                                               forest.k, sigma_ * sigma_, i,
-                                               params);
+        if (count > 0)
+          forest.leaf.drawFromPosteriorForNode(
+            rng_, tree, rows, forest.treeY.data(), response_->workingWeights(),
+            forest.k, sigma_ * sigma_, leaf, params);
 
         // a forced-zero empty leaf is not a draw from the k-scaled prior, so
         // it carries no information about k; skip it as the function path does
-        if (forest.updateK && node.numObservations() > 0) {
+        if (forest.updateK && count > 0) {
           // every coordinate shares the scale / k prior sd, so the scaled-chi
           // posterior accumulates them all, the leaf count scaled to match
           if (factored) {
@@ -9544,11 +9437,9 @@ private:
           forest.kNumLeaves += static_cast<double>(numParams);
         }
 
-        for (size_t m = node.begin; m < node.end; ++m) {
-          size_t obs = tree.indices[m];
-          fits[obs] = forest.leaf.fitForObservation(params, obs);
-        }
-      }
+        for (size_t k = 0; k < count; ++k)
+          fits[rows[k]] = forest.leaf.fitForObservation(params, rows[k]);
+      });
     }
   }
 
@@ -9950,7 +9841,7 @@ private:
     forest.k = 1.0;
     forest.treePrior.base = spec.base;
     forest.treePrior.power = spec.power;
-    forest.indexBuffer.resize(n * spec.numTrees);
+    initForestFitStorage(forest, n);
     forest.trees.resize(spec.numTrees);
     for (std::size_t t = 0; t < spec.numTrees; ++t)
       makeSingleLeaf(forest, t);
@@ -10011,7 +9902,7 @@ private:
       nodeScale / std::sqrt(static_cast<double>(spec.numTrees));
     forest.treePrior.base = spec.base;
     forest.treePrior.power = spec.power;
-    forest.indexBuffer.resize(n * spec.numTrees);
+    initForestFitStorage(forest, n);
     forest.trees.resize(spec.numTrees);
     for (std::size_t t = 0; t < spec.numTrees; ++t)
       makeSingleLeaf(forest, t);
@@ -10435,6 +10326,7 @@ private:
 
   // Lent to every tree of the chain, one at a time
   RowScratch rowScratch_{data_.numObservations};
+  RowSorter rowSorter_{data_.numObservations};
 
   // Persistent pool for parallel test-fit routing, sized to this chain's
   // share of the thread budget; created lazily, never below the cutoff. The

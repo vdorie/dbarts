@@ -3981,9 +3981,9 @@ private:
   /// movedCutPoints, when non-null, holds the old grid of each column whose
   /// splits move onto the grid now held (splitsToMove); phase one moves them
   /// and fails where a split's interval is empty. After a failure, or a throw,
-  /// which only phase one can raise, undoSplitMoves over \p state, the
-  /// caller's restore of the store and a repartition leave the trees as they
-  /// were.
+  /// which only phase one can raise, undoSplitMoves over \p state and the
+  /// caller's restore of the store leave the trees as they were: phase one
+  /// places no row.
   bool revalidateAllChains(
       std::vector<Revalidation>& state,
       const std::vector<std::vector<double>>* movedCutPoints = nullptr,
@@ -4156,7 +4156,7 @@ private:
   /// One predictor-replacement transaction over a strategy's column list:
   /// precheck that the cuts stay representable, then either collapse emptied
   /// leaves under forceUpdate or snapshot-apply and keep the change when
-  /// revalidateAllChains holds, else restore the snapshot and repartition;
+  /// revalidateAllChains holds, else restore the snapshot;
   /// rolledBack reports an emptied leaf and a monotone tree out of order
   /// alike. The engine keeps no predictor matrix, so the raw a reject must put
   /// back is snapshotted here: the gathered leaf-covariate copies and, for a
@@ -4264,7 +4264,7 @@ private:
                                     oldOwnedDense);
     FirstSightDraw firstSight;
     // a refusal and a throw put the store back as far as the snapshot took it
-    // and re-route the trees over it, leaving them as they were
+    // and the splits where they were; no row has been placed
     auto rollBack = [&]() noexcept {
       for (Revalidation& state : revalidation)
         Chain<L, ResidT>::undoSplitMoves(state);
@@ -4273,8 +4273,6 @@ private:
       data_.gatheredRawValues = std::move(oldGatheredRaw);
       data_.restoreOwnedDenseColumns(oldOwnedDense);
       strategy.restore(updateCutPoints);
-      for (size_t c = 0; c < chains_.size(); ++c)
-        chains_[c]->repartitionTrees(revalidation[c]);
     };
     bool allValid;
     try {
@@ -4319,10 +4317,10 @@ private:
         data_.quantizeTestColumn(strategy.columns ? strategy.columns[k] : k);
   }
 
-  /// Caches each observation's leaf and per-leaf occupancy for every tree of
-  /// every forest - and of the variance forest - of every chain that splits on
-  /// the session's column, by routing codes through the split structure, so
-  /// staging a move is a descent and a count check per cached tree.
+  /// Caches the occupancy of each leaf of every tree of every forest - and of
+  /// the variance forest - of every chain that splits on the session's column,
+  /// so staging a move is a descent and a count check per cached tree. A row is
+  /// where the trees have it until the session closes, and is judged once.
   ///
   /// The constructor makes every allocation of the update, the draw a first
   /// missing value brings, the order checks and the closing rebuild
@@ -4360,19 +4358,15 @@ private:
       }
 
       size_t numCachedTrees = cached_.size();
-      observationLeaf_.resize(numCachedTrees * n);
       leafCounts_.resize(numCachedTrees);
       pendingNewLeaf_.assign(numCachedTrees, invalidNode);
       pendingOldLeaf_.resize(numCachedTrees);
 
       for (size_t t = 0; t < numCachedTrees; ++t) {
         const Tree& tree(treeAt(t));
-        leafCounts_[t].assign(tree.nodes.size(), 0);
-        for (size_t i = 0; i < n; ++i) {
-          int32_t leaf = tree.findBottomNodeForObservation(sampler_.data_, i);
-          observationLeaf_[t * n + i] = leaf;
-          ++leafCounts_[t][static_cast<size_t>(leaf)];
-        }
+        leafCounts_[t].resize(tree.nodes.size());
+        for (size_t node = 0; node < tree.nodes.size(); ++node)
+          leafCounts_[t][node] = tree.nodes[node].numObservations;
       }
 
       revalidation_ = sampler_.prepareRevalidation(&column_, 1);
@@ -4386,7 +4380,6 @@ private:
     ~UpdateSessionImpl() override { settleFirstSight(); }
 
     bool observationWouldRemainValid(size_t i) noexcept override {
-      size_t n = sampler_.data_.numObservations;
       takeBackUncommitted();
       // the column's first missing value, by the test setCell marks the
       // column with: the flag goes up and the rules on the column draw their
@@ -4406,7 +4399,7 @@ private:
       bool valid = true;
       for (size_t t = 0; t < leafCounts_.size() && valid; ++t) {
         const Tree& tree(treeAt(t));
-        int32_t oldLeaf = observationLeaf_[t * n + i];
+        int32_t oldLeaf = leafHolding(t, i);
         int32_t newLeaf = tree.findBottomNodeForObservation(
           sampler_.data_, i, static_cast<int32_t>(column_), newCodes_[i]);
 
@@ -4524,13 +4517,22 @@ private:
         : chain.treeInForest(entry.forest, entry.tree);
     }
 
+    /// The leaf cached tree t has row i in, its cell not yet written.
+    int32_t leafHolding(size_t t, size_t i) const {
+      const CachedTree& entry(cached_[t]);
+      const Chain<L, ResidT>& chain(*sampler_.chains_[entry.chain]);
+      return entry.forest == varianceForest
+        ? chain.varianceTree(entry.tree)
+            .findBottomNodeForObservation(sampler_.data_, i)
+        : chain.leafHolding(entry.forest, entry.tree, i);
+    }
+
     Sampler& sampler_;
     size_t column_;
     const double* newColumn_;
     std::vector<xint_t> newCodes_;
     std::vector<CachedTree> cached_;
-    std::vector<int32_t> observationLeaf_;  // cached_.size() x numObservations
-    std::vector<std::vector<std::uint32_t>> leafCounts_;  // arena-id indexed
+    std::vector<std::vector<size_t>> leafCounts_;  // arena-id indexed
     std::vector<int32_t> pendingNewLeaf_;  // invalidNode when no move staged
     std::vector<int32_t> pendingOldLeaf_;
     enum class OrderWithMissing { unknown, holds, breaks };

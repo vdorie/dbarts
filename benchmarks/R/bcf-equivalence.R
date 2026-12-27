@@ -440,8 +440,8 @@ runScenarios <- function() {
   # existing grid, which empties leaves in any tree splitting on it, so the
   # whole change reverts and the sampler continues from the pre-proposal
   # state. Gates that the rollback leaves a BCF run bitwise - the widened
-  # revalidation touches both forests before it fails, and repartitionTrees
-  # has to put both back.
+  # revalidation touches both forests before it fails, and must leave both
+  # as they were.
   result$update_column_reject <- local({
     d <- makeData(n, p, 8009L)
     set.seed(9009L)

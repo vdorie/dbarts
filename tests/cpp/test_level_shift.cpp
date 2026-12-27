@@ -296,8 +296,8 @@ void runOrbitCase(const OrbitCase& spec) {
     std::int32_t best = -1;
     for (std::int32_t b : bottoms)
       if (!tree.leafIsEmpty(b) &&
-          (best < 0 || tree.at(b).numObservations() <
-                         tree.at(best).numObservations()))
+          (best < 0 || tree.at(b).numObservations <
+                         tree.at(best).numObservations))
         best = b;
     return bottoms.size() > 1 ? best : -1;
   };

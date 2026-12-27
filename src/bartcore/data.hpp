@@ -30,12 +30,11 @@ struct TestPeer;
 /// real code below naCode (0xFFFF), the reserved missing marker.
 using xint_t = std::uint16_t;
 
-/// Per-observation GATHER INDEX type for the hot index buffers (Tree::indices,
+/// Per-observation GATHER INDEX type for lists of rows (RowScratch,
 /// Forest/VarianceForest::indexBuffer): a subscript into the n-length columns,
-/// narrowed from size_t to halve the single biggest hot array. Must match
-/// the C kernel index type misc_index_t (pinned by a static_assert in
-/// tree.hpp); DISTINCT
-/// from length/count storage, which stays size_t. Capped by a guard that
+/// narrowed from size_t to halve them. Must match the C kernel index type
+/// misc_index_t (pinned by a static_assert in tree.hpp); DISTINCT from
+/// length/count storage, which stays size_t. Capped by a guard that
 /// refuses numObservations > UINT32_MAX at ingestion.
 using index_t = std::uint32_t;
 

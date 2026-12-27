@@ -2,7 +2,7 @@
 // not model/moves/chain/sampler/facade, so a touch there does not force
 // this TU to recompile.
 #include "assert.hpp"
-#include "rowscratch.hpp"
+#include "rowed_tree.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -444,14 +444,13 @@ static void testSetCutPointsOrphan() {
   built(store.build(x.data(), n, 1, 7, true));  // quantile cuts {1.5, ..., 7.5}
   check(store.hasMissing[0], "column carries missing values");
 
-  std::vector<index_t> indices(n);
-  Tree tree;
-  tree.initialize(indices.data(), n, rowScratch(n));
+  RowedTree tree;
+  tree.initialize(n);
   Rule rule;  rule.variableIndex = 0;  rule.setSplitIndex(6);
   rule.setMissingGoesRight(true);
   tree.birth(store, 0, rule, y.data(), nullptr);
-  check(tree.at(tree.at(0).leftChild).numObservations() > 0 &&
-        tree.at(tree.at(0).leftChild + 1).numObservations() > 0,
+  check(tree.at(tree.at(0).leftChild).numObservations > 0 &&
+        tree.at(tree.at(0).leftChild + 1).numObservations > 0,
         "both children occupied before the shrink");
 
   // shrink below the split index; missing still routes right, so neither child
@@ -461,8 +460,8 @@ static void testSetCutPointsOrphan() {
   check(store.hasMissing[0], "missing survives the re-quantize");
 
   std::vector<double> params(tree.nodes.size(), 0.0);
-  tree.repartitionSubtree(store, 0);
-  tree.collapseEmptyNodes(store, nullptr, params);
+  tree.place(store);
+  tree.collapse(store, nullptr, params);
 
   bool inRange = true;
   for (const Node& node : tree.nodes)
@@ -1195,10 +1194,9 @@ static void testSplitPlacement() {
   const size_t n = 8;
   std::vector<double> x(n), y(n, 0.0);
   for (size_t i = 0; i < n; ++i) x[i] = static_cast<double>(i + 1);
-  auto grow = [&](ColumnStore& store, std::vector<index_t>& indices,
-                  Tree& tree) {
+  auto grow = [&](ColumnStore& store, RowedTree& tree) {
     built(store.build(x.data(), n, 1, 7, true));
-    tree.initialize(indices.data(), n, rowScratch(n));
+    tree.initialize(n);
     Rule rule;
     rule.variableIndex = 0;
     rule.setSplitIndex(5);
@@ -1233,9 +1231,8 @@ static void testSplitPlacement() {
     const char* label = byPosition ? "by position" : "by value";
     char line[160];
     ColumnStore store;
-    std::vector<index_t> indices(n);
-    Tree tree;
-    grow(store, indices, tree);
+    RowedTree tree;
+    grow(store, tree);
     std::vector<std::vector<double>> oldCuts(store.cutPoints);
     std::vector<Tree::SplitUndo> undo;
 
@@ -1278,7 +1275,8 @@ static void testSplitPlacement() {
     check(positions(tree) == std::vector<int32_t>{5, 3, 1},
           "and its record puts the two moved positions back");
     std::vector<double> params(tree.nodes.size(), 0.0);
-    tree.mapOldCutPointsOntoNew(store, oldCuts, params, 1, placement);
+    tree.mapOldCutPointsOntoNew(store, oldCuts, tree.rowWeights(nullptr),
+                                params, 1, placement);
     snprintf(line, sizeof line,
              "%s: the merging move leaves two splits, none outside its "
              "interval or past the grid", label);
@@ -1290,9 +1288,8 @@ static void testSplitPlacement() {
   // where the two rules part: seven cuts onto seven others. By position
   // nothing moves; by value each split follows its threshold
   ColumnStore store;
-  std::vector<index_t> indices(n);
-  Tree tree;
-  grow(store, indices, tree);
+  RowedTree tree;
+  grow(store, tree);
   std::vector<std::vector<double>> oldCuts(store.cutPoints);
   std::vector<double> shifted(n);
   for (size_t i = 0; i < n; ++i) shifted[i] = x[i] + 2.0;
@@ -1321,9 +1318,8 @@ static void testMapOldCutPointsOntoNew() {
   std::vector<std::vector<double>> oldCuts(store.cutPoints);
 
   // root splits at index 3 (cut 4.5), its left child at index 1 (cut 2.5)
-  std::vector<index_t> indices(n);
-  Tree tree;
-  tree.initialize(indices.data(), n, rowScratch(n));
+  RowedTree tree;
+  tree.initialize(n);
   Rule rootRule;  rootRule.variableIndex = 0;  rootRule.setSplitIndex(3);
   tree.birth(store, 0, rootRule, y.data(), nullptr);
   Rule leftRule;  leftRule.variableIndex = 0;  leftRule.setSplitIndex(1);
@@ -1337,7 +1333,7 @@ static void testMapOldCutPointsOntoNew() {
   check(store.setData(x2.data(), n), "the store takes the replacement");
 
   std::vector<double> params(tree.nodes.size(), 0.0);
-  tree.mapOldCutPointsOntoNew(store, oldCuts, params);
+  tree.mapOldCutPointsOntoNew(store, oldCuts, WeightHeld{tree}, params);
   check(tree.at(0).rule.splitIndex() == 1, "root split remaps to nearest cut");
   check(tree.at(leftChild).rule.splitIndex() == 0,
         "child split clamps into the ancestor-constrained interval");
@@ -1356,7 +1352,7 @@ static void testMapOldCutPointsOntoNew() {
   tree.fillBottom(leftChild, bottoms);
   for (size_t k = 0; k < bottoms.size(); ++k)
     params[static_cast<size_t>(bottoms[k])] = static_cast<double>(k + 1);
-  tree.mapOldCutPointsOntoNew(store, oldCuts, params);
+  tree.mapOldCutPointsOntoNew(store, oldCuts, WeightHeld{tree}, params);
   check(tree.at(0).rule.splitIndex() == 0, "root split clamps to the low end");
   check(tree.at(leftChild).isBottom(), "interval-starved subtree collapses");
   checkNear(params[static_cast<size_t>(leftChild)], 1.5, 1e-15,
@@ -1377,9 +1373,8 @@ static void testMapOldCutPointsStarvedWeightedMerge() {
   built(store.build(x.data(), n, 1, 7, true));
   std::vector<std::vector<double>> oldCuts(store.cutPoints);
 
-  std::vector<index_t> indices(n);
-  Tree tree;
-  tree.initialize(indices.data(), n, rowScratch(n));
+  RowedTree tree;
+  tree.initialize(n);
   Rule rootRule;  rootRule.variableIndex = 0;  rootRule.setSplitIndex(5);
   tree.birth(store, 0, rootRule, y.data(), nullptr);
   Rule leftRule;  leftRule.variableIndex = 0;  leftRule.setSplitIndex(0);
@@ -1411,7 +1406,7 @@ static void testMapOldCutPointsStarvedWeightedMerge() {
   for (size_t i = 0; i < n; ++i) x2[i] = 20.0 + 2.0 * static_cast<double>(i);
   check(store.setData(x2.data(), n), "the store takes the replacement");
 
-  tree.mapOldCutPointsOntoNew(store, oldCuts, params);
+  tree.mapOldCutPointsOntoNew(store, oldCuts, WeightHeld{tree}, params);
   check(tree.at(leftChild).isBottom(), "interval-starved subtree collapses");
   checkNear(params[static_cast<size_t>(leftChild)], weightedMean, 1e-15,
             "collapsed subtree takes the effective-count-weighted mean");
@@ -1419,11 +1414,11 @@ static void testMapOldCutPointsStarvedWeightedMerge() {
   printf("ok: mapOldCutPointsStarvedWeightedMerge\n");
 }
 
-// Where the tree's partition is still the one its fits were drawn on, a
-// starved subtree merges its leaves by the rows each holds: by their number
-// under unit weights, by the sum of their weights otherwise, whatever the
-// node statistics say. Two leaves of one and five rows with values 0 and 2.
-static void testMapOldCutPointsLiveRowsMerge() {
+// Where the tree's rows are still where its fits were drawn on, a starved
+// subtree merges its leaves by the rows each holds: by their number under unit
+// weights, by the sum of their weights otherwise, whatever the node statistics
+// say. Two leaves of one and five rows with values 0 and 2.
+static void testMapOldCutPointsRowsHeldMerge() {
   const size_t n = 8;
   std::vector<double> x(n), y(n, 0.0), shifted(n);
   for (size_t i = 0; i < n; ++i) {
@@ -1439,9 +1434,8 @@ static void testMapOldCutPointsLiveRowsMerge() {
     ColumnStore store;
     built(store.build(x.data(), n, 1, 7, true));
     std::vector<std::vector<double>> oldCuts(store.cutPoints);
-    std::vector<index_t> indices(n);
-    Tree tree;
-    tree.initialize(indices.data(), n, rowScratch(n));
+    RowedTree tree;
+    tree.initialize(n);
     Rule rootRule;  rootRule.variableIndex = 0;  rootRule.setSplitIndex(5);
     tree.birth(store, 0, rootRule, y.data(), nullptr);
     Rule leftRule;  leftRule.variableIndex = 0;  leftRule.setSplitIndex(0);
@@ -1449,8 +1443,8 @@ static void testMapOldCutPointsLiveRowsMerge() {
     int32_t leftChild = tree.at(0).leftChild;
     std::vector<int32_t> bottoms;
     tree.fillBottom(leftChild, bottoms);
-    check(bottoms.size() == 2 && tree.at(bottoms[0]).numObservations() == 1 &&
-            tree.at(bottoms[1]).numObservations() == 5,
+    check(bottoms.size() == 2 && tree.at(bottoms[0]).numObservations == 1 &&
+            tree.at(bottoms[1]).numObservations == 5,
           "the starved subtree's leaves hold one row and five");
     std::vector<double> params(tree.nodes.size(), 0.0);
     params[static_cast<size_t>(bottoms[1])] = 2.0;
@@ -1458,21 +1452,20 @@ static void testMapOldCutPointsLiveRowsMerge() {
     tree.at(bottoms[0]).sumWeights = 5.0;
     tree.at(bottoms[1]).sumWeights = 1.0;
     check(store.setData(shifted.data(), n), "the store takes the replacement");
-    Tree::LiveRows liveRows = { rowWeights };
-    tree.mapOldCutPointsOntoNew(store, oldCuts, params, 1,
-                                SplitPlacement::byValue, &liveRows);
+    tree.mapOldCutPointsOntoNew(store, oldCuts, tree.rowWeights(rowWeights),
+                                params, 1, SplitPlacement::byValue);
     check(tree.at(leftChild).isBottom(), "the starved subtree collapses");
     return params[static_cast<size_t>(leftChild)];
   };
 
   checkNear(mergedUnder(nullptr), 10.0 / 6.0, 1e-15,
-            "a merge over live rows weighs unit-weight leaves by their rows, "
+            "a merge by rows held weighs unit-weight leaves by their rows, "
             "not by node statistics");
   checkNear(mergedUnder(weights.data()), 5.0 / 6.5, 1e-15,
-            "a merge over live rows weighs leaves by the weights of their "
+            "a merge by rows held weighs leaves by the weights of their "
             "rows, not by their number");
 
-  printf("ok: mapOldCutPointsLiveRowsMerge\n");
+  printf("ok: mapOldCutPointsRowsHeldMerge\n");
 }
 
 static void testMissingIngestion() {
@@ -1768,8 +1761,8 @@ static void testSparseTestColumnStore() {
   // both CSC-backed columns so the descent visits every test storage kind
   std::vector<index_t> indices(nTrain);
   std::vector<double> yTrain(nTrain, 0.0);
-  Tree tree;
-  tree.initialize(indices.data(), nTrain, rowScratch(nTrain));
+  RowedTree tree;
+  tree.initialize(nTrain);
   Rule root;  root.variableIndex = 0;  root.setSplitIndex(12);
   tree.birth(store, 0, root, yTrain.data(), nullptr);
   Rule left;  left.variableIndex = 1;  left.setSplitIndex(5);
@@ -3780,7 +3773,7 @@ void runDataTests() {
   testQuantileGridSpread();
   testMapOldCutPointsOntoNew();
   testMapOldCutPointsStarvedWeightedMerge();
-  testMapOldCutPointsLiveRowsMerge();
+  testMapOldCutPointsRowsHeldMerge();
   testMissingIngestion();
   testMissingFlagSticky();
   testTransientBlockAssembly();

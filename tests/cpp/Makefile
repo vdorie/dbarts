@@ -86,7 +86,7 @@ SOURCES := main.cpp assert.cpp common.cpp engine.cpp test_data.cpp test_tree.cpp
            test_sweep_check.cpp test_marks.cpp test_rowpass.cpp test_treefits.cpp \
            test_leafmap.cpp \
            test_rowtest.cpp test_bridge_core.cpp test_fit_draws.cpp \
-           test_response_facts.cpp test_byte_scan.cpp
+           test_response_facts.cpp test_byte_scan.cpp test_tree_rows.cpp
 OBJECTS := $(SOURCES:.cpp=.o)
 DEPS := $(SOURCES:.cpp=.d) absent.d
 
@@ -583,7 +583,7 @@ clean:
 	rm -f test_exponential.o test_normal.o
 	rm -f test_sweep_check.o test_marks.o test_rowpass.o test_treefits.o
 	rm -f test_rowtest.o test_fit_draws.o test_leafmap.o
-	rm -f test_response_facts.o
+	rm -f test_response_facts.o test_byte_scan.o test_tree_rows.o
 	rm -f test_bridge_core.o bridge_core.o refusal.o captured_error.o
 	rm -f sampler_build.o C_interface.o host_standalone.o
 	rm -f main.d assert.d common.d engine.d test_data.d test_tree.d test_scan.d test_grow.d
@@ -595,7 +595,7 @@ clean:
 	rm -f test_exponential.d test_normal.d
 	rm -f test_sweep_check.d test_marks.d test_rowpass.d test_treefits.d
 	rm -f test_rowtest.d test_fit_draws.d test_leafmap.d
-	rm -f test_response_facts.d
+	rm -f test_response_facts.d test_byte_scan.d test_tree_rows.d
 	rm -f test_bridge_core.d bridge_core.d refusal.d captured_error.d
 	rm -f sampler_build.d C_interface.d host_standalone.d
 	rm -rf test_bartcore.dSYM

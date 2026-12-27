@@ -40,15 +40,12 @@ enum class Path : std::size_t {
   /// A split into two leaves, a birth's or a new rule's, scored where its rows
   /// lie.
   splitInPlace,
-  /// A birth scored once its rows were moved. Counted by the leaf model where
-  /// a move takes this way and by Tree where the rows are moved.
-  birthByMoving,
-  /// A new rule above two leaves scored once its rows were moved.
-  splitByMoving,
-  /// A new rule above another split scored once its rows were moved. Counted by
-  /// the leaf model as the way before it is, and by Tree, where the rows are
-  /// moved, for either of the two.
-  branchByMoving,
+  /// A split into two leaves scored once the rows of each were listed, its
+  /// leaves being scored from their rows.
+  splitListed,
+  /// A new rule above another split, scored once the rows under it were listed
+  /// leaf by leaf.
+  branchListed,
   /// The test fits of a forest formed from the map of its test rows' leaves.
   testFitsGathered,
   /// The test rows routed through one tree to bring that map up to date.

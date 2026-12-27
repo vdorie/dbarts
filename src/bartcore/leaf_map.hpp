@@ -11,7 +11,10 @@
 #include <variant>
 #include <vector>
 
+#include <misc/byteScan.h>
+
 #include "compiler.hpp"
+#include "data.hpp"
 #include "paths.hpp"
 
 /// \file
@@ -66,6 +69,55 @@ struct LeafOfRow {
 };
 template <typename Leaf>
 LeafOfRow(const Leaf*) -> LeafOfRow<Leaf>;
+
+/// Some leaves of one tree, to find the rows of in its part of a LeafMap.
+class LeafSet {
+public:
+  /// How many entries past those it finds find() may write.
+  static constexpr std::size_t slack = MISC_FIND_BYTES_SLACK;
+
+  /// Takes \p leaves, one at least and no two the same, of a tree of
+  /// \p numNodes nodes whose rows are held as \p Leaf.
+  template <typename Leaf>
+  void assign(const std::vector<std::int32_t>& leaves, std::size_t numNodes) {
+    assert(!leaves.empty());
+    if constexpr (std::is_same_v<Leaf, ByteLeaf>) {
+      wanted_.clear();
+      for (const std::int32_t leaf : leaves)
+        wanted_.push_back(static_cast<std::uint8_t>(leaf));
+    } else {
+      wanted_.assign(numNodes, 0);
+      for (const std::int32_t leaf : leaves)
+        wanted_[static_cast<std::size_t>(leaf)] = 1;
+    }
+  }
+
+  /// Writes those of rows \p first to \p last - 1 that are in the leaves to
+  /// \p rows, ascending, and returns how many there are. \p rows has room for
+  /// them and slack more.
+  std::size_t find(const ByteLeaf* leafOf, std::size_t first, std::size_t last,
+                   index_t* rows) const {
+    static_assert(sizeof(ByteLeaf) == 1 &&
+                  sizeof(index_t) == sizeof(misc_index_t));
+    return misc_findBytes(
+      reinterpret_cast<const std::uint8_t*>(leafOf + first), last - first,
+      wanted_.data(), wanted_.size(), static_cast<index_t>(first), rows);
+  }
+  std::size_t find(const WideLeaf* leafOf, std::size_t first, std::size_t last,
+                   index_t* rows) const {
+    std::size_t count = 0;
+    for (std::size_t i = first; i < last; ++i) {
+      rows[count] = static_cast<index_t>(i);
+      count += wanted_[leafOf[i]];
+    }
+    return count;
+  }
+
+private:
+  // the leaves' numbers, a byte each; or, for a map of wide leaves, a 0 or a 1
+  // a node
+  std::vector<std::uint8_t> wanted_;
+};
 
 /// The leaf of each row in each tree of a forest, tree by tree: one byte a row
 /// a tree until a tree passes 256 nodes, and from then on four for them all.

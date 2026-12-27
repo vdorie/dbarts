@@ -188,7 +188,7 @@ void testHistogramTotals() {
   for (size_t i = 0; i < n; ++i) members[i] = i;
 
   const RowSums direct =
-    sumRows(y.data(), members.data(), n,
+    sumRows(y.data(), OneList{members.data(), n},
             RowWeights<LeafSum::weightAndResponse>{w.data()});
 
   size_t numBins = store.numCuts[0] + 1;

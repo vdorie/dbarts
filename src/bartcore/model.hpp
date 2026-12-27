@@ -39,48 +39,58 @@
 #include "pgrows.hpp"
 #include "slice.hpp"
 #include "tree.hpp"
+#include "tree_rows.hpp"
 
 namespace bartcore {
 
 /// Leaf models the conjugate engine can run must be integrable: they expose
 /// a closed-form log marginal over their parameters, scored through node
-/// context - (tree, working response, weights, node) - which is all the
-/// moves ever see. Parameter shape splits the hierarchy below that: scalar
-/// models (one parameter per leaf) keep the scalar draw interface,
-/// vector models write numParams() doubles per leaf, evaluate fits per
-/// observation and mark a draw rounding sets for the chain's sweep check
-/// (drewInaccurateLeaf, cleared by clearInaccurateLeaves), function-valued
-/// models draw one value per member observation directly into the fit vector
-/// (the fits ARE the parameters). Chain code branches on the shape traits at
-/// compile time, so a scalar leaf model never instantiates the vector or
-/// function paths.
+/// context - (tree, working response, weights, node), and the node's rows where
+/// its sums are not enough - which is all the moves ever see. Parameter shape
+/// splits the hierarchy below that: scalar models (one parameter per leaf) keep
+/// the scalar draw interface, vector models write numParams() doubles per leaf,
+/// evaluate fits per observation and mark a draw rounding sets for the chain's
+/// sweep check (drewInaccurateLeaf, cleared by clearInaccurateLeaves),
+/// function-valued models draw one value per member observation directly into
+/// the fit vector (the fits ARE the parameters). Chain code branches on the
+/// shape traits at compile time, so a scalar leaf model never instantiates the
+/// vector or function paths.
 template <typename L>
 concept LeafModelCore =
-  requires(const L leaf, const Tree& tree, const double* v, double d,
-           std::int32_t node) {
+  requires {
     { L::hasVectorParams } -> std::convertible_to<bool>;
     { L::hasFunctionParams } -> std::convertible_to<bool>;
-    { leaf.logIntegratedLikelihoodForNode(tree, v, v, d, d, node) }
+  };
+
+/// Leaf models scored from a node's own rows, \p rows, ascending: every one but
+/// a scalar leaf, which has all it reads in the node's sums.
+template <typename L>
+concept RowScoredLeafModel = LeafModelCore<L> &&
+  requires(const L leaf, const Tree& tree, const index_t* rows, const double* v,
+           double d, std::int32_t node) {
+    { leaf.logIntegratedLikelihoodForNode(tree, rows, v, v, d, d, node) }
       -> std::same_as<double>;
   };
 
 template <typename L>
 concept ScalarLeafModel = LeafModelCore<L> && !L::hasVectorParams &&
   !L::hasFunctionParams &&
-  requires(const L leaf, ext_rng* rng, const Tree& tree, double d,
-           std::int32_t node) {
+  requires(const L leaf, ext_rng* rng, const Tree& tree, const double* v,
+           double d, std::int32_t node) {
+    { leaf.logIntegratedLikelihoodForNode(tree, v, v, d, d, node) }
+      -> std::same_as<double>;
     { leaf.drawFromPosteriorForNode(rng, tree, d, d, node) }
       -> std::same_as<double>;
     { leaf.drawFromPrior(rng, d) } -> std::same_as<double>;
   };
 
 template <typename L>
-concept VectorLeafModel = LeafModelCore<L> && L::hasVectorParams &&
+concept VectorLeafModel = RowScoredLeafModel<L> && L::hasVectorParams &&
   requires(const L leaf, L mutableLeaf, ext_rng* rng, const Tree& tree,
-           const double* v, double d, std::int32_t node, double* out,
-           std::size_t i) {
+           const index_t* rows, const double* v, double d, std::int32_t node,
+           double* out, std::size_t i) {
     { leaf.numParams() } -> std::same_as<std::size_t>;
-    { leaf.drawFromPosteriorForNode(rng, tree, v, v, d, d, node, out) }
+    { leaf.drawFromPosteriorForNode(rng, tree, rows, v, v, d, d, node, out) }
       -> std::same_as<void>;
     { leaf.drawFromPrior(rng, d, out) } -> std::same_as<void>;
     { leaf.fitForObservation(v, i) } -> std::same_as<double>;
@@ -148,13 +158,14 @@ struct SlowCountTally {
 /// rows evaluate through a per-draw cache the chain resets with
 /// beginTreeDraw before each tree's parameter sweep.
 template <typename L>
-concept FunctionLeafModel = LeafModelCore<L> && L::hasFunctionParams &&
-  requires(const L leaf, ext_rng* rng, const Tree& tree, const double* v,
-           double d, std::int32_t node, double* fits, std::size_t i) {
+concept FunctionLeafModel = RowScoredLeafModel<L> && L::hasFunctionParams &&
+  requires(const L leaf, ext_rng* rng, const Tree& tree, const index_t* rows,
+           const double* v, double d, std::int32_t node, double* fits,
+           std::size_t i) {
     { leaf.beginTreeDraw(tree) } -> std::same_as<void>;
-    { leaf.drawFromPosteriorForNode(rng, tree, v, v, d, d, node, fits) }
+    { leaf.drawFromPosteriorForNode(rng, tree, rows, v, v, d, d, node, fits) }
       -> std::same_as<FunctionLeafDrawStats>;
-    { leaf.drawFromPriorForNode(rng, tree, d, node, fits) }
+    { leaf.drawFromPriorForNode(rng, tree, rows, d, node, fits) }
       -> std::same_as<FunctionLeafDrawStats>;
     { leaf.fitForTestObservationForNode(tree, node, i) }
       -> std::same_as<double>;
@@ -171,19 +182,19 @@ concept CovariateLeafModel = VectorLeafModel<L> || FunctionLeafModel<L>;
 
 /// A conjugate scale leaf: one positive variance factor per leaf, scored and
 /// drawn through the weighted sum of squared residuals over the node. It
-/// shares the marginal shape of a ScalarLeafModel (LeafModelCore, one
-/// parameter) but its draw consumes (y, weights) directly - the conjugate
-/// statistic is a scale suffstat the node does not cache - rather than the
-/// cached location suffstat (sum w, sum wz) the ScalarLeafModel draw reads.
+/// has the one parameter of a ScalarLeafModel but its score and its draw read
+/// the node's rows - the conjugate statistic is a scale suffstat the node does
+/// not cache - rather than the cached location suffstat (sum w, sum wz) the
+/// ScalarLeafModel ones read.
 /// The variance forest (heteroscedastic BART) declares it; no location leaf
 /// does, and it is not IntegrableLeafModel, so
 /// the scale path never instantiates in an existing sampler.
 template <typename L>
-concept ScaleLeafModel = LeafModelCore<L> && !L::hasVectorParams &&
+concept ScaleLeafModel = RowScoredLeafModel<L> && !L::hasVectorParams &&
   !L::hasFunctionParams &&
-  requires(const L leaf, ext_rng* rng, const Tree& tree, const double* v,
-           double d, std::int32_t node) {
-    { leaf.drawFromPosteriorForNode(rng, tree, v, v, d, d, node) }
+  requires(const L leaf, ext_rng* rng, const Tree& tree, const index_t* rows,
+           const double* v, double d, std::int32_t node) {
+    { leaf.drawFromPosteriorForNode(rng, tree, rows, v, v, d, d, node) }
       -> std::same_as<double>;
     { leaf.drawFromPrior(rng) } -> std::same_as<double>;
   };
@@ -352,7 +363,7 @@ static_assert(ScalarLeafModel<ConstantGaussianLeaf>);
 /// factor s^2_k ~ chi^-2(nu', lambda'^2) - the scaled-inverse-chi-squared prior
 /// dbarts's sigma prior uses (ChiSquaredScalePrior), here calibrated per
 /// variance tree. The conjugate statistic is (n_k, sum_k w_i r_i^2) over the
-/// node's index span, where r_i is the caller-supplied scaled residual
+/// node's rows, where r_i is the caller-supplied scaled residual
 /// e_i / sqrt(s^2_{-j}(x_i)) and w_i the case weight; the leaf accumulates its
 /// own per call (the LinearGaussianLeaf precedent), so no shared node stat
 /// widens and the mean path stays byte-identical. `scale` is on the VARIANCE
@@ -400,11 +411,13 @@ struct ConstantVarianceLeaf {
            0.5 * (n + degreesOfFreedom) * std::log(0.5 * (ssr + priorScale));
   }
 
-  double logIntegratedLikelihoodForNode(const Tree& tree, const double* y,
-                                        const double* weights, double, double,
+  double logIntegratedLikelihoodForNode(const Tree& tree, const index_t* rows,
+                                        const double* y, const double* weights,
+                                        double, double,
                                         int32_t nodeIndex) const {
     double n, ssr;
-    accumulate(tree, y, weights, weightsCount, nodeIndex, n, ssr);
+    accumulate(rows, tree.at(nodeIndex).numObservations, y, weights,
+               weightsCount, n, ssr);
     return logIntegratedLikelihood(n, ssr);
   }
 
@@ -412,10 +425,12 @@ struct ConstantVarianceLeaf {
   /// drawn as (nu scale + ssr) / chisq(nu + n) - ChiSquaredScalePrior's update
   /// per leaf. An empty leaf falls through to the prior draw (no data term).
   double drawFromPosteriorForNode(ext_rng* rng, const Tree& tree,
-                                  const double* y, const double* weights,
-                                  double, double, int32_t nodeIndex) const {
+                                  const index_t* rows, const double* y,
+                                  const double* weights, double, double,
+                                  int32_t nodeIndex) const {
     double n, ssr;
-    accumulate(tree, y, weights, weightsCount, nodeIndex, n, ssr);
+    accumulate(rows, tree.at(nodeIndex).numObservations, y, weights,
+               weightsCount, n, ssr);
     double posteriorScale = degreesOfFreedom * scale + ssr;
     return posteriorScale /
            ext_rng_simulateChiSquared(rng, degreesOfFreedom + n);
@@ -427,19 +442,18 @@ struct ConstantVarianceLeaf {
   }
 
 private:
-  /// One pass over the node's index segment: the count of observations the
+  /// One pass over a node's \p numRows rows: the count of observations the
   /// positive-weight rows stand for - one each, or w each where
   /// \p weightsCount - and the weighted sum of squared (already scaled)
   /// residuals. Zero-weight rows drop from both, as they drop from
   /// ChiSquaredScalePrior's posterior df and SSR.
-  static void accumulate(const Tree& tree, const double* y,
-                         const double* weights, bool weightsCount,
-                         int32_t nodeIndex, double& n, double& ssr) {
-    const Node& node(tree.at(nodeIndex));
+  static void accumulate(const index_t* rows, std::size_t numRows,
+                         const double* y, const double* weights,
+                         bool weightsCount, double& n, double& ssr) {
     n = 0.0;
     ssr = 0.0;
-    for (std::size_t m = node.begin; m < node.end; ++m) {
-      std::size_t i = tree.indices[m];
+    for (std::size_t m = 0; m < numRows; ++m) {
+      std::size_t i = rows[m];
       double w = weights == nullptr ? 1.0 : weights[i];
       if (w <= 0.0) continue;
       n += weightsCount ? w : 1.0;
@@ -1059,18 +1073,18 @@ inline void reserveMonotoneFeasibility(const Tree& tree,
 }
 
 /// collapseMonotoneTree at and below \p node; whether it merged anything.
-inline bool collapseMonotoneBelow(Tree& tree, std::int32_t node,
-                                  const ColumnStore& data,
-                                  const std::int8_t* directions,
-                                  const double* weights,
-                                  std::vector<double>& mu,
-                                  MonotoneNeighborScratch& s, double tol) {
+template <TreeRows Rows>
+bool collapseMonotoneBelow(Tree& tree, Rows& rows, std::int32_t node,
+                           const ColumnStore& data,
+                           const std::int8_t* directions, const double* weights,
+                           std::vector<double>& mu, MonotoneNeighborScratch& s,
+                           double tol) {
   if (tree.at(node).isBottom()) return false;
   std::int32_t left = tree.at(node).leftChild, right = left + 1;
-  bool merged = collapseMonotoneBelow(tree, left, data, directions, weights,
-                                      mu, s, tol);
-  merged = collapseMonotoneBelow(tree, right, data, directions, weights, mu,
-                                 s, tol) || merged;
+  bool merged = collapseMonotoneBelow(tree, rows, left, data, directions,
+                                      weights, mu, s, tol);
+  merged = collapseMonotoneBelow(tree, rows, right, data, directions, weights,
+                                 mu, s, tol) || merged;
   std::size_t v = static_cast<std::size_t>(tree.at(node).rule.variableIndex);
   if (directions[v] == 0 || data.splitsBySubset(v)) return merged;
 
@@ -1106,8 +1120,9 @@ inline bool collapseMonotoneBelow(Tree& tree, std::int32_t node,
     return true;
   };
   if (holds(false, false)) return merged;
-  tree.subtreeMergedParameter(left, weights, mu, 1, &leftMerged);
-  tree.subtreeMergedParameter(right, weights, mu, 1, &rightMerged);
+  const WeightOfRows<Rows> weightOf{tree, rows, weights};
+  tree.subtreeMergedParameter(left, weightOf, mu, 1, &leftMerged);
+  tree.subtreeMergedParameter(right, weightOf, mu, 1, &rightMerged);
 
   // one side, the one of fewer nodes first and the left on a tie; then the
   // other; then both, the split kept; then the split itself. A side that is
@@ -1118,16 +1133,19 @@ inline bool collapseMonotoneBelow(Tree& tree, std::int32_t node,
   for (bool mergeRight : {rightFirst, !rightFirst}) {
     if (mergeRight ? rightIsLeaf : leftIsLeaf) continue;
     if (holds(!mergeRight, mergeRight)) {
-      tree.mergeSubtreeToLeaf(mergeRight ? right : left, weights, mu);
+      tree.mergeSubtreeToLeaf(mergeRight ? right : left, weightOf, mu);
+      rows.place(data, tree);
       return true;
     }
   }
   if (!leftIsLeaf && !rightIsLeaf && holds(true, true)) {
-    tree.mergeSubtreeToLeaf(left, weights, mu);
-    tree.mergeSubtreeToLeaf(right, weights, mu);
+    tree.mergeSubtreeToLeaf(left, weightOf, mu);
+    tree.mergeSubtreeToLeaf(right, weightOf, mu);
+    rows.place(data, tree);
     return true;
   }
-  tree.mergeSubtreeToLeaf(node, weights, mu);
+  tree.mergeSubtreeToLeaf(node, weightOf, mu);
+  rows.place(data, tree);
   return true;
 }
 
@@ -1141,14 +1159,16 @@ inline bool collapseMonotoneBelow(Tree& tree, std::int32_t node,
 /// tree, by monotoneTreeIsFeasible's relation and tolerance. Each merge is one
 /// leaf at the mean of the leaves it replaces weighted by the rows each holds
 /// under \p weights (null for unit weights), so the tree's mean over its rows
-/// is kept; the rows must be routed. A tree in order is left as it is.
+/// is kept; \p rows has them where the tree does, before and after. A tree in
+/// order is left as it is.
 /// \p mu is indexed by arena id. Returns whether anything was merged.
-inline bool collapseMonotoneTree(Tree& tree, const ColumnStore& data,
-                                 const std::int8_t* directions,
-                                 const double* weights, std::vector<double>& mu,
-                                 double tol = 1e-9) {
+template <TreeRows Rows>
+bool collapseMonotoneTree(Tree& tree, Rows& rows, const ColumnStore& data,
+                          const std::int8_t* directions, const double* weights,
+                          std::vector<double>& mu, double tol = 1e-9) {
   MonotoneNeighborScratch s;
-  return collapseMonotoneBelow(tree, 0, data, directions, weights, mu, s, tol);
+  return collapseMonotoneBelow(tree, rows, 0, data, directions, weights, mu, s,
+                               tol);
 }
 
 // ---- Monotone leaf order: linear-extension counts --------------------------
@@ -2001,7 +2021,7 @@ struct MonotoneConstantGaussianLeaf {
   // so its conditional is its prior, read without the node's statistics.
   void leafPosterior(const Node& node, double residualVariance,
                      double priorStdDev, double* mean, double* stdDev) const {
-    if (node.numObservations() == 0) {
+    if (node.numObservations == 0) {
       *mean = 0.0;
       *stdDev = priorStdDev;
       return;
@@ -3122,16 +3142,17 @@ struct LinearGaussianLeaf {
   /// which reduces exactly to the constant leaf's formula at q = 0. M is
   /// factored by Cholesky or, below the switch (choleskyIsAccurate), by the
   /// square-root factor (scoreBelowSwitch); the draw takes the same side.
-  double logIntegratedLikelihoodForNode(const Tree& tree, const double* y,
-                                        const double* weights, double k,
-                                        double residualVariance,
+  double logIntegratedLikelihoodForNode(const Tree& tree, const index_t* rows,
+                                        const double* y, const double* weights,
+                                        double k, double residualVariance,
                                         int32_t nodeIndex) const {
-    if (tree.at(nodeIndex).numObservations() == 0) return 0.0;
+    const std::size_t numObs = tree.at(nodeIndex).numObservations;
+    if (numObs == 0) return 0.0;
 
     std::size_t p = numParams();
     double* crossproduct = crossproductScratch_.data();
     double* projection = projectionScratch_.data();
-    accumulateNodeStatistics(tree, y, weights, nodeIndex, crossproduct,
+    accumulateNodeStatistics(tree, rows, y, weights, nodeIndex, crossproduct,
                              projection);
     // the leading entry of U'WU is the members' total weight: with none, no
     // likelihood term reaches the leaf and its marginal is exactly 0, which
@@ -3143,8 +3164,7 @@ struct LinearGaussianLeaf {
     double ridge = (k / scale) * (k / scale) * residualVariance;
     for (std::size_t a = 0; a < p; ++a) crossproduct[a * p + a] += ridge;
     if (!choleskyIsAccurate(crossproduct, p, ridge))
-      return scoreBelowSwitch(tree, y, weights, residualVariance, nodeIndex,
-                              rho0);
+      return scoreBelowSwitch(rows, numObs, y, weights, residualVariance, rho0);
     return scoreAboveSwitch(ridge, residualVariance);
   }
 
@@ -3158,21 +3178,24 @@ struct LinearGaussianLeaf {
   /// like the constant leaf's empty-leaf zero; at an infinite k the block is
   /// 0 after the p normals a finite k spends.
   void drawFromPosteriorForNode(ext_rng* rng, const Tree& tree,
-                                const double* y, const double* weights,
-                                double k, double residualVariance,
-                                int32_t nodeIndex, double* out) const {
+                                const index_t* rows, const double* y,
+                                const double* weights, double k,
+                                double residualVariance, int32_t nodeIndex,
+                                double* out) const {
     std::size_t p = numParams();
     // the draw runs on the settled tree (a rejected move has already rolled
     // back), so this is the one point where a slot that is not a live leaf
     // really is dead rather than mid-proposal
     releaseStaleStatisticsEntries(tree);
-    if (tree.at(nodeIndex).numObservations() == 0) {
+    const std::size_t numObs = tree.at(nodeIndex).numObservations;
+    if (numObs == 0) {
       for (std::size_t a = 0; a < p; ++a) out[a] = 0.0;
       return;
     }
 
     double* crossproduct = crossproductScratch_.data();
-    accumulateNodeStatistics(tree, y, weights, nodeIndex, crossproduct, out);
+    accumulateNodeStatistics(tree, rows, y, weights, nodeIndex, crossproduct,
+                             out);
 
     double sigma = std::sqrt(residualVariance);
     double rho0 = (k / scale) * sigma;
@@ -3191,7 +3214,7 @@ struct LinearGaussianLeaf {
       // M's diagonal outlives the factor that overwrites M
       double* diagonal = rowScratch_.data();
       for (std::size_t a = 0; a < p; ++a) diagonal[a] = crossproduct[a * p + a];
-      factorBelowSwitch(tree, y, weights, nodeIndex, rho0, crossproduct, out);
+      factorBelowSwitch(rows, numObs, y, weights, rho0, crossproduct, out);
       if (isSetByRounding(diagonal, crossproduct, p))
         drewInaccurateLeaf_ = true;
     }
@@ -3309,13 +3332,13 @@ private:
   /// + 0.5 ||c||^2 / sigma^2, the prior term taken per coordinate so a rho0
   /// near the bottom of the doubles does not underflow against R_jj.
   /// Overwrites crossproductScratch_ and projectionScratch_.
-  double scoreBelowSwitch(const Tree& tree, const double* y,
-                          const double* weights, double residualVariance,
-                          int32_t nodeIndex, double rho0) const {
+  double scoreBelowSwitch(const index_t* rows, std::size_t numObs,
+                          const double* y, const double* weights,
+                          double residualVariance, double rho0) const {
     std::size_t p = numParams();
     double* lower = crossproductScratch_.data();
     double* c = projectionScratch_.data();
-    factorBelowSwitch(tree, y, weights, nodeIndex, rho0, lower, c);
+    factorBelowSwitch(rows, numObs, y, weights, rho0, lower, c);
     double logRho0 = std::log(rho0), priorTerm = 0.0, quadraticForm = 0.0;
     for (std::size_t a = 0; a < p; ++a) {
       priorTerm += logRho0 - std::log(lower[a * p + a]);
@@ -3328,16 +3351,14 @@ private:
   /// \p lower, row-major p x p as choleskyDecompose leaves L, and c = R'^-1 b
   /// into \p c. Its scratch is sized at first use, so a fit none of whose
   /// leaves crosses the switch holds none.
-  void factorBelowSwitch(const Tree& tree, const double* y,
-                         const double* weights, int32_t nodeIndex, double rho0,
+  void factorBelowSwitch(const index_t* rows, std::size_t numObs,
+                         const double* y, const double* weights, double rho0,
                          double* lower, double* c) const {
-    const Node& node(tree.at(nodeIndex));
-    std::size_t numObs = node.numObservations(), p = numParams();
+    std::size_t p = numParams();
     std::size_t size = (numObs + p) * (p + 1);
     if (factorScratch_.size() < size) factorScratch_.resize(size);
-    ridgeRegressionFactor(tree.indices + node.begin, numObs, u_.data(),
-                          numCovariates_, y, weights, rho0,
-                          factorScratch_.data(), lower, c);
+    ridgeRegressionFactor(rows, numObs, u_.data(), numCovariates_, y, weights,
+                          rho0, factorScratch_.data(), lower, c);
   }
 
   /// The draw from either side's factor: L'^-1 (v + sigma eps) in place of
@@ -3363,28 +3384,26 @@ private:
     return bytes;
   }
 
-  /// One pass over the node's index segment: crossproduct receives the full
+  /// One pass over the node's rows: crossproduct receives the full
   /// symmetric U'WU (row-major (q+1) x (q+1), leading intercept column) and
   /// projection U'Wz. U'WU is served from the crossproduct cache when the
   /// node's member list matches an entry; the residual-dependent projection
   /// always rescans. A served value is bitwise the fresh scan's, since the
   /// entry was built by the identical fused loop over the same members,
   /// covariates, and weights.
-  void accumulateNodeStatistics(const Tree& tree, const double* y,
-                                const double* weights, int32_t nodeIndex,
-                                double* crossproduct,
+  void accumulateNodeStatistics(const Tree& tree, const index_t* rows,
+                                const double* y, const double* weights,
+                                int32_t nodeIndex, double* crossproduct,
                                 double* projection) const {
-    const Node& node(tree.at(nodeIndex));
-    const index_t* rows = tree.indices + node.begin;
-    const std::size_t n = node.numObservations(), p = numParams();
-    const double* cached = lookupCrossproduct(tree, node, nodeIndex);
+    const std::size_t n = tree.at(nodeIndex).numObservations, p = numParams();
+    const double* cached = lookupCrossproduct(tree, rows, nodeIndex);
     if (cached != nullptr) {
       BARTCORE_COUNT_PATH(LinearGaussianLeaf, Path::leafRowsKept);
       sumNodeRows<false>(rows, n, y, weights, crossproduct, projection);
       std::memcpy(crossproduct, cached, p * p * sizeof(double));
     } else {
       sumNodeRows<true>(rows, n, y, weights, crossproduct, projection);
-      storeCrossproduct(tree, node, nodeIndex, crossproduct);
+      storeCrossproduct(tree, rows, nodeIndex, crossproduct);
     }
   }
 
@@ -3486,7 +3505,7 @@ private:
 
   /// One leaf's cached U'WU (row-major p x p), tagged with the exact ordered
   /// member list that built it. Coherence: every lookup re-validates by
-  /// comparing that list against tree.indices[begin..end], so any structural
+  /// comparing that list against the node's rows, so any structural
   /// move or rejected-move rollback that alters membership fails the compare
   /// and rebuilds - the key is rollback-stable with no per-move hook. U'WU's
   /// other inputs (covariates, weights) are held fixed within a cache
@@ -3539,25 +3558,24 @@ private:
   }
 
   /// The node's cached U'WU when its ordered member list matches, else null.
-  const double* lookupCrossproduct(const Tree& tree, const Node& node,
+  const double* lookupCrossproduct(const Tree& tree, const index_t* rows,
                                    int32_t nodeIndex) const {
-    std::size_t numObs = node.numObservations();
+    std::size_t numObs = tree.at(nodeIndex).numObservations;
     if (numObs < minCachedLeafSize) return nullptr;
     TreeStatisticsCache& cache = statisticsCacheForTree(tree);
     std::size_t index = static_cast<std::size_t>(nodeIndex);
     if (index >= cache.nodes.size()) return nullptr;
     const CachedNodeStatistics& entry = cache.nodes[index];
     if (entry.members.size() == numObs &&
-        std::memcmp(entry.members.data(), tree.indices + node.begin,
-                    numObs * sizeof(index_t)) == 0)
+        std::memcmp(entry.members.data(), rows, numObs * sizeof(index_t)) == 0)
       return entry.crossproduct.data();
     return nullptr;
   }
 
   /// Record the freshly scanned U'WU for the node, subject to the byte budget.
-  void storeCrossproduct(const Tree& tree, const Node& node, int32_t nodeIndex,
-                         const double* crossproduct) const {
-    std::size_t numObs = node.numObservations();
+  void storeCrossproduct(const Tree& tree, const index_t* rows,
+                         int32_t nodeIndex, const double* crossproduct) const {
+    std::size_t numObs = tree.at(nodeIndex).numObservations;
     if (numObs < minCachedLeafSize) return;
     std::size_t p = numParams();
     TreeStatisticsCache& cache = statisticsCacheForTree(tree);
@@ -3586,7 +3604,7 @@ private:
     // common re-store, where membership barely moves, allocation-free.
     if (entry.members.capacity() > 2 * numObs)
       std::vector<index_t>().swap(entry.members);
-    entry.members.assign(tree.indices + node.begin, tree.indices + node.end);
+    entry.members.assign(rows, rows + numObs);
     entry.crossproduct.assign(crossproduct, crossproduct + p * p);
   }
 
@@ -3690,11 +3708,9 @@ static_assert(VectorLeafModel<LinearGaussianLeaf>);
 /// is a deterministic function of leaf membership, so the MH comparisons
 /// stay coherent.
 ///
-/// Under the cap every computation reads a leaf's members in ascending order
-/// (Tree::rowsInOrder), a leaf that a move only proposes among them, whose span
-/// is not yet in order. A leaf's score, draws and test fits are therefore
-/// functions of its membership, and a restored sampler continues its source to
-/// rounding.
+/// Every call takes a leaf's rows ascending, those of a leaf a move only
+/// proposes too. A leaf's score, draws and test fits are therefore functions of
+/// its membership, and a restored sampler continues its source to rounding.
 struct GPGaussianLeaf {
   static constexpr bool hasVectorParams = false;
   static constexpr bool hasFunctionParams = true;
@@ -3871,12 +3887,12 @@ struct GPGaussianLeaf {
   /// constant leaf's value there. A leaf with a row whose noise sigma^2 / w
   /// overflows, a Polya-Gamma latent below about 5.6e-309, is scored in
   /// precision form (scoreInPrecisionForm), every other leaf as above.
-  double logIntegratedLikelihoodForNode(const Tree& tree, const double* y,
+  double logIntegratedLikelihoodForNode(const Tree& tree,
+                                        const index_t* members, const double* y,
                                         const double* weights, double k,
                                         double residualVariance,
                                         int32_t nodeIndex) const {
-    const Node& node(tree.at(nodeIndex));
-    std::size_t numObs = node.numObservations();
+    std::size_t numObs = tree.at(nodeIndex).numObservations;
     if (numObs == 0) return 0.0;
     ++tally_.evaluations;
     if (numObs > maxLeafSize_) {
@@ -3886,7 +3902,6 @@ struct GPGaussianLeaf {
                                                      residualVariance,
                                                      nodeIndex);
     }
-    const index_t* members = tree.rowsInOrder(nodeIndex);
     if (weights != nullptr && anyZeroWeight(members, numObs, weights))
       return logIntegratedLikelihoodOverPositiveWeights(
         tree, members, y, weights, k, residualVariance, nodeIndex, numObs);
@@ -3936,11 +3951,10 @@ struct GPGaussianLeaf {
   /// members for the node and returns the chi-k contribution (f' alpha over
   /// n_leaf coordinates).
   FunctionLeafDrawStats drawFromPosteriorForNode(
-    ext_rng* rng, const Tree& tree, const double* y, const double* weights,
-    double k, double residualVariance, int32_t nodeIndex,
-    double* fits) const {
-    const Node& node(tree.at(nodeIndex));
-    std::size_t numObs = node.numObservations();
+    ext_rng* rng, const Tree& tree, const index_t* members, const double* y,
+    const double* weights, double k, double residualVariance,
+    int32_t nodeIndex, double* fits) const {
+    std::size_t numObs = tree.at(nodeIndex).numObservations;
     if (numObs == 0) {
       setConstantCache(nodeIndex, 0.0);
       return FunctionLeafDrawStats();
@@ -3952,12 +3966,10 @@ struct GPGaussianLeaf {
       double value = fallback.drawFromPosteriorForNode(rng, tree, k,
                                                        residualVariance,
                                                        nodeIndex);
-      for (std::size_t m = node.begin; m < node.end; ++m)
-        fits[tree.indices[m]] = value;
+      for (std::size_t r = 0; r < numObs; ++r) fits[members[r]] = value;
       setConstantCache(nodeIndex, value);
       return FunctionLeafDrawStats{value * value, 1.0};
     }
-    const index_t* members = tree.rowsInOrder(nodeIndex);
     const double* kernel;
     const double* cholK;
     kernelAndFactorForNode(tree, members, nodeIndex, numObs, &kernel, &cholK);
@@ -3973,10 +3985,10 @@ struct GPGaussianLeaf {
   /// constant leaf's prior. Consumes n_leaf standard normals (one over cap,
   /// none when empty).
   FunctionLeafDrawStats drawFromPriorForNode(ext_rng* rng, const Tree& tree,
-                                             double k, int32_t nodeIndex,
+                                             const index_t* members, double k,
+                                             int32_t nodeIndex,
                                              double* fits) const {
-    const Node& node(tree.at(nodeIndex));
-    std::size_t numObs = node.numObservations();
+    std::size_t numObs = tree.at(nodeIndex).numObservations;
     if (numObs == 0) {
       setConstantCache(nodeIndex, 0.0);
       return FunctionLeafDrawStats();
@@ -3986,15 +3998,13 @@ struct GPGaussianLeaf {
       ++tally_.fallbacks;
       ConstantGaussianLeaf fallback{scale};
       double value = fallback.drawFromPrior(rng, k);
-      for (std::size_t m = node.begin; m < node.end; ++m)
-        fits[tree.indices[m]] = value;
+      for (std::size_t r = 0; r < numObs; ++r) fits[members[r]] = value;
       setConstantCache(nodeIndex, value);
       return FunctionLeafDrawStats{value * value, 1.0};
     }
 
     double s = scale / k;
 
-    const index_t* members = tree.rowsInOrder(nodeIndex);
     const double* kernel;
     const double* cholK;
     kernelAndFactorForNode(tree, members, nodeIndex, numObs, &kernel, &cholK);
@@ -4030,7 +4040,7 @@ struct GPGaussianLeaf {
       blocks.push_back(nodeConstant_[static_cast<std::size_t>(nodeIndex)]);
       return;
     }
-    std::size_t numObs = tree.at(nodeIndex).numObservations();
+    std::size_t numObs = tree.at(nodeIndex).numObservations;
     blocks.push_back(static_cast<double>(numObs));
     const double* alpha = alphaBuffer_.data() + offset;
     blocks.insert(blocks.end(), alpha, alpha + numObs);
@@ -4040,7 +4050,7 @@ struct GPGaussianLeaf {
   std::size_t leafBlockSizeFromCache(const Tree& tree,
                                      int32_t nodeIndex) const {
     if (nodeAlphaOffset_[static_cast<std::size_t>(nodeIndex)] < 0) return 2;
-    return 1 + tree.at(nodeIndex).numObservations() * (1 + numCovariates_);
+    return 1 + tree.at(nodeIndex).numObservations * (1 + numCovariates_);
   }
 
   /// The same block recomputed from a tree's persisted fits (the fits ARE
@@ -4048,10 +4058,10 @@ struct GPGaussianLeaf {
   /// uniform there), gp leaves refactor alpha = C^-1 f against the current
   /// covariates. Serves flatten and live prediction between runs, when no
   /// draw cache is fresh.
-  void appendLeafBlock(const Tree& tree, int32_t nodeIndex,
-                       const double* fits, std::vector<double>& blocks) const {
-    const Node& node(tree.at(nodeIndex));
-    std::size_t numObs = node.numObservations();
+  void appendLeafBlock(const Tree& tree, const index_t* members,
+                       int32_t nodeIndex, const double* fits,
+                       std::vector<double>& blocks) const {
+    std::size_t numObs = tree.at(nodeIndex).numObservations;
     if (numObs == 0) {
       blocks.push_back(0.0);
       blocks.push_back(0.0);
@@ -4061,11 +4071,10 @@ struct GPGaussianLeaf {
     if (numObs > maxLeafSize_) {
       ++tally_.fallbacks;
       blocks.push_back(0.0);
-      blocks.push_back(fits[tree.indices[node.begin]]);
+      blocks.push_back(fits[members[0]]);
       return;
     }
 
-    const index_t* members = tree.rowsInOrder(nodeIndex);
     gatherLeafCovariates(members, numObs);
     buildKernel(numObs, kernel_);
     cholK_.assign(kernel_.begin(),
@@ -4092,7 +4101,7 @@ struct GPGaussianLeaf {
                                       std::size_t testIndex) const {
     std::ptrdiff_t offset = nodeAlphaOffset_[static_cast<std::size_t>(nodeIndex)];
     if (offset < 0) return nodeConstant_[static_cast<std::size_t>(nodeIndex)];
-    std::size_t numObs = tree.at(nodeIndex).numObservations();
+    std::size_t numObs = tree.at(nodeIndex).numObservations;
     const double* alpha = alphaBuffer_.data() + offset;
     const index_t* members = memberBuffer_.data() + offset;
     double result = 0.0;
@@ -4792,7 +4801,7 @@ private:
         if (live) {
           const Node& node(tree.at(static_cast<int32_t>(index)));
           live = node.isBottom() &&
-                 node.numObservations() == entry.members.size();
+                 node.numObservations == entry.members.size();
         }
         if (!live) {
           kernelCacheUsedBytes_ -= kernelEntryBytes(entry.members.size());

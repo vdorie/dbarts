@@ -232,14 +232,13 @@ inline FlatKind expectedFlatKind(const ColumnStore& data, size_t variable) {
 }
 
 /// Flat-arena node. Children are allocated as adjacent pairs, so
-/// rightChild == leftChild + 1 always. Observation indices live in the tree's
-/// external buffer; a node's subtree owns exactly [begin, end). A leaf's
-/// ascend, so that its sums and its draws are functions of which they are.
+/// rightChild == leftChild + 1 always. A node holds how many rows it has and
+/// not which: that is for the rows' map or list to say (tree_rows.hpp).
 struct Node {
   int32_t parent = invalidNode;
   int32_t leftChild = invalidNode;
   Rule rule;
-  size_t begin = 0, end = 0;
+  size_t numObservations = 0;
   // Constant-leaf sufficient statistic (sum w, sum wz), each what sumRows()
   // gives for the leaf's rows; sumWeights is the effective count (n
   // unweighted). Raw sum wz^2 cancels in every MH ratio.
@@ -247,10 +246,18 @@ struct Node {
   double sumWeightedResponse = 0.0;
 
   bool isBottom() const { return leftChild == invalidNode; }
-  size_t numObservations() const { return end - begin; }
   void setSums(const RowSums& sums) {
     sumWeights = sums.weight;
     sumWeightedResponse = sums.response;
+  }
+  /// Whether the sums are \p sums to the bit, a sum that is not a number being
+  /// the same as another: a response that is not finite sums to one.
+  bool holdsSums(const RowSums& sums) const {
+    const auto same = [](double a, double b) {
+      return a == b || (std::isnan(a) && std::isnan(b));
+    };
+    return same(sumWeights, sums.weight) &&
+           same(sumWeightedResponse, sums.response);
   }
 };
 
@@ -311,7 +318,6 @@ void mergeLeafParameters(size_t numLeaves, WeightOf&& weightOf,
 class Tree {
 public:
   std::vector<Node> nodes;
-  index_t* indices = nullptr;  // external buffer, length numObservations
   // Pooled categorical masks: rules on columns of more than 63 categories
   // store offsets into this pool. Entries are immutable once a rule
   // references them, so rule copies (snapshots, node restores) alias
@@ -319,24 +325,15 @@ public:
   // between moves.
   std::vector<std::uint64_t> maskPool;
 
-  /// Makes the tree a single leaf of \p numObservations rows, whose numbers it
-  /// keeps in \p indexBuffer. \p scratch has room for as many and, like the
-  /// buffer, must outlive the tree's use of it.
-  void initialize(index_t* indexBuffer, size_t numObservations,
-                  RowScratch& scratch) {
-    assert(scratch.numRows() >= numObservations);
-    indices = indexBuffer;
-    rowScratch_ = &scratch;
+  /// Makes the tree a single leaf of \p numObservations rows.
+  void initialize(size_t numObservations) {
     nodes.clear();
     freePairs.clear();
     maskPool.clear();
     maskPoolHighWater_ = minMaskPoolCompactionSize;
     Node root;
-    root.begin = 0;
-    root.end = numObservations;
+    root.numObservations = numObservations;
     nodes.push_back(root);
-    for (size_t i = 0; i < numObservations; ++i)
-      indices[i] = static_cast<index_t>(i);
   }
 
   size_t maskPoolMark() const { return maskPool.size(); }
@@ -408,7 +405,7 @@ public:
   /// not move when the weights or the mask do. A leaf of only such rows is
   /// legal; no likelihood term reaches it, so it scores 0 and its parameter
   /// is a draw from the prior.
-  bool leafIsEmpty(int32_t i) const { return at(i).numObservations() == 0; }
+  bool leafIsEmpty(int32_t i) const { return at(i).numObservations == 0; }
   bool hasSingleNode() const { return at(0).isBottom(); }
 
   bool childrenAreBottom(int32_t i) const {
@@ -793,54 +790,33 @@ public:
     return availMaskScratch_.data();
   }
 
-  /// Leaf sufficient statistic (sum w, sum wz) in one pass, summed in double
-  /// whatever the residual is held in. The root reads its rows in place, every
-  /// other node through its span of indices.
-  template <typename ResidT>
-  void computeLeafStats(int32_t nodeIndex, const ResidT* y,
-                        const double* weights) {
-    Node& node(at(nodeIndex));
-    node.setSums(withRowWeights(weights, [&](auto rowWeights) {
-      return sumRows(y, leafRows(node), node.numObservations(), rowWeights);
-    }));
+  /// Calls take(leaf, rows, count) for each leaf at or below \p nodeIndex, the
+  /// left first, \p rows being the node's rows leaf after leaf in that order.
+  template <typename Take>
+  void forEachLeaf(int32_t nodeIndex, const index_t* rows,
+                   const Take& take) const {
+    const Node& node(at(nodeIndex));
+    if (node.isBottom()) {
+      take(nodeIndex, rows, node.numObservations);
+      return;
+    }
+    forEachLeaf(node.leftChild, rows, take);
+    forEachLeaf(node.leftChild + 1,
+                rows + at(node.leftChild).numObservations, take);
   }
 
-  /// Whether every leaf's sums are its rows', to the bit. For an assertion.
-  template <typename ResidT, LeafSum kind>
-  bool leafSumsMatchRows(const ResidT* y, RowWeights<kind> weights) const {
-    const auto fresh = [&]() {
-      if constexpr (kind == LeafSum::response) return weights;
-      else return RowWeights<LeafSum::weightAndResponse>{weights.values};
-    }();
-    std::vector<int32_t> leaves;
-    fillBottom(0, leaves);
-    return std::all_of(leaves.begin(), leaves.end(), [&](int32_t i) {
-      const Node& node(at(i));
-      const RowSums own =
-        sumRows(y, leafRows(node), node.numObservations(), fresh);
-      return sameSum(node.sumWeights, own.weight) &&
-             sameSum(node.sumWeightedResponse, own.response);
+  /// Takes the sums of each leaf at or below \p nodeIndex, in double whatever
+  /// the residual is held in, its rows being as forEachLeaf() has them, each
+  /// leaf's ascending. Null rows are a root's that is a leaf: all there are.
+  template <typename ResidT>
+  void sumLeaves(int32_t nodeIndex, const index_t* rows, const ResidT* y,
+                 const double* weights) {
+    withRowWeights(weights, [&](auto rowWeights) {
+      forEachLeaf(nodeIndex, rows,
+                  [&](int32_t leaf, const index_t* its, size_t count) {
+        at(leaf).setSums(sumRows(y, OneList{its, count}, rowWeights));
+      });
     });
-  }
-
-  /// Takes a leaf's sum w from its rows, to the bit what computeLeafStats()
-  /// gives for a response held in ResidT, whose sums the weights are added
-  /// over.
-  template <typename ResidT>
-  void sumLeafWeights(int32_t nodeIndex, const double* weights) {
-    Node& node(at(nodeIndex));
-    node.sumWeights =
-      sumRows<sumsPerNode<ResidT>>(weights, leafRows(node),
-                                   node.numObservations(),
-                                   RowWeights<LeafSum::response>{})
-        .response;
-  }
-
-  template <typename ResidT>
-  void setNodeAverages(const ResidT* y, const double* weights) {
-    bottomScratch.clear();
-    fillBottom(0, bottomScratch);
-    for (int32_t i : bottomScratch) computeLeafStats(i, y, weights);
   }
 
   /// Returns use(goesRight), goesRight being the row test (rowtest.hpp) that
@@ -874,69 +850,68 @@ public:
     });
   }
 
-  // The sums over a leaf's rows in src/misc take the index buffer as
-  // misc_index_t: another width would misread it without a word.
+  // What src/misc does with rows takes them as misc_index_t: another width
+  // would misread them without a word.
   static_assert(sizeof(index_t) == sizeof(misc_index_t));
 
-  /// Puts the rows under a node in ascending order, which they are not in
-  /// where they were in two leaves or more: each leaf's ascend, one leaf after
-  /// another. Leaves beneath it no longer hold their own rows after.
-  void sortRows(int32_t nodeIndex) {
+  /// Parts the rows under a node among the leaves below it by the rules as they
+  /// stand: \p rows, the node's in ascending order, holds them leaf after leaf
+  /// after, the left first and each leaf's ascending, and each node below has
+  /// its count. A split root's are all there are, whatever \p rows holds.
+  /// \p spare is room for as many.
+  void partitionBelow(const ColumnStore& data, int32_t nodeIndex, index_t* rows,
+                      index_t* spare) {
     const Node& node(at(nodeIndex));
-    index_t* const rows = indices + node.begin;
-    if (node.parent == invalidNode)
-      std::iota(rows, rows + node.numObservations(), index_t{0});
-    else
-      rowScratch_->sort(rows, node.numObservations(), rows);
-  }
-
-  /// The rows under a node in ascending order: its own list where that
-  /// ascends, as a leaf's does, and otherwise a copy, which stands until a tree
-  /// that borrows the same RowScratch next moves or sorts rows.
-  const index_t* rowsInOrder(int32_t nodeIndex) const {
-    const Node& node(at(nodeIndex));
-    const index_t* const rows = indices + node.begin;
-    if (std::is_sorted(rows, rows + node.numObservations())) return rows;
-    rowScratch_->sort(rows, node.numObservations(), rowScratch_->spare());
-    return rowScratch_->spare();
-  }
-
-  /// Partition a node's observations between its children by its rule. Each
-  /// child's ascend after. The node's own must ascend, but for the root's, which
-  /// are all there are and are not read.
-  void partitionChildren(const ColumnStore& data, int32_t nodeIndex) {
-    const Node& node(at(nodeIndex));
-    index_t* const rows = indices + node.begin;
-    index_t* const spare = rowScratch_->spare();
-    const size_t numRows = node.numObservations();
+    if (node.isBottom()) return;
+    const size_t numRows = node.numObservations;
     const bool isRoot = node.parent == invalidNode;
     assert(isRoot || std::is_sorted(rows, rows + numRows));
-    setChildSpans(
-      node, withRowTest(data, data.train, node.rule, [&](auto goesRight) {
+    const size_t numOnLeft =
+      withRowTest(data, data.train, node.rule, [&](auto goesRight) {
         return isRoot ? partitionAllRows(rows, numRows, goesRight, spare)
                       : partitionRows(rows, numRows, goesRight, spare);
-      }));
+      });
+    setChildCounts(nodeIndex, numOnLeft);
+    partitionBelow(data, node.leftChild, rows, spare);
+    partitionBelow(data, node.leftChild + 1, rows + numOnLeft, spare);
   }
 
-  /// Structure-only re-route of a subtree's observations, in whatever order
-  /// they lie, for predictor mutation; leaf stats are left stale and refreshed
-  /// by the next run().
-  void repartitionSubtree(const ColumnStore& data, int32_t nodeIndex) {
-    readyRows(nodeIndex);
-    repartitionBelow(data, nodeIndex);
+  /// Gives a node's left child \p numOnLeft of its rows and the right the rest.
+  void setChildCounts(int32_t nodeIndex, size_t numOnLeft) {
+    const Node& node(at(nodeIndex));
+    at(node.leftChild).numObservations = numOnLeft;
+    at(node.leftChild + 1).numObservations = node.numObservations - numOnLeft;
   }
 
-  /// Gives the children of a node, both leaves, the counts and the sums its
-  /// rule, a new one, sends them, and moves no row: a leaf scored from those
-  /// alone is judged before its rows are its own. repartitionSubtree moves them
-  /// where the rule is kept.
-  template <typename ResidT>
-  void refreshChildrenInPlace(const ColumnStore& data, int32_t nodeIndex,
-                              const ResidT* y, const double* weights) {
-    sumChildren(data, nodeIndex,
-                at(nodeIndex).parent == invalidNode ? nullptr
-                                                    : rowsInOrder(nodeIndex),
-                y, weights);
+  /// Takes every training row from the root to its leaf by the rules as they
+  /// stand and each node's count with them, and calls atLeaf(leaf, rows, count)
+  /// for the rows of a leaf, a block of rows at a time. The leaves' sums are
+  /// left stale. Allocates nothing.
+  template <typename AtLeaf>
+  void placeRows(const ColumnStore& data, const AtLeaf& atLeaf) {
+    clearCountsBelow(0);
+    routeEveryRow(data, [&](int32_t leaf, const index_t* rows, size_t count) {
+      at(leaf).numObservations += count;
+      atLeaf(leaf, rows, count);
+    });
+    sumCountsBelow(0);
+  }
+
+  /// Takes each node's count of the training rows alone.
+  void countRows(const ColumnStore& data) {
+    placeRows(data, [](int32_t, const index_t*, size_t) {});
+  }
+
+  /// Whether a training row reaches every leaf by the rules as they stand. The
+  /// tree keeps the counts it holds; \p counts is scratch, and with room for
+  /// one a node nothing is allocated.
+  bool rowsReachEveryLeaf(const ColumnStore& data,
+                          std::vector<size_t>& counts) const {
+    counts.assign(nodes.size(), 0);
+    routeEveryRow(data, [&](int32_t leaf, const index_t*, size_t count) {
+      counts[static_cast<size_t>(leaf)] += count;
+    });
+    return leavesAreCountedBelow(0, counts);
   }
 
   /// Whether no bottom node is empty (leafIsEmpty): the set of trees the moves
@@ -944,15 +919,6 @@ public:
   /// state install merges on.
   bool bottomNodesAreOccupied() const {
     return bottomNodesAreOccupiedBelow(0);
-  }
-
-  /// Repartition a subtree after its rule changed, recomputing leaf stats.
-  template <typename ResidT>
-  void refreshSubtree(const ColumnStore& data, int32_t nodeIndex, const ResidT* y,
-                      const double* weights) {
-    BARTCORE_COUNT_PATH(Tree, Path::branchByMoving);
-    readyRows(nodeIndex);
-    refreshBelow(data, nodeIndex, y, weights);
   }
 
   /// Splits a leaf by \p rule. The two leaves it acquires hold neither rows nor
@@ -968,27 +934,6 @@ public:
     at(pair + 1).leftChild = invalidNode;
   }
 
-  /// Splits a leaf, moves its rows and sums each side's.
-  template <typename ResidT>
-  void birth(const ColumnStore& data, int32_t nodeIndex, const Rule& rule,
-             const ResidT* y, const double* weights) {
-    BARTCORE_COUNT_PATH(Tree, Path::birthByMoving);
-    splitLeaf(nodeIndex, rule);
-    partitionChildren(data, nodeIndex);
-    computeLeafStats(at(nodeIndex).leftChild, y, weights);
-    computeLeafStats(at(nodeIndex).leftChild + 1, y, weights);
-  }
-
-  /// Splits a leaf and sums each side's rows where they lie.
-  /// partitionChildren moves them where the split is kept, and unsplitLeaf
-  /// undoes it where it is not.
-  template <typename ResidT>
-  void birthInPlace(const ColumnStore& data, int32_t nodeIndex,
-                    const Rule& rule, const ResidT* y, const double* weights) {
-    splitLeaf(nodeIndex, rule);
-    sumChildren(data, nodeIndex, leafRows(at(nodeIndex)), y, weights);
-  }
-
   /// Makes a leaf again of a node splitLeaf has just split. The structure goes
   /// back before the pair is released, so a release that cannot grow the free
   /// list leaves the tree whole.
@@ -999,16 +944,10 @@ public:
     releasePair(pair);
   }
 
-  /// Undoes a birth: a leaf again, its rows in order.
-  void undoBirth(int32_t nodeIndex) {
-    sortRows(nodeIndex);
-    unsplitLeaf(nodeIndex);
-  }
-
-  /// Merge children into their parent (death proposal). Does not free the
-  /// pair, nor put the leaf's rows in order, so the move can be rejected; call
-  /// sortRows and releasePair on acceptance. The leaf's sums are its children's
-  /// added together, a last digit from those of its own rows.
+  /// Merge children into their parent (death proposal). Does not free the pair,
+  /// so the move can be rejected; call releasePair on acceptance. The leaf's
+  /// sums are its children's added together, a last digit from those of its own
+  /// rows.
   void orphanChildren(int32_t nodeIndex) {
     Node& node(at(nodeIndex));
     const Node& left(at(node.leftChild));
@@ -1040,40 +979,29 @@ public:
       freePairs.reserve(std::max<size_t>(4, 2 * freePairs.capacity()));
   }
 
-  /// Snapshot/restore of a subtree for change/swap rollback: node structs
-  /// plus, where the proposal moves rows, the index-segment content the
-  /// repartition scrambles.
+  /// The nodes of a subtree as they were, for a change or a swap to go back to.
   struct SubtreeSnapshot {
     std::vector<int32_t> nodeIds;
     std::vector<Node> nodeCopies;
-    std::vector<index_t> indexSegment;
-    size_t begin = 0;
   };
 
-  void snapshotSubtree(int32_t nodeIndex, SubtreeSnapshot& snapshot,
-                       bool rowsMove = true) const {
+  void snapshotSubtree(int32_t nodeIndex, SubtreeSnapshot& snapshot) const {
     snapshot.nodeIds.clear();
     fillSubtree(nodeIndex, snapshot.nodeIds);
     snapshot.nodeCopies.clear();
     for (int32_t i : snapshot.nodeIds) snapshot.nodeCopies.push_back(at(i));
-    const Node& node(at(nodeIndex));
-    snapshot.begin = node.begin;
-    snapshot.indexSegment.assign(
-      indices + node.begin, indices + (rowsMove ? node.end : node.begin));
   }
 
   void restoreSubtree(const SubtreeSnapshot& snapshot) {
     for (size_t i = 0; i < snapshot.nodeIds.size(); ++i)
       at(snapshot.nodeIds[i]) = snapshot.nodeCopies[i];
-    std::copy(snapshot.indexSegment.begin(), snapshot.indexSegment.end(),
-              indices + snapshot.begin);
   }
 
   /// Takes \p count rows of \p block, the training or the test rows of
   /// \p data, to the leaves at or below \p nodeIndex and calls
   /// atLeaf(leaf, rows, count) at each leaf with those that reach it, none
   /// perhaps. \p rows holds their numbers and is reordered, \p spare being
-  /// room for as many; the tree's own partition is neither read nor written.
+  /// room for as many; the nodes' counts are neither read nor written.
   template <typename AtLeaf>
   void routeRows(const ColumnStore& data, const CodeBlock& block,
                  index_t* rows, size_t count, index_t* spare,
@@ -1092,8 +1020,17 @@ public:
               node.leftChild + 1);
   }
 
+  /// routeRows() from the root for every training row, a block at a time.
+  template <typename AtLeaf>
+  void routeEveryRow(const ColumnStore& data, const AtLeaf& atLeaf) const {
+    forEachRowBlock(0, data.numObservations,
+                    [&](index_t* rows, size_t count, index_t* spare) {
+      routeRows(data, data.train, rows, count, spare, atLeaf);
+    });
+  }
+
   /// Descend by a training observation's column-major codes, independently of
-  /// the current partitions, optionally overriding one variable's code.
+  /// where its row is held, optionally overriding one variable's code.
   int32_t findBottomNodeForObservation(const ColumnStore& data, size_t i,
                                        int32_t overrideVariable = invalidVariable,
                                        xint_t overrideCode = 0) const {
@@ -1126,36 +1063,33 @@ public:
   /// with no observations at all gets the plain mean. Merge selects the space
   /// the mean is taken in (arithmetic for an additive leaf parameter,
   /// geometric for a multiplicative scale).
-  template <typename Merge = ArithmeticMerge>
-  void collapseEmptyNodes(const ColumnStore& data, const double* weights,
+  /// weightOf(i) is leaf i's weight, its effective number of rows. Returns
+  /// whether anything was merged, after which the rows are to be placed again.
+  template <typename Merge = ArithmeticMerge, typename WeightOf>
+  bool collapseEmptyNodes(const ColumnStore& data, const WeightOf& weightOf,
                           std::vector<double>& paramByNode,
                           size_t paramStride = 1) {
-    collapseEmptyNodesBelow<Merge>(0, data, weights, paramByNode, paramStride);
+    const bool merged = collapseEmptyNodesBelow<Merge>(
+      0, data, weightOf, paramByNode, paramStride);
     holdsSplitOutsideInterval_ = false;
     holdsForbiddenSplit_ = false;
+    return merged;
   }
 
   /// The parameter node \p nodeIndex would hold were it and everything
-  /// beneath it one leaf: the mean of its subtree's leaf parameters weighted
-  /// by the rows each holds under \p weights (null for unit weights), per
-  /// coordinate in Merge's space, and the plain mean where the subtree holds
-  /// no weight. Written to \p merged, paramStride doubles; the tree is not
-  /// changed.
-  template <typename Merge = ArithmeticMerge>
-  void subtreeMergedParameter(int32_t nodeIndex, const double* weights,
+  /// beneath it one leaf: the mean of its subtree's leaf parameters, leaf i
+  /// weighing weightOf(i), per coordinate in Merge's space, and the plain mean
+  /// where the subtree holds no weight. Written to \p merged, paramStride
+  /// doubles; the tree is not changed.
+  template <typename Merge = ArithmeticMerge, typename WeightOf>
+  void subtreeMergedParameter(int32_t nodeIndex, const WeightOf& weightOf,
                               const std::vector<double>& paramByNode,
                               size_t paramStride, double* merged) const {
     std::vector<int32_t> bottoms;
     fillBottom(nodeIndex, bottoms);
     mergeLeafParameters<Merge>(
       bottoms.size(),
-      [&](size_t l) {
-        const Node& leaf(at(bottoms[l]));
-        return weights == nullptr
-          ? static_cast<double>(leaf.numObservations())
-          : misc_sumIndexedVectorElements(weights, indices + leaf.begin,
-                                          leaf.numObservations());
-      },
+      [&](size_t l) { return weightOf(bottoms[l]); },
       [&](size_t l, size_t j) {
         return paramByNode[static_cast<size_t>(bottoms[l]) * paramStride + j];
       },
@@ -1164,15 +1098,15 @@ public:
 
   /// Turns node \p nodeIndex and everything beneath it into one leaf at
   /// subtreeMergedParameter, written to the node's entry of \p paramByNode
-  /// (indexed by arena id). The node keeps its rows.
-  template <typename Merge = ArithmeticMerge>
-  void mergeSubtreeToLeaf(int32_t nodeIndex, const double* weights,
+  /// (indexed by arena id). The node keeps its count; its rows are to be placed
+  /// again.
+  template <typename Merge = ArithmeticMerge, typename WeightOf>
+  void mergeSubtreeToLeaf(int32_t nodeIndex, const WeightOf& weightOf,
                           std::vector<double>& paramByNode,
                           size_t paramStride = 1) {
     subtreeMergedParameter<Merge>(
-      nodeIndex, weights, paramByNode, paramStride,
+      nodeIndex, weightOf, paramByNode, paramStride,
       paramByNode.data() + static_cast<size_t>(nodeIndex) * paramStride);
-    sortRows(nodeIndex);
     collapseSubtreeToLeaf(nodeIndex);
   }
 
@@ -1213,22 +1147,6 @@ public:
            rule.splitIndex() >= static_cast<int32_t>(data.numCuts[j]);
   }
 
-  /// Point the tree at a new observation buffer (whole-data replacement,
-  /// possibly of a different size): every partition is stale until
-  /// repartitionSubtree. The tree's RowScratch has room for as many rows.
-  void resetObservations(index_t* indexBuffer, size_t numObservations) {
-    assert(rowScratch_->numRows() >= numObservations);
-    indices = indexBuffer;
-    at(0).begin = 0;
-    at(0).end = numObservations;
-  }
-
-  /// The rows a merge weighs leaves by where a tree's partition is still the
-  /// one its fits were drawn on (mapOldCutPointsOntoNew).
-  struct LiveRows {
-    const double* weights;  // per observation, null for unit weights
-  };
-
   /// After a column's cut grid is replaced, remap every rule's splitIndex
   /// onto the new grid: by value, the new cut nearest the old cut's value,
   /// or by position, the new position under the center of the old one's
@@ -1240,26 +1158,23 @@ public:
   /// id, paramStride doubles per node, merged per coordinate. Merge selects
   /// the space the mean is taken in, as for collapseEmptyNodes.
   ///
-  /// The merge weighs each leaf by the node statistics the last sweep left
-  /// (rowWeights null), which is all a whole-data replacement has, the rows
-  /// being new; or, where the tree's partition is still the one its fits
-  /// were drawn on (rowWeights non-null), by the rows each leaf holds, as
-  /// collapseEmptyNodes weighs them, so the result does not depend on when
-  /// the tree was last swept.
-  template <typename Merge = ArithmeticMerge>
-  void mapOldCutPointsOntoNew(const ColumnStore& data,
-                              const std::vector<std::vector<double>>& oldCutPoints,
-                              std::vector<double>& paramByNode,
-                              size_t paramStride = 1,
-                              SplitPlacement placement = SplitPlacement::byValue,
-                              const LiveRows* rowWeights = nullptr) {
+  /// The merge weighs leaf i by weightOf(i), as collapseEmptyNodes does. The
+  /// rows are to be placed again.
+  template <typename Merge = ArithmeticMerge, typename WeightOf>
+  void
+  mapOldCutPointsOntoNew(const ColumnStore& data,
+                         const std::vector<std::vector<double>>& oldCutPoints,
+                         const WeightOf& weightOf,
+                         std::vector<double>& paramByNode,
+                         size_t paramStride = 1,
+                         SplitPlacement placement = SplitPlacement::byValue) {
     std::vector<int32_t> minIndices(data.numPredictors, 0);
     std::vector<int32_t> maxIndices(data.numPredictors);
     for (size_t j = 0; j < data.numPredictors; ++j)
       maxIndices[j] = static_cast<int32_t>(data.numCuts[j]);
-    mapCutPointsBelow<Merge>(0, data, oldCutPoints, paramByNode,
+    mapCutPointsBelow<Merge>(0, data, oldCutPoints, weightOf, paramByNode,
                              minIndices.data(), maxIndices.data(), paramStride,
-                             placement, rowWeights);
+                             placement);
   }
 
   /// One rule's position before a move that may be undone.
@@ -1313,8 +1228,7 @@ public:
   /// return. \p onChange is called as onChange(nodeIndex, bits) with the word
   /// a rule held before its direction moved; putting those words back and
   /// truncating the mask pool to its mark from before the call undoes the
-  /// draw. Partitions are left stale wherever a missing row is held
-  /// (repartitionSubtree).
+  /// draw. The rows are to be placed again wherever a missing one is held.
   ///
   /// It allocates only pool words and what \p onChange does; with the room
   /// missingDirectionRoom counts there to begin with, nothing.
@@ -1357,7 +1271,7 @@ public:
              size_t paramStride = 1) const {
     const Node& node(at(nodeIndex));
     ext_printf("%*s", indentation + static_cast<int>(depthOf(nodeIndex)), "");
-    ext_printf("n: %lu ", static_cast<unsigned long>(node.numObservations()));
+    ext_printf("n: %lu ", static_cast<unsigned long>(node.numObservations));
     ext_printf("TBN: %u%u%u ", node.parent == invalidNode ? 1u : 0u,
                node.isBottom() ? 1u : 0u,
                childrenAreBottom(nodeIndex) ? 1u : 0u);
@@ -1469,8 +1383,7 @@ public:
   /// split is placed on the position holding its value
   /// whether or not that position lies inside the interval the node's
   /// ancestors leave; one outside marks the tree (holdsSplitOutsideInterval)
-  /// for the caller's collapse to merge. Partitions are left stale
-  /// (repartitionSubtree) and paramByNode
+  /// for the caller's collapse to merge. No row is placed and paramByNode
   /// receives leaf parameters by arena id, paramStride doubles per node -
   /// the record's value leading, then that leaf's paramStride - 1 entries of
   /// slopes (pre-order by leaf; the caller validates its length). masks is
@@ -1502,24 +1415,27 @@ public:
     return true;
   }
 
-  /// buildFromFlat, then the partition over the store's rows, then the
-  /// report of what keeps the tree from standing as its flat form holds it:
-  /// the one staging a state's verdict runs on a scratch tree and its install
-  /// on the live one, so the two cannot disagree. \p needsMerge is set to
-  /// whether collapseEmptyNodes has a node to merge - a bottom no row
-  /// reaches, a split outside its interval, or a split the tree's column mask
-  /// or interaction constraint forbids, the last marking the tree for that
-  /// collapse. The tree is initialized over the rows and carries its forest's
-  /// mask and constraint. Returns and \p directionDropped as buildFromFlat.
+  /// buildFromFlat, then place(tree), which gives each node its count of the
+  /// store's rows (countRows, or what places them besides), then the report of
+  /// what keeps the tree from standing as its flat form holds it: the one
+  /// staging a state's verdict runs on a scratch tree and its install on the
+  /// live one, so the two cannot disagree. \p needsMerge is set to whether
+  /// collapseEmptyNodes has a node to merge - a bottom no row reaches, a split
+  /// outside its interval, or a split the tree's column mask or interaction
+  /// constraint forbids, the last marking the tree for that collapse. The tree
+  /// carries its forest's mask and constraint. Returns and
+  /// \p directionDropped as buildFromFlat.
+  template <typename Place>
   bool stageFromFlat(const ColumnStore& data, const FlatNode* flatNodes,
                      size_t numNodes, std::vector<double>& paramByNode,
                      size_t paramStride, const double* slopes,
                      const std::uint64_t* masks, size_t numMaskWords,
-                     bool& needsMerge, bool* directionDropped = nullptr) {
+                     const Place& place, bool& needsMerge,
+                     bool* directionDropped = nullptr) {
     if (!buildFromFlat(data, flatNodes, numNodes, paramByNode, paramStride,
                        slopes, masks, numMaskWords, directionDropped))
       return false;
-    repartitionSubtree(data, 0);
+    place(*this);
     holdsForbiddenSplit_ =
       !columnMaskSubtreeIsValid(0) || !interactionSubtreeIsValid(0);
     needsMerge = !bottomNodesAreOccupied() || holdsSplitOutsideInterval_ ||
@@ -1543,106 +1459,31 @@ private:
            bottomNodesAreOccupiedBelow(at(i).leftChild + 1);
   }
 
-  /// A leaf's rows as the sums take them: its list, or null for a root, whose
-  /// rows are all there are.
-  const index_t* leafRows(const Node& leaf) const {
-    return leaf.parent == invalidNode ? nullptr : indices + leaf.begin;
+  void clearCountsBelow(int32_t i) {
+    Node& node(at(i));
+    node.numObservations = 0;
+    if (node.isBottom()) return;
+    clearCountsBelow(node.leftChild);
+    clearCountsBelow(node.leftChild + 1);
   }
 
-  /// Sets the spans and the sums of a node's children, both leaves, to what
-  /// partitionChildren and computeLeafStats would, and moves no row. \p rows
-  /// are the node's, ascending, or null for a root's.
-  template <typename ResidT>
-  void sumChildren(const ColumnStore& data, int32_t nodeIndex,
-                   const index_t* rows, const ResidT* y,
-                   const double* weights) {
-    const Node& node(at(nodeIndex));
-    const SplitSums sums = withRowWeights(weights, [&](auto rowWeights) {
-      return withRowTest(data, data.train, node.rule, [&](auto goesRight) {
-        return sumSplit(y, rows, node.numObservations(), rowWeights, goesRight);
-      });
-    });
-    setChildSpans(node, sums.numOnLeft);
-    at(node.leftChild).setSums(sums.left);
-    at(node.leftChild + 1).setSums(sums.right);
-    assert(childHoldsItsRows(data, nodeIndex, false, rows, y, weights));
-    assert(childHoldsItsRows(data, nodeIndex, true, rows, y, weights));
+  /// Gives each split its leaves' counts together.
+  size_t sumCountsBelow(int32_t i) {
+    Node& node(at(i));
+    if (!node.isBottom())
+      node.numObservations =
+        sumCountsBelow(node.leftChild) + sumCountsBelow(node.leftChild + 1);
+    return node.numObservations;
   }
 
-  /// The first \p numOnLeft of a node's rows are its left child's and the rest
-  /// its right child's.
-  void setChildSpans(const Node& node, size_t numOnLeft) {
-    Node& left(at(node.leftChild));
-    Node& right(at(node.leftChild + 1));
-    left.begin = node.begin;
-    left.end = right.begin = node.begin + numOnLeft;
-    right.end = node.end;
+  bool leavesAreCountedBelow(int32_t i,
+                             const std::vector<size_t>& counts) const {
+    if (at(i).isBottom()) return counts[static_cast<size_t>(i)] != 0;
+    return leavesAreCountedBelow(at(i).leftChild, counts) &&
+           leavesAreCountedBelow(at(i).leftChild + 1, counts);
   }
 
-  /// Whether a child of nodeIndex has the count and, to the bit, the sums of
-  /// the rows the rule sends it, asked row by row without a row test: what
-  /// moving them would have given it. \p rows are as sumChildren takes them.
-  template <typename ResidT>
-  bool childHoldsItsRows(const ColumnStore& data, int32_t nodeIndex,
-                         bool onRight, const index_t* rows, const ResidT* y,
-                         const double* weights) const {
-    const Node& node(at(nodeIndex));
-    const Node& child(at(node.leftChild + (onRight ? 1 : 0)));
-    const size_t variable = static_cast<size_t>(node.rule.variableIndex);
-    return withRowWeights(weights, [&]<LeafSum kind>(RowWeights<kind> w) {
-      NodeSums<kind, sumsPerNode<ResidT>, 1> sums;
-      const AddToNode add{SameNode{}, w, sums};
-      size_t count = 0;
-      for (size_t m = 0; m < node.numObservations(); ++m) {
-        const size_t i = rows == nullptr ? m : rows[m];
-        if (ruleSendsRight(data, node.rule, data.codeAt(variable, i)) !=
-            onRight)
-          continue;
-        add(i, i % sums.count, static_cast<double>(y[i]));
-        ++count;
-      }
-      const RowSums own = rowSumsOf(sums, 0, count);
-      return child.numObservations() == count &&
-             sameSum(child.sumWeights, own.weight) &&
-             sameSum(child.sumWeightedResponse, own.response);
-    });
-  }
-
-  /// Whether two sums of the same rows agree: a response that is not finite
-  /// sums to a NaN, which is no number's equal.
-  static bool sameSum(double a, double b) {
-    return a == b || (std::isnan(a) && std::isnan(b));
-  }
-
-  /// Puts a node's rows in ascending order where a loop is to read them: not
-  /// those of a root that is split, which partitionChildren does not.
-  void readyRows(int32_t nodeIndex) {
-    const Node& node(at(nodeIndex));
-    if (node.isBottom() || node.parent != invalidNode) sortRows(nodeIndex);
-  }
-
-  /// repartitionSubtree() over rows in order.
-  void repartitionBelow(const ColumnStore& data, int32_t nodeIndex) {
-    if (at(nodeIndex).isBottom()) return;
-    partitionChildren(data, nodeIndex);
-    repartitionBelow(data, at(nodeIndex).leftChild);
-    repartitionBelow(data, at(nodeIndex).leftChild + 1);
-  }
-
-  /// refreshSubtree() over rows in order.
-  template <typename ResidT>
-  void refreshBelow(const ColumnStore& data, int32_t nodeIndex, const ResidT* y,
-                    const double* weights) {
-    if (at(nodeIndex).isBottom()) {
-      computeLeafStats(nodeIndex, y, weights);
-      return;
-    }
-    partitionChildren(data, nodeIndex);
-    refreshBelow(data, at(nodeIndex).leftChild, y, weights);
-    refreshBelow(data, at(nodeIndex).leftChild + 1, y, weights);
-  }
-
-  /// Makes a leaf of the node, its rows left in the order they lie.
+  /// Makes a leaf of the node.
   void collapseSubtreeToLeaf(int32_t nodeIndex) {
     Node& node(at(nodeIndex));
     if (node.isBottom()) return;
@@ -1820,13 +1661,13 @@ private:
   /// restored around the recursion. Categorical rules have nothing to remap
   /// (category counts are fixed across data replacement) and pass through to
   /// their children, as do the rules of a column with no old grid.
-  template <typename Merge>
+  template <typename Merge, typename WeightOf>
   void mapCutPointsBelow(int32_t nodeIndex, const ColumnStore& data,
                          const std::vector<std::vector<double>>& oldCutPoints,
+                         const WeightOf& weightOf,
                          std::vector<double>& paramByNode,
                          int32_t* minIndices, int32_t* maxIndices,
-                         size_t paramStride, SplitPlacement placement,
-                         const LiveRows* rowWeights) {
+                         size_t paramStride, SplitPlacement placement) {
     if (at(nodeIndex).isBottom()) return;
 
     int32_t varIndex = at(nodeIndex).rule.variableIndex;
@@ -1834,11 +1675,11 @@ private:
     if (data.splitsBySubset(static_cast<size_t>(varIndex)) ||
         oldCutPoints[static_cast<size_t>(varIndex)].empty()) {
       mapCutPointsBelow<Merge>(at(nodeIndex).leftChild, data, oldCutPoints,
-                               paramByNode, minIndices, maxIndices,
-                               paramStride, placement, rowWeights);
+                               weightOf, paramByNode, minIndices, maxIndices,
+                               paramStride, placement);
       mapCutPointsBelow<Merge>(at(nodeIndex).leftChild + 1, data, oldCutPoints,
-                               paramByNode, minIndices, maxIndices,
-                               paramStride, placement, rowWeights);
+                               weightOf, paramByNode, minIndices, maxIndices,
+                               paramStride, placement);
       return;
     }
 
@@ -1846,30 +1687,8 @@ private:
     int32_t maxIndex = maxIndices[varIndex];
 
     if (minIndex > maxIndex - 1) {
-      // no split of this variable remains below the ancestors: merge the
-      // subtree's leaf parameters by effective observation count, matching
-      // collapseEmptyNodesBelow; plain mean when the subtree holds no weight
-      std::vector<int32_t> bottoms;
-      fillBottom(nodeIndex, bottoms);
-      mergeLeafParameters<Merge>(
-        bottoms.size(),
-        [&](size_t l) {
-          const Node& leaf(at(bottoms[l]));
-          return rowWeights == nullptr
-            ? leaf.sumWeights
-            : (rowWeights->weights == nullptr
-                 ? static_cast<double>(leaf.numObservations())
-                 : misc_sumIndexedVectorElements(rowWeights->weights,
-                                                 indices + leaf.begin,
-                                                 leaf.numObservations()));
-        },
-        [&](size_t l, size_t j) {
-          return paramByNode[static_cast<size_t>(bottoms[l]) * paramStride +
-                             j];
-        },
-        paramStride,
-        paramByNode.data() + static_cast<size_t>(nodeIndex) * paramStride);
-      collapseSubtreeToLeaf(nodeIndex);
+      // no split of this variable remains below the ancestors
+      mergeSubtreeToLeaf<Merge>(nodeIndex, weightOf, paramByNode, paramStride);
       return;
     }
 
@@ -1880,37 +1699,39 @@ private:
 
     maxIndices[varIndex] = newIndex;
     mapCutPointsBelow<Merge>(at(nodeIndex).leftChild, data, oldCutPoints,
-                             paramByNode, minIndices, maxIndices, paramStride,
-                             placement, rowWeights);
+                             weightOf, paramByNode, minIndices, maxIndices,
+                             paramStride, placement);
     maxIndices[varIndex] = maxIndex;
 
     minIndices[varIndex] = newIndex + 1;
     mapCutPointsBelow<Merge>(at(nodeIndex).leftChild + 1, data, oldCutPoints,
-                             paramByNode, minIndices, maxIndices, paramStride,
-                             placement, rowWeights);
+                             weightOf, paramByNode, minIndices, maxIndices,
+                             paramStride, placement);
     minIndices[varIndex] = minIndex;
   }
 
-  template <typename Merge>
-  void collapseEmptyNodesBelow(int32_t nodeIndex, const ColumnStore& data,
-                               const double* weights,
+  template <typename Merge, typename WeightOf>
+  bool collapseEmptyNodesBelow(int32_t nodeIndex, const ColumnStore& data,
+                               const WeightOf& weightOf,
                                std::vector<double>& paramByNode,
                                size_t paramStride) {
-    if (at(nodeIndex).isBottom()) return;
+    const Node& node(at(nodeIndex));
+    if (node.isBottom()) return false;
 
-    if (at(at(nodeIndex).leftChild).numObservations() == 0 ||
-        at(at(nodeIndex).leftChild + 1).numObservations() == 0 ||
-        ruleIsUnrepresentable(data, at(nodeIndex).rule) ||
+    if (at(node.leftChild).numObservations == 0 ||
+        at(node.leftChild + 1).numObservations == 0 ||
+        ruleIsUnrepresentable(data, node.rule) ||
         (holdsSplitOutsideInterval_ &&
          splitIsOutsideInterval(data, nodeIndex)) ||
         (holdsForbiddenSplit_ && splitIsForbidden(nodeIndex))) {
-      mergeSubtreeToLeaf<Merge>(nodeIndex, weights, paramByNode, paramStride);
-    } else {
-      collapseEmptyNodesBelow<Merge>(at(nodeIndex).leftChild, data, weights,
-                                     paramByNode, paramStride);
-      collapseEmptyNodesBelow<Merge>(at(nodeIndex).leftChild + 1, data, weights,
-                                     paramByNode, paramStride);
+      mergeSubtreeToLeaf<Merge>(nodeIndex, weightOf, paramByNode, paramStride);
+      return true;
     }
+    const bool mergedOnLeft = collapseEmptyNodesBelow<Merge>(
+      node.leftChild, data, weightOf, paramByNode, paramStride);
+    const bool mergedOnRight = collapseEmptyNodesBelow<Merge>(
+      node.leftChild + 1, data, weightOf, paramByNode, paramStride);
+    return mergedOnLeft || mergedOnRight;
   }
 
   void flattenBelow(int32_t nodeIndex, const ColumnStore& data,
@@ -1920,7 +1741,7 @@ private:
                     std::vector<std::uint64_t>* masks) const {
     const Node& node(at(nodeIndex));
     if (counts != nullptr)
-      counts->push_back(static_cast<std::uint32_t>(node.numObservations()));
+      counts->push_back(static_cast<std::uint32_t>(node.numObservations));
 
     FlatNode flat;
     if (node.isBottom()) {
@@ -2109,7 +1930,6 @@ private:
     compactMaskPoolBelow(node.leftChild + 1, data, fresh);
   }
 
-  RowScratch* rowScratch_ = nullptr;  // borrowed, as the index buffer is
   std::vector<int32_t> freePairs;
   // set by a build from flat nodes, cleared by the collapse that merges
   bool holdsSplitOutsideInterval_ = false;

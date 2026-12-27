@@ -1021,9 +1021,9 @@ static void testJointLeafCovariateRefusal() {
 // Committing an NA into a previously NA-free ordinal column through a
 // per-observation session must mark the column missing (setCell owns the flag)
 // and leave its rules the directions the session judged the row under, so the
-// finalize repartition and a fresh descent route the naCode alike. A local
-// generator and a restored
-// rngState leave the shared stream untouched for the downstream snapshots.
+// closing rebuild and a fresh descent route the naCode alike. A local generator
+// and a restored rngState leave the shared stream untouched for the downstream
+// snapshots.
 static void testPerObservationMissingCommit(ext_rng* /*rng*/) {
   std::uint64_t savedRngState = rngState;
   const size_t n = 200;
@@ -1050,7 +1050,7 @@ static void testPerObservationMissingCommit(ext_rng* /*rng*/) {
   check(sampler.data().hasMissing[0],
         "committing an NA marks the ordinal column missing");
 
-  // a fresh descent must land every observation where the finalize repartition
+  // a fresh descent must land every observation where the closing rebuild
   // counted it: a per-leaf descent tally equal to each reached node's stored
   // occupancy (dead arena slots are never descended into)
   bool consistent = true;
@@ -1064,7 +1064,7 @@ static void testPerObservationMissingCommit(ext_rng* /*rng*/) {
     for (size_t i = 0; i < n; ++i) {
       int32_t leaf = tree.findBottomNodeForObservation(sampler.data(), i);
       consistent &= descentCount[static_cast<size_t>(leaf)] ==
-        tree.at(leaf).numObservations();
+        tree.at(leaf).numObservations;
     }
   }
   check(consistent, "descent tally matches the finalize partition after NA commit");
@@ -2026,11 +2026,10 @@ static void testEmptyLeafVetoCountsMembers() {
   MoveScratch scratch;
   const double sigma = 0.7, k = 2.0;
 
-  std::vector<index_t> indexBuffer(n);
-  Tree tree;
+  RowedTree tree;
   auto buildSplit = [&](const double* weights) {
-    tree.initialize(indexBuffer.data(), n, rowScratch(n));
-    tree.computeLeafStats(0, y.data(), weights);
+    tree.initialize(n);
+    tree.sumLeavesUnder(0, y.data(), weights);
     Rule rule;
     rule.variableIndex = 0;
     rule.setSplitIndex(0);
@@ -2039,15 +2038,15 @@ static void testEmptyLeafVetoCountsMembers() {
 
   buildSplit(zeroed.data());
   int32_t left = tree.at(0).leftChild;
-  check(tree.at(left).numObservations() == n / 8,
+  check(tree.at(left).numObservations == n / 8,
         "veto fixture: the zero-weight leaf is occupied by count");
   check(tree.at(left).sumWeights == 0.0,
         "veto fixture: the zero-weight leaf holds no weight");
 
   MoveContext zeroCtx{store,      prior, 0.5, 0.1, 0.0, 0.0, 0.5,
                       zeroed.data(), k,   scratch};
-  BranchScore zeroScore =
-    logLikelihoodForBranch(zeroCtx, leaf, tree, 0, y.data(), sigma);
+  BranchScore zeroScore = logLikelihoodForBranch(
+    zeroCtx, leaf, tree, 0, tree.rowsAt(0), y.data(), sigma);
   check(!zeroScore.empty,
         "a leaf of only zero-weight rows does not veto its branch");
   check(zeroScore.logLikelihood ==
@@ -2067,39 +2066,43 @@ static void testEmptyLeafVetoCountsMembers() {
     reference +=
       leaf.logIntegratedLikelihoodForNode(tree, y.data(), nullptr, k,
                                           sigma * sigma, b);
-  BranchScore nullScore =
-    logLikelihoodForBranch(nullCtx, leaf, tree, 0, y.data(), sigma);
+  BranchScore nullScore = logLikelihoodForBranch(
+    nullCtx, leaf, tree, 0, tree.rowsAt(0), y.data(), sigma);
   check(!nullScore.empty && nullScore.logLikelihood == reference,
         "the no-weights branch score is bitwise the leaf marginals");
 
   // a leaf no row reaches vetoes its branch, with no weights and under them
   Node saved = tree.at(left);
-  tree.at(left).end = tree.at(left).begin;  // strand the leaf outright
+  tree.at(left).numObservations = 0;  // strand the leaf outright
   check(tree.leafIsEmpty(left) && !tree.bottomNodesAreOccupied() &&
-          logLikelihoodForBranch(nullCtx, leaf, tree, 0, y.data(), sigma)
+          logLikelihoodForBranch(nullCtx, leaf, tree, 0, tree.rowsAt(0),
+                                 y.data(), sigma)
             .empty &&
-          logLikelihoodForBranch(zeroCtx, leaf, tree, 0, y.data(), sigma).empty,
+          logLikelihoodForBranch(zeroCtx, leaf, tree, 0, tree.rowsAt(0),
+                                 y.data(), sigma)
+            .empty,
         "a member-empty leaf vetoes its branch whatever the weights");
   tree.at(left) = saved;
 
   // what a move chain does under those weights: it keeps every leaf occupied
   // and, non-vacuously, it does settle on leaves of only zero-weight rows
   auto driveChain = [&](const double* weights) {
-    tree.initialize(indexBuffer.data(), n, rowScratch(n));
-    tree.computeLeafStats(0, y.data(), weights);
+    tree.initialize(n);
+    tree.sumLeavesUnder(0, y.data(), weights);
     MoveContext ctx{store, prior, 0.5, 0.1, 0.0, 0.0, 0.5, weights, k, scratch};
     size_t weightless = 0, memberEmpty = 0, accepted = 0;
     for (int iter = 0; iter < 4000; ++iter) {
       bool stepTaken = false;
       StepType stepType;
-      metropolisJumpForTree(ctx, leaf, rng, tree, y.data(), sigma, &stepTaken,
-                            &stepType);
+      metropolisJumpForTree(ctx, leaf, rng, tree, tree.rows(), y.data(), sigma,
+                            &stepTaken, &stepType);
       accepted += stepTaken ? 1 : 0;
       bottoms.clear();
       tree.fillBottom(0, bottoms);
       for (int32_t b : bottoms)
-        memberEmpty += tree.at(b).numObservations() == 0 ? 1 : 0;
-      weightless += countWeightlessLeaves(tree, zeroed.data());
+        memberEmpty += tree.at(b).numObservations == 0 ? 1 : 0;
+      weightless +=
+        countWeightlessLeaves(tree, tree.leafOfRows(), zeroed.data());
     }
     return std::array<size_t, 3>{weightless, memberEmpty, accepted};
   };
@@ -2150,23 +2153,22 @@ static void testZeroWeightTreeKeepsMoving() {
   ConstantGaussianLeaf leaf{2.0};
   MoveScratch scratch;
   const double sigma = 0.25, k = 2.0;
-  std::vector<index_t> indexBuffer(n);
-  Tree tree;
+  RowedTree tree;
 
   std::vector<double> ones(n, 1.0), zeros(n, 0.0);
 
   // every arm starts from the same tree, grown under positive weights
   auto growTree = [&](unsigned seed) {
     ext_rng_setSeed(rng, seed);
-    tree.initialize(indexBuffer.data(), n, rowScratch(n));
-    tree.computeLeafStats(0, y.data(), ones.data());
+    tree.initialize(n);
+    tree.sumLeavesUnder(0, y.data(), ones.data());
     MoveContext ctx{store,       prior, 0.5, 0.1, 0.0, 0.0, 0.5,
                     ones.data(), k,     scratch};
     for (int iter = 0; iter < 3000; ++iter) {
       bool stepTaken = false;
       StepType stepType;
-      metropolisJumpForTree(ctx, leaf, rng, tree, y.data(), sigma, &stepTaken,
-                            &stepType);
+      metropolisJumpForTree(ctx, leaf, rng, tree, tree.rows(), y.data(), sigma,
+                            &stepTaken, &stepType);
     }
   };
 
@@ -2178,15 +2180,16 @@ static void testZeroWeightTreeKeepsMoving() {
   };
   auto drive = [&](const double* weights, int iterations) {
     MoveContext ctx{store, prior, 0.5, 0.1, 0.0, 0.0, 0.5, weights, k, scratch};
-    tree.setNodeAverages(y.data(), weights);
+    tree.sumLeavesUnder(0, y.data(), weights);
     Driven driven;
     std::uint64_t signature = treeStructureSignature(tree);
     std::vector<int32_t> bottoms;
     for (int iter = 0; iter < iterations; ++iter) {
       bool stepTaken = false;
       StepType stepType;
-      double alpha = metropolisJumpForTree(ctx, leaf, rng, tree, y.data(),
-                                           sigma, &stepTaken, &stepType);
+      double alpha =
+        metropolisJumpForTree(ctx, leaf, rng, tree, tree.rows(), y.data(),
+                              sigma, &stepTaken, &stepType);
       if (std::isnan(alpha)) ++driven.nanAlpha;
       std::uint64_t next = treeStructureSignature(tree);
       if (next != signature) {
@@ -2196,8 +2199,9 @@ static void testZeroWeightTreeKeepsMoving() {
       bottoms.clear();
       tree.fillBottom(0, bottoms);
       for (int32_t b : bottoms)
-        if (tree.at(b).numObservations() == 0) ++driven.memberEmpty;
-      if (countWeightlessLeaves(tree, weights) > 0) ++driven.weightlessSweeps;
+        if (tree.at(b).numObservations == 0) ++driven.memberEmpty;
+      if (countWeightlessLeaves(tree, tree.leafOfRows(), weights) > 0)
+        ++driven.weightlessSweeps;
     }
     return driven;
   };
@@ -2220,11 +2224,10 @@ static void testZeroWeightTreeKeepsMoving() {
   std::vector<int32_t> toZero;
   tree.fillBottom(0, toZero);
   for (size_t b = 0; b < toZero.size(); b += 3) {
-    const Node& node(tree.at(toZero[b]));
-    for (size_t j = node.begin; j < node.end; ++j)
-      partial[tree.indices[j]] = 0.0;
+    for (index_t i : tree.rowsUnder(toZero[b])) partial[i] = 0.0;
   }
-  size_t zeroedLeaves = countWeightlessLeaves(tree, partial.data());
+  size_t zeroedLeaves =
+    countWeightlessLeaves(tree, tree.leafOfRows(), partial.data());
   check(zeroedLeaves > 0,
         "non-vacuity: the vector leaves leaves of only zero-weight rows");
   Driven partialDriven = drive(partial.data(), 2000);
@@ -2303,11 +2306,10 @@ static void testZeroWeightLeafContributesNothing() {
   prunePrior.power = 2.0;
 
   MoveScratch scratch;
-  std::vector<index_t> indexBuffer(n);
-  Tree tree;
+  RowedTree tree;
   auto buildRoot = [&](const double* weights) {
-    tree.initialize(indexBuffer.data(), n, rowScratch(n));
-    tree.computeLeafStats(0, y.data(), weights);
+    tree.initialize(n);
+    tree.sumLeavesUnder(0, y.data(), weights);
   };
   auto buildSplit = [&](const double* weights) {
     buildRoot(weights);
@@ -2341,14 +2343,14 @@ static void testZeroWeightLeafContributesNothing() {
   // ---- the score: exactly 0 on every leaf model ----
   buildSplit(zeros.data());
   int32_t leftChild = tree.at(0).leftChild;
-  check(tree.at(leftChild).numObservations() == n / 2 &&
-          tree.at(leftChild + 1).numObservations() == n / 2,
+  check(tree.at(leftChild).numObservations == n / 2 &&
+          tree.at(leftChild + 1).numObservations == n / 2,
         "zero-weight fixture: the one rule halves the members");
   MoveContext ctx{store,        growPrior, 1.0, 0.0, 0.0, 0.0, 0.5,
                   zeros.data(), k,         scratch};
   auto scoresZero = [&](const auto& leafModel) {
-    BranchScore score =
-      logLikelihoodForBranch(ctx, leafModel, tree, 0, y.data(), sigma);
+    BranchScore score = logLikelihoodForBranch(ctx, leafModel, tree, 0,
+                                               tree.rowsAt(0), y.data(), sigma);
     return !score.empty && score.logLikelihood == 0.0;
   };
   check(scoresZero(constant) && scoresZero(linear) && scoresZero(gp) &&
@@ -2362,8 +2364,8 @@ static void testZeroWeightLeafContributesNothing() {
   // normalizer, which the move divides back out
   std::vector<double> mu(tree.nodes.size(), 0.0);
   ctx.leafParams = mu.data();
-  BranchScore monotoneScore =
-    logLikelihoodForBranch(ctx, monotone, tree, 0, y.data(), sigma);
+  BranchScore monotoneScore = logLikelihoodForBranch(
+    ctx, monotone, tree, 0, tree.rowsAt(0), y.data(), sigma);
   check(!monotoneScore.empty,
         "a monotone branch of zero-weight leaves is legal too");
   checkNear(monotoneScore.logLikelihood, std::log(0.5), 1e-12,
@@ -2386,8 +2388,9 @@ static void testZeroWeightLeafContributesNothing() {
             "the constant leaf's zero-weight draw is its prior draw");
   double linearDraw[2], linearPrior[2];
   reseed();
-  linear.drawFromPosteriorForNode(rng, tree, y.data(), zeros.data(), k,
-                                  sigma * sigma, leftChild, linearDraw);
+  linear.drawFromPosteriorForNode(rng, tree, tree.rowsAt(leftChild), y.data(),
+                                  zeros.data(), k, sigma * sigma, leftChild,
+                                  linearDraw);
   reseed();
   linear.drawFromPrior(rng, k, linearPrior);
   checkNear(linearDraw[0], linearPrior[0], 1e-13,
@@ -2396,17 +2399,20 @@ static void testZeroWeightLeafContributesNothing() {
             "the linear leaf's zero-weight slope is its prior draw");
   reseed();
   double varianceDraw = variance.drawFromPosteriorForNode(
-    rng, tree, y.data(), zeros.data(), k, sigma * sigma, leftChild);
+    rng, tree, tree.rowsAt(leftChild), y.data(), zeros.data(), k, sigma * sigma,
+    leftChild);
   reseed();
   check(varianceDraw == variance.drawFromPrior(rng),
         "the variance leaf's zero-weight draw is its prior draw");
   std::vector<double> gpDraw(n, 0.0), gpPrior(n, 0.0);
   gp.beginTreeDraw(tree);
   reseed();
-  gp.drawFromPosteriorForNode(rng, tree, y.data(), zeros.data(), k,
-                              sigma * sigma, leftChild, gpDraw.data());
+  gp.drawFromPosteriorForNode(rng, tree, tree.rowsAt(leftChild), y.data(),
+                              zeros.data(), k, sigma * sigma, leftChild,
+                              gpDraw.data());
   reseed();
-  gp.drawFromPriorForNode(rng, tree, k, leftChild, gpPrior.data());
+  gp.drawFromPriorForNode(rng, tree, tree.rowsAt(leftChild), k, leftChild,
+                          gpPrior.data());
   check(gpDraw == gpPrior,
         "the GP leaf's zero-weight draw is its prior draw at every member");
 
@@ -2426,8 +2432,9 @@ static void testZeroWeightLeafContributesNothing() {
                        weights, leafK,     scratch};
     armCtx.leafParams = mu.data();  // read by the monotone leaf alone
     MoveOutcome out{0.0, false, false};
-    out.alpha = birthOrDeathMove(armCtx, leafModel, rng, tree, response,
-                                 leafSigma, &out.stepTaken, &out.wasBirth);
+    out.alpha =
+      birthOrDeathMove(armCtx, leafModel, rng, tree, tree.rows(), response,
+                       leafSigma, &out.stepTaken, &out.wasBirth);
     return out;
   };
 
@@ -2491,8 +2498,9 @@ static void testZeroWeightLeafContributesNothing() {
     MoveContext armCtx{store,        prunePrior, 1.0, 0.0, 0.0, 0.0, 0.5,
                        zeros.data(), k,          scratch};
     MoveOutcome out{0.0, false, false};
-    out.alpha = birthOrDeathMove(armCtx, leafModel, rng, tree, y.data(), sigma,
-                                 &out.stepTaken, &out.wasBirth);
+    out.alpha =
+      birthOrDeathMove(armCtx, leafModel, rng, tree, tree.rows(), y.data(),
+                       sigma, &out.stepTaken, &out.wasBirth);
     return out;
   };
   MoveOutcome death = runDeath(constant);
@@ -2510,8 +2518,8 @@ static void testZeroWeightLeafContributesNothing() {
   MoveContext changeCtx{store,        growPrior, 0.0, 0.0, 0.0, 0.0, 0.0,
                         zeros.data(), k,         scratch};
   bool changeTaken = false;
-  double changeAlpha = changeMove(changeCtx, constant, rng, tree, y.data(),
-                                  sigma, &changeTaken);
+  double changeAlpha = changeMove(changeCtx, constant, rng, tree, tree.rows(),
+                                  y.data(), sigma, &changeTaken);
   check(changeAlpha == 1.0,
         "a change move between zero-weight branches scores exactly 1");
 
@@ -2888,8 +2896,8 @@ static void testLinearLeafOneSidedConversion() {
   printf("ok: linear leaf one-sided setData conversion\n");
 }
 
-// leafOf must equal the obs-to-leaf map derived independently from each tree's
-// fillBottom + index segments after EVERY sweep of a randomized run (accepted
+// leafOf must have each row where a walk of the tree's rules takes it after
+// EVERY sweep of a randomized run (accepted
 // and rejected moves of all kinds land across the sweeps), and again after a
 // wholesale prior-drawn structure reset. A local generator and a restored
 // rngState leave the shared stream untouched, so the downstream snapshot tests
@@ -2906,22 +2914,14 @@ static void testLeafOfConsistency(ext_rng* /*rng*/) {
   ConstantLeafSampler& sampler(*samplerPtr);
 
   const size_t numTrees = sampler.chain(0).numTrees();
-  std::vector<int32_t> bottoms;
-  std::vector<std::uint32_t> expected(n);
   bool allMatch = true;
   auto mapsMatch = [&]() {
     for (size_t t = 0; t < numTrees && allMatch; ++t) {
       const Tree& tree = sampler.chain(0).tree(t);
-      bottoms.clear();
-      tree.fillBottom(0, bottoms);
-      for (int32_t b : bottoms) {
-        const Node& node = tree.at(b);
-        for (size_t m = node.begin; m < node.end; ++m)
-          expected[tree.indices[m]] = static_cast<std::uint32_t>(b);
-      }
-      const auto actual = TestPeer::leafOf(sampler.chain(0), t);
-      for (size_t i = 0; i < n; ++i)
-        if (actual[i] != expected[i]) { allMatch = false; break; }
+      const auto leafOf = TestPeer::leafOf(sampler.chain(0), t);
+      for (size_t i = 0; i < n && allMatch; ++i)
+        allMatch = static_cast<int32_t>(leafOf[i]) ==
+                   tree.findBottomNodeForObservation(sampler.data(), i);
     }
   };
 
@@ -2930,7 +2930,7 @@ static void testLeafOfConsistency(ext_rng* /*rng*/) {
     sampler.run(1, 0, empty);
     mapsMatch();
   }
-  check(allMatch, "leafOf matches the derived map after every sweep");
+  check(allMatch, "leafOf matches a walk of each tree after every sweep");
 
   // the next sweep sums each tree's rows by the map before any move of it, so
   // the draw itself has to leave the map on the trees it drew
@@ -3071,10 +3071,9 @@ static void testMoveValidityPredicates() {
   built(ordinalStore.build(xOrdinal.data(), n, 1, 100));
   check(ordinalStore.numCuts[0] == 100, "the ordinal fixture has 100 cuts");
 
-  std::vector<index_t> indexBuffer(n);
-  Tree tree;
-  tree.initialize(indexBuffer.data(), n, rowScratch(n));
-  tree.computeLeafStats(0, y.data(), nullptr);
+  RowedTree tree;
+  tree.initialize(n);
+  tree.sumLeavesUnder(0, y.data(), nullptr);
   Rule rule;
   rule.variableIndex = 0;
   rule.setSplitIndex(49);
@@ -3122,9 +3121,9 @@ static void testMoveValidityPredicates() {
   check(categoricalStore.categoryCounts[0] == 4,
         "the categorical fixture has four levels");
 
-  Tree categoricalTree;
-  categoricalTree.initialize(indexBuffer.data(), n, rowScratch(n));
-  categoricalTree.computeLeafStats(0, y.data(), nullptr);
+  RowedTree categoricalTree;
+  categoricalTree.initialize(n);
+  categoricalTree.sumLeavesUnder(0, y.data(), nullptr);
   Rule categoricalRule;
   categoricalRule.variableIndex = 0;
   categoricalRule.setCategoryDirections(0x3u);
@@ -3188,8 +3187,7 @@ static void testPerturbMove() {
   std::vector<double> ones(n, 1.0);
   MoveScratch scratch;
   CGMTreePrior prior;
-  std::vector<index_t> indexBuffer(n);
-  Tree tree;
+  RowedTree tree;
   auto split = [&](int32_t node, int32_t variable, int32_t index) {
     Rule rule;
     rule.variableIndex = variable;
@@ -3201,8 +3199,8 @@ static void testPerturbMove() {
   // A chain of three splits on the SAME column: the middle node carries an
   // ancestor above it and a descendant below, so its interval is pinned on
   // both sides and neither bound is the column's own.
-  tree.initialize(indexBuffer.data(), n, rowScratch(n));
-  tree.computeLeafStats(0, y.data(), ones.data());
+  tree.initialize(n);
+  tree.sumLeavesUnder(0, y.data(), ones.data());
   split(0, 0, 6);
   int32_t middle = tree.at(0).leftChild;
   split(middle, 0, 3);
@@ -3266,8 +3264,8 @@ static void testPerturbMove() {
   // at three some go farther than one
   for (int32_t width : {perturbWidth, static_cast<int32_t>(3)}) {
     ctx.perturbWidth = width;
-    tree.initialize(indexBuffer.data(), n, rowScratch(n));
-    tree.computeLeafStats(0, y.data(), ones.data());
+    tree.initialize(n);
+    tree.sumLeavesUnder(0, y.data(), ones.data());
     split(0, 0, 5);
     split(tree.at(0).leftChild, 1, 4);
     split(tree.at(0).leftChild + 1, 0, 8);
@@ -3285,8 +3283,8 @@ static void testPerturbMove() {
       StepType stepType = StepType::change;
       // birth/death 0, swap 0, perturb 1: the dispatch's third branch is the
       // only reachable one
-      metropolisJumpForTree(ctx, constant, rng, tree, y.data(), 1.0,
-                            &stepTaken, &stepType);
+      metropolisJumpForTree(ctx, constant, rng, tree, tree.rows(), y.data(),
+                            1.0, &stepTaken, &stepType);
       dispatchedPerturb &= stepType == StepType::perturb;
       structurePreserved &= shapeAndVariables() == reference;
       std::vector<int32_t> after = cuts();
@@ -3329,9 +3327,9 @@ static void testPerturbMove() {
     densePredictorSource(xCategorical.data(), n, 1, &type);
   built(categoricalStore.build(source, nullptr, 100, false));
 
-  Tree categoricalTree;
-  categoricalTree.initialize(indexBuffer.data(), n, rowScratch(n));
-  categoricalTree.computeLeafStats(0, y.data(), ones.data());
+  RowedTree categoricalTree;
+  categoricalTree.initialize(n);
+  categoricalTree.sumLeavesUnder(0, y.data(), ones.data());
   Rule categoricalRule;
   categoricalRule.variableIndex = 0;
   categoricalRule.setCategoryDirections(0x3u);
@@ -3346,7 +3344,7 @@ static void testPerturbMove() {
   bool categoricalStepTaken = true;
   double categoricalAlpha =
     perturbMove(categoricalCtx, constant, categoricalRng, categoricalTree,
-                y.data(), 1.0, &categoricalStepTaken);
+                categoricalTree.rows(), y.data(), 1.0, &categoricalStepTaken);
   ext_rng_destroy(categoricalRng);
   check(categoricalAlpha == -1.0 && !categoricalStepTaken,
         "an all-categorical tree offers perturb no eligible node");
@@ -3400,10 +3398,9 @@ static void testRuleGibbsMove() {
   MoveScratch scratch;
   CGMTreePrior prior;
   ConstantGaussianLeaf constant{0.7};
-  std::vector<index_t> indexBuffer(n);
-  Tree tree;
-  tree.initialize(indexBuffer.data(), n, rowScratch(n));
-  tree.computeLeafStats(0, y.data(), ones.data());
+  RowedTree tree;
+  tree.initialize(n);
+  tree.sumLeavesUnder(0, y.data(), ones.data());
   Rule rootRule;
   rootRule.variableIndex = 0;
   rootRule.setSplitIndex(1);
@@ -3430,9 +3427,9 @@ static void testRuleGibbsMove() {
       if (candidate.missingDirection >= 0)
         rule.setMissingGoesRight(candidate.missingDirection == 1);
       tree.at(0).rule = rule;
-      tree.refreshSubtree(store, 0, y.data(), context.weights);
-      BranchScore score =
-        logLikelihoodForBranch(context, constant, tree, 0, y.data(), sigma);
+      tree.refresh(store, y.data(), context.weights);
+      BranchScore score = logLikelihoodForBranch(
+        context, constant, tree, 0, tree.rowsAt(0), y.data(), sigma);
       out.push_back(prior.splitVariableLogProbability(tree, store, 0) +
                     prior.ruleForVariableLogProbability(tree, store, 0) +
                     prior.treeLogProbability(tree, store, leftChild) +
@@ -3441,6 +3438,7 @@ static void testRuleGibbsMove() {
       if (anyEmpty != nullptr) *anyEmpty |= score.empty;
       tree.restoreSubtree(snapshot);
       tree.at(0).rule = incumbent;
+      tree.place(store);
     }
     return out;
   };
@@ -3459,7 +3457,8 @@ static void testRuleGibbsMove() {
   };
 
   // ---- the neighborhood identity ----
-  check(enumerateNogRuleNeighborhood(ctx, constant, tree, 0, y.data(), sigma),
+  check(enumerateNogRuleNeighborhood(ctx, constant, tree, 0,
+                                     tree.rowsUnder(0).data(), y.data(), sigma),
         "the enumeration finds candidates");
 #ifdef BARTCORE_RULE_GIBBS_CUT_ONLY
   // the cut-only build holds the incumbent variable, so the set is x1's four
@@ -3507,8 +3506,9 @@ static void testRuleGibbsMove() {
   other.setSplitIndex(2);
 #endif
   tree.at(0).rule = other;
-  tree.refreshSubtree(store, 0, y.data(), ctx.weights);
-  enumerateNogRuleNeighborhood(ctx, constant, tree, 0, y.data(), sigma);
+  tree.refresh(store, y.data(), ctx.weights);
+  enumerateNogRuleNeighborhood(ctx, constant, tree, 0, tree.rowsUnder(0).data(),
+                               y.data(), sigma);
   bool sameSet = fromIncumbent.size() == scratch.candidates.size();
   double worstWeightGap = 0.0;
   for (size_t i = 0; sameSet && i < fromIncumbent.size(); ++i) {
@@ -3522,7 +3522,7 @@ static void testRuleGibbsMove() {
   check(sameSet && worstWeightGap < 1e-9,
         "the neighborhood is the same from every state in it");
   tree.at(0).rule = rootRule;
-  tree.refreshSubtree(store, 0, y.data(), ctx.weights);
+  tree.refresh(store, y.data(), ctx.weights);
 
   // ---- emptiness is membership: weights never move the candidate set ----
   // zeroing every member of the first bin leaves the cut at index 0 a left
@@ -3533,9 +3533,9 @@ static void testRuleGibbsMove() {
     if (store.codeAt(0, i) == 0) masked[i] = 0.0;
   MoveContext maskedCtx{store,         prior, 0.0, 0.0, 0.0, 1.0, 0.5,
                         masked.data(), 2.0,   scratch};
-  tree.refreshSubtree(store, 0, y.data(), maskedCtx.weights);
-  check(enumerateNogRuleNeighborhood(maskedCtx, constant, tree, 0, y.data(),
-                                     sigma),
+  tree.refresh(store, y.data(), maskedCtx.weights);
+  check(enumerateNogRuleNeighborhood(maskedCtx, constant, tree, 0,
+                                     tree.rowsUnder(0).data(), y.data(), sigma),
         "the enumeration finds candidates under the weights");
   bool sameUnderWeights = scratch.candidates.size() == fromIncumbent.size();
   for (size_t i = 0; sameUnderWeights && i < fromIncumbent.size(); ++i)
@@ -3558,12 +3558,13 @@ static void testRuleGibbsMove() {
         "score either");
   check(worstMaskedGap < 1e-12,
         "and the candidate isolating it scores its weighted side's marginal");
-  tree.refreshSubtree(store, 0, y.data(), ctx.weights);
+  tree.refresh(store, y.data(), ctx.weights);
 
   // ---- the draw: a fixed conditional, and the frequencies that match it ----
   // the tree keeps its shape and its member set, so the conditional does not
   // move between steps and the walk is an iid sample from it
-  enumerateNogRuleNeighborhood(ctx, constant, tree, 0, y.data(), sigma);
+  enumerateNogRuleNeighborhood(ctx, constant, tree, 0, tree.rowsUnder(0).data(),
+                               y.data(), sigma);
   std::vector<double> expected = normalize(reference(ctx, nullptr));
   std::vector<NogRuleCandidate> states(scratch.candidates);
 
@@ -3576,8 +3577,9 @@ static void testRuleGibbsMove() {
   for (int step = 0; step < numSteps; ++step) {
     bool stepTaken = false;
     StepType stepType = StepType::change;
-    double alpha = metropolisJumpForTree(ctx, constant, rng, tree, y.data(),
-                                         sigma, &stepTaken, &stepType);
+    double alpha =
+      metropolisJumpForTree(ctx, constant, rng, tree, tree.rows(), y.data(),
+                            sigma, &stepTaken, &stepType);
     dispatchedGibbs &= stepType == StepType::ruleGibbs;
     alwaysAccepts &= alpha == 1.0 && stepTaken;
     shapePreserved &= tree.childrenAreBottom(0);
@@ -3633,9 +3635,9 @@ static void testRuleGibbsMove() {
     densePredictorSource(xCategorical.data(), n, 1, &type);
   built(categoricalStore.build(source, nullptr, 100, false));
 
-  Tree categoricalTree;
-  categoricalTree.initialize(indexBuffer.data(), n, rowScratch(n));
-  categoricalTree.computeLeafStats(0, y.data(), ones.data());
+  RowedTree categoricalTree;
+  categoricalTree.initialize(n);
+  categoricalTree.sumLeavesUnder(0, y.data(), ones.data());
   Rule categoricalRule;
   categoricalRule.variableIndex = 0;
   categoricalRule.setCategoryDirections(0x3u);
@@ -3647,9 +3649,9 @@ static void testRuleGibbsMove() {
     ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
   ext_rng_setSeed(categoricalRng, 20260908u);
   bool categoricalStepTaken = true;
-  double categoricalAlpha =
-    ruleGibbsMove(categoricalCtx, constant, categoricalRng, categoricalTree,
-                  y.data(), sigma, &categoricalStepTaken);
+  double categoricalAlpha = ruleGibbsMove(
+    categoricalCtx, constant, categoricalRng, categoricalTree,
+    categoricalTree.rows(), y.data(), sigma, &categoricalStepTaken);
   // the scale leaf carries no scalar marginal for the scan and the monotone
   // leaf scores against the leaf-parameter vector rather than integrating,
   // so neither may run this move at all
@@ -3657,7 +3659,7 @@ static void testRuleGibbsMove() {
   bool varianceStepTaken = true;
   double varianceAlpha =
     ruleGibbsMove(categoricalCtx, variance, categoricalRng, categoricalTree,
-                  y.data(), sigma, &varianceStepTaken);
+                  categoricalTree.rows(), y.data(), sigma, &varianceStepTaken);
   double afterNoops = ext_rng_simulateContinuousUniform(categoricalRng);
   ext_rng_destroy(categoricalRng);
   ext_rng* freshRng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
@@ -3719,12 +3721,11 @@ static void testWeightedCutKernels() {
   MoveScratch scratch;
   CGMTreePrior prior;
   ConstantGaussianLeaf constant{0.7};
-  std::vector<index_t> indexBuffer(n);
-  Tree tree;
+  RowedTree tree;
   const double sigma = 0.3;
   auto install = [&](const int32_t* state) {
-    tree.initialize(indexBuffer.data(), n, rowScratch(n));
-    tree.computeLeafStats(0, y.data(), ones.data());
+    tree.initialize(n);
+    tree.sumLeavesUnder(0, y.data(), ones.data());
     Rule rule;
     rule.variableIndex = state[0];
     rule.setSplitIndex(state[1]);
@@ -3745,8 +3746,8 @@ static void testWeightedCutKernels() {
         for (int32_t d = 0; d < (w == v ? c : 3); ++d) {
           std::array<int32_t, 4> state = {v, c, w, d};
           install(state.data());
-          BranchScore score =
-            logLikelihoodForBranch(ctx, constant, tree, 0, y.data(), sigma);
+          BranchScore score = logLikelihoodForBranch(
+            ctx, constant, tree, 0, tree.rowsAt(0), y.data(), sigma);
           check(!score.empty, "no state of the shape empties a leaf");
           states.push_back(state);
           logPosterior.push_back(prior.treeLogProbability(tree, store) +
@@ -3787,8 +3788,8 @@ static void testWeightedCutKernels() {
       for (size_t step = 0; step < thin; ++step) {
         bool stepTaken = false;
         StepType stepType = StepType::change;
-        metropolisJumpForTree(walk, constant, rng, tree, y.data(), sigma,
-                              &stepTaken, &stepType);
+        metropolisJumpForTree(walk, constant, rng, tree, tree.rows(), y.data(),
+                              sigma, &stepTaken, &stepType);
       }
       size_t s = stateOf();
       inShape &= s < states.size();
