@@ -126,24 +126,6 @@ bool misc_vectorIsConstant(const double* x, size_t length)
   return true;
 }
 
-void misc_setIndexedVectorToConstant(double* restrict x, const misc_index_t* restrict indices, size_t length, double alpha)
-{
-  if (length == 0) return;
-  
-  size_t i = 0;
-  size_t lengthMod4 = length % 4;
-
-  for ( ; i < lengthMod4; ++i)
-    x[indices[i]] = alpha;
-  
-  for ( ; i < length; i += 4) {
-    x[indices[i    ]] = alpha;
-    x[indices[i + 1]] = alpha;
-    x[indices[i + 2]] = alpha;
-    x[indices[i + 3]] = alpha;
-  }
-}
-
 void misc_scalarMultiplyVectorInPlace(double* x, size_t length, double alpha)
 {
   if (length == 0 || alpha == 1.0) return;

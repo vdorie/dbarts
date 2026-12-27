@@ -22,7 +22,6 @@ extern void (*misc_addScalarToVectorInPlace)(double* x, misc_size_t length, doub
 // x: = alpha
 bool misc_vectorIsConstant(const double* d, misc_size_t length);
 extern void (*misc_setVectorToConstant)(double* x, misc_size_t length, double alpha);
-void misc_setIndexedVectorToConstant(double* restrict x, const misc_index_t* restrict indices, misc_size_t length, double alpha);
   
 // x := alpha * x
 void misc_scalarMultiplyVectorInPlace(double* x, misc_size_t length, double alpha);

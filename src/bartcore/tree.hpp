@@ -8,14 +8,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <numeric>
 #include <span>
 #include <vector>
 
 #include <external/io.h>
 #include <external/random.h>
-#include <misc/stats.h>
-#include <misc/linearAlgebra.h>
+#include <misc/stddef.h>
 
 #include "data.hpp"
 #include "paths.hpp"
