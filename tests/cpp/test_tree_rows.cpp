@@ -361,6 +361,39 @@ private:
        weighed_ = true, marked_ = true;
 };
 
+/// Rows chosen after others were listed are parted as if none had been: what
+/// was known of the list before goes with the rows it was of.
+void testChosenAfterAListing() {
+  const Table table(300);
+  Tree tree;
+  tree.initialize(table.numRows());
+  Mapped room(table.numRows(), 61);
+  RowScratch scratch(table.numRows());
+  MappedRows rows = room.rows(scratch);
+  Rule rule;
+  rule.variableIndex = 0;
+  rule.setSplitIndex(20);
+  tree.splitLeaf(0, rule);
+  rows.place(table.data, tree);
+
+  const std::int32_t left = tree.at(0).leftChild, right = left + 1;
+  std::vector<std::uint8_t> isOnRight(table.numRows());
+  for (std::size_t i = 0; i < isOnRight.size(); ++i)
+    isOnRight[i] = tree.findBottomNodeForObservation(table.data, i) == right;
+  rows.choose(tree, left);
+  rows.listLeaves(table.data, tree);
+  rows.choose(tree, right);
+  rule.variableIndex = 2;
+  rule.setSplitIndex(0);
+  tree.splitLeaf(right, rule);
+  const index_t* const list = rows.split(table.data, tree);
+  const std::vector<index_t> expected =
+    walked(tree, table.data, isOnRight, right);
+  check(!expected.empty() && expected.size() < table.numRows() &&
+          std::equal(expected.begin(), expected.end(), list),
+        "a leaf chosen after another was listed is split by its own rows");
+}
+
 /// Tree::rowsReachEveryLeaf(), which reads no further than it has to: a leaf
 /// that one row alone reaches is found wherever that row lies, and one that no
 /// row reaches never is.
@@ -419,6 +452,7 @@ void runTreeRowsTests() {
     stored.run(150);
     stored.report("a list");
   }
+  testChosenAfterAListing();
   rngState = savedRngState;
   printf("ok: where a tree's rows are\n");
 }
