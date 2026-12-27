@@ -627,7 +627,7 @@ refuseSingleBasisValue <- function(value, holder = NULL) {
 ## the data the fit was given. NULL when the forest has none; list(value = )
 ## for a value handed over; and for code list(frame = , label = , data = ),
 ## its model frame over those rows, its text and the data it names columns of,
-## NULL where it names none.
+## or may read them from by a string, NULL where it does neither.
 ##
 ## The code of a term of the fit's formula, and of the formula given to
 ## $setForestBasis, is read against the data and then the formula's
@@ -841,10 +841,12 @@ readForestBasis <- function(
       call. = FALSE
     )
   }
+  # code read against the data can have a column by a string, get("x")
+  byWays <- !isTRUE(code$atCall) && readsByWays(code$expr, code$env)
   list(
     frame = frame,
     label = code$label,
-    data = if (length(atColumns) > 0L) data
+    data = if (length(atColumns) > 0L || byWays) data
   )
 }
 

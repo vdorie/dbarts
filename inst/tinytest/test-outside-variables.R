@@ -1129,6 +1129,33 @@ outside <- fitTo(y ~ x1, full, offset = {
 })
 expect_error(predict(outside, gaps["x1"]), "as they have no column 'x2'; give")
 
+# a basis that has its column by a string -------------------------------------
+
+pick <- "x2"
+beside <- "v"
+for (basis in c(
+  "get('x2')",
+  "get(pick)",
+  "eval(as.name(pick))",
+  "eval(str2lang('x2 + 1'))",
+  "mget(pick, inherits = TRUE)[[1]]",
+  "eval(str2lang(paste0('x', 2)))"
+)) {
+  asColumn <- function(rows) transform(rows, t = eval(str2lang(basis), rows))
+  for (place in places) {
+    expect_equal(
+      onRows(place, fitAs(place, basis), noGaps),
+      onRows(place, fitAs(place, "t", asColumn(full)), asColumn(noGaps)),
+      info = paste(place, basis)
+    )
+  }
+}
+# and one that has a variable outside the data beside it
+outside <- fitAs("basis", "mget(c(pick, beside), inherits = TRUE)[[2]]")
+expect_error(predict(outside, gaps), "is missing variable 'v'")
+inside <- fitAs("basis", "v", cbind(full, v = v))
+expect_equal(predict(outside, withV), predict(inside, withV))
+
 # what a fit keeps ------------------------------------------------------------
 
 termsSize <- function(formula, data) {
