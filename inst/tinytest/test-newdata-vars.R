@@ -1,0 +1,194 @@
+# newdataVars says which columns new rows need for a formula's variables, what
+# is kept from the fit, and what belongs to the training rows alone.
+
+set.seed(91L)
+n <- 60L
+d <- data.frame(
+  x1 = rnorm(n),
+  id = sample.int(n),
+  g = rep_len(1:4, n),
+  state = state.name[rep_len(1:20, n)]
+)
+d$y <- d$x1 + rnorm(n)
+v <- rnorm(n)
+k <- 2
+sizes <- c(3, 1, 4, 1.5)
+rows <- data.frame(
+  x1 = rnorm(7L),
+  id = 7:1,
+  g = c(1, 1, 2, 3, 4, 4, 2),
+  state = state.name[14:20]
+)
+
+# the answer for one expression: the columns it needs, or NA where it is held
+needs <- function(expr, data = d, env = parent.frame()) {
+  result <- newdataVars(list(term = expr), data, env)
+  if (length(result$held) > 0L) NA else sort(result$columns$term)
+}
+# and its value on new rows
+valueOn <- function(expr, newdata, data = d, env = parent.frame()) {
+  eval(expr, newdata, newdataVars(list(term = expr), data, env)$env)
+}
+
+# the shape of the answer ------------------------------------------------------
+
+result <- newdataVars(
+  y ~ I(x1 * k) + sizes[g] + v + v:x1 + offset(log(abs(v))) + rates$v,
+  d,
+  env = list2env(list(rates = list(v = v)), parent = environment())
+)
+expect_identical(names(result), c("columns", "outside", "held", "env"))
+expect_identical(
+  result$columns,
+  list(
+    `I(x1 * k)` = "x1",
+    `sizes[g]` = "g",
+    v = "v",
+    x1 = "x1",
+    `offset(log(abs(v)))` = "v",
+    `rates$v` = "rates$v"
+  )
+)
+expect_identical(result$outside, "v")
+expect_identical(result$held, "rates$v")
+expect_identical(result$env$k, 2)
+expect_identical(result$env$sizes, sizes)
+expect_false("v" %in% ls(result$env))
+
+# a formula, its terms and the terms of a model frame are read alike, the last
+# with what the frame made of poly()
+frame <- model.frame(y ~ poly(x1, 2) + v, d)
+for (formula in list(
+  y ~ poly(x1, 2) + v,
+  terms(frame),
+  delete.response(terms(frame))
+)) {
+  result <- newdataVars(formula, d)
+  expect_identical(
+    result$columns,
+    list(`poly(x1, 2)` = "x1", v = "v")
+  )
+}
+expect_identical(names(newdataVars(~., d[c("x1", "g")])$columns), c("x1", "g"))
+expect_identical(
+  newdataVars(y ~ 1, d)$columns,
+  structure(list(), names = character())
+)
+
+# without data every variable is outside it, and none is called so
+x1 <- d$x1
+result <- newdataVars(y ~ x1 + I(v * k))
+expect_identical(result$columns, list(x1 = "x1", `I(v * k)` = "v"))
+expect_identical(result$outside, character())
+rm(x1)
+# data may be a list or an environment, with a constant beside its columns
+for (data in list(c(as.list(d), k = 5), list2env(c(as.list(d), k = 5)))) {
+  expect_identical(needs(quote(I(x1 * k)), data), "x1")
+  expect_equal(valueOn(quote(x1 * k), rows, data), rows$x1 * 5)
+  expect_identical(newdataVars(~ x1 + v, data)$outside, "v")
+}
+
+# what is kept, asked for and held ---------------------------------------------
+
+# a table with as many values as there are rows
+abbreviations <- state.name[rev(1:50)]
+areas <- state.area[rev(1:50)]
+long <- rnorm(n)
+scaled <- function(x, by = k) x * by
+kept <- alist(
+  x1 * k,
+  sizes[g],
+  long[g],
+  scaled(x1),
+  sapply(state, function(s) areas[abbreviations == s]),
+  cumsum(x1) * k
+)
+for (expr in kept) {
+  info <- deparse1(expr)
+  expect_identical(
+    needs(expr),
+    intersect(names(d), all.vars(expr)),
+    info = info
+  )
+  expect_equal(valueOn(expr, rows), eval(expr, rows), info = info)
+}
+layers <- array(rnorm(2 * n), c(n, 2L, 1L))
+asked <- alist(
+  v = v,
+  v = t(v),
+  v = ifelse(x1 > 0, get("v"), 0),
+  v = cumsum(v),
+  v = eval(str2lang("v * 2")),
+  v = {
+    v <- 2 * v
+    v + x1
+  },
+  v = local({
+    v <- v * 2
+    x1 + v
+  }),
+  layers = layers[, 1, 1]
+)
+for (i in seq_along(asked)) {
+  expect_identical(
+    setdiff(needs(asked[[i]]), names(d)),
+    names(asked)[i],
+    info = deparse1(asked[[i]])
+  )
+}
+assign("dbartsTestValues", v, envir = globalenv())
+byDefault <- function(x, values = v) ifelse(x > 0, values, 0)
+nested <- list(a = list(v = v))
+held <- alist(
+  ifelse(x1 > 0, globalenv()$dbartsTestValues, 0),
+  byDefault(x1),
+  x1 + rep(0:1, each = 30),
+  nested$a$v,
+  ifelse(x1 > 0, nested$a$v, 0),
+  # what cannot be evaluated
+  noSuchFunction(v)
+)
+for (expr in held) {
+  expect_identical(needs(expr), NA, info = deparse1(expr))
+}
+rm("dbartsTestValues", envir = globalenv())
+expect_identical(
+  newdataVars(list(offset = quote(nested$a$v)), d, environment())$columns,
+  list(offset = "offset")
+)
+
+# a column stored sparse, and a variable that is
+if (requireNamespace("Matrix", quietly = TRUE)) {
+  stored <- Matrix::Matrix(rep_len(c(0, 0, 3), n), sparse = TRUE)
+  expect_identical(needs(quote(as.vector(stored))), "stored")
+  expect_identical(needs(quote(x1 * as.vector(stored))), c("stored", "x1"))
+}
+
+# a column with a function's name is asked for where the values change with it
+named <- cbind(d, mean = rnorm(n))
+expect_identical(needs(quote(sapply(x1, mean)), named), "x1")
+expect_identical(needs(quote(x1 * mean), named), c("mean", "x1"))
+
+# a table's name is asked for where another place needs it of each row, so new
+# rows that have it are read for both
+expect_identical(needs(quote(v[id])), "id")
+expect_identical(needs(quote(v + v[id])), c("id", "v"))
+other <- cbind(rows, v = 1:7)
+expect_equal(valueOn(quote(v + v[id]), other), 1:7 + 7:1)
+result <- newdataVars(~ v + v[id], d)
+expect_identical(result$columns, list(v = "v", `v[id]` = c("id", "v")))
+
+# reading leaves the random stream as it was
+set.seed(5L)
+before <- .Random.seed
+invisible(needs(quote(x1 + rnorm(length(x1)) + v)))
+expect_identical(.Random.seed, before)
+
+# what is refused --------------------------------------------------------------
+
+expect_error(newdataVars("y ~ x1", d), "must be a formula or a named list")
+expect_error(newdataVars(d, d), "must be a formula or a named list")
+expect_error(newdataVars(alist(v), d, environment()), "must have a name")
+expect_error(newdataVars(alist(a = v), d), "'env' must be given")
+expect_error(newdataVars(alist(a = v), d, 1), "'env' must be an environment")
+expect_error(newdataVars(y ~ x1, "d"), "'data' must be a data frame")

@@ -470,9 +470,10 @@ refuseOtherRows <- function(what, expr, data, rows, env) {
   if (is.null(tryCatch(eval(expr, data, env), error = function(e) NULL))) {
     return(invisible(NULL))
   }
-  stored <- storeExpression(expr, data, env, keepsFunctions = TRUE)
-  lacking <- setdiff(stored$reads, names(rows))
-  if (length(lacking) == 0L && !stored$held) {
+  needs <- newdataVars(structure(list(expr), names = what), data, env)
+  isHeld <- length(needs$held) > 0L
+  lacking <- if (!isHeld) setdiff(needs$columns[[what]], names(rows))
+  if (!isHeld && length(lacking) == 0L) {
     return(invisible(NULL))
   }
   text <- deparse1(expr)

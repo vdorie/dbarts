@@ -2323,7 +2323,8 @@ storeExpression <- function(
       training = if (held) all
     )
   }
-  if (!kept) {
+  # nor is what cannot be evaluated for any other rows
+  if (!kept || is.null(all)) {
     return(result(held = TRUE))
   }
   counts <- vapply(outside, countValues, 0)

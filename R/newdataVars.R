@@ -1,0 +1,46 @@
+## What new rows need before a formula's variables, or `formula`, a named list of
+## expressions, can be evaluated on them: the record that this package's fits
+## keep (storeExpressions), for the authors of a predict method.
+newdataVars <- function(formula, data = NULL, env = environment(formula)) {
+  isList <- is.list(formula) && !is.object(formula)
+  if (!isList && !inherits(formula, "formula")) {
+    stop("'formula' must be a formula or a named list of expressions")
+  }
+  if (isList && length(formula) > 0L) {
+    if (is.null(names(formula)) || !all(nzchar(names(formula)))) {
+      stop("every expression in 'formula' must have a name")
+    }
+  }
+  if (!is.null(data) && !is.list(data) && !is.environment(data)) {
+    stop("'data' must be a data frame, a list or an environment")
+  }
+  if (isList && missing(env)) {
+    stop("'env' must be given with a list of expressions")
+  }
+  if (!is.environment(env)) {
+    stop("'env' must be an environment")
+  }
+  exprs <- formula
+  if (!isList) {
+    terms <- if (inherits(formula, "terms")) {
+      formula
+    } else {
+      stats::terms(formula, data = if (is.data.frame(data)) data)
+    }
+    exprs <- attr(terms, "predvars")
+    if (is.null(exprs)) {
+      exprs <- attr(terms, "variables")
+    }
+    exprs <- structure(as.list(exprs)[-1L], names = modelFrameNames(terms))
+    if (attr(terms, "response") > 0L) {
+      exprs <- exprs[-attr(terms, "response")]
+    }
+  }
+  needs <- storeExpressions(exprs, data, env, keepsFunctions = TRUE)$needs
+  list(
+    columns = needs$columns,
+    outside = needs$outside,
+    held = needs$held,
+    env = storedValues(needs$values, env)
+  )
+}
