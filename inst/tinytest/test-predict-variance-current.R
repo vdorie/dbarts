@@ -3,6 +3,11 @@
 # sampler with kept trees returns, without the axis of draws, and the values of
 # that sampler's last draw.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(31, sample.kind = "Rejection")
 n <- 120L
 x <- cbind(a = runif(n), b = runif(n), c = rnorm(n))
@@ -62,6 +67,10 @@ for (n.chains in 1:2) {
       info = info
     )
   }
+
+  # a save and a load keep each chain's own trees of either kind
+  kept$storeState()
+  expect_identical(reloadOf(kept)$predict(x.new), fromKept, info = info)
 
   # an offset moves the means and leaves the variances
   shifted <- current$predict(x.new, rep_len(2, nrow(x.new)))
