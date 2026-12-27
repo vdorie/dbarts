@@ -98,7 +98,7 @@ guards the fix.
     it did not border before (a split on a free axis whose one side empties), so a tree can leave the cone
     with no empty leaf in it; a remap can relate leaves the same way. Step 7's reseed covers these paths.
 - Other paths. At creation R forces birth/death ([`resolveSamplerSpec`](../../R/spec.R)).
-  [`xbart()`](../../R/xbart.R) refuses `monotone`, and [`ruleGibbsMove`](../../src/bartcore/moves.hpp)
+  [`xbart()`](../../R/xbart.R) takes `monotone` (dec-A692), and [`ruleGibbsMove`](../../src/bartcore/moves.hpp)
   compiles out. Everything below was probed.
   - [`dbartsSampler$setControl`](../../man/dbartsSampler-class.Rd) installs a change/swap mixture.
     [`dbartsSampler$setModel`](../../man/dbartsSampler-class.Rd) with a model that lacks the monotone
