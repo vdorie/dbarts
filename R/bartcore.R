@@ -3957,16 +3957,18 @@ modelStructureRefusal <- function(sampler, newModel) {
     identical(reading$leaf.hyperprior, newModel@leaf.hyperprior) &&
       identical(reading$prior.scale, newModel@prior.scale)
   }
-  hasBasis <- !vapply(dataBases(fields$dataHeld), is.null, NA)
-  statedSd <- vapply(newModel@forests, methods::slot, 0, "sd")
-  unclaimed <- length(newModel@forests) > 1L &&
-    length(hasBasis) == length(statedSd) &&
-    !any(!hasBasis & is.na(statedSd)) &&
-    agrees(list(
-      leaf.hyperprior = newValidated("dbartsFixedHyperprior", k = 2.0),
-      prior.scale = NA_real_
-    ))
-  if (inherits(resolved, "error") || !(unclaimed || agrees(resolved))) {
+  unclaimed <- function() {
+    hasBasis <- !vapply(dataBases(fields$dataHeld), is.null, NA)
+    statedSd <- vapply(newModel@forests, methods::slot, 0, "sd")
+    length(newModel@forests) > 1L &&
+      length(hasBasis) == length(statedSd) &&
+      !any(!hasBasis & is.na(statedSd)) &&
+      agrees(list(
+        leaf.hyperprior = newValidated("dbartsFixedHyperprior", k = 2.0),
+        prior.scale = NA_real_
+      ))
+  }
+  if (inherits(resolved, "error") || !(agrees(resolved) || unclaimed())) {
     stop(
       "$setModel: the model's leaf prior specification (its 'k' or 'sd') ",
       "does not resolve to the leaf hyperprior and prior scale it carries; ",

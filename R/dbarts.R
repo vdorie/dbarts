@@ -3179,8 +3179,9 @@ resolveRunCount <- function(count, argument) {
   count
 }
 
+## Whether a call stores the state: 'updateState' as checkUpdateState returned
+## it, the control's setting where it is NULL.
 resolveUpdateState <- function(updateState, control) {
-  updateState <- checkUpdateState(updateState)
   if (is.null(updateState)) control@updateState else updateState
 }
 

@@ -291,6 +291,29 @@ comes, with its library and that md5, so that a run cut short is not lost.
 is one such process alone: a cell, its rows, trees, chains and round, and, if
 wanted, the number of sweeps a block.
 
+## R/bench-calls.R - the calls of a user's own sampling loop
+
+Times each call that a loop makes on a sampler run one step at a time
+(`$run(0, 1)`, `$setResponse`, `$setOffset`, `$predict` of a row and the
+rest), and whole steps of such loops, in two or more installed libraries. The
+first is what the others are read against, and may be 0.9-34:
+
+    Rscript benchmarks/R/bench-calls.R compare /abs/lib-0.9-34 /abs/libA /abs/libB
+    Rscript benchmarks/R/bench-calls.R compare /abs/lib-0.9-34 /abs/libB \
+      rows=200 rounds=5 "calls=setResponse;setTestPredictor, a column"
+
+The defaults are 200, 2,000 and 100,000 rows and 15 rounds. The calls are
+timed on a sampler of one tree, where a call's time is nearly all its own, and
+the steps on 75 trees. Each round starts one process a library, and the
+library that goes first alternates; a process times five blocks of about 30 ms
+of each call and keeps the median. The table gives the median microseconds a
+call over the rounds, a column a library, and the median over the rounds of
+each library's time over the first's (`B/A`). A call a library does not have
+is `NA`.
+
+It judges nothing: time on one pinned core of an idle machine and read the
+ratios. A ratio at 100,000 rows is mostly the engine's work on the values.
+
 ## R/equivalence.R - statistical equivalence
 
 Verifies two builds target the same posterior. Data are fixed per scenario;
