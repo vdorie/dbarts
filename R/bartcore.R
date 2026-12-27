@@ -713,7 +713,10 @@ fitLayout <- function(sampler, combineChains, levels = NULL) {
 # threshold reads them directly. One site, so both front doors and a bare
 # sampler are covered; it therefore fires once per run() call, which is once
 # per fit for bart() and once per step for a sampler driven in a Gibbs loop.
-warnOnGPFallback <- function(result) {
+# A call of many fits gives the sum over those past a quarter, and as 'fits' how
+# many they are and how many the call has, so that the words say what the share
+# covers; of a single fit it is the fit's own share, in the usual words.
+warnOnGPFallback <- function(result, fits = c(1L, 1L)) {
   tally <- attr(result, "gp.fallback")
   if (is.null(tally) || tally[["evaluations"]] <= 0) {
     return(invisible(NULL))
@@ -722,18 +725,38 @@ warnOnGPFallback <- function(result) {
   if (share <= 0.25) {
     return(invisible(NULL))
   }
-  # the tally rides the condition, so that a caller of many runs can add them
-  warning(warningCondition(
-    sprintf(
+  if (fits[2L] == 1L) {
+    covered <- "this fit"
+    found <- sprintf(
       paste0(
         "%.1f%% of Gaussian-process leaf evaluations fell back to a ",
-        "constant leaf because the leaf held more than 'max.leaf.size' ",
-        "observations, so much of this fit is not a Gaussian process; ",
-        "raise the cap with gp(max.leaf.size = ), which costs roughly ten ",
-        "times per doubling, or use FEWER trees, which grows deeper trees ",
-        "and so smaller leaves"
+        "constant leaf"
       ),
       100.0 * share
+    )
+  } else {
+    covered <- if (fits[1L] == 1L) "that fit" else "those fits"
+    found <- sprintf(
+      paste0(
+        "In %d of %d fits more than a quarter of the Gaussian-process leaf ",
+        "evaluations fell back to a constant leaf (%.1f%% over %s),"
+      ),
+      fits[1L],
+      fits[2L],
+      100.0 * share,
+      covered
+    )
+  }
+  # the tally rides the condition, so that a caller of many runs can add them
+  warning(warningCondition(
+    paste0(
+      found,
+      " because the leaf held more than 'max.leaf.size' observations, so much ",
+      "of ",
+      covered,
+      " is not a Gaussian process; raise the cap with gp(max.leaf.size = ), ",
+      "which costs roughly ten times per doubling, or use FEWER trees, which ",
+      "grows deeper trees and so smaller leaves"
     ),
     class = c("dbartsGPFallbackWarning", "dbartsWarning"),
     tally = tally
@@ -994,17 +1017,18 @@ mergeSlowCountTallies <- function(a, b) {
 }
 
 # The warnings whose words state what a run counted: how the tallies of two
-# add, and what warns of the sum. One call of many runs signals one of each.
+# add, and what warns of the sum, given the fits it is over and the call's. One
+# call of many runs signals one of each.
 tallyWarnings <- list(
   dbartsGPFallbackWarning = list(
     merge = `+`,
-    warn = function(tally) {
-      warnOnGPFallback(structure(list(), gp.fallback = tally))
+    warn = function(tally, fits) {
+      warnOnGPFallback(structure(list(), gp.fallback = tally), fits)
     }
   ),
   dbartsSlowCountWarning = list(
     merge = mergeSlowCountTallies,
-    warn = function(tally) {
+    warn = function(tally, fits) {
       warnOnSlowCount(structure(list(), slow.count = tally))
     }
   )

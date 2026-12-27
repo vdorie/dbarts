@@ -1549,7 +1549,7 @@ xbartRunChunk <- function(spec, unitRows, unitSeeds) {
       invokeRestart("muffleWarning")
     },
     error = function(e) {
-      signalCollected(captured)
+      signalCollected(captured, length(unitRows) * nrow(spec$cells))
     }
   )
   list(
@@ -1582,14 +1582,21 @@ signalChunkWarnings <- function(chunkResults) {
     onceWarnState[[key]] <- TRUE
   }
   captured <- unlist(lapply(chunkResults, `[[`, "warnings"), recursive = FALSE)
-  signalCollected(Reduce(addWarning, captured, list()))
+  signalCollected(
+    Reduce(addWarning, captured, list()),
+    sum(vapply(chunkResults, function(chunk) nrow(chunk$loss), 0L))
+  )
 }
 
 ## The warnings collected so far with one more: each distinct (class, message)
 ## pair once, in the order first raised, but one whose words state a tally
-## (tallyWarnings) once whatever they state, its tally added to the one held.
+## (tallyWarnings) once whatever they state, its tally added to the one held
+## and the fits that raised it counted.
 addWarning <- function(collected, w) {
   tallied <- intersect(class(w), names(tallyWarnings))
+  if (length(tallied) > 0L && is.null(w$fits)) {
+    w$fits <- 1L
+  }
   key <- if (length(tallied) > 0L) {
     tallied
   } else {
@@ -1603,15 +1610,18 @@ addWarning <- function(collected, w) {
       held$tally,
       w$tally
     )
+    collected[[key]]$fits <- held$fits + w$fits
   }
   collected
 }
 
-## Signals what addWarning collected, a tallied warning in the words of its sum.
-signalCollected <- function(collected) {
+## Signals what addWarning collected in a call of numFits fits, a tallied warning
+## in the words of its sum.
+signalCollected <- function(collected, numFits) {
   for (key in names(collected)) {
     if (key %in% names(tallyWarnings)) {
-      tallyWarnings[[key]]$warn(collected[[key]]$tally)
+      held <- collected[[key]]
+      tallyWarnings[[key]]$warn(held$tally, c(held$fits, numFits))
     } else {
       warning(collected[[key]])
     }
