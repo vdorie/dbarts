@@ -1,6 +1,8 @@
 # newdataVars says which columns new rows need for a formula's variables, what
 # is kept from the fit, and what belongs to the training rows alone.
 
+newdataVars <- dbarts:::newdataVars
+
 set.seed(91L)
 n <- 60L
 d <- data.frame(

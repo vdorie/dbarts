@@ -19,7 +19,6 @@ export(dbartsPriors)
 export(dbartsFamilies)
 export(dbartsForests)
 export(na.keepPredictors)
-export(newdataVars)
 export(sparseFactor)
 
 exportClasses(dbartsSampler)

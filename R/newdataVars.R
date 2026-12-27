@@ -1,6 +1,16 @@
 ## What new rows need before a formula's variables, or `formula`, a named list of
 ## expressions, can be evaluated on them: the record that this package's fits
-## keep (storeExpressions), for the authors of a predict method.
+## keep (storeExpressions). It is not exported, but stan4bart and bartCause call
+## it, so its arguments and value change only together with them. The value:
+##  columns  for each variable, the names of the columns that new rows need; for
+##           a held one, its own name
+##  outside  those of `columns` that are not in `data`, held variables left out
+##  held     the variables whose values belong to the training rows, or that
+##           could not be evaluated
+##  unread   variables with a value for each training row that none of them used
+##           and that a column could replace, which some new rows may need
+##  env      where the variables are evaluated on new rows: the values kept from
+##           the fit, within `env`
 newdataVars <- function(formula, data = NULL, env = environment(formula)) {
   isList <- is.list(formula) && !is.object(formula)
   if (!isList && !inherits(formula, "formula")) {

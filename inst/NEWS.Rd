@@ -1245,11 +1245,6 @@
             posterior it claims. The vignette
             \code{vignette("dbarts-as-a-component")} and the help page
             \code{\link{dbarts-embedding}} show worked compositions.
-      \item \code{\link{newdataVars}}, for the authors of a \code{predict}
-            method, says which columns new rows need before the variables of
-            a formula can be evaluated on them. One number, or a table that a
-            column looks up, is kept from the fit; a variable outside the
-            data with a value for each training row is asked for.
     }
   }
   \subsection{C API}{

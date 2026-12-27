@@ -62,7 +62,6 @@ reference:
   contents:
   - dbarts-embedding
   - na.keepPredictors
-  - newdataVars
   - plotTree
   - makeModelMatrixFromDataFrame
   - dbartsMixedMatrix
