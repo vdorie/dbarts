@@ -872,7 +872,9 @@
       \item Large fits use less memory: a fit holds its training and test
             draws once as it is made, where it held them three times, which
             lowers peak memory by 3.2 GB on a 100,000-observation,
-            four-chain, 500-draw fit. Setting a fit up no longer copies a
+            four-chain, 500-draw fit. The sampler itself takes about 340 MB
+            at 1,000,000 observations, 10 predictors, 200 trees and one
+            chain, where it took 3.3 GB. Setting a fit up no longer copies a
             predictor matrix because it has column names, and the regression
             that estimates the starting sigma makes no copy of it.
             \code{\link{dbarts-package}} has a \sQuote{Memory} section
