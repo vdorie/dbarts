@@ -1791,7 +1791,21 @@ bartcoreSamplerSetPredictor <- function(
   if (is.null(standIn) && (partialUpdate || !is.null(held@pending$whole))) {
     held <- currentData(sampler)
   }
-  currentX <- if (!is.null(standIn)) standIn else dataPredictors(held)
+  # a frame's columns are bound into a matrix only for the updates that read
+  # their values: a partial one, and one of a hazard fit, whose period column
+  # is compared
+  model <- samplerFields(sampler)$modelHeld
+  numRows <- dataNumObservations(held)
+  denseColumns <- layoutIsDenseColumns(held@layout)
+  currentX <- if (!is.null(standIn)) {
+    standIn
+  } else if (
+    denseColumns && !partialUpdate && is.null(model@hazard.periods)
+  ) {
+    predictorShape(held)
+  } else {
+    dataPredictors(held)
+  }
 
   # A sparse design - a pure dgCMatrix or a mixed dense/sparse container -
   # accepts column-granular and whole-matrix mutation, maintained R-side by
@@ -1848,7 +1862,7 @@ bartcoreSamplerSetPredictor <- function(
 
     x <- as.double(x)
     refusePeriodUpdate(
-      samplerFields(sampler)$modelHeld,
+      model,
       currentX,
       x,
       column,
@@ -1921,11 +1935,11 @@ bartcoreSamplerSetPredictor <- function(
           "updates one"
         )
       }
-      if (xDim[1L] != nrow(currentX)) {
-        stop("dimension of x must be equal to ", nrow(currentX))
+      if (xDim[1L] != numRows) {
+        stop("dimension of x must be equal to ", numRows)
       }
-    } else if (length(x) != prod(dim(currentX))) {
-      stop("'x' must have length ", prod(dim(currentX)))
+    } else if (length(x) != numRows * ncol(currentX)) {
+      stop("'x' must have length ", numRows * ncol(currentX))
     }
     # a sparse-valued argument onto a sparse-backed design rides to the bridge
     # as supplied: the bridge hands its sparse columns to the engine as stored
@@ -1941,7 +1955,7 @@ bartcoreSamplerSetPredictor <- function(
       x <- if (!is.null(xDim)) {
         matrix(as.double(x), xDim[1L])
       } else {
-        matrix(as.double(x), nrow(currentX))
+        matrix(as.double(x), numRows)
       }
       dimnames(x) <- if (!is.null(xDimnames)) {
         xDimnames
@@ -1960,7 +1974,7 @@ bartcoreSamplerSetPredictor <- function(
       }
     }
     refusePeriodUpdate(
-      samplerFields(sampler)$modelHeld,
+      model,
       currentX,
       x,
       NULL,
@@ -2018,11 +2032,11 @@ bartcoreSamplerSetPredictor <- function(
       if (xDim[2L] != length(column)) {
         stop("'x' must have ", length(column), " column(s)")
       }
-      if (xDim[1L] != nrow(currentX)) {
-        stop("'x' must have ", nrow(currentX), " row(s)")
+      if (xDim[1L] != numRows) {
+        stop("'x' must have ", numRows, " row(s)")
       }
-    } else if (length(x) != nrow(currentX) * length(column)) {
-      stop("'x' must have length ", nrow(currentX) * length(column))
+    } else if (length(x) != numRows * length(column)) {
+      stop("'x' must have length ", numRows * length(column))
     }
     if (!(sparseSource && predictorSourceIsSparse(x))) {
       x <- as.double(x)
@@ -2036,7 +2050,7 @@ bartcoreSamplerSetPredictor <- function(
     # predictors describing the old design (sampler re-creation after save/load
     # reads it).
     refusePeriodUpdate(
-      samplerFields(sampler)$modelHeld,
+      model,
       currentX,
       x,
       column,
@@ -2045,7 +2059,9 @@ bartcoreSamplerSetPredictor <- function(
     # a column of the matrix interface's matrix or of a matrix term is
     # recorded, not written: writing it copies the whole matrix
     defer <- is.double(x) && columnsDefer(held, column)
-    newX <- if (!defer) installPredictorColumns(currentX, NULL, column, x)
+    newX <- if (!defer && !denseColumns) {
+      installPredictorColumns(currentX, NULL, column, x)
+    }
     updateSuccessful <- .Call(
       C_dbarts_bartcore_updatePredictor,
       ptr,
@@ -2062,6 +2078,8 @@ bartcoreSamplerSetPredictor <- function(
         sampler,
         if (defer) {
           deferColumns(held, column, x)
+        } else if (denseColumns) {
+          dropPending(writeColumns(held, column, x), column)
         } else {
           dropPending(absorbPredictors(held, newX, column), column)
         }
@@ -2091,7 +2109,7 @@ bartcoreSamplerSetPredictor <- function(
     value = if (!forceUpdate) updateSuccessful,
     visible = !forceUpdate,
     kept = if (!is.null(kept)) {
-      leafCovariateLabels(samplerFields(sampler)$modelHeld, currentData(sampler))[kept]
+      leafCovariateLabels(model, currentData(sampler))[kept]
     },
     units = units
   )

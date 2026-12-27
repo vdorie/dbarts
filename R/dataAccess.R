@@ -843,11 +843,32 @@ wholeDefers <- function(data) {
 ## after what is pending.
 deferColumns <- function(data, columns, values) {
   pending <- if (is.null(data@pending)) list() else data@pending
+  pending$columns <- recordColumns(pending$columns, columns, values)
+  putSlot(data, "pending", pending)
+}
+
+## `recorded`, a list of vectors named by the engine's column, with those of
+## `columns` replaced by `values`, one column after another.
+recordColumns <- function(recorded, columns, values) {
   values <- matrix(values, ncol = length(columns))
   for (k in seq_along(columns)) {
-    pending$columns[[as.character(columns[k])]] <- values[, k]
+    recorded[[as.character(columns[k])]] <- values[, k]
   }
-  putSlot(data, "pending", pending)
+  recorded
+}
+
+## The data with `values` written for the engine's columns `columns` of a frame
+## with no sparse one.
+writeColumns <- function(data, columns, values) {
+  recorded <- recordColumns(list(), columns, values)
+  absorbPredictors(data, NULL, columns, recorded = recorded)
+}
+
+## Whether the frame holds the predictors as columns or matrix terms, none of
+## them sparse.
+layoutIsDenseColumns <- function(layout) {
+  identical(layout$kind, "columns") ||
+    (identical(layout$kind, "container") && all(layout$rest$map > 0L))
 }
 
 ## The pending whole matrix given the names and records of the predictors, as
@@ -858,8 +879,7 @@ pendingStandIn <- function(data) {
   if (
     is.null(whole) ||
       !is.matrix(whole) ||
-      !(identical(layout$kind, "columns") ||
-        (identical(layout$kind, "container") && all(layout$rest$map > 0L)))
+      !layoutIsDenseColumns(layout)
   ) {
     return(NULL)
   }

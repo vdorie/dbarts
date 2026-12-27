@@ -2657,6 +2657,9 @@ columnsRead <- function(terms, positions = NULL) {
 ## new rows' values, however many rows there are.
 refuseOutsideVariables <- function(terms, data, positions = NULL) {
   outside <- attr(terms, "outside")
+  if (length(outside) == 0L) {
+    return(invisible(NULL))
+  }
   lacking <- setdiff(columnsRead(terms, positions), names(data))
   outside <- outside[names(outside) %in% lacking]
   if (length(outside) == 0L) {
@@ -3260,13 +3263,13 @@ singleColumnsAsTrained <- function(x, predictorNames, termLabels) {
     return(x)
   }
   for (j in seq_along(x)) {
-    column <- x[[j]]
+    column <- .subset2(x, j)
     name <- names(x)[j]
     if (NCOL(column) != 1L || is.na(name) || !nzchar(name)) {
       next
     }
     sparse <- isSparseDataFrameColumn(column) &&
-      !methods::is(column, "sparseFactor")
+      !inherits(column, "sparseFactor")
     if (!sparse && !is.numeric(column) && !is.logical(column)) {
       next
     }

@@ -1021,7 +1021,7 @@ makeModelMatrixFromDataFrame <- function(x, drop = TRUE) {
 ## character one is refused by name.
 refuseCharacterMatrixColumns <- function(x) {
   for (name in names(x)) {
-    column <- x[[name]]
+    column <- .subset2(x, name)
     if (is.character(column) && !is.null(dim(column))) {
       stop(
         "column '",
@@ -1204,7 +1204,7 @@ makeCategoricalModelMatrix <- function(x) {
   columnLevels <- vector("list", length(x))
   columnNames <- vector("list", length(x))
   for (j in seq_along(x)) {
-    column <- x[[j]]
+    column <- .subset2(x, j)
     name <- names(x)[j]
     if (isSparseDataFrameColumn(column)) {
       # sparse columns ride to the engine unexpanded: a sparseFactor as one
@@ -2438,7 +2438,7 @@ refusePOSIXltColumns <- function(frame, names = NULL) {
     intersect(names, names(frame))
   }
   for (name in columns) {
-    if (inherits(frame[[name]], "POSIXlt")) {
+    if (inherits(.subset2(frame, name), "POSIXlt")) {
       stop(
         "column '",
         name,
@@ -2498,8 +2498,8 @@ mapFactorColumnsToTrainingLevels <- function(
     if (is.na(j)) {
       next
     }
-    column <- x.test[[i]]
-    columnIsSparseFactor <- methods::is(column, "sparseFactor")
+    column <- .subset2(x.test, i)
+    columnIsSparseFactor <- inherits(column, "sparseFactor")
     if (is.null(factorLevels[[j]])) {
       # the training column was numeric; a factor/character/sparseFactor test
       # column here would otherwise fall through to makeCategoricalModelMatrix,
