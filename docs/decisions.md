@@ -12018,6 +12018,14 @@ The rule: (b), open to evidence. The cap's value is a call still to be made, che
 Not built. See also: [dec-A712], [dec-B1068], [dec-B1079], [dec-B1086].
 Record: board nbinom-shape-prior; scratch/nbinom-default-study/report.pdf, scratch/rulings-2026-12-27.md (item 15); https://users.aalto.fi/~ave/casestudies/Priors/negbinomial_shape_prior.html. Marked: ruled by the maintainer, 2026-12-27. [dec-B1087]
 
+**dbarts stops exporting `survivalProbabilities`, `samplePriorPredictive` and `plotTree`; survival curves become a type of predict() and extract(), the other two methods of the sampler**
+Under dec-B1081 ("I'd like us only to export what we want people to use") dbarts' 14 names new since 0.9-34 were brought to the maintainer. Shown first: (a) keep all 14, recommended; (b) make dbartsDrawLatents, dbartsWorkingResponse and dbartsValidateComposition internal; (c) rename `plotTree`, which phytools and four other packages export. He asked: "Why is samplePredictorPrior exported? And can survivalProbabilities be inferred from its use in a formula or call? Bascially, what actually needs to be exported for most users?" Answered: most users need bartBT alone; samplePriorPredictive takes nothing but a sampler, so it is a method of one; a survival fit knows that it is one and lacks only the times, so its curves are a type of prediction, as in survival's predict.coxph (type = "survival") and flexsurv's predict (type and times); plotTree is a method of the sampler already. The recommendation became: stop exporting those three, keep the other 11.
+The maintainer, 2026-12-27: "Alright, use your revised recommendation."
+The rule: `predict(fit, newdata, type = "survival", times = )` gives the draws of the survival probabilities at new rows and `extract(fit, type = "survival", times = )` those of the stored rows; `sampler$samplePriorPredictive()`; `fit$fit$plotTree()`. The three functions are not exported and leave no alias, since no release had them. The rulings on what they return (dec-B340, dec-B342, dec-B361, dec-B474, dec-B487, dec-B631, dec-B642, dec-B872, dec-B907) carry over to the new spellings. The 11 kept: bartBT, rhat, sparseFactor (and its class), na.keepPredictors, dbartsPriors, dbartsFamilies, dbartsForests, dbartsSpec, dbartsDrawLatents, dbartsWorkingResponse, dbartsValidateComposition.
+The coordinator's reading: extract() for the stored rows, and no alias. The alternatives were (a) to (c). The cost is the change in code, help and tests before 1.0-0.
+Not built (board: export-three-fewer). See also: [dec-B1081], [dec-B803].
+Record: scratch/close-out-2026-12-27/rulings.md; check/C123.md there. Marked: ruled by the maintainer, 2026-12-27. [dec-B1088]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
@@ -12191,6 +12199,7 @@ Record: scratch/rulings-2026-12-27.md (item 7). Marked: the maintainer's words, 
 Told that `newdataVars` is dropped from the exports and that a new public name comes to him before it merges, the maintainer, 2026-12-27: "I don't like to pollute people's namespaces and risk collisions. I'd like us only to export what we want people to use"
 The rule: that. He had also been told that a new public name comes to him before it merges, of which his words do not speak. The coordinator then read the NAMESPACE of the three mains against 0.9-34, 0.0-13 and 1.0-10: 15 other new names in dbarts, each with a help page for users; `defaultNumThreads` is the visible default of `n.threads` (dec-B1083); stan4bart has dbarts in `Depends`, as 0.0-13 had, so `library(stan4bart)` attaches every name dbarts exports (dec-B1082).
 Built, with the calls in dec-A730. See also: [dec-B1080], [dec-B1082], [dec-B1083], [dec-A730].
+Three more names leave under dec-B1088, by the maintainer's word; the other 11 stay.
 Record: scratch/rulings-2026-12-27.md (item 8). Marked: ruled by the maintainer, 2026-12-27. [dec-B1081]
 
 **stan4bart imports dbarts and no longer attaches it**
