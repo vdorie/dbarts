@@ -6829,6 +6829,16 @@ Under [dec-B1089] and [dec-B1094]. On main (pull request 225, at da5bfba2f). No 
 Not changed, to be filed: a date-time given for a Date column is read as seconds with no message, as in lm; one column given for one by `column =` is taken whatever its name.
 Record: scratch/frame-by-name/ledger.md (27 calls); the review in scratch/agent-reports. See also: [dec-B478], [dec-B1089], [dec-B1094]. Marked: blank. [dec-A744]
 
+**stan4bart takes a treatment of any two values: the calls made**
+Under no ruling (board stan4bart-two-level-treatment, out of [dec-A736]). On main (stan4bart pull request 70, at aaff45c). No draw moves of a call that still fits. Each with its alternative:
+1. [Coordinator] The user's column stays as written, and the test sample swaps its two values wherever a term, an offset or a weight reads it. The alternative, built first, was to code the column as 0 and 1, which took 50 lines in place of 14 and had to refuse `I(tr == "a")`.
+2. [Coordinator] Only the rows that are fit decide the two values. Where they all have one, the fit stops, for 0 and 1 too, since its effect could only be 0. The alternative was to count the rows that a missing value drops, which let such fits run.
+3. [Coordinator] A variable from outside the data whose two values divide the fit's rows as the treatment does is a copy of it, whatever its values, and the fit stops, for 0 and 1 too; before, it kept its value at the observed treatment with no message. It also stops a site or an exposure that goes by arm, and the message says to make that a column of `data`. The alternative was to name the case in the help.
+4. [Builder] Inside bart() a factor treatment is a categorical predictor of the trees, so its draws differ from those of 0 and 1. The alternative was to code it as 0 and 1 there.
+5. [Builder] Text and numbers are taken though bartCause refuses both. The alternative was bartCause's rule.
+6. [Builder] Under a na.action of the user's, a text treatment is made text again; other text predictors keep an older fault in predict(), to be filed. The alternative was a general mend, which could reorder a predictor's values and move draws.
+Record: scratch/s4b-two-level/ledger.md (11 calls); the reviews in scratch/agent-reports. See also: [dec-A736]. Marked: blank. [dec-A745]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
