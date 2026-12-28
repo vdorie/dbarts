@@ -100,9 +100,9 @@ Code as it stands:
   ([`recreatePointer`](../../R/dbarts.R)), so they take the new table's count, then install the stored
   state, whose trees hold category masks and ordered thresholds by code.
 - `predict` re-codes a data frame against the record's table by label and matches columns by name
-  ([`mapFactorColumnsToTrainingLevels`](../../R/utility.R)); `setPredictor` by column codes labels the
+  ([`codeByLevels`](../../R/utility.R)); `setPredictor` by column codes labels the
   same way ([`codeCategoricalColumnUpdate`](../../R/bartcore.R)), and a whole-frame `setPredictor`
-  matches columns by name too ([`codePredictorFrame`](../../R/bartcore.R)). Both read an ordered factor
+  matches columns by name too ([`readSetterFrame`](../../R/bartcore.R)). Both read an ordered factor
   in another order by label. `setData` is the one route that does neither.
 - The `setData` docstring promises "Saved draws are rewritten so that they predict what they did"; the
   positional reading breaks that promise.

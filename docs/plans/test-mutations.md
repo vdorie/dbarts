@@ -213,7 +213,7 @@ Resolution (R, one internal function every door calls):
    of its formula, offset, weights or a forest's basis (dec-B943: "at() sets 'w', which this fit does not use"); a
    name read that is neither a column nor kept (dec-B941); the response; an aft or hazard fit's time and status and
    a hazard fit's period; a name given twice; a length other than 1 or the base rows; a factor value not a level
-   label of the fit (predict's message, [`mapFactorColumnsToTrainingLevels`](../../R/utility.R)), an ordered factor
+   label of the fit (predict's message, [`codeByLevels`](../../R/utility.R)), an ordered factor
    by label too; settings of one argument whose labels repeat (dec-B944: "the settings of 'z' repeat the label "0";
    give them different names"), while equal values under distinct labels, as `as.list(quantile(x, 1:19/20))` gives
    on discrete x, each keep their slice; an empty `at()`.

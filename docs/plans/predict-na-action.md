@@ -263,8 +263,8 @@ Verification: the tinytest suite and the lint chain.
    `$predictForests`, so no warning fires twice. The R5 methods call
    the same body after their own validateXTest, so the sampler surface
    is unchanged.
-8. Fix, agent-made. In [`mapFactorColumnsToTrainingLevels`](../../R/utility.R),
-   the check `anyNA(refactored) && !anyNA(column)` lets an unseen level
+8. Fix, agent-made. In `mapFactorColumnsToTrainingLevels` (now
+   [`codeByLevels`](../../R/utility.R)), the check `anyNA(refactored) && !anyNA(column)` lets an unseen level
    through as a missing value whenever that column already holds an NA.
    Test `any(is.na(refactored) & !is.na(column))` instead, so an unseen
    level is always refused and never treated as missing. Add a test.
