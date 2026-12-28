@@ -475,8 +475,7 @@ nobs(object, ...)
   and asks for an `offset` for `newdata`, which takes its place. For the
   training rows themselves leave `newdata` out. The same holds for
   `predict` on a `bartOrdinal` fit, whose latent is shifted by the
-  offset before the thresholds are applied, and for
-  [`survivalProbabilities`](https://vdorie.github.io/dbarts/reference/survivalProbabilities.md).
+  offset before the thresholds are applied.
 
   For `predict` on a `bartMultinomial` fit, the same name carries a
   different shape: the per-category shift at the PREDICTED rows, an
@@ -948,25 +947,23 @@ nobs(object, ...)
   0 or 1, and the survival curves sit where the prior puts them. Both
   interfaces accept a `test` set, person-period-expanded on the SAME
   period grid as training (no event time - every subject expands to
-  every period);
-  [`survivalProbabilities`](https://vdorie.github.io/dbarts/reference/survivalProbabilities.md)
-  with `sample = "test"` then reads its hazards straight off the fit
-  with no `keepTrees` needed (the call with no `newdata` is always the
-  training subjects). Any OTHER `newdata` passed to
-  [`survivalProbabilities`](https://vdorie.github.io/dbarts/reference/survivalProbabilities.md)
-  still needs `keepTrees`. The returned object is an ordinary `"bart"`
-  fit whose `$family` records the binary link (so every prediction
-  generic transforms correctly with no special case) and whose
-  `$periods` element carries the grid; `predict`/`extract` return the
-  per-(subject, period) hazards on the expanded rows, and
-  [`survivalProbabilities`](https://vdorie.github.io/dbarts/reference/survivalProbabilities.md)
-  produces survival-curve draws \\S(t \mid x) = \prod\_{k :
-  \mathrm{periods}\[k\] \le t} (1 - h(k \mid x))\\. Covariates enter as
-  for every other family, factors, ordered factors and sparse columns
-  included; a predictor named `period`, or a term that reads it, is
-  refused. `predict` takes person-period rows including a `period`
-  column, while `survivalProbabilities(newdata = )` takes one row per
-  subject. `xbart` does not fit hazard responses.
+  every period); `extract(type = "survival", sample = "test")` then
+  reads its hazards straight off the fit with no `keepTrees` needed. The
+  survival curves of the training subjects and of any `newdata` need
+  `keepTrees`. The returned object is an ordinary `"bart"` fit whose
+  `$family` records the binary link (so every prediction generic
+  transforms correctly with no special case) and whose `$periods`
+  element carries the grid; `predict`/`extract` return the per-(subject,
+  period) hazards on the expanded rows, and with `type = "survival"` the
+  survival-curve draws \\S(t \mid x) = \prod\_{k : \mathrm{periods}\[k\]
+  \le t} (1 - h(k \mid x))\\. Covariates enter as for every other
+  family, factors, ordered factors and sparse columns included; a
+  predictor named `period`, or a term that reads it, is refused. With
+  `type = "survival"` the `newdata` of `predict` has one row per subject
+  and no `period` column; for every other `type` it has one row per
+  subject and period, with a `period` column. See ‘Survival Curves’ in
+  [`bartBT`](https://vdorie.github.io/dbarts/reference/bartBT.md).
+  `xbart` does not fit hazard responses.
 
   `family = "hurdle.lognormal"` fits a semicontinuous two-part (hurdle)
   model for a non-negative response with exact zeros: a ZERO-PART probit
@@ -1406,8 +1403,7 @@ nobs(object, ...)
   rather than in a chains-by-samples array. Default `TRUE`, as for
   [`bartBT`](https://vdorie.github.io/dbarts/reference/bartBT.md); the
   number of chains is tracked regardless on the returned object's
-  `n.chains` component (see ‘Value’). On `extract`, `predict` and
-  [`survivalProbabilities`](https://vdorie.github.io/dbarts/reference/survivalProbabilities.md),
+  `n.chains` component (see ‘Value’). On `extract` and `predict`,
   `FALSE` keeps that leading chains margin - length 1 on a one-chain
   fit - rather than dropping it there; see
   [`bartBT`](https://vdorie.github.io/dbarts/reference/bartBT.md)'s
@@ -2221,8 +2217,8 @@ left some random draws undecided (`dbartsCloseCallWarning`). Every other
 warning is an ordinary one, matched by its text.
 
 **Chains and `n.threads`.** Results never depend on the thread count: a
-fit, its `predict`, and
-[`samplePriorPredictive`](https://vdorie.github.io/dbarts/reference/samplePriorPredictive.md)
+fit, its `predict`, and the sampler's
+[`samplePriorPredictive`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)
 all give the same draws whatever `n.threads` is asked for. A given
 chain's draws also do not depend on how many other chains ran alongside
 it - chain 1 of a 1-chain seeded run reproduces chain 1 of a 4-chain run
@@ -2233,12 +2229,12 @@ set, `keepTrees`, and `verbose` do not change the draws either;
 `treeShift`, and any change to the model or the data do.
 
 **Simulated outcomes.** A `type = "ppd"` draw on `predict`, `extract`,
-or `fitted`, and
-[`samplePriorPredictive`](https://vdorie.github.io/dbarts/reference/samplePriorPredictive.md)'s
-own `type = "ppd"`, adds observation noise drawn from R's stream rather
+or `fitted`, and the sampler's
+[`samplePriorPredictive`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)
+with `type = "ppd"`, adds observation noise drawn from R's stream rather
 than from the fit's chain generators - even on a fit made with `seed`.
 Call `set.seed` right before such a call to reproduce it; `seed` does
-not cover this noise. `samplePriorPredictive(type = "ev")` only touches
+not cover this noise. `$samplePriorPredictive(type = "ev")` only touches
 R's stream when its control is unseeded (building the private sampler it
 draws from); with a seeded control it rebuilds the same sampler every
 time and so returns the same draws on every call - vary the seed, or
@@ -2358,20 +2354,19 @@ Row names: every output indexed by observation carries the rows' names
 on its observation margin, on every class below. That covers the stored
 draws (`yhat.train`, `yhat.test`, their means, `s.train`, `s.test`,
 `forestFits` and the latent channels) and what `fitted`, `residuals`,
-`extract`, `predict` and
-[`survivalProbabilities`](https://vdorie.github.io/dbarts/reference/survivalProbabilities.md)
-return. Training rows are named after `subset` and `na.action`: a
-formula fit names them as its model frame does, `"1"` to `"n"` when the
-data has none, as [`lm`](https://rdrr.io/r/stats/lm.html) does; the `x`
-interface takes `rownames(x)`, a data frame's automatic names counting
-as `"1"` to `"n"`, and leaves a matrix without row names unnamed. Test
-rows and `newdata` take their own row names the same way. A
-discrete-time hazard fit names its person-period rows by
+`extract` and `predict` return. Training rows are named after `subset`
+and `na.action`: a formula fit names them as its model frame does, `"1"`
+to `"n"` when the data has none, as
+[`lm`](https://rdrr.io/r/stats/lm.html) does; the `x` interface takes
+`rownames(x)`, a data frame's automatic names counting as `"1"` to
+`"n"`, and leaves a matrix without row names unnamed. Test rows and
+`newdata` take their own row names the same way. A discrete-time hazard
+fit names its person-period rows by
 [`make.unique`](https://rdrr.io/r/base/make.unique.html) over the
 subject names, so a subject `s1` at risk in three periods gives `s1`,
-`s1.1` and `s1.2`, and `survivalProbabilities` names subjects. A fit
-also keeps the names as `row.names.train` and `row.names.test`, absent
-when the rows are unnamed.
+`s1.1` and `s1.2`, and `type = "survival"` names subjects. A fit also
+keeps the names as `row.names.train` and `row.names.test`, absent when
+the rows are unnamed.
 
 Under the default and
 [`bartBT`](https://vdorie.github.io/dbarts/reference/bartBT.md)-compatible
@@ -2395,9 +2390,9 @@ carries `s.train`/`s.test`, posterior draws of the residual scale
 \\s(x)\\ laid out as `yhat.train`/`yhat.test`; see the `variance`
 argument above. A discrete-time hazard fit
 (`family = "hazard"`/`"hazard.logistic"`) additionally carries
-`periods`, the ordered period grid the person-period expansion used;
-[`survivalProbabilities`](https://vdorie.github.io/dbarts/reference/survivalProbabilities.md)
-dispatches its survival-curve branch on it. Under `keepFits = FALSE`,
+`periods`, the ordered period grid the person-period expansion used; the
+survival curves of `type = "survival"` are read on it. Under
+`keepFits = FALSE`,
 `yhat.train`/`yhat.train.mean`/`yhat.test`/`yhat.test.mean`,
 `s.train`/`s.test`, and `forestFits`/`bases`/`basis.terms` are all
 ABSENT (not `NULL` within the list) rather than present-but-empty, a fit
@@ -2544,14 +2539,15 @@ panel to the per-category trace: the posterior median and interval of
 the predicted probability of each observation's OWN observed category
 against that median (a count response with multi-trial rows instead
 plots the observed proportion \\y\_{ik} / n_i\\ against the interval of
-the drawn \\p\_{ik}\\, one point per row-category cell). `plotTree` and
-[`survivalProbabilities`](https://vdorie.github.io/dbarts/reference/survivalProbabilities.md)
-are refused by name (a multinomial fit's trees live on its sampler; it
-has no hazard channel). `extract(object, type = "varcount")` returns the
-per-category split-usage channel described above. `summary(object)`
-pools the per-category mean predicted probability - this family's only
-scalar posterior parameter - into posterior mean/sd, split-Rhat and
-bulk/tail ESS, named `prob[<level>]`, the multinomial analog of
+the drawn \\p\_{ik}\\, one point per row-category cell). Its trees are
+plotted by its sampler, with
+`object$fit$plotTree(treeNum = 1, chainNum = 1, forest = 1)`, on a fit
+made with `keepTrees = TRUE`. `extract(object, type = "varcount")`
+returns the per-category split-usage channel described above.
+`summary(object)` pools the per-category mean predicted probability -
+this family's only scalar posterior parameter - into posterior mean/sd,
+split-Rhat and bulk/tail ESS, named `prob[<level>]`, the multinomial
+analog of
 [`summary.bart`](https://vdorie.github.io/dbarts/reference/summary.bart.md)'s
 \\\sigma\\/k summary.
 
@@ -2623,9 +2619,9 @@ the free thresholds \\\gamma_2, \ldots, \gamma\_{K-1}\\ (\\\gamma_1 =
 the plot degrades to one full-device panel) alongside the
 per-observation latent interval, observations ordered by median
 \\\eta\\, colored by observed level, with dashed reference lines at the
-posterior-median thresholds. `plotTree` and
-[`survivalProbabilities`](https://vdorie.github.io/dbarts/reference/survivalProbabilities.md)
-are refused by name. `extract(object, type = "thresholds")` returns the
+posterior-median thresholds. Its trees are plotted by its sampler, with
+`object$fit$plotTree(treeNum = 1, chainNum = 1)`, on a fit made with
+`keepTrees = TRUE`. `extract(object, type = "thresholds")` returns the
 threshold draws, `threshold[1]` pinned at 0 through `threshold[K - 1]`,
 and `extract(object, type = "varcount")` the per-predictor split-usage
 channel; `summary`'s own default `vars` is
@@ -2689,9 +2685,9 @@ shape held fixed, which `print` names instead) alongside
 [`bartBT`](https://vdorie.github.io/dbarts/reference/bartBT.md)'s own
 gaussian observed-vs-fitted panel, applied to the counts. The shape
 trace shows the kept draws only; the burn-in draws of the shape are not
-stored. `plotTree` and
-[`survivalProbabilities`](https://vdorie.github.io/dbarts/reference/survivalProbabilities.md)
-are refused by name. `extract(object, type = "shape")` returns the
+stored. Its trees are plotted by its sampler, with
+`object$fit$plotTree(treeNum = 1, chainNum = 1)`, on a fit made with
+`keepTrees = TRUE`. `extract(object, type = "shape")` returns the
 per-draw shape \\r\\, `type = "k"` and `"leaf.prior.sd"` the leaf scale
 as on a `"bart"` fit, and `extract(object, type = "varcount")` the
 per-predictor split-usage channel; `summary`'s own default `vars` is
@@ -2738,18 +2734,18 @@ out in that case); the zero part's probability \\\pi(x)\\; the positive
 part on the scale it fit (\\\log y\\ over the \\y \> 0\\ rows); and the
 composed natural-scale mean \\E\[y \mid x\] = \pi e^{f + \sigma^2/2}\\
 over all n rows, the only panel showing the model this family exists
-for. `plotTree` and
-[`survivalProbabilities`](https://vdorie.github.io/dbarts/reference/survivalProbabilities.md)
-are refused by name, naming `object$zero$fit`/`object$positive$fit` as
-the route to the trees. `extract(object, type = "sigma")` returns
-`$positive`'s sigma draws, the only sigma the composition carries;
-`extract(object, type = "k")` and `type = "varcount"` each return a
-list, named `zero`/`positive`, of that component's own draws - each list
-holds both components, a component's draws where its `k` is modeled and
-one number where it is fixed; `type = "leaf.prior.sd"` is the same list
-of each component's own spread (see `bart`'s `k` item).
-`summary(object)` reports both components - `$zero`'s and `$positive`'s
-own
+for. The trees of each part are plotted by its own sampler,
+`object$zero$fit` and `object$positive$fit`, on a fit made with
+`keepTrees = TRUE`, as in
+`object$zero$fit$plotTree(treeNum = 1, chainNum = 1)`.
+`extract(object, type = "sigma")` returns `$positive`'s sigma draws, the
+only sigma the composition carries; `extract(object, type = "k")` and
+`type = "varcount"` each return a list, named `zero`/`positive`, of that
+component's own draws - each list holds both components, a component's
+draws where its `k` is modeled and one number where it is fixed;
+`type = "leaf.prior.sd"` is the same list of each component's own spread
+(see `bart`'s `k` item). `summary(object)` reports both components -
+`$zero`'s and `$positive`'s own
 [`summary.bart`](https://vdorie.github.io/dbarts/reference/summary.bart.md)
 tables, under their own headers - rather than pooling them into one,
 since the two component fits share no parameters.
@@ -2828,7 +2824,7 @@ fit.logit <- bart(y.bin ~ x.bin, family = "logistic",
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000968
+#> total seconds in loop: 0.001077
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 3 2 2 1 3 3 3 2 1 2 2 3 2 3 
@@ -2865,7 +2861,7 @@ fit.shallow <- bart(y.bin ~ x.bin, power = 3, base = 0.5,
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000547
+#> total seconds in loop: 0.000575
 #> 
 #> Tree sizes, last iteration:
 #> [1] 1 2 2 1 1 2 3 1 3 1 1 1 1 1 1 2 1 1 
@@ -2900,7 +2896,7 @@ fit.dart <- bart(y.bin ~ x.bin, split.probs = dart(),
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000795
+#> total seconds in loop: 0.000831
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 1 2 2 2 3 2 2 3 2 2 3 2 2 2 2 2 1 
@@ -2954,7 +2950,7 @@ fit.bcf <- bart(y ~ forest(x1 + x2) + forest(x1 + x2, basis = factor(z)),
 #>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)
 #>   trees: 10, 50; 60 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.001157
+#> total seconds in loop: 0.001258
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 2 3 3 2 4 3 

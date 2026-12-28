@@ -177,6 +177,7 @@ weights can change between draws, for use inside larger MCMC schemes.
   [`sampleTreesFromPrior(`*`<dbartsSampler>`*`)`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)
   [`sampleLeafParametersFromPrior(`*`<dbartsSampler>`*`)`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)
   [`sampleVarianceForestFromPrior(`*`<dbartsSampler>`*`)`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)
+  [`samplePriorPredictive(`*`<dbartsSampler>`*`)`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)
   [`growFromRoot(`*`<dbartsSampler>`*`)`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)
   [`copy(`*`<dbartsSampler>`*`)`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)
   [`show(`*`<dbartsSampler>`*`)`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)
@@ -256,19 +257,10 @@ weights can change between draws, for use inside larger MCMC schemes.
 - [`dbartsDrawLatents()`](https://vdorie.github.io/dbarts/reference/dbartsAugmentation.md)
   [`dbartsWorkingResponse()`](https://vdorie.github.io/dbarts/reference/dbartsAugmentation.md)
   : Augmentation Draws For A Composed Sampler
-- [`samplePriorPredictive()`](https://vdorie.github.io/dbarts/reference/samplePriorPredictive.md)
-  : Draw From The BART Prior
 - [`sparseFactor()`](https://vdorie.github.io/dbarts/reference/sparseFactor.md)
   : Sparse Unordered Factors
 - [`updatePredictorPerObservationJointly()`](https://vdorie.github.io/dbarts/reference/updatePredictorPerObservationJointly.md)
   : Jointly Update a Shared Predictor per Observation Across Samplers
-
-## Survival
-
-Accelerated failure time survival curves.
-
-- [`survivalProbabilities()`](https://vdorie.github.io/dbarts/reference/survivalProbabilities.md)
-  : Survival Probability Draws from a Survival Fit
 
 ## Diagnostics
 
@@ -306,8 +298,6 @@ Names kept reachable for one release past their removal or rename.
   : Embedding dbarts In A Larger Sampler
 - [`na.keepPredictors()`](https://vdorie.github.io/dbarts/reference/na.keepPredictors.md)
   : Drop Rows With A Missing Response, Keep Missing Predictors
-- [`plotTree()`](https://vdorie.github.io/dbarts/reference/plotTree.md)
-  : Plot a Single Tree From a Fitted BART Model
 - [`makeModelMatrixFromDataFrame()`](https://vdorie.github.io/dbarts/reference/makeind.md)
   [`makeind()`](https://vdorie.github.io/dbarts/reference/makeind.md)
   [`makeTestModelMatrix()`](https://vdorie.github.io/dbarts/reference/makeind.md)

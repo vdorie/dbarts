@@ -143,9 +143,8 @@ A list of functions:
   its survival curves replay them. Keeping them takes about 50 MB of
   memory at the defaults, whatever the row count, plus a copy of the
   training data, and adds about 4 MB to a saved file.
-  `keepTrees = FALSE` drops them, and then
-  [`survivalProbabilities`](https://vdorie.github.io/dbarts/reference/survivalProbabilities.md)
-  refuses.
+  `keepTrees = FALSE` drops them, and then the survival curves of the
+  training subjects and of new ones are refused.
 
   A subject is at risk for one row a period, so on the default grid with
   distinct times the rows grow as the square of the subjects (1,000
@@ -229,5 +228,4 @@ fit <- bart(
   family = student(df = 4),
   n.samples = 50L, n.burn = 50L, n.chains = 1L, verbose = FALSE
 )
-#> dbarts: 'bart' is the function 0.9-x called 'bart2', with its own defaults (75 trees; four chains, their draws merged) rather than those of 0.9-x's 'bart' (200 trees, one chain). Call 'bartBT' for the BayesTree-style fit and its defaults. Shown once per session until dbarts 1.1-0.
 ```

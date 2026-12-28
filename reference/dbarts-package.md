@@ -42,8 +42,7 @@ Fits support
 [`summary`](https://vdorie.github.io/dbarts/reference/summary.bart.md);
 see [`bartBT`](https://vdorie.github.io/dbarts/reference/bartBT.md)'s
 ‘Generics’ section for what each returns and on which scale.
-[`survivalProbabilities`](https://vdorie.github.io/dbarts/reference/survivalProbabilities.md)
-turns a survival fit into survival-curve draws.
+`type = "survival"` gives survival-curve draws from a survival fit.
 
 ## Driving the sampler directly
 
@@ -58,9 +57,9 @@ and
 [`dbartsControl`](https://vdorie.github.io/dbarts/reference/dbartsControl.md)
 build its data and control objects,
 [`dbartsPriors`](https://vdorie.github.io/dbarts/reference/dbartsPriors.md)
-its priors, and
-[`samplePriorPredictive`](https://vdorie.github.io/dbarts/reference/samplePriorPredictive.md)
-draws from the prior for calibration before any fitting.
+its priors, and the sampler's
+[`samplePriorPredictive`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)
+method draws from the prior for calibration before any fitting.
 [`dbartsSpec`](https://vdorie.github.io/dbarts/reference/dbartsSpec.md)
 resolves the same specification without constructing a sampler, for
 packages that embed dbarts and supply their own design matrix.

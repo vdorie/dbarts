@@ -172,10 +172,10 @@ summary(fit)
 #>     n.trees = 5L, n.samples = 20L, n.burn = 20L, n.chains = 2L, 
 #>     n.threads = 1L, verbose = FALSE)
 #> 
-#>   variable     mean   median         sd        mad       q5      q95      rhat
-#> 1    sigma 1.067362 1.069271 0.07334557 0.06698795 0.954977 1.180077 0.9736912
+#>   variable     mean   median         sd       mad       q5      q95     rhat
+#> 1    sigma 1.123972 1.117661 0.08626298 0.1030508 1.001099 1.287191 1.143114
 #>   ess_bulk ess_tail
-#> 1  64.0824 49.57265
+#> 1 14.74678 51.13636
 #> (Fixed, not sampled: k = 2)
 # }
 

@@ -46,13 +46,14 @@ plot(
 # S3 method for class 'bart'
 predict(
     object, newdata,
-    type = c("ev", "ppd", "bart", "forest", "sigma"),
+    type = c("ev", "ppd", "bart", "forest", "sigma", "survival"),
     offset = NULL, weights = NULL,
     combineChains = TRUE,
     ci.level = NULL,
     forest = NULL,
     bases = NULL,
     na.action = dbarts::na.keepPredictors,
+    times = NULL,
     n.threads,
     ...)
 
@@ -64,11 +65,12 @@ extract(object, ...)
 extract(
     object,
     type = c("ev", "ppd", "bart", "loglik", "trees", "forest",
-             "sigma", "k", "leaf.prior.sd", "varcount"),
+             "sigma", "k", "leaf.prior.sd", "varcount", "survival"),
     sample = c("train", "test"),
     combineChains = TRUE,
     forest = NULL,
-    contribution = FALSE, ...)
+    contribution = FALSE,
+    times = NULL, ...)
 
 # S3 method for class 'bart'
 fitted(
@@ -369,8 +371,7 @@ family(object, ...)
   observations. Default `TRUE` across `bartBT` and
   [`bart`](https://vdorie.github.io/dbarts/reference/bart.md); the
   number of chains is tracked regardless on the returned object's
-  `n.chains` component (see ‘Value’). On `extract`, `predict` and
-  [`survivalProbabilities`](https://vdorie.github.io/dbarts/reference/survivalProbabilities.md),
+  `n.chains` component (see ‘Value’). On `extract` and `predict`,
   `FALSE` keeps that leading `nchain` margin - length 1 on a one-chain
   fit - rather than dropping it there; a scalar type (`sigma`, `k`, a
   component's `shape`) is then a 1 x samples matrix instead of a plain
@@ -472,8 +473,10 @@ family(object, ...)
   unnamed matrix is read in the fit's column order, with no message.
   Left out (or `NULL`), `predict` returns each `type` at the training
   rows from the draws the fit stored, as `extract` with
-  `sample = "train"` does, and needs no saved trees; an `offset` given
-  then replaces the fit's own at the training rows, one value or one per
+  `sample = "train"` does, and needs no saved trees (`type = "survival"`
+  on a hazard fit is the exception: it gives one curve for each subject
+  and does need them; see ‘Survival Curves’); an `offset` given then
+  replaces the fit's own at the training rows, one value or one per
   training row; `weights` replace the fit's own weights for the training
   rows' `"ppd"` draws, one value or one per training row, acting as they
   do at `newdata` for each family (see `type`); and `bases` replace the
@@ -488,8 +491,9 @@ family(object, ...)
   missing value is always refused. The weights' values are looked at, as
   at `newdata`, by a `"ppd"` draw alone, which refuses those its family
   cannot take, and any other type takes whatever they hold. The bases
-  are checked as at `newdata`. None needs saved trees, and a fit kept
-  without its training draws is refused by name.
+  are checked as at `newdata`. None needs saved trees, but for
+  `type = "survival"` on a hazard fit, and a fit kept without its
+  training draws is refused by name.
 
 - offset:
 
@@ -625,8 +629,18 @@ family(object, ...)
   `sample`: `extract` returns the stored `s.train` or `s.test`, and
   `predict`, which takes `"sigma"` on such a fit only, evaluates the
   variance forest at `newdata` (refusing `weights`, since a case weight
-  does not change \\s(x)\\). For information on extracting trees, see
-  the subsection below.
+  does not change \\s(x)\\). `"survival"` - for `extract` and `predict`,
+  on an aft or a hazard fit alone - gives draws of the probability of
+  surviving past each of `times`; see ‘Survival Curves’. For information
+  on extracting trees, see the subsection below.
+
+- times:
+
+  For `type = "survival"`, the times to give the survival probabilities
+  at: positive numbers on the scale of the response, not its logarithm.
+  An aft fit needs them. A hazard fit gives those of its period grid,
+  `object$periods`, when they are left out. With any other `type` they
+  are refused.
 
 - sample:
 
@@ -781,20 +795,22 @@ family(object, ...)
   also refused on `residuals`, where it would band a constant minus an
   increasing triple and so mislabel two of its three columns; take
   `y - fitted(object, ci.level = )` instead, where the reversal is
-  visible at the call site.
+  visible at the call site. `predict(type = "survival")` refuses it too:
+  take the quantiles of its draws, as in ‘Examples’.
 
 - ...:
 
   Additional arguments passed on to `plot` (via `plot.bart`), or to the
   sampler's `getTrees` method via `extract` when `type` is `"trees"`
   (`chainNums`, `sampleNums`, `treeNums`, `newdata`, `forest`; see
-  ‘Extracting Trees’ below) - the one place a name belonging to a
-  sibling method is still accepted rather than refused. Elsewhere, a
-  name that is a formal on `predict`, `extract`, `fitted`, or
-  `residuals` but foreign to the method actually called is refused by
-  name rather than silently discarded. Any other unrecognized name warns
-  instead - a warning, not an error, so that a subclass method
-  forwarding its own formals through
+  ‘Extracting Trees’ below) - the one place, with
+  `extract(type = "survival")`, which takes `offset` and `na.action`
+  (see ‘Survival Curves’), where a name belonging to a sibling method is
+  still accepted rather than refused. Elsewhere, a name that is a formal
+  on `predict`, `extract`, `fitted`, or `residuals` but foreign to the
+  method actually called is refused by name rather than silently
+  discarded. Any other unrecognized name warns instead - a warning, not
+  an error, so that a subclass method forwarding its own formals through
   [`NextMethod`](https://rdrr.io/r/base/UseMethod.html) is never refused
   for an argument its caller legitimately supplied.
 
@@ -946,8 +962,8 @@ refused by name; `ci.level` is refused too (see its own entry above).
 use with `predict` requires that it be fit with `keeptrees`/`keepTrees`
 as `TRUE`. A fit that keeps its trees stores the sampler's tree and
 generator state at the end of the fit, so it saves and reloads whole,
-`predict`, `extract(type = "trees")` and `plotTree` working on the
-reloaded fit; the same holds for
+`predict`, `extract(type = "trees")` and the sampler's `plotTree`
+working on the reloaded fit; the same holds for
 [`bart`](https://vdorie.github.io/dbarts/reference/bart.md)'s own-class
 families - `family = "multinomial"`, `"ordinal"`, and `"nbinom"` - and
 for each part of a `family = "hurdle.lognormal"` fit. A user who runs
@@ -955,8 +971,8 @@ the kept sampler further calls `storeState()` on it again before saving:
 `bartFit$fit$storeState()`. The state duplicates the trees on the R side
 and can exceed the fit's own sample blocks. A fit whose sampler was
 saved without a stored state reloads, but `predict`,
-`extract(type = "trees")`, and `plotTree` all stop identically, each
-with an error naming `storeState()`.
+`extract(type = "trees")`, and the sampler's `plotTree` all stop
+identically, each with an error naming `storeState()`.
 
 ### Reproducibility
 
@@ -1031,10 +1047,19 @@ can be recovered by examining the column names of
 `extract(fit, "varcount")` for a fitted `bartBT` or `bart` model. See
 the package vignette “Working with dbarts Saved Trees”.
 
+To plot one tree, fit with `keepTrees = TRUE` (`keeptrees` in `bartBT`)
+and call the `plotTree` method of the fit's sampler, as in
+`fit$fit$plotTree(treeNum = 1, chainNum = 1, sampleNum = 3)`; see
+[`dbartsSampler`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md).
+`chainNum` is needed on a fit of more than one chain, as `bart`'s are by
+default. A hurdle fit has two samplers, `fit$zero$fit` and
+`fit$positive$fit`.
+
 A fit made with `keeptrees`/`keepTrees` `FALSE` but a sampler kept
 anyway (`keepSampler = TRUE`, or a `bart` fit with `fit` present per
 ‘Value’ below) still answers `extract(fit, "trees")`, the same fallback
-[`plotTree`](https://vdorie.github.io/dbarts/reference/plotTree.md)
+the sampler's
+[`plotTree`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)
 uses: the frame holds the sampler's CURRENT trees rather than a saved
 history, so it carries no `sample` column and reflects whatever
 predictors and structure the sampler holds at the time of the call, not
@@ -1300,20 +1325,17 @@ returned. In the numeric \\y\\ case, the list has components:
 
   Present only for a fit trained with an offset: the training offset,
   one number per training row (or one number). `predict` with no
-  `newdata` and
-  [`survivalProbabilities`](https://vdorie.github.io/dbarts/reference/survivalProbabilities.md)
-  take the fit's own offset off the stored draws and put the `offset`
-  they are given on, so they need no saved trees. The same element is
-  stored by every fit class
+  `newdata` takes the fit's own offset off the stored draws and puts the
+  `offset` it is given on, so it needs no saved trees. The same element
+  is stored by every fit class
   [`bart`](https://vdorie.github.io/dbarts/reference/bart.md) returns,
   the multinomial one's an n x K matrix.
 
 - `offset.test`:
 
   Present only for a fit with a test set trained with a test offset:
-  that offset, one number per test row. A discrete-time hazard fit's
-  `survivalProbabilities` replaces it when given an offset and no
-  `newdata`.
+  that offset, one number per test row. An `offset` given to
+  `extract(type = "survival", sample = "test")` replaces it.
 
 - `weights`, `weights.test`, `active`, `weights.type`:
 
@@ -1348,16 +1370,14 @@ returned. In the numeric \\y\\ case, the list has components:
   `"response"` and `"link"` are inert for `"aft"` - both return the same
   log-scale linear predictor; neither exponentiates. The
   posterior-median survival time is `exp` of the linear predictor, and
-  [`survivalProbabilities`](https://vdorie.github.io/dbarts/reference/survivalProbabilities.md)
-  gives survival-probability draws. A discrete-time hazard fit
-  (`family = "hazard"`/`"hazard.logistic"`, reachable only through
-  [`bart`](https://vdorie.github.io/dbarts/reference/bart.md)) records
-  the binary link here (`"probit"`/`"logistic"`) - the fit IS that
-  binary fit on the expanded rows - and carries a separate `$periods`
-  element (the ordered period grid); `predict`/`extract` return the
-  per-(subject, period) hazard through the link, and
-  [`survivalProbabilities`](https://vdorie.github.io/dbarts/reference/survivalProbabilities.md)
-  dispatches its survival-curve branch on the `$periods` marker.
+  `type = "survival"` gives survival-probability draws. A discrete-time
+  hazard fit (`family = "hazard"`/`"hazard.logistic"`, reachable only
+  through [`bart`](https://vdorie.github.io/dbarts/reference/bart.md))
+  records the binary link here (`"probit"`/`"logistic"`) - the fit IS
+  that binary fit on the expanded rows - and carries a separate
+  `$periods` element (the ordered period grid); `predict`/`extract`
+  return the per-(subject, period) hazard through the link, and with
+  `type = "survival"` the survival curves on that grid.
 
 - `family.spec`:
 
@@ -1419,6 +1439,78 @@ Scholkopf, Platt and Hoffman, Eds., MIT Press, Cambridge, MA, 265-272.
 
 Friedman, J.H. (1991) Multivariate adaptive regression splines. *The
 Annals of Statistics*, **19**, 1–67.
+
+## Survival Curves
+
+On a fit to survival times -
+[`bart`](https://vdorie.github.io/dbarts/reference/bart.md) with
+`family = "aft"`, `"hazard"` or `"hazard.logistic"` -
+`type = "survival"` gives posterior draws of \\S(t \mid x)\\, the
+probability of surviving past time \\t\\. Any other fit refuses the
+type, and so do `fitted` and `residuals`.
+
+`predict(object, newdata, type = "survival", times = )` gives the curves
+at new rows, and with no `newdata` those of the training subjects.
+`extract(object, type = "survival", times = )` gives those of the
+training subjects too, and with `sample = "test"` those of the test set
+the fit was given.
+
+**Result.** An array of draws \\\times\\ times \\\times\\ subjects. With
+`combineChains = FALSE` the chains come first, as a margin of length 1
+on a fit of one chain. The margin of the times is kept when there is one
+time. The result is draws: take means over them for a curve and
+quantiles for its credible band, as in ‘Examples’.
+
+**Rows.** The rows of `newdata` are subjects, one row for each. On a
+hazard fit this differs from every other `type`, for which `newdata` has
+one row for each subject and period, with a `period` column, and which
+gives results for those rows; for `type = "survival"` leave `period`
+out, since rows that have it are refused, unless the fit's own
+[`offset()`](https://rdrr.io/r/stats/offset.html) term, `offset`
+argument or basis reads a variable of that name. With no `newdata`, too,
+a hazard fit gives one curve for each subject, not one for each of its
+rows.
+
+**An aft fit.** The model is \\\log T = f(x) + \sigma \epsilon\\ with
+\\\epsilon \sim N(0, 1)\\, so \$\$S(t \mid x) = 1 - \Phi\left(\frac{\log
+t - f(x)}{\sigma}\right)\$\$ at each draw of \\f(x)\\, the offset
+included, and \\\sigma\\. A heteroscedastic fit uses its own \\s(x)\\
+for \\\sigma\\. The curves of the training and test subjects are read
+from the draws the fit stored. Those of `newdata` need
+`keepTrees = TRUE`.
+
+**A hazard fit.** The curve is the product \$\$S(t \mid x) = \prod\_{k
+\\:\\ \mathrm{periods}\[k\] \le t} (1 - h(k \mid x)),\$\$ where \\h(k
+\mid x) = g(f(x, k) + o)\\ is the hazard in period \\k\\ through the
+fit's link \\g\\, and \\o\\ is the subject's offset. A subject's
+training rows stop at its own event or censoring, so the trees are read
+again for the later periods, and the training subjects need
+`keepTrees = TRUE` as `newdata` does. It is
+[`bart`](https://vdorie.github.io/dbarts/reference/bart.md)'s default
+for these fits. The test subjects have every period stored and need no
+trees.
+
+**Offsets.** At `newdata` an `offset` acts as for the other types: a
+single value or one per row, added to the fit's
+[`offset()`](https://rdrr.io/r/stats/offset.html) terms and `offset`
+argument evaluated there. Without `newdata` it replaces the fit's own at
+the subjects asked for, one value or one per subject. `extract` takes an
+`offset` for this type alone, and it then replaces that of the training
+or the test subjects, whichever `sample` names. On a hazard fit a
+subject's offset applies in every period. A subject with a missing value
+in its offset is answered by `na.action`, which `extract` also takes for
+this type alone, as a row of `newdata` with a missing value is; see ‘At
+Prediction’ in
+[`na.keepPredictors`](https://vdorie.github.io/dbarts/reference/na.keepPredictors.md).
+
+**Bases.** A hazard fit of several forests takes `bases` in `predict`,
+one value per subject, which applies in every period; for the other
+types it is one value per row of `newdata`. The training subjects keep
+their own when it is left out. `extract` takes no `bases`: where the
+fit's basis was replaced with `$setForestBasis`, call `predict` with no
+`newdata`.
+
+`weights`, `ci.level` and `forest` are refused with this type.
 
 ## Calling `extract`
 
@@ -1516,7 +1608,7 @@ bartFit <- bartBT(x, y)
 #> iteration: 800 (of 1000)
 #> iteration: 900 (of 1000)
 #> iteration: 1000 (of 1000)
-#> total seconds in loop: 0.115410
+#> total seconds in loop: 0.125215
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 2 2 3 2 2 2 2 2 2 1 2 2 2 3 2 3 3 
@@ -1593,4 +1685,37 @@ draws.strat <- sampler.strat$run(20L, 20L)
 stratum <- rep(0, n)
 sampler.strat$setActiveRows(stratum)
 draws.empty <- sampler.strat$run(0L, 5L)
+
+## survival curves from a fit to right-censored times
+set.seed(42)
+n <- 100L
+x.surv <- matrix(runif(n * 2L), n, 2L)
+eventTime <- exp(x.surv[, 1L] + 0.5 * rnorm(n))
+censorTime <- exp(x.surv[, 1L] + 0.25 + 0.5 * rnorm(n))
+status <- as.numeric(eventTime <= censorTime)
+observedTime <- pmin(eventTime, censorTime)
+
+fit.surv <- bart(x.surv, cbind(observedTime, status), family = "aft",
+                 n.trees = 25L, n.burn = 50L, n.samples = 100L,
+                 n.chains = 1L, n.threads = 1L, keepTrees = TRUE,
+                 verbose = FALSE)
+#> dbarts: 'bart' is the function 0.9-x called 'bart2', with its own defaults (75 trees; four chains, their draws merged) rather than those of 0.9-x's 'bart' (200 trees, one chain). Call 'bartBT' for the BayesTree-style fit and its defaults. Shown once per session until dbarts 1.1-0.
+
+## at two new subjects: draws x times x subjects
+x.new <- rbind(c(0.2, 0.5), c(0.8, 0.5))
+surv <- predict(fit.surv, x.new, type = "survival", times = c(0.5, 1, 2))
+dim(surv)
+#> [1] 100   3   2
+
+## posterior-mean curve and 90% band of the first of them
+apply(surv[, , 1L], 2L, mean)
+#> [1] 0.9751743 0.7517750 0.2685297
+apply(surv[, , 1L], 2L, quantile, probs = c(0.05, 0.95))
+#>          [,1]      [,2]       [,3]
+#> 5%  0.9243521 0.5399018 0.09569159
+#> 95% 0.9987912 0.9291967 0.51540985
+
+## the training subjects, from the draws the fit stored
+dim(extract(fit.surv, type = "survival", times = c(0.5, 1, 2)))
+#> [1] 100   3 100
 ```

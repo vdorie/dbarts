@@ -418,23 +418,23 @@ dbarts(
   are not supported. Under `"aft"` the model is \\\log T = f(x) +
   s(x)\epsilon\\, so the dispersion of log survival time varies with
   \\x\\ and each right-censored observation's latent log-time is redrawn
-  at its own \\s(x_i)\\;
-  [`survivalProbabilities`](https://vdorie.github.io/dbarts/reference/survivalProbabilities.md)
-  then divides by that surface rather than a scalar.
-  `family = student()` residuals are also refused together with
-  `variance`. The per-tree leaf prior is calibrated from the residual
-  prior's (`family = gaussian(sigma = )`) hyperparameters so that a
-  constant variance surface reproduces the homoscedastic `sigma`
-  posterior. With two or more variance trees that calibration matches
-  the prior mean of \\\sigma^2\\, which is finite only above `df` 2, so
-  a `chisq()` residual prior of `df` 2 or below is refused there, at
-  creation and by `setModel`; a variance forest of one tree takes the
-  residual prior itself, at any `df`. The fit gains posterior draws
-  `s.train`/`s.test` of \\s(x)\\, and `predict` attaches an `"s"`
-  attribute with \\s(x)\\ at new predictors, of the shape of the values
-  it returns. \\s(x)\\ is the fit's residual scale wherever one is
-  reported or drawn at: `extract(type = "loglik")` scores at
-  \\s(x_i)/\sqrt{w_i}\\, `type = "ppd"` draws its noise there, and
+  at its own \\s(x_i)\\; the survival curves of
+  [`predict`](https://vdorie.github.io/dbarts/reference/bartBT.md)`(type = "survival")`
+  then divide by that surface rather than a scalar. `family = student()`
+  residuals are also refused together with `variance`. The per-tree leaf
+  prior is calibrated from the residual prior's
+  (`family = gaussian(sigma = )`) hyperparameters so that a constant
+  variance surface reproduces the homoscedastic `sigma` posterior. With
+  two or more variance trees that calibration matches the prior mean of
+  \\\sigma^2\\, which is finite only above `df` 2, so a `chisq()`
+  residual prior of `df` 2 or below is refused there, at creation and by
+  `setModel`; a variance forest of one tree takes the residual prior
+  itself, at any `df`. The fit gains posterior draws `s.train`/`s.test`
+  of \\s(x)\\, and `predict` attaches an `"s"` attribute with \\s(x)\\
+  at new predictors, of the shape of the values it returns. \\s(x)\\ is
+  the fit's residual scale wherever one is reported or drawn at:
+  `extract(type = "loglik")` scores at \\s(x_i)/\sqrt{w_i}\\,
+  `type = "ppd"` draws its noise there, and
   [`summary.bart`](https://vdorie.github.io/dbarts/reference/summary.bart.md)
   summarizes `mean.s` in place of `sigma`; `extract` and `predict`
   return it as `type = "sigma"`. Such a fit carries no `sigma` or
@@ -799,8 +799,9 @@ dbarts(
   two-column `(time, status)` matrix or data frame (status 1 an event, 0
   right-censored; logical status also works, factor status does not),
   and
-  [`survivalProbabilities`](https://vdorie.github.io/dbarts/reference/survivalProbabilities.md)
-  produces survival-probability draws. Fits and predictions are on the
+  [`predict`](https://vdorie.github.io/dbarts/reference/bartBT.md)`(type = "survival")`
+  on a [`bart`](https://vdorie.github.io/dbarts/reference/bart.md) fit
+  gives survival-probability draws. Fits and predictions are on the
   log-time scale (\\E\[\log T \mid x\]\\), not the time scale. A `Surv`
   response selects `"aft"` automatically when `family` is `"auto"`; an
   explicitly conflicting family (e.g. `"gaussian"`) with a `Surv`
@@ -924,16 +925,17 @@ dbarts(
   event in its first period, is fitted, with one warning saying so; the
   prior alone then drives the hazards toward 0 or 1, and the survival
   curves sit where the prior puts them. Survival curves come from
-  [`survivalProbabilities`](https://vdorie.github.io/dbarts/reference/survivalProbabilities.md),
-  which requires `keepTrees` unless reading a stored `test` set with
-  `sample = "test"` (below); `bart` reports the fit with its `$periods`
-  grid, and its `$family` records the binary link. Both interfaces
-  accept a `test` set, person-period-expanded on the SAME period grid as
-  training (no event time - every subject expands to every period);
-  [`survivalProbabilities`](https://vdorie.github.io/dbarts/reference/survivalProbabilities.md)
-  with `sample = "test"` then reads its hazards straight off the fit
-  with no `keepTrees` needed (the call with no `newdata` is always the
-  training subjects).
+  [`bart`](https://vdorie.github.io/dbarts/reference/bart.md)'s fit by
+  `type = "survival"` of
+  [`predict`](https://vdorie.github.io/dbarts/reference/bartBT.md) and
+  [`extract`](https://vdorie.github.io/dbarts/reference/bartBT.md),
+  which requires `keepTrees` unless reading a stored `test` set (below);
+  `bart` reports the fit with its `$periods` grid, and its `$family`
+  records the binary link. Both interfaces accept a `test` set,
+  person-period-expanded on the SAME period grid as training (no event
+  time - every subject expands to every period);
+  `extract(type = "survival", sample = "test")` then reads its hazards
+  straight off the fit with no `keepTrees` needed.
 
   `"hurdle.lognormal"` fits a semicontinuous two-part (hurdle) model for
   a non-negative response with exact zeros: a zero-part probit fit of

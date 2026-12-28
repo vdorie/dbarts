@@ -114,8 +114,7 @@
     <div class="section level2">
     <h2 id="at-prediction">At Prediction<a class="anchor" aria-label="anchor" href="#at-prediction"></a></h2>
     <p>Every <code>predict</code> method on a fit (<code><a href="bartBT.html">predict.bart</a></code> and
-  <code><a href="bart.html">bart</a></code>'s four own classes) and
-  <code><a href="survivalProbabilities.html">survivalProbabilities</a></code> take an <code>na.action</code> for
+  <code><a href="bart.html">bart</a></code>'s four own classes) takes an <code>na.action</code> for
   <code>newdata</code>, defaulting to this function; <code>NULL</code> applies no
   action, which on new data gives the default's result, and <code>getOption("na.action")</code> is never consulted.</p>
 <p>A missing value in <code>newdata</code> is <em>routable</em> when its column can
@@ -173,9 +172,9 @@
   and with the rows dropped it is that of the call on the rows kept (except
   for a multinomial fit on a matrix of counts, whose own rows draw a count
   vector each where <code>newdata</code> draws one category), and a
-  single missing value is always an error. <code>survivalProbabilities</code>
-  answers a missing value in the <code>offset</code> it is given for the fit's own
-  subjects in the same way. The sampler's own
+  single missing value is always an error. <code>extract(type = "survival")</code>
+  takes an <code>offset</code> and an <code>na.action</code> too, for the fit's own
+  subjects, and works in the same way. The sampler's own
   <code>predict</code>, <code>predictForests</code> and <code>getTrees</code> methods take no
   <code>na.action</code>, keep the default, and check no per-row
   <code>offset.test</code> for a missing value at all: an <code>NA</code> there reaches
@@ -190,8 +189,7 @@
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>
     <div class="dont-index"><p><code><a href="https://rdrr.io/r/stats/na.fail.html" class="external-link">na.omit</a></code>, <code><a href="https://rdrr.io/r/stats/na.fail.html" class="external-link">na.exclude</a></code>, <code><a href="https://rdrr.io/r/stats/nafns.html" class="external-link">naresid</a></code>,
-  <code><a href="bart.html">bart</a></code>, <code><a href="dbartsData.html">dbartsData</a></code>,
-  <code><a href="survivalProbabilities.html">survivalProbabilities</a></code></p></div>
+  <code><a href="bart.html">bart</a></code>, <code><a href="dbartsData.html">dbartsData</a></code></p></div>
     </div>
 
     <div class="section level2">

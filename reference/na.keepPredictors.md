@@ -91,11 +91,9 @@ above never make it.
 Every `predict` method on a fit
 ([`predict.bart`](https://vdorie.github.io/dbarts/reference/bartBT.md)
 and [`bart`](https://vdorie.github.io/dbarts/reference/bart.md)'s four
-own classes) and
-[`survivalProbabilities`](https://vdorie.github.io/dbarts/reference/survivalProbabilities.md)
-take an `na.action` for `newdata`, defaulting to this function; `NULL`
-applies no action, which on new data gives the default's result, and
-`getOption("na.action")` is never consulted.
+own classes) takes an `na.action` for `newdata`, defaulting to this
+function; `NULL` applies no action, which on new data gives the
+default's result, and `getOption("na.action")` is never consulted.
 
 A missing value in `newdata` is *routable* when its column can hold
 missing values: it had them in training or, on a sampler, has been given
@@ -163,12 +161,12 @@ seed a posterior predictive draw is that of the call at `newdata` with
 the same action, and with the rows dropped it is that of the call on the
 rows kept (except for a multinomial fit on a matrix of counts, whose own
 rows draw a count vector each where `newdata` draws one category), and a
-single missing value is always an error. `survivalProbabilities` answers
-a missing value in the `offset` it is given for the fit's own subjects
-in the same way. The sampler's own `predict`, `predictForests` and
-`getTrees` methods take no `na.action`, keep the default, and check no
-per-row `offset.test` for a missing value at all: an `NA` there reaches
-the engine unrouted.
+single missing value is always an error. `extract(type = "survival")`
+takes an `offset` and an `na.action` too, for the fit's own subjects,
+and works in the same way. The sampler's own `predict`, `predictForests`
+and `getTrees` methods take no `na.action`, keep the default, and check
+no per-row `offset.test` for a missing value at all: an `NA` there
+reaches the engine unrouted.
 
 ## Value
 
@@ -182,8 +180,7 @@ unchanged when no response value is missing.
 [`na.exclude`](https://rdrr.io/r/stats/na.fail.html),
 [`naresid`](https://rdrr.io/r/stats/nafns.html),
 [`bart`](https://vdorie.github.io/dbarts/reference/bart.md),
-[`dbartsData`](https://vdorie.github.io/dbarts/reference/dbartsData.md),
-[`survivalProbabilities`](https://vdorie.github.io/dbarts/reference/survivalProbabilities.md)
+[`dbartsData`](https://vdorie.github.io/dbarts/reference/dbartsData.md)
 
 ## Examples
 

@@ -276,7 +276,7 @@ for the augmentation helpers,
 for the calibration check,
 [`updatePredictorPerObservationJointly`](https://vdorie.github.io/dbarts/reference/updatePredictorPerObservationJointly.md)
 for the shared-predictor sweep, and
-[`samplePriorPredictive`](https://vdorie.github.io/dbarts/reference/samplePriorPredictive.md)
+[`samplePriorPredictive`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)
 for inspecting a prior before fitting.
 
 ## Examples

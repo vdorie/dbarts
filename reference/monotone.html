@@ -111,7 +111,7 @@ The constructor is not exported: it resolves by bare name inside the
 </dl><p><code>"joint"</code> is the default because in a simulation study the two
   priors fit alike, and <code>"joint"</code> never counts leaf orderings while
   sampling, so its moves are never slow. (Drawing leaf values from the prior,
-  as <code>samplePriorPredictive</code> does, counts under either prior.) Under
+  as the sampler's <code><a href="dbartsSampler-class.html">samplePriorPredictive</a></code> does, counts under either prior.) Under
   either prior a constrained fit takes several times the time per sweep of
   the same fit without the constraint: 4.5 to 8.5 times in that study.</p>
 <p>With very few trees a constrained sampler moves slowly between tree

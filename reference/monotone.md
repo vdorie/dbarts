@@ -61,10 +61,12 @@ trees is too. The two priors differ in where the constraint acts.
 
 `"joint"` is the default because in a simulation study the two priors
 fit alike, and `"joint"` never counts leaf orderings while sampling, so
-its moves are never slow. (Drawing leaf values from the prior, as
-`samplePriorPredictive` does, counts under either prior.) Under either
-prior a constrained fit takes several times the time per sweep of the
-same fit without the constraint: 4.5 to 8.5 times in that study.
+its moves are never slow. (Drawing leaf values from the prior, as the
+sampler's
+[`samplePriorPredictive`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)
+does, counts under either prior.) Under either prior a constrained fit
+takes several times the time per sweep of the same fit without the
+constraint: 4.5 to 8.5 times in that study.
 
 With very few trees a constrained sampler moves slowly between tree
 shapes under either prior: a tree that has picked up extra splits tends
