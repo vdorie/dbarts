@@ -12070,6 +12070,13 @@ The rule: (c); the same setting in `bart_args` governs, as for `power`. Values f
 Not built (board: bartcause-tree-settings). See also: [dec-B887], [dec-B512], [dec-B1078].
 Record: scratch/close-out-2026-12-27/rulings.md; check/C92.md there. Marked: ruled by the maintainer, 2026-12-27. [dec-B1095]
 
+**predict() at new rows stops once a forest's basis has been replaced, and asks for `bases`**
+`f$fit$setForestBasis(2, ~ I(d$x2 * k))` and a run on a fit made with another `k`: predict() multiplies the new draws by the first fit's basis, with no message, and gives about half the size (0.40, 1.57, 1.18, 0.31 for 1.03, 3.47, 2.76, 0.99). New with dec-A731 (calls 1 and 8); 0.9-34 had no forests. Shown: (a) keep; (b) remember the value of `k` at the replacement; (c) stop, name the forest and ask for `bases`, recommended. The maintainer, 2026-12-27: "(c)"
+The rule: (c). Putting the fit's own values back, as after a rejected proposal, clears the stop. The alternatives were (a) and (b); (b) leaves a basis given as numbers or by other code silently wrong. The cost is that the user writes the basis out for the new rows.
+The coordinator's reading: every call that predicts at new rows on such a fit follows, pdbart (which stops already) and the survival curves among them; the training rows' fits, which the sampler holds, are not touched.
+Not built (board: replaced-basis-stop). See also: [dec-B1092], [dec-B1060].
+Record: scratch/close-out-2026-12-27/rulings.md; check/C101.md there. Marked: ruled by the maintainer, 2026-12-27. [dec-B1096]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
