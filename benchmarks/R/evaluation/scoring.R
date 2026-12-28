@@ -151,7 +151,20 @@ scoreGroups <- function(icate, tau, g, sdDraws, sdGroup, sdY) {
 # they are settled: four chains, below 1.01, above 400 (Vehtari 2021). A
 # quantity that never moves has no R-hat, and is not settled.
 mixingOf <- function(draws) {
-  read <- vapply(
+  read <- readChains(draws)
+  worst <- c(
+    rhat = max(read[1L, ]),
+    essBulk = min(read[2L, ]),
+    essTail = min(read[3L, ])
+  )
+  settled <- dim(draws)[1L] >= 4L &&
+    isTRUE(worst[[1L]] < 1.01 && worst[[2L]] > 400 && worst[[3L]] > 400)
+  c(worst, settled = as.numeric(settled))
+}
+
+# R-hat, bulk and tail effective draws, one column a quantity.
+readChains <- function(draws) {
+  vapply(
     seq_len(dim(draws)[3L]),
     function(j) {
       x <- t(matrix(draws[,, j], dim(draws)[1L]))
@@ -163,21 +176,22 @@ mixingOf <- function(draws) {
     },
     numeric(3L)
   )
-  worst <- c(
-    rhat = max(read[1L, ]),
-    essBulk = min(read[2L, ]),
-    essTail = min(read[3L, ])
-  )
-  settled <- dim(draws)[1L] >= 4L &&
-    isTRUE(worst[[1L]] < 1.01 && worst[[2L]] > 400 && worst[[3L]] > 400)
-  c(worst, settled = as.numeric(settled))
 }
 
 ## ------------------------------------------------------- over data sets
 
-estimate <- function(value, error, df = Inf, lo = NA_real_, hi = NA_real_) {
+# `at` is the probability below an interval's upper end: more than .975 where
+# several intervals are held together (Bonferroni).
+estimate <- function(
+  value,
+  error,
+  df = Inf,
+  lo = NA_real_,
+  hi = NA_real_,
+  at = 0.975
+) {
   if (is.na(lo) && is.finite(error)) {
-    half <- stats::qt(0.975, df) * error
+    half <- stats::qt(at, df) * error
     lo <- value - half
     hi <- value + half
   }
@@ -207,17 +221,19 @@ meansOver <- function(X, settings = NULL) {
 
 # A mean over data sets and its Monte Carlo error (Morris 2019, Table 6). Where
 # every one agrees the spread is not estimated, so the error is NA and never 0.
-meanOver <- function(x, settings = NULL) {
+meanOver <- function(x, settings = NULL, at = 0.975) {
   m <- meansOver(x, settings)
   known <- m$df > 0 && sd(x) > 0 && m$var > 0
-  estimate(m$mean, if (known) sqrt(m$var[1L]) else NA_real_, m$df)
+  estimate(m$mean, if (known) sqrt(m$var[1L]) else NA_real_, m$df, at = at)
 }
 
 # The coverage of one effect a data set: Morris's error, which is 0 at a share
 # of 0 or 1, and Wilson's (1927) interval, which is not empty there.
-shareOver <- function(x) {
+shareOver <- function(x, at = 0.975) {
   n <- length(x)
-  ends <- suppressWarnings(stats::prop.test(sum(x), n, correct = FALSE))
+  ends <- suppressWarnings(
+    stats::prop.test(sum(x), n, conf.level = 2 * at - 1, correct = FALSE)
+  )
   ends <- as.vector(ends$conf.int)
   error <- sqrt(mean(x) * (1 - mean(x)) / n)
   estimate(mean(x), error, lo = ends[1L], hi = ends[2L])
@@ -245,7 +261,7 @@ rootMeanSquareOver <- function(error) {
 # is half the log of a ratio of paired means, those of the squared errors, whose
 # interval is Fieller's (Franz 2007). It has no upper end where the reference's
 # mean is not told from 0, which happens with few data sets.
-rootRatioOver <- function(error, reference, settings = NULL) {
+rootRatioOver <- function(error, reference, settings = NULL, at = 0.975) {
   m <- meansOver(cbind(error, reference)^2, settings)
   x <- m$mean[[1L]]
   y <- m$mean[[2L]]
@@ -253,7 +269,7 @@ rootRatioOver <- function(error, reference, settings = NULL) {
   if (m$df < 1L || all(error^2 == reference^2)) {
     return(estimate(value, NA_real_))
   }
-  shrink <- stats::qt(0.975, m$df)^2
+  shrink <- stats::qt(at, m$df)^2
   a <- y^2 - shrink * m$var[2L, 2L]
   b <- x * y - shrink * m$var[1L, 2L]
   c <- x^2 - shrink * m$var[1L, 1L]
@@ -265,8 +281,8 @@ rootRatioOver <- function(error, reference, settings = NULL) {
   estimate(value, NA_real_, lo = ends[1L], hi = ends[2L])
 }
 
-pairedOver <- function(x, reference, settings = NULL) {
-  meanOver(x - reference, settings)
+pairedOver <- function(x, reference, settings = NULL, at = 0.975) {
+  meanOver(x - reference, settings, at)
 }
 
 # How far the same log ratio moves when each setting is left out in turn.
