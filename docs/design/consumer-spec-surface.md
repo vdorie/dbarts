@@ -19,7 +19,8 @@ the control and model SEXPs plus a family string: `bartcore.n.categories` (ordin
 `interaction.max.order`, `interaction.forbidden`, `block.of.column`,
 `block.tree.counts`. All three SEXPs cross `dbarts_sampler_create(control, model,
 data, family)` untouched, so the flat C API can in principle reach the whole
-single-forest feature set.
+single-forest feature set. (Each has since become a declared slot of the model
+or the data object, the constraints and `resid.df` last, 2026-12-28.)
 
 In practice it cannot, because ATTACHING those attributes is unexported logic living
 in the body of `dbarts()`. The only consumer to try (stan4bart) resolved it by

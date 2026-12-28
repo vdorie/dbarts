@@ -106,8 +106,14 @@ The control's slots, lines naming the slot on any object: `@n.trees` R 39, tinyt
 (xbart, rbart, partial dependence), tinytest 11; `@useQuantiles` R 15, tinytest 13; `@n.cuts` R 23 (a control's is
 copied to `data@n.cuts` by `dbarts()`, `dbartsSpec()` and `xbart()`). Since slice 1a the bridge reads none on a
 control. Provenance records: `dbarts.supplied` (the names a
-`dbartsControl()` call carried, read by [`controlSuppliedSlots`](../../R/dbarts.R)) and `dbarts.stated` (what
+`dbartsControl()` call carried) and `dbarts.stated` (what
 the caller stated of the plain forest's arguments, [`plainForestStated`](../../R/model.R)).
+
+Since 2026-12-28 (dec-B972) none of the control's records is an attribute of it. The names a call carried, the
+written cut count and the mirror are its slots `supplied`, `n.cuts` and `mirror`; what a wrapper hands on for one
+call (`dbarts.stated`, `dbarts.carried` and the flat count and cut settings below) is beside the control, on a
+[`dbartsHandedControl`](../../R/A_class.R) no sampler holds. The mark on the five settings a caller left out
+stays on their values, since only a mark there tells an assignment of the same value from none.
 
 Constructor calls: of 753 `dbartsControl(` calls in R/, inst/, benchmarks/, man/ and vignettes/, those naming
 `n.trees`, `n.cuts`, `useQuantiles` number 401, 19, 10 in tinytest; 59, 25, 7 in benchmarks; 15, 1, 1 in man;

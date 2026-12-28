@@ -102,7 +102,7 @@ The spellings below are the tip's, with a tilde on a basis; push 3 drops it.
   no-basis forest stating 7 gives 7, as man/forest.Rd says.
 - What is stated. `bart()` builds its own control, which always names a count, and always hands
   `dbarts()` a tree prior, so `dbarts()` cannot tell what `bart()`'s caller wrote. A control records the
-  arguments its constructor was given ([`controlSuppliedSlots`](../../R/dbarts.R)):
+  arguments its constructor was given (its `supplied` slot):
   `dbartsControl(n.trees = 75L)` records `n.trees`, through `do.call` and through a wrapper that forwards
   its own default too. So a named 75 is told from an untouched control at the tip. Not told apart: a slot
   edited back to 75, and `new("dbartsControl")`.
@@ -385,7 +385,7 @@ z, and "the table" is each forest's count from the engine and its base and power
     arguments its caller stated (the count, flat or through a control that speaks for it as
     [`mergeFrontDoorControl`](../../R/dbarts.R) judges; the tree prior or a retired shorthand of it; the
     leaf prior or `k`), on the control it hands over, and [`resolveSamplerSpec`](../../R/spec.R) reads the
-    record and removes it; without one it reads the control ([`controlSuppliedSlots`](../../R/dbarts.R),
+    record and removes it; without one it reads the control (its `supplied` slot,
     or a count that is not the constructor's default) and the call. Tests, on an all-basis model, each
     refused or created as "The rule" says: `bart()` with nothing, `n.trees = 75L`, `n.trees = 100L`, a
     partial name, `do.call`, a wrapper forwarding its own default, `control = dbartsControl()`,
