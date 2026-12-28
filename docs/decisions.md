@@ -12026,6 +12026,13 @@ The coordinator's reading: extract() for the stored rows, and no alias. The alte
 Not built (board: export-three-fewer). See also: [dec-B1081], [dec-B803].
 Record: scratch/close-out-2026-12-27/rulings.md; check/C123.md there. Marked: ruled by the maintainer, 2026-12-27. [dec-B1088]
 
+**Predicting from a data frame takes plain columns by name; the sampler's other slower calls stay as they are**
+Eight sampler calls take longer than in 0.9-34 at 200 rows, since they check more; a step of a loop takes less. The maintainer had been told of the eight and that work had stopped there. Shown: (a) leave them; (b) mend `$predict()` of a data frame (0.74 ms, was 0.37) and `$setPredictor()` of a column (0.14, was 0.04), recommended; (c) those two and `$setModel()`. He asked "Is the change you would make to setModel worth it on its own merits?" (no: a second reading of `k` and `sd`, for a call seldom in a loop) and "And would (b) make the code worse too?" (the column's half would: a second path beside the general one, for about 0.1 seconds a chain of bairrtt). The recommendation became: `$predict()` of a data frame alone. Tried in memory, it takes 0.19 ms where it took 0.33 on the laptop, with the same answers.
+The maintainer, 2026-12-27: "Use youre revised recommendation. If pulling from a data frame like that can be extended to any other calls or if the calls are inconsistent somehow, fix them too."
+The rule: where every term the fit reads is a plain column, new rows given as a data frame are read by name, with no replay of the formula; a computed term is replayed as now. The same is done in every other call that reads a user's data frame where it applies, and where those calls treat a data frame differently from one another they are made to agree. `$setPredictor()` of one column, `$setModel()` and `$setControl()` stay. The alternatives were (a) to (c). The cost is one condition in the reader of new rows.
+Not built (board: frame-by-name). See also: [dec-B987], [dec-B1088].
+Record: scratch/close-out-2026-12-27/rulings.md; check/C26.md and check/predict-plain.R there. Marked: ruled by the maintainer, 2026-12-27. [dec-B1089]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
