@@ -661,6 +661,7 @@ buildSamplerPriors <- function(matchedCall, nodeK) {
 buildHostSamplerCall <- function(
   matchedCall,
   control,
+  beside,
   priors,
   family,
   sigest
@@ -671,9 +672,14 @@ buildHostSamplerCall <- function(
     callFormals = formals(dbarts::bart)
   )
   # the count and the cut settings go flat, and what the caller stated of them
-  # rides beside the control: a wrapper's default is never a statement
-  samplerCall[names(control@flat)] <- control@flat
-  samplerCall$control <- control
+  # goes beside the control: a wrapper's default is never a statement
+  samplerCall[names(beside$flat)] <- beside$flat
+  samplerCall$control <- new(
+    "dbartsHandedControl",
+    control = control,
+    stated = beside$stated,
+    carried = beside$carried
+  )
   samplerCall$n.samples <- NULL
   samplerCall$leaf.prior <- priors$leaf.prior
   if (!missing(family)) {
@@ -1427,7 +1433,7 @@ bart <- function(
     if (!missing(useQuantiles)) useQuantiles,
     orNull = FALSE
   )
-  carried <- NULL
+  carried <- list()
   if (!is.null(suppliedControl)) {
     read <- readWrittenCopies(suppliedControl, flatCopies, released$carried)
     flatCopies <- read$flat
@@ -1435,13 +1441,8 @@ bart <- function(
   }
   defaults <- formals(dbarts::bart)[controlWrittenNames]
   defaults[names(flatCopies)] <- flatCopies
-  control <- new(
-    "dbartsHandedControl",
-    control,
-    stated = stated,
-    carried = carried,
-    flat = defaults
-  )
+  # what goes to dbarts() beside the control (buildHostSamplerCall)
+  beside <- list(stated = stated, carried = carried, flat = defaults)
   # the retired flat spelling of the mixture wins over the control's slot, as
   # every other flat name does - unless the control's own call NAMED that slot,
   # which is one setting written twice and is refused by name. A slot merely
@@ -1816,6 +1817,7 @@ bart <- function(
           matchedCall,
           callingEnv,
           control,
+          beside,
           y,
           levels,
           sigest,
@@ -1868,6 +1870,7 @@ bart <- function(
             matchedCall,
             callingEnv,
             control,
+            beside,
             y,
             sigest,
             combineChains,
@@ -1912,6 +1915,7 @@ bart <- function(
           matchedCall,
           callingEnv,
           control,
+          beside,
           combineChains,
           keepSampler = keepSampler,
           samplerOnly = samplerOnly,
@@ -1946,6 +1950,7 @@ bart <- function(
           matchedCall,
           callingEnv,
           control,
+          beside,
           combineChains,
           keepSampler = keepSampler,
           samplerOnly = samplerOnly,
@@ -2051,6 +2056,7 @@ bart <- function(
   samplerCall <- buildHostSamplerCall(
     matchedCall,
     control,
+    beside,
     priors,
     sigest = sigest
   )
@@ -2758,6 +2764,7 @@ bart2Multinomial <- function(
   matchedCall,
   callingEnv,
   control,
+  beside,
   y,
   sigest,
   combineChains,
@@ -2785,6 +2792,7 @@ bart2Multinomial <- function(
   samplerCall <- buildHostSamplerCall(
     matchedCall,
     control,
+    beside,
     priors,
     family = "multinomial",
     sigest = sigest
@@ -2869,6 +2877,7 @@ bart2MultinomialCounts <- function(
   matchedCall,
   callingEnv,
   control,
+  beside,
   y,
   levels,
   sigest,
@@ -2893,6 +2902,7 @@ bart2MultinomialCounts <- function(
   samplerCall <- buildHostSamplerCall(
     matchedCall,
     control,
+    beside,
     priors,
     family = "multinomial",
     sigest = sigest
@@ -3141,6 +3151,7 @@ bart2Ordinal <- function(
   matchedCall,
   callingEnv,
   control,
+  beside,
   combineChains,
   keepSampler = FALSE,
   samplerOnly = FALSE,
@@ -3153,6 +3164,7 @@ bart2Ordinal <- function(
   samplerCall <- buildHostSamplerCall(
     matchedCall,
     control,
+    beside,
     priors,
     family = "ordinal"
   )
@@ -3322,6 +3334,7 @@ bart2Negbin <- function(
   matchedCall,
   callingEnv,
   control,
+  beside,
   combineChains,
   keepSampler = FALSE,
   samplerOnly = FALSE,
@@ -3334,6 +3347,7 @@ bart2Negbin <- function(
   samplerCall <- buildHostSamplerCall(
     matchedCall,
     control,
+    beside,
     priors,
     family = "nbinom"
   )
@@ -5351,7 +5365,6 @@ bartBT <- function(
     ),
     remedy = FALSE
   )
-  control <- new("dbartsHandedControl", control, stated = stated)
   matchedCall <- if (keepcall) match.call() else call("NULL")
   control@call <- expandForwardedCall(matchedCall, parent.frame())
   control@n.burn <- control@n.burn %/% control@n.thin
@@ -5411,7 +5424,7 @@ bartBT <- function(
     base = base,
     leaf.prior = leaf.prior,
     family = family,
-    control = control,
+    control = new("dbartsHandedControl", control = control, stated = stated),
     n.trees = ntree,
     n.cuts = numcut,
     useQuantiles = as.logical(usequants),

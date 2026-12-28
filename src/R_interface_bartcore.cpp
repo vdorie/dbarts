@@ -1924,7 +1924,23 @@ const char* monotoneModelChangeRefusal(const bartcore::SamplerShape& shape,
   return nullptr;
 }
 
+/// Refuses a constraint that has lost one of its two slots, which would read
+/// as another model: none, or blocks with no column to put in them.
+void refuseHalfConstraint(SEXP modelExpr) {
+  static const char* const pairs[][2] = {
+    { "monotone", "monotone.prior" },
+    { "interaction.max.order", "interaction.forbidden" },
+    { "block.of.column", "block.tree.counts" }
+  };
+  for (const auto& pair : pairs)
+    if (Rf_isNull(modelRecord(modelExpr, pair[0])) !=
+        Rf_isNull(modelRecord(modelExpr, pair[1])))
+      Rf_error("the model's '%s' and '%s' must be set together", pair[0],
+               pair[1]);
+}
+
 void parseModel(ParsedModel& model, SEXP modelExpr, size_t numPredictors) {
+  refuseHalfConstraint(modelExpr);
   SEXP slotExpr;
   PROTECT_INDEX slotIndex;
   PROTECT_WITH_INDEX(R_NilValue, &slotIndex);
@@ -2243,7 +2259,10 @@ bool parseDartSettings(bartcore::DartPrior& dart, SEXP modelExpr) {
     Rf_error("dart a must be finite");
   if (!std::isfinite(dart.betaB))
     Rf_error("dart b must be finite");
-  double rho = REAL(Rf_getAttrib(treePriorExpr, Rf_install("rho")))[0];
+  SEXP rhoExpr = Rf_getAttrib(treePriorExpr, Rf_install("rho"));
+  if (!Rf_isReal(rhoExpr) || Rf_xlength(rhoExpr) != 1)
+    Rf_error("dart rho must be a single number");
+  double rho = REAL(rhoExpr)[0];
   if (std::isinf(rho))
     Rf_error("dart rho must be finite");
   dart.rho = ISNAN(rho) ? 0.0 : rho;  // <= 0 means numPredictors
@@ -2873,7 +2892,9 @@ void applyForestBlocks(SEXP listExpr, size_t numPredictors, size_t numTrees,
   if (Rf_isNull(listExpr)) return;
   SEXP groupExpr = rc_getListElement(listExpr, "block.of.column");
   SEXP countExpr = rc_getListElement(listExpr, "block.tree.counts");
-  if (Rf_isNull(groupExpr) || Rf_isNull(countExpr)) return;
+  if (Rf_isNull(groupExpr) || Rf_isNull(countExpr))
+    Rf_error("a forest's 'block.of.column' and 'block.tree.counts' must be set "
+             "together");
   if (!Rf_isInteger(groupExpr) || !Rf_isInteger(countExpr))
     Rf_error("forest block spec must hold resolved integers");
   if (static_cast<size_t>(Rf_xlength(groupExpr)) != numPredictors)

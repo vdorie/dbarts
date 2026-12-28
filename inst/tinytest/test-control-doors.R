@@ -219,6 +219,11 @@ expect_identical(row$deprecated, sort(copyNames))
 expect_identical(row$value@n.trees, 50L)
 expect_identical(row$value@n.cuts, 20L)
 expect_true(row$value@useQuantiles)
+# a matrix is read as the vector it holds
+expect_identical(
+  counted(dbartsControl(n.cuts = matrix(c(5, 7), 1L)))$value@n.cuts,
+  c(5L, 7L)
+)
 # one message a session per name, the constructor's and a door's being one key
 resetKeys()
 expect_warning(dbartsControl(n.trees = 50L), "dbarts\\(n.trees = \\)")

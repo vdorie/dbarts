@@ -1734,11 +1734,23 @@ slotsLacking09x <- list(
 )
 
 ## What a development build of 1.0-0 saved a model and a control without: the
-## slots for what were attributes, one of each class standing for all of its.
-## Nothing reads the attributes, so such an object is refused as 0.9-x's is.
+## slots for what were attributes. All are named, since an attribute that was
+## set reads as the slot of its name. Nothing reads the attributes, so such an
+## object is refused as 0.9-x's is, by the two functions below, whose names say
+## only that; no release saved one, so this can go once none is left.
 slotsLackingDevelopment <- list(
-  dbartsModel = "resid.df",
-  dbartsControl = "mirror"
+  dbartsModel = c(
+    "resid.df",
+    "family.spec",
+    "monotone",
+    "monotone.prior",
+    "interaction.max.order",
+    "interaction.forbidden",
+    "block.of.column",
+    "block.tree.counts",
+    "forest.columns"
+  ),
+  dbartsControl = c("supplied", "n.cuts", "mirror")
 )
 
 isSavedBy09x <- function(...) lacksSlotsOf(slotsLacking09x, ...)
@@ -1765,8 +1777,8 @@ lacksSlotsOf <- function(required, ...) {
 ## What a fit or sampler saved by 0.9-x is refused with, at the doors that
 ## read its data, model or control: predict on new rows, extract of trees,
 ## print, and every method of a saved sampler (the `$` method on dbartsSampler).
-## One a development build saved is refused at the first two, and by the bridge
-## wherever its engine is made again.
+## One a development build saved is refused at the first two and wherever a
+## sampler's engine is made again.
 refuseSavedBy09x <- function(sampler, what = "fit") {
   if (samplerSavedBy09x(sampler)) {
     stop(savedBy09xSentence(what), call. = FALSE)

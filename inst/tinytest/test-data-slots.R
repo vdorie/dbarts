@@ -550,16 +550,38 @@ attr(stray, "dbarts.stated") <- "n.trees"
 expect_identical(strays(stray), "dbarts.stated")
 
 # --- a damaged record stops, and so does a lost one ----------------------------
+# at $setModel(), at a new sampler, where a reload makes the engine again and in
+# the bridge, which a C caller reaches with no check in R before it
+createdAlone <- function(sampler, model) {
+  .Call(
+    dbarts:::C_dbarts_bartcore_create,
+    sampler$control,
+    model,
+    dbarts:::engineData(sampler$data),
+    "gaussian",
+    NULL,
+    NULL
+  )
+}
+reloadedWith <- function(sampler, field, value) {
+  invisible(sampler$state)
+  saved <- unserialize(serialize(sampler, NULL))
+  assign(field, value, envir = as.environment(saved))
+  saved
+}
 # each row: the sampler, the slot, what is written there and the words
 for (row in list(
   list("student", "resid.df", c(1, 2), "'resid.df' must be"),
   list("monotone", "monotone.prior", NULL, "must be set together"),
+  list("monotone", "monotone", NULL, "must be set together"),
   list("monotone", "monotone.prior", "flat", "\"leaf\" or \"joint\""),
   list("monotone", "monotone", c(2L, 0L), "must be -1, 0, or 1"),
   list("pairs", "interaction.max.order", 1:2, "max order"),
+  list("pairs", "interaction.max.order", NULL, "must be set together"),
   list("pairs", "interaction.forbidden", NULL, "must be set together"),
   list("pairs", "interaction.forbidden", matrix(1L), "in \\(a, b\\) pairs"),
   list("blocks", "block.of.column", 1:2, "index out of range"),
+  list("blocks", "block.of.column", NULL, "must be set together"),
   list("blocks", "block.tree.counts", NULL, "must be set together"),
   list("one column", "forest.columns", 0L, "index out of range")
 )) {
@@ -572,7 +594,17 @@ for (row in list(
   expect_error(s$setModel(model), words, info = info)
   creation <- quote(methods::new("dbartsSampler", s$control, model, s$data))
   expect_error(eval(creation), row[[4L]], info = info)
+  saved <- reloadedWith(s, "modelHeld", model)
+  expect_error(saved$run(), row[[4L]], info = info)
+  expect_error(saved$setState(s$state), row[[4L]], info = info)
+  expect_error(createdAlone(s, model), row[[4L]], info = info)
 }
+expect_inherits(createdAlone(s, s$model), "externalptr")
+# one forest's blocks of several
+s <- samplers$forests
+model <- s$model
+model@forests[[1L]]@blocks <- list(block.tree.counts = 4L)
+expect_error(createdAlone(s, model), "must be set together")
 # a development build of 1.0-0 kept these as attributes, so what it saved lacks
 # the slots
 without <- function(object, names) {
@@ -582,10 +614,12 @@ without <- function(object, names) {
   object
 }
 s <- constraints$monotone
-damaged <- s$control
-damaged@mirror <- list(n.trees = 4L)
+damaged <- list(s$control, s$control)
+damaged[[1L]]@mirror <- list(n.trees = 4L)
+damaged[[2L]]@mirror$n.trees <- "a"
 for (row in list(
-  list(damaged, "what a sampler wrote"),
+  list(damaged[[1L]], "what a sampler wrote"),
+  list(damaged[[2L]], "what a sampler wrote"),
   list(without(s$control, "mirror"), "control was saved by a development build")
 )) {
   control <- row[[1L]]
@@ -599,17 +633,42 @@ for (row in list(
     expect_error(eval(door), row[[2L]], info = deparse(door)[1L])
   }
 }
-oldModel <- without(s$model, unlist(ownRecords))
-expect_error(s$setModel(oldModel), "model was saved by a development build")
-expect_error(
-  methods::new("dbartsSampler", s$control, oldModel, s$data),
-  "model was saved by a development build"
-)
-# the bridge will not make the engine of a model without one it reads
-for (name in unlist(ownRecords)) {
-  invisible(s$state)
-  saved <- unserialize(serialize(s, NULL))
-  assign("modelHeld", without(s$model, name), envir = as.environment(saved))
-  expect_error(saved$run(), paste0("no '", name, "' slot"), info = name)
-  expect_error(saved$predict(X), "was saved by|no '", info = name)
+saved <- reloadedWith(s, "control", damaged[[1L]])
+expect_error(saved$run(), "what a sampler wrote")
+# each slot is enough, since an attribute that was set reads as the slot of its
+# name; a sampler holding such a model takes no new model or control either
+for (name in c("family.spec", unlist(ownRecords))) {
+  old <- without(s$model, name)
+  words <- "was saved by a development build of dbarts 1.0-0"
+  expect_error(s$setModel(old), paste("model", words), info = name)
+  creation <- quote(methods::new("dbartsSampler", s$control, old, s$data))
+  expect_error(eval(creation), paste("model", words), info = name)
+  saved <- reloadedWith(s, "modelHeld", old)
+  expect_error(saved$setModel(s$model), paste("model", words), info = name)
+  expect_error(saved$setControl(s$control), paste("model", words), info = name)
+  expect_error(saved$run(), paste("sampler", words), info = name)
+  if (name != "family.spec") {
+    slot <- paste0("no '", name, "' slot")
+    expect_error(createdAlone(s, old), slot, info = name)
+  }
 }
+
+# --- a control of a user's own class -------------------------------------------
+# made from a control, it keeps the records and is read as that control is
+methods::setClass(
+  "ownControl",
+  contains = "dbartsControl",
+  slots = list(tag = "character")
+)
+written <- suppressWarnings(dbarts::dbartsControl(
+  n.cuts = 7L,
+  n.chains = 1L,
+  n.threads = 1L,
+  verbose = FALSE
+))
+own <- methods::new("ownControl", written, tag = "x")
+expect_identical(own@supplied, written@supplied)
+expect_identical(own@n.cuts, 7L)
+fromOwn <- suppressWarnings(dbarts::dbarts(X, d$y, control = own))
+expect_identical(fromOwn$data@n.cuts, rep.int(7L, 2L))
+methods::removeClass("ownControl")

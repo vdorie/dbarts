@@ -162,11 +162,6 @@ rbart_vi <- function(
     controlCall[["n.threads"]] <- n.threads
   }
   control <- evalHandedOn(controlCall, callingEnv)
-  control <- new(
-    "dbartsHandedControl",
-    control,
-    stated = plainForestStated(NULL, argNames)
-  )
   control@keepFits <- TRUE
 
   control@call <- if (keepCall) writtenCall(matchedCall) else call("NULL")
@@ -400,7 +395,11 @@ rbart_vi <- function(
 
   samplerArgs <- namedList(
     formula = data,
-    control,
+    control = new(
+      "dbartsHandedControl",
+      control = control,
+      stated = plainForestStated(NULL, argNames)
+    ),
     n.trees,
     n.cuts,
     useQuantiles,
@@ -787,7 +786,7 @@ rbart_vi_fit <- function(chain.num, seed, samplerArgs, rbartArgs) {
     dbartsStartingSigmaMessage = function(m) invokeRestart("muffleMessage"),
     warning = function(w) invokeRestart("muffleWarning")
   )
-  sampler$control@call <- samplerArgs$control@call
+  sampler$control@call <- samplerArgs$control@control@call
 
   oldUpdateState <- sampler$control@updateState
   verbose <- sampler$control@verbose

@@ -116,7 +116,8 @@ checkFlatCopies <- function(
   }
   if (!is.null(n.cuts)) {
     spelled <- names(n.cuts)
-    n.cuts <- coerceOrError(n.cuts, "integer")
+    # a matrix is read as the vector it holds
+    n.cuts <- as.vector(coerceOrError(n.cuts, "integer"))
     names(n.cuts) <- spelled
     if (length(n.cuts) == 0L || anyNA(n.cuts) || any(n.cuts <= 0L)) {
       stop("'n.cuts' must contain only positive integers", call. = FALSE)
@@ -164,25 +165,23 @@ clearWrittenCopies <- function(control) {
 ## What dbarts() and dbartsSpec() take of the count and the cut settings: the
 ## control they go on with, its slot holding the count the forest with no basis
 ## takes, `n.cuts`, `useQuantiles` and `stated` for applyCutSettings, and
-## `carried` for the not-used warning. A dbartsHandedControl comes from a
-## wrapper, which has read its caller's control and passes its values flat, so
-## `stated` is the wrapper's record and the control goes on without it. `written`
-## holds the names the caller wrote.
-readDoorCopies <- function(control, door, flat, written) {
+## `carried` for the not-used warning. `written` holds the names the caller
+## wrote. `handed` is a wrapper's dbartsHandedControl: it has read its caller's
+## control and passes its values flat, so `stated` and `carried` are its own.
+readDoorCopies <- function(control, door, flat, written, handed = NULL) {
   flat <- checkFlatCopies(flat$n.trees, flat$n.cuts, flat$useQuantiles)
-  released <- releaseCarriedControl(control, door)
-  control <- released$control
-  carried <- released$carried
-  if (is(control, "dbartsHandedControl")) {
-    stated <- control@stated
-    control <- as(control, "dbartsControl")
+  if (!is.null(handed)) {
+    stated <- handed@stated
+    carried <- handed@carried
   } else {
+    released <- releaseCarriedControl(control, door)
+    control <- released$control
     # a written NULL is the name left out
     stated <- plainForestStated(
       control,
       setdiff(written, setdiff(controlWrittenNames, names(flat)))
     )
-    read <- readWrittenCopies(control, flat, carried)
+    read <- readWrittenCopies(control, flat, released$carried)
     flat <- read$flat
     carried <- read$carried
     control <- clearWrittenCopies(control)
@@ -357,14 +356,10 @@ mirrorControl <- function(
 ## for the not-used warning once the call knows what it takes: what a fit
 ## carried states nothing, so each carried value goes back to a fresh control's
 ## and is kept aside, and an edit of a fit's value goes on as named by the
-## caller, whatever it equals. The mirror comes off. A control handed on by a
-## wrapper gives the wrapper's record.
+## caller, whatever it equals. The mirror comes off.
 releaseCarriedControl <- function(control, door) {
   refuseDamagedRecord(control)
-  carried <- if (is(control, "dbartsHandedControl")) control@carried
-  if (is.null(carried)) {
-    carried <- list(door = door, values = list())
-  }
+  carried <- list(door = door, values = list())
   if (!is.null(control@mirror)) {
     held <- controlCopiesHeld(control)
     carried$values[names(held$carried)] <- held$carried

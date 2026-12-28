@@ -393,16 +393,17 @@ methods::setClass(
   )
 )
 
-## A control on its way from one fitting function to the one it calls, with what
-## the first read of its caller's arguments beside it: `stated`,
-## plainForestStated's value; `carried`, releaseCarriedControl's, NULL where the
-## caller gave no control; and `flat`, the count and the cut settings to pass
-## flat. The called function takes these off (readDoorCopies), so no sampler
-## holds one.
+## The control one fitting function hands to dbarts(), with what the first read
+## of its caller's arguments beside it: `stated`, plainForestStated's value, and
+## `carried`, releaseCarriedControl's, empty where the caller gave no control.
+## Made in the call to dbarts(), which takes it apart before anything else.
 methods::setClass(
   "dbartsHandedControl",
-  contains = "dbartsControl",
-  slots = list(stated = "character", carried = "listOrNULL", flat = "list")
+  slots = list(
+    control = "dbartsControl",
+    stated = "character",
+    carried = "list"
+  )
 )
 
 ## the thread defaults are defaultNumThreads(): the core count, capped at the
@@ -497,18 +498,24 @@ controlRecordRefusal <- function(control) {
   if (anyNA(control@supplied)) {
     return("the control's 'supplied' must name arguments of dbartsControl()")
   }
+  held <- names(controlMirrorTypes)
   if (
     !is.null(control@mirror) &&
-      !setequal(names(control@mirror), controlMirrorNames)
+      !identical(vapply(control@mirror[held], typeof, ""), controlMirrorTypes)
   ) {
     return(paste0(
       "the control's 'mirror' must hold what a sampler wrote there: ",
-      paste0("'", controlMirrorNames, "'", collapse = ", ")
+      paste0("'", held, "'", collapse = ", ")
     ))
   }
   NULL
 }
-controlMirrorNames <- c("n.trees", "useQuantiles", "binary", "n.cuts")
+controlMirrorTypes <- c(
+  n.trees = "integer",
+  useQuantiles = "logical",
+  binary = "logical",
+  n.cuts = "integer"
+)
 
 methods::setValidity("dbartsControl", function(object) {
   if (length(object@verbose) != 1L) {

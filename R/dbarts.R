@@ -1123,6 +1123,12 @@ dbarts <- function(
   ...
 ) {
   matchedCall <- match.call()
+  # another fitting function's control, with its record of its own arguments
+  handed <- NULL
+  if (inherits(matchedCall[["control"]], "dbartsHandedControl")) {
+    handed <- matchedCall[["control"]]
+    matchedCall$control <- control <- handed@control
+  }
   # a data object as handed over, which a forest's basis is read against
   dataObject <- NULL
   if (!missing(formula) && inherits(formula, "dbartsData")) {
@@ -1380,7 +1386,8 @@ dbarts <- function(
     control,
     "dbarts",
     list(n.trees = n.trees, n.cuts = n.cuts, useQuantiles = useQuantiles),
-    writtenArgs
+    writtenArgs,
+    handed
   )
   control <- copies$control
 
@@ -3686,6 +3693,10 @@ createEngine <- function(
 ## A new engine for a sampler whose own is gone, on its model and its data
 ## object's record, holding what rides no state.
 recreatePointer <- function(sampler) {
+  # a slot written since the save has been through no check
+  refuseSavedBy09x(sampler, "sampler")
+  refuseDamagedRecord(sampler$control)
+  refuseDamagedRecord(sampler$model)
   data <- checkDerivedRecord(sampler$data, sampler$model)
   ptr <- createEngine(
     sampler$control,
@@ -4677,7 +4688,7 @@ dbartsSampler <- setRefClass(
       if (!inherits(newModel, "dbartsModel")) {
         stop("'model' must inherit from dbartsModel")
       }
-      refuseObjectSavedBy09x(newModel)
+      refuseObjectSavedBy09x(newModel, modelHeld)
       refuseDamagedRecord(newModel)
       modelStructureRefusal(.self, newModel)
       held <- modelHeld
