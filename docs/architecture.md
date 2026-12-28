@@ -203,11 +203,10 @@ by two different mechanisms.
 requirements a type must satisfy to instantiate a template.
 `LeafModelCore` is the base requirement, a closed-form
 `logIntegratedLikelihoodForNode`. It refines into `ScalarLeafModel` (one
-parameter per leaf: `ConstantGaussianLeaf`), `VectorLeafModel`
+parameter per leaf: `ConstantGaussianLeaf`) and `VectorLeafModel`
 (`numParams()` doubles per leaf, fits evaluated per observation:
-`LinearGaussianLeaf`), and `FunctionLeafModel` (one drawn value per member
-observation: `GPGaussianLeaf`).
-`IntegrableLeafModel` is the union of the three, and it is what the
+`LinearGaussianLeaf`).
+`IntegrableLeafModel` is the union of the two, and it is what the
 templates in `chain.hpp` and `sampler.hpp` are constrained on; the free
 functions in `moves.hpp` take the wider `MoveScorableLeafModel`, which also
 admits `ScaleLeafModel` and so the variance forest's `ConstantVarianceLeaf`,
@@ -565,8 +564,8 @@ built on top of `FlatNode`.
   turn ([`MappedRows`](../src/bartcore/tree_rows.hpp)), and writes the map only
   if it is kept. The variance forest's trees keep a list of their rows
   each ([`StoredRows`](../src/bartcore/tree_rows.hpp)) in place of the map. What a
-  linear or gp leaf keeps of its rows from one sweep to the next, cross-products
-  or a kernel, is keyed by the node's mark
+  linear leaf keeps of its rows from one sweep to the next, their
+  cross-products, is keyed by the node's mark
   ([`LeafCache`](../src/bartcore/leaf_cache.hpp)). A constant or linear leaf's
   sums of the residual are taken by leaf in the pass that forms it
   ([`rollPass`](../src/bartcore/chain.hpp)), so that their rows need no listing.
@@ -900,7 +899,7 @@ lever is data layout, not SIMD reductions.
 - docs/design/public-surface.md - what the R and C surfaces expose;
   consumer-spec-surface.md - the exported `dbartsSpec()` resolution surface.
 - docs/design/pooled-masks.md, sparse-columns.md, mia-missingness.md,
-  linear-leaves.md, gp-leaves.md, bcf.md,
+  linear-leaves.md, bcf.md,
   multinomial.md, monotone.md, heteroscedastic.md, grow-from-root.md,
   reduced-precision-storage.md - design and landing notes for each extension
   mentioned above.

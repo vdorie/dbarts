@@ -501,7 +501,7 @@ rm(naControl)
 
 priors <- dbarts:::dbartsPriors
 for (argument in "sd") {
-  for (constructor in c("normal", "linear", "gp")) {
+  for (constructor in c("normal", "linear")) {
     args <- if (constructor == "normal") list() else list(columns = 1L)
     args[[argument]] <- NA
     expect_error(

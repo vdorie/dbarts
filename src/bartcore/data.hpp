@@ -165,20 +165,17 @@ struct SuppliedCutGrid {
   }
 };
 
-/// A linear or Gaussian-process leaf's covariate standardization a host hands
-/// a build in place of deriving it, as a sampler re-created from its host's
-/// record takes the one the record holds. Borrowed for the build alone, each
-/// one value per designated column when non-null: centers finite or, for a
-/// column the record does not give, not a number, which derives its center
-/// and scale; scales finite and positive or, for a column without spread,
-/// not a number, which divides by 1; lengthscales finite and positive, or not
-/// a number to derive that one, read only by a gp leaf whose model supplies
-/// none. Null centers derives the standardization, null lengthscales the
-/// lengthscales over it. The host checks the values; the build trusts them.
+/// A linear leaf's covariate standardization a host hands a build in place of
+/// deriving it, as a sampler re-created from its host's record takes the one
+/// the record holds. Borrowed for the build alone, each one value per
+/// designated column when non-null: centers finite or, for a column the record
+/// does not give, not a number, which derives its center and scale; scales
+/// finite and positive or, for a column without spread, not a number, which
+/// divides by 1. Null centers derives the standardization. The host checks the
+/// values; the build trusts them.
 struct SuppliedStandardization {
   const double* centers = nullptr;
   const double* scales = nullptr;
-  const double* lengthscales = nullptr;
 };
 
 /// A multinomial coupling's response over a whole-data replacement's rows
@@ -281,15 +278,15 @@ inline void copyOrClear(std::vector<double>& held, const double* values,
   else held.assign(values, values + numRows);
 }
 
-/// The rows a leaf covariate's center, scale and default lengthscale are
-/// derived over (Sampler::leafRowsFrom): \p rows a nonzero byte per training
-/// row in the likelihood, null for every row; \p tooFewIn true where fewer
-/// than two rows are in, or fewer than two distinct response values are in
+/// The rows a leaf covariate's center and scale are derived over
+/// (Sampler::leafRowsFrom): \p rows a nonzero byte per training row in the
+/// likelihood, null for every row; \p tooFewIn true where fewer than two rows
+/// are in, or fewer than two distinct response values are in
 /// (Sampler::withResponseFallback), and every row is read in their place.
 /// Membership only under precision weights: a row's weight never enters the
 /// numbers. Under frequency weights \p counts names them, borrowed, and the
-/// numbers are those of the rows written out that many times, where every
-/// row is read in place of the rows in as well, a count of 0 then read as 1
+/// numbers are those of the rows written out that many times, where every row
+/// is read in place of the rows in as well, a count of 0 then read as 1
 /// (fallbackCounts); null under precision.
 struct LeafRows {
   const std::uint8_t* rows = nullptr;
@@ -1274,7 +1271,7 @@ struct ColumnStore {
   // denseResident train source points into it. The store owns its raw on both
   // sides: the host assembles the block transiently and the build copies it,
   // so a mutation writes the new values through residentRaw and every later
-  // reader - setCutPoints, state restore, a linear/GP leaf's regather - sees
+  // reader - setCutPoints, state restore, a linear leaf's regather - sees
   // the live column rather than the creation-time one. A FACTOR column keeps
   // no slice: its cells are level codes the codes already carry, its grid
   // follows the level table rather than its values so it never re-quantizes,
@@ -2606,12 +2603,11 @@ struct ColumnStore {
   /// spans every parent column, the full-span view unchanged. Views hold no
   /// re-quantizable raw (hasRequantizeSource is false), which rules out every
   /// mutation and re-quantize path here; callers enforce that; isView records
-  /// the provenance. rawColumnsToGather names the
-  /// view's own columns whose raw values a leaf model reads (linear and gp
-  /// leaves): their subset values are copied so rawColumn serves them, and a
-  /// leaf over the view derives its standardization from them, its own rows.
-  /// The view is self-contained: nothing references the parent after this
-  /// returns.
+  /// the provenance. rawColumnsToGather names the view's own columns whose raw
+  /// values a leaf model reads (linear leaves): their subset values are copied
+  /// so rawColumn serves them, and a leaf over the view derives its
+  /// standardization from them, its own rows. The view is self-contained:
+  /// nothing references the parent after this returns.
   void buildFromParent(const ColumnStore& parent, const size_t* rows,
                        size_t numRows, const size_t* testRows,
                        size_t numTestRows,

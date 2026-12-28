@@ -180,30 +180,20 @@ expect_identical(held[1L:50L], treesOf(given50))
 expect_true(all(vapply(held[51L:200L], identical, NA, stump(0))))
 expect_equal(into200$predict(x), donor50$predict(x), tolerance = 1e-12)
 
-# linear and gp leaves start their single leaves with slopes and fits of 0:
-# six trees into nine are the donor's fit
-leaves <- function(kind, ...) {
-  if (kind == "linear") {
-    make(..., leaf.prior = linear(columns = 2L))
-  } else {
-    make(..., leaf.prior = gp(columns = 2L))
-  }
-}
-for (kind in c("linear", "gp")) {
-  sixLeaves <- leaves(kind, control = trees(6L), sweeps = 30L)
-  nineLeaves <- leaves(kind, control = trees(9L))
-  expect_identical(
-    answerOf(nineLeaves$installTrees(sixLeaves)),
-    visibly(TRUE),
-    info = kind
-  )
-  expect_equal(
-    nineLeaves$predict(x),
-    sixLeaves$predict(x),
-    tolerance = 1e-10,
-    info = kind
-  )
-}
+# linear leaves start their single leaves with slopes of 0: six trees into nine
+# are the donor's fit
+leaves <- function(...) make(..., leaf.prior = linear(columns = 2L))
+sixLeaves <- leaves(control = trees(6L), sweeps = 30L)
+nineLeaves <- leaves(control = trees(9L))
+expect_identical(
+  answerOf(nineLeaves$installTrees(sixLeaves)),
+  visibly(TRUE)
+)
+expect_equal(
+  nineLeaves$predict(x),
+  sixLeaves$predict(x),
+  tolerance = 1e-10
+)
 
 # ---- fewer trees: declined, untouched ----------------------------------------
 
@@ -1108,10 +1098,7 @@ expect_identical(
 )
 expect_true(all(stateOf(twoCovariates)[[1L]]$forests[[1L]]$tree.params == 0))
 
-# gp leaves go only to gp leaves: an error in both forms, by name, the
-# sampler untouched
-onRows <- seq_len(60L)
-small <- function(...) make(..., data = x[onRows, ], response = y[onRows])
+# a donor of another shape is an error in both forms, the sampler untouched
 refusedBoth <- function(sampler, donor, message) {
   before <- stateOf(sampler)
   for (force in c(FALSE, TRUE)) {
@@ -1122,34 +1109,6 @@ refusedBoth <- function(sampler, donor, message) {
   }
   expect_identical(stateOf(sampler), before)
 }
-gpSmall <- function(...) small(..., leaf.prior = gp(columns = 2L))
-gpDonor <- gpSmall(sweeps = 10L)
-linearDonor <- small(leaf.prior = linear(columns = 2L), sweeps = 10L)
-refusedBoth(
-  small(),
-  gpDonor,
-  "warm-start donor has gp leaves and this sampler constant ones"
-)
-refusedBoth(
-  small(leaf.prior = linear(columns = 2L)),
-  gpDonor,
-  "warm-start donor has gp leaves and this sampler linear ones"
-)
-refusedBoth(
-  gpSmall(),
-  small(sweeps = 10L),
-  "warm-start donor has constant leaves and this sampler gp ones"
-)
-refusedBoth(
-  gpSmall(),
-  linearDonor,
-  "warm-start donor has linear leaves and this sampler gp ones"
-)
-refusedBoth(
-  make(data = x[1L:50L, ], response = y[1L:50L], leaf.prior = gp(columns = 2L)),
-  gpDonor,
-  "warm-start donor's gp leaves were fit to 60 rows and this sampler holds 50"
-)
 # a numeric donor column where this sampler holds an unordered factor
 withFactor <- data.frame(x[, 1L:3L], x4 = factor(cut(x[, 4L], 3L)))
 # a donor that splits on the column

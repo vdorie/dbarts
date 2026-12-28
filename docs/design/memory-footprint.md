@@ -42,7 +42,7 @@ differently.
 | column metadata | [`ColumnStore::numCuts`](../../src/bartcore/data.hpp), [`ColumnStore::categoryCounts`](../../src/bartcore/data.hpp), [`ColumnSource`](../../src/bartcore/data.hpp) | sampler | ~70 per column per row set | p | always |
 | sparse column | [`SparseColumnData`](../../src/bartcore/data.hpp) | sampler | 0.1875*n + 2*nnz | per rank-stored column, replacing its 2*n codes | a CSC column at or below 20 pct density |
 | owned dense raw | [`ColumnStore::ownedDenseValues`](../../src/bartcore/data.hpp), [`ColumnStore::ownedTestValues`](../../src/bartcore/data.hpp) | sampler | 8 | n (nTest) per real dense-backed column | CSC/mixed build; test side on any test build |
-| gathered leaf raw | [`ColumnStore::gatheredRawValues`](../../src/bartcore/data.hpp) and the leaf's standardized copy of it | sampler | 16 | n*q | a designated-covariate leaf (linear, gp) |
+| gathered leaf raw | [`ColumnStore::gatheredRawValues`](../../src/bartcore/data.hpp) and the leaf's standardized copy of it | sampler | 16 | n*q | a designated-covariate leaf (linear) |
 | owned conditioning vectors | [`BartcoreHolder::ownedResponse`](../../src/bridge_core.hpp), [`BartcoreHolder::ownedWeights`](../../src/bridge_core.hpp), [`BartcoreHolder::ownedOffset`](../../src/bridge_core.hpp) | sampler | 8 | 3*n | always, sized in [`createHolder`](../../src/R_interface_bartcore.cpp) whether filled or not |
 | owned test offset | [`BartcoreHolder::ownedTestOffset`](../../src/bridge_core.hpp) | test row | 8 | nTest | always, same site |
 | predictor-update cache | [`UpdateSessionImpl`](../../src/bartcore/sampler.hpp) | sampler | 4 | n per variance tree splitting on the column | an open update session under a variance forest, over every chain; a mean tree's leaves are read from its map |
@@ -74,7 +74,7 @@ differently.
 | raw predictors, caller's | the matrix the caller passes | sampler | 8 | n*p | always, beside the store's 2*n*p codes |
 | raw predictors, ingestion high-water | [`dbartsData`](../../R/data.R) | sampler | 8 | up to n*p, plus nTest*p | a copy where `subset` or a missing value drops a row; a matrix kept whole is held as the caller passed it, named or not. Measured per host and shape, not derived - see below |
 | starting-sigma linear model | [`estimateSigmaFromLinearModel`](../../R/utility.R), [`residualStandardError`](../../R/utility.R) | sampler | 8 | twice 5 (p+2)^2 transiently, or twice 512 (p+2) more than its square where that is greater - the rows [`dbarts_linearModelSumOfSquares`](../../src/R_interface_linearModel.cpp) holds at once, p + 2 being the columns of the design with its intercept and the response, and the copy the last regression writes over; factors enter as indicator columns, which are a design of n*p made in R where the predictors hold one; under the sparse routine ([`sparseResidualStandardError`](../../R/utility.R)) the stored entries and two dense squares as wide as the columns left beside the widest factor | no number given as `sigest`, and the family estimates a residual sd (not binary, not a fixed residual scale) |
-| leaf cache | [`LeafCache`](../../src/bartcore/leaf_cache.hpp), of a linear leaf's sums ([`LinearGaussianLeaf::heldSums_`](../../src/bartcore/model.hpp)) or a gp leaf's kernels ([`GPGaussianLeaf::kernels_`](../../src/bartcore/model.hpp)) | chain | 8 | (q + 1)(q + 2) a leaf of a linear fit, or 2*n_leaf^2 a leaf of 32 rows or more of a gp fit, and as much for each leaf a move proposes until its tree is drawn, and no more than 256 MiB over all chains | the linear and gp leaves |
+| leaf cache | [`LeafCache`](../../src/bartcore/leaf_cache.hpp), of a linear leaf's sums ([`LinearGaussianLeaf::heldSums_`](../../src/bartcore/model.hpp)) | chain | 8 | (q + 1)(q + 2) a leaf, and as much for each leaf a move proposes until its tree is drawn, and no more than 256 MiB over all chains | the linear leaf |
 | linear-leaf pass scratch | [`LinearGaussianLeaf`](../../src/bartcore/model.hpp)'s `slots_` and `isIn_` | chain | 8 | q + 1 and up to 4 a node of the largest tree so far | the linear leaf |
 | linear-leaf factor scratch | [`LinearGaussianLeaf`](../../src/bartcore/model.hpp)'s `factorScratch_` | chain | 8 | (n_leaf + q + 1)(q + 2) at the largest leaf below the switch so far, up to (n + q + 1)(q + 2) | the linear leaf, only once a leaf's relative ridge falls below theta* (k / scale near 1e-8 on tied leaves, or leaves of hundreds of thousands of rows); empty otherwise |
 | fit-path warm-up | the R session itself | sampler | not a byte count | one-off: byte-compiling the fit closures and populating the S4 dispatch tables | the first fit of a session |
@@ -221,7 +221,6 @@ peak footprint of a sampler built and swept three times, p = 5, medians of 3:
 | 1e6 | 200 | 1 | constant | 1313.5 | 513.6 |
 | 1e5 | 200 | 1, and 1e5 test rows | constant | 237.9 | 157.9 |
 | 1e5 | 200 | 1 | linear, q = 1 | 432.1 | 291.2 |
-| 1e5 | 75 | 1 | gp, q = 1 | 195.6 | 173.3 |
 | 1e5 | 75, and 40 variance trees | 1 | constant | 194.5 | 164.2 |
 
 From T = 75 to 200 a tree takes 1.0 byte a row, 5.0 with lists, and from C = 1

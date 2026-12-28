@@ -115,16 +115,6 @@ expect_identical(
   )$getLeafPrior()$prior.sd.of,
   "coefficient"
 )
-expect_identical(
-  dbarts(
-    x,
-    y,
-    control = midControl(),
-    leaf.prior = gp("x1"),
-    n.trees = 20L
-  )$getLeafPrior()$prior.sd.of,
-  "amplitude"
-)
 
 # --- a get-then-set is BITWISE inert. The setter writes the anchor the read
 # implies and the engine SKIPS a write reproducing what is in force, so a
@@ -397,28 +387,10 @@ expect_error(
 # the constructors keep requiring columns; only the sampler's own write may
 # omit them
 expect_error(dbartsPriors$linear(sd = 1), "requires 'columns'")
-expect_error(dbartsPriors$gp(sd = 1), "requires 'columns'")
 linearSampler$setLeafPrior(linear(sd = 0.25))
 expect_equal(unname(priorSdOf(linearSampler)), c(0.25, 0.25))
 linearSampler$setLeafPrior(linear("x1", sd = 0.5))
 expect_equal(unname(priorSdOf(linearSampler)), c(0.5, 0.5))
-gpSampler <- dbarts(
-  x,
-  y,
-  control = midControl(),
-  leaf.prior = gp("x1", sd = 0.5, lengthscale = 0.3),
-  n.trees = 20L
-)
-expect_error(
-  gpSampler$setLeafPrior(gp(sd = 1, lengthscale = 0.4)),
-  "lengthscale it names differs"
-)
-expect_error(
-  gpSampler$setLeafPrior(gp(sd = 1, max.leaf.size = 10L)),
-  "max.leaf.size it names differs"
-)
-gpSampler$setLeafPrior(gp(sd = 1, lengthscale = 0.3))
-expect_equal(unname(priorSdOf(gpSampler)), c(1, 1))
 # an sd hyperprior under a monotone constraint, as at creation
 monotoneSampler <- dbarts(
   x,
@@ -644,10 +616,6 @@ leafArms <- list(
       n.trees = 20L
     ),
     quote(linear(sd = 0.75))
-  ),
-  gp = list(
-    dbarts(x, y, control = midControl(), leaf.prior = gp("x1"), n.trees = 20L),
-    quote(gp(sd = 0.75))
   )
 )
 for (tag in names(leafArms)) {

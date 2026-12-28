@@ -16,7 +16,7 @@ source(
 )
 
 # the vocabularies, for argument lists built ahead of the call
-for (name in c("normal", "chi", "invchi", "linear", "gp", "dart", "fixed")) {
+for (name in c("normal", "chi", "invchi", "linear", "dart", "fixed")) {
   assign(name, dbartsPriors[[name]])
 }
 student <- dbartsFamilies$student
@@ -61,19 +61,11 @@ sweeps <- function(sampler) sampler$run(0L, 3L)
 # the units a sampler's numbers are in, the sampler's transform
 units <- function(sampler) stored(sampler)[[1L]]$fit.scale
 # a state's numbers, less its record of the mapping it was read under and of
-# whether an nbinom sampler was changed, as an install changes one. A gp
-# leaf's parameters are its per-observation fits; the values its flat trees
-# carry are reporting means, formed again at each read, and are dropped where
-# 'means' is FALSE; the read-back compares them as doubles to rounding.
-unlabeled <- function(state, means = TRUE) {
+# whether an nbinom sampler was changed, as an install changes one
+unlabeled <- function(state) {
   for (chain in seq_along(state)) {
     state[[chain]]$fit.scale <- NULL
     state[[chain]]$latents.changed <- NULL
-    if (!means) {
-      for (f in seq_along(state[[chain]]$forests)) {
-        state[[chain]]$forests[[f]]$tree.values <- NULL
-      }
-    }
   }
   state
 }
@@ -320,14 +312,7 @@ expect_identical(withShape$getShape(), c(10, 10))
 # is converted, so the install is clean and the state read back is the
 # installed one but for its records of the mapping and of a change
 rescaled <- 3 * y + 10
-stretched <- 3 * centered # another range, the same shift
-acrossUnits <- function(
-  label,
-  args,
-  response = rescaled,
-  base = y,
-  means = TRUE
-) {
+acrossUnits <- function(label, args, response = rescaled, base = y) {
   recipient <- do.call(make, c(args, list(response = base)))
   priorBefore <- recipient$getLeafPrior()
   unitsBefore <- units(recipient)
@@ -338,24 +323,10 @@ acrossUnits <- function(
   expect_identical(recipient$getLeafPrior(), priorBefore, info = label)
   expect_identical(units(recipient), unitsBefore, info = label)
   expect_identical(
-    unlabeled(stored(recipient), means),
-    unlabeled(installed, means),
+    unlabeled(stored(recipient)),
+    unlabeled(installed),
     info = label
   )
-  if (!means) {
-    doubles <- function(state, f) {
-      raw <- state[[1L]]$forests[[f]]$tree.values
-      readBin(raw, "double", length(raw) %/% 8L)
-    }
-    for (f in seq_along(installed[[1L]]$forests)) {
-      expect_equal(
-        doubles(stored(recipient), f),
-        doubles(installed, f),
-        tolerance = 1e-15,
-        info = label
-      )
-    }
-  }
 }
 acrossUnits("k-named", list())
 acrossUnits("sd-named", list(leaf.prior = normal(sd = 1)))
@@ -363,8 +334,6 @@ acrossUnits("drawn k", list(leaf.prior = normal(k = chi(1.5, 2))))
 acrossUnits("sd hyperprior", list(leaf.prior = normal(sd = invchi(3, 1))))
 acrossUnits("linear", list(leaf.prior = linear("x2")))
 acrossUnits("monotone", list(monotone = c(1L, 0L, 0L)))
-acrossUnits("gp", list(leaf.prior = gp("x2")), stretched, centered, FALSE)
-acrossUnits("gp, another shift", list(leaf.prior = gp("x2")), means = FALSE)
 acrossUnits(
   "forests with amplitudes",
   list(forests = list(forest(), forest(basis = ~ factor(z))))
@@ -472,15 +441,12 @@ expect_true(abs(sd(priorDraws) / spread - 1) < 0.15)
 
 # a state from another mapping goes in as stored, kept draws and live fit
 # both: read on the recipient's scale they are not the donor's function, and
-# taken back through each sampler's own mapping they are the same numbers; a
-# gp leaf's replay solves its kernel system again, so its rounding is the
-# solve's
+# taken back through each sampler's own mapping they are the same numbers
 asStored <- function(
   label,
   args,
   response = rescaled,
   base = y,
-  tolerance = 1e-12,
   predicts = TRUE
 ) {
   control <- stateControl(keepTrees = TRUE)
@@ -500,14 +466,14 @@ asStored <- function(
     expect_equal(
       internal(recipient, recipient$predict(x)),
       internal(donor, donor$predict(x)),
-      tolerance = tolerance,
+      tolerance = 1e-12,
       info = label
     )
   }
   expect_equal(
     internal(recipient, recipient$getFitsWithoutOffset()),
     internal(donor, donor$getFitsWithoutOffset()),
-    tolerance = tolerance,
+    tolerance = 1e-12,
     info = label
   )
   recipient
@@ -515,20 +481,6 @@ asStored <- function(
 invisible(asStored("constant", list()))
 invisible(asStored("monotone", list(monotone = c(1L, 0L, 0L))))
 invisible(asStored("linear", list(leaf.prior = linear("x2"))))
-invisible(asStored(
-  "gp, equal shift",
-  list(leaf.prior = gp("x2")),
-  stretched,
-  centered,
-  tolerance = 1e-11
-))
-# no leaf model refuses another shift: a gp leaf and forests with amplitudes
-# take the state as every other does
-invisible(asStored(
-  "gp, another shift",
-  list(leaf.prior = gp("x2")),
-  tolerance = 1e-11
-))
 # (a sampler whose forests carry amplitudes has no combined test fit)
 invisible(asStored(
   "forests with amplitudes",
@@ -558,27 +510,6 @@ expect_equal(
   tolerance = 1e-14
 )
 expect_equal(sigmaRecipient$getSigmas(), sigmaDonor$getSigmas() / 3)
-
-# a supplied gp lengthscale is the sampler's: saved draws made under another
-# are refused, and without saved draws the state installs and the sampler
-# keeps its own
-keep <- stateControl(keepTrees = TRUE)
-shortScale <- make(leaf.prior = gp("x2", lengthscale = 0.5), control = keep)
-invisible(shortScale$run(0L, 4L))
-longScale <- make(leaf.prior = gp("x2", lengthscale = 2), control = keep)
-longBefore <- stored(longScale)
-expect_error(
-  longScale$setState(stored(shortScale)),
-  "other lengthscales than"
-)
-expect_identical(stored(longScale), longBefore)
-liveOnly <- make(leaf.prior = gp("x2", lengthscale = 2))
-liveOnly$setState(stored(make(leaf.prior = gp("x2", lengthscale = 0.5))))
-expect_identical(stored(liveOnly)[[1L]]$forests[[1L]]$leaf.lengthscales, 2)
-# nor does a sampler that keeps no draws refuse them: it takes none
-keepsNone <- make(leaf.prior = gp("x2", lengthscale = 2))
-expect_true(keepsNone$setState(stored(shortScale)))
-expect_identical(stored(keepsNone)[[1L]]$forests[[1L]]$leaf.lengthscales, 2)
 
 # chains from two samplers on different ranges, combined into one state, go
 # in as stored under the sampler's one mapping and run as one posterior: weak

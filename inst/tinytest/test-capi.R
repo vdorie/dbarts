@@ -126,7 +126,7 @@ expect_false(identical(hashes$text, "0x8a9c14b4c33496fb"))
 expect_false(identical(hashes$text, "0xf404e061e14933f0"))
 # and it does NOT move for doc text outside what it folds, which the token
 # cannot see
-expect_identical(hashes$text, "0x7d7e330d182f2db8")
+expect_identical(hashes$text, "0xa98a2da7432e23b4")
 
 # the two version components did NOT move: no version of this API has shipped,
 # so whatever they read at the first release becomes the initial contract, and
@@ -2141,64 +2141,12 @@ expect_identical(
 )
 rm(binaryFit, binomialData, ptrBinomial)
 
-# a sampler with gp leaves that holds saved draws refuses a re-derived range
-# on both flat conduits, by an R error naming the entry and before anything is
-# read; holding the range answers 1 and leaves the saved draws as they were
-specKernel <- dbarts(
-  x,
-  y,
-  control = dbartsControl(
-    n.chains = 1L,
-    n.threads = 1L,
-    n.samples = 3L,
-    n.burn = 10L,
-    keepTrees = TRUE,
-    updateState = FALSE,
-    seed = 99L
-  ),
-  leaf.prior = gp(columns = 2L),
-  n.trees = 8L
-)
-invisible(specKernel$run())
-ptrKernel <- specKernel$getPointer()
-kernelDraws <- specKernel$predict(x.test)
-refusedKernel <- function(entry) {
-  paste0(
-    entry,
-    ": 'updateScale' cannot be TRUE for a sampler with gp leaves that holds ",
-    "saved draws: re-derive the scale during burn-in, before draws are saved ",
-    "(burn-in sweeps, or keepTrees off until the scale is fixed), or make a ",
-    "new sampler"
-  )
-}
-expect_error(
-  CALL("capi_set_response", ptrKernel, 3 * y + 10, TRUE),
-  refusedKernel("dbarts_sampler_setResponse"),
-  fixed = TRUE
-)
-expect_error(
-  CALL("capi_set_offset", ptrKernel, rep(-5, n), TRUE),
-  refusedKernel("dbarts_sampler_setOffset"),
-  fixed = TRUE
-)
-expect_error(
-  CALL("capi_set_offset", ptrKernel, NULL, TRUE),
-  refusedKernel("dbarts_sampler_setOffset"),
-  fixed = TRUE
-)
-expect_identical(specKernel$predict(x.test), kernelDraws)
 # a call that is served answers 0; one wrongly refused answers its message
 # here, so that it is counted and the file runs on
 served <- function(...) tryCatch(CALL(...), error = conditionMessage)
-expect_equal(served("capi_set_response", ptrKernel, y + 1, FALSE), 0L)
-expect_identical(specKernel$predict(x.test), kernelDraws)
-expect_equal(served("capi_set_offset", ptrKernel, rep(1, n), FALSE), 0L)
-expect_identical(specKernel$predict(x.test), kernelDraws)
-expect_equal(served("capi_set_offset", ptrKernel, NULL, FALSE), 0L)
-expect_identical(specKernel$predict(x.test), kernelDraws)
 # a family with no response scale has none to re-derive, so a probit, logistic
-# or ordinal sampler with gp leaves and saved draws takes both calls with
-# updateScale true (dec-B481), the saved draws as they were
+# or ordinal sampler that holds saved draws takes both calls with updateScale
+# true (dec-B481), the saved draws as they were
 yBinary <- as.double(y > median(y))
 yOrdinal <- as.double(cut(y, quantile(y, 0:3 / 3), include.lowest = TRUE))
 for (kind in c("probit", "logistic", "ordinal")) {
@@ -2216,7 +2164,6 @@ for (kind in c("probit", "logistic", "ordinal")) {
       updateState = FALSE,
       seed = 99L
     ),
-    leaf.prior = gp(columns = 2L),
     n.trees = 8L
   )
   invisible(specFree$run())
@@ -2241,7 +2188,7 @@ for (kind in c("probit", "logistic", "ordinal")) {
   expect_equal(served("capi_set_offset", ptrFree, NULL, TRUE), 0L, info = kind)
   expect_identical(specFree$predict(x.test), freeDraws, info = kind)
 }
-rm(yBinary, yOrdinal, responseOf, specFree, ptrFree, freeDraws, kind)
+rm(yBinary, yOrdinal, responseOf, specFree, ptrFree, freeDraws, kind, served)
 
 # the flat door takes an ordinal response from 0, as every category code in
 # dbarts.h counts, and R's $setResponse from 1: the same swap through either
@@ -2280,19 +2227,6 @@ expect_error(
 )
 expect_error(viaR$setResponse(yOrdinal - 1), "in [1, 3]", fixed = TRUE)
 rm(yOrdinal, ordinalSampler, viaFlat, viaR)
-# with nothing saved the same entries take the re-derived range
-specBare <- dbarts(
-  x,
-  y,
-  control = control,
-  leaf.prior = gp(columns = 2L),
-  n.trees = 25L
-)
-ptrBare <- specBare$getPointer()
-expect_equal(served("capi_set_response", ptrBare, 3 * y + 10, TRUE), 0L)
-expect_equal(served("capi_set_offset", ptrBare, rep(-5, n), TRUE), 0L)
-rm(specKernel, ptrKernel, kernelDraws, refusedKernel, specBare, ptrBare)
-rm(served)
 
 # a store too large to hold raises from the flat setter rather than aborting,
 # and leaves the store at its previous capacity: the allocation's exception

@@ -602,7 +602,7 @@ clearResponseCalibration <- function(data) {
 dataForestCalibration <- function(data) recordedSlot(data, "forest.calibration")
 dataStandardization <- function(data) recordedSlot(data, "standardization")
 
-## The names of the columns a model's linear or gp leaves take, NA for one
+## The names of the columns a model's linear leaves take, NA for one
 ## whose name cannot key the record: missing, empty, or not that of exactly
 ## one column, the test setData's alignment matches names by; NULL where the
 ## leaves take none or the columns have no names. The record is keyed by the
@@ -622,11 +622,11 @@ leafCovariateNames <- function(model, data) {
   }
 }
 
-## The positions of the columns a model's linear or gp leaves take, NULL where
-## the leaves take none.
+## The positions of the columns a model's linear leaves take, NULL where the
+## leaves take none.
 leafCovariateColumns <- function(model) {
   prior <- model@leaf.prior
-  if (is(prior, "dbartsLinearPrior") || is(prior, "dbartsGPPrior")) {
+  if (is(prior, "dbartsLinearPrior")) {
     prior@columns
   }
 }
@@ -801,11 +801,10 @@ checkCutPointsRecord <- function(data) {
 }
 
 ## The standardization record's part of checkDerivedRecord: a list of one
-## entry per forest, each NULL or list(center = , scale = ) with, for gp
-## leaves, lengthscale beside them, as many of each: a finite center, a
-## positive or NA scale, a logical NA read as one, and a positive lengthscale,
-## keyed by the names of center, present, non-empty and distinct, or by
-## columns, their positions. Any other form is refused. Which covariates the
+## entry per forest, each NULL or list(center = , scale = ), as many of each: a
+## finite center and a positive or NA scale, a logical NA read as one, keyed by
+## the names of center, present, non-empty and distinct, or by columns, their
+## positions. Any other form is refused. Which covariates the
 ## leaves take is the model's, so the rest is matched and never refused: only
 ## the first forest's leaves can take any, and its entry goes to them by key,
 ## names to leaf columns whose names can be keys, as covariates gives them,
@@ -841,7 +840,6 @@ checkStandardizationRecord <- function(record, model, covariates, refuse) {
   for (entry in record[given]) {
     center <- entry$center
     scale <- numbersOf(entry$scale)
-    lengthscale <- entry$lengthscale
     positions <- entry$columns
     keys <- names(center)
     q <- length(center)
@@ -852,10 +850,6 @@ checkStandardizationRecord <- function(record, model, covariates, refuse) {
         !is.numeric(scale) ||
         length(scale) != q ||
         !all(is.na(scale) | (is.finite(scale) & scale > 0)) ||
-        !(is.null(lengthscale) ||
-          (is.numeric(lengthscale) &&
-            length(lengthscale) == q &&
-            all(is.finite(lengthscale) & lengthscale > 0))) ||
         !(is.null(positions) ||
           (is.numeric(positions) &&
             length(positions) == q &&
@@ -865,18 +859,15 @@ checkStandardizationRecord <- function(record, model, covariates, refuse) {
     ) {
       refuse(
         "standardization",
-        "must give a finite 'center', a positive or NA 'scale' and, for gp ",
-        "leaves, a positive 'lengthscale', one value each per leaf covariate, ",
-        "keyed by distinct non-empty names or by 'columns', their positions"
+        "must give a finite 'center' and a positive or NA 'scale', one value ",
+        "each per leaf covariate, keyed by distinct non-empty names or by ",
+        "'columns', their positions"
       )
     }
   }
   entry <- record[[1L]]
   prior <- model@leaf.prior
-  if (
-    is.null(entry) ||
-      !(is(prior, "dbartsLinearPrior") || is(prior, "dbartsGPPrior"))
-  ) {
+  if (is.null(entry) || !is(prior, "dbartsLinearPrior")) {
     return(NULL)
   }
   q <- length(prior@columns)
@@ -898,14 +889,10 @@ checkStandardizationRecord <- function(record, model, covariates, refuse) {
   if (all(is.na(matched))) {
     return(NULL)
   }
-  held <- list(
+  list(list(
     center = as.double(entry$center)[matched],
     scale = as.double(numbersOf(entry$scale))[matched]
-  )
-  if (!is.null(entry$lengthscale)) {
-    held$lengthscale <- as.double(entry$lengthscale)[matched]
-  }
-  list(held)
+  ))
 }
 
 ## Refuses data whose record gives an ordered factor other cut points than the

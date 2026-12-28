@@ -1,14 +1,12 @@
 # $setModel installs the parameters a model carries beyond the tree and leaf
-# priors on every chain: a Student-t df, a negative-binomial shape, a gp
-# leaf's lengthscale and DART's settings. Before any run a model draws what
-# creating with it draws, except that one handed from held to drawn starts at
-# the value in force; mid-run the live sampler, its copy and its reload draw
-# the same.
+# priors on every chain: a Student-t df, a negative-binomial shape and DART's
+# settings. Before any run a model draws what creating with it draws, except
+# that one handed from held to drawn starts at the value in force; mid-run the
+# live sampler, its copy and its reload draw the same.
 
 student <- dbartsFamilies$student
 nbinom <- dbartsFamilies$nbinom
 dart <- dbartsPriors$dart
-gp <- dbartsPriors$gp
 
 set.seed(23L)
 n <- 80L
@@ -115,61 +113,6 @@ expect_true(length(unique(as.vector(handed$run(0L, 30L)$shape))) > 1L)
 agreeAfter(held4, held10()$model)
 agreeAfter(held4, drawnShape()$model)
 agreeAfter(drawnShape, held4()$model)
-
-# ---- gp lengthscale ---------------------------------------------------------
-
-lengthscalesOf <- function(sampler) {
-  sampler$storeState()
-  sampler$state[[1L]]$forests[[1L]]$leaf.lengthscales
-}
-heuristic <- maker(leaf.prior = gp(1:2))
-stated <- maker(leaf.prior = gp(1:2, lengthscale = 0.3))
-asCreated(heuristic, stated)
-asCreated(stated, maker(leaf.prior = gp(1:2, lengthscale = c(0.5, 2))))
-# a stated lengthscale, then a model stating none: the stated one stays in
-# force and on the record a copy re-creates from
-statesNone <- agreeAfter(heuristic, stated()$model)
-statesNone$setModel(heuristic()$model)
-expect_identical(statesNone$model@leaf.prior@lengthscale, c(0.3, 0.3))
-expect_identical(lengthscalesOf(statesNone), c(0.3, 0.3))
-agreeAfter(
-  function() {
-    sampler <- stated()
-    sampler$setModel(heuristic()$model)
-    sampler
-  },
-  heuristic()$model
-)
-# a new lengthscale is refused while kept draws are held, before anything
-# else in the model goes in: the sampler is left as a twin never asked
-withDraws <- function() {
-  sampler <- build(leaf.prior = gp(1:2), keepTrees = TRUE)
-  invisible(sampler$run(0L, 5L))
-  sampler
-}
-sampler <- withDraws()
-twin <- withDraws()
-before <- sampler$model
-model <- stated()$model
-model@tree.prior@power <- 3
-expect_error(
-  sampler$setModel(model),
-  "cannot change a gp leaf's lengthscale on a sampler holding kept draws"
-)
-expect_identical(sampler$model, before)
-expect_identical(lengthscalesOf(sampler), lengthscalesOf(twin))
-expect_identical(sampler$run(0L, 5L)$train, twin$run(0L, 5L)$train)
-# a model stating none is taken after the data move, kept draws and all, the
-# lengthscale in force unchanged
-inForce <- lengthscalesOf(sampler)
-sampler$setPredictor(x[, 2L] * 1.01, 2L)
-sampler$setModel(heuristic()$model)
-sampler$setResponse(y + 0.1)
-model <- heuristic()$model
-model@tree.prior@power <- 3
-sampler$setModel(model)
-expect_identical(lengthscalesOf(sampler), inForce)
-expect_null(sampler$model@leaf.prior@lengthscale)
 
 # ---- DART's settings --------------------------------------------------------
 

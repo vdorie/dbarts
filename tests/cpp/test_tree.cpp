@@ -778,19 +778,11 @@ static void testMappedSourceReplay() {
   const double means[2] = {0.1, -0.2};
   const double sds[2] = {0.8, 1.25};
   const double slopes[8] = {0.5, -1.5, 2.0, 0.25, -0.75, 1.0, 0.3, -0.6};
-  const double lengthscales[2] = {0.7, 1.3};
-  // leaves 0 and 1 carry two support rows each; leaves 2 and 3 replay constants
-  const double blocks[18] = {2.0,  0.5,  -0.25, 0.1,  0.2,  -0.3,
-                             0.4,  2.0,  -1.0,  0.75, 0.6,  -0.5,
-                             0.15, 0.9,  0.0,   0.42, 0.0,  -0.31};
-  std::vector<size_t> blockOffsets;
-  check(computeFunctionBlockOffsets(blocks, 18, 4, 2, blockOffsets),
-        "the function side channel walks");
 
   // every replay a source reaches, run over one source
   struct Replay {
     std::vector<std::uint32_t> counts;
-    std::vector<double> scalar, linear, function;
+    std::vector<double> scalar, linear;
     bool operator==(const Replay&) const = default;
   };
   auto replayWith = [&]<typename Columns>(const Columns& source,
@@ -798,19 +790,14 @@ static void testMappedSourceReplay() {
                                           size_t numRows) {
     Replay out{std::vector<std::uint32_t>(flat.size()),
                std::vector<double>(numRows, 0.0),
-               std::vector<double>(numRows, 0.0),
                std::vector<double>(numRows, 0.0)};
     const FlatCovariates<Columns> u{source, covariates, means, sds, 2};
-    double uStar[2];
     const std::span<const FlatNode> nodes(flat.data(), flat.size());
     countFlatRows(FlatTree{nodes, masks}, source, numRows, out.counts.data());
     replayConstantLeaves(FlatTree{nodes, masks}, source, numRows,
                          Add{out.scalar.data()});
     replayLinearLeaves(FlatTree{nodes, masks, slopes}, u, numRows,
                        Add{out.linear.data()});
-    replayFunctionLeaves(FlatTree{nodes, masks, blocks}, u, lengthscales,
-                         blockOffsets.data(), uStar, numRows,
-                         Add{out.function.data()});
     return out;
   };
   auto replay = [&](const auto& source) {
@@ -842,8 +829,7 @@ static void testMappedSourceReplay() {
                      many.counts[2] + many.counts[3] == many.counts[1];
   for (size_t i = 0; i < numCopied; ++i)
     copiesAgree &= many.scalar[i] == dense.scalar[i % n] &&
-                   many.linear[i] == dense.linear[i % n] &&
-                   many.function[i] == dense.function[i % n];
+                   many.linear[i] == dense.linear[i % n];
   check(copiesAgree, "a replay of several blocks of rows replays each alike");
 
   // reading mapping A's block at the store index moves the routing, since A
@@ -859,8 +845,6 @@ static void testMappedSourceReplay() {
         "the split-stable mapping does not move the routing");
   check(bypassedB.linear != dense.linear,
         "the linear leaf's covariate reads follow the store column");
-  check(bypassedB.function != dense.function,
-        "the function leaf's covariate reads follow the store column");
 
   printf("ok: mapped source replay\n");
 }

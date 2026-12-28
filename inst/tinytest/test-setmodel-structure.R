@@ -125,31 +125,15 @@ local({
 
 # the leaf kind and its columns, in each direction
 refused(build, build(leaf.prior = linear(1L))$model, "leaf model")
-refused(build, build(leaf.prior = gp(1L))$model, "leaf model")
 refused(
   function() build(leaf.prior = linear(1L)),
   build()$model,
   "leaf model"
 )
 refused(
-  function() build(leaf.prior = gp(1L)),
-  build(leaf.prior = linear(1L))$model,
-  "leaf model"
-)
-refused(
   function() build(leaf.prior = linear(1L)),
   build(leaf.prior = linear(2L))$model,
   "leaf covariate columns"
-)
-refused(
-  function() build(leaf.prior = gp(1L)),
-  build(leaf.prior = gp(2L))$model,
-  "leaf covariate columns"
-)
-refused(
-  function() build(leaf.prior = gp(1L)),
-  build(leaf.prior = gp(1L, max.leaf.size = 2L))$model,
-  "max.leaf.size"
 )
 
 # interactions and blocks: added, removed, changed; an absent attribute is a

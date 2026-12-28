@@ -290,7 +290,7 @@ numbersOf <- function(sampler) {
     leaf = data@standardization,
     prior = prior,
     cuts = dbarts:::dataCutPoints(data),
-    # the engine's own, a leaf's lengthscale among them
+    # the engine's own
     engine = .Call(
       dbarts:::C_dbarts_bartcore_derivedRecords,
       sampler$getPointer(),
@@ -397,14 +397,13 @@ expectSameFit(
   info = "factor basis"
 )
 
-# a linear or gp leaf's covariate
+# a linear leaf's covariate
 leafFit <- expectSameFit(ways, leaf.prior = linear("x"), info = "linear leaf")
 expect_equal(
   unlist(leafFit$numbers$leaf[[1L]], use.names = FALSE),
   c(mean(m$x[rowsIn]), sd(m$x[rowsIn])),
   tolerance = 1e-12
 )
-expectSameFit(ways, leaf.prior = gp("x"), info = "gp leaf")
 
 # a count fit's center, and the families that read no scale off the response
 countWays <- twoWays(maskedData(count ~ x + z, m, family = "nbinom"))

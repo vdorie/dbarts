@@ -1,6 +1,7 @@
 # gp-sort-path: a gp leaf sorts its members through a bitmap, and its speed is read on identical chains
 
-Status: LANDED 2026-10-11 (b43bd706 to 5237e33a; calls dec-A206; [Landing note](#landing-note)). Built on the
+Status: LANDED 2026-10-11 (b43bd706 to 5237e33a; calls dec-A206; [Landing note](#landing-note)). The leaves came
+out of the package on 2026-12-27 (dec-B1098). Built on the
 outcome of a rule fixed before its data ([The rule and its outcome](#the-rule-and-its-outcome)), revised to
 the blind critique of its first version and to the x86-64 box's measurements.
 
@@ -78,7 +79,7 @@ had not been run when this was written. The three-seed figure stays in the recor
 
 ## Design
 
-All in [`GPGaussianLeaf`](../../src/bartcore/model.hpp). The prototype (scratch/gpsp/proto.diff) is what
+All in retired: [`GPGaussianLeaf`](../../src/bartcore/model.hpp). The prototype (scratch/gpsp/proto.diff) is what
 the box timed; it carries an earlier rule (8 members, 4 words a member) and one function.
 
 1. Two private helpers, each filling `out` with `numObs` members in ascending order:
@@ -92,7 +93,7 @@ the box timed; it carries an earlier rule (8 members, 4 words a member) and one 
    member. retired: [`GPGaussianLeaf::sortedMembers`](../../src/bartcore/model.hpp) keeps its in-order return of the
    span itself, then calls the helper the predicate names, with `numWords` the bitmap's own
    word count; an empty bitmap sorts by comparison.
-3. [`GPGaussianLeaf::reinitialize`](../../src/bartcore/model.hpp) sizes `memberBits_` to that many zero
+3. retired: [`GPGaussianLeaf::reinitialize`](../../src/bartcore/model.hpp) sizes `memberBits_` to that many zero
    words when the predicate holds at `min(maxLeafSize_, numObservations_)` members, and leaves it empty
    otherwise: the predicate grows with the member count, so no span under the cap can then pass (cap 64:
    above 24576 rows; cap 256: above 98304). It also clears `memberScratch_`. The bitmap is all zero between
@@ -160,7 +161,7 @@ weights; probit on two chains; three designated columns).
      draw of the node (the next lookup rebuilds a dropped entry and would hide it). This pins without a
      clock the mutant the member-order review caught by timing alone, eviction against the unsorted span.
 4. Records, ~25 lines: a dated paragraph in [gp-leaves.md](../design/gp-leaves.md) under
-   [Stage 4 addendum: members in observation order (2026-10-09)](../design/gp-leaves.md#stage-4-addendum-members-in-observation-order-2026-10-09)
+   [docs/design/gp-leaves.md:552-638](https://github.com/vdorie/dbarts/blob/fb536f0ab73b54067b4bd8aa495336da11091d43/docs/design/gp-leaves.md#L552-L638)
    (the two methods, the predicate's source, the box figures); TODO's item; this file's Landing note; the
    ledger entry. No NEWS and no help: gp leaves are new in 1.0-0 and nothing a user reads changes.
 
@@ -183,14 +184,14 @@ Against the slice's own library, independently of the implementer:
 - `cd tests/cpp && make && ./test_bartcore`, plain and with `OPT="-O2 -g -fsanitize=address,undefined"`
   under `ASAN_OPTIONS=detect_container_overflow=0`.
 - `R CMD INSTALL --preclean -l <lib> .`; the full tinytest suite, 0 failures, with
-  [test-gp-leaves.R](../../inst/tinytest/test-gp-leaves.R) and
+  [inst/tinytest/test-gp-leaves.R:1-513](https://github.com/vdorie/dbarts/blob/fb536f0ab73b54067b4bd8aa495336da11091d43/inst/tinytest/test-gp-leaves.R#L1-L513) and
   [test-mutate-then-serialize.R](../../inst/tinytest/test-mutate-then-serialize.R) unchanged; those two
   also on the R-loaded sanitizer path (a new buffer indexed by observation).
 - Reference build (`--preclean --configure-args=--enable-reference-build`), counted per scenario with no
   `max |z|` line ([Gate hygiene](README.md#gate-hygiene)): `equivalence.R compare
   benchmarks/baselines/equivalence-308c45be.rds --bitwise --strict-coverage` 55 of 55, where
-  ["GP leaves with a chi hyperprior"](../../benchmarks/R/equivalence.R) and
-  ["GP leaves under NON-UNIT weights"](../../benchmarks/R/equivalence.R) are the two that build gp leaves
+  retired: ["GP leaves with a chi hyperprior"](../../benchmarks/R/equivalence.R) and
+  retired: ["GP leaves under NON-UNIT weights"](../../benchmarks/R/equivalence.R) are the two that build gp leaves
   (300 rows, cap 100: the bitmap from 16 members, `std::sort` below); `bcf-equivalence.R compare
   benchmarks/baselines/bcf-equivalence-1b7d730c.rds --bitwise` 15 of 15 and `multinomial-equivalence.R
   compare benchmarks/baselines/multinomial-equivalence-80b1c8d4.rds --bitwise` 11 of 11 (no gp leaf); the

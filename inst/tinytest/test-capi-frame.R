@@ -60,7 +60,6 @@ makers <- list(
     make(y ~ a + b, d, variance = varianceForest(n.trees = 3L))
   },
   linear = function() make(y ~ a + b, d, leaf.prior = linear(columns = 1L)),
-  gp = function() make(y ~ a + b, d, leaf.prior = gp(columns = 2L)),
   forests = function() {
     make(y ~ a + b, d, forests = list(forest(), forest(basis = ~ factor(z))))
   },

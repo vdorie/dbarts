@@ -864,49 +864,6 @@ expect_identical(pair$installTrees(both, samples = c(1L, 2L)), TRUE)
 
 # ---- leaf values that are not the donor's ------------------------------------
 
-# Gaussian-process fits are values by row: copied where the donor's recorded
-# points are the sampler's, and started at zero, the donor declined, where
-# they are not, though every split is a point of the grid
-rows <- seq_len(60L)
-processes <- function(...) {
-  make(
-    ...,
-    data = x[rows, ],
-    response = y[rows],
-    leaf.prior = gp(columns = 2L)
-  )
-}
-gpDonor <- processes(sweeps = 20L)
-gpGiven <- stateOf(gpDonor)
-copied <- processes()
-expect_identical(answerOf(copied$installTrees(gpDonor)), visibly(TRUE))
-fitsOf <- function(state) {
-  state[[1L]]$forests[[1L]][c("tree.vars", "tree.params")]
-}
-expect_identical(fitsOf(stateOf(copied)), fitsOf(gpGiven))
-cold <- expectChanged(
-  function() {
-    sampler <- processes()
-    points <- cutPointsOf(sampler)
-    sampler$setCutPoints(lapply(points, function(g) {
-      sort(c(g, (g[-1L] + g[-length(g)]) / 2))
-    }))
-    sampler
-  },
-  gpDonor,
-  "gp, other points"
-)
-expect_true(any(gpGiven[[1L]]$forests[[1L]]$tree.params != 0))
-expect_true(all(cold$state[[1L]]$forests[[1L]]$tree.params == 0))
-expect_identical(
-  cold$state[[1L]]$forests[[1L]]$tree.vars,
-  gpGiven[[1L]]$forests[[1L]]$tree.vars
-)
-expect_identical(
-  cold$line,
-  "warm start: 4 of 4 donor trees taken; gp fits started at 0"
-)
-
 # slopes a sampler of constant leaves does not read: each leaf goes in at the
 # value the donor stores for it
 linearDonor <- linear2(sweeps = 40L)
@@ -1062,23 +1019,12 @@ expect_identical(treeOf(merged$state)$vars, -1L)
 
 # ---- errors stay errors in both forms ------------------------------------------
 
-# the leaf kinds by name are test-warm-start-kinds.R's
 refusals <- list(
   list(
     make(),
     stateOf(make(data = x[, 1L:3L])),
     "warm-start donor was fit to 3 predictors and this sampler holds 4",
     "columns"
-  ),
-  list(
-    make(
-      data = x[1L:40L, ],
-      response = y[1L:40L],
-      leaf.prior = gp(columns = 2L)
-    ),
-    gpDonor,
-    "warm-start donor's gp leaves were fit to 60 rows and this sampler holds 40",
-    "gp on other rows"
   ),
   list(make(), list(1, 2, 3), "must be a dbarts sampler", "not a donor")
 )

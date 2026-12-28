@@ -234,9 +234,7 @@ them grow deep; `numeric100`, 100 predictors, meant for 200 rows;
 `setPredictor`, one call with the values already there, which is accepted, and
 `setPredictorRefused`, one that empties a leaf and is refused, each after 100
 sweeps; `setPredictorLinear1`, the first on a sampler with linear leaves;
-`forests`, two forests, one with a basis; and `gp1`, Gaussian-process leaves,
-which are fitted as constant where they hold more than 256 rows, so time it at
-200.
+and `forests`, two forests, one with a basis.
 
 Each round starts one process a library, on data and seeds the round alone
 sets, and the library that goes first alternates. A process warms up, then
@@ -616,10 +614,10 @@ k-draw-exact is the gate for k's draw from a forest whose leaves are all 0: a
 state's k set to Inf, or so large that the sweep draws the leaves at 0, then
 one sweep, whose k is a draw from the prior with the leaves counted, so
 pgamma of (k / s)^2 / 2 at shape (M + nu) / 2 is uniform. Its arms cover one
-forest, zero weights, probit, two forests sharing k, a gp leaf (every member
-counted) and a scale of 1e200, past which k^2 is not a double; each is
-tested by Kolmogorov-Smirnov at p 1e-4. A draw counting two leaves too many
-where the sum of squares is 0 fails seven of eight arms, and one that leaves
+forest, zero weights, probit, two forests sharing k and a scale of 1e200,
+past which k^2 is not a double; each is tested by Kolmogorov-Smirnov at p
+1e-4. A draw counting two leaves too many
+where the sum of squares is 0 fails every arm but one, and one that leaves
 k at Inf under the 1e200 scale fails that arm. Quick mode is about 10
 seconds.
 
@@ -781,8 +779,7 @@ One script per fixed engine constant (docs/design/engine-constants.md), named
 after the constant it measures: constant-categorical-cap,
 constant-linear-leaf-covariates, constant-perturb-width,
 constant-testfit-parallel-cutoff, constant-predict-parallel-cutoff,
-constant-sparse-density-threshold, constant-gp-max-leaf-size,
-constant-person-period-rows and constant-xint-caps. Each prints a table, takes
+constant-sparse-density-threshold, constant-person-period-rows and constant-xint-caps. Each prints a table, takes
 `quick` for a smaller grid, and has no baseline and no pass/fail exit.
 
     Rscript benchmarks/R/constant-predict-parallel-cutoff.R quick

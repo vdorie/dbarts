@@ -581,10 +581,9 @@ Notes on single workflows:
   engine counts the ways its passes take, held to the slow ways the test lists:
   - Its cells: one fit for each combination of storage, kind of rule, weights,
     precision, variance forest and test rows, with one forest of constant
-    leaves. Beside them, over each storage and kind of rule: monotone, linear
-    and gp leaves; two forests with amplitudes, and multinomial's; and a column
-    of 3 cuts or levels beside one of 1000 cuts or 300 levels. One more has gp
-    leaves and rows of weight 0. Every fit
+    leaves. Beside them, over each storage and kind of rule: monotone and linear
+    leaves; two forests with amplitudes, and multinomial's; and a column
+    of 3 cuts or levels beside one of 1000 cuts or 300 levels. Every fit
     predicts, a weighted one from kept trees and the others from the current
     ones, from a matrix (which R makes of a data frame), from columns of values
     and of codes (which the C interface takes), or from sparse columns.
@@ -600,19 +599,15 @@ Notes on single workflows:
     several-forest cells refused in single precision into fits, and S5 gives the
     forests with amplitudes the test fits that the engine does not form for them
     today.
-  - Those that a board item is for: `predict` with linear or gp leaves asks how
+  - Those that a board item is for: `predict` with linear leaves asks how
     a covariate is stored at every cell where other columns are sparse or a
     factor's come as codes; and a linear leaf's predictions read the number of
     covariates at each row, which nothing counts.
-  - Those that stay: gp leaves list the rows of each leaf, whose covariates they
-    read; linear leaves list those of the leaves a move proposes, of every leaf
-    in the first sweep and in each sweep of a logistic fit, whose cross-products
-    are not held, of one below the switch to the square-root factor, and of
-    leaves past the 256 MB budget; a gp leaf past `gp(max.leaf.size = )` is
-    summed from its list, the one case that reads a gp leaf's sums; a linear
-    leaf past 4 covariates reads their number at each row in its sums and its
-    fits; and a gp leaf with a row of weight 0 is scored from a copy of the
-    others' kernel.
+  - Those that stay: linear leaves list the rows of the leaves a move proposes,
+    of every leaf in the first sweep and in each sweep of a logistic fit, whose
+    cross-products are not held, of one below the switch to the square-root factor, and of
+    leaves past the 256 MB budget; and a linear leaf past 4 covariates reads
+    their number at each row in its sums and its fits.
 - lint: tools/check-engine-shapes.R holds a few patterns of the engine's
   sources, those a second copy of a loop would bring back, to the files where
   each belongs, and plants a line for each to show that it is caught.

@@ -87,7 +87,7 @@ bool sendFirstOrdinalRuleMissingRight(
 static_assert(sizeof(void*) != 8 || sizeof(ChainStateData) == 416,
               "ChainStateData gained or lost a field; add its comparison to "
               "statesAgree and statesIdentical below and update this size");
-static_assert(sizeof(void*) != 8 || sizeof(ForestStateData) == 224,
+static_assert(sizeof(void*) != 8 || sizeof(ForestStateData) == 200,
               "ForestStateData gained or lost a field; add its comparison to "
               "statesAgree and statesIdentical below and update this size");
 static_assert(sizeof(void*) != 8 || sizeof(SamplerStateData) == 112,
@@ -177,8 +177,7 @@ bool statesIdentical(const SamplerStateData& a, const SamplerStateData& b) {
           !sameBits(xf.treeParams, yf.treeParams) ||
           xf.treeMasks != yf.treeMasks || !sameBits(xf.k, yf.k) ||
           !sameBits(xf.leafCovariateCenters, yf.leafCovariateCenters) ||
-          !sameBits(xf.leafCovariateScales, yf.leafCovariateScales) ||
-          !sameBits(xf.leafLengthscales, yf.leafLengthscales))
+          !sameBits(xf.leafCovariateScales, yf.leafCovariateScales))
         return false;
     }
     if (!sameBits(x.sigma, y.sigma) || !sameBits(x.fitMin, y.fitMin) ||
@@ -220,8 +219,7 @@ bool statesAgree(const SamplerStateData& a, const SamplerStateData& b) {
           xf.treeMasks != yf.treeMasks ||
           xf.savedTreeMasks != yf.savedTreeMasks || !sameScalar(xf.k, yf.k) ||
           xf.leafCovariateCenters != yf.leafCovariateCenters ||
-          !sameScales(xf.leafCovariateScales, yf.leafCovariateScales) ||
-          xf.leafLengthscales != yf.leafLengthscales)
+          !sameScales(xf.leafCovariateScales, yf.leafCovariateScales))
         return false;
     }
     // the variance forest sits outside forests_, so its flat trees are

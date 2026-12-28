@@ -45,7 +45,6 @@ void checkShapeMatchesAccessors(const Sampler<L, ResidT>& sampler,
   CHECK_SHAPE_FIELD(leafModel);
   CHECK_SHAPE_FIELD(monotoneDirections);
   CHECK_SHAPE_FIELD(monotonePrior);
-  CHECK_SHAPE_FIELD(usesFunctionLeaves);
   CHECK_SHAPE_FIELD(kIsSampled);
   CHECK_SHAPE_FIELD(usesDart);
   CHECK_SHAPE_FIELD(supportsResponseMutation);
@@ -127,7 +126,6 @@ void testConstantGaussian(ShapeFixture& fixture) {
   check(shape.testFitsAreDefined,
         "shape: constant gaussian test fits are defined");
   check(shape.usesDart && shape.kIsSampled, "shape: dart and sampled k");
-  check(!shape.usesFunctionLeaves, "shape: constant leaf is not function-valued");
   check(shape.leafModel == LeafModelKind::constant,
         "shape: constant leaf tag");
   checkShapeMatchesAccessors(sampler, "constant gaussian, before run");
@@ -141,9 +139,8 @@ void testConstantGaussian(ShapeFixture& fixture) {
   printf("ok: shape matches the accessors, constant gaussian\n");
 }
 
-// Vector- and function-parameter leaves, which are the only paths where the
-// leaf covariate designation and usesFunctionLeaves are nonzero/true.
-void testLeafCovariateSamplers(ShapeFixture& fixture) {
+// The vector-parameter leaf, the only one with a leaf covariate designation.
+void testLeafCovariateSampler(ShapeFixture& fixture) {
   const size_t covariateColumns[] = {2, 3};
 
   SamplerOptions options;
@@ -164,32 +161,13 @@ void testLeafCovariateSamplers(ShapeFixture& fixture) {
             shape.leafCovariateColumns[0] == 2 &&
             shape.leafCovariateColumns[1] == 3,
           "shape: linear leaf covariate columns");
-    check(!shape.usesFunctionLeaves,
-          "shape: linear leaf is not function-valued");
-    // the tag the calibration surface qualifies its reported prior sd with;
-    // usesFunctionLeaves cannot stand in for it, since it splits the four
-    // leaf models one against three
+    // the tag the calibration surface qualifies its reported prior sd with
     check(shape.leafModel == LeafModelKind::linear, "shape: linear leaf tag");
     checkShapeMatchesAccessors(sampler, "linear leaf");
     ext_rng_destroy(rng);
   }
 
-  {
-    ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-    ext_rng_setSeed(rng, 8111);
-    SamplerOptions gpOptions = options;
-    gpOptions.gpLeaves = true;
-    Sampler<GPGaussianLeaf> sampler(
-      fixture.x.data(), fixture.y.data(), ShapeFixture::n, ShapeFixture::p,
-      nullptr, nullptr, ResponseFamily::gaussian, 1.0, 3.0,
-      0.37804942330213542, gpOptions, &rng);
-    check(sampler.shape().usesFunctionLeaves,
-          "shape: gp leaf is function-valued");
-    check(sampler.shape().leafModel == LeafModelKind::gp, "shape: gp leaf tag");
-    checkShapeMatchesAccessors(sampler, "gp leaf");
-    ext_rng_destroy(rng);
-  }
-  printf("ok: shape matches the accessors, linear and gp leaves\n");
+  printf("ok: shape matches the accessors, linear leaves\n");
 }
 
 // The response families that move a shape field of their own: ordinal carries
@@ -460,7 +438,7 @@ void runShapeTests(ext_rng*) {
 
   ShapeFixture fixture;
   testConstantGaussian(fixture);
-  testLeafCovariateSamplers(fixture);
+  testLeafCovariateSampler(fixture);
   testResponseSurfaces(fixture);
   testBCF(fixture);
   testBCFLegacyVarcount(fixture);

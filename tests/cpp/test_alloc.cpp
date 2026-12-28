@@ -713,7 +713,7 @@ struct MovedData {
   bool installRepairs(Make& make, const SamplerStateData& state) const {
     auto sampler = makeSqueezed(make);
     bool altered = false;
-    return sampler->setState(state, squeezed.data(), nullptr, &altered) &&
+    return sampler->setState(state, squeezed.data(), &altered) &&
            altered;
   }
   template <typename S>
@@ -894,7 +894,7 @@ void runLeafArms(const HarnessData& data, SamplerOptions options,
   checkFailuresLeaveTheTwin(make, stumps, warmStart,
                             "allocation failure in a warm start, " + leaf +
                               " leaf");
-  if constexpr (!CovariateLeafModel<L>)
+  if constexpr (!VectorLeafModel<L>)
     report(failEachAllocation(make, grown,
                               [](Sampler<L>& s) { s.growFromRoot(1); }),
            "allocation failure in a grow from the root, " + leaf + " leaf");
@@ -1024,7 +1024,7 @@ void runLeafArms(const HarnessData& data, SamplerOptions options,
            [&](Sampler<L>& s) { s.setState(repaired, moved.squeezed.data()); },
            RowsIn::ownStore, moved.squeezed.data()),
          "allocation failure in a repairing state install, " + leaf + " leaf");
-  if constexpr (CovariateLeafModel<L>)
+  if constexpr (VectorLeafModel<L>)
     // over the squeezed values, so the constants move from the ones the
     // leaf keeps
     report(failEachAllocation(
@@ -1613,19 +1613,21 @@ void runMultinomialTestRowsArm(const HarnessData& data) {
 
 /// A prediction on two workers: an allocation that fails in either reaches the
 /// caller as a bad_alloc in a prediction failure's words, and one that fails on
-/// the calling thread as the library's own. \p options describe a GP leaf,
-/// whose kept trees a worker replays with scratch of its own; a constant
-/// leaf's need none.
-void runPredictArm(const HarnessData& data, SamplerOptions options) {
-  options.keepTrees = true;
-  options.numSamplesToStore = 4;
-  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-  ext_rng_setSeed(rng, 20261223u);
-  auto sampler =
-    makeHarnessSampler<GPGaussianLeaf>(data, options, &rng);
+/// the calling thread as the library's own. Two chains that keep no draws, one
+/// for each worker, which flattens its trees into scratch of its own; a kept
+/// draw's trees are read as they are.
+void runPredictArm(const HarnessData& data) {
+  SamplerOptions options;
+  options.numChains = 2;
+  ext_rng* rngs[2];
+  for (std::uint32_t c = 0; c < 2; ++c) {
+    rngs[c] = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+    ext_rng_setSeed(rngs[c], 20261223u + c);
+  }
+  auto sampler = makeHarnessSampler<ConstantGaussianLeaf>(data, options, rngs);
   Results none;
-  sampler->run(0, 4, none);
-  std::vector<double> out(HarnessData::n * 4);
+  sampler->run(4, 0, none);
+  std::vector<double> out(HarnessData::n * 2);
   const std::size_t savedCutoff = predictPartition().cutoffOverride;
   predictPartition().cutoffOverride = 1;  // fan out at this size
   SamplerBase& base = *sampler;
@@ -1652,7 +1654,7 @@ void runPredictArm(const HarnessData& data, SamplerOptions options) {
   else
     check(false, "allocation failure in a threaded prediction: a worker's is "
                  "a bad_alloc on the calling thread");
-  ext_rng_destroy(rng);
+  for (ext_rng* rng : rngs) ext_rng_destroy(rng);
 }
 
 /// What a pool holds, however many sweeps it has seen: the garbage accepted
@@ -2923,7 +2925,7 @@ void runWideningArms(const HarnessData& data, SamplerOptions options,
   refuse(sweepTestRows<Sampler<L>>, "sweeps that fit test rows");
   refuse([](Sampler<L>& s) { s.sampleTreesFromPrior(); }, "a prior tree draw");
   // the leaves that take covariates grow no tree from its root
-  if constexpr (!CovariateLeafModel<L>)
+  if constexpr (!VectorLeafModel<L>)
     refuse([](Sampler<L>& s) { s.growFromRoot(1); }, "a grow from the root");
 
   const auto install = [&](Sampler<L>& s) { s.setState(grown, nullptr); };
@@ -2996,9 +2998,6 @@ void runAllocTests() {
   linear.leafCovariateColumns = covariates;
   linear.numLeafCovariates = 1;
   runLeafArms<LinearGaussianLeaf>(data, linear, "linear", 20261107u);
-  SamplerOptions gp = linear;
-  gp.gpMaxLeafSize = 100;
-  runLeafArms<GPGaussianLeaf>(data, gp, "gp", 20261108u);
   const std::int8_t directions[] = {1, 0};
   SamplerOptions monotone = birthsAndDeaths(SamplerOptions());
   monotone.monotoneDirections = directions;
@@ -3032,7 +3031,6 @@ void runAllocTests() {
                                     "constant" + testRows, 20261226u);
   runLeafArms<LinearGaussianLeaf>(tested, linear, "linear" + testRows,
                                   20261227u);
-  runLeafArms<GPGaussianLeaf>(tested, gp, "gp" + testRows, 20261228u);
   runVarianceArms(tested, "variance forest" + testRows);
   runVarianceSweepArms(tested, sweptMoves, 2, "variance forest" + testRows);
   runPredictorArms(tested, twoChains, "two chains" + testRows, 20261229u);
@@ -3041,7 +3039,6 @@ void runAllocTests() {
   runWideningArms<MonotoneConstantGaussianLeaf>(tested, monotone, "monotone",
                                                 20261231u);
   runWideningArms<LinearGaussianLeaf>(tested, linear, "linear", 20270103u);
-  runWideningArms<GPGaussianLeaf>(tested, gp, "gp", 20270104u);
   runWideningForestsArm(data, 20270102u);
   runCreationArm();
   runMultinomialTestRowsArm(tested);
@@ -3061,12 +3058,10 @@ void runAllocTests() {
   kept.leafCovariateColumns = covariates;
   kept.numLeafCovariates = 1;
   runKeptDrawsArm<LinearGaussianLeaf>(missing, kept, "a linear leaf");
-  kept.gpMaxLeafSize = 100;
-  runKeptDrawsArm<GPGaussianLeaf>(missing, kept, "a gp leaf");
   runSparseColumnArm(missing);
   runSetterArms(missing);
   runSavedRingArm(data);
-  runPredictArm(data, gp);
+  runPredictArm(data);
   runMultinomialSetDataArm(data);
   runFlatEntriesArm();
   runLevelShiftArm<ConstantGaussianLeaf>(data, SamplerOptions(), "constant");

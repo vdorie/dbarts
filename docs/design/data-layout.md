@@ -132,7 +132,7 @@ Candidates and their character:
   Can be held persistently in leaf order, re-permuted only when the
   partition changes (O(changed), cheap). But the constant leaf's hot
   suffstat reads the RESIDUAL, not y; y/weights matter only for the
-  weighted variant and the linear/GP leaves.
+  weighted variant and the linear leaves.
 
 ### 2.2 Two maintenance strategies
 
@@ -454,6 +454,6 @@ number.
    that plan 2 need only preserve the index-buffer/node-range abstraction
    (no anticipatory container work).
 5. SCOPE of leaf-order arrays: constant-leaf gaussian reads only the
-   residual; linear/GP leaves read y/weights/covariates and have the U'WU
+   residual; linear leaves read y/weights/covariates and have the U'WU
    cache. Is the layout scoped to the constant leaf first, or must it
    generalize across leaf models before it is worth the plumbing?

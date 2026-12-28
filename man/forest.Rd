@@ -268,7 +268,7 @@ forest(
     an \code{offset()}; \code{cbind()} (write its one column alone, or give
     each column a forest of its own); and a term that
     calls one of \code{normal}, \code{fixed}, \code{student}, \code{cauchy},
-    \code{linear}, \code{gp}, \code{cgm}, \code{dart}, \code{chisq},
+    \code{linear}, \code{cgm}, \code{dart}, \code{chisq},
     \code{chi}, \code{invchi}, \code{forest} or \code{varianceForest}, since
     a prior is not stated on a term of a basis.
 
@@ -839,7 +839,7 @@ forest(
   \code{k} hyperprior, a non-default \code{k} and a named leaf-prior
   \code{sd} are refused where every forest with no basis states its size, as
   \code{forest(x1 + x2, sd = 2)}, in the response's units as
-  \code{normal(sd = )} is, and a linear or Gaussian-process leaf prior
+  \code{normal(sd = )} is, and a linear leaf prior
   wherever a second forest is declared. In a model of several forests this \code{sd}
   states one forest's share of the combined location's prior, per unit of a
   numeric basis, where \code{normal(sd = )} states a single forest's whole

@@ -119,10 +119,9 @@ so the forest sits inside somebody else's Gibbs sampler. Ten CRAN packages
 import it and one (`stan4bart`) links to it - the largest reverse-dependency
 footprint of any BART engine, at ~1.7x bartMachine's downloads. The 1.0 line
 has absorbed much of the model space too (twelve rows in `feature-matrix.md`,
-including BCF, ordinal, negative binomial, AFT and variance forests, and four
-leaf models - constant, monotone, linear, GP - a combination no other engine
-carries; stochtree pairs constant with regression leaves, but nobody else
-ships the GP one). Gaps against this landscape: no soft trees, no
+including BCF, ordinal, negative binomial, AFT and variance forests, and three
+leaf models - constant, monotone, linear - a combination no other engine
+carries; stochtree pairs constant with regression leaves). Gaps against this landscape: no soft trees, no
 graph-structured categorical splits, no horseshoe leaf prior, no JSON
 serialization, no Python. *Verified:* CRAN reverse-dependency lists; this
 worktree's `man/` and `feature-matrix.md`.
@@ -316,7 +315,7 @@ leaves output ridge functions of random features rather than constants.
 *Unique:* the leaf model - `rand_basis_funs.cpp`, `get_bases.cpp`,
 `eval_bases.cpp` draw random feature maps per leaf, so the fit is smooth
 within a leaf. *Built:* own C++ (flexBART's file layout, same maintainer),
-RcppArmadillo. *Counterfactual:* **(C).** dbarts's `linear()` and `gp()`
+RcppArmadillo. *Counterfactual:* **(C).** dbarts's `linear()`
 leaves are the same genus, and a FIXED feature map supplied as designated leaf
 covariates would come close - but ridgeBART redraws the bases inside the
 sampler, an integrand change. *Verified:* DESCRIPTION, `src/` listing.

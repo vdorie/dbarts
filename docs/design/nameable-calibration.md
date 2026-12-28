@@ -41,7 +41,7 @@ and is not addressable - a door, not coverage).
 
 Creation, `docs/design/prior-defaults.md` for the defaults it overrides: a
 `prior.scale` slot on `dbartsModel`, spelled `node.prior = normal(scale =)` -
-also `linear(scale =)` and `gp(scale =)`, and `sd =` for the same quantity at
+also `linear(scale =)`, and `sd =` for the same quantity at
 the resolved `k` - and a `prior.scale` formal of `bart` and `bart2`. Unset it
 is `NA` and nothing changes.
 
@@ -50,7 +50,7 @@ Mid-chain, over every chain:
     cal <- sampler$getCalibration(forest = 1L)
     # numeric matrix, one ROW per chain, columns prior.scale prior.sd
     # prior.mean k k.has.hyperprior response.scale response.shift
-    # plus attr(, "leaf.model") in {constant, monotone, linear, gp}
+    # plus attr(, "leaf.model") in {constant, monotone, linear}
 
     sampler$setCalibration(prior.scale = 3.0, forest = 1L, updateState = NA)
     sampler$setCalibration(prior.sd = 1.5, forest = 1L)   # sugar; fixed k only
@@ -98,15 +98,12 @@ coefficient and a numeric column's recorded scale
 
 > `prior.scale` and `prior.sd` describe the LEAF-PARAMETER scale of the forest
 > total. They equal the prior sd of `f(x)` at every x for the constant leaf
-> only. For the other three the prior of `f(x)` is x-dependent and `prior.sd`
+> only. For the other two the prior of `f(x)` is x-dependent and `prior.sd`
 > bounds it in a leaf-model-specific direction.
 
 - **constant**: EXACT, and `prior.mean` is the prior mean of `f(x)`.
 - **linear**: a LOWER bound, attained at the standardized covariate origin;
   `sd(f(x)) = prior.sd * sqrt(1 + ||z(x)||^2)`. `prior.mean` exact.
-- **gp**: an UPPER bound over x, attained at rows reproducing a leaf member
-  and on over-cap leaves; elsewhere `prior.sd^2 c(x)' C^-1 c(x)`, decaying to
-  0 as x leaves the leaf's cloud, where every draw equals `prior.mean`.
 - **monotone**: a LOWER bound in the interior (realized sd a few per cent to
   ~20% above it), and `prior.mean` is NOT the prior mean of `f(x)` under an
   active constraint - that marginal is skew, with an x-dependent mean tracking

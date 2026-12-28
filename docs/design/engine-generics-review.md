@@ -21,7 +21,7 @@ from two ordinary fits. Alongside those: a two-forest causal specification and
 its generalization, K forests each carrying a per-row basis whose amplitudes are
 drawn jointly; a variance ensemble modeling the residual scale as a second
 product of trees; leaf models that hold a constant, a monotone-constrained
-constant, a small linear regression, or a Gaussian process over designated
+constant or a small linear regression over designated
 covariates; a sparsity-inducing prior on split variables; per-forest interaction
 and column restrictions.
 
@@ -272,9 +272,9 @@ hyperparameter draws, and a leaf prior richer than one scale per forest.
 
 Leaf models and their concept hierarchy, including the parameter shapes of
 section 3's axis A and the two optional coupling seams:
-[`LeafModelCore`, `ScalarLeafModel`, `VectorLeafModel`, `FunctionLeafModel`, `ScaleLeafModel`, `MoveScorableLeafModel`, `TreeDrawLeafModel`, `ParamScoringLeafModel`, `ConstrainedLeafModel`](../../src/bartcore/model.hpp).
-The four shipped location leaves and the scale leaf:
-[`ConstantGaussianLeaf`, `MonotoneConstantGaussianLeaf`, `LinearGaussianLeaf`, `GPGaussianLeaf`, `ConstantVarianceLeaf`](../../src/bartcore/model.hpp).
+[`LeafModelCore`, `ScalarLeafModel`, `VectorLeafModel`, `ScaleLeafModel`, `MoveScorableLeafModel`, `TreeDrawLeafModel`, `ParamScoringLeafModel`, `ConstrainedLeafModel`](../../src/bartcore/model.hpp).
+The three shipped location leaves and the scale leaf:
+[`ConstantGaussianLeaf`, `MonotoneConstantGaussianLeaf`, `LinearGaussianLeaf`, `ConstantVarianceLeaf`](../../src/bartcore/model.hpp).
 
 The response family as a runtime interface, and the working-response-and-precision
 backbone of section 2:

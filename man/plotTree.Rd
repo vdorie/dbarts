@@ -79,7 +79,7 @@ plotTree(object, \dots)
   Invisibly returns \code{NULL}; called for the side effect of drawing.
 }
 \details{
-  The rendering handles constant, linear, and Gaussian-process leaves. For a
+  The rendering handles constant and linear leaves. For a
   multiple-chain fit, \code{chainNum} selects the chain. Equivalent to
   calling the \code{plotTree} method on the underlying sampler, i.e.
   \code{object$fit$plotTree(\dots)} for a \code{bart} fit.

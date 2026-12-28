@@ -7706,9 +7706,6 @@ static void testFactoriesRefuseAlike() {
      [&](SamplerOptions& o) { o.monotoneDirections = none; },
      {true, true, true, true}},
     {"a linear leaf", linear, {true, true, false, false}},
-    {"a gp leaf",
-     both(linear, [](SamplerOptions& o) { o.gpLeaves = true; }),
-     {true, true, false, false}},
     {"a linear leaf under a constraint", both(linear, monotone),
      {false, false, false, false}},
     {"a linear leaf on a categorical column",
@@ -19338,8 +19335,6 @@ static void testColumnChangeLeavesOtherTrees() {
   covariates.numLeafCovariates = 1;
   checkLeaf(std::type_identity<LinearGaussianLeaf>{}, true, covariates,
             "column change: linear leaves");
-  checkLeaf(std::type_identity<GPGaussianLeaf>{}, false, covariates,
-            "column change: gp leaves");
   check(numLeft > 0 && numFitsAlone > 0 && numAccepted > 0 &&
           numSummedAnew > 0 && numPatched > 0,
         "column change: trees are left alone or given new fits alone, changes "

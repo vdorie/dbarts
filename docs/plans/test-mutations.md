@@ -6,14 +6,15 @@ ruled by the maintainer the same day (dec-B941 to dec-B944, [Calls ruled by the
 maintainer](#calls-ruled-by-the-maintainer)). Ready to build S1. The surface is ruled (dec-B906 to dec-B909,
 dec-B941 to dec-B944); the rest are planner's calls with their alternatives. All four slices land in 1.0-0
 (dec-B1055). The code it cites is of 2026-12-13, and some of it has moved since: check each slice's premises on
-main before its build.
+main before its build. Amended 2026-12-27: gp leaves are out of the package (dec-B1098), and the slices below no
+longer have an arm for them.
 
 agent: S1 one sonnet implementer and one sonnet reviewer; S1L, S2 and S3 one opus implementer each and one opus
 reviewer each who runs the mutants under each slice.
 rng: NONE in every slice: nothing new draws a random number. Training draws are bitwise unchanged at every commit.
 Values for an at() object equal predict on the hand-built stacked rows: bitwise in S1; to rounding on saved-tree
 replays after S2 (dec-B786), predictive draws at a seed then equal to rounding too; S3's in-run test fits bitwise
-equal to a materialized test set on the constant and linear leaves, to rounding on the gp leaf. A linked test
+equal to a materialized test set. A linked test
 offset after a training-offset change equals recomputing the offset to rounding (S1L).
 window: none owed; at() is new and 0.9-34 had nothing like it. pdbart's values move by rounding only (S2).
 budget: about 6,200 written lines over four slices, about 10,600 if they overrun as approximate-draws S1 did (1.7
@@ -63,11 +64,10 @@ Today's shapes and routes:
   [`Tree::findBottomNodeForObservation`](../../src/bartcore/tree.hpp) already descends a training row with one
   column's code overridden [read]. A training row's code and a test row's code for the same raw value come from the
   same quantizer, `ColumnStore::codeFor`, for dense and sparse columns [critic, read; the factor test build not read].
-- A row's fit is not the same quantity on every route [ran, r4-gp.R]: on a gp leaf the drawn training fit and
-  predict at the same row differ by 4.7e-4 relative (the test row's fit is c(x*)'C^-1 f with a 1e-6 nugget, the
-  training fit the drawn f); on the linear leaf by 1e-15; on the constant leaf the training totals are not bitwise
+- A row's fit is not the same quantity on every route [ran]: on the linear leaf the training fit and predict at the
+  same row differ by 1e-15 relative; on the constant leaf the training totals are not bitwise
   predict's either, since they are kept by difference updates. So a per-tree shortcut must take each tree's own leaf
-  value, never the training total, and never the gp leaf's training slab.
+  value, never the training total.
 - Offsets: no test offset of an ordinary test set follows the training offset (dec-B975): `offset.test = offset`
   gives it a starting value, `$setOffset` and the C API's
   [`dbarts_sampler_setOffset`](../../inst/include/dbarts/dbarts.h) move the training offset alone and
@@ -282,7 +282,7 @@ The spec: a base source (a `PredictorSource`, or in S3 the store's training rows
 overridden store columns, a slot list (each slot one column's cells: a constant, or one value per base row, raw
 doubles or category codes as test cells are coded) and a V x m slot table (setting s uses slot id or "base" for
 column j). Two settings using one slot agree on that column, so sharing needs no comparison of columns; the
-resolver's once-in-the-base-rows rule (step 2) is what keeps a crossing's slots shared. A linear or gp leaf forest's
+resolver's once-in-the-base-rows rule (step 2) is what keeps a crossing's slots shared. A linear leaf forest's
 covariate columns count as read by every tree of that forest.
 
 Replay over saved or current trees (S2): a third `Columns` type, `OverlayColumns<Base>`, returns a slot's cell for
@@ -307,8 +307,7 @@ the training code at b(r); leaf covariates for test rows are gathered per (row, 
 then works unchanged. The saving is one fast path in `sampleParametersAndSetFits`: for a tree whose live split
 columns and leaf covariates both miss setting v's overridden columns, the cell takes that tree's own leaf value for
 the base row: `muByTree[t][leafOf]` for the constant leaf, the tree's training fit slab for the linear leaf (the
-same arithmetic, 1e-15 apart [ran, r4]); a gp tree evaluates the test-row predictor c(x*)'alpha at the base row's
-leaf, never its training slab, since the two differ by 4.7e-4 [ran, r4]. Touched trees descend with an override set
+same arithmetic, 1e-15 apart [ran, r4]). Touched trees descend with an override set
 (generalizing `findBottomNodeForObservation`'s one override). Adding in tree order keeps the constant and linear
 leaves' test fits bitwise equal to a materialized test store (P14). Mutations: training codes are read live; a grid
 change re-quantizes slots from their raw values, as test columns are today; R pushes new per-row slot values when a
@@ -454,7 +453,7 @@ relative difference over the array, so a cell near zero where tree terms cancel 
 checks each such edit is that and nothing else.
 
 Gates (engine tier): tests/cpp: the overlay against `predictColumns` on materialized rows, each cell within 1e-12
-times the sum of its tree terms' absolute values, for the constant, linear, gp, function and monotone leaves,
+times the sum of its tree terms' absolute values, for the constant, linear and monotone leaves,
 multinomial, variance and per-forest replays, numeric, categorical through the code channel, sparse and missing
 cells; thread identity at 1, 2 and 7 threads; a tree whose only split on a set column sits deep in one subtree;
 dependent settings sharing a slot; sanitizers. tinytest: S1's oracle tests at the tolerance above. The full suite,
@@ -468,7 +467,7 @@ slab's sums (thread identity); (7) the empty key's accumulator skipped for a set
 
 ### S3: in-run test rows from the training rows (engine; rng none)
 
-Step 1: the overlay test store, the fast path (constant, linear and gp as above), the override-set descent,
+Step 1: the overlay test store, the fast path (constant and linear as above), the override-set descent,
 re-quantization, the per-row slot push, S1L's offset link reading its base row through the overlay's row map (the
 base row index where one is given, not i mod n), the install and replace entries in the bridge. `--preclean`.
 
@@ -484,8 +483,8 @@ Step 3: the R sampler and `test =` switched from re-materializing to the overlay
 branch (the bridge hands the engine owned slot data).
 
 Gates (engine tier): tests/cpp: test fits of an overlay store against a materialized store over a run, bitwise on
-the constant and linear leaves and each cell within 1e-12 of its terms' scale on gp and function leaves, training
-draws bitwise unchanged; a setting that changes a linear or gp leaf covariate and no split column; through
+the constant and linear leaves, training
+draws bitwise unchanged; a setting that changes a linear leaf covariate and no split column; through
 `setPredictor`, `updatePredictor`, a per-observation session, `setCutPoints` and `setData`; a tree gaining and
 losing a split on a set column between sweeps; S1L's offset tests rerun on an overlay store, with a row index;
 thread identity; sanitizers. tinytest: `bart(test = at())` and the sampler relation against S1's
@@ -496,7 +495,7 @@ Mutants: (1) the fast path reads `leafOf` before the move's patch; (2) the overr
 column; (3) no re-quantization on a grid change; (4) no slot push after `$setPredictor` on a column an expression
 reads; (5) the link's base row taken as i mod n under a row index (the row-index offset test); (6) a row index
 ignored (pdbart's averaged rows); (7) settings laid out base-row-slowest (the channel shape); (8) leaf covariates
-left out of the fast path's test; (9) the gp leaf's training slab used on the fast path; (10) a hazard at() test set
+left out of the fast path's test; (9) a hazard at() test set
 given the overlay instead of materialized.
 
 ## Calls ruled by the maintainer

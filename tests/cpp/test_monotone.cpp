@@ -3022,21 +3022,16 @@ static void testMonotoneFactoryRefusal() {
         "monotone leaf");
 
   size_t covariate[] = {1};
-  for (bool gp : {false, true}) {
-    SamplerOptions leaf = accepted;
-    leaf.leafCovariateColumns = covariate;
-    leaf.numLeafCovariates = 1;
-    leaf.gpLeaves = gp;
-    check(create(leaf) == nullptr,
-          gp ? "monotone factories: createSampler refuses a direction beside "
-               "a gp leaf covariate"
-             : "monotone factories: createSampler refuses a direction beside "
-               "a linear leaf covariate");
-    leaf.monotoneDirections = nullptr;
-    check(create(leaf) != nullptr,
-          "monotone factories: the leaf covariate fixture builds without a "
-          "direction");
-  }
+  SamplerOptions leaf = accepted;
+  leaf.leafCovariateColumns = covariate;
+  leaf.numLeafCovariates = 1;
+  check(create(leaf) == nullptr,
+        "monotone factories: createSampler refuses a direction beside a "
+        "linear leaf covariate");
+  leaf.monotoneDirections = nullptr;
+  check(create(leaf) != nullptr,
+        "monotone factories: the leaf covariate fixture builds without a "
+        "direction");
 
   AmplitudeSpec bcfSpec;
   bcfSpec.mu.numTrees = 5;

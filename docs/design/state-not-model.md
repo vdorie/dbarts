@@ -12,7 +12,7 @@ nothing else, and installing one should leave the model alone.
 
 | block | what it is | kind | on install |
 |---|---|---|---|
-| trees, leaf values, a linear leaf's slopes, a gp leaf's fits | the forest | state | installed |
+| trees, leaf values, a linear leaf's slopes | the forest | state | installed |
 | saved draws (the six `saved.*` blocks) | the kept trees `predict` replays | state | installed; from a store of another size, the newest that fit ([install-surface.md](install-surface.md)) |
 | latents, ordinal thresholds | the augmentation variables | state | installed |
 | `latents.changed`, `marked.rows` (logistic, binomial and nbinom) | whether the sampler was changed between sweeps, and the rows owed a fresh latent ([approximate-draws.md](approximate-draws.md)) | state | taken by a chain whose history is undrawn (a new engine, until its first sweep or the install of a state that has one); in any other the install is itself a change |
@@ -23,8 +23,7 @@ nothing else, and installing one should leave the model alone.
 | sigma, k, the Student-t df, the negative-binomial shape, the DART concentration | state where drawn, model where fixed | written only where drawn | installed only where the recipient draws it; absent keeps the recipient's |
 | `fit.scale` | the response mapping the chain was under when the state was read | a record | recorded, not compared: no install reads it (dec-B418) |
 | `cutPoints` and `cutMass` | the cut grid the thresholds were stored on, and its weights | a record | compared by every install, which writes neither and puts the trees onto the sampler's grid; a copy and a reload take the data object's record ([install-surface.md](install-surface.md)) |
-| a leaf's covariate standardization, a heuristic gp lengthscale | the frame the slopes and kernels are read through | a record | never installed: the sampler keeps its own and slopes go in as stored (dec-B457); saved gp draws under another are refused; a copy and a reload take the data object's record |
-| a supplied gp lengthscale | the kernel | model | kept; saved draws under another are refused |
+| a leaf's covariate standardization | the frame the slopes are read through | a record | never installed: the sampler keeps its own and slopes go in as stored (dec-B457); a copy and a reload take the data object's record |
 | weights and censoring digests | which data the latents were drawn against | data, by digest | compared; mismatches are reconciled |
 
 A state whose `cutPoints` hold a value twice in one column is refused, naming the column: no grid repeats a
@@ -49,16 +48,15 @@ reload is re-created in it: the re-created chains are moved to the record at
 once, before any state goes in, since no install moves them.
 
 Every install - `setState`, `copy()`, a reload, a warm start - puts the state in as stored (dec-B418): trees,
-leaf values, slopes, gp fits, variance factors, the kept draws, `k` and sigma are numbers on the internal scale
+leaf values, slopes, variance factors, the kept draws, `k` and sigma are numbers on the internal scale
 and are read against the recipient's transform, never converted. Sigma is carried the same way, the state
 holding the chain's internal value, so an install writes it back with no pass through response units. A state
 stored under the transform in force puts the chain back where it was stored, value for value. A state stored
 before a re-anchor, or by a sampler on another response, is legal and has no special meaning: the same
 internal numbers are a position the chain could hold, and the next draws move them where the data say. A
 response that was only rescaled is then no change at all on the internal scale; one whose center moved too is
-fitted wrongly until the draws catch up. No leaf model refuses such a state: a gp leaf's saved draws and
-forests coupled through amplitudes, which had no mean term to carry a converted shift, take it as any other
-does. A constant response's transform is the window of width 1 centered on its value, c - 0.5 to c + 0.5
+fitted wrongly until the draws catch up. No leaf model refuses such a state: forests coupled through
+amplitudes, which had no mean term to carry a converted shift, take it as any other does. A constant response's transform is the window of width 1 centered on its value, c - 0.5 to c + 0.5
 (dec-B386; it was c to c + 1 until 2026-10-08), recorded as (c, c).
 
 A numeric forest's scale is data too, recorded on the data object (`data@basis.scale`) beside the transform,
@@ -83,9 +81,9 @@ a host that splices chains across transforms restores each into a sampler at tha
 
 It does not hold in four places.
 
-- The frame. The cut grid, a linear or gp leaf's covariate standardization and a heuristic lengthscale are
+- The frame. The cut grid, a linear leaf's covariate standardization are
   derived from data once and then kept while the data moves. They shape a prior too - the split rule, the
-  slope prior, the kernel. No install writes any of them (dec-B449, dec-B457), and a copy and a reload take
+  slope prior. No install writes any of them (dec-B449, dec-B457), and a copy and a reload take
   them from the data object's record; `setData` still derives them all, which the TODO item
   state-frame-prior's last slice gives a choice.
 - Writes through the C API. A host that re-anchors or writes a fixed sigma through `dbarts.h` changes the

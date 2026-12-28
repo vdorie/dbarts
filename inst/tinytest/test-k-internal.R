@@ -15,7 +15,7 @@ source(
   local = TRUE
 )
 
-for (name in c("normal", "chi", "invchi", "gp")) {
+for (name in c("normal", "chi", "invchi")) {
   assign(name, dbartsPriors[[name]])
 }
 
@@ -363,15 +363,6 @@ for (leafPrior in list(normal(k = chi(1.5, 2)), normal(sd = invchi(3, 1)))) {
     info = info
   )
 }
-# no leaf model refuses a state from another shift
-gpDonor <- burned(gp("x2"))
-gpRecipient <- make(gp("x2"), wide + 10)
-expect_true(gpRecipient$setState(stored(gpDonor)))
-expect_equal(
-  internal(gpRecipient, gpRecipient$getFitsWithoutOffset()),
-  internal(gpDonor, gpDonor$getFitsWithoutOffset()),
-  tolerance = 1e-11
-)
 
 # --- a re-anchor and an install differ on the kept draws: a re-anchor
 # converts them, so predict on them does not move, and an install brings

@@ -47,7 +47,7 @@ for the name in open question (d); the implementer substitutes it everywhere.
   the hyperprior's own scale are not separately identified; only anchor / s is. That is why `scale`
   plus a k hyperprior collapses to one sd hyperprior. At s = Inf the kernel is the improper
   sd^-(nu + 1), which is the sd hyperprior at c = 0.
-- R today: [`normal`](../../R/model.R), [`linear`](../../R/model.R) and [`gp`](../../R/model.R) take
+- R today: [`normal`](../../R/model.R), [`linear`](../../R/model.R) and retired: [`gp`](../../R/model.R) take
   `k`, `sd` and `scale`; retired: [`resolveNamedScaleArgs`](../../R/model.R) kept at most one of `sd`
   and `scale`, and retired: [`resolvePriorScale`](../../R/model.R) turned `sd` into `sd * k` and refused
   it under a hyperprior (both removed by this plan); [`resolveLeafHyperprior`](../../R/model.R) turns `k` into a

@@ -565,17 +565,6 @@ expect_error(
   ),
   "linear leaf prior"
 )
-expect_error(
-  dbarts(
-    x,
-    y,
-    forests = twoForests,
-    leaf.prior = gp(columns = "x1"),
-    control = control,
-    n.trees = 50L
-  ),
-  "Gaussian-process leaf prior"
-)
 # with a forest under it the fitting function's leaf prior is taken; with none
 # it has no forest
 noneTakes <- list(

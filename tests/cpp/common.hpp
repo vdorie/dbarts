@@ -217,9 +217,9 @@ inline std::vector<ForestAmplitudePrior> amplitudePriors(
 // dropped, a restored sampler must reconstruct the model - trees, leaf
 // parameters, saved trees, latents, dart, rng - exactly, sigma to within the
 // original-scale round trip. A flat split's payload (cut point or mask word)
-// compares as its raw word; a leaf's compares to the last ulp, since a
-// function leaf's value is a reporting mean whose sum order the canonical
-// rebuild does not preserve.
+// compares as its raw word; a leaf's compares to rounding, since a sampler
+// that draws on from a restored state forms its total of the fits anew and so
+// agrees with its source no closer.
 bool sameFlatTrees(const std::vector<std::vector<FlatNode>>& a,
                    const std::vector<std::vector<FlatNode>>& b);
 bool statesAgree(const SamplerStateData& a, const SamplerStateData& b);
@@ -265,12 +265,12 @@ static bool verdictMatchesInstall(S& sampler, const SamplerStateData& state,
   SamplerStateData before, unforced, forced;
   sampler.getState(before);
   bool notClean = false;
-  bool took = sampler.setState(state, currentPredictors, nullptr, nullptr,
+  bool took = sampler.setState(state, currentPredictors, nullptr,
                                keepStoreCapacity, false, &notClean);
   sampler.getState(unforced);
   bool untouched = took || samplerStatesAgree(before, unforced);
   altered = !notClean;
-  installed = sampler.setState(state, currentPredictors, nullptr, &altered);
+  installed = sampler.setState(state, currentPredictors, &altered);
   sampler.getState(forced);
   if (!installed)
     return !took && !notClean && !altered &&
@@ -309,7 +309,7 @@ static bool declinesUntouched(S& sampler, const SamplerStateData& state,
   sampler.getState(before);
   bool notClean = false;
   bool installed =
-    sampler.setState(state, currentPredictors, nullptr, nullptr,
+    sampler.setState(state, currentPredictors, nullptr,
                      keepStoreCapacity, false, &notClean);
   sampler.getState(after);
   return !installed && notClean && samplerStatesAgree(before, after);
@@ -324,7 +324,7 @@ static bool refusesUntouched(S& sampler, const SamplerStateData& state,
   bool notClean = true;
   bool refused =
     !sampler.setState(state, currentPredictors) &&
-    !sampler.setState(state, currentPredictors, nullptr, nullptr,
+    !sampler.setState(state, currentPredictors, nullptr,
                       keepStoreCapacity, false, &notClean) &&
     !notClean;
   sampler.getState(after);
@@ -336,7 +336,7 @@ template <typename S>
 static bool installsClean(S& sampler, const SamplerStateData& state,
                           const double* currentPredictors = nullptr) {
   bool notClean = true;
-  return sampler.setState(state, currentPredictors, nullptr, nullptr,
+  return sampler.setState(state, currentPredictors, nullptr,
                           keepStoreCapacity, false, &notClean) &&
          !notClean;
 }

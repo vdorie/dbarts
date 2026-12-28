@@ -240,11 +240,6 @@ refusedAlike(
   leaf.prior = linear("up")
 )
 refusedAlike(
-  "monotone constraints require the constant leaf",
-  monotone = directions,
-  leaf.prior = gp("up")
-)
-refusedAlike(
   "a 'k' hyperprior is not supported under a monotone constraint",
   monotone = directions,
   k = chi(1.5, 2)

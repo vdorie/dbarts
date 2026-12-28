@@ -144,7 +144,7 @@ redundantly:
 
 Note fact 1.2: NO per-atom sum-w-y^2 is needed for the constant leaf (sumWZSq
 cancels). The frontier note's "sum w*y^2" is only for leaf models whose marginal
-is quadratic in the response (linear/GP; section 6). The constant-leaf atom is
+is quadratic in the response (linear; section 6). The constant-leaf atom is
 just (A, G, S, members, leaf-tuple).
 
 ### 2.3 The map data structure
@@ -261,7 +261,7 @@ routes:
   - per-atom: for each atom c, for each block tree j, write mu_{t_j}(leaf_j(c))
     to treeFits[t_j*n + i] for i in c's members -- one walk of atomMembers writes
     all b trees' fits (b sequential writes per member, cache-friendly).
-  - or reuse the existing per-tree setTreeFitsFromParameters ([`Chain::setTreeFitsFromParameters`](../../src/bartcore/chain.hpp)) b
+  - or reuse the existing per-tree setTreeFitsFromParameters (retired: [`Chain::setTreeFitsFromParameters`](../../src/bartcore/chain.hpp)) b
     times.
 This is O(bn) writes = O(n) per tree amortized, but done ONCE at block exit, not
 interleaved with b residual rolls + b suffstat gathers. That is the DRAM
@@ -445,7 +445,7 @@ v1 is the CONSTANT-LEAF GAUSSIAN only -- the ~85% field case E2 measured, the
 default sampler, and the case where fact 1.2 collapses the atom aggregate to just
 (A, G, S). This is the whole win for stock `bart()`/`dbarts()` and stan4bart's mu
 forest. Generalization order, template = the U'WU cache:
-- LINEAR / GP leaves: their marginal is quadratic in the response (U'Wz, z'Wz),
+- LINEAR leaves: their marginal is quadratic in the response (U'Wz, z'Wz),
   so an atom needs per-atom U'Wg and the U'WU block -- the atom is the joint of
   the leaf's own crossproduct cache across b trees. Heavier per-atom state (p^2),
   fewer atoms help less (these leaves are deeper). DEFER; the U'WU cache already
@@ -546,7 +546,7 @@ like the SIMD toggles); tinytest/equivalence stable (b is a perf knob, not a
 draw change once the fixed order is set -- but VERIFY b-invariance is only
 distributional, or fix ONE default b in the equivalence anchor).
 
-Later (separate programs, not this plan): linear/GP atoms (section 5.3),
+Later (separate programs, not this plan): linear atoms (section 5.3),
 within-chain threading composition (section 6), GPU seam.
 
 ## 8. Risks and open questions for VD
@@ -581,7 +581,7 @@ within-chain threading composition (section 6), GPU seam.
    complicates the equivalence anchor -- see Q4).
 2. SCOPE of response families in v1. Recommendation: constant-leaf Gaussian only
    (covers stock BART, binary via latents, weights, BCF forests);
-   defer linear/GP (their U'WU cache already gives per-leaf reuse). Confirm v1 is
+   defer linear (their U'WU cache already gives per-leaf reuse). Confirm v1 is
    constant-leaf only.
 3. RE-RECORD timing. Stage A is bit-identical (no re-record); stage B carries the
    one re-record. Confirm bundling it with within-chain threading's re-record IF
@@ -613,8 +613,8 @@ WHAT SHIPPED
   b-dispatch seam. Both writers stay compiled so tests/cpp drives them side by
   side.
 - SCOPE is constant-leaf + steady-state only, provably: `useAtomSuffstatSource`
-  gates on `Chain::leafIsConstant` (false for vector-param linear and
-  function-param GP leaves - they keep the legacy writer), and the atom path is
+  gates on `Chain::leafIsConstant` (false for vector-param linear
+  leaves - they keep the legacy writer), and the atom path is
   wired only in run()'s steady-state loop, never the grow-from-root warm start
   (which calls setNodeAverages directly). Categorical / sparse / MIA / weighted /
   probit-logistic latents are covered (the aggregation just calls

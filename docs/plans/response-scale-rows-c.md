@@ -258,7 +258,7 @@ None. The one this plan raised, a multinomial sampler given the argument, is set
    first refuses a sampler of several forests, a multinomial one among them
    ([`refuseMultiForestResponseMutation`](../../src/R_interface_bartcore.cpp), whose second arm today
    exempts the weights conduit), and a gp sampler holding saved draws
-   ([`refuseSavedGPDrawReanchor`](../../src/R_interface_bartcore.cpp)), with the caller named; then
+   (retired: [`refuseSavedGPDrawReanchor`](../../src/R_interface_bartcore.cpp)), with the caller named; then
    validates and installs as today; then calls the re-derivation and returns
    [`firstScaleKept`](../../src/R_interface_bartcore.cpp)'s answer. With it false each returns FALSE
    after the install. Their registration and prototypes take the third argument.

@@ -318,10 +318,6 @@ void mergeLeafParameters(size_t numLeaves, WeightOf&& weightOf,
 }
 
 class Tree {
-  struct OfAnyCount {
-    bool operator()(size_t) const { return true; }
-  };
-
 public:
   std::vector<Node> nodes;
   // Pooled categorical masks: rules on columns of more than 63 categories
@@ -819,14 +815,12 @@ public:
   /// Takes the sums of each leaf at or below \p nodeIndex, in double whatever
   /// the residual is held in, its rows being as forEachLeaf() has them, each
   /// leaf's ascending. Null rows are a root's that is a leaf: all there are.
-  /// Where \p isRead is given, only those of the leaves whose count it takes.
-  template <typename ResidT, typename IsRead = OfAnyCount>
+  template <typename ResidT>
   void sumLeaves(int32_t nodeIndex, const index_t* rows, const ResidT* y,
-                 const double* weights, const IsRead& isRead = {}) {
+                 const double* weights) {
     withRowWeights(weights, [&](auto rowWeights) {
       forEachLeaf(nodeIndex, rows,
                   [&](int32_t leaf, const index_t* its, size_t count) {
-        if (!isRead(count)) return;
         at(leaf).setSums(sumRows(y, OneList{its, count}, rowWeights));
       });
     });
@@ -2073,8 +2067,8 @@ struct FlatTree {
   std::span<const FlatNode> nodes;
   /// The words of the pooled rules' masks; null where no rule is pooled.
   const std::uint64_t* masks = nullptr;
-  /// What a leaf's record has no room for: a linear leaf's slopes, a
-  /// function-valued one's block. Empty for a constant leaf.
+  /// What a leaf's record has no room for: a linear leaf's slopes. Empty for
+  /// a constant leaf.
   std::span<const double> sideChannel = {};
 };
 
@@ -2212,75 +2206,6 @@ void replayLinearLeaves(const FlatTree& tree,
       double fit = intercept;
       for (size_t j = 0; j < numSlopes; ++j)
         fit += slopes[j] * covariates.at(row, j);
-      return fit;
-    }, rows, count);
-  });
-}
-
-/// Function-valued leaves' saved side channel holds one variable-length
-/// block per leaf in pre-order: [count, constant] when count is zero
-/// (over-cap and empty leaves replay a constant), otherwise [count,
-/// alpha (count), standardized covariate rows (count x numCovariates,
-/// row-major)]. Walks the channel computing each leaf's block offset;
-/// false when the counts are malformed or the walk does not consume the
-/// channel exactly.
-inline bool computeFunctionBlockOffsets(const double* blocks,
-                                        size_t blocksLength, size_t numLeaves,
-                                        size_t numCovariates,
-                                        std::vector<size_t>& offsets) {
-  offsets.assign(numLeaves, 0);
-  size_t cursor = 0;
-  for (size_t b = 0; b < numLeaves; ++b) {
-    if (cursor >= blocksLength) return false;
-    offsets[b] = cursor;
-    double count = blocks[cursor];
-    if (!(count >= 0.0) || count != std::floor(count) || count > 1.0e8)
-      return false;
-    size_t width = count == 0.0
-      ? 2
-      : 1 + static_cast<size_t>(count) * (1 + numCovariates);
-    if (cursor + width > blocksLength) return false;
-    cursor += width;
-  }
-  return cursor == blocksLength;
-}
-
-/// replayConstantLeaves() for function-valued leaves: a row's fit is its leaf's
-/// conditional mean c(x*)' alpha under the squared-exponential kernel, or the
-/// constant of a block of count zero. The arithmetic is the live evaluation's
-/// in its order, so a replay's bits are the recorded test fits'. blockOffsets
-/// indexes the side channel by leaf (computeFunctionBlockOffsets) and uStar is
-/// scratch of covariates.count doubles.
-template <typename Columns, typename Combine>
-void replayFunctionLeaves(const FlatTree& tree,
-                          const FlatCovariates<Columns>& covariates,
-                          const double* lengthscales,
-                          const size_t* blockOffsets, double* uStar,
-                          size_t numRows, const Combine& combine) {
-  const size_t numCovariates = covariates.count;
-  routeFlatRows(tree, covariates.x, numRows,
-                [&](FlatPlace leaf, const index_t* rows, size_t count) {
-    const double* block = tree.sideChannel.data() + blockOffsets[leaf.leaf];
-    const size_t numMembers = static_cast<size_t>(block[0]);
-    if (numMembers == 0) {
-      combine(ConstantFit{block[1]}, rows, count);
-      return;
-    }
-    const double* alpha = block + 1;
-    const double* members = block + 1 + numMembers;
-    combine([&](size_t row) {
-      for (size_t j = 0; j < numCovariates; ++j)
-        uStar[j] = covariates.at(row, j);
-      double fit = 0.0;
-      for (size_t r = 0; r < numMembers; ++r) {
-        double distanceSq = 0.0;
-        for (size_t j = 0; j < numCovariates; ++j) {
-          double difference =
-            (uStar[j] - members[r * numCovariates + j]) / lengthscales[j];
-          distanceSq += difference * difference;
-        }
-        fit += std::exp(-0.5 * distanceSq) * alpha[r];
-      }
       return fit;
     }, rows, count);
   });

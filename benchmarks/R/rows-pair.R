@@ -162,10 +162,6 @@ scenarios <- list(
     1L,
     function() fitSampler(x, y, variance = varianceForest(n.trees = 10L))
   ),
-  gp = list(
-    1L,
-    function() fitSampler(data.frame(x), y, leaf.prior = gp("X1", k = 2))
-  ),
   linear = list(
     1L,
     function() {

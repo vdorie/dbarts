@@ -57,8 +57,7 @@ standardization <- function(sampler) {
   lapply(sampler$state, function(chain) {
     chain$forests[[1L]][c(
       "leaf.covariate.center",
-      "leaf.covariate.scale",
-      "leaf.lengthscales"
+      "leaf.covariate.scale"
     )]
   })
 }
@@ -563,45 +562,7 @@ recipient <- offStandard(26L)
 recipient$installTrees(relabeled)
 expect_identical(liveFits(recipient), before)
 
-## --- 5. gp leaves at a warm start -------------------------------------------
-## Per-row fits hold no kernel: copied on the donor's grid, zero on another,
-## and the recipient's center, scale and lengthscale its own on both.
-gp.donor <- dbarts(
-  x,
-  y,
-  control = warm.control(),
-  n.trees = 8L,
-  leaf.prior = gp(columns = 2L)
-)
-invisible(gp.donor$run())
-gpOffStandard <- function(seed, grid) {
-  recipient <- dbarts(
-    x.stretched,
-    y,
-    control = warm.control(seed = seed),
-    n.trees = 8L,
-    leaf.prior = gp(columns = 2L)
-  )
-  invisible(recipient$setPredictor(x, forceUpdate = TRUE))
-  recipient$setCutPoints(grid)
-  recipient
-}
-recipient <- gpOffStandard(31L, cutGrid(gp.donor))
-own <- standardization(recipient)
-expect_false(identical(own, standardization(gp.donor)))
-expect_true(recipient$installTrees(gp.donor))
-expect_true(max(abs(liveFits(recipient) - liveFits(gp.donor))) < 1e-12)
-expect_identical(standardization(recipient), own)
-
-# fits that would start at zero are a change to the donor: declined unforced
-recipient <- gpOffStandard(32L, finer)
-own <- standardization(recipient)
-expect_identical(recipient$installTrees(gp.donor), FALSE)
-expect_null(recipient$installTrees(gp.donor, forceUpdate = TRUE))
-expect_identical(standardization(recipient), own)
-expect_true(diff(range(liveFits(recipient))) == 0)
-
-## --- 6. live coefficients across a covariate without spread ----------------
+## --- 5. live coefficients across a covariate without spread ----------------
 ## A constant leaf covariate is centered at its one value and divided by 1, so
 ## a leaf reads zero for it on every training row and the intercept alone is
 ## the fit: between two constants a live leaf does not move; off a constant
@@ -874,196 +835,14 @@ expect_true(worstGap(before, liveMatrix(grown)) < tolerance)
 expect_true(worstGap(kept, grown$predict(x.fresh)) < tolerance)
 expect_true(nextDrawsWithin(grown, range(y.more)))
 
-## --- 7. gp leaves that hold kept draws --------------------------------------
-## A kept gp draw replays only under the center, scale, lengthscale and
-## response range it was drawn with, and nothing can rewrite it. A gp sampler
-## that holds one refuses a setData that derives the standardization or the
-## range, as one of a fresh data object does, and, where its family has a
-## response scale, setResponse and setOffset with updateScale = TRUE, whatever
-## the new values are; a setData that keeps both is served. All were accepted: a
-## response of 3 y + 10 returned the kept draws as 3 f + 10, and one of twice
-## the spread about the same midpoint doubled them about it. A probit, logistic
-## or ordinal sampler has no scale to re-derive, so its setResponse and
-## setOffset take updateScale = TRUE (dec-B481, test-gp-updatescale-families.R)
-## and its fresh data object is refused for the standardization alone.
-gpControl <- function(...) control(n.burn = 20L, n.samples = 3L, ...)
-gpSampler <- function(response = y, ..., keepTrees = TRUE) {
-  dbarts(
-    x,
-    response,
-    ...,
-    control = gpControl(keepTrees = keepTrees),
-    n.trees = 8L,
-    leaf.prior = gp(columns = 2L)
-  )
-}
-# everything a refused call could have touched: the engine's state, the data
-# object, the model with its recorded range, the control, the kept draws
-held <- function(sampler) {
-  sampler$storeState()
-  list(
-    state = sampler$state,
-    data = sampler$data,
-    model = sampler$model,
-    control = sampler$control,
-    kept = keptDraws(sampler)
-  )
-}
-refusedData <- paste0(
-  "$setData: 'newData' cannot change the covariate standardization or the ",
-  "response range of a sampler with gp leaves that holds saved draws: a ",
-  "saved gp draw replays only under the ones it was drawn with. Pass ",
-  "updateStandardization = FALSE and updateScale = FALSE to keep the ",
-  "sampler's, or make a new sampler"
-)
-refusedScale <- function(caller) {
-  paste0(
-    caller,
-    ": 'updateScale' cannot be TRUE for a sampler with gp leaves that holds ",
-    "saved draws: re-derive the scale during burn-in, before draws are saved ",
-    "(burn-in sweeps, or keepTrees off until the scale is fixed), or make a ",
-    "new sampler"
-  )
-}
-midpoint <- mean(range(y))
-y.binary <- as.double(y > median(y))
-offsets <- list(
-  "another range" = -5 + x[, 1L],
-  "a constant" = rep(2, n),
-  "zero" = numeric(n),
-  "none" = NULL
-)
-refusing <- list(
-  gaussian = list(
-    make = function() gpSampler(),
-    responses = list(
-      "another range" = y.moved,
-      "the same midpoint, twice the spread" = midpoint + 2 * (y - midpoint),
-      "the response in force" = y
-    ),
-    offsets = offsets,
-    data = list(dbartsData(x.stretched, y), dbartsData(x, y))
-  ),
-  probit = list(
-    make = function() gpSampler(y.binary, family = "probit"),
-    responses = list(),
-    offsets = list(),
-    data = list(dbartsData(x, y.binary))
-  )
-)
-for (kind in names(refusing)) {
-  sampler <- refusing[[kind]]$make()
-  invisible(sampler$run())
-  before <- held(sampler)
-  for (data in refusing[[kind]]$data) {
-    expect_error(sampler$setData(data), refusedData, fixed = TRUE, info = kind)
-    expect_identical(held(sampler), before, info = kind)
-  }
-  responses <- refusing[[kind]]$responses
-  for (onto in names(responses)) {
-    info <- paste(kind, "setResponse onto", onto)
-    expect_error(
-      sampler$setResponse(responses[[onto]], updateScale = TRUE),
-      refusedScale("$setResponse"),
-      fixed = TRUE,
-      info = info
-    )
-    expect_identical(held(sampler), before, info = info)
-  }
-  for (onto in names(refusing[[kind]]$offsets)) {
-    info <- paste(kind, "setOffset onto", onto)
-    expect_error(
-      sampler$setOffset(refusing[[kind]]$offsets[[onto]], updateScale = TRUE),
-      refusedScale("$setOffset"),
-      fixed = TRUE,
-      info = info
-    )
-    expect_identical(held(sampler), before, info = info)
-  }
-  # and the sampler runs on from where it was
-  expect_true(all(is.finite(sampler$run(0L, 2L)$train)), info = kind)
-  # its own data object, which records both, is served, the kept draws as
-  # they were
-  kept <- keptDraws(sampler)
-  expect_silent(sampler$setData(sampler$data), info = kind)
-  expect_identical(keptDraws(sampler), kept, info = kind)
-}
-
-# holding the range is served as before, the kept draws untouched
-sampler <- gpSampler()
-invisible(sampler$run())
-before <- keptDraws(sampler)
-expect_silent(sampler$setResponse(y + 1))
-expect_identical(keptDraws(sampler), before)
-expect_silent(sampler$setResponse(y + 2, updateScale = FALSE))
-expect_identical(keptDraws(sampler), before)
-expect_silent(sampler$setOffset(rep(1, n)))
-expect_identical(keptDraws(sampler), before)
-expect_silent(sampler$setOffset(NULL, updateScale = FALSE))
-expect_identical(keptDraws(sampler), before)
-# and so are the predictor calls, which name what they change
-expect_null(sampler$setPredictor(x[, 1L] / 2, 1L, forceUpdate = TRUE))
-expect_silent(sampler$setCutPoints(seq(0.1, 0.4, by = 0.1), 1L))
-expect_identical(dim(sampler$predict(x.new)), c(40L, 3L, 2L))
-expect_true(all(is.finite(sampler$run(0L, 2L)$train)))
-
-# sweeps run as burn-in keep no draw, so a sampler that keeps trees takes a
-# re-derived range between them; once a sweep is run as a kept sample it stops
-sampler <- gpSampler()
-for (sweep in 1:3) {
-  expect_silent(sampler$setOffset(rep(sweep, n), updateScale = TRUE))
-  invisible(sampler$run(1L, 0L))
-}
-invisible(sampler$run(0L, 1L))
-expect_error(
-  sampler$setOffset(rep(4, n), updateScale = TRUE),
-  refusedScale("$setOffset"),
-  fixed = TRUE
-)
-
-# with nothing kept every one of the calls is served: trees not kept, trees
-# kept and nothing run, kept draws dropped by a warm start
-gp.seed <- gpSampler()
-invisible(gp.seed$run())
-unkept <- list(
-  "trees not kept" = function() {
-    sampler <- gpSampler(keepTrees = FALSE)
-    invisible(sampler$run())
-    sampler
-  },
-  "nothing run" = function() gpSampler(),
-  "dropped by a warm start" = function() {
-    sampler <- gpSampler()
-    invisible(sampler$run())
-    sampler$installTrees(gp.seed)
-    sampler
-  }
-)
-for (kind in names(unkept)) {
-  sampler <- unkept[[kind]]()
-  live <- liveFits(sampler)
-  expect_silent(sampler$setResponse(y.moved, updateScale = TRUE), info = kind)
-  # the live fit follows the new range, as it always did
-  expect_true(max(abs(liveFits(sampler) - (3 * live + 10))) < 1e-10, kind)
-  expect_true(all(is.finite(sampler$run(0L, 2L)$train)), info = kind)
-
-  sampler <- unkept[[kind]]()
-  live <- liveFits(sampler)
-  expect_silent(sampler$setOffset(rep(-5, n), updateScale = TRUE), info = kind)
-  expect_true(max(abs(liveFits(sampler) - (live + 5))) < 1e-10, info = kind)
-
-  sampler <- unkept[[kind]]()
-  expect_silent(sampler$setData(dbartsData(x.stretched, y.moved)), info = kind)
-  expect_true(all(is.finite(sampler$run(0L, 2L)$train)), info = kind)
-}
-
-# a linear leaf's kept draws are rewritten (sections 2 and 3), so a linear
-# sampler holding them takes all three calls
+## --- 6. every re-deriving setter with kept draws in hand --------------------
+## Kept draws are rewritten (sections 2 and 3), so a sampler holding them takes
+## all three calls.
 sampler <- dbarts(
   x,
   y,
   leaf.prior = linear(columns = 2L),
-  control = gpControl(),
+  control = control(n.burn = 20L, n.samples = 3L),
   n.trees = 8L
 )
 invisible(sampler$run())

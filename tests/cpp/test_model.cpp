@@ -533,12 +533,11 @@ static void testChiKDrawAtHugeScale() {
 
 // A leaf that a data mutation strands empty is forced to a zero parameter; it
 // is not a draw from the k-scaled prior, so it must not enter the chi-k count
-// or sum of squares (the function-leaf path already excludes it, returning
-// FunctionLeafDrawStats{0, 0}). No public mutation strands an empty leaf -
+// or sum of squares. No public mutation strands an empty leaf -
 // collapse bubbles up while n > 0 - so the chain hook fabricates one and runs
 // the real per-sweep accounting; here we confirm only the populated leaves
-// count. Both leaf shapes with inline accounting (scalar and vector) are
-// exercised; before the fix each counted the empty leaf too.
+// count. Both leaf shapes (scalar and vector) are exercised; before the fix
+// each counted the empty leaf too.
 static void testChiKEmptyLeafAccounting(ext_rng* rng) {
   const size_t n = 200, p = 2;
   std::vector<double> x(n * p), y(n), weights(n, 1.0);
@@ -557,8 +556,8 @@ static void testChiKEmptyLeafAccounting(ext_rng* rng) {
   const int32_t splitVar = 0, splitIndex = 50;
 
   auto checkAccounting = [&](auto& chain, size_t stride, const char* what) {
-    FunctionLeafDrawStats stats =
-      TestPeer::accountStrandedLeafKStats(chain, splitVar, splitIndex);
+    const double numCounted =
+      TestPeer::accountStrandedLeafKStats(chain, splitVar, splitIndex).second;
     std::vector<int32_t> bottoms;
     chain.tree(0).fillBottom(0, bottoms);
     size_t populated = 0, empty = 0;
@@ -568,7 +567,7 @@ static void testChiKEmptyLeafAccounting(ext_rng* rng) {
           "fabricated a populated leaf beside a stranded empty one");
     // fixed: exactly the populated leaves' parameters count; before the fix
     // the empty leaf added another stride, so this held populated + empty
-    check(stats.numParams == static_cast<double>(populated * stride), what);
+    check(numCounted == static_cast<double>(populated * stride), what);
   };
 
   SamplerOptions options;
@@ -1298,9 +1297,7 @@ static void testVarianceSavedPredict() {
 // what they returned, where before they returned the kept draws in the new
 // units. Out and back returns the store to rounding, slots the runs have not
 // filled are not written, and the live fit follows the new range as it
-// always did. Two chains, several trees, a store part filled. A gp leaf's
-// kept draw carries the ratio and, having no mean term, is left alone where
-// the shift moved.
+// always did. Two chains, several trees, a store part filled.
 static void testReanchorKeepsSavedDraws() {
   std::uint64_t savedRngState = rngState;
   rngState = 314159u;
@@ -1508,46 +1505,6 @@ static void testReanchorKeepsSavedDraws() {
     check(storeValues(stateHeld) == storeValues(statePinned),
           named("a response swap that holds the range leaves the store")
             .c_str());
-  }
-
-  // gp, through the engine alone: the ratio is carried where the shift holds
-  {
-    SamplerOptions options;
-    options.numTrees = numTrees;
-    options.numChains = numChains;
-    options.keepTrees = true;
-    options.numSamplesToStore = capacity;
-    options.leafCovariateColumns = covariates;
-    options.numLeafCovariates = 1;
-    options.gpLeaves = true;
-    std::unique_ptr<SamplerBase> sampler = createSampler(
-      x.data(), y.data(), n, p, nullptr, nullptr, ResponseFamily::gaussian,
-      1.0, 3.0, 0.37804942330213542, options, newRngs(2000u));
-    Results none;
-    sampler->run(60, numKept, none);
-    std::vector<double> kept(numTest * numKept * numChains), now(kept.size());
-    sampler->predict(xTest.data(), numTest, 1, kept.data());
-    SamplerStateData stateBefore, stateDoubled, stateShifted;
-    sampler->getState(stateBefore);
-
-    std::vector<double> doubled(n), shifted(n);
-    for (size_t i = 0; i < n; ++i) {
-      doubled[i] = 2.0 * y[i];  // the midpoint is 0
-      shifted[i] = 2.0 * y[i] + 1.0;
-    }
-    sampler->setResponse(doubled.data(), true);
-    sampler->predict(xTest.data(), numTest, 1, now.data());
-    sampler->getState(stateDoubled);
-    check(worstGap(storeValues(stateBefore), storeValues(stateDoubled)) > 1e-3,
-          "re-anchor, gp: the store was rewritten at an equal shift");
-    check(worstGap(kept, now) < 1e-12,
-          "re-anchor, gp: kept draws are unchanged where the shift holds");
-    worstOverall = std::max(worstOverall, worstGap(kept, now));
-
-    sampler->setResponse(shifted.data(), true);
-    sampler->getState(stateShifted);
-    check(storeValues(stateDoubled) == storeValues(stateShifted),
-          "re-anchor, gp: a moved shift leaves the store as it is");
   }
 
   for (ext_rng* r : rngs) ext_rng_destroy(r);
@@ -4053,8 +4010,7 @@ static void testLinearLeafFormats(ext_rng* rng) {
   check(records.leafCenters ==
             mutated.chains[0].forests[0].leafCovariateCenters &&
           records.leafScales ==
-            mutated.chains[0].forests[0].leafCovariateScales &&
-          records.leafLengthscales.empty(),
+            mutated.chains[0].forests[0].leafCovariateScales,
         "the reader returns the standardization in force");
   std::vector<double> livePredictions(numTest * numSamples),
     recreatedPredictions(numTest * numSamples);
@@ -4091,10 +4047,6 @@ static void testLinearLeafFormats(ext_rng* rng) {
   badScale.chains[0].forests[0].leafCovariateScales[0] = 0.0;
   check(!recreated->setState(badScale, nullptr),
         "a non-positive standardization scale is refused");
-  SamplerStateData lengthscaleOnLinear = mutated;
-  lengthscaleOnLinear.chains[0].forests[0].leafLengthscales.assign(1, 1.0);
-  check(!recreated->setState(lengthscaleOnLinear, nullptr),
-        "a linear leaf takes no lengthscales");
 
   ext_rng_destroy(rng3);
   ext_rng_destroy(rngDerived);
@@ -4256,8 +4208,8 @@ static void testLinearCoefficientConversion() {
 
 // A leaf covariate without spread: the state records its scale as absent
 // beside a finite center, the engine divides by 1, and the mark survives a
-// state round trip on a linear and a gp leaf alike. A state written with the
-// placeholder 1 reads as 1 and replays the same values, unmarked.
+// state round trip. A state written with the placeholder 1 reads as 1 and
+// replays the same values, unmarked.
 static void testNoSpreadStandardization() {
   std::uint64_t savedRngState = rngState;
   rngState = 271828u;
@@ -4287,92 +4239,89 @@ static void testNoSpreadStandardization() {
   };
   rngs.reserve(16 * numChains);
 
-  for (bool gp : {false, true}) {
-    SamplerOptions options;
-    options.numTrees = numTrees;
-    options.numChains = numChains;
-    options.keepTrees = true;
-    options.numSamplesToStore = numSamples;
-    size_t covariates[] = {1, 2};
-    options.leafCovariateColumns = covariates;
-    options.numLeafCovariates = 2;
-    options.gpLeaves = gp;
-    // a derivation over a column of one value is refused, so the column
-    // without spread is a record's, the first covariate derived beside it
-    const double nan = std::numeric_limits<double>::quiet_NaN();
-    double centers[] = {nan, 1000.0}, scales[] = {nan, nan};
-    options.suppliedStandardization = SuppliedStandardization{centers, scales};
-    auto make = [&](std::uint32_t seed) {
-      return createSampler(x.data(), y.data(), n, p, nullptr, nullptr,
-                           ResponseFamily::gaussian, 1.0, 3.0,
-                           0.37804942330213542, options, newRngs(seed));
-    };
-    std::unique_ptr<SamplerBase> sampler = make(11);
-    Results none;
-    sampler->run(30, numSamples, none);
+  SamplerOptions options;
+  options.numTrees = numTrees;
+  options.numChains = numChains;
+  options.keepTrees = true;
+  options.numSamplesToStore = numSamples;
+  size_t covariates[] = {1, 2};
+  options.leafCovariateColumns = covariates;
+  options.numLeafCovariates = 2;
+  // a derivation over a column of one value is refused, so the column
+  // without spread is a record's, the first covariate derived beside it
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  double centers[] = {nan, 1000.0}, scales[] = {nan, nan};
+  options.suppliedStandardization = SuppliedStandardization{centers, scales};
+  auto make = [&](std::uint32_t seed) {
+    return createSampler(x.data(), y.data(), n, p, nullptr, nullptr,
+                         ResponseFamily::gaussian, 1.0, 3.0,
+                         0.37804942330213542, options, newRngs(seed));
+  };
+  std::unique_ptr<SamplerBase> sampler = make(11);
+  Results none;
+  sampler->run(30, numSamples, none);
 
-    SamplerStateData state;
-    sampler->getState(state);
-    bool marked = true;
-    for (size_t c = 0; c < numChains; ++c) {
-      const ForestStateData& fs = state.chains[c].forests[0];
-      marked = marked && fs.leafCovariateScales.size() == 2 &&
-        std::isfinite(fs.leafCovariateScales[0]) &&
-        fs.leafCovariateScales[0] != 1.0 &&
-        std::isnan(fs.leafCovariateScales[1]) &&
-        fs.leafCovariateCenters[1] == 1000.0;
-    }
-    check(marked, "no spread: the state holds an absent scale beside a "
-                  "finite center, on every chain");
-
-    std::vector<double> kept(numTest * numSamples * numChains),
-      replayed(kept.size());
-    sampler->predict(xTest.data(), numTest, 1, kept.data());
-    bool finite = true;
-    for (double v : kept) finite = finite && std::isfinite(v);
-    check(finite, "no spread: a marked column still replays finite values");
-
-    // the marked state restores, replays bit for bit, and is marked again
-    std::unique_ptr<SamplerBase> restored = make(23);
-    check(restoresExactly(*restored, state),
-          "no spread: a state with an absent scale restores");
-    restored->predict(xTest.data(), numTest, 1, replayed.data());
-    check(kept == replayed, "no spread: the restored sampler replays the "
-                            "kept draws bit for bit");
-    checkStructuralRoundTrip(state, *restored,
-                             "no spread: the mark survives a state round "
-                             "trip");
-
-    // the placeholder written out as 1 divides the same way and stays 1
-    SamplerStateData unmarked = state;
-    for (ChainStateData& chain : unmarked.chains)
-      chain.forests[0].leafCovariateScales[1] = 1.0;
-    std::unique_ptr<SamplerBase> plain = make(37);
-    check(restoresExactly(*plain, unmarked),
-          "no spread: a state holding the placeholder 1 restores");
-    plain->predict(xTest.data(), numTest, 1, replayed.data());
-    check(kept == replayed,
-          "no spread: an absent scale divides by 1, as the placeholder does");
-    SamplerStateData reread;
-    plain->getState(reread);
-    check(std::isnan(
-            reread.chains[numChains - 1].forests[0].leafCovariateScales[1]),
-          "no spread: a scale of 1 brought for a column at its center is "
-          "stored as absent again");
-
-    // what a scale may not be is unchanged
-    for (double bad : {0.0, -1.0, std::numeric_limits<double>::infinity()}) {
-      SamplerStateData refused = state;
-      refused.chains[numChains - 1].forests[0].leafCovariateScales[0] = bad;
-      check(!restored->setState(refused, nullptr),
-            "no spread: a zero, negative or infinite scale is still refused");
-    }
-    SamplerStateData refused = state;
-    refused.chains[numChains - 1].forests[0].leafCovariateCenters[1] =
-      std::numeric_limits<double>::quiet_NaN();
-    check(!restored->setState(refused, nullptr),
-          "no spread: an absent center is refused");
+  SamplerStateData state;
+  sampler->getState(state);
+  bool marked = true;
+  for (size_t c = 0; c < numChains; ++c) {
+    const ForestStateData& fs = state.chains[c].forests[0];
+    marked = marked && fs.leafCovariateScales.size() == 2 &&
+      std::isfinite(fs.leafCovariateScales[0]) &&
+      fs.leafCovariateScales[0] != 1.0 &&
+      std::isnan(fs.leafCovariateScales[1]) &&
+      fs.leafCovariateCenters[1] == 1000.0;
   }
+  check(marked, "no spread: the state holds an absent scale beside a "
+                "finite center, on every chain");
+
+  std::vector<double> kept(numTest * numSamples * numChains),
+    replayed(kept.size());
+  sampler->predict(xTest.data(), numTest, 1, kept.data());
+  bool finite = true;
+  for (double v : kept) finite = finite && std::isfinite(v);
+  check(finite, "no spread: a marked column still replays finite values");
+
+  // the marked state restores, replays bit for bit, and is marked again
+  std::unique_ptr<SamplerBase> restored = make(23);
+  check(restoresExactly(*restored, state),
+        "no spread: a state with an absent scale restores");
+  restored->predict(xTest.data(), numTest, 1, replayed.data());
+  check(kept == replayed, "no spread: the restored sampler replays the "
+                          "kept draws bit for bit");
+  checkStructuralRoundTrip(state, *restored,
+                           "no spread: the mark survives a state round "
+                           "trip");
+
+  // the placeholder written out as 1 divides the same way and stays 1
+  SamplerStateData unmarked = state;
+  for (ChainStateData& chain : unmarked.chains)
+    chain.forests[0].leafCovariateScales[1] = 1.0;
+  std::unique_ptr<SamplerBase> plain = make(37);
+  check(restoresExactly(*plain, unmarked),
+        "no spread: a state holding the placeholder 1 restores");
+  plain->predict(xTest.data(), numTest, 1, replayed.data());
+  check(kept == replayed,
+        "no spread: an absent scale divides by 1, as the placeholder does");
+  SamplerStateData reread;
+  plain->getState(reread);
+  check(std::isnan(
+          reread.chains[numChains - 1].forests[0].leafCovariateScales[1]),
+        "no spread: a scale of 1 brought for a column at its center is "
+        "stored as absent again");
+
+  // what a scale may not be is unchanged
+  for (double bad : {0.0, -1.0, std::numeric_limits<double>::infinity()}) {
+    SamplerStateData refused = state;
+    refused.chains[numChains - 1].forests[0].leafCovariateScales[0] = bad;
+    check(!restored->setState(refused, nullptr),
+          "no spread: a zero, negative or infinite scale is still refused");
+  }
+  SamplerStateData refused = state;
+  refused.chains[numChains - 1].forests[0].leafCovariateCenters[1] =
+    std::numeric_limits<double>::quiet_NaN();
+  check(!restored->setState(refused, nullptr),
+        "no spread: an absent center is refused");
 
   for (ext_rng* r : rngs) ext_rng_destroy(r);
   rngState = savedRngState;
@@ -6580,34 +6529,6 @@ static void testMixedStateRoundTrip() {
   printf("ok: mixed state round trip\n");
 }
 
-struct GPLeafFixture {
-  static constexpr size_t n = 8;
-  std::vector<double> x, z, w;
-  ColumnStore store;
-  RowedTree tree;
-  double k = 2.0, scale = 0.5 / std::sqrt(10.0), sigmaSq = 0.04;
-  double theta[2] = {0.7, 1.3};
-
-  GPLeafFixture() {
-    double x1[] = {0.1, 0.2, 0.3, 0.4, 0.6, 0.7, 0.8, 0.9};
-    double u1[] = {1.3, -0.4, 0.7, 2.2, -1.5, 0.6, 0.1, -0.8};
-    double u2[] = {0.2, 1.1, -0.6, 0.4, 0.9, -1.3, 0.5, -0.2};
-    x.assign(3 * n, 0.0);
-    for (size_t i = 0; i < n; ++i) {
-      x[i] = x1[i];
-      x[i + n] = u1[i];
-      x[i + 2 * n] = u2[i];
-    }
-    z = {0.35, -0.10, 0.22, 0.55, -0.42, 0.16, 0.03, -0.25};
-    w = {1.0, 2.0, 0.5, 1.0, 1.5, 1.0, 0.8, 1.2};
-    // the store owns raw copies of the leaf-covariate columns (1, 2), as a
-    // production build does, so a leaf reading rawColumn is served
-    size_t leafGather[] = {1, 2};
-    built(store.build(x.data(), n, 3, 100, false, nullptr, leafGather, 2));
-    tree.initialize(n);
-  }
-};
-
 // Whether a and b are within \p ulps units in the last place of b.
 static bool withinUlps(double a, double b, int ulps) {
   double unit = std::nextafter(std::fabs(b), INFINITY) - std::fabs(b);
@@ -6796,7 +6717,7 @@ static void testStandardizationBreak() {
     z.back() = last;
     try {
       (void) deriveLeafMoments(z.data(), z.size(), 0, 4,
-                               LeafRows{rows.data(), false}, false);
+                               LeafRows{rows.data(), false});
     } catch (const LeafStandardizationError& error) {
       return error.reason == reason && error.row == z.size() - 1 &&
              error.column == 4;
@@ -6816,7 +6737,7 @@ static void testStandardizationBreak() {
 // A leaf covariate whose spread about its center is under 64 times machine
 // precision of its size is read as one value: the test against literals at
 // either side of the tolerance, its rows, its range and its row count, and
-// the leaves' refusal and placeholder.
+// the leaf's refusal.
 static void testLeafSpreadRounding() {
   const double eps = std::numeric_limits<double>::epsilon();
   const double nan = std::numeric_limits<double>::quiet_NaN();
@@ -6943,7 +6864,7 @@ static void testLeafSpreadRounding() {
     bool oneValueAtCounts = false;
     try {
       (void) deriveLeafMoments(outlier.data(), outlier.size(), 0, 1,
-                               countRows, false);
+                               countRows);
     } catch (const LeafStandardizationError& error) {
       oneValueAtCounts =
         error.reason == LeafStandardizationError::Reason::oneValue;
@@ -6972,8 +6893,7 @@ static void testLeafSpreadRounding() {
   check(std::fabs(corrected - 0.3) <= 1e-16 && moments(ulp).scale == 1.0,
         "spread rounding: the corrected center and the placeholder scale");
 
-  // the leaves: linear and gp refused, naming rounding; gp with stated
-  // lengthscales takes the placeholder; one value is not rounding
+  // the leaf refuses, naming rounding; one value is not rounding
   const size_t n = ulp.size();
   std::vector<double> x(2 * n);
   for (size_t i = 0; i < n; ++i) {
@@ -6984,43 +6904,27 @@ static void testLeafSpreadRounding() {
   ColumnStore store;
   built(store.build(x.data(), n, 2, 100, false, nullptr, gather, 1));
   size_t columns[] = {1};
-  auto refusal = [&](auto& leaf, auto initialize) {
+  auto refusal = [&](const ColumnStore& data,
+                     LeafStandardizationError::Reason reason) {
     try {
-      initialize(leaf);
+      LinearGaussianLeaf leaf;
+      leaf.initialize(data, columns, 1);
     } catch (const LeafStandardizationError& error) {
-      return error.reason == LeafStandardizationError::Reason::rounding &&
-             error.covariate == 0 && error.column == 1 &&
-             error.numRowsIn == n;
+      return error.reason == reason && error.covariate == 0 &&
+             error.column == 1 && error.numRowsIn == n;
     }
     return false;
   };
-  LinearGaussianLeaf linear;
-  GPGaussianLeaf gp, stated;
-  check(refusal(linear,
-                [&](LinearGaussianLeaf& leaf) {
-                  leaf.initialize(store, columns, 1);
-                }) &&
-          refusal(gp,
-                  [&](GPGaussianLeaf& leaf) {
-                    leaf.initialize(store, columns, 1, nullptr, 256);
-                  }),
-        "spread rounding: linear and gp leaves refuse, naming rounding");
-  double lengthscale = 0.5;
-  stated.initialize(store, columns, 1, &lengthscale, 256);
-  check(stated.covariateSds()[0] == 1.0 &&
-          stated.covariateMeans()[0] == corrected &&
-          !stated.standardization().hasSpread[0] &&
-          std::isnan(stated.standardization().recordedScales()[0]),
-        "spread rounding: a gp leaf stating its lengthscale takes the "
-        "placeholder, marked as one value");
+  check(refusal(store, LeafStandardizationError::Reason::rounding),
+        "spread rounding: a linear leaf refuses, naming rounding");
   // the mark reads spread above the tolerance at the placeholder scale
   double heldCenter = 0.3, heldScale = nan;
   std::vector<double> spread(x);
   for (size_t i = 0; i < n; ++i) spread[i + n] = small[i];
   ColumnStore spreadStore;
   built(spreadStore.build(spread.data(), n, 2, 100, false, nullptr, gather, 1));
-  GPGaussianLeaf held;
-  held.initialize(spreadStore, columns, 1, &lengthscale, 256, 1,
+  LinearGaussianLeaf held;
+  held.initialize(spreadStore, columns, 1, 1,
                   SuppliedStandardization{&heldCenter, &heldScale});
   check(held.covariateSds()[0] == 1.0 && held.standardization().hasSpread[0],
         "spread rounding: the placeholder scale over real spread is marked "
@@ -7028,1634 +6932,8 @@ static void testLeafSpreadRounding() {
   for (size_t i = 0; i < n; ++i) x[i + n] = 0.3;
   ColumnStore flat;
   built(flat.build(x.data(), n, 2, 100, false, nullptr, gather, 1));
-  bool oneValue = false;
-  try {
-    LinearGaussianLeaf leaf;
-    leaf.initialize(flat, columns, 1);
-  } catch (const LeafStandardizationError& error) {
-    oneValue = error.reason == LeafStandardizationError::Reason::oneValue;
-  }
-  check(oneValue, "spread rounding: one value is not named rounding");
-}
-
-static void testGPLeafMarginal() {
-  GPLeafFixture f;
-
-  GPGaussianLeaf leaf;
-  leaf.scale = f.scale;
-  size_t columns[] = {1};
-  leaf.initialize(f.store, columns, 1, f.theta, 256);
-  check(leaf.numCovariates() == 1, "gp leaf covariate count");
-
-  // root marginals against constants computed in R by direct evaluation
-  // of the GP integrated likelihood at the fixture's kernel and inputs
-  checkNear(leaf.logIntegratedLikelihoodForNode(f.tree, f.tree.rowsAt(0),
-                                                f.z.data(), f.w.data(),
-                                                f.k, f.sigmaSq, 0),
-            -8.4818528980077694 +
-              droppedSumOfSquaresTerm(f.z, f.w.data(), 0, f.n, f.sigmaSq),
-            1e-9, "gp marginal, weighted root");
-  checkNear(leaf.logIntegratedLikelihoodForNode(f.tree, f.tree.rowsAt(0),
-                                                f.z.data(), nullptr,
-                                                f.k, f.sigmaSq, 0),
-            -7.7744742015613255 +
-              droppedSumOfSquaresTerm(f.z, nullptr, 0, f.n, f.sigmaSq),
-            1e-9, "gp marginal, unit-weight root");
-
-  // median pairwise-distance lengthscale heuristic matches R's median
-  GPGaussianLeaf heuristic;
-  heuristic.scale = f.scale;
-  heuristic.initialize(f.store, columns, 1, nullptr, 256);
-  checkNear(heuristic.lengthscales()[0], 1.0967438055849543, 1e-12,
-            "median lengthscale, first covariate");
-
-  // two covariates exercise the multi-column kernel
-  GPGaussianLeaf leaf2;
-  leaf2.scale = f.scale;
-  size_t columns2[] = {1, 2};
-  leaf2.initialize(f.store, columns2, 2, f.theta, 256);
-  checkNear(leaf2.logIntegratedLikelihoodForNode(f.tree, f.tree.rowsAt(0),
-                                                 f.z.data(),
-                                                 f.w.data(), f.k, f.sigmaSq, 0),
-            -8.7417667358884774 +
-              droppedSumOfSquaresTerm(f.z, f.w.data(), 0, f.n, f.sigmaSq),
-            1e-9, "gp marginal, two covariates");
-  checkNear(leaf2.covariateMeans()[0], 0.275, 1e-12, "gp covariate mean");
-  checkNear(leaf2.covariateSds()[0], 1.185326959112970, 1e-12,
-            "gp covariate sd");
-  GPGaussianLeaf heuristic2;
-  heuristic2.scale = f.scale;
-  heuristic2.initialize(f.store, columns2, 2, nullptr, 256);
-  checkNear(heuristic2.lengthscales()[1], 0.94224419672838522, 1e-12,
-            "median lengthscale, second covariate");
-
-  // children of a split at x1 ~ 0.5, the first cut at or above it
-  Rule rule;
-  rule.variableIndex = 0;
-  rule.setSplitIndex(static_cast<int32_t>(f.store.codeFor(0, 0.5)));
-  f.tree.birth(f.store, 0, rule, f.z.data(), f.w.data());
-  int32_t leftChild = f.tree.at(0).leftChild;
-  check(f.tree.at(leftChild).numObservations == 4 &&
-        f.tree.at(leftChild + 1).numObservations == 4,
-        "gp fixture split partitions 4/4");
-  checkNear(leaf.logIntegratedLikelihoodForNode(f.tree,
-                                                f.tree.rowsAt(leftChild),
-                                                f.z.data(), f.w.data(),
-                                                f.k, f.sigmaSq, leftChild),
-            -5.0284693098158764 +
-              droppedSumOfSquaresTerm(f.z, f.w.data(), 0, 4, f.sigmaSq),
-            1e-9, "gp marginal, left child");
-  checkNear(leaf.logIntegratedLikelihoodForNode(f.tree,
-                                                f.tree.rowsAt(leftChild + 1),
-                                                f.z.data(), f.w.data(),
-                                                f.k, f.sigmaSq, leftChild + 1),
-            -3.7990612354161635 +
-              droppedSumOfSquaresTerm(f.z, f.w.data(), 4, f.n, f.sigmaSq),
-            1e-9, "gp marginal, right child");
-
-  // a constant kernel (huge lengthscale) approaches the constant leaf's
-  // formula by Sherman-Morrison
-  RowedTree rootTree;
-  rootTree.initialize(GPLeafFixture::n);
-  rootTree.sumLeavesUnder(0, f.z.data(), f.w.data());
-  ConstantGaussianLeaf constant{f.scale};
-  double constantScore = constant.logIntegratedLikelihoodForNode(
-    rootTree, f.z.data(), f.w.data(), f.k, f.sigmaSq, 0);
-  GPGaussianLeaf flatKernel;
-  flatKernel.scale = f.scale;
-  double bigTheta[] = {1.0e6};
-  flatKernel.initialize(f.store, columns, 1, bigTheta, 256);
-  checkNear(flatKernel.logIntegratedLikelihoodForNode(
-              rootTree, rootTree.rowsAt(0),
-              f.z.data(), f.w.data(), f.k, f.sigmaSq, 0),
-            constantScore, 1e-4, "constant-kernel limit matches constant leaf");
-
-  // over the size cap the fallback IS the constant leaf's math, exactly;
-  // nodes at or under the cap keep the gp marginal
-  GPGaussianLeaf capped;
-  capped.scale = f.scale;
-  capped.initialize(f.store, columns, 1, f.theta, 4);
-  check(capped.logIntegratedLikelihoodForNode(rootTree, rootTree.rowsAt(0),
-                                              f.z.data(),
-                                              f.w.data(), f.k, f.sigmaSq, 0) ==
-          constantScore,
-        "over-cap marginal equals the constant leaf's exactly");
-  checkNear(capped.logIntegratedLikelihoodForNode(
-              f.tree, f.tree.rowsAt(leftChild),
-              f.z.data(), f.w.data(), f.k, f.sigmaSq, leftChild),
-            -5.0284693098158764 +
-              droppedSumOfSquaresTerm(f.z, f.w.data(), 0, 4, f.sigmaSq),
-            1e-9, "at-cap marginal stays gp");
-
-  printf("ok: gp leaf marginal\n");
-}
-
-// Zero-weight members have infinite noise variance: they contribute no
-// likelihood and their draws follow the conditional distribution given the
-// positive-weight rows. The marginal must equal a leaf holding exactly
-// the positive rows, bitwise.
-static void testGPLeafZeroWeights(ext_rng* rng) {
-  GPLeafFixture f;
-
-  GPGaussianLeaf leaf;
-  leaf.scale = f.scale;
-  size_t columns[] = {1};
-  leaf.initialize(f.store, columns, 1, f.theta, 256);
-
-  std::vector<double> wZero(f.w);
-  wZero[2] = 0.0;
-  wZero[5] = 0.0;
-  double zeroScore = leaf.logIntegratedLikelihoodForNode(
-    f.tree, f.tree.rowsAt(0), f.z.data(), wZero.data(), f.k, f.sigmaSq, 0);
-  check(std::isfinite(zeroScore), "zero-weight gp marginal is finite");
-
-  // a tree whose root holds exactly the positive rows, in the same order
-  RowedTree positiveTree;
-  std::vector<index_t> positiveIndices(6);
-  positiveTree.initialize(6);
-  size_t positives[] = {0, 1, 3, 4, 6, 7};
-  for (size_t i = 0; i < 6; ++i) positiveIndices[i] = positives[i];
-  double positiveScore = leaf.logIntegratedLikelihoodForNode(
-    positiveTree, positiveIndices.data(), f.z.data(), f.w.data(), f.k,
-    f.sigmaSq, 0);
-  check(zeroScore == positiveScore,
-        "zero-weight marginal equals the positive-subset leaf bitwise");
-
-  // a zero-weight row duplicating a positive row's designated value must
-  // draw (nearly) that row's function value every time - the conditional
-  // mean at a duplicated input is the input's own value up to the nugget
-  const size_t nd = 5;
-  double xd1[] = {0.1, 0.3, 0.5, 0.7, 0.9};
-  double ud1[] = {1.1, -0.7, 0.4, 1.1, -1.6};  // row 3 duplicates row 0
-  std::vector<double> xd(nd * 2);
-  for (size_t i = 0; i < nd; ++i) {
-    xd[i] = xd1[i];
-    xd[i + nd] = ud1[i];
-  }
-  std::vector<double> zd = {0.4, -0.2, 0.1, 0.0, 0.3};
-  std::vector<double> wd = {1.0, 1.0, 2.0, 0.0, 1.5};
-  ColumnStore dupStore;
-  size_t dupGather[] = {1};
-  built(dupStore.build(xd.data(), nd, 2, 100, false, nullptr, dupGather, 1));
-  RowedTree dupTree;
-  dupTree.initialize(nd);
-  GPGaussianLeaf dupLeaf;
-  dupLeaf.scale = f.scale;
-  double dupTheta[] = {0.9};
-  dupLeaf.initialize(dupStore, columns, 1, dupTheta, 256);
-
-  std::vector<double> fits(nd, 0.0);
-  const size_t numDraws = 4000;
-  double maxGap = 0.0, minZeroRow = HUGE_VAL, maxZeroRow = -HUGE_VAL;
-  bool allFinite = true;
-  for (size_t s = 0; s < numDraws; ++s) {
-    dupLeaf.beginTreeDraw(dupTree);
-    dupLeaf.drawFromPosteriorForNode(rng, dupTree, dupTree.rowsAt(0),
-                                     zd.data(), wd.data(),
-                                     f.k, f.sigmaSq, 0, fits.data());
-    for (size_t i = 0; i < nd; ++i) allFinite &= std::isfinite(fits[i]);
-    double gap = std::fabs(fits[3] - fits[0]);
-    if (gap > maxGap) maxGap = gap;
-    if (fits[3] < minZeroRow) minZeroRow = fits[3];
-    if (fits[3] > maxZeroRow) maxZeroRow = fits[3];
-  }
-  check(allFinite, "zero-weight gp draws are finite");
-  check(maxGap < 1.0e-2,
-        "zero-weight duplicate row tracks its positive twin");
-  check(maxZeroRow > minZeroRow, "zero-weight row draws vary");
-
-  // no positive members at all: no likelihood - scores like an empty
-  // leaf, draws from the prior
-  std::vector<double> wAllZero(nd, 0.0);
-  check(dupLeaf.logIntegratedLikelihoodForNode(dupTree, dupTree.rowsAt(0),
-                                               zd.data(),
-                                               wAllZero.data(), f.k,
-                                               f.sigmaSq, 0) == 0.0,
-        "all-zero-weight gp marginal scores like an empty leaf");
-  dupLeaf.beginTreeDraw(dupTree);
-  dupLeaf.drawFromPosteriorForNode(rng, dupTree, dupTree.rowsAt(0), zd.data(),
-                                   wAllZero.data(), f.k, f.sigmaSq, 0,
-                                   fits.data());
-  bool priorFinite = true;
-  for (size_t i = 0; i < nd; ++i) priorFinite &= std::isfinite(fits[i]);
-  check(priorFinite, "all-zero-weight gp draw is finite");
-
-  printf("ok: gp leaf zero weights\n");
-}
-
-// log det A, and A^-1 b in place of b, for a symmetric positive definite A, by
-// Gaussian elimination: independent of the engine's Cholesky.
-static double eliminate(std::vector<double> a, size_t n,
-                        std::vector<double>& b) {
-  double logDet = 0.0;
-  for (size_t p = 0; p < n; ++p) {
-    logDet += std::log(a[p * n + p]);
-    for (size_t r = p + 1; r < n; ++r) {
-      double factor = a[r * n + p] / a[p * n + p];
-      for (size_t c = p; c < n; ++c) a[r * n + c] -= factor * a[p * n + c];
-      b[r] -= factor * b[p];
-    }
-  }
-  for (size_t p = n; p-- > 0;) {
-    for (size_t c = p + 1; c < n; ++c) b[p] -= a[p * n + c] * b[c];
-    b[p] /= a[p * n + p];
-  }
-  return logDet;
-}
-
-// The fixture's correlation kernel C over its members on covariate 1, as the
-// leaf standardizes it, nugget included: coded here, independent of the leaf.
-static std::vector<double> gpFixtureKernel(const GPLeafFixture& f,
-                                           const GPGaussianLeaf& leaf) {
-  const size_t n = GPLeafFixture::n;
-  double center = leaf.covariateMeans()[0], spread = leaf.covariateSds()[0];
-  auto standardized = [&](double x) { return (x - center) / spread; };
-  std::vector<double> kernel(n * n);
-  for (size_t i = 0; i < n; ++i)
-    for (size_t j = 0; j < n; ++j) {
-      double d = (standardized(f.x[i + n]) - standardized(f.x[j + n])) /
-                 f.theta[0];
-      kernel[i * n + j] =
-        std::exp(-0.5 * d * d) + (i == j ? GPGaussianLeaf::nugget : 0.0);
-    }
-  return kernel;
-}
-
-// The gp leaf where its prior variance (scale / k)^2 (1 + nugget) overflows,
-// k = 0 included, against the limit k -> 0 derived in precision form. The score is its expansion,
-// -n log(scale / k) - 0.5 log det C + 0.5 log det(sigma^2 W^-1)
-// + 0.5 z'Wz / sigma^2, which the covariance form meets below the overflow and
-// which is -Inf at k = 0; over positive-weight members it is the subset
-// leaf's. The draw is Matheron's rule's limit for the same normals,
-// f = z - e0, the flat-prior posterior N(z, sigma^2 W^-1), consuming 2 n
-// normals; f' C^-1 f and the test fits c(x)' C^-1 f are their k-free
-// formulas at that f. C and its solves are coded here.
-static void testGPLeafVagueLimit() {
-  GPLeafFixture f;
-  const size_t n = GPLeafFixture::n;
-  GPGaussianLeaf leaf;
-  leaf.scale = f.scale;
-  size_t columns[] = {1};
-  leaf.initialize(f.store, columns, 1, f.theta, 256);
-
-  double center = leaf.covariateMeans()[0], spread = leaf.covariateSds()[0];
-  auto standardized = [&](double x) { return (x - center) / spread; };
-  std::vector<double> kernel = gpFixtureKernel(f, leaf);
-  std::vector<double> unused(n, 0.0);
-  double logDetC = eliminate(kernel, n, unused);
-  double logDetNoise = 0.0, zwz = 0.0;
-  for (size_t i = 0; i < n; ++i) {
-    logDetNoise += std::log(f.sigmaSq / f.w[i]);
-    zwz += f.w[i] * f.z[i] * f.z[i];
-  }
-  auto expansion = [&](double k) {
-    return -static_cast<double>(n) * std::log(f.scale / k) - 0.5 * logDetC +
-           0.5 * logDetNoise + 0.5 * zwz / f.sigmaSq;
-  };
-  auto score = [&](const double* w, double k) {
-    return leaf.logIntegratedLikelihoodForNode(f.tree, f.tree.rowsAt(0),
-                                               f.z.data(), w, k,
-                                               f.sigmaSq, 0);
-  };
-
-  // (scale / k)^2 is 1e320 and overflows; at 1e300 the covariance form runs
-  double kVague = f.scale * 1.0e-160, kNear = f.scale * 1.0e-150;
-  checkNear(score(f.w.data(), kVague), expansion(kVague), 1e-8,
-            "vague gp marginal is the k -> 0 expansion");
-  checkNear(score(f.w.data(), kNear), expansion(kNear), 1e-8,
-            "covariance-form gp marginal meets the expansion below overflow");
-  check(score(f.w.data(), 0.0) == -HUGE_VAL,
-        "gp marginal at k = 0 is -Inf, its limit");
-  // s^2 is finite but s^2 (1 + nugget), the prior variance, is not
-  double kBand = f.scale / (std::sqrt(DBL_MAX) * (1.0 - 1.0e-7));
-  checkNear(score(f.w.data(), kBand), expansion(kBand), 1e-8,
-            "gp marginal where only s^2 (1 + nugget) overflows is the expansion");
-  double nan = std::numeric_limits<double>::quiet_NaN();
-  check(std::isnan(score(f.w.data(), nan)), "gp marginal at a NaN k is NaN");
-
-  // over the positive-weight members, the subset leaf's score
-  std::vector<double> wZero(f.w);
-  wZero[2] = 0.0;
-  wZero[5] = 0.0;
-  RowedTree positiveTree;
-  std::vector<index_t> positiveIndices(6);
-  positiveTree.initialize(6);
-  index_t positives[] = {0, 1, 3, 4, 6, 7};
-  for (size_t i = 0; i < 6; ++i) positiveIndices[i] = positives[i];
-  check(score(wZero.data(), kVague) ==
-          leaf.logIntegratedLikelihoodForNode(positiveTree,
-                                              positiveIndices.data(),
-                                              f.z.data(), f.w.data(), kVague,
-                                              f.sigmaSq, 0),
-        "vague zero-weight gp marginal is the positive-subset leaf's");
-  check(score(wZero.data(), 0.0) == -HUGE_VAL,
-        "zero-weight gp marginal at k = 0 is -Inf");
-
-  const size_t numTest = 3;
-  const size_t testRows[numTest] = {0, 3, 6};
-  std::vector<double> xTest(numTest * 3);
-  for (size_t j = 0; j < 3; ++j)
-    for (size_t t = 0; t < numTest; ++t)
-      xTest[t + j * numTest] = f.x[testRows[t] + j * n] + 0.05;
-  built(f.store.buildTest(xTest.data(), numTest));
-  leaf.rebuildTestCovariates(f.store);
-
-  ext_rng* drawRng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-  ext_rng* replayRng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-  ext_rng_setSeed(drawRng, 20261212);
-  ext_rng_setSeed(replayRng, 20261212);
-  std::vector<double> fits(n, 0.0), expected(n), alpha(n);
-  for (double k : {0.0, kVague}) {
-    leaf.beginTreeDraw(f.tree);
-    FunctionLeafDrawStats stats = leaf.drawFromPosteriorForNode(
-      drawRng, f.tree, f.tree.rowsAt(0),
-      f.z.data(), f.w.data(), k, f.sigmaSq, 0, fits.data());
-    for (size_t i = 0; i < n; ++i) ext_rng_simulateStandardNormal(replayRng);
-    bool pathwise = true;
-    for (size_t i = 0; i < n; ++i) {
-      expected[i] = f.z[i] - std::sqrt(f.sigmaSq / f.w[i]) *
-                               ext_rng_simulateStandardNormal(replayRng);
-      pathwise &= withinUlps(fits[i], expected[i], 2);
-    }
-    check(pathwise, "vague gp draw is f = z - e0 for the same normals");
-    alpha = expected;
-    eliminate(kernel, n, alpha);
-    double quadratic = 0.0;
-    for (size_t i = 0; i < n; ++i) quadratic += expected[i] * alpha[i];
-    check(stats.numParams == static_cast<double>(n),
-          "vague gp draw counts its members");
-    checkNear(stats.sumSquaredParams, quadratic, 1e-6 * quadratic,
-              "vague gp chi-k contribution is f' C^-1 f");
-    bool testFitsMatch = true;
-    for (size_t t = 0; t < numTest; ++t) {
-      double fit = 0.0;
-      for (size_t i = 0; i < n; ++i) {
-        double d = (standardized(xTest[t + numTest]) -
-                    standardized(f.x[i + n])) /
-                   f.theta[0];
-        fit += std::exp(-0.5 * d * d) * alpha[i];
-      }
-      double served = leaf.fitForTestObservationForNode(f.tree, 0, t);
-      testFitsMatch &= std::isfinite(served) &&
-                       std::fabs(served - fit) <= 1e-6 * (1.0 + std::fabs(fit));
-    }
-    check(testFitsMatch, "vague gp test fits are c(x)' C^-1 f");
-  }
-  // zero weights at k = 0: the positive rows take the limit, a zero-weight
-  // row has none and is NaN
-  leaf.beginTreeDraw(f.tree);
-  leaf.drawFromPosteriorForNode(drawRng, f.tree, f.tree.rowsAt(0),
-                                f.z.data(), wZero.data(), 0.0,
-                                f.sigmaSq, 0, fits.data());
-  for (size_t i = 0; i < n; ++i) ext_rng_simulateStandardNormal(replayRng);
-  bool zeroWeightLimit = true;
-  for (size_t i = 0; i < n; ++i) {
-    if (wZero[i] == 0.0) {
-      zeroWeightLimit &= std::isnan(fits[i]);
-      continue;
-    }
-    double limit = f.z[i] - std::sqrt(f.sigmaSq / wZero[i]) *
-                              ext_rng_simulateStandardNormal(replayRng);
-    zeroWeightLimit &= withinUlps(fits[i], limit, 2);
-  }
-  check(zeroWeightLimit,
-        "vague gp draw with zero weights is z - e0 on the positive rows, NaN on "
-        "the rest");
-  // a NaN k is not taken for a vague prior: no fit comes out finite
-  leaf.beginTreeDraw(f.tree);
-  leaf.drawFromPosteriorForNode(drawRng, f.tree, f.tree.rowsAt(0),
-                                f.z.data(), f.w.data(), nan,
-                                f.sigmaSq, 0, fits.data());
-  for (size_t i = 0; i < 2 * n; ++i) ext_rng_simulateStandardNormal(replayRng);
-  bool noneFinite = true;
-  for (size_t i = 0; i < n; ++i) noneFinite &= !std::isfinite(fits[i]);
-  check(noneFinite, "gp draw at a NaN k has no finite fit");
-  check(ext_rng_simulateStandardNormal(drawRng) ==
-          ext_rng_simulateStandardNormal(replayRng),
-        "vague gp draws consume n plus one normal per positive-weight member");
-  ext_rng_destroy(replayRng);
-  ext_rng_destroy(drawRng);
-
-  printf("ok: gp leaf vague limit\n");
-}
-
-// The gp leaf at a row whose noise sigma^2 / w overflows, as a Polya-Gamma
-// latent below about 5.6e-309 makes it: row 2 at w 2e-310 with w z = 0.03,
-// z = 1.5e308. The score is the leaf's marginal over the rows with each
-// row's constant factor dropped, -0.5 log det(Sigma) - 0.5 log det(A)
-// + 0.5 h' A^-1 h with Sigma = s^2 C, A = Sigma^-1 + W / sigma^2 and
-// h = W z / sigma^2, coded here by elimination; over positive-weight members
-// it is the same over those rows. The draw's moments are f's posterior,
-// N(A^-1 h, A^-1), its mean at each member within 5 standard errors and its
-// variance within 6%. Under a vague prior the score is the k -> 0 expansion
-// with log(sigma^2 / w) formed from the logs, and the draw is finite.
-static void testGPLeafOverflowingNoise() {
-  GPLeafFixture f;
-  const size_t n = GPLeafFixture::n;
-  GPGaussianLeaf leaf;
-  leaf.scale = f.scale;
-  size_t columns[] = {1};
-  leaf.initialize(f.store, columns, 1, f.theta, 256);
-
-  const size_t row = 2;
-  std::vector<double> w(f.w), z(f.z);
-  w[row] = 2e-310;
-  z[row] = 0.03 / w[row];
-  check(f.sigmaSq / w[row] == HUGE_VAL && std::isfinite(z[row]),
-        "gp overflow fixture: the row's noise overflows, its response is "
-        "finite");
-
-  const double s2 = (f.scale / f.k) * (f.scale / f.k);
-  const std::vector<double> kernel = gpFixtureKernel(f, leaf);
-  // Sigma^-1 by columns, then A over the rows in `in`
-  auto reference = [&](const std::vector<double>& weights,
-                       const std::vector<size_t>& in, std::vector<double>& mean,
-                       std::vector<double>& variance) {
-    const size_t m = in.size();
-    std::vector<double> sigma(m * m), inverse(m * m), column(m);
-    for (size_t a = 0; a < m; ++a)
-      for (size_t b = 0; b < m; ++b)
-        sigma[a * m + b] = s2 * kernel[in[a] * n + in[b]];
-    double logDetSigma = 0.0;
-    for (size_t b = 0; b < m; ++b) {
-      std::fill(column.begin(), column.end(), 0.0);
-      column[b] = 1.0;
-      logDetSigma = eliminate(sigma, m, column);
-      for (size_t a = 0; a < m; ++a) inverse[a * m + b] = column[a];
-    }
-    std::vector<double> h(m);
-    for (size_t a = 0; a < m; ++a) {
-      inverse[a * m + a] += weights[in[a]] / f.sigmaSq;
-      h[a] = weights[in[a]] * z[in[a]] / f.sigmaSq;
-    }
-    mean = h;
-    double logDetA = eliminate(inverse, m, mean);
-    variance.assign(m, 0.0);
-    for (size_t b = 0; b < m; ++b) {
-      std::fill(column.begin(), column.end(), 0.0);
-      column[b] = 1.0;
-      eliminate(inverse, m, column);
-      variance[b] = column[b];
-    }
-    double quadratic = 0.0;
-    for (size_t a = 0; a < m; ++a) quadratic += h[a] * mean[a];
-    return -0.5 * logDetSigma - 0.5 * logDetA + 0.5 * quadratic;
-  };
-  std::vector<size_t> all(n);
-  for (size_t i = 0; i < n; ++i) all[i] = i;
-  std::vector<double> mean, variance;
-  const double exact = reference(w, all, mean, variance);
-  const double score = leaf.logIntegratedLikelihoodForNode(
-    f.tree, f.tree.rowsAt(0), z.data(), w.data(), f.k, f.sigmaSq, 0);
-  checkNear(score, exact, 1e-9 * (1.0 + std::fabs(exact)),
-            "gp score with an overflowing row is the precision-form marginal");
-
-  std::vector<double> wZero(w);
-  wZero[5] = 0.0;
-  std::vector<size_t> positive = {0, 1, 2, 3, 4, 6, 7};
-  std::vector<double> unusedMean, unusedVariance;
-  const double exactZero = reference(wZero, positive, unusedMean,
-                                     unusedVariance);
-  checkNear(leaf.logIntegratedLikelihoodForNode(f.tree, f.tree.rowsAt(0),
-                                                z.data(), wZero.data(),
-                                                f.k, f.sigmaSq, 0),
-            exactZero, 1e-9 * (1.0 + std::fabs(exactZero)),
-            "gp score with an overflowing row and a zero weight is the "
-            "positive rows' precision-form marginal");
-
-  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-  ext_rng_setSeed(rng, 20261216);
-  const int draws = 20000;
-  std::vector<double> fits(n), sum(n, 0.0), sumSquares(n, 0.0);
-  bool finite = true;
-  for (int d = 0; d < draws; ++d) {
-    leaf.beginTreeDraw(f.tree);
-    FunctionLeafDrawStats stats = leaf.drawFromPosteriorForNode(
-      rng, f.tree, f.tree.rowsAt(0),
-      z.data(), w.data(), f.k, f.sigmaSq, 0, fits.data());
-    finite &= std::isfinite(stats.sumSquaredParams);
-    for (size_t i = 0; i < n; ++i) {
-      finite &= std::isfinite(fits[i]);
-      sum[i] += fits[i];
-      sumSquares[i] += fits[i] * fits[i];
-    }
-  }
-  bool momentsAgree = true;
-  for (size_t i = 0; i < n; ++i) {
-    double drawnMean = sum[i] / draws;
-    double drawnVariance = sumSquares[i] / draws - drawnMean * drawnMean;
-    momentsAgree &=
-      std::fabs(drawnMean - mean[i]) <= 5.0 * std::sqrt(variance[i] / draws) &&
-      std::fabs(drawnVariance / variance[i] - 1.0) <= 0.06;
-  }
-  check(finite && momentsAgree,
-        "gp draw with an overflowing row has the posterior's moments");
-
-  const double kVague = f.scale * 1.0e-160;
-  std::vector<double> unused(n, 0.0);
-  std::vector<double> c(kernel);
-  const double logDetC = eliminate(c, n, unused);
-  double logDetNoise = 0.0, zwz = 0.0;
-  for (size_t i = 0; i < n; ++i) {
-    logDetNoise += i == row ? std::log(f.sigmaSq) - std::log(w[i])
-                            : std::log(f.sigmaSq / w[i]);
-    zwz += w[i] * z[i] * z[i];
-  }
-  const double expansion = -static_cast<double>(n) *
-                             std::log(f.scale / kVague) -
-                           0.5 * logDetC + 0.5 * logDetNoise +
-                           0.5 * zwz / f.sigmaSq;
-  checkNear(leaf.logIntegratedLikelihoodForNode(f.tree, f.tree.rowsAt(0),
-                                                z.data(), w.data(),
-                                                kVague, f.sigmaSq, 0),
-            expansion, 1e-8 * std::fabs(expansion),
-            "vague gp score with an overflowing row is the k -> 0 expansion");
-  leaf.beginTreeDraw(f.tree);
-  leaf.drawFromPosteriorForNode(rng, f.tree, f.tree.rowsAt(0),
-                                z.data(), w.data(), kVague,
-                                f.sigmaSq, 0, fits.data());
-  bool vagueFinite = true;
-  for (size_t i = 0; i < n; ++i) vagueFinite &= std::isfinite(fits[i]);
-  check(vagueFinite, "vague gp draw with an overflowing row is finite");
-  ext_rng_destroy(rng);
-
-  printf("ok: gp leaf overflowing noise\n");
-}
-
-// The gp leaf at k = +Inf, the other end from the vague limit, which a state
-// may hold under any k prior: the prior variance (scale / k)^2 is 0, so the
-// prior is not vague and the covariance form runs. The score is its limit, 0,
-// to rounding, and the posterior draw is exactly 0 at every member, a
-// zero-weight member included, with a chi-k contribution of 0, consuming the
-// n plus one normal per positive-weight member a finite k does; the prior
-// draw is 0 too, consuming n.
-static void testGPLeafAtInfiniteK() {
-  GPLeafFixture f;
-  const size_t n = GPLeafFixture::n;
-  GPGaussianLeaf leaf;
-  leaf.scale = f.scale;
-  size_t columns[] = {1};
-  leaf.initialize(f.store, columns, 1, f.theta, 256);
-
-  std::vector<double> wZero(f.w);
-  wZero[2] = 0.0;
-  wZero[5] = 0.0;
-  ext_rng* drawRng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-  ext_rng* replayRng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-  ext_rng_setSeed(drawRng, 20261213);
-  ext_rng_setSeed(replayRng, 20261213);
-  std::vector<double> fits(n);
-  for (const std::vector<double>* w : {&f.w, &wZero}) {
-    checkNear(leaf.logIntegratedLikelihoodForNode(f.tree, f.tree.rowsAt(0),
-                                                  f.z.data(), w->data(),
-                                                  HUGE_VAL, f.sigmaSq, 0),
-              0.0, 1e-12, "gp marginal at infinite k is 0");
-    fits.assign(n, 1.0);
-    leaf.beginTreeDraw(f.tree);
-    FunctionLeafDrawStats stats = leaf.drawFromPosteriorForNode(
-      drawRng, f.tree, f.tree.rowsAt(0),
-      f.z.data(), w->data(), HUGE_VAL, f.sigmaSq, 0,
-      fits.data());
-    bool allZero = true;
-    size_t numPositive = 0;
-    for (size_t i = 0; i < n; ++i) {
-      allZero &= fits[i] == 0.0;
-      if ((*w)[i] > 0.0) ++numPositive;
-    }
-    for (size_t i = 0; i < n + numPositive; ++i)
-      ext_rng_simulateStandardNormal(replayRng);
-    check(allZero && stats.sumSquaredParams == 0.0 &&
-            stats.numParams == static_cast<double>(n),
-          "gp draw at infinite k is 0 at every member");
-    check(ext_rng_simulateStandardNormal(drawRng) ==
-            ext_rng_simulateStandardNormal(replayRng),
-          "gp draw at infinite k consumes n plus one normal per "
-          "positive-weight member");
-  }
-  fits.assign(n, 1.0);
-  leaf.beginTreeDraw(f.tree);
-  FunctionLeafDrawStats prior =
-    leaf.drawFromPriorForNode(drawRng, f.tree, f.tree.rowsAt(0),
-                              HUGE_VAL, 0, fits.data());
-  bool priorZero = prior.sumSquaredParams == 0.0;
-  for (size_t i = 0; i < n; ++i) {
-    priorZero &= fits[i] == 0.0;
-    ext_rng_simulateStandardNormal(replayRng);
-  }
-  check(priorZero && ext_rng_simulateStandardNormal(drawRng) ==
-                       ext_rng_simulateStandardNormal(replayRng),
-        "gp prior draw at infinite k is 0, consuming n normals");
-  ext_rng_destroy(replayRng);
-  ext_rng_destroy(drawRng);
-
-  printf("ok: gp leaf at infinite k\n");
-}
-
-// The lower Cholesky factor of a symmetric positive definite A, coded here.
-static std::vector<double> lowerCholesky(std::vector<double> a, size_t n) {
-  for (size_t j = 0; j < n; ++j) {
-    for (size_t p = 0; p < j; ++p) a[j * n + j] -= a[j * n + p] * a[j * n + p];
-    a[j * n + j] = std::sqrt(a[j * n + j]);
-    for (size_t i = j + 1; i < n; ++i) {
-      for (size_t p = 0; p < j; ++p) a[i * n + j] -= a[i * n + p] * a[j * n + p];
-      a[i * n + j] /= a[j * n + j];
-    }
-    for (size_t c = j + 1; c < n; ++c) a[j * n + c] = 0.0;
-  }
-  return a;
-}
-
-// The gp leaf's posterior draw by Matheron's rule in precision form, for the
-// normals \p replay draws next in the leaf's order (n for f0, one per
-// positive-weight member for e0), coded here: with u = L eps (L C's lower
-// Cholesky over every member, f0 = s u), P the positive-weight rows and N
-// their noise, f_P = Q^-1 (N^-1 (z - e0) + s^-1 C_PP^-1 u_P),
-// Q = s^-2 C_PP^-1 + N^-1, and at a zero-weight row
-// f_Z = s u_Z + C_ZP C_PP^-1 (f_P - s u_P). Q tends to N^-1 as k -> 0, so it
-// holds its accuracy where either form the leaf evaluates loses it.
-static std::vector<double> matheronPrecisionForm(
-  const GPLeafFixture& f, const std::vector<double>& kernel,
-  const std::vector<double>& cholC, const double* w, double s, double sigmaSq,
-  ext_rng* replay) {
-  const size_t n = GPLeafFixture::n;
-  std::vector<size_t> positive, zero;
-  for (size_t i = 0; i < n; ++i) (w[i] > 0.0 ? positive : zero).push_back(i);
-  size_t numPos = positive.size();
-
-  // C_PP^-1, column by column
-  std::vector<double> cPP(numPos * numPos), cPPInverse(numPos * numPos);
-  for (size_t a = 0; a < numPos; ++a)
-    for (size_t b = 0; b < numPos; ++b)
-      cPP[a * numPos + b] = kernel[positive[a] * n + positive[b]];
-  for (size_t b = 0; b < numPos; ++b) {
-    std::vector<double> column(numPos, 0.0);
-    column[b] = 1.0;
-    eliminate(cPP, numPos, column);
-    for (size_t a = 0; a < numPos; ++a) cPPInverse[a * numPos + b] = column[a];
-  }
-
-  std::vector<double> eps(n), u(n, 0.0), zMinusE0(n, 0.0);
-  for (size_t i = 0; i < n; ++i)
-    eps[i] = ext_rng_simulateStandardNormal(replay);
-  for (size_t i = 0; i < n; ++i)
-    for (size_t a = 0; a <= i; ++a) u[i] += cholC[i * n + a] * eps[a];
-  for (size_t i : positive)
-    zMinusE0[i] = f.z[i] - std::sqrt(sigmaSq / w[i]) *
-                             ext_rng_simulateStandardNormal(replay);
-
-  std::vector<double> q(numPos * numPos), fP(numPos);
-  for (size_t a = 0; a < numPos; ++a) {
-    double priorTerm = 0.0;
-    for (size_t b = 0; b < numPos; ++b) {
-      q[a * numPos + b] = cPPInverse[a * numPos + b] / s / s;
-      priorTerm += cPPInverse[a * numPos + b] * u[positive[b]];
-    }
-    size_t i = positive[a];
-    q[a * numPos + a] += w[i] / sigmaSq;
-    fP[a] = w[i] / sigmaSq * zMinusE0[i] + priorTerm / s;
-  }
-  eliminate(q, numPos, fP);
-  std::vector<double> expected(n);
-  std::vector<double> correction(numPos);
-  for (size_t a = 0; a < numPos; ++a) {
-    expected[positive[a]] = fP[a];
-    correction[a] = fP[a] - s * u[positive[a]];
-  }
-  eliminate(cPP, numPos, correction);
-  for (size_t i : zero) {
-    expected[i] = s * u[i];
-    for (size_t a = 0; a < numPos; ++a)
-      expected[i] += kernel[i * n + positive[a]] * correction[a];
-  }
-  return expected;
-}
-
-// The gp leaf's posterior draw at every k, against Matheron's rule for the same
-// normals in precision form (matheronPrecisionForm), which holds its accuracy
-// where the covariance form f0 + s^2 C V^-1 (z - f0 - e0) cancels f0, of size
-// s (k / scale of 1e-8, 1e-12, 1e-100 and the band where s^2 is finite but
-// s^2 (1 + nugget) overflows); at k / scale = 1e8, where s is far below the
-// noise sd, the
-// noise form (z - e0) - N V^-1 (z - f0 - e0) errs by rounding of z, a large
-// fraction of s, and the leaf keeps the covariance form. Both draw paths, all
-// weights positive and two zero; in the band the prior is vague, so a
-// zero-weight row, of size s, takes no limit and is NaN. Weights 1e-10 to 1e8
-// put s^2 = 1e8 between the smallest noise variance and the largest at
-// k / scale = 1e-4, where the switch, set by the smallest, takes the noise
-// form: the covariance form would err there by about 1e-7 of a well-measured
-// row's posterior sd.
-static void testGPLeafDrawAtEveryK() {
-  GPLeafFixture f;
-  const size_t n = GPLeafFixture::n;
-  GPGaussianLeaf leaf;
-  leaf.scale = f.scale;
-  size_t columns[] = {1};
-  leaf.initialize(f.store, columns, 1, f.theta, 256);
-  std::vector<double> kernel = gpFixtureKernel(f, leaf);
-  std::vector<double> cholC = lowerCholesky(kernel, n);
-
-  std::vector<double> wZero(f.w);
-  wZero[2] = 0.0;
-  wZero[5] = 0.0;
-  std::vector<double> wSpread(n, 1.0e-10);
-  wSpread[0] = 1.0e8;
-  wSpread[3] = 1.0e6;
-
-  // s = sqrt(DBL_MAX) (1 - 1e-7): s^2 is finite, s^2 (1 + nugget) is not
-  double kBand = f.scale / (std::sqrt(DBL_MAX) * (1.0 - 1.0e-7));
-  double sBand = f.scale / kBand;
-  check(sBand * sBand <= DBL_MAX &&
-          sBand * sBand * (1.0 + GPGaussianLeaf::nugget) > DBL_MAX,
-        "gp draw test reaches the band where only s^2 (1 + nugget) overflows");
-
-  struct Case {
-    double kOverScale;
-    const char* label;
-    bool vague;
-  };
-  const Case cases[] = {{1.0e8, "1e8", false},
-                        {f.k / f.scale, "ordinary", false},
-                        {1.0e-4, "1e-4", false},
-                        {1.0e-8, "1e-8", false},
-                        {1.0e-12, "1e-12", false},
-                        {1.0e-100, "1e-100", false},
-                        {kBand / f.scale, "band", true}};
-
-  ext_rng* drawRng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-  ext_rng* replayRng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-  ext_rng_setSeed(drawRng, 20261213);
-  ext_rng_setSeed(replayRng, 20261213);
-  std::vector<double> fits(n);
-  for (const std::vector<double>* weights : {&f.w, &wZero, &wSpread}) {
-    const double* w = weights->data();
-    std::vector<size_t> positive, zero;
-    for (size_t i = 0; i < n; ++i) (w[i] > 0.0 ? positive : zero).push_back(i);
-
-    for (const Case& c : cases) {
-      double k = c.kOverScale * f.scale, s = f.scale / k;
-      leaf.beginTreeDraw(f.tree);
-      leaf.drawFromPosteriorForNode(drawRng, f.tree, f.tree.rowsAt(0),
-                                    f.z.data(), w, k,
-                                    f.sigmaSq, 0, fits.data());
-      std::vector<double> expected = matheronPrecisionForm(
-        f, kernel, cholC, w, s, f.sigmaSq, replayRng);
-
-      // a positive row to 3e-10 of its posterior sd, about the smaller of s
-      // and its noise sd (the reference itself errs by up to about 5e-11 of
-      // it under the weights' spread of 1e18); zero-weight rows, of size about
-      // s, to 1e-8 relative
-      double zeroSize = 0.0;
-      for (size_t i : zero) zeroSize = std::max(zeroSize, std::fabs(expected[i]));
-      bool match = true;
-      for (size_t i : positive)
-        match &= std::fabs(fits[i] - expected[i]) <=
-                 3.0e-10 * std::min(s, std::sqrt(f.sigmaSq / w[i]));
-      for (size_t i : zero)
-        match &= c.vague ? std::isnan(fits[i])
-                         : std::fabs(fits[i] - expected[i]) <= 1.0e-8 * zeroSize;
-      char what[160];
-      snprintf(what, sizeof(what),
-               "gp draw at k / scale = %s matches the precision form (%s)",
-               c.label,
-               weights == &f.w  ? "positive weights"
-               : zero.empty()   ? "weights 1e-10 to 1e8"
-                                : "zero weights");
-      check(match, what);
-    }
-  }
-  check(ext_rng_simulateStandardNormal(drawRng) ==
-          ext_rng_simulateStandardNormal(replayRng),
-        "gp draws consume n plus one normal per positive-weight member");
-  ext_rng_destroy(replayRng);
-  ext_rng_destroy(drawRng);
-
-  printf("ok: gp leaf draw at every k\n");
-}
-
-// The gp draw's switch between its two forms of Matheron's rule, pinned from
-// both sides. takesNoiseForm holds at a prior variance a relative 2^-50
-// above the smallest noise variance and not 2^-50 below it. A leaf drawn a
-// relative 2^-40 either side of the switch, under weights 1e-10 to 1e8, shows
-// which form ran: there the noise form errs on a light row by rounding of
-// z - e0, whose sd is about 1e9 times the row's posterior sd s, so by about
-// 1e-7 of it, while the covariance form errs by rounding of f0, of size s.
-// Against the precision form, every row lies within 1e-9 of its posterior sd
-// below the switch, and some light row does not above it. The forms are not
-// replayed here bit for bit: whether a compiler fuses a dot product's
-// multiply-adds turns on whether it vectorizes the loop, so a replay in the
-// test can round apart from the leaf with the arithmetic intact.
-static void testGPLeafNoiseFormSwitch() {
-  const double minNoise = 0.3;
-  check(TestPeer::takesNoiseForm(minNoise * (1.0 + 0x1p-50), minNoise) &&
-          !TestPeer::takesNoiseForm(minNoise * (1.0 - 0x1p-50), minNoise),
-        "gp noise form taken exactly where the prior variance exceeds the "
-        "smallest noise variance");
-
-  GPLeafFixture f;
-  const size_t n = GPLeafFixture::n;
-  GPGaussianLeaf leaf;
-  leaf.scale = f.scale;
-  size_t columns[] = {1};
-  leaf.initialize(f.store, columns, 1, f.theta, 256);
-  std::vector<double> kernel = gpFixtureKernel(f, leaf);
-  std::vector<double> cholC = lowerCholesky(kernel, n);
-  const double maxWeight = 1.0e8;
-  std::vector<double> w(n, 1.0e-10);
-  w[0] = maxWeight;
-  w[3] = 1.0e6;
-
-  // the prior variance as the leaf computes it; sigma^2 / max w is the
-  // smallest noise variance
-  double s = f.scale / f.k;
-  double priorVariance = s * s * (1.0 + GPGaussianLeaf::nugget);
-
-  ext_rng* drawRng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-  ext_rng* replayRng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-  ext_rng_setSeed(drawRng, 20261213);
-  ext_rng_setSeed(replayRng, 20261213);
-  std::vector<double> fits(n);
-  for (bool above : {true, false}) {
-    double sigmaSq =
-      priorVariance * maxWeight * (above ? 1.0 - 0x1p-40 : 1.0 + 0x1p-40);
-    check(TestPeer::takesNoiseForm(priorVariance, sigmaSq / maxWeight) ==
-            above,
-          "gp switch fixture lies on the side it names");
-
-    leaf.beginTreeDraw(f.tree);
-    leaf.drawFromPosteriorForNode(drawRng, f.tree, f.tree.rowsAt(0),
-                                  f.z.data(), w.data(), f.k,
-                                  sigmaSq, 0, fits.data());
-    std::vector<double> expected =
-      matheronPrecisionForm(f, kernel, cholC, w.data(), s, sigmaSq, replayRng);
-    double worst = 0.0;
-    for (size_t i = 0; i < n; ++i) {
-      double sd = std::min(s, std::sqrt(sigmaSq / w[i]));
-      worst = std::max(worst, std::fabs(fits[i] - expected[i]) / sd);
-    }
-    if (above)
-      check(worst > 1.0e-9,
-            "gp draw takes the noise form just above the switch");
-    else
-      check(worst <= 1.0e-9,
-            "gp draw takes the covariance form just below the switch");
-  }
-  check(ext_rng_simulateStandardNormal(drawRng) ==
-          ext_rng_simulateStandardNormal(replayRng),
-        "gp switch draws consume n plus one normal per member");
-  ext_rng_destroy(replayRng);
-  ext_rng_destroy(drawRng);
-
-  printf("ok: gp leaf noise-form switch\n");
-}
-
-static void testGPLeafDraw(ext_rng* rng) {
-  GPLeafFixture f;
-  GPGaussianLeaf leaf;
-  leaf.scale = f.scale;
-  size_t columns[] = {1};
-  leaf.initialize(f.store, columns, 1, f.theta, 256);
-  leaf.beginTreeDraw(f.tree);
-
-  // posterior moments of f at the weighted root, from the R reference
-  const double expectedMean[8] = {
-    0.097801590251712, -0.051930303515435, 0.061351828901789,
-    0.097580147953186, -0.100816341185500, 0.052842762505061,
-    0.002453754801322, -0.086391000822176};
-  const double expectedVar[8] = {
-    0.004714667725125, 0.003866729033325, 0.004351767565350,
-    0.005197096398532, 0.004634971897899, 0.004301914991551,
-    0.004053876726524, 0.003974642704896};
-
-  const int numDraws = 50000;
-  std::vector<double> fits(f.n), sum(f.n, 0.0), sumSq(f.n, 0.0);
-  double statsSum = 0.0;
-  FunctionLeafDrawStats stats = leaf.drawFromPosteriorForNode(
-    rng, f.tree, f.tree.rowsAt(0),
-    f.z.data(), f.w.data(), f.k, f.sigmaSq, 0, fits.data());
-  check(stats.numParams == 8.0, "gp draw reports one parameter per member");
-  for (int r = 0; r < numDraws; ++r) {
-    stats = leaf.drawFromPosteriorForNode(rng, f.tree, f.tree.rowsAt(0),
-                                          f.z.data(), f.w.data(),
-                                          f.k, f.sigmaSq, 0, fits.data());
-    statsSum += stats.sumSquaredParams;
-    for (size_t i = 0; i < f.n; ++i) {
-      sum[i] += fits[i];
-      sumSq[i] += fits[i] * fits[i];
-    }
-  }
-  bool meansMatch = true, variancesMatch = true;
-  for (size_t i = 0; i < f.n; ++i) {
-    double mean = sum[i] / numDraws;
-    double variance = sumSq[i] / numDraws - mean * mean;
-    meansMatch = meansMatch && std::fabs(mean - expectedMean[i]) < 2e-3;
-    variancesMatch =
-      variancesMatch && std::fabs(variance - expectedVar[i]) < 5e-4;
-  }
-  check(meansMatch, "gp posterior draw means");
-  check(variancesMatch, "gp posterior draw variances");
-  checkNear(statsSum / numDraws, 0.067270287625328065, 5e-3,
-            "chi-k contribution matches E[f' C^-1 f]");
-
-  // prior draws are centered with marginal variance (scale / k)^2
-  double priorSum = 0.0, priorSumSq = 0.0;
-  const int numPriorDraws = 20000;
-  leaf.beginTreeDraw(f.tree);
-  for (int r = 0; r < numPriorDraws; ++r) {
-    leaf.drawFromPriorForNode(rng, f.tree, f.tree.rowsAt(0),
-                              f.k, 0, fits.data());
-    priorSum += fits[0];
-    priorSumSq += fits[0] * fits[0];
-  }
-  double priorMean = priorSum / numPriorDraws;
-  double s = f.scale / f.k;
-  checkNear(priorMean, 0.0, 2e-3, "gp prior draw mean");
-  checkNear(priorSumSq / numPriorDraws - priorMean * priorMean, s * s, 5e-4,
-            "gp prior draw variance");
-
-  // a test row duplicating a training row reproduces its drawn value up to
-  // the nugget
-  const size_t numTest = 5;
-  std::vector<double> xTest(numTest * 3);
-  for (size_t j = 0; j < 3; ++j)
-    for (size_t i = 0; i < numTest; ++i)
-      xTest[i + j * numTest] = f.x[i + j * f.n];
-  built(f.store.buildTest(xTest.data(), numTest));
-  leaf.rebuildTestCovariates(f.store);
-  leaf.beginTreeDraw(f.tree);
-  leaf.drawFromPosteriorForNode(rng, f.tree, f.tree.rowsAt(0),
-                                f.z.data(), f.w.data(), f.k,
-                                f.sigmaSq, 0, fits.data());
-  bool predictionsMatch = true;
-  for (size_t i = 0; i < numTest; ++i)
-    predictionsMatch = predictionsMatch &&
-      std::fabs(leaf.fitForTestObservationForNode(f.tree, 0, i) - fits[i]) <
-        1e-3;
-  check(predictionsMatch, "duplicated test rows reproduce drawn values");
-
-  // over-cap draws broadcast one constant value and serve it to test rows
-  GPGaussianLeaf capped;
-  capped.scale = f.scale;
-  capped.initialize(f.store, columns, 1, f.theta, 4);
-  capped.beginTreeDraw(f.tree);
-  f.tree.sumLeavesUnder(0, f.z.data(), f.w.data());
-  stats = capped.drawFromPosteriorForNode(rng, f.tree, f.tree.rowsAt(0),
-                                          f.z.data(), f.w.data(),
-                                          f.k, f.sigmaSq, 0, fits.data());
-  check(stats.numParams == 1.0, "over-cap draw reports one parameter");
-  bool allEqual = true;
-  for (size_t i = 1; i < f.n; ++i) allEqual = allEqual && fits[i] == fits[0];
-  check(allEqual, "over-cap draw broadcasts a constant");
-  check(capped.fitForTestObservationForNode(f.tree, 0, 0) == fits[0],
-        "over-cap test fit serves the constant");
-
-  // an empty leaf writes no fits, consumes no draws, and predicts zero
-  Rule rule;
-  rule.variableIndex = 0;
-  rule.setSplitIndex(static_cast<int32_t>(f.store.codeFor(0, 0.5)));
-  f.tree.birth(f.store, 0, rule, f.z.data(), f.w.data());
-  int32_t rightChild = f.tree.at(0).leftChild + 1;
-  f.tree.at(rightChild).numObservations = 0;
-  leaf.beginTreeDraw(f.tree);
-  fits.assign(f.n, 123.0);
-  leaf.drawFromPosteriorForNode(rng, f.tree, f.tree.rowsAt(rightChild),
-                                f.z.data(), f.w.data(), f.k,
-                                f.sigmaSq, rightChild, fits.data());
-  bool untouched = true;
-  for (size_t i = 0; i < f.n; ++i) untouched = untouched && fits[i] == 123.0;
-  check(untouched, "empty leaf writes no fits");
-  check(leaf.fitForTestObservationForNode(f.tree, rightChild, 0) == 0.0,
-        "empty leaf predicts zero");
-
-  printf("ok: gp leaf draw\n");
-}
-
-// The spread of the gp leaf's prior draws by distance, against the kernel, over
-// two covariates. Two members' values covary as (scale / k)^2 exp(-d^2 / 2), d
-// their distance in lengthscales. At a test row the leaf's function is
-// interpolated from its members' values, so its variance is
-// (scale / k)^2 c' C^-1 c: the whole prior variance at a member, less the
-// farther the row lies from them all, and nothing far away.
-static void testGPLeafPriorSpread() {
-  GPLeafFixture f;
-  const size_t n = GPLeafFixture::n;
-  GPGaussianLeaf leaf;
-  leaf.scale = f.scale;
-  size_t columns[] = {1, 2};
-  leaf.initialize(f.store, columns, 2, f.theta, 256);
-
-  // a member's own covariates, then the same row moved off along both
-  const double offsets[] = {0.0, 1.5, 2.5, 3.5, 20.0};
-  const size_t numTest = 5;
-  std::vector<double> xTest(3 * numTest);
-  for (size_t i = 0; i < numTest; ++i) {
-    xTest[i] = f.x[3];
-    xTest[i + numTest] = f.x[3 + n] + offsets[i];
-    xTest[i + 2 * numTest] = f.x[3 + 2 * n] + offsets[i];
-  }
-  built(f.store.buildTest(xTest.data(), numTest));
-  leaf.rebuildTestCovariates(f.store);
-
-  auto correlation = [&](const std::vector<double>& a, size_t i, size_t numA,
-                         size_t j) {
-    double distanceSq = 0.0;
-    for (size_t q = 0; q < 2; ++q) {
-      double d = (a[i + (q + 1) * numA] - f.x[j + (q + 1) * n]) /
-                 leaf.covariateSds()[q] / f.theta[q];
-      distanceSq += d * d;
-    }
-    return std::exp(-0.5 * distanceSq);
-  };
-  std::vector<double> kernel(n * n);
-  double nearest = 0.0, farthest = 1.0;
-  for (size_t i = 0; i < n; ++i)
-    for (size_t j = 0; j < n; ++j) {
-      double value = correlation(f.x, i, n, j);
-      kernel[i * n + j] = value + (i == j ? GPGaussianLeaf::nugget : 0.0);
-      if (i == j) continue;
-      nearest = std::max(nearest, value);
-      farthest = std::min(farthest, value);
-    }
-  check(nearest > 0.5 && farthest < 0.01,
-        "gp prior spread: the members lie near and far");
-  std::vector<double> expected(numTest);
-  for (size_t i = 0; i < numTest; ++i) {
-    std::vector<double> c(n);
-    for (size_t j = 0; j < n; ++j) c[j] = correlation(xTest, i, numTest, j);
-    std::vector<double> solved = c;
-    eliminate(kernel, n, solved);
-    for (size_t j = 0; j < n; ++j) expected[i] += c[j] * solved[j];
-  }
-  check(std::fabs(expected[0] - 1.0) < 1e-4 && expected[1] < 0.8 &&
-          expected[2] < 0.5 * expected[1] && expected[3] < 0.5 * expected[2] &&
-          expected[4] < 1e-12,
-        "gp prior spread: the test rows run from a member to far away");
-
-  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-  ext_rng_setSeed(rng, 1u);
-  const int numDraws = 40000;
-  const double s = f.scale / f.k;
-  std::vector<double> fits(n), products(n * n, 0.0), squares(numTest, 0.0);
-  for (int r = 0; r < numDraws; ++r) {
-    leaf.beginTreeDraw(f.tree);
-    leaf.drawFromPriorForNode(rng, f.tree, f.tree.rowsAt(0),
-                              f.k, 0, fits.data());
-    for (size_t i = 0; i < n; ++i)
-      for (size_t j = 0; j <= i; ++j)
-        products[i * n + j] += fits[i] * fits[j] / (s * s);
-    for (size_t i = 0; i < numTest; ++i) {
-      double fit = leaf.fitForTestObservationForNode(f.tree, 0, i) / s;
-      squares[i] += fit * fit;
-    }
-  }
-  // each a mean of numDraws products of normals, in standard errors
-  double worst = 0.0;
-  for (size_t i = 0; i < n; ++i)
-    for (size_t j = 0; j <= i; ++j) {
-      double value = kernel[i * n + j];
-      worst = std::max(worst,
-                       std::fabs(products[i * n + j] / numDraws - value) /
-                         std::sqrt((1.0 + value * value) / numDraws));
-    }
-  check(worst < 4.5, "gp prior draws of two members covary as the kernel at "
-                     "their distance");
-  double worstTest = 0.0;
-  for (size_t i = 0; i + 1 < numTest; ++i)
-    worstTest = std::max(worstTest,
-                         std::fabs(squares[i] / numDraws / expected[i] - 1.0) /
-                           std::sqrt(2.0 / numDraws));
-  check(worstTest < 4.5 && squares[numTest - 1] / numDraws < 1e-12,
-        "gp prior draws spread at a test row as its distance from the members "
-        "has them");
-  ext_rng_destroy(rng);
-  printf("ok: gp leaf prior spread (worst z %.2f, %.2f at test rows)\n", worst,
-         worstTest);
-}
-
-// The gp-versus-constant comparison at the bottom is a claim about two
-// posterior means, and it used to be decided by less than their own
-// variability: at sigma = 0.2 the constant leaf's steps fit a sine about as
-// well as the gp leaf's smooth draws do, so an unrelated engine change that
-// only moved the SHARED generator's position moved that chain's sse by a
-// quarter and flipped the check with nothing about either leaf model changed.
-// Two things make it a real comparison. The residual sd is 0.1, where the
-// constant leaf's error is its step approximation rather than noise and the gp
-// fit is 1.29x to 1.63x closer to the truth at every one of six data x chain
-// seed pairs probed (1.61 at the pair fixed here), against a spread of 0.96x
-// to 1.45x at 0.2; and the data and the chains both come from generators
-// seeded HERE, so no preceding suite or test can move either.
-//
-// The shared runif01 stream is put back where this test's own draws used to
-// leave it, so no later test's runif01 data moves. The shared ext_rng is a
-// SECOND stream and this test no longer consumes it at all, so its position
-// for the tests that follow moved once, at this commit: 15 of them report
-// different numbers and every one still passes. From here on nothing done to
-// this test can reach them through either stream.
-static void testGPLeafEndToEnd(ext_rng*) {
-  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, nullptr);
-  ext_rng_setSeed(rng, 7717u);
-  const size_t n = 250, p = 1;
-  const double pi = 3.141592653589793;
-  std::uint64_t sharedRngState = rngState;
-  rngState = 0x1234567890ABCDEFull;
-  std::vector<double> x(n), fTrue(n), y(n);
-  for (size_t i = 0; i < n; ++i) {
-    x[i] = runif01();
-    fTrue[i] = std::sin(4.0 * pi * x[i]);
-    double u1 = runif01(), u2 = runif01();
-    double normal = std::sqrt(-2.0 * std::log(u1)) * std::cos(2.0 * pi * u2);
-    y[i] = fTrue[i] + 0.1 * normal;
-  }
-  rngState = sharedRngState;
-  for (size_t i = 0; i < 3 * n; ++i) (void) runif01();
-
-  double yMean = 0.0, ySd = 0.0;
-  for (size_t i = 0; i < n; ++i) yMean += y[i];
-  yMean /= (double) n;
-  for (size_t i = 0; i < n; ++i) ySd += (y[i] - yMean) * (y[i] - yMean);
-  ySd = std::sqrt(ySd / (double) (n - 1));
-
-  SamplerOptions options;
-  options.numTrees = 10;
-  size_t covariates[] = {0};
-  options.leafCovariateColumns = covariates;
-  options.numLeafCovariates = 1;
-  options.gpMaxLeafSize = 100;
-
-  Sampler<GPGaussianLeaf> gpSampler(
-    x.data(), y.data(), n, p, nullptr, nullptr, ResponseFamily::gaussian,
-    ySd, 3.0, 0.37804942330213542, options, &rng);
-
-  const size_t numTest = 5;
-  std::vector<double> xTest(x.begin(), x.begin() + numTest);
-  gpSampler.setTestPredictors(xTest.data(), numTest);
-
-  const size_t numBurnIn = 300, numSamples = 400;
-  std::vector<double> sigmaDraws(numSamples);
-  std::vector<double> trainingFits(n * numSamples);
-  std::vector<double> testFits(numTest * numSamples);
-  Results results;
-  results.sigma = sigmaDraws.data();
-  results.trainingFits = trainingFits.data();
-  results.testFits = testFits.data();
-  gpSampler.run(numBurnIn, numSamples, results);
-
-  std::vector<double> posteriorMean(n, 0.0);
-  for (size_t s = 0; s < numSamples; ++s)
-    for (size_t i = 0; i < n; ++i)
-      posteriorMean[i] += trainingFits[i + s * n] / (double) numSamples;
-
-  double sseGp = 0.0, sseMean = 0.0;
-  for (size_t i = 0; i < n; ++i) {
-    sseGp += (posteriorMean[i] - fTrue[i]) * (posteriorMean[i] - fTrue[i]);
-    sseMean += (yMean - fTrue[i]) * (yMean - fTrue[i]);
-  }
-  check(sseGp < 0.15 * sseMean, "gp end to end explains the smooth signal");
-
-  double sigmaPosteriorMean = 0.0;
-  for (double sd : sigmaDraws) sigmaPosteriorMean += sd / (double) numSamples;
-  check(sigmaPosteriorMean > 0.075 && sigmaPosteriorMean < 0.15,
-        "gp end to end: sigma near truth (0.1)");
-
-  // recorded test fits are the leaves' conditional means at the duplicated
-  // rows: equal to the training fits up to the nugget
-  double maxTestGap = 0.0;
-  for (size_t s = 0; s < numSamples; ++s)
-    for (size_t i = 0; i < numTest; ++i) {
-      double gap = std::fabs(testFits[i + s * numTest] -
-                             trainingFits[i + s * n]);
-      if (gap > maxTestGap) maxTestGap = gap;
-    }
-  check(maxTestGap < 0.05, "gp test fits track duplicated training rows");
-
-  // the same run under the constant leaf: the gp fit is closer to the
-  // smooth truth
-  SamplerOptions constantOptions;
-  constantOptions.numTrees = 10;
-  Sampler<ConstantGaussianLeaf> constantSampler(
-    x.data(), y.data(), n, p, nullptr, nullptr, ResponseFamily::gaussian,
-    ySd, 3.0, 0.37804942330213542, constantOptions, &rng);
-  std::vector<double> constantFits(n * numSamples);
-  Results constantResults;
-  constantResults.trainingFits = constantFits.data();
-  constantSampler.run(numBurnIn, numSamples, constantResults);
-  std::vector<double> constantPosteriorMean(n, 0.0);
-  for (size_t s = 0; s < numSamples; ++s)
-    for (size_t i = 0; i < n; ++i)
-      constantPosteriorMean[i] += constantFits[i + s * n] / (double) numSamples;
-  double sseConstant = 0.0;
-  for (size_t i = 0; i < n; ++i)
-    sseConstant += (constantPosteriorMean[i] - fTrue[i]) *
-                   (constantPosteriorMean[i] - fTrue[i]);
-  check(sseGp < sseConstant, "gp fit beats the constant leaf on smooth truth");
-
-  // sampled k stays sane over the f' C^-1 f accumulation
-  SamplerOptions kOptions = options;
-  kOptions.updateK = true;
-  Sampler<GPGaussianLeaf> kSampler(
-    x.data(), y.data(), n, p, nullptr, nullptr, ResponseFamily::gaussian,
-    ySd, 3.0, 0.37804942330213542, kOptions, &rng);
-  const size_t numKSamples = 50;
-  std::vector<double> kDraws(numKSamples), kSigma(numKSamples);
-  Results kResults;
-  kResults.k = kDraws.data();
-  kResults.sigma = kSigma.data();
-  kSampler.run(50, numKSamples, kResults);
-  bool kSane = true;
-  for (double kDraw : kDraws)
-    kSane = kSane && std::isfinite(kDraw) && kDraw > 0.05 && kDraw < 50.0;
-  check(kSane, "sampled k stays finite and positive under gp leaves");
-
-  // the format surfaces: a captured state restores into its own sampler
-  // and flatten emits records
-  SamplerStateData state;
-  gpSampler.getState(state);
-  check(gpSampler.setState(state, nullptr), "a gp state restores into its own sampler");
-  std::vector<FlatNode> flatNodes;
-  std::vector<std::uint32_t> flatCounts;
-  gpSampler.flattenTree(0, 0, flatNodes, flatCounts);
-  check(!flatNodes.empty() && flatCounts.size() == flatNodes.size(),
-        "gp flatten emits records and counts");
-
-  // prior draws compose: fresh structures and prior parameters, then a
-  // short continued run stays finite
-  gpSampler.sampleTreesFromPrior();
-  gpSampler.sampleNodeParametersFromPrior();
-  const size_t numContinued = 5;
-  std::vector<double> continuedFits(n * numContinued);
-  Results continuedResults;
-  continuedResults.trainingFits = continuedFits.data();
-  gpSampler.run(0, numContinued, continuedResults);
-  bool continuedFinite = true;
-  for (double fit : continuedFits)
-    continuedFinite = continuedFinite && std::isfinite(fit);
-  check(continuedFinite, "prior draws continue into finite sampling");
-
-  // a fresh sampler's live prediction is the response center (all trees are
-  // over-cap roots with zero fits)
-  Sampler<GPGaussianLeaf> fresh(
-    x.data(), y.data(), n, p, nullptr, nullptr, ResponseFamily::gaussian,
-    ySd, 3.0, 0.37804942330213542, options, &rng);
-  std::vector<double> predictions(numTest, 1.0);
-  fresh.predict(xTest.data(), numTest, 1, predictions.data());
-  bool predictionsCentered = true;
-  for (double prediction : predictions)
-    predictionsCentered = predictionsCentered &&
-      std::isfinite(prediction) && prediction == predictions[0];
-  check(predictionsCentered, "fresh gp live prediction sits at the center");
-
-  ext_rng_destroy(rng);
-  printf("ok: gp leaf end to end (sse ratio %.3f, constant ratio %.3f, "
-         "sigma %.3f, test gap %.4f)\n",
-         sseGp / sseMean, sseConstant / sseMean, sigmaPosteriorMean,
-         maxTestGap);
-}
-
-static void testGPLeafFormats(ext_rng* rng) {
-  const size_t n = 200, p = 2;
-  std::vector<double> x(n * p), y(n);
-  for (size_t i = 0; i < n; ++i) {
-    x[i] = runif01();
-    x[i + n] = runif01();
-    double u1 = runif01(), u2 = runif01();
-    double normal = std::sqrt(-2.0 * std::log(u1)) *
-                    std::cos(6.283185307179586 * u2);
-    y[i] = std::sin(3.0 * x[i]) + 0.5 * std::cos(3.0 * x[i + n]) +
-           0.2 * normal;
-  }
-  double yMean = 0.0, ySd = 0.0;
-  for (size_t i = 0; i < n; ++i) yMean += y[i];
-  yMean /= (double) n;
-  for (size_t i = 0; i < n; ++i) ySd += (y[i] - yMean) * (y[i] - yMean);
-  ySd = std::sqrt(ySd / (double) (n - 1));
-
-  SamplerOptions options;
-  options.numTrees = 5;
-  size_t covariates[] = {0, 1};
-  options.leafCovariateColumns = covariates;
-  options.numLeafCovariates = 2;
-  options.gpMaxLeafSize = 60;
-  options.keepTrees = true;
-  options.numSamplesToStore = 20;
-
-  Sampler<GPGaussianLeaf> sampler(
-    x.data(), y.data(), n, p, nullptr, nullptr, ResponseFamily::gaussian,
-    ySd, 3.0, 0.37804942330213542, options, &rng);
-
-  const size_t numTest = 8;
-  std::vector<double> xTest(numTest * p);
-  for (size_t j = 0; j < p; ++j)
-    for (size_t i = 0; i < numTest; ++i)
-      xTest[i + j * numTest] = runif01();
-  sampler.setTestPredictors(xTest.data(), numTest);
-
-  const size_t numSamples = 20;
-  std::vector<double> sigmaDraws(numSamples);
-  std::vector<double> testFits(numTest * numSamples);
-  Results results;
-  results.sigma = sigmaDraws.data();
-  results.testFits = testFits.data();
-  sampler.run(60, numSamples, results);
-
-  // saved replay reproduces the recorded test fits bitwise: the stored
-  // alpha weights and covariate rows are the exact values the live
-  // evaluation used, and the replay repeats its arithmetic order
-  std::vector<double> replayed(numTest * numSamples, 0.0);
-  sampler.predict(xTest.data(), numTest, 1, replayed.data());
-  bool replayMatches = true;
-  for (size_t s = 0; s < numSamples && replayMatches; ++s)
-    for (size_t i = 0; i < numTest && replayMatches; ++i)
-      replayMatches = replayed[i + s * numTest] == testFits[i + s * numTest];
-  check(replayMatches, "gp saved replay bit-matches recorded test fits");
-
-  // bitwise state round trip into a fresh sampler, then identical
-  // continuation of both
-  ext_rng* rng2 = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-  ext_rng_setSeed(rng2, 1234);
-  Sampler<GPGaussianLeaf> restored(
-    x.data(), y.data(), n, p, nullptr, nullptr, ResponseFamily::gaussian,
-    ySd, 3.0, 0.37804942330213542, options, &rng2);
-  restored.setTestPredictors(xTest.data(), numTest);
-
-  SamplerStateData state;
-  sampler.getState(state);
-  check(restored.setState(state, nullptr), "gp state installs into a fresh sampler");
-
-  // malformed side channels refuse without mutating anything
-  SamplerStateData malformed = state;
-  malformed.chains[0].forests[0].savedTreeParams[0].pop_back();
-  check(!restored.setState(malformed, nullptr), "truncated gp side channel refused");
-  malformed = state;
-  malformed.chains[0].forests[0].treeParams[0].pop_back();
-  check(!restored.setState(malformed, nullptr), "short gp fits slab refused");
-
-  // the good state survived the rejected malformed loads and reproduces the
-  // model (its fits slabs, saved side channels, and rng)
-  checkStructuralRoundTrip(state, restored,
-                           "restored gp state reproduces the model");
-
-  // flattened live trees emit walkable side-channel blocks
-  std::vector<FlatNode> nodes;
-  std::vector<std::uint32_t> counts;
-  std::vector<double> blocks;
-  sampler.flattenTree(0, 0, nodes, counts, &blocks);
-  std::vector<size_t> blockOffsets;
-  check(!nodes.empty() && counts.size() == nodes.size() &&
-          computeFunctionBlockOffsets(blocks.data(), blocks.size(),
-                                      (nodes.size() + 1) / 2, 2,
-                                      blockOffsets),
-        "gp flatten emits records and walkable blocks");
-
-  ext_rng_destroy(rng2);
-  printf("ok: gp leaf formats\n");
-}
-
-// The cross-sweep kernel cache must be invisible. The regather path is
-// checked BETWEEN warm samplers: two identically seeded samplers run the same
-// sweeps, entering the comparison bit-identical and warm; `identity` takes an
-// update that changes nothing, `mutated` a perturbation of the designated
-// column WITHIN its quantization bins, so members and codes stand and only
-// the kernels' inputs move. mutated must separate from identity, which a
-// stale cached kernel would prevent. A clone restored from state rebuilds its
-// trees with the members in another span order; gp leaves read members by
-// observation index, so it continues the source to rounding, which is
-// checked first. Member re-routing is checked separately below.
-static void testGPLeafKernelCache(ext_rng*) {
-  const size_t n = 150, p = 2;
-  std::vector<double> x(n * p), y(n);
-  for (size_t i = 0; i < n; ++i) {
-    x[i] = runif01();
-    x[i + n] = runif01();
-    double u1 = runif01(), u2 = runif01();
-    double normal = std::sqrt(-2.0 * std::log(u1)) *
-                    std::cos(6.283185307179586 * u2);
-    y[i] = std::sin(3.0 * x[i]) + 0.3 * x[i + n] + 0.2 * normal;
-  }
-  double yMean = 0.0, ySd = 0.0;
-  for (size_t i = 0; i < n; ++i) yMean += y[i];
-  yMean /= (double) n;
-  for (size_t i = 0; i < n; ++i) ySd += (y[i] - yMean) * (y[i] - yMean);
-  ySd = std::sqrt(ySd / (double) (n - 1));
-
-  SamplerOptions options;
-  options.numTrees = 5;
-  size_t covariates[] = {0};
-  options.leafCovariateColumns = covariates;
-  options.numLeafCovariates = 1;
-  options.gpMaxLeafSize = 60;
-
-  ext_rng* rngs[2];
-  std::unique_ptr<Sampler<GPGaussianLeaf>> samplers[2];
-  for (int s = 0; s < 2; ++s) {
-    rngs[s] = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-    ext_rng_setSeed(rngs[s], 99);
-    samplers[s] = std::make_unique<Sampler<GPGaussianLeaf>>(
-      x.data(), y.data(), n, p, nullptr, nullptr, ResponseFamily::gaussian,
-      ySd, 3.0, 0.37804942330213542, options, &rngs[s]);
-    Results empty;
-    samplers[s]->run(45, 0, empty);
-  }
-  Sampler<GPGaussianLeaf>& mutated(*samplers[0]);
-  Sampler<GPGaussianLeaf>& identity(*samplers[1]);
-
-  // a state round trip over a gp forest, which no other suite builds: the
-  // restored sampler continues the source, its spans in the rebuild's order
-  // rather than the order 45 sweeps left
-  SamplerStateData state;
-  mutated.getState(state);
-  ext_rng* rngCold = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-  ext_rng_setSeed(rngCold, 7);
-  Sampler<GPGaussianLeaf> cold(
-    x.data(), y.data(), n, p, nullptr, nullptr, ResponseFamily::gaussian,
-    ySd, 3.0, 0.37804942330213542, options, &rngCold);
-  check(cold.setState(state, nullptr), "gp state installs");
-  const size_t numRestored = 5;
-  std::vector<double> restoredFits[2], restoredSigmas[2];
-  Sampler<GPGaussianLeaf>* continuing[2] = {&mutated, &cold};
-  for (int s = 0; s < 2; ++s) {
-    restoredFits[s].resize(n * numRestored);
-    restoredSigmas[s].resize(numRestored);
-    Results results;
-    results.sigma = restoredSigmas[s].data();
-    results.trainingFits = restoredFits[s].data();
-    continuing[s]->run(0, numRestored, results);
-  }
-  double restoredGap = 0.0;
-  for (size_t a = 0; a < n * numRestored; ++a)
-    restoredGap = std::max(restoredGap,
-                           std::fabs(restoredFits[0][a] - restoredFits[1][a]));
-  for (size_t a = 0; a < numRestored; ++a)
-    restoredGap = std::max(restoredGap, std::fabs(restoredSigmas[0][a] -
-                                                  restoredSigmas[1][a]));
-  check(restoredGap < 1.0e-12, "a restored gp sampler continues its source");
-  ext_rng_destroy(rngCold);
-  Results skipped;
-  identity.run(0, numRestored, skipped);
-  check(forestTotals(mutated, 0) == forestTotals(identity, 0),
-        "gp twins enter the mutation bit-identical");
-
-  std::vector<double> xMoved(x);
-  for (size_t i = 0; i < n; ++i)
-    xMoved[i] += (static_cast<double>(i % 3) - 1.0) * 1.0e-9;
-  check(mutated.setPredictor(xMoved.data(), true, false) ==
-            PredictorUpdateResult::accepted &&
-          identity.setPredictor(x.data(), true, false) ==
-            PredictorUpdateResult::accepted,
-        "gp designated-column mutation accepted");
-
-  // Both took an update, so whatever else setPredictor does is common to the
-  // two and only the designated column's values differ. A leaf that never
-  // regathered would hold the old covariates in both and the two chains would
-  // stay identical; that they separate is the plumbing.
-  const size_t numContinued = 5;
-  std::vector<double> fits[2], sigmas[2];
-  for (int s = 0; s < 2; ++s) {
-    fits[s].resize(n * numContinued);
-    sigmas[s].resize(numContinued);
-    Results results;
-    results.sigma = sigmas[s].data();
-    results.trainingFits = fits[s].data();
-    samplers[s]->run(0, numContinued, results);
-  }
-  check(fits[0] != fits[1],
-        "a designated-column move reaches the warm gp leaves");
-  for (int s = 0; s < 2; ++s) ext_rng_destroy(rngs[s]);
-
-  // member re-route: a leaf warmed over one member set then routed onto a
-  // disjoint one must rebuild its kernel rather than serve the stale entry.
-  // Kept on a single leaf so the warm serve and the post-invalidate rescan
-  // share buffers and compare bitwise irrespective of allocation layout.
-  ColumnStore leafStore;
-  size_t leafGather[] = {0};
-  built(leafStore.build(x.data(), n, p, 100, false, nullptr, leafGather, 1));
-  RowedTree leafTree;
-  leafTree.initialize(n);
-  GPGaussianLeaf leaf;
-  leaf.scale = ySd / std::sqrt(5.0);
-  size_t leafColumns[] = {0};
-  leaf.initialize(leafStore, leafColumns, 1, nullptr, 60);
-  const size_t leafSize = 50;  // >= minCachedLeafSize so the cache engages
-  leafTree.giveRows(0, leafSize);
-  std::vector<index_t> leafRows(leafSize);
-  std::iota(leafRows.begin(), leafRows.end(), index_t{0});
-
-  const double k = 2.0, sigmaSq = 0.04;
-  double warmScore = leaf.logIntegratedLikelihoodForNode(leafTree,
-                                                         leafRows.data(),
-                                                         y.data(),
-                                                         nullptr, k, sigmaSq, 0);
-  double servedScore = leaf.logIntegratedLikelihoodForNode(
-    leafTree, leafRows.data(), y.data(), nullptr, k, sigmaSq, 0);
-  check(warmScore == servedScore, "cached gp score is bitwise the scanned score");
-
-  std::iota(leafRows.begin(), leafRows.end(),
-            static_cast<index_t>(n - leafSize));
-  leafTree.giveRows(0, leafSize);
-  double reroutedScore = leaf.logIntegratedLikelihoodForNode(
-    leafTree, leafRows.data(), y.data(), nullptr, k, sigmaSq, 0);
-  leaf.regatherTrainingCovariates(leafStore);  // drop the kernel cache
-  double rescannedScore = leaf.logIntegratedLikelihoodForNode(
-    leafTree, leafRows.data(), y.data(), nullptr, k, sigmaSq, 0);
-  check(reroutedScore != warmScore, "the re-routed members move the marginal");
-  check(reroutedScore == rescannedScore, "member re-route rebuilds the kernel");
-
-  // covariate move under standing members: the cache cannot see it - the
-  // rows' mark is the key - so only the regather can drop it. This is the half
-  // the sampler-level comparison above cannot reach: a leaf that regathered
-  // its values but kept the kernel built over the old ones would separate the
-  // two chains up there just the same.
-  std::vector<double> xShifted(x);
-  for (size_t i = 0; i < n; ++i)
-    xShifted[i] += (static_cast<double>(i % 3) - 1.0) * 1.0e-3;
-  ColumnStore shiftedStore;
-  built(shiftedStore.build(xShifted.data(), n, p, 100, false, nullptr,
-                           leafGather, 1));
-  double heldScore = leaf.logIntegratedLikelihoodForNode(
-    leafTree, leafRows.data(), y.data(), nullptr, k, sigmaSq, 0);
-  check(heldScore == rescannedScore,
-        "a covariate move alone leaves the cached score standing");
-  leaf.regatherTrainingCovariates(shiftedStore);
-  double shiftedScore = leaf.logIntegratedLikelihoodForNode(
-    leafTree, leafRows.data(), y.data(), nullptr, k, sigmaSq, 0);
-  check(shiftedScore != rescannedScore,
-        "the regather rebuilds the kernel over the moved covariates");
-  // and what it rebuilds is bitwise what a leaf that never cached computes -
-  // the invisibility half, which "the score moved" alone does not carry. The
-  // cold leaf takes the SAME calibration (initialize over the original store,
-  // then regather), the constants being sticky across a value change, so only
-  // the cache history separates the two.
-  GPGaussianLeaf coldLeaf;
-  coldLeaf.scale = leaf.scale;
-  coldLeaf.initialize(leafStore, leafColumns, 1, nullptr, 60);
-  coldLeaf.regatherTrainingCovariates(shiftedStore);
-  double coldScore = coldLeaf.logIntegratedLikelihoodForNode(
-    leafTree, leafRows.data(), y.data(), nullptr, k, sigmaSq, 0);
-  check(shiftedScore == coldScore,
-        "the regathered kernel is bitwise an uncached leaf's");
-
-  printf("ok: gp leaf kernel cache\n");
-}
-
-// A gp leaf's kernel is kept from 32 rows on for as long as its node has the
-// same ones, and a leaf over the cap is one constant from one normal, at a size
-// on either side of the first. Its data come from its own generator, so the
-// shared streams the later tests read stay where they were.
-static void testGPLeafSizes() {
-  const size_t n = 110;
-  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-  ext_rng* twin = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-  ext_rng_setSeed(rng, 2024);
-  std::vector<double> x(n), y(n), w(n);
-  for (size_t i = 0; i < n; ++i) {
-    x[i] = ext_rng_simulateContinuousUniform(rng);
-    y[i] = std::sin(3.0 * x[i]);
-    w[i] = 0.5 + ext_rng_simulateContinuousUniform(rng);
-  }
-  ColumnStore store;
-  size_t column = 0;
-  built(store.build(x.data(), n, 1, 100, false, nullptr, &column, 1));
-
-  const double k = 2.0, sigmaSq = 0.04, scale = 0.5 / std::sqrt(10.0);
-  for (size_t numMembers : {size_t(8), size_t(48)}) {
-    std::vector<index_t> members(numMembers);
-    for (size_t r = 0; r < numMembers; ++r)
-      members[r] = static_cast<index_t>(3 + 2 * r);
-    Tree tree;
-    tree.initialize(numMembers);
-
-    GPGaussianLeaf leaf;
-    leaf.scale = scale;
-    leaf.initialize(store, &column, 1, nullptr, 60);
-    leaf.logIntegratedLikelihoodForNode(tree, members.data(), y.data(),
-                                        nullptr, k, sigmaSq, 0);
-    // read straight after beginTreeDraw: the node's next lookup would rebuild
-    // a dropped entry
-    leaf.beginTreeDraw(tree);
-    bool isKept = TestPeer::keepsKernel(leaf, tree, 0);
-    tree.giveRows(0, numMembers);
-    check(isKept == (numMembers >= 32) && !TestPeer::keepsKernel(leaf, tree, 0),
-          "a gp leaf's kernel outlives a sweep and not its rows");
-
-    GPGaussianLeaf capped;
-    capped.scale = scale;
-    capped.initialize(store, &column, 1, nullptr, numMembers - 1);
-    tree.sumLeaves(0, members.data(), y.data(), w.data());
-    ext_rng_setSeed(rng, 5);
-    ext_rng_setSeed(twin, 5);
-    std::vector<double> fits(n, 0.0);
-    capped.beginTreeDraw(tree);
-    FunctionLeafDrawStats stats = capped.drawFromPosteriorForNode(
-      rng, tree, members.data(), y.data(), w.data(), k, sigmaSq, 0,
-      fits.data());
-    (void) ext_rng_simulateStandardNormal(twin);
-    bool uniform = stats.numParams == 1.0;
-    for (index_t i : members) uniform = uniform && fits[i] == fits[members[0]];
-    check(uniform && ext_rng_simulateStandardNormal(rng) ==
-                       ext_rng_simulateStandardNormal(twin),
-          "over-cap gp leaf draws one constant from one normal");
-  }
-  ext_rng_destroy(rng);
-  ext_rng_destroy(twin);
-  printf("ok: gp leaf sizes\n");
+  check(refusal(flat, LeafStandardizationError::Reason::oneValue),
+        "spread rounding: one value is not named rounding");
 }
 
 // AFT log-normal survival (docs/design/survival.md): the free reduction gate
@@ -14437,8 +12715,7 @@ static void testVarianceForestNonConstantMean() {
 // every precision. The chain therefore invalidates the cache right after the
 // refresh, and every fixture pairing a vector leaf with a latent family is
 // where that line is reachable at all: under gaussian the branch is never
-// entered. (The function-valued leaf carries no vector-parameter cache, so it
-// is not part of this question.)
+// entered.
 //
 // The oracle is an equivalent run: setActiveRows on an unmasked chain installs
 // nothing and consumes no draw - it only invalidates the same cache - so a run
@@ -14613,19 +12890,6 @@ void runModelTests(ext_rng* rng) {
   testMixedLinearLeaves();
   testMixedDenseOwnership();
   testMixedStateRoundTrip();
-  testGPLeafMarginal();
-  testGPLeafDraw(rng);
-  testGPLeafPriorSpread();
-  testGPLeafEndToEnd(rng);
-  testGPLeafFormats(rng);
-  testGPLeafKernelCache(rng);
-  testGPLeafSizes();
-  testGPLeafZeroWeights(rng);
-  testGPLeafVagueLimit();
-  testGPLeafOverflowingNoise();
-  testGPLeafAtInfiniteK();
-  testGPLeafDrawAtEveryK();
-  testGPLeafNoiseFormSwitch();
   testSparseTestDataEndToEnd();
   testMonotoneFeasibility();
   testMonotoneInteractionCoexistence();

@@ -518,7 +518,7 @@ rather than being navigated.
   forest. This is stan4bart's shape, of which a random intercept is the
   degenerate case.
 - **Inner composition**: the parametric part lives in the *leaves* - dbarts'
-  landed linear leaves (`linear-leaves.md`) and GP leaves (`gp-leaves.md`);
+  landed linear leaves (`linear-leaves.md`);
   MOTR-BART is the external name for the linear case. **The inner variant
   has no cross-block ridge in the structural move at all**, verified: the
   linear leaf's `logIntegratedLikelihoodForNode` ([`LinearGaussianLeaf::logIntegratedLikelihoodForNode`](../../src/bartcore/model.hpp))
@@ -692,7 +692,7 @@ because every arm already exists.**
 | BART alone | `bart()` | shipped |
 | outer composition, HMC parametric block | `stan4bart` (WALNUTS + dbarts exchanging offsets) | exists and runs; 0.0.14 installed here |
 | outer composition, arbitrary block, user-driven | `dbartsSampler$setOffset` ([`dbartsSampler$setOffset`](../../R/dbarts.R)), and `dbarts_sampler_setOffset` in the shipped C API ([`dbarts_sampler_setOffset`](../../inst/include/dbarts/dbarts.h)) | shipped, supported |
-| inner composition | `node.prior = linear(columns)` / `gp(columns)` ([`dbartsModel`](../../R/model.R)) | shipped |
+| inner composition | `node.prior = linear(columns)` ([`dbartsModel`](../../R/model.R)) | shipped |
 
 The probes exist too: the XOR scenario from the grow-from-root study, the
 pooled
@@ -2129,7 +2129,7 @@ be verified directly rather than toward citations.
 |---|---|
 | `docs/design/forest-ranef-interweaving.md` sec 0, 2, 5, 6, 9 | Read in full at `d3cb94b`. The 56.1 / 9.3 / 114.6 prototype table, the with-f/no-f attribution, the "no cheap ASIS/PX" structural argument, and section 9's authoritative corrections are all quoted from it directly. This is the load-bearing evidence for the hazard. |
 | `LinearGaussianLeaf::logIntegratedLikelihoodForNode` [`LinearGaussianLeaf::logIntegratedLikelihoodForNode`](../../src/bartcore/model.hpp) (linear leaf integrated likelihood) | Read. Confirms the inner variant marginalizes leaf coefficients out of the structural score. |
-| `dbartsSampler$setOffset` [`dbartsSampler$setOffset`](../../R/dbarts.R), `dbarts_sampler_setOffset` [`dbarts_sampler_setOffset`](../../inst/include/dbarts/dbarts.h), `dbartsModel`'s linear/gp node-prior checks [`dbartsModel`](../../R/model.R) | Read. Confirms the composition surface is public on both the R and C sides. |
+| `dbartsSampler$setOffset` [`dbartsSampler$setOffset`](../../R/dbarts.R), `dbarts_sampler_setOffset` [`dbarts_sampler_setOffset`](../../inst/include/dbarts/dbarts.h), `dbartsModel`'s linear node-prior checks [`dbartsModel`](../../R/model.R) | Read. Confirms the composition surface is public on both the R and C sides. |
 | `inst/common/friedmanData.R` | Read. Confirms the probe DGP decomposes into one interaction plus three separable terms. |
 | stan4bart's `src/init.cpp` (out-of-repo), `docs/design/walnuts.md` | Read in the live tree (0.0.14 installed). Confirms the 1:1 two-block Gibbs alternation and that no mixing diagnostic is reported. |
 | Hahn, Carvalho, Puelz, He, Bayesian Analysis 13(1):163-182, 2018 | Full text (arXiv 1602.02176v3): the RIC definition, the competing-criteria mechanism, the closed-form bias (2.3), the reparameterization (2.5)-(2.6), and the appendix's extra alpha step added "to improve mixing". |
@@ -2471,7 +2471,7 @@ outside the builder's support. The abstract argument is sound (12.3 below),
 but the memo's four-item support list is incomplete.
 
 **A fifth gap: monotone / `ParamScoring` leaves.** Verified here:
-`growForestFromRoot` refuses only `hasVectorParams || hasFunctionParams`
+`growForestFromRoot` refuses only `hasVectorParams`
 ([`growForestFromRoot`](../../src/bartcore/chain.hpp)), so the **monotone constant leaf is in the
 builder's scope**. `MonotoneConstantGaussianLeaf::logIntegratedLikelihood`
 delegates to the *unconstrained* `ConstantGaussianLeaf` and is documented
@@ -3450,8 +3450,7 @@ squares it drops is additive over the members, so it cancels under any
 repartition. The refutation pass extended this rather than assuming it, and
 it holds for every other integrable leaf on its own statistic:
 [`ConstantVarianceLeaf`](../../src/bartcore/model.hpp) on `(n, ssr)`,
-[`LinearGaussianLeaf`](../../src/bartcore/model.hpp) on `(U'WU, U'Wz, z'Wz)`,
-[`GPGaussianLeaf`](../../src/bartcore/model.hpp) on the leaf's own rows - all
+[`LinearGaussianLeaf`](../../src/bartcore/model.hpp) on `(U'WU, U'Wz, z'Wz)` - all
 functions of the member set alone, the response families changing only the
 working response and weights those statistics read. **The exception is
 the monotone leaf**: [`MonotoneConstantGaussianLeaf`](../../src/bartcore/model.hpp)

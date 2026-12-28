@@ -211,7 +211,7 @@ choice; none remains open.
 6. The GP fallback warning threshold (VD 2026-09-08, "Use your
    recommendation"): 25 percent of leaf evaluations that fell back to a
    constant leaf because the node exceeded
-   [`maxLeafSize_`](../../src/bartcore/model.hpp); the count itself is
+   retired: [`maxLeafSize_`](../../src/bartcore/model.hpp); the count itself is
    exposed on the fit so any threshold can be checked by hand.
 
 ## Constraints
@@ -809,7 +809,7 @@ S5, the constants audit (dec-B91, B93, B110):
     | [`testFitParallelCutoff`](../../src/bartcore/chain.hpp) | chain.hpp | test fits below 65536 rows stay serial | threaded versus serial wall time across n.test |
     | [`predictParallelCutoff`](../../src/bartcore/sampler.hpp) | sampler.hpp | predict below 1e7 cells stays serial | threaded versus serial wall time across rows x trees x draws; calibrated per dec-B93 |
     | [`sparseDensityThreshold`](../../src/bartcore/data.hpp) | data.hpp | a column below 0.2 density is stored sparse | memory and gather time either side of 0.2 |
-    | [`maxLeafSize_`](../../src/bartcore/model.hpp), [`gp`](../../R/model.R)'s max.leaf.size (dec-B110) | model.hpp, R/model.R | a GP leaf above 256 observations falls back to a constant leaf | fit time and fallback share at 128, 256, 512, 1024 |
+    | retired: [`maxLeafSize_`](../../src/bartcore/model.hpp), retired: [`gp`](../../R/model.R)'s max.leaf.size (dec-B110) | model.hpp, R/model.R | a GP leaf above 256 observations falls back to a constant leaf | fit time and fallback share at 128, 256, 512, 1024 |
     | the person-period row cap, today [`expandDiscreteTimeHazard`](../../R/dbarts.R)'s max.rows | R/dbarts.R, moving to `hazard()` in R/model.R | the expansion refuses above 1e7 rows | expansion time and peak memory at 1e6, 1e7, 3e7 rows |
 
 15. One measurement script per measurable row under benchmarks/R, each
@@ -825,7 +825,7 @@ S5, the constants audit (dec-B91, B93, B110):
     today's draws. The predict cutoff is calibrated, not left at 1e7.
 17. GP fallback counter and warning (dec-B110): count leaf evaluations
     that took the constant-leaf fallback at
-    [`maxLeafSize_`](../../src/bartcore/model.hpp)'s four call sites,
+    retired: [`maxLeafSize_`](../../src/bartcore/model.hpp)'s four call sites,
     report the share through the fit object, and warn above the fork-6
     threshold, share included. One test fires it, one does not.
 18. Manual: one control-page table listing every constant, its default,
@@ -881,7 +881,7 @@ retired: [`LinearGaussianLeaf::maxNumCovariates`](../../src/bartcore/model.hpp) 
 [`testFitParallelCutoff`](../../src/bartcore/chain.hpp);
 [`predictParallelCutoff`](../../src/bartcore/sampler.hpp);
 [`sparseDensityThreshold`](../../src/bartcore/data.hpp); and
-[`maxLeafSize_`](../../src/bartcore/model.hpp). `ColumnStore::build`'s
+retired: [`maxLeafSize_`](../../src/bartcore/model.hpp). `ColumnStore::build`'s
 silent xint clamp above `maxNumCutsRepresentable` becomes a refusal
 naming the cap, on both the bridge path
 ([`src/R_interface_bartcore.cpp`](../../src/R_interface_bartcore.cpp))
@@ -904,7 +904,7 @@ predict is bitwise identical at n.threads 1 and 4 across the moved
 boundary.
 
 Step 17: the GP constant-leaf fallback tally at
-[`maxLeafSize_`](../../src/bartcore/model.hpp)'s four call sites rides
+retired: [`maxLeafSize_`](../../src/bartcore/model.hpp)'s four call sites rides
 the fit as `gp.fallback`, and `bart()` warns once above dec-B110's
 quarter-share threshold (a review finding: the standard front door
 runs burn-in and sampling as two `run()` calls, so a default fit raised

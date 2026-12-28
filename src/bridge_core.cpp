@@ -224,27 +224,11 @@ void refuseMultiForestResponseMutation(const bartcore::SamplerBase& sampler,
   }
 }
 
-bool holdsSavedGPDraws(const bartcore::SamplerShape& shape) {
-  return shape.usesFunctionLeaves && shape.numSavedDraws > 0;
-}
-
 // updateScale re-derives the transform of a response that has units (gaussian,
 // Student-t and aft its range, nbinom its center) and derives nothing for one
-// without, so it moves no saved draw there.
+// without.
 static bool hasResponseUnits(const bartcore::SamplerShape& shape) {
   return shape.facts().units != bartcore::ResponseUnits::none;
-}
-
-void refuseSavedGPDrawReanchor(const bartcore::SamplerBase& sampler,
-                               const char* caller, int updateScale) {
-  if (updateScale == 0) return;
-  bartcore::SamplerShape shape = sampler.shape();
-  if (!holdsSavedGPDraws(shape) || !hasResponseUnits(shape)) return;
-  refuse(DBARTS_INVALID_ARGUMENT,
-         "%s: 'updateScale' cannot be TRUE for a sampler with gp leaves "
-         "that holds saved draws: re-derive the scale during burn-in, "
-         "before draws are saved (burn-in sweeps, or keepTrees off until "
-         "the scale is fixed), or make a new sampler", caller);
 }
 
 void refuseChainOffsetRederivation(const bartcore::SamplerBase& sampler,

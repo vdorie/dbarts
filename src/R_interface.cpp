@@ -420,7 +420,7 @@ static R_CallMethodDef R_callMethods[] = {
   DEF_FUNC("dbarts_bartcore_setLatentTestSettings",
            bartcore_setLatentTestSettings, 4),
   DEF_FUNC("dbarts_bartcore_leafCovariateInfiniteMessage",
-           bartcore_leafCovariateInfiniteMessage, 4),
+           bartcore_leafCovariateInfiniteMessage, 3),
   DEF_FUNC("dbarts_bartcore_isValidPointer", bartcore_isValidPointer, 1),
   DEF_FUNC("dbarts_bartcore_flatSets", bartcore_flatSets, 1),
   DEF_FUNC("dbarts_bartcore_clearFlatSets", bartcore_clearFlatSets, 1),

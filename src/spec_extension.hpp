@@ -50,14 +50,12 @@ struct BlockRecord {
 };
 
 /// The leaves of THE forest. model names one of dbarts_leaf_model's:
-/// LINEAR and GP read covariates, GP the two below them, and a direction per
-/// predictor in {-1, 0, 1} goes with MONOTONE leaves.
+/// LINEAR reads covariates, and a direction per predictor in {-1, 0, 1} goes
+/// with MONOTONE leaves.
 struct LeafRecord {
   int model;
   const std::size_t* covariates;
   std::size_t numCovariates;
-  const double* lengthscales; ///< one a covariate, null to take them from x
-  std::size_t maxLeafSize;    ///< past it a gp leaf is constant; 0 for 256
   const std::int8_t* monotoneDirections;
   int monotoneIsJoint; ///< condition the trees and the leaves together
 };

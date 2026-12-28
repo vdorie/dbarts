@@ -35,7 +35,6 @@ using bartcore_bridge::refuse;
 using bartcore_bridge::refuseChainOffsetRederivation;
 using bartcore_bridge::refuseEmptyTreeStore;
 using bartcore_bridge::refuseMultiForestResponseMutation;
-using bartcore_bridge::refuseSavedGPDrawReanchor;
 using bartcore_bridge::refuseSparseLeafCovariate;
 using bartcore_bridge::refuseTestMissingness;
 using bartcore_bridge::responseConduitIsFixed;
@@ -765,8 +764,6 @@ dbarts_status dbarts_sampler_setResponse(dbarts_sampler* sampler,
   refuseMultiForestResponseMutation(samplerOf(sampler),
                                     "dbarts_sampler_setResponse",
                                     ResponseConduit::response, updateScale);
-  refuseSavedGPDrawReanchor(samplerOf(sampler), "dbarts_sampler_setResponse",
-                            updateScale);
   refuseChainOffsetRederivation(samplerOf(sampler),
                                 "dbarts_sampler_setResponse", updateScale);
   bartcore_bridge::refuseBinomialResponseSwap(samplerOf(sampler),
@@ -805,8 +802,6 @@ dbarts_status dbarts_sampler_setOffset(dbarts_sampler* sampler,
   refuseMultiForestResponseMutation(samplerOf(sampler),
                                     "dbarts_sampler_setOffset",
                                     ResponseConduit::offset, updateScale);
-  refuseSavedGPDrawReanchor(samplerOf(sampler), "dbarts_sampler_setOffset",
-                            updateScale);
   refuseNonFinite(offset, samplerOf(sampler).shape().numObservations,
                   "dbarts_sampler_setOffset", "offset");
   sampler->flatSets.offset = true;

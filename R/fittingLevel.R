@@ -716,7 +716,6 @@ withSizeRefusal <- function(sampler, door, expr) {
 setLeafPriorOnForests <- function(
   sampler,
   spec,
-  expr,
   store = FALSE
 ) {
   model <- sampler$model
@@ -734,7 +733,7 @@ setLeafPriorOnForests <- function(
   if (samplerCarriesCounts(sampler)) {
     refuseMultinomialLeafPrior(spec)
   }
-  given <- restateLeafPrior(sampler, spec, expr)
+  given <- restateLeafPrior(sampler, spec)
   # the forests' own sd as they stand, the one candidate's excepted: it takes
   # the leaf prior whatever it states
   givenSds <- vapply(model@forests, methods::slot, 0, "sd")

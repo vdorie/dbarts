@@ -655,7 +655,6 @@ bartcoreSamplerRun <- function(
     return(result)
   }
   stopOnNonFiniteSweep(result, call)
-  warnOnGPFallback(result)
   warnOnSlowCount(result)
   warnOnKDivergence(result)
   warnOnCloseCalls(result)
@@ -715,66 +714,6 @@ fitLayout <- function(sampler, combineChains, levels = NULL) {
     forests = forests,
     forest.fits.scale = forest.fits.scale
   )
-}
-
-# A Gaussian-process leaf larger than max.leaf.size is scored and drawn as a
-# CONSTANT leaf: the fit stays coherent, but over most of the data it is not
-# the model that was asked for, and nothing else says so. The engine counts
-# every GP leaf evaluation and every one that took that path, and attaches the
-# pair to the run; above a quarter of evaluations this says so, with the share.
-# The counts ride the result either way, so a caller who wants a different
-# threshold reads them directly. One site, so both front doors and a bare
-# sampler are covered; it therefore fires once per run() call, which is once
-# per fit for bart() and once per step for a sampler driven in a Gibbs loop.
-# A call of many fits gives the sum over those past a quarter, and as 'fits' how
-# many they are and how many the call has, so that the words say what the share
-# covers; of a single fit it is the fit's own share, in the usual words.
-warnOnGPFallback <- function(result, fits = c(1L, 1L)) {
-  tally <- attr(result, "gp.fallback")
-  if (is.null(tally) || tally[["evaluations"]] <= 0) {
-    return(invisible(NULL))
-  }
-  share <- tally[["fallbacks"]] / tally[["evaluations"]]
-  if (share <= 0.25) {
-    return(invisible(NULL))
-  }
-  if (fits[2L] == 1L) {
-    covered <- "this fit"
-    found <- sprintf(
-      paste0(
-        "%.1f%% of Gaussian-process leaf evaluations fell back to a ",
-        "constant leaf"
-      ),
-      100.0 * share
-    )
-  } else {
-    covered <- if (fits[1L] == 1L) "that fit" else "those fits"
-    found <- sprintf(
-      paste0(
-        "In %d of %d fits more than a quarter of the Gaussian-process leaf ",
-        "evaluations fell back to a constant leaf (%.1f%% over %s),"
-      ),
-      fits[1L],
-      fits[2L],
-      100.0 * share,
-      covered
-    )
-  }
-  # the tally rides the condition, so that a caller of many runs can add them
-  warning(warningCondition(
-    paste0(
-      found,
-      " because the leaf held more than 'max.leaf.size' observations, so much ",
-      "of ",
-      covered,
-      " is not a Gaussian process; raise the cap with gp(max.leaf.size = ), ",
-      "which costs roughly ten times per doubling, or use FEWER trees, which ",
-      "grows deeper trees and so smaller leaves"
-    ),
-    class = c("dbartsGPFallbackWarning", "dbartsWarning"),
-    tally = tally
-  ))
-  invisible(NULL)
 }
 
 # Under monotone(prior = "leaf") every structure move counts its tree's leaf
@@ -1028,24 +967,6 @@ mergeSlowCountTallies <- function(a, b) {
   merged[["counts"]] <- a[["counts"]] + b[["counts"]]
   merged
 }
-
-# The warnings whose words state what a run counted: how the tallies of two
-# add, and what warns of the sum, given the fits it is over and the call's. One
-# call of many runs signals one of each.
-tallyWarnings <- list(
-  dbartsGPFallbackWarning = list(
-    merge = `+`,
-    warn = function(tally, fits) {
-      warnOnGPFallback(structure(list(), gp.fallback = tally), fits)
-    }
-  ),
-  dbartsSlowCountWarning = list(
-    merge = mergeSlowCountTallies,
-    warn = function(tally, fits) {
-      warnOnSlowCount(structure(list(), slow.count = tally))
-    }
-  )
-)
 
 # Resolves a character 'column' against source's colnames into a 1-based
 # integer index (or indices); NULL or an already-numeric 'column' passes
@@ -2366,10 +2287,7 @@ rowSetterUnits <- function(
     return(NULL)
   }
   leaf <- sampler$model@leaf.prior
-  if (
-    !methods::is(leaf, "dbartsLinearPrior") &&
-      !methods::is(leaf, "dbartsGPPrior")
-  ) {
+  if (!methods::is(leaf, "dbartsLinearPrior")) {
     return(NULL)
   }
   units <- likelihoodUnits(
@@ -3967,8 +3885,6 @@ modelStructureRefusal <- function(sampler, newModel) {
   leafKind <- function(prior) {
     if (inherits(prior, "dbartsLinearPrior")) {
       "linear()"
-    } else if (inherits(prior, "dbartsGPPrior")) {
-      "gp()"
     } else {
       "normal()"
     }
@@ -3987,15 +3903,6 @@ modelStructureRefusal <- function(sampler, newModel) {
         "the leaf covariate columns",
         columnsText(ownLeaf),
         columnsText(newLeaf)
-      )
-    }
-  }
-  if (inherits(ownLeaf, "dbartsGPPrior")) {
-    if (!identical(ownLeaf@max.leaf.size, newLeaf@max.leaf.size)) {
-      differs(
-        "a gp leaf's max.leaf.size",
-        ownLeaf@max.leaf.size,
-        newLeaf@max.leaf.size
       )
     }
   }

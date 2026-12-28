@@ -179,8 +179,7 @@ class Sampler final : public SamplerBase,
                       private VarianceForestSurface,
                       private AmplitudeCoupling,
                       private CountsCoupling,
-                      private AdditiveLocation,
-                      private LengthscaleControl {
+                      private AdditiveLocation {
 public:
   // an override hides the base's shorter and dense spellings of its name
   using SamplerBase::flattenTree;
@@ -290,13 +289,6 @@ public:
   /// leaves the sampler unusable, and the factory answers with a null sampler
   /// in its place.
   bool creationRefused() const { return creationRefused_; }
-
-  /// The GP fallback census of the last run, summed over chains.
-  GPFallbackTally gpFallbackTally() const override {
-    GPFallbackTally total;
-    for (const auto& chain : chains_) total.add(chain->gpFallbackTally());
-    return total;
-  }
 
   /// The slow-count tally of the last run, summed over chains; empty off a
   /// normalized leaf.
@@ -443,7 +435,6 @@ public:
     if (callbackStop != nullptr) *callbackStop = CallbackStop();
     // the census covers THIS run, so a caller reading it after run() sees the
     // draws it just took and not everything the sampler has ever done
-    for (auto& chain : chains_) chain->resetGPFallbackTally();
     for (auto& chain : chains_) chain->resetSlowCountTally();
     for (auto& chain : chains_) chain->clearKDivergence();
     noteKPriors();
@@ -1110,7 +1101,7 @@ public:
     std::vector<std::uint8_t> markStorage;
     std::vector<double> markCountStorage;
     LeafRows markRows;
-    if constexpr (CovariateLeafModel<L>)
+    if constexpr (L::hasVectorParams)
       markRows = leafRowsNow(false, markStorage, markCountStorage);
     for (size_t c = 0; c < chains_.size(); ++c)
       chains_[c]->getState(state.chains[c], includeSavedTrees, markRows);
@@ -1168,13 +1159,9 @@ public:
   /// (Chain::liveTreesContradictMissingRecord), a live
   /// threshold that is no point of the grid the state itself records, and,
   /// on a column the store holds as an ordered factor, whose grid its level
-  /// count fixes, a recorded grid other than the store's. lengthscaleRefused
-  /// names a state whose saved gp draws were made under another center,
-  /// scale or lengthscale than this sampler holds
-  /// (Chain::lengthscaleStateFeasible), asked only where a saved draw would
-  /// be kept. Everything is judged before any chain is touched, against the
-  /// grid the state is installed on or, for an install across grids, the one
-  /// it records.
+  /// count fixes, a recorded grid other than the store's. Everything is judged
+  /// before any chain is touched, against the grid the state is installed on
+  /// or, for an install across grids, the one it records.
   ///
   /// A state that records the columns that could hold a missing value where
   /// it was stored (missingColumns) is first completed for the columns that
@@ -1253,10 +1240,9 @@ public:
   /// prior they run under, are then not the stored chain's. A state not
   /// installed leaves it false.
   bool setState(const SamplerStateData& state,
-                const double* currentPredictors,
-                bool* lengthscaleRefused, bool* altered, size_t adoptCapacity,
-                bool force, bool* notClean, bool* gridDiffers) override {
-    if (lengthscaleRefused != nullptr) *lengthscaleRefused = false;
+                const double* currentPredictors, bool* altered,
+                size_t adoptCapacity, bool force, bool* notClean,
+                bool* gridDiffers) override {
     if (altered != nullptr) *altered = false;
     if (notClean != nullptr) *notClean = false;
     if (gridDiffers != nullptr) *gridDiffers = false;
@@ -1302,14 +1288,6 @@ public:
       adoptCapacity != keepStoreCapacity && adoptCapacity != liveCapacity;
     size_t capacity = resize ? adoptCapacity : liveCapacity;
     size_t keptDraws = std::min({state.recordedDraws, stateCapacity, capacity});
-    // blocks that disagree are refused below, after the lengthscales
-    bool keepsDraws = blocksAgree ? keptDraws > 0 : state.recordedDraws > 0;
-    for (size_t c = 0; c < chains_.size(); ++c) {
-      if (!chains_[c]->lengthscaleStateFeasible(state.chains[c], keepsDraws)) {
-        if (lengthscaleRefused != nullptr) *lengthscaleRefused = true;
-        return false;
-      }
-    }
     // the generators the coins below are drawn from, judged before they are
     // read; stateIsValid judges them again
     for (size_t c = 0; c < chains_.size(); ++c)
@@ -1481,15 +1459,15 @@ public:
   /// are (Chain::drawnScalarsAreValid): a donor below one is refused,
   /// valueMismatch. \p donorLeaves is the donor's leaf kind as its own blocks
   /// give it, null for this sampler's own, and each tree's block is held to
-  /// it. gp leaves go only to gp leaves on as many rows. A constant donor
-  /// into linear leaves takes slopes of 0, which is clean; a linear one into
-  /// constant leaves, or into linear leaves on another number of covariates,
-  /// leaves its slopes behind, each leaf at the intercept it stores and not
-  /// restated, the donor's standardization being of other columns.
+  /// it. A constant donor into linear leaves takes slopes of 0, which is clean;
+  /// a linear one into constant leaves, or into linear leaves on another number
+  /// of covariates, leaves its slopes behind, each leaf at the intercept it
+  /// stores and not restated, the donor's standardization being of other
+  /// columns.
   ///
   /// Another tree count. A forest of this sampler holding more trees than
   /// the donor's takes all of them, in the donor's order, and then single
-  /// leaves at 0, with slopes and fits of 0, or at 1 in the variance forest,
+  /// leaves at 0, with slopes of 0, or at 1 in the variance forest,
   /// as a new fit starts them; that is no change. Under blocks(), whatever
   /// the count, each block in turn takes in that order the trees its slots
   /// hold as stored (Chain::placeDonorTrees). A forest holding fewer, or
@@ -1512,7 +1490,7 @@ public:
   /// donor stored them, numbers on the internal scale read against this
   /// sampler's response transform and leaf standardization, never converted
   /// from the donor's, whose standardization is not read; this sampler's
-  /// standardization and lengthscales stay its own.
+  /// standardization stays its own.
   /// Under a variance forest the scale surface rides along, taken from the
   /// same slot as the mean forest.
   ///
@@ -1523,9 +1501,6 @@ public:
   ///   the staging and for the reasons a state's verdict gives
   ///   (Chain::donorTreesStage, Sampler::setState), judged after the
   ///   directions are drawn;
-  /// - the leaves are function leaves and the donor's recorded points are
-  ///   not the store's, equal points being the one sign that the fits, values
-  ///   by row, are of these rows: the fits then start at 0;
   /// - a linear donor's slopes are left behind;
   /// - a forest holds fewer trees than the donor's or, under blocks, leaves
   ///   one out.
@@ -1591,18 +1566,11 @@ public:
       return WarmStartResult::shapeMismatch;
     using Kind = DonorLeafShape::Kind;
     DonorLeafShape own;
-    if constexpr (L::hasFunctionParams) {
-      own.kind = Kind::gp;
-      own.numObservations = data_.numObservations;
-    } else if constexpr (L::hasVectorParams) {
+    if constexpr (L::hasVectorParams) {
       own.kind = Kind::linear;
       own.numCovariates = chains_[0]->singleLeafParams(0);
     }
     const DonorLeafShape& given = donorLeaves != nullptr ? *donorLeaves : own;
-    if ((given.kind == Kind::gp) != (own.kind == Kind::gp))
-      return WarmStartResult::leafKindMismatch;
-    if (own.kind == Kind::gp && given.numObservations != own.numObservations)
-      return WarmStartResult::leafRowsMismatch;
     // slopes on another shape go as a whole; a relabeling's covariates have
     // their own slopes moved already, the rest 0
     bool slopesLeftWhole = given.kind == Kind::linear &&
@@ -1709,9 +1677,8 @@ public:
         // tree's block is held to the donor's own leaves; slopes left behind,
         // or never given, are 0 here
         for (size_t t = 0; t < nt && given.kind != Kind::constant; ++t) {
-          size_t size = given.kind == Kind::gp
-            ? given.numObservations
-            : ((dfs.trees[t].size() + 1) / 2) * given.numCovariates;
+          size_t size =
+            ((dfs.trees[t].size() + 1) / 2) * given.numCovariates;
           if (dfs.treeParams.size() != nt || dfs.treeParams[t].size() != size)
             return WarmStartResult::leafBlockMismatch;
         }
@@ -1837,15 +1804,6 @@ public:
       }
     }
 
-    bool fitsCold = false;
-    if constexpr (L::hasFunctionParams) {
-      if (pointsDiffer) {
-        for (size_t c = 0; c < chains_.size(); ++c)
-          chains_[c]->coldStartFunctionFits(install[c]);
-        fitsCold = true;
-      }
-    }
-
     // the donor's own tree counts, which the report gives as offered. A
     // forest of this sampler holding as many or more takes the donor's trees
     // in its order and single leaves after them; one holding fewer is not
@@ -1913,8 +1871,8 @@ public:
     if (!builds)
       return varianceFailed ? WarmStartResult::varianceMismatch
                             : WarmStartResult::rebuildFailed;
-    bool notClean = acrossGrids || needsRepair || fitsCold || slopesLeft ||
-                    fewer || unplaced || cutBack;
+    bool notClean = acrossGrids || needsRepair || slopesLeft || fewer ||
+                    unplaced || cutBack;
     if (notClean && !force) return WarmStartResult::declined;
 
     // Every check above ran before this point, so the installs below are not
@@ -1932,7 +1890,7 @@ public:
     std::vector<std::uint8_t> markStorage;
     std::vector<double> markCountStorage;
     LeafRows markRows;
-    if constexpr (CovariateLeafModel<L>)
+    if constexpr (L::hasVectorParams)
       markRows = leafRowsNow(false, markStorage, markCountStorage);
     for (size_t c = 0; c < chains_.size(); ++c)
       chains_[c]->getState(snapshot[c], false, markRows);
@@ -2006,7 +1964,6 @@ public:
         chains_[c]->countDonorTrees(installed[c], cut[c], offered[c], taken[c],
                                     varianceOffered[c], report->mean[c],
                                     report->variance[c]);
-      report->fitsCold = fitsCold;
       report->slopesLeftBehind = slopesLeft;
       report->slopesStartedAtZero = slopesZero;
       report->dartStartedFresh = report->varianceStartedFresh = false;
@@ -2129,18 +2086,14 @@ public:
     records.forestAnchor = calibration.mapAnchor;
     records.forestUnit = calibration.mapUnit;
     // every chain is created on one standardization and no install moves it
-    if constexpr (CovariateLeafModel<L>) {
-      const L& leaf = chains_[0]->leaf();
+    if constexpr (L::hasVectorParams) {
       std::vector<std::uint8_t> markStorage;
       std::vector<double> markCountStorage;
       LeafStandardization standardization = chains_[0]->leafStandardization(
         leafRowsNow(false, markStorage, markCountStorage));
       records.leafCenters = standardization.centers;
       records.leafScales = standardization.recordedScales();
-      records.leafFromAllRows = leaf.fromAllRows();
-      if constexpr (L::hasFunctionParams)
-        if (!leaf.lengthscalesAreSupplied())
-          records.leafLengthscales = leaf.lengthscales();
+      records.leafFromAllRows = chains_[0]->leaf().fromAllRows();
     }
   }
   /// Case weights: a pointer swap entering the next iteration's node
@@ -2305,35 +2258,6 @@ public:
     return true;
   }
 
-  /// Holds a gp leaf's kernel lengthscales at \p lengthscales on every chain
-  /// (GPGaussianLeaf::setLengthscales); false, writing nothing, off a gp leaf,
-  /// at a count other than its covariates' or a value not positive and
-  /// finite, or where values other than those in force would leave kept draws
-  /// to replay under another kernel, which sets *\p heldBySavedDraws. Supplied
-  /// values equal to those in force are not rewritten.
-  bool setLeafLengthscales(const double* lengthscales, std::size_t count,
-                           bool* heldBySavedDraws) override {
-    *heldBySavedDraws = false;
-    if constexpr (!L::hasFunctionParams) {
-      return false;
-    } else {
-      const L& leaf = chains_[0]->leaf();
-      if (count != leaf.numCovariates()) return false;
-      for (std::size_t j = 0; j < count; ++j)
-        if (!(lengthscales[j] > 0.0 && lengthscales[j] < HUGE_VAL))
-          return false;
-      bool same = std::equal(lengthscales, lengthscales + count,
-                             leaf.lengthscales().begin());
-      if (same && leaf.lengthscalesAreSupplied()) return true;
-      if (!same && filledSavedDraws() > 0) {
-        *heldBySavedDraws = true;
-        return false;
-      }
-      for (auto& chain : chains_) chain->setLeafLengthscales(lengthscales);
-      return true;
-    }
-  }
-
   /// Installs DART's settings on every chain (Chain::setDart); false, writing
   /// nothing, off DART, where a, b or alpha is not positive and finite, or
   /// where rho is not finite.
@@ -2403,7 +2327,7 @@ public:
   /// Every chain, inline or threaded, draws from its own Mersenne Twister,
   /// seeded from R's stream once at sampler creation, and never touches R's
   /// stream during sampling. Constant leaf only (Chain no-ops for
-  /// vector/function leaves; the R surface refuses them).
+  /// vector leaves; the R surface refuses them).
   void growFromRoot(size_t numSweeps) override {
     size_t numChains = chains_.size();
     size_t numWorkers = options_.numThreads < numChains ? options_.numThreads
@@ -2490,11 +2414,10 @@ public:
   /// the replacement first raises draws its rules' directions
   /// (Chain::applyNewData). Gaussian chains keep sigma and the variance prior
   /// fixed on the original scale. The retained draws stay the functions they
-  /// were (Chain::applyNewData), a gp leaf's excepted. Every forest is
-  /// replaced so; a coupling that owns its counts takes the new rows' counts
-  /// and category offsets from replacement.categoryCounts, the y handed here
-  /// unread, and leaves every live split where its value puts it and every
-  /// saved split as stored.
+  /// were (Chain::applyNewData). Every forest is replaced so; a coupling that
+  /// owns its counts takes the new rows' counts and category offsets from
+  /// replacement.categoryCounts, the y handed here unread, and leaves every
+  /// live split where its value puts it and every saved split as stored.
   ///
   /// False REFUSES the replacement and the sampler is UNTOUCHED: a coupling
   /// carries amplitudes; trials or counts are given to a sampler whose
@@ -2560,7 +2483,7 @@ public:
     std::vector<double> trialCounts, fallbackCountStorage, afterCountStorage,
       beforeCountStorage;
     ReplacementLeafRows leafRows;
-    if constexpr (CovariateLeafModel<L>) {
+    if constexpr (L::hasVectorParams) {
       if (replacement.trials != nullptr)
         composeTrialCounts(replacement.trials, weights, numObservations,
                            trialCounts);
@@ -2685,15 +2608,14 @@ public:
   /// its units are in (\p tooFewUnitsIn, as DataReplacement::tooFewUnitsIn)
   /// among them, keeps the numbers in force. Decided
   /// once, from chain 0, as every chain holds the same rows. A leaf that
-  /// takes no covariate has nothing to derive. The host refuses it where a
-  /// gp leaf holds saved draws.
+  /// takes no covariate has nothing to derive.
   ///
   /// \returns one byte per leaf covariate, nonzero where it was kept; empty
   /// for a leaf that takes none.
   std::vector<std::uint8_t> rederiveStandardization(
       const std::uint8_t* replaced, bool tooFewUnitsIn) override {
     std::vector<std::uint8_t> keptCovariates;
-    if constexpr (CovariateLeafModel<L>) {
+    if constexpr (L::hasVectorParams) {
       SavedDrawSlots kept = savedDrawSlots();
       const L& leaf = chains_[0]->leaf();
       std::vector<std::uint8_t> storage;
@@ -2904,16 +2826,16 @@ public:
 
   ext_rng* rng() const override { return chains_[0]->rng(); }
 
-  /// The leaf covariate designation (linear and GP leaves); 0/null for
+  /// The leaf covariate designation (linear leaves); 0/null for
   /// scalar leaf models.
   size_t numLeafCovariates() const {
-    if constexpr (CovariateLeafModel<L>)
+    if constexpr (L::hasVectorParams)
       return chains_[0]->leaf().numCovariates();
     else
       return 0;
   }
   const size_t* leafCovariateColumns() const {
-    if constexpr (CovariateLeafModel<L>)
+    if constexpr (L::hasVectorParams)
       return chains_[0]->leaf().covariateColumns().data();
     else
       return nullptr;
@@ -2947,7 +2869,6 @@ public:
     s.leafModel = leafModel();
     s.monotoneDirections = monotoneDirections();
     s.monotonePrior = monotonePrior();
-    s.usesFunctionLeaves = usesFunctionLeaves();
     s.kIsSampled = kIsSampled();
     s.usesDart = usesDart();
     s.supportsResponseMutation = supportsResponseMutation();
@@ -2959,11 +2880,6 @@ public:
   ConstSamplerCapabilities capabilities() const override {
     return capabilitiesOf(*this);
   }
-
-  /// True for function-valued (GP) leaf models, whose state and reporting
-  /// layouts differ from the vector-parameter ones. A property of the leaf
-  /// model alone, so constexpr.
-  static constexpr bool usesFunctionLeaves() { return L::hasFunctionParams; }
 
   ResponseKind responseKind() const { return facts_->kind; }
   double sigma(size_t chainNum) const override {
@@ -3339,7 +3255,6 @@ private:
     if (self.totalAmplitudes() > 0) has.amplitudeCoupling = &self;
     if (self.supportsCountsMutation()) has.countsCoupling = &self;
     if (self.numReportedLocations() == 1) has.additiveLocation = &self;
-    if constexpr (L::hasFunctionParams) has.lengthscales = &self;
     return has;
   }
 
@@ -3688,17 +3603,14 @@ private:
   void refuseLeafDerivation(const PredictorSource& x,
                             const SuppliedStandardization& supplied,
                             const LeafRows& rows) const {
-    if constexpr (CovariateLeafModel<L>) {
+    if constexpr (L::hasVectorParams) {
       const L& leaf = chains_[0]->leaf();
-      bool placeholder = false;
-      if constexpr (L::hasFunctionParams)
-        placeholder = leaf.lengthscalesAreSupplied();
       std::vector<double> scratch;
       for (size_t j = 0; j < leaf.numCovariates(); ++j) {
         size_t column = leaf.covariateColumns()[j];
         (void) installedLeafMoments(
           data_.denseSourceColumn(column, x, column, scratch), x.numRows, j,
-          column, supplied, rows, placeholder);
+          column, supplied, rows);
       }
     }
   }
@@ -3736,7 +3648,7 @@ private:
   };
   RederivedConstants rederivedConstants(const double* values, size_t j,
                                         const LeafRows& rows) const
-    requires CovariateLeafModel<L>
+    requires VectorLeafModel<L>
   {
     const L& leaf = chains_[0]->leaf();
     size_t n = data_.numObservations;
@@ -3759,7 +3671,7 @@ private:
   /// \throws LeafStandardizationError for the covariate.
   void refuseLeafCovariateValues(const double* values, size_t column,
                                  const LeafRows* rederivedOver) const {
-    if constexpr (CovariateLeafModel<L>) {
+    if constexpr (L::hasVectorParams) {
       const L& leaf = chains_[0]->leaf();
       for (size_t j = 0; j < leaf.numCovariates(); ++j) {
         if (leaf.covariateColumns()[j] != column) continue;
@@ -3860,7 +3772,7 @@ private:
     recordAnchor();
   }
 
-  /// initializeChains for the constructors of one forest. A linear or gp leaf
+  /// initializeChains for the constructors of one forest. A linear leaf
   /// derives its standardization over the rows of positive weight that the
   /// creation mask, options_.activeRows, keeps, the same bytes for every
   /// chain, or over every row where the caller says too few of its units are in
@@ -3873,7 +3785,7 @@ private:
     // a binomial response's rows are read at their trials times the weights
     std::vector<double> trialCounts, fallbackCountStorage;
     LeafRows leafRows;
-    if constexpr (CovariateLeafModel<L>) {
+    if constexpr (L::hasVectorParams) {
       if (options_.trials != nullptr)
         composeTrialCounts(options_.trials, weights, data_.numObservations,
                            trialCounts);

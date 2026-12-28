@@ -255,7 +255,7 @@ and the predictive and log-likelihood code reads n.
    draw, also exact and better mixing, but a second mechanism and a changed draw at w = 1.
 3. Under frequency every quantity the package reads off the rows is read off the expanded rows: the starting
    sigma's regression with residual df sum(w) - p ([`residualStandardError`](../../R/utility.R) takes the
-   positive rows less p under precision), its stand-in a weighted sd, a linear or gp leaf covariate's center and scale, a
+   positive rows less p under precision), its stand-in a weighted sd, a linear leaf covariate's center and scale, a
    forest's default sd and nbinom's center. The quantile cut rule is not among them: its grid is built over unique
    values, which copies leave as they are (plan critique p5). Where sum(w) - p is not positive the stand-in is
    used. The data object's sigma is derived under the model's reading; a stated one is taken as

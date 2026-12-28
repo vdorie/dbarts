@@ -211,7 +211,7 @@
 /// A consumer may pre-define DBARTS_C_API_HASH to force a mismatch; nothing
 /// but a test of the handshake itself has reason to.
 #ifndef DBARTS_C_API_HASH
-#  define DBARTS_C_API_HASH 0x7d7e330d182f2db8ULL
+#  define DBARTS_C_API_HASH 0xa98a2da7432e23b4ULL
 #endif
 
 #ifdef __cplusplus
@@ -649,8 +649,7 @@ dbarts_dense_predictor_source(const double* values, size_t numRows,
 #define DBARTS_LEAF_MODEL_LIST(X) \
   X(DBARTS_LEAF_CONSTANT, 0) \
   X(DBARTS_LEAF_MONOTONE, 1) \
-  X(DBARTS_LEAF_LINEAR, 2) \
-  X(DBARTS_LEAF_GP, 3)
+  X(DBARTS_LEAF_LINEAR, 2)
 typedef enum { DBARTS_LEAF_MODEL_LIST(DBARTS_ENUMERATOR) } dbarts_leaf_model;
 
 /// The response family a sampler is built with, or (the R side's default)
@@ -1537,13 +1536,10 @@ dbarts_status dbarts_sampler_setSweepHook(dbarts_sampler* sampler,
 /// multi-forest sampler, at any forest count, whose per-forest leaf
 /// calibrations are stated against the transform it was built with; on a
 /// heteroscedastic sampler it restates the variance forest on the new transform
-/// as well. true is also refused, whatever y holds, on a sampler with gp leaves
-/// that holds saved draws and a response scale (gaussian, Student-t, aft and
-/// nbinom), which replay only under the transform they were drawn with; a
-/// probit, logistic or ordinal sampler has no scale to re-derive and takes it.
-/// The swap itself is refused outright on a coupling that caches per-forest
-/// state across sweeps rather than re-deriving it. COPIED, on the copy-on-set
-/// rule above: the caller's y is free on return.
+/// as well. A probit, logistic or ordinal sampler has no scale to re-derive and
+/// takes true. The swap itself is refused outright on a coupling that caches
+/// per-forest state across sweeps rather than re-deriving it. COPIED, on the
+/// copy-on-set rule above: the caller's y is free on return.
 ///
 /// updateScale reads the rows in the likelihood, those of positive weight
 /// that no mask switches off, each counted once.
@@ -1565,11 +1561,10 @@ dbarts_status dbarts_sampler_setResponse(dbarts_sampler* sampler,
 /// value is an invalid argument, as it is at setResponse. updateScale
 /// re-derives the internal response transform from the offset-adjusted response
 /// (gaussian and nbinom); pass false once burned in so fits stay comparable. A
-/// multi-forest sampler, at any forest count, refuses true (see setResponse),
-/// as does a sampler with gp leaves that holds saved draws and a response
-/// scale, whatever the offset. COPIED, on the copy-on-set rule above: the
-/// caller's offset is free on return. The test rows keep their own offset,
-/// which dbarts_sampler_setTestOffset changes.
+/// multi-forest sampler, at any forest count, refuses true (see setResponse).
+/// COPIED, on the copy-on-set rule above: the caller's offset is free on
+/// return. The test rows keep their own offset, which
+/// dbarts_sampler_setTestOffset changes.
 ///
 /// DBARTS_UNSUPPORTED where the sampler carries no offset at all.
 /// DBARTS_SCALE_KEPT and DBARTS_OUT_OF_MEMORY are as at

@@ -1,10 +1,9 @@
-# Checks shared by the gp- and linear-leaf leaf.prior test files: they
-# differ only in the formula, the leaf.prior, and a couple of knob values.
-# Every source() of this file must pass local = TRUE for the expect_*
-# calls below to reach the run's masked expect_* bindings, and for the
-# functions defined here to resolve expect_* (and, for
-# checkStateRoundTrip(), statesAgree()) through that same environment at
-# call time.
+# Checks of a leaf.prior other than the constant leaf's, taking the formula and
+# the prior from the test file that calls them. Every source() of this file must
+# pass local = TRUE for the expect_* calls below to reach the run's masked
+# expect_* bindings, and for the functions defined here to resolve expect_*
+# (and, for checkStateRoundTrip(), statesAgree()) through that same environment
+# at call time.
 
 # plotTree does not error under a non-constant leaf prior, and the leaf
 # covariate designation is fixed at creation: swapping to a constant prior

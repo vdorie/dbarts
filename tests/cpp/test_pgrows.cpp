@@ -2068,7 +2068,7 @@ void testStoredHistory() {
       SamplerStateData state;
       original->getState(state);
       auto copy = balancedLogistic(flat, counts, newRng, 226u);
-      check(copy->setState(state, flat.x.data(), nullptr, &altered,
+      check(copy->setState(state, flat.x.data(), &altered,
                            keepStoreCapacity, true, nullptr, &cutsDiffer),
             "pgrows: the state in");
       steps = stepsPerSweep(*copy, 3) != none;

@@ -1,9 +1,10 @@
 # What a named leaf-prior sd MEANS, measured against prior draws: it is the
 # sd of the normal prior on the leaf model's own parameter, for the forest
-# total, equal to the prior sd of f(x) at every x for the constant leaf only. For the other three leaf models the prior
-# of f(x) is x-dependent and prior.sd bounds it in a stated direction, so the
-# rows below assert INEQUALITIES where the contract states a bound - an
-# equality-only version would pass an engine doing the opposite.
+# total, equal to the prior sd of f(x) at every x for the constant leaf only.
+# For the linear and monotone leaves the prior of f(x) is x-dependent and
+# prior.sd bounds it in a stated direction, so the rows below assert
+# INEQUALITIES where the contract states a bound - an equality-only version
+# would pass an engine doing the opposite.
 #
 # Relative tolerances are stated against the draw count: the standard error of
 # an sd estimate is about sd / sqrt(2R), so 1500 draws support a 6% band.
@@ -148,40 +149,6 @@ expect_true(all(linearMeasured > 1 - 0.06))
 expect_true(max(linearMeasured) > 1.5)
 # prior.mean is exact for the linear leaf
 expect_true(max(abs(colMeans(linearDraws) - priorMean)) < 0.5 * priorSd)
-
-# --- gp leaf: prior.sd is an UPPER bound over x, attained at rows reproducing
-# a leaf member, decaying to 0 as x leaves the leaf's data cloud, where every
-# prior draw equals prior.mean exactly. A draw costs the cube of a leaf's
-# rows, so 42 rows stand in for the 200, the two with the extreme responses
-# among them: they set the range, and with it prior.mean. ---
-gpKeep <- unique(c(which.min(y), which.max(y), seq_len(40L)))
-gpSampler <- dbarts(
-  x[gpKeep, ],
-  y[gpKeep],
-  control = priorControl(),
-  leaf.prior = gp("x1", sd = priorSd),
-  n.trees = 20L
-)
-# no leaf of 42 rows reaches the default cap, so it is read here
-expect_identical(gpSampler$model@leaf.prior@max.leaf.size, 256L)
-gpRows <- rbind(x[1L, ], x[2L, ], x[1L, ], x[1L, ], x[1L, ], x[1L, ])
-gpRows[3L, 1L] <- 1.25
-gpRows[4L, 1L] <- 1.5
-gpRows[5L, 1L] <- 2
-gpRows[6L, 1L] <- 20
-set.seed(3)
-gpDraws <- priorDraws(gpSampler, gpRows)
-gpMeasured <- apply(gpDraws, 2L, sd) / priorSd
-# member rows attain the bound
-expect_true(max(abs(gpMeasured[1:2] - 1)) < 0.06)
-# nowhere does it exceed it
-expect_true(all(gpMeasured < 1 + 0.06))
-# and it decays monotonically away from the training cloud, to nothing
-expect_true(all(diff(gpMeasured[3:6]) < 0))
-expect_true(gpMeasured[5L] < 0.2)
-expect_true(gpMeasured[6L] < 1e-6)
-# under full extrapolation the whole prior is the prior mean
-expect_true(max(abs(gpDraws[, 6L] - priorMean)) < 1e-8)
 
 # --- monotone leaf: prior.sd is a LOWER bound in the interior, and prior.mean
 # is NOT the prior mean of f(x) - the constrained marginal is skew with an

@@ -80,7 +80,7 @@ thread count. A saved 0.9-x fit is refused by name.
   [`DBARTS_FAMILY_STUDENT`](../../inst/include/dbarts/dbarts.h).
 - Family objects: none exist. The prior constructors
   ([`chi`](../../R/model.R), [`chisq`](../../R/model.R),
-  [`dart`](../../R/model.R), [`gp`](../../R/model.R)) and the feature
+  [`dart`](../../R/model.R), retired: [`gp`](../../R/model.R)) and the feature
   objects ([`interactions`](../../R/model.R), [`blocks`](../../R/model.R),
   [`varianceForest`](../../R/model.R)) are the house pattern to copy:
   a constructor returning a validated S4 object, listed in

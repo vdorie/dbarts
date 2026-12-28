@@ -29,8 +29,8 @@ having no other state to fall back on; so does stan4bart's reload (dec-B402).
 A state that is broken, or of a shape that does not fit, is an error in both forms: not a state, an older
 encoding, another count of chains, forests or trees, another leaf model, a malformed block or tree, a cut grid
 that repeats a point, a live threshold that is no point of the grid the state itself records, another grid
-recorded on a column the sampler holds as an ordered factor, latents the family cannot hold, saved gp draws
-under other lengthscales, saved-tree blocks that name different numbers of draws.
+recorded on a column the sampler holds as an ordered factor, latents the family cannot hold,
+saved-tree blocks that name different numbers of draws.
 
 ## What does not fit, and its repair
 
@@ -164,7 +164,7 @@ The forced move is three passes over each live tree, mean and variance
 
 That is the state installed on its own grid followed by `setCutPoints(grid, splits = "value")`, the two calls
 that existed, with the sampler's weights kept; passes 2 and 3 are that call's own routine
-([`Chain::forceRefreshTrees`](../../src/bartcore/chain.hpp)), so linear and gp leaves, the variance forest
+([`Chain::forceRefreshTrees`](../../src/bartcore/chain.hpp)), so linear leaves, the variance forest
 and the monotone merge are handled as it handles them, and
 ["equals the two calls"](../../inst/tinytest/test-state-grid-install.R) holds the two to one result. Measured
 on one tree of 200 rows, root on the 50th of 100 points, left child on the 30th, leaves 0.10, -0.20 and 0.05
@@ -220,8 +220,7 @@ grid was derived from, and nothing does once it holds others (TODO cut-point-wei
 installed as it holds its trees and FALSE, the sampler untouched, for one that would have to be changed;
 forced it installs with the changes and returns NULL invisibly. A donor is changed where a row of the
 table above applies to a tree a chain takes, where a live threshold is no point of the sampler's cut grid,
-and where its leaves would not be the donor's: gp fits recorded on other cut points, which start at 0;
-and slopes or gp fits that a sampler of constant leaves does not read. The sides drawn under dec-B440 are
+and where its leaves would not be the donor's: slopes that a sampler of constant leaves does not read. The sides drawn under dec-B440 are
 how a donor is read and are not a change; linear coefficients go in as stored under the sampler's own
 standardization, the donor's not read (dec-B457), and are not one either.
 
@@ -245,6 +244,6 @@ is left behind, and the sampler's own starts as a new fit's once the donor goes 
 [`Chain::startVarianceForestFresh`](../../src/bartcore/chain.hpp)). The donor's leaves are read in its own
 shape ([`DonorLeafShape`](../../src/bartcore/sampler.hpp)): a constant donor gives linear leaves slopes of 0
 and is clean, a linear one into constant leaves or linear ones on another number of covariates leaves its
-slopes behind and is not, and gp leaves go only to gp leaves on as many rows.
+slopes behind and is not.
 `bart(warm.start = )` forces and, under `verbose = TRUE`, prints one line saying what was taken and
 changed, from counts read off the installed trees ([`Chain::countDonorTrees`](../../src/bartcore/chain.hpp)).

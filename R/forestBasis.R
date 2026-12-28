@@ -15,7 +15,6 @@ BASIS_RESERVED_CALLS <- c(
   "student",
   "cauchy",
   "linear",
-  "gp",
   "cgm",
   "dart",
   "chisq",

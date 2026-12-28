@@ -317,7 +317,7 @@ expect_true(sum(naCutRun$varcount[2L, ]) > 0L)
 expect_true(all(is.finite(naCutRun$train)))
 
 
-## --- 4. multi-chain posterior x {BCF, DART, linear, GP} --------------------
+## --- 4. multi-chain posterior x {BCF, DART, linear} ------------------------
 ## The multi-chain tests for these three assert shapes (or nothing). The
 ## engine's contract is that a single-chain run at seed S reproduces chain 1
 ## of any multi-chain run at seed S, which turns them into draw-level tests.
@@ -346,15 +346,6 @@ chainArms <- list(
       X,
       y,
       leaf.prior = linearLeaf,
-      control = ctl(n.chains = k),
-      n.trees = 8L
-    )
-  },
-  gp = function(k) {
-    dbarts(
-      X,
-      y,
-      leaf.prior = gp("v3", k = 2),
       control = ctl(n.chains = k),
       n.trees = 8L
     )

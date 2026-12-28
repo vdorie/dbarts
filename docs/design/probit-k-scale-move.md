@@ -106,7 +106,7 @@ would cost 9 to 14 percent of a sweep (below).
   TODO k-mixing-pg-families.
 - ordinal: (b) extends by scaling the free cutpoints with the latents, their
   count in the Jacobian and their prior in the density.
-- linear and gp leaves under probit with a drawn k: every coefficient's sd is
+- linear leaves under probit with a drawn k: every coefficient's sd is
   scale / k, so (b) extends by scaling the parameter blocks and the fit slab.
 - gaussian-family fits with a drawn k: (a) is the classical interweave beside a
   drawn sigma.

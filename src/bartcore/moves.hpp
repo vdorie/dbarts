@@ -30,7 +30,7 @@ namespace bartcore {
 
 /// Leaf models a cut scan can score: a scalar leaf carrying the four-argument
 /// (k, sigma^2, sum w, sum wz) marginal, which neither a vector-parameter leaf
-/// (linear, GP) nor the variance forest's scale leaf has.
+/// (linear) nor the variance forest's scale leaf has.
 template <typename L>
 concept ScannableLeafModel =
   ScalarLeafModel<L> && requires(const L leaf, double d) {
@@ -121,7 +121,7 @@ inline constexpr bool scoresFromSums = ScalarLeafModel<L>;
 
 /// Whether the score or the draw of one of the leaves at and below
 /// \p branchIndex reads its rows: never where the leaf scoresFromSums, where a
-/// linear leaf has not its sums at hand, and otherwise always.
+/// linear leaf has not its sums at hand, and always for a scale leaf.
 template <typename L>
 bool readsRowsBelow(const L& leaf, Tree& tree, int32_t branchIndex, double k,
                     double residualVariance) {
@@ -137,31 +137,6 @@ bool readsRowsBelow(const L& leaf, Tree& tree, int32_t branchIndex, double k,
   } else {
     return true;
   }
-}
-
-/// Whether the score or the draw of some leaf of the model reads its sums.
-template <typename L>
-inline constexpr bool readsSums = ScalarLeafModel<L> || FunctionLeafModel<L>;
-
-/// Whether those of a leaf of \p count rows do: a gp leaf's only past the size
-/// it takes a kernel to, so no other is summed.
-template <typename L>
-  requires readsSums<L>
-bool readsSumsOf(const L& leaf, size_t count) {
-  if constexpr (FunctionLeafModel<L>)
-    return leaf.isConstantAt(count);
-  else
-    return true;
-}
-
-/// Takes the sums that \p leaf reads of the leaves of \p tree at and below
-/// \p nodeIndex, \p rows being theirs as Tree::forEachLeaf() takes them.
-template <typename L, typename ResidT>
-void sumLeavesRead(const L& leaf, Tree& tree, int32_t nodeIndex,
-                   const index_t* rows, const ResidT* y,
-                   const double* weights) {
-  tree.sumLeaves(nodeIndex, rows, y, weights,
-                 [&](size_t count) { return readsSumsOf(leaf, count); });
 }
 
 /// The score of the leaves at and below \p branchIndex, \p rows being the
@@ -220,11 +195,11 @@ const index_t* rowsToScore(const MoveContext& ctx, const L& leaf, Tree& tree,
 
 /// Readies the leaves below \p nodeIndex, whose rows \p rows has chosen, to be
 /// scored under rules that have just changed there: they get their counts and
-/// the sums \p leaf reads. Returns the rows as
+/// the sums leaf model L reads. Returns the rows as
 /// logLikelihoodForBranch() takes them.
 template <typename L, TreeRows Rows, typename ResidT>
-const index_t* applyRules(const MoveContext& ctx, const L& leaf, Tree& tree,
-                          Rows& rows, int32_t nodeIndex, const ResidT* y) {
+const index_t* applyRules(const MoveContext& ctx, Tree& tree, Rows& rows,
+                          int32_t nodeIndex, const ResidT* y) {
   const bool intoTwoLeaves = tree.childrenAreBottom(nodeIndex);
   if constexpr (scoresFromSums<L>)
     if (intoTwoLeaves) {
@@ -235,8 +210,8 @@ const index_t* applyRules(const MoveContext& ctx, const L& leaf, Tree& tree,
   BARTCORE_COUNT_PATH(L, intoTwoLeaves ? Path::splitListed
                                        : Path::branchListed);
   const index_t* const list = rows.split(ctx.data, tree);
-  if constexpr (readsSums<L>)
-    sumLeavesRead(leaf, tree, nodeIndex, list, y, ctx.weights);
+  if constexpr (scoresFromSums<L>)
+    tree.sumLeaves(nodeIndex, list, y, ctx.weights);
   return list;
 }
 
@@ -762,7 +737,7 @@ void cutProbe(const MoveContext& ctx, const L& leaf, Tree& tree, Rows& rows,
 
     tree.snapshotSubtree(node, snapshot);
     tree.at(node).rule.setSplitIndex(target);
-    const index_t* proposed = applyRules(ctx, leaf, tree, rows, node, y);
+    const index_t* proposed = applyRules<L>(ctx, tree, rows, node, y);
     double belowY = prior.treeLogProbability(tree, ctx.data, leftChild) +
                     prior.treeLogProbability(tree, ctx.data, leftChild + 1);
     BranchScore yScore =
@@ -1223,7 +1198,7 @@ double birthOrDeathMove(const MoveContext& ctx, const L& leaf, ext_rng* rng,
     size_t maskPoolMark = tree.maskPoolMark();
     Rule newRule = ctx.treePrior.drawRuleAndVariable(tree, ctx.data, rng, nodeToChange);
     tree.splitLeaf(nodeToChange, newRule);
-    const index_t* newRows = applyRules(ctx, leaf, tree, rows, nodeToChange, y);
+    const index_t* newRows = applyRules<L>(ctx, tree, rows, nodeToChange, y);
 
     // A rejected pooled draw is the last pool allocation, so the mark reclaims
     // it. No row has been moved.
@@ -1339,11 +1314,6 @@ double birthOrDeathMove(const MoveContext& ctx, const L& leaf, ext_rng* rng,
       rowsToScore(ctx, leaf, tree, rows, nodeToChange, sigma);
     BranchScore oldScore = logLikelihoodForBranch(ctx, leaf, tree, nodeToChange,
                                                   oldRows, y, sigma);
-    // the merged leaf's sums are its children's together, which neither of
-    // them need have had read
-    if constexpr (readsSums<L> && !scoresFromSums<L>)
-      if (readsSumsOf(leaf, tree.at(nodeToChange).numObservations))
-        tree.sumLeaves(nodeToChange, oldRows, y, ctx.weights);
 
     // T* is the current tree: the normalized leaf builds its order before the
     // children are orphaned; the count, if needed, reads that order only
@@ -1416,9 +1386,8 @@ double birthOrDeathMove(const MoveContext& ctx, const L& leaf, ext_rng* rng,
     if (accept) {
       // a later sweep may read the sum of the weights where it stands, and is
       // to find what it would sum
-      if constexpr (readsSums<L>)
-        if (ctx.weights != nullptr &&
-            readsSumsOf(leaf, tree.at(nodeToChange).numObservations))
+      if constexpr (scoresFromSums<L>)
+        if (ctx.weights != nullptr)
           tree.at(nodeToChange).sumWeights =
             rows.template sumOfWeights<ResidT>(ctx.weights);
       rows.keep(ctx.data, tree);
@@ -1590,7 +1559,7 @@ double metropolisJumpToRule(const MoveContext& ctx, const L& leaf, ext_rng* rng,
   double belowY = 0.0;
   BranchScore yScore{};
   try {
-    const index_t* newRows = applyRules(ctx, leaf, tree, rows, nodeIndex, y);
+    const index_t* newRows = applyRules<L>(ctx, tree, rows, nodeIndex, y);
     belowY = logPriorBelow();
     yScore = logLikelihoodForBranch(ctx, leaf, tree, nodeIndex, newRows, y,
                                     sigma);
@@ -1985,7 +1954,7 @@ double swapMove(const MoveContext& ctx, const L& leaf, ext_rng* rng, Tree& tree,
   double yLogPi = 0.0;
   BranchScore yScore{};
   try {
-    const index_t* newRows = applyRules(ctx, leaf, tree, rows, parent, y);
+    const index_t* newRows = applyRules<L>(ctx, tree, rows, parent, y);
     yLogPi = ctx.treePrior.treeLogProbability(tree, ctx.data, parent);
     yScore =
       logLikelihoodForBranch(ctx, leaf, tree, parent, newRows, y, sigma);
@@ -2243,7 +2212,7 @@ double ruleGibbsMove(const MoveContext& ctx, const L& leaf, ext_rng* rng,
     }
 
     tree.at(nodeToDraw).rule = newRule;
-    applyRules(ctx, leaf, tree, rows, nodeToDraw, y);
+    applyRules<L>(ctx, tree, rows, nodeToDraw, y);
     rows.keep(ctx.data, tree);
     *stepTaken = true;
     if (changedNode != nullptr) *changedNode = nodeToDraw;

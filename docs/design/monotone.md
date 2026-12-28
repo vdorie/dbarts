@@ -193,7 +193,7 @@ mere re-pointing:
    consistent neighbors - new plumbing between the move machinery and the
    leaf-parameter store, not a tweak to the existing conjugate score.
 
-The alternative seat - reusing `FunctionLeafModel::beginTreeDraw` ([`FunctionLeafModel`](../../src/bartcore/model.hpp))
+The alternative seat - reusing `FunctionLeafModel::beginTreeDraw` (retired: [`FunctionLeafModel`](../../src/bartcore/model.hpp))
 and carrying mu as a degenerate function leaf - is rejected: it drags the
 function-leaf test-cache and fits-are-parameters machinery ([`Chain::sampleParametersAndSetFits`](../../src/bartcore/chain.hpp))
 onto a constant leaf for no benefit and muddies the chi-k accounting.
@@ -634,10 +634,10 @@ the posterior-changing baseline for this arc.
 
 ## 10. Out of scope, and the doors
 
-- **Non-constant leaves.** Constant leaves only in v1. Linear or GP leaves under a
+- **Non-constant leaves.** Constant leaves only in v1. Linear leaves under a
   monotone constraint are a different problem (a linear leaf is monotone iff its
   slope has the right sign - a coefficient constraint, not a neighbor-ordering
-  one; linear-leaves.md, gp-leaves.md). Refused at spec time when `monotone`
+  one; linear-leaves.md). Refused at spec time when `monotone`
   meets a leaf-covariate designation.
 - **Heteroscedastic variance forest.** v1 keeps the mean leaf plain constant, so
   a variance forest and a monotone constraint are refused together at both

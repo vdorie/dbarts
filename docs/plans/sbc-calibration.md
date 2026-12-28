@@ -636,7 +636,7 @@ calibrates. The three uncapped GP configs are clean.
 #### C4. GP leaf + constant-fallback leaves in the SAME tree -- f.star3 FLAG
 
 Leaves above max.leaf.size score and draw as CONSTANT leaves
-([`GPGaussianLeaf`](../../src/bartcore/model.hpp)); C1-C3 never reach that path
+(retired: [`GPGaussianLeaf`](../../src/bartcore/model.hpp)); C1-C3 never reach that path
 (cap 100 > n = 80). C4 caps low enough that a tree typically holds both leaf
 kinds at once. Identical to C1 otherwise.
 

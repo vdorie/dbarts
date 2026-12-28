@@ -107,7 +107,7 @@
       stated through \code{\link{forest}(sd = )}, a different quantity),
       and on a hurdle fit, whose two parts are on different scales.
       \code{NULL} leaves either unnamed; \code{NA} is a missing value and is
-      refused, here and in \code{linear} and \code{gp}. A bare \code{normal()}
+      refused, here and in \code{linear}. A bare \code{normal()}
       given as a forest's \code{amplitude} is something else, a normal prior on
       that forest's drawn coefficient whose median size is 1 (on a factor, the
       difference between two levels' coefficients); see \code{\link{forest}}.
@@ -138,56 +138,6 @@
       stop at the first sweep; a \code{\link{dbarts}} sampler starts from
       single-leaf trees and runs as long as its leaves can be computed
       accurately.
-    }
-    \item{\code{gp(columns, k = NULL, lengthscale = NULL,
-                   max.leaf.size = 256L, sd = NULL)}}{
-      Each leaf fits a smooth Gaussian-process function of the designated
-      continuous predictor columns, drawn under a squared-exponential
-      kernel whose prior scale ties to \code{k} exactly as the other leaf
-      priors; \code{columns} resolves as for \code{linear}, and \code{k}
-      may be fixed or given the \code{chi} hyperprior, sampled from the
-      drawn functions' standardized magnitudes.
-      \code{lengthscale} fixes the kernel lengthscales on the
-      standardized covariate scale, one value per column or one recycled
-      scalar; \code{NULL} uses the median pairwise-distance heuristic per
-      column. Leaves holding more than \code{max.leaf.size} observations
-      fall back to constant fits, confining the cubic kernel cost.
-      Fewer trees are needed than for constant leaves: 10 to 25 is a
-      reasonable range, since each leaf already fits a smooth function, while
-      past about 50 the per-tree shrinkage leaves each function too small to
-      improve on constant fits and the cost, linear in the number of trees and
-      cubic in the leaf size, keeps rising. The two settings interact: a tree
-      typically holds only two or three leaves, so a leaf carries a sizable
-      fraction of the sample and \code{max.leaf.size} must be comparable to
-      that fraction for the kernel to be used at all; lowering \code{n.trees}
-      grows deeper trees and is the effective way to bring leaves under the
-      cap, whereas lowering \code{max.leaf.size} only sends more leaves to the
-      constant fallback.
-      Because that fallback is silent - the fit stays coherent, it is simply
-      not a Gaussian process over the leaves that took it - every leaf
-      evaluation is counted. The counts ride the fit as \code{gp.fallback}
-      (a named pair, \code{evaluations} and \code{fallbacks}), and a run in
-      which more than a quarter of evaluations fell back warns once (class \code{dbartsGPFallbackWarning}), giving
-      the share: at the default cap on a design of any size that is the
-      normal outcome, not an error, and the warning is the notice that the
-      cap rather than the kernel is doing the modeling. The remedies are the
-      two the paragraph above names, in the order it names them.
-      Function-valued fits ride prediction only: \code{getTrees} reports
-      \code{NA} leaf values, and \code{keepTrees} storage grows with the
-      leaf sizes. \code{\link{xbart}} accepts the same specification
-      through its own \code{leaf.prior} argument. \code{k} and \code{sd}
-      name the spread as they do for \code{normal}, \code{sd} as the
-      amplitude of the forest total's Gaussian process: the prior sd of
-      \eqn{f(x)} is \code{sd} at a leaf's own rows and decays away from
-      them, so \code{sd} is its upper bound.
-
-      \code{predict} at a training row re-krigs the jitter-free
-      posterior mean from the cached kernel and drawn training values,
-      while the fit recorded during sampling includes a small
-      conditioning nugget on the kernel diagonal; the two differ by
-      roughly 2e-3 to 3e-3 at training locations (never during MCMC,
-      which reads the recorded fit directly - only \code{predict} and
-      test-data prediction re-krig).
     }
     \item{\code{chi(df = 1.5, scale = 2)}}{
       Chi hyperprior over \code{k}, sampled along with the rest of the
@@ -297,21 +247,6 @@ fit.lin <- dbarts(y.lin ~ x1 + x2, df.lin, leaf.prior = linear("x1"),
                   control = dbartsControl(n.chains = 1L,
                                            n.threads = 1L), n.trees = 10L)
 samples.lin <- fit.lin$run(20L, 20L)
-
-## gp leaves: each leaf fits a smooth Gaussian-process function of x1,
-## useful for a smoothly-varying, nonlinear function
-set.seed(2)
-y.gp <- sin(2 * pi * x1) + rnorm(n, 0, 0.2)
-df.gp <- data.frame(x1, x2, y.gp)
-fit.gp <- dbarts(y.gp ~ x1 + x2, df.gp,
-                 leaf.prior = gp("x1", max.leaf.size = 52L),
-                 control = dbartsControl(n.chains = 1L,
-                                          n.threads = 1L), n.trees = 10L)
-samples.gp <- fit.gp$run(20L, 20L)
-## the cap of 52 observations per leaf sends some leaves to the constant
-## fallback (about a tenth of the evaluations here), counted in gp.fallback;
-## a warning comes only when more than a quarter fall back
-print(unlist(attr(samples.gp, "gp.fallback")))
 }
 \references{
 Chipman, H., George, E., and McCulloch, R. (2010)
@@ -322,10 +257,6 @@ Chipman, H., George, E., and McCulloch, R. (2010)
 Linero, A.R. (2018)
    Bayesian regression trees for high-dimensional prediction and variable selection.
         \emph{Journal of the American Statistical Association}, \bold{113}(522), 626--636.
-
-Gramacy, R.B. and Lee, H.K.H. (2008)
-   Bayesian Treed Gaussian Process Models With an Application to Computer Modeling.
-        \emph{Journal of the American Statistical Association}, \bold{103}(483), 1119--1130.
 }
 \seealso{
   \code{\link{dbarts}}, \code{\link{bart}}

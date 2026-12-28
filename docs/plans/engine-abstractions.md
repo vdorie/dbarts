@@ -8,7 +8,9 @@ dec-A713, S10 dec-A718 and the further axes of S11b's cells dec-A719. Amended 20
 the latent draws' slices are ruled in (dec-B1004, dec-B1009), and [Order](#order) holds one order for this plan's
 landings, sampler-core-and-family-records (dec-B1006) and host-neutral-engine. Amended 2026-12-24: S7 takes all five
 steps of the trial builds (dec-B1030) and is eight landings, S7a to S7h, whose letters no longer mean what they did (C40
-to C52; dec-B1032, dec-B1033, dec-B1035, dec-A685, dec-A686).
+to C52; dec-B1032, dec-B1033, dec-B1035, dec-A685, dec-A686). Amended 2026-12-27: Gaussian-process leaves are out of
+the package (dec-B1098), so what a slice on main says of gp leaves below is what it built then, and no slice still to
+build has any.
 
 agent: one opus implementer a slice; one opus reviewer a landing who runs the mutants; a sonnet reviewer for the
 R-surface and gate-only slices (S1b, S11).
@@ -52,12 +54,12 @@ every leaf, and the family is a run-time choice (dec-B767). Below them the loops
 - **A row's value and its sums.** S0's header, `rowpass.hpp`, writes the sweep's passes and a leaf's sums once
   ([What each slice needs from S0](#what-each-slice-needs-from-s0)). In the sweep one function, `treeFitByRow`, says
   whether a tree's fit at a row is gathered through the leaf map (constant leaves) or read from a dense slab (linear
-  and gp leaves). Off the sweep four sites still make that choice by hand:
+  leaves). Off the sweep four sites still make that choice by hand:
   [`addTreeFitsToTotal`](../../src/bartcore/chain.hpp), [`subtractTreeFitsFromTotal`](../../src/bartcore/chain.hpp),
   [`forestTreeFits`](../../src/bartcore/chain.hpp) and the dense branch of
   [`rebuildTotalFitsFromTrees`](../../src/bartcore/chain.hpp). They run at setters, restores, the prior draw and warm
   starts. The prior draw ([`drawNodeParametersFromPrior`](../../src/bartcore/chain.hpp)) adds the dense slabs by hand
-  as well, once for linear and once for gp leaves.
+  as well.
 - **Kept or live trees.** Eight replay loops in chain.hpp
   (`predictFromSavedSample`, `predictFromCurrentTrees`,
   their `Multi` twins, the per-forest pair and the variance pair, kept
@@ -71,12 +73,9 @@ every leaf, and the family is a run-time choice (dec-B767). Below them the loops
   manager. `predict` replays flattened trees ([`FlatNode`](../../src/bartcore/tree.hpp), a double cut value) over new
   data, through [`DoubleCells`](../../src/bartcore/rowtest.hpp) (raw doubles, missing tested before the cut) or
   [`CodeCells`](../../src/bartcore/rowtest.hpp) (codes against `codeThresholdBelow`), threaded above
-  `predictParallelCutoff`. Linear and gp leaves give a value a row, not a leaf: a test row's fit is
-  [`fitForTestObservation`](../../src/bartcore/model.hpp) for a linear leaf, read from the leaf's coefficients at any
-  time, and [`fitForTestObservationForNode`](../../src/bartcore/model.hpp) for a gp leaf, read from buffers the one
-  leaf object holds for the tree being drawn and valid only until the next tree; flattened trees go through
-  `addFlatLinearPredictionsBelow` and
-  `addFlatFunctionPredictionsBelow`.
+  `predictParallelCutoff`. Linear leaves give a value a row, not a leaf: a test row's fit is
+  [`fitForTestObservation`](../../src/bartcore/model.hpp), read from the leaf's coefficients at any time; flattened
+  trees go through `addFlatLinearPredictionsBelow`.
 - **The variance forest.** [`VarianceForest`](../../src/bartcore/chain.hpp) keeps a factor a row a tree
   ([`factorByTree`](../../src/bartcore/chain.hpp), 8 bytes), which is the only live store of the variance leaf
   values: [`recoverVarianceLeafValues`](../../src/bartcore/chain.hpp) reads a leaf's value from its first row's
@@ -599,7 +598,7 @@ symbol checks (one rule for the name `pnorm5` under any prefix), are dec-A662. T
   owns these; S8 takes the flags they leave unused). benchmarks/kernels/grow_from_root.cpp, which calls
   `misc_partitionIndices`, moves to `partitionRows`, and bench.c loses its partition cells. The prediction loops of
   `partitionFlatIndicesOver` go in S4.
-- **Docs that name what goes:** docs/design/gp-leaves.md links `Tree::partitionByPredicate`; block-fusion.md,
+- **Docs that name what goes:** block-fusion.md,
   sparse-columns.md, engine-constants.md, gpu-bart.md and mia-missingness.md name the kernels.
 
 ```cpp
@@ -1182,7 +1181,7 @@ Three commits, each reviewable alone; one re-record at the end.
    - the prior draw rebuilds the map; retired: [`leafOfStale`](../../src/bartcore/chain.hpp) goes. The builder checks the
      rescaling moves, which then run on sweep 1 with every leaf at zero;
    - a rescaling step scales the cached total in place; retired: [`totalFitsScaleBound`](../../src/bartcore/chain.hpp) goes;
-   - [`drawByMatheronsRule`](../../src/bartcore/model.hpp) keeps the gathered loop alone;
+   - retired: [`drawByMatheronsRule`](../../src/bartcore/model.hpp) keeps the gathered loop alone;
    - [`formReportedFits`](../../src/bartcore/chain.hpp) adds the offset in its one pass;
    - the two sums of squares join the total-fit pass if that gains (C22);
    - the regression behind the starting sd takes the design in blocks of rows and keeps one triangular factor (QR), so
@@ -1353,8 +1352,8 @@ good on a processor without AVX2.
   (retired: [`refreshEveryTree`](../../src/bartcore/chain.hpp)). They are to take the columns that moved, as the unforced change
   does, and leave the other trees alone; every row is still marked for the latent draw (`markEveryRow`). A tree left
   alone is not taken out of the total and put back, so this moves last digits after such a change.
-- **Kept, with the reason:** linear and gp leaves hold a fit for each row, 8 bytes a row a tree. It is a value, not a
-  place; for a gp leaf it is the state itself.
+- **Kept, with the reason:** linear leaves hold a fit for each row, 8 bytes a row a tree. It is a value, not a
+  place.
 - **Removes:** `indexBuffer`, `Tree::indices`, a node's begin and end, `snapshotSubtree`'s copy of the rows,
   `repartitionSubtree`, `WarmRows`, the row lists in the covariate cache (up to 256 MB).
 - **Draws:** none, but for last digits after a forced change of some columns or a new grid for some (above), whose
@@ -1528,7 +1527,7 @@ everything a user reads stay double.
   3. *several forests, bcf among them, then multinomial:* one residual a forest, and the two factories
      ([`createAmplitudeSampler`](../../src/bartcore/factory.hpp),
      [`createMultinomialSampler`](../../src/bartcore/factory.hpp)) take a stored type.
-- **Out:** linear and gp leaves, whose fits and matrices are double, so little of a sweep would be single; they keep
+- **Out:** linear leaves, whose fits and matrices are double, so little of a sweep would be single; they keep
   their refusal.
 - **Draws:** none that runs today; double fits bitwise. **Gates:** for each family, 200 chains against double, on S7d's
   rule and two designs, one of them hard for the family (rare events, separated classes, a category of few rows); one
@@ -1552,7 +1551,7 @@ everything a user reads stay double.
 | factors, subsets, pooled factors, sparse columns | S7a to S7c | the row test on the lent list. No vector scoring: a test by bit set or rank has no gain shown |
 | missing values | all; vector S7e | a direction in the test |
 | monotone leaves | S7a to S7c, S7e; single S7h | sums alone |
-| linear, gp leaves | S7c; no single | rows by a counting pass; sums over covariates keep S3's loop |
+| linear leaves | S7c; no single | rows by a counting pass; sums over covariates keep S3's loop |
 | variance forest | S7f | |
 | `rule_gibbs`, grow-from-root, perturb, swap, change of an inner node | S7a the sums; S7c | the lent list |
 | DART, blocks, interactions | untouched | they choose a variable; no row is read |

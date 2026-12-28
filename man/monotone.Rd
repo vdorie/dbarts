@@ -146,8 +146,8 @@ monotone(directions, prior = c("joint", "leaf"))
   A constraint forces birth/death-only tree proposals (a \code{control}
   naming a non-default \code{proposal.probs} is then an error). The leaf
   scale is fixed: \code{k} is 2 unless another number is given, or a fixed
-  \code{sd} may be named, and a hyperprior on either is an error. Linear and
-  Gaussian-process leaves, variance forests, multi-forest models and
+  \code{sd} may be named, and a hyperprior on either is an error. Linear
+  leaves, variance forests, multi-forest models and
   \code{family = "multinomial"} are not supported under it. It may be
   combined with \code{\link{interactions}} and \code{\link{blocks}}.
 }

@@ -62,7 +62,7 @@ separates terms, parentheses group, `:` between terms is their product, and `1`,
   terms, and read as arithmetic they would be another basis.
 - `cbind()`: `+` is the one way to write several columns. The refusal says what to write, and says nothing where
   no sum of terms gives the same columns in the same order.
-- A term that calls `normal`, `fixed`, `student`, `cauchy`, `linear`, `gp`, `cgm`, `dart`, `chisq`, `chi`,
+- A term that calls `normal`, `fixed`, `student`, `cauchy`, `linear`, `cgm`, `dart`, `chisq`, `chi`,
   `invchi`, `forest` or `varianceForest`, whoever defines the function: a prior on a term may later be written
   so (dec-B272).
 

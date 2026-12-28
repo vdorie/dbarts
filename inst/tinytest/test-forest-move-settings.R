@@ -707,8 +707,8 @@ expect_true(any(grepl(
 
 # ---- a rule_gibbs share nothing can use ----
 
-# a share is refused where no forest taking it can use it: linear and gp leaves,
-# and the variance forest, which is all that reads the control's share where the
+# a share is refused where no forest taking it can use it: linear leaves, and
+# the variance forest, which is all that reads the control's share where the
 # mean forest states its own mixture
 gibbs <- c(birth_death = 0.5, change = 0.3, rule_gibbs = 0.2)
 noGibbs <- c(birth_death = 0.5, change = 0.5)
@@ -716,15 +716,10 @@ onLinear <- paste0(
   "'rule_gibbs' does nothing with linear leaves; give it 0 and its share to ",
   "another move"
 )
-onGP <- paste0(
-  "'rule_gibbs' does nothing with Gaussian-process leaves; give it 0 and its ",
-  "share to another move"
-)
 onVariance <- paste0(
   "'rule_gibbs' does nothing on the variance forest, which alone would take ",
   "the control's share; give it 0 on the control and its share to another move"
 )
-# one fitting call per leaf, since dbarts() reads the leaf prior as written
 linearFit <- function(control = ctl(), ...) {
   dbarts::dbarts(
     y ~ a + b + c,
@@ -735,64 +730,46 @@ linearFit <- function(control = ctl(), ...) {
     ...
   )
 }
-gpFit <- function(control = ctl(), ...) {
-  dbarts::dbarts(
-    y ~ a + b + c,
-    dat,
-    leaf.prior = gp("a"),
-    control = control,
-    n.trees = 3L,
-    ...
-  )
-}
 constantFit <- function(control) {
   dbarts::dbarts(y ~ a + b + c, dat, control = control, n.trees = 3L)
 }
-for (case in list(list(linearFit, onLinear), list(gpFit, onGP))) {
-  leafFit <- case[[1L]]
-  message <- case[[2L]]
-  info <- message
-  expect_error(leafFit(ctl(proposal.probs = gibbs)), message, fixed = TRUE)
-  expect_error(
-    leafFit(forests = list(forest(proposal.probs = gibbs))),
-    message,
-    fixed = TRUE
-  )
-  sampler <- leafFit()
-  before <- sampler$control
-  expect_error(
-    sampler$setControl(ctl(proposal.probs = gibbs)),
-    message,
-    fixed = TRUE,
-    info = info
-  )
-  expect_identical(sampler$control, before, info = info)
-  expect_error(
-    sampler$setForest(1L, proposal.probs = gibbs),
-    message,
-    fixed = TRUE,
-    info = info
-  )
-  expect_identical(sampler$getForest(1L)$proposal.probs, before@proposal.probs)
-  expect_error(
-    new(
-      "dbartsSampler",
-      ctl(proposal.probs = gibbs),
-      sampler$model,
-      sampler$data
-    ),
-    message,
-    fixed = TRUE,
-    info = info
-  )
-  record <- sampler$model
-  record@forests[[1L]]@moves <- list(
-    proposal.probs = dbarts::dbartsControl(
-      proposal.probs = gibbs
-    )@proposal.probs
-  )
-  expect_error(sampler$setModel(record), message, fixed = TRUE, info = info)
-}
+expect_error(linearFit(ctl(proposal.probs = gibbs)), onLinear, fixed = TRUE)
+expect_error(
+  linearFit(forests = list(forest(proposal.probs = gibbs))),
+  onLinear,
+  fixed = TRUE
+)
+sampler <- linearFit()
+before <- sampler$control
+expect_error(
+  sampler$setControl(ctl(proposal.probs = gibbs)),
+  onLinear,
+  fixed = TRUE
+)
+expect_identical(sampler$control, before)
+expect_error(
+  sampler$setForest(1L, proposal.probs = gibbs),
+  onLinear,
+  fixed = TRUE
+)
+expect_identical(sampler$getForest(1L)$proposal.probs, before@proposal.probs)
+expect_error(
+  new(
+    "dbartsSampler",
+    ctl(proposal.probs = gibbs),
+    sampler$model,
+    sampler$data
+  ),
+  onLinear,
+  fixed = TRUE
+)
+record <- sampler$model
+record@forests[[1L]]@moves <- list(
+  proposal.probs = dbarts::dbartsControl(
+    proposal.probs = gibbs
+  )@proposal.probs
+)
+expect_error(sampler$setModel(record), onLinear, fixed = TRUE)
 expect_error(
   dbarts::xbart(
     y ~ a + b + c,
@@ -862,43 +839,30 @@ expect_error(
   fixed = TRUE
 )
 expect_identical(apart$control@proposal.probs, ctl()@proposal.probs)
-rm(linearFit, gpFit, constantFit, leafFit, following, apart)
+rm(constantFit, following, apart)
 
 # ---- the remedy each refusal names, at each door that prints it ----
 
 # "give it 0 and its share to another move": birth_death takes it
 zeroed <- c(birth_death = 0.7, change = 0.3, rule_gibbs = 0)
-for (leaf in c("linear", "gp")) {
-  fit <- function(control = ctl(), ...) {
-    args <- list(
-      y ~ a + b + c,
-      dat,
-      leaf.prior = if (leaf == "linear") quote(linear("a")) else quote(gp("a")),
-      control = control,
-      n.trees = 3L,
-      ...
-    )
-    do.call(dbarts::dbarts, args)
-  }
-  expect_silent(fit(ctl(proposal.probs = zeroed)))
-  expect_silent(fit(forests = list(forest(proposal.probs = zeroed))))
-  sampler <- fit()
-  expect_silent(sampler$setControl(ctl(proposal.probs = zeroed)))
-  expect_silent(sampler$setForest(1L, proposal.probs = zeroed))
-  expect_silent(new(
-    "dbartsSampler",
-    ctl(proposal.probs = zeroed),
-    fit()$model,
-    sampler$data
-  ))
-  record <- sampler$model
-  record@forests[[1L]]@moves <- list(
-    proposal.probs = dbarts::dbartsControl(
-      proposal.probs = zeroed
-    )@proposal.probs
-  )
-  expect_silent(sampler$setModel(record))
-}
+expect_silent(linearFit(ctl(proposal.probs = zeroed)))
+expect_silent(linearFit(forests = list(forest(proposal.probs = zeroed))))
+sampler <- linearFit()
+expect_silent(sampler$setControl(ctl(proposal.probs = zeroed)))
+expect_silent(sampler$setForest(1L, proposal.probs = zeroed))
+expect_silent(new(
+  "dbartsSampler",
+  ctl(proposal.probs = zeroed),
+  linearFit()$model,
+  sampler$data
+))
+record <- sampler$model
+record@forests[[1L]]@moves <- list(
+  proposal.probs = dbarts::dbartsControl(
+    proposal.probs = zeroed
+  )@proposal.probs
+)
+expect_silent(sampler$setModel(record))
 expect_silent(invisible(dbarts::xbart(
   y ~ a + b + c,
   dat,
@@ -908,7 +872,7 @@ expect_silent(invisible(dbarts::xbart(
   n.trees = 3L,
   n.threads = 1L
 )))
-rm(fit, record, sampler)
+rm(linearFit, record, sampler)
 
 # the variance forest's own share, given the same way
 expect_silent(build("hetero", ctl(), variance = list(proposal.probs = zeroed)))

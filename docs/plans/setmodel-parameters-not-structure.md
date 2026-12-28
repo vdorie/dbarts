@@ -119,7 +119,7 @@ Run on e2f37f6d (shipped build, arm64 macOS; library scratch/libs/smp-plan, prob
   2 and 0.95 (TODO variance-forest-inherited-tree-prior). The engine has the Student-t and negative-binomial
   pieces below the facade ([`TResponse::restoreResidualDf`](../../src/bartcore/model.hpp),
   [`NBResponse::restoreShape`](../../src/bartcore/model.hpp)), the gp kernel only at creation and state install
-  ([`GPGaussianLeaf`](../../src/bartcore/model.hpp), [`Chain::lengthscaleStateFeasible`](../../src/bartcore/chain.hpp)),
+  (retired: [`GPGaussianLeaf`](../../src/bartcore/model.hpp), retired: [`Chain::lengthscaleStateFeasible`](../../src/bartcore/chain.hpp)),
   and DART's grid only at creation ([`DartPrior`](../../src/bartcore/model.hpp)).
 - Defect 1, the k column: fixed on main by 1e4dd72b (2026-10-11), which records k in `run()` whenever the first
   forest draws it at that run. Run: `setModel` from a fixed k of 2 to `chi(1.5, 2)` after 20 sweeps, live
@@ -244,7 +244,7 @@ periods) need no refusal until the migration moves them; this item adds none for
      and rebuilding the working response alone, as a state install does, would not draw before a run what
      creation draws.
    - gp lengthscale: per-column lengthscales installed as creation installs supplied ones, every chain's kernel
-     cache flushed ([`GPGaussianLeaf`](../../src/bartcore/model.hpp)'s `invalidateKernels`) before the next
+     cache flushed (retired: [`GPGaussianLeaf`](../../src/bartcore/model.hpp)'s `invalidateKernels`) before the next
      sweep. A model that states no lengthscale states no change: the value in force stays, the one the data
      object's standardization records, and nothing is re-derived, so `$setModel(power)` after `$setPredictor` or
      `$setResponse` neither moves a call main honors nor newly refuses one (call 14). A stated change is

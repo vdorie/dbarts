@@ -299,45 +299,10 @@ choice is made once per column and a later change would relayout nothing.
 
 ## GP leaf max leaf size
 
-Value 256, at [`maxLeafSize_`](../../src/bartcore/model.hpp), set from
-[`gp`](../../R/model.R)'s max.leaf.size argument, so unlike the other engine
-constants this one is already settable. Origin: the four call sites in
-[`GPGaussianLeaf`](../../src/bartcore/model.hpp) abandon the Gaussian process
-and score a leaf as a constant leaf above it, the GP draw being cubic in the
-leaf's member count. dec-B110 asks how much of a fit that silently disables.
-
-The sweep is
-["Measures maxLeafSize_"](../../benchmarks/R/constant-gp-max-leaf-size.R),
-n = 1200, 20 trees, 60 iterations, two designated columns. The grid is small
-because the 1024 arm is cubic in a leaf that can hold most of the design.
-
-| max.leaf.size | msec/iter | share of leaves fallen back | share of ROWS in a fallen-back leaf | rmse |
-|---|---|---|---|---|
-| 128 | 2.702 | 0.7076 | 0.9522 | 0.2082 |
-| 256 | 21.984 | 0.4447 | 0.8277 | 0.1961 |
-| 512 | 276.354 | 0.2558 | 0.5629 | 0.1876 |
-| 1024 | 2232.528 | 0.1058 | 0.2840 | 0.1900 |
-
-At the shipped default, 83 percent of training rows sit in a leaf that took
-the constant-leaf path: a fit asked for GP leaves is mostly not getting them,
-and nothing today says so. Raising the ceiling fixes that and costs 8 to 12x
-per doubling, the cubic law plus the shrinking fallback share. The rmse gain
-is real but small and flattens by 512.
-
-Verdict: BINDS, in both directions. The default silently disables the model
-on most of the data, and moving it is unaffordable by a factor of ten per
-step - which is the case for dec-B110's counter and warning: a user needs to
-be told which regime the fit landed in.
-
-The counter and the warning are built. Each of the four entry points bumps
-[`GPGaussianLeaf`](../../src/bartcore/model.hpp)'s `tally_`, a plain per-leaf
-pair of counters (one leaf per forest per chain, so no atomic and no shared
-line), summed at packaging through
-[`SamplerBase::gpFallbackTally`](../../src/bartcore/facade.hpp); the pair
-rides the run as a `gp.fallback` attribute and the packaged fit as
-`gp.fallback`, and [`warnOnGPFallback`](../../R/bartcore.R) warns above the
-quarter-share threshold dec-B110's fork names, the share included. The cap
-itself was already settable and its default is unmoved.
+Gone with the leaves it bounded ([gp-leaves.md](gp-leaves.md)). At the default
+of 256 rows, 83 percent of the training rows sat in a leaf that had fallen
+back to a constant. The measurement is
+[docs/design/engine-constants.md:300-339](https://github.com/vdorie/dbarts/blob/fb536f0ab73b54067b4bd8aa495336da11091d43/docs/design/engine-constants.md#L300-L339).
 
 ## Person-period row cap
 

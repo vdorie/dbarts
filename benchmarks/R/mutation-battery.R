@@ -106,8 +106,8 @@ kTinytest <- function(testFile) {
 }
 
 ## ---- the mutation list -----------------------------------------------------
-## KILL_EXPECTED entries m01-m16 are the 16 poisons of the July sweep, all
-## still live (none retired: every site below was re-derived by symbol and
+## KILL_EXPECTED entries m01-m15 are the poisons of the July sweep whose code
+## is still here (m16 went with the leaf it was in; every other site below was re-derived by symbol and
 ## still encodes the same semantic breakage, though several moved file or
 ## function under refactors - e.g. the BCF glue left chain.hpp for the new
 ## combiner.hpp). m17-m20 extend the battery to R/. m21-m23 are the
@@ -337,16 +337,6 @@ mutations <- list(
     "KILL_EXPECTED",
     kScript("benchmarks/R/linear-exact.R"),
     "poison 15: linear leaf's branch marginal (score side only) drops sigma^2 from the ridge (was model.hpp:304, then anchored on the zero-weight guard until the leaf gained its Cholesky switch); gate-hardening-1.0 sub-item 4 added linear-exact.R for exactly this"
-  ),
-
-  mk(
-    "m16",
-    "src/bartcore/model.hpp",
-    "      logDetNoise += logNoise(residualVariance, w);\n      if (!vague) cholV_[r * numObs + r] += residualVariance / w;",
-    "      logDetNoise += std::log(residualVariance);\n      if (!vague) cholV_[r * numObs + r] += residualVariance;",
-    "KILL_EXPECTED",
-    kEquiv("wtgp"),
-    "poison 16: GP leaf's weighted score-path nugget drops /w_i (was model.hpp:721, the zero-weight fallback path stays clean); gate-hardening-1.0 sub-item 2 added the wtgp scenario for exactly this"
   ),
 
   mk(
@@ -959,7 +949,6 @@ mutations <- c(
       c(
         kTests(
           "test-linear-leaves.R",
-          "test-gp-leaves.R",
           "test-composition-sequences.R"
         ),
         kCpp()
@@ -1184,8 +1173,7 @@ mutations <- c(
       "missing-value completion: a state's kept draws keep the directions they lack while its live trees draw theirs; killed by the mutation fuzzer's arrival check (its kept draws) and by testStateMissingRecord"
     ),
     ## m93-m98 and m101: the Polya-Gamma rule's broken builds, each a step
-    ## that would not keep a row's conditional; m99 and m100: the gp leaf's
-    ## precision form.
+    ## that would not keep a row's conditional.
     r3(
       "m93",
       "src/bartcore/model.hpp",
@@ -1239,22 +1227,6 @@ mutations <- c(
       "switch (select(row, b, psi, marked || omega > 0.25 * b)) {",
       c(kGeweke("binomial-rule"), kCppSuite("pgrows")),
       "per-row rule: the choice between the step and a fresh draw reads the row's omega"
-    ),
-    r3(
-      "m99",
-      "src/bartcore/model.hpp",
-      "      vectorScratch_[a] = rootPrecision_[a] * y[i];",
-      "      vectorScratch_[a] = 0.0 * rootPrecision_[a] * y[i];",
-      kCppSuite("model"),
-      "gp leaf: the precision-form score drops the rows' linear term w z / sigma^2"
-    ),
-    r3(
-      "m100",
-      "src/bartcore/model.hpp",
-      "                          ext_rng_simulateStandardNormal(rng);\n    }\n    solveLowerTriangular(cholV_.data(), numPos, vectorScratch_.data());",
-      "                          0.0 * ext_rng_simulateStandardNormal(rng);\n    }\n    solveLowerTriangular(cholV_.data(), numPos, vectorScratch_.data());",
-      kCppSuite("model"),
-      "gp leaf: the precision-form draw drops its noise, so a leaf holding an overflowing row draws its mean"
     ),
     r3(
       "m101",

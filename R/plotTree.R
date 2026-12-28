@@ -198,10 +198,6 @@ plotNode <- function(node, sampler, plotPars) {
           collapse = ""
         )
       )
-    } else if (is.na(node$value[1L])) {
-      # a function-valued (gp) leaf: the fit varies within the node and
-      # rides prediction only
-      expr1 <- "gp"
     } else {
       expr1 <- expression(mu == b)
       expr1[[1]][[3]] <- signif(node$value[1L], 3)

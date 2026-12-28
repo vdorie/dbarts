@@ -293,8 +293,7 @@ fits <- list(
     y ~ x1 + x2,
     d,
     leaf.prior = linear(columns = "x1", k = chi(1.5, 2))
-  )),
-  gp = quote(bart(y ~ x1 + x2, d, leaf.prior = gp("x1", k = chi(1.5, 2))))
+  ))
 )
 quantities <- list(
   gaussian = c("fitted values", "sigma", "leaf values"),
@@ -303,8 +302,7 @@ quantities <- list(
   monotone = "fitted values",
   probit = c("fitted values", "leaf values"),
   logistic = c("fitted values", "leaf values"),
-  linear = c("fitted values", "leaf values", "linear leaves"),
-  gp = c("fitted values", "leaf values")
+  linear = c("fitted values", "leaf values", "linear leaves")
 )
 small <- list(
   n.trees = 5L,

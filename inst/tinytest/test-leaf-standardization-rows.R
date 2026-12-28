@@ -1,13 +1,11 @@
-# A linear or gp leaf's covariate center and scale, and the lengthscale a gp
-# leaf derives with them, are read from the rows in the likelihood wherever
-# the sampler derives them: rows of positive weight that no mask switches
-# off, each counting in full. Where those hold fewer than two distinct values
-# of a covariate a derivation (creation, setData, an xbart fold) is refused,
-# a gp leaf whose lengthscale is stated taking the placeholder, and a
-# re-derivation (setPredictor with updateStandardization = TRUE) keeps that
-# covariate's numbers, warning once per sampler. Where fewer than two rows are
-# in, a derivation reads every row instead, under the creation warning. Every
-# literal is taken in R over the rows named.
+# A linear leaf's covariate center and scale are read from the rows in the
+# likelihood wherever the sampler derives them: rows of positive weight that no
+# mask switches off, each counting in full. Where those hold fewer than two
+# distinct values of a covariate a derivation (creation, setData, an xbart
+# fold) is refused, and a re-derivation (setPredictor with updateStandardization
+# = TRUE) keeps that covariate's numbers, warning once per sampler. Where fewer
+# than two rows are in, a derivation reads every row instead, under the creation
+# warning. Every literal is taken in R over the rows named.
 
 source(
   system.file("common", "reload.R", package = "dbarts"),
@@ -81,29 +79,10 @@ readerOf <- function(s) {
     FALSE
   )$standardization[[1L]]
 }
-# the median pairwise distance of standardized values, subsampled to at most
-# 512 by a stride over the rows read, a missing value counted at 0
-heuristic <- function(u) {
-  u[is.na(u)] <- 0
-  m <- length(u)
-  values <- u[seq(1L, m, by = 1L + (m - 1L) %/% 512L)]
-  if (length(values) < 2L) {
-    return(1)
-  }
-  distances <- abs(outer(values, values, "-"))
-  middle <- stats::median(distances[lower.tri(distances)])
-  if (middle > 0) middle else 1
-}
-# a covariate's center, scale and heuristic lengthscale over the rows read
-literal <- function(values, rows = seq_along(values), gp = FALSE) {
+# a covariate's center and scale over the rows read
+literal <- function(values, rows = seq_along(values)) {
   read <- values[rows]
-  center <- mean(read, na.rm = TRUE)
-  scale <- stats::sd(read, na.rm = TRUE)
-  result <- list(center = center, scale = scale)
-  if (gp) {
-    result$lengthscale <- heuristic((read - center) / scale)
-  }
-  result
+  list(center = mean(read, na.rm = TRUE), scale = stats::sd(read, na.rm = TRUE))
 }
 expectRecord <- function(s, expected, info) {
   expect_equal(recordOf(s), expected, tolerance = 1e-12, info = info)
@@ -139,25 +118,18 @@ for (kind in names(families)) {
   } else if (rowsOut) {
     w
   }
-  for (gp in c(FALSE, TRUE)) {
-    info <- paste(kind, if (gp) "gp" else "linear")
-    s <- make(
-      kind,
-      weights,
-      if (gp) dbartsPriors$gp("x1") else dbartsPriors$linear("x1")
-    )
-    if (kind == "hazard.probit") {
-      # the person-period rows of the subjects in, as the expansion lays them
-      rows <- model.frame(s$data)[["(weights)"]] != 0
-      expected <- literal(dbarts:::dataPredictors(s$data)[, "x1"], rows, gp)
-    } else if (kind == "logistic") {
-      # counts of 2: every row read twice, as the data written out
-      expected <- literal(rep(x1, 2L), gp = gp)
-    } else {
-      expected <- literal(x1, if (rowsOut) inRows else seq_len(n), gp)
-    }
-    expectRecord(s, expected, info)
+  s <- make(kind, weights)
+  if (kind == "hazard.probit") {
+    # the person-period rows of the subjects in, as the expansion lays them
+    rows <- model.frame(s$data)[["(weights)"]] != 0
+    expected <- literal(dbarts:::dataPredictors(s$data)[, "x1"], rows)
+  } else if (kind == "logistic") {
+    # counts of 2: every row read twice, as the data written out
+    expected <- literal(rep(x1, 2L))
+  } else {
+    expected <- literal(x1, if (rowsOut) inRows else seq_len(n))
   }
+  expectRecord(s, expected, kind)
 }
 # under a family with rows out the every-row numbers are not the rows in's
 expect_true(abs(literal(x1)$center - literal(x1, inRows)$center) > 1)
@@ -165,49 +137,36 @@ expect_true(abs(literal(x1)$center - literal(x1, inRows)$center) > 1)
 # fractional weights: membership, never size
 fractional <- c(rep(c(0.001, 3), 50L), rep(0, 100L))
 expect_warning(
-  fractionalFit <- make(
-    weights = fractional,
-    leaf.prior = dbartsPriors$gp("x1")
-  ),
+  fractionalFit <- make(weights = fractional),
   "rows with 'weights' of 0 are left out of the likelihood",
   strict = TRUE
 )
-expectRecord(
-  fractionalFit,
-  literal(x1, inRows, gp = TRUE),
-  "fractional weights"
-)
+expectRecord(fractionalFit, literal(x1, inRows), "fractional weights")
 # the subset twin: rows at weight 0 take the numbers a fit on the rows in has
-for (prior in list(dbartsPriors$linear("x1"), dbartsPriors$gp("x1"))) {
-  expect_identical(
-    recordOf(make(weights = w, leaf.prior = prior)),
-    recordOf(dbarts::dbarts(
-      x[inRows, ],
-      y[inRows],
-      leaf.prior = prior,
-      control = controlWith(),
-      n.trees = 10L
-    ))
-  )
-}
+expect_identical(
+  recordOf(make(weights = w)),
+  recordOf(dbarts::dbarts(
+    x[inRows, ],
+    y[inRows],
+    leaf.prior = dbartsPriors$linear("x1"),
+    control = controlWith(),
+    n.trees = 10L
+  ))
+)
 # every row in and every covariate spread: the every-row numbers, as before
 for (kind in names(families)) {
   expectRecord(
     make(
       kind,
       if (kind == "logistic") rep(2, n),
-      dbartsPriors$gp(c("x1", "x2"))
+      dbartsPriors$linear(c("x1", "x2"))
     ),
     if (kind == "hazard.probit") {
       s <- make(kind, NULL, dbartsPriors$linear("x1"))
       expanded <- dbarts:::dataPredictors(s$data)
       list(
         center = c(mean(expanded[, "x1"]), mean(expanded[, "x2"])),
-        scale = c(stats::sd(expanded[, "x1"]), stats::sd(expanded[, "x2"])),
-        lengthscale = c(
-          heuristic(scale(expanded[, "x1"])[, 1L]),
-          heuristic(scale(expanded[, "x2"])[, 1L])
-        )
+        scale = c(stats::sd(expanded[, "x1"]), stats::sd(expanded[, "x2"]))
       )
     } else {
       # logistic's counts of 2 read every row twice, as the data written out
@@ -216,11 +175,7 @@ for (kind in names(families)) {
       x2Read <- rep(x2, copies)
       list(
         center = c(mean(x1Read), mean(x2Read)),
-        scale = c(stats::sd(x1Read), stats::sd(x2Read)),
-        lengthscale = c(
-          heuristic(scale(x1Read)[, 1L]),
-          heuristic(scale(x2Read)[, 1L])
-        )
+        scale = c(stats::sd(x1Read), stats::sd(x2Read))
       )
     },
     paste("every row in,", kind)
@@ -278,15 +233,6 @@ expectRecord(
   literal(dbarts:::dataPredictors(made$value$data)[, "x1"]),
   "hazard.probit"
 )
-# a gp leaf says so as a linear one does
-for (kind in c("gaussian", "probit")) {
-  made <- fallbacks(make(kind, none, dbartsPriors$gp("x1")))
-  expect_identical(
-    made$warnings,
-    if (kind == "probit") leafOnly else joint,
-    info = paste("gp,", kind)
-  )
-}
 # an unnamed column is the leaf covariate in its column
 made <- fallbacks(make(
   data = unname(x),
@@ -367,20 +313,15 @@ expect_error(
 
 oneValueIn <- x
 oneValueIn[inRows, "x1"] <- 2
-refusalOf <- function(holds, count, gp = FALSE) {
+refusalOf <- function(holds, count) {
   paste0(
     "the leaf covariate \"x1\" ",
     holds,
     " over the rows in the likelihood (",
     count,
     " of 200 observations are in it), so its center and scale cannot be ",
-    "taken from them; ",
-    if (gp) {
-      "state its lengthscale in gp(), drop it from gp(), "
-    } else {
-      "drop it from linear(), "
-    },
-    "or change the rows in (the weights or subset)"
+    "taken from them; drop it from linear(), or change the rows in (the ",
+    "weights or subset)"
   )
 }
 missingIn <- x
@@ -408,71 +349,41 @@ cases <- list(
 )
 for (label in names(cases)) {
   case <- cases[[label]]
-  for (gp in c(FALSE, TRUE)) {
-    prior <- if (gp) dbartsPriors$gp("x1") else dbartsPriors$linear("x1")
-    message <- refusalOf(case$holds, case$count, gp)
-    expect_error(
-      suppressWarnings(make(
-        data = case$data,
-        weights = case$w,
-        leaf.prior = prior
-      )),
-      message,
-      fixed = TRUE,
-      info = label
-    )
-    expect_error(
-      suppressWarnings(bart(
-        case$data,
-        y,
-        weights = case$w,
-        leaf.prior = prior,
-        n.chains = 1L,
-        n.threads = 1L,
-        verbose = FALSE
-      )),
-      message,
-      fixed = TRUE,
-      info = label
-    )
-    spec <- suppressWarnings(dbartsSpec(
-      dbartsData(case$data, yBinary, weights = case$w),
-      control = controlWith(),
-      leaf.prior = prior,
-      family = "probit",
-      n.trees = 10L
-    ))
-    expect_error(
-      new("dbartsSampler", spec$control, spec$model, spec$data),
-      message,
-      fixed = TRUE,
-      info = label
-    )
-  }
-  # a gp leaf whose lengthscale is stated takes the placeholder: the one
-  # value, divided by 1
-  stated <- suppressWarnings(make(
-    data = case$data,
-    weights = case$w,
-    leaf.prior = dbartsPriors$gp("x1", lengthscale = 0.7)
+  message <- refusalOf(case$holds, case$count)
+  expect_error(
+    suppressWarnings(make(data = case$data, weights = case$w)),
+    message,
+    fixed = TRUE,
+    info = label
+  )
+  expect_error(
+    suppressWarnings(bart(
+      case$data,
+      y,
+      weights = case$w,
+      leaf.prior = dbartsPriors$linear("x1"),
+      n.chains = 1L,
+      n.threads = 1L,
+      verbose = FALSE
+    )),
+    message,
+    fixed = TRUE,
+    info = label
+  )
+  spec <- suppressWarnings(dbartsSpec(
+    dbartsData(case$data, yBinary, weights = case$w),
+    control = controlWith(),
+    leaf.prior = dbartsPriors$linear("x1"),
+    family = "probit",
+    n.trees = 10L
   ))
-  record <- recordOf(stated)
-  expect_identical(names(record), c("center", "scale"), info = label)
-  expect_true(all(is.finite(sweeps(stated))), info = label)
+  expect_error(
+    new("dbartsSampler", spec$control, spec$model, spec$data),
+    message,
+    fixed = TRUE,
+    info = label
+  )
 }
-# its record: the value at its center, NA where no row in the likelihood has
-# spread, the rows out read off it or not
-stated <- make(
-  data = flat,
-  leaf.prior = dbartsPriors$gp("x1", lengthscale = 0.7)
-)
-expect_identical(recordOf(stated), list(center = 0.5, scale = NA_real_))
-stated <- make(
-  data = oneValueIn,
-  weights = w,
-  leaf.prior = dbartsPriors$gp("x1", lengthscale = 0.7)
-)
-expect_identical(recordOf(stated), list(center = 2, scale = NA_real_))
 # one row in leaves the response one value, so its scale and the leaf's
 # numbers are read from every row, said in one text (dec-B309), through
 # dbarts() and bart(), under Student-t and under nbinom's mask, in the words
@@ -495,34 +406,31 @@ oneRowLeafOf <- function(count) {
   )
 }
 oneRowLeaf <- oneRowLeafOf(200L)
-for (gp in c(FALSE, TRUE)) {
-  prior <- if (gp) dbartsPriors$gp("x1") else dbartsPriors$linear("x1")
-  for (kind in c("gaussian", "student")) {
-    made <- fallbacks(make(kind, weights = oneIn, leaf.prior = prior))
-    expect_identical(made$warnings, oneRow, info = paste(kind, "gp", gp))
-    expectRecord(
-      made$value,
-      literal(x1, gp = gp),
-      paste("one row in,", kind, "gp", gp)
-    )
-  }
-  viaBart <- fallbacks(bart(
-    x,
-    y,
-    weights = oneIn,
-    leaf.prior = prior,
-    n.trees = 5L,
-    n.samples = 2L,
-    n.burn = 0L,
-    n.chains = 1L,
-    n.threads = 1L,
-    seed = 2L,
-    verbose = FALSE
-  ))
-  expect_identical(viaBart$warnings, oneRow, info = paste("bart, gp", gp))
-  made <- fallbacks(make("probit", oneIn, prior))
-  expect_identical(made$warnings, oneRowLeaf, info = paste("probit, gp", gp))
+for (kind in c("gaussian", "student")) {
+  made <- fallbacks(make(kind, weights = oneIn))
+  expect_identical(made$warnings, oneRow, info = kind)
+  expectRecord(
+    made$value,
+    literal(x1),
+    paste("one row in,", kind)
+  )
 }
+viaBart <- fallbacks(bart(
+  x,
+  y,
+  weights = oneIn,
+  leaf.prior = dbartsPriors$linear("x1"),
+  n.trees = 5L,
+  n.samples = 2L,
+  n.burn = 0L,
+  n.chains = 1L,
+  n.threads = 1L,
+  seed = 2L,
+  verbose = FALSE
+))
+expect_identical(viaBart$warnings, oneRow)
+made <- fallbacks(make("probit", oneIn))
+expect_identical(made$warnings, oneRowLeaf)
 made <- fallbacks(make("nbinom", oneIn))
 expect_identical(made$warnings, noSigma(oneRow))
 expectRecord(made$value, literal(x1), "one row in, nbinom")
@@ -620,29 +528,26 @@ oneSubjectOf <- function(count) {
   )
 }
 for (kind in c("probit", "ordinal", "hazard.probit")) {
-  for (gp in c(FALSE, TRUE)) {
-    info <- paste("one row in,", kind, if (gp) "gp" else "linear")
-    prior <- if (gp) dbartsPriors$gp("x1") else dbartsPriors$linear("x1")
-    made <- fallbacks(make(kind, oneIn, prior))
-    expect_identical(
-      made$warnings,
-      if (kind == "hazard.probit") oneSubjectOf(n) else oneRowLeaf,
-      info = info
-    )
-    # a hazard fit's one subject in at time 1 takes one period, one row each
-    expect_identical(
-      length(dbarts:::dataResponse(made$value$data)),
-      n,
-      info = info
-    )
-    expectRecord(
-      made$value,
-      literal(dbarts:::dataPredictors(made$value$data)[, "x1"], gp = gp),
-      info
-    )
-    expect_identical(allRowsFlag(made$value), TRUE, info = info)
-    expect_true(all(is.finite(sweeps(made$value))), info = info)
-  }
+  info <- paste("one row in,", kind)
+  made <- fallbacks(make(kind, oneIn))
+  expect_identical(
+    made$warnings,
+    if (kind == "hazard.probit") oneSubjectOf(n) else oneRowLeaf,
+    info = info
+  )
+  # a hazard fit's one subject in at time 1 takes one period, one row each
+  expect_identical(
+    length(dbarts:::dataResponse(made$value$data)),
+    n,
+    info = info
+  )
+  expectRecord(
+    made$value,
+    literal(dbarts:::dataPredictors(made$value$data)[, "x1"]),
+    info
+  )
+  expect_identical(allRowsFlag(made$value), TRUE, info = info)
+  expect_true(all(is.finite(sweeps(made$value))), info = info)
   # a setData that derives over one row in says so, last, as creation does
   s <- make(kind)
   values <- dbarts:::dataPredictors(s$data)
@@ -693,7 +598,7 @@ expectRecord(byHand$value, literal(x1), "one row in by hand, probit")
 spec <- dbartsSpec(
   dbartsData(x, yBinary),
   control = controlWith(),
-  leaf.prior = dbartsPriors$gp("x1"),
+  leaf.prior = dbartsPriors$linear("x1"),
   family = "logistic",
   n.trees = 10L,
   active = oneIn
@@ -712,7 +617,7 @@ oneRowMask <- sub(
   fixed = TRUE
 )
 expect_identical(made$warnings, oneRowMask)
-expectRecord(made$value, literal(x1, gp = TRUE), "one row in, logistic")
+expectRecord(made$value, literal(x1), "one row in, logistic")
 aftFit <- make("aft")
 aftData <- aftFit$data
 aftData@standardization <- NULL
@@ -734,15 +639,6 @@ expect_true(grepl(
   made$warnings
 ))
 expectRecord(made$value, literal(x1), "one row in, aft")
-# a gp leaf whose lengthscale is stated reads every row as well, where the
-# one value took the placeholder before
-made <- fallbacks(make(
-  "probit",
-  oneIn,
-  dbartsPriors$gp("x1", lengthscale = 0.7)
-))
-expect_identical(made$warnings, oneRowLeaf)
-expectRecord(made$value, literal(x1), "one row in, stated lengthscale")
 # the one row in missing the covariate, and several covariates named together
 missingOne <- x
 missingOne[1L, "x1"] <- NA
@@ -832,44 +728,6 @@ expect_identical(
   )
 )
 expectRecord(s, literal(x1), "setData deriving the range, one y in")
-# a covariate constant over every row takes the placeholder under a stated
-# lengthscale and is named in no fallback text, at no row in or one; alone,
-# nothing is read from every row and nothing is said
-flatFirst <- cbind(x1 = rep(0.5, n), x2 = x2)
-for (rows in list(none, oneIn)) {
-  info <- paste("stated gp, constant x1,", sum(rows), "in")
-  made <- fallbacks(make(
-    "probit",
-    rows,
-    dbartsPriors$gp(c("x1", "x2"), lengthscale = c(0.7, 0.7)),
-    data = flatFirst
-  ))
-  expect_identical(
-    made$warnings,
-    sub(
-      "\"x1\"",
-      "\"x2\"",
-      if (sum(rows) == 1) oneRowLeaf else leafOnly,
-      fixed = TRUE
-    ),
-    info = info
-  )
-  expect_equal(
-    recordOf(made$value),
-    list(center = c(0.5, mean(x2)), scale = c(NA, sd(x2))),
-    tolerance = 1e-12,
-    info = info
-  )
-  expect_identical(allRowsFlag(made$value), c(FALSE, TRUE), info = info)
-}
-made <- fallbacks(make(
-  "probit",
-  oneIn,
-  dbartsPriors$gp("x1", lengthscale = 0.7),
-  data = flatFirst
-))
-expect_identical(made$warnings, character())
-expect_identical(recordOf(made$value), list(center = 0.5, scale = NA_real_))
 
 # ---- a hazard fit counts subjects (dec-B489) -----------------------------------
 
@@ -1117,53 +975,46 @@ setterOf <- function(s, setter) {
 }
 # over subjects 4 and 5 the period's center is 2.78 and its scale 1.39;
 # subject 5 alone, five periods, would read it at 3 and 1.58
-for (gp in c(FALSE, TRUE)) {
-  leaf <- if (gp) {
-    dbartsPriors$gp(c("x1", "period"))
+for (setter in c("setActiveRows", "setWeights")) {
+  info <- setter
+  s <- hazardFit(subjectIn(4:5), leaf = dbartsPriors$linear(c("x1", "period")))
+  before <- recordOf(s)
+  expect_equal(
+    before$center[[2L]],
+    mean(dbarts:::dataPredictors(s$data)[rowsInOf(s), "period"]),
+    tolerance = 1e-12,
+    info = info
+  )
+  made <- fallbacks(setterOf(s, setter)(
+    subjectRows(s, 5L),
+    updateStandardization = TRUE
+  ))
+  expect_identical(made$warnings, keptText(1L, both), info = info)
+  expect_identical(recordOf(s), before, info = info)
+  expect_identical(recordOf(s), readerOf(s), info = info)
+  expect_true(all(is.finite(sweeps(s))), info = info)
+  # once per sampler: said again by neither setter, and by a copy
+  for (again in c("setActiveRows", "setWeights")) {
+    made <- fallbacks(setterOf(s, again)(
+      subjectRows(s, 7L),
+      updateStandardization = TRUE
+    ))
+    expect_identical(made$warnings, character(), info = info)
+  }
+  expect_identical(recordOf(s), before, info = info)
+  # the weights and the mask compose, so the copy clears the other channel
+  # first, leaving subject 5 in
+  copied <- s$copy()
+  if (setter == "setWeights") {
+    copied$setActiveRows(NULL)
   } else {
-    dbartsPriors$linear(c("x1", "period"))
+    copied$setWeights(rep(1, 180L))
   }
-  for (setter in c("setActiveRows", "setWeights")) {
-    info <- paste(setter, if (gp) "gp" else "linear")
-    s <- hazardFit(subjectIn(4:5), leaf = leaf)
-    before <- recordOf(s)
-    expect_equal(
-      before$center[[2L]],
-      mean(dbarts:::dataPredictors(s$data)[rowsInOf(s), "period"]),
-      tolerance = 1e-12,
-      info = info
-    )
-    made <- fallbacks(setterOf(s, setter)(
-      subjectRows(s, 5L),
-      updateStandardization = TRUE
-    ))
-    expect_identical(made$warnings, keptText(1L, both), info = info)
-    expect_identical(recordOf(s), before, info = info)
-    expect_identical(recordOf(s), readerOf(s), info = info)
-    expect_true(all(is.finite(sweeps(s))), info = info)
-    # once per sampler: said again by neither setter, and by a copy
-    for (again in c("setActiveRows", "setWeights")) {
-      made <- fallbacks(setterOf(s, again)(
-        subjectRows(s, 7L),
-        updateStandardization = TRUE
-      ))
-      expect_identical(made$warnings, character(), info = info)
-    }
-    expect_identical(recordOf(s), before, info = info)
-    # the weights and the mask compose, so the copy clears the other channel
-    # first, leaving subject 5 in
-    copied <- s$copy()
-    if (setter == "setWeights") {
-      copied$setActiveRows(NULL)
-    } else {
-      copied$setWeights(rep(1, 180L))
-    }
-    made <- fallbacks(setterOf(copied, setter)(
-      subjectRows(copied, 5L),
-      updateStandardization = TRUE
-    ))
-    expect_identical(made$warnings, keptText(1L, both), info = info)
-  }
+  made <- fallbacks(setterOf(copied, setter)(
+    subjectRows(copied, 5L),
+    updateStandardization = TRUE
+  ))
+  expect_identical(made$warnings, keptText(1L, both), info = info)
 }
 # the period alone, and x1 alone, which one subject holds at one value; no
 # subject in
@@ -1284,37 +1135,30 @@ atSubject5 <- function(leaf, data = subjects) {
   s
 }
 periodText <- "the center and scale of \"period\""
-for (gp in c(FALSE, TRUE)) {
-  leaf <- if (gp) {
-    dbartsPriors$gp(c("x1", "period"))
-  } else {
-    dbartsPriors$linear(c("x1", "period"))
-  }
-  for (door in c("matrix", "period")) {
-    info <- paste("setPredictor,", door, if (gp) "gp" else "linear")
-    s <- atSubject5(leaf)
-    before <- recordOf(s)
-    design <- as.matrix(dbarts:::dataPredictors(s$data))
-    made <- fallbacks(
-      if (door == "matrix") {
-        s$setPredictor(design, updateStandardization = TRUE)
-      } else {
-        s$setPredictor(
-          design[, "period"],
-          "period",
-          updateStandardization = TRUE
-        )
-      }
-    )
-    expect_identical(
-      made$warnings,
-      keptText(1L, if (door == "matrix") both else periodText),
-      info = info
-    )
-    expect_identical(recordOf(s), before, info = info)
-    expect_identical(recordOf(s), readerOf(s), info = info)
-    expect_true(all(is.finite(sweeps(s))), info = info)
-  }
+for (door in c("matrix", "period")) {
+  info <- paste("setPredictor,", door)
+  s <- atSubject5(dbartsPriors$linear(c("x1", "period")))
+  before <- recordOf(s)
+  design <- as.matrix(dbarts:::dataPredictors(s$data))
+  made <- fallbacks(
+    if (door == "matrix") {
+      s$setPredictor(design, updateStandardization = TRUE)
+    } else {
+      s$setPredictor(
+        design[, "period"],
+        "period",
+        updateStandardization = TRUE
+      )
+    }
+  )
+  expect_identical(
+    made$warnings,
+    keptText(1L, if (door == "matrix") both else periodText),
+    info = info
+  )
+  expect_identical(recordOf(s), before, info = info)
+  expect_identical(recordOf(s), readerOf(s), info = info)
+  expect_true(all(is.finite(sweeps(s))), info = info)
 }
 # a leaf on the period alone, which subject 5 alone would read at 3 and 1.58
 s <- atSubject5(dbartsPriors$linear("period"))
@@ -1855,13 +1699,12 @@ expect_error(
 
 # ---- missing values among the rows in -----------------------------------------
 
-# the moments over the observed rows in, the heuristic counting a missing row
-# in at 0
+# the moments over the observed rows in
 withNA <- x
 withNA[c(3L, 40L, 150L), "x1"] <- NA
 expectRecord(
-  make(data = withNA, weights = w, leaf.prior = dbartsPriors$gp("x1")),
-  literal(withNA[, "x1"], inRows, gp = TRUE),
+  make(data = withNA, weights = w),
+  literal(withNA[, "x1"], inRows),
   "missing among the rows in"
 )
 
@@ -2244,20 +2087,6 @@ expect_error(
 )
 expect_identical(recordOf(s), before)
 expect_identical(readerOf(s), before)
-# a gp leaf whose lengthscale is stated takes the placeholder at a setData
-# that derives, at NULL and at TRUE, recorded as no spread: the rows in hold
-# one value
-for (argument in list(NULL, TRUE)) {
-  s <- make(
-    weights = w,
-    leaf.prior = dbartsPriors$gp(c("x1", "x2"), lengthscale = c(1, 1))
-  )
-  s$setData(dbartsData(twoAt, y, weights = w), updateStandardization = argument)
-  record <- recordOf(s)
-  expect_identical(record$center[[2L]], 0.25)
-  expect_identical(record$scale[[2L]], NA_real_)
-  expect_equal(record$center[[1L]], mean(x1[inRows]), tolerance = 1e-12)
-}
 # a refused setData leaves the mask in force: a later derivation reads the
 # rows it keeps
 s <- make("probit", w, dbartsPriors$linear(c("x1", "x2")))
@@ -2284,50 +2113,33 @@ expectRecord(s, literal(x1, inRows), "probit, its own data object")
 
 # ---- the record through copies and reloads ---------------------------------
 
-for (prior in list(dbartsPriors$linear("x1"), dbartsPriors$gp("x1"))) {
-  source <- make("probit", w, prior, keepTrees = TRUE, updateState = TRUE)
-  invisible(source$run(5L, 5L))
-  record <- recordOf(source)
-  expect_equal(
-    record,
-    literal(x1, inRows, is(prior, "dbartsGPPrior")),
-    tolerance = 1e-12
-  )
-  copied <- source$copy()
-  routes <- list(
-    copy = copied,
-    "copy of a copy" = copied$copy(),
-    reload = reloadOf(source),
-    "reload of a copy" = reloadOf(copied)
-  )
-  # every route is made before the source draws on
-  drawn <- sweeps(source)
-  for (label in names(routes)) {
-    route <- routes[[label]]
-    expect_identical(recordOf(route), record, info = label)
-    expect_identical(readerOf(route), record, info = label)
-    # the live fits are rebuilt from the trees, to rounding
-    expect_equal(sweeps(route), drawn, tolerance = 1e-10, info = label)
-  }
-  fromData <- new("dbartsSampler", source$control, source$model, source$data)
-  expect_identical(recordOf(fromData), record)
-  expect_identical(readerOf(fromData), record)
+source <- make("probit", w, keepTrees = TRUE, updateState = TRUE)
+invisible(source$run(5L, 5L))
+record <- recordOf(source)
+expect_equal(
+  record,
+  literal(x1, inRows),
+  tolerance = 1e-12
+)
+copied <- source$copy()
+routes <- list(
+  copy = copied,
+  "copy of a copy" = copied$copy(),
+  reload = reloadOf(source),
+  "reload of a copy" = reloadOf(copied)
+)
+# every route is made before the source draws on
+drawn <- sweeps(source)
+for (label in names(routes)) {
+  route <- routes[[label]]
+  expect_identical(recordOf(route), record, info = label)
+  expect_identical(readerOf(route), record, info = label)
+  # the live fits are rebuilt from the trees, to rounding
+  expect_equal(sweeps(route), drawn, tolerance = 1e-10, info = label)
 }
-
-# ---- gp with kept draws ----------------------------------------------------
-
-s <- make(weights = w, leaf.prior = dbartsPriors$gp("x1"), keepTrees = TRUE)
-invisible(s$run(5L, 5L))
-before <- recordOf(s)
-expect_error(
-  s$setPredictor(stretched, "x1", TRUE, updateStandardization = TRUE),
-  "cannot be TRUE for a sampler with gp leaves that holds saved draws"
-)
-expect_error(
-  s$setData(dbartsData(x, y, weights = w), updateStandardization = TRUE),
-  "cannot change the covariate standardization"
-)
-expect_identical(recordOf(s), before)
+fromData <- new("dbartsSampler", source$control, source$model, source$data)
+expect_identical(recordOf(fromData), record)
+expect_identical(readerOf(fromData), record)
 
 # ---- xbart -------------------------------------------------------------------
 
@@ -2422,51 +2234,39 @@ viewSpec <- function(leaf.prior) {
     n.trees = 10L
   )
 }
-for (leaf.prior in list(dbartsPriors$linear("z"), dbartsPriors$gp("z"))) {
-  spec <- viewSpec(leaf.prior)
-  handle <- dbarts:::bartcoreDataHandle(spec$control, spec$data, 3L)
-  # the view's training rows hold z at one value
-  for (viewColumns in list(NULL, 2:3, 3L, c(3L, 1L))) {
-    text <- tryCatch(
-      dbarts:::bartcoreSamplerFromHandle(
-        handle,
-        spec$control,
-        spec$model,
-        spec$data,
-        seq_len(n / 2L),
-        seq(n / 2L + 1L, n),
-        columns = viewColumns
-      ),
-      error = conditionMessage
-    )
-    expect_true(
-      startsWith(
-        text,
-        "in a fold of xbart, the leaf covariate \"z\" holds one value over "
-      ),
-      info = paste(class(leaf.prior)[1L], deparse(viewColumns))
-    )
-  }
+spec <- viewSpec(dbartsPriors$linear("z"))
+handle <- dbarts:::bartcoreDataHandle(spec$control, spec$data, 3L)
+# the view's training rows hold z at one value
+for (viewColumns in list(NULL, 2:3, 3L, c(3L, 1L))) {
+  text <- tryCatch(
+    dbarts:::bartcoreSamplerFromHandle(
+      handle,
+      spec$control,
+      spec$model,
+      spec$data,
+      seq_len(n / 2L),
+      seq(n / 2L + 1L, n),
+      columns = viewColumns
+    ),
+    error = conditionMessage
+  )
+  expect_true(
+    startsWith(
+      text,
+      "in a fold of xbart, the leaf covariate \"z\" holds one value over "
+    ),
+    info = deparse(viewColumns)
+  )
 }
 
 # ---- updateStandardization on setWeights and setActiveRows ---------------------
 
 # rows that move: some out come in, some in go out
 wCall <- as.double(seq_len(n) %% 3L != 0L)
-leafPriorOf <- function(gp, columns = c("x1", "x2")) {
-  if (gp) dbartsPriors$gp(columns) else dbartsPriors$linear(columns)
-}
+bothLinear <- dbartsPriors$linear(c("x1", "x2"))
 storedState <- function(s) {
   s$storeState()
   s$state
-}
-# the person-period rows of a hazard fit fill a gp leaf past its cap, which a
-# run says; the draws are what is compared
-quietSweeps <- function(s) {
-  withCallingHandlers(
-    sweeps(s),
-    dbartsGPFallbackWarning = function(w) invokeRestart("muffleWarning")
-  )
 }
 # a reference class's method by name, which `[[` does not install
 setterOf <- function(s, setter) {
@@ -2474,9 +2274,7 @@ setterOf <- function(s, setter) {
 }
 # the identity: the call with the argument leaves the sampler where the plain
 # call and then setPredictor of every leaf column in force with the argument
-# leave a twin, in the record, the stored state and the next sweeps. A gp
-# leaf's fits are rebuilt by a predictor update in another order, so under gp
-# the sampler is given the twin's plain update first
+# leave a twin, in the record, the stored state and the next sweeps
 for (kind in c(
   "gaussian",
   "student",
@@ -2485,45 +2283,40 @@ for (kind in c(
   "nbinom",
   "hazard.probit"
 )) {
-  for (gp in c(FALSE, TRUE)) {
-    info <- paste("identity,", kind, if (gp) "gp" else "linear")
-    s <- make(kind, w, leafPriorOf(gp))
-    twin <- make(kind, w, leafPriorOf(gp))
-    rows <- if (kind == "hazard.probit") {
-      as.double(
-        seq_along(dbarts:::dataResponse(s$data)) %% 3L != 0L
-      )
-    } else {
-      wCall
-    }
-    leafValues <- dbarts:::dataPredictors(s$data)[, c("x1", "x2")]
-    before <- recordOf(s)
-    if (gp) {
-      s$setPredictor(leafValues, c("x1", "x2"), TRUE)
-    }
-    s$setWeights(rows, updateStandardization = TRUE)
-    twin$setWeights(rows)
-    twin$setPredictor(
-      leafValues,
-      c("x1", "x2"),
-      TRUE,
-      updateStandardization = TRUE
+  info <- paste("identity,", kind)
+  s <- make(kind, w, bothLinear)
+  twin <- make(kind, w, bothLinear)
+  rows <- if (kind == "hazard.probit") {
+    as.double(
+      seq_along(dbarts:::dataResponse(s$data)) %% 3L != 0L
     )
-    expect_false(identical(recordOf(s), before), info = info)
-    expect_identical(
-      s$data@standardization,
-      twin$data@standardization,
-      info = info
-    )
-    expect_identical(recordOf(s), readerOf(s), info = info)
-    expect_identical(storedState(s), storedState(twin), info = info)
-    expect_identical(quietSweeps(s), quietSweeps(twin), info = info)
+  } else {
+    wCall
   }
+  leafValues <- dbarts:::dataPredictors(s$data)[, c("x1", "x2")]
+  before <- recordOf(s)
+  s$setWeights(rows, updateStandardization = TRUE)
+  twin$setWeights(rows)
+  twin$setPredictor(
+    leafValues,
+    c("x1", "x2"),
+    TRUE,
+    updateStandardization = TRUE
+  )
+  expect_false(identical(recordOf(s), before), info = info)
+  expect_identical(
+    s$data@standardization,
+    twin$data@standardization,
+    info = info
+  )
+  expect_identical(recordOf(s), readerOf(s), info = info)
+  expect_identical(storedState(s), storedState(twin), info = info)
+  expect_identical(sweeps(s), sweeps(twin), info = info)
 }
 # by setActiveRows on a gaussian sampler, over the weights in force and the
 # new mask
-s <- make(weights = w, leaf.prior = leafPriorOf(FALSE))
-twin <- make(weights = w, leaf.prior = leafPriorOf(FALSE))
+s <- make(weights = w, leaf.prior = bothLinear)
+twin <- make(weights = w, leaf.prior = bothLinear)
 s$setActiveRows(wCall, updateStandardization = TRUE)
 twin$setActiveRows(wCall)
 twin$setPredictor(x, c("x1", "x2"), TRUE, updateStandardization = TRUE)
@@ -2539,8 +2332,8 @@ expect_identical(storedState(s), storedState(twin))
 expect_identical(sweeps(s), sweeps(twin))
 # clearing the mask with the argument re-derives over the rows the weights
 # leave in
-s <- make(weights = w, leaf.prior = leafPriorOf(FALSE))
-twin <- make(weights = w, leaf.prior = leafPriorOf(FALSE))
+s <- make(weights = w, leaf.prior = bothLinear)
+twin <- make(weights = w, leaf.prior = bothLinear)
 s$setActiveRows(wCall, updateStandardization = TRUE)
 twin$setActiveRows(wCall, updateStandardization = TRUE)
 s$setActiveRows(NULL, updateStandardization = TRUE)
@@ -2556,7 +2349,7 @@ expectRecord(
 )
 expect_identical(sweeps(s), sweeps(twin))
 # kept linear draws predict what they did
-s <- make(weights = w, leaf.prior = leafPriorOf(FALSE), keepTrees = TRUE)
+s <- make(weights = w, leaf.prior = bothLinear, keepTrees = TRUE)
 invisible(s$run(5L, 5L))
 predicted <- s$predict(x.probe)
 s$setWeights(wCall, updateStandardization = TRUE)
@@ -2571,18 +2364,14 @@ expectRecord(
 expect_true(gap(predicted, s$predict(x.probe)) < 1e-12)
 
 # both arguments: the range and the standardization each over the rows in
-s <- make(weights = w, leaf.prior = leafPriorOf(TRUE))
+s <- make(weights = w, leaf.prior = bothLinear)
 s$setWeights(wCall, updateScale = TRUE, updateStandardization = TRUE)
 expect_equal(s$data@response.range, range(y[wCall == 1]), tolerance = 1e-12)
 expectRecord(
   s,
   list(
     center = c(mean(x1[wCall == 1]), mean(x2[wCall == 1])),
-    scale = c(sd(x1[wCall == 1]), sd(x2[wCall == 1])),
-    lengthscale = c(
-      literal(x1, wCall == 1, gp = TRUE)$lengthscale,
-      literal(x2, wCall == 1, gp = TRUE)$lengthscale
-    )
+    scale = c(sd(x1[wCall == 1]), sd(x2[wCall == 1]))
   ),
   "both arguments"
 )
@@ -2598,7 +2387,7 @@ s <- dbarts::dbarts(
   xLast,
   yLast,
   weights = w,
-  leaf.prior = leafPriorOf(FALSE),
+  leaf.prior = bothLinear,
   control = controlWith(),
   n.trees = 10L
 )
@@ -2634,7 +2423,7 @@ s <- dbarts::dbarts(
   xLast,
   yLast,
   weights = w,
-  leaf.prior = leafPriorOf(FALSE),
+  leaf.prior = bothLinear,
   control = controlWith(),
   n.trees = 10L
 )
@@ -2661,7 +2450,7 @@ tied <- list(
         x,
         replace(y, in5, 1),
         weights = weights,
-        leaf.prior = leafPriorOf(FALSE),
+        leaf.prior = bothLinear,
         control = controlWith(),
         n.trees = 10L
       )
@@ -2669,7 +2458,7 @@ tied <- list(
     rows = as.double(in5)
   ),
   nbinom = list(
-    made = function(weights) make("nbinom", weights, leafPriorOf(FALSE)),
+    made = function(weights) make("nbinom", weights, bothLinear),
     rows = zeros
   )
 )
@@ -2698,7 +2487,7 @@ for (kind in names(tied)) {
 # the argument: after updateScale, absent and FALSE moving nothing; positional
 # setWeights(w, TRUE) still names updateState
 for (setter in c("setWeights", "setActiveRows")) {
-  s <- make(weights = w, leaf.prior = leafPriorOf(TRUE))
+  s <- make(weights = w, leaf.prior = bothLinear)
   expect_identical(
     names(formals(setterOf(s, setter))),
     c(
@@ -2709,7 +2498,7 @@ for (setter in c("setWeights", "setActiveRows")) {
     ),
     info = setter
   )
-  twin <- make(weights = w, leaf.prior = leafPriorOf(TRUE))
+  twin <- make(weights = w, leaf.prior = bothLinear)
   before <- recordOf(s)
   setterOf(s, setter)(wCall, updateStandardization = FALSE)
   setterOf(twin, setter)(wCall)
@@ -2730,7 +2519,7 @@ for (setter in c("setWeights", "setActiveRows")) {
     expect_identical(dbarts:::dataActive(s$data), active, info = setter)
   }
 }
-s <- make(weights = w, leaf.prior = leafPriorOf(FALSE), updateState = FALSE)
+s <- make(weights = w, leaf.prior = bothLinear, updateState = FALSE)
 before <- recordOf(s)
 state <- storedState(s)
 invisible(s$run(0L, 1L))
@@ -2772,7 +2561,7 @@ s <- dbarts::dbarts(
   xLast,
   y,
   weights = w,
-  leaf.prior = leafPriorOf(FALSE),
+  leaf.prior = bothLinear,
   control = controlWith(),
   n.trees = 10L
 )
@@ -2800,7 +2589,7 @@ s <- dbarts::dbarts(
   xLast,
   y,
   weights = w,
-  leaf.prior = leafPriorOf(FALSE),
+  leaf.prior = bothLinear,
   control = controlWith(),
   n.trees = 10L
 )
@@ -2815,7 +2604,7 @@ s <- dbarts::dbarts(
   xLast,
   yBinary,
   family = "probit",
-  leaf.prior = leafPriorOf(FALSE),
+  leaf.prior = bothLinear,
   control = controlWith(),
   n.trees = 10L
 )
@@ -2827,7 +2616,7 @@ expect_identical(
 # every family; with both arguments the response's scale and every
 # covariate are kept under one warning, and a family that reads no response
 # keeps every covariate in the leaf's words
-s <- make(weights = w, leaf.prior = leafPriorOf(TRUE))
+s <- make(weights = w, leaf.prior = bothLinear)
 range <- s$data@response.range
 before <- recordOf(s)
 expect_identical(
@@ -2841,7 +2630,7 @@ expect_identical(
 expect_identical(s$data@response.range, range)
 expect_identical(recordOf(s), before)
 expect_identical(readerOf(s), before)
-s <- make("probit", w, leafPriorOf(FALSE))
+s <- make("probit", w, bothLinear)
 before <- recordOf(s)
 expect_identical(
   fallbacks(s$setActiveRows(oneIn, updateStandardization = TRUE))$warnings,
@@ -2856,39 +2645,6 @@ expect_identical(
   )
 )
 expect_identical(recordOf(s), before)
-
-# gp with a kept draw: refused before the install, the weights, the mask and
-# the engine as they were
-for (kind in c("gaussian", "probit")) {
-  for (setter in c("setWeights", "setActiveRows")) {
-    info <- paste(kind, setter)
-    s <- make(kind, w, dbartsPriors$gp("x1"), keepTrees = TRUE)
-    twin <- make(kind, w, dbartsPriors$gp("x1"), keepTrees = TRUE)
-    invisible(s$run(5L, 5L))
-    invisible(twin$run(5L, 5L))
-    weights <- model.frame(s$data)[["(weights)"]]
-    active <- dbarts:::dataActive(s$data)
-    before <- recordOf(s)
-    expect_error(
-      setterOf(s, setter)(wCall, updateStandardization = TRUE),
-      paste0(
-        if (setter == "setWeights") {
-          "$setWeights"
-        } else {
-          "$setActiveRows"
-        },
-        ": 'updateStandardization' cannot be TRUE for a sampler with gp ",
-        "leaves that holds saved draws"
-      ),
-      fixed = TRUE,
-      info = info
-    )
-    expect_identical(model.frame(s$data)[["(weights)"]], weights, info = info)
-    expect_identical(dbarts:::dataActive(s$data), active, info = info)
-    expect_identical(recordOf(s), before, info = info)
-    expect_identical(sweeps(s, 3L), sweeps(twin, 3L), info = info)
-  }
-}
 
 # the burn-in loop of the help: during burn-in the record follows each pass's
 # rows in, after it holds the last burn-in pass's, every kept draw replays
@@ -2955,18 +2711,10 @@ for (route in list(s$copy(), reloadOf(s))) {
   expect_identical(readerOf(route), record)
   expect_equal(route$predict(x), predicted, tolerance = 1e-12)
 }
-# by setActiveRows on a probit sampler with a gp leaf, the masks after
-# burn-in moving rows the record does not follow: a copy and a reload are
-# made on the record, and a saved gp draw replays only under the
-# standardization it was drawn with; created without weights, so each mask
-# alone gives the rows in
-s <- make(
-  "probit",
-  NULL,
-  dbartsPriors$gp("x1"),
-  keepTrees = TRUE,
-  n.samples = numKeep
-)
+# by setActiveRows on a probit sampler, the masks after burn-in moving rows the
+# record does not follow: a copy and a reload are made on the record; created
+# without weights, so each mask alone gives the rows in
+s <- make("probit", keepTrees = TRUE, n.samples = numKeep)
 for (i in seq_along(passes)) {
   burning <- i <= numBurn
   s$setActiveRows(
@@ -2977,7 +2725,7 @@ for (i in seq_along(passes)) {
   read <- passes[[min(i, numBurn)]] == 1
   expectRecord(
     s,
-    literal(x1, read, gp = TRUE),
+    literal(x1, read),
     paste("setActiveRows loop, pass", i)
   )
   invisible(if (burning) s$run(1L, 0L) else s$run(0L, 1L))

@@ -91,9 +91,9 @@ in [Recheck against bartcore 030b39f0 and state-frame-prior slices 2 and 3 as bu
 - The derivation is [`standardizationMomentsForColumn`](../../src/bartcore/data.hpp), the mean and sample
   sd of a column's observed values over every row, a constant column centered at its value exactly with
   scale 1 (dec-B358), the placeholder. [`LinearGaussianLeaf`](../../src/bartcore/model.hpp) and
-  [`GPGaussianLeaf`](../../src/bartcore/model.hpp) call it from `initialize` and `reinitialize`; the gp
+  retired: [`GPGaussianLeaf`](../../src/bartcore/model.hpp) call it from `initialize` and `reinitialize`; the gp
   leaf then takes a lengthscale the model does not supply from
-  [`GPGaussianLeaf::medianPairwiseDistance`](../../src/bartcore/model.hpp), the median pairwise distance of
+  retired: [`GPGaussianLeaf::medianPairwiseDistance`](../../src/bartcore/model.hpp), the median pairwise distance of
   the standardized values, subsampled to at most 512 rows by a fixed stride, a row missing the covariate
   counted at its standardized value 0, and 1 where the distances are all 0.
 - The leaf is initialized in the [`Chain`](../../src/bartcore/chain.hpp) constructor from the column store
@@ -387,7 +387,7 @@ the warnings. Names that exist only in state-frame-prior slices 2 and 3 as built
 Engine.
 - [`standardizationMomentsForColumn`](../../src/bartcore/data.hpp) takes an optional row set (null for
   every row, today's loop unchanged) and answers whether the rows read held fewer than two distinct
-  observed values. [`GPGaussianLeaf::medianPairwiseDistance`](../../src/bartcore/model.hpp) takes the same
+  observed values. retired: [`GPGaussianLeaf::medianPairwiseDistance`](../../src/bartcore/model.hpp) takes the same
   rows, its stride counted over the rows read.
 - The leaves' `initialize` and `reinitialize` (slice 2 gave both a `SuppliedStandardization`, which still
   wins over any rows and is never refused) take the row set and, for a derivation, throw an error naming
@@ -460,7 +460,7 @@ Bridge.
   it true the gp kept-draws refusal joins
   [`refuseRowsRederivation`](../../src/R_interface_bartcore.cpp) before the install, in the words slice 3's
   `standardizationUpdateFromExpression` gives it (dec-B237; the pattern of
-  [`refuseSavedGPDrawReanchor`](../../src/R_interface_bartcore.cpp)), and never the refusal of several
+  retired: [`refuseSavedGPDrawReanchor`](../../src/R_interface_bartcore.cpp)), and never the refusal of several
   forests there, which have no leaf covariate and take the argument as nothing to do; after the install and
   [`rederiveAfterInstall`](../../src/R_interface_bartcore.cpp)'s scale where asked they call
   `rederiveStandardization` with null columns and fold its keep, with what was kept, into the answer they
@@ -1016,9 +1016,9 @@ is reopened; the plan's calls stand.
 Holds:
 - [`standardizationMomentsForColumn`](../../src/bartcore/data.hpp): every row, shared with the view's
   gather; [`standardizedColumnHasSpread`](../../src/bartcore/model.hpp).
-- [`LinearGaussianLeaf`](../../src/bartcore/model.hpp) and [`GPGaussianLeaf`](../../src/bartcore/model.hpp)
+- [`LinearGaussianLeaf`](../../src/bartcore/model.hpp) and retired: [`GPGaussianLeaf`](../../src/bartcore/model.hpp)
   derive in `reinitialize`, which `initialize` calls; slice 2 gives both a supplied standardization.
-  [`GPGaussianLeaf::medianPairwiseDistance`](../../src/bartcore/model.hpp): static, a stride over n, 1 where
+  retired: [`GPGaussianLeaf::medianPairwiseDistance`](../../src/bartcore/model.hpp): static, a stride over n, 1 where
   degenerate.
 - The leaf is initialized in the [`Chain`](../../src/bartcore/chain.hpp) constructor before the response
   model; the response models hold the mask and drop it at a data swap.
@@ -1033,7 +1033,7 @@ Holds:
   [`bartcore_setActiveRows`](../../src/R_interface_bartcore.cpp): three arguments each, so a fourth.
 - The holder's `scaleKeptWarned` flag, shared by the four response and row setters through
   [`firstScaleKept`](../../src/R_interface_bartcore.cpp).
-- [`refuseSavedGPDrawReanchor`](../../src/R_interface_bartcore.cpp), called by
+- retired: [`refuseSavedGPDrawReanchor`](../../src/R_interface_bartcore.cpp), called by
   [`refuseRowsRederivation`](../../src/R_interface_bartcore.cpp), the nearer home for push 2's refusal.
 - `installWeightsMask` (slice 3 gives it a `rederive` argument),
   [`bartcoreSamplerSetData`](../../R/bartcore.R) (resolves the 0/1 weights' mask before the bridge call),
@@ -1220,7 +1220,7 @@ lengthscale, over the rows in the likelihood, rows of positive weight that no ma
 today's loops bit for bit, and every row where none is in, the leaf marking the covariates so read
 (`DerivedRecords::leafFromAllRows`). [`standardizationMomentsForColumn`](../../src/bartcore/data.hpp) takes the
 row set and answers too little, fewer than two distinct observed values;
-[`GPGaussianLeaf::medianPairwiseDistance`](../../src/bartcore/model.hpp) strides over the rows read. At creation
+retired: [`GPGaussianLeaf::medianPairwiseDistance`](../../src/bartcore/model.hpp) strides over the rows read. At creation
 the rows are the weights' and the creation mask's, a new field of [`SamplerOptions`](../../src/bartcore/chain.hpp),
 `activeRows`, which `createHolder` now reads once for either arm; at `setData` the new data's weights and a new
 field of [`DataReplacement`](../../src/bartcore/data.hpp), set from `bartcore_setData`'s sixth argument; in an
@@ -1538,7 +1538,7 @@ from [`bartcore_setWeights`](../../src/R_interface_bartcore.cpp) and
 [`bartcore_setActiveRows`](../../src/R_interface_bartcore.cpp), four arguments each: every leaf covariate is
 derived over the rows then in, a covariate with too little kept, a linear leaf's slopes, live and saved,
 converted. A gp sampler holding saved draws is refused before the install
-([`refuseSavedGPStandardizationUpdate`](../../src/R_interface_bartcore.cpp), joined to
+(retired: [`refuseSavedGPStandardizationUpdate`](../../src/R_interface_bartcore.cpp), joined to
 `refuseRowsRederivation`, the words `setPredictor`'s with the caller named); the refusal of several forests
 stays the scale's alone, and a sampler whose leaves take no covariate derives nothing. The answer
 (`rederiveAfterInstall`) is "warn now" from the holder's one flag, carrying, where a covariate was kept, the

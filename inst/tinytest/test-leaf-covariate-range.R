@@ -1,4 +1,4 @@
-# A linear or gp leaf covariate's center and scale over the whole double
+# A linear leaf covariate's center and scale over the whole double
 # range: a column multiplied by a power of two is standardized to the same
 # values bit for bit, its constants multiplied by that power exactly, and a
 # column of denormals takes its sd on the denormal grid rather than the
@@ -41,19 +41,16 @@ make <- function(z, leaf.prior = dbartsPriors$linear("z")) {
 recordOf <- function(s) lapply(s$data@standardization[[1L]], unname)
 
 # a column times 2^600 and times 2^-600 draws bit for bit what the column
-# draws, under a linear and a gp leaf, its center and scale the column's
-# times the same power and a gp leaf's lengthscale the column's
-for (leaf.prior in list(dbartsPriors$linear("z"), dbartsPriors$gp("z"))) {
-  base <- make(z, leaf.prior)
-  draws <- base$run()
-  for (power in c(600L, -600L)) {
-    scaled <- make(z * 2^power, leaf.prior)
-    expect_identical(scaled$run(), draws)
-    expected <- recordOf(base)
-    expected$center <- expected$center * 2^power
-    expected$scale <- expected$scale * 2^power
-    expect_identical(recordOf(scaled), expected)
-  }
+# draws, its center and scale the column's times the same power
+base <- make(z)
+draws <- base$run()
+for (power in c(600L, -600L)) {
+  scaled <- make(z * 2^power)
+  expect_identical(scaled$run(), draws)
+  expected <- recordOf(base)
+  expected$center <- expected$center * 2^power
+  expected$scale <- expected$scale * 2^power
+  expect_identical(recordOf(scaled), expected)
 }
 
 # a column at 2^-1070 holds denormals, multiples of 2^-1074: its scale is its
@@ -89,16 +86,13 @@ refusal <- function(expr) {
   )
 }
 # the refusal of an infinite value, as each door words it
-infiniteText <- function(row, gp = FALSE, prefix = "") {
+infiniteText <- function(row, prefix = "") {
   paste0(
     prefix,
     'the leaf covariate "z" holds an infinite value (row ',
     row,
-    "), which a ",
-    if (gp) "gp" else "linear",
-    " leaf cannot center and scale; drop it from ",
-    if (gp) "gp()" else "linear()",
-    ", or replace its infinite values"
+    "), which a linear leaf cannot center and scale; drop it from linear(), ",
+    "or replace its infinite values"
   )
 }
 overflowText <- function(row, prefix = "") {
@@ -113,20 +107,10 @@ overflowText <- function(row, prefix = "") {
 zInf <- z
 zInf[n] <- Inf
 
-# at creation, under a linear leaf, a gp leaf and a gp leaf stating its
-# lengthscale, the text the same with 'sigest' and without, so the starting
+# at creation, the text the same with 'sigest' and without, so the starting
 # sigma's regression never asks for 'sigest' in its place
-for (case in list(
-  list(dbartsPriors$linear("z"), FALSE),
-  list(dbartsPriors$gp("z"), TRUE),
-  list(dbartsPriors$gp("z", lengthscale = 1), TRUE)
-)) {
-  expect_identical(
-    refusal(fit(zInf, case[[1L]], sigest = 0.3)),
-    infiniteText(n, case[[2L]])
-  )
-  expect_identical(refusal(fit(zInf, case[[1L]])), infiniteText(n, case[[2L]]))
-}
+expect_identical(refusal(fit(zInf, sigest = 0.3)), infiniteText(n))
+expect_identical(refusal(fit(zInf)), infiniteText(n))
 # on a row of weight 0, which a mask, a weight or a fold can bring back in
 expect_identical(
   refusal(fit(zInf, weights = c(rep(1, n - 1L), 0))),
@@ -226,7 +210,7 @@ expectRefused(
   infiniteText(n, prefix = "updatePredictorPerObservationJointly(): ")
 )
 # the refusal is the refusing sampler's: a normal leaf, taking no covariate,
-# beside a gp leaf that takes the column, which the normal leaf's data hold
+# beside a linear leaf that takes the column, which the normal leaf's data hold
 # first, so a refusal named in the wrong data object names "x1"
 normalOf <- function() {
   dbarts::dbarts(
@@ -240,21 +224,21 @@ normalOf <- function() {
 }
 normal <- normalOf()
 normalTwin <- normalOf()
-gp <- make(z, dbartsPriors$gp("z"))
-gpTwin <- make(z, dbartsPriors$gp("z"))
-for (s in list(normal, normalTwin, gp, gpTwin)) {
+linear <- make(z)
+linearTwin <- make(z)
+for (s in list(normal, normalTwin, linear, linearTwin)) {
   invisible(s$run())
 }
 expect_identical(
-  refusal(updatePredictorPerObservationJointly(list(normal, gp), zInf, "z")),
-  infiniteText(
-    n,
-    gp = TRUE,
-    prefix = "updatePredictorPerObservationJointly(): "
-  )
+  refusal(updatePredictorPerObservationJointly(
+    list(normal, linear),
+    zInf,
+    "z"
+  )),
+  infiniteText(n, prefix = "updatePredictorPerObservationJointly(): ")
 )
 expect_identical(normal$run(), normalTwin$run())
-expect_identical(gp$run(), gpTwin$run())
+expect_identical(linear$run(), linearTwin$run())
 
 # --- a value whose distance from the center overflows under the scale ---
 
@@ -354,29 +338,6 @@ expect_true(is.finite(
 s <- make(z)
 s$setData(recorded, updateStandardization = TRUE)
 expect_true(is.finite(recordOf(s)$scale))
-# a gp sampler holding saved draws takes no center and scale from the data,
-# so the record it holds is refused with the values' remedies alone: a value
-# far from the center, under the sampler's own record
-gpSaved <- dbarts::dbarts(
-  cbind(x1 = x1, z = z),
-  y,
-  leaf.prior = dbartsPriors$gp("z"),
-  sigest = 0.3,
-  control = controlWith(keepTrees = TRUE),
-  n.trees = 10L
-)
-invisible(gpSaved$run())
-held <- dbarts:::engineData(gpSaved$data)
-held@x[5L, "z"] <- 1e308
-expect_identical(
-  refusal(gpSaved$setData(held)),
-  paste0(
-    '$setData: the leaf covariate "z" holds a value (row 5) whose distance ',
-    "from its center, divided by its scale, overflows a double; drop it ",
-    "from gp(), or rescale it; a sampler with gp leaves that holds saved ",
-    "draws cannot take its center and scale from the data again"
-  )
-)
 # a record stating x1 alone under a leaf taking x1 and z: z's center and scale
 # are the sampler's, taken from the data, so a row that breaks under them
 # names the sampler's remedy, at creation and at a setData that takes the

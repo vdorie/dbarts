@@ -111,7 +111,7 @@ Draws: none. The arithmetic order is unchanged, so q of 8 or fewer is bitwise, a
 Tests: tests/cpp: the linear marginal and posterior draw at q = 9 and 16 against an independent dense
 computation (log determinant and solve by plain elimination) within 1e-10 relative, and the cache's byte
 count at q = 16. tinytest ([test-linear-leaves.R](../../inst/tinytest/test-linear-leaves.R),
-[test-gp-leaves.R](../../inst/tinytest/test-gp-leaves.R)): 9 and 12 columns fit with finite draws, and with
+[inst/tinytest/test-gp-leaves.R:1-513](https://github.com/vdorie/dbarts/blob/fb536f0ab73b54067b4bd8aa495336da11091d43/inst/tinytest/test-gp-leaves.R#L1-L513)): 9 and 12 columns fit with finite draws, and with
 keepTrees the replay at the training rows equals the train fits to 1e-12.
 
 Help and docs:

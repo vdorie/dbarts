@@ -601,7 +601,7 @@ expect_true(any(grepl("base\\s*= 0.9", formatted)))
 # shorthand build untouched. The residual prior rides the family object, and
 # its retired flat spelling is carried on '...'.
 
-# reachability: leaf.prior = linear()/gp() and a fixed residual prior were
+# reachability: leaf.prior = linear() and a fixed residual prior were
 # unreachable from bart before (no route existed to hand dbarts() a prior
 # OBJECT). samplerOnly = TRUE returns bart's sampler before any tree
 # initialization, so it is a fair byte-identity comparison against a fresh

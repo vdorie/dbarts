@@ -104,7 +104,7 @@ prior sd of the forest total's leaf parameter on the scale the family's
 forest fits (a number, or a distribution on the sd itself,
 `invchi(df, scale)`). For the constant leaf `sd` is the prior sd of
 f(x); for linear leaves it is each coefficient's, per standardized
-covariate; for GP leaves the amplitude.
+covariate.
 
 Only the ratio of k.scale to k enters a draw distribution. Under k ~ s
 chi_df the spread is (k.scale / s) / chi_df, a scaled inverse chi on the

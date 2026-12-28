@@ -2072,7 +2072,7 @@ rows are drawn fresh by the rule's other cases (dec-A581 call 1, ratified 2026-1
 F18 was built with it (e60703ef5): a gp leaf holding a row whose noise variance sigma^2 / omega overflows, an omega
 below about 5.6e-309, scores and draws that leaf in precision form, on the rows' square-root precisions, where the
 noise form gives NaN; every other leaf scores and draws as before. tests/cpp pins it
-([`testGPLeafOverflowingNoise`](../../tests/cpp/test_model.cpp)), and the battery's m99 and m100 name its suite as
+(retired: [`testGPLeafOverflowingNoise`](../../tests/cpp/test_model.cpp)), and the battery's m99 and m100 name its suite as
 their killer.
 
 ### The second-order forms' shape cutoff

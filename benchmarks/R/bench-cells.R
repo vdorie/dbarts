@@ -309,12 +309,6 @@ cells <- list(
     treatedData,
     list(forests = quote(list(forest(), forest(basis = treated)))),
     default = FALSE
-  ),
-  gp1 = cell(
-    gaussianData,
-    list(leaf.prior = quote(gp(1L))),
-    warmup = 1L,
-    default = FALSE
   )
 )
 

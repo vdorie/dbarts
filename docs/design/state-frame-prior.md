@@ -1,6 +1,6 @@
 # Derived data on the data object: the cut grid, the leaf standardization and the response range
 
-Status: DECIDED 2026-10-17; slices 1 to 3 of the plan LANDED 2026-10-23 (954235cb, ee5d9fdf, 54171f38; calls dec-A222, dec-A223, dec-A224); revised from its blind critique and then to the maintainer's rulings.
+Status: DECIDED 2026-10-17; slices 1 to 3 of the plan LANDED 2026-10-23 (954235cb, ee5d9fdf, 54171f38; calls dec-A222, dec-A223, dec-A224); revised from its blind critique and then to the maintainer's rulings. The gp leaves it speaks of below came out on 2026-12-27 (dec-B1098), and with them the lengthscale and every refusal of a gp sampler.
 Plan: [state-frame-prior.md](../plans/state-frame-prior.md). Rulings: dec-B231, dec-B232 and dec-B233, with
 dec-B200 as dec-B418 revises it, dec-B230, dec-B237, dec-B304, dec-B305, dec-B310, dec-B329, dec-B330, dec-B449,
 dec-B450, and for this design dec-B457 to dec-B461 ([Rulings](#rulings)) in docs/decisions.md; dec-A159 (the
@@ -8,8 +8,7 @@ forest calibration anchor goes to the data object beside the range) was confirme
 no ruling names are [Smaller calls](#smaller-calls), each with its alternative.
 
 A sampler holds a few numbers it derived from the data when it was made and then keeps while the data move:
-the cut grid and its weights, a linear or Gaussian-process (gp) leaf's covariate center and scale with the
-default lengthscale derived with them, the response range, and, in a model of several forests, the
+the cut grid and its weights, a linear leaf's covariate center and scale, the response range, and, in a model of several forests, the
 calibration anchor and the unit a forest's sd is stated in. dec-B231 classes them as data, "albeit one that
 is initially derived from the user input". So they belong on the data object, change only through a call that
 names them, and are never installed by a state. Today the engine holds them, and the only other copy is
@@ -24,7 +23,7 @@ does with it.
 | value | derived | `setData` | `setPredictor` | live `setState` | copy, reload | recorded |
 |---|---|---|---|---|---|---|
 | cut grid and its weights | at creation, every row | derived again | held unless `updateCutPoints` | never written (dec-B449) | taken from the state | the state's `cutPoints` and `cutMass` |
-| leaf center, scale; heuristic lengthscale | at creation, every row | derived again; linear slopes converted (dec-B329) | held, no argument | installed from the state | derived, then the state's installed | the state, per forest |
+| leaf center, scale | at creation, every row | derived again; linear slopes converted (dec-B329) | held, no argument | installed from the state | derived, then the state's installed | the state, per forest |
 | response range | at creation, rows in | derived again | held | never moved (dec-B418) | the model's record applied | the model's `response.range` attribute |
 | forest anchor and unit | at creation | refused | held | not in a state | the control's record | the control's `bartcore.forests` attribute |
 
@@ -47,7 +46,7 @@ the class's validity. Names: the first three are dec-B233's.
 | slot | holds |
 |---|---|
 | `cutPoints` | a list, one entry per predictor column in the object's column order: the strictly increasing points; `NULL` for an unordered factor. A column whose points carry weights has them as the entry's `mass` attribute, the increasing sequence a state's `cutMass` holds for it |
-| `standardization` | `NULL` as a whole where no forest's leaves take a covariate, else a list, one entry per forest, `NULL` where the forest's leaves take none: `center` and `scale` (`NA` for a column without spread), each named by the leaf covariates (by their positions in `columns` where one of those names is missing, empty or another column's too), and `lengthscale` only on a gp leaf whose lengthscale the model does not supply |
+| `standardization` | `NULL` as a whole where no forest's leaves take a covariate, else a list, one entry per forest, `NULL` where the forest's leaves take none: `center` and `scale` (`NA` for a column without spread), each named by the leaf covariates (by their positions in `columns` where one of those names is missing, empty or another column's too) |
 | `response.range` | `c(min, max)`, what [`bartcore_anchor`](../../src/R_interface_bartcore.cpp) reports today, under a family that reads one from the response: gaussian, Student-t, aft, and nbinom, whose window of width 1 about its count center is that center's record. `NULL` under probit, logistic, ordinal and multinomial, which today report `c(0, 0)` and read none. A constant response is `c(c, c)`. It carries no family: one carried to a sampler of another family is used as it is ([Smaller calls](#smaller-calls)) |
 | `forest.calibration` | `c(anchor = , unit = )` on a model of several forests with a calibration map, what the control's attribute holds today; `NULL` elsewhere, a multinomial sampler's K forests included |
 
@@ -60,8 +59,7 @@ The record lives in three places, each holding what its layer can:
   to every factory that builds an engine, the multinomial one and the data handle included; one reader
   returns all four from the engine for R to store. Every R type stops here.
 - Engine. It keeps the values where it keeps them now: the grid and its weights on the column store, the
-  center, scale and lengthscale on the leaf ([`LinearGaussianLeaf`](../../src/bartcore/model.hpp),
-  [`GPGaussianLeaf`](../../src/bartcore/model.hpp)), the range at
+  center and scale on the leaf ([`LinearGaussianLeaf`](../../src/bartcore/model.hpp)), the range at
   [`Sampler::setAnchor`](../../src/bartcore/sampler.hpp), the anchor and unit in the calibration map. It gains
   construction from supplied values (each optional, absent derives), a `setData` that derives, keeps or takes
   each value, and the one reader. Nothing in it names R; [dbarts.h](../../inst/include/dbarts/dbarts.h) does not
@@ -100,18 +98,16 @@ and if values are supplied, use them. If explicit arguments are given, we could 
   one carrying a grid brings what made it, an unstated rule reading as even, and one stating neither, or a call
   keeping the grid in force, keeps the sampler's (dec-B546).
 - `setPredictor(x, column, forceUpdate, updateCutPoints = "none", updateState = NULL, updateStandardization =
-  FALSE)`. `TRUE` derives the center, scale and heuristic lengthscale of the leaf covariates among the columns
+  FALSE)`. `TRUE` derives the center and scale of the leaf covariates among the columns
   it replaces over their new values, as `updateCutPoints` derives their grids, keeps the other covariates', and
-  converts linear slopes, live and kept; a gp sampler holding kept draws refuses `TRUE` (dec-B237).
+  converts linear slopes, live and kept.
   dec-B233 has it default to keeping them.
 - `setCutPoints`, `setModel`, and `updateScale = TRUE` on `setResponse`, `setOffset`, `setWeights` and
   `setActiveRows`: unchanged, except that the record they write or carry over is the data object's.
 - A live `setState`. Writes no record. The grid: dec-B449 as landed. The standardization: compared forest by
   forest. Equal, the install is today's, bit for bit. Different, the sampler keeps its own and a linear
   leaf's slopes, live and kept, go in as stored (dec-B457); the next draws move the live ones, and kept
-  linear draws predict under the sampler's standardization until replaced. A gp leaf's live fits go in as stored, and kept gp draws made under another
-  center, scale or heuristic lengthscale are refused (dec-B237), beside kept draws under another supplied
-  lengthscale ([`Chain::lengthscaleStateFeasible`](../../src/bartcore/chain.hpp)). The range: as stored
+  linear draws predict under the sampler's standardization until replaced. The range: as stored
   (dec-B418).
 - `copy()`, a reload's first use, and `setState` on a sampler whose engine is gone. The engine is re-created
   from `(control, model, data)` by creation's rule, so it takes every record from the data object and none
@@ -179,7 +175,7 @@ carries the record, every derived value with them, weights included.
 |---|---|---|
 | cut points | `setCutPoints`; `setPredictor(updateCutPoints = )`; `setData` deriving | `setCutPoints(d@cutPoints)`, the whole set; or `setData(d)` |
 | their weights | the same | `setPredictor(x[, j], j, updateCutPoints = "value")` while the column holds the values they came from; or `setData(d)` |
-| leaf center, scale, lengthscale | `updateStandardization = TRUE` on `setPredictor`, `setWeights` or `setActiveRows`; `setData` deriving | `setPredictor` of the old values with `updateStandardization = TRUE`; or `setData(d)` |
+| leaf center, scale | `updateStandardization = TRUE` on `setPredictor`, `setWeights` or `setActiveRows`; `setData` deriving | `setPredictor` of the old values with `updateStandardization = TRUE`; or `setData(d)` |
 | response range | `updateScale = TRUE` on the four setters; `setData` deriving | the same setter on the old response, offset, weights or mask with `updateScale = TRUE`; or `setData(d)` |
 | forest anchor and unit | nothing | - |
 
@@ -189,7 +185,7 @@ dec-B450 defers past the merge.
 ## The engine and the bridge
 
 - Construction takes optional supplied values beside the options it takes now: per column a grid and its
-  weights, per forest a center, scale and lengthscale, a range, an anchor and unit. A grid goes in before the
+  weights, per forest a center and a scale, a range, an anchor and unit. A grid goes in before the
   columns are quantized, so a carried grid costs no second pass; a carried standardization goes in beside the
   options, retired: [`ColumnStore::suppliedStandardization`](../../src/bartcore/data.hpp) having served a view
   until response-scale-rows slice D removed it; a range through

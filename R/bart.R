@@ -587,13 +587,6 @@ packageBartResults <- function(
     }
     result$fit <- fit
   }
-  # the Gaussian-process fallback census of the run that produced this fit:
-  # the leaf evaluations that reached a GP entry point and the ones that found
-  # the leaf over max.leaf.size and scored it as a constant leaf instead. NULL
-  # (and so dropped below) on every other leaf model. The warning that fires
-  # above a quarter is raised at the run, not here; these are the counts behind
-  # it, so any other threshold can be checked by hand.
-  result$gp.fallback <- attr(samples, "gp.fallback")
   # the compiled callback's values, in yhat.train's layout; absent without one
   result$callback <- samples$callback
   result$n.chains <- n.chains
@@ -637,7 +630,7 @@ packageBartResults <- function(
 buildSamplerPriors <- function(matchedCall, nodeK) {
   # A caller-supplied leaf.prior object fully replaces the flat build below
   # and is forwarded UNEVALUATED, exactly as k already is (nodeK), so a bare
-  # vocabulary name inside it (linear(), gp(), ...) resolves in the caller's
+  # vocabulary name inside it (linear(), ...) resolves in the caller's
   # own frame, not here. k beside it would help build the same prior, a
   # collision refused by name before anything is built.
   leafPriorObj <- matchedCall[["leaf.prior"]]
@@ -763,13 +756,8 @@ runWithBurnIn <- function(
     control@verbose <- FALSE
     sampler$setControl(control)
 
-    # the Gaussian-process fallback share is a property of the model and the
-    # data, so the burn run would raise the same warning the kept-sample run
-    # raises just below; muffled here so one fit warns once, as the burn run's
-    # verbose output is silenced for the same reason
     samples <- withCallingHandlers(
       bartcoreSamplerRun(sampler, 0L, control@n.burn, layout = layout),
-      dbartsGPFallbackWarning = function(w) invokeRestart("muffleWarning"),
       dbartsSlowCountWarning = keepSlowCount,
       dbartsCloseCallWarning = keepCloseCalls
     )
@@ -875,7 +863,6 @@ warmStartLine <- function(report) {
   }
   clauses <- c(
     clauses,
-    if (report$fits.cold) "gp fits started at 0",
     c("slopes left behind", "slopes started at 0")[
       bitwAnd(report$slopes, c(1L, 2L)) != 0L
     ],

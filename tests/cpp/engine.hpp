@@ -8,7 +8,7 @@
 // itself; a listed class it uses cannot link without engine.cpp.
 //
 // engine.cpp compiles every member of these classes, used or not, so a new one
-// must compile for all five samplers or name the leaf models it is for in a
+// must compile for all four samplers or name the leaf models it is for in a
 // requires clause.
 //
 // Every file must see these classes compiled alike, so a macro that changes an
@@ -22,7 +22,6 @@
   DECLARE(ConstantGaussianLeaf, double)           \
   DECLARE(ConstantGaussianLeaf, float)            \
   DECLARE(LinearGaussianLeaf, double)             \
-  DECLARE(GPGaussianLeaf, double)                 \
   DECLARE(MonotoneConstantGaussianLeaf, double)
 
 namespace bartcore {

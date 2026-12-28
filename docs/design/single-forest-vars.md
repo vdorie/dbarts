@@ -125,7 +125,7 @@ The restricted fit is draw for draw the fit on the two-column matrix - fitted va
 identical - for a gaussian and a probit response, with an interaction limit, with `split.probs` of 0.1, 0.3
 and 0.6 against 0.25 and 0.75, and under DART, whose reported probabilities agree as well. No split falls
 outside the list under the probit, logistic, ordinal, negative-binomial, aft and Student-t families, linear
-and Gaussian-process leaves, a monotone column, a factor column, every category forest of a multinomial fit,
+leaves, a monotone column, a factor column, every category forest of a multinomial fit,
 or after `copy`, a reload, `setPredictor`, `setData`, `sampleTreesFromPrior` and `growFromRoot`. Twenty-four
 kinds of fit that state no `vars` on a single forest draw bit for bit what they drew before.
 

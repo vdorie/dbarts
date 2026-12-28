@@ -113,7 +113,7 @@ matrixPath <- file.path(
 # Deliberate: update these when the matrix, or the set of checks, changes on
 # purpose. nonDash counts the non-"-" alternatives parsed per table.
 pinNonDash <- c(table1 = 50L, table2 = 24L)
-pinChecks <- c(table1 = 61L, table2 = 27L, prose = 260L)
+pinChecks <- c(table1 = 61L, table2 = 27L, prose = 258L)
 
 pinStop <- function(what, got, pinned) {
   stop(
@@ -1984,8 +1984,7 @@ asSparse <- function(x) {
   methods::as(Matrix::Matrix(x, sparse = TRUE), "dgCMatrix")
 }
 leafPriors <- list(
-  linear = function() dbarts:::linear(columns = 1L),
-  gp = function() dbarts:::gp(columns = 1L)
+  linear = function() dbarts:::linear(columns = 1L)
 )
 
 singleAnchor <- "`storage = \"single\"` is taken by a gaussian or Student-t fit"
@@ -2045,11 +2044,6 @@ singleRefusals <- list(
   linear = list(
     "gaussian",
     function() list(leaf.prior = leafPriors$linear()),
-    singleFamilyText
-  ),
-  gp = list(
-    "gaussian",
-    function() list(leaf.prior = leafPriors$gp()),
     singleFamilyText
   ),
   hetero = list(
@@ -2341,10 +2335,10 @@ leafShape <- function(leaf, seed) {
   } else if (max(abs(resid(lm(fit ~ x)))) < 1e-8) {
     "linear"
   } else {
-    "gp"
+    "neither"
   }
 }
-for (leaf in c("constant", "linear", "gp")) {
+for (leaf in c("constant", "linear")) {
   local({
     leaf <- leaf
     addCheck(
@@ -2360,13 +2354,12 @@ for (leaf in c("constant", "linear", "gp")) {
           )),
           "the run's test fits are the current trees' predictions"
         )
-        # the test rows are the first training rows; a GP leaf draws its
-        # training fits and interpolates them, so there they agree less well
+        # the test rows are the first training rows
         effect(
           isTRUE(all.equal(
             draws$test,
             draws$train[1:5],
-            tolerance = if (leaf == "gp") 0.1 else 1e-8
+            tolerance = 1e-8
           )),
           "the training fits at the same rows"
         )

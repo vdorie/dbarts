@@ -141,11 +141,6 @@ expectSameDraws(
   "linear"
 )
 expectSameDraws(
-  drawsOf(yg, quote(gp("x1", k = 4))),
-  drawsOf(yg, bquote(gp("x1", sd = .(diff(range(yg)) / 8)))),
-  "gp"
-)
-expectSameDraws(
   drawsOf(yg, quote(normal(k = 4)), monotone = c(x1 = 1)),
   drawsOf(
     yg,
@@ -179,7 +174,7 @@ expect_identical(hazardK$yhat.train, hazardSd$yhat.train)
 
 # --- the refusals ---
 priors <- dbarts:::dbartsPriors
-for (constructor in c("normal", "linear", "gp")) {
+for (constructor in c("normal", "linear")) {
   args <- if (constructor == "normal") list() else list(columns = 1L)
   expect_error(
     do.call(priors[[constructor]], c(args, list(k = 2, sd = 1))),
@@ -207,6 +202,32 @@ expect_error(priors$invchi(1.5, -1), "'scale' must be a single non-negative")
 expect_error(priors$invchi(1.5, Inf), "'scale' must be a single non-negative")
 expect_error(priors$invchi(1.5, NA_real_), "'scale' must be a single non-neg")
 expect_error(priors$invchi(1.5, c(1, 2)), "single numbers")
+# a leaf prior dbarts does not have stops as any function that does not exist
+# does, and what is no prior is refused
+expect_error(
+  dbarts(x, yg, leaf.prior = noSuchPrior("x1"), control = pinControl()),
+  "could not find function \"noSuchPrior\"",
+  fixed = TRUE
+)
+expect_error(
+  dbarts(x, yg, leaf.prior = list("x1"), control = pinControl()),
+  "'leaf.prior' must be a leaf prior specification",
+  fixed = TRUE
+)
+expect_identical(
+  sort(names(priors)),
+  sort(c(
+    "cgm",
+    "dart",
+    "normal",
+    "linear",
+    "chisq",
+    "fixed",
+    "chi",
+    "invchi",
+    "student"
+  ))
+)
 # an sd hyperprior under a monotone constraint, as a k hyperprior is
 expect_error(
   dbarts(

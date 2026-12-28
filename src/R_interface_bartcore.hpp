@@ -88,8 +88,7 @@ SEXP bartcore_getLatentStepCounts(SEXP ptr);
 SEXP bartcore_setLatentMethod(SEXP ptr, SEXP method);
 SEXP bartcore_setLatentTestSettings(SEXP ptr, SEXP widen, SEXP regionScale,
                                     SEXP stepKeep);
-SEXP bartcore_leafCovariateInfiniteMessage(SEXP data, SEXP column, SEXP row,
-                                           SEXP gp);
+SEXP bartcore_leafCovariateInfiniteMessage(SEXP data, SEXP column, SEXP row);
 SEXP bartcore_isValidPointer(SEXP ptr);
 SEXP bartcore_flatSets(SEXP ptr);
 SEXP bartcore_clearFlatSets(SEXP ptr);

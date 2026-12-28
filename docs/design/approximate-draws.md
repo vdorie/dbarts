@@ -153,18 +153,13 @@ and marks with it: nothing checks that it was stored over the sampler's data, an
 Each chain counts its steps, its rejection draws, its fractions' rejection draws and its close calls
 ([`getLatentStepCounts`](../../R/dbarts.R)); a run with a close call warns once.
 
-A row whose omega falls below about 5.6e-309 has a noise variance, sigma^2 / omega, that overflows. A gp leaf
-holding such a row scores and draws it in precision form, on the rows' square-root precisions, where the row's
-linear term omega z / sigma^2 stays finite ([`GPGaussianLeaf`](../../src/bartcore/model.hpp)); every other leaf
-scores and draws as before.
-
 ## What each slice builds
 
 - S1: the certified densities, the proposal and the one-row step, unused by the sampler; their tests in
   tests/cpp (pins against reference tables generated in Arb, the double-double gate, the K table, the floor, the
   reach into both tails, the step's distribution); the timing harness, benchmarks/kernels/pg_step.cpp.
 - S2: the per-row rule in the sampler for logistic, binomial and negative binomial rows, the marks a setter leaves,
-  the counts and the close-call warning, the gp leaf in precision form; its exact gates: the joint-distribution
+  the counts and the close-call warning; its exact gates: the joint-distribution
   arms of benchmarks/R/geweke-mc.R, the single-tree posteriors of benchmarks/R/logistic-reference.R, the collapsed
   scale move's gate under the forced step and the simulation-based calibration arms of benchmarks/R/sbc.R.
 - S3: real weights and shapes under the step, every setter taken at fractional shapes (dec-B607).

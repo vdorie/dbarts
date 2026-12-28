@@ -426,7 +426,7 @@ void testTestRowMaps() {
   ext_rng_setSeed(rng, 411);
   // more than a block of rows, and no whole number of blocks
   const DoorData data(routeBlock + 61, rng);
-  const DoorData few(90, rng);  // a gp leaf's fit reads every row of its leaf
+  const DoorData few(90, rng);  // and part of one block alone
   const std::size_t covariates[] = {1};
   const std::int8_t directions[] = {1, 0, 0};
 
@@ -445,10 +445,6 @@ void testTestRowMaps() {
     linear.leafCovariateColumns = covariates;
     linear.numLeafCovariates = 1;
     testLeafDoors<LinearGaussianLeaf>(data, linear, "linear" + threads, moved);
-    SamplerOptions gp = linear;
-    gp.gpMaxLeafSize = 300;
-    gp.testFitParallelCutoff = 40;
-    testLeafDoors<GPGaussianLeaf>(few, gp, "gp" + threads, moved);
     SamplerOptions variance = options;
     variance.numVarianceTrees = 5;
     testLeafDoors<ConstantGaussianLeaf>(data, variance,
@@ -729,10 +725,6 @@ void testSchedules() {
   linear.numLeafCovariates = 1;
   testLeaf(std::type_identity<Sampler<LinearGaussianLeaf>>(), linear, "linear",
            1e-12);
-  SamplerOptions gp = linear;
-  gp.numTrees = 5;
-  gp.gpMaxLeafSize = 300;
-  testLeaf(std::type_identity<Sampler<GPGaussianLeaf>>(), gp, "gp", 1e-12);
   SamplerOptions variance = plain;
   variance.numVarianceTrees = 5;
   testLeaf(std::type_identity<Sampler<ConstantGaussianLeaf>>(), variance,
@@ -996,14 +988,11 @@ void runTreeFitsTests() {
   SamplerOptions linear;
   linear.leafCovariateColumns = covariates;
   linear.numLeafCovariates = 1;
-  SamplerOptions gp = linear;
-  gp.gpMaxLeafSize = 210;
 
   testOffTheSweep<ConstantGaussianLeaf>(plain, "constant");
   testOffTheSweep<ConstantGaussianLeaf, float>(plain, "constant, fp32");
   testOffTheSweep<MonotoneConstantGaussianLeaf>(monotone, "monotone");
   testOffTheSweep<LinearGaussianLeaf>(linear, "linear");
-  testOffTheSweep<GPGaussianLeaf>(gp, "gp");
   printf("ok: a tree's fits off the sweep, over every leaf model\n");
   testTestRowMaps();
   testFirstMissingValues();

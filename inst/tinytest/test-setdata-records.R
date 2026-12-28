@@ -6,10 +6,9 @@
 # as setResponse does (dec-B778). So setData(sampler$data) after an edit holds
 # the grid, the range and the standardization, and a fresh dbartsData()
 # derives the grid and the standardization and keeps the range.
-# setPredictor(updateStandardization = TRUE) derives a linear or gp leaf's
-# standardization over the values the update leaves, a linear leaf's
-# coefficients rewritten into it. A gp sampler holding kept draws is refused
-# only a call that would change its standardization or its range.
+# setPredictor(updateStandardization = TRUE) derives a linear leaf's
+# standardization over the values the update leaves, its coefficients
+# rewritten into it.
 
 source(
   system.file("common", "reload.R", package = "dbarts"),
@@ -236,7 +235,7 @@ expect_identical(diff(newRange), 1)
 edited@response.range <- c(2, 5)
 countSampler$setData(edited)
 expect_identical(countSampler$data@response.range, c(2, 3))
-# and so at creation: a gp sampler made from a sampler's data object whose
+# and so at creation: a sampler made from a sampler's data object whose
 # range is so widened holds the window, draws as one made from the window,
 # and once it holds draws is served the object it was made from, the center
 # being its own
@@ -244,7 +243,7 @@ makeCount <- function(data) {
   dbarts::dbarts(
     data,
     family = "nbinom",
-    leaf.prior = gp(columns = "b"),
+    leaf.prior = linear(columns = "b"),
     control = controlWith(),
     n.trees = 15L
   )
@@ -474,25 +473,25 @@ fitsAfter <- liveFits(sampler)
 expect_equal(fitsAfter[seq_len(n)], fitsBefore, tolerance = 1e-12)
 expect_identical(fitsAfter[n + 1:40], fitsAfter[1:40])
 expect_true(all(is.finite(sampler$run(0L, 3L)$train)))
-# a gp leaf's covariates are gathered for every row as well: kept draws as
-# they were, and the next draws those of a twin handed its own record
-gpSampler <- make(gp(columns = "b"))
-gpTwin <- make(gp(columns = "b"))
-gpKept <- kept(gpSampler)
+# kept draws as they were, and the next draws those of a twin handed its own
+# record
+sampler <- make()
+twin <- make()
+keptBefore <- kept(sampler)
 ownRecord <- longer
-ownRecord@cutPoints <- gpTwin$data@cutPoints
-ownRecord@response.range <- gpTwin$data@response.range
-ownRecord@standardization <- gpTwin$data@standardization
-gpSampler$setData(
+ownRecord@cutPoints <- twin$data@cutPoints
+ownRecord@response.range <- twin$data@response.range
+ownRecord@standardization <- twin$data@standardization
+sampler$setData(
   longer,
   updateCutPoints = "none",
   updateScale = FALSE,
   updateStandardization = FALSE
 )
-gpTwin$setData(ownRecord)
-expect_identical(kept(gpSampler), gpKept)
-expect_identical(length(liveFits(gpSampler)), n + 40L)
-expect_identical(gpSampler$run(0L, 3L), gpTwin$run(0L, 3L))
+twin$setData(ownRecord)
+expect_identical(kept(sampler), keptBefore)
+expect_identical(length(liveFits(sampler)), n + 40L)
+expect_identical(sampler$run(0L, 3L), twin$run(0L, 3L))
 
 # ---- linear converts -------------------------------------------------------
 
@@ -581,165 +580,15 @@ expect_error(
   "'updateStandardization' must be TRUE or FALSE"
 )
 
-# ---- gp narrowed -----------------------------------------------------------
-
-# kept gp draws: a call that keeps the standardization and the range is
-# served, one that derives either or carries another is refused, whatever
-# argument says so, and a refusal touches nothing
-refusedData <- paste0(
-  "$setData: 'newData' cannot change the covariate standardization or the ",
-  "response range of a sampler with gp leaves that holds saved draws"
-)
-gpSampler <- make(gp(columns = "b"))
-gpKept <- kept(gpSampler)
-expect_silent(gpSampler$setData(gpSampler$data))
-expect_identical(kept(gpSampler), gpKept)
-reordered <- dbarts:::engineData(gpSampler$data)
-reordered@x <- reordered@x[n:1, ]
-reordered@y <- reordered@y[n:1]
-expect_silent(gpSampler$setData(reordered))
-expect_silent(gpSampler$setData(
-  dbarts::dbartsData(x.other, y.other),
-  updateScale = FALSE,
-  updateStandardization = FALSE
-))
-# the grid never refuses, kept draws holding their thresholds by value
-regridded <- gpSampler$data
-regridded@cutPoints[[1L]] <- c(0.25, 0.5, 0.75)
-expect_silent(gpSampler$setData(regridded))
-expect_identical(kept(gpSampler), gpKept)
-refusing <- list(
-  "a fresh object" = list(dbarts::dbartsData(x, y)),
-  "updateScale = TRUE" = list(gpSampler$data, updateScale = TRUE),
-  "updateStandardization = TRUE" = list(
-    gpSampler$data,
-    updateStandardization = TRUE
-  )
-)
-editEntry <- function(name, value) {
-  d <- gpSampler$data
-  entry <- d@standardization[[1L]]
-  entry[name] <- list(value)
-  d@standardization[[1L]] <- entry
-  d
-}
-own <- gpSampler$data@standardization[[1L]]
-range.moved <- gpSampler$data
-range.moved@response.range[[2L]] <- range.moved@response.range[[2L]] + 1e-9
-oneNumber <- list(
-  center = editEntry("center", own$center + 1e-9),
-  scale = editEntry("scale", 2 * own$scale),
-  lengthscale = editEntry("lengthscale", 0.1),
-  "no lengthscale" = editEntry("lengthscale", NULL),
-  range = range.moved
-)
-for (edit in names(oneNumber)) {
-  case <- paste("a record differing in its", edit)
-  refusing[[case]] <- list(oneNumber[[edit]])
-}
-gpSampler$storeState()
-heldBefore <- list(
-  state = stateOf(gpSampler),
-  data = gpSampler$data,
-  kept = kept(gpSampler)
-)
-for (case in names(refusing)) {
-  expect_error(
-    do.call(gpSampler$setData, refusing[[case]]),
-    refusedData,
-    fixed = TRUE,
-    info = case
-  )
-  expect_identical(
-    list(
-      state = stateOf(gpSampler),
-      data = gpSampler$data,
-      kept = kept(gpSampler)
-    ),
-    heldBefore,
-    info = case
-  )
-}
-expect_error(
-  gpSampler$setPredictor(x[, 2L], "b", TRUE, updateStandardization = TRUE),
-  paste0(
-    "$setPredictor: 'updateStandardization' cannot be TRUE for a sampler ",
-    "with gp leaves that holds saved draws"
-  ),
-  fixed = TRUE
-)
-expect_identical(stateOf(gpSampler), heldBefore$state)
-# a probit gp sampler has no range to change: its own data object is served
-probit <- dbarts::dbarts(
-  x,
-  as.double(y > median(y)),
-  family = "probit",
-  leaf.prior = gp(columns = "b"),
-  control = controlWith(),
-  n.trees = 15L
-)
-invisible(probit$run(5L, 4L))
-expect_silent(probit$setData(probit$data))
-# and so is updateScale = TRUE, which derives nothing there, as setResponse and
-# setOffset take it (dec-B481; test-gp-updatescale-families.R pins the families)
-expect_silent(probit$setData(probit$data, updateScale = TRUE))
-expect_silent(probit$setResponse(as.double(y <= median(y)), updateScale = TRUE))
-expect_silent(probit$setOffset(rep(0.1, n), updateScale = TRUE))
-# with nothing kept, a derivation is served
-unkept <- dbarts::dbarts(
-  x,
-  y,
-  leaf.prior = gp(columns = "b"),
-  control = controlWith(keepTrees = FALSE),
-  n.trees = 15L
-)
-invisible(unkept$run(5L, 2L))
-expect_silent(unkept$setData(dbarts::dbartsData(x.other, y.other)))
-# and setPredictor derives over the values it installs, b back at x[, 2]
-expect_silent(unkept$setPredictor(
-  x[, 2L],
-  "b",
-  TRUE,
-  updateStandardization = TRUE
-))
-expectRecordIsReader(unkept, "gp unkept")
-record <- unkept$data@standardization[[1L]]
-expect_equal(record$center[["b"]], mean(x[, 2L]), tolerance = 1e-14)
-expect_equal(record$scale[["b"]], sd(x[, 2L]), tolerance = 1e-14)
-# and for the replaced columns alone, a covariate not replaced keeping its
-# center, scale and lengthscale
-unkept <- make(gp(columns = c("a", "b")), keepTrees = FALSE)
-unkept$setPredictor(stretched, "b", forceUpdate = TRUE)
-held <- unkept$data@standardization[[1L]]
-unkept$setPredictor(x[, 1L] / 2, "a", TRUE, updateStandardization = TRUE)
-record <- unkept$data@standardization[[1L]]
+# it derives for the replaced columns alone, a covariate not replaced keeping
+# its center and scale
+both <- make(linear(columns = c("a", "b")))
+both$setPredictor(stretched, "b", forceUpdate = TRUE)
+held <- both$data@standardization[[1L]]
+both$setPredictor(x[, 1L] / 2, "a", TRUE, updateStandardization = TRUE)
+record <- both$data@standardization[[1L]]
 expect_identical(lapply(record, `[[`, "b"), lapply(held, `[[`, "b"))
 expect_equal(record$center[["a"]], mean(x[, 1L] / 2), tolerance = 1e-14)
-# a replacement that is not affine moves the heuristic lengthscale too: a's
-# center, scale and lengthscale those of a sampler made on the new values
-held <- record
-cubed <- cbind(a = x[, 1L]^3, b = stretched)
-unkept$setPredictor(cubed[, 1L], "a", TRUE, updateStandardization = TRUE)
-record <- unkept$data@standardization[[1L]]
-madeOn <- make(gp(columns = c("a", "b")), data = cubed, keepTrees = FALSE)
-expected <- madeOn$data@standardization[[1L]]
-expect_identical(lapply(record, `[[`, "a"), lapply(expected, `[[`, "a"))
-expect_false(identical(record$lengthscale[["a"]], held$lengthscale[["a"]]))
-expect_identical(lapply(record, `[[`, "b"), lapply(held, `[[`, "b"))
-# a covariate without spread records an NA scale, which the leaf divides by
-# 1: compared as the leaf divides, its own data object is served. A gp leaf
-# takes the placeholder for a column of one value where its lengthscale is
-# stated, and is refused a derivation there otherwise
-flat <- dbarts::dbarts(
-  cbind(a = x[, 1L], b = rep(0.3, n)),
-  y,
-  leaf.prior = gp(columns = "b", lengthscale = 1),
-  control = controlWith(),
-  n.trees = 15L
-)
-invisible(flat$run(5L, 4L))
-expect_true(is.na(flat$data@standardization[[1L]]$scale[[1L]]))
-expect_silent(flat$setData(flat$data))
 
 # ---- record written --------------------------------------------------------
 

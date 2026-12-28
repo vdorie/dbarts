@@ -94,8 +94,7 @@ the BCF constructor. The landed virtual surface:
   which bcf's three scalars are a named non-virtual reading. See
   docs/design/multiplier-combiner.md, "One mutation route".)
 
-AmplitudeForestCombiner<L> is static_assert-gated to `!L::hasVectorParams &&
-!L::hasFunctionParams` - constant leaf only, mirroring the constraint the
+AmplitudeForestCombiner<L> is static_assert-gated to `!L::hasVectorParams` - constant leaf only, mirroring the constraint the
 two-forest Chain constructor already carried before this refactor (BCF is a
 constant-leaf model end to end).
 

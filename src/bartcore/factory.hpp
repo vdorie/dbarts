@@ -123,7 +123,7 @@ inline bool compositionIsRefused(SamplerForm form,
 
 /// Calls make<L, ResidT>() on the leaf model and the stored precision of the
 /// running residual that \p options choose for one forest: the monotone leaf
-/// under an active constraint, the gp or linear leaf where covariates are
+/// under an active constraint, the linear leaf where covariates are
 /// designated, and else the constant leaf. The options are ones
 /// compositionIsRefused takes, so nothing here is dropped.
 template <typename Make>
@@ -133,9 +133,7 @@ inline std::unique_ptr<SamplerBase> withLeaf(const SamplerOptions& options,
   if (monotoneConstraintIsActive(options, numPredictors))
     return make.template operator()<MonotoneConstantGaussianLeaf, double>();
   if (options.numLeafCovariates != 0)
-    return options.gpLeaves
-             ? make.template operator()<GPGaussianLeaf, double>()
-             : make.template operator()<LinearGaussianLeaf, double>();
+    return make.template operator()<LinearGaussianLeaf, double>();
   return options.fp32Residual
            ? make.template operator()<ConstantGaussianLeaf, float>()
            : make.template operator()<ConstantGaussianLeaf, double>();

@@ -1,10 +1,10 @@
 # Structural round-trip predicate for the state tests after bitwise
 # continuation was dropped: a restored sampler must reconstruct the model -
 # tree structure and leaf parameters - exactly, and sigma to within the
-# original-scale round trip. A function leaf's flattened value is a
-# reporting mean whose sum order the canonical rebuild does not preserve, so
-# tree.values is not compared; the constant-leaf value round trip is gated
-# by test-capi.R's predictions-identical check.
+# original-scale round trip. The leaf values, tree.values, are not compared:
+# two samplers that draw on from one state agree in them only to the rounding
+# a re-creation's rebuilt fits leave. test-capi.R's predictions-identical
+# check gates their round trip.
 #
 # Asserts each compared field directly, so a mismatch attributes to that
 # field at the caller's line; callers no longer wrap the call in
@@ -30,7 +30,7 @@ statesAgree <- function(reState, saved, expect = TRUE) {
     return(invisible(FALSE))
   }
   isField(length(reState), length(saved), "number of chains")
-  # the leaf prior's two halves (k, leaf.scale) and a linear or gp leaf's
+  # the leaf prior's two halves (k, leaf.scale) and a linear leaf's
   # covariate calibration: a restore that reconstructed the trees but not the
   # calibration they were drawn under would leave a hybrid, and a comparison of
   # the trees alone cannot see it
@@ -42,8 +42,7 @@ statesAgree <- function(reState, saved, expect = TRUE) {
     "k",
     "leaf.scale",
     "leaf.covariate.center",
-    "leaf.covariate.scale",
-    "leaf.lengthscales"
+    "leaf.covariate.scale"
   )
   # chain-level blocks the per-forest loop cannot reach: the variance forest
   # sits outside the forests list, so its LIVE and SAVED trees are siblings of

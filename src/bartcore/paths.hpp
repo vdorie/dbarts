@@ -28,15 +28,12 @@ enum class Path : std::size_t {
   /// The weights of a tree's rows summed by leaf again, where the sums of the
   /// sweep before do not stand.
   leafWeightsSummed,
-  /// A covariate leaf's sums, or its kernel, read as they were last formed,
-  /// its rows being the same.
+  /// A covariate leaf's sums read as they were last formed, its rows being
+  /// the same.
   leafRowsKept,
   /// The rows of a linear leaf summed by a loop that reads the number of
   /// covariates at each, there being none compiled for that number.
   covariatesCountedByRow,
-  /// A gp leaf that holds a row of weight zero, scored from the kernel of the
-  /// others, copied out of the kernel of them all.
-  positiveRowsCopied,
   /// A split into two leaves, a birth's or a new rule's, scored where its rows
   /// lie.
   splitInPlace,

@@ -54,8 +54,8 @@ stored raw values was tracked down and given an explicit, narrow home:
 - Re-cutting an UNCHANGED column: setCutPoints re-quantization ([`setCutPointsForColumn`](../../src/bartcore/data.hpp))
   and quantile refresh ([`refreshCutsForColumn`](../../src/bartcore/data.hpp)). Not recoverable from codes (bin
   counts do not locate new quantile values).
-- Linear/gp leaves: gather owned standardized copies at (re)initialize only
-  ([`LinearGaussianLeaf::initialize`](../../src/bartcore/model.hpp), [`LinearGaussianLeaf::reinitialize`](../../src/bartcore/model.hpp), [`GPGaussianLeaf::initialize`](../../src/bartcore/model.hpp), [`GPGaussianLeaf::reinitialize`](../../src/bartcore/model.hpp)); no per-draw raw reads. Leaves can own a raw
+- Linear leaves: gather owned standardized copies at (re)initialize only
+  ([`LinearGaussianLeaf::initialize`](../../src/bartcore/model.hpp), [`LinearGaussianLeaf::reinitialize`](../../src/bartcore/model.hpp)); no per-draw raw reads. Leaves can own a raw
   gather too (q <= 8 columns), removing store dependence.
 - getTrees saved-tree replay ([`bartcore_getTrees`](../../src/R_interface_bartcore.cpp))
   read store.x; it was routable from codes
@@ -111,7 +111,7 @@ value off the table is malformed rather than merely extreme. Only the dense
 cell ships - no ingestion path builds a CSC ordered factor.
 
 Exactly one creation-time column flag survives into the shipped design:
-leaf-covariate, which lets linear/gp leaves gather their own raw values and
+leaf-covariate, which lets linear leaves gather their own raw values and
 working buffers at designation, as they always have. (The container-design
 proposal paired this with a second flag, "mutable," for engine-owned raw
 storage on updatable columns; that flag was designed, then killed before

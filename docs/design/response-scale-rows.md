@@ -24,9 +24,8 @@ What it no longer does is move the numbers the prior is stated against.
 3. Re-derived. `updateScale = TRUE` on `setResponse`, `setOffset`, `setWeights` and `setActiveRows` reads the rows
    in at that call; on the last two it comes after `updateState`, installs first and reads after, whether or not
    a row moved, and leaves the test offset alone. `setData` replaces the data and derives as creation does.
-   Several forests refuse `updateScale = TRUE` before anything is installed, and so does a gp sampler holding
-   saved draws whose family has a response scale (gaussian, Student-t, aft, nbinom); a probit, logistic or
-   ordinal one has none to derive and takes it, and so does a multinomial sampler on `setActiveRows`, which
+   Several forests refuse `updateScale = TRUE` before anything is installed; a probit, logistic or
+   ordinal sampler has none to derive and takes it, and so does a multinomial sampler on `setActiveRows`, which
    installs the mask and derives nothing.
 4. Too little to read. Where a row is out and the rows in hold fewer than two distinct values (of the response
    less its offset for a range, of the count for a center):
@@ -48,8 +47,7 @@ What it no longer does is move the numbers the prior is stated against.
    subjects in the likelihood; stated boundaries are checked against every subject. A subject at weight 0 is
    expanded on that grid, its time in the interval it falls in; one past the last period is at risk in every
    period with no event. With no subject in, the periods are every subject's under one warning.
-9. Leaf covariates. A linear or gp leaf's covariate center and scale, and the lengthscale a gp leaf derives with
-   them, are read over the rows in wherever the sampler derives them: at creation, under a mask family the rows
+9. Leaf covariates. A linear leaf's covariate center and scale are read over the rows in wherever the sampler derives them: at creation, under a mask family the rows
    the creation mask keeps; at a `setData` that derives them, over the new data's rows in; in an `xbart` fold,
    over the fold's training rows in. Unweighted, as in rule 1, and over every row where fewer than two are in,
    under every family (dec-B485), a hazard fit counting its subjects and not their period rows, so that one
@@ -64,8 +62,7 @@ What it no longer does is move the numbers the prior is stated against.
    subjects not being countable, and `setPredictor` and `updatePredictorPerObservationJointly` take the period
    column only unchanged, it being the expansion of each subject's time at risk, set with the response. Where the
    rows read hold fewer than two distinct observed values of a covariate, one value or none, two or more rows in
-   at one value or every row at one value, a derivation is refused, there being no number in force to keep, unless
-   a gp leaf states its lengthscale, which takes the placeholder: the one value, divided by 1.
+   at one value or every row at one value, a derivation is refused, there being no number in force to keep.
    `setPredictor(updateStandardization = TRUE)` re-derives the replaced covariates over the rows in at that call,
    under the weights and the mask in force, and keeps one with too little, every one on a hazard fit where fewer
    than two subjects are in (dec-B491), warning once per sampler as rule 4 does, on the flag the response's keeps
@@ -96,9 +93,7 @@ with their response 50 higher):
 
 Slice D adds the leaf covariates: on a fixture with x1 uniform on rows 1 to 100 and on [5, 15] on rows 101 to
 200, which carry weight 0, a linear leaf's center and scale of x1 were 5.346 and 5.210, every row's, and are
-0.518 and 0.268 over the rows in, read by [`standardizationMomentsForColumn`](../../src/bartcore/data.hpp) and,
-for a gp leaf's default lengthscale, [`GPGaussianLeaf::medianPairwiseDistance`](../../src/bartcore/model.hpp)
-over the same rows.
+0.518 and 0.268 over the rows in, read by [`standardizationMomentsForColumn`](../../src/bartcore/data.hpp).
 
 Already over the rows in, and unchanged: sigest's regression itself ([`residualStandardError`](../../R/utility.R),
 [`sparseResidualStandardError`](../../R/utility.R)), and every probit, logistic, ordinal and multinomial fit,
@@ -172,7 +167,7 @@ as 1. Three places read the mask.
   [`GaussianResponse`](../../src/bartcore/model.hpp), `TResponse`, `AFTResponse` and `NBResponse`, from
   `SamplerOptions::activeRows`), so the range, sigma's start and prior, and the count
   center come of the expressions weight 0 goes through. What is read from the response model after it follows: the
-  anchor and unit of several forests and, by `scaleRows()`, a numeric basis's scale. A linear or gp leaf reads the same
+  anchor and unit of several forests and, by `scaleRows()`, a numeric basis's scale. A linear leaf reads the same
   mask in `Sampler::initializeOneForestChains`. The end of every constructor, `Sampler::initializeChains`, then
   installs the mask in each chain, which re-derives nothing. `setData` goes the same way: a call that derives the
   range or the center hands the new data's mask to the response model with them
@@ -209,6 +204,6 @@ response setters while rows are out. Of the recorded baseline scenarios one move
 A: the survival re-anchor reads observed times (landed). B: this note, creation. C: `updateScale` on
 `setWeights` and `setActiveRows`, which extends the keep to them and documents the by-hand count sampler's call
 (landed, [response-scale-rows-c.md](../plans/response-scale-rows-c.md)).
-D: a linear or gp leaf's covariate center and scale, and the default lengthscale, over the rows in, rule 9
+D: a linear leaf's covariate center and scale over the rows in, rule 9
 ([response-scale-rows-d.md](../plans/response-scale-rows-d.md); its first push landed 2026-10-24, dec-A226), and
 `updateStandardization` on `setWeights` and `setActiveRows` (its second push, landed 2026-10-24, dec-A227).

@@ -21,7 +21,6 @@
 #   Rscript benchmarks/R/sbc.R nbinom|t|multinom 200 150 30
 #   Rscript benchmarks/R/sbc.R aft 200 150 30 <burn> # aft/survival, reused
 #   Rscript benchmarks/R/sbc.R hetero|hetero-aft 200 150 <thin> # variance forest
-#   Rscript benchmarks/R/sbc.R gp-mixed 200 150 60 3000 # GP/constant mix
 #   Rscript benchmarks/R/sbc.R bcf-probit 200 150 30 <burn> # latent BCF arms
 #   Rscript benchmarks/R/sbc.R discrete-selfcheck   # the discrete-rank gate
 #   Rscript benchmarks/R/sbc.R burn-ordinal 20000 3 # the burn/cost ladder
@@ -334,7 +333,7 @@ sbcSimulate <- function(config, f0Train, sig0) {
 
 # A configuration bundles everything a run needs: the fixed design, the model
 # priors, and family-specific prior draw / likelihood / functional logic. New
-# configurations (linear/gp leaf, BCF, DART, weighted) extend the same
+# configurations (linear leaf, BCF, DART, weighted) extend the same
 # shape; this tier exercises gaussian, probit, logistic, DART, weighted.
 # numCategories is K for the two categorical families (ordinal's ordered levels,
 # multinomial's softmax categories) and is ignored elsewhere.
@@ -628,42 +627,12 @@ sbcCheckKHandBack <- function(config, seed = 99L) {
 
 # --- one replication -------------------------------------------------------
 
-# The engine's INTERNAL-scale total fits at the current state (the stored leaf
-# values the likelihood actually uses), and the affine internal -> reported
-# map recovered from one recorded sweep (exact; cf. the BCF map). For GP
-# (function-valued) leaves predict() re-krigs the stored values with jitter and
-# differs from the recorded training fits by ~2e-3, so theta0's f0Train must
-# read the stored fits instead; the TEST path is exactly shared with the
-# in-run recorded test fits, so f* keeps predict().
-sbcInternalFits <- function(sampler) {
-  sampler$getForestFits(1L)[, 1]
-}
-
-sbcRecoverFitMap <- function(sampler, config) {
-  sampler$sampleTreesFromPrior()
-  sampler$sampleLeafParametersFromPrior()
-  y0 <- sbcSimulate(config, as.numeric(sampler$predict(config$x)), 1.0)
-  sampler$setResponse(y0)
-  res <- sampler$run(0L, 1L)
-  df <- data.frame(
-    reported = res$train[, 1],
-    internal = sbcInternalFits(sampler)
-  )
-  fit <- lm(reported ~ internal, data = df)
-  list(
-    shift = unname(coef(fit)[1L]),
-    scale = unname(coef(fit)[2L]),
-    maxResid = max(abs(residuals(fit)))
-  )
-}
-
 # Draw theta0 from the prior, simulate y0, refit, and rank each functional's
 # theta0 among its L posterior draws. The rank is #{posterior_l < theta0} in
 # {0, ..., L}, uniform under calibration. The MCMC is re-initialized from a
 # FRESH independent prior draw (not the truth) so a finite burn-in cannot leave
-# the chain parked at theta0 and bias ranks toward the center. fitMap non-NULL
-# switches f0Train to the stored-fits path (GP leaves).
-sbcReplication <- function(sampler, config, drawSigma, L, burn, fitMap = NULL) {
+# the chain parked at theta0 and bias ranks toward the center.
+sbcReplication <- function(sampler, config, drawSigma, L, burn) {
   # 1. theta0 from the prior (forest + leaves via the engine's own machinery)
   sampler$sampleTreesFromPrior()
   # a drawn k: the leaf draw is made at the sampler's current k, so theta0's k
@@ -673,11 +642,7 @@ sbcReplication <- function(sampler, config, drawSigma, L, burn, fitMap = NULL) {
     sampler$setLeafPrior(dbartsPriors$normal(k = k0))
   }
   sampler$sampleLeafParametersFromPrior()
-  f0Train <- if (is.null(fitMap)) {
-    as.numeric(sampler$predict(config$x))
-  } else {
-    fitMap$shift + fitMap$scale * sbcInternalFits(sampler)
-  }
+  f0Train <- as.numeric(sampler$predict(config$x))
   f0Test <- as.numeric(sampler$predict(config$xTest))
   sig0 <- if (config$hasSigma) drawSigma(1L) else 1.0
   avgF0 <- mean(f0Train)
@@ -731,28 +696,18 @@ sbcReplication <- function(sampler, config, drawSigma, L, burn, fitMap = NULL) {
 # covariates at the standardized mean, so any disagreement means the SBC
 # theta0 is not the f the likelihood uses). The TEST path matters equally:
 # theta0's f(x*) comes from predict(xTest) while its posterior draws come from
-# the in-run recorded test fits, so those two maps must agree at one state too
-# (function-valued GP leaves ride a separate prediction path). One sweep, then
-# compare both.
+# the in-run recorded test fits, so those two maps must agree at one state too.
+# One sweep, then compare both.
 sbcCheckFitConsistency <- function(config, seed = 99L) {
   set.seed(seed)
   sampler <- sbcMakeSampler(config, 1L, 1L, seed)
-  fitMap <- if (isTRUE(config$f0FromForestFits)) {
-    sbcRecoverFitMap(sampler, config)
-  } else {
-    NULL
-  }
   sampler$sampleTreesFromPrior()
   sampler$sampleLeafParametersFromPrior()
   f0 <- as.numeric(sampler$predict(config$x))
   y0 <- sbcSimulate(config, f0, 1.0)
   sampler$setResponse(y0)
   res <- sampler$run(0L, 1L)
-  trainRef <- if (is.null(fitMap)) {
-    as.numeric(sampler$predict(config$x))
-  } else {
-    fitMap$shift + fitMap$scale * sbcInternalFits(sampler)
-  }
+  trainRef <- as.numeric(sampler$predict(config$x))
   predTest <- as.numeric(sampler$predict(config$xTest))
   maxDiff <- max(abs(res$train[, 1] - trainRef))
   maxDiffTest <- max(abs(res$test[, 1] - predTest))
@@ -792,18 +747,11 @@ runSbc <- function(
   } else {
     sbcSigmaDraw(config$sigest, config$sigDf, config$sigQuant)
   }
-  fitMap <- NULL
-  if (isTRUE(config$f0FromForestFits)) {
-    fitMap <- sbcRecoverFitMap(sampler, config)
-    if (fitMap$maxResid > 1e-8) {
-      stop("internal -> reported fit map is not exact: ", fitMap$maxResid)
-    }
-  }
 
   ranks <- NULL
   started <- proc.time()[["elapsed"]]
   for (r in seq_len(R)) {
-    row <- sbcReplication(sampler, config, drawSigma, L, burn, fitMap)
+    row <- sbcReplication(sampler, config, drawSigma, L, burn)
     if (is.null(ranks)) {
       ranks <- matrix(
         NA_integer_,
@@ -2602,7 +2550,7 @@ sbcCheckAftLatents <- function(config, seed = 99L) {
 
 # The multinomial analog: theta0's p_ik is the harness's softmax of the
 # per-forest fits, while the posterior's p_ik rides the run's train channel, so
-# those two maps must agree at one state (the GP/BCF fit-map precedent).
+# those two maps must agree at one state (as the BCF fit map must).
 sbcCheckMultinomialProbs <- function(config, seed = 99L) {
   set.seed(seed)
   spec <- sbcFamilySpec(config, 1L, seed)
@@ -3903,7 +3851,6 @@ if (sys.nframe() == 0L) {
   isBCF <- isLatentBCF || which %in% c("bcf", "bcf-weak")
   isLinear <- which %in%
     c("linear", "linear-na-leaf", "linear-na-split", "linear-weighted")
-  isGP <- which %in% c("gp", "gp-na-leaf", "gp-weighted", "gp-mixed")
   isHetero <- which %in% c("hetero", "hetero-aft")
   isMonotone <- which %in%
     c(
@@ -3955,38 +3902,6 @@ if (sys.nframe() == 0L) {
     } else if (which == "linear-na-split") {
       cfg <- sbcAddMissing(cfg, columns = 3L) # NA routed by splits only
     } else if (which == "linear-weighted") {
-      set.seed(7L)
-      cfg$weights <- rgamma(cfg$n, 2, 2)
-    }
-    cfg
-  } else if (isGP) {
-    # column 1 fits a GP inside leaves; max.leaf.size = 100 matches the
-    # equivalence gp scenario's cap (n < 100 keeps every leaf a true GP leaf,
-    # never the constant fallback). k is FIXED at 2: the equivalence
-    # scenario's chi hyperprior samples k, but sampleLeafParametersFromPrior
-    # draws at the CURRENT k with no API to install a hyperprior draw, so a
-    # sampled-k SBC would be prior-mismatched (residual gap, recorded).
-    # n/nTrees sized by measured cost: prior-drawn trees are shallow, so leaf
-    # kernel solves scale with n^3 (31 ms/sweep at n=150 vs 1.8 at n=80).
-    # "gp-mixed" caps at 30 instead, the MEASURED median leaf size of this
-    # config's own prior draws (600 draws x 25 trees: median 29, 2.42 leaves
-    # per tree), so ~49% of leaves exceed the cap and fall back to constant
-    # fits and ~79% of trees carry both leaf kinds at once -- the only arm
-    # that exercises the mixed path inside a single tree.
-    cfg <- sbcConfig(
-      family = "gaussian",
-      n = 80L,
-      nTrees = 25L,
-      nodePrior = dbartsPriors$gp(
-        1L,
-        k = 2,
-        max.leaf.size = if (which == "gp-mixed") 30L else 100L
-      )
-    )
-    cfg$f0FromForestFits <- TRUE
-    if (which == "gp-na-leaf") {
-      cfg <- sbcAddMissing(cfg, columns = 1L)
-    } else if (which == "gp-weighted") {
       set.seed(7L)
       cfg$weights <- rgamma(cfg$n, 2, 2)
     }
@@ -4195,7 +4110,7 @@ if (sys.nframe() == 0L) {
     ))
     selfCheckPass["k"] <- isTRUE(kc$pass)
   }
-  if (isLinear || isGP) {
+  if (isLinear) {
     fc <- sbcCheckFitConsistency(config)
     cat(sprintf(
       "  predict vs recorded fits: train %.2e, test %.2e -> %s\n",

@@ -64,24 +64,20 @@ struct SamplerStateData {
 /// store holds as an ordered factor, a donor grid other than the store's.
 /// rebuildFailed: a donor tree does not build, on the grid the donor records
 /// or on the store's; found on scratch before anything is written, and
-/// undone where an install fails all the same. leafKindMismatch: gp leaves
-/// on one side only; leafRowsMismatch: gp leaves fit to another number of
-/// rows; leafBlockMismatch: a tree's leaf block not of the size the donor's
-/// own leaves give; valueMismatch: a sigma, k, DART weight or concentration,
-/// or response transform no chain could run from
-/// (Chain::drawnScalarsAreValid), refused with and without force.
+/// undone where an install fails all the same. leafBlockMismatch: a tree's leaf
+/// block not of the size the donor's own leaves give; valueMismatch: a sigma,
+/// k, DART weight or concentration, or response transform no chain could run
+/// from (Chain::drawnScalarsAreValid), refused with and without force.
 enum class WarmStartResult {
   ok, declined, shapeMismatch, gridMismatch, varianceMismatch,
-  varianceSlotMismatch, rebuildFailed, leafKindMismatch, leafRowsMismatch,
-  leafBlockMismatch, valueMismatch
+  varianceSlotMismatch, rebuildFailed, leafBlockMismatch, valueMismatch
 };
 
 /// A warm-start donor's leaves as its own blocks give them: constant with
-/// none, linear with numCovariates slopes a leaf, gp with numObservations
-/// fits a tree.
+/// none, linear with numCovariates slopes a leaf.
 struct DonorLeafShape {
-  enum class Kind { constant, linear, gp } kind = Kind::constant;
-  std::size_t numCovariates = 0, numObservations = 0;
+  enum class Kind { constant, linear } kind = Kind::constant;
+  std::size_t numCovariates = 0;
 };
 
 /// What a warm start's caller did to put a donor's trees on this sampler's
@@ -99,21 +95,19 @@ struct DonorRelabeling {
 
 /// What a warm start installed, filled by installForests for a donor that
 /// went in: a chain's counts for its mean forests and for its variance
-/// forest, and the two ways the leaves it holds are not the donor's -
-/// function fits started at 0 for a donor recorded on other cut points, and
-/// a linear donor's slopes left behind. An install is altered exactly when a
-/// count names a change or one of those is up. The rest say
+/// forest, and whether a linear donor's slopes were left behind. An install
+/// is altered exactly when a count names a change or that is up. The rest say
 /// what the donor is read as and change nothing of it: slopes of 0 under a
 /// constant donor, and DART or a variance forest on one side only, the
 /// sampler's own started as a new fit's or the donor's left behind.
 struct WarmStartReport {
   std::vector<WarmStartTreeCounts> mean, variance;
-  bool fitsCold = false, slopesLeftBehind = false;
+  bool slopesLeftBehind = false;
   bool slopesStartedAtZero = false, dartStartedFresh = false,
        dartLeftBehind = false, varianceStartedFresh = false,
        varianceLeftBehind = false;
   bool changed() const {
-    bool any = fitsCold || slopesLeftBehind;
+    bool any = slopesLeftBehind;
     for (const WarmStartTreeCounts& counts : mean) any = any || counts.changed();
     for (const WarmStartTreeCounts& counts : variance)
       any = any || counts.changed();
@@ -176,9 +170,9 @@ struct SamplerShape {
   /// Forest count: 1 for single-forest samplers, 2 for BCF (prognostic +
   /// treatment), K for a K-category multinomial.
   std::size_t numForests;
-  /// The leaf covariate designation (linear and GP leaves); 0/null for
-  /// scalar leaf models. The columns are borrowed from the leaf model and
-  /// stay valid for the sampler's lifetime.
+  /// The leaf covariate designation (linear leaves); 0/null for scalar leaf
+  /// models. The columns are borrowed from the leaf model and stay valid for
+  /// the sampler's lifetime.
   std::size_t numLeafCovariates;
   const std::size_t* leafCovariateColumns;
   /// Per-observation channels the recorded fits carry: 1 for every additive
@@ -222,9 +216,6 @@ struct SamplerShape {
   /// and 0 on every other leaf model.
   const std::int8_t* monotoneDirections;
   std::uint8_t monotonePrior;
-  /// True for function-valued (GP) leaf models, whose state and reporting
-  /// layouts differ from the vector-parameter ones.
-  bool usesFunctionLeaves;
   bool kIsSampled;
   bool usesDart;
   /// Whether the forest coupling permits the response-side conduit -
@@ -544,8 +535,6 @@ public:
   virtual SavedTreesView savedVarianceTrees(std::size_t chain) const = 0;
   /// currentPredictors supplies raw for a cross-grid restore's re-quantization
   /// (null for a same-spec continuation, which re-quantizes nothing).
-  /// lengthscaleRefused, when non-null, reports Sampler::setState's refusal
-  /// of saved gp draws made under another standardization or lengthscale.
   /// altered, when non-null, reports whether an accepted state was installed
   /// other than as stored (Sampler::setState).
   /// adoptCapacity is Sampler::setState's: a store capacity the store takes
@@ -558,19 +547,17 @@ public:
   /// gridDiffers, when non-null, reports an install onto points or weights
   /// other than the state records.
   virtual bool setState(const SamplerStateData& state,
-                        const double* currentPredictors,
-                        bool* lengthscaleRefused, bool* altered,
+                        const double* currentPredictors, bool* altered,
                         std::size_t adoptCapacity, bool force, bool* notClean,
                         bool* gridDiffers) = 0;
   /// The same without word of a grid that differs; a call that names no more
   /// than the state forces it onto the store at the capacity it has.
   bool setState(const SamplerStateData& state,
-                const double* currentPredictors,
-                bool* lengthscaleRefused = nullptr, bool* altered = nullptr,
+                const double* currentPredictors, bool* altered = nullptr,
                 std::size_t adoptCapacity = keepStoreCapacity,
                 bool force = true, bool* notClean = nullptr) {
-    return setState(state, currentPredictors, lengthscaleRefused, altered,
-                    adoptCapacity, force, notClean, nullptr);
+    return setState(state, currentPredictors, altered, adoptCapacity, force,
+                    notClean, nullptr);
   }
   /// The sampler's response transform, Sampler::setAnchor's: written by a
   /// host re-creating a sampler from its record, read back to keep one.
@@ -616,9 +603,6 @@ public:
   /// Sampler::setRescaleTrees.
   virtual void setRescaleTrees(bool rescaleTrees) = 0;
   virtual double fitScale() const = 0;
-  /// The last run's Gaussian-process fallback census; {0, 0} on every other
-  /// leaf model. Read after run() to say which regime a GP fit landed in.
-  virtual GPFallbackTally gpFallbackTally() const = 0;
   /// The last run's slow order counts; empty off the monotone leaf's "leaf"
   /// prior. Read after run() to warn that a fit's counts were slow.
   virtual SlowCountTally slowCountTally() const noexcept = 0;

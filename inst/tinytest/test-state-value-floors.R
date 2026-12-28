@@ -365,69 +365,28 @@ for (form in names(forms)) {
 # it is refused there, before anything is drawn, and the chain runs on from the
 # state it held; samplePriorPredictive, whose k draws can be 0, keeps drawing
 # on its own copy
-for (leaf in c("normal", "gp")) {
-  held <- make(
-    leaf.prior = if (leaf == "gp") {
-      gp("x1", k = chi(1.5, 2))
-    } else {
-      normal(chi(1.5, 2))
-    }
-  )
-  invisible(held$run(5L, 1L))
-  held$storeState()
-  zero <- held$state
-  zero[[1L]]$forests[[1L]]$k <- 0
-  expect_true(held$setState(zero), info = leaf)
-  # a gp leaf's values are functions, which getTrees does not show, so the
-  # leaves held are compared by what they predict
-  fits <- held$predict(x)
-  expect_error(
-    held$sampleLeafParametersFromPrior(),
-    "cannot draw leaf values from their prior when k is 0",
-    fixed = TRUE,
-    info = leaf
-  )
-  expect_identical(held$predict(x), fits, info = leaf)
-  after <- held$run(0L, 2L)
-  expect_true(all(after$k > 0 & is.finite(after$train)), info = leaf)
-  # at k = Inf the leaf prior is a point mass at 0, so the draw is made and
-  # the sampler then predicts the center of the response's range
-  infinite <- zero
-  infinite[[1L]]$forests[[1L]]$k <- Inf
-  expect_true(held$setState(infinite), info = leaf)
-  held$sampleLeafParametersFromPrior()
-  expect_equal(as.vector(held$predict(x)), rep(mean(range(y)), n), info = leaf)
-}
-# a gp leaf at k = Inf, on rows with weight and rows without, draws every
-# leaf as 0: under an infinite scale k stays at Inf and the fit is the center
-# of the response's range, and under a finite scale k moves off on the first
-# sweep
-weighted <- rep(c(0, 1, 1, 1), length.out = n)
-for (scale in c(Inf, 2)) {
-  gpLeaf <- make(weights = weighted, leaf.prior = gp("x1", k = chi(1.5, scale)))
-  invisible(gpLeaf$run(5L, 1L))
-  gpLeaf$storeState()
-  edited <- gpLeaf$state
-  edited[[1L]]$forests[[1L]]$k <- Inf
-  expect_true(gpLeaf$setState(edited), info = scale)
-  # under the infinite scale the run warns, once, that k grew without bound
-  warned <- 0L
-  run <- withCallingHandlers(
-    gpLeaf$run(0L, 3L),
-    dbartsKDivergenceWarning = function(w) {
-      warned <<- warned + 1L
-      invokeRestart("muffleWarning")
-    }
-  )
-  expect_identical(warned, if (is.finite(scale)) 0L else 1L, info = scale)
-  expect_equal(as.vector(run$train[, 1L]), rep(mean(range(y)), n), info = scale)
-  if (is.finite(scale)) {
-    expect_true(all(is.finite(run$k) & is.finite(run$train)), info = scale)
-  } else {
-    expect_identical(run$k, rep(Inf, 3L))
-    expect_equal(as.vector(run$train), rep(mean(range(y)), 3L * n))
-  }
-}
+held <- make(leaf.prior = normal(chi(1.5, 2)))
+invisible(held$run(5L, 1L))
+held$storeState()
+zero <- held$state
+zero[[1L]]$forests[[1L]]$k <- 0
+expect_true(held$setState(zero))
+trees <- held$getTrees()
+expect_error(
+  held$sampleLeafParametersFromPrior(),
+  "cannot draw leaf values from their prior when k is 0",
+  fixed = TRUE
+)
+expect_identical(held$getTrees(), trees)
+after <- held$run(0L, 2L)
+expect_true(all(after$k > 0 & is.finite(after$train)))
+# at k = Inf the leaf prior is a point mass at 0, so the draw is made and
+# the sampler then predicts the center of the response's range
+infinite <- zero
+infinite[[1L]]$forests[[1L]]$k <- Inf
+expect_true(held$setState(infinite))
+held$sampleLeafParametersFromPrior()
+expect_equal(as.vector(held$predict(x)), rep(mean(range(y)), n))
 # k is 0 in one chain of two, in the forest that draws k, standing second
 z <- rbinom(n, 1L, 0.5)
 twoForests <- dbarts(

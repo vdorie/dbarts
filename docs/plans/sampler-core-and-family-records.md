@@ -6,7 +6,8 @@ built on one branch, not merged ([Landing note: SC2](#landing-note-sc2), [Landin
 items family-fact-records (dec-B767) and
 sampler-core-and-capabilities (dec-B763). The first version's SC0, a fix of aft's leaf rows, is gone: main has it
 ([SC0 is on main](#sc0-is-on-main)). Where each slice stands among the engine rework's and the header's:
-[Order](engine-abstractions.md#order) in engine-abstractions.md.
+[Order](engine-abstractions.md#order) in engine-abstractions.md. Amended 2026-12-27: gp leaves are out of the package
+(dec-B1098), so `LengthscaleControl` and the gp fixture below are no part of what is still to merge.
 
 agent: opus implementer, one per slice; opus reviewer running the mutants below, effort high.
 rng: NEUTRAL: no draw, default, message or fit object moves; the equivalence trio is bitwise.

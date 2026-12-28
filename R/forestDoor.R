@@ -538,7 +538,7 @@ modelWithForestSd <- function(sampler, model, index, sd) {
     spec <- model@leaf.prior
     spec@k <- NULL
     spec@prior.sd <- sd
-    written <- restateLeafPrior(sampler, spec, NULL)
+    written <- restateLeafPrior(sampler, spec)
     model@leaf.prior <- written@leaf.prior
     model@leaf.hyperprior <- written@leaf.hyperprior
     model@prior.scale <- written@prior.scale

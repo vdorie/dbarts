@@ -1,13 +1,12 @@
 #ifndef BARTCORE_BARTCORE_HPP
 #define BARTCORE_BARTCORE_HPP
 
-// Header-only conjugate BART MCMC engine: constant, monotone, linear, and
-// Gaussian-process leaves; ordinal and categorical split rules; Gaussian,
-// probit, logistic, AFT (survival), ordinal, and negative-binomial response
-// families, with Student-t continuous errors by scale mixture; heteroscedastic
-// variance forests; DART split-variable selection;
-// BCF two-forest and multinomial softmax forest couplings; and sparse-column
-// ingestion.
+// Header-only conjugate BART MCMC engine: constant, monotone, and linear
+// leaves; ordinal and categorical split rules; Gaussian, probit, logistic, AFT
+// (survival), ordinal, and negative-binomial response families, with Student-t
+// continuous errors by scale mixture; heteroscedastic variance forests; DART
+// split-variable selection; BCF two-forest and multinomial softmax forest
+// couplings; and sparse-column ingestion.
 
 // IWYU pragma: begin_exports
 #include "data.hpp"

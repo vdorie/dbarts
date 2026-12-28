@@ -268,38 +268,6 @@ expect_identical(draws.hetero$train, draws.hetero.composed$train)
 expect_identical(draws.hetero$varcount, draws.hetero.composed$varcount)
 rm(hetero, hetero.composed, draws.hetero, draws.hetero.composed, heteroSampler)
 
-# A GP leaf under a mask: the pin is STRUCTURAL, never an equality - the clean
-# and positive-subset paths consume different numbers of variates per leaf, so
-# installing a mask moves the stream at every leaf by construction.
-gp <- dbarts::dbarts(
-  x,
-  y,
-  control = dbarts::dbartsControl(
-    n.chains = 1L,
-    n.threads = 1L,
-    updateState = FALSE,
-    seed = 7L
-  ),
-  sigest = 1,
-  n.samples = 10L,
-  leaf.prior = dbarts:::gp("x1", max.leaf.size = n),
-  n.trees = 5L
-)
-gp$setActiveRows(a)
-draws.gp <- gp$run(20L, 10L)
-expect_true(all(is.finite(draws.gp$train)))
-expect_equal(dim(draws.gp$train), c(n, 10L))
-# and it must DETECT a broken routing rather than merely running: with the
-# zero-weight branch bypassed an inactive row carries infinite noise variance,
-# every containing leaf's marginal degenerates, no tree ever splits and the fit
-# collapses to the response mean.
-expect_true(sum(draws.gp$varcount) > 0L)
-expect_true(
-  sqrt(mean((rowMeans(draws.gp$train)[a == 1] - y[a == 1])^2)) <
-    0.6 * sd(y[a == 1])
-)
-rm(gp, draws.gp)
-
 # --- logistic, nbinom and aft -----------------------------------------
 # Each family's oracle substitutes arbitrary in-support responses at the
 # INACTIVE rows and checks that every ACTIVE row's recorded draw stays

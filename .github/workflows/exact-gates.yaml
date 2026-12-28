@@ -270,16 +270,15 @@ jobs:
       # The bitwise pins between code paths skip where multiply-adds fuse
       # across statements, which this runner's GCC (x86-64-v3) does on the
       # shipped build, so they run here, on the reference build: the x86
-      # dispatch levels on an FMA target, and the linear and GP leaf replays
-      # through a data-handle view. A file that exits early reports too few
+      # dispatch levels on an FMA target, and the linear leaf replay through a
+      # data-handle view. A file that exits early reports too few
       # assertions and fails the step.
       - name: Run the code-path pins on the reference build
         if: ${{ !cancelled() && steps.reference-install.outcome == 'success' }}
         run: |
           Rscript -e '
             library(dbarts)
-            floors <- c("test-simd.R" = 6L, "test-linear-leaves.R" = 1L,
-              "test-gp-leaves.R" = 1L)
+            floors <- c("test-simd.R" = 6L, "test-linear-leaves.R" = 1L)
             fail <- FALSE
             for (f in names(floors)) {
               r <- tinytest::run_test_file(

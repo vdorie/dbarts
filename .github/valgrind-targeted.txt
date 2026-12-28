@@ -24,7 +24,7 @@ test-monotone.R                   # interrupt poll hook on both run routes (stan
 test-capi-frame.R                 # values set through the C API copied into R's data; errors part way through the copy
 test-sweep-check.R                # the sweep check's classed error: the run carrier, the flat route, front doors
 test-bcf-creation.R               # multi-forest creation refusals, offender branches; bcf creation
-test-gp-updatescale-families.R    # gp leaves with saved draws: setData refusal across live DerivedRecords (leak 2026-10-23)
+test-leaf-covariate-range.R       # linear leaves: setData refusal across live DerivedRecords (leak 2026-10-23)
 test-multinomial-r5-surface.R     # multinomial sampler, copy, predict, save/load
 test-callback-example.R           # C callback consumer recipe (compiled consumer)
 test-aft-heteroscedastic.R        # aft with a variance forest, callback, interrupt

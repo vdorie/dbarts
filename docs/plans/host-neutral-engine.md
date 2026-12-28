@@ -390,7 +390,7 @@ Two plain-C structs, one shipped and one internal:
   - engine limits: `categoricalExhaustiveCap`, `testFitParallelCutoff`, `predictParallelCutoff`, `sparseDensityThreshold`.
 
   Appended in a later minor when a binding asks (dec-B575), each group taking effect only when its fields are non-zero: the leaf
-  models (`leafModel`, giving `dbarts_leaf_model` its first reader, leaf covariates, the GP settings), monotone fits, the
+  models (`leafModel`, giving `dbarts_leaf_model` its first reader, leaf covariates), monotone fits, the
   constraints (columns, interactions, blocks), the move settings, approximate-draws' latent sampler setting (zero the default
   rule, as R's NULL; see Calls made, 35) and the variance forest; then several forests and multinomial
   ([Forward compatibility with several forests and multinomial](#forward-compatibility-with-several-forests-and-multinomial)). Until then the R parse hands these to the build stage

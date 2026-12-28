@@ -494,11 +494,11 @@ void SamplerBuild::refuseBadPriors() const {
   require(isPositiveFinite(spec_.nodeScale),
           "nodeScale must be finite and positive");
   const LeafRecord& leaf = extension_.leaf;
-  if (leaf.model < DBARTS_LEAF_CONSTANT || leaf.model > DBARTS_LEAF_GP)
+  if (leaf.model < DBARTS_LEAF_CONSTANT || leaf.model > DBARTS_LEAF_LINEAR)
     refuse(DBARTS_INVALID_ARGUMENT, "%s: %d is not a dbarts_leaf_model",
            caller_, leaf.model);
-  // directions beside linear or gp leaves are the factory's to refuse
-  if (leaf.model == DBARTS_LEAF_CONSTANT || leaf.model == DBARTS_LEAF_MONOTONE)
+  // directions beside linear leaves are the factory's to refuse
+  if (leaf.model != DBARTS_LEAF_LINEAR)
     require((leaf.monotoneDirections != nullptr) ==
               (leaf.model == DBARTS_LEAF_MONOTONE),
             "monotoneDirections are given with DBARTS_LEAF_MONOTONE, and only "
@@ -634,13 +634,10 @@ void SamplerBuild::fillOptions() {
   options_.freshLatentsAfterChange = extension_.skipsFreshLatents == 0;
 
   const LeafRecord& leaf = extension_.leaf;
-  if (leaf.model == DBARTS_LEAF_LINEAR || leaf.model == DBARTS_LEAF_GP) {
+  if (leaf.model == DBARTS_LEAF_LINEAR) {
     options_.leafCovariateColumns = leaf.covariates;
     options_.numLeafCovariates = leaf.numCovariates;
   }
-  options_.gpLeaves = leaf.model == DBARTS_LEAF_GP;
-  options_.gpLengthscales = leaf.lengthscales;
-  if (leaf.maxLeafSize != 0) options_.gpMaxLeafSize = leaf.maxLeafSize;
   options_.monotoneDirections = leaf.monotoneDirections;
   options_.monotonePrior = leaf.monotoneIsJoint != 0 ? 1 : 0;
 
@@ -672,7 +669,7 @@ void SamplerBuild::fillOptions() {
 void SamplerBuild::refuseSinglePrecision() const {
   if (!options_.fp32Residual) return;
   if (!facts_->admitsSinglePrecision ||
-      options_.numLeafCovariates != 0 || options_.gpLeaves ||
+      options_.numLeafCovariates != 0 ||
       bartcore::monotoneConstraintIsActive(options_, numPredictors_))
     refuse(DBARTS_UNSUPPORTED, "%s", storageSingleUnsupportedMessage);
   if (options_.numVarianceTrees > 0)
@@ -703,8 +700,7 @@ void SamplerBuild::refuseForestComposition() const {
     offender = "split probabilities";
   else if (options_.monotoneDirections != nullptr)
     offender = "monotone constraints";
-  else if (options_.numLeafCovariates != 0 || options_.gpLeaves)
-    offender = "a linear or Gaussian-process leaf prior";
+  else if (options_.numLeafCovariates != 0) offender = "a linear leaf prior";
   else if (options_.updateK && !shared) offender = "a k hyperprior";
   else if (options_.k != 2.0 && !shared) offender = "a non-default k";
   else if (options_.nodeScale != defaultLeafScale(facts_->kind))

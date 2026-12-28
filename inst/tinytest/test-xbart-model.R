@@ -254,67 +254,6 @@ expect_identical(stated, proposing())
 expect_false(identical(moved, stated))
 rm(moved, stated, proposing)
 
-# fits whose gp leaves pass the cap are reported once a call: in how many of its
-# fits, and the share over those. Under warn = 2 each fit's own warning comes
-# through, which gives what the one has to add up to
-source(
-  system.file("common", "captureWarnings.R", package = "dbarts"),
-  local = TRUE
-)
-overCap <- function() {
-  captureWarnings(dbarts::xbart(
-    x,
-    y,
-    n.samples = 6L,
-    n.burn = c(5L, 3L),
-    n.reps = 1L,
-    n.test = 2,
-    n.trees = c(2L, 5L),
-    k = c(1, 3),
-    leaf.prior = gp(1L, max.leaf.size = 30L),
-    seed = 5L,
-    n.threads = 1L
-  ))
-}
-oldWarn <- options(warn = 2)
-each <- overCap()
-options(oldWarn)
-# some of the 8 fits and not all
-expect_true(length(each) > 1L && length(each) < 8L)
-added <- Reduce(`+`, lapply(each, `[[`, "tally"))
-merged <- overCap()
-expect_equal(length(merged), 1L)
-expect_inherits(merged[[1L]], "dbartsGPFallbackWarning")
-expect_identical(merged[[1L]]$tally, added)
-expect_true(startsWith(
-  conditionMessage(merged[[1L]]),
-  sprintf(
-    paste(
-      "In %d of 8 fits more than a quarter of the Gaussian-process leaf",
-      "evaluations fell back to a constant leaf (%.1f%% over those fits)"
-    ),
-    length(each),
-    100 * added[["fallbacks"]] / added[["evaluations"]]
-  )
-))
-# one fit of several, and a call of one fit, which says what a fit does
-gpWords <- function(fits) {
-  tally <- c(evaluations = 200, fallbacks = 80)
-  conditionMessage(captureWarnings(
-    dbarts:::warnOnGPFallback(structure(list(), gp.fallback = tally), fits)
-  )[[1L]])
-}
-one <- gpWords(c(1L, 8L))
-expect_true(grepl("In 1 of 8 fits ", one, fixed = TRUE))
-expect_true(grepl("(40.0% over that fit)", one, fixed = TRUE))
-expect_true(grepl("so much of that fit is not", one, fixed = TRUE))
-expect_true(startsWith(
-  gpWords(c(1L, 1L)),
-  "40.0% of Gaussian-process leaf evaluations fell back"
-))
-expect_true(grepl("so much of this fit is not", gpWords(c(1L, 1L))))
-rm(captureWarnings, overCap, oldWarn, each, added, merged, gpWords, one)
-
 rm(p, n.trees, k, y, x)
 
 rm(testData)

@@ -694,7 +694,7 @@ static void testInstallLeavesHeldSigma() {
                                 held, &rngB);
   double before = recipient.sigma(0);
   bool altered = false;
-  check(recipient.setState(state, nullptr, nullptr, &altered),
+  check(recipient.setState(state, nullptr, &altered),
         "held sigma install: the state installs");
   check(recipient.sigma(0) == before,
         "held sigma install: a held sigma is left alone");
@@ -703,9 +703,9 @@ static void testInstallLeavesHeldSigma() {
   printf("ok: a state install leaves a held sigma alone\n");
 }
 
-// A state stored under another response shift installs on every leaf model,
-// those with no mean term to carry a shift included: a gp leaf's saved draws
-// and forests coupled through amplitudes go in as stored, like any other.
+// A state stored under another response shift installs, forests coupled
+// through amplitudes, which have no mean term to carry a shift, included: they
+// go in as stored, like any other.
 static void testShiftedStateInstalls() {
   std::uint64_t savedRngState = rngState;
   rngState = 424242u;
@@ -751,26 +751,6 @@ static void testShiftedStateInstalls() {
           (label + ": the trees, fits and saved draws read back as stored")
             .c_str());
   };
-  {
-    const size_t covariates[] = {1};
-    SamplerOptions options;
-    options.numTrees = 8;
-    options.gpLeaves = true;
-    options.leafCovariateColumns = covariates;
-    options.numLeafCovariates = 1;
-    options.keepTrees = true;
-    options.numSamplesToStore = numKept;
-    ext_rng* rngA = newRng(4301u);
-    ext_rng* rngB = newRng(4302u);
-    Sampler<GPGaussianLeaf> donor(x.data(), y.data(), n, p, nullptr, nullptr,
-                                  ResponseFamily::gaussian, 1.0, 3.0, rawScale,
-                                  options, &rngA);
-    options.leafCovariateColumns = covariates;
-    Sampler<GPGaussianLeaf> recipient(x.data(), shifted.data(), n, p, nullptr,
-                                      nullptr, ResponseFamily::gaussian, 1.0,
-                                      3.0, rawScale, options, &rngB);
-    checkInstalls(donor, recipient, "shifted state, gp leaf");
-  }
   {
     SamplerOptions options;
     options.keepTrees = true;
@@ -1241,7 +1221,7 @@ static void testStateValueFloors() {
   // refused in both forms, the sampler left holding its own state
   auto refused = [](ConstantLeafSampler& sampler, const SamplerStateData& own,
                     const SamplerStateData& edited) {
-    bool unforced = sampler.setState(edited, nullptr, nullptr, nullptr,
+    bool unforced = sampler.setState(edited, nullptr, nullptr,
                                      keepStoreCapacity, false);
     bool forced = sampler.setState(edited, nullptr);
     SamplerStateData after;
@@ -1531,13 +1511,13 @@ static void testStateValueFloors() {
       SamplerStateData edited(dartOwn);
       edited.chains[0].dartProbabilities = weights;
       bool notClean = false, altered = false;
-      bool unforced = dart->setState(edited, nullptr, nullptr, nullptr,
+      bool unforced = dart->setState(edited, nullptr, nullptr,
                                      keepStoreCapacity, false, &notClean);
       SamplerStateData after;
       dart->getState(after);
       freshStart = freshStart && !unforced && notClean &&
                    samplerStatesAgree(dartOwn, after);
-      bool forced = dart->setState(edited, nullptr, nullptr, &altered);
+      bool forced = dart->setState(edited, nullptr, &altered);
       dart->getState(after);
       const std::vector<double>& held = after.chains[0].dartProbabilities;
       freshStart = freshStart && forced && altered && held.size() == 3 &&
@@ -2076,24 +2056,6 @@ struct ScaleRecordingLeaf : ConstantGaussianLeaf {
   }
 };
 static_assert(ScalarLeafModel<ScaleRecordingLeaf>);
-
-/// A GP leaf recording, at every posterior node draw, the tree it is called on
-/// and the sum of squares it hands the k statistic.
-struct KRecordingGPLeaf : GPGaussianLeaf {
-  static std::vector<std::pair<const Tree*, FunctionLeafDrawStats>>& calls() {
-    static std::vector<std::pair<const Tree*, FunctionLeafDrawStats>> recorded;
-    return recorded;
-  }
-  FunctionLeafDrawStats drawFromPosteriorForNode(
-    ext_rng* rng, const Tree& tree, const index_t* rows, const double* y,
-    const double* weights, double k, double residualVariance, int32_t nodeIndex,
-    double* fits) const {
-    FunctionLeafDrawStats stats = GPGaussianLeaf::drawFromPosteriorForNode(
-      rng, tree, rows, y, weights, k, residualVariance, nodeIndex, fits);
-    calls().emplace_back(&tree, stats);
-    return stats;
-  }
-};
 }  // namespace
 
 static void testBlockGroupScale() {
@@ -2324,35 +2286,6 @@ static void testBlockGroupScale() {
           std::fabs(unfactoredSum - handSum) > 1e-6 * handSum,
         "blocks scale: the linear leaf's k statistic sums (param / f_g)^2 over "
         "occupied leaves");
-
-  // the GP leaf: each leaf's sum of squares over its factor squared, read from
-  // the draws of the last sweep
-  SamplerOptions drawnKGP = drawnKLinear;
-  drawnKGP.gpLeaves = true;
-  auto gpK = make.operator()<KRecordingGPLeaf>(drawnKGP, 33);
-  gpK->run(9, 0, empty);
-  KRecordingGPLeaf::calls().clear();
-  gpK->run(1, 0, empty);
-  handSum = handLeaves = unfactoredSum = 0.0;
-  bool gpTreesKnown = !KRecordingGPLeaf::calls().empty();
-  for (const auto& [tree, stats] : KRecordingGPLeaf::calls()) {
-    size_t t = 0;
-    while (t < numTrees && tree != &TestPeer::forestTree(gpK->chain(0), 0, t))
-      ++t;
-    if (t == numTrees) {
-      gpTreesKnown = false;
-      continue;
-    }
-    handSum += stats.sumSquaredParams / (factor[groupOf(t)] * factor[groupOf(t)]);
-    unfactoredSum += stats.sumSquaredParams;
-    handLeaves += stats.numParams;
-  }
-  kStat = TestPeer::kStatistic(gpK->chain(0), 0);
-  check(gpTreesKnown && std::fabs(kStat.first - handSum) <= 1e-12 * handSum &&
-          kStat.second == handLeaves &&
-          std::fabs(unfactoredSum - handSum) > 1e-6 * handSum,
-        "blocks scale: the GP leaf's k statistic sums each leaf's sum of "
-        "squares over f_g^2");
 
   // ---- three and four groups: every count compared, not the first two ----
   {
@@ -2814,12 +2747,11 @@ static std::vector<std::vector<std::uint8_t>> liveSplitColumns(S& sampler,
 }
 
 // The parameters $setModel installs beyond the prior - a Student-t df, a
-// negative-binomial shape, a gp leaf's lengthscales and DART's settings - go
-// on every chain, a refusal writes nothing, and an install before any run
-// leaves the chains drawing as creating with the parameter does. One handed
-// from held
-// to drawn starts at the value in force; DART keeps its split weights and its
-// count of skipped updates.
+// negative-binomial shape and DART's settings - go on every chain, a refusal
+// writes nothing, and an install before any run leaves the chains drawing as
+// creating with the parameter does. One handed from held to drawn starts at
+// the value in force; DART keeps its split weights and its count of skipped
+// updates.
 static void testModelParameterInstalls() {
   std::uint64_t savedRngState = rngState;
   rngState = 818181u;
@@ -2926,46 +2858,6 @@ static void testModelParameterInstalls() {
             installed->shapeParameter(c) == 9.0,
           "setNegativeBinomialShape: held to drawn starts at the shape in "
           "force, every chain");
-
-  // the lengthscales: count and value checked, kept draws hold the kernel
-  SamplerOptions gpOptions;
-  const size_t covariates[] = {0, 1};
-  gpOptions.leafCovariateColumns = covariates;
-  gpOptions.numLeafCovariates = 2;
-  gpOptions.gpMaxLeafSize = 100;
-  gpOptions.keepTrees = true;
-  gpOptions.numSamplesToStore = 2;
-  auto gp = make.template operator()<GPGaussianLeaf>(
-    gpOptions, ResponseFamily::gaussian, y.data(), 300u);
-  const double one[] = {0.5}, negative[] = {0.5, -1.0}, stated[] = {0.5, 2.0},
-               other[] = {1.0, 1.0};
-  const std::vector<double> heuristic = gp->chain(0).leaf().lengthscales();
-  bool held = true;
-  check(!gp->setLeafLengthscales(one, 1, &held) && !held &&
-          !gp->setLeafLengthscales(negative, 2, &held) && !held &&
-          gp->chain(1).leaf().lengthscales() == heuristic,
-        "setLeafLengthscales: a count or value that does not fit is refused, "
-        "writing nothing");
-  check(gp->setLeafLengthscales(stated, 2, &held),
-        "setLeafLengthscales: lengthscales are taken without kept draws");
-  for (size_t c = 0; c < 2; ++c)
-    check(gp->chain(c).leaf().lengthscales() ==
-              std::vector<double>(stated, stated + 2) &&
-            gp->chain(c).leaf().lengthscalesAreSupplied(),
-          "setLeafLengthscales: every chain holds them, as supplied");
-  Results kept;
-  gp->run(0, 2, kept);
-  check(!gp->setLeafLengthscales(other, 2, &held) && held &&
-          gp->chain(1).leaf().lengthscales() ==
-            std::vector<double>(stated, stated + 2),
-        "setLeafLengthscales: kept draws refuse another kernel, writing "
-        "nothing");
-  check(gp->setLeafLengthscales(stated, 2, &held) && !held,
-        "setLeafLengthscales: the lengthscales in force are taken with kept "
-        "draws");
-  check(!constant(SamplerOptions{}, ResponseFamily::gaussian, y.data(), 310u)
-           ->setLeafLengthscales(stated, 2, &held),
-        "setLeafLengthscales: a leaf without a kernel is refused");
 
   // DART: the grid rebuilt, the weights and skipped count kept
   SamplerOptions dartOptions;
@@ -3277,7 +3169,7 @@ static void testCrossGridWarmStart() {
                            ResponseFamily::gaussian, 1.0, 3.0,
                            0.37804942330213542, destOptions, &twinRng);
   bool twinMoved = false;
-  check(twin.setState(donorState, xDest.data(), nullptr, &twinMoved,
+  check(twin.setState(donorState, xDest.data(), &twinMoved,
                       keepStoreCapacity, true) && twinMoved,
         "cross-grid: the twin takes the donor's state across the grids");
 
@@ -3392,11 +3284,9 @@ static void testCrossGridWarmStart() {
 // numbers per unit of the recipient's own scaled covariate, from the donor's
 // live trees or a kept draw, on the donor's grid or another, so the seeded
 // forest is not the donor's function where the standardizations differ; the
-// recipient's center, scale and lengthscale are never moved, and the donor's
-// are not read, so a donor recording none, or a record a hand has broken,
-// installs the same. A gp leaf's per-row fits hold no kernel: copied on the
-// same grid, cold on another, as before. Two chains, several trees, the
-// edited tree and chain last.
+// recipient's center and scale are never moved, and the donor's are not
+// read, so a donor recording none, or a record a hand has broken, installs
+// the same. Two chains, several trees, the edited tree and chain last.
 static void testWarmStartStandardization() {
   std::uint64_t savedRngState = rngState;
   rngState = 577215u;
@@ -3421,7 +3311,7 @@ static void testWarmStartStandardization() {
     return rngs.data() + rngs.size() - numChains;
   };
   const size_t covariates[] = {1};
-  auto make = [&](const std::vector<double>& xs, bool gp, bool keepTrees,
+  auto make = [&](const std::vector<double>& xs, bool keepTrees,
                   std::uint32_t seed) {
     SamplerOptions options;
     options.numTrees = numTrees;
@@ -3431,15 +3321,14 @@ static void testWarmStartStandardization() {
     options.numSamplesToStore = keepTrees ? numKept : 0;
     options.leafCovariateColumns = covariates;
     options.numLeafCovariates = 1;
-    options.gpLeaves = gp;
     return createSampler(xs.data(), y.data(), n, p, nullptr, nullptr,
                          ResponseFamily::gaussian, 1.0, 3.0,
                          0.37804942330213542, options, newRngs(seed));
   };
   // a sampler standardized on the stretched covariate that holds the donor's
   // rows: an in-place update keeps the creation-time constants
-  auto makeOffStandard = [&](bool gp, std::uint32_t seed) {
-    std::unique_ptr<SamplerBase> sampler = make(xStretched, gp, false, seed);
+  auto makeOffStandard = [&](std::uint32_t seed) {
+    std::unique_ptr<SamplerBase> sampler = make(xStretched, false, seed);
     check(sampler->setPredictor(x.data(), true, true) ==
             PredictorUpdateResult::accepted,
           "warm standardization: the recipient takes the donor's rows");
@@ -3483,8 +3372,7 @@ static void testWarmStartStandardization() {
       const ForestStateData& fa = a.chains[c].forests[0];
       const ForestStateData& fb = b.chains[c].forests[0];
       if (fa.leafCovariateCenters != fb.leafCovariateCenters ||
-          fa.leafCovariateScales != fb.leafCovariateScales ||
-          fa.leafLengthscales != fb.leafLengthscales)
+          fa.leafCovariateScales != fb.leafCovariateScales)
         return false;
     }
     return true;
@@ -3518,8 +3406,7 @@ static void testWarmStartStandardization() {
   const std::vector<std::pair<size_t, int>> liveMap = {{0, -1}, {1, -1}};
   Results none;
 
-  // --- linear leaves
-  std::unique_ptr<SamplerBase> donor = make(x, false, true, 100);
+  std::unique_ptr<SamplerBase> donor = make(x, true, 100);
   donor->run(80, numKept, none);
   SamplerStateData donorState;
   donor->getState(donorState);
@@ -3527,7 +3414,7 @@ static void testWarmStartStandardization() {
 
   // the donor's grid, another standardization: clean, the values as stored
   {
-    std::unique_ptr<SamplerBase> recipient = makeOffStandard(false, 200);
+    std::unique_ptr<SamplerBase> recipient = makeOffStandard(200);
     SamplerStateData before, after;
     recipient->getState(before);
     check(recipient->data().cutPoints == donorState.cutPoints &&
@@ -3557,7 +3444,7 @@ static void testWarmStartStandardization() {
   // a kept draw as the seed, chains crossed: each chain's live trees are the
   // draw it was given, as stored
   {
-    std::unique_ptr<SamplerBase> recipient = makeOffStandard(false, 300);
+    std::unique_ptr<SamplerBase> recipient = makeOffStandard(300);
     const std::vector<std::pair<size_t, int>> slotMap = {
       {1, static_cast<int>(donor->savedSlotForDraw(numKept - 1))},
       {0, static_cast<int>(donor->savedSlotForDraw(0))}};
@@ -3584,7 +3471,7 @@ static void testWarmStartStandardization() {
   // a grid that holds every donor split point and more: the values as
   // stored, and the recipient's standardization is not re-derived
   {
-    std::unique_ptr<SamplerBase> recipient = makeOffStandard(false, 400);
+    std::unique_ptr<SamplerBase> recipient = makeOffStandard(400);
     refineGrid(*recipient, donorState.cutPoints);
     SamplerStateData before, after;
     recipient->getState(before);
@@ -3613,7 +3500,7 @@ static void testWarmStartStandardization() {
         break;
       }
     lastForest.treeParams.back()[0] = 0.25;
-    std::unique_ptr<SamplerBase> recipient = make(x, false, false, 500);
+    std::unique_ptr<SamplerBase> recipient = make(x, false, 500);
     SamplerStateData before, after;
     recipient->getState(before);
     check(sameConstants(before, donorState),
@@ -3644,7 +3531,7 @@ static void testWarmStartStandardization() {
     std::uint32_t seed = 600;
     for (const SamplerStateData* given :
          {&unrecorded, &zeroScale, &tooLong, &halfRecord}) {
-      std::unique_ptr<SamplerBase> recipient = makeOffStandard(false, seed++);
+      std::unique_ptr<SamplerBase> recipient = makeOffStandard(seed++);
       SamplerStateData before, after;
       recipient->getState(before);
       check(recipient->installForests(*given, liveMap, x.data()) ==
@@ -3654,53 +3541,6 @@ static void testWarmStartStandardization() {
       check(sameLiveValues(after, donorState) && sameConstants(before, after),
             "warm standardization: and its values arrive as stored");
     }
-  }
-
-  // --- gp leaves: fits copied on the donor's grid, cold on another, the
-  // kernel's constants the recipient's own on both
-  {
-    std::unique_ptr<SamplerBase> gpDonor = make(x, true, false, 800);
-    gpDonor->run(60, 0, none);
-    SamplerStateData gpDonorState;
-    gpDonor->getState(gpDonorState);
-
-    std::unique_ptr<SamplerBase> recipient = makeOffStandard(true, 900);
-    SamplerStateData before, after;
-    recipient->getState(before);
-    check(!sameConstants(before, gpDonorState),
-          "warm standardization, gp: the recipient's constants differ");
-    check(warmStartsClean(*recipient, gpDonorState, liveMap, x.data()),
-          "warm standardization, gp: a same-grid donor installs as it "
-          "stands");
-    recipient->getState(after);
-    check(worstGap(liveFits(*recipient), liveFits(*gpDonor)) < 1e-12,
-          "warm standardization, gp: the donor's fits are copied");
-    check(sameConstants(before, after),
-          "warm standardization, gp: the kernel's constants are unchanged on "
-          "the donor's grid");
-
-    std::unique_ptr<SamplerBase> other = makeOffStandard(true, 1000);
-    refineGrid(*other, gpDonorState.cutPoints);
-    other->getState(before);
-    WarmStartReport coldStart;
-    check(warmStartsAltered(*other, gpDonorState, liveMap, x.data(), nullptr,
-                            &coldStart) &&
-            coldStart.fitsCold && !coldStart.mean[0].changed() &&
-            !coldStart.mean[1].changed(),
-          "warm standardization, gp: a donor recorded on other points is "
-          "declined though every split stands and, forced, installs with "
-          "its fits reported cold and no tree changed");
-    other->getState(after);
-    bool cold = true;
-    std::vector<double> totals(n);
-    for (size_t c = 0; c < numChains; ++c) {
-      other->forestTotalFits(c, 0, totals.data());
-      for (double total : totals) cold = cold && total == 0.0;
-    }
-    check(cold, "warm standardization, gp: fits start at zero on another grid");
-    check(sameConstants(before, after),
-          "warm standardization, gp: the kernel's constants are unchanged on "
-          "another grid");
   }
 
   for (ext_rng* r : rngs) ext_rng_destroy(r);
@@ -5305,18 +5145,6 @@ static void testStaleStateMerge() {
     checkStaleStateMerges(s, x, xNew, "linear leaf");
   }
   {
-    SamplerOptions options;
-    options.numTrees = 10;
-    options.gpLeaves = true;
-    options.leafCovariateColumns = covariates.data();
-    options.numLeafCovariates = 1;
-    ext_rng* r = newRng(713u);
-    Sampler<GPGaussianLeaf> s(x.data(), y.data(), n, p, nullptr, nullptr,
-                              ResponseFamily::gaussian, 1.0, 3.0, rawScale,
-                              options, &r);
-    checkStaleStateMerges(s, x, xNew, "gp leaf");
-  }
-  {
     std::int8_t directions[] = {1, 0};
     SamplerOptions options;
     options.numTrees = 10;
@@ -5444,7 +5272,7 @@ static void testWeightedGridState() {
   SamplerStateData bare(own);
   bare.cutMass.clear();
   bool gridDiffers = false;
-  check(sampler.setState(bare, nullptr, nullptr, nullptr, keepStoreCapacity,
+  check(sampler.setState(bare, nullptr, nullptr, keepStoreCapacity,
                          true, nullptr, &gridDiffers) &&
           gridDiffers && sampler.data().cutMass == weights,
         "a state carrying no weights goes onto the store's, which stay");
@@ -5729,9 +5557,9 @@ static void testRestoreStatus() {
   bool altered = sendFirstOrdinalRuleMissingRight(
     bad.chains[0].forests[0].trees);
   bool notClean = true;
-  check(!sampler.setState(bad, nullptr, nullptr, &altered) && !altered,
+  check(!sampler.setState(bad, nullptr, &altered) && !altered,
         "restore status: a refused state reports nothing");
-  check(!sampler.setState(bad, nullptr, nullptr, nullptr, keepStoreCapacity,
+  check(!sampler.setState(bad, nullptr, nullptr, keepStoreCapacity,
                           false, &notClean) && !notClean,
         "restore status: a refusal is not a verdict, whatever its other "
         "trees need");
@@ -6065,7 +5893,7 @@ static void checkStaleDirectionRestores(Make make, const std::vector<double>& x,
     neverMissing = neverMissing && flag == 0;
   bool strangerAltered = false;
   bool strangerDeclines = declinesUntouched(*stranger, stale, xFilled.data());
-  bool strangerTook = stranger->setState(stale, xFilled.data(), nullptr,
+  bool strangerTook = stranger->setState(stale, xFilled.data(),
                                          &strangerAltered);
   stranger->getState(taken);
   size_t strangerRight = countMissingRight(taken.chains[0].varianceTrees);
@@ -6425,7 +6253,7 @@ static void testForeignMissingAloneSplit() {
            "the sampler and its next draws untouched");
     bool altered = false;
     bool installed =
-      recipient->setState(state, xFilled.data(), nullptr, &altered);
+      recipient->setState(state, xFilled.data(), &altered);
     bool warmed = twin->installForests(state, {{0, -1}}, xFilled.data()) ==
       WarmStartResult::ok;
     SamplerStateData forced, warm;
@@ -6925,13 +6753,13 @@ static void testStateStoreSizes() {
   {
     auto adopting = make.operator()<Constant>(4, 2, 150);
     bool notClean = true;
-    check(adopting->setState(ten, nullptr, nullptr, nullptr, 10, false,
+    check(adopting->setState(ten, nullptr, nullptr, 10, false,
                              &notClean) &&
             !notClean && adopting->savedTreeCapacity() == 10 &&
             adopting->currentSampleNum() == 3 && kept(*adopting) == tenDraws,
           "store sizes: adopting the state's capacity continues its ring");
     auto six = make.operator()<Constant>(4, 2, 151);
-    check(six->setState(ten, nullptr, nullptr, nullptr, 6) &&
+    check(six->setState(ten, nullptr, nullptr, 6) &&
             six->savedTreeCapacity() == 6 && six->filledSavedDraws() == 6 &&
             six->currentSampleNum() == 0 && kept(*six) == newest(tenDraws, 6),
           "store sizes: adopting another capacity keeps the newest that fit");
@@ -6991,13 +6819,13 @@ static void testStateStoreSizes() {
     bool notClean = true;
     bool strippedRefused =
       !narrow->setState(stripped, nullptr) &&
-      !narrow->setState(stripped, nullptr, nullptr, nullptr,
+      !narrow->setState(stripped, nullptr, nullptr,
                         keepStoreCapacity, false, &notClean) &&
       !notClean;
     notClean = true;
     bool raggedRefused =
       !narrow->setState(ragged, nullptr) &&
-      !narrow->setState(ragged, nullptr, nullptr, nullptr, keepStoreCapacity,
+      !narrow->setState(ragged, nullptr, nullptr, keepStoreCapacity,
                         false, &notClean) &&
       !notClean;
     narrow->getState(after);
@@ -7268,7 +7096,7 @@ struct LiveInstall {
   LiveInstall(S& sampler, const SamplerStateData& state, const double* x,
               bool force)
     : notClean(!force), altered(!force), gridDiffers(false) {
-    installed = sampler.setState(state, x, nullptr, &altered,
+    installed = sampler.setState(state, x, &altered,
                                  keepStoreCapacity, force, &notClean,
                                  &gridDiffers);
   }
@@ -7720,8 +7548,7 @@ static void testWarmStartForms() {
     check(installs && counts.offered == 4 && counts.taken == 4 &&
             counts.moved == 1 && counts.cutBack == 1 &&
             counts.sideDropped == 1 &&
-            !report.variance[0].changed() && !report.fitsCold &&
-            !report.slopesLeftBehind &&
+            !report.variance[0].changed() && !report.slopesLeftBehind &&
             sameFlatTrees({after.chains[0].forests[0].trees[0]}, {trees[0]}) &&
             after.chains[0].forests[0].trees[2].size() == 3,
           "warm start forms: the report counts each changed tree once, moved "
@@ -7849,10 +7676,9 @@ static void testWarmStartForms() {
 }
 
 // A warm start across kinds of leaf (Sampler::installForests): each tree's
-// block is held to the donor's own leaves, gp leaves go only to gp leaves on
-// as many rows, a constant donor gives linear leaves slopes of 0 and is
-// clean, and a linear donor on another number of covariates leaves its
-// slopes behind, each leaf at the intercept it stores.
+// block is held to the donor's own leaves, a constant donor gives linear
+// leaves slopes of 0 and is clean, and a linear donor on another number of
+// covariates leaves its slopes behind, each leaf at the intercept it stores.
 static void testWarmStartLeafKinds() {
   std::uint64_t savedRngState = rngState;
   rngState = 271828u;
@@ -7865,7 +7691,7 @@ static void testWarmStartLeafKinds() {
   }
   std::vector<ext_rng*> rngs;
   const size_t one[] = {1}, two[] = {0, 1};
-  auto make = [&](const size_t* covariates, size_t numCovariates, bool gp,
+  auto make = [&](const size_t* covariates, size_t numCovariates,
                   std::uint32_t seed) {
     SamplerOptions options;
     options.numTrees = 6;
@@ -7873,7 +7699,6 @@ static void testWarmStartLeafKinds() {
     options.maxNumCuts = 12;
     options.leafCovariateColumns = covariates;
     options.numLeafCovariates = numCovariates;
-    options.gpLeaves = gp;
     rngs.push_back(ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL));
     ext_rng_setSeed(rngs.back(), seed);
     std::unique_ptr<SamplerBase> sampler = createSampler(
@@ -7885,11 +7710,10 @@ static void testWarmStartLeafKinds() {
   };
   const std::vector<std::pair<size_t, int>> liveMap = {{0, -1}};
   using Kind = DonorLeafShape::Kind;
-  auto shapeOf = [](Kind kind, size_t covariates, size_t rows) {
+  auto shapeOf = [](Kind kind, size_t covariates) {
     DonorLeafShape shape;
     shape.kind = kind;
     shape.numCovariates = covariates;
-    shape.numObservations = rows;
     return shape;
   };
   // an error in both forms, the sampler as it was
@@ -7902,28 +7726,15 @@ static void testWarmStartLeafKinds() {
            result == expected;
   };
 
-  std::unique_ptr<SamplerBase> linear = make(one, 1, false, 11);
-  std::unique_ptr<SamplerBase> gp = make(one, 1, true, 12);
-  SamplerStateData linearState, gpState;
+  std::unique_ptr<SamplerBase> linear = make(one, 1, 11);
+  SamplerStateData linearState;
   linear->getState(linearState);
-  gp->getState(gpState);
-  SamplerStateData longSlopes = linearState, shortFits = gpState;
+  SamplerStateData longSlopes = linearState;
   longSlopes.chains[0].forests[0].treeParams[2].push_back(0.0);
-  shortFits.chains[0].forests[0].treeParams[1].pop_back();
-  check(refused(*linear, longSlopes, shapeOf(Kind::linear, 1, 0),
-                WarmStartResult::leafBlockMismatch) &&
-          refused(*gp, shortFits, shapeOf(Kind::gp, 0, n),
-                  WarmStartResult::leafBlockMismatch),
-        "warm start kinds: a slope or fit block of another size than the "
-        "donor's leaves give is the malformed-donor error");
-  check(refused(*linear, gpState, shapeOf(Kind::gp, 0, n),
-                WarmStartResult::leafKindMismatch) &&
-          refused(*gp, linearState, shapeOf(Kind::linear, 1, 0),
-                  WarmStartResult::leafKindMismatch) &&
-          refused(*gp, gpState, shapeOf(Kind::gp, 0, n + 1),
-                  WarmStartResult::leafRowsMismatch),
-        "warm start kinds: gp leaves on one side, or on other rows, are an "
-        "error in both forms");
+  check(refused(*linear, longSlopes, shapeOf(Kind::linear, 1),
+                WarmStartResult::leafBlockMismatch),
+        "warm start kinds: a slope block of another size than the donor's "
+        "leaves give is the malformed-donor error");
 
   // a constant donor: slopes of 0, the trees as they stand, clean
   SamplerStateData constantState = linearState;
@@ -7932,11 +7743,11 @@ static void testWarmStartLeafKinds() {
     forest.leafCovariateCenters.clear();
     forest.leafCovariateScales.clear();
   }
-  DonorLeafShape constant = shapeOf(Kind::constant, 0, 0);
+  DonorLeafShape constant = shapeOf(Kind::constant, 0);
   WarmStartResult result;
   bool altered;
   WarmStartReport report;
-  std::unique_ptr<SamplerBase> intoLinear = make(one, 1, false, 13);
+  std::unique_ptr<SamplerBase> intoLinear = make(one, 1, 13);
   bool clean = warmVerdictMatchesInstall(*intoLinear, constantState, liveMap,
                                          x.data(), result, altered, &constant,
                                          &report) &&
@@ -7955,11 +7766,11 @@ static void testWarmStartLeafKinds() {
 
   // a linear donor on two covariates into one: each leaf its stored
   // intercept, slopes of 0, declined and forced
-  std::unique_ptr<SamplerBase> wide = make(two, 2, false, 14);
+  std::unique_ptr<SamplerBase> wide = make(two, 2, 14);
   SamplerStateData wideState;
   wide->getState(wideState);
-  std::unique_ptr<SamplerBase> narrow = make(one, 1, false, 15);
-  DonorLeafShape twoSlopes = shapeOf(Kind::linear, 2, 0);
+  std::unique_ptr<SamplerBase> narrow = make(one, 1, 15);
+  DonorLeafShape twoSlopes = shapeOf(Kind::linear, 2);
   check(warmStartsAltered(*narrow, wideState, liveMap, x.data(), &twoSlopes,
                           &report) &&
           report.slopesLeftBehind && !report.mean[0].changed(),
@@ -8636,13 +8447,11 @@ static void testWarmStartRelabeled() {
 
 // A leaf standardization a host supplies at construction, as a sampler
 // re-created from its host's record takes it: the build holds the supplied
-// centers and scales, a scale not a number for a column without spread, and a
-// gp leaf the supplied lengthscales where its model gives none, and the reader
-// returns them; supplied equal to a derivation the sampler is the derived one
-// bit for bit, draws included; a sampler over a pre-built store derives its
-// own. An install keeps the standardization and puts the slopes in as
-// stored; kept gp draws made under another center, scale or lengthscale are
-// refused, live fits alone installed.
+// centers and scales, a scale not a number for a column without spread, and
+// the reader returns them; supplied equal to a derivation the sampler is the
+// derived one bit for bit, draws included; a sampler over a pre-built store
+// derives its own. An install keeps the standardization and puts the slopes in
+// as stored.
 static void testSuppliedStandardization() {
   std::uint64_t savedRngState = rngState;
   rngState = 1732050u;
@@ -8664,10 +8473,8 @@ static void testSuppliedStandardization() {
     return rngs.data() + rngs.size() - numChains;
   };
   const size_t covariates[] = {1};
-  const double fixedLengthscale[] = {0.5};
-  auto optionsFor = [&](bool gp, bool keepTrees,
-                        const SuppliedStandardization& supplied,
-                        const double* lengthscales = nullptr) {
+  auto optionsFor = [&](bool keepTrees,
+                        const SuppliedStandardization& supplied) {
     SamplerOptions options;
     options.numTrees = 6;
     options.numChains = numChains;
@@ -8675,8 +8482,6 @@ static void testSuppliedStandardization() {
     options.numSamplesToStore = keepTrees ? numKept : 0;
     options.leafCovariateColumns = covariates;
     options.numLeafCovariates = 1;
-    options.gpLeaves = gp;
-    options.gpLengthscales = lengthscales;
     options.suppliedStandardization = supplied;
     return options;
   };
@@ -8700,99 +8505,59 @@ static void testSuppliedStandardization() {
   };
   Results none;
 
-  for (bool gp : {false, true}) {
-    const char* kind = gp ? "gp" : "linear";
-    std::unique_ptr<SamplerBase> derived = make(x, optionsFor(gp, true, {}), 10);
-    DerivedRecords records;
-    derived->derivedRecords(records);
-    SamplerStateData derivedState;
-    derived->getState(derivedState);
-    const ForestStateData& blocks = derivedState.chains[0].forests[0];
-    check(bits(records.leafCenters, blocks.leafCovariateCenters) &&
-            bits(records.leafScales, blocks.leafCovariateScales) &&
-            (gp ? bits(records.leafLengthscales, blocks.leafLengthscales)
-                : records.leafLengthscales.empty()),
-          "supplied standardization: the reader gives the standardization a "
-          "build holds");
+  std::unique_ptr<SamplerBase> derived = make(x, optionsFor(true, {}), 10);
+  DerivedRecords records;
+  derived->derivedRecords(records);
+  SamplerStateData derivedState;
+  derived->getState(derivedState);
+  const ForestStateData& blocks = derivedState.chains[0].forests[0];
+  check(bits(records.leafCenters, blocks.leafCovariateCenters) &&
+          bits(records.leafScales, blocks.leafCovariateScales),
+        "supplied standardization: the reader gives the standardization a "
+        "build holds");
 
-    // the derived values handed back: the same sampler, draws included
-    SuppliedStandardization same{
-      records.leafCenters.data(), records.leafScales.data(),
-      gp ? records.leafLengthscales.data() : nullptr};
-    std::unique_ptr<SamplerBase> again = make(x, optionsFor(gp, true, same), 10);
-    derived = make(x, optionsFor(gp, true, {}), 10);
-    SamplerStateData againState;
-    again->getState(againState);
-    derived->getState(derivedState);
-    check(statesAgree(againState, derivedState) &&
-            draws(*again) == draws(*derived),
-          gp ? "supplied standardization, gp: equal to a derivation, the "
-               "sampler and its draws are the derived ones"
-             : "supplied standardization, linear: equal to a derivation, the "
-               "sampler and its draws are the derived ones");
+  // the derived values handed back: the same sampler, draws included
+  SuppliedStandardization same{records.leafCenters.data(),
+                               records.leafScales.data()};
+  std::unique_ptr<SamplerBase> again = make(x, optionsFor(true, same), 10);
+  derived = make(x, optionsFor(true, {}), 10);
+  SamplerStateData againState;
+  again->getState(againState);
+  derived->getState(derivedState);
+  check(statesAgree(againState, derivedState) &&
+          draws(*again) == draws(*derived),
+        "supplied standardization: equal to a derivation, the sampler and "
+        "its draws are the derived ones");
 
-    // other values, held whatever the rows say; a column without spread
-    // divides by 1
-    const double centers[] = {0.25}, scales[] = {2.5},
-      lengthscales[] = {0.75};
-    std::unique_ptr<SamplerBase> other = make(
-      xOther, optionsFor(gp, false, {centers, scales, lengthscales}), 20);
-    DerivedRecords held;
-    other->derivedRecords(held);
-    check(held.leafCenters == std::vector<double>{0.25} &&
-            held.leafScales == std::vector<double>{2.5} &&
-            (gp ? held.leafLengthscales == std::vector<double>{0.75}
-                : held.leafLengthscales.empty()),
-          "supplied standardization: other values are held");
-    const double nan = std::numeric_limits<double>::quiet_NaN();
-    const double flatScales[] = {nan};
-    std::vector<double> xFlat(x);
-    for (size_t i = 0; i < n; ++i) xFlat[i + n] = 0.25;
-    std::unique_ptr<SamplerBase> flat =
-      make(xFlat, optionsFor(gp, false, {centers, flatScales, nullptr}), 30);
-    flat->derivedRecords(held);
-    check(held.leafCenters == std::vector<double>{0.25} &&
-            held.leafScales.size() == 1 && std::isnan(held.leafScales[0]),
-          "supplied standardization: a scale without spread divides by 1 and "
-          "is recorded so");
-    // a column the record does not give, its center not a number, derives;
-    // a lengthscale not a number derives over the supplied constants
-    const double unknown[] = {nan};
-    std::unique_ptr<SamplerBase> underived =
-      make(x, optionsFor(gp, false, {unknown, unknown, unknown}), 50);
-    underived->derivedRecords(held);
-    bool derivesColumn = bits(held.leafCenters, records.leafCenters) &&
-      bits(held.leafScales, records.leafScales) &&
-      bits(held.leafLengthscales, records.leafLengthscales);
-    DerivedRecords overSupplied;
-    make(x, optionsFor(gp, false, {centers, scales, nullptr}), 60)
-      ->derivedRecords(overSupplied);
-    make(x, optionsFor(gp, false, {centers, scales, unknown}), 60)
-      ->derivedRecords(held);
-    check(derivesColumn &&
-            bits(held.leafLengthscales, overSupplied.leafLengthscales),
-          "supplied standardization: a value not a number derives its column");
-    (void) kind;
-  }
-
-  // a lengthscale the model supplies is model: a record's is not read, and
-  // the reader returns none
-  {
-    const double centers[] = {0.25}, scales[] = {2.5}, lengthscales[] = {3.0};
-    std::unique_ptr<SamplerBase> fixed = make(
-      x, optionsFor(true, false, {centers, scales, lengthscales},
-                    fixedLengthscale), 40);
-    DerivedRecords held;
-    fixed->derivedRecords(held);
-    SamplerStateData state;
-    fixed->getState(state);
-    check(held.leafLengthscales.empty() &&
-            state.chains[0].forests[0].leafLengthscales ==
-              std::vector<double>{0.5} &&
-            held.leafCenters == std::vector<double>{0.25},
-          "supplied standardization: a model's lengthscale is the one in "
-          "force and no record's");
-  }
+  // other values, held whatever the rows say; a column without spread
+  // divides by 1
+  const double centers[] = {0.25}, scales[] = {2.5};
+  std::unique_ptr<SamplerBase> other =
+    make(xOther, optionsFor(false, {centers, scales}), 20);
+  DerivedRecords held;
+  other->derivedRecords(held);
+  check(held.leafCenters == std::vector<double>{0.25} &&
+          held.leafScales == std::vector<double>{2.5},
+        "supplied standardization: other values are held");
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  const double flatScales[] = {nan};
+  std::vector<double> xFlat(x);
+  for (size_t i = 0; i < n; ++i) xFlat[i + n] = 0.25;
+  std::unique_ptr<SamplerBase> flat =
+    make(xFlat, optionsFor(false, {centers, flatScales}), 30);
+  flat->derivedRecords(held);
+  check(held.leafCenters == std::vector<double>{0.25} &&
+          held.leafScales.size() == 1 && std::isnan(held.leafScales[0]),
+        "supplied standardization: a scale without spread divides by 1 and "
+        "is recorded so");
+  // a column the record does not give, its center not a number, derives
+  const double unknown[] = {nan};
+  std::unique_ptr<SamplerBase> underived =
+    make(x, optionsFor(false, {unknown, unknown}), 50);
+  underived->derivedRecords(held);
+  check(bits(held.leafCenters, records.leafCenters) &&
+          bits(held.leafScales, records.leafScales),
+        "supplied standardization: a value not a number derives its column");
 
   // a sampler over a pre-built store derives its constants over its own
   // rows, whatever the options supply: here every row, a full data's
@@ -8804,31 +8569,27 @@ static void testSuppliedStandardization() {
     for (size_t i = 0; i < n; ++i) rows[i] = i;
     ColumnStore store;
     store.buildFromParent(parent, rows.data(), n, nullptr, 0, covariates, 1);
-    const double centers[] = {0.25}, scales[] = {2.5};
     std::unique_ptr<SamplerBase> view = createSamplerOverStore(
       std::move(store), y.data(), nullptr, nullptr, ResponseFamily::gaussian,
       1.0, 3.0, 0.37804942330213542,
-      optionsFor(false, false, {centers, scales, nullptr}), newRngs(50));
-    std::unique_ptr<SamplerBase> derived =
-      make(x, optionsFor(false, false, {}), 51);
-    DerivedRecords fromView, fromData;
+      optionsFor(false, {centers, scales}), newRngs(50));
+    DerivedRecords fromView;
     view->derivedRecords(fromView);
-    derived->derivedRecords(fromData);
-    check(fromView.leafCenters == fromData.leafCenters &&
-            fromView.leafScales == fromData.leafScales,
+    check(fromView.leafCenters == records.leafCenters &&
+            fromView.leafScales == records.leafScales,
           "supplied standardization: a view derives its own");
   }
 
   // an install keeps the sampler's standardization and puts slopes in as
   // stored: the kept draws, which no install moves, read the same numbers
   {
-    std::unique_ptr<SamplerBase> source = make(x, optionsFor(false, true, {}),
+    std::unique_ptr<SamplerBase> source = make(x, optionsFor(true, {}),
                                                60);
     source->run(30, numKept, none);
     SamplerStateData stored;
     source->getState(stored);
     std::unique_ptr<SamplerBase> target =
-      make(xOther, optionsFor(false, true, {}), 61);
+      make(xOther, optionsFor(true, {}), 61);
     SamplerStateData before, after;
     target->getState(before);
     // column 1's grid is another, so splits on it move by value
@@ -8848,52 +8609,6 @@ static void testSuppliedStandardization() {
     check(slopesAsStored,
           "supplied standardization: an install keeps the standardization "
           "and puts the slopes in as stored");
-  }
-
-  // kept gp draws made under another standardization or lengthscale are
-  // refused, nothing touched; live fits alone install
-  {
-    std::unique_ptr<SamplerBase> source = make(x, optionsFor(true, true, {}),
-                                               70);
-    source->run(10, numKept, none);
-    SamplerStateData kept, live;
-    source->getState(kept);
-    std::unique_ptr<SamplerBase> unkept = make(x, optionsFor(true, false, {}),
-                                               71);
-    unkept->run(10, 0, none);
-    unkept->getState(live);
-    DerivedRecords records;
-    source->derivedRecords(records);
-    std::vector<double> longer(records.leafLengthscales);
-    longer[0] *= 2.0;
-    std::vector<double> shifted(records.leafCenters);
-    shifted[0] += 0.125;
-    SuppliedStandardization otherLengthscale{
-      records.leafCenters.data(), records.leafScales.data(), longer.data()};
-    SuppliedStandardization otherCenter{
-      shifted.data(), records.leafScales.data(),
-      records.leafLengthscales.data()};
-    for (const SuppliedStandardization& supplied :
-         {otherLengthscale, otherCenter}) {
-      std::unique_ptr<SamplerBase> target =
-        make(x, optionsFor(true, true, supplied), 72);
-      SamplerStateData before, after;
-      target->getState(before);
-      bool refused = true;
-      check(!target->setState(kept, x.data(), &refused) && refused,
-            "supplied standardization, gp: kept draws under another "
-            "standardization or lengthscale are refused");
-      target->getState(after);
-      check(statesAgree(before, after),
-            "supplied standardization, gp: a refusal touches nothing");
-      check(target->setState(live, x.data(), &refused) && !refused,
-            "supplied standardization, gp: live fits alone install");
-    }
-    std::unique_ptr<SamplerBase> twin = make(x, optionsFor(true, true, {}), 73);
-    bool refused = true;
-    check(twin->setState(kept, x.data(), &refused) && !refused,
-          "supplied standardization, gp: kept draws under the sampler's own "
-          "install");
   }
 
   for (ext_rng* r : rngs) ext_rng_destroy(r);
@@ -9047,11 +8762,10 @@ static void testSuppliedCutGrid() {
   printf("ok: a creation build takes the grids it is handed\n");
 }
 
-/// A linear or gp leaf derives its covariates' center, scale and default
-/// lengthscale over the rows in the likelihood: membership by positive weight
-/// and the mask, every row where none is in. Too little of a covariate over
-/// those rows refuses a derivation (the stated-lengthscale gp taking the
-/// placeholder) and keeps it at a re-derivation.
+/// A linear leaf derives its covariates' center and scale over the rows in the
+/// likelihood: membership by positive weight and the mask, every row where none
+/// is in. Too little of a covariate over those rows refuses a derivation and
+/// keeps it at a re-derivation.
 static void testLeafStandardizationRows() {
   std::uint64_t savedRngState = rngState;
   rngState = 2236067u;
@@ -9068,7 +8782,7 @@ static void testLeafStandardizationRows() {
     w[i] = in ? 1.0 : 0.0;
     mask[i] = w[i];
   }
-  // a row in missing it, among those the heuristic's stride takes
+  // a row in missing it
   x[n + 3] = std::numeric_limits<double>::quiet_NaN();
   const double nan = std::numeric_limits<double>::quiet_NaN();
   std::vector<std::uint8_t> rowsIn(n);
@@ -9086,29 +8800,6 @@ static void testLeafStandardizationRows() {
     if (rowsIn[i] != 0 && !std::isnan(x[i + n]))
       squares += (x[i + n] - center) * (x[i + n] - center);
   double scale = std::sqrt(squares / static_cast<double>(observed - 1));
-  // the heuristic over the rows in: a stride over those rows, a missing row
-  // counted at 0
-  std::vector<double> sampled;
-  {
-    size_t m = 0;
-    for (size_t i = 0; i < n; ++i) m += rowsIn[i];
-    size_t stride = 1 + (m - 1) / 512;
-    for (size_t i = 0, k = 0; i < n; ++i) {
-      if (rowsIn[i] == 0) continue;
-      if (k++ % stride != 0) continue;
-      sampled.push_back(std::isnan(x[i + n]) ? 0.0
-                                             : (x[i + n] - center) / scale);
-    }
-  }
-  std::vector<double> distances;
-  for (size_t a = 0; a < sampled.size(); ++a)
-    for (size_t b = a + 1; b < sampled.size(); ++b)
-      distances.push_back(std::fabs(sampled[a] - sampled[b]));
-  std::sort(distances.begin(), distances.end());
-  size_t numDistances = distances.size();
-  double heuristic = numDistances % 2 == 1
-    ? distances[numDistances / 2]
-    : 0.5 * (distances[numDistances / 2 - 1] + distances[numDistances / 2]);
   auto near = [](double a, double b) {
     return std::fabs(a - b) <= 1e-12 * std::max(1.0, std::fabs(b));
   };
@@ -9165,7 +8856,7 @@ static void testLeafStandardizationRows() {
   rngs.reserve(64);
   const size_t covariates[] = {1};
   const size_t bothCovariates[] = {0, 1};
-  auto optionsFor = [&](bool gp, const double* active = nullptr,
+  auto optionsFor = [&](const double* active = nullptr,
                         SuppliedStandardization supplied = {},
                         bool both = false) {
     SamplerOptions options;
@@ -9173,8 +8864,6 @@ static void testLeafStandardizationRows() {
     options.numChains = numChains;
     options.leafCovariateColumns = both ? bothCovariates : covariates;
     options.numLeafCovariates = both ? 2 : 1;
-    options.gpLeaves = gp;
-    options.gpMaxLeafSize = 60;
     options.activeRows = active;
     options.suppliedStandardization = supplied;
     options.shape = 3.0;
@@ -9200,8 +8889,8 @@ static void testLeafStandardizationRows() {
   };
 
   // at creation, by weight under gaussian and by the creation mask under
-  // probit and nbinom: the literals, the gp heuristic among them, and the
-  // draws of a sampler handed the same numbers as a record, bit for bit
+  // probit and nbinom: the literals, and the draws of a sampler handed the
+  // same numbers as a record, bit for bit
   struct Family {
     const char* name;
     ResponseFamily family;
@@ -9213,47 +8902,41 @@ static void testLeafStandardizationRows() {
     {"probit", ResponseFamily::probit, binary.data(), true},
     {"nbinom", ResponseFamily::nbinom, count.data(), true}};
   for (const Family& f : families) {
-    for (bool gp : {false, true}) {
-      std::string name = std::string("leaf rows, ") + f.name +
-                         (gp ? ", gp" : ", linear");
-      const double* weights = f.byMask ? nullptr : w.data();
-      std::unique_ptr<SamplerBase> derived =
-        make(x, f.y, weights, f.family,
-             optionsFor(gp, f.byMask ? mask.data() : nullptr), 10);
-      DerivedRecords records;
-      derived->derivedRecords(records);
-      check(records.leafCenters.size() == 1 &&
-              near(records.leafCenters[0], center) &&
-              near(records.leafScales[0], scale) &&
-              (!gp || near(records.leafLengthscales[0], heuristic)) &&
-              records.leafFromAllRows == std::vector<std::uint8_t>{0},
-            (name + ": the numbers over the rows in").c_str());
-      SuppliedStandardization same{
-        records.leafCenters.data(), records.leafScales.data(),
-        gp ? records.leafLengthscales.data() : nullptr};
-      // a count center is read over the creation mask's rows too, so its twin
-      // needs the mask; the others' has the record alone to take them from
-      bool centered = f.family == ResponseFamily::nbinom;
-      std::unique_ptr<SamplerBase> supplied =
-        make(x, f.y, weights, f.family,
-             optionsFor(gp, centered ? mask.data() : nullptr, same), 10);
-      if (f.byMask) {
-        check(derived->setActiveRows(mask.data()) &&
-                supplied->setActiveRows(mask.data()),
-              (name + ": the mask installs").c_str());
-      }
-      check(bits(draws(*derived, 20), draws(*supplied, 20)),
-            (name + ": draws a record's twin draws, for 20 sweeps").c_str());
+    std::string name = std::string("leaf rows, ") + f.name;
+    const double* weights = f.byMask ? nullptr : w.data();
+    std::unique_ptr<SamplerBase> derived =
+      make(x, f.y, weights, f.family,
+           optionsFor(f.byMask ? mask.data() : nullptr), 10);
+    DerivedRecords records;
+    derived->derivedRecords(records);
+    check(records.leafCenters.size() == 1 &&
+            near(records.leafCenters[0], center) &&
+            near(records.leafScales[0], scale) &&
+            records.leafFromAllRows == std::vector<std::uint8_t>{0},
+          (name + ": the numbers over the rows in").c_str());
+    SuppliedStandardization same{records.leafCenters.data(),
+                                 records.leafScales.data()};
+    // a count center is read over the creation mask's rows too, so its twin
+    // needs the mask; the others' has the record alone to take them from
+    bool centered = f.family == ResponseFamily::nbinom;
+    std::unique_ptr<SamplerBase> supplied =
+      make(x, f.y, weights, f.family,
+           optionsFor(centered ? mask.data() : nullptr, same), 10);
+    if (f.byMask) {
+      check(derived->setActiveRows(mask.data()) &&
+              supplied->setActiveRows(mask.data()),
+            (name + ": the mask installs").c_str());
     }
+    check(bits(draws(*derived, 20), draws(*supplied, 20)),
+          (name + ": draws a record's twin draws, for 20 sweeps").c_str());
   }
 
-  // no row in: every row read, and said; too little refused, naming the
-  // column, the gp leaf with stated lengthscales taking the placeholder
+  // no row in: every row read, and said; too little refused, naming the column
   {
     std::vector<double> none(n, 0.0);
     std::unique_ptr<SamplerBase> sampler =
       make(x, y.data(), none.data(), ResponseFamily::gaussian,
-           optionsFor(false), 20);
+           optionsFor(), 20);
     DerivedRecords records;
     sampler->derivedRecords(records);
     LeafCovariateMoments all = standardizationMomentsForColumn(x.data() + n, n);
@@ -9265,30 +8948,16 @@ static void testLeafStandardizationRows() {
     std::vector<double> atTwo(x);
     for (size_t i = 0; i < n; ++i)
       if (rowsIn[i] != 0) atTwo[i + n] = 2.0;
-    for (bool gp : {false, true}) {
-      bool refused = false;
-      try {
-        make(atTwo, y.data(), w.data(), ResponseFamily::gaussian,
-             optionsFor(gp), 21);
-      } catch (const LeafStandardizationError& error) {
-        refused = error.covariate == 0 && error.column == 1 &&
-                  error.numRowsIn == 960 && error.numObservations == n &&
-                  error.reason == LeafStandardizationError::Reason::oneValue;
-      }
-      check(refused, gp ? "leaf rows: gp refused, rows in at one value"
-                        : "leaf rows: linear refused, rows in at one value");
+    bool refused = false;
+    try {
+      make(atTwo, y.data(), w.data(), ResponseFamily::gaussian,
+           optionsFor(), 21);
+    } catch (const LeafStandardizationError& error) {
+      refused = error.covariate == 0 && error.column == 1 &&
+                error.numRowsIn == 960 && error.numObservations == n &&
+                error.reason == LeafStandardizationError::Reason::oneValue;
     }
-    const double stated[] = {0.8};
-    SamplerOptions options = optionsFor(true);
-    options.gpLengthscales = stated;
-    std::unique_ptr<SamplerBase> placeholder =
-      make(atTwo, y.data(), w.data(), ResponseFamily::gaussian, options, 22);
-    placeholder->derivedRecords(records);
-    // the record's mark reads the rows in, all at the center, so the scale
-    // is recorded as having no spread however the rows out spread
-    check(records.leafCenters[0] == 2.0 && std::isnan(records.leafScales[0]) &&
-            records.leafLengthscales.empty(),
-          "leaf rows: a stated gp lengthscale takes the placeholder");
+    check(refused, "leaf rows: refused, rows in at one value");
   }
 
   // one row in: every row read and marked under every family, those that
@@ -9317,13 +8986,11 @@ static void testLeafStandardizationRows() {
       {"nbinom", ResponseFamily::nbinom, count.data(), true},
       {"logistic", ResponseFamily::logistic, binary.data(), true}};
     for (const Family& f : oneRowFamilies) {
-      for (bool gp : {false, true}) {
-        std::unique_ptr<SamplerBase> sampler =
-          make(x, f.y, nullptr, f.family, optionsFor(gp, oneMask.data()), 50);
-        check(readsEveryRow(*sampler, mean, sd),
-              (std::string("leaf rows: one row in reads every row, ") +
-               f.name + (gp ? ", gp" : ", linear")).c_str());
-      }
+      std::unique_ptr<SamplerBase> sampler =
+        make(x, f.y, nullptr, f.family, optionsFor(oneMask.data()), 50);
+      check(readsEveryRow(*sampler, mean, sd),
+            (std::string("leaf rows: one row in reads every row, ") +
+             f.name).c_str());
     }
 
     // a survival time read less its offset is a response with a range: where
@@ -9331,7 +8998,7 @@ static void testLeafStandardizationRows() {
     // are both every row's
     std::vector<double> oneTime(y), events(n, 1.0);
     oneTime[1] = oneTime[0];
-    SamplerOptions aftOptions = optionsFor(false, twoMask.data());
+    SamplerOptions aftOptions = optionsFor(twoMask.data());
     aftOptions.survivalStatus = events.data();
     check(readsEveryRow(*make(x, oneTime.data(), nullptr, ResponseFamily::aft,
                               aftOptions, 57),
@@ -9357,7 +9024,7 @@ static void testLeafStandardizationRows() {
     std::unique_ptr<SamplerBase> fold = createSamplerOverStore(
       std::move(view), viewBinary.data(), nullptr, nullptr,
       ResponseFamily::probit, 1.0, 3.0, 0.37804942330213542,
-      optionsFor(false, viewMask.data()), newRngs(51));
+      optionsFor(viewMask.data()), newRngs(51));
     check(fold != nullptr && readsEveryRow(*fold, viewMoments.center,
                                                viewMoments.scale),
           "leaf rows: a view's one row in reads every row of the view");
@@ -9366,7 +9033,7 @@ static void testLeafStandardizationRows() {
     // with the range kept, which reads no response
     std::unique_ptr<SamplerBase> probit =
       make(x, binary.data(), nullptr, ResponseFamily::probit,
-           optionsFor(false), 52);
+           optionsFor(), 52);
     DataReplacement byMask;
     byMask.activeRows = oneMask.data();
     check(probit->setData(x.data(), binary.data(), n, nullptr, nullptr,
@@ -9374,7 +9041,7 @@ static void testLeafStandardizationRows() {
             readsEveryRow(*probit, mean, sd),
           "leaf rows: a probit replacement with one row in reads every row");
     std::unique_ptr<SamplerBase> gaussian =
-      make(x, y.data(), nullptr, ResponseFamily::gaussian, optionsFor(false),
+      make(x, y.data(), nullptr, ResponseFamily::gaussian, optionsFor(),
            53);
     DataReplacement keepRange;
     keepRange.range = DerivedValueChoice::keep;
@@ -9388,7 +9055,7 @@ static void testLeafStandardizationRows() {
     // at a replacement
     std::vector<double> unitMask(n, 0.0);
     for (size_t i = 0; i < 5; ++i) unitMask[i] = 1.0;
-    SamplerOptions unitOptions = optionsFor(false, unitMask.data());
+    SamplerOptions unitOptions = optionsFor(unitMask.data());
     unitOptions.tooFewUnitsIn = true;
     std::unique_ptr<SamplerBase> units =
       make(x, binary.data(), nullptr, ResponseFamily::probit, unitOptions, 55);
@@ -9396,7 +9063,7 @@ static void testLeafStandardizationRows() {
           "leaf rows: too few units in reads every row at creation");
     std::unique_ptr<SamplerBase> unitsReplaced =
       make(x, binary.data(), nullptr, ResponseFamily::probit,
-           optionsFor(false), 56);
+           optionsFor(), 56);
     DataReplacement byUnits;
     byUnits.activeRows = unitMask.data();
     byUnits.tooFewUnitsIn = true;
@@ -9407,7 +9074,7 @@ static void testLeafStandardizationRows() {
 
     std::unique_ptr<SamplerBase> two =
       make(x, binary.data(), nullptr, ResponseFamily::probit,
-           optionsFor(false, twoMask.data()), 54);
+           optionsFor(twoMask.data()), 54);
     std::vector<std::uint8_t> twoIn(n, 0);
     twoIn[0] = twoIn[1] = 1;
     LeafCovariateMoments twoRows =
@@ -9426,7 +9093,7 @@ static void testLeafStandardizationRows() {
   {
     std::unique_ptr<SamplerBase> sampler =
       make(x, y.data(), nullptr, ResponseFamily::gaussian,
-           optionsFor(false, nullptr, {}, true), 30);
+           optionsFor(nullptr, {}, true), 30);
     DerivedRecords before, after;
     sampler->derivedRecords(before);
     sampler->setWeights(w.data());
@@ -9511,7 +9178,7 @@ static void testLeafStandardizationRows() {
   {
     std::unique_ptr<SamplerBase> sampler =
       make(x, binary.data(), nullptr, ResponseFamily::probit,
-           optionsFor(false, mask.data()), 40);
+           optionsFor(mask.data()), 40);
     check(sampler->setActiveRows(mask.data()),
           "leaf rows: the creation mask installs");
     const size_t m = n / 2;
@@ -9547,10 +9214,10 @@ static void testLeafStandardizationRows() {
 
     std::unique_ptr<SamplerBase> twin =
       make(x, binary.data(), nullptr, ResponseFamily::probit,
-           optionsFor(false, mask.data()), 41);
+           optionsFor(mask.data()), 41);
     std::unique_ptr<SamplerBase> refused =
       make(x, binary.data(), nullptr, ResponseFamily::probit,
-           optionsFor(false, mask.data()), 41);
+           optionsFor(mask.data()), 41);
     twin->setActiveRows(mask.data());
     refused->setActiveRows(mask.data());
     std::vector<double> xFlat(xHalf);
@@ -9580,10 +9247,9 @@ static void testLeafStandardizationRows() {
 /// rederiveStandardization with no column marked: after setWeights or
 /// setActiveRows that call leaves the sampler bit for bit where a twin's
 /// predictor update of every leaf column to the values in force, followed by
-/// a re-derivation of those columns, leaves it (a gp leaf's fits, which the
-/// update rebuilds in another order, rebuilt on both). A covariate the rows
-/// in hold at one value is kept and reported, its numbers unmoved, while the
-/// other re-derives.
+/// a re-derivation of those columns, leaves it. A covariate the rows in hold
+/// at one value is kept and reported, its numbers unmoved, while the other
+/// re-derives.
 static void testRederiveStandardization() {
   std::uint64_t savedRngState = rngState;
   rngState = 1732050u;
@@ -9608,17 +9274,15 @@ static void testRederiveStandardization() {
   leafValues.insert(leafValues.end(), x.begin() + 2 * n, x.end());
 
   std::vector<ext_rng*> rngs;
-  auto make = [&](bool gp, bool byMask, std::uint32_t seed) {
+  auto make = [&](bool byMask, std::uint32_t seed) {
     SamplerOptions options;
     options.numTrees = 6;
     options.numChains = numChains;
     options.leafCovariateColumns = leafColumns;
     options.numLeafCovariates = 2;
-    options.gpLeaves = gp;
-    options.gpMaxLeafSize = 60;
     // a linear leaf's saved slopes are converted with the live ones
-    options.keepTrees = !gp;
-    options.numSamplesToStore = gp ? 0 : 5;
+    options.keepTrees = true;
+    options.numSamplesToStore = 5;
     ext_rng* chainRngs[numChains];
     for (size_t c = 0; c < numChains; ++c) {
       rngs.push_back(ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL));
@@ -9630,7 +9294,7 @@ static void testRederiveStandardization() {
       byMask ? ResponseFamily::probit : ResponseFamily::gaussian, 1.0, 3.0,
       0.37804942330213542, options, chainRngs);
     Results results;
-    sampler->run(5, gp ? 0 : 5, results);
+    sampler->run(5, 5, results);
     return sampler;
   };
   auto draws = [&](SamplerBase& sampler) {
@@ -9647,8 +9311,7 @@ static void testRederiveStandardization() {
   };
   auto sameRecords = [&](const DerivedRecords& a, const DerivedRecords& b) {
     return same(a.leafCenters, b.leafCenters) &&
-           same(a.leafScales, b.leafScales) &&
-           same(a.leafLengthscales, b.leafLengthscales);
+           same(a.leafScales, b.leafScales);
   };
   auto setRows = [&](SamplerBase& sampler, bool byMask) {
     if (byMask) return sampler.setActiveRows(mask.data());
@@ -9661,39 +9324,36 @@ static void testRederiveStandardization() {
   };
 
   for (bool byMask : {false, true}) {
-    for (bool gp : {false, true}) {
-      std::string name = std::string("row setters, ") +
-                         (byMask ? "probit mask" : "gaussian weights") +
-                         (gp ? ", gp" : ", linear");
-      std::unique_ptr<SamplerBase> sampler = make(gp, byMask, 40);
-      std::unique_ptr<SamplerBase> twin = make(gp, byMask, 40);
-      DerivedRecords before, after, twinAfter;
-      sampler->derivedRecords(before);
-      bool installed = (!gp || refresh(*sampler)) && setRows(*sampler, byMask);
-      std::vector<std::uint8_t> kept = sampler->rederiveStandardization();
-      installed = installed && setRows(*twin, byMask) && refresh(*twin);
-      std::vector<std::uint8_t> twinKept =
-        twin->rederiveStandardization(leafMarks);
-      sampler->derivedRecords(after);
-      twin->derivedRecords(twinAfter);
-      SamplerStateData state, twinState;
-      sampler->getState(state);
-      twin->getState(twinState);
-      check(installed && kept == std::vector<std::uint8_t>{0, 0} &&
-              twinKept == kept && sameRecords(after, twinAfter) &&
-              !same(after.leafCenters, before.leafCenters) &&
-              statesAgree(state, twinState) &&
-              same(draws(*sampler), draws(*twin)),
-            (name + ": every covariate as a twin's update and "
-                    "re-derivation of the leaf columns")
-              .c_str());
-    }
+    std::string name = std::string("row setters, ") +
+                       (byMask ? "probit mask" : "gaussian weights");
+    std::unique_ptr<SamplerBase> sampler = make(byMask, 40);
+    std::unique_ptr<SamplerBase> twin = make(byMask, 40);
+    DerivedRecords before, after, twinAfter;
+    sampler->derivedRecords(before);
+    bool installed = setRows(*sampler, byMask);
+    std::vector<std::uint8_t> kept = sampler->rederiveStandardization();
+    installed = installed && setRows(*twin, byMask) && refresh(*twin);
+    std::vector<std::uint8_t> twinKept =
+      twin->rederiveStandardization(leafMarks);
+    sampler->derivedRecords(after);
+    twin->derivedRecords(twinAfter);
+    SamplerStateData state, twinState;
+    sampler->getState(state);
+    twin->getState(twinState);
+    check(installed && kept == std::vector<std::uint8_t>{0, 0} &&
+            twinKept == kept && sameRecords(after, twinAfter) &&
+            !same(after.leafCenters, before.leafCenters) &&
+            statesAgree(state, twinState) &&
+            same(draws(*sampler), draws(*twin)),
+          (name + ": every covariate as a twin's update and "
+                  "re-derivation of the leaf columns")
+            .c_str());
   }
 
   // a keep: the rows in hold the first covariate at one value, so it keeps
   // its numbers while the second re-derives over those rows
   {
-    std::unique_ptr<SamplerBase> sampler = make(false, false, 50);
+    std::unique_ptr<SamplerBase> sampler = make(false, 50);
     std::vector<double> atHalf(x.begin(), x.begin() + n);
     for (size_t i = 0; i < n; ++i)
       if (w[i] > 0.0) atHalf[i] = 0.5;

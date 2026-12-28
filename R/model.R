@@ -204,8 +204,7 @@ setMethod(
     }
     if (
       !missing(leaf.prior) &&
-        (is(leaf.prior, "dbartsLinearPrior") ||
-          is(leaf.prior, "dbartsGPPrior")) &&
+        is(leaf.prior, "dbartsLinearPrior") &&
         !is.integer(leaf.prior@columns)
     ) {
       stop(
@@ -297,7 +296,7 @@ parsePriors <- function(
     "dbartsLeafPrior",
     "leaf prior"
   )
-  if (is(leaf.prior, "dbartsLinearPrior") || is(leaf.prior, "dbartsGPPrior")) {
+  if (is(leaf.prior, "dbartsLinearPrior")) {
     leaf.prior <- resolveLeafCovariates(leaf.prior, data)
   }
 
@@ -465,19 +464,16 @@ refuseSparseLeafCovariates <- function(x, columns, prefix = "") {
   }
 }
 
-## Turn a linear or gp leaf prior's raw columns specification into 1-based
-## model matrix column indices: names match columns exactly, numbers pass
-## through as indices. Categorical columns are rejected - their codes are
-## unordered, so a linear term or a distance is meaningless; interact
-## through splits instead. (Under factors = "indicators" the dummy columns
-## are ordinary numeric columns and legal.) A gp prior's lengthscale also
-## resolves here: NULL passes through (the median-distance heuristic), a
-## scalar recycles per column.
+## Turn a linear leaf prior's raw columns specification into 1-based model
+## matrix column indices: names match columns exactly, numbers pass through as
+## indices. Categorical columns are rejected - their codes are unordered, so a
+## linear term is meaningless; interact through splits instead. (Under
+## factors = "indicators" the dummy columns are ordinary numeric columns and
+## legal.)
 resolveLeafCovariates <- function(prior, data) {
-  label <- if (is(prior, "dbartsGPPrior")) "gp" else "linear"
   columns <- prior@columns
   if (is.null(columns) || length(columns) == 0L) {
-    stop(label, " leaf prior requires at least one covariate column")
+    stop("linear leaf prior requires at least one covariate column")
   }
 
   # the engine reads raw covariate values from contiguous dense columns; a
@@ -486,11 +482,7 @@ resolveLeafCovariates <- function(prior, data) {
     !is.matrix(dataPredictors(data)) &&
       !inherits(dataPredictors(data), "dbartsMixedMatrix")
   ) {
-    stop(
-      label,
-      " leaf priors are not supported with sparse predictor ",
-      "matrices"
-    )
+    stop("linear leaf priors are not supported with sparse predictor matrices")
   }
 
   columnNames <- colnames(dataPredictors(data))
@@ -515,7 +507,7 @@ resolveLeafCovariates <- function(prior, data) {
       stop("cannot assign leaf covariates: column indices out of range")
     }
   } else {
-    stop(label, " leaf prior 'columns' must be a character or numeric vector")
+    stop("linear leaf prior 'columns' must be a character or numeric vector")
   }
   if (anyDuplicated(columnIndices) > 0L) {
     stop("cannot assign leaf covariates: duplicate columns")
@@ -530,19 +522,6 @@ resolveLeafCovariates <- function(prior, data) {
   refuseSparseLeafCovariates(dataPredictors(data), columnIndices)
 
   prior@columns <- columnIndices
-  if (is(prior, "dbartsGPPrior") && !is.null(prior@lengthscale)) {
-    lengthscale <- prior@lengthscale
-    if (length(lengthscale) == 1L) {
-      lengthscale <- rep_len(lengthscale, length(columnIndices))
-    }
-    if (length(lengthscale) != length(columnIndices)) {
-      stop(
-        "gp leaf prior 'lengthscale' must have length 1 or match the ",
-        "number of columns"
-      )
-    }
-    prior@lengthscale <- as.double(lengthscale)
-  }
   prior
 }
 
@@ -726,13 +705,13 @@ resolveLeafHyperprior <- function(
   stop("'k' must be a positive scalar or a hyperprior specification")
 }
 
-## A monotone constraint orders constant leaves, so a linear or gp leaf prior is
+## A monotone constraint orders constant leaves, so a linear leaf prior is
 ## refused beside one, at the fitting functions and at xbart.
 refuseMonotoneLeafCovariates <- function(leaf.prior) {
-  if (is(leaf.prior, "dbartsLinearPrior") || is(leaf.prior, "dbartsGPPrior")) {
+  if (is(leaf.prior, "dbartsLinearPrior")) {
     stop(
       "monotone constraints require the constant leaf; they are not ",
-      "supported with linear or gp leaf priors",
+      "supported with linear leaf priors",
       call. = FALSE
     )
   }
@@ -1986,32 +1965,25 @@ refuseVarianceRuleGibbs <- function(probs) {
 }
 
 ## A positive rule_gibbs share that no forest taking its mixture can use: the
-## move draws nothing on linear or Gaussian-process leaves, nor on the variance
-## forest's. Each mean forest takes its own mixture, else the control's, which
-## the variance forest takes where it states none. A constant-leaf mean forest
-## following the control uses the control's share, whatever the variance forest
-## does. A mixture that no forest takes is left to the refusals of an unread
-## control setting.
+## move draws nothing on linear leaves, nor on the variance forest's. Each mean
+## forest takes its own mixture, else the control's, which the variance forest
+## takes where it states none. A constant-leaf mean forest following the control
+## uses the control's share, whatever the variance forest does. A mixture that
+## no forest takes is left to the refusals of an unread control setting.
 refuseUnusableRuleGibbs <- function(control, model) {
   positive <- function(probs) isTRUE(probs[["rule_gibbs"]] > 0)
   own <- lapply(model@forests, function(record) record@moves$proposal.probs)
   if (length(own) == 0L) {
     own <- list(NULL)
   }
-  leaves <- if (inherits(model@leaf.prior, "dbartsLinearPrior")) {
-    "linear"
-  } else if (inherits(model@leaf.prior, "dbartsGPPrior")) {
-    "Gaussian-process"
-  }
-  if (!is.null(leaves)) {
+  if (inherits(model@leaf.prior, "dbartsLinearPrior")) {
     taken <- lapply(own, function(probs) {
       if (is.null(probs)) control@proposal.probs else probs
     })
     if (any(vapply(taken, positive, NA))) {
       stop(
-        "'rule_gibbs' does nothing with ",
-        leaves,
-        " leaves; give it 0 and its share to another move",
+        "'rule_gibbs' does nothing with linear leaves; give it 0 and its ",
+        "share to another move",
         call. = FALSE
       )
     }
@@ -3014,46 +2986,6 @@ linear <- function(columns, k = NULL, sd = NULL) {
   )
 }
 
-gp <- function(
-  columns,
-  k = NULL,
-  lengthscale = NULL,
-  max.leaf.size = 256L,
-  sd = NULL
-) {
-  if (missing(columns)) {
-    stop("gp leaf prior requires 'columns' naming the leaf covariates")
-  }
-  if (!is.character(columns) && !is.numeric(columns)) {
-    stop("gp leaf prior 'columns' must be a character or numeric vector")
-  }
-  if (
-    !is.null(lengthscale) &&
-      (!is.numeric(lengthscale) ||
-        length(lengthscale) == 0L ||
-        anyNA(lengthscale) ||
-        any(lengthscale <= 0))
-  ) {
-    stop("gp leaf prior 'lengthscale' must be positive")
-  }
-  max.leaf.size <- coerceOrError(max.leaf.size, "integer")
-  if (
-    length(max.leaf.size) != 1L || is.na(max.leaf.size) || max.leaf.size < 1L
-  ) {
-    stop("gp leaf prior 'max.leaf.size' must be a positive integer")
-  }
-  # reuses normal()'s k and sd validation and coercions
-  normalPrior <- normal(k, sd)
-  new(
-    "dbartsGPPrior",
-    k = normalPrior@k,
-    columns = columns,
-    lengthscale = if (is.null(lengthscale)) NULL else as.double(lengthscale),
-    max.leaf.size = max.leaf.size,
-    prior.sd = normalPrior@prior.sd
-  )
-}
-
 ## A named spread, wherever it is spelled: NULL leaves it unnamed, anything
 ## else must be a single positive finite number. NA is a missing value, not
 ## the unnamed spelling, and NaN carries no intent and cannot serve as a
@@ -3932,7 +3864,6 @@ dbartsPriors <- list(
   dart = dart,
   normal = normal,
   linear = linear,
-  gp = gp,
   chisq = chisq,
   fixed = fixed,
   chi = chi,

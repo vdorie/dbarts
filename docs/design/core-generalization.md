@@ -2,7 +2,7 @@
 
 Status: LANDED (accepted plan, 2026-07-02); cutover (phase 7) complete 2026-07-03 and
 phases 0-5 are DONE, so most of this plan has shipped - see "Current
-architecture" below for what exists now. Phase 6: GP leaves LANDED (docs/design/gp-leaves.md, Part 1); the non-conjugate move strategy (gp-leaves.md, Part 2) is designed, not built and not scheduled. This document remains the
+architecture" below for what exists now. Phase 6: GP leaves landed and came out again on 2026-12-27 (dec-B1098, docs/design/gp-leaves.md); the non-conjugate move strategy is designed there, not built and not scheduled. This document remains the
 historical reference; update it when decisions change. The phase-4 entry's
 "xbart builds one handle per worker chunk" sentence is AMENDED by
 [front-door](../plans/front-door.md#front-door) S3, LANDED 2026-09-09
@@ -208,7 +208,7 @@ order-preservation requirements to be settled by prototype.
 | Survival (AFT, discrete-time hazard), ordinal, quantile | ResponseModel latents; person-period expansion at ingest |
 | Grouped/structured DART, interaction constraints | SplitSelector |
 | Missingness (MIA) | reserved NA code + rule direction bit |
-| Spatial/GP residuals | partially: GP leaves; full GLS is a stretch goal |
+| Spatial/GP residuals | full GLS is a stretch goal |
 
 Explicitly out of scope: soft BART (probabilistic routing replaces index-set
 partitioning entirely; a different library sharing only the tree structure).

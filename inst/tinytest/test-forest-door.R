@@ -16,7 +16,6 @@ student <- dbartsPriors$student
 normal <- dbartsPriors$normal
 invchi <- dbartsPriors$invchi
 linear <- dbartsPriors$linear
-gp <- dbartsPriors$gp
 
 set.seed(11L)
 n <- 60L
@@ -430,10 +429,6 @@ loneLeaves <- list(
   linear = list(
     list(leaf.prior = linear(sd = 1, columns = "x2")),
     list(leaf.prior = linear(sd = 0.7, columns = "x2"))
-  ),
-  gp = list(
-    list(leaf.prior = gp(sd = 1, columns = "x2")),
-    list(leaf.prior = gp(sd = 0.7, columns = "x2"))
   )
 )
 for (leaf in names(loneLeaves)) {

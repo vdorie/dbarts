@@ -39,7 +39,7 @@ inline constexpr double cutScanEmptySentinel =
 /// what the occupancy contract reads: emptiness is membership
 /// (Tree::leafIsEmpty), so a bin of zero-weight members is occupied and its
 /// side scores the marginal at no weight, 0. A matrix-valued leaf
-/// (linear, GP) replaces this triple with its (U'WU, U'Wz) block without
+/// (linear) replaces this triple with its (U'WU, U'Wz) block without
 /// touching the scan's control flow.
 struct ConstantLeafScanBin {
   double count = 0.0;

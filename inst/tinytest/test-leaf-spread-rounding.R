@@ -1,4 +1,4 @@
-# A linear or gp leaf covariate whose spread about its center, over the rows
+# A linear leaf covariate whose spread about its center, over the rows
 # in the likelihood, is under 64 times machine precision of its size
 # (||z - center|| < 64 * .Machine$double.eps * ||z||) is read as one value:
 # refused at creation, at a setData that derives and in an xbart fold, and
@@ -63,18 +63,14 @@ recompute <- paste0(
   "or, if its values truly differ, recompute it from its source about an ",
   "origin near its values, "
 )
-refusal <- function(count, gp = FALSE) {
+refusal <- function(count) {
   paste0(
     holds,
     " over the rows in the likelihood (",
     count,
     " of 200 observations are in it)",
     cannot,
-    if (gp) {
-      "state its lengthscale in gp(), drop it from gp(), "
-    } else {
-      "drop it from linear(), "
-    },
+    "drop it from linear(), ",
     recompute,
     "or change the rows in (the weights or subset)"
   )
@@ -92,11 +88,6 @@ keepText <- paste0(
 
 expect_true(length(unique(rounding)) == 2L)
 expect_error(make(rounding), refusal(200L), fixed = TRUE)
-expect_error(
-  make(rounding, leaf.prior = dbartsPriors$gp("z")),
-  refusal(200L, gp = TRUE),
-  fixed = TRUE
-)
 # bart() reaches the same refusal
 expect_error(
   bart(
@@ -142,18 +133,6 @@ expect_equal(
   recordOf(s),
   list(center = mean(roundingIn), scale = sd(roundingIn))
 )
-
-# a gp leaf that states its lengthscale takes the placeholder, divided by 1,
-# and records it as it records a column of one value
-s <- make(rounding, leaf.prior = dbartsPriors$gp("z", lengthscale = 0.5))
-constant <- make(
-  rep(0.3, n),
-  leaf.prior = dbartsPriors$gp("z", lengthscale = 0.5)
-)
-expect_true(is.na(recordOf(s)$scale))
-expect_identical(recordOf(s)$scale, recordOf(constant)$scale)
-# centered at the corrected mean, within a unit in the last place of 0.3
-expect_true(abs(recordOf(s)$center - 0.3) <= 1e-16)
 
 # ---- setData -----------------------------------------------------------------
 
@@ -232,14 +211,6 @@ expect_equal(
   recordOf(s),
   list(center = mean(real[w == 0]), scale = sd(real[w == 0]))
 )
-# a gp leaf keeps as the linear leaf does
-s <- make(real, leaf.prior = dbartsPriors$gp("z"))
-before <- recordOf(s)
-kept <- fallbacks(
-  s$setPredictor(rounding, "z", TRUE, updateStandardization = TRUE)
-)
-expect_identical(kept$warnings, keepText)
-expect_identical(recordOf(s), before)
 
 # ---- xbart -------------------------------------------------------------------
 
@@ -419,51 +390,38 @@ expect_error(
   fixed = TRUE
 )
 
-# a gp leaf stating its lengthscale records the column as the rows written
-# out record it: one value, its scale NA
+# a record at the placeholder scale, NA, keeps it while the rows in have no
+# spread: a column within rounding of its center at its counts reads NA as the
+# rows written out do, and 1 where precision weights read each row once
+onRecord <- function(
+  x,
+  weights,
+  center,
+  y = x[, 1L] + rnorm(nrow(x), 0, 0.1)
+) {
+  data <- dbarts::dbartsData(x, y, weights = weights)
+  data@standardization <- list(list(
+    center = c(z = center),
+    scale = c(z = NA_real_)
+  ))
+  data
+}
+recordedFit <- function(x, weights, ...) {
+  dbarts::dbarts(
+    onRecord(x, weights, 1),
+    leaf.prior = dbartsPriors$linear("z"),
+    control = controlWith(),
+    n.trees = 5L,
+    ...
+  )
+}
 written <- rep(seq_len(n), heavy)
-gpStated <- dbartsPriors$gp("z", lengthscale = 0.5)
-s <- countsFit(
-  weights = heavy,
-  weights.type = "frequency",
-  leaf.prior = gpStated
-)
-writtenOut <- dbarts::dbarts(
-  cbind(x1 = x1[written], z = spreadOnce[written]),
-  y[written],
-  leaf.prior = gpStated,
-  control = controlWith(),
-  n.trees = 5L
-)
+s <- recordedFit(matrixOf(spreadOnce), heavy, weights.type = "frequency")
+writtenOut <- recordedFit(matrixOf(spreadOnce)[written, ], NULL)
 expect_true(is.na(recordOf(s)$scale))
 expect_identical(recordOf(s)$scale, recordOf(writtenOut)$scale)
-# where fewer than two rows have a positive count the mark reads every row, a
-# count of 0 as 1 and a positive row at its count: one row of count 5 over a
-# column within rounding of its center on every row records scale NA, as its
-# rows written out, five copies of one row, do
-caught <- list()
-s <- withCallingHandlers(
-  countsFit(
-    z = rounding,
-    weights = c(5, rep(0, n - 1L)),
-    weights.type = "frequency",
-    leaf.prior = gpStated
-  ),
-  warning = function(w) {
-    caught[[length(caught) + 1L]] <<- w
-    invokeRestart("muffleWarning")
-  }
-)
-expect_true(is.na(recordOf(s)$scale))
-expect_identical(length(caught), 2L)
-expect_identical(
-  conditionMessage(caught[[1L]]),
-  paste0(
-    "rows with 'weights' of 0 are left out of the likelihood but stay in ",
-    "the fit; use 'subset' to drop them"
-  )
-)
-expect_true(inherits(caught[[2L]], "dbartsScaleFallbackWarning"))
+s <- recordedFit(matrixOf(spreadOnce), heavy)
+expect_identical(recordOf(s)$scale, 1)
 
 # a setData reads the old mark at the old counts, before they move to the new
 # rows: a linear leaf at the placeholder scale over a column within rounding
@@ -471,18 +429,6 @@ expect_true(inherits(caught[[2L]], "dbartsScaleFallbackWarning"))
 # record at another center whose rows hold one value keeps each block for the
 # column, neither side having spread; read at the new counts the old side has
 # spread, and the intercept moves by the slope times 1000
-onRecord <- function(x, weights, center) {
-  data <- dbarts::dbartsData(
-    x,
-    x[, 1L] + rnorm(nrow(x), 0, 0.1),
-    weights = weights
-  )
-  data@standardization <- list(list(
-    center = c(z = center),
-    scale = c(z = NA_real_)
-  ))
-  data
-}
 s <- dbarts::dbarts(
   onRecord(cbind(x1 = runif(40L), z = 1000), rep(c(1, 1000), c(2L, 38L)), 1000),
   leaf.prior = dbartsPriors$linear("z"),
@@ -500,10 +446,11 @@ expect_true(max(abs(s$predict(newRows))) < 10)
 
 # ---- the mark reads the rows in the likelihood now ---------------------------
 
-# a gp leaf stating its lengthscale over a column within rounding of its
-# center on the rows in, the four rows out spread: the record says scale NA
-# under precision weights as under frequency weights, the rows out read by
-# neither, and under a mask that drops the four rows
+# a record at the placeholder scale over a column within rounding of its center
+# on the rows in, the four rows out spread: it says scale NA under precision
+# weights as under frequency weights, the rows out read by neither, a state
+# stored with the four rows in says 1, and the record NA again under a mask
+# that drops them
 set.seed(5L, sample.kind = "Rejection")
 nMark <- 40L
 xMark <- runif(nMark)
@@ -511,12 +458,11 @@ yMark <- xMark + rnorm(nMark, sd = 0.3)
 zMark <- rep(c(0.3, 0.1 * 3), length.out = nMark)
 zMark[1:4] <- c(0.1, 0.5, 0.7, 0.9)
 wMark <- rep(c(0, 1), c(4L, nMark - 4L))
-markFit <- function(z = zMark, y = yMark, ...) {
+markFit <- function(weights, ...) {
   withCallingHandlers(
     dbarts::dbarts(
-      cbind(x1 = xMark, z = z),
-      y,
-      leaf.prior = gpStated,
+      onRecord(cbind(x1 = xMark, z = zMark), weights, 0.3, yMark),
+      leaf.prior = dbartsPriors$linear("z"),
       control = controlWith(),
       n.trees = 5L,
       ...
@@ -534,6 +480,8 @@ for (reading in c("precision", "frequency")) {
 }
 s <- markFit(weights = wMark)
 s$setWeights(rep(1, nMark))
+s$storeState()
+expect_identical(s$state[[1L]]$forests[[1L]]$leaf.covariate.scale, 1)
 kept <- fallbacks(s$setActiveRows(wMark, updateStandardization = TRUE))
 expect_identical(length(kept$warnings), 1L)
 expect_true(is.na(recordOf(s)$scale))
@@ -574,21 +522,6 @@ newRows[1:20, "z"] <- 2000 + runif(20L, 10, 100)
 s$setData(onRecord(newRows, rev(weightsBefore), 2000))
 expect_identical(leafBlocks(s), blocks)
 
-# a gaussian response of one value over the rows in derives over every row,
-# where 36 rows at 1 and four at 1 +/- 3e-14 are within rounding of their
-# center, so the gp leaf takes the placeholder; the mark reads the four rows
-# in, which are not, so the record says scale 1
-zFour <- rep(1, nMark)
-zFour[1:4] <- 1 + c(3e-14, -3e-14, 3e-14, -3e-14)
-yFour <- ifelse(seq_len(nMark) <= 4L, 2, yMark)
-made <- fallbacks(markFit(
-  z = zFour,
-  y = yFour,
-  weights = rep(c(1, 0), c(4L, nMark - 4L))
-))
-expect_true(length(made$warnings) >= 1L)
-expect_identical(recordOf(made$value)$scale, 1)
-
 # ---- the corrected center ----------------------------------------------------
 
 # every center is the corrected mean: 1e5 values 1000 + 1e-10 * u, where a
@@ -596,8 +529,7 @@ expect_identical(recordOf(made$value)$scale, 1)
 # and an sd about it is far too large, are centered within 2 of them of R's
 # mean(), itself a corrected mean, and scaled within 2 of the sd taken in
 # exact rational arithmetic, 2.8830146592254914e-11 (sd() misses it by 8e-7
-# of itself, its squares taken about a center rounded to a double); a column
-# of one value is centered at that value exactly
+# of itself, its squares taken about a center rounded to a double)
 set.seed(20261203L, sample.kind = "Rejection")
 nLarge <- 100000L
 nearConstant <- 1000 + 1e-10 * runif(nLarge)
@@ -614,9 +546,4 @@ exactScale <- 2.8830146592254914e-11
 expect_true(
   abs(recordOf(s)$scale - exactScale) <= 2 * 2^(floor(log2(exactScale)) - 52L)
 )
-s <- make(
-  rep(0.1 * 3, n),
-  leaf.prior = dbartsPriors$gp("z", lengthscale = 0.5)
-)
-expect_identical(recordOf(s)$center, 0.1 * 3)
 rm(nearConstant)

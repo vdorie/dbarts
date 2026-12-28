@@ -44,7 +44,7 @@ the other m - 1 factors through d. There is no higher-dimensional
 interaction to exploit: cross-tabulations, low-rank factors, and cell
 algebra over the FULL forest are provably redundant with d and more
 expensive to maintain (section 2). This wall is specific to the constant
-leaf; linear and GP leaves have quadratic-form marginals, which is exactly
+leaf; linear leaves have quadratic-form marginals, which is exactly
 why the U'WU cache (linear-leaf-reuse.md) exists for them.
 
 1.3 Backfitting is already the optimal exact coloring of a small joint
@@ -104,7 +104,7 @@ and kills a tempting construction.
   foreclosed by the unconditional per-tree leaf redraw: the residual
   entering tree t+1 always changes, and resolving tree t is already
   cheap, so there is nothing expensive to hide. (Speculative overlap
-  becomes real for GP/linear leaves, whose per-tree serial step is an
+  becomes real for linear leaves, whose per-tree serial step is an
   O(basis^3) factorization - noted in 3.7.)
 
 ## 3. Constructions that survive
@@ -220,7 +220,7 @@ suited to fleets of small devices rather than one big one.
   cancels in every decision. Removing it saves a stream but changes
   rounding - a shifting-class micro-item for the next baseline
   re-record, not a free win.
-- Speculative overlap of the GP/linear leaf's O(basis^3) resolve with
+- Speculative overlap of the linear leaf's O(basis^3) resolve with
   the next tree's residual-independent work is bitwise-exact latency
   hiding where the serial step is genuinely long.
 

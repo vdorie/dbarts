@@ -2272,8 +2272,8 @@ static void testZeroWeightLeafContributesNothing() {
     y[i] = 0.3 * x[i] + 0.01 * static_cast<double>(i) - 0.5;
   }
   ColumnStore store;
-  // the store owns a raw copy of column 0, which the linear and GP leaves
-  // below read as their covariate through rawColumn
+  // the store owns a raw copy of column 0, which the linear leaf below reads
+  // as its covariate through rawColumn
   size_t leafGather[] = {0};
   built(store.build(x.data(), n, p, 1, false, nullptr, leafGather, 1));
   check(store.numCuts[0] == 1,
@@ -2287,10 +2287,6 @@ static void testZeroWeightLeafContributesNothing() {
   LinearGaussianLeaf linear;
   linear.scale = 0.7;
   linear.initialize(store, covariates, 1);
-  double lengthscale[] = {1.0};
-  GPGaussianLeaf gp;
-  gp.scale = 0.7;
-  gp.initialize(store, covariates, 1, lengthscale, 256);
   ConstantVarianceLeaf variance{3.0, 0.8};
   MonotoneConstantGaussianLeaf monotone;
   monotone.scale = 0.7;
@@ -2353,10 +2349,9 @@ static void testZeroWeightLeafContributesNothing() {
                                                tree.rowsAt(0), y.data(), sigma);
     return !score.empty && score.logLikelihood == 0.0;
   };
-  check(scoresZero(constant) && scoresZero(linear) && scoresZero(gp) &&
-          scoresZero(variance),
+  check(scoresZero(constant) && scoresZero(linear) && scoresZero(variance),
         "a branch of zero-weight leaves is legal and scores exactly zero under "
-        "the constant, linear, GP and variance leaves");
+        "the constant, linear and variance leaves");
 
   // the monotone leaf owns its branch marginal: two weightless leaves on a
   // constrained axis score the prior mass of their cone, P(lower <= upper) =
@@ -2404,17 +2399,6 @@ static void testZeroWeightLeafContributesNothing() {
   reseed();
   check(varianceDraw == variance.drawFromPrior(rng),
         "the variance leaf's zero-weight draw is its prior draw");
-  std::vector<double> gpDraw(n, 0.0), gpPrior(n, 0.0);
-  gp.beginTreeDraw(tree);
-  reseed();
-  gp.drawFromPosteriorForNode(rng, tree, tree.rowsAt(leftChild), y.data(),
-                              zeros.data(), k, sigma * sigma, leftChild,
-                              gpDraw.data());
-  reseed();
-  gp.drawFromPriorForNode(rng, tree, tree.rowsAt(leftChild), k, leftChild,
-                          gpPrior.data());
-  check(gpDraw == gpPrior,
-        "the GP leaf's zero-weight draw is its prior draw at every member");
 
   // ---- the moves: prior x transition is the whole acceptance ----
   const double expected = 0.25 / 0.75;
@@ -2451,10 +2435,9 @@ static void testZeroWeightLeafContributesNothing() {
             .alpha == expected,
         "nor sigma or k");
   check(runBirth(linear, zeros.data(), y.data(), sigma, k).alpha == expected &&
-          runBirth(gp, zeros.data(), y.data(), sigma, k).alpha == expected &&
           runBirth(variance, zeros.data(), y.data(), sigma, k).alpha ==
             expected,
-        "nor the leaf model: linear, GP and variance leaves agree exactly");
+        "nor the leaf model: linear and variance leaves agree exactly");
 
   // one half zeroed: the birth splits the weightless rows off, and is
   // accepted on its likelihood, which is the root's own
@@ -2463,8 +2446,6 @@ static void testZeroWeightLeafContributesNothing() {
             "a birth isolating the zero-weight rows has likelihood ratio 1");
   checkNear(runBirth(linear, half.data(), y.data(), sigma, k).alpha, expected,
             1e-10, "under the linear leaf as well");
-  checkNear(runBirth(gp, half.data(), y.data(), sigma, k).alpha, expected,
-            1e-10, "and under the GP leaf");
   checkNear(runBirth(variance, half.data(), y.data(), sigma, k).alpha,
             expected, 1e-12, "and under the variance leaf");
   // the monotone leaf reports its acceptance ahead of its normalizer, so the
@@ -3876,7 +3857,7 @@ static void checkRowsStayInOrder(const char* leaf, SamplerOptions options) {
   const size_t column = 1;
   (void) sampler.updatePredictor(xNew.data() + n, &column, 1, true, false);
   sweep("updatePredictor");
-  if constexpr (!CovariateLeafModel<L>) {
+  if constexpr (!VectorLeafModel<L>) {
     std::unique_ptr<bool[]> flags(new bool[n]);
     (void) sampler.updatePredictorPerObservation(x.data() + n, column,
                                                  flags.get());
@@ -3951,11 +3932,10 @@ static void testRowsStayInOrder() {
   monotone.monotoneDirections = directions;
   checkRowsStayInOrder<MonotoneConstantGaussianLeaf>("monotone", monotone);
   const size_t covariates[] = {0};
-  SamplerOptions covariate;
-  covariate.leafCovariateColumns = covariates;
-  covariate.numLeafCovariates = 1;
-  checkRowsStayInOrder<LinearGaussianLeaf>("linear", covariate);
-  checkRowsStayInOrder<GPGaussianLeaf>("gp", covariate);
+  SamplerOptions linear;
+  linear.leafCovariateColumns = covariates;
+  linear.numLeafCovariates = 1;
+  checkRowsStayInOrder<LinearGaussianLeaf>("linear", linear);
   printf("ok: rows ascend in every leaf\n");
 }
 

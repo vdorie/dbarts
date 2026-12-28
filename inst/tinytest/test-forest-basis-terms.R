@@ -329,7 +329,6 @@ reserved <- c(
   "student",
   "cauchy",
   "linear",
-  "gp",
   "cgm",
   "dart",
   "chisq",

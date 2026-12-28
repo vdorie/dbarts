@@ -210,21 +210,6 @@ protected:
   ~AdditiveLocation() = default;
 };
 
-/// A gp leaf's kernel lengthscales.
-class LengthscaleControl {
-public:
-  /// Holds the lengthscales on every chain; false, writing nothing, at a count
-  /// or a value they cannot take, or where kept draws would replay under
-  /// another kernel, which sets *\p heldBySavedDraws.
-  /// Sampler::setLeafLengthscales states the semantics.
-  virtual bool setLeafLengthscales(const double* lengthscales,
-                                   std::size_t count,
-                                   bool* heldBySavedDraws) = 0;
-
-protected:
-  ~LengthscaleControl() = default;
-};
-
 /// What a sampler can do beyond SamplerBase: a facet for each set of functions,
 /// null where the sampler has none of them. Which are present is fixed when a
 /// sampler is created, so one answer holds for its life; the pointers are the
@@ -244,7 +229,6 @@ struct BasicSamplerCapabilities {
   Pointer<AmplitudeCoupling> amplitudeCoupling = nullptr;
   Pointer<CountsCoupling> countsCoupling = nullptr;
   Pointer<AdditiveLocation> additiveLocation = nullptr;
-  Pointer<LengthscaleControl> lengthscales = nullptr;
 };
 using SamplerCapabilities = BasicSamplerCapabilities<false>;
 using ConstSamplerCapabilities = BasicSamplerCapabilities<true>;

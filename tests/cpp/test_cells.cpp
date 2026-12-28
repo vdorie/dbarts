@@ -61,7 +61,7 @@ constexpr RuleKind ruleKinds[] = {RuleKind::cut, RuleKind::missingLeft,
                                   RuleKind::missingRight, RuleKind::factor,
                                   RuleKind::pooledFactor};
 
-enum class LeafKind { constant, monotone, linear, gp };
+enum class LeafKind { constant, monotone, linear };
 
 /// One forest, two that are added with amplitudes, or one a category.
 enum class Forests { one, amplitudes, categories };
@@ -74,27 +74,24 @@ struct Cell {
   bool withVariance = false;
   bool withTest = false;
   LeafKind leaf = LeafKind::constant;
-  /// The columns the leaf reads: a linear or gp leaf's covariates, or one the
-  /// fit is to increase in.
+  /// The columns the leaf reads: a linear leaf's covariates, or one the fit is
+  /// to increase in.
   std::size_t numLeafColumns = 0;
   Forests forests = Forests::one;
   /// Whether the first column has few cuts or levels and the second more than a
   /// byte counts, where they otherwise have the same number.
   bool unlikeColumns = false;
-  /// Whether every tenth row has weight zero.
-  bool withZeroWeights = false;
 
   std::string name() const {
     static const char* const kinds[] = {"cut", "missing left", "missing right",
                                         "factor", "pooled factor"};
     static const char* const leaves[] = {"", ", monotone leaves",
-                                         ", linear leaves", ", gp leaves"};
+                                         ", linear leaves"};
     static const char* const couplings[] = {"", ", amplitudes", ", categories"};
     return std::string(sparse ? "sparse" : "dense") + ", " +
            kinds[static_cast<int>(kind)] +
            (unlikeColumns ? ", unlike columns" : "") +
            (weighted ? ", weighted" : ", unweighted") +
-           (withZeroWeights ? " with zeros" : "") +
            (single ? ", single" : ", double") +
            (withVariance ? ", variance forest" : "") +
            (withTest ? ", test rows" : "") + leaves[static_cast<int>(leaf)] +
@@ -118,8 +115,7 @@ struct Cell {
   }
   /// The columns whose values a row's fit is formed from.
   std::size_t numCovariates() const {
-    return leaf == LeafKind::linear || leaf == LeafKind::gp ? numLeafColumns
-                                                            : 0;
+    return leaf == LeafKind::linear ? numLeafColumns : 0;
   }
   std::size_t numForests() const {
     return forests == Forests::one          ? 1
@@ -216,8 +212,6 @@ struct Rows {
                           : 0.5 + runif01());
       trials.push_back(1);
     }
-    if (cell.withZeroWeights)
-      for (std::size_t i = 0; i < numRows; i += 10) weights[i] = 0.0;
     for (std::size_t k = 0; k < numCategories; ++k)
       for (std::size_t i = 0; i < numRows; ++i)
         counts.push_back(k == static_cast<std::size_t>(
@@ -299,7 +293,6 @@ const Taker constantLeaves{"constant leaves", pathCounts<ConstantGaussianLeaf>};
 const Taker monotoneLeaves{"monotone leaves",
                            pathCounts<MonotoneConstantGaussianLeaf>};
 const Taker linearLeaves{"linear leaves", pathCounts<LinearGaussianLeaf>};
-const Taker gpLeaves{"gp leaves", pathCounts<GPGaussianLeaf>};
 const Taker varianceLeaves{"variance leaves", pathCounts<ConstantVarianceLeaf>};
 const Taker leafMaps{"leaf maps", pathCounts<LeafMap>};
 const Taker testRows{"test rows", pathCounts<TestLeafMap>};
@@ -308,7 +301,7 @@ const Taker flatTrees{"flattened trees", pathCounts<FlatTree>};
 const Taker newRows{"new rows", pathCounts<PredictorSourceColumnReader>};
 
 const Taker* const leafTakers[] = {&constantLeaves, &monotoneLeaves,
-                                   &linearLeaves, &gpLeaves, &varianceLeaves};
+                                   &linearLeaves, &varianceLeaves};
 const Taker* const otherTakers[] = {&leafMaps, &testRows, &codes, &flatTrees,
                                     &newRows};
 
@@ -317,7 +310,6 @@ const Taker& leavesOf(const Cell& cell) {
     case LeafKind::constant: break;
     case LeafKind::monotone: return monotoneLeaves;
     case LeafKind::linear: return linearLeaves;
-    case LeafKind::gp: return gpLeaves;
   }
   return constantLeaves;
 }
@@ -352,15 +344,6 @@ SlowWay slowWays[] = {
    "a loop that sums a leaf's rows is compiled for each number of covariates, "
    "so they end at some one",
    [](const Cell& cell) { return cell.numCovariates() > 4; }},
-  {gpLeaves, Path::leafSumsByLeaf,
-   "a gp leaf too large for a kernel is scored from sums, and few trees have "
-   "one"},
-  {gpLeaves, Path::splitListed,
-   "a gp leaf is scored and drawn from the covariates of its rows"},
-  {gpLeaves, Path::positiveRowsCopied,
-   "a row of weight zero has infinite noise, so it is in no kernel that is "
-   "scored",
-   [](const Cell& cell) { return cell.withZeroWeights; }},
   {newRows, Path::flatCellLookedUp,
    "not built yet: covariates read by the storage of their columns where "
    "others are sparse or come as codes",
@@ -373,7 +356,6 @@ bool tookListedWaysAlone(const Cell& cell, const std::string& name) {
   constexpr std::pair<Path, const char*> slowPaths[] = {
     {Path::leafSumsByLeaf, "summed a tree a leaf at a time"},
     {Path::covariatesCountedByRow, "asked at a row how many covariates it has"},
-    {Path::positiveRowsCopied, "copied the kernel of the rows with weight"},
     {Path::splitListed, "scored a split by listing its rows"},
     {Path::leafMapWide, "used a map of four bytes a row"},
     {Path::flatCellLookedUp, "read a cell of a prediction by itself"},
@@ -443,12 +425,9 @@ std::unique_ptr<SamplerBase> makeSampler(const Cell& cell, const Rows& rows,
   if (cell.leaf == LeafKind::monotone) {
     if (!cell.isFactor()) directions[0] = 1;
     options.monotoneDirections = directions.data();
-  } else if (cell.leaf != LeafKind::constant) {
+  } else if (cell.leaf == LeafKind::linear) {
     options.leafCovariateColumns = covariates.data();
     options.numLeafCovariates = covariates.size();
-    options.gpLeaves = cell.leaf == LeafKind::gp;
-    // leaves on either side of it: a kernel's work grows as the cube
-    options.gpMaxLeafSize = 64;
   }
 
   switch (cell.forests) {
@@ -575,13 +554,11 @@ void runCell(const Cell& cell, ext_rng* rng) {
     numMeanTrees + (cell.withVariance ? numTrees : 0);
   expect(tookListedWaysAlone(cell, name), "no slow way but those listed");
 
-  if (cell.leaf != LeafKind::gp) {
-    // no linear leaf has U'WU held in the first sweep
-    const std::size_t numListed = cell.leaf == LeafKind::linear ? 1 : 0;
-    expect(leaves.taken(Path::leafSumsInRoll) ==
-             numMeanTrees * (numSweeps - numListed),
-           "every tree's leaves are summed as its residual is formed");
-  }
+  // no linear leaf has U'WU held in the first sweep
+  const std::size_t numListed = cell.leaf == LeafKind::linear ? 1 : 0;
+  expect(leaves.taken(Path::leafSumsInRoll) ==
+           numMeanTrees * (numSweeps - numListed),
+         "every tree's leaves are summed as its residual is formed");
   if (cell.leaf == LeafKind::constant || cell.leaf == LeafKind::monotone) {
     expect(leaves.taken(Path::splitInPlace) > 0,
            "splits are scored where their rows lie");
@@ -598,17 +575,13 @@ void runCell(const Cell& cell, ext_rng* rng) {
            "a leaf whose rows are the same is not worked out again");
   }
 
-  // Each forest's trees are all routed once, and then only those that change. A
-  // gp leaf's fits at the test rows are read before the next tree's draw writes
-  // over what they are formed from, so its trees come one at a time. Test fits
-  // of forests with amplitudes are not built yet.
+  // Each forest's trees are all routed once, and then only those that change.
+  // Test fits of forests with amplitudes are not built yet.
   const bool testsMean = cell.withTest && cell.forests != Forests::amplitudes;
-  const std::size_t numGathers =
-    cell.leaf == LeafKind::gp ? numTrees : cell.numForests();
   const std::size_t numTested = testsMean ? numAllTrees : 0;
   const std::size_t routed = testRows.taken(Path::testTreeRouted);
   expect(leaves.taken(Path::testFitsGathered) ==
-             (testsMean ? numGathers * numSweeps : 0) &&
+             (testsMean ? cell.numForests() * numSweeps : 0) &&
            varianceLeaves.taken(Path::testFitsGathered) ==
              (cell.withTest && cell.withVariance ? numSweeps : 0),
          "the test fits come from the map of the test rows' leaves");
@@ -673,12 +646,10 @@ std::vector<Cell> allCells() {
       cells.push_back(cell);
       cell.weighted = !weighted;
       cells.push_back(cell);
-      for (LeafKind leaf : {LeafKind::linear, LeafKind::gp}) {
-        cell = plain;
-        cell.leaf = leaf;
-        cell.numLeafColumns = leaf == LeafKind::linear ? 2 : 1;
-        cells.push_back(cell);
-      }
+      cell = plain;
+      cell.leaf = LeafKind::linear;
+      cell.numLeafColumns = 2;
+      cells.push_back(cell);
       for (Forests forests : {Forests::amplitudes, Forests::categories}) {
         cell = plain;
         cell.forests = forests;
@@ -698,15 +669,8 @@ std::vector<Cell> allCells() {
                      .leaf = LeafKind::linear,
                      .numLeafColumns = numCovariates});
 
-  // a gp leaf with rows of weight zero, which the other leaves multiply out
-  cells.push_back({.weighted = true,
-                   .withTest = true,
-                   .leaf = LeafKind::gp,
-                   .numLeafColumns = 1,
-                   .withZeroWeights = true});
-
   // single precision, which only one forest of constant leaves has
-  for (LeafKind leaf : {LeafKind::monotone, LeafKind::linear, LeafKind::gp})
+  for (LeafKind leaf : {LeafKind::monotone, LeafKind::linear})
     cells.push_back({.single = true, .leaf = leaf, .numLeafColumns = 1});
   for (Forests forests : {Forests::amplitudes, Forests::categories})
     cells.push_back({.single = true, .forests = forests});

@@ -239,10 +239,11 @@ CPU survivor rescan, amortizing the 140 us over the sweep - speculative,
 heavy. Verdict: keep the reduce on the CPU; the GPU is an n>=1e6 /
 restructured-sweep horizon, not a near-term lever.
 
-### 5b. AMX / tensor for the ONE compute-bound corner: linear + GP leaves
+### 5b. AMX / tensor for the ONE compute-bound corner: linear leaves
 
-Linear leaves (U^T W U, p x p GEMM) and GP leaves (Cholesky up to
-gpMaxLeafSize = 256, O(256^3)) are genuinely COMPUTE-bound - the
+Written when dbarts had GP leaves, which are out since 2026-12-27 (dec-B1098);
+linear leaves alone remain of this corner. Linear leaves (U^T W U, p x p GEMM)
+and GP leaves (Cholesky up to 256 rows, O(256^3)) are genuinely COMPUTE-bound - the
 batched-small-GEMM / batched-Cholesky pattern Intel AMX, Apple AMX
 (Accelerate), and cuSOLVER-batched serve. Best CRAN story of all: Intel/Apple
 AMX are CPU features reachable via the same runtime dispatch as simd.c (no
@@ -261,7 +262,7 @@ fraction is Cholesky+Gram vs field maintenance.
   four-for-four against everything an NPU is good at. Structural no, not a
   tooling-maturity no.
 - Tensor cores / AMX for the CONSTANT leaf: no (one-hot A -> intensity ~0).
-  Only the p-wide dense-block linear/GP leaves of 5b qualify.
+  Only the p-wide dense-block linear leaves of 5b qualify.
 - PIM / near-memory (UPMEM, HBM-PIM): attacks the gather latency where data
   lives, but a leaf's members are shuffled across all banks -> all-to-all
   defeats bank locality unless observations are physically leaf/atom-sorted

@@ -280,24 +280,6 @@ makeScenarios <- function() {
     )
   )
 
-  # GP leaves with a chi hyperprior: marginal/Matheron draw + kernel cache + k
-  set.seed(5114L)
-  x <- matrix(runif(300L * 10L), 300L)
-  result$gp <- list(
-    x = x,
-    y = friedman(x) + rnorm(300L),
-    x.test = matrix(runif(n.test * 10L), n.test),
-    binary = FALSE,
-    samplerApi = TRUE,
-    samplerArgs = list(
-      leaf.prior = dbarts:::gp(
-        1L,
-        k = dbarts:::chi(1.25, Inf),
-        max.leaf.size = 100L
-      )
-    )
-  )
-
   # logistic family: the Polya-Gamma latent path (distinct from probit)
   set.seed(5115L)
   x <- matrix(runif(600L * 10L), 600L)
@@ -403,29 +385,6 @@ makeScenarios <- function() {
 
   # --- gate-hardening-1.0 scenarios (poison-sweep blind spots; see
   # docs/plans/gate-blindspot-audit.md and gate-hardening-1.0.md) ---
-
-  # GP leaves under NON-UNIT weights: the weighted GP nugget
-  # residualVariance / w_i (poison 16 was blind to every R gate because the
-  # gp scenario is unweighted). All weights strictly positive so the score
-  # path's nugget - not the zero-weight fallback - is exercised.
-  set.seed(5118L)
-  x <- matrix(runif(300L * 10L), 300L)
-  weights <- runif(300L, 0.5, 2)
-  result$wtgp <- list(
-    x = x,
-    y = friedman(x) + rnorm(300L) / sqrt(weights),
-    weights = weights,
-    x.test = matrix(runif(n.test * 10L), n.test),
-    binary = FALSE,
-    samplerApi = TRUE,
-    samplerArgs = list(
-      leaf.prior = dbarts:::gp(
-        1L,
-        k = dbarts:::chi(1.25, Inf),
-        max.leaf.size = 100L
-      )
-    )
-  )
 
   # chi hyperprior with a df where the chi-k SHAPE term is statistically
   # separable (poison 8, the shape mislabel 0.5(M + 2 nu - 1) for
@@ -1307,7 +1266,7 @@ makeScenarios <- function() {
   }
 
   # an ORDERED FACTOR designated as a LINEAR-LEAF covariate, on an all-dense
-  # container. The linear and gp scenarios above designate plain numeric
+  # container. The linear scenario above designates plain numeric
   # columns, so a leaf covariate that is a FACTOR - admissible, since only a
   # categorical column is refused as a covariate - had no anchor at all: the
   # leaf model reads the column's raw values, standardizes them by the store's

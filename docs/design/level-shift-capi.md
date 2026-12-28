@@ -493,7 +493,7 @@ unhooked run.
 
 | Case | Reached by | The operation or the caller |
 |---|---|---|
-| Linear or gp leaves | stan4bart's bart_args = list(leaf.prior = linear(columns = ...)) or gp(...); any dbarts sampler built with those leaves | UNSUPPORTED, nothing drawn; the caller holds z and treats it as "no move", not a failure |
+| Linear leaves | stan4bart's bart_args = list(leaf.prior = linear(columns = ...)); any dbarts sampler built with those leaves | UNSUPPORTED, nothing drawn; the caller holds z and treats it as "no move", not a failure |
 | A combiner (multinomial, BCF, sharers) or several mean forests | dbarts samplers | UNSUPPORTED |
 | A variance forest, any family but gaussian with normal errors, probit or logistic | dbarts samplers | UNSUPPORTED |
 | A logistic response, binary or binomial, with counts and the mask | dbarts samplers; stan4bart's binomial logit fits (0/1 weights, no counts) | accepted: "A logistic response" |

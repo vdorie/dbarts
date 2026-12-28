@@ -32,7 +32,7 @@ from its cite.
 Twelve rows. Six are response models proper, reached through the engine's own `ResponseFamily`
 enum ([`ResponseFamily`](../../src/bartcore/model.hpp): gaussian, probit, logistic, aft, ordinal, nbinom); the other six
 are reached some other way, so they need rows rather than an enum read. Leaf models (constant,
-monotone, linear, GP) are an orthogonal axis, not rows; where one gates a capability the cell
+monotone, linear) are an orthogonal axis, not rows; where one gates a capability the cell
 or rule says so.
 
 | key | model |
@@ -186,7 +186,7 @@ for ([`buildSpecifiedForest`](../../src/bartcore/chain.hpp), [`buildMultinomialF
 is refused, as `M` rather than `R`, wherever the sampler carries several forests: bcf and the
 multinomial `bart` arc, which refuses before it builds its K forests ([f12]); every other
 family's `bart` arc takes `warm.start`, and grow-from-root ships on every family, covered at two
-forests, and is gated by the LEAF model rather than the family - linear and GP leaves are
+forests, and is gated by the LEAF model rather than the family - linear leaves are
 refused in [`growFromRoot`](../../R/dbarts.R) and a no-op in [`growForestFromRoot`](../../src/bartcore/chain.hpp), so every family
 reads "constant leaf".
 
@@ -209,7 +209,7 @@ not on all; a refusal below is `M`, a thing not built, but the last rule's, whic
 
 - **Single precision.** `storage = "single"` is taken by a gaussian or Student-t fit with constant
   leaves, weighted or not, over dense or sparse predictors, and by a gaussian `xbart()`. It is
-  refused for the latent families and aft, for monotone, linear and GP leaves
+  refused for the latent families and aft, for monotone and linear leaves
   (["currently supported only for gaussian models"](../../src/sampler_build.cpp)), under a
   variance forest, for several forests
   ([`refuseForestComposition`](../../src/sampler_build.cpp)) and multinomial
@@ -225,7 +225,7 @@ not on all; a refusal below is `M`, a thing not built, but the last rule's, whic
 - **Test rows** given at creation follow the test-fits column: several forests refuse them at
   `dbarts()` and `bart()` alike, and `extract(type = "forest", sample = "test")` with them ([f15]).
   Where they are taken, a run's last test fits are what `$predict` returns at those rows from the
-  current trees, for constant, linear and GP leaves. A hetero sampler's `$predict` returns the
+  current trees, for constant and linear leaves. A hetero sampler's `$predict` returns the
   variances beside the means, from its kept trees and from the current ones alike
   ([`predictFromSource`](../../src/R_interface_bartcore.cpp)).
 - **Forest options.** `vars`, `n.trees`, `power` and `base`, `blocks` and `interactions` written in
@@ -244,8 +244,10 @@ not on all; a refusal below is `M`, a thing not built, but the last rule's, whic
 
 The per-model equivalence baseline, SBC verdict and tinytest inventory are
 [9. Per-model evidence](../plans/review-2026-08-24/gate-ledger.md#9-per-model-evidence). Three canonical baselines:
-`equivalence-e9df6124.rds` (63 scenarios), `bcf-equivalence-41890bd7.rds` (19 scenarios) and
-`multinomial-equivalence-41890bd7.rds` (12 scenarios), all in benchmarks/baselines/MANIFEST.
+`equivalence-e9df6124.rds` (61 scenarios), `bcf-equivalence-41890bd7.rds` (19 scenarios) and
+`multinomial-equivalence-41890bd7.rds` (12 scenarios), all in benchmarks/baselines/MANIFEST. The first file
+also holds two scenarios of the Gaussian-process leaves that came out after it was recorded, which
+the compare does not read.
 
 ## Gaps
 

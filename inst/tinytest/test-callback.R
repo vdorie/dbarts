@@ -502,14 +502,10 @@ expect_identical(warned, 0L)
 expect_null(noTest$yhat.test)
 
 # test rows change nothing a callback reads of the training fits: the mean of
-# each draw's fits is the same with them and without, for a constant, a linear
-# and a Gaussian-process leaf
+# each draw's fits is the same with them and without, for a constant and a
+# linear leaf
 dfTest <- data.frame(x1 = xTest[, 1L], x2 = xTest[, 2L])
-for (prior in list(
-  NULL,
-  dbartsPriors$linear(columns = "x1"),
-  dbartsPriors$gp("x1")
-)) {
+for (prior in list(NULL, dbartsPriors$linear(columns = "x1"))) {
   info <- if (is.null(prior)) "constant" else class(prior)[1L]
   meanFit <- function(test) {
     arguments <- list(

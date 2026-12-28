@@ -231,30 +231,6 @@ methods::setClass(
   slots = list(k = "ANY", columns = "ANY", prior.sd = "ANY"),
   prototype = list(k = NULL, columns = NULL, prior.sd = NULL)
 )
-# each leaf fits a smooth Gaussian-process function of the designated
-# continuous columns; columns resolves as the linear prior's does.
-# lengthscale is NULL for the median-distance heuristic or per-column
-# kernel lengthscales on the standardized scale (a scalar recycles when
-# resolved); leaves larger than max.leaf.size fall back to constant fits
-methods::setClass(
-  "dbartsGPPrior",
-  contains = "dbartsLeafPrior",
-  slots = list(
-    k = "ANY",
-    columns = "ANY",
-    lengthscale = "ANY",
-    max.leaf.size = "integer",
-    prior.sd = "ANY"
-  ),
-  prototype = list(
-    k = NULL,
-    columns = NULL,
-    lengthscale = NULL,
-    max.leaf.size = 256L,
-    prior.sd = NULL
-  )
-)
-
 
 methods::setClass("dbartsResidPrior")
 methods::setClass(
@@ -973,9 +949,9 @@ methods::setClass(
     # and otherwise list(center = , scale = ) named by the leaf covariates,
     # where each name is present, non-empty and no other column's, or else
     # with columns, their positions, beside them;
-    # a scale NA for a column without spread, and lengthscale for gp leaves
-    # whose model supplies none. A data object saved before the slots existed
-    # lacks them, so every read goes through the accessors in data.R.
+    # a scale NA for a column without spread. A data object saved before the
+    # slots existed lacks them, so every read goes through the accessors in
+    # data.R.
     cutPoints = "ANY",
     response.range = "ANY",
     forest.calibration = "ANY",

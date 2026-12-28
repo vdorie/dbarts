@@ -188,11 +188,6 @@ move kept, in the same words.
   `totalFits` rebuild both read the unshifted fits and the shift cancels itself. That is `m n = 7.5e5` touches at C1's shape,
   about a THIRD of a sweep against the constant leaf's 1/5000 - a price to be measured rather than assumed, and the reason it is
   a door and not a bullet in slice 1.
-- **GP leaves: SKIPPED, and not on cost.** The parameters ARE the fitted values at the leaf's rows, and
-  [`GPGaussianLeaf`](../../src/bartcore/model.hpp)'s `fitForTestObservationForNode` predicts a test row as
-  `sum_r exp(-d^2/2) alpha_r` with `alpha = K^{-1}` times the drawn values. Kriging weights do not sum to one, so adding `c` to every
-  training value does NOT add `c` to the prediction: the shift is not `f`-invariant out of sample and there is no level fiber to
-  draw on. The in-sample conditional would additionally need `1'K^{-1}1` per leaf per sweep.
 
 ## 4. The surface
 
@@ -448,7 +443,7 @@ sham stands on perturb's own measurement rather than a re-run. What the run does
 is that the gain does not survive a live structural kernel - the structural half of the sweep moves the level fiber faster than
 the exact draw pays for itself, which is the connection this section said in advance it did not have. And nil on this cell is
 not nil everywhere: [6.4 Kill criteria, pre-registered](tree-mixing-proposals.md#64-kill-criteria-pre-registered)'s plateau
-clause needs a noise-heavy or large-n stratum no cell here measures, and the linear leaf, the variance forest and the GP leaf
+clause needs a noise-heavy or large-n stratum no cell here measures, and the linear leaf and the variance forest
 are out of scope at the flag on.
 
 ## 7. RNG and baselines
@@ -482,7 +477,7 @@ Then, in order:
 1. **The step behind the flag, at default off, at the CONSTANT leaf only.** In scope: every forest whose leaf satisfies
    [`Chain::leafIsConstant`](../../src/bartcore/chain.hpp) - the gaussian leaf, the monotone leaf under section 3's eligibility
    test, and every latent family - all of which reach the step through `muByTree` alone. Out of scope and inert at the flag on:
-   the linear leaf (section 3's door and its `m n` slab pass), the variance forest, the GP leaf. The draw and its projection at
+   the linear leaf (section 3's door and its `m n` slab pass) and the variance forest. The draw and its projection at
    the top of the sweep, the `SamplerOptions` field, the control slot and its R sites, the fixed-at-creation list among them, the
    bridge parse, three Rd files, NEWS; tests/cpp's ensemble invariance arm and the frozen-forest distributional test with both
    poisons; tinytest's fit-sums-leaves precondition, predict agreement, state round trip, control round trip and the refusal a

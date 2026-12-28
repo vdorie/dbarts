@@ -6,18 +6,16 @@
 # then k from its full conditional given those leaves, which under a finite
 # prior scale s is the prior's with the leaves counted:
 #   k^2 ~ Gamma((M + nu) / 2, rate 1 / (2 s^2)),
-# M the leaves the draw counts: the occupied leaves of constant leaves, and
-# every member of a gp leaf, zero-weight members included. So
-# u = pgamma((k / s)^2 / 2, (M + nu) / 2) is uniform. Each rep sets k0, runs
-# one sweep and reads k and M; the reps share one sampler, whose trees move
-# from sweep to sweep, and since each u is uniform given everything before it
-# the reps' u are independent and uniform.
+# M the occupied leaves. So u = pgamma((k / s)^2 / 2, (M + nu) / 2) is
+# uniform. Each rep sets k0, runs one sweep and reads k and M; the reps share
+# one sampler, whose trees move from sweep to sweep, and since each u is
+# uniform given everything before it the reps' u are independent and uniform.
 #
 # Arms: one gaussian forest from k0 = Inf, 1e300 and 1e150; 30 of 40 rows at
 # weight 0; a probit forest; two forests sharing one k (M pooled over both,
-# each sum of squares standardized by its own leaf scale); a gp leaf with
-# weights of 0 and 1; and one forest under a scale of 1e200, where k^2 and
-# s^2 pass the largest double and the draw is made in scaled form.
+# each sum of squares standardized by its own leaf scale); and one forest
+# under a scale of 1e200, where k^2 and s^2 pass the largest double and the
+# draw is made in scaled form.
 #
 # What it checks: the count of leaves and the shape the draw takes, the
 # prior's scale term, the shared total's pooling and the huge-scale form. A
@@ -61,7 +59,7 @@ occupiedLeaves <- function(sampler) {
 }
 
 # u for each of numReps reps of: k set to k0 in every forest, one sweep
-arm <- function(label, sampler, k0, scale, members = NULL) {
+arm <- function(label, sampler, k0, scale) {
   invisible(sampler$run(0L, 1L))
   sampler$storeState()
   state <- sampler$state
@@ -74,7 +72,7 @@ arm <- function(label, sampler, k0, scale, members = NULL) {
       stop(label, ": the state was not installed")
     }
     k <- as.vector(sampler$run(0L, 1L)$k)[1L]
-    M <- if (is.null(members)) occupiedLeaves(sampler) else members
+    M <- occupiedLeaves(sampler)
     u[r] <- pgamma((k / scale)^2 / 2, (M + nu) / 2)
     sampler$storeState()
     state <- sampler$state
@@ -146,20 +144,6 @@ failures <- c(
     ),
     Inf,
     2
-  ),
-  arm(
-    "gp leaf, weights 0 and 1",
-    dbarts(
-      y ~ x1 + x2 + x3,
-      df,
-      n.trees = 3L,
-      control = control,
-      weights = rep(c(0, 1, 1, 1), length.out = n),
-      leaf.prior = gp("x1", k = chi(nu, 2))
-    ),
-    Inf,
-    2,
-    members = 3L * n
   ),
   arm("gaussian, scale 1e200", oneForest(1e200), Inf, 1e200)
 )

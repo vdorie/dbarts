@@ -985,15 +985,6 @@ void runStatusCases() {
                   std::numeric_limits<double>::infinity());
   }
   {
-    SamplerOptions gp = linear;
-    gp.gpMaxLeafSize = 100;
-    ext_rng* r = newRng(14u);
-    Sampler<GPGaussianLeaf> sampler(x.data(), y.data(), n, p, noWeights,
-                                    nullptr, ResponseFamily::gaussian, 1.0,
-                                    3.0, 0.37804942330213542, gp, &r);
-    expectRefused(sampler, "a gp leaf", DBARTS_UNSUPPORTED);
-  }
-  {
     SamplerOptions variance = options;
     variance.numVarianceTrees = 3;
     ext_rng* r = newRng(15u);

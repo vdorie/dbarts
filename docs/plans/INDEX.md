@@ -250,7 +250,7 @@ Columns: `file | STATUS | one-liner`.
 | file | STATUS | purpose |
 |---|---|---|
 | factor-split-probability.md | CLOSED 2026-11-03 without a run (dec-B576) | The study planned to ask whether a factor's prior split probability should grow with its level count, closed before any fit: a factor keeps one column's share. Kept for its survey of the literature and other packages (every deliberate choice gives a factor one share) and its sizing probes. |
-| gp-followups.md | RESEARCH-OPEN | A placeholder for two deferred GP-leaf extensions (sampled lengthscales, low-rank kernels), blocked on a named consumer. |
+| gp-followups.md | CLOSED 2026-12-27, nothing built (dec-B1098) | Held two extensions of the Gaussian-process leaves open (sampled lengthscales, low-rank kernels); the leaves came out of the package. |
 | gpu-bart.md | DONE (memo complete) | Records the GPU survey's one recommended prototype (grow-from-root's cut-scan kernel as a warm start); broader GPU work stays open. |
 | python-bindings.md | RESEARCH-OPEN (no spike run recorded) | A feasibility memo for a Python binding over bartcore; decision-gated, likely to live outside this repo. |
 | sparse-extensions.md | MIXED (ext (i) LANDED 2026-07-22; rest consumer-gated) | In-place nonzero mutation on sparse columns has landed; a sparse test set, a streaming range kernel and mixed-column mutation stay deferred, waiting on a consumer. |

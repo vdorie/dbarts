@@ -362,10 +362,6 @@ Every path that decides whether a branch is legal reads membership:
   returns exactly 0 when the leading entry of U'WU, the members' total weight,
   is not positive. The draw is the ridge alone, the prior on intercept and
   slopes.
-- Gaussian process: a leaf with a zero-weight member takes the
-  positive-subset paths, which score 0 with no positive member and draw the
-  prior process at every member; over the leaf-size cap it is the constant
-  leaf.
 - Monotone: the leaf owns its branch marginal
   ([`MonotoneConstantGaussianLeaf::logLikelihoodForBranchWithParams`](../../src/bartcore/model.hpp)).
   A weightless leaf's term is the prior mass of its cone given its frozen
@@ -420,7 +416,7 @@ moved only `maskprobit` and `maskordinal` (0.48 and 0.65).
   Bit for bit unchanged are the single-forest fits with no zero weight, mask
   or zero-trial row: 24 seeded fits on each of 19 paths (gaussian, two
   chains, weighted, probit, logistic, Student-t, ordinal, negative binomial,
-  DART, linear and GP leaves, a variance forest, monotone, a factor with
+  DART, linear leaves, a variance forest, monotone, a factor with
   missing values, grow-from-root, a warm start, the five-move mixture), and
   the four seeded snapshot files on the reference build.
 - Oracle: `benchmarks/R/mask-redraw-exact.R`. On the build before the change
@@ -438,7 +434,7 @@ moved only `maskprobit` and `maskordinal` (0.48 and 0.65).
   leaves, where the build before the change sat.
 - tests/cpp: a birth that isolates the zero-weight rows, and one between
   wholly weightless branches, is accepted at prior x transition exactly, on
-  the constant, linear, GP and variance leaves
+  the constant, linear and variance leaves
   ([`testZeroWeightLeafContributesNothing`](../../tests/cpp/test_moves.cpp));
   a chain driven under a zero-weight block holds a leaf of only such rows
   after 184 of 4000 moves and never a leaf no row reaches

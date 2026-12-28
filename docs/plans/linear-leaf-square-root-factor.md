@@ -57,8 +57,8 @@ leaf's draw loses its two C++ nits and gains a tests/cpp pin on its switch.
   today's own sums, rewritten with register accumulators ("copyfast"), are 3 to 8 times faster per leaf on
   arm64 at p = 2 to 5; Householder's accuracy depends on which row comes first.
 - The gp leaf's house pattern at small k (dec-A548): one predicate for score and draw
-  ([`GPGaussianLeaf::priorIsVague`](../../src/bartcore/model.hpp)), a switch between two forms
-  ([`GPGaussianLeaf::drawByMatheronsRule`](../../src/bartcore/model.hpp)) pinned in tests, a NaN k left NaN.
+  (retired: [`GPGaussianLeaf::priorIsVague`](../../src/bartcore/model.hpp)), a switch between two forms
+  (retired: [`GPGaussianLeaf::drawByMatheronsRule`](../../src/bartcore/model.hpp)) pinned in tests, a NaN k left NaN.
 - The crossproduct cache (retired: [`LinearGaussianLeaf::CachedNodeStatistics`](../../src/bartcore/model.hpp),
   retired: [`LinearGaussianLeaf::lookupCrossproduct`](../../src/bartcore/model.hpp),
   retired: [`LinearGaussianLeaf::storeCrossproduct`](../../src/bartcore/model.hpp)) keeps U'WU per leaf across sweeps;

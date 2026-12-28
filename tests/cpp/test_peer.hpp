@@ -207,7 +207,7 @@ struct TestPeer {
   /// the centers and scales the leaf holds; true for a leaf that takes none.
   template <IntegrableLeafModel L, typename R>
   static bool leafCovariatesAreStandardized(const Chain<L, R>& chain) {
-    if constexpr (CovariateLeafModel<L>) {
+    if constexpr (VectorLeafModel<L>) {
       const ColumnStore& data = chain.data_;
       std::size_t n = data.numObservations;
       for (const auto& forest : chain.forests_) {
@@ -221,8 +221,7 @@ struct TestPeer {
             double expected = std::isnan(raw[i])
               ? 0.0
               : (raw[i] - leaf.means_[j]) / leaf.sds_[j];
-            double held = L::hasVectorParams ? leaf.u_[i * p + j]
-                                             : leaf.u_[j * n + i];
+            double held = leaf.u_[i * p + j];
             if (!(std::fabs(held - expected) <=
                   1e-12 * (1.0 + std::fabs(expected))))
               return false;
@@ -292,11 +291,9 @@ struct TestPeer {
   /// Whether each forest's test total is exactly its trees' fits at each
   /// test row, added in tree order: the leaf the row reaches by itself and
   /// that leaf's value there. For a chain that has recorded a sweep and moves no
-  /// leaf value once its forests are drawn; true of a function-valued leaf,
-  /// which keeps the values of its last draw alone.
+  /// leaf value once its forests are drawn.
   template <IntegrableLeafModel L, typename R>
   static bool testTotalsAreTheLeaves(Chain<L, R>& chain) {
-    if constexpr (L::hasFunctionParams) return true;
     const auto routed = routedTestLeaves(chain);
     std::size_t k = 0;
     for (const auto& forest : chain.forests_) {
@@ -363,9 +360,9 @@ struct TestPeer {
     const ColumnStore& data = chain.data_;
     eachTestLeafMap(chain, [&](TestLeafMap& map,
                                const std::vector<Tree>& trees) {
-      map.provideFor(trees, 0, trees.size());
-      map.route(data, trees, 0, trees.size(), 0, data.numTestObservations);
-      map.clearMarks(0, trees.size());
+      map.provideFor(trees);
+      map.route(data, trees, 0, data.numTestObservations);
+      map.clearMarks();
     });
   }
   /// Whether the chain's test fits, its variance surface and its leaf's
@@ -377,7 +374,7 @@ struct TestPeer {
     if (m == 0 && testLeafMapBytes(chain) > 0) return false;
     for (const auto& forest : chain.forests_) {
       if (forest.totalTestFits.size() < m) return false;
-      if constexpr (CovariateLeafModel<L>)
+      if constexpr (VectorLeafModel<L>)
         if (m > 0 && (forest.leaf.numTestObservations_ != m ||
                       forest.leaf.uTest_.size() !=
                         m * forest.leaf.numCovariates_))
@@ -603,7 +600,7 @@ struct TestPeer {
     return s;
   }
   template <IntegrableLeafModel L, typename R>
-  static FunctionLeafDrawStats accountStrandedLeafKStats(
+  static std::pair<double, double> accountStrandedLeafKStats(
     Chain<L, R>& chain, int32_t variableIndex, int32_t splitIndex) {
     return chain.accountStrandedLeafKStats(variableIndex, splitIndex);
   }
@@ -1136,16 +1133,6 @@ struct TestPeer {
   }
   static std::vector<std::uint64_t>& marks(RowSorter& sorter) {
     return sorter.marks_;
-  }
-  /// The gp draw's switch between its covariance and noise forms.
-  static bool takesNoiseForm(double priorVariance, double minNoise) {
-    return GPGaussianLeaf::takesNoiseForm(priorVariance, minNoise);
-  }
-  /// Whether the gp leaf keeps a kernel for the rows the tree's node has. Read
-  /// it before the node's next score or draw, which makes one.
-  static bool keepsKernel(const GPGaussianLeaf& leaf, const Tree& tree,
-                          std::int32_t nodeIndex) {
-    return leaf.kernels_.find(tree, nodeIndex) != nullptr;
   }
   /// The residual-variance posterior's degrees of freedom, nu_0 + #{w_i > 0}
   /// over the model's own precisions, nu_0 + sum of the counts over the rows

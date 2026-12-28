@@ -115,7 +115,7 @@ struct SamplerOptions {
   // is PER SWEEP and PER FOREST, since a forest's mixture and mode can move
   // between sweeps. Guarded before any generator call, so a mixture that
   // proposes structure leaves the default draw sequence byte-for-byte
-  // unchanged. Constant-leaf forests only: a vector or function leaf keeps no
+  // unchanged. Constant-leaf forests only: a vector leaf keeps no
   // leaf table for the shift to write, and the variance forest's fiber is
   // multiplicative rather than additive, so both ignore it.
   LevelGibbsMode levelGibbs = LevelGibbsMode::automatic;
@@ -212,24 +212,12 @@ struct SamplerOptions {
   // {-1, 0, +1} (length numPredictors), consumed at construction. A nonzero
   // entry selects the constrained constant-leaf instantiation at the factory;
   // null - or all zero - keeps the unchanged constant-leaf path. Requires
-  // the constant leaf; refused under a linear or gp node prior.
+  // the constant leaf; refused under a linear node prior.
   const std::int8_t* monotoneDirections = nullptr;
   // the monotone prior (MonotonePrior): 0 "leaf", the constrained leaf prior
   // normalized per tree; 1 "joint", tree and leaves conditioned together.
   // Read only by the constrained instantiation.
   std::uint8_t monotonePrior = 0;
-
-  // GP (function-valued) leaves share the leafCovariateColumns designation;
-  // gpLeaves selects them over the linear leaf at the factory (the leaf
-  // model type consumes the designation either way). gpLengthscales, when
-  // non-null, fixes the kernel lengthscales per designated column on the
-  // standardized scale (borrowed; consumed during construction); null
-  // selects the median pairwise-distance heuristic. Leaves larger than
-  // gpMaxLeafSize score and draw as constant leaves, confining the
-  // O(n_leaf^3) kernel math below the cap.
-  bool gpLeaves = false;
-  const double* gpLengthscales = nullptr;
-  std::size_t gpMaxLeafSize = 256;
 
   // the single forest's leaf standardization a host supplies, as a sampler
   // re-created from its host's record takes it (SuppliedStandardization),
@@ -239,7 +227,7 @@ struct SamplerOptions {
 
   // the 0/1 active-row mask the sampler is created under, one value per
   // observation, null for none: the rows its scales are derived over, beside
-  // the weights - the response's scale or center, a linear or gp leaf's
+  // the weights - the response's scale or center, a linear leaf's
   // standardization and, of several forests, the calibration map's anchor and
   // unit and a numeric column's scale - and the mask in force once it is
   // built (Sampler::setActiveRows). Borrowed; consumed at construction.
@@ -247,7 +235,7 @@ struct SamplerOptions {
 
   // set by a host that groups the observations into units, a discrete-time
   // hazard fit's subjects with one row per period at risk, where fewer than
-  // two of its units are in the likelihood: a linear or gp leaf's
+  // two of its units are in the likelihood: a linear leaf's
   // standardization is then derived over every row, however many rows the
   // units in hold, as where fewer than two rows are in. Consumed at
   // construction.
@@ -527,9 +515,8 @@ struct ForestCalibration {
 /// transform (Sampler::getAnchor), absent on a family that carries no units,
 /// a calibration map's anchor and unit (AmplitudeSpec::anchor and unit),
 /// NaN on a sampler without the map, and the leaf standardization of its one
-/// forest of linear or gp leaves: a center and a scale per covariate, the
-/// scale NaN for a column without spread, and the lengthscales of a gp leaf
-/// whose model supplies none, each empty where there is none. Beside them,
+/// forest of linear leaves: a center and a scale per covariate, the scale NaN
+/// for a column without spread, both empty on other leaves. Beside them,
 /// not a record, leafFromAllRows marks a covariate whose center and scale the
 /// last derivation read from every row because fewer than two rows were in
 /// the likelihood, or fewer than two distinct response values were, the
@@ -545,7 +532,7 @@ struct DerivedRecords {
   double rangeMax = 0.0;
   double forestAnchor = std::numeric_limits<double>::quiet_NaN();
   double forestUnit = std::numeric_limits<double>::quiet_NaN();
-  std::vector<double> leafCenters, leafScales, leafLengthscales;
+  std::vector<double> leafCenters, leafScales;
   std::vector<std::uint8_t> leafFromAllRows;
 };
 
@@ -1006,7 +993,6 @@ constexpr std::size_t totalFitsSumInterval = 100;
 /// instance is touched by exactly one thread for the whole of a call, which is
 /// what makes it safe to share across the slabs a worker owns.
 struct PredictScratch {
-  std::vector<std::size_t> blockOffsets;
   /// The multi-location (softmax) replay's location-major raw staging.
   std::vector<double> raw;
   /// The live-tree flatten channels; unused by a saved-tree replay.
@@ -1015,8 +1001,6 @@ struct PredictScratch {
   std::vector<std::uint32_t> counts;
   std::vector<FlatNode> flat;
   std::vector<std::uint64_t> maskBuffer;
-  /// The function-leaf replay's standardized covariates for one row.
-  std::vector<double> uStar;
 };
 
 /// The trees a replay takes new rows down: those kept of one draw, by its slot,
@@ -1150,14 +1134,13 @@ inline bool convertFlatLinearTree(std::vector<FlatNode>& tree,
 /// (Sampler), which calls the tree-refresh methods here; a chain never writes
 /// to the store.
 ///
-/// The three leaf shapes (scalar, vector, function-valued parameters) each
-/// discriminate in exactly one method per concern. Adding a leaf shape
-/// touches: the constructor's leaf initialization, resizeTestStorage,
+/// The two leaf shapes (scalar and vector parameters) each discriminate in
+/// exactly one method per concern. Adding a leaf shape touches: the
+/// constructor's leaf initialization, resizeTestStorage,
 /// storeSavedTreeRecord, sampleParametersAndSetFits,
 /// sampleNodeParametersFromPrior, recoverLeafParameters, setTreeFits,
-/// rebuildFitsFromParameters, applyNewData, forceRefreshTrees,
-/// initializeSavedTrees, flattenTree, printTree, printSavedTree,
-/// predictForest, getState, setState, and stateIsValid.
+/// applyNewData, initializeSavedTrees, flattenTree, printTree,
+/// printSavedTree, predictForest, getState, setState, and stateIsValid.
 template <IntegrableLeafModel L, typename ResidT = double>
 class Chain final : public ChainView {
 public:
@@ -1168,8 +1151,8 @@ public:
 
   /// The constant leaf stores compact node-indexed mu tables, read through the
   /// forest's map of rows to leaves, in place of the dense per-tree fit slab;
-  /// vector and function leaves keep the slab.
-  static constexpr bool leafIsConstant = !CovariateLeafModel<L>;
+  /// vector leaves keep the slab.
+  static constexpr bool leafIsConstant = !L::hasVectorParams;
 
   /// Only the plain constant leaf ever builds a variance forest - the
   /// constructor's own guard - so the re-anchoring paths below are compiled
@@ -1178,7 +1161,7 @@ public:
   static constexpr bool leafSupportsVarianceForest =
     std::is_same_v<L, ConstantGaussianLeaf>;
 
-  /// \p leafRows are the rows a linear or gp leaf derives its
+  /// \p leafRows are the rows a linear leaf derives its
   /// standardization over, the same bytes for every chain (Sampler).
   Chain(const ColumnStore& data, const double* y, const double* weights,
         const double* offset, ResponseFamily family, double sigmaEstimate,
@@ -1209,14 +1192,8 @@ public:
       forest.leaf.initialize(data, options.leafCovariateColumns,
                              options.numLeafCovariates, options.numChains,
                              options.suppliedStandardization, leafRows);
-    else if constexpr (L::hasFunctionParams)
-      forest.leaf.initialize(data, options.leafCovariateColumns,
-                             options.numLeafCovariates, options.gpLengthscales,
-                             options.gpMaxLeafSize, options.numChains,
-                             options.suppliedStandardization, leafRows);
     (void) leafRows;
     options_.leafCovariateColumns = nullptr;  // consumed above
-    options_.gpLengthscales = nullptr;
     options_.suppliedStandardization = {};
     options_.activeRows = nullptr;
 
@@ -1682,12 +1659,6 @@ public:
   void setNegativeBinomialShape(double shape) {
     response_->markEveryRow();
     response_->installShape(shape);
-  }
-  /// GPGaussianLeaf::setLengthscales on the first forest; does nothing off a
-  /// gp leaf.
-  void setLeafLengthscales(const double* lengthscales) {
-    if constexpr (L::hasFunctionParams)
-      forests_[0].leaf.setLengthscales(lengthscales);
   }
   /// Installs DART's settings on the first forest (DartPrior::reconfigure),
   /// the split weights and the count of skipped updates kept. A held alpha
@@ -2325,7 +2296,7 @@ public:
     for (Forest<L, ResidT>& forest : forests_) {
       forest.totalTestFits.assign(numTest, 0.0);
       forest.testLeaves.resize(numMapped, forest.numTrees);
-      if constexpr (CovariateLeafModel<L>)
+      if constexpr (L::hasVectorParams)
         forest.leaf.rebuildTestCovariates(data_);
     }
     if (varianceForest_) {
@@ -2516,35 +2487,28 @@ public:
   /// the monotone leaf's block back to the all-equal zero.
   void settleMeanTree(size_t f, size_t t, bool reset,
                       bool restartMonotone = true) noexcept {
-    size_t n = data_.numObservations;
     Forest<L, ResidT>& forest = forests_[f];
     Tree& tree = forest.trees[t];
     size_t stride = 1;
     std::vector<double>* table = nullptr;
     if constexpr (leafIsConstant) {
       table = &forest.muByTree[t];
-    } else if constexpr (L::hasVectorParams) {
+    } else {
       table = &forest.paramsByTree[t];
       stride = forest.leaf.numParams();
     }
-    reset = reset || (table != nullptr &&
-                      table->capacity() < tree.nodes.size() * stride);
+    reset = reset || table->capacity() < tree.nodes.size() * stride;
     // whether or not it is reset: an update that threw may have moved its splits
     forest.testLeaves.markStale(t);
     if (reset) makeSingleLeaf(forest, t);
-    if (table != nullptr) {
-      if (table->size() < tree.nodes.size() * stride)
-        table->resize(tree.nodes.size() * stride, 0.0);
-      if (reset) std::fill(table->begin(), table->begin() + stride, 0.0);
-    }
+    if (table->size() < tree.nodes.size() * stride)
+      table->resize(tree.nodes.size() * stride, 0.0);
+    if (reset) std::fill(table->begin(), table->begin() + stride, 0.0);
     if constexpr (leafIsConstant) {
       if constexpr (TreeDrawLeafModel<L>)
         if (restartMonotone) std::fill(table->begin(), table->end(), 0.0);
-    } else if constexpr (L::hasVectorParams) {
-      setTreeFitsFromParameterBlocks(forest, t, *table);
     } else {
-      if (reset) misc_setVectorToConstant(forest.treeFits.data() + t * n,
-                                          n, 0.0);
+      setTreeFitsFromParameterBlocks(forest, t, *table);
     }
   }
 
@@ -2557,7 +2521,7 @@ public:
     clearRebuildMarks();
     for (size_t f = 0; f < forests_.size(); ++f) {
       Forest<L, ResidT>& forest = forests_[f];
-      if constexpr (CovariateLeafModel<L>)
+      if constexpr (L::hasVectorParams)
         forest.leaf.regatherTrainingCovariates(data_);
       for (size_t t = 0; t < forest.numTrees; ++t)
         settleMeanTree(f, t, false, false);
@@ -2610,7 +2574,7 @@ public:
   /// hold the row count the chain is sized for. Allocates nothing.
   void resetEveryTree() noexcept {
     if (forests_.empty()) return;
-    if constexpr (CovariateLeafModel<L>)
+    if constexpr (L::hasVectorParams)
       for (Forest<L, ResidT>& forest : forests_)
         forest.leaf.regatherTrainingCovariates(data_);
     markRebuildAt(0, 0);
@@ -2637,7 +2601,7 @@ public:
     forest.leafOf.provideFor(numNodes);
     if constexpr (leafIsConstant)
       reserveAtLeast(forest.muByTree[t], numNodes);
-    else if constexpr (L::hasVectorParams)
+    else
       reserveAtLeast(forest.paramsByTree[t],
                      numNodes * forest.leaf.numParams());
   }
@@ -3083,23 +3047,18 @@ public:
           // the draw writes this tree's new leaf values: the constant leaf's mu
           // table, or the dense slab
           sampleParametersAndSetFits(forest, t, treeFits);
-          // read before the next tree's draw writes over what this one cached
-          if constexpr (L::hasFunctionParams)
-            if (predictTest) addTestFits(forest, t, t + 1);
           treeInFlight_ = noTreeInFlight;
 
           // flatten while the freshly drawn parameters are live
           if (record && forest.savedTreeCapacity > 0)
             storeSavedTreeRecord(
               forest, t,
-              (forest.savedSlotBase + sampleNum) % forest.savedTreeCapacity,
-              treeFits);
+              (forest.savedSlotBase + sampleNum) % forest.savedTreeCapacity);
         }
 
         // in one pass over the test rows, the leaf values being as each tree's
         // draw left them: a coupling moves them only once every forest is drawn
-        if constexpr (!L::hasFunctionParams)
-          if (predictTest) addTestFits(forest, 0, forest.numTrees);
+        if (predictTest) addTestFits(forest);
 
         // rebuild the running total for the latent/sigma updates and recording
         if ((sweepCount_ + 1) % totalFitsSumInterval == 0 ||
@@ -3465,13 +3424,12 @@ public:
   /// re-anchor. With r the ratio of the two multipliers and d the shift
   /// difference over the new multiplier, every saved mean leaf value becomes
   /// r v + d / m (m the forest's tree count): a linear leaf's intercept that
-  /// way and its slopes by r, a gp leaf's saved kernel weights by r, each
-  /// variance factor by r^(2 / m'). The result agrees with the stored
-  /// function to rounding, not bitwise. The live trees are left, a re-anchor
-  /// keeping their internal values. Where the shift moved and cannot be
-  /// carried - a gp leaf's saved draw has no mean term, and under amplitudes
-  /// no forest owns one - the store is left as it is. A transform that did
-  /// not move, or no draw kept, costs the comparison.
+  /// way and its slopes by r, each variance factor by r^(2 / m'). The result
+  /// agrees with the stored function to rounding, not bitwise. The live trees
+  /// are left, a re-anchor keeping their internal values. Where the shift
+  /// moved and no forest owns a mean term to carry it, as under amplitudes,
+  /// the store is left as it is. A transform that did not move, or no draw
+  /// kept, costs the comparison.
   void restateSavedDraws(double previousScale, double previousShift,
                          SavedDrawSlots kept) {
     if (kept.count == 0) return;
@@ -3479,22 +3437,19 @@ public:
     double ratio = previousScale / scale;
     double shift = (previousShift - response_->fitShift()) / scale;
     if (ratio == 1.0 && shift == 0.0) return;
-    bool carriesShift = !L::hasFunctionParams &&
-                        !(combiner_ && combiner_->totalAmplitudes() > 0);
+    const bool carriesShift =
+      !(combiner_ && combiner_->totalAmplitudes() > 0);
     if (shift != 0.0 && !carriesShift) return;
     std::size_t capacity = savedTreeCapacity();
     std::size_t count = std::min(kept.count, capacity);
-    std::vector<std::size_t> offsets;
-    for (std::size_t f = 0; f < forests_.size(); ++f) {
-      Forest<L, ResidT>& forest = forests_[f];
+    for (Forest<L, ResidT>& forest : forests_) {
       double perTree = shift / static_cast<double>(forest.numTrees);
       for (std::size_t i = 0; i < count; ++i) {
         std::size_t base = ((kept.first + i) % capacity) * forest.numTrees;
         for (std::size_t t = base; t < base + forest.numTrees; ++t) {
           convertLeafValueUnits(forest.savedTrees[t], ratio, perTree);
-          if constexpr (CovariateLeafModel<L>)
-            convertSavedParamUnits(f, forest.savedTrees[t],
-                                   forest.savedTreeParams[t], ratio, offsets);
+          if constexpr (L::hasVectorParams)
+            for (double& slope : forest.savedTreeParams[t]) slope *= ratio;
         }
       }
     }
@@ -3507,40 +3462,6 @@ public:
           scaleVarianceLeaves(vf.savedTrees[j], factor);
       }
     }
-  }
-
-  /// Whether a state's saved gp draws can be replayed here: a saved draw
-  /// replays only under the center, scale and lengthscale it was drawn with,
-  /// and an install keeps this sampler's own, so saved draws recorded under
-  /// another of any are refused. Centers and scales compare as the leaf
-  /// divides by them, a scale recorded without spread as 1. True off a gp
-  /// leaf, without saved draws, and on a record that does not fit the leaf,
-  /// which stateIsValid refuses.
-  bool lengthscaleStateFeasible(const ChainStateData& state,
-                                bool hasSavedDraws) const {
-    if constexpr (L::hasFunctionParams) {
-      if (!hasSavedDraws || state.forests.size() != forests_.size())
-        return true;
-      for (std::size_t f = 0; f < forests_.size(); ++f) {
-        const ForestStateData& fs = state.forests[f];
-        const L& leaf = forests_[f].leaf;
-        if (fs.savedTrees.empty() || !leafCalibrationIsValid(forests_[f], fs))
-          continue;
-        if (!fs.leafLengthscales.empty() &&
-            fs.leafLengthscales != leaf.lengthscales())
-          return false;
-        // a state without the blocks is read under the sampler's own
-        if (!fs.leafCovariateCenters.empty() &&
-            !standardizationIsHeld(fs.leafCovariateCenters,
-                                   fs.leafCovariateScales,
-                                   leaf.covariateMeans(), leaf.covariateSds()))
-          return false;
-      }
-    } else {
-      (void) state;
-      (void) hasSavedDraws;
-    }
-    return true;
   }
 
   /// Install a replacement prior; see ModelParameters for the semantics.
@@ -3832,16 +3753,14 @@ public:
   void resetPriorTreeParameters(Forest<L, ResidT>& forest, size_t t) {
     treeRows(forest, t).place(data_, forest.trees[t]);
     // fresh structures carry zero parameter blocks until the next draw
-    if constexpr (L::hasVectorParams)
-      zeroLeafTable(forest.paramsByTree[t], forest.trees[t].nodes.size() *
-                                              forest.leaf.numParams());
     if constexpr (leafIsConstant) {
       // a ParamScoringLeafModel (monotone) reads the table for frozen
       // neighbors during the first move, and equal values are in the cone
       zeroLeafTable(forest.muByTree[t], forest.trees[t].nodes.size());
-    } else if constexpr (CovariateLeafModel<L>) {
-      // vector and function leaves carry the dense slab in place of the
-      // mu table; for the function leaf the row IS the parameters
+    } else {
+      // a vector leaf carries the dense slab in place of the mu table
+      zeroLeafTable(forest.paramsByTree[t], forest.trees[t].nodes.size() *
+                                              forest.leaf.numParams());
       const size_t n = data_.numObservations;
       misc_setVectorToConstant(forest.treeFits.data() + t * n, n, 0.0);
     }
@@ -4029,12 +3948,12 @@ public:
   /// default run path stays byte-identical; the only substitution is the
   /// per-tree step, where growTreeFromRoot rebuilds the tree from a fresh root
   /// against the tree's residual. Constant leaf only (the scan's marginal);
-  /// vector and function leaves are refused on the R surface and no-op here.
+  /// vector leaves are refused on the R surface and no-op here.
   /// An exception part way leaves the tree being grown a single leaf
   /// (settleAfterAllocationFailure); the sweep check's, thrown with no tree in
   /// flight, leaves every tree as grown.
   void growForestFromRoot(size_t numSweeps, size_t chainIndex = 0) {
-    if constexpr (CovariateLeafModel<L>) {
+    if constexpr (L::hasVectorParams) {
       // non-constant leaves fall back to prior-grown init
       (void) numSweeps;
       (void) chainIndex;
@@ -4054,7 +3973,7 @@ public:
   void growForestFromRootSweeps(size_t numSweeps, size_t chainIndex) {
     (void) numSweeps;
     (void) chainIndex;
-    if constexpr (!CovariateLeafModel<L>) {
+    if constexpr (leafIsConstant) {
       GrowScratch growScratch;
       growScratch.categoryScan.exhaustiveCap =
         options_.categoricalExhaustiveCap;
@@ -4267,7 +4186,7 @@ public:
         Tree& tree(forest.trees[t]);
         tree.bottomScratch.clear();
         tree.fillBottom(0, tree.bottomScratch);
-        if constexpr (!CovariateLeafModel<L>) {
+        if constexpr (leafIsConstant) {
           forest.paramByNode.assign(tree.nodes.size(), 0.0);
           // the draws become the live leaf block, so under a constraint they
           // must come from the prior truncated to the monotone cone - drawn
@@ -4281,16 +4200,7 @@ public:
                 forest.leaf.drawFromPrior(rng_, forest.k);
           }
 
-          setTreeFitsFromParameters(forest, t, forest.paramByNode);
-        } else if constexpr (L::hasFunctionParams) {
-          // prior fits land directly in the tree's fit slab
-          double* treeFits = forest.treeFits.data() + t * n;
-          forest.leaf.beginTreeDraw(tree);
-          forEachLeafOf(forest, t,
-                        [&](int32_t leaf, const index_t* rows, size_t) {
-            forest.leaf.drawFromPriorForNode(rng_, tree, rows, forest.k, leaf,
-                                             treeFits);
-          });
+          setTreeFits(forest, t, forest.paramByNode);
         } else {
           size_t numParams = forest.leaf.numParams();
           std::vector<double>& treeParams(forest.paramsByTree[t]);
@@ -4328,9 +4238,7 @@ public:
   /// (collectSurvivors), which are all that any of the three visits, and their
   /// recovered leaf parameters. Any other tree keeps its rows and its fits,
   /// so its part of forest.totalFits is left alone: taking it out and putting it
-  /// back would round. An empty params[f][t] is NOT a legal skip marker - a
-  /// function-valued leaf legitimately produces one - so the list is explicit
-  /// and shared.
+  /// back would round.
   ///
   /// The variance forest rides the same handoff in its own pair of members: it
   /// lives outside forests_ and carries node-indexed leaf FACTORS rather than
@@ -4361,27 +4269,21 @@ public:
 
   /// Leaf parameters of tree t in transferable form: recovered from the
   /// fits for scalar leaves, copied from the persisted blocks for vector
-  /// ones; function-valued leaves keep their per-observation fits in place,
-  /// so nothing is recovered.
+  /// ones.
   void recoverLeafParameters(Forest<L, ResidT>& forest, size_t t,
                              std::vector<double>& params) {
-    if constexpr (!CovariateLeafModel<L>)
+    if constexpr (leafIsConstant)
       recoverParametersFromFits(forest, t, params);
-    else if constexpr (L::hasVectorParams)
-      params = forest.paramsByTree[t];
     else
-      params.clear();
+      params = forest.paramsByTree[t];
   }
 
-  /// Rewrites tree t's fit slab from recovered parameters, persisting them
-  /// for vector leaves; not a function-leaf flow (their fits ARE the
-  /// parameters and every caller handles them separately).
+  /// Gives tree t the leaf parameters \p params, by node: a constant leaf's
+  /// values, or a vector leaf's blocks and the fits they give.
   void setTreeFits(Forest<L, ResidT>& forest, size_t t,
-                   const std::vector<double>& params)
-    requires(!FunctionLeafModel<L>)
-  {
-    if constexpr (!L::hasVectorParams) {
-      setTreeFitsFromParameters(forest, t, params);
+                   const std::vector<double>& params) {
+    if constexpr (leafIsConstant) {
+      setLeafTable(forest.muByTree[t], params);
     } else {
       setLeafTable(forest.paramsByTree[t], params);
       setTreeFitsFromParameterBlocks(forest, t, params);
@@ -4418,8 +4320,7 @@ public:
 
   /// Whether forest's linear leaf reads one of the numTouched columns, null for
   /// every column, as a covariate, so that its fits move with the column where
-  /// no row changes leaf. A function-valued leaf's fits are its parameters and
-  /// stay.
+  /// no row changes leaf.
   bool leafFitsRead(const Forest<L, ResidT>& forest, const std::size_t* touched,
                     std::size_t numTouched) const {
     if constexpr (L::hasVectorParams) {
@@ -4472,10 +4373,9 @@ public:
 
   /// What a transaction makes before anything of the store or the chain
   /// moves: the lists of trees it changes, their leaf parameters (from fits
-  /// for scalar leaves, from the persisted blocks for vector ones;
-  /// function-valued leaves keep their per-observation fits in place, so
-  /// nothing is recovered), and the room its later phases write in. touched
-  /// names the columns the transaction moves, null for a whole-matrix swap.
+  /// for scalar leaves, from the persisted blocks for vector ones), and the
+  /// room its later phases write in. touched names the columns the transaction
+  /// moves, null for a whole-matrix swap.
   ///
   /// The variance trees' node-indexed leaf factors are read off the
   /// per-observation slab through each leaf's current members, so this must
@@ -4523,7 +4423,7 @@ public:
     reserveAtLeast(forest.trees[t].bottomScratch, numNodes);
     if constexpr (leafIsConstant)
       reserveAtLeast(forest.muByTree[t], numNodes);
-    else if constexpr (L::hasVectorParams)
+    else
       reserveAtLeast(forest.paramsByTree[t],
                      numNodes * forest.leaf.numParams());
   }
@@ -4618,9 +4518,7 @@ public:
   /// every monotone tree in order at them, and nothing here is put back, so
   /// it writes within the room prepareRevalidation made and cannot throw.
   /// Node averages are left stale; run() recomputes them from current
-  /// residuals before any use. Function-valued leaves only refresh the
-  /// covariate gather: their per-observation fits are the parameters and stay
-  /// in place (the next sweep's draws replace them under the new values).
+  /// residuals before any use.
   /// The rows whose total the rebuild moves in any forest, by rounding
   /// included, are marked.
   void rebuildFitsFromParameters(ForestRevalidation& state) noexcept {
@@ -4631,22 +4529,19 @@ public:
     for (size_t f = 0; f < forests_.size(); ++f) {
       Forest<L, ResidT>& forest = forests_[f];
       // covariate leaves read raw values: pick up the installed ones
-      if constexpr (CovariateLeafModel<L>)
+      if constexpr (L::hasVectorParams)
         forest.leaf.regatherTrainingCovariates(data_);
       for (const auto [t, rowsMayMove] : state.survivors[f]) {
         // while the rows are where the fits totalFits still sums have them
-        if constexpr (!L::hasFunctionParams)
-          subtractTreeFitsFromTotal(forest, t);
+        subtractTreeFitsFromTotal(forest, t);
         if (rowsMayMove) {
           // the transaction may have moved a split or drawn where its missing
           // rows go; no other tree reads a test code it moved
           forest.testLeaves.markStale(t);
           treeRows(forest, t).place(data_, forest.trees[t]);
         }
-        if constexpr (!L::hasFunctionParams) {
-          setTreeFits(forest, t, state.params[f][t]);
-          addTreeFitsToTotal(forest, t);
-        }
+        setTreeFits(forest, t, state.params[f][t]);
+        addTreeFitsToTotal(forest, t);
       }
     }
     const double* previous = previousTotals.data();
@@ -4686,8 +4581,7 @@ public:
   /// parameters, one set per forest in forest order, against the current
   /// fits, before the store or any per-observation storage moves. Each leaf's
   /// sum of its rows' weights, by which replaceData weighs a leaf it merges
-  /// when the rows are gone, is taken where the sweeps keep none; a function
-  /// leaf has 0 to merge, whatever its leaves weigh.
+  /// when the rows are gone, is taken where the sweeps keep none.
   ///
   /// Not for a coupling that carries amplitudes, as applyNewData is not: each
   /// forest's amplitude basis is held at the observation count it was
@@ -4744,9 +4638,7 @@ public:
   ///
   /// The saved draws in \p kept stay the functions they were: a linear
   /// leaf's are rewritten into the re-derived standardization, and every
-  /// leaf's into the re-derived transform (restateSavedDraws). A gp leaf's
-  /// saved draws replay only under the standardization they were drawn with
-  /// and are not rewritten into another.
+  /// leaf's into the re-derived transform (restateSavedDraws).
   ///
   /// \p raisedMissing, when non-null, marks the columns the replacement first
   /// gave a missing value: their rules draw their directions, live and saved
@@ -4805,7 +4697,7 @@ public:
     } catch (...) {
       // the store holds the replacement's values, which covariates gathered
       // before the leaf was reinitialized do not
-      if constexpr (CovariateLeafModel<L>)
+      if constexpr (L::hasVectorParams)
         if (!numObservationsChanged)
           for (Forest<L, ResidT>& forest : forests_)
             forest.leaf.regatherTrainingCovariates(data_);
@@ -4870,10 +4762,7 @@ public:
     // taken, as the grid is, and the covariates gathered for its rows under
     // them. A linear leaf's coefficients, live and saved, are
     // rewritten into them, so each leaf stays the function of the raw
-    // covariates it was; equal constants move nothing. Function-valued
-    // parameters are per-observation fits over the OLD data, so they
-    // cold-start at zero instead (the next sweep's draws replace them);
-    // structures still carry through the split remap.
+    // covariates it was; equal constants move nothing.
     std::vector<double> held;
     for (size_t f = 0; f < forests_.size(); ++f) {
       Forest<L, ResidT>& forest = forests_[f];
@@ -4884,12 +4773,6 @@ public:
           leafRows.derive);
         convertLinearForest(forest, params[f], previousStandardizations[f],
                             kept, leafRows.after);
-      } else if constexpr (L::hasFunctionParams) {
-        forest.leaf.reinitialize(
-          data_, replacementStandardization(forest.leaf, replacement, held),
-          leafRows.derive);
-        for (size_t t = 0; t < forest.numTrees; ++t)
-          params[f][t].assign(forest.trees[t].nodes.size(), 0.0);
       }
     }
     (void) leafRows;
@@ -4904,12 +4787,7 @@ public:
         MappedRows rows = treeRows(forest, t);
         rerouteTree(forest, t, rows, WeightHeld{forest.trees[t]}, params[f][t],
                     &oldCutPoints, replacement.placement);
-        if constexpr (!L::hasVectorParams) {
-          setTreeFitsFromParameters(forest, t, params[f][t]);
-        } else {
-          setLeafTable(forest.paramsByTree[t], params[f][t]);
-          setTreeFitsFromParameterBlocks(forest, t, params[f][t]);
-        }
+        setTreeFits(forest, t, params[f][t]);
         addTreeFitsToTotal(forest, t);
       }
     }
@@ -4951,7 +4829,7 @@ public:
   static SuppliedStandardization replacementStandardization(
       const L& leaf, const DataReplacement& replacement,
       std::vector<double>& held)
-    requires CovariateLeafModel<L>
+    requires VectorLeafModel<L>
   {
     if (replacement.standardization == DerivedValueChoice::supply)
       return replacement.suppliedStandardization;
@@ -4961,28 +4839,21 @@ public:
 
   /// The standardization \p leaf holds, copied into \p held, since
   /// reinitialize overwrites the leaf's own before it reads what it is
-  /// handed, with a center and lengthscale that are not a number, which
-  /// derive, at each covariate whose predictor column \p derive marks (a
-  /// byte per predictor; null marks none).
+  /// handed, with a center that is not a number, which derives, at each
+  /// covariate whose predictor column \p derive marks (a byte per predictor;
+  /// null marks none).
   static SuppliedStandardization heldStandardization(
       const L& leaf, std::vector<double>& held, const std::uint8_t* derive)
-    requires CovariateLeafModel<L>
+    requires VectorLeafModel<L>
   {
     std::size_t q = leaf.numCovariates();
     held.assign(leaf.covariateMeans().begin(), leaf.covariateMeans().end());
     held.insert(held.end(), leaf.covariateSds().begin(),
                 leaf.covariateSds().end());
-    if constexpr (L::hasFunctionParams)
-      held.insert(held.end(), leaf.lengthscales().begin(),
-                  leaf.lengthscales().end());
-    for (std::size_t j = 0; derive != nullptr && j < q; ++j) {
-      if (derive[leaf.covariateColumns()[j]] == 0) continue;
-      held[j] = std::numeric_limits<double>::quiet_NaN();
-      if constexpr (L::hasFunctionParams) held[2 * q + j] = held[j];
-    }
-    SuppliedStandardization result{held.data(), held.data() + q, nullptr};
-    if constexpr (L::hasFunctionParams) result.lengthscales = held.data() + 2 * q;
-    return result;
+    for (std::size_t j = 0; derive != nullptr && j < q; ++j)
+      if (derive[leaf.covariateColumns()[j]] != 0)
+        held[j] = std::numeric_limits<double>::quiet_NaN();
+    return {held.data(), held.data() + q};
   }
 
   /// Rewrites \p forest's linear coefficients from the standardization
@@ -5017,17 +4888,13 @@ public:
 
   /// Derives every forest's leaf covariate standardization again over the
   /// covariates the store holds at the rows \p rows reads, its mark read
-  /// before and after at the same rows, a gp leaf's
-  /// lengthscales with it where its model supplies none, at the covariates
-  /// whose predictor column \p replaced marks (a byte per predictor; null
-  /// marks every one), the others held, and rewrites a linear leaf's
-  /// coefficients, live and the saved draws in \p kept, into it
-  /// (convertLinearForest), the fits rebuilt from them. A marked covariate
-  /// must hold two distinct values over those rows; the caller holds one
-  /// that does not by leaving it unmarked (Sampler::rederiveStandardization).
-  /// A gp leaf's per-observation fits stay as they are; its saved draws,
-  /// which replay only under the kernel they were drawn with, are the
-  /// caller's to refuse.
+  /// before and after at the same rows, at the covariates whose predictor
+  /// column \p replaced marks (a byte per predictor; null marks every one),
+  /// the others held, and rewrites the linear leaf's coefficients, live and
+  /// the saved draws in \p kept, into it (convertLinearForest), the fits
+  /// rebuilt from them. A marked covariate must hold two distinct values over
+  /// those rows; the caller holds one that does not by leaving it unmarked
+  /// (Sampler::rederiveStandardization).
   ///
   /// A throw part way can leave a leaf's constants partly derived and its
   /// live coefficients partly rewritten; the covariates, test ones too, are
@@ -5038,7 +4905,7 @@ public:
   void rederiveStandardization(SavedDrawSlots kept,
                                const std::uint8_t* replaced,
                                const LeafRows& rows)
-    requires CovariateLeafModel<L>
+    requires VectorLeafModel<L>
   {
     response_->markEveryRow();
     try {
@@ -5052,12 +4919,11 @@ public:
     }
   }
 
-  /// rederiveStandardization's body, outside its settle; a leaf that takes
-  /// covariates only.
+  /// rederiveStandardization's body, outside its settle.
   void rederiveEveryStandardization(SavedDrawSlots kept,
                                     const std::uint8_t* replaced,
                                     const LeafRows& rows)
-    requires CovariateLeafModel<L>
+    requires VectorLeafModel<L>
   {
     std::vector<double> held;
     for (Forest<L, ResidT>& forest : forests_) {
@@ -5065,18 +4931,14 @@ public:
         replaced == nullptr
           ? SuppliedStandardization{}
           : heldStandardization(forest.leaf, held, replaced);
-      if constexpr (L::hasVectorParams) {
-        size_t n = data_.numObservations;
-        LeafStandardization previous = forest.leaf.standardization(rows);
-        forest.leaf.reinitialize(data_, supplied, rows);
-        convertLinearForest(forest, forest.paramsByTree, previous, kept, rows);
-        misc_setVectorToConstant(forest.totalFits.data(), n, 0.0);
-        for (size_t t = 0; t < forest.numTrees; ++t) {
-          setTreeFitsFromParameterBlocks(forest, t, forest.paramsByTree[t]);
-          addTreeFitsToTotal(forest, t);
-        }
-      } else {
-        forest.leaf.reinitialize(data_, supplied, rows);
+      size_t n = data_.numObservations;
+      LeafStandardization previous = forest.leaf.standardization(rows);
+      forest.leaf.reinitialize(data_, supplied, rows);
+      convertLinearForest(forest, forest.paramsByTree, previous, kept, rows);
+      misc_setVectorToConstant(forest.totalFits.data(), n, 0.0);
+      for (size_t t = 0; t < forest.numTrees; ++t) {
+        setTreeFitsFromParameterBlocks(forest, t, forest.paramsByTree[t]);
+        addTreeFitsToTotal(forest, t);
       }
     }
   }
@@ -5389,9 +5251,7 @@ public:
   /// empty leaf leaves behind, merging leaf parameters into the collapsed node.
   /// Any other tree keeps its rows and its leaf values, and its part of the
   /// totals but where its linear leaves read a column (collectSurvivors).
-  /// Function-valued leaves keep their per-observation fits (they remain a
-  /// coherent state wherever the rows go) and collapse structure only. Every
-  /// row is marked.
+  /// Every row is marked.
   ///
   /// movedCutPoints, when non-null, is the old grid of each column whose
   /// splits move onto the grid the store now holds, empty for every other
@@ -5428,25 +5288,19 @@ public:
     for (size_t f = 0; f < forests_.size(); ++f) {
       Forest<L, ResidT>& forest = forests_[f];
       markRebuildAt(f, 0);
-      if constexpr (CovariateLeafModel<L>)
+      if constexpr (L::hasVectorParams)
         forest.leaf.regatherTrainingCovariates(data_);
       collectSurvivors(forest, touched, numTouched, census, reached);
       // the total is summed anew after a change of every column, and where that
       // goes over the rows no more often than taking each of these trees out of
-      // it and putting it back; a function-valued leaf's fits stay, and it
-      // with them
+      // it and putting it back
       const bool sumsAnew =
-        !L::hasFunctionParams &&
-        (touched == nullptr || 2 * reached.size() >= forest.numTrees);
-      const bool patches = !L::hasFunctionParams && !sumsAnew;
+        touched == nullptr || 2 * reached.size() >= forest.numTrees;
       for (const auto [t, rowsMayMove] : reached) {
         markRebuildAt(f, t);
         // while the rows are where the fits the total still sums have them
-        if (patches) subtractTreeFitsFromTotal(forest, t);
-        if constexpr (L::hasFunctionParams)
-          paramByNode.assign(forest.trees[t].nodes.size(), 0.0);
-        else
-          recoverLeafParameters(forest, t, paramByNode);
+        if (!sumsAnew) subtractTreeFitsFromTotal(forest, t);
+        recoverLeafParameters(forest, t, paramByNode);
         if (rowsMayMove) {
           forest.testLeaves.markStale(t);
           MappedRows rows = treeRows(forest, t);
@@ -5455,9 +5309,8 @@ public:
                                    response_->workingWeights()},
                       paramByNode, movedCutPoints, placement);
         }
-        if constexpr (!L::hasFunctionParams)
-          setTreeFits(forest, t, paramByNode);
-        if (patches) addTreeFitsToTotal(forest, t);
+        setTreeFits(forest, t, paramByNode);
+        if (!sumsAnew) addTreeFitsToTotal(forest, t);
       }
       if (sumsAnew) rebuildForestTotalFits(forest);
     }
@@ -5547,15 +5400,11 @@ public:
       const Forest<L, ResidT>& forest = forests_[f];
       store.trees[f].assign(capacity * forest.numTrees,
                             std::vector<FlatNode>(1));
-      // the default slot is a single zero leaf; its slopes are zero too, and
-      // a function-valued slot holds one zero-constant block
+      // the default slot is a single zero leaf; its slopes are zero too
       if constexpr (L::hasVectorParams)
         store.params[f].assign(
           capacity * forest.numTrees,
           std::vector<double>(forest.leaf.numParams() - 1, 0.0));
-      else if constexpr (L::hasFunctionParams)
-        store.params[f].assign(capacity * forest.numTrees,
-                               std::vector<double>{0.0, 0.0});
       if (data_.hasPooledCategorical)
         store.masks[f].assign(capacity * forest.numTrees,
                               std::vector<std::uint64_t>());
@@ -5610,7 +5459,7 @@ public:
       const ForestStateData& fs = state.forests[f];
       size_t numTrees = forests_[f].numTrees;
       take(store.trees[f], fs.savedTrees, numTrees);
-      if constexpr (CovariateLeafModel<L>)
+      if constexpr (L::hasVectorParams)
         take(store.params[f], fs.savedTreeParams, numTrees);
       if (data_.hasPooledCategorical)
         take(store.masks[f], fs.savedTreeMasks, numTrees);
@@ -5677,39 +5526,21 @@ public:
   }
 
   /// Flatten live tree t into saved slot `slot` while its freshly drawn
-  /// parameters are live; treeFits is the tree's slab. Function-valued
-  /// leaves' records carry per-leaf mean fits for reporting, and their side
-  /// channel the draw cache's alpha weights plus covariate rows - the exact
-  /// values the recorded test fits used, so saved replays bit-match them. A
-  /// throw leaves the slot's tree whole, the record it held.
-  void storeSavedTreeRecord(Forest<L, ResidT>& forest, size_t t, size_t slot,
-                            const double* treeFits) {
+  /// parameters are live. A throw leaves the slot's tree whole, the record it
+  /// held.
+  void storeSavedTreeRecord(Forest<L, ResidT>& forest, size_t t, size_t slot) {
     std::vector<std::uint64_t>* masks = data_.hasPooledCategorical
       ? &forest.savedTreeMasks[slot * forest.numTrees + t] : nullptr;
-    if constexpr (!CovariateLeafModel<L>) {
+    if constexpr (leafIsConstant) {
       forest.trees[t].flatten(data_, forest.muByTree[t].data(),
                               forest.savedTrees[slot * forest.numTrees + t],
                               nullptr, 1, nullptr, masks);
-    } else if constexpr (L::hasVectorParams) {
+    } else {
       forest.trees[t].flatten(data_, forest.paramsByTree[t].data(),
                               forest.savedTrees[slot * forest.numTrees + t],
                               nullptr, forest.leaf.numParams(),
                               &forest.savedTreeParams[slot * forest.numTrees + t],
                               masks);
-    } else {
-      functionLeafValues(forest, t, treeFits, forest.paramByNode);
-      std::vector<double>& blocks(
-        forest.savedTreeParams[slot * forest.numTrees + t]);
-      size_t numValues = 0;
-      for (int32_t i : forest.trees[t].bottomScratch)
-        numValues += forest.leaf.leafBlockSizeFromCache(forest.trees[t], i);
-      blocks.reserve(numValues);
-      forest.trees[t].flatten(data_, forest.paramByNode.data(),
-                              forest.savedTrees[slot * forest.numTrees + t],
-                              nullptr, 1, nullptr, masks);
-      blocks.clear();
-      for (int32_t i : forest.trees[t].bottomScratch)
-        forest.leaf.appendLeafBlockFromCache(forest.trees[t], i, blocks);
     }
   }
 
@@ -5729,23 +5560,7 @@ public:
                    std::vector<std::uint32_t>& counts,
                    std::vector<double>* slopes,
                    std::vector<std::uint64_t>* masks) {
-    if constexpr (L::hasFunctionParams) {
-      // records carry per-leaf mean fits; slopes, when requested, receives
-      // the saved-format side-channel blocks recomputed from the fits
-      size_t n = data_.numObservations;
-      std::vector<double> values;
-      functionLeafValues(forest, t, forest.treeFits.data() + t * n, values);
-      forest.trees[t].flatten(data_, values.data(), nodes, &counts, 1, nullptr,
-                              masks);
-      if (slopes != nullptr) {
-        slopes->clear();
-        forEachLeafOf(forest, t,
-                      [&](int32_t leaf, const index_t* rows, size_t) {
-          forest.leaf.appendLeafBlock(forest.trees[t], rows, leaf,
-                                      forest.treeFits.data() + t * n, *slopes);
-        });
-      }
-    } else if constexpr (!L::hasVectorParams) {
+    if constexpr (leafIsConstant) {
       if (slopes != nullptr) slopes->clear();
       std::vector<double> params;
       recoverParametersFromFits(forest, t, params);
@@ -5757,18 +5572,11 @@ public:
     }
   }
 
-  /// Info dump of live tree t of forest forestIndex; function-valued leaves
-  /// print their per-leaf mean fits. The index is undefaulted so a
-  /// single-forest caller states the 0 rather than inheriting it.
+  /// Info dump of live tree t of forest forestIndex. The index is undefaulted
+  /// so a single-forest caller states the 0 rather than inheriting it.
   void printTree(size_t t, int indentation, size_t forestIndex) {
     Forest<L, ResidT>& forest = forests_[forestIndex];
-    if constexpr (L::hasFunctionParams) {
-      std::vector<double> values;
-      functionLeafValues(forest, t,
-                         forest.treeFits.data() + t * data_.numObservations,
-                         values);
-      forest.trees[t].print(data_, values.data(), indentation);
-    } else if constexpr (!L::hasVectorParams) {
+    if constexpr (leafIsConstant) {
       std::vector<double> params;
       recoverParametersFromFits(forest, t, params);
       forest.trees[t].print(data_, params.data(), indentation);
@@ -5778,8 +5586,7 @@ public:
     }
   }
 
-  /// The same for one saved tree; function-valued leaves print their
-  /// recorded mean values.
+  /// The same for one saved tree.
   void printSavedTree(size_t slot, size_t t, int indentation,
                       size_t forestIndex) const {
     const Forest<L, ResidT>& forest = forests_[forestIndex];
@@ -5890,7 +5697,7 @@ public:
         fs.treeMasks.clear();
         fs.savedTreeMasks.clear();
       }
-      if constexpr (!CovariateLeafModel<L>) {
+      if constexpr (leafIsConstant) {
         std::vector<double> params;
         for (size_t t = 0; t < forest.numTrees; ++t) {
           recoverParametersFromFits(forest, t, params);
@@ -5901,7 +5708,7 @@ public:
         }
         fs.treeParams.clear();
         fs.savedTreeParams.clear();
-      } else if constexpr (L::hasVectorParams) {
+      } else {
         fs.treeParams.resize(forest.numTrees);
         for (size_t t = 0; t < forest.numTrees; ++t)
           forest.trees[t].flatten(data_, forest.paramsByTree[t].data(),
@@ -5909,23 +5716,6 @@ public:
                                   &fs.treeParams[t],
                                   data_.hasPooledCategorical ? &fs.treeMasks[t]
                                                            : nullptr);
-        if (includeSavedTrees) fs.savedTreeParams = forest.savedTreeParams;
-      } else {
-        // function-valued leaves: records carry reporting means, and each
-        // live tree's parameters ARE its fits - one slab per tree in
-        // observation order, restored by copy
-        size_t n = data_.numObservations;
-        std::vector<double> values;
-        fs.treeParams.resize(forest.numTrees);
-        for (size_t t = 0; t < forest.numTrees; ++t) {
-          functionLeafValues(forest, t, forest.treeFits.data() + t * n, values);
-          forest.trees[t].flatten(data_, values.data(), fs.trees[t], nullptr, 1,
-                                  nullptr,
-                                  data_.hasPooledCategorical ? &fs.treeMasks[t]
-                                                           : nullptr);
-          fs.treeParams[t].assign(forest.treeFits.data() + t * n,
-                                  forest.treeFits.data() + (t + 1) * n);
-        }
         if (includeSavedTrees) fs.savedTreeParams = forest.savedTreeParams;
       }
       if (includeSavedTrees) {
@@ -5938,8 +5728,7 @@ public:
       fs.k = forest.updateK ? forest.k : absent;
       fs.leafCovariateCenters.clear();
       fs.leafCovariateScales.clear();
-      fs.leafLengthscales.clear();
-      if constexpr (CovariateLeafModel<L>) {
+      if constexpr (L::hasVectorParams) {
         // a column without spread is written as absent rather than as the
         // placeholder 1 the leaf divides by
         LeafStandardization standardization =
@@ -5947,8 +5736,6 @@ public:
         fs.leafCovariateCenters = standardization.centers;
         fs.leafCovariateScales = standardization.recordedScales();
       }
-      if constexpr (L::hasFunctionParams)
-        fs.leafLengthscales = forest.leaf.lengthscales();
     }
     Forest<L, ResidT>& forest = forests_[0];
     state.sigma = drawsSigma() ? sigma_ : absent;
@@ -6231,20 +6018,6 @@ public:
     return true;
   }
 
-  /// Sets every live tree's per-row fits in \p state, a warm start's
-  /// assembled scratch, to 0: a function leaf's fits are values by row, and a
-  /// donor recorded on other cut points gives no sign that its rows are this
-  /// chain's. Compiled out off function leaves.
-  void coldStartFunctionFits(ChainStateData& state) const {
-    if constexpr (L::hasFunctionParams) {
-      for (ForestStateData& fs : state.forests)
-        for (std::vector<double>& fits : fs.treeParams)
-          std::fill(fits.begin(), fits.end(), 0.0);
-    } else {
-      (void) state;
-    }
-  }
-
   /// Whether \p weights, one per predictor, could be a DART forest's split
   /// weights: every one finite and not negative, and not all zero.
   static bool dartWeightsAreWellFormed(const std::vector<double>& weights) {
@@ -6372,23 +6145,6 @@ public:
           for (size_t s = 0; s < fs.savedTrees.size(); ++s)
             if (fs.savedTreeParams[s].size() !=
                 ((fs.savedTrees[s].size() + 1) / 2) * numSlopes)
-              return false;
-        }
-      }
-      if constexpr (L::hasFunctionParams) {
-        // one fits slab per live tree; saved side channels must walk cleanly
-        // against their trees' leaf counts
-        if (fs.treeParams.size() != forest.numTrees) return false;
-        for (size_t t = 0; t < forest.numTrees; ++t)
-          if (fs.treeParams[t].size() != n) return false;
-        if (!fs.savedTrees.empty()) {
-          if (fs.savedTreeParams.size() != fs.savedTrees.size()) return false;
-          std::vector<size_t> blockOffsets;
-          for (size_t s = 0; s < fs.savedTrees.size(); ++s)
-            if (!computeFunctionBlockOffsets(
-                  fs.savedTreeParams[s].data(), fs.savedTreeParams[s].size(),
-                  (fs.savedTrees[s].size() + 1) / 2, forest.leaf.numCovariates(),
-                  blockOffsets))
               return false;
         }
       }
@@ -6575,8 +6331,7 @@ public:
   ///
   /// A tree that routes no row of the current data to some bottom node (its
   /// predictors changed after it was drawn) is merged as forceRefreshTrees
-  /// merges it: constant and vector leaves take the weighted mean of the
-  /// subtree they replace, function leaves keep their per-observation fits,
+  /// merges it: the leaf takes the weighted mean of the subtree it replaces,
   /// and a monotone tree the merge takes out of the cone is merged where its
   /// order breaks (repairInfeasibleMonotoneTree). A split
   /// the flat tree holds outside the interval its ancestors leave (two splits
@@ -6646,18 +6401,11 @@ public:
       // unrestricted forest (null short-circuit).
       if (!forest.trees[t].interactionSubtreeIsValid(0)) return false;
       if (!forest.trees[t].columnMaskSubtreeIsValid(0)) return false;
-      if constexpr (L::hasFunctionParams) {
-        // the recorded slab IS the tree's parameters; copy restores bitwise
-        std::memcpy(forest.treeFits.data() + t * n, fs.treeParams[t].data(),
-                    n * sizeof(double));
-      } else {
-        // a state or a warm start's donor may hold leaf values outside the
-        // cone as stored, and a merge above can leave it
-        if (repairInfeasibleMonotoneTree(forest, t, params) &&
-            altered != nullptr)
-          *altered = true;
-        setTreeFits(forest, t, params);
-      }
+      // a state or a warm start's donor may hold leaf values outside the
+      // cone as stored, and a merge above can leave it
+      if (repairInfeasibleMonotoneTree(forest, t, params) && altered != nullptr)
+        *altered = true;
+      setTreeFits(forest, t, params);
       addTreeFitsToTotal(forest, t);
       treeInFlight_ = noTreeInFlight;
       treeInFlightRegrown_ = false;
@@ -6707,11 +6455,11 @@ public:
   }
 
   /// Fills \p fs, forest \p f of a warm start's assembled donor, with single
-  /// leaves up to this forest's tree count: each a leaf at 0, with slopes or
-  /// fits of 0 where the leaf carries them and an empty mask where the
+  /// leaves up to this forest's tree count: each a leaf at 0, with slopes of
+  /// 0 where the leaf carries them and an empty mask where the
   /// forest has a mask channel, the tree a new fit's forest starts as.
   void appendSingleLeaves(ForestStateData& fs, size_t f) const {
-    bool params = CovariateLeafModel<L> || !fs.treeParams.empty();
+    bool params = L::hasVectorParams || !fs.treeParams.empty();
     while (fs.trees.size() < forests_[f].numTrees) {
       fs.trees.emplace_back(1);
       if (params) fs.treeParams.emplace_back(singleLeafParams(f), 0.0);
@@ -6719,13 +6467,11 @@ public:
     }
   }
 
-  /// The slopes or fits a single leaf of forest \p f carries: one per slope
-  /// of a linear leaf, one per row of a function leaf, none otherwise.
+  /// The slopes a single leaf of forest \p f carries: a linear leaf's, none
+  /// otherwise.
   size_t singleLeafParams(size_t f) const {
     if constexpr (L::hasVectorParams)
       return forests_[f].leaf.numParams() - 1;
-    else if constexpr (L::hasFunctionParams)
-      return data_.numObservations;
     (void) f;
     return 0;
   }
@@ -6973,12 +6719,11 @@ public:
   /// Whether a state's leaf-covariate calibration block fits this forest's
   /// leaf: absent, or one finite center and one scale per designated column,
   /// the scale finite and positive or, for a column without spread, not a
-  /// number; and under gp absent or, beside the centers, one finite positive
-  /// lengthscale per column. A leaf without covariates takes no block.
+  /// number. A leaf without covariates takes no block.
   static bool leafCalibrationIsValid(const Forest<L, ResidT>& forest,
                                      const ForestStateData& fs) {
     std::size_t q = 0;
-    if constexpr (CovariateLeafModel<L>)
+    if constexpr (L::hasVectorParams)
       q = forest.leaf.numCovariates();
     else
       (void) forest;
@@ -6994,13 +6739,6 @@ public:
             !(std::isnan(scale) || (std::isfinite(scale) && scale > 0.0)))
           return false;
       }
-    }
-    if (!fs.leafLengthscales.empty()) {
-      if (!L::hasFunctionParams || !haveCenters ||
-          fs.leafLengthscales.size() != q)
-        return false;
-      for (double l : fs.leafLengthscales)
-        if (!std::isfinite(l) || !(l > 0.0)) return false;
     }
     return true;
   }
@@ -7074,11 +6812,10 @@ public:
 
   /// Installs a state stateIsValid accepted; false only on the invariant
   /// violation of a validated tree failing to rebuild. The model is this
-  /// chain's and stays: the response transform, the leaf scale, a supplied
-  /// gp lengthscale, and every scalar, amplitude and amplitude variance the
-  /// chain holds fixed; so does the leaf covariates' standardization, which
-  /// is data, with a gp leaf's heuristic lengthscales. Every value goes in as
-  /// stored, a number on the internal scale read against this chain's
+  /// chain's and stays: the response transform, the leaf scale, and every
+  /// scalar, amplitude and amplitude variance the chain holds fixed; so does
+  /// the leaf covariates' standardization, which is data. Every value goes in
+  /// as stored, a number on the internal scale read against this chain's
   /// transform and standardization; neither the transform nor the
   /// standardization the state records is read, so a state from another one
   /// is not converted: a linear leaf's slopes go in as stored. A chain whose
@@ -7159,27 +6896,13 @@ public:
   /// The first forest's leaf standardization, its mark read at the rows
   /// \p markRows reads.
   LeafStandardization leafStandardization(const LeafRows& markRows) const
-    requires CovariateLeafModel<L>
+    requires VectorLeafModel<L>
   {
     return forests_[0].leaf.standardization(markRows);
   }
   /// The case weights in force, the host's, which every chain shares.
   const double* weights() const { return weights_; }
 
-  /// This chain's GP fallback census, summed over its forests. Zero for every
-  /// leaf model without a size cap, which is every one but the GP leaf.
-  GPFallbackTally gpFallbackTally() const {
-    GPFallbackTally total;
-    if constexpr (L::hasFunctionParams)
-      for (const Forest<L, ResidT>& forest : forests_)
-        total.add(forest.leaf.fallbackTally());
-    return total;
-  }
-  void resetGPFallbackTally() {
-    if constexpr (L::hasFunctionParams)
-      for (Forest<L, ResidT>& forest : forests_)
-        forest.leaf.resetFallbackTally();
-  }
   /// On the original response scale, symmetric with setSigma.
   double sigma() const { return sigma_ * response_->sigmaScale(); }
   /// What the variance surface is multiplied by to read on the original
@@ -7242,11 +6965,10 @@ private:
   /// left child there again, which leaves a child with no row, then run tree
   /// 0's parameter draw exactly as a sweep does (updateK forced on) and report
   /// the k accounting the chi-k draw consumes. The stranded empty leaf must
-  /// contribute nothing to the leaf count or the sum of squares, matching the
-  /// function-leaf path. No public mutation strands an empty leaf, so this
-  /// fabricates one.
-  FunctionLeafDrawStats accountStrandedLeafKStats(int32_t variableIndex,
-                                                  int32_t splitIndex) {
+  /// contribute nothing to the leaf count or the sum of squares. No public
+  /// mutation strands an empty leaf, so this fabricates one.
+  std::pair<double, double> accountStrandedLeafKStats(int32_t variableIndex,
+                                                      int32_t splitIndex) {
     Forest<L, ResidT>& forest = forests_[0];
     Tree& tree = forest.trees[0];
     const double* residual = response_->workingResponse();
@@ -7264,13 +6986,14 @@ private:
     forest.updateK = true;
     forest.kSumSquaredParams = 0.0;
     forest.kNumLeaves = 0.0;
-    if constexpr (readsSums<L>) sumLeaves(forest, 0, residual, weights);
-    if constexpr (CovariateLeafModel<L>)
+    if constexpr (scoresFromSums<L>)
+      sumLeaves(forest, 0, residual, weights);
+    else
       std::copy(residual, residual + n, forest.treeY.begin());
 
     std::vector<double> fits(n, 0.0);
     sampleParametersAndSetFits(forest, 0, fits.data());
-    return FunctionLeafDrawStats{forest.kSumSquaredParams, forest.kNumLeaves};
+    return {forest.kSumSquaredParams, forest.kNumLeaves};
   }
 
   /// Test hook: for each of forest 0's trees, run the stock
@@ -7338,39 +7061,6 @@ private:
     for (FlatNode& node : tree)
       if (flatKindOf(node) == FlatKind::leaf)
         node.value = node.value * ratio + perTree;
-  }
-
-  /// One saved tree's side channel into other response units: a linear
-  /// leaf's slopes by the ratio; on a gp leaf each block's constant or
-  /// kernel weights by it, the block being [0, constant] or [count, alpha,
-  /// rows], and a channel that does not walk left untouched. offsets is
-  /// scratch.
-  void convertSavedParamUnits(std::size_t f, const std::vector<FlatNode>& tree,
-                              std::vector<double>& params, double ratio,
-                              std::vector<std::size_t>& offsets) const {
-    if constexpr (L::hasVectorParams) {
-      (void) f;
-      (void) tree;
-      (void) offsets;
-      for (double& slope : params) slope *= ratio;
-    } else if constexpr (L::hasFunctionParams) {
-      if (!computeFunctionBlockOffsets(params.data(), params.size(),
-                                       (tree.size() + 1) / 2,
-                                       forests_[f].leaf.numCovariates(),
-                                       offsets))
-        return;
-      for (std::size_t offset : offsets) {
-        std::size_t count = static_cast<std::size_t>(params[offset]);
-        std::size_t width = count == 0 ? 1 : count;
-        for (std::size_t j = 1; j <= width; ++j) params[offset + j] *= ratio;
-      }
-    } else {
-      (void) f;
-      (void) tree;
-      (void) params;
-      (void) ratio;
-      (void) offsets;
-    }
   }
 
   /// What each variance tree's leaf factor is multiplied by when the response
@@ -7822,8 +7512,6 @@ private:
       }
     return tree;
   }
-  /// A function-valued leaf's block is worked out again from the fits and the
-  /// covariates in force: between runs no draw's cache is fresh.
   FlatTree flatTree(LiveTrees, Forest<L, ResidT>& forest, size_t t,
                     PredictScratch& scratch) {
     flattenTree(forest, t, scratch.flat, scratch.counts, &scratch.slopes,
@@ -7849,7 +7537,7 @@ private:
     misc_setVectorToConstant(out, numRows, 0.0);
     const Add add{out};
     forEachTree(self, source, forest, scratch, [&](const FlatTree& tree) {
-      if constexpr (!CovariateLeafModel<L>) {
+      if constexpr (leafIsConstant) {
         replayConstantLeaves(tree, columns, numRows, add);
       } else {
         const L& leaf = forest.leaf;
@@ -7857,19 +7545,7 @@ private:
           columns, leaf.covariateColumns().data(),
           leaf.covariateMeans().data(), leaf.covariateSds().data(),
           leaf.numCovariates()};
-        if constexpr (L::hasVectorParams) {
-          replayLinearLeaves(tree, covariates, numRows, add);
-        } else {
-          // the counts are good by construction or by stateIsValid
-          computeFunctionBlockOffsets(
-            tree.sideChannel.data(), tree.sideChannel.size(),
-            (tree.nodes.size() + 1) / 2, covariates.count,
-            scratch.blockOffsets);
-          scratch.uStar.resize(covariates.count);
-          replayFunctionLeaves(tree, covariates, leaf.lengthscales().data(),
-                               scratch.blockOffsets.data(),
-                               scratch.uStar.data(), numRows, add);
-        }
+        replayLinearLeaves(tree, covariates, numRows, add);
       }
     });
   }
@@ -7923,18 +7599,11 @@ private:
 
   /// Tree t's fit by test row, counted from test row \p begin: a tree's fit as
   /// withTreeFits hands it, read from the leaf values the tree holds at the
-  /// leaf \p leafOf gives each test row, so counted. For a function-valued leaf
-  /// those are what its last draw cached.
+  /// leaf \p leafOf gives each test row, so counted.
   template <typename LeafOf>
   auto testFitByRow(const Forest<L, ResidT>& forest, size_t t, LeafOf leafOf,
                     size_t begin) const {
-    if constexpr (L::hasFunctionParams)
-      return [&leaf = forest.leaf, &tree = forest.trees[t], leafOf,
-              begin](size_t i) BARTCORE_ALWAYS_INLINE {
-        return leaf.fitForTestObservationForNode(
-          tree, static_cast<int32_t>(leafOf(i)), begin + i);
-      };
-    else if constexpr (L::hasVectorParams)
+    if constexpr (L::hasVectorParams)
       return [&leaf = forest.leaf, params = forest.paramsByTree[t].data(),
               stride = forest.leaf.numParams(), leafOf,
               begin](size_t i) BARTCORE_ALWAYS_INLINE {
@@ -7946,39 +7615,36 @@ private:
                          forest.muByTree[t].size()};
   }
 
-  /// Adds the fits at the test rows of forest's trees [\p first, \p last) into
-  /// its test total, in tree order, once the rows of those marked are routed
-  /// again. A function-valued leaf's next draw writes over what the last one
-  /// cached, so its trees come one at a time, each before the next is drawn.
-  void addTestFits(Forest<L, ResidT>& forest, size_t first, size_t last) {
+  /// Adds the fits at the test rows of forest's trees into its test total, in
+  /// tree order, once the rows of those marked are routed again.
+  void addTestFits(Forest<L, ResidT>& forest) {
     BARTCORE_COUNT_PATH(L, Path::testFitsGathered);
     foldOverTestRows(
-      forest.testLeaves, forest.trees, first, last,
+      forest.testLeaves, forest.trees,
       [&](const auto& rowsOf, size_t begin, size_t end) {
         foldFits<std::plus<>>(
-          last - first, end - begin,
-          [&](size_t k) {
-            return testFitByRow(forest, first + k,
-                                LeafOfRow{rowsOf(first + k) + begin}, begin);
+          forest.numTrees, end - begin,
+          [&](size_t t) {
+            return testFitByRow(forest, t, LeafOfRow{rowsOf(t) + begin}, begin);
           },
           forest.totalTestFits.data() + begin);
       });
   }
 
-  /// Routes the test rows of the marked trees of [\p first, \p last), of those
-  /// \p map is for, and calls fold(rowsOf, begin, end) for ranges that cover
-  /// the test rows once, rowsOf(t) being tree t's leaf by test row
-  /// (LeafMap::withRows). Leaves none of the trees marked.
+  /// Routes the test rows of the marked trees of \p trees, those \p map is for,
+  /// and calls fold(rowsOf, begin, end) for ranges that cover the test rows
+  /// once, rowsOf(t) being tree t's leaf by test row (LeafMap::withRows).
+  /// Leaves no tree marked.
   template <typename Fold>
   void foldOverTestRows(TestLeafMap& map, const std::vector<Tree>& trees,
-                        size_t first, size_t last, const Fold& fold) {
-    map.provideFor(trees, first, last);
+                        const Fold& fold) {
+    map.provideFor(trees);
     splitTestRows([&](size_t begin, size_t end) {
-      map.route(data_, trees, first, last, begin, end);
+      map.route(data_, trees, begin, end);
       map.leafOf().withRows(
         [&](const auto& rowsOf) { fold(rowsOf, begin, end); });
     });
-    map.clearMarks(first, last);
+    map.clearMarks();
   }
 
   /// Recursive growth from the UNRESTRICTED prior: growth is Bernoulli in the
@@ -8003,7 +7669,7 @@ private:
 
   /// Sizes what the forest's fits are held in, every tree a single leaf at 0:
   /// the map of rows to leaves, and the constant leaf's node-indexed mu tables
-  /// or the vector and function leaves' dense slab.
+  /// or the vector leaves' dense slab.
   void initForestFitStorage(Forest<L, ResidT>& forest, size_t n) {
     forest.leafOf.reset(n, forest.numTrees);
     if constexpr (leafIsConstant)
@@ -8293,7 +7959,7 @@ private:
     for (std::size_t j = 0; j < vf.numTrees; ++j)
       recoverVarianceLeafValues(vf, j, factors[j]);
     foldOverTestRows(
-      vf.testLeaves, vf.trees, 0, vf.numTrees,
+      vf.testLeaves, vf.trees,
       [&](const auto& rowsOf, std::size_t begin, std::size_t end) {
         double* fits = vf.combinedVarianceTest.data() + begin;
         std::fill(fits, fits + (end - begin), 1.0);
@@ -8536,7 +8202,7 @@ private:
         withRowWeights(forestWeights, [&](auto weights) {
           rollAndSumLeaves(forest, t, forestY, weights);
         });
-    } else if constexpr (L::hasVectorParams) {
+    } else {
       (void) weightSumsStand;
       Tree& tree(forest.trees[t]);
       tree.bottomScratch.clear();
@@ -8551,33 +8217,7 @@ private:
             });
         });
       });
-    } else {
-      (void) weightSumsStand;
-      rollTreeResidual(forest, t, forestY);
-      sumLeavesPastCap(forest, t, forestWeights);
     }
-  }
-
-  /// Takes the sums of a function leaf's tree t that are read, those of leaves
-  /// past the size it takes a kernel to. A tree without one has no row listed.
-  void sumLeavesPastCap(Forest<L, ResidT>& forest, size_t t,
-                        const double* weights)
-    requires FunctionLeafModel<L>
-  {
-    Tree& tree(forest.trees[t]);
-    tree.bottomScratch.clear();
-    tree.fillBottom(0, tree.bottomScratch);
-    if (std::none_of(tree.bottomScratch.begin(), tree.bottomScratch.end(),
-                     [&](int32_t leaf) {
-                       return readsSumsOf(forest.leaf,
-                                          tree.at(leaf).numObservations);
-                     }))
-      return;
-    BARTCORE_COUNT_PATH(L, Path::leafSumsByLeaf);
-    MappedRows rows = treeRows(forest, t);
-    rows.choose(tree, 0);
-    sumLeavesRead(forest.leaf, tree, 0, rows.listLeaves(data_, tree),
-                  forest.treeY.data(), weights);
   }
 
   /// rollAndSetNodeAverages() of a constant leaf, for one kind of sum. Neither
@@ -8751,46 +8391,8 @@ private:
     paramByNode.resize(forest.trees[t].nodes.size(), 0.0);
   }
 
-  /// Function-valued leaves' per-leaf reporting values, indexed by arena
-  /// node id: the mean of the leaf's fits (fits indexed by observation),
-  /// zero for empty leaves. FlatNode.value carries this for reporting; the
-  /// saved side channel serves prediction.
-  void functionLeafValues(Forest<L, ResidT>& forest, size_t t,
-                          const double* fits,
-                          std::vector<double>& valueByNode) {
-    Tree& tree(forest.trees[t]);
-    valueByNode.assign(tree.nodes.size(), 0.0);
-    forest.leafOf.withRows([&](auto rowsOf) {
-      const LeafOfRow leafOf{rowsOf(t)};
-      for (size_t i = 0; i < data_.numObservations; ++i)
-        valueByNode[leafOf(i)] += fits[i];
-    });
-    tree.bottomScratch.clear();
-    tree.fillBottom(0, tree.bottomScratch);
-    for (int32_t leaf : tree.bottomScratch)
-      if (!tree.leafIsEmpty(leaf))
-        valueByNode[static_cast<size_t>(leaf)] /=
-          static_cast<double>(tree.at(leaf).numObservations);
-  }
-
-  /// Gives a constant leaf's tree t its leaf values, and a function leaf's,
-  /// which start cold, a fit of 0 at every row, \p paramByNode then being all
-  /// zeros.
-  void setTreeFitsFromParameters(Forest<L, ResidT>& forest, size_t t,
-                                 const std::vector<double>& paramByNode) {
-    if constexpr (leafIsConstant) {
-      setLeafTable(forest.muByTree[t], paramByNode);
-    } else {
-      assert(std::all_of(paramByNode.begin(), paramByNode.end(),
-                         [](double param) { return param == 0.0; }));
-      const size_t n = data_.numObservations;
-      misc_setVectorToConstant(forest.treeFits.data() + t * n, n, 0.0);
-    }
-  }
-
-  /// The vector-parameter sibling of setTreeFitsFromParameters: each row's fit
-  /// evaluates its leaf's block against the leaf model's current covariates.
-  /// Allocates nothing.
+  /// Writes a vector leaf's tree t's fits from \p paramByNode, its blocks by
+  /// node, against the leaf model's current covariates. Allocates nothing.
   void setTreeFitsFromParameterBlocks(Forest<L, ResidT>& forest, size_t t,
                                       const std::vector<double>& paramByNode)
     requires VectorLeafModel<L>
@@ -8874,7 +8476,7 @@ private:
   /// non-null, receives numTrees shifts, zero for a tree that declined.
   bool drawLevelShift(Forest<L, ResidT>& forest, double* shiftOut = nullptr) {
     if constexpr (!leafIsConstant) {
-      // a vector or function leaf keeps its fits in the dense slab, which the
+      // a vector leaf keeps its fits in the dense slab, which the
       // residual roll and the totalFits rebuild both read, so a shift written
       // to the parameter block alone would cancel itself: out of scope here
       (void) forest;
@@ -9382,26 +8984,7 @@ private:
     bottoms.clear();
     tree.fillBottom(0, bottoms);
 
-    if constexpr (L::hasFunctionParams) {
-      // function-valued draws land one value per member observation directly
-      // in `fits` (the fits ARE the parameters); the per-node prediction cache
-      // filled by the draws serves the test rows while this tree's rows
-      // stay where they are
-      forest.leaf.beginTreeDraw(tree);
-      forEachLeafOf(forest, t,
-                    [&](int32_t leaf, const index_t* rows, size_t) {
-        FunctionLeafDrawStats stats = forest.leaf.drawFromPosteriorForNode(
-          rng_, tree, rows, forest.treeY.data(), response_->workingWeights(),
-          forest.k, sigma_ * sigma_, leaf, fits);
-        if (forest.updateK) {
-          if (factored)
-            forest.kSumSquaredParams += stats.sumSquaredParams / (factor * factor);
-          else
-            forest.kSumSquaredParams += stats.sumSquaredParams;
-          forest.kNumLeaves += stats.numParams;
-        }
-      });
-    } else if constexpr (!L::hasVectorParams) {
+    if constexpr (leafIsConstant) {
       // the constant leaf fills its mu table only
       (void) fits;
       std::vector<double>& mu(forest.muByTree[t]);
@@ -9425,7 +9008,7 @@ private:
           mu[static_cast<size_t>(i)] = param;
 
           // a forced-zero empty leaf is not a draw from the k-scaled prior, so
-          // it carries no information about k; skip it as the function path does
+          // it carries no information about k
           if (forest.updateK && node.numObservations > 0) {
             if (factored) {
               double standardized = param / factor;
@@ -9456,7 +9039,7 @@ private:
             forest.k, sigma_ * sigma_, leaf, params);
 
         // a forced-zero empty leaf is not a draw from the k-scaled prior, so
-        // it carries no information about k; skip it as the function path does
+        // it carries no information about k
         if (forest.updateK && count > 0) {
           // every coordinate shares the scale / k prior sd, so the scaled-chi
           // posterior accumulates them all, the leaf count scaled to match

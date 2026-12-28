@@ -273,7 +273,6 @@ void testSamplerRefusals(Samplers& samplers) {
                "the R sampler's $setResponse, or make a new sampler",
                "bridge: a binomial response refuses one vector");
 
-  bartcore_bridge::refuseSavedGPDrawReanchor(*gaussian, "e", 1);
   bartcore_bridge::refuseChainOffsetRederivation(*gaussian, "e", 1);
   bartcore_bridge::refuseEmptyTreeStore(*gaussian, "e");
   SamplerOptions keeping;
@@ -833,10 +832,9 @@ void testSpecCoverage(const Samplers& samplers) {
           empty.levelGibbs == plain.levelGibbs &&
           empty.rescaleTrees == plain.rescaleTrees &&
           empty.freshLatentsAfterChange == plain.freshLatentsAfterChange &&
-          empty.gpMaxLeafSize == plain.gpMaxLeafSize &&
           empty.numVarianceTrees == 0 && empty.numBlocks == 0 &&
           empty.interactionMaxOrder == 0 && empty.activeRows == nullptr &&
-          !empty.tooFewUnitsIn && !empty.gpLeaves && !empty.fp32Residual,
+          !empty.tooFewUnitsIn && !empty.fp32Residual,
         "spec coverage: an empty extension adds nothing");
 }
 
@@ -876,13 +874,12 @@ void testExtensionCoverage(const Samplers& samplers) {
   const std::size_t covariates[1] = { 1 }, columns[2] = { 1, 0 };
   const std::size_t pairs[2] = { 0, 1 }, trees[2] = { 2, 4 };
   const std::int32_t blockOf[p] = { 0, 1 };
-  const double lengthscales[1] = { 0.6 };
+  const double centers[1] = { 0.6 };
   const std::int8_t directions[p] = { 1, 0 };
   const std::uint8_t missingSeen[p] = { 1, 0 };
   const std::vector<std::vector<double>> points(p), mass(p);
   bartcore_bridge::SpecExtension& extension = given.extension;
-  extension.leaf = { DBARTS_LEAF_GP, covariates, 1, lengthscales, 99,
-                     directions, 1 };
+  extension.leaf = { DBARTS_LEAF_LINEAR, covariates, 1, directions, 1 };
   extension.columns = columns;
   extension.numColumns = 2;
   extension.interactions = { 3, pairs, 1 };
@@ -892,7 +889,7 @@ void testExtensionCoverage(const Samplers& samplers) {
   extension.variance = { 5, 0.8, 1.3, columns, 1, &ownMoves };
   extension.recreation.missingSeen = missingSeen;
   extension.recreation.cutGrid = { &points, &mass };
-  extension.recreation.standardization.centers = lengthscales;
+  extension.recreation.standardization.centers = centers;
   extension.activeRows = given.status.data();
   extension.tooFewUnitsIn = 1;
   bartcore_bridge::SamplerBuild build;
@@ -915,10 +912,8 @@ void testExtensionCoverage(const Samplers& samplers) {
           build.varianceMoves().levelGibbs == bartcore::LevelGibbsMode::off,
         "extension coverage: a forest states its own moves or takes the "
         "sampler's");
-  check(options.gpLeaves && options.leafCovariateColumns == covariates &&
+  check(options.leafCovariateColumns == covariates &&
           options.numLeafCovariates == 1 &&
-          options.gpLengthscales == lengthscales &&
-          options.gpMaxLeafSize == 99 &&
           options.monotoneDirections == directions &&
           options.monotonePrior == 1,
         "extension coverage: the leaves");
@@ -936,7 +931,7 @@ void testExtensionCoverage(const Samplers& samplers) {
   check(options.missingSeen == missingSeen &&
           options.suppliedCutGrid.points == &points &&
           options.suppliedCutGrid.mass == &mass &&
-          options.suppliedStandardization.centers == lengthscales &&
+          options.suppliedStandardization.centers == centers &&
           options.activeRows == given.status.data() && options.tooFewUnitsIn,
         "extension coverage: what only R states");
 }

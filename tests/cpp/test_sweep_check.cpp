@@ -176,7 +176,7 @@ void checkDetection(Chain<L, R>& chain, size_t numForests,
       }
     }
     // an amplitude coupling is a constant-leaf model
-    if constexpr (!CovariateLeafModel<L>) {
+    if constexpr (!VectorLeafModel<L>) {
       if (hasAmplitudes) {
         std::vector<double>& values = TestPeer::amplitudes(chain);
         for (size_t j : {size_t(0), values.size() - 1}) {
@@ -241,9 +241,6 @@ void testDetection() {
   linear.leafCovariateColumns = covariates;
   linear.numLeafCovariates = 1;
   detectionOverLeaf<LinearGaussianLeaf>(data, linear, "linear leaf", 104);
-  SamplerOptions gp = linear;
-  gp.gpMaxLeafSize = 100;
-  detectionOverLeaf<GPGaussianLeaf>(data, gp, "gp leaf", 105);
   SamplerOptions fixedK = drawn;
   fixedK.updateK = false;
   detectionOverLeaf<ConstantGaussianLeaf>(data, fixedK, "fixed k", 106);
@@ -701,7 +698,7 @@ void testDivergence() {
     destroyRngs(rngs);
   }
   {
-    // the linear and gp leaves draw exactly 0 at k = Inf as well
+    // the linear leaf draws exactly 0 at k = Inf as well
     const std::size_t covariates[] = {0};
     SamplerOptions linear = flat;
     linear.leafCovariateColumns = covariates;
@@ -712,14 +709,6 @@ void testDivergence() {
     fromInfiniteK(*linearSampler);
     check(reportsChains(*linearSampler, {1}),
           "divergence: only chain 2 is flagged on a linear leaf");
-    destroyRngs(rngs);
-    SamplerOptions gp = linear;
-    gp.gpMaxLeafSize = 100;
-    auto gpSampler = buildSampler<Sampler<GPGaussianLeaf>>(
-      data, data.y.data(), ResponseFamily::gaussian, gp, rngs, 177);
-    fromInfiniteK(*gpSampler);
-    check(reportsChains(*gpSampler, {1}),
-          "divergence: only chain 2 is flagged on a gp leaf");
     destroyRngs(rngs);
   }
   {
@@ -914,9 +903,6 @@ void testTestPredictions() {
   linear.numLeafCovariates = 1;
   checkTestPredictions<Sampler<LinearGaussianLeaf>>(data, linear, 182,
                                                     "linear leaf");
-  SamplerOptions gp = linear;
-  gp.gpMaxLeafSize = 100;
-  checkTestPredictions<Sampler<GPGaussianLeaf>>(data, gp, 183, "gp leaf");
   SamplerOptions variance = drawn;
   variance.numVarianceTrees = 3;
   checkTestPredictions<ConstantLeafSampler>(data, variance, 184,

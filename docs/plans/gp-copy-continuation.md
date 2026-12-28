@@ -1,6 +1,6 @@
 # gp-copy-continuation: gp leaves compute over members in observation order
 
-Status: LANDED 2026-10-09 (f9674313)
+Status: LANDED 2026-10-09 (f9674313). The leaves came out of the package on 2026-12-27 (dec-B1098).
 
 agent: opus implementer, one; blind critique of this plan first; one opus reviewer who runs the mutants below.
 rng: SHIFTING for every fit with gp leaves: a leaf under the size cap whose members the tree holds out of
@@ -24,7 +24,7 @@ on the history-dependent order of the tree's span. No state format, C API or fac
   ([`Chain::rebuildLiveForest`](../../src/bartcore/chain.hpp), [`Tree::initialize`](../../src/bartcore/tree.hpp),
   retired: [`Tree::repartitionSubtree`](../../src/bartcore/tree.hpp)), while the live order comes from
   [`partitionRows`](../../src/bartcore/rowtest.hpp)'s unstable swap partition.
-  [`GPGaussianLeaf::drawFromPosteriorForNode`](../../src/bartcore/model.hpp) builds the kernel and its
+  retired: [`GPGaussianLeaf::drawFromPosteriorForNode`](../../src/bartcore/model.hpp) builds the kernel and its
   Cholesky factor in member order and assigns standard normals by position, so a permuted span is a different
   valid draw. Everything else a restore carries (generators, lengthscales, standardization, k, sigma) is exact:
   handing the copy the source's span order alone makes it continue to 2.4e-15.
@@ -51,19 +51,19 @@ on the history-dependent order of the tree's span. No state format, C API or fac
 
 - No state format, C API ([dbarts.h](../../inst/include/dbarts/dbarts.h)), facade virtual or R surface change.
   The public entry points of `GPGaussianLeaf` and the
-  [`FunctionLeafModel`](../../src/bartcore/model.hpp) concept keep their signatures.
+  retired: [`FunctionLeafModel`](../../src/bartcore/model.hpp) concept keep their signatures.
 - States and saved trees written before the change install and replay unchanged: fits are stored per
   observation, and each saved leaf block carries its own alpha and rows in a matching order.
 - Over the cap nothing changes: the constant fallback reads the tree's span as today and pays no sort.
 - No allocation per call in steady state: the scratch keeps its capacity, as `cholV_` and the rest do.
-- Out of scope: [`Chain::functionLeafValues`](../../src/bartcore/chain.hpp) sums a leaf's fits in span order
+- Out of scope: retired: [`Chain::functionLeafValues`](../../src/bartcore/chain.hpp) sums a leaf's fits in span order
   for the flat record's per-leaf mean; a copy differs there by rounding only, inside the tolerance below.
 - No NEWS: gp leaves are new in 1.0-0. No help change: the copy, setState and state items already say "to
   the last few digits, not bitwise", which this makes true for gp.
 
 ## Change
 
-All in [`GPGaussianLeaf`](../../src/bartcore/model.hpp).
+All in retired: [`GPGaussianLeaf`](../../src/bartcore/model.hpp).
 
 1. Sorted scratch. A private `mutable std::vector<index_t> memberScratch_` and a helper
    `const index_t* sortedMembers(const Tree&, const Node&, std::size_t numObs) const` that copies the span into
@@ -71,28 +71,28 @@ All in [`GPGaussianLeaf`](../../src/bartcore/model.hpp).
    min(maxLeafSize_, n) in `initialize`), so after the first sweep it never allocates. One live pointer at a
    time: no caller nests two calls.
 2. Entry points, each after its empty and over-cap branches and before anything reads members:
-   - [`GPGaussianLeaf::logIntegratedLikelihoodForNode`](../../src/bartcore/model.hpp) (score);
-   - [`GPGaussianLeaf::drawFromPosteriorForNode`](../../src/bartcore/model.hpp) (posterior draw);
-   - [`GPGaussianLeaf::drawFromPriorForNode`](../../src/bartcore/model.hpp) (prior draw);
-   - [`GPGaussianLeaf::appendLeafBlock`](../../src/bartcore/model.hpp) (flatten and live predict between runs).
+   - retired: [`GPGaussianLeaf::logIntegratedLikelihoodForNode`](../../src/bartcore/model.hpp) (score);
+   - retired: [`GPGaussianLeaf::drawFromPosteriorForNode`](../../src/bartcore/model.hpp) (posterior draw);
+   - retired: [`GPGaussianLeaf::drawFromPriorForNode`](../../src/bartcore/model.hpp) (prior draw);
+   - retired: [`GPGaussianLeaf::appendLeafBlock`](../../src/bartcore/model.hpp) (flatten and live predict between runs).
 
    Each passes the sorted pointer down. `fits[members[r]]` writes are unchanged in meaning.
 3. Helpers take `const index_t* members` in place of `(tree, node)`:
-   [`GPGaussianLeaf::gatherLeafCovariates`](../../src/bartcore/model.hpp),
-   [`GPGaussianLeaf::appendLeafRows`](../../src/bartcore/model.hpp),
+   retired: [`GPGaussianLeaf::gatherLeafCovariates`](../../src/bartcore/model.hpp),
+   retired: [`GPGaussianLeaf::appendLeafRows`](../../src/bartcore/model.hpp),
    retired: [`GPGaussianLeaf::cachedKernelForNode`](../../src/bartcore/model.hpp) (the entry key is the sorted list),
-   [`GPGaussianLeaf::kernelAndFactorForNode`](../../src/bartcore/model.hpp),
-   [`GPGaussianLeaf::logIntegratedLikelihoodOverPositiveWeights`](../../src/bartcore/model.hpp) and
+   retired: [`GPGaussianLeaf::kernelAndFactorForNode`](../../src/bartcore/model.hpp),
+   retired: [`GPGaussianLeaf::logIntegratedLikelihoodOverPositiveWeights`](../../src/bartcore/model.hpp) and
    retired: [`GPGaussianLeaf::drawFromPosteriorOverPositiveWeights`](../../src/bartcore/model.hpp) (`positiveScratch_`
    offsets index the sorted list; that draw is gone, folded into
-   [`GPGaussianLeaf::drawByMatheronsRule`](../../src/bartcore/model.hpp) on 2026-12-12). `anyZeroWeight` is order-free and may keep reading the span. Keep the two
-   lines mutation-battery.R's ["poison 16"](../../benchmarks/R/mutation-battery.R) matches
+   retired: [`GPGaussianLeaf::drawByMatheronsRule`](../../src/bartcore/model.hpp) on 2026-12-12). `anyZeroWeight` is order-free and may keep reading the span. Keep the two
+   lines mutation-battery.R's retired: ["poison 16"](../../benchmarks/R/mutation-battery.R) matches
    (`double w = ... weights[i];` then `double noise = residualVariance / w;`) textually intact, or re-match m16.
 4. Draw cache. A `mutable std::vector<index_t> memberBuffer_` parallel to `alphaBuffer_`:
-   [`GPGaussianLeaf::cacheAlphaForNode`](../../src/bartcore/model.hpp) takes the sorted pointer and appends it at
-   the alpha's offset; [`GPGaussianLeaf::beginTreeDraw`](../../src/bartcore/model.hpp) clears both, capacity
-   kept. [`GPGaussianLeaf::fitForTestObservationForNode`](../../src/bartcore/model.hpp) and
-   [`GPGaussianLeaf::appendLeafBlockFromCache`](../../src/bartcore/model.hpp) read members from `memberBuffer_`,
+   retired: [`GPGaussianLeaf::cacheAlphaForNode`](../../src/bartcore/model.hpp) takes the sorted pointer and appends it at
+   the alpha's offset; retired: [`GPGaussianLeaf::beginTreeDraw`](../../src/bartcore/model.hpp) clears both, capacity
+   kept. retired: [`GPGaussianLeaf::fitForTestObservationForNode`](../../src/bartcore/model.hpp) and
+   retired: [`GPGaussianLeaf::appendLeafBlockFromCache`](../../src/bartcore/model.hpp) read members from `memberBuffer_`,
    never from the tree. The test-row pool reads both buffers concurrently after the tree's draws, as it reads
    `alphaBuffer_` today; nothing writes them meanwhile.
 5. Eviction. `evictStaleKernelEntries` compares an entry with the node's members in sorted order (sort the span
@@ -115,18 +115,18 @@ order, so replays still bit-match the live test fits.
 tests/cpp ([test_model.cpp](../../tests/cpp/test_model.cpp)):
 - New `testGPLeafMemberOrder`: two leaves initialized alike over trees holding the same members, one in
   identity order and one shuffled, with test rows built as in
-  [`testGPLeafFormats`](../../tests/cpp/test_model.cpp). At 8 members (no kernel cache) and 48 (cache
+  retired: [`testGPLeafFormats`](../../tests/cpp/test_model.cpp). At 8 members (no kernel cache) and 48 (cache
   engaged, cap 60), unit weights, positive weights and weights with zeros: score bitwise equal; posterior and
   prior draws from identically seeded generators give bitwise equal fits per observation and equal draw stats;
   every test row's fit bitwise equal; `appendLeafBlockFromCache` and `appendLeafBlock` blocks bitwise equal. A
   second score on the shuffled tree after reshuffling the span serves the cached kernel bitwise. Over the cap:
   one normal consumed, fits uniform.
-- [`testGPLeafKernelCache`](../../tests/cpp/test_model.cpp): its state round trip now asserts continuation.
+- retired: [`testGPLeafKernelCache`](../../tests/cpp/test_model.cpp): its state round trip now asserts continuation.
   After `cold.setState(state)` both samplers run 5 sweeps; fits and sigma agree to 1e-12. Its header comment and
   the "Only the install is asserted" comment are rewritten: a restored clone now draws over the same order.
 
 tinytest:
-- [test-gp-leaves.R](../../inst/tinytest/test-gp-leaves.R), a new section from paths.R and paths2.R, in
+- [inst/tinytest/test-gp-leaves.R:1-513](https://github.com/vdorie/dbarts/blob/fb536f0ab73b54067b4bd8aa495336da11091d43/inst/tinytest/test-gp-leaves.R#L1-L513), a new section from paths.R and paths2.R, in
   process: n = 150, 15 trees, test rows, `n.chains = 2L, n.threads = 2L`; cases plain, weights with zeros, and
   probit. For each, an uninterrupted twin runs 3 + 10 draws; copy (with `updateState` TRUE and FALSE), setState
   into a sampler of another seed, and saveRDS/readRDS after `storeState` each continue it: train and test
@@ -140,8 +140,8 @@ tinytest:
 ## Baselines
 
 - Moves: [equivalence.R](../../benchmarks/R/equivalence.R)'s two gp scenarios,
-  ["GP leaves with a chi hyperprior"](../../benchmarks/R/equivalence.R) (gp) and
-  ["GP leaves under NON-UNIT weights"](../../benchmarks/R/equivalence.R) (wtgp), both in the current
+  retired: ["GP leaves with a chi hyperprior"](../../benchmarks/R/equivalence.R) (gp) and
+  retired: ["GP leaves under NON-UNIT weights"](../../benchmarks/R/equivalence.R) (wtgp), both in the current
   equivalence-deb3fe50 ([MANIFEST](../../benchmarks/baselines/MANIFEST)). The diagnosis's "no snapshot pins gp"
   holds for the snapshots, not for this baseline.
 - Does not move: the other 53 equivalence scenarios, bcf-equivalence-1b7d730c (15) and
@@ -176,12 +176,12 @@ the slice tip, each `--preclean` into its own library, one thread, one chain.
 ## Docs
 
 - [gp-leaves.md](../design/gp-leaves.md): a dated note after
-  [Stage 4 addendum: the kernel-cache pin's vehicle (2026-09-10)](../design/gp-leaves.md#stage-4-addendum-the-kernel-cache-pins-vehicle-2026-09-10)
+  [docs/design/gp-leaves.md:518-551](https://github.com/vdorie/dbarts/blob/fb536f0ab73b54067b4bd8aa495336da11091d43/docs/design/gp-leaves.md#L518-L551)
   says gp computations under the cap read members by observation index, so a restored clone continues and its
   kernel matches; the addendum's "depends on the member list's ORDER" and closing paragraph point to it.
-  [Stage 4 landing notes: kernel caching (2026-07-05)](../design/gp-leaves.md#stage-4-landing-notes-kernel-caching-2026-07-05)
-  ("values and order"), [Stage 1 landing notes (2026-07-04)](../design/gp-leaves.md#stage-1-landing-notes-2026-07-04)
-  ("f0's in row order first") and [Stage 2 landing notes (2026-07-04)](../design/gp-leaves.md#stage-2-landing-notes-2026-07-04)
+  [docs/design/gp-leaves.md:426-477](https://github.com/vdorie/dbarts/blob/fb536f0ab73b54067b4bd8aa495336da11091d43/docs/design/gp-leaves.md#L426-L477)
+  ("values and order"), [docs/design/gp-leaves.md:225-302](https://github.com/vdorie/dbarts/blob/fb536f0ab73b54067b4bd8aa495336da11091d43/docs/design/gp-leaves.md#L225-L302)
+  ("f0's in row order first") and [docs/design/gp-leaves.md:303-357](https://github.com/vdorie/dbarts/blob/fb536f0ab73b54067b4bd8aa495336da11091d43/docs/design/gp-leaves.md#L303-L357)
   ("member order") are restated.
 - The `testGPLeafKernelCache` comments (Tests). TODO's gp-copy-continuation item goes at landing.
 - None of the help changes (Constraints).

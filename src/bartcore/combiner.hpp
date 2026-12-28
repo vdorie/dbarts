@@ -53,16 +53,14 @@ struct ForestStateData {
   /// draws k, and an absent one leaves the forest's own. The leaf scale k
   /// divides is the destination's and is never carried.
   double k = std::numeric_limits<double>::quiet_NaN();
-  /// Leaf-covariate (linear and gp) leaves only: the standardization each
-  /// designated column's raw values are read through, one entry per column,
-  /// and under gp the kernel lengthscales. A predictor update keeps them
-  /// (the calibration is sticky), so a re-created sampler recomputing them
-  /// from the updated values would read the saved coefficients and kernels on
-  /// another scale. OPTIONAL and append-only: empty means absent, and an
+  /// Linear leaves only: the standardization each designated column's raw
+  /// values are read through, one entry per column. A predictor update keeps
+  /// it (the calibration is sticky), so a re-created sampler recomputing it
+  /// from the updated values would read the saved coefficients on another
+  /// scale. OPTIONAL and append-only: empty means absent, and an
   /// absent block leaves the destination's own constants. A warm start never
-  /// copies them; it reads the donor's trees on the destination's data.
+  /// copies it; it reads the donor's trees on the destination's data.
   std::vector<double> leafCovariateCenters, leafCovariateScales;
-  std::vector<double> leafLengthscales;
 };
 
 /// A forest's kept draws where the sampler stores them, as the saved blocks of
@@ -281,8 +279,8 @@ struct Forest {
   std::vector<ResidT> treeY;
   std::vector<double> paramByNode;
   // constant leaf only: each live tree's node-indexed leaf values, so tree t's
-  // fit for observation i is muByTree[t][leafOf.at(t, i)]. Empty for vector and
-  // function leaves, which keep the dense treeFits slab.
+  // fit for observation i is muByTree[t][leafOf.at(t, i)]. Empty for vector
+  // leaves, which keep the dense treeFits slab.
   std::vector<std::vector<double>> muByTree;
   // vector-parameter leaves: each live tree's parameter blocks, arena-
   // indexed with stride numParams and kept consistent with the tree's
@@ -1273,7 +1271,7 @@ protected:
 /// chain is.
 template <IntegrableLeafModel L, typename ResidT = double>
 struct AmplitudeForestCombiner : ForestCombiner<L, ResidT> {
-  static_assert(!CovariateLeafModel<L>,
+  static_assert(!L::hasVectorParams,
                 "an amplitude coupling is a constant-leaf model");
 
   /// numForests is the chain's own forest count, which sizes every per-forest
@@ -1967,7 +1965,7 @@ inline void softmaxLocationMajor(const double* raw, std::size_t n,
 /// row serves the caller's mask, or none, exactly as without this composition.
 template <IntegrableLeafModel L, typename ResidT = double>
 struct MultinomialForestCombiner : ForestCombiner<L, ResidT> {
-  static_assert(!CovariateLeafModel<L>,
+  static_assert(!L::hasVectorParams,
                 "multinomial is a constant-leaf model");
 
   MultinomialForestCombiner(const ColumnStore& data, const MultinomialSpec& spec)

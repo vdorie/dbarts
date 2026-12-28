@@ -286,7 +286,7 @@ dartSampler <- dbarts(
 expect_equal(dartSampler$model@prior.scale, 1.5)
 expect_true(all(is.finite(dartSampler$run(20L, 10L)$train)))
 
-# monotone / linear / gp accept it too
+# monotone / linear accept it too
 expect_equal(
   dbarts(
     xRef,
@@ -304,16 +304,6 @@ expect_equal(
     yRef,
     control = refControl(),
     leaf.prior = linear("x1", sd = 0.75),
-    n.trees = 20L
-  )$model@prior.scale,
-  1.5
-)
-expect_equal(
-  dbarts(
-    xRef,
-    yRef,
-    control = refControl(),
-    leaf.prior = gp("x1", sd = 0.75),
     n.trees = 20L
   )$model@prior.scale,
   1.5

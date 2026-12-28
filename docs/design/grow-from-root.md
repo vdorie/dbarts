@@ -165,7 +165,7 @@ with a full rebuild, and needs:
   already enforces. It writes a fresh Tree in place of the incumbent.
 - Interaction with the leaf-model concept: the constant leaf's per-cut
   accumulator is the three scalars measured here, and its integrated
-  likelihood is the closed form the prefix scan uses. Linear and GP leaves
+  likelihood is the closed form the prefix scan uses. Linear leaves
   replace the scalars with a small quadratic form (U'WU, U'Wz) per cut - the
   scan generalizes but each bin becomes a tiny matrix, connecting to the U'WU
   cache of linear-leaf-reuse.md. Constant leaf first; non-constant leaves are
@@ -307,7 +307,7 @@ score every shared partition alike.
 Surface: Sampler::growFromRoot fans across chains on the thread pool
 (thread-count-independent, single chain inline on R's stream); the R5 method
 dbartsSampler$growFromRoot(n.sweeps = 2L, updateState = FALSE) refuses linear
-and gp node priors; bart2 gains n.grow.sweeps = 0L at the initialization fork
+node priors; bart2 gains n.grow.sweeps = 0L at the initialization fork
 (0 keeps the prior-init default byte-identical; > 0 grows then samples as
 usual), mutually exclusive with warm.start. The composable cross-sampler
 workflow donor$growFromRoot(k) then target$installTrees(donor) reuses the

@@ -640,7 +640,7 @@ announceStartingSigma <- function(verbose, ...) {
 ## the engine refuses it with, so a fit reads the same refusal whether or not
 ## a starting sigma is estimated first. NA is a missing value and passes.
 refuseLeafCovariateInfinite <- function(data, leafPrior) {
-  if (!is(leafPrior, "dbartsLinearPrior") && !is(leafPrior, "dbartsGPPrior")) {
+  if (!is(leafPrior, "dbartsLinearPrior")) {
     return(invisible(NULL))
   }
   x <- dataPredictors(data)
@@ -653,8 +653,7 @@ refuseLeafCovariateInfinite <- function(data, leafPrior) {
           C_dbarts_bartcore_leafCovariateInfiniteMessage,
           engineData(data),
           as.integer(column),
-          as.integer(row),
-          is(leafPrior, "dbartsGPPrior")
+          as.integer(row)
         ),
         call. = FALSE
       )
@@ -1493,7 +1492,6 @@ resolveSamplerSpec <- function(
       "'split.probs' (a vector that is not uniform, or dart())" = variedSplitProbs,
       "'monotone'" = !is.null(monotoneDirections),
       "a linear leaf prior" = is(priors$leaf.prior, "dbartsLinearPrior"),
-      "a Gaussian-process leaf prior" = is(priors$leaf.prior, "dbartsGPPrior"),
       "a 'k' hyperprior" = is(priors$leaf.prior@k, "dbartsLeafHyperprior"),
       "a named leaf-prior 'sd'" = !is.null(priors$leaf.prior@prior.sd),
       "storage = \"single\"" = identical(control@storage, "single")
@@ -1602,18 +1600,10 @@ resolveSamplerSpec <- function(
     if (!is.null(monotoneDirections)) {
       stop("a variance forest is not supported with monotone constraints")
     }
-    if (
-      is(priors$leaf.prior, "dbartsLinearPrior") ||
-        is(priors$leaf.prior, "dbartsGPPrior")
-    ) {
+    if (is(priors$leaf.prior, "dbartsLinearPrior")) {
       stop(
-        "a variance forest is not supported with a ",
-        if (is(priors$leaf.prior, "dbartsLinearPrior")) {
-          "linear"
-        } else {
-          "Gaussian-process"
-        },
-        " leaf prior; it takes constant leaves only"
+        "a variance forest is not supported with a linear leaf prior; it ",
+        "takes constant leaves only"
       )
     }
     allColumns <- setequal(varianceColumns, seq_len(ncol(dataPredictors(data))))
@@ -1759,7 +1749,6 @@ resolveSamplerSpec <- function(
     unsupported <- c(
       "'monotone'" = !is.null(monotoneDirections),
       "a linear leaf prior" = is(priors$leaf.prior, "dbartsLinearPrior"),
-      "a Gaussian-process leaf prior" = is(priors$leaf.prior, "dbartsGPPrior"),
       # a forest with no basis stating no sd takes the fitting function's
       # leaf prior as one forest does; with none it has no forest
       "a 'k' hyperprior" = !shares &&

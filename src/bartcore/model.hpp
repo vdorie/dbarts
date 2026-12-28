@@ -53,17 +53,12 @@ namespace bartcore {
 /// splits the hierarchy below that: scalar models (one parameter per leaf) keep
 /// the scalar draw interface, vector models write numParams() doubles per leaf,
 /// evaluate fits per observation and mark a draw rounding sets for the chain's
-/// sweep check (drewInaccurateLeaf, cleared by clearInaccurateLeaves),
-/// function-valued models draw one value per member observation directly into
-/// the fit vector (the fits ARE the parameters). Chain code branches on the
-/// shape traits at compile time, so a scalar leaf model never instantiates the
-/// vector or function paths.
+/// sweep check (drewInaccurateLeaf, cleared by clearInaccurateLeaves). Chain
+/// code branches on the shape trait at compile time, so a scalar leaf model
+/// never instantiates the vector paths.
 template <typename L>
 concept LeafModelCore =
-  requires {
-    { L::hasVectorParams } -> std::convertible_to<bool>;
-    { L::hasFunctionParams } -> std::convertible_to<bool>;
-  };
+  requires { { L::hasVectorParams } -> std::convertible_to<bool>; };
 
 /// Leaf models scored from a node's own rows, \p rows, ascending: every one but
 /// a scalar leaf, which has all it reads in the node's sums.
@@ -77,7 +72,6 @@ concept RowScoredLeafModel = LeafModelCore<L> &&
 
 template <typename L>
 concept ScalarLeafModel = LeafModelCore<L> && !L::hasVectorParams &&
-  !L::hasFunctionParams &&
   requires(const L leaf, ext_rng* rng, const Tree& tree, const double* v,
            double d, std::int32_t node) {
     { leaf.logIntegratedLikelihoodForNode(tree, v, v, d, d, node) }
@@ -104,31 +98,6 @@ concept VectorLeafModel = RowScoredLeafModel<L> && L::hasVectorParams &&
     { leaf.drewInaccurateLeaf() } -> std::same_as<bool>;
     { mutableLeaf.clearInaccurateLeaves() } -> std::same_as<void>;
   };
-
-/// Sufficient statistics from one function-valued leaf draw, feeding the
-/// leaf-scale chi-squared update: the standardized sum of squares
-/// (f' C^-1 f for a GP draw, the squared value for a constant-fallback draw)
-/// in sumSquaredParams, and the draw's parameter count in numParams.
-struct FunctionLeafDrawStats {
-  double sumSquaredParams = 0.0;
-  double numParams = 0.0;
-};
-
-/// How much of a Gaussian-process fit was actually a Gaussian process: leaf
-/// evaluations reaching a GP entry point, and the ones that found the leaf
-/// over the size cap and scored or drew it as a constant leaf instead. A leaf
-/// too large for the cubic kernel math is a silent substitution otherwise -
-/// the fit is coherent, but it is not the model that was asked for - so the
-/// share is carried out to the caller. Zero on every non-GP leaf model.
-struct GPFallbackTally {
-  std::size_t evaluations = 0;
-  std::size_t fallbacks = 0;
-
-  void add(const GPFallbackTally& other) {
-    evaluations += other.evaluations;
-    fallbacks += other.fallbacks;
-  }
-};
 
 /// The counts of a run that took longer than the threshold: how many, and
 /// the slowest one's seconds, pair-union size and down-sets. A tally that has
@@ -159,33 +128,8 @@ struct SlowCountTally {
   }
 };
 
-/// Function-valued leaves: draws write one value per member observation into
-/// the caller's fit vector, so parameters need no per-tree storage. Test
-/// rows evaluate through a per-draw cache the chain resets with
-/// beginTreeDraw before each tree's parameter sweep.
 template <typename L>
-concept FunctionLeafModel = RowScoredLeafModel<L> && L::hasFunctionParams &&
-  requires(const L leaf, ext_rng* rng, const Tree& tree, const index_t* rows,
-           const double* v, double d, std::int32_t node, double* fits,
-           std::size_t i) {
-    { leaf.isConstantAt(i) } -> std::same_as<bool>;
-    { leaf.beginTreeDraw(tree) } -> std::same_as<void>;
-    { leaf.drawFromPosteriorForNode(rng, tree, rows, v, v, d, d, node, fits) }
-      -> std::same_as<FunctionLeafDrawStats>;
-    { leaf.drawFromPriorForNode(rng, tree, rows, d, node, fits) }
-      -> std::same_as<FunctionLeafDrawStats>;
-    { leaf.fitForTestObservationForNode(tree, node, i) }
-      -> std::same_as<double>;
-  };
-
-template <typename L>
-concept IntegrableLeafModel =
-  ScalarLeafModel<L> || VectorLeafModel<L> || FunctionLeafModel<L>;
-
-/// Leaf models that take covariates, standardized by constants the leaf holds
-/// and a data replacement may keep, derive again or supply.
-template <typename L>
-concept CovariateLeafModel = VectorLeafModel<L> || FunctionLeafModel<L>;
+concept IntegrableLeafModel = ScalarLeafModel<L> || VectorLeafModel<L>;
 
 /// A conjugate scale leaf: one positive variance factor per leaf, scored and
 /// drawn through the weighted sum of squared residuals over the node. It
@@ -198,7 +142,6 @@ concept CovariateLeafModel = VectorLeafModel<L> || FunctionLeafModel<L>;
 /// the scale path never instantiates in an existing sampler.
 template <typename L>
 concept ScaleLeafModel = RowScoredLeafModel<L> && !L::hasVectorParams &&
-  !L::hasFunctionParams &&
   requires(const L leaf, ext_rng* rng, const Tree& tree, const index_t* rows,
            const double* v, double d, std::int32_t node) {
     { leaf.drawFromPosteriorForNode(rng, tree, rows, v, v, d, d, node) }
@@ -289,7 +232,6 @@ concept NormalizedLeafModel =
 /// Constant Gaussian leaf: mu ~ N(0, (scale / k)^2), Gaussian likelihood.
 struct ConstantGaussianLeaf {
   static constexpr bool hasVectorParams = false;
-  static constexpr bool hasFunctionParams = false;
 
   double scale;  // nodeScale / sqrt(numTrees)
 
@@ -379,7 +321,6 @@ static_assert(ScalarLeafModel<ConstantGaussianLeaf>);
 /// the calibration collapses to the homoscedastic (nu, scale) exactly.
 struct ConstantVarianceLeaf {
   static constexpr bool hasVectorParams = false;
-  static constexpr bool hasFunctionParams = false;
 
   double degreesOfFreedom = 3.0;  // nu'
   double scale = 1.0;             // lambda'^2, variance scale
@@ -1871,7 +1812,6 @@ enum class MonotonePrior : std::uint8_t { leaf = 0, joint = 1 };
 
 struct MonotoneConstantGaussianLeaf {
   static constexpr bool hasVectorParams = false;
-  static constexpr bool hasFunctionParams = false;
 
   double scale = 0.0;
   const ColumnStore* data = nullptr;
@@ -2418,22 +2358,18 @@ static_assert(ScalarLeafModel<MonotoneConstantGaussianLeaf>);
 static_assert(TreeDrawLeafModel<MonotoneConstantGaussianLeaf>);
 static_assert(ParamScoringLeafModel<MonotoneConstantGaussianLeaf>);
 
-// ---- Dense linear-algebra primitives shared by the conjugate leaf models ---
+// ---- Dense linear-algebra primitives over row-major p x p storage ----------
 //
-// GPGaussianLeaf's kernel solves and LinearGaussianLeaf's ridge normal
-// equations, above that leaf's switch (LinearGaussianLeaf::choleskyIsAccurate),
-// run the identical dense factorization and triangular solves over row-major
-// p x p storage; they live here so both leaves share one copy. Below the
-// switch the linear leaf factors its ridge regression by
-// ridgeRegressionFactor, last here, whose factor the same solves read. The
+// LinearGaussianLeaf factors its ridge normal equations by Cholesky above its
+// switch (LinearGaussianLeaf::choleskyIsAccurate) and by ridgeRegressionFactor,
+// last here, below it; the same triangular solves read either factor. The
 // amplitude conditional (combiner.hpp) shares the storage convention through
 // the square-root-free pair below.
 
 /// In-place lower Cholesky of a symmetric positive-definite matrix; callers
-/// guarantee definiteness - a nugget or noise diagonal, or the linear leaf's
-/// ridge where it is large enough against the leaf's sums of squares that
-/// rounding cannot cancel it (LinearGaussianLeaf::choleskyIsAccurate) - so
-/// there is no failure path.
+/// guarantee definiteness - the linear leaf's ridge is large enough against
+/// the leaf's sums of squares that rounding cannot cancel it
+/// (LinearGaussianLeaf::choleskyIsAccurate) - so there is no failure path.
 inline void choleskyDecompose(double* m, std::size_t p) {
   for (std::size_t j = 0; j < p; ++j) {
     double diagonal = m[j * p + j];
@@ -2867,29 +2803,23 @@ inline void refuseStandardizationBreak(const double* column, std::size_t n,
 
 /// Covariate \p j's center and scale, its values \p column over \p n rows,
 /// derived over the rows \p rows reads, each at its count where it carries
-/// counts (standardizationMomentsForColumn). Where those hold no scale to
-/// take, \p placeholder takes the placeholder there, as a gp leaf whose model
-/// states its lengthscales does, the kernel width then fixed by the model;
-/// otherwise the derivation is refused. Either way the values must gather to
-/// a finite value on every row under the constants taken
+/// counts (standardizationMomentsForColumn). The values must gather to a
+/// finite value on every row under the constants taken
 /// (refuseStandardizationBreak), which is tested first, so an infinite value
 /// is named as such whatever the rows read hold.
 ///
-/// \returns the moments; a reading other than spread is the placeholder.
 /// \throws LeafStandardizationError where the values break under the
-/// constants, or where the rows read hold no scale to take and
-/// \p placeholder is false.
+/// constants, or where the rows read hold no scale to take.
 inline LeafCovariateMoments deriveLeafMoments(const double* column,
                                               std::size_t n, std::size_t j,
                                               std::size_t columnIndex,
-                                              const LeafRows& rows,
-                                              bool placeholder) {
+                                              const LeafRows& rows) {
   using Reason = LeafStandardizationError::Reason;
   LeafCovariateMoments moments = standardizationMomentsForColumn(column, n,
                                                                  rows);
   refuseStandardizationBreak(column, n, j, columnIndex, moments.center,
                              moments.scale);
-  if (moments.hasSpread() || placeholder) return moments;
+  if (moments.hasSpread()) return moments;
   Reason reason = moments.reading == LeafCovariateReading::rounding
     ? Reason::rounding
     : moments.reading == LeafCovariateReading::oneValue ? Reason::oneValue
@@ -2904,7 +2834,7 @@ struct InstalledLeafMoments {
   double center;
   double scale;
   /// Derived from every row because too few were in (LeafRows::tooFewIn); a
-  /// supplied pair or a placeholder is read from no row.
+  /// supplied pair is read from no row.
   bool fromAllRows;
 };
 
@@ -2912,45 +2842,22 @@ struct InstalledLeafMoments {
 /// over \p n rows, predictor column \p columnIndex: those \p supplied gives
 /// where it gives a center (suppliedMoments), the values tested against them
 /// (refuseStandardizationBreak); otherwise derived over the rows \p rows
-/// reads, \p placeholder taking the placeholder where they hold no scale
-/// (deriveLeafMoments). The one decision every install and its advance test
-/// make.
+/// reads (deriveLeafMoments). The one decision every install and its advance
+/// test make.
 ///
 /// \throws LeafStandardizationError where the values break under the
-/// constants, or where a derivation finds no scale to take and
-/// \p placeholder is false.
+/// constants, or where a derivation finds no scale to take.
 inline InstalledLeafMoments installedLeafMoments(
   const double* column, std::size_t n, std::size_t j, std::size_t columnIndex,
-  const SuppliedStandardization& supplied, const LeafRows& rows,
-  bool placeholder) {
+  const SuppliedStandardization& supplied, const LeafRows& rows) {
   double center, scale;
   if (suppliedMoments(supplied, j, &center, &scale)) {
     refuseStandardizationBreak(column, n, j, columnIndex, center, scale);
     return {center, scale, false};
   }
   LeafCovariateMoments moments =
-    deriveLeafMoments(column, n, j, columnIndex, rows, placeholder);
-  return {moments.center, moments.scale, rows.tooFewIn && moments.hasSpread()};
-}
-
-/// Whether a recorded standardization, \p centers and \p scales, is
-/// \p heldCenters and \p heldScales: as many of each, centers equal bit for
-/// bit and scales equal as a leaf divides by them, a scale that is not a
-/// number as the placeholder 1. A saved gp draw replays only under its own,
-/// so an install and a whole-data replacement share this test.
-inline bool standardizationIsHeld(const std::vector<double>& centers,
-                                  const std::vector<double>& scales,
-                                  const std::vector<double>& heldCenters,
-                                  const std::vector<double>& heldScales) {
-  auto divisor = [](double scale) { return std::isnan(scale) ? 1.0 : scale; };
-  if (centers.size() != heldCenters.size() ||
-      scales.size() != heldScales.size() || scales.size() != centers.size())
-    return false;
-  for (std::size_t j = 0; j < centers.size(); ++j)
-    if (centers[j] != heldCenters[j] ||
-        divisor(scales[j]) != divisor(heldScales[j]))
-      return false;
-  return true;
+    deriveLeafMoments(column, n, j, columnIndex, rows);
+  return {moments.center, moments.scale, rows.tooFewIn};
 }
 
 /// Rewrites one linear leaf's coefficients - its intercept and one slope per
@@ -3008,7 +2915,6 @@ inline void convertLinearCoefficients(double& intercept, double* slopes,
 /// without them is refused upstream.
 struct LinearGaussianLeaf {
   static constexpr bool hasVectorParams = true;
-  static constexpr bool hasFunctionParams = false;
   double scale = 1.0;  // nodeScale / sqrt(numTrees)
 
   std::size_t numParams() const { return numCovariates_ + 1; }
@@ -3078,7 +2984,7 @@ struct LinearGaussianLeaf {
     for (std::size_t j = 0; j < numColumns; ++j) {
       const double* column = data.rawColumn(columns_[j]);
       InstalledLeafMoments moments = installedLeafMoments(
-        column, numObservations_, j, columns_[j], supplied, rows, false);
+        column, numObservations_, j, columns_[j], supplied, rows);
       means_[j] = moments.center;
       sds_[j] = moments.scale;
       fromAllRows_[j] = moments.fromAllRows ? 1 : 0;
@@ -3677,1117 +3583,6 @@ private:
 };
 
 static_assert(VectorLeafModel<LinearGaussianLeaf>);
-
-/// Gaussian-process leaf: each bottom node fits a smooth function of q
-/// designated ordinal predictor columns, standardized internally exactly as
-/// the linear leaf's. The leaf function over the standardized covariates u
-/// is
-///   f ~ GP(0, (scale / k)^2 C),
-/// with C a squared-exponential correlation kernel (per-column lengthscales
-/// theta plus a small fixed nugget for conditioning), so the prior variance
-/// ties to k as the constant and linear leaves do and a constant kernel
-/// recovers the constant leaf. The marginal over f is the closed form
-/// log N(z; 0, sigma^2 W^-1 + (scale / k)^2 C) - one O(n_leaf^3) Cholesky -
-/// so the conjugate MH moves apply unchanged. The drawn function values at
-/// the leaf's training rows ARE the parameters and land directly in the
-/// per-tree fits; test rows evaluate the conditional mean c(x*)' C^-1 f
-/// through per-draw cached weights.
-///
-/// Leaves larger than maxLeafSize score and draw as constant leaves instead
-/// (delegating to ConstantGaussianLeaf's exact math). The alternative -
-/// vetoing (scoring -infinity) any leaf over the cap - would deadlock: every
-/// tree starts as a single root leaf holding all observations, and a birth
-/// splitting one over-cap leaf into two over-cap children can never be
-/// accepted when both the current single over-cap leaf and the proposed pair
-/// of over-cap children score -infinity. The fallback instead makes oversized
-/// regions behave exactly
-/// like constant-leaf BART - data-informed splits throughout - with the GP
-/// refinement switching on once a leaf falls under the cap; the scoring rule
-/// is a deterministic function of leaf membership, so the MH comparisons
-/// stay coherent.
-///
-/// Every call takes a leaf's rows ascending, those of a leaf a move only
-/// proposes too. A leaf's score, draws and test fits are therefore functions of
-/// its membership, and a restored sampler continues its source to rounding.
-struct GPGaussianLeaf {
-  static constexpr bool hasVectorParams = false;
-  static constexpr bool hasFunctionParams = true;
-  /// Conditioning jitter on the correlation diagonal; not a modeling knob.
-  static constexpr double nugget = 1.0e-6;
-
-  double scale = 1.0;  // nodeScale / sqrt(numTrees)
-
-  std::size_t numCovariates() const { return numCovariates_; }
-  /// Leaf evaluations and constant-leaf fallbacks since the last reset.
-  GPFallbackTally fallbackTally() const { return tally_; }
-  void resetFallbackTally() { tally_ = GPFallbackTally(); }
-  const std::vector<std::size_t>& covariateColumns() const { return columns_; }
-  const std::vector<double>& covariateMeans() const { return means_; }
-  const std::vector<double>& covariateSds() const { return sds_; }
-  /// The centers and scales in force and, read off the gathered training
-  /// covariates at the rows \p rows reads, which columns have spread: the
-  /// mark is therefore true of whatever values and constants the leaf holds
-  /// when it is asked (standardizedColumnHasSpread). One pass over the
-  /// training rows per column still at the placeholder scale, and three
-  /// where they do not all read zero.
-  LeafStandardization standardization(const LeafRows& rows = {}) const {
-    LeafStandardization result{means_, sds_, {}};
-    result.hasSpread.resize(numCovariates_);
-    for (std::size_t j = 0; j < numCovariates_; ++j)
-      result.hasSpread[j] = standardizedColumnHasSpread(
-        u_.data() + j * numObservations_, numObservations_, 1, sds_[j],
-        means_[j], rows);
-    return result;
-  }
-  const std::vector<double>& lengthscales() const { return lengthscales_; }
-  /// Whether the kernel lengthscales were supplied at creation rather than
-  /// derived from the covariates: supplied ones are model, and no state
-  /// install replaces them.
-  bool lengthscalesAreSupplied() const { return !suppliedLengthscales_.empty(); }
-  /// Whether covariate j's center and scale were last derived over every
-  /// row because fewer than two rows were in the likelihood, or fewer than
-  /// two distinct response values were: the status a host warns on. A
-  /// covariate that took the placeholder is not marked.
-  const std::vector<std::uint8_t>& fromAllRows() const { return fromAllRows_; }
-
-  /// Gather and standardize the designated columns and fix the kernel
-  /// lengthscales: the supplied per-column values (standardized scale) when
-  /// non-null, otherwise the median pairwise-distance heuristic over the
-  /// standardized values of the rows \p rows reads. \p supplied, a record's,
-  /// gives the constants and the heuristic's lengthscales in place of
-  /// deriving them; it never makes the lengthscales supplied.
-  void initialize(const ColumnStore& data, const std::size_t* columns,
-                  std::size_t numColumns, const double* lengthscales,
-                  std::size_t maxLeafSize, std::size_t numChains = 1,
-                  const SuppliedStandardization& supplied = {},
-                  const LeafRows& rows = {}) {
-    numCovariates_ = numColumns;
-    columns_.assign(columns, columns + numColumns);
-    maxLeafSize_ = maxLeafSize;
-    kernels_.setBudget(kernelBudgetBytes / (numChains == 0 ? 1 : numChains));
-    if (lengthscales != nullptr)
-      suppliedLengthscales_.assign(lengthscales, lengthscales + numColumns);
-    else
-      suppliedLengthscales_.clear();
-    reinitialize(data, supplied, rows);
-  }
-
-  /// Re-derive standardization constants, covariates, and (when not
-  /// supplied) lengthscales for the stored designation over the rows \p rows
-  /// reads, on a view its own; the whole-data analog of the rebuilt cut
-  /// grid. Values \p supplied gives are taken in place of derived ones. A
-  /// covariate whose rows read hold no scale to take takes the placeholder
-  /// where the model states the lengthscales and is refused otherwise
-  /// (deriveLeafMoments), as the linear leaf refuses it; values that do not
-  /// gather to a finite value on every row under the constants taken are
-  /// refused (refuseStandardizationBreak).
-  void reinitialize(const ColumnStore& data,
-                    const SuppliedStandardization& supplied = {},
-                    const LeafRows& rows = {}) {
-    kernels_.clear();
-    std::size_t numColumns = numCovariates_;
-    numObservations_ = data.numObservations;
-    means_.assign(numColumns, 0.0);
-    sds_.assign(numColumns, 1.0);
-    fromAllRows_.assign(numColumns, 0);
-    u_.resize(numObservations_ * numColumns);
-    for (std::size_t j = 0; j < numColumns; ++j) {
-      const double* column = data.rawColumn(columns_[j]);
-      InstalledLeafMoments moments =
-        installedLeafMoments(column, numObservations_, j, columns_[j],
-                             supplied, rows, lengthscalesAreSupplied());
-      means_[j] = moments.center;
-      sds_[j] = moments.scale;
-      fromAllRows_[j] = moments.fromAllRows ? 1 : 0;
-      double* u = u_.data() + j * numObservations_;
-      for (std::size_t i = 0; i < numObservations_; ++i)
-        u[i] = isNA(column[i]) ? 0.0 : (column[i] - means_[j]) / sds_[j];
-    }
-    lengthscales_.assign(numColumns, 1.0);
-    for (std::size_t j = 0; j < numColumns; ++j)
-      lengthscales_[j] = !suppliedLengthscales_.empty()
-        ? suppliedLengthscales_[j]
-        : supplied.lengthscales != nullptr &&
-            !std::isnan(supplied.lengthscales[j])
-          ? supplied.lengthscales[j]
-          : rows.counts != nullptr
-            ? countedMedianPairwiseDistance(u_.data() + j * numObservations_,
-                                            numObservations_, rows.rows,
-                                            rows.counts)
-            : medianPairwiseDistance(u_.data() + j * numObservations_,
-                                     numObservations_, rows.rows);
-    rebuildTestCovariates(data);
-  }
-
-  /// Regather the training covariates under the existing standardization
-  /// constants and lengthscales, for the predictor-mutation surface; the
-  /// prior's calibration is sticky across in-place value changes.
-  void regatherTrainingCovariates(const ColumnStore& data) {
-    kernels_.clear();
-    for (std::size_t j = 0; j < numCovariates_; ++j) {
-      const double* column = data.rawColumn(columns_[j]);
-      double* u = u_.data() + j * numObservations_;
-      for (std::size_t i = 0; i < numObservations_; ++i)
-        u[i] = isNA(column[i]) ? 0.0 : (column[i] - means_[j]) / sds_[j];
-    }
-  }
-
-  /// Regather the test covariates under the training standardization; called
-  /// whenever the store's test data changes.
-  void rebuildTestCovariates(const ColumnStore& data) {
-    numTestObservations_ = data.numTestObservations;
-    uTest_.assign(numTestObservations_ * numCovariates_, 0.0);
-    if (numTestObservations_ == 0) return;
-    for (std::size_t j = 0; j < numCovariates_; ++j) {
-      const double* column = data.rawTestColumn(columns_[j]);
-      // a designated column always serves test raw - dense-backed by the
-      // factory's own refusal, and gathered by buildTest where the test store
-      // keeps no slice of its own - so this is unreachable for a correctly
-      // wired leaf rather than a covariate silently entering at zero
-      if (column == nullptr) continue;
-      double* u = uTest_.data() + j * numTestObservations_;
-      for (std::size_t i = 0; i < numTestObservations_; ++i)
-        u[i] = isNA(column[i]) ? 0.0 : (column[i] - means_[j]) / sds_[j];
-    }
-  }
-
-  /// Holds the kernel lengthscales at \p lengthscales, one per covariate on
-  /// the standardized scale, as supplied ones, and drops the cached kernels.
-  void setLengthscales(const double* lengthscales) {
-    suppliedLengthscales_.assign(lengthscales, lengthscales + numCovariates_);
-    lengthscales_ = suppliedLengthscales_;
-    kernels_.clear();
-  }
-
-  /// Whether a leaf of \p numObs rows is over the size cap, and so scored and
-  /// drawn as a constant leaf: from its node's sums, which no other leaf reads.
-  bool isConstantAt(std::size_t numObs) const { return numObs > maxLeafSize_; }
-
-  /// Reset the per-draw prediction cache before one tree's parameter sweep;
-  /// draws fill it node by node and the test-fit loop reads it while the
-  /// tree's rows stay where they are.
-  void beginTreeDraw(const Tree& tree) const {
-    nodeConstant_.assign(tree.nodes.size(), 0.0);
-    nodeAlphaOffset_.assign(tree.nodes.size(), -1);
-    alphaBuffer_.clear();
-    memberBuffer_.clear();
-    kernels_.dropAllButLeaves(tree);
-  }
-
-  /// score = -0.5 log det V + 0.5 log det(sigma^2 W^-1)
-  /// - 0.5 (z' V^-1 z - z'Wz / sigma^2) with V = (scale / k)^2 C +
-  /// sigma^2 W^-1, dropping the same terms the constant leaf drops (z'Wz is
-  /// the model-free part of z'V^-1 z by Woodbury, added back explicitly
-  /// here); a constant kernel reduces this to the constant leaf's formula by
-  /// Sherman-Morrison, keeping the maxLeafSize fallback below coherent.
-  ///
-  /// Where the prior is vague (priorIsVague), k = 0 included, the score is
-  /// its expansion as k -> 0, -n log(scale / k) - 0.5 log det C
-  /// + 0.5 log det(sigma^2 W^-1) + 0.5 z'Wz / sigma^2, which the formula
-  /// above meets to rounding at the threshold and which is -Inf at k = 0, the
-  /// constant leaf's value there. A leaf with a row whose noise sigma^2 / w
-  /// overflows, a Polya-Gamma latent below about 5.6e-309, is scored in
-  /// precision form (scoreInPrecisionForm), every other leaf as above.
-  double logIntegratedLikelihoodForNode(const Tree& tree,
-                                        const index_t* members, const double* y,
-                                        const double* weights, double k,
-                                        double residualVariance,
-                                        int32_t nodeIndex) const {
-    std::size_t numObs = tree.at(nodeIndex).numObservations;
-    if (numObs == 0) return 0.0;
-    ++tally_.evaluations;
-    if (isConstantAt(numObs)) {
-      ++tally_.fallbacks;
-      ConstantGaussianLeaf fallback{scale};
-      return fallback.logIntegratedLikelihoodForNode(tree, y, weights, k,
-                                                     residualVariance,
-                                                     nodeIndex);
-    }
-    if (weights != nullptr && anyZeroWeight(members, numObs, weights))
-      return logIntegratedLikelihoodOverPositiveWeights(
-        tree, members, y, weights, k, residualVariance, nodeIndex, numObs);
-
-    double s2 = (scale / k) * (scale / k);
-    // a vague prior's covariance s2 C is infinite: the factor below is of C
-    bool vague = priorIsVague(priorVariance(s2));
-    double kernelScale = vague ? 1.0 : s2;
-
-    if (const LeafKernel* const kept =
-          keptKernel(tree, members, nodeIndex, numObs)) {
-      cholV_.resize(numObs * numObs);
-      for (std::size_t a = 0; a < numObs * numObs; ++a)
-        cholV_[a] = kept->kernel[a] * kernelScale;
-    } else {
-      gatherLeafCovariates(members, numObs);
-      buildKernel(numObs, cholV_);
-      for (std::size_t a = 0; a < numObs * numObs; ++a)
-        cholV_[a] *= kernelScale;
-    }
-    if (!vague &&
-        noiseOverflows(members, nullptr, numObs, weights, residualVariance))
-      return scoreInPrecisionForm(members, nullptr, numObs, y, weights,
-                                  residualVariance);
-    double logDetNoise = 0.0, responseSumOfSquares = 0.0;
-    for (std::size_t r = 0; r < numObs; ++r) {
-      std::size_t i = members[r];
-      double w = weights == nullptr ? 1.0 : weights[i];
-      logDetNoise += logNoise(residualVariance, w);
-      if (!vague) cholV_[r * numObs + r] += residualVariance / w;
-      responseSumOfSquares += w * y[i] * y[i];
-    }
-    vectorScratch_.resize(numObs);
-    for (std::size_t r = 0; r < numObs; ++r)
-      vectorScratch_[r] = y[members[r]];
-    return scoreFromKernel(numObs, vague, k, residualVariance, logDetNoise,
-                           responseSumOfSquares);
-  }
-
-  /// Draws f | z into fits at the leaf's member observations by Matheron's
-  /// rule (drawByMatheronsRule), which has exactly the posterior distribution
-  /// and needs only the two factorizations already in hand. Consumes n_leaf
-  /// standard normals plus one per positive-weight member, assigned to
-  /// members in observation-index order; empty leaves consume none and cache
-  /// a zero constant. Caches the prediction weights alpha = C^-1 f with their
-  /// members for the node and returns the chi-k contribution (f' alpha over
-  /// n_leaf coordinates).
-  FunctionLeafDrawStats drawFromPosteriorForNode(
-    ext_rng* rng, const Tree& tree, const index_t* members, const double* y,
-    const double* weights, double k, double residualVariance,
-    int32_t nodeIndex, double* fits) const {
-    std::size_t numObs = tree.at(nodeIndex).numObservations;
-    if (numObs == 0) {
-      setConstantCache(nodeIndex, 0.0);
-      return FunctionLeafDrawStats();
-    }
-    ++tally_.evaluations;
-    if (isConstantAt(numObs)) {
-      ++tally_.fallbacks;
-      ConstantGaussianLeaf fallback{scale};
-      double value = fallback.drawFromPosteriorForNode(rng, tree, k,
-                                                       residualVariance,
-                                                       nodeIndex);
-      for (std::size_t r = 0; r < numObs; ++r) fits[members[r]] = value;
-      setConstantCache(nodeIndex, value);
-      return FunctionLeafDrawStats{value * value, 1.0};
-    }
-    const double* kernel;
-    const double* cholK;
-    kernelAndFactorForNode(tree, members, nodeIndex, numObs, &kernel, &cholK);
-    drawByMatheronsRule(rng, members, numObs, y, weights, k, residualVariance,
-                        kernel, cholK);
-    for (std::size_t r = 0; r < numObs; ++r)
-      fits[members[r]] = fScratch_[r];
-    return cacheAlphaForNode(nodeIndex, members, numObs, cholK);
-  }
-
-  /// Prior draw f = s L_C eps into fits, with the same prediction cache and
-  /// chi-k accounting as the posterior draw; over-cap leaves draw the
-  /// constant leaf's prior. Consumes n_leaf standard normals (one over cap,
-  /// none when empty).
-  FunctionLeafDrawStats drawFromPriorForNode(ext_rng* rng, const Tree& tree,
-                                             const index_t* members, double k,
-                                             int32_t nodeIndex,
-                                             double* fits) const {
-    std::size_t numObs = tree.at(nodeIndex).numObservations;
-    if (numObs == 0) {
-      setConstantCache(nodeIndex, 0.0);
-      return FunctionLeafDrawStats();
-    }
-    ++tally_.evaluations;
-    if (isConstantAt(numObs)) {
-      ++tally_.fallbacks;
-      ConstantGaussianLeaf fallback{scale};
-      double value = fallback.drawFromPrior(rng, k);
-      for (std::size_t r = 0; r < numObs; ++r) fits[members[r]] = value;
-      setConstantCache(nodeIndex, value);
-      return FunctionLeafDrawStats{value * value, 1.0};
-    }
-
-    double s = scale / k;
-
-    const double* kernel;
-    const double* cholK;
-    kernelAndFactorForNode(tree, members, nodeIndex, numObs, &kernel, &cholK);
-
-    epsScratch_.resize(numObs);
-    for (std::size_t r = 0; r < numObs; ++r)
-      epsScratch_[r] = ext_rng_simulateStandardNormal(rng);
-    fScratch_.resize(numObs);
-    for (std::size_t r = 0; r < numObs; ++r) {
-      double value = 0.0;
-      for (std::size_t a = 0; a <= r; ++a)
-        value += cholK[r * numObs + a] * epsScratch_[a];
-      fScratch_[r] = s * value;
-      fits[members[r]] = fScratch_[r];
-    }
-
-    return cacheAlphaForNode(nodeIndex, members, numObs, cholK);
-  }
-
-  /// Append one leaf's saved side-channel block (the
-  /// computeFunctionBlockOffsets layout) from the live draw cache: the
-  /// cached alpha plus the members' plain standardized rows, both in the
-  /// observation-index order the draw used; constant-valued nodes (over-cap,
-  /// empty) append [0, constant]. Valid under the same freshness condition
-  /// as the test-fit evaluation. leafBlockSizeFromCache gives the values it
-  /// appends.
-  void appendLeafBlockFromCache(const Tree& tree, int32_t nodeIndex,
-                                std::vector<double>& blocks) const {
-    std::ptrdiff_t offset =
-      nodeAlphaOffset_[static_cast<std::size_t>(nodeIndex)];
-    if (offset < 0) {
-      blocks.push_back(0.0);
-      blocks.push_back(nodeConstant_[static_cast<std::size_t>(nodeIndex)]);
-      return;
-    }
-    std::size_t numObs = tree.at(nodeIndex).numObservations;
-    blocks.push_back(static_cast<double>(numObs));
-    const double* alpha = alphaBuffer_.data() + offset;
-    blocks.insert(blocks.end(), alpha, alpha + numObs);
-    appendLeafRows(memberBuffer_.data() + offset, numObs, blocks);
-  }
-
-  std::size_t leafBlockSizeFromCache(const Tree& tree,
-                                     int32_t nodeIndex) const {
-    if (nodeAlphaOffset_[static_cast<std::size_t>(nodeIndex)] < 0) return 2;
-    return 1 + tree.at(nodeIndex).numObservations * (1 + numCovariates_);
-  }
-
-  /// The same block recomputed from a tree's persisted fits (the fits ARE
-  /// the parameters): over-cap leaves append their constant (fits are
-  /// uniform there), gp leaves refactor alpha = C^-1 f against the current
-  /// covariates. Serves flatten and live prediction between runs, when no
-  /// draw cache is fresh.
-  void appendLeafBlock(const Tree& tree, const index_t* members,
-                       int32_t nodeIndex, const double* fits,
-                       std::vector<double>& blocks) const {
-    std::size_t numObs = tree.at(nodeIndex).numObservations;
-    if (numObs == 0) {
-      blocks.push_back(0.0);
-      blocks.push_back(0.0);
-      return;
-    }
-    ++tally_.evaluations;
-    if (isConstantAt(numObs)) {
-      ++tally_.fallbacks;
-      blocks.push_back(0.0);
-      blocks.push_back(fits[members[0]]);
-      return;
-    }
-
-    gatherLeafCovariates(members, numObs);
-    buildKernel(numObs, kernel_);
-    cholK_.assign(kernel_.begin(),
-                  kernel_.begin() +
-                    static_cast<std::ptrdiff_t>(numObs * numObs));
-    choleskyDecompose(cholK_.data(), numObs);
-
-    blocks.push_back(static_cast<double>(numObs));
-    std::size_t alphaStart = blocks.size();
-    for (std::size_t r = 0; r < numObs; ++r)
-      blocks.push_back(fits[members[r]]);
-    solveLowerTriangular(cholK_.data(), numObs, blocks.data() + alphaStart);
-    solveLowerTriangularTransposed(cholK_.data(), numObs,
-                             blocks.data() + alphaStart);
-    appendLeafRows(members, numObs, blocks);
-  }
-
-  /// Conditional mean c(x*)' alpha at one test row from the node's cached
-  /// draw; constant-valued nodes (over-cap, empty) return their constant.
-  /// Valid only between the node's draw and the next structure change: the
-  /// members are read from the draw cache, which pairs each alpha weight
-  /// with its observation, and their count from the node.
-  double fitForTestObservationForNode(const Tree& tree, int32_t nodeIndex,
-                                      std::size_t testIndex) const {
-    std::ptrdiff_t offset = nodeAlphaOffset_[static_cast<std::size_t>(nodeIndex)];
-    if (offset < 0) return nodeConstant_[static_cast<std::size_t>(nodeIndex)];
-    std::size_t numObs = tree.at(nodeIndex).numObservations;
-    const double* alpha = alphaBuffer_.data() + offset;
-    const index_t* members = memberBuffer_.data() + offset;
-    double result = 0.0;
-    for (std::size_t r = 0; r < numObs; ++r) {
-      std::size_t obs = members[r];
-      double distanceSq = 0.0;
-      for (std::size_t j = 0; j < numCovariates_; ++j) {
-        double difference = (uTest_[testIndex + j * numTestObservations_] -
-                             u_[obs + j * numObservations_]) /
-                            lengthscales_[j];
-        distanceSq += difference * difference;
-      }
-      result += std::exp(-0.5 * distanceSq) * alpha[r];
-    }
-    return result;
-  }
-
-private:
-  /// Median of pairwise absolute differences on the standardized scale over
-  /// the rows \p rows marks (null for every row), deterministically
-  /// subsampled to at most 512 of them by a stride counted over those rows;
-  /// a row missing the covariate counts at its standardized value 0, and
-  /// degenerate columns fall back to 1.
-  static double medianPairwiseDistance(const double* u, std::size_t n,
-                                       const std::uint8_t* rows = nullptr) {
-    std::vector<double> values;
-    if (rows == nullptr) {
-      std::size_t stride = 1 + (n - 1) / 512;
-      for (std::size_t i = 0; i < n; i += stride) values.push_back(u[i]);
-    } else {
-      std::size_t m = 0;
-      for (std::size_t i = 0; i < n; ++i) m += rows[i] != 0 ? 1 : 0;
-      std::size_t stride = m == 0 ? 1 : 1 + (m - 1) / 512;
-      for (std::size_t i = 0, k = 0; i < n; ++i) {
-        if (rows[i] == 0) continue;
-        if (k % stride == 0) values.push_back(u[i]);
-        ++k;
-      }
-    }
-    if (values.size() < 2) return 1.0;
-    std::vector<double> distances;
-    distances.reserve(values.size() * (values.size() - 1) / 2);
-    for (std::size_t a = 0; a < values.size(); ++a)
-      for (std::size_t b = a + 1; b < values.size(); ++b)
-        distances.push_back(std::fabs(values[a] - values[b]));
-    std::sort(distances.begin(), distances.end());
-    std::size_t count = distances.size();
-    double median = count % 2 == 1
-      ? distances[count / 2]
-      : 0.5 * (distances[count / 2 - 1] + distances[count / 2]);
-    return median > 0.0 ? median : 1.0;
-  }
-
-  /// medianPairwiseDistance under frequency weights \p counts: the median
-  /// over the pairs of the rows written out that many times, adjacently in
-  /// row order, over the rows \p rows marks (null for every row) of positive
-  /// count. The subsample is the expansion's: the stride counted over the
-  /// total count M, the sampled points every stride-th position of [0, M).
-  /// A row covering [C, C + w) of that line carries the length of its
-  /// overlap with the unit cells starting at the sampled points, v (w itself
-  /// at stride 1); two rows are a pair of weight v_a v_b, and a row's own
-  /// copies v (v - 1) / 2 pairs at distance 0 where that is positive. At
-  /// whole counts every v is whole and the median is the expansion's,
-  /// bitwise; at all-ones counts it is medianPairwiseDistance's. Where more
-  /// than 512 rows carry a v, which only counts below 1 allow, those rows
-  /// are thinned by a further stride over them. Fewer than two written out
-  /// (the v summing below 2) and a median of 0 fall back to 1.
-  static double countedMedianPairwiseDistance(const double* u, std::size_t n,
-                                              const std::uint8_t* rows,
-                                              const double* counts) {
-    auto read = [&](std::size_t i) {
-      return (rows == nullptr || rows[i] != 0) && counts[i] > 0.0;
-    };
-    double total = 0.0;
-    for (std::size_t i = 0; i < n; ++i)
-      if (read(i)) total += counts[i];
-    // the expansion's stride over its ceil(total) rows
-    double numWritten = std::ceil(total);
-    double stride = numWritten < 1.0
-      ? 1.0
-      : 1.0 + std::floor((numWritten - 1.0) / 512.0);
-    std::vector<double> values, weights;
-    double start = 0.0;
-    for (std::size_t i = 0; i < n; ++i) {
-      if (!read(i)) continue;
-      double end = start + counts[i];
-      double v = 0.0;
-      if (stride == 1.0) {
-        v = counts[i];
-      } else {
-        for (double cell = std::floor(start / stride) * stride; cell < end;
-             cell += stride) {
-          double overlap = std::min(end, cell + 1.0) - std::max(start, cell);
-          if (overlap > 0.0) v += overlap;
-        }
-      }
-      if (v > 0.0) {
-        values.push_back(u[i]);
-        weights.push_back(v);
-      }
-      start = end;
-    }
-    if (values.size() > 512) {
-      std::size_t thin = 1 + (values.size() - 1) / 512;
-      std::size_t kept = 0;
-      for (std::size_t k = 0; k < values.size(); k += thin, ++kept) {
-        values[kept] = values[k];
-        weights[kept] = weights[k];
-      }
-      values.resize(kept);
-      weights.resize(kept);
-    }
-    double sumWeights = 0.0;
-    for (double v : weights) sumWeights += v;
-    if (sumWeights < 2.0) return 1.0;
-    std::vector<std::pair<double, double>> distances;
-    distances.reserve(values.size() * (values.size() + 1) / 2);
-    for (std::size_t a = 0; a < values.size(); ++a) {
-      double self = 0.5 * weights[a] * (weights[a] - 1.0);
-      if (self > 0.0) distances.emplace_back(0.0, self);
-      for (std::size_t b = a + 1; b < values.size(); ++b)
-        distances.emplace_back(std::fabs(values[a] - values[b]),
-                               weights[a] * weights[b]);
-    }
-    std::sort(distances.begin(), distances.end());
-    double numPairs = 0.0;
-    for (const auto& d : distances) numPairs += d.second;
-    // the ranks (from 0) medianPairwiseDistance takes over numPairs pairs:
-    // the middle one where it is odd, the middle two where it is even
-    double lowRank = std::floor(0.5 * (numPairs - 1.0));
-    double highRank = std::floor(0.5 * numPairs);
-    auto atRank = [&](double rank) {
-      double cumulative = 0.0;
-      for (const auto& d : distances) {
-        cumulative += d.second;
-        if (cumulative > rank) return d.first;
-      }
-      return distances.back().first;
-    };
-    double low = atRank(lowRank), high = atRank(highRank);
-    double median = lowRank == highRank ? low : 0.5 * (low + high);
-    return median > 0.0 ? median : 1.0;
-  }
-
-  /// Leaf rows' standardized covariates pre-divided by the lengthscales,
-  /// row-major numObs x q, so the kernel is exp(-0.5 ||row_r - row_c||^2).
-  void gatherLeafCovariates(const index_t* members, std::size_t numObs) const {
-    leafU_.resize(numObs * numCovariates_);
-    for (std::size_t r = 0; r < numObs; ++r) {
-      std::size_t obs = members[r];
-      for (std::size_t j = 0; j < numCovariates_; ++j)
-        leafU_[r * numCovariates_ + j] =
-          u_[obs + j * numObservations_] / lengthscales_[j];
-    }
-  }
-
-  /// Squared-exponential correlation plus the nugget diagonal over the
-  /// gathered leaf rows.
-  void buildKernel(std::size_t numObs, std::vector<double>& out) const {
-    out.resize(numObs * numObs);
-    for (std::size_t r = 0; r < numObs; ++r) {
-      out[r * numObs + r] = 1.0 + nugget;
-      for (std::size_t c = r + 1; c < numObs; ++c) {
-        double distanceSq = 0.0;
-        for (std::size_t j = 0; j < numCovariates_; ++j) {
-          double difference = leafU_[r * numCovariates_ + j] -
-                              leafU_[c * numCovariates_ + j];
-          distanceSq += difference * difference;
-        }
-        double value = std::exp(-0.5 * distanceSq);
-        out[r * numObs + c] = value;
-        out[c * numObs + r] = value;
-      }
-    }
-  }
-
-  void setConstantCache(int32_t nodeIndex, double value) const {
-    nodeConstant_[static_cast<std::size_t>(nodeIndex)] = value;
-    nodeAlphaOffset_[static_cast<std::size_t>(nodeIndex)] = -1;
-  }
-
-  /// Append the members' plain standardized covariate rows (row-major
-  /// numObs x q, in the order given; lengthscales NOT baked in - replays
-  /// divide) to a saved side-channel block.
-  void appendLeafRows(const index_t* members, std::size_t numObs,
-                      std::vector<double>& blocks) const {
-    for (std::size_t r = 0; r < numObs; ++r) {
-      std::size_t obs = members[r];
-      for (std::size_t j = 0; j < numCovariates_; ++j)
-        blocks.push_back(u_[obs + j * numObservations_]);
-    }
-  }
-
-  /// alpha = C^-1 f through the correlation Cholesky, appended to the
-  /// per-tree buffer with the members it pairs with at the same offset;
-  /// returns the chi-k contribution f' alpha.
-  FunctionLeafDrawStats cacheAlphaForNode(int32_t nodeIndex,
-                                          const index_t* members,
-                                          std::size_t numObs,
-                                          const double* cholK) const {
-    std::size_t offset = alphaBuffer_.size();
-    memberBuffer_.insert(memberBuffer_.end(), members, members + numObs);
-    alphaBuffer_.insert(alphaBuffer_.end(), fScratch_.begin(),
-                        fScratch_.begin() +
-                          static_cast<std::ptrdiff_t>(numObs));
-    double* alpha = alphaBuffer_.data() + offset;
-    solveLowerTriangular(cholK, numObs, alpha);
-    solveLowerTriangularTransposed(cholK, numObs, alpha);
-    nodeAlphaOffset_[static_cast<std::size_t>(nodeIndex)] =
-      static_cast<std::ptrdiff_t>(offset);
-    double sumSquared = 0.0;
-    for (std::size_t r = 0; r < numObs; ++r)
-      sumSquared += fScratch_[r] * alpha[r];
-    return FunctionLeafDrawStats{sumSquared,
-                                 static_cast<double>(numObs)};
-  }
-
-  /// One leaf's correlation kernel (nugget included) and its lower Cholesky
-  /// factor, functions of its rows and the lengthscales alone: neither sigma,
-  /// k nor the response enters.
-  struct LeafKernel {
-    std::vector<double> kernel;
-    std::vector<double> cholK;  // filled by the first draw
-  };
-
-  /// Leaves below this recompute; their kernels are cheap and churn fast.
-  static constexpr std::size_t minCachedLeafSize = 32;
-  /// The most bytes of kept kernels, split evenly across chains at initialize.
-  static constexpr std::size_t kernelBudgetBytes =
-    static_cast<std::size_t>(256) << 20;
-
-  /// The kernel kept for a leaf's rows, built where there is none yet; null
-  /// where the leaf is too small to bother or the budget is spent, and the
-  /// caller computes into scratch. Stands until the next is asked for.
-  LeafKernel* keptKernel(const Tree& tree, const index_t* members,
-                         int32_t nodeIndex, std::size_t numObs) const {
-    if (numObs < minCachedLeafSize) return nullptr;
-    if (LeafKernel* const kept = kernels_.find(tree, nodeIndex)) {
-      BARTCORE_COUNT_PATH(GPGaussianLeaf, Path::leafRowsKept);
-      return kept;
-    }
-    return kernels_.keep(tree, nodeIndex, 2 * numObs * numObs * sizeof(double),
-                         [&](LeafKernel& held) {
-                           // the capacity of a larger leaf's goes with it
-                           held = LeafKernel();
-                           gatherLeafCovariates(members, numObs);
-                           buildKernel(numObs, held.kernel);
-                         });
-  }
-
-  /// The leaf's correlation kernel and lower Cholesky factor for a draw,
-  /// served from the cache when possible and computed into the scratch
-  /// buffers otherwise; either way the values are bitwise those of a fresh
-  /// build.
-  void kernelAndFactorForNode(const Tree& tree, const index_t* members,
-                              int32_t nodeIndex, std::size_t numObs,
-                              const double** kernel,
-                              const double** cholK) const {
-    if (LeafKernel* const kept =
-          keptKernel(tree, members, nodeIndex, numObs)) {
-      if (kept->cholK.empty()) {
-        kept->cholK.assign(kept->kernel.begin(), kept->kernel.end());
-        choleskyDecompose(kept->cholK.data(), numObs);
-      }
-      *kernel = kept->kernel.data();
-      *cholK = kept->cholK.data();
-      return;
-    }
-    gatherLeafCovariates(members, numObs);
-    buildKernel(numObs, kernel_);
-    cholK_.assign(kernel_.begin(),
-                  kernel_.begin() +
-                    static_cast<std::ptrdiff_t>(numObs * numObs));
-    choleskyDecompose(cholK_.data(), numObs);
-    *kernel = kernel_.data();
-    *cholK = cholK_.data();
-  }
-
-  /// True when any member observation carries a zero weight. Those rows
-  /// have infinite noise variance, so they contribute no likelihood and
-  /// the leaf takes the positive-subset paths below; the constant and
-  /// linear leaves get the same behavior for free by multiplying by w.
-  static bool anyZeroWeight(const index_t* members, std::size_t numObs,
-                            const double* weights) {
-    for (std::size_t r = 0; r < numObs; ++r)
-      if (weights[members[r]] == 0.0) return true;
-    return false;
-  }
-
-  /// The marginal over only the positive-weight members - the exact limit
-  /// of infinite noise variance on the rest. Still a deterministic
-  /// function of leaf membership and the weights, so MH comparisons stay
-  /// coherent; a leaf with no positive-weight members scores 0 like an
-  /// empty leaf.
-  double logIntegratedLikelihoodOverPositiveWeights(
-    const Tree& tree, const index_t* members, const double* y,
-    const double* weights, double k, double residualVariance,
-    int32_t nodeIndex, std::size_t numObs) const {
-    BARTCORE_COUNT_PATH(GPGaussianLeaf, Path::positiveRowsCopied);
-    positiveScratch_.clear();
-    for (std::size_t r = 0; r < numObs; ++r)
-      if (weights[members[r]] > 0.0)
-        positiveScratch_.push_back(r);
-    std::size_t numPos = positiveScratch_.size();
-    if (numPos == 0) return 0.0;
-
-    double s2 = (scale / k) * (scale / k);
-    bool vague = priorIsVague(priorVariance(s2));
-    double kernelScale = vague ? 1.0 : s2;
-
-    const double* kernel;
-    if (const LeafKernel* const kept =
-          keptKernel(tree, members, nodeIndex, numObs)) {
-      kernel = kept->kernel.data();
-    } else {
-      gatherLeafCovariates(members, numObs);
-      buildKernel(numObs, kernel_);
-      kernel = kernel_.data();
-    }
-    cholV_.resize(numPos * numPos);
-    for (std::size_t a = 0; a < numPos; ++a)
-      for (std::size_t b = 0; b < numPos; ++b)
-        cholV_[a * numPos + b] =
-          kernel[positiveScratch_[a] * numObs + positiveScratch_[b]] *
-          kernelScale;
-    if (!vague && noiseOverflows(members, positiveScratch_.data(), numPos,
-                                 weights, residualVariance))
-      return scoreInPrecisionForm(members, positiveScratch_.data(), numPos, y,
-                                  weights, residualVariance);
-    // zero-weight members add nothing to z'Wz, so the positive subset's sum
-    // is the full member set's
-    double logDetNoise = 0.0, responseSumOfSquares = 0.0;
-    for (std::size_t a = 0; a < numPos; ++a) {
-      std::size_t i = members[positiveScratch_[a]];
-      double w = weights[i];
-      logDetNoise += logNoise(residualVariance, w);
-      if (!vague) cholV_[a * numPos + a] += residualVariance / w;
-      responseSumOfSquares += w * y[i] * y[i];
-    }
-    vectorScratch_.resize(numPos);
-    for (std::size_t a = 0; a < numPos; ++a)
-      vectorScratch_[a] = y[members[positiveScratch_[a]]];
-    return scoreFromKernel(numPos, vague, k, residualVariance, logDetNoise,
-                           responseSumOfSquares);
-  }
-
-  /// log(sigma^2 / w), formed from the logarithms where sigma^2 / w
-  /// overflows, as it does at a precision w below about 5.6e-309 sigma^2.
-  static double logNoise(double residualVariance, double w) {
-    const double noise = residualVariance / w;
-    return noise != HUGE_VAL ? std::log(noise)
-                             : std::log(residualVariance) - std::log(w);
-  }
-
-  /// sqrt(sigma^2 / w), formed from the square roots where sigma^2 / w
-  /// overflows.
-  static double noiseSd(double residualVariance, double w) {
-    const double noise = residualVariance / w;
-    return noise != HUGE_VAL ? std::sqrt(noise)
-                             : std::sqrt(residualVariance) / std::sqrt(w);
-  }
-
-  /// Whether the noise variance sigma^2 / w overflows at any of \p numRows
-  /// rows, row a being member \p subset[a] (member a where \p subset is
-  /// null).
-  static bool noiseOverflows(const index_t* members, const std::size_t* subset,
-                             std::size_t numRows, const double* weights,
-                             double residualVariance) {
-    if (weights == nullptr) return false;
-    for (std::size_t a = 0; a < numRows; ++a) {
-      std::size_t i = members[subset != nullptr ? subset[a] : a];
-      if (residualVariance / weights[i] == HUGE_VAL) return true;
-    }
-    return false;
-  }
-
-  /// The score of scoreFromKernel's covariance form in precision form, for a
-  /// leaf with a row whose noise sigma^2 / w overflows: such a row is a
-  /// Gaussian observation of its fit with precision w / sigma^2 and linear
-  /// term w z / sigma^2, both finite as w -> 0 with w z held, where its noise
-  /// form cannot be carried. With R = diag(sqrt(w) / sigma) over the rows,
-  /// B = I + R s^2 C R, u = R z and h = W z / sigma^2 = R u,
-  ///   score = -0.5 log det B + 0.5 (R B^-1 u)' s^2 C h,
-  /// the same quantity: V = sigma^2 W^-1/2 B W^-1/2 and
-  /// z'Wz / sigma^2 - z'V^-1 z = u'(I - B^-1) u = u'B^-1 R s^2 C R u. Row a is
-  /// member \p subset[a] (member a where \p subset is null); cholV_ holds
-  /// s^2 C over the rows on entry and B's factor on return.
-  double scoreInPrecisionForm(const index_t* members,
-                              const std::size_t* subset, std::size_t numRows,
-                              const double* y, const double* weights,
-                              double residualVariance) const {
-    const double sigma = std::sqrt(residualVariance);
-    rootPrecision_.resize(numRows);
-    vectorScratch_.resize(numRows);
-    for (std::size_t a = 0; a < numRows; ++a) {
-      std::size_t i = members[subset != nullptr ? subset[a] : a];
-      rootPrecision_[a] = std::sqrt(weights[i]) / sigma;
-      vectorScratch_[a] = rootPrecision_[a] * y[i];
-    }
-    precisionScratch_.assign(numRows, 0.0);
-    for (std::size_t a = 0; a < numRows; ++a)
-      for (std::size_t b = 0; b < numRows; ++b)
-        precisionScratch_[a] += cholV_[a * numRows + b] *
-                                (rootPrecision_[b] * vectorScratch_[b]);
-    for (std::size_t a = 0; a < numRows; ++a) {
-      for (std::size_t b = 0; b < numRows; ++b)
-        cholV_[a * numRows + b] *= rootPrecision_[a] * rootPrecision_[b];
-      cholV_[a * numRows + a] += 1.0;
-    }
-    choleskyDecompose(cholV_.data(), numRows);
-    double halfLogDet = 0.0;
-    for (std::size_t a = 0; a < numRows; ++a)
-      halfLogDet += std::log(cholV_[a * numRows + a]);
-    solveLowerTriangular(cholV_.data(), numRows, vectorScratch_.data());
-    solveLowerTriangularTransposed(cholV_.data(), numRows,
-                                   vectorScratch_.data());
-    double quadraticForm = 0.0;
-    for (std::size_t a = 0; a < numRows; ++a)
-      quadraticForm +=
-        rootPrecision_[a] * vectorScratch_[a] * precisionScratch_[a];
-    return -halfLogDet + 0.5 * quadraticForm;
-  }
-
-  /// The score of a leaf's \p numRows scored rows from cholV_, holding
-  /// s^2 C + sigma^2 W^-1 over them, or C alone where \p vague (s^2
-  /// overflowing), and vectorScratch_, holding their responses;
-  /// \p logDetNoise and \p responseSumOfSquares are log det(sigma^2 W^-1) and
-  /// z'Wz over the same rows. Factors cholV_ and solves vectorScratch_ in
-  /// place.
-  double scoreFromKernel(std::size_t numRows, bool vague, double k,
-                         double residualVariance, double logDetNoise,
-                         double responseSumOfSquares) const {
-    choleskyDecompose(cholV_.data(), numRows);
-
-    double halfLogDet = 0.0;
-    for (std::size_t r = 0; r < numRows; ++r)
-      halfLogDet += std::log(cholV_[r * numRows + r]);
-
-    if (vague)
-      return -static_cast<double>(numRows) * std::log(scale / k) -
-             halfLogDet + 0.5 * logDetNoise +
-             0.5 * responseSumOfSquares / residualVariance;
-
-    solveLowerTriangular(cholV_.data(), numRows, vectorScratch_.data());
-    double quadraticForm = 0.0;
-    for (std::size_t r = 0; r < numRows; ++r)
-      quadraticForm += vectorScratch_[r] * vectorScratch_[r];
-
-    return -halfLogDet + 0.5 * logDetNoise -
-           0.5 * (quadraticForm - responseSumOfSquares / residualVariance);
-  }
-
-  /// A leaf value's prior variance s^2 (1 + nugget), from \p s2 =
-  /// (scale / k)^2.
-  static double priorVariance(double s2) { return s2 * (1.0 + nugget); }
-
-  /// True where the prior variance \p priorVariance overflows, k = 0
-  /// included: the prior is vague and the leaf takes its k -> 0 limit. False
-  /// for a NaN k, which the covariance form propagates.
-  static bool priorIsVague(double priorVariance) {
-    return priorVariance > DBL_MAX;
-  }
-
-  /// True where the draw takes the noise form: the prior variance
-  /// \p priorVariance exceeds \p minNoise, the smallest noise variance on the
-  /// positive-weight members (drawByMatheronsRule).
-  static bool takesNoiseForm(double priorVariance, double minNoise) {
-    return priorVariance > minNoise;
-  }
-
-  /// Matheron's rule, f = f0 + s^2 C V^-1 (z - f0 - e0), conditioning on the
-  /// positive-weight members P (every member when none has zero weight), as
-  /// zero-weight rows carry no likelihood: f0 ~ N(0, s^2 C) covers every
-  /// member (numObs normals in member order), e0 ~ N(0, sigma^2 W_P^-1) and
-  /// V = s^2 C_PP + sigma^2 W_P^-1 cover P (numPos more normals). On P the
-  /// update is evaluated as (z - e0) - sigma^2 W_P^-1 V^-1 (z - f0 - e0), the
-  /// same value since s^2 C_PP V^-1 = I - sigma^2 W_P^-1 V^-1, wherever the
-  /// prior variance s^2 (1 + nugget) exceeds the smallest noise variance on
-  /// P (takesNoiseForm). There the covariance form cancels f0, of size s,
-  /// and loses accuracy as s grows, while the noise form errs by rounding of
-  /// z alone; below it the covariance form is the more accurate. Zero-weight
-  /// rows keep f0 + s^2 C_ZP V^-1 (z - f0 - e0), and with P empty the draw
-  /// is the prior's.
-  ///
-  /// Where the prior is vague (priorIsVague), the draw on P is the rule's
-  /// limit for the same normals, f = z - e0, the flat-prior posterior
-  /// N(z, sigma^2 W_P^-1), with f0's normals drawn and left unused; a
-  /// zero-weight row's conditional variance is infinite there, so it has no
-  /// finite limit and is NaN. A leaf with a positive-weight row whose noise
-  /// sigma^2 / w overflows draws in precision form (drawInPrecisionForm).
-  ///
-  /// \p kernel and \p cholK are the members' C and its lower Cholesky
-  /// factor; the draw is left in fScratch_ in member order.
-  void drawByMatheronsRule(ext_rng* rng, const index_t* members,
-                           std::size_t numObs, const double* y,
-                           const double* weights, double k,
-                           double residualVariance, const double* kernel,
-                           const double* cholK) const {
-    auto isPositive = [&](std::size_t r) {
-      return weights == nullptr || weights[members[r]] > 0.0;
-    };
-    positiveScratch_.clear();
-    for (std::size_t r = 0; r < numObs; ++r)
-      if (isPositive(r)) positiveScratch_.push_back(r);
-    std::size_t numPos = positiveScratch_.size();
-
-    double s = scale / k, s2 = s * s, variance = priorVariance(s2);
-
-    epsScratch_.resize(numObs);
-    for (std::size_t r = 0; r < numObs; ++r)
-      epsScratch_[r] = ext_rng_simulateStandardNormal(rng);
-
-    if (priorIsVague(variance)) {
-      fScratch_.assign(numObs, std::numeric_limits<double>::quiet_NaN());
-      for (std::size_t r : positiveScratch_) {
-        double w = weights == nullptr ? 1.0 : weights[members[r]];
-        fScratch_[r] = y[members[r]] - noiseSd(residualVariance, w) *
-                                         ext_rng_simulateStandardNormal(rng);
-      }
-      return;
-    }
-
-    fScratch_.resize(numObs);
-    for (std::size_t r = 0; r < numObs; ++r) {
-      double value = 0.0;
-      for (std::size_t a = 0; a <= r; ++a)
-        value += cholK[r * numObs + a] * epsScratch_[a];
-      fScratch_[r] = s * value;
-    }
-    if (numPos == 0) return;
-    if (noiseOverflows(members, positiveScratch_.data(), numPos, weights,
-                       residualVariance)) {
-      drawInPrecisionForm(rng, members, numObs, numPos, y, weights,
-                          residualVariance, kernel, s2);
-      return;
-    }
-
-    cholV_.resize(numPos * numPos);
-    for (std::size_t a = 0; a < numPos; ++a)
-      for (std::size_t b = 0; b < numPos; ++b)
-        cholV_[a * numPos + b] =
-          s2 * kernel[positiveScratch_[a] * numObs + positiveScratch_[b]];
-    double minNoise = HUGE_VAL;
-    for (std::size_t a = 0; a < numPos; ++a) {
-      double w =
-        weights == nullptr ? 1.0 : weights[members[positiveScratch_[a]]];
-      double noise = residualVariance / w;
-      cholV_[a * numPos + a] += noise;
-      minNoise = std::min(minNoise, noise);
-    }
-    choleskyDecompose(cholV_.data(), numPos);
-    bool noiseForm = takesNoiseForm(variance, minNoise);
-
-    // z - f0 - e0 over P, solved in place to V^-1 (z - f0 - e0), and z - e0
-    vectorScratch_.resize(numPos);
-    responseLessNoiseScratch_.resize(numPos);
-    for (std::size_t a = 0; a < numPos; ++a) {
-      std::size_t r = positiveScratch_[a];
-      double w = weights == nullptr ? 1.0 : weights[members[r]];
-      double sd = std::sqrt(residualVariance / w);
-      double normal = ext_rng_simulateStandardNormal(rng);
-      vectorScratch_[a] = y[members[r]] - fScratch_[r] - sd * normal;
-      responseLessNoiseScratch_[a] = y[members[r]] - sd * normal;
-    }
-    solveLowerTriangular(cholV_.data(), numPos, vectorScratch_.data());
-    solveLowerTriangularTransposed(cholV_.data(), numPos,
-                                   vectorScratch_.data());
-
-    if (noiseForm) {
-      for (std::size_t a = 0; a < numPos; ++a) {
-        std::size_t r = positiveScratch_[a];
-        double w = weights == nullptr ? 1.0 : weights[members[r]];
-        fScratch_[r] = responseLessNoiseScratch_[a] -
-                       (residualVariance / w) * vectorScratch_[a];
-      }
-    }
-    for (std::size_t r = 0; r < numObs; ++r) {
-      if (noiseForm && isPositive(r)) continue;
-      double value = 0.0;
-      for (std::size_t a = 0; a < numPos; ++a)
-        value += kernel[r * numObs + positiveScratch_[a]] * vectorScratch_[a];
-      fScratch_[r] += s2 * value;
-    }
-  }
-
-  /// Matheron's rule in precision form, for a leaf with a positive-weight
-  /// row whose noise sigma^2 / w overflows (scoreInPrecisionForm): with
-  /// R = diag(sqrt(w) / sigma) and B = I + R s^2 C_PP R over P,
-  /// s^2 C_.P V^-1 (z - f0 - e0) = s^2 C_.P R B^-1 (R (z - f0) - e), e the
-  /// standard normals of which e0 = sigma W^-1/2 e, drawn in P's order as the
-  /// covariance form draws e0's. Adds the update to f0 in fScratch_.
-  void drawInPrecisionForm(ext_rng* rng, const index_t* members,
-                           std::size_t numObs, std::size_t numPos,
-                           const double* y, const double* weights,
-                           double residualVariance, const double* kernel,
-                           double s2) const {
-    const double sigma = std::sqrt(residualVariance);
-    rootPrecision_.resize(numPos);
-    for (std::size_t a = 0; a < numPos; ++a)
-      rootPrecision_[a] =
-        std::sqrt(weights[members[positiveScratch_[a]]]) / sigma;
-    cholV_.resize(numPos * numPos);
-    for (std::size_t a = 0; a < numPos; ++a) {
-      for (std::size_t b = 0; b < numPos; ++b)
-        cholV_[a * numPos + b] =
-          rootPrecision_[a] *
-          (s2 * kernel[positiveScratch_[a] * numObs + positiveScratch_[b]]) *
-          rootPrecision_[b];
-      cholV_[a * numPos + a] += 1.0;
-    }
-    choleskyDecompose(cholV_.data(), numPos);
-    vectorScratch_.resize(numPos);
-    for (std::size_t a = 0; a < numPos; ++a) {
-      std::size_t r = positiveScratch_[a];
-      vectorScratch_[a] = rootPrecision_[a] * (y[members[r]] - fScratch_[r]) -
-                          ext_rng_simulateStandardNormal(rng);
-    }
-    solveLowerTriangular(cholV_.data(), numPos, vectorScratch_.data());
-    solveLowerTriangularTransposed(cholV_.data(), numPos,
-                                   vectorScratch_.data());
-    for (std::size_t a = 0; a < numPos; ++a)
-      vectorScratch_[a] *= rootPrecision_[a];
-    for (std::size_t r = 0; r < numObs; ++r) {
-      double value = 0.0;
-      for (std::size_t a = 0; a < numPos; ++a)
-        value += kernel[r * numObs + positiveScratch_[a]] * vectorScratch_[a];
-      fScratch_[r] += s2 * value;
-    }
-  }
-
-  std::size_t numCovariates_ = 0;
-  std::size_t numObservations_ = 0;
-  std::size_t numTestObservations_ = 0;
-  // Leaf member count above which the four GP entry points score and draw the
-  // leaf as a CONSTANT leaf instead. The GP draw is cubic in the member count,
-  // so this bounds the per-leaf work; the substitution is coherent (a constant
-  // kernel reduces the GP score to the constant leaf's formula), which is why
-  // it is a fallback and not a refusal. Set from the R surface, so this is a
-  // default rather than a limit.
-  //
-  // It binds in both directions at 256, and neither direction is comfortable.
-  // Below it the model is quietly not the one that was asked for: at the
-  // default most training rows can sit in a fallen-back leaf. Above it each
-  // doubling costs about an order of magnitude - the cubic law compounded by
-  // the shrinking fallback share - for accuracy gains that flatten out.
-  // Because neither regime announces itself, a fit cannot be read without
-  // knowing which one it landed in - which is what tally_ carries out.
-  std::size_t maxLeafSize_ = 256;
-  // Fallback census over the four entry points above. Plain counters, not
-  // atomics: one leaf model belongs to one forest of one chain and no two
-  // chains share one, so nothing here is written concurrently and the leaf
-  // draw pays an increment rather than a synchronized one. Mutable because
-  // every one of those entry points is const.
-  mutable GPFallbackTally tally_;
-  std::vector<std::size_t> columns_;
-  std::vector<double> means_, sds_;
-  std::vector<std::uint8_t> fromAllRows_;
-  std::vector<double> lengthscales_, suppliedLengthscales_;
-  std::vector<double> u_;      // standardized, column-major n x q
-  std::vector<double> uTest_;  // standardized, column-major numTest x q
-  // per-call scratch and the per-tree-draw prediction cache; mutable because
-  // scoring and drawing are logically const, and safe because a leaf model
-  // instance belongs to a single chain (one instance per chain, never shared
-  // across threads)
-  mutable std::vector<double> leafU_;    // row-major numObs x q, / theta
-  mutable std::vector<double> kernel_, cholK_, cholV_;
-  mutable std::vector<double> epsScratch_, fScratch_, vectorScratch_;
-  // z - e0 over the positive-weight members, the noise form's leading term
-  mutable std::vector<double> responseLessNoiseScratch_;
-  // the precision form's sqrt(w) / sigma by scored row, and s^2 C h
-  mutable std::vector<double> rootPrecision_, precisionScratch_;
-  mutable std::vector<std::size_t> positiveScratch_;  // w > 0 member offsets
-  // the draw cache: alphaBuffer_[o + r] is the weight of observation
-  // memberBuffer_[o + r] for a node's offset o, members in ascending index
-  mutable std::vector<double> alphaBuffer_;
-  mutable std::vector<index_t> memberBuffer_;
-  mutable std::vector<double> nodeConstant_;         // arena-indexed
-  mutable std::vector<std::ptrdiff_t> nodeAlphaOffset_;  // -1 = constant
-  // Each leaf's kernel. Emptied where the covariates or the lengthscales it was
-  // built from move.
-  mutable LeafCache<LeafKernel> kernels_;
-
-  friend struct TestPeer;
-};
-
-static_assert(FunctionLeafModel<GPGaussianLeaf>);
 
 /// A cut position of column \p variableIndex in [left, right], each with its
 /// weight's share of the range (ColumnStore::cutMass): one integer draw where
@@ -5601,11 +4396,11 @@ struct ChiSquaredScalePrior {
   }
 };
 
-/// The leaf model in force, as a value. All four location-scale leaves carry
+/// The leaf model in force, as a value. All three location-scale leaves carry
 /// the one `scale` field the calibration surface writes, so the write is total
 /// over them; what the reported prior sd MEANS is leaf-specific and only this
 /// tag can say which.
-enum class LeafModelKind { constant = 0, monotone = 1, linear = 2, gp = 3 };
+enum class LeafModelKind { constant = 0, monotone = 1, linear = 2 };
 
 /// A leaf model type's tag. A property of the type alone, so constexpr; the
 /// numbering is the one dbarts.h's dbarts_leaf_model publishes.
@@ -5614,8 +4409,6 @@ template <typename L> constexpr LeafModelKind leafModelKindOf() {
     return LeafModelKind::monotone;
   else if constexpr (std::is_same_v<L, LinearGaussianLeaf>)
     return LeafModelKind::linear;
-  else if constexpr (std::is_same_v<L, GPGaussianLeaf>)
-    return LeafModelKind::gp;
   else
     return LeafModelKind::constant;
 }

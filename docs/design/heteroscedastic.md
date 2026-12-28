@@ -126,7 +126,7 @@ The load-bearing fork. Three parameterizations:
   the log scale). This is the ONLY parameterization that is non-integrable and would
   specialize the monotone M-access seam with a Laplace / pseudo-marginal move - i.e.
   the one the TODO's framing describes. Rejected: it is strictly harder (a
-  non-conjugate move dbarts has never built, gp-leaves.md "Part 2: the non-conjugate MoveStrategy"), mixes worse
+  non-conjugate move dbarts has never built, "Part 2: the non-conjugate MoveStrategy" of the note gp-leaves.md links), mixes worse
   (structure moves lose the Rao-Blackwellization the conjugate marginal buys), and
   neither live package uses it. There is no reason to pay for a non-conjugate move
   when the conjugate form is available, exact, and precedented.
@@ -550,7 +550,7 @@ the widest review; C3/C4 are additive on top.
 
 ## 11. Out of scope, and the doors
 
-- **Non-constant variance leaves** (linear or GP variance leaves). Constant scale
+- **Non-constant variance leaves** (linear variance leaves). Constant scale
   leaves only in v1; a smooth log-variance surface is a door, not v1 scope.
 - **Parameterization B's global sigma_0 with level-centering** (section 2/5): if VD
   prefers the log-variance reporting scale, this is a bounded follow-up, not a

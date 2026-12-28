@@ -52,23 +52,20 @@ public:
     std::fill(stale_.begin(), stale_.end(), std::uint8_t(1));
   }
 
-  /// Makes the map able to name every node of the marked trees of [\p first,
-  /// \p last), before any thread routes a row through one. A throw leaves the
-  /// map as it was.
-  void provideFor(const std::vector<Tree>& trees, std::size_t first,
-                  std::size_t last) {
-    for (std::size_t t = first; t < last; ++t)
+  /// Makes the map able to name every node of the marked trees, before any
+  /// thread routes a row through one. A throw leaves the map as it was.
+  void provideFor(const std::vector<Tree>& trees) {
+    for (std::size_t t = 0; t < trees.size(); ++t)
       if (stale_[t] != 0) leafOf_.provideFor(trees[t].nodes.size());
   }
 
-  /// Routes test rows [\p begin, \p end) of \p data through each marked tree of
-  /// [\p first, \p last), which provideFor() has seen. Threads may each take a
-  /// range of the rows at once, so the marks stay until clearMarks().
+  /// Routes test rows [\p begin, \p end) of \p data through each marked tree,
+  /// which provideFor() has seen. Threads may each take a range of the rows at
+  /// once, so the marks stay until clearMarks().
   void route(const ColumnStore& data, const std::vector<Tree>& trees,
-             std::size_t first, std::size_t last, std::size_t begin,
-             std::size_t end) {
+             std::size_t begin, std::size_t end) {
     leafOf_.withRows([&](auto rowsOf) {
-      for (std::size_t t = first; t < last; ++t) {
+      for (std::size_t t = 0; t < trees.size(); ++t) {
         if (stale_[t] == 0) continue;
         BARTCORE_COUNT_PATH(TestLeafMap, Path::testTreeRouted);
         assert(leafOf_.holds(trees[t].nodes.size()));
@@ -81,12 +78,10 @@ public:
     });
   }
 
-  /// Clears the marks of trees [\p first, \p last), every test row having been
-  /// routed through those that were marked.
-  void clearMarks(std::size_t first, std::size_t last) noexcept {
-    std::fill(stale_.begin() + static_cast<std::ptrdiff_t>(first),
-              stale_.begin() + static_cast<std::ptrdiff_t>(last),
-              std::uint8_t(0));
+  /// Clears every mark, every test row having been routed through the trees
+  /// that were marked.
+  void clearMarks() noexcept {
+    std::fill(stale_.begin(), stale_.end(), std::uint8_t(0));
   }
 
   /// The leaves by test row, read only for trees that are not marked.

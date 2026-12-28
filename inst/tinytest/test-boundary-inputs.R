@@ -1,8 +1,7 @@
 # boundary inputs the suite otherwise never exercises: a single predictor,
-# n = 2, a constant response, and a constant designated column under linear/gp
-# leaves (refused, but under a gp leaf whose lengthscale is stated). Every
-# case either produces a finite fit or refuses with a clear error; none crash
-# or return NaN.
+# n = 2, a constant response, and a constant designated column under linear
+# leaves. Every case either produces a finite fit or refuses with a clear
+# error; none crash or return NaN.
 
 source(
   system.file("common", "captureWarnings.R", package = "dbarts"),
@@ -112,10 +111,8 @@ expect_true(all(is.finite(samples.const$train)))
 expect_true(all(is.finite(samples.const$sigma)))
 expect_true(all(abs(samples.const$train - 3.0) < 1e-6))
 
-# a constant designated column under linear and gp leaves: one value leaves
-# no center and scale to take, so the creation is refused under linear and
-# under gp; a gp leaf whose lengthscale is stated takes the placeholder, the
-# column at its value divided by 1, and runs finite.
+# a constant designated column under linear leaves: one value leaves no center
+# and scale to take, so the creation is refused.
 set.seed(1)
 x1.c <- rep(0.5, n) # constant designated column
 x2.c <- runif(n)
@@ -136,30 +133,6 @@ expect_error(
     "and scale cannot be taken from them; drop it from linear\\(\\)"
   )
 )
-expect_error(
-  dbarts(
-    y ~ x1 + x2,
-    df.c,
-    leaf.prior = gp("x1"),
-    control = control,
-    n.trees = 10L
-  ),
-  "state its lengthscale in gp\\(\\), drop it from gp\\(\\)"
-)
-
-sampler.gp <- dbarts(
-  y ~ x1 + x2,
-  df.c,
-  leaf.prior = gp("x1", lengthscale = 1),
-  control = control,
-  n.trees = 10L
-)
-expect_identical(sampler.gp$data@standardization[[1L]]$center[["x1"]], 0.5)
-expect_true(is.na(sampler.gp$data@standardization[[1L]]$scale[["x1"]]))
-samples.gp <- sampler.gp$run(40L, 40L)
-expect_true(all(is.finite(samples.gp$train)))
-expect_true(all(is.finite(samples.gp$sigma)))
-
 rm(
   control,
   n,
@@ -176,7 +149,5 @@ rm(
   x1.c,
   x2.c,
   y.c,
-  df.c,
-  sampler.gp,
-  samples.gp
+  df.c
 )

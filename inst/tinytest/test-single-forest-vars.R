@@ -19,7 +19,6 @@ interactions <- dbarts::dbartsForests$interactions
 cgm <- dbarts::dbartsPriors$cgm
 dart <- dbarts::dbartsPriors$dart
 linear <- dbarts::dbartsPriors$linear
-gp <- dbarts::dbartsPriors$gp
 student <- dbarts::dbartsFamilies$student
 
 set.seed(31L)
@@ -390,7 +389,6 @@ kinds <- list(
   aft = list(cbind(exp(y), rbinom(n, 1L, 0.8)), family = "aft"),
   student = list(y, family = student(df = 5)),
   linear = list(y, leaf.prior = linear("a")),
-  gp = list(y, leaf.prior = gp("a")),
   monotone = list(y, monotone = c(a = 1))
 )
 for (kind in names(kinds)) {

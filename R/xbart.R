@@ -445,11 +445,11 @@ xbart <- function(
   )
 
   # a supplied leaf.prior contributes the leaf model shape - normal(k), the
-  # default, linear(columns, k), or gp(columns, k, ...), whose designated
-  # covariate columns resolve against the model matrix; the k argument
-  # drives the k grid as always, with a k inside the supplied prior standing
-  # in for a missing k argument, and the sd argument drives the same axis in
-  # absolute spreads, with a named sd inside the prior standing in for it
+  # default, or linear(columns, k), whose designated covariate columns resolve
+  # against the model matrix; the k argument drives the k grid as always, with
+  # a k inside the supplied prior standing in for a missing k argument, and the
+  # sd argument drives the same axis in absolute spreads, with a named sd
+  # inside the prior standing in for it
   leafSpec <- NULL
   # these default to NULL, so a written NULL is the name left out
   leafRead <- evaluateWrittenNull(
@@ -462,7 +462,7 @@ xbart <- function(
   if (!is.null(matchedCall[["leaf.prior"]])) {
     leafSpec <- evalInVocabulary(
       matchedCall[["leaf.prior"]],
-      dbartsPriors[c("normal", "linear", "gp", "chi", "invchi")],
+      dbartsPriors[c("normal", "linear", "chi", "invchi")],
       evalEnv,
       resolvedAs(
         "leaf.prior",
@@ -578,16 +578,6 @@ xbart <- function(
     # shape is all it keeps
     leafPrior <- if (is(leafSpec, "dbartsLinearPrior")) {
       resolveLeafCovariates(linear(leafSpec@columns, kValue), data)
-    } else if (is(leafSpec, "dbartsGPPrior")) {
-      resolveLeafCovariates(
-        gp(
-          leafSpec@columns,
-          kValue,
-          leafSpec@lengthscale,
-          leafSpec@max.leaf.size
-        ),
-        data
-      )
     } else {
       normal(kValue)
     }
@@ -1292,11 +1282,11 @@ xbartRunUnits <- function(spec, unitRows, unitSeeds) {
       (if (hasWeights) dataWeights(data) else 1)
   }
 
-  # linear and gp leaf priors read raw covariate values, fixed across cells;
+  # linear leaf priors read raw covariate values, fixed across cells;
   # the handle must own raw for them so each fold view can gather them
   leafPrior <- spec$model@leaf.prior
   leafCovariateColumns <-
-    if (is(leafPrior, "dbartsLinearPrior") || is(leafPrior, "dbartsGPPrior")) {
+    if (is(leafPrior, "dbartsLinearPrior")) {
       leafPrior@columns
     } else {
       NULL
@@ -1471,7 +1461,6 @@ xbartRunUnits <- function(spec, unitRows, unitSeeds) {
       # bartcoreRun does not warn on its own (unlike bartcoreSamplerRun); each
       # call here is one complete cell/fold fit, so this is that fit's one
       # warning, not a per-sweep one
-      warnOnGPFallback(samples)
       warnOnKDivergence(samples)
       warnOnCloseCalls(samples)
       warnOnSlowCount(samples)
@@ -1549,7 +1538,7 @@ xbartRunChunk <- function(spec, unitRows, unitSeeds) {
       invokeRestart("muffleWarning")
     },
     error = function(e) {
-      signalCollected(captured, length(unitRows) * nrow(spec$cells))
+      signalCollected(captured)
     }
   )
   list(
@@ -1582,48 +1571,39 @@ signalChunkWarnings <- function(chunkResults) {
     onceWarnState[[key]] <- TRUE
   }
   captured <- unlist(lapply(chunkResults, `[[`, "warnings"), recursive = FALSE)
-  signalCollected(
-    Reduce(addWarning, captured, list()),
-    sum(vapply(chunkResults, function(chunk) nrow(chunk$loss), 0L))
-  )
+  signalCollected(Reduce(addWarning, captured, list()))
 }
 
 ## The warnings collected so far with one more: each distinct (class, message)
-## pair once, in the order first raised, but one whose words state a tally
-## (tallyWarnings) once whatever they state, its tally added to the one held
-## and the fits that raised it counted.
+## pair once, in the order first raised, but the slow-count warning, whose
+## words state a tally, once whatever they state, its tally added to the one
+## held.
 addWarning <- function(collected, w) {
-  tallied <- intersect(class(w), names(tallyWarnings))
-  if (length(tallied) > 0L && is.null(w$fits)) {
-    w$fits <- 1L
-  }
-  key <- if (length(tallied) > 0L) {
-    tallied
+  slowCount <- inherits(w, "dbartsSlowCountWarning")
+  key <- if (slowCount) {
+    "dbartsSlowCountWarning"
   } else {
     paste(c(class(w), conditionMessage(w)), collapse = "\n")
   }
-  held <- collected[[key]]
-  if (is.null(held)) {
+  if (is.null(collected[[key]])) {
     collected[[key]] <- w
-  } else if (length(tallied) > 0L) {
-    collected[[key]]$tally <- tallyWarnings[[tallied]]$merge(
-      held$tally,
+  } else if (slowCount) {
+    collected[[key]]$tally <- mergeSlowCountTallies(
+      collected[[key]]$tally,
       w$tally
     )
-    collected[[key]]$fits <- held$fits + w$fits
   }
   collected
 }
 
-## Signals what addWarning collected in a call of numFits fits, a tallied warning
-## in the words of its sum.
-signalCollected <- function(collected, numFits) {
-  for (key in names(collected)) {
-    if (key %in% names(tallyWarnings)) {
-      held <- collected[[key]]
-      tallyWarnings[[key]]$warn(held$tally, c(held$fits, numFits))
+## Signals what addWarning collected, the slow-count warning in the words of its
+## sum.
+signalCollected <- function(collected) {
+  for (w in collected) {
+    if (inherits(w, "dbartsSlowCountWarning")) {
+      warnOnSlowCount(structure(list(), slow.count = w$tally))
     } else {
-      warning(collected[[key]])
+      warning(w)
     }
   }
   invisible(NULL)

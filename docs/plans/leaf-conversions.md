@@ -44,7 +44,7 @@ cannot be rewritten, refuses by name the calls that would silently change them.
 Run on the tip's build; "kept draw" is what the messages and the manual call a saved draw. A linear leaf's
 fit is an intercept plus slopes on covariates standardized by a center and scale held by the leaf
 ([`LinearGaussianLeaf`](../../src/bartcore/model.hpp)); a gp leaf holds the same pair and a lengthscale
-([`GPGaussianLeaf`](../../src/bartcore/model.hpp)). Every replay of a kept draw reads the leaf's current
+(retired: [`GPGaussianLeaf`](../../src/bartcore/model.hpp)). Every replay of a kept draw reads the leaf's current
 values (`Chain::addFlatPredictions`,
 `addFlatLinearPredictionsBelow`).
 

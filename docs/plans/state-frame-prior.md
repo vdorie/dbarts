@@ -64,7 +64,7 @@ each value back. Closes TODO `state-frame-prior` and unblocks response-scale-row
 - Today's homes: the grid adopted from a state at re-creation ([`installStateOnto`](../../R/dbarts.R),
   `adoptGrid` in [`Sampler::setState`](../../src/bartcore/sampler.hpp)); the standardization installed from a
   state ([`Chain::setState`](../../src/bartcore/chain.hpp), `restoreCalibration` on
-  [`LinearGaussianLeaf`](../../src/bartcore/model.hpp) and [`GPGaussianLeaf`](../../src/bartcore/model.hpp))
+  [`LinearGaussianLeaf`](../../src/bartcore/model.hpp) and retired: [`GPGaussianLeaf`](../../src/bartcore/model.hpp))
   and derived at `setData` ([`Chain::applyNewData`](../../src/bartcore/chain.hpp)); the range on the model
   (retired: [`recordAnchor`](../../R/dbarts.R), gone in slice 1, and [`applyAnchor`](../../R/dbarts.R), copied by `setModel`); the anchor
   and unit on the control (the sampler's `initialize` in [R/dbarts.R](../../R/dbarts.R), read by
@@ -77,10 +77,10 @@ each value back. Closes TODO `state-frame-prior` and unblocks response-scale-row
 - A record pattern to follow: `missing.seen`, read through [`dataMissingSeen`](../../R/data.R), written in
   [`bartcoreSamplerSetData`](../../R/bartcore.R) from [`bartcore_getMissingSeen`](../../src/R_interface_bartcore.cpp);
   checks by a plain function, [`checkBasisRecord`](../../R/data.R).
-- The gp refusals: [`holdsSavedGPDraws`](../../src/R_interface_bartcore.cpp),
-  [`refuseSavedGPDrawReanchor`](../../src/R_interface_bartcore.cpp), the outright one in
+- The gp refusals: retired: [`holdsSavedGPDraws`](../../src/R_interface_bartcore.cpp),
+  retired: [`refuseSavedGPDrawReanchor`](../../src/R_interface_bartcore.cpp), the outright one in
   [`bartcore_setData`](../../src/R_interface_bartcore.cpp), and
-  [`Chain::lengthscaleStateFeasible`](../../src/bartcore/chain.hpp).
+  retired: [`Chain::lengthscaleStateFeasible`](../../src/bartcore/chain.hpp).
 - Tests that read what moves (counted on 6fe5237a): `attr(model, "response.range")` on 7 lines in 5 files and
   through 24 calls of the `recordedRange` helpers of
   [test-response-scale-rows.R](../../inst/tinytest/test-response-scale-rows.R) and
@@ -183,7 +183,7 @@ are agent-made and the steps follow them.
     them. [`Chain::setState`](../../src/bartcore/chain.hpp) no longer calls `restoreCalibration`: the
     sampler's standardization stays and the slopes go in as stored (dec-B457); a gp forest whose kept
     draws were made under another center, scale or heuristic lengthscale is refused beside
-    [`Chain::lengthscaleStateFeasible`](../../src/bartcore/chain.hpp). The warm start's conversion goes:
+    retired: [`Chain::lengthscaleStateFeasible`](../../src/bartcore/chain.hpp). The warm start's conversion goes:
     retired: [`Chain::convertDonorStandardization`](../../src/bartcore/chain.hpp) (gone, as built), its call in `Sampler::installForests`
     and its `keptAcrossValues` reason for an install that is not clean (about 70 lines removed).
 2.2 Bridge and R (about 110 lines): the slot, its accessor and check, its write-back; the refusal's text
@@ -706,7 +706,7 @@ scales (`NaN` without spread) and a derived gp lengthscale; [`recordDerived`](..
 them; the bridge reads the slot ([`readStandardizationRecord`](../../src/R_interface_bartcore.cpp)) and hands it
 to the standard factory. No install writes the standardization: retired: [`LinearGaussianLeaf::restoreCalibration`](../../src/bartcore/model.hpp)
 and its gp twin are gone, so `setState`, a copy and a reload keep the sampler's and put slopes in as stored, a
-copy and a reload holding the source's through the record. [`Chain::lengthscaleStateFeasible`](../../src/bartcore/chain.hpp)
+copy and a reload holding the source's through the record. retired: [`Chain::lengthscaleStateFeasible`](../../src/bartcore/chain.hpp)
 refuses kept gp draws recorded under another center, scale or lengthscale, live fits alone installing. The warm
 start's conversion is gone (retired: [`Chain::convertDonorStandardization`](../../src/bartcore/chain.hpp), gone
 with its call, its reason for a donor kept across single values and the report's `coefficients.kept`), and
@@ -1069,7 +1069,7 @@ accepted update leaves and rewrites a linear leaf's coefficients into it
 ([`Sampler::rederiveStandardization`](../../src/bartcore/sampler.hpp), a facade virtual). The bridge's gp refusal
 ([`bartcore_setData`](../../src/R_interface_bartcore.cpp)) is narrowed to a call that derives the standardization
 or, where the family has one, the range, or takes a record whose numbers differ from the sampler's
-([`standardizationRecordIsHeld`](../../src/R_interface_bartcore.cpp)), with dec-B237's remedy in its text; the
+(retired: [`standardizationRecordIsHeld`](../../src/R_interface_bartcore.cpp)), with dec-B237's remedy in its text; the
 grid never refuses. The predictor entries refuse `updateStandardization = TRUE` on a gp sampler holding kept
 draws before anything moves. A count sampler's mask installed by `setData` re-reads the center only where the
 range is derived (`installWeightsMask`), and the fallback warning is raised only there. The
@@ -1206,12 +1206,12 @@ a7189447 (the install's compare) and this record.
   the checked record ([`setDataChoices`](../../R/bartcore.R)), so a standardization that matches nothing is `NULL`
   and derives; the records reader takes its second argument in the new file, and the bridge reads no grid for the
   held records; the gp refusal's compare and the install's share
-  [`standardizationIsHeld`](../../src/bartcore/model.hpp). The sharing changed one case. The install's loop over
+  retired: [`standardizationIsHeld`](../../src/bartcore/model.hpp). The sharing changed one case. The install's loop over
   a state's centers passed a state without the leaf blocks, which the shared test, holding the counts equal,
   refused, so a gp sampler holding saved draws refused `setState` of
   ["a state from before the blocks existed"](../../inst/tinytest/test-mutate-then-serialize.R), which slice 2's
   landing installs; no full suite had run on the moved slice.
-  [`Chain::lengthscaleStateFeasible`](../../src/bartcore/chain.hpp) again reads such a state under the sampler's
+  retired: [`Chain::lengthscaleStateFeasible`](../../src/bartcore/chain.hpp) again reads such a state under the sampler's
   own (a7189447).
 - Blocking 1, the placement pin: a carried grid of the column's own count with every point moved
   (`0.9 * own + 0.05`) moves each split to the point nearest its threshold, which by position it would not.

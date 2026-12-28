@@ -214,8 +214,8 @@ the latent families (probit, logistic, ordinal, nbinom, multinomial, aft, hazard
 reads exactly as `computeLeafStats` does, and heteroscedastic through the composed weights.
 
 Three fallbacks, all of which `changeMove` serves today and must keep serving - it is templated on `MoveScorableLeafModel` and runs
-for all of them. [`LinearGaussianLeaf`](../../src/bartcore/model.hpp) is a vector leaf and
-[`GPGaussianLeaf`](../../src/bartcore/model.hpp) a function leaf; neither carries the scan's scalar marginal.
+for all of them. [`LinearGaussianLeaf`](../../src/bartcore/model.hpp) is a vector leaf
+and does not carry the scan's scalar marginal.
 [`ConstantVarianceLeaf`](../../src/bartcore/model.hpp) is a `ScaleLeafModel` and NOT a `ScalarLeafModel`, so the variance forest cannot
 run this move - a difference from perturb, which reaches [`sweepVarianceForest`](../../src/bartcore/chain.hpp) free. The variance
 forest reads the mean forest's mixture, so at a nonzero share it would spend that share on a no-op; at the shipped default of zero

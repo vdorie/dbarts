@@ -634,26 +634,6 @@ void refuseMultiForestResponseMutation(const bartcore::SamplerBase& sampler,
                                        ResponseConduit conduit,
                                        int updateScale);
 
-/// True for a sampler with Gaussian-process leaves whose store holds at least
-/// one saved draw. Such a draw is a set of kernel weights with no mean term:
-/// it replays only under the covariate standardization and response range it
-/// was drawn with, and nothing can restate it under another. A store that
-/// keeps trees and has recorded none, or one a warm start emptied, is not
-/// such a sampler.
-bool holdsSavedGPDraws(const bartcore::SamplerShape& shape);
-
-/// Errors on a sampler that holdsSavedGPDraws, of a family with a response
-/// scale (gaussian, Student-t, aft, nbinom), asked to re-derive its response
-/// range (any updateScale but an explicit FALSE), whatever the new response or
-/// offset: a refusal that read the values would pass one call and stop the
-/// next identical one a sweep later. A family with no scale (probit, logistic,
-/// ordinal) has none to re-derive, so it is not refused. Raised before a value
-/// is read, so the sampler and its saved draws are untouched. Both the R
-/// bridge and the flat C API guard with this, beside
-/// refuseMultiForestResponseMutation. caller labels the error.
-void refuseSavedGPDrawReanchor(const bartcore::SamplerBase& sampler,
-                               const char* caller, int updateScale);
-
 /// Errors on a sampler of a family with a response scale whose chains hold
 /// offsets a sweep hook wrote (SamplerBase::chainsHoldOwnOffsets), asked to
 /// re-derive the response transform (any updateScale but an explicit FALSE),

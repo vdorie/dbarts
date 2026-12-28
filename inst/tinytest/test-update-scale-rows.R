@@ -190,7 +190,6 @@ gaussianCases <- list(
   "student-t" = function() mkG(family = studentFamily),
   "variance forest" = function() mkG(variance = varianceForest(n.trees = 10L)),
   "linear leaves" = function() mkG(leaf.prior = dbartsPriors$linear("x2")),
-  "gp leaves, no saved draw" = function() mkG(leaf.prior = gp("x1", k = 2)),
   "named sd" = function() mkG(leaf.prior = normal(sd = 0.65)),
   "drawn k" = function() mkG(leaf.prior = normal(k = chi(1.25, 3)))
 )
@@ -256,14 +255,6 @@ kept <- keptBuild()
 predicted <- kept$predict(x)
 kept$setWeights(w01, updateScale = TRUE)
 expect_true(max(abs(kept$predict(x) - predicted)) < 1e-10)
-# a gp sampler's saved draws refuse, and a call before one is saved does not
-expectIdentity(
-  function() {
-    mkG(control = ctlKeep, leaf.prior = gp("x1", k = 2), n.trees = 10L)
-  },
-  weightsCall(w01),
-  "gp leaves, keepTrees on, no draw yet"
-)
 
 # --- the test offset --------------------------------------------------------
 # The new call leaves data@offset.test and the test fits where the bridge's
@@ -672,11 +663,6 @@ mkMultinomial <- function() {
     n.trees = 10L
   )
 }
-mkGpSaved <- function() {
-  s <- mkG(control = ctlKeep, leaf.prior = gp("x1", k = 2), n.trees = 10L)
-  s$run(0L, 3L)
-  s
-}
 amplitudeText <- "does not support a sampler that carries forest amplitudes"
 expectRefused <- function(build, call, pattern, label) {
   s <- build()
@@ -769,18 +755,6 @@ expect_identical(model.frame(burned$data)[["(weights)"]], w01)
 expect_identical(readers(burned), readers(plain))
 expect_identical(burned$run(0L, 3L), plain$run(0L, 3L))
 rm(burned, plain)
-expectRefused(
-  mkGpSaved,
-  function(s) s$setWeights(w01, updateScale = TRUE),
-  "gp leaves that holds saved draws",
-  "gp, weights"
-)
-expectRefused(
-  mkGpSaved,
-  function(s) s$setActiveRows(w01, updateScale = TRUE),
-  "gp leaves that holds saved draws",
-  "gp, mask"
-)
 expectRefused(
   function() mkG(),
   function(s) s$setActiveRows(replace(w01, 1L, 0.5), updateScale = TRUE),
@@ -899,6 +873,38 @@ for (label in names(nothingBuilders)) {
     setRows(a, via, callMask, updateScale = TRUE)
     setRows(b, via, callMask, updateScale = FALSE)
     expectSame(a, b, paste(label, via))
+  }
+}
+# the response, the offset and the data take it too, a multinomial sampler
+# with them but for the flat offset it has no place for
+scaleFree <- lapply(nothingBuilders, function(entry) entry$build)
+scaleFree$multinomial <- mkMultinomial
+otherSetters <- list(
+  setResponse = function(s, u) {
+    held <- unname(model.frame(s$data)[[1L]])
+    held <- if (is.matrix(held)) held[rev(seq_len(nrow(held))), ] else rev(held)
+    s$setResponse(held, updateScale = u)
+  },
+  setOffset = function(s, u) s$setOffset(0.5, updateScale = u),
+  setData = function(s, u) s$setData(s$data, updateScale = u)
+)
+for (label in names(scaleFree)) {
+  for (name in names(otherSetters)) {
+    a <- scaleFree[[label]]()
+    if (label == "multinomial" && name == "setOffset") {
+      expect_error(
+        otherSetters[[name]](a, TRUE),
+        "$setOffset is not available on a multinomial sampler",
+        fixed = TRUE
+      )
+      next
+    }
+    b <- scaleFree[[label]]()
+    invisible(a$run(0L, 2L))
+    invisible(b$run(0L, 2L))
+    expect_silent(otherSetters[[name]](a, TRUE), info = paste(label, name))
+    otherSetters[[name]](b, FALSE)
+    expectSame(a, b, paste(label, name))
   }
 }
 

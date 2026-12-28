@@ -1210,7 +1210,7 @@ sides <- bitwAnd(as.integer(moved[[1L]]$forests[[1L]]$tree.flags), 1L) == 1L
 expect_true(any(sides[moved[[1L]]$forests[[1L]]$tree.vars == 1L]))
 expect_identical(sampler$run(0L, 5L), twin$run(0L, 5L))
 
-# ---- linear and gp leaves -------------------------------------------------
+# ---- linear leaves --------------------------------------------------------
 
 # a linear leaf that is not merged keeps its intercept and slope through a
 # move
@@ -1243,31 +1243,3 @@ expect_equal(
   c(0.3, -0.4),
   tolerance = 1e-12
 )
-
-# a gp forest's per-row fits are the stored ones, merged leaves or not
-gpWith <- function() {
-  sampler <- dbarts::dbarts(
-    x,
-    y,
-    leaf.prior = gp("b"),
-    control = controlWith(),
-    n.trees = 5L
-  )
-  invisible(sampler$run(10L, 1L))
-  sampler
-}
-donor <- gpWith()
-stored <- stateOf(donor)
-sampler <- gpWith()
-invisible(sampler$run(0L, 2L))
-sampler$setCutPoints(three, 1L)
-expect_identical(withVisible(sampler$setState(stored)), visibly(FALSE))
-expect_null(sampler$setState(stored, forceUpdate = TRUE))
-moved <- stateOf(sampler)
-expect_false(identical(liveOf(moved), liveOf(stored)))
-expect_true(all(thresholdsOn(moved, 1L) %in% three))
-expect_identical(
-  moved[[1L]]$forests[[1L]]$tree.params,
-  stored[[1L]]$forests[[1L]]$tree.params
-)
-expect_true(any(stored[[1L]]$forests[[1L]]$tree.params != 0))

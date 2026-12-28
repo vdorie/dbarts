@@ -20,8 +20,7 @@ enum FacetBit : unsigned {
   varianceForest = 1u << 5,
   amplitudeCoupling = 1u << 6,
   countsCoupling = 1u << 7,
-  additiveLocation = 1u << 8,
-  lengthscales = 1u << 9
+  additiveLocation = 1u << 8
 };
 
 template <bool IsConst>
@@ -39,7 +38,6 @@ unsigned facetBits(const BasicSamplerCapabilities<IsConst>& has) {
   add(has.amplitudeCoupling, amplitudeCoupling);
   add(has.countsCoupling, countsCoupling);
   add(has.additiveLocation, additiveLocation);
-  add(has.lengthscales, lengthscales);
   return bits;
 }
 
@@ -283,11 +281,6 @@ struct CapabilityCase {
       return target.setBinomialCounts(data.successes2.data(),
                                       data.trials2.data());
     });
-    checkSetter("setLeafLengthscales", &Has::lengthscales, [](auto& target) {
-      const double lengthscale = 0.4;
-      bool held = false;
-      return target.setLeafLengthscales(&lengthscale, 1, &held);
-    });
   }
 
   void checkCouplings(const CapabilityData& data) const {
@@ -424,12 +417,6 @@ void testLeaves(CapabilityData& data) {
       return data.single<LinearGaussianLeaf>(data.y, ResponseFamily::gaussian,
                                              options);
     }, residualScale | additiveLocation}.run(data);
-  options.gpLeaves = true;
-  CapabilityCase<GPGaussianLeaf>{
-    "gp leaf", [&] {
-      return data.single<GPGaussianLeaf>(data.y, ResponseFamily::gaussian,
-                                         options);
-    }, residualScale | additiveLocation | lengthscales}.run(data);
   const std::int8_t directions[] = {1, 0};
   options = CapabilityData::options();
   options.monotoneDirections = directions;

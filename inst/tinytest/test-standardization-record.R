@@ -1,13 +1,10 @@
-# A linear or Gaussian-process leaf's covariate standardization - each
-# covariate's center and scale, and a gp leaf's heuristic lengthscale - is
-# data its sampler derived. It is recorded on the sampler's data object as
-# standardization, written from the engine after creation and after every
-# call that changes it, and taken by every creation from the object, so a
-# copy and a reload hold it and no state brings one. An install, setState
-# and a warm start alike, keeps the sampler's standardization and puts a
-# linear leaf's slopes in as stored (dec-B457); kept gp draws made under
-# another center, scale or lengthscale are refused, a kept gp draw replaying
-# only under its own. xbart's folds derive their own.
+# A linear leaf's covariate standardization - each covariate's center and
+# scale - is data its sampler derived. It is recorded on the sampler's data
+# object as standardization, written from the engine after creation and after
+# every call that changes it, and taken by every creation from the object, so a
+# copy and a reload hold it and no state brings one. An install, setState and a
+# warm start alike, keeps the sampler's standardization and puts a linear leaf's
+# slopes in as stored (dec-B457). xbart's folds derive their own.
 
 source(
   system.file("common", "reload.R", package = "dbarts"),
@@ -80,14 +77,10 @@ readerOf <- function(sampler) {
 # the standardization a chain's leaves hold, as its stored state records it
 inForce <- function(sampler, chain = 1L) {
   forest <- stateOf(sampler)[[chain]]$forests[[1L]]
-  held <- list(
+  list(
     center = forest$leaf.covariate.center,
     scale = forest$leaf.covariate.scale
   )
-  if (!is.null(forest$leaf.lengthscales)) {
-    held$lengthscale <- forest$leaf.lengthscales
-  }
-  held
 }
 # the sampler's record without the covariates' keys
 recordOf <- function(sampler) {
@@ -136,26 +129,6 @@ expect_identical(recordOf(linearFit), inForce(linearFit))
 expect_identical(recordOf(linearFit), inForce(linearFit, 2L))
 expect_identical(recordOf(linearFit), readerOf(linearFit)[[1L]])
 expect_null(handed@standardization)
-# a gp leaf records its heuristic lengthscale beside them, and one whose
-# model supplies it does not
-gpFit <- make(leaf.prior = gp(columns = "a"))
-expect_identical(
-  names(gpFit$data@standardization[[1L]]),
-  c(
-    "center",
-    "scale",
-    "lengthscale"
-  )
-)
-expect_identical(recordOf(gpFit), inForce(gpFit))
-suppliedFit <- make(leaf.prior = gp(columns = "a", lengthscale = 0.5))
-expect_identical(
-  names(suppliedFit$data@standardization[[1L]]),
-  c(
-    "center",
-    "scale"
-  )
-)
 # two covariates in the leaf's order, a column without spread NA, columns
 # without names a record keyed by their positions
 flat <- x
@@ -192,20 +165,10 @@ expect_null(
 # ---- same frame exact ------------------------------------------------------
 
 # under the standardization in force a copy, a reload and a twin handed the
-# stored state hold one state, the record and the kept draws, and draw alike.
-# A gp tree's flat leaf values are read off its fits and can move in the last
-# place when a tree is rebuilt, as they did before the record, so a gp state
-# is compared by its fits
+# stored state hold one state, the record and the kept draws, and draw alike
 fixtures <- list(
   linear = function(seed = 7L) {
     make(sweeps = 20L, control = list(seed = seed))
-  },
-  gp = function(seed = 7L) {
-    make(
-      leaf.prior = gp(columns = "a"),
-      sweeps = 20L,
-      control = list(seed = seed)
-    )
   },
   two = function(seed = 7L) {
     make(
@@ -229,15 +192,7 @@ for (name in names(fixtures)) {
     expect_identical(door$predict(x.new), sampler$predict(x.new), info = name)
   }
   for (door in list(copied, reloaded)) {
-    if (name == "gp") {
-      expect_identical(
-        lapply(stateOf(door), function(chain) chain$forests[[1L]]$tree.params),
-        lapply(stored, function(chain) chain$forests[[1L]]$tree.params),
-        info = name
-      )
-    } else {
-      expect_identical(stateOf(door), stored, info = name)
-    }
+    expect_identical(stateOf(door), stored, info = name)
   }
   draws <- twin$run(0L, 10L)
   expect_identical(copied$run(0L, 10L), draws, info = name)
@@ -286,26 +241,19 @@ holderOf <- function(...) {
   invisible(sampler$run(20L, 4L))
   sampler
 }
-for (leaf in c("linear", "gp")) {
-  holder <- if (leaf == "linear") {
-    holderOf()
-  } else {
-    holderOf(leaf.prior = gp(columns = "a"))
-  }
-  held <- holder$data@standardization
-  expect_equal(
-    unname(held[[1L]]$center),
-    mean(stretched[, 1L]),
-    tolerance = 1e-14,
-    info = leaf
-  )
-  expect_identical(dbarts:::dataPredictors(holder$data), x, info = leaf)
-  holder$storeState()
-  for (door in list(holder$copy(), reloadOf(holder))) {
-    expect_identical(door$data@standardization, held, info = leaf)
-    expect_identical(inForce(door), recordOf(holder), info = leaf)
-    expect_identical(door$predict(x.new), holder$predict(x.new), info = leaf)
-  }
+holder <- holderOf()
+held <- holder$data@standardization
+expect_equal(
+  unname(held[[1L]]$center),
+  mean(stretched[, 1L]),
+  tolerance = 1e-14
+)
+expect_identical(dbarts:::dataPredictors(holder$data), x)
+holder$storeState()
+for (door in list(holder$copy(), reloadOf(holder))) {
+  expect_identical(door$data@standardization, held)
+  expect_identical(inForce(door), recordOf(holder))
+  expect_identical(door$predict(x.new), holder$predict(x.new))
 }
 
 # ---- carried at creation ---------------------------------------------------
@@ -369,145 +317,6 @@ for (leafPrior in list(quote(linear(columns = "a")), quote(normal()))) {
     crossValidated(fresh, leafPrior)
   )
 }
-
-# ---- gp kept refused -------------------------------------------------------
-
-# Kept gp draws made under another center and scale, or another heuristic
-# lengthscale, are refused in both forms, the sampler untouched; a state
-# that keeps none installs its live fits under the sampler's own
-gpDonor <- make(leaf.prior = gp(columns = "a"), sweeps = 20L)
-gpDonor$storeState()
-gpStored <- gpDonor$state
-gpOther <- make(
-  leaf.prior = gp(columns = "a"),
-  data = stretched,
-  sweeps = 5L,
-  control = list(seed = 8L)
-)
-before <- stateOf(gpOther)
-refusedGp <- "another covariate standardization or other lengthscales"
-for (force in c(FALSE, TRUE)) {
-  expect_error(
-    gpOther$setState(gpStored, forceUpdate = force),
-    refusedGp,
-    fixed = TRUE
-  )
-  expect_identical(stateOf(gpOther), before)
-}
-# the center and scale the same, the lengthscale another: a record handed at
-# creation
-longer <- dbarts::dbartsData(x, y)
-longer@standardization <- gpDonor$data@standardization
-longer@standardization[[1L]]$lengthscale <- 2 *
-  longer@standardization[[1L]]$lengthscale
-gpLonger <- dbarts::dbarts(
-  longer,
-  leaf.prior = gp(columns = "a"),
-  control = controlWith(seed = 9L),
-  n.trees = 10L
-)
-expect_identical(
-  inForce(gpLonger)[c("center", "scale")],
-  inForce(gpDonor)[c("center", "scale")]
-)
-expect_identical(
-  inForce(gpLonger)$lengthscale,
-  2 * inForce(gpDonor)$lengthscale
-)
-before <- stateOf(gpLonger)
-expect_error(gpLonger$setState(gpStored), refusedGp, fixed = TRUE)
-expect_identical(stateOf(gpLonger), before)
-# the scale alone another, by a record with it doubled
-wider <- dbarts::dbartsData(x, y)
-wider@standardization <- gpDonor$data@standardization
-wider@standardization[[1L]]$scale <- 2 * wider@standardization[[1L]]$scale
-gpWider <- dbarts::dbarts(
-  wider,
-  leaf.prior = gp(columns = "a"),
-  control = controlWith(seed = 9L),
-  n.trees = 10L
-)
-expect_identical(
-  inForce(gpWider)[c("center", "lengthscale")],
-  inForce(gpDonor)[c("center", "lengthscale")]
-)
-expect_identical(inForce(gpWider)$scale, 2 * inForce(gpDonor)$scale)
-expect_error(gpWider$setState(gpStored), refusedGp, fixed = TRUE)
-# and by data: a covariate centered exactly at 0 and then doubled keeps its
-# center and its heuristic lengthscale, read off the standardized values
-centered <- x
-centered[, 1L] <- c(seq_len(n / 2L), -seq_len(n / 2L)) / 64
-doubled <- centered
-doubled[, 1L] <- 2 * centered[, 1L]
-centeredDonor <- noSplitsOnA(
-  leaf.prior = gp(columns = "a"),
-  data = centered,
-  sweeps = 5L
-)
-centeredDonor$storeState()
-doubledSampler <- noSplitsOnA(
-  leaf.prior = gp(columns = "a"),
-  data = doubled,
-  control = list(seed = 8L)
-)
-expect_identical(inForce(centeredDonor)$center, 0)
-expect_identical(
-  inForce(doubledSampler)[c("center", "lengthscale")],
-  inForce(centeredDonor)[c("center", "lengthscale")]
-)
-expect_identical(
-  inForce(doubledSampler)$scale,
-  2 * inForce(centeredDonor)$scale
-)
-before <- stateOf(doubledSampler)
-expect_error(
-  doubledSampler$setState(centeredDonor$state),
-  refusedGp,
-  fixed = TRUE
-)
-expect_identical(stateOf(doubledSampler), before)
-# live fits alone, the state keeping no draw: installed, the sampler's own
-# standardization and lengthscale standing
-gpLive <- make(
-  leaf.prior = gp(columns = "a"),
-  sweeps = 20L,
-  control = list(keepTrees = FALSE)
-)
-gpLive$storeState()
-own <- inForce(gpLonger)
-expect_true(gpLonger$setState(gpLive$state))
-expect_identical(inForce(gpLonger), own)
-own <- inForce(gpOther)
-expect_null(gpOther$setState(gpLive$state, forceUpdate = TRUE))
-expect_identical(inForce(gpOther), own)
-
-# ---- supplied lengthscale --------------------------------------------------
-
-# a lengthscale the model supplies is the model's: a record's is not read
-givenLengthscale <- dbarts::dbartsData(x, y)
-givenLengthscale@standardization <- list(list(
-  center = c(a = 0.5),
-  scale = c(a = 0.3),
-  lengthscale = c(a = 3)
-))
-supplied <- dbarts::dbarts(
-  givenLengthscale,
-  leaf.prior = gp(columns = "a", lengthscale = 0.5),
-  control = controlWith(),
-  n.trees = 10L
-)
-expect_identical(
-  inForce(supplied),
-  list(
-    center = 0.5,
-    scale = 0.3,
-    lengthscale = 0.5
-  )
-)
-expect_identical(
-  supplied$data@standardization,
-  list(list(center = c(a = 0.5), scale = c(a = 0.3)))
-)
 
 # ---- warm start as stored --------------------------------------------------
 
@@ -677,9 +486,9 @@ for (record in list(fits, list(lapply(fits[[1L]], unname)))) {
 }
 
 # setData reads the columns by name, else by position where they carry none: a
-# sampler's data object reordered or stripped of its names is served, linear
-# and gp, and the record is the reader's under the names the data then carry;
-# one renamed is refused (dec-B478)
+# sampler's data object reordered or stripped of its names is served, and the
+# record is the reader's under the names the data then carry; one renamed is
+# refused (dec-B478)
 variants <- list(
   reordered = function(data) {
     data <- dbarts:::engineData(data)
@@ -697,37 +506,24 @@ renamedData <- function(data) {
   colnames(data@x) <- c("c", "d")
   data
 }
-for (leaf in c("linear", "gp")) {
-  refused <- if (leaf == "linear") {
-    make(control = list(keepTrees = FALSE))
-  } else {
-    make(leaf.prior = gp(columns = "a"), control = list(keepTrees = FALSE))
-  }
-  expect_error(
-    refused$setData(renamedData(refused$data)),
-    pattern = "names that are not the sampler's: the data's columns are 'c' and 'd'",
-    info = leaf
-  )
+refused <- make(control = list(keepTrees = FALSE))
+expect_error(
+  refused$setData(renamedData(refused$data)),
+  pattern = "names that are not the sampler's: the data's columns are 'c' and 'd'"
+)
+expect_identical(
+  colnames(dbarts:::dataPredictors(refused$data)),
+  c("a", "b")
+)
+for (variant in names(variants)) {
+  swapped <- make(control = list(keepTrees = FALSE))
+  swapped$setData(variants[[variant]](swapped$data))
   expect_identical(
-    colnames(dbarts:::dataPredictors(refused$data)),
-    c("a", "b"),
-    info = leaf
+    names(swapped$data@standardization[[1L]]$center),
+    colnames(dbarts:::dataPredictors(swapped$data))[1L],
+    info = variant
   )
-  for (variant in names(variants)) {
-    swapped <- if (leaf == "linear") {
-      make(control = list(keepTrees = FALSE))
-    } else {
-      make(leaf.prior = gp(columns = "a"), control = list(keepTrees = FALSE))
-    }
-    swapped$setData(variants[[variant]](swapped$data))
-    info <- paste(leaf, variant)
-    expect_identical(
-      names(swapped$data@standardization[[1L]]$center),
-      colnames(dbarts:::dataPredictors(swapped$data))[1L],
-      info = info
-    )
-    expect_identical(recordOf(swapped), readerOf(swapped)[[1L]], info = info)
-  }
+  expect_identical(recordOf(swapped), readerOf(swapped)[[1L]], info = variant)
 }
 
 # ---- keyed by position -----------------------------------------------------
@@ -806,40 +602,28 @@ for (door in list(unnamedHolder$copy(), reloadOf(unnamedHolder))) {
 
 # leaf columns whose names are empty, missing or repeated cannot key the
 # record, which is keyed by their positions: a copy, a reload and a creation
-# from the data object hold each covariate's own values, linear and gp, a gp
-# copy keeping its draws
+# from the data object hold each covariate's own values
 for (names in list(c("a", "", ""), c("a", "x", "x"), c("a", NA, NA))) {
   partly <- unnamed
   colnames(partly) <- names
-  for (leaf in c("linear", "gp")) {
-    info <- paste(leaf, deparse(names))
-    source <- if (leaf == "linear") {
-      make(data = partly, leaf.prior = linear(columns = 2:3), sweeps = 5L)
-    } else {
-      make(data = partly, leaf.prior = gp(columns = 2:3), sweeps = 5L)
-    }
-    entry <- source$data@standardization[[1L]]
-    expect_null(names(entry$center), info = info)
-    expect_identical(entry$columns, 2:3, info = info)
-    source$storeState()
-    created <- if (leaf == "linear") {
-      dbarts::dbarts(
-        source$data,
-        leaf.prior = linear(columns = 2:3),
-        control = controlWith(),
-        n.trees = 10L
-      )
-    } else {
-      dbarts::dbarts(
-        source$data,
-        leaf.prior = gp(columns = 2:3),
-        control = controlWith(),
-        n.trees = 10L
-      )
-    }
-    for (door in list(source$copy(), reloadOf(source), created)) {
-      expect_identical(inForce(door), inForce(source), info = info)
-    }
+  info <- deparse(names)
+  source <- make(
+    data = partly,
+    leaf.prior = linear(columns = 2:3),
+    sweeps = 5L
+  )
+  entry <- source$data@standardization[[1L]]
+  expect_null(names(entry$center), info = info)
+  expect_identical(entry$columns, 2:3, info = info)
+  source$storeState()
+  created <- dbarts::dbarts(
+    source$data,
+    leaf.prior = linear(columns = 2:3),
+    control = controlWith(),
+    n.trees = 10L
+  )
+  for (door in list(source$copy(), reloadOf(source), created)) {
+    expect_identical(inForce(door), inForce(source), info = info)
   }
 }
 
@@ -885,18 +669,6 @@ fromNamed <- dbarts::dbarts(
 )
 expect_identical(inForce(fromNamed), freshOn(renamed@x, 1:2))
 
-# a gp leaf taking a covariate the record lacks derives its lengthscale too
-gpCarried <- make(leaf.prior = gp(columns = "a"))
-gpBoth <- dbarts::dbarts(
-  gpCarried$data,
-  leaf.prior = gp(columns = c("a", "b")),
-  control = controlWith(),
-  n.trees = 10L
-)
-expect_true(all(is.finite(inForce(gpBoth)$lengthscale)))
-expect_identical(inForce(gpBoth), fresh(quote(gp(columns = c("a", "b")))))
-expect_true(all(is.finite(gpBoth$run(5L, 4L)$train)))
-
 # ---- malformed -------------------------------------------------------------
 
 # a record not of the slot's form is refused at creation, whatever the leaves
@@ -916,35 +688,27 @@ malformed <- list(
   ),
   "a scale of zero" = list(
     record = list(list(center = c(a = 0.5), scale = c(a = 0))),
-    message = "must give a finite 'center', a positive or NA 'scale'"
+    message = "must give a finite 'center' and a positive or NA 'scale'"
   ),
   "a center not finite" = list(
     record = list(list(center = c(a = NA), scale = c(a = 0.3))),
-    message = "must give a finite 'center', a positive or NA 'scale'"
+    message = "must give a finite 'center' and a positive or NA 'scale'"
   ),
   "a center not numeric" = list(
     record = list(list(center = c(a = "0.5"), scale = c(a = 0.3))),
-    message = "must give a finite 'center', a positive or NA 'scale'"
+    message = "must give a finite 'center' and a positive or NA 'scale'"
   ),
   "repeated names" = list(
     record = list(list(center = c(a = 0.5, a = 0.6), scale = c(0.3, 0.3))),
-    message = "must give a finite 'center', a positive or NA 'scale'"
+    message = "must give a finite 'center' and a positive or NA 'scale'"
   ),
   "an empty name" = list(
     record = list(list(center = c(a = 0.5, 0.6), scale = c(0.3, 0.3))),
-    message = "must give a finite 'center', a positive or NA 'scale'"
+    message = "must give a finite 'center' and a positive or NA 'scale'"
   ),
   "lengths that differ" = list(
     record = list(list(center = c(a = 0.5), scale = c(0.3, 0.3))),
-    message = "must give a finite 'center', a positive or NA 'scale'"
-  ),
-  "a lengthscale of zero" = list(
-    record = list(list(
-      center = c(a = 0.5),
-      scale = c(a = 0.3),
-      lengthscale = c(a = 0)
-    )),
-    message = "must give a finite 'center', a positive or NA 'scale'"
+    message = "must give a finite 'center' and a positive or NA 'scale'"
   )
 )
 before <- stateOf(sampler)

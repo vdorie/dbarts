@@ -237,7 +237,7 @@ K to tell a reserved code from a level.
 Quantized codes are what trees consume. Raw doubles exist for exactly two
 reasons: re-quantizing an unchanged column (bin counts do not locate new
 quantile values), and leaf models that read covariates
-(linear/GP leaves). The engine keeps no resident predictor matrix, so a
+(linear leaves). The engine keeps no resident predictor matrix, so a
 consumer that needs raw after the build borrow releases must have asked
 for an owned copy.
 
@@ -456,8 +456,7 @@ to a finite number on every row, in the likelihood or not
 ([`standardizationBreak`](../../src/bartcore/data.hpp)): an infinite value, a scale that is not a positive
 finite number, or a value whose distance from the center divided by the scale overflows is refused before
 anything moves, at every install of values or constants. This is exactly
-what `LinearGaussianLeaf` ([`LinearGaussianLeaf`](../../src/bartcore/model.hpp)) and
-`GPGaussianLeaf` ([`GPGaussianLeaf`](../../src/bartcore/model.hpp)) do.
+what `LinearGaussianLeaf` ([`LinearGaussianLeaf`](../../src/bartcore/model.hpp)) does.
 
 Guarantees: for a column your model designated as a covariate, `rawColumn`
 and `rawTestColumn` are both non-null on a top-level store (the build
