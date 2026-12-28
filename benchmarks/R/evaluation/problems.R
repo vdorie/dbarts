@@ -609,7 +609,13 @@ ownMark <- function(p) {
 }
 
 allProblems <- function(size) {
-  if (size == "published") c(publishedProblems, problems) else problems
+  if (size %in% countSizes) {
+    countProblems
+  } else if (size == "published") {
+    c(publishedProblems, problems)
+  } else {
+    problems
+  }
 }
 
 # The data of one repetition, with the seeds: `fit` for the sampler, of which
