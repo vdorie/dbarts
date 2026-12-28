@@ -948,13 +948,22 @@ atBaseOfData <- function(
   if (isTRUE(layout$hazard)) {
     refused[["period"]] <- "which a hazard fit makes of the times"
   }
-  tables <- lapply(columns, function(column) {
+  # by predictor, and none where a factor is in indicator columns
+  levels <- predictorAttr(data, "factor.levels")
+  if (!is.null(levels)) {
+    names(levels) <- colnames(dataPredictors(data))
+  }
+  tables <- lapply(names(columns), function(name) {
+    column <- columns[[name]]
     if (is.factor(column)) {
       levels(column)
+    } else if (is.character(column)) {
+      levels[[name]]
     } else if (methods::is(column, "sparseFactor")) {
       levels(sparseFactorToFactor(column))
     }
   })
+  names(tables) <- names(columns)
   base <- newAtBase(
     n = n,
     names = names,
@@ -1096,10 +1105,33 @@ atStoredData <- function(object, env) {
   }
 }
 
-## The rows given in at(data = ), as a base: what a fit's own rows say of the
-## variables, and the rows' own columns and names.
-atBaseOfRows <- function(rows, own) {
-  rows <- asNumericPredictors(newRows(rows, "data"))
+## The rows given in at(data = ), 'at', as a base: what a fit's own rows say of
+## the variables, and the rows' own columns and names.
+atBaseOfRows <- function(at, own) {
+  rows <- asNumericPredictors(newRows(at$data, "data"))
+  if (is.data.frame(rows)) {
+    needed <- intersect(names(own$columns), own$uses)
+    lacking <- setdiff(needed, c(names(rows), names(at$exprs)))
+    if (is.null(own$matrix) && length(lacking) > 0L) {
+      stop(
+        "'data' in at() has no column '",
+        lacking[1L],
+        "', which ",
+        own$what,
+        " needs",
+        call. = FALSE
+      )
+    }
+  } else if (length(own$tables) > 0L) {
+    stop(
+      "'data' in at() is a matrix or a vector, and ",
+      own$what,
+      " has '",
+      names(own$tables)[1L],
+      "', whose values are labels; give a data frame",
+      call. = FALSE
+    )
+  }
   base <- list2env(as.list(own), parent = emptyenv())
   base$matrix <- base$recover <- NULL
   base$columns <- base$computed <- base$found <- list()
@@ -1354,7 +1386,7 @@ predictAt <- function(
   subjects <- identical(type, "survival")
   parts <- atParts(object)
   own <- atBaseOfFit(object, parts, subjects, env)
-  base <- if (is.null(x$data)) own else atBaseOfRows(x$data, own)
+  base <- if (is.null(x$data)) own else atBaseOfRows(x, own)
   settings <- evaluateAt(x, base)
   # an offset of a column for each category is no grid
   grids <- c("weights", if (!inherits(object, "bartMultinomial")) "offset")

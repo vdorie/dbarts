@@ -401,6 +401,10 @@ quantiles <- predict(fit, at(z = as.list(quantile(z, 1:19 / 20))))
 expect_identical(dimnames(quantiles)[[3L]], paste0(1:19 * 5, "%"))
 expect_error(predict(fit, at(g = "k")), "at() sets 'g' to 'k'", fixed = TRUE)
 expect_error(predict(fit, at(g = 2)), "'g' is categorical")
+text <- fitBart(y ~ x + s, data = d)
+expect_error(predict(text, at(s = "w")), "at() sets 's' to 'w'", fixed = TRUE)
+expect_error(predict(text, at(s = 1)), "'s' is categorical")
+expect_identical(dim(predict(text, at(s = list("u", "v")))), c(10L, n, 2L))
 expect_error(predict(fit, at(z = "one")), "'z' is numeric")
 expect_error(
   predict(fit, at(z = c(0, 1))),
@@ -430,7 +434,16 @@ expect_identical(
   predict(fit, at(z = 1, data = new[-2L])),
   predict(fit, at(z = 1, data = new))
 )
-expect_error(predict(fit, at(z = 1, data = new[-1L])), "'x'")
+expect_error(
+  predict(fit, at(z = 1, data = new[-1L])),
+  "'data' in at() has no column 'x', which this fit needs",
+  fixed = TRUE
+)
+expect_error(
+  predict(fit, at(z = 1, data = 5)),
+  "'data' in at() is a matrix or a vector, and this fit has 'g'",
+  fixed = TRUE
+)
 
 # --- offsets, weights and trials ----------------------------------------------
 termOffset <- fitBart(y ~ x + offset(o + 5 * z), data = d)
