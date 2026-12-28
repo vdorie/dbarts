@@ -6757,6 +6757,31 @@ Under no ruling. On stan4bart's main (pull request 65, at e351175). Its night of
 Review: LAND after a comment's correction. The Mac's job passed on the final head (run 52269878430).
 Record: scratch/s4b-hs-pin/ledger.md, report.md; scratch/s4b-hs-pin-review/report.md. Marked: blank. [dec-A738]
 
+**Predictions at new rows after a replaced basis, and after a run on the fit's sampler: the calls made**
+Under [dec-B1096]. On main (dbarts pull request 222, at 512d4c190; stan4bart's tests follow in a pull request there). No draw moves. predict() stops once a forest's basis was replaced, as ruled. Found beside it: after `fit$fit$run()` predict() paired the new trees with the old draws' sigma, coefficients of the forests, thresholds and degrees of freedom; 0.9-34 does so with sigma. Each call with its alternative:
+1. [Coordinator, narrowing the ruling's words; told to the maintainer] Putting a basis back ends the stop only when no kept draw was made with other values. The ruling says that putting it back clears the stop, and names a rejected proposal, where nothing is run between. After a run of 10 of 100 draws the plain reading gives 1.26 3.40 2.81 1.27 for 1.12 3.49 2.83 1.13, with no message. The alternatives were the plain reading, and reading each draw with the basis it was made with, whose values at new rows are not known.
+2. [Coordinator] What predict() multiplies or adds to a draw's trees is that draw's own, mended in this landing for every family. The alternative was an item of its own.
+3. [Builder] The values are kept beside the engine's trees by the bridge, as one array, for runs from compiled code too, and go with a stored state. The alternatives were a record in R (20 to 60 microseconds a one-draw run, against 18 for the run) and a store in the engine, whose state format would change.
+4. [Builder] "Put back" means the same values exactly. The alternative was a tolerance.
+5. [Builder] survivalProbabilities() at the training subjects stops too, since it replays the trees. The alternative was wrong curves with no message.
+6. [Builder] pdbart() and pd2bart() stop and send to predict() with `bases`. The alternative was to give them that argument.
+7. [Builder] The fit's own stored draws, sigma and fits stay as made. The alternative was to refresh the fit, which the sampler cannot do.
+8. [Builder] rbart_vi() keeps the old sigma in its predictive noise after a bare `$run()`: it is deprecated, and its sampler alone does not draw its model. The alternative was to stop there.
+9. [Builder] A rare term that reads a value by a name it does not show, as `eval()`, `do.call("get", )` or `get()` in a user's function can, stops where it read the training rows' values with no message; `cumsum(x) * get(nm)` in a basis stops too. The alternative was to stop on four such forms alone. The help names two that stay silent.
+10. [Builder] `options("k")[[1]]` is read by its name, as `getOption("k")` is, where it stopped. The alternative was the stop.
+Review: LAND after fixes, then LAND: 4,635 answers against fits with a longer burn-in, none differing (1,379 on main); 1,726 checks of random sequences; twelve planted faults, all caught.
+Record: scratch/replaced-basis-stop/ledger.md (29 calls); scratch/replaced-basis-stop-review/report.md. Marked: call 1 to be told to the maintainer first. See also: [dec-B1096]. [dec-A739]
+
+**Each group term of stan4bart has its own values of decov(concentration = ): the calls made**
+Under no ruling. On stan4bart's main (pull request 67, at 3f510ca). With two or more group terms of several columns every term was given the first values, in every release since the code came from rstanarm in 2020, and in rstanarm 2.32.2; the help, the checks and the printed prior said otherwise. Draws move for a fit with two or more such terms whose values differ, and for no other. Each with its alternative:
+1. [Builder] The engine takes the values as R lays them out. The alternative was to build them again term by term, counting on.
+2. [Builder] A data list whose counts of shape, scale, regularization or concentration do not fit its terms is refused in the C++. The alternative was no check, as R never sends one.
+3. [Builder] The values follow the printed order of the terms, as the help says. The alternative was the order written in the formula.
+4. [Builder] NEWS says that rstanarm 2.32.2 does it too, since a user may compare. The alternative was to leave rstanarm out.
+Review: LAND after a comment; the log prior and the covariance factor computed anew in R agree with the engine to 2e-14 over nine layouts, where main was off by 6 to 10.
+Open, the maintainer's: the variances of a term of three or more columns do not have the shares its concentration says, with one term too (board stan4bart-decov-three-columns).
+Record: scratch/s4b-decov-conc/ledger.md, report.md; the review in scratch/agent-reports. Marked: blank. [dec-A740]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
@@ -12130,7 +12155,7 @@ Record: scratch/close-out-2026-12-27/rulings.md; check/C92.md there. Marked: rul
 `f$fit$setForestBasis(2, ~ I(d$x2 * k))` and a run on a fit made with another `k`: predict() multiplies the new draws by the first fit's basis, with no message, and gives about half the size (0.40, 1.57, 1.18, 0.31 for 1.03, 3.47, 2.76, 0.99). New with dec-A731 (calls 1 and 8); 0.9-34 had no forests. Shown: (a) keep; (b) remember the value of `k` at the replacement; (c) stop, name the forest and ask for `bases`, recommended. The maintainer, 2026-12-27: "(c)"
 The rule: (c). Putting the fit's own values back, as after a rejected proposal, clears the stop. The alternatives were (a) and (b); (b) leaves a basis given as numbers or by other code silently wrong. The cost is that the user writes the basis out for the new rows.
 The coordinator's reading: every call that predicts at new rows on such a fit follows, pdbart (which stops already) and the survival curves among them; the training rows' fits, which the sampler holds, are not touched.
-Not built (board: replaced-basis-stop). See also: [dec-B1092], [dec-B1060].
+Built; when a put-back clears the stop is narrowed there ([dec-A739], call 1). See also: [dec-B1092], [dec-B1060].
 Record: scratch/close-out-2026-12-27/rulings.md; check/C101.md there. Marked: ruled by the maintainer, 2026-12-27. [dec-B1096]
 
 **New rows' weights are worked out by running the user's weights expression on them, as stan4bart does, and dbarts comes to it before 1.0-0**
