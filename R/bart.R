@@ -739,6 +739,7 @@ runWithBurnIn <- function(
     oldTestNames <- dataRowNames(sampler$data, "test")
     # nor the record that NULL was given for the offset, which removal drops
     oldTestRecord <- dataWritten(sampler$data, "offset.test")
+    oldAt <- dataAt(sampler$data)
 
     oldKeepTrainingFits <- control@keepTrainingFits
     oldVerbose <- control@verbose
@@ -759,10 +760,22 @@ runWithBurnIn <- function(
     burnInK <- samples[["k"]]
 
     if (length(oldX.test) > 0L) {
-      withCodedPredictors(
-        sampler$setTestPredictorAndOffset(oldX.test, oldOffset.test)
-      )
-      sampler$dataHeld <- setDataRowNames(sampler$data, "test", oldTestNames)
+      if (is.null(oldAt)) {
+        withCodedPredictors(
+          sampler$setTestPredictorAndOffset(oldX.test, oldOffset.test)
+        )
+        sampler$dataHeld <- setDataRowNames(sampler$data, "test", oldTestNames)
+      } else {
+        installTestSet(
+          sampler,
+          sampler$getPointer(),
+          sampler$data,
+          oldX.test,
+          oldTestNames,
+          oldOffset.test,
+          oldAt
+        )
+      }
       # that record alone: after a burn-in $setOffset says nothing of a test
       # offset taken from the training one, 0.9-x having unlinked them there
       dataWritten(sampler$dataHeld, "offset.test") <-
@@ -1025,6 +1038,7 @@ bart <- function(
 ) {
   matchedCall <- match.call()
   callingEnv <- parent.frame()
+  refuseAtAsData(formula, data)
   if (!missing(formula) && inherits(formula, "dbartsData")) {
     formula <- resolveDataObject(formula)
   }
@@ -1699,6 +1713,7 @@ bart <- function(
         matchedCall <- weightsRead$call
         weightsPlace <- weightsRead$place
       }
+      atTest <- readAtTest(matchedCall$test, callingEnv)
       extracted <- extractMultinomialFormulaData(
         matchedCall,
         callingEnv,
@@ -1725,7 +1740,8 @@ bart <- function(
           weightsPlace,
           data
         )
-        if (!is.null(matchedCall$test)) {
+        # the data object reads those of at()'s rows (atRecord)
+        if (!is.null(matchedCall$test) && is.null(atTest)) {
           multinomialTestWeights <- readRowWeights(
             multinomialWeightsArgument,
             newRows(eval(matchedCall$test, callingEnv), "test"),
@@ -1735,6 +1751,22 @@ bart <- function(
           refuseMissingTestWeights(multinomialTestWeights)
         }
         matchedCall$weights <- extracted$weights
+      }
+      if (!is.null(atTest)) {
+        # the data object is given the predictors and the response as values
+        isCount <- is.matrix(y) || is.data.frame(y)
+        matchedCall <- handOn(
+          matchedCall,
+          list(
+            test = atWithFit(
+              atTest,
+              weights = multinomialWeightsArgument,
+              trials = if (isCount) responseFormula(formula),
+              source = data
+            )
+          ),
+          as.list(writtenCall(matchedCall))
+        )
       }
       # from here on, y drives the same factor-vs-count-matrix dispatch as the
       # matrix interface; the sampler it builds (bart2Multinomial/
@@ -2120,7 +2152,7 @@ bart <- function(
   result$active <- fitActiveRows(sampler)
   result[names(binomialTrials)] <- binomialTrials
 
-  result
+  withAtTest(result, dataAt(sampler$data))
 }
 
 # The specified family, stamped on a fit packaged away from dbarts() - the
@@ -2740,6 +2772,26 @@ alignCategoryColumns <- function(
 # the training rows, it is asked for.
 resolveMultinomialTestOffset <- function(sampler, offset, offset.test) {
   x.test <- dataTestRows(sampler$data)
+  record <- dataAt(sampler$data)
+  if (!is.null(record)) {
+    if (isFALSE(offset.test)) {
+      return(NULL)
+    }
+    if (is.function(offset.test)) {
+      offset.test <- offset.test(offset)
+    }
+    # at()'s rows of the fit are the training rows, whose offset is theirs
+    if (is.null(offset.test) && record$follows) {
+      offset.test <- offset
+    }
+    if (!is.null(offset.test) && NROW(offset.test) == record$n) {
+      index <- rep(seq_len(record$n), length(record$labels))
+      offset.test <- rowsOf(offset.test, index)
+    }
+    if (!is.null(offset.test)) {
+      return(offset.test)
+    }
+  }
   if (isFALSE(offset.test)) {
     return(NULL)
   }
@@ -2871,7 +2923,7 @@ bart2Multinomial <- function(
     }
     result$fit <- sampler
   }
-  result
+  withAtTest(result, dataAt(sampler$data))
 }
 
 # The grouped-count analog of bart2Multinomial: y is the validated n x K
@@ -2979,7 +3031,7 @@ bart2MultinomialCounts <- function(
     }
     result$fit <- sampler
   }
-  result
+  withAtTest(result, dataAt(sampler$data))
 }
 
 # Reshapes one K-carrying channel (lead x K x n.samples (x n.chains): the run's
@@ -3218,7 +3270,7 @@ bart2Ordinal <- function(
     }
     result$fit <- sampler
   }
-  result
+  withAtTest(result, dataAt(sampler$data))
 }
 
 # The bart2(family = "ordinal") fit of a run's draws in a fit's layout
@@ -3392,7 +3444,7 @@ bart2Negbin <- function(
     }
     result$fit <- sampler
   }
-  result
+  withAtTest(result, dataAt(sampler$data))
 }
 
 # The bart2(family = "nbinom") fit of a run's draws in a fit's layout
@@ -3831,7 +3883,8 @@ ingestHurdleData <- function(
     offsets,
     handed[["test"]],
     ingested,
-    callingEnv
+    callingEnv,
+    if (dataGiven) data else environment(formula)
   )
   list(data = ingested, zero = zero)
 }
@@ -3980,14 +4033,29 @@ zeroTestOffset <- function(
   offsets,
   test,
   ingested,
-  callingEnv
+  callingEnv,
+  source
 ) {
   testRows <- dataNumTestRows(ingested)
   if (testRows == 0L) {
     return(NULL)
   }
-  test <- newRows(test, "test")
   stated <- zeroSpec[["offset.test"]]
+  resolved <- NULL
+  if (isAt(test)) {
+    # the settings as the data object evaluated them, over the zero part's own
+    # offset
+    zeroData <- ingested
+    dataOffset(zeroData) <- zero$offset
+    dataWritten(zeroData, "offset") <- zero$record
+    resolved <- atHeldRows(
+      zeroData,
+      if (is.language(stated[[1L]])) all.vars(stated[[1L]]),
+      source
+    )
+    test <- resolved$rows
+  }
+  test <- newRows(test, "test")
   # an element written as NULL is no test offset; one left out, the default
   if ("zero" %in% offsets$offset.test$given && is.null(stated[[1L]])) {
     return(NULL)
@@ -4011,6 +4079,17 @@ zeroTestOffset <- function(
     return(NULL)
   } else if (identical(offsets$offset.test$expr, quote(offset))) {
     value <- zero$offset
+  } else if (isTRUE(resolved$base$own)) {
+    terms <- vapply(resolved$base$pieces, `[[`, "", "kind") == "offset"
+    resolved$base$pieces <- resolved$base$pieces[!terms]
+    value <- atOwnOffset(
+      resolved$data,
+      zero$offset,
+      resolved$base,
+      resolved$settings,
+      resolved$rows,
+      NULL
+    )
   } else {
     value <- evaluateOffsetArgument(zero$record, test)
     if (isFALSE(value)) {
@@ -4023,6 +4102,9 @@ zeroTestOffset <- function(
         value = value
       )
     }
+  }
+  if (!is.null(resolved)) {
+    value <- atGivenOffset(value, resolved$base, resolved$settings)
   }
   value <- valuePerRow(
     value,
@@ -4103,6 +4185,12 @@ hurdlePartData <- function(
 ) {
   rowNames <- dataRowNames(ingested, "train")
   zero <- ingested
+  # the parts are given the rows themselves, and the fit of the two the
+  # settings' margin
+  if (!is.null(dataAt(ingested))) {
+    dataTestRows(zero) <- dataTestRows(ingested)
+    zero <- setDataRowNames(zero, "test", NULL)
+  }
   dataResponse(zero) <- split$z
   zero@na.action <- NULL
   # a plain offset enters the positive part: the zero part's terms, record and
@@ -4156,7 +4244,7 @@ hurdlePartData <- function(
     "train",
     if (!is.null(rowNames)) rowNames[split$positive]
   )
-  testNames <- dataRowNames(ingested, "test")
+  testNames <- dataRowNames(zero, "test")
   positive <- setDataRowNames(
     positive,
     "test",
@@ -4501,7 +4589,7 @@ bart2Hurdle <- function(
   # a fit kept without its call carries none, as a bart fit does
   result <- dropAbsentCall(result)
   class(result) <- "bartHurdle"
-  result
+  withAtTest(result, dataAt(ingested))
 }
 
 # S(t | x) draws from an AFT linear predictor and its residual scale, in the
@@ -5210,6 +5298,11 @@ bartBT <- function(
   proposalprobs = NULL,
   keepsampler = keeptrees
 ) {
+  refuseAtAsData(x.train, y.train)
+  refuseAt(
+    x.test,
+    "bartBT() takes the test rows themselves; use at() with bart(test = )"
+  )
   if (!missing(x.train)) {
     refuseObjectSavedBy09x(x.train)
   }

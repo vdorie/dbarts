@@ -6151,6 +6151,7 @@ dbartsData <- function(
   useQuantiles = NULL,
   keep.data = TRUE
 ) {
+  refuseAtAsData(formula, data)
   keep.data <- checkFlag(keep.data, "keep.data")
   stated <- checkFlatCopies(n.cuts = n.cuts, useQuantiles = useQuantiles)
   # set by dbarts() on a formula under a logistic family, whose two-column

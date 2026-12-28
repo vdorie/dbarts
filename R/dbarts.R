@@ -1143,6 +1143,7 @@ dbarts <- function(
   ...
 ) {
   matchedCall <- match.call()
+  refuseAtAsData(formula, data)
   # a data object as handed over, which a forest's basis is read against
   dataObject <- NULL
   if (!missing(formula) && inherits(formula, "dbartsData")) {
