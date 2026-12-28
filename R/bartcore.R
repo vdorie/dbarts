@@ -3830,7 +3830,7 @@ bartcoreSetModel <- function(bcSampler, model, data, control) {
     C_dbarts_bartcore_setModel,
     bcSampler$ptr,
     model,
-    engineData(data),
+    namesOnlyData(data),
     control
   ))
 }

@@ -3919,7 +3919,7 @@ writeLeafPrior <- function(sampler, ptr, newModel) {
     C_dbarts_bartcore_setModel,
     ptr,
     newModel,
-    engineData(sampler$data),
+    namesOnlyData(sampler$data),
     sampler$control
   )
   if (
