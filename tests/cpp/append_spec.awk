@@ -76,7 +76,7 @@ function changed(which) { ++count[which]; ++changes }
   sub(/10/, "11")
   changed("source_size")
 }
-/^  return canceled \? interrupted\(\) : DBARTS_OK;$/ {
+/^  if \(canceled\) throw bartcore::Interrupted\("the run was interrupted"\);$/ {
   print "  if (asked.testNumDraws != nullptr)"
   print "    *asked.testNumDraws = static_cast<double>(numSamples);"
   changed("results_write")

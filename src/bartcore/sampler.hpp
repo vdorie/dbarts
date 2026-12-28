@@ -28,6 +28,7 @@
 #include "chain.hpp"
 #include "data.hpp"
 #include "facade.hpp"
+#include "interrupted.hpp"
 #include "model.hpp"
 
 namespace bartcore {
@@ -165,6 +166,74 @@ void spawnWorkers(std::vector<std::thread>& workers, std::size_t numWorkers,
 #endif
 }
 
+/// Runs body(w) for every w in [0, numWorkers), each on a thread of its own,
+/// and returns once all have finished; the caller's thread waits for them,
+/// doing about every 0.1 seconds the work only it may do: whileWaiting(), which
+/// it calls once more after the join, and pollInterrupt, where set, whose answer
+/// of true sets \p canceled for the bodies to read. The last body to finish
+/// wakes the caller, so the call returns then and not at the next poll. The
+/// first exception a body throws, or a failed spawn, sets \p canceled too and
+/// is rethrown here after the join.
+template <typename Body, typename WhileWaiting>
+void runWorkers(std::size_t numWorkers, const Body& body,
+                std::atomic<bool>& canceled,
+                const std::function<bool()>& pollInterrupt,
+                WhileWaiting&& whileWaiting) {
+  std::mutex mutex;
+  std::condition_variable allFinished;
+  std::size_t numRunning = numWorkers;
+  std::exception_ptr firstError;
+  auto cancel = [&canceled]() {
+    canceled.store(true, std::memory_order_relaxed);
+  };
+  // the catch stays inside the thread's body, where the count below is taken
+  // down for every worker: an exception may not leave a std::thread
+  auto worker = [&](std::size_t w) {
+    try {
+      body(w);
+    } catch (...) {
+      // kept before the others are told, whose own stop is not the first error
+      {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (!firstError) firstError = std::current_exception();
+      }
+      cancel();
+    }
+    bool last;
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      last = --numRunning == 0;
+    }
+    // notified with the mutex released: the one waiter wakes to an unheld
+    // lock, and the count it re-tests is already zero
+    if (last) allFinished.notify_one();
+  };
+  // spawned with SIGINT blocked, so a Ctrl-C reaches only this thread, whose
+  // poll turns it into a cooperative cancel; a worker running R's handler
+  // could longjmp across threads. (On Windows R's console Ctrl-C already runs
+  // on the main thread.)
+  std::vector<std::thread> workers;
+  spawnWorkers(workers, numWorkers, worker, cancel);
+  {
+    // wait_for tests the count under the lock a worker takes to lower it, so a
+    // worker that finishes while the lock is free below is not slept through
+    std::unique_lock<std::mutex> lock(mutex);
+    while (!allFinished.wait_for(lock, std::chrono::milliseconds(100),
+                                 [&numRunning]() { return numRunning == 0; })) {
+      // both may re-enter the host, so they run off the lock
+      lock.unlock();
+      whileWaiting();
+      if (pollInterrupt && !canceled.load(std::memory_order_relaxed) &&
+          pollInterrupt())
+        cancel();
+      lock.lock();
+    }
+  }
+  for (std::thread& worker : workers) worker.join();
+  whileWaiting();
+  if (firstError) std::rethrow_exception(firstError);
+}
+
 /// The sampler proper, behind SamplerBase: a shared column store and one or
 /// more chains over it. Chains run independently (optionally on worker threads)
 /// and hold all per-chain state; the sampler owns the data and orchestrates
@@ -183,16 +252,22 @@ class Sampler final : public SamplerBase,
 public:
   // an override hides the base's shorter and dense spellings of its name
   using SamplerBase::flattenTree;
+  using SamplerBase::growFromRoot;
   using SamplerBase::installForests;
   using SamplerBase::predict;
   using SamplerBase::rederiveStandardization;
   using SamplerBase::run;
+  using SamplerBase::sampleNodeParametersFromPrior;
+  using SamplerBase::sampleTreesFromPrior;
+  using SamplerBase::sampleVarianceForestFromPrior;
   using SamplerBase::savedTree;
   using SamplerBase::setCutPoints;
   using SamplerBase::setData;
   using SamplerBase::setPredictor;
   using SamplerBase::setState;
   using SamplerBase::updatePredictor;
+  using AmplitudeCoupling::predictPerForest;
+  using VarianceForestSurface::predictVariance;
 
   /// rngs supplies one generator per chain (options.numChains of them). With
   /// numThreads > 1 no rng may call into R (or otherwise share state).
@@ -622,97 +697,30 @@ public:
                                    &progress, c, shouldCancelPtr, onSweepPtr,
                                    onDrawPtr);
     } else {
-      // workers never call into R: progress lines queue and the main thread
-      // flushes them and polls for interrupts, setting the cancel flag the
-      // workers read (a relaxed atomic load per sweep)
+      // workers never call into R: progress lines queue for the main thread to
+      // flush, and the cancel flag its poll sets is read by the workers (a
+      // relaxed atomic load per sweep). The first poll came before any worker
+      // starts: chains done before the first wait times out would otherwise
+      // leave a short run unpolled. A pending interrupt stops each chain at its
+      // first sweep boundary.
       QueuedProgressSink progress;
-      // the caller blocks on chainsDone rather than on a timer: a worker takes
-      // chainsMutex for its decrement, and wait_for re-tests the count under
-      // that same lock before it sleeps, so a chain that finishes while the
-      // lock is free - it is released for the flush and the poll - is seen
-      // rather than slept through, and the last chain's notify cannot be
-      // missed. The timeout that remains bounds only the progress flush and
-      // the interrupt poll, both main-thread-only work.
-      std::mutex chainsMutex;
-      std::condition_variable chainsDone;
-      size_t numChainsRunning = numChains;
-      // the first poll came before any worker starts: chains done before
-      // this thread reaches the wait would otherwise leave a short run
-      // unpolled. A pending interrupt stops each chain at its first sweep
-      // boundary.
       std::atomic<bool> cancelFlag(canceled);
-      // the first exception a chain throws, rethrown on this thread after
-      // the join; guarded by chainsMutex
-      std::exception_ptr firstError;
-      std::function<bool()> workerCancel = [&cancelFlag]() {
+      const std::function<bool()> workerCancel = [&cancelFlag]() {
         return cancelFlag.load(std::memory_order_relaxed);
       };
-      // the workers are spawned with SIGINT blocked so a Ctrl-C is delivered
-      // only to this (the main) thread, whose poll turns it into a
-      // cooperative cancel; a worker running R's interrupt handler could
-      // longjmp across threads. (On Windows R's console Ctrl-C already runs
-      // on the main thread, so no masking is needed.) A failed spawn cancels
-      // the chains already started, which stop at their next sweep boundary.
-      std::vector<std::thread> workers;
-      auto worker = [this, numWorkers, numChains, numBurnIn, numSamples,
-                     &chainResults, &progress, &chainsMutex, &chainsDone,
-                     &numChainsRunning, &workerCancel, &cancelFlag,
-                     &firstError, onSweepPtr, onDrawPtr](size_t w) {
-        for (size_t c = w; c < numChains; c += numWorkers) {
-          // a chain that stopped itself - a hook returned nonzero -
-          // publishes the stop, so every other chain, this worker's own
-          // remaining ones included, sees it at its next sweep boundary.
-          // A chain that throws is stopped the same way, its exception
-          // kept for the caller. The catch must stay inside this body:
-          // the decrement below has to run for every chain, or the wait
-          // for numChainsRunning never ends.
-          try {
-            if (chains_[c]->run(numBurnIn, numSamples, chainResults[c],
-                                &progress, c, &workerCancel, onSweepPtr,
-                                onDrawPtr))
-              cancelFlag.store(true, std::memory_order_relaxed);
-          } catch (...) {
-            {
-              std::lock_guard<std::mutex> lock(chainsMutex);
-              if (!firstError) firstError = std::current_exception();
-            }
+      auto runChains = [&](size_t w) {
+        // a chain that stopped itself - a hook returned nonzero - publishes the
+        // stop, so every other chain, this worker's own remaining ones
+        // included, sees it at its next sweep boundary
+        for (size_t c = w; c < numChains; c += numWorkers)
+          if (chains_[c]->run(numBurnIn, numSamples, chainResults[c],
+                              &progress, c, &workerCancel, onSweepPtr,
+                              onDrawPtr))
             cancelFlag.store(true, std::memory_order_relaxed);
-          }
-          bool last;
-          {
-            std::lock_guard<std::mutex> lock(chainsMutex);
-            last = --numChainsRunning == 0;
-          }
-          // notified with the mutex released: the one waiter wakes to an
-          // unheld lock, and the count it re-tests is already zero
-          if (last) chainsDone.notify_one();
-        }
       };
-      spawnWorkers(workers, numWorkers, worker, [&cancelFlag]() {
-        cancelFlag.store(true, std::memory_order_relaxed);
+      runWorkers(numWorkers, runChains, cancelFlag, pollInterrupt, [&]() {
+        if (options_.verbose) progress.flush();
       });
-      {
-        // a wait that times out with chains still running, about every 0.1
-        // seconds, is followed by a flush and a poll
-        std::unique_lock<std::mutex> lock(chainsMutex);
-        while (!chainsDone.wait_for(lock, std::chrono::milliseconds(100),
-                                    [&numChainsRunning]() {
-                                      return numChainsRunning == 0;
-                                    })) {
-          // the flush prints and the poll may re-enter the host (R's interrupt
-          // check), so both run off the lock; the wait re-tests the count on
-          // reacquiring it
-          lock.unlock();
-          if (options_.verbose) progress.flush();
-          if (pollInterrupt && !cancelFlag.load(std::memory_order_relaxed) &&
-              pollInterrupt())
-            cancelFlag.store(true, std::memory_order_relaxed);
-          lock.lock();
-        }
-      }
-      for (std::thread& worker : workers) worker.join();
-      if (options_.verbose) progress.flush();
-      if (firstError) std::rethrow_exception(firstError);
       canceled = cancelFlag.load(std::memory_order_relaxed);
     }
 
@@ -944,10 +952,9 @@ public:
   /// grow to their working size on a worker's first slab and are reused for the
   /// rest of its block, so nothing is shared between workers and the allocation
   /// count is bounded by the worker count rather than by the slab count. Worker
-  /// bodies must not call into R: an exception escaping a std::thread body is
-  /// std::terminate, and a large replay is exactly where bad_alloc is
-  /// plausible, so each body catches and the first message is rethrown after
-  /// the join, on the caller's thread, an allocation failure as one
+  /// bodies must not call into R. A large replay is exactly where bad_alloc is
+  /// plausible, and a worker's failure is rethrown after the join, on the
+  /// caller's thread (runWorkers), an allocation failure as one
   /// (PredictionOutOfMemory).
   ///
   /// That rethrow is a C++ exception and not an R error on purpose. Raising
@@ -957,14 +964,16 @@ public:
   /// converts the exception back into an R error at its own boundary, where
   /// nothing is left to free.
   ///
-  /// There is no interrupt poll inside the fan-out. R's unix SIGINT handler
-  /// only sets a pending flag; the longjmp happens in R_CheckUserInterrupt,
-  /// which no replay path calls, so a Ctrl-C during a join cannot unwind out
-  /// of a worker. Blocking SIGINT across the spawn keeps the signal on this
-  /// thread regardless, as run() does.
+  /// pollInterrupt, if set, is called on the caller's thread alone: before the
+  /// first slab and, inline, between two slabs once enough traversals have gone
+  /// by (RefreshPoll::chargeRows), or about every 0.1 seconds of the wait for
+  /// the workers, who stop at their next slab. An answer of true leaves here as
+  /// Interrupted, out then holding some slabs and not others.
   template <typename Body>
   void fanOutPredictSlabs(size_t numSlabs, size_t numThreads,
-                          size_t traversals, Body&& body) {
+                          size_t traversals,
+                          const std::function<bool()>& pollInterrupt,
+                          Body&& body) {
     size_t resolved = numThreads != 0 ? numThreads : options_.numThreads;
     if (resolved < 1) resolved = 1;
     PredictPartitionChannel& partition = predictPartition();
@@ -993,43 +1002,36 @@ public:
       begin = end;
     }
 
+    std::atomic<bool> canceled(pollInterrupt && pollInterrupt());
     if (numWorkers == 1) {
       PredictScratch scratch;
-      for (size_t slab = 0; slab < numSlabs; ++slab) body(slab, scratch);
-      return;
-    }
-
-    std::vector<PredictScratch> scratch(numWorkers);
-    enum class Outcome : char { done, outOfMemory, failed };
-    std::vector<Outcome> outcome(numWorkers, Outcome::done);
-    std::vector<std::string> firstError(numWorkers);
-    std::vector<std::thread> workers;
-    // worker w's block starts after every earlier worker's, the first
-    // `remainder` of which carry one extra slab
-    auto worker = [&body, &scratch, &outcome, &firstError, base,
-                   remainder](size_t w) {
-      size_t begin = w * base + (w < remainder ? w : remainder);
-      size_t end = begin + base + (w < remainder ? 1 : 0);
-      try {
-        for (size_t slab = begin; slab < end; ++slab) body(slab, scratch[w]);
-      } catch (const std::bad_alloc&) {
-        outcome[w] = Outcome::outOfMemory;
-      } catch (const std::exception& error) {
-        outcome[w] = Outcome::failed;
-        firstError[w] = error.what();
-      } catch (...) {
-        outcome[w] = Outcome::failed;
-        firstError[w] = "unknown exception";
+      RefreshPoll poll;
+      if (pollInterrupt) poll.set(&pollInterrupt);
+      for (size_t slab = 0; slab < numSlabs && !canceled; ++slab) {
+        body(slab, scratch);
+        canceled = poll.chargeRows(traversals / numSlabs);
       }
-    };
-    // a failed spawn lets the started workers finish their own blocks
-    spawnWorkers(workers, numWorkers, worker, []() {});
-    for (std::thread& worker : workers) worker.join();
-    for (size_t w = 0; w < numWorkers; ++w) {
-      if (outcome[w] == Outcome::outOfMemory) throw PredictionOutOfMemory();
-      if (outcome[w] == Outcome::failed)
-        throw std::runtime_error("prediction failed: " + firstError[w]);
+    } else {
+      std::vector<PredictScratch> scratch(numWorkers);
+      // worker w's block starts after every earlier worker's, the first
+      // `remainder` of which carry one extra slab
+      auto replayBlock = [&](size_t w) {
+        size_t begin = w * base + (w < remainder ? w : remainder);
+        size_t end = begin + base + (w < remainder ? 1 : 0);
+        try {
+          for (size_t slab = begin;
+               slab < end && !canceled.load(std::memory_order_relaxed); ++slab)
+            body(slab, scratch[w]);
+        } catch (const std::bad_alloc&) {
+          throw PredictionOutOfMemory();
+        } catch (const std::exception& error) {
+          throw std::runtime_error(std::string("prediction failed: ") +
+                                   error.what());
+        }
+      };
+      runWorkers(numWorkers, replayBlock, canceled, pollInterrupt, []() {});
     }
+    if (canceled) throw Interrupted("the prediction was interrupted");
   }
 
   /// Fits for new rows, on the original response scale
@@ -1045,11 +1047,15 @@ public:
   /// for a multi-location surface, added to the raw fits before the softmax.
   /// It is never read from the sampler: predict's rows are the caller's, so
   /// its offset must be too.
+  ///
+  /// pollInterrupt, if set, asks whether to stop, and this and the two calls
+  /// below then throw Interrupted (fanOutPredictSlabs); the sampler is as it was.
   void predict(const PredictorSource& source, size_t numTestObservations,
                const double* categoryOffset, size_t numThreads,
+               const std::function<bool()>& pollInterrupt,
                double* out) override {
     predictSource(Predicted::fits, source, numTestObservations, categoryOffset,
-                  numThreads, out);
+                  numThreads, pollInterrupt, out);
   }
 
   /// Per-forest RAW fits for new rows of a borrowed predictor view: forest f's
@@ -1061,9 +1067,10 @@ public:
   /// recombination belongs to the caller, as the rows do.
   void predictPerForest(const PredictorSource& source,
                         size_t numTestObservations, size_t numThreads,
+                        const std::function<bool()>& pollInterrupt,
                         double* out) override {
     predictSource(Predicted::forestFits, source, numTestObservations, nullptr,
-                  numThreads, out);
+                  numThreads, pollInterrupt, out);
   }
 
   /// Whether this sampler carries a heteroscedastic variance forest, and its
@@ -1083,9 +1090,10 @@ public:
   /// one slab per chain from the live ones.
   void predictVariance(const PredictorSource& source,
                        size_t numTestObservations, size_t numThreads,
+                       const std::function<bool()>& pollInterrupt,
                        double* out) override {
     predictSource(Predicted::variance, source, numTestObservations, nullptr,
-                  numThreads, out);
+                  numThreads, pollInterrupt, out);
   }
 
   // State serialization: getState captures everything needed to reconstruct
@@ -2293,16 +2301,26 @@ public:
 
   /// Prior draws, every chain from its own generator: tree structures alone
   /// (fits left stale), or leaf parameters with the fits rebuilt to match.
-  void sampleTreesFromPrior() override {
-    for (auto& chain : chains_) chain->sampleTreesFromPrior();
+  /// pollInterrupt, if set, asks whether to stop, and the draw then throws
+  /// Interrupted: the chains before the one it reached are drawn, that one is
+  /// drawn in part (Chain::sampleTreesFromPrior and its siblings say how), the
+  /// rest are as they were, and every chain is valid to run.
+  void sampleTreesFromPrior(
+      const std::function<bool()>& pollInterrupt) override {
+    for (auto& chain : chains_)
+      chain->sampleTreesFromPrior(orNull(pollInterrupt));
   }
-  void sampleNodeParametersFromPrior() override {
-    for (auto& chain : chains_) chain->sampleNodeParametersFromPrior();
+  void sampleNodeParametersFromPrior(
+      const std::function<bool()>& pollInterrupt) override {
+    for (auto& chain : chains_)
+      chain->sampleNodeParametersFromPrior(orNull(pollInterrupt));
   }
   /// The variance forest's own prior draw, structures and leaf factors; a
   /// no-op on every homoscedastic sampler.
-  void sampleVarianceForestFromPrior() override {
-    for (auto& chain : chains_) chain->sampleVarianceForestFromPrior();
+  void sampleVarianceForestFromPrior(
+      const std::function<bool()>& pollInterrupt) override {
+    for (auto& chain : chains_)
+      chain->sampleVarianceForestFromPrior(orNull(pollInterrupt));
   }
   /// Every chain's hyperparameters from their prior, each from its own
   /// generator (Chain::sampleHyperparametersFromPrior); the report is the
@@ -2328,37 +2346,32 @@ public:
   /// seeded from R's stream once at sampler creation, and never touches R's
   /// stream during sampling. Constant leaf only (Chain no-ops for
   /// vector leaves; the R surface refuses them).
-  void growFromRoot(size_t numSweeps) override {
+  ///
+  /// pollInterrupt, if set, is asked on the caller's thread whether to stop, and
+  /// the call then throws Interrupted, each chain stopped between two trees and
+  /// valid to run from there.
+  void growFromRoot(size_t numSweeps,
+                    const std::function<bool()>& pollInterrupt) override {
     size_t numChains = chains_.size();
     size_t numWorkers = options_.numThreads < numChains ? options_.numThreads
                                                         : numChains;
     if (numWorkers <= 1) {
       for (size_t c = 0; c < numChains; ++c)
-        chains_[c]->growForestFromRoot(numSweeps, c);
+        chains_[c]->growForestFromRoot(numSweeps, c, orNull(pollInterrupt));
       return;
     }
 
-    // spawned with SIGINT blocked, as run() spawns. An exception escaping a
-    // thread body is std::terminate, so each worker keeps the first one a
-    // chain throws and it is rethrown here after the join; a failed spawn
-    // lets the started workers finish their chains.
-    std::mutex errorMutex;
-    std::exception_ptr firstError;
-    std::vector<std::thread> workers;
-    auto worker = [this, numWorkers, numChains, numSweeps, &errorMutex,
-                   &firstError](size_t w) {
-      for (size_t c = w; c < numChains; c += numWorkers) {
-        try {
-          chains_[c]->growForestFromRoot(numSweeps, c);
-        } catch (...) {
-          std::lock_guard<std::mutex> lock(errorMutex);
-          if (!firstError) firstError = std::current_exception();
-        }
-      }
+    // a chain told to stop leaves its sweep by Interrupted, which runWorkers
+    // rethrows here
+    std::atomic<bool> canceled(false);
+    const std::function<bool()> workerCancel = [&canceled]() {
+      return canceled.load(std::memory_order_relaxed);
     };
-    spawnWorkers(workers, numWorkers, worker, []() {});
-    for (std::thread& worker : workers) worker.join();
-    if (firstError) std::rethrow_exception(firstError);
+    auto growChains = [&](size_t w) {
+      for (size_t c = w; c < numChains; c += numWorkers)
+        chains_[c]->growForestFromRoot(numSweeps, c, &workerCancel);
+    };
+    runWorkers(numWorkers, growChains, canceled, pollInterrupt, []() {});
   }
 
   /// Info dump of forest forestIndex; the per-node output format is R-visible
@@ -3160,6 +3173,12 @@ public:
   size_t numTestObservations() const { return data_.numTestObservations; }
 
 private:
+  /// \p poll as a chain takes it, null where the caller set none.
+  static const std::function<bool()>* orNull(
+      const std::function<bool()>& poll) {
+    return poll ? &poll : nullptr;
+  }
+
   /// What a prediction gives of new rows: the fits predict() reports, the fits
   /// of each forest, or the variance surface.
   enum class Predicted { fits, forestFits, variance };
@@ -3172,7 +3191,8 @@ private:
   template <typename Columns>
   void predictColumns(Predicted what, const Columns& columns,
                       size_t numTestObservations, const double* categoryOffset,
-                      size_t numThreads, double* out) {
+                      size_t numThreads,
+                      const std::function<bool()>& pollInterrupt, double* out) {
     const bool kept = savedTreeCapacity() > 0;
     const size_t numDraws = kept ? recordedDraws_ : 1;
     const size_t numSlabs = chains_.size() * numDraws;
@@ -3194,7 +3214,7 @@ private:
     }
     fanOutPredictSlabs(
       numSlabs, numThreads, numSlabs * treesPerSlab * numTestObservations,
-      [&](size_t s, PredictScratch& scratch) {
+      pollInterrupt, [&](size_t s, PredictScratch& scratch) {
         double* dst = out + s * slab;
         const auto predictFrom = [&](auto& from, auto trees) {
           switch (what) {
@@ -3230,14 +3250,17 @@ private:
   /// untouched.
   void predictSource(Predicted what, const PredictorSource& source,
                      size_t numTestObservations, const double* categoryOffset,
-                     size_t numThreads, double* out) {
+                     size_t numThreads,
+                     const std::function<bool()>& pollInterrupt, double* out) {
     if (source.isDenseBlock())
       predictColumns(what,
                      DenseColumns{source.denseValues, numTestObservations},
-                     numTestObservations, categoryOffset, numThreads, out);
+                     numTestObservations, categoryOffset, numThreads,
+                     pollInterrupt, out);
     else
       predictColumns(what, PredictorSourceColumns(source, data_.types.data()),
-                     numTestObservations, categoryOffset, numThreads, out);
+                     numTestObservations, categoryOffset, numThreads,
+                     pollInterrupt, out);
   }
 
   /// The facets \p self has, each from the fact that decides it; every chain

@@ -98,7 +98,8 @@
 ///   be used at once from different threads. Under R, dbarts_sampler_run,
 ///   dbarts_sampler_sampleTreesFromPrior and dbarts_sampler_printTrees are
 ///   called on the main R thread alone, since they check for an interrupt, warn
-///   or print through R; every other entry may be called on any thread, but a
+///   or print through R; every other entry may be called on any thread, and
+///   dbarts_sampler_predict checks for an interrupt on the main R thread only. A
 ///   stub's first call, which finds its entry through R, is made on the main R
 ///   thread whichever entry it is. A chain view's operations
 ///   (dbarts_chain_view) are called on the thread that runs the hook they are
@@ -241,7 +242,7 @@ typedef struct dbarts_sampler_t dbarts_sampler;
 /// return stopped the run. UNSUPPORTED: this sampler can never do it.
 /// INVALID_ARGUMENT: this call is wrong, or was made on the sampler during its
 /// own run. OUT_OF_MEMORY: an allocation failed, or a size is too large to
-/// address. INTERRUPTED: the user, or a time limit, stopped the run.
+/// address. INTERRUPTED: the user, or a time limit, stopped the call.
 /// CALLBACK_FAILED: a draw callback or a sweep hook returned a negative value
 /// or let a C++ exception out. FAILED: the sampler could not complete the call.
 /// NOT_FINITE: a sweep of a run left a fitted value, sigma, a fitted variance
@@ -1317,7 +1318,7 @@ DBARTS_C_API_R_LIST(DBARTS_API_STUB)
 
 /// Makes \p call, any entry that returns a dbarts_status, and raises a failure
 /// as an R error: the message of the call, or the status's words where it left
-/// none. An interrupted run raises R's interrupt (or, where a time limit
+/// none. An interrupted call raises R's interrupt (or, where a time limit
 /// stopped it, that error), and a run that was not finite an error of class
 /// dbartsNonFiniteSweepError. A positive status passes, DBARTS_STOPPED among
 /// them: only a positive value from a hook or draw callback of the caller's own
@@ -1473,9 +1474,10 @@ dbarts_status dbarts_sampler_destroy(dbarts_sampler* sampler);
 dbarts_status dbarts_sampler_run(dbarts_sampler* sampler, size_t numBurnIn,
                                  size_t numSamples, dbarts_results* results);
 /// Draws the splits of every tree of every chain from the tree prior.
-/// DBARTS_FAILED where every draw of a tree left an empty leaf. After it, and
-/// after DBARTS_OUT_OF_MEMORY, the trees already drawn stand and drawing again
-/// is valid.
+/// DBARTS_FAILED where every draw of a tree left an empty leaf, and
+/// DBARTS_INTERRUPTED where, under R, the user's interrupt or a time limit
+/// stopped it between two trees. After either, and after DBARTS_OUT_OF_MEMORY,
+/// the trees already drawn stand and drawing again, or a run, is valid.
 dbarts_status dbarts_sampler_sampleTreesFromPrior(dbarts_sampler* sampler);
 
 /// Registers a per-draw observer, or clears one with a null fn. fn and context
@@ -1675,8 +1677,11 @@ dbarts_status dbarts_sampler_getLatents(const dbarts_sampler* sampler,
 /// by (chain, draw), each partition owning its output range whole, and nothing
 /// is reduced across threads.
 ///
-/// After any other failure the sampler is unchanged and out holds nothing to
-/// read.
+/// DBARTS_INTERRUPTED: under R a call on the main R thread checks for the user's
+/// interrupt, and for a time limit, between two draws of the fits.
+///
+/// After any other failure, an interrupt among them, the sampler is unchanged
+/// and out holds nothing to read.
 dbarts_status dbarts_sampler_predict(dbarts_sampler* sampler,
                                      const dbarts_predictor_source* xTest,
                                      const double* offsetTest,

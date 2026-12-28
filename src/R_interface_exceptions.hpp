@@ -11,8 +11,14 @@
 
 namespace bartcore_bridge {
 
+/// Raises what \p error holds as R's: an interrupt as its interrupt condition
+/// (raiseInterrupt), anything else, the error of a poll among it, as an error
+/// carrying the message. Does not return; like Rf_error it jumps, so the caller
+/// has left nothing with a destructor live in its frame.
+[[noreturn]] void raiseFailure(const CapturedError& error);
+
 /// Runs \p body, which returns a SEXP, and hands it back, an exception escaping
-/// it raised as an R error carrying its message, once the handler is left and
+/// it raised as R's (raiseFailure), once the handler is left and
 /// every frame beneath has unwound, so the owners in those frames are freed and
 /// nothing is in flight at the longjmp.
 ///
@@ -27,7 +33,7 @@ SEXP callRaisingExceptions(Body&& body) {
   SEXP result = R_NilValue;
   CapturedError error;
   captureExceptions(error, [&]() { result = body(); });
-  if (error.failed()) Rf_error("%s", error.message);
+  if (error.failed()) raiseFailure(error);
   return result;
 }
 

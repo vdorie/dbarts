@@ -753,6 +753,13 @@ sampler$setActiveRows(as.double(runif(length(y)) < plogis(logOdds)))}
 
   \subsection{Prior draws}{
     \code{sampleTreesFromPrior} and \code{sampleLeafParametersFromPrior} are MEAN-forest entries by contract: each leaves the variance forest of a heteroscedastic (\code{variance}) sampler exactly as it finds it, along with \code{sigma}, \code{k} and the family's latent block. \code{sampleVarianceForestFromPrior} is the variance forest's own, drawing its tree structures from the tree prior conditioned on carrying no empty leaf - the distribution the variance moves themselves price - and each leaf's factor from the calibrated inverse-chi-squared scale prior, then rebuilding \eqn{s^2(x)}{s^2(x)} from the drawn factors. A caller wanting a whole heteroscedastic chain at its prior calls all three; on a homoscedastic sampler this one draws nothing and returns, so a loop over families needs no guard. \code{sampleLeafParametersFromPrior} stops with an error, before drawing anything, if \code{k} is 0 in any forest (a draw of \code{k} or a restored state can leave it there): the leaf prior then has infinite variance.
+
+    \strong{Interrupting a call.} \code{predict}, \code{predictForests}, \code{getTrees}, the draws from the
+    prior and \code{growFromRoot} can be interrupted with \code{Ctrl-C}, as \code{run} can. The first
+    three return nothing and leave the sampler as it was. A draw from the prior or
+    \code{growFromRoot} leaves the trees it had reached new and the others old, one of them possibly
+    cut back to a single leaf. The sampler can still be run, and the call can be made again. The
+    \code{state} field keeps the state stored last, so \code{setState} can go back to it.
   }
 
   \subsection{Prior predictive draws}{

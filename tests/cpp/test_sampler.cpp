@@ -2513,7 +2513,7 @@ static void testPredictFanOutRethrowsWorkerFailure() {
   try {
     Sentry sentry{&unwound};
     sampler.fanOutPredictSlabs(
-      4, 4, 1000, [](size_t slab, PredictScratch&) {
+      4, 4, 1000, {}, [](size_t slab, PredictScratch&) {
         if (slab == 3) throw std::runtime_error("slab refused");
       });
   } catch (const std::exception& error) {
@@ -2532,7 +2532,7 @@ static void testPredictFanOutRethrowsWorkerFailure() {
   bool inlineThrew = false;
   std::string inlineMessage;
   try {
-    sampler.fanOutPredictSlabs(1, 1, 1, [](size_t, PredictScratch&) {
+    sampler.fanOutPredictSlabs(1, 1, 1, {}, [](size_t, PredictScratch&) {
       throw std::runtime_error("inline refused");
     });
   } catch (const std::exception& error) {
@@ -2545,6 +2545,170 @@ static void testPredictFanOutRethrowsWorkerFailure() {
 
   ext_rng_destroy(rng);
   printf("ok: predict fan-out worker failure\n");
+}
+
+// A replay that is told to stop: inline between two slabs, and on workers
+// from the caller's thread while it waits for them, each worker stopping at
+// its next slab. The bodies on workers hold until the poll has answered, or
+// for 10 seconds where it never does, so the stop falls inside the wait however
+// the threads are scheduled.
+static void testPredictFanOutInterrupt() {
+  const size_t n = 120, numSlabs = 40;
+  std::vector<double> x, y;
+  makeMutationData(x, y, n);
+  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+  ext_rng_setSeed(rng, 8813);
+  SamplerOptions options;
+  options.numTrees = 10;
+  ConstantLeafSampler sampler(x.data(), y.data(), n, 2, nullptr, nullptr,
+                              ResponseFamily::gaussian, 1.0, 3.0,
+                              0.37804942330213542, options, &rng);
+  const size_t savedCutoff = predictPartition().cutoffOverride;
+  predictPartition().cutoffOverride = 1;
+  const std::thread::id caller = std::this_thread::get_id();
+  for (size_t numThreads : {size_t(1), size_t(4)}) {
+    int calls = 0;
+    bool onCaller = true;
+    std::atomic<bool> answered(false);
+    std::atomic<size_t> replayed(0);
+    const std::function<bool()> stopAtSecond = [&]() {
+      onCaller = onCaller && std::this_thread::get_id() == caller;
+      if (++calls < 2) return false;
+      answered.store(true);
+      return true;
+    };
+    const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    bool stopped = false;
+    try {
+      // a slab of as many traversals as fall between two polls
+      sampler.fanOutPredictSlabs(
+        numSlabs, numThreads, numSlabs * RefreshPoll::pollDraws, stopAtSecond,
+        [&](size_t, PredictScratch&) {
+          while (numThreads > 1 && !answered.load() &&
+                 std::chrono::steady_clock::now() < deadline)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+          replayed.fetch_add(1);
+        });
+    } catch (const Interrupted& error) {
+      stopped = std::strcmp(error.what(), "the prediction was interrupted") == 0;
+    }
+    const std::string where = numThreads == 1 ? "inline" : "on workers";
+    check(stopped && calls == 2 && onCaller,
+          ("a replay " + where + " stops at the poll that says so, asked on "
+           "the caller's thread").c_str());
+    check(numThreads == 1 ? replayed.load() == 1 : replayed.load() < numSlabs,
+          ("a replay " + where + " that stops leaves slabs unread").c_str());
+  }
+  predictPartition().cutoffOverride = savedCutoff;
+  ext_rng_destroy(rng);
+  printf("ok: predict fan-out interrupt\n");
+}
+
+// The prior draws and the grow from the root told to stop part way. Two
+// chains of enough trees that the poll falls due inside the first: that chain
+// is drawn in part, a serial call leaves the second as it was, and both are
+// valid to read, to install and to run from. Asked and never told to stop, a
+// call draws what it does unasked, its generators' states included.
+static void testPriorDrawInterrupt() {
+  const size_t n = 800, p = 2, numChains = 2;
+  std::vector<double> x, y;
+  makeMutationData(x, y, n);
+  struct Step {
+    const char* name;
+    void (*call)(ConstantLeafSampler&, const std::function<bool()>&);
+  };
+  const Step steps[] = {
+    {"tree draw from the prior",
+     [](ConstantLeafSampler& s, const std::function<bool()>& poll) {
+       s.sampleTreesFromPrior(poll);
+     }},
+    {"leaf draw from the prior",
+     [](ConstantLeafSampler& s, const std::function<bool()>& poll) {
+       s.sampleNodeParametersFromPrior(poll);
+     }},
+    {"variance forest draw from the prior",
+     [](ConstantLeafSampler& s, const std::function<bool()>& poll) {
+       s.sampleVarianceForestFromPrior(poll);
+     }},
+    {"grow from the root",
+     [](ConstantLeafSampler& s, const std::function<bool()>& poll) {
+       s.growFromRoot(2, poll);
+     }}};
+  for (size_t numThreads : {size_t(1), numChains})
+    for (const Step& step : steps) {
+      std::vector<ext_rng*> rngs;
+      auto make = [&]() {
+        SamplerOptions options;
+        options.numTrees = 150;
+        options.numVarianceTrees = 150;
+        options.numChains = numChains;
+        options.numThreads = numThreads;
+        const size_t first = rngs.size();
+        for (size_t c = 0; c < numChains; ++c) {
+          rngs.push_back(
+            ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL));
+          ext_rng_setSeed(rngs.back(),
+                          5100 + static_cast<uint_least32_t>(c));
+        }
+        auto sampler = std::make_unique<ConstantLeafSampler>(
+          x.data(), y.data(), n, p, nullptr, nullptr, ResponseFamily::gaussian,
+          1.0, 3.0, 0.37804942330213542, options, rngs.data() + first);
+        Results none;
+        sampler->run(3, 0, none);
+        return sampler;
+      };
+      const std::string name =
+        std::string(step.name) + (numThreads == 1 ? "" : ", two threads");
+      auto unasked = make(), asked = make(), told = make();
+      SamplerStateData before, after, expected;
+      told->getState(before);
+      step.call(*unasked, {});
+      step.call(*asked, []() { return false; });
+      unasked->getState(expected);
+      asked->getState(after);
+      check(statesIdentical(after, expected),
+            (name + ": a poll that never stops it moves nothing").c_str());
+
+      // the first poll of a serial call is due inside the first chain; a
+      // threaded one is first asked 0.1 seconds in, if it still runs
+      bool stopped = false;
+      try {
+        step.call(*told, []() { return true; });
+      } catch (const Interrupted&) {
+        stopped = true;
+      }
+      told->getState(after);
+      const bool serial =
+        numThreads == 1 || std::strcmp(step.name, "grow from the root") != 0;
+      if (serial) {
+        check(stopped, (name + ": the poll stops it").c_str());
+        check(!sameFlatTrees(before.chains[0].forests[0].trees,
+                             after.chains[0].forests[0].trees) ||
+                !sameFlatTrees(before.chains[0].varianceTrees,
+                               after.chains[0].varianceTrees),
+              (name + ": the chain it stopped in is drawn in part").c_str());
+        check(sameFlatTrees(before.chains[1].forests[0].trees,
+                            after.chains[1].forests[0].trees) &&
+                sameFlatTrees(before.chains[1].varianceTrees,
+                              after.chains[1].varianceTrees),
+              (name + ": the chain after it is as it was").c_str());
+      }
+      bool valid = totalsAreTheTrees(*told, 1e-9);
+      for (size_t c = 0; c < numChains; ++c)
+        valid = valid && TestPeer::leafTablesCoverTrees(told->chain(c)) &&
+                TestPeer::everyLeafHoldsARow(told->chain(c)) &&
+                TestPeer::treesRouteTheirRows(told->chain(c));
+      check(valid, (name + ": what it leaves is each chain's own").c_str());
+      check(make()->setState(after, nullptr),
+            (name + ": the state it leaves installs").c_str());
+      Results none;
+      told->run(1, 0, none);
+      check(totalsAreTheTrees(*told, 1e-9),
+            (name + ": the sampler runs on").c_str());
+      for (size_t c = rngs.size(); c > 0; --c) ext_rng_destroy(rngs[c - 1]);
+    }
+  printf("ok: prior draw and grow interrupt\n");
 }
 
 static void testPredictThreadPartition() {
@@ -19532,6 +19696,8 @@ void runSamplerTests(ext_rng* rng) {
   testTestFitThreadInvariance();
   testPredictThreadPartition();
   testPredictFanOutRethrowsWorkerFailure();
+  testPredictFanOutInterrupt();
+  testPriorDrawInterrupt();
   testSetData(rng);
   testSetResponseScaleLock(rng);
   testSetDataResize(rng);

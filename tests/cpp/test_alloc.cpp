@@ -149,31 +149,6 @@ bool failsAt(long n, F&& body, bool& otherException, bool& reached,
   return threw;
 }
 
-/// Every chain's every forest's totalFits against its trees' fits summed in
-/// tree order, and every value finite.
-template <typename S>
-bool totalsAreTheTrees(S& sampler, double tolerance) {
-  std::size_t n = sampler.data().numObservations;
-  std::size_t numForests = sampler.numForests();
-  for (std::size_t c = 0; c < sampler.numChains(); ++c) {
-    auto& chain = sampler.chain(c);
-    for (std::size_t f = 0; f < numForests; ++f) {
-      std::size_t numTrees = chain.numTreesInForest(f);
-      std::vector<double> fits(n * numTrees);
-      TestPeer::forestTreeFits(chain, f, fits.data());
-      const std::vector<double>& total = TestPeer::totalFitsInForest(chain, f);
-      for (std::size_t i = 0; i < n; ++i) {
-        double sum = 0.0;
-        for (std::size_t t = 0; t < numTrees; ++t) sum += fits[t * n + i];
-        if (!std::isfinite(total[i]) || !std::isfinite(sum) ||
-            std::fabs(total[i] - sum) > tolerance * (1.0 + std::fabs(sum)))
-          return false;
-      }
-    }
-  }
-  return true;
-}
-
 /// Whether every column that splits by threshold holds as many points as its
 /// count says, increasing, with no weights or one per interval.
 bool gridIsWhole(const ColumnStore& data) {

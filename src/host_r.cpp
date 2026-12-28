@@ -9,6 +9,7 @@
 #include <cstddef> // size_t
 #include <cstdint> // uint64_t
 #include <cstdio>  // snprintf
+#include <thread>  // this_thread
 
 #include <external/Rinternals.h> // SEXP, R_UnwindProtect, Rf_error
 
@@ -19,6 +20,7 @@
 #include "bridge_core.hpp"
 #include "captured_error.hpp"
 #include "R_interface_bartcore_common.hpp"
+#include "R_interface_exceptions.hpp" // raiseFailure
 
 namespace {
 
@@ -56,6 +58,9 @@ struct PollOutcome {
   char message[512];
 };
 PollOutcome lastPoll;
+
+/// The thread R runs on, the one that loaded this library.
+const std::thread::id mainThread = std::this_thread::get_id();
 
 // R_CheckUserInterrupt longjmps when an interrupt is pending; running it
 // through R_ToplevelExec catches that jump so the sampler can join its worker
@@ -120,6 +125,9 @@ void bartcore_host::callProtected(void (*call)(void*), void* data) {
 }
 
 bool bartcore_host::userInterrupted() {
+  // the check is for R's own thread to make, and a flat entry may be called on
+  // another
+  if (std::this_thread::get_id() != mainThread) return false;
   std::atomic<int>& armedPolls = bartcore_bridge::interruptAfterPolls;
   int armed = armedPolls.load();
   if (armed > 0 && armedPolls.fetch_sub(1) == 1) {
@@ -175,6 +183,11 @@ void bartcore_host::warnAfterRun(dbarts_sampler_t& sampler) {
 namespace bartcore_bridge {
 
 std::atomic<int> interruptAfterPolls{0};
+
+[[noreturn]] void raiseFailure(const CapturedError& error) {
+  if (error.status == DBARTS_INTERRUPTED && !error.pollError) signalInterrupt();
+  Rf_error("%s", error.message);
+}
 
 [[noreturn]] void raiseInterrupt() {
   if (const char* message = bartcore_host::pollError())
@@ -285,10 +298,10 @@ void dbarts_R_raiseStatus(dbarts_status status) {
   const bool recorded = failure.status == status;
   if (recorded && status == DBARTS_NOT_FINITE)
     bartcore_bridge::raiseNonFiniteSweep(failure);
-  if (status == DBARTS_INTERRUPTED && !(recorded && failure.pollError))
-    signalInterrupt();
-  Rf_error("%s", recorded && failure.message[0] != '\0'
-                   ? failure.message : dbarts_statusString(status));
+  if (recorded && failure.message[0] != '\0')
+    bartcore_bridge::raiseFailure(failure);
+  if (status == DBARTS_INTERRUPTED) signalInterrupt();
+  Rf_error("%s", dbarts_statusString(status));
 }
 
 } // extern "C"

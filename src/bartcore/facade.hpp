@@ -511,10 +511,21 @@ public:
   ///
   /// numThreads is the per-call worker count: 0 means the sampler's own, and a
   /// resolved count below 1 is treated as 1.
+  ///
+  /// pollInterrupt, if set, is called on the caller's thread alone, and where it
+  /// answers true the call throws Interrupted, the sampler as it was. So it is
+  /// in every call below that takes one, but for what each says a stop leaves.
   virtual void predict(const PredictorSource& source,
                        std::size_t numTestObservations,
                        const double* categoryOffset, std::size_t numThreads,
+                       const std::function<bool()>& pollInterrupt,
                        double* out) = 0;
+  /// One nothing interrupts.
+  void predict(const PredictorSource& source, std::size_t numTestObservations,
+               const double* categoryOffset, std::size_t numThreads,
+               double* out) {
+    predict(source, numTestObservations, categoryOffset, numThreads, {}, out);
+  }
   /// Dense convenience spelling (the dbarts.h shape): a plain column-major
   /// block of new rows, as setTestPredictors takes. It takes numThreads too:
   /// without it every dbarts.h-shaped call would silently stay serial.
@@ -588,15 +599,29 @@ public:
     return installForests(donor, sampleMap, currentPredictors, force, altered,
                           report, donorLeaves, nullptr);
   }
-  virtual void sampleTreesFromPrior() = 0;
-  virtual void sampleNodeParametersFromPrior() = 0;
-  virtual void sampleVarianceForestFromPrior() = 0;
+  /// The prior draws (Sampler::sampleTreesFromPrior), a stop leaving every
+  /// chain drawn, drawn in part or as it was, and valid to run.
+  virtual void sampleTreesFromPrior(
+      const std::function<bool()>& pollInterrupt) = 0;
+  virtual void sampleNodeParametersFromPrior(
+      const std::function<bool()>& pollInterrupt) = 0;
+  virtual void sampleVarianceForestFromPrior(
+      const std::function<bool()>& pollInterrupt) = 0;
+  /// Ones nothing interrupts.
+  void sampleTreesFromPrior() { sampleTreesFromPrior({}); }
+  void sampleNodeParametersFromPrior() { sampleNodeParametersFromPrior({}); }
+  void sampleVarianceForestFromPrior() { sampleVarianceForestFromPrior({}); }
   /// Sampler::sampleHyperparametersFromPrior: k, the response's drawn
   /// hyperparameters and, under DART with attempts to spend, the split
   /// weights jointly with the trees, from their prior.
   virtual PriorHyperparameterDraw sampleHyperparametersFromPrior(
       std::size_t maxForestAttempts) = 0;
-  virtual void growFromRoot(std::size_t numSweeps) = 0;
+  /// Sampler::growFromRoot, a stop leaving each chain between two trees and
+  /// valid to run.
+  virtual void growFromRoot(std::size_t numSweeps,
+                            const std::function<bool()>& pollInterrupt) = 0;
+  /// One nothing interrupts.
+  void growFromRoot(std::size_t numSweeps) { growFromRoot(numSweeps, {}); }
   virtual void setNumThreads(std::size_t numThreads) = 0;
   virtual void setNumThin(std::size_t numThin) = 0;
   virtual void setVerbose(bool verbose, std::size_t printEvery) = 0;

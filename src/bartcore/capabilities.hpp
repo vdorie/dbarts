@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <type_traits>
 
 #include "data.hpp"
@@ -87,10 +88,18 @@ class VarianceForestSurface {
 public:
   /// The variance surface s^2(x) on new rows, original scale, laid out as
   /// SamplerBase::predict lays out its fits: from every saved draw, or, without
-  /// saved trees, from the live ones.
+  /// saved trees, from the live ones. pollInterrupt is predict's.
   virtual void predictVariance(const PredictorSource& source,
                                std::size_t numTestObservations,
-                               std::size_t numThreads, double* out) = 0;
+                               std::size_t numThreads,
+                               const std::function<bool()>& pollInterrupt,
+                               double* out) = 0;
+  /// One nothing interrupts.
+  void predictVariance(const PredictorSource& source,
+                       std::size_t numTestObservations, std::size_t numThreads,
+                       double* out) {
+    predictVariance(source, numTestObservations, numThreads, {}, out);
+  }
   /// Chain chainNum's CURRENT variance surface s^2(x) on the ORIGINAL response
   /// scale over the training rows (test false, numObservations doubles) or the
   /// test rows (test true, numTestObservations doubles) - the quantity a
@@ -150,9 +159,18 @@ public:
   /// belong to the combination, which off the training rows is the caller's.
   /// out is numTestObservations x numForests x numSavedDraws x numChains, and
   /// one slab per chain, from the live trees, without saved trees.
+  /// pollInterrupt is SamplerBase::predict's.
   virtual void predictPerForest(const PredictorSource& source,
                                 std::size_t numTestObservations,
-                                std::size_t numThreads, double* out) = 0;
+                                std::size_t numThreads,
+                                const std::function<bool()>& pollInterrupt,
+                                double* out) = 0;
+  /// One nothing interrupts.
+  void predictPerForest(const PredictorSource& source,
+                        std::size_t numTestObservations,
+                        std::size_t numThreads, double* out) {
+    predictPerForest(source, numTestObservations, numThreads, {}, out);
+  }
   /// Installs (or clears, at a null vector) a borrowed per-observation weight
   /// on forest forestIndex in every chain; false, installing nothing, when the
   /// index names no forest. Chain::setForestWeights states the semantics.

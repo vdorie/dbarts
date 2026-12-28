@@ -5647,8 +5647,9 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
 // No GetRNGstate/PutRNGstate: the chain's generator never touches R's stream,
 // while the closure may draw from it, so R must own .Random.seed throughout.
 // Every R call a sweep makes, building the call included, runs under
-// R_ToplevelExec so no jump crosses Chain::run's C++ frames; a jump becomes a
-// cooperative stop, re-raised once the run has returned.
+// bartcore_host::callProtected so no jump crosses Chain::run's C++ frames: an
+// error, an interrupt or a time limit in the closure leaves the run as a
+// PendingJump and is taken up again, as R raised it, once the run has unwound.
 struct SweepCall {
   SEXP callback;
   SEXP rho;
@@ -5675,7 +5676,6 @@ struct SweepClosure {
   SEXP rho;
   const bartcore::SamplerBase& sampler;
   std::size_t numObservations, numTestObservations;
-  bool errored;       // a jump left the closure (R_ToplevelExec)
   bool shapeChanged;  // the closure changed n or nTest
 };
 static int callSweepClosure(void* context, bartcore::ChainView&, std::size_t,
@@ -5683,10 +5683,7 @@ static int callSweepClosure(void* context, bartcore::ChainView&, std::size_t,
   SweepClosure& closure = *static_cast<SweepClosure*>(context);
   SweepCall frame{closure.callback, closure.rho, static_cast<int>(sweepIndex),
                   false};
-  if (R_ToplevelExec(evalSweepCallback, &frame) == FALSE) {
-    closure.errored = true;
-    return 1;
-  }
+  bartcore_host::callProtected(evalSweepCallback, &frame);
   // the hook runs before the sweep, so a stop here stores nothing at the
   // strides the new counts no longer fit
   bartcore::SamplerShape now = closure.sampler.shape();
@@ -5763,18 +5760,23 @@ SEXP bartcore_runWithCallback(SEXP ptrExpr, SEXP numBurnInExpr,
   results.numVariableCountForests = 1;
 
   SweepClosure closure{callbackExpr, rhoExpr, sampler, shape.numObservations,
-                       shape.numTestObservations, false, false};
+                       shape.numTestObservations, false};
   bool canceled = false;
   bartcore::CallbackStop stop;
   bartcore_bridge::CapturedError error;
-  captureExceptions(error, [&]() {
-    canceled = holder.run(numBurnIn, numSamples, results,
-                          bartcore_host::userInterrupted,
-                          bartcore::SweepHook{&callSweepClosure, &closure},
-                          bartcore::DrawHook(), &stop);
-  });
-  // the closure's own error before what else the run refused
-  if (closure.errored) Rf_error("error evaluating the sweep callback");
+  void* jump = nullptr;
+  try {
+    captureExceptions(error, [&]() {
+      canceled = holder.run(numBurnIn, numSamples, results,
+                            bartcore_host::userInterrupted,
+                            bartcore::SweepHook{&callSweepClosure, &closure},
+                            bartcore::DrawHook(), &stop);
+    });
+  } catch (const bartcore_host::PendingJump& pending) {
+    jump = pending.token;
+  }
+  // out of the handler, with nothing in this frame to destroy
+  if (jump != nullptr) bartcore_host::resumeJump(jump);
   if (error.failed()) Rf_error("%s", error.message);
   if (closure.shapeChanged)
     Rf_error("the sweep callback changed the number of observations or test "
@@ -5785,17 +5787,19 @@ SEXP bartcore_runWithCallback(SEXP ptrExpr, SEXP numBurnInExpr,
   return R_NilValue;
 }
 
-// Both prior draws refuse from the bottom of the grow recursion, by throwing:
-// the engine never raises into R, so the exception unwinds its frames and the
-// raise happens here, with R's stream handed back first - a longjmp out of the
-// bracket would leave it checked out.
+// The prior draws refuse from the bottom of the grow recursion and stop for an
+// interrupt between trees, by throwing: the engine never raises into R, so the
+// exception unwinds its frames and the raise happens here, with R's stream
+// handed back first - a longjmp out of the bracket would leave it checked out.
 SEXP bartcore_sampleTreesFromPrior(SEXP ptrExpr) {
   BartcoreHolder& holder(holderFromExpression(ptrExpr));
   bartcore_bridge::CapturedError error;
   GetRNGstate();
-  captureExceptions(error, [&]() { holder.sampler->sampleTreesFromPrior(); });
+  captureExceptions(error, [&]() {
+    holder.sampler->sampleTreesFromPrior(bartcore_host::userInterrupted);
+  });
   PutRNGstate();
-  if (error.failed()) Rf_error("%s", error.message);
+  if (error.failed()) raiseFailure(error);
   return R_NilValue;
 }
 
@@ -5803,10 +5807,12 @@ SEXP bartcore_sampleLeafParametersFromPrior(SEXP ptrExpr) {
   BartcoreHolder& holder(holderFromExpression(ptrExpr));
   bartcore_bridge::CapturedError error;
   GetRNGstate();
-  captureExceptions(error,
-                    [&]() { holder.sampler->sampleNodeParametersFromPrior(); });
+  captureExceptions(error, [&]() {
+    holder.sampler->sampleNodeParametersFromPrior(
+      bartcore_host::userInterrupted);
+  });
   PutRNGstate();
-  if (error.failed()) Rf_error("%s", error.message);
+  if (error.failed()) raiseFailure(error);
   return R_NilValue;
 }
 
@@ -5819,10 +5825,12 @@ SEXP bartcore_sampleVarianceForestFromPrior(SEXP ptrExpr) {
   BartcoreHolder& holder(holderFromExpression(ptrExpr));
   bartcore_bridge::CapturedError error;
   GetRNGstate();
-  captureExceptions(
-    error, [&]() { holder.sampler->sampleVarianceForestFromPrior(); });
+  captureExceptions(error, [&]() {
+    holder.sampler->sampleVarianceForestFromPrior(
+      bartcore_host::userInterrupted);
+  });
   PutRNGstate();
-  if (error.failed()) Rf_error("%s", error.message);
+  if (error.failed()) raiseFailure(error);
   return R_NilValue;
 }
 
@@ -5913,11 +5921,12 @@ SEXP bartcore_growFromRoot(SEXP ptrExpr, SEXP numSweepsExpr) {
   bartcore_bridge::CapturedError error;
   GetRNGstate();
   captureExceptions(error, [&]() {
-    holder.sampler->growFromRoot(static_cast<size_t>(numSweeps));
+    holder.sampler->growFromRoot(static_cast<size_t>(numSweeps),
+                                 bartcore_host::userInterrupted);
   });
   PutRNGstate();
   if (error.status == DBARTS_NOT_FINITE) return nonFiniteSweepCarrier(error);
-  if (error.failed()) Rf_error("%s", error.message);
+  if (error.failed()) raiseFailure(error);
   return R_NilValue;
 }
 
@@ -8165,11 +8174,11 @@ static SEXP predictFromSource(bartcore::SamplerBase& sampler,
                                static_cast<int>(numChains)));
   }
 
-  // The fan-out reports a worker's failure as a C++ exception so its unwind
-  // frees the replay's buffers; the entry's guard raises it once nothing of
-  // the engine's is left live. See Sampler::fanOutPredictSlabs.
+  // The fan-out reports a worker's failure, or an interrupt, as a C++ exception
+  // so its unwind frees the replay's buffers; the entry's guard raises it once
+  // nothing of the engine's is left live. See Sampler::fanOutPredictSlabs.
   sampler.predict(source, numTestObservations, categoryOffset, numThreads,
-                  REAL(resultExpr));
+                  bartcore_host::userInterrupted, REAL(resultExpr));
 
   if (offset != NULL) {
     for (size_t slab = 0; slab < numSamples * numChains; ++slab)
@@ -8186,6 +8195,7 @@ static SEXP predictFromSource(bartcore::SamplerBase& sampler,
   if (surface != nullptr) {
     SEXP varianceExpr = PROTECT(Rf_duplicate(resultExpr));  // clone the shape
     surface->predictVariance(source, numTestObservations, numThreads,
+                             bartcore_host::userInterrupted,
                              REAL(varianceExpr));
     SEXP listExpr = PROTECT(Rf_allocVector(VECSXP, 2));
     SET_VECTOR_ELT(listExpr, 0, resultExpr);
@@ -8299,7 +8309,7 @@ static SEXP predictPerForestFromSource(const bartcore::SamplerBase& sampler,
   Rf_setAttrib(resultExpr, R_DimSymbol, dimExpr);
 
   coupling.predictPerForest(source, numTestObservations, numThreads,
-                            REAL(resultExpr));
+                            bartcore_host::userInterrupted, REAL(resultExpr));
   UNPROTECT(1);
   return resultExpr;
 }
@@ -10711,7 +10721,8 @@ struct GatheredTrees {
 
 // Walks the requested (chain, sample, tree) triples, flattening live trees
 // or reading saved records, and appends one row per node. replayData, when
-// non-null, re-routes its rows through each tree for the n column.
+// non-null, re-routes its rows through each tree for the n column. Throws
+// bartcore::Interrupted between two trees where the user asked to stop.
 void gatherTrees(bartcore::SamplerBase& sampler, const size_t* chainIndices,
                  size_t numChainIndices, const size_t* sampleIndices,
                  size_t numSampleIndices, const size_t* treeIndices,
@@ -10731,6 +10742,9 @@ void gatherTrees(bartcore::SamplerBase& sampler, const size_t* chainIndices,
     replaySource != NULL ? *replaySource : bartcore::PredictorSource{},
     store.types.data());
   std::string directionsScratch;
+  const std::function<bool()> interrupted = bartcore_host::userInterrupted;
+  bartcore::RefreshPoll poll;
+  poll.set(&interrupted);
   // the mask side channel exists only for pooled columns (past 63 levels)
   bool anyPooled = false;
   for (size_t j = 0; j < store.numPredictors; ++j)
@@ -10744,6 +10758,8 @@ void gatherTrees(bartcore::SamplerBase& sampler, const size_t* chainIndices,
       // holding it
       size_t slot = useSaved ? sampler.savedSlotForDraw(sampleNum) : 0;
       for (size_t k = 0; k < numTreeIndices; ++k) {
+        if (poll.chargeRows(replayNumRows + 1))
+          throw bartcore::Interrupted("$getTrees was interrupted");
         size_t treeNum = treeIndices[k];
 
         const std::vector<bartcore::FlatNode>* nodes;

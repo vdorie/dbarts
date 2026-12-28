@@ -34,6 +34,7 @@
 
 #include "compiler.hpp"
 #include "data.hpp"
+#include "interrupted.hpp"
 #include "leaf_cache.hpp"
 #include "linear_sums.hpp"
 #include "logsum.hpp"
@@ -1377,10 +1378,9 @@ inline std::size_t monotoneLayerBytes(const MonotoneDownSetLayer& layer) {
 
 /// Thrown from inside an order count whose cancel function turned true. The
 /// count has no limit, so this is how a run stops in the middle of one.
-struct CountCanceled : std::exception {
-  const char* what() const noexcept override {
-    return "the monotone leaf order count was interrupted";
-  }
+struct CountCanceled : Interrupted {
+  CountCanceled()
+    : Interrupted("the monotone leaf order count was interrupted") {}
 };
 
 /// An allocation failure while a monotone tree's leaf order is built and
@@ -4553,12 +4553,13 @@ struct RefreshCanceled : std::exception {
   }
 };
 
-/// The run's cancel function as a Polya-Gamma refresh polls it: once every
+/// A call's cancel function as a Polya-Gamma refresh polls it: once every
 /// pollDraws draws, about 3 to 8 ms of them, and through the run's own
 /// throttle, so the host is asked no more often than between sweeps and a
 /// worker chain reads only the run's cancel flag. It draws nothing and reads
 /// no clock between polls, so a refresh that is not stopped takes exactly the
-/// draws it would take without it. Null outside a run, where nothing is polled.
+/// draws it would take without it. Null where nothing is to be polled. The
+/// prior draws, the grow sweeps and the predictions poll by it too (chargeRows).
 class RefreshPoll {
 public:
   static constexpr long pollDraws = 1L << 16;
@@ -4577,6 +4578,12 @@ public:
   }
   /// Counts one unit draw.
   bool stop() { return charge(1); }
+  /// Counts a pass over \p rows rows, each as a unit draw, which takes longer:
+  /// a pass a prior draw, a grow sweep or a prediction makes.
+  bool chargeRows(std::size_t rows) {
+    return charge(static_cast<long>(
+      std::min(rows, static_cast<std::size_t>(pollDraws))));
+  }
 
 private:
   const std::function<bool()>* cancel_ = nullptr;

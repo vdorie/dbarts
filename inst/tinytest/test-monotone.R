@@ -1368,14 +1368,12 @@ notInterrupted <- function(expr) {
 expect_null(notInterrupted(runSweeps(function(i) TRUE)))
 expect_null(notInterrupted(runSweeps(function(i) FALSE)))
 # a callback that raises is an error of its own, not an interrupt
-sink(textConnection("sweepMessages", "w", local = TRUE), type = "message")
 erred <- tryCatch(
   runSweeps(function(i) stop("boom")),
   interrupt = function(cond) "an interrupt",
   error = conditionMessage
 )
-sink(type = "message")
-expect_equal(erred, "error evaluating the sweep callback")
+expect_equal(erred, "boom")
 expect_true(is.list(sampler$run(10L, 1L)))
 
 # What an interrupt nothing handles does, on the entry points' shared path:
