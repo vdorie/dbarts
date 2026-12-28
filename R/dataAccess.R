@@ -1,6 +1,6 @@
-## The one place that reads or writes the x, y, weights and offset slots of a
-## data object, and a sparse matrix's or sparse vector's own values. The lint
-## rule in .lintr refuses a read or a write of those slots anywhere else in
+## The one place that reads or writes the x, y, weights, offset and x.test slots
+## of a data object, and a sparse matrix's or sparse vector's own values. The
+## lint rule in .lintr refuses a read or a write of those slots anywhere else in
 ## R/, so a change in how a data object holds them touches only this file.
 ##
 ## A data object holds its values in one of three ways. A block-holding object
@@ -395,6 +395,17 @@ putBasis <- function(data, index, block) {
     )
   )
 }
+
+## The test rows as the engine reads them, a matrix or a mixed container, NULL
+## where the data have none.
+dataTestRows <- function(data) data@x.test
+
+`dataTestRows<-` <- function(data, value) putSlot(data, "x.test", value)
+
+## Whether the data have test rows, and how many.
+dataHasTestRows <- function(data) !is.null(data@x.test)
+
+dataNumTestRows <- function(data) NROW(data@x.test)
 
 ## The number of observations, without making any column.
 dataNumObservations <- function(data) {

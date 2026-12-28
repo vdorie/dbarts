@@ -361,16 +361,16 @@ rbart_vi <- function(
   }
   group.by <- droplevels(as.factor(group.by))
   if (!is.null(matchedCall[["group.by.test"]])) {
-    if (length(group.by.test) != nrow(data@x.test)) {
+    if (length(group.by.test) != dataNumTestRows(data)) {
       stop("'group.by.test' not of length equal to that of data")
     }
     group.by.test <- droplevels(as.factor(group.by.test))
-  } else if (!is.null(data@x.test)) {
+  } else if (dataHasTestRows(data)) {
     warnClassed(
       "dbartsFallbackWarning",
       "'test' supplied by 'group.by.test' missing; recycling 'group.by'"
     )
-    group.by.test <- rep_len(group.by, nrow(data@x.test))
+    group.by.test <- rep_len(group.by, dataNumTestRows(data))
   } else {
     group.by.test <- NULL
   }
@@ -609,7 +609,7 @@ rbart_vi_run <- function(
   evalEnv <- prior$evalEnv
 
   numObservations <- length(dataResponse(sampler$data))
-  numTestObservations <- NROW(sampler$data@x.test)
+  numTestObservations <- dataNumTestRows(sampler$data)
 
   samples <- list(tau = rep(NA_real_, n.samples))
   if (!control@binary) {
