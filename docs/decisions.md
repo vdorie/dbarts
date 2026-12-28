@@ -12334,6 +12334,12 @@ The rule: (a). The candidates, their scales and that plan go to him before any f
 Not built (board: evaluation-counts). See also: [dec-B1011], [dec-B1101], [dec-B1102], [dec-B1106], [dec-B1107].
 Record: scratch/count-bed/fixed-2026-12-28b/; scratch/count-suite/protocol-owes.md; scratch/rulings-2026-12-28.md. Marked: ruled by the maintainer, 2026-12-28. [dec-B1108]
 
+**When GitHub has no Mac for a nightly check, the same check runs on the maintainer's laptop**
+bartCause's last two nightly runs ended with no Mac having picked them up, so what had landed since was tested on Linux and Windows alone. The maintainer, 2026-12-28: "Just run the tests here - GitHub is having persistent problems. If it can't reliably test on Mac, we may have to do something else." Run there, bartCause's package check was clean and its 10,482 test results passed, in about 7 minutes on 2 cores. Shown: (a) GitHub tries each night, and where no Mac takes the job the same check runs on the laptop at the next working session, recommended; (b) always on the laptop before a landing that changes code, GitHub's Mac jobs dropped; (c) the laptop registered as GitHub's runner, which GitHub advises against for public repositories. The maintainer, 2026-12-28: "(a)"
+The rule: (a), for bartCause and stan4bart, and for dbarts' nightly Mac job in the same way; dbarts' suite runs on the laptop for each change already. The alternatives were (b) and (c); if most nights fail, (b) is to be looked at again. The cost is laptop time, and a fault only a Mac shows can sit on main for a day or so, as under [dec-B1017].
+Built: scratch/mac-check.sh runs it; the written process does not say it yet. See also: [dec-B1013], [dec-B1017], [dec-A696].
+Record: scratch/rulings-2026-12-28.md. Marked: ruled by the maintainer, 2026-12-28. [dec-B1109]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
