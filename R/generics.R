@@ -3,12 +3,6 @@
 
 extract <- function(object, ...) UseMethod("extract")
 
-plotTree <- function(object, ...) UseMethod("plotTree")
-
-survivalProbabilities <- function(object, ...) {
-  UseMethod("survivalProbabilities")
-}
-
 # What a fit is, read off its descriptors rather than off which draw
 # channels a run happened to keep. $family is the family as specified; the
 # engine family its link and likelihood follow is looked up from it below, so
@@ -211,6 +205,30 @@ fitIsHazard <- function(object) {
 
 fitIsHeteroscedastic <- function(object) {
   identical(object[["resid.scale"]], "forest")
+}
+
+# whether type = "survival" has curves to give: the fits to survival times
+fitHasSurvivalCurves <- function(object) {
+  fitIsHazard(object) || identical(fitFamily(object), "aft")
+}
+
+# the 'type's of a method that this fit answers, "survival" being one only on
+# a fit with curves: elsewhere it is refused as any other wrong type is
+typesOfFit <- function(object, types) {
+  if (fitHasSurvivalCurves(object)) types else setdiff(types, "survival")
+}
+
+# 'times' given with a type that has no use for them
+refuseTimesOutsideSurvival <- function(type, times) {
+  if (type != "survival" && !is.null(times)) {
+    stop(
+      "type = \"",
+      type,
+      "\" does not support 'times': only type = \"survival\" is evaluated ",
+      "at times"
+    )
+  }
+  invisible(NULL)
 }
 
 fitNumForests <- function(object) {
@@ -647,9 +665,9 @@ predictOffsetUnusedArgs <- list(
   offset.test = "this fit's out-of-sample offset argument is named 'offset'"
 )
 
-# predict, extract(type = "trees") and plotTree all read the fit's SAVED
-# trees, so a fit kept without them has nothing to read. The message names
-# the one argument that keeps them rather than restating the condition.
+# predict and extract(type = "trees") read the fit's SAVED trees, so a fit
+# kept without them has nothing to read. The message names the one argument
+# that keeps them rather than restating the condition.
 refuseWithoutTrees <- function(what, keepTrees = "keepTrees") {
   stop(
     what,
@@ -1427,7 +1445,7 @@ refuseUnfitPredictiveWeights <- function(object, weights) {
 predict.bart <- function(
   object,
   newdata,
-  type = c("ev", "ppd", "bart", "forest", "sigma"),
+  type = c("ev", "ppd", "bart", "forest", "sigma", "survival"),
   offset = NULL,
   weights = NULL,
   combineChains = TRUE,
@@ -1436,15 +1454,32 @@ predict.bart <- function(
   bases = NULL,
   na.action = dbarts::na.keepPredictors,
   n.threads = object$fit$control@n.threads,
+  times = NULL,
   ...
 ) {
   combineChains <- checkCombineChains(combineChains)
-  type <- validateType(type, eval(formals(predict.bart)$type))
+  type <- validateType(
+    type,
+    typesOfFit(object, eval(formals(predict.bart)$type))
+  )
+  refuseTimesOutsideSurvival(type, times)
   # before anything that asks for a refit, which this request would not survive
   if (type == "forest" && !is.null(ci.level)) {
     stop(
       "type = \"forest\" does not support 'ci.level': that arm reports ",
       "each forest's own total before any basis"
+    )
+  }
+  if (type == "survival" && !is.null(ci.level)) {
+    stop(
+      "type = \"survival\" does not support 'ci.level': it returns the ",
+      "draws, whose quantiles at each time and row are the interval"
+    )
+  }
+  if (type == "survival" && !is.null(weights)) {
+    stop(
+      "type = \"survival\" does not support 'weights': a survival ",
+      "probability does not depend on them"
     )
   }
 
@@ -1477,6 +1512,18 @@ predict.bart <- function(
     forest,
     fitIsHeteroscedastic(object)
   )
+  if (type == "survival") {
+    return(survivalProbabilityDraws(
+      object,
+      times,
+      if (!trainingRows) newdata,
+      offset,
+      combineChains,
+      na.action,
+      bases = bases,
+      n.threads = n.threads
+    ))
+  }
   if (trainingRows) {
     refuseDroppedForestChannel(object)
   }
@@ -2058,16 +2105,21 @@ extract.bart <- function(
     "sigma",
     "k",
     "leaf.prior.sd",
-    "varcount"
+    "varcount",
+    "survival"
   ),
   sample = c("train", "test"),
   combineChains = TRUE,
   forest = NULL,
   contribution = FALSE,
+  times = NULL,
   ...
 ) {
   combineChains <- checkCombineChains(combineChains)
-  type <- validateType(type, eval(formals(extract.bart)$type))
+  type <- validateType(
+    type,
+    typesOfFit(object, eval(formals(extract.bart)$type))
+  )
   sampleSupplied <- !missing(sample)
 
   if (type == "trees") {
@@ -2081,7 +2133,7 @@ extract.bart <- function(
     treesCall <- match.call()
     refuseTreesArguments(
       treesCall,
-      c("sample", "combineChains", "contribution")
+      c("sample", "combineChains", "contribution", "times")
     )
     treesCall <- dropUnusedTreesArguments(treesCall, object$fit, "bart")
     target <- quote(object$fit$getTrees)
@@ -2097,14 +2149,18 @@ extract.bart <- function(
 
   # below the type == "trees" branch and its own refuseTreesArguments, so
   # extract(type = "trees", newdata = ) keeps forwarding to getTrees instead
-  # of being refused here for a name that arm alone accepts
-  refuseUnusedGenericArgs(
-    list(...),
-    "extract",
-    "bart",
-    foreignArgsFor(extractForeignReasons, names(formals(extract.bart)))
-  )
-  warnUnusedDots(list(...), "extract", "bart")
+  # of being refused here for a name that arm alone accepts; extractSurvival
+  # takes two names more and checks the rest itself
+  if (type != "survival") {
+    refuseUnusedGenericArgs(
+      list(...),
+      "extract",
+      "bart",
+      foreignArgsFor(extractForeignReasons, names(formals(extract.bart)))
+    )
+    warnUnusedDots(list(...), "extract", "bart")
+  }
+  refuseTimesOutsideSurvival(type, times)
 
   refuseForestSelectionOutsideForestArm(
     type,
@@ -2120,6 +2176,11 @@ extract.bart <- function(
       "\" does not support 'contribution': the ",
       "per-observation decomposition applies to the per-forest channel alone"
     )
+  }
+
+  if (type == "survival") {
+    sample <- validateSample(sample, eval(formals(extract.bart)$sample))
+    return(extractSurvival(object, times, sample, combineChains, ...))
   }
 
   # a heteroscedastic fit's scale is per observation, so it reads like a
@@ -2246,6 +2307,37 @@ extract.bart <- function(
   }
 
   result
+}
+
+# The survival curves of the subjects a fit stored. An 'offset' replaces the
+# fit's own at the subjects of 'sample', where every other type is read as the
+# fit left it, and 'na.action' answers a missing value in it.
+extractSurvival <- function(
+  object,
+  times,
+  sample,
+  combineChains,
+  ...,
+  offset = NULL,
+  na.action = dbarts::na.keepPredictors
+) {
+  own <- c(names(formals(extract.bart)), names(formals(extractSurvival)))
+  refuseUnusedGenericArgs(
+    list(...),
+    "extract",
+    "bart",
+    foreignArgsFor(extractForeignReasons, own)
+  )
+  warnUnusedDots(list(...), "extract", "bart")
+  refuseNonNumericOffset(offset)
+  survivalProbabilityDraws(
+    object,
+    times,
+    offset = offset,
+    combineChains = combineChains,
+    na.action = na.action,
+    sample = sample
+  )
 }
 
 ## The weights a predictive draw at a fit's rows reads. At the training rows
@@ -4827,6 +4919,11 @@ bartUnusedArgs <- list(
   )
 )
 
+survivalTimesReason <- paste0(
+  "survival probabilities at 'times' are type = \"survival\" of predict and ",
+  "extract, on a fit to survival times"
+)
+
 # The derived reason tables the surface's predict/extract/fitted/residuals
 # methods compose via foreignArgsFor above, one entry per name that is a
 # formal on some method of the generic and foreign on another. Composed
@@ -4835,6 +4932,7 @@ bartUnusedArgs <- list(
 # name still wins - refuseUnusedGenericArgs reports the first hit in
 # 'reasons', and composition order is priority order.
 predictForeignReasons <- list(
+  times = survivalTimesReason,
   sample = "the fit's stored train and test channels are extract's 'sample'",
   bases = "only an amplitude-coupled multi-forest fit takes 'bases' at the predicted rows",
   contribution = "the per-observation contribution decomposition belongs to extract(type = \"forest\")",
@@ -4854,6 +4952,7 @@ predictForeignReasons <- list(
 
 extractReplaysNothingReason <- "extract reads stored channels and replays nothing"
 extractForeignReasons <- list(
+  times = survivalTimesReason,
   ci.level = "extract returns the draws that fitted() and predict() take a band over",
   newdata = "predict(object, newdata) is the read at new rows",
   offset = extractReplaysNothingReason,
@@ -4864,6 +4963,7 @@ extractForeignReasons <- list(
 
 fittedSummarizesNothingReason <- "fitted summarizes stored channels and replays nothing"
 fittedForeignReasons <- list(
+  times = survivalTimesReason,
   combineChains = "the per-chain draws are extract(object, combineChains = FALSE)",
   sample = "this fit carries no test channel; call predict on newdata",
   newdata = fittedSummarizesNothingReason,
@@ -4875,6 +4975,7 @@ fittedForeignReasons <- list(
 
 residualsSummarizeNothingReason <- "residuals summarize stored channels and replay nothing"
 residualsForeignReasons <- list(
+  times = survivalTimesReason,
   ci.level = "residuals are the observed response minus the posterior-mean fit",
   combineChains = "the per-chain draws are extract(object, combineChains = FALSE)",
   newdata = residualsSummarizeNothingReason,
@@ -4882,17 +4983,6 @@ residualsForeignReasons <- list(
   weights = residualsSummarizeNothingReason,
   n.threads = residualsSummarizeNothingReason,
   bases = residualsSummarizeNothingReason
-)
-
-survivalProbabilitiesDrawsReason <- "survivalProbabilities returns the draws of S(t | x) at 'times'"
-survivalProbabilitiesOwnArgsReason <- "survivalProbabilities takes 'times', 'newdata', 'offset', 'bases' and 'sample' alone"
-survivalProbabilitiesForeignReasons <- list(
-  type = survivalProbabilitiesDrawsReason,
-  ci.level = survivalProbabilitiesDrawsReason,
-  weights = survivalProbabilitiesOwnArgsReason,
-  n.threads = survivalProbabilitiesOwnArgsReason,
-  forest = survivalProbabilitiesOwnArgsReason,
-  contribution = survivalProbabilitiesOwnArgsReason
 )
 
 # Resolve a hurdle type argument: fold the "response"/"link"/"log" aliases onto
@@ -5614,113 +5704,6 @@ print.bartHurdle <- function(x, ...) {
   cat("zero n (all rows): ", length(x$zero$y), "\n", sep = "")
   cat("positive-part n (y > 0): ", length(x$positive$y), "\n", sep = "")
   invisible(x)
-}
-
-# fit-level dispatch for the sampler's plotTree method, so a kept bart fit
-# can be plotted directly instead of reaching into $fit; chainNum
-# and sampleNum forward only when supplied, since the method detects them by
-# their absence
-plotTree.dbartsSampler <- function(object, ...) {
-  refusePlotTreeArgs(sys.call())
-  refuseSavedBy09x(object, "sampler")
-  invisible(object$plotTree(...))
-}
-
-# do.call(object$fit$plotTree, args) below forwards whatever the caller wrote
-# by name straight through, so a caller typing the extract/fitted vocabulary's
-# 'sample'/'chain' - instead of this method's own 'sampleNum'/'chainNum' -
-# partial-matches the wrong formal via R's own argument matching and silently
-# draws a different tree than intended. Reading the RAW (unmatched) call
-# catches the exact name the caller wrote, before that matching resolves it.
-refusePlotTreeArgs <- function(rawCall) {
-  supplied <- intersect(c("sample", "chain"), names(rawCall))
-  if (length(supplied) > 0L) {
-    stop(
-      "'",
-      supplied[1L],
-      "' is not used by plotTree; the saved ",
-      supplied[1L],
-      " is '",
-      supplied[1L],
-      "Num'"
-    )
-  }
-  invisible(NULL)
-}
-
-plotTree.bart <- function(
-  object,
-  treeNum = 1L,
-  chainNum,
-  sampleNum,
-  forest = NULL,
-  ...
-) {
-  refusePlotTreeArgs(sys.call())
-  if (is.null(object[["fit"]])) {
-    refuseWithoutTrees("plotTree", bartKeepTreesArgument(object))
-  }
-  refuseSavedBy09x(object$fit)
-  args <- list(treeNum = treeNum, forest = forest, ...)
-  if (!missing(chainNum)) {
-    args$chainNum <- chainNum
-  }
-  if (!missing(sampleNum)) {
-    args$sampleNum <- sampleNum
-  }
-  invisible(do.call(object$fit$plotTree, args))
-}
-
-# plotTree.bart reads the trees off object$fit; a K-widened or two-part
-# own-class fit has no single sampler that reads that way (bartHurdle has
-# two), so each refuses by name instead of falling through to "no applicable
-# method", pointing at the sampler(s) that do carry the trees.
-refusePlotTreeMethod <- function(class, hint) {
-  stop(
-    "plotTree is defined for bart and dbartsSampler fits; a ",
-    class,
-    " fit's trees live on its sampler - call ",
-    hint
-  )
-}
-plotTree.bartMultinomial <- function(object, ...) {
-  refusePlotTreeMethod("bartMultinomial", "plotTree(object$fit, ...)")
-}
-plotTree.bartOrdinal <- function(object, ...) {
-  refusePlotTreeMethod("bartOrdinal", "plotTree(object$fit, ...)")
-}
-plotTree.bartNegbin <- function(object, ...) {
-  refusePlotTreeMethod("bartNegbin", "plotTree(object$fit, ...)")
-}
-plotTree.bartHurdle <- function(object, ...) {
-  refusePlotTreeMethod(
-    "bartHurdle",
-    "plotTree(object$zero$fit, ...) or plotTree(object$positive$fit, ...)"
-  )
-}
-
-# survivalProbabilities.bart dispatches on an aft or discrete-time hazard
-# fit; none of the four own-class families is either, so each refuses by name
-# instead of falling through to "no applicable method".
-refuseSurvivalProbabilitiesMethod <- function(class) {
-  stop(
-    "survivalProbabilities applies to a discrete-time hazard fit ",
-    "(bart(family = \"hazard\")); a ",
-    class,
-    " fit has no hazard channel"
-  )
-}
-survivalProbabilities.bartMultinomial <- function(object, ...) {
-  refuseSurvivalProbabilitiesMethod("bartMultinomial")
-}
-survivalProbabilities.bartOrdinal <- function(object, ...) {
-  refuseSurvivalProbabilitiesMethod("bartOrdinal")
-}
-survivalProbabilities.bartNegbin <- function(object, ...) {
-  refuseSurvivalProbabilitiesMethod("bartNegbin")
-}
-survivalProbabilities.bartHurdle <- function(object, ...) {
-  refuseSurvivalProbabilitiesMethod("bartHurdle")
 }
 
 # The gaussian posterior predictive's noise scale, in the split layout's

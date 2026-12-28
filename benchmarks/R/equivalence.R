@@ -1840,7 +1840,7 @@ fitViaNbinom <- function(scenario) {
 
 # runs bart2's discrete-time hazard path (docs/design/survival.md): family =
 # "hazard" (probit link) on person-period-expanded (time, status) data,
-# keepTrees so survivalProbabilities can replay the trees onto the held-out
+# keepTrees so type = "survival" can replay the trees onto the held-out
 # subjects. yhat.test carries the SURVIVAL probability draws at the first
 # horizon (draws x n.test, the standard fhat.test channel shape); the
 # hazard-only channel - the posterior-mean survival surface over several
@@ -1860,10 +1860,11 @@ fitViaHazard <- function(scenario) {
     combineChains = TRUE,
     verbose = FALSE
   )
-  sp <- survivalProbabilities(
+  sp <- predict(
     fit,
-    scenario$hazardTimes,
-    newdata = scenario$x.test
+    scenario$x.test,
+    type = "survival",
+    times = scenario$hazardTimes
   )
   list(
     yhat.test = sp[, 1L, ],
@@ -2076,7 +2077,7 @@ fitViaXbart <- function(scenario) {
 
 # runs bart2's AFT survival path: the observed time and its censoring
 # indicator enter as the two-column (time, status) response, and the fit is
-# on the log-time scale. keepTrees so survivalProbabilities can replay the
+# on the log-time scale. keepTrees so type = "survival" can replay the
 # saved forest at the held-out rows; the survival surface is recorded beside
 # the linear predictor so the transform is pinned too.
 fitViaAft <- function(scenario) {
@@ -2093,10 +2094,11 @@ fitViaAft <- function(scenario) {
     combineChains = TRUE,
     verbose = FALSE
   )
-  sp <- survivalProbabilities(
+  sp <- predict(
     fit,
-    scenario$aftTimes,
-    newdata = scenario$x.test
+    scenario$x.test,
+    type = "survival",
+    times = scenario$aftTimes
   )
   list(
     yhat.test = predict(fit, scenario$x.test, type = "ev"),
@@ -2133,10 +2135,11 @@ fitViaAftFormula <- function(scenario) {
     combineChains = TRUE,
     verbose = FALSE
   )
-  sp <- survivalProbabilities(
+  sp <- predict(
     fit,
-    scenario$aftTimes,
-    newdata = scenario$x.test
+    scenario$x.test,
+    type = "survival",
+    times = scenario$aftTimes
   )
   list(
     yhat.test = predict(fit, scenario$x.test, type = "ev"),

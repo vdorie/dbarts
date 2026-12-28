@@ -989,8 +989,7 @@ expect_true(dbarts:::isSavedBy09x(savedFit$fit$data))
 savedMsg <- "saved by dbarts 0.9-x; dbarts 1.0-0 cannot read it, so refit it"
 expect_error(predict(savedFit, xFD[1:3, ]), pattern = savedMsg)
 expect_error(extract(savedFit, type = "trees"), pattern = savedMsg)
-expect_error(plotTree(savedFit), pattern = savedMsg)
-expect_error(plotTree(savedFit$fit), pattern = savedMsg)
+expect_error(savedFit$fit$plotTree(1L), pattern = savedMsg)
 expect_error(
   dbarts::pdbart(savedFit, xind = 1L, levs = list(c(0.2, 0.8)), pl = FALSE),
   pattern = savedMsg

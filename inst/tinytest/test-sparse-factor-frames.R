@@ -96,8 +96,8 @@ if (requireNamespace("survival", quietly = TRUE)) {
   )
   times <- c(0.5, 1, 2)
   expect_equal(
-    survivalProbabilities(fitA, times, newdata = dA),
-    survivalProbabilities(fitA, times, newdata = dA[c("sf", "z")])
+    predict(fitA, dA, type = "survival", times = times),
+    predict(fitA, dA[c("sf", "z")], type = "survival", times = times)
   )
 }
 

@@ -52,9 +52,7 @@ dev.off()
 expect_equal(restoredMfrow.bart, c(3L, 3L))
 rm(restoredMfrow.bart)
 
-# plotTree now dispatches at the fit level (previously reachable only through
-# $fit$plotTree). Kept bart and bart fits plot a single tree, the
-# sampler dispatches directly, and a fit without kept trees errors.
+# a kept fit's trees are plotted by its sampler, one tree a call
 pt.bartBin <- bart(
   x,
   z.bin,
@@ -67,58 +65,14 @@ pt.bartBin <- bart(
   keepTrees = TRUE
 )
 pdf(NULL)
-expect_silent(plotTree(fit.bart, treeNum = 1L))
-expect_silent(plotTree(fit.bart$fit, treeNum = 2L))
-expect_silent(plotTree(pt.bartBin, treeNum = 1L, chainNum = 2L, sampleNum = 5L))
+expect_silent(fit.bart$fit$plotTree(treeNum = 1L))
+expect_silent(
+  pt.bartBin$fit$plotTree(treeNum = 1L, chainNum = 2L, sampleNum = 5L)
+)
 dev.off()
 
-expect_error(
-  plotTree(fit.bartBin, treeNum = 1L),
-  pattern = "saved trees"
-)
-
-# plotTree builds its call to the sampler's own plotTree via do.call(args =
-# list(treeNum = , ...)), so a caller writing the extract/fitted vocabulary's
-# 'sample'/'chain' - instead of this method's own 'sampleNum'/'chainNum' -
-# used to partial-match the wrong formal and silently draw a different tree;
-# both are now refused by name before dispatch
-expect_error(
-  plotTree(pt.bartBin, sample = 5L),
-  "'sample' is not used by plotTree; the saved sample is 'sampleNum'",
-  fixed = TRUE
-)
-expect_error(
-  plotTree(pt.bartBin, chain = 2L),
-  "'chain' is not used by plotTree; the saved chain is 'chainNum'",
-  fixed = TRUE
-)
-
-# plotTree.dbartsSampler now raises the same two strings directly, rather
-# than partial-matching 'sample'/'chain' onto its own 'sampleNum'/'chainNum'
-expect_error(
-  plotTree(pt.bartBin$fit, sample = 5L),
-  "'sample' is not used by plotTree; the saved sample is 'sampleNum'",
-  fixed = TRUE
-)
-expect_error(
-  plotTree(pt.bartBin$fit, chain = 2L),
-  "'chain' is not used by plotTree; the saved chain is 'chainNum'",
-  fixed = TRUE
-)
-pdf(NULL)
-expect_silent(plotTree(
-  pt.bartBin$fit,
-  treeNum = 1L,
-  chainNum = 2L,
-  sampleNum = 5L
-))
-dev.off()
-
-# the reach-in path - calling $plotTree directly on the sampler, rather than
-# through plotTree.dbartsSampler above - used to accept 'sample'/'chain' via
-# R's own partial matching onto 'sampleNum'/'chainNum'; the same guard now
-# runs first inside the method itself, so the S3 path above (which already
-# stops before ever calling $plotTree) does not double-refuse
+# 'sample' and 'chain', which partial matching would read as 'sampleNum' and
+# 'chainNum', are refused
 expect_error(
   pt.bartBin$fit$plotTree(1L, sample = 5L),
   "'sample' is not used by plotTree; the saved sample is 'sampleNum'",

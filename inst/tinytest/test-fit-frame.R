@@ -427,7 +427,7 @@ fit <- fitOf(quote(bart(Surv(time, z) ~ a + g, holed, family = "hazard")), TRUE)
 expect_identical(nrow(model.frame(fit, data = holed)), n)
 expect_identical(
   row.names(model.frame(fit, data = holed)),
-  dimnames(survivalProbabilities(fit, newdata = holed))[[3L]]
+  dimnames(predict(fit, holed, type = "survival"))[[3L]]
 )
 fit <- fitOf(quote(rbart_vi(y ~ a + g, d, group.by = two)), TRUE)
 expect_identical(

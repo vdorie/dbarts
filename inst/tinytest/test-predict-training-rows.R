@@ -165,7 +165,7 @@ expect_error(
   "named 'zero' and 'positive'"
 )
 
-# survivalProbabilities with an offset and no newdata applies it at the
+# type = "survival" with an offset and no newdata applies it at the
 # training rows off the stored draws (dec-B340), trees or none
 tm <- exp(df$y + rnorm(n, 0, 0.2))
 st <- cbind(tm, as.integer(runif(n) < 0.8))
@@ -173,19 +173,24 @@ fit.aft <- quick(x, st, family = "aft")
 fit.aft.bare <- quick(x, st, family = "aft", keepTrees = FALSE)
 times <- stats::quantile(tm, c(0.25, 0.75))
 expect_equal(
-  survivalProbabilities(fit.aft, times, offset = new.off),
-  survivalProbabilities(fit.aft, times, newdata = x, offset = new.off)
+  predict(fit.aft, type = "survival", times = times, offset = new.off),
+  predict(fit.aft, x, type = "survival", times = times, offset = new.off)
 )
 expect_equal(
-  survivalProbabilities(fit.aft, times, offset = 0),
-  survivalProbabilities(fit.aft, times)
+  predict(fit.aft, type = "survival", times = times, offset = 0),
+  extract(fit.aft, type = "survival", times = times)
 )
 expect_equal(
-  dim(survivalProbabilities(fit.aft.bare, times, offset = new.off)),
+  dim(predict(
+    fit.aft.bare,
+    type = "survival",
+    times = times,
+    offset = new.off
+  )),
   c(20L, 2L, n)
 )
 expect_error(
-  survivalProbabilities(fit.aft.bare, times, offset = 1:3),
+  predict(fit.aft.bare, type = "survival", times = times, offset = 1:3),
   "one per training row"
 )
 

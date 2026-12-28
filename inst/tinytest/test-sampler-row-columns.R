@@ -316,15 +316,13 @@ twin <- suppressWarnings(dbarts::dbarts(
 ))
 maskedCount$setActiveRows(mask)
 set.seed(9)
-fromMasked <- dbarts::samplePriorPredictive(
-  maskedCount,
+fromMasked <- maskedCount$samplePriorPredictive(
   n.samples = 5L,
   type = "ev",
   n.threads = 1L
 )
 set.seed(9)
-fromTwin <- dbarts::samplePriorPredictive(
-  twin,
+fromTwin <- twin$samplePriorPredictive(
   n.samples = 5L,
   type = "ev",
   n.threads = 1L

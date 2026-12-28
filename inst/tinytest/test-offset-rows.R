@@ -533,7 +533,7 @@ expect_equal(
   atValue(hurdle, -1, v)
 )
 
-# ---- a survival fit's test rows and survivalProbabilities
+# ---- a survival fit's test rows and its curves
 
 if (requireNamespace("survival", quietly = TRUE)) {
   time <- exp(d$a)
@@ -588,8 +588,8 @@ if (requireNamespace("survival", quietly = TRUE)) {
   for (fit in list(aft, hazard)) {
     for (xt in xs) {
       expect_error(
-        dbarts::survivalProbabilities(fit, 1, newdata = xt),
-        forNewdata("survivalProbabilities"),
+        predict(fit, xt, type = "survival", times = 1),
+        forNewdata("predict"),
         fixed = TRUE
       )
     }
@@ -603,7 +603,7 @@ if (requireNamespace("survival", quietly = TRUE)) {
     at[, 1L] <- -1
     expect_equal(
       as.vector(pd(fit, times = 1, type = "survival")[[1L]])[1:3],
-      rowMeans(dbarts::survivalProbabilities(fit, 1, newdata = at, offset = v)),
+      rowMeans(predict(fit, at, type = "survival", times = 1, offset = v)),
       check.attributes = FALSE
     )
   }

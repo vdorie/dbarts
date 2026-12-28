@@ -334,12 +334,20 @@ expect_identical(
 # predictive draws are categories at both doors, as a factor response's are,
 # and count vectors from a count matrix
 for (sampler in list(viaData, byLabel)) {
-  draws <- samplePriorPredictive(sampler, x.test, n.samples = 3L, type = "ppd")
+  draws <- sampler$samplePriorPredictive(
+    x.test = x.test,
+    n.samples = 3L,
+    type = "ppd"
+  )
   expect_identical(dim(draws), c(3L, 12L))
   expect_true(all(draws %in% seq_len(K)))
 }
 expect_identical(
-  dim(samplePriorPredictive(byCount, x.test, n.samples = 3L, type = "ppd")),
+  dim(byCount$samplePriorPredictive(
+    x.test = x.test,
+    n.samples = 3L,
+    type = "ppd"
+  )),
   c(3L, 12L, K)
 )
 expect_error(

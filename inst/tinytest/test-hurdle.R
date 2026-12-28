@@ -310,17 +310,8 @@ expect_error(
   fixed = TRUE
 )
 
-# plotTree/survivalProbabilities refused by name, naming the components
-expect_error(
-  plotTree(fit),
-  "object$zero$fit",
-  fixed = TRUE
-)
-expect_error(
-  survivalProbabilities(fit),
-  "survivalProbabilities applies to a discrete-time hazard fit",
-  fixed = TRUE
-)
+# neither part has survival curves
+expect_error(extract(fit, type = "survival"), "type must be in 'ev'")
 
 # plot(object): all four panels render on a 2x2 layout, and the caller's
 # par is restored afterward - assert restoration against a sentinel value

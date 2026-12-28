@@ -759,7 +759,7 @@ mutations <- c(
         ),
         kGate("hazard-exact.R")
       ),
-      "hazard survivalProbabilities: a horizon on a grid point excludes its own period; test-hazard-grid-horizon.R pins S(t) on and off the grid against the (1 - hazard) product"
+      "hazard type = \"survival\": a horizon on a grid point excludes its own period; test-hazard-grid-horizon.R pins S(t) on and off the grid against the (1 - hazard) product"
     ),
     r3(
       "m52",
@@ -771,7 +771,7 @@ mutations <- c(
         "test-hazard-factors.R",
         "test-predict-na-action.R"
       ),
-      "hazard survivalProbabilities on a data.frame newdata: period column misaligned with the period-major rows"
+      "hazard type = \"survival\" on a data.frame newdata: period column misaligned with the period-major rows"
     ),
     r3(
       "m53",

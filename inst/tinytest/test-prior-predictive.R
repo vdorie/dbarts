@@ -1,4 +1,4 @@
-# samplePriorPredictive (issue #31): draws from the BART prior on a private
+# $samplePriorPredictive (issue #31): draws from the BART prior on a private
 # freshly built sampler, so the caller's own sampler is left exactly as it
 # was.
 
@@ -25,14 +25,13 @@ colnames(x.test) <- colnames(dbarts:::dataPredictors(sampler.gauss$data))
 
 # (a) shapes: default x.test (training predictors) and an explicit x.test,
 # both response families, both types
-ev.gauss <- samplePriorPredictive(sampler.gauss, n.samples = 25L, type = "ev")
+ev.gauss <- sampler.gauss$samplePriorPredictive(n.samples = 25L, type = "ev")
 expect_equal(dim(ev.gauss), c(25L, n))
 ppd.gauss <-
-  samplePriorPredictive(sampler.gauss, n.samples = 25L, type = "ppd")
+  sampler.gauss$samplePriorPredictive(n.samples = 25L, type = "ppd")
 expect_equal(dim(ppd.gauss), c(25L, n))
 
-ev.gauss.test <- samplePriorPredictive(
-  sampler.gauss,
+ev.gauss.test <- sampler.gauss$samplePriorPredictive(
   x.test = x.test,
   n.samples = 10L,
   type = "ev"
@@ -40,17 +39,16 @@ ev.gauss.test <- samplePriorPredictive(
 expect_equal(dim(ev.gauss.test), c(10L, nrow(x.test)))
 
 ev.binary <-
-  samplePriorPredictive(sampler.binary, n.samples = 25L, type = "ev")
+  sampler.binary$samplePriorPredictive(n.samples = 25L, type = "ev")
 expect_equal(dim(ev.binary), c(25L, n))
 expect_true(all(ev.binary >= 0 & ev.binary <= 1))
 
 ppd.binary <-
-  samplePriorPredictive(sampler.binary, n.samples = 25L, type = "ppd")
+  sampler.binary$samplePriorPredictive(n.samples = 25L, type = "ppd")
 expect_equal(dim(ppd.binary), c(25L, n))
 expect_true(all(ppd.binary %in% c(0, 1)))
 
-ppd.binary.test <- samplePriorPredictive(
-  sampler.binary,
+ppd.binary.test <- sampler.binary$samplePriorPredictive(
   x.test = x.test,
   n.samples = 8L,
   type = "ppd"
@@ -61,30 +59,30 @@ expect_equal(dim(ppd.binary.test), c(8L, nrow(x.test)))
 # its residual sd, are bit-identical before and after
 fitsBefore <- sampler.gauss$predict(x)
 sigmasBefore <- sampler.gauss$getSigmas()
-invisible(samplePriorPredictive(sampler.gauss, n.samples = 25L, type = "ppd"))
+invisible(sampler.gauss$samplePriorPredictive(n.samples = 25L, type = "ppd"))
 expect_identical(sampler.gauss$predict(x), fitsBefore)
 expect_identical(sampler.gauss$getSigmas(), sigmasBefore)
 
 # (c) seeding semantics. Successive calls are independent by default: each
 # call constructs its private sampler fresh, seeding the engine RNG from
 # R's stream when the control's seed is NA
-indep1 <- samplePriorPredictive(sampler.gauss, n.samples = 20L, type = "ev")
-indep2 <- samplePriorPredictive(sampler.gauss, n.samples = 20L, type = "ev")
+indep1 <- sampler.gauss$samplePriorPredictive(n.samples = 20L, type = "ev")
+indep2 <- sampler.gauss$samplePriorPredictive(n.samples = 20L, type = "ev")
 expect_false(identical(indep1, indep2))
 
 # set.seed() reproduces the whole draw, engine and observation layer alike
 set.seed(11)
-repeat1 <- samplePriorPredictive(sampler.gauss, n.samples = 20L, type = "ppd")
+repeat1 <- sampler.gauss$samplePriorPredictive(n.samples = 20L, type = "ppd")
 set.seed(11)
-repeat2 <- samplePriorPredictive(sampler.gauss, n.samples = 20L, type = "ppd")
+repeat2 <- sampler.gauss$samplePriorPredictive(n.samples = 20L, type = "ppd")
 expect_identical(repeat1, repeat2)
 
 set.seed(12)
 repeatBinary1 <-
-  samplePriorPredictive(sampler.binary, n.samples = 20L, type = "ppd")
+  sampler.binary$samplePriorPredictive(n.samples = 20L, type = "ppd")
 set.seed(12)
 repeatBinary2 <-
-  samplePriorPredictive(sampler.binary, n.samples = 20L, type = "ppd")
+  sampler.binary$samplePriorPredictive(n.samples = 20L, type = "ppd")
 expect_identical(repeatBinary1, repeatBinary2)
 
 # a control-fixed seed pins the engine stream instead, so two ev calls
@@ -95,8 +93,8 @@ control.pinned <- dbartsControl(
   seed = 99L
 )
 sampler.pinned <- dbarts(y ~ x, control = control.pinned, n.trees = 15L)
-pinned1 <- samplePriorPredictive(sampler.pinned, n.samples = 20L, type = "ev")
-pinned2 <- samplePriorPredictive(sampler.pinned, n.samples = 20L, type = "ev")
+pinned1 <- sampler.pinned$samplePriorPredictive(n.samples = 20L, type = "ev")
+pinned2 <- sampler.pinned$samplePriorPredictive(n.samples = 20L, type = "ev")
 expect_identical(pinned1, pinned2)
 
 # (d) statistical sanity: ppd adds observation noise on top of ev, so its
@@ -105,29 +103,28 @@ expect_identical(pinned1, pinned2)
 # rather than luck across independent forest sets; binary ev draws staying
 # valid probabilities is checked above
 ppd.pinned <-
-  samplePriorPredictive(sampler.pinned, n.samples = 20L, type = "ppd")
+  sampler.pinned$samplePriorPredictive(n.samples = 20L, type = "ppd")
 expect_true(var(as.vector(ppd.pinned)) >= var(as.vector(pinned1)))
 
 # that noise is DRAWN from the sigma prior rather than held at sigest: with
 # the forests pinned, the residual scale of draw s is the row sd of the
 # difference, and those vary far more than the row estimates' own sampling
 # error (which over 30 observations spans well under a factor of 2)
-ev.spread <- samplePriorPredictive(sampler.pinned, n.samples = 60L, type = "ev")
+ev.spread <- sampler.pinned$samplePriorPredictive(n.samples = 60L, type = "ev")
 ppd.spread <-
-  samplePriorPredictive(sampler.pinned, n.samples = 60L, type = "ppd")
+  sampler.pinned$samplePriorPredictive(n.samples = 60L, type = "ppd")
 sigmaByDraw <- apply(ppd.spread - ev.spread, 1L, sd)
 expect_true(max(sigmaByDraw) / min(sigmaByDraw) > 3)
 
 # (e) validation errors
-expect_error(samplePriorPredictive(1:5), pattern = "dbartsSampler")
 expect_error(
-  samplePriorPredictive(sampler.gauss, type = "bogus"),
+  sampler.gauss$samplePriorPredictive(type = "bogus"),
   pattern = "should be one of"
 )
 # a fractional n.samples is refused, naming the argument, rather than
 # silently truncated (coerceOrError's integer branch)
 expect_error(
-  samplePriorPredictive(sampler.gauss, n.samples = 5.5, type = "ev"),
+  sampler.gauss$samplePriorPredictive(n.samples = 5.5, type = "ev"),
   "'n.samples' must be a whole number; got '5.5'",
   fixed = TRUE
 )
@@ -156,15 +153,13 @@ expect_error(
   "'n.trees' must be a whole number; got '5.5'",
   fixed = TRUE
 )
-ppd.variance <- samplePriorPredictive(
-  sampler.variance,
+ppd.variance <- sampler.variance$samplePriorPredictive(
   n.samples = 5L,
   type = "ppd"
 )
 expect_equal(dim(ppd.variance), c(5L, n))
 expect_true(all(is.finite(ppd.variance)))
-ev.variance <- samplePriorPredictive(
-  sampler.variance,
+ev.variance <- sampler.variance$samplePriorPredictive(
   n.samples = 5L,
   type = "ev"
 )
@@ -240,7 +235,7 @@ for (name in names(kForms)) {
   lp <- probit$getLeafPrior()
   df <- kForms[[name]]$df
   multiplier <- kScaleOf[[name]](lp) * sqrt(df) / lp$k.scale
-  ev <- samplePriorPredictive(probit, n.samples = 2200L, type = "ev")
+  ev <- probit$samplePriorPredictive(n.samples = 2200L, type = "ev")
   fit <- truncatedKsP(
     (qnorm(ev[, 1L]) - lp$prior.mean) * multiplier,
     function(v) pt(v, df),
@@ -254,7 +249,7 @@ for (name in names(kForms)) {
 # a fixed-k gaussian sampler draws what a hand loop of the two existing prior
 # entries draws under one seed: the hyperparameter entry draws nothing
 set.seed(seedBase + 2L)
-handEv <- samplePriorPredictive(sampler.gauss, n.samples = 10L, type = "ev")
+handEv <- sampler.gauss$samplePriorPredictive(n.samples = 10L, type = "ev")
 set.seed(seedBase + 2L)
 handControl <- sampler.gauss$control
 handControl@keepTrees <- FALSE
@@ -289,9 +284,9 @@ heavy <- dbarts(
   control = control.seeded
 )
 set.seed(seedBase + 3L)
-ev <- samplePriorPredictive(heavy, n.samples = 500L, type = "ev")
+ev <- heavy$samplePriorPredictive(n.samples = 500L, type = "ev")
 set.seed(seedBase + 3L)
-ppd <- samplePriorPredictive(heavy, n.samples = 500L, type = "ppd")
+ppd <- heavy$samplePriorPredictive(n.samples = 500L, type = "ppd")
 expect_true(
   ksP(as.vector(ppd - ev) / heavy$getSigmas()[1L], "pt", df = 3) > pAbove
 )
@@ -306,9 +301,9 @@ dfGrid <- c(3, 4, 5, 6, 8, 10, 12, 15, 20)
 dfWeights <- dfGrid * exp(-0.1 * dfGrid)
 dfWeights <- dfWeights / sum(dfWeights)
 set.seed(seedBase + 4L)
-ev <- samplePriorPredictive(heavyDrawn, n.samples = 2000L, type = "ev")
+ev <- heavyDrawn$samplePriorPredictive(n.samples = 2000L, type = "ev")
 set.seed(seedBase + 4L)
-ppd <- samplePriorPredictive(heavyDrawn, n.samples = 2000L, type = "ppd")
+ppd <- heavyDrawn$samplePriorPredictive(n.samples = 2000L, type = "ppd")
 expect_true(
   ksP(
     (ppd - ev)[, 1L] / heavyDrawn$getSigmas()[1L],
@@ -356,9 +351,9 @@ heavySigma <- dbarts(
   control = control.seeded
 )
 set.seed(seedBase + 15L)
-ev <- samplePriorPredictive(heavySigma, n.samples = 2000L, type = "ev")
+ev <- heavySigma$samplePriorPredictive(n.samples = 2000L, type = "ev")
 set.seed(seedBase + 15L)
-ppd <- samplePriorPredictive(heavySigma, n.samples = 2000L, type = "ppd")
+ppd <- heavySigma$samplePriorPredictive(n.samples = 2000L, type = "ppd")
 residPrior <- heavySigma$model@resid.prior
 sigmaScale <- heavySigma$data@sigma^2 *
   qchisq(1 - residPrior@quantile, residPrior@df) /
@@ -391,7 +386,7 @@ countDefault <- dbarts(
 )
 lp <- countDefault$getLeafPrior()
 multiplier <- 2 * sqrt(1.5) / lp$k.scale
-ev <- samplePriorPredictive(countDefault, n.samples = 2100L, type = "ev")
+ev <- countDefault$samplePriorPredictive(n.samples = 2100L, type = "ev")
 expect_true(all(ev >= 0))
 fit <- truncatedKsP(
   (log(ev[, 1L]) - lp$prior.mean) * multiplier,
@@ -413,9 +408,9 @@ countFixed <- dbarts(
   leaf.prior = normal(k = 2)
 )
 set.seed(seedBase + 6L)
-ev <- samplePriorPredictive(countFixed, n.samples = 50L, type = "ev")
+ev <- countFixed$samplePriorPredictive(n.samples = 50L, type = "ev")
 set.seed(seedBase + 6L)
-ppd <- samplePriorPredictive(countFixed, n.samples = 50L, type = "ppd")
+ppd <- countFixed$samplePriorPredictive(n.samples = 50L, type = "ppd")
 expect_true(all(ppd == round(ppd) & ppd >= 0))
 pit <- randomizedPit(
   ppd,
@@ -434,9 +429,9 @@ countDrawn <- dbarts(
   leaf.prior = normal(k = 2)
 )
 set.seed(seedBase + 7L)
-ev <- samplePriorPredictive(countDrawn, n.samples = 2000L, type = "ev")[, 1L]
+ev <- countDrawn$samplePriorPredictive(n.samples = 2000L, type = "ev")[, 1L]
 set.seed(seedBase + 7L)
-ppd <- samplePriorPredictive(countDrawn, n.samples = 2000L, type = "ppd")[, 1L]
+ppd <- countDrawn$samplePriorPredictive(n.samples = 2000L, type = "ppd")[, 1L]
 # f averaged over that prior, at 1000 even steps of its distribution
 mixture <- function(f, y) {
   rowMeans(vapply(
@@ -473,16 +468,14 @@ offsets <- seq(-16, 2400, by = 8)
 zeroRow <- which(offsets == 0)
 xOffsets <- xPrior[rep(1L, length(offsets)), , drop = FALSE]
 set.seed(seedBase + 9L)
-ev <- samplePriorPredictive(
-  ordinal,
+ev <- ordinal$samplePriorPredictive(
   x.test = xOffsets,
   offset.test = offsets,
   n.samples = 2000L,
   type = "ev"
 )
 set.seed(seedBase + 9L)
-ppd <- samplePriorPredictive(
-  ordinal,
+ppd <- ordinal$samplePriorPredictive(
   x.test = xOffsets,
   offset.test = offsets,
   n.samples = 2000L,
@@ -523,8 +516,8 @@ expect_true(
 # a seeded ordinal "ev" repeats across calls and leaves R's stream alone: the
 # cutpoints are the engine's draw
 seedBefore <- .Random.seed
-ordinal1 <- samplePriorPredictive(ordinal, n.samples = 5L, type = "ev")
-ordinal2 <- samplePriorPredictive(ordinal, n.samples = 5L, type = "ev")
+ordinal1 <- ordinal$samplePriorPredictive(n.samples = 5L, type = "ev")
+ordinal2 <- ordinal$samplePriorPredictive(n.samples = 5L, type = "ev")
 expect_identical(ordinal1, ordinal2)
 expect_identical(.Random.seed, seedBefore)
 
@@ -544,8 +537,7 @@ multinomial <- dbarts(
 lp <- multinomial$getLeafPrior()[[1L]]
 xTwo <- xPrior[1:2, , drop = FALSE]
 set.seed(seedBase + 11L)
-ev <- samplePriorPredictive(
-  multinomial,
+ev <- multinomial$samplePriorPredictive(
   x.test = xTwo,
   n.samples = 2000L,
   type = "ev"
@@ -562,8 +554,7 @@ expect_true(
 )
 categoryOffset <- matrix(c(0, 0.5, -1.25, 0.25, 0, 2), 2L, 3L, byrow = TRUE)
 set.seed(seedBase + 11L)
-evOffset <- samplePriorPredictive(
-  multinomial,
+evOffset <- multinomial$samplePriorPredictive(
   x.test = xTwo,
   offset.test = categoryOffset,
   n.samples = 2000L,
@@ -580,8 +571,7 @@ for (k in 2:3) {
   expect_true(max(abs(shift - expected)) < 1e-10, info = k)
 }
 set.seed(seedBase + 11L)
-ppd <- samplePriorPredictive(
-  multinomial,
+ppd <- multinomial$samplePriorPredictive(
   x.test = xTwo,
   n.samples = 2000L,
   type = "ppd"
@@ -597,8 +587,7 @@ countRows <- dbarts(
   n.trees = 10L,
   control = control.seeded
 )
-ppd <- samplePriorPredictive(
-  countRows,
+ppd <- countRows$samplePriorPredictive(
   x.test = xTwo,
   n.samples = 5L,
   type = "ppd"
@@ -627,7 +616,7 @@ factorRows <- dbarts(
 expect_false(oneTrialRows$data@counts.as.factor)
 expect_true(factorRows$data@counts.as.factor)
 ppdShape <- function(sampler) {
-  samplePriorPredictive(sampler, x.test = xTwo, n.samples = 5L, type = "ppd")
+  sampler$samplePriorPredictive(x.test = xTwo, n.samples = 5L, type = "ppd")
 }
 ppd <- ppdShape(oneTrialRows)
 expect_identical(dim(ppd), c(5L, 2L, 3L))
@@ -648,13 +637,13 @@ expect_identical(dim(ppdShape(countRows)), c(5L, 2L, 3L))
 # with no x.test the draws are at the training rows in full: a count-row
 # sampler's count vectors at each row's trials (dec-B729)
 set.seed(seedBase + 12L)
-ppd <- samplePriorPredictive(countRows, n.samples = 5L, type = "ppd")
+ppd <- countRows$samplePriorPredictive(n.samples = 5L, type = "ppd")
 expect_identical(dim(ppd), c(5L, nPrior, 3L))
 expect_true(all(apply(ppd, c(1L, 2L), sum) == 1))
 twoTrials <- t(rmultinom(nPrior, 2L, rep(1, 3) / 3))
 twoTrials[1L, ] <- c(3L, 4L, 0L)
 countRows$setResponse(twoTrials)
-ppd <- samplePriorPredictive(countRows, n.samples = 5L, type = "ppd")
+ppd <- countRows$samplePriorPredictive(n.samples = 5L, type = "ppd")
 expect_true(all(
   apply(ppd, c(1L, 2L), sum) == rep(rowSums(twoTrials), each = 5L)
 ))
@@ -672,22 +661,20 @@ offsetSampler <- dbarts(
   offset = categoryOffset
 )
 expect_error(
-  samplePriorPredictive(offsetSampler, x.test = xTwo, n.samples = 2L),
+  offsetSampler$samplePriorPredictive(x.test = xTwo, n.samples = 2L),
   "'offset.test' must be given on a sampler that carries a category offset",
   fixed = TRUE
 )
 expect_identical(
-  samplePriorPredictive(offsetSampler, n.samples = 2L),
-  samplePriorPredictive(
-    offsetSampler,
+  offsetSampler$samplePriorPredictive(n.samples = 2L),
+  offsetSampler$samplePriorPredictive(
     x.test = xPrior,
     offset.test = categoryOffset,
     n.samples = 2L
   )
 )
 expect_identical(
-  dim(samplePriorPredictive(
-    offsetSampler,
+  dim(offsetSampler$samplePriorPredictive(
     x.test = xTwo,
     offset.test = matrix(0, 2L, 3L),
     n.samples = 2L
@@ -708,15 +695,14 @@ binomialSampler <- dbarts(
   control = control.seeded
 )
 set.seed(seedBase + 13L)
-ppd <- samplePriorPredictive(binomialSampler, n.samples = 400L, type = "ppd")
+ppd <- binomialSampler$samplePriorPredictive(n.samples = 400L, type = "ppd")
 trialsByDraw <- matrix(binomialTrials, 400L, nPrior, byrow = TRUE)
 expect_true(all(ppd >= 0 & ppd <= trialsByDraw))
 expect_true(all(ppd[, binomialTrials == 20L] %in% 0:20))
 expect_true(max(ppd[, binomialTrials == 20L]) > 5)
-ev <- samplePriorPredictive(binomialSampler, n.samples = 400L)
+ev <- binomialSampler$samplePriorPredictive(n.samples = 400L)
 expect_true(abs(mean(ppd / trialsByDraw) - mean(ev)) < 0.03)
-ppd <- samplePriorPredictive(
-  binomialSampler,
+ppd <- binomialSampler$samplePriorPredictive(
   x.test = xPrior,
   n.samples = 20L,
   type = "ppd"
@@ -734,18 +720,16 @@ offsetGaussian <- dbarts(
   offset = trainingOffset
 )
 expect_identical(
-  samplePriorPredictive(offsetGaussian, n.samples = 3L),
-  samplePriorPredictive(
-    offsetGaussian,
+  offsetGaussian$samplePriorPredictive(n.samples = 3L),
+  offsetGaussian$samplePriorPredictive(
     x.test = xPrior,
     offset.test = trainingOffset,
     n.samples = 3L
   )
 )
 expect_identical(
-  samplePriorPredictive(offsetGaussian, offset.test = 1, n.samples = 3L),
-  samplePriorPredictive(
-    offsetGaussian,
+  offsetGaussian$samplePriorPredictive(offset.test = 1, n.samples = 3L),
+  offsetGaussian$samplePriorPredictive(
     x.test = xPrior,
     offset.test = 1,
     n.samples = 3L
@@ -756,7 +740,7 @@ expect_identical(
 # training rows is refused by what it is read against, not an x.test the user
 # never gave
 expect_error(
-  samplePriorPredictive(offsetGaussian, offset.test = c(1, 2), n.samples = 2L),
+  offsetGaussian$samplePriorPredictive(offset.test = c(1, 2), n.samples = 2L),
   paste0(
     "'offset.test' must have one value, or one per training row of the ",
     "sampler (",
@@ -766,8 +750,7 @@ expect_error(
   fixed = TRUE
 )
 expect_error(
-  samplePriorPredictive(
-    offsetGaussian,
+  offsetGaussian$samplePriorPredictive(
     offset.test = rep(1, nPrior + 1L),
     n.samples = 2L
   ),
@@ -775,8 +758,7 @@ expect_error(
   fixed = TRUE
 )
 expect_error(
-  samplePriorPredictive(
-    offsetSampler,
+  offsetSampler$samplePriorPredictive(
     offset.test = matrix(0, 2L, 3L),
     n.samples = 2L
   ),
@@ -790,8 +772,7 @@ expect_error(
 )
 # an x.test keeps its own wording
 expect_error(
-  samplePriorPredictive(
-    offsetGaussian,
+  offsetGaussian$samplePriorPredictive(
     x.test = xPrior,
     offset.test = c(1, 2),
     n.samples = 2L
@@ -825,7 +806,7 @@ for (fam in list(
   weightedSampler <- makeSampler(weightsPrior)
   draws <- function(sampler, type, ...) {
     set.seed(seedBase + 20L)
-    samplePriorPredictive(sampler, n.samples = 30L, type = type, ...)
+    sampler$samplePriorPredictive(n.samples = 30L, type = type, ...)
   }
   noiseOf <- function(sampler) {
     draws(sampler, "ppd") - draws(sampler, "ev")
@@ -888,9 +869,9 @@ unitFixed <- dbarts(
 )
 noiseSeeded <- function(sampler) {
   set.seed(seedBase + 21L)
-  ppd <- samplePriorPredictive(sampler, n.samples = 10L, type = "ppd")
+  ppd <- sampler$samplePriorPredictive(n.samples = 10L, type = "ppd")
   set.seed(seedBase + 21L)
-  ppd - samplePriorPredictive(sampler, n.samples = 10L, type = "ev")
+  ppd - sampler$samplePriorPredictive(n.samples = 10L, type = "ev")
 }
 expect_equal(noiseSeeded(frequencySampler), noiseSeeded(unitFixed))
 # a row of frequency weight 0 is NA, as the posterior's draw at it is
@@ -909,7 +890,7 @@ expect_warning(
   "left out of the likelihood",
   fixed = TRUE
 )
-zeroDraws <- samplePriorPredictive(zeroSampler, n.samples = 4L, type = "ppd")
+zeroDraws <- zeroSampler$samplePriorPredictive(n.samples = 4L, type = "ppd")
 expect_identical(which(colSums(is.na(zeroDraws)) == 4L), 5L)
 expect_identical(sum(is.na(zeroDraws)), 4L)
 
@@ -945,7 +926,7 @@ for (name in names(outFamilies)) {
   }
   fullDraws <- function(sampler) {
     set.seed(seedBase + 30L)
-    samplePriorPredictive(sampler, n.samples = 6L, type = "ppd")
+    sampler$samplePriorPredictive(n.samples = 6L, type = "ppd")
   }
   everyRow <- fullDraws(makeOut())
   masked <- makeOut()
@@ -978,13 +959,12 @@ for (name in names(outFamilies)) {
     # the type "ev" is an expectation, not a draw, and is not marked
     set.seed(seedBase + 31L)
     expect_false(
-      anyNA(samplePriorPredictive(sampler, n.samples = 3L, type = "ev")),
+      anyNA(sampler$samplePriorPredictive(n.samples = 3L, type = "ev")),
       info = name
     )
     # an x.test is at no row of the data set
     expect_false(
-      anyNA(samplePriorPredictive(
-        sampler,
+      anyNA(sampler$samplePriorPredictive(
         x.test = xPrior,
         n.samples = 3L,
         type = "ppd"
@@ -1005,7 +985,7 @@ for (prior in list(normal(sd = invchi(3, 0)), normal(k = chi(1.5, Inf)))) {
     leaf.prior = prior
   )
   expect_error(
-    samplePriorPredictive(improper, n.samples = 2L),
+    improper$samplePriorPredictive(n.samples = 2L),
     paste0(
       "samplePriorPredictive does not support an improper leaf prior ",
       "(invchi() with scale 0, or chi() with an infinite scale): it has no ",
@@ -1101,22 +1081,19 @@ expect_true(ksP(dartFirst, "punif") < 1e-6)
 # same sampler's at uniform split.probs
 set.seed(seedBase + 13L)
 yPrior <- rnorm(nPrior)
-dartEv <- samplePriorPredictive(
-  dbarts(
-    xPrior,
-    yPrior,
-    n.trees = 10L,
-    control = control.seeded,
-    split.probs = dart()
-  ),
-  n.samples = 10L,
-  type = "ev"
-)
-uniformEv <- samplePriorPredictive(
-  dbarts(xPrior, yPrior, n.trees = 10L, control = control.seeded),
-  n.samples = 10L,
-  type = "ev"
-)
+dartEv <- dbarts(
+  xPrior,
+  yPrior,
+  n.trees = 10L,
+  control = control.seeded,
+  split.probs = dart()
+)$samplePriorPredictive(n.samples = 10L, type = "ev")
+uniformEv <- dbarts(
+  xPrior,
+  yPrior,
+  n.trees = 10L,
+  control = control.seeded
+)$samplePriorPredictive(n.samples = 10L, type = "ev")
 expect_false(identical(dartEv, uniformEv))
 
 # where few joint draws are held (60 rows, 8 columns, 200 trees: about one in
@@ -1213,7 +1190,7 @@ expect_identical(slowClock$hyperparameters, stoppedClock$hyperparameters)
 warnings <- character()
 oldOptions <- options(dbarts.priorPredictiveWarnSeconds = 0)
 fit <- withCallingHandlers(
-  samplePriorPredictive(wide, n.samples = 5L, type = "ev"),
+  wide$samplePriorPredictive(n.samples = 5L, type = "ev"),
   warning = function(w) {
     warnings <<- c(warnings, conditionMessage(w))
     invokeRestart("muffleWarning")
@@ -1229,7 +1206,7 @@ expect_true(grepl(
   warnings[1L]
 ))
 expect_identical(dim(fit), c(5L, nPrior))
-expect_silent(samplePriorPredictive(dartSmall, n.samples = 5L, type = "ev"))
+expect_silent(dartSmall$samplePriorPredictive(n.samples = 5L, type = "ev"))
 
 # an interrupt is honored after a call of attempts and leaves the caller's
 # sampler as it was: a seeded draw afterward is the draw before
@@ -1249,11 +1226,11 @@ seeded <- dbarts(
   split.probs = dart()
 )
 set.seed(seedBase + 16L)
-before <- samplePriorPredictive(seeded, n.samples = 3L, type = "ev")
+before <- seeded$samplePriorPredictive(n.samples = 3L, type = "ev")
 countHooks(1L)
 interrupted <- tryCatch(
   {
-    samplePriorPredictive(seeded, n.samples = 3L, type = "ev")
+    seeded$samplePriorPredictive(n.samples = 3L, type = "ev")
     "not interrupted"
   },
   interrupt = function(cond) "interrupted"
@@ -1262,7 +1239,7 @@ countHooks(0L)
 expect_identical(interrupted, "interrupted")
 set.seed(seedBase + 16L)
 expect_identical(
-  samplePriorPredictive(seeded, n.samples = 3L, type = "ev"),
+  seeded$samplePriorPredictive(n.samples = 3L, type = "ev"),
   before
 )
 
@@ -1281,7 +1258,7 @@ never <- dbarts(
 countHooks(12L)
 interrupted <- tryCatch(
   {
-    samplePriorPredictive(never, n.samples = 1L, type = "ev")
+    never$samplePriorPredictive(n.samples = 1L, type = "ev")
     "not interrupted"
   },
   interrupt = function(cond) "interrupted"
@@ -1291,7 +1268,7 @@ expect_identical(interrupted, "interrupted")
 oldOptions <- options(dbarts.priorPredictiveWarnSeconds = 3)
 started <- proc.time()[["elapsed"]]
 warned <- tryCatch(
-  samplePriorPredictive(never, n.samples = 100L, type = "ev"),
+  never$samplePriorPredictive(n.samples = 100L, type = "ev"),
   warning = function(w) conditionMessage(w)
 )
 options(oldOptions)

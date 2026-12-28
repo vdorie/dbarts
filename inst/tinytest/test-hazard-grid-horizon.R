@@ -1,4 +1,4 @@
-# survivalProbabilities on a discrete-time hazard fit at horizons on and off
+# survival curves of a discrete-time hazard fit at horizons on and off
 # the period grid, against the product of (1 - hazard) draws predict() gives
 # for each period: a horizon on a grid point includes its own period, one
 # between two grid points the last period it passed, one before the first
@@ -34,12 +34,12 @@ for (k in 1:3) {
 
 # on the grid
 expect_equal(
-  survivalProbabilities(fit, c(1, 2, 3), newdata = xn),
+  predict(fit, xn, type = "survival", times = c(1, 2, 3)),
   expected[, 2:4, ]
 )
 # before the first period, and between grid points
 expect_equal(
-  survivalProbabilities(fit, c(0.5, 1.5, 2.5, 4), newdata = xn),
+  predict(fit, xn, type = "survival", times = c(0.5, 1.5, 2.5, 4)),
   expected[, c(1L, 2L, 3L, 4L), ]
 )
 

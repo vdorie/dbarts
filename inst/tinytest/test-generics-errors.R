@@ -29,8 +29,8 @@ expect_error(
   pattern = "keeptrees"
 )
 expect_error(extract(bartFit, type = "trees"), pattern = "keeptrees")
-# the exact refusal stem is shared by predict, extract(type = "trees") and
-# plotTree, naming only the spelling this fit's own surface used
+# the exact refusal stem is shared by predict and extract(type = "trees"),
+# naming only the spelling this fit's own surface used
 expect_error(
   predict(bartFit, testData$x),
   "requires the fit's saved trees; refit with keeptrees = TRUE",
@@ -38,11 +38,6 @@ expect_error(
 )
 expect_error(
   extract(bartFit, type = "trees"),
-  "requires the fit's saved trees; refit with keeptrees = TRUE",
-  fixed = TRUE
-)
-expect_error(
-  plotTree(bartFit),
   "requires the fit's saved trees; refit with keeptrees = TRUE",
   fixed = TRUE
 )
@@ -72,11 +67,6 @@ expect_error(
 )
 expect_error(
   extract(bart2Fit, type = "trees"),
-  "requires the fit's saved trees; refit with keepTrees = TRUE",
-  fixed = TRUE
-)
-expect_error(
-  plotTree(bart2Fit),
   "requires the fit's saved trees; refit with keepTrees = TRUE",
   fixed = TRUE
 )
@@ -493,7 +483,7 @@ for (flag in list(NA, "yes")) {
     fixed = TRUE
   )
   expect_error(
-    survivalProbabilities(bart2FitKT, combineChains = flag),
+    extract(bart2FitKT, type = "survival", combineChains = flag),
     "'combineChains' must be TRUE or FALSE",
     fixed = TRUE
   )
@@ -515,8 +505,8 @@ aftFit <- dbarts::bart(
   verbose = FALSE
 )
 expect_identical(
-  survivalProbabilities(aftFit, times = 1, combineChains = 0),
-  survivalProbabilities(aftFit, times = 1, combineChains = FALSE)
+  extract(aftFit, type = "survival", times = 1, combineChains = 0),
+  extract(aftFit, type = "survival", times = 1, combineChains = FALSE)
 )
 rm(aftTimes, aftFit)
 expect_error(

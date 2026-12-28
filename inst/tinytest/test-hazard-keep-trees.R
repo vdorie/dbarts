@@ -46,7 +46,7 @@ for (fit in list(hazardMatrix, hazardFormula)) {
   warned <- character()
   withCallingHandlers(
     {
-      curves <- dbarts::survivalProbabilities(fit)
+      curves <- extract(fit, type = "survival")
       pd <- dbarts::pdbart(fit)
     },
     warning = function(w) {
@@ -104,7 +104,7 @@ hazardNoTrees <- fitDefault(
   family = "hazard",
   keepTrees = FALSE
 )
-expect_error(dbarts::survivalProbabilities(hazardNoTrees), "keepTrees = TRUE")
+expect_error(extract(hazardNoTrees, type = "survival"), "keepTrees = TRUE")
 
 # a sampler kept without its trees holds one draw, its current trees: the
 # curves are refused all the same, at the training subjects and at newdata
@@ -117,10 +117,10 @@ hazardSamplerNoTrees <- fitDefault(
 )
 expect_false(is.null(hazardSamplerNoTrees$fit))
 expect_error(
-  dbarts::survivalProbabilities(hazardSamplerNoTrees),
+  extract(hazardSamplerNoTrees, type = "survival"),
   "keepTrees = TRUE"
 )
 expect_error(
-  dbarts::survivalProbabilities(hazardSamplerNoTrees, newdata = df[1:3, ]),
+  predict(hazardSamplerNoTrees, df[1:3, ], type = "survival"),
   "keepTrees = TRUE"
 )

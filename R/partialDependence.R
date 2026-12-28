@@ -1982,7 +1982,7 @@ pdbart.hazardAverage <- function(
 }
 
 # Per-draw weighted sums over rows of an aft fit's survival scale at 'times',
-# draws x times, from survivalProbabilities in chunks of rows whose draws x
+# draws x times, from predict in chunks of rows whose draws x
 # times stay under 'bound'. 'offsetFor' gives the offset to pass for a chunk.
 pdbart.aftAverage <- function(
   fit,
@@ -2002,10 +2002,11 @@ pdbart.aftAverage <- function(
   chunkSize <- max(1L, floor(bound / (length(times) * numDraws)))
   for (start in seq.int(1L, n, by = chunkSize)) {
     chunk <- seq.int(start, min(n, start + chunkSize - 1L))
-    survival <- survivalProbabilities(
+    survival <- predict(
       fit,
-      times,
-      newdata = rows[chunk, , drop = FALSE],
+      rows[chunk, , drop = FALSE],
+      type = "survival",
+      times = times,
       offset = offsetFor(chunk)
     )
     value <- pdbart.survivalScale(survival, type)

@@ -215,7 +215,7 @@ expandDiscreteTimeHazard <- function(
   )
 
   # subject-major, period ascending within subject: the period-1 rows are the
-  # subjects in order (survivalProbabilities reconstructs training covariates
+  # subjects in order (type = "survival" reconstructs training covariates
   # from them), and sequence() supplies the within-subject period counter
   subjectOf <- rep.int(seq_len(n), terminal)
   periodOf <- sequence(terminal)
@@ -1599,7 +1599,7 @@ dbarts <- function(
     # a held-out subject has no event time to place it by, so 'test' expands
     # to every one of the SAME K training periods (the shape
     # hazardSurvivalProbabilities's own newdata expansion builds, reused here
-    # via appendHazardPeriodColumn); survivalProbabilities then reads the
+    # via appendHazardPeriodColumn); type = "survival" then reads the
     # stored per-period draws straight off the fit (R/bart.R)
     if (hazardTestGiven) {
       n.test <- NROW(test)
@@ -2045,7 +2045,7 @@ dbarts <- function(
   }
 
   # a subject's offset is re-evaluated on a new subject, as predict and
-  # survivalProbabilities form it, never the person-period vector the
+  # type = "survival" form it, never the person-period vector the
   # expansion turned it into
   if (!is.null(hazardOffsetArgument)) {
     dataWritten(data, "offset") <- hazardOffsetArgument
@@ -2495,26 +2495,24 @@ leafCovariateMap <- function(prior, donorPrior, donorColumns) {
   if (identical(covariates, seq_along(donorPrior@columns))) NULL else covariates
 }
 
-# Draws from the BART prior (issue #31): repeatedly redraws the hyperparameters,
-# trees and leaf values on a private sampler and evaluates the resulting forest
-# at x.test, for calibrating priors before fitting - e.g. the prior
-# distribution of a treatment effect via f(x1) - f(x0). Draws under the prior
-# the sampler runs under: k, a Student-t df, a negative-binomial shape, the
-# ordinal cutpoints and DART's split weights are drawn from their priors for
-# each sample, and each family's observation layer is its own. Never touches
-# the caller's sampler: a fresh construction gets its own external pointer,
-# and while it borrows the caller's data object, nothing here mutates it.
-samplePriorPredictive <- function(
+# $samplePriorPredictive: draws from the BART prior (issue #31). Repeatedly
+# redraws the hyperparameters, trees and leaf values on a private sampler and
+# evaluates the resulting forest at x.test, for calibrating priors before
+# fitting - e.g. the prior distribution of a treatment effect via f(x1) -
+# f(x0). Draws under the prior the sampler runs under: k, a Student-t df, a
+# negative-binomial shape, the ordinal cutpoints and DART's split weights are
+# drawn from their priors for each sample, and each family's observation layer
+# is its own. Never touches the caller's sampler: a fresh construction gets its
+# own external pointer, and while it borrows the caller's data object, nothing
+# here mutates it.
+drawPriorPredictive <- function(
   sampler,
-  x.test = NULL,
-  n.samples = 200L,
+  x.test,
+  n.samples,
   type = c("ev", "ppd"),
-  offset.test = NULL,
-  n.threads = sampler$control@n.threads
+  offset.test,
+  n.threads
 ) {
-  if (!inherits(sampler, "dbartsSampler")) {
-    stop("'sampler' must inherit from dbartsSampler")
-  }
   if (samplerCarriesAmplitudes(sampler)) {
     stop(
       "samplePriorPredictive does not support a sampler of several forests: ",
@@ -2978,7 +2976,7 @@ formatPriorPredictiveSeconds <- function(seconds) {
   }
 }
 
-# samplePriorPredictive's forests: n.samples independent draws of the prior
+# $samplePriorPredictive's forests: n.samples independent draws of the prior
 # the private sampler 'draw' runs under, each evaluated at xt. Each sample
 # draws the hyperparameters first, then the trees, then the leaves. Under
 # dart() the split weights and the trees are one draw, redrawn whole, with no
@@ -4357,6 +4355,23 @@ dbartsSampler <- setRefClass(
       }
 
       invisible(NULL)
+    },
+    samplePriorPredictive = function(
+      x.test = NULL,
+      n.samples = 200L,
+      type = c("ev", "ppd"),
+      offset.test = NULL,
+      n.threads = control@n.threads
+    ) {
+      "Draws of the prior the sampler runs under, made on a private copy: at x.test, or with none at the training rows, n.samples independent draws of the expected response (type \"ev\") or of data (type \"ppd\"). The sampler is left as it was."
+      drawPriorPredictive(
+        .self,
+        x.test,
+        n.samples,
+        type,
+        offset.test,
+        n.threads
+      )
     },
     growFromRoot = function(n.sweeps = 2L, updateState = NULL) {
       "Builds an initial forest by XBART-style grow-from-root (He, Yalov and Hahn 2019) as a warm start, running n.sweeps grow sweeps in place; the exact MCMC sampler owns the forest once run() begins. Constant-leaf models only. See ?dbartsSampler."

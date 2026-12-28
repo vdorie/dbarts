@@ -615,7 +615,7 @@ expect_error(
 )
 # plotTree hands its forest to the sampler
 pdf(NULL)
-expect_silent(plotTree(fitted, 1L, chainNum = 1L, forest = "scale(age)"))
+expect_silent(fitted$fit$plotTree(1L, chainNum = 1L, forest = "scale(age)"))
 dev.off()
 
 ## --- Block D: lists given forest by forest ----------------------------------

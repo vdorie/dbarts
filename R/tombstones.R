@@ -1752,8 +1752,7 @@ isSavedBy09x <- function(...) {
 
 ## What a fit or sampler saved by 0.9-x is refused with, at the doors that
 ## read its data, model or control: predict on new rows, extract of trees,
-## plotTree, print, and every method of a saved sampler (the `$` method on
-## dbartsSampler).
+## print, and every method of a saved sampler (the `$` method on dbartsSampler).
 refuseSavedBy09x <- function(sampler, what = "fit") {
   if (samplerSavedBy09x(sampler)) {
     stop(savedBy09xSentence(what), call. = FALSE)

@@ -1169,7 +1169,7 @@ expect_true(inherits(levelLive$copy(), "dbartsSampler"))
 
 # --- several forests, one prior-predictive door shut by name ---
 expect_error(
-  samplePriorPredictive(original),
+  original$samplePriorPredictive(),
   "samplePriorPredictive does not support a sampler of several forests: their coefficients are not drawn from the prior here",
   fixed = TRUE
 )

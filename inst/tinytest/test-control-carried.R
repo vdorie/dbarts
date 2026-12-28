@@ -98,7 +98,7 @@ hazardFromGaussian <- fitDefault(
 )
 expect_false(keeps(hazardFromGaussian))
 expect_error(
-  dbarts::survivalProbabilities(hazardFromGaussian),
+  extract(hazardFromGaussian, type = "survival"),
   "keepTrees = TRUE"
 )
 # the hazard fit's keepTrees = TRUE, carried, keeps a gaussian fit's

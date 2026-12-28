@@ -1,5 +1,5 @@
 # Row names on every observation-indexed output (dec-B34): the stored draws,
-# extract, fitted, residuals, predict and survivalProbabilities, on every fit
+# extract, fitted, residuals and predict, survival curves included, on every fit
 # class and both channels, across the entry paths that capture the names.
 
 set.seed(21)
@@ -324,11 +324,11 @@ if (requireNamespace("survival", quietly = TRUE)) {
   response <- survival::Surv(time, status)
   fitA <- quick(x, response, family = "aft")
   expect_identical(
-    lastNames(survivalProbabilities(fitA, times = c(0.5, 1))),
+    lastNames(extract(fitA, type = "survival", times = c(0.5, 1))),
     trainNames
   )
   expect_identical(
-    lastNames(survivalProbabilities(fitA, times = 1, newdata = x.test)),
+    lastNames(predict(fitA, x.test, type = "survival", times = 1)),
     testNames
   )
 
@@ -375,13 +375,13 @@ if (requireNamespace("survival", quietly = TRUE)) {
   )
   expect_identical(lastNames(fitZ$yhat.train), fitZ$row.names.train)
   expect_identical(
-    lastNames(survivalProbabilities(fitZ, sample = "test")),
+    lastNames(extract(fitZ, type = "survival", sample = "test")),
     c("t1", "t2")
   )
   # no newdata is the training subjects, a test set or no
-  expect_identical(lastNames(survivalProbabilities(fitZ)), subjectNames)
+  expect_identical(lastNames(extract(fitZ, type = "survival")), subjectNames)
   expect_identical(
-    lastNames(survivalProbabilities(fitZ, newdata = x.test[2:3, ])),
+    lastNames(predict(fitZ, x.test[2:3, ], type = "survival")),
     c("t2", "t3")
   )
   fitZ0 <- quick(
@@ -389,7 +389,7 @@ if (requireNamespace("survival", quietly = TRUE)) {
     survival::Surv(hazardTime, hazardStatus),
     family = quote(hazard(breaks = c(0, 1, 2, 3)))
   )
-  expect_identical(lastNames(survivalProbabilities(fitZ0)), subjectNames)
+  expect_identical(lastNames(extract(fitZ0, type = "survival")), subjectNames)
 
   hazardFrame <- data.frame(
     time = hazardTime,
@@ -404,7 +404,7 @@ if (requireNamespace("survival", quietly = TRUE)) {
     family = quote(hazard(breaks = c(0, 1, 2, 3)))
   )
   expect_identical(fitZF$row.names.train, fitZ0$row.names.train)
-  expect_identical(lastNames(survivalProbabilities(fitZF)), subjectNames)
+  expect_identical(lastNames(extract(fitZF, type = "survival")), subjectNames)
 
   # the matrix interface expands before the na.action runs, so an incomplete
   # subject drops as person-period rows, which the record names

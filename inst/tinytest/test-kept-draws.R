@@ -197,7 +197,7 @@ if (requireNamespace("survival", quietly = TRUE)) {
   run <- rerun(fit$fit, center + rnorm(n, 0, 2))
   survival <- pnorm((latents(fit) - 1) / run$sigma)
   expect_equal(
-    drop(survivalProbabilities(fit, times = exp(1), newdata = rows)),
+    drop(predict(fit, rows, type = "survival", times = exp(1))),
     survival,
     check.attributes = FALSE
   )

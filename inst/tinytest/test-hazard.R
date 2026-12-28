@@ -3,7 +3,7 @@
 # adds no engine code - a hazard fit remaps to probit/logistic before any
 # family-keyed switch in the engine; the fit's $family records the hazard
 # token as specified, every link-keyed generic looks its link up from that
-# token, survivalProbabilities dispatches on it, and $periods carries the
+# token, type = "survival" dispatches on it, and $periods carries the
 # grid. The bitwise reduction gate lives
 # in benchmarks/R/hazard-reduction.R; this file covers the surface.
 
@@ -92,7 +92,7 @@ expect_equal(
   colnames(dbarts:::dataPredictors(fit.namedMat$fit$data)),
   c("x1", "x2", "x3", "period")
 )
-sp.named <- survivalProbabilities(fit.namedMat)
+sp.named <- extract(fit.namedMat, type = "survival")
 expect_equal(
   dim(sp.named),
   c(nrow(fit.namedMat$yhat.train), length(fit.namedMat$periods), n.named)
@@ -100,15 +100,12 @@ expect_equal(
 
 xn.named <- matrix(runif(4L * p), 4L, p)
 colnames(xn.named) <- c("x1", "x2", "x3")
-sp.named.mat <- survivalProbabilities(fit.namedMat, newdata = xn.named)
+sp.named.mat <- predict(fit.namedMat, xn.named, type = "survival")
 expect_equal(
   dim(sp.named.mat),
   c(nrow(fit.namedMat$yhat.train), length(fit.namedMat$periods), 4L)
 )
-sp.named.df <- survivalProbabilities(
-  fit.namedMat,
-  newdata = as.data.frame(xn.named)
-)
+sp.named.df <- predict(fit.namedMat, as.data.frame(xn.named), type = "survival")
 # a data frame names its rows "1".."n"; the unnamed matrix does not
 expect_equal(unname(sp.named.df), sp.named.mat)
 
@@ -125,7 +122,7 @@ fit.namedDf <- do.call(
     namedFitArgs
   )
 )
-sp.namedDf <- survivalProbabilities(fit.namedDf)
+sp.namedDf <- extract(fit.namedDf, type = "survival")
 expect_equal(dim(sp.namedDf), dim(sp.named))
 
 rm(
@@ -198,9 +195,9 @@ fit.surv <- do.call(bart, c(list(x, surv, family = "hazard"), fitArgs))
 expect_identical(fit.surv[["family"]], "hazard.probit")
 expect_equal(fit.surv$yhat.train, fit.probit$yhat.train)
 
-# ---- survivalProbabilities shape, range, monotonicity (training) ----
+# ---- survival curves: shape, range, monotonicity (training) ----
 times <- fit.probit$periods
-sp <- survivalProbabilities(fit.probit, times)
+sp <- extract(fit.probit, type = "survival", times = times)
 n.draws <- nrow(fit.probit$yhat.train)
 expect_equal(dim(sp), c(n.draws, length(times), n))
 expect_true(all(sp >= 0 & sp <= 1))
@@ -211,14 +208,14 @@ expect_true(all(apply(sp.mean, 2L, function(curve) all(diff(curve) <= 1e-9))))
 # (1 - hazard) terms in [0, 1])
 expect_true(all(sp[, -1L, ] <= sp[, -length(times), ] + 1e-9))
 # the default times argument is the training grid
-expect_equal(survivalProbabilities(fit.probit), sp)
+expect_equal(extract(fit.probit, type = "survival"), sp)
 
-# ---- survivalProbabilities on newdata expands to the requested grid ----
-sp.new <- survivalProbabilities(fit.probit, times, newdata = xn)
+# ---- curves at newdata expand to the requested grid ----
+sp.new <- predict(fit.probit, xn, type = "survival", times = times)
 expect_equal(dim(sp.new), c(n.draws, length(times), 4L))
 expect_true(all(sp.new >= 0 & sp.new <= 1))
 # a subset of horizons selects the matching survival columns
-sp.sub <- survivalProbabilities(fit.probit, times[c(1L, 3L)], newdata = xn)
+sp.sub <- predict(fit.probit, xn, type = "survival", times = times[c(1L, 3L)])
 expect_equal(sp.sub[, 1L, ], sp.new[, 1L, ])
 expect_equal(sp.sub[, 2L, ], sp.new[, 3L, ])
 
@@ -232,7 +229,7 @@ fit.notrees <- do.call(
 )
 expect_false(is.null(fit.notrees[["periods"]]))
 expect_error(
-  survivalProbabilities(fit.notrees, times),
+  extract(fit.notrees, type = "survival", times = times),
   "keepTrees"
 )
 
@@ -409,8 +406,8 @@ if (requireNamespace("survival", quietly = TRUE)) {
     fit.matrix.test$yhat.test
   )
   expect_identical(
-    unname(survivalProbabilities(fit.formula.test)),
-    survivalProbabilities(fit.matrix.test)
+    unname(extract(fit.formula.test, type = "survival")),
+    extract(fit.matrix.test, type = "survival")
   )
 
   # a written test = NULL is no test set, as for every other family: the fit
@@ -466,7 +463,7 @@ if (requireNamespace("survival", quietly = TRUE)) {
 
 # ---- the matrix interface's own 'test': person-period expanded on the SAME
 # ---- training grid, bitwise-identical to re-expansion via
-# ---- survivalProbabilities() on a keepTrees = TRUE twin, no keepTrees needed,
+# ---- the curves of a keepTrees = TRUE twin, no keepTrees needed,
 # ---- asked for by sample = "test"; no newdata is always the training subjects
 fit.htest <- do.call(
   bart,
@@ -476,17 +473,18 @@ fit.htest <- do.call(
   )
 )
 expect_true(!is.null(fit.htest[["yhat.test"]]))
-sp.stored <- survivalProbabilities(fit.htest, sample = "test")
-sp.reexpand <- survivalProbabilities(fit.probit, newdata = xn)
+sp.stored <- extract(fit.htest, type = "survival", sample = "test")
+sp.reexpand <- predict(fit.probit, xn, type = "survival")
 expect_identical(sp.stored, sp.reexpand)
 # a test set never changes what the call with no newdata returns: the
 # training subjects, which on a fit kept without trees need them, the refusal
 # naming the way to the test subjects the fit stored
 expect_error(
-  survivalProbabilities(fit.htest),
+  extract(fit.htest, type = "survival"),
   paste0(
-    "requires the trees; refit with keepTrees = TRUE, or, for the test ",
-    "subjects the fit stored, which need none, give sample = \"test\""
+    "requires the fit's saved trees; refit with keepTrees = TRUE. The test ",
+    "subjects' curves need no trees: extract(type = \"survival\", ",
+    "sample = \"test\")"
   ),
   fixed = TRUE
 )
@@ -494,41 +492,36 @@ expect_error(
 fit.hbare <- fit.probit
 fit.hbare$fit <- NULL
 expect_error(
-  survivalProbabilities(fit.hbare),
-  "requires the trees; refit with keepTrees = TRUE",
+  extract(fit.hbare, type = "survival"),
+  "requires the fit's saved trees; refit with keepTrees = TRUE",
   fixed = TRUE
 )
 expect_false(grepl(
   "sample",
-  tryCatch(survivalProbabilities(fit.hbare), error = conditionMessage),
+  tryCatch(extract(fit.hbare, type = "survival"), error = conditionMessage),
   fixed = TRUE
 ))
 # nor does a call with newdata, which sample = "test" cannot accompany: the
 # refusal names only the trees, even on a fit that stored a test set
 msg <- tryCatch(
-  survivalProbabilities(fit.htest, newdata = xn),
+  predict(fit.htest, xn, type = "survival"),
   error = conditionMessage
 )
 expect_true(grepl(
-  "requires the trees; refit with keepTrees = TRUE",
+  "requires the fit's saved trees; refit with keepTrees = TRUE",
   msg,
   fixed = TRUE
 ))
 expect_false(grepl("sample", msg, fixed = TRUE))
-# sample = "test" on a fit kept without trees and without a test set cannot be
-# answered by newdata either, which replays the trees: the refusal names what
-# does work, a test set at the fit or the trees to give the subjects as newdata
-expect_error(
-  survivalProbabilities(fit.hbare, sample = "test"),
-  "no test set rode the fit call (refit with a test set, or with keepTrees = TRUE to give the subjects as 'newdata')",
-  fixed = TRUE
-)
-# a fit with its trees does take them as newdata
-expect_error(
-  survivalProbabilities(fit.probit, sample = "test"),
-  "no test set rode the fit call (give the subjects as 'newdata' instead)",
-  fixed = TRUE
-)
+# sample = "test" on a fit with no test set, kept with or without trees, is
+# refused as extract refuses it for every type
+for (fit.untested in list(fit.hbare, fit.probit)) {
+  expect_error(
+    extract(fit.untested, type = "survival", sample = "test"),
+    "either no test data exists (use 'predict' instead)",
+    fixed = TRUE
+  )
+}
 # and on a fit kept with trees and a test set it is the training subjects
 fit.htest.k <- do.call(
   bart,
@@ -537,21 +530,21 @@ fit.htest.k <- do.call(
     fitArgs
   )
 )
-sp.train <- survivalProbabilities(fit.htest.k)
+sp.train <- extract(fit.htest.k, type = "survival")
 expect_identical(dim(sp.train)[3L], n)
 expect_identical(dim(sp.stored)[3L], nrow(xn))
 expect_equal(
   unname(sp.train),
-  unname(survivalProbabilities(fit.htest.k, newdata = x)),
+  unname(predict(fit.htest.k, x, type = "survival")),
   tolerance = 1e-12
 )
 expect_equal(
-  survivalProbabilities(fit.htest.k, sample = "test"),
-  survivalProbabilities(fit.htest.k, newdata = xn),
+  extract(fit.htest.k, type = "survival", sample = "test"),
+  predict(fit.htest.k, xn, type = "survival"),
   tolerance = 1e-12
 )
 expect_identical(
-  survivalProbabilities(fit.htest.k, sample = "train"),
+  extract(fit.htest.k, type = "survival", sample = "train"),
   sp.train
 )
 # the two subject sets are not mixed, and a test set must exist to be read
@@ -560,26 +553,21 @@ for (named in c("train", "test")) {
   # naming either value beside newdata is refused, with or without a test set
   for (fit.named in list(fit.htest.k, fit.probit)) {
     expect_error(
-      survivalProbabilities(fit.named, newdata = xn, sample = named),
-      "'sample' picks the fit's own subjects, the training ones or with sample = \"test\" the stored test ones, and 'newdata' gives other subjects; give one or the other",
+      predict(fit.named, xn, type = "survival", sample = named),
+      "'sample' is not used by predict on a bart fit: the fit's stored train and test channels are extract's 'sample'",
       fixed = TRUE
     )
   }
 }
 expect_error(
-  survivalProbabilities(fit.probit, sample = "test"),
-  "no test set rode the fit call",
-  fixed = TRUE
-)
-expect_error(
-  survivalProbabilities(fit.htest.k, sample = "validation"),
+  extract(fit.htest.k, type = "survival", sample = "validation"),
   "sample must be in 'train', 'test'",
   fixed = TRUE
 )
 fit.hdropped <- fit.htest.k
 fit.hdropped$yhat.test <- NULL
 expect_error(
-  survivalProbabilities(fit.hdropped, sample = "test"),
+  extract(fit.hdropped, type = "survival", sample = "test"),
   "'keepFits' == FALSE",
   fixed = TRUE
 )
@@ -606,38 +594,40 @@ fit.hoff <- do.call(
 )
 fit.hoff.bare <- fit.hoff
 fit.hoff.bare$fit <- NULL
-sp.off.stored <- survivalProbabilities(
+sp.off.stored <- extract(
   fit.hoff.bare,
+  type = "survival",
   offset = offsets.new,
   sample = "test"
 )
 expect_equal(
   sp.off.stored,
-  survivalProbabilities(fit.hoff, newdata = xn, offset = offsets.new - 0.3),
+  predict(fit.hoff, xn, type = "survival", offset = offsets.new - 0.3),
   tolerance = 1e-12
 )
 expect_equal(
-  survivalProbabilities(fit.hoff.bare, offset = 2, sample = "test"),
-  survivalProbabilities(fit.hoff, newdata = xn, offset = 2 - 0.3),
+  extract(fit.hoff.bare, type = "survival", offset = 2, sample = "test"),
+  predict(fit.hoff, xn, type = "survival", offset = 2 - 0.3),
   tolerance = 1e-12
 )
 # the offset changes the curves, and the fit's own offset given back does not
 expect_false(isTRUE(all.equal(
   sp.off.stored,
-  survivalProbabilities(fit.hoff, sample = "test")
+  extract(fit.hoff, type = "survival", sample = "test")
 )))
 expect_equal(
-  survivalProbabilities(
+  extract(
     fit.hoff.bare,
+    type = "survival",
     offset = c(0.1, -0.2, 0.3, 0.4),
     sample = "test"
   ),
-  survivalProbabilities(fit.hoff, sample = "test"),
+  extract(fit.hoff, type = "survival", sample = "test"),
   tolerance = 1e-12
 )
 expect_identical(
   tryCatch(
-    survivalProbabilities(fit.hoff.bare, offset = 1:3, sample = "test"),
+    extract(fit.hoff.bare, type = "survival", offset = 1:3, sample = "test"),
     error = conditionMessage
   ),
   "'offset' must be one number or one per test subject (4)"
@@ -647,27 +637,23 @@ expect_identical(
 # is not theirs
 offsets.train <- runif(n, -1, 1)
 expect_equal(
-  unname(survivalProbabilities(fit.hoff, offset = offsets.train)),
-  unname(survivalProbabilities(
-    fit.hoff,
-    newdata = x,
-    offset = offsets.train - 0.3
-  )),
+  unname(predict(fit.hoff, type = "survival", offset = offsets.train)),
+  unname(predict(fit.hoff, x, type = "survival", offset = offsets.train - 0.3)),
   tolerance = 1e-12
 )
 expect_equal(
-  unname(survivalProbabilities(fit.hoff, offset = 2)),
-  unname(survivalProbabilities(fit.hoff, newdata = x, offset = 2 - 0.3)),
+  unname(predict(fit.hoff, type = "survival", offset = 2)),
+  unname(predict(fit.hoff, x, type = "survival", offset = 2 - 0.3)),
   tolerance = 1e-12
 )
 expect_equal(
-  survivalProbabilities(fit.hoff, offset = 0.3),
-  survivalProbabilities(fit.hoff),
+  predict(fit.hoff, type = "survival", offset = 0.3),
+  extract(fit.hoff, type = "survival"),
   tolerance = 1e-12
 )
 expect_identical(
   tryCatch(
-    survivalProbabilities(fit.hoff, offset = 1:3),
+    predict(fit.hoff, type = "survival", offset = 1:3),
     error = conditionMessage
   ),
   paste0(
@@ -677,8 +663,8 @@ expect_identical(
   )
 )
 expect_error(
-  survivalProbabilities(fit.hoff.bare, offset = 1),
-  "requires the trees; refit with keepTrees = TRUE, or, for the test",
+  predict(fit.hoff.bare, type = "survival", offset = 1),
+  "refit with keepTrees = TRUE. The test subjects' curves need no trees",
   fixed = TRUE
 )
 # a missing value in an offset given with no newdata is its subject's
@@ -692,12 +678,13 @@ for (set in names(hazardMissing)) {
   given <- hazardOffsets[[set]]
   given[hazardMissing[[set]]] <- NA
   here <- function(object = fit.hoff, ...) {
-    survivalProbabilities(object, offset = given, sample = set, ...)
+    extract(object, type = "survival", offset = given, sample = set, ...)
   }
   there <- function(...) {
-    survivalProbabilities(
+    predict(
       fit.hoff,
-      newdata = if (set == "train") x else xn,
+      if (set == "train") x else xn,
+      type = "survival",
       offset = given - 0.3,
       ...
     )
@@ -749,16 +736,18 @@ for (set in names(hazardMissing)) {
 for (set in c("train", "test")) {
   numSubjects <- length(hazardOffsets[[set]])
   allMissing <- rep(NA_real_, numSubjects)
-  pass <- survivalProbabilities(
+  pass <- extract(
     fit.hoff,
+    type = "survival",
     offset = allMissing,
     sample = set,
     na.action = na.pass
   )
   expect_equal(dim(pass)[length(dim(pass))], numSubjects)
   expect_true(all(is.na(pass)))
-  omitted <- survivalProbabilities(
+  omitted <- extract(
     fit.hoff,
+    type = "survival",
     offset = allMissing,
     sample = set,
     na.action = na.omit
@@ -768,14 +757,16 @@ for (set in c("train", "test")) {
 # the test subjects need no trees, and a lone NA is an error whatever the action
 for (action in list(na.pass, na.omit, na.exclude)) {
   expect_equal(
-    survivalProbabilities(
+    extract(
       fit.hoff.bare,
+      type = "survival",
       offset = replace(offsets.new, 2L, NA),
       sample = "test",
       na.action = action
     ),
-    survivalProbabilities(
+    extract(
       fit.hoff,
+      type = "survival",
       offset = replace(offsets.new, 2L, NA),
       sample = "test",
       na.action = action
@@ -784,15 +775,11 @@ for (action in list(na.pass, na.omit, na.exclude)) {
   )
 }
 expect_error(
-  survivalProbabilities(
-    fit.hoff,
-    offset = NA_real_,
-    na.action = na.pass
-  ),
+  predict(fit.hoff, type = "survival", offset = NA_real_, na.action = na.pass),
   "'offset' has missing values"
 )
 rm(fit.hoff, fit.hoff.bare, sp.off.stored, offsets.new, offsets.train)
-# a non-hazard, non-aft fit is refused by survivalProbabilities
+# a non-hazard, non-aft fit has no survival curves
 fit.gauss <- bart(
   x,
   f + rnorm(n),
@@ -803,7 +790,10 @@ fit.gauss <- bart(
   verbose = FALSE,
   seed = 7L
 )
-expect_error(survivalProbabilities(fit.gauss, times = 1), "aft")
+expect_error(
+  extract(fit.gauss, type = "survival", times = 1),
+  "type must be in"
+)
 # xbart does not fit hazard (its family vector is the refusal)
 expect_error(xbart(x, f + rnorm(n), family = "hazard"), "should be one of")
 
@@ -821,7 +811,7 @@ fit.rec <- do.call(
 trueHaz <- plogis(outer(baseline, f, "+")) # K x n
 trueSurv <- apply(1 - trueHaz, 2L, cumprod) # K x n
 estSurv <- apply(
-  survivalProbabilities(fit.rec, seq_len(K)),
+  extract(fit.rec, type = "survival", times = seq_len(K)),
   c(2L, 3L),
   mean
 ) # K x n
@@ -852,7 +842,7 @@ fit.off <- do.call(
     replace(fitArgs, c("n.trees", "n.burn", "n.samples"), list(10L, 10L, 20L))
   )
 )
-sp.off <- survivalProbabilities(fit.off)
+sp.off <- extract(fit.off, type = "survival")
 ev.off <- extract(fit.off, type = "ev")
 subject.off <- cumsum(
   dbarts:::dataPredictors(fit.off$fit$data)[, ncol(dbarts:::dataPredictors(
@@ -874,42 +864,39 @@ for (i in seq_len(n.off)) {
   )
 }
 expect_equal(
-  unname(survivalProbabilities(fit.off, newdata = x.off, offset = o.off)),
+  unname(predict(fit.off, x.off, type = "survival", offset = o.off)),
   unname(sp.off),
   tolerance = 1e-12
 )
 expect_equal(
-  unname(survivalProbabilities(
+  unname(predict(
     fit.off,
-    newdata = x.off[1:3, ],
+    x.off[1:3, ],
+    type = "survival",
     offset = o.off[1:3]
   )),
   unname(sp.off[,, 1:3]),
   tolerance = 1e-12
 )
 expect_error(
-  survivalProbabilities(fit.off, newdata = x.off[1:3, ]),
-  "give survivalProbabilities an 'offset' for them",
+  predict(fit.off, x.off[1:3, ], type = "survival"),
+  "give predict an 'offset' for them",
   fixed = TRUE
 )
 # an offset with no newdata replaces the fit's at the training subjects
 # (dec-B340): the same curves as newdata = the training predictors given it
 expect_equal(
-  survivalProbabilities(fit.off, offset = o.off),
+  predict(fit.off, type = "survival", offset = o.off),
   sp.off,
   tolerance = 1e-12
 )
 expect_equal(
-  unname(survivalProbabilities(fit.off, offset = 1)),
-  unname(survivalProbabilities(
-    fit.off,
-    newdata = x.off,
-    offset = 1
-  )),
+  unname(predict(fit.off, type = "survival", offset = 1)),
+  unname(predict(fit.off, x.off, type = "survival", offset = 1)),
   tolerance = 1e-12
 )
 expect_error(
-  survivalProbabilities(fit.off, offset = 1:3),
+  predict(fit.off, type = "survival", offset = 1:3),
   "one per training subject",
   fixed = TRUE
 )

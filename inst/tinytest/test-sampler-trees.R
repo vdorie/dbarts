@@ -491,7 +491,7 @@ expect_equal(sort(unique(asymSmallForest2$tree)), seq_len(50L))
 # plotTree reaches a forest-2 tree index past forest 1's own count
 pdf(NULL)
 expect_silent(
-  plotTree(asymFit, forest = 2L, treeNum = 50L, chainNum = 1L, sampleNum = 1L)
+  asymFit$fit$plotTree(50L, chainNum = 1L, sampleNum = 1L, forest = 2L)
 )
 dev.off()
 # an explicit treeNums is checked against the NAMED forest's own count

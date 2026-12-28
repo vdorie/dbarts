@@ -73,12 +73,8 @@ hazardFit <- bart(
   verbose = FALSE
 )
 expect_equal(
-  survivalProbabilities(
-    reloadOf(hazardFit),
-    1:3,
-    newdata = h[1:5, ]
-  ),
-  survivalProbabilities(hazardFit, 1:3, newdata = h[1:5, ])
+  predict(reloadOf(hazardFit), h[1:5, ], type = "survival", times = 1:3),
+  predict(hazardFit, h[1:5, ], type = "survival", times = 1:3)
 )
 
 # every other family that keeps its trees reloads whole with no manual step

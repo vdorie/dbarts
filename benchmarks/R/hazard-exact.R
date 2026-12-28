@@ -277,7 +277,7 @@ exactPosterior <- function(events, atRisk) {
 
 # both newdata grids are built here, not by the package's expander: the hazard
 # grid is one row per (cell, period) with the period column LAST, and the
-# survival grid is one row per cell, which survivalProbabilities expands itself
+# survival grid is one row per cell, which type = "survival" expands itself
 hazardGrid <- cbind(
   rep(cellValue, each = K),
   rep(seq_len(K), times = nCells)
@@ -310,11 +310,11 @@ fitSeed <- function(seed) {
   )
   stopifnot(identical(fit$periods, as.double(seq_len(K))))
   hazard <- colMeans(predict(fit, hazardGrid, type = "ev"))
-  # survivalProbabilities reports draws x times x observations, so the mean is
+  # type = "survival" reports draws x times x observations, so the mean is
   # a (times, cells) matrix whose column-major order is the cell-major layout
   # the hazard grid above is already built in
   survival <- apply(
-    survivalProbabilities(fit, seq_len(K), newdata = profiles),
+    predict(fit, profiles, type = "survival", times = seq_len(K)),
     c(2L, 3L),
     mean
   )

@@ -108,7 +108,7 @@ expect_true(abs(sum(loglik) - sum(at.scalar)) > 100)
 
 # ---- survival curves divide by the surface, on training rows ----
 times <- c(0.5, 1, 2)
-sp <- survivalProbabilities(fit, times)
+sp <- extract(fit, type = "survival", times = times)
 expect_equal(dim(sp), c(n.draws, length(times), n))
 expect_equal(
   sp[, 2L, ],
@@ -126,7 +126,7 @@ expect_true(all(sp[, -1L, ] <= sp[, -length(times), ] + 1e-8))
 pred <- predict(fit, x.test, type = "bart")
 s.new <- attr(pred, "s")
 expect_equal(dim(s.new), c(n.draws, 20L))
-sp.new <- survivalProbabilities(fit, times, newdata = x.test)
+sp.new <- predict(fit, x.test, type = "survival", times = times)
 expect_equal(dim(sp.new), c(n.draws, length(times), 20L))
 expect_equal(
   sp.new[, 1L, ],
@@ -156,7 +156,7 @@ fit.no.trees <- bart(
   seed = 12L
 )
 expect_error(
-  survivalProbabilities(fit.no.trees, times, newdata = x.test),
+  predict(fit.no.trees, x.test, type = "survival", times = times),
   "saved trees; refit with keepTrees = TRUE"
 )
 # predict gives the current trees' one evaluation, of s(x) as of f(x)
@@ -169,7 +169,7 @@ expect_identical(
 )
 # the TRAINING rows are unaffected: s.train is a run channel, not a replay
 expect_equal(
-  dim(survivalProbabilities(fit.no.trees, times)),
+  dim(extract(fit.no.trees, type = "survival", times = times)),
   c(20L, length(times), n)
 )
 # a fit whose s.train keepFits dropped has no scale at its training rows, and
@@ -177,7 +177,7 @@ expect_equal(
 fit.no.scale <- fit.no.trees
 fit.no.scale$s.train <- NULL
 expect_error(
-  survivalProbabilities(fit.no.scale, times),
+  extract(fit.no.scale, type = "survival", times = times),
   paste0(
     "survival probabilities need this heteroscedastic fit's 's.train' ",
     "draws, which 'keepFits = FALSE' dropped (automatically, when a ",
@@ -190,11 +190,11 @@ rm(fit.no.scale)
 
 # ---- sample = "test" reads the stored test draws and the stored test scale,
 # ---- with no trees; no newdata is always the training subjects ----
-sp.test <- survivalProbabilities(fit, times, sample = "test")
+sp.test <- extract(fit, type = "survival", times = times, sample = "test")
 expect_equal(dim(sp.test), c(n.draws, length(times), 20L))
 expect_equal(
   sp.test,
-  survivalProbabilities(fit, times, newdata = x.test),
+  predict(fit, x.test, type = "survival", times = times),
   tolerance = 1e-12
 )
 loc.test <- extract(fit, "bart", sample = "test")
@@ -209,13 +209,13 @@ expect_equal(
 )
 # a test set leaves the call with no newdata at the training subjects
 expect_equal(
-  dim(survivalProbabilities(fit, times)),
+  dim(extract(fit, type = "survival", times = times)),
   c(n.draws, length(times), n)
 )
 fit.test.bare <- fit
 fit.test.bare$fit <- NULL
 expect_identical(
-  survivalProbabilities(fit.test.bare, times, sample = "test"),
+  extract(fit.test.bare, type = "survival", times = times, sample = "test"),
   sp.test
 )
 # a fit whose s.test keepFits dropped has no scale at its test subjects, and
@@ -223,7 +223,7 @@ expect_identical(
 fit.no.test.scale <- fit
 fit.no.test.scale$s.test <- NULL
 expect_error(
-  survivalProbabilities(fit.no.test.scale, times, sample = "test"),
+  extract(fit.no.test.scale, type = "survival", times = times, sample = "test"),
   paste0(
     "survival probabilities need this heteroscedastic fit's 's.test' ",
     "draws, which 'keepFits = FALSE' dropped (automatically, when a ",
@@ -234,8 +234,8 @@ expect_error(
 )
 # the fit with no test set at all
 expect_error(
-  survivalProbabilities(fit.no.trees, times, sample = "test"),
-  "no test set rode the fit call",
+  extract(fit.no.trees, type = "survival", times = times, sample = "test"),
+  "no test data exists",
   fixed = TRUE
 )
 rm(fit.no.test.scale, fit.test.bare, loc.test, sp.test)

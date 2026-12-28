@@ -494,19 +494,9 @@ expect_error(
   fixed = TRUE
 )
 
-# ---- plotTree/survivalProbabilities are refused by name instead of a raw
-# 'no applicable method' ----
+# ---- the fit has no survival curves ----
 
-expect_error(
-  plotTree(fitCombined),
-  "plotTree is defined for bart and dbartsSampler fits",
-  fixed = TRUE
-)
-expect_error(
-  survivalProbabilities(fitCombined),
-  "survivalProbabilities applies to a discrete-time hazard fit",
-  fixed = TRUE
-)
+expect_error(extract(fitCombined, type = "survival"), "type must be in 'ev'")
 
 # ---- plot(object) draws a second panel for both response ingestions, and
 # restores the caller's par afterward - assert restoration against a

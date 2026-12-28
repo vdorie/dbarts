@@ -1,4 +1,4 @@
-# survivalProbabilities on a hazard fit with several forests: the forests
+# survival curves of a hazard fit with several forests: the forests
 # replay separately and recombine with the fit's glue, as predict does on the
 # person-period rows, and a basis is one value per subject, repeated over its
 # periods as the offset is.
@@ -49,51 +49,46 @@ byPredict <- function(object, newdata, subjectBases = NULL, ...) {
 
 nd <- d[1:5, ]
 # new subjects, the basis read from newdata
-curves <- survivalProbabilities(fit, newdata = nd, combineChains = FALSE)
+curves <- predict(fit, nd, type = "survival", combineChains = FALSE)
 expect_equal(dim(curves), c(1L, 12L, K, 5L))
 expect_equal(curves, byPredict(fit, nd), check.attributes = FALSE)
 
 # a value basis, one per subject
 shifted <- nd$z + 1
 expect_equal(
-  survivalProbabilities(
-    fit,
-    newdata = nd,
-    bases = shifted,
-    combineChains = FALSE
-  ),
+  predict(fit, nd, type = "survival", bases = shifted, combineChains = FALSE),
   byPredict(fit, nd, shifted),
   check.attributes = FALSE
 )
 expect_equal(
-  survivalProbabilities(fit, newdata = nd, bases = list(NULL, shifted)),
-  survivalProbabilities(fit, newdata = nd, bases = shifted)
+  predict(fit, nd, type = "survival", bases = list(NULL, shifted)),
+  predict(fit, nd, type = "survival", bases = shifted)
 )
 expect_true(
   max(abs(
-    survivalProbabilities(fit, newdata = nd, bases = shifted) -
-      survivalProbabilities(fit, newdata = nd)
+    predict(fit, nd, type = "survival", bases = shifted) -
+      predict(fit, nd, type = "survival")
   )) >
     0
 )
 
 # a named basis is read from newdata
 expect_equal(
-  survivalProbabilities(fit, newdata = nd, bases = "w"),
-  survivalProbabilities(fit, newdata = nd, bases = nd$w)
+  predict(fit, nd, type = "survival", bases = "w"),
+  predict(fit, nd, type = "survival", bases = nd$w)
 )
 
 # the training subjects: their own bases, or others given
-own <- survivalProbabilities(fit)
+own <- extract(fit, type = "survival")
 expect_equal(dim(own), c(12L, K, n))
 expect_equal(
-  survivalProbabilities(fit, bases = d$z),
+  predict(fit, type = "survival", bases = d$z),
   own,
   check.attributes = FALSE
 )
 expect_equal(
-  survivalProbabilities(fit, bases = d$z + 1),
-  survivalProbabilities(fit, newdata = d, bases = d$z + 1),
+  predict(fit, type = "survival", bases = d$z + 1),
+  predict(fit, d, type = "survival", bases = d$z + 1),
   check.attributes = FALSE
 )
 
@@ -102,9 +97,9 @@ plain <- do.call(
   bart,
   c(list(Surv(time, status) ~ forest(x) + forest(z), d), fitArgs)
 )
-expect_equal(dim(survivalProbabilities(plain)), c(12L, K, n))
+expect_equal(dim(extract(plain, type = "survival")), c(12L, K, n))
 expect_equal(
-  survivalProbabilities(plain, newdata = nd, combineChains = FALSE),
+  predict(plain, nd, type = "survival", combineChains = FALSE),
   byPredict(plain, nd),
   check.attributes = FALSE
 )
@@ -112,7 +107,7 @@ expect_equal(
 # a one-forest fit has no basis to take
 one <- do.call(bart, c(list(Surv(time, status) ~ x, d), fitArgs))
 expect_error(
-  survivalProbabilities(one, newdata = nd, bases = nd$z),
+  predict(one, nd, type = "survival", bases = nd$z),
   "only meaningful on an amplitude-coupled multi-forest fit"
 )
 
@@ -128,25 +123,20 @@ for (term in c("g", "lg")) {
   kind <- do.call(bart, c(list(formula, d), fitArgs))
   given <- rev(nd[[term]])
   expect_equal(
-    survivalProbabilities(kind, newdata = nd, combineChains = FALSE),
+    predict(kind, nd, type = "survival", combineChains = FALSE),
     byPredict(kind, nd),
     check.attributes = FALSE,
     info = term
   )
   expect_equal(
-    survivalProbabilities(
-      kind,
-      newdata = nd,
-      bases = given,
-      combineChains = FALSE
-    ),
+    predict(kind, nd, type = "survival", bases = given, combineChains = FALSE),
     byPredict(kind, nd, given),
     check.attributes = FALSE,
     info = term
   )
   expect_equal(
-    survivalProbabilities(kind, bases = rev(d[[term]])),
-    survivalProbabilities(kind, newdata = d, bases = rev(d[[term]])),
+    predict(kind, type = "survival", bases = rev(d[[term]])),
+    predict(kind, d, type = "survival", bases = rev(d[[term]])),
     check.attributes = FALSE,
     info = term
   )
@@ -160,13 +150,14 @@ twoChain <- do.call(
     modifyList(fitArgs, list(n.chains = 2L))
   )
 )
-curves <- survivalProbabilities(twoChain, newdata = nd, combineChains = FALSE)
+curves <- predict(twoChain, nd, type = "survival", combineChains = FALSE)
 expect_equal(dim(curves), c(2L, 12L, K, 6L))
 expect_equal(curves, byPredict(twoChain, nd), check.attributes = FALSE)
 expect_equal(
-  survivalProbabilities(
+  predict(
     twoChain,
-    newdata = nd,
+    nd,
+    type = "survival",
     bases = nd$z + 1,
     combineChains = FALSE
   ),
@@ -189,10 +180,10 @@ byKeepFits <- function(keep) {
 keptFits <- byKeepFits(TRUE)
 droppedFits <- byKeepFits(FALSE)
 expect_identical(
-  survivalProbabilities(droppedFits),
-  survivalProbabilities(keptFits)
+  extract(droppedFits, type = "survival"),
+  extract(keptFits, type = "survival")
 )
 expect_identical(
-  survivalProbabilities(droppedFits, newdata = nd),
-  survivalProbabilities(keptFits, newdata = nd)
+  predict(droppedFits, nd, type = "survival"),
+  predict(keptFits, nd, type = "survival")
 )

@@ -417,8 +417,7 @@ expect_error(
   fixed = TRUE
 )
 expect_identical(twoForests$getTrees(), trees)
-predictive <- samplePriorPredictive(
-  make(leaf.prior = normal(chi(0.001, 2))),
+predictive <- make(leaf.prior = normal(chi(0.001, 2)))$samplePriorPredictive(
   n.samples = 5L
 )
 expect_identical(dim(predictive), c(5L, n))

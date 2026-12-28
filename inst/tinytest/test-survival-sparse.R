@@ -53,7 +53,7 @@ for (family in c("aft", "hazard", "hazard.logistic")) {
     )
   }
   curves <- function(object, ...) {
-    unname(survivalProbabilities(object, ..., times = c(0.3, 1)))
+    unname(predict(object, type = "survival", times = c(0.3, 1), ...))
   }
   expect_equal(curves(a), curves(d), info = family)
   expect_equal(

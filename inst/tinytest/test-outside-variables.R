@@ -110,11 +110,11 @@ if (requireNamespace("survival", quietly = TRUE)) {
   expect_equal(curveAt(outside), curveAt(inside))
   for (rows in newRows) {
     expect_equal(
-      survivalProbabilities(outside, 1:2, newdata = rows),
-      survivalProbabilities(inside, 1:2, newdata = rows)
+      predict(outside, rows, type = "survival", times = 1:2),
+      predict(inside, rows, type = "survival", times = 1:2)
     )
     expect_error(
-      survivalProbabilities(outside, 1:2, newdata = without(rows)),
+      predict(outside, without(rows), type = "survival", times = 1:2),
       lacking
     )
   }

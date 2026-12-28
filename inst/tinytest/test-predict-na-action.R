@@ -1,5 +1,5 @@
 # predict's na.action (dec-B34, dec-A89), on every predict method and
-# survivalProbabilities. Column 'a' carries training NAs, so its missing
+# its type = "survival". Column 'a' carries training NAs, so its missing
 # values have a learned route; column 'b' carries none, so its missing values
 # are unroutable. The default predicts the first kind and refuses the second;
 # na.pass returns NA for the second; the other functions act on any missing
@@ -483,22 +483,28 @@ expect_identical(
 )
 expect_identical(dim(predict(fitH, newX[0L, ])), c(16L, 0L))
 
-# --- survivalProbabilities ---
+# --- type = "survival" ---
 
 if (requireNamespace("survival", quietly = TRUE)) {
   time <- rexp(n, 1)
   status <- rep(c(1, 1, 0), length.out = n)
   fitA <- quick(x, survival::Surv(time, status), family = "aft")
-  expect_error(survivalProbabilities(fitA, 1, newX), "'b'")
-  survA <- survivalProbabilities(fitA, c(0.5, 1), newX, na.action = na.pass)
+  expect_error(predict(fitA, newX, type = "survival", times = 1), "'b'")
+  survA <- predict(
+    fitA,
+    newX,
+    type = "survival",
+    times = c(0.5, 1),
+    na.action = na.pass
+  )
   expect_identical(lastNames(survA), newNames)
   expect_true(all(is.na(survA[,, 4L])))
   expect_identical(
     survA[,, routable],
-    survivalProbabilities(fitA, c(0.5, 1), newX[routable, ])
+    predict(fitA, newX[routable, ], type = "survival", times = c(0.5, 1))
   )
   expect_identical(
-    dim(survivalProbabilities(fitA, 1, newX[0L, ])),
+    dim(predict(fitA, newX[0L, ], type = "survival", times = 1)),
     c(16L, 1L, 0L)
   )
 
@@ -508,25 +514,22 @@ if (requireNamespace("survival", quietly = TRUE)) {
     survival::Surv(hazardTime, status),
     family = quote(hazard(breaks = c(0, 1, 2, 3)))
   )
-  expect_error(survivalProbabilities(fitZH, newdata = newX), "'b'")
-  survZ <- survivalProbabilities(
-    fitZH,
-    newdata = newX,
-    na.action = na.exclude
-  )
+  expect_error(predict(fitZH, newX, type = "survival"), "'b'")
+  survZ <- predict(fitZH, newX, type = "survival", na.action = na.exclude)
   expect_identical(lastNames(survZ), newNames)
   expect_true(all(is.na(survZ[,, c(2L, 4L)])))
   expect_identical(
     survZ[,, complete],
-    survivalProbabilities(fitZH, newdata = newX[complete, ])
+    predict(fitZH, newX[complete, ], type = "survival")
   )
   expect_identical(
-    survivalProbabilities(fitZH, newdata = newX, na.action = na.omit),
-    survivalProbabilities(fitZH, newdata = newX[complete, ])
+    predict(fitZH, newX, type = "survival", na.action = na.omit),
+    predict(fitZH, newX[complete, ], type = "survival")
   )
-  emptyZ <- survivalProbabilities(
+  emptyZ <- predict(
     fitZH,
-    newdata = newX[4L, , drop = FALSE],
+    newX[4L, , drop = FALSE],
+    type = "survival",
     na.action = na.exclude
   )
   expect_identical(dim(emptyZ), c(16L, 3L, 1L))

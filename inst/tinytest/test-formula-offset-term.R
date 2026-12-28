@@ -357,7 +357,7 @@ expect_error(
   pattern = "'offset' was given as 'd\\$o', which has one value for each training row"
 )
 
-# ---- ordinal predict and survivalProbabilities evaluate the offset on new
+# ---- ordinal predict and type = "survival" evaluate the offset on new
 # rows as predict does
 
 d$yo <- factor(cut(d$a + d$o / 10, 3L), ordered = TRUE)
@@ -377,26 +377,23 @@ if (requireNamespace("survival", quietly = TRUE)) {
   # a subject's offset() term is evaluated on newdata and applies at every
   # period, so the training subjects come back as the fit's own curves
   expect_equal(
-    unname(survivalProbabilities(f.haz.term, newdata = d)),
-    unname(survivalProbabilities(f.haz.term)),
+    unname(predict(f.haz.term, d, type = "survival")),
+    unname(extract(f.haz.term, type = "survival")),
     tolerance = 1e-12
   )
   expect_equal(
-    survivalProbabilities(f.haz.term, newdata = d[1:3, ], offset = 0.5),
-    survivalProbabilities(
-      f.haz.term,
-      newdata = transform(d[1:3, ], lo = lo + 0.5)
-    )
+    predict(f.haz.term, d[1:3, ], type = "survival", offset = 0.5),
+    predict(f.haz.term, transform(d[1:3, ], lo = lo + 0.5), type = "survival")
   )
   # the argument given as a training vector is asked for at new rows
   expect_equal(
-    unname(survivalProbabilities(f.haz.arg, newdata = d, offset = d$lo)),
-    unname(survivalProbabilities(f.haz.arg)),
+    unname(predict(f.haz.arg, d, type = "survival", offset = d$lo)),
+    unname(extract(f.haz.arg, type = "survival")),
     tolerance = 1e-12
   )
   expect_error(
-    survivalProbabilities(f.haz.arg, newdata = d[1:3, ]),
-    pattern = "give survivalProbabilities an 'offset' for them"
+    predict(f.haz.arg, d[1:3, ], type = "survival"),
+    pattern = "give predict an 'offset' for them"
   )
 }
 

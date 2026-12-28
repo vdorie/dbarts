@@ -119,16 +119,17 @@ expect_identical(names(carriers$positive$fixed), "k")
 expect_identical(family(fits$hurdle$zero)@token, "probit")
 expect_identical(family(fits$hurdle$positive)@token, "gaussian")
 
-# a hazard fit is recognized by its specified family: survivalProbabilities
+# a hazard fit is recognized by its specified family: type = "survival"
 # takes the hazard branch, which then asks for the trees a fit made without
 # them lacks
 expect_error(
-  survivalProbabilities(
+  extract(
     fitOf(
       survival::Surv(time, status),
       family = "hazard",
       keepTrees = FALSE
-    )
+    ),
+    type = "survival"
   ),
   "keepTrees"
 )

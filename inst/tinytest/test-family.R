@@ -215,7 +215,7 @@ if (requireNamespace("survival", quietly = TRUE)) {
         keepTrees = TRUE,
         verbose = FALSE
       ))
-      curves <- survivalProbabilities(fit, times = c(1, 2))
+      curves <- extract(fit, type = "survival", times = c(1, 2))
       info <- paste(caseName, familyName)
       expect_true(all(is.finite(curves)), info = info)
       expect_true(all(curves >= 0 & curves <= 1), info = info)

@@ -580,18 +580,9 @@ expect_error(
 
 expect_error(extract(fit, sample = "bogus"), "sample must be in 'train'")
 
-# --- plotTree/survivalProbabilities refused by name ---
+# --- the fit has no survival curves ---
 
-expect_error(
-  plotTree(fit),
-  "plotTree is defined for bart and dbartsSampler fits",
-  fixed = TRUE
-)
-expect_error(
-  survivalProbabilities(fit),
-  "survivalProbabilities applies to a discrete-time hazard fit",
-  fixed = TRUE
-)
+expect_error(extract(fit, type = "survival"), "type must be in 'ev'")
 
 # --- plot(object): shape step-trace + counts panel, and the caller's
 # par is restored afterward - assert restoration against a sentinel value

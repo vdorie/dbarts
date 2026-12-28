@@ -50,7 +50,7 @@ pdAft <- dbarts::pdbart(
 expect_identical(pdAft$type, "survival")
 expect_equal(dim(pdAft$fd[[1L]]), c(12L, 3L, 2L))
 expect_identical(dimnames(pdAft$fd[[1L]])[[2L]], format(times))
-aftSurvival <- dbarts::survivalProbabilities(aftFit, times, newdata = atA(0.7))
+aftSurvival <- predict(aftFit, atA(0.7), type = "survival", times = times)
 expect_equal(
   pdAft$fd[[1L]][,, 2L],
   subjectMean(aftSurvival),
@@ -63,11 +63,7 @@ pdHazard <- dbarts::pdbart(
   times = times,
   pl = FALSE
 )
-hazardSurvival <- dbarts::survivalProbabilities(
-  hazardFit,
-  times,
-  newdata = atA(0.7)
-)
+hazardSurvival <- predict(hazardFit, atA(0.7), type = "survival", times = times)
 expect_equal(
   pdHazard$fd[[1L]][,, 2L],
   subjectMean(hazardSurvival),
@@ -377,7 +373,7 @@ pdTerms <- dbarts::pdbart(
 expect_identical(pdTerms$xlbs, "a")
 expect_equal(
   pdTerms$fd[[1L]][,, 1L],
-  subjectMean(dbarts::survivalProbabilities(termHazard, times, atA(0.7))),
+  subjectMean(predict(termHazard, atA(0.7), type = "survival", times = times)),
   check.attributes = FALSE
 )
 expect_identical(
@@ -394,7 +390,7 @@ expect_equal(
     times = onGrid,
     pl = FALSE
   )$fd[[1L]][,, 1L],
-  subjectMean(dbarts::survivalProbabilities(hazardFit, onGrid, atA(0.7))),
+  subjectMean(predict(hazardFit, atA(0.7), type = "survival", times = onGrid)),
   check.attributes = FALSE
 )
 # the logistic link
@@ -407,7 +403,12 @@ expect_equal(
     times = times,
     pl = FALSE
   )$fd[[1L]][,, 1L],
-  subjectMean(dbarts::survivalProbabilities(logisticHazard, times, atA(0.7))),
+  subjectMean(predict(
+    logisticHazard,
+    atA(0.7),
+    type = "survival",
+    times = times
+  )),
   check.attributes = FALSE
 )
 # a subject's own offset, a plain vector, follows it: on every subject, under
@@ -430,10 +431,11 @@ expect_equal(
     times = times,
     pl = FALSE
   )$fd[[1L]][,, 1L],
-  subjectMean(dbarts::survivalProbabilities(
+  subjectMean(predict(
     offsetHazard,
-    times,
     xAt,
+    type = "survival",
+    times = times,
     offset = offsetValues
   )),
   check.attributes = FALSE
@@ -451,10 +453,11 @@ set.seed(8)
 sampled <- sort(sample.int(n, 20L))
 expect_equal(
   pdSubsample$fd[[1L]][,, 1L],
-  subjectMean(dbarts::survivalProbabilities(
+  subjectMean(predict(
     offsetHazard,
-    times,
     xAt[sampled, ],
+    type = "survival",
+    times = times,
     offset = offsetValues[sampled]
   )),
   check.attributes = FALSE
@@ -493,7 +496,7 @@ for (fit in list(aftFit, hazardFit)) {
       average.weights = subjectWeights,
       pl = FALSE
     )$fd[[1L]][,, 1L],
-    weightedMean(dbarts::survivalProbabilities(fit, times, atA(0.7))),
+    weightedMean(predict(fit, atA(0.7), type = "survival", times = times)),
     check.attributes = FALSE
   )
 }

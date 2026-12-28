@@ -92,14 +92,14 @@ fb.sf <- do.call(
 expect_identical(unname(fh.sf$yhat.train), unname(fb.sf$yhat.train))
 
 # ---- readers take a data frame ----
-sp0 <- survivalProbabilities(fh.g)
-sp.full <- survivalProbabilities(fh.g, newdata = d)
-sp.cols <- survivalProbabilities(fh.g, newdata = d[c("g", "z")])
+sp0 <- extract(fh.g, type = "survival")
+sp.full <- predict(fh.g, d, type = "survival")
+sp.cols <- predict(fh.g, d[c("g", "z")], type = "survival")
 expect_identical(sp.full, sp.cols)
 expect_equal(sp.full, sp0, tolerance = 1e-12)
-sp0.sf <- survivalProbabilities(fh.sf)
+sp0.sf <- extract(fh.sf, type = "survival")
 expect_equal(
-  survivalProbabilities(fh.sf, newdata = d),
+  predict(fh.sf, d, type = "survival"),
   sp0.sf,
   tolerance = 1e-12
 )
@@ -123,24 +123,24 @@ for (rhs in c("g + z", "sf + z")) {
 
 # ---- factors = "indicators" ----
 fi <- hazardFit("g + z", factors = "indicators")
-expect_true(is.array(survivalProbabilities(fi, newdata = d[names(d) != "sf"])))
+expect_true(is.array(predict(fi, d[names(d) != "sf"], type = "survival")))
 
 # ---- unseen level and NA factor behave as on aft ----
 dn <- d
 dn$g <- as.character(dn$g)
 dn$g[1L] <- "zz"
 expect_error(
-  survivalProbabilities(fh.g, newdata = dn),
+  predict(fh.g, dn, type = "survival"),
   "level|unseen|zz"
 )
 
 dn$g <- factor(as.character(d$g), levels = levels(d$g))
 dn$g[2L] <- NA
 expect_error(
-  survivalProbabilities(fh.g, newdata = dn),
+  predict(fh.g, dn, type = "survival"),
   "missing values in 'g'"
 )
-sp.na <- survivalProbabilities(fh.g, newdata = dn, na.action = na.pass)
+sp.na <- predict(fh.g, dn, type = "survival", na.action = na.pass)
 expect_true(all(is.na(sp.na[, 2L, ])) || all(is.na(sp.na[,, 2L])))
 
 # ---- a predictor named period is refused ----

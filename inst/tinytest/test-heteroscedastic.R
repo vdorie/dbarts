@@ -538,14 +538,12 @@ ppdSampler <- dbarts(
   n.trees = 20L
 )
 set.seed(27L)
-ppdDraws <- samplePriorPredictive(
-  ppdSampler,
+ppdDraws <- ppdSampler$samplePriorPredictive(
   x.test = ppdTest,
   n.samples = 500L,
   type = "ppd"
 )
-evDraws <- samplePriorPredictive(
-  ppdSampler,
+evDraws <- ppdSampler$samplePriorPredictive(
   x.test = ppdTest,
   n.samples = 500L,
   type = "ev"

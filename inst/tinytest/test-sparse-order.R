@@ -152,8 +152,8 @@ for (case in cases) {
     }
   } else {
     expect_equal(
-      survivalProbabilities(own, newdata = sparse[new, ]),
-      survivalProbabilities(theirs, newdata = d[new, ]),
+      predict(own, sparse[new, ], type = "survival"),
+      predict(theirs, d[new, ], type = "survival"),
       tolerance = 1e-9
     )
   }

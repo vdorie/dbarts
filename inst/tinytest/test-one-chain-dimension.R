@@ -1,4 +1,4 @@
-# extract, predict and survivalProbabilities keep a chain dimension of
+# extract and predict, survival curves included, keep a chain dimension of
 # length 1 on a one-chain fit under combineChains = FALSE (dec-A79), for
 # every type and fit class; the fit's own stored fields are unchanged. Each
 # uncombined shape is checked against the combineChains = TRUE one it drops
@@ -240,18 +240,19 @@ expectKeptChain(
   info = "hurdle predict"
 )
 
-# --- survivalProbabilities keeps the same kept chain margin ---
+# --- type = "survival" keeps the same kept chain margin ---
 
 fitAft <- quick(cbind(abs(y) + 0.1, rbinom(n, 1L, 0.7)), family = "aft")
 expectKeptChain(
-  survivalProbabilities(fitAft, times = c(0.5, 1), combineChains = FALSE),
-  survivalProbabilities(fitAft, times = c(0.5, 1)),
-  info = "survivalProbabilities aft"
+  extract(fitAft, type = "survival", times = c(0.5, 1), combineChains = FALSE),
+  extract(fitAft, type = "survival", times = c(0.5, 1)),
+  info = "survival curves aft"
 )
-spNewdata <- survivalProbabilities(
+spNewdata <- predict(
   fitAft,
+  newX,
+  type = "survival",
   times = c(0.5, 1),
-  newdata = newX,
   combineChains = FALSE
 )
 expect_identical(dim(spNewdata), c(1L, 8L, 2L, 6L))
@@ -263,16 +264,12 @@ if (requireNamespace("survival", quietly = TRUE)) {
     family = "hazard"
   )
   expectKeptChain(
-    survivalProbabilities(fitHaz, combineChains = FALSE),
-    survivalProbabilities(fitHaz),
-    info = "survivalProbabilities hazard"
+    extract(fitHaz, type = "survival", combineChains = FALSE),
+    extract(fitHaz, type = "survival"),
+    info = "survival curves hazard"
   )
   newHaz <- matrix(rnorm(4L * 2L), 4L, 2L)
-  shNewdata <- survivalProbabilities(
-    fitHaz,
-    newdata = newHaz,
-    combineChains = FALSE
-  )
+  shNewdata <- predict(fitHaz, newHaz, type = "survival", combineChains = FALSE)
   expect_identical(dim(shNewdata)[1L:2L], c(1L, 8L))
   rm(status, fitHaz, newHaz, shNewdata)
 }

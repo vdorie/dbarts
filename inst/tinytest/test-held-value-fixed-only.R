@@ -73,13 +73,18 @@ expect_null(fit.aft[["sigma"]])
 expect_null(fit.aft[["first.sigma"]])
 expect_true(is.numeric(fit.aft$fixed$sigma))
 expect_identical(
-  dim(survivalProbabilities(fit.aft, c(1, 2))),
+  dim(extract(fit.aft, type = "survival", times = c(1, 2))),
   c(20L, 2L, n)
 )
 expect_false(anyNA(extract(fit.aft, "loglik")))
 lp <- extract(fit.aft, "bart", combineChains = FALSE)
 expect_equal(
-  unname(survivalProbabilities(fit.aft, 1.5, combineChains = FALSE)[,, 1L, ]),
+  unname(extract(
+    fit.aft,
+    type = "survival",
+    times = 1.5,
+    combineChains = FALSE
+  )[,, 1L, ]),
   unname(pnorm((log(1.5) - lp) / fit.aft$fixed$sigma, lower.tail = FALSE))
 )
 

@@ -486,7 +486,7 @@ packageBartResults <- function(
     result$offset <- dataOffset(fit$data)
   }
   # and the test rows' own, which a hazard fit's stored test grid is shifted
-  # from when survivalProbabilities is given an offset
+  # from when type = "survival" is given an offset
   if (!is.null(fit$data@offset.test) && length(fit$data@offset.test) > 0L) {
     result$offset.test <- fit$data@offset.test
   }
@@ -519,8 +519,7 @@ packageBartResults <- function(
 
   # the discrete-time hazard period grid, present on every hazard fit (the
   # model records it) and NULL - so absent - on every other;
-  # survivalProbabilities reads it once family() has said the fit is a hazard
-  # one
+  # type = "survival" reads it once family() has said the fit is a hazard one
   result$periods <- fit$model@hazard.periods
 
   # the forest count, a descriptor every fit carries (1 for a single forest):
@@ -4473,34 +4472,6 @@ bart2Hurdle <- function(
   result
 }
 
-# sample = "test" reads the test subjects' draws a fit stored; a fit that
-# carries none, because no test set rode the call or because keepFits = FALSE
-# dropped the channel, is refused naming both
-refuseWithoutTestSubjects <- function(object) {
-  if (!is.null(object[["yhat.test"]])) {
-    return(invisible(NULL))
-  }
-  # newdata replays the trees, which a fit kept without them lacks
-  instead <- if (is.null(object[["fit"]])) {
-    paste0(
-      "refit with a test set, or with ",
-      bartKeepTreesArgument(object),
-      " = TRUE to give the subjects as 'newdata'"
-    )
-  } else {
-    "give the subjects as 'newdata' instead"
-  }
-  stop(
-    "survivalProbabilities(sample = \"test\") reads the test subjects' stored ",
-    "draws, and this fit has none: either no test set rode the fit call (",
-    instead,
-    "), or the fit was run with 'keepFits' == FALSE (set automatically when ",
-    "'callback' is supplied, unless overridden), which drops the channel ",
-    "even when a test set exists",
-    call. = FALSE
-  )
-}
-
 # S(t | x) draws from an AFT linear predictor and its residual scale, in the
 # uncombined convention (chains x samples x observations) where the scale
 # draws align with the fit draws unambiguously - the loglik channel's
@@ -4594,8 +4565,8 @@ answerSurvivalSubjects <- function(result, rows) {
 # cannot supply hazards past its own event/censoring period - and therefore
 # requires keepTrees, where aft's training path never does. Requested `times`
 # are horizons (default: the grid periods); S cumulates (1 - h) through each.
-# Returns draws per the package's three-tier convention, the shape aft's
-# method uses (draws x times x observations, a chain margin under
+# Returns draws per the package's three-tier convention, in the shape an aft
+# fit's have (draws x times x observations, a chain margin under
 # combineChains = FALSE).
 hazardSurvivalProbabilities <- function(
   object,
@@ -4603,19 +4574,14 @@ hazardSurvivalProbabilities <- function(
   newdata,
   offset,
   combineChains,
-  na.action = na.keepPredictors,
-  sample = "train",
-  bases = NULL
+  na.action,
+  sample,
+  bases,
+  n.threads
 ) {
   periods <- object$periods
   K <- length(periods)
-  if (is.null(times)) {
-    times <- periods
-  }
-  times <- as.double(times)
-  if (length(times) == 0L || any(!is.finite(times)) || any(times <= 0)) {
-    stop("'times' must be finite and positive")
-  }
+  times <- readSurvivalTimes(if (is.null(times)) periods else times)
 
   rows <- NULL
   # the fit's own subjects whose offset has a missing value, answered by
@@ -4623,11 +4589,7 @@ hazardSurvivalProbabilities <- function(
   subjects <- NULL
   usesStoredTest <- identical(sample, "test")
   if (usesStoredTest) {
-    refuseWithoutTestSubjects(object)
-    if (!is.null(bases)) {
-      # a fit with test rows has one forest, which takes none
-      refuseBasesWithoutBlend(object)
-    }
+    refuseWithoutTestDraws(object)
     # extract() on the packaged fit: its sample = "test" arm reads
     # object$yhat.test directly and applies the same probability transform
     # predict(type = "ev") does
@@ -4658,16 +4620,17 @@ hazardSurvivalProbabilities <- function(
     # a sampler kept without its trees holds only its current ones, one draw
     if (is.null(object[["fit"]]) || !object$fit$control@keepTrees) {
       stop(
-        "survivalProbabilities on a discrete-time hazard fit requires the ",
-        "trees; refit with keepTrees = TRUE",
+        "type = \"survival\" on a discrete-time hazard fit requires the ",
+        "fit's saved trees; refit with keepTrees = TRUE",
         if (is.null(newdata) && !is.null(object[["yhat.test"]])) {
           paste0(
-            ", or, for the test subjects the fit stored, which need none, ",
-            "give sample = \"test\""
+            ". The test subjects' curves need no trees: ",
+            "extract(type = \"survival\", sample = \"test\")"
           )
         }
       )
     }
+    n.threads <- validatePredictThreads(n.threads)
     periodCol <- ncol(dataPredictors(object$fit$data))
     if (is.null(newdata)) {
       # reconstruct the per-subject covariates from the coded expanded
@@ -4715,23 +4678,13 @@ hazardSurvivalProbabilities <- function(
         bigX[, periodCol] <- periodValues
       }
     } else if (is.data.frame(newdata)) {
-      offset <- predictTermOffset(
-        object$fit$data,
-        newdata,
-        offset,
-        "survivalProbabilities"
-      )
+      offset <- predictTermOffset(object$fit$data, newdata, offset)
       n <- nrow(newdata)
       subjectNames <- observationRowNames(newdata)
       bigX <- newdata[rep(seq_len(n), times = K), , drop = FALSE]
       bigX[["period"]] <- rep(seq_len(K), each = n)
     } else {
-      offset <- predictTermOffset(
-        object$fit$data,
-        newdata,
-        offset,
-        "survivalProbabilities"
-      )
+      offset <- predictTermOffset(object$fit$data, newdata, offset)
       subjectNames <- observationRowNames(newdata)
       newdata <- as.matrix(newdata)
       n <- nrow(newdata)
@@ -4754,7 +4707,8 @@ hazardSurvivalProbabilities <- function(
         bigOffset,
         subjectBases,
         n,
-        K
+        K,
+        n.threads
       )
     } else {
       subjectBases <- hazardSubjectBases(object, bases, newdata, n)
@@ -4781,7 +4735,8 @@ hazardSurvivalProbabilities <- function(
         if (length(offset) > 1L) rep(offset, times = K) else offset,
         subjectBases,
         n,
-        K
+        K,
+        n.threads
       )
     }
   }
@@ -4826,8 +4781,7 @@ hazardSurvivalProbabilities <- function(
 # no combined test surface in the engine, so the forests replay separately and
 # recombine with the fit's glue at the bases of the subjects, repeated over
 # their periods as the offset is (predictBlend, which predict runs).
-hazardHazards <- function(object, x, offset, subjectBases, n, K) {
-  n.threads <- object$fit$control@n.threads
+hazardHazards <- function(object, x, offset, subjectBases, n, K, n.threads) {
   if (!fitIsCoupled(object)) {
     haz <- codedRowDraws(object, x, "ev", n.threads, NULL, offset)
     return(if (fitNChains(object) == 1L) addChainDimension(haz) else haz)
@@ -4857,9 +4811,6 @@ hazardSubjectBases <- function(
   n,
   trainingRows = NULL
 ) {
-  if (!is.null(bases)) {
-    refuseBasesWithoutBlend(object)
-  }
   if (!fitIsCoupled(object)) {
     return(NULL)
   }
@@ -4942,83 +4893,63 @@ hazardPredictRows <- function(
   rows
 }
 
-# Survival-probability draws from an AFT fit. Under the log-normal model
-# log T = f(x) + s(x) eps, S(t | x) =
+# The 'times' of type = "survival", as numbers.
+readSurvivalTimes <- function(times) {
+  times <- as.double(times)
+  if (length(times) == 0L || any(!is.finite(times)) || any(times <= 0)) {
+    stop("'times' must be finite and positive", call. = FALSE)
+  }
+  times
+}
+
+# The survival-probability draws predict and extract give for type =
+# "survival", on a fit that has curves (fitHasSurvivalCurves). An aft fit's,
+# under the log-normal model log T = f(x) + s(x) eps, are S(t | x) =
 # 1 - Phi((log t - f(x)) / s(x)), evaluated at every posterior draw of f
 # and of the residual scale - the scalar sigma homoscedastically, the variance
 # surface s(x) under a variance forest, where the scale is per draw AND per
-# observation. Returns draws per the package's three-tier convention
-# (extract = draws, fitted = mean, ci.level = interval): users take means
-# and quantiles over the draw margin themselves. newdata predicts out of
-# sample (requires a fit kept with keepTrees); NULL uses the training fits.
+# observation. A discrete-time hazard fit takes the hazard branch above.
 #
-# A discrete-time hazard fit carries the $periods marker (never $family, which
-# reads the binary link token); it takes the hazard branch above instead.
-survivalProbabilities.bart <- function(
+# 'newdata' predicts out of sample from the saved trees; NULL is the fit's own
+# subjects, those 'sample' names, where an 'offset' replaces the fit's own,
+# read off the stored draws. 'times' may be NULL on a hazard fit alone, whose
+# period grid stands in.
+survivalProbabilityDraws <- function(
   object,
   times,
   newdata = NULL,
   offset = NULL,
   combineChains = TRUE,
   na.action = dbarts::na.keepPredictors,
-  sample = c("train", "test"),
+  sample = "train",
   bases = NULL,
-  ...
+  n.threads = object$fit$control@n.threads
 ) {
-  combineChains <- checkCombineChains(combineChains)
-  refuseUnusedGenericArgs(
-    list(...),
-    "survivalProbabilities",
-    "bart",
-    foreignArgsFor(
-      survivalProbabilitiesForeignReasons,
-      names(formals(survivalProbabilities.bart))
-    )
-  )
-  refuseNonNumericOffset(offset)
-  sampleGiven <- !missing(sample)
-  sample <- validateSample(
-    sample,
-    eval(formals(survivalProbabilities.bart)$sample)
-  )
-  # no newdata is always the training subjects; the test subjects a fit
-  # stored are asked for by sample = "test", which is no newdata's to name.
-  # Either value named beside newdata is refused: sample picks among the fit's
-  # own subjects, and newdata gives other ones
-  if (!is.null(newdata) && sampleGiven) {
-    stop(
-      "'sample' picks the fit's own subjects, the training ones or with ",
-      "sample = \"test\" the stored test ones, and 'newdata' gives other ",
-      "subjects; give one or the other",
-      call. = FALSE
-    )
+  if (!is.null(bases)) {
+    refuseBasesWithoutBlend(object)
   }
   newdata <- newRows(newdata)
-  # with no newdata an offset replaces the fit's own at the subjects asked
-  # for, read off the stored draws (dec-B340)
   if (fitIsHazard(object)) {
     return(hazardSurvivalProbabilities(
       object,
-      if (missing(times)) NULL else times,
+      times,
       newdata,
       offset,
       combineChains,
       na.action,
       sample,
-      bases
+      bases,
+      n.threads
     ))
   }
-  if (!identical(fitEngineFamily(object), "aft")) {
-    stop("survivalProbabilities requires an aft (survival) fit")
+  if (is.null(times)) {
+    stop(
+      "type = \"survival\" on an aft fit needs 'times', the times to give ",
+      "the survival probabilities at",
+      call. = FALSE
+    )
   }
-  times <- as.double(times)
-  if (length(times) == 0L || any(!is.finite(times)) || any(times <= 0)) {
-    stop("'times' must be finite and positive")
-  }
-  # an aft fit has one forest, which takes no bases
-  if (!is.null(bases)) {
-    refuseBasesWithoutBlend(object)
-  }
+  times <- readSurvivalTimes(times)
 
   n.chains <- if (!is.null(object[["fit"]])) {
     object$fit$control@n.chains
@@ -5032,7 +4963,7 @@ survivalProbabilities.bart <- function(
   # cut or set to NA after
   subjects <- NULL
   if (sample == "test") {
-    refuseWithoutTestSubjects(object)
+    refuseWithoutTestDraws(object)
   }
   if (is.null(newdata) && !is.null(offset)) {
     numSubjects <- if (sample == "test") {
@@ -5077,12 +5008,7 @@ survivalProbabilities.bart <- function(
     # without them predict gives the current trees' one evaluation, which has
     # no draws to pair with the scale's
     if (!is.null(object[["fit"]]) && !object$fit$control@keepTrees) {
-      refuseWithoutTrees("survivalProbabilities at 'newdata'")
-    }
-    # predict forms the offset at 'newdata'; asked here first only so that a
-    # fit offset it cannot evaluate there is refused in this function's name
-    if (is.null(offset) && !is.null(object[["fit"]])) {
-      predictTermOffset(object$fit$data, newdata, NULL, "survivalProbabilities")
+      refuseWithoutTrees("type = \"survival\" at 'newdata'")
     }
     object <- withKeptDraws(object, "sigma")
     predict(
@@ -5091,7 +5017,8 @@ survivalProbabilities.bart <- function(
       type = "bart",
       offset = offset,
       combineChains = FALSE,
-      na.action = na.action
+      na.action = na.action,
+      n.threads = n.threads
     )
   }
 

@@ -115,13 +115,13 @@ expect_error(
 fromMatrix <- build(asCounts(labelsOne), family = "multinomial")
 expect_false(isTRUE(fromMatrix$data@counts.as.factor))
 expect_identical(
-  dim(samplePriorPredictive(fromMatrix, n.samples = 2L, type = "ppd")),
+  dim(fromMatrix$samplePriorPredictive(n.samples = 2L, type = "ppd")),
   c(2L, n, 3L)
 )
 fromMatrix$setResponse(factor(labelsTwo))
 expect_true(fromMatrix$data@counts.as.factor)
 expect_identical(
-  dim(samplePriorPredictive(fromMatrix, n.samples = 2L, type = "ppd")),
+  dim(fromMatrix$samplePriorPredictive(n.samples = 2L, type = "ppd")),
   c(2L, n)
 )
 fromMatrix$setResponse(asCounts(labelsOne))

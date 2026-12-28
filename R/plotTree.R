@@ -64,6 +64,25 @@ decodeOrderedSplits <- function(trees, x, varTypes) {
   trees
 }
 
+# R would match a 'sample' or 'chain' given to $plotTree to 'sampleNum' or
+# 'chainNum' by their first letters, though elsewhere 'sample' picks the
+# training or the test rows; the call as written still holds the name given.
+refusePlotTreeArgs <- function(rawCall) {
+  supplied <- intersect(c("sample", "chain"), names(rawCall))
+  if (length(supplied) > 0L) {
+    stop(
+      "'",
+      supplied[1L],
+      "' is not used by plotTree; the saved ",
+      supplied[1L],
+      " is '",
+      supplied[1L],
+      "Num'"
+    )
+  }
+  invisible(NULL)
+}
+
 getTreeDepthAndSize <- function(node) {
   if (node$var[1L] == -1) {
     return(c(depth = 1, size = 1))

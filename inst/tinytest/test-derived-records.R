@@ -383,7 +383,7 @@ expect_false(identical(derived$data@cutPoints, carried@cutPoints))
 # the prior predictive draws on the sampler's grid
 priorOf <- function(sampler) {
   set.seed(5L)
-  dbarts::samplePriorPredictive(sampler, n.samples = 3L)
+  sampler$samplePriorPredictive(n.samples = 3L)
 }
 gridless <- carried
 gridless@cutPoints <- NULL

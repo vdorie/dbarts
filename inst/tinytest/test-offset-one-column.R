@@ -257,7 +257,7 @@ expect_error(s$setTestOffset(t(1:2)), "a 1 x 2 matrix was supplied")
 expect_error(s$setOffset(array(w, c(2L, 2L, n / 4L))), "a 2 x 2 x 10 array")
 
 # predict at new rows and at the fit's own, for the fits that keep their draws
-# apart, and survivalProbabilities
+# apart, and survival curves
 keep <- function(...) bart(..., keepTrees = TRUE)
 event <- rep_len(c(1, 1, 0), n)
 fits <- list(
@@ -280,10 +280,10 @@ answers <- list(
   }
 )
 survivals <- list(
-  function(fit, o) survivalProbabilities(fit, times = 1:2, offset = o),
-  function(fit, o) survivalProbabilities(fit, x, times = 1:2, offset = o),
+  function(fit, o) predict(fit, type = "survival", times = 1:2, offset = o),
+  function(fit, o) predict(fit, x, type = "survival", times = 1:2, offset = o),
   function(fit, o) {
-    survivalProbabilities(fit, times = 1:2, offset = o, sample = "test")
+    extract(fit, type = "survival", times = 1:2, offset = o, sample = "test")
   }
 )
 for (name in names(fits)) {

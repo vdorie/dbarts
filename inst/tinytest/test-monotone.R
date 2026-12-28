@@ -522,7 +522,7 @@ samplerPri <- dbarts::dbarts(
   n.trees = 25L
 )
 
-priorEv <- samplePriorPredictive(samplerPri, n.samples = 100L, type = "ev")
+priorEv <- samplerPri$samplePriorPredictive(n.samples = 100L, type = "ev")
 expect_equal(dim(priorEv), c(100L, nPri))
 expect_true(all(is.finite(priorEv)))
 

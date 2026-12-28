@@ -134,7 +134,7 @@ expect_error(
 )
 
 # ---- public surface: Surv / two-column ingestion, predict, and the
-# ---- survivalProbabilities generic ----
+# ---- survival curves of predict and extract ----
 
 set.seed(8L)
 cens <- f + 0.4 + sigma.true * rnorm(n)
@@ -186,10 +186,10 @@ x.new <- matrix(runif(5L * p), 5L, p)
 pr <- predict(fit.2col, x.new)
 expect_equal(ncol(pr), 5L)
 
-# survivalProbabilities returns DRAWS (draws x times x observations); the
+# type = "survival" returns DRAWS (draws x times x observations); the
 # posterior-mean curve is monotone decreasing in [0, 1]
 times <- c(0.5, 1, 2, 4)
-sp <- survivalProbabilities(fit.2col, times, newdata = x.new)
+sp <- predict(fit.2col, x.new, type = "survival", times = times)
 n.draws <- nrow(fit.2col$yhat.train)
 expect_equal(dim(sp), c(n.draws, length(times), 5L))
 expect_true(all(sp >= 0 & sp <= 1))
@@ -205,7 +205,7 @@ expect_error(
   "positive"
 )
 # the training-fit path (no newdata) spans the training observations
-sp.train <- survivalProbabilities(fit.2col, times)
+sp.train <- extract(fit.2col, type = "survival", times = times)
 expect_equal(dim(sp.train), c(n.draws, length(times), n))
 
 # an explicitly conflicting family with a Surv response errors instead of
@@ -390,7 +390,7 @@ if (requireNamespace("survival", quietly = TRUE)) {
   )
 }
 
-# non-aft fits are refused by the bart method
+# a fit that is neither aft nor hazard has no survival curves
 fit.gauss <- bart(
   x,
   log.t,
@@ -401,7 +401,10 @@ fit.gauss <- bart(
   verbose = FALSE,
   seed = 7L
 )
-expect_error(survivalProbabilities(fit.gauss, times = 1), "aft")
+expect_error(
+  extract(fit.gauss, type = "survival", times = 1),
+  "type must be in"
+)
 
 # multi-chain conventions: combineChains collapses the chain margin
 fit.chains <- bart(
@@ -416,9 +419,14 @@ fit.chains <- bart(
   verbose = FALSE,
   seed = 7L
 )
-sp.comb <- survivalProbabilities(fit.chains, times)
+sp.comb <- extract(fit.chains, type = "survival", times = times)
 expect_equal(dim(sp.comb), c(100L, length(times), n))
-sp.unc <- survivalProbabilities(fit.chains, times, combineChains = FALSE)
+sp.unc <- extract(
+  fit.chains,
+  type = "survival",
+  times = times,
+  combineChains = FALSE
+)
 expect_equal(dim(sp.unc), c(2L, 50L, length(times), n))
 # the combined result is the uncombined one with chains stacked sample-major
 expect_equal(sp.comb[1:50, , ], sp.unc[1L, , , ])
@@ -441,7 +449,12 @@ fit.chains2 <- bart(
   verbose = FALSE,
   seed = 7L
 )
-sp.unc2 <- survivalProbabilities(fit.chains2, times, combineChains = FALSE)
+sp.unc2 <- extract(
+  fit.chains2,
+  type = "survival",
+  times = times,
+  combineChains = FALSE
+)
 expect_equal(sp.unc, sp.unc2)
 expect_equal(
   sp.unc2[2L, 17L, 3L, 5L],
@@ -624,31 +637,32 @@ fit.aftOff <- bart(
   keepTrees = TRUE,
   verbose = FALSE
 )
-sp.aftOff <- survivalProbabilities(fit.aftOff, c(0.5, 1))
+sp.aftOff <- extract(fit.aftOff, type = "survival", times = c(0.5, 1))
 expect_equal(
-  survivalProbabilities(fit.aftOff, c(0.5, 1), newdata = x, offset = o.aft),
+  predict(fit.aftOff, x, type = "survival", times = c(0.5, 1), offset = o.aft),
   sp.aftOff,
   tolerance = 1e-12
 )
 expect_equal(
-  unname(survivalProbabilities(
+  unname(predict(
     fit.aftOff,
-    c(0.5, 1),
-    newdata = x[1:3, ],
+    x[1:3, ],
+    type = "survival",
+    times = c(0.5, 1),
     offset = o.aft[1:3]
   )),
   unname(sp.aftOff[,, 1:3]),
   tolerance = 1e-12
 )
 expect_error(
-  survivalProbabilities(fit.aftOff, 1, newdata = x[1:3, ]),
-  "give survivalProbabilities an 'offset' for them",
+  predict(fit.aftOff, x[1:3, ], type = "survival", times = 1),
+  "give predict an 'offset' for them",
   fixed = TRUE
 )
 # a non-numeric offset is refused by name, not coerced: FALSE given where
 # combineChains was before offset took its place is not an offset of 0
 expect_error(
-  survivalProbabilities(fit.aftOff, 1, x[1:3, ], FALSE),
+  predict(fit.aftOff, x[1:3, ], type = "survival", times = 1, offset = FALSE),
   "'offset' must be numeric",
   fixed = TRUE
 )
@@ -684,23 +698,35 @@ fit.aftT <- bart(
 fit.aftT.bare <- fit.aftT
 fit.aftT.bare$fit <- NULL
 times.aft <- c(0.5, 1, 2)
-sp.aftT <- survivalProbabilities(fit.aftT, times.aft, sample = "test")
+sp.aftT <- extract(
+  fit.aftT,
+  type = "survival",
+  times = times.aft,
+  sample = "test"
+)
 expect_equal(dim(sp.aftT), c(40L, 3L, n.test.aft))
 # the call at newdata = the test rows, where the offset is the one given
 expect_equal(
   sp.aftT,
-  survivalProbabilities(fit.aftT, times.aft, x.test.aft, offset = o.test.aft),
+  predict(
+    fit.aftT,
+    x.test.aft,
+    type = "survival",
+    times = times.aft,
+    offset = o.test.aft
+  ),
   tolerance = 1e-12
 )
 # with no trees at all, the chains split too
 expect_identical(
-  survivalProbabilities(fit.aftT.bare, times.aft, sample = "test"),
+  extract(fit.aftT.bare, type = "survival", times = times.aft, sample = "test"),
   sp.aftT
 )
 expect_equal(
-  dim(survivalProbabilities(
+  dim(extract(
     fit.aftT.bare,
-    times.aft,
+    type = "survival",
+    times = times.aft,
     sample = "test",
     combineChains = FALSE
   )),
@@ -708,15 +734,26 @@ expect_equal(
 )
 # a test set leaves the call with no newdata at the training subjects (at
 # newdata the one given stands in for the fit's, a vector of the training rows)
-sp.aftT.train <- survivalProbabilities(fit.aftT, times.aft)
+sp.aftT.train <- extract(fit.aftT, type = "survival", times = times.aft)
 expect_equal(dim(sp.aftT.train), c(40L, 3L, n))
 expect_equal(
   sp.aftT.train,
-  survivalProbabilities(fit.aftT, times.aft, x, offset = o.train.aft),
+  predict(
+    fit.aftT,
+    x,
+    type = "survival",
+    times = times.aft,
+    offset = o.train.aft
+  ),
   tolerance = 1e-12
 )
 expect_identical(
-  survivalProbabilities(fit.aftT.bare, times.aft, sample = "train"),
+  extract(
+    fit.aftT.bare,
+    type = "survival",
+    times = times.aft,
+    sample = "train"
+  ),
   sp.aftT.train
 )
 # an offset replaces the offset of the subjects asked for, one value or one
@@ -725,34 +762,54 @@ o.new.test <- runif(n.test.aft, -1, 1)
 o.new.train <- runif(n, -1, 1)
 for (given in list(o.new.test, 0.7)) {
   expect_equal(
-    survivalProbabilities(fit.aftT, times.aft, offset = given, sample = "test"),
-    survivalProbabilities(fit.aftT, times.aft, x.test.aft, offset = given),
-    tolerance = 1e-12
-  )
-  expect_equal(
-    survivalProbabilities(
-      fit.aftT.bare,
-      times.aft,
+    extract(
+      fit.aftT,
+      type = "survival",
+      times = times.aft,
       offset = given,
       sample = "test"
     ),
-    survivalProbabilities(fit.aftT, times.aft, x.test.aft, offset = given),
+    predict(
+      fit.aftT,
+      x.test.aft,
+      type = "survival",
+      times = times.aft,
+      offset = given
+    ),
+    tolerance = 1e-12
+  )
+  expect_equal(
+    extract(
+      fit.aftT.bare,
+      type = "survival",
+      times = times.aft,
+      offset = given,
+      sample = "test"
+    ),
+    predict(
+      fit.aftT,
+      x.test.aft,
+      type = "survival",
+      times = times.aft,
+      offset = given
+    ),
     tolerance = 1e-12
   )
 }
 for (given in list(o.new.train, -0.2)) {
   expect_equal(
-    survivalProbabilities(fit.aftT, times.aft, offset = given),
-    survivalProbabilities(fit.aftT, times.aft, x, offset = given),
+    predict(fit.aftT, type = "survival", times = times.aft, offset = given),
+    predict(fit.aftT, x, type = "survival", times = times.aft, offset = given),
     tolerance = 1e-12
   )
 }
 # the offset of each set is its own: the test subjects' is not the training
 # subjects', and the fit's own given back changes nothing
 expect_equal(
-  survivalProbabilities(
+  extract(
     fit.aftT,
-    times.aft,
+    type = "survival",
+    times = times.aft,
     offset = o.test.aft,
     sample = "test"
   ),
@@ -760,20 +817,26 @@ expect_equal(
   tolerance = 1e-12
 )
 expect_equal(
-  survivalProbabilities(fit.aftT, times.aft, offset = o.train.aft),
+  predict(fit.aftT, type = "survival", times = times.aft, offset = o.train.aft),
   sp.aftT.train,
   tolerance = 1e-12
 )
 expect_identical(
   tryCatch(
-    survivalProbabilities(fit.aftT, times.aft, offset = 1:3, sample = "test"),
+    extract(
+      fit.aftT,
+      type = "survival",
+      times = times.aft,
+      offset = 1:3,
+      sample = "test"
+    ),
     error = conditionMessage
   ),
   "'offset' must be one number or one per test row (15)"
 )
 expect_identical(
   tryCatch(
-    survivalProbabilities(fit.aftT, times.aft, offset = 1:3),
+    predict(fit.aftT, type = "survival", times = times.aft, offset = 1:3),
     error = conditionMessage
   ),
   "'offset' must be one number or one per training row (200)"
@@ -788,13 +851,21 @@ for (set in names(missingAt)) {
   given <- offsetsFor[[set]]
   given[missingAt[[set]]] <- NA
   here <- function(object = fit.aftT, ...) {
-    survivalProbabilities(object, times.aft, offset = given, sample = set, ...)
+    extract(
+      object,
+      type = "survival",
+      times = times.aft,
+      offset = given,
+      sample = set,
+      ...
+    )
   }
   there <- function(...) {
-    survivalProbabilities(
+    predict(
       fit.aftT,
-      times.aft,
       if (set == "train") x else x.test.aft,
+      type = "survival",
+      times = times.aft,
       offset = given,
       ...
     )
@@ -853,9 +924,10 @@ for (set in names(missingAt)) {
   complete <- seq_along(given)[-missingAt[[set]]]
   expect_equal(
     here(na.action = na.omit),
-    survivalProbabilities(
+    extract(
       fit.aftT,
-      times.aft,
+      type = "survival",
+      times = times.aft,
       offset = replace(given, missingAt[[set]], 0),
       sample = set
     )[,, complete],
@@ -864,9 +936,10 @@ for (set in names(missingAt)) {
   )
   # every subject set aside: NA curves for all of them, or none
   allMissing <- rep(NA_real_, length(given))
-  pass <- survivalProbabilities(
+  pass <- extract(
     fit.aftT,
-    times.aft,
+    type = "survival",
+    times = times.aft,
     offset = allMissing,
     sample = set,
     na.action = na.pass
@@ -874,9 +947,10 @@ for (set in names(missingAt)) {
   expect_equal(dim(pass)[3L], length(given))
   expect_true(all(is.na(pass)))
   expect_equal(
-    dim(survivalProbabilities(
+    dim(extract(
       fit.aftT,
-      times.aft,
+      type = "survival",
+      times = times.aft,
       offset = allMissing,
       sample = set,
       na.action = na.omit
@@ -885,9 +959,10 @@ for (set in names(missingAt)) {
   )
   # a lone NA has no subject for na.action to answer
   expect_error(
-    survivalProbabilities(
+    extract(
       fit.aftT,
-      times.aft,
+      type = "survival",
+      times = times.aft,
       offset = NA_real_,
       sample = set,
       na.action = na.pass
@@ -919,16 +994,18 @@ o.named[c(3L, 150L)] <- NA
 x.named.na <- x.named
 x.named.na[5L, 1L] <- NA
 for (action in list(na.pass, na.omit, na.exclude)) {
-  here <- survivalProbabilities(
+  here <- predict(
     fit.aftN,
-    times.aft,
+    type = "survival",
+    times = times.aft,
     offset = o.named,
     na.action = action
   )
-  there <- survivalProbabilities(
+  there <- predict(
     fit.aftN,
-    times.aft,
     x.named,
+    type = "survival",
+    times = times.aft,
     offset = o.named,
     na.action = action
   )
@@ -947,10 +1024,11 @@ for (action in list(na.pass, na.omit, na.exclude)) {
   )
 }
 # newdata as long as the training set, a predictor and an offset missing
-omitted.named <- survivalProbabilities(
+omitted.named <- predict(
   fit.aftN,
-  times.aft,
   x.named.na,
+  type = "survival",
+  times = times.aft,
   offset = o.named,
   na.action = na.omit
 )
@@ -967,37 +1045,43 @@ for (named in c("train", "test")) {
   # naming either value beside newdata is refused, with or without a test set
   for (fit.named in list(fit.aftT, fit.2col)) {
     expect_error(
-      survivalProbabilities(fit.named, times.aft, x.test.aft, sample = named),
-      "'sample' picks the fit's own subjects, the training ones or with sample = \"test\" the stored test ones, and 'newdata' gives other subjects; give one or the other",
+      predict(
+        fit.named,
+        x.test.aft,
+        type = "survival",
+        times = times.aft,
+        sample = named
+      ),
+      "'sample' is not used by predict on a bart fit: the fit's stored train and test channels are extract's 'sample'",
       fixed = TRUE
     )
   }
 }
 # a fit with no test set, or whose test draws keepFits dropped, has none to read
 expect_error(
-  survivalProbabilities(fit.2col, times.aft, sample = "test"),
-  "no test set rode the fit call (give the subjects as 'newdata' instead)",
+  extract(fit.2col, type = "survival", times = times.aft, sample = "test"),
+  "either no test data exists (use 'predict' instead)",
   fixed = TRUE
 )
-# kept without trees, newdata would fail for want of them, so the refusal
-# names a test set at the fit or the trees
-fit.2col.bare <- fit.2col
-fit.2col.bare$fit <- NULL
-expect_error(
-  survivalProbabilities(fit.2col.bare, times.aft, sample = "test"),
-  "no test set rode the fit call (refit with a test set, or with keepTrees = TRUE to give the subjects as 'newdata')",
-  fixed = TRUE
-)
-rm(fit.2col.bare)
 fit.aftT.dropped <- fit.aftT
 fit.aftT.dropped$yhat.test <- NULL
 expect_error(
-  survivalProbabilities(fit.aftT.dropped, times.aft, sample = "test"),
+  extract(
+    fit.aftT.dropped,
+    type = "survival",
+    times = times.aft,
+    sample = "test"
+  ),
   "'keepFits' == FALSE",
   fixed = TRUE
 )
 expect_error(
-  survivalProbabilities(fit.aftT, times.aft, sample = "validation"),
+  extract(
+    fit.aftT,
+    type = "survival",
+    times = times.aft,
+    sample = "validation"
+  ),
   "sample must be in 'train', 'test'",
   fixed = TRUE
 )

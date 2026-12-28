@@ -235,25 +235,25 @@ if (requireNamespace("survival", quietly = TRUE)) {
       family = "hazard",
       keepFits = keepFits
     )
-    ownNew <- survivalProbabilities(fit, newdata = rows)
-    ownTraining <- survivalProbabilities(fit)
+    ownNew <- predict(fit, rows, type = "survival")
+    ownTraining <- extract(fit, type = "survival")
     held <- model.frame(fit$fit$data)[["(basis.I(x2 * perUnit))"]]
     fit$fit$setForestBasis(2L, held * 3)
-    expect_error(survivalProbabilities(fit, newdata = rows), isReplaced)
-    expect_error(survivalProbabilities(fit), isReplaced)
-    expect_error(survivalProbabilities(fit), "the training subjects")
+    expect_error(predict(fit, rows, type = "survival"), isReplaced)
+    expect_error(extract(fit, type = "survival"), isReplaced)
+    expect_error(extract(fit, type = "survival"), "the training subjects")
     expect_error(curve(fit, type = "survival", times = 2), isReplaced)
     expect_error(predict(fit, cbind(rows, period = 1L)), isReplaced)
     expect_equal(
-      survivalProbabilities(fit, newdata = rows, bases = list(NULL, rows$x2)),
+      predict(fit, rows, type = "survival", bases = list(NULL, rows$x2)),
       ownNew
     )
     expect_equal(
-      survivalProbabilities(fit, bases = list(NULL, subjects$x2)),
+      predict(fit, type = "survival", bases = list(NULL, subjects$x2)),
       ownTraining
     )
     fit$fit$setForestBasis(2L, held)
-    expect_equal(survivalProbabilities(fit, newdata = rows), ownNew)
-    expect_equal(survivalProbabilities(fit), ownTraining)
+    expect_equal(predict(fit, rows, type = "survival"), ownNew)
+    expect_equal(extract(fit, type = "survival"), ownTraining)
   }
 }
