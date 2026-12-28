@@ -12058,6 +12058,12 @@ The rule: (a). Print and summary say "half-normal(scale = 1)" at location 0 and 
 The model is built (dec-A717's entry); the printout and help are not (board: stan4bart-sigma-prior-words). See also: [dec-B1069].
 Record: scratch/close-out-2026-12-27/rulings.md; check/C17.md, aux.R and aux2.R there. Marked: ruled by the maintainer, 2026-12-27. [dec-B1093]
 
+**A sampler whose test rows have no offset where its training rows have one warns once and carries on, and so does its predict()**
+Under dec-B975 a setter changes only the offset it names, and under dec-B976 a fit with `test =` and predict() of a fit stop and ask for the test rows' offset. A sampler given new test rows by `$setTestPredictor()` was not shown then: main warns at the first run that makes test draws, once a sampler; 0.9-34 left the offset out with no message. glmnet stops, gbm warns, mgcv's gam(offset = ) says nothing. Shown: (a) that warning, recommended, with the same one added to `$predict()` of a sampler, which leaves the offset out with no message; (b) stop at that run; (c) warn when the rows are set. The maintainer, 2026-12-27: "(a)"
+The rule: (a), `$predict()` included. In a larger sampler the offset is often the rest of the model, so the trees' part alone is a fair wish there, as it is not of a fit. The alternatives were (b) and (c). The cost is that a user who misses the warning keeps draws without the offset.
+The run's warning is built; that of `$predict()` is not (board: sampler-predict-offset-warning). See also: [dec-B975], [dec-B976].
+Record: scratch/close-out-2026-12-27/rulings.md; check/C29.md there. Marked: ruled by the maintainer, 2026-12-27. [dec-B1094]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
