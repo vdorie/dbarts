@@ -981,7 +981,7 @@ for (form in list(
 # a refused call leaves it to a later one
 sampler <- fitted(offset = v)
 expect_equal(
-  missingSaid(said(expect_error(sampler$predict(rows["a"]), "missing"))),
+  missingSaid(said(expect_error(sampler$predict(rows["a"]), "no column"))),
   0L
 )
 expect_equal(missingSaid(said(sampler$predict(rows))), 1L)
