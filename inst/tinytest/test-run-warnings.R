@@ -215,3 +215,34 @@ expect_true(grepl("monotone leaf-order count", message))
 expect_identical(fits, 1L)
 
 countHooks(slowSeconds)
+
+# k grows without bound in both parts, and that is said once
+perRun <- 0L
+record <- function(result) {
+  perRun <<- perRun + !is.null(attr(result, "k.diverged"))
+}
+trace(
+  "warnOfRun",
+  tracer = bquote(.(record)(result)),
+  print = FALSE,
+  where = asNamespace("dbarts")
+)
+got <- captureWarnings(dbarts::bart(
+  x,
+  y,
+  family = "hurdle.lognormal",
+  k = dbarts:::chi(1000, Inf),
+  n.trees = 1L,
+  n.burn = 100L,
+  n.samples = 100L,
+  n.chains = 1L,
+  n.threads = 1L,
+  seed = 1L,
+  verbose = FALSE
+))
+untrace("warnOfRun", where = asNamespace("dbarts"))
+expect_identical(perRun, 2L)
+expect_identical(
+  sum(vapply(got, inherits, NA, "dbartsKDivergenceWarning")),
+  1L
+)
