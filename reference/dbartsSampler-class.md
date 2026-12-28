@@ -2407,6 +2407,17 @@ string, or
 shared-column match - continues to resolve against the sampler's column
 names as it did before the replacement.
 
+### Interrupting a call
+
+`predict`, `predictForests`, `getTrees`, the draws from the prior and
+`growFromRoot` can be interrupted with `Ctrl-C`, as `run` can. The first
+three return nothing and leave the sampler as it was. A draw from the
+prior or `growFromRoot` leaves the trees it had reached new and the
+others old, one of them possibly cut back to a single leaf. The sampler
+can still be run, and the call can be made again. If a state was stored
+before the call, the `state` field still holds it, and `setState` can go
+back to it.
+
 ### Prior draws
 
 `sampleTreesFromPrior` and `sampleLeafParametersFromPrior` are

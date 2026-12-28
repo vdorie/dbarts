@@ -241,19 +241,19 @@ itself, and a warning after the run that the session turns into an
 error, as `options(warn = 2)` does. A package that calls through the
 header's stubs is warned, when it is compiled, of a status it does not
 look at; only `dbarts_sampler_destroy`'s may be ignored. An interrupt
-ends a run with `DBARTS_INTERRUPTED`, which `DBARTS_R_CHECK` raises as
-R's interrupt condition (not an error:
-[`try()`](https://rdrr.io/r/base/try.html) lets it through). The sampler
-stays usable, the results of that call are to be discarded, and a pass
-over the trees is possibly partly applied. A run also warns of a slow
-monotone leaf-order count once per sampler. Everything else in the table
-above - the predictor and weight channels, the active-row mask, the
-state round trip, tree extraction, the multi-forest surface - is an R
-method on the same object, and the two views drive one engine. The
-setters COPY what they are handed into buffers the sampler owns, so the
-caller's array is free the moment the call returns and conditioning on
-new values means calling the setter again rather than writing through
-the array.
+ends a run, a prediction or a draw of the trees from their prior with
+`DBARTS_INTERRUPTED`, which `DBARTS_R_CHECK` raises as R's interrupt
+condition (not an error: [`try()`](https://rdrr.io/r/base/try.html) lets
+it through). The sampler stays usable, the results of that call are to
+be discarded, and a pass over the trees is possibly partly applied. A
+run also warns of a slow monotone leaf-order count once per sampler.
+Everything else in the table above - the predictor and weight channels,
+the active-row mask, the state round trip, tree extraction, the
+multi-forest surface - is an R method on the same object, and the two
+views drive one engine. The setters COPY what they are handed into
+buffers the sampler owns, so the caller's array is free the moment the
+call returns and conditioning on new values means calling the setter
+again rather than writing through the array.
 
 ### Checking a composition
 
