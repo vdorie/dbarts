@@ -333,7 +333,7 @@ for (t in unique(replayedSaved$tree)) {
 # a mismatched column count is rejected
 expect_error(
   liveSampler$getTrees(newdata = matrix(rnorm(20L), ncol = 2L)),
-  "number of columns in 'test' must be equal to that of 'x'"
+  "number of columns in 'newdata' must be equal to that of 'x'"
 )
 
 # out-of-range chain/sample/tree indices are rejected, not silently dropped

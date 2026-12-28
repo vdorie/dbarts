@@ -70,5 +70,5 @@ expect_error(predict(fit, rows[, c("x1", "g")]), "x2")
 expect_error(predict(fit, setNames(rows[, c("x1", "x2")], c("x1", "z"))), "x2")
 expect_error(
   predict(fit, cbind(as.matrix(rows[, c("x1", "x2")]), k = 1)),
-  "number of columns in 'test'"
+  "number of columns in 'newdata'"
 )

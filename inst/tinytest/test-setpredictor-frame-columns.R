@@ -174,11 +174,9 @@ expect_error(
   sampler$setTestPredictor(cbind(k = y, x2 = y), column = c("x1", "x2")),
   "\\$setTestPredictor: names that are not those of 'column'"
 )
-expect_error(
-  sampler$setTestPredictor(dense, column = "x1"),
-  "'x.test' must have 1 column(s)",
-  fixed = TRUE
-)
+# a column is taken out of a frame of several
+sampler$setTestPredictor(dense, column = "x1")
+expect_equal(testValues(sampler)[, 1L], dense$x1)
 
 # one column given for one is taken whatever its name, its kind and labels
 # still checked
@@ -222,7 +220,7 @@ for (set in list(sampler$setPredictor, sampler$setTestPredictor)) {
   expect_error(set(data.frame(k = y), column = "f"), "'f' is categorical")
   expect_error(set(cbind(k = y), column = "f"), "'f' is categorical")
   unknown <- data.frame(k = factor(rep("z", n)))
-  expect_error(set(unknown, column = "f"), "'f' has .*'z'")
+  expect_error(set(unknown, column = "f"), "'f' .*has .*'z'")
 }
 
 # one column, row by row
@@ -251,8 +249,8 @@ refused <- function(data, pattern) {
   expect_error(sampler$setPredictor(data), pattern)
   expect_error(sampler$setPredictor(data, column = names(sparse)), pattern)
 }
-refused(changed("s", f), "column 's' is numeric in the sampler")
-refused(changed("x1", as.character(f)), "column 'x1' is numeric in the sampler")
+refused(changed("s", f), "column 's' is numeric and cannot")
+refused(changed("x1", as.character(f)), "column 'x1' is numeric and cannot")
 refused(changed("sf", s), "column 'sf' is categorical; .*, not numbers")
 refused(
   changed("f", as.numeric(f)),
@@ -266,18 +264,13 @@ refused(
 refused(changed("f", z), "column 'f' has label 'z' not among its training")
 renamed <- sparse
 names(renamed)[3L] <- "q"
-refused(renamed, "names that are not .*'q'.*name them as the sampler does$")
+refused(renamed, "'x' data is missing variable required by the model: 's'")
 listed <- sparse
 listed$x1 <- as.list(seq_len(n))
 refused(listed, "column 'x1' cannot be converted to a predictor")
 expect_error(
   sampler$setPredictor(sparse, column = c("x1", "q")),
   "column 'q' not found in current X"
-)
-expect_error(
-  sampler$setPredictor(sparse[1L:3L], column = 1L:2L),
-  "'x' must have 2 column(s)",
-  fixed = TRUE
 )
 expect_error(
   sampler$setPredictor(sparse[1L:2L], column = c(1L, 9L)),

@@ -78,7 +78,7 @@ expect_error(
     within(predictors, a <- as.character(a)),
     forceUpdate = TRUE
   ),
-  "'a' is numeric in the sampler"
+  "'a' is numeric and cannot take labels"
 )
 # a matrix is refused on a design with a factor column
 expect_error(

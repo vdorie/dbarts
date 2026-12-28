@@ -1084,7 +1084,7 @@ makeIndicatorModelMatrix <- function(x, drop = TRUE, storage = "auto") {
 
   # the training level table, built when the drop pattern is: each factor
   # column's levels, against which a test factor is recoded by label
-  # (mapFactorColumnsToIndicatorLevels)
+  # (codeByLevels)
   levelTable <- if (isTRUE(drop)) {
     lapply(x, function(column) if (is.factor(column)) levels(column))
   }
@@ -2367,14 +2367,28 @@ floorMarginalSigma <- function(sigma, residual) {
 ## it, which holds where the factor is kept whole and not under indicators,
 ## where a level no training row takes has no column to carry it; 'unused'
 ## says so when one of the levels is declared by the training factor and no
-## training row takes it.
-unseenLevelsMessage <- function(name, unseen, declare, unused = FALSE) {
+## training row takes it. 'argument' is the user's name for the values, and
+## 'training' whether they are a sampler's training rows, which cannot be
+## dropped and have advice of their own.
+unseenLevelsMessage <- function(
+  name,
+  unseen,
+  argument,
+  declare = TRUE,
+  unused = FALSE,
+  training = FALSE
+) {
   unseen <- unique(unseen)
+  if (training) {
+    return(samplerLabelsMessage(paste0("column '", name, "'"), unseen))
+  }
   several <- length(unseen) > 1L
   them <- if (several) "them" else "it"
   paste0(
-    "test data factor '",
+    "factor '",
     name,
+    "' in '",
+    argument,
     "' has ",
     if (several) "levels" else "a level",
     " not present in the training data: ",
@@ -2412,7 +2426,13 @@ unseenLevelsMessage <- function(name, unseen, declare, unused = FALSE) {
 ## factor of the same values. A level unseen in training has no code and
 ## errors, exactly as the dense factor path does; a missing value has none to
 ## look up, and a reference no row takes is not a level of the data.
-remapSparseFactorToTrainingLevels <- function(column, trainingLevels, name) {
+remapSparseFactorToTrainingLevels <- function(
+  column,
+  trainingLevels,
+  name,
+  argument,
+  training = FALSE
+) {
   storedCodes <- match(column@levels[column@values], trainingLevels)
   referenceCode <- match(column@reference, trainingLevels)
   referenceTaken <- length(column@i) < column@length
@@ -2425,7 +2445,8 @@ remapSparseFactorToTrainingLevels <- function(column, trainingLevels, name) {
         column@levels[column@values][unseenStored],
         if (unseenReference) column@reference
       ),
-      TRUE
+      argument,
+      training = training
     ))
   }
   reference <- column@reference
@@ -2473,23 +2494,6 @@ refusePOSIXltColumns <- function(frame, names = NULL) {
   invisible(NULL)
 }
 
-## A numeric or logical test column where training had a factor would read as
-## level codes; refused by name, as predict.lm refuses it.
-refuseNumericForFactorColumn <- function(column, name) {
-  if (!is.factor(column) && !is.character(column)) {
-    stop(
-      "test column '",
-      name,
-      "' is ",
-      class(column)[1L],
-      " but the training column '",
-      name,
-      "' is a factor; supply it as a factor or character"
-    )
-  }
-  invisible(NULL)
-}
-
 ## The 1-based code of each element of a factor, a character vector or a
 ## sparseFactor on the level table 'table', matched by label. A factor's
 ## levels are matched, so its NA level meets the table's and a missing value
@@ -2504,120 +2508,110 @@ codeLabelsOnTable <- function(value, table) {
   match(as.character(value), table, incomparables = NA)
 }
 
-## Recode a test data.frame's factor, character, and sparseFactor columns
-## against the training data's level tables (aligned with the training
-## columns by name), so codes agree across the two; a sparseFactor stays
-## sparse. A level unseen in training has no code and errors.
-mapFactorColumnsToTrainingLevels <- function(
-  x.test,
-  predictorNames,
-  factorLevels
-) {
-  # by place where the names are the fit's in the fit's places: an empty or
-  # missing name finds no column by itself
-  inPlace <- identical(names(x.test), predictorNames)
-  for (i in seq_along(x.test)) {
-    name <- names(x.test)[i]
-    j <- if (inPlace) i else match(name, predictorNames)
+## A frame's factor, character and sparseFactor columns on the training level
+## tables of 'x.train', by label, so that codes agree across the two; a
+## sparseFactor stays sparse. Refused by name, with 'argument' the frame's name:
+## numbers for a factor, which would read as its codes, labels for a number,
+## which would be coded by their own order, and a level that training lacks.
+## Under indicators the tables are by term, and a declared level that no
+## training row takes is refused too: it has no column, and would read as the
+## all-zero pattern of another.
+codeByLevels <- function(x, x.train, argument, training = FALSE) {
+  tables <- attr(x.train, "factor.levels")
+  tableNames <- colnames(x.train)
+  indicators <- is.null(tables) && !is.null(attr(x.train, "term.labels"))
+  drop <- NULL
+  if (indicators) {
+    tables <- attr(x.train, "indicator.levels")
+    if (is.null(tables)) {
+      return(x)
+    }
+    tableNames <- names(tables)
+    drop <- attr(x.train, "drop")
+  }
+  # by place where the names are the fit's in the fit's places, or it has none:
+  # an empty or missing name finds no column by itself
+  inPlace <- is.null(tableNames) || identical(names(x), tableNames)
+  given <- names(x)
+  if (is.null(given)) {
+    given <- as.character(seq_along(x))
+  }
+  for (i in seq_along(x)) {
+    name <- given[i]
+    j <- if (inPlace) i else match(name, tableNames)
     if (is.na(j)) {
       next
     }
-    column <- .subset2(x.test, i)
-    columnIsSparseFactor <- inherits(column, "sparseFactor")
-    if (is.null(factorLevels[[j]])) {
-      # the training column was numeric; a factor/character/sparseFactor test
-      # column here would otherwise fall through to makeCategoricalModelMatrix,
-      # which recodes it against the test set's own level order instead
-      if (is.factor(column) || is.character(column) || columnIsSparseFactor) {
-        stop(
-          "test column '",
-          name,
-          "' is ",
-          class(column)[1L],
-          " but the training column '",
-          name,
-          "' is numeric"
-        )
+    column <- .subset2(x, i)
+    sparse <- inherits(column, "sparseFactor")
+    isLabels <- is.factor(column) || is.character(column) || sparse
+    table <- if (j <= length(tables)) tables[[j]]
+    if (is.null(table)) {
+      if (isLabels) {
+        stop(labelsForNumberMessage(name, argument), call. = FALSE)
       }
       next
     }
-    if (columnIsSparseFactor) {
-      x.test[[i]] <- remapSparseFactorToTrainingLevels(
+    if (!isLabels) {
+      stop(numbersForFactorMessage(name, argument), call. = FALSE)
+    }
+    if (sparse) {
+      x[[i]] <- remapSparseFactorToTrainingLevels(
         column,
-        factorLevels[[j]],
-        name
+        table,
+        name,
+        argument,
+        training
       )
       next
     }
-    # numbers here would read as 0-based level codes, one level off the
-    # 1-based codes as.integer() gives
-    refuseNumericForFactorColumn(column, name)
-    codes <- codeLabelsOnTable(column, factorLevels[[j]])
-    # an unseen level codes to NA; a value already missing is not one, and a
-    # missing value elsewhere in the column must not let one through
+    codes <- codeLabelsOnTable(column, table)
+    # a value already missing is not unseen, and a missing value elsewhere in
+    # the column must not let an unseen level through
     unseen <- is.na(codes) & !is.na(column)
+    counts <- if (is.list(drop)) drop[[j]]
+    if (is.numeric(counts) && length(counts) == length(table)) {
+      unseen <- unseen | codes %in% which(counts == 0)
+    }
     if (any(unseen)) {
-      stop(unseenLevelsMessage(name, as.character(column)[unseen], TRUE))
+      stop(
+        unseenLevelsMessage(
+          name,
+          as.character(column)[unseen],
+          argument,
+          declare = !indicators,
+          unused = any(!is.na(codes[unseen])),
+          training = training
+        ),
+        call. = FALSE
+      )
     }
     # built as it is, since factor() would drop a level that is NA
-    x.test[[i]] <- structure(
-      codes,
-      levels = factorLevels[[j]],
-      class = "factor"
-    )
+    x[[i]] <- structure(codes, levels = table, class = "factor")
   }
-  x.test
+  x
 }
 
-## Recode a test data.frame's factor and character columns against the
-## indicators route's training level table by label, so a test factor
-## declaring only some of the levels, or declaring them in another order,
-## expands to the training columns. A level with no training rows has no
-## indicator column of its own, and would otherwise read as the all-zero
-## pattern of another level, so it is refused by name; so is a label training
-## never declared. 'drop' is the training drop pattern, whose entry for a
-## factor column is its per-level instance count.
-mapFactorColumnsToIndicatorLevels <- function(x.test, levelTable, drop) {
-  inPlace <- identical(names(x.test), names(levelTable))
-  for (i in seq_along(x.test)) {
-    name <- names(x.test)[i]
-    k <- if (inPlace) i else match(name, names(levelTable))
-    if (is.na(k)) {
-      next
-    }
-    trainingLevels <- levelTable[[k]]
-    column <- x.test[[i]]
-    if (is.null(trainingLevels)) {
-      next
-    }
-    refuseNumericForFactorColumn(column, name)
-    counts <- if (is.list(drop)) drop[[if (inPlace) i else name]]
-    observed <- if (
-      is.numeric(counts) && length(counts) == length(trainingLevels)
-    ) {
-      trainingLevels[counts > 0]
-    } else {
-      trainingLevels
-    }
-    codes <- codeLabelsOnTable(column, trainingLevels)
-    unseen <- (is.na(codes) & !is.na(column)) |
-      (!is.na(codes) & trainingLevels[codes] %not_in% observed)
-    if (any(unseen)) {
-      stop(unseenLevelsMessage(
-        name,
-        unique(as.character(column)[unseen]),
-        FALSE,
-        unused = any(!is.na(codes[unseen]))
-      ))
-    }
-    # built as it is, since factor() would drop a level that is NA
-    x.test[[i]] <- structure(
-      codes,
-      levels = trainingLevels,
-      class = c(if (is.ordered(column)) "ordered", "factor")
-    )
-  }
-  x.test
+## The refusals of a column of the wrong kind; 'argument' is the user's name for
+## the data frame that holds it, NULL for values given by themselves.
+numbersForFactorMessage <- function(name, argument = NULL) {
+  paste0(
+    "column '",
+    name,
+    "' is categorical; give its values ",
+    if (!is.null(argument)) paste0("in '", argument, "' "),
+    "as a factor or character vector of its labels, not numbers"
+  )
+}
+
+labelsForNumberMessage <- function(name, argument = NULL) {
+  paste0(
+    "column '",
+    name,
+    "' is numeric and cannot take labels; give its values ",
+    if (!is.null(argument)) paste0("in '", argument, "' "),
+    "as numbers, not labels"
+  )
 }
 
 ## A design without a level table (a matrix built by hand) replays the
@@ -2627,7 +2621,7 @@ mapFactorColumnsToIndicatorLevels <- function(x.test, levelTable, drop) {
 ## the end of it, so the disagreement is named here rather than left to the
 ## column count the replay happens to produce. The shorter direction indexes
 ## in bounds and is left to the column-count and name checks downstream.
-refuseWiderTestColumns <- function(x.test, drop) {
+refuseWiderTestColumns <- function(x.test, drop, argument) {
   for (j in seq_along(x.test)) {
     column <- x.test[[j]]
     trained <- length(drop[[j]])
@@ -2637,7 +2631,9 @@ refuseWiderTestColumns <- function(x.test, drop) {
     if (is.factor(column)) {
       if (nlevels(column) > trained) {
         stop(
-          "'test' factor '",
+          "'",
+          argument,
+          "' factor '",
           names(x.test)[j],
           "' declares ",
           nlevels(column),
@@ -2649,7 +2645,9 @@ refuseWiderTestColumns <- function(x.test, drop) {
       }
     } else if (!is.null(dim(column)) && ncol(column) > trained) {
       stop(
-        "'test' column '",
+        "'",
+        argument,
+        "' column '",
         names(x.test)[j],
         "' has ",
         ncol(column),
@@ -2671,7 +2669,12 @@ refuseWiderTestColumns <- function(x.test, drop) {
 ## design the way validateXTest's reorder matches them: by name when both sides
 ## carry unique names, by position otherwise. A level the training data never
 ## saw has no code and errors, exactly as the dense factor path does.
-alignContainerFactorLevels <- function(x.test, predictorNames, factorLevels) {
+alignContainerFactorLevels <- function(
+  x.test,
+  predictorNames,
+  factorLevels,
+  argument
+) {
   containerLevels <- attr(x.test, "factor.levels")
   if (is.null(containerLevels)) {
     return(x.test)
@@ -2709,10 +2712,10 @@ alignContainerFactorLevels <- function(x.test, predictorNames, factorLevels) {
         next
       }
       codes <- codeLabelsOnTable(column, trainingLevels)
-      # as in mapFactorColumnsToTrainingLevels
+      # as in codeByLevels
       unseen <- is.na(codes) & !is.na(column)
       if (any(unseen)) {
-        stop(unseenLevelsMessage(name, as.character(column)[unseen], TRUE))
+        stop(unseenLevelsMessage(name, as.character(column)[unseen], argument))
       }
       x.test$dense[[source]] <- structure(
         codes,
@@ -2722,7 +2725,7 @@ alignContainerFactorLevels <- function(x.test, predictorNames, factorLevels) {
     } else {
       recoded <- recodeSparseColumn(x.test, -source, oldLevels, trainingLevels)
       if (length(recoded$unknown) > 0L) {
-        stop(unseenLevelsMessage(name, recoded$unknown, TRUE))
+        stop(unseenLevelsMessage(name, recoded$unknown, argument))
       }
       x.test <- recoded$x
     }

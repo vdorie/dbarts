@@ -3224,6 +3224,9 @@ refuseMissingTestOffset <- function(offset.test) {
 ## validateXTest, so the predict methods that validate newdata themselves
 ## (and resolve its na.action) call this directly, and no warning fires twice.
 predictCodedTest <- function(sampler, x.test, offset.test, n.threads) {
+  if (nrow(x.test) == 0L) {
+    return(predictNoRows(predictCodedTest, sampler, x.test, n.threads))
+  }
   # a sparse-backed test set rides to the engine as the container
   # validateXTest coded it; the engine routes its rows off that storage
 
@@ -3272,6 +3275,9 @@ predictCodedTest <- function(sampler, x.test, offset.test, n.threads) {
 
 ## The same for predictForests.
 predictForestsCodedTest <- function(sampler, x.test, offset.test, n.threads) {
+  if (nrow(x.test) == 0L && is.null(offset.test)) {
+    return(predictNoRows(predictForestsCodedTest, sampler, x.test, n.threads))
+  }
   .Call(
     C_dbarts_bartcore_predictPerForest,
     sampler$getPointer(),
@@ -3279,6 +3285,19 @@ predictForestsCodedTest <- function(sampler, x.test, offset.test, n.threads) {
     offset.test,
     n.threads
   )
+}
+
+## The answer of 'predict', one of the two above, at no rows, which the engine
+## does not take: that of a stand-in row, whose codes are 0, without the row.
+predictNoRows <- function(predict, sampler, x.test, n.threads) {
+  withoutRow <- function(fit) {
+    if (is.null(dim(fit))) {
+      return(fit[0L])
+    }
+    array(fit[0L], c(0L, dim(fit)[-1L]))
+  }
+  fit <- predict(sampler, matrix(0, 1L, ncol(x.test)), NULL, n.threads)
+  if (is.list(fit)) lapply(fit, withoutRow) else withoutRow(fit)
 }
 
 ## The chain the engine at ptr holds, as a stored state, with the level names
@@ -4494,6 +4513,10 @@ dbartsSampler <- setRefClass(
         if (!missing(offset.test)) offset.test,
         n.threads
       )
+      if (missing(offset.test)) {
+        warnPredictOffsetMissing(.self)
+      }
+      result
     },
     predictForests = function(
       x.test,
@@ -4513,10 +4536,6 @@ dbartsSampler <- setRefClass(
       )
     },
     setControl = function(newControl) {
-      if (missing(offset.test)) {
-        warnPredictOffsetMissing(.self)
-      }
-      result
       "Sets the control object for the sampler to a new one. Preserves the call() slot; the tree count, the quantile rule and the binary flag are the sampler's, which the control mirrors."
       if (!inherits(newControl, "dbartsControl")) {
         stop("'control' must inherit from dbartsControl")
@@ -5220,7 +5239,7 @@ dbartsSampler <- setRefClass(
       updateState = NULL,
       updateStandardization = FALSE
     ) {
-      "Changes a single column of the predictor matrix, or the entire matrix if column is missing, where x is a data frame, coded by label as a column is, or a numeric matrix, taken only where every predictor column is numeric and refused by name on a sampler with a factor column; the columns are matched by name, a name that is not the sampler's being refused, and a matrix with no column names is read by position with no message. Unforced, returns TRUE when the update was made and FALSE when it was refused and the sampler left as it was; forced, returns NULL invisibly. updateCutPoints is \"none\", which keeps each cut grid, or \"position\" or \"value\", which derive the grid a new sampler would have for the values and say where the splits on it go: each on its position, rescaled when the number of points changes, or each to the point nearest its threshold. updateStandardization = TRUE derives a linear leaf's covariate standardization again for the covariates among the columns the update replaces, over their new values at the rows in the likelihood, keeping one those rows hold at one value, at values whose spread about their center is under 64 times machine precision of their size, or at values a scale taken there cannot standardize, and every one, the period among them, on a hazard fit where fewer than two subjects are in, with a warning on the sampler's first keep, and keeps the others', a linear leaf's coefficients, current and saved, rewritten so that each leaf is the function it was; FALSE, the default, keeps it. updateState follows control@updateState; see setData. The accepted predictors reach the next sweep's latents, so a Metropolis step that scores proposals with the latents integrated out is exact. This draws nothing; the next sweep draws the augmentation variables against the change. A larger sampler that changes data between sweeps is exact when it updates its own unknowns given the latents or with them integrated out, those that read the latents first, since from a change between sweeps on every sweep draws every row's latent afresh, at any weight (control@freshLatentsAfterChange; ?dbartsSampler says when it is safe to turn off); one that reads the latents while targeting the conditional without them is not exact in any order (see ?dbarts-embedding)."
+      "Changes a single column of the predictor matrix, or the entire matrix if column is missing, where x is a data frame, read as predict reads one (the variables by name, others ignored, the formula's terms computed, factors by label), or a numeric matrix, taken only where every predictor column is numeric and refused by name on a sampler with a factor column; a matrix's columns are matched by name, a name that is not the sampler's being refused, and one with no column names is read by position with no message. Unforced, returns TRUE when the update was made and FALSE when it was refused and the sampler left as it was; forced, returns NULL invisibly. updateCutPoints is \"none\", which keeps each cut grid, or \"position\" or \"value\", which derive the grid a new sampler would have for the values and say where the splits on it go: each on its position, rescaled when the number of points changes, or each to the point nearest its threshold. updateStandardization = TRUE derives a linear leaf's covariate standardization again for the covariates among the columns the update replaces, over their new values at the rows in the likelihood, keeping one those rows hold at one value, at values whose spread about their center is under 64 times machine precision of their size, or at values a scale taken there cannot standardize, and every one, the period among them, on a hazard fit where fewer than two subjects are in, with a warning on the sampler's first keep, and keeps the others', a linear leaf's coefficients, current and saved, rewritten so that each leaf is the function it was; FALSE, the default, keeps it. updateState follows control@updateState; see setData. The accepted predictors reach the next sweep's latents, so a Metropolis step that scores proposals with the latents integrated out is exact. This draws nothing; the next sweep draws the augmentation variables against the change. A larger sampler that changes data between sweeps is exact when it updates its own unknowns given the latents or with them integrated out, those that read the latents first, since from a change between sweeps on every sweep draws every row's latent afresh, at any weight (control@freshLatentsAfterChange; ?dbartsSampler says when it is safe to turn off); one that reads the latents while targeting the conditional without them is not exact in any order (see ?dbarts-embedding)."
       updateState <- checkUpdateState(updateState)
 
       result <- bartcoreSamplerSetPredictor(
@@ -5934,7 +5953,8 @@ dbartsSampler <- setRefClass(
         newdata <- validateXTest(
           newdata,
           dataPredictors(data),
-          missing.seen = dataMissingSeen(data)
+          missing.seen = dataMissingSeen(data),
+          argument = "newdata"
         )
       }
 

@@ -205,11 +205,11 @@ held <- untouched(sampler)
 new.nm <- data.frame(a = rev(frame.nm$a), b = rev(frame.nm$b))
 expect_error(
   sampler$setPredictor(renamed.nm[c("c", "e")]),
-  pattern = refusalSetPredictor("'c' and 'e'", "'a' and 'b'")
+  pattern = "'x' data is missing variables required by the model: 'a, b'"
 )
 expect_error(
   sampler$setPredictor(data.frame(a = new.nm$a, e = new.nm$b)),
-  pattern = refusalSetPredictor("'a' and 'e'", "'a' and 'b'")
+  pattern = "'x' data is missing variable required by the model: 'b'"
 )
 expect_error(
   sampler$setPredictor(other.nm),
@@ -266,29 +266,22 @@ expect_equal(
   as.numeric(as.matrix(dbarts:::dataPredictors(bare$data))),
   as.numeric(other.nm)
 )
-# a column update has no names to check, and a count of columns is refused
+# a column update has no names to check
 sampler <- samplerOf()
 invisible(sampler$setPredictor(rev(frame.nm$a), 1L, forceUpdate = TRUE))
 expect_equal(
   as.numeric(dbarts:::dataPredictors(sampler$data)[, 1L]),
   rev(frame.nm$a)
 )
-expect_error(
-  sampler$setPredictor(data.frame(a = new.nm$a, b = new.nm$b, a2 = new.nm$a)),
-  pattern = paste0(
-    "dimension of x must be equal to 2: a full update takes one column per ",
-    "predictor, and 'column' updates one"
-  ),
-  fixed = TRUE
+# columns the sampler does not use are ignored, and one that is missing is named
+sampler$setPredictor(data.frame(a2 = new.nm$a, b = new.nm$b, a = new.nm$a))
+expect_equal(
+  unname(as.matrix(dbarts:::dataPredictors(sampler$data))),
+  unname(as.matrix(new.nm))
 )
-# too few columns say it too
 expect_error(
   sampler$setPredictor(data.frame(a = new.nm$a)),
-  pattern = paste0(
-    "dimension of x must be equal to 2: a full update takes one column per ",
-    "predictor, and 'column' updates one"
-  ),
-  fixed = TRUE
+  pattern = "'x' data is missing variable required by the model: 'b'"
 )
 
 # three columns, handed in each cyclic order: a permutation of two is its own

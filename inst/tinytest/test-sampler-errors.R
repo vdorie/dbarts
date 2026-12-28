@@ -80,7 +80,7 @@ expect_error(
 )
 expect_error(
   sampler$setTestPredictor(numeric(0L)),
-  "number of columns in 'test' must be equal to that of 'x'"
+  "number of columns in 'x.test' must be equal to that of 'x'"
 )
 expect_error(
   sampler$setTestPredictor(testData$z, 3L),

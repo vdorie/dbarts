@@ -1638,13 +1638,10 @@ replayForestBasis <- function(term, newdata, index) {
     )
   }
   # what no training row read is not found in the caller's environment either
-  environment(terms) <- storedValues(attr(terms, "needs"), environment(terms))
-  frame <- stats::model.frame(
-    terms,
-    newdata,
-    na.action = stats::na.pass,
-    xlev = term$xlev
-  )
+  frame <- computeTermVariables(newdata, terms, environment(terms))
+  frame <- frame[modelFrameNames(terms)]
+  # a model frame has them, or model.matrix() makes another
+  attr(frame, "terms") <- terms
   basisColumns(
     terms,
     frame,

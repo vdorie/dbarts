@@ -767,7 +767,7 @@ unnamed <- as.data.frame(new[1:2])
 names(unnamed) <- NULL
 expect_error(
   predict(fitted(as.matrix(d[c("a", "b")]), d$y), unnamed),
-  "column names of 'test' do not match those of 'x'"
+  "'newdata' data is missing variables required by the model: 'a, b'"
 )
 expect_error(
   predict(fitted(y ~ a + b, d), unnamed),
@@ -779,7 +779,7 @@ expect_error(
     fitted(y ~ a + two, d, factors = "indicators"),
     data.frame(a = new$a, two = 1)
   ),
-  "'two' is numeric but the training column 'two' is a factor"
+  "column 'two' is categorical; give its values in 'newdata' as a factor"
 )
 
 # ---- weights and an offset given to predict -----------------------------------

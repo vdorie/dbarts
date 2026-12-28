@@ -1214,136 +1214,66 @@ codeColumnUpdate <- function(
   if (is.atomic(x) && length(dim(x)) == 1L) {
     x <- as.vector(x)
   }
-  if (is.data.frame(x)) {
-    codePredictorFrame(x.train, x, column, caller, held, test)
+  if (isColumnTable(x)) {
+    readSetterFrame(x.train, x, column, held, test)
   } else {
     x <- matchMatrixColumns(x.train, x, caller, column)
     codeCategoricalColumnUpdate(x.train, x, column, test)
   }
 }
 
-# A data frame given for the design's columns 'column', all of them when it is
-# NULL, as the sampler takes it: a numeric matrix of codes, or a container where
-# a sparse column replaces a sparse one. Its columns are matched to the
-# design's by name, the names being the design's (matchSamplerNames), the
-# factor columns coded by label and refused a number, the others refused a
-# label. 'held' is as codeColumnUpdate takes it, and 'test' whether its rows are
-# the test rows, whose unknown labels have a refusal of their own.
-codePredictorFrame <- function(
+# A data frame, or a plain list of columns, given to a predictor setter for the
+# design's columns 'column', all of them when it is NULL: read as every frame of
+# new rows is, which leaves alone the columns the design has no use for. 'held'
+# is as codeColumnUpdate takes it, and a sparse column stays sparse where those
+# predictors hold one so; anything else is a numeric matrix of codes.
+readSetterFrame <- function(
   x.train,
   x,
   column = NULL,
-  caller = "$setPredictor",
   held = x.train,
   test = FALSE
 ) {
-  whole <- is.null(column)
-  if (whole) {
+  if (is.null(column)) {
     column <- seq_len(ncol(x.train))
-  }
-  plain <- all(vapply(x, function(v) is.atomic(v) && is.null(dim(v)), NA))
-  if (!plain) {
-    # a sparse column stays so, and a matrix is one column for each of its own
-    x <- makeCategoricalModelMatrix(x)
-  }
-  if (ncol(x) != length(column)) {
-    stop(
-      if (whole) {
-        "dimension of x must be equal to "
-      } else {
-        paste0(if (test) "'x.test'" else "'x'", " must have ")
-      },
-      length(column),
-      if (whole) {
-        paste0(
-          ": a full update takes one column per predictor, and 'column' ",
-          "updates one"
-        )
-      } else {
-        " column(s)"
-      },
-      call. = FALSE
+  } else {
+    names <- colnames(x.train)[column]
+    # one column for one has no order to mistake, so its name is not read
+    if (length(column) == 1L && length(x) == 1L && !is.null(names)) {
+      names(x) <- names
+    }
+    # the design of those columns alone, for what is read of it
+    x.train <- structure(
+      matrix(0, 0L, length(column), dimnames = list(NULL, names)),
+      factor.levels = attr(x.train, "factor.levels")[column],
+      varTypes = attr(x.train, "varTypes")[column]
     )
   }
-  names <- colnames(x.train)[column]
-  order <- matchSamplerNames(
-    x.train,
-    colnames(x),
-    caller,
-    "the columns given",
-    if (!whole) column
-  )
-  if (!is.null(order)) {
-    x <- if (plain) x[order] else permutePredictorColumns(x, order, x)
-  }
-  # padded, so that a design with no level tables reads as all numeric
-  tables <- c(attr(x.train, "factor.levels"), vector("list", ncol(x.train)))
-  tables <- tables[column]
-  given <- attr(x, "factor.levels")
-  for (k in seq_along(column)) {
-    label <- paste0(
-      "column '",
-      if (is.null(names)) column[k] else names[k],
-      "'"
+  read <- function() {
+    validateXTest(
+      x,
+      x.train,
+      refuseMissing = FALSE,
+      argument = if (test) "x.test" else "x",
+      training = !test
     )
-    isNumber <- if (plain) {
-      is.numeric(x[[k]]) || is.logical(x[[k]])
-    } else {
-      is.null(given[[k]])
-    }
-    if (is.null(tables[[k]])) {
-      if (!isNumber) {
-        stop(
-          label,
-          " is numeric in the sampler; give its values as numbers, not ",
-          "labels",
-          call. = FALSE
-        )
-      }
-    } else if (!plain) {
-      if (isNumber) {
-        stop(categoricalNumbersMessage(label), call. = FALSE)
-      }
-      recoded <- recodePredictorColumn(x, k, given[[k]], tables[[k]])
-      if (length(unknown <- unique(recoded$unknown)) > 0L) {
-        stop(
-          if (test) {
-            unseenLevelsMessage(
-              if (is.null(names)) column[k] else names[k],
-              unknown,
-              TRUE
-            )
-          } else {
-            samplerLabelsMessage(label, unknown)
-          },
-          call. = FALSE
-        )
-      }
-      x <- recoded$x
-    }
   }
-  if (!plain) {
-    keepSparse <- any(vapply(
-      column,
-      function(j) predictorColumnIsSparseBacked(held, j),
-      NA
-    ))
-    return(if (keepSparse) x else unname(as.matrix(x)))
+  # a design with no names is read by place, and says nothing of it
+  x <- if (is.null(colnames(x.train))) {
+    suppressTestMatchWarnings(read())
+  } else {
+    read()
   }
-  coded <- codeCategoricalColumnUpdate(x.train, x, column, test)
-  if (!is.data.frame(coded)) {
-    return(coded)
-  }
-  matrix(unlist(lapply(coded, as.double), use.names = FALSE), nrow(coded))
+  keepSparse <- any(vapply(
+    column,
+    function(j) predictorColumnIsSparseBacked(held, j),
+    NA
+  ))
+  if (keepSparse) x else unname(as.matrix(x))
 }
 
-categoricalNumbersMessage <- function(label) {
-  paste0(
-    label,
-    " is categorical; give its values as a factor or character vector ",
-    "of its labels, not numbers"
-  )
-}
+# Whether 'x' is a table by columns, a data frame or a plain list of them.
+isColumnTable <- function(x) is.data.frame(x) || (is.list(x) && !is.object(x))
 
 # Whether 'value' is labels no number column takes: a factor, a sparseFactor,
 # or text that is not numerals (numerals as text read as numbers).
@@ -1360,96 +1290,51 @@ labelsForNumericColumn <- function(value) {
 # 0-based codes, as a whole-frame update installs them. A missing label is a
 # missing value, which the column takes whether or not it has held one. A
 # label the column does not declare is refused by name; so is a number, which
-# could only be read as a code, and a coded matrix or container. A data frame
-# addresses several columns; other columns pass through as numbers. A test
-# column's refusal is the one a whole test table gets; a training column's
-# is the sampler's own, which has no refit to advise.
+# could only be read as a code, and a coded matrix or container. A column of
+# numbers refuses labels and takes numerals written as text. A test column's
+# refusal is the one a whole test table gets; a training column's is the
+# sampler's own, which has no refit to advise.
 codeCategoricalColumnUpdate <- function(x.train, x, column, test = FALSE) {
-  factorLevels <- attr(x.train, "factor.levels")
-  if (is.null(factorLevels) && is.numeric(x)) {
+  tables <- attr(x.train, "factor.levels")
+  if (is.null(tables) && is.numeric(x)) {
     return(x)
   }
-  if (!is.numeric(column) || anyNA(column)) {
-    return(x)
+  name <- function(j) {
+    if (is.null(colnames(x.train))) j else colnames(x.train)[j]
   }
-  coded <- vapply(
-    column,
-    function(j) {
-      !is.null(factorLevels) &&
-        j >= 1L &&
-        j <= length(factorLevels) &&
-        !is.null(factorLevels[[j]])
-    },
-    FALSE
-  )
-  columnNames <- colnames(x.train)
-  label <- function(j) {
-    if (is.null(columnNames)) {
-      paste0("column ", j)
-    } else {
-      paste0("column '", columnNames[j], "'")
+  coded <- column[
+    column <= length(tables) & !vapply(tables[column], is.null, NA)
+  ]
+  isVector <- length(column) == 1L && is.null(dim(x))
+  if (length(coded) == 0L) {
+    # never read through their codes
+    if (isVector && labelsForNumericColumn(x)) {
+      stop(labelsForNumberMessage(name(column)))
     }
-  }
-  values <- if (is.data.frame(x)) {
-    as.list(x)
-  } else if (length(column) == 1L && is.null(dim(x))) {
-    list(x)
-  } else {
-    NULL
-  }
-  # labels for a column that is numeric are refused, as the joint row update
-  # refuses them, and never read through their codes
-  if (!is.null(values) && length(values) == length(column)) {
-    for (k in which(!coded)) {
-      if (labelsForNumericColumn(values[[k]])) {
-        stop(
-          label(column[k]),
-          " is numeric and cannot take labels; give its values as numbers, ",
-          "not labels"
-        )
-      }
-    }
-  }
-  if (!any(coded)) {
     return(x)
   }
-  if (is.null(values) || length(values) != length(column)) {
+  if (!isVector) {
     stop(
-      label(column[which(coded)[1L]]),
-      " is categorical; give its values as a factor or character vector of ",
+      "column '",
+      name(coded[1L]),
+      "' is categorical; give its values as a factor or character vector of ",
       "its labels, or a data frame for several columns"
     )
   }
-  result <- matrix(NA_real_, NROW(values[[1L]]), length(column))
-  for (k in seq_along(column)) {
-    value <- values[[k]]
-    j <- column[k]
-    if (!coded[k]) {
-      result[, k] <- as.double(value)
-      next
-    }
-    if (
-      !is.factor(value) &&
-        !is.character(value) &&
-        !methods::is(value, "sparseFactor")
-    ) {
-      stop(categoricalNumbersMessage(label(j)))
-    }
-    codes <- codeLabelsOnTable(value, factorLevels[[j]]) - 1L
-    unknown <- unique(as.character(value)[!is.na(value) & is.na(codes)])
-    if (length(unknown) > 0L) {
-      if (test) {
-        stop(unseenLevelsMessage(
-          if (is.null(columnNames)) j else columnNames[j],
-          unknown,
-          TRUE
-        ))
-      }
-      stop(samplerLabelsMessage(label(j), unknown))
-    }
-    result[, k] <- as.double(codes)
+  if (!is.factor(x) && !is.character(x) && !methods::is(x, "sparseFactor")) {
+    stop(numbersForFactorMessage(name(column)))
   }
-  if (length(column) == 1L) result[, 1L] else result
+  codes <- codeLabelsOnTable(x, tables[[column]]) - 1L
+  unknown <- as.character(x)[!is.na(x) & is.na(codes)]
+  if (length(unknown) > 0L) {
+    stop(unseenLevelsMessage(
+      name(column),
+      unknown,
+      "x.test",
+      training = !test
+    ))
+  }
+  as.double(codes)
 }
 
 # $setData's data read as the sampler reads them (dec-B454): columns matched by
@@ -1458,9 +1343,10 @@ codeCategoricalColumnUpdate <- function(x.train, x, column, test = FALSE) {
 # sampler has a level table for
 # re-coded by label onto it, training and test rows (the test rows coded, as
 # dbartsData codes them, by the training table),
-# a factor column with no table refused (dec-B360). A column is moved and
-# re-coded in the storage it has. Data with the sampler's names and tables come
-# back untouched.
+# a factor column with no table refused (dec-B360). Text, or a factor of the
+# other kind, is then a factor of the sampler's kind, ordered or not. A column
+# is moved and re-coded in the storage it has. Data with the sampler's names,
+# tables and kinds come back untouched.
 alignDataFactorLevels <- function(newData, x.train) {
   x <- dataPredictors(newData)
   x.test <- newData@x.test
@@ -1522,6 +1408,15 @@ alignDataFactorLevels <- function(newData, x.train) {
         call. = FALSE
       )
     }
+    type <- attr(x.train, "varTypes")[j]
+    if (
+      !identical(newData@varTypes[j], type) &&
+        !predictorColumnIsSparseBacked(x, j)
+    ) {
+      newData@varTypes[j] <- type
+      x <- withFactorType(x, j, type)
+      x.test <- withFactorType(x.test, j, type)
+    }
     if (identical(given[[j]], table)) {
       next
     }
@@ -1534,6 +1429,24 @@ alignDataFactorLevels <- function(newData, x.train) {
   dataPredictors(newData) <- x
   newData@x.test <- x.test
   newData
+}
+
+# Column j of a predictor source, a factor, as one of type 'type', ordered or
+# not. A sparse column is of no other kind than unordered.
+withFactorType <- function(x, j, type) {
+  if (is.null(x) || predictorColumnIsSparseBacked(x, j)) {
+    return(x)
+  }
+  if (!is.null(attr(x, "varTypes"))) {
+    attr(x, "varTypes")[j] <- type
+  }
+  if (inherits(x, "dbartsMixedMatrix")) {
+    class(x$dense[[x$map[j]]]) <- c(
+      if (type == ORDERED_FACTOR_VARIABLE) "ordered",
+      "factor"
+    )
+  }
+  x
 }
 
 # The one refusal of a label the sampler never had, on a training or a test row
@@ -1674,18 +1587,8 @@ codeJointColumnUpdate <- function(samplers, x, columnIndices, columnName) {
     is.character(x) ||
     methods::is(x, "sparseFactor")
   if (!any(categorical)) {
-    if (
-      is.factor(x) ||
-        methods::is(x, "sparseFactor") ||
-        (is.character(x) &&
-          any(is.na(suppressWarnings(as.double(x))) & !is.na(x)))
-    ) {
-      stop(
-        "column '",
-        columnName,
-        "' is numeric and cannot take labels; give its values as numbers, ",
-        "not labels"
-      )
+    if (labelsForNumericColumn(x)) {
+      stop(labelsForNumberMessage(columnName))
     }
     return(x)
   }
@@ -1857,8 +1760,8 @@ bartcoreSamplerSetPredictor <- function(
   if (!is.null(column)) {
     column <- checkColumnRange(coerceOrError(column, "integer"), currentX)
     x <- codeColumnUpdate(currentX, x, column, "$setPredictor")
-  } else if (is.data.frame(x)) {
-    x <- codePredictorFrame(currentX, x)
+  } else if (isColumnTable(x)) {
+    x <- readSetterFrame(currentX, x)
   } else {
     refuseMatrixOfCodes(x, currentX, "'x'")
     x <- matchMatrixColumns(currentX, x, "$setPredictor")
@@ -3230,7 +3133,6 @@ bartcoreSamplerSetCutPoints <- function(
       isRead <- varTypes == ORDINAL_VARIABLE
     }
     if (!all(vapply(cuts[isRead], is.numeric, NA))) {
-      data <- putSlot(data, "offset.test", NULL)
       stop("$setCutPoints: 'cuts' must be numeric", call. = FALSE)
     }
     cuts[!isRead] <- list(NULL)
@@ -3326,8 +3228,9 @@ installTestSet <- function(
       )
       data <- putTestOffset(data, offset.test)
     }
-    # removing the rows drops the record of their offset
+    # removing the rows removes their offset and the record of it
     if (is.null(x.test)) {
+      data <- putSlot(data, "offset.test", NULL)
       dataWritten(data, "offset.test") <- NULL
     }
     installed <- TRUE
@@ -3343,16 +3246,13 @@ installTestSet <- function(
 codeTestRows <- function(data, x.test) {
   x.train <- predictorShape(data)
   refuseMatrixOfCodes(x.test, x.train, "'x.test'")
-  x.test <- validateXTest(x.test, x.train, refuseMissing = FALSE)
+  x.test <- validateXTest(
+    x.test,
+    x.train,
+    refuseMissing = FALSE,
+    argument = "x.test"
+  )
   if (!is.null(x.test)) {
-## The data with the test rows' offset, in the slot of its kind, and the record
-## of one given as NULL, of which warnTestOffsetMissing says nothing.
-putTestOffset <- function(data, offset.test, slot = "offset.test") {
-  data <- putSlot(data, slot, offset.test)
-  dataWritten(data, "offset.test") <- if (is.null(offset.test)) "none"
-  data
-}
-
     refuseTestMissingness(
       x.test,
       dataPredictors(data),
@@ -3393,29 +3293,6 @@ bartcoreSamplerSetTestPredictor <- function(
   } else {
     column <- checkColumnRange(coerceOrError(column, "integer"), held)
     x.test <- codeColumnUpdate(
-## Asked after a $predict() whose 'offset.test' was left out, NULL written out
-## not being so: the same warning, for its rows.
-warnPredictOffsetMissing <- function(sampler) {
-  fields <- samplerFields(sampler)
-  if (fields$testOffsetSaid) {
-    return(invisible(NULL))
-  }
-  takeFlatSets(sampler, samplerPointer(sampler))
-  offset <- dataOffset(heldData(sampler))
-  if (is.null(offset) || !any(offset != 0)) {
-    return(invisible(NULL))
-  }
-  fields$testOffsetSaid <- TRUE
-  fields$testOffsetNoted <- FALSE
-  warnClassed(
-    "dbartsTestOffsetMissingWarning",
-    "the training rows have an offset and none is given for 'x.test', so the ",
-    "predictions leave it out. Give the offset of the rows of 'x.test' as ",
-    "'offset.test', or NULL if they have none. Shown once per sampler."
-  )
-  invisible(NULL)
-}
-
       predictorShape(data),
       x.test,
       column,
@@ -3467,6 +3344,14 @@ warnPredictOffsetMissing <- function(sampler) {
   invisible(NULL)
 }
 
+## The data with the test rows' offset, in the slot of its kind, and the record
+## of one given as NULL, of which warnTestOffsetMissing says nothing.
+putTestOffset <- function(data, offset.test, slot = "offset.test") {
+  data <- putSlot(data, slot, offset.test)
+  dataWritten(data, "offset.test") <- if (is.null(offset.test)) "none"
+  data
+}
+
 ## Asked before the draws of a run where new test rows were noted: said once a
 ## sampler, by it or by warnPredictOffsetMissing, where they still have no
 ## offset, the training rows have one and the test offset was not given as NULL.
@@ -3503,6 +3388,29 @@ warnTestOffsetMissing <- function(sampler) {
     "test draws leave it out. Give the test rows' offset with ",
     setter,
     ", or NULL if they have none. Shown once per sampler."
+  )
+  invisible(NULL)
+}
+
+## Asked after a $predict() whose 'offset.test' was left out, NULL written out
+## not being so: the same warning, for its rows.
+warnPredictOffsetMissing <- function(sampler) {
+  fields <- samplerFields(sampler)
+  if (fields$testOffsetSaid) {
+    return(invisible(NULL))
+  }
+  takeFlatSets(sampler, samplerPointer(sampler))
+  offset <- dataOffset(heldData(sampler))
+  if (is.null(offset) || !any(offset != 0)) {
+    return(invisible(NULL))
+  }
+  fields$testOffsetSaid <- TRUE
+  fields$testOffsetNoted <- FALSE
+  warnClassed(
+    "dbartsTestOffsetMissingWarning",
+    "the training rows have an offset and none is given for 'x.test', so the ",
+    "predictions leave it out. Give the offset of the rows of 'x.test' as ",
+    "'offset.test', or NULL if they have none. Shown once per sampler."
   )
   invisible(NULL)
 }

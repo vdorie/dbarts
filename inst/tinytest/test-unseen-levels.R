@@ -54,25 +54,30 @@ remedyWhole <- paste0(
   "factor(x, levels = c(levels(as.factor(x)), extra))"
 )
 oneWhole <- paste0(
-  "test data factor 'f' has a level not present in the training data: ",
+  "factor 'f' in 'newdata' has a level not present in the training data: ",
   "'new1'. Recode it to a training level, drop the rows that take it, or ",
   sprintf(remedyWhole, "it")
 )
 oneIndicators <- paste0(
-  "test data factor 'f' has a level not present in the training data: ",
+  "factor 'f' in 'newdata' has a level not present in the training data: ",
   "'new1'. Recode it to a training level or drop the rows that take it"
 )
 manyWhole <- paste0(
-  "test data factor 'f' has levels not present in the training data: ",
+  "factor 'f' in 'newdata' has levels not present in the training data: ",
   "'new1', 'new2', 'new3', 'new4', 'new5' and 9995 more. Recode them to ",
   "training levels, drop the rows that take them, or ",
   sprintf(remedyWhole, "them")
 )
 manyIndicators <- paste0(
-  "test data factor 'f' has levels not present in the training data: ",
+  "factor 'f' in 'newdata' has levels not present in the training data: ",
   "'new1', 'new2', 'new3', 'new4', 'new5' and 9995 more. Recode them to ",
   "training levels or drop the rows that take them"
 )
+
+# the same where the rows were given as another argument
+givenAs <- function(message, argument) {
+  sub("'newdata'", paste0("'", argument, "'"), message, fixed = TRUE)
+}
 
 messageOf <- function(expr) {
   tryCatch(
@@ -90,11 +95,11 @@ manyNew <- testUL(fewUL(10000L))
 # --- the formula door and predict, factors kept whole ---
 expect_identical(
   messageOf(formulaFitUL(dUL, test = oneNew)),
-  oneWhole
+  givenAs(oneWhole, "test")
 )
 expect_identical(
   messageOf(formulaFitUL(dUL, test = manyNew)),
-  manyWhole
+  givenAs(manyWhole, "test")
 )
 fitWhole <- formulaFitUL(dUL, keepTrees = TRUE)
 expect_identical(messageOf(predict(fitWhole, oneNew)), oneWhole)
@@ -106,7 +111,7 @@ expect_true(nchar(manyWhole) < 400L)
 expect_identical(
   messageOf(predict(fitWhole, testUL(fewUL(2L)))),
   paste0(
-    "test data factor 'f' has levels not present in the training data: ",
+    "factor 'f' in 'newdata' has levels not present in the training data: ",
     "'new1' and 'new2'. Recode them to training levels, drop the rows that ",
     "take them, or ",
     sprintf(remedyWhole, "them")
@@ -164,7 +169,7 @@ plainSampler <- dbarts(
 )
 expect_identical(
   messageOf(plainSampler$setTestPredictor(oneNew)),
-  oneWhole
+  givenAs(oneWhole, "x.test")
 )
 # a declared level no row takes is a level of the factor, not an unseen one
 expect_identical(
@@ -176,7 +181,7 @@ expect_identical(
 # dropping rows is what is named, and a declared level says why ---
 expect_identical(
   messageOf(formulaFitUL(dUL, test = oneNew, factors = "indicators")),
-  oneIndicators
+  givenAs(oneIndicators, "test")
 )
 fitIndicators <- formulaFitUL(dUL, keepTrees = TRUE, factors = "indicators")
 expect_identical(messageOf(predict(fitIndicators, oneNew)), oneIndicators)
@@ -198,8 +203,14 @@ expect_identical(
 expect_identical(dim(predict(fitIndicatorsDeclared, testUL("L2"))), c(6L, 2L))
 
 # --- the BayesTree door, which is always indicators ---
-expect_identical(messageOf(btFitUL(dUL, oneNew)), oneIndicators)
-expect_identical(messageOf(btFitUL(dUL, manyNew)), manyIndicators)
+expect_identical(
+  messageOf(btFitUL(dUL, oneNew)),
+  givenAs(oneIndicators, "test")
+)
+expect_identical(
+  messageOf(btFitUL(dUL, manyNew)),
+  givenAs(manyIndicators, "test")
+)
 expect_identical(
   messageOf(suppressWarnings(bart(
     x.train = dUL["f"],
@@ -210,7 +221,7 @@ expect_identical(
     ntree = 5L,
     verbose = FALSE
   ))),
-  manyIndicators
+  givenAs(manyIndicators, "test")
 )
 fitBT <- suppressWarnings(bartBT(
   x.train = dUL["f"],
@@ -228,7 +239,7 @@ expect_identical(messageOf(predict(fitBT, manyNew["f"])), manyIndicators)
 expect_identical(
   messageOf(btFitUL(declaredUL, oneNew)),
   paste0(
-    oneIndicators,
+    givenAs(oneIndicators, "test"),
     " (a declared level that no training row takes has no indicator ",
     "column)"
   )
@@ -257,7 +268,7 @@ expect_identical(
 expect_identical(
   messageOf(predict(fitSparse, unseenSparse(8L))),
   paste0(
-    "test data factor 'f' has levels not present in the training data: ",
+    "factor 'f' in 'newdata' has levels not present in the training data: ",
     "'new1', 'new2', 'new3', 'new4', 'new5' and 3 more. Recode them to ",
     "training levels, drop the rows that take them, or ",
     sprintf(remedyWhole, "them")
@@ -316,7 +327,7 @@ expect_identical(
     )
   )),
   paste0(
-    "test data factor 'f' has levels not present in the training data: ",
+    "factor 'f' in 'newdata' has levels not present in the training data: ",
     "'new1' and 'new2'. Recode them to training levels, drop the rows that ",
     "take them, or ",
     sprintf(remedyWhole, "them")
@@ -424,14 +435,14 @@ testSamplerUL <- dbarts(
 )
 expect_identical(
   messageOf(testSamplerUL$setTestPredictor(c("L1", "new1"), 1L)),
-  oneWhole
+  givenAs(oneWhole, "x.test")
 )
 expect_identical(
   messageOf(testSamplerUL$setTestPredictor(
     c("L1", paste0("new", 1:10000)),
     1L
   )),
-  manyWhole
+  givenAs(manyWhole, "x.test")
 )
 
 # a hand-built indicator design, whose test factor has fewer levels than the
@@ -456,8 +467,8 @@ expect_identical(
     data.frame(a = rnorm(7L), f = factor(lengthsUL[1:7]))
   )),
   paste0(
-    "'test' factor 'f' does not match training's indicator columns ('test' ",
-    "levels: 'm1', 'm2', 'm3', 'm4', 'm5' and 2 more); give the test factor ",
+    "'newdata' factor 'f' does not match training's indicator columns ",
+    "('newdata' levels: 'm1', 'm2', 'm3', 'm4', 'm5' and 2 more); give the test factor ",
     "the training levels, factor(x, levels = ...), or fit with factors = ",
     "\"categorical\""
   )
@@ -503,7 +514,7 @@ expect_true(nchar(longMessage) < 1000L)
 expect_true(startsWith(
   longMessage,
   paste0(
-    "test data factor 'f' has levels not present in the training data: '",
+    "factor 'f' in 'newdata' has levels not present in the training data: '",
     strrep("a", 37L),
     "...', '"
   )
@@ -529,7 +540,7 @@ naNew <- data.frame(
 expect_identical(
   messageOf(predict(fitWhole, naNew)),
   paste0(
-    "test data factor 'f' has levels not present in the training data: ",
+    "factor 'f' in 'newdata' has levels not present in the training data: ",
     "<NA>, 'new1' and 'NA'. Recode them to training levels, drop the rows ",
     "that take them, or ",
     sprintf(remedyWhole, "them")

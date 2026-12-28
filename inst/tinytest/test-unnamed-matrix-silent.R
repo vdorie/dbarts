@@ -80,11 +80,11 @@ expect_identical(drawsBare, twin$predict(xt.um))
 # a matrix of another width is refused, a named one is matched by name
 expect_error(
   sampler$predict(xtUnnamed.um[, 1:2]),
-  "number of columns in 'test' must be equal to that of 'x'"
+  "number of columns in 'x.test' must be equal to that of 'x'"
 )
 expect_error(
   sampler$setTestPredictor(xtUnnamed.um[, 1:2]),
-  "number of columns in 'test' must be equal to that of 'x'"
+  "number of columns in 'x.test' must be equal to that of 'x'"
 )
 expect_silent(drawsSwapped <- sampler$predict(xt.um[, c("c", "a", "b")]))
 expect_identical(drawsSwapped, drawsBare)
@@ -129,7 +129,7 @@ expect_silent(predBare <- predict(fit, xtUnnamed.um))
 expect_identical(predBare, predict(fit, xt.um))
 expect_error(
   predict(fit, xtUnnamed.um[, 1:2]),
-  "number of columns in 'test' must be equal to that of 'x'"
+  "number of columns in 'newdata' must be equal to that of 'x'"
 )
 set.seed(7L)
 formulaFit <- dbarts::bart(

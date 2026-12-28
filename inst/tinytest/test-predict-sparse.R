@@ -178,21 +178,19 @@ expect_identical(
   sampler.num$predict(dense.entries)
 )
 
-# an offset rides the resident path identically, and a zero-row test set
-# reaches the same refusal a dense one does
+# an offset rides the resident path identically, and a test set of no rows
+# has an answer of none, as a dense one has
 offset.sparse <- rnorm(n.sparse.test)
 expect_identical(
   sampler.num$predict(sparse.test, offset.sparse),
   sampler.num$predict(dense.entries, offset.sparse)
 )
-expect_error(
-  sampler.num$predict(sparse.test[integer(0L), , drop = FALSE]),
-  pattern = "requires rows"
+none.sparse <- sampler.num$predict(sparse.test[integer(0L), , drop = FALSE])
+expect_identical(
+  none.sparse,
+  sampler.num$predict(dense.entries[integer(0L), , drop = FALSE])
 )
-expect_error(
-  sampler.num$predict(dense.entries[integer(0L), , drop = FALSE]),
-  pattern = "requires rows"
-)
+expect_identical(none.sparse, numeric())
 
 # ---- a leaf covariate cannot arrive sparse ----
 # the linear leaf reads contiguous raw values for its designated column, which
@@ -423,8 +421,7 @@ expect_identical(
   predict(fit.xy, as.data.frame(x.mix[1:12, ]))
 )
 
-# a fit made from a dgCMatrix holds its columns sparse, so a sparse frame is
-# refused by what it accepts
+# a fit made from a dgCMatrix reads its columns out of a sparse frame too
 fit.csc <- bart(
   as(as(x.mix, "CsparseMatrix"), "generalMatrix"),
   y.mix,
@@ -437,10 +434,12 @@ fit.csc <- bart(
   keepTrees = TRUE,
   verbose = FALSE
 )
-expect_error(
-  predict(fit.csc, frame.xy),
-  pattern = "a data-frame 'test' with sparse columns is read against a fit made from a data frame or a formula; give 'test' as a dgCMatrix, or its columns dense",
-  fixed = TRUE
+expect_equal(
+  unname(predict(fit.csc, frame.xy)),
+  unname(predict(
+    fit.csc,
+    as(as(x.mix[1:12, ], "CsparseMatrix"), "generalMatrix")
+  ))
 )
 
 # a sparse-trained formula fit keeps its sparse test columns resident, and

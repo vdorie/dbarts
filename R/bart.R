@@ -4907,7 +4907,12 @@ hazardPredictRows <- function(
   offset = NULL
 ) {
   x.train <- dataPredictors(object$fit$data)
-  coded <- validateXTest(bigX, x.train, refuseMissing = FALSE)
+  coded <- validateXTest(
+    bigX,
+    x.train,
+    refuseMissing = FALSE,
+    argument = "newdata"
+  )
   extra <- list()
   incomplete <- predictChannelIncomplete(offset, n, "offset")
   if (!is.null(incomplete)) {

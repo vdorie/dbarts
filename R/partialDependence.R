@@ -1479,7 +1479,8 @@ pdbart.codeSubjects <- function(sampler, rows) {
   coded <- as.matrix(validateXTest(
     withPeriod,
     dataPredictors(sampler$data),
-    refuseMissing = FALSE
+    refuseMissing = FALSE,
+    argument = "newdata"
   ))
   coded[, -ncol(coded), drop = FALSE]
 }

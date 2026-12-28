@@ -179,22 +179,32 @@ groupFrame <- data.frame(
 fit <- quietBart(y ~ ., groupFrame, keepTrees = TRUE)
 newFrame <- groupFrame[1:3, ]
 newFrame$g <- 1:3
-expect_error(predict(fit, newFrame), "test column 'g' is integer")
+expect_error(
+  predict(fit, newFrame),
+  "column 'g' is categorical; give its values in 'newdata'"
+)
 newFrame <- groupFrame[1:3, ]
 newFrame$o <- c(TRUE, FALSE, TRUE)
-expect_error(predict(fit, newFrame), "test column 'o' is logical")
+expect_error(
+  predict(fit, newFrame),
+  "column 'o' is categorical; give its values in 'newdata'"
+)
 newFrame <- groupFrame[1:3, ]
 newFrame$g <- c(0, 1, 2)
 expect_error(
   quietBart(y ~ ., groupFrame, test = newFrame),
-  "test column 'g' is numeric"
+  "column 'g' is categorical; give its values in 'test'"
 )
 expect_error(
   dbartsData(y ~ ., groupFrame, test = newFrame),
-  "test column 'g' is numeric"
+  "column 'g' is categorical; give its values in 'test'"
 )
 sampler <- dbarts(y ~ ., groupFrame)
-expect_error(sampler$setTestPredictor(newFrame[-1L]), "test column 'g'")
+expect_error(
+  sampler$setTestPredictor(newFrame[-1L]),
+  "column 'g' is categorical; give its values in 'x.test'",
+  fixed = TRUE
+)
 # the indicators route refuses the same, on both doors
 for (indicatorFit in list(
   quietBart(y ~ ., groupFrame, factors = "indicators", keepTrees = TRUE),
@@ -207,7 +217,10 @@ for (indicatorFit in list(
 )) {
   newFrame <- groupFrame[1:3, ]
   newFrame$g <- 1:3
-  expect_error(predict(indicatorFit, newFrame), "test column 'g' is integer")
+  expect_error(
+    predict(indicatorFit, newFrame),
+    "column 'g' is categorical; give its values in 'newdata'"
+  )
 }
 newFrame <- groupFrame[1:3, ]
 newFrame$g <- c(0, 1, 2)

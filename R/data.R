@@ -1115,12 +1115,18 @@ methods::setMethod(
 makeTestModelMatrix <- function(data, newdata) {
   if (dataKeepsFrame(data)) {
     coding <- data@build$coding
-    return(validateXTest(newdata, coding$x, missing.seen = coding$missing.seen))
+    return(validateXTest(
+      newdata,
+      coding$x,
+      missing.seen = coding$missing.seen,
+      argument = "newdata"
+    ))
   }
   validateXTest(
     newdata,
     dataPredictors(data),
-    missing.seen = dataMissingSeen(data)
+    missing.seen = dataMissingSeen(data),
+    argument = "newdata"
   )
 }
 
@@ -1509,7 +1515,12 @@ preparePredictRows <- function(
   }
   rowNames <- observationRowNames(newdata)
   refuseMatrixOfCodes(newdata, x.train, "'newdata'")
-  x <- validateXTest(newdata, x.train, refuseMissing = FALSE)
+  x <- validateXTest(
+    newdata,
+    x.train,
+    refuseMissing = FALSE,
+    argument = "newdata"
+  )
   extra <- list()
   for (name in names(channels)) {
     incomplete <- predictChannelIncomplete(channels[[name]], NROW(x), name)
@@ -3142,8 +3153,8 @@ dropOutsideValues <- function(sampler) {
 
 ## A terms record as model.frame() takes it, with the values it was stored with
 ## for environment.
-evaluableTerms <- function(terms) {
-  environment(terms) <- storedValues(attr(terms, "needs"))
+evaluableTerms <- function(terms, parent = baseenv()) {
+  environment(terms) <- storedValues(attr(terms, "needs"), parent)
   attr(terms, "needs") <- NULL
   terms
 }
@@ -3304,19 +3315,25 @@ formulaDataNames <- function(data) {
 }
 
 ## The same terms without their offset() terms, for rebuilding the predictors
-## alone; model.frame reads only the variables and predvars.
+## alone.
 dropOffsetTerms <- function(terms) {
   offsets <- attr(terms, "offset")
   if (is.null(offsets)) {
     return(terms)
   }
-  keep <- -(offsets + 1L)
+  dropTermVariables(terms, offsets)
+}
+
+## The terms without the variables at 'positions'; model.frame reads only the
+## variables and predvars.
+dropTermVariables <- function(terms, positions) {
+  keep <- -(positions + 1L)
   attr(terms, "variables") <- attr(terms, "variables")[keep]
   if (!is.null(attr(terms, "predvars"))) {
     attr(terms, "predvars") <- attr(terms, "predvars")[keep]
   }
   if (!is.null(attr(terms, "dataClasses"))) {
-    attr(terms, "dataClasses") <- attr(terms, "dataClasses")[-offsets]
+    attr(terms, "dataClasses") <- attr(terms, "dataClasses")[-positions]
   }
   attr(terms, "offset") <- NULL
   terms
@@ -3325,7 +3342,13 @@ dropOffsetTerms <- function(terms) {
 ## Names the variables an expression list needs that 'data' does not carry,
 ## rather than letting model.frame or eval find a same-named object in an
 ## enclosing scope (a predictor 'c' binding to base::c).
-refuseMissingVariables <- function(neededVars, data, argument, what) {
+refuseMissingVariables <- function(
+  neededVars,
+  data,
+  argument,
+  what,
+  advice = NULL
+) {
   missingVars <- neededVars[neededVars %not_in% names(data)]
   if (length(missingVars) > 0L) {
     stop(
@@ -3337,7 +3360,8 @@ refuseMissingVariables <- function(neededVars, data, argument, what) {
       what,
       ": '",
       toString(missingVars),
-      "'"
+      "'",
+      advice
     )
   }
   invisible(NULL)
@@ -3832,23 +3856,169 @@ singleColumnsAsTrained <- function(x, predictorNames, termLabels) {
   x
 }
 
+## The variables 'labels' of a fit's 'terms' on 'rows', a data frame: a plain
+## column by its name, and one the formula computes by the formula, with the
+## training predvars, as predict.lm does, so a data-dependent basis means at a
+## new row what it meant in training, whatever other rows there are. A label the
+## terms do not cover (a hazard fit's period, a sparse column) is read by its
+## name, never as code, and so is every one of a fit made from a data frame,
+## which has no terms.
+readTermColumns <- function(rows, terms, labels, argument) {
+  if (is.null(terms)) {
+    # the fit's names in the fit's places are read by place, whatever they are:
+    # an empty, missing or repeated name finds no column by itself
+    if (identical(names(rows), labels)) {
+      return(rows)
+    }
+    if (anyNA(labels) || !all(nzchar(labels)) || anyDuplicated(labels) > 0L) {
+      stop(
+        "some column names of 'x' were empty or repeated, so '",
+        argument,
+        "' needs the same column names in the same order",
+        call. = FALSE
+      )
+    }
+  } else {
+    refuseOutsideVariables(terms, rows)
+    refuseMissingVariables(
+      columnsRead(terms),
+      rows,
+      argument,
+      "the model",
+      computedColumnsAdvice(rows, terms)
+    )
+    rows <- computeTermVariables(rows, terms)
+  }
+  refuseMissingVariables(labels, rows, argument, "the model")
+  rows[labels]
+}
+
+## What a refusal of 'rows' adds where they hold a column the formula computes,
+## as model.frame() of a fit does, in the place of its variables.
+computedColumnsAdvice <- function(rows, terms) {
+  computed <- setdiff(
+    intersect(modelFrameNames(terms), names(rows)),
+    columnsRead(terms)
+  )
+  if (length(computed) > 0L) {
+    paste0(
+      "; give the variables, not the columns computed from them, ",
+      quotedNameList(computed)
+    )
+  }
+}
+
+## 'rows' with the variables of 'terms' that are not plain columns of it
+## computed, under the names model.frame() gives them. The formula is evaluated
+## for those alone, and not at all where there are none.
+computeTermVariables <- function(rows, terms, parent = baseenv()) {
+  variables <- as.list(attr(terms, "variables"))[-1L]
+  plain <- which(vapply(variables, is.name, NA))
+  if (length(plain) == length(variables)) {
+    return(rows)
+  }
+  if (length(plain) > 0L) {
+    terms <- dropTermVariables(terms, plain)
+  }
+  computed <- stats::model.frame(
+    evaluableTerms(terms, parent),
+    data = rows,
+    na.action = stats::na.pass
+  )
+  rows[names(computed)] <- computed
+  rows
+}
+
+## A data frame of new rows as a design of the columns of 'x.train', the one
+## reader of a user's frame: the fit's variables are found by name, any others
+## ignored, and factors coded by label. 'argument' is the user's name for the
+## frame and 'training' whether its rows take the place of training rows, for
+## the refusals. A sparse column stays sparse where the fit takes it so.
+readPredictorFrame <- function(rows, x.train, argument, training = FALSE) {
+  labels <- attr(x.train, "term.labels")
+  predictorNames <- colnames(x.train)
+  # a fit made from a matrix has no terms, and names its columns alone
+  byColumn <- is.null(labels) &&
+    !is.null(predictorNames) &&
+    anyDuplicated(predictorNames) == 0L
+  if (byColumn) {
+    lacking <- predictorNames[predictorNames %not_in% names(rows)]
+    if (length(lacking) == 0L) {
+      rows <- rows[predictorNames]
+    } else {
+      # a matrix column and a factor's indicators are named 'column.part'
+      parts <- vapply(
+        lacking,
+        function(name) any(startsWith(name, paste0(names(rows), "."))),
+        NA
+      )
+      refuseMissingVariables(lacking[!parts], rows, argument, "the model")
+    }
+  }
+  refusePOSIXltColumns(rows, predictorDataNames(x.train))
+  rows <- densifyUnheldSparseColumns(rows, x.train)
+  if (!is.null(labels)) {
+    terms <- attr(x.train, "terms")
+    if (!is.null(terms)) {
+      terms <- dropOffsetTerms(terms)
+    }
+    rows <- readTermColumns(rows, terms, labels, argument)
+  }
+  # before a matrix of one column is made of a number, which a factor's one
+  # indicator may look like
+  rows <- codeByLevels(rows, x.train, argument, training)
+  rows <- singleColumnsAsTrained(rows, predictorNames, labels)
+  if (nrow(rows) == 0L) {
+    return(matrix(
+      0,
+      0L,
+      ncol(x.train),
+      dimnames = if (!is.null(predictorNames)) list(NULL, predictorNames)
+    ))
+  }
+  isSparse <- vapply(rows, isSparseDataFrameColumn, NA)
+  if (
+    !is.null(attr(x.train, "factor.levels")) ||
+      (is.null(labels) && any(isSparse))
+  ) {
+    makeCategoricalModelMatrix(rows)
+  } else {
+    drop <- attr(x.train, "drop")
+    if (is.list(drop) && length(drop) == length(rows)) {
+      refuseWiderTestColumns(rows, drop, argument)
+    }
+    # a design with no drop record had no column dropped, so none is here: one
+    # constant on the new rows, as every column of a one-row frame is, is a
+    # value to predict at
+    makeIndicatorModelMatrix(
+      rows,
+      if (!is.null(drop)) drop else FALSE,
+      storage = "dense"
+    )
+  }
+}
+
 validateXTest <- function(
   x.test,
   x.train,
   refuseMissing = TRUE,
-  missing.seen = NULL
+  missing.seen = NULL,
+  argument = "test",
+  training = FALSE
 ) {
   termLabels <- attr(x.train, "term.labels")
   numPredictors <- ncol(x.train)
   predictorNames <- colnames(x.train)
-  drop <- attr(x.train, "drop")
   factorLevels <- attr(x.train, "factor.levels")
   varTypes <- attr(x.train, "varTypes")
 
   if (is.null(x.test)) {
     return(x.test)
   }
-  x.test <- newRows(x.test, "test")
+  # what the refusals call the fit's predictors, whose argument 'x' was unless
+  # it is the rows' here
+  fitted <- if (training) "the sampler's predictors" else "'x'"
+  x.test <- newRows(x.test, argument)
   x.test <- asNumericPredictors(x.test)
   # a vector is one row, its names those of the columns
   if (is.numeric(x.test) && is.null(dim(x.test)) && length(x.test) > 0L) {
@@ -3861,154 +4031,9 @@ validateXTest <- function(
   if (is.numeric(x.test) && NCOL(x.test) == 0L) {
     return(NULL)
   }
-  testFactorLevels <- NULL
+  given <- x.test
   if (is.data.frame(x.test)) {
-    # a fit made from a matrix is given a frame as a frame fit is: every
-    # training name among its columns is taken by name and the rest are
-    # ignored; a missing name falls through to the refusals below
-    if (
-      is.null(termLabels) &&
-        !is.null(predictorNames) &&
-        anyDuplicated(predictorNames) == 0L &&
-        all(predictorNames %in% names(x.test))
-    ) {
-      x.test <- x.test[predictorNames]
-    }
-    refusePOSIXltColumns(x.test, predictorDataNames(x.train))
-    x.test <- densifyUnheldSparseColumns(x.test, x.train)
-    # captured before any re-expansion below: on the indicators route
-    # (factorLevels NULL, e.g. bart()'s x/y interface, which stores no
-    # level table) a test factor with different levels re-expands to a
-    # different column count than training's, and the mismatch is
-    # otherwise reported as a bare column-count error naming neither the
-    # factor nor its levels
-    isFactorCol <- vapply(x.test, is.factor, FALSE)
-    if (any(isFactorCol)) {
-      testFactorLevels <- lapply(x.test[isFactorCol], levels)
-    }
-    isSparseColumn <- vapply(x.test, isSparseDataFrameColumn, FALSE)
-    # the term replay: names an absent variable up front and rebuilds the
-    # given term labels on the test rows. A formula fit's training terms
-    # rebuild them with the training predvars, as predict.lm does, so a
-    # data-dependent basis means at a test row what it meant in training,
-    # whatever other rows the test set holds; a column they do not cover (a
-    # fit made from a data frame has none; a hazard fit appends its period) is
-    # read by its own name, never as code
-    trainTerms <- attr(x.train, "terms")
-    replayTerms <- function(data, labels) {
-      named <- labels
-      frame <- NULL
-      if (!is.null(trainTerms)) {
-        predictorOnly <- dropOffsetTerms(trainTerms)
-        refuseOutsideVariables(predictorOnly, data)
-        refuseMissingVariables(
-          columnsRead(predictorOnly),
-          data,
-          "test",
-          "the model"
-        )
-        frame <- model.frame(
-          evaluableTerms(predictorOnly),
-          data = data,
-          na.action = stats::na.pass
-        )
-        named <- labels[labels %not_in% names(frame)]
-      }
-      # without terms, the fit's names in the fit's places are read by place,
-      # whatever they are: an empty, missing or repeated name finds no column
-      # by itself
-      if (is.null(frame)) {
-        if (identical(names(data), named)) {
-          return(data)
-        }
-        if (anyNA(named) || !all(nzchar(named)) || anyDuplicated(named) > 0L) {
-          stop(
-            "some column names of 'x' were empty or repeated, so 'test' needs ",
-            "the same column names in the same order",
-            call. = FALSE
-          )
-        }
-      }
-      refuseMissingVariables(named, data, "test", "the model")
-      if (is.null(frame)) {
-        return(data[named])
-      }
-      frame[named] <- data[named]
-      frame[labels]
-    }
-    if (any(isSparseColumn)) {
-      # sparse columns ride to the engine unexpanded, coded over the training
-      # level table; the resulting container is preserved below. The model
-      # frame replay takes no S4 columns, so they are lifted out, the dense
-      # remainder replayed, and the columns the model uses re-attached.
-      if (is.null(factorLevels)) {
-        stop(
-          "a data-frame 'test' with sparse columns is read against a fit ",
-          "made from a data frame or a formula; give 'test' as a dgCMatrix, ",
-          "or its columns dense"
-        )
-      }
-      if (!is.null(termLabels)) {
-        sparseNames <- intersect(termLabels, names(x.test)[isSparseColumn])
-        denseLabels <- termLabels[termLabels %not_in% sparseNames]
-        sparseColumns <- x.test[sparseNames]
-        dense <- x.test[!isSparseColumn]
-        if (length(denseLabels) > 0L) {
-          x.test <- replayTerms(dense, denseLabels)
-          for (name in sparseNames) {
-            x.test[[name]] <- sparseColumns[[name]]
-          }
-          x.test <- x.test[termLabels]
-        } else {
-          x.test <- sparseColumns
-        }
-      }
-      x.test <- singleColumnsAsTrained(x.test, predictorNames, termLabels)
-      x.test <- mapFactorColumnsToTrainingLevels(
-        x.test,
-        predictorNames,
-        factorLevels
-      )
-      x.test <- makeCategoricalModelMatrix(x.test)
-    } else {
-      if (!is.null(termLabels)) {
-        x.test <- replayTerms(x.test, termLabels)
-      }
-      if (!is.null(factorLevels)) {
-        x.test <- singleColumnsAsTrained(x.test, predictorNames, termLabels)
-        # trained with factors unexpanded: code against the training levels
-        x.test <- mapFactorColumnsToTrainingLevels(
-          x.test,
-          predictorNames,
-          factorLevels
-        )
-        x.test <- makeCategoricalModelMatrix(x.test)
-      } else {
-        indicatorLevels <- attr(x.train, "indicator.levels")
-        if (!is.null(indicatorLevels)) {
-          x.test <- mapFactorColumnsToIndicatorLevels(
-            x.test,
-            indicatorLevels,
-            drop
-          )
-        }
-        # a number for a factor, whose one indicator may look like the column of
-        # a matrix, has been refused
-        x.test <- singleColumnsAsTrained(x.test, predictorNames, termLabels)
-        if (is.list(drop) && length(drop) == length(x.test)) {
-          refuseWiderTestColumns(x.test, drop)
-        }
-        # a fit with no drop record was made from a matrix, which drops no
-        # column, so no column of the test frame is dropped either: one
-        # constant on the test rows, as every column of a one-row frame is,
-        # is a value to predict at
-        x.test <- makeIndicatorModelMatrix(
-          x.test,
-          if (!is.null(drop)) drop else FALSE,
-          storage = "dense"
-        )
-      }
-    }
+    x.test <- readPredictorFrame(x.test, x.train, argument, training)
   }
   # a bare dgCMatrix test set takes the same resident path a mixed-container
   # test set's sparse columns already do (below), symmetric with a bare
@@ -4022,7 +4047,9 @@ validateXTest <- function(
     if (any(lengths(factorLevels) > 0L)) {
       stop(
         "a sparse matrix test set cannot supply values for a ",
-        "categorical training column; supply 'test' as a dense matrix or ",
+        "categorical training column; supply '",
+        argument,
+        "' as a dense matrix or ",
         "data frame instead"
       )
     }
@@ -4035,7 +4062,12 @@ validateXTest <- function(
   # getTrees) by construction; a container this call built from a data frame
   # was already coded against those tables, so it passes through untouched.
   if (inherits(x.test, "dbartsMixedMatrix") && !is.null(factorLevels)) {
-    x.test <- alignContainerFactorLevels(x.test, predictorNames, factorLevels)
+    x.test <- alignContainerFactorLevels(
+      x.test,
+      predictorNames,
+      factorLevels,
+      argument
+    )
   }
   # a sparse column's declared reference level means one thing to this
   # function's own densification (as.matrix.dbartsMixedMatrix, gated only
@@ -4073,7 +4105,13 @@ validateXTest <- function(
   }
 
   if (!identical(NCOL(x.test), numPredictors)) {
-    if (is.null(factorLevels) && !is.null(testFactorLevels)) {
+    if (is.null(factorLevels) && is.data.frame(given)) {
+      # a factor whose levels expand to another count of columns than
+      # training's is named, with its levels
+      testFactorLevels <- lapply(
+        Filter(is.factor, lapply(given, denseColumn)),
+        levels
+      )
       mismatched <- Filter(
         function(nm) {
           !identical(
@@ -4085,16 +4123,25 @@ validateXTest <- function(
       )
       if (length(mismatched) > 0L) {
         stop(
-          "'test' factor '",
+          "'",
+          argument,
+          "' factor '",
           mismatched[1L],
-          "' does not match training's indicator columns ('test' levels: ",
+          "' does not match training's indicator columns ('",
+          argument,
+          "' levels: ",
           quotedLevelList(testFactorLevels[[mismatched[1L]]]),
           "); give the test factor the training levels, factor(x, levels = ",
           "...), or fit with factors = \"categorical\""
         )
       }
     }
-    stop("number of columns in 'test' must be equal to that of 'x'")
+    stop(
+      "number of columns in '",
+      argument,
+      "' must be equal to that of ",
+      fitted
+    )
   }
   xIsNamed <- !is.null(predictorNames)
   testIsNamed <- !is.null(colnames(x.test))
@@ -4106,14 +4153,23 @@ validateXTest <- function(
     matchIndices <- match(predictorNames, colnames(x.test))
     if (any(is.na(matchIndices))) {
       stop(
-        "column names of 'test' do not match those of 'x': '",
+        "column names of '",
+        argument,
+        "' do not match those of ",
+        fitted,
+        ": '",
         toString(predictorNames[is.na(matchIndices)]),
-        "' present in 'x' but not in 'test' (whose columns are '",
+        "' present in ",
+        fitted,
+        " but not in '",
+        argument,
+        "' (whose columns are '",
         toString(colnames(x.test)),
         "')",
         formulaPrefixHint(
           predictorNames[is.na(matchIndices)],
-          colnames(x.test)
+          colnames(x.test),
+          argument
         )
       )
     }
@@ -4122,12 +4178,20 @@ validateXTest <- function(
     columnIndices <- seq.int(numPredictors)
     if (repeatedNames) {
       warning(
-        "'x' has repeated column names, so 'test' is matched by position",
+        fitted,
+        " has repeated column names, so '",
+        argument,
+        "' is matched by position",
         call. = FALSE
       )
     } else if (!xIsNamed && testIsNamed) {
       warning(
-        "'x' and 'test' are not both named; columns of 'test' will be matched by position",
+        fitted,
+        " and '",
+        argument,
+        "' are not both named; columns of '",
+        argument,
+        "' will be matched by position",
         call. = FALSE
       )
     } else if (xIsNamed && testIsNamed) {
@@ -7230,7 +7294,7 @@ refuseInteractionTerms <- function(modelTerms) {
 ## X.a, X.b), so a matrix of the unprefixed columns fails to match by name.
 ## When every missing name is a test column's name behind one common prefix,
 ## says so and says the two ways out; otherwise nothing is added.
-formulaPrefixHint <- function(missingNames, testNames) {
+formulaPrefixHint <- function(missingNames, testNames, argument) {
   prefixes <- vapply(
     missingNames,
     function(name) {
@@ -7250,8 +7314,12 @@ formulaPrefixHint <- function(missingNames, testNames) {
   paste0(
     "; a formula prefixes the columns of a matrix with its term, here '",
     prefixes[[1L]],
-    "', so name the columns of 'test' as the fit's (",
+    "', so name the columns of '",
+    argument,
+    "' as the fit's (",
     toString(missingNames),
-    "), or pass 'test' as an unnamed matrix to match by position"
+    "), or pass '",
+    argument,
+    "' as an unnamed matrix to match by position"
   )
 }

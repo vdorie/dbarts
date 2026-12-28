@@ -1595,16 +1595,24 @@ fitOne <- function(test = NULL) {
   )
 }
 fit.one <- fitOne()
-renamed <- "column names of 'test' do not match those of 'x': 'age' present in 'x' but not in 'test' (whose columns are 'inc')"
-for (other in list(
-  cbind(inc = x.one[1:5, 1L]),
-  data.frame(inc = x.one[1:5, 1L])
-)) {
-  expect_error(predict(fit.one, other), pattern = renamed, fixed = TRUE)
-  expect_error(fitOne(test = other), pattern = renamed, fixed = TRUE)
+other <- cbind(inc = x.one[1:5, 1L])
+renamed <- list(
+  list(
+    rows = other,
+    says = "column names of '%s' do not match those of 'x': 'age' present in 'x' but not in '%s' (whose columns are 'inc')"
+  ),
+  list(
+    rows = as.data.frame(other),
+    says = "'%s' data is missing variable required by the model: 'age'"
+  )
+)
+for (case in renamed) {
+  says <- function(argument) gsub("%s", argument, case$says, fixed = TRUE)
+  expect_error(predict(fit.one, case$rows), says("newdata"), fixed = TRUE)
+  expect_error(fitOne(test = case$rows), says("test"), fixed = TRUE)
   expect_error(
-    fit.one$fit$setTestPredictor(other),
-    pattern = renamed,
+    fit.one$fit$setTestPredictor(case$rows),
+    says("x.test"),
     fixed = TRUE
   )
 }
@@ -1623,7 +1631,7 @@ expect_identical(
   0L
 )
 
-# repeated names in the fit say so when 'test' is matched by position
+# repeated names in the fit say so when the new rows are matched by position
 x.rep <- cbind(a = runif(30L), a = runif(30L))
 fit.rep <- bart(
   x.rep,
@@ -1641,10 +1649,22 @@ warnings.rep <- captureWarnings(predict(fit.rep, x.rep[1:5, ]))
 expect_identical(length(warnings.rep), 1L)
 expect_identical(
   conditionMessage(warnings.rep[[1L]]),
-  "'x' has repeated column names, so 'test' is matched by position"
+  "'x' has repeated column names, so 'newdata' is matched by position"
 )
 
-rm(x.one, y.one, fitOne, fit.one, renamed, other, x.rep, fit.rep, warnings.rep)
+rm(
+  x.one,
+  y.one,
+  fitOne,
+  fit.one,
+  renamed,
+  other,
+  case,
+  says,
+  x.rep,
+  fit.rep,
+  warnings.rep
+)
 
 # ---- a named vector as newdata ----
 # a vector is one row whose names are the columns', so it is matched by name

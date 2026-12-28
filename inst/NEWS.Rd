@@ -201,17 +201,18 @@
       \item New predictors for a fit with a factor column come as a data
             frame, coded by label: \code{setPredictor(x)} with no
             \code{column} takes one (0.9-34 stopped on it), as do
-            \code{setTestPredictor} and \code{predict}. A numeric matrix
+            \code{setTestPredictor} and \code{predict}. All read it one
+            way: the variables by name, other columns ignored, and terms
+            such as \code{log(z)} computed. A numeric matrix
             is taken only where every predictor column is numeric, and is
             refused by name on a fit with a factor column; \code{predict}
             had read the codes of such a matrix as levels.
             \code{setData} reads its data the same way, a factor by label
             against the sampler's levels and the columns by name: fewer
             levels, another order and declared levels no row has are
-            taken, and a label the sampler never had is refused by name,
-            as is a column name that is not the sampler's, as
-            \code{predict} refuses one. \code{setPredictor(x)} refuses
-            such names too. A matrix with no column names is read by
+            taken, as is text for an ordered factor, and a label the sampler
+            never had is refused by name,
+            as is a column name that is not the sampler's. A matrix with no column names is read by
             position, as before. 0.9-34 refused another count of levels
             with rows and read reordered, renamed or replaced levels, and
             columns under other names, by position, so that the kept draws
@@ -373,7 +374,7 @@
             0.9-34 read it by position. An unnamed column is still taken.
       \item \code{$setPredictor} and \code{$setTestPredictor} given
             several columns match those of a data frame or a named matrix by
-            name, and refuse names that are not those of \code{column}.
+            name. A data frame may hold other columns too; a matrix may not.
       \item An offset given as a matrix is read as its vector where it has
             one column, or one row of a value for each row of the data, and
             is an error otherwise. A matrix of the \pkg{Matrix} package, as
@@ -699,10 +700,10 @@
             \code{$setTestPredictor} or \code{$setTestPredictorAndOffset}:
             their draws leave the offset out, as in 0.9-34, which did not say
             so. Give it with \code{$setTestOffset}, or \code{NULL} for none.
-      \item An \code{offset()} term in a formula is used, as in \code{lm}:
             \code{$predict} of such a sampler warns the same where
             \code{offset.test} is left out; \code{offset.test = NULL} says
             that the rows have none.
+      \item An \code{offset()} term in a formula is used, as in \code{lm}:
             it is added to any \code{offset} argument at fit time and
             evaluated on \code{test} and on \code{predict}'s
             \code{newdata}, which must then be data frames carrying its
