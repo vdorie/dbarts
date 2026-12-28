@@ -117,7 +117,7 @@ One slice update of x = log r a sweep, given the log means eta_i, the Polya-Gamm
   row having gone down. So a sweep at an r under 1e-6, drawn or held, also ends by summing the trees
   ([`workingResponseIsFar`](../../src/bartcore/model.hpp)), which leaves 3e-8.
 - **One evaluation** costs a log-gamma for each distinct positive count, tallied when the counts, their weights or the
-  rows in change, and a product or two a row ([`LogProductSum`](../../src/bartcore/logsum.hpp)). From r = 100 the ratio of
+  rows in change, and a product or two a row ([`LogProductSum`](../../src/bartcore/logsum.hpp)). From r = 7.5 the ratio of
   gammas is taken from Stirling's series, which does not lose the digits the difference of two log-gammas would
   ([`LogRisingRatio`](../../src/bartcore/model.hpp)).
 - **The prior** is stated once, with its draw, the start of a chain (8) and the r at which the cost of a weighted count is

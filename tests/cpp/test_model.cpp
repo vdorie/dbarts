@@ -10378,22 +10378,63 @@ static void testNBShapeDensityMatchesRowSums() {
   printf("ok: nb shape density against the rows' own logs\n");
 }
 
-/// The count term of that density against its product of units,
-/// sum_{j < c} log(1 + j / r): on both sides of the switch to Stirling's
-/// series, and at shapes so large that the log-gammas would leave it no digits.
+/// The product of units log[Gamma(r + c) / (Gamma(r) r^c)] at a whole \p c,
+/// sum_{j < c} log(1 + j / r), summed with the additions' errors carried.
+static double logRisingRatioByUnits(double r, double c) {
+  double sum = 0.0, lost = 0.0;
+  for (double j = 0.0; j < c; ++j) {
+    const ddouble::DD s = ddouble::twoSum(sum, std::log1p(j / r));
+    sum = s.hi;
+    lost += s.lo;
+  }
+  return sum + lost;
+}
+
+/// The count term of that density against its product of units: on both sides
+/// of the switch to Stirling's series, and at shapes so large that the
+/// log-gammas would leave it no digits.
 static void testLogRisingRatio() {
+  const double from = misc::kStirlingFrom;
   double worst = 0.0;
-  for (double r : {1e-9, 0.04, 0.9, 12.0, 99.99, 100.0, 317.0, 1e5, 1e9, 1e15})
+  for (double r : {1e-9, 0.04, 0.9, 5.0, std::nextafter(from, 0.0), from, 12.0,
+                   30.0, 99.99, 317.0, 1e5, 1e9, 1e15})
     for (double c : {1.0, 2.0, 5.0, 40.0, 700.0, 20000.0}) {
-      double expected = 0.0;
-      for (double j = 0.0; j < c; ++j) expected += std::log1p(j / r);
+      const double expected = logRisingRatioByUnits(r, c);
       const double gap =
         std::fabs(LogRisingRatio(r, std::log(r))(c) - expected);
       worst = std::max(worst, gap / (c + expected));
     }
   printf("  nb count term: largest gap %.3g of the count\n", worst);
-  check(worst < 1e-13, "nb shape density: the count term at every size of r");
+  check(worst < 1e-14, "nb shape density: the count term at every size of r");
   printf("ok: nb count term\n");
+}
+
+/// A row's log-likelihood against its count term's product of units, at shapes
+/// from small to so large that the difference of two log-gammas would be off by
+/// 1e-6.
+static void testNBLogLikelihoodAcrossShapes() {
+  const std::vector<double> y = {0.0, 1.0, 4.0, 60.0, 2000.0};
+  const std::vector<double> logMean = {-1.0, 0.5, 1.2, 4.0, 7.7};
+  const std::size_t n = y.size();
+  std::vector<double> fits(n), out(n);
+  double worst = 0.0;
+  for (double r : {0.3, 7.0, 8.0, 50.0, 1e4, 1e9}) {
+    NBResponse response(y.data(), nullptr, n, r);
+    for (std::size_t i = 0; i < n; ++i)
+      fits[i] = logMean[i] - response.fitShift();
+    response.computeLogLikelihood(fits.data(), 1.0, n, out.data());
+    for (std::size_t i = 0; i < n; ++i) {
+      const double perShape = std::log1p(std::exp(logMean[i]) / r);
+      const double expected = logRisingRatioByUnits(r, y[i]) -
+                              misc_logGamma(y[i] + 1.0) +
+                              y[i] * (logMean[i] - perShape) - r * perShape;
+      worst = std::max(worst, std::fabs(out[i] - expected) /
+                                (1.0 + y[i] * std::log(2.0 + y[i])));
+    }
+  }
+  printf("  nb log-likelihood: largest gap %.3g of the count\n", worst);
+  check(worst < 1e-13, "nb log-likelihood: the density at every size of r");
+  printf("ok: nb log-likelihood across shapes\n");
 }
 
 /// logLikelihoodAtScaledFits against computeLogLikelihood's rows, on binary
@@ -12867,6 +12908,7 @@ void runModelTests(ext_rng* rng) {
   testLogProductSumEdges();
   testNBShapeDensityMatchesRowSums();
   testLogRisingRatio();
+  testNBLogLikelihoodAcrossShapes();
   testLogisticScaledLikelihoodRange();
   testTResidualDfReadsLogLambda();
   testNBShapePrior();

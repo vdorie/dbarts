@@ -29,6 +29,7 @@
 #include <external/random.h>
 #include <external/stats.h> // ext_dnorm, ext_pnorm for the log-likelihood channel
 #include <misc/stats.h>
+#include <misc/stirling.hpp>
 #include <misc/studentT.hpp>
 #include <misc/linearAlgebra.h>
 
@@ -7463,32 +7464,24 @@ struct NBShapePrior {
 /// c -> log[Gamma(r + c) / (Gamma(r) r^c)] at one r > 0, the part of a
 /// negative-binomial log density in r that a count c >= 0 brings. It is near
 /// c^2 / (2 r) for a large r, where the log-gammas it is the difference of are
-/// near r log r; from seriesFrom on, Stirling's series takes that size out ahead
-/// of the subtraction.
+/// near r log r; from kStirlingFrom on, Stirling's series takes that size out
+/// ahead of the subtraction.
 class LogRisingRatio {
 public:
   /// \p logR is the log of \p r.
   LogRisingRatio(double r, double logR)
-    : r_(r), logR_(logR), usesSeries_(r >= seriesFrom),
-      atR_(usesSeries_ ? seriesTail(r) : misc_logGamma(r)) {}
+    : r_(r), logR_(logR), usesSeries_(r >= misc::kStirlingFrom),
+      atR_(usesSeries_ ? misc::stirlingTail(r) : misc_logGamma(r)) {}
 
   double operator()(double c) const {
     const double sum = r_ + c;
     if (usesSeries_)
-      return (sum - 0.5) * std::log1p(c / r_) - c + (seriesTail(sum) - atR_);
+      return (sum - 0.5) * std::log1p(c / r_) - c +
+             (misc::stirlingTail(sum) - atR_);
     return misc_logGamma(sum) - atR_ - c * logR_;
   }
 
-  static constexpr double seriesFrom = 100.0;
-
 private:
-  /// log Gamma(z) - [(z - 1/2) log z - z + log(2 pi) / 2], off by less than
-  /// 1 / (1680 z^7).
-  static double seriesTail(double z) {
-    const double inverse = 1.0 / z, square = inverse * inverse;
-    return inverse * (1.0 / 12.0 - square * (1.0 / 360.0 - square / 1260.0));
-  }
-
   double r_, logR_;
   bool usesSeries_;
   double atR_;  // the log-gamma at r, or its series' tail
@@ -7906,12 +7899,12 @@ public:
   /// log-odds form with psi = log mu - log r:
   ///   lgamma(y+r) - lgamma(r) - lgamma(y+1) + y log p + r log(1 - p),
   /// using the stable log p = -log(1 + e^{-psi}), log(1 - p) = -log(1 + e^psi),
-  /// times the row's count: its copies' sum. A row out, masked or of count 0,
-  /// is NaN.
+  /// and LogRisingRatio for the first two, which cancel at a large r, times the
+  /// row's count: its copies' sum. A row out, masked or of count 0, is NaN.
   void computeLogLikelihood(const double* totalFits, double,
                             std::size_t numObservations,
                             double* out) const override {
-    double lgammaR = misc_logGamma(r_);
+    const LogRisingRatio risingRatio(r_, logR_);
     for (std::size_t i = 0; i < numObservations; ++i) {
       if (!isActive(i)) {
         out[i] = std::numeric_limits<double>::quiet_NaN();
@@ -7919,7 +7912,7 @@ public:
       }
       double psi = totalFits[i] + anchor(i);
       double y = y_[i];
-      out[i] = misc_logGamma(y + r_) - lgammaR - misc_logGamma(y + 1.0) -
+      out[i] = risingRatio(y) + y * logR_ - misc_logGamma(y + 1.0) -
                y * logOnePlusExp(-psi) - r_ * logOnePlusExp(psi);
       if (weights_ != nullptr) out[i] *= weights_[i];
     }
