@@ -12296,6 +12296,12 @@ The rule: no label over a whole study. When "better" or "worse" may be written i
 Not built (board: evaluation-counts). See also: [dec-B1101], [dec-B1102], [dec-B1103].
 Record: scratch/count-bed/synthesis/design.md; scratch/rulings-2026-12-28.md. Marked: ruled by the maintainer, 2026-12-28. [dec-B1104]
 
+**Over the real sets of counts the average difference decides, with the signed ranks beside it**
+The evaluation of counts scores two versions on about 50 real sources of 500 rows or more, one difference a source. Shown: (a) the mean and its t interval decide whether a version predicted better, Wilcoxon's signed-rank estimate is printed beside, and every outcome on which a version clearly did worse is named, recommended; (b) the signed ranks decide, the mean beside. Told: Boulesteix et al. (2015) print both tests over 50 sets; Demsar (2006) prefers the ranks, since one odd set can sway a mean. Simulated with 40 sets: a little better on 36 and much worse on 4, the ranks said better in 95 percent of runs, the mean never; a little worse on 39 and far better on one, the ranks said worse in about half, the mean detected nothing. The maintainer, 2026-12-28: "I'd say (a), but why are you only comparing two priors? Does that include multiple parameterizations?"
+The rule: (a), as for other outcomes. The alternative was (b). The cost is that one extreme set can hide a small steady difference; both numbers in print show it. His questions are open: what is compared is put to him once the design is fixed.
+Not built (board: evaluation-counts). See also: [dec-B1101], [dec-B1104].
+Record: scratch/count-bed/synthesis/design.md; scratch/rulings-2026-12-28.md. Marked: ruled by the maintainer, 2026-12-28. [dec-B1105]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
