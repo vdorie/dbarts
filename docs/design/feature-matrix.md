@@ -224,6 +224,8 @@ not on all; a refusal below is `M`, a thing not built, but the last rule's, whic
   splits on the one set of cut points each column has ([`ColumnStore::build`](../../src/bartcore/data.hpp)).
 - **Test rows** given at creation follow the test-fits column: several forests refuse them at
   `dbarts()` and `bart()` alike, and `extract(type = "forest", sample = "test")` with them ([f15]).
+  Every family that takes test rows, or new rows at `predict()`, takes them as
+  [`at()`](../../R/at.R) too ([at.md](at.md)).
   Where they are taken, a run's last test fits are what `$predict` returns at those rows from the
   current trees, for constant and linear leaves. A hetero sampler's `$predict` returns the
   variances beside the means, from its kept trees and from the current ones alike

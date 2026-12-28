@@ -844,6 +844,13 @@
             \code{offset} given there replaces the fit's own. On a hazard fit
             \code{type = "survival"} gives one curve for each subject there
             and needs the trees.
+      \item \code{\link{at}} gives results at a fit's own rows with some
+            variables changed, without building those rows:
+            \code{predict(fit, at(z = list(0, 1)))}, or
+            \code{test = at(z = 1 - z)} when the model is fit. The result
+            has one more dimension, labeled by the values set. In a sampler
+            made by \code{dbarts}, such test rows follow the training rows
+            when \code{$setPredictor} changes those.
       \item \code{pdbart} and \code{pd2bart} take \code{type}
             (\code{"auto"}: the link scale, 0.9-34's, except the mean
             response on hurdle fits and survival at the median survival
