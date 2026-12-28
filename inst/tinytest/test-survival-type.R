@@ -163,15 +163,15 @@ for (call in list(
     fixed = TRUE
   )
 }
-for (bad in list(0, -1, NA, Inf, numeric(0L))) {
+for (bad in list(0, -1, NA, Inf, numeric(0L), "2", factor(c(5, 7)))) {
   expect_error(
     extract(aft, "survival", times = bad),
-    "'times' must be finite and positive",
+    "'times' must be numbers, finite and positive",
     fixed = TRUE
   )
   expect_error(
     predict(hazard, x.new, type = "survival", times = bad),
-    "'times' must be finite and positive",
+    "'times' must be numbers, finite and positive",
     fixed = TRUE
   )
 }
@@ -230,6 +230,65 @@ expect_error(
   predict(hazard, x.new, type = "survival", n.threads = 0L),
   "'n.threads' must be a single positive integer"
 )
+
+# ---- the rows of the other types, one for each subject and period, are refused
+# ---- on a hazard fit, whose subjects still answer
+periodRows <- "'newdata' has a 'period' column; for type = \"survival\""
+for (rows in list(
+  subjectPeriods,
+  as.data.frame(subjectPeriods),
+  cbind(x.new, period = 1)
+)) {
+  expect_error(
+    predict(hazard, rows, type = "survival"),
+    periodRows,
+    fixed = TRUE
+  )
+}
+expect_equal(dim(predict(hazard, x.new, type = "survival")), c(12L, 4L, 4L))
+# a predictor of that name never reaches a fit; an offset written on one does,
+# and its rows have to hold it
+if (requireNamespace("survival", quietly = TRUE)) {
+  d <- data.frame(
+    x1 = x[, 1L],
+    time = rep(1:4, length.out = n),
+    status = status,
+    period = rep(1:3, length.out = n)
+  )
+  hazardOf <- function(formula) fitOf(formula, d, family = "hazard")
+  for (formula in list(
+    survival::Surv(time, status) ~ x1 + period,
+    survival::Surv(time, status) ~ x1 + log(period)
+  )) {
+    expect_error(hazardOf(formula), "rename the predictor 'period'")
+  }
+  expect_error(
+    predict(
+      hazardOf(survival::Surv(time, status) ~ x1),
+      d[1:3, ],
+      type = "survival"
+    ),
+    periodRows,
+    fixed = TRUE
+  )
+  onOffset <- hazardOf(survival::Surv(time, status) ~ x1 + offset(period / 10))
+  expect_equal(
+    predict(onOffset, d[1:3, ], type = "survival"),
+    extract(onOffset, "survival")[,, 1:3],
+    check.attributes = FALSE
+  )
+  onBasis <- hazardOf(
+    survival::Surv(time, status) ~ forest(x1) +
+      forest(x1, basis = I(period / 3))
+  )
+  expect_equal(
+    predict(onBasis, d[1:3, ], type = "survival"),
+    extract(onBasis, "survival")[,, 1:3],
+    check.attributes = FALSE
+  )
+  rm(d, hazardOf, onOffset, onBasis)
+}
+
 expect_warning(
   extract(aft, "survival", times = 1, wrong = 1),
   "wrong"

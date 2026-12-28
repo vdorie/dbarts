@@ -4582,6 +4582,9 @@ hazardSurvivalProbabilities <- function(
   periods <- object$periods
   K <- length(periods)
   times <- readSurvivalTimes(if (is.null(times)) periods else times)
+  if (!is.null(newdata)) {
+    refusePeriodRows(object, newdata)
+  }
 
   rows <- NULL
   # the fit's own subjects whose offset has a missing value, answered by
@@ -4775,6 +4778,32 @@ hazardSurvivalProbabilities <- function(
   padPredictedRows(nameObservationMargin(out, rows$keptNames), rows)
 }
 
+# The rows every other type takes on a hazard fit, one for each subject and
+# period, would each be read as a subject here. No predictor is named 'period',
+# but an offset or a basis may be written on such a variable, and 'newdata' then
+# has to hold it.
+refusePeriodRows <- function(object, newdata) {
+  if ("period" %not_in% hazardPredictorNames(newdata)) {
+    return(invisible(NULL))
+  }
+  data <- object$fit$data
+  read <- c(
+    all.vars(predictorAttr(data, "terms")),
+    all.vars(dataWritten(data, "offset")$formula),
+    unlist(lapply(fitBasisTerms(object), function(term) {
+      if (!is.null(term)) columnsRead(basisTerms(term))
+    }))
+  )
+  if ("period" %not_in% read) {
+    stop(
+      "'newdata' has a 'period' column; for type = \"survival\" give one row ",
+      "for each subject, without 'period'",
+      call. = FALSE
+    )
+  }
+  invisible(NULL)
+}
+
 # The per-(subject, period) hazard draws at n subjects' coded person-period
 # rows (period-major), uncombined with the chain margin a one-chain fit keeps.
 # A single-forest fit replays its trees at the rows; a several-forest fit has
@@ -4819,7 +4848,14 @@ hazardSubjectBases <- function(
     refuseReplacedBasis(
       object$fit,
       "the training subjects",
-      paste("give them through", basesArgument(length(fitForestBases(object))))
+      # extract(), which comes here too, takes no 'bases'
+      paste(
+        "give them through",
+        basesArgument(
+          length(fitForestBases(object)),
+          "predict(fit, type = \"survival\", bases = )"
+        )
+      )
     )
     return(lapply(
       fitForestBases(object),
@@ -4895,11 +4931,15 @@ hazardPredictRows <- function(
 
 # The 'times' of type = "survival", as numbers.
 readSurvivalTimes <- function(times) {
-  times <- as.double(times)
-  if (length(times) == 0L || any(!is.finite(times)) || any(times <= 0)) {
-    stop("'times' must be finite and positive", call. = FALSE)
+  if (
+    !is.numeric(times) ||
+      length(times) == 0L ||
+      any(!is.finite(times)) ||
+      any(times <= 0)
+  ) {
+    stop("'times' must be numbers, finite and positive", call. = FALSE)
   }
-  times
+  as.double(times)
 }
 
 # The survival-probability draws predict and extract give for type =

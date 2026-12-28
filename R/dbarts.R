@@ -2529,10 +2529,6 @@ drawPriorPredictive <- function(
     )
   }
   type <- match.arg(type)
-  n.samples <- coerceOrError(n.samples, "integer")[1L]
-  if (is.na(n.samples) || n.samples <= 0L) {
-    stop("'n.samples' must be a positive integer")
-  }
   isMultinomial <- samplerCarriesCounts(sampler)
   # with no x.test the draws are at the training rows in full, as the
   # posterior's are: at the training offset unless one is given, and below at
@@ -2623,7 +2619,8 @@ drawPriorPredictive <- function(
         "samplePriorPredictive does not support residual variance prior ",
         "class '",
         class(residPrior)[1L],
-        "'"
+        "'",
+        call. = FALSE
       )
     }
   }
@@ -4364,6 +4361,10 @@ dbartsSampler <- setRefClass(
       n.threads = control@n.threads
     ) {
       "Draws of the prior the sampler runs under, made on a private copy: at x.test, or with none at the training rows, n.samples independent draws of the expected response (type \"ev\") or of data (type \"ppd\"). The sampler is left as it was."
+      n.samples <- coerceOrError(n.samples, "integer")[1L]
+      if (is.na(n.samples) || n.samples <= 0L) {
+        stop("'n.samples' must be a positive integer")
+      }
       drawPriorPredictive(
         .self,
         x.test,

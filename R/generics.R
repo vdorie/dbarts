@@ -2900,9 +2900,10 @@ resolveForestBases <- function(
 }
 
 # How a stop says to give 'bases'.
-basesArgument <- function(numForests) {
+basesArgument <- function(numForests, argument = "'bases ='") {
   paste0(
-    "'bases =' (a length-",
+    argument,
+    " (a length-",
     numForests,
     " list, or the bare value when only one forest carries a basis)"
   )

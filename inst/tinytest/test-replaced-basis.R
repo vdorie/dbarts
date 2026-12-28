@@ -237,11 +237,24 @@ if (requireNamespace("survival", quietly = TRUE)) {
     )
     ownNew <- predict(fit, rows, type = "survival")
     ownTraining <- extract(fit, type = "survival")
+    offset <- c(NA, seq_len(39L) / 40)
+    ownOffset <- extract(
+      fit,
+      type = "survival",
+      offset = offset,
+      na.action = na.omit
+    )
     held <- model.frame(fit$fit$data)[["(basis.I(x2 * perUnit))"]]
     fit$fit$setForestBasis(2L, held * 3)
     expect_error(predict(fit, rows, type = "survival"), isReplaced)
     expect_error(extract(fit, type = "survival"), isReplaced)
     expect_error(extract(fit, type = "survival"), "the training subjects")
+    # extract() takes no 'bases', so it names the call that does
+    expect_error(
+      extract(fit, type = "survival"),
+      "give them through predict(fit, type = \"survival\", bases = )",
+      fixed = TRUE
+    )
     expect_error(curve(fit, type = "survival", times = 2), isReplaced)
     expect_error(predict(fit, cbind(rows, period = 1L)), isReplaced)
     expect_equal(
@@ -251,6 +264,16 @@ if (requireNamespace("survival", quietly = TRUE)) {
     expect_equal(
       predict(fit, type = "survival", bases = list(NULL, subjects$x2)),
       ownTraining
+    )
+    expect_equal(
+      predict(
+        fit,
+        type = "survival",
+        bases = subjects$x2,
+        offset = offset,
+        na.action = na.omit
+      ),
+      ownOffset
     )
     fit$fit$setForestBasis(2L, held)
     expect_equal(predict(fit, rows, type = "survival"), ownNew)

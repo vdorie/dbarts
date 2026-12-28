@@ -63,6 +63,17 @@ invisible(sampler.gauss$samplePriorPredictive(n.samples = 25L, type = "ppd"))
 expect_identical(sampler.gauss$predict(x), fitsBefore)
 expect_identical(sampler.gauss$getSigmas(), sigmasBefore)
 
+# a bad count is refused in the method's own name
+refusal <- tryCatch(
+  sampler.gauss$samplePriorPredictive(n.samples = 0),
+  error = identity
+)
+expect_equal(
+  conditionMessage(refusal),
+  "'n.samples' must be a positive integer"
+)
+expect_true(grepl("samplePriorPredictive", deparse(conditionCall(refusal))))
+
 # (c) seeding semantics. Successive calls are independent by default: each
 # call constructs its private sampler fresh, seeding the engine RNG from
 # R's stream when the control's seed is NA

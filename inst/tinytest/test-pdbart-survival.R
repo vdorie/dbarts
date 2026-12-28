@@ -301,7 +301,7 @@ expect_error(
 )
 expect_error(
   dbarts::pdbart(aftFit, times = -1, pl = FALSE),
-  "'times' must be finite and positive"
+  "'times' must be numbers, finite and positive"
 )
 # a hazard sampler's rows are person-period rows; an aft sampler takes the
 # log-time scale when named

@@ -562,15 +562,8 @@ pdbart.checkAveraging <- function(
   caller,
   times = NULL
 ) {
-  if (
-    !is.null(times) &&
-      (!is.numeric(times) ||
-        length(times) == 0L ||
-        anyNA(times) ||
-        any(!is.finite(times)) ||
-        any(times <= 0))
-  ) {
-    stop("'times' must be finite and positive", call. = FALSE)
+  if (!is.null(times)) {
+    readSurvivalTimes(times)
   }
   if (!is.character(type) || length(type) != 1L || is.na(type)) {
     stop("'type' must be a single string", call. = FALSE)
