@@ -12077,6 +12077,12 @@ The coordinator's reading: every call that predicts at new rows on such a fit fo
 Not built (board: replaced-basis-stop). See also: [dec-B1092], [dec-B1060].
 Record: scratch/close-out-2026-12-27/rulings.md; check/C101.md there. Marked: ruled by the maintainer, 2026-12-27. [dec-B1096]
 
+**New rows' weights are worked out by running the user's weights expression on them, as stan4bart does, and dbarts comes to it before 1.0-0**
+For predictive draws at new rows stan4bart runs the fit's `weights` expression on them; dbarts does so unless the expression calls a function of the user's whose code could hold a value for each training row, and then draws at weight 1 with a warning, wrongly for a short table on small data (60 rows). 0.0-13 and 0.9-34 drew at weight 1 with no message. Shown: (a) keep stan4bart's way and bring dbarts to it, recommended; (b) give stan4bart dbarts' way. The maintainer, 2026-12-27: "(a)"
+The rule: (a). A function that gives the training rows' own values at new rows still draws at weight 1 with a warning, in both. The alternative was (b). The cost is that stan4bart runs a user's function six times a fit (0.0-13: seven); dbarts keeps to one run at the fit (dec-B351), or the question comes back to the maintainer.
+stan4bart's side is built (dec-A733's entry and before it); dbarts' is not (board: new-rows-weight-tables, with the two rare terms in which stan4bart takes the training rows' weights with no message). See also: [dec-B901], [dec-B1060], [dec-B351].
+Record: scratch/close-out-2026-12-27/rulings.md; check/C113.md and C110.md there. Marked: ruled by the maintainer, 2026-12-27. [dec-B1097]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
