@@ -790,10 +790,13 @@ void testMarksThroughTheLoop() {
   printf("ok: pgrows, marks through the loop\n");
 }
 
-/// Counts so even that a drawn r stands near their mean, so that their log-odds
-/// are near 0 where kEvenCountsScale brings their shapes past the step's floor.
-const std::initializer_list<double> kEvenCounts = {95, 104, 100, 109, 92};
-constexpr double kEvenCountsScale = 40.0;
+/// Counts of mean 100 with 4.5 times a Poisson count's variance, which holds a
+/// drawn r near 30 whatever its prior's tail: their log-odds stay below the
+/// pieces' edge where kSpreadCountsScale brings their shapes past the step's
+/// floor. Nearly Poisson counts would let r run up, to rows of many pieces, and
+/// under a test's widening such a row is drawn again without end.
+const std::initializer_list<double> kSpreadCounts = {70, 128, 100, 118, 84};
+constexpr double kSpreadCountsScale = 40.0;
 
 /// nbinom at rows the rule steps where they are not marked, the fits held.
 /// Where r is held a refresh steps the rows the last one drew; where it is drawn
@@ -801,14 +804,14 @@ constexpr double kEvenCountsScale = 40.0;
 /// row, none by the step, and again after a close call; the marks go in at every
 /// row, and stay at one out of the likelihood.
 void testDrawnShapeDrawsFresh() {
-  const std::vector<double> counts = cycled(kEvenCounts);
+  const std::vector<double> counts = cycled(kSpreadCounts);
   const std::vector<double> fits(loopN, 0.0);
   ext_rng* rng = seeded(71u);
   NBResponse held(counts.data(), nullptr, loopN, 100.0);
   NBResponse drawn(counts.data(), nullptr, loopN, -1.0);
   for (NBResponse* response : {&held, &drawn})
     response->polyaGammaRows()->setTestSettings(
-      LatentTestSettings{.regionScale = kEvenCountsScale}
+      LatentTestSettings{.regionScale = kSpreadCountsScale}
     );
   held.refreshLatents(rng, fits.data(), 1.0);
   held.refreshLatents(rng, fits.data(), 1.0);
@@ -820,7 +823,7 @@ void testDrawnShapeDrawsFresh() {
     for (std::size_t i = 0; i < loopN; ++i) {
       everyRow = everyRow && drawn.latents()[i] != before[i];
       numSteppable += pg::stepCostsLess(
-        kEvenCountsScale * (counts[i] + drawn.shape()),
+        kSpreadCountsScale * (counts[i] + drawn.shape()),
         std::fabs(TestPeer::anchor(drawn, i))
       );
     }
@@ -842,7 +845,7 @@ void testDrawnShapeDrawsFresh() {
   );
 
   drawn.polyaGammaRows()->setTestSettings(
-    LatentTestSettings{.widen = 0.05, .regionScale = kEvenCountsScale}
+    LatentTestSettings{.widen = 0.05, .regionScale = kSpreadCountsScale}
   );
   const std::uint64_t closeBefore = drawn.polyaGammaRows()->counts().closeCalls;
   for (int sweep = 0; sweep < 200; ++sweep) refresh();
@@ -1766,7 +1769,7 @@ void testFreshAfterChange() {
     ext_rng_destroy(rng);
   }
 
-  const std::vector<double> nbCounts = cycled(kEvenCounts, samplerN);
+  const std::vector<double> nbCounts = cycled(kSpreadCounts, samplerN);
   SamplerOptions options;
   options.numTrees = 5;
   options.shape = -1.0;
@@ -1774,7 +1777,8 @@ void testFreshAfterChange() {
   ConstantLeafSampler nb(data.x.data(), nbCounts.data(), samplerN, 2, nullptr,
                          nullptr, ResponseFamily::nbinom, 1.0, 3.0, 1.0,
                          options, &rng);
-  nb.setLatentTestSettings(LatentTestSettings{.regionScale = kEvenCountsScale});
+  nb.setLatentTestSettings(
+    LatentTestSettings{.regionScale = kSpreadCountsScale});
   check(stepsPerSweep(nb, 30) == std::vector<std::uint64_t>(30, 0),
         "pgrows: at a drawn negative-binomial shape no row steps");
   ext_rng_destroy(rng);
