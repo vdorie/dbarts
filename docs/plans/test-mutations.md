@@ -1,9 +1,12 @@
 # test-mutations: at(), test rows stated as the training rows with a difference
 
-Status: PLANNED 2026-12-13 on main 0db6eb9cb, not built; revised the same day from its blind critique (sound with
+Status: S1 BUILT 2026-12-28 on main 13bf8ee34; S1L, S2 and S3 open. The surface rule as built is in
+[at.md](../design/at.md), which holds where this plan differs from it.
+
+Planned 2026-12-13 on main 0db6eb9cb; revised the same day from its blind critique (sound with
 changes; scratch/tm-crit/report.md, [Critique and revision](#critique-and-revision)); the four calls a user sees
 ruled by the maintainer the same day (dec-B941 to dec-B944, [Calls ruled by the
-maintainer](#calls-ruled-by-the-maintainer)). Ready to build S1. The surface is ruled (dec-B906 to dec-B909,
+maintainer](#calls-ruled-by-the-maintainer)). The surface is ruled (dec-B906 to dec-B909,
 dec-B941 to dec-B944); the rest are planner's calls with their alternatives. All four slices land in 1.0-0
 (dec-B1055). The code it cites is of 2026-12-13, and some of it has moved since: check each slice's premises on
 main before its build. Amended 2026-12-27: gp leaves are out of the package (dec-B1098), and the slices below no
