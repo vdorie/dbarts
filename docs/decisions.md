@@ -6825,7 +6825,7 @@ Under [dec-B1089] and [dec-B1094]. On main (pull request 225, at da5bfba2f). No 
 6. [Builder] $predict()'s warning and run()'s are one, once a sampler for the two together, and `offset.test = NULL` written out silences it. The alternative was one for each.
 7. [Builder] A lacking column reads "'x' has no column 'z', which the model needs". The alternative was the old words.
 8. [Builder] A fit made from a matrix takes a data frame with sparse columns in predict(), as $setPredictor() did. The alternative was to refuse both.
-9. [Coordinator] The setter of a data frame is slower and lands so: 129 to about 216 microseconds at 2 columns, 371 to about 523 at 22, on the laptop; one row of $predict() went from about 330 to 160, and from 950 to 310. A vector given with `column =` costs what it did. The alternative was a second, faster path for the setter.
+9. [Coordinator] The setter of a data frame is slower and lands so: 129 to about 216 microseconds at 2 columns, 371 to about 523 at 22, on the laptop; one row of $predict() went from about 330 to 160, and from 950 to 310. A vector given with `column =` costs what it did. On the x86 machine, idle, 1,000 rows: the setter 212 to 362 at 2 columns and 692 to 926 at 22; one row of $predict() 517 to 261 and 1,499 to 486. The alternative was a second, faster path for the setter.
 Not changed, to be filed: a date-time given for a Date column is read as seconds with no message, as in lm; one column given for one by `column =` is taken whatever its name.
 Record: scratch/frame-by-name/ledger.md (27 calls); the review in scratch/agent-reports. See also: [dec-B478], [dec-B1089], [dec-B1094]. Marked: blank. [dec-A744]
 
