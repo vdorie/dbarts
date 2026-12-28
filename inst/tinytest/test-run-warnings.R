@@ -214,6 +214,33 @@ untrace("runWithBurnIn", where = asNamespace("dbarts"))
 expect_true(grepl("monotone leaf-order count", message))
 expect_identical(fits, 1L)
 
+# as it does where the first part fails after its runs
+packaged <- 0L
+failFirst <- function() {
+  packaged <<- packaged + 1L
+  if (packaged == 1L) {
+    stop("the first part fails")
+  }
+}
+trace(
+  "packageBartResults",
+  tracer = bquote(.(failFirst)()),
+  print = FALSE,
+  where = asNamespace("dbarts")
+)
+order <- character()
+withCallingHandlers(
+  tryCatch(hurdle(), error = function(e) {
+    order <<- c(order, conditionMessage(e))
+  }),
+  dbartsSlowCountWarning = function(w) {
+    order <<- c(order, "slow count")
+    invokeRestart("muffleWarning")
+  }
+)
+untrace("packageBartResults", where = asNamespace("dbarts"))
+expect_identical(order, c("slow count", "the first part fails"))
+
 countHooks(slowSeconds)
 
 # k grows without bound in both parts, and that is said once

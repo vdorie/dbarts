@@ -4385,7 +4385,7 @@ bart2Hurdle <- function(
     zeroCall$warm.start <- quote(warm.start)
   }
   # a warning of the two parts' runs is given once, after both, or before the
-  # error or interrupt that ends the second; under warn = 2 it is not held
+  # error or interrupt that ends one; under warn = 2 it is not held
   held <- list()
   hold <- function(w) {
     if (getOption("warn") < 2L) {
@@ -4393,61 +4393,61 @@ bart2Hurdle <- function(
       invokeRestart("muffleWarning")
     }
   }
-  zero <- withCallingHandlers(
-    withDonorExpression(
-      eval(zeroCall, partEnvironment(donors$zero)),
-      matchedCall,
-      warm.start,
-      "zero"
-    ),
-    dbartsSlowCountWarning = hold,
-    dbartsKDivergenceWarning = hold
-  )
+  withCallingHandlers(
+    {
+      zero <- withDonorExpression(
+        eval(zeroCall, partEnvironment(donors$zero)),
+        matchedCall,
+        warm.start,
+        "zero"
+      )
 
-  positiveCall <- restoreConsolidated(redirectCall(
-    matchedCall,
-    dbarts::bart,
-    callFormals = formals(dbarts::bart)
-  ))
-  positiveCall[hurdleIngestedArguments] <- NULL
-  positiveCall$formula <- parts$positive
-  # the residual prior is live on this half alone, and it has one home, so it
-  # reaches the component on the family object rather than through a retired
-  # spelling restored beside it - which the component would refuse as a
-  # residual prior written twice
-  positiveCall[c("resid.prior", "sigdf", "sigquant")] <- NULL
-  positiveCall$family <- if (is.null(residPrior)) {
-    "gaussian"
-  } else {
-    gaussian(sigma = residPrior)
-  }
-  positiveCall$weights.type <- "frequency"
-  positiveCall["seed"] <- list(seeds[[2L]])
-  positiveCall$keepTrees <- control@keepTrees
-  # the thread-budget warning is once per session, and the zero component
-  # already raised it and the not-used warning for the same arguments
-  if (!is.null(warm.start)) {
-    positiveCall$warm.start <- quote(warm.start)
-  }
-  positive <- withDonorExpression(
-    withCallingHandlers(
-      eval(positiveCall, partEnvironment(donors$positive)),
-      warning = function(w) {
-        if (
-          isExcessThreadsWarning(w) ||
-            inherits(w, "dbartsControlNotUsedWarning")
-        ) {
-          invokeRestart("muffleWarning")
-        }
-      },
-      dbartsSlowCountWarning = hold,
-      dbartsKDivergenceWarning = hold,
-      error = function(e) signalCollected(held),
-      interrupt = function(e) signalCollected(held)
-    ),
-    matchedCall,
-    warm.start,
-    "positive"
+      positiveCall <- restoreConsolidated(redirectCall(
+        matchedCall,
+        dbarts::bart,
+        callFormals = formals(dbarts::bart)
+      ))
+      positiveCall[hurdleIngestedArguments] <- NULL
+      positiveCall$formula <- parts$positive
+      # the residual prior is live on this half alone, and it has one home, so it
+      # reaches the component on the family object rather than through a retired
+      # spelling restored beside it - which the component would refuse as a
+      # residual prior written twice
+      positiveCall[c("resid.prior", "sigdf", "sigquant")] <- NULL
+      positiveCall$family <- if (is.null(residPrior)) {
+        "gaussian"
+      } else {
+        gaussian(sigma = residPrior)
+      }
+      positiveCall$weights.type <- "frequency"
+      positiveCall["seed"] <- list(seeds[[2L]])
+      positiveCall$keepTrees <- control@keepTrees
+      # the thread-budget warning is once per session, and the zero component
+      # already raised it and the not-used warning for the same arguments
+      if (!is.null(warm.start)) {
+        positiveCall$warm.start <- quote(warm.start)
+      }
+      positive <- withDonorExpression(
+        withCallingHandlers(
+          eval(positiveCall, partEnvironment(donors$positive)),
+          warning = function(w) {
+            if (
+              isExcessThreadsWarning(w) ||
+                inherits(w, "dbartsControlNotUsedWarning")
+            ) {
+              invokeRestart("muffleWarning")
+            }
+          }
+        ),
+        matchedCall,
+        warm.start,
+        "positive"
+      )
+    },
+    dbartsSlowCountWarning = hold,
+    dbartsKDivergenceWarning = hold,
+    error = function(e) signalCollected(held),
+    interrupt = function(e) signalCollected(held)
   )
   signalCollected(held)
 
