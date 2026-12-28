@@ -8,6 +8,9 @@
 #            its own, on the first 10 repetitions of longProblems
 #   against  the arm it is read against, or the arms
 #   kinds    the kinds of problem it is for
+#   fixed    what a version of the count model holds fixed by its definition, as
+#            "shape", which then has no chains to judge. Said here, before any
+#            fit, and never read from the draws.
 arm <- function(
   fit = "fitDbarts",
   args = list(),
@@ -16,7 +19,8 @@ arm <- function(
   stream = 1L,
   long = FALSE,
   against = if (long) "default.long" else "default",
-  kinds = c("known", "real", "effects", "groups", "counts")
+  kinds = c("known", "real", "effects", "groups", "counts"),
+  fixed = character()
 ) {
   as.list(environment())
 }

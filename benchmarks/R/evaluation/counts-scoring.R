@@ -137,19 +137,16 @@ scoreCounts <- function(d, fit, seed) {
     crps = mean(forecast$crps),
     count.cover = mean(forecast$counted)
   )
+  # Poisson counts have a 1 / shape of 0, which no interval of draws can hold
   if (!is.na(d$shape)) {
     s <- summarizeColumns(matrix(1 / shape, ncol = 1L))
     metrics[["invShape.bias"]] <- s$mean - 1 / d$shape
-    if (s$hi > s$lo) {
+    if (is.finite(d$shape) && s$hi > s$lo) {
       metrics[["invShape.cover"]] <- covers(1 / d$shape, s$lo, s$hi)
     }
   }
   rows <- list(new = cbind(new, forecast))
   read <- list(shape = fit$shape, f = fit$f)
-  # a shape that is held has no chain
-  if (all(shape == shape[1L])) {
-    read$shape <- NULL
-  }
   if (!is.null(d$scored)) {
     effects <- fit$effects
     if (is.null(effects)) {

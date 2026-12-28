@@ -268,7 +268,7 @@ Reported everywhere:
 | Yes/no outcomes | known truth: RMSE and coverage of the probability; real: log loss on test rows | Brier score; AUC, only to compare with published tables | Gelman 2008, 5.2; Gneiting and Raftery 2007; Erickson 2025 (AUC). Known truth: the first row carried over, ours |
 | Treatment effects | average effect: RMSE in sd of y, and coverage; individual effects: RMSE within the sample, and coverage | bias; length; population average where rows are drawn from a known population | Hill 2011, 4.3; Dorie 2019, 6; Hahn 2020, Tables 2 and 3 |
 | Inside a larger model | average effect: RMSE and coverage; the same per group | length; error and coverage of the group sd (ours) | Dorie and others 2022, 7 |
-| Counts, known mean | f is the log of the expected count at exposure 1. RMSE of its posterior mean, its coverage, and the log score of new counts; all at 1,000 new rows | the log score's distance from that of the true distribution; bias; interval width; RMSE of the expected count; bias and coverage of 1/shape; CRPS; predictive coverage | Wood 2016, 6; Klein 2015, 4.1; Krueger 2021, 2.2 and 4; Kowal and Canale 2020, A.1; Lloyd-Smith 2007 |
+| Counts, known mean | f is the log of the expected count at exposure 1. RMSE of its posterior mean, its coverage, and the log score of new counts; all at 1,000 new rows | the log score's distance from that of the true distribution; bias; interval width; RMSE of the expected count; bias of 1/shape, and its coverage where the shape is finite; CRPS; predictive coverage | Wood 2016, 6; Klein 2015, 4.1; Krueger 2021, 2.2 and 4; Kowal and Canale 2020, A.1; Lloyd-Smith 2007 |
 | Counts, real | log score on test rows | CRPS; predictive coverage | Kowal and Canale 2020, 5; Murray 2017, 5.2; Czado 2009 |
 | Counts, treatment effects | the log ratio of the mean expected counts, treated over untreated, averaged over the rows the source design averages over: RMSE and coverage | bias; length; the same for the difference in mean expected counts; each row's log ratio, RMSE and coverage | Qu 2024, Table A2; Hill 2011 and Yadlowsky 2021 (each row) |
 
@@ -300,13 +300,6 @@ Reported everywhere:
 - Across real data sets, the data set is the unit (Boulesteix 2015): show every
   set, then the mean log ratio with its t interval; beside it the interval from
   resampling data sets (Zhao 2026) and Wilcoxon's signed-rank test (Demsar 2006).
-- Real sets of counts are chosen by the rule in the evaluation suite. The
-  difference in log score takes the place of the log ratio. Rows of one unit
-  stay on one side of a split (Roberts 2017). Outcomes that share rows are
-  averaged first and count as one set (ours). Sets of 500 training rows or
-  more (Erickson 2025, B.1) are put together, and the smaller ones by
-  themselves. Better or worse is written only from the larger sets' mean and
-  from single outcomes; name each where an arm did worse (Murray 2017, 5.1).
 - No pass marks. We found no published size of loss that is too much. Give the
   estimate, its interval and the largest loss the interval still allows. Never
   write "the same" or "no difference".
@@ -314,9 +307,10 @@ Reported everywhere:
   worse, on which measure, in which setting, by how much, with the interval
   (Siepe 2024). Those words are for intervals that leave out zero, held together
   by Bonferroni over the comparisons the plan names; for coverage the arm farther
-  from nominal did worse if its own interval leaves out nominal too (ours). Else
-  "no difference detected", with what the interval allows. A setting that did
-  worse stands in the same paragraph as the mean.
+  from nominal did worse if its own interval leaves out nominal too (ours); if
+  not, "coverage differs, neither did worse". Where the interval holds zero, "no
+  difference detected", with what it allows. A setting that did worse stands in
+  the same paragraph as the mean.
 - Counts, several candidates: any number, named beforehand, all on the same data
   sets. Each is compared with the default; with each other only if the study is
   also to choose among them (Demsar 2006, 3.2.2). One Bonferroni correction
