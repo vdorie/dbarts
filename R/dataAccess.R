@@ -397,15 +397,32 @@ putBasis <- function(data, index, block) {
 }
 
 ## The test rows as the engine reads them, a matrix or a mixed container, NULL
-## where the data have none.
-dataTestRows <- function(data) data@x.test
+## where the data have none. A sampler's that are at() settings of its training
+## rows are made from those (atTest.R). Rows written here are rows like any
+## other: what they were of an at() object goes.
+dataTestRows <- function(data) {
+  if (holdsAtRows(data)) atTestRows(data) else data@x.test
+}
 
-`dataTestRows<-` <- function(data, value) putSlot(data, "x.test", value)
+`dataTestRows<-` <- function(data, value) {
+  if (!is.null(dataAt(data))) {
+    data <- dropAt(data)
+  }
+  putSlot(data, "x.test", value)
+}
+
+holdsAtRows <- function(data) {
+  is.null(data@x.test) && !is.null(dataAt(data))
+}
 
 ## Whether the data have test rows, and how many.
-dataHasTestRows <- function(data) !is.null(data@x.test)
+dataHasTestRows <- function(data) {
+  !is.null(data@x.test) || !is.null(dataAt(data))
+}
 
-dataNumTestRows <- function(data) NROW(data@x.test)
+dataNumTestRows <- function(data) {
+  if (holdsAtRows(data)) atNumRows(dataAt(data)) else NROW(data@x.test)
+}
 
 ## The number of observations, without making any column.
 dataNumObservations <- function(data) {
@@ -503,6 +520,10 @@ engineData <- function(data) {
   frame <- unclass(data@model.frame)
   view <- data
   view <- putSlot(view, "x", engineX(data))
+  if (holdsAtRows(data)) {
+    view <- putSlot(view, "x.test", atTestRows(data))
+    view <- putSlot(view, "test.at", replace(dataAt(data), "rows", list(NULL)))
+  }
   response <- frame[[1L]]
   if (is.matrix(response)) {
     view <- putSlot(view, "counts", response)

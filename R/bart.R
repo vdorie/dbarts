@@ -2331,29 +2331,48 @@ countFitTrials <- function(formula, matchedCall, env, width, what) {
   if (!is.formula(formula) || length(formula) != 3L) {
     return(list())
   }
-  response <- formula[-2L]
-  response[[2L]] <- formula[[2L]]
+  response <- responseFormula(formula)
   result <- list(trials.response = response)
   if (!is.null(matchedCall$test)) {
-    test <- newRows(eval(matchedCall$test, env), "test")
-    trials <- countNewDataTrials(response, test, width, what, "test")
-    if (!is.null(trials)) {
-      # a test row whose trials are unknown is refused before the run
-      # (dec-B641)
-      if (anyNA(trials)) {
-        stop(
-          "'test': ",
-          countTrialsMissingSubject(trials),
-          " missing values; fill them, drop those rows from 'test', or fit ",
-          "without them and give predict(fit, newdata, na.action = na.pass) ",
-          "the rows to leave at NA draws",
-          call. = FALSE
-        )
-      }
-      result$trials.test <- as.double(trials)
+    test <- eval(matchedCall$test, env)
+    # the data object has read those of at()'s rows (atRecord)
+    if (!isAt(test)) {
+      result$trials.test <- countTestTrials(
+        response,
+        newRows(test, "test"),
+        width,
+        what
+      )
     }
   }
   result
+}
+
+# A formula's response alone, as a one-sided formula in its environment.
+responseFormula <- function(formula) {
+  response <- formula[-2L]
+  response[[2L]] <- formula[[2L]]
+  response
+}
+
+# The trials of a count fit's test rows, NULL where they have none.
+countTestTrials <- function(response, test, width, what) {
+  trials <- countNewDataTrials(response, test, width, what, "test")
+  if (is.null(trials)) {
+    return(NULL)
+  }
+  # a test row whose trials are unknown is refused before the run (dec-B641)
+  if (anyNA(trials)) {
+    stop(
+      "'test': ",
+      countTrialsMissingSubject(trials),
+      " missing values; fill them, drop those rows from 'test', or fit ",
+      "without them and give predict(fit, newdata, na.action = na.pass) ",
+      "the rows to leave at NA draws",
+      call. = FALSE
+    )
+  }
+  as.double(trials)
 }
 
 # Whether a formula carries an offset() term, for the fits that refuse an

@@ -6777,7 +6777,17 @@ dbartsData <- function(
       names(testCall)[which(names(testCall) == "test")] <- "term"
       testCall[[1L]] <- quoteInNamespace(findTermInFormulaData)
 
-      temp <- eval(testCall, parent.frame())
+      # at() is a call like any other and no expression over the data's columns
+      atGiven <- if (
+        isDotsReference(matchedCall$test) || !is.symbol(matchedCall$test)
+      ) {
+        readAtTest(matchedCall$test, parent.frame())
+      }
+      temp <- if (is.null(atGiven)) {
+        eval(testCall, parent.frame())
+      } else {
+        atGiven
+      }
       if (!is.null(temp)) test <- temp
     }
   } else if (
@@ -6939,15 +6949,59 @@ dbartsData <- function(
 
   x.test <- NULL
   testRowNames <- NULL
+  # at() is evaluated in the rows kept, and its rows are then a test set as any
+  # other is, whose offset and weights are the training rows' own where those
+  # are its rows
+  atTest <- NULL
+  if (!testIsMissing && isAt(test)) {
+    atTest <- resolveAtTest(
+      test,
+      parts = namedList(y, x, weights, offset),
+      kept = list(
+        term.templates = termTemplates,
+        rows = if (is.formula(formula)) {
+          rowsKept
+        } else if (!identical(as.integer(countsSubset), seq_len(countsRows))) {
+          as.integer(countsSubset)
+        },
+        rows.total = if (is.formula(formula)) rowsTotal else countsRows,
+        frame.columns = frameColumns,
+        row.names = trainRowNames
+      ),
+      written = list(offset = offsetArgument, weights = weightsArgument),
+      offset.test = if (!testOffsetIsMissing) list(matchedCall$offset.test),
+      trials.response = if (!is.null(formulaCounts)) responseFormula(formula),
+      source = if (!is.formula(formula)) {
+        formula
+      } else if (is.null(frameData)) {
+        environment(formula)
+      } else {
+        frameData
+      }
+    )
+    test <- atTest$rows
+  }
+  atOwnRows <- isTRUE(atTest$base$own)
   if (!testIsMissing && !is.null(test)) {
     test <- newRows(test, "test")
-    testRowNames <- observationRowNames(test)
+    testRowNames <- if (is.null(atTest)) {
+      observationRowNames(test)
+    } else {
+      atTest$base$names
+    }
     refuseMatrixOfCodes(test, x, "'test'")
     x.test <- validateXTest(test, x)
   }
 
   if (!is.null(x.test)) {
-    if (testOffsetIsMissing) {
+    if (testOffsetIsMissing && atOwnRows) {
+      if (is.null(categoryOffset)) {
+        offset.test <- atTestOffset(atTest, offset)
+        testOffsetFromOffset <- !is.null(offset.test)
+      } else {
+        offset.test <- NULL
+      }
+    } else if (testOffsetIsMissing) {
       ## the 'offset' argument re-evaluated on 'test', as predict re-evaluates
       ## it on newdata, plus the offset() terms evaluated there
       if (!is.null(categoryOffset)) {
@@ -6984,6 +7038,13 @@ dbartsData <- function(
       }
       testOffsetInfo <- eval(getTestOffset)
 
+      if (!is.null(atTest)) {
+        testOffsetInfo$offset.test <- atGivenOffset(
+          testOffsetInfo$offset.test,
+          atTest$base,
+          atTest$settings
+        )
+      }
       offset.test <- readOffset(testOffsetInfo$offset.test, nrow(x.test))
       testOffsetFromOffset <- testOffsetInfo$fromOffset
 
@@ -7002,13 +7063,11 @@ dbartsData <- function(
       if (
         hasOffsetTerm && !is.matrix(offset.test) && !is.data.frame(offset.test)
       ) {
-        offset.test <- addFormulaTermOffset(
-          x,
-          test,
-          offset.test,
-          "offset.test",
-          "test"
-        )
+        offset.test <- if (atOwnRows) {
+          atTestOffset(atTest, offset, offset.test, replaces = TRUE)
+        } else {
+          addFormulaTermOffset(x, test, offset.test, "offset.test", "test")
+        }
         testOffsetFromOffset <- FALSE
       }
     }
@@ -7043,7 +7102,9 @@ dbartsData <- function(
       !is.null(weights) &&
       (is.null(counts) || binomialResponse)
   ) {
-    if (is.formula(formula)) {
+    if (atOwnRows) {
+      weights.test <- atOwnWeights(weights, atTest, weightsArgument)
+    } else if (is.formula(formula)) {
       weights.test <- readRowWeights(weightsArgument, test, "test")
     }
   }
@@ -7110,6 +7171,9 @@ dbartsData <- function(
       counts,
       "offset.test"
     )
+  }
+  if (atOwnRows && testOffsetIsMissing && !is.null(offset.category)) {
+    offset.category.test <- atStacked(offset.category, atTest)
   }
   if (!is.null(offset.category.test) && is.null(x.test)) {
     stop("'offset.test' must be null when 'test' is null")
@@ -7313,6 +7377,15 @@ dbartsData <- function(
   result@response.n.levels <- as.integer(responseInfo$n.levels)
   result@response.levels <- responseInfo$levels
   result@survival <- survivalRecord
+  if (!is.null(atTest)) {
+    record <- atTestRecord(
+      atTest,
+      testOffsetIsMissing,
+      if (is.null(weights.test)) weights,
+      counts
+    )
+    result <- putAtRows(result, x.test, record)
+  }
   if (
     keep.data &&
       (is.data.frame(frameData) || is.list(frameData)) &&
