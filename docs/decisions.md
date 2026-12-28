@@ -6857,6 +6857,20 @@ Under dec-B1031 (board one-na-action). dbarts pull request 226, stan4bart 72, ba
 14. In stan4bart, where the rows are not told, the fitted parts have the returned names and `fit$frame` the data's. The alternative was the returned names in both, impossible where they clash.
 Record: scratch/one-na-action/ledger.md; the review in scratch/agent-reports. See also: [dec-B1031], [dec-A716]. Marked: blank. [dec-A746]
 
+**A user's function in a fit's weights at new rows: the calls made**
+Under [dec-B1100] (board new-rows-weight-tables). dbarts pull request 227, stan4bart 73. No draw of a fit moves; predictive draws at new rows change where they were made at weight 1. Each with its alternative:
+1. A part of the weights as written that names no column and calls no function of the user's is worked out at the fit; if it has a value for each training row (`d$w`, `get("v")`), the weights are the training rows' alone and new rows draw at weight 1 with the warning. The alternative was to look for the names of such values, which cannot tell `lst$w` from `lst$k`.
+2. So `f(w) * rep(1:2, each = 30)` still gives weight 1. The alternative was to trust it, at the wrong length for another number of rows.
+3. A data frame with as many rows as the data, given to the function whole (`f(x, d)`), counts as the training rows' values. The cost is a table that happens to have that many rows. The alternative was to trust it, which would let `f(x, d)` use `d$w`.
+4. Weights that name no column, `f()`, stay at weight 1 with the warning. The alternative was to run the function.
+5. A table that a column looks up, `rate[id]`, is used at new rows, however long it is. Any other bare variable with a value for each training row is asked for as a column. A table given whole to the function stays at weight 1, and the message says to give `predict` the weights. The cost, told to the maintainer: beside a function of the user's, `v[order(x)]` uses the training rows' `v` with no message. The alternative was to ask for every such variable, which turned right weights to 1.
+6. A function in a list that is given no column may run once more at the fit. The alternative was seven lines that look for such calls.
+7. The messages name the weights' expression and say what to do. The alternative was one text for weights that are a column and those that are not.
+8. stan4bart asks dbarts for the rule, so it is written once. The alternative was a copy.
+9. In a stan4bart fit with a treatment, a function that reads the treatment from outside the data gives the counterfactual rows the weights of the treatment as it was, with no message. The alternative was main's check, which runs the function more often and looks at what it reads.
+10. [Coordinator] The trust does not reach a user's function in a formula's term, which [dec-B1060] covers. Told to the maintainer. The alternative was to trust it there too, about 100 lines less.
+Record: scratch/new-rows-weights/ledger.md; the reviews in scratch/agent-reports. See also: [dec-B1097], [dec-B1060]. Marked: blank. [dec-A747]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
@@ -12255,7 +12269,7 @@ Record: scratch/s4b-decov-three/evidence.md; scratch/rulings-2026-12-28.md. Mark
 **A function of the user's in a fit's weights is trusted: it is run once on the new rows and its values are used**
 Under dec-B1097 dbarts was to run the fit's `weights` expression on new rows as stan4bart does, and a function that gives the training rows' own values was still to draw at weight 1 with a warning. To tell such a function, dbarts read the user's code and stan4bart ran it again; the first build for dbarts took 89 lines more and let 35 to 67 of 224 made-up cases through, and a second run on copies of the new rows let 1 through but refused weights that go by the rows' order. Shown: (a) the second run, recommended; (b) reading the code. The maintainer, 2026-12-28: "I don't mind running the function again, but is this being over complexified? What does the user want, what do they expect, and what does base R do?" Answered: each new row its function's weight; `lm` runs a function given as `predict(weights = ~f(x))` on the new rows, and one in a term, and checks neither; the 224 cases were written by agents, not met by users; and a simpler form proposed in place of (a). The maintainer: "Yes, let's do the simpler thing you just proposed."
 The rule: a function of the user's is run once on the new rows and what it returns is used; the wrong number of weights stops with a message. A variable from outside the data with a value for each training row, bare or as an argument (`weights = w`, `weights = scale_it(w)`), is seen in the expression itself and still gives weight 1 with a warning. The code that inspects a function to judge weights goes from dbarts, and the runs that judge it from stan4bart. Revises dec-B1097's sentence that a function which gives the training rows' own values draws at weight 1, "in both", which was the agents' wording under his "(a)". The alternatives were (a) and (b). The cost is that a function which hides the training weights is used with no message.
-Not built (board: new-rows-weight-tables). See also: [dec-B1097], [dec-B351], [dec-B1060], [dec-A731], [dec-A733].
+Built ([dec-A747]). See also: [dec-B1097], [dec-B351], [dec-B1060], [dec-A731], [dec-A733].
 Record: scratch/new-rows-weights/trial.md; scratch/rulings-2026-12-28.md. Marked: ruled by the maintainer, 2026-12-28. [dec-B1100]
 
 **The evaluation suite gets count outcomes, designed as carefully as the suite itself was, before the shape's prior is argued again**
