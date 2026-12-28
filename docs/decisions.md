@@ -12309,6 +12309,12 @@ The rule: the candidates are priors with the parameter values people use, and on
 Not built (board: evaluation-counts). See also: [dec-B1087], [dec-B1101], [dec-B1105].
 Record: scratch/count-bed/synthesis/design.md; scratch/rulings-2026-12-28.md. Marked: ruled by the maintainer, 2026-12-28. [dec-B1106]
 
+**The study of counts keeps the 2016 causal contest, turned into counts, beside two published simulations of counts**
+First shown the contest as the source of rough surfaces and of a treatment on real predictors, he asked: "Is there no other good simulation? I guess I don't mind, but it feels a bit forced." A search brought in two published problems, which took the places of two of ours: made-up motor policies with known claim rates (Wuethrich and Buser 2016) and emergency visits by ZIP code (Englert, Ebelt and Chang 2024). Neither has many interactions among real predictors at counts large enough to see them, nor an effect on real predictors, and no published simulation of counts found has either. Shown: (a) keep the contest, whose predictors, surfaces and treatment are published, the step to counts being ours and named as ours in the report, recommended; (b) drop it and name the gap in every report. The maintainer, 2026-12-28: "(a) is fine"
+The rule: the contest stays, as the one problem this project adapted, and every report says so. The alternative was (b). The cost is an adapted problem to defend, and 3 of 75 processor-hours at an assumed speed.
+Not built (board: evaluation-counts). See also: [dec-B1102], [dec-B1106].
+Record: scratch/count-bed/synthesis/design.md, notes.md; scratch/rulings-2026-12-28.md. Marked: ruled by the maintainer, 2026-12-28. [dec-B1107]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
