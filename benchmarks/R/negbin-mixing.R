@@ -15,6 +15,10 @@
 # in the median data set). r0 = 30 is left out on purpose: at these means 30 and
 # 50 are hard to tell apart, and the forest absorbs the variance difference.
 #
+# These widths and the false failures below were measured when r's prior was an
+# exponential with rate 0.1. Under its prior now (NBShapePrior) the full gate has
+# been run once, and passed.
+#
 # A chain keeps 2000 draws in quick mode and 4000 in full, not bart()'s 500.
 #
 # The sampler has no setter for the shape; its stored state carries one per

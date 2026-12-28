@@ -33,8 +33,7 @@
 #     lies below 1, under a two-level exposure offset (o in {0, log 2} within
 #     each cell, so the anchor's offset, c and log r terms are all exercised);
 #   - r drawn, rows standing for 1 to 3 rows each (whole-number weights);
-#   - r drawn, on Poisson counts, whose posterior runs up the prior's tail to
-#     where it is cut;
+#   - r drawn, on Poisson counts, whose posterior runs up the prior's tail;
 #   - r held, at 5 and at 0.6;
 #   - r held, rows left out by 0/1 weights at creation: 4 rows in of 25 a cell,
 #     the rows out 30 higher. The likelihood is over the rows in and so is the
