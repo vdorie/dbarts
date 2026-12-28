@@ -1,0 +1,515 @@
+# at() test rows of a data object and a sampler. A sampler's follow its
+# training rows. Each is held to the rows built by hand, value for value.
+
+source(system.file("common", "atRows.R", package = "dbarts"), local = TRUE)
+source(system.file("common", "reload.R", package = "dbarts"), local = TRUE)
+
+set.seed(991L)
+n <- 30L
+d <- data.frame(
+  x = rnorm(n),
+  z = rbinom(n, 1L, 0.5),
+  g = factor(sample(c("a", "b", "c"), n, TRUE)),
+  h = factor(sample(c("lo", "hi"), n, TRUE), c("lo", "hi"), ordered = TRUE),
+  o = rnorm(n),
+  w = runif(n, 0.5, 2)
+)
+d$y <- d$x + d$z * (d$g == "a") + rnorm(n, 0, 0.3)
+z0 <- function(r) transform(r, z = 0)
+z1 <- function(r) transform(r, z = 1)
+both <- stackSettings(d, z0, z1)
+
+control <- function(...) {
+  settings <- list(
+    n.chains = 2L,
+    n.threads = 1L,
+    n.burn = 0L,
+    n.samples = 4L,
+    updateState = FALSE
+  )
+  do.call(dbartsControl, utils::modifyList(settings, list(...)))
+}
+sampler <- function(formula, test, ..., data = d, settings = control()) {
+  suppressMessages(dbarts(
+    formula,
+    data,
+    test = test,
+    control = settings,
+    n.trees = 5L,
+    seed = 17L,
+    ...
+  ))
+}
+testRows <- function(sampler) {
+  dbarts:::dataTestRows(
+    if (is(sampler, "dbartsData")) sampler else sampler$data
+  )
+}
+# the draws at rows x settings x samples x chains, the values where they were
+sameDraws <- function(x, stacked, settings) {
+  identical(as.vector(x), as.vector(stacked)) &&
+    identical(
+      dim(x),
+      as.integer(c(dim(stacked)[1L] / settings, settings, dim(stacked)[-1L]))
+    )
+}
+
+# --- the data object ----------------------------------------------------------
+formula <- y ~ x + z + g + h + offset(o + 5 * z)
+byAt <- dbartsData(formula, d, test = at(z = list(0, 1)), weights = w)
+byHand <- dbartsData(formula, d, test = both, weights = w)
+expect_identical(byAt@x.test, byHand@x.test)
+expect_identical(byAt@offset.test, byHand@offset.test)
+expect_identical(byAt@weights.test, byHand@weights.test)
+expect_identical(byAt@test.at$labels, c("0", "1"))
+expect_null(byHand@test.at)
+
+# at() held in a variable, and in a call's arguments
+settings <- at(z = list(0, 1))
+expect_identical(
+  dbartsData(formula, d, test = settings)@x.test,
+  byHand@x.test
+)
+viaDots <- function(...) dbartsData(formula, d, ...)
+expect_identical(viaDots(test = at(z = list(0, 1)))@x.test, byHand@x.test)
+# at() reads a variable of the caller that has a column's name as any call does
+z <- 7
+expect_identical(
+  dbartsData(formula, d, test = at(z = .env$z))@x.test[, "z"],
+  rep(7, n)
+)
+rm(z)
+
+# the rows in: 'subset' and rows with missing values left out
+gaps <- d
+gaps$x[3L] <- NA
+kept <- gaps[1:20, ][-3L, ]
+expect_identical(
+  dbartsData(
+    formula,
+    gaps,
+    subset = 1:20,
+    na.action = na.omit,
+    test = at(z = list(0, 1))
+  )@x.test,
+  dbartsData(
+    formula,
+    kept,
+    test = stackSettings(kept, z0, z1)
+  )@x.test
+)
+
+# offsets: the argument, one for each base row, for each row, a grid
+byAt <- dbartsData(y ~ x + z, d, offset = o, test = at(z = list(0, 1)))
+expect_identical(byAt@offset.test, rep(d$o, 2L))
+plain <- d$o
+byAt <- dbartsData(y ~ x + z, d, offset = plain, test = at(z = list(0, 1)))
+expect_identical(byAt@offset.test, rep(d$o, 2L))
+for (given in list(1:n, 1:(2L * n), matrix(1:(2L * n), n))) {
+  byAt <- dbartsData(
+    y ~ x + z,
+    d,
+    test = at(z = list(0, 1)),
+    offset.test = given
+  )
+  expect_identical(byAt@offset.test, as.double(rep_len(given, 2L * n)))
+}
+byAt <- dbartsData(
+  y ~ x + z,
+  d,
+  test = at(z = list(0, 1)),
+  offset.test = o + 2 * z
+)
+expect_identical(byAt@offset.test, both$o + 2 * both$z)
+expect_error(
+  dbartsData(y ~ x + z, d, test = at(z = 1), offset.test = 1:7),
+  "offset.test"
+)
+
+# matrices
+X <- cbind(x = d$x, z = d$z)
+byAt <- dbartsData(X, d$y, test = at(z = 1 - z))
+expect_identical(byAt@x.test, cbind(x = d$x, z = 1 - d$z))
+
+# rows of its own
+byAt <- dbartsData(formula, d, test = at(z = list(0, 1), data = d[1:4, ]))
+byHand <- dbartsData(
+  formula,
+  d,
+  test = stackSettings(d[1:4, ], z0, z1)
+)
+expect_identical(byAt@x.test, byHand@x.test)
+expect_identical(byAt@offset.test, byHand@offset.test)
+
+# what is refused
+shift <- function(x) x + 1
+expect_error(
+  dbartsData(y ~ x + z, d, test = at(x = shift(x))),
+  "at() calls 'shift', a function from no package",
+  fixed = TRUE
+)
+expect_error(
+  dbartsData(y ~ x + z, d, test = at(w = 1)),
+  "at() sets 'w'",
+  fixed = TRUE
+)
+
+# --- a sampler's test rows ----------------------------------------------------
+for (factors in c("categorical", "indicators")) {
+  byAt <- sampler(formula, at(z = list(0, 1)), factors = factors)
+  byHand <- sampler(formula, both, factors = factors)
+  # held as the training rows and what differs
+  expect_null(byAt$data@x.test)
+  expect_identical(testRows(byAt), testRows(byHand))
+  expect_identical(byAt$data@offset.test, byHand$data@offset.test)
+  draws <- byAt$run()
+  stacked <- byHand$run()
+  expect_identical(draws$train, stacked$train)
+  expect_true(sameDraws(draws$test, stacked$test, 2L))
+  expect_identical(dimnames(draws$test)[[2L]], c("0", "1"))
+}
+
+# one setting keeps its margin, and one chain has none
+one <- sampler(y ~ x + z, at(z = 1 - z), settings = control(n.chains = 1L))
+expect_identical(dim(one$run()$test), c(n, 1L, 4L))
+
+# --- they follow the training rows --------------------------------------------
+# an expression runs again only where a variable it reads has changed
+count <- new.env()
+count$x <- count$z <- 0L
+settings <- at(
+  z = {
+    .env$count$z <- .env$count$z + 1L
+    1 - z
+  },
+  x = {
+    .env$count$x <- .env$count$x + 1L
+    x + 1
+  }
+)
+byAt <- sampler(y ~ x + z + g, settings)
+start <- c(count$x, count$z)
+follows <- function(rows) {
+  rows$z <- 1 - rows$z
+  rows$x <- rows$x + 1
+  identical(testRows(byAt), testRows(sampler(y ~ x + z + g, rows)))
+}
+now <- d
+expect_true(follows(now))
+
+now$z <- rev(now$z)
+byAt$setPredictor(now$z, "z", forceUpdate = TRUE)
+expect_true(follows(now))
+expect_identical(c(count$x, count$z) - start, c(0L, 1L))
+
+now$x <- now$x / 2
+byAt$setPredictor(cbind(x = now$x), "x", forceUpdate = TRUE)
+expect_true(follows(now))
+expect_identical(c(count$x, count$z) - start, c(1L, 1L))
+
+now$g <- factor(rev(as.character(now$g)))
+byAt$setPredictor(now$g, "g", forceUpdate = TRUE)
+expect_true(follows(now))
+expect_identical(c(count$x, count$z) - start, c(1L, 1L))
+
+# the engine has them: the draws are those of a sampler given them by hand
+byHand <- byAt$copy()
+rows <- now
+rows$z <- 1 - rows$z
+rows$x <- rows$x + 1
+suppressWarnings(byHand$setTestPredictor(rows))
+expect_true(sameDraws(byAt$run()$test, byHand$run()$test, 1L))
+
+# a copy, a reload and a state restored, whose fits are summed anew, so equal
+# to the last bits
+byAt$storeState()
+state <- reloadOf(byAt$state)
+twin <- byAt$copy()
+again <- reloadOf(byAt)
+draws <- byAt$run()
+expect_equal(twin$run(), draws, tolerance = 1e-10)
+expect_equal(again$run(), draws, tolerance = 1e-10)
+byAt$setState(state)
+expect_equal(byAt$run(), draws, tolerance = 1e-10)
+again$setPredictor(d$x, "x", forceUpdate = TRUE)
+now$x <- d$x
+byAt <- again
+expect_true(follows(now))
+
+# an update of one row at a time, some of which the trees may refuse
+proposed <- now$x + rnorm(n)
+byAt$setPredictor(proposed, "x", forceUpdate = "partial")
+now$x <- as.vector(dbarts:::dataPredictors(byAt$data)[, "x"])
+expect_true(follows(now))
+
+# one column of two samplers together
+other <- sampler(y ~ z + x, at(x = x * 2))
+updatePredictorPerObservationJointly(list(byAt, other), rev(d$x), "x")
+now$x <- as.vector(dbarts:::dataPredictors(byAt$data)[, "x"])
+expect_true(follows(now))
+expect_identical(
+  as.vector(testRows(other)[, "x"]),
+  2 * as.vector(dbarts:::dataPredictors(other$data)[, "x"])
+)
+
+# an update that is refused leaves them
+before <- testRows(byAt)
+constant <- byAt$setPredictor(rep(100, n), "x")
+if (!all(constant)) {
+  expect_identical(testRows(byAt), before)
+}
+
+# new data without test rows of their own
+fewer <- d[5:20, ]
+byAt <- sampler(formula, at(z = list(0, 1)))
+byAt$setData(dbartsData(formula, fewer))
+byHand <- dbartsData(formula, fewer, test = stackSettings(fewer, z0, z1))
+expect_identical(testRows(byAt), testRows(byHand))
+expect_identical(byAt$data@offset.test, byHand@offset.test)
+expect_identical(dim(byAt$run()$test), c(16L, 2L, 4L, 2L))
+# and with some
+byAt$setData(dbartsData(formula, d, test = d[1:3, ]))
+expect_identical(dim(byAt$run()$test), c(3L, 4L, 2L))
+
+# an offset that was given for the rows is for as many of them
+byAt <- sampler(y ~ x + z, NULL, offset = o)
+byAt$setTestPredictorAndOffset(at(z = 1), 3)
+byAt$setData(dbartsData(y ~ x + z, transform(d, x = x + 1), offset = o))
+expect_identical(byAt$data@offset.test, rep(3, n))
+byAt$setData(dbartsData(y ~ x + z, fewer, offset = o))
+expect_null(byAt$data@offset.test)
+expect_warning(byAt$run(), "offset")
+# the test rows' own does not follow the training rows'
+byAt <- sampler(y ~ x + z, at(z = 1), offset = o)
+expect_identical(byAt$data@offset.test, d$o)
+expect_warning(byAt$setOffset(d$o + 1), "offset")
+
+# rows that can no longer be made leave none, and the error says so
+fragile <- sampler(
+  y ~ x + z,
+  at(z = if (any(x > 50)) stop("too large") else 1 - z)
+)
+expect_error(
+  fragile$setPredictor(d$x + 100, "x", forceUpdate = TRUE),
+  "so the sampler has none now: .*too large"
+)
+expect_null(testRows(fragile))
+expect_null(fragile$run()$test)
+
+# --- the setters --------------------------------------------------------------
+expect_error(
+  sampler(formula, NULL)$setTestPredictor(at(z = 1)),
+  "at() changes the offset offset(o + 5 * z), which reads 'o'",
+  fixed = TRUE
+)
+formula <- y ~ x + z + g + offset(5 * z)
+byAt <- sampler(formula, NULL)
+byHand <- sampler(formula, NULL)
+byAt$setTestPredictor(at(z = list(0, 1)))
+byHand$setTestPredictorAndOffset(both, 5 * both$z)
+expect_identical(byAt$data@offset.test, byHand$data@offset.test)
+expect_true(sameDraws(byAt$run()$test, byHand$run()$test, 2L))
+
+byAt$setTestPredictorAndOffset(at(z = list(0, 1)), seq_len(n))
+expect_identical(byAt$data@offset.test, as.double(rep(seq_len(n), 2L)))
+byAt$setTestOffset(matrix(seq_len(2L * n), n))
+expect_identical(byAt$data@offset.test, as.double(seq_len(2L * n)))
+byAt$setTestOffset(2)
+expect_identical(byAt$data@offset.test, rep(2, 2L * n))
+# an offset that was given stays with the rows
+byAt$setPredictor(rev(d$x), "x", forceUpdate = TRUE)
+expect_identical(byAt$data@offset.test, rep(2, 2L * n))
+
+expect_error(
+  byAt$setTestPredictor(d$z, "z"),
+  "the test rows are at() settings",
+  fixed = TRUE
+)
+expect_error(
+  byAt$setTestPredictor(at(z = 1), "z"),
+  "at() gives whole rows",
+  fixed = TRUE
+)
+expect_error(
+  byAt$setTestPredictor(at(x = shift(x))),
+  "a function from no package"
+)
+expect_error(byAt$setTestPredictor(at(w = 1)), "at() sets 'w'", fixed = TRUE)
+expect_error(
+  byAt$setPredictor(at(z = 1)),
+  "at() states test rows",
+  fixed = TRUE
+)
+# a refusal leaves the rows
+expect_identical(dim(byAt$run()$test), c(n, 2L, 4L, 2L))
+
+# ordinary rows, and none
+byAt$setTestPredictorAndOffset(both, 0)
+expect_null(byAt$data@test.at)
+expect_identical(dim(byAt$run()$test), c(2L * n, 4L, 2L))
+byAt$setTestPredictor(at(z = list(0, 1)))
+byAt$setTestPredictor(NULL)
+expect_null(byAt$data@test.at)
+expect_null(byAt$run()$test)
+
+# --- $predict -----------------------------------------------------------------
+byAt <- sampler(formula, NULL)
+byAt$run()
+expect_true(sameDraws(
+  array(byAt$predict(at(z = list(0, 1))), c(n, 2L, 2L)),
+  byAt$predict(both, 5 * both$z),
+  2L
+))
+# used at once, so a function of one's own is no trouble
+expect_identical(
+  as.vector(byAt$predict(at(x = shift(x)), offset.test = 0)),
+  as.vector(byAt$predict(transform(d, x = x + 1), offset.test = 0))
+)
+
+# --- variables a sampler has no column of its own for --------------------------
+transformed <- y ~ log(w) + x + z
+byAt <- sampler(transformed, at(w = 2))
+expect_equal(testRows(byAt)[, "log(w)"], rep(log(2), n))
+byAt$setPredictor(rev(d$x), "x", forceUpdate = TRUE)
+expect_identical(testRows(byAt)[, "x"], rev(d$x))
+expect_error(
+  sampler(transformed, at(w = 2 * w)),
+  "at() reads 'w', which a sampler holds only in 'log(w)'",
+  fixed = TRUE
+)
+expect_error(
+  sampler(transformed, NULL)$setTestPredictor(at(w = 2 * w)),
+  "add 'w' to the formula as a term of its own"
+)
+expect_identical(
+  dim(sampler(transformed, at(w = 2 * w, data = d))$run()$test),
+  c(n, 1L, 4L, 2L)
+)
+
+# --- counts, categories and sparse columns -------------------------------------
+d$k <- rbinom(n, 5L, 0.4)
+d$trials <- 5L
+counts <- cbind(k, trials - k) ~ x + z
+byAt <- sampler(counts, at(z = list(0, 1)), family = "logistic")
+byHand <- sampler(counts, both <- stackSettings(d, z0, z1), family = "logistic")
+expect_true(sameDraws(byAt$run()$test, byHand$run()$test, 2L))
+expect_identical(byAt$data@test.at$trials, rep(5, 2L * n))
+
+d$cat <- factor(sample(c("r", "s", "t"), n, TRUE))
+shifts <- matrix(rnorm(3L * n), n)
+asMatrix <- function(rows) cbind(x = rows$x, z = rows$z)
+category <- function(test) {
+  suppressMessages(dbarts(
+    asMatrix(d),
+    d$cat,
+    test = test,
+    family = "multinomial",
+    control = control(),
+    n.trees = 5L,
+    seed = 17L
+  ))
+}
+byAt <- category(at(z = list(0, 1)))
+byHand <- category(asMatrix(both))
+draws <- byAt$run()$test
+expect_true(sameDraws(draws, byHand$run()$test, 2L))
+expect_identical(dim(draws)[1:3], c(n, 2L, 3L))
+byAt$setCategoryTestOffset(shifts)
+byHand$setCategoryTestOffset(rbind(shifts, shifts))
+expect_true(sameDraws(byAt$run()$test, byHand$run()$test, 2L))
+expect_true(sameDraws(
+  byAt$predict(at(z = list(0, 1)), offset.test = shifts),
+  byHand$predict(asMatrix(both), offset.test = rbind(shifts, shifts)),
+  2L
+))
+byAt$setPredictor(rev(d$x), "x", forceUpdate = TRUE)
+expect_identical(byAt$data@offset.category.test, rbind(shifts, shifts))
+# the training rows' own
+byAt <- category(NULL)
+byAt$setCategoryOffset(shifts)
+byAt$setTestPredictor(at(z = 1))
+expect_identical(byAt$data@offset.category.test, shifts)
+
+if (requireNamespace("Matrix", quietly = TRUE)) {
+  S <- Matrix::Matrix(cbind(x = d$x, z = d$z), sparse = TRUE)
+  S0 <- rbind(cbind(d$x, 0), cbind(d$x, 1))
+  colnames(S0) <- c("x", "z")
+  sparse <- function(test) {
+    suppressMessages(dbarts(
+      S,
+      d$y,
+      test = test,
+      control = control(),
+      seed = 1L
+    ))
+  }
+  byAt <- sparse(at(z = list(0, 1)))
+  byHand <- sparse(Matrix::Matrix(S0, sparse = TRUE))
+  expect_true(sameDraws(byAt$run()$test, byHand$run()$test, 2L))
+}
+
+# --- a hazard sampler: settings of the subjects, at every period ----------------
+d$time <- rep(c(1, 2, 3), length.out = n)
+d$status <- rep(c(1, 0, 1, 1), length.out = n)
+hazard <- function(test, ..., data = d) {
+  sampler(
+    survival::Surv(time, status) ~ x + z,
+    test,
+    data = data,
+    family = "hazard",
+    ...
+  )
+}
+bothHazard <- stackSettings(d, z0, z1)
+byAt <- hazard(at(z = list(0, 1)))
+byHand <- hazard(bothHazard)
+expect_identical(byAt$data@x.test, byHand$data@x.test)
+draws <- byAt$run()$test
+stacked <- byHand$run()$test
+expect_identical(dim(draws), c(3L * n, 2L, 4L, 2L))
+# the periods are the slowest of the rows, and here the settings go after them
+stacked <- array(stacked, c(n, 2L, 3L, 4L, 2L))
+expect_identical(as.vector(draws), as.vector(aperm(stacked, c(1, 3, 2, 4, 5))))
+# they follow
+subject <- dbarts:::hazardRowSubjects(byAt$model, byAt$data)
+byAt$setPredictor(2 * d$x[subject], "x", forceUpdate = TRUE)
+twice <- transform(d, x = x * 2)
+expect_identical(
+  testRows(byAt),
+  testRows(hazard(stackSettings(twice, z0, z1), data = twice))
+)
+# subjects given as data
+expect_identical(
+  testRows(hazard(at(z = list(0, 1), data = d[1:3, ]))),
+  testRows(hazard(stackSettings(d[1:3, ], z0, z1)))
+)
+# the matrix interface
+X <- cbind(x = d$x, z = d$z)
+byMatrix <- function(...) {
+  suppressMessages(dbarts(
+    X,
+    survival::Surv(d$time, d$status),
+    family = "hazard",
+    control = control(),
+    n.trees = 5L,
+    seed = 17L,
+    ...
+  ))
+}
+stackedX <- rbind(cbind(x = d$x, z = 0), cbind(x = d$x, z = 1))
+expect_identical(
+  testRows(byMatrix(test = at(z = list(0, 1)))),
+  testRows(byMatrix(test = stackedX))
+)
+shift <- seq_len(n) / n
+byAt <- byMatrix(test = at(z = list(0, 1)), offset = shift, subset = 1:20)
+expect_identical(byAt$data@offset.test, rep(shift[1:20], 6L))
+# new survival data
+byAt <- hazard(at(z = list(0, 1)))
+byAt$setData(dbartsData(survival::Surv(time, status) ~ x + z, d[1:12, ]))
+expect_identical(
+  testRows(byAt),
+  testRows(hazard(bothHazard))[
+    c(outer(c(1:12, n + 1:12), 2L * n * (0:2), `+`)),
+  ]
+)

@@ -263,7 +263,12 @@ recoverAtColumns <- function(base, names) {
         " does not hold"
       },
       base$lost,
-      "; give the rows as at(..., data = )",
+      if (base$what == "this sampler") {
+        c("; add '", lacking[1L], "' to the formula as a term of its own, or")
+      } else {
+        ";"
+      },
+      " give the rows as at(..., data = )",
       call. = FALSE
     )
   }
@@ -1133,8 +1138,16 @@ atPerRow <- function(value, base, settings) {
 ## terms is evaluated in the settings where it reads a variable set, and is the
 ## base rows' own where it reads none. 'total' is the offset at the base rows;
 ## 'offset', given for these rows, is added, or stands in for an argument that
-## has values for the training rows alone.
-atOwnOffset <- function(data, total, base, settings, rows, offset) {
+## has values for the training rows alone or, where it 'replaces', for any.
+atOwnOffset <- function(
+  data,
+  total,
+  base,
+  settings,
+  rows,
+  offset,
+  replaces = FALSE
+) {
   index <- rep(seq_len(base$n), nrow(settings$table))
   stack <- function(value) {
     if (length(value) > 1L) value[index] else value
@@ -1148,7 +1161,7 @@ atOwnOffset <- function(data, total, base, settings, rows, offset) {
   termsAgain <- any(again[kinds == "offset"])
   argumentAgain <- any(again[kinds == "(offset)"])
   offset <- valuePerRow(offset, "offset", length(index))
-  if (is.null(offset) && !termsAgain && !argumentAgain) {
+  if (is.null(offset) && !termsAgain && !argumentAgain && !replaces) {
     return(stack(total))
   }
   x <- dataPredictors(data)
@@ -1186,7 +1199,9 @@ atOwnOffset <- function(data, total, base, settings, rows, offset) {
     }
     if (is.null(given)) total - termsHere() else given
   }
-  share <- if (argumentAgain) {
+  share <- if (replaces) {
+    NULL
+  } else if (argumentAgain) {
     evaluateOffsetArgument(argument, rows)
   } else if (is.null(offset) || length(argument$needs$held) == 0L) {
     stack(argumentHere())
@@ -1231,10 +1246,12 @@ keepAtRows <- function(rows, from) {
 }
 
 ## A result for stacked rows with the rows' margin parted into the base rows and
-## the settings, which go last. The rows' margin is the first, or the one
-## 'trailing' places before the last. 'at' is the record the rows carried
-## (stackAtRows). An "s" attribute is laid out as the value is.
-atSettingsMargin <- function(x, at, first = FALSE, trailing = 0L) {
+## the settings, which go last, or where not 'last' right after the rows. The
+## rows' margin is the first, or the one 'trailing' places before the last. 'at'
+## is the record the rows carried (stackAtRows, atRecord); its 'periods', the
+## slowest of the rows' margin, stay in the rows. An "s" attribute is laid out as
+## the value is.
+atSettingsMargin <- function(x, at, first = FALSE, trailing = 0L, last = TRUE) {
   s <- attr(x, "s")
   d <- dim(x)
   dn <- dimnames(x)
@@ -1247,20 +1264,45 @@ atSettingsMargin <- function(x, at, first = FALSE, trailing = 0L) {
   }
   margin <- if (first) 1L else length(d) - trailing
   V <- length(at$labels)
+  K <- if (is.null(at$periods)) 1L else at$periods
   before <- seq_len(margin - 1L)
   after <- seq_len(length(d) - margin) + margin
+  rows <- d[margin] / V
   names(x) <- NULL
-  dim(x) <- c(d[before], d[margin] / V, V, d[after])
-  if (length(after) > 0L) {
-    order <- c(before, margin, after + 1L, margin + 1L)
+  # the rows, the settings and any periods, then the settings where they go
+  dim(x) <- c(d[before], rows / K, V, if (K > 1L) K, d[after])
+  periods <- if (K > 1L) margin + 2L
+  after.now <- after + 1L + length(periods)
+  order <- c(before, margin, periods)
+  order <- if (last) {
+    c(order, after.now, margin + 1L)
+  } else {
+    c(order, margin + 1L, after.now)
+  }
+  if (is.unsorted(order)) {
     x <- aperm(x, order)
   }
-  names <- c(dn[before], list(at$names), dn[after], list(at$labels))
-  dimnames(x) <- names
+  names <- atRowNames(at)
+  if (last) {
+    dim(x) <- c(d[before], rows, d[after], V)
+    dimnames(x) <- c(dn[before], list(names), dn[after], list(at$labels))
+  } else {
+    dim(x) <- c(d[before], rows, V, d[after])
+    dimnames(x) <- c(dn[before], list(names), list(at$labels), dn[after])
+  }
   if (!is.null(s)) {
-    attr(x, "s") <- atSettingsMargin(s, at, first, trailing)
+    attr(x, "s") <- atSettingsMargin(s, at, first, trailing, last)
   }
   x
+}
+
+## The names of the rows of a result whose settings have a margin of their own.
+atRowNames <- function(at) {
+  if (is.null(at$periods) || is.null(at$names)) {
+    at$names
+  } else {
+    make.unique(rep(as.character(at$names), times = at$periods))
+  }
 }
 
 ## The result without the base rows that are missing in every setting, which
