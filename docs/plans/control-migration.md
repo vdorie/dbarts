@@ -110,9 +110,10 @@ control. Provenance records: `dbarts.supplied` (the names a
 the caller stated of the plain forest's arguments, [`plainForestStated`](../../R/model.R)).
 
 Since 2026-12-28 (dec-B972) none of the control's records is an attribute of it. The names a call carried, the
-written cut count and the mirror are its slots `supplied`, `n.cuts` and `mirror`; what a wrapper hands on for one
-call (`dbarts.stated`, `dbarts.carried` and the flat count and cut settings below) is beside the control, on a
-[`dbartsHandedControl`](../../R/A_class.R) no sampler holds. The mark on the five settings a caller left out
+written cut count and the mirror are its slots `supplied`, `n.cuts` and `mirror`. What a wrapper hands on for one
+call goes beside the control: the flat count and cut settings below as arguments, `dbarts.stated` and
+`dbarts.carried` with the control in a [`dbartsHandedControl`](../../R/A_class.R), made in the call to `dbarts()`
+and taken apart first thing there. The mark on the five settings a caller left out
 stays on their values, since only a mark there tells an assignment of the same value from none.
 
 Constructor calls: of 753 `dbartsControl(` calls in R/, inst/, benchmarks/, man/ and vignettes/, those naming
@@ -196,11 +197,12 @@ stated base and power: a door-built model states a count only where its caller w
 `forest(n.trees = )`, or a written control count); the default, by kind, is run and not stated. dec-B526 reads it;
 the count is in neither `$getForest`'s list nor its statement.
 
-The control keeps `binary`, `n.trees` and `useQuantiles` as mirrored slots and loses the `n.cuts` slot. A fresh
+The control keeps `binary`, `n.trees` and `useQuantiles` as mirrored slots, and its `n.cuts` slot holds only a count
+a caller wrote there. A fresh
 `dbartsControl()` holds the values a default fit mirrors (`n.trees` 75, `useQuantiles` `FALSE`, `binary`
 `FALSE`), so `dbartsControl()@n.trees` reads as on main. A `dbartsControl(n.cuts = )` value, the tombstoned
-spelling, rides an attribute named `n.cuts`, where 0.9-34 kept it: `ctl@n.cuts` reads back what the caller
-wrote, as in 0.9-34, and a sampler's stored control carries none, as in 0.9-34. `dbarts.stated`, `bart()`'s
+spelling, is held in that slot (until 2026-12-28 an attribute of the name, as in 0.9-34): `ctl@n.cuts` reads back
+what the caller wrote, as in 0.9-34, and `NULL` where none did, as a sampler's stored control does. `dbarts.stated`, `bart()`'s
 record of what its own caller named, stays as it is: written by the wrappers, read and removed by
 [`resolveSamplerSpec`](../../R/spec.R); it now also names the count and the cut settings, which the wrappers
 pass flat on every call (rule 6).
@@ -214,8 +216,8 @@ A control's value for `n.trees`, `useQuantiles` or `n.cuts` is one of three:
 - carried: the control holds a mirror record (`dbarts.mirror`, written with the slots) and the slot equals it;
 - silent: anything else, a fresh control's default.
 
-From slice 2 a cut count has no slot: written, it rides the `n.cuts` attribute; carried, it is a field of the mirror
-record.
+From slice 2 a written cut count and a carried one are kept apart: written, it is the `n.cuts` slot (an attribute
+until 2026-12-28); carried, it is a field of the mirror record.
 
 A written value is the relocated argument of dec-A02: it warns once a session (`dbartsDeprecatedWarning`, one key
 per name shared by `dbartsControl()` and the doors, since an edited slot or a control read from a file reaches a
@@ -322,7 +324,7 @@ function's level, the summed counts of the forests with no basis (the one forest
 total under dec-B503, where three sharers of 25 read 75), or the first forest's where every forest has a basis;
 `useQuantiles` the data object's rule, `binary` whether the family is binary (probit and logistic, a hazard fit
 being one of them); the mirror record written beside them, the three names taken out of `dbarts.supplied`, the
-`n.cuts` attribute stripped. The not-used warning compares at the same level, so a sharers' control
+written `n.cuts` cleared. The not-used warning compares at the same level, so a sharers' control
 given back to the same formula draws none. man/forest.Rd's "A sampler's control@n.trees ... hold its first
 forest's" changes with it. The bridge reads none of the three: after slice 1a it reads the model and the data
 alone for every model fact.
@@ -332,7 +334,7 @@ slots stay until no CRAN package reads them, checked at the 1.1-0 freeze (dec-B2
 `n.trees` and `useQuantiles` go at 1.1-0 and `binary` waits on bartMan and tidypredict. Registry rows in
 [`dbartsTombstones`](../../R/tombstones.R): the three arguments; "a count, cut count or quantile rule read from a
 control"; the three slots, each with dec-B250's condition. Deleted with the arguments: the written-value reading,
-the deprecation key, the `n.cuts` attribute. Deleted with each slot: its mirror write, and the not-used warning's
+the deprecation key, the `n.cuts` slot. Deleted with each slot: its mirror write, and the not-used warning's
 case for it.
 
 ### The bridge
@@ -371,7 +373,8 @@ the data carry no forest bases") where main followed the control and fit gaussia
 no column or term, leaving a column with no value, or unnamed and neither one value nor one per column (dec-B547), so
 `c(x2 = 10)` and `c(25, 10)` on three columns, which main and 0.9-34 take (a hazard fit's period column is read by its
 own name only, so that its refusals count the caller's predictors, dec-B553); `dbartsControl()@n.cuts` and a sampler's `control@n.cuts`, which read
-100 on main and error here, "no slot of name" (dec-B552; a written `dbartsControl(n.cuts = 20L)@n.cuts` reads 20 on
+100 on main and `NULL` here (dec-B972, which names the count among the control's slots, an unset one being `NULL`;
+it revises dec-B552's "no slot of name" error; a written `dbartsControl(n.cuts = 20L)@n.cuts` reads 20 on
 both; A/B rows `b552.*`).
 
 Taken where main refuses: `forests = forest()`; `dbarts(n.trees = )`, `dbartsSpec(n.trees = )`,
@@ -453,7 +456,7 @@ bare `forest()`; written values with both warnings at every door of [Every door]
 dec-B526 and a written count beside a forest's refused by dec-B527; rule 6's wrappers (`bart()`,
 `bartBT()`, `rbart_vi()`, `pdbart()`) and `xbart()` pass the three flat and build a control naming none, so
 control-carried-count-edges' first case cannot arise; `dbartsControl()`'s three arguments default to `NULL` and
-warn; the `n.cuts` attribute; the deprecation key in [`warnOnce`](../../R/utility.R)'s scheme; the registry rows.
+warn; the `n.cuts` slot; the deprecation key in [`warnOnce`](../../R/utility.R)'s scheme; the registry rows.
 ~1350 lines: R ~560, tinytest ~790 (every row of [Checked against scripts](#checked-against-scripts) at every
 door that has it; each way a value is written, carried or silent; a refusal leaving the sampler untouched; the
 mirrors after every family's fit; the warnings counted with `withCallingHandlers`).
@@ -573,7 +576,8 @@ The review runs each and requires a failing test:
    formals (bartCause, stan4bart) keep reaching them and the name resolves (dec-A02). Alternative: move them to
    `...`, which makes such callers drop them.
 3. `dbartsControl(n.cuts = )` rides an attribute named `n.cuts`, as in 0.9-34, so `ctl@n.cuts` reads what the
-   caller wrote. Alternative: a private name, under which a 0.9-x read errors.
+   caller wrote; since 2026-12-28 a slot of the name (dec-B972). Alternative: a private name, under which a 0.9-x
+   read errors.
 4. A written value beaten by a flat argument draws the not-used warning where it differs, beside the deprecation
    warning. Alternative: the deprecation warning alone.
 5. `useQuantiles` and `n.cuts` follow dec-B334 and dec-B385's rule for the count (a copy never speaks; it warns
@@ -624,9 +628,9 @@ The review runs each and requires a failing test:
     narrows dec-B526(d), whose "used where they state none" would otherwise take it; rule 3 and dec-B527 refuse it, and
     no release ran the shape. Alternative: the first forest takes it, as main, a count on a forest of another kind.
 24. A carried cut count is a field of the mirror record, since the slot goes, so a copied control's differing count
-    draws the not-used warning at every door. `@n.cuts` on a fit's control then errors, as a fresh control's does, on
-    this branch only: both read 100 on main, and on 0.9-34 a fresh control's reads 100 and a fit's errors (dec-B552,
-    which leaves the error).
+    draws the not-used warning at every door. `@n.cuts` on a fit's control then reads `NULL`, as a fresh control's
+    does (dec-B972, which revises the error dec-B552 left): both read 100 on main, and on 0.9-34 a fresh control's
+    reads 100 and a fit's errors.
     Alternative: carry nothing, a copied control's cut count changing the grid with no message.
 25. An edit of a fit's value back to a fresh control's reads as written, so it warns and is read. Alternative: treat
     it as silent, dropping what the caller wrote.
