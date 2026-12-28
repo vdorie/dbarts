@@ -2543,6 +2543,7 @@ drawPriorPredictive <- function(
   offset.test,
   n.threads
 ) {
+  refuseAt(x.test, "'x.test' takes the rows themselves here, not at()")
   if (samplerCarriesAmplitudes(sampler)) {
     stop(
       "samplePriorPredictive does not support a sampler of several forests: ",
@@ -4548,7 +4549,7 @@ dbartsSampler <- setRefClass(
       invisible(NULL)
     },
     predict = function(x.test, offset.test, n.threads = control@n.threads) {
-      "Using existing sampler to predict for new data without re-running. Where offset.test is left out and the training rows have an offset, a warning says once that the predictions leave it out; offset.test = NULL says that the rows have none. n.threads is a per-call worker count that does not persist, defaulting to the sampler's own: the replay is partitioned by (chain, saved draw), each partition writing its own rows, so the answer is identical bit for bit at every value."
+      "Using existing sampler to predict for new data without re-running. For at(...) the result has a dimension for the settings after that of the rows. Where offset.test is left out and the training rows have an offset, a warning says once that the predictions leave it out; offset.test = NULL says that the rows have none. n.threads is a per-call worker count that does not persist, defaulting to the sampler's own: the replay is partitioned by (chain, saved draw), each partition writing its own rows, so the answer is identical bit for bit at every value."
       if (isAt(x.test)) {
         return(predictAtSampler(.self, x.test, offset.test, n.threads))
       }
@@ -5345,7 +5346,7 @@ dbartsSampler <- setRefClass(
       invisible(NULL)
     },
     setTestPredictor = function(x.test, column) {
-      "Changes a single column of the test predictor matrix, or the whole test set if column is missing, where x.test is a data frame or a numeric matrix, taken only where every predictor column is numeric. No offset is set: test rows that have none draw without the training rows' offset, which the next run says once."
+      "Changes a single column of the test predictor matrix, or the whole test set if column is missing, where x.test is a data frame or a numeric matrix, taken only where every predictor column is numeric, or at(...), the training rows with some variables changed. No offset is set: test rows that have none draw without the training rows' offset, which the next run says once."
 
       bartcoreSamplerSetTestPredictor(
         .self,
@@ -5354,7 +5355,7 @@ dbartsSampler <- setRefClass(
       )
     },
     setTestPredictorAndOffset = function(x.test, offset.test) {
-      "Changes the test predictor matrix, and optionally the test offset."
+      "Changes the test predictor matrix, or takes at(...), and optionally the test offset."
       if (missing(offset.test)) {
         # predictors only; the engine keeps the current offset and the
         # bridge refuses if the row count would orphan its length
