@@ -6998,6 +6998,169 @@ SEXP bartcore_clearFlatSigma(SEXP ptrExpr) {
   return R_NilValue;
 }
 
+namespace {
+
+/// The channels bartcore_keptDraws lists for a sampler: the name of each, the
+/// values it has per draw of a chain, 0 where the sampler has no such thing,
+/// and where they start among the draw's (KeptDraws::scalars).
+struct KeptChannel {
+  const char* name;
+  size_t extent, offset;
+};
+
+constexpr size_t numKeptChannels = 5;
+
+void readKeptChannels(const bartcore::SamplerBase& sampler,
+                      const bartcore_bridge::KeptDraws& kept,
+                      KeptChannel* channels) {
+  using bartcore_bridge::KeptDraws;
+  const bartcore::ResponseFacts& facts = sampler.shape().facts();
+  const bool hasSigma = sampler.capabilities().varianceForest == nullptr;
+  const size_t thresholds = kept.numThresholds();
+  channels[0] = {"sigma", hasSigma ? size_t(1) : 0, KeptDraws::sigma};
+  channels[1] = {"resid.df", facts.carriesResidualDf ? size_t(1) : 0,
+                 KeptDraws::residualDf};
+  channels[2] = {"shape", facts.carriesShape ? size_t(1) : 0,
+                 KeptDraws::shape};
+  channels[3] = {"thresholds", thresholds, KeptDraws::numScalars};
+  channels[4] = {"glue", kept.numAmplitudes(),
+                 KeptDraws::numScalars + thresholds};
+}
+
+} // namespace
+
+// What the draws whose trees the sampler keeps hold beside them, the oldest
+// draw first: a list of the channels a run reports of them, each values x
+// chains x draws and NULL where the sampler has none, and of 'replaced',
+// forests x draws, whether a forest then multiplied another basis than its
+// model's own. NULL for a sampler that keeps no draws. NaN is a value not known.
+SEXP bartcore_keptDraws(SEXP ptrExpr) {
+  BartcoreHolder& holder(holderFromExpression(ptrExpr));
+  const bartcore::SamplerShape shape = holder.sampler->shape();
+  const size_t numDraws = shape.numSavedDraws, numChains = shape.numChains;
+  if (shape.savedTreeCapacity == 0 || numDraws == 0) return R_NilValue;
+  bartcore_bridge::KeptDraws& kept(holder.keptDraws);
+  kept.fit(shape);
+
+  KeptChannel channels[numKeptChannels];
+  readKeptChannels(*holder.sampler, kept, channels);
+  const char* names[numKeptChannels + 2];
+  for (size_t k = 0; k < numKeptChannels; ++k) names[k] = channels[k].name;
+  names[numKeptChannels] = "replaced";
+  names[numKeptChannels + 1] = "";
+  SEXP resultExpr = PROTECT(Rf_mkNamed(VECSXP, names));
+  for (size_t k = 0; k < numKeptChannels; ++k) {
+    const size_t extent = channels[k].extent;
+    if (extent == 0) continue;
+    SEXP valuesExpr = Rf_alloc3DArray(REALSXP, static_cast<int>(extent),
+                                      static_cast<int>(numChains),
+                                      static_cast<int>(numDraws));
+    SET_VECTOR_ELT(resultExpr, static_cast<R_xlen_t>(k), valuesExpr);
+    double* values = REAL(valuesExpr);
+    for (size_t d = 0; d < numDraws; ++d) {
+      const size_t slot = holder.sampler->savedSlotForDraw(d);
+      for (size_t c = 0; c < numChains; ++c, values += extent)
+        std::copy_n(kept.scalars(slot, c) + channels[k].offset, extent, values);
+    }
+  }
+  if (const size_t numForests = kept.numForests(); numForests > 0) {
+    SEXP replacedExpr = Rf_allocMatrix(LGLSXP, static_cast<int>(numForests),
+                                       static_cast<int>(numDraws));
+    SET_VECTOR_ELT(resultExpr, numKeptChannels, replacedExpr);
+    int* replaced = LOGICAL(replacedExpr);
+    for (size_t d = 0; d < numDraws; ++d, replaced += numForests)
+      std::copy_n(kept.basisReplaced(holder.sampler->savedSlotForDraw(d)),
+                  numForests, replaced);
+  }
+  UNPROTECT(1);
+  return resultExpr;
+}
+
+// Gives the draws a state has just put in the sampler what bartcore_keptDraws
+// said of them where it was stored. The sampler took the newest of them that
+// it has room for. A channel that is missing or of another size is not known.
+SEXP bartcore_setKeptDraws(SEXP ptrExpr, SEXP drawsExpr) {
+  BartcoreHolder& holder(holderFromExpression(ptrExpr));
+  const bartcore::SamplerShape shape = holder.sampler->shape();
+  const size_t numDraws = shape.numSavedDraws, numChains = shape.numChains;
+  if (shape.savedTreeCapacity == 0 || numDraws == 0) return R_NilValue;
+  bartcore_bridge::KeptDraws& kept(holder.keptDraws);
+  kept.fit(shape);
+
+  auto element = [&](const char* name) -> SEXP {
+    SEXP namesExpr = Rf_getAttrib(drawsExpr, R_NamesSymbol);
+    if (!Rf_isNewList(drawsExpr) || Rf_isNull(namesExpr)) return R_NilValue;
+    for (R_xlen_t i = 0; i < Rf_xlength(drawsExpr); ++i)
+      if (std::strcmp(CHAR(STRING_ELT(namesExpr, i)), name) == 0)
+        return VECTOR_ELT(drawsExpr, i);
+    return R_NilValue;
+  };
+  // the values from which the newest numDraws of a list's draws start, NULL
+  // where it does not hold as many draws of this extent
+  auto newest = [&](SEXP valuesExpr, int type, size_t extent) -> R_xlen_t {
+    const size_t length = static_cast<size_t>(Rf_xlength(valuesExpr));
+    if (TYPEOF(valuesExpr) != type || length % extent != 0 ||
+        length / extent < numDraws)
+      return -1;
+    return static_cast<R_xlen_t>(length - numDraws * extent);
+  };
+
+  KeptChannel channels[numKeptChannels];
+  readKeptChannels(*holder.sampler, kept, channels);
+  for (const KeptChannel& channel : channels) {
+    if (channel.extent == 0) continue;
+    SEXP valuesExpr = element(channel.name);
+    const R_xlen_t first =
+      newest(valuesExpr, REALSXP, channel.extent * numChains);
+    const double* values = first < 0 ? nullptr : REAL(valuesExpr) + first;
+    for (size_t d = 0; d < numDraws; ++d) {
+      const size_t slot = holder.sampler->savedSlotForDraw(d);
+      for (size_t c = 0; c < numChains; ++c) {
+        double* held = kept.scalars(slot, c) + channel.offset;
+        if (values == nullptr) {
+          std::fill_n(held, channel.extent, R_NaN);
+        } else {
+          std::copy_n(values, channel.extent, held);
+          values += channel.extent;
+        }
+      }
+    }
+  }
+  if (const size_t numForests = kept.numForests(); numForests > 0) {
+    SEXP replacedExpr = element("replaced");
+    const R_xlen_t first = newest(replacedExpr, LGLSXP, numForests);
+    for (size_t d = 0; d < numDraws; ++d) {
+      unsigned char* held =
+        kept.basisReplaced(holder.sampler->savedSlotForDraw(d));
+      for (size_t f = 0; f < numForests; ++f)
+        held[f] = first >= 0 &&
+          LOGICAL(replacedExpr)[static_cast<size_t>(first) + d * numForests +
+                                f] == TRUE;
+    }
+  }
+  return R_NilValue;
+}
+
+// Tells the sampler which forests now multiply another basis than their
+// model's own, a logical value for each, which its draws from here on are
+// kept with (bartcore_keptDraws).
+SEXP bartcore_markReplacedBases(SEXP ptrExpr, SEXP replacedExpr) {
+  BartcoreHolder& holder(holderFromExpression(ptrExpr));
+  if (TYPEOF(replacedExpr) != LGLSXP)
+    Rf_error("internal error: the replaced bases are not logical");
+  const int* replaced = LOGICAL(replacedExpr);
+  const R_xlen_t numForests = Rf_xlength(replacedExpr);
+  bartcore_bridge::CapturedError error;
+  captureExceptions(error, [&]() {
+    std::vector<unsigned char> marks(static_cast<size_t>(numForests));
+    std::transform(replaced, replaced + numForests, marks.begin(),
+                   [](int value) { return value == TRUE; });
+    holder.keptDraws.markBases(std::move(marks));
+  });
+  if (error.failed()) Rf_error("%s", error.message);
+  return R_NilValue;
+}
+
 SEXP bartcore_getSigmas(SEXP ptrExpr) {
   BartcoreHolder& holder(holderFromExpression(ptrExpr));
   size_t numChains = holder.sampler->shape().numChains;
@@ -7783,9 +7946,16 @@ static bool readFlatTrees(SEXP variablesExpr, SEXP valuesExpr, SEXP sizesExpr,
   return true;
 }
 
+// The attribute "keptDraws" is what bartcore_keptDraws says of the draws whose
+// trees the state holds, absent where it holds none.
 SEXP bartcore_storeState(SEXP ptrExpr) {
   BartcoreHolder& holder(holderFromExpression(ptrExpr));
-  return bartcore_bridge::storeState(*holder.sampler);
+  SEXP stateExpr = PROTECT(bartcore_bridge::storeState(*holder.sampler));
+  SEXP keptDrawsExpr = PROTECT(bartcore_keptDraws(ptrExpr));
+  if (!Rf_isNull(keptDrawsExpr))
+    Rf_setAttrib(stateExpr, Rf_install("keptDraws"), keptDrawsExpr);
+  UNPROTECT(2);
+  return stateExpr;
 }
 
 // Returns 0 for a state declined, 1 for one installed and 2 for one

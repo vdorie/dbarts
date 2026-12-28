@@ -426,7 +426,8 @@ sampler saves its data once too, at 2.455 MB where the table says 4.55 MB, and a
 - **A hazard fit's basis** has one value per subject, cut by `subset` and the na.action, repeated over its
   periods as weights and offsets are; a period-length vector is refused (dec-B707).
 - **`$setForestBasis`** and **`predict`**: as built, but once a basis has other values than the fit's, a call
-  that predicts at new rows stops unless `bases` gives it (dec-B1096).
+  that predicts at new rows stops unless `bases` gives it (dec-B1096). The fit's values put back end that once
+  no kept draw was made with others, which the bridge notes with each draw (`KeptDraws`, src/kept_draws.hpp).
 - **The matrix interface**: a value, full length, cut by the record, or a name of one of its columns
   (dec-B705).
 - **Fit and reload**: `dbartsSpec()` and `dbarts(o)` write the model record `dbarts(f, d)` writes.

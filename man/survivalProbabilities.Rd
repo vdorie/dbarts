@@ -125,7 +125,8 @@ survivalProbabilities(object, ...)
     basis is read from \code{newdata} by the fit's \code{forest()} terms, and
     with no \code{newdata} the training subjects keep their own. Once
     \code{$setForestBasis} has given the basis other values it must be given
-    here, for the training subjects too. Refused on a fit that has one forest.
+    here, for the training subjects too, until the fit's own values are back
+    and the sampler keeps no draw made with others. Refused on a fit that has one forest.
   }
   \item{...}{
     Not a formal on the method: a name belonging to a sibling generic
