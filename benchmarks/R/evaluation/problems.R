@@ -38,11 +38,24 @@ sourceFile <- function(set, file, sources = sourceTable()) {
   if (!file.exists(path)) {
     ensureDir(dirname(path))
     part <- paste0(path, ".part", Sys.getpid())
+    old <- options(timeout = max(3600, getOption("timeout")))
+    on.exit(options(old))
     utils::download.file(row$url, part, quiet = TRUE, mode = "wb")
     file.rename(part, path)
   }
   if (!identical(sha256Of(path), row$sha256)) {
-    stop("sha256 mismatch for ", path, ", from ", row$url)
+    stop(
+      "sha256 mismatch for ",
+      path,
+      ", from ",
+      row$url,
+      if (set %in% changingSources) {
+        paste(
+          "; the file at this address changes, and the suite needs the copy of",
+          "2026-12-28"
+        )
+      }
+    )
   }
   path
 }
@@ -73,7 +86,8 @@ acicPackage <- function() {
 fetchSources <- function(real = FALSE) {
   sources <- sourceTable()
   if (!real) {
-    sources <- sources[!startsWith(sources$set, "openml"), ]
+    held <- startsWith(sources$set, "openml") | sources$set %in% realSources
+    sources <- sources[!held, ]
   }
   for (i in seq_len(nrow(sources))) {
     sourceFile(sources$set[i], sources$file[i], sources)
