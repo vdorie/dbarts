@@ -1,0 +1,129 @@
+"line","name","verdict","clause","reason","source","kept","offset","dropped","marked","earlier","notRun","rows","predictors","checksum","also"
+1,"abalone rings","out","2","read as an age in years",,,,,,FALSE,,,,,
+2,"air crashes: deaths","in",,"a crash is in the file only if someone died","2",,,,"yes",FALSE,,439,4,"ca1f0e416e47","AirCrash;airline crashes"
+3,"airbnb Chicago: reviews in a year","in",,"reviews in the last twelve months","3","hosts",,"host name",,FALSE,,8695,11,"99721f349e4c","airbnb;inside airbnb"
+4,"apartments: roaches trapped","in",,"roaches caught after treatment","4",,"days the traps were out",,,TRUE,,262,3,"24624df06968","roaches;roachdata;cockroach"
+5,"Arabidopsis fruits","out","7","5, region, nutrient, clipping, status, rack",,,,,,FALSE,,,,,
+6,"Arabidopsis fruits, second listing","in",,"6, region, population, nutrient, clipping, rack, status","6","genotypes",,"genotype name",,TRUE,,625,6,"7237ca872606","Arabidopsis"
+7,"Arizona heart patients 1991, random subset: length of stay","in",,"days in hospital","7",,,,,TRUE,,1959,4,"70c6640ab8a7","azcabgptca;azcabg;arizona cabg;arizona medicare"
+8,"Arizona heart patients 1991, with hospital: length of stay","in",,"5, procedure, sex, admission, age 75 or over, hospital","7","hospitals",,"hospital",,TRUE,,3589,4,"4215883e1407","azpro;arizona medicare"
+9,"Arizona heart patients 1991: length of stay","out","7","4, procedure, sex, admission, age 75 or over",,,,,,FALSE,,,,,
+10,"Arizona heart patients 1995: length of stay","in",,"days in hospital","7",,,,,TRUE,,1798,3,"a1a8af849d74","azdrg112;drg112"
+11,"Arizona Medicare 1991: length of stay","in",,"days in hospital","7","hospitals",,"hospital name",,TRUE,,1495,5,"5f0a27ba758c","medpar"
+12,"arrests in 1986","in",,"arrests in the year","12",,,,,FALSE,,2725,9,"59c6943e097d","crime1;narr86;grogger"
+13,"Australian car insurance: claims","in",,"claims","13",,"share of a year insured","columns on the claims' cost",,TRUE,,67856,6,"80352cd39ef2","dataCar;ohlssoncar;de jong heller;vehicle insurance"
+14,"Australian health survey: doctor visits","in",,"visits to a doctor in two weeks","14",,,,,TRUE,,5190,11,"67ecb9cd52f0","DoctorVisits;doctor visits australia;racd3;dvisits;australian health survey"
+15,"baseball players: runs","in",,"runs in a season","15",,,,,FALSE,,322,19,"8765b9be391f","Hitters;baseball salaries"
+16,"baseball: runs scored in a season","in",,"runs scored","16","teams","games","team name",,FALSE,,1232,12,"ac86c65552ec","Moneyball"
+17,"BelgianMTPL: claims","in",,"163,212 rows, each a different policyholder","17",,"years insured","claim, amount and average, made from the claims; id",,FALSE,,163212,12,"d8b16c049ae3","beMTPL97;belgian mtpl"
+18,"bicycle counters, New York","in",,"41 counters, named by id","18","counters",,"counter id and name",,FALSE,,7378266,6,"9c703b2a1393","bicycle counts;eco counter;bikecount"
+19,"bicycles hired in an hour","out","5","one hourly series over two years",,,,,,FALSE,,,,,
+20,"biochemists: articles","in",,"articles in the last three years of the PhD","20",,,,,TRUE,,915,5,"4e377b9e6ebf","PhDPublications;bioChemists;phd articles;couart"
+21,"births in North Carolina 2004: prenatal visits","in",,"visits to a hospital during pregnancy","21",,,,,FALSE,,991,9,"2299f5392052","ncbirths;prenatal visits"
+22,"board games: users who rated","in",,"only games rated by at least 50 users are in the file","22",,"years since issue",,"yes",FALSE,,10532,6,"74c40f1086ef","board_games;boardgames;boardgamegeek"
+23,"British car insurance 1973: claims","in",,"a table added up by the publisher","23",,"policies held",,,TRUE,,64,3,"dc0bc0ff3a06","Insurance;insurance claims"
+24,"Bundesliga: goals of the home team","out","6","the year; teams as names",,,,,,FALSE,,,,,
+25,"cells in images: fibers","in",,"a constant of 1 was added by the package to some columns; not checked for this one","25",,,,,FALSE,,2019,55,"96a25b960d49","cells;segmentationData;cell segmentation"
+26,"children of women, Botswana","in",,"living children","26",,,"columns on births",,FALSE,,4361,8,"5372b9b18fa3","fertil2;botswana"
+27,"children of women, US survey","out","3","the value 8 stands for 8 or more",,,,,,FALSE,,,,,
+28,"cholera deaths 1849","out","5","one daily series",,,,,,FALSE,,,,,
+29,"Christmas bird counts","in",,"birds seen in one region","29","species","hours of search","species name",,FALSE,"one predictor is left once the names, the exposure and the columns made from the count are out",,,,"bird_counts;christmas bird count"
+30,"circuit boards: solder skips","in",,"skips in the solder","30",,,,,TRUE,,900,5,"f22897244d26","solder;solder balance"
+31,"communities: arsons","in",,"arsons in a year","31",,"population","other crime columns",,FALSE,,2124,102,"4dd87b7d6735","communities and crime;communities crime"
+32,"communities: burglaries","in",,"burglaries in a year","31",,"population","other crime columns",,FALSE,,2212,102,"84745f5458c2","communities and crime;communities crime"
+33,"communities: murders","in",,"murders in a year","31",,"population","other crime columns",,FALSE,,2215,102,"481e5960c44f","communities and crime;communities crime"
+34,"contagious diseases, US states","in",,"cases reported","34","states","population and weeks reported","state name",,FALSE,,14228,2,"e09fec2a597a","us_contagious_diseases;tycho"
+35,"county chlamydia cases","in",,"A missing value is reported for counties with 1 to 3 cases in the time frame.","35",,"population",,"yes",FALSE,,2998,71,"1949719c6688","county health rankings;countyhealth"
+36,"county homicides","in",,"the publisher withholds a county's count when it is under 10","35",,"person-years",,"yes",FALSE,,1376,71,"c432d5b87afa","county health rankings;countyhealth"
+37,"county murders 1996","in",,"counties over 17 years, named; one year taken","37","counties (one row each)","population","county name",,FALSE,,2197,6,"d0c945d93a77","countymurders"
+38,"county overdose deaths","in",,"the publisher withholds a county's count when it is under 10","35",,"person-years",,"yes",FALSE,,1899,71,"c4e1a18df8b0","county health rankings;countyhealth"
+39,"county road deaths","in",,"the publisher withholds a county's count when it is under 10","35",,"person-years",,"yes",FALSE,,2688,71,"c03a7e610e05","county health rankings;countyhealth"
+40,"county suicides","in",,"the publisher withholds a county's count when it is under 10","35",,"person-years",,"yes",FALSE,,2427,71,"b8e39fa6b961","county health rankings;countyhealth"
+41,"deep-sea fish","in",,"147 sites and 147 observations, one a site","41",,"area swept","density of the same fish; site name",,TRUE,,147,3,"6114767496d7","fishing;bailey fish"
+42,"dialysis facilities: patients","in",,"Small numbers are not withheld in this column","42","chains (owner)",,"chain name",,FALSE,,7447,9,"ee38d47835c2","dialysis;dialysis facility"
+43,"dolphins","out","1","no address found",,,,,,FALSE,,,,,
+44,"emails: exclamation marks","in",,"exclamation marks","44",,,,,FALSE,,3921,20,"8d7e724ce221","email;email50;exclaim_mess"
+45,"epilepsy trial: seizures","in",,"59 patients over four periods, named","45","patients",,"patient name",,TRUE,,236,4,"4da0a91f3dfe","epil;epilepsy;epilepsy seizure;thall vail;progabide"
+46,"evolution papers: citations","in",,"citations","46","authors",,"the authors' own citations; author names",,FALSE,,649,5,"ada374031e8c","EquationCitations;equation citations"
+47,"facebook posts of one brand: comments","in",,"comments","47",,,,,FALSE,,500,7,"7d97ee4d3b35","facebook metrics;facebook"
+48,"facebook posts: comments in the next hours","out","4","posts and pages repeat; the file does not name them",,,,,,FALSE,,,,,
+49,"Fair's survey: affairs","out","3","7 = 4-10 times",,,,,,TRUE,,,,,
+50,"Fiji earthquakes: stations reporting","in",,"only earthquakes stronger than 4.0 are in the file","50",,,,,TRUE,,1000,4,"c5bbe32293ff","quakes;fiji earthquakes"
+51,"firm patents: citations","in",,"every value in the file is whole, none missing","51","firms",,"firm name",,FALSE,,6208,7,"24eb55856811","InstInnovation;institutional innovation"
+52,"firms: patents in 1979","in",,"patents applied for in the year","52",,,"patents of the other years",,TRUE,,346,7,"c9beeb27784b","patentsrd;patents;patentsrd hausman;hall griliches hausman"
+53,"food inspections, New York City","out","2","the violations of an inspection would have to be added up by us",,,,,,FALSE,,,,,
+54,"food inspections, New York State","in",,"all violations are their sum","54","establishments (nearly all one row each)",,"the two numbers of violations, which make the outcome; 'critical, not corrected'; the texts on violations and the inspector's comments; the establishment's id, names and addresses",,FALSE,,21627,9,"1fbc9767319a","food service inspections;food inspections;restaurant inspections"
+55,"freMPL: claims","out","2","No file has the claims of the year as a count",,,,,,FALSE,,,,,
+56,"freMTPL2: claims","out","4","They cannot be told by a name.",,,,,,FALSE,,,,,
+57,"GB collisions: casualties","in",,"a collision is in the file only if someone was hurt","57",,,,"yes",FALSE,,104258,12,"90958413ff62","road casualty statistics;road safety;stats19;road accidents"
+58,"gene expression","out","6","sample group",,,,,,FALSE,,,,,
+59,"German health survey 1984: days in hospital","in",,"days in hospital in the year","59",,,,,TRUE,,3874,8,"17684f7ae6bb","rwm1984;rwm;german health"
+60,"German health survey 1984: doctor visits","in",,"visits to a doctor in the year","59",,,,,TRUE,,3874,8,"aea9f3878a87","rwm1984;rwm;german health"
+61,"German health survey 1998: doctor visits","in",,"visits to a doctor in the year","59",,,,,TRUE,,1127,2,"f6324bffd62a","badhealth;german health"
+62,"German health survey, five years: doctor visits","in",,"7,028 persons over up to five years, named","59","persons",,"person name",,FALSE,,19609,15,"9cc4b290d894","rwm5yr;rwm;german health"
+63,"German panel, health reform: doctor visits","in",,"women may be in both years; the file does not name them","59",,,,,TRUE,,1100,4,"a6fdfc2f9709","mdvis;german health"
+64,"Glasgow zones: property sales","out","6","the year alone",,,,,,FALSE,,,,,
+65,"Glasgow zones: respiratory admissions 2011","in",,"hospital admissions","65","zones (one row each)","expected admissions","zone name",,FALSE,,271,3,"8c8898f5f115","pollutionhealthdata;greater glasgow"
+66,"grouse ticks","in",,"2, year and height","66","broods",,"brood name",,FALSE,,403,2,"e6170e4c9c01","grouseticks;ticks"
+67,"grouse ticks, second listing","out","7","same file as another row of this sheet",,,,,,TRUE,,,,,
+68,"Himalayan expeditions: members","in",,"members of the party","68","peaks",,"peak name",,FALSE,,10364,4,"4e18a2af8bd0","expeditions;himalayan database;himalayan climbing"
+69,"hospital C. difficile infections","in",,"whether the count is printed was not checked","69",,"predicted infections",,"open",FALSE,,4036,4,"4844c1c4b619","healthcare associated infections;clostridium"
+70,"hospital readmissions, heart failure","in",,"the publisher withholds a hospital's count when it is under 11","70",,"expected readmissions",,"yes",FALSE,,2316,3,"06d87653f713","hospital readmissions;readmissions reduction"
+71,"hospital stays (Microsoft example)","out","2","The stays are made up",,,,,,FALSE,,,,,
+72,"hospital stays of diabetics: medications","in",,"columns that name single drugs are parts of the outcome","72","patients (one row each)",,"columns that name single drugs; patient name",,FALSE,,71518,24,"79158b5673de","diabetes 130;diabetic_data;diabetes hospitals;num_medications"
+73,"hotel bookings: special requests","in",,"special requests made","73","agents",,"agent name",,FALSE,,119390,17,"9b69640c72ea","hotels;hotel_bookings;hotel booking demand"
+74,"Lake Somerville: boating trips","in",,"whether the rating is a part of the outcome","74",,,"rating of the lake",,TRUE,,659,6,"dad9e74c6d73","RecreationDemand;somerville;lake somerville"
+75,"larynx cancer, Germany","in",,"deaths","75",,"expected deaths",,,FALSE,,544,2,"7a755e6d7979","Germany;oral cavity cancer;larynx cancer"
+76,"loans: accounts opened in 24 months","in",,"credit accounts opened in the last 24 months","76",,,"columns that count some of the same accounts over other spans",,FALSE,,10000,38,"0e987f9e8b59","loans_full_schema;lending club;loan50"
+77,"M5: sales","out","1","competition terms",,,,,,FALSE,,,,,
+78,"Medicaid 1986: doctor visits","in",,"visits to a doctor","78",,"days observed",,,TRUE,,996,12,"21024c51b3e2","Medicaid1986;medicaid"
+79,"melanoma deaths, Europe","in",,"2, nation and ultraviolet","79","regions","expected deaths","region name",,FALSE,,354,2,"f1b579285f1c","Mmmec;mmmec;malignant melanoma"
+80,"MEPS 2022: emergency visits","in",,"emergency room visits","80","households",,"household name",,FALSE,,17909,26,"07d791b0dc1d","meps;medical expenditure panel;h243"
+81,"MEPS 2022: office visits","in",,"visits to a doctor's office","80","households",,"household name",,FALSE,,17909,26,"e37c56c36f4a","meps;medical expenditure panel;h243"
+82,"MEPS 2022: prescription fills","in",,"prescriptions filled","80","households",,"household name",,FALSE,,17909,26,"60786aa5a460","meps;medical expenditure panel;h243"
+83,"militarized disputes: events","in",,"events in the confrontation","83","pairs of states",,"pair name",,FALSE,,2294,4,"d7df1d844c76","mmb_war;rivalry"
+84,"mine injuries 2024","in",,"injuries reported","84",,"hours worked",,,FALSE,,12708,12,"5d6cf7123873","msha;mines accidents;mine injuries"
+85,"natregimes: homicides around 1990","in",,"whole numbers come from multiplying by three","85",,"population",,,FALSE,,3085,10,"50b7013135a7","natregimes;ncovr;natregimes homicides;county homicides"
+86,"nursing homes: health deficiencies","in",,"deficiencies cited at the latest health inspection","86",,,"ratings, fines and other inspection columns",,FALSE,,14640,36,"16b6dc1edd0b","nursing homes;nh_providerinfo;nursing home compare"
+87,"online news articles: shares","in",,"times the article was shared","87",,,,,FALSE,,39644,58,"b8ac328d1f1e","online news popularity;onlinenewspopularity;mashable"
+88,"OpenAlex articles of 2018: citations","in",,"citations to date","88",,"years since issue",,,FALSE,,1000,7,"83b6d22c60fe","openalex"
+89,"owls: begging calls","in",,"calls by the young","89","nests","brood size","nest name",,FALSE,,599,3,"abb71fdc00c5","Owls;owl nestlings;barn owls"
+90,"patents of the European office","out","1","no address found",,,,,,FALSE,,,,,
+91,"pedestrians in Melbourne","out","5","four counters, named",,,,,,FALSE,,,,,
+92,"pg15training: claims","in",,"The file names the policy (PolNum)","92","policies (nearly all one row each)","days insured","the two numbers of claims, which make the outcome; the two costs of the claims; PolNum",,FALSE,,50021,13,"411e7e2c2d8e","pg15training;pricing game"
+93,"potato damage","in",,"potatoes damaged","93",,,,,FALSE,,1152,5,"53c64555fdc9","potatodamage;potato damage;keen potato"
+94,"RAND health insurance experiment: doctor visits","in",,"visits to a doctor","94","families","share of the year taken part","family name",,TRUE,,5638,14,"405f393e0822","randhealth;rand health insurance;rand hie"
+95,"RAND health insurance experiment: hospital admissions","in",,"admissions to a hospital","94","families","share of the year taken part","family name",,TRUE,,5638,14,"d5ca60007cff","randhealth;rand health insurance;rand hie"
+96,"RAND health insurance experiment: mental health visits","in",,"visits for mental health","94","families","share of the year taken part","family name",,TRUE,,5638,14,"3cdc1c2c6794","randhealth;rand health insurance;rand hie"
+97,"red squirrels: cones","in",,"cones were counted only where the trees' mean width was under 0.6 m","97",,,,,TRUE,,52,4,"06c74596458d","nuts;red squirrels;squirrel"
+98,"reports of AIDS, England and Wales","in",,"38 quarters by 15 delays","98","quarters of diagnosis",,,,TRUE,,465,3,"2b2132bc943f","aids;aids delay"
+99,"road deaths, US states","in",,"48 states over seven years, named","99","states","population","state name",,FALSE,,336,23,"6505b4716668","Fatalities;traffic fatalities;us fatalities"
+100,"ship damage","in",,"a table added up from single ships by the publisher","100",,"months of service",,,TRUE,,34,3,"3ceb2e91aaa0","ships;ship damage;ship accidents"
+101,"Singapore car insurance: claims","in",,"claims","101",,"share of a year insured",,,TRUE,,7483,5,"d6ff08339c02","SingaporeAuto;singapore"
+102,"soil mites: animals of a species in a core","in",,"animals","102","cores",,"core name",,TRUE,,2450,6,"26a00c8af717","mite;oribatid;mite.env"
+103,"solar flares","out","4","Regions repeat, and the file does not name them",,,,,,FALSE,,,,,
+104,"stream salamanders","in",,"23 sites, named, four visits each","104","sites",,"site name",,FALSE,,644,7,"4d801338a9c4","Salamanders;salamander"
+105,"student absences","in",,"days absent in the school year","105",,,,,FALSE,,649,32,"9a340c4445df","student performance;student.por;student alcohol"
+106,"student grade","out","2","a school grade from 0 to 20",,,,,,FALSE,,,,,
+107,"swauto: claims","in",,"a row is a group of like policies, five years together (line 108, the same file)","107",,"policy years","cost of the claims",,FALSE,,62474,6,"65f5a3c2f7ca","swmotorcycle;swauto;wasa;mcdata;ohlsson motorcycle"
+108,"Swedish motorcycle insurance: claims","out","7","the same file and outcome as 107",,,,,,TRUE,,,,,
+109,"Swedish speed limits: accidents","in",,"two runs of 92 days","109","pairs of days",,,,TRUE,,184,3,"26ac485d2ee5","Traffic;swedish traffic;speed limit accidents"
+110,"Swiss breeding birds: species a square","in",,"species found","110",,"minutes of search",,,FALSE,,266,7,"09d93c59f515","MHB2014;swiss breeding birds;breeding bird"
+111,"telephone calls in a day","out","2","artificial based on claims similar to real world",,,,,,FALSE,,,,,
+112,"Texas cities: home sales","in",,"46 cities, named","112","cities",,"city name",,FALSE,,8034,7,"fcfba0f3edd8","txhousing;texas housing"
+113,"Texas road segments","out","1","the repository holds code, not the data",,,,,,FALSE,,,,,
+114,"traffic crashes, Chicago","out","2","crashes by road would have to be added up by us",,,,,,FALSE,,,,,
+115,"tweets: retweets","out","5","one series over years",,,,,,FALSE,,,,,
+116,"Twitter buzz","out","4","Topics are not named",,,,,,FALSE,,,,,
+117,"US births a day","out","5","one daily series",,,,,,FALSE,,,,,
+118,"US elderly: hospital outpatient visits, not a physician","in",,"outpatient visits, not with a physician","118",,,,,TRUE,,4406,13,"61b44d10e783","NMES1988;nmes;debtrivedi;medical expenditure survey"
+119,"US elderly: hospital outpatient visits, physician","in",,"outpatient visits with a physician","118",,,,,TRUE,,4406,13,"99238fb16247","NMES1988;nmes;debtrivedi;medical expenditure survey"
+120,"US elderly: hospital stays","in",,"stays in a hospital","118",,,,,TRUE,,4406,13,"91e518cf335b","NMES1988;nmes;debtrivedi;medical expenditure survey"
+121,"US elderly: visits to a doctor's office","in",,"visits to a physician's office","118",,,,,TRUE,,4406,13,"7d65e76f404b","NMES1988;nmes;debtrivedi;medical expenditure survey"
+122,"US elderly: visits to an office, not a physician","in",,"visits to an office, not with a physician","118",,,,,TRUE,,4406,13,"73a28baafe37","NMES1988;nmes;debtrivedi;medical expenditure survey"
+123,"Vietnam living standards: illnesses","in",,"illnesses in the period asked about","123","communes",,"commune name",,TRUE,,27765,6,"c5ab8a098dda","vietnam_ind;vietnamh;vietnami;vietnam living standards"
+124,"Vietnam living standards: pharmacy visits","in",,"visits to a pharmacy","123","communes",,"commune name",,TRUE,,27765,10,"ab4636f9cea1","vietnam_ind;vietnamh;vietnami;vietnam living standards"
+125,"visits to a national park","in",,"people were asked at the park, so who comes often is likelier to be in the file","125",,,,"yes",TRUE,,384,3,"7c4a1be84e8c","loomis;loomis outdoor"
+126,"Washington road segments: crashes","in",,"507 segments over three years, named","126","segments","miles of road","segment name",,FALSE,,1501,4,"da807727b87c","washington_roads;washington roads"
+127,"webworms","in",,"worms","127","blocks",,"block name",,FALSE,,1300,5,"7e66fb35d5db","webworms;webworm;beall"
+128,"wine quality","out","2","a grade from 0 to 10 given by tasters",,,,,,FALSE,,,,,
