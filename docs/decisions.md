@@ -12315,6 +12315,12 @@ The rule: the contest stays, as the one problem this project adapted, and every 
 Not built (board: evaluation-counts). See also: [dec-B1102], [dec-B1106].
 Record: scratch/count-bed/synthesis/design.md, notes.md; scratch/rulings-2026-12-28.md. Marked: ruled by the maintainer, 2026-12-28. [dec-B1107]
 
+**The study of counts is built as designed, for choosing among versions by their answers alone, and its first plan adds what papers that choose a prior show**
+The whole design went to the maintainer: ten simulated problems in 22 settings, real outcomes chosen by a written rule, error, coverage and log score, one run length, about 75 processor-hours for one candidate at an assumed speed. The maintainer, 2026-12-28: "when you say it comes "part of the evaluation suite", we should have different evaluations for different purposes. This one looks decent for prior selection for this model, but, eg mixing or general speed, might want a different set." The design now says that it is for choosing among versions by how well they estimate and forecast, and that mixing and speed get sets of their own. Asked whether the study looks like ones people do, "not just count papers but prior selections as well", the coordinator found the ways of judging alike (Gelman and others 2008; Brehm and others 2021; Nadifar and others 2021; Hasan and others 2026) and three things missing, to be added to the study's plan: what each prior says before any data, as shapes and as counts; more than one scale of a family; and a full section on how well the shape itself is recovered, with two or three real sets shown under each prior. Shown: (a) build as written, with those three in the plan, recommended; (b) change something first. The maintainer, 2026-12-28: "Ok, go ahead but include your revisions."
+The rule: (a). The candidates, their scales and that plan go to him before any fit that counts. The alternative was (b). The cost is the build and the study's hours. Agent-made: no confirming run on fresh sets, as the published comparisons read have none; he was told.
+Not built (board: evaluation-counts). See also: [dec-B1011], [dec-B1101], [dec-B1102], [dec-B1106], [dec-B1107].
+Record: scratch/count-bed/fixed-2026-12-28b/; scratch/count-suite/protocol-owes.md; scratch/rulings-2026-12-28.md. Marked: ruled by the maintainer, 2026-12-28. [dec-B1108]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
