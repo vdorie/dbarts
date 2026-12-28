@@ -1599,7 +1599,6 @@ buildCodeBasis <- function(read, rows = NULL, allowEmptyColumns = FALSE) {
     record = c(
       list(
         terms = structure(stored, training = NULL),
-        xlev = stats::.getXlevels(terms, frame),
         levels = built$levels,
         label = read$label,
         # as a list, so that the records of equal fits are identical()

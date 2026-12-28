@@ -571,7 +571,6 @@ describedBy <- function(sampler) {
       record@basis.term <- record@basis.term[c(
         "label",
         "levels",
-        "xlev",
         "rows"
       )]
     }

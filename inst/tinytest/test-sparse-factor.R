@@ -1155,7 +1155,7 @@ expect_error(
 # ORDERED factor column (its own kind, splitting by threshold, but still
 # carrying a factor.levels entry) and supplying that column as a
 # sparseFactor test column;
-# mapFactorColumnsToTrainingLevels remaps it rather than refusing, since its
+# codeByLevels remaps it rather than refusing, since its
 # numeric-training guard keys on a NULL level table, not on varTypes. Both
 # funnels now refuse it identically, at the validateXTest choke point they
 # both share.
