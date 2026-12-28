@@ -11951,6 +11951,13 @@ The rule: (a). His assumption did not hold, `k` taking a number or chi() and `sd
 The default needs no code; the option is not built. See also: [dec-B183], [dec-B558], [dec-B1064], [dec-B1079].
 Record: board nbinom-default-prior, half-cauchy-leaf-prior; scratch/nbinom-default-study/report.pdf, scratch/nbinom-default-referee/review.md, scratch/rulings-2026-12-27.md (item 14). Marked: ruled by the maintainer, 2026-12-27. [dec-B1086]
 
+**The shape of a negative binomial fit gets brms's default prior, inverse gamma(0.4, 0.3), for now**
+The shape had an exponential prior with mean 10, the coordinator's stand-in until the study of dec-B1079 ruled (dec-A712, call 4). In the study brms's prior predicted new counts slightly better at 100 rows and hardly so at 500, the 41 real outcomes did not tell the two apart, and nearly Poisson counts mostly took 3 to 4.5 times as long. The form of ours is rstanarm's, whose mean is 1; the mean of 10 has no source outside this project. brms's is Vehtari's approximation to a penalized complexity prior, which starts from the Poisson. Asked how externally justified (a) was, and told this, the maintainer: "I don't love the prior scale - the evidence seems flimsy". Set beside the shapes estimated from the real outcomes, quartiles 0.47, 1.0 and 2.6, ours puts 5, 10 and 23 percent of its weight below them, brms's 21, 36 and 54, and the recommendation changed.
+Shown: (a) keep the exponential with mean 10, first recommended; (b) brms's inverse gamma(0.4, 0.3), with a cap on the shape, 1,000 in the study, recommended after his remark. The maintainer, 2026-12-27: "(b) for now. If you want to argue for the exponential at any scale, collect the evidence".
+The rule: (b), open to evidence. The cap's value is a call still to be made, checked for counts in the thousands. The alternative was (a). The cost is the time on nearly Poisson counts.
+Not built. See also: [dec-A712], [dec-B1068], [dec-B1079], [dec-B1086].
+Record: board nbinom-shape-prior; scratch/nbinom-default-study/report.pdf, scratch/rulings-2026-12-27.md (item 15); https://users.aalto.fi/~ave/casestudies/Priors/negbinomial_shape_prior.html. Marked: ruled by the maintainer, 2026-12-27. [dec-B1087]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
