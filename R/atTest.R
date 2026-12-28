@@ -217,7 +217,7 @@ resolveAt <- function(
   changed = NULL
 ) {
   if (!is.null(at$data)) {
-    base <- atBaseOfRows(at$data, base)
+    base <- atBaseOfRows(at, base)
   }
   settings <- evaluateAt(at, base, last, changed)
   read <- intersect(read, c(atBaseNames(base), base$others))
@@ -1061,7 +1061,7 @@ atHeldRows <- function(data, read = NULL, source = NULL) {
   data <- samplerFrameData(dropAt(data))
   base <- atBaseOfData(data, getData = function() list(source))
   if (!is.null(record$at$data)) {
-    base <- atBaseOfRows(record$at$data, base)
+    base <- atBaseOfRows(record$at, base)
   }
   base$found <- record$held
   read <- intersect(read, c(atBaseNames(base), base$others))
