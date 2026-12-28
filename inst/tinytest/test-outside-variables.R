@@ -1184,7 +1184,7 @@ for (rows in list(d, d[1:7, ])) {
   )
 }
 
-# they go when the predictors or a basis are replaced, and change with the data
+# they go when the predictors are replaced, and change with the data
 outside <- fitTo(y ~ x1 + v)
 outside$fit$setPredictor(rev(v), "v", forceUpdate = TRUE)
 expect_error(curveOf(outside), "'v' at the fit's rows, which are not kept once")
@@ -1217,8 +1217,15 @@ expect_equal(
 outside$fit$setData(dbartsData(whole[c("x1", "v")], d$y))
 expect_null(dbarts:::predictorAttr(outside$fit$data, "outside.values"))
 outside <- fitTo(y ~ forest(x1) + forest(x1, basis = b))
-outside$fit$setForestBasis(2, -b)
+outside$fit$setPredictor(rev(d$x1), "x1", forceUpdate = TRUE)
 expect_error(curveOf(outside), "'b' at the fit's rows, which are not kept once")
+# but not where a basis is, and put back
+outside <- fitTo(y ~ forest(x1) + forest(x1, basis = b))
+before <- curveOf(outside)
+outside$fit$setForestBasis(2, -b)
+expect_error(curveOf(outside), "basis of forest \"b\" was replaced")
+outside$fit$setForestBasis(2, b)
+expect_equal(curveOf(outside), before)
 # a fit that needs none of them still has its curve
 outside <- fitTo(y ~ forest(x1) + forest(x1, basis = I(x1 * k)))
 before <- curveOf(outside)
@@ -1790,9 +1797,8 @@ expect_equal(
 )
 
 # A live sampler's basis stays through its other updates. $setForestBasis reads
-# its formula when it is called, and the forest it replaced the basis of reads
-# its code's constants at the call from then on, a fit that has its own record
-# and the other forests what they had.
+# its formula when it is called, and new rows then need that basis given; put
+# back, it reads its code's constants as the fit had them.
 for (keepFits in c(TRUE, FALSE)) {
   perUnit <- 2
   outside <- fitTo(
@@ -1814,7 +1820,9 @@ for (keepFits in c(TRUE, FALSE)) {
     as.double(model.frame(outside$fit$data)[["(basis.I(x1 * perUnit))"]]),
     full$x1 * 3
   )
-  expect_equal(predict(outside, several), atSize(if (keepFits) 2 else 3, 2))
+  expect_error(predict(outside, several), "was replaced")
+  outside$fit$setForestBasis(2, full$x1 * 2)
+  expect_equal(predict(outside, several), atSize(2, 2))
 }
 
 # calls that have no training values in them ---------------------------------

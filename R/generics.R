@@ -2698,6 +2698,11 @@ resolveForestBases <- function(
   numForests <- length(storedBases)
   carriers <- which(!vapply(storedBases, is.null, logical(1L)))
   if (is.null(bases)) {
+    refuseReplacedBasis(
+      object$fit,
+      where,
+      paste("give them through", basesArgument(numForests))
+    )
     terms <- fitBasisTerms(object)
     bases <- if (is.null(terms)) {
       vector("list", numForests)
@@ -2794,13 +2799,21 @@ resolveForestBases <- function(
         if (width == 1L) " column" else " columns",
         " at ",
         where,
-        ": give them through 'bases =' (a length-",
-        numForests,
-        " list, or the bare value when only one forest carries a basis)"
+        ": give them through ",
+        basesArgument(numForests)
       )
     }
   }
   bases
+}
+
+# How a stop says to give 'bases'.
+basesArgument <- function(numForests) {
+  paste0(
+    "'bases =' (a length-",
+    numForests,
+    " list, or the bare value when only one forest carries a basis)"
+  )
 }
 
 # A single string given in 'bases' names a column of 'newdata', read there,

@@ -2379,6 +2379,59 @@ installFitBases <- function(data, built) {
   data
 }
 
+## Records on a forest whose basis was written as code that $setForestBasis put
+## other values in the place of `before`, those it held (heldBasis): the values
+## the code gave are kept as the record's "own" until they are put back. The code
+## says nothing of a basis that replaced its own (refuseReplacedBasis).
+recordReplacedBasis <- function(sampler, index, before) {
+  fields <- samplerFields(sampler)
+  model <- fields$modelHeld
+  term <- model@forests[[index]]@basis.term
+  if (is.null(term)) {
+    return(invisible(NULL))
+  }
+  own <- if (is.null(term$own)) before else term$own
+  if (identical(own, heldBasis(heldData(sampler), index))) {
+    own <- NULL
+  }
+  if (!identical(own, term$own)) {
+    model@forests[[index]]@basis.term$own <- own
+    fields$modelHeld <- model
+  }
+  invisible(NULL)
+}
+
+## Refuses to work out the bases of a fit's sampler at other rows while one is
+## not what its code gave (recordReplacedBasis). `where` names the rows and
+## `instead` says what to do.
+refuseReplacedBasis <- function(sampler, where, instead) {
+  records <- sampler$model@forests
+  replaced <- which(
+    !vapply(
+      records,
+      function(record) is.null(record@basis.term$own),
+      NA
+    )
+  )
+  if (length(replaced) == 0L) {
+    return(invisible(NULL))
+  }
+  labels <- vapply(records, methods::slot, "", "label")
+  isOne <- length(replaced) == 1L
+  stop(
+    if (isOne) "the basis of " else "the bases of ",
+    paste(vapply(replaced, forestName, "", labels), collapse = " and "),
+    if (isOne) " was" else " were",
+    " replaced with $setForestBasis, and ",
+    if (isOne) "its" else "their",
+    " values at ",
+    where,
+    " are not known: ",
+    instead,
+    call. = FALSE
+  )
+}
+
 ## The basis $setForestBasis is given, as the value conformBasis holds to
 ## the kind its forest was created with, over the sampler's `numRows`
 ## observations. A one-sided formula is read as the basis of a forest() is,
