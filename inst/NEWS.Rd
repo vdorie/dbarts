@@ -160,9 +160,10 @@
             fit and gives it no noise scale. To draw such a row as a new
             observation, state its weight, as in
             \code{predict(fit, type = "ppd", weights = 1)}. A fit whose
-            weights were a column of its data (\code{weights = w}) reads that
-            column from the \code{newdata} given to \code{predict}, when it
-            holds the column and no \code{weights} are stated, with the
+            weights were a column of its data (\code{weights = w}), or an
+            expression of columns, reads them from the \code{newdata} given
+            to \code{predict}, when it holds the columns and no
+            \code{weights} are stated, with the
             fit's meaning, as a test sample does: on a gaussian or Student-t
             fit \code{predict(fit, d)} on the training frame \code{d} draws
             as \code{predict(fit, d, weights = d$w)}, and on every family a
@@ -186,9 +187,7 @@
             a column of the data, or a variable outside them, it ends "; add the column 'w' to 'test'"
             (or 'newdata'). Weights that are the training rows'
             alone, as \code{weights = d$w} are, are not used for the rows of
-            \code{test}; 0.9-34 took them where there were as many. A
-            function of your own in \code{weights} is run on the rows of
-            \code{test}, as before, and now of \code{newdata} too. A fit whose test rows are never drawn as
+            \code{test}; 0.9-34 took them where there were as many. A fit whose test rows are never drawn as
             \code{"ppd"} is no longer told. A fit whose draw does not
             read a row's weight as a precision never warns: probit,
             logistic, ordinal, nbinom, multinomial, binary

@@ -2491,12 +2491,16 @@ warnPredictiveNewdataWeightOne <- function(object, newdata, source = object) {
     return(invisible(NULL))
   }
   columns <- fitWeightsColumns(source)
+  lacking <- setdiff(columns, newRowsNames(newdata))
   advice <- heldWeightsAdvice(source)
-  warnPredictiveWeightOne(
-    "newdata",
-    setdiff(columns, newRowsNames(newdata)),
-    if (!is.null(advice)) paste0(advice, ", so give predict 'weights'")
-  )
+  outside <- fitWeightsArgument(source)$needs$outside
+  if (!is.null(advice)) {
+    advice <- paste0(advice, ", so give predict 'weights'")
+  } else if (length(columns) > 1L && any(lacking %in% outside)) {
+    # looked up by the other column, it has no value for each new row
+    advice <- ", or, for a lookup table, give predict 'weights'"
+  }
+  warnPredictiveWeightOne("newdata", lacking, advice)
   invisible(NULL)
 }
 

@@ -1996,7 +1996,8 @@ valuesBeside <- function(x) {
 ## own functions. `seen` has as keys the environments and functions gone over,
 ## and the code of these.
 ## It goes by depth and does not call itself: a chain of environments may be long.
-anyPart <- function(x, is, n, seen = utils::hashtab()) {
+anyPart <- function(x, is, n) {
+  seen <- utils::hashtab()
   isNew <- function(part) {
     if (!is.environment(part) && !is.function(part)) {
       return(!isEmpty(part))
@@ -2121,13 +2122,6 @@ functionsNamed <- function(expr) {
     if (is.symbol(head)) as.character(head),
     unlist(lapply(as.list(expr), functionsNamed), use.names = FALSE)
   ))
-}
-
-## Whether code calls a function that it reads from something, tools$scale(w).
-callsRead <- function(expr) {
-  head <- if (is.call(expr)) expr[[1L]]
-  isRead <- is.call(head) && !deparse1(head[[1L]]) %in% c("::", ":::")
-  isRead || (is.call(expr) && any(vapply(codeOf(expr), callsRead, NA)))
 }
 
 ## The names by which code reads what it does not show: an environment it takes
@@ -2549,10 +2543,8 @@ storeExpression <- function(
     if (length(own) > 0L) {
       sizes <- vapply(values[ofRows(values, NULL)], NROW, 0L)
       n <- if (isFrame) nrow(data) else max(sizes, 0L)
-      reads <- union(fixed, ofRows(values, n))
-      stored <- storeOwnCall(expr, values, reads, n, env, place)
-      stored$outside <- if (!is.null(columns)) reads[!reads %in% columns]
-      return(stored)
+      perRow <- ofRows(values, n)
+      return(storeOwnCall(expr, values, fixed, perRow, n, columns, env, place))
     }
   }
 
@@ -2908,17 +2900,35 @@ storeExpressions <- function(exprs, data, env, ...) {
   )
 }
 
+## `expr` with NULL for each table that a column looks up, short[g] and
+## match(id, rates$id), which may have as many values as the data have rows.
+withoutTables <- function(expr, columns) {
+  if (!is.call(expr)) {
+    return(expr)
+  }
+  at <- switch(deparse1(expr[[1L]]), "[" = , "[[" = 2L, match = , "%in%" = 3L)
+  if (!is.null(at) && any(expressionDataNames(expr[-at]) %in% columns)) {
+    expr[at] <- list(NULL)
+  }
+  isCall <- vapply(as.list(expr), is.call, NA)
+  expr[isCall] <- lapply(expr[isCall], withoutTables, columns)
+  expr
+}
+
 ## As storeExpression returns, for an expression that calls functions of the
-## user's, whose code is not looked at. Other rows need `reads`, the columns and
-## the variables of `n` values that it names. It is held where it names none, or
-## has a part beside these and the calls with a value for each of `n` rows, d$w.
-storeOwnCall <- function(expr, values, reads, n, env, place) {
+## user's, whose code is not looked at. Other rows need the columns that it names,
+## `fixed`, and the variables of `n` values, of `perRow`, but for tables. It is
+## held where it names none, or has a part beside these and the calls with a value
+## for each of `n` rows, d$w.
+storeOwnCall <- function(expr, values, fixed, perRow, n, columns, env, place) {
   restoreSeed <- protectRandomSeed()
   on.exit(restoreSeed())
+  judged <- withoutTables(expr, columns)
+  reads <- union(fixed, intersect(perRow, expressionDataNames(judged)))
   others <- c(reads, namesAssigned(expr))
   hasOwnRows <- function(part) {
     isFixed <- !any(expressionDataNames(part) %in% others)
-    if (isFixed && !callsRead(part) && !length(functionsOfUser(part, place))) {
+    if (isFixed && length(functionsOfUser(part, place)) == 0L) {
       value <- tryCatch(
         suppressWarnings(eval(part, new.env(parent = place))),
         error = function(e) NULL
@@ -2926,21 +2936,17 @@ storeOwnCall <- function(expr, values, reads, n, env, place) {
       return(NROW(value) == n && (is.data.frame(value) || isColumn(value)))
     }
     code <- codeOf(part)
-    # a name after `$` is no variable, and a function's body is its own
-    parts <- switch(
-      deparse1(code[[1L]]),
-      "$" = ,
-      "@" = code[2L],
-      "function" = NULL,
-      code[-1L]
-    )
-    any(vapply(parts, hasOwnRows, NA))
+    head <- deparse1(code[[1L]])
+    # a name after `$` is no variable
+    parts <- if (head %in% c("$", "@")) code[2L] else code[-1L]
+    head != "function" && any(vapply(parts, hasOwnRows, NA))
   }
   isKept <- !names(values) %in% reads & !vapply(values, is.function, NA)
   list(
     expr = expr,
     reads = reads,
-    held = length(reads) == 0L || (n > 1L && hasOwnRows(expr)),
+    outside = if (!is.null(columns)) setdiff(reads, columns),
+    held = length(reads) == 0L || hasOwnRows(judged),
     values = values[isKept],
     env = env
   )

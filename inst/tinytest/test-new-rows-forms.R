@@ -608,6 +608,36 @@ fit <- fitted(y ~ a + b, d, weights = quote(twice(w) * v))
 expect_warning(predict(fit, others, type = "ppd"), "add the column 'v' to")
 expect_silent(predict(fit, cbind(others, v = 1), type = "ppd"))
 
+# a table that a column looks up may have as many values as the data have rows
+units <- transform(d, id = n:1)
+perUnit <- seq_len(n) / 10
+sizes <- data.frame(id = units$id, r = perUnit)
+rows <- units[c(4, 9, 2), ]
+for (weights in list(
+  quote(twice(perUnit[id])),
+  quote(twice(w) * sizes$r[match(id, sizes$id)]),
+  quote(twice(w) * sizes[match(id, sizes$id), "r"]),
+  quote(twice(w) * (1 + id %in% perUnit))
+)) {
+  fit <- fitted(y ~ a + b, units, weights = weights, test = rows)
+  wanted <- eval(weights, rows)
+  info <- deparse1(weights)
+  expect_equal(fit$weights.test, wanted, info = info)
+  expect_equal(dbarts:::newdataWeightsColumn(fit, rows), wanted, info = info)
+  expect_silent(extract(fit, "ppd", sample = "test"), info = info)
+  expect_silent(predict(fit, rows, type = "ppd"), info = info)
+}
+# given whole to a function it could be the rows' own values
+joined <- function(id, sizes) sizes$r[match(id, sizes$id)]
+fit <- fitted(y ~ a + b, units, weights = quote(joined(id, sizes)))
+expect_warning(predict(fit, rows, type = "ppd"), "so give predict 'weights'")
+lookUp <- function(id, values) values[id]
+fit <- fitted(y ~ a + b, units, weights = quote(lookUp(id, perUnit)))
+expect_warning(
+  predict(fit, rows, type = "ppd"),
+  "add the column 'perUnit' to 'newdata', or, for a lookup table, give predict"
+)
+
 # What a function reads inside itself is not looked at: one that hides values of
 # the training rows gives these to other rows, with no message. This is meant.
 hidden <- function(x) x * v

@@ -1396,11 +1396,14 @@ parts <- c(
 )
 filled <- fitAs("term", "x1")
 for (place in places) {
-  # what a function of the user's reads is not looked at in weights
-  isTrusted <- place == "weights" & parts %in% c("inFunction$f()", "closed$f()")
-  for (part in parts[!isTrusted]) {
+  for (part in parts) {
     info <- paste(place, part)
     fit <- fitAs(place, paste0("ifelse(is.na(x1), ", part, ", x1)"))
+    if (place == "weights" && part %in% c("inFunction$f()", "closed$f()")) {
+      # weights that call a function of the user's are not judged by the rows
+      expect_warning(predict(fit, gaps, type = "ppd"), "training rows alone")
+      next
+    }
     for (rows in list(gaps, gaps[1:9, ])) {
       expect_error(
         onRows(place, fit, rows),
