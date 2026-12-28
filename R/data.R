@@ -5949,14 +5949,18 @@ besideRowIndex <- function(na.action, told, sparse = list(), variables = NULL) {
   }
 }
 
-## A caller's own 'na.action' called, once, on a model frame, as lm calls it.
-## Returns the frame it gave, of `n` rows, with the columns in the order given
-## and, where the function left no record of rows it dropped or one that cannot
-## pad them, the one that their row names make; `at`, which rows of 'given' its
-## rows are: those of their names, or all in place where no value that was there
-## has changed, or NULL; whether it holds what those rows did, `intact`; and the
-## names of the columns of another class, levels or width, `recast`.
-callNaAction <- function(na.action, given) {
+## A caller's own 'na.action' called, once, on a model frame, as lm calls it;
+## stan4bart and bartCause call it here too. 'ifNone' is for no row returned.
+## Returns the frame it gave, of `n` rows, with the columns in the order given;
+## `at`, which rows of 'given' its rows are (rowsReturned), and `left`, those
+## that it left out, each NULL where nothing tells; whether it holds what the
+## rows `at` did, `intact`; and the names of the columns of another class,
+## levels or width, `recast`. The frame's record of the rows left out is `left`.
+callNaAction <- function(
+  na.action,
+  given,
+  ifNone = function() stop("'na.action' dropped every row", call. = FALSE)
+) {
   if (is.character(na.action)) {
     na.action <- get(na.action, globalenv(), mode = "function")
   }
@@ -5965,19 +5969,34 @@ callNaAction <- function(na.action, given) {
   # where a function sees none of the variables here
   kept <- eval(as.call(list(na.action, given)), globalenv())
   if (!is.data.frame(kept)) {
-    stop("'na.action' must return a data frame", call. = FALSE)
-  }
-  if (!setequal(names(given), names(kept))) {
     stop(
-      "'na.action' must return the columns it is given, ",
-      paste0("'", names(given), "'", collapse = ", "),
-      ", and no others",
+      "'na.action' must return a data frame, but it returned an object of ",
+      "class \"",
+      class(kept)[1L],
+      "\"",
       call. = FALSE
     )
   }
+  if (!setequal(names(given), names(kept))) {
+    listed <- function(what, names) {
+      if (length(names) > 0L) {
+        paste0(what, " ", paste0("'", names, "'", collapse = ", "))
+      }
+    }
+    did <- c(
+      listed("left out", setdiff(names(given), names(kept))),
+      listed("added", setdiff(names(kept), names(given)))
+    )
+    stop(
+      "'na.action' must return the columns it is given, but it ",
+      paste(did, collapse = " and "),
+      call. = FALSE
+    )
+  }
+  n <- nrow(given)
   count <- nrow(kept)
   if (count == 0L) {
-    stop("'na.action' dropped every row", call. = FALSE)
+    ifNone()
   }
   # in the order given, by which model.frame() puts attributes back
   held <- attributes(kept)
@@ -6009,38 +6028,33 @@ callNaAction <- function(na.action, given) {
     }
     result
   }
-  names <- attr(kept, "row.names")
-  told <- match(names, if (is.character(names)) row.names(given))
-  # R names a copy of the row "1" "1.1", which can be another row's name
-  first <- sub("[.][0-9]+$", "", names)
-  copied <- match(
-    replace(first, first == names | first %not_in% names, NA),
-    row.names(given)
-  )
-  copied <- !is.na(copied) & !is.na(told) & agrees(copied) & !agrees(told)
-  told[copied] <- NA
-  named <- !anyNA(told) && !anyDuplicated(told)
-  at <- if (named) {
-    told
-  } else if (count == nrow(given)) {
-    seq_len(count)
-  }
-  if (!named && !is.null(at)) {
-    if (!all(agrees(at))) at <- NULL
-  }
   record <- attr(kept, "na.action")
-  # na.exclude's, by which nothing can be padded once other rows went too
-  stale <- inherits(record, "exclude") &&
-    any(unclass(record) > count + length(record))
-  if (named && count < nrow(given) && (is.null(record) || stale)) {
-    left <- seq_len(nrow(given))[-at]
-    attr(kept, "na.action") <- structure(
+  # one that says of each row whether it was left out, and of no other
+  accounts <- count < n &&
+    is.numeric(record) &&
+    length(record) == n - count &&
+    all(record %in% seq_len(n)) &&
+    !anyDuplicated(record)
+  place <- if (accounts) {
+    seq_len(n)[-record]
+  } else if (count == n) {
+    seq_len(n)
+  }
+  at <- rowsReturned(attr(kept, "row.names"), row.names(given), place, agrees)
+  left <- if (!is.null(at)) {
+    seq_len(n)[seq_len(n) %not_in% at]
+  } else if (accounts) {
+    sort(as.integer(record))
+  }
+  attr(kept, "na.action") <- if (length(left) > 0L) {
+    structure(
       left,
       names = row.names(given)[left],
-      class = if (stale) "exclude" else "omit"
+      class = if (inherits(record, "exclude")) "exclude" else "omit"
     )
-  } else if (stale) {
-    class(attr(kept, "na.action")) <- "omit"
+  } else if (is.null(left) && !is.null(record)) {
+    # nothing can be padded by it
+    structure(record, class = "omit")
   }
   kind <- function(column) list(oldClass(column), levels(column), ncol(column))
   recast <- !mapply(identical, lapply(given, kind), lapply(kept, kind))
@@ -6048,6 +6062,7 @@ callNaAction <- function(na.action, given) {
     frame = kept,
     n = count,
     at = at,
+    left = left,
     intact = !is.null(at) &&
       !any(recast) &&
       all(vapply(
@@ -6059,6 +6074,46 @@ callNaAction <- function(na.action, given) {
       )),
     recast = names(given)[recast]
   )
+}
+
+## Which rows of those an 'na.action' was given, named 'given', the ones it
+## returned are, NULL where nothing tells. 'names' are the row names returned,
+## text where they are not numbers set anew; 'place' the rows that its own record
+## leaves, in their order, or all where as many came back, else NULL; and
+## 'agrees' whether each returned row holds every value that was there in the
+## row it is given for it.
+##
+## The names say which, whatever has become of the values, unless the record says
+## otherwise or they are a new count of the rows. Then, and where they name no
+## rows, or one twice, the rows are the ones whose values were kept.
+rowsReturned <- function(names, given, place, agrees) {
+  count <- length(names)
+  holds <- function(at) !is.null(at) && all(agrees(at))
+  told <- match(names, if (is.character(names)) given)
+  # R names a copy of the row "1" "1.1", which can be another row's name
+  first <- sub("[.][0-9]+$", "", names)
+  copied <- match(
+    replace(first, first == names | first %not_in% names, NA),
+    given
+  )
+  isCopied <- !is.na(copied) & !is.na(told)
+  isNamed <- !anyNA(told) &&
+    !anyDuplicated(told) &&
+    !(any(isCopied) && any(isCopied & agrees(copied) & !agrees(told)))
+  isDoubted <- isNamed &&
+    if (!is.null(place) && count < length(given)) {
+      !setequal(told, place)
+    } else {
+      !identical(names, given) &&
+        identical(names, as.character(seq_len(count)))
+    }
+  if (isNamed && !isDoubted) {
+    told
+  } else if (holds(place)) {
+    place
+  } else if (isNamed && holds(told)) {
+    told
+  }
 }
 
 ## A model frame with 'columns', a named list, in the place of its own of those

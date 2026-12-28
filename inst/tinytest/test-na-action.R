@@ -727,6 +727,82 @@ expect_inherits(recordOf(complete), "omit")
 expect_null(recordOf(returns[["changed, unnamed"]]))
 expect_null(recordOf(returns$repeated))
 
+# the rows are those of the names unless the function's own record says
+# otherwise, or they are a new count of the rows; then those whose values were
+# kept, and where neither says, they are not told. stan4bart and bartCause test
+# the same functions
+asText <- function(object) {
+  rownames(object) <- as.character(seq_len(nrow(object)))
+  object
+}
+recorded <- function(object, rows) {
+  structure(object, na.action = structure(rows, class = "omit"))
+}
+backwards <- function(object) object[rev(seq_len(nrow(object))), ]
+outRows <- setdiff(seq_len(n), completeRows)
+placed <- list(
+  "recorded, unnamed" = list(
+    function(object) renamed(na.omit(object)),
+    completeRows
+  ),
+  "recorded, as text" = list(
+    function(object) asText(na.omit(object)),
+    completeRows
+  ),
+  "own record, unnamed" = list(
+    function(object) recorded(renamed(complete(object)), rev(outRows)),
+    completeRows
+  ),
+  "wrong record, named" = list(
+    function(object) recorded(complete(object), seq_along(outRows)),
+    completeRows
+  ),
+  "recorded, more gone" = list(
+    function(object) na.omit(object)[5:20, ],
+    completeRows[5:20]
+  ),
+  "recorded, backwards" = list(
+    function(object) backwards(na.omit(object)),
+    rev(completeRows)
+  ),
+  "recorded, changed" = list(
+    function(object) standard(na.omit(object)),
+    completeRows
+  ),
+  "as text" = list(function(object) asText(complete(object)), NULL),
+  "recorded, backwards, as text" = list(
+    function(object) asText(backwards(na.omit(object))),
+    NULL
+  ),
+  "recorded, backwards, unnamed" = list(
+    function(object) renamed(backwards(na.omit(object))),
+    NULL
+  ),
+  "wrong record, unnamed" = list(
+    function(object) recorded(renamed(complete(object)), seq_along(outRows)),
+    NULL
+  ),
+  "sorted, as text" = list(
+    function(object) asText(object[order(object$x2)[-(1:3)], ]),
+    NULL
+  )
+)
+for (name in names(placed)) {
+  change <- asAction(placed[[name]][[1L]])
+  rows <- placed[[name]][[2L]]
+  if (is.null(rows)) {
+    expect_true(all(is.na(rowsOf(change))), info = name)
+  } else {
+    left <- setdiff(seq_len(n), rows)
+    expect_identical(rowsOf(change), rows, info = name)
+    expect_identical(
+      recordOf(change),
+      structure(left, names = rownames(holed)[left], class = "omit"),
+      info = name
+    )
+  }
+}
+
 # what the function is not given is cut by the rows, where something tells them,
 # and stops where nothing does
 cannotTell <- paste(
@@ -769,17 +845,22 @@ for (i in seq_along(doors)) {
   told(rebuiltFill, seq_len(n))
   told(returns$sorted, order(holed$x2))
   told(function(object) object[c(9:2, 30:60), ], c(9:2, 30:60))
+  told(placed[["recorded, as text"]][[1L]], completeRows)
   # with na.omit's record of more rows than are left
   told(
     function(object) head(stats::na.omit(object), 30L),
     head(which(complete.cases(holed)), 30L)
   )
-  for (name in c("sorted, unnamed", "repeated")) {
+  for (change in list(
+    returns[["sorted, unnamed"]],
+    returns$repeated,
+    placed[["as text"]][[1L]]
+  )) {
     expect_error(
-      doors[[i]](asAction(returns[[name]])),
+      doors[[i]](asAction(change)),
       cannotTell,
       fixed = TRUE,
-      info = paste(i, name)
+      info = i
     )
   }
 }
@@ -1316,7 +1397,11 @@ expect_error(
   own(xWhole, yHoled, na.action = function(object, ...) {
     transform(object, d = 1)
   }),
-  "must return the columns it is given, 'y', 'a', 'b', and no others"
+  "must return the columns it is given, but it added 'd'"
+)
+expect_error(
+  own(xWhole, yHoled, na.action = function(object, ...) as.matrix(object)),
+  "must return a data frame, but it returned an object of class \"matrix\""
 )
 
 # na.exclude's record pads also where the names were lost
