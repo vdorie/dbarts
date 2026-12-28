@@ -32,7 +32,7 @@ expect_equal(
   predict(fitLog, newdata = d),
   predict(fitLog, newdata = data.frame(sf = d$sf, z = d$z))
 )
-expect_error(predict(fitLog, newdata = d["sf"]), "missing variable")
+expect_error(predict(fitLog, newdata = d["sf"]), "has no column 'z'")
 
 # test = at fit time takes the same frames
 fitTest <- do.call(bart, c(list(y ~ sf + z, d, test = dExtra), fitArgs))

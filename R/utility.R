@@ -2379,11 +2379,23 @@ unseenLevelsMessage <- function(
   training = FALSE
 ) {
   unseen <- unique(unseen)
+  several <- length(unseen) > 1L
+  them <- if (several) "them" else "it"
+  if (training && unused) {
+    return(paste0(
+      "column '",
+      name,
+      if (several) "' has labels " else "' has label ",
+      quotedLevelList(unseen),
+      ", which no training row has. Recode ",
+      them,
+      " to a level that one has, or create the sampler with ",
+      "factors = \"categorical\", which takes every level the factor declares"
+    ))
+  }
   if (training) {
     return(samplerLabelsMessage(paste0("column '", name, "'"), unseen))
   }
-  several <- length(unseen) > 1L
-  them <- if (several) "them" else "it"
   paste0(
     "factor '",
     name,

@@ -1603,7 +1603,7 @@ renamed <- list(
   ),
   list(
     rows = as.data.frame(other),
-    says = "'%s' data is missing variable required by the model: 'age'"
+    says = "'%s' has no column 'age', which the model needs"
   )
 )
 for (case in renamed) {

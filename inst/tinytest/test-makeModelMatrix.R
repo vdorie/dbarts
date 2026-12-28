@@ -335,7 +335,7 @@ expect_null(dbarts::makeTestModelMatrix(data, NULL))
 
 expect_error(
   dbarts::makeTestModelMatrix(data, data.frame(a = rnorm(3L))),
-  pattern = "missing variable required by the model"
+  pattern = "has no column 'f', which the model needs"
 )
 expect_error(
   dbarts::makeTestModelMatrix(

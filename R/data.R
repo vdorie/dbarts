@@ -3354,13 +3354,12 @@ refuseMissingVariables <- function(
     stop(
       "'",
       argument,
-      "' data is missing ",
-      if (length(missingVars) > 1L) "variables" else "variable",
-      " required by ",
+      "' has no ",
+      if (length(missingVars) > 1L) "columns " else "column ",
+      quotedNameList(missingVars),
+      ", which ",
       what,
-      ": '",
-      toString(missingVars),
-      "'",
+      " needs",
       advice
     )
   }
@@ -3962,12 +3961,19 @@ readPredictorFrame <- function(rows, x.train, argument, training = FALSE) {
       rows <- rows[predictorNames]
     } else {
       # a matrix column and a factor's indicators are named 'column.part'
-      parts <- vapply(
+      others <- setdiff(names(rows), predictorNames)
+      isPart <- vapply(
         lacking,
-        function(name) any(startsWith(name, paste0(names(rows), "."))),
+        function(name) any(startsWith(name, paste0(others, "."))),
         NA
       )
-      refuseMissingVariables(lacking[!parts], rows, argument, "the model")
+      refuseMissingVariables(lacking[!isPart], rows, argument, "the model")
+      hasPart <- vapply(
+        others,
+        function(name) any(startsWith(lacking, paste0(name, "."))),
+        NA
+      )
+      rows <- rows[names(rows) %in% c(predictorNames, others[hasPart])]
     }
   }
   refusePOSIXltColumns(rows, predictorDataNames(x.train))
@@ -4018,7 +4024,8 @@ validateXTest <- function(
   refuseMissing = TRUE,
   missing.seen = NULL,
   argument = "test",
-  training = FALSE
+  training = FALSE,
+  whole = TRUE
 ) {
   termLabels <- attr(x.train, "term.labels")
   numPredictors <- ncol(x.train)
@@ -4119,6 +4126,9 @@ validateXTest <- function(
   }
 
   if (!identical(NCOL(x.test), numPredictors)) {
+    if (!whole) {
+      stop("'", argument, "' must have ", numPredictors, " column(s)")
+    }
     if (is.null(factorLevels) && is.data.frame(given)) {
       # a factor whose levels expand to another count of columns than
       # training's is named, with its levels

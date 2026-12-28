@@ -205,11 +205,11 @@ held <- untouched(sampler)
 new.nm <- data.frame(a = rev(frame.nm$a), b = rev(frame.nm$b))
 expect_error(
   sampler$setPredictor(renamed.nm[c("c", "e")]),
-  pattern = "'x' data is missing variables required by the model: 'a, b'"
+  pattern = "'x' has no columns 'a' and 'b', which the model needs"
 )
 expect_error(
   sampler$setPredictor(data.frame(a = new.nm$a, e = new.nm$b)),
-  pattern = "'x' data is missing variable required by the model: 'b'"
+  pattern = "'x' has no column 'b', which the model needs"
 )
 expect_error(
   sampler$setPredictor(other.nm),
@@ -281,7 +281,7 @@ expect_equal(
 )
 expect_error(
   sampler$setPredictor(data.frame(a = new.nm$a)),
-  pattern = "'x' data is missing variable required by the model: 'b'"
+  pattern = "'x' has no column 'b', which the model needs"
 )
 
 # three columns, handed in each cyclic order: a permutation of two is its own

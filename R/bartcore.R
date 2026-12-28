@@ -1234,7 +1234,8 @@ readSetterFrame <- function(
   held = x.train,
   test = FALSE
 ) {
-  if (is.null(column)) {
+  whole <- is.null(column)
+  if (whole) {
     column <- seq_len(ncol(x.train))
   } else {
     names <- colnames(x.train)[column]
@@ -1255,7 +1256,8 @@ readSetterFrame <- function(
       x.train,
       refuseMissing = FALSE,
       argument = if (test) "x.test" else "x",
-      training = !test
+      training = !test,
+      whole = whole
     )
   }
   # a design with no names is read by place, and says nothing of it

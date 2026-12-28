@@ -699,12 +699,12 @@ expect_identical(storedTerms(withForest), storedTerms(withoutForest))
 lacking <- small[1:5, c("x1", "x2", "z")]
 expect_error(
   predict(withoutForest, lacking),
-  "missing variable required by the model: 'x3'",
+  "has no column 'x3', which the model needs",
   fixed = TRUE
 )
 expect_error(
   predict(withForest, lacking),
-  "missing variable required by the model: 'x3'",
+  "has no column 'x3', which the model needs",
   fixed = TRUE
 )
 expect_identical(dim(predict(withForest, small[1:5, ])), c(3L, 5L))

@@ -73,7 +73,7 @@ expect_identical(f.both$fit$data@offset.test, te$o + 5)
 expect_equal(unname(predict(f.both, te)), unname(f.both$yhat.test))
 expect_error(
   predict(f.test, te[c("a", "c")]),
-  pattern = "missing variable required by the formula's offset\\(\\) term: 'o'"
+  pattern = "has no column 'o', which the formula's offset\\(\\) term needs"
 )
 expect_error(
   predict(f.test, as.matrix(te)),
@@ -81,7 +81,7 @@ expect_error(
 )
 expect_error(
   fitWith(formula = y ~ a + offset(o), data = d, test = te[c("a", "c")]),
-  pattern = "missing variable required by the formula's offset\\(\\) term"
+  pattern = "has no column 'o', which the formula's offset\\(\\) term needs"
 )
 
 # ---- families: one refusing an offset refuses the term; others carry it

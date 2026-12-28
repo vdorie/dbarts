@@ -68,7 +68,7 @@ df <- data.frame(y = testData$y, a = testData$x[, 1L], c = testData$x[, 2L])
 newdf <- data.frame(a = testData$x[1:5, 1L])
 expect_error(
   dbarts::dbartsData(y ~ a + c, df, test = newdf),
-  "missing variable required by the model: 'c'"
+  "has no column 'c', which the model needs"
 )
 
 # (e) an unnamed-matrix test set against a named-predictor fit is read in the

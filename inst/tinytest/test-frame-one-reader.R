@@ -25,8 +25,8 @@ control <- dbarts::dbartsControl(
   keepTrees = TRUE,
   updateState = FALSE
 )
-build <- function(formula = y ~ x + g, ...) {
-  sampler <- dbarts::dbarts(formula, d, control = control, n.trees = 3L, ...)
+build <- function(formula = y ~ x + g, data = d, ...) {
+  sampler <- dbarts::dbarts(formula, data, control = control, n.trees = 3L, ...)
   invisible(sampler$run(2L, 3L))
   sampler
 }
@@ -95,7 +95,7 @@ for (i in seq_along(calls)) {
     paste0(
       "'",
       argument,
-      "' data is missing variable required by the model: 'x'"
+      "' has no column 'x', which the model needs"
     ),
     fixed = TRUE,
     info = info
@@ -162,7 +162,7 @@ expect_equal(train(twin)[, 3:4], unname(predict(poly(d$x, 2), new$x))[, 1:2])
 held <- model.frame(twin$data)[-1L]
 expect_error(
   twin$setPredictor(held[names(held) != "x"]),
-  "is missing variables required by the model: 'x, z'.*not the columns"
+  "'x' has no columns 'x' and 'z', which the model needs; .*not the columns"
 )
 # and a column addressed by its own name is set by itself
 twin$setPredictor(log(d$z), column = "log(z)", forceUpdate = TRUE)
@@ -185,7 +185,41 @@ expect_equal(test(sampler)[, 1L], d$x)
 expect_equal(test(sampler)[, 2L], as.integer(new$g) - 1)
 expect_error(
   sampler$setPredictor(new[c("z", "g")], column = "x"),
-  "'x' data is missing variable required by the model: 'x'",
+  "'x' has no column 'x', which the model needs",
+  fixed = TRUE
+)
+# those of a matrix column or of a factor's indicators among them, which come
+# from the variable they are named for, whatever else the frame holds
+wide <- transform(d, M = I(cbind(a = z, b = rev(z))))
+wider <- transform(new, M = I(cbind(a = z, b = rev(z))))
+matrices <- build(y ~ M + x, wide)
+matrices$setPredictor(wider, column = c("M.b", "M.a"), forceUpdate = TRUE)
+expect_equal(train(matrices), unname(cbind(new$z, rev(new$z), d$x)))
+parts <- build(factors = "indicators")
+labels <- c("g.a", "g.b", "g.c")
+parts$setPredictor(new, column = labels, forceUpdate = TRUE)
+expect_equal(
+  unname(dbarts:::dataPredictors(parts$data)[, labels]),
+  unname(outer(as.character(new$g), levels(d$g), "==")) + 0
+)
+for (part in list(list(matrices, "M.a", wider), list(parts, "g.b", new))) {
+  expect_error(
+    part[[1L]]$setPredictor(part[[3L]], column = part[[2L]]),
+    "'x' must have 1 column(s)",
+    fixed = TRUE
+  )
+}
+
+# under indicators, a declared level that no training row has is told as that
+declared <- transform(d, g = factor(g, c(levels(g), "never")))
+expect_error(
+  build(data = declared, factors = "indicators")$setPredictor(
+    transform(declared, g = replace(g, 1L, "never"))
+  ),
+  paste(
+    "column 'g' has label 'never', which no training row has. Recode it to a",
+    "level that one has, or create the sampler with factors = \"categorical\""
+  ),
   fixed = TRUE
 )
 
@@ -229,16 +263,57 @@ expect_identical(
   lapply(variance$predict(none), dim),
   list(mean = c(0L, 3L), variance = c(0L, 3L))
 )
+# whose offset is read as any other
+expect_identical(dim(build()$predict(none, numeric())), c(0L, 3L))
+for (offset in list(1:5, c(NA, 1))) {
+  expect_error(build()$predict(none, offset), "'offset.test'")
+}
+categories <- dbarts::dbarts(
+  d["x"],
+  d$g,
+  family = "multinomial",
+  control = control,
+  n.trees = 3L
+)
+categories$setCategoryOffset(matrix(0.5, n, 3L))
+invisible(categories$run(2L, 3L))
+expect_identical(
+  dim(categories$predict(d[0L, "x", drop = FALSE], matrix(0, 0L, 3L))),
+  c(0L, dim(categories$predict(d["x"], matrix(0, n, 3L)))[-1L])
+)
+expect_error(
+  categories$predict(d[0L, "x", drop = FALSE], matrix(0, 0L, 2L)),
+  "'offset.test' must be a per-category matrix"
+)
 
-# a fit made from a matrix reads its columns out of a frame, sparse ones too
+# a fit made from a matrix reads its columns out of a frame, sparse ones too,
+# and those of a matrix column beside others
 x <- cbind(a = d$x, b = d$z)
 matrixFit <- dbarts::dbarts(x, d$y, control = control, n.trees = 3L)
 invisible(matrixFit$run(2L, 3L))
 frame <- data.frame(note = "text", b = d$z, a = d$x)
 expect_equal(matrixFit$predict(frame), matrixFit$predict(x))
+partFit <- dbarts::dbarts(
+  cbind(M.a = d$x, M.b = d$z),
+  d$y,
+  control = control,
+  n.trees = 3L
+)
+invisible(partFit$run(2L, 3L))
+expect_equal(
+  partFit$predict(transform(frame, M = I(cbind(b = b, a = a)))),
+  partFit$predict(cbind(M.a = d$x, M.b = d$z))
+)
 expect_error(
   matrixFit$predict(frame["a"]),
-  "'x.test' data is missing variable required by the model: 'b'",
+  "'x.test' has no column 'b', which the model needs",
+  fixed = TRUE
+)
+# a column that is itself one of the fit's holds no other's part
+repeated <- cbind(a = d$x, a.1 = d$z)
+expect_error(
+  dbarts::dbarts(repeated, d$y, control = control)$setPredictor(frame),
+  "'x' has no column 'a.1', which the model needs",
   fixed = TRUE
 )
 expect_error(

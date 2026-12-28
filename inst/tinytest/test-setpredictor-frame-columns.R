@@ -264,7 +264,7 @@ refused(
 refused(changed("f", z), "column 'f' has label 'z' not among its training")
 renamed <- sparse
 names(renamed)[3L] <- "q"
-refused(renamed, "'x' data is missing variable required by the model: 's'")
+refused(renamed, "'x' has no column 's', which the model needs")
 listed <- sparse
 listed$x1 <- as.list(seq_len(n))
 refused(listed, "column 'x1' cannot be converted to a predictor")

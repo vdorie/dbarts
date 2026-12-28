@@ -767,11 +767,11 @@ unnamed <- as.data.frame(new[1:2])
 names(unnamed) <- NULL
 expect_error(
   predict(fitted(as.matrix(d[c("a", "b")]), d$y), unnamed),
-  "'newdata' data is missing variables required by the model: 'a, b'"
+  "'newdata' has no columns 'a' and 'b', which the model needs"
 )
 expect_error(
   predict(fitted(y ~ a + b, d), unnamed),
-  "missing variables required by the model: 'a, b'"
+  "has no columns 'a' and 'b', which the model needs"
 )
 d$two <- factor(rep_len(c("p", "q"), n))
 expect_error(
