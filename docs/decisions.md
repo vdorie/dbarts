@@ -6802,6 +6802,20 @@ Under no ruling (board run-warnings-once; the repeated-code report of 2026-12-27
 4. [Builder] rbart_vi() can still repeat it once a chain; it is deprecated. The alternative was to hold it in the chains' loop.
 Record: scratch/run-warnings-once/ledger.md (10 calls); the review in scratch/agent-reports. Marked: blank. [dec-A742]
 
+**One reader for every data frame of predictors, and the warning of $predict(): the calls made**
+Under [dec-B1089] and [dec-B1094]. On main (pull request 225, at da5bfba2f). No draw changes. Each with its alternative:
+1. [Coordinator] $setPredictor() of a data frame ignores columns the sampler does not have, as predict() and lm do, and computes the formula's terms itself; a frame that lacks one of the sampler's columns is still refused, naming it. It narrows [dec-B478], whose words refused names not the sampler's. The alternative was to keep that refusal there alone.
+2. [Coordinator] `column =` takes its columns out of a wider frame, a matrix's or a factor's by all the columns it makes. The alternative was a message saying to give d["x"].
+3. [Coordinator] Dates and time differences are taken by every call. The alternative was to refuse them in all.
+4. [Coordinator] $setData() matches labels and keeps the sampler's kind of factor; [Builder] scale() on one side of a fit is still refused there, though $setPredictor() takes it, since it needs about 25 lines more. The alternative was to spend them.
+5. [Coordinator] Zero rows give an empty answer of the right shape, made from a stand-in row in R. The alternative was an engine that takes no rows.
+6. [Builder] $predict()'s warning and run()'s are one, once a sampler for the two together, and `offset.test = NULL` written out silences it. The alternative was one for each.
+7. [Builder] A lacking column reads "'x' has no column 'z', which the model needs". The alternative was the old words.
+8. [Builder] A fit made from a matrix takes a data frame with sparse columns in predict(), as $setPredictor() did. The alternative was to refuse both.
+9. [Coordinator] The setter of a data frame is slower and lands so: 129 to about 216 microseconds at 2 columns, 371 to about 523 at 22, on the laptop; one row of $predict() went from about 330 to 160, and from 950 to 310. A vector given with `column =` costs what it did. The alternative was a second, faster path for the setter.
+Not changed, to be filed: a date-time given for a Date column is read as seconds with no message, as in lm; one column given for one by `column =` is taken whatever its name.
+Record: scratch/frame-by-name/ledger.md (27 calls); the review in scratch/agent-reports. See also: [dec-B478], [dec-B1089], [dec-B1094]. Marked: blank. [dec-A744]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
@@ -12131,7 +12145,7 @@ Record: scratch/close-out-2026-12-27/rulings.md; check/C123.md there. Marked: ru
 Eight sampler calls take longer than in 0.9-34 at 200 rows, since they check more; a step of a loop takes less. The maintainer had been told of the eight and that work had stopped there. Shown: (a) leave them; (b) mend `$predict()` of a data frame (0.74 ms, was 0.37) and `$setPredictor()` of a column (0.14, was 0.04), recommended; (c) those two and `$setModel()`. He asked "Is the change you would make to setModel worth it on its own merits?" (no: a second reading of `k` and `sd`, for a call seldom in a loop) and "And would (b) make the code worse too?" (the column's half would: a second path beside the general one, for about 0.1 seconds a chain of bairrtt). The recommendation became: `$predict()` of a data frame alone. Tried in memory, it takes 0.19 ms where it took 0.33 on the laptop, with the same answers.
 The maintainer, 2026-12-27: "Use youre revised recommendation. If pulling from a data frame like that can be extended to any other calls or if the calls are inconsistent somehow, fix them too."
 The rule: where every term the fit reads is a plain column, new rows given as a data frame are read by name, with no replay of the formula; a computed term is replayed as now. The same is done in every other call that reads a user's data frame where it applies, and where those calls treat a data frame differently from one another they are made to agree. `$setPredictor()` of one column, `$setModel()` and `$setControl()` stay. The alternatives were (a) to (c). The cost is one condition in the reader of new rows.
-Not built (board: frame-by-name). See also: [dec-B987], [dec-B1088].
+Built (dbarts pull request 225), with the calls in [dec-A744]. See also: [dec-B987], [dec-B1088].
 Record: scratch/close-out-2026-12-27/rulings.md; check/C26.md and check/predict-plain.R there. Marked: ruled by the maintainer, 2026-12-27. [dec-B1089]
 
 **stan4bart stops on a bart() inside another function, or multiplied by a variable, and says what to write**
@@ -12162,7 +12176,7 @@ Record: scratch/close-out-2026-12-27/rulings.md; check/C17.md, aux.R and aux2.R 
 **A sampler whose test rows have no offset where its training rows have one warns once and carries on, and so does its predict()**
 Under dec-B975 a setter changes only the offset it names, and under dec-B976 a fit with `test =` and predict() of a fit stop and ask for the test rows' offset. A sampler given new test rows by `$setTestPredictor()` was not shown then: main warns at the first run that makes test draws, once a sampler; 0.9-34 left the offset out with no message. glmnet stops, gbm warns, mgcv's gam(offset = ) says nothing. Shown: (a) that warning, recommended, with the same one added to `$predict()` of a sampler, which leaves the offset out with no message; (b) stop at that run; (c) warn when the rows are set. The maintainer, 2026-12-27: "(a)"
 The rule: (a), `$predict()` included. In a larger sampler the offset is often the rest of the model, so the trees' part alone is a fair wish there, as it is not of a fit. The alternatives were (b) and (c). The cost is that a user who misses the warning keeps draws without the offset.
-The run's warning is built; that of `$predict()` is not (board: sampler-predict-offset-warning). See also: [dec-B975], [dec-B976].
+Built, `$predict()`'s in dbarts pull request 225 ([dec-A744]). See also: [dec-B975], [dec-B976].
 Record: scratch/close-out-2026-12-27/rulings.md; check/C29.md there. Marked: ruled by the maintainer, 2026-12-27. [dec-B1094]
 
 **On a stan4bart fit, bartc() passes split.probs and n.cuts to the trees, as it does power, base, k and n.trees**
