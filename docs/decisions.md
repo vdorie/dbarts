@@ -6884,6 +6884,29 @@ Board bartcause-silent-outside, bartCause pull request 61. Effects move only whe
 9. `us()`, `diag()`, `cs()` and `ar1()` around a bar are group terms with a package in front and inside `I()`. `I(x | g)` stays a logical "or", as in stan4bart. The alternative was to call stan4bart's own reader, which is only suggested.
 Record: scratch/bc-silent-outside/ledger.md; the reviews in scratch/agent-reports. See also: [dec-B1092], [dec-B1060]. Marked: blank. [dec-A748]
 
+**Ctrl-C and time limits reach predictions, prior draws, `$growFromRoot()` and `$getTrees()`: the calls made**
+Board interrupt-gaps; pull request 231. No draw moves. Each with its alternative:
+1. An interrupted prior draw or `$growFromRoot()` is not undone: the trees reached are new, the rest old, the one being drawn possibly a single leaf, and the sampler runs on; a state stored before stays the one stored. The help says so. The alternative was to put the old trees back, at the cost of a copy of every tree at each call.
+2. A prediction asks between draws of the fits, not inside one, which takes about 1 s at 1,000,000 rows and 200 trees. The alternative was to ask inside a draw too, on one thread only.
+3. `dbarts_sampler_predict` asks only on R's own thread, since the header lets it be called on any; there it can now run R code and allocate, which the header says. No signature changes. The alternatives were never to ask there, or to allow the call on R's thread only.
+4. Left alone: creating a sampler and `$copy()`, under 2 s at 1,000,000 rows; the setters, which hold an interrupt until they are whole ([dec-A732]); the latent draws of probit, ordinal, survival and Student-t fits, which draw from R's own stream, under 1 s at 10,000,000 rows. The alternative was to ask in each.
+5. Where a worker thread fails and the user interrupts in the same call, the error is raised and the interrupt is dropped, as `$run()` did. The alternative was the interrupt, which loses the error.
+6. In the engine: a stopped call leaves by one exception type, and one helper waits for the threads of runs, predictions and `$growFromRoot()`, returning whether it was stopped, which no caller can ignore. The alternatives were a value every caller passes on, and a copy of the run's loop. The review found the first form losing an interrupt in a threaded `$growFromRoot()` on its last trees; mended before the landing.
+7. A sweep callback's own error is raised with its own message, no longer "error evaluating the sweep callback". The alternative was to keep the general one.
+Record: man/dbartsSampler-class.Rd, "Interrupting a call"; inst/include/dbarts/dbarts.h; NEWS. See also: [dec-A732], [dec-B256]. Marked: blank. [dec-A749]
+
+**One reader for a saved sampler's state: the calls made**
+Board state-forest-reader, under [dec-B766]; pull request 230. No draw moves. Each with its alternative:
+1. Every entry of a chain's forests says `kind = "mean"`: the parameter the forest models, beside which a variance forest is another word. The alternative was the leaf's kind, which is model, and a state carries no model.
+2. An entry without a kind is read as "mean", an unknown kind is refused by name, and the format version stays 1. The alternatives were to require the kind, which refuses states main wrote, and to pass over a forest of an unknown kind, which drops part of the model in silence.
+3. A state whose format version is above this reader's is refused, by a restore and by a warm start, with advice to update dbarts. It was read without a word, and a test pinned that; but an added block never raises the version, so a higher one is always an encoding this reader would misread, and the reader that ships in 1.0-0 cannot be changed later. The alternative was the floor alone. The orchestrator's call, from the engine review's finding.
+4. A version that is damaged (`NA`, a double, two numbers) is still told that it predates this version. The alternative was a message of its own.
+5. A restore and a warm start say the same words for the same fault, "bartcore state" or "warm-start donor" naming the source. The alternative was one noun for both, which would not say which argument is at fault.
+6. The reader is stricter than main on states no version writes: a saved block without its siblings, a node on a column that does not exist, an empty block. The alternative was to read them as main did, which dropped saved trees in silence.
+7. Left as they are: a linear-leaf state cut of its `leaf.covariate` blocks by hand installs with intercepts only; a sampler that has run marks every row as changed on a restore. The alternative for the first tells the holder of a whole linear state that `tree.params` is malformed; the second is the engine's rule.
+8. The mutation battery expects its lines on these checks to be caught, and one is retired as a repeat. The alternative was to leave them recorded as gaps.
+Record: docs/design/data-store.md; docs/design/public-surface.md. See also: [dec-B766], [dec-B31]. Marked: blank. [dec-A750]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
