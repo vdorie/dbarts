@@ -6748,6 +6748,15 @@ Under [dec-B1098]. On main (dbarts pull request 221, commits 27ce3e4e9 to 1f9cc1
 Review: LAND after call 9's fix; eleven planted faults, ten caught, the eleventh being the code call 9 takes out.
 Record: scratch/gp-leaves-out/ledger.md (18 calls; the rest are of tests and documents); scratch/gp-leaves-out-review/report.md. Marked: blank. See also: [dec-B1098]. [dec-A737]
 
+**stan4bart's pinned fits start from a linear model, not from lme4: the calls made**
+Under no ruling. On stan4bart's main (pull request 65, at e351175). Its night of 2026-12-28 was red: the pinned hs() fit, new the day before, was off by 2.8e-06. A fit with a group term takes its range and start from an lme4 fit, and GitHub's Mac has a binary of lme4 2.1-0 compiled with RcppEigen 0.5.0.1-1, whose last digits differ from those of 0.3.4.0.2; that fit magnifies them. With that binary the failure comes back here to every digit; stan4bart has no fault in it, and no draw of the package moves. Each with its alternative:
+1. [Coordinator, on the builder's word] The hs() pin takes `bart_range = "lm"`, its tolerance of 1e-12 kept. The alternatives were to drop its group term, to record it with CRAN's binary (red again when lme4 is next built), and a tolerance of 1e-5.
+2. [Coordinator, on the builder's word] The as-written pin, test-38's `0 + x` and test-40's four take it too, four of the six having stood at .14 to .52 of the tolerance; `continuous`, the lasso() pin and three binary ones keep lme4's start, so a change in it still shows. The alternative was to leave them until one goes red.
+3. [Coordinator, on the builder's word] The hs() and lasso() fits join the bitwise check of a pull request, which was blind to both. The alternative was the night alone.
+4. [Builder] The package does not round lme4's estimates. The alternative would hide the difference in most fits and not in all, and move every such fit's draws.
+Review: LAND after a comment's correction. The Mac's job passed on the final head (run 52269878430).
+Record: scratch/s4b-hs-pin/ledger.md, report.md; scratch/s4b-hs-pin-review/report.md. Marked: blank. [dec-A738]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
