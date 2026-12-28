@@ -3135,10 +3135,8 @@ outsideValues <- function(data) {
 }
 
 ## Takes those values, and those the bases keep (fitBasisRecords), off a sampler
-## whose predictors or whose basis were replaced: its rows are no longer theirs.
-## `replaced` is the forest that has a new basis, whose code takes at new rows the
-## constants of now, as the new basis may have, and not those of the fit.
-dropOutsideValues <- function(sampler, replaced = NULL) {
+## whose predictors were replaced: its rows are no longer theirs.
+dropOutsideValues <- function(sampler) {
   data <- heldData(sampler)
   if (!is.null(data@layout$coding$outside.values)) {
     layout <- data@layout
@@ -3152,13 +3150,6 @@ dropOutsideValues <- function(sampler, replaced = NULL) {
       model@forests[[index]]@basis.term$training <- list()
       fields$modelHeld <- model
     }
-  }
-  if (
-    !is.null(replaced) &&
-      !is.null(model@forests[[replaced]]@basis.term$values)
-  ) {
-    model@forests[[replaced]]@basis.term$values <- NULL
-    fields$modelHeld <- model
   }
 }
 

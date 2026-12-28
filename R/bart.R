@@ -311,7 +311,7 @@ samplerBasisTerms <- function(sampler) {
   terms <- lapply(records, function(record) {
     # the training rows' values are the sampler's, for its own rows
     term <- record@basis.term
-    term[names(term) != "training"]
+    term[!names(term) %in% c("training", "own")]
   })
   if (all(vapply(terms, is.null, NA))) {
     return(NULL)
@@ -4877,6 +4877,12 @@ hazardSubjectBases <- function(
     return(NULL)
   }
   if (!is.null(trainingRows) && is.null(bases)) {
+    # the curves replay the trees, those of a run on another basis among them
+    refuseReplacedBasis(
+      object$fit,
+      "the training subjects",
+      paste("give them through", basesArgument(length(fitForestBases(object))))
+    )
     return(lapply(
       fitForestBases(object),
       function(entry) cutBasisRows(storedBasisBlock(entry), trainingRows)

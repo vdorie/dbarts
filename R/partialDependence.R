@@ -1031,7 +1031,7 @@ pdbart.trainingRows <- function(
   # with no data a variable is found where pdbart was called, as the call's own
   # data is; one outside the data has the values the fit kept
   kept <- predictorAttr(sampler$data, "outside.values")
-  # they go when the predictors or a basis are replaced (dropOutsideValues)
+  # they go when the predictors are replaced (dropOutsideValues)
   refuseDropped <- function(names) {
     if (length(names) > 0L) {
       stop(
@@ -1040,7 +1040,7 @@ pdbart.trainingRows <- function(
         "' needs the values of ",
         paste0("'", names, "'", collapse = ", "),
         " at the fit's rows, which are not kept once the sampler's predictors ",
-        "or a basis are changed; give the rows as 'newdata'",
+        "are changed; give the rows as 'newdata'",
         call. = FALSE
       )
     }
@@ -1749,6 +1749,13 @@ pdbart.setup <- function(
   newdata <- newRows(newdata)
   if (!is.null(newdata) && NROW(newdata) == 0L) {
     stop("'newdata' has no rows to average over", call. = FALSE)
+  }
+  if (!isSampler) {
+    refuseReplacedBasis(
+      sampler,
+      "the rows of the grid",
+      paste0("'", caller, "' cannot take them; use predict() with 'bases ='")
+    )
   }
   hazard <- !isSampler && fitIsHazard(prologue$fit)
   formulaFit <- !isSampler && pdbart.isFormulaFit(sampler)

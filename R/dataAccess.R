@@ -368,6 +368,15 @@ basisBlock <- function(column, dimnames) {
   block
 }
 
+## Forest `index`'s basis as the object holds it, making no block of a column.
+heldBasis <- function(data, index) {
+  if (dataHoldsModelFrame(data)) {
+    .subset2(data@model.frame, data@layout$bases$columns[[index]])
+  } else {
+    data@bases[[index]]
+  }
+}
+
 ## The basis of forest `index` replaced by `block`, written in its column.
 putBasis <- function(data, index, block) {
   if (!dataHoldsModelFrame(data)) {
