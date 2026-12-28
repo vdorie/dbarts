@@ -335,7 +335,7 @@ knownRows <- function(rows) {
   if (length(rows) > 0L && all(is.na(rows))) {
     stop(
       "cannot tell which rows 'na.action' returned; it should keep the row ",
-      "names and not repeat rows",
+      "names, leave rows out with na.omit(), and not repeat rows",
       call. = FALSE
     )
   }
@@ -6076,40 +6076,24 @@ callNaAction <- function(
   )
 }
 
-## Which rows of those an 'na.action' was given, named 'given', the ones it
-## returned are, NULL where nothing tells. 'names' are the row names returned,
-## text where they are not numbers set anew; 'place' the rows that its own record
-## leaves, in their order, or all where as many came back, else NULL; and
-## 'agrees' whether each returned row holds every value that was there in the
-## row it is given for it.
-##
-## The names say which, whatever has become of the values, unless the record says
-## otherwise or they are a new count of the rows. Then, and where they name no
-## rows, or one twice, the rows are the ones whose values were kept.
+## The rows of those named 'given' that an 'na.action' returned with these
+## 'names', numbers where they were set anew; NULL where nothing tells. The names
+## say which, unless they are a new count of the rows. Then, or where they name
+## no rows, or one twice, it is the rows whose values were kept: 'place', those
+## that its own record leaves, or all where as many came back, or else the named.
+## 'agrees' says of each row returned whether it kept the values.
 rowsReturned <- function(names, given, place, agrees) {
   count <- length(names)
-  holds <- function(at) !is.null(at) && all(agrees(at))
   told <- match(names, if (is.character(names)) given)
-  # R names a copy of the row "1" "1.1", which can be another row's name
-  first <- sub("[.][0-9]+$", "", names)
-  copied <- match(
-    replace(first, first == names | first %not_in% names, NA),
-    given
-  )
-  isCopied <- !is.na(copied) & !is.na(told)
-  isNamed <- !anyNA(told) &&
-    !anyDuplicated(told) &&
-    !(any(isCopied) && any(isCopied & agrees(copied) & !agrees(told)))
-  isDoubted <- isNamed &&
-    if (!is.null(place) && count < length(given)) {
-      !setequal(told, place)
-    } else {
-      !identical(names, given) &&
-        identical(names, as.character(seq_len(count)))
-    }
-  if (isNamed && !isDoubted) {
-    told
-  } else if (holds(place)) {
+  isNamed <- !anyNA(told) && !anyDuplicated(told)
+  isCount <- identical(names, as.character(seq_len(count))) &&
+    !identical(names, given) &&
+    !(count < length(given) && setequal(told, place))
+  if (isNamed && !isCount) {
+    return(told)
+  }
+  holds <- function(at) !is.null(at) && all(agrees(at))
+  if (holds(place)) {
     place
   } else if (isNamed && holds(told)) {
     told

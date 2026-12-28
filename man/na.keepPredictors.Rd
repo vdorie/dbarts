@@ -57,8 +57,8 @@ na.keepPredictors(object, \dots)
   Something the function is not given, such as a forest's \code{basis}
   given as a vector or an \code{offset} given as a list, is matched to the rows
   returned by their row names. So the function should keep the row names, not
-  put them back on rows it has sorted or left out, and not repeat rows. If the
-  rows were numbered again, they are taken to be the ones that the function's
+  put them back on rows it has sorted or left out, leave rows out with
+  \code{na.omit}, and not repeat rows. If the rows were numbered again, they are taken to be the ones that the function's
   record leaves, as \code{na.omit} makes one, or all of them if none is gone, in
   order. That needs every value that was there to be unchanged; otherwise the
   call stops.

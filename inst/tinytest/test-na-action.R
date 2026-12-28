@@ -727,10 +727,9 @@ expect_inherits(recordOf(complete), "omit")
 expect_null(recordOf(returns[["changed, unnamed"]]))
 expect_null(recordOf(returns$repeated))
 
-# the rows are those of the names unless the function's own record says
-# otherwise, or they are a new count of the rows; then those whose values were
-# kept, and where neither says, they are not told. stan4bart and bartCause test
-# the same functions
+# the rows are those of the names, unless they are a new count of the rows; then
+# those whose values were kept, and where neither says, they are not told.
+# stan4bart and bartCause test the same functions
 asText <- function(object) {
   rownames(object) <- as.character(seq_len(nrow(object)))
   object
@@ -863,6 +862,30 @@ for (i in seq_along(doors)) {
       info = i
     )
   }
+}
+# names that run from 1 can be a new count, so a function that changes values
+# and leaves out the last rows stops, although it kept the names; what the
+# message says to do works, na.omit()'s record saying which rows are out
+lastGone <- transform(
+  holed,
+  x1 = replace(filled$x1, n - 0:4, NA),
+  x2 = filled$x2
+)
+for (door in list(
+  function(action) basisOf(y ~ x1 + x2, lastGone, na.action = action),
+  function(action) {
+    basisOf(lastGone[c("x1", "x2")], lastGone$y, na.action = action)
+  }
+)) {
+  expect_error(
+    door(function(object) standard(complete(object))),
+    paste0(cannotTell, ", leave rows out with na.omit(), and not repeat rows"),
+    fixed = TRUE
+  )
+  expect_equal(
+    door(function(object) standard(na.omit(object))),
+    dose[seq_len(n - 5L)]
+  )
 }
 # a basis on a predictor the function returned needs no rows; on anything else
 # beside it, it does, and beside a data object as well
@@ -1741,7 +1764,8 @@ expect_error(
     na.action = unnamedRescaled,
     basis = ~ I(x2 * other)
   ),
-  "it should keep the row names and not repeat rows"
+  "it should keep the row names, leave rows out with na.omit(), and not repeat",
+  fixed = TRUE
 )
 # code computed across rows reads every row where the function changed none of
 # the column, as with na.omit, and otherwise the rows it returned
@@ -1931,19 +1955,20 @@ expect_error(
   ),
   "cannot tell which rows 'na.action' returned"
 )
-# in data whose names are those of copies already, a copy is not the row that
-# has its name
+# a row taken twice is given the name "1.1", and where the data have a row of that
+# name the copy is taken for it: names are believed, and the help says not to
+# repeat rows
 copies <- rowData[c(1L, 1:59), c("x1", "x2", "y")]
 copies$x1 <- beside
 expect_equal(row.names(copies)[1:3], c("1", "1.1", "2"))
-expect_error(
+expect_equal(
   basisOf(
     y ~ x1 + x2,
     transform(copies, x2 = seq_along(x2)),
     na.action = function(o) o[c(1L, 1L, 3:60), ],
     basis = beside
   ),
-  "cannot tell which rows 'na.action' returned"
+  beside
 )
 expect_equal(
   basisOf(
