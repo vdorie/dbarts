@@ -12290,6 +12290,12 @@ The rule: a set is out where a recorded value stands for a range or a class; it 
 Not built (board: evaluation-counts). See also: [dec-B1101], [dec-B1102].
 Record: scratch/count-bed/synthesis/rule.md; scratch/rulings-2026-12-28.md. Marked: ruled by the maintainer, 2026-12-28. [dec-B1103]
 
+**A study of counts reports what performed better or worse, on which measure and where, with no one-word verdict**
+The design of the evaluation of counts gave each comparison of two versions a word: gain, loss, mixed or not resolved. Shown: (a) "mixed" as soon as one kind of data clearly loses, recommended; (b) "gain" by the averages, losses for single settings printed beneath. He asked: "What wording is consistent with the literature?" Found in the papers held for the design, searched and the passages read: no such word. Siepe et al. (2024) define "perform better" for a given simulation condition; Chipman, George and McCulloch (2010) say that a default "gets much worse" as predictors are added; Hahn, Murray and Carvalho (2020) name the measure; Demsar (2006) argues against counting significant wins alone. The recommendation was then changed to (c): drop the word, and write which version performed better or worse, by how much with its interval, on which measure and in which settings. The maintainer, 2026-12-28: "(c)"
+The rule: no label over a whole study. When "better" or "worse" may be written is fixed before the first fit, and a setting that got clearly worse stands in the same paragraph as the average (the second part is ours). The alternatives were (a) and (b). The cost is that no single word can be quoted, so adopting a change stays a judgment.
+Not built (board: evaluation-counts). See also: [dec-B1101], [dec-B1102], [dec-B1103].
+Record: scratch/count-bed/synthesis/design.md; scratch/rulings-2026-12-28.md. Marked: ruled by the maintainer, 2026-12-28. [dec-B1104]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
