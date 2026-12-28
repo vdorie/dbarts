@@ -106,7 +106,7 @@ badSavedState <- fit$fit$state
 badSavedState[[1L]][["variance.saved.sizes"]] <- c(1L, 2L)
 expect_error(
   fit$fit$setState(badSavedState),
-  "block 'variance.saved.vars' is malformed"
+  "block 'variance.saved.sizes' is malformed"
 )
 
 # ---- a keepTrees state stored before any recorded sweep is legal ----

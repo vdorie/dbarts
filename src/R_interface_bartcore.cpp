@@ -55,6 +55,7 @@ using bartcore_bridge::InteractionRecord;
 using bartcore_bridge::monotoneProposalMixMessage;
 using bartcore_bridge::PredictorDescription;
 using bartcore_bridge::proposalMixIsRefused;
+using bartcore_bridge::refuse;
 using bartcore_bridge::refuseBinaryWeightChange;
 using bartcore_bridge::refuseBinomialResponseSwap;
 using bartcore_bridge::refuseCscReferenceAgainstStore;
@@ -3948,9 +3949,9 @@ BartcoreHolder* createMultinomialDataHolder(SEXP controlExpr, SEXP modelExpr,
 /// currentPredictors and force are Sampler::installForests's. Returns whether
 /// the donor went in, false being an unforced call's decline, and then
 /// fills reportExpr, the list bartcore_installForests allocates, from the
-/// third element on. Raises R errors on malformed states or an incompatible
-/// donor, and allocates nothing in R. Declared here because its one caller
-/// precedes the state readers it is defined among.
+/// third element on. A malformed donor is a Refusal and an incompatible one an
+/// R error, the sampler untouched; allocates nothing in R. Declared here
+/// because its one caller precedes the state readers it is defined among.
 bool installForests(bartcore::SamplerBase& sampler, SEXP donorStateExpr,
                     SEXP samplesExpr, SEXP mapsExpr,
                     const double* currentPredictors, bool force,
@@ -7749,20 +7750,72 @@ static size_t maskWordsForFlatTree(
   return numWords;
 }
 
-static bool readTreeMasks(
-    SEXP masksExpr, const std::vector<std::vector<bartcore::FlatNode>>& trees,
+/// One list of a saved state, a chain's or a forest's, read by its blocks'
+/// names. A block that is absent and must not be, or is not what its name
+/// says, is refused as a Refusal naming it and the state's source.
+class StateBlocks {
+public:
+  StateBlocks(SEXP listExpr, const char* source)
+    : listExpr_(listExpr), source_(source) {}
+
+  /// The block \p name, R's NULL where there is none.
+  SEXP find(const char* name) const {
+    return TYPEOF(listExpr_) == VECSXP ? rc_getListElement(listExpr_, name)
+                                       : R_NilValue;
+  }
+  SEXP require(const char* name) const {
+    SEXP blockExpr = find(name);
+    if (Rf_isNull(blockExpr))
+      refuse(DBARTS_INVALID_ARGUMENT, "%s is missing required block '%s'",
+             source_, name);
+    return blockExpr;
+  }
+  [[noreturn]] void refuseMalformed(const char* name) const {
+    refuse(DBARTS_INVALID_ARGUMENT, "%s block '%s' is malformed", source_,
+           name);
+  }
+
+  /// Copies the numbers of block \p name into \p numbers, left as it is where
+  /// there is none. The writer leaves out a block of no numbers.
+  void readNumbers(const char* name, std::vector<double>& numbers) const {
+    SEXP blockExpr = find(name);
+    if (Rf_isNull(blockExpr)) return;
+    if (!Rf_isReal(blockExpr) || Rf_xlength(blockExpr) == 0)
+      refuseMalformed(name);
+    numbers.assign(REAL(blockExpr), REAL(blockExpr) + Rf_xlength(blockExpr));
+  }
+  /// The same for a block of one number.
+  void readNumber(const char* name, double& number) const {
+    SEXP blockExpr = find(name);
+    if (Rf_isNull(blockExpr)) return;
+    if (!Rf_isReal(blockExpr) || Rf_xlength(blockExpr) != 1)
+      refuseMalformed(name);
+    number = REAL(blockExpr)[0];
+  }
+
+private:
+  SEXP listExpr_;
+  const char* source_;
+};
+
+/// The names of the blocks that hold one set of a forest's trees; params is
+/// null for a forest whose leaves are one number.
+struct TreeBlockNames {
+  const char *variables, *values, *sizes, *flags, *params, *masks;
+};
+
+static void readTreeMasks(
+    const StateBlocks& blocks, const char* name,
+    const std::vector<std::vector<bartcore::FlatNode>>& trees,
     const std::vector<size_t>& layout,
-    std::vector<std::vector<std::uint64_t>>& masks,
-    const char** errorMessage) {
+    std::vector<std::vector<std::uint64_t>>& masks) {
   R_xlen_t totalNumWords = 0;
   for (const std::vector<bartcore::FlatNode>& tree : trees)
     totalNumWords += static_cast<R_xlen_t>(maskWordsForFlatTree(tree, layout));
 
-  if (Rf_isNull(masksExpr) || TYPEOF(masksExpr) != RAWSXP ||
-      Rf_xlength(masksExpr) != totalNumWords * 8) {
-    *errorMessage = "malformed category masks in bartcore state";
-    return false;
-  }
+  SEXP masksExpr = blocks.require(name);
+  if (TYPEOF(masksExpr) != RAWSXP || Rf_xlength(masksExpr) != totalNumWords * 8)
+    blocks.refuseMalformed(name);
 
   const Rbyte* in = RAW(masksExpr);
   masks.resize(trees.size());
@@ -7776,24 +7829,20 @@ static bool readTreeMasks(
       masks[t][w] = word;
     }
   }
-  return true;
 }
 
-static bool readTreeParams(
-    SEXP paramsExpr,
+static void readTreeParams(
+    const StateBlocks& blocks, const char* name,
     const std::vector<std::vector<bartcore::FlatNode>>& trees,
-    size_t numSlopes, std::vector<std::vector<double>>& params,
-    const char** errorMessage) {
+    size_t numSlopes, std::vector<std::vector<double>>& params) {
   R_xlen_t totalNumParams = 0;
   for (const std::vector<bartcore::FlatNode>& tree : trees)
     totalNumParams +=
       static_cast<R_xlen_t>(((tree.size() + 1) / 2) * numSlopes);
 
-  if (Rf_isNull(paramsExpr) || !Rf_isReal(paramsExpr) ||
-      Rf_xlength(paramsExpr) != totalNumParams) {
-    *errorMessage = "malformed leaf parameters in bartcore state";
-    return false;
-  }
+  SEXP paramsExpr = blocks.require(name);
+  if (!Rf_isReal(paramsExpr) || Rf_xlength(paramsExpr) != totalNumParams)
+    blocks.refuseMalformed(name);
 
   const double* values = REAL(paramsExpr);
   params.resize(trees.size());
@@ -7802,26 +7851,48 @@ static bool readTreeParams(
     params[t].assign(values, values + numParams);
     values += numParams;
   }
-  return true;
 }
 
-// the inverse; errorMessage is set instead of erroring so callers can clean
-// up C++ state first. A pooled node's numMaskWords is re-derived from the
-// layout (pooledMaskWords) here so raw-value replay of a restored saved tree
-// has its clamp
-static bool readFlatTrees(SEXP variablesExpr, SEXP valuesExpr, SEXP sizesExpr,
-                          SEXP flagsExpr, const std::vector<size_t>& layout,
-                          std::vector<std::vector<bartcore::FlatNode>>& trees,
-                          const char** errorMessage) {
-  if (!Rf_isInteger(variablesExpr) || TYPEOF(valuesExpr) != RAWSXP ||
-      !Rf_isInteger(sizesExpr) ||
-      Rf_xlength(valuesExpr) != Rf_xlength(variablesExpr) * 8 ||
-      (!Rf_isNull(flagsExpr) &&
-       (TYPEOF(flagsExpr) != RAWSXP ||
-        Rf_xlength(flagsExpr) != Rf_xlength(variablesExpr)))) {
-    *errorMessage = "malformed trees in bartcore state";
+/// The slopes a leaf of \p trees holds by the length of the block \p name: 0
+/// where there is none, and at least 1 otherwise.
+static size_t slopesPerLeaf(
+    const StateBlocks& blocks, const char* name,
+    const std::vector<std::vector<bartcore::FlatNode>>& trees) {
+  SEXP paramsExpr = blocks.find(name);
+  if (Rf_isNull(paramsExpr)) return 0;
+  size_t numLeaves = 0;
+  for (const std::vector<bartcore::FlatNode>& tree : trees)
+    numLeaves += (tree.size() + 1) / 2;
+  size_t numParams = static_cast<size_t>(Rf_xlength(paramsExpr));
+  if (numLeaves == 0 || numParams < numLeaves) blocks.refuseMalformed(name);
+  return numParams / numLeaves;
+}
+
+/// The inverse of storeFlatTrees: false, with nothing read, where the state
+/// has no trees under \p names. A pooled node's numMaskWords is re-derived
+/// from \p layout (pooledMaskWords) here so raw-value replay of a restored
+/// saved tree has its clamp. The flags may be absent.
+static bool readFlatTrees(
+    const StateBlocks& blocks, const TreeBlockNames& names,
+    const std::vector<size_t>& layout,
+    std::vector<std::vector<bartcore::FlatNode>>& trees) {
+  if (Rf_isNull(blocks.find(names.variables)) &&
+      Rf_isNull(blocks.find(names.values)) &&
+      Rf_isNull(blocks.find(names.sizes)))
     return false;
-  }
+  SEXP variablesExpr = blocks.require(names.variables);
+  SEXP valuesExpr = blocks.require(names.values);
+  SEXP sizesExpr = blocks.require(names.sizes);
+  SEXP flagsExpr = blocks.find(names.flags);
+  R_xlen_t numNodes = Rf_xlength(variablesExpr);
+  if (!Rf_isInteger(variablesExpr)) blocks.refuseMalformed(names.variables);
+  if (TYPEOF(valuesExpr) != RAWSXP || Rf_xlength(valuesExpr) != numNodes * 8)
+    blocks.refuseMalformed(names.values);
+  if (!Rf_isNull(flagsExpr) &&
+      (TYPEOF(flagsExpr) != RAWSXP || Rf_xlength(flagsExpr) != numNodes))
+    blocks.refuseMalformed(names.flags);
+  if (!Rf_isInteger(sizesExpr)) blocks.refuseMalformed(names.sizes);
+
   const Rbyte* flags = Rf_isNull(flagsExpr) ? NULL : RAW(flagsExpr);
   R_xlen_t numTrees = Rf_xlength(sizesExpr);
   const int* variables = INTEGER(variablesExpr);
@@ -7830,16 +7901,10 @@ static bool readFlatTrees(SEXP variablesExpr, SEXP valuesExpr, SEXP sizesExpr,
 
   R_xlen_t totalNumNodes = 0;
   for (R_xlen_t t = 0; t < numTrees; ++t) {
-    if (sizes[t] < 1) {
-      *errorMessage = "malformed trees in bartcore state";
-      return false;
-    }
+    if (sizes[t] < 1) blocks.refuseMalformed(names.sizes);
     totalNumNodes += sizes[t];
   }
-  if (totalNumNodes != Rf_xlength(variablesExpr)) {
-    *errorMessage = "malformed trees in bartcore state";
-    return false;
-  }
+  if (totalNumNodes != numNodes) blocks.refuseMalformed(names.sizes);
 
   trees.resize(static_cast<size_t>(numTrees));
   R_xlen_t offset = 0;
@@ -7849,11 +7914,14 @@ static bool readFlatTrees(SEXP variablesExpr, SEXP valuesExpr, SEXP sizesExpr,
       bartcore::FlatNode& node(trees[static_cast<size_t>(t)]
                                     [static_cast<size_t>(k)]);
       int variable = variables[offset];
+      // -1 is a leaf, and a column counts from one
+      if (variable != bartcore::invalidVariable &&
+          (variable < 1 || static_cast<size_t>(variable) > layout.size()))
+        blocks.refuseMalformed(names.variables);
       node.variable = variable >= 1 ? variable - 1 : bartcore::invalidVariable;
       std::memcpy(&node.value, values + offset * 8, 8);
       node.flags = flags != NULL ? static_cast<std::uint8_t>(flags[offset]) : 0;
-      if (node.variable >= 0 &&
-          static_cast<size_t>(node.variable) < layout.size())
+      if (node.variable >= 0)
         node.numMaskWords = static_cast<std::uint32_t>(
           layout[static_cast<size_t>(node.variable)]);
       ++offset;
@@ -9006,6 +9074,12 @@ static const int stateFormatVersion = 1;
 // version attribute reads as 0 and is refused at the floor.
 static const int minReadableStateFormatVersion = 1;
 
+// What the forests of a chain's "forests" are, by each one's "kind": a forest
+// of another kind is a new value of the block there, and a reader without it
+// refuses the state by that name. The variance forest is not among them: its
+// blocks are the chain's own.
+static const char* const meanForestKind = "mean";
+
 SEXP storeState(bartcore::SamplerBase& sampler) {
   // the kept draws, most of a state where there are any, are written straight
   // from the sampler's store
@@ -9017,14 +9091,14 @@ SEXP storeState(bartcore::SamplerBase& sampler) {
 
   // per-forest tree channels (a length-1 list off BCF); a drawn k rides here
   // too. A state holds no prior parameter: the leaf scale, which an earlier
-  // writer added after k, is no longer written, and the readers ignore it.
+  // writer added after k, is no longer written, and the reader ignores it.
   enum {
     FSLOT_TREE_VARS = 0, FSLOT_TREE_VALUES, FSLOT_TREE_SIZES, FSLOT_TREE_FLAGS,
     FSLOT_TREE_PARAMS, FSLOT_TREE_MASKS,
     FSLOT_SAVED_VARS, FSLOT_SAVED_VALUES, FSLOT_SAVED_SIZES, FSLOT_SAVED_FLAGS,
     FSLOT_SAVED_PARAMS, FSLOT_SAVED_MASKS,
     FSLOT_K, FSLOT_LEAF_COVARIATE_CENTER,
-    FSLOT_LEAF_COVARIATE_SCALE, FSLOT_COUNT
+    FSLOT_LEAF_COVARIATE_SCALE, FSLOT_KIND, FSLOT_COUNT
   };
   static const char* forestSlotNames[FSLOT_COUNT] = {
     "tree.vars", "tree.values", "tree.sizes", "tree.flags", "tree.params",
@@ -9032,7 +9106,7 @@ SEXP storeState(bartcore::SamplerBase& sampler) {
     "saved.vars", "saved.values", "saved.sizes", "saved.flags",
     "saved.params", "saved.masks",
     "k",
-    "leaf.covariate.center", "leaf.covariate.scale"
+    "leaf.covariate.center", "leaf.covariate.scale", "kind"
   };
   // the leaf.covariate.* blocks are a linear leaf's standardization
   // constants, NULL on every other leaf, likewise appended and read as
@@ -9124,6 +9198,7 @@ SEXP storeState(bartcore::SamplerBase& sampler) {
         SET_VECTOR_ELT(forestExpr, FSLOT_LEAF_COVARIATE_CENTER + j, valuesExpr);
         UNPROTECT(1);
       }
+      SET_VECTOR_ELT(forestExpr, FSLOT_KIND, Rf_mkString(meanForestKind));
       SET_VECTOR_ELT(forestsExpr, static_cast<R_xlen_t>(f), forestExpr);
       UNPROTECT(1);
     }
@@ -9206,7 +9281,7 @@ SEXP storeState(bartcore::SamplerBase& sampler) {
     // the amplitude glue, SELF-DESCRIBING because the vector is ragged:
     // [K, q_1..q_K, sum q_f amplitudes, K prior variances]. A total is not a
     // layout - q = (1, 3) and q = (2, 2) carry four amplitudes each - so the
-    // widths travel with the values, and both readers reconstruct the layout
+    // widths travel with the values, and the reader reconstructs the layout
     // from them rather than from a length.
     if (chainState.hasAmplitudes) {
       size_t numForests = chainState.amplitudeWidths.size();
@@ -9318,7 +9393,8 @@ bool readAmplitudeGlue(SEXP glueExpr, bartcore::ChainStateData& chainState) {
   if (!Rf_isReal(glueExpr) || Rf_xlength(glueExpr) < 1) return false;
   const double* glue = REAL(glueExpr);
   double numForestsValue = glue[0];
-  if (!(numForestsValue >= 1.0) ||
+  double length = static_cast<double>(Rf_xlength(glueExpr));
+  if (!(numForestsValue >= 1.0) || numForestsValue > length ||
       numForestsValue != std::floor(numForestsValue))
     return false;
   size_t numForests = static_cast<size_t>(numForestsValue);
@@ -9328,7 +9404,8 @@ bool readAmplitudeGlue(SEXP glueExpr, bartcore::ChainStateData& chainState) {
   chainState.amplitudeWidths.resize(numForests);
   for (size_t f = 0; f < numForests; ++f) {
     double width = glue[1 + f];
-    if (!(width >= 1.0) || width != std::floor(width)) return false;
+    if (!(width >= 1.0) || width > length || width != std::floor(width))
+      return false;
     chainState.amplitudeWidths[f] = static_cast<size_t>(width);
     numAmplitudes += chainState.amplitudeWidths[f];
   }
@@ -9386,37 +9463,29 @@ static bool reorderAmplitudes(SEXP levelOrderExpr,
   return true;
 }
 
-/// The refusal for a stored cut grid that holds a value twice, naming the
-/// column, counted from one, and the value; null where no two neighbors are
-/// equal. \p what names the source. No sampler of this version writes such a
-/// grid, and on one a stored split's value would name several positions. The
-/// buffer is static: the message is raised before the next state is read.
-static const char* repeatedCutRefusal(const double* cuts, R_xlen_t numCuts,
-                                      size_t column, const char* what) {
-  static char message[192];
-  for (R_xlen_t k = 1; k < numCuts; ++k)
-    if (cuts[k] == cuts[k - 1]) {
-      std::snprintf(message, sizeof message,
-                    "cut points of column %lu in %s repeat a value (%g): a "
-                    "cut grid holds each point once",
-                    static_cast<unsigned long>(column + 1), what, cuts[k]);
-      return message;
-    }
-  return NULL;
+/// Refuses a stored cut grid that holds a value twice, naming the column,
+/// counted from one, and the value. No sampler of this version writes such a
+/// grid, and on one a stored split's value would name several positions.
+static void refuseRepeatedCut(const std::vector<double>& cuts, size_t column,
+                              const char* source) {
+  auto repeated = std::adjacent_find(cuts.begin(), cuts.end());
+  if (repeated != cuts.end())
+    refuse(DBARTS_INVALID_ARGUMENT,
+           "cut points of column %lu in %s repeat a value (%g): a cut grid "
+           "holds each point once",
+           static_cast<unsigned long>(column + 1), source, *repeated);
 }
 
 /// Reads a state's "cutMass" attribute into \p state, whose cut points are
 /// read: one entry per column, NULL or a column's numCuts + 1 finite values
 /// strictly increasing (bartcore::cutMassIsValid). The refusal names the
-/// column, counted from one; NULL on success. The buffer is static, as in
-/// repeatedCutRefusal.
-static const char* readStateCutMass(SEXP cutMassExpr,
-                                    bartcore::SamplerStateData& state) {
-  static char message[192];
+/// column, counted from one.
+static void readStateCutMass(SEXP cutMassExpr, const char* source,
+                             bartcore::SamplerStateData& state) {
   size_t numPredictors = state.cutPoints.size();
   if (TYPEOF(cutMassExpr) != VECSXP ||
       static_cast<size_t>(Rf_xlength(cutMassExpr)) != numPredictors)
-    return "malformed cut weights in bartcore state";
+    refuse(DBARTS_INVALID_ARGUMENT, "malformed cut weights in %s", source);
   state.cutMass.assign(numPredictors, std::vector<double>());
   for (size_t j = 0; j < numPredictors; ++j) {
     SEXP massExpr = VECTOR_ELT(cutMassExpr, static_cast<R_xlen_t>(j));
@@ -9426,35 +9495,29 @@ static const char* readStateCutMass(SEXP cutMassExpr,
                               REAL(massExpr) + Rf_xlength(massExpr));
     if (!Rf_isReal(massExpr) || state.cutPoints[j].empty() ||
         !bartcore::cutMassIsValid(state.cutMass[j],
-                                  state.cutPoints[j].size())) {
-      std::snprintf(message, sizeof message,
-                    "cut weights of column %lu in bartcore state are not %lu "
-                    "finite values strictly increasing",
-                    static_cast<unsigned long>(j + 1),
-                    static_cast<unsigned long>(state.cutPoints[j].size() + 1));
-      return message;
-    }
+                                  state.cutPoints[j].size()))
+      refuse(DBARTS_INVALID_ARGUMENT,
+             "cut weights of column %lu in %s are not %lu finite values "
+             "strictly increasing",
+             static_cast<unsigned long>(j + 1), source,
+             static_cast<unsigned long>(state.cutPoints[j].size() + 1));
   }
-  return NULL;
 }
 
 /// Reads a state's "missing.columns" attribute into \p missingColumns, a
-/// byte per entry, left empty where the state carries none. False for a
-/// record that is not a logical vector with an entry and no NA: an empty one
-/// would read as none. Its length is the engine's to hold to the sampler's
-/// columns.
-static bool readMissingColumns(SEXP stateExpr,
+/// byte per entry, left empty where the state carries none. Refuses a record
+/// that is not a logical vector with an entry and no NA: an empty one would
+/// read as none. Its length is the engine's to hold to the sampler's columns.
+static void readMissingColumns(SEXP recordExpr, const char* source,
                                std::vector<std::uint8_t>& missingColumns) {
-  SEXP recordExpr = Rf_getAttrib(stateExpr, Rf_install("missing.columns"));
-  if (Rf_isNull(recordExpr)) return true;
-  R_xlen_t length = Rf_xlength(recordExpr);
-  if (TYPEOF(recordExpr) != LGLSXP || length == 0) return false;
-  for (R_xlen_t j = 0; j < length; ++j)
-    if (LOGICAL(recordExpr)[j] == NA_LOGICAL) return false;
-  missingColumns.resize(static_cast<size_t>(length));
-  for (R_xlen_t j = 0; j < length; ++j)
-    missingColumns[static_cast<size_t>(j)] = LOGICAL(recordExpr)[j] != FALSE;
-  return true;
+  if (Rf_isNull(recordExpr)) return;
+  R_xlen_t length = TYPEOF(recordExpr) == LGLSXP ? Rf_xlength(recordExpr) : 0;
+  const int* record = length > 0 ? LOGICAL(recordExpr) : NULL;
+  if (length == 0 || std::find(record, record + length, NA_LOGICAL) !=
+                       record + length)
+    refuse(DBARTS_INVALID_ARGUMENT, "malformed missing-value columns in %s",
+           source);
+  missingColumns.assign(record, record + length);
 }
 
 /// Reads a chain's "marked.rows" block, 1-based row numbers, into \p rows.
@@ -9472,412 +9535,292 @@ static bool readMarkedRows(SEXP rowsExpr, size_t numRows,
   return true;
 }
 
-bool setState(bartcore::SamplerBase& sampler, SEXP stateExpr,
-              const double* currentPredictors, bool adoptStoreCapacity,
-              bool force, bool* gridDiffers, SEXP levelOrderExpr) {
-  *gridDiffers = false;
-  bartcore::SamplerShape shape = sampler.shape();
-  if (!Rf_inherits(stateExpr, "bartcoreState"))
-    Rf_error("'state' must be a bartcore state object");
+/// Whether \p countExpr is one integer, not negative.
+static bool isCount(SEXP countExpr) {
+  return Rf_isInteger(countExpr) && Rf_xlength(countExpr) == 1 &&
+         INTEGER(countExpr)[0] >= 0;
+}
 
-  SEXP formatVersionExpr =
+/// What a saved state carries beside its chains, each reachable from the
+/// state and NULL where absent. Looked up before the reader owns anything, as
+/// the lookup can allocate.
+struct StateAttributes {
+  SEXP cutPoints, cutMass, sampleNum, recordedDraws, missingColumns;
+};
+
+/// Checks that \p stateExpr is a state of an encoding this version reads and
+/// looks up its attributes. \p argument names it as the caller's argument and
+/// \p source as every other refusal does.
+static StateAttributes openState(SEXP stateExpr, const char* argument,
+                                 const char* source) {
+  if (!Rf_inherits(stateExpr, "bartcoreState") || TYPEOF(stateExpr) != VECSXP)
+    refuse(DBARTS_INVALID_ARGUMENT, "%s must be a bartcore state object",
+           argument);
+  SEXP versionExpr =
     PROTECT(Rf_getAttrib(stateExpr, Rf_install("formatVersion")));
-  int formatVersion = Rf_isInteger(formatVersionExpr) &&
-      Rf_xlength(formatVersionExpr) == 1 ? INTEGER(formatVersionExpr)[0] : 0;
+  int version = isCount(versionExpr) ? INTEGER(versionExpr)[0] : 0;
   UNPROTECT(1);
   // An encoding floor, not an equality gate: a newer release's additive blocks
   // are read by name and defaulted when absent, so a state written by any
   // release at or past the floor loads; only a genuinely older, incompatible
   // encoding is refused (registry rule at minReadableStateFormatVersion).
-  if (formatVersion < minReadableStateFormatVersion) {
-    SEXP packageVersionExpr =
-      Rf_getAttrib(stateExpr, Rf_install("packageVersion"));
-    const char* packageVersion = Rf_isString(packageVersionExpr) &&
-        Rf_xlength(packageVersionExpr) == 1 ?
-      CHAR(STRING_ELT(packageVersionExpr, 0)) : "unknown";
-    Rf_error("state encoding version %d (written by dbarts %s) predates the "
-             "oldest this dbarts (%d) can read; re-fit with this version",
-             formatVersion, packageVersion, minReadableStateFormatVersion);
+  if (version < minReadableStateFormatVersion) {
+    SEXP writerExpr = Rf_getAttrib(stateExpr, Rf_install("packageVersion"));
+    refuse(DBARTS_INVALID_ARGUMENT,
+           "%s encoding version %d (written by dbarts %s) predates the oldest "
+           "this dbarts (%d) can read; re-fit with this version",
+           source, version,
+           Rf_isString(writerExpr) && Rf_xlength(writerExpr) == 1
+             ? CHAR(STRING_ELT(writerExpr, 0)) : "unknown",
+           minReadableStateFormatVersion);
   }
+  return {Rf_getAttrib(stateExpr, Rf_install("cutPoints")),
+          Rf_getAttrib(stateExpr, Rf_install("cutMass")),
+          Rf_getAttrib(stateExpr, Rf_install("currentSampleNum")),
+          Rf_getAttrib(stateExpr, Rf_install("recordedDraws")),
+          Rf_getAttrib(stateExpr, Rf_install("missing.columns"))};
+}
 
+/// Reads into \p state what both a restore and a warm start take of a state's
+/// attributes: a grid for each of its \p numColumns columns, empty for one
+/// that splits by subset, the saved trees' write position and draw count, and
+/// the record of the columns that could hold a missing value.
+static void readAttributes(const StateAttributes& attributes,
+                           const char* source, size_t numColumns,
+                           bartcore::SamplerStateData& state) {
+  SEXP gridsExpr = attributes.cutPoints;
+  auto malformed = [source](const char* what) {
+    refuse(DBARTS_INVALID_ARGUMENT, "malformed %s in %s", what, source);
+  };
+  if (TYPEOF(gridsExpr) != VECSXP) malformed("cut points");
+  if (static_cast<size_t>(Rf_xlength(gridsExpr)) != numColumns)
+    refuse(DBARTS_INVALID_ARGUMENT,
+           "%s was fit to %lu predictors and this sampler holds %lu", source,
+           static_cast<unsigned long>(Rf_xlength(gridsExpr)),
+           static_cast<unsigned long>(numColumns));
+  state.cutPoints.resize(numColumns);
+  for (size_t j = 0; j < numColumns; ++j) {
+    SEXP cutsExpr = VECTOR_ELT(gridsExpr, static_cast<R_xlen_t>(j));
+    if (Rf_isNull(cutsExpr)) continue;
+    if (!Rf_isReal(cutsExpr) || Rf_xlength(cutsExpr) == 0)
+      malformed("cut points");
+    state.cutPoints[j].assign(REAL(cutsExpr),
+                              REAL(cutsExpr) + Rf_xlength(cutsExpr));
+    refuseRepeatedCut(state.cutPoints[j], j, source);
+  }
+  if (!isCount(attributes.sampleNum)) malformed("sample number");
+  if (!isCount(attributes.recordedDraws)) malformed("recorded draw count");
+  state.currentSampleNum =
+    static_cast<size_t>(INTEGER(attributes.sampleNum)[0]);
+  state.recordedDraws =
+    static_cast<size_t>(INTEGER(attributes.recordedDraws)[0]);
+  readMissingColumns(attributes.missingColumns, source, state.missingColumns);
+}
+
+/// How the chains of a state are read, for a restore or for a warm start.
+struct StateReading {
+  const char* source; ///< what a refusal calls the state
+  /// A restore continues the state's chains, and also reads what only that
+  /// takes: latents and what goes with them, the generator, the family's own
+  /// drawn parameters and a linear leaf's standardization. A warm start draws
+  /// the first two afresh and keeps its sampler's own of the rest.
+  bool continues;
+  /// By the state's columns, the words a split on each takes in the trees'
+  /// masks (pooledMaskWords).
+  std::vector<size_t> maskWords;
+  /// A leaf's slopes. A restore reads the sampler's own number; for a warm
+  /// start the first forest read gives it, every other being held to it.
+  std::optional<size_t> numSlopes;
+};
+
+/// The names of one forest's blocks. A mean forest's are in its entry of the
+/// chain's "forests" and the variance forest's in the chain itself.
+struct ForestBlockNames {
+  TreeBlockNames live, saved;
+};
+static constexpr ForestBlockNames meanForestBlocks = {
+  {"tree.vars", "tree.values", "tree.sizes", "tree.flags", "tree.params",
+   "tree.masks"},
+  {"saved.vars", "saved.values", "saved.sizes", "saved.flags", "saved.params",
+   "saved.masks"}
+};
+static constexpr ForestBlockNames varianceForestBlocks = {
+  {"variance.vars", "variance.values", "variance.sizes", "variance.flags",
+   nullptr, "variance.masks"},
+  {"variance.saved.vars", "variance.saved.values", "variance.saved.sizes",
+   "variance.saved.flags", nullptr, "variance.saved.masks"}
+};
+
+/// Reads the trees under \p names with their slopes and masks; false, with
+/// nothing read, where there are none.
+static bool readTrees(const StateBlocks& blocks, const TreeBlockNames& names,
+                      StateReading& reading,
+                      std::vector<std::vector<bartcore::FlatNode>>& trees,
+                      std::vector<std::vector<double>>& params,
+                      std::vector<std::vector<std::uint64_t>>& masks) {
+  const std::vector<size_t>& layout = reading.maskWords;
+  if (!readFlatTrees(blocks, names, layout, trees)) return false;
+  if (names.params != nullptr) {
+    if (!reading.numSlopes)
+      reading.numSlopes = slopesPerLeaf(blocks, names.params, trees);
+    if (*reading.numSlopes > 0)
+      readTreeParams(blocks, names.params, trees, *reading.numSlopes, params);
+    else if (!reading.continues && !Rf_isNull(blocks.find(names.params)))
+      blocks.refuseMalformed(names.params);
+  }
+  if (std::any_of(layout.begin(), layout.end(), [](size_t w) { return w > 0; }))
+    readTreeMasks(blocks, names.masks, trees, layout, masks);
+  return true;
+}
+
+/// Reads a forest's live and saved trees into \p forest; false where it has
+/// no live ones.
+static bool readForest(const StateBlocks& blocks, const ForestBlockNames& names,
+                       StateReading& reading,
+                       bartcore::ForestStateData& forest) {
+  bool hasTrees = readTrees(blocks, names.live, reading, forest.trees,
+                            forest.treeParams, forest.treeMasks);
+  readTrees(blocks, names.saved, reading, forest.savedTrees,
+            forest.savedTreeParams, forest.savedTreeMasks);
+  return hasTrees;
+}
+
+/// Reads one entry of a chain's "forests" into \p forest.
+static void readForestEntry(SEXP entryExpr, StateReading& reading,
+                            bartcore::ForestStateData& forest) {
+  StateBlocks blocks(entryExpr, reading.source);
+  // absent, a mean forest: a state written before the block has no other
+  SEXP kindExpr = blocks.find("kind");
+  if (!Rf_isNull(kindExpr)) {
+    if (!Rf_isString(kindExpr) || Rf_xlength(kindExpr) != 1)
+      blocks.refuseMalformed("kind");
+    const char* kind = CHAR(STRING_ELT(kindExpr, 0));
+    if (std::strcmp(kind, meanForestKind) != 0)
+      refuse(DBARTS_INVALID_ARGUMENT,
+             "%s holds a forest of kind '%s', which this version of dbarts "
+             "cannot read", reading.source, kind);
+  }
+  if (!readForest(blocks, meanForestBlocks, reading, forest))
+    blocks.require(meanForestBlocks.live.variables);
+  blocks.readNumber("k", forest.k);
+  if (reading.continues) {
+    // never installed, the sampler keeping its own; the engine judges them
+    // against the leaf
+    blocks.readNumbers("leaf.covariate.center", forest.leafCovariateCenters);
+    blocks.readNumbers("leaf.covariate.scale", forest.leafCovariateScales);
+  }
+}
+
+/// Reads the split weights of DART and what goes with them; the
+/// concentration is there only where the saver drew it.
+static void readDart(const StateBlocks& blocks,
+                     bartcore::ChainStateData& chain) {
+  blocks.readNumbers("dart.probabilities", chain.dartProbabilities);
+  if (chain.dartProbabilities.empty()) return;
+  blocks.readNumber("dart.alpha", chain.dartAlpha);
+  SEXP skippedExpr = blocks.require("dart.updates.skipped");
+  if (!isCount(skippedExpr)) blocks.refuseMalformed("dart.updates.skipped");
+  chain.dartNumUpdatesSkipped = static_cast<size_t>(INTEGER(skippedExpr)[0]);
+}
+
+/// Reads what only a restore takes (StateReading::continues), each block
+/// optional: the engine refuses a chain that lacks one its family needs.
+static void readContinuation(const StateBlocks& blocks, size_t numRows,
+                             bartcore::ChainStateData& chain) {
+  blocks.readNumbers("latents", chain.latents);
+  // absent where the chain had drawn no Polya-Gamma latents: every row is then
+  // drawn fresh first
+  SEXP changedExpr = blocks.find("latents.changed");
+  if (!Rf_isNull(changedExpr)) {
+    if (!Rf_isLogical(changedExpr) || Rf_xlength(changedExpr) != 1 ||
+        LOGICAL(changedExpr)[0] == NA_LOGICAL)
+      blocks.refuseMalformed("latents.changed");
+    chain.latentHistory = LOGICAL(changedExpr)[0] != FALSE
+      ? bartcore::LatentHistory::changed : bartcore::LatentHistory::unchanged;
+  }
+  SEXP markedRowsExpr = blocks.find("marked.rows");
+  if (!Rf_isNull(markedRowsExpr) &&
+      !readMarkedRows(markedRowsExpr, numRows, chain.markedRows))
+    blocks.refuseMalformed("marked.rows");
+  SEXP rngStateExpr = blocks.find("rng.state");
+  if (!Rf_isNull(rngStateExpr)) {
+    if (!Rf_isInteger(rngStateExpr)) blocks.refuseMalformed("rng.state");
+    const int* words = INTEGER(rngStateExpr);
+    chain.rngState.resize(static_cast<size_t>(Rf_xlength(rngStateExpr)) *
+                          sizeof(int));
+    std::memcpy(chain.rngState.data(), words, chain.rngState.size());
+  }
+  blocks.readNumber("resid.df", chain.residualDf);
+  blocks.readNumbers("thresholds", chain.ordinalThresholds);
+  blocks.readNumber("shape", chain.shape);
+}
+
+static void readChain(SEXP chainExpr, size_t numRows, StateReading& reading,
+                      bartcore::ChainStateData& chain) {
+  StateBlocks blocks(chainExpr, reading.source);
+  SEXP forestsExpr = blocks.require("forests");
+  if (TYPEOF(forestsExpr) != VECSXP) blocks.refuseMalformed("forests");
+  chain.forests.resize(static_cast<size_t>(Rf_xlength(forestsExpr)));
+  if (chain.forests.empty())
+    refuse(DBARTS_INVALID_ARGUMENT, "%s chain holds no forests",
+           reading.source);
+  for (size_t f = 0; f < chain.forests.size(); ++f)
+    readForestEntry(VECTOR_ELT(forestsExpr, static_cast<R_xlen_t>(f)), reading,
+                    chain.forests[f]);
+
+  // whether the sampler has a variance forest, and the saved draw asked for,
+  // is the engine's to judge
+  bartcore::ForestStateData variance;
+  readForest(blocks, varianceForestBlocks, reading, variance);
+  chain.varianceTrees = std::move(variance.trees);
+  chain.varianceTreeMasks = std::move(variance.treeMasks);
+  chain.savedVarianceTrees = std::move(variance.savedTrees);
+  chain.savedVarianceTreeMasks = std::move(variance.savedTreeMasks);
+
+  blocks.readNumber("sigma", chain.sigma);
+  SEXP fitScaleExpr = blocks.require("fit.scale");
+  if (!Rf_isReal(fitScaleExpr) || Rf_xlength(fitScaleExpr) != 2)
+    blocks.refuseMalformed("fit.scale");
+  chain.fitMin = REAL(fitScaleExpr)[0];
+  chain.fitMax = REAL(fitScaleExpr)[1];
+  readDart(blocks, chain);
+  SEXP glueExpr = blocks.find("glue");
+  if (!Rf_isNull(glueExpr) && !readAmplitudeGlue(glueExpr, chain))
+    blocks.refuseMalformed("glue");
+  if (reading.continues) readContinuation(blocks, numRows, chain);
+}
+
+/// Reads every chain of \p stateExpr into \p state.
+static void readChains(SEXP stateExpr, size_t numRows, StateReading& reading,
+                       bartcore::SamplerStateData& state) {
+  state.chains.resize(static_cast<size_t>(Rf_xlength(stateExpr)));
+  for (size_t c = 0; c < state.chains.size(); ++c)
+    readChain(VECTOR_ELT(stateExpr, static_cast<R_xlen_t>(c)), numRows, reading,
+              state.chains[c]);
+}
+
+bool setState(bartcore::SamplerBase& sampler, SEXP stateExpr,
+              const double* currentPredictors, bool adoptStoreCapacity,
+              bool force, bool* gridDiffers, SEXP levelOrderExpr) {
+  *gridDiffers = false;
+  static const char* const source = "bartcore state";
+  bartcore::SamplerShape shape = sampler.shape();
+  const StateAttributes attributes = openState(stateExpr, "'state'", source);
   if (static_cast<size_t>(Rf_xlength(stateExpr)) != shape.numChains)
-    Rf_error("'state' length must equal number of chains");
-
-  // Rf_error longjmps past destructors, so parse with an error accumulator,
-  // free the C++ state, and error at the end.
-  const char* errorMessage = NULL;
-
-  // Block-name refusals: a REQUIRED (or config-conditionally-required) block
-  // is named on absence vs malformation. The buffer outlives every break and
-  // the final Rf_error below, which longjmps past this frame.
-  char blockError[96];
-  auto missingBlock = [&blockError](const char* name) -> const char* {
-    std::snprintf(blockError, sizeof blockError,
-                  "bartcore state is missing required block '%s'", name);
-    return blockError;
-  };
-  auto malformedBlock = [&blockError](const char* name) -> const char* {
-    std::snprintf(blockError, sizeof blockError,
-                  "bartcore state block '%s' is malformed", name);
-    return blockError;
-  };
+    refuse(DBARTS_INVALID_ARGUMENT,
+           "'state' length must equal number of chains");
 
   bartcore::SamplerStateData state;
-  state.chains.resize(shape.numChains);
-
-  // which columns could hold a missing value where the state was stored,
-  // absent meaning not known: the state then installs as it is
-  if (errorMessage == NULL &&
-      !readMissingColumns(stateExpr, state.missingColumns))
-    errorMessage = "malformed missing-value columns in bartcore state";
-
-  SEXP cutPointsExpr = Rf_getAttrib(stateExpr, Rf_install("cutPoints"));
-  if (errorMessage == NULL &&
-      (Rf_isNull(cutPointsExpr) ||
-       static_cast<size_t>(Rf_xlength(cutPointsExpr)) !=
-         shape.numPredictors)) {
-    errorMessage = "malformed cut points in bartcore state";
-  } else if (errorMessage == NULL) {
-    state.cutPoints.resize(shape.numPredictors);
-    for (size_t j = 0; j < shape.numPredictors; ++j) {
-      SEXP cutsExpr = VECTOR_ELT(cutPointsExpr, static_cast<R_xlen_t>(j));
-      if (Rf_isNull(cutsExpr)) continue;
-      if (!Rf_isReal(cutsExpr)) {
-        errorMessage = "malformed cut points in bartcore state";
-        break;
-      }
-      errorMessage = repeatedCutRefusal(REAL(cutsExpr), Rf_xlength(cutsExpr), j,
-                                        "bartcore state");
-      if (errorMessage != NULL) break;
-      state.cutPoints[j].assign(
-        REAL(cutsExpr), REAL(cutsExpr) + Rf_xlength(cutsExpr));
-    }
-  }
-
-  SEXP cutMassExpr = Rf_getAttrib(stateExpr, Rf_install("cutMass"));
-  if (errorMessage == NULL && !Rf_isNull(cutMassExpr))
-    errorMessage = readStateCutMass(cutMassExpr, state);
-
-  SEXP sampleNumExpr =
-    PROTECT(Rf_getAttrib(stateExpr, Rf_install("currentSampleNum")));
-  if (errorMessage == NULL) {
-    if (!Rf_isInteger(sampleNumExpr) || Rf_xlength(sampleNumExpr) != 1 ||
-        INTEGER(sampleNumExpr)[0] < 0)
-      errorMessage = "malformed sample number in bartcore state";
-    else
-      state.currentSampleNum = static_cast<size_t>(INTEGER(sampleNumExpr)[0]);
-  }
-  UNPROTECT(1);
-
-  SEXP recordedDrawsExpr =
-    PROTECT(Rf_getAttrib(stateExpr, Rf_install("recordedDraws")));
-  if (errorMessage == NULL) {
-    if (!Rf_isInteger(recordedDrawsExpr) ||
-        Rf_xlength(recordedDrawsExpr) != 1 ||
-        INTEGER(recordedDrawsExpr)[0] < 0)
-      errorMessage = "malformed recorded draw count in bartcore state";
-    else
-      state.recordedDraws =
-        static_cast<size_t>(INTEGER(recordedDrawsExpr)[0]);
-  }
-  UNPROTECT(1);
-
-  std::vector<size_t> layout = pooledMaskWords(sampler.data());
-  for (size_t c = 0; c < shape.numChains && errorMessage == NULL; ++c) {
-    SEXP chainExpr = VECTOR_ELT(stateExpr, static_cast<R_xlen_t>(c));
-    bartcore::ChainStateData& chainState(state.chains[c]);
-
-    SEXP forestsExpr = rc_getListElement(chainExpr, "forests");
-    if (Rf_isNull(forestsExpr)) {
-      errorMessage = missingBlock("forests");
-      break;
-    }
-    if (TYPEOF(forestsExpr) != VECSXP) {
-      errorMessage = malformedBlock("forests");
-      break;
-    }
-    size_t numForests = static_cast<size_t>(Rf_xlength(forestsExpr));
-    chainState.forests.resize(numForests);
-    // every forest of a chain shares the leaf shape, so these dispatch flags
-    // are chain-level
-    size_t numLeafCovariates = shape.numLeafCovariates;
-    for (size_t f = 0; f < numForests && errorMessage == NULL; ++f) {
-      SEXP forestExpr = VECTOR_ELT(forestsExpr, static_cast<R_xlen_t>(f));
-      bartcore::ForestStateData& fs(chainState.forests[f]);
-
-      if (Rf_isNull(rc_getListElement(forestExpr, "tree.vars"))) {
-        errorMessage = missingBlock("tree.vars");
-        break;
-      }
-      if (!readFlatTrees(rc_getListElement(forestExpr, "tree.vars"),
-                         rc_getListElement(forestExpr, "tree.values"),
-                         rc_getListElement(forestExpr, "tree.sizes"),
-                         rc_getListElement(forestExpr, "tree.flags"),
-                         layout, fs.trees, &errorMessage))
-        break;
-      SEXP savedSizesExpr = rc_getListElement(forestExpr, "saved.sizes");
-      if (!Rf_isNull(savedSizesExpr) &&
-          !readFlatTrees(rc_getListElement(forestExpr, "saved.vars"),
-                         rc_getListElement(forestExpr, "saved.values"),
-                         savedSizesExpr,
-                         rc_getListElement(forestExpr, "saved.flags"),
-                         layout, fs.savedTrees, &errorMessage))
-        break;
-
-      // linear-leaf states must carry their slope arrays
-      if (numLeafCovariates > 0) {
-        if (Rf_isNull(rc_getListElement(forestExpr, "tree.params"))) {
-          errorMessage = missingBlock("tree.params");
-          break;
-        }
-        if (!readTreeParams(rc_getListElement(forestExpr, "tree.params"),
-                            fs.trees, numLeafCovariates, fs.treeParams,
-                            &errorMessage))
-          break;
-        if (!fs.savedTrees.empty() &&
-            !readTreeParams(rc_getListElement(forestExpr, "saved.params"),
-                            fs.savedTrees, numLeafCovariates,
-                            fs.savedTreeParams, &errorMessage))
-          break;
-      }
-
-      // pooled-categorical states must carry their mask channels
-      if (sampler.data().hasPooledCategorical) {
-        if (Rf_isNull(rc_getListElement(forestExpr, "tree.masks"))) {
-          errorMessage = missingBlock("tree.masks");
-          break;
-        }
-        if (!readTreeMasks(
-              rc_getListElement(forestExpr, "tree.masks"), fs.trees,
-              layout, fs.treeMasks, &errorMessage))
-          break;
-        if (!fs.savedTrees.empty() &&
-            !readTreeMasks(rc_getListElement(forestExpr, "saved.masks"),
-                           fs.savedTrees, layout, fs.savedTreeMasks,
-                           &errorMessage))
-          break;
-      }
-
-      // OPTIONAL: present only where the saver drew k, and installed only
-      // where this sampler does; absent leaves the sampler's own. A leaf.scale
-      // block, which states written earlier carry, is model and not read.
-      SEXP kExpr = rc_getListElement(forestExpr, "k");
-      if (!Rf_isNull(kExpr)) {
-        if (!Rf_isReal(kExpr) || Rf_xlength(kExpr) != 1) {
-          errorMessage = malformedBlock("k");
-          break;
-        }
-        fs.k = REAL(kExpr)[0];
-      }
-
-      // OPTIONAL, append-only: a linear leaf's calibration, absent in a state
-      // written before the blocks existed. Never installed, the sampler
-      // keeping its own; lengths and values are judged against the leaf by
-      // the engine's stateIsValid.
-      static const char* const calibrationNames[] = {
-        "leaf.covariate.center", "leaf.covariate.scale"
-      };
-      std::vector<double>* calibration[] = {
-        &fs.leafCovariateCenters, &fs.leafCovariateScales
-      };
-      for (int j = 0; j < 2 && errorMessage == NULL; ++j) {
-        SEXP valuesExpr = rc_getListElement(forestExpr, calibrationNames[j]);
-        if (Rf_isNull(valuesExpr)) continue;
-        if (!Rf_isReal(valuesExpr) || Rf_xlength(valuesExpr) == 0) {
-          errorMessage = malformedBlock(calibrationNames[j]);
-          break;
-        }
-        calibration[j]->assign(REAL(valuesExpr),
-                               REAL(valuesExpr) + Rf_xlength(valuesExpr));
-      }
-      if (errorMessage != NULL) break;
-    }
-    if (errorMessage != NULL) break;
-
-    // OPTIONAL as k is: present only where the saver drew sigma
-    SEXP sigmaExpr = rc_getListElement(chainExpr, "sigma");
-    if (!Rf_isNull(sigmaExpr)) {
-      if (!Rf_isReal(sigmaExpr) || Rf_xlength(sigmaExpr) != 1) {
-        errorMessage = malformedBlock("sigma");
-        break;
-      }
-      chainState.sigma = REAL(sigmaExpr)[0];
-    }
-
-    // heteroscedastic variance forest: optional blocks, absent (empty) off a
-    // variance state. stateIsValid refuses a variance sampler lacking them and
-    // a homoscedastic sampler carrying them (the additive-block contract), and
-    // pairs the saved buffer's size against the live capacity. readFlatTrees
-    // and readTreeMasks carry no name channel, so their generic refusals are
-    // re-stated here against the block that failed.
-    SEXP varianceVarsExpr = rc_getListElement(chainExpr, "variance.vars");
-    if (!Rf_isNull(varianceVarsExpr)) {
-      if (!readFlatTrees(varianceVarsExpr,
-                         rc_getListElement(chainExpr, "variance.values"),
-                         rc_getListElement(chainExpr, "variance.sizes"),
-                         rc_getListElement(chainExpr, "variance.flags"),
-                         layout, chainState.varianceTrees,
-                         &errorMessage)) {
-        errorMessage = malformedBlock("variance.vars");
-        break;
-      }
-      if (sampler.data().hasPooledCategorical &&
-          !readTreeMasks(rc_getListElement(chainExpr, "variance.masks"),
-                         chainState.varianceTrees, layout,
-                         chainState.varianceTreeMasks, &errorMessage)) {
-        errorMessage = malformedBlock("variance.masks");
-        break;
-      }
-    }
-    SEXP varianceSavedVarsExpr =
-      rc_getListElement(chainExpr, "variance.saved.vars");
-    if (!Rf_isNull(varianceSavedVarsExpr)) {
-      if (!readFlatTrees(varianceSavedVarsExpr,
-                         rc_getListElement(chainExpr, "variance.saved.values"),
-                         rc_getListElement(chainExpr, "variance.saved.sizes"),
-                         rc_getListElement(chainExpr, "variance.saved.flags"),
-                         layout, chainState.savedVarianceTrees,
-                         &errorMessage)) {
-        errorMessage = malformedBlock("variance.saved.vars");
-        break;
-      }
-      if (sampler.data().hasPooledCategorical &&
-          !readTreeMasks(rc_getListElement(chainExpr, "variance.saved.masks"),
-                         chainState.savedVarianceTrees, layout,
-                         chainState.savedVarianceTreeMasks, &errorMessage)) {
-        errorMessage = malformedBlock("variance.saved.masks");
-        break;
-      }
-    }
-
-    SEXP fitScaleExpr = rc_getListElement(chainExpr, "fit.scale");
-    if (Rf_isNull(fitScaleExpr)) {
-      errorMessage = missingBlock("fit.scale");
-      break;
-    }
-    if (!Rf_isReal(fitScaleExpr) || Rf_xlength(fitScaleExpr) != 2) {
-      errorMessage = malformedBlock("fit.scale");
-      break;
-    }
-    chainState.fitMin = REAL(fitScaleExpr)[0];
-    chainState.fitMax = REAL(fitScaleExpr)[1];
-
-    SEXP latentsExpr = rc_getListElement(chainExpr, "latents");
-    if (!Rf_isNull(latentsExpr)) {
-      if (!Rf_isReal(latentsExpr)) {
-        errorMessage = "malformed latents in bartcore state";
-        break;
-      }
-      chainState.latents.assign(
-        REAL(latentsExpr), REAL(latentsExpr) + Rf_xlength(latentsExpr));
-    }
-
-    // OPTIONAL: absent in a state whose chain had drawn no Polya-Gamma
-    // latents or that was stored before the blocks existed, and every row is
-    // then drawn fresh first
-    SEXP latentsChangedExpr = rc_getListElement(chainExpr, "latents.changed");
-    if (!Rf_isNull(latentsChangedExpr)) {
-      if (!Rf_isLogical(latentsChangedExpr) ||
-          Rf_xlength(latentsChangedExpr) != 1 ||
-          LOGICAL(latentsChangedExpr)[0] == NA_LOGICAL) {
-        errorMessage = malformedBlock("latents.changed");
-        break;
-      }
-      chainState.latentHistory = LOGICAL(latentsChangedExpr)[0] != FALSE
-        ? bartcore::LatentHistory::changed
-        : bartcore::LatentHistory::unchanged;
-    }
-    SEXP markedRowsExpr = rc_getListElement(chainExpr, "marked.rows");
-    if (!Rf_isNull(markedRowsExpr)) {
-      if (!readMarkedRows(markedRowsExpr, shape.numObservations,
-                          chainState.markedRows)) {
-        errorMessage = malformedBlock("marked.rows");
-        break;
-      }
-    }
-
-    SEXP dartProbabilitiesExpr =
-      rc_getListElement(chainExpr, "dart.probabilities");
-    if (!Rf_isNull(dartProbabilitiesExpr)) {
-      // the concentration is present only where the saver drew it
-      SEXP dartAlphaExpr = rc_getListElement(chainExpr, "dart.alpha");
-      SEXP dartSkippedExpr =
-        rc_getListElement(chainExpr, "dart.updates.skipped");
-      if (!Rf_isReal(dartProbabilitiesExpr) ||
-          (!Rf_isNull(dartAlphaExpr) &&
-           (!Rf_isReal(dartAlphaExpr) || Rf_xlength(dartAlphaExpr) != 1)) ||
-          !Rf_isInteger(dartSkippedExpr) ||
-          Rf_xlength(dartSkippedExpr) != 1 || INTEGER(dartSkippedExpr)[0] < 0) {
-        errorMessage = "malformed dart state in bartcore state";
-        break;
-      }
-      chainState.dartProbabilities.assign(
-        REAL(dartProbabilitiesExpr),
-        REAL(dartProbabilitiesExpr) + Rf_xlength(dartProbabilitiesExpr));
-      if (!Rf_isNull(dartAlphaExpr)) chainState.dartAlpha = REAL(dartAlphaExpr)[0];
-      chainState.dartNumUpdatesSkipped =
-        static_cast<size_t>(INTEGER(dartSkippedExpr)[0]);
-    }
-
-    SEXP rngStateExpr = rc_getListElement(chainExpr, "rng.state");
-    if (!Rf_isNull(rngStateExpr)) {
-      if (!Rf_isInteger(rngStateExpr)) {
-        errorMessage = "malformed rng state in bartcore state";
-        break;
-      }
-      chainState.rngState.resize(
-        static_cast<size_t>(Rf_xlength(rngStateExpr)) * sizeof(int));
-      std::memcpy(chainState.rngState.data(), INTEGER(rngStateExpr),
-                  chainState.rngState.size());
-    }
-
-    SEXP glueExpr = rc_getListElement(chainExpr, "glue");
-    if (!Rf_isNull(glueExpr)) {
-      if (!readAmplitudeGlue(glueExpr, chainState)) {
-        errorMessage = "malformed amplitude glue in bartcore state";
-        break;
-      }
-    }
-    if (!reorderAmplitudes(levelOrderExpr, chainState)) {
-      errorMessage = "the level order does not fit the state's amplitude glue";
-      break;
-    }
-
-    // additive t-only block, present where the saver drew nu: absent leaves
-    // the NaN default and the sampler's own df
-    SEXP residDfExpr = rc_getListElement(chainExpr, "resid.df");
-    if (!Rf_isNull(residDfExpr)) {
-      if (!Rf_isReal(residDfExpr) || Rf_xlength(residDfExpr) != 1) {
-        errorMessage = malformedBlock("resid.df");
-        break;
-      }
-      chainState.residualDf = REAL(residDfExpr)[0];
-    }
-
-    // additive ordinal-only block: absent (an old or non-ordinal state) leaves
-    // the vector empty, which stateIsValid refuses only for an ordinal sampler
-    SEXP ordinalThresholdsExpr = rc_getListElement(chainExpr, "thresholds");
-    if (!Rf_isNull(ordinalThresholdsExpr)) {
-      if (!Rf_isReal(ordinalThresholdsExpr)) {
-        errorMessage = malformedBlock("thresholds");
-        break;
-      }
-      chainState.ordinalThresholds.assign(
-        REAL(ordinalThresholdsExpr),
-        REAL(ordinalThresholdsExpr) + Rf_xlength(ordinalThresholdsExpr));
-    }
-
-    // additive nbinom-only block, present where the saver drew r: absent
-    // leaves the NaN default and the sampler's own shape
-    SEXP shapeExpr = rc_getListElement(chainExpr, "shape");
-    if (!Rf_isNull(shapeExpr)) {
-      if (!Rf_isReal(shapeExpr) || Rf_xlength(shapeExpr) != 1) {
-        errorMessage = malformedBlock("shape");
-        break;
-      }
-      chainState.shape = REAL(shapeExpr)[0];
-    }
-  }
+  readAttributes(attributes, source, shape.numPredictors, state);
+  if (!Rf_isNull(attributes.cutMass))
+    readStateCutMass(attributes.cutMass, source, state);
+  StateReading reading{source, true, pooledMaskWords(sampler.data()),
+                       shape.numLeafCovariates};
+  readChains(stateExpr, shape.numObservations, reading, state);
+  for (bartcore::ChainStateData& chain : state.chains)
+    if (!reorderAmplitudes(levelOrderExpr, chain))
+      refuse(DBARTS_INVALID_ARGUMENT,
+             "the level order does not fit the state's amplitude glue");
 
   // A store switched on or resized through the flat API is recorded in no R
   // object's control, so a sampler re-created from that control (after a save
@@ -9886,8 +9829,7 @@ bool setState(bartcore::SamplerBase& sampler, SEXP stateExpr,
   // judged against it and the store takes it once the state is accepted; a
   // refused state leaves the store and its draws alone.
   size_t adoptCapacity = bartcore::keepStoreCapacity;
-  if (adoptStoreCapacity && errorMessage == NULL &&
-      !state.chains[0].forests.empty()) {
+  if (adoptStoreCapacity) {
     const bartcore::ForestStateData& forestState = state.chains[0].forests[0];
     size_t numTrees = forestState.trees.size();
     if (!forestState.savedTrees.empty() && numTrees > 0 &&
@@ -9897,30 +9839,22 @@ bool setState(bartcore::SamplerBase& sampler, SEXP stateExpr,
 
   bool notClean = false;
   bool restored = false;
-  if (errorMessage == NULL) {
-    bartcore_bridge::CapturedError restoreError;
-    captureExceptions(restoreError, [&]() {
-      restored = sampler.setState(state, currentPredictors, nullptr,
-                                  adoptCapacity, force, &notClean,
-                                  gridDiffers);
-    });
-    if (restoreError.failed())
-      errorMessage = "state's saved trees cannot be stored by this sampler";
-  }
-  {
-    bartcore::SamplerStateData empty;
-    std::swap(state, empty);  // free before a potential longjmp
-    std::vector<size_t>().swap(layout);
-  }
-  if (errorMessage != NULL) Rf_error("%s", errorMessage);
+  CapturedError restoreError;
+  if (!captureExceptions(restoreError, [&]() {
+        restored = sampler.setState(state, currentPredictors, nullptr,
+                                    adoptCapacity, force, &notClean,
+                                    gridDiffers);
+      }))
+    refuse(restoreError.status,
+           "state's saved trees cannot be stored by this sampler");
   // declined, not refused: the state fits and a tree of it would have to be
   // changed, which only a forced call does. Nothing was touched. An installed
   // state draws nothing: the next sweep draws the latents under the weights
   // and censoring in force here, whatever the state was stored under.
   if (notClean) return false;
   if (!restored)
-    Rf_error("state is not consistent with this sampler");
-
+    refuse(DBARTS_INVALID_ARGUMENT,
+           "state is not consistent with this sampler");
   return true;
 }
 
@@ -10036,8 +9970,8 @@ static bool readDonorMaps(SEXP mapsExpr, const bartcore::ColumnStore& store,
 // as this store holds the column, and an ordered split's point, from
 // \p donorCuts to this store's. A split the store cannot hold, on a column it
 // lacks or at a donor point with no place among its own, becomes
-// unplacedVariable, taking no mask words. Returns an error string, or NULL.
-static const char* relabelFlatTrees(
+// unplacedVariable, taking no mask words.
+static void relabelFlatTrees(
     std::vector<std::vector<bartcore::FlatNode>>& trees,
     std::vector<std::vector<std::uint64_t>>& masks,
     const DonorMaps& maps, const std::vector<size_t>& donorLayout,
@@ -10050,7 +9984,6 @@ static const char* relabelFlatTrees(
     for (bartcore::FlatNode& node : trees[t]) {
       if (node.variable == bartcore::invalidVariable) continue;
       size_t i = static_cast<size_t>(node.variable);
-      if (i >= maps.columns.size()) return "malformed trees in warm-start donor";
       int target = maps.columns[i];
       size_t numDonorWords = donorLayout[i];
       node.numMaskWords = 0;
@@ -10078,9 +10011,10 @@ static const char* relabelFlatTrees(
                                        0);
       const std::uint64_t* given = &node.mask;
       if (numDonorWords > 0) {
-        if (donorWords == nullptr ||
-            node.maskOffset + numDonorWords > donorWords->size())
-          return "malformed trees in warm-start donor";
+        if (donorWords == nullptr || numDonorWords > donorWords->size() ||
+            node.maskOffset > donorWords->size() - numDonorWords)
+          refuse(DBARTS_INVALID_ARGUMENT,
+                 "malformed trees in warm-start donor");
         given = donorWords->data() + node.maskOffset;
       }
       const std::vector<int>& levelMap = maps.levels[i];
@@ -10109,7 +10043,6 @@ static const char* relabelFlatTrees(
     masks.swap(moved);
   else
     masks.clear();
-  return NULL;
 }
 
 // Moves a linear donor's slopes, \p numDonorSlopes a leaf, onto this
@@ -10134,370 +10067,116 @@ static bool relabelSlopes(std::vector<std::vector<double>>& params,
   return true;
 }
 
-// Parses a "bartcoreState" donor into a SamplerStateData for a warm start,
-// validating flat trees against the destination sampler's data. Only the
-// channels a warm start consumes are read (trees, leaf params, masks, k,
-// sigma, the fit scale, DART, the amplitude glue and the record of missable
-// columns); latents, rng and a leaf's standardization are left alone, the
-// destination redrawing the first two and keeping its own of the last.
-// The donor's own chain count is honored (a short donor may seed many
-// chains). Each forest's leaf blocks are read in the donor's own shape, which
-// leaves receives: no tree.params is constant leaves, and otherwise they are
-// slopes, its length the covariates times the leaf count; every forest gives
-// the same. The engine holds the trees' blocks to that shape and judges it
-// against this sampler's leaves. Returns an error string, or NULL, rather than
-// longjmping so the caller can free state first; a string naming counts or a
-// column is written to a static buffer.
-//
-// With \p maps, the donor's columns are matched to this sampler's by them
-// rather than by position: the donor's trees are read in its own layout and
-// moved onto this sampler's columns (relabelFlatTrees), linear slopes onto
-// its covariates, and the record of missable columns, the donor's grids and
-// its DART weights, which go only where the two hold one set of columns,
-// with them. \p relabeling receives what the engine is to draw and say for
-// it.
-static const char* readWarmStartState(SEXP stateExpr,
-                                      bartcore::SamplerBase& sampler,
-                                      const DonorMaps* maps,
-                                      bartcore::SamplerStateData& state,
-                                      bartcore::DonorLeafShape& leaves,
-                                      bartcore::DonorRelabeling& relabeling) {
-  static char message[200];
-  bartcore::SamplerShape shape = sampler.shape();
-  const bartcore::ColumnStore& store = sampler.data();
-  size_t numChains = static_cast<size_t>(Rf_xlength(stateExpr));
-  if (numChains == 0) return "warm-start donor holds no chains";
+[[noreturn]] static void refuseWarmStartMaps() {
+  refuse(DBARTS_INVALID_ARGUMENT, "malformed warm-start maps");
+}
 
-  size_t numDonorColumns =
-    maps != nullptr ? maps->columns.size() : shape.numPredictors;
-  SEXP cutPointsExpr = Rf_getAttrib(stateExpr, Rf_install("cutPoints"));
-  if (Rf_isNull(cutPointsExpr) || TYPEOF(cutPointsExpr) != VECSXP)
-    return "malformed cut points in warm-start donor";
-  if (static_cast<size_t>(Rf_xlength(cutPointsExpr)) != numDonorColumns) {
-    std::snprintf(message, sizeof message,
-                  "warm-start donor was fit to %d predictors and this sampler "
-                  "holds %d", static_cast<int>(Rf_xlength(cutPointsExpr)),
-                  static_cast<int>(numDonorColumns));
-    return message;
-  }
-  // the donor's grids by its own columns, and the side-channel words a split
-  // on each takes in its trees: this store's for a column read as it stands,
-  // the donor's level count's for one whose levels are mapped
-  std::vector<std::vector<double>> donorCuts(numDonorColumns);
+/// Holds a warm-start donor's grids, \p donorCuts by its own columns, to this
+/// sampler's, matched by \p maps or, where null, by position, and returns the
+/// layout its trees' masks are in (pooledMaskWords): this store's for a column
+/// read as it stands, the donor's level count's for one whose levels are
+/// mapped. A donor's column with no cut points is an unordered factor: a
+/// numeric column records at least one, one over a column of one value.
+static std::vector<size_t> matchDonorColumns(
+    const std::vector<std::vector<double>>& donorCuts, const DonorMaps* maps,
+    const bartcore::ColumnStore& store) {
   std::vector<size_t> layout = pooledMaskWords(store);
-  if (maps != nullptr) layout.assign(numDonorColumns, 0);
-  for (size_t i = 0; i < numDonorColumns; ++i) {
-    SEXP cutsExpr = VECTOR_ELT(cutPointsExpr, static_cast<R_xlen_t>(i));
+  if (maps != nullptr) layout.assign(donorCuts.size(), 0);
+  for (size_t i = 0; i < donorCuts.size(); ++i) {
+    const std::vector<double>& cuts = donorCuts[i];
     int target = maps != nullptr ? maps->columns[i] : static_cast<int>(i);
-    if (maps != nullptr && Rf_isNull(cutsExpr)) {
+    if (maps != nullptr && cuts.empty()) {
       const std::vector<int>& levelMap = maps->levels[i];
-      if (target < 0 && levelMap.empty())
-        return "malformed warm-start maps";
+      if (target < 0 && levelMap.empty()) refuseWarmStartMaps();
       std::uint32_t numLevels = !levelMap.empty()
         ? static_cast<std::uint32_t>(levelMap.size())
         : store.categoryCounts[static_cast<size_t>(target)];
       size_t numWords = bartcore::maskWordsForCount(numLevels);
       layout[i] = numWords > 1 ? numWords : 0;
     }
-    if (target < 0) {
-      if (!Rf_isNull(cutsExpr) && !Rf_isReal(cutsExpr))
-        return "malformed cut points in warm-start donor";
-    } else {
-      size_t j = static_cast<size_t>(target);
-      // a subset split on one side only is another column, and so is an
-      // ordered factor here on other points unless its cuts are mapped. A
-      // numeric column records at least one cut point, one over a column of
-      // one value, so a donor's column without them is an unordered factor
-      if (store.splitsBySubset(j) ? !Rf_isNull(cutsExpr)
-                                  : Rf_isNull(cutsExpr) &&
-                                      !store.cutPoints[j].empty()) {
-        std::snprintf(message, sizeof message,
-                      "warm-start donor's column %d is %s and this sampler's "
-                      "%s", static_cast<int>(i + 1),
-                      Rf_isNull(cutsExpr) ? "an unordered factor" : "numeric",
-                      Rf_isNull(cutsExpr) ? "numeric" : "an unordered factor");
-        return message;
-      }
-      if (Rf_isNull(cutsExpr)) continue;
-      if (!Rf_isReal(cutsExpr))
-        return "malformed cut points in warm-start donor";
-      const std::vector<double>& own = store.cutPoints[j];
-      if (store.types[j] == bartcore::ColumnKind::orderedFactor &&
-          (maps == nullptr || maps->cuts[i].empty()) &&
-          (static_cast<size_t>(Rf_xlength(cutsExpr)) != own.size() ||
-           !std::equal(own.begin(), own.end(), REAL(cutsExpr)))) {
-        std::snprintf(message, sizeof message,
-                      "warm-start donor's column %d is not on the cut points "
-                      "of this sampler's ordered factor",
-                      static_cast<int>(i + 1));
-        return message;
-      }
-    }
-    if (Rf_isNull(cutsExpr)) continue;
-    const char* repeated = repeatedCutRefusal(
-      REAL(cutsExpr), Rf_xlength(cutsExpr), i, "warm-start donor");
-    if (repeated != NULL) return repeated;
-    donorCuts[i].assign(REAL(cutsExpr), REAL(cutsExpr) + Rf_xlength(cutsExpr));
-    if (maps != nullptr && !maps->cuts[i].empty() &&
-        maps->cuts[i].size() != donorCuts[i].size())
-      return "malformed warm-start maps";
+    if (target < 0) continue;
+    size_t j = static_cast<size_t>(target);
+    // a subset split on one side only is another column, and so is an
+    // ordered factor here on other points unless its cuts are mapped
+    const std::vector<double>& own = store.cutPoints[j];
+    if (store.splitsBySubset(j) ? !cuts.empty() : cuts.empty() && !own.empty())
+      refuse(DBARTS_INVALID_ARGUMENT,
+             "warm-start donor's column %d is %s and this sampler's %s",
+             static_cast<int>(i + 1),
+             cuts.empty() ? "an unordered factor" : "numeric",
+             cuts.empty() ? "numeric" : "an unordered factor");
+    bool cutsMapped = maps != nullptr && !maps->cuts[i].empty();
+    if (cutsMapped && maps->cuts[i].size() != cuts.size())
+      refuseWarmStartMaps();
+    if (!cuts.empty() && !cutsMapped && cuts != own &&
+        store.types[j] == bartcore::ColumnKind::orderedFactor)
+      refuse(DBARTS_INVALID_ARGUMENT,
+             "warm-start donor's column %d is not on the cut points of this "
+             "sampler's ordered factor", static_cast<int>(i + 1));
   }
+  return layout;
+}
+
+/// Moves a donor read in its own columns onto this sampler's by \p maps: its
+/// trees, live and kept, of every forest (relabelFlatTrees), whose masks are
+/// in \p layout, linear slopes onto the sampler's covariates, and the record
+/// of missable columns, the grids and the DART weights, which go only where
+/// the two hold one set of columns. \p leaves becomes the shape the slopes
+/// then have, and \p relabeling receives what the engine is to draw and say.
+static void relabelDonor(const DonorMaps& maps,
+                         const std::vector<size_t>& layout,
+                         const bartcore::ColumnStore& store,
+                         bartcore::SamplerStateData& state,
+                         bartcore::DonorLeafShape& leaves,
+                         bartcore::DonorRelabeling& relabeling) {
+  size_t numDonorColumns = maps.columns.size();
   // the grids the trees are on, by this sampler's columns: a mapped ordered
   // split moves to this sampler's points, and a column the donor lacks holds
   // none of its splits
-  if (maps == nullptr) {
-    state.cutPoints.swap(donorCuts);
-  } else {
-    state.cutPoints = store.cutPoints;
-    for (size_t i = 0; i < numDonorColumns; ++i)
-      if (maps->columns[i] >= 0 && maps->cuts[i].empty())
-        state.cutPoints[static_cast<size_t>(maps->columns[i])] = donorCuts[i];
-  }
+  std::vector<std::vector<double>> donorCuts = store.cutPoints;
+  donorCuts.swap(state.cutPoints);
+  for (size_t i = 0; i < numDonorColumns; ++i)
+    if (maps.columns[i] >= 0 && maps.cuts[i].empty())
+      state.cutPoints[static_cast<size_t>(maps.columns[i])] = donorCuts[i];
 
-  // the donor pool is addressed by DRAW, so the donor's own write position and
-  // draw count are read here rather than left to setState
-  SEXP sampleNumExpr = Rf_getAttrib(stateExpr, Rf_install("currentSampleNum"));
-  SEXP recordedDrawsExpr = Rf_getAttrib(stateExpr, Rf_install("recordedDraws"));
-  if (!Rf_isInteger(sampleNumExpr) || Rf_xlength(sampleNumExpr) != 1 ||
-      INTEGER(sampleNumExpr)[0] < 0 || !Rf_isInteger(recordedDrawsExpr) ||
-      Rf_xlength(recordedDrawsExpr) != 1 || INTEGER(recordedDrawsExpr)[0] < 0)
-    return "malformed sample position in warm-start donor";
-  state.currentSampleNum = static_cast<size_t>(INTEGER(sampleNumExpr)[0]);
-  state.recordedDraws = static_cast<size_t>(INTEGER(recordedDrawsExpr)[0]);
-
-  // which columns the donor's data could hold a missing value in: a rule on
-  // any other this sampler can draws its direction at the install. Absent,
-  // nothing is drawn
-  if (!readMissingColumns(stateExpr, state.missingColumns))
-    return "malformed missing-value columns in warm-start donor";
-
-  bool donorHasPooled =
-    std::any_of(layout.begin(), layout.end(), [](size_t w) { return w > 0; });
-  const char* errorMessage = NULL;
-  state.chains.resize(numChains);
-  bool shapeRead = false;
-  for (size_t c = 0; c < numChains && errorMessage == NULL; ++c) {
-    SEXP chainExpr = VECTOR_ELT(stateExpr, static_cast<R_xlen_t>(c));
-    bartcore::ChainStateData& chainState(state.chains[c]);
-
-    SEXP forestsExpr = rc_getListElement(chainExpr, "forests");
-    if (Rf_isNull(forestsExpr) || TYPEOF(forestsExpr) != VECSXP) {
-      errorMessage = "malformed forests in warm-start donor";
-      break;
-    }
-    size_t numForests = static_cast<size_t>(Rf_xlength(forestsExpr));
-    if (numForests == 0) {
-      // the donor pool reads each chain's first forest, and a chain that
-      // declares none never reaches the engine's own shape check
-      errorMessage = "warm-start donor chain holds no forests";
-      break;
-    }
-    chainState.forests.resize(numForests);
-    for (size_t f = 0; f < numForests && errorMessage == NULL; ++f) {
-      SEXP forestExpr = VECTOR_ELT(forestsExpr, static_cast<R_xlen_t>(f));
-      bartcore::ForestStateData& fs(chainState.forests[f]);
-
-      if (!readFlatTrees(rc_getListElement(forestExpr, "tree.vars"),
-                         rc_getListElement(forestExpr, "tree.values"),
-                         rc_getListElement(forestExpr, "tree.sizes"),
-                         rc_getListElement(forestExpr, "tree.flags"),
-                         layout, fs.trees, &errorMessage))
-        break;
-      // the leaves this forest's blocks give
-      using Kind = bartcore::DonorLeafShape::Kind;
-      SEXP paramsExpr = rc_getListElement(forestExpr, "tree.params");
-      size_t numParams = Rf_isReal(paramsExpr)
-        ? static_cast<size_t>(Rf_xlength(paramsExpr)) : 0;
-      size_t numLeaves = 0;
-      for (const std::vector<bartcore::FlatNode>& tree : fs.trees)
-        numLeaves += (tree.size() + 1) / 2;
-      bartcore::DonorLeafShape read;
-      if (Rf_isNull(paramsExpr)) {
-        read.kind = Kind::constant;
-      } else {
-        read.kind = Kind::linear;
-        read.numCovariates = numLeaves == 0 ? 0 : numParams / numLeaves;
-      }
-      if ((read.kind == Kind::linear && read.numCovariates == 0) ||
-          (shapeRead && (read.kind != leaves.kind ||
-                         read.numCovariates != leaves.numCovariates))) {
-        errorMessage = "malformed leaf parameters in warm-start donor";
-        break;
-      }
-      leaves = read;
-      shapeRead = true;
-
-      SEXP savedSizesExpr = rc_getListElement(forestExpr, "saved.sizes");
-      if (!Rf_isNull(savedSizesExpr) &&
-          !readFlatTrees(rc_getListElement(forestExpr, "saved.vars"),
-                         rc_getListElement(forestExpr, "saved.values"),
-                         savedSizesExpr, rc_getListElement(forestExpr,
-                         "saved.flags"), layout, fs.savedTrees,
-                         &errorMessage))
-        break;
-
-      if (read.kind == Kind::linear) {
-        if (!readTreeParams(paramsExpr, fs.trees, read.numCovariates,
-                            fs.treeParams, &errorMessage))
-          break;
-        if (!fs.savedTrees.empty() &&
-            !readTreeParams(rc_getListElement(forestExpr, "saved.params"),
-                            fs.savedTrees, read.numCovariates,
-                            fs.savedTreeParams, &errorMessage))
-          break;
-      }
-
-      if (donorHasPooled) {
-        if (!readTreeMasks(
-              rc_getListElement(forestExpr, "tree.masks"), fs.trees,
-              layout, fs.treeMasks, &errorMessage))
-          break;
-        if (!fs.savedTrees.empty() &&
-            !readTreeMasks(rc_getListElement(forestExpr, "saved.masks"),
-                           fs.savedTrees, layout, fs.savedTreeMasks,
-                           &errorMessage))
-          break;
-      }
-
-      // optional as in the setState parser above; the leaf scale is not read:
-      // a warm start keeps this sampler's model
-      SEXP kExpr = rc_getListElement(forestExpr, "k");
-      if (!Rf_isNull(kExpr)) {
-        if (!Rf_isReal(kExpr) || Rf_xlength(kExpr) != 1) {
-          errorMessage = "malformed parameters in warm-start donor";
-          break;
-        }
-        fs.k = REAL(kExpr)[0];
-      }
-    }
-    if (errorMessage != NULL) break;
-
-    SEXP sigmaExpr = rc_getListElement(chainExpr, "sigma");
-    SEXP fitScaleExpr = rc_getListElement(chainExpr, "fit.scale");
-    if ((!Rf_isNull(sigmaExpr) &&
-         (!Rf_isReal(sigmaExpr) || Rf_xlength(sigmaExpr) != 1)) ||
-        !Rf_isReal(fitScaleExpr) || Rf_xlength(fitScaleExpr) != 2) {
-      errorMessage = "malformed parameters in warm-start donor";
-      break;
-    }
-    if (!Rf_isNull(sigmaExpr)) chainState.sigma = REAL(sigmaExpr)[0];
-    chainState.fitMin = REAL(fitScaleExpr)[0];
-    chainState.fitMax = REAL(fitScaleExpr)[1];
-
-    SEXP dartProbabilitiesExpr =
-      rc_getListElement(chainExpr, "dart.probabilities");
-    if (!Rf_isNull(dartProbabilitiesExpr)) {
-      SEXP dartAlphaExpr = rc_getListElement(chainExpr, "dart.alpha");
-      SEXP dartSkippedExpr =
-        rc_getListElement(chainExpr, "dart.updates.skipped");
-      if (!Rf_isReal(dartProbabilitiesExpr) ||
-          (!Rf_isNull(dartAlphaExpr) &&
-           (!Rf_isReal(dartAlphaExpr) || Rf_xlength(dartAlphaExpr) != 1)) ||
-          !Rf_isInteger(dartSkippedExpr) ||
-          Rf_xlength(dartSkippedExpr) != 1 || INTEGER(dartSkippedExpr)[0] < 0) {
-        errorMessage = "malformed dart state in warm-start donor";
-        break;
-      }
-      chainState.dartProbabilities.assign(
-        REAL(dartProbabilitiesExpr),
-        REAL(dartProbabilitiesExpr) + Rf_xlength(dartProbabilitiesExpr));
-      if (!Rf_isNull(dartAlphaExpr)) chainState.dartAlpha = REAL(dartAlphaExpr)[0];
-      chainState.dartNumUpdatesSkipped =
-        static_cast<size_t>(INTEGER(dartSkippedExpr)[0]);
-    }
-
-    SEXP glueExpr = rc_getListElement(chainExpr, "glue");
-    if (!Rf_isNull(glueExpr)) {
-      if (!readAmplitudeGlue(glueExpr, chainState)) {
-        errorMessage = "malformed amplitude glue in warm-start donor";
-        break;
-      }
-    }
-
-    // the LIVE and SAVED variance trees with their mask channels, as in the
-    // setState parser: installForests installs the live pair for a
-    // live-sourced start and slices the saved buffer for a slot-sourced one.
-    // Both blocks stay OPTIONAL here - a donor lacking the saved one is
-    // adjudicated by installForests, which knows the slot the caller asked
-    // for; the parser cannot.
-    SEXP varianceVarsExpr = rc_getListElement(chainExpr, "variance.vars");
-    if (!Rf_isNull(varianceVarsExpr)) {
-      if (!readFlatTrees(varianceVarsExpr,
-                         rc_getListElement(chainExpr, "variance.values"),
-                         rc_getListElement(chainExpr, "variance.sizes"),
-                         rc_getListElement(chainExpr, "variance.flags"),
-                         layout, chainState.varianceTrees,
-                         &errorMessage))
-        break;
-      if (donorHasPooled &&
-          !readTreeMasks(rc_getListElement(chainExpr, "variance.masks"),
-                         chainState.varianceTrees, layout,
-                         chainState.varianceTreeMasks, &errorMessage))
-        break;
-    }
-    SEXP varianceSavedVarsExpr =
-      rc_getListElement(chainExpr, "variance.saved.vars");
-    if (!Rf_isNull(varianceSavedVarsExpr)) {
-      if (!readFlatTrees(varianceSavedVarsExpr,
-                         rc_getListElement(chainExpr, "variance.saved.values"),
-                         rc_getListElement(chainExpr, "variance.saved.sizes"),
-                         rc_getListElement(chainExpr, "variance.saved.flags"),
-                         layout, chainState.savedVarianceTrees,
-                         &errorMessage))
-        break;
-      if (donorHasPooled &&
-          !readTreeMasks(rc_getListElement(chainExpr, "variance.saved.masks"),
-                         chainState.savedVarianceTrees, layout,
-                         chainState.savedVarianceTreeMasks, &errorMessage))
-        break;
-    }
-  }
-  if (errorMessage != NULL || maps == nullptr) return errorMessage;
-
-  // the remap: every draw, live and kept, of every forest
   using Kind = bartcore::DonorLeafShape::Kind;
-  bool slopesMapped = leaves.kind == Kind::linear && !maps->covariates.empty();
-  if (!maps->covariates.empty() && !slopesMapped)
-    return "malformed warm-start maps";
-  bool bijection = numDonorColumns == shape.numPredictors &&
-    std::find(maps->columns.begin(), maps->columns.end(), -1) ==
-      maps->columns.end();
-  auto relabel = [&](std::vector<std::vector<bartcore::FlatNode>>& trees,
-                     std::vector<std::vector<std::uint64_t>>& masks) {
-    errorMessage =
-      relabelFlatTrees(trees, masks, *maps, layout, donorCuts, store);
-    return errorMessage == NULL;
-  };
+  bool slopesMapped = leaves.kind == Kind::linear && !maps.covariates.empty();
+  if (!maps.covariates.empty() && !slopesMapped) refuseWarmStartMaps();
+  bool bijection = numDonorColumns == store.numPredictors &&
+    std::find(maps.columns.begin(), maps.columns.end(), -1) ==
+      maps.columns.end();
   for (bartcore::ChainStateData& chainState : state.chains) {
     for (bartcore::ForestStateData& fs : chainState.forests) {
-      if (!relabel(fs.trees, fs.treeMasks) ||
-          !relabel(fs.savedTrees, fs.savedTreeMasks))
-        return errorMessage;
+      relabelFlatTrees(fs.trees, fs.treeMasks, maps, layout, donorCuts, store);
+      relabelFlatTrees(fs.savedTrees, fs.savedTreeMasks, maps, layout,
+                       donorCuts, store);
       if (slopesMapped &&
           (!relabelSlopes(fs.treeParams, leaves.numCovariates,
-                          maps->covariates) ||
+                          maps.covariates) ||
            !relabelSlopes(fs.savedTreeParams, leaves.numCovariates,
-                          maps->covariates)))
-        return "malformed leaf parameters in warm-start donor";
+                          maps.covariates)))
+        refuse(DBARTS_INVALID_ARGUMENT,
+               "malformed leaf parameters in warm-start donor");
     }
-    if (!relabel(chainState.varianceTrees, chainState.varianceTreeMasks) ||
-        !relabel(chainState.savedVarianceTrees,
-                 chainState.savedVarianceTreeMasks))
-      return errorMessage;
+    relabelFlatTrees(chainState.varianceTrees, chainState.varianceTreeMasks,
+                     maps, layout, donorCuts, store);
+    relabelFlatTrees(chainState.savedVarianceTrees,
+                     chainState.savedVarianceTreeMasks, maps, layout, donorCuts,
+                     store);
     // weights on another set of columns say nothing of these
     std::vector<double>& weights = chainState.dartProbabilities;
     if (!weights.empty() && (!bijection || weights.size() != numDonorColumns)) {
       weights.clear();
     } else if (!weights.empty()) {
-      std::vector<double> moved(shape.numPredictors);
+      std::vector<double> moved(store.numPredictors);
       for (size_t i = 0; i < numDonorColumns; ++i)
-        moved[static_cast<size_t>(maps->columns[i])] = weights[i];
+        moved[static_cast<size_t>(maps.columns[i])] = weights[i];
       weights.swap(moved);
     }
   }
   if (slopesMapped) {
     std::vector<std::uint8_t> kept(leaves.numCovariates, 0);
-    for (int k : maps->covariates) {
+    for (int k : maps.covariates) {
       if (k >= 0)
         kept[static_cast<size_t>(k)] = 1;
       else
@@ -10505,155 +10184,155 @@ static const char* readWarmStartState(SEXP stateExpr,
     }
     relabeling.slopesLeftBehind =
       std::find(kept.begin(), kept.end(), 0) != kept.end();
-    leaves.numCovariates = maps->covariates.size();
+    leaves.numCovariates = maps.covariates.size();
   }
   // a column the donor lacks held none of its splits, so draws none
   if (!state.missingColumns.empty()) {
     if (state.missingColumns.size() != numDonorColumns)
-      return "malformed missing-value columns in warm-start donor";
-    std::vector<std::uint8_t> moved(shape.numPredictors, 1);
+      refuse(DBARTS_INVALID_ARGUMENT,
+             "malformed missing-value columns in warm-start donor");
+    std::vector<std::uint8_t> moved(store.numPredictors, 1);
     for (size_t i = 0; i < numDonorColumns; ++i)
-      if (maps->columns[i] >= 0)
-        moved[static_cast<size_t>(maps->columns[i])] = state.missingColumns[i];
+      if (maps.columns[i] >= 0)
+        moved[static_cast<size_t>(maps.columns[i])] = state.missingColumns[i];
     state.missingColumns.swap(moved);
   }
-  relabeling.unseenCategories = maps->unseen;
-  return NULL;
+  relabeling.unseenCategories = maps.unseen;
+}
+
+/// Reads the donor \p stateExpr for a warm start into \p donor, on this
+/// sampler's columns: by \p maps, or by position where null. Its own chain
+/// count is honored, a short donor seeding many chains. \p leaves is the shape
+/// its trees' leaf blocks give, which the engine judges against this sampler's
+/// leaves.
+static void readWarmStartState(SEXP stateExpr,
+                               const StateAttributes& attributes,
+                               const char* source,
+                               const bartcore::SamplerBase& sampler,
+                               const DonorMaps* maps,
+                               bartcore::SamplerStateData& donor,
+                               bartcore::DonorLeafShape& leaves,
+                               bartcore::DonorRelabeling& relabeling) {
+  const bartcore::ColumnStore& store = sampler.data();
+  if (Rf_xlength(stateExpr) == 0)
+    refuse(DBARTS_INVALID_ARGUMENT, "warm-start donor holds no chains");
+  readAttributes(attributes, source,
+                 maps != nullptr ? maps->columns.size() : store.numPredictors,
+                 donor);
+  StateReading reading{source, false,
+                       matchDonorColumns(donor.cutPoints, maps, store),
+                       std::nullopt};
+  readChains(stateExpr, store.numObservations, reading, donor);
+  leaves.numCovariates = *reading.numSlopes;
+  leaves.kind = leaves.numCovariates > 0
+    ? bartcore::DonorLeafShape::Kind::linear
+    : bartcore::DonorLeafShape::Kind::constant;
+  if (maps != nullptr)
+    relabelDonor(*maps, reading.maskWords, store, donor, leaves, relabeling);
 }
 
 bool installForests(bartcore::SamplerBase& sampler, SEXP donorStateExpr,
                     SEXP samplesExpr, SEXP mapsExpr,
                     const double* currentPredictors, bool force,
                     SEXP reportExpr) {
-  if (!Rf_inherits(donorStateExpr, "bartcoreState"))
-    Rf_error("'warm.start' must supply a bartcore state object");
+  static const char* const source = "warm-start donor";
+  const StateAttributes attributes =
+    openState(donorStateExpr, "'warm.start'", source);
 
-  SEXP formatVersionExpr =
-    PROTECT(Rf_getAttrib(donorStateExpr, Rf_install("formatVersion")));
-  int formatVersion = Rf_isInteger(formatVersionExpr) &&
-      Rf_xlength(formatVersionExpr) == 1 ? INTEGER(formatVersionExpr)[0] : 0;
-  UNPROTECT(1);
-  if (formatVersion < minReadableStateFormatVersion)
-    Rf_error("warm-start donor encoding version %d predates the oldest this "
-             "dbarts (%d) can read; re-fit the donor",
-             formatVersion, minReadableStateFormatVersion);
-
-  bartcore::SamplerStateData donor;
-  bartcore::DonorLeafShape leaves;
-  DonorMaps maps;
-  bartcore::DonorRelabeling relabeling;
-  bool mapped = !Rf_isNull(mapsExpr);
-  const char* errorMessage = NULL;
-  if (mapped && !readDonorMaps(mapsExpr, sampler.data(),
-                               sampler.shape().numLeafCovariates, maps))
-    errorMessage = "malformed warm-start maps";
-  if (errorMessage == NULL)
-    errorMessage = readWarmStartState(donorStateExpr, sampler,
-                                      mapped ? &maps : nullptr, donor, leaves,
-                                      relabeling);
-
-  // The mapping vectors live in a scope that closes before any Rf_error, so
-  // the longjmp cannot leak them.
+  // every owner lives in this scope, closed before the Rf_error calls below
   bartcore::WarmStartResult result = bartcore::WarmStartResult::ok;
   {
+    bartcore::SamplerStateData donor;
+    bartcore::DonorLeafShape leaves;
+    DonorMaps maps;
+    bartcore::DonorRelabeling relabeling;
+    bool mapped = !Rf_isNull(mapsExpr);
+    if (mapped && !readDonorMaps(mapsExpr, sampler.data(),
+                                 sampler.shape().numLeafCovariates, maps))
+      refuseWarmStartMaps();
+    readWarmStartState(donorStateExpr, attributes, source, sampler,
+                       mapped ? &maps : nullptr, donor, leaves, relabeling);
+
     // Donor pool of (chain, slot): the donor's RECORDED draws, oldest first -
     // the order predict and getTrees report, so 'samples' names the same draw
     // they do - or each donor chain's live forest (slot -1) when it kept no
     // trees, or kept a store nothing was recorded into.
     std::vector<std::pair<size_t, int>> pool;
-    if (errorMessage == NULL) {
-      for (size_t dc = 0; dc < donor.chains.size(); ++dc) {
-        const bartcore::ForestStateData& f0 = donor.chains[dc].forests[0];
-        size_t capacity = !f0.savedTrees.empty() && !f0.trees.empty()
-          ? f0.savedTrees.size() / f0.trees.size() : 0;
-        size_t filled = donor.recordedDraws < capacity ? donor.recordedDraws
-                                                       : capacity;
-        if (filled > 0) {
-          size_t cursor = donor.currentSampleNum % capacity;
-          for (size_t i = 0; i < filled; ++i)
-            pool.emplace_back(dc, static_cast<int>(
-              (cursor + capacity - filled + i) % capacity));
-        } else {
-          pool.emplace_back(dc, -1);
-        }
+    for (size_t dc = 0; dc < donor.chains.size(); ++dc) {
+      const bartcore::ForestStateData& f0 = donor.chains[dc].forests[0];
+      size_t capacity = !f0.savedTrees.empty() && !f0.trees.empty()
+        ? f0.savedTrees.size() / f0.trees.size() : 0;
+      size_t filled = donor.recordedDraws < capacity ? donor.recordedDraws
+                                                     : capacity;
+      if (filled > 0) {
+        size_t cursor = donor.currentSampleNum % capacity;
+        for (size_t i = 0; i < filled; ++i)
+          pool.emplace_back(dc, static_cast<int>(
+            (cursor + capacity - filled + i) % capacity));
+      } else {
+        pool.emplace_back(dc, -1);
       }
-      if (pool.empty()) errorMessage = "warm-start donor holds no samples";
     }
 
     size_t numChains = sampler.shape().numChains;
-    std::vector<std::pair<size_t, int>> sampleMap;
-    if (errorMessage == NULL) {
-      sampleMap.resize(numChains);
-      if (Rf_isNull(samplesExpr)) {
-        // spread the chains across the pool, so many chains from one donor
-        // draw overdispersed starts rather than the same forest
-        for (size_t c = 0; c < numChains; ++c)
-          sampleMap[c] = pool[(c * pool.size()) / numChains];
-      } else if (!Rf_isInteger(samplesExpr) ||
-                 static_cast<size_t>(Rf_xlength(samplesExpr)) != numChains) {
-        errorMessage = "'samples' must be an integer vector, one per chain";
-      } else {
-        for (size_t c = 0; c < numChains && errorMessage == NULL; ++c) {
-          int idx = INTEGER(samplesExpr)[c];
-          if (idx < 1 || static_cast<size_t>(idx) > pool.size())
-            errorMessage = "'samples' entries must index the donor pool";
-          else
-            sampleMap[c] = pool[static_cast<size_t>(idx) - 1];
-        }
+    std::vector<std::pair<size_t, int>> sampleMap(numChains);
+    if (Rf_isNull(samplesExpr)) {
+      // spread the chains across the pool, so many chains from one donor
+      // draw overdispersed starts rather than the same forest
+      for (size_t c = 0; c < numChains; ++c)
+        sampleMap[c] = pool[(c * pool.size()) / numChains];
+    } else if (!Rf_isInteger(samplesExpr) ||
+               static_cast<size_t>(Rf_xlength(samplesExpr)) != numChains) {
+      refuse(DBARTS_INVALID_ARGUMENT,
+             "'samples' must be an integer vector, one per chain");
+    } else {
+      for (size_t c = 0; c < numChains; ++c) {
+        int idx = INTEGER(samplesExpr)[c];
+        if (idx < 1 || static_cast<size_t>(idx) > pool.size())
+          refuse(DBARTS_INVALID_ARGUMENT,
+                 "'samples' entries must index the donor pool");
+        sampleMap[c] = pool[static_cast<size_t>(idx) - 1];
       }
     }
 
     // the snapshot that makes a refused install undoable allocates
-    if (errorMessage == NULL) {
-      bool altered = false;
-      bartcore::WarmStartReport report;
-      bartcore_bridge::CapturedError installError;
-      captureExceptions(installError, [&]() {
-        result = sampler.installForests(donor, sampleMap, currentPredictors,
-                                        force, &altered, &report, &leaves,
-                                        mapped ? &relabeling : nullptr);
-      });
-      if (installError.failed())
-        errorMessage = "warm-start install failed: out of memory";
-      if (!installError.failed() && result == bartcore::WarmStartResult::ok) {
-        LOGICAL(VECTOR_ELT(reportExpr, 1))[0] = altered;
-        int* mean = INTEGER(VECTOR_ELT(reportExpr, 2));
-        int* variance = INTEGER(VECTOR_ELT(reportExpr, 3));
-        bool anyVariance = false;
-        for (size_t c = 0; c < numChains; ++c) {
-          int* counts = mean;
-          for (const bartcore::WarmStartTreeCounts* from :
-                 {&report.mean[c], &report.variance[c]}) {
-            const size_t values[] = {from->offered, from->taken, from->moved,
-                                     from->cutBack, from->sideDropped,
-                                     from->singleLeaves};
-            for (size_t k = 0; k < 6; ++k)
-              counts[c + k * numChains] = static_cast<int>(values[k]);
-            counts = variance;
-          }
-          anyVariance = anyVariance || report.variance[c].offered > 0;
+    bool altered = false;
+    bartcore::WarmStartReport report;
+    CapturedError installError;
+    if (!captureExceptions(installError, [&]() {
+          result = sampler.installForests(donor, sampleMap, currentPredictors,
+                                          force, &altered, &report, &leaves,
+                                          mapped ? &relabeling : nullptr);
+        }))
+      refuse(installError.status, "warm-start install failed: out of memory");
+    if (result == bartcore::WarmStartResult::ok) {
+      LOGICAL(VECTOR_ELT(reportExpr, 1))[0] = altered;
+      int* mean = INTEGER(VECTOR_ELT(reportExpr, 2));
+      int* variance = INTEGER(VECTOR_ELT(reportExpr, 3));
+      bool anyVariance = false;
+      for (size_t c = 0; c < numChains; ++c) {
+        int* counts = mean;
+        for (const bartcore::WarmStartTreeCounts* from :
+               {&report.mean[c], &report.variance[c]}) {
+          const size_t values[] = {from->offered, from->taken, from->moved,
+                                   from->cutBack, from->sideDropped,
+                                   from->singleLeaves};
+          for (size_t k = 0; k < 6; ++k)
+            counts[c + k * numChains] = static_cast<int>(values[k]);
+          counts = variance;
         }
-        if (!anyVariance) SET_VECTOR_ELT(reportExpr, 3, R_NilValue);
-        INTEGER(VECTOR_ELT(reportExpr, 4))[0] =
-          (report.slopesLeftBehind ? 1 : 0) |
-          (report.slopesStartedAtZero ? 2 : 0);
-        INTEGER(VECTOR_ELT(reportExpr, 5))[0] =
-          report.dartStartedFresh ? 1 : report.dartLeftBehind ? 2 : 0;
-        INTEGER(VECTOR_ELT(reportExpr, 6))[0] =
-          report.varianceStartedFresh ? 1 : report.varianceLeftBehind ? 2 : 0;
+        anyVariance = anyVariance || report.variance[c].offered > 0;
       }
+      if (!anyVariance) SET_VECTOR_ELT(reportExpr, 3, R_NilValue);
+      INTEGER(VECTOR_ELT(reportExpr, 4))[0] =
+        (report.slopesLeftBehind ? 1 : 0) |
+        (report.slopesStartedAtZero ? 2 : 0);
+      INTEGER(VECTOR_ELT(reportExpr, 5))[0] =
+        report.dartStartedFresh ? 1 : report.dartLeftBehind ? 2 : 0;
+      INTEGER(VECTOR_ELT(reportExpr, 6))[0] =
+        report.varianceStartedFresh ? 1 : report.varianceLeftBehind ? 2 : 0;
     }
   }
-  {
-    // free before a potential longjmp
-    bartcore::SamplerStateData empty;
-    std::swap(donor, empty);
-    DonorMaps noMaps;
-    std::swap(maps, noMaps);
-    bartcore::DonorRelabeling noRelabeling;
-    std::swap(relabeling, noRelabeling);
-  }
-  if (errorMessage != NULL) Rf_error("%s", errorMessage);
   switch (result) {
     case bartcore::WarmStartResult::ok:
       break;

@@ -3,9 +3,8 @@
 # Repeatable package-scale mutation harness (docs/plans/release-candidate-
 # review.md wave 3). Seeded from the July poison sweep (docs/plans/
 # gate-blindspot-audit.md "## Status", POISON SWEEP table) and its follow-up
-# gates (docs/plans/gate-hardening-1.0.md), extended to R/ and to three
-# SURVIVE_DOCUMENTED entries from the P7 branch-reach feed (an untracked
-# session file). Every site
+# gates (docs/plans/gate-hardening-1.0.md), extended to R/ and to the
+# reader of a saved state. Every site
 # below was RE-DERIVED against the current tree by symbol, not copied from
 # the July file:line anchors, which are months stale.
 #
@@ -111,7 +110,7 @@ kTinytest <- function(testFile) {
 ## re-derived by symbol and still encodes the same semantic breakage, though
 ## several moved file or function under refactors - e.g. the BCF glue left
 ## chain.hpp for the new combiner.hpp). m17-m20 extend the battery to R/.
-## m21-m23 are the SURVIVE_DOCUMENTED trio. m24-m25 are the perturb kernel's
+## m21 and m23 are the reader of a saved state. m24-m25 are the perturb kernel's
 ## two poisons and m26-m27 the rule_gibbs kernel's.
 
 mutations <- list(
@@ -374,68 +373,31 @@ mutations <- list(
   # gone (na.action = na.fail is the one way to refuse missing values), so
   # there is no live site to repoint m20 at.
 
-  ## SURVIVE_DOCUMENTED: the setState / readWarmStartState SEXP-parsing
-  ## validation clusters are the two largest UNTESTED-PATH clusters in the
-  ## whole scoped codebase per p7-branch-reach.md (128 and 86 never-hit lines
-  ## and branch arms respectively) - "a long sequence of per-block malformed-
-  ## input checks... tests/cpp exercises the well-formed round trip and a
-  ## handful of hand-picked malformations", none of which are these three.
-  ## Their closest existing gates are tests/cpp (which never touches the R
-  ## SEXP parser at all - it drives bartcore::SamplerBase::setState directly
-  ## in C++) and the state-round-trip tinytest files (which never construct a
-  ## state THIS malformed). Expected verdict: SURVIVED by every killer named -
-  ## this executably documents the gap rather than asserting one that isn't
-  ## there, and becomes a P5b/future test target.
+  # m21 and m23 are the reader of a saved state. m22 retired, id left
+  # unassigned rather than reused: it took the sign check off one count, and
+  # every count a state holds is now judged by isCount, which m21 mutates.
 
   mk(
     "m21",
     "src/R_interface_bartcore.cpp",
     paste0(
-      "    if (!Rf_isInteger(sampleNumExpr) || Rf_xlength(sampleNumExpr) != 1 ||\n",
-      "        INTEGER(sampleNumExpr)[0] < 0)\n",
-      "      errorMessage = \"malformed sample number in bartcore state\";"
+      "  return Rf_isInteger(countExpr) && Rf_xlength(countExpr) == 1 &&\n",
+      "         INTEGER(countExpr)[0] >= 0;"
     ),
-    paste0(
-      "    if (!Rf_isInteger(sampleNumExpr) || Rf_xlength(sampleNumExpr) != 1)\n",
-      "      errorMessage = \"malformed sample number in bartcore state\";"
-    ),
-    "SURVIVE_DOCUMENTED",
-    c(kCpp(), kTinytest("inst/tinytest/test-sampler-state-format.R")),
-    "P7 setState cluster (R_interface_bartcore.cpp:6398): a negative currentSampleNum is no longer refused and wraps to a huge size_t on restore"
-  ),
-
-  mk(
-    "m22",
-    "src/R_interface_bartcore.cpp",
-    paste0(
-      "          !Rf_isInteger(dartSkippedExpr) ||\n",
-      "          Rf_xlength(dartSkippedExpr) != 1 || INTEGER(dartSkippedExpr)[0] < 0) {\n",
-      "        errorMessage = \"malformed dart state in bartcore state\";"
-    ),
-    paste0(
-      "          !Rf_isInteger(dartSkippedExpr) ||\n",
-      "          Rf_xlength(dartSkippedExpr) != 1) {\n",
-      "        errorMessage = \"malformed dart state in bartcore state\";"
-    ),
-    "SURVIVE_DOCUMENTED",
-    c(kCpp(), kTinytest("inst/tinytest/test-sampler-state-format.R")),
-    "P7 setState cluster (R_interface_bartcore.cpp:6398): a negative dart.updates.skipped is no longer refused"
+    "  return Rf_isInteger(countExpr) && Rf_xlength(countExpr) == 1;",
+    "KILL_EXPECTED",
+    kTinytest("inst/tinytest/test-state-reader.R"),
+    "state reader: a negative sample number, draw count or dart.updates.skipped is no longer refused and wraps to a huge size_t"
   ),
 
   mk(
     "m23",
     "src/R_interface_bartcore.cpp",
-    paste0(
-      "        if (!Rf_isReal(kExpr) || Rf_xlength(kExpr) != 1) {\n",
-      "          errorMessage = \"malformed parameters in warm-start donor\";"
-    ),
-    paste0(
-      "        if (!Rf_isReal(kExpr)) {\n",
-      "          errorMessage = \"malformed parameters in warm-start donor\";"
-    ),
-    "SURVIVE_DOCUMENTED",
-    c(kCpp(), kTinytest("inst/tinytest/test-warm-start.R")),
-    "P7 readWarmStartState cluster (R_interface_bartcore.cpp:6709): a wrong-length k in a warm-start donor forest is silently truncated to its first element instead of refused"
+    "    if (!Rf_isReal(blockExpr) || Rf_xlength(blockExpr) != 1)\n",
+    "    if (!Rf_isReal(blockExpr))\n",
+    "KILL_EXPECTED",
+    kTinytest("inst/tinytest/test-state-reader.R"),
+    "state reader: a block of one number, as k, holding more is silently read as its first instead of refused"
   ),
 
   ## m24-m25 are the perturb kernel's two poisons: the whole Hastings term of a

@@ -157,7 +157,7 @@ Messages, exact; `<caller>` is `$setResponse`, `$setOffset`, `dbarts_sampler_set
   refuses such a state, which the rule at [`stateFormatVersion`](../../src/R_interface_bartcore.cpp) allows
   before the first release.
 - The two lines the mutation battery anchors in the warm-start reader
-  (["malformed parameters in warm-start donor"](../../benchmarks/R/mutation-battery.R)) stay as they are.
+  ("malformed parameters in warm-start donor") stay as they are.
 
 ## Steps
 

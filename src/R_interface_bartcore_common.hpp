@@ -34,9 +34,9 @@ BartcoreHolder* createHolder(SEXP controlExpr, SEXP modelExpr, SEXP dataExpr,
 /// "bartcoreState"; unprotected on return.
 SEXP storeState(bartcore::SamplerBase& sampler);
 
-/// Restores a state object into a sampler of matching shape; raises R
-/// errors on malformed or inconsistent states. currentPredictors is the
-/// call-time predictor matrix a column whose grid is replaced re-quantizes
+/// Restores a state object into a sampler of matching shape; a malformed or
+/// inconsistent state is a Refusal, the sampler untouched. currentPredictors is
+/// the call-time predictor matrix a column whose grid is replaced re-quantizes
 /// from (data@x, or the retained creation spec's @x); null for CSC/mixed
 /// stores and for an install that replaces no grid. adoptStoreCapacity
 /// lets the state's saved-tree capacity replace the sampler's once the state
