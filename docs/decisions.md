@@ -6782,6 +6782,26 @@ Review: LAND after a comment; the log prior and the covariance factor computed a
 Open, the maintainer's: the variances of a term of three or more columns do not have the shares its concentration says, with one term too (board stan4bart-decov-three-columns).
 Record: scratch/s4b-decov-conc/ledger.md, report.md; the review in scratch/agent-reports. Marked: blank. [dec-A740]
 
+**Three exports fewer, and survival curves from predict() and extract(): the calls made**
+Under [dec-B1088]. On main (dbarts pull request 223, at 2f63d8f0f). No draw moves; over 959 calls each that returned a value returns the same one. `survivalProbabilities()` is now `type = "survival"` with `times`; `samplePriorPredictive()` and `plotTree()` are the sampler's methods alone. CRAN's 0.9-34 exported none of the three. Each with its alternative:
+1. [Builder] In predict(), `times` stands before `n.threads`, which stays last; in extract(), last. No call by position changes its meaning, but `t =` no longer abbreviates `type`: `predict(f, new, t = "bart")`, which 0.9-34 took, stops. The alternative was the place after `type`, which moves `combineChains`; it has the same effect on `t =`.
+2. [Builder] `times` with any other type stops. The alternative was to ignore it, as flexsurv does.
+3. [Builder] An aft fit must be given `times`; a hazard fit takes its periods. The alternative was the observed event times, a large array.
+4. [Builder] On a hazard fit `newdata` has one row a subject for this type, and one a subject and period for the others; the help says so. [Reviewer] With a `period` column it stops; a fit that reads a variable of that name by an offset or a basis takes it. The alternative was the period rows for every type, or no stop, which gave a curve for each period row with no message.
+5. [Builder] extract() takes `offset` and `na.action` for this type alone, for stored test subjects whose offset was replaced. The alternatives were to refuse them, and to make them arguments of its own.
+6. [Builder] `bases` is predict()'s alone, and extract()'s stop names the call. The alternative was `bases` in extract() too.
+7. [Builder] A fit has no plotTree(): the call is `fit$fit$plotTree(treeNum = 1, chainNum = 1)`, and on a fit without trees R's own error stands where the function had said to keep them. The alternative was to keep a function.
+8. [Reviewer] `times` that are not numbers stop, a factor's codes being read before. The alternative was to convert.
+Record: scratch/export-three-fewer/ledger.md (15 calls); scratch/agent-reports for the review. See also: [dec-B1088], [dec-B474], [dec-B487]. Marked: blank. [dec-A741]
+
+**Each warning of a run once a call: the calls made**
+Under no ruling (board run-warnings-once; the repeated-code report of 2026-12-27, 3 and 4). On main (dbarts pull request 224, at 0e5c08d8c). No draw moves, and 0.9-34 has none of these warnings. xbart gave the warning on close calls once for each different count; it is now given once, with the total. One function raises the warnings of a run and one collects them over a call's runs. Each with its alternative:
+1. [Builder] A hurdle fit gives the slow counts and the k divergence of its two parts once, after both, or before the error or interrupt that ends one. The alternative was one warning a part. The cost is that `tryCatch(warning = )` leaves after both parts have run.
+2. [Builder; the coordinator over the reviewer] Totals come in the order first raised, so a fit whose close calls are in the burn-in and whose slow counts are in the kept run gives close calls first. The alternative was the old fixed order, by a sort.
+3. [Builder] A k divergence of bart() still goes out as it is raised, since the engine reports it once a sampler. The alternative was to hold it until after the kept run.
+4. [Builder] rbart_vi() can still repeat it once a chain; it is deprecated. The alternative was to hold it in the chains' loop.
+Record: scratch/run-warnings-once/ledger.md (10 calls); the review in scratch/agent-reports. Marked: blank. [dec-A742]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
@@ -12104,7 +12124,7 @@ Under dec-B1081 ("I'd like us only to export what we want people to use") dbarts
 The maintainer, 2026-12-27: "Alright, use your revised recommendation."
 The rule: `predict(fit, newdata, type = "survival", times = )` gives the draws of the survival probabilities at new rows and `extract(fit, type = "survival", times = )` those of the stored rows; `sampler$samplePriorPredictive()`; `fit$fit$plotTree()`. The three functions are not exported and leave no alias, since no release had them. The rulings on what they return (dec-B340, dec-B342, dec-B361, dec-B474, dec-B487, dec-B631, dec-B642, dec-B872, dec-B907) carry over to the new spellings. The 11 kept: bartBT, rhat, sparseFactor (and its class), na.keepPredictors, dbartsPriors, dbartsFamilies, dbartsForests, dbartsSpec, dbartsDrawLatents, dbartsWorkingResponse, dbartsValidateComposition.
 The coordinator's reading: extract() for the stored rows, and no alias. The alternatives were (a) to (c). The cost is the change in code, help and tests before 1.0-0.
-Not built (board: export-three-fewer). See also: [dec-B1081], [dec-B803].
+Built (dbarts pull request 223), with the calls in [dec-A741]. See also: [dec-B1081], [dec-B803].
 Record: scratch/close-out-2026-12-27/rulings.md; check/C123.md there. Marked: ruled by the maintainer, 2026-12-27. [dec-B1088]
 
 **Predicting from a data frame takes plain columns by name; the sampler's other slower calls stay as they are**
