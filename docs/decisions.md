@@ -6871,6 +6871,19 @@ Under [dec-B1100] (board new-rows-weight-tables). dbarts pull request 227, stan4
 10. [Coordinator] The trust does not reach a user's function in a formula's term, which [dec-B1060] covers. Told to the maintainer. The alternative was to trust it there too, about 100 lines less.
 Record: scratch/new-rows-weights/ledger.md; the reviews in scratch/agent-reports. See also: [dec-B1097], [dec-B1060]. Marked: blank. [dec-A747]
 
+**bartCause's terms that read all the rows, or other rows' treatment: the calls made**
+Board bartcause-silent-outside, bartCause pull request 61. Effects move only where they were wrong. Each with its alternative:
+1. A term of the confounders whose values depend on all the rows (`I(x - mean(x))`, `cut(x, 4)`, `rank(x)`) has the values of the training rows at the other treatment too, as in `lm`, where `subset`, a `na.action` or a missing response leaves rows out. The alternative was a stop, which would refuse calls that 1.0-10 fits right.
+2. Only a term that differs is made a column, so `log(x)` and `poly(x, 2)` keep their coefficients' names in a `glm` propensity model; one that differs gains backticks there. The alternative was to make every term a column.
+3. Rows that a `na.action` leaves are not known when the terms are read: the rows with all columns observed, each half of the data, and the half with the lowest values of the term stand for them. The alternative was to read the terms again after the `na.action`.
+4. In a term with the treatment, the parts without it are held in the same way, so `I(z * scale(x))` is right; a part that is one or several numbers, as `sd(x)` or `quantile(x, 1:3 / 4)`, is a column with the same numbers in every row, which `predict` computes on the new rows as it does where no row is left out. The alternatives were a stop, and numbers written into the term, which made `predict` stop for a `cut()` it answers today.
+5. A confounder whose value in a row depends on the treatment of other rows, `I((z - mean(z)) * x)`, `rank(z * x)` or `ave(z, g)`, stops, in stan4bart's words, in `bcf()` too, and where the arms are of one size. A `group.by` that does so fits: a group keeps the value it had. The cost is a stop where the base gave a number, wrong unless the arms were of one size. The alternative was to let those calls through.
+6. An offset is evaluated at both treatments whatever it is written with, so `0.5 * get("z")` is right; its messages and warnings come once, one that only the other treatment gives is not seen, and a slow one takes twice as long. The alternative was to look for strings in it.
+7. In `bcf()`, and in `bartc()` called through a function's `...`, `get("z")` is read outside the data: it stops where no `z` is there, and where one is, the offset is taken as given at both treatments with no message. The alternative was about 6 lines for a spelling nobody is known to use.
+8. A column of `newdata` with the name of a table that `group.by` looks groups up in is still read in its place ([dec-B1092]), and a group not found in it is a new group; the help says to leave the column out or to give `group.by`. The alternatives were a stop and the fit's table.
+9. `us()`, `diag()`, `cs()` and `ar1()` around a bar are group terms with a package in front and inside `I()`. `I(x | g)` stays a logical "or", as in stan4bart. The alternative was to call stan4bart's own reader, which is only suggested.
+Record: scratch/bc-silent-outside/ledger.md; the reviews in scratch/agent-reports. See also: [dec-B1092], [dec-B1060]. Marked: blank. [dec-A748]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
