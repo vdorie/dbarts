@@ -1,16 +1,20 @@
 // Times each way to draw a row's Polya-Gamma latent PG(b, psi), which is what
-// the rule's edges (pgdraw.hpp's kRejection constants and pgstep.hpp's
-// kStepShapeFloor and kStepLeastShape) are read off, in one process on one
-// core:
+// the rule's edges (pgdraw.hpp's kRejectionAbsPsi and kPieceSize, pgstep.hpp's
+// kStepShapeFloor and stepPieces) are read off, in one process on one core:
 //
 // - split, the exact sum of floor(b) PG(1, psi) draws, plus one rejection draw
 //   of the fraction where b is not whole (drawSplit);
 // - rejection, one exact rejection draw of the whole shape, at log mean tries
-//   b log1p(e^-|psi|) up to 3;
+//   b log1p(e^-|psi|) up to 3, which shows what a piece of that size costs;
+// - pieces, the sum of rejection draws of the pieces the rule cuts the shape in
+//   (drawPieces), from |psi| 2 on, and how many there are;
 // - step, the accept-or-keep step in a running chain with the row's cache, its
 //   proposal built at every step as a sweep builds it, started from the mean
 //   and past a burn-in, so it carries the stationary mix of accepts, keeps,
 //   cache hits and levels.
+//
+// The step meets the pieces where a row needs too many, from shapes of 1,000 to
+// 1e6, and the units below the pieces' log-odds.
 //
 // Each cell is the least of five rounds, the ways taken in turn within a round.
 // The rejection draw costs its tries and, from a mean of about e of them on,
@@ -55,6 +59,11 @@ double pgMean(double b, double psi) {
 
 volatile double sink = 0.0;
 
+/// The poll of a run nobody stops.
+struct NoPoll {
+  bool charge(long) { return false; }
+};
+
 /// Mean seconds per call of fn, repeated until budget seconds pass (at least
 /// 3 calls), the best of three such runs.
 template <class Fn>
@@ -88,15 +97,17 @@ template <class Fn> double timeRound(Fn fn, double budget) {
   return elapsed / n;
 }
 
-/// The three ways' microseconds a row at (b, psi), a way that does not serve
+/// The four ways' microseconds a row at (b, psi), a way that does not serve
 /// the cell NAN.
 void timeWays(double b, double psi, ext_rng* rng, double budget) {
   constexpr int rounds = 5, burnIn = 20;
   // the cells at 3 round to either side of it
-  constexpr double maxLogTries = 3.01, minStepShape = 100.0;
+  constexpr double maxLogTries = 3.01, minStepShape = 100.0, minPiecesPsi = 2.0;
   pg::ExtRngWordSource words{rng};
-  const double logTries = pg::logMeanTries(b, psi);
-  const bool rejects = logTries <= maxLogTries, steps = b >= minStepShape;
+  NoPoll poll;
+  const double logTries = b * std::log1p(std::exp(-psi));
+  const bool rejects = logTries <= maxLogTries, steps = b >= minStepShape,
+             cuts = psi >= minPiecesPsi;
   pg::Proposal prop;
   pg::StepWorkspace ws;
   pg::TargetCache cache;
@@ -109,22 +120,13 @@ void timeWays(double b, double psi, ext_rng* rng, double budget) {
   if (steps)
     for (int s = 0; s < burnIn; ++s)
       step();
-  double split = 1e300, rejection = 1e300, stepping = 1e300;
+  double split = 1e300, rejection = 1e300, pieces = 1e300, stepping = 1e300;
   for (int round = 0; round < rounds; ++round) {
     split = std::min(
       split,
       timeRound(
         [&] {
-          pg::drawSplit(
-            b,
-            psi,
-            1.0,
-            rng,
-            words,
-            [] { return false; },
-            0.0,
-            sum
-          );
+          pg::drawSplit(b, psi, 1.0, rng, words, poll, 0.0, sum);
           sink = sum.omega;
         },
         budget
@@ -138,16 +140,29 @@ void timeWays(double b, double psi, ext_rng* rng, double budget) {
           budget
         )
       );
+    if (cuts)
+      pieces = std::min(
+        pieces,
+        timeRound(
+          [&] {
+            pg::drawPieces(b, psi, 1.0, rng, words, poll, 0.0, sum);
+            sink = sum.omega;
+          },
+          budget
+        )
+      );
     if (steps)
       stepping = std::min(stepping, timeRound(step, budget));
   }
   std::printf(
-    "%g %.3f %.3g | %.3f | %.3f | %.3f\n",
+    "%g %.3f %.3g %.0f | %.3f | %.3f | %.3f | %.3f\n",
     b,
     psi,
     logTries,
+    std::max(1.0, std::ceil(b / pg::rejectionPiece(psi))),
     1e6 * split,
     rejects ? 1e6 * rejection : NAN,
+    cuts ? 1e6 * pieces : NAN,
     steps ? 1e6 * stepping : NAN
   );
   std::fflush(stdout);
@@ -193,14 +208,16 @@ int main(int argc, char** argv) {
   if (!levelsOnly) {
     std::printf("# seconds per measurement %g\n", budget);
     std::printf(
-      "# b psi log-mean-tries | split | rejection | step (us a row)\n"
+      "# b psi log-mean-tries pieces | split | rejection | pieces | step (us a "
+      "row)\n"
     );
     // small shapes whole and not, as negative binomial rows and fractional
     // weights give them, then the shapes past them
     for (double b : {1.0,   1.5,   2.0,   2.5,   3.0,   3.5,   4.0,   5.0,
                      5.5,   8.0,   10.0,  10.5,  15.0,  20.0,  25.0,  30.0,
                      50.0,  100.0, 150.0, 200.0, 300.0, 500.0, 700.0, 1e3,
-                     1.5e3, 2e3,   5e3,   1e4,   5e4,   1e5,   1e6}) {
+                     1.5e3, 2e3,   5e3,   1e4,   5e4,   1e5,   2e5,   5e5,
+                     1e6}) {
       for (double psi :
            {0.0, 1.0, 2.0, 2.25, 2.5, 3.0, 3.25, 3.5, 4.0, 4.5, 5.0, 6.0})
         timeWays(b, psi, rng, budget);

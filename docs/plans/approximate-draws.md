@@ -2199,7 +2199,7 @@ been drawn at other fits.
 The state also keeps the marks, so that a sampler's copy, its reload and a new sampler given its state go on as it does:
 before, the copy drew every row fresh at its first sweep where the original took the step. They are listed by row
 number in the block `marked.rows`, written only where some row's shape is past the step's floor
-([`kStepLeastShape`](../../src/bartcore/pgstep.hpp), 700) and a row is marked; a sweep
+(retired: [`kStepLeastShape`](../../src/bartcore/pgstep.hpp), 700) and a row is marked; a sweep
 leaves none marked but the rows out of the likelihood and a close call's. Nothing is added to a sweep. The alternative
 was a byte a row on every such fit, whether or not a row is marked, and the sentence in the help instead of the marks.
 
@@ -2356,7 +2356,7 @@ multiply and add there, and none differ with -ffp-contract=off. Such a bit can c
 the draw, as every level's decision is certified; except that a draw no level settles, a close call, keeps the row's
 value, and such a bit could make or undo one, with a negligible chance. (The message of b7ff323f2 says no enclosure
 changed, which is wrong by those.) The enclosures do widen at shapes below about 1e-6, which no fit evaluates: the step
-takes shapes from 700 ([`kStepLeastShape`](../../src/bartcore/pgstep.hpp)) and the rejection draw calls the evaluator
+takes shapes from 700 (retired: [`kStepLeastShape`](../../src/bartcore/pgstep.hpp)) and the rejection draw calls the evaluator
 above 1. The test's references for sin and cos end at the limit, 18 more of them in the last octave, where the x87 error
 is at most 2^-52.2, and a failure now names every row that fails. The windows-latest job is the check that they pass
 there.

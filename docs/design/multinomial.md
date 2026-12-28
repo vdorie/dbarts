@@ -132,8 +132,8 @@ with the move disabled. It only collapses the level direction's random walk.
 
 Each omega_ik takes the per-row rule every Polya-Gamma family shares
 ([The per-row rule](approximate-draws.md#the-per-row-rule)), with shape b the
-row's weight times its trials: the sum of its units, or one rejection draw of
-the whole shape where that costs less.
+row's weight times its trials: the sum of its units, or of rejection draws of
+the shape's pieces where those cost less.
 
 It always takes it as a marked row does, a fresh draw and never the
 accept-or-keep step from the last sweep's omega_ik. The step keeps PG(b, psi)

@@ -101,54 +101,40 @@ at small K, so the saved evaluation is 23 to 33 percent of c_R in these cells. T
 
 ## kernels/pg_region - what each way to draw a row costs
 
-Times, per cell (b, |psi|), the three ways to draw a row's Polya-Gamma latent PG(b, psi): the units, the exact sum of
-b PG(1, psi) draws; the rejection draw of the whole shape; and the accept-or-keep step in a running chain with the
-row's cache. The rule's edges (kRejection in src/bartcore/pgdraw.hpp, kStepShapeFloor and kStepLeastShape in
-src/bartcore/pgstep.hpp) are read off these. Shapes from 1 to 1e6, at |psi| from 0 to 4.5 and at the |psi| past 4.5 that give the rejection draw a
-log mean tries, b log1p(e^-|psi|), of 0.01 to 3; each cell the least of 5 rounds, the ways taken in turn. With
-`levels` it times instead the evaluator's levels at the mean in the order 0, 1, 2 against 2, 0, 1, on shapes 1e5 to
-1e7.
+Times, per cell (b, |psi|), the ways to draw a row's Polya-Gamma latent PG(b, psi): the units, the exact sum of b
+PG(1, psi) draws; one rejection draw of the whole shape; the sum of rejection draws of the shape's pieces; and the
+accept-or-keep step in a running chain with the row's cache. The rule's edges (kRejectionAbsPsi and kPieceSize in
+src/bartcore/pgdraw.hpp, kStepShapeFloor and stepPieces in src/bartcore/pgstep.hpp) are read off these. Shapes from 1
+to 1e6, at |psi| from 0 to 6 and at the |psi| that give one rejection draw a log mean tries, b log1p(e^-|psi|), of 0.01
+to 3; each cell the least of 5 rounds, the ways taken in turn. With `levels` it times instead the evaluator's levels at
+the mean in the order 0, 1, 2 against 2, 0, 1, on shapes 1e5 to 1e7.
 
     cd benchmarks/kernels && make pg_region && ./pg_region 0.05 && ./pg_region 0.3 levels
 
-Microseconds a row on an AMD Ryzen 7 3700X, GCC 13.3, -O2, one core, 0.05 seconds a measurement (blank where |psi|
-would be under 4.5, or where the step is not timed). The rejection column was timed with every try decided on its
-enclosures, before the test in plain doubles ahead of them (`decideQuickly`), so where the left series settles the
-tries its times are now several times too large, and the rejection draw wins from smaller shapes than the edges say:
+Microseconds a row on an AMD Ryzen 7 3700X, GCC 13.3, -O2, one core. The pieces and, past |psi| 0, the step are timed over
+rows whose shapes and log-odds lie close about the cell's, each row's log-odds moving a little between its steps as they do
+in a fit; the step's times are within 3 percent of those at the held log-odds this kernel takes:
 
-              units at |psi|        step at |psi|   rejection at b log1p(e^-|psi|)
-    b           0   3.25    4.5       0     4.5   0.01    0.2    0.5      1    1.5      2      3
-    5        0.21   0.39   0.38                   0.39
-    8        0.34   0.62   0.60                   0.39
-    10       0.42   0.78   0.75                   0.39
-    15       0.64   1.17   1.13                   0.54
-    20       0.85   1.55   1.50                   1.05   1.39
-    30       1.26   2.33   2.24                   1.10   1.41
-    50       2.11   3.88   3.72                   1.10   1.39   2.12
-    100      4.23   7.76   7.45    43.8    46.0   1.10   1.41   2.11   7.57
-    200      8.38   15.5   14.9    42.3    46.3   1.10   1.40   2.06   11.2   31.9   56.1
-    300      12.8   23.3   22.3    44.8    46.5   1.10   1.38   2.04   14.1   42.3   74.3    201
-    500      21.0   38.7   37.3    47.5    47.0   1.10   1.39   2.06   23.9   77.9    126    358
-    1000     41.8   77.5   74.4    50.6    51.6   1.11   1.39   2.05   25.4   75.1    126    325
-    1500     62.9    116    112    44.1    52.2   1.11   1.39   2.06   25.0   75.8    128    336
-    2000     84.2    155    149    44.0    52.8   1.10   1.40   2.03   25.5   76.2    124    323
-    5000      209    388    372    44.6    60.5   1.11   1.38   2.05   25.7   79.1    129    319
-    10000     422    775    745    52.0    73.2   1.11   1.38   2.06   27.3   72.6    125    320
-    50000    2105   3871   3758    81.2     218   1.09   1.39   2.04   27.5   87.4    140    375
-    100000   4182   7743   7441     138     408   1.11   1.40   2.02   29.6   87.0    141    354
-    1e+06   41927  77523  74539    2295   14728   1.10   1.39   2.04   28.0   88.4    142    377
+              units at |psi|                      pieces at |psi|                               step at |psi|
+    b               0    2.5      2.5   3.25    4.5      6      8        0    2.5   3.25    4.5      6      8
+    1000         43.3   58.7     38.7   18.2   3.58   0.77   0.14     50.1     53   57.6   51.5     56     63
+    2000         86.4    117     79.2   37.7   7.15   1.48   0.22     43.6     50   49.2   52.6   60.4     68
+    5000          219    293      191   89.8   17.6   3.62   0.52     44.7   50.6   55.1   60.1   69.9   79.6
+    10000         432    585      388    185   35.5   7.41   1.02     51.2   60.7   66.4   73.2   86.8    109
+    50000        2158   2925     1929    935    176   36.2    4.9     80.7    135    165    213    267    407
+    100000       4321   5848     3848   1833    358   71.6     10      137    255    326    415    609   1089
+    1000000     43190  58557    37179  18827   3514    722     99     2296   5448   8285  15066  11506   8292
 
-- The step meets the units at shapes of about 700 (|psi| 3.25) to 1,200 (0), so it starts at 1,000. At the worst cell,
-  a shape just below that and |psi| 3.25 to 4.5, the units take 1.4 to 1.6 times the step.
-- The rejection draw meets the units at a log mean tries of 1 to 1.3 at shapes from 100 to 1,000, and the step there up
-  to 10,000. The step's cost grows from there and a try's does not, so from a shape of 50,000 the limit is 3.
-- A row owed a fresh draw cannot step, and against the units a log mean tries of 3 is worth it from a shape of 5,000:
-  there the units take 320 to 340 microseconds and the rejection draw 51 at 1.1, 80 at 1.5 and 309 at 2.9; at 50,000,
-  3,230 and 56, 88 and 357.
-- Below 25 units the edge comes from whole sweeps of the sampler, 5,000 binomial rows of 8 to 30 trials: this loop
-  draws one row over and over, which flatters the rejection draw by up to about 0.25 microseconds. There, whole shapes
-  of 8 to 24 taken from |psi| 4.5 cost up to 9 percent more a sweep at 15 and 20 trials; taken from 6, at most 1.6
-  percent more, and at most 14 percent less.
+- The step meets the units at shapes of about 1,000 to 1,100 at |psi| 0, so it starts at 1,000.
+- A piece costs 0.07 to 0.12 microseconds, one or two units, whatever its shape, since the test in plain doubles settles
+  nearly every try at its size. Smaller pieces are more draws and larger ones more tries: over sweeps of 5,000 rows of
+  spread shapes and log-odds, sizes b e^-|psi| of 0.15 to 0.4, 0.25 was the best of five or within 6 percent of the units'
+  time of the best, but at shapes of 2.5 and 3 just past the edge, by at most 0.04 microseconds a row.
+- In the same sweeps the pieces win from |psi| 2.25 to 2.5 at all 11 shapes timed, 1.5 to 200, by 3 to 26 percent of the
+  row's time, and lose from 2 to 2.25 at all 11, by 2 to 22.
+- The pieces meet the step at about 500 of them at shapes to 5,000, 770 at 10,000, 5,000 at 100,000 and 100,000 at 1e6. The
+  limit of 400 + b / 20 leaves 14 of 306 cells, shapes 1,000 to 1e6 and |psi| 2.3 to 10, more than 5 percent slower than
+  the faster of the two: the worst takes 2.6 times as long, at 1e6 and |psi| 4.25.
 
 The level order, timed on an Intel Core i3-14100: level 0 first is faster at shapes to 1e5 at every K timed (to 51);
 level 2 first costs about 3 to 16 ms at shapes 1e5 to 1e7 and wins from b K^2 between about 3e8 and 5e8. pgstep.hpp's

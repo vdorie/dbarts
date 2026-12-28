@@ -80,17 +80,22 @@ marked, never the row's omega, so each row keeps its conditional target. In orde
 1. a non-finite psi gives NaN, as before;
 2. where b |psi| is at least 2^222, omega is PG(b, psi)'s mean, b / (2 |psi|)
    ([`meanDraw`](../../src/bartcore/pgdraw.hpp));
-3. where |psi| is at least 4.5 and b log1p(e^-|psi|), the log of the mean tries, at most 1, or 3 from a shape of
-   50,000, or of 5,000 at a marked row, unless b is a whole number below 8, or below 25 with |psi| under 6, one exact
-   rejection draw of the whole shape from an inverse-Gaussian proposal
-   ([`drawRejection`](../../src/bartcore/pgdraw.hpp)), at most e or e^3 tries on average;
-4. at an unmarked row of shape 1,000 to 1e6, or 700 to 1e6 where |psi| is past 3, the accept-or-keep step from the
-   row's value;
+3. at an unmarked row of shape 1,000 to 1e6, the accept-or-keep step from the row's value, where |psi| is below 2.25 or
+   case 4 would take more than 400 + b / 20 pieces;
+4. where |psi| is at least 2.25 and b over 1, a sum of exact rejection draws, one for each piece of the shape: as many
+   pieces of p = max(1, floor(e^|psi| / 4)) as fit, and one of what is left, whole or not
+   ([`drawPieces`](../../src/bartcore/pgdraw.hpp));
 5. otherwise floor(b) PG(1, psi) units, as before, plus an exact rejection draw of the fraction where b is not whole
    ([`drawSplit`](../../src/bartcore/pgdraw.hpp)).
 
+Cases 4 and 5 rest on one identity: independent PG(b1, psi) and PG(b2, psi) add up to PG(b1 + b2, psi). Windle, Polson and
+Scott (2014) sum draws of smaller shape by it. The pieces, their size and the limit on their number are our own, and so is
+the rejection draw each one takes ([`drawRejection`](../../src/bartcore/pgdraw.hpp)), from an inverse-Gaussian proposal; the
+proof that the sum is the row's draw, a close call included, is bounds.tex's proposition on a sum of independent parts
+([The proof](#the-proof)).
+
 A rejection draw has no cap on its tries: each is accepted with probability (1 + e^-|psi|)^-b, at least 1/2 at a
-fraction and e^-3 at a whole shape. A proposal that rounds to 0, which needs b below about 1e-160, is
+fraction and e^(-1/4), 0.78, at a piece. A proposal that rounds to 0, which needs b below about 1e-160, is
 taken as 2^-1074, the smallest double, without its test: where psi^2 2^-1075 is large the test at the raised value fails
 at every try, and the draw would not end. The proof's algorithm section bounds what this changes by 2^-43.
 
@@ -101,43 +106,26 @@ a try only as the enclosures would, so no draw, count of tries or close call dep
 enclosures.
 
 A rejection draw can end in a close call too, as the step can: the row keeps its value, which is then not a fresh draw,
-the call is counted, and the run warns. A draw's chance of one is no larger for more tries, as one try is undecided with a
-chance in proportion to its own chance of being accepted. It grows with the shape and with the log of the mean tries, c:
-up to a c of about 0.5 the left series settles every try and the chance is below 1e-13 at any shape, and past about 1
-the contour evaluator settles them, whose error grows with the shape. From the widths of the last enclosures over 100 to
-400 proposals a cell:
+the call is counted, and the run warns. In a sum of pieces the first one ends the draw and keeps the whole row. A piece is
+small enough that the left series settles nearly every try, and its chance of a close call is about 1.3e-14 at shapes up
+to 1,000 and at most 5e-14 at any, from the widths of the last enclosures over 1,500 proposals a shape: measured means,
+not a proven bound. So a row of m pieces has a chance of about 1.3e-14 m, 5e-12 at 400 pieces, and at a shape of 1e6
+about 4e-10 at the 50,400 past which it steps. The units it would otherwise be drawn by take uniforms on a grid of 2^-32
+each, a far larger error.
 
-| shape | c 0.5 | c 1 | c 1.5 to 3 |
-|---|---|---|---|
-| 1,000 | 3e-14 | 2e-12 | not drawn |
-| 5,000 | 5e-14 | 1e-11 | 2e-11, marked rows only |
-| 10,000 | 5e-14 | 2e-11 | 5e-11, marked rows only |
-| 50,000 | 5e-14 | 2e-10 | 3e-10 |
-| 1e6 | 6e-14 | 3e-9 | 7e-9 |
-| 1e7 | 9e-14 | 2e-8 | 8e-8 |
-| 1e8 | 9e-14 | 5e-8 | 1e-6 |
-| 2e9 | 9e-14 | 5e-13 | 2e-5 |
-
-So 1,000 rows of shape 1e6 at a c past 1 have a chance of about 7 percent of a warning in 10,000 sweeps, and as many of
-shape 1e8 are all but sure of one. The evaluator's error is pinned against reference values to shape 1e6, the largest
-that steps; past it the rejection draw rests on the evaluator's own error bound and on the moments the tests check to
-shape 1e9.
-
-Cases 3 and 4 take a row where they cost less than the units, to within round edges
-([`rejectionCostsLess`](../../src/bartcore/pgdraw.hpp), [`stepCostsLess`](../../src/bartcore/pgstep.hpp)), read off one
-x86 core's times, the rejection draw's taken without the test in plain doubles, so that it is now also the faster at
-some rows the edges leave to the units ([kernels/pg_region - what each way to draw a row
-costs](../../benchmarks/README.md#kernelspg_region---what-each-way-to-draw-a-row-costs)). A marked row's other draw is the
-units, which many tries undercut from a lesser shape than they do the step. An edge decides the time a row
-takes and never its distribution: the units and the rejection draw are exact at every b and psi, and the step keeps
-PG(b, psi). So a row may change draw as its psi crosses an edge from one sweep to the next: the choice reads b and psi,
-both given when the latent is drawn. Two floors for the step, by |psi|, because a unit costs more at a larger one: the two
-cost the same at a shape of about 1,000 to 1,100 at psi 0 and 700 to 750 from |psi| 3.25 on. The step's draws are not the
-poorer ones there: about 39,000 steps at a shape of 900 never kept the row's value.
+Cases 3 and 4 take a row where they cost less than the other draws open to it, to within round edges
+([`stepCostsLess`](../../src/bartcore/pgstep.hpp), [`rejectionCostsLess`](../../src/bartcore/pgdraw.hpp)), read off times
+([kernels/pg_region - what each way to draw a row
+costs](../../benchmarks/README.md#kernelspg_region---what-each-way-to-draw-a-row-costs)). A piece costs about one or two
+units, so a row in pieces costs in proportion to b e^-|psi|, where the units cost in proportion to b at any psi. The step's
+cost is about level in the shape up to 10,000 and grows from there, so the number of pieces it is worth grows with the
+shape too. An edge decides the time a row takes and never its distribution: the units and the rejection draws are exact at
+every b and psi, and the step keeps PG(b, psi). So a row may change draw as its psi crosses an edge from one sweep to the
+next: the choice reads b and psi, both given when the latent is drawn.
 
 A row is marked when anything outside its draw changes what omega is drawn from: its fit, offset, response, weight
 or membership, the family's shape, the negative binomial r on a refresh whose draw moves it, and every row on the
-sweeps the collapsed scale move takes. A marked row skips case 4 and is drawn fresh, and its draw clears the mark, so
+sweeps the collapsed scale move takes. A marked row skips case 3 and is drawn fresh, and its draw clears the mark, so
 the step only ever starts from a draw of the row's current conditional. A multinomial fit's rows are always drawn as
 marked rows are, since the other categories' updates move each one's psi between its draws, and a close call there is
 drawn again
@@ -150,7 +138,7 @@ on as the stored sampler does ([`LatentHistory`](../../src/bartcore/combiner.hpp
 and marks with it: nothing checks that it was stored over the sampler's data, and a state from another sampler, which
 `setState` takes, goes on from that sampler's latents.
 
-Each chain counts its steps, its rejection draws, its fractions' rejection draws and its close calls
+Each chain counts its steps, its rows drawn in pieces, its fractions' rejection draws and its close calls
 ([`getLatentStepCounts`](../../R/dbarts.R)); a run with a close call warns once.
 
 ## What each slice builds
@@ -178,7 +166,7 @@ distance cap and the uniform as an interval, with the cheaper certificate's sett
 Two more notes cover the stateless draws
 ([The density's bounds and the rejection draw](approximate-draws-proof/README.md#the-densitys-bounds-and-the-rejection-draw)):
 bounds.tex proves the closed-form bounds and the left series, the decisions made through them, the mean draw, the
-rejection draw and the split; quick-test.tex proves that the test ahead of a try's enclosures changes no draw.
+rejection draw and the sum of independent parts, in pieces or by the split; quick-test.tex proves that the test ahead of a try's enclosures changes no draw.
 
 The enclosures assume that the platform's math library is accurate to two ulps, which
 [test-math-library.R](../../inst/tinytest/test-math-library.R) checks on each platform. For sin and cos the assumption

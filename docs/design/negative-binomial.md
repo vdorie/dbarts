@@ -126,7 +126,8 @@ One slice update of x = log r a sweep, given the log means eta_i, the Polya-Gamm
 ### 2B: the Polya-Gamma draw where r is not whole
 
 omega_i ~ PG(w_i (y_i + r), psi_i) at every r, held or drawn. The whole part of the shape is a sum of PG(1, psi_i) units and
-the fraction one exact rejection draw ([The per-row rule](approximate-draws.md#the-per-row-rule), [`selectLatentDraw`](../../src/bartcore/pgdraw.hpp)). Nothing in the family is approximate.
+the fraction one exact rejection draw, or past log-odds of 2.25 the shape is drawn in larger pieces, each by an exact
+rejection draw ([The per-row rule](approximate-draws.md#the-per-row-rule), [`selectLatentDraw`](../../src/bartcore/pgdraw.hpp)). Nothing in the family is approximate.
 
 Where r is drawn it moves on every sweep, so an omega in force was drawn at another r and is no draw from the new
 conditional: every row is drawn fresh on every sweep, again after a comparison that rounding cannot settle
@@ -146,8 +147,9 @@ on an idle x86-64 machine (i3-14100), of 3 in the last row:
 | 200 | 10,000 | 2.7 (44 against 16 seconds) |
 
 At ordinary counts the rise is the step on r and the draw of the fraction, one a row. At large counts it is the
-units: every row is drawn fresh on every sweep, and a fresh draw takes one unit for each count, where a held r lets
-the accept-or-keep step do without them.
+units: every row is drawn fresh on every sweep, and a fresh draw took one unit for each count, where a held r lets
+the accept-or-keep step do without them. A row whose mean is more than about 9.5 times r, or less than r by as much, is
+past log-odds of 2.25 and has since been drawn in larger pieces, which the table does not show.
 
 ### 2D: considered
 
