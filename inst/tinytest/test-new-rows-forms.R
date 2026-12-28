@@ -200,7 +200,10 @@ for (i in seq_along(unfit)) {
 inverse <- fitted(y ~ a + b, d, weights = quote(1 / w))
 expect_error(
   predict(inverse, holders(new, "w", as.character(new$w))$frame, type = "ppd"),
-  "weights column in 'newdata': non-numeric argument"
+  paste(
+    "the weights read from 'newdata' \\(1/w\\) could not be evaluated:",
+    "non-numeric argument .*; state the weights in 'weights'"
+  )
 )
 # a fit made from each form reads new rows as the plain fit does
 plain <- predicted(fits$gaussian, new, type = "ppd")
@@ -528,26 +531,23 @@ others <- d[n:1, ]
 rates <- list(v = d$w)
 v <- d$w
 twice <- function(x) 2 * x
-perRow <- function(x) x * v
-some <- function(x) ifelse(x > 1.5, v, 1)
-byDefault <- function(x, z = v) x * z
-byClosure <- local({
-  z <- v
-  function(x) x * z
-})
-byCall <- function(x) perRow(x)
-byDollar <- function(x) x * d$w
-byGet <- function(x) x * get("v")
-byEval <- function(x) x * eval(parse(text = "v"))
-byName <- function(x) do.call("perRow", list(x))
 half <- n / 2
-byPlace <- function(x) x * rep(1:2, each = half)
-# mean() as attaching Matrix makes it
-large <- local({
-  mean <- methods::getGeneric("mean", where = asNamespace("Matrix"))
-  function(x) ifelse(x > 100, 1000, 100 * x) / mean(x)
-})
-own <- list(twice = twice)
+own <- list(twice = twice, v = v, double = 2)
+# weights that a function looks up or works out
+byTable <- function(x) c(1, 4, 9)[2 * x]
+byLongTable <- function(x) {
+  table <- data.frame(at = (1:40) / 4, weight = 40:1)
+  table$weight[match(x, table$at)]
+}
+bySwitch <- function(x) {
+  vapply(as.character(x), switch, 0, "0.5" = 1, "1" = 4, 9, USE.NAMES = FALSE)
+}
+byCuts <- function(x) c(1, 2, 3)[cut(x, c(0, 0.75, 1.25, 2))]
+byQuantile <- function(x, y) x + findInterval(y, stats::qnorm((1:9) / 10))
+model <- stats::glm(binary ~ a, stats::binomial, d)
+byModel <- function(a) {
+  stats::predict(model, data.frame(a = a), type = "response")
+}
 weightsOf <- list(
   list(quote(d$w), NULL),
   list(quote(rates$v), NULL),
@@ -562,18 +562,19 @@ weightsOf <- list(
   list(quote(sapply(w, twice)), quote(2 * w)),
   list(quote((function(z) twice(z) * 3)(w)), quote(6 * w)),
   list(quote(own$twice(w)), quote(2 * w)),
-  list(quote(large(w)), quote(100 * w / mean(w))),
-  # what a function of the user's reads or makes for these very rows
-  list(quote(perRow(w)), NULL),
-  list(quote(some(w)), NULL),
-  list(quote(byDefault(w)), NULL),
-  list(quote(byClosure(w)), NULL),
-  list(quote(byCall(w)), NULL),
-  list(quote(byDollar(w)), NULL),
-  list(quote(byGet(w)), NULL),
-  list(quote(byEval(w)), NULL),
-  list(quote(byName(w)), NULL),
-  list(quote(byPlace(w)), NULL),
+  list(quote(byTable(w)), quote(c(1, 4, 9)[2 * w])),
+  list(quote(byLongTable(w)), quote(41 - 4 * w)),
+  list(quote(bySwitch(w)), quote(c(1, 4, 9)[2 * w])),
+  list(quote(byCuts(w)), quote(c(1, 2, 3)[2 * w])),
+  list(
+    quote(byQuantile(w, a)),
+    quote(w + findInterval(a, qnorm((1:9) / 10)))
+  ),
+  list(quote(byModel(a)), quote(plogis(drop(cbind(1, a) %*% coef(model))))),
+  list(quote(cumsum(twice(w))), quote(2 * cumsum(w))),
+  list(quote(twice(w) * own$double / mean(d$w)), quote(4 * w / mean(d$w))),
+  list(quote(twice(w) * v[1:n]), NULL),
+  list(quote(twice(w) * own$v), NULL),
   list(quote(twice(w) * rates$v), NULL),
   list(quote(twice(w) * rep(1:2, each = half)), NULL),
   list(quote(w / sum(d$w)), quote(w / sum(d$w)))
@@ -601,6 +602,67 @@ for (weights in weightsOf) {
     }
   }
 }
+
+# beside a column, a variable with a value for each training row is asked for
+fit <- fitted(y ~ a + b, d, weights = quote(twice(w) * v))
+expect_warning(predict(fit, others, type = "ppd"), "add the column 'v' to")
+expect_silent(predict(fit, cbind(others, v = 1), type = "ppd"))
+
+# What a function reads inside itself is not looked at: one that hides values of
+# the training rows gives these to other rows, with no message. This is meant.
+hidden <- function(x) x * v
+fit <- fitted(y ~ a + b, d, weights = quote(hidden(w)), test = others)
+expect_equal(fit$weights.test, others$w * d$w)
+expect_silent(predict(fit, others, type = "ppd"))
+expect_equal(dbarts:::newdataWeightsColumn(fit, others), others$w * d$w)
+
+# it is run once for the fit and once for each set of other rows, where it may
+# draw random numbers
+runs <- 0
+counted <- function(x) {
+  runs <<- runs + 1
+  x + stats::runif(length(x))
+}
+fit <- fitted(y ~ a + b, d, weights = quote(counted(w)))
+expect_identical(runs, 1)
+set.seed(4)
+expect_silent(predict(fit, others[1:7, ], type = "ppd"))
+expect_identical(runs, 2)
+set.seed(4)
+wanted <- others$w[1:7] + stats::runif(7)
+set.seed(4)
+expect_equal(dbarts:::newdataWeightsColumn(fit, others[1:7, ]), wanted)
+
+# an error in it, or another number of values, stops and says what to do
+checked <- function(x) if (any(x > 1.5)) stop("no rate above 1.5") else x
+rows <- transform(others[1:3, ], w = 2)
+fit <- fitted(y ~ a + b, d, weights = quote(checked(w)))
+shorter <- fitted(y ~ a + b, d, weights = quote(hidden(w)))
+for (case in list(
+  list(
+    quote(fitted(y ~ a + b, d, weights = quote(checked(w)), test = rows)),
+    "the test weights (checked(w)) could not be evaluated: no rate above 1.5;",
+    "leave 'test' out and give predict() 'weights' for those rows"
+  ),
+  list(
+    quote(predict(fit, rows, type = "ppd")),
+    "the weights read from 'newdata' (checked(w)) could not be evaluated: no",
+    "rate above 1.5; state the weights in 'weights'"
+  ),
+  list(
+    quote(fitted(y ~ a + b, d, weights = quote(hidden(w)), test = rows)),
+    "the test weights (hidden(w)) must have one value for each row;",
+    "leave 'test' out and give predict() 'weights' for those rows"
+  ),
+  list(
+    quote(predict(shorter, rows, type = "ppd")),
+    "the weights read from 'newdata' (hidden(w)) must have one value for each",
+    "row; state the weights in 'weights'"
+  )
+)) {
+  expect_error(eval(case[[1L]]), paste(case[[2L]], case[[3L]]), fixed = TRUE)
+}
+expect_silent(predict(fit, rows, type = "ppd", weights = 1))
 
 # weights passed through a wrapper's dots are read as the direct call reads them,
 # where the variables are local to the wrapper's caller

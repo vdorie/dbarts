@@ -186,7 +186,9 @@
             a column of the data, or a variable outside them, it ends "; add the column 'w' to 'test'"
             (or 'newdata'). Weights that are the training rows'
             alone, as \code{weights = d$w} are, are not used for the rows of
-            \code{test}; 0.9-34 took them where there were as many. A fit whose test rows are never drawn as
+            \code{test}; 0.9-34 took them where there were as many. A
+            function of your own in \code{weights} is run on the rows of
+            \code{test}, as before, and now of \code{newdata} too. A fit whose test rows are never drawn as
             \code{"ppd"} is no longer told. A fit whose draw does not
             read a row's weight as a precision never warns: probit,
             logistic, ordinal, nbinom, multinomial, binary

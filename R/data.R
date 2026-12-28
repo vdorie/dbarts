@@ -2026,7 +2026,7 @@ anyPart <- function(x, is, n, seen = utils::hashtab()) {
 ## How many values there are in `x` that may be those of rows; Inf for what
 ## cannot be bounded: an environment, an S4 object, a function that a package's
 ## code made or that reads what it does not show.
-countValues <- function(x, n, seen = utils::hashtab()) {
+countValues <- function(x, n) {
   count <- 0
   anyPart(
     x,
@@ -2043,8 +2043,7 @@ countValues <- function(x, n, seen = utils::hashtab()) {
         }
       count == Inf
     },
-    n,
-    seen
+    n
   )
   count
 }
@@ -2122,6 +2121,13 @@ functionsNamed <- function(expr) {
     if (is.symbol(head)) as.character(head),
     unlist(lapply(as.list(expr), functionsNamed), use.names = FALSE)
   ))
+}
+
+## Whether code calls a function that it reads from something, tools$scale(w).
+callsRead <- function(expr) {
+  head <- if (is.call(expr)) expr[[1L]]
+  isRead <- is.call(head) && !deparse1(head[[1L]]) %in% c("::", ":::")
+  isRead || (is.call(expr) && any(vapply(codeOf(expr), callsRead, NA)))
 }
 
 ## The names by which code reads what it does not show: an environment it takes
@@ -2497,8 +2503,8 @@ variablesReached <- function(expr, place, restoreSeed) {
 ##
 ## With `keepsFunctions` the calls are not qualified, for a caller that keeps the
 ## environment. With `once` an expression that calls a function of the user's is
-## not refused, nor evaluated, since the function may count or draw: it is judged
-## by what it can read (storeOwnCall), and kept with its environment, `env`.
+## not refused, nor evaluated, since the function may count or draw, and is kept
+## with its environment, `env` (storeOwnCall).
 ## `place` is where the expression finds its variables, given to make it once for
 ## many.
 storeExpression <- function(
@@ -2903,46 +2909,41 @@ storeExpressions <- function(exprs, data, env, ...) {
 }
 
 ## As storeExpression returns, for an expression that calls functions of the
-## user's: what other rows need is `reads`, the columns of the data and
-## the variables of `n` values that it names. The values are held at the training
-## rows' where there are none, and where what else it reads, itself or by way of
-## the functions, or the numbers written there could give a value to each of the
-## `n` rows.
+## user's, whose code is not looked at: what other rows need is `reads`, the
+## columns of the data and the variables of `n` values that it names. The values
+## are the training rows' own where it names none of these, or where a part of it
+## that neither names one nor calls such a function has a value for each of the
+## `n` rows, d$w.
 storeOwnCall <- function(expr, values, reads, n, env, place) {
-  own <- functionsOfUser(expr, place, handsOn = TRUE, values = values)
-  values <- values[
-    !names(values) %in% reads & !vapply(values, is.function, NA)
-  ]
-  seen <- utils::hashtab()
-  byName <- readByName(expr)
-  # each piece of code, with the numbers it reads by name written in it
-  code <- list(writeNumbers(expr, values))
-  count <- countValues(c(code, values, byName, own), n, seen)
-  isUnseen <- is.null(byName) || readsByWays(expr, place)
-  functions <- list()
-  utils::maphash(seen, function(part, ...) {
-    if (is.function(part)) functions <<- c(functions, part)
-  })
-  for (fn in functions) {
-    parts <- codeOf(fn)
-    names <- c(names(formals(fn)), unlist(lapply(parts, namesAssigned)))
-    names <- setdiff(unlist(lapply(parts, expressionDataNames)), names)
-    found <- mget(
-      as.character(names),
-      envir = environment(fn),
-      ifnotfound = list(NULL),
-      inherits = TRUE
+  restoreSeed <- protectRandomSeed()
+  on.exit(restoreSeed())
+  others <- c(reads, namesAssigned(expr))
+  hasOwnRows <- function(part) {
+    isFixed <- !any(expressionDataNames(part) %in% others)
+    if (isFixed && !callsRead(part) && !length(functionsOfUser(part, place))) {
+      value <- tryCatch(
+        suppressWarnings(eval(part, new.env(parent = place))),
+        error = function(e) NULL
+      )
+      return(NROW(value) == n && (is.data.frame(value) || isColumn(value)))
+    }
+    code <- codeOf(part)
+    # a name after `$` is no variable, and a function's body is its own
+    parts <- switch(
+      deparse1(code[[1L]]),
+      "$" = ,
+      "@" = code[2L],
+      "function" = NULL,
+      code[-1L]
     )
-    code <- c(code, lapply(parts, writeNumbers, found))
-    isUnseen <- isUnseen ||
-      any(vapply(parts, readsByWays, NA, environment(fn)))
+    any(vapply(parts, hasOwnRows, NA))
   }
-  made <- prod(vapply(code, valuesMade, 0))
+  isKept <- !names(values) %in% reads & !vapply(values, is.function, NA)
   list(
     expr = expr,
     reads = reads,
-    held = length(reads) == 0L || isUnseen || count >= n || made >= n,
-    values = values,
+    held = length(reads) == 0L || (n > 1L && hasOwnRows(expr)),
+    values = values[isKept],
     env = env
   )
 }
@@ -3485,7 +3486,8 @@ offsetArgumentRecord <- function(
 matrixOffsetArgument <- list(needs = list(held = "offset"), matrix = TRUE)
 
 ## The record of a formula fit's 'weights' argument; NULL for a constant. Its
-## values at the training rows are the fit's weights.
+## values at the training rows are the fit's weights. stan4bart calls this and
+## evaluateArgument, so they change only together with it.
 weightsArgumentRecord <- function(expr, env, data) {
   if (is.null(expr) || isDotsReference(expr)) {
     return(NULL)

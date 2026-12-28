@@ -873,16 +873,10 @@ own <- list(
 )
 for (ownFunction in own) {
   outside <- fitTo(y ~ forest(x1) + forest(x1, basis = ownFunction(x1)))
-  weighted <- fitTo(y ~ x1, weights = 1 + abs(ownFunction(x1)))
   for (rows in newRows) {
     expect_error(
       predict(outside, rows),
       "fit again",
-      info = deparse1(body(ownFunction))
-    )
-    expect_warning(
-      predict(weighted, rows, type = "ppd"),
-      "for the training rows alone",
       info = deparse1(body(ownFunction))
     )
   }
@@ -1402,14 +1396,11 @@ parts <- c(
 )
 filled <- fitAs("term", "x1")
 for (place in places) {
-  for (part in parts) {
+  # what a function of the user's reads is not looked at in weights
+  isTrusted <- place == "weights" & parts %in% c("inFunction$f()", "closed$f()")
+  for (part in parts[!isTrusted]) {
     info <- paste(place, part)
     fit <- fitAs(place, paste0("ifelse(is.na(x1), ", part, ", x1)"))
-    if (place == "weights" && part %in% c("inFunction$f()", "closed$f()")) {
-      # weights that call a function of the user's are judged by what it reads
-      expect_warning(predict(fit, gaps, type = "ppd"), "training rows alone")
-      next
-    }
     for (rows in list(gaps, gaps[1:9, ])) {
       expect_error(
         onRows(place, fit, rows),
@@ -1879,27 +1870,10 @@ drawsAt("ipw(arm)", study, atArms)
 drawsAt("fromTable(arm)", study, atArms)
 centerBy <- function(x, how = "mean") abs(x - match.fun(how)(c(-1, 1))) + 1
 drawsAt("centerBy(x1)", study, atArms)
-# while one that the code reads by its name is the training rows'
-byText <- list(
-  function(x) abs(ifelse(x > 9, do.call("get", list("treated")), x)) + 1,
-  function(x) abs(x) + fitted(lm(as.formula("x ~ treated"))) * 0 + 1
-)
-for (readsText in byText) {
-  outside <- fitTo(y ~ x1, study, weights = readsText(x1))
-  expect_warning(
-    predict(outside, atArms, type = "ppd"),
-    "has values for the training rows alone"
-  )
-}
 detach("studyTable", character.only = TRUE)
-# a function that is given by its name is judged by what it reads
+# a basis's function that is given by its name is judged by what it reads
 someRows <- function(x) ifelse(x > 0, v, 0)
 handed <- function(x) do.call("someRows", list(x)) + 5
-outside <- fitTo(y ~ x1, study, weights = handed(x1))
-expect_warning(
-  predict(outside, atArms, type = "ppd"),
-  "has values for the training rows alone"
-)
 outside <- fitTo(y ~ forest(x1) + forest(x1, basis = handed(x1)))
 expect_error(predict(outside, atArms), "for each training row")
 

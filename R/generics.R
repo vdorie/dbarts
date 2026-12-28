@@ -869,25 +869,32 @@ readRowWeights <- function(argument, rows, where, family = "gaussian") {
     return(NULL)
   }
   n <- numNewRows(rows)
-  what <- paste0("the fit's weights column in '", where, "'")
+  isTest <- where == "test"
+  what <- if (isTest) "the test weights" else "the weights read from 'newdata'"
+  what <- paste0(what, " (", argument$text, ")")
+  if (is.symbol(argument$formula[[2L]])) {
+    what <- paste0("the fit's weights column in '", where, "'")
+  }
+  instead <- if (isTest) {
+    "leave 'test' out and give predict() 'weights' for those rows"
+  } else {
+    "state the weights in 'weights'"
+  }
   value <- tryCatch(
     evaluateArgument(argument, rows),
-    error = function(e) stop(what, ": ", conditionMessage(e), call. = FALSE)
+    error = function(e) {
+      why <- paste(" could not be evaluated:", conditionMessage(e))
+      # the message on a variable has a remedy of its own
+      also <- if (inherits(e, "dbartsNoValueError")) ", or " else "; "
+      stop(what, why, also, instead, call. = FALSE)
+    }
   )
   if (is.null(value)) {
     return(NULL)
   }
   value <- rowValues(value, n)
   if (NROW(value) != n) {
-    stop(
-      "the fit's 'weights', '",
-      argument$text,
-      "', does not have one value for each row of '",
-      where,
-      "'",
-      if (where == "newdata") "; give predict 'weights' for them",
-      call. = FALSE
-    )
+    stop(what, " must have one value for each row; ", instead, call. = FALSE)
   }
   columnWeights(value, n, family, what)
 }
@@ -2399,20 +2406,10 @@ heldWeightsAdvice <- function(object) {
 }
 
 ## The columns that would give new rows weights by the fit's own 'weights'
-## expression, for a warning to name: none for a vector, or for an expression
-## that has no value for each row whatever its columns hold, as w[1:n].
+## expression, for a warning to name: none for the training rows' own.
 fitWeightsColumns <- function(object) {
-  argument <- fitWeightsArgument(object)
-  if (is.null(argument) || length(argument$needs$held) > 0L) {
-    return(character())
-  }
-  columns <- argument$needs$columns$weights
-  rows <- lapply(stats::setNames(nm = columns), function(name) c(1, 1))
-  value <- tryCatch(
-    evaluateArgument(argument, rows),
-    error = function(e) NULL
-  )
-  if (is.null(value) || NROW(value) == 2L) columns else character()
+  needs <- fitWeightsArgument(object)$needs
+  if (length(needs$held) == 0L) needs$columns$weights
 }
 
 ## Says once that predictive draws at rows holding no weights took weight 1,
