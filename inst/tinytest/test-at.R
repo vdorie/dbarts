@@ -2,6 +2,7 @@
 # is held to the one for the rows built by hand, value for value.
 
 source(system.file("common", "atRows.R", package = "dbarts"), local = TRUE)
+source(system.file("common", "reload.R", package = "dbarts"), local = TRUE)
 
 fitArgs <- list(
   n.samples = 5L,
@@ -348,6 +349,10 @@ for (by in 1:3 / 10) {
 for (i in 1:3) {
   expect_true(sameAsStacked(predict(fit, written[[i]]), shifted(i / 10)))
 }
+# the values go with the object, to another session too
+again <- reloadOf(kept)
+rm(by)
+expect_true(sameAsStacked(predict(fit, again), shifted(0.1)))
 wrapper <- function(fit, amount) predict(fit, at(x = x + amount))
 expect_true(sameAsStacked(wrapper(fit, 0.3), shifted(0.3)))
 forward <- function(fit, ...) predict(fit, at(...))
@@ -397,6 +402,11 @@ expect_error(
 expect_error(predict(fit, at(z = list(0.3, 0.1 + 0.2))), "repeat the label")
 twice <- predict(fit, at(z = list(a = 0, b = 0)))
 expect_identical(twice[,, "a"], twice[,, "b"])
+# pdbart labels its own values, and takes one twice
+curves <- suppressMessages(
+  pdbart(fit, xind = "z", levs = list(c(0, 0, 1)), pl = FALSE)
+)
+expect_identical(ncol(curves$fd[[1L]]), 3L)
 quantiles <- predict(fit, at(z = as.list(quantile(z, 1:19 / 20))))
 expect_identical(dimnames(quantiles)[[3L]], paste0(1:19 * 5, "%"))
 expect_error(predict(fit, at(g = "k")), "at() sets 'g' to 'k'", fixed = TRUE)
