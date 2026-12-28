@@ -10595,7 +10595,7 @@ static void testNBSweepOrderAndRestore(ext_rng*) {
   check(rNew == resp.shape() && rNew != NBShapePrior::start,
         "nb r drawn first from its conditional at the current fit");
   PolyaGammaRows rows;
-  RefreshPoll poll;
+  InterruptPoll poll;
   bool omegaMatch = true, workingMatch = true;
   const double* omega = resp.latents();
   const double* working = resp.workingResponse();

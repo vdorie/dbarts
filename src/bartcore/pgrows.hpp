@@ -208,7 +208,7 @@ public:
 private:
   /// A rejection try's charge to the poll, in unit draws: about what one costs
   /// where the contour evaluator decides it. Most cost about one unit, so a
-  /// refresh by rejection draws polls more often than RefreshPoll sets out to.
+  /// refresh by rejection draws polls more often than InterruptPoll sets out to.
   static constexpr long kTryPollCharge = 16;
   /// The step's charge to the poll, in unit draws: about what one costs at
   /// the shapes where the rule starts to take it.

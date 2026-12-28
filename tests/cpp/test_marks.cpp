@@ -1039,7 +1039,7 @@ void testCopyMarks() {
 
 /// A cancel polled inside a Polya-Gamma refresh, the cancel's second call
 /// falling in its third row (each row's count is about half
-/// RefreshPoll::pollDraws). On logistic and a fixed nbinom shape the two rows
+/// InterruptPoll::pollDraws). On logistic and a fixed nbinom shape the two rows
 /// drawn are cleared and the rest stay marked, and the next sweep draws and
 /// clears them; on a drawn nbinom shape the refresh puts every omega back,
 /// and every mark with it. Every row is marked before the canceled sweep by

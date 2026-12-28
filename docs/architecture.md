@@ -659,7 +659,7 @@ it, so that neither is left with the old one.
 
 A prediction, `$getTrees`, the draws from the prior and `$growFromRoot` are handed
 the same poll and ask it once some 65,000 rows have been routed
-([`RefreshPoll`](../src/bartcore/model.hpp)). Told to stop, they leave the engine
+([`InterruptPoll`](../src/bartcore/model.hpp)). Told to stop, they leave the engine
 by an exception, [`Interrupted`](../src/bartcore/interrupted.hpp), once any workers
 have joined; a run returns `true` instead, having other ways to stop early. Where
 workers do the work, all three - a run, a prediction and a grow from the root - wait

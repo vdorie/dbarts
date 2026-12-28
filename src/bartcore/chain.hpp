@@ -2649,12 +2649,10 @@ public:
   }
 
   /// Counts a pass over \p rows rows by a prior draw or a grow sweep towards
-  /// the next poll, and throws Interrupted, saying that \p what was
-  /// interrupted, where one falls due and the caller asked to stop. Draws
-  /// nothing.
-  void chargeRows(size_t rows, const char* what) {
-    if (rowPoll_.chargeRows(rows))
-      throw Interrupted(std::string(what) + " was interrupted");
+  /// the next poll, and throws Interrupted, saying \p message, where one falls
+  /// due and the caller asked to stop. Draws nothing.
+  void chargeRows(size_t rows, const char* message) {
+    if (rowPoll_.chargeRows(rows)) throw Interrupted(message);
   }
 
   /// Arms or disarms the refresh poll. It is armed only around the sweep's
@@ -3662,8 +3660,11 @@ public:
   /// unlucky run. The bare root holds every row, so the conditioning event is
   /// never empty and reaching the cap is a bug worth faulting on.
   static constexpr int priorTreeDrawMaxAttempts = 10000;
-  /// What a prior draw that is stopped calls itself (chargeRows).
-  static constexpr const char* priorDrawWords = "the draw from the prior";
+  /// What a prior draw that is stopped says (chargeRows).
+  static constexpr const char* priorDrawStopped =
+    "the draw from the prior was interrupted";
+  /// The same for a grow from the root.
+  static constexpr const char* growStopped = "the warm start was interrupted";
 
   /// Replace every tree's structure with a draw from the tree prior over the
   /// current cut grid - the distribution the move kernels price, so the CGM
@@ -3724,7 +3725,7 @@ public:
         int rejected = 0, outsideCone = 0;
         beginRegrowth(f, t);
         while (true) {
-          chargeRows(data_.numObservations, priorDrawWords);
+          chargeRows(data_.numObservations, priorDrawStopped);
           PriorTreeDraw drawn = drawTreeFromPriorOnce(forest, t);
           if (drawn == PriorTreeDraw::accepted) break;
           if (drawn == PriorTreeDraw::outsideCone) ++outsideCone;
@@ -3976,10 +3977,12 @@ public:
   /// per-tree step, where growTreeFromRoot rebuilds the tree from a fresh root
   /// against the tree's residual. Constant leaf only (the scan's marginal);
   /// vector leaves are refused on the R surface and no-op here.
-  /// An exception part way leaves the tree being grown a single leaf
-  /// (settleAfterAllocationFailure); the sweep check's and Interrupted, which
-  /// shouldCancel's answer of true between two trees leaves as, are thrown with
-  /// no tree in flight and leave every tree as grown.
+  ///
+  /// shouldCancel, if set, is polled between two trees and inside a constrained
+  /// leaf's order count, and an answer of true leaves as Interrupted. An
+  /// exception part way leaves a tree it finds being grown a single leaf
+  /// (settleAfterAllocationFailure); the sweep check's, and a stop between two
+  /// trees, find none and leave every tree as it stands.
   void growForestFromRoot(
       size_t numSweeps, size_t chainIndex = 0,
       const std::function<bool()>* shouldCancel = nullptr) {
@@ -4053,7 +4056,7 @@ public:
           for (size_t t = 0; t < forest.numTrees; ++t) {
             // the scan at the root alone reads every row at every predictor
             chargeRows(data_.numObservations * data_.numPredictors,
-                       "the warm start");
+                       growStopped);
             TreeLeafScale<L, ResidT> treeScale(forest, t);
             rollTreeResidual(forest, t, forestY);
 
@@ -4171,7 +4174,7 @@ public:
       int rejected = 0;
       beginVarianceRegrowth(j);
       while (true) {
-        chargeRows(n, priorDrawWords);
+        chargeRows(n, priorDrawStopped);
         makeSingleLeaf(vf, j);
         growSubtreeFromPrior(vf.treePrior, tree, 0);
         tree.countRows(data_);
@@ -4225,7 +4228,7 @@ public:
       misc_setVectorToConstant(forest.totalFits.data(), n, 0.0);
 
       for (size_t t = 0; t < forest.numTrees; ++t) {
-        chargeRows(n, priorDrawWords);
+        chargeRows(n, priorDrawStopped);
         TreeLeafScale<L, ResidT> treeScale(forest, t);
         Tree& tree(forest.trees[t]);
         tree.bottomScratch.clear();
@@ -9900,7 +9903,7 @@ private:
   // armRefreshCancel hands it to the response and the combiner for the sweep's
   // own draws alone, and rowPoll_ asks it between row passes
   const std::function<bool()>* cancel_ = nullptr;
-  RefreshPoll rowPoll_;
+  InterruptPoll rowPoll_;
   // keptDrawsThisRun's count, which Sampler::run reads to drop the slots a
   // stopped run overwrote
   size_t keptDrawsThisRun_ = 0;
