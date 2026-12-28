@@ -430,7 +430,16 @@ pit <- randomizedPit(
 )
 expect_true(ksP(as.vector(pit), "punif") > pAbove)
 
-# a drawn shape's prior is exponential with rate 0.1
+# a drawn shape's prior is inverse gamma(0.4, 0.3), cut at a million: its
+# reciprocal is gamma
+shapeProbability <- function(shape) {
+  pgamma(0.3 / shape, 0.4, lower.tail = FALSE) /
+    pgamma(0.3 / 1e6, 0.4, lower.tail = FALSE)
+}
+shapeQuantile <- function(p) {
+  p <- p * pgamma(0.3 / 1e6, 0.4, lower.tail = FALSE)
+  0.3 / qgamma(p, 0.4, lower.tail = FALSE)
+}
 countDrawn <- dbarts(
   xPrior,
   counts,
@@ -446,7 +455,7 @@ ppd <- countDrawn$samplePriorPredictive(n.samples = 2000L, type = "ppd")[, 1L]
 # f averaged over that prior, at 1000 even steps of its distribution
 mixture <- function(f, y) {
   rowMeans(vapply(
-    qexp((seq_len(1000L) - 0.5) / 1000, 0.1),
+    shapeQuantile((seq_len(1000L) - 0.5) / 1000),
     function(shape) f(y, mu = ev, size = shape),
     numeric(length(y))
   ))
@@ -456,7 +465,7 @@ expect_true(ksP(pit, "punif") > pAbove)
 
 # the entry's drawn shape, over 3,000 calls, against the prior
 shapeDraws <- hyperDraws(countDrawn, "shape")
-expect_true(ksP(shapeDraws, "pexp", 0.1) > pAbove)
+expect_true(ksP(shapeDraws, shapeProbability) > pAbove)
 
 # ordinal (K = 4, fixed k = 2): one x row at a grid of offsets, so that each
 # cutpoint reads back at a row where its cumulative probability resolves. The
@@ -1111,7 +1120,7 @@ expect_false(identical(dartEv, uniformEv))
 # two hundred), every sample is still the accepted joint draw, with no cap on
 # the attempts: 400 samples take about 80,000. k and the shape are drawn once
 # the joint draw is held, so on a negative-binomial sampler k follows its
-# chi(1.5, 2) prior and the shape its exponential one
+# chi(1.5, 2) prior and the shape its inverse gamma one
 set.seed(seedBase + 14L)
 xWide <- matrix(runif(nPrior * 8L), nPrior, 8L)
 wide <- dbarts(
@@ -1148,7 +1157,7 @@ expect_true(
     pAbove
 )
 wideShapes <- vapply(wideDraws, `[[`, numeric(1L), "shape")
-expect_true(ksP(wideShapes, "pexp", 0.1) > pAbove)
+expect_true(ksP(wideShapes, shapeProbability) > pAbove)
 
 # elapsed time sizes the engine calls the attempts are made in, and how they
 # are divided moves nothing: under one seed the draws are the same on a clock

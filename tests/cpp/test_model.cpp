@@ -9946,35 +9946,51 @@ static void testNBPolyaGammaShapeMoments(ext_rng*) {
   printf("ok: nb polya-gamma shape moments\n");
 }
 
-/// NBShapePrior: its draw's distribution, its density up to a constant with
-/// the Jacobian of log r in it, and the bound the prior passes with chance 1e-6.
+/// The log density of log r under the prior of a drawn shape, from R's gamma:
+/// 1 / r is gamma, so log r's is log(1 / r)'s.
+static double nbShapeLogPrior(double r) {
+  const double inverse = 1.0 / r;
+  return Rf_dgamma(inverse, NBShapePrior::concentration,
+                   1.0 / NBShapePrior::scale, 1) + std::log(inverse);
+}
+
+/// NBShapePrior: its draw's distribution, no draw past the largest r, which one
+/// in 360 would be if they were let through, and its density up to a constant,
+/// with the Jacobian of log r in it and none outside of its range.
 static void testNBShapePrior() {
-  const double a = NBShapePrior::concentration, scale = 1.0 / NBShapePrior::rate;
+  const double largest = NBShapePrior::largest;
+  auto below = [](double r) {
+    return Rf_pgamma(1.0 / r, NBShapePrior::concentration,
+                     1.0 / NBShapePrior::scale, 0, 0);
+  };
   ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
   ext_rng_setSeed(rng, 20261226u);
   checkUniform("model", "the nb shape's prior draw", [&] {
-    return Rf_pgamma(NBShapePrior::draw(rng), a, scale, 1, 0);
+    return below(NBShapePrior::draw(rng)) / below(largest);
   });
   ext_rng_destroy(rng);
   bool same = true;
-  const double atOne = NBShapePrior::logDensityOfLog(1.0, 0.0) -
-                       Rf_dgamma(1.0, a, scale, 1);
-  for (double r : {1e-8, 0.03, 0.7, 6.0, 40.0, 900.0}) {
-    const double logR = std::log(r);
-    same = same && std::fabs(NBShapePrior::logDensityOfLog(r, logR) - atOne -
-                             Rf_dgamma(r, a, scale, 1) - logR) < 1e-11;
-  }
-  check(same, "nb shape prior: the density of log r is the gamma's times r");
-  checkNear(Rf_pgamma(NBShapePrior::costBound(), a, scale, 0, 0) * 1e6, 1.0,
-            1e-6, "nb shape prior: the bound's tail is 1e-6");
+  const double atOne =
+    NBShapePrior::logDensityOfLog(1.0, 0.0) - nbShapeLogPrior(1.0);
+  for (double r : {1e-3, 0.03, 0.7, 6.0, 40.0, 900.0, largest})
+    same = same && std::fabs(NBShapePrior::logDensityOfLog(r, std::log(r)) -
+                             atOne - nbShapeLogPrior(r)) < 1e-11;
+  check(same, "nb shape prior: the density of log r is the inverse gamma's "
+              "times r");
+  bool noneOutside = true;
+  for (double r : {0.0, std::nextafter(largest, HUGE_VAL), HUGE_VAL})
+    noneOutside = noneOutside && NBShapePrior::logDensityOfLog(
+                                   r, std::log(r)) == -HUGE_VAL;
+  check(noneOutside, "nb shape prior: no density outside of its range");
   printf("ok: nb shape prior\n");
 }
 
 /// The step under a held fit against its conditional by quadrature, the
 /// reference the sum of the rows' own dnbinom logs: at conditionals about 0.2, 2
-/// and 40, with an offset, a mask and row counts, at counts all 0 and at every
-/// row out, where the conditional is the prior, the cdf of r at ten points across
-/// the conditional. The lag 1 autocorrelation of log r is under 0.1, so the
+/// and 40, with an offset, a mask and row counts, at counts no more spread than
+/// Poisson's, where the prior alone ends the conditional, at counts all 0 and at
+/// every row out, where the conditional is the prior, the cdf of r at ten points
+/// across the conditional. The lag 1 autocorrelation of log r is under 0.1, so the
 /// tolerance is about 6 standard errors.
 static void testNBShapeDraw() {
   const std::size_t n = 48;
@@ -9987,6 +10003,7 @@ static void testNBShapeDraw() {
   const Case cases[] = {{"r near 0.2", 0.2, 6.0, true},
                         {"r near 2", 2.0, 6.0, false},
                         {"r near 40", 40.0, 60.0, true},
+                        {"counts near Poisson", 1.0e6, 6.0, true},
                         {"counts all 0", 1.0, 0.0, true},
                         {"every row out", 1.0, -1.0, false}};
   ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
@@ -10019,13 +10036,13 @@ static void testNBShapeDraw() {
                       c.rowsVary ? weights.data() : nullptr};
     // the posterior of x = log r on a fine even grid
     const std::size_t numPoints = 60001;
-    const double from = -30.0, by = 40.0 / static_cast<double>(numPoints - 1);
+    const double from = -30.0, to = std::log(NBShapePrior::largest),
+                 by = (to - from) / static_cast<double>(numPoints - 1);
     std::vector<double> cdf(numPoints);
     double largest = -HUGE_VAL;
     for (std::size_t k = 0; k < numPoints; ++k) {
       const double x = from + by * static_cast<double>(k), r = std::exp(x);
-      double sum = Rf_dgamma(r, NBShapePrior::concentration,
-                             1.0 / NBShapePrior::rate, 1) + x;
+      double sum = nbShapeLogPrior(r);
       for (std::size_t i = 0; i < n; ++i)
         if (rows.isIn(i))
           sum += rows.weight(i) *
@@ -10070,8 +10087,8 @@ static void testNBShapeDraw() {
 
 /// The step where its numbers run out: a fit that is not finite keeps r and
 /// draws nothing; so large a log density that a slice's level rounds to it still
-/// ends; from the least and the largest r a state holds the step ends at a
-/// positive finite one; and a count of a million is one term, not a million.
+/// ends; from a far too small r and from the largest the step moves, to one a
+/// state holds; and a count of a million is one term, not a million.
 static void testNBShapeDrawEdges() {
   ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
   ext_rng* twin = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
@@ -10096,25 +10113,24 @@ static void testNBShapeDrawEdges() {
   check(kept && rngStreamsAgree(rng, twin),
         "nb shape draw: a fit that is not finite keeps r and draws nothing");
 
-  bool ends = true;
-  for (double r : {std::numeric_limits<double>::denorm_min(), 1e-300, maximumCount,
-                   1e300}) {
+  bool moves = true;
+  for (double r : {1e-300, NBShapePrior::largest}) {
     const double drawn = conditional.draw(rng, r, rows);
-    ends = ends && drawn > 0.0 && drawn <= DBL_MAX;
+    moves = moves && drawn != r && drawn > 0.0 && drawn <= maximumCount;
   }
-  check(ends, "nb shape draw: ends from the least and the largest r");
+  check(moves, "nb shape draw: moves from a far too small r and the largest");
 
-  // counts all 0 under a fit that says 148 a row: every r below the current
-  // one is in the slice, down to the least double
-  const std::vector<double> zeros(200, 0.0), high(200, 5.0);
+  // counts all 0, at 1e18 rows a value, under a fit that says 148 a row: the
+  // slice reaches 40 log units down, where the prior ends it
+  const std::vector<double> zeros(200, 0.0), high(200, 5.0), rowsEach(200, 1e18);
   NBShapeConditional flat;
-  flat.tallyCounts(zeros.data(), zeros.size(), nullptr, nullptr);
+  flat.tallyCounts(zeros.data(), zeros.size(), nullptr, rowsEach.data());
   double furthest = 0.0;
   for (int d = 0; d < 20; ++d) {
     const double from = NBShapePrior::start;
     const double to = flat.draw(rng, from, {zeros.data(), high.data(), nullptr,
                                             0.0, zeros.size(), nullptr,
-                                            nullptr});
+                                            rowsEach.data()});
     furthest = std::max(furthest, std::fabs(std::log(to / from)));
   }
   check(furthest > 5.0 && furthest <= 20.0,
@@ -10312,12 +10328,12 @@ static void testLogProductSumEdges() {
 /// The density a drawn shape's step reads against the prior's and the sum of the
 /// rows' own dnbinom logs, both less what r does not enter: over many fits, with
 /// counts small and to the thousands, a mask, weights, an offset, one row, tied
-/// rows, every row out, and means past the largest double, at shapes from 1e-12
-/// to 1e9.
+/// rows, every row out, and means past the largest double, at shapes from 1e-4 to
+/// the largest.
 static void testNBShapeDensityMatchesRowSums() {
   std::uint64_t savedRngState = rngState;
-  const std::vector<double> shapes = {1e-12, 1e-3, 0.2, 1.0,  7.3,
-                                      99.0,  101., 5e3, 1e6, 1e9};
+  const std::vector<double> shapes = {1e-4, 1e-3, 0.2, 1.0, 7.3,
+                                      99.0, 101., 5e3, 1e5, 1e6};
   double worst = 0.0, worstAt = 0.0;
   bool finite = true;
   for (int round = 0; round < 3000; ++round) {

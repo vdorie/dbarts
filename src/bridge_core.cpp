@@ -261,7 +261,7 @@ void refuseWeightedCountsOverCap(const char* caller, const double* weights,
                                  const double* y, size_t numObservations,
                                  double shape, bool drawsShape) {
   if (weights == NULL || y == NULL) return;
-  const double r = drawsShape ? bartcore::NBShapePrior::costBound() : shape;
+  const double r = drawsShape ? bartcore::NBShapePrior::start : shape;
   for (size_t i = 0; i < numObservations; ++i)
     if (weights[i] > 1.0 && weights[i] * (y[i] + r) > bartcore::maximumCount)
       refuseCountOverCap(caller, "nbinom", "'weights' times (y + r)",

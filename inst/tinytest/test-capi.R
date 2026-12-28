@@ -2100,9 +2100,9 @@ invisible(gc(FALSE))
 
 # a negative-binomial row of count w draws w (y + r) Polya-Gamma units a
 # sweep, so the flat response conduit holds a counted sampler to the cap
-# $setResponse states, r read as the number a drawn shape's prior passes with
-# chance 1e-6 (138); the counts reach the sampler through the bridge entry,
-# which the fitting functions do not yet open
+# $setResponse states, a drawn r read as the 2 a chain starts from; the counts
+# reach the sampler through the bridge entry, which the fitting functions do not
+# yet open
 countY <- as.double(rpois(n, 3))
 nbinomCounts <- dbarts(
   x,
@@ -2123,7 +2123,7 @@ expect_error(
   CALL(
     "capi_set_response",
     nbinomCounts$getPointer(),
-    replace(countY, 1L, 499870),
+    replace(countY, 1L, 499999),
     FALSE
   ),
   paste0(
@@ -2132,12 +2132,12 @@ expect_error(
   ),
   fixed = TRUE
 )
-# 2 (499860 + 138.2) is under it
+# 2 (499998 + 2) is not over it
 expect_equal(
   CALL(
     "capi_set_response",
     nbinomCounts$getPointer(),
-    replace(countY, 1L, 499860),
+    replace(countY, 1L, 499998),
     FALSE
   ),
   0L

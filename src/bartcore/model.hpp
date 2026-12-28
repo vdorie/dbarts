@@ -4542,8 +4542,8 @@ enum class WeightsReading { precision, frequency };
 /// The largest count any surface accepts, one bound for a negative-binomial
 /// response, a logistic count weight, a fixed negative-binomial shape and a
 /// multinomial row's trial total. A count of c can cost c Polya-Gamma draws per
-/// row per sweep, so the time a sweep takes grows with it without limit. A
-/// drawn shape is not held to it: NBShapePrior puts next to no weight there.
+/// row per sweep, so the time a sweep takes grows with it without limit. The
+/// prior of a drawn shape ends there too (NBShapePrior).
 inline constexpr double maximumCount = 1.0e6;
 
 /// Thrown from inside a Polya-Gamma latent refresh whose cancel function
@@ -7433,28 +7433,30 @@ private:
   std::array<double, ResidualDfPrior::gridSize> countConstants_{};
 };
 
-/// The prior a negative-binomial shape r is drawn under: a gamma on r > 0, an
-/// exponential at a concentration of 1. The spread of the counts beyond
-/// Poisson, relative to their mean, is 1 / sqrt(r).
+/// The prior a negative-binomial shape r is drawn under: an inverse gamma,
+/// brms's default, cut at the largest shape a sampler may hold, which leaves
+/// out 0.3 percent of it. The spread of the counts beyond Poisson, relative to
+/// their mean, is 1 / sqrt(r), so the prior reaches from counts far more spread
+/// than Poisson ones to counts all but Poisson.
 struct NBShapePrior {
-  static constexpr double concentration = 1.0;
-  static constexpr double rate = 0.1;
+  static constexpr double concentration = 0.4;
+  static constexpr double scale = 0.3;
+  static constexpr double largest = maximumCount;
   /// The r a chain that draws it starts from, near the prior's median.
-  static constexpr double start = 8.0;
+  static constexpr double start = 2.0;
 
   static double draw(ext_rng* rng) {
-    return ext_rng_simulateGamma(rng, concentration, 1.0 / rate);
+    for (;;) {
+      const double r = scale / ext_rng_simulateGamma(rng, concentration, 1.0);
+      if (r <= largest) return r;
+    }
   }
   /// The log density of log r, up to a constant, at \p r, whose log is
-  /// \p logR: the gamma's, and logR more for the Jacobian.
+  /// \p logR: the inverse gamma's, and logR more for the Jacobian; minus
+  /// infinity outside of (0, largest].
   static double logDensityOfLog(double r, double logR) {
-    return concentration * logR - rate * r;
-  }
-  /// The r the prior passes with chance 1e-6. It stands for the largest drawn
-  /// r where the cost of a fit is bounded ahead of it.
-  static double costBound() {
-    return 0.5 * ext_quantileOfChiSquared(1.0 - 1.0e-6, 2.0 * concentration) /
-           rate;
+    if (!(r > 0.0 && r <= largest)) return -HUGE_VAL;
+    return -concentration * logR - scale / r;
   }
 };
 
@@ -7513,8 +7515,8 @@ struct NBRows {
 ///   log p(r) + log r + sum_i w_i log[Gamma(y_i + r) / (Gamma(r) r^(y_i))]
 ///     - sum_i w_i (y_i + r) log(1 + mu_i / r).
 /// As r falls to 0 the likelihood falls as r to the number of positive counts,
-/// and is flat where there is none; as r grows it levels off at the Poisson's.
-/// The prior is proper at both ends, so r takes no bound.
+/// and is flat where there is none; as r grows it levels off at the Poisson's,
+/// so that on Poisson counts the prior alone says how far r goes.
 ///
 /// The first sum runs over the distinct positive counts, gathered when the
 /// counts, the rows in or their weights change (tallyCounts); the second is a
@@ -7574,9 +7576,10 @@ private:
   /// thousands of rows to 0.7 at 50.
   static constexpr double sliceWidth = 1.0;
   /// While the fits are still far from the counts the slice can reach hundreds
-  /// of log units down, and one draw over all of it can put r near the least
-  /// double: the limit keeps a draw within this many widths of the last. The
-  /// slice splits a limit at random, so it keeps the target at any limit.
+  /// of log units down, and one draw over all of it can put r far below any the
+  /// counts support: the limit keeps a draw within this many widths of the
+  /// last. The slice splits a limit at random, so it keeps the target at any
+  /// limit.
   static constexpr int sliceStepLimit = 20;
 
   void takeMeans(const NBRows& rows) {
@@ -7586,14 +7589,14 @@ private:
   }
 
   /// The log density of log r at \p r, up to a constant, over the rows whose
-  /// means are taken; minus infinity at an \p r no double holds. The rows' sum
+  /// means are taken; minus infinity where the prior's is. The rows' sum
   /// is taken in two, sum_i w_i y_i log(1 + mu_i / r) and r sum_i w_i log(1 +
   /// mu_i / r), so that both multiply by whole numbers, except at a row whose
   /// mu_i / r overflows, which reads eta_i.
   double logDensity(double r, const NBRows& rows) const {
-    if (!(r > 0.0 && r <= DBL_MAX)) return -HUGE_VAL;
     const double logR = std::log(r), inverse = 1.0 / r;
     double sum = NBShapePrior::logDensityOfLog(r, logR);
+    if (!(sum > -HUGE_VAL)) return sum;
     const LogRisingRatio risingRatio(r, logR);
     for (const Tally& t : tally_) sum += t.rows * risingRatio(t.count);
     LogProductSum<1> overCounts, overRows;

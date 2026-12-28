@@ -690,8 +690,9 @@ void enforceBinaryWeightPolicy(bartcore::ResponseKind kind,
 
 /// Errors where a row of count w > 1 would draw more than
 /// bartcore::maximumCount Polya-Gamma units per sweep: w (y + r) on nbinom,
-/// \p shape the fixed r, NBShapePrior::costBound() read instead where
-/// \p drawsShape.
+/// \p shape the fixed r. Where \p drawsShape, r is read as the one a chain
+/// starts from: a larger drawn r is not known ahead, and adds little time once
+/// it is far from the row's mean, where the draw is of pieces (drawPieces).
 /// At w = 1 today's caps on y and r stand. Null weights or y are a no-op.
 void refuseWeightedCountsOverCap(const char* caller, const double* weights,
                                  const double* y, std::size_t numObservations,

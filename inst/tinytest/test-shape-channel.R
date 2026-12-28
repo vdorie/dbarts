@@ -15,7 +15,7 @@
 # The ESTIMATED-r arm is mandatory and carries a NON-VACUITY measurement: under
 # a fixed r every draw repeats one number, so a slot written one sweep late, or
 # filled with a constant, is invisible there and visible only here. The fixed r
-# is deliberately 8, where an estimated one starts, so a slot filled with that
+# is deliberately 2, where an estimated one starts, so a slot filled with that
 # start stays green on the fixed arm and moves only on the estimated one.
 
 set.seed(2718L)
@@ -116,24 +116,24 @@ expect_true(length(unique(seriesEst2$slot[, 2L])) >= 2L)
 # chain counts
 
 seriesFix1 <- shapeSeries(
-  nbinomSamplerShapeChannel(1L, shape = 8),
+  nbinomSamplerShapeChannel(1L, shape = 2),
   5L
 )
 expect_true(!is.null(seriesFix1$slot))
 expect_equal(dim(seriesFix1$slot), c(5L, 1L))
 expect_true(all(is.na(seriesFix1$state)))
 expect_equal(seriesFix1$getter, seriesFix1$slot)
-expect_true(all(seriesFix1$slot == 8))
+expect_true(all(seriesFix1$slot == 2))
 
 seriesFix2 <- shapeSeries(
-  nbinomSamplerShapeChannel(2L, shape = 8),
+  nbinomSamplerShapeChannel(2L, shape = 2),
   5L
 )
 expect_true(!is.null(seriesFix2$slot))
 expect_equal(dim(seriesFix2$slot), c(5L, 2L))
 expect_true(all(is.na(seriesFix2$state)))
 expect_equal(seriesFix2$getter, seriesFix2$slot)
-expect_true(all(seriesFix2$slot == 8))
+expect_true(all(seriesFix2$slot == 2))
 
 # --- a MULTI-sample run: the within-run sample stride and the chain-major
 # slab, neither of which a run(0, 1) driver exercises. The last recorded draw

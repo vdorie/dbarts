@@ -195,8 +195,8 @@ struct SamplerShape {
   /// "thresholds" channel, present only when nonzero; internal, invisible to
   /// dbarts.h.
   std::size_t numOrdinalThresholds;
-  /// Whether an nbinom shape is drawn rather than fixed, so that its prior
-  /// bounds it (NBShapePrior::costBound); internal, invisible to dbarts.h.
+  /// Whether an nbinom shape is drawn rather than fixed; internal, invisible to
+  /// dbarts.h.
   bool drawsShape;
   /// Saved samples the tree store holds, 0 when keepTrees is off.
   std::size_t savedTreeCapacity;

@@ -99,10 +99,15 @@
       the mean count, and the variance is \eqn{\mu + \mu^2 / r}{mu + mu^2 / r}
       for shape \eqn{r}. A larger shape is closer to Poisson; \eqn{r} is
       \code{size} in \code{rnbinom} and \code{theta} in MASS and mgcv.
-      \code{NULL} estimates it, under an exponential prior with rate 0.1
-      (mean 10). A positive number holds it there. The trees can take up some
+      \code{NULL} estimates it, under the default prior of brms, an inverse
+      gamma with shape 0.4 and scale 0.3, cut at \eqn{10^6}{1e6}: half of it
+      lies below 2.1, and 90 percent between 0.18 and 640. A positive number
+      holds it there. The trees can take up some
       of the extra spread in the counts, so an estimated shape tends to be
       somewhat too large; predictions of new counts are not affected.
+      Counts that are close to Poisson say only that the shape is large: its
+      draws are then spread over several powers of ten, and predictions of new
+      counts hardly change with them.
       A fit takes longest where the counts and a fixed \eqn{r} are both
       large: at \eqn{r = 10^4}{r = 1e4}, a thousand sweeps over a thousand
       observations take about 2 seconds at counts near 5 and about 40 at

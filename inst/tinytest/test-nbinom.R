@@ -473,7 +473,9 @@ muHat <- fitted(fitRec)
 expect_true(mean(abs(muHat - muRec)) < 0.6)
 # at means near 1, r is barely identified (the variance mu + mu^2 / r is
 # close to mu); at the mixing gate's means, about 8, it is, and the draws
-# leave the cold start of 8 and bracket rTrue
+# leave the start of 2 and bracket rTrue. The seed keeps the counts what they
+# are when the fit above draws otherwise
+set.seed(4243)
 yRec8 <- rnbinom(nRec, size = rTrue, mu = 8 * muRec)
 fitRec8 <- bart(
   xRec,
@@ -488,7 +490,7 @@ fitRec8 <- bart(
 rBand <- quantile(fitRec8$shape, c(0.025, 0.975), names = FALSE)
 expect_true(rBand[1L] <= rTrue && rTrue <= rBand[2L])
 expect_true(abs(mean(fitRec8$shape) - rTrue) < 2)
-expect_true(mean(fitRec8$shape == 8) < 0.5)
+expect_true(mean(fitRec8$shape == 2) < 0.5)
 
 # --- type synonyms: "response" and "link" are the predict.glm spellings of
 # "ev" and "bart", accepted here exactly as on a "bart" fit ---

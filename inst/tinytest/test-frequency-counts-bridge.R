@@ -61,29 +61,28 @@ expect_error(
   fixed = TRUE,
   info = "nbinom: y = 999,999 at a count of 2 is refused"
 )
-# a drawn r is read as the number its prior passes with chance 1e-6, 138.2; a
-# fixed one as itself
-middle <- replace(y, 1L, 499870)
+# a drawn r is read as the 2 a chain starts from; a fixed one as itself
+middle <- replace(y, 1L, 499999)
 twice <- replace(rep(1, n), 1L, 2)
 expect_true(
   created(
     counts$model,
-    withCounts(replace(y, 1L, 499860), twice),
+    withCounts(replace(y, 1L, 499998), twice),
     "nbinom"
   ),
-  info = "nbinom: a drawn r takes 2 (499860 + 138.2)"
+  info = "nbinom: a drawn r takes 2 (499998 + 2)"
 )
 expect_error(
   create(counts$model, withCounts(middle, twice), "nbinom"),
   capText,
   fixed = TRUE,
-  info = "nbinom: a drawn r is capped at its prior's bound"
+  info = "nbinom: a drawn r is read as the one a chain starts from"
 )
 fixed <- counts$model
-fixed@shape <- 3
+fixed@shape <- 1
 expect_true(
   created(fixed, withCounts(middle, twice), "nbinom"),
-  info = "nbinom: a fixed r of 3 takes 2 (499870 + 3)"
+  info = "nbinom: a fixed r of 1 takes 2 (499999 + 1)"
 )
 expect_error(
   create(counts$model, withCounts(y, replace(rep(1, n), 2L, 0.5)), "nbinom"),
@@ -170,7 +169,7 @@ modelWith <- function(sampler, family) {
 shaped <- dbarts::dbarts(
   x,
   y,
-  family = dbarts::dbartsFamilies$nbinom(shape = 3),
+  family = dbarts::dbartsFamilies$nbinom(shape = 1),
   control = control,
   n.trees = 5L
 )
@@ -180,7 +179,7 @@ expect_error(
   shaped$setModel(modelWith(shaped, dbarts::dbartsFamilies$nbinom())),
   capText,
   fixed = TRUE,
-  info = "nbinom: $setModel to a drawn r (bound 50) at y = 499,975 and a count of 2 is refused"
+  info = "nbinom: $setModel to a drawn r (read as 2) at y = 499,999 and a count of 2 is refused"
 )
 expect_error(
   shaped$setModel(
@@ -194,13 +193,13 @@ expect_true(
   tryCatch(
     {
       shaped$setModel(
-        modelWith(shaped, dbarts::dbartsFamilies$nbinom(shape = 10))
+        modelWith(shaped, dbarts::dbartsFamilies$nbinom(shape = 0.5))
       )
       TRUE
     },
     error = function(e) FALSE
   ),
-  info = "nbinom: $setModel to a fixed r of 10 at a count of 2 (999,970) is taken"
+  info = "nbinom: $setModel to a fixed r of 0.5 at a count of 2 (999,999) is taken"
 )
 
 # multinomial: the counts slot's row totals times the weights
