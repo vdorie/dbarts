@@ -127,7 +127,7 @@ fit <- fitTo(scaled)
 fit$fit$setForestBasis(2L, ~ I(d$x2 * perUnit))
 expect_silent(predict(fit, rows))
 # nor does an update that stops
-expect_error(fit$fit$setForestBasis(2L, letters[1:2]))
+expect_error(fit$fit$setForestBasis(2L, letters[1:2]), "multiplies numbers")
 expect_silent(predict(fit, rows))
 
 # levels, put back in another order, and two forests at once
