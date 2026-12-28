@@ -13,7 +13,7 @@
 #                      new rows, the log of their expected count at exposure 1,
 #                      and the log of the probability the true distribution gave
 #                      to each new count
-#   shape              where one shape made the data, or NA
+#   shape              where one shape made the data, Inf for Poisson, or NA
 #   treatment, scored, fTreated, fUntreated
 #                      with effects: the predictor that is the treatment, the
 #                      training rows the average is over, and those rows' log
@@ -52,7 +52,7 @@ countSet <- function(x, f, shape, n, offset = NULL, zero = NULL, one = shape) {
     offsetNew = offset[-fit],
     fNew = f[-fit],
     logTrue = logTrue[-fit],
-    shape = if (length(one) == 1L && is.finite(one)) one else NA_real_
+    shape = if (length(one) == 1L && !is.na(one)) one else NA_real_
   )
 }
 
