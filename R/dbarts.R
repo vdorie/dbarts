@@ -1136,6 +1136,7 @@ dbarts <- function(
     handed <- matchedCall[["control"]]
     matchedCall$control <- control <- handed@control
   }
+  refuseAtAsData(formula, data)
   # a data object as handed over, which a forest's basis is read against
   dataObject <- NULL
   if (!missing(formula) && inherits(formula, "dbartsData")) {
