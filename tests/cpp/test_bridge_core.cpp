@@ -389,7 +389,7 @@ void testValueRefusals(Samplers& samplers) {
     "e: family \"nbinom\" requires 'weights' times (y + r) no larger than "
     "1000000; each unit of a count is a Polya-Gamma draw per sweep",
     "bridge: weighted counts meet the cap");
-  // where r is drawn its prior's bound, 138.2, stands for it
+  // where r is drawn the 2 its chain starts at stands for it
   const double ones[2] = { 1.0, 1.0 };
   auto drawnShape = [&](double weight) {
     return [&ones, weight] {
@@ -398,13 +398,13 @@ void testValueRefusals(Samplers& samplers) {
                                                    true);
     };
   };
-  checkAccepted(drawnShape(7180.0),
+  checkAccepted(drawnShape(333333.0),
                 "bridge: weighted counts under the cap pass at a drawn shape");
-  checkRefused(drawnShape(7190.0), DBARTS_INVALID_ARGUMENT,
+  checkRefused(drawnShape(333334.0), DBARTS_INVALID_ARGUMENT,
                "e: family \"nbinom\" requires 'weights' times (y + r) no larger "
                "than 1000000; each unit of a count is a Polya-Gamma draw per "
                "sweep",
-               "bridge: weighted counts at a drawn shape read the prior's bound");
+               "bridge: weighted counts at a drawn shape read where r starts");
 
   auto policy = [](ResponseKind kind, double weight) {
     return [kind, weight] {
