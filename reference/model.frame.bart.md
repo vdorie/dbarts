@@ -166,7 +166,7 @@ fit <- bart(y ~ . - x2, d, n.trees = 5, n.samples = 10, n.burn = 10,
             n.chains = 1, n.threads = 1, verbose = FALSE)
 formula(fit)
 #> y ~ x1 + g
-#> <environment: 0x55e1040a1098>
+#> <environment: 0x55b3aeff77e0>
 head(model.frame(fit))
 #>             y          x1 g
 #> 1  0.07141219 0.467115116 1

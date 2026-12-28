@@ -64,15 +64,17 @@ model frame. On the matrix interface it is given a data frame of the
 response, `y`, each predictor in a column under its own name, and
 `(weights)` and `(offset)` where there are any. It must return those
 columns. The results are in the order of the rows returned.
-`na.action(fit)` is the record the function left of the rows it dropped,
-or one made from the row names.
+`na.action(fit)` is a record of the rows it left out, made from the row
+names or, where those were lost, from the function's own record.
 
 Something the function is not given, such as a forest's `basis` given as
 a vector or an `offset` given as a list, is matched to the rows returned
 by their row names. So the function should keep the row names, not put
-them back on rows it has sorted or left out, and not repeat rows.
-Without the names the rows are taken to be all of them, in order, if no
-value that was there has changed; otherwise the call stops.
+them back on rows it has sorted or left out, leave rows out with
+`na.omit`, and not repeat rows. If the rows were numbered again, they
+are taken to be the ones that the function's record leaves, as `na.omit`
+makes one, or all of them if none is gone, in order. That needs every
+value that was there to be unchanged; otherwise the call stops.
 
 A forest's `basis` that names a predictor the function changed uses the
 values it returned.
