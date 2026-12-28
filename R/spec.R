@@ -1765,7 +1765,7 @@ resolveSamplerSpec <- function(
       "Student-t residuals" = !is.null(residDf),
       "'variance'" = !is.null(varianceColumns),
       "storage = \"single\"" = identical(control@storage, "single"),
-      "test predictors" = !is.null(data@x.test)
+      "test predictors" = dataHasTestRows(data)
     )
     if (any(unsupported)) {
       stop(
