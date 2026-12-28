@@ -12040,6 +12040,12 @@ The coordinator's reading: a column named `bart` written plainly, which main dro
 Not built (board: stan4bart-bart-inside).
 Record: scratch/close-out-2026-12-27/rulings.md; check/C9.md there. Marked: ruled by the maintainer, 2026-12-27. [dec-B1090]
 
+**stan4bart fits lme4's us() and diag() group terms as lme4 does, for any predictor**
+lme4 2.0 (2026-03) names the covariance of a group term, and its NEWS recommends `diag()` over `||`. 0.0-13 stopped on `us()` and fitted `diag(x | g)` as the correlated `(x | g)` with no message; main stops on `us()`, `diag()`, `cs()` and `ar1()` and names a replacement, which for `diag()` of a factor or poly() is another model. Shown: (a) keep; (b) `us()`, and `diag()` where every predictor is one numeric column; (c) `us()` and `diag()` of anything, `cs()` and `ar1()` still stopping, recommended. The maintainer, 2026-12-27: "(c)"
+The rule: `us(x | g)` is `(x | g)`, and `diag(x | g)` gives each column of the term's model matrix a variance of its own and no correlation, a factor's columns included, the model lmer fits for the same formula. The coordinator's reading: `diag(..., hom = TRUE)`, one variance for all columns, stops with the two others and says that there is no counterpart. The alternatives were (a) and (b). The cost is an estimated 50 to 80 lines of R; no draw of a fit that works today moves.
+Not built (board: stan4bart-us-diag). See also: [dec-B1090].
+Record: scratch/close-out-2026-12-27/rulings.md; check/C7.md there. Marked: ruled by the maintainer, 2026-12-27. [dec-B1091]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
