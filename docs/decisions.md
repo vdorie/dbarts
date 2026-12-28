@@ -6540,7 +6540,7 @@ The plan's calls, each with its alternative:
 3. [Coordinator] The board item is met by intervals at new rows that cover at their stated rate over data drawn from the model, in leaves within `max.leaf.size`; a leaf past 256 rows stays a constant and the help says so. The alternative was another model for large leaves.
 4. [Coordinator] `$predict` right after `$setPredictor` is a board item of its own. The alternative was to mend it here.
 5. [Builder] `predict` draws nothing and takes no new argument, and at a training row's place returns that row's draw. The alternatives were drawing from R's stream, as brms, and a smooth curve that keeps today's gap at training rows.
-Record: board gp-prediction-variance (355616251); scratch/gp-prediction-variance/ledger.md, plan.md, math.md, for-maintainer.md; scratch/gp-basis-leaves/prompt.md. Marked: calls 1 to 5 wait on the ruling on Gaussian-process leaves (dec-B1085), 2026-12-27. [dec-A723]
+Record: board gp-prediction-variance (355616251); scratch/gp-prediction-variance/ledger.md, plan.md, math.md, for-maintainer.md; scratch/gp-basis-leaves/prompt.md. Marked: calls 1 to 5 void, the leaves they concern come out of 1.0-0 (dec-B1098), 2026-12-27. [dec-A723]
 
 **stan4bart's names that came from Stan are "parametric": the calls made**
 Under dec-B1066. On stan4bart's main (pull request 56, at 1fb6214). The element of `skip`, the `type` of `extract()` and `fitted()` and the component of a fit are named `parametric`; `stan` works for one release with a warning once a session. No draw moves, and old fits read the same. Each with its alternative:
@@ -6790,6 +6790,7 @@ Record: docs/design/multinomial-mutation-arc.md. Marked: mine. [dec-B21]
 
 **Gaussian-process leaves ship with no users**
 The Gaussian-process leaf model, in which a leaf holds a smooth function rather than a constant, stays in 1.0-0 although nothing outside the package uses it. The alternative was cutting it before the release. Keeping it freezes 773 lines of engine code, a factorization whose cost is cubic in leaf size, and a manual page into the release. The maintainer ruled to keep it while flagging that whether it belongs in 1.0 is a conversation still owed.
+Revised by [dec-B1098]: they come out of 1.0-0.
 Record: docs/plans/pre-review-cleanup.md. Marked: mine. [dec-B22]
 
 **Single-precision residual storage is optional**
@@ -12082,6 +12083,13 @@ For predictive draws at new rows stan4bart runs the fit's `weights` expression o
 The rule: (a). A function that gives the training rows' own values at new rows still draws at weight 1 with a warning, in both. The alternative was (b). The cost is that stan4bart runs a user's function six times a fit (0.0-13: seven); dbarts keeps to one run at the fit (dec-B351), or the question comes back to the maintainer.
 stan4bart's side is built (dec-A733's entry and before it); dbarts' is not (board: new-rows-weight-tables, with the two rare terms in which stan4bart takes the training rows' weights with no message). See also: [dec-B901], [dec-B1060], [dec-B351].
 Record: scratch/close-out-2026-12-27/rulings.md; check/C113.md and C110.md there. Marked: ruled by the maintainer, 2026-12-27. [dec-B1097]
+
+**Gaussian-process leaves come out of 1.0-0, and what comes after them is designed from the ground up**
+`gp()` fits a smooth function in each leaf with fixed lengthscales, turns a leaf past 256 rows into a constant, and predicts far from the data with no spread. 0.9-34 has no `gp()`, and none of the consumers uses it beyond one stan4bart test. An independent referee, asked by the maintainer to judge the design proposed in its place (learned lengthscales, one model at every leaf size, a chosen number of points), found it partly standard, sound once repaired, and desirable mainly where a smooth surface differs between groups; in its small simulations ordinary BART beside one Gaussian process had less error for a surface with covariate effects (.44 against .61). Shown: (a) keep `gp()` and build the repaired design; (b) keep it as built and mend the predictions; (c) take it out of 1.0-0, then study both models and build what wins, recommended and then withdrawn as a recommendation, since the referee had not said that it should go; (d) take it out and build BART beside one Gaussian process for 1.0-0. The maintainer, 2026-12-27: "We can take it out for now, but I don't want to just "study both models and build what wins" - I want this to have a proper ground up design."
+The rule: that. The alternatives were (a), (b) and (d), and (c)'s contest of two models. The cost is that 1.0-0 has no Gaussian process and that built and tested engine code goes; git keeps it.
+The coordinator's reading: the code goes, not the name alone, since a design from the ground up owes nothing to it; `linear()` leaves stay; the design is work for after 1.0-0 ("for now"), begins with the maintainer, and takes the referee's report and the earlier trials as evidence, not as its answer.
+Not built (board: gp-leaves-out, gp-design). Revises [dec-B22]. The plan of [dec-A723] is dropped with the leaves it mends. See also: [dec-B1085], [dec-B237], [dec-B366].
+Record: scratch/close-out-2026-12-27/rulings.md; scratch/gp-independent/report.md. Marked: ruled by the maintainer, 2026-12-27. [dec-B1098]
 
 ## C. Agent-made decisions with no identified cost
 
