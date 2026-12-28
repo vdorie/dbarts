@@ -60,9 +60,12 @@ own programs; `PLAN.md` there says what each was for.
 
 `bounds.tex`, "Bounds on the Polya-Gamma density, and the exact draws and decisions that rest on them" (2026-12-26),
 is a standalone note: the closed-form bounds and the left series of src/bartcore/pgbounds.hpp, why a decision made
-through them is exact with its rounding, the rejection draw from an inverse Gaussian, the split of a real shape and
-the mean draw of src/bartcore/pgdraw.hpp. Whoever changes a constant or an edge of those bounds starts there. Two
-independent referees checked it over ten rounds (`reports/referee7-bounds.md`, `reports/referee8-bounds.md`).
+through them is exact with its rounding, the rejection draw from an inverse Gaussian, a row's draw as a sum of
+independent parts and the mean draw of src/bartcore/pgdraw.hpp. Whoever changes a constant or an edge of those bounds
+starts there. Two independent referees checked it over ten rounds (`reports/referee7-bounds.md`,
+`reports/referee8-bounds.md`). A third checked the sum of parts (`reports/referee10-parts.md`) and wrote its proposition
+and proof as they stand. Summing draws of smaller shape is published (Windle, Polson and Scott); the size of the parts and
+the bound on what their close calls change are the project's own.
 
 `quick-test.tex`, "A test in plain doubles ahead of the Polya-Gamma rejection draw's decision: a proof that no draw
 changes" (2026-12-26), rests on it: the test (`decideQuickly`) settles a try only as the enclosures settle it. Its last
@@ -151,6 +154,8 @@ cc -O2 -o termbench $B/termbench.c -lm
   in the step and the choice between the draws.
 - `reports/referee9-quick-test.md`: the referee's report on the argument of quick-test.tex. Its six corrections are in the
   note and the tests, and two of its proofs replace longer ones.
+- `reports/referee10-parts.md`: the referee's report (2026-12-28) on drawing a row as a sum of rejection draws. Its proposition
+  replaces the one first written, and the corrections it asks for are in bounds.tex and p1.tex.
 - `reports/review-quick-test.md`: the review of the test, its code and both notes as built. Its repairs are in them, but
   for a timed test of the cost (its F4), left out because a build without the quick test draws the same and only
   takes longer.

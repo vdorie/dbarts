@@ -204,11 +204,12 @@ put to the maintainer in Section~\ref{sec:maint}, not settled here.
 
 The latent step runs at the start of each sweep, after the per-sweep hook and before the trees. $\mathcal M$ is
 the set of rows marked by setters since their last fresh draw. $\mathrm{Fresh}(b,\psi)$ is an exact draw at any
-$b>0$, as built under dec-B954: the mean draw where $\mathrm{fl}(b|\psi|)\ge2^{222}$, one rejection draw of the
-whole shape in the region where it needs few tries (region (I)), and otherwise the package's sum of $\lfloor
-b\rfloor$ exact $\PG(1,\psi)$ draws plus an exact rejection draw of the fraction (the S2 bounds note). A rejection
-try is accepted with probability $(1+e^{-|\psi|})^{-b}$, times $e^{-b|\psi|/2}>1-2^{-21}$ under the Levy form, at
-least $0.49$ at a fraction, so the draw ends with
+$b>0$, as built under dec-B954: the mean draw where $\mathrm{fl}(b|\psi|)\ge2^{222}$; where $|\psi|\ge2.25$ and $b>1$
+(region (I)), the sum of exact rejection draws of parts of $b$, each of shape at most
+$\max(1,\lfloor\frac14e^{|\psi|}\rfloor)$; and otherwise the package's sum of $\lfloor
+b\rfloor$ exact $\PG(1,\psi)$ draws plus an exact rejection draw of the fraction (\texttt{bounds.tex}). A rejection
+try at shape $b'$, a part's or the fraction's, is accepted with probability $(1+e^{-|\psi|})^{-b'}$, times
+$e^{-b'|\psi|/2}>1-2^{-21}$ under the Levy form, at least $0.77$ at a part and $0.49$ at a fraction, so each draw ends with
 probability one. In binary64 a proposal that rounds to $0$ ends it untested at $s=2^{-1074}$, the smallest double:
 under the Levy form the test at the value raised to $s$ carries the tilt $e^{-\tau}$, $\tau=\psi^2s/2$, which can be $0$
 to rounding and would reject every try. This moves the draw's distribution by less than $2^{-43}$ in $\TV$. The
@@ -227,7 +228,7 @@ fits and offset with $\omega$ integrated out; $\mathit{moved}\gets(r'\neq r)$; $
 \For{each active row $i$} \Comment{rows are conditionally independent; any order}
   \State $b_i\gets$ the row's shape (nbinom: $y_i+r$); $\psi_i\gets$ its log-odds (nbinom: $\eta_i-\log r$)
   \If{$i\notin\mathcal M$ \textbf{and not} $\mathit{moved}$ \textbf{and} the step costs less at $(b_i,|\psi_i|)$,
-  outside Fresh's mean-draw region and region (I)} \Comment{dec-B636, dec-B954}
+  outside Fresh's mean-draw region} \Comment{dec-B636, dec-B954}
      \State $\omega_i\gets\textsc{RowStep}(\omega_i,b_i,\psi_i)$
   \Else \Comment{marked by a setter or setState, $r$ moved, or the step's region not met}
      \State $\omega_i\gets\mathrm{Fresh}(b_i,\psi_i)$; clear $i$'s mark

@@ -38,8 +38,8 @@ explicitly at every $b>0$ and $x>0$ (Section~\ref{sec:left}), and that its first
 \item that a comparison decided through such bounds, rounded outward in binary64, is decided as exact arithmetic would
 (Sections~\ref{sec:decide} to~\ref{sec:lgamma});
 \item two draws that keep no state: the mean, where the distribution is narrower than the spacing of the doubles
-(Section~\ref{sec:mean}), and an exact rejection draw from an inverse Gaussian, for a whole shape or for the fraction
-left when whole units are drawn apart (Section~\ref{sec:ig}).
+(Section~\ref{sec:mean}), and an exact rejection draw from an inverse Gaussian, and a row's draw as a sum of such
+draws or of whole units and one of them (Section~\ref{sec:ig}).
 \end{itemize}
 The accept-or-keep step that also uses the bounds is the subject of the proof that \texttt{build.py} makes, cited as
 \emph{the step's proof}; the contour evaluator of $\log f$ and $\log q$ is that of \texttt{s1-evaluator.tex}, cited as
@@ -57,7 +57,8 @@ rest is the project's own, among it the bounds of Lemma~\ref{lem:rho} and Lemma~
 $q$; the explicit ranges in which the series' partial sums are bounds (\cite[Proposition~5 and Corollary~6]{wps} show, at
 $b\ge1$, that the terms decrease past an index found at run time); that the first term bounds the density at every $x>0$
 and $b>0$, which \cite[Figure~1]{wps} observe numerically for $b$ from 1 to 4, so that the inverse Gaussian alone is an
-envelope; the draw of a fraction below 1; and the rounding.
+envelope; the draw of a fraction below 1; the size of the parts a large shape is drawn in, about $\frac14e^{|\psi|}$, and the
+bound on what their close calls change; and the rounding.
 
 \paragraph{Notation.} $d_k=2\pi^2(k-\frac12)^2$; $\sigma=\psi^2/2$ for the double $\psi$; $C=d_1+\sigma=
 \frac{\pi^2}2+\frac{\psi^2}2$, a real number; $\lambda(a)=\log\cosh a$. $\PG(b,\psi)\overset d=\sum_{k\ge1}G_k/(d_k+
@@ -637,21 +638,17 @@ $U$ uniform on $(0,1)$, independent of each other and of the past; stop when $U\
 value has density $f=\mathrm{PG}(b,\psi)$ and is independent of everything drawn before
 given $(b,\psi)$; each proposal stops with probability exactly $1/M$, $(1+e^{-|\psi|})^{-b}$ under the inverse
 Gaussian and $(2\cosh(|\psi|/2))^{-b}$ under the L\'evy form, which differ by a factor $e^{b|\psi|/2}<1+2^{-20}$ where
-the L\'evy form is used. So the number of proposals is geometric with mean $M$. Under (A1) and (A2) the program's
-$\fl(b\,\mathrm{log1p}(e^{-|\psi|}))$, which its choice of draw compares, is within a relative $2^{-49}$ of the real
-$b\log(1+e^{-|\psi|})$, where that and $e^{-|\psi|}$ are at least $2^{-1021}$.
+the L\'evy form is used. So the number of proposals is geometric with mean $M$.
 \end{proposition}
 \begin{proof}
 $f=Mq\,g$ by Proposition~\ref{prop:ig} (with the tilt, $f=M\ell_{b^2/4}h$), and $0\le g\le1$ by
 Theorem~\ref{thm:fzero}, so $0\le h\le1$ too. For a measurable $A$, $P(Y\in A,U\le g(Y))=\int_Aq\,g=M^{-1}\int_Af$; so
 each proposal stops with probability $1/M$, and the stopped value, the first success of independent trials, has
-density $f$ and does not depend on anything drawn before. As $\log(1+t)$ is concave and 0 at 0, a
-relative change of $t>0$ changes it by no more than that; so the exponential, $\mathrm{log1p}$ and the product bring
-relative errors of at most $4u$, $4u$ and $u$, together below $16u=2^{-49}$.
+density $f$ and does not depend on anything drawn before.
 \end{proof}
 
 \paragraph{Close calls.} A try whose comparison no enclosure decides can reject the proposal and draw again, or end the
-draw and keep the row's previous value. Let $d(y)$ be the probability that $U\le g(y)$ and the try is undecided, and
+row's draw and keep its previous value. Let $d(y)$ be the probability that $U\le g(y)$ and the try is undecided, and
 $c=\int q\,d$. The first way draws from the density proportional to $q\,(g-d)$; the second has that density as its stationary
 one, since each update ends either in such a draw or in a keep, whatever the row's value. With $f=Mqg$,
 \[
@@ -660,31 +657,104 @@ one, since each update ends either in such a draw or in a keep, whatever the row
 \]
 and $c$ is at most the probability of a close call at a try.
 
-\begin{proposition}[The split]\label{prop:split}
-Let $0<b<2^{52}$, $n=\lfloor b\rfloor$ and $\varphi=b-n\in[0,1)$, computed exactly in binary64 ($n\le b<n+1\le2n$ when $n\ge1$,
-so $b-n$ is exact by Sterbenz's lemma). Let $W\sim\PG(n,\psi)$ ($W=0$ at $n=0$) and $F\sim\PG(\varphi,\psi)$
-($F=0$ at $\varphi=0$) be independent and independent of the row's previous value. Then $W+F\sim\PG(b,\psi)$. If $F$
-is drawn by Proposition~\ref{prop:igreject} and a try no enclosure decides is a close call that keeps the
-row's previous value $\omega$, the update's kernel is $P(\omega,\cdot)=\alpha\tilde\pi+(1-\alpha)
-\delta_\omega$ with $\alpha\in(0,1]$ and $\tilde\pi$ not depending on $\omega$, so $\tilde\pi$ is its unique
-stationary distribution, and $\tilde\pi$ is within $2Mc/(1-Mc)$ of $\PG(b,\psi)$ in total variation, with
-$M=(1+e^{-|\psi|})^\varphi\le2^\varphi$, or $M=(2\cosh(|\psi|/2))^\varphi\le2^\varphi e^{2^{-21}}$ under the
-L\'evy form, and $c$ the close-call probability per try.
+\begin{proposition}[A sum of independent parts]\label{prop:split}
+Let $0<b<2^{52}$ and let $p\ge1$ be a whole double or $+\infty$, a function of $\psi$ alone. Put $m=\lceil b/p\rceil$ ($1$ at
+$p=\infty$), $b_1=\dots=b_{m-1}=p$ and $b_m=b-(m-1)p\in(0,p]$.
+\begin{enumerate}[label=(\alph*)]
+\item \emph{The shapes.} The loop $r\gets b$; while $r>0$: take a part of shape $\min(p,r)$, $r\gets r-\min(p,r)$, makes no rounding
+error in binary64: it takes exactly the parts $b_1,\dots,b_m$ and ends. If $m\ge2$ then $b_m\ge2^{-52}$.
+\item \emph{The sum.} If $X_i\sim\PG(b_i,\psi)$ are independent, and independent of the row's previous value, then
+$\sum_iX_i\sim\PG(b,\psi)$. So the sum of $m$ draws by Proposition~\ref{prop:igreject} is exactly $\PG(b,\psi)$ if every
+comparison is decided.
+\item \emph{Close calls.} Let a try that no enclosure decides end its part, and let the row then keep its previous value $\omega$,
+whichever part it was. For part $i$ let $M_i$ be the $M$ of Proposition~\ref{prop:igreject}, $c_i=\int q\,d$ and $c_i'\ge c_i$ the
+chance that a try is undecided, with $M_ic_i<1$. The update's kernel is $P(\omega,\cdot)=\alpha\tilde\pi+(1-\alpha)\delta_\omega$, where
+\[
+\alpha=\prod_{i=1}^m(1-\gamma_i),\quad\gamma_i=\frac{M_ic_i'}{1+M_i(c_i'-c_i)}\le M_ic_i',\qquad
+\tilde\pi=\tilde p_{b_1}*\dots*\tilde p_{b_m},
+\]
+$\tilde p_{b_i}$ the density proportional to $q\,(g-d)$ at part $i$. Neither $\alpha$ nor $\tilde\pi$ depends on $\omega$; both are
+functions of $(b,\psi)$. At fixed $(b,\psi)$, $\tilde\pi$ is the only stationary distribution if $\alpha>0$, and in total variation,
+$\sup_A|\cdot|$,
+\[
+\mathrm{TV}\bigl(\tilde\pi,\PG(b,\psi)\bigr)\le1-\prod_{i=1}^m(1-M_ic_i)\le\sum_{i=1}^mM_ic_i.
+\]
+\item \emph{Drawing again.} If a close call discards every part and all are drawn again, until no part has one, the value is a draw from
+$\tilde\pi$, independent of the row's previous value. So it is if only the part with the close call is drawn again.
+\item \emph{The chain.} For every $\omega$, $\mathrm{TV}(P(\omega,\cdot),\PG(b,\psi))\le1-\prod_i(1-M_ic_i')\le\sum_iM_ic_i'$, where each $M_ic_i'\le1$. So a
+sweep whose rows are drawn this way differs from the sweep with exact draws by at most the sum of that over its rows, and $N$ sweeps from the same
+start by at most the sum over all $N$. If $\omega$ is itself a draw of $\PG(b,\psi)$, as at an unmarked row of a chain at its
+target, one update moves that distribution by at most $\sum_iM_ic_i$.
+\item \emph{The rounding of the sum.} Added in turn, the computed parts give $\hat S$ with
+$|\hat S-\sum_iY_i|\le\gamma_{m+7}\sum_iY_i+m2^{-1072}$, $Y_i$ the exact values that Proposition~\ref{prop:igdraw} compares each part
+with.
+\end{enumerate}
+The same holds, with $c_i=c_i'=0$ at each, when some parts are drawn with no close call, as the split's are: $\lfloor b\rfloor$ units of
+$\PG(1,\psi)$ and one rejection draw of $b-\lfloor b\rfloor$, which is $p=1$; (f) then takes a unit's own error in place of $\gamma_8$.
 \end{proposition}
 \begin{proof}
-The Laplace transform of $\PG(b,\psi)$ is $\prod_{k\ge1}(1+t/d_k)^{-b}$, $d_k=2(k-\frac12)^2\pi^2+\psi^2/2$
-\cite[eq.~(6) and Section~2.3, which states the closure under convolution]{psw}; the product of the transforms at
-$n$ and $\varphi$ is the transform at $b$, and a Laplace transform determines a distribution on $[0,\infty)$. The
-sum of $n$ independent $\PG(1,\psi)$ draws is $\PG(n,\psi)$ by the same fact. Each sweep either ends in a close call,
-with probability $1-\alpha$ that depends on $(\varphi,\psi)$ only, and keeps $\omega$, or returns $W+F'$, $F'$ the
-accepted try, whose distribution $\tilde p_\varphi$ (proportional to $q(g-d)$, Proposition~\ref{prop:igreject})
-does not depend on $\omega$; so $\tilde\pi=\PG(n,\psi)*\tilde p_\varphi$ and $\int\tilde\pi(d\omega)P(\omega,A)=
-\alpha\tilde\pi(A)+(1-\alpha)\tilde\pi(A)$. Uniqueness: $P(\omega,\cdot)\ge\alpha\tilde\pi$ (Doeblin). Convolution with
-$\PG(n,\psi)$ does not increase total variation, and $\tilde p_\varphi$ is within $2Mc/(1-Mc)$ of $\PG(\varphi,\psi)$
-by the paragraph above.
+(a) If $p\ge b$ there is one part, $r=b$, and $r-r=0$. Otherwise $p<2^{52}$. Let $\epsilon\le\frac12$ be the spacing of the doubles at $b$, a
+power of two, so $b$ is a multiple of $\epsilon$ and $b<2^{53}\epsilon$. A whole number is a multiple of $\epsilon$. So every $r=b-jp\ge0$
+is a multiple of $\epsilon$ below $2^{53}\epsilon$, which is a double, and the subtraction that forms it is exact. The last part is
+$\min(p,r)=r$, and $r-r=0$ ends the loop. If $m\ge2$, $b>p\ge1$, so $\epsilon\ge2^{-52}$, and $b_m>0$ is a multiple of $\epsilon$.
+
+(b) The Laplace transform of $\PG(b,\psi)$ is $\prod_{k\ge1}(1+t/d_k)^{-b}$, $d_k=2(k-\frac12)^2\pi^2+\psi^2/2$
+\cite[eq.~(6) and Section~2.3, which states the closure under convolution]{psw}. The product of the transforms at $b_1,\dots,b_m$ is
+the transform at $b$, and a Laplace transform determines a distribution on $[0,\infty)$. $p$ is fixed given $\psi$, and the
+parts' normals, uniforms and words are fresh ones, so the parts are independent given $(b,\psi)$ and the row's previous value.
+
+(c) A try of part $i$ is accepted, as decided, with probability $1/M_i-c_i$ and is undecided with probability $c_i'$; else the
+part tries again. So the part ends in a close call with probability $\gamma_i=c_i'/(1/M_i-c_i+c_i')$, and otherwise at a value with density
+$\tilde p_{b_i}$, both free of $\omega$ and of the other parts. The parts being independent, none has a close call with
+probability $\alpha$, and given that their values are independent with densities $\tilde p_{b_i}$: the sum has distribution $\tilde\pi$.
+Whether the remaining parts are drawn after a close call changes nothing, their values being discarded. Then
+$\int\tilde\pi(d\omega)P(\omega,A)=\alpha\tilde\pi(A)+(1-\alpha)\tilde\pi(A)$, and $P(\omega,\cdot)\ge\alpha\tilde\pi$ (Doeblin) gives
+uniqueness.
+
+For the distance, let $f_{b_i}=M_iq\,g$ be the density of $\PG(b_i,\psi)$. As $d\ge0$,
+$(1-M_ic_i)\tilde p_{b_i}=M_iq\,(g-d)\le f_{b_i}$. So the joint density of the parts under $\PG$ is at least $\kappa=\prod_i(1-M_ic_i)$ times that under
+$\tilde p_{b_1},\dots,\tilde p_{b_m}$, and $\PG(b,\psi)\ge\kappa\tilde\pi$ for their sums. For every $A$,
+$\tilde\pi(A)-\PG(b,\psi)(A)\le(1-\kappa)\tilde\pi(A)\le1-\kappa$, and the supremum of the left side is the total variation.
+
+(d) The attempts are independent and alike, and the value is that of the first with no close call: by (c), $\tilde\pi$. Drawn part by part, each ends
+at a value from $\tilde p_{b_i}$, independently.
+
+(e) Drive the exact draw and the program with the same randomness. They agree unless the exact draw meets a try that is undecided. In part $i$
+it makes $M_i$ tries on average, and whether a try is reached does not depend on that try, so the chance is at most $M_ic_i'$; the
+parts are independent. Two chains so driven agree until the first such try. If $\omega\sim\PG(b,\psi)$, the updated value has
+distribution $\alpha\tilde\pi+(1-\alpha)\PG(b,\psi)$, and (c) applies.
+
+(f) The parts are nonnegative, the first addition is to 0, and each of the other $m-1$ has a relative error of at most $u$ and none
+below $2^{-1022}$, where sums of doubles are exact. So $\hat S=\sum_i\hat y_i(1+\theta_i)$, $|\theta_i|\le\gamma_{m-1}$, and
+$|\hat y_i-Y_i|\le\gamma_8Y_i+2^{-1073}$ (Proposition~\ref{prop:igdraw}). As $m<2^{52}$, $\gamma_{m-1}<1.01$, and the factors
+combine to $\gamma_{m+7}$.
 \end{proof}
 
-The update keeps no state of its own, and the fraction's draw takes on average at most $2^\varphi e^{2^{-21}}$ tries.
+\paragraph{The parts the rule takes.} For $b>1$ and $|\psi|\ge2.25$ the rule takes $p=\max(1,\lfloor\frac14E\rfloor)$, $E$ the
+library's $e^{|\psi|}$: a whole double at least 2, or $+\infty$ where $E$ overflows. The error in $E$ can move $p$ to a neighbor, which
+(a) to (f) allow. With $b_ie^{-|\psi|}\le\frac14(1+2^{-50})$ and $\log(1+t)\le t$,
+\[
+M_i=(1+e^{-|\psi|})^{b_i}\le e^{b_ie^{-|\psi|}}<1.2841,
+\]
+times $e^{b_i|\psi|/2}<1+2^{-20}$ where a small last part takes the L\'evy form. So a row takes at most $1.2841\,m$ tries on average and
+\[
+\sum_iM_ic_i'\le1.2841\,m\max_ic_i'.
+\]
+Every part has $0<b_i<2^{52}$ and $\fl(b_i|\psi|)\le\fl(b|\psi|)<2^{222}$, so Propositions~\ref{prop:ig} to~\ref{prop:igzero} hold for each. In a
+sum of two parts or more, $p\ge2$ and $b>2$, so the last part is at least $2^{-51}$: above the $1.1\times10^{-18}$ from which the closed
+form's close calls at $y\ge9$ need $U$ below about $2^{-53}$, and far above the shapes at which a proposal rounds to 0.
+
+Measured with the program's own enclosures, $c'$ is at most $1.0\times10^{-14}$ at parts of shape up to 1,000, $1.6\times10^{-14}$
+to $10^6$ and $4\times10^{-14}$ at any shape. These are means over proposals, not proven bounds. So $\sum_iM_ic_i'$ is about
+$1.3\times10^{-14}m$ at parts of shape up to 1,000: $5\times10^{-12}$ at $m=400$ and $4.4\times10^{-10}$ at $m=34{,}000$. It says nothing once $m$ is about
+$10^{14}$, which $b<2^{52}$ allows ($m$ reaches $2^{51}$) and no fit could draw.
+
+\paragraph{The uniform's grid.} The uniform that picks a part's root is a multiple of $2^{-32}$. Coupled with a uniform on $(0,1)$ it
+picks the other root with probability at most $2^{-32}$ a try, besides the rounding of Proposition~\ref{prop:igdraw} and a chance of
+$10^{-14}$ from the normal (\texttt{unit-draw.tex}), so about
+$1.2841\cdot2^{-32}m$ in a row. The sum of units has the same kind of error, $10\cdot2^{-32}+10^{-12}$ in distribution function for each of
+$\lfloor b\rfloor$ units (\texttt{unit-draw.tex}), and there are at most $\lceil b/2\rceil$ parts. (f)'s rounding likewise is within the
+$b2^{-53}$ allowed there for forming a sum of units, besides $\gamma_8$ for the parts themselves.
 
 \paragraph{Deciding a try, with bounded work.} The comparison $U\le g(y)$ is decided as in Theorem~\ref{thm:decide} with
 $\log g(y)$ in the place of $\log r$: accepted when its lower end is at least $\min(0,\log^+U^+)$, rejected when its upper
@@ -721,7 +791,7 @@ $\gamma_k=ku/(1-ku)$:
 \item the computed choice of root differs from the exact one only where $|U(1+x_1)-1|\le\gamma_8$, for a given $z$ an
 interval of $U$ of length at most $2\gamma_8$.
 \end{enumerate}
-So the row's draw is the exact draw rounded, to within 8 units in its last place (2 units of $2^{-1074}$ below
+So a draw is the exact draw rounded, to within 8 units in its last place (2 units of $2^{-1074}$ below
 $2^{-1022}$), except where the computed choice of root differs. There it is the exact draw for a uniform within
 relative $\gamma_8$ of $U$: a backward-error standard, which every binary64 sampler that branches on a uniform meets,
 not the forward standard of the mean draw. The uniform of the root's choice is one 32-bit word, a multiple of $2^{-32}$, so for a given $z$ the interval of (b) holds
