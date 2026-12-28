@@ -138,7 +138,7 @@ Two functions read `object$sigma` where they must read the surface.
 scale is per draw AND per observation; training rows always have `s.train`, and at `newdata` the
 choice is to refuse, mirroring the ppd wording, or read the replay, [`predict.bart`](../../R/generics.R)
 parking `sqrt(variance)` on `attr(result, "s")` for every type including the `"bart"` one
-[`survivalProbabilities.bart`](../../R/bart.R) asks for. RECOMMEND the replay where available, the refusal
+[`survivalProbabilityDraws`](../../R/bart.R) asks for. RECOMMEND the replay where available, the refusal
 where not - it needs saved trees.
 
 [`dbartsDrawLatents`](../../R/augmentation.R), the exported replay of `AFTResponse::refreshLatents`, takes

@@ -75,7 +75,7 @@ dec-B231's rule, in the maintainer's words: "re-derive if no values are present 
 and if values are supplied, use them. If explicit arguments are given, we could then follow them directly."
 
 - Creation: `dbarts()`, `bart()`, `bart2()`, `dbartsSpec()`, `new("dbartsSampler", control, model, data)`,
-  and the sampler `samplePriorPredictive` makes from `sampler$data`. Each record the data object carries is
+  and the sampler `$samplePriorPredictive()` makes from `sampler$data`. Each record the data object carries is
   used; an absent one is derived. The fitting functions take a `dbartsData` object as it is (`dbartsData()`
   returns one unchanged), so `bart(s$data)` and `dbarts(s$data)` carry the sampler's record; a formula and a
   frame build a fresh object, which derives as now. A record that does not fit the data is refused, naming

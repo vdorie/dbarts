@@ -153,7 +153,7 @@ and `"trees"`, and `predict(type = "forest")`. One function reads the argument,
   labels: `forest<i>` is taken where the number is, and any other string is refused.
 - The margins of a fit keep their names, `forest1`, `forest2`; a label is mapped to its position and never
   matched against them. What comes back is what the position gives, to the bit, and nothing is renamed by
-  label. `extract(type = "trees")` and `plotTree` hand their forest to the sampler.
+  label. `extract(type = "trees")` hands its forest to the sampler.
 
 A list given forest by forest is read by position. A name on an entry of `predict(bases = )` or of
 `$setLeafPrior(forests = )`, since replaced by `$setForest`, which selects a forest as the readers do, must be that position's label or `forest<i>`, and any other is refused, so that a

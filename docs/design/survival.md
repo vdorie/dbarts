@@ -17,6 +17,10 @@ count is refused; a fit whose projected peak memory exceeds the machine's physic
 once per session, before its rows are built, and runs
 ([`warnHazardMemory`](../../R/dbarts.R)), at creation and at a sampler's
 `$setData`.
+The curves are asked for by `type = "survival"` of `predict` and `extract`
+(2026-12, dec-B1088), over the internal
+[`survivalProbabilityDraws`](../../R/bart.R); the exported generic
+`survivalProbabilities` this document first gave them is gone.
 First survival families for 1.0-x. Companion to the roadmap in
 docs/plans/archive/survival-models.md and the extensions table in
 docs/design/core-generalization.md ("Survival (AFT, discrete-time hazard),
@@ -132,10 +136,9 @@ them be decided one at a time.
    - survival curve S(t | x) = 1 - Phi((log t - E[log T | x]) / sigma)
      needs the per-draw sigma, already exposed (fit$sigma / getSigmas).
      One small R helper combines the lp draws with the sigma draws over
-     a user time grid, rather than overloading predict with a type
-     argument, and stays out of the engine. It is the S3 generic
-     survivalProbabilities, with a bart method that refuses a non-aft
-     fit. It returns DRAWS
+     a user time grid, and stays out of the engine. It is reached by
+     type = "survival" of predict and extract, which a fit that is not a
+     survival fit refuses. It returns DRAWS
      (draws x times x observations; a chain margin under combineChains =
      FALSE) per the package's extract-draws / fitted-mean /
      ci.level-interval tiers, computed in the uncombined convention
@@ -604,17 +607,16 @@ The new reporting step is the survival curve
 S(t | x) = prod_{k<=t} (1 - h(k | x)), a cumulative product of
 (1 - hazard) over the periods up to t.
 
-**survivalProbabilities: same entry point and shape, DIFFERENT evaluation
-path than aft's.** The generic ([`survivalProbabilities`](../../R/generics.R)) gains a hazard branch in
-survivalProbabilities.bart, keyed on the hazard $family token beside
-the aft gate ([`survivalProbabilities.bart`](../../R/bart.R)), computing S by cumulative hazard products
+**type = "survival": same entry point and shape, DIFFERENT evaluation
+path than aft's.** [`survivalProbabilityDraws`](../../R/bart.R) has a hazard branch, keyed on
+`$periods`, beside the aft one, computing S by cumulative hazard products
 instead of the log-normal tail. The SHAPE convention matches aft's
 exactly - draws x times x observations, a chain margin under
 combineChains = FALSE, the extract-draws / fitted-mean / ci.level tiers -
 so the two survival families share ergonomics. The EVALUATION cannot
 mirror aft's training path, though: aft's newdata = NULL path reads one
 stored linear predictor per subject (extract type = "bart",
-sample = "train", [`survivalProbabilities.bart`](../../R/bart.R)) because every subject has exactly
+sample = "train", [`survivalProbabilityDraws`](../../R/bart.R)) because every subject has exactly
 one row, but the hazard training design is RAGGED - subject i has only
 t_i rows, so its stored training fits stop at its own event/censoring
 period and cannot supply h(k | x_i) beyond it. A full-horizon S(t | x_i)
@@ -625,12 +627,12 @@ keepTrees UNCONDITIONALLY (the predict.bart guard, [`refuseWithoutTrees`](../../
 where aft's training-data path never needs it. Requested `times` are grid
 periods; S cumulates (1 - h) through each. Both quantities are thus
 available: per-period hazards via the ordinary binary predict/extract,
-survival curves via survivalProbabilities.
+survival curves via type = "survival".
 
 **Test data expands too (settled).** A test subject has no observed event
 time, so it expands to the FULL grid - one row per requested period - the
 period column binned against the shared training cut grid (identical bins
-by construction, data-store.md). survivalProbabilities' `times` argument
+by construction, data-store.md). The `times` argument
 sets the horizon; the default is the training grid's periods.
 
 ### 5. The reduction gate (primary correctness gate)
@@ -682,7 +684,7 @@ distinct observed times), the N' guard refusal, offset/weight
 replication, a
 logit-hazard fit's probability channel equal to plogis of its latent
 (locking the marker design's link dispatch, section 4), and the
-survivalProbabilities shape (draws x times x obs) and monotonicity (S in
+survival curves' shape (draws x times x obs) and monotonicity (S in
 [0, 1], non-increasing in t). (iii) A recovery test: simulate discrete-time
 survival data from a known baseline hazard and covariate effect, fit, and
 check the recovered hazards / S(t | x) against truth - the family-level

@@ -130,7 +130,8 @@
       count, plus a copy of the training data, and adds about 4 MB to a
       saved file.
       \code{keepTrees = FALSE} drops them, and then
-      \code{\link{survivalProbabilities}} refuses.
+      the survival curves of the training subjects and of new ones are
+      refused.
 
       A subject is at risk for one row a period, so on the default grid with
       distinct times the rows grow as the square of the subjects (1,000

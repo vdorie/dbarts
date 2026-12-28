@@ -796,7 +796,7 @@ samples `predict` replays, so it answers at a state no recorded sweep produced;
 the test arm rebuilds the test product before reporting, that product being
 maintained only at a recorded sweep.
 
-With it, `samplePriorPredictive(type = "ppd")` no longer refuses a heteroscedastic
+With it, `$samplePriorPredictive(type = "ppd")` no longer refuses a heteroscedastic
 sampler: it draws the variance forest from its prior beside the mean forest and
 adds `s(x) eps` at the rows being predicted. The ruling that folded the accessor
 into the SBC slice, and the contract it landed with, are recorded in the landing

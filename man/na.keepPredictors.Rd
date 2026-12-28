@@ -73,8 +73,7 @@ na.keepPredictors(object, \dots)
 }
 \section{At Prediction}{
   Every \code{predict} method on a fit (\code{\link{predict.bart}} and
-  \code{\link{bart}}'s four own classes) and
-  \code{\link{survivalProbabilities}} take an \code{na.action} for
+  \code{\link{bart}}'s four own classes) takes an \code{na.action} for
   \code{newdata}, defaulting to this function; \code{NULL} applies no
   action, which on new data gives the default's result, and \code{getOption("na.action")} is never consulted.
 
@@ -138,9 +137,9 @@ na.keepPredictors(object, \dots)
   and with the rows dropped it is that of the call on the rows kept (except
   for a multinomial fit on a matrix of counts, whose own rows draw a count
   vector each where \code{newdata} draws one category), and a
-  single missing value is always an error. \code{survivalProbabilities}
-  answers a missing value in the \code{offset} it is given for the fit's own
-  subjects in the same way. The sampler's own
+  single missing value is always an error. \code{extract(type = "survival")}
+  takes an \code{offset} and an \code{na.action} too, for the fit's own
+  subjects, and works in the same way. The sampler's own
   \code{predict}, \code{predictForests} and \code{getTrees} methods take no
   \code{na.action}, keep the default, and check no per-row
   \code{offset.test} for a missing value at all: an \code{NA} there reaches
@@ -153,8 +152,7 @@ na.keepPredictors(object, \dots)
 }
 \seealso{
   \code{\link{na.omit}}, \code{\link{na.exclude}}, \code{\link{naresid}},
-  \code{\link{bart}}, \code{\link{dbartsData}},
-  \code{\link{survivalProbabilities}}
+  \code{\link{bart}}, \code{\link{dbartsData}}
 }
 \examples{
 df <- data.frame(y = c(1, NA, 3, 4), x = c(1, 2, NA, 4))

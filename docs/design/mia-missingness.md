@@ -180,7 +180,7 @@ column's rule keeps it in its pool words.
 - Predict (dec-B34): the sampler's predict, predictForests and
   getTrees(newdata) refuse a test NA in a training-complete column
   (refuseTestMissingness). The fit-level predict methods and
-  survivalProbabilities take na.action (resolvePredictRows): the
+  extract(type = "survival") take na.action (resolvePredictRows): the
   default keeps that refusal, na.pass returns NA for those rows, and
   na.omit, na.exclude (which pads) and na.fail act on any NA. A
   prediction with no row left runs one placeholder training row and

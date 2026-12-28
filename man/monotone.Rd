@@ -53,7 +53,7 @@ monotone(directions, prior = c("joint", "leaf"))
   \code{"joint"} is the default because in a simulation study the two
   priors fit alike, and \code{"joint"} never counts leaf orderings while
   sampling, so its moves are never slow. (Drawing leaf values from the prior,
-  as \code{samplePriorPredictive} does, counts under either prior.) Under
+  as the sampler's \code{\link{samplePriorPredictive}} does, counts under either prior.) Under
   either prior a constrained fit takes several times the time per sweep of
   the same fit without the constraint: 4.5 to 8.5 times in that study.
 

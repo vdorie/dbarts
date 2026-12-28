@@ -117,7 +117,7 @@ call taken today moves a draw.
   [`padOmittedRows`](../../R/data.R), [`padPredictedRows`](../../R/data.R).
 - R, offsets: [`evaluateOffsetArgument`](../../R/data.R), [`predictTermOffset`](../../R/generics.R),
   [`formulaTermOffset`](../../R/data.R), the data object's `offset.argument` attribute;
-  [`refuseWithoutTestSubjects`](../../R/bart.R) for a fit with no test set.
+  retired: [`refuseWithoutTestSubjects`](../../R/bart.R) for a fit with no test set.
 - R, partial dependence: [`pdbart.rowSampler`](../../R/partialDependence.R), [`pdbart.frame`](../../R/partialDependence.R)
   (drops 0-weight and masked rows), [`pdbart.storedOffset`](../../R/partialDependence.R),
   [`pdbart.gridOffset`](../../R/partialDependence.R), [`pdbart.refuseNewdataOffset`](../../R/partialDependence.R),

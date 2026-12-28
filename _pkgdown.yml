@@ -38,13 +38,8 @@ reference:
   - forest
   - varianceForest
   - dbartsAugmentation
-  - samplePriorPredictive
   - sparseFactor
   - updatePredictorPerObservationJointly
-- title: Survival
-  desc: Accelerated failure time survival curves.
-  contents:
-  - survivalProbabilities
 - title: Diagnostics
   desc: >
     Convergence summaries, and calibration of a sampler composed around one.
@@ -62,7 +57,6 @@ reference:
   contents:
   - dbarts-embedding
   - na.keepPredictors
-  - plotTree
   - makeModelMatrixFromDataFrame
   - dbartsMixedMatrix
   - guessNumCores

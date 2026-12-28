@@ -64,7 +64,7 @@ scale it holds, and the plots label it.
   [`preparePredictRows`](../../R/data.R) coding rows and offsets as
   `predict.lm` does. Coded rows replay through
   [`predictCodedTest`](../../R/dbarts.R).
-- Survival: [`survivalProbabilities.bart`](../../R/bart.R) and
+- Survival: retired: [`survivalProbabilities.bart`](../../R/bart.R) and
   [`hazardSurvivalProbabilities`](../../R/bart.R). The latter expands every
   subject to every period and holds draws x subjects x periods at once, which
   does not run at ordinary sizes on a fine period grid; pdbart replays in

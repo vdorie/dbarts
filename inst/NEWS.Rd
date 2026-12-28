@@ -575,7 +575,7 @@
             \code{\link{dbartsData}}). A
             sampler created from a data object uses what it records and
             derives the rest, so \code{new("dbartsSampler", ...,
-            sampler$data)} and \code{samplePriorPredictive(sampler)} are made
+            sampler$data)} and \code{sampler$samplePriorPredictive()} are made
             on the sampler's cut points and response range, where 0.9-34
             derived them again from the data. A new fit, \code{dbarts(sampler$data)},
             \code{bart(sampler$data)} or \code{dbartsSpec(sampler$data)},
@@ -836,9 +836,7 @@
       \item \code{predict} with no \code{newdata} returns each \code{type}
             at the training rows from the draws the fit stored, on every
             family and without saved trees (0.9-34 stopped); an
-            \code{offset} given there replaces the fit's own. So does
-            \code{survivalProbabilities} (it refused an \code{offset}
-            without \code{newdata}).
+            \code{offset} given there replaces the fit's own.
       \item \code{pdbart} and \code{pd2bart} take \code{type}
             (\code{"auto"}: the link scale, 0.9-34's, except the mean
             response on hurdle fits and survival at the median survival
@@ -901,10 +899,11 @@
             \code{Surv} response), \code{"hazard"} and
             \code{"hazard.logistic"} (discrete-time survival), and
             \code{"hurdle.lognormal"} (a non-negative response with exact
-            zeros, \code{bart} only). \code{\link{survivalProbabilities}}
-            gives survival-curve draws from a survival fit, at the training
-            subjects, at \code{newdata} or, with \code{sample = "test"}, at
-            the test subjects the fit stored. A hazard sampler's
+            zeros, \code{bart} only). On a survival fit
+            \code{type = "survival"} gives draws of the probability of
+            surviving past each of \code{times}: \code{predict} at
+            \code{newdata}, and \code{extract} at the training subjects or,
+            with \code{sample = "test"}, at the test subjects the fit stored. A hazard sampler's
             \code{$setData} takes data built from a \code{Surv} response and
             spreads it onto the sampler's own periods as \code{dbarts}
             does, a time past the last period leaving its subject censored
@@ -1210,8 +1209,8 @@
             number per forest and \code{"leaf.prior.sd"} a list of each
             forest's \code{sd}, named by the forests' labels. A fit stores the \code{k} its
             sampler recorded, the \code{leaf.prior} it ran under and the
-            scalars it held \code{fixed}. \code{\link{plotTree}} plots a
-            tree directly from a fit. \code{\link{samplePriorPredictive}}
+            scalars it held \code{fixed}. The sampler's
+            \code{$\link{samplePriorPredictive}()}
             draws from a model's prior before fitting it, by default at
             the training rows in full, their offset and, on a binomial or
             multinomial count sampler, their trials, and at one trial a

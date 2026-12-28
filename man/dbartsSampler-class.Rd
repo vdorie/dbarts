@@ -58,10 +58,13 @@
 \alias{\S4method{setVarianceForest}{dbartsSampler}}
 \alias{\S4method{installTrees}{dbartsSampler}}
 \alias{\S4method{sampleNodeParametersFromPrior}{dbartsSampler}}
+\alias{samplePriorPredictive}
+\alias{\S4method{samplePriorPredictive}{dbartsSampler}}
 \alias{\S4method{startThreads}{dbartsSampler}}
 \alias{\S4method{stopThreads}{dbartsSampler}}
 \alias{\S4method{storeState}{dbartsSampler}}
 \alias{\S4method{setState}{dbartsSampler}}
+\alias{plotTree}
 \alias{\S4method{plotTree}{dbartsSampler}}
 \description{
   A reference class object that contains a Bayesian Additive Regression Trees sampler in such a way that it can be modified, stopped, and started all while maintaining its own state.
@@ -77,6 +80,10 @@
 \S4method{sampleTreesFromPrior}{dbartsSampler}(updateState = NULL)
 \S4method{sampleLeafParametersFromPrior}{dbartsSampler}(updateState = NULL)
 \S4method{sampleVarianceForestFromPrior}{dbartsSampler}(updateState = NULL)
+\S4method{samplePriorPredictive}{dbartsSampler}(
+  x.test = NULL, n.samples = 200L, type = c("ev", "ppd"),
+  offset.test = NULL, n.threads = control@n.threads
+)
 \S4method{growFromRoot}{dbartsSampler}(n.sweeps = 2L, updateState = NULL)
 \S4method{copy}{dbartsSampler}(shallow = FALSE)
 \S4method{show}{dbartsSampler}()
@@ -199,6 +206,8 @@
   }
   \item{x.test}{
     A new matrix, data frame, or sparse-bearing test set (the column types accepted by \code{\link{dbartsData}}), of the number of columns equal to that in the current model; a numeric matrix is taken only where every predictor column is numeric, and is refused by name on a sampler with a factor column, whose test rows come as a data frame (the same holds for \code{predict} on a fit). A data-frame/sparse \code{x.test} is coded against the training levels; \code{setTestPredictor} and \code{setTestPredictorAndOffset} then install it as a resident, whole-object replacement of the test set (see \code{column}), while \code{predict} and \code{predictForests} route its rows through the trees off that same storage, retaining nothing.
+
+    For \code{samplePriorPredictive}, the rows at which to evaluate the drawn forests, in the form \code{predict} takes. \code{NULL} (the default) draws at the sampler's own training rows in full: their predictors, the training offset unless \code{offset.test} is given, and on a binomial or multinomial count sampler each row's trials (see \code{type}).
   }
   \item{offset}{
     A numeric vector of length equal to that with which the sampler was created, or \code{NULL}. A matrix of one column or of one row that holds those values is read as the vector, for the \code{weights} of \code{setWeights} and \code{setForestWeights}, \code{offset.test} and a \code{y} with one value for each row as well, and any other matrix is an error. In every method a matrix of the \pkg{Matrix} package is read as the ordinary matrix is. \code{setOffset} changes the offset of the training rows only; the test rows keep theirs, which \code{setTestOffset} changes (see \sQuote{Test offset after creation} in \code{\link{dbarts}}).
@@ -212,9 +221,48 @@
     A numeric vector of length equal to that of the test matrix, or \code{NULL} for no offset; a missing value is refused. Can be missing for \code{setTestPredictorAndOffset}, which then does as \code{setTestPredictor} does: the sampler keeps the test offset it has, and test rows that have none draw without the offset of the training rows, which the next \code{run} says once (see \sQuote{Test offset after creation} in \code{\link{dbarts}}). Refused, by name, for \code{predictForests}: an offset shifts the combination of the forests, exactly as the response transform's shift does, and neither is any one forest's own total.
 
     For \code{setCategoryTestOffset}, a multinomial sampler's \eqn{n_{\mathrm{test}} \times K}{nTest x K} per-category test shift, or \code{NULL} to clear one: the recorded test channel becomes \eqn{\mathrm{softmax}(f_{\mathrm{test}} + o_{\mathrm{test}})}{softmax(f_test + o_test)}, formed where the training blend forms its own. The test fits enter no likelihood, so this moves the reported test probabilities and nothing else. Its rows are the CURRENT test rows, so replacing those rows while it is installed is refused rather than silently reinterpreted - clear it first - and out-of-sample \code{predict} does not read it at all, taking its own matrix for the rows it is given. Mirrored into the sampler's data. For \code{predict} on a multinomial sampler, likewise a per-category matrix, one row per PREDICTED row: a flat vector is refused there for the same reason, and a sampler holding either resident category offset refuses an unnamed call rather than reporting the offset-free surface, which an explicit all-zero matrix asks for on purpose. Column names, when present, are matched to the sampler's category names (the column names of its counts; \code{"1"}, ..., \code{"K"} when it has none): a permutation is reordered by name and other names are refused, except that a sampler without count column names reorders a permutation of its indices and ignores other names. Unnamed columns stay positional.
+
+    For \code{samplePriorPredictive}, a numeric offset added to the forest sum, as in \code{predict}; recycled to the number of rows of \code{x.test} if of length 1, or \code{NULL} (the default):
+    none with an \code{x.test}, and the sampler's training offset without one, a given value then
+    replacing it, as one value or one per training row. On a multinomial sampler it is \code{predict}'s matrix of category offsets, one
+    row per row of \code{x.test} and one column per category; with an \code{x.test}, a sampler
+    carrying a category offset requires it (an all-zero matrix for the offset-free surface).
+  }
+  \item{n.samples}{
+    For \code{samplePriorPredictive}, a positive integer, the number of independent prior draws to return.
+  }
+  \item{type}{
+    For \code{samplePriorPredictive}, what to draw. \code{"ev"} draws \eqn{E[y \mid x]}{E[y | x]} under the prior, matching what
+    \code{\link{extract}} and \code{predict} call \code{"ev"}: the forest sum on the response scale
+    for a gaussian or Student-t sampler; the link-transformed probability for a probit or logistic
+    one; the mean count \eqn{\exp(\eta)}{exp(eta)} for a negative-binomial one, the center and
+    \code{offset.test} inside \eqn{\eta}{eta}; the \eqn{K}{K} category probabilities for an
+    ordinal or multinomial one. \code{"ppd"} adds the observation model on top: gaussian noise
+    with sigma freshly drawn from its own prior for each sample; for Student-t, sigma times
+    \eqn{t_\nu}{t_nu} noise at the family's df, or at the sample's df drawn from its prior when the
+    df is estimated; a bernoulli draw from the \code{"ev"} probabilities for a binary sampler, and for a
+    binomial one the successes out of each training row's trials, or out of one trial at a row of
+    \code{x.test}, whose trials are unknown, as \code{predict} draws at a new row given no weights; a
+    negative-binomial count at the sample's shape, fixed or drawn; an integer category code
+    \eqn{1, \ldots, K}{1, ..., K} for an ordinal sampler, and for a multinomial one whose response was
+    written as a factor; a count vector for a multinomial sampler whose response was written as a
+    count matrix, at each training row's trials, or of one trial at a row of \code{x.test}. A
+    \code{$setResponse}, which on a multinomial sampler takes a count matrix, makes the response one
+    written as a count matrix. On an aft (survival) sampler the draw is on the log-time
+    scale (the model fits \eqn{\log T}{log T}), and on a heteroscedastic one the noise is drawn at
+    a prior draw of that observation's own \eqn{s(x)}{s(x)} rather than at a scalar sigma.
+    With no \code{x.test}, the noise at each training row is drawn as the posterior \code{"ppd"} draws
+    it. A precision-weighted gaussian or Student-t sampler draws sd
+    \eqn{\sigma / \sqrt{w}}{sigma / sqrt(w)} at a row of weight \eqn{w}{w}. A row of weight 0, or one
+    the sampler's active-row mask leaves out, is \code{NA} on every family, under either reading of
+    the weights, as the posterior's draw at it is; for a count-vector draw (a multinomial sampler
+    whose response was written as a count matrix) the \code{NA} runs across the row's categories.
+    Frequency weights, which count copies of an observation, scale nothing: each draw is one
+    observation. Rows of an \code{x.test} are drawn at unit weight, as \code{predict} does given no
+    weights.
   }
   \item{n.threads}{
-    For \code{predict} and \code{predictForests}, a per-call worker count that
+    For \code{predict}, \code{predictForests} and \code{samplePriorPredictive}, a per-call worker count that
     does not persist, defaulting to the sampler's own (the \code{n.threads} of
     its \code{\link[=dbartsControl]{control}} object, fixed at creation). The
     replay is partitioned by (chain, saved draw), each partition writing its
@@ -252,7 +300,7 @@
     The mask does not ride a sampler's saved \code{state} - the state carries derived quantities and no raw conditioning vector - so, exactly as \code{setForestWeights}'s per-forest weight is, it is held as a column of the sampler's data, \code{(active)} in \code{model.frame(sampler$data)}, that \code{getPointer}, \code{setState} and \code{copy} all reinstall on every re-creation: a masked sampler saved and reloaded goes on masked, and a caller never reinstalls it by hand. The mask goes where the data go: \code{sampler$setData(sampler$data)} keeps it, and a new sampler made from the sampler's data (\code{\link{dbarts}}, \code{\link{dbartsSpec}}, \code{bart}, \code{rbart_vi}) starts with it, its scale read over the rows kept as an \code{active} handed to creation reads it; \code{xbart} takes it as a weight of 0 on those rows, in every fold's fit and loss, as \code{dbartsData(..., weights = )} does. What the mirror cannot do is travel with the state itself. Installing a stored state into a DIFFERENT sampler object leaves that object's own mask in force, whatever the donor's was - a destination that never had one stays unmasked and computes different draws while \code{statesAgree} still reports agreement - since the state holds no mask for the restore to re-derive against. Conversely, the latents DO ride the state, and under an installed mask they are stale at every inactive row for a skipping family, so two samplers at the same posterior state but different mask histories carry different stored latents and \code{statesAgree} correctly reports DISAGREEMENT; a Student-t sampler is affected the same way, since an inactive row's stored \eqn{\lambda_i}{lambda_i} is drawn from a conditional its own data no longer informs.
   }
   \item{basis}{
-    The data the named forest's amplitudes multiply, with as many rows as the sampler was created with and one amplitude per column. It is a value, or a one-sided formula, which is read as the \code{basis} of a \code{\link{forest}} is, its names found where the formula was written. A single string is refused, a basis being a column's values here and not its name: hand over the column, or \code{~dose}. It must be of the class the forest was created with, which decides what the forest multiplies and never changes. A forest of levels, created with a factor, a character vector or a logical vector, takes one of those three, matched to the forest's levels by name and not by position: the replacement may list its levels in another order or leave one out, a level of the forest that no row has is a column of zeros, and a row at a level the forest does not have, or at \code{NA}, is refused. Coefficient \eqn{j}{j} multiplies level \eqn{j}{j}'s rows after any swap, whatever the replacement declares. Numbers are refused for such a forest, the level indicators the sampler stores among them: to hand a basis back, hand back the factor. A forest of numbers takes one numeric column, a vector or a matrix of one column, a column of zeros among them, and refuses several columns, a factor, a character vector and a logical vector; \code{as.numeric()} of a logical vector is its 0/1 column. A forest created with no basis takes none. The sampler keeps the forest's basis as the column \code{(basis.<label>)} of \code{model.frame(sampler$data)}, the engine's block of it one column for each level of a factor with no reference level dropped, and its levels in \code{data@basis.levels[[f]]}, \code{f} the forest's position (that list has no names, so a label does not index it), and not the factor it was handed: a caller that will hand a basis back, to restore a proposal it rejected, keeps the factor it handed over. No forest changes width, held or drawn, so the names its columns were created with stay, whatever names the replacement has. The forest's label does not change. Unlike creation, a swap may leave a level of the forest with no row, and a numeric basis may hold a column of all zeros, the amplitude moving under its prior alone until a row takes it again, so a swap inside a larger sampler can leave a level or an arm momentarily unobserved; creation drops a level no row has and refuses a column of zeros. \code{setForestBasis} is the \emph{sole} route by which a basis changes after creation, and it applies only to a sampler whose forests carry amplitudes, built with \code{forests = } (see \code{\link{dbarts}}). Predictions of a fit at new rows, by \code{predict}, \code{survivalProbabilities} or \code{pdbart}, stop once its sampler's basis has other values than the fit's, unless \code{bases} gives the basis at those rows. Putting the fit's values back ends that once none of the draws the sampler keeps was made with other ones: at once if it was not run in between, and otherwise after a run of as many draws as it keeps. The amplitudes are preserved: an install leaves every one of them bitwise. A swap moves the basis and nothing else: no forest's prior moves, so a numeric forest keeps the \code{sd} per unit its creation gave it, a default one the scale of the column it was created on (\code{data@basis.scale}), unless \code{updateBasisScale = TRUE} takes the default of the new column. A basis that is not one of the canonical shapes (a dense all-ones column, or a complementary 0/1 pair) moves that forest onto the general amplitude conditional, which is a model fact and not revertible by a later data swap. The matrix is written to both the engine and the data's basis column, so \code{getPointer}'s transparent re-creation after save/load carries the current assignment rather than the one the sampler was created with; because the bases ride creation, a swap applied after a state restore preserves the \emph{restored} amplitudes. A state records the levels of each forest a factor multiplies, and \code{setState} puts each of its coefficients on this sampler's level of the same name, refusing a state whose names differ (see \sQuote{Saving}). This draws nothing; the next sweep draws the augmentation variables against the change.
+    The data the named forest's amplitudes multiply, with as many rows as the sampler was created with and one amplitude per column. It is a value, or a one-sided formula, which is read as the \code{basis} of a \code{\link{forest}} is, its names found where the formula was written. A single string is refused, a basis being a column's values here and not its name: hand over the column, or \code{~dose}. It must be of the class the forest was created with, which decides what the forest multiplies and never changes. A forest of levels, created with a factor, a character vector or a logical vector, takes one of those three, matched to the forest's levels by name and not by position: the replacement may list its levels in another order or leave one out, a level of the forest that no row has is a column of zeros, and a row at a level the forest does not have, or at \code{NA}, is refused. Coefficient \eqn{j}{j} multiplies level \eqn{j}{j}'s rows after any swap, whatever the replacement declares. Numbers are refused for such a forest, the level indicators the sampler stores among them: to hand a basis back, hand back the factor. A forest of numbers takes one numeric column, a vector or a matrix of one column, a column of zeros among them, and refuses several columns, a factor, a character vector and a logical vector; \code{as.numeric()} of a logical vector is its 0/1 column. A forest created with no basis takes none. The sampler keeps the forest's basis as the column \code{(basis.<label>)} of \code{model.frame(sampler$data)}, the engine's block of it one column for each level of a factor with no reference level dropped, and its levels in \code{data@basis.levels[[f]]}, \code{f} the forest's position (that list has no names, so a label does not index it), and not the factor it was handed: a caller that will hand a basis back, to restore a proposal it rejected, keeps the factor it handed over. No forest changes width, held or drawn, so the names its columns were created with stay, whatever names the replacement has. The forest's label does not change. Unlike creation, a swap may leave a level of the forest with no row, and a numeric basis may hold a column of all zeros, the amplitude moving under its prior alone until a row takes it again, so a swap inside a larger sampler can leave a level or an arm momentarily unobserved; creation drops a level no row has and refuses a column of zeros. \code{setForestBasis} is the \emph{sole} route by which a basis changes after creation, and it applies only to a sampler whose forests carry amplitudes, built with \code{forests = } (see \code{\link{dbarts}}). Predictions of a fit at new rows, by \code{predict} or \code{pdbart}, stop once its sampler's basis has other values than the fit's, unless \code{bases} gives the basis at those rows. Putting the fit's values back ends that once none of the draws the sampler keeps was made with other ones: at once if it was not run in between, and otherwise after a run of as many draws as it keeps. The amplitudes are preserved: an install leaves every one of them bitwise. A swap moves the basis and nothing else: no forest's prior moves, so a numeric forest keeps the \code{sd} per unit its creation gave it, a default one the scale of the column it was created on (\code{data@basis.scale}), unless \code{updateBasisScale = TRUE} takes the default of the new column. A basis that is not one of the canonical shapes (a dense all-ones column, or a complementary 0/1 pair) moves that forest onto the general amplitude conditional, which is a model fact and not revertible by a later data swap. The matrix is written to both the engine and the data's basis column, so \code{getPointer}'s transparent re-creation after save/load carries the current assignment rather than the one the sampler was created with; because the bases ride creation, a swap applied after a state restore preserves the \emph{restored} amplitudes. A state records the levels of each forest a factor multiplies, and \code{setState} puts each of its coefficients on this sampler's level of the same name, refusing a state whose names differ (see \sQuote{Saving}). This draws nothing; the next sweep draws the augmentation variables against the change.
   }
   \item{updateBasisScale}{
     For \code{setForestBasis}, \code{TRUE} or \code{FALSE}, the default. \code{TRUE}, meant for burn-in, also takes the default of a numeric forest that states no \code{sd} from the column installed: the column's standard deviation is read over the observations in the likelihood at the call (a positive weight, kept by the active-row mask; a forest's own weights from \code{setForestWeights} are not read), and the forest's \code{sd} becomes one unit of the response's scale for one standard deviation of the new column, from the next sweep, as for a sampler created on that column over those observations (see \code{sd} in \code{\link{forest}}). The trees, the coefficients and every other forest are left as they are, and no draw is taken. The rows read are those in at the call, which may not be the rows the response's scale was read from at creation, and re-installing the column in force with \code{TRUE} is how to take its scale again after the weights or the mask change. The new scale replaces the forest's entry of \code{data@basis.scale}, so a copy, a saved and reloaded sampler and a sampler made again from its own control, model and data run the new prior. Where fewer than two observations are in the likelihood, the column takes one value over them, or the weights are counts that total at most 1 over them, the column is installed and the scale in force kept, with a warning the first time the sampler keeps a scale; a sampler created on such a column with no \code{sd} is refused. \code{TRUE} is refused, before anything is installed, on a forest that states its \code{sd}, at creation or through \code{setLeafPrior}, and on a forest multiplied by a factor, neither having a default taken from a column.
@@ -536,7 +584,7 @@ for (i in seq_len(n.burn + n.keep)) {
     For \code{setForest} (and \code{n.trees} and \code{vars} for \code{setVarianceForest}), the names \code{\link{forest}} takes that say what the model is. They are refused by name whatever their value, being part of the model, and are arguments so that a short name matches as it does at creation.
   }
   \item{...}{
-    For \code{setForest} and \code{setVarianceForest}, nothing is taken: any name not listed is refused as an unused argument. For \code{plotTree}, extra arguments to \code{\link{plot}}. For
+    For \code{setForest} and \code{setVarianceForest}, nothing is taken: any name not listed is refused as an unused argument. For \code{plotTree}, extra arguments to \code{\link{plot}}; \code{sample} and \code{chain} are refused there, since they would be read as short for \code{sampleNum} and \code{chainNum}. For
     \code{run}, only 0.9-x's per-call thread count, as \code{n.threads},
     \code{numThreads} or the one unnamed argument after \code{updateState},
     which is ignored with a once-per-session warning until dbarts 1.1-0
@@ -707,6 +755,69 @@ sampler$setActiveRows(as.double(runif(length(y)) < plogis(logOdds)))}
     \code{sampleTreesFromPrior} and \code{sampleLeafParametersFromPrior} are MEAN-forest entries by contract: each leaves the variance forest of a heteroscedastic (\code{variance}) sampler exactly as it finds it, along with \code{sigma}, \code{k} and the family's latent block. \code{sampleVarianceForestFromPrior} is the variance forest's own, drawing its tree structures from the tree prior conditioned on carrying no empty leaf - the distribution the variance moves themselves price - and each leaf's factor from the calibrated inverse-chi-squared scale prior, then rebuilding \eqn{s^2(x)}{s^2(x)} from the drawn factors. A caller wanting a whole heteroscedastic chain at its prior calls all three; on a homoscedastic sampler this one draws nothing and returns, so a loop over families needs no guard. \code{sampleLeafParametersFromPrior} stops with an error, before drawing anything, if \code{k} is 0 in any forest (a draw of \code{k} or a restored state can leave it there): the leaf prior then has infinite variance.
   }
 
+  \subsection{Prior predictive draws}{
+    \code{samplePriorPredictive} draws repeatedly from the prior the sampler runs under - the hyperparameters that carry a prior, tree structure, leaf values, and optionally the observation model - and evaluates the resulting forest at \code{x.test}. It is for calibrating priors before ever fitting to data, as by looking at the implied prior on a treatment effect \eqn{f(x_1) - f(x_0)}{f(x1) - f(x0)}. It works on a private copy, made from the sampler's control, model and data, so the sampler itself is never changed.
+
+    Each of the \code{n.samples} draws independently redraws the hyperparameters, every tree's
+    structure (\code{sampleTreesFromPrior}) and leaf values (\code{sampleLeafParametersFromPrior})
+    from scratch, then evaluates the resulting forest at \code{x.test} - there is no MCMC dependence
+    between rows of the result, unlike a posterior sample from \code{run}.
+
+    The hyperparameters drawn are those the sampler draws: \eqn{k}{k} from its \code{chi()}
+    hyperprior (which \code{normal(sd = invchi())} is), a Student-t df from its prior on the
+    family's grid when the df is estimated, a negative-binomial shape from its prior when
+    the shape is estimated, and an ordinal sampler's cutpoints (the first at 0, each gap log-normal),
+    one set per sample shared by every row. A fixed \eqn{k}{k}, df or shape is used as it stands.
+    An improper leaf prior, \code{invchi()} with scale 0 or \code{chi()} with an infinite scale, has
+    no prior draws and is refused.
+
+    Under \code{split.probs = dart()} the prior the sampler runs is not the stated Dirichlet on the
+    split probabilities alone: the sampler never holds a tree with an empty leaf, so its prior on the
+    split probabilities and the trees together is the stated one restricted to forests in which no
+    tree has an empty leaf. Each sample draws the concentration and the split probabilities from the
+    stated prior and every tree from the tree prior given them, and redraws the whole, split
+    probabilities included, while any tree has an empty leaf, with no limit on the attempts, so
+    every sample is an exact draw of that prior. How often a whole draw is kept falls with the number
+    of trees and rises with the number of rows: about one in a hundred at 60 rows, 8 columns and 200
+    trees, where 1,000 samples take a few seconds. With few rows and many trees the draw can take
+    long: at 8 columns, 1,000 samples take about a minute at 60 rows and 500 trees, and one and a
+    half to two and a half hours at 60 rows and 1,000 trees or at 30 rows and 500 trees. Once the
+    attempts made project a call longer than about a minute, a warning, printed when issued, gives the
+    share of draws kept so far and the projected time. The draw can be interrupted as a run is; the
+    sampler is left as it was.
+
+    For \code{type = "ppd"} on a gaussian sampler, sigma is drawn once per sample from the model's
+    residual-variance prior: a scaled-inverse-chi-squared calibrated so that
+    \eqn{P(\sigma < \code{sigest}) = \code{quant}}{P(sigma < sigest) = quant} when the prior is
+    \code{chisq} (see \code{\link{dbartsPriors}}), or the sampler's fixed value when the prior is
+    \code{fixed}.
+
+    A heteroscedastic sampler (\code{\link{dbarts}}'s \code{variance}) has no single sigma to draw,
+    so the noise is its own surface: each sample additionally redraws the variance forest from its
+    prior (\code{sampleVarianceForestFromPrior}) and adds \eqn{s(x)\epsilon}{s(x) eps} at the rows
+    being predicted, \eqn{s^2(x)}{s^2(x)} read there through
+    \code{\link[=dbartsSampler-class]{getVariance}}. The mean draws, and every \code{type = "ev"}
+    draw, are unaffected.
+
+    Prior draws are chain-free: the private copy runs one chain whatever the sampler's
+    \code{n.chains}, since there is no mixing or convergence concept for draws that are already
+    independent by construction.
+
+    The private copy is made anew on every call, and its seeding follows from that. When the
+    \code{\link[=dbartsControl]{control}}'s \code{seed} is \code{NULL} (the default), the engine RNG
+    is seeded from R's random number stream at construction, so successive calls return independent
+    draws, and a \code{\link{set.seed}} beforehand makes the whole draw - forests and observation
+    layer alike - reproducible. When the control fixes \code{seed}, the engine stream is pinned:
+    every call replays the identical sequence of hyperparameters and forests, with only the R-side
+    \code{"ppd"} observation layer (sigma, the noise, counts and categories) still governed by
+    \code{set.seed}.
+
+    To compare the prior at two or more covariate settings with paired forests - as for a treatment
+    effect - stack the settings as rows of a single \code{x.test} and difference the corresponding
+    columns of the result; see \sQuote{Examples}. Two separate calls draw independent sets of forests
+    (unless \code{seed} is fixed, as above) and so cannot be differenced meaningfully.
+  }
+
   \subsection{Warm starts}{
     \code{installTrees} seeds the sampler's forests from a \code{donor} instead of drawing trees from the prior, for scaling to more chains or embedding a fit in a larger sampler. Only the donor's trees, and its \code{sigma}, \code{k} and DART state where this sampler draws them, transfer: the sampler keeps its own model, as \code{setState} does. The donor's trees and leaf values, and its \code{k} and \code{sigma} where this sampler draws them, go in as stored on the internal scale and are not converted to this sampler's response: a donor fitted to a response on another scale seeds the same internal numbers, which the next draws move where this sampler's data say, and a donor whose response differs only by a rescaling seeds its own fit, rescaled. The predictors' frame goes the same way. A \code{linear} leaf's coefficients go in as stored, numbers per unit of this sampler's own centered and scaled covariates, and this sampler keeps its own center and scale, whichever cut grid the donor is on; the donor's are not read. Where the two standardize a covariate differently the seeded forest is then not the donor's function of it, and the next draws move it where this sampler's data say. A covariate that holds a single value is read at the center it holds, so between two single values the seeded fit is the donor's on the training rows. Each chain keeps its own random-number stream and redraws everything else, so several chains seeded from one donor stay overdispersed. DART weights go only between two DART fits and a variance forest only where both have one: a donor's that this sampler has no place for is left behind, and this sampler's own, where the donor has none or where the donor's hold 0 on a column this sampler's forest may split on, starts as a new fit's once the donor goes in, DART drawing its weights from the trees taken at the first sweep; neither is judged, and a donor that is declined leaves them as they were. A donor holding a value no chain could run from, as \code{setState} refuses one, is an error in both forms, and nothing is installed. A donor of constant leaves into linear ones gives each leaf its value as intercept and slopes of zero, the donor as it stands. A donor of linear leaves into constant ones, or into linear ones on another number of covariates, leaves its slopes behind, each leaf starting at the intercept the donor stores. A donor fit to another number of predictors is an error naming the two, as is one whose column is an unordered factor where this sampler's is not, or the reverse. A donor of fewer trees than this sampler is taken whole, its trees in its order and the rest starting as single leaves at zero, or at one in a variance forest. Under \code{blocks}, whatever the donor's tree count, each block in turn takes, in the donor's order and up to its count, the donor's trees not yet taken that it holds as they stand, the rest of its trees starting as single leaves, and where that leaves a tree out, the same is tried once more with the donor's single leaves offered last; a donor all of whose trees go in so is taken whole, and one fitted with the same blocks and counts goes in tree for tree. A donor of more trees, or under \code{blocks} one whose trees do not all go in so, gives those whose fitted values vary most over this sampler's rows, each row weighted by its case weight, in the donor's order, the mean and the variance forest choosing apart and each chain among the trees of the donor sample it takes; under \code{blocks} each block in turn takes up to its count of the trees that vary most within it as it holds them, never one it would hold as a single leaf when the donor holds it as more, and starts the rest as single leaves.
 
@@ -721,6 +832,15 @@ sampler$setActiveRows(as.double(runif(length(y)) < plogis(logOdds)))}
 }
 \value{
   For \code{run}, a named-list with contents \code{sigma} (absent on a heteroscedastic sampler, below), \code{train}, \code{test}, and \code{varcount} (plus \code{k}, when the reported forest draws \code{k} in that run and absent when it is fixed, and \code{varprobs} when applicable). \code{train} is an array of dimension n.obs x n.samples x n.chains, and likewise \code{test} (or \code{NULL} if the sampler has no test data) and \code{varcount} are n.predictors x n.samples x n.chains; \code{sigma} is n.samples x n.chains. When \code{n.chains} is \code{1} the trailing chain dimension is dropped, so \code{train} is a plain n.obs x n.samples matrix and \code{sigma} a plain vector of length n.samples. On a multi-forest (\code{forests}) sampler \code{varcount} gains a forest axis between the predictors and the samples - n.predictors x n.forests x n.samples x n.chains, forest-major within a draw and the forests in the model's order - so each forest's own per-draw split counts arrive from one call rather than only the reported forest's; a single-forest sampler's array keeps exactly its n.predictors x n.samples x n.chains shape, and the same widening is what a \code{family = "multinomial"} sampler's per-category counts ride. This is the RAW run shape; the packaged fit \code{\link{bart}} builds reshapes it draws-first with the forest names on the trailing margin, as it does for the multinomial channel. \code{$getForestVariableCounts} reads the same quantity for the CURRENT state, one forest at a time. A Bayesian causal forest adds two more: \code{forestFits}, an n.obs x n.forests x n.samples x n.chains array of each forest's fitted values on the internal scale (the forests in the model's order), and \code{glue}, a sum(q) x n.samples x n.chains array of the amplitudes each draw combines them through, stacked forest-major and as wide as each forest's own basis (a Bayesian causal forest's \eqn{(a, b_0, b_1)}{(a, b0, b1)}, three rows), so both surfaces and their recombination come from a single call; \code{train} carries the combination \eqn{a \mu(x_i) + b_{z_i} \tau(x_i)}{a mu(x_i) + b_z_i tau(x_i)} on the response scale, or on the latent scale when the sampler was built under \code{"probit"} or \code{"logistic"}, and \code{test} is filled with \code{NaN} (there is no test treatment vector to combine off-sample). No other model reports either element. A \code{"nbinom"} sampler adds one of its own: \code{shape}, the negative-binomial \eqn{r}{r} each draw is conditioned on, shaped exactly as \code{sigma} (a length n.samples vector at one chain, an n.samples x n.chains matrix otherwise) because it is the count analog of it - fixed at the value the sampler was created with under a fixed \code{shape}, and that sweep's draw otherwise. It is written from the same state \code{storeState} serializes and consumes no random numbers, so reading it costs a run nothing. No other family carries the element at all: it is absent from the list, not \code{NULL} within it, so \code{run()$shape} is \code{NULL} on every non-\code{"nbinom"} sampler and a test of the channel must be \code{!is.null(...)} rather than a comparison, which \code{NULL} would satisfy vacuously. A sampler built with \code{family = student()} adds \code{resid.df} on exactly the same terms - the degrees of freedom \eqn{\nu}{nu} each draw is conditioned on, shaped as \code{sigma}, written from settled state and consuming no random numbers, absent from the list under any other error distribution - fixed at the value supplied to \code{student(df = )}, and that sweep's grid draw when the degrees of freedom are estimated. A heteroscedastic (\code{variance} forest) sampler carries no \code{sigma} element - absent, as \code{shape} is off \code{"nbinom"} - since its engine holds the scalar fixed; it adds \code{variance}, the per-observation variance surface \eqn{s^2(x_i)}{s^2(x_i)} on the original response scale, shaped as \code{train}, whose square root is the residual scale, and \code{varianceTest}, the same at the test rows (\code{NULL} without test data). A run can be interrupted with \code{Ctrl-C}: it stops between iterations, or inside an iteration's Polya-Gamma latent draws or a monotone leaf-order count, whose time grows with a logistic, negative-binomial or multinomial fit's counts or with a large tree, joining any worker threads first. It then raises R's interrupt condition, class \code{c("interrupt", "condition")}, as base R's own long computations do: nothing is printed as an error, \code{try()} and error handlers do not catch it, \code{tryCatch(interrupt = )} does, and calling handlers, \code{on.exit} and \code{finally} run. A loop of fits inside \code{try()} stops at the interrupted one. The call returns no samples. The sampler's chains are left where they stopped and it can be run again; where the stop falls inside a pass over the trees (a slow monotone count, a latent refresh) that pass may be partly applied, each latent at this iteration's draw or the previous one, which is a valid state to run on from. The saved trees the stopped call wrote are dropped: \code{predict} and \code{getTrees} serve the earlier calls' draws it did not overwrite, oldest first. Unlike a base R interrupt, it offers no \code{"resume"} restart: the run is over. Under \code{control@keepFits == FALSE}, \code{train}, \code{test}, and (when the model carries them) the variance and forest channels come back \code{NULL} rather than an array - present in the list, holding nothing, unlike \code{shape}/\code{resid.df} above, which are absent outright when inapplicable; see \code{\link{dbartsControl}}'s \code{keepFits}. With a \code{callback}, the list adds \code{callback}, the numbers it wrote: an array of n.callback.values x n.samples x n.chains, the chain dimension dropped at one chain as \code{train}'s is, holding \code{NA} where the callback wrote nothing. A \code{callback} that returns nonzero or throws stops the run the same way an interrupt does: the results and the saved trees the call wrote are discarded, and \code{run} raises an error naming the chain, the draw and the value; that is an error, where an interrupt is not. A sweep whose fitted values, \code{sigma}, fitted variances or leaf values are no longer finite numbers, or that draws linear leaves at a \code{k} too small for them to be computed accurately, stops the run with an error of class \code{dbartsNonFiniteSweepError} that names the chain and the sweep; the sampler keeps what that sweep drew. Where \code{k}'s prior has an infinite scale and \code{k} grows without bound, \code{run} warns, with class \code{dbartsKDivergenceWarning}, once for a sampler and again after a change to \code{k}'s prior.
+
+  For \code{samplePriorPredictive}, a matrix with \code{n.samples} rows and one column per row of \code{x.test} (or of the training
+  predictors, when \code{x.test} is \code{NULL}) - the combined-draws convention \code{\link{extract}}
+  uses for a single chain, with no chain dimension. For an ordinal or multinomial sampler
+  \code{"ev"} is an \code{n.samples} by rows by \eqn{K}{K} array of category probabilities, as is
+  \code{"ppd"} on a multinomial sampler whose response was written as a count matrix, holding the counts; category codes
+  are integers.
+
+  For \code{plotTree}, \code{NULL} invisibly; it is called to draw the tree.
 
   For \code{setCutPoints}, \code{NULL} invisibly. The change is always made, as in 0.9-x: there is no unforced form and no \code{forceUpdate} argument, and a split left with no cut point between the splits above it is merged, so the trees can change. It sets a grid, typically once before sampling. Inside a larger sampler whose draws move a column's values, let the grid follow them with \code{setPredictor(updateCutPoints = )}, which derives the grid a creation would for the new values, up to \code{n.cuts}, each time, and whose unforced form is refused, with the sampler as it was, when the trees cannot hold the new grid.
 
@@ -787,8 +907,6 @@ sampler$setActiveRows(as.double(runif(length(y)) < plogis(logOdds)))}
 \seealso{
   \code{\link{updatePredictorPerObservationJointly}} for applying a shared per-observation predictor update across several samplers at once.
 
-  \code{\link{samplePriorPredictive}} for repeated prior draws of the hyperparameters, \code{sampleTreesFromPrior}, \code{sampleLeafParametersFromPrior} and \code{predict} on a private sampler, for calibrating priors before fitting.
-
   \code{\link{dbarts-embedding}} for which channel an outer block writes, which fit it reads back, and whose prior is in force after a swap, and \code{vignette("dbarts-as-a-component", package = "dbarts")} for six worked compositions built from these methods.
 }
 \examples{
@@ -821,4 +939,20 @@ newY <- y + rnorm(n, 0, 0.05)
 sampler$setResponse(newY)
 samples <- sampler$run()
 str(samples$train)
+
+## draws of a treatment effect f(x1) - f(x0) from the prior, the other
+## covariate held at its midpoint, to see what the prior says before any
+## fitting. Both settings go in one x.test, so the two columns of the result
+## come from the same drawn function.
+xContrast <- rbind(c(0, 0.5), c(1, 0.5))
+f <- sampler$samplePriorPredictive(x.test = xContrast, n.samples = 200L)
+effect <- f[, 2] - f[, 1]
+hist(effect, main = "prior on the treatment effect", xlab = "f(x1) - f(x0)")
+
+## plot one tree: the sampler's current one, or, from a fit that kept its
+## trees, that of a saved sample
+sampler$plotTree(treeNum = 1L)
+fit <- bart(x, y, n.samples = 20L, n.burn = 10L, n.trees = 25L,
+            n.chains = 1L, n.threads = 1L, keepTrees = TRUE, verbose = FALSE)
+fit$fit$plotTree(treeNum = 1L, sampleNum = 20L)
 }

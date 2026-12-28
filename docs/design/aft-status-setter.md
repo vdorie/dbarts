@@ -194,8 +194,8 @@ documented contract), so `s(x)` has no prior-draw path. Three ways to get one:
   [`Chain::setState`](../../src/bartcore/chain.hpp)'s variance validation demands every leaf a positive scale and every
   bottom occupied. No stream moves and both contracts stay true.
 
-RECOMMEND C, priced at that tree half rather than as one entry. It does NOT lift
-[`samplePriorPredictive`](../../R/dbarts.R)'s heteroscedastic `type = "ppd"` refusal: that function harvests through
+RECOMMEND C, priced at that tree half rather than as one entry. It does NOT lift `samplePriorPredictive`'s
+([`drawPriorPredictive`](../../R/dbarts.R)) heteroscedastic `type = "ppd"` refusal: that function harvests through
 `predict`, a mean-fit accessor, and the surface is readable only through a run's `variance` and `varianceTest` channels, so
 lifting it needs a variance-surface accessor priced separately (landed: the accessor was folded into this slice by the
 ruling below and the refusal went with it). The arm is the gaussian arm plus a variance-forest prior
@@ -312,7 +312,7 @@ not the prior draw. The gaussian arm's own precedent did not settle it: that arm
 entry draws it, whereas here the draw IS in the engine and only the READ was missing. The maintainer ruled on 2026-09-13
 for the first of the three candidates - a current-state accessor over [`Chain::varianceFits`](../../src/bartcore/chain.hpp)
 and [`Chain::varianceTestFits`](../../src/bartcore/chain.hpp), folded into this slice rather than priced separately, with
-[`samplePriorPredictive`](../../R/dbarts.R)'s heteroscedastic `type = "ppd"` refusal lifted in the same change. NOT taken:
+`samplePriorPredictive`'s heteroscedastic `type = "ppd"` refusal lifted in the same change. NOT taken:
 routing the drawn trees in R off the reported state, which is option B's duplication moved from the calibration to the
 surface; and deferring the arm until the accessor lands on its own.
 
@@ -330,7 +330,7 @@ owns both refusals, [`SamplerBase`](../../src/bartcore/facade.hpp) carries the v
 state read being an R method under the pure-C rule
 ([pure-c-header](../plans/pure-c-header.md#pure-c-header)).
 
-**The ppd lift.** [`samplePriorPredictive`](../../R/dbarts.R) at `type = "ppd"` on a heteroscedastic sampler draws the
+**The ppd lift.** `samplePriorPredictive` ([`drawPriorPredictive`](../../R/dbarts.R)) at `type = "ppd"` on a heteroscedastic sampler draws the
 variance forest from its prior beside the mean forest each sample and adds `s(x) eps` at the rows being predicted,
 reading `s^2(x)` there through the accessor over the draw sampler's own test rows. `predict` cannot serve that read:
 the private draw sampler forces `keepTrees` off and the drawn trees are never recorded. The homoscedastic path is

@@ -81,7 +81,7 @@ DESCRIPTION drops the drop-in claim for a compatible-interface one;
   `object$fit` (["survivalProbabilities on a discrete-time hazard fit requires
   the"](../../R/bart.R)) - training is ragged. `dbarts`'s hazard block sets
   `matchedCall$test <- NULL` unconditionally.
-  [`survivalProbabilities.bart`](../../R/bart.R) dispatches on `$periods`,
+  retired: [`survivalProbabilities.bart`](../../R/bart.R) dispatches on `$periods`,
   never `$family` (load-bearing, docs/design/survival.md).
 - [`refuseSparseFormulaColumns`](../../R/mixedMatrix.R) scans
   `all.vars(formula)`, stops on any
