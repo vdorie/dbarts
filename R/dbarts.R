@@ -3224,9 +3224,6 @@ refuseMissingTestOffset <- function(offset.test) {
 ## validateXTest, so the predict methods that validate newdata themselves
 ## (and resolve its na.action) call this directly, and no warning fires twice.
 predictCodedTest <- function(sampler, x.test, offset.test, n.threads) {
-  if (nrow(x.test) == 0L) {
-    return(predictNoRows(predictCodedTest, sampler, x.test, n.threads))
-  }
   # a sparse-backed test set rides to the engine as the container
   # validateXTest coded it; the engine routes its rows off that storage
 
@@ -3264,39 +3261,51 @@ predictCodedTest <- function(sampler, x.test, offset.test, n.threads) {
     offset.test <- testOffsetPerRow(offset.test, x.test)
   }
 
-  .Call(
-    C_dbarts_bartcore_predict,
-    samplerPointer(sampler),
-    x.test,
-    offset.test,
-    n.threads
-  )
+  predictAtRows(x.test, offset.test, function(x.test, offset.test) {
+    .Call(
+      C_dbarts_bartcore_predict,
+      samplerPointer(sampler),
+      x.test,
+      offset.test,
+      n.threads
+    )
+  })
 }
 
 ## The same for predictForests.
 predictForestsCodedTest <- function(sampler, x.test, offset.test, n.threads) {
-  if (nrow(x.test) == 0L && is.null(offset.test)) {
-    return(predictNoRows(predictForestsCodedTest, sampler, x.test, n.threads))
-  }
-  .Call(
-    C_dbarts_bartcore_predictPerForest,
-    sampler$getPointer(),
-    x.test,
-    offset.test,
-    n.threads
-  )
+  predictAtRows(x.test, offset.test, function(x.test, offset.test) {
+    .Call(
+      C_dbarts_bartcore_predictPerForest,
+      sampler$getPointer(),
+      x.test,
+      offset.test,
+      n.threads
+    )
+  })
 }
 
-## The answer of 'predict', one of the two above, at no rows, which the engine
-## does not take: that of a stand-in row, whose codes are 0, without the row.
-predictNoRows <- function(predict, sampler, x.test, n.threads) {
+## The answer of 'predict', the engine's, at the coded rows and their checked
+## offset. The engine takes no empty set of rows: the answer there is that of a
+## stand-in row, of codes 0 and offset 0, without the row.
+predictAtRows <- function(x.test, offset.test, predict) {
+  if (nrow(x.test) > 0L) {
+    return(predict(x.test, offset.test))
+  }
   withoutRow <- function(fit) {
     if (is.null(dim(fit))) {
       return(fit[0L])
     }
     array(fit[0L], c(0L, dim(fit)[-1L]))
   }
-  fit <- predict(sampler, matrix(0, 1L, ncol(x.test)), NULL, n.threads)
+  if (!is.null(offset.test)) {
+    offset.test <- if (is.matrix(offset.test)) {
+      matrix(0, 1L, ncol(offset.test))
+    } else {
+      0
+    }
+  }
+  fit <- predict(matrix(0, 1L, ncol(x.test)), offset.test)
   if (is.list(fit)) lapply(fit, withoutRow) else withoutRow(fit)
 }
 
