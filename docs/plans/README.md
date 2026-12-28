@@ -300,6 +300,13 @@ Reported everywhere:
 - Across real data sets, the data set is the unit (Boulesteix 2015): show every
   set, then the mean log ratio with its t interval; beside it the interval from
   resampling data sets (Zhao 2026) and Wilcoxon's signed-rank test (Demsar 2006).
+- Real sets of counts are chosen by the rule in the evaluation suite. The
+  difference in log score takes the place of the log ratio. Rows of one unit
+  stay on one side of a split (Roberts 2017). Outcomes that share rows are
+  averaged first and count as one set (ours). Sets of 500 training rows or
+  more (Erickson 2025, B.1) are put together, and the smaller ones by
+  themselves. Better or worse is written only from the larger sets' mean and
+  from single outcomes; name each where an arm did worse (Murray 2017, 5.1).
 - No pass marks. We found no published size of loss that is too much. Give the
   estimate, its interval and the largest loss the interval still allows. Never
   write "the same" or "no difference".
