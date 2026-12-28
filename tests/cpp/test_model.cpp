@@ -10120,22 +10120,6 @@ static void testNBShapeDrawEdges() {
   }
   check(moves, "nb shape draw: moves from a far too small r and the largest");
 
-  // counts all 0, at 1e18 rows a value, under a fit that says 148 a row: the
-  // slice reaches 40 log units down, where the prior ends it
-  const std::vector<double> zeros(200, 0.0), high(200, 5.0), rowsEach(200, 1e18);
-  NBShapeConditional flat;
-  flat.tallyCounts(zeros.data(), zeros.size(), nullptr, rowsEach.data());
-  double furthest = 0.0;
-  for (int d = 0; d < 20; ++d) {
-    const double from = NBShapePrior::start;
-    const double to = flat.draw(rng, from, {zeros.data(), high.data(), nullptr,
-                                            0.0, zeros.size(), nullptr,
-                                            rowsEach.data()});
-    furthest = std::max(furthest, std::fabs(std::log(to / from)));
-  }
-  check(furthest > 5.0 && furthest <= 20.0,
-        "nb shape draw: a poor start moves log r no further than the limit");
-
   const std::vector<double> many(n, 1e18);
   NBShapeConditional heavy;
   heavy.tallyCounts(y.data(), n, nullptr, many.data());

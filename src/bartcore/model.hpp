@@ -7575,11 +7575,11 @@ private:
   /// The slice's width on log r, whose conditional sd runs from about 0.05 at
   /// thousands of rows to 0.7 at 50.
   static constexpr double sliceWidth = 1.0;
-  /// While the fits are still far from the counts the slice can reach hundreds
-  /// of log units down, and one draw over all of it can put r far below any the
-  /// counts support: the limit keeps a draw within this many widths of the
-  /// last. The slice splits a limit at random, so it keeps the target at any
-  /// limit.
+  /// sliceFromZero() needs a limit, and this one is about the range the prior
+  /// leaves log r: from a chain's start its cut is 13 widths up, and under
+  /// fits far from the counts the slice ends about 12 down at a thousand rows
+  /// and 18 at a million. The slice splits a limit at random, so it keeps the
+  /// target at any limit.
   static constexpr int sliceStepLimit = 20;
 
   void takeMeans(const NBRows& rows) {
