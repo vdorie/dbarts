@@ -548,12 +548,12 @@ hazardRowNames <- function(trainNames, subject, testNames, K) {
 # with their offsets and weights repeated alike. A held-out subject has no
 # event time to place it by.
 expandHazardTest <- function(data, K) {
-  if (is.null(data@x.test)) {
+  if (!dataHasTestRows(data)) {
     return(data)
   }
-  n.test <- nrow(data@x.test)
-  data@x.test <- appendHazardPeriodColumn(
-    hazardRowSubset(data@x.test, rep(seq_len(n.test), times = K)),
+  n.test <- dataNumTestRows(data)
+  dataTestRows(data) <- appendHazardPeriodColumn(
+    hazardRowSubset(dataTestRows(data), rep(seq_len(n.test), times = K)),
     rep(seq_len(K), each = n.test)
   )
   if (!is.null(data@offset.test)) {
@@ -1985,7 +1985,7 @@ dbarts <- function(
         offset = dataOffset(data),
         weights = dataWeights(data),
         gridTime = hazardGridTimes(formulaSurvivalTime, dataWeights(data)),
-        n.test = NROW(data@x.test)
+        n.test = dataNumTestRows(data)
       ))
       # makeModelMatrix already typed the original columns (categorical vs
       # ordinal); the appended period column is ordinal by construction
@@ -2019,8 +2019,8 @@ dbarts <- function(
         hazardFormulaRecord <- omittedRows$record
         hazardNames$train <- omittedRows$names
       }
-      # dbartsData()'s own 'test' handling already built data@x.test (and its
-      # offset/weights twins) family-agnostically, coded against the SAME
+      # dbartsData()'s own 'test' handling already built the test rows (and their
+      # offset and weights) family-agnostically, coded against the SAME
       # pre-expansion training columns the predictors just were - a held-out
       # subject has no event time to place it by, so it expands to every one of
       # the SAME K periods, exactly as the matrix interface's own hazard 'test'
@@ -3187,16 +3187,15 @@ resolveUpdateState <- function(updateState, control) {
   if (is.null(updateState)) control@updateState else updateState
 }
 
-## The test offset a sampler is given for the coded test rows 'x.test': one value
-## for each, one number standing for all, or NULL for none.
-testOffsetPerRow <- function(offset.test, x.test) {
+## The test offset a sampler is given for its 'n' test rows, NULL where it has
+## none: one value for each, one number standing for all, or NULL for no offset.
+testOffsetPerRow <- function(offset.test, n) {
   if (is.null(offset.test)) {
     return(NULL)
   }
-  if (is.null(x.test)) {
+  if (is.null(n)) {
     stop("when test matrix is NULL, test offset must be as well")
   }
-  n <- nrow(x.test)
   offset.test <- as.double(valuePerRow(offset.test, "offset.test", n))
   refuseMissingTestOffset(offset.test)
   if (length(offset.test) == 1L) {
@@ -3258,7 +3257,7 @@ predictCodedTest <- function(sampler, x.test, offset.test, n.threads) {
       )
     }
   } else {
-    offset.test <- testOffsetPerRow(offset.test, x.test)
+    offset.test <- testOffsetPerRow(offset.test, nrow(x.test))
   }
 
   predictAtRows(x.test, offset.test, function(x.test, offset.test) {
@@ -4450,8 +4449,11 @@ dbartsSampler <- setRefClass(
             C_dbarts_deepCopy,
             dataPredictors(data)
           )
-          if (!is.null(data@x.test)) {
-            newData@x.test <- .Call(C_dbarts_deepCopy, data@x.test)
+          if (dataHasTestRows(data)) {
+            dataTestRows(newData) <- .Call(
+              C_dbarts_deepCopy,
+              dataTestRows(data)
+            )
           }
           samplerFromOwnData(control, model, newData)
         }
@@ -5310,7 +5312,7 @@ dbartsSampler <- setRefClass(
       takeFlatSets(.self, ptr)
       held <- currentData(.self)
       x.test <- codeTestRows(held, x.test)
-      offset.test <- testOffsetPerRow(offset.test, x.test)
+      offset.test <- testOffsetPerRow(offset.test, nrow(x.test))
       installTestSet(.self, ptr, held, x.test, testRowNames, offset.test)
     },
     setTestOffset = function(offset.test) {
@@ -5321,7 +5323,10 @@ dbartsSampler <- setRefClass(
       ptr <- getPointer()
       takeFlatSets(.self, ptr)
       held <- dataHeld
-      offset.test <- testOffsetPerRow(offset.test, held@x.test)
+      offset.test <- testOffsetPerRow(
+        offset.test,
+        if (dataHasTestRows(held)) dataNumTestRows(held)
+      )
       holdInterrupts({
         .Call(C_dbarts_bartcore_setTestOffset, ptr, offset.test)
         dataHeld <<- putTestOffset(held, offset.test)

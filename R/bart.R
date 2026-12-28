@@ -733,7 +733,7 @@ runWithBurnIn <- function(
   }
   layout <- fitLayout(sampler, combineChains)
   if (control@n.burn > 0L) {
-    oldX.test <- sampler$data@x.test
+    oldX.test <- dataTestRows(sampler$data)
     oldOffset.test <- sampler$data@offset.test
     # the coded test set restored below carries no row names of its own
     oldTestNames <- dataRowNames(sampler$data, "test")
@@ -2720,7 +2720,7 @@ alignCategoryColumns <- function(
 # means offset.test = NULL. Omitted beside a training offset, whose rows are
 # the training rows, it is asked for.
 resolveMultinomialTestOffset <- function(sampler, offset, offset.test) {
-  x.test <- sampler$data@x.test
+  x.test <- dataTestRows(sampler$data)
   if (isFALSE(offset.test)) {
     return(NULL)
   }
@@ -3963,7 +3963,7 @@ zeroTestOffset <- function(
   ingested,
   callingEnv
 ) {
-  testRows <- NROW(ingested@x.test)
+  testRows <- dataNumTestRows(ingested)
   if (testRows == 0L) {
     return(NULL)
   }
@@ -4046,7 +4046,7 @@ designCodes <- function(x) {
 # it never trained on, then the test rows. Where the training fits are dropped
 # only the test rows are kept.
 stackedTestDesign <- function(ingested, trainingFits) {
-  test <- ingested@x.test
+  test <- dataTestRows(ingested)
   if (!trainingFits) {
     return(test)
   }
@@ -4103,7 +4103,7 @@ hurdlePartData <- function(
     dataPredictors(ingested),
     split$positive
   )
-  positive@x.test <- stackedTestDesign(ingested, trainingFits)
+  dataTestRows(positive) <- stackedTestDesign(ingested, trainingFits)
   # the per-row inputs follow the rows, and the test rows are the n rows
   if (!is.null(dataActive(ingested))) {
     dataActive(positive) <- dataActive(ingested)[split$positive]
@@ -4124,7 +4124,7 @@ hurdlePartData <- function(
       dataOffset(ingested)
     }
     test <- if (is.null(ingested@offset.test)) {
-      rep(0, NROW(ingested@x.test))
+      rep(0, dataNumTestRows(ingested))
     } else {
       ingested@offset.test
     }
@@ -4145,7 +4145,7 @@ hurdlePartData <- function(
       rowNames,
       testNames,
       NROW(dataPredictors(ingested)),
-      NROW(ingested@x.test),
+      dataNumTestRows(ingested),
       trainingFits
     )
   )
@@ -4282,7 +4282,7 @@ bart2Hurdle <- function(
 
   # the combined mean is read from the training fits unless a test set gives
   # rows to read it at
-  if (!control@keepTrainingFits && is.null(ingested@x.test)) {
+  if (!control@keepTrainingFits && !dataHasTestRows(ingested)) {
     stop(
       "family = \"hurdle.lognormal\" requires keepTrainingFits = TRUE (the ",
       "default) unless a test set is given: the combined mean is built from ",

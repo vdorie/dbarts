@@ -1358,12 +1358,12 @@ validateBlockData <- function(object) {
   }
   if (!is.null(categoryTestOffset)) {
     # its rows are the TEST rows, so it has nothing to describe without them
-    if (is.null(object@x.test)) {
+    if (!dataHasTestRows(object)) {
       return("'offset.category.test' must be null when 'x.test' is null")
     }
     if (
       !is.numeric(categoryTestOffset) ||
-        nrow(categoryTestOffset) != nrow(object@x.test) ||
+        nrow(categoryTestOffset) != dataNumTestRows(object) ||
         ncol(categoryTestOffset) != ncol(counts)
     ) {
       return(paste0(
@@ -1375,22 +1375,23 @@ validateBlockData <- function(object) {
       return("'offset.category.test' values must all be finite")
     }
   }
-  if (!is.null(object@x.test)) {
+  x.test <- dataTestRows(object)
+  if (!is.null(x.test)) {
     if (
-      !is.matrix(object@x.test) &&
-        !inherits(object@x.test, "dgCMatrix") &&
-        !inherits(object@x.test, "dbartsMixedMatrix")
+      !is.matrix(x.test) &&
+        !inherits(x.test, "dgCMatrix") &&
+        !inherits(x.test, "dbartsMixedMatrix")
     ) {
       return(
         "'x.test' must be a matrix, a Matrix::dgCMatrix, a mixed container, or null"
       )
     }
-    if (ncol(object@x.test) != ncol(dataPredictors(object))) {
+    if (ncol(x.test) != ncol(dataPredictors(object))) {
       return("'x.test' must be null or have number of columns equal to 'x'")
     }
     if (
       !is.null(object@weights.test) &&
-        length(object@weights.test) != nrow(object@x.test)
+        length(object@weights.test) != nrow(x.test)
     ) {
       return(
         "'weights.test' must be null or have the same number of rows as 'x.test'"
@@ -1398,7 +1399,7 @@ validateBlockData <- function(object) {
     }
     if (
       !is.null(object@offset.test) &&
-        length(object@offset.test) != nrow(object@x.test)
+        length(object@offset.test) != nrow(x.test)
     ) {
       return(
         "'offset.test' must be null or have the same number of rows as 'x.test'"
