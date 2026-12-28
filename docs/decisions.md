@@ -12064,6 +12064,12 @@ The rule: (a), `$predict()` included. In a larger sampler the offset is often th
 The run's warning is built; that of `$predict()` is not (board: sampler-predict-offset-warning). See also: [dec-B975], [dec-B976].
 Record: scratch/close-out-2026-12-27/rulings.md; check/C29.md there. Marked: ruled by the maintainer, 2026-12-27. [dec-B1094]
 
+**On a stan4bart fit, bartc() passes split.probs and n.cuts to the trees, as it does power, base, k and n.trees**
+Where the call has a group term, main ignores the two with the warning "not an argument of stan4bart"; the releases dropped `split.probs` and `power` with no message. So the help's own example, `treatment.split.prob` beside `split.probs`, half works on such a fit. dec-A729 (call 7) left it, since the draws of calls that give it would change. Shown: (a) keep; (b) pass `split.probs` alone; (c) pass both, recommended; (d) ignore both, the warning naming `bart_args`. The maintainer, 2026-12-27: "(c)"
+The rule: (c); the same setting in `bart_args` governs, as for `power`. Values for the treatment or the propensity score are left out of the treatment model, as on the other route. The alternatives were (a), (b) and (d). The cost is that calls that get the warning today draw anew.
+Not built (board: bartcause-tree-settings). See also: [dec-B887], [dec-B512], [dec-B1078].
+Record: scratch/close-out-2026-12-27/rulings.md; check/C92.md there. Marked: ruled by the maintainer, 2026-12-27. [dec-B1095]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
