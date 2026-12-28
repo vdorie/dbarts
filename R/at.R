@@ -201,6 +201,18 @@ refuseAt <- function(x, ...) {
   if (isAt(x)) stop(..., call. = FALSE)
 }
 
+## Stops where at() is given as the rows to fit, 'formula' or 'data'.
+refuseAtAsData <- function(formula, data) {
+  if ((!missing(formula) && isAt(formula)) || (!missing(data) && isAt(data))) {
+    stop(
+      "at() states test rows, not the rows to fit; give it as 'test', or to ",
+      "predict() as 'newdata'",
+      call. = FALSE
+    )
+  }
+  invisible(NULL)
+}
+
 ## The rows at() changes. An environment with
 ##  n         how many there are, and 'names', their names
 ##  columns   the variables as the user gave them, by name, dense or sparse; or
@@ -1115,15 +1127,20 @@ atBaseOfRows <- function(rows, own) {
 }
 
 ## An argument that has a value for each row, as at() takes it beside the
-## settings: one value for each base row stands in every setting.
-atPerRow <- function(value, base, settings) {
+## settings: one value for each base row stands in every setting. Where a matrix
+## has no meaning of its own, 'grid', one with a row for each base row and a
+## column for each setting holds every value.
+atPerRow <- function(value, base, settings, grid = FALSE) {
   V <- nrow(settings$table)
   if (is.null(value) || is.function(value)) {
     return(value)
   }
   if (is.list(value) && !is.data.frame(value)) {
-    value[] <- lapply(value, atPerRow, base, settings)
+    value[] <- lapply(value, atPerRow, base, settings, grid)
     return(value)
+  }
+  if (grid && identical(dim(value), c(base$n, V))) {
+    return(as.vector(as.matrix(value)))
   }
   value <- rowValues(value, base$n)
   if (NROW(value) == base$n && base$n > 1L) {
@@ -1339,7 +1356,13 @@ predictAt <- function(
   own <- atBaseOfFit(object, parts, subjects, env)
   base <- if (is.null(x$data)) own else atBaseOfRows(x$data, own)
   settings <- evaluateAt(x, base)
-  given <- lapply(given, atPerRow, base, settings)
+  # an offset of a column for each category is no grid
+  grids <- c("weights", if (!inherits(object, "bartMultinomial")) "offset")
+  given <- Map(
+    function(value, name) atPerRow(value, base, settings, name %in% grids),
+    given,
+    names(given)
+  )
   rows <- stackAtRows(base, settings)
   if (inherits(object, "rbart") && is.null(given$group.by)) {
     given$group.by <- atGroups(object, base, settings, rows, env)

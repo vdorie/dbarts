@@ -17,8 +17,8 @@
 ##  offset    whether the rows' offset is the base rows' own, and not one given
 ##  periods   the number of periods a hazard fit's test rows repeat over, NULL
 ##            on any other
-##  weights, trials  the rows' weights and trials, where the data object has no
-##            slot for them
+##  weights, trials, group.by  the rows' weights, trials and groups, where the
+##            data object has no slot for them
 ##  rows      on a sampler's data, how the rows are made of the training rows
 ##            (atOverlay), where the slot x.test is NULL
 dataAt <- function(data) recordedSlot(data, "test.at")
@@ -191,10 +191,17 @@ callsAt <- function(expr, env) {
 
 ## An at() object with what a door has read of the fit that the data object,
 ## given the response and the weights as values, cannot see: the 'weights'
-## argument as written (weightsArgumentRecord) and the response of counts as the
-## formula wrote it.
-atWithFit <- function(at, weights = NULL, trials = NULL) {
-  attr(at, "fit") <- list(weights = weights, trials = trials)
+## argument as written (weightsArgumentRecord), the response of counts as the
+## formula wrote it, the data the formula was read in, and for rbart_vi 'group',
+## its groups as a fit has them (withAtGroups) and where to read them.
+atWithFit <- function(
+  at,
+  weights = NULL,
+  trials = NULL,
+  source = NULL,
+  group = NULL
+) {
+  attr(at, "fit") <- namedList(weights, trials, source, group)
   at
 }
 
@@ -246,6 +253,12 @@ resolveAtTest <- function(
   if (!is.null(fit$trials)) {
     trials.response <- fit$trials
   }
+  if (!is.null(fit$source)) {
+    source <- fit$source
+    if (is.data.frame(source)) {
+      kept$frame.columns <- names(source)
+    }
+  }
   parts[c("x.test", "weights.test", "offset.test", "counts")] <- list(NULL)
   parts[c("offset.category", "offset.category.test")] <- list(NULL)
   # what there is to say of the training rows is said of the object itself
@@ -276,8 +289,21 @@ resolveAtTest <- function(
       read <- all.vars(offset.test[[1L]])
     }
   }
+  if (!is.null(fit$group)) {
+    base <- withAtGroups(base, fit$group)
+  }
+  resolved <- resolveAt(at, base, read)
+  if (!is.null(fit$group)) {
+    resolved$group.by <- atGroups(
+      fit$group,
+      resolved$base,
+      resolved$settings,
+      resolved$rows,
+      fit$group$env
+    )
+  }
   c(
-    resolveAt(at, base, read),
+    resolved,
     list(
       at = at,
       data = data,
@@ -311,6 +337,7 @@ atStacked <- function(value, test) {
 atTestRecord <- function(test, ownOffset, weights, counts) {
   record <- atRecord(test$at, test, ownOffset)
   what <- if (NCOL(counts) == 2L) binomialCountsWhat else multinomialCountsWhat
+  record$group.by <- test$group.by
   record["trials"] <- list(
     atTestTrials(test$trials.response, counts, test, what)
   )
@@ -581,14 +608,9 @@ refuseUnheldAt <- function(record) {
   )
 }
 
-## A test offset given beside at(), one for each row in the end: as atPerRow()
-## says, or a matrix with a row for each base row and a column for each setting.
+## A test offset given beside at(), one for each row in the end.
 atGivenOffset <- function(value, base, settings) {
-  isGrid <- identical(dim(value), c(base$n, nrow(settings$table)))
-  if (isGrid && (is.matrix(value) || is.data.frame(value))) {
-    return(as.vector(as.matrix(value)))
-  }
-  atPerRow(value, base, settings)
+  atPerRow(value, base, settings, grid = TRUE)
 }
 
 ## What a sampler needs to make its test rows again after its predictors change:
@@ -851,4 +873,198 @@ readAtSubjects <- function(call, time, env) {
   call$keep.data <- FALSE
   # what there is to say of the rows is said as they are made the fit's
   suppressWarnings(eval(handOn(call, list(data = time)), env))
+}
+
+## A fit whose test rows are at() settings keeps, in its element 'at.test', the
+## part of the record that says how its test results are laid out: 'at', the
+## base rows' number 'n' and 'names', the settings' 'labels' and a hazard fit's
+## number of 'periods'.
+atLayout <- function(record) {
+  record[c("at", "n", "names", "labels", "periods")]
+}
+
+## The elements of a fit that have a margin for its test rows, of a value for
+## each draw or, with the rows first, for each row.
+atDrawElements <- c("yhat.test", "s.test", "latent.test")
+atRowElements <- c(
+  "yhat.test.mean",
+  "offset.test",
+  "weights.test",
+  "trials.test",
+  "group.by.test"
+)
+
+## How many margins of a fit's element 'name' come after its rows': the
+## categories'.
+atTrailing <- function(fit, name) {
+  hasCategories <- inherits(fit, c("bartMultinomial", "bartOrdinal"))
+  if (hasCategories && name == "yhat.test") 1L else 0L
+}
+
+## A packaged fit with the test rows' margin of its elements parted into the
+## base rows and the settings, where 'record' is one of at() rows.
+withAtTest <- function(fit, record) {
+  if (is.null(record)) {
+    return(fit)
+  }
+  for (name in c("weights", "trials")) {
+    if (!is.null(record[[name]])) {
+      fit[[paste0(name, ".test")]] <- record[[name]]
+    }
+  }
+  layout <- atLayout(record)
+  fit <- withAtElements(fit, function(x, first, trailing) {
+    atSettingsMargin(x, layout, first, trailing)
+  })
+  fit$row.names.test <- atRowNames(layout)
+  fit$at.test <- layout
+  fit
+}
+
+withAtElements <- function(fit, change) {
+  for (name in intersect(atDrawElements, names(fit))) {
+    if (!is.null(fit[[name]])) {
+      fit[[name]] <- change(fit[[name]], FALSE, atTrailing(fit, name))
+    }
+  }
+  for (name in intersect(atRowElements, names(fit))) {
+    if (!is.null(fit[[name]])) {
+      fit[[name]] <- change(fit[[name]], TRUE, 0L)
+    }
+  }
+  fit
+}
+
+## The fit as it is for the stacked rows, which its methods read.
+withoutAtTest <- function(fit) {
+  layout <- fit[["at.test"]]
+  if (is.null(layout)) {
+    return(fit)
+  }
+  fit <- withAtElements(fit, function(x, first, trailing) {
+    atStackedMargin(x, layout, first, trailing)
+  })
+  fit["at.test"] <- fit["row.names.test"] <- NULL
+  fit
+}
+
+## atSettingsMargin undone: the stacked rows in the place of the base rows, and
+## no margin for the settings.
+atStackedMargin <- function(x, at, first = FALSE, trailing = 0L) {
+  d <- dim(x)
+  dn <- dimnames(x)
+  V <- length(at$labels)
+  K <- if (is.null(at$periods)) 1L else at$periods
+  ndim <- length(d) - 1L
+  margin <- if (first) 1L else ndim - trailing
+  before <- seq_len(margin - 1L)
+  after <- seq_len(ndim - margin) + margin
+  rows <- d[margin]
+  dimnames(x) <- NULL
+  dim(x) <- c(d[before], rows / K, if (K > 1L) K, d[after], V)
+  shift <- as.integer(K > 1L)
+  order <- c(
+    before,
+    margin,
+    ndim + shift + 1L,
+    if (K > 1L) margin + 1L,
+    after + shift
+  )
+  if (is.unsorted(order)) {
+    x <- aperm(x, order)
+  }
+  if (ndim == 1L) {
+    dim(x) <- NULL
+    return(x)
+  }
+  dim(x) <- c(d[before], rows * V, d[after])
+  if (!is.null(dn)) {
+    names <- dn[seq_len(ndim)]
+    names[margin] <- list(NULL)
+    if (!all(vapply(names, is.null, NA))) {
+      dimnames(x) <- names
+    }
+  }
+  x
+}
+
+## Whether extract and fitted, asked for 'sample', read test rows that are at()
+## settings.
+readsAtTest <- function(object, sample) {
+  !is.null(object[["at.test"]]) &&
+    is.character(sample) &&
+    identical(sample[1L], "test")
+}
+
+## What 'method' of the generic called in 'call' gives for the stacked test
+## rows, with the settings' margin. 'first' says that the rows' margin is the
+## first of the result.
+atTestRead <- function(method, object, call, env, type, first = FALSE) {
+  layout <- object[["at.test"]]
+  if (identical(type, "survival")) {
+    # a curve for each subject, over the periods
+    layout["periods"] <- list(NULL)
+  }
+  # evaluated under the names it was written with, which its errors show
+  here <- new.env(parent = env)
+  if (!is.symbol(call$object)) {
+    call$object <- quote(object)
+  }
+  assign(as.character(call$object), withoutAtTest(object), envir = here)
+  if (!is.symbol(call[[1L]])) {
+    call[[1L]] <- quote(extract)
+  }
+  assign(as.character(call[[1L]]), method, envir = here)
+  if (!is.null(call[["offset"]])) {
+    call$offset <- atRecordOffset(eval(call$offset, env), layout)
+  }
+  result <- eval(call, here)
+  d <- dim(result)
+  levels <- object[["levels"]]
+  hasCategories <- !first &&
+    !is.null(levels) &&
+    identical(dimnames(result)[[length(d)]], as.character(levels))
+  trailing <- if (hasCategories) 1L else 0L
+  rows <- if (is.null(d)) {
+    length(result)
+  } else {
+    d[if (first) 1L else length(d) - trailing]
+  }
+  K <- if (is.null(layout$periods)) 1L else layout$periods
+  if (rows != layout$n * length(layout$labels) * K) {
+    stop(
+      "'na.action' leaves out test rows, and those of at() are ",
+      "kept for every setting; use na.action = na.pass",
+      call. = FALSE
+    )
+  }
+  atSettingsMargin(result, layout, first, trailing)
+}
+
+## The words for a fit's number of test rows, which print shows.
+testRowsText <- function(fit, n) {
+  layout <- fit[["at.test"]]
+  if (is.null(layout)) {
+    return(as.character(n))
+  }
+  V <- length(layout$labels)
+  # a number for each period of a hazard fit's subjects
+  n <- layout$n * (if (is.null(layout$periods)) 1L else layout$periods)
+  paste0(n, " at ", V, " setting", if (V != 1L) "s")
+}
+
+## The rows of the at() test set that a data object holds with their values, as
+## resolveAt() gives them, with the variables named in 'read' among them. No
+## expression of at() is evaluated again. 'source' is the data as given.
+atHeldRows <- function(data, read = NULL, source = NULL) {
+  record <- dataAt(data)
+  data <- samplerFrameData(dropAt(data))
+  base <- atBaseOfData(data, getData = function() list(source))
+  if (!is.null(record$at$data)) {
+    base <- atBaseOfRows(record$at$data, base)
+  }
+  base$found <- record$held
+  read <- intersect(read, c(atBaseNames(base), base$others))
+  rows <- stackAtRows(base, record$settings, read)
+  list(base = base, settings = record$settings, rows = rows, data = data)
 }

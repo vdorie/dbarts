@@ -79,6 +79,7 @@ rbart_vi <- function(
   callingEnv <- parent.frame()
   matchedCall <- match.call()
   matchedCall <- bindArguments(matchedCall, callingEnv)
+  refuseAtAsData(formula, data)
   if (!missing(formula) && inherits(formula, "dbartsData")) {
     formula <- resolveDataObject(formula)
   }
@@ -244,8 +245,25 @@ rbart_vi <- function(
     stop("'group.by' must be coercible to factor type")
   }
 
+  # the groups of at()'s rows are those of the rows it changes, unless it sets
+  # what they are made of
+  atTest <- if (!missing(test) && isAt(test)) {
+    written <- recoverForwardedArgument(matchedCall[["group.by"]], callingEnv)
+    atWithFit(
+      test,
+      group = list(
+        call = list(group.by = written$expr),
+        group.by = group.by,
+        env = if (is.formula(formula)) environment(formula) else written$env
+      )
+    )
+  }
+
   if (!is.null(matchedCall[["group.by.test"]])) {
-    group.by.literal <- readGroups("group.by.test", if (!missing(test)) test)
+    group.by.literal <- readGroups(
+      "group.by.test",
+      if (!missing(test) && is.null(atTest)) test
+    )
     testExpr <- recoverForwardedArgument(
       matchedCall[["group.by.test"]],
       callingEnv
@@ -328,7 +346,11 @@ rbart_vi <- function(
     c(
       list(formula = markFitDoor(formula)),
       if (!missing(data)) list(data = data),
-      if (!missing(test)) list(test = test)
+      if (!is.null(atTest)) {
+        list(test = atTest)
+      } else if (!missing(test)) {
+        list(test = test)
+      }
     )
   )
   data <- withMatrixResponseRestated(
@@ -361,10 +383,15 @@ rbart_vi <- function(
   }
   group.by <- droplevels(as.factor(group.by))
   if (!is.null(matchedCall[["group.by.test"]])) {
+    if (!is.null(atTest) && length(group.by.test) == dataAt(data)$n) {
+      group.by.test <- rep(group.by.test, length(dataAt(data)$labels))
+    }
     if (length(group.by.test) != dataNumTestRows(data)) {
       stop("'group.by.test' not of length equal to that of data")
     }
     group.by.test <- droplevels(as.factor(group.by.test))
+  } else if (!is.null(atTest)) {
+    group.by.test <- droplevels(as.factor(dataAt(data)$group.by))
   } else if (dataHasTestRows(data)) {
     warnClassed(
       "dbartsFallbackWarning",
@@ -705,10 +732,19 @@ rbart_vi_run <- function(
     }
     if (!isWarmup && !is.null(rbartArgs$callback)) {
       names(ranef) <- data$g.levels
+      testFits <- dbarts_samples$test
+      if (!is.null(dataAt(sampler$data))) {
+        # the base rows by the settings, of the one draw
+        testFits <- matrix(
+          testFits,
+          dim(testFits)[1L],
+          dimnames = dimnames(testFits)[1:2]
+        )
+      }
       if (is.null(samples$callback)) {
         callback_i <- rbartArgs$callback(
           state$treeFit.train,
-          dbarts_samples$test,
+          testFits,
           ranef,
           state$sigma,
           state$tau
@@ -728,7 +764,7 @@ rbart_vi_run <- function(
           i,
           rbartArgs$callback(
             state$treeFit.train,
-            dbarts_samples$test,
+            testFits,
             ranef,
             state$sigma,
             state$tau
@@ -1229,7 +1265,7 @@ packageRbartResults <- function(
   # a fit kept without its call carries none, as a bart fit does
   result <- dropAbsentCall(result)
   class(result) <- "rbart"
-  result
+  withAtTest(result, dataAt(data))
 }
 
 
@@ -1639,6 +1675,15 @@ extract.rbart <- function(
     )
   }
   sample <- sample[1L]
+  if (type != "ranef" && readsAtTest(object, sample)) {
+    return(atTestRead(
+      extract.rbart,
+      object,
+      match.call(),
+      parent.frame(),
+      type
+    ))
+  }
 
   if (sample == "test" && is.null(object[["yhat.test"]])) {
     stop(
@@ -1759,6 +1804,16 @@ fitted.rbart <- function(
     )
   }
   sample <- sample[1L]
+  if (type != "ranef" && readsAtTest(object, sample)) {
+    return(atTestRead(
+      fitted.rbart,
+      object,
+      match.call(),
+      parent.frame(),
+      type,
+      first = TRUE
+    ))
+  }
 
   if (type == "ev") {
     ranefNames <- dimnames(object$ranef)

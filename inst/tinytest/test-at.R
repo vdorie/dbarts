@@ -473,7 +473,23 @@ expect_true(sameAsStacked(
   predict(termOffset, at(z = list(0, 1)), offset = seq_len(2L * n)),
   predict(termOffset, both, offset = seq_len(2L * n))
 ))
+expect_true(sameAsStacked(
+  predict(termOffset, at(z = list(0, 1)), offset = cbind(v, 2 * v)),
+  predict(termOffset, both, offset = c(v, 2 * v))
+))
 expect_error(predict(termOffset, at(z = list(0, 1)), offset = 1:3), "'offset'")
+set.seed(1L)
+drawn <- predict(
+  termOffset,
+  at(z = list(0, 1)),
+  type = "ppd",
+  weights = cbind(d$w, 1)
+)
+set.seed(1L)
+expect_true(sameAsStacked(
+  drawn,
+  predict(termOffset, both, type = "ppd", weights = c(d$w, rep(1, n)))
+))
 
 ppd <- function(fit, rows, ...) {
   set.seed(77L)
@@ -643,21 +659,23 @@ sameEverywhere(
 )
 
 # survival: one row for each subject
-aft <- fitBart(survival::Surv(time, status) ~ x + z, data = d, family = "aft")
-sameEverywhere(aft, latent)
-sameEverywhere(aft, c(survival = 0L), times = c(0.5, 1, 2))
-expect_error(predict(aft, at(time = 1)), "a variable of the response")
-hazard <- fitBart(
-  survival::Surv(time, status) ~ log(x) + z + offset(z / 2),
-  data = d,
-  family = quote(hazard(breaks = 4L))
-)
-sameEverywhere(hazard, c(survival = 0L))
-sameEverywhere(hazard, c(survival = 0L), x = at(z = list(0, 1), data = d))
-expect_error(
-  predict(hazard, at(period = 1), type = "survival"),
-  "cannot set 'period'"
-)
+if (requireNamespace("survival", quietly = TRUE)) {
+  aft <- fitBart(survival::Surv(time, status) ~ x + z, data = d, family = "aft")
+  sameEverywhere(aft, latent)
+  sameEverywhere(aft, c(survival = 0L), times = c(0.5, 1, 2))
+  expect_error(predict(aft, at(time = 1)), "a variable of the response")
+  hazard <- fitBart(
+    survival::Surv(time, status) ~ log(x) + z + offset(z / 2),
+    data = d,
+    family = quote(hazard(breaks = 4L))
+  )
+  sameEverywhere(hazard, c(survival = 0L))
+  sameEverywhere(hazard, c(survival = 0L), x = at(z = list(0, 1), data = d))
+  expect_error(
+    predict(hazard, at(period = 1), type = "survival"),
+    "cannot set 'period'"
+  )
+}
 
 # --- random intercepts --------------------------------------------------------
 grouped <- suppressWarnings(do.call(
