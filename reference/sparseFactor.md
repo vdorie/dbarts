@@ -21,10 +21,10 @@ afterward. A `sparseFactor` column enters as one categorical predictor
 and bins bitwise-identically to a dense factor of the same values.
 
 A test frame (`test`, or `newdata` to `predict`) is read the way a
-dense-factor frame is: the model's terms are replayed on its dense
-columns (so a transformed term such as `log(z)` works and extra columns,
-the response included, are dropped) and its `sparseFactor` columns are
-used by name. The same holds for a test set (`test`/`x.test`): a
+dense-factor frame is: the model's variables are found by name, a
+transformed term such as `log(z)` is computed, and extra columns, the
+response included, are ignored, and its `sparseFactor` columns are used
+by name. The same holds for a test set (`test`/`x.test`): a
 `sparseFactor` test column is recoded over the training level table and
 stays resident - through creation and `setTestPredictor` - rather than
 densifying at ingestion. `predict` and `getTrees(newdata = )` code it

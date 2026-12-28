@@ -2206,8 +2206,8 @@ a hazard fit's projected memory exceeds the machine's
 the warning that a sampler's `setOffset` left the test rows' offset
 where dbarts 0.9-x moved it (`dbartsTestOffsetKeptWarning`; see
 [`dbartsSampler-class`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)),
-the warning, from a sampler's `run`, that its new test rows have no
-offset though the training rows have one
+the warning, from a sampler's `run` or `predict`, that its new rows have
+no offset though the training rows have one
 (`dbartsTestOffsetMissingWarning`; see
 [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md)), the
 warning that `k` grew without bound (`dbartsKDivergenceWarning`), the
@@ -2824,7 +2824,7 @@ fit.logit <- bart(y.bin ~ x.bin, family = "logistic",
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001288
+#> total seconds in loop: 0.001537
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 3 2 2 1 3 3 3 2 1 2 2 3 2 3 
@@ -2861,7 +2861,7 @@ fit.shallow <- bart(y.bin ~ x.bin, power = 3, base = 0.5,
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000681
+#> total seconds in loop: 0.000732
 #> 
 #> Tree sizes, last iteration:
 #> [1] 1 2 2 1 1 2 3 1 3 1 1 1 1 1 1 2 1 1 
@@ -2896,7 +2896,7 @@ fit.dart <- bart(y.bin ~ x.bin, split.probs = dart(),
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001137
+#> total seconds in loop: 0.001059
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 1 2 2 2 3 2 2 3 2 2 3 2 2 2 2 2 1 
@@ -2950,7 +2950,7 @@ fit.bcf <- bart(y ~ forest(x1 + x2) + forest(x1 + x2, basis = factor(z)),
 #>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)
 #>   trees: 10, 50; 60 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.001540
+#> total seconds in loop: 0.001611
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 2 3 3 2 4 3 

@@ -592,39 +592,43 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
 - x:
 
   For `setPredictor` with no `column`, the whole of the predictors: a
-  data frame, whose columns are matched to the sampler's by name, in any
-  order, a name that is not the sampler's being refused (a sampler with
-  no names reads them by position), and whose factor columns are coded
-  by label as a column update's are, or a numeric matrix, taken only
-  where every predictor column is numeric - on a sampler with a factor
-  column a matrix is refused by name, since its codes could not say
-  which values are labels. A matrix that carries column names is matched
-  by name as a frame is, and one with none is read by position, with no
-  message. Otherwise, a numeric predictor vector of length equal to that
-  with which the sampler was created. Can be of a distinct number of
-  rows for `setTestPredictor`. A column update (`column` given) on a
-  column coded from a factor takes that column's labels instead, for
-  `setPredictor` and `setTestPredictor` alike: a factor, character
-  vector or
+  data frame (or a plain list of columns), read as `predict` reads one,
+  or a numeric matrix. In a data frame the variables of the model are
+  found by name, in any order, other columns are ignored, terms such as
+  `log(z)` are computed, and factors are coded by label; a sampler with
+  no names reads the columns by position. Give the variables themselves,
+  not the computed columns. A numeric matrix is taken only where every
+  predictor column is numeric - on a sampler with a factor column a
+  matrix is refused by name, since its codes could not say which values
+  are labels. A matrix that carries column names is matched by name, a
+  name that is not the sampler's being refused, and one with none is
+  read by position, with no message. Otherwise, a numeric predictor
+  vector of length equal to that with which the sampler was created. Can
+  be of a distinct number of rows for `setTestPredictor`. A column
+  update (`column` given) on a column coded from a factor takes that
+  column's labels instead, for `setPredictor` and `setTestPredictor`
+  alike: a factor, character vector or
   [`sparseFactor`](https://vdorie.github.io/dbarts/reference/sparseFactor.md),
   matched by label against the training levels, as a whole data-frame
-  update is coded; several columns take a data frame, whose columns are
-  matched by name to those of `column`, as a matrix with column names
-  is; one column given for one is taken whatever its name. A data frame
-  given to `setPredictor` may hold sparse columns. A label the column
-  does not declare is refused by name, as is a number, which could only
-  be read as an internal code. A missing label is a missing value:
-  `setPredictor` takes it whether or not the column has held one, and
-  `setTestPredictor` refuses a missing value, a label or a number, in a
-  column that has never held one in training, as the whole test set is
-  refused. What a column's first missing value does is under ‘Missing
-  values in predictors’ in ‘Details’. On a hazard fit, `setPredictor`
-  takes the period column, whole, as a column or row by row
-  (`"partial"`), only unchanged, refusing any other values before
-  anything moves: the column is the expansion of each subject's time at
-  risk, set with the response, and `setData` replaces it. `setPredictor`
-  draws nothing: the next sweep draws the augmentation variables against
-  the accepted predictors.
+  update is coded; a data frame gives the columns that `column` names,
+  whatever others it holds, and a matrix with column names is matched to
+  `column` by name; one column given for one is taken whatever its name.
+  A data frame given to `setPredictor` may hold sparse columns. A label
+  the column does not declare is refused by name, as is a number, which
+  could only be read as an internal code. A missing label is a missing
+  value: `setPredictor` takes it whether or not the column has held one,
+  and `setTestPredictor` refuses a missing value, a label or a number,
+  in a column that has never held one in training, as the whole test set
+  is refused. `setData` takes text, or a factor of the other kind, for a
+  factor column, and keeps the sampler's kind, ordered or not. What a
+  column's first missing value does is under ‘Missing values in
+  predictors’ in ‘Details’. On a hazard fit, `setPredictor` takes the
+  period column, whole, as a column or row by row (`"partial"`), only
+  unchanged, refusing any other values before anything moves: the column
+  is the expansion of each subject's time at risk, set with the
+  response, and `setData` replaces it. `setPredictor` draws nothing: the
+  next sweep draws the augmentation variables against the accepted
+  predictors.
 
 - x.test:
 
@@ -747,10 +751,13 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   does: the sampler keeps the test offset it has, and test rows that
   have none draw without the offset of the training rows, which the next
   `run` says once (see ‘Test offset after creation’ in
-  [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md)).
-  Refused, by name, for `predictForests`: an offset shifts the
-  combination of the forests, exactly as the response transform's shift
-  does, and neither is any one forest's own total.
+  [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md)). Left
+  out of `predict`, the predictions are without an offset, and if the
+  training rows have a nonzero one the sampler warns, once; write
+  `offset.test = NULL` for none and it says nothing. Refused, by name,
+  for `predictForests`: an offset shifts the combination of the forests,
+  exactly as the response transform's shift does, and neither is any one
+  forest's own total.
 
   For `setCategoryTestOffset`, a multinomial sampler's
   \\n\_{\mathrm{test}} \times K\\ per-category test shift, or `NULL` to
@@ -2390,12 +2397,12 @@ sampler's forests, and it is declined in all of them otherwise.
 Column names after a whole-matrix replacement: a transactional or forced
 whole-matrix `setPredictor(x, ...)` (`column` missing) carries column
 names onto the installed predictors. When `x` itself has column names
-they are matched to the sampler's, which it keeps, a name that is not
-the sampler's being refused, and a sampler with no column names takes
-`x`'s; when it does not (a bare matrix, or a vector reshaped through
-`dim`), the sampler's existing column names are kept instead. Either
-way, a later *by-name* column reference on that sampler -
-`setPredictor`'s own `column` argument given as a character string, or
+they are matched to the sampler's, which it keeps, and a sampler with no
+column names takes `x`'s; when it does not (a bare matrix, or a vector
+reshaped through `dim`), the sampler's existing column names are kept
+instead. Either way, a later *by-name* column reference on that
+sampler - `setPredictor`'s own `column` argument given as a character
+string, or
 [`updatePredictorPerObservationJointly`](https://vdorie.github.io/dbarts/reference/updatePredictorPerObservationJointly.md)'s
 shared-column match - continues to resolve against the sampler's column
 names as it did before the replacement.
