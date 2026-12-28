@@ -605,12 +605,14 @@ Notes on single workflows:
     factor's come as codes; and a linear leaf's predictions read the number of
     covariates at each row, which nothing counts.
   - Those that stay: gp leaves list the rows of each leaf, whose covariates they
-    read; linear leaves list those of the leaves a move proposes, of every leaf in
-    the first sweep and in each sweep of a logistic fit, whose cross-products are
-    not held, and of one below the switch to the square-root factor; a gp leaf past `gp(max.leaf.size = )` is summed from
-    its list, the one case that reads a gp leaf's sums; a linear leaf past 4
-    covariates reads their number at each row in its sums and its fits; and a gp leaf with a
-    row of weight 0 is scored from a copy of the others' kernel.
+    read; linear leaves list those of the leaves a move proposes, of every leaf
+    in the first sweep and in each sweep of a logistic fit, whose cross-products
+    are not held, of one below the switch to the square-root factor, and of
+    leaves past the 256 MB budget; a gp leaf past `gp(max.leaf.size = )` is
+    summed from its list, the one case that reads a gp leaf's sums; a linear
+    leaf past 4 covariates reads their number at each row in its sums and its
+    fits; and a gp leaf with a row of weight 0 is scored from a copy of the
+    others' kernel.
 - lint: tools/check-engine-shapes.R holds a few patterns of the engine's
   sources, those a second copy of a loop would bring back, to the files where
   each belongs, and plants a line for each to show that it is caught.

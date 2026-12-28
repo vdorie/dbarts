@@ -1398,8 +1398,8 @@ good on a processor without AVX2.
     100,000 rows on one chain and 1,000,000 on 4. A Mac's default fit is no slower than before S7, so the lists do not
     stay there and the logical of C52 is not designed.
   - Blocks of 2,048 rows showed no gain over one list on arm64 (2 chains at most); they stay as planned.
-  - Owed: linear leaves' sums taken as constant leaves' are, before 1.0-0 (board linear-leaf-sums); S7a's and S7b's
-    timings on the idle laptop; the 30-cell memory grid of docs/design/memory-footprint.md.
+  - Linear leaves' sums are taken by leaf in the pass over the rows, as constant leaves' are (dec-A734, at 3208bf395).
+  - Owed: S7a's and S7b's timings on the idle laptop; the 30-cell memory grid of docs/design/memory-footprint.md.
 
 #### S7d. Single precision throughout
 
