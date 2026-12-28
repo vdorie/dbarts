@@ -32,6 +32,16 @@ valueOn <- function(expr, newdata, data = d, env = parent.frame()) {
   eval(expr, newdata, newdataVars(list(term = expr), data, env)$env)
 }
 
+# with `once` a function of the user's is not run, nor is its code looked at
+stops <- function(x) stop(v)
+onceNeeds <- function(expr) {
+  result <- newdataVars(list(term = expr), d, environment(), once = TRUE)
+  if (length(result$held) > 0L) NA else sort(result$columns$term)
+}
+expect_identical(onceNeeds(quote(stops(x1))), "x1")
+expect_identical(onceNeeds(quote(stops(x1) * v)), c("v", "x1"))
+expect_identical(onceNeeds(quote(stops(x1) * d$x1)), NA)
+
 # the shape of the answer ------------------------------------------------------
 
 result <- newdataVars(

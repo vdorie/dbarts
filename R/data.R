@@ -2909,11 +2909,9 @@ storeExpressions <- function(exprs, data, env, ...) {
 }
 
 ## As storeExpression returns, for an expression that calls functions of the
-## user's, whose code is not looked at: what other rows need is `reads`, the
-## columns of the data and the variables of `n` values that it names. The values
-## are the training rows' own where it names none of these, or where a part of it
-## that neither names one nor calls such a function has a value for each of the
-## `n` rows, d$w.
+## user's, whose code is not looked at. Other rows need `reads`, the columns and
+## the variables of `n` values that it names. It is held where it names none, or
+## has a part beside these and the calls with a value for each of `n` rows, d$w.
 storeOwnCall <- function(expr, values, reads, n, env, place) {
   restoreSeed <- protectRandomSeed()
   on.exit(restoreSeed())
@@ -3486,8 +3484,7 @@ offsetArgumentRecord <- function(
 matrixOffsetArgument <- list(needs = list(held = "offset"), matrix = TRUE)
 
 ## The record of a formula fit's 'weights' argument; NULL for a constant. Its
-## values at the training rows are the fit's weights. stan4bart calls this and
-## evaluateArgument, so they change only together with it.
+## values at the training rows are the fit's weights.
 weightsArgumentRecord <- function(expr, env, data) {
   if (is.null(expr) || isDotsReference(expr)) {
     return(NULL)
