@@ -655,9 +655,7 @@ bartcoreSamplerRun <- function(
     return(result)
   }
   stopOnNonFiniteSweep(result, call)
-  warnOnSlowCount(result)
-  warnOnKDivergence(result)
-  warnOnCloseCalls(result)
+  warnOfRun(result)
   if (length(result) > 0L) result
 }
 
@@ -716,11 +714,56 @@ fitLayout <- function(sampler, combineChains, levels = NULL) {
   )
 }
 
+# The warnings of a run, from what the engine attached to its result.
+warnOfRun <- function(result) {
+  warnOnSlowCount(result)
+  warnOnKDivergence(result)
+  warnOnCloseCalls(result)
+}
+
+# The warnings collected so far with one more. A warning whose words state a
+# total is held once, its total added to: the slow counts and the close calls.
+# Any other is held once for each distinct class and message. They stay in the
+# order first raised.
+addWarning <- function(collected, w) {
+  slowCount <- inherits(w, "dbartsSlowCountWarning")
+  closeCalls <- inherits(w, "dbartsCloseCallWarning")
+  key <- if (slowCount || closeCalls) {
+    class(w)[1L]
+  } else {
+    paste(c(class(w), conditionMessage(w)), collapse = "\n")
+  }
+  held <- collected[[key]]
+  if (is.null(held)) {
+    held <- w
+  } else if (slowCount) {
+    held$tally <- mergeSlowCountTallies(held$tally, w$tally)
+  } else if (closeCalls) {
+    held$count <- held$count + w$count
+  }
+  collected[[key]] <- held
+  collected
+}
+
+# Signals what addWarning collected, a total in words that state it.
+signalCollected <- function(collected) {
+  for (w in collected) {
+    if (inherits(w, "dbartsSlowCountWarning")) {
+      warnOnSlowCount(structure(list(), slow.count = w$tally))
+    } else if (inherits(w, "dbartsCloseCallWarning")) {
+      warnOnCloseCalls(structure(list(), close.calls = w$count))
+    } else {
+      warning(w)
+    }
+  }
+  invisible(NULL)
+}
+
 # Under monotone(prior = "leaf") every structure move counts its tree's leaf
 # order, with no limit, so a large tree's count can take seconds and a lot of
 # memory. The engine records the counts over about a second and attaches them
-# to the run; this warns once per run() call, and runWithBurnIn merges its two
-# runs' tallies so one fit warns once. The tally rides the condition.
+# to the run; this warns once per run, and a caller of several runs collects
+# these (addWarning). The tally rides the condition.
 warnOnSlowCount <- function(result) {
   tally <- attr(result, "slow.count")
   if (is.null(tally) || tally[["counts"]] <= 0) {
@@ -749,8 +792,8 @@ warnOnSlowCount <- function(result) {
 # A Polya-Gamma latent whose draw rounding left undecided keeps its previous
 # value, or is drawn again where it has none that may stand (a multinomial fit,
 # dbartsDrawLatents); either is counted and never silent. The engine attaches a
-# run's count of them; this warns once per run() call, and the fit creators sum
-# their runs' counts so one fit warns once. The count rides the condition.
+# run's count of them; this warns once per run, and a caller of several runs
+# collects these (addWarning). The count rides the condition.
 warnOnCloseCalls <- function(result) {
   count <- attr(result, "close.calls")
   if (is.null(count) || count <= 0) {
@@ -951,12 +994,6 @@ signalInterrupt <- function() {
 # Sums slow-count tallies: counts add, the slowest count wins, and a tally
 # that has noted no count takes the other's, as the engine's own sum does.
 mergeSlowCountTallies <- function(a, b) {
-  if (is.null(a)) {
-    return(b)
-  }
-  if (is.null(b)) {
-    return(a)
-  }
   merged <- if (
     a[["counts"]] == 0 || b[["slowest.seconds"]] > a[["slowest.seconds"]]
   ) {

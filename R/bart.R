@@ -724,16 +724,11 @@ runWithBurnIn <- function(
 ) {
   burnInSigma <- NULL
   burnInK <- NULL
-  # slow monotone counts in either run are warned once, after both
-  slowCountTally <- NULL
-  keepSlowCount <- function(w) {
-    slowCountTally <<- mergeSlowCountTallies(slowCountTally, w$tally)
-    invokeRestart("muffleWarning")
-  }
-  # and so are close calls
-  closeCalls <- 0
-  keepCloseCalls <- function(w) {
-    closeCalls <<- closeCalls + w$count
+  # slow monotone counts and close calls of either run are warned once, after
+  # both; a k divergence, which the engine reports once, goes out as raised
+  held <- list()
+  hold <- function(w) {
+    held <<- addWarning(held, w)
     invokeRestart("muffleWarning")
   }
   layout <- fitLayout(sampler, combineChains)
@@ -757,8 +752,8 @@ runWithBurnIn <- function(
 
     samples <- withCallingHandlers(
       bartcoreSamplerRun(sampler, 0L, control@n.burn, layout = layout),
-      dbartsSlowCountWarning = keepSlowCount,
-      dbartsCloseCallWarning = keepCloseCalls
+      dbartsSlowCountWarning = hold,
+      dbartsCloseCallWarning = hold
     )
     burnInSigma <- samples[["sigma"]]
     burnInK <- samples[["k"]]
@@ -782,16 +777,16 @@ runWithBurnIn <- function(
   }
   samples <- withCallingHandlers(
     bartcoreSamplerRun(sampler, 0L, control@n.samples, callback, layout),
-    dbartsSlowCountWarning = keepSlowCount,
-    dbartsCloseCallWarning = keepCloseCalls
+    dbartsSlowCountWarning = hold,
+    dbartsCloseCallWarning = hold
   )
-  warnOnSlowCount(structure(list(), slow.count = slowCountTally))
-  warnOnCloseCalls(structure(list(), close.calls = closeCalls))
+  signalCollected(held)
   list(
     samples = samples,
     burnInSigma = burnInSigma,
     burnInK = burnInK,
-    closeCalls = closeCalls
+    # 0 where there were none
+    closeCalls = sum(held[["dbartsCloseCallWarning"]]$count)
   )
 }
 
@@ -4389,11 +4384,24 @@ bart2Hurdle <- function(
   if (!is.null(warm.start)) {
     zeroCall$warm.start <- quote(warm.start)
   }
-  zero <- withDonorExpression(
-    eval(zeroCall, partEnvironment(donors$zero)),
-    matchedCall,
-    warm.start,
-    "zero"
+  # a warning of the two parts' runs is given once, after both, or before the
+  # error or interrupt that ends the second; under warn = 2 it is not held
+  held <- list()
+  hold <- function(w) {
+    if (getOption("warn") < 2L) {
+      held <<- addWarning(held, w)
+      invokeRestart("muffleWarning")
+    }
+  }
+  zero <- withCallingHandlers(
+    withDonorExpression(
+      eval(zeroCall, partEnvironment(donors$zero)),
+      matchedCall,
+      warm.start,
+      "zero"
+    ),
+    dbartsSlowCountWarning = hold,
+    dbartsKDivergenceWarning = hold
   )
 
   positiveCall <- restoreConsolidated(redirectCall(
@@ -4431,12 +4439,17 @@ bart2Hurdle <- function(
         ) {
           invokeRestart("muffleWarning")
         }
-      }
+      },
+      dbartsSlowCountWarning = hold,
+      dbartsKDivergenceWarning = hold,
+      error = function(e) signalCollected(held),
+      interrupt = function(e) signalCollected(held)
     ),
     matchedCall,
     warm.start,
     "positive"
   )
+  signalCollected(held)
 
   result <- list(
     call = storedFitCall(control@call),

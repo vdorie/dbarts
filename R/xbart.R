@@ -1458,12 +1458,9 @@ xbartRunUnits <- function(spec, unitRows, unitSeeds) {
       }
 
       samples <- bartcoreRun(sampler, numBurnIn, spec$n.samples)
-      # bartcoreRun does not warn on its own (unlike bartcoreSamplerRun); each
-      # call here is one complete cell/fold fit, so this is that fit's one
-      # warning, not a per-sweep one
-      warnOnKDivergence(samples)
-      warnOnCloseCalls(samples)
-      warnOnSlowCount(samples)
+      # bartcoreRun does not warn on its own (unlike bartcoreSamplerRun);
+      # xbartRunChunk collects these over the fits
+      warnOfRun(samples)
       lossValue <- spec$lossFunction(y.test, samples$test, weights.test)
 
       if (
@@ -1572,41 +1569,6 @@ signalChunkWarnings <- function(chunkResults) {
   }
   captured <- unlist(lapply(chunkResults, `[[`, "warnings"), recursive = FALSE)
   signalCollected(Reduce(addWarning, captured, list()))
-}
-
-## The warnings collected so far with one more: each distinct (class, message)
-## pair once, in the order first raised, but the slow-count warning, whose
-## words state a tally, once whatever they state, its tally added to the one
-## held.
-addWarning <- function(collected, w) {
-  slowCount <- inherits(w, "dbartsSlowCountWarning")
-  key <- if (slowCount) {
-    "dbartsSlowCountWarning"
-  } else {
-    paste(c(class(w), conditionMessage(w)), collapse = "\n")
-  }
-  if (is.null(collected[[key]])) {
-    collected[[key]] <- w
-  } else if (slowCount) {
-    collected[[key]]$tally <- mergeSlowCountTallies(
-      collected[[key]]$tally,
-      w$tally
-    )
-  }
-  collected
-}
-
-## Signals what addWarning collected, the slow-count warning in the words of its
-## sum.
-signalCollected <- function(collected) {
-  for (w in collected) {
-    if (inherits(w, "dbartsSlowCountWarning")) {
-      warnOnSlowCount(structure(list(), slow.count = w$tally))
-    } else {
-      warning(w)
-    }
-  }
-  invisible(NULL)
 }
 
 ## The k axis, normalized to one leaf hyperprior per grid cell: a numeric
