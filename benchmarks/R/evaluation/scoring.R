@@ -301,10 +301,10 @@ leaveOutRange <- function(error, reference, settings) {
 }
 
 # Splits of one data set share rows: Nadeau and Bengio (2003).
-splitsOver <- function(x, testToTrain) {
+splitsOver <- function(x, testToTrain, at = 0.975) {
   J <- length(x)
   error <- meanOver(x)[["error"]] * sqrt(1 + J * testToTrain)
-  estimate(mean(x), error, J - 1)
+  estimate(mean(x), error, J - 1, at = at)
 }
 
 # Across real data sets, one reading each: the mean and its t interval; beside
