@@ -124,10 +124,11 @@ xbart <- function(
   # same name - so they are excluded. The fields below are forced after both:
   # a sweep runs one chain per cell, keeps no trees or training fits, stores
   # no state, prints nothing, and seeds each cell itself.
-  control <- releaseCarriedControl(
+  released <- releaseCarriedControl(
     requireDbartsControl(control, "xbart"),
     "xbart"
   )
+  control <- released$control
   stated <- plainForestStated(control, names(matchedCall))
   # the count, a grid of one where written on the control, and the cut settings,
   # which go on the model records and the data object
@@ -138,7 +139,8 @@ xbart <- function(
   )
   read <- readWrittenCopies(
     control,
-    copies[intersect(names(copies), names(matchedCall))]
+    copies[intersect(names(copies), names(matchedCall))],
+    released$carried
   )
   copies[names(read$flat)] <- read$flat
   n.trees <- copies$n.trees
@@ -146,7 +148,6 @@ xbart <- function(
   useQuantiles <- copies$useQuantiles
   carried <- read$carried$values
   control <- clearWrittenCopies(control)
-  attr(control, controlCarriedAttr) <- NULL
   resolved <- mergeFrontDoorControl(
     control,
     matchedCall,

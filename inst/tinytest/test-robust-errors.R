@@ -47,7 +47,7 @@ control <- dbarts::dbartsControl(
 )
 
 samplerGaussian <- dbarts::dbarts(x, y, control = control, n.trees = 20L)
-expect_null(attr(samplerGaussian$model, "resid.df"))
+expect_null(samplerGaussian$model@resid.df)
 
 samplerFixed <- dbarts::dbarts(
   x,
@@ -56,7 +56,7 @@ samplerFixed <- dbarts::dbarts(
   family = student(df = 4),
   n.trees = 20L
 )
-expect_equal(attr(samplerFixed$model, "resid.df"), 4)
+expect_equal(samplerFixed$model@resid.df, 4)
 
 samplerEstimate <- dbarts::dbarts(
   x,
@@ -65,7 +65,7 @@ samplerEstimate <- dbarts::dbarts(
   family = student(),
   n.trees = 20L
 )
-expect_equal(attr(samplerEstimate$model, "resid.df"), 0) # 0 signals estimate
+expect_equal(samplerEstimate$model@resid.df, 0) # 0 signals estimate
 
 # --- family refusal --------------------------------------------------------
 
@@ -81,7 +81,7 @@ samplerBinary <- dbarts::dbarts(
   family = "probit",
   n.trees = 20L
 )
-expect_null(attr(samplerBinary$model, "resid.df"))
+expect_null(samplerBinary$model@resid.df)
 
 # --- smoke fit in both df modes, predict/fitted shapes ---------------------
 
@@ -124,7 +124,7 @@ expect_true(all(is.finite(fitEstimate$sigma)))
 fitFixed$fit$storeState()
 restored <- reloadOf(fitFixed)
 # the resolved df survives serialization on the model object
-expect_equal(attr(restored$fit$model, "resid.df"), 4)
+expect_equal(restored$fit$model@resid.df, 4)
 # and the restored fit reproduces its pre-serialization predictions
 expect_equal(predict(restored, x), predsFixed)
 

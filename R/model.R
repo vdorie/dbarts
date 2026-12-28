@@ -1012,11 +1012,11 @@ resolveMonotone <- function(spec, data) {
 }
 
 ## The model under a constraint resolveMonotone gives: its directions and its
-## prior ride two attributes the C bridge reads into SamplerOptions; a copy or
-## reload rebuilds from the model, so both persist.
+## prior, two slots the C bridge reads into SamplerOptions; a copy or reload
+## rebuilds from the model, so both persist.
 withMonotone <- function(model, resolved) {
-  attr(model, "monotone") <- resolved$directions
-  attr(model, "monotone.prior") <- resolved$prior
+  model@monotone <- resolved$directions
+  model@monotone.prior <- resolved$prior
   model
 }
 
@@ -2025,13 +2025,6 @@ refuseVarianceCalibration <- function(residPrior, numTrees) {
 ## The tree count and tree prior of a forest with a basis that states none.
 multipliedForestDefaults <- list(n.trees = 50L, base = 0.25, power = 3)
 
-## The attribute bart() and bartBT() stamp on the control they build with
-## what their own caller stated (plainForestStated). That control always names
-## a tree count and bartBT() always hands dbarts() a power and a base, so
-## dbarts() cannot read either from what it is given. The sampler
-## specification takes it off the control it resolves.
-plainStatedAttr <- "dbarts.stated"
-
 ## The names under which a fitting function takes the arguments that are the
 ## forest with no basis's own, each in the order it is looked for. The split
 ## probabilities are not among them: they are the model's, judged by their
@@ -2058,7 +2051,10 @@ plainForestArgNames <- list(
 ## terms, and bart() given a data object takes neither) the value carries a
 ## "noForestRemedy" attribute, which the not-used warning reads. Neither fits
 ## a model whose every forest has a basis, so the refusal of a count with no
-## forest to go to is never theirs.
+## forest to go to is never theirs. bart(), bartBT() and rbart_vi() hand theirs
+## to dbarts() on a dbartsHandedControl: the control they build always names a
+## tree count and bartBT() always gives a power and a base, so dbarts() cannot
+## read either from what it is given.
 plainForestStated <- function(
   control,
   written,

@@ -84,7 +84,7 @@ samplerNSE <- dbarts::dbarts(
   family = student(df = 6),
   n.trees = 20L
 )
-expect_equal(attr(samplerNSE$model, "resid.df"), 6)
+expect_equal(samplerNSE$model@resid.df, 6)
 
 # the same family spelled three ways gives the same specification
 samplerToken <- dbarts::dbarts(
@@ -190,7 +190,7 @@ expect_error(
 
 # a call forwarded through one or more wrappers' dots resolves as it would
 # written directly, at every entry point and in the prior arguments too
-residDf <- function(sampler) attr(sampler$model, "resid.df")
+residDf <- function(sampler) sampler$model@resid.df
 viaDots <- function(...) {
   dbarts::dbarts(x, y, control = control, ..., n.trees = 20L)
 }
@@ -415,42 +415,33 @@ expect_error(viaFormal(student(7)), "could not find function")
 # a fixed Student-t df written on the object is the df the model carries;
 # the estimate mode is the bridge's 0
 expect_equal(
-  attr(
-    dbarts::dbarts(
-      x,
-      y,
-      control = control,
-      family = student(3),
-      n.trees = 20L
-    )$model,
-    "resid.df"
-  ),
+  dbarts::dbarts(
+    x,
+    y,
+    control = control,
+    family = student(3),
+    n.trees = 20L
+  )$model@resid.df,
   3
 )
 expect_equal(
-  attr(
-    dbarts::dbarts(
-      x,
-      y,
-      control = control,
-      family = student(),
-      n.trees = 20L
-    )$model,
-    "resid.df"
-  ),
+  dbarts::dbarts(
+    x,
+    y,
+    control = control,
+    family = student(),
+    n.trees = 20L
+  )$model@resid.df,
   0
 )
 expect_null(
-  attr(
-    dbarts::dbarts(
-      x,
-      y,
-      control = control,
-      family = gaussian(),
-      n.trees = 20L
-    )$model,
-    "resid.df"
-  )
+  dbarts::dbarts(
+    x,
+    y,
+    control = control,
+    family = gaussian(),
+    n.trees = 20L
+  )$model@resid.df
 )
 # and the same through the consumer surface, which shares the resolution
 specStudent <- dbarts::dbartsSpec(
@@ -459,7 +450,7 @@ specStudent <- dbarts::dbartsSpec(
   family = student(df = 9),
   n.trees = 20L
 )
-expect_equal(attr(specStudent$model, "resid.df"), 9)
+expect_equal(specStudent$model@resid.df, 9)
 expect_equal(specStudent$family, "gaussian")
 
 # a count shape written on nbinom() is the shape the fit reports

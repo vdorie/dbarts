@@ -398,9 +398,13 @@ for (text in allBasis[c(1L, 7L)]) {
     fixed = TRUE
   )
 }
-# bart()'s record of what its caller stated does not stay on the control
+# bart()'s record of what its caller stated goes beside the control, and the
+# sampler's is a plain one
 for (text in c(onBart, "bart(y ~ x1 + x2 + x3, frame, n.trees = 9L)")) {
-  expect_null(attr(build(text)$control, "dbarts.stated", exact = TRUE))
+  expect_identical(
+    class(build(text)$control),
+    class(dbarts::dbartsControl())
+  )
 }
 expect_identical(refusal(allBasis[2L], n.trees = 100L), countText)
 expect_identical(
@@ -518,10 +522,10 @@ expect_identical(forestTable(besidePlain), tableOf(multiplied, fitStated))
 constraints <- besidePlain$model@forests
 expect_null(constraints[[1L]]@interactions)
 expect_identical(constraints[[2L]]@interactions$max.order, 1L)
-expect_null(attr(besidePlain$model, "interaction.max.order", exact = TRUE))
+expect_null(besidePlain$model@interaction.max.order)
 expect_null(constraints[[1L]]@blocks)
 expect_identical(sum(constraints[[2L]]@blocks$block.tree.counts), 15L)
-expect_null(attr(besidePlain$model, "block.of.column", exact = TRUE))
+expect_null(besidePlain$model@block.of.column)
 # the largest number of predictors on one path of a tree, its nodes depth first
 pathPredictors <- function(vars) {
   position <- 0L
@@ -563,7 +567,7 @@ twoConstraints <- build(
 )
 expect_identical(twoConstraints$model@forests[[1L]]@interactions$max.order, 2L)
 expect_identical(twoConstraints$model@forests[[2L]]@interactions$max.order, 1L)
-expect_identical(attr(twoConstraints$model, "interaction.max.order"), 2L)
+expect_identical(twoConstraints$model@interaction.max.order, 2L)
 # on the plain forest and at the top: one constraint twice, at either position
 for (constraint in list(
   c("interactions", "interactions(max.order = 1L)"),

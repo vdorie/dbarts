@@ -233,7 +233,7 @@ fitDescriptors <- function(sampler, samples = NULL) {
       forestMarginNames(sampler$model, length(held))[held]
     )
   }
-  df <- attr(model, "resid.df")
+  df <- model@resid.df
   if (!is.null(df) && df > 0 && !is.null(samples[["resid.df"]])) {
     fixed$resid.df <- sharedValue(samples[["resid.df"]])
   }
@@ -420,12 +420,11 @@ packageBartResults <- function(
   residScale <- if (hasVariance) "forest" else "constant"
   # a sampler whose model was built outside dbarts()/dbartsSpec() carries
   # only the engine token, and a Student-t distribution only on its resid.df
-  # attribute
-  familySpec <- attr(fit$model, "family.spec")
+  familySpec <- fit$model@family.spec
   if (is.null(familySpec)) {
     familySpec <- newValidated(
       "dbartsFamily",
-      token = if (is.null(attr(fit$model, "resid.df"))) {
+      token = if (is.null(fit$model@resid.df)) {
         fit$model@family
       } else {
         "student"
@@ -528,7 +527,7 @@ packageBartResults <- function(
   # margin from a chain margin, which the packaged rank alone cannot do
   result$n.forests <- numForests
   # the monotone prior the fit was drawn under, absent without a constraint
-  result$monotone.prior <- attr(fit$model, "monotone.prior")
+  result$monotone.prior <- fit$model@monotone.prior
   result$glue <- glue
   if (hasForestReporting) {
     result$forestFits <- samples$forestFits
@@ -672,12 +671,8 @@ buildHostSamplerCall <- function(
     callFormals = formals(dbarts::bart)
   )
   # the count and the cut settings go flat, and what the caller stated of them
-  # rides the control: a wrapper's default is never a statement
-  samplerCall[names(attr(control, wrapperCopiesAttr))] <- attr(
-    control,
-    wrapperCopiesAttr
-  )
-  attr(control, wrapperCopiesAttr) <- NULL
+  # rides beside the control: a wrapper's default is never a statement
+  samplerCall[names(control@flat)] <- control@flat
   samplerCall$control <- control
   samplerCall$n.samples <- NULL
   samplerCall$leaf.prior <- priors$leaf.prior
@@ -1340,11 +1335,10 @@ bart <- function(
   }
 
   controlSupplied <- "control" %in% names(matchedCall)
-  suppliedControl <- if (controlSupplied) {
+  released <- if (controlSupplied) {
     releaseCarriedControl(requireDbartsControl(control, "bart"), "bart")
-  } else {
-    NULL
   }
+  suppliedControl <- released$control
   if (!is.null(suppliedControl) && is.na(suppliedControl@n.threads)) {
     stop(naThreadsControlMessage, call. = FALSE)
   }
@@ -1416,12 +1410,11 @@ bart <- function(
   control <- evalHandedOn(controlCall, callingEnv)
   # The control built here always names a tree count, so what this
   # function's own caller stated of the arguments that are the forest with no
-  # basis's is recorded on the control, for the sampler specification to read
-  # and take off.
+  # basis's goes with it, for the sampler specification to read.
   # 'k' and 'leaf.prior' default to NULL: a written NULL is the name left out
   nullRead <- evaluateWrittenNull(matchedCall, c("k", "leaf.prior"), callingEnv)
   nullByDefault <- nullRead$null
-  attr(control, plainStatedAttr) <- plainForestStated(
+  stated <- plainForestStated(
     suppliedControl,
     setdiff(c(names(matchedCall), shorthandSupplied), nullByDefault),
     remedy = !inherits(formula, "dbartsData")
@@ -1434,14 +1427,21 @@ bart <- function(
     if (!missing(useQuantiles)) useQuantiles,
     orNull = FALSE
   )
+  carried <- NULL
   if (!is.null(suppliedControl)) {
-    read <- readWrittenCopies(suppliedControl, flatCopies)
+    read <- readWrittenCopies(suppliedControl, flatCopies, released$carried)
     flatCopies <- read$flat
-    attr(control, controlCarriedAttr) <- read$carried
+    carried <- read$carried
   }
   defaults <- formals(dbarts::bart)[controlWrittenNames]
   defaults[names(flatCopies)] <- flatCopies
-  attr(control, wrapperCopiesAttr) <- defaults
+  control <- new(
+    "dbartsHandedControl",
+    control,
+    stated = stated,
+    carried = carried,
+    flat = defaults
+  )
   # the retired flat spelling of the mixture wins over the control's slot, as
   # every other flat name does - unless the control's own call NAMED that slot,
   # which is one setting written twice and is refused by name. A slot merely
@@ -5336,9 +5336,9 @@ bartBT <- function(
   )
   # The control built here always names a tree count and the call handed to
   # dbarts() always a power, a base and a leaf prior, so what this function's
-  # own caller stated of them is recorded on the control under the names
-  # written here, for the sampler specification to read and take off.
-  attr(control, plainStatedAttr) <- plainForestStated(
+  # own caller stated of them goes with it under the names written here, for
+  # the sampler specification to read.
+  stated <- plainForestStated(
     NULL,
     names(match.call()),
     list(
@@ -5351,6 +5351,7 @@ bartBT <- function(
     ),
     remedy = FALSE
   )
+  control <- new("dbartsHandedControl", control, stated = stated)
   matchedCall <- if (keepcall) match.call() else call("NULL")
   control@call <- expandForwardedCall(matchedCall, parent.frame())
   control@n.burn <- control@n.burn %/% control@n.thin

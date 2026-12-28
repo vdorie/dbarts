@@ -337,7 +337,7 @@
             and one it carries that differs from what the call takes draws a
             warning, on every call, saying it is not used. The same holds of
             the control handed to \code{new("dbartsSampler", ...)}.
-      \item \code{control@n.cuts} is an error on a control that no one
+      \item \code{control@n.cuts} is \code{NULL} on a control that no one
             wrote a cut count to and on a sampler's control; the cut count is
             the data object's. \code{control@useQuantiles} and
             \code{@binary} read what the sampler runs, and

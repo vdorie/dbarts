@@ -19,7 +19,7 @@ monotoneOf <- function(...) {
   )
   probs <- sampler$control@proposal.probs
   list(
-    directions = attr(sampler$model, "monotone"),
+    directions = sampler$model@monotone,
     p.birth_death = probs[["birth_death"]],
     p.swap = probs[["swap"]],
     p.change = probs[["change"]],
@@ -153,7 +153,7 @@ priorOf <- function(...) {
     ...,
     control = dbarts::dbartsControl(n.chains = 1L, n.threads = 1L)
   )
-  attr(sampler$model, "monotone.prior")
+  sampler$model@monotone.prior
 }
 expect_identical(
   priorOf(monotone = monotone(c(a = 1), prior = "joint")),
@@ -172,14 +172,11 @@ expect_equal(
   c(0L, 0L, -1L)
 )
 expect_equal(
-  attr(
-    dbarts::dbartsSpec(
-      dbarts::dbartsData(x, y),
-      control = dbarts::dbartsControl(n.chains = 1L, n.threads = 1L),
-      monotone = monotone(c(b = "increasing"))
-    )$model,
-    "monotone"
-  ),
+  dbarts::dbartsSpec(
+    dbarts::dbartsData(x, y),
+    control = dbarts::dbartsControl(n.chains = 1L, n.threads = 1L),
+    monotone = monotone(c(b = "increasing"))
+  )$model@monotone,
   c(0L, 1L, 0L)
 )
 local({
@@ -462,7 +459,7 @@ jointSampler <- priorSampler("joint")
 leafDraws <- leafSampler$run(200L, 20L)$train
 expect_false(identical(leafDraws, jointSampler$run(200L, 20L)$train))
 jointCopy <- jointSampler$copy()
-expect_identical(attr(jointCopy$model, "monotone.prior"), "joint")
+expect_identical(jointCopy$model@monotone.prior, "joint")
 expect_true(all(apply(
   jointCopy$run(20L, 5L)$train[order(xRec[, 1L]), , drop = FALSE],
   2L,
@@ -1075,14 +1072,14 @@ for (prior in c("leaf", "joint")) {
   sampler <- slowSampler(prior)
   model <- sampler$model
   other <- model
-  attr(other, "monotone.prior") <- setdiff(c("leaf", "joint"), prior)
+  other@monotone.prior <- setdiff(c("leaf", "joint"), prior)
   expect_error(sampler$setModel(other), "monotone prior is fixed")
   other <- model
-  attr(other, "monotone") <- c(-1L, 0L)
+  other@monotone <- c(-1L, 0L)
   expect_error(sampler$setModel(other), "monotone directions are fixed")
   other <- model
-  attr(other, "monotone") <- NULL
-  attr(other, "monotone.prior") <- NULL
+  other@monotone <- NULL
+  other@monotone.prior <- NULL
   expect_error(sampler$setModel(other), "the model carries none")
   expect_identical(sampler$model, model)
   expect_silent(sampler$setModel(model))
@@ -1141,8 +1138,8 @@ freeSlow <- dbarts::dbarts(
   control = dbarts::dbartsControl(n.chains = 1L, n.threads = 1L)
 )
 constrained <- freeSlow$model
-attr(constrained, "monotone") <- c(1L, 0L)
-attr(constrained, "monotone.prior") <- "leaf"
+constrained@monotone <- c(1L, 0L)
+constrained@monotone.prior <- "leaf"
 expect_error(freeSlow$setModel(constrained), "this sampler has none")
 
 # bart() warns once for its burn-in and kept runs together

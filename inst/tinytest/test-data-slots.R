@@ -1,8 +1,8 @@
-# What only the package reads of a data object is a declared slot of it: the
-# object carries no other attribute, and neither does what its slots hold,
-# but for the short list here. And each such slot survives a copy, a save and
-# reload, $setData() with the sampler's own data and a new sampler made on
-# them, with the same draws after.
+# What only the package reads of a data object, a model or a control is a
+# declared slot of it: the object carries no other attribute, and neither does
+# what its slots hold, but for the short list here. And each such slot survives
+# a copy, a save and reload, $setData() with the sampler's own data and a new
+# sampler made on them, with the same draws after.
 
 n <- 60L
 set.seed(4)
@@ -161,6 +161,11 @@ allowedAt <- function(path, xAllows) {
   )
 }
 unlisted <- function(value, path, xAllows) {
+  # a prior or a forest's record inside a model
+  if (isS4(value) && identical(attr(class(value), "package"), "dbarts")) {
+    found <- strays(value)
+    return(if (length(found) > 0L) paste0(path, "@", found) else character())
+  }
   # a formula's, a terms object's and a Matrix's attributes are their own
   if (
     is.null(value) ||
@@ -189,11 +194,11 @@ unlisted <- function(value, path, xAllows) {
   }
   as.character(found)
 }
-slots <- methods::slotNames("dbartsData")
-strays <- function(data, xAllows = coding) {
-  loose <- setdiff(names(attributes(data)), c("class", slots))
+strays <- function(object, xAllows = coding) {
+  slots <- methods::slotNames(object)
+  loose <- setdiff(names(attributes(object)), c("class", slots))
   held <- lapply(slots, function(name) {
-    unlisted(methods::slot(data, name), name, xAllows)
+    unlisted(methods::slot(object, name), name, xAllows)
   })
   c(loose, unlist(held))
 }
@@ -484,4 +489,127 @@ for (shape in names(samplers)) {
     expect_identical(model.frame(other$data), frame, info = info)
   }
   expect_identical(own$run(), ways[[2L]]$run(), info = paste(shape, "setData"))
+}
+
+# --- a model's and a control's -------------------------------------------------
+constraints <- list(
+  student = make(X, d$y, family = student(df = 5)),
+  monotone = make(X, d$y, monotone = c(1, -1)),
+  pairs = make(X, d$y, interactions = interactions(forbid = list(c("a", "b")))),
+  blocks = make(X, d$y, blocks = blocks(list("a", "b"))),
+  "one column" = make(X, d$y, forests = list(forest("a"))),
+  "variance forest" = make(X, d$y, variance = TRUE),
+  "bart, own control" = fitted(
+    dbarts::bart,
+    X,
+    d$y,
+    control = samplers$matrix$control
+  )$fit,
+  rbart_vi = varying$fit[[1L]]
+)
+# the slots each sets beside the family's, which every one does
+ownRecords <- list(
+  student = "resid.df",
+  monotone = c("monotone", "monotone.prior"),
+  pairs = c("interaction.max.order", "interaction.forbidden"),
+  blocks = c("block.of.column", "block.tree.counts"),
+  "one column" = "forest.columns"
+)
+modelRecords <- function(sampler) {
+  names <- unlist(ownRecords, use.names = FALSE)
+  sapply(names, function(name) methods::slot(sampler$model, name))
+}
+plainClass <- class(dbarts::dbartsControl())
+all <- c(samplers, constraints)
+for (shape in names(all)) {
+  s <- all[[shape]]
+  for (each in list(s, s$copy(), unserialize(serialize(s, NULL)))) {
+    expect_identical(strays(each$model), character(), info = shape)
+    expect_identical(strays(each$control), character(), info = shape)
+    expect_identical(class(each$control), plainClass, info = shape)
+    expect_identical(modelRecords(each), modelRecords(s), info = shape)
+    expect_null(each$control@n.cuts, info = shape)
+    expect_identical(each$control@mirror, s$control@mirror, info = shape)
+    expect_true(methods::validObject(each$control), info = shape)
+    expect_true(methods::validObject(each$model), info = shape)
+  }
+  set <- names(Filter(Negate(is.null), modelRecords(s)))
+  expect_identical(set, as.character(ownRecords[[shape]]), info = shape)
+}
+# a fresh control's one attribute is the mark on each setting its caller left
+# out, which tells an assignment of the same value from none
+marked <- paste0(c("keepFits", "keepTrees"), "@dbarts.unwritten")
+expect_identical(strays(ctl), marked)
+# the walk finds one put back on either
+stray <- constraints$monotone$model
+attr(stray, "monotone.kind") <- 1
+attr(stray@tree.prior, "mark") <- 1
+expect_identical(strays(stray), c("monotone.kind", "tree.prior@mark"))
+stray <- constraints$monotone$control
+attr(stray, "dbarts.stated") <- "n.trees"
+expect_identical(strays(stray), "dbarts.stated")
+
+# --- a damaged record stops, and so does a lost one ----------------------------
+# each row: the sampler, the slot, what is written there and the words
+for (row in list(
+  list("student", "resid.df", c(1, 2), "'resid.df' must be"),
+  list("monotone", "monotone.prior", NULL, "must be set together"),
+  list("monotone", "monotone.prior", "flat", "\"leaf\" or \"joint\""),
+  list("monotone", "monotone", c(2L, 0L), "must be -1, 0, or 1"),
+  list("pairs", "interaction.max.order", 1:2, "max order"),
+  list("pairs", "interaction.forbidden", NULL, "must be set together"),
+  list("pairs", "interaction.forbidden", matrix(1L), "in \\(a, b\\) pairs"),
+  list("blocks", "block.of.column", 1:2, "index out of range"),
+  list("blocks", "block.tree.counts", NULL, "must be set together"),
+  list("one column", "forest.columns", 0L, "index out of range")
+)) {
+  s <- constraints[[row[[1L]]]]
+  model <- s$model
+  methods::slot(model, row[[2L]]) <- row[[3L]]
+  info <- paste(row[[2L]], format(row[3L]))
+  # $setModel() may name the structure it will not change instead
+  words <- paste0(row[[4L]], "|cannot change|(is|are) fixed")
+  expect_error(s$setModel(model), words, info = info)
+  creation <- quote(methods::new("dbartsSampler", s$control, model, s$data))
+  expect_error(eval(creation), row[[4L]], info = info)
+}
+# a development build of 1.0-0 kept these as attributes, so what it saved lacks
+# the slots
+without <- function(object, names) {
+  for (name in names) {
+    attr(object, name) <- NULL
+  }
+  object
+}
+s <- constraints$monotone
+damaged <- s$control
+damaged@mirror <- list(n.trees = 4L)
+for (row in list(
+  list(damaged, "what a sampler wrote"),
+  list(without(s$control, "mirror"), "control was saved by a development build")
+)) {
+  control <- row[[1L]]
+  for (door in expression(
+    s$setControl(control),
+    dbarts::dbarts(X, d$y, control = control),
+    dbarts::bart(X, d$y, control = control),
+    dbarts::xbart(X, d$y, control = control),
+    methods::new("dbartsSampler", control, s$model, s$data)
+  )) {
+    expect_error(eval(door), row[[2L]], info = deparse(door)[1L])
+  }
+}
+oldModel <- without(s$model, unlist(ownRecords))
+expect_error(s$setModel(oldModel), "model was saved by a development build")
+expect_error(
+  methods::new("dbartsSampler", s$control, oldModel, s$data),
+  "model was saved by a development build"
+)
+# the bridge will not make the engine of a model without one it reads
+for (name in unlist(ownRecords)) {
+  invisible(s$state)
+  saved <- unserialize(serialize(s, NULL))
+  assign("modelHeld", without(s$model, name), envir = as.environment(saved))
+  expect_error(saved$run(), paste0("no '", name, "' slot"), info = name)
+  expect_error(saved$predict(X), "was saved by|no '", info = name)
 }

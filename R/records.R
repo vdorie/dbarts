@@ -12,19 +12,10 @@ plainForestRecord <- function(n.trees, stated = character(0L), moves = NULL) {
   record
 }
 
-## The attribute a control carries beside the slots the sampler writes into
-## it from the model and data: the values written.
-controlMirrorAttr <- "dbarts.mirror"
-
-controlMirror <- function(control) {
-  attr(control, controlMirrorAttr, exact = TRUE)
-}
-
 ## The names a caller can write on a control for the model and data to hold,
 ## read for one release: the count and the rule on their slots, and the cut
-## count on an attribute, which a control keeps only until a sampler stores it.
+## count, which a control keeps only until a sampler stores it.
 controlWrittenNames <- c("n.trees", "n.cuts", "useQuantiles")
-controlCutsAttr <- "n.cuts"
 
 ## How a control holds its copy of what the model and data hold, n.trees,
 ## useQuantiles or binary. A copy never states anything; the caller's own value
@@ -34,11 +25,11 @@ controlCutsAttr <- "n.cuts"
 ## "carried", the slot equals the mirrored value; "silent", a fresh control's
 ## default. A written value equal to the mirror cannot be told from no edit.
 controlValueKind <- function(control, name) {
-  if (name %in% controlSuppliedSlots(control)) {
+  if (name %in% control@supplied) {
     return("written")
   }
   value <- methods::slot(control, name)
-  mirror <- controlMirror(control)
+  mirror <- control@mirror
   if (!is.null(mirror)) {
     return(if (identical(value, mirror[[name]])) "carried" else "written")
   }
@@ -51,8 +42,8 @@ freshControlValue <- function(name) {
 }
 
 ## What a control holds of controlWrittenNames, by name under `written` and
-## `carried`: its slots by their kind, the written cut count on its attribute and
-## the carried one in its mirror. A silent value is in neither.
+## `carried`: its slots by their kind, the written cut count in its slot and the
+## carried one in its mirror. A silent value is in neither.
 controlCopiesHeld <- function(control, x = NULL, hazard = FALSE) {
   held <- list(written = list(), carried = list())
   for (name in c("n.trees", "useQuantiles")) {
@@ -61,11 +52,11 @@ controlCopiesHeld <- function(control, x = NULL, hazard = FALSE) {
       held[[kind]][[name]] <- methods::slot(control, name)
     }
   }
-  held$written$n.cuts <- attr(control, controlCutsAttr, exact = TRUE)
+  held$written$n.cuts <- control@n.cuts
   if (!is.null(held$written$n.cuts) && !is.null(x)) {
     held$written$n.cuts <- readCutCounts(held$written$n.cuts, x, hazard)
   }
-  held$carried$n.cuts <- controlMirror(control)$n.cuts
+  held$carried$n.cuts <- control@mirror$n.cuts
   held
 }
 
@@ -147,12 +138,11 @@ checkFlatCopies <- function(
 
 ## A door's reading of what a control has written beside the door's own values
 ## (checkFlatCopies): a written value stands for one not given, and one given
-## beats it, which then waits with the carried ones for the not-used warning.
-## Returns the values and that record.
-readWrittenCopies <- function(control, flat) {
+## beats it, which then waits in `carried` (releaseCarriedControl) for the
+## not-used warning. Returns the values and that record.
+readWrittenCopies <- function(control, flat, carried) {
   written <- writtenControlCopies(control)
   warnWrittenCopies(names(written))
-  carried <- attr(control, controlCarriedAttr, exact = TRUE)
   for (name in names(written)) {
     if (is.null(flat[[name]])) {
       flat[[name]] <- written[[name]]
@@ -166,39 +156,36 @@ readWrittenCopies <- function(control, flat) {
 ## The control a door goes on with, naming nothing of controlWrittenNames: what
 ## its slots hold the sampler's mirror writes over.
 clearWrittenCopies <- function(control) {
-  attr(control, controlCutsAttr) <- NULL
-  named <- attr(control, controlSuppliedAttr, exact = TRUE)
-  if (!is.null(named)) {
-    attr(control, controlSuppliedAttr) <-
-      named[named %not_in% controlWrittenNames]
-  }
+  control@n.cuts <- NULL
+  control@supplied <- setdiff(control@supplied, controlWrittenNames)
   control
 }
 
-## The attribute bart() leaves on the control it builds with the count and the
-## cut settings it passes flat, for the call that builds the sampler to read.
-wrapperCopiesAttr <- "dbarts.flat"
-
 ## What dbarts() and dbartsSpec() take of the count and the cut settings: the
 ## control they go on with, its slot holding the count the forest with no basis
-## takes, its plainStatedAttr record what the call stated, and `n.cuts`,
-## `useQuantiles` and `stated` for applyCutSettings. A control that holds a
-## record comes from a wrapper, which has read its caller's control and passes
-## its values flat. `written` holds the names the caller wrote.
-readDoorCopies <- function(control, flat, written) {
+## takes, `n.cuts`, `useQuantiles` and `stated` for applyCutSettings, and
+## `carried` for the not-used warning. A dbartsHandedControl comes from a
+## wrapper, which has read its caller's control and passes its values flat, so
+## `stated` is the wrapper's record and the control goes on without it. `written`
+## holds the names the caller wrote.
+readDoorCopies <- function(control, door, flat, written) {
   flat <- checkFlatCopies(flat$n.trees, flat$n.cuts, flat$useQuantiles)
-  stated <- attr(control, plainStatedAttr, exact = TRUE)
-  if (is.null(stated)) {
+  released <- releaseCarriedControl(control, door)
+  control <- released$control
+  carried <- released$carried
+  if (is(control, "dbartsHandedControl")) {
+    stated <- control@stated
+    control <- as(control, "dbartsControl")
+  } else {
     # a written NULL is the name left out
     stated <- plainForestStated(
       control,
       setdiff(written, setdiff(controlWrittenNames, names(flat)))
     )
-    read <- readWrittenCopies(control, flat)
+    read <- readWrittenCopies(control, flat, carried)
     flat <- read$flat
+    carried <- read$carried
     control <- clearWrittenCopies(control)
-    attr(control, plainStatedAttr) <- stated
-    attr(control, controlCarriedAttr) <- read$carried
   }
   if (!is.null(flat$n.trees)) {
     control@n.trees <- flat$n.trees
@@ -207,7 +194,8 @@ readDoorCopies <- function(control, flat, written) {
     control = control,
     n.cuts = flat$n.cuts,
     useQuantiles = flat$useQuantiles,
-    stated = stated
+    stated = stated,
+    carried = carried
   )
 }
 
@@ -356,7 +344,7 @@ mirrorControl <- function(
     control@binary <- isBinaryFamily(model@family)
   }
   control <- clearWrittenCopies(control)
-  attr(control, controlMirrorAttr) <- list(
+  control@mirror <- list(
     n.trees = control@n.trees,
     useQuantiles = control@useQuantiles,
     binary = control@binary,
@@ -365,34 +353,45 @@ mirrorControl <- function(
   control
 }
 
-## The attribute a fitting function leaves on a control it took from a fit:
-## the door and the copies it set aside, for the not-used warning once the
-## call knows what it takes.
-controlCarriedAttr <- "dbarts.carried"
-
-## A control a door may read: what a fit carried states nothing, so each
-## carried value goes back to a fresh control's and is kept aside, and an edit
-## of a fit's value goes on as named by the caller, whatever it equals. The
-## mirror comes off. A control handed on by a wrapper keeps the wrapper's record.
+## A control a door may read, with `carried`, the door and the copies set aside
+## for the not-used warning once the call knows what it takes: what a fit
+## carried states nothing, so each carried value goes back to a fresh control's
+## and is kept aside, and an edit of a fit's value goes on as named by the
+## caller, whatever it equals. The mirror comes off. A control handed on by a
+## wrapper gives the wrapper's record.
 releaseCarriedControl <- function(control, door) {
-  carried <- attr(control, controlCarriedAttr, exact = TRUE)
+  refuseDamagedRecord(control)
+  carried <- if (is(control, "dbartsHandedControl")) control@carried
   if (is.null(carried)) {
     carried <- list(door = door, values = list())
   }
-  if (!is.null(controlMirror(control))) {
+  if (!is.null(control@mirror)) {
     held <- controlCopiesHeld(control)
     carried$values[names(held$carried)] <- held$carried
     for (name in setdiff(names(held$carried), "n.cuts")) {
       methods::slot(control, name) <- freshControlValue(name)
     }
-    attr(control, controlSuppliedAttr) <- union(
-      controlSuppliedSlots(control),
+    control@supplied <- union(
+      control@supplied,
       setdiff(names(held$written), "n.cuts")
     )
-    attr(control, controlMirrorAttr) <- NULL
+    control@mirror <- NULL
   }
-  attr(control, controlCarriedAttr) <- carried
-  control
+  list(control = control, carried = carried)
+}
+
+## Stops where a model or a control holds a record that cannot be right: a slot
+## written by hand is held to no validity check.
+refuseDamagedRecord <- function(object) {
+  refusal <- if (is(object, "dbartsModel")) {
+    modelRecordRefusal(object)
+  } else {
+    controlRecordRefusal(object)
+  }
+  if (!is.null(refusal)) {
+    stop(refusal, call. = FALSE)
+  }
+  invisible(object)
 }
 
 ## The not-used warning, on every call: each of `values`, a control's by name,

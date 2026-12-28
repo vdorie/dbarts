@@ -208,7 +208,7 @@ controlMovesReadByNoForest <- function(control, model) {
   Filter(
     function(slotName) {
       controlMoveArgument(slotName) %in%
-        controlSuppliedSlots(control) ||
+        control@supplied ||
         !identical(
           methods::slot(control, slotName),
           methods::slot(fresh, slotName)
@@ -428,7 +428,7 @@ checkForestStatement <- function(
       refuseSizelessCoefficient(label, amplitude, model@leaf.hyperprior)
     }
   }
-  if (!is.null(attr(model, "monotone"))) {
+  if (!is.null(model@monotone)) {
     refuseMonotoneForestMixture(changed$proposal.probs, label)
   }
   invisible(NULL)

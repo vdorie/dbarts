@@ -343,10 +343,7 @@ rm(legacySampler, legacyModel)
 # dbartsControl() records the names its call carried and marks the settings
 # bart() also takes flat that it left out; the merge reads the marks.
 expect_equal(
-  attr(
-    dbarts::dbartsControl(verbose = FALSE, n.samples = 7L),
-    "dbarts.supplied"
-  ),
+  dbarts::dbartsControl(verbose = FALSE, n.samples = 7L)@supplied,
   c("verbose", "n.samples")
 )
 
@@ -417,7 +414,7 @@ expect_equal(editedFit$fit$control@n.trees, 11L)
 # a control carrying no record and no marks, as new() makes one, states every
 # setting it holds, as a sampler's control does
 bareControl <- methods::new("dbartsControl", n.chains = 1L, n.threads = 1L)
-expect_equal(dbarts:::controlSuppliedSlots(bareControl), character(0L))
+expect_equal(bareControl@supplied, character(0L))
 bareFit <- partialFC(control = bareControl, n.samples = 10L, keepSampler = TRUE)
 expect_false(bareFit$fit$control@verbose)
 rm(

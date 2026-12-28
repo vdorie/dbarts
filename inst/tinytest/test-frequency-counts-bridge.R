@@ -160,11 +160,11 @@ specOf <- function(family) {
     control = control,
     n.trees = 5L
   )
-  attr(fit$model, "family.spec", exact = TRUE)
+  fit$model@family.spec
 }
 modelWith <- function(sampler, family) {
   model <- sampler$model
-  attr(model, "family.spec") <- specOf(family)
+  model@family.spec <- specOf(family)
   model
 }
 shaped <- dbarts::dbarts(

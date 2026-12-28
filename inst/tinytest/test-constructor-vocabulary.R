@@ -14,8 +14,8 @@ z <- rep_len(c(0, 1), nrow(x))
 obj <- dbartsForests$interactions(max.order = 1)
 hint <- "outside the argument that takes it, write dbartsForests\\$interactions"
 
-maxOrder <- function(sampler) attr(sampler$model, "interaction.max.order")
-blockOf <- function(sampler) attr(sampler$model, "block.of.column")
+maxOrder <- function(sampler) sampler$model@interaction.max.order
+blockOf <- function(sampler) sampler$model@block.of.column
 # the forests' description; the record of a basis written as code holds an
 # environment of its own, the names its call bound, which two builds of one
 # model do not share: compared by what it holds
@@ -263,7 +263,7 @@ expect_equal(maxOrder(passOn(obj)), 1L)
 expect_error(passOn(interactions(max.order = 1)), hint)
 
 passOnMonotone <- function(monotone) {
-  attr(dbarts::dbarts(x, y, monotone = monotone)$model, "monotone")
+  dbarts::dbarts(x, y, monotone = monotone)$model@monotone
 }
 directions <- c(1, rep(0, ncol(x) - 1L))
 expect_equal(
@@ -333,7 +333,7 @@ passOnFamily <- function(family) {
   dbarts::dbarts(x, y, family = family)
 }
 expect_equal(
-  attr(passOnFamily(dbartsFamilies$student(df = 6))$model, "resid.df"),
+  passOnFamily(dbartsFamilies$student(df = 6))$model@resid.df,
   6
 )
 expect_error(

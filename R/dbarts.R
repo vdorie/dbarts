@@ -839,36 +839,21 @@ dbartsControl <- function(
     updateState = updateState,
     freshLatentsAfterChange = freshLatentsAfterChange
   )
-  # a plain attribute, deliberately not a slot (a slot would enter every
-  # validity check and every stored control's printed form)
-  attr(result, controlSuppliedAttr) <- unique(c(
+  result@supplied <- as.character(unique(c(
     intersect(namedHere, names(formals(dbarts::dbartsControl))),
     # the retired spelling names the same slot
     if ("rngSeed" %in% supplied) "seed"
-  ))
-  # the tombstoned cut count rides the attribute 0.9-34 kept it on, so
-  # ctl@n.cuts reads what the caller wrote
-  attr(result, controlCutsAttr) <- copies$n.cuts
+  )))
+  result@n.cuts <- copies$n.cuts
   # a setting bart() has a default of its own for, left out here, is marked,
   # so that bart() tells it from one written, here or by assignment later
-  for (name in setdiff(controlDoorDefaults, controlSuppliedSlots(result))) {
+  for (name in setdiff(controlDoorDefaults, result@supplied)) {
     methods::slot(result, name, check = FALSE) <- markUnwritten(
       methods::slot(result, name)
     )
   }
   warnWrittenCopies(intersect(namedHere, controlWrittenNames))
   result
-}
-
-## The attribute dbartsControl() stamps with the names its call carried.
-controlSuppliedAttr <- "dbarts.supplied"
-
-## The slots a control was CONSTRUCTED with, empty for one that carries no
-## record (a bare new("dbartsControl"), or an object saved before the record
-## existed), which then falls back to the differs-from-the-default test.
-controlSuppliedSlots <- function(control) {
-  named <- attr(control, controlSuppliedAttr)
-  if (is.null(named)) character(0L) else named
 }
 
 ## The settings a fitting function also takes flat, with defaults of its own:
@@ -901,7 +886,9 @@ controlDoorDefaults <- c(
 )
 
 ## The attribute dbartsControl() puts on the value of each of those settings its
-## caller left out, holding the value as stamped. Assigning the slot
+## caller left out, holding the value as stamped. It is on the value and not a
+## slot of the control, which could not tell a slot assigned the value it
+## already held from one never assigned. Assigning the slot
 ## replaces the value and the mark with it; a value computed from the slot
 ## (ctl@n.burn <- 2L * ctl@n.burn) keeps the mark but no longer matches it.
 ## Either edit reads as written, the value a fresh control holds included; a
@@ -972,9 +959,9 @@ mergeFrontDoorControl <- function(control, matchedCall, flat) {
 ## same slot: one setting written twice, refused by name exactly as a prior
 ## object supplied beside its shorthand is. A control whose slot merely DIFFERS
 ## from a fresh one - a post-construction edit - is not a collision, and the
-## retired flat still wins there.
+## retired flat still wins there. NULL is no control given.
 refuseCollidingMixture <- function(control) {
-  if ("proposal.probs" %in% controlSuppliedSlots(control)) {
+  if (!is.null(control) && "proposal.probs" %in% control@supplied) {
     stop(
       "'control' cannot be combined with 'proposal.probs': set the tree-move ",
       "mixture in one place, dbartsControl(proposal.probs = )"
@@ -1390,7 +1377,8 @@ dbarts <- function(
   # before any response is read, so that a hazard fit's memory can be
   # projected from them before its rows are built
   copies <- readDoorCopies(
-    releaseCarriedControl(control, "dbarts"),
+    control,
+    "dbarts",
     list(n.trees = n.trees, n.cuts = n.cuts, useQuantiles = useQuantiles),
     writtenArgs
   )
@@ -2153,7 +2141,8 @@ dbarts <- function(
       basisRecords = basisRecords,
       sigestRule = sigestRule,
       treePrior = retiredTreePrior$record,
-      weightsType = validateWeightsType(weights.type)
+      weightsType = validateWeightsType(weights.type),
+      copies = copies
     ),
     dbartsScaleFallbackWarning = function(w) {
       heldWarning <<- w
@@ -4018,7 +4007,7 @@ restateLeafPrior <- function(sampler, spec) {
   translated <- resolveLeafPrior(
     spec,
     drawsLeafKByDefault(sampler$model@family),
-    monotone = !is.null(attr(model, "monotone"))
+    monotone = !is.null(model@monotone)
   )
   current@k <- spec@k
   current@prior.sd <- spec@prior.sd
@@ -4141,10 +4130,13 @@ dbartsSampler <- setRefClass(
         stop("'control' must inherit from dbartsControl")
       }
       refuseObjectSavedBy09x(control)
+      refuseDamagedRecord(control)
       control <- unmarkControl(control)
       if (!inherits(model, "dbartsModel")) {
         stop("'model' must inherit from dbartsModel")
       }
+      refuseObjectSavedBy09x(model)
+      refuseDamagedRecord(model)
       if (!inherits(data, "dbartsData")) {
         stop("'data' must inherit from dbartsData")
       }
@@ -4160,13 +4152,11 @@ dbartsSampler <- setRefClass(
       # the one they resolve to
       refuseNoSplittableColumn(
         model@tree.prior@splitProbabilities,
-        attr(model, "forest.columns", exact = TRUE)
+        model@forest.columns
       )
       # the values a sampler derives from its data are data: the record the
-      # data object carries is used and an absent one derived, and none rides
-      # the model, where an object saved by an earlier build has the range
+      # data object carries is used and an absent one derived
       data <- checkDerivedRecord(data, model)
-      attr(model, "response.range") <- NULL
       # the model and data hold what the sampler runs, the tree count and
       # the quantile rule among them, and the control mirrors them
       taken <- takeControlReadings(control, model, data)
@@ -4549,7 +4539,8 @@ dbartsSampler <- setRefClass(
       if (!inherits(newControl, "dbartsControl")) {
         stop("'control' must inherit from dbartsControl")
       }
-      refuseObjectSavedBy09x(newControl)
+      refuseObjectSavedBy09x(newControl, modelHeld)
+      refuseDamagedRecord(newControl)
       newControl <- unmarkControl(newControl)
       # a slot written after the constructor is not checked by it
       refusal <- perturbCutsRefusal(newControl@n.perturb.cuts)
@@ -4620,7 +4611,7 @@ dbartsSampler <- setRefClass(
       # a monotone sampler is birth/death-only, as creation forces: a defaulted
       # mixture is rewritten and one proposing other moves refused, before
       # anything is installed
-      if (!is.null(attr(modelHeld, "monotone"))) {
+      if (!is.null(modelHeld@monotone)) {
         newControl@proposal.probs <- monotoneProposalProbs(
           newControl@proposal.probs,
           allowBirthDeath = TRUE
@@ -4687,6 +4678,7 @@ dbartsSampler <- setRefClass(
         stop("'model' must inherit from dbartsModel")
       }
       refuseObjectSavedBy09x(newModel)
+      refuseDamagedRecord(newModel)
       modelStructureRefusal(.self, newModel)
       held <- modelHeld
       # the tree prior's depth is read in R, before the bridge could refuse a
@@ -4748,21 +4740,17 @@ dbartsSampler <- setRefClass(
       # to on a restricted forest
       refuseNoSplittableColumn(
         newModel@tree.prior@splitProbabilities,
-        attr(held, "forest.columns", exact = TRUE)
+        held@forest.columns
       )
       ptr <- getPointer()
 
       # a model stating no family or Student-t df states the sampler's own,
       # which a copy re-creates from
       if (!modelStatesFamily(newModel)) {
-        attr(newModel, "family.spec") <- attr(
-          held,
-          "family.spec",
-          exact = TRUE
-        )
+        newModel@family.spec <- held@family.spec
       }
-      if (is.null(attr(newModel, "resid.df", exact = TRUE))) {
-        attr(newModel, "resid.df") <- attr(held, "resid.df", exact = TRUE)
+      if (is.null(newModel@resid.df)) {
+        newModel@resid.df <- held@resid.df
       }
       newModel <- putSlot(newModel, "family", held@family)
       newModel <- putSlot(newModel, "weights.type", held@weights.type)
@@ -4772,15 +4760,12 @@ dbartsSampler <- setRefClass(
       refuseUnusableRuleGibbs(control, newModel)
       # a negative-binomial shape the model's family states is a parameter,
       # recorded on the model, which a copy reads
-      familySpec <- attr(newModel, "family.spec", exact = TRUE)
+      familySpec <- newModel@family.spec
       if (identical(held@family, "nbinom") && !is.null(familySpec)) {
         newModel@shape <- resolveShape(
           familySetting(familySpec, "shape", NA_real_)
         )
       }
-      # the transform the prior is anchored to is data and stays the
-      # sampler's, recorded on its data object
-      attr(newModel, "response.range") <- NULL
       # several forests take the fitting function's level by its own route,
       # which stores only once the engine holds it
       if (bartcoreNumForests(ptr) > 1L) {

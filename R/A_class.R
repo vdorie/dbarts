@@ -2,6 +2,12 @@
 ## load order, so these S4 class definitions exist before any other
 ## R/ file references them
 
+methods::setClassUnion("matrixOrNULL", c("matrix", "NULL"))
+methods::setClassUnion("numericOrNULL", c("numeric", "NULL"))
+methods::setClassUnion("listOrNULL", c("list", "NULL"))
+methods::setClassUnion("integerOrNULL", c("integer", "NULL"))
+methods::setClassUnion("characterOrNULL", c("character", "NULL"))
+
 methods::setClass("dbartsTreePrior")
 methods::setClass(
   "dbartsCGMPrior",
@@ -287,6 +293,7 @@ methods::setClass(
   slots = list(token = "character", settings = "list"),
   prototype = list(token = NA_character_, settings = list())
 )
+methods::setClassUnion("familyOrNULL", c("dbartsFamily", "NULL"))
 methods::setValidity("dbartsFamily", function(object) {
   if (length(object@token) != 1L || is.na(object@token)) {
     return("'token' must be a single family name")
@@ -335,7 +342,15 @@ methods::setClass(
     seed = "integer",
     updateState = "logical",
     freshLatentsAfterChange = "logical",
-    call = "language"
+    call = "language",
+    ## the package's own records, which no caller sets. supplied: the arguments
+    ## the dbartsControl() call named. n.cuts: the cut count written there, NULL
+    ## where none was and on a sampler's control. mirror: the values a sampler
+    ## last wrote from its model and data (mirrorControl), NULL on any other
+    ## control
+    supplied = "character",
+    n.cuts = "integerOrNULL",
+    mirror = "listOrNULL"
   ),
   prototype = list(
     binary = FALSE,
@@ -371,8 +386,23 @@ methods::setClass(
     seed = NA_integer_,
     updateState = TRUE,
     freshLatentsAfterChange = TRUE,
-    call = quote(call("NA"))
+    call = quote(call("NA")),
+    supplied = character(0L),
+    n.cuts = NULL,
+    mirror = NULL
   )
+)
+
+## A control on its way from one fitting function to the one it calls, with what
+## the first read of its caller's arguments beside it: `stated`,
+## plainForestStated's value; `carried`, releaseCarriedControl's, NULL where the
+## caller gave no control; and `flat`, the count and the cut settings to pass
+## flat. The called function takes these off (readDoorCopies), so no sampler
+## holds one.
+methods::setClass(
+  "dbartsHandedControl",
+  contains = "dbartsControl",
+  slots = list(stated = "character", carried = "listOrNULL", flat = "list")
 )
 
 ## the thread defaults are defaultNumThreads(): the core count, capped at the
@@ -462,6 +492,24 @@ proposalProbsRefusal <- function(proposal.probs) {
   NULL
 }
 
+## What is wrong with a control's own records, NULL when nothing is.
+controlRecordRefusal <- function(control) {
+  if (anyNA(control@supplied)) {
+    return("the control's 'supplied' must name arguments of dbartsControl()")
+  }
+  if (
+    !is.null(control@mirror) &&
+      !setequal(names(control@mirror), controlMirrorNames)
+  ) {
+    return(paste0(
+      "the control's 'mirror' must hold what a sampler wrote there: ",
+      paste0("'", controlMirrorNames, "'", collapse = ", ")
+    ))
+  }
+  NULL
+}
+controlMirrorNames <- c("n.trees", "useQuantiles", "binary", "n.cuts")
+
 methods::setValidity("dbartsControl", function(object) {
   if (length(object@verbose) != 1L) {
     return("'verbose' must be of length 1")
@@ -483,6 +531,12 @@ methods::setValidity("dbartsControl", function(object) {
   }
   if (length(object@keepTrees) != 1L) {
     return("'keepTrees' must be of length 1")
+  }
+  cuts <- object@n.cuts
+  if (
+    !is.null(cuts) && (length(cuts) == 0L || anyNA(cuts) || any(cuts <= 0L))
+  ) {
+    return("'n.cuts' must contain only positive integers")
   }
 
   if (length(object@n.burn) != 1L) {
@@ -639,22 +693,17 @@ methods::setValidity("dbartsControl", function(object) {
     return("'n.samples' must be a non-negative integer")
   }
 
-  TRUE
+  refusal <- controlRecordRefusal(object)
+  if (is.null(refusal)) TRUE else refusal
 })
 
-
-methods::setClassUnion("matrixOrNULL", c("matrix", "NULL"))
-methods::setClassUnion("numericOrNULL", c("numeric", "NULL"))
-methods::setClassUnion("listOrNULL", c("list", "NULL"))
-methods::setClassUnion("integerOrNULL", c("integer", "NULL"))
-methods::setClassUnion("characterOrNULL", c("character", "NULL"))
 
 ## One mean forest of a model as it was declared and runs: a model built by a
 ## door carries one per mean forest, a model of one forest and a multinomial
 ## model's category forests one. `n.trees` is the count it runs, NULL where
 ## none is recorded (a record made by hand), and `stated` names what of the
 ## record its caller stated. On a model of one forest the forest's tree prior
-## and constraints are the model's own (its tree prior and the attributes the
+## and constraints are the model's own (its tree prior and the slots the
 ## bridge reads), and `base`, `power` and the rest stay at the prototype; on a
 ## model of several, the record holds each forest's. `moves` is the forest's
 ## move settings, NULL where no forest of the model states any. `share` is a
@@ -807,7 +856,30 @@ methods::setClass(
     # how the weights are read: NA for the family's own reading, else
     # "precision" or "frequency"; the bridge reads "frequency" as counts of
     # identical rows and anything else as precisions. Fixed at creation.
-    weights.type = "character"
+    weights.type = "character",
+    # Student-t errors' degrees of freedom, a double, 0 where they are drawn;
+    # NULL for the family's own errors
+    resid.df = "numericOrNULL",
+    # the family as the caller specified it, whose engine token `family` is;
+    # NULL on a model made by hand
+    family.spec = "familyOrNULL",
+
+    # The constraints on the one forest, or on each category forest, resolved
+    # against the predictors and read by the bridge; NULL where there is none.
+    # monotone: a direction (-1, 0 or 1) for each predictor, with its prior,
+    # "leaf" or "joint"
+    monotone = "integerOrNULL",
+    monotone.prior = "characterOrNULL",
+    # the most predictors on a path, 0 for no limit, with a 2 x k matrix of the
+    # pairs that share none, counted from 0
+    interaction.max.order = "integerOrNULL",
+    interaction.forbidden = "matrixOrNULL",
+    # each predictor's block, counted from 0 and -1 for none, with each block's
+    # number of trees
+    block.of.column = "integerOrNULL",
+    block.tree.counts = "integerOrNULL",
+    # the columns the forest may split on, counted from 1, NULL for every one
+    forest.columns = "integerOrNULL"
   ),
   prototype = list(
     leaf.scale = 0.5,
@@ -822,9 +894,43 @@ methods::setClass(
     n.categories = NA_integer_,
     shape = NA_real_,
     hazard.periods = NULL,
-    weights.type = NA_character_
+    weights.type = NA_character_,
+    resid.df = NULL,
+    family.spec = NULL,
+    monotone = NULL,
+    monotone.prior = NULL,
+    interaction.max.order = NULL,
+    interaction.forbidden = NULL,
+    block.of.column = NULL,
+    block.tree.counts = NULL,
+    forest.columns = NULL
   )
 )
+
+## What of a model's own records the bridge could not tell from another model,
+## NULL when nothing is. The columns and ranges they name are the bridge's to
+## check, against the predictors.
+modelRecordRefusal <- function(model) {
+  df <- model@resid.df
+  if (!is.null(df) && !(is.double(df) && length(df) == 1L && isTRUE(df >= 0))) {
+    return("the model's 'resid.df' must be NULL or a single number, 0 or more")
+  }
+  for (pair in list(
+    c("monotone", "monotone.prior"),
+    c("interaction.max.order", "interaction.forbidden"),
+    c("block.of.column", "block.tree.counts")
+  )) {
+    unset <- is.null(methods::slot(model, pair[1L]))
+    if (unset != is.null(methods::slot(model, pair[2L]))) {
+      return(paste0(
+        "the model's '",
+        paste(pair, collapse = "' and '"),
+        "' must be set together"
+      ))
+    }
+  }
+  NULL
+}
 methods::setValidity("dbartsModel", function(object) {
   if (object@leaf.scale <= 0.0) {
     return("leaf.scale must be > 0")
@@ -884,8 +990,8 @@ methods::setValidity("dbartsModel", function(object) {
   ) {
     return("'weights.type' must be NA, \"precision\" or \"frequency\"")
   }
-
-  TRUE
+  refusal <- modelRecordRefusal(object)
+  if (is.null(refusal)) TRUE else refusal
 })
 
 

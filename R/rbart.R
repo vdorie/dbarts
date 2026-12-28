@@ -162,7 +162,11 @@ rbart_vi <- function(
     controlCall[["n.threads"]] <- n.threads
   }
   control <- evalHandedOn(controlCall, callingEnv)
-  attr(control, plainStatedAttr) <- plainForestStated(NULL, argNames)
+  control <- new(
+    "dbartsHandedControl",
+    control,
+    stated = plainForestStated(NULL, argNames)
+  )
   control@keepFits <- TRUE
 
   control@call <- if (keepCall) writtenCall(matchedCall) else call("NULL")

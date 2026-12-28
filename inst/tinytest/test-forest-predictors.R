@@ -432,13 +432,13 @@ refusesSelection(
 
 ## --- Block D: a single forest -----------------------------------------------
 single <- listed(quote(list(forest(x1 + x3))))
-expect_identical(attr(single$model, "forest.columns"), c(1L, 3L))
+expect_identical(single$model@forest.columns, c(1L, 3L))
 expect_identical(
   single$run(0L, 20L)$train,
   listed(quote(list(forest(vars = c("x1", "x3")))))$run(0L, 20L)$train
 )
 # naming every predictor restricts nothing and stores nothing
-expect_null(attr(listed(quote(list(forest(.))))$model, "forest.columns"))
+expect_null(listed(quote(list(forest(.))))$model@forest.columns)
 refusesSelection(quote(list(forest(z3))), repeated)
 
 ## --- Block E: a forest keeps the selection it was given at the call --------
@@ -1064,7 +1064,7 @@ expect_error(
 )
 # the single forest's constraints read a term the same way
 expect_identical(
-  attr(onClash(quote(list(forest(g + x1))))$model, "forest.columns"),
+  onClash(quote(list(forest(g + x1))))$model@forest.columns,
   1:4
 )
 # on a matrix a column is its own term, whatever its neighbors are called

@@ -67,8 +67,8 @@ treeVars <- function(trees) {
 # read three ways after every sweep, beside the same fit without 'vars'
 restricted <- sampler(x, y, forests = restrictTo(allowed))
 plain <- sampler(x, y)
-expect_identical(attr(restricted$model, "forest.columns"), 1:2)
-expect_null(attr(plain$model, "forest.columns"))
+expect_identical(restricted$model@forest.columns, 1:2)
+expect_null(plain$model@forest.columns)
 outside <- c(trees = 0, counts = 0, run = 0)
 inside <- outside
 plainOutside <- outside
@@ -225,7 +225,7 @@ spec <- dbartsSpec(
   sigest = 1,
   n.trees = 20L
 )
-expect_identical(attr(spec$model, "forest.columns"), 1:2)
+expect_identical(spec$model@forest.columns, 1:2)
 door <- new("dbartsSampler", spec$control, spec$model, spec$data)
 expect_identical(unname(splits(door$run(0L, 100L))[3L]), 0)
 # a store view over some of the columns, as a cross-validation fold may be
@@ -261,11 +261,11 @@ expect_error(
 )
 expect_true(is.environment(viewOver(NULL, constrained)))
 
-# the attribute alone restricts a model built without it, and the bridge
+# the slot alone restricts a model built without it, and the bridge
 # checks what it is handed
 plainSpec <- dbartsSpec(dbartsData(x, y), control, sigest = 1, n.trees = 20L)
 byHand <- plainSpec$model
-attr(byHand, "forest.columns") <- 1:2
+byHand@forest.columns <- 1:2
 door <- new("dbartsSampler", plainSpec$control, byHand, plainSpec$data)
 expect_identical(unname(splits(door$run(0L, 100L))[3L]), 0)
 # and a model handed in directly is held to creation's rule on split
@@ -278,16 +278,17 @@ expect_error(
 )
 unsplittable <- plainSpec$model
 unsplittable@tree.prior@splitProbabilities <- c(0, 0, 1)
-attr(unsplittable, "forest.columns") <- 1:2
+unsplittable@forest.columns <- 1:2
 expect_error(
   new("dbartsSampler", plainSpec$control, unsplittable, plainSpec$data),
   pattern = "'split.probs' gives no positive probability to any column"
 )
-attr(byHand, "forest.columns") <- 4L
+byHand@forest.columns <- 4L
 expect_error(
   new("dbartsSampler", plainSpec$control, byHand, plainSpec$data),
   pattern = "forest column index out of range"
 )
+# as attr() writes it, past the slot's class
 attr(byHand, "forest.columns") <- c(1, 2)
 expect_error(
   new("dbartsSampler", plainSpec$control, byHand, plainSpec$data),
@@ -306,14 +307,14 @@ withFactor <- dbarts(
   control = control,
   n.trees = 20L
 )
-expect_identical(attr(withFactor$model, "forest.columns"), 1:2)
+expect_identical(withFactor$model@forest.columns, 1:2)
 factorSplits <- splits(withFactor$run(0L, 200L))
 expect_identical(unname(factorSplits[3:4]), c(0, 0))
 expect_true(all(factorSplits[1:2] > 0))
 
 # naming every column restricts nothing and stores nothing
 everyColumn <- sampler(x, y, forests = restrictTo(c("a", "b", "c")))
-expect_null(attr(everyColumn$model, "forest.columns"))
+expect_null(everyColumn$model@forest.columns)
 expect_identical(
   everyColumn$run(0L, 30L)$train,
   sampler(x, y)$run(0L, 30L)$train
@@ -454,7 +455,7 @@ expect_identical(
   colnames(dbarts:::dataPredictors(hazard$data)),
   c("a", "b", "c", "period")
 )
-expect_identical(attr(hazard$model, "forest.columns"), c(1L, 2L, 4L))
+expect_identical(hazard$model@forest.columns, c(1L, 2L, 4L))
 hazardSplits <- splits(hazard$run(0L, 200L))
 expect_identical(unname(hazardSplits[3L]), 0)
 expect_true(hazardSplits[4L] > 0)
@@ -495,7 +496,7 @@ inBlocks <- sampler(
   y,
   forests = restrictTo(allowed, blocks = blocks(groups = list("a", "b")))
 )
-expect_identical(attr(inBlocks$model, "block.of.column"), c(0L, 1L, -1L))
+expect_identical(inBlocks$model@block.of.column, c(0L, 1L, -1L))
 expect_identical(unname(splits(inBlocks$run(0L, 200L))[3L]), 0)
 blockVars <- treeVars(inBlocks$getTrees())
 expect_true(all(lengths(blockVars) == 1L))
@@ -531,7 +532,7 @@ twoForests <- function(groups) {
   )
 }
 firstOfTwo <- twoForests(list("a", "b"))
-expect_null(attr(firstOfTwo$model, "forest.columns"))
+expect_null(firstOfTwo$model@forest.columns)
 expect_identical(
   lapply(firstOfTwo$model@forests, slot, "vars"),
   list(1:2, NULL)
@@ -571,7 +572,7 @@ donor$storeState()
 
 # a copy and a reload rebuild the restriction from the model, and agree
 duplicate <- live$copy()
-expect_identical(attr(duplicate$model, "forest.columns"), 1:2)
+expect_identical(duplicate$model@forest.columns, 1:2)
 reloaded <- reloadOf(live)
 copyDraws <- duplicate$run(0L, 100L)
 reloadDraws <- reloaded$run(0L, 100L)
@@ -644,7 +645,7 @@ edited <- live$model
 edited@tree.prior@power <- 3
 live$setModel(edited)
 expect_identical(live$model@tree.prior@power, 3)
-expect_identical(attr(live$copy()$model, "forest.columns"), 1:2)
+expect_identical(live$copy()$model@forest.columns, 1:2)
 expect_true(staysWithin(live))
 
 # split probabilities are a parameter setModel may change, held to what

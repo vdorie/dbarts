@@ -62,7 +62,7 @@ monotoneSpec <- dbarts::dbartsSpec(
   n.trees = 10L
 )
 expect_equal(
-  attr(monotoneSpec$model, "monotone"),
+  monotoneSpec$model@monotone,
   c(1, 0, 0, 0, 0, 0, 0, 0, 0, 0)
 )
 ## the constraint forces birth/death-only proposals, as it does in dbarts()
@@ -77,7 +77,7 @@ additiveSpec <- dbarts::dbartsSpec(
   interactions = interactions(max.order = 1L),
   n.trees = 10L
 )
-expect_equal(attr(additiveSpec$model, "interaction.max.order"), 1L)
+expect_equal(additiveSpec$model@interaction.max.order, 1L)
 
 varianceSpec <- dbarts::dbartsSpec(
   data,
@@ -93,7 +93,7 @@ studentSpec <- dbarts::dbartsSpec(
   family = student(df = 5),
   n.trees = 10L
 )
-expect_equal(attr(studentSpec$model, "resid.df"), 5.0)
+expect_equal(studentSpec$model@resid.df, 5.0)
 
 ## the prior vocabulary is NSE and must resolve in dbarts's namespace, not the
 ## caller's: a bare k = chi(...) hyperprior works exactly as it does in dbarts()

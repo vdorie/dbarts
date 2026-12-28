@@ -1733,15 +1733,27 @@ slotsLacking09x <- list(
   dbartsControl = c("seed", "proposal.probs")
 )
 
-isSavedBy09x <- function(...) {
+## What a development build of 1.0-0 saved a model and a control without: the
+## slots for what were attributes, one of each class standing for all of its.
+## Nothing reads the attributes, so such an object is refused as 0.9-x's is.
+slotsLackingDevelopment <- list(
+  dbartsModel = "resid.df",
+  dbartsControl = "mirror"
+)
+
+isSavedBy09x <- function(...) lacksSlotsOf(slotsLacking09x, ...)
+
+## Whether an object handed over lacks one of the slots `required` names for its
+## class.
+lacksSlotsOf <- function(required, ...) {
   for (part in list(...)) {
     if (!isS4(part)) {
       next
     }
-    for (className in names(slotsLacking09x)) {
+    for (className in names(required)) {
       if (
         methods::is(part, className) &&
-          !all(slotsLacking09x[[className]] %in% names(attributes(part)))
+          !all(required[[className]] %in% names(attributes(part)))
       ) {
         return(TRUE)
       }
@@ -1753,23 +1765,35 @@ isSavedBy09x <- function(...) {
 ## What a fit or sampler saved by 0.9-x is refused with, at the doors that
 ## read its data, model or control: predict on new rows, extract of trees,
 ## print, and every method of a saved sampler (the `$` method on dbartsSampler).
+## One a development build saved is refused at the first two, and by the bridge
+## wherever its engine is made again.
 refuseSavedBy09x <- function(sampler, what = "fit") {
   if (samplerSavedBy09x(sampler)) {
     stop(savedBy09xSentence(what), call. = FALSE)
   }
+  if (
+    is.environment(sampler) &&
+      lacksSlotsOf(slotsLackingDevelopment, sampler$model, sampler$control)
+  ) {
+    stop(savedBy09xSentence(what, developmentBuild), call. = FALSE)
+  }
   invisible(NULL)
 }
+
+developmentBuild <- "a development build of dbarts 1.0-0"
 
 samplerSavedBy09x <- function(sampler) {
   is.environment(sampler) &&
     isSavedBy09x(sampler$data, sampler$model, sampler$control)
 }
 
-savedBy09xSentence <- function(what = "fit") {
+savedBy09xSentence <- function(what = "fit", by = "dbarts 0.9-x") {
   paste0(
     "this ",
     what,
-    " was saved by dbarts 0.9-x; dbarts 1.0-0 cannot read it, so refit ",
+    " was saved by ",
+    by,
+    "; dbarts 1.0-0 cannot read it, so refit ",
     "it with this version"
   )
 }
@@ -1779,6 +1803,7 @@ savedBy09xSentence <- function(what = "fit") {
 ## separates it, and nothing is read of it. A data object is told by 'counts'
 ## alone: one a development build wrote before the records of the grid and
 ## the calibration existed is read, deriving them afresh, and is not 0.9-x's.
+## A model or a control of a development build is refused in the same words.
 slotsLackingAtDoors <- c(
   slotsLacking09x[c("dbartsModel", "dbartsControl")],
   list(dbartsData = "counts")
@@ -1786,35 +1811,33 @@ slotsLackingAtDoors <- c(
 
 refuseObjectSavedBy09x <- function(...) {
   for (part in list(...)) {
-    if (!isS4(part)) {
+    by <- if (lacksSlotsOf(slotsLackingAtDoors, part)) {
+      "dbarts 0.9-x"
+    } else if (lacksSlotsOf(slotsLackingDevelopment, part)) {
+      developmentBuild
+    }
+    if (is.null(by)) {
       next
     }
-    for (className in names(slotsLackingAtDoors)) {
-      if (
-        inherits(part, className) &&
-          !all(slotsLackingAtDoors[[className]] %in% names(attributes(part)))
-      ) {
-        stop(
-          "this ",
-          switch(
-            className,
-            dbartsData = "data object",
-            dbartsModel = "model",
-            "control"
-          ),
-          " was saved by dbarts 0.9-x, which dbarts 1.0-0 cannot read; ",
-          switch(
-            className,
-            dbartsData = paste0(
-              "rebuild it from the original formula and data with dbartsData()"
-            ),
-            dbartsModel = "create the sampler again from the original formula and data",
-            "rebuild it with dbartsControl()"
-          ),
-          call. = FALSE
-        )
-      }
+    kind <- if (inherits(part, "dbartsData")) {
+      c(
+        "data object",
+        "rebuild it from the original formula and data with dbartsData()"
+      )
+    } else if (inherits(part, "dbartsModel")) {
+      c("model", "create the sampler again from the original formula and data")
+    } else {
+      c("control", "rebuild it with dbartsControl()")
     }
+    stop(
+      "this ",
+      kind[1L],
+      " was saved by ",
+      by,
+      ", which dbarts 1.0-0 cannot read; ",
+      kind[2L],
+      call. = FALSE
+    )
   }
   invisible(NULL)
 }

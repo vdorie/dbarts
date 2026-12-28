@@ -210,10 +210,9 @@ row <- counted(dbartsControl())
 expect_identical(row$deprecated, character())
 expect_identical(row$value@n.trees, 75L)
 expect_false(row$value@useQuantiles)
-# a fresh control holds no cut count, so reading one errors; 0.9-34's read 100,
-# from an attribute, while a sampler's control there errored as it does here
-expect_error(row$value@n.cuts, "no slot")
-expect_false("n.cuts" %in% slotNames("dbartsControl"))
+# a fresh control holds no cut count, nor does a sampler's; 0.9-34's fresh one
+# read 100 and a sampler's stopped
+expect_null(row$value@n.cuts)
 
 row <- counted(dbartsControl(n.trees = 50L, n.cuts = 20L, useQuantiles = TRUE))
 expect_identical(row$deprecated, sort(copyNames))
@@ -248,8 +247,8 @@ for (row in list(
   expect_identical(row$deprecated, character())
   expect_identical(row$value@n.trees, 75L)
   expect_false(row$value@useQuantiles)
-  expect_null(attr(row$value, "n.cuts"))
-  named <- dbarts:::controlSuppliedSlots(row$value)
+  expect_null(row$value@n.cuts)
+  named <- row$value@supplied
   expect_false(any(copyNames %in% named))
 }
 # what it refuses it refuses by name
@@ -441,7 +440,7 @@ for (family in names(families)) {
     control <- row$value$control
     expect_identical(control@n.trees, w[[3L]], info = info)
     expect_identical(control@binary, family %in% binaryFamilies, info = info)
-    expect_null(attr(control, "n.cuts"), info = info)
+    expect_null(control@n.cuts, info = info)
     # and the stored control speaks for nothing the next time
     again <- counted(row$value$copy())
     expectRow(again, trees, info = info)
@@ -1107,10 +1106,7 @@ expect_identical(gridOf(row$value), gridOf(fitRule))
 row <- counted(direct(wrote(n.cuts = 20L), fit75))
 expectRow(row, cuts = 100L, d = "n.cuts", u = "n.cuts")
 expect_identical(gridOf(row$value), gridOf(fit75))
-expect_null(attr(
-  if (!inherits(row$value, "error")) row$value$control,
-  "n.cuts"
-))
+expect_null(controlSlot(row, "n.cuts"))
 row <- counted(direct(wrote(n.cuts = 100L), fit75))
 expectRow(row, cuts = 100L, d = "n.cuts")
 # the spec's data object, with no grid yet
@@ -1184,7 +1180,7 @@ badRule@useQuantiles <- NA
 badTwoRules <- run()
 badTwoRules@useQuantiles <- c(TRUE, FALSE)
 badCuts <- run()
-attr(badCuts, "n.cuts") <- -1L
+badCuts@n.cuts <- -1L
 # each row: the control, the constructor's text and $setControl's
 badRows <- list(
   list(badCount, "'n.trees' must be a positive integer", "'n.trees'"),
@@ -1332,4 +1328,4 @@ fit <- bart(
 expect_identical(fit$fit$control@n.trees, 11L)
 expect_false(fit$fit$control@binary)
 expect_false(fit$fit$control@useQuantiles)
-expect_error(fit$fit$control@n.cuts, "no slot")
+expect_null(fit$fit$control@n.cuts)

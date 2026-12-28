@@ -861,7 +861,8 @@ varySplitProbabilities <- function(treePrior) {
 ## survivalStatus and hazardPeriods carry the two survival markers the entry
 ## point resolved from the raw response; both are NULL for every other family.
 ## `treePrior` is a record a retired tree.prior handed over whole, which the
-## tree prior is built from in place of 'split.probs'.
+## tree prior is built from in place of 'split.probs'. `copies` is
+## readDoorCopies' value.
 resolveSamplerSpec <- function(
   matchedCall,
   callFormals,
@@ -886,19 +887,18 @@ resolveSamplerSpec <- function(
   sigestRule = "auto",
   treePrior = NULL,
   weightsType = NA_character_,
-  door = "dbarts()"
+  door = "dbarts()",
+  copies
 ) {
   # a data object handed in whole is held to its own record here, at
   # dbarts() and at dbartsSpec() alike
   checkBasisRecord(data)
   # what the door set aside of a control taken from a fit (a carried value
   # states nothing), for the not-used warning below
-  carried <- attr(control, controlCarriedAttr, exact = TRUE)
-  attr(control, controlCarriedAttr) <- NULL
+  carried <- copies$carried
   # what the caller stated of the arguments that are the forest with no
   # basis's own, recorded at the door (readDoorCopies)
-  stated <- attr(control, plainStatedAttr, exact = TRUE)
-  attr(control, plainStatedAttr) <- NULL
+  stated <- copies$stated
 
   # a factor/logical/character response declares a classification model. The
   # single-forest engine here fits only the 2-level (probit) case; 3+ levels
@@ -1412,8 +1412,8 @@ resolveSamplerSpec <- function(
   # Student-t residuals: only a continuous
   # gaussian response carries them (the binary families and aft have their own
   # latent scale), refused here R-side to match the C bridge's backstop. The
-  # resolved degrees of freedom ride the model's resid.df attribute the bridge
-  # reads, absent for Gaussian errors.
+  # resolved degrees of freedom are the model's resid.df slot, which the bridge
+  # reads, NULL for Gaussian errors.
   # NA in the settings means estimate, which the bridge spells 0.
   if (!is.null(residDf) && family != "gaussian") {
     stop(
@@ -1423,12 +1423,12 @@ resolveSamplerSpec <- function(
     )
   }
   if (!is.null(residDf)) {
-    attr(model, "resid.df") <- if (is.na(residDf)) 0.0 else as.double(residDf)
+    model@resid.df <- if (is.na(residDf)) 0.0 else as.double(residDf)
   }
   # the family as the caller specified it, which a packaged fit carries for
   # family(); model@family is the engine's token
   if (!is.null(familySpec)) {
-    attr(model, "family.spec") <- specifiedFamily(familySpec, family)
+    model@family.spec <- specifiedFamily(familySpec, family)
   }
 
   if (!is.null(monotoneResolved)) {
@@ -1436,22 +1436,19 @@ resolveSamplerSpec <- function(
   }
 
   # the resolved per-forest interaction constraint (max-order cap + forbidden
-  # co-occurrence pairs) rides two model attributes the C bridge reads into
-  # SamplerOptions (the monotone precedent).
-  # Absent when no interactions() prior is supplied, so the availability path is
-  # byte-for-byte unchanged.
+  # co-occurrence pairs) is two model slots the C bridge reads into
+  # SamplerOptions, NULL when no interactions() prior is supplied.
   interactionSpec <- resolveInteractions(interactions, data)
   if (!is.null(interactionSpec)) {
-    attr(model, "interaction.max.order") <- interactionSpec$max.order
-    attr(model, "interaction.forbidden") <- interactionSpec$forbidden
+    model@interaction.max.order <- interactionSpec$max.order
+    model@interaction.forbidden <- interactionSpec$forbidden
   }
 
   # the resolved per-forest block-additive constraint (variant A): each whole
   # tree is confined to one declared group, so the ensemble is exactly
-  # f = sum_G f_G. Rides two model attributes the C bridge reads (the
-  # interactions precedent); absent when no blocks() prior is supplied, so the
-  # path is byte-for-byte unchanged. The partition covers the columns the
-  # first forest may split on.
+  # f = sum_G f_G. Two model slots the C bridge reads, NULL when no blocks()
+  # prior is supplied. The partition covers the columns the first forest may
+  # split on.
   #
   # Those columns are the first forest's 'vars', resolved once, here. A
   # hazard fit's own period column, which rides last and which the caller did
@@ -1472,8 +1469,8 @@ resolveSamplerSpec <- function(
     availableColumns = firstColumns
   )
   if (!is.null(blockSpec)) {
-    attr(model, "block.of.column") <- blockSpec$block.of.column
-    attr(model, "block.tree.counts") <- blockSpec$block.tree.counts
+    model@block.of.column <- blockSpec$block.of.column
+    model@block.tree.counts <- blockSpec$block.tree.counts
   }
 
   # The K category forests are built from the softmax calibration map and the
@@ -1510,8 +1507,8 @@ resolveSamplerSpec <- function(
     }
   }
 
-  # a single forest's column restriction is a model fact and rides a model
-  # attribute the C bridge reads, beside the two constraints above, so a copy
+  # a single forest's column restriction is a model fact and a slot of the
+  # model the C bridge reads, beside the two constraints above, so a copy
   # or a reload rebuilds it. Naming every column restricts nothing and stores
   # nothing; a multi-forest fit carries every forest's columns in the model's
   # forest records instead. After the multinomial refusals above, so a
@@ -1525,7 +1522,7 @@ resolveSamplerSpec <- function(
       priors$tree.prior@splitProbabilities,
       firstColumns
     )
-    attr(model, "forest.columns") <- firstColumns
+    model@forest.columns <- firstColumns
   }
 
   # the AFT survival family reads its per-observation status off the data
@@ -2078,7 +2075,8 @@ dbartsSpec <- function(
   # the count as this call states it, flat or written on the control; the cut
   # settings have no flat spelling here
   copies <- readDoorCopies(
-    releaseCarriedControl(control, "dbartsSpec"),
+    control,
+    "dbartsSpec",
     list(n.trees = n.trees),
     names(matchedCall)
   )
@@ -2093,7 +2091,7 @@ dbartsSpec <- function(
   shape <- familySetting(familySpec, "shape", NA_real_)
   residPrior <- familySetting(familySpec, "sigma", NULL)
   refuseSigestUnderFixedPrior(residPrior, sigest, "sigest")
-  # Student-t is a gaussian response carrying a degrees-of-freedom attribute
+  # Student-t is a gaussian response carrying a degrees-of-freedom record
   # on this side of the bridge; the remap happens once, here
   residDf <- NULL
   if (identical(family, "student")) {
@@ -2203,7 +2201,8 @@ dbartsSpec <- function(
     sigestRule = sigestRule,
     treePrior = retiredTreePrior$record,
     weightsType = validateWeightsType(weights.type),
-    door = "dbartsSpec()"
+    door = "dbartsSpec()",
+    copies = copies
   )
   # the data a spec hands out read as a sampler's own do
   spec$data <- samplerFrameData(

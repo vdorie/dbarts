@@ -416,7 +416,7 @@ struct ParsedModel {
   double sigmaRawScale = 1.0;
   // Student-t residual degrees of freedom: NaN is the Gaussian default, a
   // positive value fixes nu, 0 estimates it on the grid. The dbarts()/bart2
-  // surface attaches it (the model's resid.df attribute); absent it stays
+  // surface sets it (the model's resid.df slot); NULL there, it stays
   // NaN.
   double residualDf = NA_REAL;
   // per-predictor monotone directions in {-1, 0, +1}, narrowed from the R
@@ -474,11 +474,24 @@ SEXP slotOrNull(SEXP object, const char* name) {
   return rc_isS4Null(value) ? R_NilValue : value;
 }
 
+/// slotOrNull of one of the model's own records. A model without the slot is
+/// not one whose record is unset: a build that kept these records elsewhere
+/// saved it, and read as unset it would run without its constraint.
+SEXP modelRecord(SEXP modelExpr, const char* name) {
+  if (Rf_isNull(Rf_getAttrib(modelExpr, Rf_install(name))))
+    Rf_error("the model has no '%s' slot, as one saved by a development build "
+             "of dbarts 1.0-0; create the sampler again from the original "
+             "formula and data", name);
+  return slotOrNull(modelExpr, name);
+}
+
 // Slot temporaries feed rc_ validators and further attribute reads, both of
 // which can allocate; reprotecting each read keeps the temporary live over
 // its use window without per-site protection stack churn.
 #define REPROTECT_SLOT(target, parent, name, index) \
   REPROTECT((target) = Rf_getAttrib((parent), Rf_install(name)), (index))
+#define REPROTECT_RECORD(target, model, name, index) \
+  REPROTECT((target) = modelRecord((model), name), (index))
 
 /// Runs \p body and frees what it captures by value however the body ends.
 ///
@@ -1933,10 +1946,10 @@ void parseModel(ParsedModel& model, SEXP modelExpr, size_t numPredictors) {
     Rf_error("named prior scale must be NA or a positive finite number");
 
   // monotone (mBART) directions ride the model as a per-predictor integer
-  // attribute the R surface resolves; absent or all-zero keeps the
-  // unconstrained constant leaf
-  REPROTECT_SLOT(slotExpr, modelExpr, "monotone", slotIndex);
-  if (!Rf_isNull(slotExpr) && rc_getLength(slotExpr) > 0) {
+  // slot the R surface resolves; NULL or all-zero keeps the unconstrained
+  // constant leaf
+  REPROTECT_RECORD(slotExpr, modelExpr, "monotone", slotIndex);
+  if (!Rf_isNull(slotExpr)) {
     if (static_cast<size_t>(rc_getLength(slotExpr)) != numPredictors)
       Rf_error("length of monotone directions must equal number of predictors");
     if (!Rf_isInteger(slotExpr))
@@ -1950,7 +1963,7 @@ void parseModel(ParsedModel& model, SEXP modelExpr, size_t numPredictors) {
     }
     // the prior rides beside the directions, so creation, copy and reload
     // all read it off the model; the R surface always sets it
-    REPROTECT_SLOT(slotExpr, modelExpr, "monotone.prior", slotIndex);
+    REPROTECT_RECORD(slotExpr, modelExpr, "monotone.prior", slotIndex);
     if (!Rf_isString(slotExpr) || rc_getLength(slotExpr) != 1 ||
         STRING_ELT(slotExpr, 0) == NA_STRING)
       Rf_error("monotone prior must be \"leaf\" or \"joint\"");
@@ -1963,11 +1976,10 @@ void parseModel(ParsedModel& model, SEXP modelExpr, size_t numPredictors) {
       Rf_error("monotone prior must be \"leaf\" or \"joint\"");
   }
 
-  // column restriction: a model attribute the R surface resolves to the
-  // 1-based columns the single forest may split on, as the variance forest's
-  // ride its model record. Absent leaves every column available,
-  // byte-for-byte unchanged.
-  REPROTECT_SLOT(slotExpr, modelExpr, "forest.columns", slotIndex);
+  // column restriction: a model slot the R surface resolves to the 1-based
+  // columns the single forest may split on, as the variance forest's ride its
+  // model record. NULL leaves every column available.
+  REPROTECT_RECORD(slotExpr, modelExpr, "forest.columns", slotIndex);
   if (!Rf_isNull(slotExpr)) {
     if (!Rf_isInteger(slotExpr) || rc_getLength(slotExpr) == 0)
       Rf_error("forest columns must be resolved integer indices");
@@ -1982,17 +1994,17 @@ void parseModel(ParsedModel& model, SEXP modelExpr, size_t numPredictors) {
     }
   }
 
-  // interaction constraint: two model attributes the R surface resolves - a
+  // interaction constraint: two model slots the R surface resolves - a
   // scalar max order and a 2 x k integer matrix of 0-based forbidden pairs
   // (column-major, so INTEGER() is the flat (a, b) pair stream the engine
-  // reads). Absent leaves the availability path byte-for-byte unchanged.
-  REPROTECT_SLOT(slotExpr, modelExpr, "interaction.max.order", slotIndex);
-  if (!Rf_isNull(slotExpr) && rc_getLength(slotExpr) > 0)
+  // reads). NULL leaves the availability path unchanged.
+  REPROTECT_RECORD(slotExpr, modelExpr, "interaction.max.order", slotIndex);
+  if (!Rf_isNull(slotExpr))
     model.interactionMaxOrder = static_cast<size_t>(rc_getInt(
       slotExpr, "interaction max order", RC_LENGTH | RC_EQ, rc_asRLength(1),
       RC_VALUE | RC_GEQ, 0, RC_END));
 
-  REPROTECT_SLOT(slotExpr, modelExpr, "interaction.forbidden", slotIndex);
+  REPROTECT_RECORD(slotExpr, modelExpr, "interaction.forbidden", slotIndex);
   if (!Rf_isNull(slotExpr) && rc_getLength(slotExpr) > 0) {
     if (!Rf_isInteger(slotExpr))
       Rf_error("interaction forbidden pairs must be resolved integer indices");
@@ -2010,13 +2022,13 @@ void parseModel(ParsedModel& model, SEXP modelExpr, size_t numPredictors) {
     }
   }
 
-  // block-additive constraint (per-tree column grouping): two resolved model attributes - a
+  // block-additive constraint (per-tree column grouping): two resolved model slots - a
   // per-column 0-based group index (length numPredictors; negative = no block)
-  // and a per-group tree capacity. Absent leaves every tree unrestricted,
-  // byte-for-byte unchanged. The R surface validates the total disjoint partition
-  // and the capacity sum; here we range-check defensively.
-  REPROTECT_SLOT(slotExpr, modelExpr, "block.of.column", slotIndex);
-  if (!Rf_isNull(slotExpr) && rc_getLength(slotExpr) > 0) {
+  // and a per-group tree capacity. NULL leaves every tree unrestricted. The R
+  // surface validates the total disjoint partition and the capacity sum; here we
+  // range-check defensively.
+  REPROTECT_RECORD(slotExpr, modelExpr, "block.of.column", slotIndex);
+  if (!Rf_isNull(slotExpr)) {
     if (!Rf_isInteger(slotExpr))
       Rf_error("block column groups must be resolved integer indices");
     if (static_cast<size_t>(rc_getLength(slotExpr)) != numPredictors)
@@ -2025,8 +2037,8 @@ void parseModel(ParsedModel& model, SEXP modelExpr, size_t numPredictors) {
     model.blockOfColumn.assign(groups, groups + numPredictors);
   }
 
-  REPROTECT_SLOT(slotExpr, modelExpr, "block.tree.counts", slotIndex);
-  if (!Rf_isNull(slotExpr) && rc_getLength(slotExpr) > 0) {
+  REPROTECT_RECORD(slotExpr, modelExpr, "block.tree.counts", slotIndex);
+  if (!Rf_isNull(slotExpr)) {
     if (!Rf_isInteger(slotExpr))
       Rf_error("block tree counts must be resolved integers");
     R_xlen_t numBlocks = rc_getLength(slotExpr);
@@ -2155,13 +2167,16 @@ void parseModel(ParsedModel& model, SEXP modelExpr, size_t numPredictors) {
     Rf_error("unsupported residual variance prior type '%s'", classStr);
   }
 
-  // Student-t residual df: an optional numeric model attribute (resid.df)
-  // the R surface attaches; absent it stays NaN, Gaussian errors. Read raw
-  // here - the family cross-check and sign policy live in
+  // Student-t residual df: NULL in the model's resid.df slot leaves it NaN,
+  // Gaussian errors. The family cross-check and sign policy live in
   // parseSamplerSpecification, once the family is known.
-  SEXP residDfExpr = Rf_getAttrib(modelExpr, Rf_install("resid.df"));
-  if (Rf_isReal(residDfExpr) && Rf_xlength(residDfExpr) == 1)
-    model.residualDf = REAL(residDfExpr)[0];
+  REPROTECT_RECORD(slotExpr, modelExpr, "resid.df", slotIndex);
+  if (!Rf_isNull(slotExpr)) {
+    if (!Rf_isReal(slotExpr) || Rf_xlength(slotExpr) != 1 ||
+        ISNAN(REAL(slotExpr)[0]))
+      Rf_error("'resid.df' must be a single number");
+    model.residualDf = REAL(slotExpr)[0];
+  }
 
   // the first mean forest's tree count, from its record; every creation path
   // of the R surface writes one

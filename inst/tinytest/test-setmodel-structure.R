@@ -66,8 +66,8 @@ refused(
 local({
   statesNone <- function(model) {
     model@family <- "auto"
-    attr(model, "family.spec") <- NULL
-    attr(model, "resid.df") <- NULL
+    model@family.spec <- NULL
+    model@resid.df <- NULL
     model
   }
   makers <- list(
@@ -105,12 +105,12 @@ local({
 # a Student-t error stated by its degrees of freedom alone
 local({
   model <- build()$model
-  attr(model, "family.spec") <- NULL
-  attr(model, "resid.df") <- 3
+  model@family.spec <- NULL
+  model@resid.df <- 3
   refused(build, model, "response family.*'gaussian'.*'student'")
   makeStudent <- function() build(family = student(df = 3))
   model <- makeStudent()$model
-  attr(model, "family.spec") <- NULL
+  model@family.spec <- NULL
   expect_silent(makeStudent()$setModel(model))
 })
 # a hazard fit states its kind by its family token alone
@@ -119,7 +119,7 @@ local({
     build(cbind(pmin(yCount, 4L) + 1L, yBinary), family = hazard(breaks = 3L))
   }
   model <- makeHazard()$model
-  attr(model, "family.spec") <- NULL
+  model@family.spec <- NULL
   refused(makeHazard, model, "response family.*'hazard.probit'.*'probit'")
 })
 

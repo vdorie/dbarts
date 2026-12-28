@@ -498,7 +498,7 @@ fit50 <- dbarts(
 )
 fit75 <- dbarts(y ~ x1 + x2 + x3, frame, control = migrationControl())
 expect_identical(fit50$control@n.trees, 50L)
-expect_false("n.trees" %in% dbarts:::controlSuppliedSlots(fit50$control))
+expect_false("n.trees" %in% fit50$control@supplied)
 
 # xbart(), with the count its grid takes
 xbartOn <- function(control, ...) {

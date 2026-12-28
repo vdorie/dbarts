@@ -3792,19 +3792,19 @@ setModelRefused <- function(sampler) {
 # One that states none is read as the sampler's own.
 modelStatesFamily <- function(model) {
   !identical(model@family, "auto") ||
-    !is.null(attr(model, "family.spec", exact = TRUE)) ||
-    !is.null(attr(model, "resid.df", exact = TRUE))
+    !is.null(model@family.spec) ||
+    !is.null(model@resid.df)
 }
 
 # The kind of response a model states: the family token a fitting function
 # recorded, else a Student-t error if the model carries degrees of freedom,
 # else the engine family.
 modelFamilyKind <- function(model) {
-  spec <- attr(model, "family.spec", exact = TRUE)
+  spec <- model@family.spec
   if (!is.null(spec)) {
     return(spec@token)
   }
-  if (!is.null(attr(model, "resid.df", exact = TRUE))) {
+  if (!is.null(model@resid.df)) {
     return("student")
   }
   model@family
@@ -3834,10 +3834,10 @@ modelStructureRefusal <- function(sampler, newModel) {
       call. = FALSE
     )
   }
-  attrDiffers <- function(name) {
+  slotDiffers <- function(name) {
     !identical(
-      attr(newModel, name, exact = TRUE),
-      attr(model, name, exact = TRUE)
+      methods::slot(newModel, name),
+      methods::slot(model, name)
     )
   }
   quoted <- function(value) paste0("'", value, "'")
@@ -3887,14 +3887,14 @@ modelStructureRefusal <- function(sampler, newModel) {
     }
   }
 
-  # interactions and blocks; an absent attribute states none
+  # interactions and blocks; an empty slot states none
   limitText <- function(m) {
-    limit <- attr(m, "interaction.max.order", exact = TRUE)
+    limit <- m@interaction.max.order
     if (is.null(limit)) "none" else format(limit)
   }
   # the pairs are stored 0-based, one per column
   pairsText <- function(m) {
-    pairs <- attr(m, "interaction.forbidden", exact = TRUE)
+    pairs <- m@interaction.forbidden
     if (is.null(pairs) || length(pairs) == 0L) {
       return("none")
     }
@@ -3906,8 +3906,8 @@ modelStructureRefusal <- function(sampler, newModel) {
   }
   # the block of each column is stored 0-based, negative for a column in none
   blocksText <- function(m) {
-    blockOf <- attr(m, "block.of.column", exact = TRUE)
-    counts <- attr(m, "block.tree.counts", exact = TRUE)
+    blockOf <- m@block.of.column
+    counts <- m@block.tree.counts
     if (is.null(blockOf)) {
       return("none")
     }
@@ -3926,17 +3926,17 @@ modelStructureRefusal <- function(sampler, newModel) {
     )
     paste0("columns ", paste(groups, collapse = ", "))
   }
-  if (attrDiffers("interaction.max.order")) {
+  if (slotDiffers("interaction.max.order")) {
     differs("the interaction limit", limitText(model), limitText(newModel))
   }
-  if (attrDiffers("interaction.forbidden")) {
+  if (slotDiffers("interaction.forbidden")) {
     differs(
       "the forbidden interactions",
       pairsText(model),
       pairsText(newModel)
     )
   }
-  if (attrDiffers("block.of.column") || attrDiffers("block.tree.counts")) {
+  if (slotDiffers("block.of.column") || slotDiffers("block.tree.counts")) {
     differs("the blocks", blocksText(model), blocksText(newModel))
   }
 
@@ -3949,9 +3949,9 @@ modelStructureRefusal <- function(sampler, newModel) {
   }
 
   # the columns a forest may split on: its trees were drawn under them
-  if (attrDiffers("forest.columns")) {
+  if (slotDiffers("forest.columns")) {
     varsText <- function(m) {
-      columns <- attr(m, "forest.columns", exact = TRUE)
+      columns <- m@forest.columns
       if (is.null(columns)) {
         "every column"
       } else {
@@ -3985,7 +3985,7 @@ modelStructureRefusal <- function(sampler, newModel) {
     resolveLeafPrior(
       newLeaf,
       drawsLeafKByDefault(model@family),
-      monotone = !is.null(attr(model, "monotone", exact = TRUE))
+      monotone = !is.null(model@monotone)
     ),
     error = function(e) e
   )
