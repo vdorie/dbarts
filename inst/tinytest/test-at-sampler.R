@@ -366,6 +366,20 @@ expect_identical(
   as.vector(byAt$predict(transform(d, x = x + 1), offset.test = 0))
 )
 
+# the methods that take rows alone say so
+for (alone in list(
+  function(rows) byAt$samplePriorPredictive(rows),
+  function(rows) byAt$predictForests(rows),
+  function(rows) byAt$getTrees(newdata = rows)
+)) {
+  expect_error(
+    alone(at(z = 1)),
+    "takes the rows themselves here, not at()",
+    fixed = TRUE
+  )
+}
+expect_error(byAt$setData(at(z = 1)), "'newData' takes a data object")
+
 # --- variables a sampler has no column of its own for --------------------------
 transformed <- y ~ log(w) + x + z
 byAt <- sampler(transformed, at(w = 2))

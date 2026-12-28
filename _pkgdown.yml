@@ -18,6 +18,7 @@ reference:
   - model.frame.bart
   - xbart
   - pdbart
+  - at
 - title: The mutable sampler
   desc: >
     Create and drive a sampler whose predictors, response, offset, and
