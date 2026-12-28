@@ -6702,6 +6702,25 @@ Under dec-B1084. On dbarts's main (pull request 219, which replaced 217, at 3208
 Reviews: LAND after fixes (the package did not compile with clang 14; draws moved on CI's x86 reference build), then LAND.
 Record: src/bartcore; tests/cpp; benchmarks/kernels; docs/architecture.md, docs/design; board 358997943; scratch/linear-leaf-sums/ledger.md, report.md; scratch/linear-leaf-sums-review/review.md. Marked: call 6, no difference a user sees, an agent's: it stays (neither form is better for a user), 2026-12-27; calls 2 and 5 kept, not flagged by either lens (dec-B871), 2026-12-27; the rest not calls (dec-B893), 2026-12-27. See also: [dec-B1084], [dec-A727]. [dec-A734]
 
+**stan4bart's four mends to formulas and to what is printed of a prior: the calls made**
+Under dec-B1090, dec-B1091, dec-B1093. On stan4bart's main (pull request 61, at ab2422d; commits 88aee74 to ab2422d). A group term with no predictor stops by name, where main crashed R; `bart()` inside a function, or beside `:`, `*`, `/` or `^`, stops and says what to write; `us()` and `diag()` group terms fit as in lme4; print, summary and help say that the prior on sigma is cut off at zero; the first predict after a reload draws as before it. No draw of a fit that worked moves. Each with its alternative:
+1. [Builder] `diag(x | g)` is held as one block for each column and shown as one term, `Sigma` one matrix with zeros off its diagonal. The alternative was a matrix for each column.
+2. [Builder] `shape`, `scale` and `autoscale` of decov() take one value for each column of a diag() term, and the prior is printed on one line, "prior on each column of diag(x | g)". The alternative was one value for the term, and a line for each column.
+3. [Builder] `diag((x | g))` is read as `diag(x | g)`. The alternative was lme4 2.1.0's reading, correlated.
+4. [Builder] An argument beside the group term other than `hom = FALSE` stops. The alternative was to ignore it, as lme4 does.
+5. [Builder] The same column twice for one group, `(x | g) + diag(v | g)`, still stops. The alternative was to fit it, as lme4 does.
+6. [Coordinator] `z - bart(x)`, which main fitted as `z + bart(x)` with no message, stops, for dec-B1090's reason; `update(fit, . ~ . - bart(x))` works. The alternative was to leave it.
+7. [Builder] bart() inside another bart() and in a group term stops. The alternative was to go on fitting `bart(u + bart(x))` as `bart(u + x)`.
+8. [Builder] A group term with no predictor stops beside others too. The alternative was to drop it, as lmer does.
+9. [Builder] R's generator is put back after a reload rebuilds the trees. The alternative was to say in the help that the first draws differ.
+10. [Builder] A fit saved by 0.0-13 with diag(x | g), which it fitted as correlated, stops at predict() and says to fit again. The alternative was to predict from that fit.
+11. [Builder, after the review] `fit$formula` is what the user wrote; where the parts are read from another form, the fit keeps that beside it. The alternative was to read the written formula anew at each use, which could stop on a fit saved by a version that took the term.
+12. [Builder, after the review] `update(fit, . ~ . - (x | g))` leaves a term written `us(x | g)`, as lmer does. The alternative was to match either spelling.
+13. [Builder] NEWS does not say that `log(bart(x))` was fitted as `bart(log(x))`: 0.0-13 did so only where x was also an object outside the data, and stopped otherwise. The alternative was a line.
+Reviews: LAND after fixes, the one that blocked being that update() kept a us() term it was told to remove; the fix round was LAND.
+Open: decov(concentration = ) uses the first group term's values for every term, on main too (board stan4bart-decov-concentration). A `treatment` fit whose formula has `I(tr * x)` gives a wrong effect with no message, new since 0.0-13 (board stan4bart-treatment-columns). bartCause does not see a group inside `I(us(x | g))` (board bartcause-silent-outside).
+Record: stan4bart R/lme4_functions.R, R/misc.R, R/used_priors.R, R/generics.R; inst/tinytest/test-56-group-terms.R; man; NEWS.md; scratch/s4b-formula-terms/ledger.md; scratch/s4b-formula-terms-review/report.md. Marked: blank. See also: [dec-B1090], [dec-B1091], [dec-B1093], [dec-A716]. [dec-A735]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
@@ -12038,13 +12057,13 @@ Record: scratch/close-out-2026-12-27/rulings.md; check/C26.md and check/predict-
 `log(bart(x))` fits `bart(log(x))` with no message, on 0.0-13 and main alike; `pmin(bart(x), 1)` drops the 1; `ifelse(u > .5, bart(x), 0)` fits `bart(x)` for every row beside an effect of `u > .5` (sigma 1.10 for a true .30 in a test); `u * bart(z)` fits `u + bart(z)`. brms, mgcv and lme4 stop on their own special terms inside log(). The builder of dec-A714 to dec-A721 had left it as it was. Shown: (a) keep; (b) stop and explain, for functions around bart() and for `:`, `*`, `/` and `^`, recommended; (c) fit as now, with a warning that says what was fitted. The maintainer, 2026-12-27: "(b). Out of curiosity, would it make sense to support the model as written?"
 The rule: (b). The alternatives were (a) and (c). The cost is a small check, and that a script with such a term stops.
 The coordinator's reading: a column named `bart` written plainly, which main drops with no message, becomes a term like any other in the same change.
-Not built (board: stan4bart-bart-inside).
+Built (stan4bart pull request 61, at ab2422d), with the calls in dec-A735. See also: [dec-A735].
 Record: scratch/close-out-2026-12-27/rulings.md; check/C9.md there. Marked: ruled by the maintainer, 2026-12-27. [dec-B1090]
 
 **stan4bart fits lme4's us() and diag() group terms as lme4 does, for any predictor**
 lme4 2.0 (2026-03) names the covariance of a group term, and its NEWS recommends `diag()` over `||`. 0.0-13 stopped on `us()` and fitted `diag(x | g)` as the correlated `(x | g)` with no message; main stops on `us()`, `diag()`, `cs()` and `ar1()` and names a replacement, which for `diag()` of a factor or poly() is another model. Shown: (a) keep; (b) `us()`, and `diag()` where every predictor is one numeric column; (c) `us()` and `diag()` of anything, `cs()` and `ar1()` still stopping, recommended. The maintainer, 2026-12-27: "(c)"
 The rule: `us(x | g)` is `(x | g)`, and `diag(x | g)` gives each column of the term's model matrix a variance of its own and no correlation, a factor's columns included, the model lmer fits for the same formula. The coordinator's reading: `diag(..., hom = TRUE)`, one variance for all columns, stops with the two others and says that there is no counterpart. The alternatives were (a) and (b). The cost is an estimated 50 to 80 lines of R; no draw of a fit that works today moves.
-Not built (board: stan4bart-us-diag). See also: [dec-B1090].
+Built (stan4bart pull request 61, at ab2422d), with the calls in dec-A735. See also: [dec-B1090], [dec-A735].
 Record: scratch/close-out-2026-12-27/rulings.md; check/C7.md there. Marked: ruled by the maintainer, 2026-12-27. [dec-B1091]
 
 **A constant or a table that a formula's term reads keeps its value from the fit, in every term of the three packages**
@@ -12056,7 +12075,7 @@ Record: scratch/close-out-2026-12-27/rulings.md; check/C99.md there. Marked: rul
 **stan4bart reads a prior on the residual sd as cut off at zero, whatever its location, and says so where it prints it**
 `prior_aux = normal(5, 1)`: 0.0-13 and rstanarm draw a positive value and add the location, so sigma is never below 5 (5.02 for a true .5 on 300 rows); main has the normal centered at 5 cut off at 0, as brms and a Stan model written by hand (.55). The two are the same at location 0. Shown: (a) main's, with a help sentence, recommended; (b) main's, and rstanarm's for `rstanarm::normal()`; (c) rstanarm's for both. The maintainer: "no one would also read `normal` as a prior for a standard deviation or variance and think it was a full normal. They would know it was a half-normal. ... I'm wondering if there isn't just a way that we could be more clear about what is happening." Answered: at location 0 it is one; elsewhere brms and Stan read it as main does. The offer became (a) with a printout that names the cut, and `lower = ` on normal() and its siblings after 1.0-0, `normal(5, 1, lower = 5)` being rstanarm's prior. The maintainer, 2026-12-27: "OK, use (a)"
 The rule: (a). Print and summary say "half-normal(scale = 1)" at location 0 and "normal(location = 5, scale = 1), cut off below 0" elsewhere, and the like for student_t and cauchy; the help says that sigma can be below the location and that rstanarm keeps it above. It narrows dec-B1069's reading of `rstanarm::normal()` "as rstanarm reads it" to units. The alternatives were (b) and (c). The cost is that the same call can answer otherwise than rstanarm where the location is not 0.
-The model is built (dec-A717's entry); the printout and help are not (board: stan4bart-sigma-prior-words). See also: [dec-B1069].
+Built: the model (dec-A717), and the printout and help (stan4bart pull request 61, at ab2422d; dec-A735). See also: [dec-B1069], [dec-A735].
 Record: scratch/close-out-2026-12-27/rulings.md; check/C17.md, aux.R and aux2.R there. Marked: ruled by the maintainer, 2026-12-27. [dec-B1093]
 
 **A sampler whose test rows have no offset where its training rows have one warns once and carries on, and so does its predict()**
