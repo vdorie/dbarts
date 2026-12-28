@@ -112,13 +112,12 @@ updatePredictorPerObservationJointly <- function(
       dropOutsideValues(samplers[[i]])
       recordMissingSeen(samplers[[i]], ptrs[[i]])
     }
-  })
-
-  for (sampler in samplers) {
-    if (resolveUpdateState(updateState, sampler$control)) {
-      sampler$storeState()
+    for (sampler in samplers) {
+      if (resolveUpdateState(updateState, sampler$control)) {
+        sampler$storeState()
+      }
     }
-  }
+  })
 
   installed
 }

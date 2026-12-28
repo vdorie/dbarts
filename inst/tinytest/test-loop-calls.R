@@ -16,12 +16,12 @@ z <- rep_len(c(0, 1), n)
 y <- 2 * x[, 1L] + z * x[, 2L] + rnorm(n, sd = 0.2)
 x.test <- x[1:5, ] / 2
 
-build <- function(forests = 1L) {
+build <- function(forests = 1L, updateState = FALSE) {
   control <- dbartsControl(
     n.chains = 1L,
     n.threads = 1L,
     n.samples = 4L,
-    updateState = FALSE,
+    updateState = updateState,
     seed = 11L
   )
   weights <- rep_len(c(1, 2), n)
@@ -398,9 +398,13 @@ fieldsOf <- function(sampler) {
   list(held$dataHeld, held$modelHeld, held$control, held$state)
 }
 # What is wrong with how 'call' holds interrupts on 'sampler', NULL where
-# nothing is: the engine is called while they are held, and all that R records
-# is written then too, none of it before they are held or after they are let go.
+# nothing is: the engine is called while they are held, and all that R records,
+# the stored state among it, is written then too, none of it before they are
+# held or after they are let go. The stored state is left a run behind the
+# chain first, so that a call which stores it changes it.
 faultsOfHold <- function(sampler, call) {
+  sampler$storeState()
+  sampler$run(0L, 1L, updateState = FALSE)
   atStart <- NULL
   atEnd <- NULL
   callsEngine <- FALSE
@@ -486,48 +490,6 @@ onTwo <- list(
   setForestSd = function(s) s$setForest(2L, sd = 0.5),
   setForestAmplitude = function(s) s$setForest(2L, amplitude = fixed())
 )
-for (name in names(onOne)) {
-  expect_null(faultsOfHold(build(), onOne[[name]]), info = name)
-}
-# a set sigma is in R's record where the sampler holds it fixed
-fixedSigma <- dbarts(
-  x,
-  y,
-  family = gaussian(sigma = fixed(0.5)),
-  n.trees = 8L,
-  control = dbartsControl(n.chains = 1L, n.threads = 1L, updateState = FALSE)
-)
-expect_null(faultsOfHold(fixedSigma, calls$setSigma))
-for (name in names(onTwo)) {
-  expect_null(faultsOfHold(build(2L), onTwo[[name]]), info = name)
-}
-
-# a state taken back, and another sampler's trees taken
-sampler <- build()
-sampler$storeState()
-earlier <- sampler$state
-sampler$run(0L, 1L)
-sampler$storeState()
-expect_null(faultsOfHold(sampler, function(s) s$setState(earlier)))
-donor <- build()
-donor$run(0L, 3L)
-expect_null(faultsOfHold(
-  build(),
-  function(s) s$installTrees(donor, forceUpdate = TRUE)
-))
-
-heteroscedastic <- dbarts(
-  x,
-  y,
-  variance = varianceForest(n.trees = 3L),
-  n.trees = 8L,
-  control = dbartsControl(n.chains = 1L, n.threads = 1L, updateState = FALSE)
-)
-expect_null(faultsOfHold(
-  heteroscedastic,
-  function(s) s$setVarianceForest(base = 0.5)
-))
-
 counted <- function(family, counts) {
   sampler <- dbarts(
     x,
@@ -538,7 +500,7 @@ counted <- function(family, counts) {
     control = dbartsControl(
       n.chains = 1L,
       n.threads = 1L,
-      updateState = FALSE,
+      updateState = updateState,
       seed = 11L
     )
   )
@@ -553,16 +515,78 @@ onCounts <- list(
     s$setCategoryTestOffset(counts[1:5, ] / 5)
   }
 )
-for (name in names(onCounts)) {
-  expect_null(
-    faultsOfHold(counted("multinomial", counts), onCounts[[name]]),
-    info = name
+for (updateState in c(FALSE, TRUE)) {
+  for (name in names(onOne)) {
+    expect_null(
+      faultsOfHold(build(updateState = updateState), onOne[[name]]),
+      info = paste(name, updateState)
+    )
+  }
+  # a set sigma is in R's record where the sampler holds it fixed
+  fixedSigma <- dbarts(
+    x,
+    y,
+    family = gaussian(sigma = fixed(0.5)),
+    n.trees = 8L,
+    control = dbartsControl(
+      n.chains = 1L,
+      n.threads = 1L,
+      updateState = updateState
+    )
   )
+  expect_null(faultsOfHold(fixedSigma, calls$setSigma))
+  # a drawn sigma is in the stored state alone
+  if (updateState) {
+    expect_null(faultsOfHold(build(updateState = updateState), calls$setSigma))
+  }
+  for (name in names(onTwo)) {
+    expect_null(
+      faultsOfHold(build(2L, updateState), onTwo[[name]]),
+      info = paste(name, updateState)
+    )
+  }
+
+  # a state taken back, and another sampler's trees taken
+  sampler <- build(updateState = updateState)
+  sampler$storeState()
+  earlier <- sampler$state
+  sampler$run(0L, 1L)
+  sampler$storeState()
+  expect_null(faultsOfHold(sampler, function(s) s$setState(earlier)))
+  donor <- build(updateState = updateState)
+  donor$run(0L, 3L)
+  expect_null(faultsOfHold(
+    build(updateState = updateState),
+    function(s) s$installTrees(donor, forceUpdate = TRUE)
+  ))
+
+  heteroscedastic <- dbarts(
+    x,
+    y,
+    variance = varianceForest(n.trees = 3L),
+    n.trees = 8L,
+    control = dbartsControl(
+      n.chains = 1L,
+      n.threads = 1L,
+      updateState = updateState
+    )
+  )
+  expect_null(faultsOfHold(
+    heteroscedastic,
+    function(s) s$setVarianceForest(base = 0.5)
+  ))
+
+  for (name in names(onCounts)) {
+    expect_null(
+      faultsOfHold(counted("multinomial", counts), onCounts[[name]]),
+      info = paste(name, updateState)
+    )
+  }
+  expect_null(faultsOfHold(
+    counted("binomial", counts[, 1:2] + 1),
+    function(s) s$setResponse(counts[, 2:1] + 1)
+  ))
 }
-expect_null(faultsOfHold(
-  counted("binomial", counts[, 1:2] + 1),
-  function(s) s$setResponse(counts[, 2:1] + 1)
-))
 
 # and what holds them does: they are let go again after, and an error raised
 # while they are held shows its words and no call

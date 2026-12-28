@@ -94,7 +94,12 @@ requireCountsCapability <- function(sampler, what) {
 # their own. Validation is R-side (safe over fast) and total before the .Call,
 # which itself refuses before it installs anything, so the mirror runs only on
 # a write that took.
-bartcoreSamplerSetCounts <- function(sampler, counts, asFactor = FALSE) {
+bartcoreSamplerSetCounts <- function(
+  sampler,
+  counts,
+  asFactor = FALSE,
+  store = FALSE
+) {
   current <- dataCounts(heldData(sampler))
   if (!is.matrix(counts) && !is.data.frame(counts)) {
     stop(
@@ -116,7 +121,7 @@ bartcoreSamplerSetCounts <- function(sampler, counts, asFactor = FALSE) {
   )
   counts <- matchCountColumns(counts, colnames(current))
   ptr <- sampler$getPointer()
-  holdInterrupts({
+  holdInterrupts(sampler = sampler, store = store, {
     .Call(C_dbarts_bartcore_setCounts, ptr, counts)
     # the trials are what the counts imply, never an independent quantity
     dataCounts(sampler$dataHeld) <- counts
@@ -125,7 +130,7 @@ bartcoreSamplerSetCounts <- function(sampler, counts, asFactor = FALSE) {
   })
   # after the mirror, so a warning promoted to an error leaves them in step
   warnZeroTrials(counts)
-  invisible(ptr)
+  invisible(NULL)
 }
 
 ## Category names that name every category, each by its own: none NA, none
@@ -359,7 +364,11 @@ factorAsBinaryCodes <- function(sampler, y) {
 # failures, or a vector of successes against each row's trials as they stand,
 # a count above its row's trials refused. Mirrored into data@counts, and the
 # trials into the response, as the multinomial counts are.
-bartcoreSamplerSetBinomialResponse <- function(sampler, y) {
+bartcoreSamplerSetBinomialResponse <- function(
+  sampler,
+  y,
+  store = FALSE
+) {
   current <- dataCounts(heldData(sampler))
   n <- nrow(current)
   trials <- rowSums(current)
@@ -441,13 +450,13 @@ bartcoreSamplerSetBinomialResponse <- function(sampler, y) {
   storage.mode(counts) <- "integer"
   dimnames(counts) <- dimnames(current)
   ptr <- sampler$getPointer()
-  holdInterrupts({
+  holdInterrupts(sampler = sampler, store = store, {
     .Call(C_dbarts_bartcore_setCounts, ptr, counts)
     dataCounts(sampler$dataHeld) <- counts
   })
   # after the mirror, as the multinomial setter's is
   warnZeroTrials(counts, binomial = TRUE)
-  invisible(ptr)
+  invisible(NULL)
 }
 
 # 'row(s) i, j, ...' for a refusal, the first five named
@@ -471,7 +480,11 @@ alignSamplerCategoryColumns <- function(offset, counts, argument) {
   alignCategoryColumns(offset, nms, argument, synthesized)
 }
 
-bartcoreSamplerSetCategoryOffset <- function(sampler, offset) {
+bartcoreSamplerSetCategoryOffset <- function(
+  sampler,
+  offset,
+  store = FALSE
+) {
   current <- dataCounts(heldData(sampler))
   offset <- validateDataCategoryOffset(
     offset,
@@ -488,11 +501,11 @@ bartcoreSamplerSetCategoryOffset <- function(sampler, offset) {
     refuseResponseOverflow(0, offset, dataWeights(held), dataActive(held))
   }
   ptr <- sampler$getPointer()
-  holdInterrupts({
+  holdInterrupts(sampler = sampler, store = store, {
     .Call(C_dbarts_bartcore_setCategoryOffset, ptr, offset)
     dataCategoryOffset(sampler$dataHeld) <- offset
   })
-  invisible(ptr)
+  invisible(NULL)
 }
 
 bartcoreSamplerSetCategoryTestOffset <- function(sampler, offset.test) {
@@ -1824,7 +1837,8 @@ bartcoreSamplerSetPredictor <- function(
   column,
   forceUpdate,
   updateCutPoints,
-  updateStandardization = FALSE
+  updateStandardization = FALSE,
+  store = FALSE
 ) {
   # before the data are read: a value computed from the sampler can write them
   force(x)
@@ -1932,7 +1946,7 @@ bartcoreSamplerSetPredictor <- function(
     # the engine keeps no predictor matrix, so maintain the predictors R-side
     # for the observations the scan installed; install by reference - the merge
     # starts from the old column and overwrites only the installed rows
-    holdInterrupts({
+    holdInterrupts(sampler = sampler, store = store, {
       installed <- .Call(
         C_dbarts_bartcore_updatePredictorPerObservation,
         ptr,
@@ -2095,7 +2109,7 @@ bartcoreSamplerSetPredictor <- function(
   # predictors are the sampler's to write, once the engine has accepted them:
   # an update it rolls back leaves both as they were. A forced one is accepted
   # or refused with an error.
-  holdInterrupts({
+  holdInterrupts(sampler = sampler, store = store, {
     updateSuccessful <- if (is.null(column)) {
       .Call(
         C_dbarts_bartcore_setPredictor,
@@ -2181,7 +2195,8 @@ bartcoreSamplerSetResponse <- function(
   sampler,
   y,
   updateScale = FALSE,
-  status = NULL
+  status = NULL,
+  store = FALSE
 ) {
   # before the data are read: a value computed from the sampler can write them
   force(status)
@@ -2229,7 +2244,7 @@ bartcoreSamplerSetResponse <- function(
   # validate (the C length, family and support checks) before installing, so a
   # rejected y or status never leaves the response or the status holding the bad
   # replacement
-  holdInterrupts({
+  holdInterrupts(sampler = sampler, store = store, {
     scaleKept <- .Call(
       C_dbarts_bartcore_setResponse,
       ptr,
@@ -2367,7 +2382,12 @@ rowSetterUnits <- function(
   if (tooFewUnitsIn(units)) units
 }
 
-bartcoreSamplerSetOffset <- function(sampler, offset, updateScale) {
+bartcoreSamplerSetOffset <- function(
+  sampler,
+  offset,
+  updateScale,
+  store = FALSE
+) {
   # before the data are read: a value computed from the sampler can write them
   force(offset)
   if (updateScale) {
@@ -2412,7 +2432,7 @@ bartcoreSamplerSetOffset <- function(sampler, offset, updateScale) {
   # the engine copies the offset, so the mirror is installed only once the
   # engine has taken it: a refused swap leaves the offset what the live
   # sampler holds, which a save and load re-creates from
-  holdInterrupts({
+  holdInterrupts(sampler = sampler, store = store, {
     scaleKept <- .Call(C_dbarts_bartcore_setOffset, ptr, offset, updateScale)
     dataOffset(held) <- offset
     putHeldData(sampler, held)
@@ -2514,7 +2534,8 @@ bartcoreSamplerSetData <- function(
   newData,
   updateCutPoints = NULL,
   updateScale = NULL,
-  updateStandardization = NULL
+  updateStandardization = NULL,
+  store = FALSE
 ) {
   if (!inherits(newData, "dbartsData")) {
     stop("'data' must inherit from dbartsData")
@@ -2641,7 +2662,7 @@ bartcoreSamplerSetData <- function(
     newData,
     !is.null(sampler$model@hazard.periods)
   )
-  holdInterrupts({
+  holdInterrupts(sampler = sampler, store = store, {
     # the engine takes the data first: refused, the record is left as it was
     .Call(
       C_dbarts_bartcore_setData,
@@ -3197,10 +3218,11 @@ bartcoreSamplerSetActiveRows <- function(
   active,
   updateScale,
   updateStandardization = FALSE,
-  units = NULL
+  units = NULL,
+  store = FALSE
 ) {
   ptr <- sampler$getPointer()
-  holdInterrupts({
+  holdInterrupts(sampler = sampler, store = store, {
     kept <- .Call(
       C_dbarts_bartcore_setActiveRows,
       ptr,
@@ -3217,7 +3239,13 @@ bartcoreSamplerSetActiveRows <- function(
   invisible(kept)
 }
 
-bartcoreSamplerSetCutPoints <- function(sampler, cuts, column, splits) {
+bartcoreSamplerSetCutPoints <- function(
+  sampler,
+  cuts,
+  column,
+  splits,
+  store = FALSE
+) {
   splits <- matchCutPointRule(splits, c("position", "value"), "splits")
   # a missing column stays NULL: the bridge then takes one entry per column
   # and skips those of factor columns
@@ -3259,7 +3287,7 @@ bartcoreSamplerSetCutPoints <- function(sampler, cuts, column, splits) {
   # the engine re-quantizes the transient borrow of the current predictors
   ptr <- sampler$getPointer()
   predictors <- rawPredictorMatrix(dataPredictors(sampler$data))
-  holdInterrupts({
+  holdInterrupts(sampler = sampler, store = store, {
     .Call(
       C_dbarts_bartcore_setCutPoints,
       ptr,

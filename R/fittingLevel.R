@@ -713,7 +713,12 @@ withSizeRefusal <- function(sampler, door, expr) {
 ## the forests' own sd unchanged. A bare normal() where no forest takes the
 ## leaf prior is the default restated. Writes the engine and the sampler's
 ## model, or neither where nothing changes.
-setLeafPriorOnForests <- function(sampler, spec, expr) {
+setLeafPriorOnForests <- function(
+  sampler,
+  spec,
+  expr,
+  store = FALSE
+) {
   model <- sampler$model
   if (
     !samplerCarriesCounts(sampler) &&
@@ -723,6 +728,7 @@ setLeafPriorOnForests <- function(sampler, spec, expr) {
       is.null(spec@k) &&
       is.null(spec@prior.sd)
   ) {
+    holdInterrupts(NULL, sampler, store)
     return(invisible(NULL))
   }
   if (samplerCarriesCounts(sampler)) {
@@ -738,10 +744,11 @@ setLeafPriorOnForests <- function(sampler, spec, expr) {
   }
   leaf <- levelLeafPrior(sampler, given, model, givenSds, "$setLeafPrior")
   if (!leaf$install) {
+    holdInterrupts(NULL, sampler, store)
     return(invisible(NULL))
   }
   ptr <- sampler$getPointer()
-  holdInterrupts({
+  holdInterrupts(sampler = sampler, store = store, {
     withSizeRefusal(
       sampler,
       "$setLeafPrior",

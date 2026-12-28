@@ -3181,6 +3181,12 @@ resolveRunCount <- function(count, argument) {
   count
 }
 
+## resolveUpdateState for a value already through checkUpdateState, as a setter's
+## is: whether to store the state.
+storeAsked <- function(updateState, control) {
+  if (is.null(updateState)) control@updateState else updateState
+}
+
 resolveUpdateState <- function(updateState, control) {
   updateState <- checkUpdateState(updateState)
   if (is.null(updateState)) control@updateState else updateState
@@ -4818,11 +4824,9 @@ dbartsSampler <- setRefClass(
         newData,
         updateCutPoints,
         updateScale,
-        updateStandardization
+        updateStandardization,
+        store = storeAsked(updateState, control)
       )
-      if (resolveUpdateState(updateState, control)) {
-        storeState()
-      }
       # raised last, as warnScaleKept is: a warning turned into an error
       # leaves the record and the stored state the new data's
       units <- likelihoodUnits(model, data, dataActive(data))
@@ -4881,19 +4885,28 @@ dbartsSampler <- setRefClass(
           )
         }
         if (samplerHoldsTrials(.self)) {
-          ptr <- bartcoreSamplerSetBinomialResponse(.self, y)
+          bartcoreSamplerSetBinomialResponse(
+            .self,
+            y,
+            store = storeAsked(updateState, control)
+          )
         } else {
-          ptr <- bartcoreSamplerSetCounts(.self, y, asFactor)
-        }
-        if (resolveUpdateState(updateState, control)) {
-          storeState(ptr)
+          bartcoreSamplerSetCounts(
+            .self,
+            y,
+            asFactor,
+            store = storeAsked(updateState, control)
+          )
         }
         return(invisible(NULL))
       }
-      scaleKept <- bartcoreSamplerSetResponse(.self, y, updateScale, status)
-      if (resolveUpdateState(updateState, control)) {
-        storeState()
-      }
+      scaleKept <- bartcoreSamplerSetResponse(
+        .self,
+        y,
+        updateScale,
+        status,
+        store = storeAsked(updateState, control)
+      )
       warnScaleKept(scaleKept)
       invisible(NULL)
     },
@@ -4908,10 +4921,12 @@ dbartsSampler <- setRefClass(
         "matrix $setCategoryOffset takes"
       )
       updateScale <- checkUpdateScale(updateScale)
-      set <- bartcoreSamplerSetOffset(.self, offset, updateScale)
-      if (resolveUpdateState(updateState, control)) {
-        storeState()
-      }
+      set <- bartcoreSamplerSetOffset(
+        .self,
+        offset,
+        updateScale,
+        store = storeAsked(updateState, control)
+      )
       warnScaleKept(set$scaleKept)
       if (set$leftBehind) {
         warnTestOffsetKept()
@@ -4979,23 +4994,24 @@ dbartsSampler <- setRefClass(
       )
       # the data take the weights once the engine has: refused, both keep what
       # they had
-      holdInterrupts({
-        kept <- .Call(
-          C_dbarts_bartcore_setWeights,
-          ptr,
-          weights,
-          updateScale,
-          updateStandardization,
-          if (!is.null(units)) TRUE
-        )
-        dataWeights(dataHeld) <<- weights
-        if (updateScale || updateStandardization) {
-          recordResponseRange(.self, ptr, updateScale, updateStandardization)
+      holdInterrupts(
+        sampler = .self,
+        store = storeAsked(updateState, control),
+        {
+          kept <- .Call(
+            C_dbarts_bartcore_setWeights,
+            ptr,
+            weights,
+            updateScale,
+            updateStandardization,
+            if (!is.null(units)) TRUE
+          )
+          dataWeights(dataHeld) <<- weights
+          if (updateScale || updateStandardization) {
+            recordResponseRange(.self, ptr, updateScale, updateStandardization)
+          }
         }
-      })
-      if (resolveUpdateState(updateState, control)) {
-        storeState(ptr)
-      }
+      )
       warnRowsKept(.self, kept, units)
       invisible(NULL)
     },
@@ -5003,10 +5019,11 @@ dbartsSampler <- setRefClass(
       "Installs, or at NULL clears, a multinomial sampler's n x K category offset: the latent becomes f_ik + o_ik, so the offset enters the log-sum-exp margins, every category's working response and the reported softmax probabilities, and never a leaf value. This is the response-side counterpart of setResponse's count matrix rather than of setOffset, whose flat shift is added after the categories are blended - the wrong side of the nonlinearity - and is the softmax's own null direction besides. Only the row-centered part is identified: adding a constant to a whole row leaves every reported probability unchanged, and the entrance leaves the matrix as given rather than re-centering it. It shifts the TRAIN latent only; the test rows are other rows and carry their own (setCategoryTestOffset), and predict takes its own matrix per call. Mirrored into data@offset.category, so a re-created sampler carries it. updateState follows control@updateState; see setData."
       updateState <- checkUpdateState(updateState)
       requireCountsCapability(.self, "$setCategoryOffset")
-      ptr <- bartcoreSamplerSetCategoryOffset(.self, offset)
-      if (resolveUpdateState(updateState, control)) {
-        storeState(ptr)
-      }
+      bartcoreSamplerSetCategoryOffset(
+        .self,
+        offset,
+        store = storeAsked(updateState, control)
+      )
       invisible(NULL)
     },
     setCategoryTestOffset = function(offset.test) {
@@ -5049,11 +5066,9 @@ dbartsSampler <- setRefClass(
         active,
         updateScale,
         updateStandardization,
-        units
+        units,
+        store = storeAsked(updateState, control)
       )
-      if (resolveUpdateState(updateState, control)) {
-        storeState()
-      }
       warnRowsKept(.self, kept, units)
       invisible(NULL)
     },
@@ -5081,14 +5096,15 @@ dbartsSampler <- setRefClass(
         stop("forest index out of range")
       }
       label <- forestColumnLabels(modelHeld)[[index + 1L]]
-      holdInterrupts({
-        .Call(C_dbarts_bartcore_setForestWeights, ptr, index, weights)
-        dataForestWeights(dataHeld, label) <<- weights
-      })
+      holdInterrupts(
+        sampler = .self,
+        store = storeAsked(updateState, control),
+        {
+          .Call(C_dbarts_bartcore_setForestWeights, ptr, index, weights)
+          dataForestWeights(dataHeld, label) <<- weights
+        }
+      )
 
-      if (resolveUpdateState(updateState, control)) {
-        storeState(ptr)
-      }
       invisible(NULL)
     },
     setForestBasis = function(
@@ -5151,24 +5167,24 @@ dbartsSampler <- setRefClass(
       }
       # the data take the basis once the engine has: refused, both keep what
       # they had
-      holdInterrupts({
-        kept <- .Call(
-          C_dbarts_bartcore_setForestBasis,
-          ptr,
-          index,
-          values,
-          updateBasisScale
-        )
-        dataHeld <<- putBasis(dataHeld, index + 1L, values)
-        if (updateBasisScale) {
-          recordBasisScale(.self, ptr, index)
+      holdInterrupts(
+        sampler = .self,
+        store = storeAsked(updateState, control),
+        {
+          kept <- .Call(
+            C_dbarts_bartcore_setForestBasis,
+            ptr,
+            index,
+            values,
+            updateBasisScale
+          )
+          dataHeld <<- putBasis(dataHeld, index + 1L, values)
+          if (updateBasisScale) {
+            recordBasisScale(.self, ptr, index)
+          }
+          dropOutsideValues(.self, index + 1L)
         }
-        dropOutsideValues(.self, index + 1L)
-      })
-
-      if (resolveUpdateState(updateState, control)) {
-        storeState(ptr)
-      }
+      )
       # raised last, as warnScaleKept is: a warning turned into an error
       # leaves the record and the stored state the update's
       if (updateBasisScale) {
@@ -5205,14 +5221,15 @@ dbartsSampler <- setRefClass(
       # a sigma the sampler holds fixed is model: the write rewrites the
       # fixed value, so a copy or a reload keeps it, and replaces one set
       # through the flat C API
-      holdInterrupts({
-        .Call(C_dbarts_bartcore_setSigma, ptr, sigma)
-        takeFlatSigma(.self, ptr)
-        recordFixedSigma(.self, sigma)
-      })
-      if (resolveUpdateState(updateState, control)) {
-        storeState(ptr)
-      }
+      holdInterrupts(
+        sampler = .self,
+        store = storeAsked(updateState, control),
+        {
+          .Call(C_dbarts_bartcore_setSigma, ptr, sigma)
+          takeFlatSigma(.self, ptr)
+          recordFixedSigma(.self, sigma)
+        }
+      )
       invisible(NULL)
     },
     setPredictor = function(
@@ -5232,11 +5249,9 @@ dbartsSampler <- setRefClass(
         column = if (missing(column)) NULL else column,
         forceUpdate = if (missing(forceUpdate)) NULL else forceUpdate,
         updateCutPoints = updateCutPoints,
-        updateStandardization = updateStandardization
+        updateStandardization = updateStandardization,
+        store = storeAsked(updateState, control)
       )
-      if (resolveUpdateState(updateState, control)) {
-        storeState()
-      }
       # raised last: a warning turned into an error leaves the record and the
       # stored state the update's
       warnScaleKept(!is.null(result$kept), result$kept, units = result$units)
@@ -5257,11 +5272,9 @@ dbartsSampler <- setRefClass(
         .self,
         cuts,
         column = if (missing(column)) NULL else column,
-        splits = splits
+        splits = splits,
+        store = storeAsked(updateState, control)
       )
-      if (resolveUpdateState(updateState, control)) {
-        storeState()
-      }
       invisible(NULL)
     },
     setTestPredictor = function(x.test, column) {
@@ -5519,21 +5532,24 @@ dbartsSampler <- setRefClass(
       # the fitting function's leaf prior on several forests, by the writer
       # $setModel shares
       if (amplitudes || multinomial) {
-        setLeafPriorOnForests(.self, spec, expr)
-        if (resolveUpdateState(updateState, control)) {
-          storeState()
-        }
+        setLeafPriorOnForests(
+          .self,
+          spec,
+          expr,
+          store = storeAsked(updateState, control)
+        )
         return(invisible(NULL))
       }
       newModel <- restateLeafPrior(.self, spec, expr)
       ptr <- getPointer()
-      holdInterrupts({
-        writeLeafPrior(.self, ptr, newModel)
-        selfEnv$model <- newModel
-      })
-      if (resolveUpdateState(updateState, control)) {
-        storeState(ptr)
-      }
+      holdInterrupts(
+        sampler = .self,
+        store = storeAsked(updateState, control),
+        {
+          writeLeafPrior(.self, ptr, newModel)
+          selfEnv$model <- newModel
+        }
+      )
       invisible(NULL)
     },
     getForest = function(forest = NULL) {
