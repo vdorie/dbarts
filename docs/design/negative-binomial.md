@@ -109,14 +109,14 @@ One slice update of x = log r a sweep, given the log means eta_i, the Polya-Gamm
 - **The ends.** As r falls to 0 the likelihood falls as r to the number of positive counts, or is flat where there is
   none, and the prior falls as exp(-0.3 / r); as r grows the likelihood levels off at the Poisson's, and the prior's
   tail and its cut at a million end r there.
-- **Why the limit.** While the log means are still far from the counts, at a chain's start or after a swap of the
-  counts, the slice reaches hundreds of log units down, and without a limit one draw put r at 1e-10 to 1e-300 (under
-  the exponential prior of the time, as are the numbers below). A row of count 0 then has a working response near 1 / r, and the running total of the fits, kept by adding and taking away
-  against it, comes back with an error near 1e-14 / r that stays until the trees are next summed, up to 99 sweeps on:
-  log means were off by up to 4. Over nine such starts (new samplers, and counts swapped to all or nearly all 0; 100
-  and 1,000 rows, 100 seeds each) the limit leaves a least r of 1e-10 and a largest error of 9e-5, several draws in a
-  row having gone down. So a sweep at an r under 1e-6, drawn or held, also ends by summing the trees
-  ([`workingResponseIsFar`](../../src/bartcore/model.hpp)), which leaves 3e-8.
+- **The limit** is there because the stepping out needs one, and 20 widths is about the range the prior leaves log r: from
+  a chain's start the cut is 13 widths up, and under fits far from the counts the slice ends about 8 to 12 down at 100 to 1,000
+  rows of zeros and 18 at a million.
+- **A very small r**, which a user may hold, gives a row of count 0 a working response near 1 / r. The running total of
+  the fits, kept by adding and taking away against it, then comes back with an error near 1e-14 / r that stays until the
+  trees are next summed, up to 99 sweeps on: log means were off by up to 4 where the exponential prior let r fall to 1e-10
+  and below. So a sweep at an r under 1e-6, drawn or held, also ends by summing the trees
+  ([`workingResponseIsFar`](../../src/bartcore/model.hpp)), which left an error of 3e-8.
 - **One evaluation** costs a log-gamma for each distinct positive count, tallied when the counts, their weights or the
   rows in change, and a product or two a row ([`LogProductSum`](../../src/bartcore/logsum.hpp)). From r = 7.5 the ratio of
   gammas is taken from Stirling's series, which does not lose the digits the difference of two log-gammas would
@@ -153,11 +153,31 @@ for a prior that reads the data.
 **On counts near Poisson** the likelihood is level in r from some tens of times the mean on, and the prior's tail, as r^-0.4,
 says how far it goes: on 200 Poisson counts of mean 3 the posterior's median is 350 and its 5 and 95 percent points 37
 and 53,000. What the shape is there says only that it is large. The latents hold the trees the tighter the larger r is, by about
-r / (2 log(r / mu)) a row where the counts say mu, so such fits move slowly from sweep to sweep: at a mean of 100 and 200
-rows the log means had an eighth to an eleventh of the effective draws they had under the exponential, and a sweep took
-several times as long. In a run of 500 and 1,000 sweeps their error was 7 to 18 percent larger, while the intervals
-for new counts, which covered .96 to .98 at 95 percent, were a fifth narrower. At a mean of 3 a sweep takes no longer and
-the errors are equal, with a quarter to a third of the effective draws.
+r / (2 log(r / mu)) a row where the counts say mu, so where the mean is large such fits move slowly from sweep to
+sweep. Against the exponential, at `bart()`'s defaults (4 chains of 500 draws after 500) on the same data:
+
+| | Poisson, mean 3, 200 rows | Poisson, mean 100, 200 rows | nearly Poisson (r = 1,500), mean 100, 200 rows | Poisson, mean 3,000, 100 rows |
+|---|---|---|---|---|
+| data sets | 6 | 20 | 5 | 4 |
+| effective draws of the log means | 192 against 595 | 20 against 175 | 34 against 176 | 7 against 28 |
+| largest R-hat of a log mean, median data set | 1.05 against 1.01 | 1.62 against 1.13 | 1.37 against 1.10 | 2.6 against 1.3 |
+| time | the same | 4 times | 4 times | 10 times |
+| error of the log mean, ratio (standard error) | 1.00 (.01) | 1.12 (.02) | 1.09 (.03) | 0.92 (.04) |
+| the same in a run ten times as long (five at 3,000) | 1.02 (.01) | 1.07 (.02) | 1.04 (.06) | 0.85 (.07) |
+| width of 95 percent intervals for new counts, ratio | 0.95 | 0.81 | 0.80 | 0.49 |
+| their coverage | .98 against .99 | .97 against .99 | .97 against .99 | .98 against 1.00 |
+
+- **The error** at a mean of 100 is larger by 12 percent, and by 7 in the long run: part is the slow chain's and part the
+  posterior's. At 3,000 it is not larger. More kept draws help, a longer burn-in hardly.
+- **New counts** are predicted better throughout, by the log score too.
+- **Which counts meet the cost.** Of 41 real outcomes, at most 5,000 rows of each, two are near Poisson with means above 5, and
+  they slowed: Insurance (mean 49, 64 rows) to a fifth of the effective draws in 3.2 times as long, and solder (mean 5.5, 900
+  rows) to half in 1.4 times. Of the rest one small set, ships (34 rows), took 1.3 times as long with .64 of the draws. The 35 not
+  near Poisson keep .98 of their effective draws on average.
+
+**Very small shapes are pulled up,** since the prior falls as exp(-0.3 / r): for the mental health counts of the RAND
+experiment (mean .30, 97 percent zeros, 4,421 rows) the median went from .017 to .023, with half the effective draws,
+intervals for new counts half as wide again and the log score about the same.
 
 ### 2D: what it costs
 
