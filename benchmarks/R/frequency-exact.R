@@ -160,9 +160,9 @@ expansionPair <- function(response, ..., weights.type = "frequency") {
 
 # A row's Polya-Gamma latent is drawn by a rule that reads its whole shape, so
 # a weighted row and its copies can take different draws: from a shape of
-# 1,000 the row steps from its last value, and at large log-odds a row takes one
-# rejection draw of its whole shape. The sum of unit draws, forced on both
-# fits of the nbinom and binomial arms, draws them the same way.
+# 1,000 the row steps from its last value, and past log-odds of 2.25 a row is the
+# sum of rejection draws of its shape's pieces. The sum of unit draws, forced on
+# both fits of the nbinom and binomial arms, draws them the same way.
 forceSplit <- function(sampler) {
   dbarts:::setLatentMethod(sampler, "split")
   sampler

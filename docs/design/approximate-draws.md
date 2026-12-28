@@ -109,9 +109,10 @@ A rejection draw can end in a close call too, as the step can: the row keeps its
 the call is counted, and the run warns. In a sum of pieces the first one ends the draw and keeps the whole row. A piece is
 small enough that the left series settles nearly every try, and its chance of a close call is about 1.3e-14 at shapes up
 to 1,000 and at most 5e-14 at any, from the widths of the last enclosures over 1,500 proposals a shape: measured means,
-not a proven bound. So a row of m pieces has a chance of about 1.3e-14 m, 5e-12 at 400 pieces, and at a shape of 1e6
-about 4e-10 at the 50,400 past which it steps. The units it would otherwise be drawn by take uniforms on a grid of 2^-32
-each, a far larger error.
+not a proven bound. So a row of m pieces has a chance of at most about 1.3e-14 m, 5e-12 at 400 pieces. At a shape of 1e6
+a row that is not marked takes at most 50,000 pieces, past which it steps, of shape 20, whose chance is smaller: about
+4e-10 for the row. A far larger error, in the units and the pieces alike, is that the uniform which picks a draw's root
+lies on a grid of 2^-32; a row has at most about half as many pieces as units.
 
 Cases 3 and 4 take a row where they cost less than the other draws open to it, to within round edges
 ([`stepCostsLess`](../../src/bartcore/pgstep.hpp), [`rejectionCostsLess`](../../src/bartcore/pgdraw.hpp)), read off times

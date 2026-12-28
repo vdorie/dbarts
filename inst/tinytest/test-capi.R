@@ -575,8 +575,8 @@ rm(specDiverged, stateDiverged, divergenceWarnings)
 invisible(gc(FALSE))
 
 # close calls of the Polya-Gamma draws, which the test widening makes of every
-# exact draw of a whole shape of 8 or more, warn once over two runs on one
-# holder, with the count so far
+# rejection draw, as rows of shape 20 at log-odds near 12 take, warn once over
+# two runs on one holder, with the count so far
 closeSampler <- function() {
   sampler <- dbarts(
     x,

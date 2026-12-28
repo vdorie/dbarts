@@ -529,7 +529,7 @@ if ("latent" %in% parts) {
 }
 
 # the fractional arms (see the header): every row drawn afresh, by one
-# rejection draw of its whole shape, none stepped
+# rejection draw, its shape being below 1, none stepped
 if ("fractional" %in% parts) {
   for (arm in list(
     list(name = "logistic, weight 0.01", copies = 10L, weight = 0.01),

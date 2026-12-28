@@ -1,6 +1,6 @@
 # Referee: a Polya-Gamma draw as a sum of rejection draws
 
-Verdict: holds with corrections. The code needs no change. The proposition does.
+Verdict: holds with corrections. The code needs no change. The proposition does, and so do two documents plan.md does not name.
 
 | claim | verdict | reason |
 |---|---|---|
@@ -21,7 +21,7 @@ M_i is a part's mean tries, at most e^(1/4) < 1.2841. c_i' is the chance that a 
   at the next sweep, as now.
 
 As a function of the number of pieces m, whatever the limit: at most 1.2841 m c'(p), p the piece. c' measured on the program's enclosures, as the count of
-undecided cells of the 53-bit uniform, averaged over proposals:
+undecided cells of the 53-bit uniform, averaged over proposals (band-*.txt):
 
 | piece p | 2 | 3 | 10 | 30 | 100 | 1,000 | 2,500 | 1e6 | 1e9 | 1e14 |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -52,9 +52,31 @@ The c' are measurements, not proven. The proven rounding (quick-test.tex) gives 
   than sum M c'.
 - exact.py, 40 digits: the mass of q g is (1 + e^-abs psi)^-b at 7 shapes, 0.01 to 25; f_2 convolved with f_1.3 and f_0.2 is f_3.3 and f_2.2.
 
+## What else changes
+
+In bounds.tex (apply.py makes these and split.tex's change; bounds-new.tex builds with no warning, 16 pages):
+
+1. "What is proven", last item: whole shape or fraction becomes a sum of parts.
+2. What is the project's own: the size of the parts, e^abs psi / 4, and the close-call bound. Summing smaller shapes is published (Windle, Polson and Scott, section 4.3 and
+   section 6, parts of shape 1 to 4), and is already cited.
+3. prop:igreject: the last sentence, on fl(b log1p(e^-abs psi)), and the end of its proof go; the rule no longer reads it.
+4. "Close calls": the call ends the row's draw, not one try's.
+5. prop:igdraw: "the row's draw is the exact draw rounded" becomes "a draw".
+
+Beyond it, not in plan.md:
+
+6. texparts/p1.tex, "The algorithm": Fresh(b, psi) is "one rejection draw of the whole shape ... (region (I))", and Algorithm 1 names region (I).
+7. The comment of `drawPieces` gives "a piece being whole" as the reason the shapes are exact; it also needs b < 2^53.
+
+quick-test.tex and unit-draw.tex need nothing.
+
 ## Not checked
 
 - c' is a mean over 1,500 proposals a cell (120 from p = 1e4 to 1e13, 4 past it, 600 at 30 and 2,500), so a rare wide enclosure could be missed. The widest seen at any proposal is 3.8e-14.
 - The evaluator's error past shape 1e6 rests on its own bound, as today. The quick test and evaluator proofs were taken as they stand.
 - unit-draw.tex's figures (10 2^-32 a unit, 1e-14 for the normal) are quoted from it, not derived again.
 
+## Calls
+
+- Total variation is sup |P(A) - Q(A)|, as in p1.tex; the present prop:split uses the integral, twice that.
+- An option, not needed for correctness: where a row redraws, redraw only the undecided part. Same distribution, and it saves the other parts.

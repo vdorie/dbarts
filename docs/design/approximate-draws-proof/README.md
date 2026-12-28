@@ -155,7 +155,9 @@ cc -O2 -o termbench $B/termbench.c -lm
 - `reports/referee9-quick-test.md`: the referee's report on the argument of quick-test.tex. Its six corrections are in the
   note and the tests, and two of its proofs replace longer ones.
 - `reports/referee10-parts.md`: the referee's report (2026-12-28) on drawing a row as a sum of rejection draws. Its proposition
-  replaces the one first written, and the corrections it asks for are in bounds.tex and p1.tex.
+  replaces the one first written. Of what it lists under "What else changes", 1 to 5 are in bounds.tex, 6 is in p1.tex
+  and 7 in the comment of `drawPieces`. Its option of redrawing only the undecided part is not taken: a row redraws whole.
+  The limit of 400 + b/30 pieces in its tables was measured, not built.
 - `reports/review-quick-test.md`: the review of the test, its code and both notes as built. Its repairs are in them, but
   for a timed test of the cost (its F4), left out because a build without the quick test draws the same and only
   takes longer.
