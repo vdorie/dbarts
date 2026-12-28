@@ -102,3 +102,7 @@ itself. And stan4bart's suite pinned the old error, so the interrupt ended its t
 Not interruptible, as before, and queued in TODO: `$sampleTreesFromPrior`, `$sampleLeafParametersFromPrior`,
 `predict` and the R-side latent refresh are not reached by the poll; on the sweep-callback entry a real
 signal or a time limit arrives while the closure runs and comes out as "error evaluating the sweep callback".
+Built since, on 2026-12-28: these, and the variance forest's prior draw, `$growFromRoot`, `$getTrees` and the flat
+API's prediction and draw of the trees, stop at the poll, and what stops the closure is raised as it came. The latent
+draws of the probit, ordinal, aft and Student-t families called from R still run to their end (under a second at ten
+million rows), as do the setters.
