@@ -1352,7 +1352,7 @@ codeCategoricalColumnUpdate <- function(x.train, x, column, test = FALSE) {
 # tables and kinds come back untouched.
 alignDataFactorLevels <- function(newData, x.train) {
   x <- dataPredictors(newData)
-  x.test <- newData@x.test
+  x.test <- dataTestRows(newData)
   names <- colnames(x.train)
   newNames <- colnames(x)
   order <- matchSamplerNames(
@@ -1430,7 +1430,7 @@ alignDataFactorLevels <- function(newData, x.train) {
     x.test <- test$x
   }
   dataPredictors(newData) <- x
-  newData@x.test <- x.test
+  dataTestRows(newData) <- x.test
   newData
 }
 
@@ -2620,7 +2620,7 @@ spreadSurvivalOnPeriods <- function(data, sampler) {
     offset = dataOffset(data),
     weights = dataWeights(data),
     periods = periods,
-    n.test = NROW(data@x.test)
+    n.test = dataNumTestRows(data)
   )
   dataPredictors(data) <- expansion$x
   data@varTypes <- c(data@varTypes, ORDINAL_VARIABLE)
@@ -3172,7 +3172,7 @@ bartcoreSamplerSetCutPoints <- function(
 # emptied to match.
 restoreTestSet <- function(sampler, ptr) {
   data <- heldData(sampler)
-  if (is.null(data@x.test)) {
+  if (!dataHasTestRows(data)) {
     return(invisible(NULL))
   }
   engineRows <- tryCatch(
@@ -3187,7 +3187,7 @@ restoreTestSet <- function(sampler, ptr) {
       .Call(
         C_dbarts_bartcore_setTestPredictorAndOffset,
         ptr,
-        data@x.test,
+        dataTestRows(data),
         data@offset.test
       )
       TRUE
@@ -3199,7 +3199,8 @@ restoreTestSet <- function(sampler, ptr) {
       .Call(C_dbarts_bartcore_setTestPredictorAndOffset, ptr, NULL, NULL),
       error = function(e) NULL
     )
-    data <- putSlot(putSlot(data, "x.test", NULL), "offset.test", NULL)
+    dataTestRows(data) <- NULL
+    data <- putSlot(data, "offset.test", NULL)
     putHeldData(sampler, setDataRowNames(data, "test", NULL))
   }
   invisible(NULL)
@@ -3237,7 +3238,7 @@ installTestSet <- function(
       dataWritten(data, "offset.test") <- NULL
     }
     installed <- TRUE
-    data <- putSlot(data, "x.test", x.test)
+    dataTestRows(data) <- x.test
     putHeldData(sampler, setDataRowNames(data, "test", rowNames))
   })
   invisible(NULL)
@@ -3278,7 +3279,7 @@ bartcoreSamplerSetTestPredictor <- function(
   ptr <- samplerPointer(sampler)
   takeFlatSets(sampler, ptr)
   data <- currentData(sampler)
-  held <- data@x.test
+  held <- dataTestRows(data)
   column <- resolveColumnIndex(
     held,
     column,
@@ -3370,7 +3371,7 @@ warnTestOffsetMissing <- function(sampler) {
   }
   testOffset <- if (category) data@offset.category.test else data@offset.test
   if (
-    is.null(data@x.test) ||
+    !dataHasTestRows(data) ||
       !is.null(testOffset) ||
       is.null(offset) ||
       identical(dataWritten(data, "offset.test"), "none") ||

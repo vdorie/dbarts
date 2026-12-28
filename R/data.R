@@ -1085,7 +1085,7 @@ methods::setMethod(
       } else {
         rep.int(ORDINAL_VARIABLE, ncol(dataPredictors(.Object)))
       }
-      .Object@x.test <- modelMatrices$x.test
+      dataTestRows(.Object) <- modelMatrices$x.test
       dataWeights(.Object) <- modelMatrices$weights
       .Object@weights.test <- modelMatrices$weights.test
       dataOffset(.Object) <- integerToDouble(modelMatrices$offset)
