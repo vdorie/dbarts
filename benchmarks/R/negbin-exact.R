@@ -14,13 +14,14 @@
 #   sum w_i [lgamma(y_i + r) - lgamma(r) - lgamma(y_i + 1) + y_i (m + o_i)
 #     + r log r - (y_i + r) log(r + exp(m + o_i))],
 # so the reference is omega-FREE. It integrates over m on a grid centered on
-# c and, where r is drawn, over 300 log-spaced values of r. Agreement therefore
+# c and, where r is drawn, over 400 log-spaced values of r. Agreement therefore
 # validates the PG mean augmentation, the r step given the means, AND their
 # composition into the sweep (an invalid scan shifts the stationary
 # distribution, which this gate can see).
 #
 # Two details keep the target the sampler's ACTUAL posterior:
-#   - r's prior is the shipped one (NBShapePrior), exponential with rate 0.1;
+#   - r's prior is the shipped one (NBShapePrior), inverse gamma(0.4, 0.3) cut at
+#     a million;
 #   - each structure's posterior weight is its tree prior TIMES its computed
 #     marginal, renormalized over the two structures. The two cells share r, so
 #     under the split they are conditionally independent given r: a per-r sum
@@ -32,6 +33,8 @@
 #     lies below 1, under a two-level exposure offset (o in {0, log 2} within
 #     each cell, so the anchor's offset, c and log r terms are all exercised);
 #   - r drawn, rows standing for 1 to 3 rows each (whole-number weights);
+#   - r drawn, on Poisson counts, whose posterior runs up the prior's tail to
+#     where it is cut;
 #   - r held, at 5 and at 0.6;
 #   - r held, rows left out by 0/1 weights at creation: 4 rows in of 25 a cell,
 #     the rows out 30 higher. The likelihood is over the rows in and so is the
@@ -73,14 +76,25 @@ nodeScale <- 3 # nbinom's log-mean anchor
 tau <- nodeScale / (k * sqrt(numTrees)) # leaf-prior sd
 power <- 2.0
 base <- 0.95
-shapeRate <- 0.1 # NBShapePrior
+shapeConcentration <- 0.4 # NBShapePrior
+shapeScale <- 0.3
+largestShape <- 1e6
 
 # the values of r the reference sums over: cells even in log r, each taking the
-# prior's mass between its edges
-numShapes <- 300L
-shapeEdges <- exp(seq(log(1e-3), log(500), length.out = numShapes + 1L))
+# prior's mass between its edges, that of 1 / r under a gamma; the
+# prior holds next to nothing under 1e-3
+numShapes <- 400L
+shapeEdges <- exp(seq(
+  log(1e-3),
+  log(largestShape),
+  length.out = numShapes + 1L
+))
 shapes <- sqrt(shapeEdges[-1L] * shapeEdges[-(numShapes + 1L)])
-shapeMass <- diff(pexp(shapeEdges, shapeRate))
+shapeMass <- diff(pgamma(
+  shapeScale / shapeEdges,
+  shapeConcentration,
+  lower.tail = FALSE
+))
 
 # ---- fixed data: two cells, deliberately different means, small counts ----
 
@@ -95,6 +109,7 @@ drawCounts <- function(size) {
 }
 y <- drawCounts(5)
 yLow <- drawCounts(0.4)
+yPoisson <- drawCounts(Inf)
 n <- length(y)
 # an exposure alternating 1 and 2 within each cell
 exposure <- rep(c(0, log(2)), length.out = n)
@@ -119,6 +134,7 @@ arms <- list(
     yLow,
     weights = rep(c(1, 2, 3, 1, 2), length.out = n)
   ),
+  arm("r drawn, Poisson counts", yPoisson),
   arm("r held at 5", y, shape = 5),
   arm("r held at 0.6", yLow, shape = 0.6),
   arm(

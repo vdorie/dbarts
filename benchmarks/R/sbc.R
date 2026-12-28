@@ -273,14 +273,22 @@ sbcDiscreteSelfCheck <- function(
 # --- the negative-binomial shape -------------------------------------------
 
 # The shape's prior, transcribed from src/bartcore/model.hpp (NBShapePrior):
-# exponential with rate 0.1.
-sbcShapeRate <- 0.1
+# inverse gamma(0.4, 0.3), cut at a million. Its distribution function, from that
+# of 1 / r, a gamma, and its inverse.
+sbcShapeCdf <- function(shape) {
+  pgamma(0.3 / shape, 0.4, lower.tail = FALSE) /
+    pgamma(0.3 / 1e6, 0.4, lower.tail = FALSE)
+}
+sbcShapeQuantile <- function(p) {
+  p <- p * pgamma(0.3 / 1e6, 0.4, lower.tail = FALSE)
+  0.3 / qgamma(p, 0.4, lower.tail = FALSE)
+}
 
-sbcShapeDraw <- function(nDraws = 1L) rexp(nDraws, sbcShapeRate)
+sbcShapeDraw <- function(nDraws = 1L) sbcShapeQuantile(runif(nDraws))
 
 # The transcription against the sampler: its own draws of the shape from the
 # prior, by the entry samplePriorPredictive() takes, held to it by a
-# Kolmogorov-Smirnov test. It fails a rate, or a prior, other than the one here.
+# Kolmogorov-Smirnov test. It fails a scale, or a prior, other than the one here.
 sbcCheckShapePrior <- function(sampler, nDraws = 4000L) {
   draws <- vapply(
     seq_len(nDraws),
@@ -293,11 +301,11 @@ sbcCheckShapePrior <- function(sampler, nDraws = 4000L) {
     },
     numeric(1L)
   )
-  ksP <- suppressWarnings(ks.test(draws, "pexp", sbcShapeRate)$p.value)
+  ksP <- suppressWarnings(ks.test(draws, sbcShapeCdf)$p.value)
   list(
     ksP = ksP,
     medianEmpirical = median(draws),
-    medianTheory = log(2) / sbcShapeRate,
+    medianTheory = sbcShapeQuantile(0.5),
     pass = ksP > 1e-4
   )
 }
@@ -2577,10 +2585,10 @@ sbcCheckMultinomialProbs <- function(config, seed = 99L) {
 # while every eta functional clears 0.1 by lag ~16). nbinom's r used to trade
 # against the log-odds level the same way under the logit-p model; under the
 # log-mean model (docs/plans/nbinom-log-mean.md) its 4000-sweep x 24-dataset
-# ladder at 400-sweep blocks shows no transient past the first block (mean
-# |z| by block 1.1-1.6 for r, 0.9-1.8 for agg.eta, 0.3-0.9 for avg.mu, the iid
-# block SE's inflation at short lags) and every functional clears ACF 0.1 by
-# lag 7, so its burn is 4000 and thin 10. The
+# ladder at 400-sweep blocks showed no transient past the first block, so its
+# burn is 4000. Under inverse gamma(0.4, 0.3) on r a 20000-sweep x 24-dataset
+# ladder clears ACF 0.1 by lag 3 for r and 16 for the two means, slowest where
+# r is large, so its thin is 20. The
 # Student-t settles in a couple of thousand sweeps with sigma/nu at lag ~40-60,
 # and multinomial mixes fastest of all (every functional under lag 10).
 # The aft arm, the two heteroscedastic arms and the two latent BCF arms were

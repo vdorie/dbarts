@@ -33,7 +33,7 @@
 # the gate stays non-blocking.
 #
 # Timeouts are ~3x the measured single-thread wall-clock on the maintainer's
-# laptop, except probit-k's, set below (ordinal 6.6 min, nbinom 8.5 min, t 2.6
+# laptop, except probit-k's, set below (ordinal 6.6 min, nbinom 3.9 min, t 2.6
 # min, multinomial 7.3 min,
 # aft 79 s, hetero 2.2 min, hetero-aft 4.4 min at R=200; gaussian 5 min at
 # R=100); the monotone arms' are ~3x their GitHub runner job time (leaf 12.6
@@ -129,12 +129,12 @@ jobs:
             thin: 30
             timeout: 40
           # its ladder reads r under ACF 0.1 by lag 3 on all of 24 prior-drawn
-          # datasets, and the slowest functional by lag 8 on 23 and 12 on one,
-          # so thin 10; no functional is waived
+          # datasets, and the slowest functional by lag 10 on 19 and 16 on the
+          # worst, so thin 20; no functional is waived
           - config: nbinom
             reps: 200
             samples: 150
-            thin: 10
+            thin: 20
             timeout: 30
           - config: t
             reps: 200
