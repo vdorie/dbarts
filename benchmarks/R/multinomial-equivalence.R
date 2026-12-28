@@ -552,8 +552,8 @@ runScenarios <- function() {
 
   # (l) K = 3 GROUPED COUNTS of 8 to 60 trials with a rare category, an offset
   # of -6 putting it far from log-odds 0: its rows take one rejection draw of
-  # the whole shape and the others the sum of their units, where every scenario
-  # above, at 6 trials or fewer, takes units alone.
+  # the whole shape and the others the sum of their units, or of draws of
+  # several pieces past log-odds of 2.25.
   result$k3trials <- local({
     set.seed(6012L)
     K <- 3L

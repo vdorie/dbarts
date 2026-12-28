@@ -23,11 +23,11 @@
 # only gate that the constraint reaches every category forest: on an
 # exclusive-or response, an unconstrained forest grows the depth-two trees the
 # constrained target excludes. Arm 9 has rows of 1, 5 and 50 trials under
-# offsets that put categories far from log-odds 0, where the rows of 50 take one
-# rejection draw in place of the sum of their units: it reads the log-odds
-# themselves, mean and sd, since the probabilities there are near 0 and 1. Its
-# difference of categories 1 and 2 is what sees an offset column left behind by
-# its category's update.
+# offsets that put some categories on each side of log-odds 2.25, from which the
+# rows of 5 and 50 take rejection draws in place of the sum of their units: it
+# reads the log-odds themselves, mean and sd, since the probabilities there are
+# near 0 and 1. Its difference of categories 1 and 2 is what sees an offset
+# column left behind by its category's update.
 #
 # The sampler's per-forest total-fit prior is symmetric N(0, tau^2)^K with
 #   tau = nodeScale / k,  nodeScale = pi*sqrt(3)/sqrt(2),  k = 2
@@ -858,7 +858,7 @@ armConstrained <- function() {
 }
 
 # ---------------------------------------------------------------------------
-# Arm 9: rows of 1, 5 and 50 trials on both sides of the rejection draw's edge
+# Arm 9: rows of 1, 5 and 50 trials on both sides of the rejection draws' edge
 # ---------------------------------------------------------------------------
 
 armTrials <- function() {
@@ -867,11 +867,16 @@ armTrials <- function() {
   nSeeds <- if (quick) 2L else 4L
 
   # one group of rows a line: its trials, its rows and its offsets. A row whose
-  # log-odds is past 4.5 for a category takes one rejection draw there at 50
-  # trials and the sum of its units at 1 and 5
+  # log-odds is past 2.25 for a category takes rejection draws there at 5 and 50
+  # trials and its unit at 1
   trials <- c(1L, 5L, 50L, 50L)
   rows <- c(60L, 20L, 12L, 12L)
-  offsets <- rbind(c(0, 0.5, -0.5), c(0, 0, -5), c(0, 0.3, -5), c(6, 0, 0.5))
+  offsets <- rbind(
+    c(0, 0.5, -0.5),
+    c(0, 0, -1.6),
+    c(0, 0.3, -2),
+    c(3.5, 0, 0.5)
+  )
   K <- 3L
   group <- rep(seq_along(trials), rows)
   truth <- c(0.4, 0.1, 0)
@@ -940,11 +945,11 @@ armTrials <- function() {
     bc$setCategoryOffset(offsets[group, ], updateState = FALSE)
     logP <- log(bc$run(nburn, ndpost)$train[first, , ])
     drawn <- bc$getLatentStepCounts()
-    # every row of 50 trials takes a rejection draw in some category at every
-    # sweep, and none in a category near log-odds 0
-    perSweep <- drawn[, "rejections"] / ((nburn + ndpost) * sum(rows[3:4]))
-    if (perSweep < 1 || perSweep > 2.5 || drawn[, "steps"] > 0) {
-      stop("arm 9 needs rows on both sides of the rejection draw's edge")
+    # a row of 5 or 50 trials takes rejection draws in one or two categories of
+    # its three, and none in a category near log-odds 0
+    perSweep <- drawn[, "rejections"] / ((nburn + ndpost) * sum(rows[2:4]))
+    if (perSweep < 1 || perSweep > 2 || drawn[, "steps"] > 0) {
+      stop("arm 9 needs rows on both sides of the rejection draws' edge")
     }
     d <- cbind(logP[1L, ] - logP[3L, ], logP[2L, ] - logP[3L, ]) -
       rep(offsets[1L, 1:2] - offsets[1L, 3L], each = ndpost)

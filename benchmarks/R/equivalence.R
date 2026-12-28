@@ -1521,10 +1521,9 @@ makeScenarios <- function() {
   result$monotoneleaf <- monotoneScenario("leaf")
   result$monotonejoint <- monotoneScenario("joint")
 
-  # logistic family with whole count weights of 300 to 600: past shape 64,
-  # where a row's step from its previous omega costs less than the sum of its
-  # units, the rows are drawn by the exact accept-or-keep step, a row whose
-  # log-odds reach the tail by one rejection draw of the whole shape
+  # logistic family with whole count weights of 300 to 600: below the shape
+  # of 1,000 a row steps from, each is drawn by the sum of its units, or past
+  # log-odds of 2.25 by rejection draws of its shape's pieces
   set.seed(5152L)
   x <- matrix(runif(600L * 10L), 600L)
   result$wtlogisticstep <- list(
@@ -1542,7 +1541,8 @@ makeScenarios <- function() {
 
   # logistic family with fractional count weights from 0.2 to 3.5: a row of
   # shape below 1 is drawn by one rejection draw, and one above by the sum of
-  # its whole units and one rejection draw of its fraction
+  # its whole units and one rejection draw of its fraction, or past log-odds of
+  # 2.25 by rejection draws of its shape's pieces
   set.seed(5153L)
   x <- matrix(runif(600L * 10L), 600L)
   result$wtlogisticfrac <- list(

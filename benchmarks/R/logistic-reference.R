@@ -11,19 +11,22 @@
 # inter-cut cell so every realizable leaf is well occupied.
 #
 # The logistic family's Polya-Gamma latents are drawn by a per-row rule, and
-# four more arms hold its parts to the same exact posterior, the likelihood a
+# six more arms hold its parts to the same exact posterior, the likelihood a
 # cell's successes and trials summed over its rows: whole count weights w (a
 # row's log-likelihood w times a 0/1 row's) and binomial rows, each with the
 # method forced to the accept-or-keep step (setLatentMethod); binomial rows
 # under the automatic rule with the step region scaled by 40
-# (setLatentTestSettings), so the rows' trials straddle its edge; and binomial
-# rows of 5, 8, 25 and 50 trials under the automatic rule with per-cell offsets
-# of +-4.6 and +-6, about the edges of the rejection draw of the whole shape,
-# which the rule takes at |psi| from 4.5 at 25 and 50 trials, from 6 at 8 and
-# never at 5: as the tree moves, rows switch between it and the sum of units.
-# That arm's predicted probabilities sit near 0 and 1, so it is gated on the
-# posterior mean of the leaf value (the link without the offset) instead. Each
-# arm's latent counts are reported and must show the draw it is there for.
+# (setLatentTestSettings), so the rows' trials straddle its floor; and three
+# about |psi| 2.25, from which the rule draws a row of shape over 1 by rejection
+# in pieces: binomial rows of 5 to 50 trials, their per-cell offsets on both
+# sides of it, so that as the tree moves rows switch between the pieces and the
+# sum of units; 0/1 rows of fractional weights over 1, which switch between the
+# pieces and the split; and binomial rows of 40 and 90 trials past it, the step
+# region scaled by 40, which switch between the pieces and the step, taken where
+# a row's pieces are too many. Those three put predicted probabilities near 0
+# and 1, so they are gated on the posterior mean of the leaf value (the link
+# without the offset) instead. Each arm's latent counts are reported and must
+# show the draws it is there for.
 #
 # Two more arms check that fractional weights reach the fit at their scale,
 # the same exact posterior with a cell's successes and trials its rows'
@@ -60,7 +63,7 @@
 #
 # Usage: Rscript logistic-reference.R [quick | smoke] [exact] [latent]
 #   [fractional] [bart]
-# exact runs part 1's logistic and probit arms, latent its four arms of the
+# exact runs part 1's logistic and probit arms, latent its six arms of the
 # Polya-Gamma rule, fractional its two arms at fractional weights and bart
 # part 2; with none named, exact and bart, so the latent and fractional arms
 # run where they are named (exact-gates.yaml's job for the latent ones). smoke
@@ -89,7 +92,7 @@ exactNdpost <- if (smoke) {
 exactBurn <- if (smoke) 100L else 5000L
 exactSeeds <- if (quick || smoke) 1L else 3L
 exactTolerance <- if (quick) 0.01 else 0.005 # vs single-chain MC error
-# the rejection draw's arm, on the leaf value: a chain of 5e4 draws gives a mean
+# the arms on the leaf value: a chain of 5e4 draws gives a mean
 # within a standard deviation of about 0.011, so its 4 (quick) or 8 chains of 5e4
 # or 1e5 draws give a standard error near 0.0055 or 0.0028, its tolerance about
 # 4.5 of them
@@ -373,12 +376,31 @@ if ("latent" %in% parts) {
     binomialTrials,
     c(0.2, 0.4, 0.6, 0.8)[cell]
   )
-  regionOffsets <- c(-6, -4.6, 4.6, 6)
+  regionOffsets <- c(-4.6, -2.25, 1.5, 2.6)
   regionTrials <- rep_len(c(5, 8, 25, 50), length(cell))
   regionSuccesses <- rbinom(
     length(cell),
     regionTrials,
     plogis(regionOffsets[cell])
+  )
+  overWeights <- rep_len(c(1.3, 2.2, 2.7, 3.7), length(cell))
+  overOffsets <- c(-3, -1.5, 1.5, 3)
+  overY <- rbinom(length(cell), 1L, plogis(overOffsets[cell]))
+  # Four rows a cell, a step costing about 1,000 units: the two lowest and two
+  # highest of each, so the cuts are the other arms'. At a region scale of 40
+  # the rule reads their shapes as 1,600 and 3,600, both past the step's floor.
+  few <- which(
+    ave(x1[, 1L], cell, FUN = function(v) rank(v) %in% c(1, 2, 24, 25)) == 1
+  )
+  fewCell <- cell[few]
+  stopifnot(identical(range(x1[few]), range(x1)))
+  sumByFewCell <- function(v) as.vector(tapply(v, fewCell, sum))
+  pastOffsets <- c(-3.6, -2.8, 2.5, 3.2)
+  pastTrials <- rep_len(c(40, 90), length(few))
+  pastSuccesses <- rbinom(
+    length(few),
+    pastTrials,
+    plogis(pastOffsets[fewCell])
   )
   sumByCell <- function(v) as.vector(tapply(v, cell, sum))
   stepped <- function(counts) counts[1L, "steps"] > 0
@@ -443,13 +465,65 @@ if ("latent" %in% parts) {
     scale = "link",
     tolerance = exactLinkTolerance,
     require = function(counts) {
-      # of the rows of 8 trials or more, some take it and some the units
+      # some rows take it and some the units
       share <- counts[1L, "rejections"] /
-        (regionSeeds * (exactBurn + regionNdpost) * sum(regionTrials >= 8))
+        (regionSeeds * (exactBurn + regionNdpost) * length(cell))
       share > 0.1 && share < 0.9
     },
     seeds = regionSeeds,
     ndpost = regionNdpost
+  ) ||
+    anyFailure
+
+  anyFailure <- checkExact(
+    "logistic, weight over 1",
+    "logistic",
+    qlogis(0.975),
+    overOffsets,
+    logisticLogProbability,
+    plogis,
+    response = overY,
+    weights = overWeights,
+    successes = sumByCell(overWeights * overY),
+    trials = sumByCell(overWeights),
+    scale = "link",
+    tolerance = exactLinkTolerance,
+    require = function(counts) {
+      share <- counts[1L, "rejections"] /
+        (regionSeeds * (exactBurn + regionNdpost) * length(cell))
+      share > 0.2 &&
+        share < 0.8 &&
+        counts[1L, "rejection.splits"] > 0 &&
+        counts[1L, "steps"] == 0
+    },
+    seeds = regionSeeds,
+    ndpost = regionNdpost
+  ) ||
+    anyFailure
+
+  anyFailure <- checkExact(
+    "binomial, step limit",
+    binomial,
+    qlogis(0.975),
+    pastOffsets,
+    logisticLogProbability,
+    plogis,
+    response = cbind(pastSuccesses, pastTrials - pastSuccesses),
+    successes = sumByFewCell(pastSuccesses),
+    trials = sumByFewCell(pastTrials),
+    regionScale = 40,
+    scale = "link",
+    tolerance = exactLinkTolerance,
+    require = function(counts) {
+      # some rows step and some take the pieces
+      share <- counts[1L, "steps"] /
+        (regionSeeds * (exactBurn + regionNdpost) * length(few))
+      share > 0.2 && share < 0.8 && counts[1L, "rejections"] > 0
+    },
+    seeds = regionSeeds,
+    ndpost = regionNdpost,
+    x = x1[few, , drop = FALSE],
+    rowCell = fewCell
   ) ||
     anyFailure
 }

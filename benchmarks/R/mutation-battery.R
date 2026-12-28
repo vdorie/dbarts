@@ -1134,8 +1134,9 @@ mutations <- c(
       kCpp(),
       "missing-value completion: a state's kept draws keep the directions they lack while its live trees draw theirs; killed by the mutation fuzzer's arrival check (its kept draws) and by testStateMissingRecord"
     ),
-    ## m93-m98 and m101: the Polya-Gamma rule's broken builds, each a step
-    ## that would not keep a row's conditional.
+    ## m93-m98 and m101-m104: the Polya-Gamma rule's broken builds: steps that
+    ## would not keep a row's conditional, sums of pieces that are not its draw,
+    ## and an edge out of place.
     r3(
       "m93",
       "src/bartcore/model.hpp",
@@ -1185,8 +1186,8 @@ mutations <- c(
     r3(
       "m98",
       "src/bartcore/pgrows.hpp",
-      "switch (select(row, b, psi, marked)) {",
-      "switch (select(row, b, psi, marked || omega > 0.25 * b)) {",
+      "switch (select(b, psi, marked)) {",
+      "switch (select(b, psi, marked || omega > 0.25 * b)) {",
       c(kGeweke("binomial-rule"), kCppSuite("pgrows")),
       "per-row rule: the choice between the step and a fresh draw reads the row's omega"
     ),
@@ -1203,6 +1204,30 @@ mutations <- c(
         kCppSuite("pgrows")
       ),
       "per-row rule: the collapsed scale move's sweeps step rows from latents drawn before it scaled the leaves"
+    ),
+    r3(
+      "m102",
+      "src/bartcore/pgdraw.hpp",
+      "for (double left = b; left > 0.0;) {",
+      "for (double left = b > piece ? b - piece : b; left > 0.0;) {",
+      kCppSuite("pgdraw"),
+      "per-row rule: a row drawn in pieces leaves one out"
+    ),
+    r3(
+      "m103",
+      "src/bartcore/pgdraw.hpp",
+      "const double shape = std::min(piece, left);",
+      "const double shape = b > 1.0 && std::isfinite(piece) ? piece : left;",
+      kCppSuite("pgdraw"),
+      "per-row rule: the last piece of a row is a whole one where less is left"
+    ),
+    r3(
+      "m104",
+      "src/bartcore/pgstep.hpp",
+      "return 400.0 + b / 20.0;",
+      "return 400.0;",
+      c(kCppSuite("pgstep"), kCppSuite("pgrows")),
+      "per-row rule: the step's limit on the pieces does not grow with the shape"
     )
   )
 )
