@@ -3887,6 +3887,12 @@ readTermColumns <- function(rows, terms, labels, argument) {
       )
     }
   } else if (!holdsVariables(rows, terms)) {
+    # those that at() brings from the fit's own rows are not computed again
+    given <- modelFrameNames(terms) %in%
+      attr(rows, "atRows", exact = TRUE)$computed
+    if (any(given)) {
+      terms <- dropTermVariables(terms, which(given))
+    }
     reads <- columnsRead(terms)
     if (!all(reads %in% names(rows))) {
       refuseOutsideVariables(terms, rows)
@@ -5498,6 +5504,7 @@ valuePerRow <- function(value, argument, n, single = TRUE, rows = NULL) {
 # names.
 # 'argument' is what a refusal calls the rows.
 newRows <- function(rows, argument = "newdata") {
+  refuseAt(rows, "'", argument, "' takes the rows themselves here, not at()")
   if (is.data.frame(rows)) {
     for (j in which(vapply(rows, isS4, NA))) {
       if (!isSparseDataFrameColumn(rows[[j]])) {
