@@ -1777,7 +1777,7 @@ predict.bart <- function(
       }
       result <- sampleFromPPD(
         result,
-        object,
+        withKeptDraws(object, c("sigma", "resid.df")),
         weights,
         n.chains,
         heteroscedasticScale(s, n.chains),
@@ -2906,6 +2906,7 @@ predictBlend <- function(
     }
   }
 
+  object <- withKeptDraws(object, c("glue", if (type == "ppd") "sigma"))
   glue <- reshapeChainedChannel(object$glue, n.chains, TRUE, 1L)
   # the ragged margin's forest key rides the STORED channel, which the reshape
   # above does not carry forward
@@ -4159,6 +4160,7 @@ predict.bartOrdinal <- function(
     return(padPredictedRows(result, rows))
   }
   K <- object$K
+  object <- withKeptDraws(object, "thresholds")
   thresholds <- object$thresholds.raw # (K-1) x n.samples x n.chains
   if (length(dim(raw)) == 2L) {
     dim(raw) <- c(dim(raw), 1L)
@@ -4546,6 +4548,7 @@ predict.bartNegbin <- function(
   }
   n.new <- dim(raw)[1L]
   n.samples <- dim(raw)[2L]
+  object <- withKeptDraws(object, "shape")
   # n.samples x n.chains; a held shape is not stored per draw
   disp <- if (is.null(object[["shape.raw"]])) {
     matrix(object[["fixed"]][["shape"]], n.samples, n.chains)
@@ -5430,6 +5433,7 @@ predict.bartHurdle <- function(
   } else {
     weights <- NULL
   }
+  object$positive <- withKeptDraws(object$positive, "sigma")
   parts <- hurdleParts(object, rows, n.threads, offsets = offsets)
   padPredictedRows(
     finishHurdle(

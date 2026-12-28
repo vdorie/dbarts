@@ -5097,6 +5097,7 @@ survivalProbabilities.bart <- function(
     if (is.null(offset) && !is.null(object[["fit"]])) {
       predictTermOffset(object$fit$data, newdata, NULL, "survivalProbabilities")
     }
+    object <- withKeptDraws(object, "sigma")
     predict(
       object,
       newdata,

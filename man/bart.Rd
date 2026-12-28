@@ -577,7 +577,10 @@ A handful of shapes are refused outright rather than silently misinterpreted, ea
     \item A \code{\link{bart}} fit made with \code{keepTrees = TRUE} stores
       its sampler's state at the end of the fit, so a reload can
       \code{predict} and keep running. A sampler run further than the fit
-      needs \code{fit$fit$storeState()} again before saving.
+      needs \code{fit$fit$storeState()} again before saving. \code{predict}
+      at new rows then reads the draws the sampler keeps, each with its own
+      sigma and other parameters; what the fit stores, which
+      \code{extract} and \code{fitted} read, stays as it was.
   }
 
   \strong{\code{xbart}.} An \code{\link{xbart}} call derives every seed it

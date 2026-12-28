@@ -27,6 +27,7 @@
 #include "bartcore/bartcore.hpp"
 
 #include "host.hpp"
+#include "kept_draws.hpp"
 #include "refusal.hpp"
 
 namespace bartcore_bridge {
@@ -434,6 +435,8 @@ struct dbarts_sampler_t {
   bartcore_bridge::ShippedSweepHook sweepHook{};
   // The sets made through the flat C API that the R object does not show yet.
   bartcore_bridge::FlatSets flatSets{};
+  // What the draws whose trees the sampler keeps hold beside them.
+  bartcore_bridge::KeptDraws keptDraws{};
 
   // What the sampler was as the run in flight began, which
   // dbarts_sampler_getInfo answers with until it is over: the live facts read
@@ -441,16 +444,24 @@ struct dbarts_sampler_t {
   bartcore_bridge::SamplerFacts runFacts{};
 
   /// Runs the sampler, as SamplerBase::run does with the same arguments, having
-  /// noted its facts first. Every run of a held sampler goes through here.
+  /// noted its facts first and keeping what keptDraws holds of each draw.
+  /// Every run of a held sampler goes through here.
   bool run(std::size_t numBurnIn, std::size_t numSamples,
            bartcore::Results& results,
            const std::function<bool()>& pollInterrupt,
            const bartcore::SweepHook& onSweep = {},
            const bartcore::DrawHook& onDraw = {},
            bartcore::CallbackStop* callbackStop = nullptr) {
-    if (!isRunning()) runFacts.read(*sampler);
+    // a run inside a run is the engine's to refuse, touching nothing here
+    bartcore::DrawHook drawHook = onDraw;
+    if (!isRunning()) {
+      runFacts.read(*sampler);
+      if (numSamples > 0)
+        drawHook = keptDraws.prepareRun(sampler->shape(),
+                                        sampler->currentSampleNum(), onDraw);
+    }
     return sampler->run(numBurnIn, numSamples, results, pollInterrupt, onSweep,
-                        onDraw, callbackStop);
+                        drawHook, callbackStop);
   }
 
   /// Whether a run of this sampler is in flight, on any thread, false once the

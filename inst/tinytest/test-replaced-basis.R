@@ -1,7 +1,8 @@
 # Once a forest's basis has been replaced by other values, the code of its
 # formula no longer says what it is, and each call that combines the forests at
 # rows other than the fit's stops, names the forest and asks for 'bases'. The
-# fit's own values put back end that.
+# fit's own values put back end that, once no draw it keeps was made with other
+# ones.
 
 source(system.file("common", "reload.R", package = "dbarts"), local = TRUE)
 
@@ -22,9 +23,11 @@ settings <- list(
   seed = 3L
 )
 fitTo <- function(formula, data = d, ...) {
-  suppressMessages(do.call(bart, c(list(formula, data, ...), settings)))
+  asked <- modifyList(settings, list(...))
+  suppressMessages(do.call(bart, c(list(formula, data), asked)))
 }
 scaled <- y ~ forest(x1 + x2) + forest(x1, basis = I(x2 * perUnit))
+madeWithOther <- "sampler keeps were made with other values of the basis of"
 isReplaced <- "basis of forest \"I\\(x2 \\* perUnit\\)\" was replaced"
 curve <- function(fit, ...) {
   grid <- list(c(-1, 1))
@@ -76,7 +79,7 @@ for (keepFits in c(TRUE, FALSE)) {
 
     # after a run they are those of the new one
     fit$fit$setForestBasis(2L, given)
-    invisible(fit$fit$run(0L, 6L))
+    run <- fit$fit$run(0L, 6L)
     expect_error(predict(fit, rows), isReplaced, info = info)
     given <- predict(fit, rows, bases = list(NULL, atRows))
     # the forests apart have no basis in them
@@ -84,8 +87,8 @@ for (keepFits in c(TRUE, FALSE)) {
     expect_equal(dim(apart), c(6L, 5L, 2L), info = info)
     shift <- fit$fit$getLeafPrior(1L)$response.shift
     byHand <- shift +
-      fit$glue[, 1L] * apart[,, 1L] +
-      fit$glue[, 2L] * apart[,, 2L] * rep(atRows, each = 6L)
+      run$glue[1L, ] * apart[,, 1L] +
+      run$glue[2L, ] * apart[,, 2L] * rep(atRows, each = 6L)
     expect_equal(given, byHand, check.attributes = FALSE, info = info)
 
     # a copy and a reload keep it
@@ -102,12 +105,51 @@ for (keepFits in c(TRUE, FALSE)) {
       given,
       info = info
     )
-    # and either ends it as the fit does
+    # and put back in either, the draws are still those of the other values,
+    # until as many have been made with the fit's own
     reloaded$fit$setForestBasis(2L, d$x2)
+    expect_error(predict(reloaded, rows), madeWithOther, info = info)
+    expect_error(curve(reloaded), madeWithOther, info = info)
+    expect_equal(
+      predict(reloaded, rows, bases = list(NULL, atRows)),
+      given,
+      info = info
+    )
+    invisible(reloaded$fit$run(0L, 6L))
     expect_silent(predict(reloaded, rows))
     expect_error(predict(fit, rows), isReplaced, info = info)
   }
 }
+
+# the draws made with other values stop a prediction until the last of them has
+# gone, in a copy, a reload and a state put on another sampler too
+perUnit <- 1
+fit <- fitTo(scaled)
+fit$fit$setForestBasis(2L, d$x2 * 3)
+invisible(fit$fit$run(0L, 2L))
+fit$fit$setForestBasis(2L, d$x2)
+expect_error(predict(fit, rows), "\\$run\\(0, 6\\), or fit again")
+invisible(fit$fit$run(0L, 5L))
+expect_error(predict(fit, rows), madeWithOther)
+expect_error(predict(fit, rows, type = "ppd"), madeWithOther)
+fit$fit$storeState()
+copied <- fit
+copied$fit <- fit$fit$copy()
+given <- fitTo(scaled, seed = 4L)
+expect_true(given$fit$setState(fit$fit$state))
+for (other in list(copied, reloadOf(fit), given)) {
+  expect_error(predict(other, rows), madeWithOther)
+  expect_silent(predict(other, rows, bases = list(NULL, rows$x2)))
+  invisible(other$fit$run(0L, 1L))
+  expect_silent(predict(other, rows))
+}
+expect_error(predict(fit, rows), madeWithOther)
+# a proposal that is not taken, with no run between, leaves them as they are
+fit <- fitTo(scaled)
+fit$fit$setForestBasis(2L, d$x2 * 3)
+fit$fit$setForestBasis(2L, d$x2)
+invisible(fit$fit$run(0L, 2L))
+expect_silent(predict(fit, rows))
 
 # a second replacement is not the first one put back, and the training rows'
 # draws are the fit's throughout

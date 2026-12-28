@@ -364,10 +364,12 @@ rm(callbackFailure)
 
 # the run drops the saved trees it wrote: of a full store of ten draws, a
 # run stopped at its draw 5 overwrote six, and the sampler predicts from the
-# four it left, oldest first
+# four it left, oldest first; what the kept draws hold beside their trees, for
+# predict() on a fit, stays with them
 CALL("capi_set_tree_storage", ptrDraw, TRUE, 10L)
 CALL("capi_draw_reset", -1L)
-invisible(CALL("capi_run", ptrDraw, 0L, 10L, FALSE, FALSE))
+fullRun <- CALL("capi_run", ptrDraw, 0L, 10L, FALSE, FALSE)
+expect_identical(drop(dbarts:::keptDraws(specDraw)$sigma), fullRun$sigma)
 predFull <- CALL("capi_predict", ptrDraw, x.test, NULL)
 expect_equal(length(predFull), 20L * 10L)
 CALL("capi_draw_reset", 5L)
@@ -377,8 +379,9 @@ expect_identical(
   CALL("capi_predict", ptrDraw, x.test, NULL),
   predFull[(6L * 20L + 1L):(10L * 20L)]
 )
+expect_identical(drop(dbarts:::keptDraws(specDraw)$sigma), fullRun$sigma[7:10])
 CALL("capi_set_draw_callback", ptrDraw, FALSE)
-rm(predFull, ptrDraw, specDraw)
+rm(predFull, fullRun, ptrDraw, specDraw)
 invisible(gc(FALSE))
 
 # A RAISING callback, on a fresh sampler because a run that stops mid-stream

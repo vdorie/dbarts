@@ -2398,30 +2398,56 @@ recordReplacedBasis <- function(sampler, index, before) {
   if (!identical(own, term$own)) {
     model@forests[[index]]@basis.term$own <- own
     fields$modelHeld <- model
+    markReplacedBases(model, samplerPointer(sampler))
   }
   invisible(NULL)
 }
 
+## Has the engine keep, with its draws from here on, which forests multiply
+## another basis than their own (keptDraws). An engine just created has none.
+markReplacedBases <- function(model, ptr) {
+  replaced <- vapply(model@forests, isBasisReplaced, NA)
+  .Call(C_dbarts_bartcore_markReplacedBases, ptr, replaced)
+  invisible(NULL)
+}
+
+isBasisReplaced <- function(record) !is.null(record@basis.term$own)
+
 ## Refuses to work out the bases of a fit's sampler at other rows while one is
-## not what its code gave (recordReplacedBasis). `where` names the rows and
-## `instead` says what to do.
+## not what its code gave (recordReplacedBasis), or once it is again and draws
+## made with other values are among those the sampler keeps. `where` names the
+## rows and `instead` says what to do.
 refuseReplacedBasis <- function(sampler, where, instead) {
   records <- sampler$model@forests
-  replaced <- which(
-    !vapply(
-      records,
-      function(record) is.null(record@basis.term$own),
-      NA
+  labels <- vapply(records, methods::slot, "", "label")
+  basesOf <- function(forests) {
+    paste(
+      if (length(forests) == 1L) "the basis of" else "the bases of",
+      paste(vapply(forests, forestName, "", labels), collapse = " and ")
     )
-  )
+  }
+  replaced <- which(vapply(records, isBasisReplaced, NA))
   if (length(replaced) == 0L) {
+    # put back, but not before draws were made with other values
+    drawn <- keptDraws(sampler)$replaced
+    if (any(drawn)) {
+      drawn <- which(rowSums(drawn) > 0)
+      stop(
+        "some of the draws that the fit's sampler keeps were made with other ",
+        "values of ",
+        basesOf(drawn),
+        ", from $setForestBasis: run the sampler again for as many draws as ",
+        "it keeps, with $run(0, ",
+        sampler$control@n.samples,
+        "), or fit again",
+        call. = FALSE
+      )
+    }
     return(invisible(NULL))
   }
-  labels <- vapply(records, methods::slot, "", "label")
   isOne <- length(replaced) == 1L
   stop(
-    if (isOne) "the basis of " else "the bases of ",
-    paste(vapply(replaced, forestName, "", labels), collapse = " and "),
+    basesOf(replaced),
     if (isOne) " was" else " were",
     " replaced with $setForestBasis, and ",
     if (isOne) "its" else "their",

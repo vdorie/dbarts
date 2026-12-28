@@ -747,6 +747,17 @@ object. They mark the holder (`FlatSets`), and the reads of the data's values,
 the sampler's `data` field and `storeState()`, ask for the marked values first
 (`takeFlatSets`) and copy in those in force.
 
+**What a kept draw holds beside its trees.** `predict()` replays the trees a
+sampler keeps, and multiplies, cuts or draws around them with sigma, the
+Student-t degrees of freedom, a count model's shape, ordinal thresholds and
+the forests' amplitudes. A fit stores those of its own run only, and a later
+`$run()` puts other draws among the kept ones, so the holder keeps them too
+(`KeptDraws`), written by the engine's draw hook on every run, from R or from
+C, in the slot that holds the draw's trees. `withKeptDraws` puts them in the
+place of a fit's own where trees are replayed, and a stored state carries them
+(its `keptDraws` attribute). A fit's own values and training fits stay as they
+were made.
+
 **Per-draw callback.** Two forms reach one engine hook. A compiled function of
 the shipped `dbarts_draw_callback` type is registered through
 `dbarts_sampler_setDrawCallback` in the C API. From R, the `callback`
