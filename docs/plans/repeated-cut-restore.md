@@ -110,8 +110,7 @@ derivation and one that reports every repeating grid; benchmarks/ has not change
   ([`Sampler::installForests`](../../src/bartcore/sampler.hpp)); a view's copy of its parent's
   ([`buildFromParent`](../../src/bartcore/data.hpp)); in the bridge
   [`bartcore_setCutPoints`](../../src/R_interface_bartcore.cpp) and the `cutPoints` attribute read
-  by the state reader (["malformed cut points in bartcore state"](../../src/R_interface_bartcore.cpp))
-  and by [`readWarmStartState`](../../src/R_interface_bartcore.cpp); in R
+  by the state reader ([`readAttributes`](../../src/R_interface_bartcore.cpp)); in R
   [`bartcoreSamplerSetCutPoints`](../../R/bartcore.R). Both state checks use
   [`cutGridIsValid`](../../src/bartcore/data.hpp) in its form that allows equal neighbors. Edited:
   the two fill routines, the two refreshes and their prechecks, the validity check and its three
