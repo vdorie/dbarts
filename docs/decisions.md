@@ -6839,6 +6839,24 @@ Under no ruling (board stan4bart-two-level-treatment, out of [dec-A736]). On mai
 6. [Builder] Under a na.action of the user's, a text treatment is made text again; other text predictors keep an older fault in predict(), to be filed. The alternative was a general mend, which could reorder a predictor's values and move draws.
 Record: scratch/s4b-two-level/ledger.md (11 calls); the reviews in scratch/agent-reports. See also: [dec-A736]. Marked: blank. [dec-A745]
 
+**A user's na.action: which of its rows are believed, one rule in the three packages: the calls made**
+Under dec-B1031 (board one-na-action). dbarts pull request 226, stan4bart 72, bartCause 59; 30 seeded cases over the three draw the same values as before. Of 648 made-up cases over the three packages, 16 now give wrong rows with no message, where 78 did. All are agents' calls, each with its alternative; 1 to 3 were told to the maintainer:
+1. Row names that are "1" to the count as text, and are not the names of the data's first rows, are believed only where the function's record or the values agree; otherwise the rows are not told. The cost is that a function which drops the last rows, changes values, keeps such names and leaves no record now stops. The alternative was to believe them, as `lm` does.
+2. All other names are believed, whatever the record says. The alternative was names always, which is wrong where they were numbered again as text.
+3. A record without names is followed only where the rows hold the values it says. The alternative was to trust it, which misplaces rows sorted after `na.omit`.
+4. The fit's record holds the rows that are gone, sorted, under the data's names, and results are padded to every row. The alternative was `lm`'s count, which leaves out rows dropped after `na.exclude`.
+5. A record of rows that were not left out is dropped. The alternative was `lm`'s, which keeps it, after which `residuals()` fails.
+6. bartCause's message for wrong columns or a wrong class is used by all three. The alternative was dbarts' shorter one.
+7. "No rows returned" stays each package's own, since bartCause's names the variables. The alternative was one text.
+8. stan4bart matches sorted training rows; test rows returned in another order still stop. The alternative was to match those too.
+9. Repeated rows are not told where the copies' names are no row's. Two cases are silently wrong: a copy named "1.1" or "11" where the data have a row of that name that was dropped. The help says not to repeat rows. The alternative was a wider pattern, which misses others.
+10. No check of dbarts' version beyond DESCRIPTION's. The alternative was a warning for a development build.
+11. bartCause keeps `rowValues()` and `ordinaryValue()`, whose checks differ. The alternative was to share them.
+12. bartCause reaches dbarts' internal functions through one accessor. The alternative was to leave three calls as they were.
+13. The message and the help say to leave rows out with `na.omit()`. The alternative was to believe names where there is no record, silently wrong for `complete.cases()` rows numbered again.
+14. In stan4bart, where the rows are not told, the fitted parts have the returned names and `fit$frame` the data's. The alternative was the returned names in both, impossible where they clash.
+Record: scratch/one-na-action/ledger.md; the review in scratch/agent-reports. See also: [dec-B1031], [dec-A716]. Marked: blank. [dec-A746]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
@@ -12245,6 +12263,12 @@ After dec-B1087 the coordinator offered a study of the exponential prior at mean
 The rule: the count part is designed by the steps the suite was (dec-B1011): research, experts asked separately, a synthesis, a referee, then a design shown to him; nothing is built or run before that. Its metrics, run lengths and stopping conditions are fixed beforehand and come from published practice or from the standard of docs/plans/README.md, Studies. A prior that departs from the published ones carries the burden of evidence. The real data sets of the earlier study stay, under one rule with the new ones, though these priors were compared on them. All four experts would have dropped most; the maintainer: "Don't throw away the old datasets. It'll be easier to throw away our memory or state. There probably aren't a ton of good negative binomial datasets to use". So whoever chooses the sets, runs and reads has not seen the earlier results. The study is to be the evidence for the default: "let's make sure we do a good enough job to stand up to professional scrutiny from the research community." The research found no published comparison that favors the exponential of mean 1 or brms's prior; one paper (Lord and Miranda-Moreno 2008) has a remark, without numbers, against mean 10, of which he said: "If there's only one study, we can be appropriately skeptical of its methodology and results." Read from his words by the coordinator: that the design may start. His reason clarifies dec-B1087, which stands: brms's prior is the default for now.
 Not built (board: evaluation-counts). See also: [dec-B1011], [dec-B1079], [dec-B1087].
 Record: scratch/count-suite/; scratch/rulings-2026-12-28.md. Marked: ruled by the maintainer, 2026-12-28. [dec-B1101]
+
+**Whoever designs the evaluation of counts does not know what is to be compared**
+Under dec-B1101 a survey, four experts, a synthesis and two referees had made and reviewed a design; all of them knew the priors that are to be compared, and some their earlier results. The maintainer, 2026-12-28: "You shouldn't design the study with the outcome in mind. Whoever comes up with it shouldn't know that we're comparing exponential and inverse gamma priors." And: "We might use this for future negative binomial studies, so set up a clean, thoroughly useful evaluation playground".
+The rule: the design is made afresh by people who are not told what is compared, as a lasting part of the evaluation suite for any question about models of counts. Read from his words by the coordinator: the same holds for who combines the designs, who referees them and who applies the rule for data sets; the first design, its reviews and its results are given to none of them; and what is compared is written in only after he has seen the design and it is fixed and dated. The cost is that the first round's work is set aside. What this cannot undo: the facts and the list of candidate data sets were gathered by agents who knew, with what bore on the comparison cut out, and the coordinator who writes the briefs knows. The report of the study says so. Revises who may do the steps of dec-B1101, the rest of which stands, the old data sets among it.
+Not built (board: evaluation-counts). See also: [dec-B1011], [dec-B1101].
+Record: scratch/count-bed/; scratch/rulings-2026-12-28.md. Marked: ruled by the maintainer, 2026-12-28. [dec-B1102]
 
 ## C. Agent-made decisions with no identified cost
 
