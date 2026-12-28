@@ -16,7 +16,7 @@ arm <- function(
   stream = 1L,
   long = FALSE,
   against = if (long) "default.long" else "default",
-  kinds = c("known", "real", "effects", "groups")
+  kinds = c("known", "real", "effects", "groups", "counts")
 ) {
   as.list(environment())
 }
@@ -88,7 +88,12 @@ arms <- list(
       factors = "indicators",
       method.trt = "none"
     )
-  )
+  ),
+  # the familiar models of counts, yardsticks beside a study's versions and
+  # never among its comparisons; `rate` also stands in for a fit that failed
+  rate = arm("fitRate", package = "stats", kinds = "counts"),
+  linear = arm("fitLinearCounts", package = "MASS", kinds = "counts"),
+  additive = arm("fitAdditiveCounts", package = "mgcv", kinds = "counts")
 )
 
 longProblems <- c("friedman", "friedmanLow", "hahn500", "acicYesNo30")
@@ -98,7 +103,8 @@ longLengths <- c(1, 2, 4, 8, 16)
 # Each fit function returns, as [chain, draw, quantity] arrays, `f` (the mean
 # or probability at the new rows) and `sigma` for predictions, or `icate` over
 # the scored rows for effects, with `sigma`, the group sds `sdGroup` and the
-# interval `population` where they apply. Calls are built on names, so that a
+# interval `population` where they apply. A fit of counts returns what
+# scoreCounts() takes. Calls are built on names, so that a
 # recorded call does not hold the data.
 
 asDraws <- function(x) array(x, c(dim(x), 1L))
@@ -108,6 +114,7 @@ fitDbarts <- function(d, args, seed, length) {
     d$kind,
     effects = fitEffects(d, args, seed, length),
     groups = fitGroups(d, args, seed, length),
+    counts = fitCounts(d, args, seed, length),
     fitPredictions(d, args, seed, length)
   )
 }
@@ -230,6 +237,187 @@ fitGroups <- function(d, args, seed, length) {
     icate = sweep(icate, 3L, sign, "*"),
     sigma = asDraws(unname(sigma)),
     sdGroup = array(unlist(sds), c(dim(sds[[1L]]), 2L))
+  )
+}
+
+## ---------------------------------------------------------------- counts
+
+# The rows a fit of counts predicts, at exposure 1: the new ones and, with
+# effects, the scored training rows with the treatment and without.
+countTestRows <- function(d) {
+  if (is.null(d$scored)) {
+    return(d$xNew)
+  }
+  treated <- d$x[d$scored, , drop = FALSE]
+  untreated <- treated
+  treated[[d$treatment]] <- 1
+  untreated[[d$treatment]] <- 0
+  rbind(d$xNew, treated, untreated)
+}
+
+# The draws of f at those rows, [chain, draw, row], by what each row is for.
+splitCountRows <- function(d, f) {
+  new <- nrow(d$xNew)
+  scored <- sum(d$scored)
+  at <- function(from, count) f[,, from + seq_len(count), drop = FALSE]
+  c(
+    list(f = at(0L, new)),
+    if (scored > 0L) {
+      list(treated = at(new, scored), untreated = at(new + scored, scored))
+    }
+  )
+}
+
+# `args` may name a family of its own, as quote(nbinom(shape = 2)). A set whose
+# exposure is 1 throughout gives no offset, as its user would not.
+fitCounts <- function(d, args, seed, length) {
+  data <- d$x
+  data$outcome. <- d$y
+  test <- countTestRows(d)
+  logExposure <- d$offset
+  fit <- eval(as.call(c(
+    quote(dbarts::bart),
+    quote(outcome. ~ .),
+    quote(data),
+    test = quote(test),
+    if (is.null(args$family)) list(family = "nbinom"),
+    if (!is.null(logExposure)) {
+      list(offset = quote(logExposure), offset.test = 0)
+    },
+    verbose = FALSE,
+    seed = seed,
+    n.threads = 1L,
+    lengthArguments(length),
+    args
+  )))
+  f <- dbarts::extract(fit, "bart", sample = "test", combineChains = FALSE)
+  shape <- dbarts::extract(fit, "shape", combineChains = FALSE)
+  c(
+    splitCountRows(d, f),
+    list(shape = array(shape, c(dim(f)[1:2], 1L)), chains = TRUE)
+  )
+}
+
+# One mean and one shape, with nothing drawn: 2,000 alike stand for its draws,
+# since its forecast is scored on counts drawn from them.
+fitRate <- function(d, args, seed, length) {
+  rate <- constantRate(d$y, d$offset)
+  S <- 2000L
+  rows <- nrow(countTestRows(d))
+  c(
+    splitCountRows(d, array(rate$f, c(1L, S, rows))),
+    list(shape = array(rate$shape, c(1L, S, 1L)), se = rate$se)
+  )
+}
+
+# What the other two are fitted to: a missing value becomes the training rows'
+# median or commonest level, and so does a level they lack; a predictor with one
+# value goes.
+familiarRows <- function(d) {
+  test <- countTestRows(d)
+  train <- d$x
+  for (name in names(train)) {
+    x <- train[[name]]
+    if (is.numeric(x)) {
+      usual <- stats::median(x, na.rm = TRUE)
+      train[[name]][is.na(x)] <- usual
+      test[[name]][is.na(test[[name]])] <- usual
+    } else {
+      counted <- table(x)
+      usual <- names(counted)[which.max(counted)]
+      levels <- names(counted)[counted > 0L]
+      asKnown <- function(v) {
+        v <- as.character(v)
+        factor(ifelse(v %in% levels, v, usual), levels)
+      }
+      train[[name]] <- asKnown(x)
+      test[[name]] <- asKnown(test[[name]])
+    }
+    if (length(unique(train[[name]])) < 2L) {
+      train[[name]] <- NULL
+      test[[name]] <- NULL
+    }
+  }
+  names <- names(train)
+  train$outcome. <- d$y
+  train$offset. <- if (is.null(d$offset)) 0 else d$offset
+  test$offset. <- 0
+  list(train = train, test = test, names = names)
+}
+
+# Draws of the linear predictor at the rows of X, the coefficients' normal
+# approximation around their estimate.
+approximateDraws <- function(X, coefficients, covariance, seed, S = 2000L) {
+  e <- eigen(covariance, symmetric = TRUE)
+  root <- e$vectors %*% diag(sqrt(pmax(e$values, 0)), length(e$values))
+  noise <- withSeed(seed, matrix(rnorm(S * ncol(root)), S))
+  f <- tcrossprod(noise, X %*% root) +
+    rep(drop(X %*% coefficients), each = S)
+  array(f, c(1L, dim(f)))
+}
+
+fitLinearCounts <- function(d, args, seed, length) {
+  rows <- familiarRows(d)
+  formula <- stats::reformulate(c(rows$names, "offset(offset.)"), "outcome.")
+  fit <- MASS::glm.nb(formula, rows$train)
+  X <- stats::model.matrix(
+    stats::delete.response(stats::terms(fit)),
+    rows$test,
+    xlev = fit$xlevels
+  )
+  known <- !is.na(stats::coef(fit))
+  f <- approximateDraws(
+    X[, known, drop = FALSE],
+    stats::coef(fit)[known],
+    stats::vcov(fit, complete = FALSE),
+    seed
+  )
+  c(
+    splitCountRows(d, f),
+    list(shape = array(fit$theta, c(dim(f)[1:2], 1L)))
+  )
+}
+
+# A shrunken curve for each numeric predictor of more than 10 values, its size
+# limited where the rows are few for the number of curves; a random effect for a
+# factor of more than 2 levels.
+fitAdditiveCounts <- function(d, args, seed, length) {
+  rows <- familiarRows(d)
+  curved <- vapply(
+    rows$train[rows$names],
+    function(x) is.numeric(x) && length(unique(x)) > 10L,
+    NA
+  )
+  size <- max(4L, min(10L, nrow(rows$train) %/% (2L * max(sum(curved), 1L))))
+  terms <- vapply(
+    rows$names,
+    function(name) {
+      if (curved[[name]]) {
+        sprintf("s(%s, bs = \"ts\", k = %d)", name, size)
+      } else if (nlevels(rows$train[[name]]) > 2L) {
+        sprintf("s(%s, bs = \"re\")", name)
+      } else {
+        name
+      }
+    },
+    ""
+  )
+  fit <- mgcv::bam(
+    stats::reformulate(c(terms, "offset(offset.)"), "outcome."),
+    family = mgcv::nb(),
+    data = rows$train,
+    discrete = TRUE
+  )
+  f <- approximateDraws(
+    stats::predict(fit, rows$test, type = "lpmatrix"),
+    stats::coef(fit),
+    stats::vcov(fit),
+    seed
+  )
+  shape <- fit$family$getTheta(TRUE)
+  c(
+    splitCountRows(d, f),
+    list(shape = array(shape, c(dim(f)[1:2], 1L)))
   )
 }
 

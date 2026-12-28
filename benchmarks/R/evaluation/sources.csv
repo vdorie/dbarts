@@ -84,3 +84,5 @@
 "openml-46949","splits.arff","https://openml.org/api_splits/get/363693/Task_363693_splits.arff","8a404621daffccdca9198dbc2b6bdedb081b175f42d1d0a6c9448d58c7487ac8","CC BY 4.0"
 "openml-46923","data.arff","https://openml.org/data/v1/download/22125234/diamonds.arff","683a38a3d752c7fe7585e190342335e0025489d86707b7ddf948cd95c4d4abea","MIT License"
 "openml-46923","splits.arff","https://openml.org/api_splits/get/363631/Task_363631_splits.arff","1c6787392a313464d7715581f6edf94457b631cca24d37e7188edcf66f424853","MIT License"
+"motor","MTPL_data.csv","https://people.math.ethz.ch/~wueth/Lecture/MTPL_data.csv","f012c7576c78c60fbd3b46128dfdc349bd771423d71f17d8317327a9bd9eed42","none stated"
+"englert2024","sim-study-data.RData","https://raw.githubusercontent.com/jacobenglert/softbart-mixtures-paper/8d55bcb8ab85f712709b2eafc824afd1aa1486c0/sim-study/Params/sim-study-data.RData","71ed37c99686cdc798fe89fa4af37e605be9ce9a945323f679d2e9251e2fbbd1","none stated"

@@ -1,3 +1,83 @@
+## ------------------------------------------------------- the count list's own
+
+# A full study on the count list: every candidate and the default on the same
+# data sets of the same settings. Its entry in `protocols` is written with this
+# function and is committed, with its page, before its first fit. What is
+# compared in a pair is fixed by the list; the entry names only the pairs.
+#
+#   candidates  the arms set against the default, each named before a result of
+#               the study is seen
+#   among       whether the study also chooses among the candidates, which then
+#               are compared with each other as well
+#   hours       the core-hours expected, from a run of the size `timing`
+#   would       what would be recommended if a candidate did `better`, `worse`,
+#               better in some settings and worse in others (`mixed`), or no
+#               difference is detected (`none`); of `several` that did better,
+#               which
+#   page        its document, by its path in the repository
+#   cut         what is left out for the cost, in this order: "real", the real
+#               sets' training rows to 5,000, then "motor", its own to 5,000
+#   yardsticks  whether the familiar models run beside it, once a release
+countProtocol <- function(
+  candidates,
+  hours,
+  would,
+  page,
+  among = FALSE,
+  cut = character(),
+  yardsticks = FALSE
+) {
+  outcomes <- c("better", "worse", "mixed", "none")
+  outcomes <- c(outcomes, if (length(candidates) > 1L) "several")
+  if (!setequal(names(would), outcomes)) {
+    stop("`would` says what follows from each of: ", toString(outcomes))
+  }
+  if (!list(cut) %in% list(character(), "real", c("real", "motor"))) {
+    stop("a study cuts the real sets' rows first, then those of motor")
+  }
+  wrong <- vapply(
+    candidates,
+    function(a) {
+      is.null(arms[[a]]) || !"counts" %in% arms[[a]]$kinds || arms[[a]]$long
+    },
+    NA
+  )
+  familiar <- c("rate", "linear", "additive")
+  wrong <- wrong | candidates %in% c("default", familiar)
+  if (length(candidates) == 0L || any(wrong)) {
+    stop("no candidates for the count list: ", toString(candidates[wrong]))
+  }
+  names <- c("default", candidates, if (yardsticks) familiar)
+  settings <- countSettings(cut)
+  planned <- lapply(names, function(a) settings)
+  names(planned) <- names
+  list(
+    list = countList,
+    arms = planned,
+    candidates = candidates,
+    among = among,
+    hours = hours,
+    would = would,
+    page = page,
+    cut = cut
+  )
+}
+
+isCountProtocol <- function(protocol) identical(protocol$list, countList)
+
+# The pairs a study compares, all of them held together: each candidate with the
+# default and, where it also chooses among them, with each other.
+countPairs <- function(candidates, among = FALSE) {
+  pairs <- data.frame(arm = candidates, against = "default")
+  if (among && length(candidates) > 1L) {
+    two <- utils::combn(candidates, 2L)
+    pairs <- rbind(pairs, data.frame(arm = two[1L, ], against = two[2L, ]))
+  }
+  pairs
+}
+
+## --------------------------------------------------------- the questions
+
 # The protocols of the full size: for each question, the arms and the problems
 # each runs on, fixed before its first run. run.R runs nothing at the full size
 # that is not here, and compares nothing until all of it is there.
