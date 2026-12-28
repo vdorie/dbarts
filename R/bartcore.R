@@ -2637,12 +2637,12 @@ bartcoreSamplerSetData <- function(
     "$setData: "
   ))
 
-  oldData <- sampler$data
-  sampler$dataHeld <- samplerFrameData(
+  framed <- samplerFrameData(
     newData,
     !is.null(sampler$model@hazard.periods)
   )
-  tryResult <- tryCatch(
+  holdInterrupts({
+    # the engine takes the data first: refused, the record is left as it was
     .Call(
       C_dbarts_bartcore_setData,
       ptr,
@@ -2652,30 +2652,25 @@ bartcoreSamplerSetData <- function(
       choices$standardization,
       if (!is.null(mask)) as.double(mask),
       if (tooFew) TRUE
-    ),
-    error = function(e) {
-      sampler$dataHeld <- oldData
-      e
+    )
+    sampler$dataHeld <- framed
+    # the records are the sampler's, whatever the object handed in carried
+    sampler$dataHeld@missing.seen <-
+      .Call(C_dbarts_bartcore_getMissingSeen, ptr)
+    records <- .Call(C_dbarts_bartcore_derivedRecords, ptr, TRUE)
+    recordDerived(sampler, ptr, records)
+    sampler$control <- mirrorControl(
+      sampler$control,
+      sampler$model,
+      sampler$data
+    )
+    # the swap cleared whatever mask was in force; the data's own, which a
+    # sampler's data carry, goes in after it and moves no scale, the swap
+    # having read any it derived over the rows the mask keeps
+    if (!is.null(mask)) {
+      bartcoreSamplerSetActiveRows(sampler, mask, FALSE)
     }
-  )
-  if (inherits(tryResult, "error")) {
-    stop(tryResult)
-  }
-  # the records are the sampler's, whatever the object handed in carried
-  sampler$dataHeld@missing.seen <- .Call(C_dbarts_bartcore_getMissingSeen, ptr)
-  records <- .Call(C_dbarts_bartcore_derivedRecords, ptr, TRUE)
-  recordDerived(sampler, ptr, records)
-  sampler$control <- mirrorControl(
-    sampler$control,
-    sampler$model,
-    sampler$data
-  )
-  # the swap cleared whatever mask was in force; the data's own, which a
-  # sampler's data carry, goes in after it and moves no scale, the swap having
-  # read any it derived over the rows the mask keeps
-  if (!is.null(mask)) {
-    bartcoreSamplerSetActiveRows(sampler, mask, FALSE)
-  }
+  })
   # a derived range and a derived standardization are read as creation reads
   # them. Whether either had too little to read, and so was read from every
   # row, is the caller's to say, last: the record and the stored state are
@@ -3263,15 +3258,18 @@ bartcoreSamplerSetCutPoints <- function(sampler, cuts, column, splits) {
 
   # the engine re-quantizes the transient borrow of the current predictors
   ptr <- sampler$getPointer()
-  .Call(
-    C_dbarts_bartcore_setCutPoints,
-    ptr,
-    cuts,
-    column,
-    rawPredictorMatrix(dataPredictors(sampler$data)),
-    cutPointRuleCodes[[splits]]
-  )
-  recordDerived(sampler, ptr)
+  predictors <- rawPredictorMatrix(dataPredictors(sampler$data))
+  holdInterrupts({
+    .Call(
+      C_dbarts_bartcore_setCutPoints,
+      ptr,
+      cuts,
+      column,
+      predictors,
+      cutPointRuleCodes[[splits]]
+    )
+    recordDerived(sampler, ptr)
+  })
   invisible(NULL)
 }
 

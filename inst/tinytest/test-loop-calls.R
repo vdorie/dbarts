@@ -395,7 +395,7 @@ expect_error(framed$predict(rows), "missing values")
 
 fieldsOf <- function(sampler) {
   held <- as.environment(sampler)
-  list(held$dataHeld, held$modelHeld, held$control)
+  list(held$dataHeld, held$modelHeld, held$control, held$state)
 }
 # What is wrong with how 'call' holds interrupts on 'sampler', NULL where
 # nothing is: the engine is called while they are held, and all that R records
@@ -410,7 +410,14 @@ faultsOfHold <- function(sampler, call) {
     }
     for (frame in sys.calls()) {
       if (identical(frame[[1L]], quote(holdInterrupts))) {
-        entries <- grepl("^C_dbarts_bartcore_(set|update)", all.names(frame))
+        # the entry points that write, and the functions that call them
+        entries <- grepl(
+          paste0(
+            "^(C_dbarts_bartcore_(set|update|install)|installStateOnto|",
+            "writeLeafPrior|installForestDepth|bartcoreSetMoveSettings)"
+          ),
+          all.names(frame)
+        )
         callsEngine <<- callsEngine || any(entries)
       }
     }
@@ -458,13 +465,26 @@ onOne <- c(
       control <- s$control
       control@levelGibbs <- FALSE
       s$setControl(control)
+    },
+    setData = function(s) s$setData(dbartsData(x[n:1, ], rev(y))),
+    setCutPoints = function(s) s$setCutPoints(c(0.25, 0.5, 0.75), 1L),
+    setLeafPrior = function(s) s$setLeafPrior(normal(k = 3)),
+    setTreePrior = function(s) s$setTreePrior(power = 1.5),
+    setForestSd = function(s) s$setForest(sd = 0.5),
+    setForestDepth = function(s) s$setForest(base = 0.5),
+    setJointly = function(s) {
+      updatePredictorPerObservationJointly(list(s, build()), rev(x[, 3L]), "c")
     }
   )
 )
 onTwo <- list(
   setModel = calls$setModel,
   setBasis = function(s) s$setForestBasis(2L, factor(rev(z))),
-  setBasisWeights = function(s) s$setForestWeights(2L, rep_len(c(1, 2), n))
+  setBasisWeights = function(s) s$setForestWeights(2L, rep_len(c(1, 2), n)),
+  setLeafPrior = function(s) s$setLeafPrior(normal(k = 3)),
+  setTreePrior = function(s) s$setTreePrior(power = 1.5),
+  setForestSd = function(s) s$setForest(2L, sd = 0.5),
+  setForestAmplitude = function(s) s$setForest(2L, amplitude = fixed())
 )
 for (name in names(onOne)) {
   expect_null(faultsOfHold(build(), onOne[[name]]), info = name)
@@ -481,6 +501,32 @@ expect_null(faultsOfHold(fixedSigma, calls$setSigma))
 for (name in names(onTwo)) {
   expect_null(faultsOfHold(build(2L), onTwo[[name]]), info = name)
 }
+
+# a state taken back, and another sampler's trees taken
+sampler <- build()
+sampler$storeState()
+earlier <- sampler$state
+sampler$run(0L, 1L)
+sampler$storeState()
+expect_null(faultsOfHold(sampler, function(s) s$setState(earlier)))
+donor <- build()
+donor$run(0L, 3L)
+expect_null(faultsOfHold(
+  build(),
+  function(s) s$installTrees(donor, forceUpdate = TRUE)
+))
+
+heteroscedastic <- dbarts(
+  x,
+  y,
+  variance = varianceForest(n.trees = 3L),
+  n.trees = 8L,
+  control = dbartsControl(n.chains = 1L, n.threads = 1L, updateState = FALSE)
+)
+expect_null(faultsOfHold(
+  heteroscedastic,
+  function(s) s$setVarianceForest(base = 0.5)
+))
 
 counted <- function(family, counts) {
   sampler <- dbarts(

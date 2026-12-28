@@ -2246,15 +2246,21 @@ installDonorTrees <- function(
     samples <- coerceOrError(samples, "integer")
   }
   maps <- warmStartMaps(sampler, donor, donorState, door)
-  report <- .Call(
-    C_dbarts_bartcore_installForests,
-    ptr,
-    donorState,
-    samples,
-    rawPredictorMatrix(dataPredictors(sampler$data)),
-    force,
-    maps
-  )
+  predictors <- rawPredictorMatrix(dataPredictors(sampler$data))
+  holdInterrupts({
+    report <- .Call(
+      C_dbarts_bartcore_installForests,
+      ptr,
+      donorState,
+      samples,
+      predictors,
+      force,
+      maps
+    )
+    if (report$installed) {
+      sampler$storeState(ptr)
+    }
+  })
   report$lacked <- maps$lacked
   report$kindChanged <- maps$kindChanged
   # a forced install prunes the splits on a column whose kind changed, which
@@ -2267,9 +2273,6 @@ installDonorTrees <- function(
         list(message = paste0(text, "\n"), call = NULL)
       ))
     }
-  }
-  if (report$installed) {
-    sampler$storeState(ptr)
   }
   report
 }
@@ -4634,7 +4637,7 @@ dbartsSampler <- setRefClass(
         if (mixtureMoved || shiftMoved) {
           tryCatch(
             if (mixtureMoved && !setModelRefused(.self)) {
-              .self$setModel(modelHeld)
+              .self$setModel(model)
             } else {
               bartcoreSetMoveSettings(ptr, newControl, modelHeld)
             },
@@ -4654,7 +4657,10 @@ dbartsSampler <- setRefClass(
     },
     setModel = function(newModel) {
       "Sets the model object for the sampler to a new one, changing the numbers inside the model and refusing, by name and before anything is stored, a model of another structure. It takes power and base, the split probabilities, the leaf scale as k or sd (and a k drawn or held), the residual prior and a held residual sd, under the ordinary tree prior or DART alike; a split probability of zero on a column some chain's trees split on is refused, naming the column. It refuses a model of another response family (a Student-t error against a Gaussian one included), another kind of leaf or leaf covariate columns, a gp leaf's max.leaf.size, other interaction limits or blocks, DART against the ordinary tree prior, other columns a forest may split on, other monotone directions, a residual prior other than its own on a family with no residual scale (probit, logistic, ordinal, negative binomial, hazard), a chisq() residual prior of df 2 or below on a sampler whose variance forest has two or more trees, and a raw leaf specification whose k or sd does not resolve to the leaf hyperprior and prior scale the model carries; $setLeafPrior restates a leaf prior. It takes the Student-t degrees of freedom, a negative-binomial shape, a gp leaf's lengthscale and DART's own settings; a df, shape or DART concentration handed from held to drawn starts at the value in force, and a new lengthscale is refused on a sampler holding kept draws. A model stating no family, df or lengthscale keeps the sampler's. On a sampler of several forests or a multinomial one it takes the fitting function's level: a changed power or base reaches the forests with no basis that state none of their own, and the one such forest, or a multinomial model's category forests, those forests whatever they state; the leaf prior goes where setLeafPrior sends it; and the residual prior. A number a forest's record in the model states, a mean forest's own sd, power or base or the variance forest's power or base, is recorded as that forest's statement whatever its value, as a sampler created from the model holds it, so a later change of the level leaves it, and installed through the code setForest or setVarianceForest runs on that forest, the later write winning. So is a mean forest's coefficient prior (fixed(), normal() or student(df)), installed where it differs from the one in force with an sd the record states beside it in setForest's one call, checked before anything is written. A number or coefficient prior the record does not state, as a variance forest's depth copied from the mean forest's at creation, is left as it is, as are the parts of a shared prior total, which are set when a sampler is created; where one so kept differs from what a sampler created from the model would run, a message, once per session and of class dbartsSetModelKeptMessage (suppressMessages silences it), names it and, where one does, the setForest call that changes it. Split probabilities other than equal are refused by name. The sampler's own model, as after setResponse or setOffset, is always accepted. A new negative-binomial shape keeps the latents in force. This draws nothing; the next sweep draws the augmentation variables against the change. A larger sampler that changes data between sweeps is exact when it updates its own unknowns given the latents or with them integrated out, those that read the latents first, since from a change between sweeps on every sweep draws every row's latent afresh, at any weight (control@freshLatentsAfterChange; ?dbartsSampler says when it is safe to turn off); one that reads the latents while targeting the conditional without them is not exact in any order (see ?dbarts-embedding)."
-      # before the argument is read, which may be the sampler's own model
+      # the model is worked out before a fixed sigma set by the flat C API is
+      # taken in, which working it out can set: one left pending would go to
+      # the record at the next read and not to the engine
+      force(newModel)
       takeFlatSigma(.self, pointer)
       if (!inherits(newModel, "dbartsModel")) {
         stop("'model' must inherit from dbartsModel")
@@ -5513,10 +5519,7 @@ dbartsSampler <- setRefClass(
       # the fitting function's leaf prior on several forests, by the writer
       # $setModel shares
       if (amplitudes || multinomial) {
-        written <- setLeafPriorOnForests(.self, spec, expr)
-        if (!is.null(written)) {
-          selfEnv$model <- written
-        }
+        setLeafPriorOnForests(.self, spec, expr)
         if (resolveUpdateState(updateState, control)) {
           storeState()
         }
@@ -5524,8 +5527,10 @@ dbartsSampler <- setRefClass(
       }
       newModel <- restateLeafPrior(.self, spec, expr)
       ptr <- getPointer()
-      writeLeafPrior(.self, ptr, newModel)
-      selfEnv$model <- newModel
+      holdInterrupts({
+        writeLeafPrior(.self, ptr, newModel)
+        selfEnv$model <- newModel
+      })
       if (resolveUpdateState(updateState, control)) {
         storeState(ptr)
       }
@@ -5748,28 +5753,34 @@ dbartsSampler <- setRefClass(
           }
         }
       }
-      status <- installStateOnto(
-        .self,
-        ptr,
-        newState,
-        rawPredictorMatrix(dataPredictors(data)),
-        FALSE,
-        forceUpdate
-      )
-      # as in getPointer: an engine created bare is bound only after the
-      # install succeeds, so a refusal, or a state declined, leaves a dead
-      # pointer dead instead of live and unfitted, and leaves 'state' the one
-      # that is still installed
+      predictors <- rawPredictorMatrix(dataPredictors(data))
+      holdInterrupts({
+        status <- installStateOnto(
+          .self,
+          ptr,
+          newState,
+          predictors,
+          FALSE,
+          forceUpdate
+        )
+        # as in getPointer: an engine created bare is bound only after the
+        # install succeeds, so a refusal, or a state declined, leaves a dead
+        # pointer dead instead of live and unfitted, and leaves 'state' the
+        # one that is still installed
+        if (status != 0L) {
+          selfEnv$pointer <- ptr
+          # the field mirrors the one state the engine holds, after every
+          # install: one that was repaired, or went onto other cut points or
+          # weights than it records, or drew sides for missing values, or
+          # carried another number of kept draws than the sampler keeps,
+          # would otherwise be rebuilt by a copy or a reload from what the
+          # engine no longer holds
+          storeState(ptr)
+        }
+      })
       if (status == 0L) {
         return(FALSE)
       }
-      selfEnv$pointer <- ptr
-      # the field mirrors the one state the engine holds, after every install:
-      # one that was repaired, or went onto other cut points or weights than
-      # it records, or drew sides for missing values, or carried another number
-      # of kept draws than the sampler keeps, would otherwise be rebuilt by a
-      # copy or a reload from what the engine no longer holds
-      storeState(ptr)
       if (!forceUpdate) TRUE else invisible(NULL)
     },
     startThreads = function(n.threads = control@n.threads) {

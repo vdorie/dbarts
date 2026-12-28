@@ -84,32 +84,35 @@ updatePredictorPerObservationJointly <- function(
   }
 
   ptrs <- lapply(samplers, function(sampler) sampler$getPointer())
-  installed <- .Call(
-    C_dbarts_bartcore_updatePredictorPerObservationJointly,
-    ptrs,
-    lapply(samplers, function(sampler) namesOnlyData(sampler$data)),
-    x,
-    as.integer(columnIndices)
-  )
-
-  # the engine keeps no predictor matrix, so maintain each sampler's predictors
-  # R-side for the observations the shared scan installed; install by
-  # reference - each sampler merges its own slice of the shared installed
-  # mask into its old column
-  for (i in seq_along(samplers)) {
-    samplers[[i]]$dataHeld <- absorbPredictors(
-      samplers[[i]]$dataHeld,
-      installPredictorColumns(
-        dataPredictors(samplers[[i]]$data),
-        installed,
-        columnIndices[i],
-        x[installed]
-      ),
-      columnIndices[i]
+  columnData <- lapply(samplers, function(sampler) namesOnlyData(sampler$data))
+  holdInterrupts({
+    installed <- .Call(
+      C_dbarts_bartcore_updatePredictorPerObservationJointly,
+      ptrs,
+      columnData,
+      x,
+      as.integer(columnIndices)
     )
-    dropOutsideValues(samplers[[i]])
-    recordMissingSeen(samplers[[i]], ptrs[[i]])
-  }
+
+    # the engine keeps no predictor matrix, so maintain each sampler's predictors
+    # R-side for the observations the shared scan installed; install by
+    # reference - each sampler merges its own slice of the shared installed
+    # mask into its old column
+    for (i in seq_along(samplers)) {
+      samplers[[i]]$dataHeld <- absorbPredictors(
+        samplers[[i]]$dataHeld,
+        installPredictorColumns(
+          dataPredictors(samplers[[i]]$data),
+          installed,
+          columnIndices[i],
+          x[installed]
+        ),
+        columnIndices[i]
+      )
+      dropOutsideValues(samplers[[i]])
+      recordMissingSeen(samplers[[i]], ptrs[[i]])
+    }
+  })
 
   for (sampler in samplers) {
     if (resolveUpdateState(updateState, sampler$control)) {

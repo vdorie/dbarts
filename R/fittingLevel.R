@@ -711,8 +711,8 @@ withSizeRefusal <- function(sampler, door, expr) {
 ## $setLeafPrior on a sampler of several forests or a multinomial one: the
 ## restated leaf prior through levelLeafPrior, the writer $setModel shares,
 ## the forests' own sd unchanged. A bare normal() where no forest takes the
-## leaf prior is the default restated. Returns the model to store, or NULL
-## where nothing changes.
+## leaf prior is the default restated. Writes the engine and the sampler's
+## model, or neither where nothing changes.
 setLeafPriorOnForests <- function(sampler, spec, expr) {
   model <- sampler$model
   if (
@@ -723,7 +723,7 @@ setLeafPriorOnForests <- function(sampler, spec, expr) {
       is.null(spec@k) &&
       is.null(spec@prior.sd)
   ) {
-    return(NULL)
+    return(invisible(NULL))
   }
   if (samplerCarriesCounts(sampler)) {
     refuseMultinomialLeafPrior(spec)
@@ -738,18 +738,18 @@ setLeafPriorOnForests <- function(sampler, spec, expr) {
   }
   leaf <- levelLeafPrior(sampler, given, model, givenSds, "$setLeafPrior")
   if (!leaf$install) {
-    return(NULL)
+    return(invisible(NULL))
   }
-  withSizeRefusal(
-    sampler,
-    "$setLeafPrior",
-    .Call(
-      C_dbarts_bartcore_setFittingLeafPrior,
-      sampler$getPointer(),
-      leaf$model
+  ptr <- sampler$getPointer()
+  holdInterrupts({
+    withSizeRefusal(
+      sampler,
+      "$setLeafPrior",
+      .Call(C_dbarts_bartcore_setFittingLeafPrior, ptr, leaf$model)
     )
-  )
-  leaf$model
+    sampler$model <- leaf$model
+  })
+  invisible(NULL)
 }
 
 ## $setTreePrior: the stored model with the level changed, through $setModel's

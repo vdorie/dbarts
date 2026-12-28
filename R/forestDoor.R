@@ -723,47 +723,49 @@ writeForestDoor <- function(sampler, forest, given, supplied, updateState) {
       bartcoreSetMoveSettings(ptr, sampler$control, model)
     }
   }
-  tryCatch(
-    {
-      if (movesChanged) {
-        bartcoreSetMoveSettings(ptr, sampler$control, written)
-      }
-      if (depthChanged) {
-        installForestDepth(
-          ptr,
-          depthForests,
-          forestDepthHolder(written, if (multinomial) 1L else index)
-        )
-      }
-      if (coefficientChanged) {
-        # one engine call for the coefficient and an sd beside it, so every
-        # chain is checked for both before either is written
-        record <- written@forests[[index]]
-        .Call(
-          C_dbarts_bartcore_setForestCoefficient,
-          ptr,
-          index - 1L,
-          record@held.amplitude,
-          record@amplitude.df,
-          if (is.null(changed$sd)) NA_real_ else as.double(changed$sd)
-        )
-      } else if (!is.null(changed$sd)) {
-        if (length(model@forests) == 1L) {
-          writeLeafPrior(sampler, ptr, written)
-        } else {
-          .Call(C_dbarts_bartcore_setForestSd, ptr, index - 1L, changed$sd)
+  holdInterrupts({
+    tryCatch(
+      {
+        if (movesChanged) {
+          bartcoreSetMoveSettings(ptr, sampler$control, written)
         }
+        if (depthChanged) {
+          installForestDepth(
+            ptr,
+            depthForests,
+            forestDepthHolder(written, if (multinomial) 1L else index)
+          )
+        }
+        if (coefficientChanged) {
+          # one engine call for the coefficient and an sd beside it, so every
+          # chain is checked for both before either is written
+          record <- written@forests[[index]]
+          .Call(
+            C_dbarts_bartcore_setForestCoefficient,
+            ptr,
+            index - 1L,
+            record@held.amplitude,
+            record@amplitude.df,
+            if (is.null(changed$sd)) NA_real_ else as.double(changed$sd)
+          )
+        } else if (!is.null(changed$sd)) {
+          if (length(model@forests) == 1L) {
+            writeLeafPrior(sampler, ptr, written)
+          } else {
+            .Call(C_dbarts_bartcore_setForestSd, ptr, index - 1L, changed$sd)
+          }
+        }
+      },
+      error = function(e) {
+        undo()
+        stop(e)
       }
-    },
-    error = function(e) {
-      undo()
-      stop(e)
+    )
+    if (coefficientChanged) {
+      written <- modelWithStatedSd(sampler, written, index, ptr)
     }
-  )
-  if (coefficientChanged) {
-    written <- modelWithStatedSd(sampler, written, index, ptr)
-  }
-  sampler$model <- written
+    sampler$model <- written
+  })
   if (resolveUpdateState(updateState, sampler$control)) {
     sampler$storeState(ptr)
   }
@@ -838,12 +840,16 @@ writeVarianceForestDoor <- function(sampler, given, supplied, updateState) {
   movesChanged <- any(forestMoveNames %in% names(changed))
   if (movesChanged) {
     written <- modelWithMoves(written, NULL, changed)
-    bartcoreSetMoveSettings(ptr, sampler$control, written)
   }
-  if (any(c("power", "base") %in% names(changed))) {
-    installForestDepth(ptr, -1L, written@variance)
-  }
-  sampler$model <- written
+  holdInterrupts({
+    if (movesChanged) {
+      bartcoreSetMoveSettings(ptr, sampler$control, written)
+    }
+    if (any(c("power", "base") %in% names(changed))) {
+      installForestDepth(ptr, -1L, written@variance)
+    }
+    sampler$model <- written
+  })
   if (resolveUpdateState(updateState, sampler$control)) {
     sampler$storeState(ptr)
   }

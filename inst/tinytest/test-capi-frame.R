@@ -760,6 +760,34 @@ sampler$setModel(own)
 expect_identical(sampler$getSigmas(), 1)
 expect_identical(sampler$copy()$getSigmas(), 1)
 
+# a set made while $setModel's model is worked out is replaced by the model,
+# as one made before the call is
+for (readFirst in c(TRUE, FALSE)) {
+  sampler <- makeFixed()
+  own <- sampler$model
+  sampler$setModel({
+    if (!readFirst) {
+      own@tree.prior@power <- 3
+    }
+    setFlatSigma(sampler, 2)
+    own
+  })
+  expect_identical(sampler$getSigmas(), 1)
+  expect_identical(fixedSigmaOf(sampler), 1)
+  expect_identical(sampler$copy()$getSigmas(), 1)
+}
+# and $setControl, which rewrites the model, keeps a set not yet read
+sampler <- makeFixed()
+control <- sampler$control
+control@proposal.probs <- dbartsControl(
+  proposal.probs = c(birth_death = 0.6, swap = 0.1, change = 0.3, birth = 0.5)
+)@proposal.probs
+setFlatSigma(sampler, 2)
+sampler$setControl(control)
+expect_identical(sampler$getSigmas(), 2)
+expect_identical(fixedSigmaOf(sampler), 2)
+expect_identical(sampler$copy()$getSigmas(), 2)
+
 # the set does nothing in R: the model shows it from its next read, and a save
 # made before any read holds what was last stored
 sampler <- makeFixed()
