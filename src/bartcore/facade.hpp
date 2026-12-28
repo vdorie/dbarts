@@ -616,8 +616,8 @@ public:
   /// weights jointly with the trees, from their prior.
   virtual PriorHyperparameterDraw sampleHyperparametersFromPrior(
       std::size_t maxForestAttempts) = 0;
-  /// Sampler::growFromRoot, a stop leaving each chain between two trees and
-  /// valid to run.
+  /// Sampler::growFromRoot, a stop leaving each chain grown in part or to its
+  /// end, and valid to run.
   virtual void growFromRoot(std::size_t numSweeps,
                             const std::function<bool()>& pollInterrupt) = 0;
   /// One nothing interrupts.

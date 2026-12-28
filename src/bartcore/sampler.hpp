@@ -174,8 +174,12 @@ void spawnWorkers(std::vector<std::thread>& workers, std::size_t numWorkers,
 /// wakes the caller, so the call returns then and not at the next poll. The
 /// first exception a body throws, or a failed spawn, sets \p canceled too and
 /// is rethrown here after the join.
+///
+/// Returns whether \p canceled is set. The poll has then taken the user's
+/// interrupt, which no later one will see, and the bodies may all have ended
+/// without reading the flag, so only the caller can pass the interrupt on.
 template <typename Body, typename WhileWaiting>
-void runWorkers(std::size_t numWorkers, const Body& body,
+[[nodiscard]] bool runWorkers(std::size_t numWorkers, const Body& body,
                 std::atomic<bool>& canceled,
                 const std::function<bool()>& pollInterrupt,
                 WhileWaiting&& whileWaiting) {
@@ -232,6 +236,7 @@ void runWorkers(std::size_t numWorkers, const Body& body,
   for (std::thread& worker : workers) worker.join();
   whileWaiting();
   if (firstError) std::rethrow_exception(firstError);
+  return canceled.load(std::memory_order_relaxed);
 }
 
 /// The sampler proper, behind SamplerBase: a shared column store and one or
@@ -718,10 +723,10 @@ public:
                               onDrawPtr))
             cancelFlag.store(true, std::memory_order_relaxed);
       };
-      runWorkers(numWorkers, runChains, cancelFlag, pollInterrupt, [&]() {
-        if (options_.verbose) progress.flush();
-      });
-      canceled = cancelFlag.load(std::memory_order_relaxed);
+      canceled =
+        runWorkers(numWorkers, runChains, cancelFlag, pollInterrupt, [&]() {
+          if (options_.verbose) progress.flush();
+        });
     }
 
     if (callbackStop != nullptr) *callbackStop = relay.stop;
@@ -966,7 +971,7 @@ public:
   ///
   /// pollInterrupt, if set, is called on the caller's thread alone: before the
   /// first slab and, inline, between two slabs once enough traversals have gone
-  /// by (RefreshPoll::chargeRows), or about every 0.1 seconds of the wait for
+  /// by (InterruptPoll::chargeRows), or about every 0.1 seconds of the wait for
   /// the workers, who stop at their next slab. An answer of true leaves here as
   /// Interrupted, out then holding some slabs and not others.
   template <typename Body>
@@ -1002,10 +1007,10 @@ public:
       begin = end;
     }
 
-    std::atomic<bool> canceled(pollInterrupt && pollInterrupt());
+    bool canceled = pollInterrupt && pollInterrupt();
     if (numWorkers == 1) {
       PredictScratch scratch;
-      RefreshPoll poll;
+      InterruptPoll poll;
       if (pollInterrupt) poll.set(&pollInterrupt);
       for (size_t slab = 0; slab < numSlabs && !canceled; ++slab) {
         body(slab, scratch);
@@ -1013,6 +1018,7 @@ public:
       }
     } else {
       std::vector<PredictScratch> scratch(numWorkers);
+      std::atomic<bool> cancelFlag(canceled);
       // worker w's block starts after every earlier worker's, the first
       // `remainder` of which carry one extra slab
       auto replayBlock = [&](size_t w) {
@@ -1020,7 +1026,8 @@ public:
         size_t end = begin + base + (w < remainder ? 1 : 0);
         try {
           for (size_t slab = begin;
-               slab < end && !canceled.load(std::memory_order_relaxed); ++slab)
+               slab < end && !cancelFlag.load(std::memory_order_relaxed);
+               ++slab)
             body(slab, scratch[w]);
         } catch (const std::bad_alloc&) {
           throw PredictionOutOfMemory();
@@ -1029,7 +1036,8 @@ public:
                                    error.what());
         }
       };
-      runWorkers(numWorkers, replayBlock, canceled, pollInterrupt, []() {});
+      canceled = runWorkers(numWorkers, replayBlock, cancelFlag, pollInterrupt,
+                            []() {});
     }
     if (canceled) throw Interrupted("the prediction was interrupted");
   }
@@ -2348,8 +2356,9 @@ public:
   /// vector leaves; the R surface refuses them).
   ///
   /// pollInterrupt, if set, is asked on the caller's thread whether to stop, and
-  /// the call then throws Interrupted, each chain stopped between two trees and
-  /// valid to run from there.
+  /// the call then throws Interrupted, each chain stopped part way
+  /// (Chain::growForestFromRoot) or grown to its end, and valid to run from
+  /// there.
   void growFromRoot(size_t numSweeps,
                     const std::function<bool()>& pollInterrupt) override {
     size_t numChains = chains_.size();
@@ -2362,16 +2371,18 @@ public:
     }
 
     // a chain told to stop leaves its sweep by Interrupted, which runWorkers
-    // rethrows here
-    std::atomic<bool> canceled(false);
-    const std::function<bool()> workerCancel = [&canceled]() {
-      return canceled.load(std::memory_order_relaxed);
+    // rethrows here; where every chain was on its last tree none is left to
+    // see the flag
+    std::atomic<bool> cancelFlag(false);
+    const std::function<bool()> workerCancel = [&cancelFlag]() {
+      return cancelFlag.load(std::memory_order_relaxed);
     };
     auto growChains = [&](size_t w) {
       for (size_t c = w; c < numChains; c += numWorkers)
         chains_[c]->growForestFromRoot(numSweeps, c, &workerCancel);
     };
-    runWorkers(numWorkers, growChains, canceled, pollInterrupt, []() {});
+    if (runWorkers(numWorkers, growChains, cancelFlag, pollInterrupt, []() {}))
+      throw Interrupted(Chain<L, ResidT>::growStopped);
   }
 
   /// Info dump of forest forestIndex; the per-node output format is R-visible

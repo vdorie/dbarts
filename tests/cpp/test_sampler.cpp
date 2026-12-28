@@ -1822,7 +1822,7 @@ static void testWeightedLogistic(ext_rng* rng) {
 
 // A cancel polled inside a Polya-Gamma latent refresh stops the sweep there.
 // The rows are drawn by the sum of their units, forced, and every row's count
-// is about half RefreshPoll::pollDraws, so the cancel's second call - the
+// is about half InterruptPoll::pollDraws, so the cancel's second call - the
 // first is the sweep's own - falls in the refresh's third row. Logistic and
 // a fixed nbinom shape keep rows 0 and 1 at this sweep's draw and the rest
 // at the previous one; a drawn nbinom shape puts the whole refresh back. The
@@ -2583,7 +2583,7 @@ static void testPredictFanOutInterrupt() {
     try {
       // a slab of as many traversals as fall between two polls
       sampler.fanOutPredictSlabs(
-        numSlabs, numThreads, numSlabs * RefreshPoll::pollDraws, stopAtSecond,
+        numSlabs, numThreads, numSlabs * InterruptPoll::pollDraws, stopAtSecond,
         [&](size_t, PredictScratch&) {
           while (numThreads > 1 && !answered.load() &&
                  std::chrono::steady_clock::now() < deadline)
@@ -2605,6 +2605,85 @@ static void testPredictFanOutInterrupt() {
   printf("ok: predict fan-out interrupt\n");
 }
 
+/// A chain's generator that holds its first draw until the poll has answered
+/// that the user asked to stop, or for 10 seconds where it never does.
+struct HeldUniforms {
+  std::atomic<bool>* answered;
+  std::uint_least32_t state;
+
+  static double next(void* self) {
+    HeldUniforms& held = *static_cast<HeldUniforms*>(self);
+    const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (!held.answered->load() &&
+           std::chrono::steady_clock::now() < deadline)
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    held.state = held.state * 1664525u + 1013904223u;
+    return (held.state + 0.5) / 4294967296.0;
+  }
+};
+
+// The poll takes the user's interrupt while every worker is on its last body,
+// or its chain on its last tree, so that none reads the flag again: what waits
+// for them must still say that it was stopped.
+static void testInterruptInLastBody() {
+  std::atomic<bool> answered(false), canceled(false);
+  const std::function<bool()> stop = [&]() {
+    answered.store(true);
+    return true;
+  };
+  std::atomic<size_t> ended(0);
+  const bool stopped = runWorkers(
+    2,
+    [&](size_t) {
+      const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(10);
+      while (!answered.load() && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      ended.fetch_add(1);
+    },
+    canceled, stop, []() {});
+  check(stopped && ended.load() == 2,
+        "workers that end without reading the flag: the wait says it was set");
+
+  const size_t n = 200, numChains = 2;
+  std::vector<double> x, y;
+  makeMutationData(x, y, n);
+  answered.store(true);  // held from the grow on, not while it is made
+  HeldUniforms held[numChains];
+  std::vector<ext_rng*> rngs;
+  for (size_t c = 0; c < numChains; ++c) {
+    held[c] = {&answered, 77u + static_cast<std::uint_least32_t>(c)};
+    ext_rng_userFunction uniform;
+    uniform.f.stateful = &HeldUniforms::next;
+    uniform.state = &held[c];
+    rngs.push_back(ext_rng_create(EXT_RNG_ALGORITHM_USER_UNIFORM, &uniform));
+  }
+  SamplerOptions options;
+  options.numTrees = 1;
+  options.numChains = options.numThreads = numChains;
+  ConstantLeafSampler sampler(x.data(), y.data(), n, 2, nullptr, nullptr,
+                              ResponseFamily::gaussian, 1.0, 3.0,
+                              0.37804942330213542, options, rngs.data());
+  answered.store(false);
+  std::string message;
+  try {
+    sampler.growFromRoot(1, stop);
+  } catch (const Interrupted& error) {
+    message = error.what();
+  }
+  check(message == "the warm start was interrupted",
+        "a grow whose every chain is on its last tree: the interrupt is raised");
+  check(answered.load() && totalsAreTheTrees(sampler, 1e-9),
+        "a grow stopped at its last trees: the chains are whole");
+  Results none;
+  sampler.run(1, 0, none);
+  check(totalsAreTheTrees(sampler, 1e-9),
+        "a grow stopped at its last trees: the sampler runs on");
+  for (size_t c = numChains; c > 0; --c) ext_rng_destroy(rngs[c - 1]);
+  printf("ok: interrupt in the last body\n");
+}
+
 // The prior draws and the grow from the root told to stop part way. Two
 // chains of enough trees that the poll falls due inside the first: that chain
 // is drawn in part, a serial call leaves the second as it was, and both are
@@ -2616,24 +2695,26 @@ static void testPriorDrawInterrupt() {
   makeMutationData(x, y, n);
   struct Step {
     const char* name;
-    void (*call)(ConstantLeafSampler&, const std::function<bool()>&);
+    void (*call)(ConstantLeafSampler&, size_t numSweeps,
+                 const std::function<bool()>&);
   };
   const Step steps[] = {
     {"tree draw from the prior",
-     [](ConstantLeafSampler& s, const std::function<bool()>& poll) {
+     [](ConstantLeafSampler& s, size_t, const std::function<bool()>& poll) {
        s.sampleTreesFromPrior(poll);
      }},
     {"leaf draw from the prior",
-     [](ConstantLeafSampler& s, const std::function<bool()>& poll) {
+     [](ConstantLeafSampler& s, size_t, const std::function<bool()>& poll) {
        s.sampleNodeParametersFromPrior(poll);
      }},
     {"variance forest draw from the prior",
-     [](ConstantLeafSampler& s, const std::function<bool()>& poll) {
+     [](ConstantLeafSampler& s, size_t, const std::function<bool()>& poll) {
        s.sampleVarianceForestFromPrior(poll);
      }},
     {"grow from the root",
-     [](ConstantLeafSampler& s, const std::function<bool()>& poll) {
-       s.growFromRoot(2, poll);
+     [](ConstantLeafSampler& s, size_t numSweeps,
+        const std::function<bool()>& poll) {
+       s.growFromRoot(numSweeps, poll);
      }}};
   for (size_t numThreads : {size_t(1), numChains})
     for (const Step& step : steps) {
@@ -2663,26 +2744,27 @@ static void testPriorDrawInterrupt() {
       auto unasked = make(), asked = make(), told = make();
       SamplerStateData before, after, expected;
       told->getState(before);
-      step.call(*unasked, {});
-      step.call(*asked, []() { return false; });
+      step.call(*unasked, 2, {});
+      step.call(*asked, 2, []() { return false; });
       unasked->getState(expected);
       asked->getState(after);
       check(statesIdentical(after, expected),
             (name + ": a poll that never stops it moves nothing").c_str());
 
-      // the first poll of a serial call is due inside the first chain; a
-      // threaded one is first asked 0.1 seconds in, if it still runs
+      // the first poll of a serial call is due inside the first chain; the
+      // threaded grow, made of enough sweeps to outlast the first wait, is
+      // asked 0.1 seconds in, both its chains then under way
       bool stopped = false;
       try {
-        step.call(*told, []() { return true; });
+        step.call(*told, 2000, []() { return true; });
       } catch (const Interrupted&) {
         stopped = true;
       }
       told->getState(after);
       const bool serial =
         numThreads == 1 || std::strcmp(step.name, "grow from the root") != 0;
+      check(stopped, (name + ": the poll stops it").c_str());
       if (serial) {
-        check(stopped, (name + ": the poll stops it").c_str());
         check(!sameFlatTrees(before.chains[0].forests[0].trees,
                              after.chains[0].forests[0].trees) ||
                 !sameFlatTrees(before.chains[0].varianceTrees,
@@ -19697,6 +19779,7 @@ void runSamplerTests(ext_rng* rng) {
   testPredictThreadPartition();
   testPredictFanOutRethrowsWorkerFailure();
   testPredictFanOutInterrupt();
+  testInterruptInLastBody();
   testPriorDrawInterrupt();
   testSetData(rng);
   testSetResponseScaleLock(rng);

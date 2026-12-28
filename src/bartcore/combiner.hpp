@@ -1259,7 +1259,7 @@ struct ForestCombiner {
   }
 
 protected:
-  RefreshPoll refreshPoll_;
+  InterruptPoll refreshPoll_;
 };
 
 /// BCF's combiner: a prognostic forest mu (forest 0) and a

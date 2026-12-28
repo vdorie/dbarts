@@ -8835,7 +8835,7 @@ static bool drawAugmentationDistributions(ext_rng* rng,
                                           double* result) {
   using AL = AugmentationDistribution;
   const std::function<bool()> interrupted = bartcore_host::userInterrupted;
-  bartcore::RefreshPoll poll;
+  bartcore::InterruptPoll poll;
   poll.set(&interrupted);
   for (size_t i = 0; i < in.numObservations; ++i) {
     double psi = in.fit[i] + (in.offset != NULL ? in.offset[i] : 0.0);
@@ -10743,7 +10743,7 @@ void gatherTrees(bartcore::SamplerBase& sampler, const size_t* chainIndices,
     store.types.data());
   std::string directionsScratch;
   const std::function<bool()> interrupted = bartcore_host::userInterrupted;
-  bartcore::RefreshPoll poll;
+  bartcore::InterruptPoll poll;
   poll.set(&interrupted);
   // the mask side channel exists only for pooled columns (past 63 levels)
   bool anyPooled = false;

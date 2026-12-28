@@ -1477,7 +1477,8 @@ dbarts_status dbarts_sampler_run(dbarts_sampler* sampler, size_t numBurnIn,
 /// DBARTS_FAILED where every draw of a tree left an empty leaf, and
 /// DBARTS_INTERRUPTED where, under R, the user's interrupt or a time limit
 /// stopped it between two trees. After either, and after DBARTS_OUT_OF_MEMORY,
-/// the trees already drawn stand and drawing again, or a run, is valid.
+/// the trees already drawn stand, the one being drawn is a single leaf at 0,
+/// the rest are as they were, and drawing again, or a run, is valid.
 dbarts_status dbarts_sampler_sampleTreesFromPrior(dbarts_sampler* sampler);
 
 /// Registers a per-draw observer, or clears one with a null fn. fn and context
@@ -1678,7 +1679,9 @@ dbarts_status dbarts_sampler_getLatents(const dbarts_sampler* sampler,
 /// is reduced across threads.
 ///
 /// DBARTS_INTERRUPTED: under R a call on the main R thread checks for the user's
-/// interrupt, and for a time limit, between two draws of the fits.
+/// interrupt, and for a time limit, between two draws of the fits. The check
+/// can run R code and allocate, so every R object the caller holds across the
+/// call, the one out points into among them, must be protected.
 ///
 /// After any other failure, an interrupt among them, the sampler is unchanged
 /// and out holds nothing to read.

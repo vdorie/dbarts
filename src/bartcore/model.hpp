@@ -4553,14 +4553,16 @@ struct RefreshCanceled : std::exception {
   }
 };
 
-/// A call's cancel function as a Polya-Gamma refresh polls it: once every
-/// pollDraws draws, about 3 to 8 ms of them, and through the run's own
-/// throttle, so the host is asked no more often than between sweeps and a
-/// worker chain reads only the run's cancel flag. It draws nothing and reads
-/// no clock between polls, so a refresh that is not stopped takes exactly the
-/// draws it would take without it. Null where nothing is to be polled. The
-/// prior draws, the grow sweeps and the predictions poll by it too (chargeRows).
-class RefreshPoll {
+/// Spaces the polls of a call's cancel function inside a long block of work: a
+/// Polya-Gamma refresh, which counts its draws, and a prior draw, a grow sweep,
+/// a prediction and a listing of trees, which count the rows they pass over
+/// (chargeRows). It polls once every pollDraws, about 3 to 8 ms of a refresh,
+/// and in a run through the run's own throttle, so the host is asked no more
+/// often than between sweeps and a worker chain reads only the run's cancel
+/// flag. It draws nothing and reads no clock between polls, so a call that is
+/// not stopped takes exactly the draws it would take without it. Null where
+/// nothing is to be polled.
+class InterruptPoll {
 public:
   static constexpr long pollDraws = 1L << 16;
 
@@ -4992,7 +4994,7 @@ protected:
     rowMarks_[i] = 0;
   }
 
-  RefreshPoll refreshPoll_;
+  InterruptPoll refreshPoll_;
 
 private:
   std::vector<std::uint8_t> rowMarks_;

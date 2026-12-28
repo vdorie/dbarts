@@ -212,9 +212,9 @@ even where no allocation is visible. Take the raw `double*` out beforehand.
 
 **Interrupts are dead for the duration of a call.** The main thread's poll
 sets a cancel flag workers read at the TOP of the next sweep, so a hung
-callback never reaches that read while the main thread stays in
-`chainsDone.wait_for`: the session hangs with no Ctrl-C. Inline, the callback
-runs ON the main thread and no poll happens at all.
+callback never reaches that read while the main thread waits in
+[`runWorkers`](../../src/bartcore/sampler.hpp): the session hangs with no
+Ctrl-C. Inline, the callback runs ON the main thread and no poll happens at all.
 
 **Return value, errors, and what a stop costs.** `int`, nonzero to stop -
 with the plumbing specified, because today none exists: the worker lambda in

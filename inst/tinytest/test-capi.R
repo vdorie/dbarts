@@ -713,7 +713,11 @@ file.copy(
   file.path(throwingDir, "throwing.cpp")
 )
 writeLines(
-  sprintf('PKG_CPPFLAGS = -I"%s"', includeDir),
+  c(
+    sprintf('PKG_CPPFLAGS = -I"%s"', includeDir),
+    "PKG_CXXFLAGS = -pthread",
+    "PKG_LIBS = -pthread"
+  ),
   file.path(throwingDir, "Makevars")
 )
 throwingLib <- compileCapiSource(
@@ -3556,6 +3560,15 @@ local({
     "the prediction was interrupted"
   )
   expect_identical(CALL("capi_predict", ptr, x, NULL), before)
+  # a prediction on a thread that is not R's asks nothing of R: it runs to its
+  # end, and the interrupt is still there for the next one that asks
+  expect_identical(THROW("throwing_predict", ptr, x, FALSE), before)
+  setInterruptAfter(1L)
+  offThread <- THROW("throwing_predict", ptr, x, TRUE)
+  onThread <- THROW("throwing_predict", ptr, x, FALSE)
+  setInterruptAfter(0L)
+  expect_identical(offThread, before)
+  expect_identical(onThread, statusConstants[["DBARTS_INTERRUPTED"]])
   expect_identical(
     stopped(CALL("capi_sample_trees_from_prior", ptr)),
     c("interrupt", "condition")

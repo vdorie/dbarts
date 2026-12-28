@@ -160,6 +160,45 @@ for (name in names(draws)) {
   expect_identical(s$run(0L, 1L), twin$run(0L, 1L), info = name)
 }
 
+# Under blocks() a stop leaves trees that each keep to one group's columns, and
+# fits that are the trees' own.
+partition <- list("a", c("b", "c"))
+keepsToBlocks <- function(s) {
+  splits <- subset(s$getTrees(), var > 0L)
+  block <- ifelse(splits$var == 1L, 1L, 2L)
+  nrow(splits) > 0L &&
+    all(
+      tapply(block, splits[c("chain", "tree")], function(b) {
+        length(unique(b)) == 1L
+      }),
+      na.rm = TRUE
+    )
+}
+for (name in c("trees", "leaves", "grow")) {
+  s <- dbarts(
+    x,
+    y,
+    n.trees = 200L,
+    control = dbartsControl(
+      n.chains = 2L,
+      n.threads = 1L,
+      updateState = FALSE,
+      seed = 13L
+    ),
+    blocks = blocks(partition, trees.per.group = c(50L, 150L))
+  )
+  invisible(s$run(5L, 1L))
+  before <- s$getTrees()
+  expect_identical(interrupted(draws[[name]](s)), isInterrupt, info = name)
+  expect_false(identical(s$getTrees(), before), info = name)
+  expect_true(keepsToBlocks(s), info = name)
+  train <- s$run(0L, 1L)$train[, 1L, ]
+  expect_equal(s$predict(x), train, info = name)
+  expect_true(keepsToBlocks(s), info = name)
+  s$storeState()
+  expect_equal(s$copy()$predict(x), train, info = name)
+}
+
 # a prior predictive draw makes its own sampler and leaves this one alone
 s <- make()
 twin <- make()
@@ -180,14 +219,12 @@ expect_identical(
   isInterrupt
 )
 
-# A time limit is an error in its own words, not an interrupt. The poll asks R
-# at most every 50 ms, so the calls are repeated until one is stopped.
+# A time limit is an error in its own words, not an interrupt. One call that
+# outlasts it, so that the poll and not R's own evaluator meets it.
 timedOut <- tryCatch(
   {
     setTimeLimit(elapsed = 0.2, transient = TRUE)
-    repeat {
-      .Call(dbarts:::C_dbarts_bartcore_sampleTreesFromPrior, s$getPointer())
-    }
+    s$growFromRoot(2000L)
   },
   interrupt = function(cond) "an interrupt",
   error = conditionMessage
