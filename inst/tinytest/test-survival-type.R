@@ -47,10 +47,11 @@ expect_equal(
   character(0L)
 )
 
-# ---- the arguments: 'times' follows every argument there was
+# ---- the arguments: 'times' follows every argument there was, save predict's
+# n.threads, which stays last
 expect_identical(
-  tail(names(formals(dbarts:::predict.bart)), 2L),
-  c("times", "...")
+  tail(names(formals(dbarts:::predict.bart)), 3L),
+  c("times", "n.threads", "...")
 )
 expect_identical(
   tail(names(formals(dbarts:::extract.bart)), 2L),

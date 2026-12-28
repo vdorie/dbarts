@@ -49,8 +49,8 @@ bartBT(
     forest = NULL,
     bases = NULL,
     na.action = dbarts::na.keepPredictors,
-    n.threads,
     times = NULL,
+    n.threads,
     \dots)
 
 \method{print}{bart}(x, \dots)

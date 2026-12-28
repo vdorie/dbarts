@@ -1453,8 +1453,8 @@ predict.bart <- function(
   forest = NULL,
   bases = NULL,
   na.action = dbarts::na.keepPredictors,
-  n.threads = object$fit$control@n.threads,
   times = NULL,
+  n.threads = object$fit$control@n.threads,
   ...
 ) {
   combineChains <- checkCombineChains(combineChains)
