@@ -12033,6 +12033,13 @@ The rule: where every term the fit reads is a plain column, new rows given as a 
 Not built (board: frame-by-name). See also: [dec-B987], [dec-B1088].
 Record: scratch/close-out-2026-12-27/rulings.md; check/C26.md and check/predict-plain.R there. Marked: ruled by the maintainer, 2026-12-27. [dec-B1089]
 
+**stan4bart stops on a bart() inside another function, or multiplied by a variable, and says what to write**
+`log(bart(x))` fits `bart(log(x))` with no message, on 0.0-13 and main alike; `pmin(bart(x), 1)` drops the 1; `ifelse(u > .5, bart(x), 0)` fits `bart(x)` for every row beside an effect of `u > .5` (sigma 1.10 for a true .30 in a test); `u * bart(z)` fits `u + bart(z)`. brms, mgcv and lme4 stop on their own special terms inside log(). The builder of dec-A714 to dec-A721 had left it as it was. Shown: (a) keep; (b) stop and explain, for functions around bart() and for `:`, `*`, `/` and `^`, recommended; (c) fit as now, with a warning that says what was fitted. The maintainer, 2026-12-27: "(b). Out of curiosity, would it make sense to support the model as written?"
+The rule: (b). The alternatives were (a) and (c). The cost is a small check, and that a script with such a term stops.
+The coordinator's reading: a column named `bart` written plainly, which main drops with no message, becomes a term like any other in the same change.
+Not built (board: stan4bart-bart-inside).
+Record: scratch/close-out-2026-12-27/rulings.md; check/C9.md there. Marked: ruled by the maintainer, 2026-12-27. [dec-B1090]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
