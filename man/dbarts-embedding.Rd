@@ -189,10 +189,10 @@
     that the session turns into an error, as \code{options(warn = 2)} does. A package that calls
     through the header's stubs is warned, when it is compiled, of a status it does not look at; only
     \code{dbarts_sampler_destroy}'s may be ignored.
-    An interrupt ends a run with \code{DBARTS_INTERRUPTED}, which
-    \code{DBARTS_R_CHECK} raises as R's interrupt condition (not an error: \code{try()} lets it
-    through). The sampler stays usable, the results of that call are to be discarded, and a pass over
-    the trees is possibly partly applied. A run also warns of a slow monotone leaf-order count once
+    An interrupt ends a run, a prediction or a draw of the trees from their prior with
+    \code{DBARTS_INTERRUPTED}, which \code{DBARTS_R_CHECK} raises as R's interrupt condition (not an
+    error: \code{try()} lets it through). The sampler stays usable, the results of that call are to
+    be discarded, and a pass over the trees is possibly partly applied. A run also warns of a slow monotone leaf-order count once
     per sampler. Everything else in the table above - the
     predictor and weight channels, the active-row mask, the state round trip, tree extraction, the
     multi-forest surface - is an R method on the same object, and the two views drive one engine.

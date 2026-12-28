@@ -3517,6 +3517,56 @@ again <- gibbsRun(hookSampler(2L, 2L), 6L, FALSE)
 expect_identical(again$train, reference$train)
 expect_identical(again$sigma, reference$sigma)
 
+# so do a prediction, which leaves the sampler as it was, and the draw of the
+# trees from their prior, which polls once 65,536 rows have gone by
+local({
+  n <- 400L
+  x <- matrix(runif(n * 2L), n, 2L)
+  sampler <- dbarts(
+    x,
+    x[, 1L] + rnorm(n),
+    n.trees = 200L,
+    control = dbartsControl(
+      n.chains = 1L,
+      n.threads = 1L,
+      updateState = FALSE,
+      seed = 7L
+    )
+  )
+  invisible(sampler$run(5L, 1L))
+  ptr <- sampler$getPointer()
+  stopped <- function(expr) {
+    on.exit(setInterruptAfter(0L))
+    setInterruptAfter(1L)
+    tryCatch(
+      {
+        expr
+        "not interrupted"
+      },
+      interrupt = function(cond) class(cond)
+    )
+  }
+  before <- CALL("capi_predict", ptr, x, NULL)
+  expect_identical(
+    stopped(CALL("capi_predict", ptr, x, NULL)),
+    c("interrupt", "condition")
+  )
+  expect_identical(
+    CALL("capi_last_message"),
+    "the prediction was interrupted"
+  )
+  expect_identical(CALL("capi_predict", ptr, x, NULL), before)
+  expect_identical(
+    stopped(CALL("capi_sample_trees_from_prior", ptr)),
+    c("interrupt", "condition")
+  )
+  expect_identical(
+    CALL("capi_last_message"),
+    "the draw from the prior was interrupted"
+  )
+  expect_true(all(is.finite(sampler$run(0L, 1L)$train)))
+})
+
 # while chains hold their own offsets a re-derivation of the transform is
 # refused on every route; a sampler-wide offset, new data, or a clear, puts
 # every chain back on one offset and lifts it; an accepted call is checked

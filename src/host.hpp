@@ -28,8 +28,9 @@ struct PendingJump {
 /// lets no C++ exception out.
 void callProtected(void (*call)(void* data), void* data);
 
-/// Whether the user asked for the work under way to stop: the poll a run is
-/// handed, called on the thread that entered the library.
+/// Whether the user asked for the work under way to stop: the poll a run, a
+/// prediction, a prior draw and a warm start are handed, called on the thread
+/// that entered the library. Under R it answers false on any thread but R's own.
 bool userInterrupted();
 
 /// Where the last poll that answered true was stopped by an error raised while

@@ -30,6 +30,7 @@
 #include "combiner.hpp"
 #include "data.hpp"
 #include "grow.hpp"
+#include "interrupted.hpp"
 #include "leaf_map.hpp"
 #include "model.hpp"
 #include "moves.hpp"
@@ -2344,13 +2345,7 @@ public:
            const std::function<bool()>* shouldCancel = nullptr,
            const SweepHook* onSweep = nullptr,
            const DrawHook* onDraw = nullptr) {
-    // the cancel function lives in the caller's frame, so it is cleared on
-    // every way out
-    struct CancelScope {
-      Chain& chain;
-      ~CancelScope() { chain.setCancel(nullptr); }
-    } scope{*this};
-    setCancel(shouldCancel);
+    const CancelScope scope(*this, shouldCancel);
     clearRebuildMarks();
     try {
       return runSweeps(numBurnIn, numSamples, results, progress, chainIndex,
@@ -2621,16 +2616,45 @@ public:
     table.assign(size, 0.0);
   }
 
-  /// Installs the run's cancel function where a sweep polls it inside a
-  /// block - a normalized leaf's order count for the whole run, and the
-  /// response's latent refresh and a combiner's glue draw only while the
-  /// sweep itself draws them (armRefreshCancel); null clears it.
+  /// The cancel function of a run, a prior draw or a grow from the root, held
+  /// for the call: it lives in the caller's frame, so every way out puts back
+  /// the one found, a run's own where the call is made from the run's hook.
+  class CancelScope {
+  public:
+    CancelScope(Chain& chain, const std::function<bool()>* cancel)
+      : chain_(chain), found_(chain.cancel_) {
+      chain_.setCancel(cancel);
+    }
+    ~CancelScope() { chain_.setCancel(found_); }
+    CancelScope(const CancelScope&) = delete;
+    CancelScope& operator=(const CancelScope&) = delete;
+
+  private:
+    Chain& chain_;
+    const std::function<bool()>* const found_;
+  };
+
+  /// Installs a call's cancel function where it is polled inside a block - a
+  /// normalized leaf's order count and the row passes of a prior draw or a grow
+  /// sweep (chargeRows) for the whole call, and the response's latent refresh
+  /// and a combiner's glue draw only while the sweep itself draws them
+  /// (armRefreshCancel); null clears it.
   void setCancel(const std::function<bool()>* cancel) {
-    refreshCancel_ = cancel;
+    cancel_ = cancel;
+    rowPoll_.set(cancel);
     armRefreshCancel(false);
     if constexpr (NormalizedLeafModel<L>)
       for (Forest<L, ResidT>& forest : forests_)
         forest.leaf.setCountCancel(cancel);
+  }
+
+  /// Counts a pass over \p rows rows by a prior draw or a grow sweep towards
+  /// the next poll, and throws Interrupted, saying that \p what was
+  /// interrupted, where one falls due and the caller asked to stop. Draws
+  /// nothing.
+  void chargeRows(size_t rows, const char* what) {
+    if (rowPoll_.chargeRows(rows))
+      throw Interrupted(std::string(what) + " was interrupted");
   }
 
   /// Arms or disarms the refresh poll. It is armed only around the sweep's
@@ -2638,7 +2662,7 @@ public:
   /// draws reached from a host hook's setResponse or setWeights mid-run have
   /// no catch between them and the host's frames, and must not throw.
   void armRefreshCancel(bool armed) {
-    const std::function<bool()>* cancel = armed ? refreshCancel_ : nullptr;
+    const std::function<bool()>* cancel = armed ? cancel_ : nullptr;
     response_->setRefreshCancel(cancel);
     if (combiner_) combiner_->setRefreshCancel(cancel);
   }
@@ -3638,6 +3662,8 @@ public:
   /// unlucky run. The bare root holds every row, so the conditioning event is
   /// never empty and reaching the cap is a bug worth faulting on.
   static constexpr int priorTreeDrawMaxAttempts = 10000;
+  /// What a prior draw that is stopped calls itself (chargeRows).
+  static constexpr const char* priorDrawWords = "the draw from the prior";
 
   /// Replace every tree's structure with a draw from the tree prior over the
   /// current cut grid - the distribution the move kernels price, so the CGM
@@ -3656,10 +3682,14 @@ public:
   /// exactly as sampleNodeParametersFromPrior leaves them; the next sweep
   /// draws the latents from the new trees before anything reads them.
   ///
-  /// An exception part way, an allocation failure or the attempt cap, leaves
-  /// the trees drawn before it drawn, the tree being drawn a single leaf at 0
-  /// and the rest as they were (settleAfterAllocationFailure).
-  void sampleTreesFromPrior() {
+  /// shouldCancel, if set, is polled between the draws of a tree, and an answer
+  /// of true leaves as Interrupted. An exception part way, that one, an
+  /// allocation failure or the attempt cap, leaves the trees drawn before it
+  /// drawn, the tree being drawn a single leaf at 0 and the rest as they were
+  /// (settleAfterAllocationFailure).
+  void sampleTreesFromPrior(
+      const std::function<bool()>* shouldCancel = nullptr) {
+    const CancelScope scope(*this, shouldCancel);
     response_->markEveryRow();
     try {
       drawTreesFromPrior();
@@ -3694,6 +3724,7 @@ public:
         int rejected = 0, outsideCone = 0;
         beginRegrowth(f, t);
         while (true) {
+          chargeRows(data_.numObservations, priorDrawWords);
           PriorTreeDraw drawn = drawTreeFromPriorOnce(forest, t);
           if (drawn == PriorTreeDraw::accepted) break;
           if (drawn == PriorTreeDraw::outsideCone) ++outsideCone;
@@ -3946,15 +3977,20 @@ public:
   /// against the tree's residual. Constant leaf only (the scan's marginal);
   /// vector leaves are refused on the R surface and no-op here.
   /// An exception part way leaves the tree being grown a single leaf
-  /// (settleAfterAllocationFailure); the sweep check's, thrown with no tree in
-  /// flight, leaves every tree as grown.
-  void growForestFromRoot(size_t numSweeps, size_t chainIndex = 0) {
+  /// (settleAfterAllocationFailure); the sweep check's and Interrupted, which
+  /// shouldCancel's answer of true between two trees leaves as, are thrown with
+  /// no tree in flight and leave every tree as grown.
+  void growForestFromRoot(
+      size_t numSweeps, size_t chainIndex = 0,
+      const std::function<bool()>* shouldCancel = nullptr) {
     if constexpr (L::hasVectorParams) {
       // non-constant leaves fall back to prior-grown init
       (void) numSweeps;
       (void) chainIndex;
+      (void) shouldCancel;
       return;
     } else {
+      const CancelScope scope(*this, shouldCancel);
       try {
         growForestFromRootSweeps(numSweeps, chainIndex);
       } catch (...) {
@@ -4015,6 +4051,9 @@ public:
           forest.kNumLeaves = 0.0;
 
           for (size_t t = 0; t < forest.numTrees; ++t) {
+            // the scan at the root alone reads every row at every predictor
+            chargeRows(data_.numObservations * data_.numPredictors,
+                       "the warm start");
             TreeLeafScale<L, ResidT> treeScale(forest, t);
             rollTreeResidual(forest, t, forestY);
 
@@ -4106,10 +4145,13 @@ public:
   /// and the response's latent block. A caller wanting the whole chain at its
   /// prior calls all three.
   ///
-  /// An exception part way leaves the tree being drawn a single factor of 1
+  /// An exception part way, shouldCancel's answer of true among them
+  /// (sampleTreesFromPrior), leaves the tree being drawn a single factor of 1
   /// (settleAfterAllocationFailure). Every row is marked.
-  void sampleVarianceForestFromPrior() {
+  void sampleVarianceForestFromPrior(
+      const std::function<bool()>* shouldCancel = nullptr) {
     if (!varianceForest_) return;
+    const CancelScope scope(*this, shouldCancel);
     response_->markEveryRow();
     try {
       drawVarianceForestFromPrior();
@@ -4129,6 +4171,7 @@ public:
       int rejected = 0;
       beginVarianceRegrowth(j);
       while (true) {
+        chargeRows(n, priorDrawWords);
         makeSingleLeaf(vf, j);
         growSubtreeFromPrior(vf.treePrior, tree, 0);
         tree.countRows(data_);
@@ -4158,15 +4201,19 @@ public:
 
   /// Replace every leaf parameter with a draw from the node prior and
   /// rebuild the tree and total fits to match; the test fits are formed by the
-  /// sweep that reports them. An allocation failure part way leaves each tree's
-  /// fits as its leaf table or slab then holds them - a constrained leaf's draw
-  /// counts its tree's order before writing any leaf - and the totals are
-  /// re-summed from those before the exception goes on.
-  void sampleNodeParametersFromPrior() {
+  /// sweep that reports them. shouldCancel, if set, is polled between two trees
+  /// and inside a constrained leaf's order count, and an answer of true leaves
+  /// as Interrupted. An exception part way, that one or an allocation failure,
+  /// leaves each tree's fits as its leaf table or slab then holds them - a
+  /// constrained leaf's draw counts its tree's order before writing any leaf -
+  /// and the totals are re-summed from those before the exception goes on.
+  void sampleNodeParametersFromPrior(
+      const std::function<bool()>* shouldCancel = nullptr) {
+    const CancelScope scope(*this, shouldCancel);
     response_->markEveryRow();
     try {
       drawNodeParametersFromPrior();
-    } catch (const std::bad_alloc&) {
+    } catch (...) {
       rebuildTotalFitsFromTrees();
       throw;
     }
@@ -4178,6 +4225,7 @@ public:
       misc_setVectorToConstant(forest.totalFits.data(), n, 0.0);
 
       for (size_t t = 0; t < forest.numTrees; ++t) {
+        chargeRows(n, priorDrawWords);
         TreeLeafScale<L, ResidT> treeScale(forest, t);
         Tree& tree(forest.trees[t]);
         tree.bottomScratch.clear();
@@ -9848,9 +9896,11 @@ private:
   // sampler, so the sweep, reporting, and state paths collapse to the direct
   // forest-0 path when so and pay no virtual call
   std::unique_ptr<ForestCombiner<L, ResidT>> combiner_;
-  // the run's cancel function, null outside a run; armRefreshCancel hands it
-  // to the response and the combiner for the sweep's own draws alone
-  const std::function<bool()>* refreshCancel_ = nullptr;
+  // the cancel function of the call under way (CancelScope), null outside one;
+  // armRefreshCancel hands it to the response and the combiner for the sweep's
+  // own draws alone, and rowPoll_ asks it between row passes
+  const std::function<bool()>* cancel_ = nullptr;
+  RefreshPoll rowPoll_;
   // keptDrawsThisRun's count, which Sampler::run reads to drop the slots a
   // stopped run overwrote
   size_t keptDrawsThisRun_ = 0;

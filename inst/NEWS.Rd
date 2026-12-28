@@ -1224,7 +1224,7 @@
             row at an \code{x.test}; on a multinomial sampler its
             \code{"ppd"} draws a category for a response written as a
             factor and a count vector for one written as a count matrix.
-            Runs can be
+            Runs, predictions and the draws from the prior can be
             interrupted with Ctrl-C.
       \item \code{xbart} runs over the same sampler as \code{bart}, so it
             takes \code{family}, \code{factors}, \code{split.probs}

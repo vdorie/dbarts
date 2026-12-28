@@ -5,6 +5,7 @@
 #include <stdexcept> // invalid_argument, length_error, logic_error
 #include <typeinfo>  // typeid
 
+#include "bartcore/interrupted.hpp"
 #include "refusal.hpp"
 
 namespace bartcore_bridge {
@@ -27,6 +28,10 @@ void captureCurrentException(CapturedError& into) noexcept {
     into.sweep = error.sweep;
     into.grow = error.grow;
     into.quantity = error.quantity;
+  } catch (const bartcore::Interrupted& error) {
+    const char* const pollError = bartcore_host::pollError();
+    take(DBARTS_INTERRUPTED, pollError != nullptr ? pollError : error.what());
+    into.pollError = pollError != nullptr;
   } catch (const std::bad_alloc& error) {
     take(DBARTS_OUT_OF_MEMORY, error.what());
     // the engine derives from both of these to say more

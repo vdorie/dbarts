@@ -655,7 +655,17 @@ passed since it last did
 for the question at each one and still stops within about that time. The
 setters a user's own sampling loop calls hold interrupts, with
 [`holdInterrupts`](../R/utility.R), while the engine takes a value and R records
-it, so that neither is left with the old one. The two paths:
+it, so that neither is left with the old one.
+
+A prediction, `$getTrees`, the draws from the prior and `$growFromRoot` are handed
+the same poll and ask it once some 65,000 rows have been routed
+([`RefreshPoll`](../src/bartcore/model.hpp)). Told to stop, they leave the engine
+by an exception, [`Interrupted`](../src/bartcore/interrupted.hpp), once any workers
+have joined; a run returns `true` instead, having other ways to stop early. Where
+workers do the work, all three - a run, a prediction and a grow from the root - wait
+for them in [`runWorkers`](../src/bartcore/sampler.hpp), which polls on the calling
+thread. The poll answers no on any other thread, since a flat-API prediction may be
+called from one. The two paths of a run:
 
 - **Inline** (one worker or fewer): chains run sequentially on the calling
   thread; progress prints directly and the interrupt poll runs between

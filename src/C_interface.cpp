@@ -11,7 +11,6 @@
 #include <cmath> // isfinite
 #include <cstddef> // size_t
 #include <cstdint> // uint64_t
-#include <cstdio> // snprintf
 #include <cstring> // memcpy, memmove, strlen
 #include <iterator> // size
 #include <memory> // unique_ptr
@@ -21,6 +20,7 @@
 
 #include <misc/linearAlgebra.h> // misc_addVectorsInPlace
 
+#include "bartcore/interrupted.hpp"
 #include "bridge_core.hpp"
 #include "captured_error.hpp"
 #include "host.hpp"
@@ -571,18 +571,6 @@ struct Guarded<Body, Result (*)(Args...)> {
   }
 };
 
-/// Records a run the poll stopped, and returns its status.
-dbarts_status interrupted() {
-  const char* const pollError = bartcore_host::pollError();
-  CapturedError& failure = lastFailure();
-  failure = CapturedError();
-  failure.status = DBARTS_INTERRUPTED;
-  failure.pollError = pollError != nullptr;
-  std::snprintf(failure.message, sizeof failure.message, "%s",
-                pollError != nullptr ? pollError : "the run was interrupted");
-  return failure.status;
-}
-
 /// A swap's status. A kept scale is a value and nothing else here: no warning,
 /// and the R setters' once is not spent.
 dbarts_status swapStatus(bartcore::ResponseUpdateResult result) {
@@ -720,7 +708,8 @@ dbarts_status dbarts_sampler_run(dbarts_sampler* sampler, size_t numBurnIn,
   case bartcore::CallbackStop::Kind::none:
     break;
   }
-  return canceled ? interrupted() : DBARTS_OK;
+  if (canceled) throw bartcore::Interrupted("the run was interrupted");
+  return DBARTS_OK;
 }
 
 /// The setter copies the registration into the sampler and nothing else: no
@@ -751,7 +740,7 @@ dbarts_status dbarts_sampler_setSweepHook(dbarts_sampler* sampler,
 
 dbarts_status dbarts_sampler_sampleTreesFromPrior(dbarts_sampler* sampler) {
   // draws from the chain RNG only, not R's stream (see dbarts_sampler_run)
-  samplerOf(sampler).sampleTreesFromPrior();
+  samplerOf(sampler).sampleTreesFromPrior(bartcore_host::userInterrupted);
   return DBARTS_OK;
 }
 
@@ -927,7 +916,8 @@ dbarts_status dbarts_sampler_predict(dbarts_sampler* sampler,
   // F > 1: the offset is the per-category matrix the replay adds to each
   // category's raw fits; F = 1: a vector added to the fits after
   engine.predict(source, numTestObservations,
-                 numLocations > 1 ? offsetTest : NULL, numThreads, out);
+                 numLocations > 1 ? offsetTest : NULL, numThreads,
+                 bartcore_host::userInterrupted, out);
 
   if (offsetTest != NULL && numLocations == 1) {
     size_t capacity = shape.savedTreeCapacity;
