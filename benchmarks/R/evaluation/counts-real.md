@@ -57,8 +57,9 @@ nowhere.
 `sources.csv` has each file's address and the sha256 of the copy of 2026-12-28.
 Most addresses are of a fixed version. Those of `cms`, `msha`, `nyc-bicycles`,
 `nys-inspections`, `openalex`, `collisions`, `airbnb` and `countyhealth` may give
-another file later. The suite then stops and says so: the dated copy has to be put
-under `data/<set>/`.
+another file later, and `openalex`, whose answers carry the time they took, always
+does. The suite then stops and says so: the dated copy has to be put under
+`data/<set>/`.
 
 ## In the list and not run
 
