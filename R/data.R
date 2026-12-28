@@ -1921,7 +1921,7 @@ elementsOf <- function(x, seen = utils::hashtab(), n = NULL) {
       }
       names <- union(setdiff(names, own), strings)
       utils::sethash(seen, key, names)
-      options <- lapply(code, readByName)
+      options <- lapply(code, readByName, takesFunctions = TRUE)
       code <- c(code, unlist(options, recursive = FALSE))
     }
     read <- lapply(names, function(name) {
@@ -2026,7 +2026,7 @@ countValues <- function(x, n, seen = utils::hashtab()) {
         } else if (is.null(part) || is.list(part) || is.language(part)) {
           0
         } else if (is.function(part) && !isS4(part) && !isMadeByPackage(part)) {
-          if (any(vapply(codeOf(part), readsUnseen, NA))) Inf else 0
+          if (any(vapply(codeOf(part), readsUnshown, NA))) Inf else 0
         } else {
           Inf
         }
@@ -2133,29 +2133,30 @@ waysByString <- c("get", "get0", "mget", "dynGet", "eval", "evalq")
 ## What an expression reads of the global environment or the options where the
 ## name is written out, globalenv()$k, get("k", globalenv()), getOption("k"), a
 ## list of the values; NULL where it reads otherwise by way of what it does not
-## show, or reads a function or nothing there.
-readByName <- function(expr) {
+## show, or reads a function or nothing there. An option may be a function with
+## `takesFunctions`.
+readByName <- function(expr, takesFunctions = FALSE) {
   ways <- c(waysUnseen, "getOption", "options", ".Options")
   values <- list()
   # whether it is all read by name
   walk <- function(x) {
     if (is.symbol(x)) {
-      return(!as.character(x) %in% ways)
+      # `options` alone is a variable of the user's
+      return(!as.character(x) %in% setdiff(ways, "options"))
     } else if (!is.call(x) && !is.pairlist(x)) {
       return(TRUE)
     }
-    parts <- lapply(codeOf(x), function(part) {
-      # base::getOption
-      isQualified <- is.call(part) && identical(part[[1L]], quote(`::`))
-      if (isQualified) part[[3L]] else part
-    })
+    parts <- lapply(codeOf(x), withoutPackage)
     head <- if (is.call(x) && is.symbol(parts[[1L]])) as.character(parts[[1L]])
     isOption <- identical(head, "getOption") && length(parts) > 1L
     if (isOption && is.character(parts[[2L]])) {
       value <- getOption(parts[[2L]])
       values <<- c(values, list(value))
       # it may have a default
-      return(!is.function(value) && all(vapply(parts[-(1:2)], walk, NA)))
+      return(
+        (takesFunctions || !is.function(value)) &&
+          all(vapply(parts[-(1:2)], walk, NA))
+      )
     }
     if (length(parts) == 3L && isTRUE(head %in% c("$", "[[", "get", "get0"))) {
       isGet <- head %in% c("get", "get0")
@@ -2178,9 +2179,90 @@ readByName <- function(expr) {
         return(!is.null(value) && !is.function(value))
       }
     }
+    if (isTRUE(head %in% c("<-", "=")) && isOptionsSaved(parts, expr)) {
+      return(TRUE)
+    }
+    if (identical(head, "options")) {
+      if (length(parts) == 1L) {
+        # all of them
+        return(FALSE)
+      }
+      # options("k") reads, options(digits = 4) and options(old) set
+      asked <- parts[-1L][vapply(parts[-1L], is.character, NA)]
+      if (is.null(names(x)) && length(asked) > 0L) {
+        read <- options(unlist(asked))
+        values <<- c(values, read)
+        return(takesFunctions || !any(vapply(read, is.function, NA)))
+      }
+    }
     all(vapply(parts, walk, NA))
   }
   if (!any(ways %in% all.names(expr)) || walk(expr)) values
+}
+
+## Whether an assignment, by its `parts`, saves the options for `code` that has it
+## only to set them back: old <- options() and options(old).
+isOptionsSaved <- function(parts, code) {
+  isOptions <- function(x, given = list()) {
+    is.call(x) &&
+      identical(lapply(codeOf(x), withoutPackage), c(quote(options), given))
+  }
+  name <- parts[[2L]]
+  if (!is.symbol(name) || !isOptions(parts[[3L]])) {
+    return(FALSE)
+  }
+  setsBack <- function(x) {
+    if (isOptions(x, name)) {
+      1L
+    } else if (is.call(x) || is.pairlist(x)) {
+      sum(vapply(codeOf(x), setsBack, 0L))
+    } else {
+      0L
+    }
+  }
+  setsBack(code) + 1L == sum(all.names(code) == as.character(name))
+}
+
+## base::get as get.
+withoutPackage <- function(x) {
+  if (is.call(x) && identical(x[[1L]], quote(`::`))) x[[3L]] else x
+}
+
+## Whether a piece of a function's code reads what neither it nor what it names
+## shows.
+readsUnshown <- function(expr) {
+  readsUnseen(expr) ||
+    is.null(readByName(expr, takesFunctions = TRUE)) ||
+    readsByValue(expr)
+}
+
+## Whether code reads a variable whose name, or evaluates code that, is not
+## written in it, get(name) or eval(code), or hands on what does,
+## lapply(names, get) and do.call("get", ...). evalq(k, place) has it written.
+readsByValue <- function(expr) {
+  ways <- setdiff(waysByString, "evalq")
+  if (is.symbol(expr) || is.character(expr)) {
+    return(any(as.character(expr) %in% ways))
+  }
+  if (!is.call(expr) && !is.pairlist(expr)) {
+    return(FALSE)
+  }
+  parts <- lapply(codeOf(expr), withoutPackage)
+  head <- if (is.call(expr) && is.symbol(parts[[1L]])) as.character(parts[[1L]])
+  if (isTRUE(head %in% c("$", "@"))) {
+    # of cfg$get the name is no function's
+    parts <- parts[2L]
+  } else if (isTRUE(head %in% ways)) {
+    given <- if (length(parts) > 1L) parts[[2L]]
+    isWritten <- is.character(given) ||
+      isWrittenOut(given) ||
+      (is.call(given) && identical(given[[1L]], quote(quote)))
+    if (!isWritten) {
+      return(TRUE)
+    }
+    parts <- parts[-1L]
+  }
+  any(vapply(parts, readsByValue, NA))
 }
 
 ## A bound on how many values an expression makes by the numbers written in it,
@@ -2603,7 +2685,10 @@ storeExpression <- function(
   # one passed over on the way to a function of its name, sapply(x1, "abs")
   if (kept && !isS4(all)) {
     for (name in Filter(isFunctionToo, names(values))) {
-      if (gives(replace(values, name, list(NULL)))) {
+      # the function in its place, since NULL would be a table with no columns,
+      # with(df, v)
+      itself <- get(name, envir = place, mode = "function")
+      if (gives(replace(values, name, list(itself)))) {
         if (name %in% intersect(variables, functionsNamed(expr))) {
           # called alone, ifelse(is.na(x), c, c(2, 3)[1])
           unread <- c(unread, values[name])
