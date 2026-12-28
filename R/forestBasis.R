@@ -1579,7 +1579,7 @@ buildCodeBasis <- function(read, rows = NULL, allowEmptyColumns = FALSE) {
     code <- attr(terms, "variables")
     # none where the code names no variable
     named <- as.character(columnsRead(terms))
-    if (any(waysByString %in% all.names(code))) {
+    if (readsByString(code)) {
       named <- union(named, namesByString(code, list(), place))
     }
     named <- named[vapply(named, exists, NA, envir = place)]
@@ -1587,7 +1587,7 @@ buildCodeBasis <- function(read, rows = NULL, allowEmptyColumns = FALSE) {
     perRow <- vapply(values, function(x) NROW(x) == nrow(frame), NA)
     environment(terms) <- list2env(values[perRow], parent = place)
     stored <- structure(terms, training = values[perRow])
-    own <- functionsOfUser(code, place)
+    own <- functionsOfUser(code, place, handsOn = TRUE)
     values <- c(values[!perRow], own[!names(own) %in% named])
   } else {
     stored <- storeTerms(terms, read$data, keepsEnvironment = TRUE)

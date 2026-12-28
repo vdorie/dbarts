@@ -1118,7 +1118,7 @@ for (rows in list(d, d[1:7, ])) {
 # they go when the predictors or a basis are replaced, and change with the data
 outside <- fitTo(y ~ x1 + v)
 outside$fit$setPredictor(rev(v), "v", forceUpdate = TRUE)
-expect_error(curveOf(outside), "give the rows as 'newdata'")
+expect_error(curveOf(outside), "'v' at the fit's rows, which are not kept once")
 expect_error(model.frame(outside, subset = d$x1 > 0), "have been changed")
 outside <- fitTo(y ~ x1 + v)
 inside <- fitTo(y ~ x1 + v, whole)
@@ -1127,7 +1127,7 @@ other <- transform(whole, v = rev(v))
 outside <- fitTo(y ~ x1 + v)
 installed <- outside$fit$setPredictor(v + 1e-8, "v", forceUpdate = "partial")
 expect_true(any(installed))
-expect_error(curveOf(outside), "give the rows as 'newdata'")
+expect_error(curveOf(outside), "'v' at the fit's rows, which are not kept once")
 expect_error(model.frame(outside, subset = d$x1 > 0), "have been changed")
 outside <- fitTo(y ~ x1 + v)
 outside$fit$setData(local({
@@ -1149,7 +1149,12 @@ outside$fit$setData(dbartsData(whole[c("x1", "v")], d$y))
 expect_null(dbarts:::predictorAttr(outside$fit$data, "outside.values"))
 outside <- fitTo(y ~ forest(x1) + forest(x1, basis = b))
 outside$fit$setForestBasis(2, -b)
-expect_error(curveOf(outside), "'b'")
+expect_error(curveOf(outside), "'b' at the fit's rows, which are not kept once")
+# a fit that needs none of them still has its curve
+outside <- fitTo(y ~ forest(x1) + forest(x1, basis = I(x1 * k)))
+before <- curveOf(outside)
+outside$fit$setPredictor(d$x1, "x1", forceUpdate = "partial")
+expect_equal(curveOf(outside), before)
 
 # a variable that no training row makes a term read --------------------------
 
@@ -1741,6 +1746,102 @@ for (keepFits in c(TRUE, FALSE)) {
     full$x1 * 3
   )
   expect_equal(predict(outside, several), atSize(if (keepFits) 2 else 3, 2))
+}
+
+# calls that have no training values in them ---------------------------------
+
+# the weight each new row was drawn at, beside a fit weighted by a column
+drawsAt <- function(term, data, rows) {
+  asWeight <- eval(str2lang(term), rows)
+  data$own <- eval(str2lang(term), data)
+  outside <- eval(bquote(fitTo(y ~ x1, .(data), weights = .(str2lang(term)))))
+  inside <- eval(bquote(fitTo(y ~ x1, .(data), weights = own)))
+  draw <- function(fit, newdata) {
+    set.seed(5L)
+    predict(fit, newdata, type = "ppd")
+  }
+  expect_silent(got <- draw(outside, rows), info = term)
+  expect_equal(got, draw(inside, cbind(rows, own = asWeight)), info = term)
+}
+
+# a level that has the name of a variable, in the workspace or an attached table
+study <- data.frame(
+  x1 = d$x1,
+  arm = rep(c("treated", "control"), 20L),
+  y = d$y
+)
+atArms <- data.frame(x1 = rnorm(5L), arm = study$arm[c(1L, 2L, 2L, 1L, 1L)])
+ipw <- function(a) ifelse(a == "treated", 25, 16)
+fromTable <- function(a) {
+  sizes <- data.frame(arm = c("control", "treated"), size = 1:2)
+  sizes$size[match(a, sizes$arm)]
+}
+treated <- rep(0:1, 20L)
+drawsAt("ipw(arm)", study, atArms)
+drawsAt("fromTable(arm)", study, atArms)
+rm(treated)
+attach(data.frame(treated = rep(0:1, 20L), mean = v), name = "studyTable")
+drawsAt("ipw(arm)", study, atArms)
+drawsAt("fromTable(arm)", study, atArms)
+centerBy <- function(x, how = "mean") abs(x - match.fun(how)(c(-1, 1))) + 1
+drawsAt("centerBy(x1)", study, atArms)
+# while one that the code reads by its name is the training rows'
+byText <- list(
+  function(x) abs(ifelse(x > 9, do.call("get", list("treated")), x)) + 1,
+  function(x) abs(x) + fitted(lm(as.formula("x ~ treated"))) * 0 + 1
+)
+for (readsText in byText) {
+  outside <- fitTo(y ~ x1, study, weights = readsText(x1))
+  expect_warning(
+    predict(outside, atArms, type = "ppd"),
+    "has values for the training rows alone"
+  )
+}
+detach("studyTable", character.only = TRUE)
+# a function that is given by its name is judged by what it reads
+someRows <- function(x) ifelse(x > 0, v, 0)
+handed <- function(x) do.call("someRows", list(x)) + 5
+outside <- fitTo(y ~ x1, study, weights = handed(x1))
+expect_warning(
+  predict(outside, atArms, type = "ppd"),
+  "has values for the training rows alone"
+)
+outside <- fitTo(y ~ forest(x1) + forest(x1, basis = handed(x1)))
+expect_error(predict(outside, atArms), "for each training row")
+
+# a grid that is not of as many values as there are rows
+smoothed <- function(x, at = seq(-3, 3, 0.05)) rowMeans(outer(x, at, dnorm))
+averaged <- function(x) {
+  each <- function(z) {
+    u <- seq(0, 1, 0.01)
+    mean(u * abs(z)) + 1
+  }
+  vapply(x, each, 0)
+}
+drawsAt("smoothed(x1)", study, atArms)
+drawsAt("averaged(x1)", study, atArms)
+# in a term that depends on the order of the rows too
+for (term in c(
+  "cumsum(findInterval(x1, seq(-3, 3, 0.1)))",
+  "ave(findInterval(x1, seq(-3, 3, 0.1)), g, FUN = cumsum)",
+  "rank(findInterval(x1, -30:30 / 10), ties.method = 'first')",
+  "as.numeric(!duplicated(findInterval(x1, (0:100) / 10 - 5)))",
+  "c(0, diff(approx(seq(-10, 10, 0.1), (0:200)^0.5, x1)$y))"
+)) {
+  rows <- data.frame(x1 = rnorm(9L), x2 = rnorm(9L), g = d$g[1:9])
+  asColumn <- function(rows) cbind(rows, t = eval(str2lang(term), rows))
+  for (place in setdiff(places, "weights")) {
+    expect_equal(
+      onRows(place, fitAs(place, term), rows),
+      onRows(place, fitAs(place, "t", asColumn(full)), asColumn(rows)),
+      info = paste(place, term)
+    )
+  }
+}
+# a factor that the code makes for the training rows
+for (place in setdiff(places, "weights")) {
+  outside <- fitAs(place, "ifelse(x1 > 0, gl(2, 20) == 1, 0)")
+  expect_error(onRows(place, outside, rows), "for each training row")
 }
 
 # what a fit keeps ------------------------------------------------------------

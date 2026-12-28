@@ -982,9 +982,6 @@ variablesOfTerms <- function(terms, data, env, kept) {
     unlist(needs$columns, use.names = FALSE),
     intersect(names(needs$unread), names(kept))
   ))
-  if (!all(c(needs$outside, needs$held) %in% names(kept))) {
-    stop("a variable outside the data was not kept")
-  }
   values <- lapply(read, function(name) {
     if (name %in% names(kept)) {
       kept[[name]]
@@ -1034,6 +1031,20 @@ pdbart.trainingRows <- function(
   # with no data a variable is found where pdbart was called, as the call's own
   # data is; one outside the data has the values the fit kept
   kept <- predictorAttr(sampler$data, "outside.values")
+  # they go when the predictors or a basis are replaced (dropOutsideValues)
+  refuseDropped <- function(names) {
+    if (length(names) > 0L) {
+      stop(
+        "'",
+        caller,
+        "' needs the values of ",
+        paste0("'", names, "'", collapse = ", "),
+        " at the fit's rows, which are not kept once the sampler's predictors ",
+        "or a basis are changed; give the rows as 'newdata'",
+        call. = FALSE
+      )
+    }
+  }
   readRows <- function(terms, env) {
     tryCatch(
       variablesOfTerms(
@@ -1046,6 +1057,8 @@ pdbart.trainingRows <- function(
     )
   }
   terms <- predictorAttr(sampler$data, "terms")
+  needs <- attr(terms, "needs")
+  refuseDropped(setdiff(c(needs$outside, needs$held), names(kept)))
   rows <- readRows(terms, callingEnv)
   if (!is.null(rows)) {
     for (record in sampler$model@forests) {
@@ -1061,7 +1074,13 @@ pdbart.trainingRows <- function(
         }
       }
       kept <- c(kept, own)
-      basisRows <- readRows(terms, environment(terms))
+      needs <- attr(terms, "needs")
+      if (identical(own, list())) {
+        refuseDropped(setdiff(needs$outside, c(names(kept), names(rows))))
+      }
+      basisRows <- if (all(c(needs$outside, needs$held) %in% names(kept))) {
+        readRows(terms, environment(terms))
+      }
       if (is.null(basisRows) || nrow(basisRows) != nrow(rows)) {
         next
       }

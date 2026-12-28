@@ -1887,10 +1887,11 @@ losesOne <- function(countWithout, columns, n) {
 ## found from its own environment, and one that a package's code made has that
 ## environment. What encloses an environment is no part of it. A call with
 ## nothing but numbers and strings written in it, seq(0.1, 6, 0.1), has the
-## values it makes.
+## values it makes: given `n`, only where they are as many, since a grid of
+## another length has none for each of `n` rows.
 ## `seen`, a walk's, keeps the names found in a function's code, which many
 ## objects may share as they do a method: it is gone over once.
-elementsOf <- function(x, seen = utils::hashtab()) {
+elementsOf <- function(x, seen = utils::hashtab(), n = NULL) {
   if (is.environment(x)) {
     if (identical(topenv(x), x) && !identical(x, globalenv())) {
       # a package's
@@ -1919,10 +1920,19 @@ elementsOf <- function(x, seen = utils::hashtab()) {
       names <- unlist(lapply(code, function(part) {
         c(expressionDataNames(part), functionsNamed(part))
       }))
-      names <- setdiff(names, own)
-      if (any(waysByString %in% names)) {
-        names <- union(names, namesByString(NULL, code, environment(x)))
+      strings <- namesByString(NULL, code, environment(x))
+      if (!any(vapply(code, readsByString, NA))) {
+        # one may still be a function's, do.call("f", ...)
+        isFunction <- vapply(
+          strings,
+          function(name) {
+            isOwnFunction(get0(name, envir = environment(x), mode = "function"))
+          },
+          NA
+        )
+        strings <- strings[isFunction]
       }
+      names <- union(setdiff(names, own), strings)
       utils::sethash(seen, key, names)
       options <- lapply(code, readByName)
       code <- c(code, unlist(options, recursive = FALSE))
@@ -1932,7 +1942,9 @@ elementsOf <- function(x, seen = utils::hashtab()) {
     })
     c(code, read)
   } else if (isWrittenOut(x)) {
-    list(tryCatch(eval(x, baseenv()), error = function(e) NULL))
+    made <- tryCatch(eval(x, baseenv()), error = function(e) NULL)
+    isOther <- !is.null(n) && is.atomic(made) && length(made) != n
+    if (isOther) codeOf(x) else list(made)
   } else if (is.call(x) || is.pairlist(x)) {
     codeOf(x)
   } else if (is.list(x) || is.expression(x)) {
@@ -1947,7 +1959,7 @@ isWrittenOut <- function(x) {
   makers <- c(
     c("(", "+", "-", "*", "/", "^", ":", "c"),
     c("paste", "paste0", "sprintf"),
-    c("seq", "seq.int", "seq_len", "rep", "rep.int", "rep_len"),
+    c("seq", "seq.int", "seq_len", "rep", "rep.int", "rep_len", "gl"),
     "as.environment"
   )
   is.call(x) &&
@@ -1986,7 +1998,7 @@ valuesBeside <- function(x) {
 ## own functions. `seen` has as keys the environments and functions gone over,
 ## and the code of these.
 ## It goes by depth and does not call itself: a chain of environments may be long.
-anyPart <- function(x, is, seen = utils::hashtab()) {
+anyPart <- function(x, is, n, seen = utils::hashtab()) {
   isNew <- function(part) {
     if (!is.environment(part) && !is.function(part)) {
       return(!isEmpty(part))
@@ -2006,7 +2018,7 @@ anyPart <- function(x, is, seen = utils::hashtab()) {
       }
     }
     within <- lapply(parts, function(part) {
-      c(elementsOf(part, seen), valuesBeside(part))
+      c(elementsOf(part, seen, n), valuesBeside(part))
     })
     parts <- Filter(isNew, unlist(within, recursive = FALSE, use.names = FALSE))
   }
@@ -2016,7 +2028,7 @@ anyPart <- function(x, is, seen = utils::hashtab()) {
 ## How many values there are in `x` that may be those of rows; Inf for what
 ## cannot be bounded: an environment, an S4 object, a function that a package's
 ## code made or that reads what it does not show.
-countValues <- function(x, seen = utils::hashtab()) {
+countValues <- function(x, n, seen = utils::hashtab()) {
   count <- 0
   anyPart(
     x,
@@ -2033,6 +2045,7 @@ countValues <- function(x, seen = utils::hashtab()) {
         }
       count == Inf
     },
+    n,
     seen
   )
   count
@@ -2050,10 +2063,11 @@ sizesOf <- function(x) {
 ## Whether `x` has a value for each of `n` rows, itself or in a part of it. A size
 ## that cannot be had, of a closed file, is none. With `>=` for `is`, or more.
 hasRows <- function(x, n, is = `==`) {
-  anyPart(x, function(part) {
+  hasSize <- function(part) {
     sizes <- tryCatch(sizesOf(part), error = function(e) NULL)
     any(is(sizes, n), na.rm = TRUE)
-  })
+  }
+  anyPart(x, hasSize, n)
 }
 
 ## Whether a column of `n` rows could stand for `x`, of any number for NULL.
@@ -2247,17 +2261,27 @@ reachableNames <- function(place) {
   setdiff(names, ".Random.seed")
 }
 
+## The strings written in an expression or a list of them.
+stringsOf <- function(x) {
+  if (is.character(x)) {
+    x
+  } else if (is.call(x) || is.pairlist(x) || is.list(x)) {
+    unlist(lapply(elementsOf(x), stringsOf), use.names = FALSE)
+  }
+}
+
+## Whether code may read the variables that its strings name: it has one of
+## waysByString, do.call("get", ...) among them, or makes a formula. Without one a
+## string that is a variable's name may be a level, a == "treated".
+readsByString <- function(expr) {
+  ways <- c(waysByString, "as.formula", "formula", "reformulate")
+  any(ways %in% c(all.names(expr), stringsOf(expr)))
+}
+
 ## The variables an expression could reach that a string names, as in get("v") or
 ## eval(str2lang("v * 2")): one written in it, or in a variable it reads,
 ## `values`.
 namesByString <- function(expr, values, place) {
-  stringsOf <- function(x) {
-    if (is.character(x)) {
-      x
-    } else if (is.call(x) || is.pairlist(x) || is.list(x)) {
-      unlist(lapply(elementsOf(x), stringsOf), use.names = FALSE)
-    }
-  }
   strings <- unique(unlist(lapply(c(list(expr), values), stringsOf)))
   strings <- strings[!is.na(strings) & nzchar(strings)]
   if (length(strings) == 0L) {
@@ -2283,14 +2307,22 @@ isPackageCode <- function(x) {
 
 isOwnFunction <- function(x) is.function(x) && !isPackageCode(x)
 
-## The functions of the user's that an expression has the name of, by name: one it
-## calls, f(x), or one it hands on, sapply(x, f) or sapply(x, "f"), that is no
-## column.
-functionsOfUser <- function(expr, place, columns = NULL) {
-  given <- c(expressionDataNames(expr), namesByString(expr, list(), place))
-  names <- unique(c(functionsNamed(expr), setdiff(given, columns)))
+## The functions of the user's that an expression calls, by name. With `handsOn`
+## also those it only names, sapply(x, f) or sapply(x, "f"), and with `values`,
+## the variables it reads, those among them or in a list there, tools$scale(w).
+functionsOfUser <- function(expr, place, handsOn = FALSE, values = list()) {
+  names <- c(
+    functionsNamed(expr),
+    if (handsOn) expressionDataNames(expr),
+    if (handsOn) namesByString(expr, list(), place)
+  )
+  names <- unique(names)
   found <- lapply(names, get0, envir = place, mode = "function")
-  Filter(isOwnFunction, structure(found, names = names))
+  inLists <- unlist(lapply(unname(values), function(x) {
+    if (is.list(x)) Filter(function(f) is.function(f) && !isMadeByPackage(f), x)
+  }))
+  found <- c(structure(found, names = names), unname(values), inLists)
+  Filter(isOwnFunction, found)
 }
 
 ## Whether a package's code made the function, as splinefun() and Vectorize() do.
@@ -2427,12 +2459,12 @@ storeExpression <- function(
     names(values)[vapply(values, isColumn, NA, n)]
   }
   if (once) {
-    own <- ownFunctions(expr, values, place)
+    own <- functionsOfUser(expr, place, values = values)
     if (length(own) > 0L) {
       sizes <- vapply(values[ofRows(values, NULL)], NROW, 0L)
       n <- if (isFrame) nrow(data) else max(sizes, 0L)
       reads <- union(fixed, ofRows(values, n))
-      stored <- storeOwnCall(expr, values, reads, own, n, env, place)
+      stored <- storeOwnCall(expr, values, reads, n, env, place)
       stored$outside <- if (!is.null(columns)) reads[!reads %in% columns]
       return(stored)
     }
@@ -2493,17 +2525,19 @@ storeExpression <- function(
   total <- if (isFrame) nrow(data) else NROW(known)
   # the functions of the user's that it calls, and how many values it may read
   # by way of them
-  called <- lapply(functionsNamed(expr), get0, envir = place, mode = "function")
-  called <- Filter(isOwnFunction, called)
+  called <- functionsOfUser(expr, place)
   byName <- readByName(expr)
-  inNamed <- vapply(byName, countValues, 0)
+  inNamed <- vapply(byName, countValues, 0, total)
   isBounded <- inNamed < Inf
   isLarge <- any(vapply(byName[!isBounded], hasRows, NA, total, `>=`))
-  unseen <- if (is.null(byName) || isLarge) {
-    Inf
-  } else {
-    countValues(called) + sum(inNamed[isBounded])
+  unseenFor <- function(n) {
+    if (is.null(byName) || isLarge) {
+      Inf
+    } else {
+      countValues(called, n) + sum(inNamed[isBounded])
+    }
   }
+  unseen <- unseenFor(total)
   mentioned <- if (!is.symbol(expr)) {
     namesByString(expr, values[!names(values) %in% fixed], place)
   }
@@ -2522,7 +2556,7 @@ storeExpression <- function(
     isPlain &&
       length(fixed) > 0L &&
       length(fixed) == length(variables) &&
-      countValues(expr) < total
+      countValues(expr, total) < total
   ) {
     stored <- list(expr = written(), reads = fixed, held = FALSE)
     if (length(namesAssigned(expr)) > 0L) {
@@ -2642,9 +2676,11 @@ storeExpression <- function(
   if (!kept || is.null(all) || isUnseen) {
     return(result(held = TRUE))
   }
-  counts <- vapply(outside, countValues, 0)
+  counts <- vapply(outside, countValues, 0, n)
   # the code's own, of a number read by name too, seq_len(k)
-  inCode <- countValues(writeNumbers(expr, outside))
+  inCode <- countValues(writeNumbers(expr, outside), n)
+  # `total` is not known of a term without data
+  unseen <- unseenFor(n)
   if (n <= 1L) {
     return(result())
   }
@@ -2783,28 +2819,14 @@ storeExpressions <- function(exprs, data, env, ...) {
   )
 }
 
-## The functions of no package that an expression calls or names, those of the
-## user's in a list, tools$scale(w), among them.
-ownFunctions <- function(expr, values, place) {
-  called <- lapply(
-    functionsNamed(expr),
-    get0,
-    envir = place,
-    mode = "function"
-  )
-  inLists <- unlist(lapply(unname(values), function(x) {
-    if (is.list(x)) Filter(function(f) is.function(f) && !isMadeByPackage(f), x)
-  }))
-  Filter(isOwnFunction, c(called, unname(values), inLists))
-}
-
-## As storeExpression returns, for an expression that calls the functions `own`
-## of the user's: what other rows need is `reads`, the columns of the data and
+## As storeExpression returns, for an expression that calls functions of the
+## user's: what other rows need is `reads`, the columns of the data and
 ## the variables of `n` values that it names. The values are held at the training
 ## rows' where there are none, and where what else it reads, itself or by way of
 ## the functions, or the numbers written there could give a value to each of the
 ## `n` rows.
-storeOwnCall <- function(expr, values, reads, own, n, env, place) {
+storeOwnCall <- function(expr, values, reads, n, env, place) {
+  own <- functionsOfUser(expr, place, handsOn = TRUE, values = values)
   values <- values[
     !names(values) %in% reads & !vapply(values, is.function, NA)
   ]
@@ -2812,7 +2834,7 @@ storeOwnCall <- function(expr, values, reads, own, n, env, place) {
   byName <- readByName(expr)
   # each piece of code, with the numbers it reads by name written in it
   code <- list(writeNumbers(expr, values))
-  count <- countValues(c(code, values, byName, own), seen)
+  count <- countValues(c(code, values, byName, own), n, seen)
   isUnseen <- is.null(byName) || readsByWays(expr, place)
   functions <- list()
   utils::maphash(seen, function(part, ...) {
@@ -2845,7 +2867,7 @@ storeOwnCall <- function(expr, values, reads, own, n, env, place) {
 ## Whether code may read a variable that it does not name as one.
 readsByWays <- function(expr, place) {
   any(waysByString %in% all.names(expr)) ||
-    length(namesByString(expr, list(), place)) > 0L
+    (readsByString(expr) && length(namesByString(expr, list(), place)) > 0L)
 }
 
 ## An expression with the numbers it reads by name written in it.
@@ -2969,7 +2991,7 @@ storeTerms <- function(terms, data, keepsEnvironment = FALSE) {
     ))
   ))
   if (keepsEnvironment) {
-    own <- functionsOfUser(predvars, environment(terms), names(data))
+    own <- functionsOfUser(predvars, environment(terms), handsOn = TRUE)
     values <- read$needs$values
     read$needs$values <- c(values, own[!names(own) %in% names(values)])
   } else {
