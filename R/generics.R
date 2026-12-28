@@ -2169,6 +2169,15 @@ extract.bart <- function(
     type,
     typesOfFit(object, eval(formals(extract.bart)$type))
   )
+  if (readsAtTest(object, sample)) {
+    return(atTestRead(
+      extract.bart,
+      object,
+      match.call(),
+      parent.frame(),
+      type
+    ))
+  }
   sampleSupplied <- !missing(sample)
 
   if (type == "trees") {
@@ -3096,6 +3105,16 @@ fitted.bart <- function(
   ...
 ) {
   type <- validateType(type, eval(formals(fitted.bart)$type))
+  if (readsAtTest(object, sample)) {
+    return(atTestRead(
+      fitted.bart,
+      object,
+      match.call(),
+      parent.frame(),
+      type,
+      first = TRUE
+    ))
+  }
   sample <- validateSample(sample, eval(formals(fitted.bart)$sample))
   refuseUnusedGenericArgs(
     list(...),
@@ -3297,6 +3316,15 @@ extract.bartMultinomial <- function(
 ) {
   combineChains <- checkCombineChains(combineChains)
   type <- validateType(type, eval(formals(extract.bartMultinomial)$type))
+  if (readsAtTest(object, sample)) {
+    return(atTestRead(
+      extract.bartMultinomial,
+      object,
+      match.call(),
+      parent.frame(),
+      type
+    ))
+  }
   sampleSupplied <- !missing(sample)
   refuseMultinomialLatentType(type)
 
@@ -3620,6 +3648,16 @@ fitted.bartMultinomial <- function(
   ...
 ) {
   type <- validateType(type, eval(formals(fitted.bartMultinomial)$type))
+  if (readsAtTest(object, sample)) {
+    return(atTestRead(
+      fitted.bartMultinomial,
+      object,
+      match.call(),
+      parent.frame(),
+      type,
+      first = TRUE
+    ))
+  }
   sample <- validateSample(
     sample,
     eval(formals(fitted.bartMultinomial)$sample)
@@ -3966,7 +4004,7 @@ print.bartMultinomial <- function(x, ...) {
   if (!is.null(x$yhat.test)) {
     dt <- dim(x$yhat.test)
     n.test <- if (length(dt) == 4L) dt[3L] else dt[2L]
-    cat("test rows: ", n.test, "\n", sep = "")
+    cat("test rows: ", testRowsText(x, n.test), "\n", sep = "")
   }
   invisible(x)
 }
@@ -4006,6 +4044,15 @@ extract.bartOrdinal <- function(
 ) {
   combineChains <- checkCombineChains(combineChains)
   type <- validateType(type, eval(formals(extract.bartOrdinal)$type))
+  if (readsAtTest(object, sample)) {
+    return(atTestRead(
+      extract.bartOrdinal,
+      object,
+      match.call(),
+      parent.frame(),
+      type
+    ))
+  }
   sampleSupplied <- !missing(sample)
   refuseUnusedGenericArgs(
     list(...),
@@ -4116,6 +4163,16 @@ fitted.bartOrdinal <- function(
   ...
 ) {
   type <- validateType(type, eval(formals(fitted.bartOrdinal)$type))
+  if (readsAtTest(object, sample)) {
+    return(atTestRead(
+      fitted.bartOrdinal,
+      object,
+      match.call(),
+      parent.frame(),
+      type,
+      first = TRUE
+    ))
+  }
   sample <- validateSample(sample, eval(formals(fitted.bartOrdinal)$sample))
   refuseUnusedGenericArgs(
     list(...),
@@ -4389,7 +4446,7 @@ print.bartOrdinal <- function(x, ...) {
   if (!is.null(x$yhat.test)) {
     dt <- dim(x$yhat.test)
     n.test <- if (length(dt) == 4L) dt[3L] else dt[2L]
-    cat("test rows: ", n.test, "\n", sep = "")
+    cat("test rows: ", testRowsText(x, n.test), "\n", sep = "")
   }
   invisible(x)
 }
@@ -4428,6 +4485,15 @@ extract.bartNegbin <- function(
 ) {
   combineChains <- checkCombineChains(combineChains)
   type <- validateType(type, eval(formals(extract.bartNegbin)$type))
+  if (readsAtTest(object, sample)) {
+    return(atTestRead(
+      extract.bartNegbin,
+      object,
+      match.call(),
+      parent.frame(),
+      type
+    ))
+  }
   sampleSupplied <- !missing(sample)
   refuseUnusedGenericArgs(
     list(...),
@@ -4544,6 +4610,16 @@ fitted.bartNegbin <- function(
   ...
 ) {
   type <- validateType(type, eval(formals(fitted.bartNegbin)$type))
+  if (readsAtTest(object, sample)) {
+    return(atTestRead(
+      fitted.bartNegbin,
+      object,
+      match.call(),
+      parent.frame(),
+      type,
+      first = TRUE
+    ))
+  }
   sample <- validateSample(sample, eval(formals(fitted.bartNegbin)$sample))
   refuseUnusedGenericArgs(
     list(...),
@@ -4813,7 +4889,7 @@ print.bartNegbin <- function(x, ...) {
   if (!is.null(x$yhat.test)) {
     dt <- dim(x$yhat.test)
     n.test <- if (length(dt) == 3L) dt[3L] else dt[2L]
-    cat("test rows: ", n.test, "\n", sep = "")
+    cat("test rows: ", testRowsText(x, n.test), "\n", sep = "")
   }
   invisible(x)
 }
@@ -5360,6 +5436,15 @@ extract.bartHurdle <- function(
 ) {
   combineChains <- checkCombineChains(combineChains)
   type <- resolveHurdleType(type, eval(formals(extract.bartHurdle)$type))
+  if (readsAtTest(object, sample)) {
+    return(atTestRead(
+      extract.bartHurdle,
+      object,
+      match.call(),
+      parent.frame(),
+      type
+    ))
+  }
   sampleSupplied <- !missing(sample)
   refuseUnusedGenericArgs(
     list(...),
@@ -5457,6 +5542,16 @@ fitted.bartHurdle <- function(
   ...
 ) {
   type <- resolveHurdleType(type, eval(formals(fitted.bartHurdle)$type))
+  if (readsAtTest(object, sample)) {
+    return(atTestRead(
+      fitted.bartHurdle,
+      object,
+      match.call(),
+      parent.frame(),
+      type,
+      first = TRUE
+    ))
+  }
   sample <- validateSample(sample, eval(formals(fitted.bartHurdle)$sample))
   refuseUnusedGenericArgs(
     list(...),

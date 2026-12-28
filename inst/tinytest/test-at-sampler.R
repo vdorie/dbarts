@@ -449,67 +449,72 @@ if (requireNamespace("Matrix", quietly = TRUE)) {
 }
 
 # --- a hazard sampler: settings of the subjects, at every period ----------------
-d$time <- rep(c(1, 2, 3), length.out = n)
-d$status <- rep(c(1, 0, 1, 1), length.out = n)
-hazard <- function(test, ..., data = d) {
-  sampler(
-    survival::Surv(time, status) ~ x + z,
-    test,
-    data = data,
-    family = "hazard",
-    ...
+if (requireNamespace("survival", quietly = TRUE)) {
+  d$time <- rep(c(1, 2, 3), length.out = n)
+  d$status <- rep(c(1, 0, 1, 1), length.out = n)
+  hazard <- function(test, ..., data = d) {
+    sampler(
+      survival::Surv(time, status) ~ x + z,
+      test,
+      data = data,
+      family = "hazard",
+      ...
+    )
+  }
+  bothHazard <- stackSettings(d, z0, z1)
+  byAt <- hazard(at(z = list(0, 1)))
+  byHand <- hazard(bothHazard)
+  expect_identical(byAt$data@x.test, byHand$data@x.test)
+  draws <- byAt$run()$test
+  stacked <- byHand$run()$test
+  expect_identical(dim(draws), c(3L * n, 2L, 4L, 2L))
+  # the periods are the slowest of the rows, and here the settings go after them
+  stacked <- array(stacked, c(n, 2L, 3L, 4L, 2L))
+  expect_identical(
+    as.vector(draws),
+    as.vector(aperm(stacked, c(1, 3, 2, 4, 5)))
+  )
+  # they follow
+  subject <- dbarts:::hazardRowSubjects(byAt$model, byAt$data)
+  byAt$setPredictor(2 * d$x[subject], "x", forceUpdate = TRUE)
+  twice <- transform(d, x = x * 2)
+  expect_identical(
+    testRows(byAt),
+    testRows(hazard(stackSettings(twice, z0, z1), data = twice))
+  )
+  # subjects given as data
+  expect_identical(
+    testRows(hazard(at(z = list(0, 1), data = d[1:3, ]))),
+    testRows(hazard(stackSettings(d[1:3, ], z0, z1)))
+  )
+  # the matrix interface
+  X <- cbind(x = d$x, z = d$z)
+  byMatrix <- function(...) {
+    suppressMessages(dbarts(
+      X,
+      survival::Surv(d$time, d$status),
+      family = "hazard",
+      control = control(),
+      n.trees = 5L,
+      seed = 17L,
+      ...
+    ))
+  }
+  stackedX <- rbind(cbind(x = d$x, z = 0), cbind(x = d$x, z = 1))
+  expect_identical(
+    testRows(byMatrix(test = at(z = list(0, 1)))),
+    testRows(byMatrix(test = stackedX))
+  )
+  shift <- seq_len(n) / n
+  byAt <- byMatrix(test = at(z = list(0, 1)), offset = shift, subset = 1:20)
+  expect_identical(byAt$data@offset.test, rep(shift[1:20], 6L))
+  # new survival data
+  byAt <- hazard(at(z = list(0, 1)))
+  byAt$setData(dbartsData(survival::Surv(time, status) ~ x + z, d[1:12, ]))
+  expect_identical(
+    testRows(byAt),
+    testRows(hazard(bothHazard))[
+      c(outer(c(1:12, n + 1:12), 2L * n * (0:2), `+`)),
+    ]
   )
 }
-bothHazard <- stackSettings(d, z0, z1)
-byAt <- hazard(at(z = list(0, 1)))
-byHand <- hazard(bothHazard)
-expect_identical(byAt$data@x.test, byHand$data@x.test)
-draws <- byAt$run()$test
-stacked <- byHand$run()$test
-expect_identical(dim(draws), c(3L * n, 2L, 4L, 2L))
-# the periods are the slowest of the rows, and here the settings go after them
-stacked <- array(stacked, c(n, 2L, 3L, 4L, 2L))
-expect_identical(as.vector(draws), as.vector(aperm(stacked, c(1, 3, 2, 4, 5))))
-# they follow
-subject <- dbarts:::hazardRowSubjects(byAt$model, byAt$data)
-byAt$setPredictor(2 * d$x[subject], "x", forceUpdate = TRUE)
-twice <- transform(d, x = x * 2)
-expect_identical(
-  testRows(byAt),
-  testRows(hazard(stackSettings(twice, z0, z1), data = twice))
-)
-# subjects given as data
-expect_identical(
-  testRows(hazard(at(z = list(0, 1), data = d[1:3, ]))),
-  testRows(hazard(stackSettings(d[1:3, ], z0, z1)))
-)
-# the matrix interface
-X <- cbind(x = d$x, z = d$z)
-byMatrix <- function(...) {
-  suppressMessages(dbarts(
-    X,
-    survival::Surv(d$time, d$status),
-    family = "hazard",
-    control = control(),
-    n.trees = 5L,
-    seed = 17L,
-    ...
-  ))
-}
-stackedX <- rbind(cbind(x = d$x, z = 0), cbind(x = d$x, z = 1))
-expect_identical(
-  testRows(byMatrix(test = at(z = list(0, 1)))),
-  testRows(byMatrix(test = stackedX))
-)
-shift <- seq_len(n) / n
-byAt <- byMatrix(test = at(z = list(0, 1)), offset = shift, subset = 1:20)
-expect_identical(byAt$data@offset.test, rep(shift[1:20], 6L))
-# new survival data
-byAt <- hazard(at(z = list(0, 1)))
-byAt$setData(dbartsData(survival::Surv(time, status) ~ x + z, d[1:12, ]))
-expect_identical(
-  testRows(byAt),
-  testRows(hazard(bothHazard))[
-    c(outer(c(1:12, n + 1:12), 2L * n * (0:2), `+`)),
-  ]
-)
