@@ -552,10 +552,17 @@ expandHazardTest <- function(data, K) {
     return(data)
   }
   n.test <- dataNumTestRows(data)
-  dataTestRows(data) <- appendHazardPeriodColumn(
+  x.test <- appendHazardPeriodColumn(
     hazardRowSubset(dataTestRows(data), rep(seq_len(n.test), times = K)),
     rep(seq_len(K), each = n.test)
   )
+  record <- dataAt(data)
+  if (is.null(record)) {
+    dataTestRows(data) <- x.test
+  } else {
+    record$periods <- K
+    data <- putAtRows(data, x.test, record)
+  }
   if (!is.null(data@offset.test)) {
     offset <- data@offset.test
     if (length(offset) == 1L) {
@@ -1475,6 +1482,7 @@ dbarts <- function(
   hazardNames <- NULL
   hazardExpandedFirst <- FALSE
   hazardOffsetArgument <- NULL
+  hazardAtSubjects <- NULL
   settled <- attr(na.action, "dbartsSettled")
   # each row's subject, where a hazard fit repeats a subject's basis over its
   # periods after the data object is built
@@ -1486,6 +1494,16 @@ dbarts <- function(
     }
     # a written NULL is no test set, as everywhere else
     hazardTestGiven <- !missing(test) && !is.null(test)
+    if (hazardTestGiven && isAt(test)) {
+      # its rows are settings of the subjects, not of their periods, and are
+      # put in once the data are there
+      hazardAtSubjects <- readAtSubjects(
+        handOn(matchedCall, list(test = test)),
+        ifelse(is.na(survival$status), NA_real_, survival$time),
+        evalEnv
+      )
+      hazardTestGiven <- FALSE
+    }
     if (hazardTestGiven) {
       test <- newRows(test, "test")
     }
@@ -1540,7 +1558,13 @@ dbarts <- function(
       } else {
         hazardGridTimes(timeForExpansion, weightsForExpansion)
       },
-      n.test = if (hazardTestGiven) NROW(test) else 0L
+      n.test = if (hazardTestGiven) {
+        NROW(test)
+      } else if (is.null(hazardAtSubjects)) {
+        0L
+      } else {
+        dataNumTestRows(hazardAtSubjects)
+      }
     ))
     matchedCall$formula <- expansion$x
     matchedCall$data <- expansion$y
@@ -1770,7 +1794,8 @@ dbarts <- function(
     }
   }
 
-  if (length(control@call) == 1L && control@call == call("NA")) {
+  isDirectCall <- length(control@call) == 1L && control@call == call("NA")
+  if (isDirectCall) {
     recordedCall <- matchedCall
     for (read in evaluatedReads) {
       recordedCall <- withWritten(recordedCall, read)
@@ -2065,6 +2090,14 @@ dbarts <- function(
     }
     data <- setDataRowNames(data, "train", hazardNames$train)
     data <- setDataRowNames(data, "test", hazardNames$test)
+  }
+  if (!is.null(hazardAtSubjects)) {
+    data <- withSubjectTestRows(data, hazardAtSubjects)
+    data <- expandHazardTest(data, length(hazardPeriods))
+  }
+  # a fit's own sampler is given no other predictors
+  if (isDirectCall) {
+    refuseUnheldAt(dataAt(data))
   }
 
   data <- applyCutSettings(data, copies, !is.null(hazardPeriods))
@@ -4328,7 +4361,7 @@ dbartsSampler <- setRefClass(
       if (is.null(samples)) {
         return(invisible(NULL))
       }
-      samples
+      withAtChannels(samples, dataAt(heldData(.self)))
     },
     sampleTreesFromPrior = function(updateState = NULL) {
       "Draws tree structure from prior"
@@ -4450,7 +4483,7 @@ dbartsSampler <- setRefClass(
             C_dbarts_deepCopy,
             dataPredictors(data)
           )
-          if (dataHasTestRows(data)) {
+          if (dataHasTestRows(data) && is.null(dataAt(data))) {
             dataTestRows(newData) <- .Call(
               C_dbarts_deepCopy,
               dataTestRows(data)
@@ -4515,6 +4548,9 @@ dbartsSampler <- setRefClass(
     },
     predict = function(x.test, offset.test, n.threads = control@n.threads) {
       "Using existing sampler to predict for new data without re-running. Where offset.test is left out and the training rows have an offset, a warning says once that the predictions leave it out; offset.test = NULL says that the rows have none. n.threads is a per-call worker count that does not persist, defaulting to the sampler's own: the replay is partitioned by (chain, saved draw), each partition writing its own rows, so the answer is identical bit for bit at every value."
+      if (isAt(x.test)) {
+        return(predictAtSampler(.self, x.test, offset.test, n.threads))
+      }
       x.test <- codeTestRows(currentData(.self), x.test)
       if (is.null(x.test)) {
         stop("x.test cannot be NULL")
@@ -4811,6 +4847,8 @@ dbartsSampler <- setRefClass(
     ) {
       "Sets the data object for the sampler to a new one; the data of a sampler of several forests are taken as rows, the bases and their records dropped, as dbarts() reads them. A hazard sampler also takes data built from a Surv response, spreading its subjects onto the sampler's own periods as dbarts() does at creation; a time past the last period leaves its subject at risk through every period with no event. A hazard sampler refuses a hand-built person-period matrix whose last column is not named period, at setData and at creation; give it survival data, or fit the rows with family = \"binomial\", the period a predictor. A cut count or quantile rule the object states wins, and the sampler derives by it from then on; one carrying cutPoints brings the count and rule that made them, an unstated rule reading as even; one stating neither keeps the sampler's, as updateCutPoints = \"none\" does whatever it states. Preserves the sigma slot and the level tables: columns are matched by name, the names being the sampler's in any order and any other refused, as predict refuses them, while a matrix with no column names is read by position with no message, as is any data handed to a sampler with none, whose record then takes the data's names, which predict needs; a factor is read by label against the levels the sampler was created with, so fewer levels, another order and declared levels no row holds are taken, while a row at a label the sampler never had, or a factor column of bare numbers, is refused. A factor whose labels were changed on purpose is relabeled to the sampler's labels with levels<- first, or given to a new sampler. The cut points, the response range and a linear leaf's covariate standardization each follow updateCutPoints, updateScale and updateStandardization where given: \"position\", \"value\" or TRUE derive the value from the new data, and \"none\" or FALSE keep the sampler's. Left NULL, a value the data object records (its cutPoints, response.range and standardization slots, which the sampler writes into its own data) is used, and one it does not record is derived, except the response range, which the sampler keeps, as setResponse does; so setData(sampler$data) keeps every derived value, and a fresh dbartsData() derives the cut points and the standardization and keeps the response range, which 0.9-34 derived again. A derived standardization is read over the new data's rows in the likelihood, over every row where fewer than two are in (subjects, for a hazard fit, whose rows must hold each subject's together at periods 1, 2, 3 and on, as dbarts() expands them) or the response's scale is read from every row, and refused where two or more rows in hold one value of a leaf covariate, or values whose spread about their center is under 64 times machine precision of their size; FALSE keeps the sampler's. A probit, ordinal or nbinom sampler's 0/1 weights ride the data object, so setData(sampler$data) keeps the rows of weight 0 out; a mask set by setActiveRows is a column of the sampler's data, so setData(sampler$data) keeps it, its scale read over the rows kept where the call derives it; data made by dbartsData carry none and clear it, the rows possibly changing. A multinomial sampler takes data carrying its n x K count matrix, built with dbartsData(x, counts = ), or a factor (or character) response read as one trial per row, the number of rows free, and refuses data carrying neither; the columns, or the labels, are matched by name to the sampler's categories as setResponse matches them, a label the sampler lacks refused by name, the category offsets the data carry put in the same order, and weights or a category offset the data leave out are cleared. Its trees are kept, fitted to the old counts, and its record of how the response was written is the new data's, so after data built from counts draws from the response's distribution come back as counts, and after a factor as categories. Saved draws are rewritten so that they predict what they did. updateState follows control@updateState: NULL, its default, resolves to the control's setting, and an explicit TRUE or FALSE overrides it - the same rule run() applies. It keeps the trees, the ordinal cutpoints, the Student-t degrees of freedom and the negative-binomial shape; a logistic or nbinom sampler keeps each row's latent where the number of rows is unchanged, and otherwise the latents start as creation does (an ordinal or negative-binomial sampler from the kept cutpoints or shape). This draws nothing; the next sweep draws the augmentation variables against the change. A larger sampler that changes data between sweeps is exact when it updates its own unknowns given the latents or with them integrated out, those that read the latents first, since from a change between sweeps on every sweep draws every row's latent afresh, at any weight (control@freshLatentsAfterChange; ?dbartsSampler says when it is safe to turn off); one that reads the latents while targeting the conditional without them is not exact in any order (see ?dbarts-embedding)."
       updateState <- checkUpdateState(updateState)
+      refuseAt(newData, "'newData' takes a data object, not at()")
+      given <- newData
       newData <- resolveDataObject(newData)
       # text is refused as dbarts() refuses it at creation
       if (inherits(newData, "dbartsData")) {
@@ -4824,6 +4862,7 @@ dbartsSampler <- setRefClass(
       if (inherits(newData, "dbartsData")) {
         refuseMissingTestWeights(newData@weights.test)
       }
+      newData <- withFollowedRows(.self, newData, given)
       fellBack <- bartcoreSamplerSetData(
         .self,
         newData,
@@ -4832,6 +4871,10 @@ dbartsSampler <- setRefClass(
         updateStandardization,
         store = storeAsked(updateState, control)
       )
+      if (!is.null(dataAt(dataHeld))) {
+        # an offset given for the rows of the data before may be gone
+        testOffsetNoted <<- !testOffsetSaid
+      }
       # raised last, as warnScaleKept is: a warning turned into an error
       # leaves the record and the stored state the new data's
       units <- likelihoodUnits(model, data, dataActive(data))
@@ -5034,7 +5077,16 @@ dbartsSampler <- setRefClass(
     setCategoryTestOffset = function(offset.test) {
       "Installs, or at NULL clears, a multinomial sampler's nTest x K category test offset: the recorded test channel becomes softmax(f_test + o_test), formed where the train blend forms softmax(f + o). The test fits enter no likelihood, so this moves the reported test probabilities and nothing else - no draw, no working response, no train channel. Its rows are the CURRENT test rows, so replacing those rows while it is installed is refused rather than silently reinterpreted; clear it first. Out-of-sample predict does not read it at all, taking its own matrix for the rows it is given. Mirrored into data@offset.category.test, so a re-created sampler carries it."
       requireCountsCapability(.self, "$setCategoryTestOffset")
+      record <- dataAt(heldData(.self))
+      isPerBaseRow <- NROW(offset.test) == record$n
+      if (!is.null(record) && !is.null(offset.test) && isPerBaseRow) {
+        offset.test <- rowsOf(
+          offset.test,
+          rep(seq_len(record$n), length(record$labels))
+        )
+      }
       bartcoreSamplerSetCategoryTestOffset(.self, offset.test)
+      dataHeld <<- atOffsetGiven(dataHeld)
       invisible(NULL)
     },
     setActiveRows = function(
@@ -5248,6 +5300,13 @@ dbartsSampler <- setRefClass(
     ) {
       "Changes a single column of the predictor matrix, or the entire matrix if column is missing, where x is a data frame, read as predict reads one (the variables by name, others ignored, the formula's terms computed, factors by label), or a numeric matrix, taken only where every predictor column is numeric and refused by name on a sampler with a factor column; a matrix's columns are matched by name, a name that is not the sampler's being refused, and one with no column names is read by position with no message. Unforced, returns TRUE when the update was made and FALSE when it was refused and the sampler left as it was; forced, returns NULL invisibly. updateCutPoints is \"none\", which keeps each cut grid, or \"position\" or \"value\", which derive the grid a new sampler would have for the values and say where the splits on it go: each on its position, rescaled when the number of points changes, or each to the point nearest its threshold. updateStandardization = TRUE derives a linear leaf's covariate standardization again for the covariates among the columns the update replaces, over their new values at the rows in the likelihood, keeping one those rows hold at one value, at values whose spread about their center is under 64 times machine precision of their size, or at values a scale taken there cannot standardize, and every one, the period among them, on a hazard fit where fewer than two subjects are in, with a warning on the sampler's first keep, and keeps the others', a linear leaf's coefficients, current and saved, rewritten so that each leaf is the function it was; FALSE, the default, keeps it. updateState follows control@updateState; see setData. The accepted predictors reach the next sweep's latents, so a Metropolis step that scores proposals with the latents integrated out is exact. This draws nothing; the next sweep draws the augmentation variables against the change. A larger sampler that changes data between sweeps is exact when it updates its own unknowns given the latents or with them integrated out, those that read the latents first, since from a change between sweeps on every sweep draws every row's latent afresh, at any weight (control@freshLatentsAfterChange; ?dbartsSampler says when it is safe to turn off); one that reads the latents while targeting the conditional without them is not exact in any order (see ?dbarts-embedding)."
       updateState <- checkUpdateState(updateState)
+      # read first: a value computed from the sampler can write its data
+      refuseAt(
+        x,
+        "'x' takes the training rows' own values; at() states test rows, for ",
+        "$setTestPredictor() and $predict()"
+      )
+      before <- followedAt(.self)
 
       result <- bartcoreSamplerSetPredictor(
         .self,
@@ -5258,6 +5317,7 @@ dbartsSampler <- setRefClass(
         updateStandardization = updateStandardization,
         store = storeAsked(updateState, control)
       )
+      followAtRows(.self, before)
       # raised last: a warning turned into an error leaves the record and the
       # stored state the update's
       warnScaleKept(!is.null(result$kept), result$kept, units = result$units)
@@ -5303,6 +5363,9 @@ dbartsSampler <- setRefClass(
       # before the data are read: a value computed from the sampler can write
       # them
       force(offset.test)
+      if (isAt(x.test)) {
+        return(installAtRows(.self, x.test, offset.test))
+      }
       testRowNames <- observationRowNames(x.test)
       ptr <- getPointer()
       takeFlatSets(.self, ptr)
@@ -5320,12 +5383,12 @@ dbartsSampler <- setRefClass(
       takeFlatSets(.self, ptr)
       held <- dataHeld
       offset.test <- testOffsetPerRow(
-        offset.test,
+        atRecordOffset(offset.test, dataAt(held)),
         if (dataHasTestRows(held)) dataNumTestRows(held)
       )
       holdInterrupts({
         .Call(C_dbarts_bartcore_setTestOffset, ptr, offset.test)
-        dataHeld <<- putTestOffset(held, offset.test)
+        dataHeld <<- atOffsetGiven(putTestOffset(held, offset.test))
       })
 
       invisible(NULL)

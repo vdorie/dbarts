@@ -83,6 +83,7 @@ updatePredictorPerObservationJointly <- function(
     )
   }
 
+  before <- lapply(samplers, followedAt)
   ptrs <- lapply(samplers, function(sampler) sampler$getPointer())
   columnData <- lapply(samplers, function(sampler) namesOnlyData(sampler$data))
   holdInterrupts({
@@ -120,6 +121,9 @@ updatePredictorPerObservationJointly <- function(
       }
     }
   })
+  for (i in seq_along(samplers)) {
+    followAtRows(samplers[[i]], before[[i]])
+  }
 
   installed
 }

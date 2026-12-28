@@ -709,7 +709,8 @@ fitLayout <- function(sampler, combineChains, levels = NULL) {
   list(
     merge.chains = combineChains,
     train = dataRowNames(data, "train"),
-    test = dataRowNames(data, "test"),
+    # the names of at()'s rows are put on with the settings
+    test = if (is.null(dataAt(data))) dataRowNames(data, "test"),
     predictors = colnames(dataPredictors(data)),
     forests = forests,
     forest.fits.scale = forest.fits.scale
@@ -1430,8 +1431,13 @@ alignDataFactorLevels <- function(newData, x.train) {
     x.test <- test$x
   }
   dataPredictors(newData) <- x
-  dataTestRows(newData) <- x.test
-  newData
+  record <- dataAt(newData)
+  if (is.null(record)) {
+    dataTestRows(newData) <- x.test
+    newData
+  } else {
+    putAtRows(newData, x.test, record)
+  }
 }
 
 # Column j of a predictor source, a factor, as one of type 'type', ordered or
@@ -3209,14 +3215,16 @@ restoreTestSet <- function(sampler, ptr) {
 # Installs test rows on the engine at 'ptr' and then writes them and their names
 # into 'data', the data the sampler holds. An 'offset.test' given goes in with
 # them; left out, the engine keeps the one it has, or none where the rows are
-# removed.
+# removed. 'record' says what the rows are of an at() object, where they are
+# (atRecord).
 installTestSet <- function(
   sampler,
   ptr,
   data,
   x.test,
   rowNames,
-  offset.test
+  offset.test,
+  record = NULL
 ) {
   installed <- FALSE
   on.exit(if (!installed) restoreTestSet(sampler, ptr))
@@ -3238,7 +3246,11 @@ installTestSet <- function(
       dataWritten(data, "offset.test") <- NULL
     }
     installed <- TRUE
-    dataTestRows(data) <- x.test
+    if (is.null(record)) {
+      dataTestRows(data) <- x.test
+    } else {
+      data <- putAtRows(data, x.test, record)
+    }
     putHeldData(sampler, setDataRowNames(data, "test", rowNames))
   })
   invisible(NULL)
@@ -3276,10 +3288,27 @@ bartcoreSamplerSetTestPredictor <- function(
   # before the data are read: a value computed from the sampler can write them
   force(x.test)
   force(column)
+  record <- dataAt(heldData(sampler))
+  if (!is.null(column) && (!is.null(record) || isAt(x.test))) {
+    stop(
+      if (isAt(x.test)) {
+        "at() gives whole rows, not the values of one column"
+      } else {
+        paste0(
+          "the test rows are at() settings, which have no column to replace; ",
+          "give a new at() or all the rows"
+        )
+      },
+      call. = FALSE
+    )
+  }
+  if (isAt(x.test)) {
+    return(installAtRows(sampler, x.test))
+  }
   ptr <- samplerPointer(sampler)
   takeFlatSets(sampler, ptr)
   data <- currentData(sampler)
-  held <- dataTestRows(data)
+  held <- if (is.null(record)) dataTestRows(data)
   column <- resolveColumnIndex(
     held,
     column,
@@ -3337,7 +3366,15 @@ bartcoreSamplerSetTestPredictor <- function(
     )
   }
 
-  installTestSet(sampler, ptr, data, x.test, testRowNames)
+  if (isTRUE(record$offset)) {
+    # the offset was that of at()'s rows and goes with them
+    installTestSet(sampler, ptr, data, x.test, testRowNames, NULL)
+    fields <- samplerFields(sampler)
+    dataWritten(fields$dataHeld, "offset.test") <- NULL
+    data <- heldData(sampler)
+  } else {
+    installTestSet(sampler, ptr, data, x.test, testRowNames)
+  }
   # new rows with no test offset kept for them are noted for the next run to
   # speak of, a later setter being free to give them one; a caller that adds the
   # offset itself drops what was noted of the rows it replaces
