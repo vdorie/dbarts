@@ -12052,6 +12052,12 @@ The rule: (a). A column of that name in the new rows is used in its place. What 
 Built (dec-A731, dec-A729). dbarts' NEWS says "still keeps", where 0.9-34 did not: the fix is in the board item news-helpfulness-pass. See also: [dec-B1060].
 Record: scratch/close-out-2026-12-27/rulings.md; check/C99.md there. Marked: ruled by the maintainer, 2026-12-27. [dec-B1092]
 
+**stan4bart reads a prior on the residual sd as cut off at zero, whatever its location, and says so where it prints it**
+`prior_aux = normal(5, 1)`: 0.0-13 and rstanarm draw a positive value and add the location, so sigma is never below 5 (5.02 for a true .5 on 300 rows); main has the normal centered at 5 cut off at 0, as brms and a Stan model written by hand (.55). The two are the same at location 0. Shown: (a) main's, with a help sentence, recommended; (b) main's, and rstanarm's for `rstanarm::normal()`; (c) rstanarm's for both. The maintainer: "no one would also read `normal` as a prior for a standard deviation or variance and think it was a full normal. They would know it was a half-normal. ... I'm wondering if there isn't just a way that we could be more clear about what is happening." Answered: at location 0 it is one; elsewhere brms and Stan read it as main does. The offer became (a) with a printout that names the cut, and `lower = ` on normal() and its siblings after 1.0-0, `normal(5, 1, lower = 5)` being rstanarm's prior. The maintainer, 2026-12-27: "OK, use (a)"
+The rule: (a). Print and summary say "half-normal(scale = 1)" at location 0 and "normal(location = 5, scale = 1), cut off below 0" elsewhere, and the like for student_t and cauchy; the help says that sigma can be below the location and that rstanarm keeps it above. It narrows dec-B1069's reading of `rstanarm::normal()` "as rstanarm reads it" to units. The alternatives were (b) and (c). The cost is that the same call can answer otherwise than rstanarm where the location is not 0.
+The model is built (dec-A717's entry); the printout and help are not (board: stan4bart-sigma-prior-words). See also: [dec-B1069].
+Record: scratch/close-out-2026-12-27/rulings.md; check/C17.md, aux.R and aux2.R there. Marked: ruled by the maintainer, 2026-12-27. [dec-B1093]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
