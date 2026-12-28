@@ -616,10 +616,9 @@ one sweep, whose k is a draw from the prior with the leaves counted, so
 pgamma of (k / s)^2 / 2 at shape (M + nu) / 2 is uniform. Its arms cover one
 forest, zero weights, probit, two forests sharing k and a scale of 1e200,
 past which k^2 is not a double; each is tested by Kolmogorov-Smirnov at p
-1e-4. A draw counting two leaves too many
-where the sum of squares is 0 fails every arm but one, and one that leaves
-k at Inf under the 1e200 scale fails that arm. Quick mode is about 10
-seconds.
+1e-4. The gate fails a draw counting two leaves too many where the sum of
+squares is 0, and one that leaves k at Inf under the 1e200 scale.
+Quick mode is about 10 seconds.
 
     Rscript benchmarks/R/k-draw-exact.R quick
 
