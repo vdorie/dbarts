@@ -544,7 +544,7 @@ A handful of shapes are refused outright rather than silently misinterpreted, ea
   rather than from the fit's chain generators - even on a fit made with
   \code{seed}. Call \code{set.seed} right before such a call to reproduce
   it; \code{seed} does not cover this noise.
-  \code{samplePriorPredictive(type = "ev")} only touches R's stream when its
+  \code{$samplePriorPredictive(type = "ev")} only touches R's stream when its
   control is unseeded (building the private sampler it draws from); with a
   seeded control it rebuilds the same sampler every time and so returns the
   same draws on every call - vary the seed, or leave the control unseeded,
