@@ -62,10 +62,18 @@ countedCoverage <- function(below, upTo) {
 
 ## ------------------------------------------------------------- a fit's scores
 
+# What summarizeColumns() gives, for estimates with normal intervals.
+normalSummary <- function(estimate, se) {
+  s <- data.frame(mean = estimate)
+  s[names(tails)] <- lapply(tails, function(at) {
+    estimate + stats::qnorm(at) * se
+  })
+  s
+}
+
 # An average effect of one set: its signed error, whether its equal-tailed
 # interval holds the truth, and that interval's width.
-scoreAverageCount <- function(draws, truth) {
-  s <- summarizeColumns(matrix(draws, ncol = 1L))
+scoreAverageCount <- function(s, truth) {
   c(
     error = s$mean - truth,
     cover = covers(truth, s$lo, s$hi),
@@ -74,39 +82,50 @@ scoreAverageCount <- function(draws, truth) {
   )
 }
 
-# The effects over the scored rows: `ratio`, the log of the ratio of the summed
-# expected counts, treated over untreated; `gap`, the difference of their means;
-# `rowRatio`, each row's log ratio. The arguments are draws by rows, and the
-# value holds the draws of the two averages as well.
-scoreCountEffects <- function(treated, untreated, fTreated, fUntreated) {
+# The effects over the scored rows, from draws by rows of f with the treatment
+# and without: `ratio`, the log of the ratio of the summed expected counts;
+# `gap`, the difference of their means; `rowRatio`, each row's log ratio. Each
+# is a summary, and `draws` has those of the two averages.
+countEffects <- function(treated, untreated) {
   sums <- function(f) rowSums(exp(f))
-  ratio <- log(sums(treated) / sums(untreated))
-  gap <- (sums(treated) - sums(untreated)) / ncol(treated)
-  rows <- summarizeColumns(treated - untreated)
-  metrics <- c(
+  draws <- list(
+    ratio = log(sums(treated) / sums(untreated)),
+    gap = (sums(treated) - sums(untreated)) / ncol(treated)
+  )
+  c(
+    lapply(draws, function(v) summarizeColumns(matrix(v, ncol = 1L))),
+    list(rowRatio = summarizeColumns(treated - untreated), draws = draws)
+  )
+}
+
+scoreCountEffects <- function(effects, fTreated, fUntreated) {
+  c(
     ratio = scoreAverageCount(
-      ratio,
+      effects$ratio,
       log(sum(exp(fTreated)) / sum(exp(fUntreated)))
     ),
-    gap = scoreAverageCount(gap, mean(exp(fTreated) - exp(fUntreated))),
-    rowRatio = scoreRows(rows, fTreated - fUntreated)
+    gap = scoreAverageCount(
+      effects$gap,
+      mean(exp(fTreated) - exp(fUntreated))
+    ),
+    rowRatio = scoreRows(effects$rowRatio, fTreated - fUntreated)
   )
-  list(metrics = metrics, rows = rows, ratio = ratio, gap = gap)
 }
 
 # What a fit of counts is scored on. `fit` holds draws as [chain, draw,
 # quantity]: `f` at the new rows, `shape`, and with effects `treated` and
-# `untreated`, f at the scored rows. A constant rate has no draws of f but an
-# estimate with its standard error, `se`, from which its interval is made. Only
-# a fit with `chains` has its chains read.
+# `untreated`, f at the scored rows. A familiar model has its estimates of f,
+# one row of `f`, with their standard errors, `se`, and gives its `effects`.
+# Only a fit with `chains` has its chains read.
 scoreCounts <- function(d, fit, seed) {
   Q <- pooled(fit$f)
   shape <- as.vector(fit$shape)
-  new <- summarizeColumns(Q)
-  if (!is.null(fit$se)) {
-    new[names(tails)] <- lapply(tails, function(at) {
-      new$mean + stats::qnorm(at) * fit$se
-    })
+  if (is.null(fit$se)) {
+    new <- summarizeColumns(Q)
+  } else {
+    new <- normalSummary(Q[1L, ], fit$se)
+    # its forecast is one distribution, which 2,000 counts are drawn from
+    Q <- Q[rep(1L, 2000L), , drop = FALSE]
   }
   shift <- if (is.null(d$offsetNew)) 0 else rep(d$offsetNew, each = nrow(Q))
   forecast <- scoreForecast(Q + shift, shape, d$yNew, seed)
@@ -132,25 +151,21 @@ scoreCounts <- function(d, fit, seed) {
     read$shape <- NULL
   }
   if (!is.null(d$scored)) {
-    effects <- scoreCountEffects(
-      pooled(fit$treated),
-      pooled(fit$untreated),
-      d$fTreated,
-      d$fUntreated
+    effects <- fit$effects
+    if (is.null(effects)) {
+      effects <- countEffects(pooled(fit$treated), pooled(fit$untreated))
+    }
+    metrics <- c(metrics, scoreCountEffects(effects, d$fTreated, d$fUntreated))
+    rows$effects <- effects$rowRatio
+    read <- c(
+      read,
+      lapply(effects$draws, array, dim = c(dim(fit$f)[1:2], 1L))
     )
-    metrics <- c(metrics, effects$metrics)
-    rows$effects <- effects$rows
-    byChain <- function(draws) array(draws, c(dim(fit$f)[1:2], 1L))
-    read$ratio <- byChain(effects$ratio)
-    read$gap <- byChain(effects$gap)
   }
   if (isTRUE(fit$chains)) {
     chains <- lapply(read, readChains)
     rows$chains <- t(chains$f)
-    metrics <- c(
-      metrics,
-      unlist(lapply(chains, chainMetrics))
-    )
+    metrics <- c(metrics, unlist(lapply(chains, chainMetrics)))
   }
   list(metrics = metrics, rows = rows)
 }

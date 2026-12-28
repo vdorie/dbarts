@@ -298,16 +298,51 @@ fitCounts <- function(d, args, seed, length) {
   )
 }
 
-# One mean and one shape, with nothing drawn: 2,000 alike stand for its draws,
-# since its forecast is scored on counts drawn from them.
+# What a familiar model gives at the rows X of countTestRows(): the estimate of
+# f with its standard error, and with effects those of their averages, by the
+# delta method. Nothing is drawn: where a class had no counts its coefficient
+# has a very large error, and a draw of it an expected count without bound.
+familiarResult <- function(d, X, coefficients, covariance, shape) {
+  f <- drop(X %*% coefficients)
+  errorOf <- function(G) sqrt(pmax(rowSums((G %*% covariance) * G), 0))
+  new <- seq_len(nrow(d$xNew))
+  result <- list(
+    f = array(f[new], c(1L, 1L, length(new))),
+    se = errorOf(X[new, , drop = FALSE]),
+    shape = array(shape, c(1L, 1L, 1L))
+  )
+  if (is.null(d$scored)) {
+    return(result)
+  }
+  scored <- sum(d$scored)
+  treated <- length(new) + seq_len(scored)
+  untreated <- treated + scored
+  # the sum of the expected counts at some rows, and its slopes
+  total <- function(rows) sum(exp(f[rows]))
+  slopes <- function(rows) crossprod(exp(f[rows]), X[rows, , drop = FALSE])
+  summaryOf <- function(estimate, G) normalSummary(estimate, errorOf(G))
+  result$effects <- list(
+    ratio = summaryOf(
+      log(total(treated) / total(untreated)),
+      slopes(treated) / total(treated) - slopes(untreated) / total(untreated)
+    ),
+    gap = summaryOf(
+      (total(treated) - total(untreated)) / scored,
+      (slopes(treated) - slopes(untreated)) / scored
+    ),
+    rowRatio = summaryOf(
+      f[treated] - f[untreated],
+      X[treated, , drop = FALSE] - X[untreated, , drop = FALSE]
+    )
+  )
+  result
+}
+
+# One mean and one shape.
 fitRate <- function(d, args, seed, length) {
   rate <- constantRate(d$y, d$offset)
-  S <- 2000L
-  rows <- nrow(countTestRows(d))
-  c(
-    splitCountRows(d, array(rate$f, c(1L, S, rows))),
-    list(shape = array(rate$shape, c(1L, S, 1L)), se = rate$se)
-  )
+  X <- matrix(1, nrow(countTestRows(d)))
+  familiarResult(d, X, rate$f, matrix(rate$se^2), rate$shape)
 }
 
 # What the other two are fitted to: a missing value becomes the training rows'
@@ -345,17 +380,6 @@ familiarRows <- function(d) {
   list(train = train, test = test, names = names)
 }
 
-# Draws of the linear predictor at the rows of X, the coefficients' normal
-# approximation around their estimate.
-approximateDraws <- function(X, coefficients, covariance, seed, S = 2000L) {
-  e <- eigen(covariance, symmetric = TRUE)
-  root <- e$vectors %*% diag(sqrt(pmax(e$values, 0)), length(e$values))
-  noise <- withSeed(seed, matrix(rnorm(S * ncol(root)), S))
-  f <- tcrossprod(noise, X %*% root) +
-    rep(drop(X %*% coefficients), each = S)
-  array(f, c(1L, dim(f)))
-}
-
 fitLinearCounts <- function(d, args, seed, length) {
   rows <- familiarRows(d)
   formula <- stats::reformulate(c(rows$names, "offset(offset.)"), "outcome.")
@@ -366,15 +390,12 @@ fitLinearCounts <- function(d, args, seed, length) {
     xlev = fit$xlevels
   )
   known <- !is.na(stats::coef(fit))
-  f <- approximateDraws(
+  familiarResult(
+    d,
     X[, known, drop = FALSE],
     stats::coef(fit)[known],
     stats::vcov(fit, complete = FALSE),
-    seed
-  )
-  c(
-    splitCountRows(d, f),
-    list(shape = array(fit$theta, c(dim(f)[1:2], 1L)))
+    fit$theta
   )
 }
 
@@ -408,16 +429,12 @@ fitAdditiveCounts <- function(d, args, seed, length) {
     data = rows$train,
     discrete = TRUE
   )
-  f <- approximateDraws(
+  familiarResult(
+    d,
     stats::predict(fit, rows$test, type = "lpmatrix"),
     stats::coef(fit),
     stats::vcov(fit),
-    seed
-  )
-  shape <- fit$family$getTheta(TRUE)
-  c(
-    splitCountRows(d, f),
-    list(shape = array(shape, c(dim(f)[1:2], 1L)))
+    fit$family$getTheta(TRUE)
   )
 }
 

@@ -277,23 +277,19 @@ holds(m[["divergence"]] > 0)
 # and twice, or four times, that with it
 untreated <- matrix(log(c(1, 1, 2, 2)), 2L)
 treated <- untreated + log(c(2, 4))
-e <- scoreCountEffects(treated, untreated, log(c(3, 6)), log(c(1, 2)))
-near(e$ratio, log(c(2, 4)))
-near(e$gap, c(3, 9) / 2)
+e <- countEffects(treated, untreated)
+near(e$draws$ratio, log(c(2, 4)))
+near(e$draws$gap, c(3, 9) / 2)
+e$metrics <- scoreCountEffects(e, log(c(3, 6)), log(c(1, 2)))
 near(e$metrics[["ratio.error"]], mean(log(c(2, 4))) - log(3))
 near(e$metrics[["gap.error"]], 3 - 3)
 near(e$metrics[["ratio.cover"]], 1)
 near(e$metrics[["ratio.width"]], 0.95 * log(2))
 near(e$metrics[["rowRatio.bias"]], mean(log(c(2, 4))) - log(3))
 # the ratio is of the sums, not the mean of the rows' ratios
-e <- scoreCountEffects(
-  matrix(log(c(1, 9)), 1L),
-  matrix(0, 1L, 2L),
-  log(c(1, 9)),
-  c(0, 0)
-)
-near(e$ratio, log(5))
-near(e$metrics[["ratio.error"]], 0)
+e <- countEffects(matrix(log(c(1, 9)), 1L), matrix(0, 1L, 2L))
+near(e$draws$ratio, log(5))
+near(scoreCountEffects(e, log(c(1, 9)), c(0, 0))[["ratio.error"]], 0)
 
 # the chains' metrics: independent draws meet the advice, chains apart do not,
 # and one that never moves has no value and misses
@@ -348,6 +344,56 @@ near(
 rate <- constantRate(d$y, d$offset)
 near(s$metrics[["width"]], 2 * qnorm(0.975) * rate$se)
 near(s$metrics[["bias"]], rate$f - mean(d$fNew))
+
+# a familiar model's averages by the delta method, against draws of its
+# coefficients: one predictor and a treatment, small errors
+d <- list(
+  xNew = data.frame(x = 0, z = 0),
+  scored = rep(TRUE, 3L),
+  offsetNew = NULL
+)
+one <- cbind(1, c(-1, 0, 2))
+X <- rbind(c(1, 0, 0), cbind(one, 1), cbind(one, 0))
+b <- c(0.5, 0.3, -0.2)
+V <- 1e-4 * (diag(3L) + 0.5)
+fit <- familiarResult(d, X, b, V, 2)
+near(fit$se, sqrt(1.5e-4))
+drawn <- withSeed(13L, matrix(rnorm(3e5), ncol = 3L)) %*% chol(V)
+f <- (drawn + rep(b, each = 1e5)) %*% t(X)
+e <- countEffects(f[, 2:4], f[, 5:7])
+for (of in c("ratio", "gap", "rowRatio")) {
+  near(fit$effects[[of]]$mean, e[[of]]$mean, 2e-3)
+  widths <- lapply(list(fit$effects, e), function(v) v[[of]]$hi - v[[of]]$lo)
+  near(widths[[1L]] / widths[[2L]], rep(1, length(widths[[1L]])), 0.02)
+}
+# a class without counts, a level that is new and a missing value fail neither
+d <- withSeed(14L, {
+  x <- data.frame(
+    a = c(NA, runif(599L)),
+    g = factor(rep(c("p", "q", "r"), c(10L, 290L, 300L)))
+  )
+  y <- rnbinom(600L, size = 1, mu = ifelse(x$g == "p", 0, exp(x$a + 1)))
+  y[is.na(y)] <- 1
+  new <- data.frame(a = runif(20L), g = factor(c("s", rep("q", 19L))))
+  list(
+    kind = "counts",
+    x = x,
+    y = y,
+    xNew = new,
+    yNew = rnbinom(20L, size = 1, mu = 4),
+    fNew = new$a + 1,
+    logTrue = rep(-2, 20L),
+    shape = 1
+  )
+})
+for (name in c("linear", "additive")) {
+  if (requireNamespace(arms[[name]]$package, quietly = TRUE)) {
+    fit <- suppressWarnings(get(arms[[name]]$fit)(d, list(), 1L, 1))
+    m <- scoreFit(d, fit, 1L)$metrics
+    near(length(notFinite(m)), 0)
+    holds(m[["rmse"]] < 0.4)
+  }
+}
 
 ## ------------------------------------------------------------- intervals
 
