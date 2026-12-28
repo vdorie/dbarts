@@ -1139,8 +1139,9 @@ inline bool convertFlatLinearTree(std::vector<FlatNode>& tree,
 /// constructor's leaf initialization, resizeTestStorage,
 /// storeSavedTreeRecord, sampleParametersAndSetFits,
 /// sampleNodeParametersFromPrior, recoverLeafParameters, setTreeFits,
-/// applyNewData, initializeSavedTrees, flattenTree, printTree,
-/// printSavedTree, predictForest, getState, setState, and stateIsValid.
+/// rebuildFitsFromParameters, applyNewData, forceRefreshTrees,
+/// initializeSavedTrees, flattenTree, printTree, printSavedTree,
+/// predictForest, getState, setState, and stateIsValid.
 template <IntegrableLeafModel L, typename ResidT = double>
 class Chain final : public ChainView {
 public:
@@ -2514,18 +2515,13 @@ public:
 
   /// What an exception out of a standardization rederive leaves, made
   /// consistent without allocating: every mean tree keeps its structure, its
-  /// rows and its leaf values, its fits written again and the leaf's covariates
-  /// gathered again, and the totals are re-summed. The
-  /// variance forest is as it was.
+  /// rows and its leaf values, its fits written again from them, and the totals
+  /// are re-summed. The variance forest is as it was.
   void settleMeanTreesInPlace() noexcept {
     clearRebuildMarks();
-    for (size_t f = 0; f < forests_.size(); ++f) {
-      Forest<L, ResidT>& forest = forests_[f];
-      if constexpr (L::hasVectorParams)
-        forest.leaf.regatherTrainingCovariates(data_);
-      for (size_t t = 0; t < forest.numTrees; ++t)
+    for (size_t f = 0; f < forests_.size(); ++f)
+      for (size_t t = 0; t < forests_[f].numTrees; ++t)
         settleMeanTree(f, t, false, false);
-    }
     settleAfterAllocationFailure();
   }
 
@@ -4896,12 +4892,13 @@ public:
   /// those rows; the caller holds one that does not by leaving it unmarked
   /// (Sampler::rederiveStandardization).
   ///
-  /// A throw part way can leave a leaf's constants partly derived and its
-  /// live coefficients partly rewritten; the covariates, test ones too, are
-  /// then gathered again under the constants the leaf holds and every
-  /// tree's fits rewritten from its blocks, so each tree is the function its
-  /// blocks give there. A saved draw the rewrite had not reached keeps its
-  /// old basis. Every row is marked, the fits moving by rounding.
+  /// A leaf's constants and its covariates, test ones too, move together, and
+  /// what allocates does so before them or before any coefficient is rewritten.
+  /// A throw therefore leaves the covariates gathered under the constants the
+  /// leaf holds and every coefficient, live and saved, as it was, on the old
+  /// basis where the constants had moved. Every tree's fits are then rewritten
+  /// from its blocks, so each tree is the function its blocks give there.
+  /// Every row is marked, the fits moving by rounding.
   void rederiveStandardization(SavedDrawSlots kept,
                                const std::uint8_t* replaced,
                                const LeafRows& rows)
@@ -4911,9 +4908,6 @@ public:
     try {
       rederiveEveryStandardization(kept, replaced, rows);
     } catch (...) {
-      // the test covariates keep their count, so this allocates nothing
-      for (Forest<L, ResidT>& forest : forests_)
-        forest.leaf.rebuildTestCovariates(data_);
       settleMeanTreesInPlace();
       throw;
     }
