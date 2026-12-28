@@ -101,7 +101,9 @@ sets have r below 1 ([nbinom-default-study.md](nbinom-default-study.md)).
 ## Decision
 
 1. **The grid goes; r is any positive number, estimated or held.** Ruled by the maintainer (dec-B1068).
-2. **The stand-in prior until the study: exponential with rate .1**, over gamma(2, rate .2). The coordinator's call,
+2. **REPLACED by brms's inverse gamma(.4, .3), cut at a million (dec-B1087, 2026-12-27;
+   [2C: the prior](../design/negative-binomial.md#2c-the-prior)).** As built here:
+   **the stand-in prior until the study: exponential with rate .1**, over gamma(2, rate .2). The coordinator's call,
    since the default-prior study rules before any release.
    Neither is claimed as the best default; dec-B559 asks a study for that. Both are as near to the grid's prior as a smooth
    one comes, and exponential(.1) does better on small data with small sizes. The spread beside r is 1 / sqrt(r), the

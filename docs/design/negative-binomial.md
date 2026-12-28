@@ -9,7 +9,8 @@ mean and r is drawn given the means (dec-B170). Section 4 is also AMENDED by
 argument, and `family = "nbinom"` resolves to `nbinom()`'s default. The name
 shape for r is nbinom-dispersion-name ([Landing](../plans/nbinom-dispersion-name.md#landing)), LANDED 2026-10-02 (32ea44b2;
 dec-B189). Section 2 is REPLACED, and 3 to 7 amended, by negbin-real-dispersion
-([Decision](../plans/negbin-real-dispersion.md#decision); dec-B1068, 2026-12-26): r is any positive number.
+([Decision](../plans/negbin-real-dispersion.md#decision); dec-B1068, 2026-12-26): r is any positive number. Its prior is
+brms's since 2026-12-28 (dec-B1087; [2C: the prior](#2c-the-prior)).
 Plan: docs/plans/archive/negative-binomial.md (this is
 its step 1). Non-negative integer counts fit natively by the Polya-Gamma
 negative-binomial augmentation (Polson-Scott-Windle 2013; Zhou-Li-Dunson-Carin
@@ -90,9 +91,8 @@ sd is stated on the log-mean scale with no conversion.
 ## 2. The r update
 
 RULED (dec-B1068, the maintainer, 2026-12-26): r is any positive number, estimated or held at one the user gives.
-Its prior is exponential with rate 0.1 (mean 10, median 6.9) until the default-prior study rules
-([Decision](../plans/negbin-real-dispersion.md#decision)). Sizes below 1 are common in real counts, and a list of whole sizes cannot
-fit them: at a true r of .3 and 300 rows the error of the log mean is .86 on whole sizes from 1 to 50, against .34.
+Its prior is brms's, inverse gamma(0.4, 0.3), cut at a million (dec-B1087; section 2C). Sizes below 1 are common in
+real counts, and a list of whole sizes cannot fit them: at a true r of .3 and 300 rows the error of the log mean is .86 on whole sizes from 1 to 50, against .34.
 
 ### 2A: how r moves
 
@@ -107,10 +107,11 @@ One slice update of x = log r a sweep, given the log means eta_i, the Polya-Gamm
   serves both at about 5 evaluations a sweep, where a Metropolis step would need its scale tuned. It steps out at most
   20 times, split at random between the two sides, which keeps the target at any limit.
 - **The ends.** As r falls to 0 the likelihood falls as r to the number of positive counts, or is flat where there is
-  none; as r grows it levels off at the Poisson's. The prior is proper at both, so r takes no bound.
+  none, and the prior falls as exp(-0.3 / r); as r grows the likelihood levels off at the Poisson's, and the prior's
+  tail and its cut at a million end r there.
 - **Why the limit.** While the log means are still far from the counts, at a chain's start or after a swap of the
-  counts, the slice reaches hundreds of log units down, and without a limit one draw put r at 1e-10 to 1e-300. A row
-  of count 0 then has a working response near 1 / r, and the running total of the fits, kept by adding and taking away
+  counts, the slice reaches hundreds of log units down, and without a limit one draw put r at 1e-10 to 1e-300 (under
+  the exponential prior of the time, as are the numbers below). A row of count 0 then has a working response near 1 / r, and the running total of the fits, kept by adding and taking away
   against it, comes back with an error near 1e-14 / r that stays until the trees are next summed, up to 99 sweeps on:
   log means were off by up to 4. Over nine such starts (new samplers, and counts swapped to all or nearly all 0; 100
   and 1,000 rows, 100 seeds each) the limit leaves a least r of 1e-10 and a largest error of 9e-5, several draws in a
@@ -120,8 +121,10 @@ One slice update of x = log r a sweep, given the log means eta_i, the Polya-Gamm
   rows in change, and a product or two a row ([`LogProductSum`](../../src/bartcore/logsum.hpp)). From r = 7.5 the ratio of
   gammas is taken from Stirling's series, which does not lose the digits the difference of two log-gammas would
   ([`LogRisingRatio`](../../src/bartcore/model.hpp)).
-- **The prior** is stated once, with its draw, the start of a chain (8) and the r at which the cost of a weighted count is
-  bounded, 138, which the prior passes with chance 1e-6 ([`NBShapePrior`](../../src/bartcore/model.hpp)).
+- **The prior** is stated once, with its draw, its end and the start of a chain, 2, near its median
+  ([`NBShapePrior`](../../src/bartcore/model.hpp)). The cap on a weighted count, w (y + r) at most a million, reads a drawn r
+  as that start ([`refuseWeightedCountsOverCap`](../../src/bridge_core.cpp)): how large it will be is not known ahead, and far from a
+  row's mean a larger r adds little time.
 
 ### 2B: the Polya-Gamma draw where r is not whole
 
@@ -133,10 +136,33 @@ Where r is drawn it moves on every sweep, so an omega in force was drawn at anot
 conditional: every row is drawn fresh on every sweep, again after a comparison that rounding cannot settle
 ([`PolyaGammaRows::drawFresh`](../../src/bartcore/pgrows.hpp)). The accept-or-keep step for large shapes is then never taken; at a held r it is.
 
-### 2C: what it costs
+### 2C: the prior
 
-Whole calls of `bart()`, one chain, one thread, r drawn, against the version before, whose r was one of 13 whole sizes; medians of 5
-on an idle x86-64 machine (i3-14100), of 3 in the last row:
+RULED (dec-B1087, the maintainer, 2026-12-27): brms's default, inverse gamma with shape 0.4 and scale 0.3, Vehtari's approximation
+to a penalized complexity prior, which starts from the Poisson
+([his case study](https://users.aalto.fi/~ave/casestudies/Priors/negbinomial_shape_prior.html)). Half of it is below
+2.1, 90 percent between 0.18 and 640, and 1 percent above 22,000. It replaced an exponential with mean 10.
+
+**It is cut at a million,** the largest shape a saved state or a user may hold, which leaves out 0.3 percent of it. So no such
+shape lies outside of the prior, where a chain would never move, and a fit can always be restored from its own state. A
+bound that follows the counts, 30 times the largest and at least 1,000, was compared with it, and so was none, on counts Poisson or nearly so
+of means 3 to 100,000: intervals for the means and for new counts cover alike and are as wide, within the noise. The bound
+that follows the counts gives 1.5 to 1.8 times the effective draws of the fits up to a mean of 100 and no more at 3,000,
+for a prior that reads the data.
+
+**On counts near Poisson** the likelihood is level in r from some tens of times the mean on, and the prior's tail, as r^-0.4,
+says how far it goes: on 200 Poisson counts of mean 3 the posterior's median is 350 and its 5 and 95 percent points 37
+and 53,000. What the shape is there says only that it is large. The latents hold the trees the tighter the larger r is, by about
+r / (2 log(r / mu)) a row where the counts say mu, so such fits move slowly from sweep to sweep: at a mean of 100 and 200
+rows the log means had an eighth to an eleventh of the effective draws they had under the exponential, and a sweep took
+several times as long. In a run of 500 and 1,000 sweeps their error was 7 to 18 percent larger, while the intervals
+for new counts, which covered .96 to .98 at 95 percent, were a fifth narrower. At a mean of 3 a sweep takes no longer and
+the errors are equal, with a quarter to a third of the effective draws.
+
+### 2D: what it costs
+
+Whole calls of `bart()`, one chain, one thread, r drawn under the exponential prior of the time, against the version
+before, whose r was one of 13 whole sizes; medians of 5 on an idle x86-64 machine (i3-14100), of 3 in the last row:
 
 | rows | mean count | times as long |
 |---|---|---|
@@ -151,7 +177,7 @@ units: every row is drawn fresh on every sweep, and a fresh draw took one unit f
 the accept-or-keep step do without them. A row whose mean is more than about 9.5 times r, or less than r by as much, is
 past log-odds of 2.25 and has since been drawn in larger pieces, which the table does not show.
 
-### 2D: considered
+### 2E: considered
 
 - **Zhou and Carin's conjugate draw** (table counts, then a gamma) needs p_i free of r, which the logit form had and the
   log-mean model has not (section 1).
@@ -227,14 +253,13 @@ tail-bounding prior (brms's PC-prior direction). Precision matters here: with a
 proper Gamma prior the posterior is ALWAYS proper (conjugacy or the bounded
 likelihood guarantees it) - the risk is not impropriety but a posterior that
 silently LEANS ON THE PRIOR where the data cannot distinguish r = 30 from
-r = 300. The stand-in is exponential with rate 0.1, whose 99 percent point is 46: the
-tail that brms's prior carries to near 40,000 is also what the cost of a sweep
-grows with. Its points beside other priors', and how it did against them at sizes
-from .1 to 10, are in [Decision](../plans/negbin-real-dispersion.md#decision). Estimate r by default; a user may hold it.
+r = 300. The shipped prior is brms's (section 2C). An exponential with rate 0.1 stood in before it; its points beside
+other priors', and how it did against them at sizes from .1 to 10, are in
+[Decision](../plans/negbin-real-dispersion.md#decision). Estimate r by default; a user may hold it.
 BART-specific caveat: under the log-mean model r is orthogonal to the means
 (section 1), so the level ridge logit-p had is gone, but r stays weakly
 identified when counts are small (the variance mu + mu^2/r is then close to mu)
-and at large r: at ordinary counts r = 30 and r = 50 are barely
+and at large r: at ordinary counts r = 30 and r = 300 are barely
 distinguishable, the posterior there leans on the prior, and the
 help says so. A flexible mean also takes up part of the over-dispersion, so an
 estimated r reads high at one fixed truth (section 6). SBC cannot show it: it
@@ -356,7 +381,7 @@ response under the new anchor.
 tree space is a root or one split. The likelihood is closed form in (leaf log mean, r), omega summed out, so the
 reference is a quadrature over the leaf log means and, where r is drawn, over log r. It never reads omega, so agreement
 holds the latents' draw, the r step and their order in the sweep. Its arms: r drawn on counts of size 5 and of size .4, under a
-two-level exposure, and with rows of count 1 to 3; r held at 5 and at .6; and rows left out by weight. Each is held on the
+two-level exposure, with rows of count 1 to 3, and on Poisson counts, where r runs up the prior's tail; r held at 5 and at .6; and rows left out by weight. Each is held on the
 cells' mean counts and, where r is drawn, on r's distribution function. The script checks the engine's c against its
 formula first. Tolerances bound Monte Carlo and quadrature error and are never widened to pass.
 
@@ -367,9 +392,9 @@ fraction, which the sampler does not use. Over ten seeds, 10,000 chains, log r's
 rank ecdf is within .006 of uniform, its band .017.
 
 **Calibration** ([sbc.R](../../benchmarks/R/sbc.R), `nbinom`). r from its prior, ranked beside the average mean count and the average log mean at new rows. At
-the weekly job's size r's rank ecdf is within .051 of uniform, its band .140; with the Jacobian of log r left out it is at .163, so the arm
-sees that fault only just. negbin-exact.R sees it at 4 to 9 times its tolerance, and the joint check stops, r having run off. About 1 data set in 10
-has r below 1, so that region is negbin-exact.R's to hold.
+the weekly job's size r's rank ecdf is within .069 of uniform, its band .140. With the Jacobian of log r left out, under the exponential
+prior before this one, it was at .163, so the arm saw that fault only just; negbin-exact.R saw it at 4 to 9 times its tolerance, and the joint
+check stopped, r having run off. About 1 data set in 3 has r below 1.
 
 **Component tests** (tests/cpp): the density of log r against sums of R's own negative-binomial densities, with offset, mask and
 weights ([`testNBShapeDensityMatchesRowSums`](../../tests/cpp/test_model.cpp)); draws of r at fixed means against quadrature ([`testNBShapeDraw`](../../tests/cpp/test_model.cpp)); the prior and its draw; the ratio of
@@ -421,8 +446,7 @@ the omega latents.
 
 - **Real r.** CLOSED: it is the shipped model (section 2, dec-B1068).
 
-- **The default prior of r.** The exponential stands in until the default-prior
-  study rules, and there is no argument for it until then.
+- **The default prior of r.** CLOSED: brms's (section 2C, dec-B1087). There is no argument for another prior.
 
 - **Log-mean surface.** CLOSED: it is the shipped model (section 1,
   dec-B170).
