@@ -15,8 +15,9 @@ this folder computes them and does not restate them.
 | `run.R` | the runner, the results table, the log |
 | `report.R` | the reports |
 | `analyses.R` | a protocol's own analyses: the spread alone, the extension, the key readings, the differences by size, the plots |
+| `counts-problems.R`, `counts-scoring.R`, `counts-report.R` | the list of count problems: its generators, its metrics, its comparisons and their words |
 | `timing.R` | the seconds and memory of `bart()` by number of trees, apart from the fits |
-| `test.R` | metrics, rules, truths, the runner and the reports, against answers known by hand or in closed form |
+| `test.R` | metrics, rules, truths, the runner and the reports, against answers known by hand or in closed form; `test-counts.R`, which it sources, has those of the count list |
 | `overlap.R` | how many of the real sets a held-out list may name, as a count |
 | `sources.csv`, `tabarena.csv` | every download with its address, sha256 and stated license; the real sets |
 | `published.csv` | published BART results the suite is checked against |
@@ -118,6 +119,91 @@ is given `force=<reason>`.
 - Seconds are of processor time on one thread. Compare them within one run on
   one machine only.
 
+## The count problems
+
+`counts-accuracy-1` is a list of its own, for one purpose: choosing among versions
+of the count model by how well they estimate and forecast at the shipped run
+length. How well the sampler mixes, and speed, are not questions for it. f is the
+log of the expected count at exposure 1; (0.2, 0.3) is an average count of 0.2
+with a shape of 0.3, the variance being m + m^2 / shape.
+
+| Problem | What it is | Data sets, full |
+|---|---|---|
+| `grid-*`, 9 settings | Friedman's function, 1,000 rows, 10 predictors; averages 0.2, 8, 100 by shapes 0.3, 2, 20 | 100 each |
+| `few-*`, 3 settings | the same with 200 rows, at (0.2, 0.3), (8, 2), (100, 20) | 100 each |
+| `poisson` | the same, average 100, Poisson counts | 100 |
+| `wide` | the same at (8, 2), 100 predictors | 100 |
+| `motor` | 10,000 rows of Wuethrich and Buser's made-up car policies, claims drawn anew (Gatti 2026) | 100 |
+| `visits` | hospital visits with a ZIP code's population as exposure (Englert 2024), without its effect of place | 100 |
+| `scatter`, `zeros` | the shape differs by row; with extra zeros too (Klein 2015) | 100 each |
+| `contest-*`, 3 shapes | the 2016 contest's predictors, treatment and surfaces with counts for an outcome | 77 each |
+| `rates` | an effect on a rate (Yadlowsky 2021, setting 1) | 200 |
+
+Three measures lead: the error of f, whether its intervals cover, and the log
+score of new counts; with a treatment also the average rate ratio's error and
+coverage. In `contest` the step from the contest's responses to log counts and
+its limit of 3 standard deviations are ours, and every report says so. Real
+outcomes are not in the list yet.
+
+The list has three sizes, each with its own seeds:
+
+    Rscript run.R run size=counts-accuracy-1/quick question=<name> \
+        arms=default,again,<candidate>
+    Rscript run.R run size=counts-accuracy-1/timing question=<name>
+    Rscript run.R run size=counts-accuracy-1/full question=<name> processes=8
+    Rscript run.R report size=<the same> question=<name>
+
+- **Quick**: `few-0.2-0.3`, `grid-8-2`, `grid-100-20` and every third surface of the
+  contest, 25 data sets each. It may stop an idea, no more.
+- **Timing**: one default fit of each setting. Its report prints seconds and
+  hours, and no score.
+- **Full**: runs what the question's protocol names and nothing else, and starts
+  only when the protocol is committed.
+- Each question has new seeds: its block is its number among those of the size
+  in `log.csv`, so commit the log. There is no `block`, `ratio`, `coverage`,
+  `extend` or `hours` to give. The same command resumes a run that stopped.
+- A fit that failed is not run again. Its data set gets the constant rate, a
+  negative binomial with one mean and one shape, and better or worse is written
+  from that; the comparison where both finished stands beside.
+- `report` refuses while a fit is missing. It writes better or worse where the
+  interval of a difference leaves out zero, all comparisons of a study held
+  together at 95 percent (Bonferroni): 75 a pair at the full size. Of two
+  coverages the one farther from 95 did worse if its own interval leaves out 95
+  too. Else it writes "no difference detected" with what the interval allows.
+- The tables' Monte Carlo errors, times the root of the number of data sets, are
+  the spreads from which the next study's numbers are set. Numbers change only
+  between studies.
+- A list that changes takes the next number, and a problem that changes another
+  name.
+
+**A protocol.** Candidates are arms in `arms.R`, `kinds = "counts"` if they are for
+counts alone. After a quick run, write one page in docs/plans and an entry in
+`protocols.R`, and commit both before the first full fit. The page says, in this
+order:
+
+1. the candidates, and what each changes;
+2. the pairs: each candidate with the default; with each other only if the study
+   is also to choose among them;
+3. the hours expected, from a `timing` run;
+4. any cut for the cost: the real sets' training rows to 5,000 first, then `motor`
+   to 5,000, and nothing else;
+5. what would be recommended if a candidate did better, worse, better in some
+   settings and worse in others, or if no difference is detected; with several
+   candidates, also which of those that did better.
+
+The entry says the same to the program:
+
+    `<question>` = countProtocol(
+      c("<arm>", "<arm>"),
+      hours = 70,
+      would = c(better = "...", worse = "...", mixed = "...", none = "...",
+        several = "..."),
+      page = "docs/plans/<page>.md"
+    )
+
+`yardsticks = TRUE` adds the constant rate, a linear negative binomial (MASS) and
+an additive one (mgcv), once a release. They are shown and never compared.
+
 ## Licenses of the data
 
 No copy of a downloaded data set is in the repository: `run.R fetch` gets each
@@ -125,8 +211,8 @@ from the address in `sources.csv` and checks its sha256. The license is what the
 place it is fetched from states (read 2026-12-26), and is not checked against the
 original's. The other problems are generated and have no data of anyone's.
 
-Read this before keeping a copy. `ihdp` and the four sets marked "Public" name no
-license, so nothing stated allows one. `miami_housing` allows no commercial use,
+Read this before keeping a copy. `ihdp`, `motor`, `englert2024` and the four sets
+marked "Public" name no license, so nothing stated allows one. `miami_housing` allows no commercial use,
 and it and `hazelnut-spread-contaminant-detection` ask that what is made from them
 carry the same license.
 
@@ -134,6 +220,8 @@ carry the same license.
 |---|---|---|---|
 | `acic2016`: predictors and settings of the 2016 contest | The R package `aciccomp2016` (github.com/vdorie/aciccomp, `2016/`); the predictors are from the Collaborative Perinatal Project | GPL (>= 2), of the package; none is stated for the predictors themselves | Fetched |
 | `ihdp`: the infant health study's children | github.com/vdorie/stan4bart, `ihdp/sim.data.gz` | None stated for the file; the package there is GPL (>= 3) | Fetched |
+| `motor`: 500,000 made-up car policies | Wuethrich and Buser, people.math.ethz.ch/~wueth/Lecture/MTPL_data.csv | None stated | Fetched |
+| `englert2024`: populations of 128 ZIP codes and a correlation matrix | github.com/jacobenglert/softbart-mixtures-paper, `sim-study/Params` | None stated | Fetched |
 | `blood-transfusion-service-center` | OpenML 46913; from <https://doi.org/10.24432/C5GS39> | CC BY 4.0 | Fetched |
 | `diabetes` | OpenML 46921; the original at UCI is lost, OpenML 37 and Kaggle have copies | CC0: Public Domain | Fetched |
 | `credit-g` | OpenML 46918; from <https://doi.org/10.24432/C5NC77> | CC BY 4.0 | Fetched |
