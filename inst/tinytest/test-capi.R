@@ -369,7 +369,7 @@ rm(callbackFailure)
 CALL("capi_set_tree_storage", ptrDraw, TRUE, 10L)
 CALL("capi_draw_reset", -1L)
 fullRun <- CALL("capi_run", ptrDraw, 0L, 10L, FALSE, FALSE)
-expect_identical(drop(dbarts:::keptDraws(specDraw)$sigma), fullRun$sigma)
+expect_identical(dbarts:::keptDraws(specDraw)["sigma", 1L, ], fullRun$sigma)
 predFull <- CALL("capi_predict", ptrDraw, x.test, NULL)
 expect_equal(length(predFull), 20L * 10L)
 CALL("capi_draw_reset", 5L)
@@ -379,10 +379,47 @@ expect_identical(
   CALL("capi_predict", ptrDraw, x.test, NULL),
   predFull[(6L * 20L + 1L):(10L * 20L)]
 )
-expect_identical(drop(dbarts:::keptDraws(specDraw)$sigma), fullRun$sigma[7:10])
+expect_identical(
+  dbarts:::keptDraws(specDraw)["sigma", 1L, ],
+  fullRun$sigma[7:10]
+)
 CALL("capi_set_draw_callback", ptrDraw, FALSE)
 rm(predFull, fullRun, ptrDraw, specDraw)
 invisible(gc(FALSE))
+
+# what a kept draw holds beside its trees is kept of a run that stores no
+# results too, so a fit predicts after it as after the same run from R
+drawsData <- data.frame(x1 = x[, 1L], x2 = x[, 2L], y = y)
+drawsData$level <- factor(
+  findInterval(y, quantile(y, 1:2 / 3)) + 1L,
+  ordered = TRUE
+)
+for (keptFormula in list(
+  y ~ forest(x1) + forest(x1, basis = x2),
+  level ~ x1 + x2
+)) {
+  keptFits <- lapply(1:2, function(i) {
+    suppressMessages(bart(
+      keptFormula,
+      drawsData,
+      n.trees = 5L,
+      n.samples = 4L,
+      n.burn = 2L,
+      n.chains = 2L,
+      n.threads = 1L,
+      keepTrees = TRUE,
+      verbose = FALSE,
+      seed = 3L
+    ))
+  })
+  before <- predict(keptFits[[1L]], drawsData)
+  invisible(keptFits[[1L]]$fit$run(0L, 3L))
+  invisible(CALL("capi_run_plain", keptFits[[2L]]$fit$getPointer(), 0L, 3L))
+  after <- predict(keptFits[[1L]], drawsData)
+  expect_false(isTRUE(all.equal(after, before)))
+  expect_equal(predict(keptFits[[2L]], drawsData), after)
+}
+rm(drawsData, keptFormula, keptFits, before, after)
 
 # A RAISING callback, on a fresh sampler because a run that stops mid-stream
 # is not reused. dbarts_draw_callback admits an R error from an INLINE run -

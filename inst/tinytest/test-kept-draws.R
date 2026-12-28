@@ -104,6 +104,30 @@ taker <- fitTo(y ~ forest(x) + forest(x, basis = arm))
 expect_true(taker$fit$setState(fit$fit$state))
 expect_equal(predict(taker, d), t(run$train), check.attributes = FALSE)
 
+# a state of more draws than the sampler it goes on keeps gives it the newest
+d$y <- 3 * d$x * d$z + rnorm(n, 0, 0.2)
+fit <- fitTo(twoForests)
+run <- fit$fit$run(0L, numKept)
+fit$fit$storeState()
+taker <- fitTo(twoForests, n.samples = 3L)
+expect_true(taker$fit$setState(fit$fit$state))
+expect_equal(
+  predict(taker, d),
+  t(run$train)[numKept - 2:0, ],
+  check.attributes = FALSE
+)
+
+# a state that does not say what its draws hold leaves the fit's own in use,
+# not those of the draws it takes the place of
+own <- predict(fit)
+fit <- fitTo(twoForests)
+fit$fit$storeState()
+unsaid <- fit$fit$state
+attr(unsaid, "keptDraws") <- NULL
+invisible(fit$fit$run(0L, numKept))
+expect_true(fit$fit$setState(unsaid))
+expect_equal(predict(fit, d), own, check.attributes = FALSE)
+
 # one forest: each family's own values, by hand from the trees' and the run's
 rerun <- function(fit, response) {
   fit$setResponse(response)

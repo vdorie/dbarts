@@ -2396,8 +2396,8 @@ recordReplacedBasis <- function(sampler, index, before) {
   }
   if (!identical(own, term$own)) {
     model@forests[[index]]@basis.term$own <- own
-    fields$modelHeld <- model
     markReplacedBases(model, samplerPointer(sampler))
+    fields$modelHeld <- model
   }
   invisible(NULL)
 }
@@ -2406,7 +2406,7 @@ recordReplacedBasis <- function(sampler, index, before) {
 ## another basis than their own (keptDraws). An engine just created has none.
 markReplacedBases <- function(model, ptr) {
   replaced <- vapply(model@forests, isBasisReplaced, NA)
-  .Call(C_dbarts_bartcore_markReplacedBases, ptr, replaced)
+  .Call(C_dbarts_bartcore_markReplacedBases, ptr, as.double(replaced))
   invisible(NULL)
 }
 
@@ -2428,9 +2428,11 @@ refuseReplacedBasis <- function(sampler, where, instead) {
   replaced <- which(vapply(records, isBasisReplaced, NA))
   if (length(replaced) == 0L) {
     # put back, but not before draws were made with other values
-    drawn <- keptDraws(sampler)$replaced
-    if (any(drawn)) {
-      drawn <- which(rowSums(drawn) > 0)
+    kept <- keptDraws(sampler)
+    drawn <- kept[rownames(kept) == "replaced", 1L, , drop = FALSE]
+    # a sampler that keeps no draws has none to ask of
+    if (any(drawn > 0, na.rm = TRUE)) {
+      drawn <- which(rowSums(drawn, na.rm = TRUE) > 0)
       stop(
         "some of the draws that the fit's sampler keeps were made with other ",
         "values of ",

@@ -3,13 +3,17 @@
 // there, whatever the number of draws beside a block's, the order the chains'
 // draws come in and the order of the fit's draws. The draws are made here, so
 // what each place should hold is written out; test-packaging-copies.R holds
-// the same against the engine's own run.
+// the same against the engine's own run. And the store of what a sampler's kept
+// draws hold beside their trees (kept_draws.hpp), where it cannot be allocated.
 
 #include "common.hpp"
 
+#include <exception>
+#include <limits>
 #include <thread>
 
 #include "fit_draws.hpp"
+#include "kept_draws.hpp"
 
 using bartcore_bridge::FitDrawOrder;
 using bartcore_bridge::FitDraws;
@@ -249,6 +253,33 @@ void testBlockLength() {
         "a chain keeps an eighth of its draws, from one to sixteen");
 }
 
+/// A run whose store cannot be allocated throws, the next of the same shape
+/// again, and neither takes the draws of the store there was.
+void testKeptDrawsTooLarge() {
+  SamplerShape shape{};
+  shape.numChains = 1;
+  shape.savedTreeCapacity = 2;
+  bartcore_bridge::KeptDraws kept;
+  DrawHook hook = kept.prepareRun(shape, 1, DrawHook());
+  const Draw draw(0, 0);
+  hook.fn(hook.context, &draw.info);
+
+  SamplerShape tooLarge = shape;
+  tooLarge.savedTreeCapacity = std::numeric_limits<std::size_t>::max() / 32;
+  for (int run = 0; run < 2; ++run) {
+    bool threw = false;
+    try {
+      kept.prepareRun(tooLarge, 0, DrawHook());
+    } catch (const std::exception&) {
+      threw = true;
+    }
+    check(threw, "a store too large to allocate fails at every run");
+  }
+  kept.fit(shape);
+  check(*kept.draw(1) == draw.info.sigma,
+        "a store that could not be allocated leaves the draws there were");
+}
+
 }  // namespace
 
 void runFitDrawsTests() {
@@ -263,4 +294,5 @@ void runFitDrawsTests() {
   testStop();
   testNoObserver();
   testBlockLength();
+  testKeptDrawsTooLarge();
 }

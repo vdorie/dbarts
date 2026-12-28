@@ -144,6 +144,24 @@ for (other in list(copied, reloadOf(fit), given)) {
   expect_silent(predict(other, rows))
 }
 expect_error(predict(fit, rows), madeWithOther)
+# a copy and a reload made while the basis is replaced note it of their own runs
+for (remake in list(
+  function(fit) {
+    fit$fit <- fit$fit$copy()
+    fit
+  },
+  function(fit) {
+    fit$fit$storeState()
+    reloadOf(fit)
+  }
+)) {
+  fit <- fitTo(scaled)
+  fit$fit$setForestBasis(2L, d$x2 * 3)
+  other <- remake(fit)
+  invisible(other$fit$run(0L, 2L))
+  other$fit$setForestBasis(2L, d$x2)
+  expect_error(predict(other, rows), madeWithOther)
+}
 # a proposal that is not taken, with no run between, leaves them as they are
 fit <- fitTo(scaled)
 fit$fit$setForestBasis(2L, d$x2 * 3)

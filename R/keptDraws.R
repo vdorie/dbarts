@@ -5,11 +5,13 @@
 ## bridge keeps them with the trees (src/kept_draws.hpp), and a stored state
 ## carries them, as its "keptDraws" attribute.
 
-## A list of sigma, resid.df, shape, thresholds and glue, each values x chains x
-## draws, the oldest draw first, or NULL where the sampler has no such thing;
-## and of replaced, forests x draws, whether a forest then multiplied other
-## values of its basis than the fit's (recordReplacedBasis). NULL for a sampler
-## that keeps no draws. A value is NaN where a state without them was installed.
+## An array, values x chains x draws, the oldest draw first, NULL for a sampler
+## that keeps no draws. Its rows are named: sigma, resid.df and shape; thresholds
+## and glue, a row for each; and for several forests replaced, a row for each
+## forest, 1 where it then multiplied other values of its basis than the fit's
+## (recordReplacedBasis). Sigma is 1 where the family fixes it; another value the
+## model does not have is NaN, and so is every value where a state that does not
+## say them was installed.
 keptDraws <- function(sampler) {
   .Call(C_dbarts_bartcore_keptDraws, samplerPointer(sampler))
 }
@@ -20,60 +22,55 @@ keptDraws <- function(sampler) {
 ## the draws it was made of, and so does a channel whose values are not known.
 withKeptDraws <- function(object, channels) {
   draws <- if (!is.null(object[["fit"]])) keptDraws(object$fit)
-  has <- Filter(
-    function(name) !is.null(draws[[name]]) && !anyNA(draws[[name]]),
-    channels
-  )
-  for (name in has) {
-    values <- draws[[name]]
+  for (name in channels) {
+    values <- draws[rownames(draws) == name, , , drop = FALSE]
+    if (length(values) == 0L || anyNA(values)) {
+      next
+    }
+    # one chain's draws after another's
     byChain <- aperm(values, c(1L, 3L, 2L))
-    if (name %in% c("sigma", "resid.df")) {
-      # one value per draw: chains x draws, or a vector of one chain's draws
-      # after another's. A held sigma is in fit$fixed; a binary fit has none
-      if (!is.null(object[[name]]) || !is.null(object[["fixed"]][[name]])) {
-        object[[name]] <- if (is.null(dim(object[[name]]))) {
-          as.vector(byChain)
-        } else {
-          matrix(values, dim(values)[2L])
-        }
-      }
-    } else if (name == "shape") {
+    if (name == "shape") {
       object$shape.raw <- matrix(byChain, dim(values)[3L])
     } else if (name == "thresholds") {
-      object$thresholds.raw <- byChain
-    } else if (!is.null(object[["glue"]])) {
+      object$thresholds.raw <- unname(byChain)
+    } else if (name == "glue") {
       object$glue <- structure(
         t(matrix(byChain, dim(values)[1L])),
         forest = attr(object$glue, "forest")
       )
+    } else if (!is.null(dim(object[[name]]))) {
+      object[[name]] <- matrix(values, dim(values)[2L])
+    } else if (
+      # a held sigma is in fit$fixed; a binary fit has none
+      !is.null(object[[name]]) || !is.null(object[["fixed"]][[name]])
+    ) {
+      object[[name]] <- as.vector(byChain)
     }
   }
   object
 }
 
-## The kept draws a state carries, for the sampler it was installed on, whose
-## engine is 'ptr'. The coefficients of a forest of levels follow those levels:
+## The kept draws a state carries, for the sampler it goes on, whose engine is
+## 'ptr'. The coefficients of a forest of levels follow those levels:
 ## 'levelOrder' (stateLevelOrder) is NULL, or each forest's as positions in the
 ## state's.
 orderKeptDraws <- function(draws, levelOrder, ptr) {
-  if (is.null(draws$glue) || is.null(levelOrder)) {
+  if (is.null(draws) || is.null(levelOrder)) {
     return(draws)
   }
-  widths <- vapply(
-    seq_along(levelOrder),
-    function(f) {
-      NROW(.Call(C_dbarts_bartcore_getForestAmplitudes, ptr, f - 1L))
-    },
-    0L
-  )
-  order <- unlist(Map(
-    function(positions, width, before) {
-      before + if (is.null(positions)) seq_len(width) else positions
-    },
-    levelOrder,
-    widths,
-    cumsum(widths) - widths
-  ))
-  draws$glue <- draws$glue[order, , , drop = FALSE]
-  draws
+  first <- match("glue", rownames(draws))
+  rows <- seq_len(nrow(draws))
+  for (forest in seq_along(levelOrder)) {
+    amplitudes <- .Call(
+      C_dbarts_bartcore_getForestAmplitudes,
+      ptr,
+      forest - 1L
+    )
+    own <- first - 1L + seq_len(NROW(amplitudes))
+    if (!is.null(levelOrder[[forest]])) {
+      rows[own] <- own[levelOrder[[forest]]]
+    }
+    first <- first + length(own)
+  }
+  draws[rows, , , drop = FALSE]
 }

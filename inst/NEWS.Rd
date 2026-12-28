@@ -1291,7 +1291,7 @@
             the same. It now fits the probabilities it is given.
       \item After \code{fit$fit$run()}, \code{predict(fit, newdata, type =
             "ppd")} drew the noise of the new draws with the sigma of the
-            fit's own, as 0.9-34 did. Each draw now has its own sigma.
+            old ones. Each draw now uses its own.
       \item A sampler returned unrun by \code{bart(samplerOnly = TRUE,
             keepTrees = TRUE)} or \code{bartBT(sampleronly = TRUE,
             keeptrees = TRUE)} keeps its trees whatever the burn-in; 0.9-34

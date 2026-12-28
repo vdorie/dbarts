@@ -3423,6 +3423,12 @@ stateLevelOrder <- function(state, data, model) {
 ## other than the ones it records.
 installStateOnto <- function(sampler, ptr, state, predictors, adopt, force) {
   levelOrder <- stateLevelOrder(state, sampler$data, sampler$model)
+  # read first, so that nothing can stop between the two installs
+  kept <- orderKeptDraws(
+    attr(state, "keptDraws", exact = TRUE),
+    levelOrder,
+    ptr
+  )
   status <- .Call(
     C_dbarts_bartcore_setState,
     ptr,
@@ -3433,11 +3439,7 @@ installStateOnto <- function(sampler, ptr, state, predictors, adopt, force) {
     levelOrder
   )
   if (status != 0L) {
-    .Call(
-      C_dbarts_bartcore_setKeptDraws,
-      ptr,
-      orderKeptDraws(attr(state, "keptDraws", exact = TRUE), levelOrder, ptr)
-    )
+    .Call(C_dbarts_bartcore_setKeptDraws, ptr, kept)
   }
   status
 }
