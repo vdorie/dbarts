@@ -12046,6 +12046,12 @@ The rule: `us(x | g)` is `(x | g)`, and `diag(x | g)` gives each column of the t
 Not built (board: stan4bart-us-diag). See also: [dec-B1090].
 Record: scratch/close-out-2026-12-27/rulings.md; check/C7.md there. Marked: ruled by the maintainer, 2026-12-27. [dec-B1091]
 
+**A constant or a table that a formula's term reads keeps its value from the fit, in every term of the three packages**
+dec-B1060 has a variable from outside the data with a value for each training row stop at new rows; it does not name a single value (`k` in `I(x * k)`) or a table a column looks up (`tab[g]`), which the agents had keep the fit's value (dec-A731, call 1; dec-A729, call 6). `lm`, `glm`, lme4 and rpart read the value of the day; `nls` keeps the fit's; dbarts 0.9-34 read the day's and stopped where it was gone. Shown: (a) the fit's everywhere, recommended; (b) the day's in a forest's basis, the fit's in predictors; (c) the day's everywhere. The maintainer, 2026-12-27: "I say (a), because unlike lm, the samples that bart creates are a snapshot of a process. Using (a) is consistent with how we treat those samples elsewhere."
+The rule: (a). A column of that name in the new rows is used in its place. What a user's own function reads outside itself is still the day's, as the help says (dec-A731, call 2). The alternatives were (b) and (c). The cost is that a `k` changed on purpose after the fit has no effect, with no message.
+Built (dec-A731, dec-A729). dbarts' NEWS says "still keeps", where 0.9-34 did not: the fix is in the board item news-helpfulness-pass. See also: [dec-B1060].
+Record: scratch/close-out-2026-12-27/rulings.md; check/C99.md there. Marked: ruled by the maintainer, 2026-12-27. [dec-B1092]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
