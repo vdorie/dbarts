@@ -107,12 +107,12 @@ kTinytest <- function(testFile) {
 
 ## ---- the mutation list -----------------------------------------------------
 ## KILL_EXPECTED entries m01-m15 are the poisons of the July sweep whose code
-## is still here (m16 went with the leaf it was in; every other site below was re-derived by symbol and
-## still encodes the same semantic breakage, though several moved file or
-## function under refactors - e.g. the BCF glue left chain.hpp for the new
-## combiner.hpp). m17-m20 extend the battery to R/. m21-m23 are the
-## SURVIVE_DOCUMENTED trio. m24-m25 are the perturb kernel's two poisons and
-## m26-m27 the rule_gibbs kernel's.
+## is still here (m16 went with the leaf it was in; every other site below was
+## re-derived by symbol and still encodes the same semantic breakage, though
+## several moved file or function under refactors - e.g. the BCF glue left
+## chain.hpp for the new combiner.hpp). m17-m20 extend the battery to R/.
+## m21-m23 are the SURVIVE_DOCUMENTED trio. m24-m25 are the perturb kernel's
+## two poisons and m26-m27 the rule_gibbs kernel's.
 
 mutations <- list(
   mk(

@@ -568,8 +568,8 @@
       \item What a sampler derives from its data - its cut points and their
             weights, the response range its leaf prior is scaled by, a
             linear leaf's covariate standardization and, with several
-            forests, their calibration - is recorded on the
-            data object it holds, \code{sampler$data}, in the new slots
+            forests, their calibration - is recorded on the data object it
+            holds, \code{sampler$data}, in the new slots
             \code{cutPoints}, \code{response.range},
             \code{standardization} and \code{forest.calibration} (see
             \code{\link{dbartsData}}). A
@@ -612,10 +612,9 @@
             value (\code{"position"}, \code{"value"} or \code{TRUE}) or keep
             the sampler's (\code{"none"} or \code{FALSE}) whatever the object
             records. \code{$setPredictor(updateStandardization = TRUE)}
-            derives a linear leaf's standardization again
-            for the columns it replaces, over their new values at the rows
-            in the likelihood, keeping a covariate those rows hold at one
-            value, with a warning.
+            derives a linear leaf's standardization again for the columns
+            it replaces, over their new values at the rows in the likelihood,
+            keeping a covariate those rows hold at one value, with a warning.
       \item A state whose saved draws (\code{keepTrees}) number more or
             fewer than the sampler keeps is installed with the newest that
             fit, the sampler's \code{n.samples} unchanged. 0.9-34 took a
@@ -716,11 +715,10 @@
             (\code{dbartsDeprecatedWarning}, also a base R
             \code{deprecatedWarning}), the slow-count warning of a monotone
             fit (\code{dbartsSlowCountWarning}), and warnings that a supplied
-            input was replaced by another
-            (\code{dbartsFallbackWarning}), among others that
-            \code{\link{bart}}'s help lists. A fixed residual scale,
-            \code{sigma = fixed(value)}, is new; a \code{sigest} (or
-            \code{sigma}) beside it is refused when it differs
+            input was replaced by another (\code{dbartsFallbackWarning}),
+            among others that \code{\link{bart}}'s help lists. A fixed
+            residual scale, \code{sigma = fixed(value)}, is new; a
+            \code{sigest} (or \code{sigma}) beside it is refused when it differs
             from the square root of \code{value}, and accepted with a
             message when it equals it, until 1.1-0. No starting estimate is
             made under one: the fit reports the square root of
@@ -972,14 +970,13 @@
             own. \code{predict} takes \code{offset} and \code{weights}, and
             \code{pdbart} and \code{pd2bart} carry each part's offset.
       \item Leaf models. \code{leaf.prior = linear(columns)} fits a linear
-            function of chosen predictors in each leaf. The
-            covariates are centered and scaled over the rows in the
-            likelihood when the sampler is created, over every row where
-            fewer than two are in (subjects, in a hazard fit), and in each
-            fold of \code{xbart} over that fold's; a covariate the rows read
-            hold at one value, a constant column among them, is refused.
-            The sampler keeps
-            its standardization: a restored state and a warm start put the
+            function of chosen predictors in each leaf. The covariates are
+            centered and scaled over the rows in the likelihood when the
+            sampler is created, over every row where fewer than two are in
+            (subjects, in a hazard fit), and in each fold of \code{xbart}
+            over that fold's; a covariate the rows read hold at one value, a
+            constant column among them, is refused. The sampler keeps its
+            standardization: a restored state and a warm start put the
             slopes in as stored under it, and \code{$setWeights} and
             \code{$setActiveRows} take it again from the rows then in
             only with their \code{updateStandardization = TRUE}, for a

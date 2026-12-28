@@ -23,9 +23,9 @@
 # arm's: its exact posterior is the first arm's only when the leaf is
 # standardized over the rows in the likelihood. Standardized over every row
 # (mean 1.25, sd 0.72 against 2.5 and 1.13) P(1 leaf) moves by ~0.095. The
-# arm does not see a mask, the refusal of rows in at one value or the keep of a re-derivation;
-# tests/cpp's testLeafStandardizationRows and test-leaf-standardization-rows.R
-# hold those to literals.
+# arm does not see a mask, the refusal of rows in at one value or the keep of
+# a re-derivation; tests/cpp's testLeafStandardizationRows and
+# test-leaf-standardization-rows.R hold those to literals.
 #
 # The single-tree fits below run swap at 0.1 rather than the shipped zero:
 # swap is the only proposal that rotates a child's rule up the tree, and with

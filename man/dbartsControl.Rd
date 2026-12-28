@@ -130,11 +130,10 @@ dbartsControl(
   }
 
   Of the settings in this table, only the categorical enumeration cap changes
-  what is sampled. The perturb window
-  changes how a proposal moves, so it changes the draws, but not the posterior
-  they target. The two
-  parallel cutoffs buy time, and the density threshold buys memory; all three
-  return bit-for-bit the same draws either side of themselves.
+  what is sampled. The perturb window changes how a proposal moves, so it
+  changes the draws, but not the posterior they target. The two parallel
+  cutoffs buy time, and the density threshold buys memory; all three return
+  bit-for-bit the same draws either side of themselves.
 }
 \value{
   An object of class \code{dbartsControl}. Besides the settings it was given, its \code{n.trees}, \code{useQuantiles} and \code{binary} slots read what the sampler that holds it runs, the model's count, the data's rule and whether the family is binary; they are copies the sampler writes, kept so that code that reads them goes on working, and the family alone decides \code{binary}. A control taken from a fit or a sampler carries all its run settings, and nothing else, into the next fit, through any function that takes a control. Where the call leaves out \code{verbose}, \code{keepFits}, \code{keepTrees}, \code{n.burn} or \code{n.threads}, the settings whose default in \code{\link{bart}} differs from the one here, the slot's value carries an attribute, \code{dbarts.unwritten}, so that \code{bart} keeps its own default for it; assigning the slot a value (\code{ctl@n.burn <- 200L}) removes the attribute, so the edit is used whatever its value, though a value copied from another such slot brings the attribute with it. Such a slot reads as its value in arithmetic and in \code{if}, but is not \code{identical} or \code{all.equal} to the bare value; a sampler's own control carries no such attribute.
