@@ -149,7 +149,7 @@ The residual priors chisq and fixed are what a family
       stated through <code><a href="forest.html">forest</a>(sd = )</code>, a different quantity),
       and on a hurdle fit, whose two parts are on different scales.
       <code>NULL</code> leaves either unnamed; <code>NA</code> is a missing value and is
-      refused, here and in <code>linear</code> and <code>gp</code>. A bare <code>normal()</code>
+      refused, here and in <code>linear</code>. A bare <code>normal()</code>
       given as a forest's <code>amplitude</code> is something else, a normal prior on
       that forest's drawn coefficient whose median size is 1 (on a factor, the
       difference between two levels' coefficients); see <code><a href="forest.html">forest</a></code>.</p></dd>
@@ -180,55 +180,6 @@ The residual priors chisq and fixed are what a family
       stop at the first sweep; a <code><a href="dbarts.html">dbarts</a></code> sampler starts from
       single-leaf trees and runs as long as its leaves can be computed
       accurately.</p></dd>
-
-    <dt><code>gp(columns, k = NULL, lengthscale = NULL,
-                   max.leaf.size = 256L, sd = NULL)</code></dt>
-<dd><p>Each leaf fits a smooth Gaussian-process function of the designated
-      continuous predictor columns, drawn under a squared-exponential
-      kernel whose prior scale ties to <code>k</code> exactly as the other leaf
-      priors; <code>columns</code> resolves as for <code>linear</code>, and <code>k</code>
-      may be fixed or given the <code>chi</code> hyperprior, sampled from the
-      drawn functions' standardized magnitudes.
-      <code>lengthscale</code> fixes the kernel lengthscales on the
-      standardized covariate scale, one value per column or one recycled
-      scalar; <code>NULL</code> uses the median pairwise-distance heuristic per
-      column. Leaves holding more than <code>max.leaf.size</code> observations
-      fall back to constant fits, confining the cubic kernel cost.
-      Fewer trees are needed than for constant leaves: 10 to 25 is a
-      reasonable range, since each leaf already fits a smooth function, while
-      past about 50 the per-tree shrinkage leaves each function too small to
-      improve on constant fits and the cost, linear in the number of trees and
-      cubic in the leaf size, keeps rising. The two settings interact: a tree
-      typically holds only two or three leaves, so a leaf carries a sizable
-      fraction of the sample and <code>max.leaf.size</code> must be comparable to
-      that fraction for the kernel to be used at all; lowering <code>n.trees</code>
-      grows deeper trees and is the effective way to bring leaves under the
-      cap, whereas lowering <code>max.leaf.size</code> only sends more leaves to the
-      constant fallback.
-      Because that fallback is silent - the fit stays coherent, it is simply
-      not a Gaussian process over the leaves that took it - every leaf
-      evaluation is counted. The counts ride the fit as <code>gp.fallback</code>
-      (a named pair, <code>evaluations</code> and <code>fallbacks</code>), and a run in
-      which more than a quarter of evaluations fell back warns once (class <code>dbartsGPFallbackWarning</code>), giving
-      the share: at the default cap on a design of any size that is the
-      normal outcome, not an error, and the warning is the notice that the
-      cap rather than the kernel is doing the modeling. The remedies are the
-      two the paragraph above names, in the order it names them.
-      Function-valued fits ride prediction only: <code>getTrees</code> reports
-      <code>NA</code> leaf values, and <code>keepTrees</code> storage grows with the
-      leaf sizes. <code><a href="xbart.html">xbart</a></code> accepts the same specification
-      through its own <code>leaf.prior</code> argument. <code>k</code> and <code>sd</code>
-      name the spread as they do for <code>normal</code>, <code>sd</code> as the
-      amplitude of the forest total's Gaussian process: the prior sd of
-      \(f(x)\) is <code>sd</code> at a leaf's own rows and decays away from
-      them, so <code>sd</code> is its upper bound.</p>
-<p><code>predict</code> at a training row re-krigs the jitter-free
-      posterior mean from the cached kernel and drawn training values,
-      while the fit recorded during sampling includes a small
-      conditioning nugget on the kernel diagonal; the two differ by
-      roughly 2e-3 to 3e-3 at training locations (never during MCMC,
-      which reads the recorded fit directly - only <code>predict</code> and
-      test-data prediction re-krig).</p></dd>
 
     <dt><code>chi(df = 1.5, scale = 2)</code></dt>
 <dd><p>Chi hyperprior over <code>k</code>, sampled along with the rest of the
@@ -319,9 +270,6 @@ The residual priors chisq and fixed are what a family
 <p>Linero, A.R. (2018)
    Bayesian regression trees for high-dimensional prediction and variable selection.
         <em>Journal of the American Statistical Association</em>, <b>113</b>(522), 626–636.</p>
-<p>Gramacy, R.B. and Lee, H.K.H. (2008)
-   Bayesian Treed Gaussian Process Models With an Application to Computer Modeling.
-        <em>Journal of the American Statistical Association</em>, <b>103</b>(483), 1119–1130.</p>
     </div>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>
@@ -359,23 +307,6 @@ The residual priors chisq and fixed are what a family
 <span class="r-in"><span>                  control <span class="op">=</span> <span class="fu"><a href="dbartsControl.html">dbartsControl</a></span><span class="op">(</span>n.chains <span class="op">=</span> <span class="fl">1L</span>,</span></span>
 <span class="r-in"><span>                                           n.threads <span class="op">=</span> <span class="fl">1L</span><span class="op">)</span>, n.trees <span class="op">=</span> <span class="fl">10L</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="va">samples.lin</span> <span class="op">&lt;-</span> <span class="va">fit.lin</span><span class="op">$</span><span class="fu">run</span><span class="op">(</span><span class="fl">20L</span>, <span class="fl">20L</span><span class="op">)</span></span></span>
-<span class="r-in"><span></span></span>
-<span class="r-in"><span><span class="co">## gp leaves: each leaf fits a smooth Gaussian-process function of x1,</span></span></span>
-<span class="r-in"><span><span class="co">## useful for a smoothly-varying, nonlinear function</span></span></span>
-<span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/Random.html" class="external-link">set.seed</a></span><span class="op">(</span><span class="fl">2</span><span class="op">)</span></span></span>
-<span class="r-in"><span><span class="va">y.gp</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/Trig.html" class="external-link">sin</a></span><span class="op">(</span><span class="fl">2</span> <span class="op">*</span> <span class="va">pi</span> <span class="op">*</span> <span class="va">x1</span><span class="op">)</span> <span class="op">+</span> <span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="va">n</span>, <span class="fl">0</span>, <span class="fl">0.2</span><span class="op">)</span></span></span>
-<span class="r-in"><span><span class="va">df.gp</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span><span class="va">x1</span>, <span class="va">x2</span>, <span class="va">y.gp</span><span class="op">)</span></span></span>
-<span class="r-in"><span><span class="va">fit.gp</span> <span class="op">&lt;-</span> <span class="fu"><a href="dbarts.html">dbarts</a></span><span class="op">(</span><span class="va">y.gp</span> <span class="op">~</span> <span class="va">x1</span> <span class="op">+</span> <span class="va">x2</span>, <span class="va">df.gp</span>,</span></span>
-<span class="r-in"><span>                 leaf.prior <span class="op">=</span> <span class="fu">gp</span><span class="op">(</span><span class="st">"x1"</span>, max.leaf.size <span class="op">=</span> <span class="fl">52L</span><span class="op">)</span>,</span></span>
-<span class="r-in"><span>                 control <span class="op">=</span> <span class="fu"><a href="dbartsControl.html">dbartsControl</a></span><span class="op">(</span>n.chains <span class="op">=</span> <span class="fl">1L</span>,</span></span>
-<span class="r-in"><span>                                          n.threads <span class="op">=</span> <span class="fl">1L</span><span class="op">)</span>, n.trees <span class="op">=</span> <span class="fl">10L</span><span class="op">)</span></span></span>
-<span class="r-in"><span><span class="va">samples.gp</span> <span class="op">&lt;-</span> <span class="va">fit.gp</span><span class="op">$</span><span class="fu">run</span><span class="op">(</span><span class="fl">20L</span>, <span class="fl">20L</span><span class="op">)</span></span></span>
-<span class="r-in"><span><span class="co">## the cap of 52 observations per leaf sends some leaves to the constant</span></span></span>
-<span class="r-in"><span><span class="co">## fallback (about a tenth of the evaluations here), counted in gp.fallback;</span></span></span>
-<span class="r-in"><span><span class="co">## a warning comes only when more than a quarter fall back</span></span></span>
-<span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/print.html" class="external-link">print</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/unlist.html" class="external-link">unlist</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/attr.html" class="external-link">attr</a></span><span class="op">(</span><span class="va">samples.gp</span>, <span class="st">"gp.fallback"</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span></span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> evaluations   fallbacks </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>        2361         346 </span>
 </code></pre></div>
     </div>
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>

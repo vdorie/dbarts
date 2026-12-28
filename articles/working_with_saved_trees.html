@@ -187,9 +187,7 @@ split, the last level that goes left counted from 1 plus a half, so
 <code>as.integer(x) &lt;= value</code> replays it (see “Ordered Factors”
 below); <code>NA</code> for a categorical split (see “Categorical
 Splits” below); otherwise the leaf’s fitted value, which is its
-intercept under a linear leaf and <code>NA</code> under a
-Gaussian-process leaf (its fit is a function of the leaf’s covariates
-rather than a scalar - see <code>predict</code> for those)</li>
+intercept under a linear leaf</li>
 <li>
 <code>directions</code> - present when the sampler has any
 categorical or ordered-factor predictor: for a categorical or
@@ -203,9 +201,9 @@ values: <code>"L"</code>/<code>"R"</code> giving the branch an
 rule has no missing values to route</li>
 <li>
 <code>beta.&lt;column&gt;</code> - one per covariate designated by a
-<code>linear</code> or <code>gp</code> leaf prior, holding that leaf’s
-coefficient; <code>NA</code> on internal nodes, absent entirely under
-the default constant leaf</li>
+<code>linear</code> leaf prior, holding that leaf’s coefficient;
+<code>NA</code> on internal nodes, absent entirely under the default
+constant leaf</li>
 </ul>
 <p>The mapping between the values of <code>var</code> and the variable
 names is the order of the columns of

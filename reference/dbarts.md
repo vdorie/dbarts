@@ -64,14 +64,14 @@ dbarts(
   expanded. A sparse column cannot be replaced a few rows at a time;
   replace the whole column. `setData` takes sparse and dense predictors
   alike. Sparse inputs are not supported by the `leaf.prior = linear()`
-  and `gp()` leaf models (a sparse-backed test column cannot serve a
-  designated leaf covariate either). A sparse or data-frame test set
-  stays resident (rank-bitmap or dense per column, the same rule as
-  training) rather than densifying at ingestion - a test set of any
-  other sparse `Matrix` class, such as a `dgTMatrix`, as the `dgCMatrix`
-  it holds - and `predict` and `getTrees(newdata = )` route its rows
-  through the trees off that storage rather than densifying it either. A
-  data frame may mix ordinary columns with
+  leaf model (a sparse-backed test column cannot serve a designated leaf
+  covariate either). A sparse or data-frame test set stays resident
+  (rank-bitmap or dense per column, the same rule as training) rather
+  than densifying at ingestion - a test set of any other sparse `Matrix`
+  class, such as a `dgTMatrix`, as the `dgCMatrix` it holds - and
+  `predict` and `getTrees(newdata = )` route its rows through the trees
+  off that storage rather than densifying it either. A data frame may
+  mix ordinary columns with
   [`Matrix::sparseVector`](https://rdrr.io/pkg/Matrix/man/sparseVector.html)
   or `dgCMatrix` columns (assign them into the frame; they do not
   survive `data.frame(...)` or
@@ -273,44 +273,36 @@ dbarts(
   warning, where fewer than two are in (subjects, for a hazard fit,
   however many periods they span) or where the response's scale is read
   from every row because the rows in hold fewer than two distinct values
-  of it; the numbers are held from then on, `gp`'s default lengthscale
-  with them. A covariate those rows hold at one value, or observe at
-  none, a constant column among them, is refused, since no scale can be
-  taken from it, unless its `gp` leaf states `lengthscale`: it is then
-  centered at that value and divided by 1. One whose values there have a
-  spread about their center under 64 times machine precision of their
-  size (`||z - center|| < 64 * .Machine$double.eps * ||z||`), such as
-  0.3 beside `0.1 * 3`, is read as one value, here and wherever a setter
-  derives the center and scale again, and centered at its mean where it
-  takes the placeholder. A covariate holding an infinite value, or
-  values its scale cannot standardize, one whose distance from the
-  center divided by the scale overflows a double, is refused wherever
-  its values or its center and scale are installed: at creation, in
-  `setData` and `setPredictor` (see
+  of it; the numbers are held from then on. A covariate those rows hold
+  at one value, or observe at none, a constant column among them, is
+  refused, since no scale can be taken from it. One whose values there
+  have a spread about their center under 64 times machine precision of
+  their size (`||z - center|| < 64 * .Machine$double.eps * ||z||`), such
+  as 0.3 beside `0.1 * 3`, is read as one value, here and wherever a
+  setter derives the center and scale again. A covariate holding an
+  infinite value, or values its scale cannot standardize, one whose
+  distance from the center divided by the scale overflows a double, is
+  refused wherever its values or its center and scale are installed: at
+  creation, in `setData` and `setPredictor` (see
   [`dbartsSampler`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md))
   and in an
   [`xbart`](https://vdorie.github.io/dbarts/reference/xbart.md) fold;
   `NA` is a missing value and is taken. A prediction at an infinite
   value, or at one far enough out that its standardized value overflows,
-  is `NaN` under a `linear` leaf and the prior mean under a `gp` leaf.
-  Values meant to be equal are fixed only by dropping the column; values
-  that truly differ but sit at a large offset, a time in seconds since
-  1970 varying by under about a tenth of a millisecond say, are fixed by
-  recomputing the column from its source about an origin near its
-  values, since subtracting a constant from the stored values restores
-  no digit they have lost; unordered factor columns cannot be
-  designated. `gp(columns, k, lengthscale, max.leaf.size)` fits each
-  leaf with a smooth Gaussian-process function of the designated columns
-  under a squared-exponential kernel; leaves larger than `max.leaf.size`
-  fall back to constant fits. An ordered factor may be designated under
-  either, and enters as its level codes, which treats its levels as
-  equally spaced, as the linear contrast
-  [`lm`](https://rdrr.io/r/stats/lm.html) gives an ordered factor does;
-  the fit centers a leaf covariate, so the number the first level takes
-  does not matter, only the spacing; levels spaced otherwise need a
-  numeric column holding their scores.
+  is `NaN`. Values meant to be equal are fixed only by dropping the
+  column; values that truly differ but sit at a large offset, a time in
+  seconds since 1970 varying by under about a tenth of a millisecond
+  say, are fixed by recomputing the column from its source about an
+  origin near its values, since subtracting a constant from the stored
+  values restores no digit they have lost; unordered factor columns
+  cannot be designated. An ordered factor may be designated, and enters
+  as its level codes, which treats its levels as equally spaced, as the
+  linear contrast [`lm`](https://rdrr.io/r/stats/lm.html) gives an
+  ordered factor does; the fit centers a leaf covariate, so the number
+  the first level takes does not matter, only the spacing; levels spaced
+  otherwise need a numeric column holding their scores.
   [`xbart`](https://vdorie.github.io/dbarts/reference/xbart.md) accepts
-  the same specifications through its own `leaf.prior` argument. See
+  the same specification through its own `leaf.prior` argument. See
   “Response scaling” below for how `k` interacts with the response's
   internal scaling. In a model of several forests it is the leaf prior
   of the forest with no `basis` stating no `sd`, taken as one forest
@@ -342,11 +334,11 @@ dbarts(
   forces birth/death-only tree proposals (a `control` naming a
   non-default `proposal.probs` is then an error) and a fixed leaf scale,
   `k = 2` unless another number is given (a `k` or `sd` hyperprior is an
-  error); linear and Gaussian-process leaves are not supported under the
-  constraint. `NULL` (the default) or an all-zero vector fits the
-  ordinary unconstrained model. The constructor resolves by bare name
-  inside this argument, whatever the caller has attached, and a bare
-  name the caller has bound to a value is that value; see
+  error); linear leaves are not supported under the constraint. `NULL`
+  (the default) or an all-zero vector fits the ordinary unconstrained
+  model. The constructor resolves by bare name inside this argument,
+  whatever the caller has attached, and a bare name the caller has bound
+  to a value is that value; see
   [`dbartsForests`](https://vdorie.github.io/dbarts/reference/dbartsForests.md).
 
 - interactions:
@@ -418,7 +410,7 @@ dbarts(
   (default `40`) and tree-structure prior (default the mean forest's
   `base` and `power`); a `varianceForest` with no `vars` reads every
   predictor, matching `TRUE`. Gaussian and `"aft"` (survival) responses
-  and constant leaves only (a `linear()` or `gp()` leaf prior,
+  and constant leaves only (a `linear()` leaf prior,
   [`dbartsPriors`](https://vdorie.github.io/dbarts/reference/dbartsPriors.md),
   is refused by name); monotone constraints and the latent families
   (`"probit"`, `"logistic"`, `"ordinal"`, `"nbinom"`), which route their
@@ -551,14 +543,14 @@ dbarts(
   has one value per subject, cut by `subset` and the `na.action` and
   repeated over the subject's periods. Options a two-forest model does
   not read - `monotone`, `variance`, a non-uniform `split.probs` (a
-  vector or `dart()`), a linear or Gaussian-process leaf prior, a `k`
-  hyperprior or non-default `k` where no forests share a total,
-  Student-t residuals, `storage = "single"`, per-column cut counts, and
-  a `test` set - are refused at creation rather than ignored, as is any
-  declaration the engine cannot honor. The constructors `forest`,
-  `interactions` and `blocks` resolve by bare name inside this argument,
-  whatever the caller has attached, and a bare name the caller has bound
-  to a value is that value; see
+  vector or `dart()`), a linear leaf prior, a `k` hyperprior or
+  non-default `k` where no forests share a total, Student-t residuals,
+  `storage = "single"`, per-column cut counts, and a `test` set - are
+  refused at creation rather than ignored, as is any declaration the
+  engine cannot honor. The constructors `forest`, `interactions` and
+  `blocks` resolve by bare name inside this argument, whatever the
+  caller has attached, and a bare name the caller has bound to a value
+  is that value; see
   [`dbartsForests`](https://vdorie.github.io/dbarts/reference/dbartsForests.md).
 
 - n.trees:
@@ -862,11 +854,10 @@ dbarts(
   and `$setCategoryTestOffset`; see
   [`dbartsSampler-class`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)
   for what the softmax refuses and why. `monotone`, a non-uniform
-  `split.probs` (a vector or `dart()`), a linear or Gaussian-process
-  leaf prior, a `k` hyperprior, a named `prior.scale`, `variance` and
-  `storage = "single"` are refused at creation rather than dropped, and
-  the response uses the matrix (`x.train`/`y.train`) interface or a data
-  object.
+  `split.probs` (a vector or `dart()`), a linear leaf prior, a `k`
+  hyperprior, a named `prior.scale`, `variance` and `storage = "single"`
+  are refused at creation rather than dropped, and the response uses the
+  matrix (`x.train`/`y.train`) interface or a data object.
 
   `"ordinal"` fits an ordered categorical response by a cumulative
   probit: a latent \\z = f(x) + \epsilon\\, \\\epsilon \sim N(0, 1)\\,
@@ -1099,13 +1090,8 @@ direction. Under a `linear` leaf prior it is a LOWER bound, attained at
 the standardized covariate origin, with \\sd(f(x))\\ equal to `sd` times
 \\\sqrt{1 + \\z(x)\\^2}\\ for \\z\\ the internally standardized leaf
 covariates (a missing value maps to \\z_j = 0\\, and a constant column
-contributes 0); the prior mean is exact. Under a `gp` leaf prior it is
-an UPPER bound over \\x\\, attained at rows reproducing a leaf member
-and on leaves past `max.leaf.size` (which draw as constant leaves);
-elsewhere the prior variance is \\sd^2 c(x)' C^{-1} c(x)\\ and decays to
-0 as \\x\\ leaves the leaf's data cloud, at which point every prior draw
-equals the prior mean exactly. Under a `monotone` constraint it is the
-sd of an unbounded leaf value
+contributes 0); the prior mean is exact. Under a `monotone` constraint
+it is the sd of an unbounded leaf value
 ([`dbartsPriors`](https://vdorie.github.io/dbarts/reference/dbartsPriors.md)
 states the construction) and a LOWER bound in the interior – the
 realized standard deviation runs a few per cent to about 20% above it –

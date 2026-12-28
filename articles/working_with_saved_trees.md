@@ -119,9 +119,7 @@ The columns refer to:
   that goes left counted from 1 plus a half, so `as.integer(x) <= value`
   replays it (see “Ordered Factors” below); `NA` for a categorical split
   (see “Categorical Splits” below); otherwise the leaf’s fitted value,
-  which is its intercept under a linear leaf and `NA` under a
-  Gaussian-process leaf (its fit is a function of the leaf’s covariates
-  rather than a scalar - see `predict` for those)
+  which is its intercept under a linear leaf
 - `directions` - present when the sampler has any categorical or
   ordered-factor predictor: for a categorical or ordered-factor split,
   one `"L"`/`"R"` character per level in level order, giving the branch
@@ -129,9 +127,9 @@ The columns refer to:
 - `missing` - present when any predictor has missing values: `"L"`/`"R"`
   giving the branch an `NA` on the split variable follows; `NA` where
   the rule has no missing values to route
-- `beta.<column>` - one per covariate designated by a `linear` or `gp`
-  leaf prior, holding that leaf’s coefficient; `NA` on internal nodes,
-  absent entirely under the default constant leaf
+- `beta.<column>` - one per covariate designated by a `linear` leaf
+  prior, holding that leaf’s coefficient; `NA` on internal nodes, absent
+  entirely under the default constant leaf
 
 The mapping between the values of `var` and the variable names is the
 order of the columns of `extract(fit, "varcount")`, so

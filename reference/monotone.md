@@ -158,10 +158,9 @@ specification fits the unconstrained model.
 A constraint forces birth/death-only tree proposals (a `control` naming
 a non-default `proposal.probs` is then an error). The leaf scale is
 fixed: `k` is 2 unless another number is given, or a fixed `sd` may be
-named, and a hyperprior on either is an error. Linear and
-Gaussian-process leaves, variance forests, multi-forest models and
-`family = "multinomial"` are not supported under it. It may be combined
-with
+named, and a hyperprior on either is an error. Linear leaves, variance
+forests, multi-forest models and `family = "multinomial"` are not
+supported under it. It may be combined with
 [`interactions`](https://vdorie.github.io/dbarts/reference/interactions.md)
 and [`blocks`](https://vdorie.github.io/dbarts/reference/blocks.md).
 

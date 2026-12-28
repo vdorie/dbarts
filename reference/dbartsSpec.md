@@ -108,9 +108,9 @@ dbartsSpec(
   number given as `sigest` is used as it is. Where the rows that are on
   hold fewer than two distinct values of the response, a gaussian,
   Student-t, aft or negative binomial fit uses every row instead, with a
-  warning. Where a `linear` or `gp` leaf, or a forest on a numeric
-  column that states no `sd`, also has to use every row,
-  `new("dbartsSampler", ...)` warns again for those numbers.
+  warning. Where a `linear` leaf, or a forest on a numeric column that
+  states no `sd`, also has to use every row, `new("dbartsSampler", ...)`
+  warns again for those numbers.
 
 - parentEnv:
 
@@ -210,19 +210,19 @@ A list with components
   weights among them, as given, so
   `new("dbartsSampler", spec$control, spec$model, spec$data)` makes the
   sampler `dbarts` makes: the response's scale, a count fit's center, a
-  `linear` or `gp` leaf's covariate centers and scales and a numeric
-  forest's default `sd` are read over the rows the weights keep, and the
-  two are [`identical()`](https://rdrr.io/r/base/identical.html) in the
-  stored state and every array `run()` returns from the same seed. A
-  mask given as `active` is carried on the data and composes with the
-  weights, a row being in when its weight is positive and the mask keeps
-  it. Where the rows the weights and the mask keep hold fewer than two
-  distinct values of the response in a gaussian, Student-t, aft or
-  negative binomial fit, and a `linear` or `gp` leaf or a forest on a
-  numeric column that states no `sd` takes numbers from those rows too,
-  that route warns twice, here for the response's scale and center and
-  at creation for those and the leaf's or the column's numbers, where
-  `dbarts` warns once.
+  `linear` leaf's covariate centers and scales and a numeric forest's
+  default `sd` are read over the rows the weights keep, and the two are
+  [`identical()`](https://rdrr.io/r/base/identical.html) in the stored
+  state and every array `run()` returns from the same seed. A mask given
+  as `active` is carried on the data and composes with the weights, a
+  row being in when its weight is positive and the mask keeps it. Where
+  the rows the weights and the mask keep hold fewer than two distinct
+  values of the response in a gaussian, Student-t, aft or negative
+  binomial fit, and a `linear` leaf or a forest on a numeric column that
+  states no `sd` takes numbers from those rows too, that route warns
+  twice, here for the response's scale and center and at creation for
+  those and the leaf's or the column's numbers, where `dbarts` warns
+  once.
 
 - family:
 

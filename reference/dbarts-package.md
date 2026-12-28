@@ -88,7 +88,7 @@ noted.
   and block-additivity
   ([`blocks`](https://vdorie.github.io/dbarts/reference/blocks.md)).
 
-- Leaf models: constant, linear, or Gaussian-process (`leaf.prior`; see
+- Leaf models: constant or linear (`leaf.prior`; see
   [`dbartsPriors`](https://vdorie.github.io/dbarts/reference/dbartsPriors.md)).
 
 - Variable selection by the DART prior (`split.probs = dart()`).
@@ -160,12 +160,11 @@ Two options cost more than their names suggest. `keepTrees` keeps every
 draw's trees, about 24 bytes per node per tree per draw per chain, which
 is 23 MB per chain at 200 trees and 500 draws and grows with the tree
 count and the draw count but not with \\n\\. A designated-covariate leaf
-(`leaf.prior = linear(...)` or `gp(...)`) also holds each observation's
-fit in each tree, 8 bytes per observation per tree per chain beside the
-1 byte above: at 100,000 observations, 200 trees and one chain, 180 MB
-in place of 20 MB. What it keeps of a leaf from one iteration to the
-next, chiefly the kernels of `gp(...)`, takes at most 256 MB over all
-chains.
+(`leaf.prior = linear(...)`) also holds each observation's fit in each
+tree, 8 bytes per observation per tree per chain beside the 1 byte
+above: at 100,000 observations, 200 trees and one chain, 180 MB in place
+of 20 MB. What it keeps of a leaf from one iteration to the next takes
+at most 256 MB over all chains.
 
 ## Using dbarts from another package
 

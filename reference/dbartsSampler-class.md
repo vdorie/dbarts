@@ -282,53 +282,50 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   changes the numbers inside the sampler's model and is refused, by name
   and before anything is stored, where it differs in structure: the
   response family (a Student-t error against a Gaussian one included),
-  the kind of leaf and its covariate columns, a Gaussian-process leaf's
-  `max.leaf.size`, the interaction limits and blocks, DART against the
-  ordinary tree prior, the columns a forest may split on (its
+  the kind of leaf and its covariate columns, the interaction limits and
+  blocks, DART against the ordinary tree prior, the columns a forest may
+  split on (its
   [`forest`](https://vdorie.github.io/dbarts/reference/forest.md)
   `vars`), the tree count of a forest or the variance forest, and the
   monotone directions; make a new sampler instead. A count the model
   does not state, as in `dbartsSpec(data, power = 3)$model`, leaves the
   sampler's. It takes `power` and `base`, the split probabilities, the
   leaf scale as `k` or `sd`, the residual prior, the Student-t degrees
-  of freedom, a negative-binomial shape, a Gaussian-process lengthscale
-  and DART's own settings. A degrees of freedom, shape or DART `alpha`
-  handed from held to drawn starts at the value in force, not where a
-  new sampler would start it; a new lengthscale is refused on a sampler
-  holding kept draws, which replay only under the kernel they were drawn
-  with. A model that states no family, degrees of freedom or lengthscale
-  keeps the sampler's. A split probability of zero on a column some
-  chain's trees split on is refused, naming the column. A residual prior
-  other than the sampler's own is refused on a family with no residual
-  scale (probit, logistic, ordinal, negative binomial, hazard), a
-  `chisq()` residual prior of `df` 2 or below on a sampler whose
-  variance forest has two or more trees, each tree's prior being
-  calibrated to the prior mean of \\\sigma^2\\, which is infinite there,
-  and so is a model whose leaf prior's `k` or `sd` does not resolve to
-  the leaf hyperprior and prior scale it carries: `setLeafPrior`
-  restates a leaf prior. The sampler's own model, as after `setResponse`
-  or `setOffset`, is always accepted. On a sampler of several forests or
-  a multinomial one it takes the fitting function's level, as
-  `setTreePrior` and `setLeafPrior` write it: a changed `power` or
-  `base` reaches the forests with no basis that state none of their own,
-  and, where one forest has no basis, or on a multinomial sampler's
-  category forests, those forests whatever they state; the leaf prior
-  goes where `setLeafPrior` sends it; and the residual prior is
-  installed as on one forest. A number a forest's record in the model
-  states, a mean forest's own `sd`, `power` or `base` or the variance
-  forest's `power` or `base`, is recorded as that forest's statement
-  whatever its value, as a sampler created from the model holds it, so a
-  later `setTreePrior` or `setLeafPrior` leaves it, and installed
-  through the code `setForest` or `setVarianceForest` runs on that
-  forest, so the sampler runs as after that call; the later write wins
-  between this and those methods. So is a mean forest's coefficient
-  prior, `fixed()`, `normal()` or `student(df)`, installed where it
-  differs from the one in force with an `sd` the record states beside it
-  in `setForest`'s one call; each is checked as `setForest` checks it,
-  against the model as the earlier writes of the call leave it, before
-  anything is written. A number or coefficient prior the record does not
-  state is left as it is:
-  `dbartsSpec(data, power = 2.5, variance = varianceForest())$model`
+  of freedom, a negative-binomial shape and DART's own settings. A
+  degrees of freedom, shape or DART `alpha` handed from held to drawn
+  starts at the value in force, not where a new sampler would start it.
+  A model that states no family or degrees of freedom keeps the
+  sampler's. A split probability of zero on a column some chain's trees
+  split on is refused, naming the column. A residual prior other than
+  the sampler's own is refused on a family with no residual scale
+  (probit, logistic, ordinal, negative binomial, hazard), a `chisq()`
+  residual prior of `df` 2 or below on a sampler whose variance forest
+  has two or more trees, each tree's prior being calibrated to the prior
+  mean of \\\sigma^2\\, which is infinite there, and so is a model whose
+  leaf prior's `k` or `sd` does not resolve to the leaf hyperprior and
+  prior scale it carries: `setLeafPrior` restates a leaf prior. The
+  sampler's own model, as after `setResponse` or `setOffset`, is always
+  accepted. On a sampler of several forests or a multinomial one it
+  takes the fitting function's level, as `setTreePrior` and
+  `setLeafPrior` write it: a changed `power` or `base` reaches the
+  forests with no basis that state none of their own, and, where one
+  forest has no basis, or on a multinomial sampler's category forests,
+  those forests whatever they state; the leaf prior goes where
+  `setLeafPrior` sends it; and the residual prior is installed as on one
+  forest. A number a forest's record in the model states, a mean
+  forest's own `sd`, `power` or `base` or the variance forest's `power`
+  or `base`, is recorded as that forest's statement whatever its value,
+  as a sampler created from the model holds it, so a later
+  `setTreePrior` or `setLeafPrior` leaves it, and installed through the
+  code `setForest` or `setVarianceForest` runs on that forest, so the
+  sampler runs as after that call; the later write wins between this and
+  those methods. So is a mean forest's coefficient prior, `fixed()`,
+  `normal()` or `student(df)`, installed where it differs from the one
+  in force with an `sd` the record states beside it in `setForest`'s one
+  call; each is checked as `setForest` checks it, against the model as
+  the earlier writes of the call leave it, before anything is written. A
+  number or coefficient prior the record does not state is left as it
+  is: `dbartsSpec(data, power = 2.5, variance = varianceForest())$model`
   moves the mean forest's depth and leaves the variance forest's, which
   only copied the mean depth at creation, and a forest that states its
   own on the sampler keeps it. The parts of a shared prior total are
@@ -390,23 +387,22 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   the data's names, which `predict` needs; a sampler whose names repeat
   takes the same names in the same places only. The predictors may be
   dense, sparse or a mix of the two, whichever the sampler held before,
-  but for the covariate of a `linear` or `gp` leaf, which must be a
-  dense column, as when the sampler is made. A factor column is read by
-  label against the levels the sampler was created with, which it keeps:
-  fewer levels, the levels in another order and declared levels no row
-  has are taken, each row at its own label; a row, training or test, at
-  a label the sampler never had is refused by name, as `predict` refuses
-  one, and so is a factor column given as numbers with no level table. A
+  but for the covariate of a `linear` leaf, which must be a dense
+  column, as when the sampler is made. A factor column is read by label
+  against the levels the sampler was created with, which it keeps: fewer
+  levels, the levels in another order and declared levels no row has are
+  taken, each row at its own label; a row, training or test, at a label
+  the sampler never had is refused by name, as `predict` refuses one,
+  and so is a factor column given as numbers with no level table. A
   factor whose labels were changed on purpose is relabeled to the
   sampler's labels first, with `levels<-`, or given to a new sampler. A
   column that could hold missing values before the call still can, and
   one the new data first give a missing value becomes able to, as
   ‘Missing values in predictors’ in ‘Details’ describes. The cut points,
-  the response range and a `linear` or `gp` leaf's covariate
-  standardization follow `updateCutPoints`, `updateScale` and
-  `updateStandardization`; with each left at `NULL`, a value `newData`
-  records (its `cutPoints`, `response.range` and `standardization`
-  slots, see
+  the response range and a `linear` leaf's covariate standardization
+  follow `updateCutPoints`, `updateScale` and `updateStandardization`;
+  with each left at `NULL`, a value `newData` records (its `cutPoints`,
+  `response.range` and `standardization` slots, see
   [`dbartsData`](https://vdorie.github.io/dbarts/reference/dbartsData.md))
   is used, a cut grid or standardization it does not record is derived
   from it, and a response range it does not record is the sampler's own,
@@ -453,13 +449,13 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   fewer than two distinct values of it, the leaf covariates are read
   from every row, under one warning; where the rows read hold one value
   of a leaf covariate, or observe none, the call is refused before
-  anything changes, unless a `gp` leaf states its `lengthscale`, and
-  `updateStandardization = FALSE` takes the data under the sampler's
-  own. A probit, ordinal or negative-binomial sampler's 0/1 weights ride
-  its own data object, so `setData(sampler$data)` keeps the rows of
-  weight 0 out; a mask set by `setActiveRows` is a column of the
-  sampler's data, so `setData(sampler$data)` keeps it too, its scale
-  read over the rows kept where the call derives it; data made by
+  anything changes, and `updateStandardization = FALSE` takes the data
+  under the sampler's own. A probit, ordinal or negative-binomial
+  sampler's 0/1 weights ride its own data object, so
+  `setData(sampler$data)` keeps the rows of weight 0 out; a mask set by
+  `setActiveRows` is a column of the sampler's data, so
+  `setData(sampler$data)` keeps it too, its scale read over the rows
+  kept where the call derives it; data made by
   [`dbartsData`](https://vdorie.github.io/dbarts/reference/dbartsData.md)
   carry none and clear it. A leaf covariate that holds a single value is
   centered at it and divided by 1, so a leaf reads zero for it on every
@@ -478,24 +474,13 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   one point only, so new data that spread the covariate widely can carry
   the current fit far from where it was until the sampler has run on
   them. Saved draws are rewritten by the formula in every case, with 1
-  for the scale. The saved draws of a Gaussian-process (`gp`) leaf
-  cannot be rewritten: a sampler with such leaves that holds saved draws
-  refuses a call that would derive the standardization or the range, as
-  one given a data object that records neither does, or that would take
-  a recorded one other than its own; it takes one that keeps both, as
-  `setData(sampler$data)` or
-  `updateStandardization = FALSE, updateScale = FALSE` do, whatever cut
-  points it is given, a saved draw holding its thresholds by value. Pass
-  those two, or make a new sampler. A family with no response range
-  (`probit`, `ordinal`, `logistic`) has none to change. One that holds
-  no saved draw takes any call as any other sampler does. The ordinal
-  cutpoints, the Student-t degrees of freedom and the negative-binomial
-  shape the sampler has drawn are kept, as are its trees. A logistic,
-  binomial or negative-binomial sampler keeps each row's latent where
-  the number of rows is unchanged. Otherwise the latents start as
-  creation starts them, an ordinal or negative-binomial sampler from the
-  kept cutpoints or shape. This draws nothing; the next sweep draws the
-  augmentation variables against the change.
+  for the scale. The ordinal cutpoints, the Student-t degrees of freedom
+  and the negative-binomial shape the sampler has drawn are kept, as are
+  its trees. A logistic, binomial or negative-binomial sampler keeps
+  each row's latent where the number of rows is unchanged. Otherwise the
+  latents start as creation starts them, an ordinal or negative-binomial
+  sampler from the kept cutpoints or shape. This draws nothing; the next
+  sweep draws the augmentation variables against the change.
 
 - y:
 
@@ -702,8 +687,7 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   `ordinal`, `hazard` or `multinomial` sampler of one forest (or one for
   each category) has no response scale: wherever it takes the call it
   takes `TRUE` too, in `setData` as in the others, and nothing changes
-  for it, also with `gp` leaves holding saved draws, which predict what
-  they did. A call refused for any reason installs nothing; a call that
+  for it. A call refused for any reason installs nothing; a call that
   keeps the scale (below) installs the weights or the mask. A stored
   state does not undo a re-derivation, and with `updateState` resolving
   to `TRUE` the state is stored after it. Defaults to `FALSE`, locking
@@ -712,16 +696,8 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   comparable. Draws already saved (`keepTrees`) are rewritten into the
   new scale, a heteroscedastic sampler's variance draws included, so
   `predict` returns the values it returned before the call; the current
-  fit follows the new scale. `TRUE` is refused by a sampler with
-  Gaussian-process (`gp`) leaves that holds saved draws, whatever the
-  new response, offset, weights or mask, where its family has a scale to
-  re-derive (`gaussian`, `student`, `aft` and `nbinom`): make a new
-  sampler, or leave `updateScale` at `FALSE`. A draw is saved by every
-  sweep run as a sample while trees are kept, warm-up sweeps included,
-  so such a sampler takes a re-anchor during burn-in only as long as its
-  sweeps are run as burn-in, which saves nothing: `run(1, 0)` between
-  re-anchors, not `run(0, 1)`. For a survival (`aft`) sampler the scale
-  is always that of the observed times, a censored row's censoring time
+  fit follows the new scale. For a survival (`aft`) sampler the scale is
+  always that of the observed times, a censored row's censoring time
   among them, and never of a time the sampler has drawn for a censored
   row. `TRUE` is refused by a sampler of several forests (`forests`; a
   multinomial sampler is not one), whose calibration map is pinned at
@@ -954,7 +930,7 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   opposite degenerate-value policies. The response scale, the count
   center and a forest's default sd are held across a mask as across
   weights, unless the call carries `updateScale = TRUE`, and a `linear`
-  or `gp` leaf's covariate standardization unless it carries
+  leaf's covariate standardization unless it carries
   `updateStandardization = TRUE`. On a `probit`, `ordinal` or `nbinom`
   sampler, whose 0/1 weights state membership too, the mask holds only
   what `setActiveRows` installed, and a row either channel brings back
@@ -1187,8 +1163,8 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   For `setLeafPrior`, a leaf prior specification in the vocabulary a
   fitting function's `leaf.prior` takes, resolved inside the call as it
   is there: `normal(sd = )`, `normal(k = )`,
-  `normal(sd = invchi(df, scale))`, or `linear(sd = )` and `gp(sd = )`
-  on those leaf models (see
+  `normal(sd = invchi(df, scale))`, or `linear(sd = )` on that leaf
+  model (see
   [`dbartsPriors`](https://vdorie.github.io/dbarts/reference/dbartsPriors.md)).
   It must name the sampler's own leaf model - `normal` for the constant
   and monotone leaves - and may omit leaf-model details such as a linear
@@ -1350,19 +1326,18 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
 
 - updateStandardization:
 
-  For `setPredictor`, `FALSE`, the default, keeps a `linear` or `gp`
-  leaf's covariate standardization, each covariate's center and scale
-  and a `gp` leaf's heuristic lengthscale, whatever values the update
-  installs; `TRUE` derives it again for the covariates among the columns
-  the update replaces, every column where `column` is missing, over
-  their new values at the rows in the likelihood under the weights and
-  mask in force, as creation would over them, once the update has gone
-  in, keeps the other covariates', and rewrites a `linear` leaf's
-  coefficients, current and saved, into it, so that each leaf is the
-  function of the covariate it was and `predict` returns what it did. A
-  replaced covariate those rows hold at one value, or observe at none,
-  or at values whose spread about their center is under 64 times machine
-  precision of their size (see `leaf.prior` in
+  For `setPredictor`, `FALSE`, the default, keeps a `linear` leaf's
+  covariate standardization, each covariate's center and scale, whatever
+  values the update installs; `TRUE` derives it again for the covariates
+  among the columns the update replaces, every column where `column` is
+  missing, over their new values at the rows in the likelihood under the
+  weights and mask in force, as creation would over them, once the
+  update has gone in, keeps the other covariates', and rewrites a
+  `linear` leaf's coefficients, current and saved, into it, so that each
+  leaf is the function of the covariate it was and `predict` returns
+  what it did. A replaced covariate those rows hold at one value, or
+  observe at none, or at values whose spread about their center is under
+  64 times machine precision of their size (see `leaf.prior` in
   [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md)), or
   at values a scale taken there cannot standardize, keeps its numbers,
   and the call warns, with class `dbartsScaleFallbackWarning`, on the
@@ -1375,13 +1350,9 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   where fewer than two rows are in or the response's scale is read from
   every row, and refused where two or more rows in hold one value of a
   covariate, or values whose spread about their center is under 64 times
-  machine precision of their size, unless a `gp` leaf states its
-  `lengthscale`, which takes the placeholder (see `newData`), and
-  `FALSE` keeps the sampler's, the new rows read under it. A leaf that
-  takes no covariate has nothing to derive. A `gp` sampler that holds
-  saved draws refuses `TRUE` on `setPredictor`, and on `setData` any
-  call that would change the standardization (see `newData`). It cannot
-  be combined with `forceUpdate = "partial"`.
+  machine precision of their size, and `FALSE` keeps the sampler's, the
+  new rows read under it. A leaf that takes no covariate has nothing to
+  derive. It cannot be combined with `forceUpdate = "partial"`.
 
   New values of a leaf covariate that do not gather to a finite
   standardized value on every row under the center and scale the call
@@ -1395,38 +1366,34 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   For `setWeights` and `setActiveRows`, the argument after
   `updateScale`: `FALSE`, the default, keeps the standardization
   whatever rows the call leaves in; `TRUE` installs the weights or the
-  mask first and then derives every leaf covariate's center and scale,
-  and a `gp` leaf's heuristic lengthscale, again over the rows then in
-  the likelihood, as `setPredictor` with `TRUE` would on every leaf
-  covariate's values in force, rewriting a `linear` leaf's coefficients
-  in the same way. A covariate those rows hold at one value, or observe
-  at none, or at values whose spread about their center is under 64
-  times machine precision of their size, or at values a scale taken
-  there cannot standardize, keeps its numbers, the others re-deriving,
-  and the call warns as `setPredictor` does, once per sampler. On a
-  hazard fit, where fewer than two subjects are in after the call, every
-  covariate keeps its numbers, the period among them, which varies
-  within a subject, under one warning that counts subjects. Where the
-  call also passes `updateScale = TRUE` and keeps the response's scale,
-  those rows holding fewer than two distinct values of the response, the
-  prior in force is kept whole: every covariate keeps its numbers too,
-  whatever its spread over those rows, and one warning names the
-  response and the covariates, as creation on those rows would read the
-  response's scale and the covariates from every row together. A `gp`
-  sampler holding saved draws refuses it before anything is installed. A
-  sampler whose leaves take no covariate, one of several forests among
-  them, takes it and has nothing to derive. A `probit`, `ordinal` or
-  `nbinom` sampler's `setWeights` passes it to `setActiveRows` with the
-  0/1 weights.
+  mask first and then derives every leaf covariate's center and scale
+  again over the rows then in the likelihood, as `setPredictor` with
+  `TRUE` would on every leaf covariate's values in force, rewriting a
+  `linear` leaf's coefficients in the same way. A covariate those rows
+  hold at one value, or observe at none, or at values whose spread about
+  their center is under 64 times machine precision of their size, or at
+  values a scale taken there cannot standardize, keeps its numbers, the
+  others re-deriving, and the call warns as `setPredictor` does, once
+  per sampler. On a hazard fit, where fewer than two subjects are in
+  after the call, every covariate keeps its numbers, the period among
+  them, which varies within a subject, under one warning that counts
+  subjects. Where the call also passes `updateScale = TRUE` and keeps
+  the response's scale, those rows holding fewer than two distinct
+  values of the response, the prior in force is kept whole: every
+  covariate keeps its numbers too, whatever its spread over those rows,
+  and one warning names the response and the covariates, as creation on
+  those rows would read the response's scale and the covariates from
+  every row together. A sampler whose leaves take no covariate, one of
+  several forests among them, takes it and has nothing to derive. A
+  `probit`, `ordinal` or `nbinom` sampler's `setWeights` passes it to
+  `setActiveRows` with the 0/1 weights.
 
   A loop whose rows in the likelihood change, such as a mixture
   component or an imputation step, can let the response's scale and the
   leaf covariates' center and scale follow the rows in during burn-in
   and then hold them, so every kept draw comes from one prior: pass
   `updateScale` and `updateStandardization` as `TRUE` on the call that
-  changes the rows while burning in, and `FALSE` after. A `gp` leaf that
-  has kept a draw refuses both, so burn in with sweeps that keep
-  nothing:
+  changes the rows while burning in, and `FALSE` after:
 
       sampler <- dbarts(y ~ x1 + x2, data, weights = w,
                         leaf.prior = linear("x1"),
@@ -1443,9 +1410,8 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   two rows are in, or where the response's scale is read from every row,
   and refuse two or more rows in that hold one value of a leaf
   covariate, or values whose spread about their center is under 64 times
-  machine precision of their size, a `gp` leaf that states its
-  `lengthscale` taking the placeholder (see `newData`); these setters
-  keep instead, one row or one subject in included.
+  machine precision of their size; these setters keep instead, one row
+  or one subject in included.
 
 - splits:
 
@@ -1697,10 +1663,10 @@ created from it is the sampler `dbarts` builds
 installs it as `setActiveRows` does, composing with the weights. The
 rows in are those the weights and the mask both keep. `dbartsSpec`
 estimates the starting sigma from them, and the sampler reads from them
-the response's scale, the center of an `"nbinom"` count, a `linear` or
-`gp` leaf's covariate center and scale, and the default `sd` of a forest
-on a numeric column that states none, as it does for rows of weight 0.
-Cut points are read over every row.
+the response's scale, the center of an `"nbinom"` count, a `linear`
+leaf's covariate center and scale, and the default `sd` of a forest on a
+numeric column that states none, as it does for rows of weight 0. Cut
+points are read over every row.
 
 A sampler made this way takes its tree count from the model and its
 quantile rule and cut count from the data object, where they state them.
@@ -2094,17 +2060,16 @@ goes in by position.
 
 A state never changes the sampler's model. The leaf prior, its `k` where
 fixed, a fixed `sigma`, Student-t df, negative-binomial shape or DART
-concentration, a fixed amplitude prior or amplitude, and a supplied
-Gaussian-process lengthscale are the sampler's own, before and after; a
-value the sampler draws is installed where the state holds one and kept
-where it does not, so a state written before these blocks were dropped
-still installs. The response transform a `k`-named prior is anchored to,
-and which every leaf value is stored relative to, is not in the state
-either: it is derived from the data when the sampler is created and when
-`setResponse` or `setOffset` at `updateScale = TRUE`, `setWeights` or
-`setActiveRows` at `updateScale = TRUE`, or a `setData` that derives it,
-re-anchors it, and recorded as the `response.range` of the sampler's
-data object (see
+concentration, and a fixed amplitude prior or amplitude are the
+sampler's own, before and after; a value the sampler draws is installed
+where the state holds one and kept where it does not, so a state written
+before these blocks were dropped still installs. The response transform
+a `k`-named prior is anchored to, and which every leaf value is stored
+relative to, is not in the state either: it is derived from the data
+when the sampler is created and when `setResponse` or `setOffset` at
+`updateScale = TRUE`, `setWeights` or `setActiveRows` at
+`updateScale = TRUE`, or a `setData` that derives it, re-anchors it, and
+recorded as the `response.range` of the sampler's data object (see
 [`dbartsData`](https://vdorie.github.io/dbarts/reference/dbartsData.md)),
 so a `copy` or a reload is re-created in it. A state goes in as stored:
 its trees, leaf values, linear slopes, `k`, `sigma` and kept draws are
@@ -2122,13 +2087,10 @@ internal scale, the fit, the leaf prior's spread and `sigma` all
 rescaling with it; one whose center moved as well is fitted wrongly
 until the draws catch up. A kept draw restored across mappings predicts
 on the new scale, where a re-anchor converts the kept draws so that they
-predict what they did. No leaf model refuses such a state; one whose
-saved Gaussian-process draws were made under another leaf
-standardization or other lengthscales than this sampler holds is
-refused, a saved Gaussian-process draw replaying only under its own. The
-state records the mapping it was read under, which no install reads.
-Because a re-anchor is not in the state, restoring a state stored before
-one does not undo it; to roll a re-anchoring
+predict what they did. No leaf model refuses such a state. The state
+records the mapping it was read under, which no install reads. Because a
+re-anchor is not in the state, restoring a state stored before one does
+not undo it; to roll a re-anchoring
 `setResponse(y2, updateScale = TRUE)` back, re-anchor to the old
 response with `setResponse(y, updateScale = TRUE)` and then `setState`
 the saved state, so that the response is restored with the state. The
@@ -2169,11 +2131,10 @@ levels fixes, a state recording other cut points is refused, by
 `setState`, a `copy` and a reload alike. On a sampler made from a data
 frame, `setData` reads the new data's factors by label and records the
 sampler's own levels, so a `copy` and a reload hold the levels the
-sampler was created with and take the state it stored. A linear or
-Gaussian-process leaf's covariate standardization, each covariate's
-center and scale and a Gaussian-process leaf's heuristic lengthscale, is
-data too: derived when the sampler is created, by a `setData` that
-derives it and by `setPredictor`, `setWeights` or `setActiveRows` with
+sampler was created with and take the state it stored. A linear leaf's
+covariate standardization, each covariate's center and scale, is data
+too: derived when the sampler is created, by a `setData` that derives it
+and by `setPredictor`, `setWeights` or `setActiveRows` with
 `updateStandardization = TRUE`, and recorded as the `standardization` of
 the sampler's data object, which a `copy` and a reload take. A state
 records the standardization it was stored under, which no install reads:
@@ -2196,7 +2157,7 @@ value with them.
 | value | changed by | put back by |
 | cut points | `setCutPoints`; `setPredictor(updateCutPoints = )`; a `setData` that derives them | `setCutPoints(d@cutPoints)`, the whole set; or `setData(d)` |
 | their weights | the same | `setPredictor(x[, j], j, updateCutPoints = "value")` while column `j` holds the values they came from; or `setData(d)` |
-| leaf center, scale, lengthscale | `updateStandardization = TRUE` on `setPredictor`, `setWeights` or `setActiveRows`; a `setData` that derives them | `setPredictor` of the old values with `updateStandardization = TRUE`, under the weights and mask they were read over; or `setData(d)` |
+| leaf center, scale | `updateStandardization = TRUE` on `setPredictor`, `setWeights` or `setActiveRows`; a `setData` that derives them | `setPredictor` of the old values with `updateStandardization = TRUE`, under the weights and mask they were read over; or `setData(d)` |
 | response range | `updateScale = TRUE` on `setResponse`, `setOffset`, `setWeights` or `setActiveRows`; a `setData` that derives it | the same setter on the old response, offset, weights or mask with `updateScale = TRUE`; or `setData(d)` |
 | forest anchor and unit | nothing | \- |
 
@@ -2399,9 +2360,8 @@ say, and a donor whose response differs only by a rescaling seeds its
 own fit, rescaled. The predictors' frame goes the same way. A `linear`
 leaf's coefficients go in as stored, numbers per unit of this sampler's
 own centered and scaled covariates, and this sampler keeps its own
-center and scale, as a Gaussian-process leaf keeps its own center, scale
-and lengthscale, whichever cut grid the donor is on; the donor's are not
-read. Where the two standardize a covariate differently the seeded
+center and scale, whichever cut grid the donor is on; the donor's are
+not read. Where the two standardize a covariate differently the seeded
 forest is then not the donor's function of it, and the next draws move
 it where this sampler's data say. A covariate that holds a single value
 is read at the center it holds, so between two single values the seeded
@@ -2420,28 +2380,26 @@ installed. A donor of constant leaves into linear ones gives each leaf
 its value as intercept and slopes of zero, the donor as it stands. A
 donor of linear leaves into constant ones, or into linear ones on
 another number of covariates, leaves its slopes behind, each leaf
-starting at the intercept the donor stores. A donor of Gaussian-process
-leaves where this sampler's are of another kind, or the reverse, or one
-fit to another number of rows, is an error naming the two, as is a donor
-fit to another number of predictors or one whose column is an unordered
-factor where this sampler's is not, or the reverse. A donor of fewer
-trees than this sampler is taken whole, its trees in its order and the
-rest starting as single leaves at zero, or at one in a variance forest.
-Under `blocks`, whatever the donor's tree count, each block in turn
-takes, in the donor's order and up to its count, the donor's trees not
-yet taken that it holds as they stand, the rest of its trees starting as
-single leaves, and where that leaves a tree out, the same is tried once
-more with the donor's single leaves offered last; a donor all of whose
-trees go in so is taken whole, and one fitted with the same blocks and
-counts goes in tree for tree. A donor of more trees, or under `blocks`
-one whose trees do not all go in so, gives those whose fitted values
-vary most over this sampler's rows, each row weighted by its case
-weight, in the donor's order, the mean and the variance forest choosing
-apart and each chain among the trees of the donor sample it takes; under
-`blocks` each block in turn takes up to its count of the trees that vary
-most within it as it holds them, never one it would hold as a single
-leaf when the donor holds it as more, and starts the rest as single
-leaves.
+starting at the intercept the donor stores. A donor fit to another
+number of predictors is an error naming the two, as is one whose column
+is an unordered factor where this sampler's is not, or the reverse. A
+donor of fewer trees than this sampler is taken whole, its trees in its
+order and the rest starting as single leaves at zero, or at one in a
+variance forest. Under `blocks`, whatever the donor's tree count, each
+block in turn takes, in the donor's order and up to its count, the
+donor's trees not yet taken that it holds as they stand, the rest of its
+trees starting as single leaves, and where that leaves a tree out, the
+same is tried once more with the donor's single leaves offered last; a
+donor all of whose trees go in so is taken whole, and one fitted with
+the same blocks and counts goes in tree for tree. A donor of more trees,
+or under `blocks` one whose trees do not all go in so, gives those whose
+fitted values vary most over this sampler's rows, each row weighted by
+its case weight, in the donor's order, the mean and the variance forest
+choosing apart and each chain among the trees of the donor sample it
+takes; under `blocks` each block in turn takes up to its count of the
+trees that vary most within it as it holds them, never one it would hold
+as a single leaf when the donor holds it as more, and starts the rest as
+single leaves.
 
 `installTrees(donor)` asks first. A donor every tree of which fits this
 sampler as stored is installed and the call returns `TRUE`. One that
@@ -2456,8 +2414,7 @@ held one here; or when a monotone forest's leaf values are out of order.
 A donor is also declined when it holds more trees than this sampler's
 forest or, under `blocks`, trees the blocks cannot take as they stand,
 when it holds linear slopes this sampler's leaves do not take, constant
-leaves or linear ones on another number of covariates, and when its
-Gaussian-process fits were recorded on other cut points.
+leaves or linear ones on another number of covariates.
 `installTrees(donor, forceUpdate = TRUE)` installs such a donor and
 returns `NULL` invisibly, whether or not anything was changed: a split
 off the cut points moves to the nearest one inside the range the splits
@@ -2466,12 +2423,12 @@ beneath it; a split with a side no row reaches, and the first split from
 the root that its forest does not allow, likewise become one leaf, at
 the mean of the leaves it replaces weighted by the rows each held; a
 side is dropped; a monotone tree whose leaf values are out of order is
-pruned where they are; Gaussian-process fits start at zero; slopes the
-sampler does not take are left behind; and of a donor holding more
-trees, or under `blocks` one whose trees the blocks cannot all take as
-they stand, the trees whose fitted values vary most go in. The sampler's
-cut points and their weights are the same before and after. A side drawn
-for missing values is how a donor is read, not a change to it.
+pruned where they are; slopes the sampler does not take are left behind;
+and of a donor holding more trees, or under `blocks` one whose trees the
+blocks cannot all take as they stand, the trees whose fitted values vary
+most go in. The sampler's cut points and their weights are the same
+before and after. A side drawn for missing values is how a donor is
+read, not a change to it.
 
 A sampler or a fit given as the donor is read by name. Its splits go
 onto this sampler's column of the same name, and a split on a column
@@ -2523,8 +2480,8 @@ candidate cut under the tree prior. This reaches a good fit in far fewer
 sweeps than the exact sampler, so it is a fast starting point rather
 than a posterior sampler - the exact MCMC sweeps own stationarity once
 `run` begins, and the posterior is unchanged. It is available for the
-constant-leaf model only; calling it on a `linear` or `gp` leaf prior is
-an error, not a silent fall-back, so initialize those forests with
+constant-leaf model only; calling it on a `linear` leaf prior is an
+error, not a silent fall-back, so initialize those forests with
 `sampleTreesFromPrior` instead. As with `installTrees`, the grown forest
 biases the early draws toward its fit, so shorten burn-in rather than
 skipping it. Each chain grows on its own random-number stream, so the
@@ -2951,31 +2908,31 @@ that has no counterpart.
 
 For `getLeafPrior`, the leaf prior a forest runs under, alone, as a
 named list: `leaf.prior`, the specification in the terms it was named
-in - a `normal()`, `linear()` or `gp()` object (see
+in - a `normal()` or `linear()` object (see
 [`dbartsPriors`](https://vdorie.github.io/dbarts/reference/dbartsPriors.md))
 carrying one of `k`, a number or a `chi()` prior, or `sd`, a number or
 an `invchi()` prior, the family default when none was named - which goes
 back into `setLeafPrior` or a fitting function's `leaf.prior` as is;
-`leaf.model`, one of `"constant"`, `"monotone"`, `"linear"`, or `"gp"`;
-`prior.sd.of`, what the sd is the sd of: `"forest"`, `"coefficient"`
-(linear, per standardized covariate) or `"amplitude"` (gp);
-`prior.mean`; `k.scale`, the value `k` is relative to, so the spread in
-force on each chain is `k.scale / getK()` - the data's scale, which the
-family and the response transform fix and no spelling of the prior
-moves, so that under an `sd`-named prior `k` is `k.scale` over the sd;
-and `response.scale` and `response.shift`. A forest the calibration map
-does not set also carries, after `leaf.prior`, `sd`, its size in force
-in the response's units - `k.scale` over `k` at a fixed `k`, the number
-as stated where an `sd` was, and `NA` where `k` is drawn or the `sd` is
-under `invchi()`, which have no one number - and `sd.stated`, whether
-the leaf prior is named by an `sd`, at creation or through
-`setLeafPrior`. A fixed `k` is the one in force, read off the engine; an
-`sd`, a number or under `invchi()`, is reported as it was named. Every
-chain runs under the sampler's one prior and one response transform,
-which no state install moves, so every value is shared by the chains. A
-drawn `k` is chain state, read by `getK`. At the default `forest = NULL`
-a multi-forest sampler returns a list of one prior per forest, named by
-the forests' labels, a multinomial sampler's by the response's levels; a
+`leaf.model`, one of `"constant"`, `"monotone"` or `"linear"`;
+`prior.sd.of`, what the sd is the sd of: `"forest"` or `"coefficient"`
+(linear, per standardized covariate); `prior.mean`; `k.scale`, the value
+`k` is relative to, so the spread in force on each chain is
+`k.scale / getK()` - the data's scale, which the family and the response
+transform fix and no spelling of the prior moves, so that under an
+`sd`-named prior `k` is `k.scale` over the sd; and `response.scale` and
+`response.shift`. A forest the calibration map does not set also
+carries, after `leaf.prior`, `sd`, its size in force in the response's
+units - `k.scale` over `k` at a fixed `k`, the number as stated where an
+`sd` was, and `NA` where `k` is drawn or the `sd` is under `invchi()`,
+which have no one number - and `sd.stated`, whether the leaf prior is
+named by an `sd`, at creation or through `setLeafPrior`. A fixed `k` is
+the one in force, read off the engine; an `sd`, a number or under
+`invchi()`, is reported as it was named. Every chain runs under the
+sampler's one prior and one response transform, which no state install
+moves, so every value is shared by the chains. A drawn `k` is chain
+state, read by `getK`. At the default `forest = NULL` a multi-forest
+sampler returns a list of one prior per forest, named by the forests'
+labels, a multinomial sampler's by the response's levels; a
 single-forest sampler's `NULL` read is bitwise its `forest = 1` read. An
 `NA` spread is refused by `setLeafPrior`, `setModel` and the fitting
 functions. On a forest whose scale a multi-forest calibration map sets,
@@ -3033,21 +2990,17 @@ through bcf's 0.674.
 
 The spread (`k.scale / k`) describes the LEAF-PARAMETER scale of the
 forest total. It equals the prior standard deviation of \\f(x)\\ at
-every \\x\\ for the constant leaf only; for the other three the prior of
+every \\x\\ for the constant leaf only; for the other two the prior of
 \\f(x)\\ is x-dependent and the spread bounds it in a leaf-specific
 direction. Under `"linear"` it is a LOWER bound attained at the
 standardized covariate origin, with \\sd(f(x)) = \\ the spread
 \\\sqrt{1 + \\z(x)\\^2}\\ in the internally standardized leaf covariates
 (a missing value maps to \\z_j = 0\\); `prior.mean` is exact. Under
-`"gp"` it is an UPPER bound over \\x\\, attained at rows that reproduce
-a leaf member and on over-cap leaves, and elsewhere decaying to zero as
-\\x\\ leaves the leaf's data cloud, where every prior draw equals
-`prior.mean` exactly. Under `"monotone"` it is a LOWER bound in the
-interior - the realized standard deviation runs a few per cent to about
-twenty per cent above it - and `prior.mean` is NOT the prior mean of
-\\f(x)\\ under an active constraint: that marginal is skew, with an
-x-dependent mean tracking the constraint's direction across several the
-spread (see `monotone` in
+`"monotone"` it is a LOWER bound in the interior - the realized standard
+deviation runs a few per cent to about twenty per cent above it - and
+`prior.mean` is NOT the prior mean of \\f(x)\\ under an active
+constraint: that marginal is skew, with an x-dependent mean tracking the
+constraint's direction across several the spread (see `monotone` in
 [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md)).
 
 This is the authoritative reader of the prior in force. A named `sd` is
@@ -3280,7 +3233,7 @@ sampler <- dbarts(
 ## first draw: response as given at creation
 samples <- sampler$run()
 str(samples$train) # a plain n.obs x n.samples matrix (n.chains == 1)
-#>  num [1:100, 1] -0.676 0.308 0.567 -0.405 -0.319 ...
+#>  num [1:100, 1] 0.357 0.392 -0.114 -0.408 0.121 ...
 
 ## an outer Gibbs step changes the response (e.g. after updating some
 ## other part of a joint model); the sampler picks the new target up on
@@ -3289,5 +3242,5 @@ newY <- y + rnorm(n, 0, 0.05)
 sampler$setResponse(newY)
 samples <- sampler$run()
 str(samples$train)
-#>  num [1:100, 1] -0.748 0.54 0.216 -0.393 -0.307 ...
+#>  num [1:100, 1] 0.3233 0.4728 -0.2035 -0.2415 0.0653 ...
 ```

@@ -476,27 +476,26 @@ xbart(
 
 - leaf.prior:
 
-  An optional expression of the form `normal(k)`, `linear(columns, k)`,
-  or `gp(columns, k, ...)` selecting the leaf model, as in
+  An optional expression of the form `normal(k)` or `linear(columns, k)`
+  selecting the leaf model, as in
   [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md). The
   default fits constant leaves. A `k` given inside the prior stands in
   for a missing `k` argument; the `k` argument otherwise drives the
   crossvalidation grid as usual. Each fold centers and scales a `linear`
-  or `gp` leaf's covariates over its own training rows of positive
-  weight, as a fit on those rows would. Where those rows hold fewer than
-  two distinct values of a gaussian response, the fold reads its
-  response's scale and the covariates over every training row; otherwise
-  a fold whose such rows hold one value of a covariate, or values whose
-  spread about their center is under 64 times machine precision of their
-  size, refuses the call, unless its `gp` leaf states `lengthscale`. A
-  written `NULL` is the argument left out.
+  leaf's covariates over its own training rows of positive weight, as a
+  fit on those rows would. Where those rows hold fewer than two distinct
+  values of a gaussian response, the fold reads its response's scale and
+  the covariates over every training row; otherwise a fold whose such
+  rows hold one value of a covariate, or values whose spread about their
+  center is under 64 times machine precision of their size, refuses the
+  call. A written `NULL` is the argument left out.
 
   A named `sd` inside the prior (`normal(sd = )`, and likewise for
-  `linear` and `gp`) stands in for a missing `sd` argument, as a
-  one-cell `sd` axis. Beside a `k` or `sd` grid it is refused, since
-  both would state the spread: name the spreads in the `sd` grid. Two
-  calls with the same `seed` use the same folds whatever their spreads,
-  so one call per `sd` reproduces each cell a grid's fresh start would.
+  `linear`) stands in for a missing `sd` argument, as a one-cell `sd`
+  axis. Beside a `k` or `sd` grid it is refused, since both would state
+  the spread: name the spreads in the `sd` grid. Two calls with the same
+  `seed` use the same folds whatever their spreads, so one call per `sd`
+  reproduces each cell a grid's fresh start would.
 
 - monotone:
 
@@ -510,11 +509,10 @@ xbart(
   constraint here too: with two or more constrained predictors the best
   `n.trees` and `k` can differ from the best without it. Under a
   constraint `k` is fixed, at 2 unless numbers are given, and a `k` or
-  `sd` grid with a hyperprior in it is an error, as is a `linear` or
-  `gp` leaf prior. A constrained cross-validation takes longer: in
-  simulations with 5 predictors, about 1.6 times as long with 1 of them
-  constrained and 9 to 12 times with all 5. `NULL` (the default) is no
-  constraint.
+  `sd` grid with a hyperprior in it is an error, as is a `linear` leaf
+  prior. A constrained cross-validation takes longer: in simulations
+  with 5 predictors, about 1.6 times as long with 1 of them constrained
+  and 9 to 12 times with all 5. `NULL` (the default) is no constraint.
 
 - n.cuts:
 

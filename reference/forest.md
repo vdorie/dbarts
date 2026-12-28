@@ -296,7 +296,7 @@ forest(
   [`offset()`](https://rdrr.io/r/stats/offset.html);
   [`cbind()`](https://rdrr.io/r/base/cbind.html) (write its one column
   alone, or give each column a forest of its own); and a term that calls
-  one of `normal`, `fixed`, `student`, `cauchy`, `linear`, `gp`, `cgm`,
+  one of `normal`, `fixed`, `student`, `cauchy`, `linear`, `cgm`,
   `dart`, `chisq`, `chi`, `invchi`, `forest` or `varianceForest`, since
   a prior is not stated on a term of a basis.
 
@@ -886,12 +886,12 @@ from the model's own calibration map rather than from the leaf prior, so
 a `k` hyperprior, a non-default `k` and a named leaf-prior `sd` are
 refused where every forest with no basis states its size, as
 `forest(x1 + x2, sd = 2)`, in the response's units as `normal(sd = )`
-is, and a linear or Gaussian-process leaf prior wherever a second forest
-is declared. In a model of several forests this `sd` states one forest's
-share of the combined location's prior, per unit of a numeric basis,
-where `normal(sd = )` states a single forest's whole spread. Every value
-here is validated at fit time, and anything today's engine cannot honor
-is refused there by name rather than dropped.
+is, and a linear leaf prior wherever a second forest is declared. In a
+model of several forests this `sd` states one forest's share of the
+combined location's prior, per unit of a numeric basis, where
+`normal(sd = )` states a single forest's whole spread. Every value here
+is validated at fit time, and anything today's engine cannot honor is
+refused there by name rather than dropped.
 
 In a [`bart`](https://vdorie.github.io/dbarts/reference/bart.md) or
 [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md) formula
@@ -1007,7 +1007,7 @@ fit <- bart(y ~ forest(x1 + x3) +
 #>   2 scale(w): numeric basis, mean 0, sd 1, range -2.666 to 1.923; sd 1.139 per unit, 1.139 per sd (default)
 #>   trees: 10, 10; 20 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.000437
+#> total seconds in loop: 0.000428
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 2 2 2 3 2 2 3 3 2 

@@ -886,11 +886,10 @@ time on an accelerated failure time fit, the latent scale of the link on
 a probit, logistic or ordinal fit, and the log mean on a
 negative-binomial fit. What the standard deviation is the standard
 deviation of depends on the leaf model: the leaf value for a constant
-leaf, each coefficient for a linear leaf and the amplitude for a
-Gaussian-process leaf. Under a monotone constraint the total's prior
-spread runs a few percent wider than this number. On a fit with several
-forests it is each forest's `sd` as the sampler's `$getLeafPrior()`
-reported it when the run ended (see
+leaf and each coefficient for a linear leaf. Under a monotone constraint
+the total's prior spread runs a few percent wider than this number. On a
+fit with several forests it is each forest's `sd` as the sampler's
+`$getLeafPrior()` reported it when the run ended (see
 [`dbartsSampler`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)),
 in the response's units: the number the forest stated, or its default,
 before its amplitude multiplies the forest, and for a forest on a
@@ -1508,7 +1507,7 @@ bartFit <- bartBT(x, y)
 #> iteration: 800 (of 1000)
 #> iteration: 900 (of 1000)
 #> iteration: 1000 (of 1000)
-#> total seconds in loop: 0.129510
+#> total seconds in loop: 0.125948
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 2 2 3 2 2 2 2 2 2 1 2 2 2 3 2 3 3 

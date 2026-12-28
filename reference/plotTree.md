@@ -94,10 +94,10 @@ Invisibly returns `NULL`; called for the side effect of drawing.
 
 ## Details
 
-The rendering handles constant, linear, and Gaussian-process leaves. For
-a multiple-chain fit, `chainNum` selects the chain. Equivalent to
-calling the `plotTree` method on the underlying sampler, i.e.
-`object$fit$plotTree(...)` for a `bart` fit.
+The rendering handles constant and linear leaves. For a multiple-chain
+fit, `chainNum` selects the chain. Equivalent to calling the `plotTree`
+method on the underlying sampler, i.e. `object$fit$plotTree(...)` for a
+`bart` fit.
 
 ## See also
 

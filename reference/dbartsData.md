@@ -323,15 +323,13 @@ its first number, the sampler recording it as `c(center, center + 1)`,
 and an equal pair is refused; `forest.calibration`,
 `c(anchor = , unit = )` of a model of several forests (see
 [`forest`](https://vdorie.github.io/dbarts/reference/forest.md)), `NULL`
-elsewhere; and `standardization`, for a forest of `linear` or `gp`
-leaves a list with one entry per forest holding
-`list(center = , scale = )`, each named by the leaf covariates where
-each one's column name is present, non-empty and the name of no other
-column, and otherwise with `columns`, their column positions, beside
-them, a `scale` of `NA` for a covariate without spread, and beside them,
-for `gp` leaves whose model gives no `lengthscale`, the `lengthscale`
-derived with them; `NULL` as a whole, and not an entry per forest, where
-no forest's leaves take a covariate. The data object a sampler holds,
+elsewhere; and `standardization`, for a forest of `linear` leaves a list
+with one entry per forest holding `list(center = , scale = )`, each
+named by the leaf covariates where each one's column name is present,
+non-empty and the name of no other column, and otherwise with `columns`,
+their column positions, beside them, a `scale` of `NA` for a covariate
+without spread; `NULL` as a whole, and not an entry per forest, where no
+forest's leaves take a covariate. The data object a sampler holds,
 `sampler$data`, records them from creation on, and the sampler rewrites
 them after every call that changes one. A sampler created from a data
 object by `new("dbartsSampler", control, model, data)`, and the copy and
@@ -361,17 +359,16 @@ that fits no data - another number of columns, cut points for an
 unordered factor, on an ordered factor other than those of its levels,
 repeated or not finite, a range that is not two finite numbers, a
 standardization whose centers are not finite, whose scales are neither
-positive nor `NA`, whose lengthscales are not positive, whose names are
-missing, empty or repeated, or whose `columns` are not one position per
-center - is refused, naming the slot; a data object that records none,
-as `dbartsData` makes it, has the sampler derive the value instead. Cut
-points out of order are sorted. Which covariates the leaves take is the
-model's, so a standardization is matched to them by its keys, names to
-leaf columns whose names could key one, the others deriving, `columns`
-where a leaf column's name could not, and one with neither by position
-where the counts agree: an entry for a covariate the leaves do not take
-is not read, a covariate without one is derived, and a `lengthscale` the
-model supplies is used in place of the record's.
+positive nor `NA`, whose names are missing, empty or repeated, or whose
+`columns` are not one position per center - is refused, naming the slot;
+a data object that records none, as `dbartsData` makes it, has the
+sampler derive the value instead. Cut points out of order are sorted.
+Which covariates the leaves take is the model's, so a standardization is
+matched to them by its keys, names to leaf columns whose names could key
+one, the others deriving, `columns` where a leaf column's name could
+not, and one with neither by position where the counts agree: an entry
+for a covariate the leaves do not take is not read, and a covariate
+without one is derived.
 
 ## See also
 
@@ -598,7 +595,7 @@ data
 #> Slot "build":
 #> $formula
 #> y ~ x + g
-#> <environment: 0x55c37ee77808>
+#> <environment: 0x56104b58b018>
 #> 
 #> $weights
 #> NULL

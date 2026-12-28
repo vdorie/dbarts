@@ -1223,15 +1223,15 @@ nobs(object, ...)
   [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md) leaf
   prior object, forwarded unevaluated so a bare
   [`dbartsPriors`](https://vdorie.github.io/dbarts/reference/dbartsPriors.md)
-  vocabulary name inside it (`normal`, `linear`, `gp`) resolves exactly
-  as it does for `dbarts`: `leaf.prior = linear(columns = 1:3)` and
-  `gp(...)` are reachable this way. `NULL` (the default) instead builds
-  the leaf prior from `k`. Supplying an object alongside `k` is an error
-  naming both. It is honored on every family, including both component
-  fits of `family = "hurdle.lognormal"`, except that a leaf prior naming
-  `sd` is refused there (see `family`). The residual prior is not on
-  this list: it is a setting of the families that draw a residual scale
-  and rides the family object instead -
+  vocabulary name inside it (`normal`, `linear`) resolves exactly as it
+  does for `dbarts`: `leaf.prior = linear(columns = 1:3)` is reachable
+  this way. `NULL` (the default) instead builds the leaf prior from `k`.
+  Supplying an object alongside `k` is an error naming both. It is
+  honored on every family, including both component fits of
+  `family = "hurdle.lognormal"`, except that a leaf prior naming `sd` is
+  refused there (see `family`). The residual prior is not on this list:
+  it is a setting of the families that draw a residual scale and rides
+  the family object instead -
   `family = gaussian(sigma = chisq(3, 0.9))`,
   `family = gaussian(sigma = fixed(1))`; see `family` below. In a model
   of several forests it is that of the forest with no `basis` stating no
@@ -1489,32 +1489,31 @@ nobs(object, ...)
   error. DART weights go only between two DART fits and a variance
   forest only where both have one: a part only one side has is left
   behind, or starts as a new fit's. A donor of constant leaves seeds
-  linear ones with slopes of zero, a donor of linear leaves seeds
-  constant ones at each leaf's intercept, and Gaussian-process leaves go
-  only to Gaussian-process leaves fit to the same rows. A donor of fewer
-  trees than this fit is taken whole, the rest of the trees starting as
-  single leaves at zero, and a donor of more gives the trees whose
-  fitted values vary most over this fit's rows. Under `blocks` each
-  block takes the donor's trees it can hold as they stand, so a donor
-  with the same blocks is taken whole, and where not all go in so, the
-  trees that vary most within it. The fit takes all of the earlier fit
-  that this one can hold: a split that is not on this fit's cut points
-  is moved to the nearest one, a tree this fit cannot hold as it stands
-  is pruned at the split that does not fit, and a monotone tree whose
-  leaf values are out of order is pruned where they are. With
-  `verbose = TRUE` one line after the setup lines says how many trees
-  were taken, how many were moved or pruned, and what of the donor was
-  left behind or started fresh. Only its trees, and its `sigma` and `k`
-  where this fit draws them, carry over: the fit runs under its own
-  prior and fixed values, the donor's leaf values, linear slopes, `k`
-  and `sigma` go in as stored on the sampler's internal scale and are
-  not converted to this fit's response or its leaf covariates' centers
-  and scales, which are this fit's own (a donor fitted to a response on
-  another scale, or with a leaf covariate centered and scaled otherwise,
-  seeds the same internal numbers, so the seeded fit starts away from
-  the donor's and the first draws move it where this fit's data say),
-  and each chain starts from a different donor sample so multiple chains
-  stay overdispersed. A donor's `k` of `Inf`, which a fit under
+  linear ones with slopes of zero, and a donor of linear leaves seeds
+  constant ones at each leaf's intercept. A donor of fewer trees than
+  this fit is taken whole, the rest of the trees starting as single
+  leaves at zero, and a donor of more gives the trees whose fitted
+  values vary most over this fit's rows. Under `blocks` each block takes
+  the donor's trees it can hold as they stand, so a donor with the same
+  blocks is taken whole, and where not all go in so, the trees that vary
+  most within it. The fit takes all of the earlier fit that this one can
+  hold: a split that is not on this fit's cut points is moved to the
+  nearest one, a tree this fit cannot hold as it stands is pruned at the
+  split that does not fit, and a monotone tree whose leaf values are out
+  of order is pruned where they are. With `verbose = TRUE` one line
+  after the setup lines says how many trees were taken, how many were
+  moved or pruned, and what of the donor was left behind or started
+  fresh. Only its trees, and its `sigma` and `k` where this fit draws
+  them, carry over: the fit runs under its own prior and fixed values,
+  the donor's leaf values, linear slopes, `k` and `sigma` go in as
+  stored on the sampler's internal scale and are not converted to this
+  fit's response or its leaf covariates' centers and scales, which are
+  this fit's own (a donor fitted to a response on another scale, or with
+  a leaf covariate centered and scaled otherwise, seeds the same
+  internal numbers, so the seeded fit starts away from the donor's and
+  the first draws move it where this fit's data say), and each chain
+  starts from a different donor sample so multiple chains stay
+  overdispersed. A donor's `k` of `Inf`, which a fit under
   `chi(df, Inf)` can reach, goes in as well; under a `k` prior with a
   finite scale the first draw then has a new, finite `k`, though a scale
   within a small factor of the largest double (about `1.8e308`) can
@@ -2201,11 +2200,8 @@ inherits base R's `deprecatedWarning`; see
 the slow-count warning of a monotone fit (`dbartsSlowCountWarning`; see
 [`monotone`](https://vdorie.github.io/dbarts/reference/monotone.md)),
 warnings that a supplied input was replaced by another
-(`dbartsFallbackWarning`; `dbartsGPFallbackWarning` for Gaussian-process
-leaves, see
-[`dbartsPriors`](https://vdorie.github.io/dbarts/reference/dbartsPriors.md)),
-the warning that the rows in the likelihood leave nothing to read the
-response's scale from, so every row is used
+(`dbartsFallbackWarning`), the warning that the rows in the likelihood
+leave nothing to read the response's scale from, so every row is used
 (`dbartsScaleFallbackWarning`; see the `weights` item), the warning that
 a hazard fit's projected memory exceeds the machine's
 (`dbartsMemoryWarning`; see
@@ -2829,7 +2825,7 @@ fit.logit <- bart(y.bin ~ x.bin, family = "logistic",
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001085
+#> total seconds in loop: 0.001051
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 3 2 2 1 3 3 3 2 1 2 2 3 2 3 
@@ -2866,7 +2862,7 @@ fit.shallow <- bart(y.bin ~ x.bin, power = 3, base = 0.5,
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000595
+#> total seconds in loop: 0.000577
 #> 
 #> Tree sizes, last iteration:
 #> [1] 1 2 2 1 1 2 3 1 3 1 1 1 1 1 1 2 1 1 
@@ -2901,7 +2897,7 @@ fit.dart <- bart(y.bin ~ x.bin, split.probs = dart(),
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000872
+#> total seconds in loop: 0.000852
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 1 2 2 2 3 2 2 3 2 2 3 2 2 2 2 2 1 
@@ -2955,7 +2951,7 @@ fit.bcf <- bart(y ~ forest(x1 + x2) + forest(x1 + x2, basis = factor(z)),
 #>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)
 #>   trees: 10, 50; 60 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.001298
+#> total seconds in loop: 0.001235
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 2 3 3 2 4 3 

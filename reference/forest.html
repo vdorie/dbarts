@@ -314,7 +314,7 @@ The constructor is not exported: it resolves by bare name inside the
     an <code><a href="https://rdrr.io/r/stats/offset.html" class="external-link">offset()</a></code>; <code><a href="https://rdrr.io/r/base/cbind.html" class="external-link">cbind()</a></code> (write its one column alone, or give
     each column a forest of its own); and a term that
     calls one of <code>normal</code>, <code>fixed</code>, <code>student</code>, <code>cauchy</code>,
-    <code>linear</code>, <code>gp</code>, <code>cgm</code>, <code>dart</code>, <code>chisq</code>,
+    <code>linear</code>, <code>cgm</code>, <code>dart</code>, <code>chisq</code>,
     <code>chi</code>, <code>invchi</code>, <code>forest</code> or <code>varianceForest</code>, since
     a prior is not stated on a term of a basis.</p>
 <p><strong>Names of the columns.</strong> They are named as
@@ -854,7 +854,7 @@ The constructor is not exported: it resolves by bare name inside the
   <code>k</code> hyperprior, a non-default <code>k</code> and a named leaf-prior
   <code>sd</code> are refused where every forest with no basis states its size, as
   <code>forest(x1 + x2, sd = 2)</code>, in the response's units as
-  <code>normal(sd = )</code> is, and a linear or Gaussian-process leaf prior
+  <code>normal(sd = )</code> is, and a linear leaf prior
   wherever a second forest is declared. In a model of several forests this <code>sd</code>
   states one forest's share of the combined location's prior, per unit of a
   numeric basis, where <code>normal(sd = )</code> states a single forest's whole
@@ -971,7 +971,7 @@ The constructor is not exported: it resolves by bare name inside the
 <span class="r-out co"><span class="r-pr">#&gt;</span>   2 scale(w): numeric basis, mean 0, sd 1, range -2.666 to 1.923; sd 1.139 per unit, 1.139 per sd (default)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   trees: 10, 10; 20 in all</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Running mcmc loop:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.000437</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.000428</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Tree sizes, last iteration:</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 3 2 2 2 3 2 2 3 3 2 </span>

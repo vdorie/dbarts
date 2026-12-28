@@ -131,9 +131,9 @@ dbartsControl(
   Where structure is being proposed the default takes no step and draws
   exactly the values it drew in previous versions. Applies to forests
   with the default constant leaves (including the monotone constraint
-  and every binary, count, or survival family built on them); linear and
-  Gaussian-process leaves and the heteroscedastic variance forest ignore
-  it. It is the value of every forest that states none of its own
+  and every binary, count, or survival family built on them); linear
+  leaves and the heteroscedastic variance forest ignore it. It is the
+  value of every forest that states none of its own
   ([`forest`](https://vdorie.github.io/dbarts/reference/forest.md)), and
   [`setControl`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)
   accepts a changed value between runs, installing it on those forests.
@@ -165,9 +165,8 @@ dbartsControl(
   [`forest`](https://vdorie.github.io/dbarts/reference/forest.md) takes
   no such argument. A fit the step does not reach ignores this setting
   without a message, as `treeShift` does: gaussian and other responses,
-  a held `k`, a fit with linear, Gaussian-process or monotone leaves,
-  and a fit under the logistic link whose `k` prior has an infinite
-  scale.
+  a held `k`, a fit with linear or monotone leaves, and a fit under the
+  logistic link whose `k` prior has an infinite scale.
   [`setControl`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)
   accepts a changed value between runs, taking effect from the next
   iteration.
@@ -430,9 +429,9 @@ dbartsControl(
   ordinal variables and their admissible cuts, so its acceptance is one;
   it defaults to zero, it acts only where the node's own rule is
   ordinal, and it is inert on an all-categorical design. A positive
-  share that no forest taking it can use is refused: with `linear()` or
-  `gp()` leaves, and where only a variance forest would take it. Unlike
-  the four engine settings above, this one is not fixed at creation:
+  share that no forest taking it can use is refused: with `linear()`
+  leaves, and where only a variance forest would take it. Unlike the
+  four engine settings above, this one is not fixed at creation:
   [`setControl`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md)
   accepts a changed mixture between runs, installing it on every forest
   that states none of its own, on every sampler, DART fits, models of
@@ -511,7 +510,7 @@ dbartsControl(
 
 ## Engine limits
 
-Nine fixed values decide what the engine will represent and where it
+Eight fixed values decide what the engine will represent and where it
 switches strategy. Each was measured on one machine (arm64 macOS, 10
 cores); the five that a workload can profitably move are settings here,
 and the rest are limits of the representation or of a proposal family,
@@ -529,14 +528,12 @@ where a measurement supports one.
 | Test-fit parallel cutoff | test-set fitting | 65536 rows | 8192 to 65536 | yes, `testFitParallelCutoff` |
 | Predict parallel cutoff | [`predict`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md) | 50000 traversals | 3e4 to 1e5 | yes, `predictParallelCutoff` |
 | Sparse density threshold | `dgCMatrix` storage | 0.2 | 0.05 to 0.5 | yes, `sparseDensityThreshold` |
-| Gaussian-process leaf size | [`gp`](https://vdorie.github.io/dbarts/reference/dbartsPriors.md) leaves | 256 observations | 256 to 512 | yes, `gp(max.leaf.size = )` |
 
-Of the settings in this table, the categorical enumeration cap and the
-Gaussian-process leaf size change what is sampled. The perturb window
-changes how a proposal moves, so it changes the draws, but not the
-posterior they target. The two parallel cutoffs buy time, and the
-density threshold buys memory; all three return bit-for-bit the same
-draws either side of themselves.
+Of the settings in this table, only the categorical enumeration cap
+changes what is sampled. The perturb window changes how a proposal
+moves, so it changes the draws, but not the posterior they target. The
+two parallel cutoffs buy time, and the density threshold buys memory;
+all three return bit-for-bit the same draws either side of themselves.
 
 ## Value
 
