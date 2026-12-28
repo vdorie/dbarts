@@ -527,9 +527,11 @@ bartcoreSamplerSetCategoryTestOffset <- function(sampler, offset.test) {
   ptr <- sampler$getPointer()
   holdInterrupts({
     .Call(C_dbarts_bartcore_setCategoryTestOffset, ptr, offset.test)
-    sampler$dataHeld@offset.category.test <- offset.test
-    dataWritten(sampler$dataHeld, "offset.test") <-
-      if (is.null(offset.test)) "none"
+    sampler$dataHeld <- putTestOffset(
+      sampler$dataHeld,
+      offset.test,
+      "offset.category.test"
+    )
   })
   invisible(ptr)
 }
@@ -3228,6 +3230,7 @@ bartcoreSamplerSetCutPoints <- function(
       isRead <- varTypes == ORDINAL_VARIABLE
     }
     if (!all(vapply(cuts[isRead], is.numeric, NA))) {
+      data <- putSlot(data, "offset.test", NULL)
       stop("$setCutPoints: 'cuts' must be numeric", call. = FALSE)
     }
     cuts[!isRead] <- list(NULL)
@@ -3314,7 +3317,6 @@ installTestSet <- function(
   holdInterrupts({
     if (missing(offset.test)) {
       .Call(C_dbarts_bartcore_setTestPredictor, ptr, x.test)
-      offset.test <- if (!is.null(x.test)) data@offset.test
     } else {
       .Call(
         C_dbarts_bartcore_setTestPredictorAndOffset,
@@ -3322,7 +3324,7 @@ installTestSet <- function(
         x.test,
         offset.test
       )
-      dataWritten(data, "offset.test") <- if (is.null(offset.test)) "none"
+      data <- putTestOffset(data, offset.test)
     }
     # removing the rows drops the record of their offset
     if (is.null(x.test)) {
@@ -3330,7 +3332,6 @@ installTestSet <- function(
     }
     installed <- TRUE
     data <- putSlot(data, "x.test", x.test)
-    data <- putSlot(data, "offset.test", offset.test)
     putHeldData(sampler, setDataRowNames(data, "test", rowNames))
   })
   invisible(NULL)
@@ -3344,6 +3345,14 @@ codeTestRows <- function(data, x.test) {
   refuseMatrixOfCodes(x.test, x.train, "'x.test'")
   x.test <- validateXTest(x.test, x.train, refuseMissing = FALSE)
   if (!is.null(x.test)) {
+## The data with the test rows' offset, in the slot of its kind, and the record
+## of one given as NULL, of which warnTestOffsetMissing says nothing.
+putTestOffset <- function(data, offset.test, slot = "offset.test") {
+  data <- putSlot(data, slot, offset.test)
+  dataWritten(data, "offset.test") <- if (is.null(offset.test)) "none"
+  data
+}
+
     refuseTestMissingness(
       x.test,
       dataPredictors(data),
@@ -3384,6 +3393,29 @@ bartcoreSamplerSetTestPredictor <- function(
   } else {
     column <- checkColumnRange(coerceOrError(column, "integer"), held)
     x.test <- codeColumnUpdate(
+## Asked after a $predict() whose 'offset.test' was left out, NULL written out
+## not being so: the same warning, for its rows.
+warnPredictOffsetMissing <- function(sampler) {
+  fields <- samplerFields(sampler)
+  if (fields$testOffsetSaid) {
+    return(invisible(NULL))
+  }
+  takeFlatSets(sampler, samplerPointer(sampler))
+  offset <- dataOffset(heldData(sampler))
+  if (is.null(offset) || !any(offset != 0)) {
+    return(invisible(NULL))
+  }
+  fields$testOffsetSaid <- TRUE
+  fields$testOffsetNoted <- FALSE
+  warnClassed(
+    "dbartsTestOffsetMissingWarning",
+    "the training rows have an offset and none is given for 'x.test', so the ",
+    "predictions leave it out. Give the offset of the rows of 'x.test' as ",
+    "'offset.test', or NULL if they have none. Shown once per sampler."
+  )
+  invisible(NULL)
+}
+
       predictorShape(data),
       x.test,
       column,
@@ -3436,8 +3468,8 @@ bartcoreSamplerSetTestPredictor <- function(
 }
 
 ## Asked before the draws of a run where new test rows were noted: said once a
-## sampler, where they still have no offset, the training rows have one and the
-## test offset was not given as NULL.
+## sampler, by it or by warnPredictOffsetMissing, where they still have no
+## offset, the training rows have one and the test offset was not given as NULL.
 warnTestOffsetMissing <- function(sampler) {
   takeFlatSets(sampler, samplerPointer(sampler))
   data <- heldData(sampler)

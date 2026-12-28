@@ -941,6 +941,63 @@ for (form in names(remove)) {
   sampler$setTestPredictor(rows)
   expect_equal(saidAtRun(sampler), 1L, info = form)
 }
+# $predict() with 'offset.test' left out says the same of its rows, once a
+# sampler with what run() says, after an answer that is unchanged
+control@keepTrees <- TRUE
+fitted <- function(...) {
+  sampler <- build(...)
+  invisible(sampler$run(1L, 2L))
+  sampler
+}
+sampler <- fitted(offset = v)
+seen <- said(answer <- sampler$predict(rows))
+expect_equal(missingSaid(seen), 1L)
+expect_equal(
+  conditionMessage(seen[[1L]]),
+  paste0(
+    "the training rows have an offset and none is given for 'x.test', so the ",
+    "predictions leave it out. Give the offset of the rows of 'x.test' as ",
+    "'offset.test', or NULL if they have none. Shown once per sampler."
+  )
+)
+expect_silent(again <- sampler$predict(rows))
+expect_identical(again, answer)
+expect_silent(written <- fitted(offset = v)$predict(rows, offset.test = NULL))
+expect_equal(dim(written), dim(answer))
+sampler$setTestPredictor(rows)
+expect_equal(saidAtRun(sampler), 0L)
+sampler <- fitted(offset = v)
+sampler$setTestPredictor(rows)
+expect_equal(saidAtRun(sampler), 1L)
+expect_silent(sampler$predict(rows))
+for (form in list(
+  quote(fitted()$predict(rows)),
+  quote(fitted(offset = numeric(n))$predict(rows)),
+  quote(fitted(offset = v)$predict(rows, v[1:6])),
+  quote(fitted(offset = v)$predict(rows, NULL))
+)) {
+  expect_silent(eval(form), info = deparse1(form))
+}
+# a refused call leaves it to a later one
+sampler <- fitted(offset = v)
+expect_equal(
+  missingSaid(said(expect_error(sampler$predict(rows["a"]), "missing"))),
+  0L
+)
+expect_equal(missingSaid(said(sampler$predict(rows))), 1L)
+# the package's own calls for the trees' part say nothing
+sampler <- fitted(offset = 0.5)
+expect_equal(
+  missingSaid(said(dbarts::pdbart(
+    sampler,
+    xind = "a",
+    levs = list(c(0.2, 0.6)),
+    pl = FALSE
+  ))),
+  0L
+)
+control@keepTrees <- FALSE
+
 # a fit's burn-in takes the test rows out and puts them back, which gives
 # nothing as NULL
 for (n.burn in c(0L, 2L)) {

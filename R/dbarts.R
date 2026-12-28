@@ -4483,12 +4483,12 @@ dbartsSampler <- setRefClass(
       invisible(NULL)
     },
     predict = function(x.test, offset.test, n.threads = control@n.threads) {
-      "Using existing sampler to predict for new data without re-running. n.threads is a per-call worker count that does not persist, defaulting to the sampler's own: the replay is partitioned by (chain, saved draw), each partition writing its own rows, so the answer is identical bit for bit at every value."
+      "Using existing sampler to predict for new data without re-running. Where offset.test is left out and the training rows have an offset, a warning says once that the predictions leave it out; offset.test = NULL says that the rows have none. n.threads is a per-call worker count that does not persist, defaulting to the sampler's own: the replay is partitioned by (chain, saved draw), each partition writing its own rows, so the answer is identical bit for bit at every value."
       x.test <- codeTestRows(currentData(.self), x.test)
       if (is.null(x.test)) {
         stop("x.test cannot be NULL")
       }
-      predictCodedTest(
+      result <- predictCodedTest(
         .self,
         x.test,
         if (!missing(offset.test)) offset.test,
@@ -4513,6 +4513,10 @@ dbartsSampler <- setRefClass(
       )
     },
     setControl = function(newControl) {
+      if (missing(offset.test)) {
+        warnPredictOffsetMissing(.self)
+      }
+      result
       "Sets the control object for the sampler to a new one. Preserves the call() slot; the tree count, the quantile rule and the binary flag are the sampler's, which the control mirrors."
       if (!inherits(newControl, "dbartsControl")) {
         stop("'control' must inherit from dbartsControl")
@@ -5292,9 +5296,7 @@ dbartsSampler <- setRefClass(
       offset.test <- testOffsetPerRow(offset.test, held@x.test)
       holdInterrupts({
         .Call(C_dbarts_bartcore_setTestOffset, ptr, offset.test)
-        held <- putSlot(held, "offset.test", offset.test)
-        dataWritten(held, "offset.test") <- if (is.null(offset.test)) "none"
-        dataHeld <<- held
+        dataHeld <<- putTestOffset(held, offset.test)
       })
 
       invisible(NULL)

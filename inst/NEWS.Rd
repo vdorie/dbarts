@@ -700,6 +700,9 @@
             their draws leave the offset out, as in 0.9-34, which did not say
             so. Give it with \code{$setTestOffset}, or \code{NULL} for none.
       \item An \code{offset()} term in a formula is used, as in \code{lm}:
+            \code{$predict} of such a sampler warns the same where
+            \code{offset.test} is left out; \code{offset.test = NULL} says
+            that the rows have none.
             it is added to any \code{offset} argument at fit time and
             evaluated on \code{test} and on \code{predict}'s
             \code{newdata}, which must then be data frames carrying its

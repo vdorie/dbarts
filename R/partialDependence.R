@@ -1602,13 +1602,7 @@ pdbart.runSampler <- function(sampler) {
 # A sampler's predictions at 'x.test' from its saved trees, one for each row and
 # draw it holds; of a sampler with a variance forest, those of the mean.
 pdbart.predictSampler <- function(sampler, x.test, offset) {
-  pred <- withCodedPredictors(
-    if (is.null(offset)) {
-      sampler$predict(x.test)
-    } else {
-      sampler$predict(x.test, offset)
-    }
-  )
+  pred <- withCodedPredictors(sampler$predict(x.test, offset))
   if (is.list(pred)) pred$mean else pred
 }
 
@@ -1945,14 +1939,10 @@ pdbart.hazardAverage <- function(
     )
     colnames(x) <- columns
     latent <- withCodedPredictors(
-      if (is.null(offset)) {
-        sampler$predict(x)
-      } else {
-        sampler$predict(
-          x,
-          if (length(offset) == 1L) offset else rep(offset[chunk], numPeriods)
-        )
-      }
+      sampler$predict(
+        x,
+        if (length(offset) > 1L) rep(offset[chunk], numPeriods) else offset
+      )
     )
     survival <- 1 - link(t(matrix(latent, nrow = size * numPeriods)))
     dim(survival) <- c(numDraws, size, numPeriods)
