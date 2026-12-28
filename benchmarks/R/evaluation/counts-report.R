@@ -128,8 +128,9 @@ compareCounts <- function(results, pairs, settings) {
 # the interval of the difference leaves out zero; else "none", for no difference
 # detected, or "unresolved", where the interval has no bound. Of two coverages
 # the one farther from nominal did worse if its own interval leaves nominal out
-# as well. Where one so covers too little and the other too much it is
-# "opposite", and neither is better.
+# as well; if it holds nominal, the coverages are "apart" and neither did worse.
+# Where one so covers too little and the other too much it is "opposite", and
+# neither is better.
 wordOf <- function(d) {
   if (is.na(d$lo)) {
     return("none")
@@ -150,9 +151,9 @@ wordOf <- function(d) {
       return("opposite")
     }
     if (abs(d$own - nominal) > abs(d$other - nominal)) {
-      return(if (own != 0) "worse" else "none")
+      return(if (own != 0) "worse" else "apart")
     }
-    return(if (other != 0) "better" else "none")
+    return(if (other != 0) "better" else "apart")
   }
   higher <- d$lo > 0
   if (higher == (d$measure == "score")) "better" else "worse"
@@ -405,6 +406,11 @@ coverBegins <- function(arm, intervals) {
   c(
     better = sprintf("%s's %s did better", arm, intervals),
     worse = sprintf("%s's %s did worse", arm, intervals),
+    apart = sprintf(
+      "For %s's %s coverage differs, neither did worse:",
+      arm,
+      intervals
+    ),
     opposite = sprintf(
       paste(
         "Neither's %s did better where one covered too little and the other",
@@ -466,13 +472,20 @@ allowedText <- function(d, arm) {
   )
 }
 
+holdsFixed <- function(arm, of) of %in% arms[[arm]]$fixed
+
 # The state of the chains and the time, which end a pair's paragraph: of f the
-# share of new rows, of the others the share of fits.
+# share of new rows, of the others the share of fits. What a version holds fixed
+# is said and has no share.
 chainsText <- function(results, arm, against) {
   shareOf <- function(name, of) {
     s <- results[results$arm == name & results$status == "ok", ]
     v <- s[[paste0(of, ".missed")]]
-    if (length(v) == 0L) NA_real_ else 100 * mean(v, na.rm = TRUE)
+    if (length(v) == 0L || holdsFixed(name, of)) {
+      NA_real_
+    } else {
+      100 * mean(v, na.rm = TRUE)
+    }
   }
   kinds <- c(
     f = "the new rows",
@@ -484,22 +497,35 @@ chainsText <- function(results, arm, against) {
     function(of) c(shareOf(arm, of), shareOf(against, of)),
     numeric(2L)
   )
-  known <- !is.na(colSums(shares))
-  if (!any(known)) {
-    return(NULL)
-  }
-  shares <- shares[, known, drop = FALSE]
-  said <- sprintf(
-    "by %s percent of %s under %s and %s under %s",
-    two(shares[1L, ]),
-    kinds[known],
-    nameOf(arm),
-    two(shares[2L, ]),
-    nameOf(against)
+  shares <- shares[, !apply(is.na(shares), 2L, all), drop = FALSE]
+  said <- vapply(
+    colnames(shares),
+    function(of) {
+      v <- shares[, of]
+      under <- paste(two(v), "under", c(nameOf(arm), nameOf(against)))
+      under[1L] <- sub(" ", paste(" percent of", kinds[[of]], ""), under[1L])
+      if (is.na(v[1L])) {
+        under[2L] <- sub(" ", paste(" percent of", kinds[[of]], ""), under[2L])
+      }
+      paste("by", paste(under[!is.na(v)], collapse = " and "))
+    },
+    ""
+  )
+  fixed <- Filter(
+    function(name) holdsFixed(name, "shape"),
+    c(arm, against)
   )
   c(
-    sprintf("Vehtari's advice was missed %s.", listed(said)),
-    if (any(shares > 0)) {
+    if (length(said) > 0L) {
+      sprintf("Vehtari's advice was missed %s.", listed(said))
+    },
+    if (length(fixed) > 0L) {
+      sprintf(
+        "The shape is held fixed under %s.",
+        paste(vapply(fixed, nameOf, ""), collapse = " and ")
+      )
+    },
+    if (any(shares > 0, na.rm = TRUE)) {
       "So the chains, not only the model, may have shaped this."
     }
   )
@@ -636,6 +662,7 @@ wordText <- function(word) {
     none = "no difference detected",
     unresolved = "not resolved",
     opposite = "one too little, one too much",
+    apart = "coverage differs, neither did worse",
     word
   )
 }
@@ -711,6 +738,8 @@ ownTable <- function(results, settings, columns) {
             withError(rootMeanSquareOver(v))
           } else if (column %in% c("ratio.cover", "gap.cover")) {
             withError(shareOver(v))
+          } else if (column == "invShape.cover") {
+            paste0(withError(meanOver(v)), ", ", length(v), " fits")
           } else {
             withError(meanOver(v), if (column == "logScore") 5L else 3L)
           }
@@ -819,6 +848,17 @@ chainsTable <- function(results, settings) {
         if (length(column("missed")) == 0L || all(is.na(column("missed")))) {
           next
         }
+        if (holdsFixed(arm, of)) {
+          lines[[length(lines) + 1L]] <- c(
+            c(labelsOf(name), arm, of, "fixed"),
+            rep("", 3L)
+          )
+          next
+        }
+        # with none that moved there is no value
+        endOf <- function(v, f) {
+          if (all(is.na(v))) NA_real_ else f(v, na.rm = TRUE)
+        }
         middle <- function(part) stats::median(column(part), na.rm = TRUE)
         lines[[length(lines) + 1L]] <- c(
           labelsOf(name),
@@ -827,7 +867,7 @@ chainsTable <- function(results, settings) {
           sprintf(
             "%.3f, %.2f",
             middle("chain.rhat"),
-            max(column("worst.rhat"), na.rm = TRUE)
+            endOf(column("worst.rhat"), max)
           ),
           vapply(
             c("bulk", "tail"),
@@ -835,7 +875,7 @@ chainsTable <- function(results, settings) {
               sprintf(
                 "%.0f, %.0f",
                 middle(paste0("chain.", kind)),
-                min(column(paste0("worst.", kind)), na.rm = TRUE)
+                endOf(column(paste0("worst.", kind)), min)
               )
             },
             ""
@@ -1056,6 +1096,12 @@ countsReport <- function(
   }
   cat("\nEach by itself: means over data sets (Monte Carlo error)\n")
   ownTable(scored, settings, ownColumns$leading)
+  if ("linear" %in% yardsticks && any(startsWith(settings, "motor"))) {
+    paragraph(
+      "In motor a class without claims has no finite estimate in the linear",
+      "model, whose error of f there depends on where the fitting stopped."
+    )
+  }
 
   cat("\nReal outcomes: none are in the list yet\n")
 
@@ -1083,6 +1129,12 @@ countsReport <- function(
   ownTable(scored, settings, ownColumns$beside)
   cat("\n")
   ownTable(scored, settings, ownColumns$shape)
+  if (any(c("poisson", "motor", "motor5k", "rates") %in% settings)) {
+    paragraph(
+      "The counts of poisson, motor and rates are Poisson, so their 1/shape is",
+      "0: its bias is never below 0 there and it has no coverage."
+    )
+  }
   cat("\n")
   ownTable(scored, effects, ownColumns$effectsBeside)
   cat("\n")

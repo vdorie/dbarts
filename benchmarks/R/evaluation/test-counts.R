@@ -45,7 +45,8 @@ rowsOf <- function(name) {
 near(rowsOf("grid-100-0.3"), c(1000, 1000, 10, 0.3))
 near(rowsOf("few-0.2-0.3"), c(200, 1000, 10, 0.3))
 near(rowsOf("wide"), c(1000, 1000, 100, 2))
-holds(is.na(rowsOf("poisson")[4L]) && is.na(rowsOf("scatter")[4L]))
+holds(rowsOf("poisson")[4L] == Inf && is.na(rowsOf("scatter")[4L]))
+holds(is.na(rowsOf("zeros")[4L]))
 holds(identical(rowsOf("scatter")[1:3], c(1000, 1000, 2)))
 near(200 * 0.2, 40)
 
@@ -267,6 +268,19 @@ near(m[["divergence"]], 0, 1e-10)
 near(m[["invShape.bias"]], 0)
 holds(!"invShape.cover" %in% names(m))
 near(m[["count.cover"]], 0.95, 0.02)
+# a shape that never moves has its chain read, and misses the advice, whatever
+# the draws look like
+m <- scoreCounts(d, replace(truth(d), "chains", TRUE), 1L)$metrics
+near(m[["shape.missed"]], 1)
+# Poisson counts: the bias of 1/shape alone, never below 0
+p <- replace(d, "shape", Inf)
+fit <- truth(p)
+fit$shape[] <- withSeed(1L, runif(400L, 5, 10))
+m <- scoreCounts(p, fit, 1L)$metrics
+near(m[["invShape.bias"]], mean(1 / fit$shape))
+holds(!"invShape.cover" %in% names(m))
+m <- scoreCounts(d, fit, 1L)$metrics
+holds("invShape.cover" %in% names(m))
 # off by .2 on the log scale
 m <- scoreCounts(d, truth(d, 0.2), 1L)$metrics
 near(m[c("rmse", "bias", "cover")], c(0.2, 0.2, 0))
@@ -491,14 +505,39 @@ low <- c(0.88, 0.92)
 near95 <- c(0.93, 0.97)
 holds(cover(0.90, low, 0.95, near95) == "worse")
 holds(cover(0.95, near95, 0.90, low) == "better")
-holds(cover(0.92, c(0.88, 0.96), 0.95, near95) == "none")
-holds(cover(0.95, near95, 0.92, c(0.88, 0.96)) == "none")
+holds(cover(0.92, c(0.88, 0.96), 0.95, near95) == "apart")
+holds(cover(0.95, near95, 0.92, c(0.88, 0.96)) == "apart")
 # both too low, or both too high: the farther
 holds(cover(0.85, c(0.82, 0.88), 0.90, low) == "worse")
 holds(cover(1, c(0.99, 1), 0.97, c(0.96, 0.98)) == "worse")
 # one too little and the other too much, however far
 holds(cover(0.90, low, 0.98, c(0.97, 0.99)) == "opposite")
 holds(cover(0.99, c(0.98, 1), 0.93, c(0.92, 0.94)) == "opposite")
+# its words: both coverages, the interval, and never "no difference"
+apart <- row(
+  "cover",
+  -0.03,
+  -0.05,
+  -0.01,
+  0.92,
+  0.95,
+  c(0.88, 0.96),
+  near95,
+  "wide"
+)
+apart$word <- wordOf(apart)
+text <- paste(pairText(apart), collapse = " ")
+holds(grepl(
+  "For A's intervals coverage differs, neither did worse: in wide",
+  text
+))
+holds(grepl(
+  "covering 92 percent against 95 (difference -3, -5 to -1)",
+  text,
+  fixed = TRUE
+))
+holds(!grepl("no difference", text, ignore.case = TRUE))
+holds(differenceCells(apart)[3L] == "coverage differs, neither did worse")
 # an interval of the difference that holds zero says nothing more
 holds(word("cover", -0.01, -0.02, 0.01, 0.9, 0.91, low, low) == "none")
 
@@ -613,6 +652,26 @@ holds(says("So the chains, not only the model, may have shaped this."))
 holds(!grepl("longer", text))
 results$f.missed <- 0
 holds(length(chainsText(results, "A", "default")) == 1L)
+# what a version holds fixed by its entry is said, printed as fixed and not
+# counted; what it only happens not to move is counted
+results$shape.missed <- c(1, 1, 0, 0)
+for (part in c("rhat", "bulk", "tail")) {
+  # none moved under A
+  results[paste0("shape.", c("chain.", "worst."), part)] <- c(NA, NA, 1, 1)
+  results[paste0("f.", c("chain.", "worst."), part)] <- 1
+}
+text <- paste(chainsText(results, "A", "default"), collapse = " ")
+holds(says("by 100 percent of the shapes under A and 0 under the default"))
+holds(says("may have shaped this"))
+holds(!grepl("fixed", printed(chainsTable(results, "poisson"))))
+arms$A <- arm(fixed = "shape", kinds = "counts")
+text <- paste(chainsText(results, "A", "default"), collapse = " ")
+holds(says("by 0 percent of the shapes under the default."))
+holds(says("The shape is held fixed under A."))
+holds(!says("may have shaped this"))
+text <- printed(chainsTable(results, "poisson"))
+holds(says("poisson A shape fixed") && says("poisson default shape"))
+arms$A <- NULL
 text <- timeText(results, "A", "default")
 holds(says("A took 1.4 times as long as the default."))
 
@@ -762,6 +821,18 @@ holds(says("few (0.2, 0.3)  again  2 of 25  it broke"))
 holds(says("Where both finished"))
 holds(grepl("few \\(0[.]2, 0[.]3\\) +error +again less default +23", text))
 
+# the coverage of 1/shape is over the fits that have one, which is printed
+shapes <- q
+shapes$invShape.bias <- 0.1
+shapes$invShape.cover <- 1
+shapes$invShape.cover[1:3] <- c(NA, 0, 0)
+text <- printed(ownTable(shapes, quickOnes, ownColumns$shape))
+holds(says(", 24 fits") && says(", 25 fits"))
+# the linear model's error of f in motor is said to rest on where fitting stopped
+linear <- transform(full22[full22$arm == "again", ], arm = "linear")
+text <- report(rbind(full22, linear), NULL, "quick", "made-up")
+holds(says("depends on where the fitting stopped"))
+
 # versions that saw other data are not compared
 wrong <- q
 wrong$data[1L] <- "other"
@@ -817,6 +888,8 @@ holds(says("Candidates tried: 2 (again2, worse). Pairs: 3."))
 holds(says("Comparisons held together: 225."))
 holds(says("Protocol: docs/x.md, 40 core-hours expected."))
 holds(says("Earlier studies that used the real sets: older"))
+holds(says("so their 1/shape is 0: its bias is never below 0 there"))
+holds(!says("where the fitting stopped"))
 holds(says("2 candidates were tried and compared with each other."))
 holds(says(
   "again2 had the lowest error over the grid. It did better there than"
