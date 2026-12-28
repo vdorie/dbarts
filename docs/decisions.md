@@ -12363,6 +12363,12 @@ The rule: (a), for bartCause and stan4bart, and for dbarts' nightly Mac job in t
 Built: scratch/mac-check.sh runs it; the written process does not say it yet. See also: [dec-B1013], [dec-B1017], [dec-A696].
 Record: scratch/rulings-2026-12-28.md. Marked: ruled by the maintainer, 2026-12-28. [dec-B1109]
 
+**The study of counts compares four priors on the shape and, in each family, several parameter values**
+Shown for the shape of a negative binomial fit, each at one value: (a) brms's inverse gamma(0.4, 0.3), which is the default for now, rstanarm's exponential of mean 1, INLA's penalized complexity prior of rate 7, and the exponential of mean 10 that dbarts had, recommended; (b) the three that packages use; (c) brms's and rstanarm's. Told that no published comparison favors any, and that an added prior costs 6.5 processor-hours on the simulated data, measured, and an estimated 3 to 22 on the real sets. The maintainer, 2026-12-28: "(a) but I'm really frustrated that you aren't considering more choices of parameters. I feel like I've encouraged it multiple times."
+The rule: the four, and more parameter values in each family. The values are agent-made: exponentials of mean 1, 3, 10 and 30, inverse gammas(0.4, s) with s of 0.1, 0.3, 1 and 3, and penalized complexity priors of rate 1, 2, 3.5 and 7, twelve in all, whose medians nearly match across the families, so that a result can be laid to the form of a prior or to its scale; that is the reason [dec-B1106] asks for values people do not use. The alternatives were (b) and (c), and one value a family. The cost is about 80 processor-hours of simulated fits and an estimated 36 to 264 of real ones, and wider intervals, since more comparisons are held together. The study's plan still goes to him before a fit that counts.
+Not built (board: evaluation-counts). See also: [dec-B1087], [dec-B1101], [dec-B1105], [dec-B1106].
+Record: scratch/count-suite/priors-for-vd.md; scratch/rulings-2026-12-28.md. Marked: ruled by the maintainer, 2026-12-28. [dec-B1110]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
