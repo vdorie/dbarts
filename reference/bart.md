@@ -429,24 +429,30 @@ nobs(object, ...)
   column is read from `newdata` alone, never from the calling
   environment (an expression is worked out again on the new rows, so
   `w / mean(w)` uses their mean, but one whose values are the training
-  rows' alone, such as `w[1:n]`, is not read, nor is one that calls a
-  function of your own that reads or makes as many values as the data
-  have rows), and means what the fit's weights do, as a test sample's
-  do: a precision on a gaussian or Student-t fit, so
-  `predict(fit, d, type = "ppd")` on the training frame `d` equals the
-  same call with `weights = d$w`; one new observation on the other
-  families, a binomial fit still drawing at the trials its response
-  columns give; and a weight of 0, or a missing one under `na.pass`,
-  gives `NA` draws with no warning, every other draw unchanged. A
-  missing weight in the column is answered by `na.action` as a missing
-  `weights` is. `newdata` without the column, and a fit whose weights
-  are the training rows' alone, draw as with no `weights`: at weight 1,
-  a binomial fit at the trials its response columns give where `newdata`
-  carry them. The column is checked by the fit's rule, as a test
-  sample's weights are, and must be numeric. A test frame's weights
-  column holding a missing value is refused at fit time, naming the rows
-  and saying to fill them, drop them from `test`, or give `predict` the
-  rows with `na.action = na.pass`.
+  rows' alone, such as `w[1:n]`, is not read), and means what the fit's
+  weights do, as a test sample's do: a precision on a gaussian or
+  Student-t fit, so `predict(fit, d, type = "ppd")` on the training
+  frame `d` equals the same call with `weights = d$w`; one new
+  observation on the other families, a binomial fit still drawing at the
+  trials its response columns give; and a weight of 0, or a missing one
+  under `na.pass`, gives `NA` draws with no warning, every other draw
+  unchanged. A missing weight in the column is answered by `na.action`
+  as a missing `weights` is. `newdata` without the column, and a fit
+  whose weights are the training rows' alone, draw as with no `weights`:
+  at weight 1, a binomial fit at the trials its response columns give
+  where `newdata` carry them. The column is checked by the fit's rule,
+  as a test sample's weights are, and must be numeric. A test frame's
+  weights column holding a missing value is refused at fit time, naming
+  the rows and saying to fill them, drop them from `test`, or give
+  `predict` the rows with `na.action = na.pass`.
+
+  A function of your own in the fit's `weights` is run once on the new
+  rows and what it returns is used, even where it reads the training
+  rows' values inside itself. New rows draw at weight 1, with a warning,
+  where the weights as written use a variable that has a value for each
+  training row and that the new rows lack, such as `weights = v`,
+  `weights = f(v)` or `weights = f(x) * d$v`. A table that a column
+  looks up, as `f(x) * v[id]`, is used as it is.
 
 - offset:
 
@@ -1818,9 +1824,10 @@ nobs(object, ...)
   - a variable whose name is made by a function, `get(tolower("V"))`, or
     an option whose name is in a variable, `options(name)`;
 
-  - in `weights`, or in a formula of stan4bart or bartCause, a variable
-    that a function you wrote uses only on some rows. Make it an
-    argument of the function.
+  - a variable that a function you wrote reads without being given it:
+    in `weights` always, and in a formula of stan4bart or bartCause
+    where the function uses it only on some rows. Make it an argument of
+    the function.
 
   Without `newdata` (or with `NULL`), `predict` returns each `type` at
   the training rows from the draws the fit stored, as `extract` with
@@ -2824,7 +2831,7 @@ fit.logit <- bart(y.bin ~ x.bin, family = "logistic",
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001031
+#> total seconds in loop: 0.000945
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 3 2 2 1 3 3 3 2 1 2 2 3 2 3 
@@ -2861,7 +2868,7 @@ fit.shallow <- bart(y.bin ~ x.bin, power = 3, base = 0.5,
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000559
+#> total seconds in loop: 0.000517
 #> 
 #> Tree sizes, last iteration:
 #> [1] 1 2 2 1 1 2 3 1 3 1 1 1 1 1 1 2 1 1 
@@ -2896,7 +2903,7 @@ fit.dart <- bart(y.bin ~ x.bin, split.probs = dart(),
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000852
+#> total seconds in loop: 0.000722
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 1 2 2 2 3 2 2 3 2 2 3 2 2 2 2 2 1 
@@ -2950,7 +2957,7 @@ fit.bcf <- bart(y ~ forest(x1 + x2) + forest(x1 + x2, basis = factor(z)),
 #>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)
 #>   trees: 10, 50; 60 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.001253
+#> total seconds in loop: 0.001073
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 2 3 3 2 4 3 
