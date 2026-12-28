@@ -87,6 +87,10 @@ countNewDataTrials <- function(
   if (numRows == 0L) {
     return(NULL)
   }
+  own <- atOwn(newdata, "trials")
+  if (!is.null(own)) {
+    return(own[[1L]])
+  }
   expression <- response[[2L]]
   columns <- all.vars(expression)
   newdata <- readColumns(newdata, columns)
@@ -673,8 +677,20 @@ refuseWithoutTrees <- function(what, keepTrees = "keepTrees") {
     what,
     " requires the fit's saved trees; refit with ",
     keepTrees,
-    " = TRUE"
+    " = TRUE",
+    testRowsInstead(keepTrees)
   )
+}
+
+# The other way to predictions at rows known when fitting; bartBT's 'x.test'
+# takes no at().
+testRowsInstead <- function(keepTrees = "keepTrees") {
+  if (keepTrees == "keepTrees") {
+    paste0(
+      ", or ask for the rows when fitting with 'test', as in ",
+      "test = at(z = 1 - z)"
+    )
+  }
 }
 
 # bartBT spells it 'keeptrees', bart 'keepTrees'. A fit kept with
@@ -736,6 +752,10 @@ refuseNonNumericOffset <- function(offset) {
 predictTermOffset <- function(data, newdata, offset, caller = "predict") {
   if (missing(newdata) || is.null(newdata)) {
     return(offset)
+  }
+  own <- atOwn(newdata, "offset")
+  if (!is.null(own)) {
+    return(own[[1L]])
   }
   offset <- valuePerRow(offset, "offset", numNewRows(newdata))
   argument <- evaluateOffsetArgument(dataWritten(data, "offset"), newdata)
@@ -852,6 +872,10 @@ trainingRowWeights <- function(object, weights, type) {
 
 ## The weights of newdata by the fit's own 'weights' argument (readRowWeights).
 newdataWeightsColumn <- function(object, newdata) {
+  own <- atOwn(newdata, "weights")
+  if (!is.null(own)) {
+    return(own[[1L]])
+  }
   readRowWeights(
     fitWeightsArgument(object),
     newdata,
@@ -1509,6 +1533,23 @@ predict.bart <- function(
   )
   warnUnusedDots(list(...), "predict", "bart")
   refuseNonNumericOffset(offset)
+  if (!trainingRows && isAt(newdata)) {
+    return(predictAt(
+      predict.bart,
+      object,
+      newdata,
+      list(offset = offset, weights = weights, bases = bases),
+      type = type,
+      combineChains = combineChains,
+      ci.level = ci.level,
+      forest = forest,
+      na.action = na.action,
+      times = times,
+      n.threads = n.threads,
+      trailing = if (type == "forest") 1L else 0L,
+      env = parent.frame()
+    ))
+  }
   # above the type = "forest" and amplitude-blend returns below, so every arm's
   # value is checked rather than only the one that reaches the sampler here
   if (!trainingRows) {
@@ -1587,7 +1628,8 @@ predict.bart <- function(
       "predict requires the fit's saved trees; refit with ",
       bartKeepTreesArgument(object),
       " = TRUE: without the tree store only each chain's current trees ",
-      "replay, one evaluation per chain rather than a draw per sample"
+      "replay, one evaluation per chain rather than a draw per sample",
+      testRowsInstead(bartKeepTreesArgument(object))
     )
   }
 
@@ -3752,6 +3794,21 @@ predict.bartMultinomial <- function(
   if (is.null(object[["fit"]]) || !object$fit$control@keepTrees) {
     refuseWithoutTrees("predict")
   }
+  if (isAt(newdata)) {
+    return(predictAt(
+      predict.bartMultinomial,
+      object,
+      newdata,
+      list(offset = offset, weights = weights),
+      type = type,
+      combineChains = combineChains,
+      ci.level = ci.level,
+      na.action = na.action,
+      n.threads = n.threads,
+      trailing = if (categoryDrawsCount(object, type, weights)) 1L else 0L,
+      env = parent.frame()
+    ))
+  }
   # after the fit check, whose absence the default here would otherwise report
   # as a missing slot
   n.threads <- validatePredictThreads(n.threads)
@@ -4205,6 +4262,21 @@ predict.bartOrdinal <- function(
   if (is.null(object[["thresholds.raw"]])) {
     refuseWithoutTrees("predict")
   }
+  if (isAt(newdata)) {
+    return(predictAt(
+      predict.bartOrdinal,
+      object,
+      newdata,
+      list(offset = offset, weights = weights),
+      type = type,
+      combineChains = combineChains,
+      ci.level = ci.level,
+      na.action = na.action,
+      n.threads = n.threads,
+      trailing = if (categoryDrawsCount(object, type, weights)) 1L else 0L,
+      env = parent.frame()
+    ))
+  }
   # after the store check, whose absence the default here would otherwise
   # report as a missing slot
   n.threads <- validatePredictThreads(n.threads)
@@ -4586,6 +4658,20 @@ predict.bartNegbin <- function(
   }
   if (is.null(object[["fit"]]) || !object$fit$control@keepTrees) {
     refuseWithoutTrees("predict")
+  }
+  if (isAt(newdata)) {
+    return(predictAt(
+      predict.bartNegbin,
+      object,
+      newdata,
+      list(offset = offset, weights = weights),
+      type = type,
+      combineChains = combineChains,
+      ci.level = ci.level,
+      na.action = na.action,
+      n.threads = n.threads,
+      env = parent.frame()
+    ))
   }
   # after the store check, whose absence the default here would otherwise
   # report as a missing slot
@@ -5459,11 +5545,25 @@ predict.bartHurdle <- function(
       na.action
     ))
   }
-  newdata <- newRows(newdata)
-  weights <- readPredictWeights(weights, numNewRows(newdata))
   if (is.null(object$zero[["fit"]]) || !object$zero$fit$control@keepTrees) {
     refuseWithoutTrees("predict")
   }
+  if (isAt(newdata)) {
+    return(predictAt(
+      predict.bartHurdle,
+      object,
+      newdata,
+      list(offset = offset, weights = weights),
+      type = type,
+      combineChains = combineChains,
+      ci.level = ci.level,
+      na.action = na.action,
+      n.threads = n.threads,
+      env = parent.frame()
+    ))
+  }
+  newdata <- newRows(newdata)
+  weights <- readPredictWeights(weights, numNewRows(newdata))
   # after the zero fit check, whose absence the default here would
   # otherwise report as a missing slot
   n.threads <- validatePredictThreads(n.threads)
@@ -5598,6 +5698,10 @@ splitHurdleOffset <- function(offset) {
 # A part's offset at newdata: its recorded argument and offset() terms
 # evaluated there, and what the caller gave added.
 hurdlePartOffset <- function(part, newdata, offset, name) {
+  own <- atOwn(newdata, paste0("offset.", name))
+  if (!is.null(own)) {
+    return(own[[1L]])
+  }
   tryCatch(
     predictTermOffset(part$fit$data, newdata, offset),
     error = function(e) {
