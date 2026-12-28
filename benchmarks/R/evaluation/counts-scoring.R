@@ -112,7 +112,8 @@ scoreCountEffects <- function(effects, fTreated, fUntreated) {
   )
 }
 
-# What a fit of counts is scored on. `fit` holds draws as [chain, draw,
+# What a fit of counts is scored on; on real counts, whose f nobody knows, the
+# forecast alone, and `tested` is the number of test rows. `fit` holds draws as [chain, draw,
 # quantity]: `f` at the new rows, `shape`, and with effects `treated` and
 # `untreated`, f at the scored rows. A familiar model has its estimates of f,
 # one row of `f`, with their standard errors, `se`, and gives its `effects`.
@@ -130,12 +131,19 @@ scoreCounts <- function(d, fit, seed) {
   shift <- if (is.null(d$offsetNew)) 0 else rep(d$offsetNew, each = nrow(Q))
   forecast <- scoreForecast(Q + shift, shape, d$yNew, seed)
   metrics <- c(
-    scoreRows(new, d$fNew),
-    count.rmse = sqrt(mean((colMeans(exp(Q)) - exp(d$fNew))^2)),
+    if (!is.null(d$fNew)) {
+      c(
+        scoreRows(new, d$fNew),
+        count.rmse = sqrt(mean((colMeans(exp(Q)) - exp(d$fNew))^2))
+      )
+    },
     logScore = mean(forecast$logScore),
-    divergence = mean(d$logTrue) - mean(forecast$logScore),
+    divergence = if (!is.null(d$logTrue)) {
+      mean(d$logTrue) - mean(forecast$logScore)
+    },
     crps = mean(forecast$crps),
-    count.cover = mean(forecast$counted)
+    count.cover = mean(forecast$counted),
+    tested = if (is.null(d$fNew)) length(d$yNew)
   )
   # Poisson counts have a 1 / shape of 0, which no interval of draws can hold
   if (!is.na(d$shape)) {
