@@ -1819,7 +1819,8 @@ nobs(object, ...)
   - a column of an attached table read with `pos`,
     `get("v", pos = "rates")`;
 
-  - a variable whose name is given, as text, to a function you wrote;
+  - a variable whose name is made by a function, `get(tolower("V"))`, or
+    an option whose name is in a variable, `options(name)`;
 
   - in `weights`, or in a formula of stan4bart or bartCause, a variable
     that a function you wrote uses only on some rows. Make it an
@@ -2274,7 +2275,9 @@ sampler kept with `keepSampler` or `samplerOnly`.
 - A `bart` fit made with `keepTrees = TRUE` stores its sampler's state
   at the end of the fit, so a reload can `predict` and keep running. A
   sampler run further than the fit needs `fit$fit$storeState()` again
-  before saving.
+  before saving. `predict` at new rows then reads the draws the sampler
+  keeps, each with its own sigma and other parameters; what the fit
+  stores, which `extract` and `fitted` read, stays as it was.
 
 **`xbart`.** An
 [`xbart`](https://vdorie.github.io/dbarts/reference/xbart.md) call
@@ -2825,7 +2828,7 @@ fit.logit <- bart(y.bin ~ x.bin, family = "logistic",
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001051
+#> total seconds in loop: 0.000968
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 3 2 2 1 3 3 3 2 1 2 2 3 2 3 
@@ -2862,7 +2865,7 @@ fit.shallow <- bart(y.bin ~ x.bin, power = 3, base = 0.5,
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000577
+#> total seconds in loop: 0.000547
 #> 
 #> Tree sizes, last iteration:
 #> [1] 1 2 2 1 1 2 3 1 3 1 1 1 1 1 1 2 1 1 
@@ -2897,7 +2900,7 @@ fit.dart <- bart(y.bin ~ x.bin, split.probs = dart(),
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000852
+#> total seconds in loop: 0.000795
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 1 2 2 2 3 2 2 3 2 2 3 2 2 2 2 2 1 
@@ -2951,7 +2954,7 @@ fit.bcf <- bart(y ~ forest(x1 + x2) + forest(x1 + x2, basis = factor(z)),
 #>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)
 #>   trees: 10, 50; 60 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.001235
+#> total seconds in loop: 0.001157
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 2 3 3 2 4 3 

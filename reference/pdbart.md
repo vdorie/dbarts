@@ -290,6 +290,12 @@ the saved trees, so `pdbart(x, y, seed = s)` and
 fit. The first data call in a session prints a message saying so; a call
 from package code does not.
 
+A fit whose forest has had its basis replaced by `$setForestBasis` is
+refused, since the basis at the grid's rows is not known; set the
+variable in rows of your own and call `predict` with `bases`. So is one
+whose basis was put back while its sampler keeps draws made with other
+values; run the sampler again for as many draws as it keeps.
+
 `pdbart` and `pd2bart` serve gaussian, Student-t, probit, logistic,
 negative binomial and hurdle fits. Multinomial and ordinal fits, whose
 prediction is a probability per category, are refused; `predict` on rows

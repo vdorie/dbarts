@@ -731,7 +731,16 @@ family(object, ...)
   handed over as a value or needs a variable that had a value for every
   fitted row and is no column of `newdata`. Refused on a single-forest
   fit, and with `type = "forest"`, which reports each forest's total
-  before any basis.
+  before any basis. Leaving `bases` out is also an error once
+  `$setForestBasis` has given the forest's basis other values on the
+  fit's sampler, since the fit's code no longer says what the basis is:
+  give it here. Putting the fit's own values back ends that at once
+  where the sampler was not run in between. Where it was, some of the
+  draws it keeps were made with the other values, and the error stays
+  until they are gone: run the sampler again for as many draws as it
+  keeps, or fit again. What is given here is used for every draw the fit
+  keeps, so one set of `bases` cannot be right for draws made with
+  different ones.
 
 - contribution:
 
@@ -1507,7 +1516,7 @@ bartFit <- bartBT(x, y)
 #> iteration: 800 (of 1000)
 #> iteration: 900 (of 1000)
 #> iteration: 1000 (of 1000)
-#> total seconds in loop: 0.125948
+#> total seconds in loop: 0.115410
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 2 2 3 2 2 2 2 2 2 1 2 2 2 3 2 3 3 

@@ -138,7 +138,10 @@ survivalProbabilities(object, ...)
   fit's
   [`forest()`](https://vdorie.github.io/dbarts/reference/forest.md)
   terms, and with no `newdata` the training subjects keep their own.
-  Refused on a fit that has one forest.
+  Once `$setForestBasis` has given the basis other values it must be
+  given here, for the training subjects too, until the fit's own values
+  are back and the sampler keeps no draw made with others. Refused on a
+  fit that has one forest.
 
 - ...:
 

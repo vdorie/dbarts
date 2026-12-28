@@ -1070,24 +1070,30 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   zeros. `setForestBasis` is the *sole* route by which a basis changes
   after creation, and it applies only to a sampler whose forests carry
   amplitudes, built with `forests = ` (see
-  [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md)). The
-  amplitudes are preserved: an install leaves every one of them bitwise.
-  A swap moves the basis and nothing else: no forest's prior moves, so a
-  numeric forest keeps the `sd` per unit its creation gave it, a default
-  one the scale of the column it was created on (`data@basis.scale`),
-  unless `updateBasisScale = TRUE` takes the default of the new column.
-  A basis that is not one of the canonical shapes (a dense all-ones
-  column, or a complementary 0/1 pair) moves that forest onto the
-  general amplitude conditional, which is a model fact and not
-  revertible by a later data swap. The matrix is written to both the
-  engine and the data's basis column, so `getPointer`'s transparent
-  re-creation after save/load carries the current assignment rather than
-  the one the sampler was created with; because the bases ride creation,
-  a swap applied after a state restore preserves the *restored*
-  amplitudes. A state records the levels of each forest a factor
-  multiplies, and `setState` puts each of its coefficients on this
-  sampler's level of the same name, refusing a state whose names differ
-  (see ‘Saving’). This draws nothing; the next sweep draws the
+  [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md)).
+  Predictions of a fit at new rows, by `predict`,
+  `survivalProbabilities` or `pdbart`, stop once its sampler's basis has
+  other values than the fit's, unless `bases` gives the basis at those
+  rows. Putting the fit's values back ends that once none of the draws
+  the sampler keeps was made with other ones: at once if it was not run
+  in between, and otherwise after a run of as many draws as it keeps.
+  The amplitudes are preserved: an install leaves every one of them
+  bitwise. A swap moves the basis and nothing else: no forest's prior
+  moves, so a numeric forest keeps the `sd` per unit its creation gave
+  it, a default one the scale of the column it was created on
+  (`data@basis.scale`), unless `updateBasisScale = TRUE` takes the
+  default of the new column. A basis that is not one of the canonical
+  shapes (a dense all-ones column, or a complementary 0/1 pair) moves
+  that forest onto the general amplitude conditional, which is a model
+  fact and not revertible by a later data swap. The matrix is written to
+  both the engine and the data's basis column, so `getPointer`'s
+  transparent re-creation after save/load carries the current assignment
+  rather than the one the sampler was created with; because the bases
+  ride creation, a swap applied after a state restore preserves the
+  *restored* amplitudes. A state records the levels of each forest a
+  factor multiplies, and `setState` puts each of its coefficients on
+  this sampler's level of the same name, refusing a state whose names
+  differ (see ‘Saving’). This draws nothing; the next sweep draws the
   augmentation variables against the change.
 
 - updateBasisScale:

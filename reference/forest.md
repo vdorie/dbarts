@@ -485,6 +485,7 @@ forest(
   After creation a basis is replaced by `$setForestBasis`, whose formula
   is read at once, where it was made; see
   [`dbartsSampler`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md).
+  New rows then need that basis given, in `predict`'s `bases`.
 
   **A hazard fit.** Under `family = "hazard"` a basis has one value per
   subject, cut by `subset` and the `na.action` and repeated over the
@@ -1007,7 +1008,7 @@ fit <- bart(y ~ forest(x1 + x3) +
 #>   2 scale(w): numeric basis, mean 0, sd 1, range -2.666 to 1.923; sd 1.139 per unit, 1.139 per sd (default)
 #>   trees: 10, 10; 20 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.000428
+#> total seconds in loop: 0.000400
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 2 2 2 3 2 2 3 3 2 
