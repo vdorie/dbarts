@@ -12284,6 +12284,12 @@ The rule: the design is made afresh by people who are not told what is compared,
 Not built (board: evaluation-counts). See also: [dec-B1011], [dec-B1101].
 Record: scratch/count-bed/; scratch/rulings-2026-12-28.md. Marked: ruled by the maintainer, 2026-12-28. [dec-B1102]
 
+**A real set of counts stays when its rows were sampled by the count; it goes when its values are codes**
+Under dec-B1101 the earlier study's data sets stay, under one rule with new ones. The rule for the evaluation of counts left out every file whose rows or values the count itself decided, which took out two of them. Checked: Fair's affairs (601 people) records 7 for "4 to 10 times" and 12 for monthly, weekly or daily, 80 answers in all; the national park visits (342 complete rows) are real counts, but people were asked at the park, so frequent visitors are likelier to be there and nobody has zero. Shown: (a) leave both out, recommended; (b) show both, marked, and never count them. He asked: "Are you saying that the violate distributional or regression assumptions, so they're not appropriate for this task?" Answered: no, other data that break the model are there on purpose; codes are not counts, while a file sampled by the count still answers which version better predicts other rows of the same file. The recommendation was then changed: affairs out; the park in, with eight of the nine new sets the clause had taken out, such as county homicides withheld under 10. The maintainer, 2026-12-28: "OK, use your revised recommendation."
+The rule: a set is out where a recorded value stands for a range or a class; it is in where every value is a count, however the people or places were sampled, and is marked where the count decided which rows are there. The alternatives were (a) and (b). The cost, told to him: several of the eight are large enough to count in the main result on real data, and all lack low counts.
+Not built (board: evaluation-counts). See also: [dec-B1101], [dec-B1102].
+Record: scratch/count-bed/synthesis/rule.md; scratch/rulings-2026-12-28.md. Marked: ruled by the maintainer, 2026-12-28. [dec-B1103]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
