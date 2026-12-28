@@ -12218,6 +12218,12 @@ The coordinator's reading: the code goes, not the name alone, since a design fro
 Taking them out is built (dbarts pull request 221, at 1f9cc16ed), with the calls in dec-A737; the design is not (board: gp-design). Revises [dec-B22]. The plan of [dec-A723] is dropped with the leaves it mends. See also: [dec-B1085], [dec-B237], [dec-B366], [dec-A737].
 Record: scratch/close-out-2026-12-27/rulings.md; scratch/gp-independent/report.md. Marked: ruled by the maintainer, 2026-12-27. [dec-B1098]
 
+**decov() draws its documented prior on group terms of three or more columns**
+In stan4bart, as in rstanarm since November 2016, the third and later columns of a group term took the sd of the column before them in the part of their variance that the earlier columns explain. The prior then depended on the order of the columns and had no mass where that part exceeds the variance of the column before. rstanarm's commit 0a7acf3077 moved one line above another while tidying syntax; its help and the 2022 paper describe the plain prior. 0.0-13 does the same. Shown: (a) mend it for any number of columns, recommended; (b) keep it and describe it in the help; (c) mend `decov()` and keep the old form for `rstanarm::decov()`. The maintainer, 2026-12-28: "Mend it. Are you sure this is a bug? Should we report it?"
+The rule: (a). `decov()` and `rstanarm::decov()` have LKJ correlations and Dirichlet shares at any number of columns. He asked whether it is a bug: checked again that day in rstanarm's diff, in its present code and in its own draws from the prior, and it is. The alternatives were (b) and (c). The cost is that fits of terms with three or more columns differ from 0.0-13's and from rstanarm's; fits of one or two columns do not move.
+Not built (board: stan4bart-decov-three-columns). A report to rstanarm's authors is the maintainer's to post. See also: [dec-B1069], [dec-B1072], [dec-A740].
+Record: scratch/s4b-decov-three/evidence.md; scratch/rulings-2026-12-28.md. Marked: ruled by the maintainer, 2026-12-28. [dec-B1099]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
