@@ -3,7 +3,8 @@
 // kStepShapeFloor and kStepLeastShape) are read off, in one process on one
 // core:
 //
-// - units, the exact sum of b PG(1, psi) draws (drawUnits);
+// - split, the exact sum of floor(b) PG(1, psi) draws, plus one rejection draw
+//   of the fraction where b is not whole (drawSplit);
 // - rejection, one exact rejection draw of the whole shape, at log mean tries
 //   b log1p(e^-|psi|) up to 3;
 // - step, the accept-or-keep step in a running chain with the row's cache, its
@@ -99,7 +100,8 @@ void timeWays(double b, double psi, ext_rng* rng, double budget) {
   pg::Proposal prop;
   pg::StepWorkspace ws;
   pg::TargetCache cache;
-  double x = pgMean(b, psi), sum = 0.0;
+  double x = pgMean(b, psi);
+  pg::FreshDraw sum;
   auto step = [&] {
     prop.build(b, psi);
     x = pg::stepRow(prop, x, rng, words, ws, cache).omega;
@@ -107,20 +109,23 @@ void timeWays(double b, double psi, ext_rng* rng, double budget) {
   if (steps)
     for (int s = 0; s < burnIn; ++s)
       step();
-  double units = 1e300, rejection = 1e300, stepping = 1e300;
+  double split = 1e300, rejection = 1e300, stepping = 1e300;
   for (int round = 0; round < rounds; ++round) {
-    units = std::min(
-      units,
+    split = std::min(
+      split,
       timeRound(
         [&] {
-          pg::drawUnits(
-            static_cast<std::uint64_t>(b),
+          pg::drawSplit(
+            b,
             psi,
+            1.0,
             rng,
+            words,
             [] { return false; },
+            0.0,
             sum
           );
-          sink = sum;
+          sink = sum.omega;
         },
         budget
       )
@@ -141,7 +146,7 @@ void timeWays(double b, double psi, ext_rng* rng, double budget) {
     b,
     psi,
     logTries,
-    1e6 * units,
+    1e6 * split,
     rejects ? 1e6 * rejection : NAN,
     steps ? 1e6 * stepping : NAN
   );
@@ -188,12 +193,16 @@ int main(int argc, char** argv) {
   if (!levelsOnly) {
     std::printf("# seconds per measurement %g\n", budget);
     std::printf(
-      "# b psi log-mean-tries | units | rejection | step (us a row)\n"
+      "# b psi log-mean-tries | split | rejection | step (us a row)\n"
     );
-    for (double b : {1.0,  2.0,   3.0,   5.0,   8.0,   10.0,  15.0,  20.0,
-                     30.0, 50.0,  100.0, 150.0, 200.0, 300.0, 500.0, 700.0,
-                     1e3,  1.5e3, 2e3,   5e3,   1e4,   5e4,   1e5,   1e6}) {
-      for (double psi : {0.0, 1.0, 2.0, 3.0, 3.25, 4.0, 4.5})
+    // small shapes whole and not, as negative binomial rows and fractional
+    // weights give them, then the shapes past them
+    for (double b : {1.0,   1.5,   2.0,   2.5,   3.0,   3.5,   4.0,   5.0,
+                     5.5,   8.0,   10.0,  10.5,  15.0,  20.0,  25.0,  30.0,
+                     50.0,  100.0, 150.0, 200.0, 300.0, 500.0, 700.0, 1e3,
+                     1.5e3, 2e3,   5e3,   1e4,   5e4,   1e5,   1e6}) {
+      for (double psi :
+           {0.0, 1.0, 2.0, 2.25, 2.5, 3.0, 3.25, 3.5, 4.0, 4.5, 5.0, 6.0})
         timeWays(b, psi, rng, budget);
       for (double logTries :
            {3.0, 2.0, 1.5, 1.2, 1.0, 0.8, 0.5, 0.2, 0.1, 0.01}) {
