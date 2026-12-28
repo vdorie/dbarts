@@ -3823,7 +3823,11 @@ singleColumnsAsTrained <- function(x, predictorNames, termLabels) {
   if (is.null(names(x))) {
     return(x)
   }
-  for (j in seq_along(x)) {
+  # a vector under the name of one of the fit's columns is that column
+  settled <- names(x) %in%
+    predictorNames &
+    vapply(x, function(column) is.null(dim(column)), NA)
+  for (j in which(!settled)) {
     column <- .subset2(x, j)
     name <- names(x)[j]
     if (NCOL(column) != 1L || is.na(name) || !nzchar(name)) {
@@ -3987,10 +3991,9 @@ readPredictorFrame <- function(rows, x.train, argument, training = FALSE) {
       dimnames = if (!is.null(predictorNames)) list(NULL, predictorNames)
     ))
   }
-  isSparse <- vapply(rows, isSparseDataFrameColumn, NA)
   if (
     !is.null(attr(x.train, "factor.levels")) ||
-      (is.null(labels) && any(isSparse))
+      (is.null(labels) && any(vapply(rows, isSparseDataFrameColumn, NA)))
   ) {
     makeCategoricalModelMatrix(rows)
   } else {

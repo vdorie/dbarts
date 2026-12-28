@@ -1217,7 +1217,7 @@ makeCategoricalModelMatrix <- function(x) {
   }
 
   refuseCharacterMatrixColumns(x)
-  characterCols <- sapply(x, typeof) == "character"
+  characterCols <- vapply(x, typeof, "") == "character"
   if (any(characterCols)) {
     x[characterCols] <- lapply(x[characterCols], as.factor)
   }

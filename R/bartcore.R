@@ -1264,11 +1264,12 @@ readSetterFrame <- function(
   } else {
     read()
   }
-  keepSparse <- any(vapply(
-    column,
-    function(j) predictorColumnIsSparseBacked(held, j),
-    NA
-  ))
+  keepSparse <- predictorSourceIsSparse(held) &&
+    any(vapply(
+      column,
+      function(j) predictorColumnIsSparseBacked(held, j),
+      NA
+    ))
   if (keepSparse) x else unname(as.matrix(x))
 }
 
