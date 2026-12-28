@@ -1226,6 +1226,23 @@ outside$fit$setForestBasis(2, -b)
 expect_error(curveOf(outside), "basis of forest \"b\" was replaced")
 outside$fit$setForestBasis(2, b)
 expect_equal(curveOf(outside), before)
+# a joint update of several samplers drops them where it installs a value, and
+# not where every row is refused, as each is alone in a leaf
+atTwo <- data.frame(x1 = c(-1, 1), y = c(-3, 3))
+ofTwo <- c(2, 5)
+pair <- lapply(1:2, function(i) fitTo(y ~ x1 + ofTwo, atTwo, sigest = 1))
+samplers <- lapply(pair, `[[`, "fit")
+installed <- updatePredictorPerObservationJointly(samplers, c(5, 2), "ofTwo")
+expect_false(any(installed))
+before <- list(ofTwo = ofTwo)
+for (fit in pair) {
+  expect_equal(dbarts:::predictorAttr(fit$fit$data, "outside.values"), before)
+}
+installed <- updatePredictorPerObservationJointly(samplers, c(2, 5.5), "ofTwo")
+expect_true(any(installed))
+for (fit in pair) {
+  expect_null(dbarts:::predictorAttr(fit$fit$data, "outside.values"))
+}
 # a fit that needs none of them still has its curve
 outside <- fitTo(y ~ forest(x1) + forest(x1, basis = I(x1 * k)))
 before <- curveOf(outside)
