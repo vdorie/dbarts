@@ -10,6 +10,7 @@ export(dbartsDrawLatents, dbartsWorkingResponse)
 export(dbartsValidateComposition)
 export(pdbart, pd2bart)
 export(xbart)
+export(at)
 export(guessNumCores)
 
 export(makeind, makeModelMatrixFromDataFrame, makeTestModelMatrix)
@@ -28,6 +29,9 @@ exportMethods(
 export(extract)
 export(rhat)
 
+S3method(print, dbartsAt)
+S3method("$", dbartsPronoun)
+S3method("[[", dbartsPronoun)
 S3method(plot, bart)
 S3method(plot, pdbart)
 S3method(plot, pd2bart)

@@ -1343,6 +1343,31 @@ predict.rbart <- function(
   if (missing(offset)) {
     offset <- NULL
   }
+  if (!missing(newdata) && isAt(newdata)) {
+    if (type == "ranef") {
+      stop(
+        "type = \"ranef\" gives one effect for each group and no rows, so it ",
+        "takes no at()",
+        call. = FALSE
+      )
+    }
+    if (!object$fit[[1L]]$control@keepTrees) {
+      refuseWithoutTrees("predict")
+    }
+    return(predictAt(
+      predict.rbart,
+      object,
+      newdata,
+      list(
+        offset = offset,
+        weights = weights,
+        group.by = if (!missing(group.by)) group.by
+      ),
+      type = type,
+      combineChains = combineChains,
+      env = parent.frame()
+    ))
+  }
   # the group effects are stored draws; every other type replays the trees
   if (type != "ranef" && !object$fit[[1L]]$control@keepTrees) {
     refuseWithoutTrees("predict")
