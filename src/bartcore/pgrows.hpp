@@ -4,20 +4,17 @@
 //
 // 1. psi not finite: NaN, no generator draw, as the unit draw itself gives;
 // 2. fl(b |psi|) >= 2^222: the mean draw;
-// 3. |psi| >= 4.5 and mean tries (1 + e^-|psi|)^b of at most e, or e^3 from a
-//    shape of 50,000, or of 5,000 at a marked row, unless b is a whole number
-//    below 8, or below 25 with |psi| < 6: one exact rejection draw of the whole
-//    shape;
-// 4. b from 1,000, or from 700 past |psi| 3, to 1e6 at a row that is not
-//    marked: the accept-or-keep step from the row's value;
+// 3. b from 1,000 to 1e6 at a row that is not marked, where |psi| is below
+//    kRejectionAbsPsi or case 4 would take more than stepPieces(b) draws: the
+//    accept-or-keep step from the row's value;
+// 4. |psi| from kRejectionAbsPsi on and b > 1: the sum of exact rejection
+//    draws, one for each piece of the shape;
 // 5. otherwise the split: floor(b) unit draws, plus an exact rejection draw of
 //    the fraction where b is not whole.
 //
-// Cases 3 to 5 share the rows by round edges near where their times met, case 3
-// timed with every try decided on its enclosures. Its tries mostly cost less
-// than that (decideQuickly), so some rows take a slower draw than they could.
-// The rule reads b, psi and the mark, never the row's value, so each row's
-// update keeps its conditional distribution.
+// Cases 3 to 5 share the rows by round edges near where their times met. The
+// rule reads b, psi and the mark, never the row's value, so each row's update
+// keeps its conditional distribution.
 
 #ifndef BARTCORE_PGROWS_HPP
 #define BARTCORE_PGROWS_HPP
@@ -27,8 +24,6 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
-#include <stdexcept>
-#include <string>
 #include <type_traits>
 #include <vector>
 
@@ -42,7 +37,7 @@ namespace bartcore {
 /// How a chain's Polya-Gamma rows were drawn, counted from the chain's start.
 struct LatentStepCounts {
   std::uint64_t steps = 0;      ///< by the accept-or-keep step
-  std::uint64_t rejections = 0; ///< by one rejection draw of the whole shape
+  std::uint64_t rejections = 0; ///< by rejection draws of the pieces
   /// by the split, with a fraction's rejection draw
   std::uint64_t rejectionSplits = 0;
   std::uint64_t closeCalls = 0; ///< draws of any kind rounding left undecided
@@ -75,28 +70,10 @@ enum class RowDraw { drawn, closeCall, stopped };
 
 /// Which draw the rows with a finite psi take: the rule; or forced, outside
 /// the mean draw's region, to the step at every unmarked row (a marked row
-/// takes the rule without the step) or to the rejection draw of the whole
-/// shape; or forced to the split at every row, which draws each whole row
+/// takes the rule without the step) or to the rejection draws of the shape's
+/// pieces; or forced to the split at every row, which draws each whole row
 /// exactly as the unit sum always has.
 enum class LatentMethod { rule, step, rejection, split };
-
-/// The largest fl(b log1p(e^-|psi|)) a forced rejection draw takes: past it
-/// the mean number of tries, (1 + e^-|psi|)^b, exceeds 4.
-inline constexpr double kForcedRejectionLogTries = 0x1.62e42fefa39efp+0;
-
-/// Thrown from a refresh where a forced rejection draw meets a row past
-/// kForcedRejectionLogTries: the draw is exact only with no cap on its tries,
-/// so it is refused rather than left to run.
-struct LatentDrawRefused : std::runtime_error {
-  explicit LatentDrawRefused(std::size_t row)
-      : std::runtime_error(
-          "row " + std::to_string(row + 1) +
-          ": a forced rejection draw there would take more than four tries on "
-          "average"
-        ),
-        row(row) {}
-  std::size_t row;
-};
 
 /// Settings only tests use, so they can reach what fits make too rare to
 /// see; the defaults are every fit's.
@@ -104,9 +81,9 @@ struct LatentTestSettings {
   /// Widens every enclosure a rejection try or a step decides on by this on
   /// each side, so draws end in close calls.
   double widen = 0.0;
-  /// Scales the shape the rule reads its step region at, so the region's edge
-  /// moves into a fixture's shapes: from kStepShapeFloor and kStepLeastShape to
-  /// those over regionScale.
+  /// Scales the shape the rule reads its step region at, so that both the
+  /// least shape that steps and the pieces a row takes in the step's place are
+  /// met at a fixture's shapes.
   double regionScale = 1.0;
   /// The chance, in [0, 1], that a step keeps the row's value without
   /// proposing. The lazy step keeps every distribution the step keeps, and a
@@ -129,10 +106,9 @@ public:
   /// \p poll charges the draws to the run's cancel: charge(n) counts n unit
   /// draws' worth of work and is true when the run asked to stop, after which
   /// this returns stopped with \p omega as it was and nothing counted; the
-  /// split is charged after every unit and once for its fraction's tries,
-  /// every other draw once, when it is done. A close call keeps \p omega.
-  /// Throws LatentDrawRefused for a forced rejection draw past
-  /// kForcedRejectionLogTries.
+  /// split is charged after every unit and once for its fraction's tries, the
+  /// rejection draws after every piece, every other draw once, when it is done.
+  /// A close call keeps \p omega.
   template <class Poll>
   [[gnu::always_inline]] RowDraw draw(
     std::size_t row,
@@ -150,7 +126,7 @@ public:
           static_cast<std::uint64_t>(static_cast<std::int64_t>(b)),
           psi,
           rng,
-          [&poll]() { return poll.charge(1); },
+          poll,
           sum
         ))
       return RowDraw::stopped;
@@ -188,7 +164,7 @@ public:
   bool canStep(double b) const {
     return method_ == LatentMethod::step ||
            (method_ == LatentMethod::rule &&
-            test_.regionScale * b >= pgdensity::kStepLeastShape);
+            test_.regionScale * b >= pgdensity::kStepShapeFloor);
   }
 
   /// The method the rows are drawn by: the rule unless a test forces one.
@@ -206,10 +182,6 @@ public:
   }
 
 private:
-  /// A rejection try's charge to the poll, in unit draws: about what one costs
-  /// where the contour evaluator decides it. Most cost about one unit, so a
-  /// refresh by rejection draws polls more often than InterruptPoll sets out to.
-  static constexpr long kTryPollCharge = 16;
   /// The step's charge to the poll, in unit draws: about what one costs at
   /// the shapes where the rule starts to take it.
   static constexpr long kStepPollCharge = 1024;
@@ -221,25 +193,21 @@ private:
 
   /// Whether a row's draw is the unit sum whatever its mark: under the rule, at
   /// a whole shape the step takes at no log-odds and a log-odds below the
-  /// rejection draw's edge, or below the mean draw's where the shape is too
-  /// small for the rejection draw; and at b = 0, the empty sum, under any
-  /// method and at any log-odds. Every row of a 0/1 fit passes, and nearly
-  /// every row of one with small counts, so draw() settles it ahead of
-  /// select(), whose answer there would be the split. The cast stands in for a
-  /// floor, which baseline x86-64 has no instruction for.
+  /// rejection draws' edge, or below the mean draw's at a shape of 1, which
+  /// takes no rejection draw; and at b = 0, the empty sum, under any method and
+  /// at any log-odds. Every row of a 0/1 fit passes, so draw() settles it ahead
+  /// of select(), whose answer there would be the split. The cast stands in for
+  /// a floor, which baseline x86-64 has no instruction for.
   bool isUnitSum(double b, double psi) const {
     namespace pg = pgdensity;
-    constexpr double smallShapeEdge =
-      pg::kMeanDrawEdge / pg::kRejectionWholeShape;
-    const double edge =
-      b < pg::kRejectionWholeShape ? smallShapeEdge : pg::kRejectionAbsPsi;
+    const double edge = b == 1.0 ? pg::kMeanDrawEdge : pg::kRejectionAbsPsi;
     return b == 0.0 || (std::fabs(psi) < edge && b < unitSumShape_ &&
                         b == static_cast<double>(static_cast<std::int64_t>(b)));
   }
   /// Restates unitSumShape_ under the method and the region scale.
   void boundUnitSum() {
     unitSumShape_ = method_ == LatentMethod::rule
-                      ? pgdensity::kStepLeastShape / test_.regionScale
+                      ? pgdensity::kStepShapeFloor / test_.regionScale
                       : 0.0;
   }
 
@@ -259,7 +227,7 @@ private:
     namespace pg = pgdensity;
     const double absPsi = std::fabs(psi);
     pg::ExtRngWordSource words{rng};
-    switch (select(row, b, psi, marked)) {
+    switch (select(b, psi, marked)) {
     case pg::LatentDraw::nonFinite:
       if (poll.charge(1))
         return RowDraw::stopped;
@@ -271,9 +239,8 @@ private:
       omega = pg::meanDraw(b, absPsi);
       return RowDraw::drawn;
     case pg::LatentDraw::rejection: {
-      const pg::FreshDraw d =
-        pg::drawRejection(b, absPsi, omega, rng, words, test_.widen);
-      if (poll.charge(kTryPollCharge * d.tries))
+      pg::FreshDraw d;
+      if (!pg::drawPieces(b, absPsi, omega, rng, words, poll, test_.widen, d))
         return RowDraw::stopped;
       ++counts_.rejections;
       return settle(d.omega, d.closeCall, omega);
@@ -306,33 +273,19 @@ private:
     }
     case pg::LatentDraw::split: {
       pg::FreshDraw d;
-      if (!pg::drawSplit(
-            b,
-            psi,
-            omega,
-            rng,
-            words,
-            [&poll]() { return poll.charge(1); },
-            test_.widen,
-            d
-          ))
+      if (!pg::drawSplit(b, psi, omega, rng, words, poll, test_.widen, d))
         return RowDraw::stopped;
-      // a fraction, and only a fraction, takes rejection tries, charged once
-      // as a rejection draw's are
-      if (d.tries > 0) {
-        if (poll.charge(kTryPollCharge * d.tries))
-          return RowDraw::stopped;
+      // a fraction, and only a fraction, takes rejection tries
+      if (d.tries > 0)
         ++counts_.rejectionSplits;
-      }
       return settle(d.omega, d.closeCall, omega);
     }
     }
     return RowDraw::stopped;
   }
 
-  /// The case row \p row takes under the method.
-  pgdensity::LatentDraw
-  select(std::size_t row, double b, double psi, bool marked) const {
+  /// The case a row takes under the method.
+  pgdensity::LatentDraw select(double b, double psi, bool marked) const {
     namespace pg = pgdensity;
     const double absPsi = std::fabs(psi);
     switch (method_) {
@@ -343,11 +296,12 @@ private:
         return pg::LatentDraw::step;
       break;
     case LatentMethod::rejection:
-      if (!std::isfinite(psi) || pg::inMeanRegion(b, absPsi))
-        break;
-      if (!(pg::logMeanTries(b, absPsi) <= kForcedRejectionLogTries))
-        throw LatentDrawRefused(row);
-      return pg::LatentDraw::rejection;
+      if (
+        std::isfinite(psi) && b < pg::kWholeShapeEdge &&
+        !pg::inMeanRegion(b, absPsi)
+      )
+        return pg::LatentDraw::rejection;
+      break;
     case LatentMethod::split:
       return std::isfinite(psi) ? pg::LatentDraw::split
                                 : pg::LatentDraw::nonFinite;
@@ -383,7 +337,7 @@ private:
   LatentMethod method_ = LatentMethod::rule;
   LatentTestSettings test_;
   // isUnitSum() takes shapes below this, at 0 the shape 0 alone
-  double unitSumShape_ = pgdensity::kStepLeastShape;
+  double unitSumShape_ = pgdensity::kStepShapeFloor;
   std::unique_ptr<StepState> step_;
   // one row's log f at its point, read only at the same point and b, so an
   // entry stays valid whichever row it was written for

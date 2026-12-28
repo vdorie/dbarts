@@ -1,7 +1,7 @@
 # How logistic and negative binomial samplers draw their Polya-Gamma latents,
 # from R: getLatentStepCounts() and the signs of its counts on rows far in the
-# tails, the internal switch that forces a method and its refusal, and the
-# warning close calls raise under the test widening: once a run from run(),
+# tails, the internal switch that forces a method, and the warning close
+# calls raise under the test widening: once a run from run(),
 # once a fit from bart()'s logistic, negative binomial and multinomial fits, and
 # carried on the fit. A multinomial sampler's draws are never the step, and are
 # made again after a close call. A sampler copy, setOffset and setData with the
@@ -64,7 +64,7 @@ expect_identical(
   colnames(stepCounts),
   c("steps", "rejections", "rejection.splits", "close.calls")
 )
-# rows at log-odds -12 and 12 take one exact draw, never the step, and whole
+# rows at log-odds -12 and 12 take rejection draws, never the step, and whole
 # rows split nothing
 expect_true(all(stepCounts[, "rejections"] > 0))
 expect_true(all(stepCounts[, "steps"] == 0))
@@ -91,8 +91,7 @@ expect_true(all(
 ))
 expect_error(dbarts:::setLatentMethod(sampler, "sum"), "should be one of")
 
-# the exact draw, forced, is refused where it would take more than four tries
-# on average, naming the row
+# the rejection draws, forced, serve every row, those near even odds too
 heavy <- dbarts::dbarts(
   x,
   y,
@@ -102,7 +101,8 @@ heavy <- dbarts::dbarts(
   control = latentControl()
 )
 dbarts:::setLatentMethod(heavy, "rejection")
-expect_error(heavy$run(0L, 1L), "^row [0-9]+: ")
+invisible(heavy$run(0L, 2L))
+expect_true(all(heavy$getLatentStepCounts()[, "rejections"] == 2 * n))
 rm(heavy)
 
 # ---- close calls ----
@@ -193,16 +193,12 @@ logisticFit <- widenedFit(do.call(
 expect_identical(length(logisticFit$warnings), 1L)
 expect_true(logisticFit$value$close.calls > 0)
 expect_equal(logisticFit$warnings[[1L]]$count, logisticFit$value$close.calls)
-# a shape of 1000 has the rows step once a sweep has drawn them fresh; the
-# shapes are whole, and a whole shape's sum decides nothing. A fresh draw's cost
-# grows with the shape, so one chain and three sweeps, one of them burn-in
+# a size of 1000 against means of a few puts every row far from even odds, where
+# it takes rejection draws
 yCount <- rpois(n, 3 + 2 * x[, 1L])
 nbinomFit <- widenedFit(do.call(
   dbarts::bart,
-  c(
-    modifyList(fitArgs, list(n.burn = 1L, n.samples = 2L, n.chains = 1L)),
-    list(yCount, family = dbarts::dbartsFamilies$nbinom(shape = 1000))
-  )
+  c(fitArgs, list(yCount, family = dbarts::dbartsFamilies$nbinom(shape = 1000)))
 ))
 expect_identical(length(nbinomFit$warnings), 1L)
 expect_true(nbinomFit$value$close.calls > 0)
@@ -211,8 +207,8 @@ rm(logisticFit, nbinomFit)
 
 # ---- multinomial ----
 
-# rows of 20 trials whose first category an offset puts far from the others: one
-# exact draw a row and category there, never the step, forced or not. A draw left
+# rows of 20 trials whose first category an offset puts far from the others:
+# rejection draws there, never the step, forced or not. A draw left
 # undecided is made again, so the widening here leaves some draws decided.
 trialCounts <- cbind(rep(20L, n), rep(0L, n), rep(0L, n))
 trialCounts[1:2, ] <- cbind(19L, 1:0, 0:1)

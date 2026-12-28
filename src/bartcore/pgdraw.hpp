@@ -19,9 +19,11 @@
 // old value and is counted. A test in plain doubles settles most tries first,
 // each as the enclosures would.
 //
-// A shape b = n + phi, n = floor(b), is drawn as n units of PG(1, psi) by the
-// package's alternating-series draw plus a fresh PG(phi, psi) by rejection:
-// the distributions are closed under convolution in the shape.
+// The distributions are closed under convolution in the shape, so a row is also
+// the sum of independent draws whose shapes add up to b: by rejection, in
+// pieces small enough that a draw takes few tries; or n = floor(b) units of
+// PG(1, psi) by the package's alternating-series draw plus a fresh PG(b - n,
+// psi) by rejection.
 
 #include <algorithm>
 #include <cmath>
@@ -55,80 +57,49 @@ inline double meanDraw(double b, double absPsi) {
   return std::max((0.5 * b) / absPsi, kSmallestDraw);
 }
 
-/// fl(b log1p(e^-|psi|)), the log of the rejection draw's mean tries
-/// (1 + e^-|psi|)^b, to within a relative 2^-49.
-inline double logMeanTries(double b, double absPsi) {
-  return b * std::log1p(std::exp(-absPsi));
-}
-
 /// Whether the mean draw serves (b, |psi|).
 inline bool inMeanRegion(double b, double absPsi) {
   return b < kWholeShapeEdge && b * absPsi >= kMeanDrawEdge;
 }
 
-/// The rule's edges between the exact draws: round numbers, set where one
-/// draw's time met the other's with every try decided on its enclosures, at 6
-/// units a try where the left series settles it and 20 where it takes the
-/// contour evaluator. decideQuickly settles most tries for about one unit, so
-/// the rejection draw is also the faster at some rows the edges leave to the
-/// other draws. The mean tries are (1 + e^-|psi|)^b, and from a mean of about e
-/// on they take the evaluator. At a large shape the other draws' costs have
-/// grown with b, the units' in proportion and the step's from a shape of about
-/// 10,000, and a try's has not, so about 20 tries still cost less there.
-/// The edges decide the time a row takes, never its distribution: both draws
-/// are exact at every (b, psi).
+/// The rule's edges between the exact draws, round numbers read off their times
+/// (benchmarks/README.md, pg_region). They decide the time a row takes, never
+/// its distribution: every draw is exact at every (b, psi).
 ///
-/// The least |psi| at which a row takes the rejection draw, and the least at
-/// which a whole shape below kRejectionManyUnits does.
-inline constexpr double kRejectionAbsPsi = 4.5;
-inline constexpr double kRejectionFewUnitsAbsPsi = 6.0;
-inline constexpr double kRejectionManyUnits = 25.0;
-/// The least whole shape that ever takes the rejection draw.
-inline constexpr double kRejectionWholeShape = 8.0;
-/// The largest log of the mean tries at which a row takes the rejection draw,
-/// below a large shape and from it on, and the least large shape: at a marked
-/// row, which the step does not take, where the tries cost less than the units,
-/// and at any other where they cost less than the step.
-inline constexpr double kRejectionLogTries = 1.0;
-inline constexpr double kRejectionLargeLogTries = 3.0;
-inline constexpr double kRejectionMarkedLargeShape = 5e3;
-inline constexpr double kRejectionLargeShape = 5e4;
+/// The least |psi| at which a shape over 1 takes rejection draws.
+inline constexpr double kRejectionAbsPsi = 2.25;
+/// The most b e^-|psi| of a rejection draw past that edge, which bounds the log
+/// of its mean tries, b log(1 + e^-|psi|). At this size decideQuickly settles
+/// nearly every try, so a draw costs one or two units whatever its shape.
+inline constexpr double kPieceSize = 0.25;
 
-/// Whether the edges leave a whole shape to its units for being few. A shape
-/// that is not whole takes a try for its fraction besides, so it is never so.
-inline bool unitsCostLess(double b, double absPsi) {
-  return b < kRejectionManyUnits &&
-         (b < kRejectionWholeShape || absPsi < kRejectionFewUnitsAbsPsi) &&
-         b == std::floor(b);
+/// The shape a row at log-odds of size \p absPsi is cut in pieces of: the
+/// largest whole one whose b e^-|psi| is at most kPieceSize, or 1 where none
+/// is; infinite where e^|psi| is.
+inline double rejectionPiece(double absPsi) {
+  return std::max(1.0, std::floor(kPieceSize * std::exp(absPsi)));
 }
 
-/// Whether the edges give a row, marked or not, one rejection draw of the whole
-/// shape.
-inline bool rejectionCostsLess(double b, double absPsi, bool marked) {
-  const double largeShape =
-    marked ? kRejectionMarkedLargeShape : kRejectionLargeShape;
-  return absPsi >= kRejectionAbsPsi && !unitsCostLess(b, absPsi) &&
-         b < kWholeShapeEdge &&
-         logMeanTries(b, absPsi) <=
-           (b < largeShape ? kRejectionLogTries : kRejectionLargeLogTries);
+/// Whether rejection draws of the shape's pieces cost less than the split.
+inline bool rejectionCostsLess(double b, double absPsi) {
+  return absPsi >= kRejectionAbsPsi && b > 1.0 && b < kWholeShapeEdge;
 }
 
 /// How a row's latent is drawn.
 enum class LatentDraw {
   nonFinite, ///< psi is not finite: no draw
   mean,      ///< the mean draw
-  rejection, ///< one rejection draw of the whole shape
   step,      ///< the accept-or-keep step from the row's current value
+  rejection, ///< the sum of rejection draws of the shape's pieces
   split      ///< floor(b) units plus a rejection draw of the fraction
 };
 
 /// The one rule for a row of shape b > 0 at log-odds psi, tested in order: a
-/// non-finite psi; the mean draw; the rejection draw where
-/// rejectionCostsLess's edges give it the row; the step where
-/// takesStep(b, |psi|) says it costs less than the split, at an unmarked row
-/// only (a marked row is owed a fresh draw); otherwise the split. It reads b,
-/// psi and the mark, never the row's value, so each row's update keeps its
-/// conditional distribution.
+/// non-finite psi; the mean draw; the step where takesStep(b, |psi|) says it
+/// costs less than the fresh draws, at an unmarked row only (a marked row is
+/// owed a fresh draw); the rejection draws where rejectionCostsLess; otherwise
+/// the split. It reads b, psi and the mark, never the row's value, so each
+/// row's update keeps its conditional distribution.
 template <class StepRegion>
 LatentDraw
 selectLatentDraw(double b, double psi, bool marked, StepRegion&& takesStep) {
@@ -137,10 +108,10 @@ selectLatentDraw(double b, double psi, bool marked, StepRegion&& takesStep) {
   const double absPsi = std::fabs(psi);
   if (inMeanRegion(b, absPsi))
     return LatentDraw::mean;
-  if (rejectionCostsLess(b, absPsi, marked))
-    return LatentDraw::rejection;
   if (!marked && takesStep(b, absPsi))
     return LatentDraw::step;
+  if (rejectionCostsLess(b, absPsi))
+    return LatentDraw::rejection;
   return LatentDraw::split;
 }
 
@@ -185,7 +156,9 @@ struct TryDecision {
 ///    undecided stays undecided (a close call, which needs U below g, under
 ///    2^-53 there at b >= 1.1e-18);
 /// 2. the left series from its least valid term, at most 64 terms;
-/// 3. at b > 1, the contour evaluator of log f_0 less log a_0, level by level.
+/// 3. at b > 1, the contour evaluator of log f_0 less log a_0, level by level:
+///    the backstop that ends a try the series leaves open. No try at the shapes
+///    selectLatentDraw's rule draws by rejection is known to reach it.
 ///
 /// So every try's work is bounded. g <= 1 caps the upper end; a draw of +inf
 /// is rejected before any term is formed. testWiden widens every enclosure
@@ -392,20 +365,53 @@ FreshDraw drawRejection(
   }
 }
 
-/// n units of PG(1, psi), their sum in \p sum and stop() polled after each.
-/// False, with \p sum short, once stop() asks to stop.
-template <class Stop>
-inline bool drawUnits(
-  std::uint64_t n,
-  double psi,
+/// PG(b, psi), 0 < b < 2^52 with fl(b |psi|) < 2^222, as the sum of independent
+/// rejection draws of shape rejectionPiece(|psi|), the last of what is left.
+/// The shapes add up to b exactly, and the loop ends, because a piece is whole
+/// and b below 2^53. Each piece charges \p poll its tries, a try costing about
+/// a unit draw. A close call in any piece ends the draw and keeps \p oldOmega
+/// for the whole row. False, with \p out unset, once \p poll asks to stop.
+template <class WordSource, class Poll>
+bool drawPieces(
+  double b,
+  double absPsi,
+  double oldOmega,
   ext_rng* rng,
-  Stop&& stop,
-  double& sum
+  WordSource& words,
+  Poll& poll,
+  double testWiden,
+  FreshDraw& out
 ) {
+  const double piece = rejectionPiece(absPsi);
+  FreshDraw sum;
+  for (double left = b; left > 0.0;) {
+    const double shape = std::min(piece, left);
+    const FreshDraw d =
+      drawRejection(shape, absPsi, oldOmega, rng, words, testWiden);
+    if (poll.charge(d.tries))
+      return false;
+    sum.tries += d.tries;
+    if (d.closeCall) {
+      sum.omega = oldOmega;
+      sum.closeCall = true;
+      break;
+    }
+    sum.omega += d.omega;
+    left -= shape;
+  }
+  out = sum;
+  return true;
+}
+
+/// n units of PG(1, psi), their sum in \p sum, each charged to \p poll. False,
+/// with \p sum short, once \p poll asks to stop.
+template <class Poll>
+inline bool
+drawUnits(std::uint64_t n, double psi, ext_rng* rng, Poll& poll, double& sum) {
   sum = 0.0;
   for (std::uint64_t unit = 0; unit < n; ++unit) {
     sum += ext_rng_simulatePolyaGamma(rng, psi);
-    if (stop())
+    if (poll.charge(1))
       return false;
   }
   return true;
@@ -413,19 +419,19 @@ inline bool drawUnits(
 
 /// The split's draw of PG(b, psi), 0 < b < 2^63 with fl(phi |psi|) < 2^222 for
 /// the fraction phi (the rejection draw's range): n = floor(b) units of PG(1,
-/// psi), stop() polled after each, then where phi = b - n > 0 the rejection
-/// draw of PG(phi, psi), the two added. No unit is drawn at n = 0, and a whole
-/// shape draws the units alone, as the package's sum does. A close call in the
-/// fraction keeps oldOmega for the whole row. False, with out unset, once
-/// stop() asks to stop.
-template <class WordSource, class Stop>
+/// psi), then where phi = b - n > 0 the rejection draw of PG(phi, psi), the two
+/// added. No unit is drawn at n = 0, and a whole shape draws the units alone,
+/// as the package's sum does. Each unit and each try charges \p poll one. A
+/// close call in the fraction keeps oldOmega for the whole row. False, with out
+/// unset, once \p poll asks to stop.
+template <class WordSource, class Poll>
 bool drawSplit(
   double b,
   double psi,
   double oldOmega,
   ext_rng* rng,
   WordSource& words,
-  Stop&& stop,
+  Poll& poll,
   double testWiden,
   FreshDraw& out
 ) {
@@ -435,17 +441,18 @@ bool drawSplit(
   static_assert(sizeof n == 8, "a split's unit count runs to 2^64");
   const double phi = b - static_cast<double>(n);
   double sum;
-  if (!drawUnits(n, psi, rng, stop, sum))
+  if (!drawUnits(n, psi, rng, poll, sum))
     return false;
-  out = FreshDraw{};
-  out.omega = sum;
+  FreshDraw fraction;
   if (phi > 0.0) {
-    const FreshDraw fraction =
+    fraction =
       drawRejection(phi, std::fabs(psi), oldOmega, rng, words, testWiden);
-    out.tries = fraction.tries;
-    out.closeCall = fraction.closeCall;
-    out.omega = fraction.closeCall ? oldOmega : sum + fraction.omega;
+    if (poll.charge(fraction.tries))
+      return false;
   }
+  out = fraction;
+  if (!fraction.closeCall)
+    out.omega += sum;
   return true;
 }
 

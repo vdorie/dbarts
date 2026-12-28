@@ -836,8 +836,8 @@ setLatentMethod <- function(
 # The Polya-Gamma draws' test-only settings, so tests can reach what fits
 # make too rare to see: 'widen' widens every enclosure the draws decide on by
 # that much on each side, provoking close calls; 'regionScale' scales the shape
-# the rule reads its step region at, moving the region's edge into a fixture's
-# shapes (from shapes 1,000 and 700 to those over regionScale);
+# the rule reads its step region at, moving the region's edges into a fixture's
+# shapes (the least shape that steps from 1,000 to 1,000 over regionScale);
 # 'stepKeep' is the chance a step keeps its row without proposing, a lazy step
 # that keeps every distribution the step keeps, so a row stepped from a value
 # that is not a draw of its conditional stays there where a joint check sees

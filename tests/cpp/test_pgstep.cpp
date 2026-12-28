@@ -641,22 +641,30 @@ void testLevelTwoLimit() {
   );
 }
 
-/// The shapes the step takes from the unit sum: its edges, both sides, at
-/// log-odds on both sides of the one its floor turns on.
+/// The rows the step takes, both sides of each edge: shapes from 1,000 to 1e6
+/// below the rejection draws' log-odds, and from there on those of more pieces
+/// than its limit, 5,400 at a shape of 100,000, which takes 5,556 of them at
+/// |psi| 4.28 and 5,264 at 4.34.
 void testRegion() {
   using pg::stepCostsLess;
-  bool region = true;
-  for (double absPsi : {0.0, 3.0, std::nextafter(3.0, 4.0), 5.5}) {
-    const double floor = absPsi > 3.0 ? 700.0 : 1000.0;
-    region = region && !stepCostsLess(1.0, absPsi) &&
-             !stepCostsLess(std::nextafter(floor, 0.0), absPsi) &&
-             stepCostsLess(floor, absPsi) && stepCostsLess(1e6, absPsi) &&
+  bool shapes = true;
+  for (double absPsi : {0.0, 2.0, std::nextafter(pg::kRejectionAbsPsi, 0.0)})
+    shapes = shapes &&
+             !stepCostsLess(std::nextafter(1000.0, 0.0), absPsi) &&
+             stepCostsLess(1000.0, absPsi) && stepCostsLess(1e6, absPsi) &&
              !stepCostsLess(std::nextafter(1e6, 2e6), absPsi);
-  }
   check(
-    region,
-    "pgstep region: the step takes shapes up to 1e6 from 1,000, or from 700 "
-    "past a log-odds of 3"
+    shapes,
+    "pgstep region: the step takes shapes from 1,000 to 1e6 where no rejection "
+    "draw does"
+  );
+  check(
+    stepCostsLess(1e5, 4.28) && !stepCostsLess(1e5, 4.34) &&
+      pg::stepPieces(1e5) == 5400.0 && !stepCostsLess(999.0, 2.25) &&
+      stepCostsLess(1000.0, 2.25) && !stepCostsLess(1000.0, 2.5) &&
+      !stepCostsLess(1e6, 40.0),
+    "pgstep region: past the rejection draws' log-odds the step takes the rows "
+    "of more pieces than its limit"
   );
 }
 

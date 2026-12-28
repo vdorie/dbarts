@@ -2879,11 +2879,10 @@ public:
       // counts and the mask in force and never a latent, and the draw below,
       // at the scaled fits, draws the latents from their conditional, which
       // completes it: the move marks every row, so none is stepped from a
-      // latent it drew with the latents integrated out. A cancel or a forced
-      // draw's refusal inside that draw puts the move back with it, so a
-      // stopped run never leaves the leaves scaled against latents drawn at
-      // the fits before it. It declines before any generator call wherever
-      // it does not apply.
+      // latent it drew with the latents integrated out. A cancel inside that
+      // draw puts the move back with it, so a stopped run never leaves the
+      // leaves scaled against latents drawn at the fits before it. It declines
+      // before any generator call wherever it does not apply.
       markRowsAfterChange();
       const bool rescaled = maybeDrawCollapsedRescale();
       if (rescaled) response_->markEveryRow();

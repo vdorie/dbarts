@@ -1044,9 +1044,8 @@ void testCopyMarks() {
 /// clears them; on a drawn nbinom shape the refresh puts every omega back,
 /// and every mark with it. Every row is marked before the canceled sweep by
 /// a no-op offset, so a refresh that cleared a mark it had not drawn, or a
-/// restore that left the drawn rows cleared, shows. The nbinom rows' counts are
-/// near their shape, so their log-odds are near 0, where a marked row's draw is
-/// the sum of its units.
+/// restore that left the drawn rows cleared, shows. The split is forced, so that
+/// every row is the sum of its units at any log-odds.
 void testCancelMarks() {
   const std::size_t n = 6;
   const double count = 30000.0;
@@ -1076,6 +1075,7 @@ void testCancelMarks() {
     ext_rng_setSeed(rng, 20261004u);
     ConstantLeafSampler sampler(x.data(), c.y, n, 1, c.w, nullptr, c.family,
                                 1.0, 3.0, 1.0, options, &rng);
+    sampler.setLatentMethod(LatentMethod::split);
     Results none;
     sampler.run(1, 0, none);
     bool cleared = everyChainMarks(sampler, {});

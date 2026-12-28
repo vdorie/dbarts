@@ -65,6 +65,16 @@ countWeightlessLeaves(const Tree& tree, const std::vector<std::int32_t>& leafOf,
   return weightless;
 }
 
+// A poll that tallies its charges and asks to stop at the charge numbered
+// stopAt (never at 0).
+struct TallyPoll {
+  long charged = 0, calls = 0, stopAt = 0;
+  bool charge(long draws) {
+    charged += draws;
+    return ++calls == stopAt;
+  }
+};
+
 // A generator at the same position as `rng`, for a reference arm.
 inline ext_rng* cloneRng(const ext_rng* rng) {
   ext_rng* copy = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);

@@ -6190,10 +6190,10 @@ public:
   /// weights are frequency weights, finite and non-negative (a 0 the row out
   /// of the likelihood as the mask leaves it), or null for unit weights; the
   /// host validates them. A row's Polya-Gamma latent is PG(w, psi), drawn by
-  /// PolyaGammaRows' rule, whose split draws a whole w as the sum of w
-  /// independent PG(1, psi) variates, so null weights reproduce the
-  /// unweighted stream bit for bit. trials, where not null, are the binomial
-  /// trials (whole, at most the host's cap), y the successes in them.
+  /// PolyaGammaRows' rule, which draws a w of 1 as one PG(1, psi) unit, so
+  /// weights of 1 reproduce the unweighted stream bit for bit. trials, where
+  /// not null, are the binomial trials (whole, at most the host's cap), y the
+  /// successes in them.
   LogisticResponse(const double* y, const double* offset,
                    const double* weights, std::size_t numObservations,
                    const double* trials = nullptr)
@@ -6235,8 +6235,7 @@ public:
   /// cancel polled inside the draws throws RefreshCanceled with the row being
   /// drawn left as it was, so every row holds this sweep's draw or the
   /// previous one; the rows are conditionally independent given the fits, so
-  /// redrawing any subset of them is itself a valid Gibbs step. A forced
-  /// draw's refusal leaves the rows the same way.
+  /// redrawing any subset of them is itself a valid Gibbs step.
   void refreshLatents(ext_rng* rng, const double* totalFits,
                       double) override {
     try {
@@ -7717,7 +7716,7 @@ public:
   /// one. The refresh is put back whole instead - r, every omega and every
   /// row mark as they were, the working response rebuilt from them - which is
   /// the state ahead of the refresh, the sweep stopping before any tree of it
-  /// is drawn. A forced draw's refusal puts it back the same way.
+  /// is drawn.
   ///
   /// A row's omega is a draw from its conditional only at the r it was drawn
   /// at, so where r is drawn neither a step from it nor a close call that kept
@@ -8061,7 +8060,7 @@ private:
   }
 
   /// Steps (2)-(3) of the sweep at the CURRENT r: draw omega_i ~ PG(w_i (y_i +
-  /// r), psi_i), the copies' unit draws in row order, and rebuild the working
+  /// r), psi_i), row by row by PolyaGammaRows' rule, and rebuild the working
   /// response. Where r is drawn no row's omega is one to step from or to keep,
   /// so each is drawn afresh, again after a close call; a held r leaves that to
   /// the row's mark. A row out's draw is skipped for logistic's reason.

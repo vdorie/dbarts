@@ -19,6 +19,7 @@
 
 #include "pgbounds.hpp"
 #include "pgdensity.hpp"
+#include "pgdraw.hpp"
 
 namespace bartcore {
 namespace pgdensity {
@@ -42,28 +43,31 @@ inline LevelOrder levelOrder(double b, int K) {
   return LevelOrder{{0, 1, 2}};
 }
 
-/// The least shapes that step, round numbers read off the timed cost of each
-/// draw: kStepShapeFloor at a |psi| up to kStepLeastShapeAbsPsi and
-/// kStepLeastShape past it. The step's cost is about level in shapes up to
-/// 10,000, the unit sum's proportional to them, and a unit costs more at larger
-/// |psi|: the two meet at shapes of about 1,000 to 1,100 at psi 0 and 700 to
-/// 750 from |psi| 3.25 on.
+/// The least shape that steps, a round number read off the timed cost of each
+/// draw. The step's cost is about level in shapes up to 10,000 and the unit
+/// sum's proportional to them: the two meet at shapes of about 1,000 to 1,100
+/// at psi 0.
 inline constexpr double kStepShapeFloor = 1000.0;
-inline constexpr double kStepLeastShape = 700.0;
-inline constexpr double kStepLeastShapeAbsPsi = 3.0;
 /// The largest shape that steps, the largest at which the densities' error
 /// bounds are pinned against reference values.
 inline constexpr double kStepLargestShape = 1e6;
 
-/// Whether the step costs less than the unit sum at shape \p b and log-odds of
-/// size \p absPsi, at a row the rejection draw does not take. A row whose
-/// log-odds cross kStepLeastShapeAbsPsi changes draw from one sweep to the
-/// next, which keeps its distribution: the choice is settled by b and psi,
-/// both given when the latent is drawn, and each draw keeps PG(b, psi).
+/// The most rejection draws a row of shape \p b takes in the step's place,
+/// round numbers read off the two times. They meet at about 500 draws at shapes
+/// of a few thousand, where the step's cost is level, and at more as it grows
+/// with the shape.
+inline double stepPieces(double b) { return 400.0 + b / 20.0; }
+
+/// Whether the step costs less than the fresh draws at shape \p b and log-odds
+/// of size \p absPsi: the unit sum below kRejectionAbsPsi, and from it on the
+/// rejection draws of the shape's pieces. A row whose log-odds cross an edge
+/// changes draw from one sweep to the next, which keeps its distribution: the
+/// choice is settled by b and psi, both given when the latent is drawn, and
+/// each draw keeps PG(b, psi).
 inline bool stepCostsLess(double b, double absPsi) {
-  const double floor =
-    absPsi > kStepLeastShapeAbsPsi ? kStepLeastShape : kStepShapeFloor;
-  return b >= floor && b <= kStepLargestShape;
+  return b >= kStepShapeFloor && b <= kStepLargestShape &&
+         (absPsi < kRejectionAbsPsi ||
+          b > stepPieces(b) * rejectionPiece(absPsi));
 }
 
 /// The step floor, a bound on the chance of a close call: the width of

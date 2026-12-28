@@ -106,11 +106,12 @@ double ksTwoSample(std::vector<double> a, std::vector<double> b) {
 /// fraction's rejection draw, a close call redrawn.
 std::vector<double> exactDraws(double b, double psi, int n, ext_rng* rng) {
   pg::ExtRngWordSource words{rng};
+  TallyPoll poll;
   std::vector<double> out;
   out.reserve(n);
   while (static_cast<int>(out.size()) < n) {
     pg::FreshDraw d;
-    pg::drawSplit(b, psi, 0.0, rng, words, [] { return false; }, 0.0, d);
+    pg::drawSplit(b, psi, 0.0, rng, words, poll, 0.0, d);
     if (!d.closeCall)
       out.push_back(d.omega);
   }
