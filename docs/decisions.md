@@ -6802,6 +6802,19 @@ Under no ruling (board run-warnings-once; the repeated-code report of 2026-12-27
 4. [Builder] rbart_vi() can still repeat it once a chain; it is deprecated. The alternative was to hold it in the chains' loop.
 Record: scratch/run-warnings-once/ledger.md (10 calls); the review in scratch/agent-reports. Marked: blank. [dec-A742]
 
+**On a stan4bart fit bartc() passes split.probs and n.cuts to the trees: the calls made**
+Under [dec-B1095]. On main (stan4bart pull request 69, at 77d22ba; bartCause pull request 58, at 06b90f3). The draws that change are those of calls whose tree settings were dropped or misread. Each with its alternative:
+1. [Builder] stan4bart's bart_args may be the value of an internal function to which stan4bart hands the predictors its trees use, on the rows it kept; bartCause no longer builds them again. The alternative was an internal function that builds them from the call, which reads the data twice.
+2. [Builder] bart_args governs one setting at a time, over the call and over args.rsp. The alternative was that args.rsp wins.
+3. [Builder] A bart_args that is a variable, or comes through a function's dots, gets the call's settings, which main dropped with no message. The alternative was a warning that they are not used.
+4. [Builder] A prior in bart_args is evaluated where it was written, by dbarts' own functions, when a setting is merged in; the stan4bart fit's stored call then holds the prior and not its text. The alternative, the reviewer's, was to walk the call and put values in.
+5. [Builder] n.cuts, power, base and n.trees given as NULL stop, as on the other route. The alternative was to ignore them.
+6. [Builder] monotone, interactions, blocks, leaf.prior and eight more stay unused in the call, as the ruling names two; the warning now says to put them in bart_args. The alternative was to pass those that dbarts::bart() takes, which the builder and the reviewer would do (to be filed for the maintainer).
+7. [Coordinator] In the same landing stan4bart reads names of n.cuts in bart_args, where 0.0-13 ignored them and gave the values by position. The alternative was an item of its own.
+8. [Builder] Almost any NULL in stan4bart's bart_args goes on to dbarts. The alternative was split.probs alone, the rest stopping with "subscript out of bounds".
+9. [Builder] With vectors and no data frame a confounder named z keeps its values, and the treatment is zz. The alternative was to refuse the name.
+Record: scratch/bartcause-tree-settings/ledger.md (23 calls); the review in scratch/agent-reports. See also: [dec-B1095], [dec-A729]. Marked: blank. [dec-A743]
+
 **One reader for every data frame of predictors, and the warning of $predict(): the calls made**
 Under [dec-B1089] and [dec-B1094]. On main (pull request 225, at da5bfba2f). No draw changes. Each with its alternative:
 1. [Coordinator] $setPredictor() of a data frame ignores columns the sampler does not have, as predict() and lm do, and computes the formula's terms itself; a frame that lacks one of the sampler's columns is still refused, naming it. It narrows [dec-B478], whose words refused names not the sampler's. The alternative was to keep that refusal there alone.
@@ -12182,7 +12195,7 @@ Record: scratch/close-out-2026-12-27/rulings.md; check/C29.md there. Marked: rul
 **On a stan4bart fit, bartc() passes split.probs and n.cuts to the trees, as it does power, base, k and n.trees**
 Where the call has a group term, main ignores the two with the warning "not an argument of stan4bart"; the releases dropped `split.probs` and `power` with no message. So the help's own example, `treatment.split.prob` beside `split.probs`, half works on such a fit. dec-A729 (call 7) left it, since the draws of calls that give it would change. Shown: (a) keep; (b) pass `split.probs` alone; (c) pass both, recommended; (d) ignore both, the warning naming `bart_args`. The maintainer, 2026-12-27: "(c)"
 The rule: (c); the same setting in `bart_args` governs, as for `power`. Values for the treatment or the propensity score are left out of the treatment model, as on the other route. The alternatives were (a), (b) and (d). The cost is that calls that get the warning today draw anew.
-Not built (board: bartcause-tree-settings). See also: [dec-B887], [dec-B512], [dec-B1078].
+Built (stan4bart pull request 69, bartCause pull request 58), with the calls in [dec-A743]. See also: [dec-B887], [dec-B512], [dec-B1078].
 Record: scratch/close-out-2026-12-27/rulings.md; check/C92.md there. Marked: ruled by the maintainer, 2026-12-27. [dec-B1095]
 
 **predict() at new rows stops once a forest's basis has been replaced, and asks for `bases`**
