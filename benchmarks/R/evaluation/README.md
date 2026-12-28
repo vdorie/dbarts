@@ -183,7 +183,7 @@ The list has three sizes, each with its own seeds:
 
 **What it costs.** Processor hours on dbarts-bench, one fit of each setting: 9.2
 for a version's 2,231 full fits, 5.9 of fitting and 3.3 of scoring. A default fit
-takes 1 to 3 seconds for 500 rows at averages up to 8, 5 at (8, 20), 6 to 14 at an
+takes 1 to 4 seconds for 500 rows at averages up to 8, 5 at (8, 20), 6 to 14 at an
 average of 100 and 29 for `poisson`; `motor`'s 10,000 rows take 14 in all. Scoring
 one takes 4 to 7. A quick study of one candidate is about 1.2 hours.
 
