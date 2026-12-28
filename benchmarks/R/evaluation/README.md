@@ -134,7 +134,7 @@ with a shape of 0.3, the variance being m + m^2 / shape.
 | `poisson` | the same, average 100, Poisson counts | 100 |
 | `wide` | the same at (8, 2), 100 predictors | 100 |
 | `motor` | 10,000 rows of Wuethrich and Buser's made-up car policies, claims drawn anew (Gatti 2026) | 100 |
-| `visits` | hospital visits with a ZIP code's population as exposure (Englert 2024), without its effect of place | 100 |
+| `visits` | hospital visits with a ZIP code's population as exposure (Englert 2024), without its effect of place; average about 50, from 40 to 60 by set | 100 |
 | `scatter`, `zeros` | the shape differs by row; with extra zeros too (Klein 2015) | 100 each |
 | `contest-*`, 3 shapes | the 2016 contest's predictors, treatment and surfaces with counts for an outcome | 77 each |
 | `rates` | an effect on a rate (Yadlowsky 2021, setting 1) | 200 |
@@ -169,12 +169,23 @@ The list has three sizes, each with its own seeds:
   interval of a difference leaves out zero, all comparisons of a study held
   together at 95 percent (Bonferroni): 75 a pair at the full size. Of two
   coverages the one farther from 95 did worse if its own interval leaves out 95
-  too. Else it writes "no difference detected" with what the interval allows.
+  too; if not, "coverage differs, neither did worse". Where the interval holds
+  zero it writes "no difference detected" with what the interval allows.
+- R-hat and effective draws are a caution and no pass mark. A quantity that never
+  moves misses the advice. One that a version holds fixed by its definition is
+  named in its arm (`fixed = "shape"`) before any fit, printed as fixed and not
+  counted.
 - The tables' Monte Carlo errors, times the root of the number of data sets, are
   the spreads from which the next study's numbers are set. Numbers change only
   between studies.
 - A list that changes takes the next number, and a problem that changes another
   name.
+
+**What it costs.** Processor hours on dbarts-bench, one fit of each setting: 9.2
+for a version's 2,231 full fits, 5.9 of fitting and 3.3 of scoring. A default fit
+takes 1 to 3 seconds for 500 rows at averages up to 8, 5 at (8, 20), 6 to 14 at an
+average of 100 and 29 for `poisson`; `motor`'s 10,000 rows take 14 in all. Scoring
+one takes 4 to 7. A quick study of one candidate is about 1.2 hours.
 
 **A protocol.** Candidates are arms in `arms.R`, `kinds = "counts"` if they are for
 counts alone. After a quick run, write one page in docs/plans and an entry in
@@ -202,7 +213,11 @@ The entry says the same to the program:
     )
 
 `yardsticks = TRUE` adds the constant rate, a linear negative binomial (MASS) and
-an additive one (mgcv), once a release. They are shown and never compared.
+an additive one (mgcv), once a release. They are shown and never compared. They
+forecast from their estimates, with normal intervals from the standard errors
+(delta method for effects). Where a class has no claims in `motor` the linear
+model has no finite estimate, and its error of f depends on where the fitting
+stopped.
 
 ## Licenses of the data
 
