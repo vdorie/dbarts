@@ -3,7 +3,10 @@
 # How many of the suite's real data sets a held-out list may name. Prints a
 # count and nothing else, so that whoever runs it learns no name.
 #
-#   Rscript overlap.R <path of the list: text or .rds>
+#   Rscript overlap.R <path of the list: text or .rds> [counts]
+#
+# With `counts` the sets are the real ones of the count list, counted by source:
+# one that has several outcomes counts once.
 #
 # A set matches where its name or another it goes by, letters and digits only,
 # holds or is held in an entry of the list, or equals it if under five
@@ -15,8 +18,10 @@ dir <- dirname(sub(
   "",
   grep("^--file=", commandArgs(), value = TRUE)
 ))
-sets <- utils::read.csv(file.path(dir, "tabarena.csv"))
-sets <- sets[sets$listed, ]
+asked <- commandArgs(TRUE)[-1L]
+if (!all(asked %in% "counts")) {
+  stop("after the path only `counts` may stand")
+}
 
 others <- list(
   "credit-g" = c("german.data", "german", "statlog german"),
@@ -41,6 +46,17 @@ others <- list(
   Marketing_Campaign = "marketing campaign"
 )
 
+sets <- utils::read.csv(file.path(dir, "tabarena.csv"))
+groups <- as.list(sets$name[sets$listed])
+if (length(asked) > 0L) {
+  lines <- utils::read.csv(file.path(dir, "counts-real.csv"), na.strings = "")
+  lines <- lines[lines$verdict == "in" & is.na(lines$notRun), ]
+  # the names that say what was counted are ours, so no list would hold them
+  others <- strsplit(lines$also, ";", fixed = TRUE)
+  names(others) <- lines$line
+  groups <- split(as.character(lines$line), lines$source)
+}
+
 plain <- function(x) gsub("[^a-z0-9]", "", tolower(x))
 entries <- if (grepl("[.]rds$", path, ignore.case = TRUE)) {
   object <- readRDS(path)
@@ -56,7 +72,7 @@ entries <- entries[nzchar(entries)]
 
 matches <- function(name) {
   any(vapply(
-    plain(c(name, others[[name]])),
+    plain(c(if (length(asked) == 0L) name, others[[name]])),
     function(n) {
       long <- entries[nchar(entries) >= 5L]
       n %in%
@@ -68,4 +84,5 @@ matches <- function(name) {
     NA
   ))
 }
-cat(sum(vapply(sets$name, matches, NA)), "\n")
+found <- vapply(groups, function(g) any(vapply(g, matches, NA)), NA)
+cat(sum(found), "\n")
