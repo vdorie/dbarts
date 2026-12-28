@@ -433,7 +433,7 @@ bart(
        \item values split or put in another shape before the fit, \code{s[[1]]} with \code{s <- split(v, g)};
        \item fewer values than rows, \code{x * c(1, 2)}, which are repeated from the first new row on;
        \item a column of an attached table read with \code{pos}, \code{get("v", pos = "rates")};
-       \item a variable whose name is given, as text, to a function you wrote;
+       \item a variable whose name is made by a function, \code{get(tolower("V"))}, or an option whose name is in a variable, \code{options(name)};
        \item in \code{weights}, or in a formula of \pkg{stan4bart} or \pkg{bartCause}, a variable that a function you wrote uses only on some rows. Make it an argument of the function.
      }
 

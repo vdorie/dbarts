@@ -838,13 +838,38 @@ for (term in c(
 }
 # a function of the user's that finds them so, reads an option or makes them
 options(dbarts.test.values = v, dbarts.test.constant = 2)
+valuesName <- "dbartsTestValues"
+constantName <- "dbartsTestConstant"
 own <- list(
   function(x) ifelse(x > 0, get("dbartsTestValues"), 0),
   function(x) ifelse(x > 0, get(paste0("dbartsTest", "Values")), 0),
   function(x) ifelse(x > 0, get("attachedValues"), 0),
   function(x) ifelse(x > 0, getOption("dbarts.test.values"), 0),
   function(x) ifelse(x > 0, options()$dbarts.test.values, 0),
-  function(x) ifelse(x > 0, seq(0.1, 4, 0.1), 0)
+  function(x) ifelse(x > 0, seq(0.1, 4, 0.1), 0),
+  # by a name or code that is not written in it
+  function(x) ifelse(x > 0, get(valuesName), 0),
+  function(x) ifelse(x > 0, base::get0(valuesName), 0),
+  function(x) ifelse(x > 0, eval(as.name(valuesName)), 0),
+  function(x) ifelse(x > 0, do.call("get", list(valuesName)), 0),
+  function(x) ifelse(x > 0, lapply(valuesName, get)[[1L]], 0),
+  function(x) ifelse(x > 0, getOption(paste0("dbarts.test.", "values")), 0),
+  function(x) {
+    from <- c("dbarts", "test", "values")
+    ifelse(x > 0, getOption(paste(from, collapse = ".")), 0)
+  },
+  # from all the options, or beside a change of one
+  function(x) {
+    all <- base::options()
+    ifelse(x > 0, all$dbarts.test.values, 0)
+  },
+  function(x) ifelse(x > 0, base::options()["dbarts.test.values"][[1L]], 0),
+  function(x) ifelse(x > 0, base::options("dbarts.test.values")[[1L]], 0),
+  function(x) {
+    old <- base::options(digits = 4)
+    on.exit(base::options(old))
+    ifelse(x > 0, getOption("dbarts.test.values"), 0)
+  }
 )
 for (ownFunction in own) {
   outside <- fitTo(y ~ forest(x1) + forest(x1, basis = ownFunction(x1)))
@@ -871,7 +896,15 @@ own <- list(
     old <- base::options(digits = 4)
     on.exit(base::options(old))
     x * 2
-  }
+  },
+  function(x) {
+    old <- base::options()
+    on.exit(base::options(old))
+    base::options(digits = 4)
+    x * 2
+  },
+  function(x) x * base::options("dbarts.test.constant")[[1L]],
+  function(x, options = list(k = 2)) x * options$k
 )
 inside <- fitTo(y ~ forest(x1) + forest(x1, basis = I(x1 * 2)))
 for (ownFunction in own) {
@@ -882,9 +915,45 @@ for (ownFunction in own) {
     expect_silent(predict(weighted, rows, type = "ppd"))
   }
 }
+# a constant found by a name that is not written, in a basis
+own <- list(
+  function(x) x * get(constantName),
+  function(x) x * eval(as.name(constantName)),
+  function(x) get("identity")(x) * 2
+)
+for (ownFunction in own) {
+  outside <- fitTo(y ~ forest(x1) + forest(x1, basis = ownFunction(x1)))
+  for (rows in newRows) {
+    expect_equal(predict(outside, rows), predict(inside, rows))
+  }
+}
+# a name handed to it as text
+readsText <- function(x, name) ifelse(x > 0, get(name), 0)
+outside <- fitTo(
+  y ~ forest(x1) + forest(x1, basis = readsText(x1, "dbartsTestValues"))
+)
+expect_error(predict(outside, newRows[[1L]]), "fit again")
 options(dbarts.test.values = NULL, dbarts.test.constant = NULL)
 detach("dbartsTestTable", character.only = TRUE)
 rm("dbartsTestValues", "dbartsTestConstant", envir = globalenv())
+
+# a table that has the name of a function, with its column a variable too
+df <- data.frame(v = v)
+for (term in c(
+  "ifelse(x1 > 0, with(df, v), 0)",
+  "ifelse(x1 > 0, eval(quote(v), df), 0)"
+)) {
+  withDoors(term, function(fit) {
+    for (rows in newRows) {
+      expect_error(predict(fit, rows), "one value", info = term)
+    }
+  })
+}
+# of which one number is taken
+inside <- fitTo(y ~ forest(x1) + forest(x1, basis = x1))
+outside <- fitTo(y ~ forest(x1) + forest(x1, basis = I(x1 * nrow(df) / 40)))
+expect_equal(predict(outside, newRows[[2L]]), predict(inside, newRows[[2L]]))
+rm(df)
 
 # a forest's basis ------------------------------------------------------------
 
