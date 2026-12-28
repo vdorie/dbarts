@@ -43,10 +43,12 @@ for (file in c(
   "counts-scoring.R",
   "arms.R",
   "problems.R",
+  "counts-real.R",
   "counts-problems.R",
   "protocols.R",
   "report.R",
   "counts-report.R",
+  "counts-report-real.R",
   "analyses.R"
 )) {
   source(file.path(harnessDir(), file))
@@ -430,6 +432,7 @@ runJobs <- function(size, jobs, processes) {
   if (any(startsWith(jobs$problem, "motor"))) {
     motorPolicies()
   }
+  holdReal(unique(jobs$problem))
   done <- eachForked(nrow(jobs), processes, function(i) {
     j <- jobs[i, ]
     runFit(size, j$problem, j$arm, j$rep, j$length)
@@ -539,7 +542,7 @@ checkLog <- function(log, entry, stored) {
   if (entry$size == "full") {
     checkExtension(log, entry, stored)
   }
-  if (entry$real == "yes") {
+  if (entry$real == "yes" && !entry$size %in% countSizes) {
     earlier <- log[log$real == "yes" & log$question == entry$question, ]
     if (nrow(earlier) > 0L && !nzchar(entry$force)) {
       stop(
@@ -773,8 +776,10 @@ runAction <- function(option) {
 
 # A run of the count list. A question's data sets are its own: its block is its
 # number among those of the size in the log, and is not chosen. A full one runs
-# its protocol, which must be committed. Every data set that a fit failed on
-# then gets the constant rate, which stands in for it in the report.
+# its protocol, which must be committed: the simulated fits start first and then
+# the real sets. Every data set that a fit failed on then gets the constant rate,
+# which stands in for it in the report. `problems` may say `real` or `simulated`
+# for all of a part.
 runCounts <- function(option, size) {
   fixed <- c("block", "ratio", "coverage", "extend", "hours", "real")
   given <- fixed[nzchar(vapply(fixed, option, ""))]
@@ -803,7 +808,12 @@ runCounts <- function(option, size) {
     usual <- names(protocol$arms)
   }
   armNames <- namesOf(option("arms"), arms, usual)
-  names <- namesOf(option("problems"), allProblems(size), character())
+  names <- strsplit(option("problems"), ",")[[1L]]
+  parts <- list(real = realSettings(), simulated = simulatedSettings())
+  names <- unlist(lapply(names, function(n) {
+    if (n %in% names(parts)) parts[[n]] else n
+  }))
+  names <- namesOf(paste(names, collapse = ","), allProblems(size), character())
   reps <- if (nzchar(option("reps"))) {
     range <- as.integer(strsplit(option("reps"), ":")[[1L]])
     seq.int(range[1L], range[length(range)])
@@ -817,12 +827,15 @@ runCounts <- function(option, size) {
     block,
     FALSE
   )
+  real <- jobs$problem %in% realNames()
+  jobs <- jobs[order(real), ]
   done <- !missingFrom(jobs, readResults(size)) |
     file.exists(pathsOf(size, jobs))
   if (dry) {
     return(planReport(size, jobs, done))
   }
   checkPackages(size, jobs)
+  checkSplits(size, jobs)
   entry <- log[NA_integer_, ][1L, ]
   entry[] <- ""
   entry[c("date", "size", "question")] <- c(format(Sys.Date()), size, question)
@@ -830,7 +843,7 @@ runCounts <- function(option, size) {
   entry[c("problems", "reps", "real")] <- c(
     option("problems", "all"),
     option("reps", "all"),
-    "no"
+    if (any(real)) "yes" else "no"
   )
   entry$force <- option("force")
   entry$commit <- commitOf()
@@ -840,7 +853,9 @@ runCounts <- function(option, size) {
   cat(nrow(jobs), "fits,", sum(done), "already there\n")
   processes <- as.integer(option("processes", "2"))
   if (any(!done)) {
-    acicPackage()
+    if (any(startsWith(jobs$problem[!done], "contest"))) {
+      acicPackage()
+    }
     runJobs(size, jobs[!done, ], processes)
   }
   table <- collectRows(size, jobs)
@@ -1045,7 +1060,7 @@ listAction <- function() {
     ": data sets of a quick study, of a full one\n",
     sep = ""
   )
-  for (name in names(countProblems)) {
+  for (name in simulatedSettings()) {
     reps <- countProblems[[name]]$reps
     cat(sprintf(
       "%-16s %-24s quick %3d  full %3d\n",
@@ -1055,6 +1070,23 @@ listAction <- function() {
       reps[[countSizes[["full"]]]]
     ))
   }
+  facts <- realFacts(realSettings())
+  splits <- vapply(
+    countProblems[facts$setting],
+    function(p) p$reps[[countSizes[["full"]]]],
+    0L
+  )
+  cat(
+    "real:",
+    nrow(facts),
+    "outcomes from",
+    length(unique(facts$source)),
+    "sources,",
+    length(unique(facts$source[facts$larger])),
+    "of them larger; full",
+    sum(splits),
+    "splits\n"
+  )
   cat("arms:", names(arms), "\n")
 }
 

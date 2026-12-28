@@ -371,19 +371,39 @@ countProblems <- c(
       100,
       timing = 0L
     )
-  )
+  ),
+  realCountProblems()
 )
 
-# The settings of a full study, `motor` at 5,000 rows where its protocol cuts it.
+# The settings of a full study, simulated and then real: `motor` at 5,000 rows,
+# and the real sets at 5,000 at most, where its protocol cuts them.
 countSettings <- function(cut = character()) {
+  c(simulatedSettings(cut), realSettings(cut))
+}
+
+simulatedSettings <- function(cut = character()) {
   names <- setdiff(names(countProblems), c("contest-quick", "motor5k"))
+  names <- setdiff(names, realNames())
   if ("motor" %in% cut) replace(names, names == "motor", "motor5k") else names
+}
+
+realSettings <- function(cut = character()) {
+  all <- realNames()
+  short <- all[startsWith(all, "real5k-")]
+  names <- setdiff(all, short)
+  if ("real" %in% cut) {
+    long <- sub("real5k-", "real-", short, fixed = TRUE)
+    names[match(long, names)] <- short
+  }
+  names
 }
 
 # The training rows of a setting, by which its cost is reckoned.
 countRowsOf <- function(name) {
   if (startsWith(name, "few-")) {
     200
+  } else if (startsWith(name, "real")) {
+    countProblems[[name]]$rows
   } else {
     switch(name, motor = 10000, motor5k = 5000, 1000)
   }

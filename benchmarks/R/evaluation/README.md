@@ -16,9 +16,10 @@ this folder computes them and does not restate them.
 | `report.R` | the reports |
 | `analyses.R` | a protocol's own analyses: the spread alone, the extension, the key readings, the differences by size, the plots |
 | `counts-problems.R`, `counts-scoring.R`, `counts-report.R` | the list of count problems: its generators, its metrics, its comparisons and their words |
+| `counts-real.R`, `counts-real.csv`, `counts-report-real.R` | its real sets: how each is read and prepared, every line judged with its verdict, and their part of the report; [counts-real.md](counts-real.md) has the rule that chose them |
 | `timing.R` | the seconds and memory of `bart()` by number of trees, apart from the fits |
-| `test.R` | metrics, rules, truths, the runner and the reports, against answers known by hand or in closed form; `test-counts.R`, which it sources, has those of the count list |
-| `overlap.R` | how many of the real sets a held-out list may name, as a count |
+| `test.R` | metrics, rules, truths, the runner and the reports, against answers known by hand or in closed form; `test-counts.R` and `test-counts-real.R` have those of the count list |
+| `overlap.R` | how many of the real sets a held-out list may name, as a count; with `counts`, of those of the count list |
 | `sources.csv`, `tabarena.csv` | every download with its address, sha256 and stated license; the real sets |
 | `published.csv` | published BART results the suite is checked against |
 | `results/`, `log.csv` | one row per fit; one row per question run |
@@ -142,8 +143,20 @@ with a shape of 0.3, the variance being m + m^2 / shape.
 Three measures lead: the error of f, whether its intervals cover, and the log
 score of new counts; with a treatment also the average rate ratio's error and
 coverage. In `contest` the step from the contest's responses to log counts and
-its limit of 3 standard deviations are ours, and every report says so. Real
-outcomes are not in the list yet.
+its limit of 3 standard deviations are ours, and every report says so.
+
+**The real sets.** 97 outcomes from 75 sources, chosen by a written rule
+([counts-real.md](counts-real.md)) before any was fitted here for this list, show
+whether forecasts agree with the simulated part. An outcome has 30 random splits
+below 2,500 rows and 10 above, four fifths to train; rows of one unit stay on one
+side; at most 10,000 rows train and 2,500 test, the same for every version. The
+one measure is the log score of the test rows, averaged over splits and then over
+the outcomes that share rows, which are one source. The mean over the 55 sources
+of 500 training rows or more decides; the signed ranks, the interval from
+resampling the sources, the mean without the files whose rows depend on the count
+and the mean of the smaller sources stand beside it, and the text says which of
+them would have had another word. Every outcome is shown, and each that did better
+or worse is named. Nothing is pooled with the simulated part.
 
 The list has three sizes, each with its own seeds:
 
@@ -155,10 +168,15 @@ The list has three sizes, each with its own seeds:
 
 - **Quick**: `few-0.2-0.3`, `grid-8-2`, `grid-100-20` and every third surface of the
   contest, 25 data sets each. It may stop an idea, no more.
-- **Timing**: one default fit of each setting. Its report prints seconds and
-  hours, and no score.
+- **Timing**: one default fit of each setting and real outcome. Its report prints
+  seconds and hours, of the real outcomes by training rows, and no score.
 - **Full**: runs what the question's protocol names and nothing else, and starts
-  only when the protocol is committed.
+  only when the protocol is committed. The simulated fits start first, then the
+  real sets.
+- `problems=real` and `problems=simulated` stand for all of a part. The files of
+  the real sets are about 700 MB: `Rscript run.R fetch real=yes` gets them.
+- Every split is drawn before the first fit. One whose training counts are all 0
+  stops the run, which then leaves no trace.
 - Each question has new seeds: its block is its number among those of the size
   in `log.csv`, so commit the log. There is no `block`, `ratio`, `coverage`,
   `extend` or `hours` to give. The same command resumes a run that stopped.
@@ -229,7 +247,8 @@ original's. The other problems are generated and have no data of anyone's.
 Read this before keeping a copy. `ihdp`, `motor`, `englert2024` and the four sets
 marked "Public" name no license, so nothing stated allows one. `miami_housing` allows no commercial use,
 and it and `hazelnut-spread-contaminant-detection` ask that what is made from them
-carry the same license.
+carry the same license. The real sets of the count list are at the end of the table.
+Most name no license for the data themselves: a package's is the package's.
 
 | Set | Source | License as stated there | Kept or fetched |
 |---|---|---|---|
@@ -270,6 +289,23 @@ carry the same license.
 | `Food_Delivery_Time` | OpenML 46928; from <https://www.kaggle.com/datasets/rajatkumar30/food-delivery-time> | Database Contents License (DbCL) v1.0 | Fetched |
 | `physiochemical_protein` | OpenML 46949; from <https://doi.org/10.24432/C5QW3H> | CC BY 4.0 | Fetched |
 | `diamonds` | OpenML 46923; from <https://github.com/tidyverse/ggplot2/blob/main/data-raw/diamonds.csv> | MIT License | Fetched |
+| `rdatasets`: 48 tables of R packages | github.com/vincentarelbundock/Rdatasets, one commit | Those of the packages, file by file in `sources.csv` | Fetched |
+| `cran`: 8 tables of R packages | github.com/cran, one commit a package | Those of the packages, in `sources.csv` | Fetched |
+| `casdatasets`: 3 insurance files | github.com/dutangc/CASdatasets | GPL (>= 2), of the package | Fetched |
+| `inla`: a map of cancer in Germany | github.com/hrue/r-inla | MIT, of the package | Fetched |
+| `tidytuesday`: board games, expeditions, hotels | github.com/rfordatascience/tidytuesday | None stated for the files | Fetched |
+| `openml-41021`: baseball seasons | OpenML 41021 | "Public", which names no license | Fetched |
+| `uci`: communities, posts, diabetes, news, students | archive.ics.uci.edu, sets 211, 368, 296, 332, 320 | CC BY 4.0 | Fetched |
+| `geoda`: homicides by county | geodacenter.github.io/data-and-lab | None stated | Fetched |
+| `cms`: dialysis, infections, readmissions, nursing homes, hospitals | data.cms.gov | US government work | Fetched |
+| `meps`: the 2022 medical expenditure panel | meps.ahrq.gov, HC-243 | US government work; its terms allow statistics only and forbid finding out who a person is | Fetched |
+| `msha`: mines, hours, accidents | arlweb.msha.gov | US government work | Fetched |
+| `countyhealth`: 2024 | countyhealthrankings.org | None found | Fetched |
+| `collisions`: Great Britain, 2023 | data.dft.gov.uk | Open Government Licence 3.0 | Fetched |
+| `nyc-bicycles`: counters | data.cityofnewyork.us, `uczf-rk3c`, `smn3-rzf9` | None stated | Fetched |
+| `nys-inspections`: food places | health.data.ny.gov, `cnih-y5dw` | None stated | Fetched |
+| `airbnb`: Chicago | insideairbnb.com | CC BY 4.0 | Fetched |
+| `openalex`: 1,000 articles of 2018, a sample we drew | api.openalex.org | CC0 | Fetched |
 
 ## Seeds
 

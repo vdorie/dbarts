@@ -188,10 +188,10 @@ if (downloaded("acic2016-lib", "aciccomp2016")) {
 # the list: 22 settings and 2,231 data sets, so 4,462 fits of a candidate and
 # the default, 32 hours at 10 seconds for 500 rows; 100 fits a version at the
 # quick size
-sets <- usualSets(full)[countSettings()]
+sets <- usualSets(full)[simulatedSettings()]
 near(length(sets), 22)
 near(sum(sets), 2231)
-units <- sum(sets * vapply(countSettings(), countRowsOf, 0) / 500)
+units <- sum(sets * vapply(simulatedSettings(), countRowsOf, 0) / 500)
 near(2 * units * 10 / 3600, 32, 0.5)
 near(sum(usualSets(quick)), 100)
 holds(identical(
@@ -414,7 +414,7 @@ for (name in c("linear", "additive")) {
 # 75 comparisons a pair, and the half-widths the design expects: with sds of .15
 # and .042, on 100 and on 77 sets, and on the grid's mean
 pairs <- countPairs("a")
-near(comparisonCount(countSettings(), pairs), 75)
+near(comparisonCount(simulatedSettings(), pairs), 75)
 halfWidths <- function(pairs) {
   at <- togetherAt(75 * pairs)
   c(
@@ -548,7 +548,7 @@ near(stillWorse(row("cover", 0, -0.02, 0.01, 0.95, 0.95)), 2)
 near(stillWorse(row("cover", 0, -0.02, 0.01, 0.97, 0.97)), 1)
 
 # The paragraph the design writes out, from the numbers in it.
-settings <- countSettings()
+settings <- simulatedSettings()
 percentRow <- function(setting, estimate, lo, hi, measure = "error") {
   ends <- log1p(c(estimate, lo, hi) / 100)
   row(measure, ends[1L], ends[2L], ends[3L], setting = setting)
@@ -848,7 +848,7 @@ would <- c(better = "a", worse = "b", mixed = "c", none = "d")
 p <- countProtocol("worse", hours = 40, would = would, page = "docs/x.md")
 holds(isCountProtocol(p) && !isCountProtocol(protocols[[1L]]))
 holds(setequal(names(p$arms), c("default", "worse")))
-near(length(p$arms$worse), 22)
+near(length(p$arms$worse), 22 + length(realSettings()))
 p <- countProtocol(
   "worse",
   hours = 40,
@@ -862,10 +862,14 @@ holds(setequal(
   c("default", "worse", "rate", "linear", "additive")
 ))
 holds("motor5k" %in% p$arms$default && identical(p$candidates, "worse"))
-# its jobs are the 22 settings of every arm, and nothing of the other sizes
+# its jobs are the 22 settings and the real outcomes of every arm, those of over
+# 5,000 training rows cut, and nothing of the other sizes
 protocols$`made-up` <- p
 jobs <- protocolJobs(NULL, "made-up", 2L)
-near(nrow(jobs), 5 * 2231)
+real <- jobs$problem %in% realNames()
+near(sum(!real), 5 * 2231)
+holds(setequal(jobs$problem[real], realSettings("real")))
+holds(max(vapply(unique(jobs$problem[real]), countRowsOf, 0)) == 5000)
 near(range(jobs$rep[jobs$problem == "contest-2"]), c(78, 154))
 holds(!"motor" %in% jobs$problem && "motor5k" %in% jobs$problem)
 # a full report of two candidates compared with each other, and a yardstick:
@@ -1003,4 +1007,6 @@ text <- printed(timingOfCounts(timed))
 # 100 sets of 216 and of 7.2 seconds
 holds(says("10000") && says("6.00") && says("6.2 core-hours"))
 holds(!says("0.123"))
+
+source(file.path(harnessDir(), "test-counts-real.R"))
 Sys.setenv(DBARTS_EVALUATION_DIR = suite)
