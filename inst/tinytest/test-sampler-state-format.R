@@ -1,8 +1,8 @@
 # The additive-by-name state format: setState reads per-chain blocks by
-# name behind an encoding
-# floor, so future additive versions still load, a genuinely older encoding is
-# refused, and a missing REQUIRED block is named. States are opaque R lists
-# with attributes, so these are pure attribute surgery (no C needed).
+# name, so a state with blocks a later release added still loads; an encoding
+# older or later than this version reads is refused, and a missing REQUIRED
+# block is named. States are opaque R lists with attributes, so these are pure
+# attribute surgery (no C needed).
 
 source(
   system.file("common", "friedmanData.R", package = "dbarts"),
@@ -29,12 +29,30 @@ state <- bartFit$fit$state
 expect_inherits(state, "bartcoreState")
 expect_equal(attr(state, "formatVersion"), 1L)
 
-# anti-orphan: a FUTURE additive version still loads. The floor is >=, and the
-# reader looks blocks up by name, so an unknown future block would just be
-# ignored - an additive release never orphans an older reader's states.
-future <- state
-attr(future, "formatVersion") <- 2L
-bartFit$fit$setState(future)
+# anti-orphan: a state with blocks and an attribute this version does not know
+# still loads and goes on with the same draws. What a later release adds raises
+# no version, and the reader looks blocks up by name.
+added <- state
+added[[1L]][["later.block"]] <- 1:3
+added[[1L]][["forests"]][[1L]][["later.block"]] <- "later"
+attr(added, "later.attribute") <- list(1)
+expect_true(bartFit$fit$setState(state))
+set.seed(3L)
+draws <- bartFit$fit$run(0L, 3L)
+expect_true(bartFit$fit$setState(added))
+set.seed(3L)
+expect_identical(bartFit$fit$run(0L, 3L), draws)
+bartFit$fit$setState(added)
+expect_equal(predict(bartFit, testData$x), preds)
+
+# a later VERSION is an encoding this one would misread: refused, naming both
+# versions, with the sampler as it was
+later <- state
+attr(later, "formatVersion") <- 2L
+expect_error(
+  bartFit$fit$setState(later),
+  pattern = "later version of dbarts \\(encoding version 2; .* up to 1\\)"
+)
 expect_equal(predict(bartFit, testData$x), preds)
 
 # floor: an encoding BELOW the floor is refused, naming both versions. 0 is
@@ -210,6 +228,19 @@ expect_error(revived$run(0L, 1L), pattern = "encoding version 0")
 expect_false(.Call(dbarts:::C_dbarts_bartcore_isValidPointer, revived$pointer))
 expect_identical(revived$state, stale)
 
+# a sampler saved by a later version is refused where it is first used, by
+# itself or as the donor of a warm start
+fromLater <- reloadOf(sampler.tx)
+later <- fromLater$state
+attr(later, "formatVersion") <- 2L
+fromLater$state <- later
+expect_error(fromLater$run(0L, 1L), pattern = "later version of dbarts")
+expect_error(
+  sampler.tx$installTrees(fromLater),
+  pattern = "later version of dbarts"
+)
+expect_identical(fromLater$state, later)
+
 # $setState's own dead-pointer branch is transactional the same way: after a
 # refused install the next revival resumes from the state that is still
 # stored, so the run after a refusal is bitwise the run without one
@@ -229,6 +260,8 @@ rm(
   sampler.tx,
   revived,
   stale,
+  fromLater,
+  later,
   refused.tx,
   draws.refused,
   clean.tx,

@@ -7765,10 +7765,12 @@ public:
   }
   SEXP require(const char* name) const {
     SEXP blockExpr = find(name);
-    if (Rf_isNull(blockExpr))
-      refuse(DBARTS_INVALID_ARGUMENT, "%s is missing required block '%s'",
-             source_, name);
+    if (Rf_isNull(blockExpr)) refuseMissing(name);
     return blockExpr;
+  }
+  [[noreturn]] void refuseMissing(const char* name) const {
+    refuse(DBARTS_INVALID_ARGUMENT, "%s is missing required block '%s'",
+           source_, name);
   }
   [[noreturn]] void refuseMalformed(const char* name) const {
     refuse(DBARTS_INVALID_ARGUMENT, "%s block '%s' is malformed", source_,
@@ -9053,7 +9055,9 @@ void computeWorkingResponse(AugmentationDistribution distribution,
 // block's encoding - one that cannot be expressed as a new name - bumps
 // both. RENAMING a block is such a change, and a silent one: the reader
 // would find the old name absent and default an OPTIONAL block rather than
-// error, leaving the amplitudes at their construction values.
+// error, leaving the amplitudes at their construction values. A version above
+// stateFormatVersion is therefore always an encoding this reader would
+// misread, and is refused as one below the floor is.
 //
 // No serialized format has ever shipped, so both numbers hold at 1 through
 // every change made before the first release, additive or not. After that
@@ -9076,8 +9080,9 @@ static const int minReadableStateFormatVersion = 1;
 
 // What the forests of a chain's "forests" are, by each one's "kind": a forest
 // of another kind is a new value of the block there, and a reader without it
-// refuses the state by that name. The variance forest is not among them: its
-// blocks are the chain's own.
+// refuses the state by that name. A kind of leaf added later takes a new value
+// too, not only a new block, which a reader without it would pass over. The
+// variance forest is not among them: its blocks are the chain's own.
 static const char* const meanForestKind = "mean";
 
 SEXP storeState(bartcore::SamplerBase& sampler) {
@@ -9560,10 +9565,15 @@ static StateAttributes openState(SEXP stateExpr, const char* argument,
     PROTECT(Rf_getAttrib(stateExpr, Rf_install("formatVersion")));
   int version = isCount(versionExpr) ? INTEGER(versionExpr)[0] : 0;
   UNPROTECT(1);
-  // An encoding floor, not an equality gate: a newer release's additive blocks
-  // are read by name and defaulted when absent, so a state written by any
-  // release at or past the floor loads; only a genuinely older, incompatible
-  // encoding is refused (registry rule at minReadableStateFormatVersion).
+  // A state is refused by its encoding, not by the release that wrote it:
+  // blocks a later release added raise no version and are passed over, so a
+  // version outside this range is one whose blocks would be misread (registry
+  // rule at stateFormatVersion).
+  if (version > stateFormatVersion)
+    refuse(DBARTS_INVALID_ARGUMENT,
+           "%s was written by a later version of dbarts (encoding version %d; "
+           "this one reads up to %d); update dbarts to use it",
+           source, version, stateFormatVersion);
   if (version < minReadableStateFormatVersion) {
     SEXP writerExpr = Rf_getAttrib(stateExpr, Rf_install("packageVersion"));
     refuse(DBARTS_INVALID_ARGUMENT,
@@ -9701,7 +9711,7 @@ static void readForestEntry(SEXP entryExpr, StateReading& reading,
              "cannot read", reading.source, kind);
   }
   if (!readForest(blocks, meanForestBlocks, reading, forest))
-    blocks.require(meanForestBlocks.live.variables);
+    blocks.refuseMissing(meanForestBlocks.live.variables);
   blocks.readNumber("k", forest.k);
   if (reading.continues) {
     // never installed, the sampler keeping its own; the engine judges them
@@ -9744,7 +9754,8 @@ static void readContinuation(const StateBlocks& blocks, size_t numRows,
     blocks.refuseMalformed("marked.rows");
   SEXP rngStateExpr = blocks.find("rng.state");
   if (!Rf_isNull(rngStateExpr)) {
-    if (!Rf_isInteger(rngStateExpr)) blocks.refuseMalformed("rng.state");
+    if (!Rf_isInteger(rngStateExpr) || Rf_xlength(rngStateExpr) == 0)
+      blocks.refuseMalformed("rng.state");
     const int* words = INTEGER(rngStateExpr);
     chain.rngState.resize(static_cast<size_t>(Rf_xlength(rngStateExpr)) *
                           sizeof(int));
@@ -10200,6 +10211,9 @@ static void relabelDonor(const DonorMaps& maps,
   relabeling.unseenCategories = maps.unseen;
 }
 
+/// What a refusal calls the state a warm start takes its trees from.
+static const char* const donorSource = "warm-start donor";
+
 /// Reads the donor \p stateExpr for a warm start into \p donor, on this
 /// sampler's columns: by \p maps, or by position where null. Its own chain
 /// count is honored, a short donor seeding many chains. \p leaves is the shape
@@ -10207,7 +10221,6 @@ static void relabelDonor(const DonorMaps& maps,
 /// leaves.
 static void readWarmStartState(SEXP stateExpr,
                                const StateAttributes& attributes,
-                               const char* source,
                                const bartcore::SamplerBase& sampler,
                                const DonorMaps* maps,
                                bartcore::SamplerStateData& donor,
@@ -10216,10 +10229,10 @@ static void readWarmStartState(SEXP stateExpr,
   const bartcore::ColumnStore& store = sampler.data();
   if (Rf_xlength(stateExpr) == 0)
     refuse(DBARTS_INVALID_ARGUMENT, "warm-start donor holds no chains");
-  readAttributes(attributes, source,
+  readAttributes(attributes, donorSource,
                  maps != nullptr ? maps->columns.size() : store.numPredictors,
                  donor);
-  StateReading reading{source, false,
+  StateReading reading{donorSource, false,
                        matchDonorColumns(donor.cutPoints, maps, store),
                        std::nullopt};
   readChains(stateExpr, store.numObservations, reading, donor);
@@ -10235,142 +10248,144 @@ bool installForests(bartcore::SamplerBase& sampler, SEXP donorStateExpr,
                     SEXP samplesExpr, SEXP mapsExpr,
                     const double* currentPredictors, bool force,
                     SEXP reportExpr) {
-  static const char* const source = "warm-start donor";
   const StateAttributes attributes =
-    openState(donorStateExpr, "'warm.start'", source);
+    openState(donorStateExpr, "'warm.start'", donorSource);
 
-  // every owner lives in this scope, closed before the Rf_error calls below
-  bartcore::WarmStartResult result = bartcore::WarmStartResult::ok;
-  {
-    bartcore::SamplerStateData donor;
-    bartcore::DonorLeafShape leaves;
-    DonorMaps maps;
-    bartcore::DonorRelabeling relabeling;
-    bool mapped = !Rf_isNull(mapsExpr);
-    if (mapped && !readDonorMaps(mapsExpr, sampler.data(),
-                                 sampler.shape().numLeafCovariates, maps))
-      refuseWarmStartMaps();
-    readWarmStartState(donorStateExpr, attributes, source, sampler,
-                       mapped ? &maps : nullptr, donor, leaves, relabeling);
+  bartcore::SamplerStateData donor;
+  bartcore::DonorLeafShape leaves;
+  DonorMaps maps;
+  bartcore::DonorRelabeling relabeling;
+  bool mapped = !Rf_isNull(mapsExpr);
+  if (mapped && !readDonorMaps(mapsExpr, sampler.data(),
+                               sampler.shape().numLeafCovariates, maps))
+    refuseWarmStartMaps();
+  readWarmStartState(donorStateExpr, attributes, sampler,
+                     mapped ? &maps : nullptr, donor, leaves, relabeling);
 
-    // Donor pool of (chain, slot): the donor's RECORDED draws, oldest first -
-    // the order predict and getTrees report, so 'samples' names the same draw
-    // they do - or each donor chain's live forest (slot -1) when it kept no
-    // trees, or kept a store nothing was recorded into.
-    std::vector<std::pair<size_t, int>> pool;
-    for (size_t dc = 0; dc < donor.chains.size(); ++dc) {
-      const bartcore::ForestStateData& f0 = donor.chains[dc].forests[0];
-      size_t capacity = !f0.savedTrees.empty() && !f0.trees.empty()
-        ? f0.savedTrees.size() / f0.trees.size() : 0;
-      size_t filled = donor.recordedDraws < capacity ? donor.recordedDraws
-                                                     : capacity;
-      if (filled > 0) {
-        size_t cursor = donor.currentSampleNum % capacity;
-        for (size_t i = 0; i < filled; ++i)
-          pool.emplace_back(dc, static_cast<int>(
-            (cursor + capacity - filled + i) % capacity));
-      } else {
-        pool.emplace_back(dc, -1);
-      }
-    }
-
-    size_t numChains = sampler.shape().numChains;
-    std::vector<std::pair<size_t, int>> sampleMap(numChains);
-    if (Rf_isNull(samplesExpr)) {
-      // spread the chains across the pool, so many chains from one donor
-      // draw overdispersed starts rather than the same forest
-      for (size_t c = 0; c < numChains; ++c)
-        sampleMap[c] = pool[(c * pool.size()) / numChains];
-    } else if (!Rf_isInteger(samplesExpr) ||
-               static_cast<size_t>(Rf_xlength(samplesExpr)) != numChains) {
-      refuse(DBARTS_INVALID_ARGUMENT,
-             "'samples' must be an integer vector, one per chain");
+  // Donor pool of (chain, slot): the donor's RECORDED draws, oldest first -
+  // the order predict and getTrees report, so 'samples' names the same draw
+  // they do - or each donor chain's live forest (slot -1) when it kept no
+  // trees, or kept a store nothing was recorded into.
+  std::vector<std::pair<size_t, int>> pool;
+  for (size_t dc = 0; dc < donor.chains.size(); ++dc) {
+    const bartcore::ForestStateData& f0 = donor.chains[dc].forests[0];
+    size_t capacity = !f0.savedTrees.empty() && !f0.trees.empty()
+      ? f0.savedTrees.size() / f0.trees.size() : 0;
+    size_t filled = donor.recordedDraws < capacity ? donor.recordedDraws
+                                                   : capacity;
+    if (filled > 0) {
+      size_t cursor = donor.currentSampleNum % capacity;
+      for (size_t i = 0; i < filled; ++i)
+        pool.emplace_back(dc, static_cast<int>(
+          (cursor + capacity - filled + i) % capacity));
     } else {
-      for (size_t c = 0; c < numChains; ++c) {
-        int idx = INTEGER(samplesExpr)[c];
-        if (idx < 1 || static_cast<size_t>(idx) > pool.size())
-          refuse(DBARTS_INVALID_ARGUMENT,
-                 "'samples' entries must index the donor pool");
-        sampleMap[c] = pool[static_cast<size_t>(idx) - 1];
-      }
-    }
-
-    // the snapshot that makes a refused install undoable allocates
-    bool altered = false;
-    bartcore::WarmStartReport report;
-    CapturedError installError;
-    if (!captureExceptions(installError, [&]() {
-          result = sampler.installForests(donor, sampleMap, currentPredictors,
-                                          force, &altered, &report, &leaves,
-                                          mapped ? &relabeling : nullptr);
-        }))
-      refuse(installError.status, "warm-start install failed: out of memory");
-    if (result == bartcore::WarmStartResult::ok) {
-      LOGICAL(VECTOR_ELT(reportExpr, 1))[0] = altered;
-      int* mean = INTEGER(VECTOR_ELT(reportExpr, 2));
-      int* variance = INTEGER(VECTOR_ELT(reportExpr, 3));
-      bool anyVariance = false;
-      for (size_t c = 0; c < numChains; ++c) {
-        int* counts = mean;
-        for (const bartcore::WarmStartTreeCounts* from :
-               {&report.mean[c], &report.variance[c]}) {
-          const size_t values[] = {from->offered, from->taken, from->moved,
-                                   from->cutBack, from->sideDropped,
-                                   from->singleLeaves};
-          for (size_t k = 0; k < 6; ++k)
-            counts[c + k * numChains] = static_cast<int>(values[k]);
-          counts = variance;
-        }
-        anyVariance = anyVariance || report.variance[c].offered > 0;
-      }
-      if (!anyVariance) SET_VECTOR_ELT(reportExpr, 3, R_NilValue);
-      INTEGER(VECTOR_ELT(reportExpr, 4))[0] =
-        (report.slopesLeftBehind ? 1 : 0) |
-        (report.slopesStartedAtZero ? 2 : 0);
-      INTEGER(VECTOR_ELT(reportExpr, 5))[0] =
-        report.dartStartedFresh ? 1 : report.dartLeftBehind ? 2 : 0;
-      INTEGER(VECTOR_ELT(reportExpr, 6))[0] =
-        report.varianceStartedFresh ? 1 : report.varianceLeftBehind ? 2 : 0;
+      pool.emplace_back(dc, -1);
     }
   }
+
+  size_t numChains = sampler.shape().numChains;
+  std::vector<std::pair<size_t, int>> sampleMap(numChains);
+  if (Rf_isNull(samplesExpr)) {
+    // spread the chains across the pool, so many chains from one donor
+    // draw overdispersed starts rather than the same forest
+    for (size_t c = 0; c < numChains; ++c)
+      sampleMap[c] = pool[(c * pool.size()) / numChains];
+  } else if (!Rf_isInteger(samplesExpr) ||
+             static_cast<size_t>(Rf_xlength(samplesExpr)) != numChains) {
+    refuse(DBARTS_INVALID_ARGUMENT,
+           "'samples' must be an integer vector, one per chain");
+  } else {
+    for (size_t c = 0; c < numChains; ++c) {
+      int idx = INTEGER(samplesExpr)[c];
+      if (idx < 1 || static_cast<size_t>(idx) > pool.size())
+        refuse(DBARTS_INVALID_ARGUMENT,
+               "'samples' entries must index the donor pool");
+      sampleMap[c] = pool[static_cast<size_t>(idx) - 1];
+    }
+  }
+
+  // the snapshot that makes a refused install undoable allocates
+  bartcore::WarmStartResult result = bartcore::WarmStartResult::ok;
+  bool altered = false;
+  bartcore::WarmStartReport report;
+  CapturedError installError;
+  if (!captureExceptions(installError, [&]() {
+        result = sampler.installForests(donor, sampleMap, currentPredictors,
+                                        force, &altered, &report, &leaves,
+                                        mapped ? &relabeling : nullptr);
+      }))
+    refuse(installError.status, "warm-start install failed: out of memory");
   switch (result) {
     case bartcore::WarmStartResult::ok:
       break;
     case bartcore::WarmStartResult::declined:
       return false;
     case bartcore::WarmStartResult::gridMismatch:
-      Rf_error("this sampler does not support the warm-start donor's "
-               "predictor structure (a categorical/continuous column "
-               "mismatch, or a malformed donor cut grid); its trees cannot "
-               "be remapped onto this cut grid");
+      refuse(DBARTS_INVALID_ARGUMENT,
+             "this sampler does not support the warm-start donor's "
+             "predictor structure (a categorical/continuous column "
+             "mismatch, or a malformed donor cut grid); its trees cannot "
+             "be remapped onto this cut grid");
     case bartcore::WarmStartResult::leafBlockMismatch:
-      Rf_error("malformed leaf parameters in warm-start donor");
+      refuse(DBARTS_INVALID_ARGUMENT,
+             "malformed leaf parameters in warm-start donor");
     case bartcore::WarmStartResult::varianceMismatch:
-      Rf_error("warm-start donor's variance trees cannot be installed on this "
-               "sampler's data (a scale leaf is not positive and finite, or a "
-               "flat tree failed to rebuild); the donor's variance surface is "
-               "incompatible with this sampler, and nothing was installed");
+      refuse(DBARTS_INVALID_ARGUMENT,
+             "warm-start donor's variance trees cannot be installed on this "
+             "sampler's data (a scale leaf is not positive and finite, or a "
+             "flat tree failed to rebuild); the donor's variance surface is "
+             "incompatible with this sampler, and nothing was installed");
     case bartcore::WarmStartResult::varianceSlotMismatch:
-      Rf_error("warm-start donor's saved variance buffer does not hold the "
-               "requested sample; a warm start from a saved sample installs "
-               "that sample's own scale surface, and this donor's is missing "
-               "or does not match its variance forest");
+      refuse(DBARTS_INVALID_ARGUMENT,
+             "warm-start donor's saved variance buffer does not hold the "
+             "requested sample; a warm start from a saved sample installs "
+             "that sample's own scale surface, and this donor's is missing "
+             "or does not match its variance forest");
     case bartcore::WarmStartResult::shapeMismatch:
-      Rf_error("warm-start donor is not shape-compatible with this sampler "
-               "(number of forests or predictors differ, the donor's kept "
-               "draws do not match its tree count, or its DART weights are "
-               "not one per predictor)");
+      refuse(DBARTS_INVALID_ARGUMENT,
+             "warm-start donor is not shape-compatible with this sampler "
+             "(number of forests or predictors differ, the donor's kept "
+             "draws do not match its tree count, or its DART weights are "
+             "not one per predictor)");
     case bartcore::WarmStartResult::rebuildFailed:
-      Rf_error("warm-start donor's trees cannot be rebuilt on this sampler's "
-               "data (a donor tree no longer routes onto the current "
-               "predictors); nothing was installed");
+      refuse(DBARTS_INVALID_ARGUMENT,
+             "warm-start donor's trees cannot be rebuilt on this sampler's "
+             "data (a donor tree no longer routes onto the current "
+             "predictors); nothing was installed");
     case bartcore::WarmStartResult::valueMismatch:
-      Rf_error("warm-start donor holds a value this sampler cannot run from: "
-               "sigma must be positive and finite, k not negative, the DART "
-               "split weights finite, not negative and not all zero, the "
-               "DART concentration positive and finite, and the response "
-               "transform finite; nothing was installed");
+      refuse(DBARTS_INVALID_ARGUMENT,
+             "warm-start donor holds a value this sampler cannot run from: "
+             "sigma must be positive and finite, k not negative, the DART "
+             "split weights finite, not negative and not all zero, the "
+             "DART concentration positive and finite, and the response "
+             "transform finite; nothing was installed");
   }
+
+  LOGICAL(VECTOR_ELT(reportExpr, 1))[0] = altered;
+  int* mean = INTEGER(VECTOR_ELT(reportExpr, 2));
+  int* variance = INTEGER(VECTOR_ELT(reportExpr, 3));
+  bool anyVariance = false;
+  for (size_t c = 0; c < numChains; ++c) {
+    int* counts = mean;
+    for (const bartcore::WarmStartTreeCounts* from :
+           {&report.mean[c], &report.variance[c]}) {
+      const size_t values[] = {from->offered, from->taken, from->moved,
+                               from->cutBack, from->sideDropped,
+                               from->singleLeaves};
+      for (size_t k = 0; k < 6; ++k)
+        counts[c + k * numChains] = static_cast<int>(values[k]);
+      counts = variance;
+    }
+    anyVariance = anyVariance || report.variance[c].offered > 0;
+  }
+  if (!anyVariance) SET_VECTOR_ELT(reportExpr, 3, R_NilValue);
+  INTEGER(VECTOR_ELT(reportExpr, 4))[0] =
+    (report.slopesLeftBehind ? 1 : 0) |
+    (report.slopesStartedAtZero ? 2 : 0);
+  INTEGER(VECTOR_ELT(reportExpr, 5))[0] =
+    report.dartStartedFresh ? 1 : report.dartLeftBehind ? 2 : 0;
+  INTEGER(VECTOR_ELT(reportExpr, 6))[0] =
+    report.varianceStartedFresh ? 1 : report.varianceLeftBehind ? 2 : 0;
   return true;
 }
 

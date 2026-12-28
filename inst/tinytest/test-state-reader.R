@@ -276,6 +276,15 @@ refusedBy(
   function(state) withBlock(state, "dart.updates.skipped", -1L),
   "dart.updates.skipped"
 )
+# a restore alone reads the generator. A plain build that lets an empty one by
+# installs it and keeps the sampler's own stream; one under the
+# undefined-behavior sanitizer stops there, on a copy from a null pointer
+refusedBy(
+  "gaussian",
+  function(state) withBlock(state, "rng.state", integer()),
+  "rng.state",
+  warm = FALSE
+)
 refusedBy(
   "drawnK",
   function(state) withBlock(state, "k", c(1, 2), TRUE),
@@ -314,6 +323,10 @@ said <- list(
     "kind",
     "scale",
     TRUE
+  ),
+  "%s was written by a later version of dbarts (encoding version 2; this one reads up to 1); update dbarts to use it" = withAttribute(
+    "formatVersion",
+    2L
   ),
   "%s chain holds no forests" = withBlock(state, "forests", list()),
   "%s is missing required block 'forests'" = withBlock(state, "forests", NULL),
@@ -355,14 +368,20 @@ expect_identical(
   answer(sampler, restore(notLists), "chain"),
   "bartcore state is missing required block 'forests'"
 )
-# an old encoding, and an object of the class that is no list
-old <- withAttribute("formatVersion", NULL)
+# an old encoding, as which no version or a damaged one reads, and an object of
+# the class that is no list
 for (install in list(restore, start)) {
-  expect_true(grepl(
-    "encoding version 0 (written by dbarts ",
-    answer(sampler, install(old), "version"),
-    fixed = TRUE
-  ))
+  for (version in list(NULL, 0L, -1L, NA_integer_, 1, integer(), c(1L, 1L))) {
+    old <- withAttribute("formatVersion", version)
+    expect_true(
+      grepl(
+        "encoding version 0 (written by dbarts ",
+        answer(sampler, install(old), "version"),
+        fixed = TRUE
+      ),
+      info = deparse(version)
+    )
+  }
   expect_true(grepl(
     "must be a bartcore state object",
     answer(sampler, install(structure(1, class = "bartcoreState")), "class"),

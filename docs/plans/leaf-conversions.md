@@ -156,8 +156,9 @@ Messages, exact; `<caller>` is `$setResponse`, `$setOffset`, `dbarts_sampler_set
 - State format: no new block and no version change. The scale block may now hold `NA`; a build before this
   refuses such a state, which the rule at [`stateFormatVersion`](../../src/R_interface_bartcore.cpp) allows
   before the first release.
-- The two lines the mutation battery anchors in the warm-start reader
-  ("malformed parameters in warm-start donor") stay as they are.
+- The two lines the mutation battery then anchored in the warm-start reader stayed as they were. One
+  reader has since taken their place, and the battery anchors its checks of a count and of a block of one
+  number ([`isCount`, `readNumber`](../../src/R_interface_bartcore.cpp)).
 
 ## Steps
 

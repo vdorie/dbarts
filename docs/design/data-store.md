@@ -518,11 +518,12 @@ container parses from one body.
 
 State blocks are read BY NAME and defaulted when absent
 ([`setState`](../../src/R_interface_bartcore.cpp)): a newer release's additive blocks load
-into an older reader, and only an encoding below
-`minReadableStateFormatVersion` is refused. Preserve that when you add a
-block - name it, default it, do not reorder. Predictors are not serialized
-in state; `getPointer()` re-creation rebuilds the store from the stored
-data object (the CSC precedent), which is why CSC samplers save/load
+into an older reader. An encoding below `minReadableStateFormatVersion` is
+refused, and so is one above `stateFormatVersion`: an added block never raises
+the version, so a later one is an encoding this reader would misread. Preserve
+that when you add a block - name it, default it, do not reorder. Predictors
+are not serialized in state; `getPointer()` re-creation rebuilds the store from
+the stored data object (the CSC precedent), which is why CSC samplers save/load
 without resident raw.
 
 ## Where deeper detail lives

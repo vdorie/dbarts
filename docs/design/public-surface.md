@@ -205,9 +205,11 @@ pooled categoricals) is refused NAMING the block when the sampler needs it
 but the state omits it. A latent block is not such a block: a state without
 one, as a gaussian state is, is not refused by a binary sampler for lacking
 it. The stamp stays for provenance and as
-the floor's input; a state at or past the floor loads, only a genuinely older
-encoding is refused. Pre-1.0 states are not a compat target and cannot even
-structurally reach the by-name reader (they lack the forests block).
+the floor's input; a state at or past the floor loads up to this reader's own
+version, and a genuinely older encoding is refused. So is a later one
+(2026-12-28): by the rule above it is never an additive one. Pre-1.0 states are
+not a compat target and cannot even structurally reach the by-name reader (they
+lack the forests block).
 The rule governs the TOP-LEVEL ATTRIBUTES on the same terms - they are read
 by name too, and an unknown one is ignored - so a state may carry an attribute this version does not read: `weights.digest` (2026-08-24,
 weighted-logistic.md), `weights.zero` (2026-10-06, the same document) and `survival.digest`
