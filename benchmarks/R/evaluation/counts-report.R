@@ -6,7 +6,7 @@
 # coverage and the log score; the error and the coverage of the average rate
 # ratio where there is a treatment; and the mean log ratio of errors over the
 # nine settings of the grid. The intervals of all pairs of a study hold together
-# at 95 percent (Bonferroni).
+# at 95 percent (Bonferroni). The real sets are in counts-report-real.R.
 
 ## --------------------------------------------------------- the comparisons
 
@@ -189,6 +189,8 @@ countScores <- c(
   c("divergence", "crps", "count.cover", "invShape.bias"),
   c("ratio.error", "ratio.cover", "ratio.cover90", "ratio.width"),
   c("gap.error", "gap.cover", "gap.cover90", "gap.width"),
+  # a dead process leaves no numbers of rows
+  c("n", "tested"),
   paste0("rowRatio.", c("rmse", "cover", "cover90", "width", "bias"))
 )
 
@@ -707,12 +709,13 @@ measureTable <- function(d, measure) {
 
 # Every arm by itself in each setting, the yardsticks too: the means over data
 # sets with their Monte Carlo errors, those of an effect's error as the root
-# mean square.
+# mean square. Splits of one real set overlap, so their means are without.
 ownColumns <- list(
   leading = c(
     c("rmse", "cover", "width", "logScore", "divergence")
   ),
   beside = c("bias", "count.rmse", "crps", "count.cover"),
+  real = c("logScore", "crps", "count.cover"),
   shape = c("invShape.bias", "invShape.cover"),
   effects = c("ratio.error", "ratio.cover", "ratio.width"),
   effectsBeside = c(
@@ -721,7 +724,7 @@ ownColumns <- list(
   )
 )
 
-ownTable <- function(results, settings, columns) {
+ownTable <- function(results, settings, columns, errors = TRUE) {
   columns <- intersect(columns, names(results))
   lines <- list()
   for (name in settings) {
@@ -734,6 +737,8 @@ ownTable <- function(results, settings, columns) {
           v <- s[[column]][!is.na(s[[column]])]
           if (length(v) < 2L) {
             ""
+          } else if (!errors) {
+            sprintf("%.4g", mean(v))
           } else if (column %in% c("ratio.error", "gap.error")) {
             withError(rootMeanSquareOver(v))
           } else if (column %in% c("ratio.cover", "gap.cover")) {
@@ -937,7 +942,7 @@ plotCounts <- function(d, path) {
 
 # Said in every report.
 countLimits <- c(
-  "The list leaves out: models for series, for repeated units and for files",
+  "The simulated settings leave out: models for series, for repeated units and for files",
   "whose rows depend on the count; thousands of small related fits; averages",
   "in the thousands; counts less scattered than Poisson; counts written as",
   "classes. In `contest` the step from the 2016 contest's responses to log",
@@ -1008,13 +1013,14 @@ reportCounts <- function(option, size) {
     question,
     protocol,
     path,
-    earlierReal(log)
+    setdiff(earlierReal(log), question)
   )
 }
 
-# The earlier studies that used the real sets.
+# The studies in the log that compared versions on the real sets.
 earlierReal <- function(log) {
-  unique(log$question[log$real == "yes" & log$size %in% countSizes])
+  compared <- countSizes[c("quick", "full")]
+  unique(log$question[log$real == "yes" & log$size %in% compared])
 }
 
 # `results` holds the fits of a whole question and `rates` the constant rates of
@@ -1029,6 +1035,8 @@ countsReport <- function(
   earlier = character()
 ) {
   settings <- intersect(names(countProblems), results$problem)
+  real <- intersect(settings, realNames())
+  settings <- setdiff(settings, real)
   yardsticks <- intersect(c("rate", "linear", "additive"), results$arm)
   candidates <- if (is.null(protocol)) {
     setdiff(unique(results$arm), c("default", yardsticks))
@@ -1061,12 +1069,28 @@ countsReport <- function(
   }
   buildsReport(results)
   cat("\nEarlier studies that used the real sets:", lostOrNone(earlier), "\n")
+  if (length(real) > 0L) {
+    facts <- realFacts(real)
+    cat(
+      sum(facts$earlier),
+      "of the",
+      nrow(facts),
+      "real outcomes were used in a study before this list.\n"
+    )
+  }
 
   cat("\nFailures\n")
-  failuresTable(results, settings)
+  failuresTable(results, c(settings, real))
   scored <- standInRates(results, rates)
+  both <- results
+  results <- both[both$problem %in% settings, ]
+  onReal <- both[both$problem %in% real, ]
   d <- compareCounts(scored, pairs, settings)
   finishedTable(results, d)
+  if (length(real) > 0L) {
+    onSources <- compareReal(scored[scored$problem %in% real, ], pairs, facts)
+    finishedReal(onReal, pairs, facts)
+  }
 
   cat("\nWhat was found\n")
   for (i in seq_len(nrow(pairs))) {
@@ -1077,6 +1101,13 @@ countsReport <- function(
       chainsText(results, arm, against),
       timeText(results, arm, against)
     )
+    if (length(real) > 0L) {
+      paragraph(
+        realText(onSources[[i]]),
+        chainsText(onReal, arm, against),
+        timeText(onReal, arm, against)
+      )
+    }
   }
   if (which == "full") {
     paragraph(bestText(d, candidates, among))
@@ -1103,7 +1134,17 @@ countsReport <- function(
     )
   }
 
-  cat("\nReal outcomes: none are in the list yet\n")
+  if (length(real) > 0L) {
+    cat("\nReal outcomes: log score a count, the mean over splits\n")
+    realTables(onSources)
+    if (!is.null(path)) {
+      path <- sub("[.]pdf$", "-real.pdf", path)
+      plotReal(onSources, path)
+      cat("\nFigure:", path, "\n")
+    }
+  } else {
+    cat("\nReal outcomes: this size has none\n")
+  }
 
   cat("\nEffects\n")
   for (i in seq_len(nrow(pairs))) {
@@ -1117,13 +1158,13 @@ countsReport <- function(
   ownTable(scored, effects, ownColumns$effects)
 
   cat("\nTime: mean processor seconds of a fit\n")
-  timeTable(results, settings)
+  timeTable(both, c(settings, real))
 
   cat(
     "\nChains: median over fits, worst; the share, of rows for f and of fits",
     "for the others, not below an R-hat of 1.01 with over 400 draws\n"
   )
-  chainsTable(results, settings)
+  chainsTable(both, c(settings, real))
 
   cat("\nBeside: secondary\n")
   ownTable(scored, settings, ownColumns$beside)
@@ -1138,6 +1179,12 @@ countsReport <- function(
   cat("\n")
   ownTable(scored, effects, ownColumns$effectsBeside)
   cat("\n")
+  if (length(real) > 0L) {
+    cat("On the real sets, secondary: means over splits\n")
+    ownTable(scored, real, ownColumns$real, FALSE)
+    cat("\n")
+    paragraph(realLimits)
+  }
   paragraph(countLimits)
   invisible(d)
 }
@@ -1151,43 +1198,90 @@ sameData <- function(results) {
 }
 
 # The seconds of one fit of each setting, and what a study would take: the
-# number a protocol's `hours` rests on. No score is printed.
+# number a protocol's `hours` rests on. No score is printed. The real outcomes
+# are put together by their training rows, since time also tells the size of the
+# counts, which whoever writes a protocol should not learn outcome by outcome.
 timingOfCounts <- function(results) {
   results <- results[order(match(results$problem, names(countProblems))), ]
-  rows <- vapply(results$problem, countRowsOf, 0)
-  sets <- vapply(
-    countSizes[c("quick", "full")],
-    function(size) usualSets(size)[results$problem],
-    numeric(nrow(results))
-  )
-  sets <- matrix(sets, ncol = 2L)
-  hours <- sets[, 2L] * (results$cpu + results$scoring) / 3600
-  lines <- lapply(seq_len(nrow(results)), function(i) {
-    r <- results[i, ]
+  results$rows <- vapply(results$problem, countRowsOf, 0)
+  results$sets <- usualSets(countSizes[["full"]])[results$problem]
+  results$hours <- results$sets * (results$cpu + results$scoring) / 3600
+  real <- results$problem %in% realNames()
+  simulated <- results[!real, ]
+  lines <- lapply(seq_len(nrow(simulated)), function(i) {
+    r <- simulated[i, ]
     c(
       labelsOf(r$problem),
       r$arm,
       if (r$status == "ok") "" else "failed",
-      format(rows[i]),
+      format(r$rows),
       sprintf("%.1f", r$cpu),
-      sprintf("%.1f", r$cpu / rows[i] * 500),
+      sprintf("%.1f", r$cpu / r$rows * 500),
       sprintf("%.1f", r$scoring),
-      sprintf("%.2f", hours[i])
+      sprintf("%.2f", r$hours)
     )
   })
-  printLines(
-    lines,
-    c(
-      c("setting", "arm", "", "rows", "seconds", "for 500 rows"),
-      c("scoring it", "hours, all its sets")
+  if (length(lines) > 0L) {
+    printLines(
+      lines,
+      c(
+        c("setting", "arm", "", "rows", "seconds", "for 500 rows"),
+        c("scoring it", "hours, all its sets")
+      )
     )
-  )
+    for (arm in unique(simulated$arm)) {
+      at <- simulated$arm == arm
+      cat(sprintf(
+        "%s: %.1f core-hours for the full study's simulated fits, one version\n",
+        arm,
+        sum(simulated$hours[at], na.rm = TRUE)
+      ))
+    }
+  }
+  if (any(real)) {
+    timingOfReal(results[real, ])
+  }
+}
+
+timingOfReal <- function(results) {
+  bands <- c(0, 500, 1000, 2500, 5000, realTraining, Inf)
+  below <- format(bands[-1L], big.mark = ",", trim = TRUE)
+  names <- c(paste("under", below[-length(below)]), below[5L])
+  band <- cut(results$rows, bands, names, right = FALSE)
   for (arm in unique(results$arm)) {
-    at <- results$arm == arm
+    lines <- list()
+    for (b in levels(droplevels(band))) {
+      r <- results[band == b & results$arm == arm, ]
+      lines[[length(lines) + 1L]] <- c(
+        b,
+        format(nrow(r)),
+        format(sum(r$status != "ok")),
+        sprintf("%.0f", mean(r$rows)),
+        sprintf("%.1f", mean(r$cpu, na.rm = TRUE)),
+        sprintf("%.1f", 500 * sum(r$cpu, na.rm = TRUE) / sum(r$rows)),
+        sprintf("%.1f", mean(r$scoring, na.rm = TRUE)),
+        sprintf("%.2f", sum(r$hours, na.rm = TRUE))
+      )
+    }
+    cat("\nReal outcomes under ", arm, ", by training rows\n", sep = "")
+    printLines(
+      lines,
+      c(
+        c("rows", "outcomes", "failed", "mean rows", "seconds"),
+        c("for 500 rows", "scoring it", "hours, all splits")
+      )
+    )
+    r <- results[results$arm == arm, ]
+    short <- r$hours * pmin(1, cutTraining / r$rows)
     cat(sprintf(
-      "%s: %.1f core-hours for the full study's simulated fits, one version\n",
+      paste(
+        "%s: %.1f core-hours for the full study's real sets, one version; about",
+        "%.1f with at most %s rows to train, if time grows as rows do\n"
+      ),
       arm,
-      sum(hours[at], na.rm = TRUE)
+      sum(r$hours, na.rm = TRUE),
+      sum(short, na.rm = TRUE),
+      format(cutTraining, big.mark = ",")
     ))
   }
 }
