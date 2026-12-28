@@ -268,12 +268,23 @@ Reported everywhere:
 | Yes/no outcomes | known truth: RMSE and coverage of the probability; real: log loss on test rows | Brier score; AUC, only to compare with published tables | Gelman 2008, 5.2; Gneiting and Raftery 2007; Erickson 2025 (AUC). Known truth: the first row carried over, ours |
 | Treatment effects | average effect: RMSE in sd of y, and coverage; individual effects: RMSE within the sample, and coverage | bias; length; population average where rows are drawn from a known population | Hill 2011, 4.3; Dorie 2019, 6; Hahn 2020, Tables 2 and 3 |
 | Inside a larger model | average effect: RMSE and coverage; the same per group | length; error and coverage of the group sd (ours) | Dorie and others 2022, 7 |
-| Counts | log score on test rows | CRPS; predictive coverage | Gneiting and Raftery 2007; choice ours |
+| Counts, known mean | f is the log of the expected count at exposure 1. RMSE of its posterior mean, its coverage, and the log score of new counts; all at 1,000 new rows | the log score's distance from that of the true distribution; bias; interval width; RMSE of the expected count; bias and coverage of 1/shape; CRPS; predictive coverage | Wood 2016, 6; Klein 2015, 4.1; Krueger 2021, 2.2 and 4; Kowal and Canale 2020, A.1; Lloyd-Smith 2007 |
+| Counts, real | log score on test rows | CRPS; predictive coverage | Kowal and Canale 2020, 5; Murray 2017, 5.2; Czado 2009 |
+| Counts, treatment effects | the log ratio of the mean expected counts, treated over untreated, averaged over the rows the source design averages over: RMSE and coverage | bias; length; the same for the difference in mean expected counts; each row's log ratio, RMSE and coverage | Qu 2024, Table A2; Hill 2011 and Yadlowsky 2021 (each row) |
 
 - The average effect is the one the source design scores (whole sample or the
   treated), and its truth is the quantity the interval is for. Its interval is
   the one `summary()` prints, mean plus or minus 1.96 sd (Hill 2011);
   equal-tailed beside.
+- Counts: all lines on them are for choosing among versions by estimates and
+  forecasts at the shipped run length. Mixing and speed get sets of their own.
+- Counts. The log score averages the probability of the count over the draws,
+  then takes the log (Krueger 2021). Arms are compared by its difference.
+  Predictive coverage is Czado's (2009, 2.1): the mean of the nonrandomized
+  transform at .975 less that at .025. Effects are log ratios, not in sd of y,
+  with equal-tailed intervals. A failed fit gets the result of a constant rate
+  (a negative binomial without predictors); beside it stands the comparison
+  where both arms finished (Gijsbers 2024, 5.1.3).
 - Monte Carlo error (Morris 2019, Table 6). Quantities first averaged over rows:
   sd over data sets / sqrt(count), on paired differences between arms; where the
   data sets run through a list of settings, equal weight to each setting and the
@@ -289,14 +300,37 @@ Reported everywhere:
 - Across real data sets, the data set is the unit (Boulesteix 2015): show every
   set, then the mean log ratio with its t interval; beside it the interval from
   resampling data sets (Zhao 2026) and Wilcoxon's signed-rank test (Demsar 2006).
+- Real sets of counts are chosen by the rule in the evaluation suite. The
+  difference in log score takes the place of the log ratio. Rows of one unit
+  stay on one side of a split (Roberts 2017). Outcomes that share rows are
+  averaged first and count as one set (ours). Sets of 500 training rows or
+  more (Erickson 2025, B.1) are put together, and the smaller ones by
+  themselves. Better or worse is written only from the larger sets' mean and
+  from single outcomes; name each where an arm did worse (Murray 2017, 5.1).
 - No pass marks. We found no published size of loss that is too much. Give the
   estimate, its interval and the largest loss the interval still allows. Never
   write "the same" or "no difference".
+- Counts: no word for a study or an arm as a whole. Say which arm did better or
+  worse, on which measure, in which setting, by how much, with the interval
+  (Siepe 2024). Those words are for intervals that leave out zero, held together
+  by Bonferroni over the comparisons the plan names; for coverage the arm farther
+  from nominal did worse if its own interval leaves out nominal too (ours). Else
+  "no difference detected", with what the interval allows. A setting that did
+  worse stands in the same paragraph as the mean.
+- Counts, several candidates: any number, named beforehand, all on the same data
+  sets. Each is compared with the default; with each other only if the study is
+  also to choose among them (Demsar 2006, 3.2.2). One Bonferroni correction
+  covers all pairs; state the number tried. This replaces "one main comparison".
 
 How long a chain runs:
 
 - Default runs use the shipped chains and draws and are never extended or
   dropped: they are what users get.
+- Counts, choosing among versions: no long runs, so skip the other bullets. As a
+  caution, not a pass mark, report R-hat and effective draws (Vehtari 2021) from
+  the default runs, for the shape, f at the new rows and every effect scored.
+  Give the share that misses the advice there; if above zero, say that the chains
+  may have shaped the result, not that a longer run helps (Tan 2024, L.3).
 - Long runs, on 10 data sets of each of four problems, for both main arms at 1,
   2, 4, 8 and 16 times the shipped warm-up and kept draws, show whether a
   difference belongs to the model or to short chains. Every length is run and
@@ -317,6 +351,8 @@ How many repetitions a study runs:
 - One extension is allowed, if the plan names it: when the spread turns out
   larger than planned, recompute the count from the spread alone, without
   looking at which arm leads (Lakens 2022, internal pilot).
+- Counts, choosing among versions: no extension. Numbers of data sets change only
+  between studies, from the spreads earlier ones printed (Morris 2019, 5.3).
 - No stopping or adding because of the result: it biases the estimate (Pawel
   2023). A study that must stop on the result fixes its looks and error rate
   beforehand (Lakens 2022).
