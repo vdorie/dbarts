@@ -4711,7 +4711,10 @@ hazardSurvivalProbabilities <- function(
       offset <- predictTermOffset(object$fit$data, newdata, offset)
       n <- nrow(newdata)
       subjectNames <- observationRowNames(newdata)
-      bigX <- newdata[rep(seq_len(n), times = K), , drop = FALSE]
+      bigX <- keepAtRows(
+        newdata[rep(seq_len(n), times = K), , drop = FALSE],
+        newdata
+      )
       bigX[["period"]] <- rep(seq_len(K), each = n)
     } else {
       offset <- predictTermOffset(object$fit$data, newdata, offset)
