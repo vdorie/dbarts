@@ -675,7 +675,7 @@ for (i in seq_len(n.burn + n.keep)) {
 
     \strong{What the fresh draws cost.} They cost extra time only at large shapes. A row's shape is its weight. For a \code{binomial} row, multiply the weight by the trials. For an \code{nbinom} row, multiply it by \eqn{y_i + r}{y_i + r}.
 
-    Below a shape of 1,000 or above 1,000,000, every row is drawn fresh anyway. Between them, so is a row whose log-odds are 2.25 or more in size, unless it expects more than about 75 of its rarer outcome plus 1 for every 80 units of shape. For the others, a fresh draw takes about 40 to 60 nanoseconds per unit of shape while the log-odds are under 2.25 in size, and less beyond. Under 2.25, that is about 2 to 3 times as long as the step at a shape of 2,000, and about 8 to 10 times at 10,000.
+    Below a shape of 1,000 or above 1,000,000, every row is drawn fresh anyway. Between them, so is a row whose log-odds are 2.25 or more in size, unless it expects more than about 75 of its rarer outcome plus 1 for every 80 units of shape. For the others, a fresh draw takes about 40 to 60 nanoseconds per unit of shape while the log-odds are under 2.25 in size, and less beyond. Under 2.25, that is about 2 to 2.5 times as long as the step at a shape of 2,000, and about 8 to 10 times at 10,000.
 
     Over a whole run the difference can be much smaller, because some sweeps draw every row fresh even with this off. An \code{nbinom} sampler that estimates its \eqn{r} does so on every sweep. A \code{logistic} or \code{binomial} sampler usually does so on about one sweep in four, when it rescales its trees and \code{k} together. Over a long run, its sweeps then take at most about 4 times as long with this on.
 

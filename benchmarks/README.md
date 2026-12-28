@@ -105,36 +105,38 @@ Times, per cell (b, |psi|), the ways to draw a row's Polya-Gamma latent PG(b, ps
 PG(1, psi) draws; one rejection draw of the whole shape; the sum of rejection draws of the shape's pieces; and the
 accept-or-keep step in a running chain with the row's cache. The rule's edges (kRejectionAbsPsi and kPieceSize in
 src/bartcore/pgdraw.hpp, kStepShapeFloor and stepPieces in src/bartcore/pgstep.hpp) are read off these. Shapes from 1
-to 1e6, at |psi| from 0 to 6 and at the |psi| that give one rejection draw a log mean tries, b log1p(e^-|psi|), of 0.01
+to 1e6, at |psi| from 0 to 8 and at the |psi| that give one rejection draw a log mean tries, b log1p(e^-|psi|), of 0.01
 to 3; each cell the least of 5 rounds, the ways taken in turn. With `levels` it times instead the evaluator's levels at
 the mean in the order 0, 1, 2 against 2, 0, 1, on shapes 1e5 to 1e7.
 
     cd benchmarks/kernels && make pg_region && ./pg_region 0.05 && ./pg_region 0.3 levels
 
-Microseconds a row on an AMD Ryzen 7 3700X, GCC 13.3, -O2, one core. The pieces and, past |psi| 0, the step are timed over
-rows whose shapes and log-odds lie close about the cell's, each row's log-odds moving a little between its steps as they do
-in a fit; the step's times are within 3 percent of those at the held log-odds this kernel takes:
+Microseconds a row on an AMD Ryzen 7 3700X, GCC 13.3, -O2, one core, 0.05 seconds a measurement, nothing else running;
+an earlier run, partly beside one other job, was within 3 percent of 97 in 100 of the times:
 
-              units at |psi|                      pieces at |psi|                               step at |psi|
-    b               0    2.5      2.5   3.25    4.5      6      8        0    2.5   3.25    4.5      6      8
-    1000         43.3   58.7     38.7   18.2   3.58   0.77   0.14     50.1     53   57.6   51.5     56     63
-    2000         86.4    117     79.2   37.7   7.15   1.48   0.22     43.6     50   49.2   52.6   60.4     68
-    5000          219    293      191   89.8   17.6   3.62   0.52     44.7   50.6   55.1   60.1   69.9   79.6
-    10000         432    585      388    185   35.5   7.41   1.02     51.2   60.7   66.4   73.2   86.8    109
-    50000        2158   2925     1929    935    176   36.2    4.9     80.7    135    165    213    267    407
-    100000       4321   5848     3848   1833    358   71.6     10      137    255    326    415    609   1089
-    1000000     43190  58557    37179  18827   3514    722     99     2296   5448   8285  15066  11506   8292
+              units at |psi|                 pieces at |psi|                        step at |psi|
+    b               0     2.5     2.5    3.25     4.5       6       8       0     2.5    3.25     4.5       6       8
+    1000         43    58.4    39.1    18.7    3.67   0.769   0.141    50.1    53.1    56.8      51    55.4    62.2
+    2000         86     117    78.3    37.4     7.3    1.53   0.227    43.4      49    48.2    52.1    60.5    67.1
+    5000        215     292     194    93.9    18.2    3.77   0.534    44.1    49.2      55    59.7    69.3    79.2
+    10000       431     583     391     187    36.4    7.52    1.05    51.2    59.9    66.1    72.8    85.3     108
+    50000      2157    2912    1954     937     181    37.5    5.14    80.5     133     162     216     264     392
+    100000     4305    5820    3906    1868     363    75.2    10.2     137     253     325     407     601    1200
+    1000000   43025   58288   39078   18793    3636     751     101    2284    5404    8207   14731   11527    8093
 
-- The step meets the units at shapes of about 1,000 to 1,100 at |psi| 0, so it starts at 1,000.
-- A piece costs 0.07 to 0.12 microseconds, one or two units, whatever its shape, since the test in plain doubles settles
-  nearly every try at its size. Smaller pieces are more draws and larger ones more tries: over sweeps of 5,000 rows of
-  spread shapes and log-odds, sizes b e^-|psi| of 0.15 to 0.4, 0.25 was the best of five or within 6 percent of the units'
-  time of the best, but at shapes of 2.5 and 3 just past the edge, by at most 0.04 microseconds a row.
-- In the same sweeps the pieces win from |psi| 2.25 to 2.5 at all 11 shapes timed, 1.5 to 200, by 3 to 26 percent of the
-  row's time, and lose from 2 to 2.25 at all 11, by 2 to 22.
-- The pieces meet the step at about 500 of them at shapes to 5,000, 770 at 10,000, 5,000 at 100,000 and 100,000 at 1e6. The
-  limit of 400 + b / 20 leaves 14 of 306 cells, shapes 1,000 to 1e6 and |psi| 2.3 to 10, more than 5 percent slower than
-  the faster of the two: the worst takes 2.6 times as long, at 1e6 and |psi| 4.25.
+- The step meets the units at a shape of about 1,100 at |psi| 0, so it starts at 1,000.
+- A piece costs 0.07 to 0.13 microseconds, one or two units, whatever its shape, since the test in plain doubles settles
+  nearly every try at its size.
+- At |psi| 2 the pieces take 1.1 to 1.2 times as long as the units at shapes over 1; at 2.25 they take 0.83 to 1 times as
+  long, and past it always less.
+- The pieces meet the step at about 500 of them at shapes to 5,000, 5,000 at 100,000 and 100,000 at 1e6. With the limit of
+  400 + b / 20 the rule takes the faster of the two, to 5 percent, in 195 of the grid's 200 cells at shapes from 1,000 and
+  |psi| from 2.25; the worst takes 1.7 times as long, at 1e6 and |psi| 4.
+
+The size of a piece was chosen apart from this kernel, over sweeps of 5,000 rows of spread shapes and log-odds: of sizes
+b e^-|psi| from 0.15 to 0.4, 0.25 was the best of five or within 6 percent of the units' time of the best, but at shapes of
+2.5 and 3 just past the edge, by at most 0.04 microseconds a row. On a finer grid timed there, 306 cells of |psi| 2.3 to
+10, the limit left 14 more than 5 percent slower than the faster way, the worst 2.6 times as slow, at 1e6 and |psi| 4.25.
 
 The level order, timed on an Intel Core i3-14100: level 0 first is faster at shapes to 1e5 at every K timed (to 51);
 level 2 first costs about 3 to 16 ms at shapes 1e5 to 1e7 and wins from b K^2 between about 3e8 and 5e8. pgstep.hpp's
