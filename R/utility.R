@@ -2480,7 +2480,7 @@ refusePOSIXltColumns <- function(frame, names = NULL) {
   columns <- if (is.null(names)) {
     names(frame)
   } else {
-    intersect(names, names(frame))
+    names[names %in% names(frame)]
   }
   for (name in columns) {
     if (inherits(.subset2(frame, name), "POSIXlt")) {

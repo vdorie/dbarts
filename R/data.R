@@ -3878,19 +3878,30 @@ readTermColumns <- function(rows, terms, labels, argument) {
         call. = FALSE
       )
     }
-  } else {
-    refuseOutsideVariables(terms, rows)
-    refuseMissingVariables(
-      columnsRead(terms),
-      rows,
-      argument,
-      "the model",
-      computedColumnsAdvice(rows, terms)
-    )
+  } else if (!holdsVariables(rows, terms)) {
+    reads <- columnsRead(terms)
+    if (!all(reads %in% names(rows))) {
+      refuseOutsideVariables(terms, rows)
+      refuseMissingVariables(
+        reads,
+        rows,
+        argument,
+        "the model",
+        computedColumnsAdvice(rows, terms)
+      )
+    }
     rows <- computeTermVariables(rows, terms)
   }
   refuseMissingVariables(labels, rows, argument, "the model")
   rows[labels]
+}
+
+## Whether every variable of 'terms' is a plain column, and one that 'rows' has,
+## so that nothing is left to refuse or to compute.
+holdsVariables <- function(rows, terms) {
+  variables <- as.list(attr(terms, "variables"))[-1L]
+  all(vapply(variables, is.name, NA)) &&
+    all(as.character(variables) %in% names(rows))
 }
 
 ## What a refusal of 'rows' adds where they hold a column the formula computes,
