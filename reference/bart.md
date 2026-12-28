@@ -1782,36 +1782,49 @@ nobs(object, ...)
   Test data for prediction. Obeys the same rules as `data`/`test`; a
   numeric matrix is taken only where every predictor column is numeric,
   and is refused by name on a fit with a factor column, which takes a
-  data frame. A variable of the formula that is not a column of the data
-  is read from the new rows if they have a column of its name. If they
-  do not, one that holds a single value for all rows, such as `k` in
-  `I(x * k)`, or the knots of a spline, keeps its value from the fit.
-  One with a value for each training row has none for other rows,
-  however many there are, so the call stops and names it: add it to the
-  new rows as a column. A variable that is part of a list, `rates$v`,
-  has no name that a column could have, so make it a column of the data
-  before fitting. The call also stops where a term makes values for the
-  training rows itself, as `x + rep(0:1, each = 30)` does, or uses the
-  global environment as a whole, as `with(globalenv(), k)` does. `test`
-  is read the same way. For the training rows leave `newdata` out.
+  data frame.
+
+  A variable of the formula that is not a column of the data is read
+  from the new rows if they have a column of its name. If they do not,
+  one that holds a single value for all rows, such as `k` in `I(x * k)`,
+  or the knots of a spline, keeps its value from the fit. One with a
+  value for each training row has none for other rows, however many
+  there are, so the call stops and names it: add it to the new rows as a
+  column. A variable that is part of a list, `rates$v`, has no name that
+  a column could have, so make it a column of the data before fitting.
+  The call also stops where a term makes values for the training rows
+  itself, as `x + rep(0:1, each = 30)` does, or uses the global
+  environment as a whole, as `with(globalenv(), k)` does. `test` is read
+  the same way. For the training rows leave `newdata` out.
 
   A term is judged by what it does on the training rows. In
   `ifelse(is.na(x), v, x)`, a `v` with a value for each training row is
-  not used if none of them has a missing `x`; the new rows then need it
-  only where `x` is missing, and the call stops there if they do not
-  have it. It also stops there if the term uses a list, a model fit or
-  another object with a value for each training row in it, even if it
-  takes only one number from it, as `coef(fit)[1]` does. Make what you
-  use a variable of its own before fitting: `slope <- coef(fit)[1]`.
-  Some cases cannot be told apart from a table that a column indexes,
-  and new rows can then get the training rows' values without an error.
-  They are terms that use such values on no training row: a vector
-  longer than the training data that has them in it, as
-  `vv[seq_along(x)]` with `vv <- c(v, v)`; the values split or put in
-  another shape before the fit, as `s[[1]]` with `s <- split(v, g)` and
-  `mv[g]` with `mv <- matrix(v, 30)`; and, in `weights` or in a formula
-  of stan4bart or bartCause, a variable that a function you wrote uses
-  only on some rows, which should be an argument of the function.
+  not used if none of them has a missing `x`. The call then stops only
+  at new rows that have a missing `x` and no `v`. The same is true of a
+  list or a model fit that has such values in it, even where the term
+  takes one number from it, as `coef(fit)[1]` does. Make that number a
+  variable of its own before fitting: `slope <- coef(fit)[1]`.
+
+  In these cases new rows can get the training rows' values without an
+  error:
+
+  - a longer vector that has them in it, `vv[seq_along(x)]` with
+    `vv <- c(v, v)`;
+
+  - values split or put in another shape before the fit, `s[[1]]` with
+    `s <- split(v, g)`;
+
+  - fewer values than rows, `x * c(1, 2)`, which are repeated from the
+    first new row on;
+
+  - a column of an attached table read with `pos`,
+    `get("v", pos = "rates")`;
+
+  - a variable whose name is given, as text, to a function you wrote;
+
+  - in `weights`, or in a formula of stan4bart or bartCause, a variable
+    that a function you wrote uses only on some rows. Make it an
+    argument of the function.
 
   Without `newdata` (or with `NULL`), `predict` returns each `type` at
   the training rows from the draws the fit stored, as `extract` with
@@ -2147,7 +2160,9 @@ which are every row of `data` whatever `subset` keeps. Arithmetic inside
 [`I()`](https://rdrr.io/r/base/AsIs.html), such as `I(w - mean(w))`, is
 evaluated on the rows given to `predict`, as `lm` evaluates it, and is
 not refused; see
-[`SafePrediction`](https://rdrr.io/r/stats/makepredictcall.html). So
+[`SafePrediction`](https://rdrr.io/r/stats/makepredictcall.html). For a
+variable of yours that the basis uses, see “New rows” in
+[`forest`](https://vdorie.github.io/dbarts/reference/forest.md). So
 `forest(x1 + x2, basis = scale(w))` standardizes a multiplier by the
 fitted rows' mean and sd. A factor level the fit did not have is refused
 at `predict`.
@@ -2814,7 +2829,7 @@ fit.logit <- bart(y.bin ~ x.bin, family = "logistic",
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001006
+#> total seconds in loop: 0.000951
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 3 2 2 1 3 3 3 2 1 2 2 3 2 3 
@@ -2851,7 +2866,7 @@ fit.shallow <- bart(y.bin ~ x.bin, power = 3, base = 0.5,
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000548
+#> total seconds in loop: 0.000539
 #> 
 #> Tree sizes, last iteration:
 #> [1] 1 2 2 1 1 2 3 1 3 1 1 1 1 1 1 2 1 1 
@@ -2886,7 +2901,7 @@ fit.dart <- bart(y.bin ~ x.bin, split.probs = dart(),
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000791
+#> total seconds in loop: 0.000769
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 1 2 2 2 3 2 2 3 2 2 3 2 2 2 2 2 1 
@@ -2940,7 +2955,7 @@ fit.bcf <- bart(y ~ forest(x1 + x2) + forest(x1 + x2, basis = factor(z)),
 #>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)
 #>   trees: 10, 50; 60 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.001164
+#> total seconds in loop: 0.001131
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 2 3 3 2 4 3 
