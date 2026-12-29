@@ -81,15 +81,15 @@ countNewDataTrials <- function(
   newdata,
   width,
   what,
-  argument = "newdata"
+  argument = "newdata",
+  own = NULL
 ) {
   numRows <- if (is.null(response)) 0L else numNewRows(newdata)
   if (numRows == 0L) {
     return(NULL)
   }
-  own <- atOwn(newdata, "trials")
-  if (!is.null(own)) {
-    return(own[[1L]])
+  if (!is.null(own$trials)) {
+    return(own$trials[[1L]])
   }
   expression <- response[[2L]]
   columns <- all.vars(expression)
@@ -749,13 +749,18 @@ refuseNonNumericOffset <- function(offset) {
 # 'offset'. An argument with no value there (evaluateOffsetArgument), as a
 # plain vector, which is the training rows' own, is refused unless the caller
 # gives 'offset' for these rows, which then stands in for it.
-predictTermOffset <- function(data, newdata, offset, caller = "predict") {
+predictTermOffset <- function(
+  data,
+  newdata,
+  offset,
+  caller = "predict",
+  own = NULL
+) {
   if (missing(newdata) || is.null(newdata)) {
     return(offset)
   }
-  own <- atOwn(newdata, "offset")
-  if (!is.null(own)) {
-    return(own[[1L]])
+  if (!is.null(own$offset)) {
+    return(own$offset[[1L]])
   }
   offset <- valuePerRow(offset, "offset", numNewRows(newdata))
   argument <- evaluateOffsetArgument(dataWritten(data, "offset"), newdata)
@@ -871,10 +876,9 @@ trainingRowWeights <- function(object, weights, type) {
 }
 
 ## The weights of newdata by the fit's own 'weights' argument (readRowWeights).
-newdataWeightsColumn <- function(object, newdata) {
-  own <- atOwn(newdata, "weights")
-  if (!is.null(own)) {
-    return(own[[1L]])
+newdataWeightsColumn <- function(object, newdata, own = NULL) {
+  if (!is.null(own$weights)) {
+    return(own$weights[[1L]])
   }
   readRowWeights(
     fitWeightsArgument(object),
@@ -1534,21 +1538,7 @@ predict.bart <- function(
   warnUnusedDots(list(...), "predict", "bart")
   refuseNonNumericOffset(offset)
   if (!trainingRows && isAt(newdata)) {
-    return(predictAt(
-      predict.bart,
-      object,
-      newdata,
-      list(offset = offset, weights = weights, bases = bases),
-      type = type,
-      combineChains = combineChains,
-      ci.level = ci.level,
-      forest = forest,
-      na.action = na.action,
-      times = times,
-      n.threads = n.threads,
-      trailing = if (type == "forest") 1L else 0L,
-      env = parent.frame()
-    ))
+    return(predictAt(predict.bart, environment(), parent.frame()))
   }
   # above the type = "forest" and amplitude-blend returns below, so every arm's
   # value is checked rather than only the one that reaches the sampler here
@@ -1700,6 +1690,7 @@ predict.bart <- function(
     ))
   }
 
+  own <- atOwn(newdata)
   newdata <- newRows(newdata)
   weights <- readPredictWeights(weights, numNewRows(newdata))
   # a binomial's new rows giving its trials, and no weights stated, draw at
@@ -1711,7 +1702,8 @@ predict.bart <- function(
       object[["trials.response"]],
       newdata,
       2L,
-      binomialCountsWhat
+      binomialCountsWhat,
+      own = own
     )
   }
 
@@ -1719,7 +1711,7 @@ predict.bart <- function(
   # predict.lm does, and added to an 'offset' given here; the per-forest arm
   # reports each forest's own total, with no offset folded in
   if (type != "forest") {
-    offset <- predictTermOffset(object$fit$data, newdata, offset)
+    offset <- predictTermOffset(object$fit$data, newdata, offset, own = own)
   }
   # validated once, here; the rows na.action keeps are what every arm below
   # predicts, and padPredictedRows puts them back on newdata's rows. A
@@ -1729,7 +1721,7 @@ predict.bart <- function(
   # that column in newdata, and draws with the fit's meaning (dec-B648)
   column <- NULL
   if (type == "ppd" && is.null(weights)) {
-    column <- newdataWeightsColumn(object, newdata)
+    column <- newdataWeightsColumn(object, newdata, own)
     if (is.null(column) && is.null(trials)) {
       warnPredictiveNewdataWeightOne(object, newdata)
     }
@@ -1755,7 +1747,8 @@ predict.bart <- function(
         )
       },
       weightsColumnLabels(column)
-    )
+    ),
+    computed = own$computed
   )
   if (isTRUE(rows$placeholder)) {
     restoreSeed <- protectRandomSeed()
@@ -2169,15 +2162,6 @@ extract.bart <- function(
     type,
     typesOfFit(object, eval(formals(extract.bart)$type))
   )
-  if (readsAtTest(object, sample)) {
-    return(atTestRead(
-      extract.bart,
-      object,
-      match.call(),
-      parent.frame(),
-      type
-    ))
-  }
   sampleSupplied <- !missing(sample)
 
   if (type == "trees") {
@@ -3105,16 +3089,6 @@ fitted.bart <- function(
   ...
 ) {
   type <- validateType(type, eval(formals(fitted.bart)$type))
-  if (readsAtTest(object, sample)) {
-    return(atTestRead(
-      fitted.bart,
-      object,
-      match.call(),
-      parent.frame(),
-      type,
-      first = TRUE
-    ))
-  }
   sample <- validateSample(sample, eval(formals(fitted.bart)$sample))
   refuseUnusedGenericArgs(
     list(...),
@@ -3316,15 +3290,6 @@ extract.bartMultinomial <- function(
 ) {
   combineChains <- checkCombineChains(combineChains)
   type <- validateType(type, eval(formals(extract.bartMultinomial)$type))
-  if (readsAtTest(object, sample)) {
-    return(atTestRead(
-      extract.bartMultinomial,
-      object,
-      match.call(),
-      parent.frame(),
-      type
-    ))
-  }
   sampleSupplied <- !missing(sample)
   refuseMultinomialLatentType(type)
 
@@ -3648,16 +3613,6 @@ fitted.bartMultinomial <- function(
   ...
 ) {
   type <- validateType(type, eval(formals(fitted.bartMultinomial)$type))
-  if (readsAtTest(object, sample)) {
-    return(atTestRead(
-      fitted.bartMultinomial,
-      object,
-      match.call(),
-      parent.frame(),
-      type,
-      first = TRUE
-    ))
-  }
   sample <- validateSample(
     sample,
     eval(formals(fitted.bartMultinomial)$sample)
@@ -3833,19 +3788,7 @@ predict.bartMultinomial <- function(
     refuseWithoutTrees("predict")
   }
   if (isAt(newdata)) {
-    return(predictAt(
-      predict.bartMultinomial,
-      object,
-      newdata,
-      list(offset = offset, weights = weights),
-      type = type,
-      combineChains = combineChains,
-      ci.level = ci.level,
-      na.action = na.action,
-      n.threads = n.threads,
-      trailing = if (categoryDrawsCount(object, type, weights)) 1L else 0L,
-      env = parent.frame()
-    ))
+    return(predictAt(predict.bartMultinomial, environment(), parent.frame()))
   }
   # after the fit check, whose absence the default here would otherwise report
   # as a missing slot
@@ -3856,6 +3799,7 @@ predict.bartMultinomial <- function(
     "offset",
     identical(object$levels.source, "index")
   )
+  own <- atOwn(newdata)
   newdata <- newRows(newdata)
   weights <- readPredictWeights(weights, numNewRows(newdata))
   # a count fit's new rows giving its trials, and no weights stated, draw at
@@ -3866,13 +3810,14 @@ predict.bartMultinomial <- function(
       object[["trials.response"]],
       newdata,
       object$K,
-      multinomialCountsWhat
+      multinomialCountsWhat,
+      own = own
     )
   }
   # a missing offset, weight or count row is incomplete the same way an
   # unroutable predictor is (dec-A89)
   column <- if (type == "ppd" && is.null(weights)) {
-    newdataWeightsColumn(object, newdata)
+    newdataWeightsColumn(object, newdata, own)
   }
   if (type == "ppd" && is.null(weights) && is.null(column) && is.null(trials)) {
     warnPredictiveNewdataWeightOne(object, newdata)
@@ -3893,7 +3838,8 @@ predict.bartMultinomial <- function(
         )
       },
       weightsColumnLabels(column)
-    )
+    ),
+    computed = own$computed
   )
   if (isTRUE(rows$placeholder)) {
     restoreSeed <- protectRandomSeed()
@@ -4044,15 +3990,6 @@ extract.bartOrdinal <- function(
 ) {
   combineChains <- checkCombineChains(combineChains)
   type <- validateType(type, eval(formals(extract.bartOrdinal)$type))
-  if (readsAtTest(object, sample)) {
-    return(atTestRead(
-      extract.bartOrdinal,
-      object,
-      match.call(),
-      parent.frame(),
-      type
-    ))
-  }
   sampleSupplied <- !missing(sample)
   refuseUnusedGenericArgs(
     list(...),
@@ -4163,16 +4100,6 @@ fitted.bartOrdinal <- function(
   ...
 ) {
   type <- validateType(type, eval(formals(fitted.bartOrdinal)$type))
-  if (readsAtTest(object, sample)) {
-    return(atTestRead(
-      fitted.bartOrdinal,
-      object,
-      match.call(),
-      parent.frame(),
-      type,
-      first = TRUE
-    ))
-  }
   sample <- validateSample(sample, eval(formals(fitted.bartOrdinal)$sample))
   refuseUnusedGenericArgs(
     list(...),
@@ -4320,28 +4247,17 @@ predict.bartOrdinal <- function(
     refuseWithoutTrees("predict")
   }
   if (isAt(newdata)) {
-    return(predictAt(
-      predict.bartOrdinal,
-      object,
-      newdata,
-      list(offset = offset, weights = weights),
-      type = type,
-      combineChains = combineChains,
-      ci.level = ci.level,
-      na.action = na.action,
-      n.threads = n.threads,
-      trailing = if (categoryDrawsCount(object, type, weights)) 1L else 0L,
-      env = parent.frame()
-    ))
+    return(predictAt(predict.bartOrdinal, environment(), parent.frame()))
   }
   # after the store check, whose absence the default here would otherwise
   # report as a missing slot
   n.threads <- validatePredictThreads(n.threads)
+  own <- atOwn(newdata)
   newdata <- newRows(newdata)
   weights <- readPredictWeights(weights, numNewRows(newdata))
-  offset <- predictTermOffset(object$fit$data, newdata, offset)
+  offset <- predictTermOffset(object$fit$data, newdata, offset, own = own)
   column <- if (type == "ppd" && is.null(weights)) {
-    newdataWeightsColumn(object, newdata)
+    newdataWeightsColumn(object, newdata, own)
   }
   if (type == "ppd" && is.null(weights) && is.null(column)) {
     warnPredictiveNewdataWeightOne(object, newdata)
@@ -4352,7 +4268,8 @@ predict.bartOrdinal <- function(
     na.action,
     list(offset = offset, weights = weights, column = column),
     dataMissingSeen(object$fit$data),
-    labels = weightsColumnLabels(column)
+    labels = weightsColumnLabels(column),
+    computed = own$computed
   )
   if (isTRUE(rows$placeholder)) {
     restoreSeed <- protectRandomSeed()
@@ -4485,15 +4402,6 @@ extract.bartNegbin <- function(
 ) {
   combineChains <- checkCombineChains(combineChains)
   type <- validateType(type, eval(formals(extract.bartNegbin)$type))
-  if (readsAtTest(object, sample)) {
-    return(atTestRead(
-      extract.bartNegbin,
-      object,
-      match.call(),
-      parent.frame(),
-      type
-    ))
-  }
   sampleSupplied <- !missing(sample)
   refuseUnusedGenericArgs(
     list(...),
@@ -4610,16 +4518,6 @@ fitted.bartNegbin <- function(
   ...
 ) {
   type <- validateType(type, eval(formals(fitted.bartNegbin)$type))
-  if (readsAtTest(object, sample)) {
-    return(atTestRead(
-      fitted.bartNegbin,
-      object,
-      match.call(),
-      parent.frame(),
-      type,
-      first = TRUE
-    ))
-  }
   sample <- validateSample(sample, eval(formals(fitted.bartNegbin)$sample))
   refuseUnusedGenericArgs(
     list(...),
@@ -4736,29 +4634,19 @@ predict.bartNegbin <- function(
     refuseWithoutTrees("predict")
   }
   if (isAt(newdata)) {
-    return(predictAt(
-      predict.bartNegbin,
-      object,
-      newdata,
-      list(offset = offset, weights = weights),
-      type = type,
-      combineChains = combineChains,
-      ci.level = ci.level,
-      na.action = na.action,
-      n.threads = n.threads,
-      env = parent.frame()
-    ))
+    return(predictAt(predict.bartNegbin, environment(), parent.frame()))
   }
   # after the store check, whose absence the default here would otherwise
   # report as a missing slot
   n.threads <- validatePredictThreads(n.threads)
+  own <- atOwn(newdata)
   newdata <- newRows(newdata)
   weights <- readPredictWeights(weights, numNewRows(newdata))
-  offset <- predictTermOffset(object$fit$data, newdata, offset)
+  offset <- predictTermOffset(object$fit$data, newdata, offset, own = own)
   # a missing offset or weight row is incomplete the same way an unroutable
   # predictor is (dec-A89)
   column <- if (type == "ppd" && is.null(weights)) {
-    newdataWeightsColumn(object, newdata)
+    newdataWeightsColumn(object, newdata, own)
   }
   if (type == "ppd" && is.null(weights) && is.null(column)) {
     warnPredictiveNewdataWeightOne(object, newdata)
@@ -4769,7 +4657,8 @@ predict.bartNegbin <- function(
     na.action,
     list(offset = offset, weights = weights, column = column),
     dataMissingSeen(object$fit$data),
-    labels = weightsColumnLabels(column)
+    labels = weightsColumnLabels(column),
+    computed = own$computed
   )
   if (isTRUE(rows$placeholder)) {
     restoreSeed <- protectRandomSeed()
@@ -5330,7 +5219,8 @@ hurdleParts <- function(
         rows$newdata
       },
       positiveTrain,
-      refuseMissing = FALSE
+      refuseMissing = FALSE,
+      computed = rows$computed
     ))
     f <- codedRowDraws(
       object$positive,
@@ -5436,15 +5326,6 @@ extract.bartHurdle <- function(
 ) {
   combineChains <- checkCombineChains(combineChains)
   type <- resolveHurdleType(type, eval(formals(extract.bartHurdle)$type))
-  if (readsAtTest(object, sample)) {
-    return(atTestRead(
-      extract.bartHurdle,
-      object,
-      match.call(),
-      parent.frame(),
-      type
-    ))
-  }
   sampleSupplied <- !missing(sample)
   refuseUnusedGenericArgs(
     list(...),
@@ -5542,16 +5423,6 @@ fitted.bartHurdle <- function(
   ...
 ) {
   type <- resolveHurdleType(type, eval(formals(fitted.bartHurdle)$type))
-  if (readsAtTest(object, sample)) {
-    return(atTestRead(
-      fitted.bartHurdle,
-      object,
-      match.call(),
-      parent.frame(),
-      type,
-      first = TRUE
-    ))
-  }
   sample <- validateSample(sample, eval(formals(fitted.bartHurdle)$sample))
   refuseUnusedGenericArgs(
     list(...),
@@ -5644,19 +5515,9 @@ predict.bartHurdle <- function(
     refuseWithoutTrees("predict")
   }
   if (isAt(newdata)) {
-    return(predictAt(
-      predict.bartHurdle,
-      object,
-      newdata,
-      list(offset = offset, weights = weights),
-      type = type,
-      combineChains = combineChains,
-      ci.level = ci.level,
-      na.action = na.action,
-      n.threads = n.threads,
-      env = parent.frame()
-    ))
+    return(predictAt(predict.bartHurdle, environment(), parent.frame()))
   }
+  own <- atOwn(newdata)
   newdata <- newRows(newdata)
   weights <- readPredictWeights(weights, numNewRows(newdata))
   # after the zero fit check, whose absence the default here would
@@ -5668,19 +5529,20 @@ predict.bartHurdle <- function(
   # each part's recorded offset is evaluated on newdata, and one given adds to
   # its part's (dec-B184); a missing value in either marks its row incomplete
   offsets <- list(
-    zero = hurdlePartOffset(object$zero, newdata, given$zero, "zero"),
+    zero = hurdlePartOffset(object$zero, newdata, given$zero, "zero", own),
     positive = hurdlePartOffset(
       object$positive,
       newdata,
       given$positive,
-      "positive"
+      "positive",
+      own
     )
   )
   # no weights stated, the zero part's weights column found in newdata is read
   # as a stated 0 or 1 is (dec-B648)
   fromColumn <- type == "ppd" && is.null(weights)
   if (fromColumn) {
-    weights <- newdataWeightsColumn(object$zero, newdata)
+    weights <- newdataWeightsColumn(object$zero, newdata, own)
     fromColumn <- !is.null(weights)
     if (!fromColumn) {
       warnPredictiveNewdataWeightOne(object, newdata, object$zero)
@@ -5700,7 +5562,8 @@ predict.bartHurdle <- function(
     dataMissingSeen(object$zero$fit$data),
     labels = if (fromColumn) {
       list(weights = weightsColumnLabels(weights)$column)
-    }
+    },
+    computed = own$computed
   )
   if (isTRUE(rows$placeholder)) {
     restoreSeed <- protectRandomSeed()
@@ -5792,10 +5655,9 @@ splitHurdleOffset <- function(offset) {
 
 # A part's offset at newdata: its recorded argument and offset() terms
 # evaluated there, and what the caller gave added.
-hurdlePartOffset <- function(part, newdata, offset, name) {
-  own <- atOwn(newdata, paste0("offset.", name))
-  if (!is.null(own)) {
-    return(own[[1L]])
+hurdlePartOffset <- function(part, newdata, offset, name, own = NULL) {
+  if (!is.null(own$offset)) {
+    return(own$offset[[1L]][[name]])
   }
   tryCatch(
     predictTermOffset(part$fit$data, newdata, offset),

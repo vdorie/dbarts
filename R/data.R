@@ -1508,7 +1508,8 @@ preparePredictRows <- function(
   na.action,
   channels = NULL,
   missing.seen = NULL,
-  labels = NULL
+  labels = NULL,
+  computed = NULL
 ) {
   if (missing(newdata) || is.null(newdata)) {
     stop("newdata cannot be NULL")
@@ -1519,7 +1520,8 @@ preparePredictRows <- function(
     newdata,
     x.train,
     refuseMissing = FALSE,
-    argument = "newdata"
+    argument = "newdata",
+    computed = computed
   )
   extra <- list()
   for (name in names(channels)) {
@@ -1537,9 +1539,16 @@ preparePredictRows <- function(
     labels
   )
   if (is.null(resolved)) {
-    return(list(x = x, newdata = newdata, n = NROW(x), keptNames = rowNames))
+    return(list(
+      x = x,
+      newdata = newdata,
+      n = NROW(x),
+      keptNames = rowNames,
+      computed = computed
+    ))
   }
   result <- keptRowsRecord(resolved, rowNames)
+  result$computed <- computed
   if (result$placeholder) {
     result$x <- suppressTestMatchWarnings(validateXTest(
       x.train[1L, , drop = FALSE],
@@ -3870,8 +3879,9 @@ singleColumnsAsTrained <- function(x, predictorNames, termLabels) {
 ## new row what it meant in training, whatever other rows there are. A label the
 ## terms do not cover (a hazard fit's period, a sparse column) is read by its
 ## name, never as code, and so is every one of a fit made from a data frame,
-## which has no terms.
-readTermColumns <- function(rows, terms, labels, argument) {
+## which has no terms. Those named in 'computed' the rows have as the fit does, and
+## they are not computed again.
+readTermColumns <- function(rows, terms, labels, argument, computed = NULL) {
   if (is.null(terms)) {
     # the fit's names in the fit's places are read by place, whatever they are:
     # an empty, missing or repeated name finds no column by itself
@@ -3887,9 +3897,7 @@ readTermColumns <- function(rows, terms, labels, argument) {
       )
     }
   } else if (!holdsVariables(rows, terms)) {
-    # those that at() brings from the fit's own rows are not computed again
-    given <- modelFrameNames(terms) %in%
-      attr(rows, "atRows", exact = TRUE)$computed
+    given <- modelFrameNames(terms) %in% computed
     if (any(given)) {
       terms <- dropTermVariables(terms, which(given))
     }
@@ -3959,7 +3967,14 @@ computeTermVariables <- function(rows, terms, parent = baseenv()) {
 ## ignored, and factors coded by label. 'argument' is the user's name for the
 ## frame and 'training' whether its rows take the place of training rows, for
 ## the refusals. A sparse column stays sparse where the fit takes it so.
-readPredictorFrame <- function(rows, x.train, argument, training = FALSE) {
+## 'computed' is readTermColumns()'s.
+readPredictorFrame <- function(
+  rows,
+  x.train,
+  argument,
+  training = FALSE,
+  computed = NULL
+) {
   labels <- attr(x.train, "term.labels")
   predictorNames <- colnames(x.train)
   # a fit made from a matrix has no terms, and names its columns alone
@@ -3994,7 +4009,7 @@ readPredictorFrame <- function(rows, x.train, argument, training = FALSE) {
     if (!is.null(terms)) {
       terms <- dropOffsetTerms(terms)
     }
-    rows <- readTermColumns(rows, terms, labels, argument)
+    rows <- readTermColumns(rows, terms, labels, argument, computed)
   }
   # before a matrix of one column is made of a number, which a factor's one
   # indicator may look like
@@ -4036,7 +4051,8 @@ validateXTest <- function(
   missing.seen = NULL,
   argument = "test",
   training = FALSE,
-  whole = TRUE
+  whole = TRUE,
+  computed = NULL
 ) {
   termLabels <- attr(x.train, "term.labels")
   numPredictors <- ncol(x.train)
@@ -4065,7 +4081,7 @@ validateXTest <- function(
   }
   given <- x.test
   if (is.data.frame(x.test)) {
-    x.test <- readPredictorFrame(x.test, x.train, argument, training)
+    x.test <- readPredictorFrame(x.test, x.train, argument, training, computed)
   }
   # a bare dgCMatrix test set takes the same resident path a mixed-container
   # test set's sparse columns already do (below), symmetric with a bare
@@ -5504,7 +5520,17 @@ valuePerRow <- function(value, argument, n, single = TRUE, rows = NULL) {
 # names.
 # 'argument' is what a refusal calls the rows.
 newRows <- function(rows, argument = "newdata") {
-  refuseAt(rows, "'", argument, "' takes the rows themselves here, not at()")
+  refuseAt(
+    rows,
+    "'",
+    argument,
+    "' takes the rows themselves here, not at(); change them first, as in ",
+    argument,
+    " = transform(rows, z = 1)"
+  )
+  if (inherits(rows, "dbartsAtRows")) {
+    rows <- rows$rows
+  }
   if (is.data.frame(rows)) {
     for (j in which(vapply(rows, isS4, NA))) {
       if (!isSparseDataFrameColumn(rows[[j]])) {
@@ -6971,7 +6997,13 @@ dbartsData <- function(
       ),
       written = list(offset = offsetArgument, weights = weightsArgument),
       offset.test = if (!testOffsetIsMissing) list(matchedCall$offset.test),
+      counts = counts,
       trials.response = if (!is.null(formulaCounts)) responseFormula(formula),
+      family = if (is.null(counts) || binomialResponse) {
+        "gaussian"
+      } else {
+        "multinomial"
+      },
       source = if (!is.formula(formula)) {
         formula
       } else if (is.null(frameData)) {
@@ -6991,17 +7023,13 @@ dbartsData <- function(
       atTest$base$names
     }
     refuseMatrixOfCodes(test, x, "'test'")
-    x.test <- validateXTest(test, x)
+    x.test <- validateXTest(test, x, computed = atTest$rows$computed)
   }
 
   if (!is.null(x.test)) {
     if (testOffsetIsMissing && atOwnRows) {
-      if (is.null(categoryOffset)) {
-        offset.test <- atTestOffset(atTest, offset)
-        testOffsetFromOffset <- !is.null(offset.test)
-      } else {
-        offset.test <- NULL
-      }
+      offset.test <- atTest$offset
+      testOffsetFromOffset <- !is.null(offset.test)
     } else if (testOffsetIsMissing) {
       ## the 'offset' argument re-evaluated on 'test', as predict re-evaluates
       ## it on newdata, plus the offset() terms evaluated there
@@ -7040,10 +7068,11 @@ dbartsData <- function(
       testOffsetInfo <- eval(getTestOffset)
 
       if (!is.null(atTest)) {
-        testOffsetInfo$offset.test <- atGivenOffset(
+        testOffsetInfo$offset.test <- atPerRow(
           testOffsetInfo$offset.test,
-          atTest$base,
-          atTest$settings
+          atTest$base$n,
+          length(atTest$settings$labels),
+          grid = is.null(counts) || binomialResponse
         )
       }
       offset.test <- readOffset(testOffsetInfo$offset.test, nrow(x.test))
@@ -7064,11 +7093,13 @@ dbartsData <- function(
       if (
         hasOffsetTerm && !is.matrix(offset.test) && !is.data.frame(offset.test)
       ) {
-        offset.test <- if (atOwnRows) {
-          atTestOffset(atTest, offset, offset.test, replaces = TRUE)
-        } else {
-          addFormulaTermOffset(x, test, offset.test, "offset.test", "test")
-        }
+        offset.test <- addFormulaTermOffset(
+          x,
+          test,
+          offset.test,
+          "offset.test",
+          "test"
+        )
         testOffsetFromOffset <- FALSE
       }
     }
@@ -7103,8 +7134,8 @@ dbartsData <- function(
       !is.null(weights) &&
       (is.null(counts) || binomialResponse)
   ) {
-    if (atOwnRows) {
-      weights.test <- atOwnWeights(weights, atTest, weightsArgument)
+    if (!is.null(atTest)) {
+      weights.test <- atTest$weights
     } else if (is.formula(formula)) {
       weights.test <- readRowWeights(weightsArgument, test, "test")
     }
@@ -7174,7 +7205,8 @@ dbartsData <- function(
     )
   }
   if (atOwnRows && testOffsetIsMissing && !is.null(offset.category)) {
-    offset.category.test <- atStacked(offset.category, atTest)
+    index <- atStackIndex(atTest$base, atTest$settings)
+    offset.category.test <- offset.category[index, , drop = FALSE]
   }
   if (!is.null(offset.category.test) && is.null(x.test)) {
     stop("'offset.test' must be null when 'test' is null")
@@ -7379,13 +7411,7 @@ dbartsData <- function(
   result@response.levels <- responseInfo$levels
   result@survival <- survivalRecord
   if (!is.null(atTest)) {
-    record <- atTestRecord(
-      atTest,
-      testOffsetIsMissing,
-      if (is.null(weights.test)) weights,
-      counts
-    )
-    result <- putAtRows(result, x.test, record)
+    result <- putAtRows(result, x.test, atTest$record)
   }
   if (
     keep.data &&

@@ -4055,19 +4055,11 @@ zeroTestOffset <- function(
     return(NULL)
   }
   stated <- zeroSpec[["offset.test"]]
-  resolved <- NULL
+  atTest <- NULL
   if (isAt(test)) {
-    # the settings as the data object evaluated them, over the zero part's own
-    # offset
-    zeroData <- ingested
-    dataOffset(zeroData) <- zero$offset
-    dataWritten(zeroData, "offset") <- zero$record
-    resolved <- atHeldRows(
-      zeroData,
-      if (is.language(stated[[1L]])) all.vars(stated[[1L]]),
-      source
-    )
-    test <- resolved$rows
+    read <- if (is.language(stated[[1L]])) all.vars(stated[[1L]])
+    atTest <- zeroAtTest(ingested, zero, read, source)
+    test <- atTest$rows
   }
   test <- newRows(test, "test")
   # an element written as NULL is no test offset; one left out, the default
@@ -4093,17 +4085,8 @@ zeroTestOffset <- function(
     return(NULL)
   } else if (identical(offsets$offset.test$expr, quote(offset))) {
     value <- zero$offset
-  } else if (isTRUE(resolved$base$own)) {
-    terms <- vapply(resolved$base$pieces, `[[`, "", "kind") == "offset"
-    resolved$base$pieces <- resolved$base$pieces[!terms]
-    value <- atOwnOffset(
-      resolved$data,
-      zero$offset,
-      resolved$base,
-      resolved$settings,
-      resolved$rows,
-      NULL
-    )
+  } else if (isTRUE(atTest$base$own)) {
+    value <- atTest$offset
   } else {
     value <- evaluateOffsetArgument(zero$record, test)
     if (isFALSE(value)) {
@@ -4117,8 +4100,9 @@ zeroTestOffset <- function(
       )
     }
   }
-  if (!is.null(resolved)) {
-    value <- atGivenOffset(value, resolved$base, resolved$settings)
+  if (!is.null(atTest)) {
+    V <- length(atTest$settings$labels)
+    value <- atPerRow(value, atTest$base$n, V, grid = TRUE)
   }
   value <- valuePerRow(
     value,
@@ -4130,6 +4114,31 @@ zeroTestOffset <- function(
     stop("'offset.test' contains missing values", call. = FALSE)
   }
   rep_len(as.double(value), testRows)
+}
+
+# The at() test set of 'ingested' for the zero part, whose own offset is not the
+# one the data object has. The settings are those evaluated for that one.
+zeroAtTest <- function(ingested, zero, read, source) {
+  record <- dataAt(ingested)
+  data <- withoutOffsetTerms(dropAt(ingested))
+  dataOffset(data) <- zero$offset
+  dataWritten(data, "offset") <- zero$record
+  data <- samplerFrameData(data)
+  base <- atBaseOfData(data, read = atSourceReader(source, data))
+  read <- intersect(read, c(atBaseNames(base), base$others))
+  atTestSet(record$at, data, base, read = read, last = record$settings)
+}
+
+# The data without the offset() terms of its formula, which are the positive
+# part's alone.
+withoutOffsetTerms <- function(data) {
+  terms <- predictorAttr(data, "terms")
+  if (!is.null(terms)) {
+    predictors <- dataPredictors(data)
+    attr(predictors, "terms") <- dropOffsetTerms(terms)
+    dataPredictors(data) <- predictors
+  }
+  data
 }
 
 # The rows of a coded design, with the attributes its container carries (the
@@ -4209,12 +4218,7 @@ hurdlePartData <- function(
   zero@na.action <- NULL
   # a plain offset enters the positive part: the zero part's terms, record and
   # offset leave it out, so nothing re-evaluates it on the probit latent
-  zeroTerms <- predictorAttr(zero, "terms")
-  if (!is.null(zeroTerms)) {
-    zeroPredictors <- dataPredictors(zero)
-    attr(zeroPredictors, "terms") <- dropOffsetTerms(zeroTerms)
-    dataPredictors(zero) <- zeroPredictors
-  }
+  zero <- withoutOffsetTerms(zero)
   dataOffset(zero) <- zeroOffset$offset
   zero@offset.test <- zeroOffset$offset.test
   dataWritten(zero, "offset") <- zeroOffset$record
@@ -4711,7 +4715,8 @@ hazardSurvivalProbabilities <- function(
   na.action,
   sample,
   bases,
-  n.threads
+  n.threads,
+  own = NULL
 ) {
   periods <- object$periods
   K <- length(periods)
@@ -4815,16 +4820,23 @@ hazardSurvivalProbabilities <- function(
         bigX[, periodCol] <- periodValues
       }
     } else if (is.data.frame(newdata)) {
-      offset <- predictTermOffset(object$fit$data, newdata, offset)
+      offset <- predictTermOffset(
+        object$fit$data,
+        newdata,
+        offset,
+        own = own
+      )
       n <- nrow(newdata)
       subjectNames <- observationRowNames(newdata)
-      bigX <- keepAtRows(
-        newdata[rep(seq_len(n), times = K), , drop = FALSE],
-        newdata
-      )
+      bigX <- newdata[rep(seq_len(n), times = K), , drop = FALSE]
       bigX[["period"]] <- rep(seq_len(K), each = n)
     } else {
-      offset <- predictTermOffset(object$fit$data, newdata, offset)
+      offset <- predictTermOffset(
+        object$fit$data,
+        newdata,
+        offset,
+        own = own
+      )
       subjectNames <- observationRowNames(newdata)
       newdata <- as.matrix(newdata)
       n <- nrow(newdata)
@@ -4859,7 +4871,8 @@ hazardSurvivalProbabilities <- function(
         K,
         subjectNames,
         na.action,
-        offset
+        offset,
+        own$computed
       )
       offset <- subsetPredictInput(offset, rows, "offset")
       subjectBases <- subsetPredictBases(
@@ -5028,14 +5041,16 @@ hazardPredictRows <- function(
   K,
   subjectNames,
   na.action,
-  offset = NULL
+  offset = NULL,
+  computed = NULL
 ) {
   x.train <- dataPredictors(object$fit$data)
   coded <- validateXTest(
     bigX,
     x.train,
     refuseMissing = FALSE,
-    argument = "newdata"
+    argument = "newdata",
+    computed = computed
   )
   extra <- list()
   incomplete <- predictChannelIncomplete(offset, n, "offset")
@@ -5110,6 +5125,7 @@ survivalProbabilityDraws <- function(
   if (!is.null(bases)) {
     refuseBasesWithoutBlend(object)
   }
+  given <- newdata
   newdata <- newRows(newdata)
   if (fitIsHazard(object)) {
     return(hazardSurvivalProbabilities(
@@ -5121,7 +5137,8 @@ survivalProbabilityDraws <- function(
       na.action,
       sample,
       bases,
-      n.threads
+      n.threads,
+      atOwn(given)
     ))
   }
   if (is.null(times)) {
@@ -5195,7 +5212,7 @@ survivalProbabilityDraws <- function(
     object <- withKeptDraws(object, "sigma")
     predict(
       object,
-      newdata,
+      given,
       type = "bart",
       offset = offset,
       combineChains = FALSE,

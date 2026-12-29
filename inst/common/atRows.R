@@ -6,8 +6,14 @@ stackSettings <- function(rows, ...) {
 
 ## Whether `x`, whose last margin is the settings, holds what `stacked`, the same
 ## result for the stacked rows, holds: identical values, slice by slice.
-## `margin` is the place of the rows in `stacked`.
-sameAsStacked <- function(x, stacked, margin = length(dim(stacked))) {
+## `margin` is the place of the rows in `stacked`. An offset that at() changes in
+## part is put together again, which may move the last digit: `tolerance`.
+sameAsStacked <- function(
+  x,
+  stacked,
+  margin = length(dim(stacked)),
+  tolerance = 0
+) {
   cut <- function(a, margin, index) {
     if (is.null(dim(a))) {
       return(a[index])
@@ -27,10 +33,10 @@ sameAsStacked <- function(x, stacked, margin = length(dim(stacked))) {
     seq_len(numSettings),
     function(v) {
       slice <- cut(x, length(dim(x)), v)
-      identical(
-        as.vector(slice),
-        as.vector(cut(stacked, margin, (v - 1L) * n + seq_len(n)))
-      )
+      other <- as.vector(cut(stacked, margin, (v - 1L) * n + seq_len(n)))
+      slice <- as.vector(slice)
+      identical(slice, other) ||
+        (tolerance > 0 && isTRUE(all.equal(slice, other, tolerance)))
     },
     NA
   ))
