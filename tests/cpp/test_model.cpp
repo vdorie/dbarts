@@ -9453,9 +9453,12 @@ static void testScaleRowsReplaced() {
 // the nu statistics read the COMPOSED weight - so an inactive row leaves
 // numInformative, sumLogLambda and sumLambda exactly as a zero user weight
 // does. Pinned by lockstepping a masked arm against one whose user weights are
-// already w * a: identical lambda draws and an identical nu stream.
+// already w * a: identical lambda draws and an identical nu stream. The weights
+// of 0 leave their rows out of that arm's response scale as well, so the
+// extremes of y are at rows both arms hold.
 static void testActiveRowsStudentComposite(ext_rng*) {
   uint64_t savedRngState = rngState;
+  rngState = 0x20260815ull;
   const std::size_t n = 20;
   const double sigma = 0.45, sigmaDf = 3.0, rawScale = 0.37804942330213542;
   std::vector<double> y(n), weights(n), active(n), composed(n), fits(n);
@@ -9466,6 +9469,8 @@ static void testActiveRowsStudentComposite(ext_rng*) {
     composed[i] = weights[i] * active[i];
     fits[i] = 0.04 * static_cast<double>(i) - 0.2;
   }
+  y[1] = -0.1;
+  y[2] = 1.1;
 
   TResponse masked(y.data(), nullptr, weights.data(), n, 1.0, sigmaDf,
                    rawScale, -1.0);  // estimate nu on the grid
