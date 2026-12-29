@@ -671,66 +671,37 @@ expect_identical(inForce(fromNamed), freshOn(renamed@x, 1:2))
 
 # ---- malformed -------------------------------------------------------------
 
-# a record not of the slot's form is refused at creation, whatever the leaves
-# take, and at setData, naming the slot, the sampler untouched
+# a record that a linear leaf cannot take is refused at creation and at setData,
+# the sampler untouched
 malformed <- list(
-  "not a list" = list(
-    record = c(a = 0.5),
-    message = "must be a list with one entry per forest"
-  ),
-  "an entry not a list" = list(
-    record = list(c(0.5, 0.3)),
-    message = "must be a list with one entry per forest"
-  ),
-  "no entry" = list(
-    record = list(),
-    message = "must be a list with one entry per forest"
-  ),
   "a scale of zero" = list(
     record = list(list(center = c(a = 0.5), scale = c(a = 0))),
-    message = "must give a finite 'center' and a positive or NA 'scale'"
-  ),
-  "a center not finite" = list(
-    record = list(list(center = c(a = NA), scale = c(a = 0.3))),
-    message = "must give a finite 'center' and a positive or NA 'scale'"
-  ),
-  "a center not numeric" = list(
-    record = list(list(center = c(a = "0.5"), scale = c(a = 0.3))),
-    message = "must give a finite 'center' and a positive or NA 'scale'"
+    message = "record must be NULL or a list with one entry per forest"
   ),
   "repeated names" = list(
     record = list(list(center = c(a = 0.5, a = 0.6), scale = c(0.3, 0.3))),
-    message = "must give a finite 'center' and a positive or NA 'scale'"
-  ),
-  "an empty name" = list(
-    record = list(list(center = c(a = 0.5, 0.6), scale = c(0.3, 0.3))),
-    message = "must give a finite 'center' and a positive or NA 'scale'"
+    message = "record must give one 'center' and one 'scale' for each"
   ),
   "lengths that differ" = list(
     record = list(list(center = c(a = 0.5), scale = c(0.3, 0.3))),
-    message = "must give a finite 'center' and a positive or NA 'scale'"
+    message = "record must give one 'center' and one 'scale' for each"
   )
 )
 before <- stateOf(sampler)
 for (case in names(malformed)) {
-  message <- paste0(
-    "the data's 'standardization' record ",
-    malformed[[case]]$message
-  )
+  message <- paste("the data's 'standardization'", malformed[[case]]$message)
   data <- withRecord(malformed[[case]]$record)
-  for (leafPrior in list(quote(linear(columns = "a")), quote(normal()))) {
-    expect_error(
-      eval(bquote(dbarts::dbarts(
-        data,
-        leaf.prior = .(leafPrior),
-        control = controlWith(),
-        n.trees = 10L
-      ))),
-      message,
-      fixed = TRUE,
-      info = case
-    )
-  }
+  expect_error(
+    dbarts::dbarts(
+      data,
+      leaf.prior = linear(columns = "a"),
+      control = controlWith(),
+      n.trees = 10L
+    ),
+    message,
+    fixed = TRUE,
+    info = case
+  )
   expect_error(sampler$setData(data), message, fixed = TRUE, info = case)
   expect_identical(stateOf(sampler), before, info = case)
 }

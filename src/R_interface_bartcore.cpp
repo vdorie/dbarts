@@ -1306,7 +1306,7 @@ void readCutPointsRecord(ParsedData& data, SEXP recordExpr) {
 /// otherwise a list of "center" and "scale", one value per leaf covariate. A
 /// center NA derives that covariate and a scale NA marks one without spread.
 /// Only the first forest's leaves can take covariates; R matches the record to
-/// them (checkDerivedRecord), and whether the count is theirs is
+/// them (matchStandardization), and whether the count is theirs is
 /// fillSpecification's to say.
 void readStandardizationRecord(ParsedData& data, SEXP recordExpr) {
   const char* malformed =
@@ -1677,8 +1677,8 @@ void parseData(ParsedData& data, SEXP dataExpr) {
 
   // the derived values the object records for its sampler; an object saved
   // before the slots existed records none and derives them. The R surface
-  // holds a record to the data before any creation (checkDerivedRecord), so
-  // these refusals are the backstop for a caller that skips it
+  // puts a grid in order before any creation (readDerivedRecord), and a record
+  // of the wrong form is refused here
   if (R_has_slot(dataExpr, Rf_install("cutPoints"))) {
     REPROTECT_SLOT(slotExpr, dataExpr, "cutPoints", slotIndex);
     if (!rc_isS4Null(slotExpr) && !Rf_isNull(slotExpr))
@@ -2653,7 +2653,7 @@ void fillSingleForest(SpecExtension& extension, const ParsedModel& model,
                        dataOrNull(model.blockTreeCounts) };
 
   // a recorded standardization, one value per leaf covariate; the R surface
-  // holds it to the leaf first (checkDerivedRecord), so this refusal is the
+  // matches it to the leaf first (matchStandardization), so this refusal is the
   // backstop
   if (data.suppliedLeafCenters.empty()) return;
   if (data.suppliedLeafCenters.size() != model.leafCovariateColumns.size())

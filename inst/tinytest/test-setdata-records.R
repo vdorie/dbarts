@@ -209,21 +209,11 @@ doubled <- dbarts::dbarts(
 )
 expect_identical(fresh$data@response.range, doubled$data@response.range)
 expect_false(identical(fresh$data@response.range, freshCenter))
-# a count record that is no center's is refused naming the slot; one of
-# another width is read by its first number, the center, and recorded as
-# the window the family holds
+# a count record is read by its first number, the center, and recorded as the
+# window the family holds
 edited <- dbarts:::engineData(countSampler$data)
 edited@response.range <- c(2, 2)
-expect_error(
-  countSampler$setData(edited),
-  paste0(
-    "the data's 'response.range' record must be two finite numbers, the ",
-    "second above the first; set it to NULL"
-  ),
-  fixed = TRUE
-)
-# a new fit reads no range record, so none is refused there: it derives the
-# center from the counts
+# a new fit reads no range record: it derives the center from the counts
 newRange <- dbarts::dbarts(
   edited,
   family = "nbinom",

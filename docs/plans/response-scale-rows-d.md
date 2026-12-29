@@ -219,7 +219,7 @@ without a cite until they land. The builder checks them again on the landed slic
   scale = )` named by the leaf covariates, a scale NA for a covariate without spread, and `lengthscale`
   beside them on a gp leaf whose model supplies none; NULL where no forest's leaves take a covariate. Read
   through `dataStandardization` and held to the leaves by `checkStandardizationRecord` inside
-  [`checkDerivedRecord`](../../R/data.R) at creation and `setData`; written by
+  `checkDerivedRecord` at creation and `setData`; written by
   [`recordDerived`](../../R/data.R) from [`bartcore_derivedRecords`](../../src/R_interface_bartcore.cpp),
   which returns the engine's [`DerivedRecords`](../../src/bartcore/chain.hpp) (`leafCenters`,
   `leafScales`, `leafLengthscales`). This slice adds no slot and changes no shape; the numbers its derive
@@ -930,7 +930,7 @@ still to come:
    listed, not edited, and stops the build for the coordinator. Push 2's identity is written against the
    narrowed path.
 2. The record's name and shape: as step 1.6 and the sections above assume (`dataStandardization`,
-   `checkStandardizationRecord` inside [`checkDerivedRecord`](../../R/data.R), NULL without leaf
+   `checkStandardizationRecord` inside `checkDerivedRecord`, NULL without leaf
    covariates, an NA scale accepted, a carried heuristic lengthscale taken as the record's and not as the
    model's).
 3. A carried standardization enters as a construction argument (`SamplerOptions`), so
@@ -1104,7 +1104,7 @@ No longer true:
 
 - The standardization slot's shape is as assumed, NULL where no forest's leaves take a covariate. It is
   read by `dataStandardization`, checked by `checkStandardizationRecord` inside
-  [`checkDerivedRecord`](../../R/data.R) (which now takes the model), parsed by the bridge's
+  `checkDerivedRecord` (which now takes the model), parsed by the bridge's
   `readStandardizationRecord`, taken by the standard factory only, and dropped for a data handle twice.
   Nothing to change.
 - The carried record enters as a construction argument, not as a store channel (assumption 3's first
@@ -1191,7 +1191,7 @@ scratch/rsrd1/probe-logs). The sections above are amended in place; this records
   updateStandardization = TRUE)` is pinned there as rolled back (FALSE), so it derives nothing and keeps
   nothing, and stands unedited.
 - Assumptions 2 to 7 and 9 hold as the recheck of 030b39f0 read them: the record is `dataStandardization`
-  and `checkStandardizationRecord` inside [`checkDerivedRecord`](../../R/data.R), its keys since slice 2's
+  and `checkStandardizationRecord` inside `checkDerivedRecord`, its keys since slice 2's
   third fix round a name only where it names exactly one column; a carried standardization enters through
   `SamplerOptions`; `Sampler::setData` takes `DataReplacement` with no mask, its level-code refusals before
   the store and the gp refusal in the bridge; [`ColumnStore::buildFromParent`](../../src/bartcore/data.hpp)

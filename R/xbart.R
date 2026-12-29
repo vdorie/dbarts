@@ -310,7 +310,7 @@ xbart <- function(
   )
   # a grid the data object still carries is what its folds take, as dbarts()
   # takes it
-  data <- checkCutPointsRecord(data)
+  data <- sortCutPoints(data)
   refuseCarriedOrderedGrid(data, list(cutPoints = orderedFactorGrids(data)))
   data@sigma <- sigest
   refuseUnsplittableFit(data)

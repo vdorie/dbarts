@@ -516,8 +516,8 @@ for (door in list(sampler$copy(), reloadOf(sampler))) {
 
 # ---- misfit and order ------------------------------------------------------
 
-# a record that fits no data is refused at creation, naming the slot and
-# saying that NULL derives it; a grid out of order is sorted
+# a record that fits no data is refused at creation, naming the slot; a grid out
+# of order is sorted
 recordedSampler <- make(run = FALSE)
 recorded <- recordedSampler$data
 withSlot <- function(slot, value) {
@@ -526,9 +526,13 @@ withSlot <- function(slot, value) {
   data
 }
 refusals <- list(
-  list("cutPoints", recorded@cutPoints[1L], "one entry per predictor column"),
-  list("cutPoints", list(c(0.5, 0.5), three), "repeats a point"),
-  list("cutPoints", list("a", three), "finite numbers"),
+  list("cutPoints", recorded@cutPoints[1L], "one entry per predictor"),
+  list(
+    "cutPoints",
+    list(c(0.5, 0.5), three),
+    "strictly increasing finite points"
+  ),
+  list("cutPoints", list("a", three), "strictly increasing finite points"),
   list("response.range", 1, "two finite numbers"),
   list("response.range", c(2, 1), "two finite numbers"),
   list("forest.calibration", c(anchor = -1, unit = 1), "positive")
@@ -546,12 +550,7 @@ creating <- function(refusal) {
 for (refusal in refusals) {
   expect_error(
     creating(refusal),
-    paste0("'", refusal[[1L]], "' record .*", refusal[[3L]]),
-    info = refusal[[3L]]
-  )
-  expect_error(
-    creating(refusal),
-    "set it to NULL to derive it",
+    paste0(refusal[[1L]], "'? record .*", refusal[[3L]]),
     info = refusal[[3L]]
   )
 }
@@ -599,14 +598,14 @@ pointed <- withFactor$data
 pointed@cutPoints[[2L]] <- three
 expect_error(
   new("dbartsSampler", withFactor$control, withFactor$model, pointed),
-  "an unordered factor, cut points"
+  "must be NULL on an unordered factor"
 )
 # and at setData, before anything is stored
 sampler <- make()
 before <- stateOf(sampler)
 expect_error(
   sampler$setData(withSlot("response.range", 1)),
-  "'response.range' record"
+  "response.range record"
 )
 expect_identical(stateOf(sampler), before)
 # a record carried in another column order is put in the sampler's with its

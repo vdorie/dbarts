@@ -631,181 +631,52 @@ leafCovariateColumns <- function(model) {
   }
 }
 
-## Whether names can key a record: present, non-empty and distinct.
-usableKeys <- function(names) {
-  !is.null(names) &&
-    !anyNA(names) &&
-    all(nzchar(names)) &&
-    !anyDuplicated(names)
-}
-
-## Holds the derived values a data object records to the data before a
-## sampler is created from it, and returns it with each grid in order, a
-## count family's range as the window (c, c + 1) of its first number and the
-## standardization matched to the model's leaves, by their names in
-## covariates. Only the record's form, the columns' kinds and the leaf
-## covariates are read, never a row: a record is the values to use, whatever
-## data they came from. Each refusal names the slot and says that NULL
-## derives the value instead.
-checkDerivedRecord <- function(
+## The derived values a data object records, as a sampler is created from them:
+## each grid in order, a count family's range as the window (c, c + 1) of its
+## first number, and the standardization matched to the model's leaves, by their
+## names in covariates. A record is the values to use, whatever data they came
+## from, and compiled code refuses one of the wrong form.
+readDerivedRecord <- function(
   data,
   model,
   covariates = leafCovariateNames(model, data)
 ) {
-  refuse <- refuseDerivedRecord
-  data <- checkCutPointsRecord(data)
-  # a count family's record is its center c, held as (c, c + 1), which is
-  # never an equal pair; a pair of another width, as a range recorded under
-  # another family is, is read by its first number and recorded in that form
-  # at every door, so the sampler's record is the window it holds
+  data <- sortCutPoints(data)
+  # a count family's record is its center c, held as (c, c + 1); a pair of
+  # another width, as a range recorded under another family is, is read by its
+  # first number
   range <- dataResponseRange(data)
-  count <- identical(model@family, "nbinom")
-  if (
-    !is.null(range) &&
-      (!is.numeric(range) ||
-        length(range) != 2L ||
-        !all(is.finite(range)) ||
-        range[[2L]] < range[[1L]] ||
-        (count && range[[2L]] == range[[1L]]))
-  ) {
-    refuse(
-      "response.range",
-      "must be two finite numbers, the second ",
-      if (count) "above" else "not below",
-      " the first"
-    )
-  }
-  if (count && !is.null(range)) {
+  if (identical(model@family, "nbinom") && length(range) == 2L) {
     data@response.range <- as.double(range[[1L]]) + c(0, 1)
   }
-  calibration <- dataForestCalibration(data)
-  if (
-    !is.null(calibration) &&
-      (!is.numeric(calibration) ||
-        length(calibration) != 2L ||
-        !all(is.finite(calibration)) ||
-        any(calibration <= 0) ||
-        !(is.null(names(calibration)) ||
-          identical(names(calibration), c("anchor", "unit"))))
-  ) {
-    refuse(
-      "forest.calibration",
-      "must be two positive finite numbers, c(anchor = , unit = )"
-    )
+  record <- dataStandardization(data)
+  if (!is.null(record)) {
+    data@standardization <- matchStandardization(record, model, covariates)
   }
-  standardization <- dataStandardization(data)
-  if (!is.null(standardization)) {
-    data@standardization <- checkStandardizationRecord(
-      standardization,
-      model,
-      covariates,
-      refuse
+  data
+}
+
+## A data object whose record has each grid in increasing order, as setCutPoints
+## sorts one, each point keeping its weight: the mass is cumulative, point k
+## weighing mass[k + 1] - mass[k].
+sortCutPoints <- function(data) {
+  grids <- as.list(dataCutPoints(data))
+  for (j in which(vapply(grids, function(x) isTRUE(is.unsorted(x)), NA))) {
+    ordering <- order(grids[[j]])
+    mass <- attr(grids[[j]], "mass", exact = TRUE)
+    data@cutPoints[[j]] <- structure(
+      grids[[j]][ordering],
+      mass = if (!is.null(mass)) {
+        mass[[1L]] + c(0, cumsum(diff(mass)[ordering]))
+      }
     )
   }
   data
 }
 
-refuseDerivedRecord <- function(slot, ...) {
-  stop(
-    "the data's '",
-    slot,
-    "' record ",
-    ...,
-    "; set it to NULL to derive it from the data",
-    call. = FALSE
-  )
-}
-
-## A data object's grid record held to its columns' kinds and put in the order a
-## grid takes, as a sampler or xbart()'s store is built on it.
-checkCutPointsRecord <- function(data) {
-  refuse <- refuseDerivedRecord
-  grids <- dataCutPoints(data)
-  if (!is.null(grids)) {
-    varTypes <- data@varTypes
-    if (!is.list(grids) || length(grids) != length(varTypes)) {
-      refuse(
-        "cutPoints",
-        "must be a list with one entry per predictor column, ",
-        length(varTypes),
-        " here"
-      )
-    }
-    for (j in seq_along(grids)) {
-      grid <- grids[[j]]
-      if (varTypes[[j]] == CATEGORICAL_VARIABLE) {
-        if (!is.null(grid)) {
-          refuse(
-            "cutPoints",
-            "gives predictor ",
-            j,
-            ", an unordered factor, cut points; its entry must be NULL"
-          )
-        }
-        next
-      }
-      if (!is.numeric(grid) || length(grid) == 0L || !all(is.finite(grid))) {
-        refuse(
-          "cutPoints",
-          "for predictor ",
-          j,
-          " must be one or more finite numbers"
-        )
-      }
-      mass <- attr(grid, "mass", exact = TRUE)
-      grid <- as.double(grid)
-      if (
-        !is.null(mass) &&
-          (!is.numeric(mass) ||
-            length(mass) != length(grid) + 1L ||
-            !all(is.finite(mass)) ||
-            any(diff(mass) <= 0))
-      ) {
-        refuse(
-          "cutPoints",
-          "for predictor ",
-          j,
-          " carries weights, its 'mass' attribute, that are not ",
-          length(grid) + 1L,
-          " finite numbers strictly increasing"
-        )
-      }
-      # a grid is a set of thresholds, so one out of order is sorted, as
-      # setCutPoints sorts one, each point keeping its weight: the mass is
-      # cumulative, point k weighing mass[k + 1] - mass[k]
-      if (is.unsorted(grid)) {
-        ordering <- order(grid)
-        grid <- grid[ordering]
-        if (!is.null(mass)) {
-          mass <- mass[[1L]] + c(0, cumsum(diff(mass)[ordering]))
-        }
-      }
-      if (anyDuplicated(grid) > 0L) {
-        refuse(
-          "cutPoints",
-          "for predictor ",
-          j,
-          " repeats a point (",
-          grid[[anyDuplicated(grid)]],
-          "): a cut grid holds each point once"
-        )
-      }
-      if (!is.null(mass)) {
-        attr(grid, "mass") <- as.double(mass)
-      }
-      grids[[j]] <- grid
-    }
-    data@cutPoints <- grids
-  }
-  data
-}
-
-## The standardization record's part of checkDerivedRecord: a list of one
-## entry per forest, each NULL or list(center = , scale = ), as many of each: a
-## finite center and a positive or NA scale, a logical NA read as one, keyed by
-## the names of center, present, non-empty and distinct, or by columns, their
-## positions. Any other form is refused. Which covariates the
-## leaves take is the model's, so the rest is matched and never refused: only
+## The standardization record matched to the model's leaves: a list of one entry
+## per forest, each NULL or list(center = , scale = ), one value of each per
+## covariate, keyed by the names of center or by columns, their positions. Only
 ## the first forest's leaves can take any, and its entry goes to them by key,
 ## names to leaf columns whose names can be keys, as covariates gives them,
 ## the others deriving, and positions where any leaf column's name cannot be
@@ -814,64 +685,32 @@ checkCutPointsRecord <- function(data) {
 ## the leaves do not take is ignored, and a covariate no entry matches gets an
 ## NA center, which derives it. Returns the matched record, NULL where nothing
 ## matches.
-checkStandardizationRecord <- function(record, model, covariates, refuse) {
-  if (is.null(record)) {
+matchStandardization <- function(record, model, covariates) {
+  prior <- model@leaf.prior
+  if (!is(prior, "dbartsLinearPrior")) {
     return(NULL)
-  }
-  given <- if (is.list(record)) !vapply(record, is.null, NA)
-  if (
-    !is.list(record) ||
-      length(record) == 0L ||
-      !all(vapply(record[given], is.list, NA))
-  ) {
-    refuse(
-      "standardization",
-      "must be a list with one entry per forest, each NULL or a list of ",
-      "'center' and 'scale'"
-    )
-  }
-  numbersOf <- function(value) {
-    if (is.logical(value) && length(value) > 0L && all(is.na(value))) {
-      as.double(value)
-    } else {
-      value
-    }
-  }
-  for (entry in record[given]) {
-    center <- entry$center
-    scale <- numbersOf(entry$scale)
-    positions <- entry$columns
-    keys <- names(center)
-    q <- length(center)
-    if (
-      !is.numeric(center) ||
-        q == 0L ||
-        !all(is.finite(center)) ||
-        !is.numeric(scale) ||
-        length(scale) != q ||
-        !all(is.na(scale) | (is.finite(scale) & scale > 0)) ||
-        !(is.null(positions) ||
-          (is.numeric(positions) &&
-            length(positions) == q &&
-            all(is.finite(positions) & positions >= 1) &&
-            all(positions == round(positions)))) ||
-        !(is.null(keys) || usableKeys(keys))
-    ) {
-      refuse(
-        "standardization",
-        "must give a finite 'center' and a positive or NA 'scale', one value ",
-        "each per leaf covariate, keyed by distinct non-empty names or by ",
-        "'columns', their positions"
-      )
-    }
   }
   entry <- record[[1L]]
-  prior <- model@leaf.prior
-  if (is.null(entry) || !is(prior, "dbartsLinearPrior")) {
+  if (is.null(entry)) {
     return(NULL)
   }
-  q <- length(prior@columns)
   keys <- names(entry$center)
+  count <- length(entry$center)
+  # compiled code sees the matched numbers alone
+  if (
+    length(entry$scale) != count ||
+      length(entry$columns) %not_in% c(0L, count) ||
+      anyNA(keys) ||
+      anyDuplicated(keys) > 0L
+  ) {
+    stop(
+      "the data's 'standardization' record must give one 'center' and one ",
+      "'scale' for each leaf covariate, under distinct names; set it to NULL ",
+      "to derive it from the data",
+      call. = FALSE
+    )
+  }
+  q <- length(prior@columns)
   none <- rep(NA_integer_, q)
   matched <- if (!is.null(keys)) {
     if (!is.null(covariates)) match(covariates, keys) else none
@@ -881,7 +720,7 @@ checkStandardizationRecord <- function(record, model, covariates, refuse) {
     } else {
       none
     }
-  } else if (length(entry$center) == q) {
+  } else if (count == q) {
     seq_len(q)
   } else {
     none
@@ -891,7 +730,7 @@ checkStandardizationRecord <- function(record, model, covariates, refuse) {
   }
   list(list(
     center = as.double(entry$center)[matched],
-    scale = as.double(numbersOf(entry$scale))[matched]
+    scale = as.double(entry$scale)[matched]
   ))
 }
 

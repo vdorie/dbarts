@@ -495,11 +495,8 @@ proposalProbsRefusal <- function(proposal.probs) {
   NULL
 }
 
-## What is wrong with a control's own records, NULL when nothing is.
+## What is wrong with a control's record of its sampler, NULL when nothing is.
 controlRecordRefusal <- function(control) {
-  if (anyNA(control@supplied)) {
-    return("the control's 'supplied' must name arguments of dbartsControl()")
-  }
   held <- names(controlMirrorTypes)
   if (
     !is.null(control@mirror) &&
@@ -922,30 +919,6 @@ methods::setClass(
   )
 )
 
-## What of a model's own records the bridge could not tell from another model,
-## NULL when nothing is. The columns and ranges they name are the bridge's to
-## check, against the predictors.
-modelRecordRefusal <- function(model) {
-  df <- model@resid.df
-  if (!is.null(df) && !(is.double(df) && length(df) == 1L && isTRUE(df >= 0))) {
-    return("the model's 'resid.df' must be NULL or a single number, 0 or more")
-  }
-  for (pair in list(
-    c("monotone", "monotone.prior"),
-    c("interaction.max.order", "interaction.forbidden"),
-    c("block.of.column", "block.tree.counts")
-  )) {
-    unset <- is.null(methods::slot(model, pair[1L]))
-    if (unset != is.null(methods::slot(model, pair[2L]))) {
-      return(paste0(
-        "the model's '",
-        paste(pair, collapse = "' and '"),
-        "' must be set together"
-      ))
-    }
-  }
-  NULL
-}
 methods::setValidity("dbartsModel", function(object) {
   if (object@leaf.scale <= 0.0) {
     return("leaf.scale must be > 0")
@@ -1005,8 +978,7 @@ methods::setValidity("dbartsModel", function(object) {
   ) {
     return("'weights.type' must be NA, \"precision\" or \"frequency\"")
   }
-  refusal <- modelRecordRefusal(object)
-  if (is.null(refusal)) TRUE else refusal
+  TRUE
 })
 
 

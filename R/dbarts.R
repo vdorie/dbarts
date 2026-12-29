@@ -3860,8 +3860,7 @@ recreatePointer <- function(sampler) {
   # a slot written since the save has been through no check
   refuseSavedBy09x(sampler, "sampler")
   refuseDamagedRecord(sampler$control)
-  refuseDamagedRecord(sampler$model)
-  data <- checkDerivedRecord(sampler$data, sampler$model)
+  data <- readDerivedRecord(sampler$data, sampler$model)
   ptr <- createEngine(
     sampler$control,
     sampler$model,
@@ -4315,7 +4314,6 @@ dbartsSampler <- setRefClass(
         stop("'model' must inherit from dbartsModel")
       }
       refuseObjectSavedBy09x(model)
-      refuseDamagedRecord(model)
       if (!inherits(data, "dbartsData")) {
         stop("'data' must inherit from dbartsData")
       }
@@ -4335,7 +4333,7 @@ dbartsSampler <- setRefClass(
       )
       # the values a sampler derives from its data are data: the record the
       # data object carries is used and an absent one derived
-      data <- checkDerivedRecord(data, model)
+      data <- readDerivedRecord(data, model)
       # the model and data hold what the sampler runs, the tree count and
       # the quantile rule among them, and the control mirrors them
       taken <- takeControlReadings(control, model, data)
@@ -4882,7 +4880,6 @@ dbartsSampler <- setRefClass(
         stop("'model' must inherit from dbartsModel")
       }
       refuseObjectSavedBy09x(newModel, modelHeld)
-      refuseDamagedRecord(newModel)
       modelStructureRefusal(.self, newModel)
       held <- modelHeld
       # the tree prior's depth is read in R, before the bridge could refuse a

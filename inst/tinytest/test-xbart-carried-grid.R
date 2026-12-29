@@ -125,9 +125,12 @@ expect_identical(
 )
 expect_error(
   xb(handGrid(0.5)),
-  "'cutPoints' record must be a list with one entry"
+  "'cutPoints' record must be NULL or a list with one entry per predictor"
 )
-expect_error(xb(handGrid(0.5, c(1, 1))), "repeats a point")
+expect_error(
+  xb(handGrid(0.5, c(1, 1))),
+  "strictly increasing finite points"
+)
 ownOrdered <- fitFactors$data
 expect_identical(
   xb(ownOrdered),

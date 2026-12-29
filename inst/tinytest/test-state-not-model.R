@@ -404,8 +404,8 @@ expect_equal(
   tolerance = 1e-12
 )
 
-# a record that is not a transform is refused when a re-creation reads it: a
-# non-finite or decreasing pair anywhere, and an equal one on the count family
+# a record that is not a transform, a non-finite or decreasing pair, is refused
+# when a re-creation reads it
 withRecord <- function(sampler, record) {
   sampler$dataHeld@response.range <- record
   sampler
@@ -413,13 +413,9 @@ withRecord <- function(sampler, record) {
 for (record in list(c(NaN, NaN), c(2, 1))) {
   expect_error(
     withRecord(make(), record)$copy(),
-    "'response.range' record must be two finite numbers"
+    "response.range record must be two finite numbers"
   )
 }
-expect_error(
-  withRecord(make(response = counts, family = nbinom()), c(1, 1))$copy(),
-  "the second above the first"
-)
 
 # prior-only draws are at the recipient's anchor after it, not the donor's
 priorRecipient <- make()

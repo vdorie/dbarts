@@ -389,7 +389,7 @@ anchor and unit; [`recordDerived`](../../R/data.R) writes the three slots from i
 single-forest, combining and multinomial constructors), the range by the anchor move after construction, the
 anchor and unit through the data object in place of the control's attribute, which no longer carries them.
 The model no longer carries `response.range`; a model saved with it has it stripped at creation.
-[`checkDerivedRecord`](../../R/data.R) holds a record to the data at creation and at `setData`.
+`checkDerivedRecord` holds a record to the data at creation and at `setData`.
 `copy()` of a live sampler installs its engine's current chain and keeps it as its field (dec-B459); a reload, a
 copy of a sampler whose engine is gone and a dead-pointer `setState` rebuild on the record and move the stored
 splits onto it by value. `adoptGrid` is gone from `Sampler::setState`, the facade, the bridge entry (one argument
@@ -711,7 +711,7 @@ refuses kept gp draws recorded under another center, scale or lengthscale, live 
 start's conversion is gone (retired: [`Chain::convertDonorStandardization`](../../src/bartcore/chain.hpp), gone
 with its call, its reason for a donor kept across single values and the report's `coefficients.kept`), and
 [`readWarmStartState`](../../src/R_interface_bartcore.cpp) no longer reads a donor's blocks.
-[`checkStandardizationRecord`](../../R/data.R) holds a record to the leaves at creation and at `setData`, which
+`checkStandardizationRecord` holds a record to the leaves at creation and at `setData`, which
 hands the call no record, as for slice 1's three.
 
 Departures from the steps and the test table:
@@ -848,7 +848,7 @@ ce2047e8 (the fixes and their pins) and this record.
   leaves, equals `xbart` of a fresh object of the same values.
 - Non-blocking 4, the orchestrator's call. A standardization describes the covariates a leaf model takes, a
   model choice and not the data's, so a record that another leaf model makes irrelevant is not a mistake to
-  refuse. [`checkStandardizationRecord`](../../R/data.R) matches the first entry to the leaves' covariates by
+  refuse. `checkStandardizationRecord` matches the first entry to the leaves' covariates by
   name, or by position where the record or the columns carry no names and the counts agree: an entry for a
   covariate the leaves do not take is ignored, a forest whose leaves take none ignores its entry, and a
   covariate the leaves take without an entry is derived, handed as an NA center; the engine derives a column
@@ -1053,7 +1053,7 @@ updateStandardization = NULL)`: an argument given is followed, `"position"`, `"v
 `"none"` or `FALSE` keeping the sampler's own; `NULL` takes the record the object carries, by presence alone,
 and derives one it lacks ([`setDataChoices`](../../R/bartcore.R), dec-B458, dec-B460). A carried grid moves with
 its columns where [`alignDataFactorLevels`](../../R/bartcore.R) puts them in the sampler's order, and
-[`checkDerivedRecord`](../../R/data.R) now runs after the alignment; a record the call does not take is not
+`checkDerivedRecord` now runs after the alignment; a record the call does not take is not
 handed on. The engine's whole-data replacement takes a [`DataReplacement`](../../src/bartcore/data.hpp), per value
 derive, keep or supply: a kept grid quantizes the new rows on the grid in force and moves no split, a supplied
 one moves the splits of a column whose grid it changes by value, a derived one by the placement asked for
@@ -1201,7 +1201,7 @@ calls on the rest. A first fixer was stopped mid-round; a second audited what it
 9740f9c2 (the narrowing, the refusals and most pins), bae68200 (two pins and two corrections to the text),
 a7189447 (the install's compare) and this record.
 
-- The move onto 97a37a1c, read against the review's conflict list: [`checkDerivedRecord`](../../R/data.R) runs
+- The move onto 97a37a1c, read against the review's conflict list: `checkDerivedRecord` runs
   after the alignment with the sampler's names ([`leafCovariateNames`](../../R/data.R)); the choices are read off
   the checked record ([`setDataChoices`](../../R/bartcore.R)), so a standardization that matches nothing is `NULL`
   and derives; the records reader takes its second argument in the new file, and the bridge reads no grid for the
@@ -1292,7 +1292,7 @@ second. Commits: 319686aa (the count window and the two pins), ac995fcd (the not
   leaves the median pairwise distance of the standardized values where it was. Pinned: on gp leaves over a and
   b, `setPredictor(x[, 1]^3, "a", TRUE, updateStandardization = TRUE)` gives a the center, scale and lengthscale
   of a sampler made on the new values (lengthscale 0.729 where 1.031 was held), b's held.
-- A count range carried at another width, the orchestrator's decision: [`checkDerivedRecord`](../../R/data.R)
+- A count range carried at another width, the orchestrator's decision: `checkDerivedRecord`
   reads it by its first number and writes `c(center, center + 1)`, so creation, `setData`, a copy and a reload
   record the window the sampler holds, an equal pair still refused. Creation had kept the pair as given while
   `setData` rewrote it, and the gp refusal compares both numbers, so an nbinom gp sampler made from

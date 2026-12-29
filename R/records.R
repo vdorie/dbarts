@@ -375,18 +375,14 @@ releaseCarriedControl <- function(control, door) {
   list(control = control, carried = carried)
 }
 
-## Stops where a model or a control holds a record that cannot be right: a slot
-## written by hand is held to no validity check.
-refuseDamagedRecord <- function(object) {
-  refusal <- if (is(object, "dbartsModel")) {
-    modelRecordRefusal(object)
-  } else {
-    controlRecordRefusal(object)
-  }
+## Stops where a control holds a record that cannot be right, which compiled code
+## does not read: a slot written by hand is held to no validity check.
+refuseDamagedRecord <- function(control) {
+  refusal <- controlRecordRefusal(control)
   if (!is.null(refusal)) {
     stop(refusal, call. = FALSE)
   }
-  invisible(object)
+  invisible(control)
 }
 
 ## The not-used warning, on every call: each of `values`, a control's by name,

@@ -2629,7 +2629,7 @@ bartcoreSamplerSetData <- function(
   # the columns are the sampler's once aligned, by name or else by position,
   # so a standardization is matched to its leaf covariates by the sampler's
   # names
-  newData <- checkDerivedRecord(
+  newData <- readDerivedRecord(
     newData,
     sampler$model,
     leafCovariateNames(sampler$model, sampler$data)
