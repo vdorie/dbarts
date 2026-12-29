@@ -405,6 +405,17 @@ for (read in c(FALSE, TRUE)) {
     )
   }
 }
+# one set through the header, and not read since, stays theirs when the
+# predictors change
+for (own in list(NULL, start)) {
+  pair <- list(flat = atRows(), r = atRows())
+  setTestBoth(pair, own)
+  for (s in pair) {
+    s$setPredictor(rev(d$a), 1L, forceUpdate = TRUE)
+  }
+  expect_identical(testDraws(pair$flat), testDraws(pair$r))
+  expect_identical(pair$flat$data@offset.test, own)
+}
 rm(testDraws, setTestBoth, testPair, testOffsets, after, door, value, info)
 rm(then, testOwed, start, linked, leavesBehind, moved, read, case, atRows, own)
 

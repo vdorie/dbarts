@@ -851,8 +851,8 @@
             \code{test = at(z = 1 - z)} when the model is fit. The result
             has one more dimension, labeled by the values set. In a sampler
             made by \code{dbarts}, such test rows follow the training rows
-            when \code{$setPredictor} changes those, and their offset when
-            \code{$setOffset} does.
+            when \code{$setPredictor} changes those, and take the training
+            rows' new offset when \code{$setOffset} changes it.
       \item \code{pdbart} and \code{pd2bart} take \code{type}
             (\code{"auto"}: the link scale, 0.9-34's, except the mean
             response on hurdle fits and survival at the median survival

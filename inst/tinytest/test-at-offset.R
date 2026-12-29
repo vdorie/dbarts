@@ -193,6 +193,59 @@ expect_error(
 )
 expect_identical(byAt$data, before)
 
+# settings whose number the new predictors change: the offset follows to the new
+# rows, and one that is theirs has no values for them, which stops the change
+levelsSet <- at(z = as.list(sort(unique(z))))
+three <- rep(c(0, 1, 2), length.out = n)
+levelRows <- function(z) {
+  rows <- lapply(sort(unique(z)), function(value) cbind(x = d$x, z = value))
+  do.call(rbind, rows)
+}
+for (offset in list(NULL, d$o)) {
+  byAt <- sampler(y ~ x + z, levelsSet, offset = offset)
+  byHand <- sampler(
+    y ~ x + z,
+    as.data.frame(levelRows(d$z)),
+    offset = offset,
+    offset.test = 0
+  )
+  for (z in list(three, d$z)) {
+    for (s in list(byAt, byHand)) {
+      s$setPredictor(z, "z", forceUpdate = TRUE)
+    }
+    V <- length(unique(z))
+    byHand$setTestPredictorAndOffset(
+      levelRows(z),
+      if (!is.null(offset)) rep(offset, V)
+    )
+    expect_equal(dim(byAt$copy()$run()$test), c(n, V, 3L, 2L))
+    expectSame(byAt, byHand)
+  }
+  for (s in list(byAt, byHand)) {
+    s$setPredictor(three, "z", forceUpdate = TRUE)
+  }
+  byHand$setTestPredictor(NULL)
+  byHand$setTestPredictor(levelRows(three))
+  moveBoth(byAt, byHand, moved, numeric(3L * n))
+  expectSame(byAt, byHand)
+}
+# after a stop the sampler is as one that was not asked
+expectUnchanged <- function(make, pattern) {
+  asked <- make()
+  before <- asked$data
+  expect_error(asked$setPredictor(three, "z", forceUpdate = TRUE), pattern)
+  expect_identical(asked$data, before)
+  expect_identical(asked$run(), make()$run())
+}
+expectUnchanged(
+  function() sampler(y ~ x + z, levelsSet, offset = o, offset.test = 2),
+  "make 72 test rows, and the test rows' offset is for 48"
+)
+expectUnchanged(
+  function() sampler(formula, at(z = if (any(z > 1)) stop("not two") else 1)),
+  "not two"
+)
+
 # new data, of fewer rows
 pair <- pairOf()
 fewer <- d[4:20, ]
@@ -344,6 +397,21 @@ byAt <- byAt$copy()
 byHand <- byHand$copy()
 expectCategories(shifts())
 expectCategories(NULL)
+# the settings' number changed by new predictors
+byAt <- category(at(z = as.list(sort(unique(z)))))
+shift <- shifts()
+byAt$setCategoryOffset(shift)
+byAt$setPredictor(three, "z", forceUpdate = TRUE)
+expect_identical(byAt$data@offset.category.test, rbind(shift, shift, shift))
+expect_equal(dim(byAt$run()$test)[1:2], c(n, 3L))
+byAt$setCategoryTestOffset(shift)
+before <- byAt$data
+expect_error(
+  byAt$setPredictor(d$z, "z", forceUpdate = TRUE),
+  "make 48 test rows, and the test rows' offset is for 72"
+)
+expect_identical(byAt$data, before)
+byAt <- category(settings)
 given <- shifts()
 byAt$setCategoryTestOffset(given)
 byAt$setCategoryOffset(shifts())

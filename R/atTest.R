@@ -328,13 +328,15 @@ samplerAtSet <- function(
 }
 
 ## Puts a test set in a sampler, with its offset and weights or, where it 'keeps'
-## those, the ones the test rows have, an offset that follows the training rows'
-## being what it is at the rows put in.
+## those, the ones the test rows have, but for an offset that follows the training
+## rows' own, which is the set's.
 putAtSet <- function(sampler, set, keeps = FALSE) {
   ptr <- samplerPointer(sampler)
-  offset <- if (!keeps) set$offset
+  record <- set$record
   # the engine replaces no rows under an offset for each category
   category <- heldData(sampler)@offset.category.test
+  keepsOffset <- keeps && !followsOffset(record)
+  offset <- if (keepsOffset) category else set$offset
   holdInterrupts({
     if (!is.null(category)) {
       bartcoreSamplerSetCategoryTestOffset(sampler, NULL)
@@ -343,20 +345,23 @@ putAtSet <- function(sampler, set, keeps = FALSE) {
     if (!keeps && !is.null(data@weights.test)) {
       data <- putSlot(data, "weights.test", set$weights)
     }
-    record <- set$record
     arguments <- namedList(sampler, ptr, data, record)
     arguments <- c(
       arguments,
       list(x.test = set$x.test, rowNames = record$names)
     )
-    if (keeps) {
-      offset <- category
-    } else {
+    if (!keepsOffset) {
       arguments["offset.test"] <- list(if (!is.matrix(offset)) offset)
     }
     do.call(installTestSet, arguments, quote = TRUE)
     if (is.matrix(offset)) {
       bartcoreSamplerSetCategoryTestOffset(sampler, offset)
+    }
+    if (!keepsOffset && record$offset) {
+      # that none was given is not a statement that they have none
+      fields <- samplerFields(sampler)
+      dataWritten(fields$dataHeld, "offset.test") <-
+        if (!is.null(offset) && !is.matrix(offset)) "offset"
     }
   })
   invisible(NULL)
@@ -384,9 +389,6 @@ installAtRows <- function(sampler, at, offset.test) {
   putAtSet(sampler, set)
   if (is.null(given)) {
     fields <- samplerFields(sampler)
-    # that none was given is not a statement that they have none
-    dataWritten(fields$dataHeld, "offset.test") <-
-      if (!is.null(set$offset) && !is.matrix(set$offset)) "offset"
     fields$testOffsetNoted <- !fields$testOffsetSaid
   }
   invisible(NULL)
@@ -396,12 +398,13 @@ installAtRows <- function(sampler, at, offset.test) {
 ## the record, the data before it and the model's forests, or NULL where its test
 ## rows are not at() settings of the training rows.
 followedAt <- function(sampler) {
-  record <- dataAt(heldData(sampler))
-  if (is.null(record) || !record$follows) {
+  if (!isTRUE(dataAt(heldData(sampler))$follows)) {
     return(NULL)
   }
+  # which can give the test rows an offset of their own
   takeFlatSets(sampler, samplerPointer(sampler))
   data <- currentData(sampler)
+  record <- dataAt(data)
   forests <- samplerFields(sampler)$modelHeld@forests
   list(record = record, data = data, forests = forests)
 }
@@ -428,7 +431,7 @@ refuseLostColumn <- function(sampler, before, x, column) {
 ## (withoutChangedValues); NULL where those are what they were. Only the
 ## expressions that read a variable changed since are evaluated, and the rows
 ## keep the weights they had, and the offset where it does not follow the
-## training rows'.
+## training rows', which stops a change of their number.
 followedSet <- function(sampler, before, data) {
   if (is.null(before) || sameHeldPredictors(NULL, before$data, data)) {
     return(NULL)
@@ -450,6 +453,25 @@ followedSet <- function(sampler, before, data) {
     changed = reads[!isSame(reads)]
   )
   set$record$offset <- record$offset
+  offset <- before$data@offset.test
+  if (is.null(offset)) {
+    offset <- before$data@offset.category.test
+  }
+  if (
+    !followsOffset(record) &&
+      !is.null(offset) &&
+      NROW(offset) != nrow(set$x.test)
+  ) {
+    stop(
+      "the new predictors make ",
+      nrow(set$x.test),
+      " test rows, and the test rows' offset is for ",
+      NROW(offset),
+      "; give the test rows again first, as $setTestPredictor(at(...)), or ",
+      "$setTestPredictor(NULL) for none",
+      call. = FALSE
+    )
+  }
   set
 }
 

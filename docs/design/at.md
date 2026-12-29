@@ -181,6 +181,11 @@ rows, and `offset.test` of the data shows the sum
   training offset is what it was: the sampler does not evaluate it again. The two
   agree again once the caller sets the offset of the new rows. An offset that
   needs a variable the change of predictors loses stops it, as a row does.
+- New predictors can change the number of settings, as with
+  `at(z = as.list(unique(z)))`. An offset that follows is made for the new rows
+  with them. One of the test rows' own has no value for a row that is added, so
+  the change stops before anything is written
+  ([`followedSet`](../../R/atTest.R)).
 - The category offsets of a multinomial sampler are set by R alone, so R copies
   the training rows' to the test rows there and the engine has no link
   (`bartcoreSamplerSetCategoryOffset` in [bartcore.R](../../R/bartcore.R)).
