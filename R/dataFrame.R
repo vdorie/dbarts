@@ -631,24 +631,17 @@ decodeBlockFrame <- function(object, hazard = FALSE, as.given = FALSE) {
       # a term with no column of its own may have none at all: a constant one
       # is dropped from the design, and the one indicator of a two-level
       # factor follows under its own name with the columns no term names
-      parts <- joinedTermParts(
+      joined <- joinedTerm(
+        x,
         predictors,
         term,
         names(predictors)[placed],
-        classes[term]
+        classes,
+        object@term.templates
       )
-      if (length(parts) > 0L) {
-        frame <- appendColumn(
-          frame,
-          term,
-          joinedTermColumns(
-            x,
-            predictors,
-            parts,
-            term,
-            matrixTemplates(object@term.templates)[[term]]
-          )
-        )
+      parts <- joined$parts
+      if (!is.null(joined)) {
+        frame <- appendColumn(frame, term, joined$column)
         placed[match(parts, names(predictors))] <- TRUE
       }
     }
@@ -951,6 +944,18 @@ joinedTermParts <- function(predictors, term, placed, class) {
     parts
   } else {
     character()
+  }
+}
+
+## The matrix term `term` of the block `x` decoded to `predictors`: the names of
+## its `parts` there and the one `column` they make; NULL where it is no matrix.
+## `classes` are its terms' and `templates` the object's records of them.
+joinedTerm <- function(x, predictors, term, placed, classes, templates) {
+  parts <- joinedTermParts(predictors, term, placed, classes[term])
+  if (length(parts) > 0L) {
+    template <- matrixTemplates(templates)[[term]]
+    column <- joinedTermColumns(x, predictors, parts, term, template)
+    namedList(parts, column)
   }
 }
 

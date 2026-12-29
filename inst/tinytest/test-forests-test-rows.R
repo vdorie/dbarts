@@ -146,6 +146,14 @@ s$setTestPredictor(NULL)
 expect_null(step(s)$test)
 expect_null(s$data@bases.test)
 expect_null(s$data@read.values.test)
+# a data frame of no rows is taken, as with one forest
+s$setTestPredictor(rows)
+s$setTestPredictor(rows[0L, ])
+expect_null(step(s)$test)
+s <- samplerOf(y ~ forest(x1) + forest(x2, basis = z), d, test = rows[0L, ])
+expect_null(step(s)$test)
+s$setTestPredictor(rows)
+expect_ownRows(step(s))
 
 # a variable that a predictor is computed of is not known from the predictor
 s <- samplerOf(y ~ forest(log(x2)) + forest(x1, basis = x2), d, test = rows)
@@ -156,11 +164,35 @@ expect_error(
   fixed = TRUE
 )
 expect_ownRows(step(s))
+expect_error(
+  suppressWarnings(pdbart(s, xind = "log(x2)", pl = FALSE)),
+  "sets 'log(x2)', but the basis of a forest uses 'x2' itself; set 'x2' with",
+  fixed = TRUE
+)
+expect_ownRows(step(s))
+# and one that is a column of a matrix is
+wide <- d
+wide$M <- cbind(a = d$x1, b = d$x2)
+s <- samplerOf(
+  y ~ forest(M) + forest(x1, basis = z),
+  wide,
+  test = wide[some, ]
+)
+invisible(s$run(5L, 1L))
+s$setForestBasis(2L, ~ I(M[, "b"]))
+expect_ownRows(step(s))
+s$setTestPredictor(1:4 / 4, "M.b")
+new <- wide[some, ]
+new$M[, "b"] <- 1:4 / 4
+draw <- step(s)
+expect_same(draw$test, s$predict(new))
 
 # new predictors at the training rows: at() rows follow at once, and the bases
 # there wait, as those of the training rows do, for $setForestBasis()
 s <- samplerOf(
-  y ~ forest(x1) + forest(x1 + x2, basis = I(z * x2)),
+  y ~ forest(x1) +
+    forest(x1 + x2, basis = I(z * x2)) +
+    forest(x1, basis = I(x2^2)),
   d,
   test = at(z = list(z, 0, 1))
 )
@@ -169,7 +201,12 @@ changed <- transform(d, x2 = rev(x2))
 s$setPredictor(changed$x2, "x2", forceUpdate = TRUE)
 draw <- step(s)
 expect_same(draw$test[, 1L, , ], draw$train)
+expect_same(draw$forestFits.test[, 1L, , , ], draw$forestFits)
+# each forest's waits for its own
 s$setForestBasis(2L, ~ I(z * x2))
+draw <- step(s)
+expect_same(draw$test[, 1L, , ], draw$train)
+s$setForestBasis(3L, ~ I(x2^2))
 draw <- step(s)
 expect_same(draw$test[, 1L, , ], draw$train)
 for (j in 1:2) {
@@ -179,13 +216,23 @@ for (j in 1:2) {
   )
 }
 
-# where they change the number of settings, a basis that is the same in every one
-# goes on, and one that is not stops the change
+# and the test rows follow a new offset
+s <- samplerOf(
+  y ~ forest(x1) + forest(x1 + x2, basis = z) + offset(o),
+  d,
+  test = at(z = list(z, 0))
+)
+s$setOffset(2 * d$o)
+draw <- step(s)
+expect_same(draw$test[, 1L, , ], draw$train)
+
+# where new predictors change the number of settings, the bases are worked out
+# for the new settings
 levelsOf <- quote(at(x2 = as.list(unique(x2))))
 two <- transform(d, x2 = 1 + z)
 three <- transform(two, x2 = c(1, 2, 3)[1L + seq_len(n) %% 3L])
 s <- samplerOf(
-  y ~ forest(x2) + forest(x1, basis = z),
+  y ~ forest(x2) + forest(x1, basis = z) + forest(x1, basis = I(z * x2)),
   two,
   test = eval(levelsOf)
 )
@@ -197,18 +244,6 @@ for (j in 1:3) {
   value <- unique(three$x2)[j]
   expect_same(draw$test[, j, , ], s$predict(transform(three, x2 = value)))
 }
-s <- samplerOf(
-  y ~ forest(x2) + forest(x1, basis = x2),
-  two,
-  test = eval(levelsOf)
-)
-expect_error(
-  s$setPredictor(three$x2, "x2", forceUpdate = TRUE),
-  "a forest's basis is not the same in each; remove the test rows first",
-  fixed = TRUE
-)
-draw <- step(s)
-expect_same(draw$test[, 1L, , ], s$predict(transform(two, x2 = 1)))
 
 # factors, a column of the data that no forest splits on, and matrix predictors
 s <- samplerOf(
@@ -414,6 +449,11 @@ expect_same(
 fit <- fitOf(formula, d, test = at(z = list(z, 1)), offset = d$o)
 expect_same(fit$yhat.test[,, 1L], fit$yhat.train)
 
+# a fit's own sampler has the values of what its bases read, for another basis
+fit <- fitOf(formula, d, test = rows)
+fit$fit$setForestBasis(2L, ~ I(z + 1))
+expect_ownRows(step(fit$fit))
+
 # a hazard fit's subjects at every period
 survivalFormula <- survival::Surv(time, event) ~
   forest(x1) + forest(x1 + x2, basis = z)
@@ -438,6 +478,16 @@ for (test in list(rows, at(z = list(z, 1)))) {
     c(dim(fit$yhat.test)[2L], 2L),
     info = info
   )
+  # its sampler takes another basis; a subject's rows are the training rows' at
+  # the periods it is at risk
+  fit$fit$setForestBasis(2L, ~ I(z + 1))
+  draw <- step(fit$fit)
+  subjects <- if (info == "data.frame") some else seq_len(n)
+  row <- match(rep(seq_len(n), d$time + 0.5), subjects) +
+    (sequence(d$time + 0.5) - 1) * length(subjects)
+  isTest <- !is.na(row)
+  first <- matrix(draw$test, ncol = 2L)[row[isTest], ]
+  expect_same(first, draw$train[isTest, , ], info = info)
 }
 
 # ---- what a fit keeps --------------------------------------------------------

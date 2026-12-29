@@ -2607,7 +2607,6 @@ bartcoreSamplerSetData <- function(
   if (dataHasBases(newData)) {
     newData <- installFitBases(newData, NULL)
   }
-  newData@read.values.test <- NULL
   # a record that names levels for a block the data lack is
   # refused before anything is stored, as it is where a sampler is made, and
   # so are derived values recorded in a form that fits no data, held to the
@@ -3354,22 +3353,19 @@ bartcoreSamplerSetCutPoints <- function(
 # After a failed install of test rows, sees that the engine and the data hold
 # the same ones. Every bridge refusal comes before the install, so the engine
 # keeps the previous rows, as the data do. An install that failed part way (an
-# allocation) leaves the engine with no test rows, or, 'isReplaced', with the
-# new ones: the previous ones are then installed again, and if that fails too the
-# engine is cleared and the data are emptied to match.
-restoreTestSet <- function(sampler, ptr, isReplaced) {
+# allocation) leaves the engine with no test rows: the previous ones are then
+# installed again, and if that fails too the data are emptied to match.
+restoreTestSet <- function(sampler, ptr) {
   data <- heldData(sampler)
-  if (!isReplaced) {
-    if (!dataHasTestRows(data)) {
-      return(invisible(NULL))
-    }
-    engineRows <- tryCatch(
-      .Call(C_dbarts_bartcore_numTestObservations, ptr),
-      error = function(e) NULL
-    )
-    if (is.null(engineRows) || engineRows > 0) {
-      return(invisible(NULL))
-    }
+  if (!dataHasTestRows(data)) {
+    return(invisible(NULL))
+  }
+  engineRows <- tryCatch(
+    .Call(C_dbarts_bartcore_numTestObservations, ptr),
+    error = function(e) NULL
+  )
+  if (is.null(engineRows) || engineRows > 0) {
+    return(invisible(NULL))
   }
   reinstalled <- tryCatch(
     {
@@ -3397,29 +3393,33 @@ restoreTestSet <- function(sampler, ptr, isReplaced) {
 ## The data with no test rows, nor anything that is theirs.
 withoutTestRows <- function(data) {
   dataTestRows(data) <- NULL
-  for (name in c("offset.test", "bases.test", "read.values.test")) {
-    data <- putSlot(data, name, NULL)
-  }
+  data <- putSlot(withoutTestBases(data), "offset.test", NULL)
   dataWritten(data, "offset.test") <- NULL
   setDataRowNames(data, "test", NULL)
 }
 
-# Installs test rows on the engine at 'ptr' and then writes them and their names
-# into 'data', the data the sampler holds, whose forests' bases are those at the
-# rows (withNewTestRows). An 'offset.test' given goes in with them; left out, the
-# engine keeps the one it has, or none where the rows are removed. 'record' says
-# what the rows are of an at() object, where they are (dataAt).
-installTestSet <- function(
-  sampler,
-  ptr,
-  data,
-  x.test,
-  rowNames,
-  offset.test,
-  record = NULL
-) {
-  isReplaced <- installed <- FALSE
-  on.exit(if (!installed) restoreTestSet(sampler, ptr, isReplaced))
+## The data with the test rows that 'from' holds and all that is theirs.
+withTestRowsOf <- function(data, from) {
+  data <- putAtRows(data, dataTestRows(from), dataAt(from))
+  for (name in c(
+    "offset.test",
+    "weights.test",
+    "bases.test",
+    "read.values.test"
+  )) {
+    data <- putSlot(data, name, methods::slot(from, name))
+  }
+  setDataRowNames(data, "test", dataRowNames(from, "test"))
+}
+
+# Installs the test rows of 'data' (withNewTestRows, withoutTestRows) on the
+# engine at 'ptr' and then gives the sampler 'data' to hold. An 'offset.test'
+# given goes in with them; left out, the engine keeps the one it has, or none
+# where the rows are removed.
+installTestSet <- function(sampler, ptr, data, offset.test) {
+  x.test <- dataTestRows(data)
+  installed <- FALSE
+  on.exit(if (!installed) restoreTestSet(sampler, ptr))
   holdInterrupts({
     if (missing(offset.test)) {
       .Call(C_dbarts_bartcore_setTestPredictor, ptr, x.test)
@@ -3430,14 +3430,12 @@ installTestSet <- function(
         x.test,
         offset.test
       )
-      data <- putTestOffset(data, offset.test)
     }
-    isReplaced <- TRUE
-    if (is.null(x.test)) {
-      data <- withoutTestRows(data)
-    } else {
-      data <- withFollowedOffset(putAtRows(data, x.test, record))
-      data <- setDataRowNames(data, "test", rowNames)
+    if (!is.null(x.test)) {
+      if (!missing(offset.test)) {
+        data <- putTestOffset(data, offset.test)
+      }
+      data <- withFollowedOffset(data)
       linkTestRows(ptr, data)
     }
     installed <- TRUE
@@ -3512,15 +3510,13 @@ bartcoreSamplerSetTestPredictor <- function(
     "current test predictor matrix"
   )
 
-  # a column update keeps the rows, and so their names
-  testRowNames <- dataRowNames(data, "test")
   if (is.null(column)) {
     # NULL removes the test data; a frame/sparse input becomes a container the
     # bridge codes against the training cuts. The bridge clears any test offset
     # with a NULL removal.
-    testRowNames <- observationRowNames(x.test)
+    names <- observationRowNames(x.test)
     x.test <- codeTestRows(data, x.test)
-    data <- withNewTestRows(data, model, x.test, rows)
+    data <- withNewTestRows(data, model, x.test, rows, names)
   } else {
     column <- checkColumnRange(coerceOrError(column, "integer"), held)
     x.test <- codeColumnUpdate(
@@ -3567,12 +3563,12 @@ bartcoreSamplerSetTestPredictor <- function(
 
   if (isTRUE(record$offset)) {
     # the offset was that of at()'s rows and goes with them
-    installTestSet(sampler, ptr, data, x.test, testRowNames, NULL)
+    installTestSet(sampler, ptr, data, NULL)
     fields <- samplerFields(sampler)
     dataWritten(fields$dataHeld, "offset.test") <- NULL
     data <- heldData(sampler)
   } else {
-    installTestSet(sampler, ptr, data, x.test, testRowNames)
+    installTestSet(sampler, ptr, data)
   }
   # new rows with no test offset kept for them are noted for the next run to
   # speak of, a later setter being free to give them one; a caller that adds the

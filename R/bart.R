@@ -777,18 +777,11 @@ burnInAndSample <- function(
     burnInK <- samples[["k"]]
 
     if (hadTestRows) {
-      data <- sampler$data
-      for (name in c("bases.test", "read.values.test")) {
-        data <- putSlot(data, name, methods::slot(oldData, name))
-      }
       installTestSet(
         sampler,
         sampler$getPointer(),
-        data,
-        dataTestRows(oldData),
-        dataRowNames(oldData, "test"),
-        oldData@offset.test,
-        dataAt(oldData)
+        withTestRowsOf(sampler$data, oldData),
+        oldData@offset.test
       )
       # of what removal drops, that NULL was given for the offset and no more:
       # after a burn-in $setOffset says nothing of a test offset taken from the

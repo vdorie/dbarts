@@ -1481,14 +1481,42 @@ pdbart.setTestRows <- function(sampler, x.test, index, keys) {
   ))
 }
 
-# And as the values that the forests' bases are worked out from there; the rows
-# themselves of a sampler of one forest, which has no basis.
+# And as the values that the forests' bases are worked out from there: the rows'
+# own predictors and, of any other variable, the values at the training rows; the
+# rows themselves of a sampler of one forest, which has no basis.
 pdbart.basisRows <- function(sampler, x.test, index, keys) {
   if (!samplerIsCoupled(sampler)) {
     return(x.test)
   }
   refuseBasisOfValues(samplerForests(sampler))
-  codedRowValues(x.test, currentData(sampler), index, keys)
+  data <- currentData(sampler)
+  values <- decodedVariables(x.test, data)
+  if (is.character(keys)) {
+    keys <- match(keys, colnames(dataPredictors(data)))
+  }
+  # x where log(x) is set
+  unknown <- setdiff(computedReads(data, keys), names(values))
+  others <- recordedSlot(data, "read.values")
+  others <- others[!names(others) %in% c(names(values), unknown)]
+  read <- modelBasisReads(samplerFields(sampler)$modelHeld)
+  unknown <- intersect(unknown, read)
+  if (length(unknown) > 0L) {
+    name <- unknown[1L]
+    key <- Find(function(key) name %in% computedReads(data, key), keys)
+    stop(
+      "pdbart sets '",
+      colnames(dataPredictors(data))[key],
+      "', but the basis of a forest uses '",
+      name,
+      "' itself; set '",
+      name,
+      "' with at(",
+      name,
+      " = <values>), given to $predict() or $setTestPredictor()",
+      call. = FALSE
+    )
+  }
+  valuesAsRows(c(values, lapply(others, rowsOf, index)), nrow(x.test))
 }
 
 # Per-draw averages of a sampler's predictions over 'rows' at each of

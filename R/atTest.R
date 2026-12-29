@@ -53,7 +53,7 @@ withFollowedOffset <- function(data) {
 ## adds no offset to a fit: its category offsets are
 ## bartcoreSamplerSetCategoryOffset's to keep in step.
 linkTestRows <- function(ptr, data) {
-  if (!is.null(data@bases.test)) {
+  if (!is.null(data@bases.test) && dataNumTestRows(data) > 0L) {
     .Call(C_dbarts_bartcore_setTestBases, ptr, data@bases.test)
   }
   record <- dataAt(data)
@@ -324,7 +324,7 @@ samplerAtSet <- function(
     subjects = !is.null(periods),
     what = "this sampler"
   )
-  if (hasBasisOfValues(data, forests)) {
+  if (length(forestsOfValues(samplerForests(sampler))) > 0L) {
     # which any variable of the data may be what it was made of
     base$uses <- union(base$uses, c(base$others, base$unread))
   }
@@ -375,18 +375,11 @@ putAtSet <- function(sampler, set, keeps = FALSE) {
       samplerFields(sampler)$modelHeld,
       set$x.test,
       set$given,
+      set$record$names,
       set$record,
       set$bases
     )
-    installTestSet(
-      sampler,
-      ptr,
-      data,
-      set$x.test,
-      set$record$names,
-      if (!is.matrix(offset)) offset,
-      set$record
-    )
+    installTestSet(sampler, ptr, data, if (!is.matrix(offset)) offset)
     if (is.matrix(offset)) {
       bartcoreSamplerSetCategoryTestOffset(sampler, offset)
     }
@@ -465,11 +458,10 @@ refuseLostColumn <- function(sampler, before, x, column) {
 ## training rows of 'data', which keep no value of a variable that changed
 ## (withoutChangedValues); NULL where those are what they were. Only the
 ## expressions that read a variable changed since are evaluated. The rows keep
-## the weights they had while the settings are as many, the offset where it does
-## not follow the training rows', and their forests' bases, which wait for
-## $setForestBasis() as the training rows' do (keptAtRows). A hazard fit's always
-## keep their weights: its training rows are not the subjects its test rows are
-## of.
+## an offset that does not follow the training rows' and, while the settings are
+## as many, the weights they had and their forests' bases, which wait for
+## $setForestBasis() as the training rows' do. A hazard fit's always keep their
+## weights: its training rows are not the subjects its test rows are of.
 followedSet <- function(sampler, before, data) {
   if (is.null(before) || sameHeldPredictors(NULL, before$data, data)) {
     return(NULL)
@@ -501,20 +493,9 @@ followedSet <- function(sampler, before, data) {
   if (!followsOffset(record)) {
     set$offset <- keptAtOffset(before$data, V)
   }
-  set$bases <- lapply(
-    before$data@bases.test,
-    keptAtRows,
-    record,
-    V,
-    function() {
-      refuseSettingsChange(
-        length(record$labels),
-        V,
-        "a forest's basis is not the same in each; remove the test rows first, ",
-        "with $setTestPredictor(NULL), and give them again after"
-      )
-    }
-  )
+  if (V == length(record$labels)) {
+    set$bases <- before$data@bases.test
+  }
   set
 }
 
@@ -527,54 +508,36 @@ keptAtOffset <- function(data, V) {
     offset <- data@offset.category.test
   }
   record <- dataAt(data)
-  keptAtRows(offset, record, V, function() {
+  had <- length(record$labels)
+  if (is.null(offset) || V == had) {
+    return(offset)
+  }
+  rows <- array(
+    seq_len(NROW(offset)),
+    c(record$n, had, max(1L, record$periods))
+  )
+  firstAt <- function(V) rowsOf(offset, as.vector(rows[, rep(1L, V), ]))
+  if (!identical(firstAt(had), offset)) {
     setter <- if (is.matrix(offset)) {
       "$setCategoryTestOffset"
     } else {
       "$setTestOffset"
     }
-    refuseSettingsChange(
-      length(record$labels),
+    stop(
+      "the new predictors change the number of settings from ",
+      had,
+      " to ",
       V,
-      "the test rows' offset is not the same in each; remove the offset ",
+      ", and the test rows' offset is not the same in each; remove the offset ",
       "first, with ",
       setter,
       "(NULL), and give it again after, with ",
       setter,
-      "(offset)"
+      "(offset)",
+      call. = FALSE
     )
-  })
-}
-
-## What the at() test rows of a record have, a value or a row of a matrix each, for
-## the same rows at 'V' settings: where their number is another, what every
-## setting has, and 'refuse' called where that differs. NULL is none.
-keptAtRows <- function(value, record, V, refuse) {
-  had <- length(record$labels)
-  if (is.null(value) || V == had) {
-    return(value)
-  }
-  rows <- array(
-    seq_len(NROW(value)),
-    c(record$n, had, max(1L, record$periods))
-  )
-  firstAt <- function(V) rowsOf(value, as.vector(rows[, rep(1L, V), ]))
-  if (!identical(firstAt(had), value)) {
-    refuse()
   }
   firstAt(V)
-}
-
-refuseSettingsChange <- function(had, V, ...) {
-  stop(
-    "the new predictors change the number of settings from ",
-    had,
-    " to ",
-    V,
-    ", and ",
-    ...,
-    call. = FALSE
-  )
 }
 
 ## Whether two data objects of one sampler hold the same predictors, or the same
@@ -626,7 +589,7 @@ followAtRows <- function(sampler, before) {
       if (!is.null(heldData(sampler)@offset.category.test)) {
         bartcoreSamplerSetCategoryTestOffset(sampler, NULL)
       }
-      installTestSet(sampler, ptr, dropAt(heldData(sampler)), NULL, NULL)
+      installTestSet(sampler, ptr, withoutTestRows(heldData(sampler)), NULL)
     }
   )
   withCallingHandlers(
@@ -651,16 +614,6 @@ followAtRows <- function(sampler, before) {
 
 ## The data without the record: its test rows, if any, are rows like any other.
 dropAt <- function(data) putSlot(data, "test.at", NULL)
-
-## 'data' with the test rows of 'subjects', data of a hazard fit's subjects,
-## before the one's periods are put to them (expandHazardTest).
-withSubjectTestRows <- function(data, subjects) {
-  data <- putAtRows(data, dataTestRows(subjects), dataAt(subjects))
-  data@offset.test <- subjects@offset.test
-  data@weights.test <- subjects@weights.test
-  data@read.values.test <- subjects@read.values.test
-  data
-}
 
 ## An offset for the rows of a sampler's at() test set, one for each row in the
 ## end, by its record. A hazard fit's base rows are at each of its periods, which

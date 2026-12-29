@@ -147,9 +147,8 @@ them.
 - New data given with `$setData` bring their own test rows or none, as they do for
   test rows given as rows.
 - The forests' bases at the rows wait, as those of the training rows do, for
-  `$setForestBasis()`. With another number of settings they are cut or repeated
-  where a basis is the same in every setting, and the change stops where it is
-  not ([`keptAtRows`](../../R/atTest.R)).
+  `$setForestBasis()`. With another number of settings they are made again at
+  once, from the code in force.
 - A kept variable goes when a column computed of it changes, since the new column
   does not say what the variable is, and when a data frame of new predictors has
   other values of it, though its column stays, as that of `I(x > 2)` may

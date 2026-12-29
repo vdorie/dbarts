@@ -2097,6 +2097,11 @@ dbarts <- function(
   if (!is.null(hazardOffsetArgument)) {
     dataWritten(data, "offset") <- hazardOffsetArgument
   }
+  if (!is.null(hazardAtSubjects)) {
+    # each subject's rows, before the periods are put to them
+    data <- withTestRowsOf(data, hazardAtSubjects)
+    data <- expandHazardTest(data, length(hazardPeriods))
+  }
   if (!is.null(hazardNames)) {
     # the matrix interface expands before the na.action runs, so any rows it
     # dropped are person-period rows
@@ -2117,10 +2122,6 @@ dbarts <- function(
     }
     data <- setDataRowNames(data, "train", hazardNames$train)
     data <- setDataRowNames(data, "test", hazardNames$test)
-  }
-  if (!is.null(hazardAtSubjects)) {
-    data <- withSubjectTestRows(data, hazardAtSubjects)
-    data <- expandHazardTest(data, length(hazardPeriods))
   }
 
   data <- applyCutSettings(data, copies, !is.null(hazardPeriods))
@@ -5545,7 +5546,6 @@ dbartsSampler <- setRefClass(
       if (isAt(x.test)) {
         return(installAtRows(.self, x.test, offset.test))
       }
-      testRowNames <- observationRowNames(x.test)
       ptr <- getPointer()
       takeFlatSets(.self, ptr)
       held <- currentData(.self)
@@ -5553,7 +5553,7 @@ dbartsSampler <- setRefClass(
       x.test <- codeTestRows(held, rows)
       offset.test <- testOffsetPerRow(offset.test, nrow(x.test))
       held <- withNewTestRows(held, modelHeld, x.test, rows)
-      installTestSet(.self, ptr, held, x.test, testRowNames, offset.test)
+      installTestSet(.self, ptr, held, offset.test)
     },
     setTestOffset = function(offset.test) {
       "Changes the test offset."

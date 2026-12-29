@@ -366,7 +366,13 @@ withReadValues <- function(data, names, source) {
     recordedSlot(data, "read.values"),
     Filter(Negate(is.null), values)
   )
-  putSlot(data, "read.values", if (length(values) > 0L) values)
+  putReadValues(data, values)
+}
+
+## The data with 'values', a list by name, as what they keep of variables beside
+## the predictors, at the training rows or, in 'slot', at the test rows.
+putReadValues <- function(data, values, slot = "read.values") {
+  putSlot(data, slot, if (length(values) > 0L) values)
 }
 
 ## The variables 'names' that a data frame, a list or an environment has.
@@ -414,11 +420,18 @@ withBasisValues <- function(data, reads, source) {
   withReadValues(data, namesInReads(reads), source$data)
 }
 
-## The names in the code of bases read (readFitBasis).
+## The names in the code of bases read (readFitBasis), and in that of the bases
+## of a model's forests; none for a basis of values.
 namesInReads <- function(reads) {
-  unlist(lapply(reads, function(read) {
-    expressionDataNames(attr(attr(read$frame, "terms"), "variables"))
-  }))
+  namesInTerms(lapply(reads, function(read) attr(read$frame, "terms")))
+}
+
+modelBasisReads <- function(model) {
+  namesInTerms(lapply(model@forests, function(x) x@basis.term$terms))
+}
+
+namesInTerms <- function(terms) {
+  unlist(lapply(terms, function(x) expressionDataNames(attr(x, "variables"))))
 }
 
 ## The variables read for the predictors of a data object, its offset and its
@@ -460,7 +473,7 @@ withoutChangedValues <- function(data, forests, changed) {
     return(data)
   }
   values <- values[names(values) %not_in% changed]
-  data <- putSlot(data, "read.values", if (length(values) > 0L) values)
+  data <- putReadValues(data, values)
   layout <- data@layout
   layout$coding$outside.values <- NULL
   putSlot(data, "layout", layout)
@@ -489,10 +502,10 @@ computedColumns <- function(x, terms, frame) {
   }
 }
 
-## The variables of which the engine's column 'column' is computed.
-computedReads <- function(data, column) {
+## The variables of which the engine's columns 'columns' are computed.
+computedReads <- function(data, columns) {
   computed <- attr(predictorAttr(data, "terms"), "needs")$computed
-  unlist(computed$reads[computed$columns == column])
+  unlist(computed$reads[computed$columns %in% columns])
 }
 
 ## The variables from which a column was computed that is not the same in two
