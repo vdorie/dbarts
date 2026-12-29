@@ -10,35 +10,6 @@
 ## code is a name that holds a formula.
 BASIS_HELD_DEPTH <- 8L
 
-## The operators whose operands are arithmetic and not terms of a model
-## formula: a member of cbind() that is one of these calls is written inside
-## I() when the refusal of cbind() says what to write.
-BASIS_ARITHMETIC_CALLS <- c(
-  "+",
-  "-",
-  "*",
-  "/",
-  "^",
-  "%%",
-  "%/%",
-  "%*%",
-  "%o%",
-  "%in%",
-  "<",
-  ">",
-  "<=",
-  ">=",
-  "==",
-  "!=",
-  "!",
-  "&",
-  "|",
-  "&&",
-  "||",
-  ":",
-  "("
-)
-
 ## Checks the top of a basis against its grammar before anything is
 ## evaluated: '+' separates terms, parentheses group, ':' between terms is
 ## their product as in a model formula, 1 asks for a constant column and 0 or
@@ -184,83 +155,9 @@ parseBasisGrammar <- function(expr) {
     if (operator == "offset") {
       stop("'basis' does not take an offset() term", call. = FALSE)
     }
-    if (operator == "cbind") {
-      refuseBoundColumns(e)
-    }
     invisible(NULL)
   }
   walk(expr)
-}
-
-## The refusal of cbind() at the top of a basis, with a form to write where
-## its members are terms that name the same columns: each member as a term,
-## arithmetic inside I(). A basis being one numeric column, several members
-## are advised a forest each and a constant column beside one is left out.
-## The form is given only when the grammar takes it.
-refuseBoundColumns <- function(expr) {
-  members <- as.list(expr)[-1L]
-  asTerm <- function(member) {
-    if (
-      is.name(member) ||
-        (is.numeric(member) && length(member) == 1L && member == 1)
-    ) {
-      return(shownCode(member))
-    }
-    if (!is.call(member)) {
-      return(NA_character_)
-    }
-    arithmetic <- is.name(member[[1L]]) &&
-      as.character(member[[1L]]) %in% BASIS_ARITHMETIC_CALLS
-    if (arithmetic) paste0("I(", shownCode(member), ")") else shownCode(member)
-  }
-  written <- vapply(members, asTerm, "")
-  # a model formula keeps one of two terms alike and puts its constant column
-  # first, so neither has a '+' form with cbind()'s columns in cbind()'s order
-  sameColumns <- length(written) > 0L &&
-    !anyNA(written) &&
-    anyDuplicated(written) == 0L &&
-    all(which(written == "1") == 1L)
-  rewrite <- if (sameColumns) {
-    text <- paste(written, collapse = " + ")
-    taken <- tryCatch(
-      {
-        parseBasisGrammar(str2lang(text))
-        TRUE
-      },
-      error = function(e) FALSE
-    )
-    if (taken) written[written != "1"]
-  }
-  advice <- if (length(rewrite) == 1L && length(written) == 1L) {
-    paste0("; write ", rewrite)
-  } else if (length(rewrite) == 1L) {
-    paste0(
-      ", and in this version a basis is one numeric column; write the column ",
-      "alone, as basis = ",
-      rewrite
-    )
-  } else if (length(rewrite) > 1L) {
-    # in words: the forest's predictors are not at hand where the grammar is
-    # read, and a forest() written without them splits on every predictor
-    columns <- paste(
-      paste(rewrite[-length(rewrite)], collapse = ", "),
-      "and",
-      rewrite[length(rewrite)]
-    )
-    paste0(
-      ", and in this version a basis is one numeric column; give each column, ",
-      columns,
-      ", a forest of its own, or give a factor whose indicator columns they ",
-      "are"
-    )
-  }
-  stop(
-    "'basis' term '",
-    shownCode(expr),
-    "': the columns of a basis are separated by '+'",
-    advice,
-    call. = FALSE
-  )
 }
 
 ## A basis as code: the right-hand side `expr`, any tilde taken off, with the

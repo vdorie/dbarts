@@ -132,135 +132,6 @@ forestCallArguments <- function(call) {
   as.list(match.call(forest, call))[-1L]
 }
 
-## The terms a '+' chain joins, in the order written.
-plusTerms <- function(expr) {
-  if (isBinaryCall(expr, "+")) {
-    return(c(plusTerms(expr[[2L]]), plusTerms(expr[[3L]])))
-  }
-  list(expr)
-}
-
-## The basis a crossed operand stands for, as it is written in 'basis =': a
-## name, factor() of a name, any other call on columns, or a parenthesized
-## sum, which is its members side by side, one column each. NULL where no one
-## forest() can be written for it: the operand is itself crossed or holds a
-## forest(), a basis's grammar does not take it, or the sum has a member that
-## cannot stand beside numeric columns, a factor() call or a column that
-## `columnOf`, where the data are at hand, finds to be neither numeric nor
-## logical.
-crossedOperandBasis <- function(expr, columnOf = NULL) {
-  if (containsForestCall(expr)) {
-    return(NULL)
-  }
-  takenAsBasis <- function(basis) {
-    tryCatch(
-      {
-        parseBasisGrammar(basis)
-        basis
-      },
-      error = function(e) NULL
-    )
-  }
-  if (
-    is.call(expr) && identical(expr[[1L]], as.name("(")) && length(expr) == 2L
-  ) {
-    members <- plusTerms(expr[[2L]])
-    if (length(members) < 2L) {
-      return(crossedOperandBasis(expr[[2L]], columnOf))
-    }
-    isColumn <- function(member) {
-      if (is.name(member)) {
-        if (identical(member, as.name("."))) {
-          return(FALSE)
-        }
-        column <- if (!is.null(columnOf)) columnOf(as.character(member))
-        return(is.null(column) || is.numeric(column) || is.logical(column))
-      }
-      is.call(member) &&
-        is.name(member[[1L]]) &&
-        as.character(member[[1L]]) %not_in%
-          c("factor", "as.factor", "ordered", "as.character", "-", ":", "*")
-    }
-    # a model formula keeps one of two terms alike, so a member written
-    # twice has no sum that is a column for each
-    if (
-      !all(vapply(members, isColumn, NA)) ||
-        anyDuplicated(vapply(members, shownCode, "")) > 0L
-    ) {
-      return(NULL)
-    }
-    return(takenAsBasis(expr[[2L]]))
-  }
-  if (
-    is.call(expr) &&
-      is.name(expr[[1L]]) &&
-      as.character(expr[[1L]]) %in% c(":", "*")
-  ) {
-    return(NULL)
-  }
-  if (identical(expr, as.name("."))) {
-    return(NULL)
-  }
-  takenAsBasis(expr)
-}
-
-## The refusal of a forest() crossed with another term by ':' or '*'.
-## `forestSide` is the forest() operand and `otherSide` what it is crossed
-## with, both NULL where the forest() lies deeper in the crossing.
-refuseCrossedForest <- function(
-  expr,
-  forestSide = NULL,
-  otherSide = NULL,
-  columnOf = NULL
-) {
-  lead <- paste0(
-    "'",
-    shownCode(expr),
-    "': a forest() is not crossed with another term; "
-  )
-  basis <- if (!is.null(forestSide)) crossedOperandBasis(otherSide, columnOf)
-  if (is.null(basis)) {
-    stop(
-      lead,
-      "a forest's multiplier is its 'basis' argument, as ",
-      "forest(x1 + x2, basis = z)",
-      call. = FALSE
-    )
-  }
-  written <- as.list(forestSide)[-1L]
-  given <- tryCatch(
-    names(forestCallArguments(forestSide)),
-    error = function(e) {
-      names(written)
-    }
-  )
-  if ("basis" %in% given) {
-    stop(
-      lead,
-      "its multiplier is its 'basis' argument, which this one already states",
-      call. = FALSE
-    )
-  }
-  argumentNames <- names(written)
-  if (is.null(argumentNames)) {
-    argumentNames <- rep("", length(written))
-  }
-  arguments <- paste0(
-    ifelse(nzchar(argumentNames), paste0(argumentNames, " = "), ""),
-    vapply(written, shownCode, "")
-  )
-  stop(
-    lead,
-    "a forest's multiplier is its 'basis' argument: write forest(",
-    paste(
-      c(arguments, paste0("basis = ", shownCode(basis))),
-      collapse = ", "
-    ),
-    ")",
-    call. = FALSE
-  )
-}
-
 ## A call of one of `operators` on two operands.
 isBinaryCall <- function(expr, operators) {
   is.call(expr) &&
@@ -301,50 +172,19 @@ replaceForestTerms <- function(expr, replace, other = identity) {
 }
 
 ## Walks 'formula' for forest() terms. A forest() is a term of the right-hand
-## side's top-level '+' chain and nothing else: crossed by ':' or '*', at any
-## depth, it is refused with the form to write; on the left-hand side, in a
-## removal, or anywhere it could only be reached by evaluating an expression,
-## it is refused by name. Returns NULL when no forest() is present anywhere,
+## side's top-level '+' chain and nothing else: on the left-hand side, in a
+## removal, crossed with another term or inside any other call it is refused.
+## Returns NULL when no forest() is present anywhere,
 ## leaving the caller's formula untouched; otherwise the forest() calls in
 ## the order written, `rhs`, the right-hand side as written, and `plain`, the
 ## right-hand side without them, NULL when nothing is left. What is written
 ## at the top beside the forests, a removal among it, stays in `plain`.
-## `columnOf` gives a column by its name where the data are at hand, for the
-## refusal of a crossed forest.
-walkFormulaTerms <- function(formula, columnOf = NULL) {
+walkFormulaTerms <- function(formula) {
   if (!containsForestCall(formula)) {
     return(NULL)
   }
   hits <- list()
 
-  refuseInside <- function(expr) {
-    stop(
-      "a forest() term must appear as a top-level additive term, not inside '",
-      shownCode(expr),
-      "'",
-      call. = FALSE
-    )
-  }
-  refuseCrossed <- function(expr) {
-    if (!is.call(expr)) {
-      return(invisible(NULL))
-    }
-    if (isBinaryCall(expr, c(":", "*")) && containsForestCall(expr)) {
-      left <- expr[[2L]]
-      right <- expr[[3L]]
-      if (isForestCall(right)) {
-        refuseCrossedForest(expr, right, left, columnOf)
-      }
-      if (isForestCall(left)) {
-        refuseCrossedForest(expr, left, right, columnOf)
-      }
-      refuseCrossedForest(expr)
-    }
-    for (a in writtenArguments(expr)) {
-      refuseCrossed(a)
-    }
-    invisible(NULL)
-  }
   hasResponse <- length(formula) == 3L
   lhs <- if (hasResponse) formula[[2L]] else NULL
   rhs <- if (hasResponse) formula[[3L]] else formula[[2L]]
@@ -356,12 +196,19 @@ walkFormulaTerms <- function(formula, columnOf = NULL) {
       call. = FALSE
     )
   }
-  refuseCrossed(rhs)
   # every forest() that is not a term of the top '+' chain is refused, before
   # any is taken
   replaceForestTerms(rhs, identity, function(piece) {
     if (containsForestCall(piece)) {
-      refuseInside(piece)
+      stop(
+        "a forest() term must appear as a top-level additive term, not inside '",
+        shownCode(piece),
+        "'",
+        if (isBinaryCall(piece, c(":", "*"))) {
+          "; its multiplier is its 'basis' argument, as in forest(x1, basis = z)"
+        },
+        call. = FALSE
+      )
     }
     piece
   })
@@ -662,13 +509,7 @@ ingestFormulaTerms <- function(formula, family, data) {
   if (!is.formula(formula)) {
     return(NULL)
   }
-  walked <- walkFormulaTerms(formula, function(name) {
-    if ((is.data.frame(data) || is.list(data)) && name %in% names(data)) {
-      data[[name]]
-    } else {
-      get0(name, envir = environment(formula))
-    }
-  })
+  walked <- walkFormulaTerms(formula)
   if (is.null(walked)) {
     return(NULL)
   }

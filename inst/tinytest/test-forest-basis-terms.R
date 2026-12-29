@@ -247,27 +247,6 @@ refused <- list(
   "-1" = paste0(
     "'basis' (-1) names no column; leave 'basis' out for the forest with no ",
     "multiplier"
-  ),
-  "cbind(dose, age)" = paste0(
-    "'basis' term 'cbind(dose, age)': the columns of a basis are separated ",
-    "by '+', and in this version a basis is one numeric column; give each ",
-    "column, dose and age, a forest of its own, or give a factor whose ",
-    "indicator columns they are"
-  ),
-  "cbind(1 - z, z)" = paste0(
-    "'basis' term 'cbind(1 - z, z)': the columns of a basis are separated ",
-    "by '+', and in this version a basis is one numeric column; give each ",
-    "column, I(1 - z) and z, a forest of its own, or give a factor whose ",
-    "indicator columns they are"
-  ),
-  "cbind(1, dose)" = paste0(
-    "'basis' term 'cbind(1, dose)': the columns of a basis are separated by ",
-    "'+', and in this version a basis is one numeric column; write the ",
-    "column alone, as basis = dose"
-  ),
-  "cbind(dose)" = paste0(
-    "'basis' term 'cbind(dose)': the columns of a basis are separated by ",
-    "'+'; write dose"
   )
 )
 for (text in names(refused)) {
@@ -288,33 +267,19 @@ for (text in names(refused)) {
     )
   }
 }
-# what the refusal of cbind() says to write names cbind()'s columns in
-# cbind()'s order, and where no sum of terms does it says none: a model
-# formula keeps one of two terms alike and puts its constant column first
-for (text in c("cbind(dose, dose)", "cbind(dose, 1)", "cbind(dose, 2)")) {
-  for (door in doors) {
-    expect_identical(
-      refusal(door(text)),
-      paste0(
-        "'basis' term '",
-        text,
-        "': the columns of a basis are separated by '+'"
-      ),
+# cbind() of one column is the column, and of several it is refused as they are
+for (door in doors) {
+  expect_equal(
+    basisOf(door("cbind(dose)")),
+    basisOf(door("dose")),
+    check.attributes = FALSE
+  )
+  for (text in c("cbind(dose, age)", "cbind(1, dose)", "cbind(1 - z, z)")) {
+    expect_true(
+      grepl("has a basis of 2 numeric columns", refusal(door(text))),
       info = text
     )
   }
-}
-for (written in list(
-  c("cbind(dose, age)", "dose + age"),
-  c("cbind(1 - z, z)", "I(1 - z) + z"),
-  c("cbind(1, dose)", "1 + dose"),
-  c("cbind(log(dose), age * 2)", "log(dose) + I(age * 2)")
-)) {
-  expect_identical(
-    unname(builtColumns(written[2L])),
-    unname(eval(str2lang(written[1L]), frame)),
-    info = written[1L]
-  )
 }
 # a term that calls a function of the user's is its column, whatever its name
 fixed <- function(x) x / 2

@@ -148,8 +148,6 @@ forest(
       \item A formula held in a variable, \code{b <- ~ w} and then
         \code{forest(basis = b)}, is read the same way, when \code{forest()}
         is called, and is left as you made it.
-      \item \code{cbind()} is refused: write its one column alone, or give
-        each column a forest of its own.
     }
     The rest of this item is the detail of each.
 
@@ -265,8 +263,7 @@ forest(
     \code{I(dose * age)} a forest each for all three); a term multiplied or divided by a number (write
     \code{I(dose / 30)}); \code{-} between terms, other than \code{- 1};
     \code{^}, \code{/}, \code{\%in\%} and \code{|} between terms; \code{.};
-    an \code{offset()}; and \code{cbind()} (write its one column alone, or
-    give each column a forest of its own).
+    and an \code{offset()}.
 
     \strong{Names of the columns.} They are named as
     \code{coef(lm(y ~ 0 + <basis>))} names them: \code{dose};

@@ -60,8 +60,6 @@ separates terms, parentheses group, `:` between terms is their product, and `1`,
   (dec-B272), so the form is kept free. `I(dose / 30)` is accepted and is the rescaled column.
 - `-` other than `- 1`, `^`, `/`, `%in%`, `|`, `.` and `offset()`: in a model formula they remove, cross or nest
   terms, and read as arithmetic they would be another basis.
-- `cbind()`: `+` is the one way to write several columns. The refusal says what to write, and says nothing where
-  no sum of terms gives the same columns in the same order.
 
 A basis is one kind: a single factor, character column or logical column, which gives a column for every level
 with no level dropped, or numeric terms ([`basisColumns`](../../R/forestBasis.R)). A factor beside other terms
@@ -221,7 +219,7 @@ this slice does for that:
 
 - One sd on a basis of several columns states that size for each column; such a basis is refused in 1.0-0
   (forest-kind-by-class), so the rule has no case until a later version gives several columns a meaning.
-- A longer or named sd, a term over or times a number, and a prior's name on a term are refused by name.
+- A longer or named sd, and a term over or times a number, are refused by name.
 - The names of a basis's columns and of the forests follow a complete rule.
 - A star in a basis is refused (dec-B273).
 

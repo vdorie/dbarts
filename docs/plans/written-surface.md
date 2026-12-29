@@ -617,7 +617,7 @@ reader's sake; the implementer may name them otherwise.
     [`ingestFormulaTerms`](../../R/formulaTerms.R) where the forests of a formula end and the bases of a
     formula begin (the model frame, levels and predict calls), which push 3 replaces whole. Smaller:
     six walks of one `+` / `-` / `(` chain ([`replaceForestTerms`](../../R/formulaTerms.R),
-    `refuseBuried`, [`withoutRemovals`](../../R/formulaTerms.R), [`plusTerms`](../../R/formulaTerms.R),
+    `refuseBuried`, [`withoutRemovals`](../../R/formulaTerms.R), `plusTerms`,
     [`writesInterceptTerm`](../../R/formulaTerms.R), `take`) treat a unary minus and parentheses each a
     little differently, and a removal has three implementations; they agree under test and are where
     two rounds of findings came from.

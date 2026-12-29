@@ -2,8 +2,8 @@
 # chain is one forest of the model and its first argument the predictors it
 # splits on; a multiplier is its 'basis' argument and nothing else.
 # Block A: a formula with no forest() call is untouched. Block B: a forest()
-# is a top-level term, and one crossed with another term is refused with the
-# form to write. Block C: a forest's predictors are terms of its own. Block D:
+# is a top-level term, and one crossed with another term is refused. Block C: a
+# forest's predictors are terms of its own. Block D:
 # the forest with no basis. Block E: the tree count given twice. Block F:
 # every forest multiplied. Block G: what else is refused.
 
@@ -156,118 +156,38 @@ expect_silent(dbarts::bart(
 
 ## --- Block B: a forest() is a top-level term --------------------------------
 # a forest() crossed with another term, either way round and by ':' or '*', is
-# refused with the forest() to write in its place; what it says to write is
-# the model the crossing stood for, a column for each member of a sum, which
-# where it is of a size this version does not take is refused for that size
-indicators <- function(f) outer(as.integer(f), seq_len(nlevels(f)), "==") * 1
-crossed <- list(
-  list(y ~ x1 + x2 + z:forest(x1 + x2), "forest(x1 + x2, basis = z)", z),
-  list(y ~ x1 + x2 + forest(x1 + x2):z, "forest(x1 + x2, basis = z)", z),
-  list(
-    y ~ x1 + x2 + zf:forest(x1 + x2),
-    "forest(x1 + x2, basis = zf)",
-    "has a basis of 3 levels ('u', 'v', 'w')"
-  ),
-  list(
-    y ~ x1 + x2 + factor(z):forest(x1 + x2),
-    "forest(x1 + x2, basis = factor(z))",
-    indicators(factor(z))
-  ),
-  list(
-    y ~ x1 + x2 + (a + b):forest(x1, sd = 2),
-    "forest(x1, sd = 2, basis = a + b)",
-    "has a basis of 2 numeric columns ('a', 'b')"
-  ),
-  list(
-    y ~ x1 + x2 + (log(a) + b + x3):forest(x1),
-    "forest(x1, basis = log(a) + b + x3)",
-    "has a basis of 3 numeric columns ('log(a)', 'b', 'x3')"
-  ),
-  list(y ~ x1 + x2 + z * forest(x1 + x2), "forest(x1 + x2, basis = z)", z),
-  list(y ~ x1 + x2 + forest(x1) * z, "forest(x1, basis = z)", z),
-  list(
-    y ~ x1 + x2 + scale(a):forest(x1),
-    "forest(x1, basis = scale(a))",
-    scale(a)
-  ),
-  list(y ~ x1 + x2 + (z):forest(x1), "forest(x1, basis = z)", z),
-  list(y ~ x1 + x2 + z:forest(), "forest(basis = z)", z)
-)
-for (case in crossed) {
-  refuses(
-    case[[1L]],
-    paste0(
-      "a forest() is not crossed with another term; a forest's multiplier ",
-      "is its 'basis' argument: write ",
-      case[[2L]]
-    )
-  )
-  written <- stats::as.formula(paste("y ~ x1 + x2 +", case[[2L]]))
-  if (is.character(case[[3L]])) {
-    refuses(written, case[[3L]])
-    next
-  }
-  rewritten <- fit(written)
-  expect_equal(
-    dbarts:::dataBases(rewritten$fit$data)[[2L]],
-    matrix(as.double(case[[3L]]), n),
-    check.attributes = FALSE,
-    info = case[[2L]]
-  )
-}
-# a sum with a member that is no column of numbers has no one basis to write:
-# a factor() call, a factor column, a character column
-for (formula in list(
-  y ~ x1 + x2 + (a + factor(z)):forest(x1),
-  y ~ x1 + x2 + (a + zf):forest(x1),
-  y ~ x1 + x2 + (g + a):forest(x1)
+# refused, and told that its multiplier is its basis
+for (crossing in c(
+  "z:forest(x1 + x2)",
+  "forest(x1 + x2):z",
+  "zf:forest(x1 + x2)",
+  "(a + b):forest(x1, sd = 2)",
+  "z * forest(x1 + x2)",
+  "forest(x1) * z",
+  "z:a:forest(x1)",
+  "a:(b:forest(x1))",
+  "forest(x1):forest(x2)",
+  "(a + zf):forest(x1, n.trees = 4L)",
+  "z:forest(x1, basis = ~z)",
+  "z:dbartsForests$forest(x1)"
 )) {
   refuses(
-    formula,
+    stats::as.formula(paste("y ~ x1 + x2 +", crossing)),
     paste0(
-      "forest(x1)': a forest() is not crossed with another term; a forest's ",
-      "multiplier is its 'basis' argument, as forest(x1 + x2, basis = z)"
+      "a forest() term must appear as a top-level additive term, not inside '",
+      crossing,
+      "'; its multiplier is its 'basis' argument, as in forest(x1, basis = z)"
     )
   )
 }
-# and beside bart()'s own n.trees the crossing is still what is refused
-refuses(y ~ x1 + x2 + (a + zf):forest(x1, n.trees = 4L), "is not crossed with")
-# the crossing is quoted as written
-refuses(y ~ x1 + x2 + z:forest(x1 + x2), "'z:forest(x1 + x2)': a forest() is")
-# at any depth, ahead of where the crossing itself stands
-refuses(
+# deeper in another call, or in a removal
+for (formula in list(
   y ~ x1 + x2 + I(z:forest(x1 + x2)),
-  "'z:forest(x1 + x2)': a forest() is not crossed with another term"
-)
-refuses(
   y ~ (x1 + z:forest(x2))^2,
-  "'z:forest(x2)': a forest() is not crossed with another term"
-)
-refuses(
-  y ~ x1 - z:forest(x2),
-  "'z:forest(x2)': a forest() is not crossed with another term"
-)
-# crossed more than once, or a forest() on both sides: no one forest() to write
-for (formula in list(
-  y ~ x1 + x2 + z:a:forest(x1),
-  y ~ x1 + forest(x1):z:a,
-  y ~ x1 + a:(b:forest(x1)),
-  y ~ x1 + x2 + forest(x1):forest(x2),
-  y ~ x1 + x2 + z:forest(x1):forest(x2)
+  y ~ x1 - z:forest(x2)
 )) {
-  refuses(
-    formula,
-    paste0(
-      "a forest() is not crossed with another term; a forest's multiplier ",
-      "is its 'basis' argument, as forest(x1 + x2, basis = z)"
-    )
-  )
+  refuses(formula, "must appear as a top-level additive term, not inside")
 }
-# crossed, and stating a basis already
-refuses(
-  y ~ x1 + x2 + z:forest(x1, basis = ~z),
-  "its multiplier is its 'basis' argument, which this one already states"
-)
 # reached only by evaluating an expression, in a removal, on the left
 refuses(
   y ~ x1 + x2 + I(forest(x1)),
@@ -291,10 +211,6 @@ for (formula in list(
 )) {
   expectSameForest(formula, y ~ x1 + x2 + forest(x1, basis = ~z))
 }
-refuses(
-  y ~ x1 + x2 + z:dbartsForests$forest(x1),
-  "write forest(x1, basis = z)"
-)
 # forest() is not exported, so a dbarts::-qualified head is no term
 expect_error(
   fit(y ~ x1 + x2 + dbarts::forest(x1 + x2, basis = ~z)),
