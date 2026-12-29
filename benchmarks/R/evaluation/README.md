@@ -25,7 +25,8 @@ this folder computes them and does not restate them.
 | `results/`, `log.csv` | one row per fit; one row per question run |
 
 It needs dbarts, bartCause and stan4bart installed, and a Unix-alike, since
-each fit is a forked process.
+each fit is a forked process. The count list needs jsonlite besides, for one real
+outcome, and MASS and mgcv for its yardsticks.
 
 ## The two sizes
 
@@ -145,13 +146,13 @@ score of new counts; with a treatment also the average rate ratio's error and
 coverage. In `contest` the step from the contest's responses to log counts and
 its limit of 3 standard deviations are ours, and every report says so.
 
-**The real sets.** 97 outcomes from 75 sources, chosen by a written rule
+**The real sets.** 95 outcomes from 73 sources, chosen by a written rule
 ([counts-real.md](counts-real.md)) before any was fitted here for this list, show
 whether forecasts agree with the simulated part. An outcome has 30 random splits
 below 2,500 rows and 10 above, four fifths to train; rows of one unit stay on one
 side; at most 10,000 rows train and 2,500 test, the same for every version. The
 one measure is the log score of the test rows, averaged over splits and then over
-the outcomes that share rows, which are one source. The mean over the 55 sources
+the outcomes that share rows, which are one source. The mean over the 54 sources
 of 500 training rows or more decides; the signed ranks, the interval from
 resampling the sources, the mean without the files whose rows depend on the count
 and the mean of the smaller sources stand beside it, and the text says which of
@@ -174,7 +175,12 @@ The list has three sizes, each with its own seeds:
   only when the protocol is committed. The simulated fits start first, then the
   real sets.
 - `problems=real` and `problems=simulated` stand for all of a part. The files of
-  the real sets are about 700 MB: `Rscript run.R fetch real=yes` gets them.
+  the real sets are about 650 MB: `Rscript run.R fetch real=yes` gets them.
+- `fetch` goes on past a file that is not the suite's copy and lists all of those
+  at the end. Where such a file has changed at its address, `run` leaves its
+  outcomes out and names them, and `report` gives the rest under a heading that
+  says which are missing and why. Any other missing fit stops the report, which
+  names the problem.
 - Every split is drawn before the first fit. One whose training counts are all 0
   stops the run, which then leaves no trace.
 - Each question has new seeds: its block is its number among those of the size
@@ -199,22 +205,36 @@ The list has three sizes, each with its own seeds:
 - A list that changes takes the next number, and a problem that changes another
   name.
 
+**What anyone else can rerun.** The whole simulated part, and 81 of the 95 real
+outcomes, whose files are at fixed addresses. The other 14, from 10 sources, all
+with 500 training rows or more, come from files that their publishers replace;
+OpenAlex never gives the same one twice. They need the suite's copies of 2026-12-28.
+[counts-real.md](counts-real.md#where-the-files-are-kept) has the list and will have
+the address of the copies. Without them a full study has 81 real outcomes from 63
+sources and says so.
+
+Only versions with a negative binomial's shape can be scored: the log score, the
+coverage of new counts and the true scores are worked out from the mean and the
+shape of each draw. A version with another distribution of counts would be read as
+failed.
+
 **What it costs.** Processor hours of one version at the full size, from one default
 fit of each setting and of each real outcome:
 
 | | `dbarts-x86`, fitting | scoring | `dbarts-bench`, fitting | scoring |
 |---|---|---|---|---|
 | Simulated, 2,231 fits | 4.3 | 2.2 | 5.9 | 3.3 |
-| Real, 1,990 fits | 24.4 | 1.2 | 34.6 | 1.9 |
+| Real, 1,950 fits | 24.3 | 1.1 | 34.5 | 1.9 |
 
-The real sets on `dbarts-bench` are 17 whole fits, the others reckoned from
-`dbarts-x86` by runs of a tenth of the length on both. Scoring a simulated fit takes
+The real sets were timed before some of their predictors were taken out. On
+`dbarts-bench` 17 are whole fits, the others reckoned from `dbarts-x86` by runs of a
+tenth of the length on both. Scoring a simulated fit takes
 3.5 seconds on `dbarts-x86` and 5.3 on `dbarts-bench`. There a simulated fit takes 1
 to 4 seconds for 500 rows at averages up to 8, 5 at (8, 20), 6 to 14 at an average of
 100 and 29 for `poisson`; `motor`'s 10,000 rows take 14 in all. A quick study of one
 candidate is about 1.2 hours. The real outcomes differ more, since time grows with
-the counts: half of their hours are in 3 of the 97, and one fit can take 45 minutes.
-At most 5,000 rows to train saves about 8 of the 26 hours on `dbarts-x86`.
+the counts: half of their hours are in 3 of the 95, and one fit can take 45 minutes.
+At most 5,000 rows to train saves about 8 of the 25 hours on `dbarts-x86`.
 
 **A protocol.** Candidates are arms in `arms.R`, `kinds = "counts"` if they are for
 counts alone. After a quick run, write one page in docs/plans and an entry in
@@ -303,14 +323,12 @@ Most name no license for the data themselves: a package's is the package's.
 | `rdatasets`: 48 tables of R packages | github.com/vincentarelbundock/Rdatasets, one commit | Those of the packages, file by file in `sources.csv` | Fetched |
 | `cran`: 8 tables of R packages | github.com/cran, one commit a package | Those of the packages, in `sources.csv` | Fetched |
 | `casdatasets`: 3 insurance files | github.com/dutangc/CASdatasets | GPL (>= 2), of the package | Fetched |
-| `inla`: a map of cancer in Germany | github.com/hrue/r-inla | MIT, of the package | Fetched |
 | `tidytuesday`: board games, expeditions, hotels | github.com/rfordatascience/tidytuesday | None stated for the files | Fetched |
 | `openml-41021`: baseball seasons | OpenML 41021 | "Public", which names no license | Fetched |
 | `uci`: communities, posts, diabetes, news, students | archive.ics.uci.edu, sets 211, 368, 296, 332, 320 | CC BY 4.0 | Fetched |
 | `geoda`: homicides by county | geodacenter.github.io/data-and-lab | None stated | Fetched |
 | `cms`: dialysis, infections, readmissions, nursing homes, hospitals | data.cms.gov | US government work | Fetched |
 | `meps`: the 2022 medical expenditure panel | meps.ahrq.gov, HC-243 | US government work; its terms allow statistics only and forbid finding out who a person is | Fetched |
-| `msha`: mines, hours, accidents | arlweb.msha.gov | US government work | Fetched |
 | `countyhealth`: 2024 | countyhealthrankings.org | None found | Fetched |
 | `collisions`: Great Britain, 2023 | data.dft.gov.uk | Open Government Licence 3.0 | Fetched |
 | `nyc-bicycles`: counters | data.cityofnewyork.us, `uczf-rk3c`, `smn3-rzf9` | None stated | Fetched |

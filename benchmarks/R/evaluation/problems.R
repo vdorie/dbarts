@@ -29,33 +29,72 @@ sourceTable <- function() {
   utils::read.csv(file.path(harnessDir(), "sources.csv"))
 }
 
+# The condition of a file that is not the copy the suite was written for, or
+# that could not be had. `changed` says that it is another one now, or gone, at
+# an address known to change; a connection that failed is not that.
+otherFile <- function(set, ..., gone = TRUE) {
+  structure(
+    class = c("otherFile", "error", "condition"),
+    list(
+      message = paste0(...),
+      call = NULL,
+      changed = gone && set %in% changingSources
+    )
+  )
+}
+
+# Downloads a file. What went wrong is in the error, with the server's answer,
+# which R gives in a warning.
+download <- function(set, file, url, to) {
+  said <- character()
+  tryCatch(
+    withCallingHandlers(
+      utils::download.file(url, to, quiet = TRUE, mode = "wb"),
+      warning = function(w) {
+        said <<- c(said, conditionMessage(w))
+        invokeRestart("muffleWarning")
+      }
+    ),
+    error = function(e) {
+      said <- toString(unique(c(said, conditionMessage(e))))
+      gone <- grepl("HTTP status was '(403|404|410)", said)
+      stop(otherFile(set, "no ", set, "/", file, ": ", said, gone = gone))
+    }
+  )
+}
+
 sourceFile <- function(set, file, sources = sourceTable()) {
   row <- sources[sources$set == set & sources$file == file, ]
   if (nrow(row) != 1L) {
     stop("sources.csv has no single row for ", set, "/", file)
   }
   path <- file.path(suiteDir(), "data", set, file)
+  url <- row$url
+  if (nzchar(datedCopies) && set %in% changingSources) {
+    url <- paste(datedCopies, set, file, sep = "/")
+  }
   if (!file.exists(path)) {
     ensureDir(dirname(path))
     part <- paste0(path, ".part", Sys.getpid())
     old <- options(timeout = max(3600, getOption("timeout")))
     on.exit(options(old))
-    utils::download.file(row$url, part, quiet = TRUE, mode = "wb")
+    download(set, file, url, part)
     file.rename(part, path)
   }
   if (!identical(sha256Of(path), row$sha256)) {
-    stop(
+    stop(otherFile(
+      set,
       "sha256 mismatch for ",
-      path,
+      file.path("data", set, file),
       ", from ",
-      row$url,
+      url,
       if (set %in% changingSources) {
         paste(
           "; the file at this address changes, and the suite needs the copy of",
           "2026-12-28"
         )
       }
-    )
+    ))
   }
   path
 }
@@ -83,17 +122,34 @@ acicPackage <- function() {
   function(name) getExportedValue("aciccomp2016", name)
 }
 
+# Fetches what is not here and checks every file. It goes on past one that is
+# not the suite's copy and names all of those at the end.
 fetchSources <- function(real = FALSE) {
   sources <- sourceTable()
   if (!real) {
     held <- startsWith(sources$set, "openml") | sources$set %in% realSources
     sources <- sources[!held, ]
   }
+  wrong <- character()
+  note <- function(e) wrong <<- c(wrong, conditionMessage(e))
   for (i in seq_len(nrow(sources))) {
-    sourceFile(sources$set[i], sources$file[i], sources)
+    tryCatch(
+      sourceFile(sources$set[i], sources$file[i], sources),
+      otherFile = note
+    )
   }
-  acicPackage()
-  cat(nrow(sources), "files checked under", suiteDir(), "\n")
+  count <- nrow(sources)
+  right <- count - length(wrong)
+  # its own files are in the list already
+  tryCatch(acicPackage(), otherFile = function(e) NULL)
+  cat(right, "of", count, "files are the suite's, under", suiteDir(), "\n")
+  if (length(wrong) > 0L) {
+    cat(paste0("  ", wrong, "\n"), sep = "")
+    stop(
+      length(wrong),
+      " files are not the suite's copies; README.md says what runs without them"
+    )
+  }
 }
 
 ## ----------------------------------------------------- known mean function

@@ -19,7 +19,8 @@ realFacts <- function(names) {
       rows = p$rows,
       source = p$source,
       marked = p$marked,
-      earlier = p$earlier
+      earlier = p$earlier,
+      note = p$note
     )
   })
   facts <- do.call(rbind, facts)
@@ -168,6 +169,9 @@ compareReal <- function(results, pairs, facts, outcomes = nrow(facts)) {
 
 ## ------------------------------------------------------------ the wording
 
+# Outcomes left out for their files, one line each.
+lostLines <- function(lost) paste0("  ", labelsOf(names(lost)), ": ", lost)
+
 # "difference .002 a count, -.001 to .005"
 betweenText <- function(d) {
   if (is.na(d$lo)) {
@@ -181,8 +185,8 @@ betweenText <- function(d) {
 
 # The real part of a pair's paragraph: the mean over the larger sources, which
 # of the four results beside it would have had another word, and every outcome
-# that did better or worse.
-realText <- function(pair) {
+# that did better or worse. `lost` is how many outcomes are left out.
+realText <- function(pair, lost = 0L) {
   arm <- nameOf(pair$arm)
   other <- nameOf(pair$against)
   s <- pair$sources
@@ -219,6 +223,10 @@ realText <- function(pair) {
   if (nrow(lead) == 1L) {
     unlike <- beside[beside$word != lead$word, ]
     said <- c(said, besideText(unlike, nrow(beside)))
+  }
+  if (lost > 0L) {
+    text <- "%d of the study's %d real outcomes are not in this: their files changed."
+    said <- c(sprintf(text, lost, lost + nrow(pair$outcomes)), said)
   }
   c(said, outcomesText(pair$outcomes, arm))
 }
@@ -326,6 +334,9 @@ outcomesTable <- function(d, arm, against) {
       c("splits", arm, against, "difference", "together", "")
     )
   )
+  for (i in which(!is.na(d$note))) {
+    paragraph(paste0(labelsOf(d$setting[i]), ": ", d$note[i], "."))
+  }
 }
 
 realTables <- function(compared) {
@@ -344,7 +355,7 @@ realTables <- function(compared) {
 }
 
 # Where a fit of either version failed, what the splits that both finished give.
-finishedReal <- function(results, pairs, facts) {
+finishedReal <- function(results, pairs, facts, outcomes = nrow(facts)) {
   failed <- results[results$status != "ok", ]
   if (nrow(failed) == 0L) {
     return(invisible())
@@ -353,7 +364,7 @@ finishedReal <- function(results, pairs, facts) {
   cat(
     "\nReal outcomes where both finished: nothing stands in for a failed fit\n"
   )
-  for (pair in compareReal(finished, pairs, facts)) {
+  for (pair in compareReal(finished, pairs, facts, outcomes)) {
     those <- failed$problem[failed$arm %in% c(pair$arm, pair$against)]
     if (length(those) == 0L) {
       next
