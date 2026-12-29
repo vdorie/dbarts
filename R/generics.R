@@ -270,7 +270,7 @@ family.bartHurdle <- family.bart
 # no one number stands for it. nobs counts the rows in the likelihood: those kept, less any a 0
 # weight or a 0/1 weight's mask takes out.
 sigma.bart <- function(object, ...) {
-  warnUnusedDots(list(...), "sigma", class(object)[1L])
+  warnUnusedDots(list(...), "sigma", fitClass(object))
   if (fitIsHeteroscedastic(object) || !is.null(object[["s.train"]])) {
     stop(
       "a fit with a variance forest has no single residual sd; see ",
@@ -294,7 +294,7 @@ fitRowsInLikelihood <- function(object) {
 }
 
 nobs.bart <- function(object, ...) {
-  warnUnusedDots(list(...), "nobs", class(object)[1L])
+  warnUnusedDots(list(...), "nobs", fitClass(object))
   sum(fitRowsInLikelihood(object))
 }
 nobs.bartMultinomial <- nobs.bart
