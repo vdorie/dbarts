@@ -310,8 +310,8 @@ samplerAtSet <- function(sampler, data, at, ..., periods = NULL) {
   set
 }
 
-## Puts a test set in a sampler, with its offset or, where it 'keeps' that, the
-## one the test rows have.
+## Puts a test set in a sampler, with its offset and weights or, where it 'keeps'
+## those, the ones the test rows have.
 putAtSet <- function(sampler, set, keeps = FALSE) {
   ptr <- samplerPointer(sampler)
   offset <- if (!keeps) set$offset
@@ -322,31 +322,21 @@ putAtSet <- function(sampler, set, keeps = FALSE) {
       bartcoreSamplerSetCategoryTestOffset(sampler, NULL)
     }
     data <- currentData(sampler)
-    if (!is.null(data@weights.test)) {
+    if (!keeps && !is.null(data@weights.test)) {
       data <- putSlot(data, "weights.test", set$weights)
     }
     record <- set$record
+    arguments <- namedList(sampler, ptr, data, record)
+    arguments <- c(
+      arguments,
+      list(x.test = set$x.test, rowNames = record$names)
+    )
     if (keeps) {
-      installTestSet(
-        sampler,
-        ptr,
-        data,
-        set$x.test,
-        record$names,
-        record = record
-      )
       offset <- category
     } else {
-      installTestSet(
-        sampler,
-        ptr,
-        data,
-        set$x.test,
-        record$names,
-        if (!is.matrix(offset)) offset,
-        record
-      )
+      arguments["offset.test"] <- list(if (!is.matrix(offset)) offset)
     }
+    do.call(installTestSet, arguments, quote = TRUE)
     if (is.matrix(offset)) {
       bartcoreSamplerSetCategoryTestOffset(sampler, offset)
     }
@@ -434,7 +424,7 @@ followedAt <- function(sampler) {
 ## The test set that a sampler's at() rows, followedAt()'s 'before', are at the
 ## training rows of 'data'; NULL where those are what they were. Only the
 ## expressions that read a variable changed since are evaluated, and the rows
-## keep the offset they had.
+## keep the offset and the weights they had.
 followedSet <- function(sampler, before, data) {
   if (is.null(before) || sameHeldPredictors(NULL, before$data, data)) {
     return(NULL)
@@ -447,7 +437,6 @@ followedSet <- function(sampler, before, data) {
     data,
     record$at,
     offset.test = list(NULL),
-    weights = if (!is.null(data@weights.test)) dataWeights(data),
     periods = record$periods,
     last = record$settings,
     changed = reads[!same]
