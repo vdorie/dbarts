@@ -4579,8 +4579,6 @@ public:
     untilPoll_ = pollDraws;
     return cancel_ != nullptr && (*cancel_)();
   }
-  /// Counts one unit draw.
-  bool stop() { return charge(1); }
   /// Counts a pass over \p rows rows, each as a unit draw, which takes longer:
   /// a pass a prior draw, a grow sweep or a prediction makes.
   bool chargeRows(std::size_t rows) {

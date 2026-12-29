@@ -219,7 +219,9 @@ void testRuleCases() {
   // the test-only region scale, 40: the floor falls to shape 25, so a row of
   // shape 30 steps and one of 20 takes the units, where neither steps unscaled;
   // and at |psi| 2.45, a piece of 2, the limit is met at the scaled shape too,
-  // 1,200 past its 460 pieces, where at 2.8, a piece of 4, 1,200 is not
+  // 1,200 past its 460 pieces, where at 2.8, a piece of 4, 1,200 is not; and
+  // the shape 90 there is, 3,600 past its 580 pieces, where the limit at the
+  // step's floor, 450, would leave it to the pieces
   drawn = drawOne(rows, rng, poll, 30.0, 0.0, false, omega);
   const bool unscaled = sameCounts(rows.counts(), countsOf(2, 1, 2, 0));
   rows.setTestSettings(LatentTestSettings{.regionScale = 40.0});
@@ -237,16 +239,21 @@ void testRuleCases() {
     pastLimit && sameCounts(rows.counts(), countsOf(4, 2, 2, 0)),
     "pgrows: the region scale moves the step's limit on the pieces too"
   );
+  drawn = drawOne(rows, rng, poll, 90.0, 2.8, false, omega);
+  check(
+    sameCounts(rows.counts(), countsOf(5, 2, 2, 0)),
+    "pgrows: the step's limit on the pieces is read at the scaled shape"
+  );
 
   // that limit from both sides at a shape where the step's cost has grown: at
   // 100,000 it is 5,400, between the 5,556 pieces at |psi| 4.28 and the 5,264
   // at 4.34
   rows.setTestSettings(LatentTestSettings{});
   drawn = drawOne(rows, rng, poll, 1e5, 4.28, false, omega);
-  const bool steps = sameCounts(rows.counts(), countsOf(5, 2, 2, 0));
+  const bool steps = sameCounts(rows.counts(), countsOf(6, 2, 2, 0));
   drawn = drawOne(rows, rng, poll, 1e5, -4.34, false, omega);
   check(
-    steps && sameCounts(rows.counts(), countsOf(5, 3, 2, 0)),
+    steps && sameCounts(rows.counts(), countsOf(6, 3, 2, 0)),
     "pgrows: a row of shape 100,000 steps past its limit on the pieces and is "
     "drawn in pieces short of it"
   );
