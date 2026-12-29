@@ -74,7 +74,7 @@ Established by reading the code at 91e3db86, by runs against a private library b
 6. Test side: [`bartcore_setTestPredictor`](../../src/R_interface_bartcore.cpp) and
    `bartcore_setTestPredictorAndOffset` parse a container with
    [`parseTestContainer`](../../src/R_interface_bartcore.cpp) and rebuild the test store from the view through
-   [`installTestContainer`](../../src/R_interface_bartcore.cpp); a bare `dgCMatrix` becomes a container in
+   retired: [`installTestContainer`](../../src/R_interface_bartcore.cpp); a bare `dgCMatrix` becomes a container in
    `validateXTest`, and the per-column R path splices into the container. None of them densifies. Measured at
    n = 1e5, p = 200, 1% density: a sparse `setTestPredictor` peaks at 259-278 MB against 245-274 MB without it.
    No change.

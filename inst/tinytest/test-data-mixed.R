@@ -275,7 +275,7 @@ expect_equal(
 )
 expect_error(
   sampler$setPredictor(sv.new, column = 3L, forceUpdate = "partial"),
-  pattern = "per-observation updates require a dense-backed column"
+  pattern = "a sparse column cannot be updated one row at a time"
 )
 
 # whole-matrix replacement of a mixed design: the container is spliced R-side

@@ -1959,8 +1959,8 @@ bartcoreSamplerSetPredictor <- function(
     # column rather than per design
     if (predictorColumnIsSparseBacked(currentX, column)) {
       stop(
-        "per-observation updates require a dense-backed column; replace a ",
-        "sparse column wholesale with a non-partial update"
+        "a sparse column cannot be updated one row at a time; replace the ",
+        "whole column instead"
       )
     }
     if (updateCutPoints != "none") {

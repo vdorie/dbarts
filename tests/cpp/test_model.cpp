@@ -9769,9 +9769,9 @@ static void testActiveRowsAFTCensored(ext_rng*) {
 
 // The engine test-container entry (setTestData): a sampler given a
 // mixed dense + CSC test set records test fits BITWISE-IDENTICALLY to one given
-// the dense test matrix of the same values, and the entry REFUSES a designated
-// leaf covariate that would be CSC-backed. Uses local rngs and restores the
-// shared draw stream, so its fixture draws shift no later test.
+// the dense test matrix of the same values, a leaf covariate's column among
+// them. Uses local rngs and restores the shared draw stream, so its fixture
+// draws shift no later test.
 static void testSparseTestDataEndToEnd() {
   uint64_t savedRngState = rngState;
   const size_t nTrain = 300, numTest = 150, p = 4;

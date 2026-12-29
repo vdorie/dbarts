@@ -177,7 +177,7 @@ expect_equal(as.matrix(dbarts:::dataPredictors(sampler$data)), x.before)
 # column
 expect_error(
   sampler$setPredictor(newCol1, column = 1L, forceUpdate = "partial"),
-  pattern = "per-observation updates require a dense-backed column"
+  pattern = "a sparse column cannot be updated one row at a time"
 )
 expect_silent(sampler$setData(dbartsData(x.sparse, y)))
 expect_inherits(dbarts:::dataPredictors(sampler$data), "dgCMatrix")

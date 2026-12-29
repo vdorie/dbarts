@@ -1184,26 +1184,23 @@ void validateSourceColumnValues(const bartcore::ColumnStore& store, size_t j,
   validateColumnValues(store, j, &implicitValue, 1);
 }
 
-// Route a parsed test container to the engine's typed test store (against the
-// training cut grid, owning its raw). Returns false, store untouched, when a
-// designated leaf covariate column would be CSC-backed - sparse storage serves
-// no dense raw test covariate; the caller raises the leaf-covariate error. The
-// build's own level-code refusal shares the return but reaches no caller here:
-// validateTestContainerAgainstStore bounds every code first.
-bool installTestContainer(bartcore::SamplerBase& sampler,
-                          const ParsedTestContainer& parsed) {
-  return sampler.setTestData(parsed.view);
-}
-
-// The dense counterpart, a null matrix of no rows removing the test data. The
-// callers check every value against the store first, so a refusal here is a
-// fault of the package and none of the data.
-void installTestMatrix(bartcore::SamplerBase& sampler, const double* xTest,
-                       size_t numRows) {
-  if (!sampler.setTestPredictors(xTest, numRows))
+// Gives the sampler its test rows, no rows removing them. The callers check
+// every value against the store first, so a refusal here is a fault of the
+// package and none of the data.
+void installTestRows(bartcore::SamplerBase& sampler,
+                     const bartcore::PredictorSource& rows) {
+  if (!sampler.setTestData(rows))
     bartcore_bridge::refuse(
       DBARTS_FAILED,
       "internal error: the sampler did not take the test predictors");
+}
+
+// The same from a column-major matrix.
+void installTestMatrix(bartcore::SamplerBase& sampler, const double* xTest,
+                       size_t numRows) {
+  installTestRows(sampler,
+                  bartcore::densePredictorSource(xTest, numRows,
+                                                 sampler.data().numPredictors));
 }
 
 // Take each factor column's declared level count from the per-column level
@@ -6390,10 +6387,6 @@ SEXP bartcore_setData(SEXP ptrExpr, SEXP dataExpr, SEXP updateCutPointsExpr,
     if (ownsCounts) replacement.categoryCounts = &categoryCounts;
     // made while a failure to make it still leaves the sampler as it was
     SEXP slicesExpr = PROTECT(borrowedSlices(dataExpr));
-    // the loop above bounds every factor cell on both sides against the same
-    // fixed level table the engine re-tests, and R refuses a sparse leaf
-    // covariate, so this refusal is the backstop a header-only host meets
-    // rather than a live arm here
     // a refusal comes before anything moves; any other failure, an
     // allocation, can leave the chains part-swapped onto the closure's
     // buffers, so the sampler is released, and the R object re-creates it
@@ -6423,9 +6416,10 @@ SEXP bartcore_setData(SEXP ptrExpr, SEXP dataExpr, SEXP updateCutPointsExpr,
       Rf_error("$setData failed part-way (%s), so the sampler was released; "
                "its next use re-creates it from its stored state, as after a "
                "reload", failure.c_str());
+    // the loop above holds every factor cell to the level table the engine
+    // tests it against, so a refusal here is a fault of the package
     if (!installed)
-      Rf_error("$setData: a predictor value is not an existing level code, or a "
-               "leaf covariate is a sparse column");
+      Rf_error("internal error: the sampler did not take the data");
     // the store points into these from here on, and no longer into the vectors
     // the slot held
     SET_VECTOR_ELT(R_ExternalPtrProtected(ptrExpr), PROT_BORROWED, slicesExpr);
@@ -6465,10 +6459,10 @@ SEXP bartcore_setTestPredictor(SEXP ptrExpr, SEXP xTestExpr) {
                                 "$setTestPredictor");
   if (Rf_inherits(xTestExpr, "dbartsMixedMatrix"))
     // whole-object replacement by a mixed/sparse container: parse against the
-    // training cut grid, then rebuild the typed test store. Both the parse and
-    // the leaf-covariate refusal precede any store change, so a rejected
-    // container leaves the sampler in its prior state. The parsed sources own
-    // buffers, so the unwind-protected scope frees them on the error jump.
+    // training cut grid, then rebuild the typed test store. The parse precedes
+    // any store change, so a rejected container leaves the sampler in its prior
+    // state. The parsed sources own buffers, so the unwind-protected scope frees
+    // them on the error jump.
     return unwindProtect([&, parsed = ParsedTestContainer{}]() mutable -> SEXP {
       parseTestContainer(parsed, xTestExpr, shape.numPredictors,
                          holder.sampler->data().types.data());
@@ -6477,9 +6471,7 @@ SEXP bartcore_setTestPredictor(SEXP ptrExpr, SEXP xTestExpr) {
           parsed.view.numRows != shape.numTestObservations)
         Rf_error("test offset length would no longer match; set the predictors "
                  "and offset together");
-      if (!installTestContainer(*holder.sampler, parsed))
-        Rf_error("a leaf covariate column cannot be a sparse test column; "
-                 "supply it as a dense test column");
+      installTestRows(*holder.sampler, parsed.view);
       // the buffer follows the rows, as below
       holder.ownedTestOffset.resize(parsed.view.numRows);
       return R_NilValue;
@@ -6584,9 +6576,8 @@ SEXP bartcore_setTestPredictorAndOffset(SEXP ptrExpr, SEXP xTestExpr,
     refuseMultinomialTestOffset(*holder.sampler,
                                 "$setTestPredictorAndOffset");
   if (Rf_inherits(xTestExpr, "dbartsMixedMatrix"))
-    // whole-object container replacement plus its offset; parse and the
-    // leaf-covariate refusal precede the store change, so a rejected container
-    // leaves the sampler untouched
+    // whole-object container replacement plus its offset; the parse precedes
+    // the store change, so a rejected container leaves the sampler untouched
     return unwindProtect([&, parsed = ParsedTestContainer{},
                           testOffset = NewTestOffset{}]() mutable -> SEXP {
       parseTestContainer(parsed, xTestExpr, numPredictors,
@@ -6598,9 +6589,7 @@ SEXP bartcore_setTestPredictorAndOffset(SEXP ptrExpr, SEXP xTestExpr,
         Rf_error("length of test offset must equal number of rows in test "
                  "matrix");
       testOffset = NewTestOffset(offsetExpr, parsed.view.numRows);
-      if (!installTestContainer(*holder.sampler, parsed))
-        Rf_error("a leaf covariate column cannot be a sparse test column; "
-                 "supply it as a dense test column");
+      installTestRows(*holder.sampler, parsed.view);
       testOffset.installIn(holder);
       return R_NilValue;
     });
@@ -7624,10 +7613,8 @@ SEXP bartcore_updatePredictorPerObservation(SEXP ptrExpr, SEXP dataExpr,
     // open.
     if (holder.sampler->data().columnIsCscBacked(
           static_cast<size_t>(column - 1)))
-      Rf_error("$setPredictor: per-observation updates "
-               "require a dense-backed column; a sparse column fixes its "
-               "nonzero pattern per cell - replace the whole column with "
-               "$setPredictor");
+      Rf_error("$setPredictor: a sparse column cannot be updated one row at a "
+               "time; replace the whole column instead");
     validateColumnValues(holder.sampler->data(),
                          static_cast<size_t>(column - 1), REAL(xExpr),
                          numObservations);
@@ -7699,9 +7686,9 @@ SEXP bartcore_updatePredictorPerObservationJointly(SEXP ptrsExpr,
       // per-observation cell writes need a dense-backed target (see the
       // single-sampler entry point)
       if (samplers[k]->data().columnIsCscBacked(static_cast<size_t>(column - 1)))
-        Rf_error("updatePredictorPerObservationJointly(): per-"
-                 "observation updates require a dense-backed column; replace a "
-                 "sparse column wholesale with $setPredictor");
+        Rf_error("updatePredictorPerObservationJointly(): a sparse column "
+                 "cannot be updated one row at a time; replace the whole column "
+                 "with $setPredictor instead");
       columns[k] = static_cast<size_t>(column - 1);
     }
 

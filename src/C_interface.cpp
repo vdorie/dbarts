@@ -902,8 +902,7 @@ dbarts_status dbarts_sampler_predict(dbarts_sampler* sampler,
   bartcore::PredictorSource source = bartcore_bridge::translateSource(
     described, engine.data().types.data(), engine.data().numPredictors,
     "dbarts_sampler_predict", referenceCodes);
-  // a read-only replay builds no store, so the leaf-covariate rule is
-  // checked on the view itself rather than answered by a store build
+  // a read-only replay builds no store, whose build would check the values
   validateTestSource(engine, source, "dbarts_sampler_predict");
   size_t numTestObservations = source.numRows;
 

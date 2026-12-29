@@ -731,8 +731,7 @@ struct ColumnSource {
 /// nothing: the store re-quantizes from whatever matrix a later call hands it.
 /// A test build copies every raw it KEEPS, so no borrowed pointer survives it.
 /// Neither side keeps a FACTOR column's values: those are level codes, which
-/// the store's own codes carry, so what a designated leaf covariate reads is a
-/// gathered copy rather than a slice of either block.
+/// the store's own codes carry.
 ///
 /// The grid spec (cut counts, quantile mode) is deliberately absent: it is a
 /// prior, not data, and a view built from a parent store carries the parent's.

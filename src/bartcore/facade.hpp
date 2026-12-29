@@ -309,8 +309,7 @@ public:
   virtual const double* weights() const = 0;
   /// Build the typed test store from a borrowed predictor view against the
   /// training cut grid, owning its raw. Returns false without touching the
-  /// test store when a designated leaf covariate column would be CSC-backed or
-  /// a factor cell is not a level code of its column's table.
+  /// test store when a factor cell is not a level code of its column's table.
   virtual bool setTestData(const PredictorSource& source) = 0;
   /// Dense convenience spelling (the dbarts.h shape): a plain column-major
   /// test matrix, no rows leaving no test data. Every column is dense, so
@@ -330,9 +329,8 @@ public:
   /// an \p xTest of no rows leaves no test rows. The values of \p x that its
   /// CSC triple holds stay borrowed as a creation's do, and nothing of
   /// \p xTest is. Returns false without touching the sampler when a factor
-  /// cell on either side is not a level code of its column's table or a leaf
-  /// covariate is CSC-backed on either; both sides are checked before anything
-  /// moves.
+  /// cell on either side is not a level code of its column's table; both sides
+  /// are checked before anything moves.
   [[nodiscard]] virtual bool setData(const PredictorSource& x, const double* y,
                                      const double* weights,
                                      const double* offset,
