@@ -1004,6 +1004,8 @@ constexpr std::size_t totalFitsSumInterval = 100;
 struct PredictScratch {
   /// The multi-location (softmax) replay's location-major raw staging.
   std::vector<double> raw;
+  /// The new rows' covariates as linear leaves read them, row after row.
+  std::vector<double> covariates;
   /// The live-tree flatten channels; unused by a saved-tree replay.
   std::vector<double> leafValues;
   std::vector<double> slopes;
@@ -7578,18 +7580,19 @@ private:
                             PredictScratch& scratch, double* out) {
     misc_setVectorToConstant(out, numRows, 0.0);
     const Add add{out};
-    forEachTree(self, source, forest, scratch, [&](const FlatTree& tree) {
-      if constexpr (leafIsConstant) {
+    if constexpr (leafIsConstant) {
+      forEachTree(self, source, forest, scratch, [&](const FlatTree& tree) {
         replayConstantLeaves(tree, columns, numRows, add);
-      } else {
-        const L& leaf = forest.leaf;
-        const FlatCovariates<Columns> covariates{
-          columns, leaf.covariateColumns().data(),
-          leaf.covariateMeans().data(), leaf.covariateSds().data(),
-          leaf.numCovariates()};
-        replayLinearLeaves(tree, covariates, numRows, add);
-      }
-    });
+      });
+    } else {
+      forest.leaf.standardizeRows(columns, numRows, scratch.covariates);
+      forest.leaf.withCovariateCount([&](auto count) {
+        forEachTree(self, source, forest, scratch, [&](const FlatTree& tree) {
+          replayLinearLeaves(tree, columns, scratch.covariates.data(), count,
+                             numRows, add);
+        });
+      });
+    }
   }
 
   template <typename F> struct TestRowRange { size_t begin, end; const F* fn; };
@@ -7639,24 +7642,6 @@ private:
     fn(0, numTest);
   }
 
-  /// Tree t's fit by test row, counted from test row \p begin: a tree's fit as
-  /// withTreeFits hands it, read from the leaf values the tree holds at the
-  /// leaf \p leafOf gives each test row, so counted.
-  template <typename LeafOf>
-  auto testFitByRow(const Forest<L, ResidT>& forest, size_t t, LeafOf leafOf,
-                    size_t begin) const {
-    if constexpr (L::hasVectorParams)
-      return [&leaf = forest.leaf, params = forest.paramsByTree[t].data(),
-              stride = forest.leaf.numParams(), leafOf,
-              begin](size_t i) BARTCORE_ALWAYS_INLINE {
-        return leaf.fitForTestObservation(params + leafOf(i) * stride,
-                                          begin + i);
-      };
-    else
-      return GatheredFit{forest.muByTree[t].data(), leafOf,
-                         forest.muByTree[t].size()};
-  }
-
   /// Adds the fits at the test rows of forest's trees into its test total, in
   /// tree order, once the rows of those marked are routed again.
   void addTestFits(Forest<L, ResidT>& forest) {
@@ -7664,12 +7649,24 @@ private:
     foldOverTestRows(
       forest.testLeaves, forest.trees,
       [&](const auto& rowsOf, size_t begin, size_t end) {
-        foldFits<std::plus<>>(
-          forest.numTrees, end - begin,
-          [&](size_t t) {
-            return testFitByRow(forest, t, LeafOfRow{rowsOf(t) + begin}, begin);
-          },
-          forest.totalTestFits.data() + begin);
+        // fitOf(t) is tree t's fit by test row, counted from row begin
+        const auto addFits = [&](const auto& fitOf) {
+          foldFits<std::plus<>>(forest.numTrees, end - begin, fitOf,
+                                forest.totalTestFits.data() + begin);
+        };
+        if constexpr (L::hasVectorParams)
+          forest.leaf.withTestFits(begin, [&](const auto& fitOf) {
+            addFits([&](size_t t) {
+              return fitOf(forest.paramsByTree[t].data(),
+                           LeafOfRow{rowsOf(t) + begin});
+            });
+          });
+        else
+          addFits([&](size_t t) {
+            return GatheredFit{forest.muByTree[t].data(),
+                               LeafOfRow{rowsOf(t) + begin},
+                               forest.muByTree[t].size()};
+          });
       });
   }
 

@@ -343,6 +343,38 @@ for (q in c(9L, 12L)) {
   )
 }
 
+# a test row's fit and its prediction are one, whatever the number of
+# covariates: up to 4 have loops of their own. An ordered factor is among them,
+# whose cells a data frame's predictors hold as codes, and values are missing.
+set.seed(43)
+dfMany <- data.frame(matrix(runif(200L * 6L), 200L, 6L))
+dfMany$X2 <- cut(dfMany$X2, 4L, labels = letters[1:4], ordered_result = TRUE)
+dfMany$X1[c(3L, 60L)] <- NA
+dfMany$X2[c(7L, 61L)] <- NA
+yMany <- rnorm(200L, dfMany$X3 + (dfMany$X4 > 0.5) * dfMany$X5, 0.2)
+for (q in 1:6) {
+  manySampler <- dbarts(
+    dfMany,
+    yMany,
+    test = dfMany[1:80, ],
+    leaf.prior = linear(names(dfMany)[seq_len(q)]),
+    control = dbartsControl(
+      n.chains = 1L,
+      keepTrees = TRUE,
+      updateState = FALSE
+    ),
+    n.trees = 7L,
+    seed = 11L
+  )
+  manySamples <- manySampler$run(20L, 5L)
+  expect_identical(
+    manySampler$predict(dfMany[1:80, ]),
+    manySamples$test,
+    info = paste(q, "covariates")
+  )
+}
+rm(dfMany, yMany, manySampler, manySamples)
+
 # a sampler and its copy draw alike after a run and again after setWeights:
 # a copy derives every cached leaf statistic afresh, so a live sampler whose
 # cache went stale when the weights changed, or when a Student-t sweep redrew

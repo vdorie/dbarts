@@ -2216,10 +2216,10 @@ static void testPredictorSourceReaders() {
   bool readerHolds = true;
   for (size_t j = 0; j < p; ++j) {
     for (size_t i = 0; i < n; ++i) {
-      double expected = block[j * n + i], read = columns.column(j).at(i);
+      double expected = block[j * n + i], read = cellOf(columns.column(j), i);
       readerHolds &= std::isnan(expected) ? std::isnan(read) : read == expected;
       double duplicateExpected = duplicateBlock[j * n + i];
-      double duplicateRead = duplicateColumns.column(j).at(i);
+      double duplicateRead = cellOf(duplicateColumns.column(j), i);
       readerHolds &= std::isnan(duplicateExpected)
         ? std::isnan(duplicateRead)
         : duplicateRead == duplicateExpected;
@@ -2232,7 +2232,8 @@ static void testPredictorSourceReaders() {
   PredictorSourceColumns ordinalColumns(source, nullptr);
   bool readerTypeKeyed = true;
   for (size_t i = 0; i < n; ++i)
-    if (i != 0 && i != 5) readerTypeKeyed &= ordinalColumns.column(1).at(i) == 0.0;
+    if (i != 0 && i != 5)
+      readerTypeKeyed &= cellOf(ordinalColumns.column(1), i) == 0.0;
   check(readerTypeKeyed, "the reader's implicit rule keys on the store's type");
 
   // the same view with predictor 3 arriving as int32 codes: a CSC column's
@@ -2283,7 +2284,7 @@ static void testPredictorSourceReaders() {
   for (size_t j = 0; j < p; ++j)
     for (size_t i = 0; i < n; ++i) {
       double expected = codedBlock[j * n + i];
-      double read = codedColumns.column(j).at(i);
+      double read = cellOf(codedColumns.column(j), i);
       codedReaderHolds &=
         std::isnan(expected) ? std::isnan(read) : read == expected;
     }
@@ -2313,8 +2314,8 @@ static void testPredictorSourceReaders() {
   PredictorSourceColumns pairColumns(pairSource, pairTypes);
   bool pairHolds = true;
   for (size_t i = 0; i < n; ++i) {
-    double first = pairColumns.column(0).at(i);
-    double second = pairColumns.column(1).at(i);
+    double first = cellOf(pairColumns.column(0), i);
+    double second = cellOf(pairColumns.column(1), i);
     pairHolds &= i == 6 ? std::isnan(first)
                         : first == static_cast<double>(i % 3);
     pairHolds &= i == 9 ? std::isnan(second)

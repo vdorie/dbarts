@@ -221,7 +221,10 @@ and the test-side refusals all take a borrowed view through - has three arms:
 the double channel, the code channel, and a CSC rank lookup. The descent asks
 which once per NODE ([`withColumnCells`](../../src/bartcore/rowtest.hpp)) and
 routes a coded column off its int32 cells against the largest code the cut
-admits, so a factor test set costs no per-row widen.
+admits, so a factor test set costs no per-row widen. Linear leaves' covariates
+are read the same way, once a draw for each chain, into the standardized copy
+its trees then fit from
+([`standardizeRows`](../../src/bartcore/model.hpp)).
 
 Two conventions are NOT the same and must not be confused. The channel's
 missing marker is `naDenseCode`; the code a missing value takes IN THE

@@ -74,7 +74,7 @@ every leaf, and the family is a run-time choice (dec-B767). Below them the loops
   data, through [`DoubleCells`](../../src/bartcore/rowtest.hpp) (raw doubles, missing tested before the cut) or
   [`CodeCells`](../../src/bartcore/rowtest.hpp) (codes against `codeThresholdBelow`), threaded above
   `predictParallelCutoff`. Linear leaves give a value a row, not a leaf: a test row's fit is
-  [`fitForTestObservation`](../../src/bartcore/model.hpp), read from the leaf's coefficients at any time; flattened
+  retired: [`fitForTestObservation`](../../src/bartcore/model.hpp), read from the leaf's coefficients at any time; flattened
   trees go through `addFlatLinearPredictionsBelow`.
 - **The variance forest.** [`VarianceForest`](../../src/bartcore/chain.hpp) keeps a factor a row a tree
   ([`factorByTree`](../../src/bartcore/chain.hpp), 8 bytes), which is the only live store of the variance leaf

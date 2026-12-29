@@ -962,22 +962,13 @@ struct DenseColumns {
   }
 };
 
-/// The reader a borrowed view hands the flat replay: one indexed load off a
-/// dense-backed column, the rank lookup off a CSC-backed one. A dense column
-/// is read through whichever channel holds it, so a host whose factor columns
-/// are int32 level codes routes its rows straight off them. The code arm is
-/// DenseColumnValues::at, the one widen in the header - naDenseCode becomes
-/// the NaN the missing arms below test for - so a coded column routes exactly
-/// as the same values laid out as doubles would, cell for cell.
+/// What a borrowed view hands the flat replay for a column: its dense slice,
+/// in whichever channel holds it, or else its CSC entries. withColumnCells()
+/// reads either as it is stored, so level codes route a row as the same values
+/// laid out as doubles would.
 struct PredictorSourceColumnReader {
   DenseColumnValues dense;
   const SparseRawColumn* sparse;
-  double at(size_t row) const {
-    BARTCORE_COUNT_PATH(PredictorSourceColumnReader, Path::flatCellLookedUp);
-    if (dense.values != nullptr) return dense.values[row];
-    if (dense.codes != nullptr) return dense.at(row);
-    return sparse->at(row);
-  }
 };
 
 /// A borrowed PredictorSource in the Columns shape the flat replay reads
