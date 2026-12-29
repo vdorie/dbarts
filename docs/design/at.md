@@ -140,7 +140,9 @@ offset and the weights they had.
   test rows given as rows.
 - A kept variable goes when a column computed of it changes, since the new column
   does not say what the variable is
-  ([`withoutChangedValues`](../../R/at.R)). So settings that read `x` in `log(x)`
+  ([`withoutChangedValues`](../../R/at.R)), and when a data frame of new
+  predictors has other values of it, though its column stays, as that of
+  `I(x > 2)` may ([`withoutOtherValues`](../../R/at.R)). So settings that read `x` in `log(x)`
   stand while `z` changes, and a change of `log(x)` stops and changes nothing, the
   per-row updates included, which are tried before they are made with the column as
   it would be if every row took its value
