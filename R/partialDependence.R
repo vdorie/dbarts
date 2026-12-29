@@ -986,12 +986,14 @@ pdbart.trainingRows <- function(fit, getData, callingEnv, caller) {
         "are changed"
       ),
       gone = paste0(
-        "reads a formula fit's rows from the data its call names, which ",
-        "cannot be evaluated here"
+        "reads a formula fit's rows from ",
+        stored$from,
+        ", which cannot be evaluated here"
       ),
       changed = paste0(
-        "reads a formula fit's rows from the data its call names, which are ",
-        "no longer those it was made from: ",
+        "reads a formula fit's rows from ",
+        stored$from,
+        ", which are no longer those it was made from: ",
         stored$differs
       )
     ),
@@ -1012,11 +1014,16 @@ pdbart.trainingRows <- function(fit, getData, callingEnv, caller) {
 #  column  a function of a name: that variable at the rows, or NULL
 # or with 'why' there are none: "gone"; "dropped", with the 'names' of those that
 # went when the sampler's predictors were changed; or "changed", with what
-# 'differs'.
+# 'differs'. 'from' says what they were read from.
 storedRows <- function(fit, getData, env, all = FALSE) {
   source <- getData()
+  from <- if (is.null(source)) {
+    "the variables of its formula"
+  } else {
+    "the data its call names"
+  }
   if (isFALSE(source)) {
-    return(list(why = "gone"))
+    return(namedList(why = "gone", from))
   }
   source <- source[[1L]]
   isColumns <- is.null(source) ||
@@ -1032,7 +1039,7 @@ storedRows <- function(fit, getData, env, all = FALSE) {
   for (part in atParts(fit)) {
     stored <- storedPartRows(part, fit, source, env, all)
     if (!is.null(stored$why)) {
-      return(stored)
+      return(c(stored, from = from))
     }
     if (is.null(first)) {
       first <- stored
