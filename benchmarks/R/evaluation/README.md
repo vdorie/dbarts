@@ -4,7 +4,8 @@ One list of problems, one program that runs them and one table of metrics, for
 questions about a default, a prior or a sampler change. The metrics and
 stopping rules are those of
 [docs/plans/README.md, Studies](../../../docs/plans/README.md#metrics-and-stopping-rules);
-this folder computes them and does not restate them.
+this folder computes them and does not restate them. The count list has rules of
+its own besides, under [The count problems](#the-count-problems).
 
 | File | Holds |
 |---|---|
@@ -141,23 +142,80 @@ with a shape of 0.3, the variance being m + m^2 / shape.
 | `contest-*`, 3 shapes | the 2016 contest's predictors, treatment and surfaces with counts for an outcome | 77 each |
 | `rates` | an effect on a rate (Yadlowsky 2021, setting 1) | 200 |
 
-Three measures lead: the error of f, whether its intervals cover, and the log
-score of new counts; with a treatment also the average rate ratio's error and
-coverage. In `contest` the step from the contest's responses to log counts and
-its limit of 3 standard deviations are ours, and every report says so.
+In `contest` the step from the contest's responses to log counts and its limit of
+3 standard deviations are ours, and every report says so.
 
 **The real sets.** 95 outcomes from 73 sources, chosen by a written rule
 ([counts-real.md](counts-real.md)) before any was fitted here for this list, show
 whether forecasts agree with the simulated part. An outcome has 30 random splits
 below 2,500 rows and 10 above, four fifths to train; rows of one unit stay on one
-side; at most 10,000 rows train and 2,500 test, the same for every version. The
-one measure is the log score of the test rows, averaged over splits and then over
-the outcomes that share rows, which are one source. The mean over the 54 sources
-of 500 training rows or more decides; the signed ranks, the interval from
-resampling the sources, the mean without the files whose rows depend on the count
-and the mean of the smaller sources stand beside it, and the text says which of
-them would have had another word. Every outcome is shown, and each that did better
-or worse is named. Nothing is pooled with the simulated part.
+side (Roberts 2017); at most 10,000 rows train and 2,500 test, the same for every
+version. The one measure is the log score of the test rows, averaged over splits
+and then over the outcomes that share rows, which are one source (ours; Erickson
+2025, B.1, keeps one of them). The mean over the 54 sources of 500 training rows
+or more leads. Erickson leaves out smaller ones; to give them a mean of their own
+is ours. Nothing is pooled with the simulated part.
+
+**Its rules.** They hold for every study that compares fits of the count model by
+estimates or forecasts, whatever it is called, and with them those of
+docs/plans/README.md that they do not replace. A change to them is reviewed as a
+change to that file is.
+
+- **Comparisons.** In each of the 22 settings the error of f, its coverage and the
+  log score of new counts; in the four with a treatment also the average rate
+  ratio's error and coverage; and the mean over the nine settings of the grid of
+  the log ratio of errors of f, which is the only mean over settings. That is 75 a
+  pair. A protocol names pairs and leaves out no comparison.
+- **Intervals** are held together (Bonferroni) in three families, each at 95
+  percent over all pairs: those 75; the mean over the larger real sources; the
+  single real outcomes. So where nothing differs, up to about 15 percent of studies
+  still have a wrong word somewhere. Correcting over pairs follows Demsar (2006,
+  3.2.2). Over measures and settings it is ours, and makes an interval 1.7 times as
+  wide as a plain one.
+- **Words.** Say which version did better or worse, on which measure, in which
+  setting, by how much, with the interval (Siepe 2024). No word is given to a study
+  or a version as a whole (ours). The two words are for an interval that leaves out
+  zero. One that holds zero is "no difference detected", with what it allows; one
+  without a bound, "not resolved". Every setting is shown, and one that did worse
+  stands in the same paragraph as the mean.
+- **Coverage.** Of two on the same side of 95 the one farther from it did worse if
+  its own interval leaves out 95 too (ours); if not, "coverage differs, neither did
+  worse". On either side of 95 both are given, and no word.
+- **Real outcomes.** The words come only from the mean over the larger sources and
+  from single outcomes (ours). Beside that mean stand the signed ranks, the
+  interval from resampling the sources, the mean without the files whose rows
+  depend on the count and the mean of the smaller sources; each that would have
+  earned another word is named, and so is every outcome that did better or worse
+  (losses: Murray 2017, 5.1).
+- **Failed fits.** A fit fails by an error, a process that ended, a score that is
+  not finite or a forecast that gives a count a probability of 0. It is not run
+  again. It gets the scores of a constant rate, a negative binomial with one mean
+  and one shape (Gijsbers 2024, 5.1.3). That may make a version worse, never better
+  (ours; a constant rate has no effect, which in `rates` is nearly right): a word in
+  favor of a version that failed there is given only if the comparison where both
+  finished has it too. Where the two differ in their word the text says so.
+- **A probability of 0** has a log score of minus infinity, and the constant rate's
+  would improve it. Such a fit keeps its own scores, that count's log score being
+  the least a double holds, -708, or the lowest of the fit's others if that is less
+  (ours). Kowal and Canale (2020, 5) leave such counts out, and note that the model
+  is then worse than it looks.
+- **Versions.** Any number, named before the first full fit. Each is compared with
+  the default, and with each other only if the study is also to choose among them
+  (Demsar 2006, 3.2.2). The report gives the number tried on the list, quick runs
+  included. A question left open is not run again; a later study of the same version
+  prints the earlier result.
+- **Run length** is the shipped one for every fit. R-hat and effective draws
+  (Vehtari 2021) are a caution and no pass mark. The tables give the share that
+  misses the advice for the shape, f at the new rows and each average effect; the
+  text, for the first two and the rate ratio. Do not write that a longer run would
+  help (Tan 2024, L.3). A quantity that never moves misses. One that a version
+  holds fixed by its definition is named in its arm (`fixed = "shape"`) before any
+  fit, printed as fixed and not counted.
+- **Numbers of data sets.** None is added to a study (ours). Between studies they
+  change by Morris's formula (2019, 5.3); the spreads for it are the tables' Monte
+  Carlo errors times the root of the number of sets. The contest has 77 a setting,
+  one for each of its surfaces, an exception to the least numbers asked elsewhere,
+  100 and 200 (ours). Its spread is that over surfaces, which can only be too wide.
 
 The list has three sizes, each with its own seeds:
 
@@ -186,22 +244,7 @@ The list has three sizes, each with its own seeds:
 - Each question has new seeds: its block is its number among those of the size
   in `log.csv`, so commit the log. There is no `block`, `ratio`, `coverage`,
   `extend` or `hours` to give. The same command resumes a run that stopped.
-- A fit that failed is not run again. Its data set gets the constant rate, a
-  negative binomial with one mean and one shape, and better or worse is written
-  from that; the comparison where both finished stands beside.
-- `report` refuses while a fit is missing. It writes better or worse where the
-  interval of a difference leaves out zero, all comparisons of a study held
-  together at 95 percent (Bonferroni): 75 a pair at the full size. Of two
-  coverages the one farther from 95 did worse if its own interval leaves out 95
-  too; if not, "coverage differs, neither did worse". Where the interval holds
-  zero it writes "no difference detected" with what the interval allows.
-- R-hat and effective draws are a caution and no pass mark. A quantity that never
-  moves misses the advice. One that a version holds fixed by its definition is
-  named in its arm (`fixed = "shape"`) before any fit, printed as fixed and not
-  counted.
-- The tables' Monte Carlo errors, times the root of the number of data sets, are
-  the spreads from which the next study's numbers are set. Numbers change only
-  between studies.
+- `report` refuses while a fit is missing.
 - A list that changes takes the next number, and a problem that changes another
   name.
 
@@ -242,8 +285,7 @@ counts alone. After a quick run, write one page in docs/plans and an entry in
 order:
 
 1. the candidates, and what each changes;
-2. the pairs: each candidate with the default; with each other only if the study
-   is also to choose among them;
+2. the pairs;
 3. the hours expected, from a `timing` run;
 4. any cut for the cost: the real sets' training rows to 5,000 first, then `motor`
    to 5,000, and nothing else;
