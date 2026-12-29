@@ -1,0 +1,55 @@
+## Whether the value of `valueAt` in a row changes with the treatment of other
+## rows, as that of z - mean(z) does. `arm` is 0 or 1 for each row, or NA for one
+## with neither, and `valueAt` a function of it, NULL where it has no value. This
+## is not exported, but stan4bart and bartCause call it, so its arguments and
+## value change only together with them.
+##
+## Such a value is another one in a part of the rows with that part alone at the
+## other treatment than with all of the rows there. Each part is half of one arm
+## and a third of the other, or the rest of both, so that one of them has another
+## count of the treated where the arms are of one size too. A difference that is
+## not the same at another state of R's generator is that of the random numbers
+## that `valueAt` draws. The generator is left as it was.
+readsOtherRows <- function(arm, valueAt) {
+  restoreSeed <- protectRandomSeed()
+  on.exit(restoreSeed())
+  at <- which(!is.na(arm))
+  every <- 2L + (arm[at] == arm[at][1L])
+  isFirst <- stats::ave(at, arm[at], FUN = seq_along) %% every == 0L
+  valueWith <- function(changed, part) {
+    arm[changed] <- 1L - arm[changed]
+    value <- valueAt(arm)
+    if (NROW(value) == length(arm)) {
+      value <- as.matrix(value)[part, ]
+    }
+    if (is.logical(value)) as.double(value) else as.vector(value)
+  }
+  difference <- function(part, again) {
+    values <- lapply(list(at, part), function(changed) {
+      restoreSeed()
+      if (again) {
+        stats::runif(1L)
+      }
+      valueWith(changed, part)
+    })
+    all <- values[[1L]]
+    alone <- values[[2L]]
+    if (length(all) == 0L || isTRUE(all.equal(all, alone))) {
+      NULL
+    } else if (length(all) != length(alone)) {
+      TRUE
+    } else if (is.numeric(all) && is.numeric(alone)) {
+      all - alone
+    } else {
+      (all == alone) %in% TRUE
+    }
+  }
+  any(vapply(
+    split(at, isFirst),
+    function(part) {
+      found <- difference(part, FALSE)
+      !is.null(found) && isTRUE(all.equal(found, difference(part, TRUE)))
+    },
+    NA
+  ))
+}
