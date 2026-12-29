@@ -107,13 +107,16 @@
       somewhat too large; predictions of new counts are not affected.
       Counts that are close to Poisson say only that the shape is large: its
       draws are then spread over several powers of ten, and predictions of new
-      counts hardly change with them.
-      A fit takes longest where the counts and a fixed \eqn{r} are both
-      large: at \eqn{r = 10^4}{r = 1e4}, a thousand sweeps over a thousand
+      counts hardly change with them. By \eqn{r}{r} in the hundreds the model
+      is already close to a Poisson one.
+      A fit takes longest where the counts and \eqn{r} are both large. With
+      \eqn{r} fixed at \eqn{10^4}{1e4}, a thousand sweeps over a thousand
       observations take about 2 seconds at counts near 5 and about 40 at
-      counts in the hundreds. By \eqn{r}{r} in the hundreds the model is
-      already close to a Poisson one. A fixed shape above
-      \eqn{10^6}{1e6} is refused, as a count above it is.
+      counts in the hundreds. With \eqn{r} estimated they take 1 or 2 seconds
+      for most counts, but for counts close to Poisson about 10 seconds at a
+      mean of 30 and about 2 minutes at a mean of 300, and such a fit needs
+      more draws.
+      A fixed shape above \eqn{10^6}{1e6} is refused, as a count above it is.
     }
     \item{\code{aft(sigma = NULL)}}{
       Accelerated failure time (log-normal) survival. The log-time

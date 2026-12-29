@@ -154,7 +154,8 @@ for a prior that reads the data.
 says how far it goes: on 200 Poisson counts of mean 3 the posterior's median is 350 and its 5 and 95 percent points 37
 and 53,000. What the shape is there says only that it is large. The latents hold the trees the tighter the larger r is, by about
 r / (2 log(r / mu)) a row where the counts say mu, so where the mean is large such fits move slowly from sweep to
-sweep. Against the exponential, at `bart()`'s defaults (4 chains of 500 draws after 500) on the same data:
+sweep. Against the exponential, at `bart()`'s defaults (4 chains of 500 draws after 500) on the same data, both sides
+with the faster draw of the latents at large log-odds (section 2B):
 
 | | Poisson, mean 3, 200 rows | Poisson, mean 100, 200 rows | nearly Poisson (r = 1,500), mean 100, 200 rows | Poisson, mean 3,000, 100 rows |
 |---|---|---|---|---|
@@ -169,7 +170,7 @@ sweep. Against the exponential, at `bart()`'s defaults (4 chains of 500 draws af
 
 - **The error** at a mean of 100 is larger by 12 percent, and by 7 in the long run: part is the slow chain's and part the
   posterior's. At 3,000 it is not larger. More kept draws help, a longer burn-in hardly.
-- **New counts** are predicted better throughout, by the log score too.
+- **New counts** are predicted better in all four, by the log score too.
 - **Which counts meet the cost.** Of 41 real outcomes, at most 5,000 rows of each, two are near Poisson with means above 5, and
   they slowed: Insurance (mean 49, 64 rows) to a fifth of the effective draws in 3.2 times as long, and solder (mean 5.5, 900
   rows) to half in 1.4 times. Of the rest one small set, ships (34 rows), took 1.3 times as long with .64 of the draws. The 35 not
