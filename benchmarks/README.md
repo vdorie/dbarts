@@ -138,6 +138,20 @@ b e^-|psi| from 0.15 to 0.4, 0.25 was the best of five or within 6 percent of th
 2.5 and 3 just past the edge, by at most 0.04 microseconds a row. On a finer grid timed there, 306 cells of |psi| 2.3 to
 10, the limit left 14 more than 5 percent slower than the faster way, the worst 2.6 times as slow, at 1e6 and |psi| 4.25.
 
+On an Apple M1 Max, little else running, the three edges hold. Pieces of 0.25 take 0.36 to 0.84 of the units' time at
+|psi| 2.25 to 2.5 at each of 11 shapes from 1.5 to 200; from 2 to 2.25 the two are within 12 percent of each other from a
+shape of 2 up. No other size of piece is better by over 5 percent in most of the 33 bins past 2.5. Of 81 cells of shapes 1,000
+to 1e6 and |psi| 2.3 to 9 the limit leaves 4 more than 5 percent slower than the faster way, the worst 1.9 times as slow, at
+30,000 and |psi| 4.25; over both machines no other round limit tried saves 1 percent of the time in the mean. Whole fits,
+seconds with the pieces and with the rule before them:
+
+    logistic, 0/1, 2,000 rows, 600 sweeps                         0.23   0.23
+    logistic, 10 to 40 trials, log-odds about -4, the same        0.52   1.32
+    nbinom, counts of mean 30, the same                           1.59   2.56
+    nbinom, counts of mean 300, 500 rows, 600 sweeps              0.38   3.68
+    nbinom, counts of mean 10,000, 200 rows, 100 sweeps          0.017   2.30
+    logistic, 20,000 trials, about -4, 200 rows, 60 sweeps        1.07   2.93
+
 The level order, timed on an Intel Core i3-14100: level 0 first is faster at shapes to 1e5 at every K timed (to 51);
 level 2 first costs about 3 to 16 ms at shapes 1e5 to 1e7 and wins from b K^2 between about 3e8 and 5e8. pgstep.hpp's
 levelOrder takes level 2 first from b K^2 = 4e8, within 1.3 times of the faster order at every point timed.

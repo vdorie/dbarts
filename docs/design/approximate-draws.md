@@ -120,9 +120,10 @@ Cases 3 and 4 take a row where they cost less than the other draws open to it, t
 costs](../../benchmarks/README.md#kernelspg_region---what-each-way-to-draw-a-row-costs)). A piece costs about one or two
 units, so a row in pieces costs in proportion to b e^-|psi|, where the units cost in proportion to b at any psi. The step's
 cost is about level in the shape up to 10,000 and grows from there, so the number of pieces it is worth grows with the
-shape too. An edge decides the time a row takes and never its distribution: the units and the rejection draws are exact at
-every b and psi, and the step keeps PG(b, psi). So a row may change draw as its psi crosses an edge from one sweep to the
-next: the choice reads b and psi, both given when the latent is drawn.
+shape too. The edges were read off an AMD Ryzen 7 3700X and hold on an Apple M1 Max. An edge decides the time a row
+takes and never its distribution: the units and the rejection draws are exact at every b and psi, and the step keeps
+PG(b, psi). So a row may change draw as its psi crosses an edge from one sweep to the next: the choice reads b and psi,
+both given when the latent is drawn.
 
 A row is marked when anything outside its draw changes what omega is drawn from: its fit, offset, response, weight
 or membership, the family's shape, the negative binomial r on a refresh whose draw moves it, and every row on the
