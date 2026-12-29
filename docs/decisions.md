@@ -6732,7 +6732,7 @@ Under no ruling. On stan4bart's main (pull request 64, at f9db7f4; commits e9ba8
 7. [Builder] A level or value at the other treatment that no training row has, as `cut(tr * x, 3)` can give, stops. The alternative was a value from the nearest level.
 8. [Builder] A term is checked on every other row within each arm, then on the rest, and a difference counts only if it stays from another state of the random numbers. The alternative was to stop on any difference.
 Reviews: the first head was not to land, on calls 1 and 2; the fix round was LAND after two fixes of a few lines, which the coordinator read.
-Record: stan4bart R/counterfactual.R, R/na_action.R, R/stan4bart.R; inst/tinytest/test-57-treatment-terms.R; man; NEWS.md; scratch/s4b-treatment-columns/ledger.md; scratch/s4b-treatment-columns-review/report.md. Marked: blank. See also: [dec-A735]. [dec-A736]
+Record: stan4bart R/counterfactual.R, R/na_action.R, R/stan4bart.R; inst/tinytest/test-57-treatment-terms.R; man; NEWS.md; scratch/s4b-treatment-columns/ledger.md; scratch/s4b-treatment-columns-review/report.md. Marked: call 2 changed by the maintainer, 2026-12-28 ("(b)", dec-B1114). See also: [dec-A735]. [dec-A736]
 
 **gp() leaves are taken out of 1.0-0: the calls made**
 Under [dec-B1098]. On main (dbarts pull request 221, commits 27ce3e4e9 to 1f9cc16ed; stan4bart pull request 63, beac075). No draw of any other fit moves: 61, 19 and 12 scenarios of the three baselines are the same to the bit. Each with its alternative:
@@ -6837,7 +6837,7 @@ Under no ruling (board stan4bart-two-level-treatment, out of [dec-A736]). On mai
 4. [Builder] Inside bart() a factor treatment is a categorical predictor of the trees, so its draws differ from those of 0 and 1. The alternative was to code it as 0 and 1 there.
 5. [Builder] Text and numbers are taken though bartCause refuses both. The alternative was bartCause's rule.
 6. [Builder] Under a na.action of the user's, a text treatment is made text again; other text predictors keep an older fault in predict(), to be filed. The alternative was a general mend, which could reorder a predictor's values and move draws.
-Record: scratch/s4b-two-level/ledger.md (11 calls); the reviews in scratch/agent-reports. See also: [dec-A736]. Marked: blank. [dec-A745]
+Record: scratch/s4b-two-level/ledger.md (11 calls); the reviews in scratch/agent-reports. See also: [dec-A736]. Marked: call 3 changed by the maintainer, 2026-12-28 ("(b)", dec-B1114). [dec-A745]
 
 **A user's na.action: which of its rows are believed, one rule in the three packages: the calls made**
 Under dec-B1031 (board one-na-action). dbarts pull request 226, stan4bart 72, bartCause 59; 30 seeded cases over the three draw the same values as before. Of 648 made-up cases over the three packages, 16 now give wrong rows with no message, where 78 did. All are agents' calls, each with its alternative; 1 to 3 were told to the maintainer:
@@ -6927,7 +6927,7 @@ bartCause pull request 62; board item 360394753; after [dec-A748]. A term such a
 6. `mu.0` and `mu.1` of a stan4bart fit are predicted together, at twice the cost, so that a new group has one draw in both. The alternative was one at a time, after which `icate` was not `mu.1 - mu.0`.
 7. 0 and 1, or labels as text, in new data for a factor treatment are its labels. The alternative was numbers only, which loses the groups of `group.by = paste(f, g)`.
 Two copies of the treatment stay each row's own: one under another name, which the help says, and a sum of vectors given without `data`. A name put together, `get(paste0("v", "al"))`, is not seen. NEWS: 1.0-10 left such terms at the treatment received.
-Record: bartCause man/bartc.Rd, man/bcf.Rd, inst/NEWS.Rd. See also: [dec-A748]. Marked: blank. [dec-A752]
+Record: bartCause man/bartc.Rd, man/bcf.Rd, inst/NEWS.Rd. See also: [dec-A748]. Marked: call 2 settled by dec-B1114, 2026-12-28. [dec-A752]
 
 **Polya-Gamma rows past log-odds of 2.25 are drawn as sums of small exact rejection draws: the calls made**
 Board item 357987454 (pg-rejection-edges); pull request 236; under [dec-B591] (our own constructions are proven before they are built) and [dec-B592]. The construction is ours: a referee who had not seen the author's sketch wrote the proof that is kept, a critic reviewed the plan, and the engine review found the draw exact. Each call with its alternative:
@@ -12429,6 +12429,11 @@ Record: man/at.Rd and man/pdbart.Rd at the build. See also: [dec-B219], [dec-B98
 [dec-B1095] sent `split.probs` and `n.cuts` to the trees of a fit with a group term. Six more that `dbarts::bart()` takes, `monotone`, `interactions`, `blocks`, `leaf.prior`, `useQuantiles` and `storage`, were dropped there with a warning that names `bart_args` ([dec-A743], call 6). Run on 2026-12-28 on an outcome that rises in `x1`, with `monotone = c(x1 = "increasing")`: without a group term the fitted curve never falls; with one it falls at 11 of 40 steps, as with no constraint. 1.0-10 had no `monotone` and dropped the name with no message. Shown: (a) keep the warning; (b) pass the six, `bart_args` governing, recommended; (c) stop and name `bart_args`. The maintainer, 2026-12-28: "(b)"
 The rule: (b). The settings that `bart()` does not take as arguments of its own (`proposal.probs`, `treeShift` and the like) keep the warning. The alternatives were (a) and (c). The cost is some 20 changed lines, tests and help, and other draws for calls that get the warning today. Revises call 6 of [dec-A743]. Not built (board: bartcause-settings-and-stops).
 Record: bartCause man/bartc.Rd at the build; scratch/close-out-2026-12-28/check/C50.md. See also: [dec-B1095], [dec-B887]. Marked: ruled by the maintainer, 2026-12-28. [dec-B1113]
+
+**The treatment is what `treatment =` names, in stan4bart as in bartCause; everything else in a call is used as given**
+stan4bart searched what a term, an offset or the weights read outside `data` for any two values that split the rows as the treatment does, and stopped ([dec-A736], call 2; [dec-A745], call 3); bartCause did not search. Run on 2026-12-28: a copy kept as a column of the data passed the search in silence (2.15 for a true 5.11), as 0.0-13 passed any copy (2.11); the search stopped right models, `offset(log(months))` with a follow-up of 12 months in one arm and 6 in the other, also as an offset computed before the call, where the answer used as given is .60 and glm's .61; and within bartc() `I(d$z * x)` stopped while `I(zz * x)`, `zz <- d$z`, gave 2.10 for 5.10. Shown: (a) keep the search in stan4bart alone; (b) one rule in both packages, the named treatment, with one stop, for a term that contains the treatment's name but does not change with it, recommended; (c) search in both, the data's columns too; (d) use everything as given with no stop, as `lm` does. The maintainer, 2026-12-28: "(b)"
+The rule: (b). `I(d$tr * x)` stops and says to write `tr` by itself; `offset(log(months))` fits. The alternatives were (a), (c) and (d). The cost, told to him, is that a copy under another name gives a wrong effect with no message. The code falls by some 60 lines over the two packages. It extends to terms, and to stan4bart, what [dec-B1027] has for bartCause's offsets. Not built (board: named-treatment-one-rule).
+Record: man of both packages at the build; scratch/close-out-2026-12-28/check/C14.md, C64.md. See also: [dec-B1027], [dec-B1052], [dec-A736], [dec-A745], [dec-A752]. Marked: ruled by the maintainer, 2026-12-28. [dec-B1114]
 
 ## C. Agent-made decisions with no identified cost
 
