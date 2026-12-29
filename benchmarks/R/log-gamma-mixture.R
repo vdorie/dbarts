@@ -16,7 +16,7 @@
 #
 #     g(x) = sum_k exp(w_k - (tau_k x - nu_k)^2 / 2),
 #
-# with every nu, tau and w a cubic in theta over each of three pieces of its
+# with every nu, tau and w a cubic in theta over each of two pieces of its
 # range. A piece is fitted whole, by least squares on log f - log g, so nothing is
 # interpolated. What refuses a sweep is how log(f / g) varies over the places
 # rows visit, tails included: the squares are summed over the quantiles of f at
@@ -33,8 +33,7 @@ parts <- as.integer(if (length(args) == 3L) args[2:3] else c(10, 16))
 degree <- 3L
 # the shapes at the pieces' ends, largest first; at 12 the smaller number of parts
 # errs by about 2e-4 a row, and below it soon by more
-shapeEnds <- c(Inf, 12, 1, 0.05)
-pieceParts <- parts[c(1L, 2L, 2L)]
+shapeEnds <- c(Inf, 12, 1.5)
 thetaEnds <- 1 / sqrt(shapeEnds)
 
 logDensity <- function(x, theta) {
@@ -258,18 +257,9 @@ pieceText <- function(piece, name) {
   )
 }
 
-paths <- lapply(setNames(nm = unique(pieceParts)), function(numParts) {
-  follow(
-    seq(0, max(thetaEnds[-1L][pieceParts == numParts]), by = 0.02),
-    numParts
-  )
-})
-pieces <- lapply(1:3, function(i) {
-  fitPiece(
-    thetaEnds[i],
-    thetaEnds[i + 1L],
-    paths[[as.character(pieceParts[i])]]
-  )
+pieces <- lapply(1:2, function(i) {
+  path <- follow(seq(0, thetaEnds[i + 1L], by = 0.02), parts[i])
+  fitPiece(thetaEnds[i], thetaEnds[i + 1L], path)
 })
 
 shapes <- c(
@@ -282,16 +272,12 @@ shapes <- c(
   12,
   5.8,
   2.7,
-  1.3,
-  0.61,
-  0.29,
-  0.14,
-  0.065,
-  0.05
+  2,
+  1.5
 )
 errors <- vapply(
   shapes,
-  function(a) quality(pieces[[1L + (a < 12) + (a < 1)]], 1 / sqrt(a)),
+  function(a) quality(pieces[[1L + (a < 12)]], 1 / sqrt(a)),
   numeric(4L)
 )
 print(signif(t(errors), 2L))
@@ -309,16 +295,14 @@ writeLines(
     "///   f(x) = exp(-(exp(theta x) - 1 - theta x) / theta^2),",
     "/// and close to it is",
     "///   g(x) = sum_k exp(w_k - (tau_k x - nu_k)^2 / 2),",
-    "/// where every nu, tau and w is a cubic in theta over each of three pieces of",
+    "/// where every nu, tau and w is a cubic in theta over each of two pieces of its",
     sprintf(
-      "/// its range, a of %g and more, %g to %g and %g to %g. An a of any size has a",
+      "/// range, a of %g and more and %g to %g. An a of any size has a theta, so the",
       shapeEnds[2L],
       shapeEnds[3L],
-      shapeEnds[2L],
-      shapeEnds[4L],
-      shapeEnds[3L]
+      shapeEnds[2L]
     ),
-    "/// theta, so the table has no upper end; f and g meet in the normal at 0.",
+    "/// table has no upper end; f and g meet in the normal at 0.",
     "///",
     "/// A sampler that draws a normal by g and keeps its move by f / g is exact",
     "/// whatever the numbers here: they decide how often it refuses and how tightly",
@@ -342,17 +326,12 @@ writeLines(
     "};",
     "",
     "/// The least a with a mixture.",
-    sprintf("inline constexpr double kLeastGammaShape = %.15g;", shapeEnds[4L]),
-    "/// The thetas where each piece gives way to the next.",
-    sprintf(
-      "inline constexpr double kMiddleGammaTheta = %.17g;",
-      thetaEnds[2L]
-    ),
-    sprintf("inline constexpr double kSmallGammaTheta = %.17g;", thetaEnds[3L]),
+    sprintf("inline constexpr double kLeastGammaShape = %.15g;", shapeEnds[3L]),
+    "/// The theta where one piece gives way to the other.",
+    sprintf("inline constexpr double kSmallGammaTheta = %.17g;", thetaEnds[2L]),
     "",
     pieceText(pieces[[1L]], "kLargeGammaShapes"),
-    pieceText(pieces[[2L]], "kMiddleGammaShapes"),
-    pieceText(pieces[[3L]], "kSmallGammaShapes"),
+    pieceText(pieces[[2L]], "kSmallGammaShapes"),
     "} // namespace bartcore",
     "",
     "#endif // BARTCORE_LOG_GAMMA_MIXTURE_HPP"

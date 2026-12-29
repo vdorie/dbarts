@@ -44,7 +44,7 @@ def pieces():
                 [values[d * count : (d + 1) * count] for d in range(4)],
             )
         )
-    assert len(found) == 3
+    assert len(found) == 2
     return found
 
 
@@ -60,7 +60,7 @@ def log_f(theta, x):
 
 
 def log_g(a, theta, x):
-    scale, shift, c = PIECES[0 if a >= 12 else 1 if a >= 1 else 2]
+    scale, shift, c = PIECES[0 if a >= 12 else 1]
     s = scale * theta + shift
     # an error of s, from its own terms, moves each cubic by its slope
     slack = abs(scale * theta) + abs(shift)
@@ -91,15 +91,14 @@ def log_g(a, theta, x):
 def quantile(theta, score):
     """x at about a normal score, by Wilson and Hilferty's cube"""
     ninth = theta * theta / 9
-    cube = 1 - ninth + score * math.sqrt(ninth)
-    if cube <= 0.05:  # far below at a small shape, where the log is exponential
-        return (score - 1) / theta * 0.8
+    # far below at a small shape the log falls slower than the cube's
+    cube = max(1 - ninth + score * math.sqrt(ninth), 0.05)
     return 3 * math.log(cube) / theta
 
 
 def print_mixtures():
     print("const MixtureRef kMixtureRefs[] = {")
-    for a in (0.05, 0.065, 0.14, 0.61, 1.0, 1.3, 5.8, 12.0, 55.0, 1.1e3, 1e5, 1e9, 1e15):
+    for a in (1.5, 1.7, 2.7, 5.8, 11.9, 12.0, 55.0, 1.1e3, 1e5, 1e9, 1e15):
         theta = 1 / math.sqrt(a)
         for score in (-7.0, -2.0, -0.4, 0.0, 1.0, 3.0, 6.0):
             x = quantile(theta, score)

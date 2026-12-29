@@ -57,19 +57,23 @@
 namespace bartcore {
 
 /// The least total whose row takes these latents and not a Polya-Gamma one, at
-/// least 1. This and the two constants below decide how fast a fit is and how
+/// least 1. This and the three constants below decide how fast a fit is and how
 /// far a sweep moves it, not what it settles at.
 inline constexpr double kLeastLargeTotal = 100.0;
 /// The share c of x exp(s psi) that is m's mean. A row is held 1 + c times as
 /// tightly as without m; a smaller c tells the size of x exp(s psi) less well.
 inline constexpr double kPoissonShare = 0.5;
+/// The least that m counts as in a: an m of 0 says only that x exp(s psi) is
+/// small. A smaller one lets a leaf of few rows move further where they are
+/// counts of small shapes, and has blocks of many rows refused more often.
+inline constexpr double kLeastPoissonNumber = 0.5;
 /// The most of its own sds that a row is let move in a sweep, one for all rows
 /// by a fair coin. The longer brings a row home in few sweeps; the shorter
 /// frees a leaf that a row far from home shares with rows that are not.
 inline constexpr double kLongestMoves[2] = {1.0, 3.0};
 
-/// What the data say of a row, which is all that the choice of its latents
-/// reads.
+/// What the data say of a row, which is all that the choice of its way up or
+/// down reads.
 struct RowTotals {
   double successes; ///< y
   double failures;  ///< N - y, held apart: y + r loses a y to rounding
@@ -97,19 +101,19 @@ struct RowTotals {
   /// whole at the row's offset. The product is at most 1 just when the larger
   /// of their two shares of successes is at most the larger share of failures.
   bool goesUp(double overallOdds) const { return ownOdds * overallOdds <= 1.0; }
-
-  /// a: (1 + c) times x exp(s psi) as \p m tells it, and at an m of 0, which
-  /// says only that it is small, as the row's own odds do, if they put m's mean
-  /// under one half.
-  double centralShape(bool up, double m) const {
-    double expected = m / kPoissonShare;
-    if (m == 0.0) {
-      const double odds = up ? ownOdds : 1.0 / ownOdds;
-      expected = std::min(total() * odds / (1.0 + odds), 0.5 / kPoissonShare);
-    }
-    return std::max((1.0 + kPoissonShare) * expected, kLeastGammaShape);
-  }
 };
+
+/// a: (1 + c) times x exp(s psi) as \p m tells it, an m under \p leastNumber
+/// counting as that.
+inline double
+centralShape(double m, double leastNumber = kLeastPoissonNumber) {
+  return (1.0 + kPoissonShare) / kPoissonShare * std::max(m, leastNumber);
+}
+static_assert(
+  (1.0 + kPoissonShare) / kPoissonShare * kLeastPoissonNumber >=
+    kLeastGammaShape,
+  "every center has a mixture"
+);
 
 /// The precision of the normal that holds back a row whose kernel is
 /// exp(\p tilt s psi) f(e), f of shape \p a: with it a row far below its count
@@ -187,10 +191,8 @@ private:
 /// kLeastGammaShape^(-1/2), and \p x.
 template <class Body>
 auto withLogGammaMixture(double theta, double x, double excess, Body body) {
-  if (theta <= kMiddleGammaTheta)
-    return body(LogGammaMixture(kLargeGammaShapes, theta, x, excess));
   if (theta <= kSmallGammaTheta)
-    return body(LogGammaMixture(kMiddleGammaShapes, theta, x, excess));
+    return body(LogGammaMixture(kLargeGammaShapes, theta, x, excess));
   return body(LogGammaMixture(kSmallGammaShapes, theta, x, excess));
 }
 
@@ -224,6 +226,9 @@ struct GammaRowTestSettings {
   /// Makes every mixture worse (LogGammaMixture), so that blocks are refused
   /// often enough for a test to see what a refusal does.
   double excess = 0.0;
+  /// The least number a center takes (centralShape), at least
+  /// kLeastPoissonNumber.
+  double leastNumber = kLeastPoissonNumber;
 };
 
 /// The rows of a chain that have large totals: their latents, and the ratio
@@ -261,7 +266,7 @@ public:
                         (root + 1.0 / root);
     const double m = ext_rng_simulatePoisson(rng, kPoissonShare * rate);
 
-    const double a = totals.centralShape(up, m);
+    const double a = centralShape(m, settings_.leastNumber);
     const double tilt = (up ? totals.successes : totals.failures) + m - a;
     const double held = heldPrecision(tilt, a, longestMove);
 

@@ -163,18 +163,9 @@ void testChoice() {
   check(rarer, "gammarows: a row goes by the rarer of its two");
 
   check(
-    trials.centralShape(true, 4.0) == 12.0 &&
-      trials.centralShape(false, 1000.0) == 3000.0,
+    bartcore::centralShape(4.0) == 12.0 && bartcore::centralShape(1.0) == 3.0 &&
+      bartcore::centralShape(0.0) == 1.5,
     "gammarows: a center from the Poisson count"
-  );
-  // 1.5 times: 997 failures expected, held to 1; 0.4995 successes; the least
-  check(
-    trials.centralShape(false, 0.0) == 1.5 &&
-      std::fabs(none.centralShape(true, 0.0) - 1.5 * 400.0 / 801.0) <= 1e-15 &&
-      RowTotals::ofCount(0.0, 1.0).centralShape(true, 0.0) == 0.5 &&
-      RowTotals{1e-3, 1.0, 1e-3}.centralShape(true, 0.0) ==
-        bartcore::kLeastGammaShape,
-    "gammarows: a center from a row's own odds"
   );
 
   // near its center the kernel bends by a, so a row held steps by
@@ -239,7 +230,7 @@ void testMixtures() {
   // twice what the generator reports at the end of the piece that is worst.
   const struct {
     double least, greatest, bound;
-  } pieces[] = {{12.0, 1e15, 5e-4}, {1.0, 11.999, 2e-3}, {0.05, 0.999, 6e-2}};
+  } pieces[] = {{12.0, 1e15, 5e-4}, {1.5, 11.999, 6e-4}};
   for (const auto& piece : pieces) {
     double worst = 0.0;
     const int numShapes = 40;
@@ -297,7 +288,7 @@ void testKernels() {
     {RowTotals::ofTrials(2.0, 998.0), 0.002},  // up, few
     {RowTotals::ofTrials(0.0, 500.0), 0.01},   // up, none
     {RowTotals::ofTrials(640.0, 360.0), 1.5},  // down, many
-    {RowTotals::ofCount(3.0, 0.4), 10.0},      // down, under one half
+    {RowTotals::ofCount(3.0, 0.4), 10.0},      // down, a small shape
     {RowTotals::ofCount(40.0, 1e8), 1e-7},     // up, near Poisson
     {RowTotals::ofTrials(2.6, 4.9), 0.3},      // not whole
   };
@@ -424,17 +415,21 @@ ChainResult runChain(
     double means[5] = {};
     const int length = batch < 0 ? numBurnIn : batchLength;
     for (int i = 0; i < length; ++i) {
-      Row at = row;
+      double overallOdds = row.overallOdds;
       if (fault == Fault::directionFollowsFit)
-        at.overallOdds = std::exp(2.0 * psi) / row.totals.ownOdds;
+        // up under the posterior's mean, down over it
+        overallOdds = std::exp(psi - wanted[0]) / row.totals.ownOdds;
       if (fault == Fault::centerFollowsFit) {
-        // the same way up, whatever its own odds then say
-        at.totals.ownOdds = std::exp(psi);
-        at.overallOdds = row.totals.goesUp(row.overallOdds) ? 0.0 : INFINITY;
+        // the expected number of successes at the fit, for a row that goes up
+        settings.leastNumber = std::max(
+          row.totals.total() / (1.0 + std::exp(-psi)),
+          bartcore::kLeastPoissonNumber
+        );
+        rows.setTestSettings(settings);
       }
       GammaLatent latent;
       const GammaRowDraw drawn =
-        rows.draw(at.totals, at.overallOdds, GammaRows::drawLongestMove(rng),
+        rows.draw(row.totals, overallOdds, GammaRows::drawLongestMove(rng),
                   psi, rng, latent);
       const double priorWeight = 1.0 / (priorSd * priorSd);
       const double weight = drawn.weight + priorWeight;
@@ -477,7 +472,7 @@ void testChains() {
     Row row;
     double priorMean, priorSd;
   } cases[] = {
-    {"0.2 of 1", {RowTotals::ofTrials(0.2, 0.8), 1.0}, 0.0, 1.5},
+    {"1 of 4", {RowTotals::ofTrials(1.0, 3.0), 1.0}, 0.0, 1.5},
     {"3 of 6", {RowTotals::ofTrials(3.0, 3.0), 1.0}, 0.0, 1.5},
     {"0 of 6", {RowTotals::ofTrials(0.0, 6.0), 1.0}, 0.0, 1.5},
     {"2 of 1000", {RowTotals::ofTrials(2.0, 998.0), 0.01}, -5.0, 1.5},
