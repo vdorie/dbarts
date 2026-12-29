@@ -1400,14 +1400,19 @@
       \item Prior arguments no longer see internal variables named
             \code{control} and \code{data}, which had shadowed the caller's
             own (as in \code{split.probs = data}).
-      \item An \code{offset.test} expression is evaluated in \code{test},
-            then in \code{data}, each with the formula's environment, as
-            \code{model.frame} evaluates its arguments, and failing that in
-            the caller's frame; without a formula, in the caller's frame. A
-            formula fit's \code{test} and \code{weights} are evaluated in
-            \code{data} with the formula's environment, and otherwise taken
-            as given. They had seen internal variables such as \code{x}, and
-            then the global environment ahead of the caller's own objects, so
+      \item \code{test} beside a formula is an ordinary argument: a name in it
+            is a variable where the call is made, and is looked for in
+            \code{data} and beside the formula only where there is none.
+            0.9-34 looked there first, so a function that passed on its own
+            argument \code{test} predicted at the rows of a variable
+            \code{test} of the workspace, where there was one. An
+            \code{offset.test} expression is evaluated in \code{test}, then
+            in \code{data}, and a name that is no column is a variable where
+            the call is made, or failing that beside the formula. A formula
+            fit's \code{weights} are evaluated in \code{data} with the
+            formula's environment, and otherwise taken as given. They had
+            seen internal variables such as \code{x}, and then the global
+            environment ahead of the caller's own objects, so
             \code{offset.test = d$o} inside a function could read a global
             \code{d}.
       \item An \code{offset.test} passed through a wrapper's \code{...} is

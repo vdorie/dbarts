@@ -3612,36 +3612,6 @@ validateXTest <- function(
   x.test
 }
 
-## A formula fit's 'weights' or 'test' argument as model.frame reads its
-## extras: the expression evaluated in 'data' with the formula's environment
-## for every name 'data' does not carry, so a name is never looked up in this
-## package's own frames, whatever the caller has defined globally. NULL when
-## it cannot be evaluated there, which leaves the caller its plain argument.
-findTermInFormulaData <- function(formula, data, term) {
-  expr <- substitute(term)
-  if (is.numeric(expr)) {
-    return(term)
-  }
-  # any other constant is model.frame's to judge
-  if (!is.language(expr)) {
-    return(NULL)
-  }
-  enclos <- environment(formula)
-  value <- tryCatch(
-    if (missing(data) || is.null(data)) {
-      eval(expr, enclos)
-    } else if (is.environment(data)) {
-      eval(expr, data)
-    } else {
-      eval(expr, data, enclos)
-    },
-    error = function(e) NULL
-  )
-  # a name that reached a function (base's t, say) found no value of the
-  # caller's
-  if (is.function(value)) NULL else value
-}
-
 ## An 'offset.test' a fitting function reads before the data object does: its
 ## value, 'offset' named in it standing for the training offset, as the data
 ## object reads it. 'expr' is the argument as written in 'env', a wrapper's dots
@@ -3759,13 +3729,12 @@ getTestOffset <- quote({
         fromOffset = FALSE
       ))
     }
-    # then the enclosure model.frame reads it in, and failing that the
-    # caller's frame; never this function's own, which would answer a name
-    # such as 'x' with the predictors. An offset is a value, so a function
-    # met first along either chain - base's t, stats' df or sigma - is passed
-    # over for the value it masks, and a name bound to NULL is a NULL offset,
-    # as a literal NULL is
-    for (env in unique(list(testOffsetEnclos, callerEnv))) {
+    # then the caller's frame, and failing that the formula's; never this
+    # function's own, which would answer a name such as 'x' with the
+    # predictors. An offset is a value, so a function met first along either
+    # chain - base's t, stats' df or sigma - is passed over for the value it
+    # masks, and a name bound to NULL is a NULL offset, as a literal NULL is
+    for (env in unique(list(callerEnv, testOffsetEnclos))) {
       found <- findOffsetBinding(testOffsetName, env)
       if (!is.null(found)) {
         return(list(offset.test = found$value, fromOffset = FALSE))
@@ -3796,21 +3765,20 @@ getTestOffset <- quote({
       baseOffset
     )
 
-    # in 'test', then 'data', each with the enclosure model.frame reads an
-    # expression in for every name it does not carry; then that enclosure and
-    # the caller's frame alone
+    # in 'test', then 'data', each with the caller's frame, and failing that the
+    # formula's, for every name it does not carry; then those alone
     places <- c(
       if (
         !testIsMissing &&
           is.data.frame(test) &&
           any(all.vars(testOffset) %in% names(test))
       ) {
-        rowPlaces(test, testOffsetEnclos)
+        rowPlaces(test, callerEnv, testOffsetEnclos)
       },
       if (is.formula(formula) && !dataIsMissing) {
-        rowPlaces(data, testOffsetEnclos)
+        rowPlaces(data, callerEnv, testOffsetEnclos)
       },
-      rowPlaces(NULL, testOffsetEnclos, callerEnv)
+      rowPlaces(NULL, callerEnv, testOffsetEnclos)
     )
     read <- readInPlaces(testOffset, places)
     if (!is.null(read$place)) {
@@ -6145,27 +6113,32 @@ dbartsData <- function(
       predictorFrame
     )
 
+    # an ordinary argument; where that finds nothing, or a function, as t for one
+    # left undefined, it is looked for in the data and beside the formula
     if (!testIsMissing) {
-      testCall <- matchedCall
-      testCall <- testCall[c(
-        1L,
-        match(c("formula", "data", "test"), names(testCall), nomatch = 0L)
-      )]
-      names(testCall)[which(names(testCall) == "test")] <- "term"
-      testCall[[1L]] <- quoteInNamespace(findTermInFormulaData)
-
-      # at() is a call like any other and no expression over the data's columns
-      atGiven <- if (
-        isDotsReference(matchedCall$test) || !is.symbol(matchedCall$test)
-      ) {
-        readAtTest(matchedCall$test, parent.frame())
-      }
-      temp <- if (is.null(atGiven)) {
-        eval(testCall, parent.frame())
+      place <- parent.frame()
+      given <- tryCatch(
+        list(eval(matchedCall$test, place)),
+        error = function(e) e
+      )
+      isFound <- !inherits(given, "error")
+      if (isFound && !is.function(given[[1L]])) {
+        test <- given[[1L]]
       } else {
-        atGiven
+        beside <- tryCatch(
+          eval(
+            matchedCall$test,
+            eval(matchedCall$data, place),
+            environment(formula)
+          ),
+          error = function(e) NULL
+        )
+        if (!is.null(beside) && !is.function(beside)) {
+          test <- beside
+        } else if (!isFound) {
+          stop(given)
+        }
       }
-      if (!is.null(temp)) test <- temp
     }
   } else if (
     is.numeric(formula) ||
