@@ -488,8 +488,8 @@ atStoredDiffers <- function(parts, name) {
 ##             it again of rows
 ##  check      a function of a piece: TRUE where it is made again as it is held,
 ##             NA where it is another at each time, and otherwise what differs
-##  rows, at   for more pieces (atStoredFitPieces), the part's data as a frame of
-##             no columns, and a value for each row of the data at the part's
+##  atRows     a function of values that are one for all rows, or one for each of
+##             the fit's, that gives one for each of the part's
 atStoredPart <- function(part, fit, source, env) {
   sampler <- atSampler(part)
   data <- sampler$data
