@@ -2,6 +2,11 @@
 # with the type and what is refused beside it, and the curves against ones
 # worked out here from the stored draws.
 
+source(
+  system.file("common", "captureWarnings.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(4)
 n <- 40L
 x <- matrix(runif(n * 2L), n, 2L, dimnames = list(NULL, c("a", "b")))
@@ -231,21 +236,28 @@ expect_error(
   "'n.threads' must be a single positive integer"
 )
 
-# ---- the rows of the other types, one for each subject and period, are refused
-# ---- on a hazard fit, whose subjects still answer
-periodRows <- "'newdata' has a 'period' column; for type = \"survival\""
-for (rows in list(
-  subjectPeriods,
-  as.data.frame(subjectPeriods),
-  cbind(x.new, period = 1)
-)) {
-  expect_error(
-    predict(hazard, rows, type = "survival"),
-    periodRows,
-    fixed = TRUE
+# ---- a column 'period' of the new rows, which the other types take, is not
+# ---- used: a curve for each row, under one warning
+notUsed <- paste0(
+  "the column 'period' of 'newdata' is not used: type = \"survival\" gives a ",
+  "curve for each row"
+)
+given <- cbind(x.new, period = 1)
+curves <- predict(hazard, x.new, type = "survival")
+for (rows in list(given, as.data.frame(given))) {
+  warned <- captureWarnings(
+    observed <- predict(hazard, rows, type = "survival")
   )
+  expect_identical(vapply(warned, conditionMessage, ""), notUsed)
+  expect_equal(observed, curves, check.attributes = FALSE)
 }
-expect_equal(dim(predict(hazard, x.new, type = "survival")), c(12L, 4L, 4L))
+expect_warning(
+  observed <- predict(hazard, subjectPeriods, type = "survival"),
+  notUsed,
+  fixed = TRUE
+)
+expect_equal(dim(observed), c(12L, 4L, nrow(subjectPeriods)))
+expect_equal(dim(curves), c(12L, 4L, 4L))
 # a predictor of that name never reaches a fit; an offset written on one does,
 # and its rows have to hold it
 if (requireNamespace("survival", quietly = TRUE)) {
@@ -262,14 +274,15 @@ if (requireNamespace("survival", quietly = TRUE)) {
   )) {
     expect_error(hazardOf(formula), "rename the predictor 'period'")
   }
-  expect_error(
-    predict(
-      hazardOf(survival::Surv(time, status) ~ x1),
-      d[1:3, ],
-      type = "survival"
-    ),
-    periodRows,
+  onColumn <- hazardOf(survival::Surv(time, status) ~ x1)
+  expect_warning(
+    observed <- predict(onColumn, d[1:3, ], type = "survival"),
+    notUsed,
     fixed = TRUE
+  )
+  expect_identical(
+    observed,
+    predict(onColumn, d[1:3, "x1", drop = FALSE], type = "survival")
   )
   onOffset <- hazardOf(survival::Surv(time, status) ~ x1 + offset(period / 10))
   expect_equal(
@@ -286,7 +299,7 @@ if (requireNamespace("survival", quietly = TRUE)) {
     extract(onBasis, "survival")[,, 1:3],
     check.attributes = FALSE
   )
-  rm(d, hazardOf, onOffset, onBasis)
+  rm(d, hazardOf, onColumn, onOffset, onBasis)
 }
 
 expect_warning(

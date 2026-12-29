@@ -4747,7 +4747,7 @@ hazardSurvivalProbabilities <- function(
   K <- length(periods)
   times <- readSurvivalTimes(if (is.null(times)) periods else times)
   if (!is.null(newdata)) {
-    refusePeriodRows(object, newdata)
+    newdata <- withoutPeriod(object, newdata)
   }
 
   rows <- NULL
@@ -4953,30 +4953,22 @@ hazardSurvivalProbabilities <- function(
   padPredictedRows(nameObservationMargin(out, rows$keptNames), rows)
 }
 
-# The rows every other type takes on a hazard fit, one for each subject and
-# period, would each be read as a subject here. No predictor is named 'period',
-# but an offset or a basis may be written on such a variable, and 'newdata' then
-# has to hold it.
-refusePeriodRows <- function(object, newdata) {
-  if ("period" %not_in% hazardPredictorNames(newdata)) {
-    return(invisible(NULL))
+# The new subjects of a hazard fit less a column 'period', which an offset or a
+# basis may read but no predictor does. The rows of the other types have one, and
+# each of them would be a subject here.
+withoutPeriod <- function(object, newdata) {
+  isPeriod <- hazardPredictorNames(newdata) == "period"
+  fit <- object$fit
+  read <- c(variablesRead(fit$data, NULL), modelBasisReads(fit$model))
+  if (!any(isPeriod) || "period" %in% read) {
+    return(newdata)
   }
-  data <- object$fit$data
-  read <- c(
-    all.vars(predictorAttr(data, "terms")),
-    all.vars(dataWritten(data, "offset")$formula),
-    unlist(lapply(fitBasisTerms(object), function(term) {
-      if (!is.null(term)) columnsRead(basisTerms(term))
-    }))
+  warning(
+    "the column 'period' of 'newdata' is not used: type = \"survival\" gives ",
+    "a curve for each row",
+    call. = FALSE
   )
-  if ("period" %not_in% read) {
-    stop(
-      "'newdata' has a 'period' column; for type = \"survival\" give one row ",
-      "for each subject, without 'period'",
-      call. = FALSE
-    )
-  }
-  invisible(NULL)
+  newdata[, !isPeriod, drop = FALSE]
 }
 
 # The per-(subject, period) hazard draws at n subjects' coded person-period
