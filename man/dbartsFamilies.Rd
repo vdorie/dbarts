@@ -103,10 +103,11 @@
       (mean 10). A positive number holds it there. The trees can take up some
       of the extra spread in the counts, so an estimated shape tends to be
       somewhat too large; predictions of new counts are not affected.
-      A fit takes longer the larger the counts are, and the larger a fixed
-      \eqn{r}: at \eqn{r = 10^4}{r = 1e4}, a thousand sweeps over a thousand
-      observations take about two minutes. By \eqn{r}{r} in the hundreds
-      the model is already close to a Poisson one. A fixed shape above
+      A fit takes longest where the counts and a fixed \eqn{r} are both
+      large: at \eqn{r = 10^4}{r = 1e4}, a thousand sweeps over a thousand
+      observations take about 2 seconds at counts near 5 and about 40 at
+      counts in the hundreds. By \eqn{r}{r} in the hundreds the model is
+      already close to a Poisson one. A fixed shape above
       \eqn{10^6}{1e6} is refused, as a count above it is.
     }
     \item{\code{aft(sigma = NULL)}}{

@@ -22,7 +22,7 @@ The maintainer ruled the following. A frequency-weighted fit is the fit to the d
 as many times as its weight. It is chosen with one argument beside the weights on the fitting functions, left
 unset for the family's own reading. The gaussian, Student-t and heteroscedastic families take frequency weights
 of any positive size, at no extra cost per sweep. Logistic, negative binomial and multinomial take whole
-numbers, since their one hidden draw per row simply gets larger, at a cost that grows with the weight. Probit,
+numbers, since their one hidden draw per row simply gets larger, at a cost that can grow with the weight. Probit,
 ordinal, the probit hazard family and survival fits keep what they take today, because each copy would need a
 hidden value of its own. A frequency-weighted row's predictive draw is one new observation like the row, on
 every family. Probit and ordinal keep 0/1 weights for membership, now kept on the sampler's data object. A zero
@@ -110,14 +110,15 @@ is whether the likelihood to the power w keeps a one-draw form (dec-B563).
 | group | families | w copies | draw | frequency weights |
 |---|---|---|---|---|
 | gaussian-type | gaussian, Student-t, heteroscedastic | N^w, t_nu^w | sigma's count sum(w); the copies' Student-t scales sum to one gamma draw; a variance leaf counts w | real w, exact, no cost per sweep |
-| Polya-Gamma | logistic and hazard.logistic, nbinom, multinomial | the power multiplies the Polya-Gamma shape by w | one draw per row: shape w for a logistic row, w (y + r) for nbinom, w times each category's trials for multinomial; the shape is drawn as that many unit draws | whole numbers; a sweep grows with w |
+| Polya-Gamma | logistic and hazard.logistic, nbinom, multinomial | the power multiplies the Polya-Gamma shape by w | one draw per row: shape w for a logistic row, w (y + r) for nbinom, w times each category's trials for multinomial; the shape is drawn as at most about that many unit draws | whole numbers; a sweep can grow with w |
 | truncated-normal | probit, ordinal, the probit hazard, censored aft rows | Phi^w and its kin, with no one-draw form | one latent per copy | not taken (dec-B563): they keep what they take |
 
 On the Polya-Gamma families nothing about the latent changes but its shape, exactly as logistic's counts
 already work ([weighted-logistic.md](weighted-logistic.md)); nbinom's shape step and multinomial's softmax
-margins read the likelihood and take the power. At the cap of dec-B202 a sweep is long: about 160 ns per unit
-draw, 0.16 s a sweep for one row of a million and 16 s for 100 such rows, and 5.2 s a sweep for 100
-multinomial rows of 100,000 trials over three categories. Real w there waits on a real-shape draw, dated after
+margins read the likelihood and take the power. Drawn as unit draws, as when this was decided, a sweep at the cap of
+dec-B202 is long: about 160 ns per unit draw, 0.16 s a sweep for one row of a million and 16 s for 100 such rows, and
+5.2 s a sweep for 100 multinomial rows of 100,000 trials over three categories. Many rows of large shape now take a
+faster draw ([approximate-draws.md](approximate-draws.md)). Real w there waits on a real-shape draw, dated after
 1.0-0 on 2026-08-28 and now inside the approximate-draw research (dec-B567). hurdle.lognormal's weights stay
 with its feature completion (dec-A15), which takes 0 and 1 on both parts (dec-B588).
 
@@ -372,9 +373,9 @@ Measured for TODO frequency weights on a loaded machine, 20000 rows, 50 trees: t
 percent over the unweighted one, an all-ones mask nothing, a masked row as much per sweep as an active one.
 Frequency adds nothing per sweep on the gaussian-type families: sigma's count is fixed between weight
 installs, a variance leaf sums w in the pass that counts rows now, and Student-t's extra nu term is a per-grid
-constant. On the Polya-Gamma families a sweep grows with the total shape, as logistic's does now (figures above);
-a binomial row costs as two frequency rows of weights k and n - k. No change moves a draw of a fit that runs
-today except the count families' training predictive draws (dec-B566).
+constant. On the Polya-Gamma families a sweep can grow with the total shape, as logistic's does (figures above);
+a binomial row costs at most about what two frequency rows of weights k and n - k do. No change moves a draw of a fit
+that runs today except the count families' training predictive draws (dec-B566).
 
 ## Slices a plan would take
 
