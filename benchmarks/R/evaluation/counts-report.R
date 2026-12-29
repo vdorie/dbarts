@@ -29,10 +29,10 @@ comparisonCount <- function(settings, pairs) {
 togetherAt <- function(count) 1 - 0.025 / count
 
 # One comparison: the arm less its reference in `estimate`, its Monte Carlo
-# error and interval; each one's own value with, for a coverage, its own
-# interval at the same level and in `far` that of the sum of both distances from
-# nominal, signed: above 0 the higher coverage is the farther.
-comparisonRow <- function(measure, setting, e, x, y, sets, far = NULL) {
+# error and interval; each one's own value; and for a coverage in `far` the sum of
+# both distances from nominal, signed, whose interval says with that of the
+# difference which one is farther.
+comparisonRow <- function(measure, setting, e, own, other, sets, far = NULL) {
   data.frame(
     measure = measure,
     setting = setting,
@@ -41,25 +41,20 @@ comparisonRow <- function(measure, setting, e, x, y, sets, far = NULL) {
     error = e[["error"]],
     lo = e[["lo"]],
     hi = e[["hi"]],
-    own = x[["estimate"]],
-    ownLo = x[["lo"]],
-    ownHi = x[["hi"]],
-    other = y[["estimate"]],
-    otherLo = y[["lo"]],
-    otherHi = y[["hi"]],
+    own = own,
+    other = other,
     farLo = if (is.null(far)) NA_real_ else far[["lo"]],
     farHi = if (is.null(far)) NA_real_ else far[["hi"]]
   )
 }
 
 # The interval `e` of the mean of `x`. Where all of `x` are one value there is no
-# spread to make one of. A value other than `zero` is then its own interval if n
-# sets would lie on one side of zero with a chance, 2^-n, under 1 - at; else the
-# interval has no bound.
-sameInAll <- function(e, x, at, zero = 0) {
-  if (is.na(e[["lo"]]) && any(x != zero)) {
-    oneSide <- all(x > zero) || all(x < zero)
-    told <- oneSide && 0.5^length(x) < 1 - at
+# spread to make one of. A value other than 0 is then its own interval if n sets
+# would lie on one side of 0 with a chance, 2^-n, under 1 - at; else the interval
+# has no bound.
+sameInAll <- function(e, x, at) {
+  if (is.na(e[["lo"]]) && any(x != 0)) {
+    told <- (all(x > 0) || all(x < 0)) && 0.5^length(x) < 1 - at
     e[c("lo", "hi")] <- if (told) e[["estimate"]] else c(-Inf, Inf)
   }
   e
@@ -96,42 +91,35 @@ comparePair <- function(results, arm, against, settings, at) {
     if (sets < 2L) {
       return(NULL)
     }
-    one <- function(measure, e, over, metric, far = NULL) {
-      own <- lapply(list(x, y), function(s) over(s[[metric]]))
-      comparisonRow(measure, name, e, own[[1L]], own[[2L]], sets, far)
+    one <- function(measure, e, metric, far = NULL, over = averageOf) {
+      own <- over(x[[metric]])
+      other <- over(y[[metric]])
+      comparisonRow(measure, name, e, own, other, sets, far)
     }
-    over <- function(v) meanOver(v, at = at)
-    farther <- function(metric) {
-      # rounded, since 0 in every set may be off by rounding
-      d <- round(x[[metric]] + y[[metric]] - 2 * nominal, 8L)
-      sameInAll(over(d), d, at)
-    }
+    averageOf <- function(v) mean(v)
+    interval <- function(d) sameInAll(meanOver(d, at = at), d, at)
     paired <- function(metric, to = identity) {
-      d <- to(x[[metric]]) - to(y[[metric]])
-      sameInAll(over(d), d, at)
+      interval(to(x[[metric]]) - to(y[[metric]]))
+    }
+    # rounded, since 0 in every set may be off by rounding
+    farther <- function(metric) {
+      interval(round(x[[metric]] + y[[metric]] - 2 * nominal, 8L))
     }
     rbind(
-      one("error", paired("rmse", function(v) log(v)), over, "rmse"),
-      one(
-        "cover",
-        paired("cover"),
-        function(v) sameInAll(over(v), v, at, nominal),
-        "cover",
-        farther("cover")
-      ),
-      one("score", paired("logScore"), over, "logScore"),
+      one("error", paired("rmse", function(v) log(v)), "rmse"),
+      one("cover", paired("cover"), "cover", farther("cover")),
+      one("score", paired("logScore"), "logScore"),
       if (hasEffects(name)) {
         rbind(
           one(
             "ratioError",
             rootRatioWithError(x$ratio.error, y$ratio.error, at),
-            rootMeanSquareOver,
-            "ratio.error"
+            "ratio.error",
+            over = function(v) sqrt(mean(v^2))
           ),
           one(
             "ratioCover",
             paired("ratio.cover"),
-            function(v) shareOver(v, at),
             "ratio.cover",
             farther("ratio.cover")
           )
@@ -148,8 +136,8 @@ comparePair <- function(results, arm, against, settings, at) {
     y <- log(both$y$rmse)
     of <- both$x$problem
     e <- sameInAll(pairedOver(x, y, of, at), x - y, at)
-    own <- meanOver(x, of)
-    other <- meanOver(y, of)
+    own <- meanOver(x, of)[["estimate"]]
+    other <- meanOver(y, of)[["estimate"]]
     grid <- comparisonRow("gridError", "the grid", e, own, other, length(x))
     rows <- c(rows, list(grid))
   }
@@ -210,13 +198,11 @@ confirmCounts <- function(d, finished, results) {
 
 # What may be written of one comparison: "better" or "worse", of the arm, where
 # the interval of the difference leaves out zero; else "none", for no difference
-# detected, or "unresolved", where the interval has no bound. Of two coverages on
-# one side of nominal the one farther from it did worse if its own interval
-# leaves nominal out as well; if it holds nominal, the coverages are "apart" and
-# neither did worse. On either side of nominal the interval of their difference
-# does not tell which is farther. That of the sum of their signed distances does:
-# the farther did worse, and where it holds zero the coverages are "opposite" and
-# neither did.
+# detected, or "unresolved", where the interval has no bound. Of two coverages that
+# differ, the farther from nominal did worse if the interval of the sum of their
+# signed distances leaves out zero too: with the difference it gives the sign of
+# the difference of the squared distances, on whichever sides they lie. Else they
+# are "apart" and neither did worse.
 wordOf <- function(d) {
   if (is.na(d$lo)) {
     return("none")
@@ -227,24 +213,13 @@ wordOf <- function(d) {
   if (d$lo <= 0 && d$hi >= 0) {
     return("none")
   }
-  if (d$measure %in% c("cover", "ratioCover")) {
-    # a mean of .95 in every set may be off by rounding
-    off <- round(c(d$own, d$other) - nominal, 8L)
-    if (prod(off) < 0) {
-      higher <- (d$farLo > 0) %in% TRUE
-      lower <- (d$farHi < 0) %in% TRUE
-      if (!higher && !lower) {
-        return("opposite")
-      }
-      return(if (higher == (off[1L] > 0)) "worse" else "better")
-    }
-    leavesOut <- function(lo, hi) !is.na(lo) && (lo > nominal || hi < nominal)
-    if (abs(off[1L]) > abs(off[2L])) {
-      return(if (leavesOut(d$ownLo, d$ownHi)) "worse" else "apart")
-    }
-    return(if (leavesOut(d$otherLo, d$otherHi)) "better" else "apart")
-  }
   higher <- d$lo > 0
+  if (d$measure %in% c("cover", "ratioCover")) {
+    if (is.na(d$farLo) || (d$farLo <= 0 && d$farHi >= 0)) {
+      return("apart")
+    }
+    return(if (higher == (d$farLo > 0)) "worse" else "better")
+  }
   if (higher == (d$measure == "score")) "better" else "worse"
 }
 
@@ -537,14 +512,6 @@ coverBegins <- function(arm, intervals) {
       "For %s's %s coverage differs, neither did worse:",
       arm,
       intervals
-    ),
-    opposite = sprintf(
-      paste(
-        "For %s's %s coverage differs on either side of 95 percent, neither did",
-        "worse:"
-      ),
-      arm,
-      intervals
     )
   )
 }
@@ -814,7 +781,6 @@ wordText <- function(word) {
     none = "no difference detected",
     unresolved = "not resolved",
     withheld = "no word: failed fits",
-    opposite = "either side of 95, neither did worse",
     apart = "coverage differs, neither did worse",
     word
   )
