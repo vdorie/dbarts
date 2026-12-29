@@ -803,6 +803,38 @@ at <- vapply(
 )
 holds(all(at > 0L) && !is.unsorted(at))
 
+# a difference that is the same in every set is one, not none: an interval that
+# never covers against one that always does
+all <- q
+of <- all$problem == "contest-quick" & all$arm != "again"
+all$ratio.cover[of] <- as.numeric(all$arm[of] == "default")
+text <- report(all, NULL, "quick", "made-up")
+holds(says(paste(
+  "worse's intervals of the average rate ratio did worse in contest,",
+  "three shapes, covering 0 percent against 100 (difference -100 in every set)"
+)))
+holds(says("-100.0  the same in every set  worse"))
+e <- function(d) sameInAll(meanOver(d), d, 0.975)[c("lo", "hi")]
+near(e(rep(-0.02, 25L)), c(-0.02, -0.02))
+holds(all(is.na(e(rep(0, 25L)))))
+# five sets on one side are no less likely than 1 in 40 by chance, six are
+holds(all(is.infinite(e(rep(1, 5L)))) && all(e(rep(1, 6L)) == 1))
+near(e(c(1, 2, 3)), meanOver(c(1, 2, 3))[c("lo", "hi")])
+# so is a coverage of f that is .9 in every set, and one that is .95 is right
+all <- q
+all$cover[all$arm != "again"] <- 0.95
+all$cover[all$arm == "worse"] <- 0.9
+d <- compareCounts(all, countPairs("worse"), quickOnes)
+holds(all(d$word[d$measure == "cover"] == "worse"))
+
+# fits that warned are counted, by setting and version
+holds(says("No fit warned."))
+all <- q
+all$warnings <- as.integer(all$arm == "worse" & all$problem == "contest-quick")
+text <- report(all, NULL, "quick", "made-up")
+holds(says("Fits that warned: look at one of each version"))
+holds(grepl("contest, three shapes +worse +25 of 25\n", text))
+
 # a failed fit has the constant rate's scores in what is compared, and is left
 # out in what stands beside
 failed <- q$arm == "again" & q$problem == "few-0.2-0.3" & q$rep <= 2L

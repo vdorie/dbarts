@@ -191,6 +191,16 @@ near(of("unmarked")$estimate, 2.5)
 near(of("smaller")$estimate, 15)
 near(of("ranks")$estimate, 4)
 
+# one loss in every source is a loss
+six$estimate <- -0.01
+six$source <- 1:6
+six$larger <- TRUE
+s <- compareSources(six, 0.975)
+holds(all(s$word[s$setting %in% c("mean", "ranks", "resampled")] == "worse"))
+near(s$hi[s$setting == "mean"], -0.01)
+six$estimate <- 0
+holds(all(compareSources(six, 0.975)$word == "none"))
+
 # the facts of made-up outcomes, on both sides of 500 rows in one source
 old <- countProblems
 countProblems$`real-97`$source <- countProblems$`real-13`$source
