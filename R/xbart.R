@@ -906,32 +906,28 @@ xbart <- function(
     }
 
     if (numChunks == 1L) {
-      return(list(xbartRunChunk(spec, unitRows, unitSeeds)))
+      return(list(list(loss = xbartRunUnits(spec, unitRows, unitSeeds))))
     }
     chunkRows <- lapply(chunkIndices, function(indices) unitRows[indices])
     chunkSeeds <- lapply(
       chunkIndices,
       function(indices) unitSeeds[indices, , drop = FALSE]
     )
-    # a worker that fails hands back its condition rather than raising it, so
-    # its class survives the trip and it is raised here, where xbart's call
-    # is put on it
+    # a worker that fails hands back its error rather than raising it, so its
+    # class survives the trip and it is raised here, where xbart's call is put
+    # on it, after the warnings of all of them
     results <- if (workerKind == "fork") {
       forked <- parallel::mclapply(
         seq_len(numChunks),
         function(i) {
-          xbartRunChunkCaught(spec, chunkRows[[i]], chunkSeeds[[i]])
+          xbartRunChunk(spec, chunkRows[[i]], chunkSeeds[[i]])
         },
         mc.cores = numChunks,
         mc.preschedule = FALSE
       )
-      # a child that dies without a condition shows as a NULL result, and
-      # mclapply's own warning about it is left to signal
+      # a child that dies shows as a NULL result
       for (result in forked) {
-        if (
-          !inherits(result, "condition") &&
-            (!is.list(result) || is.null(result$loss))
-        ) {
+        if (!is.list(result) || is.null(result$warnings)) {
           stop(
             "a forked worker exited without a result; ",
             "try parallel = \"socket\""
@@ -954,7 +950,7 @@ xbart <- function(
       # control's seed slot rather than that worker's stream
       parallel::clusterMap(
         cluster[seq_len(numChunks)],
-        xbartRunChunkCaught,
+        xbartRunChunk,
         unitRows = chunkRows,
         unitSeeds = chunkSeeds,
         MoreArgs = list(spec = spec),
@@ -962,8 +958,14 @@ xbart <- function(
       )
     }
     for (result in results) {
-      if (inherits(result, "condition")) {
-        stop(result)
+      signalCollected(result$warnings)
+      for (key in result$onceKeys) {
+        onceWarnState[[key]] <- TRUE
+      }
+    }
+    for (result in results) {
+      if (!is.null(result$error)) {
+        stop(result$error)
       }
     }
     results
@@ -993,17 +995,20 @@ xbart <- function(
   # unit-major, cells within; the folds of one replication are contiguous, so
   # the reported loss is their average, as it was when one worker ran every
   # fold of a replication in sequence
-  chunkResults <- withFitCall(withPreservedSeed(runUnits()), sys.call())
-  unitLoss <- do.call(rbind, lapply(chunkResults, `[[`, "loss"))
-  signalChunkWarnings(chunkResults)
+  # a warning is given once for the call, however many fits raised it
+  chunkLoss <- lapply(
+    withWarningsHeld(
+      withFitCall(withPreservedSeed(runUnits()), sys.call())
+    ),
+    `[[`,
+    "loss"
+  )
+  unitLoss <- do.call(rbind, chunkLoss)
+  countOf <- function(name) sum(vapply(chunkLoss, attr, 0L, name))
   # all rows allowed a regression; the units whose own rows did not took the
   # sd of their response, which is said once for the run
-  numSigmaFallbacks <- sum(unlist(lapply(chunkResults, `[[`, "sigmaFallbacks")))
-  numWeightedFallbacks <- sum(unlist(lapply(
-    chunkResults,
-    `[[`,
-    "weightedSigmaFallbacks"
-  )))
+  numSigmaFallbacks <- countOf("sigmaFallbacks")
+  numWeightedFallbacks <- countOf("weightedSigmaFallbacks")
   if (numSigmaFallbacks > 0L) {
     # the weighted and the unweighted stand-in, each with the units that took
     # it: a fold of weights all 1, or under counts one whose training rows'
@@ -1036,7 +1041,7 @@ xbart <- function(
   }
   # folds whose rows in the likelihood left no scale to read: counted, and
   # said under verbose only, as no warning would come of every split
-  numScaleFallbacks <- sum(unlist(lapply(chunkResults, `[[`, "scaleFallbacks")))
+  numScaleFallbacks <- countOf("scaleFallbacks")
   if (verbose && numScaleFallbacks > 0L) {
     message(
       "the response's scale and the prior's center are taken from every ",
@@ -1460,8 +1465,7 @@ xbartRunUnits <- function(spec, unitRows, unitSeeds) {
       }
 
       samples <- bartcoreRun(sampler, numBurnIn, spec$n.samples)
-      # bartcoreRun does not warn on its own (unlike bartcoreSamplerRun);
-      # xbartRunChunk collects these over the fits
+      # bartcoreRun does not warn on its own (unlike bartcoreSamplerRun)
       warnOfRun(samples)
       lossValue <- spec$lossFunction(y.test, samples$test, weights.test)
 
@@ -1508,14 +1512,10 @@ xbartRunUnits <- function(spec, unitRows, unitSeeds) {
   )
 }
 
-## xbartRunUnits with every warning its fits raise captured rather than
-## signaled, so a chunk run in this process and one run on a worker, whose
-## own warnings would never reach the caller, report the same way. Returns
-## the loss matrix, the warnings as addWarning collects them, the
-## warned-once keys the chunk set, and the number of its units whose starting
-## sigma was the sd of their response for want of a regression. Under
-## options(warn = 2) a warning is left to abort the run where it is raised,
-## and an error signals the warnings captured before it ahead of propagating.
+## xbartRunUnits on a worker, whose own conditions would never reach the caller:
+## a list of its value, 'loss', or the 'error' that ended it, without a call
+## (which names the worker's frames), the 'warnings' as addWarning collects them,
+## and the warned-once keys the chunk set. The caller signals them.
 xbartRunChunk <- function(spec, unitRows, unitSeeds) {
   # a worker takes the caller's warning level, so 'warn = 2' escalates there
   oldWarn <- options(warn = spec$warn)
@@ -1523,54 +1523,21 @@ xbartRunChunk <- function(spec, unitRows, unitSeeds) {
   for (key in spec$onceKeys) {
     onceWarnState[[key]] <- TRUE
   }
-  captured <- list()
-  loss <- withCallingHandlers(
-    xbartRunUnits(spec, unitRows, unitSeeds),
-    warning = function(w) {
-      if (getOption("warn") >= 2L) {
-        return()
-      }
-      # the call names this chunk's internals, not the caller's code, and can
-      # carry a frame too large to send back from a worker
-      w$call <- NULL
-      captured <<- addWarning(captured, w)
-      invokeRestart("muffleWarning")
-    },
-    error = function(e) {
-      signalCollected(captured)
-    }
-  )
-  list(
-    loss = loss,
-    warnings = captured,
-    onceKeys = setdiff(warnedOnceKeys(), spec$onceKeys),
-    sigmaFallbacks = attr(loss, "sigmaFallbacks"),
-    weightedSigmaFallbacks = attr(loss, "weightedSigmaFallbacks"),
-    scaleFallbacks = attr(loss, "scaleFallbacks")
-  )
-}
-
-## xbartRunChunk on a worker: an error comes back as its condition, without
-## a call (which names the worker's frames), for the caller to raise.
-xbartRunChunkCaught <- function(spec, unitRows, unitSeeds) {
-  tryCatch(
-    xbartRunChunk(spec, unitRows, unitSeeds),
+  held <- list()
+  result <- tryCatch(
+    list(
+      loss = withWarningsHeld(
+        xbartRunUnits(spec, unitRows, unitSeeds),
+        release = function(collected) held <<- collected
+      )
+    ),
     error = function(e) {
       e$call <- NULL
-      e
+      list(error = e)
     }
   )
-}
-
-## Re-signals the chunks' captured warnings once all units have finished, in
-## unit order, each once for the call however many fits raised it (addWarning).
-## The chunks' warned-once keys are marked in this session.
-signalChunkWarnings <- function(chunkResults) {
-  for (key in unlist(lapply(chunkResults, `[[`, "onceKeys"))) {
-    onceWarnState[[key]] <- TRUE
-  }
-  captured <- unlist(lapply(chunkResults, `[[`, "warnings"), recursive = FALSE)
-  signalCollected(Reduce(addWarning, captured, list()))
+  onceKeys <- setdiff(warnedOnceKeys(), spec$onceKeys)
+  c(result, list(warnings = held, onceKeys = onceKeys))
 }
 
 ## The k axis, normalized to one leaf hyperprior per grid cell: a numeric

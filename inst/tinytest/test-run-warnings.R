@@ -241,9 +241,102 @@ withCallingHandlers(
 untrace("packageBartResults", where = asNamespace("dbarts"))
 expect_identical(order, c("slow count", "the first part fails"))
 
+# ---- a warning of a call's first run comes where a later one ends it ----
+
+# the calls, each of which raises a slow count in its first run, and what each
+# of its runs begins with
+runs <- 0L
+endAt <- NULL
+end <- NULL
+ending <- function() {
+  runs <<- runs + 1L
+  if (identical(runs, endAt)) end()
+}
+loss <- function(y.test, y.test.hat, weights) {
+  ending()
+  0
+}
+ended <- list(
+  bart = function() {
+    dbarts::bart(
+      x,
+      y,
+      monotone = dbarts:::monotone(c(a = 1), prior = "leaf"),
+      n.trees = 3L,
+      n.burn = 2L,
+      n.samples = 2L,
+      n.chains = 1L,
+      n.threads = 1L,
+      seed = 3L,
+      verbose = FALSE
+    )
+  },
+  hurdle = hurdle,
+  xbart = function() {
+    dbarts::xbart(
+      x,
+      y,
+      loss = loss,
+      monotone = dbarts:::monotone(c(a = 1), prior = "leaf"),
+      n.trees = 3L,
+      n.reps = 1L,
+      n.test = 2,
+      n.burn = 2L,
+      n.samples = 2L,
+      n.threads = 1L,
+      seed = 3L
+    )
+  }
+)
+ends <- list(
+  error = function() stop("ended"),
+  interrupt = function() {
+    signalCondition(structure(
+      class = c("interrupt", "condition"),
+      list(message = "", call = NULL)
+    ))
+  }
+)
+trace(
+  "bartcoreSamplerRun",
+  tracer = bquote(.(ending)()),
+  print = FALSE,
+  where = asNamespace("dbarts")
+)
+for (call in names(ended)) {
+  for (way in names(ends)) {
+    runs <- 0L
+    # the last run of a hurdle fit's first part is its second
+    endAt <- if (call == "hurdle") 3L else 2L
+    end <- ends[[way]]
+    order <- character()
+    withCallingHandlers(
+      tryCatch(
+        ended[[call]](),
+        error = function(e) order <<- c(order, "error"),
+        interrupt = function(e) order <<- c(order, "interrupt")
+      ),
+      dbartsSlowCountWarning = function(w) {
+        order <<- c(order, "slow count")
+        invokeRestart("muffleWarning")
+      }
+    )
+    expect_identical(order, c("slow count", way), info = paste(call, way))
+  }
+  # under warn = 2 the first run's warning ends the call where it is raised
+  runs <- 0L
+  endAt <- NULL
+  oldWarn <- options(warn = 2L)
+  message <- tryCatch(ended[[call]](), error = conditionMessage)
+  options(oldWarn)
+  expect_true(grepl("monotone leaf-order count", message), info = call)
+  expect_identical(runs, if (call == "xbart") 0L else 1L, info = call)
+}
+untrace("bartcoreSamplerRun", where = asNamespace("dbarts"))
+
 countHooks(slowSeconds)
 
-# k grows without bound in both parts, and that is said once
+# k grows without bound in both parts, and that is said once of each
 perRun <- 0L
 record <- function(result) {
   perRun <<- perRun + !is.null(attr(result, "k.diverged"))
@@ -269,7 +362,8 @@ got <- captureWarnings(dbarts::bart(
 ))
 untrace("warnOfRun", where = asNamespace("dbarts"))
 expect_identical(perRun, 2L)
+got <- Filter(function(w) inherits(w, "dbartsKDivergenceWarning"), got)
 expect_identical(
-  sum(vapply(got, inherits, NA, "dbartsKDivergenceWarning")),
-  1L
+  sub(" part, k grew.*", "", vapply(got, conditionMessage, "")),
+  c("in the zero", "in the positive")
 )

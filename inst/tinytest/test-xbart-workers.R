@@ -74,6 +74,27 @@ expect_inherits(caught, "dbartsNonFiniteSweepError")
 expect_identical(caught$quantity, "sigma")
 rm(boomClass, socketCall, caught)
 
+# and what the workers warned of before one failed is given, once, ahead of it
+warnThenFail <- function(y.test, y.test.hat, weights) {
+  warning("loss warned")
+  stop("loss went boom")
+}
+for (kind in c(if (!windows) "fork", "socket")) {
+  said <- character()
+  withCallingHandlers(
+    tryCatch(
+      run(n.threads = 2L, parallel = kind, loss = warnThenFail),
+      error = function(e) said <<- c(said, conditionMessage(e))
+    ),
+    warning = function(w) {
+      said <<- c(said, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    }
+  )
+  expect_identical(said, c("loss warned", "loss went boom"))
+}
+rm(warnThenFail, said, kind)
+
 old <- options(dbarts.parallel = "bogus")
 expect_error(run(n.threads = 2L), "arg")
 options(old)

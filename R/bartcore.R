@@ -756,6 +756,34 @@ addWarning <- function(collected, w) {
   collected
 }
 
+# The value of 'expr', with the warnings of 'classes' that it raises held and
+# handed to 'release', as addWarning collects them, after it or before the error
+# or interrupt that ends it. Under options(warn = 2) none is held: a warning
+# stops 'expr' where it is raised. A held one loses its call, which names the
+# package's own code and can carry a frame too large to send from a worker.
+withWarningsHeld <- function(
+  expr,
+  classes = "warning",
+  release = signalCollected
+) {
+  held <- list()
+  end <- function(e) release(held)
+  value <- withCallingHandlers(
+    expr,
+    warning = function(w) {
+      if (inherits(w, classes) && getOption("warn") < 2L) {
+        w$call <- NULL
+        held <<- addWarning(held, w)
+        invokeRestart("muffleWarning")
+      }
+    },
+    error = end,
+    interrupt = end
+  )
+  release(held)
+  value
+}
+
 # Signals what addWarning collected, a total in words that state it.
 signalCollected <- function(collected) {
   for (w in collected) {
@@ -773,8 +801,8 @@ signalCollected <- function(collected) {
 # Under monotone(prior = "leaf") every structure move counts its tree's leaf
 # order, with no limit, so a large tree's count can take seconds and a lot of
 # memory. The engine records the counts over about a second and attaches them
-# to the run; this warns once per run, and a caller of several runs collects
-# these (addWarning). The tally rides the condition.
+# to the run; this warns once per run, and a caller of several runs holds
+# these (withWarningsHeld). The tally rides the condition.
 warnOnSlowCount <- function(result) {
   tally <- attr(result, "slow.count")
   if (is.null(tally) || tally[["counts"]] <= 0) {
@@ -804,7 +832,7 @@ warnOnSlowCount <- function(result) {
 # value, or is drawn again where it has none that may stand (a multinomial fit,
 # dbartsDrawLatents); either is counted and never silent. The engine attaches a
 # run's count of them; this warns once per run, and a caller of several runs
-# collects these (addWarning). The count rides the condition.
+# holds these (withWarningsHeld). The count rides the condition.
 warnOnCloseCalls <- function(result) {
   count <- attr(result, "close.calls")
   if (is.null(count) || count <= 0) {

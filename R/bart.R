@@ -707,7 +707,9 @@ buildHostSamplerCall <- function(
 # forced FALSE for the burn run (a draw-neutral speedup - test fits do not feed
 # the MCMC), then restored for the kept-sample run, with keepTrees re-enabled
 # after burn when requested. Returns the kept samples plus the burn-in
-# sigma/k channels and the close calls of both runs.
+# sigma/k channels and the close calls of both runs. Slow monotone counts and
+# close calls of either run are warned once; a k divergence, which the engine
+# reports once, goes out as raised.
 #
 # 'callback', validateCallback's result, is installed on the KEPT-sample run
 # only. Every burn-in sweep is a recorded draw at this layer (the burn phase is
@@ -723,15 +725,28 @@ runWithBurnIn <- function(
   combineChains = TRUE,
   callback = NULL
 ) {
+  # 0 where there were none
+  closeCalls <- 0
+  result <- withWarningsHeld(
+    burnInAndSample(sampler, control, keepTrees, combineChains, callback),
+    c("dbartsSlowCountWarning", "dbartsCloseCallWarning"),
+    function(held) {
+      closeCalls <<- sum(held[["dbartsCloseCallWarning"]]$count)
+      signalCollected(held)
+    }
+  )
+  c(result, closeCalls = closeCalls)
+}
+
+burnInAndSample <- function(
+  sampler,
+  control,
+  keepTrees,
+  combineChains,
+  callback
+) {
   burnInSigma <- NULL
   burnInK <- NULL
-  # slow monotone counts and close calls of either run are warned once, after
-  # both; a k divergence, which the engine reports once, goes out as raised
-  held <- list()
-  hold <- function(w) {
-    held <<- addWarning(held, w)
-    invokeRestart("muffleWarning")
-  }
   layout <- fitLayout(sampler, combineChains)
   if (control@n.burn > 0L) {
     oldX.test <- dataTestRows(sampler$data)
@@ -752,11 +767,7 @@ runWithBurnIn <- function(
     control@verbose <- FALSE
     sampler$setControl(control)
 
-    samples <- withCallingHandlers(
-      bartcoreSamplerRun(sampler, 0L, control@n.burn, layout = layout),
-      dbartsSlowCountWarning = hold,
-      dbartsCloseCallWarning = hold
-    )
+    samples <- bartcoreSamplerRun(sampler, 0L, control@n.burn, layout = layout)
     burnInSigma <- samples[["sigma"]]
     burnInK <- samples[["k"]]
 
@@ -789,18 +800,16 @@ runWithBurnIn <- function(
     }
     sampler$setControl(control)
   }
-  samples <- withCallingHandlers(
-    bartcoreSamplerRun(sampler, 0L, control@n.samples, callback, layout),
-    dbartsSlowCountWarning = hold,
-    dbartsCloseCallWarning = hold
-  )
-  signalCollected(held)
   list(
-    samples = samples,
+    samples = bartcoreSamplerRun(
+      sampler,
+      0L,
+      control@n.samples,
+      callback,
+      layout
+    ),
     burnInSigma = burnInSigma,
-    burnInK = burnInK,
-    # 0 where there were none
-    closeCalls = sum(held[["dbartsCloseCallWarning"]]$count)
+    burnInK = burnInK
   )
 }
 
@@ -4522,19 +4531,19 @@ bart2Hurdle <- function(
   if (!is.null(warm.start)) {
     zeroCall$warm.start <- quote(warm.start)
   }
-  # a warning of the two parts' runs is given once, after both, or before the
-  # error or interrupt that ends one; under warn = 2 it is not held
-  held <- list()
-  hold <- function(w) {
-    if (getOption("warn") < 2L) {
-      held <<- addWarning(held, w)
+  # which part's k it is that grew without bound
+  namingPart <- function(expr, part) {
+    withCallingHandlers(expr, dbartsKDivergenceWarning = function(w) {
+      w$message <- paste0("in the ", part, " part, ", w$message)
+      warning(w)
       invokeRestart("muffleWarning")
-    }
+    })
   }
-  withCallingHandlers(
+  # a warning of the two parts' runs is given once
+  withWarningsHeld(
     {
       zero <- withDonorExpression(
-        eval(zeroCall, partEnvironment(donors$zero)),
+        namingPart(eval(zeroCall, partEnvironment(donors$zero)), "zero"),
         matchedCall,
         warm.start,
         "zero"
@@ -4567,7 +4576,10 @@ bart2Hurdle <- function(
       }
       positive <- withDonorExpression(
         withCallingHandlers(
-          eval(positiveCall, partEnvironment(donors$positive)),
+          namingPart(
+            eval(positiveCall, partEnvironment(donors$positive)),
+            "positive"
+          ),
           warning = function(w) {
             if (
               isExcessThreadsWarning(w) ||
@@ -4582,12 +4594,8 @@ bart2Hurdle <- function(
         "positive"
       )
     },
-    dbartsSlowCountWarning = hold,
-    dbartsKDivergenceWarning = hold,
-    error = function(e) signalCollected(held),
-    interrupt = function(e) signalCollected(held)
+    c("dbartsSlowCountWarning", "dbartsKDivergenceWarning")
   )
-  signalCollected(held)
 
   result <- list(
     call = storedFitCall(control@call),
