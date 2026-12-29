@@ -1291,7 +1291,7 @@ refuseLegacyRbart <- function(object) {
 ## stated, else the fit's weights column found there (or, lacking it, weight 1,
 ## said once). A binary fit's weights only mark rows in or out, so a stated one
 ## is warned of and its 0 gives NA, as the fit's own and a column's do.
-rbartNewdataWeights <- function(object, newdata, weights, nObs) {
+rbartNewdataWeights <- function(object, newdata, weights, nObs, own) {
   weights <- readPredictWeights(weights, nObs)
   if (!is.null(weights)) {
     if (length(weights) %not_in% c(1L, nObs)) {
@@ -1313,7 +1313,7 @@ rbartNewdataWeights <- function(object, newdata, weights, nObs) {
       return(weights)
     }
   } else {
-    weights <- newdataWeightsColumn(object, newdata)
+    weights <- newdataWeightsColumn(object, newdata, own)
     if (is.null(weights)) {
       warnPredictiveNewdataWeightOne(object, newdata)
     }
@@ -1393,19 +1393,7 @@ predict.rbart <- function(
     if (!object$fit[[1L]]$control@keepTrees) {
       refuseWithoutTrees("predict")
     }
-    return(predictAt(
-      predict.rbart,
-      object,
-      newdata,
-      list(
-        offset = offset,
-        weights = weights,
-        group.by = if (!missing(group.by)) group.by
-      ),
-      type = type,
-      combineChains = combineChains,
-      env = parent.frame()
-    ))
+    return(predictAt(predict.rbart, environment(), parent.frame()))
   }
   # the group effects are stored draws; every other type replays the trees
   if (type != "ranef" && !object$fit[[1L]]$control@keepTrees) {
@@ -1413,8 +1401,15 @@ predict.rbart <- function(
   }
   # a formula's offset() terms are evaluated on newdata, as predict.lm does
   if (type != "ranef") {
+    own <- atOwn(newdata)
+    given <- newdata
     newdata <- newRows(newdata)
-    offset <- predictTermOffset(object$fit[[1L]]$data, newdata, offset)
+    offset <- predictTermOffset(
+      object$fit[[1L]]$data,
+      newdata,
+      offset,
+      own = own
+    )
   }
 
   n.chains <- if (is.null(object$n.chains)) {
@@ -1435,7 +1430,7 @@ predict.rbart <- function(
       n.obs <- NULL
       nonParametricPart <- array(
         sapply(seq_len(n.chains), function(i) {
-          res <- object$fit[[i]]$predict(newdata, offset)
+          res <- object$fit[[i]]$predict(given, offset)
           if (is.null(n.obs)) {
             n.obs <<- dim(res)[1L]
           }
@@ -1444,7 +1439,7 @@ predict.rbart <- function(
         c(n.obs, n.samples, n.chains)
       )
     } else {
-      nonParametricPart <- object$fit[[1L]]$predict(newdata, offset)
+      nonParametricPart <- object$fit[[1L]]$predict(given, offset)
       n.obs <- nrow(nonParametricPart)
     }
     if (n.obs != length(group.by)) {
@@ -1583,7 +1578,7 @@ predict.rbart <- function(
     result <- sampleFromPPD(
       result,
       object,
-      rbartNewdataWeights(object, newdata, weights, length(group.by)),
+      rbartNewdataWeights(object, newdata, weights, length(group.by), own),
       n.chains
     )
   }
@@ -1675,15 +1670,6 @@ extract.rbart <- function(
     )
   }
   sample <- sample[1L]
-  if (type != "ranef" && readsAtTest(object, sample)) {
-    return(atTestRead(
-      extract.rbart,
-      object,
-      match.call(),
-      parent.frame(),
-      type
-    ))
-  }
 
   if (sample == "test" && is.null(object[["yhat.test"]])) {
     stop(
@@ -1804,16 +1790,6 @@ fitted.rbart <- function(
     )
   }
   sample <- sample[1L]
-  if (type != "ranef" && readsAtTest(object, sample)) {
-    return(atTestRead(
-      fitted.rbart,
-      object,
-      match.call(),
-      parent.frame(),
-      type,
-      first = TRUE
-    ))
-  }
 
   if (type == "ev") {
     ranefNames <- dimnames(object$ranef)

@@ -1,7 +1,7 @@
-## The test rows a data object or a sampler holds as an at() object: the rows
-## themselves for the engine, and beside them a record of what they are, by
-## which a sampler makes them again when its training rows change and a fit
-## gives its results a margin for the settings.
+## The test rows a data object or a sampler holds as an at() object: rows like any
+## other, and beside them a record of what they are, by which a sampler makes
+## them again when its training rows change and a fit gives its results a margin
+## for the settings.
 
 ## The record, a list in the data object's slot 'test.at':
 ##  at        the at() object
@@ -9,160 +9,120 @@
 ##  labels    the settings' labels
 ##  settings  evaluateAt()'s value, whose expressions are not evaluated again
 ##            until a variable they read changes
-##  held      the values of variables that the settings needed and the data have
-##            no column of; 'lacks', by the name of each that the predictors or
-##            at() read, says in what column a formula computed of it the data
-##            hold it, or ""
+##  lacks     by the name of each variable that the predictors or at() read and
+##            the data have no column of, the column that a formula computed of
+##            it, or ""
 ##  follows   whether the base rows are the training rows, and not at()'s own
 ##  offset    whether the rows' offset is the base rows' own, and not one given
 ##  periods   the number of periods a hazard fit's test rows repeat over, NULL
 ##            on any other
 ##  weights, trials, group.by  the rows' weights, trials and groups, where the
 ##            data object has no slot for them
-##  rows      on a sampler's data, how the rows are made of the training rows
-##            (atOverlay), where the slot x.test is NULL
 dataAt <- function(data) recordedSlot(data, "test.at")
 
-atRecord <- function(at, resolved, ownOffset) {
-  base <- resolved$base
-  settings <- resolved$settings
-  held <- base$found[!vapply(base$found, is.null, NA)]
-  again <- base$pieces[touchedPieces(base, names(settings$slots))]
-  reads <- lapply(again, function(piece) {
-    if (piece$kind == "predictor") piece$reads
-  })
-  lacks <- unlist(c(reads, settings$reads))
-  lacks <- if (base$own) intersect(names(held), lacks)
-  lacks <- vapply(
-    lacks,
-    function(name) {
-      computed <- unlist(lapply(base$pieces, function(piece) {
-        if (piece$kind == "predictor" && name %in% piece$reads) piece$text
-      }))
-      if (is.null(computed)) "" else computed[1L]
-    },
-    ""
+## The data with the test rows 'x.test' and the record of the at() object they
+## come from.
+putAtRows <- function(data, x.test, record) {
+  putSlot(putSlot(data, "x.test", x.test), "test.at", record)
+}
+
+## An at() object as test rows of 'data', a data object that holds a frame: the
+## one place that makes the rows with all that goes beside them. 'base' is the
+## data's rows (atBaseOfData), and 'read' names variables that the rows are to
+## have whether or not the fit reads them. A list of
+##  base, settings  the rows changed, at()'s own if it has any, and
+##                  evaluateAt()'s value, of which 'last' is an earlier one and
+##                  'changed' the variables that have changed since
+##  rows      the stacked rows (stackAtRows)
+##  offset    theirs: 'offset.test', in a list, as atPerRow() takes it, or where
+##            that is NULL the training rows' own; for a multinomial fit a
+##            matrix, and NULL for none
+##  weights   theirs, where 'weights' are the training rows' and 'family' says
+##            what the fit takes as one
+##  record    the record above
+atTestSet <- function(
+  at,
+  data,
+  base,
+  offset.test = NULL,
+  weights = NULL,
+  read = character(),
+  periods = NULL,
+  last = NULL,
+  changed = NULL,
+  grid = TRUE,
+  family = "gaussian"
+) {
+  # what is not formed again needs no variable
+  unread <- c(
+    if (!is.null(offset.test)) c("offset", "(offset)"),
+    if (is.null(weights)) "(weights)"
   )
-  list(
+  kinds <- vapply(base$pieces, `[[`, "", "kind")
+  base$pieces <- base$pieces[!kinds %in% unread]
+  if (!is.null(at$data)) {
+    base <- atBaseOfRows(at, base)
+  }
+  settings <- evaluateAt(at, base, last, changed)
+  rows <- stackAtRows(base, settings, read)
+  V <- length(settings$labels)
+  total <- base$n * V * max(1L, periods)
+  category <- dataCategoryOffset(data)
+  offset <- if (!is.null(offset.test)) {
+    atPerRow(offset.test[[1L]], base$n, V, grid)
+  } else if (base$own && !is.null(category)) {
+    category[atStackIndex(base, settings), , drop = FALSE]
+  } else if (base$own) {
+    own <- atOwnOffset(data, dataOffset(data), base, settings, rows$rows)
+    if (length(own) > 0L) rep_len(as.double(own), total)
+  }
+  if (!is.null(weights)) {
+    if (base$own) {
+      weights <- atOwnWeights(weights, base, settings)
+    }
+    if (!base$own || is.null(weights)) {
+      argument <- dataWritten(data, "weights")
+      weights <- readRowWeights(argument, rows$rows, "test", family)
+    }
+    if (!is.null(weights)) {
+      weights <- rep_len(as.double(weights), total)
+    }
+  }
+  record <- list(
     at = at,
     n = base$n,
     names = base$names,
     labels = settings$labels,
     settings = settings,
-    held = held,
-    lacks = lacks,
+    lacks = atLacks(base, settings),
     follows = base$own,
-    offset = ownOffset,
-    periods = NULL
+    offset = is.null(offset.test),
+    periods = periods
   )
+  namedList(base, settings, rows, offset, weights, record)
 }
 
-atNumRows <- function(record) {
-  record$n *
-    length(record$labels) *
-    (if (is.null(record$periods)) 1L else record$periods)
-}
-
-## The data with the test rows 'x.test' and the record of the at() object they
-## come from: a sampler's data hold the training rows alone and what differs.
-putAtRows <- function(data, x.test, record) {
-  record["rows"] <- list(NULL)
-  if (dataHoldsModelFrame(data) && record$follows && is.null(record$periods)) {
-    record["rows"] <- list(atOverlay(
-      dataPredictors(data),
-      x.test,
-      rep(seq_len(record$n), length(record$labels))
-    ))
-  }
-  data <- putSlot(data, "x.test", if (is.null(record$rows)) x.test)
-  putSlot(data, "test.at", record)
-}
-
-## The data without the record: its test rows, if any, are rows like any other.
-dropAt <- function(data) putSlot(data, "test.at", NULL)
-
-## The test rows as the training rows 'x' at 'index' with other values in some
-## columns: 'form', what is not a dense column, and 'from', for each dense
-## column of the test rows, the training rows' that it repeats, or 0 with its own
-## values in 'columns'. The training rows may hold their columns in a list where
-## the test rows are a matrix, whose factors are codes from 0. NULL where the two
-## are otherwise not of one kind.
-atOverlay <- function(x, x.test, index) {
-  if (is.matrix(x.test) && !isS4(x)) {
-    own <- function(j) as.vector(x.test[, j])
-    from <- if (is.matrix(x)) seq_len(ncol(x)) else pmax(x$map, 0L)
-    form <- attributes(x.test)
-  } else if (
-    inherits(x, "dbartsMixedMatrix") && inherits(x.test, "dbartsMixedMatrix")
-  ) {
-    own <- function(j) x.test$dense[[j]]
-    # which of the training rows' dense columns is the same predictor
-    from <- integer(length(x.test$dense))
-    both <- which(x.test$map > 0L & x$map > 0L)
-    from[x.test$map[both]] <- x$map[both]
-    form <- x.test
-    form["dense"] <- list(NULL)
-  } else {
+## The variables of a record that the settings needed and the training rows have
+## no column of, those that the offset or the weights alone read left out.
+atLacks <- function(base, settings) {
+  if (!base$own) {
     return(NULL)
   }
-  columns <- vector("list", length(from))
-  for (j in seq_along(from)) {
-    value <- own(j)
-    if (
-      from[j] == 0L ||
-        !identical(atRepeated(x, from[j], index, is.matrix(x.test)), value)
-    ) {
-      from[j] <- 0L
-      columns[[j]] <- value
-    }
-  }
-  overlay <- list(form = form, from = from, columns = columns)
-  # the form is the builder's to choose, and one not seen here is kept whole
-  if (identical(atOverlayRows(x, overlay, index), x.test)) overlay
-}
-
-## A dense column of the training rows at 'index', as test rows of a matrix or
-## of a list of columns have it.
-atRepeated <- function(x, j, index, isMatrix) {
-  if (is.matrix(x)) {
-    return(as.vector(x[, j])[index])
-  }
-  column <- x$dense[[j]][index]
-  if (!isMatrix) {
-    column
-  } else if (is.factor(column)) {
-    as.integer(column) - 1
-  } else {
-    as.double(column)
-  }
-}
-
-atOverlayRows <- function(x, overlay, index) {
-  isMatrix <- !is.list(overlay$form) || is.null(overlay$form$map)
-  columns <- overlay$columns
-  for (j in which(overlay$from > 0L)) {
-    columns[[j]] <- atRepeated(x, overlay$from[j], index, isMatrix)
-  }
-  if (isMatrix) {
-    rows <- unlist(columns, use.names = FALSE)
-    attributes(rows) <- overlay$form
-    return(rows)
-  }
-  rows <- overlay$form
-  if (length(columns) > 0L) {
-    rows["dense"] <- list(columns)
-  }
-  rows
-}
-
-## The rows of a record that holds them by the training rows.
-atTestRows <- function(data) {
-  record <- dataAt(data)
-  atOverlayRows(
-    dataPredictors(data),
-    record$rows,
-    rep(seq_len(record$n), length(record$labels))
+  again <- base$pieces[touchedPieces(base$pieces, settings)]
+  kinds <- function(pieces) vapply(pieces, `[[`, "", "kind") == "predictor"
+  reads <- c(
+    unlist(lapply(again[kinds(again)], `[[`, "reads")),
+    unlist(settings$reads)
   )
+  found <- names(base$found)[!vapply(base$found, is.null, NA)]
+  predictors <- base$pieces[kinds(base$pieces)]
+  lacks <- lapply(intersect(found, reads), function(name) {
+    reads <- function(piece) name %in% piece$reads
+    computed <- Find(reads, predictors)
+    if (is.null(computed)) "" else computed$text
+  })
+  names(lacks) <- intersect(found, reads)
+  unlist(lacks)
 }
 
 ## An argument 'test' that is an at() object, or NULL: 'expr' as written in 'env'.
@@ -201,52 +161,30 @@ atWithFit <- function(
   source = NULL,
   group = NULL
 ) {
-  attr(at, "fit") <- namedList(weights, trials, source, group)
+  at$fit <- namedList(weights, trials, source, group)
   at
 }
 
-## at() evaluated in the rows of a data object, 'base' (atBaseOfData), or in its
-## own: 'base', the rows it was evaluated in, 'settings' and 'rows', the stacked
-## rows with the variables named in 'read' among them. 'last' and 'changed' are
-## evaluateAt()'s.
-resolveAt <- function(
-  at,
-  base,
-  read = character(),
-  last = NULL,
-  changed = NULL
-) {
-  if (!is.null(at$data)) {
-    base <- atBaseOfRows(at, base)
-  }
-  settings <- evaluateAt(at, base, last, changed)
-  read <- intersect(read, c(atBaseNames(base), base$others))
-  rows <- stackAtRows(base, settings, read)
-  list(base = base, settings = settings, rows = rows)
-}
-
-## An at() object evaluated in the training rows of the data object that
-## dbartsData() is making, resolveAt()'s value with
-##  at               the object
-##  data             the training rows as a data object
-##  trials.response  the response of counts as the formula wrote it, or NULL
-##  weights          the 'weights' argument as written, or NULL
-## 'parts' are the response, the predictors, the weights and the offset, 'kept'
-## and 'written' what the object records beside them, 'offset.test' the argument
-## as written in a list, NULL where it was left out, and 'source' the data as
-## given.
+## The test set (atTestSet) of an at() object given to dbartsData(), in the
+## training rows it is making a data object of. 'parts' are the response, the
+## predictors, the weights and the offset, 'kept' and 'written' what the object
+## records beside them, 'offset.test' the argument as written in a list, NULL
+## where it was left out, and 'source' the data as given. Those a fit to counts
+## has are 'counts', of a response written as 'trials.response'.
 resolveAtTest <- function(
   at,
   parts,
   kept,
   written,
   offset.test,
+  counts,
   trials.response,
+  family,
   source
 ) {
   refuseAtFunctions(at)
-  fit <- attr(at, "fit")
-  attr(at, "fit") <- NULL
+  fit <- at$fit
+  at$fit <- NULL
   if (!is.null(fit$weights)) {
     written$weights <- fit$weights
   }
@@ -278,308 +216,168 @@ resolveAtTest <- function(
   data <- samplerFrameData(setDataRowNames(data, "train", kept$row.names))
   base <- atBaseOfData(
     data,
-    trials.response = trials.response,
-    getData = function() list(source)
+    trials.response = if (!is.null(counts)) trials.response,
+    read = atSourceReader(source, data)
   )
   read <- character()
   if (!is.null(offset.test)) {
-    # it stands for the argument
-    base$pieces[["(offset)"]] <- NULL
-    if (is.language(offset.test[[1L]])) {
-      read <- all.vars(offset.test[[1L]])
-    }
+    # read of the rows, to which the offset() terms are added
+    isTerm <- vapply(base$pieces, `[[`, "", "kind") == "offset"
+    read <- intersect(
+      if (is.language(offset.test[[1L]])) all.vars(offset.test[[1L]]),
+      c(atBaseNames(base), base$others)
+    )
+    read <- c(read, unlist(lapply(base$pieces[isTerm], `[[`, "reads")))
+    offset.test <- list(NULL)
   }
   if (!is.null(fit$group)) {
     base <- withAtGroups(base, fit$group)
   }
-  resolved <- resolveAt(at, base, read)
+  test <- atTestSet(
+    at,
+    data,
+    base,
+    offset.test,
+    # a matrix brings no weights
+    if (is.null(at$data) || !is.null(predictorAttr(data, "terms"))) {
+      parts$weights
+    },
+    read,
+    family = family
+  )
+  base <- test$base
+  settings <- test$settings
   if (!is.null(fit$group)) {
-    resolved$group.by <- atGroups(
+    test$record$group.by <- atGroups(
       fit$group,
-      resolved$base,
-      resolved$settings,
-      resolved$rows,
+      base,
+      settings,
+      test$rows$rows,
       fit$group$env
     )
   }
-  c(
-    resolved,
-    list(
-      at = at,
-      data = data,
-      trials.response = trials.response,
-      weights = written$weights
-    )
-  )
-}
-
-## The offset of an at() test set of the training rows, whose own is 'total'.
-atTestOffset <- function(test, total, offset = NULL, replaces = FALSE) {
-  atOwnOffset(
-    test$data,
-    total,
-    test$base,
-    test$settings,
-    test$rows,
-    offset,
-    replaces
-  )
-}
-
-## A value for each base row, of a matrix a row, at every setting.
-atStacked <- function(value, test) {
-  rowsOf(value, rep(seq_len(test$base$n), nrow(test$settings$table)))
-}
-
-## The record of an at() test set, with what a fit to counts reads of its rows:
-## the trials, and the weights that the data object of a multinomial fit has no
-## place for.
-atTestRecord <- function(test, ownOffset, weights, counts) {
-  record <- atRecord(test$at, test, ownOffset)
-  what <- if (NCOL(counts) == 2L) binomialCountsWhat else multinomialCountsWhat
-  record$group.by <- test$group.by
-  record["trials"] <- list(
-    atTestTrials(test$trials.response, counts, test, what)
-  )
-  if (!is.null(counts)) {
-    record["weights"] <- list(
-      if (test$base$own) {
-        atOwnWeights(weights, test, test$weights, "multinomial")
-      } else {
-        readRowWeights(test$weights, test$rows, "test", "multinomial")
-      }
-    )
-    refuseMissingTestWeights(record$weights)
+  if (!is.null(counts) && !is.null(trials.response)) {
+    test$record$trials <- if (
+      base$own && !isTouched(base, settings, "(trials)")
+    ) {
+      as.double(rowSums(counts))[atStackIndex(base, settings)]
+    } else {
+      isBinomial <- family != "multinomial"
+      what <- if (isBinomial) binomialCountsWhat else multinomialCountsWhat
+      countTestTrials(trials.response, test$rows$rows, ncol(counts), what)
+    }
   }
-  record
-}
-
-## The offset of the base rows, where 'total' is the training rows'.
-atBaseOffset <- function(total, base) {
-  if (length(total) <= 1L) {
-    total
-  } else if (is.null(base$rows)) {
-    total[seq_len(base$n)]
-  } else {
-    total[base$rows]
+  if (family == "multinomial") {
+    # the data object of such a fit has no place for them
+    refuseMissingTestWeights(test$weights)
+    test$record$weights <- test$weights
   }
-}
-
-## Weights of the stacked rows of a data object's own rows: the base rows' own
-## where no variable they are made of is set, and otherwise 'argument' read
-## again in the rows.
-atOwnWeights <- function(weights, resolved, argument, ...) {
-  if (is.null(weights)) {
-    return(NULL)
-  }
-  base <- resolved$base
-  settings <- resolved$settings
-  again <- touchedPieces(base, names(settings$slots))
-  if (isTRUE(again["(weights)"])) {
-    return(readRowWeights(argument, resolved$rows, "test", ...))
-  }
-  if (!is.null(base$rows)) {
-    weights <- weights[base$rows]
-  }
-  rep(as.double(weights), nrow(settings$table))
-}
-
-## The trials of the stacked rows, NULL where the response is no count.
-atTestTrials <- function(response, counts, resolved, what) {
-  if (is.null(response) || is.null(counts)) {
-    return(NULL)
-  }
-  base <- resolved$base
-  settings <- resolved$settings
-  again <- touchedPieces(base, names(settings$slots))
-  if (base$own && !isTRUE(again["(trials)"])) {
-    return(rep(as.double(rowSums(counts)), nrow(settings$table)))
-  }
-  countTestTrials(response, resolved$rows, ncol(counts), what)
+  test
 }
 
 ## The stacked rows at each period of a hazard fit, the periods slowest, as
 ## its sampler reads them.
 atPeriodRows <- function(rows, periods) {
-  if (is.null(periods)) {
-    return(rows)
+  if (!is.null(periods)) {
+    n <- NROW(rows$rows)
+    period <- rep(seq_len(periods), each = n)
+    rows$rows <- appendHazardPeriodColumn(
+      hazardRowSubset(rows$rows, rep(seq_len(n), times = periods)),
+      if (is.data.frame(rows$rows)) period else as.double(period)
+    )
   }
-  n <- NROW(rows)
-  period <- rep(seq_len(periods), each = n)
-  keepAtRows(
-    appendHazardPeriodColumn(
-      hazardRowSubset(rows, rep(seq_len(n), times = periods)),
-      if (is.data.frame(rows)) period else as.double(period)
-    ),
-    rows
+  rows
+}
+
+## --- a sampler's test rows ---------------------------------------------------
+
+## The test set of an at() object at the rows of 'data', which a sampler holds or
+## is about to, with 'x.test', its rows as the engine reads them. '...' are
+## atTestSet()'s.
+samplerAtSet <- function(sampler, data, at, ..., periods = NULL) {
+  base <- atBaseOfData(
+    data,
+    samplerFields(sampler)$modelHeld@forests,
+    subjects = !is.null(periods),
+    what = "this sampler"
   )
+  grid <- !samplerCarriesCounts(sampler)
+  set <- atTestSet(at, data, base, ..., periods = periods, grid = grid)
+  set$x.test <- codeTestRows(data, atPeriodRows(set$rows, periods))
+  set
+}
+
+## Puts a test set in a sampler, with its offset or, where it 'keeps' that, the
+## one the test rows have.
+putAtSet <- function(sampler, set, keeps = FALSE) {
+  ptr <- samplerPointer(sampler)
+  offset <- if (!keeps) set$offset
+  # the engine replaces no rows under an offset for each category
+  category <- heldData(sampler)@offset.category.test
+  holdInterrupts({
+    if (!is.null(category)) {
+      bartcoreSamplerSetCategoryTestOffset(sampler, NULL)
+    }
+    data <- currentData(sampler)
+    if (!is.null(data@weights.test)) {
+      data <- putSlot(data, "weights.test", set$weights)
+    }
+    record <- set$record
+    if (keeps) {
+      installTestSet(
+        sampler,
+        ptr,
+        data,
+        set$x.test,
+        record$names,
+        record = record
+      )
+      offset <- category
+    } else {
+      installTestSet(
+        sampler,
+        ptr,
+        data,
+        set$x.test,
+        record$names,
+        if (!is.matrix(offset)) offset,
+        record
+      )
+    }
+    if (is.matrix(offset)) {
+      bartcoreSamplerSetCategoryTestOffset(sampler, offset)
+    }
+  })
+  invisible(NULL)
 }
 
 ## The at() object 'at' installed as the test rows of a sampler, evaluated in
 ## the rows it holds. 'offset.test' is theirs, one for all, one for each base
 ## row or one for each row, and left out it is the training rows' own, as
-## predict forms it. 'before' is a value of followedAt(), for rows made again:
-## only the expressions that read a variable changed since are evaluated,
-## and they keep the offset they had.
-installAtRows <- function(sampler, at, offset.test, before = NULL) {
-  offsetGiven <- !missing(offset.test)
-  keepOffset <- !is.null(before)
+## predict forms it.
+installAtRows <- function(sampler, at, offset.test) {
+  given <- if (!missing(offset.test)) list(offset.test)
   refuseAtFunctions(at)
-  ptr <- samplerPointer(sampler)
-  takeFlatSets(sampler, ptr)
+  takeFlatSets(sampler, samplerPointer(sampler))
   data <- currentData(sampler)
-  record <- before$record
-  periods <- record$periods
-  rowsOf <- function(data) {
-    atBaseOfData(
-      data,
-      samplerFields(sampler)$modelHeld@forests,
-      subjects = !is.null(periods),
-      what = "this sampler"
-    )
+  if (!is.null(dataCategoryOffset(data)) && !is.null(given[[1L]])) {
+    refuseFlatOffsetOnMultinomial(offset.test, "offset.test")
   }
-  base <- rowsOf(data)
-  # what is not read again needs no variable
-  isRead <- !vapply(base$pieces, `[[`, "", "kind") %in%
-    c(
-      if (offsetGiven || keepOffset) c("offset", "(offset)"),
-      if (is.null(data@weights.test)) "(weights)"
-    )
-  base$pieces <- base$pieces[isRead]
-  if (is.null(at$data)) {
-    refuseUnheldOffset(base, names(at$exprs))
+  weights <- if (is.null(at$data) && !is.null(data@weights.test)) {
+    dataWeights(data)
   }
-  resolved <- resolveAt(
-    at,
-    base = base,
-    last = record$settings,
-    changed = if (!is.null(before)) atChanged(rowsOf(before$data), base)
-  )
-  x.test <- codeTestRows(data, atPeriodRows(resolved$rows, periods))
-  isOwn <- resolved$base$own
-  new <- atRecord(
-    at,
-    resolved,
-    if (is.null(record)) !offsetGiven else record$offset
-  )
-  new["periods"] <- list(periods)
-  refuseUnheldAt(new)
-  n <- nrow(x.test)
-  category <- dataCategoryOffset(data)
-  if (!keepOffset && offsetGiven) {
-    if (!is.null(category) && !is.null(offset.test)) {
-      refuseFlatOffsetOnMultinomial(offset.test, "offset.test")
-    }
-    offset.test <- testOffsetPerRow(
-      atGivenOffset(offset.test, resolved$base, resolved$settings),
-      n
-    )
-  } else if (!keepOffset) {
-    offset.test <- if (isOwn && is.null(category)) {
-      atSamplerOffset(data, resolved)
-    }
-    if (length(offset.test) > 0L) {
-      offset.test <- rep_len(offset.test, n)
-    }
-    if (!is.null(data@offset.category.test)) {
-      # one of other rows, which would stop these
-      bartcoreSamplerSetCategoryTestOffset(sampler, NULL)
-      data <- currentData(sampler)
-    }
+  set <- samplerAtSet(sampler, data, at, given, weights)
+  refuseUnheldAt(set$record)
+  if (!is.null(given)) {
+    set$offset <- testOffsetPerRow(set$offset, nrow(set$x.test))
   }
-  if (!is.null(data@weights.test)) {
-    weights <- if (isOwn) {
-      atOwnWeights(dataWeights(data), resolved, dataWritten(data, "weights"))
-    }
-    data <- putSlot(
-      data,
-      "weights.test",
-      if (!is.null(weights)) rep_len(weights, n)
-    )
-  }
-  if (keepOffset) {
-    category <- data@offset.category.test
-    if (is.null(category)) {
-      installTestSet(sampler, ptr, data, x.test, new$names, record = new)
-      return(invisible(NULL))
-    }
-    # the engine replaces no rows under an offset for each category
-    holdInterrupts({
-      bartcoreSamplerSetCategoryTestOffset(sampler, NULL)
-      data <- putSlot(data, "offset.category.test", NULL)
-      installTestSet(sampler, ptr, data, x.test, new$names, record = new)
-      bartcoreSamplerSetCategoryTestOffset(sampler, category)
-    })
-    return(invisible(NULL))
-  }
-  installTestSet(
-    sampler,
-    ptr,
-    data,
-    x.test,
-    new$names,
-    offset.test,
-    record = new
-  )
-  if (offsetGiven) {
-    return(invisible(NULL))
-  }
-  if (!is.null(category) && isOwn) {
-    index <- rep(seq_len(new$n), length(new$labels))
-    category <- category[index, , drop = FALSE]
-    bartcoreSamplerSetCategoryTestOffset(sampler, category)
-  }
-  fields <- samplerFields(sampler)
-  # that none was given is not a statement that they have none
-  dataWritten(fields$dataHeld, "offset.test") <-
-    if (!is.null(offset.test)) "offset"
-  fields$testOffsetNoted <- !fields$testOffsetSaid
-  invisible(NULL)
-}
-
-## The offset of a sampler's stacked rows, its training rows' own. The sampler
-## may have been given another offset since its formula was read, so what the
-## settings change of it is added.
-atSamplerOffset <- function(data, resolved) {
-  base <- resolved$base
-  total <- atBaseOffset(dataOffset(data), base)
-  again <- atOffsetTouched(base, names(resolved$settings$slots))
-  settings <- resolved$settings
-  value <- atOwnOffset(data, total, base, settings, resolved$rows, NULL)
-  if (!any(again)) {
-    return(value)
-  }
-  # as the formula has it at the base rows, by the same code at one setting
-  settings$table <- settings$table[1L, , drop = FALSE]
-  here <- atBaseFrame(base, unlist(lapply(base$pieces[again], `[[`, "reads")))
-  here <- atOwnOffset(data, total, base, settings, here, NULL)
-  total <- rep_len(as.double(if (is.null(total)) 0 else total), base$n)
-  here <- rep_len(as.double(here), base$n)
-  if (identical(here, total)) value else value + (total - here)
-}
-
-atOffsetTouched <- function(base, set) {
-  kinds <- vapply(base$pieces, `[[`, "", "kind")
-  touchedPieces(base, set) & kinds %in% c("offset", "(offset)")
-}
-
-## Stops where at() changes the offset of a sampler's rows by a variable that the
-## sampler does not hold.
-refuseUnheldOffset <- function(base, set) {
-  again <- atOffsetTouched(base, set)
-  for (piece in base$pieces[again]) {
-    lacking <- setdiff(piece$reads, c(atBaseNames(base), set))
-    if (length(lacking) > 0L) {
-      stop(
-        "at() changes the offset ",
-        piece$text,
-        ", which reads '",
-        lacking[1L],
-        "', and the sampler does not hold that; give the test rows' offset ",
-        "too, with $setTestPredictorAndOffset(at(...), offset.test = )",
-        call. = FALSE
-      )
-    }
+  putAtSet(sampler, set)
+  if (is.null(given)) {
+    fields <- samplerFields(sampler)
+    # that none was given is not a statement that they have none
+    dataWritten(fields$dataHeld, "offset.test") <-
+      if (!is.null(set$offset) && !is.matrix(set$offset)) "offset"
+    fields$testOffsetNoted <- !fields$testOffsetSaid
   }
   invisible(NULL)
 }
@@ -608,11 +406,6 @@ refuseUnheldAt <- function(record) {
   )
 }
 
-## A test offset given beside at(), one for each row in the end.
-atGivenOffset <- function(value, base, settings) {
-  atPerRow(value, base, settings, grid = TRUE)
-}
-
 ## What a sampler needs to make its test rows again after its predictors change:
 ## the record and the data before it, or NULL where its test rows are not at()
 ## settings of the training rows.
@@ -635,12 +428,56 @@ followedAt <- function(sampler) {
   list(record = record, data = currentData(sampler))
 }
 
-## Makes a sampler's at() test rows again after a change of its predictors. They
-## keep the offset they have.
+## The test set that a sampler's at() rows, followedAt()'s 'before', are at the
+## training rows of 'data'; NULL where those are what they were. Only the
+## expressions that read a variable changed since are evaluated, and the rows
+## keep the offset they had.
+followedSet <- function(sampler, before, data) {
+  if (is.null(before) || sameHeldPredictors(NULL, before$data, data)) {
+    return(NULL)
+  }
+  record <- before$record
+  reads <- unique(unlist(record$settings$reads))
+  same <- vapply(reads, sameHeldPredictors, NA, before$data, data)
+  set <- samplerAtSet(
+    sampler,
+    data,
+    record$at,
+    offset.test = list(NULL),
+    weights = if (!is.null(data@weights.test)) dataWeights(data),
+    periods = record$periods,
+    last = record$settings,
+    changed = reads[!same]
+  )
+  set$record$offset <- record$offset
+  set
+}
+
+## Whether two data objects of one sampler hold the same predictors, or the same
+## values of the one named 'name'.
+sameHeldPredictors <- function(name, before, after) {
+  column <- function(data) {
+    frame <- unclass(data@model.frame)
+    if (identical(data@layout$kind, "matrix")) {
+      x <- frame[[data@layout$column]]
+      return(if (is.null(name)) x else x[, name])
+    }
+    if (is.null(name)) {
+      attributes(frame) <- list(names = names(frame))
+      list(frame, data@x.sparse)
+    } else if (name %in% names(frame)) {
+      frame[[name]]
+    } else {
+      list(data@x.sparse)
+    }
+  }
+  identical(column(before), column(after))
+}
+
+## Makes a sampler's at() test rows again after a change of its predictors that
+## has been made; where they cannot be, it is left with none.
 followAtRows <- function(sampler, before) {
-  if (
-    is.null(before) || sameEnginePredictors(before$data, currentData(sampler))
-  ) {
+  if (is.null(before)) {
     return(invisible(NULL))
   }
   # test rows that are not those of the training rows held now are not kept
@@ -655,7 +492,12 @@ followAtRows <- function(sampler, before) {
     }
   )
   withCallingHandlers(
-    installAtRows(sampler, before$record$at, before = before),
+    {
+      set <- followedSet(sampler, before, currentData(sampler))
+      if (!is.null(set)) {
+        putAtSet(sampler, set, keeps = TRUE)
+      }
+    },
     error = function(e) {
       stop(
         "the predictors were changed, but the test rows could not be made ",
@@ -668,6 +510,9 @@ followAtRows <- function(sampler, before) {
   followed <- TRUE
   invisible(NULL)
 }
+
+## The data without the record: its test rows, if any, are rows like any other.
+dropAt <- function(data) putSlot(data, "test.at", NULL)
 
 ## The data about to replace a sampler's, with the settings of their rows as
 ## test rows where the sampler's are those of the rows it has and the new data
@@ -698,52 +543,40 @@ withFollowedRows <- function(sampler, data, given) {
     held,
     model@forests,
     subjects = !is.null(periods),
-    getData = if (dataKeepsFrame(given)) function() list(given@frame),
+    read = if (dataKeepsFrame(given)) atSourceReader(given@frame, held),
     what = "the new data"
   )
-  resolved <- resolveAt(record$at, base)
-  new <- atRecord(record$at, resolved, record$offset)
-  new["periods"] <- list(periods)
-  x.test <- codeTestRows(data, atPeriodRows(resolved$rows, periods))
-  n <- nrow(x.test)
-  category <- dataCategoryOffset(data)
-  isSame <- n == dataNumTestRows(old)
+  counts <- dataCounts(data)
+  set <- atTestSet(
+    record$at,
+    held,
+    base,
+    if (!record$offset) list(NULL),
+    if (is.null(counts) || ncol(counts) == 2L) dataWeights(data),
+    periods = periods
+  )
+  x.test <- codeTestRows(data, atPeriodRows(set$rows, periods))
+  data@weights.test <- set$weights
   written <- NULL
-  if (!record$offset) {
+  if (record$offset) {
+    if (is.matrix(set$offset)) {
+      data@offset.category.test <- set$offset
+    } else {
+      data@offset.test <- set$offset
+      written <- if (!is.null(set$offset)) "offset"
+    }
+  } else {
+    if (nrow(x.test) == dataNumTestRows(old)) {
+      data@offset.test <- old@offset.test
+      data@offset.category.test <- old@offset.category.test
+    }
     if (identical(dataWritten(old, "offset.test"), "none")) {
       written <- "none"
     }
-    offset <- if (isSame) old@offset.test
-    if (isSame) {
-      data@offset.category.test <- old@offset.category.test
-    }
-  } else if (is.null(category)) {
-    offset <- atOwnOffset(
-      held,
-      dataOffset(data),
-      base,
-      resolved$settings,
-      resolved$rows,
-      NULL
-    )
-    offset <- if (length(offset) > 0L) rep_len(offset, n)
-    written <- if (!is.null(offset)) "offset"
-  } else {
-    offset <- NULL
-    data@offset.category.test <- atStacked(category, resolved)
   }
-  data@offset.test <- offset
   dataWritten(data, "offset.test") <- written
-  counts <- dataCounts(data)
-  if (is.null(counts) || ncol(counts) == 2L) {
-    weights <- atOwnWeights(
-      dataWeights(data),
-      resolved,
-      dataWritten(data, "weights")
-    )
-    data@weights.test <- if (!is.null(weights)) rep_len(weights, n)
-  }
-  setDataRowNames(putAtRows(data, x.test, new), "test", new$names)
+  data <- putAtRows(data, x.test, set$record)
+  setDataRowNames(data, "test", set$record$names)
 }
 
 ## 'data' with the test rows of 'subjects', data of a hazard fit's subjects,
@@ -755,35 +588,20 @@ withSubjectTestRows <- function(data, subjects) {
   data
 }
 
-sameEnginePredictors <- function(before, after) {
-  identical(dataPredictors(before), dataPredictors(after))
-}
-
-## The variables whose values differ between two bases of the same data.
-atChanged <- function(before, after) {
-  names <- union(atBaseNames(before), atBaseNames(after))
-  same <- vapply(
-    names,
-    function(name) {
-      name %in%
-        atBaseNames(before) &&
-        name %in% atBaseNames(after) &&
-        identical(atBaseColumn(before, name), atBaseColumn(after, name))
-    },
-    NA
-  )
-  names[!same]
-}
-
 ## An offset for the rows of a sampler's at() test set, one for each row in the
-## end, by its record.
+## end, by its record. A hazard fit's base rows are at each of its periods, which
+## go slowest among the rows and run before the settings here.
 atRecordOffset <- function(value, record) {
   if (is.null(record)) {
     return(value)
   }
-  # a hazard fit's base rows are at each of its periods
-  base <- list(n = record$n * max(1L, record$periods))
-  atGivenOffset(value, base, list(table = matrix(0L, length(record$labels))))
+  K <- max(1L, record$periods)
+  V <- length(record$labels)
+  value <- atPerRow(value, record$n * K, V, grid = TRUE)
+  if (K > 1L && length(value) == record$n * K * V) {
+    value <- as.vector(aperm(array(value, c(record$n, K, V)), c(1L, 3L, 2L)))
+  }
+  value
 }
 
 ## The data with its at() test rows' offset noted as one that was given.
@@ -798,51 +616,27 @@ atOffsetGiven <- function(data) {
 
 ## $predict at an at() object.
 predictAtSampler <- function(sampler, at, offset.test, n.threads) {
-  offsetGiven <- !missing(offset.test)
-  data <- currentData(sampler)
-  base <- atBaseOfData(
-    data,
-    samplerFields(sampler)$modelHeld@forests,
-    what = "this sampler"
-  )
-  kinds <- vapply(base$pieces, `[[`, "", "kind")
-  base$pieces <- base$pieces[
-    !kinds %in% c(if (offsetGiven) c("offset", "(offset)"), "(weights)")
-  ]
-  if (is.null(at$data)) {
-    refuseUnheldOffset(base, names(at$exprs))
-  }
-  resolved <- resolveAt(at, base)
-  isOwn <- resolved$base$own
-  category <- dataCategoryOffset(data)
-  value <- if (!offsetGiven) {
-    if (!isOwn) {
-      NULL
-    } else if (is.null(category)) {
-      atSamplerOffset(data, resolved)
-    } else {
-      atStacked(category, resolved)
-    }
-  } else if (samplerCarriesCounts(sampler)) {
-    atPerRow(offset.test, resolved$base, resolved$settings)
-  } else {
-    atGivenOffset(offset.test, resolved$base, resolved$settings)
-  }
-  result <- predictCodedTest(
-    sampler,
-    codeTestRows(data, resolved$rows),
-    value,
-    n.threads
-  )
-  if (!offsetGiven && !isOwn) {
+  given <- if (!missing(offset.test)) list(offset.test)
+  set <- samplerAtSet(sampler, currentData(sampler), at, given)
+  result <- predictCodedTest(sampler, set$x.test, set$offset, n.threads)
+  if (is.null(given) && !set$base$own) {
     warnPredictOffsetMissing(sampler)
   }
-  record <- atRecord(at, resolved, TRUE)
   if (is.list(result)) {
-    lapply(result, atSettingsMargin, record, first = TRUE, last = FALSE)
+    lapply(result, atSettingsMargin, set$record, first = TRUE, last = FALSE)
   } else {
-    atSettingsMargin(result, record, first = TRUE, last = FALSE)
+    atSettingsMargin(result, set$record, first = TRUE, last = FALSE)
   }
+}
+
+## $samplePriorPredictive at an at() object, the settings the last margin.
+priorAtSampler <- function(sampler, at, offset.test, ...) {
+  # NULL is the offset left out here
+  given <- if (!is.null(offset.test)) list(offset.test)
+  set <- samplerAtSet(sampler, currentData(sampler), at, given)
+  result <- drawPriorPredictive(sampler, set$rows, set$offset, ...)
+  trailing <- length(dim(result)) - 2L
+  atSettingsMargin(result, set$record, trailing = trailing)
 }
 
 ## A run's draws with the test rows' margin parted into the base rows and the
@@ -902,7 +696,8 @@ atTrailing <- function(fit, name) {
 }
 
 ## A packaged fit with the test rows' margin of its elements parted into the
-## base rows and the settings, where 'record' is one of at() rows.
+## base rows and the settings, where 'record' is one of at() rows. Its class
+## comes first of the fit's, for what is read of those results.
 withAtTest <- function(fit, record) {
   if (is.null(record)) {
     return(fit)
@@ -918,6 +713,7 @@ withAtTest <- function(fit, record) {
   })
   fit$row.names.test <- atRowNames(layout)
   fit$at.test <- layout
+  class(fit) <- c("bartAtTest", class(fit))
   fit
 }
 
@@ -935,103 +731,56 @@ withAtElements <- function(fit, change) {
   fit
 }
 
-## The fit as it is for the stacked rows, which its methods read.
-withoutAtTest <- function(fit) {
-  layout <- fit[["at.test"]]
-  if (is.null(layout)) {
-    return(fit)
+## extract and fitted of such a fit: at the test rows what the method of the
+## fit's own class gives for the stacked rows, with the settings' margin.
+extract.bartAtTest <- function(object, ...) atTestRead(extract, object, ...)
+
+fitted.bartAtTest <- function(object, ...) {
+  atTestRead(fitted, object, ..., first = TRUE)
+}
+
+## 'first' says that the rows' margin is the first of what 'generic' gives, and
+## 'offset' may have a value for each base row.
+atTestRead <- function(generic, object, ..., offset = NULL, first = FALSE) {
+  layout <- object[["at.test"]]
+  class(object) <- setdiff(class(object), "bartAtTest")
+  # the methods' arguments after the fit, by name or place
+  asked <- function(type = NULL, sample = NULL, ...) list(type, sample)
+  asked <- asked(...)
+  read <- if (is.null(offset)) {
+    generic
+  } else {
+    function(...) generic(..., offset = offset)
   }
-  fit <- withAtElements(fit, function(x, first, trailing) {
+  if (!identical(asked[[2L]], "test")) {
+    return(read(object, ...))
+  }
+  if (!is.null(offset)) {
+    offset <- atPerRow(offset, layout$n, length(layout$labels), grid = TRUE)
+  }
+  object <- withAtElements(object, function(x, first, trailing) {
     atStackedMargin(x, layout, first, trailing)
   })
-  fit["at.test"] <- fit["row.names.test"] <- NULL
-  fit
-}
-
-## atSettingsMargin undone: the stacked rows in the place of the base rows, and
-## no margin for the settings.
-atStackedMargin <- function(x, at, first = FALSE, trailing = 0L) {
-  d <- dim(x)
-  dn <- dimnames(x)
-  V <- length(at$labels)
-  K <- if (is.null(at$periods)) 1L else at$periods
-  ndim <- length(d) - 1L
-  margin <- if (first) 1L else ndim - trailing
-  before <- seq_len(margin - 1L)
-  after <- seq_len(ndim - margin) + margin
-  rows <- d[margin]
-  dimnames(x) <- NULL
-  dim(x) <- c(d[before], rows / K, if (K > 1L) K, d[after], V)
-  shift <- as.integer(K > 1L)
-  order <- c(
-    before,
-    margin,
-    ndim + shift + 1L,
-    if (K > 1L) margin + 1L,
-    after + shift
-  )
-  if (is.unsorted(order)) {
-    x <- aperm(x, order)
-  }
-  if (ndim == 1L) {
-    dim(x) <- NULL
-    return(x)
-  }
-  dim(x) <- c(d[before], rows * V, d[after])
-  if (!is.null(dn)) {
-    names <- dn[seq_len(ndim)]
-    names[margin] <- list(NULL)
-    if (!all(vapply(names, is.null, NA))) {
-      dimnames(x) <- names
-    }
-  }
-  x
-}
-
-## Whether extract and fitted, asked for 'sample', read test rows that are at()
-## settings.
-readsAtTest <- function(object, sample) {
-  !is.null(object[["at.test"]]) &&
-    is.character(sample) &&
-    identical(sample[1L], "test")
-}
-
-## What 'method' of the generic called in 'call' gives for the stacked test
-## rows, with the settings' margin. 'first' says that the rows' margin is the
-## first of the result.
-atTestRead <- function(method, object, call, env, type, first = FALSE) {
-  layout <- object[["at.test"]]
-  if (identical(type, "survival")) {
+  object["at.test"] <- object["row.names.test"] <- NULL
+  result <- read(object, ...)
+  isSurvival <- identical(asked[[1L]], "survival")
+  if (isSurvival) {
     # a curve for each subject, over the periods
     layout["periods"] <- list(NULL)
   }
-  # evaluated under the names it was written with, which its errors show
-  here <- new.env(parent = env)
-  if (!is.symbol(call$object)) {
-    call$object <- quote(object)
-  }
-  assign(as.character(call$object), withoutAtTest(object), envir = here)
-  if (!is.symbol(call[[1L]])) {
-    call[[1L]] <- quote(extract)
-  }
-  assign(as.character(call[[1L]]), method, envir = here)
-  if (!is.null(call[["offset"]])) {
-    call$offset <- atRecordOffset(eval(call$offset, env), layout)
-  }
-  result <- eval(call, here)
-  d <- dim(result)
-  levels <- object[["levels"]]
+  d <- if (is.null(dim(result))) length(result) else dim(result)
+  labels <- dimnames(result)[[length(d)]]
   hasCategories <- !first &&
-    !is.null(levels) &&
-    identical(dimnames(result)[[length(d)]], as.character(levels))
+    !is.null(labels) &&
+    identical(labels, as.character(object[["levels"]]))
   trailing <- if (hasCategories) 1L else 0L
-  rows <- if (is.null(d)) {
-    length(result)
-  } else {
-    d[if (first) 1L else length(d) - trailing]
-  }
-  K <- if (is.null(layout$periods)) 1L else layout$periods
-  if (rows != layout$n * length(layout$labels) * K) {
+  rows <- layout$n * length(layout$labels) * max(1L, layout$periods)
+  rows <- as.integer(rows)
+  if (!identical(d[if (first) 1L else length(d) - trailing], rows)) {
+    # a type with no value for each row is as it is
+    if (!isSurvival) {
+      return(result)
+    }
     stop(
       "'na.action' leaves out test rows, and those of at() are ",
       "kept for every setting; use na.action = na.pass",
@@ -1047,24 +796,7 @@ testRowsText <- function(fit, n) {
   if (is.null(layout)) {
     return(as.character(n))
   }
-  V <- length(layout$labels)
   # a number for each period of a hazard fit's subjects
-  n <- layout$n * (if (is.null(layout$periods)) 1L else layout$periods)
-  paste0(n, " at ", V, " setting", if (V != 1L) "s")
-}
-
-## The rows of the at() test set that a data object holds with their values, as
-## resolveAt() gives them, with the variables named in 'read' among them. No
-## expression of at() is evaluated again. 'source' is the data as given.
-atHeldRows <- function(data, read = NULL, source = NULL) {
-  record <- dataAt(data)
-  data <- samplerFrameData(dropAt(data))
-  base <- atBaseOfData(data, getData = function() list(source))
-  if (!is.null(record$at$data)) {
-    base <- atBaseOfRows(record$at, base)
-  }
-  base$found <- record$held
-  read <- intersect(read, c(atBaseNames(base), base$others))
-  rows <- stackAtRows(base, record$settings, read)
-  list(base = base, settings = record$settings, rows = rows, data = data)
+  n <- layout$n * max(1L, layout$periods)
+  paste(n, "at", settingCount(length(layout$labels)))
 }

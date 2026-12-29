@@ -1079,9 +1079,7 @@ samplerFrameData <- function(block, hazard = FALSE, labels = character()) {
   )
   layout$hazard <- hazard
   layout$bases <- held$layout
-  out <- holdModelFrame(block, frame, built$sparse, built$record, layout)
-  record <- dataAt(block)
-  if (is.null(record)) out else putAtRows(out, dataTestRows(block), record)
+  holdModelFrame(block, frame, built$sparse, built$record, layout)
 }
 
 ## The forests' names in the columns of a sampler's frame: each one's label,

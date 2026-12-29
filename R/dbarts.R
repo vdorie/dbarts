@@ -2538,12 +2538,11 @@ leafCovariateMap <- function(prior, donorPrior, donorColumns) {
 drawPriorPredictive <- function(
   sampler,
   x.test,
+  offset.test,
   n.samples,
   type = c("ev", "ppd"),
-  offset.test,
   n.threads
 ) {
-  refuseAt(x.test, "'x.test' takes the rows themselves here, not at()")
   if (samplerCarriesAmplitudes(sampler)) {
     stop(
       "samplePriorPredictive does not support a sampler of several forests: ",
@@ -4428,14 +4427,8 @@ dbartsSampler <- setRefClass(
       if (is.na(n.samples) || n.samples <= 0L) {
         stop("'n.samples' must be a positive integer")
       }
-      drawPriorPredictive(
-        .self,
-        x.test,
-        n.samples,
-        type,
-        offset.test,
-        n.threads
-      )
+      draw <- if (isAt(x.test)) priorAtSampler else drawPriorPredictive
+      draw(.self, x.test, offset.test, n.samples, type, n.threads)
     },
     growFromRoot = function(n.sweeps = 2L, updateState = NULL) {
       "Builds an initial forest by XBART-style grow-from-root (He, Yalov and Hahn 2019) as a warm start, running n.sweeps grow sweeps in place; the exact MCMC sampler owns the forest once run() begins. Constant-leaf models only. See ?dbartsSampler."
@@ -4485,10 +4478,11 @@ dbartsSampler <- setRefClass(
             C_dbarts_deepCopy,
             dataPredictors(data)
           )
-          if (dataHasTestRows(data) && is.null(dataAt(data))) {
-            dataTestRows(newData) <- .Call(
-              C_dbarts_deepCopy,
-              dataTestRows(data)
+          if (dataHasTestRows(data)) {
+            newData <- putAtRows(
+              newData,
+              .Call(C_dbarts_deepCopy, dataTestRows(data)),
+              dataAt(data)
             )
           }
           samplerFromOwnData(control, model, newData)
@@ -4849,7 +4843,11 @@ dbartsSampler <- setRefClass(
     ) {
       "Sets the data object for the sampler to a new one; the data of a sampler of several forests are taken as rows, the bases and their records dropped, as dbarts() reads them. A hazard sampler also takes data built from a Surv response, spreading its subjects onto the sampler's own periods as dbarts() does at creation; a time past the last period leaves its subject at risk through every period with no event. A hazard sampler refuses a hand-built person-period matrix whose last column is not named period, at setData and at creation; give it survival data, or fit the rows with family = \"binomial\", the period a predictor. A cut count or quantile rule the object states wins, and the sampler derives by it from then on; one carrying cutPoints brings the count and rule that made them, an unstated rule reading as even; one stating neither keeps the sampler's, as updateCutPoints = \"none\" does whatever it states. Preserves the sigma slot and the level tables: columns are matched by name, the names being the sampler's in any order and any other refused, as predict refuses them, while a matrix with no column names is read by position with no message, as is any data handed to a sampler with none, whose record then takes the data's names, which predict needs; a factor is read by label against the levels the sampler was created with, so fewer levels, another order and declared levels no row holds are taken, while a row at a label the sampler never had, or a factor column of bare numbers, is refused. A factor whose labels were changed on purpose is relabeled to the sampler's labels with levels<- first, or given to a new sampler. The cut points, the response range and a linear leaf's covariate standardization each follow updateCutPoints, updateScale and updateStandardization where given: \"position\", \"value\" or TRUE derive the value from the new data, and \"none\" or FALSE keep the sampler's. Left NULL, a value the data object records (its cutPoints, response.range and standardization slots, which the sampler writes into its own data) is used, and one it does not record is derived, except the response range, which the sampler keeps, as setResponse does; so setData(sampler$data) keeps every derived value, and a fresh dbartsData() derives the cut points and the standardization and keeps the response range, which 0.9-34 derived again. A derived standardization is read over the new data's rows in the likelihood, over every row where fewer than two are in (subjects, for a hazard fit, whose rows must hold each subject's together at periods 1, 2, 3 and on, as dbarts() expands them) or the response's scale is read from every row, and refused where two or more rows in hold one value of a leaf covariate, or values whose spread about their center is under 64 times machine precision of their size; FALSE keeps the sampler's. A probit, ordinal or nbinom sampler's 0/1 weights ride the data object, so setData(sampler$data) keeps the rows of weight 0 out; a mask set by setActiveRows is a column of the sampler's data, so setData(sampler$data) keeps it, its scale read over the rows kept where the call derives it; data made by dbartsData carry none and clear it, the rows possibly changing. A multinomial sampler takes data carrying its n x K count matrix, built with dbartsData(x, counts = ), or a factor (or character) response read as one trial per row, the number of rows free, and refuses data carrying neither; the columns, or the labels, are matched by name to the sampler's categories as setResponse matches them, a label the sampler lacks refused by name, the category offsets the data carry put in the same order, and weights or a category offset the data leave out are cleared. Its trees are kept, fitted to the old counts, and its record of how the response was written is the new data's, so after data built from counts draws from the response's distribution come back as counts, and after a factor as categories. Saved draws are rewritten so that they predict what they did. updateState follows control@updateState: NULL, its default, resolves to the control's setting, and an explicit TRUE or FALSE overrides it - the same rule run() applies. It keeps the trees, the ordinal cutpoints, the Student-t degrees of freedom and the negative-binomial shape; a logistic or nbinom sampler keeps each row's latent where the number of rows is unchanged, and otherwise the latents start as creation does (an ordinal or negative-binomial sampler from the kept cutpoints or shape). This draws nothing; the next sweep draws the augmentation variables against the change. A larger sampler that changes data between sweeps is exact when it updates its own unknowns given the latents or with them integrated out, those that read the latents first, since from a change between sweeps on every sweep draws every row's latent afresh, at any weight (control@freshLatentsAfterChange; ?dbartsSampler says when it is safe to turn off); one that reads the latents while targeting the conditional without them is not exact in any order (see ?dbarts-embedding)."
       updateState <- checkUpdateState(updateState)
-      refuseAt(newData, "'newData' takes a data object, not at()")
+      refuseAt(
+        newData,
+        "'newData' takes a data object, not at(); at() states test rows, for ",
+        "$setTestPredictor() and $predict()"
+      )
       given <- newData
       newData <- resolveDataObject(newData)
       # text is refused as dbarts() refuses it at creation
@@ -5305,10 +5303,9 @@ dbartsSampler <- setRefClass(
       # read first: a value computed from the sampler can write its data
       refuseAt(
         x,
-        "'x' takes the training rows' own values; at() states test rows, for ",
-        "$setTestPredictor() and $predict()"
+        "'x' takes the training rows' own values, not at(); at() states test ",
+        "rows, for $setTestPredictor() and $predict()"
       )
-      before <- followedAt(.self)
 
       result <- bartcoreSamplerSetPredictor(
         .self,
@@ -5319,7 +5316,6 @@ dbartsSampler <- setRefClass(
         updateStandardization = updateStandardization,
         store = storeAsked(updateState, control)
       )
-      followAtRows(.self, before)
       # raised last: a warning turned into an error leaves the record and the
       # stored state the update's
       warnScaleKept(!is.null(result$kept), result$kept, units = result$units)
