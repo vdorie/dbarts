@@ -3112,10 +3112,11 @@ storeTerms <- function(terms, data, keepsEnvironment = FALSE) {
 
 ## A formula fit's design with its predictor terms, and beside them the training
 ## rows' values of the variables outside the data, which a reader of the fit's
-## own rows takes (outsideValues).
-takeTerms <- function(x, terms) {
+## own rows takes (outsideValues). 'frame' has the predictors it was made from.
+takeTerms <- function(x, terms, frame) {
   attr(x, "outside.values") <- attr(terms, "training")
   attr(terms, "training") <- NULL
+  attr(terms, "needs")$computed <- computedColumns(x, terms, frame)
   attr(x, "terms") <- terms
   x
 }
@@ -3146,24 +3147,8 @@ outsideValues <- function(data) {
   values
 }
 
-## Puts in a sampler the data 'data', whose predictors replaced its own, with
-## those values, and those the bases keep (fitBasisRecords), for at() alone where
-## they are still the rows' (withoutChangedValues). 'columns' are the engine's
-## that were replaced, NULL for all.
-putNewPredictors <- function(sampler, data, columns = NULL) {
-  fields <- samplerFields(sampler)
-  model <- fields$modelHeld
-  putHeldData(
-    sampler,
-    withoutChangedValues(data, heldData(sampler), model@forests, columns)
-  )
-  forests <- withoutTraining(model@forests)
-  if (!identical(forests, model@forests)) {
-    model@forests <- forests
-    fields$modelHeld <- model
-  }
-}
-
+## The forests without the values that their bases keep of variables outside the
+## data (fitBasisRecords), for a sampler's new predictors.
 withoutTraining <- function(forests) {
   lapply(forests, function(forest) {
     if (length(forest@basis.term$training) > 0L) {
@@ -6800,7 +6785,8 @@ dbartsData <- function(
       withLiftedVariables(
         predictorTerms(modelTerms, if (!dataIsMissing) data),
         lifted
-      )
+      ),
+      predictorFrame
     )
 
     if (!testIsMissing) {
@@ -6953,8 +6939,7 @@ dbartsData <- function(
       # on by bart()'s multinomial door carries its terms
       # (extractMultinomialFormulaData)
       termTemplates <- columnTemplates(x)
-      x <- makeModelMatrix(x)
-      x <- takeTerms(x, attr(formula, "dbartsTerms"))
+      x <- takeTerms(makeModelMatrix(x), attr(formula, "dbartsTerms"), x)
       frameColumns <- attr(formula, "dbartsColumns")
     } else if (!isS4(x) && !inherits(x, "dbartsMixedMatrix")) {
       for (attributeName in names(attributes(formula))) {

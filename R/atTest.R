@@ -376,13 +376,16 @@ refuseLostColumn <- function(sampler, before, x, column) {
     predictors <- dataPredictors(before$data)
     predictors <- installPredictorColumns(predictors, NULL, column, x)
     data <- absorbPredictors(before$data, predictors, column)
+    changed <- changedReads(before$data, data, column)
+    data <- withoutChangedValues(data, before$forests, changed)
     followedSet(sampler, before, data)
   }
   invisible(NULL)
 }
 
 ## The test set that a sampler's at() rows, followedAt()'s 'before', are at the
-## training rows of 'data'; NULL where those are what they were. Only the
+## training rows of 'data', which keep no value of a variable that changed
+## (withoutChangedValues); NULL where those are what they were. Only the
 ## expressions that read a variable changed since are evaluated, and the rows
 ## keep the offset and the weights they had.
 followedSet <- function(sampler, before, data) {
@@ -396,7 +399,7 @@ followedSet <- function(sampler, before, data) {
   reads <- unique(as.character(unlist(record$settings$reads)))
   set <- samplerAtSet(
     sampler,
-    withoutChangedValues(data, before$data, before$forests),
+    data,
     record$at,
     offset.test = list(NULL),
     periods = record$periods,
@@ -410,8 +413,8 @@ followedSet <- function(sampler, before, data) {
 }
 
 ## Whether two data objects of one sampler hold the same predictors, or the same
-## values of the one named 'name'. One that they do not hold has the values it had
-## unless a column that is computed of it changed or its values are kept no more.
+## values of the one named 'name'. One that no column has is what it was while its
+## values are kept.
 sameHeldPredictors <- function(name, before, after) {
   lost <- setdiff(names(keptValues(before)), names(keptValues(after)))
   if (if (is.null(name)) length(lost) > 0L else name %in% lost) {
@@ -424,7 +427,7 @@ sameHeldPredictors <- function(name, before, after) {
     c(names(before@model.frame), sparsePredictorNames(before))
   }
   if (!is.null(name) && name %not_in% held) {
-    return(is.null(changedReads(name, before, after)))
+    return(TRUE)
   }
   column <- function(data) {
     frame <- unclass(data@model.frame)

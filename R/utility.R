@@ -1586,6 +1586,15 @@ emittedLevels <- function(counts) {
   if (length(present) == 2L) present[2L] else present
 }
 
+## The number of columns that each term of a design of indicators has, from its
+## "drop" attribute: a factor's count of rows at each level, or for each column
+## of another term whether it was left out.
+indicatorWidths <- function(drop) {
+  vapply(drop, FUN.VALUE = 0L, USE.NAMES = FALSE, function(entry) {
+    if (is.integer(entry)) length(emittedLevels(entry)) else sum(!entry)
+  })
+}
+
 ## The dense design, with no use of Matrix: sparse columns made dense, a
 ## column 'varTypes' marks a factor expanded from its codes as the indicators
 ## route expands one, and NAs mean-imputed, an indicator's at its level's
@@ -1641,9 +1650,7 @@ sparseSigmaDesign <- function(x) {
   # came from, a factor's being its per-level row counts
   drop <- attr(x, "drop")
   emitted <- lapply(drop, function(e) if (is.integer(e)) emittedLevels(e))
-  widths <- unlist(lapply(seq_along(drop), function(k) {
-    if (is.integer(drop[[k]])) length(emitted[[k]]) else sum(!drop[[k]])
-  }))
+  widths <- indicatorWidths(drop)
   factorOf <- if (sum(widths) == p) {
     rep.int(seq_along(drop), widths)
   } else {

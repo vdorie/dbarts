@@ -167,9 +167,9 @@ refuseAtAsData <- function(formula, data) {
 ##  refused   the variables that may not, by name, with why
 ##  others    names beside those held that the data had or the fit reads
 ##  recover   a function of the name of a variable not held that gives its
-##            values, or NULL; 'found' holds those looked for, and 'instead'
-##            ends the message on one that is not to be had, NULL for the ways
-##            there are at any rows; 'by' is what the message says needs it
+##            values, or NULL; 'instead' ends the message on one that is not
+##            to be had, NULL for the ways there are at any rows; 'by' is what
+##            the message says needs it
 ##  unread    the names of variables that have a value for each row and that no
 ##            row of the fit's made its terms read, as other values may
 ##  own       whether these are the data object's rows; where not, 'fitted' is
@@ -265,10 +265,6 @@ atBaseOfData <- function(
   })
   names(tables) <- names(columns)
   kept <- keptValues(data, forests)
-  weights <- pieces[["(weights)"]]
-  if (identical(weights$text, weights$reads)) {
-    kept[weights$text] <- list(dataWeights(data))
-  }
   numUnits <- if (is.null(units$of)) n else max(units$of)
   isEach <- !vapply(lapply(kept, atKeptRows, data, numUnits), is.null, NA)
   base <- list2env(
@@ -284,7 +280,6 @@ atBaseOfData <- function(
       uses = uses,
       refused = refused,
       others = setdiff(c(data@frame.columns, uses), names(columns)),
-      found = list(),
       unread = setdiff(names(kept)[isEach], uses),
       what = what,
       by = "at()",
@@ -336,12 +331,13 @@ atKeptRows <- function(value, data, n) {
 ## that are no column of the rows, by name: those a formula read in what it
 ## computes (withReadValues), and those from outside its data.
 keptValues <- function(data, forests = list()) {
-  c(
+  values <- c(
     recordedSlot(data, "read.values"),
     predictorAttr(data, "outside.values"),
     dataWritten(data, "offset")$training,
     do.call(c, lapply(forests, function(f) f@basis.term$training))
   )
+  values[!duplicated(names(values))]
 }
 
 ## The names of a formula's variables that are predictors as they are; the
@@ -421,78 +417,120 @@ withBasisValues <- function(data, reads, source) {
 }
 
 ## The variables read for the predictors of a data object, its offset and its
-## weights, and those of a count's trials where a predictor changes them. Weights
-## that are a variable as it is are its values.
+## weights, and those of a count's trials where a predictor changes them.
 variablesRead <- function(data, trials.response) {
   pieces <- atPieces(data, list(), trials.response)
   reads <- lapply(pieces, `[[`, "reads")
   trials <- reads[["(trials)"]]
-  if (identical(pieces[["(weights)"]]$text, reads[["(weights)"]])) {
-    reads[["(weights)"]] <- NULL
-  }
   reads <- unlist(reads[names(reads) != "(trials)"])
   if (any(trials %in% reads)) c(reads, trials) else reads
 }
 
-## The data, whose predictors were those of 'before', without the values kept of a
-## variable from which a column that has changed was computed: the column no
-## longer tells the variable. 'columns' are the engine's that were replaced, NULL
-## for all.
-withoutChangedValues <- function(data, before, forests, columns = NULL) {
+## What a sampler is to hold of new predictors, given the data with them in and
+## the variables 'changed' that those it holds kept are no longer: the data and
+## the model's forests, without what model.frame() reads again for the rows that
+## were there (outsideValues), and with those of the variables kept for at() that
+## are still the rows'. It is worked out before the engine is given anything, so
+## that nothing can stop between the two (putNewPredictors).
+newPredictors <- function(sampler, data, changed) {
+  forests <- samplerFields(sampler)$modelHeld@forests
+  data <- withoutChangedValues(data, forests, changed)
+  list(data = data, forests = withoutTraining(forests))
+}
+
+putNewPredictors <- function(sampler, new) {
+  fields <- samplerFields(sampler)
+  model <- fields$modelHeld
+  fields$dataHeld <- new$data
+  if (!identical(new$forests, model@forests)) {
+    model@forests <- new$forests
+    fields$modelHeld <- model
+  }
+}
+
+## The data with the values kept of variables but those of 'changed'.
+withoutChangedValues <- function(data, forests, changed) {
   values <- keptValues(data, forests)
   if (length(values) == 0L) {
     return(data)
   }
-  changed <- changedReads(names(values), before, data, columns)
   values <- values[names(values) %not_in% changed]
-  putReadValues(data, values)
-}
-
-## The same without those that differ from what 'x', the data frame or the list
-## of a sampler's new predictors, has of a variable that they read: a column may
-## be the same for both, as that of I(x > 2).
-withoutOtherValues <- function(data, x) {
-  values <- keptValues(data)
-  given <- intersect(columnsRead(predictorAttr(data, "terms")), names(x))
-  isSame <- vapply(names(values), FUN.VALUE = NA, function(name) {
-    name %not_in% given || identical(values[[name]], .subset2(x, name))
-  })
-  if (all(isSame)) data else putReadValues(data, values[isSame])
-}
-
-## The data with 'values' as all that they keep of the variables that their
-## predictors read.
-putReadValues <- function(data, values) {
   data <- putSlot(data, "read.values", if (length(values) > 0L) values)
   layout <- data@layout
   layout$coding$outside.values <- NULL
   putSlot(data, "layout", layout)
 }
 
-## Those of the variables 'names' from which a column was computed that is not
-## the same in two data objects of one sampler, compared as the engine has them
-## so that values waiting to be written stay so (deferColumns).
-changedReads <- function(names, before, after, columns = NULL) {
-  terms <- predictorAttr(after, "terms")
-  layout <- after@layout
-  source <- if (identical(layout$kind, "columns")) {
-    layout$names
+## The engine's columns that a formula's predictor terms compute, 'columns', and
+## the variables each reads, 'reads', NULL for none: what a change of a column
+## tells of the variables. 'frame' has a column for each term, from which the
+## design 'x' was made.
+computedColumns <- function(x, terms, frame) {
+  widths <- if (is.null(attr(x, "drop"))) {
+    vapply(frame, FUN.VALUE = 0L, function(column) {
+      if (methods::is(column, "sparseFactor")) 1L else NCOL(column)
+    })
   } else {
-    layout$source
+    indicatorWidths(attr(x, "drop"))
   }
-  if (is.null(columns)) {
-    columns <- seq_along(source)
+  isPlain <- vapply(as.list(attr(terms, "variables"))[-1L], is.name, NA)
+  from <- match(names(frame), modelFrameNames(terms), 0L)
+  from[from %in% which(isPlain)] <- 0L
+  from <- rep.int(from, widths)
+  columns <- which(from > 0L)
+  if (length(columns) > 0L) {
+    reads <- lapply(from[columns], columnsRead, terms = terms)
+    list(columns = columns, reads = reads)
   }
-  made <- modelFrameNames(terms)
-  changed <- lapply(which(made %in% source[columns]), function(i) {
-    reads <- intersect(columnsRead(terms, i), names)
-    isSame <- function(j) {
-      identical(waitingColumn(before, j), waitingColumn(after, j))
-    }
-    of <- if (length(reads) > 0L) columns[source[columns] == made[i]]
-    if (!all(vapply(of, isSame, NA))) reads
+}
+
+## The variables of which the engine's column 'column' is computed.
+computedReads <- function(data, column) {
+  computed <- attr(predictorAttr(data, "terms"), "needs")$computed
+  unlist(computed$reads[computed$columns == column])
+}
+
+## The variables from which a column was computed that is not the same in two
+## data objects of one sampler, of all of the engine's columns or of 'columns',
+## those that were replaced. They are compared as the engine has them, so that
+## values waiting to be written stay so (deferColumns). Where the new predictors
+## came as a data frame or a list, 'given', a variable kept is what that says: a
+## column can be the same for another, as that of I(x > 2), and one computed again
+## can differ in its last digits.
+changedReads <- function(before, after, columns = NULL, given = NULL) {
+  computed <- attr(predictorAttr(after, "terms"), "needs")$computed
+  at <- if (is.null(columns)) {
+    seq_along(computed$columns)
+  } else {
+    which(computed$columns %in% columns)
+  }
+  if (length(at) == 0L) {
+    return(NULL)
+  }
+  isSame <- vapply(computed$columns[at], FUN.VALUE = NA, function(j) {
+    identical(waitingColumn(before, j), waitingColumn(after, j))
   })
-  unique(unlist(changed))
+  changed <- unique(unlist(computed$reads[at[!isSame]]))
+  if (is.null(given)) {
+    return(changed)
+  }
+  kept <- keptValues(before)
+  told <- intersect(names(kept), unlist(computed$reads))
+  given <- valuesFrom(given, told)
+  isSame <- vapply(names(given), FUN.VALUE = NA, function(name) {
+    sameValues(kept[[name]], given[[name]])
+  })
+  c(setdiff(changed, names(given)), names(given)[!isSame])
+}
+
+## Whether two vectors hold the same values, a whole number being the same as an
+## integer and as a double.
+sameValues <- function(x, y) {
+  if (is.numeric(x) && is.numeric(y)) {
+    x <- as.double(x)
+    y <- as.double(y)
+  }
+  identical(x, y)
 }
 
 ## Each thing that reads variables of a data object, by the name its column has
@@ -568,7 +606,7 @@ atBaseOfRows <- function(at, own) {
   base$fitted <- own
   base$own <- FALSE
   base$matrix <- base$recover <- NULL
-  base$columns <- base$computed <- base$found <- list()
+  base$columns <- base$computed <- list()
   # what the fit reads is read of the rows, or not at all
   base$others <- setdiff(
     own$uses,
@@ -622,7 +660,6 @@ atBaseCut <- function(base, index) {
   cut$rows <- if (is.null(base$rows)) index else base$rows[index]
   cut$columns <- lapply(base$columns, stackColumn, index)
   cut$computed <- lapply(base$computed, stackColumn, index)
-  cut$found <- list()
   cut$recover <- function(name) {
     value <- lookForAtColumn(base, name)
     if (!is.null(value)) rowsOf(value, index)
@@ -643,25 +680,20 @@ atBaseColumn <- function(base, name) {
   } else if (name %in% names(base$columns)) {
     return(denseColumn(base$columns[[name]]))
   }
-  recoverAtColumns(base, name)
-  base$found[[name]]
+  recoverAtColumns(base, name)[[name]]
 }
 
 ## The value of a variable that the base rows do not hold, or NULL.
 lookForAtColumn <- function(base, name) {
-  if (name %not_in% names(base$found) && !is.null(base$recover)) {
-    base$found[name] <- list(base$recover(name))
-  }
-  base$found[[name]]
+  if (!is.null(base$recover)) base$recover(name)
 }
 
-## Finds the values of variables that the base rows do not hold, and stops where
-## they are not to be had.
+## The values, by name, of those of the variables 'names' that the base rows do
+## not hold; stops where they are not to be had.
 recoverAtColumns <- function(base, names) {
-  for (name in setdiff(names, atBaseNames(base))) {
-    if (!is.null(lookForAtColumn(base, name))) {
-      next
-    }
+  names <- setdiff(names, atBaseNames(base))
+  values <- lapply(setNames(nm = names), lookForAtColumn, base = base)
+  for (name in names[vapply(values, is.null, NA)]) {
     reads <- function(piece) name %in% piece$reads
     pieces <- unname(Filter(reads, base$pieces))
     computed <- vapply(pieces, `[[`, "", "text")
@@ -699,7 +731,7 @@ recoverAtColumns <- function(base, names) {
       call. = FALSE
     )
   }
-  invisible(NULL)
+  values
 }
 
 ## The base rows' values of some variables, as a data frame.
@@ -865,7 +897,7 @@ atMask <- function(base, set, kept) {
   }
   mask <- new.env(parent = outside)
   for (name in setdiff(c(atBaseNames(base), base$others), c(names(set), ""))) {
-    # found only when read, for it may have to be looked for
+    # an error only when read
     eval(substitute(
       delayedAssign(name, atBaseColumn(base, name), assign.env = mask),
       list(name = name)
@@ -1065,10 +1097,7 @@ stackAtRows <- function(base, settings, read = character()) {
   needed <- unlist(lapply(base$pieces[again], `[[`, "reads"))
   needed <- c(needed, read, if (base$own && any(again)) base$unread)
   needed <- setdiff(needed, c(set, names(base$columns)))
-  if (base$own) {
-    recoverAtColumns(base, needed)
-  }
-  columns <- c(base$columns, base$found[intersect(needed, names(base$found))])
+  columns <- c(base$columns, if (base$own) recoverAtColumns(base, needed))
   rows <- lapply(columns[setdiff(names(columns), set)], stackColumn, index)
   rows[set] <- lapply(set, stackAtColumn, base = base, settings = settings)
   # in the fit's order, which the rows of a data frame are read by
@@ -1559,7 +1588,10 @@ withAtGroups <- function(base, object) {
   base$uses <- union(base$uses, reads)
   base$refused <- base$refused[!names(base$refused) %in% reads]
   if (is.symbol(expr) && reads %not_in% atBaseNames(base)) {
-    base$found[[reads]] <- as.character(object$group.by)
+    recover <- base$recover
+    base$recover <- function(name) {
+      if (name == reads) as.character(object$group.by) else recover(name)
+    }
   }
   base
 }
