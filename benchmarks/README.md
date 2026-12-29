@@ -492,7 +492,7 @@ below) rather than on the arm64 development machine, and check `/proc/loadavg` f
 ## R/*-exact.R, *-balance.R - deterministic exact-posterior gates
 
 The exact-posterior gates (aft-exact, aft-hetero-pit, backfit-exact,
-bcf-exact[-weak, -restricted], bcf-latent-exact, blocks-exact, categorical-exact,
+bcf-exact[-weak, -restricted], bcf-latent-exact, blocks-exact, categorical-exact, dart-exact,
 hazard-exact, heteroscedastic-exact, hurdle-exact, k-draw-exact, latent-column-exact, level-shift-exact, linear-exact,
 mask-redraw-exact, multinomial-exact, negbin-exact, ordinal-exact,
 outer-step-exact, probit-k-scale-exact, split-probs-exact, t-exact, logistic-reference, monotone-reference) and the detailed-balance gates (bd-balance = birth/death,
@@ -637,6 +637,25 @@ arm and bounds each of 10 z statistics at 4.5, a false failure once in 5400
 fresh seeds for a correct sampler.
 
     Rscript benchmarks/R/split-probs-exact.R quick vars
+
+dart-exact is the gate for `dart()`, where a split takes its column from those
+that can still split at the node, by weights drawn with the trees. It lists every
+tree over two yes/no columns and a factor of three levels, with rows in 7 of their
+12 cells, and works out the posterior of the trees, the weights and their
+concentration alpha by quadrature. Three arms: `rule` (one tree; two; two beside
+two constant columns, rho given), `constraint` (`interactions()` with a maximum
+order of 2 and of 1; two blocks) and `prior` (the sampler's own prior draw, five
+trees). Each of 1,000 short chains starts at its own exact draw, and the spread of
+the chains gives the standard errors, bounded at |z| 4.5 on 133 reads. A sampler
+that draws the weights as if every column could split at every node misses in all
+seven designs, by 12 to 512 standard errors. Quick mode is about 1.6 minutes;
+`check` also holds each exact answer to a finer quadrature and to weighted draws
+of the prior, as full mode always does. fresh-latents-exact.R has a `dart()` part
+too: one logistic tree against its exact posterior, with latents drawn afresh and
+with latents that may be kept.
+
+    Rscript benchmarks/R/dart-exact.R quick
+    Rscript benchmarks/R/dart-exact.R quick check rule
 
 probit-k-scale-exact is the gate for the probit rescaling step and the
 logistic collapsed rescaling move: one frozen
