@@ -2316,7 +2316,11 @@ pd2bart <- function(
           first <- rep_len(1L, nrow(grid))
           at <- if (is.environment(frame$rows)) {
             base <- atBaseCut(frame$rows, first)
-            pdbart.ownRowsAt(setup$fit, base, setup$type, keys, grid)
+            at <- pdbart.ownRowsAt(setup$fit, base, setup$type, keys, grid)
+            # which name the draws
+            names <- if (is.null(base$names)) base$rows else base$names
+            rownames(at$newdata$rows) <- make.unique(as.character(names))
+            at
           } else {
             gridRows <- pdbart.setVariables(
               frame$rows[first, , drop = FALSE],
