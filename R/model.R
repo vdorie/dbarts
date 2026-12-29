@@ -1608,16 +1608,16 @@ basisTerms <- function(term) {
 ## found in the terms' own environment, so what they need (columnsRead) is
 ## looked for first. Anything else, a number written beside a column among it,
 ## has the value the fit read. 'rows' is what a message calls the new rows, and
-## 'through' how it says to give the basis there.
+## 'instead' what it says to do for want of a variable.
 replayForestBasis <- function(
   term,
   newdata,
   index,
   rows = "'newdata'",
-  through = "'bases ='"
+  instead = "give that basis at the new rows with 'bases ='"
 ) {
   terms <- basisTerms(term)
-  orGiven <- paste0(", or give that basis at the new rows with ", through)
+  orGiven <- paste0(", or ", instead)
   if (!is.data.frame(newdata)) {
     newdata <- readColumns(newdata, columnsRead(terms))
   }

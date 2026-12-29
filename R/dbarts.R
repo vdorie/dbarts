@@ -5397,7 +5397,7 @@ dbartsSampler <- setRefClass(
         changed <- withTestBases(
           changed,
           changedModel,
-          through = "'basis.test ='"
+          instead = "give that basis at the test rows with 'basis.test ='"
         )
       }
       # the data take the basis once the engine has: refused, both keep what

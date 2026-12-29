@@ -1488,7 +1488,7 @@ pdbart.basisRows <- function(sampler, x.test, index, keys) {
   if (!samplerIsCoupled(sampler)) {
     return(x.test)
   }
-  refuseBasisOfValues(samplerForests(sampler), "$predict(x.new, bases = )")
+  refuseBasisOfValues(samplerForests(sampler), "use $predict(x.new, bases = )")
   data <- currentData(sampler)
   values <- decodedVariables(x.test, data)
   if (is.character(keys)) {

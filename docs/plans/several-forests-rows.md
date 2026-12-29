@@ -362,5 +362,5 @@ Slice 4, 2026-12-29, branch numeric-test-bases on 53abc7381, R surface: `bases` 
 `$setTestPredictorAndOffset`, read as `$predict`'s is and by the same code, and `basis.test` of `$setForestBasis`. Each
 call that needs the values and is not given them stops, changes nothing and names the argument; nothing new is stored.
 Over 20 steps that draw the basis `$run()$test` is `$predict(bases = )` to 1e-10, and the training draws are those of a
-sampler with no test rows, bit for bit. 52 lines of code for the 35 planned: `$setTestPredictorAndOffset`, a new column
-of the rows, and messages that name each call.
+sampler with no test rows, bit for bit. 62 lines of code for the 35 planned: `$setTestPredictorAndOffset`, a new column
+of the rows, messages that say what to do at each call, and new predictors that change the number of settings.

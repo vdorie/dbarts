@@ -496,8 +496,18 @@ followedSet <- function(sampler, before, data) {
   if (!followsOffset(record)) {
     set$offset <- keptAtOffset(before$data, V)
   }
-  if (V == length(record$labels)) {
-    set$bases <- before$data@bases.test
+  set$bases <- if (V == length(record$labels)) {
+    before$data@bases.test
+  } else {
+    # made here, where what stops has changed nothing yet
+    withNewTestRows(
+      data,
+      samplerFields(sampler)$modelHeld,
+      set$x.test,
+      set$given,
+      record = set$record,
+      instead = "remove the test rows first, with $setTestPredictor(NULL)"
+    )@bases.test
   }
   set
 }

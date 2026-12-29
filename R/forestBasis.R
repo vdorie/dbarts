@@ -2602,13 +2602,14 @@ withoutTestBases <- function(data) {
 ## The data with every basis of 'bases.test' that is missing there made at the
 ## test rows they hold, of 'given', the user's 'bases', or from the code in force
 ## in 'model': a caller takes out those that a change has made another. 'rows' is
-## what an error calls the rows, and 'through' how it says to give a basis there.
+## what an error calls the rows, and 'instead' what it says to do for a basis that
+## has no values there.
 withTestBases <- function(
   data,
   model,
   rows = "the test set",
   given = NULL,
-  through = "$setTestPredictor(x.new, bases = )"
+  instead = "give that basis at the new rows with 'bases ='"
 ) {
   if (!dataHasBases(data)) {
     refuseUnreadBases(given)
@@ -2626,9 +2627,9 @@ withTestBases <- function(
     forests <- modelForests(model, stored)
     forests$stored[!isMade] <- forests$terms[!isMade] <- list(NULL)
     if (is.null(given)) {
-      refuseBasisOfValues(forests, through)
+      refuseBasisOfValues(forests, instead)
     }
-    made <- basesOfTestRows(data, model, forests, rows, given, through)
+    made <- basesOfTestRows(data, model, forests, rows, given, instead)
     bases[isMade] <- made[isMade]
   }
   putSlot(data, "bases.test", bases)
@@ -2638,7 +2639,7 @@ withTestBases <- function(
 ## none, and what the forests' bases are there, for a model that has any. 'rows'
 ## are the same rows as they were given and 'names' theirs, 'record' what they are
 ## of an at() object (dataAt), 'bases' theirs where they are known, and 'given'
-## those the user gives.
+## those the user gives and '...' withTestBases()'s.
 withNewTestRows <- function(
   data,
   model,
@@ -2647,7 +2648,8 @@ withNewTestRows <- function(
   names = observationRowNames(rows),
   record = NULL,
   bases = NULL,
-  given = NULL
+  given = NULL,
+  ...
 ) {
   if (is.null(x.test)) {
     return(withoutTestRows(data))
@@ -2663,7 +2665,7 @@ withNewTestRows <- function(
     reads <- testVariables(data, c(modelBasisReads(model), unlist(named)))
     data <- withTestValues(data, rows, reads)
   }
-  withTestBases(data, model, "'x.test'", given)
+  withTestBases(data, model, "'x.test'", given, ...)
 }
 
 ## The data with test rows 'x.test' that are those they hold with other values in
@@ -2697,7 +2699,7 @@ givenTestBasis <- function(value, data, kind, levels, forest) {
 ## of 'given' for a forest that has one there (withTestBases).
 ## Rows that are at() settings of the training rows have the training rows' own
 ## where no setting changes them.
-basesOfTestRows <- function(data, model, forests, rows, given, through) {
+basesOfTestRows <- function(data, model, forests, rows, given, instead) {
   record <- dataAt(data)
   values <- c(
     decodedVariables(dataTestRows(data), data),
@@ -2706,7 +2708,7 @@ basesOfTestRows <- function(data, model, forests, rows, given, through) {
   n <- dataNumTestRows(data)
   values <- valuesAsRows(values, n)
   if (!isTRUE(record$follows)) {
-    return(basesAtRows(forests, given, values, n, rows, through = through))
+    return(basesAtRows(forests, given, values, n, rows, instead = instead))
   }
   # a hazard fit's are its subjects, and the same at every period
   K <- max(1L, record$periods)
@@ -2719,22 +2721,22 @@ basesOfTestRows <- function(data, model, forests, rows, given, through) {
   )
   settings <- record$settings
   own <- atForestBases(forests, base, settings, values, given, FALSE)
-  bases <- basesAtRows(forests, own, values, n, rows)
+  bases <- basesAtRows(forests, own, values, n, rows, instead = instead)
   lapply(bases, cutBasisRows, rep(seq_len(n), K))
 }
 
 ## Stops where test rows are asked of forests of which one has its basis as
-## values, which say nothing of other rows; 'through' is how to give them.
-refuseBasisOfValues <- function(forests, through) {
+## values, which say nothing of other rows; 'instead' is as in
+## withTestBases().
+refuseBasisOfValues <- function(forests, instead) {
   ofValues <- forestsOfValues(forests)
   if (length(ofValues) > 0L) {
     stop(
       "the basis of ",
       forestName(ofValues[1L], forests$labels),
       " is given as values, one for each training row, so it has none for ",
-      "test rows; give them with ",
-      through,
-      ", or give the basis as a formula",
+      "test rows; give the basis as a formula, or ",
+      instead,
       call. = FALSE
     )
   }

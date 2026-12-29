@@ -1942,9 +1942,10 @@ resolveSamplerSpec <- function(
     data,
     model,
     "'test'",
-    through = paste0(
-      "$setTestPredictor(x.new, bases = ), after bart() with ",
-      "predict(fit, x.new, bases = )"
+    instead = paste0(
+      "leave out 'test' and give that basis afterwards: ",
+      "$setTestPredictor(x.new, bases = ) for dbarts(), or ",
+      "predict(fit, x.new, bases = ) for bart() with keepTrees = TRUE"
     )
   )
   refuseControlMovesReadByNoForest(control, model)

@@ -2870,7 +2870,7 @@ basesAtRows <- function(
   rows = "'newdata'",
   where = "the new rows",
   training = FALSE,
-  through = "'bases ='"
+  instead = "give that basis at the new rows with 'bases ='"
 ) {
   stored <- forests$stored
   labels <- forests$labels
@@ -2881,7 +2881,7 @@ basesAtRows <- function(
       # at the training rows a forest left out is refused below
       if (!is.null(forests$terms[[k]]$terms) && !training) {
         term <- forests$terms[[k]]
-        return(replayForestBasis(term, newdata, k, rows, through))
+        return(replayForestBasis(term, newdata, k, rows, instead))
       }
       return(NULL)
     }
