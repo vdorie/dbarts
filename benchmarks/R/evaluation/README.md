@@ -156,8 +156,8 @@ and then over the outcomes that share rows, which are one source (ours; Erickson
 or more leads. Erickson leaves out smaller ones; to give them a mean of their own
 is ours. Nothing is pooled with the simulated part.
 
-**Its rules.** They hold for every study that compares fits of the count model by
-estimates or forecasts, whatever it is called, and with them those of
+**Its rules.** They hold for every study that chooses among versions of the count
+model by estimates or forecasts, whatever it is called, and with them those of
 docs/plans/README.md that they do not replace. A change to them is reviewed as a
 change to that file is.
 
@@ -170,18 +170,21 @@ change to that file is.
   percent over all pairs: those 75; the mean over the larger real sources; the
   single real outcomes. So where nothing differs, up to about 15 percent of studies
   still have a wrong word somewhere. Correcting over pairs follows Demsar (2006,
-  3.2.2). Over measures and settings it is ours, and makes an interval 1.7 times as
-  wide as a plain one.
+  3.2.2). Over measures and settings it is ours, and makes an interval about 1.8
+  times as wide as a plain one.
 - **Words.** Say which version did better or worse, on which measure, in which
   setting, by how much, with the interval (Siepe 2024). No word is given to a study
   or a version as a whole (ours). The two words are for an interval that leaves out
   zero. One that holds zero is "no difference detected", with what it allows; one
   without a bound, "not resolved". Every setting is shown, and one that did worse
   stands in the same paragraph as the mean.
-- **Coverage.** A coverage did better or worse only where two intervals leave out
-  zero, that of the difference and that of the paired mean of own + other - 190:
-  together they say which is farther from 95 (ours). Where only the first does,
-  "coverage differs, neither did worse". Both coverages are given.
+- **Coverage.** The coverage farther from 95, on either side, did worse. The word
+  is given only where two intervals leave out zero: that of the difference, and
+  that of the mean over sets of own + other - 190, the two distances from 95 added
+  with their signs (ours). Where only the first does, "coverage differs, not told
+  which is farther from 95". Both coverages are given. Small faults are seldom
+  told, and those of the rate ratio, one yes or no a set, hardly ever: in made-up
+  studies 85 against 95 was "worse" in 1 setting of 20.
 - **Real outcomes.** The words come only from the mean over the larger sources and
   from single outcomes (ours). Beside that mean stand the signed ranks, the
   interval from resampling the sources, the mean without the files whose rows
@@ -190,21 +193,23 @@ change to that file is.
   (losses: Murray 2017, 5.1).
 - **Failed fits.** A fit fails by an error, a process that ended, a score that is
   not finite or a forecast that gives a count a probability of 0. It is not run
-  again. It gets the scores of a constant rate, a negative binomial with one mean
-  and one shape (Gijsbers 2024, 5.1.3). That may make a version worse, never better
-  (ours; a constant rate has no effect, which in `rates` is nearly right): a word in
-  favor of a version that failed there is given only if the comparison where both
-  finished has it too. Where the two differ in their word the text says so.
+  again. But for the last kind, it gets the scores of a constant rate, a negative
+  binomial with one mean and one shape (Gijsbers 2024, 5.1.3). That may make a
+  version worse, never better (ours; in `rates`, where the true effect is close to
+  none, a constant rate scores well): a word in favor of a version that failed there
+  is given only if the comparison where both finished has it too. Where the two
+  differ in their word the text says so.
 - **A probability of 0** has a log score of minus infinity, and the constant rate's
   would improve it. Such a fit keeps its own scores, that count's log score being
-  the least a double holds, -708, or the lowest of the fit's others if that is less
-  (ours). Kowal and Canale (2020, 5) leave such counts out, and note that the model
-  is then worse than it looks.
+  set to -708, about the log of the smallest number a computer holds in full, or to
+  the lowest of the fit's others if that is less (ours). The text says in how many
+  data sets each version did this. Kowal and Canale (2020, 5) leave such counts
+  out, and note that the model is then worse than it looks.
 - **Versions.** Any number, named before the first full fit. Each is compared with
   the default, and with each other only if the study is also to choose among them
   (Demsar 2006, 3.2.2). The report gives the number tried on the list, quick runs
-  included. A question left open is not run again; a later study of the same version
-  prints the earlier result.
+  included. A question left open is not run again; the page of a later study of the
+  same version names the earlier one.
 - **Run length** is the shipped one for every fit. R-hat and effective draws
   (Vehtari 2021) are a caution and no pass mark. The tables give the share that
   misses the advice for the shape, f at the new rows and each average effect; the
