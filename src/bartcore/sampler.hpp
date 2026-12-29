@@ -1680,7 +1680,7 @@ public:
       const ChainStateData& src = donor.chains[dc];
       if (src.forests.size() != chains_[c]->numForests())
         return WarmStartResult::shapeMismatch;
-      bool donorDart = !src.dartProbabilities.empty();
+      bool donorDart = !src.dartLogWeights.empty();
       bool donorVariance = !src.varianceTrees.empty();
       bool ownVariance = chains_[c]->hasVarianceForest();
       fresh[c] = (chains_[c]->usesDart() && !donorDart ? 1 : 0) |
@@ -1739,16 +1739,16 @@ public:
       dst.fitMax = src.fitMax;
       if (chains_[c]->usesDart()) {
         // one weight a predictor: installDrawnScalars copies the block whole
-        if (donorDart && src.dartProbabilities.size() != data_.numPredictors)
+        if (donorDart && src.dartLogWeights.size() != data_.numPredictors)
           return WarmStartResult::shapeMismatch;
         // weights a forest wrote under a column restriction this one lacks
         // hold 0 where it may split: it starts its own, as without a donor's
         if (donorDart &&
-            Chain<L, ResidT>::dartWeightsAreWellFormed(src.dartProbabilities) &&
-            !chains_[c]->dartWeightsCoverSplits(src.dartProbabilities)) {
+            Chain<L, ResidT>::dartWeightsAreWellFormed(src.dartLogWeights) &&
+            !chains_[c]->dartWeightsCoverSplits(src.dartLogWeights)) {
           fresh[c] |= 1;
         } else {
-          dst.dartProbabilities = src.dartProbabilities;
+          dst.dartLogWeights = src.dartLogWeights;
           dst.dartAlpha = src.dartAlpha;
           dst.dartNumUpdatesSkipped = src.dartNumUpdatesSkipped;
         }

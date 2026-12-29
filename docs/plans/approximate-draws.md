@@ -1909,12 +1909,6 @@ What is built:
   [`setForestWeights`](../../src/bartcore/chain.hpp) marks every row as the other setters do. With every weight 1 all
   forests read each latent as drawn, and the step stands
   ([`testForestWeightMarks`](../../tests/cpp/test_marks.cpp); fresh-latents-exact.R's second part).
-- Under dart() the step is not exact, and no row is marked for it. The split weights are redrawn as if every column
-  were usable at every node (dec-B605), which is not their conditional under the trees' distribution, so there too the
-  sweep's updates share no joint distribution. With a step that keeps its value 9 times in 10, a row's log-odds had mean
-  -1.5672 and variance 1.537 against -1.5617 and 1.524 drawn fresh (standard errors .0006 and .001; without dart() the
-  two agree); the shipped step keeps its value at most about 4 times in 10,000. The mend is the exact update of the
-  split weights, the board's dart-split-rule.
 - The two all-row restores keep the marks beside the latents: NBResponse's estimated-r refresh
   (`previousMarks_` beside `previousOmega_`) and the collapsed scale move's undo (`CollapsedUndo::rowMarks`).
 - A copy is a new sampler with the original's state installed. As S2a built it an install marks every row, so a copy

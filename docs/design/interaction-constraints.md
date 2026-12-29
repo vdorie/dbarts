@@ -269,9 +269,9 @@ DEFER, per the critique:
   cancellation - change/swap would have to compute and carry a real
   penalized-prior ratio, with swap's no-selection-density problem in play
   again. Worse, it entangles DART: forest.treePrior.splitProbabilities IS
-  forest.dart.probabilities, and dart.update redraws that Dirichlet from raw
-  post-move split counts, so a penalty would bias the very counts the
-  update targets - the two mechanisms would fight over one selection
+  forest.dart.probabilities, and dart.update redraws those weights from the
+  split counts and the columns barred at each node, so a penalty would bias
+  the very counts the update targets - the two mechanisms would fight over one selection
   density. A path-INDEPENDENT penalty is already expressible as a DART/fixed
   weight with no new door; it is specifically the path-DEPENDENT case that
   cannot fold into DART's ancestor-independent count statistic, so no clean

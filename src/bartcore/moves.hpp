@@ -315,11 +315,9 @@ bool enumerateNogRuleNeighborhood(const MoveContext& ctx, const L& leaf,
   // categorical variables included, so under the uniform prior it is one
   // constant across the candidates and drops out of the normalization; under
   // DART it varies by variable and does not
-  double totalSplitProbability = 0.0;
-  if (ctx.treePrior.splitProbabilities != nullptr)
-    for (std::size_t j = 0; j < data.numPredictors; ++j)
-      if (available[j] != 0)
-        totalSplitProbability += ctx.treePrior.splitProbabilities[j];
+  const bool weightsColumns = ctx.treePrior.splitProbabilities != nullptr;
+  const CGMTreePrior::AvailableWeight availableWeight =
+    ctx.treePrior.availableWeight(available, data.numPredictors);
 
   // a throw part way, out of a scan or a candidate's push, puts the incumbent
   // back before it goes on, so the node's rule routes the rows it holds
@@ -351,9 +349,9 @@ bool enumerateNogRuleNeighborhood(const MoveContext& ctx, const L& leaf,
                             (doubled ? std::log(2.0) : 0.0);
       const bool weighted = data.cutsWeighted(j);
       double logVariablePrior =
-        ctx.treePrior.splitProbabilities == nullptr
-          ? 0.0
-          : std::log(ctx.treePrior.splitProbabilities[j] / totalSplitProbability);
+        weightsColumns
+          ? ctx.treePrior.logProbabilityOfColumn(j, availableWeight)
+          : 0.0;
       int directions = doubled ? 2 : 1;
 
       for (int32_t c = low; c <= high; ++c) {

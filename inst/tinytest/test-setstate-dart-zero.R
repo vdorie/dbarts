@@ -1,7 +1,8 @@
 # A state whose DART weight is 0 on a column the sampler may split on does not
 # fit cleanly: setState returns FALSE with the sampler untouched, and a forced
 # one installs it with the DART weights started fresh, equal over the columns
-# the sampler may split on. Negative, missing and all-zero weights stay errors.
+# the sampler may split on. The state holds the weights' logs; one over 0, a
+# missing one and no weight at all stay errors.
 
 set.seed(2L)
 n <- 80L
@@ -20,14 +21,14 @@ make <- function(...) {
 }
 weightsOf <- function(sampler) {
   sampler$storeState()
-  sampler$state[[1L]]$dart.probabilities
+  exp(sampler$state[[1L]]$dart.log.weights)
 }
 
 restricted <- make(forests = forest(~ x1 + x2))
 invisible(restricted$run(20L, 5L))
 restricted$storeState()
 state <- restricted$state
-expect_identical(state[[1L]]$dart.probabilities[3L], 0)
+expect_identical(state[[1L]]$dart.log.weights[3L], -Inf)
 
 # a sampler that may split on every column
 full <- make()
@@ -64,10 +65,10 @@ expect_true(twin$setState(state))
 # a state that fails the floors stays an error, forced or not
 broken <- function(weights) {
   bad <- state
-  bad[[1L]]$dart.probabilities <- weights
+  bad[[1L]]$dart.log.weights <- weights
   bad
 }
-for (weights in list(c(0.5, 0.6, -0.1), c(0.5, NA, 0.5), c(0, 0, 0))) {
+for (weights in list(c(-1, -1, 0.1), c(-1, NA, -1), rep(-Inf, 3L))) {
   for (force in c(FALSE, TRUE)) {
     expect_error(
       full$setState(broken(weights), forceUpdate = force),

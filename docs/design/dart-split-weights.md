@@ -1,7 +1,7 @@
 # The split weights of dart(): what the prior is, and how they are drawn
 
-Status: DECIDED 2026-12-29 (dec-B1126, dec-B1127); the exact checks BUILT, the step below not yet: today's engine
-draws the weights and alpha by another step, which is not right for this rule, and the checks fail on it.
+Status: BUILT 2026-12-29 (dec-B1126, dec-B1127): the step below is [`DartPrior::update`](../../src/bartcore/model.hpp)
+on what [`DartSplits::tally`](../../src/bartcore/model.hpp) counts in the trees.
 
 ## The prior in plain words
 
@@ -110,11 +110,15 @@ cancels. A change of a rule brings the ratio of the factors at the nodes below i
 
 The weights can pass below the least double, so they are kept as logs. A log Gamma(k, 1) draw is the log of a
 Gamma(k + 1, 1) draw plus log(U) / k. A column is drawn by its log weight less the largest among the columns that can
-split there. The sum in R_j is made over the nodes where j can split, not as a total less the rest: that would lose the
-digits when s(A(b)) is small.
+split there. The sum in R_j is the total over the short nodes less the nodes where j cannot split, unless these make
+more than half of it: there the difference would lose digits, and the sum is made over the nodes where j can split.
+s(A(b)) is formed the same way. A chain's state and a stored sampler hold the logs, as `dart.log.weights`.
 
 The grid of alpha has 1,000 points even in log alpha, from where the Beta prior has 1e-8 of its mass below to where it
-has 1e-8 above. A grid even in lambda misses the prior's lower tail, where the posterior is when few columns matter.
+has 1e-8 above, or less of it: the ends are where a simple bound on the density leaves 1e-8. A grid even in lambda
+misses the prior's lower tail, where the posterior is when few columns matter. alpha / q stays between 1e-300, under
+which the log of a gamma draw can overflow, and 1e24, over which the weights differ by less than their draws round. The
+first cuts the prior short only for a below about 0.01, the second only for b below about 0.1.
 
 ## What is published, and what is ours
 
@@ -160,7 +164,7 @@ derived again.
 - [`testColumnWeightsDistribution`](../../tests/cpp/test_grow.cpp) holds a grown tree's first split to its exact
   distribution under unequal weights, at the root and where a column is used up.
 
-The first two fail on the step of today, and the third passes: grown splits already follow the rule.
+The first two fail on the counts alone, which was the step before this one.
 
 ## Decided against
 

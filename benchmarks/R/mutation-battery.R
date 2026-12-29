@@ -287,11 +287,11 @@ mutations <- list(
   mk(
     "m10",
     "src/bartcore/model.hpp",
-    "      double draw = ext_rng_simulateGamma(\n        rng, alpha / p + static_cast<double>(splitCounts[j]), 1.0);",
-    "      double draw = ext_rng_simulateGamma(\n        rng, alpha / p + static_cast<double>(splitCounts[j]) + 1.0, 1.0);",
+    "        drawLogGamma(rng, kappa + static_cast<double>(counts[j])) -",
+    "        drawLogGamma(rng, kappa + static_cast<double>(counts[j]) + 1.0) -",
     "KILL_EXPECTED",
     kEquiv("dart"),
-    "poison 10: DART's per-variable Dirichlet shape adds a spurious +1 to the split count (was model.hpp:1680)"
+    "poison 10: the gamma shape of each of DART's split weights adds a spurious +1 to the split count"
   ),
 
   mk(

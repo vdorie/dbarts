@@ -89,6 +89,8 @@ int main(int argc, char** argv) {
   if (suiteSelected(filter, "shape")) runShapeTests(rng);
   if (suiteSelected(filter, "capi")) runCapiTests();
   if (suiteSelected(filter, "bridge_core")) runBridgeCoreTests();
+  // its own generators; no rng or rngState
+  if (suiteSelected(filter, "dart")) runDartTests();
   // draws nothing
   if (suiteSelected(filter, "fit_draws")) runFitDrawsTests();
   if (suiteSelected(filter, "state")) runStateTests(rng);

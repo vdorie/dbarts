@@ -690,6 +690,8 @@ void runDataTests();
 void runTreeTests(ext_rng* rng);
 void runScanTests();
 void runGrowTests(ext_rng* rng);
+// draws from its own generators
+void runDartTests();
 void runMovesTests(ext_rng* rng);
 void runInteractionTests(ext_rng* rng);
 void runModelTests(ext_rng* rng);

@@ -882,7 +882,7 @@ static void testStateRoundTripLatents(ext_rng* rng) {
   SamplerStateData state;
   original.getState(state);
   check(!state.chains[0].latents.empty(), "logistic state carries omega");
-  check(!state.chains[0].dartProbabilities.empty(), "dart state is captured");
+  check(!state.chains[0].dartLogWeights.empty(), "dart state is captured");
 
   ext_rng* rngB = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
   ext_rng_setSeed(rngB, 777);
@@ -1493,23 +1493,24 @@ static void testStateValueFloors() {
   dart->getState(dartOwn);
   {
     std::vector<std::vector<double>> broken = {
-      {-5.0, 1.0, 0.0}, {absent, 1.0, 0.0}, {inf, 1.0, 0.0},
-      {0.0, 0.0, 0.0}};
+      {-5.0, 1.0, -inf}, {absent, -1.0, -inf}, {inf, -1.0, -inf},
+      {-inf, -inf, -inf}};
     bool weightFloor = true;
     for (const std::vector<double>& weights : broken) {
       SamplerStateData edited(dartOwn);
-      edited.chains[0].dartProbabilities = weights;
+      edited.chains[0].dartLogWeights = weights;
       weightFloor = weightFloor && refused(*dart, dartOwn, edited);
     }
-    check(weightFloor, "value floors: DART weights that are not finite, are "
-                       "negative or are all zero are refused");
+    check(weightFloor, "value floors: DART weights that are missing, are over "
+                       "1 or are all zero are refused");
     // 0 on a column the forest may split on: not clean, so declined without
     // force and untouched, installed with it as a fresh start
     bool freshStart = true;
     for (const std::vector<double>& weights :
-         std::vector<std::vector<double>>{{0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}}) {
+         std::vector<std::vector<double>>{{-inf, 0.0, -inf},
+                                          {-inf, -inf, 0.0}}) {
       SamplerStateData edited(dartOwn);
-      edited.chains[0].dartProbabilities = weights;
+      edited.chains[0].dartLogWeights = weights;
       bool notClean = false, altered = false;
       bool unforced = dart->setState(edited, nullptr, nullptr,
                                      keepStoreCapacity, false, &notClean);
@@ -1519,9 +1520,10 @@ static void testStateValueFloors() {
                    samplerStatesAgree(dartOwn, after);
       bool forced = dart->setState(edited, nullptr, &altered);
       dart->getState(after);
-      const std::vector<double>& held = after.chains[0].dartProbabilities;
+      const std::vector<double>& held = after.chains[0].dartLogWeights;
       freshStart = freshStart && forced && altered && held.size() == 3 &&
-                   held[0] == 0.5 && held[1] == 0.5 && held[2] == 0.0;
+                   held[0] == std::log(0.5) && held[1] == held[0] &&
+                   held[2] == -inf;
       freshStart = freshStart && dart->setState(dartOwn, nullptr);
     }
     check(freshStart, "value floors: DART weights that weigh nothing on a "
@@ -1536,8 +1538,9 @@ static void testStateValueFloors() {
     check(alphaFloor, "value floors: a DART concentration that is not "
                       "positive and finite is refused");
     SamplerStateData masked(dartOwn), tiny(dartOwn), noAlpha(dartOwn);
-    masked.chains[0].dartProbabilities = {0.25, 0.25, 0.5};
-    tiny.chains[0].dartProbabilities = {1e-300, 1.0, 0.0};
+    masked.chains[0].dartLogWeights = {std::log(0.25), std::log(0.25),
+                                       std::log(0.5)};
+    tiny.chains[0].dartLogWeights = {-1e300, 0.0, -inf};
     noAlpha.chains[0].dartAlpha = absent;
     check(installs(*dart, masked) && installs(*dart, tiny) &&
             installs(*dart, noAlpha) && installs(*dart, dartOwn),
@@ -1607,14 +1610,14 @@ static void testStateValueFloors() {
                           20261110u);
     recipient->run(5, 0, empty);
     SamplerStateData negative(dartOwn);
-    negative.chains[0].dartProbabilities = {-5.0, 1.0, 0.0};
+    negative.chains[0].dartLogWeights = {-5.0, 1.0, -inf};
     check(warmVerdictMatchesInstall(*recipient, negative, live, x.data(),
                                     result, altered) &&
             result == WarmStartResult::valueMismatch,
           "value floors: a warm-start donor with broken DART weights is "
           "refused in both forms");
     WarmStartReport report;
-    check(dartOwn.chains[0].dartProbabilities[2] == 0.0 &&
+    check(dartOwn.chains[0].dartLogWeights[2] == -inf &&
             warmVerdictMatchesInstall(*recipient, dartOwn, live, x.data(),
                                       result, altered, nullptr, &report) &&
             result == WarmStartResult::ok && report.dartStartedFresh,
@@ -1623,16 +1626,16 @@ static void testStateValueFloors() {
           "fresh");
     SamplerStateData installed;
     recipient->getState(installed);
-    const std::vector<double>& weights = installed.chains[0].dartProbabilities;
-    check(weights.size() == p && weights[0] == 1.0 / 3.0 &&
-            weights[1] == 1.0 / 3.0 && weights[2] == 1.0 / 3.0,
+    const std::vector<double>& weights = installed.chains[0].dartLogWeights;
+    check(weights.size() == p && weights[0] == -std::log(3.0) &&
+            weights[1] == weights[0] && weights[2] == weights[0],
           "value floors: the fresh weights are equal over every column");
     recipient->run(5, 0, empty);
     SamplerStateData after;
     recipient->getState(after);
     bool finite = std::isfinite(after.chains[0].sigma);
-    for (double weight : after.chains[0].dartProbabilities)
-      finite = finite && std::isfinite(weight) && weight > 0.0;
+    for (double weight : after.chains[0].dartLogWeights)
+      finite = finite && std::isfinite(weight) && weight <= 0.0;
     check(finite, "value floors: and the recipient runs from them");
   }
   for (ext_rng* rng : rngs) ext_rng_destroy(rng);
@@ -2616,15 +2619,15 @@ static void testSingleForestColumnRestriction() {
   SamplerStateData dartOnList =
     stateAfter.operator()<Constant>(dartRestricted, 3);
   SamplerStateData dartOnSubMatrix = stateAfter.operator()<Constant>(dart, 2);
-  const std::vector<double>& probabilities(dartOnList.chains[0].dartProbabilities);
+  const std::vector<double>& logWeights(dartOnList.chains[0].dartLogWeights);
   check(identicalForests(dartOnList, dartOnSubMatrix) &&
-          probabilities.size() == p &&
-          probabilities[0] == dartOnSubMatrix.chains[0].dartProbabilities[0] &&
-          probabilities[1] == dartOnSubMatrix.chains[0].dartProbabilities[1] &&
+          logWeights.size() == p &&
+          logWeights[0] == dartOnSubMatrix.chains[0].dartLogWeights[0] &&
+          logWeights[1] == dartOnSubMatrix.chains[0].dartLogWeights[1] &&
           dartOnList.chains[0].dartAlpha == dartOnSubMatrix.chains[0].dartAlpha,
         "forest columns: restricted DART is DART on its columns");
-  check(probabilities[2] == 0.0 && probabilities[0] > 0.0 &&
-          probabilities[1] > 0.0,
+  check(logWeights[2] == -HUGE_VAL && std::isfinite(logWeights[0]) &&
+          std::isfinite(logWeights[1]),
         "forest columns: DART reports 0 for an excluded column");
   SamplerStateData unlisted = stateAfter.operator()<Constant>(plain, 3);
   SamplerStateData dartUnlisted = stateAfter.operator()<Constant>(dart, 3);
@@ -2635,8 +2638,8 @@ static void testSingleForestColumnRestriction() {
   SamplerStateData dartListed =
     stateAfter.operator()<Constant>(dartEveryColumn, 3);
   check(identicalForests(dartUnlisted, dartListed) &&
-          dartUnlisted.chains[0].dartProbabilities ==
-            dartListed.chains[0].dartProbabilities,
+          dartUnlisted.chains[0].dartLogWeights ==
+            dartListed.chains[0].dartLogWeights,
         "forest columns: DART over every column is DART without a list");
 
   // a state is installed as it is given, a probability on an excluded column
@@ -2645,17 +2648,18 @@ static void testSingleForestColumnRestriction() {
   dartChain->run(20, 0, empty);
   SamplerStateData carried;
   dartChain->getState(carried);
-  carried.chains[0].dartProbabilities = {0.25, 0.25, 0.5};
+  carried.chains[0].dartLogWeights = {std::log(0.25), std::log(0.25),
+                                      std::log(0.5)};
   bool carriedInstalls = dartChain->setState(carried, nullptr);
   SamplerStateData asInstalled, afterDraw;
   dartChain->getState(asInstalled);
   dartChain->run(1, 0, empty);
   dartChain->getState(afterDraw);
-  const std::vector<double>& redrawn(afterDraw.chains[0].dartProbabilities);
+  const std::vector<double>& redrawn(afterDraw.chains[0].dartLogWeights);
   check(carriedInstalls &&
-          asInstalled.chains[0].dartProbabilities[2] == 0.5 &&
-          redrawn[2] == 0.0 && redrawn[0] > 0.0 && redrawn[1] > 0.0 &&
-          std::fabs(redrawn[0] + redrawn[1] - 1.0) < 1e-12,
+          asInstalled.chains[0].dartLogWeights[2] == std::log(0.5) &&
+          redrawn[2] == -HUGE_VAL &&
+          std::fabs(std::exp(redrawn[0]) + std::exp(redrawn[1]) - 1.0) < 1e-12,
         "forest columns: a DART draw zeroes an excluded column a state carried");
   // a warm-start donor's DART weights, one a predictor, are its shape
   {
@@ -2663,7 +2667,8 @@ static void testSingleForestColumnRestriction() {
     bool refused = true;
     for (size_t length : {size_t{1}, p - 1, p + 1, size_t{100000}}) {
       SamplerStateData misfit = carried;
-      misfit.chains[0].dartProbabilities.assign(length, 1.0 / length);
+      misfit.chains[0].dartLogWeights.assign(
+        length, -std::log(static_cast<double>(length)));
       WarmStartResult result;
       bool altered;
       refused = refused &&

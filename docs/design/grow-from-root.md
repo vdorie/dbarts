@@ -389,7 +389,7 @@ it stands for - one where the routing makes the two directions distinct,
 the pair where it does not and a post-draw coin picks between them.
 
 The DART consumer. Every grow sweep closes with the same per-forest DART
-update that run() uses: a variable-use count per tree followed by
+update that run() uses: a count of the splits (`DartSplits::tally`) followed by
 `DartPrior::update`. Categorical columns used to receive structurally zero
 split counts on every warm-start sweep; they now receive real ones, so
 `bart2(..., dart = TRUE, n.grow.sweeps = k)` changes - a categorical

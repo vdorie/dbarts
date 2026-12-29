@@ -930,7 +930,7 @@ expect_identical(
 forest <- dbarts::dbartsForests$forest
 dartOf <- function(state) {
   unname(state[[1L]][c(
-    "dart.probabilities",
+    "dart.log.weights",
     "dart.alpha",
     "dart.updates.skipped"
   )])
@@ -943,7 +943,7 @@ onThree <- function(...) {
   )
 }
 created <- dartOf(stateOf(onThree()))
-expect_identical(created[[1L]], c(1, 1, 1, 0) / 3)
+expect_equal(exp(created[[1L]]), c(1, 1, 1, 0) / 3)
 plainDonor <- make(sweeps = 50L)
 ran <- onThree(sweeps = 30L)
 expect_false(identical(dartOf(stateOf(ran))[1L:2L], created[1L:2L]))
@@ -951,7 +951,7 @@ expect_null(ran$installTrees(plainDonor, forceUpdate = TRUE))
 expect_identical(dartOf(stateOf(ran)), c(created[1L:2L], list(5L)))
 invisible(ran$run(0L, 1L))
 weights <- dartOf(stateOf(ran))[[1L]]
-expect_true(weights[4L] == 0 && length(unique(weights[1L:3L])) == 3L)
+expect_true(weights[4L] == -Inf && length(unique(weights[1L:3L])) == 3L)
 # not judged: a clean plain donor into a DART fit is taken as it stands
 expect_identical(
   answerOf(make(split.probs = dart())$installTrees(plainDonor)),
@@ -962,14 +962,14 @@ expect_identical(
 # sampler is one that took the donor without it
 dartDonor <- make(split.probs = dart(update.delay = 0L), sweeps = 50L)
 noDart <- stateOf(dartDonor)
-noDart[[1L]][c("dart.probabilities", "dart.alpha", "dart.updates.skipped")] <-
+noDart[[1L]][c("dart.log.weights", "dart.alpha", "dart.updates.skipped")] <-
   list(NULL)
 intoPlain <- make()
 twin <- make()
 expect_identical(answerOf(intoPlain$installTrees(dartDonor)), visibly(TRUE))
 expect_true(twin$installTrees(noDart))
 expect_identical(stateOf(intoPlain), stateOf(twin))
-expect_null(stateOf(intoPlain)[[1L]]$dart.probabilities)
+expect_null(stateOf(intoPlain)[[1L]]$dart.log.weights)
 expect_identical(intoPlain$run(0L, 3L), twin$run(0L, 3L))
 # both DART: the donor's weights, concentration and counter
 bothDart <- make(split.probs = dart(update.delay = 5L), sweeps = 10L)
@@ -1141,7 +1141,7 @@ expect_identical(
 # a long vector included
 for (length in c(1L, 3L, 5L, 100000L)) {
   misfit <- stateOf(dartDonor)
-  misfit[[1L]]$dart.probabilities <- rep(1 / length, length)
+  misfit[[1L]]$dart.log.weights <- rep(-log(length), length)
   refusedBoth(
     make(split.probs = dart(update.delay = 0L), sweeps = 5L),
     misfit,

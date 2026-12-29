@@ -218,17 +218,17 @@ reloaded <- reloadOf(tiny)
 expect_true(all(is.finite(reloaded$run(0L, 2L)$train)))
 expect_true(make(leaf.prior = normal(chi(1.5, 1e-160)))$installTrees(zero))
 
-# DART on two of three columns: weights that are negative, missing or all zero
-# are refused, a column the forest may not split on holds anything, and a weight
+# DART on two of three columns: weights over 1, missing or all zero are
+# refused, a column the forest may not split on holds anything, and a weight
 # of 0 where it may split is not clean (declined, forced started fresh)
 restricted <- make(forests = list(forest(x1 + x2)), split.probs = dart())
 invisible(restricted$run(20L, 1L))
 restricted$storeState()
 dart.own <- restricted$state
-expect_identical(dart.own[[1L]]$dart.probabilities[3L], 0)
-for (weights in list(c(-5, 1, 0), c(NA, 1, 0), c(0, 0, 0))) {
+expect_identical(dart.own[[1L]]$dart.log.weights[3L], -Inf)
+for (weights in list(c(1, -1, -Inf), c(NA, -1, -Inf), rep(-Inf, 3L))) {
   edited <- dart.own
-  edited[[1L]]$dart.probabilities <- weights
+  edited[[1L]]$dart.log.weights <- weights
   expect_error(
     restricted$copy()$setState(edited),
     refused,
@@ -236,18 +236,18 @@ for (weights in list(c(-5, 1, 0), c(NA, 1, 0), c(0, 0, 0))) {
   )
 }
 zeroed <- dart.own
-zeroed[[1L]]$dart.probabilities <- c(0, 1, 0)
+zeroed[[1L]]$dart.log.weights <- c(-Inf, 0, -Inf)
 expect_false(restricted$copy()$setState(zeroed))
 fresh <- restricted$copy()
 fresh$setState(zeroed, forceUpdate = TRUE)
-expect_identical(fresh$state[[1L]]$dart.probabilities, c(0.5, 0.5, 0))
+expect_equal(exp(fresh$state[[1L]]$dart.log.weights), c(0.5, 0.5, 0))
 for (alpha in c(0, -1, Inf)) {
   edited <- dart.own
   edited[[1L]]$dart.alpha <- alpha
   expect_error(restricted$copy()$setState(edited), refused, info = alpha)
 }
 edited <- dart.own
-edited[[1L]]$dart.probabilities <- c(0.25, 0.25, 0.5)
+edited[[1L]]$dart.log.weights <- log(c(0.25, 0.25, 0.5))
 expect_true(restricted$copy()$setState(edited))
 
 # those weights, the forest's own, warm-start a forest on every column with
@@ -255,7 +255,7 @@ expect_true(restricted$copy()$setState(edited))
 everywhere <- make(split.probs = dart())
 invisible(everywhere$run(5L, 1L))
 expect_true(everywhere$installTrees(dart.own))
-expect_identical(everywhere$state[[1L]]$dart.probabilities, rep(1 / 3, 3L))
+expect_equal(exp(everywhere$state[[1L]]$dart.log.weights), rep(1 / 3, 3L))
 expect_true(all(is.finite(everywhere$run(0L, 2L)$sigma)))
 
 # ordinal cutpoints: the first 0, each above the one before, all finite

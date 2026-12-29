@@ -1297,7 +1297,7 @@ public:
       forest.dart.initialize(data.numPredictors, forest.columnMask.empty()
                                ? nullptr : forest.columnMask.data());
       forest.treePrior.splitProbabilities = forest.dart.probabilities.data();
-      forest.splitCounts.resize(data.numPredictors);
+      forest.treePrior.logSplitWeights = forest.dart.logWeights.data();
     } else if (options.splitProbabilities != nullptr) {
       forest.fixedSplitProbabilities.assign(
         options.splitProbabilities,
@@ -1664,6 +1664,14 @@ public:
     response_->markEveryRow();
     response_->installShape(shape);
   }
+  /// The sweep's draw of a forest's DART weights and concentration given its
+  /// trees; nothing without DART.
+  void drawSplitWeights(Forest<L, ResidT>& forest) {
+    if (!forest.useDart) return;
+    forest.dartSplits.tally(data_, forest.trees);
+    forest.dart.update(rng_, forest.dartSplits);
+  }
+
   /// Installs DART's settings on the first forest (DartPrior::reconfigure),
   /// the split weights and the count of skipped updates kept. A held alpha
   /// takes \p stated's; a drawn one keeps the value in force, except that one
@@ -3119,13 +3127,7 @@ public:
         Forest<L, ResidT>& forest = forests_[f];
         drawForestK(f);
 
-        if (forest.useDart) {
-          std::memset(forest.splitCounts.data(), 0,
-                      forest.splitCounts.size() * sizeof(std::uint32_t));
-          for (size_t t = 0; t < forest.numTrees; ++t)
-            forest.trees[t].countVariableUses(forest.splitCounts.data());
-          forest.dart.update(rng_, forest.splitCounts.data());
-        }
+        drawSplitWeights(forest);
       }
 
 #ifndef NDEBUG
@@ -4104,13 +4106,7 @@ public:
         for (std::size_t f = 0; f < forests_.size(); ++f) {
           Forest<L, ResidT>& forest = forests_[f];
           drawForestK(f);
-          if (forest.useDart) {
-            std::memset(forest.splitCounts.data(), 0,
-                        forest.splitCounts.size() * sizeof(std::uint32_t));
-            for (size_t t = 0; t < forest.numTrees; ++t)
-              forest.trees[t].countVariableUses(forest.splitCounts.data());
-            forest.dart.update(rng_, forest.splitCounts.data());
-          }
+          drawSplitWeights(forest);
         }
 #ifndef NDEBUG
         // the forest cache rule, at the end of every grow-from-root sweep
@@ -5815,11 +5811,11 @@ public:
     // resid.df pattern); omega rides latents above
     state.shape = response_->drawsShape() ? response_->shape() : absent;
     if (forest.useDart) {
-      state.dartProbabilities = forest.dart.probabilities;
+      state.dartLogWeights = forest.dart.logWeights;
       state.dartAlpha = forest.dart.updateAlpha ? forest.dart.alpha : absent;
       state.dartNumUpdatesSkipped = forest.dart.numUpdatesSkipped();
     } else {
-      state.dartProbabilities.clear();
+      state.dartLogWeights.clear();
     }
     state.rngState.resize(ext_rng_getSerializedStateLength(rng_));
     if (!state.rngState.empty())
@@ -6062,26 +6058,27 @@ public:
     return true;
   }
 
-  /// Whether \p weights, one per predictor, could be a DART forest's split
-  /// weights: every one finite and not negative, and not all zero.
-  static bool dartWeightsAreWellFormed(const std::vector<double>& weights) {
-    bool anyPositive = false;
-    for (double weight : weights) {
-      if (!(weight >= 0.0 && std::isfinite(weight))) return false;
-      anyPositive = anyPositive || weight > 0.0;
+  /// Whether \p logWeights, one per predictor, could be the logs of a DART
+  /// forest's split weights: every one at most 0, and not all -Inf.
+  static bool dartWeightsAreWellFormed(const std::vector<double>& logWeights) {
+    bool anyWeighs = false;
+    for (double logWeight : logWeights) {
+      if (!(logWeight <= 0.0)) return false;
+      anyWeighs = anyWeighs || logWeight > -HUGE_VAL;
     }
-    return anyPositive;
+    return anyWeighs;
   }
 
-  /// Whether \p weights, one per predictor, are positive on every column
-  /// this chain's DART forest may split on: a zero there leaves a node whose
-  /// only splittable columns weigh nothing without a split variable to draw.
-  /// The columns its mask forbids may hold anything.
-  bool dartWeightsCoverSplits(const std::vector<double>& weights) const {
+  /// Whether \p logWeights, one per predictor, are above -Inf on every column
+  /// this chain's DART forest may split on: a weight of 0 there leaves a node
+  /// whose only splittable columns weigh nothing without a split variable to
+  /// draw. The columns its mask forbids may hold anything.
+  bool dartWeightsCoverSplits(const std::vector<double>& logWeights) const {
     const std::vector<std::uint8_t>& mask = forests_[0].columnMask;
-    if (weights.size() != data_.numPredictors) return false;
-    for (size_t j = 0; j < weights.size(); ++j)
-      if ((mask.empty() || mask[j] != 0) && !(weights[j] > 0.0)) return false;
+    if (logWeights.size() != data_.numPredictors) return false;
+    for (size_t j = 0; j < logWeights.size(); ++j)
+      if ((mask.empty() || mask[j] != 0) && !(logWeights[j] > -HUGE_VAL))
+        return false;
     return true;
   }
 
@@ -6091,10 +6088,10 @@ public:
   /// has no split variable to draw, and a forced install starts the weights
   /// fresh (startDartFresh).
   bool dartWeightsStartFresh(const ChainStateData& state) const {
-    return forests_[0].useDart && !state.dartProbabilities.empty() &&
-      state.dartProbabilities.size() == data_.numPredictors &&
-      dartWeightsAreWellFormed(state.dartProbabilities) &&
-      !dartWeightsCoverSplits(state.dartProbabilities);
+    return forests_[0].useDart && !state.dartLogWeights.empty() &&
+      state.dartLogWeights.size() == data_.numPredictors &&
+      dartWeightsAreWellFormed(state.dartLogWeights) &&
+      !dartWeightsCoverSplits(state.dartLogWeights);
   }
 
   /// Whether the scalars of \p state that an install writes into this chain
@@ -6120,8 +6117,8 @@ public:
       if (!(k >= 0.0)) return false;
     }
     const Forest<L, ResidT>& forest = forests_[0];
-    if (forest.useDart && !state.dartProbabilities.empty()) {
-      if (!dartWeightsAreWellFormed(state.dartProbabilities)) return false;
+    if (forest.useDart && !state.dartLogWeights.empty()) {
+      if (!dartWeightsAreWellFormed(state.dartLogWeights)) return false;
       if (forest.dart.updateAlpha && !std::isnan(state.dartAlpha) &&
           !(state.dartAlpha > 0.0 && std::isfinite(state.dartAlpha)))
         return false;
@@ -6249,8 +6246,8 @@ public:
     if (response_->drawsShape() && !std::isnan(state.shape) &&
         !(state.shape > 0.0 && state.shape <= maximumCount))
       return false;
-    if (forests_[0].useDart && !state.dartProbabilities.empty() &&
-        state.dartProbabilities.size() != data_.numPredictors)
+    if (forests_[0].useDart && !state.dartLogWeights.empty() &&
+        state.dartLogWeights.size() != data_.numPredictors)
       return false;
     if (!drawnScalarsAreValid(state) || !generatorStateIsValid(state))
       return false;
@@ -6804,11 +6801,8 @@ public:
       break;
     }
     Forest<L, ResidT>& forest = forests_[0];
-    if (forest.useDart && !state.dartProbabilities.empty()) {
-      // the tree prior points at this vector's storage; overwrite in place
-      std::memcpy(forest.dart.probabilities.data(),
-                  state.dartProbabilities.data(),
-                  state.dartProbabilities.size() * sizeof(double));
+    if (forest.useDart && !state.dartLogWeights.empty()) {
+      forest.dart.installLogWeights(state.dartLogWeights);
       if (forest.dart.updateAlpha && !std::isnan(state.dartAlpha))
         forest.dart.alpha = state.dartAlpha;
       forest.dart.setNumUpdatesSkipped(state.dartNumUpdatesSkipped);
@@ -6822,15 +6816,7 @@ public:
   /// draws the weights from the trees installed. Requires DART.
   void startDartFresh() {
     Forest<L, ResidT>& forest = forests_[0];
-    std::vector<double>& probabilities = forest.dart.probabilities;
-    double allowed = 0.0;
-    for (size_t j = 0; j < probabilities.size(); ++j)
-      allowed += forest.columnMask.empty() || forest.columnMask[j] != 0
-                   ? 1.0 : 0.0;
-    // in place: the tree prior points at this storage
-    for (size_t j = 0; j < probabilities.size(); ++j)
-      probabilities[j] = forest.columnMask.empty() || forest.columnMask[j] != 0
-                           ? 1.0 / allowed : 0.0;
+    forest.dart.weighEqually();
     forest.dart.alpha = options_.dart.alpha;
     forest.dart.setNumUpdatesSkipped(forest.dart.updateDelay);
   }

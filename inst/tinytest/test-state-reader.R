@@ -48,7 +48,7 @@ kinds <- list(
 ownBlocks <- list(
   gaussian = c("tree.vars", "saved.vars", "sigma", "rng.state", "kind"),
   drawnK = "k",
-  dart = c("dart.probabilities", "dart.alpha", "dart.updates.skipped"),
+  dart = c("dart.log.weights", "dart.alpha", "dart.updates.skipped"),
   linear = c(
     "tree.params",
     "saved.params",

@@ -9222,7 +9222,7 @@ SEXP storeState(bartcore::SamplerBase& sampler) {
   // flattened trees.
   enum {
     SLOT_FORESTS = 0, SLOT_SIGMA, SLOT_FIT_SCALE, SLOT_LATENTS,
-    SLOT_DART_PROBABILITIES, SLOT_DART_ALPHA, SLOT_DART_UPDATES_SKIPPED,
+    SLOT_DART_LOG_WEIGHTS, SLOT_DART_ALPHA, SLOT_DART_UPDATES_SKIPPED,
     SLOT_RNG_STATE, SLOT_GLUE, SLOT_RESID_DF, SLOT_THRESHOLDS, SLOT_SHAPE,
     SLOT_VARIANCE_VARS, SLOT_VARIANCE_VALUES, SLOT_VARIANCE_SIZES,
     SLOT_VARIANCE_FLAGS, SLOT_VARIANCE_MASKS,
@@ -9235,7 +9235,7 @@ SEXP storeState(bartcore::SamplerBase& sampler) {
   static const char* slotNames[SLOT_COUNT] = {
     "forests", "sigma", "fit.scale",
     "latents",
-    "dart.probabilities", "dart.alpha", "dart.updates.skipped",
+    "dart.log.weights", "dart.alpha", "dart.updates.skipped",
     "rng.state", "glue", "resid.df", "thresholds", "shape",
     "variance.vars", "variance.values", "variance.sizes", "variance.flags",
     "variance.masks",
@@ -9360,13 +9360,13 @@ SEXP storeState(bartcore::SamplerBase& sampler) {
         markedRows[i] = static_cast<int>(chainState.markedRows[i] + 1);
     }
 
-    if (!chainState.dartProbabilities.empty()) {
-      SET_VECTOR_ELT(chainExpr, SLOT_DART_PROBABILITIES,
+    if (!chainState.dartLogWeights.empty()) {
+      SET_VECTOR_ELT(chainExpr, SLOT_DART_LOG_WEIGHTS,
                      Rf_allocVector(REALSXP, static_cast<R_xlen_t>(
-                                      chainState.dartProbabilities.size())));
-      std::memcpy(REAL(VECTOR_ELT(chainExpr, SLOT_DART_PROBABILITIES)),
-                  chainState.dartProbabilities.data(),
-                  chainState.dartProbabilities.size() * sizeof(double));
+                                      chainState.dartLogWeights.size())));
+      std::memcpy(REAL(VECTOR_ELT(chainExpr, SLOT_DART_LOG_WEIGHTS)),
+                  chainState.dartLogWeights.data(),
+                  chainState.dartLogWeights.size() * sizeof(double));
       if (!std::isnan(chainState.dartAlpha))
         SET_VECTOR_ELT(chainExpr, SLOT_DART_ALPHA,
                        Rf_ScalarReal(chainState.dartAlpha));
@@ -9823,8 +9823,8 @@ static void readForestEntry(SEXP entryExpr, StateReading& reading,
 /// concentration is there only where the saver drew it.
 static void readDart(const StateBlocks& blocks,
                      bartcore::ChainStateData& chain) {
-  blocks.readNumbers("dart.probabilities", chain.dartProbabilities);
-  if (chain.dartProbabilities.empty()) return;
+  blocks.readNumbers("dart.log.weights", chain.dartLogWeights);
+  if (chain.dartLogWeights.empty()) return;
   blocks.readNumber("dart.alpha", chain.dartAlpha);
   SEXP skippedExpr = blocks.require("dart.updates.skipped");
   if (!isCount(skippedExpr)) blocks.refuseMalformed("dart.updates.skipped");
@@ -10273,7 +10273,7 @@ static void relabelDonor(const DonorMaps& maps,
                      chainState.savedVarianceTreeMasks, maps, layout, donorCuts,
                      store);
     // weights on another set of columns say nothing of these
-    std::vector<double>& weights = chainState.dartProbabilities;
+    std::vector<double>& weights = chainState.dartLogWeights;
     if (!weights.empty() && (!bijection || weights.size() != numDonorColumns)) {
       weights.clear();
     } else if (!weights.empty()) {

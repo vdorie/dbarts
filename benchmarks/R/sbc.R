@@ -364,7 +364,6 @@ sbcConfig <- function(
   sigQuant = 0.9,
   nTest = 5L,
   nodePrior = NULL,
-  dartAlpha = 1.0,
   weights = NULL,
   numCategories = 4L,
   configSeed = 1L,
@@ -428,7 +427,6 @@ sbcConfig <- function(
     yBuild = yBuild,
     sigest = sigest,
     nodePrior = nodePrior,
-    dartAlpha = dartAlpha,
     weights = weights,
     K = as.integer(numCategories),
     trials = trials,
@@ -796,75 +794,29 @@ runSbc <- function(
 
 # --- DART variable-selection calibration -----------------------------------
 
-# sampleTreesFromPrior grows trees under the CURRENT split probabilities
-# (uniform at DART init), NOT a Dirichlet draw, so a self-consistent DART SBC
-# uses two samplers: a generator that grows the forest under a fixed split
-# vector s0 (a genuine Dirichlet-prior draw), and a DART fit whose posterior s
-# should cover s0. The joint prior is s0 ~ Dirichlet(alpha/p), forest | s0 with
-# splits ~ s0 -- exactly what the generator produces and the fit assumes.
+# The prior of a fit under dart() draws alpha, the split weights and every tree
+# together and starts all of it again where a leaf is left without a row, so a
+# weight vector drawn from its Dirichlet with trees grown under it one by one
+# is another prior. The truth of a replication is the fit's own draw of that
+# prior, the one samplePriorPredictive() makes. Two of the columns hold 0 and 1
+# alone, so that a split on one uses it up below.
 
-# Draw split probs from the DART Dirichlet(alpha/p) prior, applying the same
-# 1e-300 floor the engine's posterior update uses (model.hpp DartPrior::update)
-# so the prior draw and the fit share the floor -- required for the sparsity
-# probe to be self-consistent.
-sbcDartDirichlet <- function(alpha, p) {
-  raw <- rgamma(p, alpha / p, 1)
-  g <- pmax(raw, 1e-300)
-  s <- g / sum(g)
-  attr(s, "nFloor") <- sum(raw <= 1e-300)
-  s
+# Moves the fit to a draw of its prior, leaves included; the split weights of
+# the draw.
+sbcDrawDartPrior <- function(fit) {
+  drawn <- .Call(
+    dbarts:::C_dbarts_bartcore_sampleHyperparametersFromPrior,
+    fit$getPointer(),
+    100000L
+  )
+  stopifnot(drawn$forests.drawn)
+  fit$sampleLeafParametersFromPrior()
+  drawn$split.probabilities
 }
 
-# Moment check: Dirichlet(alpha/p) has E[s_j] = 1/p and
-# Var[s_j] = (1/p)(1 - 1/p)/(alpha + 1). At small alpha the floor bites and the
-# empirical variance drifts below theory -- reported, not failed, for the probe.
-sbcCheckDirichlet <- function(alpha, p, nDraws = 2e4L) {
-  draws <- matrix(NA_real_, nDraws, p)
-  for (i in seq_len(nDraws)) {
-    draws[i, ] <- sbcDartDirichlet(alpha, p)
-  }
-  meanEmp <- mean(colMeans(draws))
-  varEmp <- mean(apply(draws, 2, var))
-  varTheory <- (1 / p) * (1 - 1 / p) / (alpha + 1)
-  list(
-    meanEmp = meanEmp,
-    meanTheory = 1 / p,
-    varEmp = varEmp,
-    varTheory = varTheory,
-    pass = abs(meanEmp - 1 / p) < 0.01 &&
-      abs(varEmp / varTheory - 1) < 0.15
-  )
-}
-
-# Generator sampler: constant-leaf gaussian whose CGM tree prior splits under a
-# fixed s0 (non-DART). One MCMC-free prior draw yields f0 with splits ~ s0.
-sbcMakeDartGenerator <- function(config, s0) {
-  ctrl <- dbartsControl(
-    n.chains = 1L,
-    n.threads = 1L,
-    n.samples = 1L,
-    updateState = FALSE,
-    verbose = FALSE,
-    keepTrainingFits = TRUE
-  )
-  dbarts(
-    config$x,
-    config$yBuild,
-    test = config$xTest,
-    family = gaussian(
-      sigma = dbartsPriors$chisq(config$sigDf, config$sigQuant)
-    ),
-    leaf.prior = config$nodePrior,
-    split.probs = s0,
-    sigma = config$sigest,
-    control = ctrl,
-    n.trees = config$nTrees
-  )
-}
-
-# DART fit sampler: fixed alpha (update.alpha = FALSE) isolates the s
-# calibration; update.delay small so s equilibrates well before samples are
-# kept. Rebuilt once and reused across replications via setResponse.
+# DART fit sampler, alpha drawn; update.delay small so s equilibrates well
+# before samples are kept. Built once and reused across replications via
+# setResponse.
 sbcMakeDartFit <- function(config, L, thin) {
   ctrl <- dbartsControl(
     n.chains = 1L,
@@ -884,8 +836,7 @@ sbcMakeDartFit <- function(config, L, thin) {
     ),
     leaf.prior = config$nodePrior,
     split.probs = dbartsPriors$dart(
-      alpha = config$dartAlpha,
-      update.alpha = FALSE,
+      rho = config$dartRho,
       update.delay = 100L
     ),
     sigma = config$sigest,
@@ -894,7 +845,7 @@ sbcMakeDartFit <- function(config, L, thin) {
   )
 }
 
-# One DART replication: draw s0, generate f0 under s0, simulate, fit with DART,
+# One DART replication: draw s0 and f0 from the fit's prior, simulate, fit,
 # rank s0_j among posterior varprobs plus the usual sigma / avg f / f(x*).
 runSbcDart <- function(
   config,
@@ -912,22 +863,17 @@ runSbcDart <- function(
   fit <- sbcMakeDartFit(config, L, thin)
   drawSigma <- sbcSigmaDraw(config$sigest, config$sigDf, config$sigQuant)
   ranks <- NULL
-  floorHits <- 0L # count of s0 components pinned at the 1e-300 floor
   started <- proc.time()[["elapsed"]]
   for (r in seq_len(R)) {
-    s0 <- sbcDartDirichlet(config$dartAlpha, config$p)
-    floorHits <- floorHits + attr(s0, "nFloor")
-    gen <- sbcMakeDartGenerator(config, s0)
-    gen$sampleTreesFromPrior()
-    gen$sampleLeafParametersFromPrior()
-    f0Train <- as.numeric(gen$predict(config$x))
-    f0Test <- as.numeric(gen$predict(config$xTest))
+    s0 <- sbcDrawDartPrior(fit)
+    f0Train <- as.numeric(fit$predict(config$x))
+    f0Test <- as.numeric(fit$predict(config$xTest))
     sig0 <- drawSigma(1L)
     avgF0 <- mean(f0Train)
     y0 <- f0Train + sig0 * rnorm(config$n)
 
-    fit$sampleTreesFromPrior()
-    fit$sampleLeafParametersFromPrior()
+    # the chain starts from another draw of the prior
+    sbcDrawDartPrior(fit)
     fit$setSigma(config$sigest)
     fit$setResponse(y0)
     res <- fit$run(burn, L)
@@ -940,8 +886,13 @@ runSbcDart <- function(
       row[paste0("f.star", j)] <- sum(res$test[j, ] < f0Test[j])
     }
     for (j in seq_len(config$p)) {
-      row[paste0("s", j)] <- sum(res$varprobs[j, ] < s0[j])
+      # a weight can be 0 in a double, in the truth and in draws of it alike
+      row[paste0("s", j)] <- sum(res$varprobs[j, ] < s0[j]) +
+        sample.int(sum(res$varprobs[j, ] == s0[j]) + 1L, 1L) -
+        1L
     }
+    # how many columns the weight is spread over, which alpha governs
+    row["sum.s2"] <- sum(colSums(res$varprobs^2) < sum(s0^2))
     if (is.null(ranks)) {
       ranks <- matrix(
         NA_integer_,
@@ -954,8 +905,8 @@ runSbcDart <- function(
     if (report > 0L && (r %% report == 0L || r == R)) {
       elapsed <- proc.time()[["elapsed"]] - started
       cat(sprintf(
-        "  [dart a=%.2f p=%d] rep %d/%d  %.1fs  %.2fs/rep\n",
-        config$dartAlpha,
+        "  [dart rho=%.2f p=%d] rep %d/%d  %.1fs  %.2fs/rep\n",
+        config$dartRho,
         config$p,
         r,
         R,
@@ -973,8 +924,7 @@ runSbcDart <- function(
     R = R,
     config = config,
     elapsed = elapsed,
-    perRep = elapsed / R,
-    floorFrac = floorHits / (R * config$p)
+    perRep = elapsed / R
   )
 }
 
@@ -3876,12 +3826,12 @@ if (sys.nframe() == 0L) {
   config <- if (isFamilyTier || isLatentBCF) {
     sbcFamilyConfig(which)
   } else if (isDart) {
-    sbcConfig(
-      family = "gaussian",
-      n = 200L,
-      p = 10L,
-      dartAlpha = if (which == "dart-sparse") 0.05 else 1.0
-    )
+    cfg <- sbcConfig(family = "gaussian", n = 200L, p = 12L)
+    cfg$x[, 11:12] <- round(cfg$x[, 11:12])
+    cfg$xTest[, 11:12] <- round(cfg$xTest[, 11:12])
+    # rho scales alpha: at 0.5 most of the prior has a few columns in use
+    cfg$dartRho <- if (which == "dart-sparse") 0.5 else 12
+    cfg
   } else if (isWeighted) {
     cfg <- sbcConfig(family = "gaussian")
     set.seed(7L)
@@ -3977,19 +3927,6 @@ if (sys.nframe() == 0L) {
       if (fc$pass) "PASS" else "FAIL"
     ))
     selfCheckPass["frequencySigma"] <- isTRUE(fc$pass)
-  }
-  if (isDart) {
-    d <- sbcCheckDirichlet(config$dartAlpha, config$p)
-    cat(sprintf(
-      "  dirichlet(a=%.2f,p=%d): mean %.4f vs %.4f; var %.2e vs %.2e -> %s\n",
-      config$dartAlpha,
-      config$p,
-      d$meanEmp,
-      d$meanTheory,
-      d$varEmp,
-      d$varTheory,
-      if (d$pass) "PASS" else "NOTE(floor)"
-    ))
   }
   if (isBCF) {
     gc <- sbcCheckBCFGlue(config$aPriorScale, config$bPriorVariance)
@@ -4176,12 +4113,6 @@ if (sys.nframe() == 0L) {
       plainArgs$seed <- runSeed
     }
     do.call(runSbc, plainArgs)
-  }
-  if (isDart) {
-    cat(sprintf(
-      "\nfloor incidence: %.3f of s0 components pinned at 1e-300\n",
-      fit$floorFrac
-    ))
   }
   if (nzchar(ranksOut)) {
     saveRDS(

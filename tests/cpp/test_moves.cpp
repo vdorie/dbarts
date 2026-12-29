@@ -61,14 +61,18 @@ static void testDartUpdate(ext_rng* rng) {
   dart.updateAlpha = false;
   dart.initialize(p);
 
-  uint32_t counts[p] = {10, 5, 0, 1};
+  const std::vector<std::uint32_t> counts = {10, 5, 0, 1};
   double totalCount = 16.0;
+  DartSplits splits;
+  splits.columns = {0, 1, 2, 3};
+  splits.groups = {{0, 0, p, 16}};
+  splits.counts = counts;
 
   // s | counts ~ Dirichlet(alpha/p + m); independent draws given fixed counts
   const int numDraws = 50000;
   double sums[p] = {0.0, 0.0, 0.0, 0.0};
   for (int i = 0; i < numDraws; ++i) {
-    dart.update(rng, counts);
+    dart.update(rng, splits);
     for (size_t j = 0; j < p; ++j) sums[j] += dart.probabilities[j];
   }
   for (size_t j = 0; j < p; ++j) {
@@ -81,10 +85,15 @@ static void testDartUpdate(ext_rng* rng) {
   DartPrior adaptive;
   adaptive.updateAlpha = true;
   adaptive.initialize(20);
-  uint32_t sparseCounts[20] = {40, 35, 0};  // rest zero-initialized
+  DartSplits sparse;
+  for (int32_t j = 0; j < 20; ++j) sparse.columns.push_back(j);
+  sparse.groups = {{0, 0, 20, 75}};
+  sparse.counts.assign(20, 0);
+  sparse.counts[0] = 40;
+  sparse.counts[1] = 35;
   double alphaSum = 0.0;
   for (int i = 0; i < 2000; ++i) {
-    adaptive.update(rng, sparseCounts);
+    adaptive.update(rng, sparse);
     alphaSum += adaptive.alpha;
   }
   check(alphaSum / 2000.0 < 5.0, "dart alpha adapts downward under sparsity");
@@ -147,10 +156,10 @@ static double scaledKs(std::vector<double> sample, const F& cdf) {
 constexpr double ksBound1e3 = 1.95;
 
 // DartPrior::drawFromPrior draws from the stated prior: s_1 at a fixed alpha
-// is Beta(alpha / p, alpha (1 - 1 / p)); a drawn alpha lands on the grid by
-// the Beta(a, b) kernel on lambda and s at it; a mask zeroes its columns and
-// lays the Dirichlet over the rest; the delay count is left alone. The
-// skip-the-draw mutant leaves s at 1 / p, which every KS here refuses.
+// is Beta(alpha / p, alpha (1 - 1 / p)); a drawn alpha follows the Beta(a, b)
+// prior on lambda and s is drawn at it; a mask zeroes its columns and lays the
+// Dirichlet over the rest; the delay count is left alone. The skip-the-draw
+// mutant leaves s at 1 / p, which every KS here refuses.
 static void testDartDrawFromPrior() {
   ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
   ext_rng_setSeed(rng, 60817u);
@@ -179,48 +188,33 @@ static void testDartDrawFromPrior() {
   DartPrior drawn;
   drawn.updateAlpha = true;
   drawn.initialize(p);
-  const size_t gridSize = DartPrior::gridSize, numBins = 10;
+  // under a = 1/2 and b = 1, P(lambda < l) = sqrt(l)
   const double rho = static_cast<double>(p);
-  std::vector<double> binCounts(numBins, 0.0), binWeights(numBins, 0.0);
-  std::vector<double> gridWeights(gridSize);
-  double weightTotal = 0.0;
-  for (size_t k = 0; k < gridSize; ++k) {
-    double lambda = static_cast<double>(k + 1) / static_cast<double>(gridSize + 1);
-    gridWeights[k] = std::pow(lambda, drawn.betaA - 1.0) *
-                     std::pow(1.0 - lambda, drawn.betaB - 1.0);
-    weightTotal += gridWeights[k];
-  }
   double expectedSquare = 0.0;
-  for (size_t k = 0; k < gridSize; ++k) {
-    gridWeights[k] /= weightTotal;
-    binWeights[k * numBins / gridSize] += gridWeights[k];
-    double lambda = static_cast<double>(k + 1) / static_cast<double>(gridSize + 1);
-    double alpha = lambda * rho / (1.0 - lambda);
-    expectedSquare += gridWeights[k] * (1.0 / rho) * (alpha / rho + 1.0) /
-                      (alpha + 1.0);
+  const int numPoints = 20000;
+  for (int i = 0; i < numPoints; ++i) {
+    const double root = (i + 0.5) / numPoints, lambda = root * root;
+    const double alpha = lambda * rho / (1.0 - lambda);
+    expectedSquare += (1.0 / rho) * (alpha / rho + 1.0) / (alpha + 1.0) /
+                      numPoints;
   }
+  std::vector<double> lambdas(numDraws);
   double sumSquare = 0.0, sumFourth = 0.0;
-  bool onGrid = true;
   for (size_t i = 0; i < numDraws; ++i) {
     drawn.drawFromPrior(rng);
-    double lambda = drawn.alpha / (drawn.alpha + rho);
-    double position = lambda * static_cast<double>(gridSize + 1) - 1.0;
-    long k = std::lround(position);
-    onGrid = onGrid && k >= 0 && k < static_cast<long>(gridSize) &&
-             std::fabs(position - static_cast<double>(k)) < 1e-6;
-    if (onGrid) binCounts[static_cast<size_t>(k) * numBins / gridSize] += 1.0;
+    lambdas[i] = drawn.alpha / (drawn.alpha + rho);
     double square = drawn.probabilities[0] * drawn.probabilities[0];
     sumSquare += square;
     sumFourth += square * square;
   }
-  double alphaFit = chiSquareUpperTail(
-    chiSquareStatistic(binCounts, binWeights, static_cast<double>(numDraws)),
-    static_cast<double>(numBins - 1));
+  // a step of the grid, 0.055 in log alpha, holds at most 0.011 of the prior
+  const double alphaKs =
+    scaledKs(lambdas, [](double v) { return std::sqrt(v); });
   double meanSquare = sumSquare / numDraws;
   double squareSe =
     std::sqrt((sumFourth / numDraws - meanSquare * meanSquare) / numDraws);
-  check(onGrid && alphaFit > 1e-3,
-        "dart prior draw: alpha's grid frequencies follow the stated weights");
+  check(alphaKs < ksBound1e3 + 0.006 * std::sqrt(static_cast<double>(numDraws)),
+        "dart prior draw: lambda is Beta(a, b)");
   check(std::fabs(meanSquare - expectedSquare) < 4.5 * squareSe,
         "dart prior draw: E[s_1^2] is its grid average, s drawn at the "
         "drawn alpha");
@@ -249,9 +243,9 @@ static void testDartDrawFromPrior() {
         "dart prior draw: the count of updates skipped is left alone");
 
   ext_rng_destroy(rng);
-  printf("ok: dart prior draw (KS %.2f fixed, %.2f masked; alpha bins p %.3g; "
+  printf("ok: dart prior draw (KS %.2f fixed, %.2f masked, %.2f alpha; "
          "E[s_1^2] %.4f against %.4f)\n",
-         fixedKs, maskedKs, alphaFit, meanSquare, expectedSquare);
+         fixedKs, maskedKs, alphaKs, meanSquare, expectedSquare);
 }
 
 // Chain::sampleHyperparametersFromPrior: k from its chi prior in closed form

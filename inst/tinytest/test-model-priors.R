@@ -172,7 +172,7 @@ expect_equal(sampler.dart$model@tree.prior@update.delay, 250)
 
 # split probabilities concentrate on the signal variables
 samples.dart <- sampler.dart$run(500L, 500L)
-probs <- sampler.dart$state[[1L]][["dart.probabilities"]]
+probs <- exp(sampler.dart$state[[1L]][["dart.log.weights"]])
 expect_equal(length(probs), 10L)
 expect_true(sum(probs[1:2]) > 0.9)
 

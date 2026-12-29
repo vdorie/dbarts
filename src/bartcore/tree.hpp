@@ -616,8 +616,12 @@ public:
   /// availability at a node to the rules on that column: one column mask or
   /// none, and no interaction constraint on either.
   bool sharesColumns(const Tree& other) const {
-    return columnMask_ == other.columnMask_ && interaction_ == nullptr &&
+    return sharesColumnMask(other) && interaction_ == nullptr &&
            other.interaction_ == nullptr;
+  }
+  /// Whether this tree and \p other read one column mask, or neither reads one.
+  bool sharesColumnMask(const Tree& other) const {
+    return columnMask_ == other.columnMask_;
   }
 
   /// Whole-subtree, all-variables interaction feasibility: walk the subtree
@@ -770,7 +774,7 @@ public:
   /// are all there is to ask, in O(depth^2) whatever the number of columns.
   /// More than \p capacity ancestors are not walked: returns capacity + 1.
   size_t usedUpColumns(const ColumnStore& data, int32_t nodeIndex,
-                       const std::vector<int32_t>& open, size_t* places,
+                       std::span<const int32_t> open, size_t* places,
                        size_t capacity) const {
     if (depthOf(nodeIndex) > capacity) return capacity + 1;
     size_t count = 0;

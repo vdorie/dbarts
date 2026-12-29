@@ -213,18 +213,15 @@ void growTreeFromRoot(const ColumnStore& data, const CGMTreePrior& treePrior,
     tree.collectAvailableVariables(data, nodeIndex, scratch.available.data());
 
   double logGrowth = std::log(growth);
-  const double* splitProbabilities = treePrior.splitProbabilities;
-  double availableSplitProbability = 0.0;
-  if (splitProbabilities != nullptr)
-    for (std::size_t j = 0; j < data.numPredictors; ++j)
-      if (scratch.available[j]) availableSplitProbability += splitProbabilities[j];
+  const bool weightsColumns = treePrior.splitProbabilities != nullptr;
+  const CGMTreePrior::AvailableWeight availableWeight =
+    treePrior.availableWeight(scratch.available.data(), data.numPredictors);
 
   for (std::size_t j = 0; j < data.numPredictors; ++j) {
     if (!scratch.available[j]) continue;
     double logSplitVariable =
-      splitProbabilities == nullptr
-        ? -std::log(static_cast<double>(numAvailable))
-        : std::log(splitProbabilities[j] / availableSplitProbability);
+      weightsColumns ? treePrior.logProbabilityOfColumn(j, availableWeight)
+                     : -std::log(static_cast<double>(numAvailable));
 
     if (data.splitsBySubset(j)) {
       // R, the categories that reach this node: read off the mask

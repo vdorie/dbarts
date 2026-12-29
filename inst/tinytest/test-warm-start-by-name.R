@@ -550,7 +550,7 @@ dartDonor <- dartOn(frame)
 invisible(dartDonor$run(20L, 5L))
 # the weights follow their columns
 dartWeightsOf <- function(sampler) {
-  stateOf(sampler)[[1L]]$dart.probabilities
+  stateOf(sampler)[[1L]]$dart.log.weights
 }
 inOrderDart <- dartOn(frame)
 expect_true(inOrderDart$installTrees(dartDonor))

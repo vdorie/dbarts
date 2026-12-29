@@ -75,7 +75,7 @@ R_LDFLAGS := $(shell R CMD config --ldflags)
 # dependencies so only the affected objects rebuild on a header touch.
 # engine.cpp holds the samplers they all link to (engine.hpp).
 SOURCES := main.cpp assert.cpp common.cpp engine.cpp test_data.cpp test_tree.cpp \
-           test_scan.cpp test_grow.cpp test_moves.cpp test_interaction.cpp \
+           test_scan.cpp test_grow.cpp test_dart.cpp test_moves.cpp test_interaction.cpp \
            test_model.cpp test_sampler.cpp test_shape.cpp \
            test_state.cpp test_capi.cpp test_capabilities.cpp \
            test_ensemble.cpp test_monotone.cpp test_level_shift.cpp \
@@ -575,7 +575,7 @@ clean:
 	rm -f suite-fit_draws
 	rm -f suite-response_facts suite-pgunit suite-exponential suite-normal
 	rm -f main.o assert.o common.o engine.o test_data.o test_tree.o test_scan.o test_grow.o
-	rm -f test_moves.o test_interaction.o test_model.o test_sampler.o test_shape.o
+	rm -f test_dart.o test_moves.o test_interaction.o test_model.o test_sampler.o test_shape.o
 	rm -f test_state.o test_capi.o test_ensemble.o test_monotone.o
 	rm -f test_level_shift.o test_capabilities.o
 	rm -f test_alloc.o test_fuzz.o test_nmath.o test_frequency.o test_pgdensity.o
@@ -587,7 +587,7 @@ clean:
 	rm -f test_bridge_core.o bridge_core.o refusal.o captured_error.o
 	rm -f sampler_build.o C_interface.o host_standalone.o
 	rm -f main.d assert.d common.d engine.d test_data.d test_tree.d test_scan.d test_grow.d
-	rm -f test_moves.d test_interaction.d test_model.d test_sampler.d test_shape.d
+	rm -f test_dart.d test_moves.d test_interaction.d test_model.d test_sampler.d test_shape.d
 	rm -f test_state.d test_capi.d test_ensemble.d test_monotone.d
 	rm -f test_level_shift.d test_capabilities.d
 	rm -f test_alloc.d test_fuzz.d test_nmath.d test_frequency.d test_pgdensity.d

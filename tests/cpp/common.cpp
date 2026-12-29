@@ -185,7 +185,7 @@ bool statesIdentical(const SamplerStateData& a, const SamplerStateData& b) {
         !sameBits(x.residualDf, y.residualDf) ||
         !sameBits(x.ordinalThresholds, y.ordinalThresholds) ||
         !sameBits(x.shape, y.shape) ||
-        !sameBits(x.dartProbabilities, y.dartProbabilities) ||
+        !sameBits(x.dartLogWeights, y.dartLogWeights) ||
         !sameBits(x.dartAlpha, y.dartAlpha) ||
         x.dartNumUpdatesSkipped != y.dartNumUpdatesSkipped ||
         x.latentHistory != y.latentHistory || x.markedRows != y.markedRows ||
@@ -236,7 +236,7 @@ bool statesAgree(const SamplerStateData& a, const SamplerStateData& b) {
       return false;
     if (x.latents != y.latents ||
         x.latentHistory != y.latentHistory || x.markedRows != y.markedRows ||
-        x.dartProbabilities != y.dartProbabilities ||
+        x.dartLogWeights != y.dartLogWeights ||
         x.rngState != y.rngState)
       return false;
     // nu round-trips bitwise where drawn and is absent on both sides otherwise

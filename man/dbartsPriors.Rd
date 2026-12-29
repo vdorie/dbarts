@@ -37,14 +37,25 @@
     }
     \item{\code{dart(a = 0.5, b = 1, rho = NULL,
                      alpha = 1, update.alpha = TRUE, update.delay = NULL)}}{
-      DART (Linero 2018), given as \code{split.probs = dart()}: a Dirichlet
-      prior over the split-variable probabilities inducing variable
-      selection. The tree's depth is the fitting function's \code{power} and
-      \code{base}, as without DART.
+      Given as \code{split.probs = dart()}. In BART's prior a split takes its
+      column from those that can still split at that point, each equally
+      likely (Chipman, George and McCulloch 1998). \code{dart()} changes one
+      thing: the columns have weights, which are learned, so that columns that
+      do not help are seldom used (DART, Linero 2018). A column with no cut
+      left, such as a yes/no column already used higher up, takes no part in
+      the choice, and the weights allow for that. Nor does a column with one
+      value in all rows. The weights sum to 1 and have a Dirichlet prior whose
+      \eqn{p} parameters, one for each predictor, are each \code{alpha / p}; a
+      small \code{alpha} puts most of the weight on few columns. The tree's
+      depth is the fitting function's \code{power} and \code{base}, as without
+      DART.
       \code{alpha} is the concentration, optionally sampled
       (\code{update.alpha}) on a grid with a Beta(\code{a}, \code{b}) prior
       on \code{alpha / (alpha + rho)}; \code{rho} defaults to the number of
-      predictors. \code{NA} is a missing value, not a spelling of the default,
+      predictors. The grid holds no \code{alpha} below 1e-300 times the number
+      of predictors or above 1e24 times it. That matters only for an \code{a}
+      below about 0.01 or a \code{b} below about 0.1, where the prior puts
+      weight on such values. \code{NA} is a missing value, not a spelling of the default,
       and is refused for \code{rho} and \code{update.delay} alike. Updates hold
       until \code{update.delay} iterations have
       passed (default: half the control's burn-in), so the forest is
@@ -251,6 +262,11 @@ fit.lin <- dbarts(y.lin ~ x1 + x2, df.lin, leaf.prior = linear("x1"),
 samples.lin <- fit.lin$run(20L, 20L)
 }
 \references{
+Chipman, H., George, E., and McCulloch, R. (1998)
+   Bayesian CART model search.
+        \emph{Journal of the American Statistical Association}, \bold{93}(443), 935--948.
+        \doi{10.1080/01621459.1998.10473750}.
+
 Chipman, H., George, E., and McCulloch, R. (2010)
    BART: Bayesian additive regression trees.
         \emph{The Annals of Applied Statistics}, \bold{4}(1), 266--298.

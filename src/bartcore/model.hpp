@@ -23,6 +23,7 @@
 #include <span>
 #include <stdexcept>
 #include <type_traits>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -3615,14 +3616,32 @@ inline int32_t drawCutPosition(const ColumnStore& data, ext_rng* rng,
   return data.cutAtMass(j, left, right, target);
 }
 
+/// The log of the sum of e^x over the values \p each hands to its argument, the
+/// same ones each time it is called; -Inf where it hands over none above -Inf.
+template <typename Each>
+double logOfSummedExp(const Each& each) {
+  double largest = -HUGE_VAL;
+  each([&](double x) {
+    if (x > largest) largest = x;
+  });
+  if (!(largest > -HUGE_VAL)) return largest;
+  double sum = 0.0;
+  each([&](double x) { sum += std::exp(x - largest); });
+  return largest + std::log(sum);
+}
+
 /// Chipman-George-McCulloch tree structure prior. Split-variable selection
 /// is uniform over available variables when splitProbabilities is null;
 /// otherwise proportional to the supplied weights restricted to available
-/// variables. DART points this at its Gibbs-updated probability vector.
+/// variables. DART points this at its Gibbs-updated weights and their logs.
 struct CGMTreePrior {
   double base = 0.95;
   double power = 2.0;
   const double* splitProbabilities = nullptr;  // length numPredictors, or null
+  // under DART alone, the logs splitProbabilities is e to the power of: a
+  // weight a double holds as 0 is told from another by its log. Null beside a
+  // vector the caller fixed.
+  const double* logSplitWeights = nullptr;
   // pooled-column scratch (reachable set, pattern draw); mutable because
   // rule scoring and drawing are logically const, and safe because a prior
   // instance belongs to a single chain
@@ -3661,6 +3680,39 @@ struct CGMTreePrior {
     return growth(tree, data, nodeIndex).probability;
   }
 
+  /// The summed weight of the columns available at a node.
+  struct AvailableWeight {
+    double total;
+    double logTotal;  // under DART alone, else 0
+  };
+
+  /// Sums splitProbabilities over the \p numPredictors columns \p available
+  /// marks, or is zero where they are null and every column weighs the same.
+  /// Under DART the log is taken from the weights' own logs where the sum is
+  /// under smallestTotal.
+  AvailableWeight availableWeight(const std::uint8_t* available,
+                                  std::size_t numPredictors) const {
+    if (splitProbabilities == nullptr) return {0.0, 0.0};
+    double total = 0.0;
+    for (std::size_t j = 0; j < numPredictors; ++j)
+      if (available[j]) total += splitProbabilities[j];
+    if (logSplitWeights == nullptr) return {total, 0.0};
+    if (total >= smallestTotal) return {total, std::log(total)};
+    return {total, logOfSummedExp([&](const auto& add) {
+              for (std::size_t j = 0; j < numPredictors; ++j)
+                if (available[j]) add(logSplitWeights[j]);
+            })};
+  }
+
+  /// The log probability that a node at which the columns weigh \p available
+  /// draws column \p j, one of them.
+  double logProbabilityOfColumn(std::size_t j,
+                                const AvailableWeight& available) const {
+    return logSplitWeights == nullptr
+             ? std::log(splitProbabilities[j] / available.total)
+             : logSplitWeights[j] - available.logTotal;
+  }
+
   double splitVariableLogProbability(const Tree& tree, const ColumnStore& data,
                                      int32_t nodeIndex) const {
     if (splitProbabilities == nullptr) {
@@ -3673,11 +3725,9 @@ struct CGMTreePrior {
     if (splitProbabilities == nullptr)
       return -std::log(static_cast<double>(numAvailable));
 
-    double totalProbability = 0.0;
-    for (std::size_t j = 0; j < data.numPredictors; ++j)
-      if (availableScratch_[j]) totalProbability += splitProbabilities[j];
-    return std::log(
-      splitProbabilities[tree.at(nodeIndex).rule.variableIndex] / totalProbability);
+    return logProbabilityOfColumn(
+      static_cast<std::size_t>(tree.at(nodeIndex).rule.variableIndex),
+      availableWeight(availableScratch_.data(), data.numPredictors));
   }
 
   /// Categorical rules are uniform over the direction assignments of the
@@ -3800,20 +3850,15 @@ struct CGMTreePrior {
       return invalidVariable;
     }
 
-    double totalProbability = 0.0;
-    for (std::size_t j = 0; j < data.numPredictors; ++j)
-      if (availableScratch_[j]) totalProbability += splitProbabilities[j];
-    if (!(totalProbability > 0.0)) return invalidVariable;
-
-    double cutoff = ext_rng_simulateContinuousUniform(rng) * totalProbability;
-    double runningProbability = 0.0;
-    for (std::size_t j = 0; j < data.numPredictors; ++j) {
-      if (availableScratch_[j]) {
-        runningProbability += splitProbabilities[j];
-        if (runningProbability >= cutoff) return static_cast<int32_t>(j);
-      }
-    }
-    return invalidVariable;  // unreachable with valid probabilities
+    const AvailableWeight available =
+      availableWeight(availableScratch_.data(), data.numPredictors);
+    if (logSplitWeights != nullptr && available.total < smallestTotal)
+      return drawAvailable(rng, data.numPredictors, 1.0, [&](std::size_t j) {
+        return std::exp(logProbabilityOfColumn(j, available));
+      });
+    if (!(available.total > 0.0)) return invalidVariable;
+    return drawAvailable(rng, data.numPredictors, available.total,
+                         [&](std::size_t j) { return splitProbabilities[j]; });
   }
 
   /// Build a categorical direction mask from a pattern whose bit k gives
@@ -3939,6 +3984,28 @@ struct CGMTreePrior {
   }
 
 private:
+  /// Below this a sum of weights may be made of numbers that have lost digits,
+  /// or all of them, to underflow.
+  static constexpr double smallestTotal = 1e-280;
+
+  /// Draws one of the columns availableScratch_ marks in proportion to
+  /// \p weightOf, which sums to \p total over them; the last of them where
+  /// rounding leaves the sum short.
+  template <typename WeightOf>
+  int32_t drawAvailable(ext_rng* rng, std::size_t numPredictors, double total,
+                        const WeightOf& weightOf) const {
+    const double cutoff = ext_rng_simulateContinuousUniform(rng) * total;
+    double running = 0.0;
+    int32_t last = invalidVariable;
+    for (std::size_t j = 0; j < numPredictors; ++j) {
+      if (!availableScratch_[j]) continue;
+      last = static_cast<int32_t>(j);
+      running += weightOf(j);
+      if (running >= cutoff) return last;
+    }
+    return last;
+  }
+
   /// growth() of a node that can split, read from a table of the first depths.
   /// The table names the base and power it was formed under and is formed again
   /// under any others, so whoever sets them need not say so.
@@ -4069,15 +4136,229 @@ inline std::size_t drawFromLogWeights(ext_rng* rng, double* logWeights,
   return ext_rng_drawFromDiscreteDistribution(rng, logWeights, n);
 }
 
-/// DART (Linero 2018): Dirichlet prior over split-variable probabilities.
-/// s | counts ~ Dirichlet(alpha/p + m_1, ..., alpha/p + m_p), sampled via
-/// normalized gammas. The concentration alpha is optionally sampled on a
-/// fixed grid of lambda = alpha / (alpha + rho) with lambda ~ Beta(a, b);
-/// all lgamma terms of the grid are precomputed, so the per-iteration alpha
-/// update is O(gridSize) multiply-adds. Under a column mask the Dirichlet is
-/// laid over the allowed columns alone - p is their count, in the default rho
-/// as well - and every other column's probability is 0, so a restricted
-/// forest draws what DART on the allowed columns draws.
+/// The log of a Gamma(shape, 1) draw, finite where the draw itself would be 0
+/// in a double: under a shape of 1, a Gamma(shape + 1, 1) draw times U^(1 /
+/// shape) with U uniform.
+inline double drawLogGamma(ext_rng* rng, double shape) {
+  if (shape >= 1.0) return std::log(ext_rng_simulateGamma(rng, shape, 1.0));
+  const double above = std::log(ext_rng_simulateGamma(rng, shape + 1.0, 1.0));
+  return above + std::log(ext_rng_simulateContinuousUniform(rng)) / shape;
+}
+
+/// log Gamma(x + n) - log Gamma(x). From kStirlingFrom on the size of the two,
+/// each near x log x, is taken out by hand, so that the difference keeps its
+/// digits at any x.
+inline double logGammaRise(double x, double n) {
+  if (x < misc::kStirlingFrom) return misc_logGamma(x + n) - misc_logGamma(x);
+  return (x + n - 0.5) * std::log1p(n / x) - n + n * std::log(x) +
+         misc::stirlingTail(x + n) - misc::stirlingTail(x);
+}
+
+/// The log density of u weights that sum to 1 under Dirichlet(x, ..., x), but
+/// for the sum of their logs: a function of x, in a part that reads the weights
+/// (at) and one that does not (constantAt).
+class DirichletKernel {
+public:
+  DirichletKernel(std::span<const int32_t> columns,
+                  const std::vector<double>& logWeights) {
+    const double logNumColumns = std::log(static_cast<double>(columns.size()));
+    for (int32_t j : columns) {
+      const double logWeight = logWeights[static_cast<std::size_t>(j)];
+      const double z = logWeight + logNumColumns;
+      sumOfLogs_ += logWeight;
+      spread_ += z - std::expm1(z);
+    }
+  }
+
+  /// The part that reads the weights.
+  double at(double x) const {
+    return x * (x < misc::kStirlingFrom ? sumOfLogs_ : spread_);
+  }
+
+  /// The part that reads \p u alone, \p logGammaOfX being log Gamma(\p x).
+  /// From kStirlingFrom on the terms in x log x, which cancel, are taken out by
+  /// hand. There the sum of e^z - 1, 0 but for the rounding of the weights'
+  /// sum, is taken from that of z = log(u t_j) term by term in at, and that
+  /// rounding with it, which x would magnify.
+  static double constantAt(double u, double x, double logGammaOfX) {
+    if (x < misc::kStirlingFrom)
+      return misc_logGamma(u * x) - u * logGammaOfX;
+    return 0.5 * (u - 1.0) * std::log(0.5 * std::numbers::inv_pi * x) -
+           0.5 * std::log(u) + misc::stirlingTail(u * x) -
+           u * misc::stirlingTail(x);
+  }
+
+private:
+  double sumOfLogs_ = 0.0, spread_ = 0.0;
+};
+
+/// What the draw of DART's split weights reads of a forest's trees. A split at
+/// which one column alone was available chose nothing and is left out of every
+/// count.
+struct DartSplits {
+  /// Trees that split on one set of columns: a block's, or every tree of a
+  /// forest without blocks. The columns are those that can split at the trees'
+  /// roots, so the sets do not overlap and every split of a tree takes one of
+  /// its own group's.
+  struct Group {
+    std::size_t firstTree;
+    std::size_t first, last;  // of its columns in columns
+    std::uint32_t numWhole;   // splits at which every one of them was available
+  };
+  /// The splits of a group at which one same set of its columns was not
+  /// available, a set that is not empty.
+  struct Short {
+    std::size_t group;
+    std::uint32_t count;
+    std::size_t first, last;  // of the set in unavailable
+  };
+
+  std::vector<int32_t> columns;          // ascending within a group
+  std::vector<Group> groups;             // each of one column or more
+  std::vector<Short> shorts;             // group after group
+  std::vector<std::size_t> unavailable;  // places among the group's columns,
+                                         // ascending within a set
+  std::vector<std::uint32_t> counts;     // the splits on each predictor
+
+  std::span<const int32_t> columnsOf(const Group& group) const {
+    return std::span(columns).subspan(group.first, group.last - group.first);
+  }
+  std::span<const std::size_t> unavailableOf(const Short& splits) const {
+    return std::span(unavailable)
+      .subspan(splits.first, splits.last - splits.first);
+  }
+
+  /// Counts the splits of \p trees, which share one interaction constraint or
+  /// have none.
+  void tally(const ColumnStore& data, const std::vector<Tree>& trees) {
+    columns.clear();
+    groups.clear();
+    shorts.clear();
+    unavailable.clear();
+    counts.assign(data.numPredictors, 0);
+    for (std::size_t t = 0; t < trees.size(); ++t) {
+      const std::size_t g = groupOfTree(data, trees, t);
+      if (g < groups.size()) tallyBelow(data, trees[t], 0, g);
+    }
+    pool();
+  }
+
+private:
+  /// The group of tree \p t, made where the tree is its first; groups.size()
+  /// where no column can split at the tree's root.
+  std::size_t groupOfTree(const ColumnStore& data,
+                          const std::vector<Tree>& trees, std::size_t t) {
+    for (std::size_t g = 0; g < groups.size(); ++g)
+      if (trees[groups[g].firstTree].sharesColumnMask(trees[t])) return g;
+    const std::size_t first = columns.size();
+    for (std::size_t j = 0; j < data.numPredictors; ++j)
+      if (trees[t].variableAvailable(data, 0, static_cast<int32_t>(j)))
+        columns.push_back(static_cast<int32_t>(j));
+    if (columns.size() == first) return groups.size();
+    groups.push_back({t, first, columns.size(), 0});
+    return groups.size() - 1;
+  }
+
+  void tallyBelow(const ColumnStore& data, const Tree& tree, int32_t node,
+                  std::size_t g) {
+    if (tree.at(node).isBottom()) return;
+    const std::span<const int32_t> open = columnsOf(groups[g]);
+    const std::size_t first = unavailable.size();
+    listUnavailable(data, tree, node, open);
+    const std::size_t numUnavailable = unavailable.size() - first;
+    const bool chose = open.size() >= numUnavailable + 2;
+    if (chose) {
+      ++counts[static_cast<std::size_t>(tree.at(node).rule.variableIndex)];
+      if (numUnavailable == 0)
+        ++groups[g].numWhole;
+      else
+        shorts.push_back({g, 1, first, unavailable.size()});
+    } else
+      unavailable.resize(first);
+    tallyBelow(data, tree, tree.at(node).leftChild, g);
+    tallyBelow(data, tree, tree.at(node).leftChild + 1, g);
+  }
+
+  /// Appends to unavailable the places in \p open of the columns that cannot
+  /// split at \p node, from its ancestors alone where no interaction constraint
+  /// can bar a column none of them splits on.
+  void listUnavailable(const ColumnStore& data, const Tree& tree, int32_t node,
+                       std::span<const int32_t> open) {
+    const std::size_t first = unavailable.size();
+    if (!tree.hasInteractionConstraint()) {
+      const std::size_t depth = tree.depthOf(node);
+      unavailable.resize(first + depth);
+      unavailable.resize(first +
+                         tree.usedUpColumns(data, node, open,
+                                            unavailable.data() + first, depth));
+      return;
+    }
+    available_.resize(data.numPredictors);
+    tree.collectAvailableVariables(data, node, available_.data());
+    for (std::size_t place = 0; place < open.size(); ++place)
+      if (available_[static_cast<std::size_t>(open[place])] == 0)
+        unavailable.push_back(place);
+  }
+
+  /// Makes one entry of shorts of those that lack the same columns.
+  void pool() {
+    std::sort(shorts.begin(), shorts.end(), [&](const Short& a, const Short& b) {
+      if (a.group != b.group) return a.group < b.group;
+      const std::span<const std::size_t> x = unavailableOf(a),
+                                         y = unavailableOf(b);
+      return std::lexicographical_compare(x.begin(), x.end(), y.begin(),
+                                          y.end());
+    });
+    const auto lackTheSame = [&](const Short& a, const Short& b) {
+      const std::span<const std::size_t> x = unavailableOf(a),
+                                         y = unavailableOf(b);
+      return a.group == b.group &&
+             std::equal(x.begin(), x.end(), y.begin(), y.end());
+    };
+    std::size_t numPooled = 0;
+    for (std::size_t s = 0; s < shorts.size(); ++s) {
+      const Short next = shorts[s];
+      if (numPooled > 0 && lackTheSame(shorts[numPooled - 1], next))
+        shorts[numPooled - 1].count += next.count;
+      else
+        shorts[numPooled++] = next;
+    }
+    shorts.resize(numPooled);
+  }
+
+  std::vector<std::uint8_t> available_;
+};
+
+/// DART (Linero 2018): the weights s by which a split draws its column among
+/// those available at its node, s ~ Dirichlet(alpha / p, ..., alpha / p), and
+/// optionally alpha, on a grid of log alpha, by lambda = alpha / (alpha + rho)
+/// ~ Beta(a, b). Under a column mask the Dirichlet is laid over the allowed
+/// columns alone - p is their count, in the default rho as well - and every
+/// other column's weight is 0, so a restricted forest draws what DART on the
+/// allowed columns draws.
+///
+/// The trees' prior holds s_v / s(A) for each split, A the columns available at
+/// its node, so the weights are not Dirichlet given the trees where A is short
+/// of a column. With kappa = alpha / p, and for each group of trees with u
+/// columns (DartSplits), N splits at which no column was missing and m_j splits
+/// on column j, update draws in this order
+///
+///     G ~ Gamma(u kappa + N, 1), and for each short split b
+///     l_b ~ Exponential(1) s(group) / (G s(A_b)),
+///     alpha given the l_b and the m_j, s integrated out,
+///     t_j ~ Gamma(kappa + m_j, 1) / R_j, R_j = 1 + the sum of l_b over the
+///       short splits b at which j was available, scaled to sum to 1,
+///     alpha given the t_j,
+///     each group's share of s, Gamma(u kappa, 1), scaled to sum to 1,
+///
+/// where the columns that can split in no tree make a group of their own. That
+/// leaves the distribution of alpha and s given the trees as it is. The shares
+/// must come after alpha's second draw and be drawn at its value: neither draw
+/// of alpha reads them. The second draw changes nothing where no split is short
+/// and is then left out; elsewhere the chain mixes faster for it.
+///
+/// Everything is held and summed on the log scale: at a small alpha most weights
+/// are below what a double can hold.
 struct DartPrior {
   double alpha = 1.0;
   bool updateAlpha = true;
@@ -4087,24 +4368,39 @@ struct DartPrior {
   // can lock s away from the signal variables. The BART package convention
   // is half of burn-in.
   std::size_t updateDelay = 0;
-  std::vector<double> probabilities;
+  std::vector<double> logWeights;     // -Inf at a column that is not allowed
+  std::vector<double> probabilities;  // e to the power of logWeights
 
   /// columnMask, when non-null, is a 0/1 byte per predictor (1 = splittable)
   /// with at least one column allowed; it is copied.
   void initialize(std::size_t numPredictors,
                   const std::uint8_t* columnMask = nullptr) {
-    numAllowed_ = numPredictors;
-    if (columnMask != nullptr) {
-      columnMask_.assign(columnMask, columnMask + numPredictors);
-      numAllowed_ = 0;
-      for (std::size_t j = 0; j < numPredictors; ++j)
-        numAllowed_ += columnMask[j] != 0 ? 1 : 0;
-    }
-    double p = static_cast<double>(numAllowed_);
-    probabilities.assign(numPredictors, 1.0 / p);
-    for (std::size_t j = 0; j < columnMask_.size(); ++j)
-      if (columnMask_[j] == 0) probabilities[j] = 0.0;
+    columnIsAllowed_.assign(numPredictors, 1);
+    if (columnMask != nullptr)
+      columnIsAllowed_.assign(columnMask, columnMask + numPredictors);
+    numAllowed_ = 0;
+    for (std::uint8_t allowed : columnIsAllowed_)
+      numAllowed_ += allowed != 0 ? 1 : 0;
+    logWeights.resize(numPredictors);
+    probabilities.resize(numPredictors);
+    weighEqually();
     buildGrid();
+  }
+
+  /// Gives every allowed column the same weight.
+  void weighEqually() {
+    for (std::size_t j = 0; j < logWeights.size(); ++j)
+      logWeights[j] = columnIsAllowed_[j] != 0
+                        ? -std::log(static_cast<double>(numAllowed_))
+                        : -HUGE_VAL;
+    exponentiateWeights();
+  }
+
+  /// Copies one log weight a predictor in, where the tree prior reads them.
+  void installLogWeights(const std::vector<double>& values) {
+    assert(values.size() == logWeights.size());
+    std::copy(values.begin(), values.end(), logWeights.begin());
+    exponentiateWeights();
   }
 
   /// Takes \p stated's a, b, rho, update delay and whether alpha is drawn,
@@ -4120,112 +4416,382 @@ struct DartPrior {
     buildGrid();
   }
 
-  void update(ext_rng* rng, const std::uint32_t* splitCounts) {
+  /// Draws alpha, where it is drawn, and the weights given the trees \p splits
+  /// was tallied from, once updateDelay calls have passed. An allocation
+  /// failure leaves both as they were.
+  void update(ext_rng* rng, const DartSplits& splits) {
     if (numUpdatesSkipped_ < updateDelay) {
       ++numUpdatesSkipped_;
       return;
     }
-
-    std::size_t numPredictors = probabilities.size();
-    double p = static_cast<double>(numAllowed_);
-    const bool masked = !columnMask_.empty();
-
-    // an excluded column takes no draw, and is zeroed rather than skipped: an
-    // installed state may carry a probability there
-    double total = 0.0;
-    for (std::size_t j = 0; j < numPredictors; ++j) {
-      if (masked && columnMask_[j] == 0) {
-        probabilities[j] = 0.0;
-        continue;
-      }
-      double draw = ext_rng_simulateGamma(
-        rng, alpha / p + static_cast<double>(splitCounts[j]), 1.0);
-      probabilities[j] = draw > 1.0e-300 ? draw : 1.0e-300;
-      total += probabilities[j];
-    }
-    for (std::size_t j = 0; j < numPredictors; ++j) probabilities[j] /= total;
-
-    if (!updateAlpha) return;
-
-    double sumLogProbabilities = 0.0;
-    for (std::size_t j = 0; j < numPredictors; ++j)
-      if (!masked || columnMask_[j] != 0)
-        sumLogProbabilities += std::log(probabilities[j]);
-
-    for (std::size_t k = 0; k < gridSize; ++k)
-      gridWeight_[k] = gridConstant_[k] + (gridAlpha_[k] / p) * sumLogProbabilities;
-    alpha = gridAlpha_[drawFromLogWeights(rng, gridWeight_.data(), gridSize)];
+    draw(rng, splits);
   }
 
-  /// Replaces alpha, where it is drawn, and the split weights with a draw
-  /// from their stated prior: alpha from the grid's prior weights alone, the
-  /// Beta(a, b) kernel on lambda, then the weights from Dirichlet(alpha / p)
-  /// over the allowed columns, every other column 0, as update draws them at
-  /// zero counts. The count of updates skipped is left alone. Requires
-  /// initialize.
+  /// Replaces alpha, where it is drawn, and the split weights with a draw from
+  /// their stated prior, which is update's draw given trees without a split.
+  /// The count of updates skipped is left alone. Requires initialize.
   void drawFromPrior(ext_rng* rng) {
-    if (updateAlpha) {
-      std::copy(gridLogPrior_.begin(), gridLogPrior_.end(),
-                gridWeight_.begin());
-      alpha = gridAlpha_[drawFromLogWeights(rng, gridWeight_.data(), gridSize)];
-    }
-
-    std::size_t numPredictors = probabilities.size();
-    double p = static_cast<double>(numAllowed_);
-    const bool masked = !columnMask_.empty();
-    double total = 0.0;
-    for (std::size_t j = 0; j < numPredictors; ++j) {
-      if (masked && columnMask_[j] == 0) {
-        probabilities[j] = 0.0;
-        continue;
-      }
-      double draw = ext_rng_simulateGamma(rng, alpha / p, 1.0);
-      probabilities[j] = draw > 1.0e-300 ? draw : 1.0e-300;
-      total += probabilities[j];
-    }
-    for (std::size_t j = 0; j < numPredictors; ++j) probabilities[j] /= total;
+    DartSplits none;
+    none.counts.assign(logWeights.size(), 0);
+    draw(rng, none);
   }
 
   static constexpr std::size_t gridSize = 1000;
 
   // State serialization: the delay counter is the only hidden mutable state
-  // (alpha and probabilities are public members).
+  // (alpha and the weights are public members).
   std::size_t numUpdatesSkipped() const { return numUpdatesSkipped_; }
   void setNumUpdatesSkipped(std::size_t value) { numUpdatesSkipped_ = value; }
 
 private:
-  /// Resolves rho <= 0 to the allowed column count and, where alpha is
-  /// drawn, fills the grid's alphas, log-prior constants and prior weights.
-  /// gridConstant_ carries the Dirichlet normalizer with the Beta kernel and
-  /// is what update reads; gridLogPrior_ is the Beta kernel alone, which
-  /// drawFromPrior reads. Each is its own expression, so update's constants
-  /// do not depend on the second.
-  void buildGrid() {
-    double p = static_cast<double>(numAllowed_);
-    if (rho <= 0.0) rho = p;
-    if (!updateAlpha) return;
-    gridAlpha_.resize(gridSize);
-    gridConstant_.resize(gridSize);
-    gridLogPrior_.resize(gridSize);
-    gridWeight_.resize(gridSize);
-    for (std::size_t k = 0; k < gridSize; ++k) {
-      double lambda = static_cast<double>(k + 1) / static_cast<double>(gridSize + 1);
-      double alphaK = lambda * rho / (1.0 - lambda);
-      gridAlpha_[k] = alphaK;
-      gridConstant_[k] = misc_logGamma(alphaK) - p * misc_logGamma(alphaK / p) +
-                         (betaA - 1.0) * std::log(lambda) +
-                         (betaB - 1.0) * std::log(1.0 - lambda);
-      gridLogPrior_[k] = (betaA - 1.0) * std::log(lambda) +
-                         (betaB - 1.0) * std::log(1.0 - lambda);
+  /// The bounds of alpha / p. Under the first the log of a gamma draw at that
+  /// shape can overflow; over the second the weights differ by less than the
+  /// draws of them round.
+  static constexpr double smallestShape = 1e-300, largestShape = 1e24;
+
+  double shape() const {
+    return std::max(alpha / static_cast<double>(numAllowed_), smallestShape);
+  }
+
+  void draw(ext_rng* rng, const DartSplits& splits) {
+    listNeverAvailable(splits);
+    logRates_.assign(logWeights.size(), 0.0);
+    logShares_.resize(splits.groups.size() + 1);
+    if (updateAlpha) prepareGrid(splits);
+    if (!splits.shorts.empty()) prepareShorts(splits);
+
+    // no allocation from here on
+    double sumLogRates = 0.0;
+    std::size_t firstShort = 0;
+    for (std::size_t g = 0; g < splits.groups.size(); ++g) {
+      std::size_t lastShort = firstShort;
+      while (lastShort < splits.shorts.size() &&
+             splits.shorts[lastShort].group == g)
+        ++lastShort;
+      if (lastShort > firstShort)
+        sumLogRates += drawLogRates(rng, splits, g, firstShort, lastShort);
+      firstShort = lastShort;
+    }
+    if (updateAlpha) drawAlphaGivenCounts(rng, splits, sumLogRates);
+    for (const DartSplits::Group& group : splits.groups)
+      drawWithin(rng, splits.columnsOf(group), splits.counts);
+    if (updateAlpha && !splits.shorts.empty()) drawAlphaGivenWeights(rng, splits);
+    drawWithin(rng, neverAvailable_, splits.counts);
+    drawShares(rng, splits);
+    for (std::size_t j = 0; j < logWeights.size(); ++j)
+      if (columnIsAllowed_[j] == 0) logWeights[j] = -HUGE_VAL;
+    exponentiateWeights();
+  }
+
+  /// Lists the allowed columns that are in no group.
+  void listNeverAvailable(const DartSplits& splits) {
+    inNoGroup_ = columnIsAllowed_;
+    for (int32_t j : splits.columns) inNoGroup_[static_cast<std::size_t>(j)] = 0;
+    neverAvailable_.clear();
+    for (std::size_t j = 0; j < inNoGroup_.size(); ++j)
+      if (inNoGroup_[j] != 0) neverAvailable_.push_back(static_cast<int32_t>(j));
+  }
+
+  /// Sizes what drawLogRates writes.
+  void prepareShorts(const DartSplits& splits) {
+    shares_.resize(splits.columns.size());
+    logRateOfShort_.resize(splits.shorts.size());
+    scaledRateOfShort_.resize(splits.shorts.size());
+    lackersEnd_.resize(splits.columns.size() + 1);
+    lackers_.resize(splits.unavailable.size());
+  }
+
+  /// Draws l_b for the entries [\p firstShort, \p lastShort) of splits.shorts,
+  /// all those of group \p g, and writes log R_j for the group's columns;
+  /// returns the sum of these. A sum over many terms is taken as the whole less
+  /// the few that are not in it where that keeps at least half of the whole,
+  /// and term by term elsewhere, where the difference would lose digits.
+  double drawLogRates(ext_rng* rng, const DartSplits& splits, std::size_t g,
+                      std::size_t firstShort, std::size_t lastShort) {
+    const DartSplits::Group& group = splits.groups[g];
+    const std::span<const int32_t> columns = splits.columnsOf(group);
+    const std::size_t numShorts = lastShort - firstShort;
+    const auto logWeightAt = [&](std::size_t place) {
+      return logWeights[static_cast<std::size_t>(columns[place])];
+    };
+
+    const double logWhole = logOfSummedExp([&](const auto& add) {
+      for (std::size_t place = 0; place < columns.size(); ++place)
+        add(logWeightAt(place));
+    });
+    for (std::size_t place = 0; place < columns.size(); ++place)
+      shares_[place] = std::exp(logWeightAt(place) - logWhole);
+
+    const double logG = drawLogGamma(
+      rng, static_cast<double>(columns.size()) * shape() +
+             static_cast<double>(group.numWhole));
+    double largest = -HUGE_VAL;
+    for (std::size_t s = 0; s < numShorts; ++s) {
+      const DartSplits::Short& splitsLacking = splits.shorts[firstShort + s];
+      const std::span<const std::size_t> lacking =
+        splits.unavailableOf(splitsLacking);
+      double lost = 0.0;
+      for (std::size_t place : lacking) lost += shares_[place];
+      const double logAvailable =
+        lost <= 0.5 ? std::log1p(-lost)
+                    : logOfSummedExp([&](const auto& add) {
+                        forEachExcept(columns.size(), lacking,
+                                      [&](std::size_t place) {
+                                        add(logWeightAt(place) - logWhole);
+                                      });
+                      });
+      logRateOfShort_[s] =
+        drawLogGamma(rng, static_cast<double>(splitsLacking.count)) - logG -
+        logAvailable;
+      largest = std::max(largest, logRateOfShort_[s]);
+    }
+    double total = 0.0;
+    for (std::size_t s = 0; s < numShorts; ++s) {
+      scaledRateOfShort_[s] = std::exp(logRateOfShort_[s] - largest);
+      total += scaledRateOfShort_[s];
+    }
+
+    listLackers(splits, columns.size(), firstShort, lastShort);
+    const double logRateOfWhole = logOfOnePlusExp(largest + std::log(total));
+    double sum = 0.0;
+    for (std::size_t place = 0; place < columns.size(); ++place) {
+      const std::span<const std::size_t> lackers = lackersOf(place);
+      double logRate = logRateOfWhole;
+      if (!lackers.empty()) {
+        double rest = total;
+        for (std::size_t s : lackers) rest -= scaledRateOfShort_[s];
+        logRate = logOfOnePlusExp(
+          rest >= 0.5 * total
+            ? largest + std::log(rest)
+            : logOfSummedExp([&](const auto& add) {
+                forEachExcept(numShorts, lackers, [&](std::size_t s) {
+                  add(logRateOfShort_[s]);
+                });
+              }));
+      }
+      logRates_[static_cast<std::size_t>(columns[place])] = logRate;
+      sum += logRate;
+    }
+    return sum;
+  }
+
+  /// Turns the sets of columns the entries [\p firstShort, \p lastShort) lack
+  /// into the set of entries that lack each of \p numColumns columns, counted
+  /// from firstShort and ascending: lackersOf(place).
+  void listLackers(const DartSplits& splits, std::size_t numColumns,
+                   std::size_t firstShort, std::size_t lastShort) {
+    std::fill_n(lackersEnd_.begin(), numColumns + 1, std::size_t{0});
+    for (std::size_t s = firstShort; s < lastShort; ++s)
+      for (std::size_t place : splits.unavailableOf(splits.shorts[s]))
+        ++lackersEnd_[place + 1];
+    // each place's start, which filling its entries moves to its end
+    std::size_t start = 0;
+    for (std::size_t place = 0; place < numColumns; ++place) {
+      start += lackersEnd_[place];
+      lackersEnd_[place] = start;
+    }
+    for (std::size_t s = firstShort; s < lastShort; ++s)
+      for (std::size_t place : splits.unavailableOf(splits.shorts[s]))
+        lackers_[lackersEnd_[place]++] = s - firstShort;
+  }
+  std::span<const std::size_t> lackersOf(std::size_t place) const {
+    const std::size_t first = place == 0 ? 0 : lackersEnd_[place - 1];
+    return std::span(lackers_).subspan(first, lackersEnd_[place] - first);
+  }
+
+  /// Calls \p use for each of 0, ..., \p size - 1 but those \p except lists,
+  /// ascending.
+  template <typename Use>
+  static void forEachExcept(std::size_t size,
+                            std::span<const std::size_t> except,
+                            const Use& use) {
+    std::size_t next = 0;
+    for (std::size_t i = 0; i < size; ++i) {
+      if (next < except.size() && except[next] == i)
+        ++next;
+      else
+        use(i);
     }
   }
 
-  std::vector<double> gridAlpha_, gridConstant_, gridLogPrior_, gridWeight_;
-  // the columns the Dirichlet is laid over (empty = every column) and their
-  // count
-  std::vector<std::uint8_t> columnMask_;
+  /// log(1 + e^x).
+  static double logOfOnePlusExp(double x) {
+    return x < 0.0 ? std::log1p(std::exp(x)) : x + std::log1p(std::exp(-x));
+  }
+
+  /// Draws the weights of \p columns relative to their sum, each
+  /// Gamma(kappa + m_j, 1) / R_j, and leaves their logs in logWeights.
+  void drawWithin(ext_rng* rng, std::span<const int32_t> columns,
+                  const std::vector<std::uint32_t>& counts) {
+    const double kappa = shape();
+    for (int32_t column : columns) {
+      const std::size_t j = static_cast<std::size_t>(column);
+      logWeights[j] =
+        drawLogGamma(rng, kappa + static_cast<double>(counts[j])) -
+        logRates_[j];
+    }
+    const double logTotal = logOfSummedExp([&](const auto& add) {
+      for (int32_t j : columns) add(logWeights[static_cast<std::size_t>(j)]);
+    });
+    for (int32_t j : columns) logWeights[static_cast<std::size_t>(j)] -= logTotal;
+  }
+
+  /// Draws what each group, and the columns in none, weigh together, and
+  /// multiplies their weights by it. One group alone has all the weight.
+  void drawShares(ext_rng* rng, const DartSplits& splits) {
+    const auto columnsOf = [&](std::size_t g) {
+      return g < splits.groups.size() ? splits.columnsOf(splits.groups[g])
+                                      : std::span<const int32_t>(neverAvailable_);
+    };
+    const std::size_t numGroups =
+      splits.groups.size() + (neverAvailable_.empty() ? 0 : 1);
+    if (numGroups < 2) return;
+    for (std::size_t g = 0; g < numGroups; ++g)
+      logShares_[g] = drawLogGamma(
+        rng, static_cast<double>(columnsOf(g).size()) * shape());
+    const double logTotal = logOfSummedExp([&](const auto& add) {
+      for (std::size_t g = 0; g < numGroups; ++g) add(logShares_[g]);
+    });
+    for (std::size_t g = 0; g < numGroups; ++g)
+      for (int32_t j : columnsOf(g))
+        logWeights[static_cast<std::size_t>(j)] += logShares_[g] - logTotal;
+  }
+
+  void exponentiateWeights() {
+    for (std::size_t j = 0; j < logWeights.size(); ++j)
+      probabilities[j] = std::exp(logWeights[j]);
+  }
+
+  /// Fills the grid's alphas and their log prior where alpha is drawn, a rho
+  /// not above 0 read as the allowed column count. The points are even in log
+  /// alpha, where the prior's density is lambda^a (1 - lambda)^b, and leave at
+  /// most 1e-8 of its mass beyond each end, but that alpha / p stays within
+  /// smallestShape and largestShape.
+  void buildGrid() {
+    const double p = static_cast<double>(numAllowed_);
+    if (rho <= 0.0) rho = p;
+    rises_.clear();
+    constants_.clear();
+    if (!updateAlpha) return;
+    gridAlpha_.resize(gridSize);
+    gridShape_.resize(gridSize);
+    gridLogPrior_.resize(gridSize);
+    gridLogGamma_.resize(gridSize);
+    gridWeight_.resize(gridSize);
+    // at e = log(alpha / rho) the density is at most e^(a e) / B(a, b), and at
+    // most e^(-b e) / B(a, b)
+    const double logMass = std::log(1e-8) + misc_logGamma(betaA) +
+                           misc_logGamma(betaB) - misc_logGamma(betaA + betaB);
+    const double low = std::max((logMass + std::log(betaA)) / betaA,
+                                std::log(smallestShape) + std::log(p / rho));
+    const double high = std::min(-(logMass + std::log(betaB)) / betaB,
+                                 std::log(largestShape) + std::log(p / rho));
+    const double step = (high - low) / static_cast<double>(gridSize - 1);
+    for (std::size_t k = 0; k < gridSize; ++k) {
+      const double e = low + static_cast<double>(k) * step;
+      gridAlpha_[k] = rho * std::exp(e);
+      gridShape_[k] = gridAlpha_[k] / p;
+      gridLogPrior_[k] =
+        -betaA * logOfOnePlusExp(-e) - betaB * logOfOnePlusExp(e);
+      gridLogGamma_[k] = misc_logGamma(gridShape_[k]);
+    }
+  }
+
+  /// Forms the rows over the grid that the draws of alpha given \p splits read,
+  /// each the first time it is called for.
+  void prepareGrid(const DartSplits& splits) {
+    sortedCounts_.clear();
+    for (std::uint32_t count : splits.counts)
+      if (count > 0) sortedCounts_.push_back(count);
+    std::sort(sortedCounts_.begin(), sortedCounts_.end());
+    for (std::uint32_t count : sortedCounts_) prepareRise(1, count);
+    for (const DartSplits::Group& group : splits.groups) {
+      const std::size_t u = group.last - group.first;
+      prepareRise(u, group.numWhole);
+      std::vector<double>& constant = constants_[u];
+      if (!constant.empty()) continue;
+      constant.resize(gridSize);
+      for (std::size_t k = 0; k < gridSize; ++k)
+        constant[k] = DirichletKernel::constantAt(
+          static_cast<double>(u), gridShape_[k], gridLogGamma_[k]);
+    }
+  }
+
+  /// The row log Gamma(u kappa + m) - log Gamma(u kappa) over the grid.
+  void prepareRise(std::size_t u, std::uint32_t m) {
+    std::vector<double>& rise = rises_[riseKey(u, m)];
+    if (!rise.empty()) return;
+    rise.resize(gridSize);
+    for (std::size_t k = 0; k < gridSize; ++k)
+      rise[k] = logGammaRise(static_cast<double>(u) * gridShape_[k],
+                             static_cast<double>(m));
+  }
+  const std::vector<double>& riseOf(std::size_t u, std::uint32_t m) const {
+    return rises_.find(riseKey(u, m))->second;
+  }
+  static std::uint64_t riseKey(std::size_t u, std::uint32_t m) {
+    return static_cast<std::uint64_t>(u) << 32 | m;
+  }
+
+  /// alpha given the l_b and the splits on each column, the weights integrated
+  /// out: proportional to the prior times, over the groups, Gamma(u kappa) /
+  /// Gamma(u kappa + N) and, over the columns, Gamma(kappa + m_j) /
+  /// Gamma(kappa) R_j^-kappa.
+  void drawAlphaGivenCounts(ext_rng* rng, const DartSplits& splits,
+                            double sumLogRates) {
+    for (std::size_t k = 0; k < gridSize; ++k)
+      gridWeight_[k] = gridLogPrior_[k] - gridShape_[k] * sumLogRates;
+    for (const DartSplits::Group& group : splits.groups) {
+      const std::vector<double>& rise =
+        riseOf(group.last - group.first, group.numWhole);
+      for (std::size_t k = 0; k < gridSize; ++k) gridWeight_[k] -= rise[k];
+    }
+    for (auto run = sortedCounts_.begin(); run != sortedCounts_.end();) {
+      const auto next = std::upper_bound(run, sortedCounts_.end(), *run);
+      const double numColumns = static_cast<double>(next - run);
+      const std::vector<double>& rise = riseOf(1, *run);
+      for (std::size_t k = 0; k < gridSize; ++k)
+        gridWeight_[k] += numColumns * rise[k];
+      run = next;
+    }
+    alpha = gridAlpha_[drawFromLogWeights(rng, gridWeight_.data(), gridSize)];
+  }
+
+  /// alpha given the weights relative to their group's sum, which logWeights
+  /// holds: proportional to the prior times, over the groups, Gamma(u kappa) /
+  /// Gamma(kappa)^u times the product of t_j^kappa.
+  void drawAlphaGivenWeights(ext_rng* rng, const DartSplits& splits) {
+    std::copy(gridLogPrior_.begin(), gridLogPrior_.end(), gridWeight_.begin());
+    for (const DartSplits::Group& group : splits.groups) {
+      const DirichletKernel kernel(splits.columnsOf(group), logWeights);
+      const std::vector<double>& constant =
+        constants_.find(group.last - group.first)->second;
+      for (std::size_t k = 0; k < gridSize; ++k)
+        gridWeight_[k] += constant[k] + kernel.at(gridShape_[k]);
+    }
+    alpha = gridAlpha_[drawFromLogWeights(rng, gridWeight_.data(), gridSize)];
+  }
+
+  std::vector<double> gridAlpha_, gridShape_, gridLogPrior_, gridLogGamma_,
+    gridWeight_;
+  // prepareGrid's rows, 8 KB each, kept from draw to draw: riseOf's by
+  // riseKey, and constantAt's by the number of columns
+  std::unordered_map<std::uint64_t, std::vector<double>> rises_;
+  std::unordered_map<std::size_t, std::vector<double>> constants_;
+  // the columns the Dirichlet is laid over, and their count
+  std::vector<std::uint8_t> columnIsAllowed_;
   std::size_t numAllowed_ = 0;
   std::size_t numUpdatesSkipped_ = 0;
+
+  // scratch of one draw
+  std::vector<std::uint8_t> inNoGroup_;
+  std::vector<int32_t> neverAvailable_;
+  std::vector<std::uint32_t> sortedCounts_;
+  std::vector<double> logRates_;  // log R_j, a predictor
+  std::vector<double> logShares_;
+  std::vector<double> shares_;    // of the group's weight, a column of it
+  std::vector<double> logRateOfShort_, scaledRateOfShort_;
+  std::vector<std::size_t> lackersEnd_, lackers_;
 };
 
 /// Chi hyperprior on the end-node precision parameter k. Since k ~ chi(nu)

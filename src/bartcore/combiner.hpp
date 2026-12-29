@@ -118,7 +118,8 @@ struct ChainStateData {
   // the shape at capture. NaN marks absent. omega rides the latents block
   // above; this is its companion scalar.
   double shape = std::numeric_limits<double>::quiet_NaN();
-  std::vector<double> dartProbabilities;  // empty when DART is off
+  // the logs of the split weights, -Inf at 0; empty when DART is off
+  std::vector<double> dartLogWeights;
   // the DART concentration where it is drawn; NaN marks absent
   double dartAlpha = std::numeric_limits<double>::quiet_NaN();
   size_t dartNumUpdatesSkipped = 0;
@@ -208,7 +209,7 @@ struct Forest {
   CGMTreePrior treePrior;
   DartPrior dart;
   std::vector<double> fixedSplitProbabilities;
-  std::vector<std::uint32_t> splitCounts;
+  DartSplits dartSplits;  // scratch of the draw of dart
   // per-forest split-variable restriction materialized as a 0/1 byte per
   // predictor (1 = splittable); empty leaves every column available and the
   // trees carry a null mask, so the default availability path is unchanged.
