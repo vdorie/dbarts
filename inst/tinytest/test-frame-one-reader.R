@@ -321,3 +321,136 @@ expect_error(
   "column 'a' is numeric and cannot take labels",
   fixed = TRUE
 )
+
+# $setPredictor() says once what columns of a data frame it leaves out, the
+# response and the offset's variable among them
+leftOut <- function(expr) {
+  said <- character()
+  withCallingHandlers(expr, dbartsIgnoredColumnsWarning = function(w) {
+    said <<- c(said, conditionMessage(w))
+    invokeRestart("muffleWarning")
+  })
+  said
+}
+ignoring <- function(names) {
+  paste0(
+    "'x' has columns that are not predictors of the sampler, which were ",
+    "ignored: ",
+    names,
+    " (said once per sampler)"
+  )
+}
+sampler <- build(y ~ x + log(z) + offset(o2), transform(d, o2 = x))
+some <- transform(d, o2 = z)[c("x", "o2", "z", "y")]
+expect_identical(leftOut(sampler$predict(some)), character())
+expect_identical(leftOut(sampler$setTestPredictor(some)), character())
+expect_identical(
+  leftOut(sampler$setPredictor(some[c("x", "z")])),
+  character()
+)
+# a call that names the columns it takes leaves out nothing unsaid
+expect_identical(
+  leftOut(sampler$setPredictor(some, column = "x")),
+  character()
+)
+expect_identical(
+  leftOut(sampler$setPredictor(some)),
+  ignoring("'o2' and 'y'")
+)
+expect_identical(leftOut(sampler$setPredictor(d)), character())
+expect_identical(
+  leftOut(build(d[c("x", "g")], d$y)$setPredictor(d[c("y", "g", "x")])),
+  ignoring("'y'")
+)
+# of a fit made from a matrix, a matrix column and a factor's indicators are read
+sampler <- dbarts::dbarts(
+  dbarts::makeModelMatrixFromDataFrame(d[c("x", "g")]),
+  d$y,
+  control = control,
+  n.trees = 3L
+)
+expect_identical(
+  leftOut(sampler$setPredictor(d[c("x", "g", "z")])),
+  ignoring("'z'")
+)
+# as an error it is raised with the predictors changed
+sampler <- build(y ~ x)
+expect_error(
+  withCallingHandlers(
+    sampler$setPredictor(new[c("x", "y")]),
+    warning = function(w) stop(conditionMessage(w))
+  ),
+  "ignored: 'y'",
+  fixed = TRUE
+)
+expect_equal(train(sampler)[, 1L], new$x)
+
+# a date-time given for a column of dates is its date, and a date for one of
+# date-times is that day's start, as c() makes them one
+dated <- transform(d, tm = as.POSIXct("2020-03-01", tz = "UTC") + 3600 * 1:n)
+other <- transform(
+  dated,
+  dt = as.POSIXct(format(rev(dt)), tz = "UTC") + 3600,
+  tm = as.Date(rev(tm))
+)
+alike <- transform(dated, dt = rev(dt), tm = as.POSIXct(other$tm))
+wanted <- cbind(as.numeric(alike$dt), as.numeric(alike$tm))
+for (factors in c("categorical", "indicators")) {
+  for (sampler in list(
+    build(y ~ dt + tm + g, dated, factors = factors),
+    build(dated[c("dt", "tm", "g")], dated$y, factors = factors)
+  )) {
+    expect_identical(sampler$predict(other), sampler$predict(alike))
+    sampler$setTestPredictor(other)
+    expect_equal(test(sampler)[, 1:2], wanted)
+    sampler$setPredictor(other[c("dt", "tm", "g")])
+    expect_equal(train(sampler)[, 1:2], wanted)
+    sampler$setPredictor(dated[c("dt", "tm", "g")])
+    sampler$setPredictor(other$dt, column = "dt", forceUpdate = TRUE)
+    sampler$setPredictor(other["tm"], column = "tm", forceUpdate = TRUE)
+    expect_equal(train(sampler)[, 1:2], wanted)
+    expect_error(
+      sampler$setData(dbarts::dbartsData(
+        y ~ dt + tm + g,
+        transform(dated, dt = other$dt),
+        factors = factors
+      )),
+      paste0(
+        "column 'dt' holds date-times and the sampler's holds dates; convert ",
+        "it with as.Date()"
+      ),
+      fixed = TRUE
+    )
+    expect_error(
+      sampler$setData(dbarts::dbartsData(
+        y ~ dt + tm + g,
+        transform(dated, tm = other$tm),
+        factors = factors
+      )),
+      paste0(
+        "column 'tm' holds dates and the sampler's holds date-times; convert ",
+        "it with as.POSIXct()"
+      ),
+      fixed = TRUE
+    )
+    expect_equal(train(sampler)[, 1:2], wanted)
+  }
+}
+
+# one column is taken for one whatever its name, but not the variable for what
+# the formula computes from it
+sampler <- build(y ~ x + log(z))
+expect_error(
+  sampler$setPredictor(new["z"], column = "log(z)"),
+  "'x' has no column 'log(z)', which the model needs",
+  fixed = TRUE
+)
+expect_equal(train(sampler)[, 2L], log(d$z))
+sampler$setPredictor(
+  data.frame(any = log(new$z)),
+  column = "log(z)",
+  forceUpdate = TRUE
+)
+expect_equal(train(sampler)[, 2L], log(new$z))
+sampler$setPredictor(new["z"], column = "x", forceUpdate = TRUE)
+expect_equal(train(sampler)[, 1L], new$z)

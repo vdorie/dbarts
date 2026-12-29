@@ -1251,6 +1251,10 @@ codeColumnUpdate <- function(
   if (is.atomic(x) && length(dim(x)) == 1L) {
     x <- as.vector(x)
   }
+  # a date or a date-time is read as a frame's column is, by which it is
+  if (inherits(x, c("Date", "POSIXct"))) {
+    x <- list(x)
+  }
   if (isColumnTable(x)) {
     readSetterFrame(x.train, x, column, held, test)
   } else {
@@ -1276,15 +1280,24 @@ readSetterFrame <- function(
     column <- seq_len(ncol(x.train))
   } else {
     names <- colnames(x.train)[column]
-    # one column for one has no order to mistake, so its name is not read
-    if (length(column) == 1L && length(x) == 1L && !is.null(names)) {
+    # one column for one has no order to mistake, so its name is not read,
+    # unless it names a variable that the column is computed from
+    computed <- attr(attr(x.train, "terms"), "needs")$computed
+    reads <- unlist(computed$reads[computed$columns %in% column])
+    if (
+      length(column) == 1L &&
+        length(x) == 1L &&
+        !is.null(names) &&
+        !any(names(x) %in% reads)
+    ) {
       names(x) <- names
     }
     # the design of those columns alone, for what is read of it
     x.train <- structure(
       matrix(0, 0L, length(column), dimnames = list(NULL, names)),
       factor.levels = attr(x.train, "factor.levels")[column],
-      varTypes = attr(x.train, "varTypes")[column]
+      varTypes = attr(x.train, "varTypes")[column],
+      date.columns = attr(x.train, "date.columns")
     )
   }
   read <- function() {
@@ -1310,6 +1323,35 @@ readSetterFrame <- function(
       NA
     ))
   if (keepSparse) x else unname(as.matrix(x))
+}
+
+# The names of the columns of 'x', a table by columns, that the reader of new
+# predictors leaves out: those that are no predictor of the design 'x.train' and
+# that none is computed from. A design with no names is read by place.
+columnsLeftOut <- function(x, x.train) {
+  names <- colnames(x.train)
+  if (is.null(names)) {
+    return(character())
+  }
+  terms <- attr(x.train, "terms")
+  labels <- attr(x.train, "term.labels")
+  read <- c(
+    "",
+    names,
+    labels,
+    if (!is.null(terms)) {
+      columnsRead(dropOffsetTerms(terms))
+    }
+  )
+  others <- setdiff(names(x), read)
+  if (is.null(labels)) {
+    # a matrix column and a factor's indicators are named 'column.part'
+    isWhole <- vapply(paste0(others, "."), FUN.VALUE = NA, function(prefix) {
+      any(startsWith(names, prefix))
+    })
+    others <- others[!isWhole]
+  }
+  others
 }
 
 # Whether 'x' is a table by columns, a data frame or a plain list of them.
@@ -1377,7 +1419,8 @@ codeCategoricalColumnUpdate <- function(x.train, x, column, test = FALSE) {
   as.double(codes)
 }
 
-# $setData's data read as the sampler reads them (dec-B454): columns matched by
+# $setData's data read as the sampler, whose data are 'held', reads them
+# (dec-B454): columns matched by
 # name, the names being the sampler's (dec-B478) and data with no names read by
 # position, a carried grid record moving with its columns, and a column the
 # sampler has a level table for
@@ -1387,10 +1430,19 @@ codeCategoricalColumnUpdate <- function(x.train, x, column, test = FALSE) {
 # other kind, is then a factor of the sampler's kind, ordered or not. A column
 # is moved and re-coded in the storage it has. Data with the sampler's names,
 # tables and kinds come back untouched.
-alignDataFactorLevels <- function(newData, x.train) {
+alignDataFactorLevels <- function(newData, held) {
+  x.train <- dataPredictors(held)
   x <- dataPredictors(newData)
   x.test <- dataTestRows(newData)
   names <- colnames(x.train)
+  refuseOtherDates(attr(x, "date.columns"), attr(x.train, "date.columns"))
+  renamed <- singleColumnsRenamed(x, x.train)
+  if (length(renamed) > 0L) {
+    x <- renamePredictorColumns(x, renamed)
+    x.test <- renamePredictorColumns(x.test, renamed)
+    terms <- names(renamed)
+    newData@term.templates[terms] <- held@term.templates[terms]
+  }
   newNames <- colnames(x)
   order <- matchSamplerNames(
     x.train,
@@ -1398,6 +1450,10 @@ alignDataFactorLevels <- function(newData, x.train) {
     "$setData",
     "the data's columns"
   )
+  if (is.null(order) && length(renamed) > 0L) {
+    # in their places, but with the sampler's record of its terms
+    order <- seq_along(names)
+  }
   if (!is.null(order)) {
     x <- permutePredictorColumns(x, order, x.train)
     x.test <- permutePredictorColumns(x.test, order, x.train)
@@ -1474,6 +1530,68 @@ alignDataFactorLevels <- function(newData, x.train) {
   } else {
     putAtRows(newData, x.test, record)
   }
+}
+
+# Stops where new data hold date-times for a column of dates, or the reverse:
+# their numbers are of other units. Each is a list of columns by name.
+refuseOtherDates <- function(given, held) {
+  for (name in intersect(names(given), names(held))) {
+    isDate <- inherits(given[[name]], "Date")
+    if (isDate != inherits(held[[name]], "Date")) {
+      kinds <- c("date-times", "dates")
+      stop(
+        "$setData: column '",
+        name,
+        "' holds ",
+        kinds[1L + isDate],
+        " and the sampler's holds ",
+        kinds[2L - isDate],
+        "; convert it with ",
+        if (isDate) "as.POSIXct()" else "as.Date()",
+        call. = FALSE
+      )
+    }
+  }
+}
+
+# The names that columns of 'x', the predictors of new data, have in the
+# sampler's: a vector and a matrix of one column, as scale() gives, are the same
+# column, whose name is its term's for the one and has a suffix for the other.
+# Named by the terms and with the places in 'x' as an attribute; of length 0
+# where there are none.
+singleColumnsRenamed <- function(x, x.train) {
+  # by term, the place of each column of numbers that is all of its term
+  places <- function(x) {
+    labels <- attr(x, "term.labels")
+    blocks <- termColumnBlocks(colnames(x), labels)
+    drop <- attr(x, "drop")
+    single <- lengths(blocks) == 1L
+    if (is.list(drop)) {
+      single <- single & !vapply(drop, is.integer, NA)
+    }
+    structure(as.integer(unlist(blocks[single])), names = labels[single])
+  }
+  given <- places(x)
+  held <- places(x.train)
+  terms <- intersect(names(given), names(held))
+  names <- as.character(colnames(x.train)[held[terms]])
+  differs <- names != colnames(x)[given[terms]]
+  structure(
+    names[differs],
+    names = terms[differs],
+    places = unname(given[terms][differs])
+  )
+}
+
+# A predictor source with columns renamed as singleColumnsRenamed() says.
+renamePredictorColumns <- function(x, renamed) {
+  places <- attr(renamed, "places")
+  if (inherits(x, "dbartsMixedMatrix")) {
+    x$columnNames[places] <- renamed
+  } else if (!is.null(x)) {
+    colnames(x)[places] <- renamed
+  }
+  x
 }
 
 # Column j of a predictor source, a factor, as one of type 'type', ordered or
@@ -1586,7 +1704,13 @@ permutePredictorColumns <- function(x, order, x.train) {
   for (name in c("varTypes", "factor.levels")) {
     if (!is.null(attr(x, name))) attr(result, name) <- attr(x, name)[order]
   }
-  for (name in c("term.labels", "terms", "drop", "indicator.levels")) {
+  for (name in c(
+    "term.labels",
+    "terms",
+    "drop",
+    "indicator.levels",
+    "date.columns"
+  )) {
     if (!is.null(attr(x, name))) attr(result, name) <- attr(x.train, name)
   }
   newTerms <- attr(x, "terms")
@@ -1735,11 +1859,13 @@ matchCutPointRule <- function(x, choices, name) {
   )
 }
 
-## The predictor setters' work, returning list(value, visible, kept, units):
+## The predictor setters' work, returning
+## list(value, visible, kept, units, ignored):
 ## the method's value, whether it is returned visibly, the labels of the leaf
 ## covariates whose center and scale updateStandardization kept, given only
-## on the sampler's first keep, for the method to warn of last, and
-## rowSetterUnits's answer, which keeps every replaced covariate.
+## on the sampler's first keep, for the method to warn of last,
+## rowSetterUnits's answer, which keeps every replaced covariate, and the
+## columns of a data frame that were left out, until a warning has named some.
 bartcoreSamplerSetPredictor <- function(
   sampler,
   x,
@@ -1806,6 +1932,7 @@ bartcoreSamplerSetPredictor <- function(
   # installs only if it empties no leaf anywhere and a two-forest sampler
   # takes it
   given <- NULL
+  ignored <- NULL
   column <- resolveColumnIndex(currentX, column, "current X")
   if (!is.null(column)) {
     column <- checkColumnRange(coerceOrError(column, "integer"), currentX)
@@ -1813,6 +1940,9 @@ bartcoreSamplerSetPredictor <- function(
   } else if (isColumnTable(x)) {
     given <- x
     x <- readSetterFrame(currentX, x)
+    if (!samplerFields(sampler)$ignoredSaid) {
+      ignored <- columnsLeftOut(given, currentX)
+    }
   } else {
     refuseMatrixOfCodes(x, currentX, "'x'")
     x <- matchMatrixColumns(currentX, x, "$setPredictor")
@@ -2099,7 +2229,8 @@ bartcoreSamplerSetPredictor <- function(
     kept = if (!is.null(kept)) {
       leafCovariateLabels(model, currentData(sampler))[kept]
     },
-    units = units
+    units = units,
+    ignored = ignored
   )
 }
 
@@ -2502,7 +2633,7 @@ bartcoreSamplerSetData <- function(
     newData <- takeDataCounts(sampler, newData)
   }
   newData <- restateCount(newData, !is.null(sampler$model@hazard.periods))
-  newData <- alignDataFactorLevels(newData, dataPredictors(sampler$data))
+  newData <- alignDataFactorLevels(newData, sampler$data)
   refuseSparseLeafCovariates(
     dataPredictors(newData),
     leafCovariateColumns(sampler$model),

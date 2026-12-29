@@ -379,3 +379,54 @@ expect_error(
     "numbers; give it as a factor of the sampler's labels$"
   )
 )
+
+# a vector and a matrix of one column, as scale() gives, are the same column
+# whatever the sampler was made with, as they are to setPredictor
+plain <- transform(frame.nm, g = factor(rep(c("u", "v", "w"), 20L)))
+scaled <- plain
+scaled$a <- scale(scaled$a)
+named <- scaled
+colnames(named$a) <- "part"
+forms <- list(plain, scaled, named)
+for (factors in c("categorical", "indicators")) {
+  for (makes in list(
+    function(data, ...) dbarts::dbartsData(y ~ b + a + g, data, ...),
+    function(data, ...) {
+      dbarts::dbartsData(data[c("b", "a", "g")], data$y, ...)
+    }
+  )) {
+    for (held in forms) {
+      for (given in forms) {
+        given$a[] <- rev(given$a)
+        sampler <- dbarts::dbarts(
+          makes(held, factors = factors),
+          control = control.nm,
+          n.trees = 10L
+        )
+        invisible(sampler$run(0L, 5L))
+        columns <- colnames(dbarts:::dataPredictors(sampler$data))
+        sampler$setData(
+          makes(given, test = given[1:4, ], factors = factors)
+        )
+        expect_true(validObject(sampler$data))
+        x <- dbarts:::dataPredictors(sampler$data)
+        expect_identical(colnames(x), columns)
+        expect_equal(as.matrix(x)[, 2L], as.vector(given$a))
+        expect_equal(as.matrix(sampler$data@x.test)[, 2L], given$a[1:4])
+        # the trees still split on it: the kept draws are read at the new rows
+        fits <- sampler$predict(given)
+        expect_true(sd(fits) > 0)
+        expect_equal(sampler$copy()$predict(given), fits)
+      }
+    }
+  }
+}
+# a factor's one indicator is no column of numbers
+two <- transform(frame.nm, a = factor(rep(c("u", "v"), 30L)))
+expect_error(
+  dbarts::dbarts(y ~ a + b, frame.nm, control = control.nm)$setData(
+    dbarts::dbartsData(y ~ a + b, two, factors = "indicators")
+  ),
+  "names that are not the sampler's",
+  fixed = TRUE
+)

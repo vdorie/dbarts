@@ -3112,8 +3112,15 @@ storeTerms <- function(terms, data, keepsEnvironment = FALSE) {
 
 ## A formula fit's design with its predictor terms, and beside them the training
 ## rows' values of the variables outside the data, which a reader of the fit's
-## own rows takes (outsideValues). 'frame' has the predictors it was made from.
+## own rows takes (outsideValues). 'frame' has the predictors it was made from,
+## of whose dates and date-times it keeps which each is (datesAsTrained).
 takeTerms <- function(x, terms, frame) {
+  isDate <- vapply(frame, inherits, NA, c("Date", "POSIXct"))
+  if (any(isDate)) {
+    attr(x, "date.columns") <- lapply(frame[isDate], function(column) {
+      column[0L]
+    })
+  }
   attr(x, "outside.values") <- attr(terms, "training")
   attr(terms, "training") <- NULL
   attr(terms, "needs")$computed <- computedColumns(x, terms, frame)
@@ -3955,6 +3962,17 @@ computeTermVariables <- function(rows, terms, parent = baseenv()) {
   rows
 }
 
+## 'rows' with each date and date-time as the one of the two that the fit had in
+## its place, 'kept', as c() makes them one: days are not seconds.
+datesAsTrained <- function(rows, kept) {
+  for (name in intersect(names(kept), names(rows))) {
+    if (inherits(rows[[name]], c("Date", "POSIXct"))) {
+      rows[[name]] <- c(kept[[name]], rows[[name]])
+    }
+  }
+  rows
+}
+
 ## A data frame of new rows as a design of the columns of 'x.train', the one
 ## reader of a user's frame: the fit's variables are found by name, any others
 ## ignored, and factors coded by label. 'argument' is the user's name for the
@@ -4004,6 +4022,7 @@ readPredictorFrame <- function(
     }
     rows <- readTermColumns(rows, terms, labels, argument, computed)
   }
+  rows <- datesAsTrained(rows, attr(x.train, "date.columns"))
   # before a matrix of one column is made of a number, which a factor's one
   # indicator may look like
   rows <- codeByLevels(rows, x.train, argument, training)
