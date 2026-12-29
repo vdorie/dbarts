@@ -147,15 +147,15 @@ dbarts(
   0 leaving the row out of the likelihood as on every family, and
   requires whole numbers except under `"logistic"`, where a fractional
   count raises the row's likelihood to that power (its Polya-Gamma
-  latent for a count \\w\\ takes about \\w\\ unit draws, so a sweep's
-  time grows with the total count, and a count times the row's trials,
-  \\y + r\\ or row total above \\10^6\\ is refused); an `"nbinom"`
-  exposure belongs in the offset, not in a weight. A weight of 0 takes
-  an observation out of the likelihood and out of the residual degrees
-  of freedom but not out of the design: the row still occupies a leaf,
-  which the trees may split around, and still receives a fitted value,
-  so the fit is close to the fit on the remaining rows without being
-  that fit (see the `weights` item of
+  latent for a count \\w\\ takes at most about \\w\\ unit draws, so a
+  sweep's time can grow with the total count, and a count times the
+  row's trials, \\y + r\\ or row total above \\10^6\\ is refused); an
+  `"nbinom"` exposure belongs in the offset, not in a weight. A weight
+  of 0 takes an observation out of the likelihood and out of the
+  residual degrees of freedom but not out of the design: the row still
+  occupies a leaf, which the trees may split around, and still receives
+  a fitted value, so the fit is close to the fit on the remaining rows
+  without being that fit (see the `weights` item of
   [`dbartsSampler`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md);
   `subset` drops rows). A row of weight 0 takes no part in the
   response's scale, which the leaf prior is stated against, in the
@@ -889,7 +889,7 @@ dbarts(
   the log of the total count over the total exposure, is a data
   transform that centers the leaf prior, and fits carry it. The response
   must be a non-negative integer no larger than \\10^6\\ (the time a fit
-  takes grows with its counts), and `"nbinom"` is never inferred - a
+  takes can grow with its counts), and `"nbinom"` is never inferred - a
   count carries no unambiguous class, so it must be requested
   explicitly. The shape `r` is estimated by default (see `shape`); like
   probit, there is no residual scale, fits are on the log-mean scale,

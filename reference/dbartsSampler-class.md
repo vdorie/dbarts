@@ -494,7 +494,7 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   the response family's support: 0/1 for `probit` and `logistic`, an
   integer category index in \\\[1, K\]\\ for `ordinal`, and a finite
   non-negative integer count no larger than \\10^6\\ for `nbinom` (the
-  time a fit takes grows with its counts). Values off the support are
+  time a fit takes can grow with its counts). Values off the support are
   refused, as they are at creation; `gaussian` and `aft` (log survival
   times) constrain nothing. An `aft` sampler also reads, as creation
   does, a `Surv` or a two-column (time, status) matrix or data frame:
@@ -1905,24 +1905,21 @@ every latent is drawn fresh anyway. Turning this off then saves nothing.
 shapes. A row's shape is its weight. For a `binomial` row, multiply the
 weight by the trials. For an `nbinom` row, multiply it by \\y_i + r\\.
 
-Below a shape of 700, every row is drawn fresh anyway. From 700 to
-1,000, so is a row whose log-odds are between -3 and 3. Above those
-shapes, so is a row that expects at most about one of its rarer outcome,
-or about three from a shape of 50,000. From a shape of 5,000, a fresh
-draw of a row that expects one to three takes at most about 0.4
-milliseconds. For the others, a fresh draw takes about 40 to 80
-nanoseconds per unit of shape. At a shape of 2,000 that is about 2 to 3
-times as long as the step, and at 10,000 about 5 to 11 times.
+Below a shape of 1,000 or above 1,000,000, every row is drawn fresh
+anyway. Between them, so is a row whose log-odds are 2.25 or more in
+size, unless it expects more than about 75 of its rarer outcome plus 1
+for every 80 units of shape. For the others, on one desktop computer, a
+fresh draw takes about 40 to 60 nanoseconds per unit of shape while the
+log-odds are under 2.25 in size, and less beyond. Under 2.25, that is
+about 2 to 2.5 times as long as the step at a shape of 2,000, and about
+8 to 10 times at 10,000. On other computers these can differ.
 
 Over a whole run the difference can be much smaller, because some sweeps
 draw every row fresh even with this off. An `nbinom` sampler that
 estimates its \\r\\ does so on every sweep. A `logistic` or `binomial`
 sampler usually does so on about one sweep in four, when it rescales its
 trees and `k` together. Over a long run, its sweeps then take at most
-about 4 times as long with this on. We timed a `binomial` sampler with
-200 rows, 3,000 trials a row and the default 75 trees. After one change,
-sweeps took about 1.8 times as long on average with this on as with it
-off.
+about 4 times as long with this on.
 
 A `logistic` or `binomial` sampler rescales only if it has the default
 leaves, draws `k` under a prior with a finite scale, and has
@@ -2999,14 +2996,15 @@ the chain has drawn its Polya-Gamma latents since the sampler was
 created, for `"logistic"`, `"nbinom"` and `"multinomial"` samplers, a
 multinomial one drawing one latent for each row and category; `NULL` for
 every other family. Its columns are `steps`, rows updated from their
-previous value, always 0 on a multinomial sampler; `rejections`, rows
-drawn in one exact draw; `rejection.splits`, rows of a fractional shape
-drawn as a sum of exact draws; and `close.calls`, draws that rounding
-left undecided, so that the row kept its previous value or, on a
-multinomial sampler, was drawn again. Other rows are not counted: most
-were drawn as a sum of exact draws, a row whose linear predictor is
-extreme takes the mean of its distribution, and a row whose linear
-predictor is not finite takes `NaN`. A run with close calls warns once.
+previous value, always 0 on a multinomial sampler; `rejections`, rows of
+shape over 1 drawn afresh by the method that is faster when the log-odds
+are far from 0; `rejection.splits`, other rows drawn afresh whose shape
+is not whole; and `close.calls`, draws that rounding left undecided, so
+that the row kept its previous value or, on a multinomial sampler, was
+drawn again. Other rows are not counted: most were drawn as a sum of
+exact draws, a row whose linear predictor is extreme takes the mean of
+its distribution, and a row whose linear predictor is not finite takes
+`NaN`. A run with close calls warns once.
 
 For `getFitsWithoutOffset`, the sampler's combined per-observation
 location on the response scale and *without* the installed offset, an

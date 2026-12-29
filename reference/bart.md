@@ -337,13 +337,13 @@ nobs(object, ...)
   \\w\\ copies of itself, a count of 0 leaving the row out of the
   likelihood; a logistic count may be fractional, which raises the row's
   likelihood to that power, while nbinom and multinomial counts must be
-  whole numbers; as a sweep's time grows with the total count, a weight
-  times the row's trials (logistic), times \\y + r\\ (nbinom) or times
-  the row total (multinomial) is refused above \\10^6\\. An nbinom fit's
-  0/1 weights are membership as a probit fit's are, and its leaf prior's
-  center, the log of the total count over the total exposure, counts
-  each row its weight's number of times; an exposure belongs in the
-  offset, not in a weight. A training row's `"ppd"` draw is one
+  whole numbers; as a sweep's time can grow with the total count, a
+  weight times the row's trials (logistic), times \\y + r\\ (nbinom) or
+  times the row total (multinomial) is refused above \\10^6\\. An nbinom
+  fit's 0/1 weights are membership as a probit fit's are, and its leaf
+  prior's center, the log of the total count over the total exposure,
+  counts each row its weight's number of times; an exposure belongs in
+  the offset, not in a weight. A training row's `"ppd"` draw is one
   observation like the row, whatever its weight: under precision at sd
   \\\sigma / \sqrt{w}\\, under frequency at sd \\\sigma\\, one 0/1 draw
   on a binary fit, one count on an nbinom fit, one category on an
@@ -906,7 +906,7 @@ nobs(object, ...)
   \\e^{\eta}\\, with `type = "ppd"` drawing at the stored per-draw shape
   (a log-exposure offset enters \\\eta\\ additively). `xbart` does not
   fit count responses. `y.train` is additionally capped at \\10^6\\: the
-  time a fit takes grows with its counts, and a count above it is
+  time a fit takes can grow with its counts, and a count above it is
   refused at creation and at every response swap alike. The fit's class
   is `"bartNegbin"`, not `"bart"`: see ‘Value’ below.
 
@@ -2831,7 +2831,7 @@ fit.logit <- bart(y.bin ~ x.bin, family = "logistic",
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001229
+#> total seconds in loop: 0.001068
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 3 2 2 1 3 3 3 2 1 2 2 3 2 3 
@@ -2868,7 +2868,7 @@ fit.shallow <- bart(y.bin ~ x.bin, power = 3, base = 0.5,
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000709
+#> total seconds in loop: 0.000629
 #> 
 #> Tree sizes, last iteration:
 #> [1] 1 2 2 1 1 2 3 1 3 1 1 1 1 1 1 2 1 1 
@@ -2903,7 +2903,7 @@ fit.dart <- bart(y.bin ~ x.bin, split.probs = dart(),
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.001045
+#> total seconds in loop: 0.000893
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 1 2 2 2 3 2 2 3 2 2 3 2 2 2 2 2 1 
@@ -2957,7 +2957,7 @@ fit.bcf <- bart(y ~ forest(x1 + x2) + forest(x1 + x2, basis = factor(z)),
 #>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)
 #>   trees: 10, 50; 60 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.001577
+#> total seconds in loop: 0.001326
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 2 3 3 2 4 3 
