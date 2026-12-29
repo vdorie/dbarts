@@ -12519,6 +12519,11 @@ Record: man/bart.Rd and stan4bart's help at the build; scratch/close-out-2026-12
 The rule: that. The alternatives were (b) and (c). The cost is that fits of nearly Poisson counts of large means stay slow; the prior is under study. Confirms call 1 of [dec-A754] for now. The lift is not built (board: count-time-warning).
 Record: docs/design/negative-binomial.md at the build; scratch/close-out-2026-12-28/check/C119.md. See also: [dec-B740], [dec-B750]. Marked: ruled by the maintainer, 2026-12-28. [dec-B1120]
 
+**The study of priors on the negative binomial shape is run as planned**
+Under [dec-B1108] and [dec-B1110] the plan was to be shown with its cost before any fit that counts. Shown: twelve priors, every pair compared, on 22 simulated settings and 95 real outcomes; about 220 processor-hours, 55 clock hours on one machine; read by error where the truth is known, then by prediction on the larger real sets, the shape itself reported besides; what would be recommended; and its weak points: intervals 1.7 times as wide for 75 comparisons held together, nearly Poisson counts that mix slowly, hints of priors that the list's people saw, a rule on time changed after the data files were read. (a) start that night, recommended; (b) wait for a plan of a page or two. The maintainer, 2026-12-28: "Why wouldn't it start tonight? Is there any more prep work to do?", and, told that it waited on a yes and on a trial run: "Sure. Is dbarts-bench any faster?"
+The rule: (a), once the trial passes. The alternative was (b). The cost is that a change of design would mean running some or all of it again. The rule for a recommendation is the orchestrator's: the default changes only for a prior that does better overall and worse in none of the 75; of those that the evidence does not part, the one most used in practice; mixed results go to the maintainer. Not run yet.
+Record: scratch/count-suite/protocol-draft.md until the study's report. See also: [dec-B1108], [dec-B1110]. Marked: ruled by the maintainer, 2026-12-28. [dec-B1121]
+
 ## C. Agent-made decisions with no identified cost
 
 **C entry points register under full names**
