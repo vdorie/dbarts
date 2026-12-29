@@ -6,8 +6,8 @@
 # code each must pass.
 #
 # slot_access_linter keeps every read and write of a data object's x, y,
-# weights, offset, bases and active slots in R/dataAccess.R. It must pass other
-# slots, and a sparse matrix's own @x in that file.
+# weights, offset, bases, active and x.test slots in R/dataAccess.R. It must pass
+# other slots, and a sparse matrix's own @x in that file.
 #
 # reload_linter keeps saveRDS() and save() out of inst/tinytest, whose tests
 # reload through reloadOf(). It must pass the files it names, and reading a
@@ -65,10 +65,10 @@ mustFlag <- c(
   "fit$data@bases",
   "d@active",
   "data@bases <- v",
-  "o@active <- v"
+  "o@active <- v",
+  "o@x.test"
 )
 mustPass <- list(
-  list("o@x.test", "R/bart.R"),
   list("o@xinfo", "R/bart.R"),
   list("o@basis.levels", "R/bart.R"),
   list("o@x.sparse", "R/bart.R"),

@@ -207,7 +207,7 @@
   \item{x.test}{
     A new matrix, data frame, or sparse-bearing test set (the column types accepted by \code{\link{dbartsData}}), of the number of columns equal to that in the current model; a numeric matrix is taken only where every predictor column is numeric, and is refused by name on a sampler with a factor column, whose test rows come as a data frame (the same holds for \code{predict} on a fit). A data-frame/sparse \code{x.test} is coded against the training levels; \code{setTestPredictor} and \code{setTestPredictorAndOffset} then install it as a resident, whole-object replacement of the test set (see \code{column}), while \code{predict} and \code{predictForests} route its rows through the trees off that same storage, retaining nothing.
 
-    \code{setTestPredictor}, \code{setTestPredictorAndOffset} and \code{predict} also take \code{\link{at}}: the training rows with some variables changed. The test rows then follow the training rows when \code{setPredictor}, \code{updatePredictorPerObservationJointly} or \code{setData} changes those, and the test results have a dimension for the settings after the one for the rows. \code{setTestPredictor} with a \code{column} is an error while the test rows are such.
+    \code{setTestPredictor}, \code{setTestPredictorAndOffset}, \code{predict} and \code{samplePriorPredictive} also take \code{\link{at}}: the training rows with some variables changed. The test rows then follow the training rows when \code{setPredictor}, \code{updatePredictorPerObservationJointly} or \code{setData} changes those, and the test results have a dimension for the settings after the one for the rows. \code{setTestPredictor} with a \code{column} is an error while the test rows are such.
 
     For \code{samplePriorPredictive}, the rows at which to evaluate the drawn forests, in the form \code{predict} takes. \code{NULL} (the default) draws at the sampler's own training rows in full: their predictors, the training offset unless \code{offset.test} is given, and on a binomial or multinomial count sampler each row's trials (see \code{type}).
   }
@@ -226,7 +226,7 @@
 
     For \code{samplePriorPredictive}, a numeric offset added to the forest sum, as in \code{predict}; recycled to the number of rows of \code{x.test} if of length 1, or \code{NULL} (the default):
     none with an \code{x.test}, and the sampler's training offset without one, a given value then
-    replacing it, as one value or one per training row. On a multinomial sampler it is \code{predict}'s matrix of category offsets, one
+    replacing it, as one value or one per training row. With \code{\link{at}}, \code{NULL} means the training offset, worked out again where it reads a variable that is changed. On a multinomial sampler it is \code{predict}'s matrix of category offsets, one
     row per row of \code{x.test} and one column per category; with an \code{x.test}, a sampler
     carrying a category offset requires it (an all-zero matrix for the offset-free surface).
   }
@@ -846,7 +846,7 @@ sampler$setActiveRows(as.double(runif(length(y)) < plogis(logOdds)))}
 
   For \code{samplePriorPredictive}, a matrix with \code{n.samples} rows and one column per row of \code{x.test} (or of the training
   predictors, when \code{x.test} is \code{NULL}) - the combined-draws convention \code{\link{extract}}
-  uses for a single chain, with no chain dimension. For an ordinal or multinomial sampler
+  uses for a single chain, with no chain dimension. With \code{\link{at}} as \code{x.test} the settings are one more dimension, the last. For an ordinal or multinomial sampler
   \code{"ev"} is an \code{n.samples} by rows by \eqn{K}{K} array of category probabilities, as is
   \code{"ppd"} on a multinomial sampler whose response was written as a count matrix, holding the counts; category codes
   are integers.
@@ -951,14 +951,14 @@ sampler$setResponse(newY)
 samples <- sampler$run()
 str(samples$train)
 
-## draws of a treatment effect f(x1) - f(x0) from the prior, the other
-## covariate held at its midpoint, to see what the prior says before any
-## fitting. Both settings go in one x.test, so the two columns of the result
-## come from the same drawn function.
-xContrast <- rbind(c(0, 0.5), c(1, 0.5))
-f <- sampler$samplePriorPredictive(x.test = xContrast, n.samples = 200L)
-effect <- f[, 2] - f[, 1]
-hist(effect, main = "prior on the treatment effect", xlab = "f(x1) - f(x0)")
+## draws from the prior of the average effect of a treatment z, to see what the
+## prior says before any fitting. at() asks for every row with z = 0 and with
+## z = 1, and both come from the same drawn function.
+d <- data.frame(y = y, z = rbinom(n, 1, 0.5), x = x[, 2])
+treated <- dbarts(y ~ z + x, d)
+f <- treated$samplePriorPredictive(at(z = list(0, 1)), n.samples = 200L)
+effect <- rowMeans(f[, , "1"] - f[, , "0"])
+hist(effect, main = "prior on the average effect", xlab = "effect of z")
 
 ## plot one tree: the sampler's current one, or, from a fit that kept its
 ## trees, that of a saved sample

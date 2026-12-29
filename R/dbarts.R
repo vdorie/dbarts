@@ -4422,7 +4422,7 @@ dbartsSampler <- setRefClass(
       offset.test = NULL,
       n.threads = control@n.threads
     ) {
-      "Draws of the prior the sampler runs under, made on a private copy: at x.test, or with none at the training rows, n.samples independent draws of the expected response (type \"ev\") or of data (type \"ppd\"). The sampler is left as it was."
+      "Draws of the prior the sampler runs under, made on a private copy: at x.test, which may be at(), or with none at the training rows, n.samples independent draws of the expected response (type \"ev\") or of data (type \"ppd\"). The sampler is left as it was."
       n.samples <- coerceOrError(n.samples, "integer")[1L]
       if (is.na(n.samples) || n.samples <= 0L) {
         stop("'n.samples' must be a positive integer")
