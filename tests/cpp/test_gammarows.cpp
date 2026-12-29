@@ -89,15 +89,14 @@ void testPoissonHat() {
     const PoissonHat hat = poissonHatAt(mean);
     for (double us : points) {
       for (double u : {us - 0.5, 0.5 - us}) {
-        const double k =
-          std::floor((2.0 * hat.a / us + hat.b) * u + mean + 0.43);
+        const double k = poissonHatCount(&hat, mean, u, us);
         const double kept =
           k < 0.0 ? 0.0
                   : std::exp(poissonLogProbability(k, mean)) *
                       (hat.a / (us * us) + hat.b) / hat.height;
         most = std::max(most, kept);
-        sure = sure && (us < 0.07 || kept >= hat.sureHeight);
-        refuses = refuses && (us >= 0.013 || kept <= us);
+        sure = sure && (us < poissonSureFrom || kept >= hat.sureHeight);
+        refuses = refuses && (us >= poissonRefusedBelow || kept <= us);
       }
     }
   }
@@ -196,6 +195,17 @@ void testChoice() {
     }
   }
   check(holds, "gammarows: a row far from home is held to its longest move");
+
+  // each comes up, but for one time in 2^63
+  ext_rng* rng = createRng(65);
+  int numLongest[2] = {0, 0};
+  for (int i = 0; i < 64; ++i)
+    ++numLongest[GammaRows::drawLongestMove(rng) == bartcore::kLongestMoves[1]];
+  check(
+    numLongest[0] > 0 && numLongest[1] > 0,
+    "gammarows: both of the longest moves come up"
+  );
+  ext_rng_destroy(rng);
 
   const GammaRows rows;
   check(

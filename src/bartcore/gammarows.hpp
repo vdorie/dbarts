@@ -28,15 +28,23 @@
 /// out is f / g. A block of draws made given the responses and weights is exact
 /// once it is kept with probability min(1, W' / W), else undone, W being the
 /// product over the rows of f / g at the fit it began at and W' at the one it
-/// proposes. The sum of the rows' log(f / g) may come out as no number at a fit
-/// far off, which must refuse.
+/// proposes, if the block is reversible for the normal model that the responses
+/// and weights make. A sweep over the trees in one fixed order is not, even
+/// where the draw of each tree is. It is exact if it keeps its direction, first
+/// tree to last or last to first, until it is refused, and then turns round.
+///
+/// The sum of the rows' log(f / g) may come out as no number at a fit far off,
+/// which must refuse.
 ///
 /// All of it rests on the latents telling no more of the fit than their
 /// distributions do. Which way a row goes, a, and the length of the hold in 4
 /// may be functions of the data, of m and of coins thrown apart from the state,
-/// never of the fit, nor of whether a block was refused or how the next will
-/// run. The functions that choose them are not handed psi; what a caller passes
-/// them may not follow the fit either.
+/// never of the fit, nor of whether a block was refused or which way the next
+/// will go. The functions that choose them are not handed psi; what a caller
+/// passes them may not follow the fit either.
+///
+/// A row to which some forest gives a weight of its own other than 0 or 1 has
+/// no one likelihood for the latents to stand for. The caller keeps it out.
 
 #include <algorithm>
 #include <cmath>

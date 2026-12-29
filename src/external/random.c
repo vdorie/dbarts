@@ -319,9 +319,9 @@ double ext_rng_simulatePoisson(ext_rng* generator, double mean) {
     double u = ext_rng_simulateContinuousUniform(generator) - 0.5;
     double v = ext_rng_simulateContinuousUniform(generator);
     double us = 0.5 - fabs(u);
-    double k = floor((2.0 * hat.a / us + hat.b) * u + mean + 0.43);
-    if (us >= 0.07 && v <= hat.sureHeight) return k;
-    if (k < 0.0 || (us < 0.013 && v > us)) continue;
+    double k = poissonHatCount(&hat, mean, u, us);
+    if (us >= poissonSureFrom && v <= hat.sureHeight) return k;
+    if (k < 0.0 || (us < poissonRefusedBelow && v > us)) continue;
     if (log(v * hat.height / (hat.a / (us * us) + hat.b)) <=
         poissonLogProbability(k, mean))
       return k;
