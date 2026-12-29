@@ -179,6 +179,14 @@ struct SuppliedStandardization {
   const double* scales = nullptr;
 };
 
+/// One forest's amplitude basis at the test rows: numTestObservations rows of
+/// \c numColumns values, ROW-major and borrowed. Null for a forest with no
+/// basis, whose one amplitude multiplies every row.
+struct TestBasis {
+  const double* values = nullptr;
+  size_t numColumns = 1;
+};
+
 /// A multinomial coupling's response over a whole-data replacement's rows
 /// (DataReplacement::categoryCounts), each borrowed for the sampler's life
 /// as y is: the n x K counts, category-major, their per-row trials, the
@@ -1248,8 +1256,8 @@ struct ColumnStore {
   // on the dense buildTest path and on views.
   std::vector<double> ownedTestCscValues;
   std::vector<int> ownedTestCscRows;
-  // borrowed; added to recorded test fits (addTestOffset). buildTest leaves
-  // it and testOffsetFollows alone (the caller keeps the lengths consistent),
+  // borrowed; added to recorded test fits. buildTest leaves it and
+  // testOffsetFollows alone (the caller keeps the lengths consistent),
   // resetTestStorage clears both.
   const double* testOffset = nullptr;
   // Whether the test rows are the training rows some number of times over,
@@ -1257,6 +1265,10 @@ struct ColumnStore {
   // take their offset from them: testOffset is then what each test row's
   // offset has over its training row's, null for nothing.
   bool testOffsetFollows = false;
+  // The forests' bases at the test rows, by forest, one past the end having
+  // none; a coupling with amplitudes combines its test fits by them. Kept over
+  // a new build of the test rows and cleared as testOffset is.
+  std::vector<TestBasis> testBases;
 
   // Owned raw values of designated columns. build gathers a sampler's leaf
   // covariates (or a data handle's declared columns) so rawColumn serves owned
@@ -2386,9 +2398,9 @@ struct ColumnStore {
   }
 
   /// Reset the whole test store to empty: no test rows or codes, no CSC or rank
-  /// test backing, no test offset. The reset-to-empty test sites route through
-  /// here; active test builders size the fields they populate and keep any
-  /// caller-owned test offset.
+  /// test backing, no test offset or bases. The reset-to-empty test sites route
+  /// through here; active test builders size the fields they populate and keep
+  /// any caller-owned test offset and bases.
   void resetTestStorage() {
     numTestObservations = 0;
     ownedTestValues.clear();
@@ -2401,6 +2413,7 @@ struct ColumnStore {
     clearTestCscSources();
     testOffset = nullptr;
     testOffsetFollows = false;
+    testBases.clear();
   }
 
   /// Whether the test rows have an offset, their own or their training rows'.
@@ -2408,11 +2421,11 @@ struct ColumnStore {
     return testOffset != nullptr || testOffsetFollows;
   }
 
-  /// Adds the test rows' offset to \p out, one value per test row.
-  /// \p trainingOffset, null for none, is the training rows' offset, which is
-  /// read only where the test rows' offset follows it.
-  void addTestOffset(const double* trainingOffset, double* out) const {
-    if (!testOffsetFollows || trainingOffset == nullptr) {
+  /// Adds to \p out, one value per test row, the offset of test rows that
+  /// follow the training rows' (testOffsetFollows), whose offset is
+  /// \p trainingOffset, null for none.
+  void addFollowedTestOffset(const double* trainingOffset, double* out) const {
+    if (trainingOffset == nullptr) {
       if (testOffset != nullptr)
         misc_addVectorsInPlace(testOffset, numTestObservations, out);
       return;
@@ -2741,6 +2754,7 @@ struct ColumnStore {
     }
     testOffset = nullptr;
     testOffsetFollows = false;
+    testBases.clear();
   }
 
   // Mutation. The new raw values arrive as call arguments (a dense build keeps

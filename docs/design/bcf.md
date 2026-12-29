@@ -261,8 +261,8 @@ which entry points fan per forest.
   another's glue, and nothing covers the result. The OTHER initialization is
   untouched - `growFromRoot` runs on BCF, composing through the combiner in its
   own sweep, covered from R and by `tests/cpp`'s `testBCFGrowForestFromRoot`.
-- predict is two entry points with opposite rules, and BCF gets the
-  per-forest one. `bartcore_predictPerForest`
+- predict is two entry points, and BCF gets the per-forest one.
+  `bartcore_predictPerForest`
   ([`bartcore_predictPerForest`](../../src/R_interface_bartcore.cpp)), behind
   `$predictForests` ([`predictForests`](../../R/dbarts.R)), refuses on
   `!forestReportingIsDefined`, which `AmplitudeForestCombiner` alone
@@ -270,13 +270,11 @@ which entry points fan per forest.
   ([`AmplitudeForestCombiner::forestReportingIsDefined`](../../src/bartcore/combiner.hpp)),
   so a caller does get tau's fit or mu's off BCF - and a K-forest
   multinomial is the shape refused there. The COMBINED `bartcore_predict`
-  runs the other way: `refuseUndefinedTestFits`
-  ([`refuseUndefinedTestFits`](../../src/R_interface_bartcore.cpp)) closes it on
-  `numForests >= 2 && !testFitsAreDefined`, and
-  `AmplitudeForestCombiner::testFitsAreDefined`
-  ([`AmplitudeForestCombiner::testFitsAreDefined`](../../src/bartcore/combiner.hpp)) returns
-  false: there is no off-sample a*mu + b_z*tau blend to score. So the
-  forest-count generalization holds for setModel and not for predict.
+  replays the first forest alone, so it is not asked of a sampler with
+  amplitudes: the sum a*mu + b_z*tau at new rows needs z there, which the caller
+  gives in R, where the forests are summed. The fits a run records at its test
+  rows are summed in the engine, by the test rows' own bases
+  ([`AmplitudeForestCombiner::combinedTestFits`](../../src/bartcore/combiner.hpp)).
   getTrees and printTrees remain genuinely per-forest (a 0-based forest
   index, dbarts.h), so a caller can still read tau's trees or mu's
   directly; setTreeStorage is not addressed by forest at all - it takes

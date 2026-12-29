@@ -516,21 +516,6 @@ void refuseSwappedResponse(const bartcore::SamplerBase& sampler,
                                 control->shapeParameter(0), shape.drawsShape);
 }
 
-bool testFitsAreUndefined(const bartcore::SamplerBase& sampler) {
-  bartcore::SamplerShape shape = sampler.shape();
-  return shape.numForests >= 2 && !shape.testFitsAreDefined;
-}
-
-void refuseUndefinedTestFits(const bartcore::SamplerBase& sampler,
-                             const char* caller) {
-  if (!testFitsAreUndefined(sampler)) return;
-  refuse(DBARTS_UNSUPPORTED,
-         "%s: a sampler of several forests has no combined fit at rows other "
-         "than its own; replay the forests separately with $predictForests "
-         "and recombine them instead",
-         caller);
-}
-
 void refuseEmptyTreeStore(const bartcore::SamplerBase& sampler,
                           const char* caller) {
   bartcore::SamplerShape shape = sampler.shape();

@@ -1012,8 +1012,8 @@ expect_identical(
   predict(keptFits, newRows, bases = armFrame[1:3], ci.level = 0.9)
 )
 droppedPattern <- paste0(
-  "per-forest fits at the training rows were dropped by 'keepFits' == ",
-  "FALSE.*refit with 'keepFits = TRUE', or predict at 'newdata'"
+  "does not have each forest's fits at the training rows, as 'keepFits' or ",
+  "'keepTrainingFits' was FALSE.*fit again with both TRUE, or predict at "
 )
 expect_error(predict(droppedFits, bases = armFrame), pattern = droppedPattern)
 expect_error(predict(droppedFits, type = "forest"), pattern = droppedPattern)
@@ -1031,5 +1031,5 @@ droppedTraining <- bart(
 )
 expect_error(
   predict(droppedTraining, bases = armFrame),
-  pattern = "'keepTrainingFits' == TRUE"
+  pattern = droppedPattern
 )

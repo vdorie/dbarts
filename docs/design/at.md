@@ -173,7 +173,7 @@ The engine does the following. [`Sampler::linkTestOffset`](../../src/bartcore/sa
 marks the test rows as the training rows some number of times over and holds the
 change, and each chain, as it records a draw, adds its own training offset in
 force and the change
-([`ColumnStore::addTestOffset`](../../src/bartcore/data.hpp)). So the offsets that a
+([`ColumnStore::addFollowedTestOffset`](../../src/bartcore/data.hpp)). So the offsets that a
 sweep hook gives each chain, and a level shift, need no step of their own. In R,
 [`linkTestOffset`](../../R/atTest.R) is called wherever an engine comes to hold test
 rows, and `offset.test` of the data shows the sum

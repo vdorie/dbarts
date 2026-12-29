@@ -379,6 +379,16 @@ static int drawProbeCallback(void* context, const DrawInfo* draw) {
   return c == 0 && draw->drawIndex >= probe.stopAtDraw ? 1 : 0;
 }
 
+/// A 0/1 treatment as the two-column, row-major basis of its levels.
+static std::vector<double> treatmentIndicators(const double* z, size_t n) {
+  std::vector<double> indicators(2 * n);
+  for (size_t i = 0; i < n; ++i) {
+    indicators[2 * i] = 1.0 - z[i];
+    indicators[2 * i + 1] = z[i];
+  }
+  return indicators;
+}
+
 static std::vector<ext_rng*> makeDrawRngs(size_t numChains,
                                           uint_least32_t seedBase) {
   std::vector<ext_rng*> rngs(numChains);
@@ -956,8 +966,8 @@ static void testDrawCallbackVarcountForests() {
 
 // A coupling that declares a channel undefined NaN-fills the slab; the draw
 // hands the observer a NULL pointer instead, which is the only way it can tell
-// absent from present-but-NaN. BCF declares both its test blend and its
-// log-likelihood undefined, and defines the per-forest pair.
+// absent from present-but-NaN. BCF declares its log-likelihood undefined, and
+// defines the test fits and the per-forest pair.
 static void testDrawCallbackBCFNullChannels() {
   const size_t n = 300, p = 3, nTest = 25, numBurnIn = 20, numSamples = 8;
   std::vector<double> x(n * p), y(n), z(n);
@@ -983,6 +993,8 @@ static void testDrawCallbackBCFNullChannels() {
   for (size_t j = 0; j < p; ++j)
     for (size_t i = 0; i < nTest; ++i) xTest[i + j * nTest] = x[i + j * n];
   sampler.setTestPredictors(xTest.data(), nTest);
+  const std::vector<double> testTreatment = treatmentIndicators(z.data(), nTest);
+  sampler.setTestBasis(1, testTreatment.data(), 2);
 
   std::vector<double> sigma(numSamples), fits(n * numSamples),
     testFits(nTest * numSamples), logLik(n * numSamples),
@@ -1004,8 +1016,7 @@ static void testDrawCallbackBCFNullChannels() {
   ext_rng_destroy(rng);
 
   check(probe.calls[0] == numSamples, "BCF draw: one call per draw");
-  check(!probe.sawTest,
-        "BCF draw: the undefined test channel is null, not a NaN buffer");
+  check(probe.sawTest, "BCF draw: the test channel is handed over");
   check(!probe.sawLogLikelihood,
         "BCF draw: the undefined log-likelihood channel is null");
   check(probe.sawForestFits && probe.sawGlue,
@@ -1014,7 +1025,7 @@ static void testDrawCallbackBCFNullChannels() {
         "BCF draw: two forests and three amplitudes");
   // the R channels keep their NaN fill, their shape being part of the object
   bool nanKept = true;
-  for (double v : testFits) nanKept &= std::isnan(v);
+  for (double v : logLik) nanKept &= std::isnan(v);
   check(nanKept, "BCF draw: the results slab still carries the NaN fill");
   printf("ok: per-draw callback null channels under BCF\n");
 }
@@ -1137,6 +1148,7 @@ static void testDrawCallbackCarriesEveryChannel() {
   }
   rngState = savedRngState;
 
+  const std::vector<double> testTreatment = treatmentIndicators(z.data(), nTest);
   enum Arm { dartArm, ordinalArm, varianceArm, nbinomArm, studentArm, bcfArm };
   struct ArmSpec {
     Arm arm;
@@ -1155,7 +1167,7 @@ static void testDrawCallbackCarriesEveryChannel() {
      always | seenTest | seenLogLikelihood},
     {studentArm, "Student-t, fixed df 3.5",
      always | seenTest | seenLogLikelihood},
-    {bcfArm, "BCF", always | seenForestFits | seenGlue}};
+    {bcfArm, "BCF", always | seenTest | seenForestFits | seenGlue}};
 
   for (const ArmSpec& spec : arms) {
     auto build = [&](std::vector<ext_rng*>& rngs)
@@ -1193,6 +1205,8 @@ static void testDrawCallbackCarriesEveryChannel() {
           0.37804942330213542, options, rngs.data());
       }
       sampler->setTestPredictors(xTest.data(), nTest);
+      if (spec.arm == bcfArm)
+        sampler->setTestBasis(1, testTreatment.data(), 2);
       return sampler;
     };
 
@@ -5749,15 +5763,15 @@ static void testBCFTwoForest(ext_rng* rng) {
     0.37804942330213542, options, spec, &rng);
   check(sampler.numForests() == 2, "BCF builds two forests");
 
-  // A BCF sampler carries no test treatment vector, so a test blend is
-  // ill-defined: the engine must record NaN test fits rather than the bare
-  // prognostic forest (bcf-testfits-guard).
+  // the first training rows again, with their treatment
   const size_t nTest = 40;
   std::vector<double> xTest(nTest * p);
   for (size_t j = 0; j < p; ++j)
     for (size_t i = 0; i < nTest; ++i)
       xTest[i + j * nTest] = x[i + j * n];
   sampler.setTestPredictors(xTest.data(), nTest);
+  const std::vector<double> testTreatment = treatmentIndicators(z.data(), nTest);
+  sampler.setTestBasis(1, testTreatment.data(), 2);
 
   const size_t numBurnIn = 200, numSamples = 200;
   std::vector<double> sigma(numSamples), fits(n * numSamples),
@@ -5768,9 +5782,12 @@ static void testBCFTwoForest(ext_rng* rng) {
   results.testFits = testFits.data();
   sampler.run(numBurnIn, numSamples, results);
 
-  bool testFitsNaN = true;
-  for (double f : testFits) testFitsNaN &= std::isnan(f);
-  check(testFitsNaN, "BCF test fits come back NaN");
+  double worstTestFit = 0.0;
+  for (size_t s = 0; s < numSamples; ++s)
+    for (size_t i = 0; i < nTest; ++i)
+      worstTestFit = std::max(
+        worstTestFit, std::fabs(testFits[i + s * nTest] - fits[i + s * n]));
+  check(worstTestFit < 1.0e-12, "BCF test fits are the training rows' own");
 
   std::vector<double> muFits(n), tauFits(n);
   sampler.forestTotalFits(0, 0, muFits.data());
@@ -6244,6 +6261,180 @@ static void testAmplitudePerForestReplay() {
   }
 
   printf("ok: amplitude per-forest replay\n");
+}
+
+// Several forests' test fits. The test rows are training rows, some of them,
+// one twice, in another order, each with its own basis, so every draw's test
+// fit is that row's training fit, on one, two and three forests, a two-column
+// basis, forests that share one total, and an offset; and each forest's own
+// test channel is its own fits there.
+static void testAmplitudeTestFits() {
+  std::uint64_t savedRngState = rngState;
+  rngState = 20261229u;
+  const size_t n = 120, p = 3, numChains = 2, numBurnIn = 30, numSamples = 4;
+  const std::vector<size_t> rows = {71, 9, 3, 3, 40, 118, 0};
+  const size_t nTest = rows.size();
+  std::vector<double> x(n * p), y(n), offset(n), column(n), levels(2 * n);
+  for (double& v : x) v = runif01();
+  for (size_t i = 0; i < n; ++i) {
+    column[i] = 2.0 * runif01() - 1.0;
+    const bool second = runif01() < 0.5;
+    levels[2 * i] = second ? 0.0 : 1.0;
+    levels[2 * i + 1] = second ? 1.0 : 0.0;
+    offset[i] = 0.5 * runif01();
+    y[i] = x[i] + column[i] * (1.0 + x[i + n]) + (second ? 0.7 : -0.2) +
+      offset[i] + 0.2 * runif01();
+  }
+  auto atRows = [&](const std::vector<double>& values, size_t numColumns) {
+    std::vector<double> taken;
+    for (size_t row : rows)
+      for (size_t j = 0; j < numColumns; ++j)
+        taken.push_back(values[row * numColumns + j]);
+    return taken;
+  };
+  std::vector<double> xTest(nTest * p);
+  for (size_t j = 0; j < p; ++j)
+    for (size_t i = 0; i < nTest; ++i) xTest[i + j * nTest] = x[rows[i] + j * n];
+  const std::vector<double> testColumn = atRows(column, 1),
+    testLevels = atRows(levels, 2), testOffset = atRows(offset, 1);
+
+  using Kind = ForestKind;
+  const struct {
+    const char* name;
+    std::vector<Kind> kinds;
+  } arms[] = {
+    {"one forest", {Kind::numeric}},
+    {"two forests", {Kind::none, Kind::numeric}},
+    {"three forests", {Kind::levels, Kind::none, Kind::numeric}},
+    {"a shared total", {Kind::none, Kind::none, Kind::levels}}};
+  for (const auto& arm : arms) {
+    AmplitudeSpec spec;
+    const size_t numForests = arm.kinds.size();
+    spec.forests.resize(numForests);
+    for (size_t f = 0; f < numForests; ++f) {
+      ForestSpec& forest = spec.forests[f];
+      forest.forest.numTrees = 5 + 3 * f;
+      forest.kind = arm.kinds[f];
+      if (forest.kind == Kind::numeric) forest.basis = column.data();
+      if (forest.kind == Kind::levels) {
+        forest.basis = levels.data();
+        forest.numBasisColumns = 2;
+      }
+    }
+    SamplerOptions options;
+    options.numChains = numChains;
+    std::vector<ext_rng*> rngs = makeDrawRngs(numChains, 4100);
+    ConstantLeafSampler sampler(x.data(), y.data(), n, p, nullptr,
+                                offset.data(), 1.0, 3.0, 0.37804942330213542,
+                                options, spec, rngs.data());
+    sampler.setTestPredictors(xTest.data(), nTest);
+    sampler.setTestOffset(testOffset.data());
+    for (size_t f = 0; f < numForests; ++f) {
+      if (arm.kinds[f] == Kind::numeric)
+        sampler.setTestBasis(f, testColumn.data(), 1);
+      if (arm.kinds[f] == Kind::levels)
+        sampler.setTestBasis(f, testLevels.data(), 2);
+    }
+
+    const size_t draws = numSamples * numChains;
+    std::vector<double> train(n * draws), test(nTest * draws),
+      forestTrain(n * numForests * draws), forestTest(nTest * numForests * draws);
+    Results results;
+    results.trainingFits = train.data();
+    results.testFits = test.data();
+    results.forestFits = forestTrain.data();
+    results.forestTestFits = forestTest.data();
+    sampler.run(numBurnIn, numSamples, results);
+
+    // draw s's fits at the test rows against those at the training rows
+    auto worstGap = [&](const std::vector<double>& atTest,
+                        const std::vector<double>& atTrain, size_t numSlabs) {
+      double worst = 0.0;
+      for (size_t s = 0; s < numSlabs; ++s)
+        for (size_t i = 0; i < nTest; ++i)
+          worst = std::max(worst, std::fabs(atTest[i + s * nTest] -
+                                            atTrain[rows[i] + s * n]));
+      return worst;
+    };
+    const std::string name = std::string("amplitude test fits, ") + arm.name;
+    check(worstGap(test, train, draws) < 1.0e-12,
+          (name + ": the sum is the training rows' own").c_str());
+    check(worstGap(forestTest, forestTrain, draws * numForests) < 1.0e-12,
+          (name + ": each forest's are its own").c_str());
+
+    // the forests' channel alone has the test rows predicted as well
+    Results onlyForests;
+    onlyForests.forestFits = forestTrain.data();
+    onlyForests.forestTestFits = forestTest.data();
+    sampler.run(0, numSamples, onlyForests);
+    check(worstGap(forestTest, forestTrain, draws * numForests) < 1.0e-12,
+          (name + ": each forest's are recorded without the sum").c_str());
+    destroyDrawRngs(rngs);
+  }
+  rngState = savedRngState;
+  printf("ok: several forests' fits at test rows\n");
+}
+
+// Current trees of a sampler that keeps its draws' as well: the replay of a
+// twin that keeps none, bit for bit, for the fits, the forests and a variance.
+static void testPredictCurrent() {
+  std::uint64_t savedRngState = rngState;
+  rngState = 20261230u;
+  const size_t n = 100, p = 3, nNew = 21, numChains = 2, numSamples = 3;
+  std::vector<double> x(n * p), y(n), z(n), xNew(nNew * p);
+  for (double& v : x) v = runif01();
+  for (double& v : xNew) v = runif01();
+  for (size_t i = 0; i < n; ++i) {
+    z[i] = runif01() < 0.5 ? 1.0 : 0.0;
+    y[i] = x[i] + z[i] * (1.0 + x[i + n]) + 0.3 * runif01();
+  }
+  rngState = savedRngState;
+  const PredictorSource source = densePredictorSource(xNew.data(), nNew, p);
+  for (bool amplitudes : {true, false}) {
+    auto replay = [&](bool keepTrees, bool current) {
+      SamplerOptions options;
+      options.numTrees = 10;
+      options.numChains = numChains;
+      options.keepTrees = keepTrees;
+      options.numSamplesToStore = numSamples;
+      if (!amplitudes) options.numVarianceTrees = 4;
+      std::vector<ext_rng*> rngs = makeDrawRngs(numChains, 4200);
+      AmplitudeSpec spec;
+      spec.mu.numTrees = 8;
+      spec.tau.numTrees = 5;
+      spec.z = z.data();
+      auto sampler = amplitudes
+        ? std::make_unique<ConstantLeafSampler>(
+            x.data(), y.data(), n, p, nullptr, nullptr, 1.0, 3.0,
+            0.37804942330213542, options, spec, rngs.data())
+        : std::make_unique<ConstantLeafSampler>(
+            x.data(), y.data(), n, p, nullptr, nullptr,
+            ResponseFamily::gaussian, 1.0, 3.0, 0.37804942330213542, options,
+            rngs.data());
+      Results none;
+      sampler->run(10, numSamples, none);
+      const SamplerCapabilities can = sampler->capabilities();
+      std::vector<double> fits(2 * nNew * numChains);
+      if (amplitudes) {
+        can.amplitudeCoupling->predictPerForest(source, nNew, current, 1, {},
+                                                fits.data());
+      } else {
+        sampler->predict(source, nNew, nullptr, current, 1, {}, fits.data());
+        can.varianceForest->predictVariance(source, nNew, current, 1, {},
+                                            fits.data() + nNew * numChains);
+      }
+      sampler.reset();
+      destroyDrawRngs(rngs);
+      return fits;
+    };
+    const std::vector<double> live = replay(false, false);
+    check(sameBits(replay(true, true), live) &&
+            sameBits(replay(false, true), live),
+          amplitudes ? "current forests are those of a twin that keeps none"
+                     : "current fits and variances are those of a twin that "
+                       "keeps none");
+  }
+  printf("ok: predictions from the current trees\n");
 }
 
 // A forest multiplier that is zero - or indistinguishable from zero at the
@@ -18905,6 +19096,53 @@ static void testLinkedTestOffset() {
   printf("ok: a linked test offset follows the training rows'\n");
 }
 
+// The test offset goes in with the scale and shift, in one pass: the bits of a
+// fit recorded without one with the offset added after.
+static void testTestOffsetOnePass() {
+  const HookData data;
+  const size_t n = HookData::n, numDraws = 3;
+  std::vector<double> testOffset(n);
+  for (size_t i = 0; i < n; ++i) testOffset[i] = 0.1 * static_cast<double>(i);
+  auto testFitsUnder = [&](const double* offset) {
+    HookSampler fixture(data, ResponseFamily::gaussian, 1);
+    fixture.sampler->setTestPredictors(data.x.data(), n);
+    fixture.sampler->setTestOffset(offset);
+    std::vector<double> fits(n * numDraws * HookData::numChains);
+    Results results;
+    results.testFits = fits.data();
+    fixture.sampler->run(4, numDraws, results);
+    return fits;
+  };
+  std::vector<double> expected = testFitsUnder(nullptr);
+  for (size_t k = 0; k < expected.size(); ++k) expected[k] += testOffset[k % n];
+  check(sameBits(testFitsUnder(testOffset.data()), expected),
+        "a test offset is added to the bits recorded without it");
+  printf("ok: the test offset's one pass\n");
+}
+
+// Trees drawn from the prior start from fits of 0, so the sweep after them
+// records what its trees give.
+static void testTotalsAfterPriorDraw() {
+  const HookData data;
+  const size_t n = HookData::n;
+  HookSampler fixture(data, ResponseFamily::gaussian, 1);
+  ConstantLeafSampler& sampler = *fixture.sampler;
+  Results none;
+  sampler.run(10, 0, none);
+  sampler.sampleTreesFromPrior();
+  std::vector<double> recorded(n * HookData::numChains),
+    replayed(recorded.size());
+  Results results;
+  results.trainingFits = recorded.data();
+  sampler.run(0, 1, results);
+  sampler.predict(data.x.data(), n, 1, replayed.data());
+  double worst = 0.0;
+  for (size_t k = 0; k < recorded.size(); ++k)
+    worst = std::max(worst, std::fabs(recorded[k] - replayed[k]));
+  check(worst < 1.0e-12, "the training fits after a prior draw are its trees'");
+  printf("ok: the training totals after a prior draw\n");
+}
+
 namespace {
 /// Each chain's draw latents, copied at its last draw, and the draws that
 /// carried train and the log-likelihood.
@@ -19864,6 +20102,10 @@ void runSamplerTests(ext_rng* rng) {
   testBCFFixedGlue(rng);
   testBCFGrowForestFromRoot();
   testAmplitudePerForestReplay();
+  testAmplitudeTestFits();
+  testTestOffsetOnePass();
+  testPredictCurrent();
+  testTotalsAfterPriorDraw();
   testBCFZeroMultiplierSnap();
   testBCFCombinerSeam();
   testCombinedFitsAssociation();

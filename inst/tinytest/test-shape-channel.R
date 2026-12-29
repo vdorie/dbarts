@@ -259,6 +259,7 @@ expect_equal(
     "k",
     "varprobs",
     "forestFits",
+    "forestFits.test",
     "glue"
   )
 )

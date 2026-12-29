@@ -77,7 +77,7 @@ implementer needs from the code:
   [`numVariableCountForests`](../../src/bartcore/sampler.hpp) to what the
   combiner can report before striding by it, and the bridge accumulates
   `uint32_t` counts before widening them to R integers.
-  [`testFitsAreDefined`](../../src/bartcore/combiner.hpp) and
+  retired: [`testFitsAreDefined`](../../src/bartcore/combiner.hpp) and
   [`logLikelihoodIsDefined`](../../src/bartcore/combiner.hpp) gate two
   channels `storeSample` NaN-fills rather than skips; the R channels keep
   that fill, their shape being part of the returned object.

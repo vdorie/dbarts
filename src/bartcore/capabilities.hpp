@@ -88,17 +88,18 @@ class VarianceForestSurface {
 public:
   /// The variance surface s^2(x) on new rows, original scale, laid out as
   /// SamplerBase::predict lays out its fits: from every saved draw, or, without
-  /// saved trees, from the live ones. pollInterrupt is predict's.
+  /// saved trees or under current, from the live ones. pollInterrupt is
+  /// predict's.
   virtual void predictVariance(const PredictorSource& source,
-                               std::size_t numTestObservations,
+                               std::size_t numTestObservations, bool current,
                                std::size_t numThreads,
                                const std::function<bool()>& pollInterrupt,
                                double* out) = 0;
-  /// One nothing interrupts.
+  /// One nothing interrupts, from the saved draws where there are any.
   void predictVariance(const PredictorSource& source,
                        std::size_t numTestObservations, std::size_t numThreads,
                        double* out) {
-    predictVariance(source, numTestObservations, numThreads, {}, out);
+    predictVariance(source, numTestObservations, false, numThreads, {}, out);
   }
   /// Chain chainNum's CURRENT variance surface s^2(x) on the ORIGINAL response
   /// scale over the training rows (test false, numObservations doubles) or the
@@ -153,23 +154,29 @@ public:
   virtual BasisRescaleResult setForestBasisRescaled(
     std::size_t forestIndex, const double* values,
     std::size_t numColumns) = 0;
+  /// Installs forest forestIndex's basis at the test rows, numTestObservations
+  /// x numColumns values, ROW-major and BORROWED, null for a forest with no
+  /// basis: what its recorded test fits enter the combination by.
+  /// Sampler::setTestBasis states what the caller keeps true of it.
+  virtual void setTestBasis(std::size_t forestIndex, const double* values,
+                            std::size_t numColumns) = 0;
   /// Per-forest RAW fits for new rows of a borrowed predictor view: forest f's
   /// own internal-scale total into out + f * numTestObservations, with no
   /// amplitude glue, no response transform and no offset folded in - all three
   /// belong to the combination, which off the training rows is the caller's.
   /// out is numTestObservations x numForests x numSavedDraws x numChains, and
-  /// one slab per chain, from the live trees, without saved trees.
-  /// pollInterrupt is SamplerBase::predict's.
+  /// one slab per chain, from the live trees, without saved trees or under
+  /// current. pollInterrupt is SamplerBase::predict's.
   virtual void predictPerForest(const PredictorSource& source,
-                                std::size_t numTestObservations,
+                                std::size_t numTestObservations, bool current,
                                 std::size_t numThreads,
                                 const std::function<bool()>& pollInterrupt,
                                 double* out) = 0;
-  /// One nothing interrupts.
+  /// One nothing interrupts, from the saved draws where there are any.
   void predictPerForest(const PredictorSource& source,
                         std::size_t numTestObservations,
                         std::size_t numThreads, double* out) {
-    predictPerForest(source, numTestObservations, numThreads, {}, out);
+    predictPerForest(source, numTestObservations, false, numThreads, {}, out);
   }
   /// Installs (or clears, at a null vector) a borrowed per-observation weight
   /// on forest forestIndex in every chain; false, installing nothing, when the

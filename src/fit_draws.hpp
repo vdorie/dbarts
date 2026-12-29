@@ -105,6 +105,9 @@ public:
          standardDeviation);
     take(results.forestFits, n * shape.numForests, bartcore::drawForestFits,
          [](const DrawInfo& d) { return d.forestFits; }, scaled);
+    take(results.forestTestFits, nTest * shape.numForests,
+         bartcore::drawForestTestFits,
+         [](const DrawInfo& d) { return d.forestTestFits; }, scaled);
     take(results.glue, shape.numAmplitudes, bartcore::drawGlue,
          [](const DrawInfo& d) { return d.glue; }, asIs);
   }

@@ -66,7 +66,7 @@ also a column of the data is given as numbers, `$setForestBasis(2, z)`: `~ z` is
   [`combinedFits`](../../src/bartcore/combiner.hpp) forms it from the last forest down.
   [`addTestFits`](../../src/bartcore/chain.hpp) already fills each forest's own test total;
   [`storeSample`](../../src/bartcore/chain.hpp) writes NaN because
-  [`testFitsAreDefined`](../../src/bartcore/combiner.hpp) is false for amplitudes. No leaf moves between a forest's
+  retired: [`testFitsAreDefined`](../../src/bartcore/combiner.hpp) is false for amplitudes. No leaf moves between a forest's
   test total and the stored draw [read, twice]. By hand, from `$predictForests`, `$getForestAmplitudes` and the scale
   and shift of `$getLeafPrior(1L)`, the sum is `$run()$train` within 1e-13 [ran, p3; critique p2].
 - **Replay.** [`predictColumns`](../../src/bartcore/sampler.hpp) picks saved or current trees by one local,
@@ -104,7 +104,7 @@ engine multiplies; R makes the values.
   build with `--preclean`.
 - Finding 8, one pass over the test rows: `storeSample` gives [`scaleAndShift`](../../src/bartcore/chain.hpp) the test
   offset. Where the offset follows the training rows' (`testOffsetFollows`, since at() landed) it is summed a setting
-  at a time, and the second pass, [`addTestOffset`](../../src/bartcore/data.hpp), stays. The order of the sum is the
+  at a time, and the second pass, [`addFollowedTestOffset`](../../src/bartcore/data.hpp), stays. The order of the sum is the
   same, so the values are the same bits.
 
 **Bridge.**
@@ -115,9 +115,9 @@ engine multiplies; R makes the values.
 - [`bartcore_run`](../../src/R_interface_bartcore.cpp) allocates `forestFits.test`, under the switches of
   [Memory and the switches](#memory-and-the-switches); [`takeChannels`](../../src/fit_draws.hpp) scales it as it does `forestFits`.
 - The three predict entries take `current` and then skip [`refuseEmptyTreeStore`](../../src/bridge_core.cpp).
-- Gone: [`refuseUndefinedTestFits`](../../src/bridge_core.cpp), `testFitsAreUndefined`, "test predictors" in
+- Gone: retired: [`refuseUndefinedTestFits`](../../src/bridge_core.cpp), `testFitsAreUndefined`, "test predictors" in
   [`refuseForestComposition`](../../src/sampler_build.cpp), the last arm of
-  [`refuseMultiForestTestOffset`](../../src/R_interface_bartcore.cpp) (the softmax arm stays), and the record above.
+  retired: [`refuseMultiForestTestOffset`](../../src/R_interface_bartcore.cpp) (the softmax arm stays), and the record above.
 
 **The flat C API.** No declaration changes. `dbarts_sampler_setTestOffset` takes amplitude forests, as R does, and its
 comment says so. `dbarts_sampler_predict` still refuses several forests, there being no argument for the bases. A

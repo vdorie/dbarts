@@ -373,6 +373,7 @@ installAtRows <- function(sampler, at, offset.test) {
   refuseAtFunctions(at)
   takeFlatSets(sampler, samplerPointer(sampler))
   data <- currentData(sampler)
+  refuseForestsAtNewRows(data, "$setTestPredictor")
   if (!is.null(dataCategoryOffset(data)) && !is.null(given[[1L]])) {
     refuseFlatOffsetOnMultinomial(offset.test, "offset.test")
   }

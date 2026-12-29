@@ -214,17 +214,6 @@ void testSamplerRefusals(Samplers& samplers) {
   checkAccepted(conduit(*multinomial, ResponseConduit::activeRows, 1),
                 "bridge: a softmax's mask has no scale to move");
 
-  auto testFits = [](const SamplerBase& sampler) {
-    return [&] { bartcore_bridge::refuseUndefinedTestFits(sampler, "e"); };
-  };
-  checkAccepted(testFits(*gaussian), "bridge: one forest has test fits");
-  checkAccepted(testFits(*multinomial), "bridge: a softmax has test fits");
-  checkRefused(testFits(*amplitude), DBARTS_UNSUPPORTED,
-               "e: a sampler of several forests has no combined fit at rows "
-               "other than its own; replay the forests separately with "
-               "$predictForests and recombine them instead",
-               "bridge: amplitudes have no test fits");
-
   auto sigma = [](const SamplerBase& sampler) {
     return [&] { bartcore_bridge::refusePinnedSigmaChange(sampler, "e"); };
   };
@@ -1652,8 +1641,10 @@ void testCreationRefusals(const Samplers& samplers) {
   offends("a DART tree prior", [](Described& d) { d.spec.useDart = 1; });
   offends("a non-default leaf scale",
           [](Described& d) { d.spec.nodeScale = 0.6; });
-  offends("test predictors",
-          [](Described& d) { d.spec.xTest = &d.testSource; });
+  checkAccepted(prepared([=](Described& d) {
+    severalForests(d);
+    d.spec.xTest = &d.testSource;
+  }), "creation: several forests take test rows");
   checkAccepted(prepared([=](Described& d) {
     severalForests(d);
     static const std::uint32_t cuts[p] = { 10u, 11u };

@@ -3253,6 +3253,7 @@ refuseMissingTestOffset <- function(offset.test) {
 ## validateXTest, so the predict methods that validate newdata themselves
 ## (and resolve its na.action) call this directly, and no warning fires twice.
 predictCodedTest <- function(sampler, x.test, offset.test, n.threads) {
+  refuseForestsAtNewRows(heldData(sampler), "predict")
   # a sparse-backed test set rides to the engine as the container
   # validateXTest coded it; the engine routes its rows off that storage
 
@@ -3296,7 +3297,8 @@ predictCodedTest <- function(sampler, x.test, offset.test, n.threads) {
       samplerPointer(sampler),
       x.test,
       offset.test,
-      n.threads
+      n.threads,
+      FALSE
     )
   })
 }
@@ -3309,7 +3311,8 @@ predictForestsCodedTest <- function(sampler, x.test, offset.test, n.threads) {
       sampler$getPointer(),
       x.test,
       offset.test,
-      n.threads
+      n.threads,
+      FALSE
     )
   })
 }
@@ -5236,7 +5239,8 @@ dbartsSampler <- setRefClass(
             ptr,
             index,
             values,
-            updateBasisScale
+            updateBasisScale,
+            NULL
           )
           before <- heldBasis(dataHeld, index + 1L)
           dataHeld <<- putBasis(dataHeld, index + 1L, values)
@@ -5381,6 +5385,9 @@ dbartsSampler <- setRefClass(
       ptr <- getPointer()
       takeFlatSets(.self, ptr)
       held <- currentData(.self)
+      if (!is.null(x.test)) {
+        refuseForestsAtNewRows(held, "$setTestPredictorAndOffset")
+      }
       x.test <- codeTestRows(held, x.test)
       offset.test <- testOffsetPerRow(offset.test, nrow(x.test))
       installTestSet(.self, ptr, held, x.test, testRowNames, offset.test)

@@ -486,6 +486,10 @@ struct dbarts_sampler_t {
   // storage, so an already-installed pointer survives.
   std::vector<std::vector<double>> ownedForestWeights{};
 
+  // likewise each forest's basis at the CURRENT test rows, row-major, empty for
+  // a forest with none (bartcore::TestBasis)
+  std::vector<std::vector<double>> ownedTestBases{};
+
   // multinomial holds an owned copy of the category-major n x K count matrix
   // and the per-observation trials the combiner borrows for the sampler's
   // lifetime (the single-trial label entry builds a one-hot counts matrix)
@@ -526,6 +530,8 @@ struct dbarts_sampler_t {
   // whether the flat run has warned that a Polya-Gamma draw kept its value
   // on a close call, which it does once per holder
   bool closeCallsWarned = false;
+  // whether a run returns each forest's own fits (the control's switch)
+  bool keepForestFits = true;
   // whether dbarts_sampler_create made this holder, whose caller then frees it
   // whole; an R object's finalizer frees every other
   bool ownedByCaller = false;
@@ -776,21 +782,6 @@ void refuseSwappedResponse(const bartcore::SamplerBase& sampler,
 /// predicted rows' offset. The second: an offset entry that is not finite.
 extern const char* const categoryOffsetRequiredMessage;
 extern const char* const categoryOffsetNotFiniteMessage;
-
-/// Errors on a multi-forest sampler (numForests >= 2) whose test fits are
-/// undefined, its amplitudes having no off-sample basis to multiply: the
-/// combined location is ill-defined off the training rows, so the engine would
-/// fall back to the bare first forest and silently misreport. Gated on
-/// testFitsAreDefined rather than the forest count, so a multi-forest model
-/// whose test blend IS defined (the multinomial softmax) passes through.
-/// caller labels the error.
-void refuseUndefinedTestFits(const bartcore::SamplerBase& sampler,
-                             const char* caller);
-
-/// True where that blend is undefined, the condition the raiser above states.
-/// The flat C API's test-side entries answer it through their return value
-/// instead of unwinding, so a host that did not build the sampler can probe it.
-bool testFitsAreUndefined(const bartcore::SamplerBase& sampler);
 
 /// Errors on a saved-tree read against a store holding no RECORDED draws -
 /// keepTrees on, nothing run since the last reset (creation, setTreeStorage,

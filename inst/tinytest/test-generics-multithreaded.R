@@ -284,7 +284,8 @@ expect_error(
     gaussianFit$fit$getPointer(),
     friedman$x,
     NULL,
-    0L
+    0L,
+    FALSE
   ),
   "number of threads"
 )

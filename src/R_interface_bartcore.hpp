@@ -21,7 +21,8 @@ SEXP bartcore_setCounts(SEXP ptr, SEXP counts);
 SEXP bartcore_setCategoryOffset(SEXP ptr, SEXP offset);
 SEXP bartcore_setCategoryTestOffset(SEXP ptr, SEXP offset);
 SEXP bartcore_setForestBasis(SEXP ptr, SEXP forest, SEXP basis,
-                             SEXP updateBasisScale);
+                             SEXP updateBasisScale, SEXP test_basis);
+SEXP bartcore_setTestBases(SEXP ptr, SEXP bases);
 SEXP bartcore_setForestWeights(SEXP ptr, SEXP forest, SEXP weights);
 SEXP bartcore_setActiveRows(SEXP ptr, SEXP active, SEXP updateScale,
                             SEXP updateStandardization, SEXP tooFewUnits);
@@ -105,9 +106,9 @@ SEXP bartcore_drawLatents(SEXP family, SEXP fit, SEXP y, SEXP weights,
 SEXP bartcore_workingResponse(SEXP family, SEXP latent, SEXP y, SEXP weights,
                               SEXP offset, SEXP shape);
 SEXP bartcore_predict(SEXP ptr, SEXP x_test, SEXP offset_test,
-                      SEXP n_threads);
+                      SEXP n_threads, SEXP current);
 SEXP bartcore_predictPerForest(SEXP ptr, SEXP x_test, SEXP offset_test,
-                               SEXP n_threads);
+                               SEXP n_threads, SEXP current);
 /// Test-only: the last replay's fan-out, list(resolved, n.workers, worker).
 SEXP bartcore_lastPredictPartition(void);
 /// Test-only: overrides the replay's traversal cutoff; 0 restores the derived

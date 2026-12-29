@@ -91,6 +91,7 @@ struct Draw {
     info.train = values.data();
     info.varianceFits = values.data();
     info.forestFits = values.data();
+    info.forestTestFits = values.data() + 1;
     info.varcount = counts.data();
     info.sigma = valueAt(chain, sample, 1);
   }
@@ -102,7 +103,8 @@ struct Draw {
 void testOrder(const FitDrawOrder& order, bool chainsTakeTurns) {
   const std::size_t draws = order.numSamples * order.numChains;
   Array<double> sigma(draws), train(n * draws), test(nTest * draws),
-    variance(n * draws), forestFits(n * numForests * draws), observed(2 * draws);
+    variance(n * draws), forestFits(n * numForests * draws),
+    forestTestFits(nTest * numForests * draws), observed(2 * draws);
   Array<std::uint32_t> counts(p * numForests * draws);
 
   SamplerShape shape{};
@@ -117,13 +119,15 @@ void testOrder(const FitDrawOrder& order, bool chainsTakeTurns) {
   results.testFits = test.values.data();
   results.varianceFits = variance.values.data();
   results.forestFits = forestFits.values.data();
+  results.forestTestFits = forestTestFits.values.data();
   results.variableCounts = counts.values.data();
 
   FitDraws fitDraws(order);
   fitDraws.takeChannels(results, shape, 0.5);
   check(results.sigma == nullptr && results.trainingFits == nullptr &&
           results.testFits == nullptr && results.varianceFits == nullptr &&
-          results.forestFits == nullptr && results.variableCounts == nullptr,
+          results.forestFits == nullptr && results.forestTestFits == nullptr &&
+          results.variableCounts == nullptr,
         "every channel stored is taken from the engine");
   check(results.numVariableCountForests == numForests,
         "the channels' widths stay for the engine");
@@ -135,7 +139,7 @@ void testOrder(const FitDrawOrder& order, bool chainsTakeTurns) {
   const DrawHook hook =
     fitDraws.prepareRun(DrawHook{&observe, &observer, drawGlue});
   check(hook.channels == (drawTrain | drawTest | drawVariance | drawForestFits |
-                          drawVariableCounts | drawGlue),
+                          drawForestTestFits | drawVariableCounts | drawGlue),
         "the hook asks for the channels stored and the observer's");
 
   int status = 0;
@@ -175,6 +179,11 @@ void testOrder(const FitDrawOrder& order, bool chainsTakeTurns) {
                 return 0.5 * valueAt(c, s, i);
               }),
         "the forests' fits are scaled");
+  check(holds(forestTestFits, order, nTest * numForests,
+              [](std::size_t c, std::size_t s, std::size_t i) {
+                return 0.5 * valueAt(c, s, i + 1);
+              }),
+        "the forests' fits at the test rows are scaled");
   check(holds(counts, order, p * numForests,
               [](std::size_t c, std::size_t s, std::size_t i) {
                 return s * 10 + c + i;

@@ -541,6 +541,9 @@ void runCell(const Cell& cell, ext_rng* rng) {
   results.numReportedLocations = numLocations;
   if (cell.withTest) {
     built(sampler->setTestData(rows.source()));
+    if (cell.forests == Forests::amplitudes)
+      sampler->capabilities().amplitudeCoupling->setTestBasis(
+        1, rows.basis.data(), 1);
     results.testFits = testFits.data();
     if (cell.withVariance) results.varianceTestFits = varianceTestFits.data();
   }
@@ -576,12 +579,10 @@ void runCell(const Cell& cell, ext_rng* rng) {
   }
 
   // Each forest's trees are all routed once, and then only those that change.
-  // Test fits of forests with amplitudes are not built yet.
-  const bool testsMean = cell.withTest && cell.forests != Forests::amplitudes;
-  const std::size_t numTested = testsMean ? numAllTrees : 0;
+  const std::size_t numTested = cell.withTest ? numAllTrees : 0;
   const std::size_t routed = testRows.taken(Path::testTreeRouted);
   expect(leaves.taken(Path::testFitsGathered) ==
-             (testsMean ? cell.numForests() * numSweeps : 0) &&
+             (cell.withTest ? cell.numForests() * numSweeps : 0) &&
            varianceLeaves.taken(Path::testFitsGathered) ==
              (cell.withTest && cell.withVariance ? numSweeps : 0),
          "the test fits come from the map of the test rows' leaves");
@@ -589,6 +590,21 @@ void runCell(const Cell& cell, ext_rng* rng) {
            ? routed == 0
            : routed >= numTested && routed < numTested * numSweeps,
          "test rows are routed only through trees that changed");
+
+  if (cell.withTest && cell.forests == Forests::amplitudes) {
+    // a basis is what a forest is multiplied by, and no tree reads it
+    std::vector<double> basis(rows.basis);
+    for (double& value : basis) value *= 0.5;
+    AmplitudeCoupling& coupling = *sampler->capabilities().amplitudeCoupling;
+    expect(coupling.setForestBasis(1, basis.data(), 1), "its basis changes");
+    coupling.setTestBasis(1, basis.data(), 1);
+    clearCounts();
+    sampler->run(0, 1, results);
+    expect(testRows.taken(Path::testTreeRouted) < numTested,
+           "a changed basis routes no test row again");
+    // the sampler borrows the test basis
+    coupling.setTestBasis(1, rows.basis.data(), 1);
+  }
 
   SamplerStateData state;
   sampler->getState(state);

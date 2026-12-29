@@ -69,12 +69,12 @@ the BCF constructor. The landed virtual surface:
   interleaved coupling (multinomial's one-vs-rest Polya-Gamma,
   docs/design/multinomial.md) draws forest f's latents here against the current
   margins, immediately before `formForestResponse(f)` reads them.
-- `reportedForest()` / `testFitsAreDefined()` / `logLikelihoodIsDefined()` -
+- `reportedForest()` / `logLikelihoodIsDefined()` -
   the reporting map: which forest the scalar channels (variable counts, k,
-  split probabilities) address, and whether the test-fit and log-likelihood
-  channels can be computed at all. Defaults report forest 0 with both
-  channels defined, so a future additive-only combiner inherits sane
-  reporting for free.
+  split probabilities) address, and whether the log-likelihood channel can be
+  computed at all. Defaults report forest 0 with the channel defined.
+- `combinedTestFits(forests)` - `combinedFits` at the test rows, from the
+  forests' test totals; every combiner states its own.
 - `serializeGlue(ChainStateData&)` / `restoreGlue(const ChainStateData&)` -
   glue (de)serialization into the state wire format. The base no-ops leave
   `ChainStateData::hasAmplitudes` untouched; Chain sets it false before calling
@@ -148,12 +148,12 @@ What is combiner-hierarchy content, and stays here:
   gaussian, probit and logistic, the three families the calibration map has a
   latent scale anchor to state a node scale against.
 - Every virtual it overrides, it overrides as ONE instance would: which
-  channels it defines (`testFitsAreDefined` and `logLikelihoodIsDefined` both
-  false, so storeSample NaN-flags rather than silently reporting the bare
-  reported forest), which conduits it opens (`supportsResponseMutation` and
+  channels it defines (`logLikelihoodIsDefined` is false, so storeSample
+  NaN-flags rather than silently scoring the bare reported forest), which
+  conduits it opens (`supportsResponseMutation` and
   `supportsForestWeights` both true, each with its own recorded reason), and
-  which it declines (`combinedTestFits`, the counts/offset trio,
-  `setActiveRows`, all left at the base's refusing default).
+  which it declines (the counts/offset trio and `setActiveRows`, left at the
+  base's refusing default).
 - `serializeGlue` is the sole writer of `hasAmplitudes = true`, per the marker
   contract above; `restoreGlue` is a no-op on a state carrying no glue, and
   `glueIsValid` - a THIRD wire virtual, added after this refactor - refuses a
@@ -430,7 +430,7 @@ Commit 4 = a630197. Route reporting, serialization, and treatment through the
 combiner (engine, byte-identical). storeSample's forest selection and channel
 definedness, getState/setState/installForest's glue (de)serialization, and
 setTreatment/bcfGlue all moved onto the virtual surface
-(reportedForest/testFitsAreDefined/logLikelihoodIsDefined/serializeGlue/
+(reportedForest/logLikelihoodIsDefined/serializeGlue/
 restoreGlue/setTreatment/bcfGlue); ChainStateData.hasAmplitudes is now set by
 Chain before calling serializeGlue and owned on the serialize side.
 No deviation from the plan text: the transitional glueState() accessor from

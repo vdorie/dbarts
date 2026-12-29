@@ -641,14 +641,12 @@ reported forest, in exactly the bytes a one-forest declaration receives.
 
 - `aft`, `ordinal` and `nbinom` responses - refused at creation, naming what
   each is missing.
-- The test surface, for EVERY family.
-  `testFitsAreDefined` and `logLikelihoodIsDefined` are both false
-  ([`testFitsAreDefined`](../../src/bartcore/combiner.hpp), [`logLikelihoodIsDefined`](../../src/bartcore/combiner.hpp)),
-  so `setTestPredictors`, `setTestOffset` and `predict` refuse - through
-  `refuseUndefinedTestFits`, gated on `testFitsAreDefined` rather than on the
-  forest count
-  ([`refuseUndefinedTestFits`](../../src/bridge_core.hpp), [`testFitsAreDefined`](../../src/bridge_core.cpp))
-  - and no log-likelihood is reported.
+- A log-likelihood, for EVERY family: `logLikelihoodIsDefined` is false
+  ([`logLikelihoodIsDefined`](../../src/bartcore/combiner.hpp)).
+- A combined prediction at new rows from flat C: `dbarts_sampler_predict` has
+  no argument for the bases there. The test rows a sampler holds have theirs
+  ([`AmplitudeCoupling::setTestBasis`](../../src/bartcore/capabilities.hpp)),
+  and its recorded test fits are the sum.
 - A per-draw amplitude channel in flat C. `dbarts_results` carries none
   ([`dbarts_results`](../../inst/include/dbarts/dbarts.h)); appending one moves no
   version constant before 1.0-0 ships and bumps `DBARTS_C_API_MINOR` after,

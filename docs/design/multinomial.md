@@ -318,7 +318,7 @@ both supported (below).
   the equivalent matrix fit bit for bit at the same seed, the
   reproduction gate extended to the formula surface
   (test-multinomial-surface.R).
-- Test fits are DEFINED (testFitsAreDefined() true): test data supplied at
+- Test data supplied at
   creation (x.test, wired by createMultinomialCountsHolder before the run) flows to
   all K forests, and combinedTestFits (MultinomialForestCombiner<L>,
   src/bartcore/combiner.hpp) blends their totalTestFits into the same K
@@ -400,10 +400,7 @@ both supported (below).
   family (setPredictor, updatePredictor, the per-observation sessions,
   setCutPoints) is unguarded by forest count - the multiforest-predictor-
   mutation arc opened it for every multi-forest sampler, multinomial
-  included, out of this arc's scope - and the TEST predictor family is a
-  separate gate, refuseUndefinedTestFits, keyed on testFitsAreDefined()
-  rather than forest count, so it passes multinomial through and refuses
-  only BCF.
+  included, out of this arc's scope - and so is the TEST predictor family.
 - State carries NO combiner wire blocks. The K forests serialize through the
   existing per-forest tree list (any length), and the multinomial combiner
   overrides neither serializeGlue nor restoreGlue - it serializes nothing. omega

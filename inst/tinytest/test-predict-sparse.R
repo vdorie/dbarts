@@ -173,7 +173,8 @@ expect_identical(
     sampler.num$getPointer(),
     sparse.test,
     NULL,
-    1L
+    1L,
+    FALSE
   ),
   sampler.num$predict(dense.entries)
 )

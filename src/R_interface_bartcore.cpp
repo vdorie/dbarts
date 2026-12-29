@@ -70,7 +70,6 @@ using bartcore_bridge::refuseNonFinite;
 using bartcore_bridge::refusePinnedSigmaChange;
 using bartcore_bridge::refuseChainOffsetRederivation;
 using bartcore_bridge::refuseSparseLeafCovariate;
-using bartcore_bridge::refuseUndefinedTestFits;
 using bartcore_bridge::ResponseConduit;
 using bartcore_bridge::SamplerBuild;
 using bartcore_bridge::SpecExtension;
@@ -215,6 +214,7 @@ size_t validatePredictorMatrix(const bartcore::SamplerBase& sampler,
 struct ParsedControl {
   bool verbose = false;
   bool keepTrainingFits = true;
+  bool keepForestFits = true;
   // the level-fiber Gibbs step (control@levelGibbs, a tri-state logical: NA
   // is the automatic mode), the mode every forest is built with; a change
   // reaches the forests through the move install (resolveMoveSettings), never
@@ -572,6 +572,11 @@ void parseControl(ParsedControl& control, SEXP controlExpr) {
   REPROTECT_SLOT(slotExpr, controlExpr, "keepTrainingFits", slotIndex);
   control.keepTrainingFits =
     rc_getBool(slotExpr, "keep training fits", RC_LENGTH | RC_EQ,
+               rc_asRLength(1), RC_END);
+
+  REPROTECT_SLOT(slotExpr, controlExpr, "keepForestFits", slotIndex);
+  control.keepForestFits =
+    rc_getBool(slotExpr, "keepForestFits", RC_LENGTH | RC_EQ,
                rc_asRLength(1), RC_END);
 
   REPROTECT_SLOT(slotExpr, controlExpr, "levelGibbs", slotIndex);
@@ -3189,32 +3194,21 @@ void refuseMutationOnView(const bartcore::SamplerBase& sampler,
 }
 
 // storeSample adds the test offset to every reported channel AFTER the forests
-// are blended, so on the one multi-forest model whose test blend IS defined
-// (the multinomial softmax) it would shift the reported probabilities off the
-// simplex rather than shift any latent. refuseMultinomialFlatOffsets refuses
-// a test offset at creation; refuse the post-creation install to match. Ordered
-// after refuseUndefinedTestFits at every call site, so an amplitude coupling
-// keeps its own message.
-//
-// The flat vector stays refused on the softmax coupling FOREVER, and truthfully
-// - after the blend it leaves the simplex, and before it a common
-// per-observation shift is the softmax's own null direction. What the coupling
-// does carry is the per-category matrix, so the message names it rather than
-// leaving a caller to conclude the test rows admit no offset at all. The
-// generic wording stays verbatim for every other multi-forest coupling.
-void refuseMultiForestTestOffset(const bartcore::SamplerBase& sampler,
+// are combined, so on the multinomial softmax it would shift the reported
+// probabilities off the simplex rather than shift any latent; and before the
+// blend a common per-observation shift is the softmax's own null direction.
+// refuseMultinomialFlatOffsets refuses a test offset at creation; this is the
+// post-creation install's. What the coupling does carry is the per-category
+// matrix, so the message names it rather than leaving a caller to conclude the
+// test rows admit no offset at all.
+void refuseMultinomialTestOffset(const bartcore::SamplerBase& sampler,
                                  const char* caller) {
-  bartcore::SamplerShape shape = sampler.shape();
-  if (shape.numForests < 2) return;
-  if (sampler.capabilities().countsCoupling != nullptr)
-    Rf_error("%s: a flat test offset is added to every reported channel after "
-             "the categories are blended, which would move the reported "
-             "probabilities off the simplex, and before the blend a common "
-             "per-observation shift is inert; write an nTest x K matrix "
-             "through the category test offset channel", caller);
-  Rf_error("%s: a multi-forest sampler adds a test offset after its forests "
-           "are blended, which would move the reported values off the "
-           "softmax scale; it carries no test offset", caller);
+  if (sampler.capabilities().countsCoupling == nullptr) return;
+  Rf_error("%s: a flat test offset is added to every reported channel after "
+           "the categories are blended, which would move the reported "
+           "probabilities off the simplex, and before the blend a common "
+           "per-observation shift is inert; write an nTest x K matrix "
+           "through the category test offset channel", caller);
 }
 
 // Validates a category offset argument in place and returns its values,
@@ -3783,6 +3777,7 @@ BartcoreHolder* createHolder(SEXP controlExpr, SEXP modelExpr, SEXP dataExpr,
     if (refusal.basis)
       throw std::runtime_error(basisScaleMessage(modelExpr, *refusal.basis));
     owned->keepTrainingFits = control.keepTrainingFits;
+    owned->keepForestFits = control.keepForestFits;
 
     if (control.verbose)
       printInitialSummary(control, model, data, *owned->sampler,
@@ -3917,6 +3912,7 @@ BartcoreHolder* createMultinomialCountsHolder(SEXP controlExpr, SEXP modelExpr,
     std::unique_ptr<BartcoreHolder> owned =
       createSamplerOrRaise(build, refusal);
     owned->keepTrainingFits = control.keepTrainingFits;
+    owned->keepForestFits = control.keepForestFits;
     // moving keeps the buffers, so the combiner's borrowed counts/trials and
     // both category offsets stay valid
     owned->ownedCounts = std::move(counts);
@@ -4305,6 +4301,7 @@ SEXP bartcore_createFromHandle(SEXP controlExpr, SEXP modelExpr,
         bartcore_bridge::LeafRefusalDoor::fold,
         bartcore_bridge::LeafConstantsSource::sampler));
     owned->keepTrainingFits = control.keepTrainingFits;
+    owned->keepForestFits = control.keepForestFits;
 
     R_SetExternalPtrAddr(result, owned.release());
     UNPROTECT(2);
@@ -4498,7 +4495,74 @@ static bool firstKeep(BartcoreHolder& holder, bool kept) {
   return first;
 }
 
-// Installs a forest's basis. At updateBasisScaleExpr FALSE the swap moves no
+// The values of basisExpr, a real matrix or vector of a multiple of numRows of
+// them, laid out ROW-major, as the engine reads a basis (the contraction with
+// the forest's amplitude vector is its only read) and R does not hold one.
+static std::vector<double> readBasis(SEXP basisExpr, size_t numRows,
+                                     const char* rowsOf) {
+  if (!Rf_isReal(basisExpr) || Rf_xlength(basisExpr) == 0 || numRows == 0 ||
+      Rf_xlength(basisExpr) % static_cast<R_xlen_t>(numRows) != 0)
+    bartcore_bridge::refuse(
+      DBARTS_INVALID_ARGUMENT,
+      "basis length must be a multiple of the number of %s", rowsOf);
+  const size_t numColumns = static_cast<size_t>(Rf_xlength(basisExpr)) /
+                            numRows;
+  const double* values = REAL(basisExpr);
+  std::vector<double> rowMajor(numRows * numColumns);
+  for (size_t i = 0; i < numRows; ++i)
+    for (size_t j = 0; j < numColumns; ++j) {
+      double value = values[j * numRows + i];
+      if (!R_FINITE(value))
+        bartcore_bridge::refuse(DBARTS_NOT_FINITE,
+                                "a forest basis value is not finite");
+      rowMajor[i * numColumns + j] = value;
+    }
+  return rowMajor;
+}
+
+// Takes values, readBasis()'s at the test rows or empty for no basis, as
+// forest forestIndex's there.
+static void installTestBasis(BartcoreHolder& holder,
+                             bartcore::AmplitudeCoupling& coupling,
+                             size_t forestIndex, std::vector<double> values) {
+  const bartcore::SamplerShape shape = holder.sampler->shape();
+  holder.ownedTestBases.resize(shape.numForests);
+  std::vector<double>& owned = holder.ownedTestBases[forestIndex];
+  owned = std::move(values);
+  const bool hasBasis = !owned.empty();
+  coupling.setTestBasis(forestIndex, hasBasis ? owned.data() : nullptr,
+                        hasBasis ? owned.size() / shape.numTestObservations
+                                 : 1);
+}
+
+// Installs every forest's basis at the test rows the sampler holds: basesExpr
+// is a list of one matrix a forest, NULL for a forest with no basis. New test
+// rows come with none, so the caller gives them each time it gives rows.
+SEXP bartcore_setTestBases(SEXP ptrExpr, SEXP basesExpr) {
+  BartcoreHolder& holder(holderFromExpression(ptrExpr));
+  bartcore::SamplerShape shape = holder.sampler->shape();
+  bartcore::AmplitudeCoupling* coupling =
+    holder.sampler->capabilities().amplitudeCoupling;
+  if (coupling == nullptr || TYPEOF(basesExpr) != VECSXP ||
+      static_cast<size_t>(Rf_xlength(basesExpr)) != shape.numForests)
+    Rf_error("internal error: the test bases are not a list of one for each "
+             "forest");
+  return unwindProtect([&, bases = std::vector<std::vector<double>>{}]()
+                         mutable -> SEXP {
+    bases.resize(shape.numForests);
+    for (size_t f = 0; f < shape.numForests; ++f) {
+      SEXP basisExpr = VECTOR_ELT(basesExpr, static_cast<R_xlen_t>(f));
+      if (!Rf_isNull(basisExpr))
+        bases[f] = readBasis(basisExpr, shape.numTestObservations, "test rows");
+    }
+    for (size_t f = 0; f < shape.numForests; ++f)
+      installTestBasis(holder, *coupling, f, std::move(bases[f]));
+    return R_NilValue;
+  });
+}
+
+// Installs a forest's basis, and with testBasisExpr not NULL its values at the
+// test rows; a refusal leaves both as they were. At updateBasisScaleExpr FALSE the swap moves no
 // prior and returns NULL. At TRUE the engine also takes a numeric forest's
 // default scale again from the column, over the rows in the likelihood
 // (Sampler::setForestBasisRescaled), and the answer is an integer: 1 where the
@@ -4508,11 +4572,10 @@ static bool firstKeep(BartcoreHolder& holder, bool kept) {
 // keep of any kind only (firstKeep), and 0 otherwise. R names the refusals it
 // can reach before the call; the engine's own refusal is the generic one.
 SEXP bartcore_setForestBasis(SEXP ptrExpr, SEXP forestExpr, SEXP basisExpr,
-                             SEXP updateBasisScaleExpr) {
+                             SEXP updateBasisScaleExpr, SEXP testBasisExpr) {
   BartcoreHolder& holder(holderFromExpression(ptrExpr));
   bool updateBasisScale = Rf_asLogical(updateBasisScaleExpr) == TRUE;
   bartcore::SamplerShape shape = holder.sampler->shape();
-  size_t n = shape.numObservations;
   // A capability probe, not a forest count: a basis is defined only as what the
   // amplitudes multiply, and a K-forest multinomial (K >= 2) defeats a
   // numForests test.
@@ -4522,30 +4585,23 @@ SEXP bartcore_setForestBasis(SEXP ptrExpr, SEXP forestExpr, SEXP basisExpr,
     Rf_error("a forest basis requires a sampler whose forests carry "
              "amplitudes");
   size_t forestIndex = forestIndexFrom(forestExpr, shape);
-  if (!Rf_isReal(basisExpr) || Rf_xlength(basisExpr) == 0 || n == 0 ||
-      Rf_xlength(basisExpr) % static_cast<R_xlen_t>(n) != 0)
-    Rf_error("basis length must be a multiple of the number of observations");
-  size_t numColumns = static_cast<size_t>(Rf_xlength(basisExpr)) / n;
-  return unwindProtect([&, rowMajor = std::vector<double>{}]() mutable -> SEXP {
-    // R holds a matrix COLUMN-major and the engine reads a basis ROW-major (the
-    // contraction with the forest's amplitude vector is its only read), so the
-    // transposition happens here, once, on the way in
-    rowMajor.resize(n * numColumns);
-    const double* values = REAL(basisExpr);
-    for (size_t i = 0; i < n; ++i)
-      for (size_t j = 0; j < numColumns; ++j) {
-        double value = values[j * n + i];
-        if (!R_FINITE(value)) Rf_error("a forest basis value is not finite");
-        rowMajor[i * numColumns + j] = value;
-      }
+  return unwindProtect([&, basis = std::vector<double>{},
+                        testBasis = std::vector<double>{}]() mutable -> SEXP {
+    basis = readBasis(basisExpr, shape.numObservations, "observations");
+    const bool setsTest = !Rf_isNull(testBasisExpr);
+    if (setsTest)
+      testBasis = readBasis(testBasisExpr, shape.numTestObservations,
+                            "test rows");
+    const size_t numColumns = basis.size() / shape.numObservations;
     if (!updateBasisScale) {
-      if (!coupling->setForestBasis(forestIndex, rowMajor.data(), numColumns))
+      if (!coupling->setForestBasis(forestIndex, basis.data(), numColumns))
         Rf_error("the sampler refuses this basis for the forest");
+      if (setsTest)
+        installTestBasis(holder, *coupling, forestIndex, std::move(testBasis));
       return R_NilValue;
     }
     bartcore::BasisRescaleResult result =
-      coupling->setForestBasisRescaled(forestIndex, rowMajor.data(),
-                                       numColumns);
+      coupling->setForestBasisRescaled(forestIndex, basis.data(), numColumns);
     int answer = 0;
     switch (result) {
     case bartcore::BasisRescaleResult::refused:
@@ -4562,6 +4618,8 @@ SEXP bartcore_setForestBasis(SEXP ptrExpr, SEXP forestExpr, SEXP basisExpr,
       answer = firstKeep(holder, true) ? 3 : 0;
       break;
     }
+    if (setsTest)
+      installTestBasis(holder, *coupling, forestIndex, std::move(testBasis));
     return Rf_ScalarInteger(answer);
   });
 }
@@ -5440,7 +5498,7 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
   int numResultSlots = 5 + (hasSigma ? 1 : 0) +
                        (hasOrdinalThresholds ? 1 : 0) +
                        (hasShape ? 1 : 0) + (hasResidualDf ? 1 : 0) +
-                       (hasVariance ? 2 : 0) + (hasForestReporting ? 2 : 0) +
+                       (hasVariance ? 2 : 0) + (hasForestReporting ? 3 : 0) +
                        (hasCallback ? 1 : 0);
 
   // several chains add a trailing chain dimension. Every column roots in the
@@ -5472,8 +5530,8 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
   // a channel the run keeps at all: the existing gate, and then keepFits. A
   // gated-out channel keeps its slot and its name with a null value, exactly
   // as keepTrainingFits = FALSE has always left the training slot.
-  bool hasTrain = holder.keepTrainingFits;
-  bool hasTest = numTestObservations > 0;
+  const bool hasTrain = holder.keepTrainingFits;
+  const bool hasTest = numTestObservations > 0;
   SEXP trainNamesExpr = layout.element("train");
   SEXP testNamesExpr = layout.element("test");
   SEXP predictorNamesExpr = layout.element("predictors");
@@ -5528,16 +5586,28 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
         : allocChannel(REALSXP, {numTestObservations}, testNamesExpr));
   }
   SEXP forestFitsExpr = R_NilValue;
+  SEXP forestTestFitsExpr = R_NilValue;
   SEXP glueExpr = R_NilValue;
+  const bool keepsForestTrain = hasForestReporting && keepFits &&
+                                hasTrain && holder.keepForestFits;
+  const bool keepsForestTest = hasForestReporting && keepFits && hasTest &&
+                               holder.keepForestFits;
   if (hasForestReporting) {
     // the forest axis is always present here (the channel exists only for a
     // multi-forest coupling), so this is n x numForests x numSamples
     // (x numChains)
     forestFitsExpr = installChannel(
       "forestFits",
-      !keepFits ? R_NilValue
-                : allocChannel(REALSXP, {numObservations, numForests},
-                               trainNamesExpr, forestNamesExpr));
+      !keepsForestTrain
+        ? R_NilValue
+        : allocChannel(REALSXP, {numObservations, numForests}, trainNamesExpr,
+                       forestNamesExpr));
+    forestTestFitsExpr = installChannel(
+      "forestFits.test",
+      !keepsForestTest
+        ? R_NilValue
+        : allocChannel(REALSXP, {numTestObservations, numForests},
+                       testNamesExpr, forestNamesExpr));
     // the glue axis is the RAGGED amplitude vector, sum_f q_f long,
     // forest-major within a draw; bcf's q = (1, 2) makes it the 3 rows
     // (a, b0, b1) it shipped with
@@ -5594,10 +5664,10 @@ SEXP bartcore_run(SEXP ptrExpr, SEXP numBurnInExpr, SEXP numSamplesExpr,
   results.varianceTestFits =
     hasVariance && hasTest && keepFits ? REAL(varianceTestExpr) : NULL;
   // each forest's own internal-scale fits and the (a, b0, b1) that recombines
-  // them, per draw; both null unless the coupling defines the channels. The
+  // them, per draw; all null unless the coupling defines the channels. The
   // glue is three doubles a draw, so it is kept either way.
-  results.forestFits =
-    hasForestReporting && keepFits ? REAL(forestFitsExpr) : NULL;
+  results.forestFits = keepsForestTrain ? REAL(forestFitsExpr) : NULL;
+  results.forestTestFits = keepsForestTest ? REAL(forestTestFitsExpr) : NULL;
   results.glue = hasForestReporting ? REAL(glueExpr) : NULL;
 
   bartcore::CallbackStop stop;
@@ -6386,15 +6456,16 @@ SEXP bartcore_setTestPredictor(SEXP ptrExpr, SEXP xTestExpr) {
   BartcoreHolder& holder(holderFromExpression(ptrExpr));
   bartcore::SamplerShape shape = holder.sampler->shape();
   if (Rf_isNull(xTestExpr)) {
-    // removal: back to the no-test-data state, both offsets included
+    // removal: back to the no-test-data state, both offsets and the forests'
+    // bases included
     refuseStaleCategoryTestOffset(!holder.ownedCategoryTestOffset.empty(),
                                   "$setTestPredictor");
     installTestMatrix(*holder.sampler, NULL, 0);
     holder.sampler->setTestOffset(NULL);
     holder.ownedTestOffset.clear();
+    holder.ownedTestBases.clear();
     return R_NilValue;
   }
-  refuseUndefinedTestFits(*holder.sampler, "$setTestPredictor");
   refuseStaleCategoryTestOffset(!holder.ownedCategoryTestOffset.empty(),
                                 "$setTestPredictor");
   if (Rf_inherits(xTestExpr, "dbartsMixedMatrix"))
@@ -6446,8 +6517,7 @@ SEXP bartcore_setTestOffset(SEXP ptrExpr, SEXP offsetExpr) {
     holder.sampler->setTestOffset(NULL);
     return R_NilValue;
   }
-  refuseUndefinedTestFits(*holder.sampler, "$setOffset/$setTestOffset");
-  refuseMultiForestTestOffset(*holder.sampler, "$setOffset/$setTestOffset");
+  refuseMultinomialTestOffset(*holder.sampler, "$setOffset/$setTestOffset");
   size_t numTestObservations = holder.sampler->shape().numTestObservations;
   if (numTestObservations == 0)
     Rf_error("cannot set a test offset without test predictors");
@@ -6510,14 +6580,13 @@ SEXP bartcore_setTestPredictorAndOffset(SEXP ptrExpr, SEXP xTestExpr,
     installTestMatrix(*holder.sampler, NULL, 0);
     holder.sampler->setTestOffset(NULL);
     holder.ownedTestOffset.clear();
+    holder.ownedTestBases.clear();
     return R_NilValue;
   }
-  refuseUndefinedTestFits(*holder.sampler,
-                          "$setTestPredictorAndOffset");
   refuseStaleCategoryTestOffset(!holder.ownedCategoryTestOffset.empty(),
                                 "$setTestPredictorAndOffset");
   if (!Rf_isNull(offsetExpr))
-    refuseMultiForestTestOffset(*holder.sampler,
+    refuseMultinomialTestOffset(*holder.sampler,
                                 "$setTestPredictorAndOffset");
   if (Rf_inherits(xTestExpr, "dbartsMixedMatrix"))
     // whole-object container replacement plus its offset; parse and the
@@ -6648,6 +6717,7 @@ SEXP bartcore_setControl(SEXP ptrExpr, SEXP controlExpr) {
              static_cast<unsigned long>(control.defaultNumSamples),
              storageError.message);
   holder.keepTrainingFits = control.keepTrainingFits;
+  holder.keepForestFits = control.keepForestFits;
   sampler.setNumThreads(control.numThreads);
   sampler.setNumThin(control.treeThinningRate);
   sampler.setVerbose(control.verbose, control.printEvery);
@@ -8212,24 +8282,26 @@ SEXP bartcore_installForests(SEXP ptrExpr, SEXP donorStateExpr,
 // The shared tail of both predict entrances: allocate the surface's result
 // shape, replay the borrowed view into it, and add the offset. The view's rows
 // are the result's rows either flavor, so the dense and resident-sparse paths
-// differ only in how the view was built. numThreads is the replay's
+// differ only in how the view was built. current asks for the current trees of
+// a sampler that keeps its draws' as well. numThreads is the replay's
 // per-call worker count; the offset add and the variance clone below are
 // serial passes over the same output, so the bridge's own serial share is one
 // pass against the replay's numTrees.
 static SEXP predictFromSource(bartcore::SamplerBase& sampler,
                               const bartcore::SamplerShape& shape,
                               const bartcore::PredictorSource& source,
-                              SEXP offsetExpr, size_t numThreads) {
+                              SEXP offsetExpr, size_t numThreads,
+                              bool current) {
   size_t numTestObservations = source.numRows;
   if (numTestObservations == 0) Rf_error("predict: requires rows");
 
-  refuseEmptyTreeStore(sampler, "predict");
+  if (!current) refuseEmptyTreeStore(sampler, "predict");
 
-  size_t capacity = shape.savedTreeCapacity;
+  const bool kept = shape.savedTreeCapacity > 0 && !current;
   size_t numChains = shape.numChains;
   // the draw axis is what the store has RECORDED, oldest first, not its
   // capacity: a run short of capacity reports the draws it made
-  size_t numSamples = capacity > 0 ? shape.numSavedDraws : 1;
+  size_t numSamples = kept ? shape.numSavedDraws : 1;
   size_t numLocations = shape.numReportedLocations;
 
   // The offset takes the shape of the surface. A multi-location (multinomial
@@ -8278,7 +8350,7 @@ static SEXP predictFromSource(bartcore::SamplerBase& sampler,
     SEXP dimExpr = Rf_allocVector(INTSXP, numDims);
     for (int d = 0; d < numDims; ++d) INTEGER(dimExpr)[d] = dims[d];
     Rf_setAttrib(resultExpr, R_DimSymbol, dimExpr);
-  } else if (capacity > 0) {
+  } else if (kept) {
     resultExpr = numChains == 1
       ? PROTECT(Rf_allocMatrix(REALSXP, numTestInt,
                                static_cast<int>(numSamples)))
@@ -8296,8 +8368,8 @@ static SEXP predictFromSource(bartcore::SamplerBase& sampler,
   // The fan-out reports a worker's failure, or an interrupt, as a C++ exception
   // so its unwind frees the replay's buffers; the entry's guard raises it once
   // nothing of the engine's is left live. See Sampler::fanOutPredictSlabs.
-  sampler.predict(source, numTestObservations, categoryOffset, numThreads,
-                  bartcore_host::userInterrupted, REAL(resultExpr));
+  sampler.predict(source, numTestObservations, categoryOffset, current,
+                  numThreads, bartcore_host::userInterrupted, REAL(resultExpr));
 
   if (offset != NULL) {
     for (size_t slab = 0; slab < numSamples * numChains; ++slab)
@@ -8313,7 +8385,7 @@ static SEXP predictFromSource(bartcore::SamplerBase& sampler,
     sampler.capabilities().varianceForest;
   if (surface != nullptr) {
     SEXP varianceExpr = PROTECT(Rf_duplicate(resultExpr));  // clone the shape
-    surface->predictVariance(source, numTestObservations, numThreads,
+    surface->predictVariance(source, numTestObservations, current, numThreads,
                              bartcore_host::userInterrupted,
                              REAL(varianceExpr));
     SEXP listExpr = PROTECT(Rf_allocVector(VECSXP, 2));
@@ -8333,8 +8405,10 @@ static SEXP predictFromSource(bartcore::SamplerBase& sampler,
 
 // Fits for new data on the original response scale (a binary response gives
 // the latent scale). With keepTrees the saved trees produce
-// numTestObservations x numSamples (x numChains) fits; without, the live
-// trees produce a single set per chain. A multi-location combiner
+// numTestObservations x numSamples (x numChains) fits; without, or where
+// currentExpr is TRUE, the live trees produce a single set per chain. The
+// several forests of an amplitude sampler are bartcore_predictPerForest's, which
+// R sums with their bases at the rows. A multi-location combiner
 // (multinomial: K softmax channels) inserts the K dimension between the rows
 // and the samples, matching the run's test channel. offset, when non-null, is
 // added to every sample's fits - or, on a multi-location surface, is the
@@ -8343,10 +8417,11 @@ static SEXP predictFromSource(bartcore::SamplerBase& sampler,
 // dbartsMixedMatrix all predict; only the dense one is materialized, and it was
 // already.
 SEXP bartcore_predict(SEXP ptrExpr, SEXP xTestExpr, SEXP offsetExpr,
-                      SEXP nThreadsExpr) {
+                      SEXP nThreadsExpr, SEXP currentExpr) {
   BartcoreHolder& holder(holderFromExpression(ptrExpr));
   bartcore::SamplerBase& sampler(*holder.sampler);
   bartcore::SamplerShape shape = sampler.shape();
+  const bool current = Rf_asLogical(currentExpr) == TRUE;
 
   // a per-call worker count, not a stored one; the engine partitions the
   // replay by (chain, draw) and reports the same numbers at every value
@@ -8354,10 +8429,6 @@ SEXP bartcore_predict(SEXP ptrExpr, SEXP xTestExpr, SEXP offsetExpr,
     rc_getInt(nThreadsExpr, "number of threads", RC_LENGTH | RC_EQ,
               rc_asRLength(1), RC_VALUE | RC_GEQ, 1, RC_NA | RC_NO, RC_END));
 
-  // predict() sums only the first forest, so an amplitude coupling's
-  // prediction would drop every other forest and the glue; refuse it for the
-  // same reason its recorded test fits are undefined.
-  refuseUndefinedTestFits(sampler, "predict");
   // The rows are the CALLER's, so the offset must be too: predict never reads
   // the sampler's resident category offsets, whose rows are other rows, and a
   // row-count coincidence between them is not consent. A sampler that models a
@@ -8379,7 +8450,7 @@ SEXP bartcore_predict(SEXP ptrExpr, SEXP xTestExpr, SEXP offsetExpr,
       validateTestContainerAgainstStore(sampler.data(), parsed.view);
       refuseSparseLeafCovariate(shape, parsed.view);
       return predictFromSource(sampler, shape, parsed.view, offsetExpr,
-                               numThreads);
+                               numThreads, current);
     });
 
   size_t numTestObservations =
@@ -8388,7 +8459,7 @@ SEXP bartcore_predict(SEXP ptrExpr, SEXP xTestExpr, SEXP offsetExpr,
     sampler, shape,
     bartcore::densePredictorSource(REAL(xTestExpr), numTestObservations,
                                    shape.numPredictors),
-    offsetExpr, numThreads);
+    offsetExpr, numThreads, current);
 }
 
 // The allocation/replay tail of bartcore_predictPerForest. It cannot reuse
@@ -8399,20 +8470,22 @@ SEXP bartcore_predict(SEXP ptrExpr, SEXP xTestExpr, SEXP offsetExpr,
 //
 // The result is numTestObservations x numForests x numSamples (x numChains) -
 // the layout the run's own per-forest channel carries, with numSamples the
-// saved capacity, or 1 off keepTrees, where the live trees replay instead.
+// saved capacity, or 1 off keepTrees or where current asks for the live trees,
+// which replay instead.
 static SEXP predictPerForestFromSource(const bartcore::SamplerBase& sampler,
                                        bartcore::AmplitudeCoupling& coupling,
                                        const bartcore::SamplerShape& shape,
                                        const bartcore::PredictorSource& source,
-                                       size_t numThreads) {
+                                       size_t numThreads, bool current) {
   size_t numTestObservations = source.numRows;
   if (numTestObservations == 0)
     Rf_error("predictForest()/$predictForests(): requires rows");
 
-  refuseEmptyTreeStore(sampler, "predictForest()/$predictForests()");
+  if (!current)
+    refuseEmptyTreeStore(sampler, "predictForest()/$predictForests()");
 
-  size_t capacity = shape.savedTreeCapacity;
-  size_t numSamples = capacity > 0 ? shape.numSavedDraws : 1;
+  const bool kept = shape.savedTreeCapacity > 0 && !current;
+  size_t numSamples = kept ? shape.numSavedDraws : 1;
 
   int dims[4];
   int numDims = 0;
@@ -8427,7 +8500,7 @@ static SEXP predictPerForestFromSource(const bartcore::SamplerBase& sampler,
   for (int d = 0; d < numDims; ++d) INTEGER(dimExpr)[d] = dims[d];
   Rf_setAttrib(resultExpr, R_DimSymbol, dimExpr);
 
-  coupling.predictPerForest(source, numTestObservations, numThreads,
+  coupling.predictPerForest(source, numTestObservations, current, numThreads,
                             bartcore_host::userInterrupted, REAL(resultExpr));
   UNPROTECT(1);
   return resultExpr;
@@ -8441,10 +8514,11 @@ static SEXP predictPerForestFromSource(const bartcore::SamplerBase& sampler,
 // probability and its off-sample surface is bartcore_predict, which reports
 // that. Sparse test sources replay resident, exactly as they do there.
 SEXP bartcore_predictPerForest(SEXP ptrExpr, SEXP xTestExpr, SEXP offsetExpr,
-                               SEXP nThreadsExpr) {
+                               SEXP nThreadsExpr, SEXP currentExpr) {
   BartcoreHolder& holder(holderFromExpression(ptrExpr));
   bartcore::SamplerBase& sampler(*holder.sampler);
   bartcore::SamplerShape shape = sampler.shape();
+  const bool current = Rf_asLogical(currentExpr) == TRUE;
 
   size_t numThreads = static_cast<size_t>(
     rc_getInt(nThreadsExpr, "number of threads", RC_LENGTH | RC_EQ,
@@ -8474,7 +8548,7 @@ SEXP bartcore_predictPerForest(SEXP ptrExpr, SEXP xTestExpr, SEXP offsetExpr,
       validateTestContainerAgainstStore(sampler.data(), parsed.view);
       refuseSparseLeafCovariate(shape, parsed.view);
       return predictPerForestFromSource(sampler, *coupling, shape, parsed.view,
-                                        numThreads);
+                                        numThreads, current);
     });
 
   size_t numTestObservations =
@@ -8484,7 +8558,7 @@ SEXP bartcore_predictPerForest(SEXP ptrExpr, SEXP xTestExpr, SEXP offsetExpr,
     sampler, *coupling, shape,
     bartcore::densePredictorSource(REAL(xTestExpr), numTestObservations,
                                    shape.numPredictors),
-    numThreads);
+    numThreads, current);
 }
 
 // The shape of the last out-of-sample replay's fan-out: list(resolved,

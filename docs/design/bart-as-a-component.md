@@ -82,17 +82,16 @@ its two-forest branch is covered from R and in the component suite. The flat C
 API exposes neither, so it needs no arm here. A variance forest is not one of
 the counted forests, so a heteroscedastic sampler passes through.
 
-`refuseUndefinedTestFits` ([`refuseUndefinedTestFits`](../../src/R_interface_bartcore.cpp)) closes the
-test surface, gated on `numForests >= 2 && !testFitsAreDefined` rather than
-on the forest count, so a coupling whose test blend IS defined passes
-through. It guards `setTestPredictor`, `setTestOffset`,
-`setTestPredictorAndOffset` and `predict` on the bridge. The two flat
-entries call no bridge helper: `dbarts_sampler_predict` tests
-`testFitsAreUndefined` while `dbarts_sampler_setTestOffset` tests
-`isMultiForest`, and both answer `DBARTS_UNSUPPORTED` rather than raising -
-a `LinkingTo` consumer gets a status to check.
-The closure is SAMPLER-level: `predict.bart` still blends the per-forest
-replay with the stored glue and the caller's own bases (`predictBlend`).
+The test surface has no guard on the forest count. A coupling through
+amplitudes sums its forests at the test rows by their bases there
+([`AmplitudeCoupling::setTestBasis`](../../src/bartcore/capabilities.hpp)),
+which the R side gives with the rows
+([`bartcore_setTestBases`](../../src/R_interface_bartcore.cpp)) and which, until
+it does, stops at
+([`refuseForestsAtNewRows`](../../R/bartcore.R)). In flat C
+`dbarts_sampler_predict` answers `DBARTS_UNSUPPORTED` on such a coupling, there
+being no argument for the bases, and `dbarts_sampler_setTestOffset` on the
+softmax alone.
 
 R5 raises its own wording ahead of the bridge for a sampler carrying
 amplitudes (`refuseAmplitudeMutation`, [`refuseAmplitudeMutation`](../../R/bartcore.R)), on
@@ -140,8 +139,8 @@ the cell).
 | `updatePredictor` (column-granular, per-observation, joint) | allowed | allowed | none, by decision - see the paragraph above |
 | `setForestBasis` | refused - no amplitudes to install into | allowed, the SOLE basis-mutation route, at any forest and any width | none forest-count-keyed; capability probe is `totalAmplitudes()`, and a zero total is the refusal |
 | `setForestWeights` | refused - no amplitudes to install into | allowed for a combiner that carries per-forest weights (BCF); refused on model grounds for a K-forest multinomial mask, which is global instead (`setActiveRows`) | none forest-count-keyed; capability probe is `supportsForestWeights` |
-| `setTestPredictor` / `setTestOffset` / `setTestPredictorAndOffset` | allowed | refused unless the coupling's test blend is defined (BCF: no; K-forest multinomial: yes) | `refuseUndefinedTestFits` ([`refuseUndefinedTestFits`](../../src/R_interface_bartcore.cpp)) |
-| `predict` (combined) | allowed | refused unless the coupling's test blend is defined (BCF: no; K-forest multinomial: yes) - the test-input surface's rule | `refuseUndefinedTestFits` ([`refuseUndefinedTestFits`](../../src/R_interface_bartcore.cpp)) |
+| `setTestPredictor` / `setTestOffset` / `setTestPredictorAndOffset` | allowed | BCF: refused, the bases at the rows not being given; K-forest multinomial: allowed | [`refuseForestsAtNewRows`](../../R/bartcore.R) |
+| `predict` (combined) | allowed | BCF: refused, the bases at the rows not being given; K-forest multinomial: allowed | [`refuseForestsAtNewRows`](../../R/bartcore.R) |
 | `predict` (per-forest) | refused - no per-forest fits to report | allowed only where the coupling composes through amplitude glue, which is the REVERSE of the combined rule (BCF: yes; K-forest multinomial: no) | `bartcore_predictPerForest` ([`bartcore_predictPerForest`](../../src/R_interface_bartcore.cpp)) raises on `!forestReportingIsDefined`, overridden true by `AmplitudeForestCombiner` alone ([`AmplitudeForestCombiner::forestReportingIsDefined`](../../src/bartcore/combiner.hpp)) |
 
 ## 3. What engine state does not carry, and who reinstalls it
@@ -190,8 +189,7 @@ them again, and who does that depends on the layer:
 
 ## 4. What this document does not commit
 
-Per-forest decomposition of TEST fits: `testFitsAreDefined()` is false under
-the BCF coupling, so there is nothing to decompose. Mid-sweep hooks: inside
+Mid-sweep hooks: inside
 the tree loop `totalFits` is stale until rebuilt after it
 ([`Chain::run`](../../src/bartcore/chain.hpp)), so a host reading a fit there would read a
 partially updated one; the refusal is on invariant grounds before it is on

@@ -3393,6 +3393,21 @@ restoreTestSet <- function(sampler, ptr) {
   invisible(NULL)
 }
 
+# Stops where forests that are each multiplied by a basis would be summed at
+# rows whose bases nothing gives.
+refuseForestsAtNewRows <- function(data, caller) {
+  if (!is.null(dataBases(data))) {
+    stop(
+      caller,
+      ": a sampler of several forests has no combined fit at rows other than ",
+      "its own; replay the forests separately with $predictForests and ",
+      "recombine them instead",
+      call. = FALSE
+    )
+  }
+  invisible(NULL)
+}
+
 # Installs test rows on the engine at 'ptr' and then writes them and their names
 # into 'data', the data the sampler holds. An 'offset.test' given goes in with
 # them; left out, the engine keeps the one it has, or none where the rows are
@@ -3493,6 +3508,9 @@ bartcoreSamplerSetTestPredictor <- function(
   ptr <- samplerPointer(sampler)
   takeFlatSets(sampler, ptr)
   data <- currentData(sampler)
+  if (!is.null(x.test)) {
+    refuseForestsAtNewRows(data, "$setTestPredictor")
+  }
   held <- if (is.null(record)) dataTestRows(data)
   column <- resolveColumnIndex(
     held,

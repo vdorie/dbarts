@@ -1593,9 +1593,9 @@ dbarts_status dbarts_sampler_setOffset(dbarts_sampler* sampler,
 /// lowest category for certain; plus infinity is a probability of 1, and the
 /// highest category.
 ///
-/// DBARTS_UNSUPPORTED on a sampler of several forests, multinomial included,
-/// whatever testOffset is: such a sampler has no single fit at a test row to
-/// add a value to. A NaN is DBARTS_INVALID_ARGUMENT, and so is any value for a
+/// DBARTS_UNSUPPORTED on a multinomial sampler, whatever testOffset is: its
+/// fits are probabilities, one for each category, and take no single value. A
+/// sampler of several forests that add up takes one, for their sum. A NaN is DBARTS_INVALID_ARGUMENT, and so is any value for a
 /// sampler with no test rows, where null is DBARTS_OK and does nothing.
 dbarts_status dbarts_sampler_setTestOffset(dbarts_sampler* sampler,
                                            const double* testOffset);
@@ -1672,9 +1672,9 @@ dbarts_status dbarts_sampler_getLatents(const dbarts_sampler* sampler,
 /// set from R, whose rows are not the predicted rows (an all-zero matrix
 /// asks for the offset-free surface). A CSC-backed source routes its rows resident, without
 /// a dense materialization. DBARTS_UNSUPPORTED, out untouched, on a sampler
-/// whose forests have no combined fit off the training rows (BCF, whose
-/// treatment the new rows do not state); a caller driving such a model reads its
-/// forests through the R methods on the object the handle came from.
+/// of several forests that add up, each multiplied by a basis (BCF): xTest does
+/// not state the bases at its rows. The predict method of the R object the
+/// handle came from takes them.
 /// numThreads is a PER-CALL override that does not persist: 0 means the
 /// sampler's own count (dbarts_sampler_setNumThreads), and a resolved count
 /// below 1 - including a sampler whose own count was set to 0 - is treated as

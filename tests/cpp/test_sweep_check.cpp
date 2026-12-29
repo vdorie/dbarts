@@ -817,20 +817,19 @@ int copyTest(void* context, const DrawInfo* draw) {
 
 enum class TestRoute { none, stored, shown };
 
-/// A sampler with test rows, two warm-up sweeps, then a NaN written over its
-/// test predictions (and its variance surface's) and three kept draws, the
-/// test rows stored, shown to an observer naming them, or neither.
-template <typename S>
-PredictionRun predictionRun(const SweepData& data, const SamplerOptions& options,
-                            unsigned seed, TestRoute route) {
+/// The sampler \p build makes, with test rows, two warm-up sweeps, then a NaN
+/// written over its test predictions (and its variance surface's) and three
+/// kept draws, the test rows stored, shown to an observer naming them, or
+/// neither.
+template <typename Build>
+PredictionRun predictionRun(const SweepData& data, const Build& build,
+                            bool hasVariance, TestRoute route) {
   std::vector<ext_rng*> rngs;
-  auto sampler = buildSampler<S>(data, data.y.data(), ResponseFamily::gaussian,
-                                 options, rngs, seed);
+  auto sampler = build(rngs);
   sampler->setTestPredictors(data.xTest.data(), SweepData::nTest);
   Results none;
   sampler->run(0, 2, none);
   auto& chain = sampler->chain(0);
-  const bool hasVariance = options.numVarianceTrees > 0;
   TestPeer::forestTestTotals(chain, 0)[0] = nan;
   if (hasVariance) TestPeer::varianceTestSurface(chain)[0] = nan;
 
@@ -869,14 +868,15 @@ PredictionRun predictionRun(const SweepData& data, const SamplerOptions& options
 /// with neither, the values written over them stay, and every other draw is
 /// bitwise the run's that stores them; an observer naming them sees the
 /// stored run's.
-template <typename S>
-void checkTestPredictions(const SweepData& data, const SamplerOptions& options,
-                          unsigned seed, const char* name) {
-  PredictionRun neither =
-    predictionRun<S>(data, options, seed, TestRoute::none);
-  PredictionRun stored =
-    predictionRun<S>(data, options, seed, TestRoute::stored);
-  PredictionRun shown = predictionRun<S>(data, options, seed, TestRoute::shown);
+template <typename Build>
+void checkTestPredictions(const SweepData& data, const Build& build,
+                          bool hasVariance, const char* name) {
+  auto run = [&](TestRoute route) {
+    return predictionRun(data, build, hasVariance, route);
+  };
+  const PredictionRun neither = run(TestRoute::none);
+  const PredictionRun stored = run(TestRoute::stored);
+  const PredictionRun shown = run(TestRoute::shown);
   std::string label = std::string("test predictions, ") + name + ": ";
   check(neither.sentinelKept && !stored.sentinelKept,
         (label + "unstored and unnamed test rows are not predicted").c_str());
@@ -886,6 +886,18 @@ void checkTestPredictions(const SweepData& data, const SamplerOptions& options,
           .c_str());
   check(shown.shownTest == stored.test && !shown.shownTest.empty(),
         (label + "an observer naming them sees the stored draws").c_str());
+}
+
+template <typename S>
+void checkTestPredictions(const SweepData& data, const SamplerOptions& options,
+                          unsigned seed, const char* name) {
+  checkTestPredictions(
+    data,
+    [&](std::vector<ext_rng*>& rngs) {
+      return buildSampler<S>(data, data.y.data(), ResponseFamily::gaussian,
+                             options, rngs, seed);
+    },
+    options.numVarianceTrees > 0, name);
 }
 
 void testTestPredictions() {
@@ -907,32 +919,23 @@ void testTestPredictions() {
   variance.numVarianceTrees = 3;
   checkTestPredictions<ConstantLeafSampler>(data, variance, 184,
                                             "variance forest");
-  {
-    // BCF has no test surface (no test treatment), so a run storing test
-    // fits predicts none and its forests' test totals stay as written
-    std::vector<ext_rng*> rngs = seededRngs(1, 185);
-    AmplitudeSpec spec;
-    spec.mu.numTrees = 5;
-    spec.tau.numTrees = 3;
-    spec.z = data.z.data();
-    ConstantLeafSampler sampler(data.x.data(), data.y.data(), SweepData::n,
-                                SweepData::p, nullptr, nullptr, 1.0, 3.0,
-                                0.37804942330213542, drawn, spec, rngs.data());
-    sampler.setTestPredictors(data.xTest.data(), SweepData::nTest);
-    Results none;
-    sampler.run(0, 2, none);
-    auto& chain = sampler.chain(0);
-    for (size_t f = 0; f < 2; ++f) TestPeer::forestTestTotals(chain, f)[0] = nan;
-    std::vector<double> test(3 * SweepData::nTest, 0.0);
-    Results results;
-    results.testFits = test.data();
-    sampler.run(0, 3, results);
-    check(std::isnan(TestPeer::forestTestTotals(chain, 0)[0]) &&
-            std::isnan(TestPeer::forestTestTotals(chain, 1)[0]),
-          "test predictions, BCF: a coupling with no test surface predicts "
-          "none, stored or not");
-    destroyRngs(rngs);
-  }
+  AmplitudeSpec spec;
+  spec.mu.numTrees = 5;
+  spec.tau.numTrees = 3;
+  spec.z = data.z.data();
+  std::vector<double> testArms(2 * SweepData::nTest);
+  for (size_t i = 0; i < SweepData::nTest; ++i) testArms[2 * i + i % 2] = 1.0;
+  checkTestPredictions(
+    data,
+    [&](std::vector<ext_rng*>& rngs) {
+      rngs = seededRngs(1, 185);
+      auto sampler = std::make_unique<ConstantLeafSampler>(
+        data.x.data(), data.y.data(), SweepData::n, SweepData::p, nullptr,
+        nullptr, 1.0, 3.0, 0.37804942330213542, drawn, spec, rngs.data());
+      sampler->setTestBasis(1, testArms.data(), 2);
+      return sampler;
+    },
+    false, "BCF");
   printf("ok: test rows predicted only for a draw that stores or names them\n");
 }
 

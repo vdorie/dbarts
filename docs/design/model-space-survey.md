@@ -602,11 +602,10 @@ sampler accepts `$setPredictor` (whole matrix, column subset, or
 per-observation) and the per-observation session across samplers
 (`updatePredictorPerObservationJointly`) on the same terms as a single-forest
 sampler, so theta as a treatment moderator no longer needs new engine work.
-bairrtt's OTHER named blocker is untouched by
-this landing: its MH filter still calls `$predict` on the BCF test surface,
-which `refuseUndefinedTestFits` still refuses
+bairrtt's OTHER named blocker was untouched by this landing: its MH filter
+calls `$predict` on the BCF test surface, which was then refused
 (`docs/plans/multiforest-predictor- mutation.md` "Migration costs per
-consumer").
+consumer"). [several-forests-rows.md](../plans/several-forests-rows.md) opens it.
 
 ---
 

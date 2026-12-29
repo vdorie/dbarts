@@ -236,9 +236,8 @@ struct TestPeer {
   template <IntegrableLeafModel L, typename R, typename Visit>
   static void eachTestLeafMap(Chain<L, R>& chain, Visit&& visit) {
     if (chain.data_.numTestObservations == 0) return;
-    if (chain.testFitsAreDefined())
-      for (auto& forest : chain.forests_)
-        visit(forest.testLeaves, forest.trees);
+    for (auto& forest : chain.forests_)
+      visit(forest.testLeaves, forest.trees);
     if (chain.varianceForest_)
       visit(chain.varianceForest_->testLeaves, chain.varianceForest_->trees);
   }

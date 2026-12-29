@@ -2,6 +2,7 @@
 #define BARTCORE_COMBINER_HPP
 
 #include <algorithm>
+#include <cassert>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -938,6 +939,36 @@ struct ForestBasis {
   std::size_t numColumns = 0;
 };
 
+/// The scale one forest's constant leaf carries into the combination at each of
+/// some rows: its amplitudes and the rows of its basis there, all borrowed, the
+/// basis rows \c stride values apart.
+struct ForestMultiplier {
+  const double* amplitudes;
+  const double* basis;
+  std::size_t numColumns;
+  std::size_t stride;
+
+  /// The contraction of the amplitudes with row \p i of the basis, m_f(i) =
+  /// dot(a_f, B_f(i, .)). One path, whatever K and whatever q_f - bcf reaches
+  /// its two values through it rather than around it: the prognostic forest's
+  /// column of ones contracts to a on every row, and the treatment forest's
+  /// (control, treated) indicator pair contracts to b_{z_i}, both bitwise
+  /// (a * 1 is a, and the zero-weighted term adds a zero).
+  ///
+  /// q >= 1 by construction, so the first product seeds the sum and no
+  /// zero-initialized accumulator enters the arithmetic. The contraction runs
+  /// FORWARD over the columns, which is a CONTRACT and not an implementation
+  /// detail: at q > 2 a reassociation moves the multiplier by an ulp and every
+  /// reader of it - the blend, the reparameterization, the amplitude
+  /// conditional - with it.
+  double at(std::size_t i) const {
+    const double* row = basis + i * stride;
+    double m = amplitudes[0] * row[0];
+    for (std::size_t j = 1; j < numColumns; ++j) m += amplitudes[j] * row[j];
+    return m;
+  }
+};
+
 /// The combining response's glue: the per-forest amplitude
 /// vectors and the bases they contract with, plus the sweep's per-forest
 /// scratch. The combined location is a mu + b_z tau - the response mean under
@@ -958,9 +989,10 @@ struct AmplitudeState {
   // accessors below read the constructed amplitudes before any install
   std::vector<std::size_t> amplitudeOffset{0, 1, 3};
   std::vector<ForestAmplitudePrior> prior;
-  std::vector<double> combined, forestResponse, forestWeights;
-  // per-forest total-fit pointers, refilled at every combinedFits call: the K
-  // generalization of the two pointers that blend hoisted out of its loop
+  std::vector<double> combined, combinedTest, forestResponse, forestWeights;
+  // each forest's multiplier and fits, refilled at every combination: the K
+  // generalization of the pointers that blend hoisted out of its loop
+  std::vector<ForestMultiplier> multipliers;
   std::vector<const double*> fitsByForest;
   // the q-variate conditional's scratch: the q x q crossproduct (factorized in
   // place), its q-vector of moments (the draw in place), and the row of the
@@ -1029,14 +1061,9 @@ struct ForestCombiner {
 
   /// combinedFits' out-of-sample analog: the combined per-observation TEST
   /// location(s), formed from the forests' totalTestFits, aliasing combiner
-  /// scratch valid only until the next call. Base inert (nullptr): it is
-  /// reached only for a combiner whose testFitsAreDefined() is true AND whose
-  /// numReportedLocations() > 1 (the multinomial softmax blend). BCF leaves
-  /// testFitsAreDefined false, and a single-forest chain carries no combiner, so
-  /// neither ever calls this - hence the base need not form anything.
-  virtual const double* combinedTestFits(const std::vector<Forest<L, ResidT>>&) {
-    return nullptr;
-  }
+  /// scratch valid only until the next call.
+  virtual const double* combinedTestFits(
+      const std::vector<Forest<L, ResidT>>& forests) = 0;
 
   /// Installs forest f's own n x numColumns amplitude basis, ROW-major, COPIED;
   /// false, installing nothing, off a coupling that carries no amplitudes or on
@@ -1142,12 +1169,10 @@ struct ForestCombiner {
                               const std::vector<Forest<L, ResidT>>&) {}
 
   /// The reporting map: which forest the scalar channels (variable counts, k,
-  /// split probabilities) address, and whether the test-fit and log-likelihood
-  /// channels are defined. BCF reports forest 0 and leaves those two channels
-  /// undefined (no test treatment vector to blend, and no per-observation
-  /// location the response model can see to score).
+  /// split probabilities) address, and whether the log-likelihood channel is
+  /// defined. BCF reports forest 0 and leaves that channel undefined (no
+  /// per-observation location the response model can see to score).
   virtual std::size_t reportedForest() const { return 0; }
-  virtual bool testFitsAreDefined() const { return true; }
   virtual bool logLikelihoodIsDefined() const { return true; }
 
   /// Whether the per-draw per-forest reporting channels are defined: every
@@ -1527,20 +1552,36 @@ struct AmplitudeForestCombiner : ForestCombiner<L, ResidT> {
   /// near-zero snap belongs to formForestResponse and must not be shared with
   /// this reader, which still owes a snapped row its m_f f_f.
   const double* combinedFits(const std::vector<Forest<L, ResidT>>& forests) override {
-    std::size_t n = data_.numObservations;
-    std::size_t numForests = forests.size();
-    glue_.combined.resize(n);
-    glue_.fitsByForest.resize(numForests);
-    for (std::size_t f = 0; f < numForests; ++f)
+    glue_.multipliers.resize(forests.size());
+    glue_.fitsByForest.resize(forests.size());
+    for (std::size_t f = 0; f < forests.size(); ++f) {
+      glue_.multipliers[f] = multiplierOf(f);
       glue_.fitsByForest[f] = forests[f].totalFits.data();
-    std::size_t last = numForests - 1;
-    for (std::size_t i = 0; i < n; ++i) {
-      double location = forestMultiplier(last, i) * glue_.fitsByForest[last][i];
-      for (std::size_t f = last; f-- > 0;)
-        location += forestMultiplier(f, i) * glue_.fitsByForest[f][i];
-      glue_.combined[i] = location;
     }
-    return glue_.combined.data();
+    return combineRows(data_.numObservations, glue_.combined);
+  }
+
+  /// The same at the test rows, over the bases the store holds for them
+  /// (ColumnStore::testBases). Each is as wide as the forest's amplitude block,
+  /// which the caller of setTestBasis keeps so.
+  const double* combinedTestFits(
+      const std::vector<Forest<L, ResidT>>& forests) override {
+    static constexpr double one = 1.0;
+    glue_.multipliers.resize(forests.size());
+    glue_.fitsByForest.resize(forests.size());
+    for (std::size_t f = 0; f < forests.size(); ++f) {
+      const TestBasis basis =
+        f < data_.testBases.size() ? data_.testBases[f] : TestBasis{};
+      assert(basis.numColumns == glue_.numAmplitudes(f));
+      const bool multiplies = basis.values != nullptr;
+      // a forest with no basis reads one row of ones at every row
+      glue_.multipliers[f] = {glue_.amplitudesOf(f),
+                              multiplies ? basis.values : &one,
+                              basis.numColumns,
+                              multiplies ? basis.numColumns : 0};
+      glue_.fitsByForest[f] = forests[f].totalTestFits.data();
+    }
+    return combineRows(data_.numTestObservations, glue_.combinedTest);
   }
 
   /// The amplitude conditionals, forest by forest in index order: each block is
@@ -1570,10 +1611,8 @@ struct AmplitudeForestCombiner : ForestCombiner<L, ResidT> {
   }
 
   /// BCF reports the prognostic forest (forest 0, the base default) but leaves
-  /// the test-fit and log-likelihood channels undefined: there is no test
-  /// treatment vector to blend a mu + b_z tau off-sample, and the blended
-  /// per-observation location is not visible to the response model to score.
-  bool testFitsAreDefined() const override { return false; }
+  /// the log-likelihood channel undefined: the blended per-observation location
+  /// is not visible to the response model to score.
   bool logLikelihoodIsDefined() const override { return false; }
 
   /// Both per-forest channels are defined here: mu and tau are the forests'
@@ -1798,29 +1837,30 @@ private:
     for (std::size_t j = 0; j < q; ++j) amplitude[j] = moments[j];
   }
 
-  /// The scale forest f's constant leaf carries into the combination: the
-  /// contraction of forest f's amplitude vector with its own basis row,
-  /// m_f(i) = dot(a_f, B_f(i, .)). One path, whatever K and whatever q_f - bcf
-  /// reaches its two values through it rather than around it: the prognostic
-  /// forest's all-ones column contracts to a on every row, and the treatment
-  /// forest's (control, treated) indicator pair contracts to b_{z_i}, both
-  /// bitwise (a * 1 is a, and the zero-weighted term adds a zero).
-  ///
-  /// q >= 1 by construction, so the first product seeds the sum and no
-  /// zero-initialized accumulator enters the arithmetic. The contraction runs
-  /// FORWARD over the columns, which is a CONTRACT and not an implementation
-  /// detail: at q > 2 a reassociation moves the multiplier by an ulp and every
-  /// reader of it - the blend, the reparameterization, the amplitude
-  /// conditional - with it.
-  double forestMultiplier(std::size_t f, std::size_t i) const {
+  /// Forest \p f's multiplier over the training rows.
+  ForestMultiplier multiplierOf(std::size_t f) const {
     const ForestBasis& basis = glue_.basis[f];
-    const double* amplitude =
-      glue_.amplitudes.data() + glue_.amplitudeOffset[f];
-    const double* row = basis.values.data() + i * basis.numColumns;
-    double m = amplitude[0] * row[0];
-    for (std::size_t j = 1; j < basis.numColumns; ++j)
-      m += amplitude[j] * row[j];
-    return m;
+    return {glue_.amplitudesOf(f), basis.values.data(), basis.numColumns,
+            basis.numColumns};
+  }
+  double forestMultiplier(std::size_t f, std::size_t i) const {
+    return multiplierOf(f).at(i);
+  }
+
+  /// The sum over the forests of glue_.multipliers times glue_.fitsByForest at
+  /// each of \p numRows rows, into \p out and returned: the one place the
+  /// forests are added, in the order combinedFits states.
+  const double* combineRows(std::size_t numRows, std::vector<double>& out) {
+    out.resize(numRows);
+    const std::size_t last = glue_.multipliers.size() - 1;
+    for (std::size_t i = 0; i < numRows; ++i) {
+      double location =
+        glue_.multipliers[last].at(i) * glue_.fitsByForest[last][i];
+      for (std::size_t f = last; f-- > 0;)
+        location += glue_.multipliers[f].at(i) * glue_.fitsByForest[f][i];
+      out[i] = location;
+    }
+    return out.data();
   }
 
   /// SYNTHESIZES forest f's basis from a 0/1 indicator: the two-column
@@ -1995,11 +2035,6 @@ struct MultinomialForestCombiner : ForestCombiner<L, ResidT> {
   /// channel is K forests wide, slot k addressing category k's forest.
   std::size_t numVariableCountForests() const override { return numCategories_; }
   std::size_t variableCountForest(std::size_t j) const override { return j; }
-  /// The softmax test blend is well-defined (unlike BCF): the K forests each
-  /// accumulate their own totalTestFits in the sweep, and combinedTestFits maps
-  /// them through the same softmax combinedFits applies to totalFits. So the
-  /// recorded test channel carries the identified K test probabilities.
-  bool testFitsAreDefined() const override { return true; }
   bool logLikelihoodIsDefined() const override { return false; }
 
   /// The response IS the count matrix here, so it is replaceable at fixed K,

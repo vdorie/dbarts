@@ -948,7 +948,7 @@ rows and the cutoffs remain.
 - **The change, engine:** the multipliers' basis is carried at the test rows (set with the test predictors, read from
   the test data as `predict(fit, newdata)` reads it); the combiner blends each forest's raw test fits, which each
   forest's test map gives (S4b), as it blends the training fits, and keeps each forest's test fits per kept draw
-  beside the combined ones. [`testFitsAreDefined`](../../src/bartcore/chain.hpp) and the refusals of `test =` go
+  beside the combined ones. retired: [`testFitsAreDefined`](../../src/bartcore/chain.hpp), and the refusals of `test =` go
   (R/spec.R, and the bridge's, in sampler_build.cpp); the sampler's `$predict` returns
   the combined fits where it now refuses.
 - **The change, R surface (D1, dec-B988):**

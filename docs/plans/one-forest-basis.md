@@ -61,8 +61,8 @@ Four facts found while planning correct the record this ruling was made on.
    [`refuseMultiForestWarmStart`](../../src/R_interface_bartcore.cpp),
    [`responseConduitIsFixed`](../../src/bridge_core.cpp) and the scale arm of
    [`refuseMultiForestResponseMutation`](../../src/R_interface_bartcore.cpp),
-   [`testFitsAreUndefined`](../../src/bridge_core.cpp),
-   [`refuseMultiForestTestOffset`](../../src/R_interface_bartcore.cpp); R's
+   retired: [`testFitsAreUndefined`](../../src/bridge_core.cpp),
+   retired: [`refuseMultiForestTestOffset`](../../src/R_interface_bartcore.cpp); R's
    [`refuseMultiForestWarmStart`](../../R/bartcore.R), and in the fit object
    [`packageBartResults`](../../R/bart.R)'s `hasForestReporting` and forest naming,
    [`refuseDroppedForestChannel`](../../R/generics.R), retired: [`fitAllowsKHyperprior`](../../R/generics.R). At one forest

@@ -173,12 +173,10 @@ slab for a single-forest model, K for multinomial and for a multi-forest
 amplitude model, `Sampler::run` clamping the count to what the combiner can
 report before striding by it.
 
-**The two NaN channels.** `storeSample` NaN-fills `testFits` where the
-combiner's `testFitsAreDefined()` is false (a BCF test blend a*mu + b_z*tau
-is ill-defined with no test treatment vector) and `logLikelihood` where
-`logLikelihoodIsDefined()` is false. For the callback both are NULLED
+**The NaN channel.** `storeSample` NaN-fills `logLikelihood` where the
+combiner's `logLikelihoodIsDefined()` is false. For the callback it is NULLED
 instead: it has no other channel in which to tell "absent" from "present but
-NaN". The R channels keep the fill, their shape being part of the returned
+NaN". The R channel keeps the fill, its shape being part of the returned
 object. Fork 9.
 
 **When it fires.** Once per SAVED draw per chain, on the thread owning that

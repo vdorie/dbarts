@@ -681,11 +681,10 @@ void SamplerBuild::refuseSinglePrecision() const {
 // Every option the several-forest constructor does not read, refused rather
 // than dropped in silence. The calibration map fixes every forest's leaf scale
 // and k, a forest is built with no DART and no split probabilities, the
-// constant leaf is the one instantiation, the variance forest is built only
-// beside one forest and the test surface is left undefined. The leaf prior
-// reaches the forests with no basis that state no sd
-// (bartcore::forestsTakeLeafPrior), so k, its prior and a named sd are then
-// read.
+// constant leaf is the one instantiation and the variance forest is built only
+// beside one forest. The leaf prior reaches the forests with no basis that
+// state no sd (bartcore::forestsTakeLeafPrior), so k, its prior and a named sd
+// are then read.
 void SamplerBuild::refuseForestComposition() const {
   // Student-t errors are named among the offenders below, so the reason is the
   // one of the response without them
@@ -712,7 +711,6 @@ void SamplerBuild::refuseForestComposition() const {
   else if (std::isfinite(options_.residualDf)) offender = "Student-t residuals";
   else if (options_.numVarianceTrees > 0) offender = "a variance forest";
   else if (options_.fp32Residual) offender = "single-precision storage";
-  else if (numTestRows_ > 0) offender = "test predictors";
   if (offender != nullptr)
     refuse(DBARTS_UNSUPPORTED,
            "a model of several forests does not support %s; drop it or fit a "

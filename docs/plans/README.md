@@ -611,9 +611,7 @@ Notes on single workflows:
     [engine-abstractions.md](engine-abstractions.md) ends: the variance forest
     keeps lists of its trees' rows, moves them to score a birth or a new rule of
     a leaf's parent, and sums its leaves after the residual (S7f). S7h turns the monotone and the
-    several-forest cells refused in single precision into fits, and S5 gives the
-    forests with amplitudes the test fits that the engine does not form for them
-    today.
+    several-forest cells refused in single precision into fits.
   - Those that a board item is for: `predict` with linear leaves asks how a
     covariate is stored at every cell where other columns are sparse or a
     factor's come as codes; and a linear leaf's predictions read the number of

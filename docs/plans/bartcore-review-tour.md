@@ -514,7 +514,7 @@ Open `src/R_interface_bartcore.cpp`:
 [`bartcore_getTrees`](../../src/R_interface_bartcore.cpp); then the shared
 guards [`refusedAmplitudeKindReason`](../../src/sampler_build.cpp),
 [`refuseMultiForestMutation`](../../src/R_interface_bartcore.cpp),
-[`refuseUndefinedTestFits`](../../src/R_interface_bartcore.cpp),
+retired: [`refuseUndefinedTestFits`](../../src/R_interface_bartcore.cpp),
 [`refusePinnedSigmaChange`](../../src/R_interface_bartcore.cpp) and
 [`refuseNonBinaryMask`](../../src/R_interface_bartcore.cpp).
 [`testReadsAnswerForTheNamed`](../../tests/cpp/test_sampler.cpp) and

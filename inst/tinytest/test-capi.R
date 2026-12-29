@@ -2056,46 +2056,29 @@ expect_error(
 expect_identical(setTestOffset(kept, NULL), 0L)
 expect_null(kept$data@offset.test)
 
-# a sampler of several forests has no one fit a row to add it to, with or
-# without test rows, and never takes it
-severalForests <- list(
-  multinomial = dbarts(
-    x,
-    factor(rep(1:3, length.out = n)),
-    x.test,
-    family = "multinomial",
-    control = control,
-    n.trees = 5L
-  ),
-  amplitudes = dbarts(
-    x,
-    y,
-    forests = list(forest(), forest(basis = ~ factor(rep(0:1, n / 2L)))),
-    control = control,
-    n.trees = 5L
-  )
+# a multinomial sampler has a fit for each category, so none a row to add it to
+multinomial <- dbarts(
+  x,
+  factor(rep(1:3, length.out = n)),
+  x.test,
+  family = "multinomial",
+  control = control,
+  n.trees = 5L
 )
-for (shape in names(severalForests)) {
-  for (value in list(testOffset, NULL)) {
-    expect_identical(
-      setTestOffset(severalForests[[shape]], value),
-      -1L,
-      info = shape
+for (value in list(testOffset, NULL)) {
+  expect_identical(setTestOffset(multinomial, value), -1L)
+  expect_identical(
+    CALL("capi_last_message"),
+    paste0(
+      "dbarts_sampler_setTestOffset: a multinomial sampler takes no test ",
+      "offset of one value per row"
     )
-    expect_identical(
-      CALL("capi_last_message"),
-      paste0(
-        "dbarts_sampler_setTestOffset: a sampler of several forests takes no ",
-        "test offset of one value per row"
-      ),
-      info = shape
-    )
-  }
-  expect_null(severalForests[[shape]]$data@offset.test, info = shape)
+  )
 }
+expect_null(multinomial$data@offset.test)
 rm(testOffset, withTest, setTestOffset, runOf, predictOf, bare, bareRun)
 rm(shifted, viaC, viaCRun, viaR, bareNext, both, kept, bad, fewer)
-rm(severalForests, shape, value)
+rm(multinomial, value)
 invisible(gc(FALSE))
 
 # a negative-binomial row of count w draws w (y + r) Polya-Gamma units a

@@ -315,6 +315,7 @@ methods::setClass(
     verbose = "logical",
     keepTrainingFits = "logical",
     keepFits = "logical",
+    keepForestFits = "logical",
     useQuantiles = "logical",
     levelGibbs = "logical",
     rescaleTrees = "logical",
@@ -357,6 +358,7 @@ methods::setClass(
     verbose = FALSE,
     keepTrainingFits = TRUE,
     keepFits = TRUE,
+    keepForestFits = TRUE,
     useQuantiles = FALSE,
     levelGibbs = NA,
     rescaleTrees = TRUE,
@@ -527,6 +529,9 @@ methods::setValidity("dbartsControl", function(object) {
   if (length(object@keepFits) != 1L) {
     return("'keepFits' must be of length 1")
   }
+  if (length(object@keepForestFits) != 1L) {
+    return("'keepForestFits' must be of length 1")
+  }
   if (length(object@useQuantiles) != 1L) {
     return("'useQuantiles' must be of length 1")
   }
@@ -587,6 +592,9 @@ methods::setValidity("dbartsControl", function(object) {
   }
   if (is.na(object@keepFits)) {
     return("'keepFits' must be TRUE or FALSE")
+  }
+  if (is.na(object@keepForestFits)) {
+    return("'keepForestFits' must be TRUE or FALSE")
   }
   if (is.na(object@useQuantiles)) {
     return("'useQuantiles' must be TRUE or FALSE")

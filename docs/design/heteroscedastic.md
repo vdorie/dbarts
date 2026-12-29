@@ -317,7 +317,7 @@ Three ways to hold both:
   ConstantVarianceLeaf holding its own trees, leaf, and sweep. Chain<L> stays
   monomorphic on the MEAN leaf; the variance object is a fixed type (the variance
   leaf is always constant-scale in v1). Null off heteroscedastic - the BCF
-  combiner_ null-short-circuit shape ([`Chain::testFitsAreDefined`](../../src/bartcore/chain.hpp)), byte-neutral by
+  combiner_ null-short-circuit shape ([`Chain::combinedFits`](../../src/bartcore/chain.hpp)), byte-neutral by
   construction.
 - **(c) Type-erased** `std::unique_ptr<VarianceForestBase>`: (b) behind a small
   virtual surface (score-and-move a tree, draw leaves, form combined variance). Its

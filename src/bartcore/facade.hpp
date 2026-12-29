@@ -224,12 +224,6 @@ struct SamplerShape {
   /// response family it was built with. The bridge gates its multi-forest
   /// refusals on it.
   bool supportsResponseMutation;
-  /// Whether the recorded test-fit channel carries a defined value: false only
-  /// for BCF (no test treatment vector to blend off-sample). The bridge's
-  /// test-surface refusal gates on it, so multinomial and single-forest
-  /// samplers are allowed while BCF stays refused. Internal, invisible to
-  /// dbarts.h.
-  bool testFitsAreDefined;
 };
 
 // Bridge entry points longjmp out of Rf_error past every destructor, so no
@@ -512,6 +506,9 @@ public:
   /// the blend; the sampler's own resident offsets are never substituted for
   /// it, since these rows are the caller's.
   ///
+  /// From every kept draw, or, where the sampler keeps none or current is true,
+  /// from the current trees.
+  ///
   /// numThreads is the per-call worker count: 0 means the sampler's own, and a
   /// resolved count below 1 is treated as 1.
   ///
@@ -520,14 +517,16 @@ public:
   /// in every call below that takes one, but for what each says a stop leaves.
   virtual void predict(const PredictorSource& source,
                        std::size_t numTestObservations,
-                       const double* categoryOffset, std::size_t numThreads,
+                       const double* categoryOffset, bool current,
+                       std::size_t numThreads,
                        const std::function<bool()>& pollInterrupt,
                        double* out) = 0;
-  /// One nothing interrupts.
+  /// One nothing interrupts, from the kept draws where there are any.
   void predict(const PredictorSource& source, std::size_t numTestObservations,
                const double* categoryOffset, std::size_t numThreads,
                double* out) {
-    predict(source, numTestObservations, categoryOffset, numThreads, {}, out);
+    predict(source, numTestObservations, categoryOffset, false, numThreads, {},
+            out);
   }
   /// Dense convenience spelling (the dbarts.h shape): a plain column-major
   /// block of new rows, as setTestPredictors takes. It takes numThreads too:

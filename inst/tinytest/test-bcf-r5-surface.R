@@ -155,13 +155,7 @@ expect_equal(nrow(refused$getForestAmplitudes(1L)), 1L)
 expect_error(refused$setForestBasis(0L, factor(z)), "single positive integer")
 expect_error(refused$setForestBasis(3L, factor(z)), "out of range")
 
-# the test surface's own refusal (refuseUndefinedTestFits); light regression
-# coverage on the R-level path, previously pinned only on the low-level
-# handle. setTestOffset is not exercised here: with no test matrix (this
-# sampler can never install one - setTestPredictor is refused above), the
-# R-level method's own "test matrix is NULL" precondition fires before the
-# .Call, so the bridge's message is unreachable through this method - a
-# pre-existing, capability-independent check untouched here.
+# new rows, whose basis the sampler does not have
 expect_error(
   refused$predict(x[1:5, , drop = FALSE]),
   "has no combined fit at rows other than its own"

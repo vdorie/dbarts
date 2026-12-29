@@ -2578,20 +2578,19 @@ resolveForestSelection <- function(forest, forestNames, labels = NULL) {
   idx
 }
 
-# keepFits = FALSE drops an amplitude-coupled fit's per-forest fits at the
-# training rows but keeps its per-draw amplitudes, so a fit with the glue and
-# no forestFits is one whose training-row channel was opted out. The arms that
-# read the training rows name that here, rather than falling through to "this
-# fit has none", which is wrong: it had one. New rows replay the saved trees
-# and need none of it.
+# keepFits = FALSE and keepTrainingFits = FALSE drop an amplitude-coupled fit's
+# per-forest fits at the training rows but keep its amplitudes, so a fit with
+# the glue and no forestFits is one whose training-row channel was opted out.
+# The arms that read the training rows name that here, rather than falling
+# through to "this fit has none", which is wrong: it had one. New rows replay
+# the saved trees and need none of it.
 refuseDroppedForestChannel <- function(object) {
   if (is.null(object[["forestFits"]]) && fitIsCoupled(object)) {
     stop(
-      "this amplitude-coupled fit's per-forest fits at the training rows ",
-      "were dropped by 'keepFits' == FALSE (set automatically when ",
-      "'callback' is supplied, unless overridden); refit with ",
-      "'keepFits = TRUE', or predict at 'newdata', where the saved trees ",
-      "are replayed"
+      "this fit does not have each forest's fits at the training rows, as ",
+      "'keepFits' or 'keepTrainingFits' was FALSE ('keepFits' is where ",
+      "'callback' is given); fit again with both TRUE, or predict at ",
+      "'newdata', where the saved trees are replayed"
     )
   }
 }

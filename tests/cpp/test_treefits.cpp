@@ -566,31 +566,6 @@ void testNewRowsKeepTheRoom() {
   ext_rng_destroy(rng);
 }
 
-/// A coupling that defines no test fits keeps no map: none would be read.
-void testNoMapWithoutTestFits() {
-  ext_rng* rng = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
-  ext_rng_setSeed(rng, 5);
-  const DoorData data(50, rng);
-  std::vector<double> z(DoorData::n);
-  for (std::size_t i = 0; i < z.size(); ++i) z[i] = i % 2 == 0 ? 1.0 : 0.0;
-  AmplitudeSpec spec;
-  spec.mu.numTrees = 5;
-  spec.tau.numTrees = 3;
-  spec.z = z.data();
-  SamplerOptions options;
-  options.numChains = 1;
-  options.numThreads = 1;
-  ConstantLeafSampler sampler(data.x.data(), data.y.data(), DoorData::n,
-                              DoorData::p, nullptr, nullptr, 1.0, 3.0, 0.1,
-                              options, spec, &rng);
-  sampler.setTestPredictors(data.xTest.data(), data.numTest);
-  Results none;
-  sampler.run(0, 3, none);
-  check(TestPeer::testLeafMapBytes(sampler.chain(0)) == 0,
-        "test rows: a coupling with no test fits keeps no map of their leaves");
-  ext_rng_destroy(rng);
-}
-
 // ---- the sum of the trees every totalFitsSumInterval sweeps ----------------
 
 /// How far forest f's total is from its trees' fits summed in tree order, the
@@ -997,7 +972,6 @@ void runTreeFitsTests() {
   testTestRowMaps();
   testFirstMissingValues();
   testNewRowsKeepTheRoom();
-  testNoMapWithoutTestFits();
   printf("ok: the test rows' maps, at every door that can change them\n");
   testSchedules();
   testCountIsTheChains();

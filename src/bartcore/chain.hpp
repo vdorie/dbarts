@@ -602,6 +602,9 @@ struct Results {
   // as the variance surface is, not a numReportedLocations widening.
   double* forestFits = nullptr;
   double* glue = nullptr;
+  // forestFits' twin at the test rows, numTestObservations x numForests x
+  // numSamples, under the same rule
+  double* forestTestFits = nullptr;
   // per-observation channels the trainingFits/testFits arrays carry: 1 for
   // every additive model (the exact current layout), more for a multi-location
   // combiner. The run bridge sizes the fits buffers by it and Sampler strides
@@ -643,6 +646,7 @@ struct Results {
   std::size_t varianceFitsStride = naturalStride;
   std::size_t varianceTestFitsStride = naturalStride;
   std::size_t forestFitsStride = naturalStride;
+  std::size_t forestTestFitsStride = naturalStride;
   std::size_t glueStride = naturalStride;
   std::size_t variableCountsStride = naturalStride;
   std::size_t splitProbabilitiesStride = naturalStride;
@@ -724,10 +728,11 @@ struct SweepHook {
 /// the caller does not store them. The training fits and the variable counts
 /// are carried by every fit and have no flag.
 struct CarriedChannels {
-  bool test = false;                // test rows and a defined test blend
+  bool test = false;                // test rows
   bool varianceFits = false;        // a variance forest
   bool varianceTestFits = false;    // a variance forest and test rows
-  bool forestReporting = false;     // forestFits and glue (BCF)
+  bool forestReporting = false;     // forestFits, at the test rows too, and
+                                    // glue (BCF)
   bool splitProbabilities = false;  // DART on the reported forest
   bool logLikelihood = false;       // a location the response can score
   bool ordinalThresholds = false;   // ordinal's K - 1 thresholds
@@ -741,9 +746,9 @@ struct CarriedChannels {
 /// observer names it (DrawHook::channels): Sampler::run gives an observer
 /// one-draw scratch for each named one the caller's Results leaves null. A
 /// channel pointer is null wherever the fit does not carry the channel AND
-/// wherever the coupling declares it undefined (testFitsAreDefined,
-/// logLikelihoodIsDefined), which the Results slab NaN-fills instead: the
-/// observer has no other channel in which to tell absent from present-but-NaN.
+/// wherever the coupling declares it undefined (logLikelihoodIsDefined), which
+/// the Results slab NaN-fills instead: the observer has no other channel in
+/// which to tell absent from present-but-NaN.
 /// A scalar is NaN where it is inapplicable to the fit: sigma on a sampler with
 /// a variance forest, which has no single residual scale.
 ///
@@ -772,6 +777,7 @@ struct DrawInfo {
   const double* varianceFits = nullptr;      // numObservations
   const double* varianceTestFits = nullptr;  // numTestObservations
   const double* forestFits = nullptr;        // numObservations x numForests
+  const double* forestTestFits = nullptr;    // numTestObservations x numForests
   const double* glue = nullptr;              // numAmplitudes, forest-major
   const double* splitProbabilities = nullptr;  // numPredictors
   const double* logLikelihood = nullptr;       // numObservations
@@ -804,7 +810,8 @@ using DrawCallback = int (*)(void* context, const DrawInfo* draw);
 /// The pointer channels of DrawInfo an observer reads, one bit each, as
 /// DrawHook::channels. drawVariance names the pair varianceFits and
 /// varianceTestFits; the scalars are always filled. drawAllChannels is every
-/// bit up to the last one.
+/// bit up to drawLatents, the channels a host may show its own observers;
+/// drawForestTestFits is apart from them, for an observer that names it.
 enum DrawChannel : unsigned int {
   drawTrain = 1u << 0,
   drawTest = 1u << 1,
@@ -816,7 +823,8 @@ enum DrawChannel : unsigned int {
   drawOrdinalThresholds = 1u << 7,
   drawVariableCounts = 1u << 8,
   drawLatents = 1u << 9,
-  drawAllChannels = (drawLatents << 1) - 1
+  drawAllChannels = (drawLatents << 1) - 1,
+  drawForestTestFits = 1u << 31
 };
 
 /// A draw observer with the context handed back to it. Calls for different
@@ -1621,14 +1629,6 @@ public:
   /// The shape r in force, 0 off a family carrying one. Fixed at creation
   /// (options.shape > 0) or redrawn every sweep.
   double shape() const { return response_->shape(); }
-  /// Whether the recorded test-fit channel carries a defined value: true off any
-  /// combiner (single forest) and for a combiner that blends a test surface
-  /// (multinomial softmax), false for BCF (no test treatment vector). The bridge
-  /// gates its test-surface refusal on this so BCF stays refused while
-  /// multinomial and single-forest samplers are allowed.
-  bool testFitsAreDefined() const {
-    return combiner_ ? combiner_->testFitsAreDefined() : true;
-  }
   /// Whether the recorded per-forest fits and glue channels carry defined
   /// values: the coupling's own answer (true for BCF), false off any combiner.
   /// The run bridge reads it to decide whether to allocate them at all.
@@ -1643,7 +1643,7 @@ public:
     CarriedChannels carried;
     bool hasTest = data_.numTestObservations > 0;
     std::size_t reportedIndex = combiner_ ? combiner_->reportedForest() : 0;
-    carried.test = hasTest && testFitsAreDefined();
+    carried.test = hasTest;
     carried.varianceFits = varianceForest_ != nullptr;
     carried.varianceTestFits = carried.varianceFits && hasTest;
     carried.forestReporting = forestReportingIsDefined();
@@ -2290,14 +2290,12 @@ public:
   void setNumThreads(size_t numThreads) { options_.numThreads = numThreads; }
 
   /// Called after the shared store's test data changes. Allocates nothing
-  /// where the store holds no test row, and no map of the test rows' leaves
-  /// where the coupling defines no test fits to read one.
+  /// where the store holds no test row.
   void resizeTestStorage() {
     const size_t numTest = data_.numTestObservations;
-    const size_t numMapped = testFitsAreDefined() ? numTest : 0;
     for (Forest<L, ResidT>& forest : forests_) {
       forest.totalTestFits.assign(numTest, 0.0);
-      forest.testLeaves.resize(numMapped, forest.numTrees);
+      forest.testLeaves.resize(numTest, forest.numTrees);
       if constexpr (L::hasVectorParams)
         forest.leaf.rebuildTestCovariates(data_);
     }
@@ -2845,10 +2843,10 @@ public:
       size_t sampleNum = record ? iteration / numThin - numBurnIn : 0;
       // the test rows are predicted only for a draw that stores them or shows
       // them to an observer, whose named channels Sampler::run has given
-      // buffers by now; a coupling with no test surface predicts none
+      // buffers by now
       const bool predictTest = record && data_.numTestObservations > 0 &&
-                               results.testFits != nullptr &&
-                               testFitsAreDefined();
+                               (results.testFits != nullptr ||
+                                results.forestTestFits != nullptr);
       const bool predictVarianceTest = record &&
                                        data_.numTestObservations > 0 &&
                                        results.varianceTestFits != nullptr;
@@ -8389,9 +8387,8 @@ private:
   /// marks the tree over it, and with assertForestCachesMatchLeaves().
   void assertTestLeavesMatchTrees() const {
     if (data_.numTestObservations == 0) return;
-    if (testFitsAreDefined())
-      for (const Forest<L, ResidT>& forest : forests_)
-        assert(forest.testLeaves.matches(data_, forest.trees));
+    for (const Forest<L, ResidT>& forest : forests_)
+      assert(forest.testLeaves.matches(data_, forest.trees));
     assert(!varianceForest_ ||
            varianceForest_->testLeaves.matches(data_, varianceForest_->trees));
   }
@@ -9602,6 +9599,13 @@ private:
     return combiner_ ? combiner_->combinedFits(forests_)
                      : forests_[0].totalFits.data();
   }
+  /// The same at the test rows, from the forests' test totals. The softmax's
+  /// is right without the level centering's shift, which is common to all K
+  /// forests and in no test total (afterCombine leaves them untouched).
+  const double* combinedTestFits() {
+    return combiner_ ? combiner_->combinedTestFits(forests_)
+                     : forests_[0].totalTestFits.data();
+  }
 
   /// Views of the draw storeSample just settled, one field per channel it
   /// settles - the whole of it, not a selection. A channel this fit does not
@@ -9633,9 +9637,8 @@ private:
     draw.numOrdinalThresholds = facts_->carriesOrdinalThresholds
       ? response_->numOrdinalThresholds() : 0;
 
-    // a coupling with no test blend to report (BCF, which carries no test
-    // treatment vector) or no location the response can score NaN-fills the
-    // slab; the observer gets null
+    // a coupling with no location the response can score NaN-fills the slab;
+    // the observer gets null
     const CarriedChannels carried = carriedChannels();
     auto at = [sampleNum](auto* base, bool present, std::size_t stride,
                           std::size_t natural) {
@@ -9655,6 +9658,9 @@ private:
          results.varianceTestFitsStride, nTest);
     draw.forestFits = at(results.forestFits, carried.forestReporting,
                          results.forestFitsStride, n * forests_.size());
+    draw.forestTestFits =
+      at(results.forestTestFits, carried.forestReporting && carried.test,
+         results.forestTestFitsStride, nTest * forests_.size());
     draw.glue = at(results.glue, carried.forestReporting, results.glueStride,
                    combiner_ ? combiner_->totalAmplitudes() : 0);
     draw.splitProbabilities =
@@ -9747,41 +9753,23 @@ private:
       double* out = results.testFits +
         sampleNum * Results::strideOr(results.testFitsStride,
                                       nTest * numLocations);
-      if (combiner_ && !combiner_->testFitsAreDefined()) {
-        // A BCF test blend a * mu + b_z * tau is ill-defined here: the API
-        // carries no test treatment vector, so only the bare prognostic
-        // forest could be recorded, which silently misreports the fit.
-        // Flag the channel as unusable; BCF consumers recombine per forest
-        // via forestTotalFits + the amplitudes.
-        for (size_t i = 0; i < nTest * numLocations; ++i)
-          out[i] = std::numeric_limits<double>::quiet_NaN();
-      } else {
-        // A single forest (or single-location combiner) reports its own test
-        // fits directly; a multi-location combiner (multinomial) asks it to
-        // blend the K forests' totalTestFits into the K softmax test
-        // probabilities. The level-centering grand shift is common to all K
-        // forests and absent from totalTestFits, but softmax invariance to a
-        // common shift makes the blend correct without it (afterCombine
-        // leaves totalTestFits untouched). At L = 1 testSrc is the bare
-        // totalTestFits and the write is byte-identical.
-        const double* testSrc = (combiner_ && numLocations > 1)
-          ? combiner_->combinedTestFits(forests_)
-          : forest.totalTestFits.data();
-        for (size_t loc = 0; loc < numLocations; ++loc) {
-          double* dst = out + loc * nTest;
-          for (size_t i = 0; i < nTest; ++i)
-            dst[i] = scale * testSrc[loc * nTest + i] + shift;
-          data_.addTestOffset(response_->offset(), dst);
-        }
+      const double* combined = combinedTestFits();
+      const double* offset =
+        data_.testOffsetFollows ? nullptr : data_.testOffset;
+      for (size_t loc = 0; loc < numLocations; ++loc) {
+        double* dst = out + loc * nTest;
+        scaleAndShift(combined + loc * nTest, offset, nTest, scale, shift, dst);
+        if (data_.testOffsetFollows)
+          data_.addFollowedTestOffset(response_->offset(), dst);
       }
     }
 
     // per-forest reporting, for a coupling that defines it (BCF): each forest's
-    // own internal-scale function values, forest-major within a sample, and the
-    // scalars that recombine them. Both are reads of state this sweep already
-    // settled on - the same values forestTotalFits and amplitudes hand a caller
-    // that drives one sweep at a time - so the channels consume no rng and
-    // mutate no state.
+    // own internal-scale function values, forest-major within a sample, at the
+    // training and the test rows, and the scalars that recombine them. All are
+    // reads of state this sweep already settled on - the training ones the
+    // values forestTotalFits and amplitudes hand a caller that drives one sweep
+    // at a time - so the channels consume no rng and mutate no state.
     if (combiner_ && combiner_->forestReportingIsDefined()) {
       if (results.forestFits != nullptr) {
         double* out = results.forestFits +
@@ -9790,6 +9778,15 @@ private:
         for (std::size_t f = 0; f < forests_.size(); ++f)
           std::memcpy(out + f * n, forests_[f].totalFits.data(),
                       n * sizeof(double));
+      }
+      if (results.forestTestFits != nullptr && data_.numTestObservations > 0) {
+        size_t nTest = data_.numTestObservations;
+        double* out = results.forestTestFits +
+          sampleNum * Results::strideOr(results.forestTestFitsStride,
+                                        nTest * forests_.size());
+        for (std::size_t f = 0; f < forests_.size(); ++f)
+          std::memcpy(out + f * nTest, forests_[f].totalTestFits.data(),
+                      nTest * sizeof(double));
       }
       if (results.glue != nullptr)
         combiner_->amplitudes(
@@ -9858,7 +9855,7 @@ private:
       if (combiner_ && !combiner_->logLikelihoodIsDefined()) {
         // The BCF per-observation location blends two forests through the
         // glue coefficients, which the response model cannot see; scoring
-        // forest 0 alone would misreport it. NaN-flag as testFits does.
+        // forest 0 alone would misreport it. NaN marks the channel unusable.
         for (size_t i = 0; i < n; ++i)
           out[i] = std::numeric_limits<double>::quiet_NaN();
       } else {

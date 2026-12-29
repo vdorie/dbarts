@@ -433,10 +433,10 @@ public:
       return 0;
   }
 
-  /// Replace the test predictors from a borrowed view, keeping any test offset
-  /// and whether it follows the training rows': the caller guarantees the row
-  /// count still matches it (the bridge refuses otherwise). Passing a new
-  /// offset too goes through setTestOffset. The test store shares the training
+  /// Replace the test predictors from a borrowed view, keeping any test offset,
+  /// whether it follows the training rows', and the forests' test bases: the
+  /// caller guarantees the row count still matches them, or gives new ones
+  /// after (setTestOffset, setTestBasis). The test store shares the training
   /// cut grid and owns its raw, so the view need not outlive the call. Refuses
   /// (returns false, test store untouched) a designated leaf covariate that
   /// would be CSC-backed, since leaf models gather dense raw test covariates
@@ -589,6 +589,9 @@ public:
       Results::strideOr(results.varianceTestFitsStride, nTest);
     size_t forestStride =
       Results::strideOr(results.forestFitsStride, forestDraw);
+    size_t forestTestDraw = nTest * numForests();
+    size_t forestTestStride =
+      Results::strideOr(results.forestTestFitsStride, forestTestDraw);
     size_t glueDraw = totalAmplitudes();
     size_t countDraw = data_.numPredictors * numVarCountForests;
     size_t splitDraw = data_.numPredictors;
@@ -615,6 +618,7 @@ public:
       r.varianceFitsStride = varianceStride;
       r.varianceTestFitsStride = varianceTestStride;
       r.forestFitsStride = forestStride;
+      r.forestTestFitsStride = forestTestStride;
       r.glueStride = glueStride;
       r.variableCountsStride = countStride;
       r.splitProbabilitiesStride = splitStride;
@@ -649,13 +653,16 @@ public:
       if (results.varianceTestFits != nullptr)
         r.varianceTestFits =
           results.varianceTestFits + c * chainSlab(varianceTestStride, nTest);
-      // the per-forest slab carries every forest's own fits per sample, and the
-      // glue slab the ragged amplitude vector; both are filled only by a
+      // the per-forest slabs carry every forest's own fits per sample, and the
+      // glue slab the ragged amplitude vector; all are filled only by a
       // coupling that defines them, so the strides are reached on that path
       // alone
       if (results.forestFits != nullptr)
         r.forestFits =
           results.forestFits + c * chainSlab(forestStride, forestDraw);
+      if (results.forestTestFits != nullptr)
+        r.forestTestFits = results.forestTestFits +
+          c * chainSlab(forestTestStride, forestTestDraw);
       if (results.glue != nullptr)
         r.glue = results.glue + c * chainSlab(glueStride, glueDraw);
     }
@@ -810,6 +817,9 @@ public:
           drawVariance, carried.varianceTestFits, nTest);
     claim(&Results::forestFits, &Results::forestFitsStride, drawForestFits,
           carried.forestReporting, n * numForests());
+    claim(&Results::forestTestFits, &Results::forestTestFitsStride,
+          drawForestTestFits, carried.forestReporting && carried.test,
+          nTest * numForests());
     claim(&Results::glue, &Results::glueStride, drawGlue,
           carried.forestReporting, totalAmplitudes());
     claim(&Results::splitProbabilities, &Results::splitProbabilitiesStride,
@@ -1063,7 +1073,8 @@ public:
   /// (offsets are the caller's problem). With saved trees, out is
   /// numTestObservations (x numReportedLocations) x filledSavedDraws() x
   /// numChains, chain-major like Results, the retained draws oldest first;
-  /// without, one slab per chain from the live trees. A multi-location combiner
+  /// without, or where \p current asks for them, one slab per chain from the
+  /// live trees. A multi-location combiner
   /// (multinomial: K softmax channels) inserts the K location dimension between
   /// the observations and the slots; L = 1 keeps the exact
   /// numTestObservations-per-slot byte layout.
@@ -1076,11 +1087,11 @@ public:
   /// pollInterrupt, if set, asks whether to stop, and this and the two calls
   /// below then throw Interrupted (fanOutPredictSlabs); the sampler is as it was.
   void predict(const PredictorSource& source, size_t numTestObservations,
-               const double* categoryOffset, size_t numThreads,
+               const double* categoryOffset, bool current, size_t numThreads,
                const std::function<bool()>& pollInterrupt,
                double* out) override {
     predictSource(Predicted::fits, source, numTestObservations, categoryOffset,
-                  numThreads, pollInterrupt, out);
+                  current, numThreads, pollInterrupt, out);
   }
 
   /// Per-forest RAW fits for new rows of a borrowed predictor view: forest f's
@@ -1088,14 +1099,15 @@ public:
   /// and no offset (Chain::predictPerForest states why). out is
   /// numTestObservations x numForests x filledSavedDraws() x numChains,
   /// chain-major like predict's and in the same oldest-first draw order;
-  /// without saved trees, one slab per chain from the live trees. The
-  /// recombination belongs to the caller, as the rows do.
+  /// without saved trees, or under \p current, one slab per chain from the
+  /// live trees. The recombination belongs to the caller, as the rows do.
   void predictPerForest(const PredictorSource& source,
-                        size_t numTestObservations, size_t numThreads,
+                        size_t numTestObservations, bool current,
+                        size_t numThreads,
                         const std::function<bool()>& pollInterrupt,
                         double* out) override {
     predictSource(Predicted::forestFits, source, numTestObservations, nullptr,
-                  numThreads, pollInterrupt, out);
+                  current, numThreads, pollInterrupt, out);
   }
 
   /// Whether this sampler carries a heteroscedastic variance forest, and its
@@ -1112,13 +1124,14 @@ public:
 
   /// The variance surface s^2(x) for new rows, original scale, laid out as
   /// predict lays out its fits and in the same draw order; without saved trees,
-  /// one slab per chain from the live ones.
+  /// or under \p current, one slab per chain from the live ones.
   void predictVariance(const PredictorSource& source,
-                       size_t numTestObservations, size_t numThreads,
+                       size_t numTestObservations, bool current,
+                       size_t numThreads,
                        const std::function<bool()>& pollInterrupt,
                        double* out) override {
     predictSource(Predicted::variance, source, numTestObservations, nullptr,
-                  numThreads, pollInterrupt, out);
+                  current, numThreads, pollInterrupt, out);
   }
 
   // State serialization: getState captures everything needed to reconstruct
@@ -2913,7 +2926,6 @@ public:
     s.kIsSampled = kIsSampled();
     s.usesDart = usesDart();
     s.supportsResponseMutation = supportsResponseMutation();
-    s.testFitsAreDefined = testFitsAreDefined();
     return s;
   }
 
@@ -2973,9 +2985,6 @@ public:
   double shapeParameter(size_t chainNum) const override {
     return chains_[chainNum]->shape();
   }
-  bool testFitsAreDefined() const {
-    return chains_[0]->testFitsAreDefined();
-  }
   /// Installs forest forestIndex's n x numColumns ROW-major amplitude basis in
   /// every chain; false, installing nothing, on a refusal. Every chain refuses
   /// on the same conditions and has its room before the first is written, so
@@ -2989,6 +2998,17 @@ public:
       installed = chain->setForestBasis(forestIndex, values, numColumns) &&
                   installed;
     return installed;
+  }
+  /// Installs forest \p forestIndex's basis at the test rows, borrowed until
+  /// the next install or until the test rows go: numTestObservations x
+  /// \p numColumns values, ROW-major, or null for a forest with no basis. The
+  /// chains share it, as they do the test offset. The caller keeps it as long
+  /// as the rows and as wide as the forest's amplitude block.
+  void setTestBasis(size_t forestIndex, const double* values,
+                    size_t numColumns) override {
+    if (data_.testBases.size() < numForests())
+      data_.testBases.resize(numForests());
+    data_.testBases[forestIndex] = TestBasis{values, numColumns};
   }
   /// Installs forest forestIndex's one-column numeric basis in every chain, as
   /// setForestBasis does, and takes the forest's default scale again from the
@@ -3213,15 +3233,16 @@ private:
 
   /// The prediction of every kind: one slab a chain and kept draw, chain-major
   /// and the draws oldest first, from the draw's trees; or one a chain, from
-  /// its current ones, on a sampler that keeps none. A slab is
+  /// its current ones, on a sampler that keeps none or where \p current asks
+  /// for them. A slab is
   /// numTestObservations values, for each reported location of the fits and
   /// each forest of the forests' own.
   template <typename Columns>
   void predictColumns(Predicted what, const Columns& columns,
                       size_t numTestObservations, const double* categoryOffset,
-                      size_t numThreads,
+                      bool current, size_t numThreads,
                       const std::function<bool()>& pollInterrupt, double* out) {
-    const bool kept = savedTreeCapacity() > 0;
+    const bool kept = savedTreeCapacity() > 0 && !current;
     const size_t numDraws = kept ? recordedDraws_ : 1;
     const size_t numSlabs = chains_.size() * numDraws;
     size_t slab = numTestObservations, treesPerSlab = 0;
@@ -3263,12 +3284,12 @@ private:
         // the current trees are flattened through their chain's own buffers,
         // which the one slab a chain keeps to one worker; a partition by rows
         // would have to give each worker its own
-        Chain<L, ResidT>& current = *chains_[s / numDraws];
-        const Chain<L, ResidT>& recorded = current;
+        Chain<L, ResidT>& chain = *chains_[s / numDraws];
+        const Chain<L, ResidT>& recorded = chain;
         if (kept)
           predictFrom(recorded, KeptTrees{savedSlotForDraw(s % numDraws)});
         else
-          predictFrom(current, LiveTrees{});
+          predictFrom(chain, LiveTrees{});
       });
   }
 
@@ -3278,16 +3299,16 @@ private:
   /// untouched.
   void predictSource(Predicted what, const PredictorSource& source,
                      size_t numTestObservations, const double* categoryOffset,
-                     size_t numThreads,
+                     bool current, size_t numThreads,
                      const std::function<bool()>& pollInterrupt, double* out) {
     if (source.isDenseBlock())
       predictColumns(what,
                      DenseColumns{source.denseValues, numTestObservations},
-                     numTestObservations, categoryOffset, numThreads,
+                     numTestObservations, categoryOffset, current, numThreads,
                      pollInterrupt, out);
     else
       predictColumns(what, PredictorSourceColumns(source, data_.types.data()),
-                     numTestObservations, categoryOffset, numThreads,
+                     numTestObservations, categoryOffset, current, numThreads,
                      pollInterrupt, out);
   }
 

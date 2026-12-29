@@ -574,7 +574,8 @@ expect_error(
     direct$getPointer(),
     1L,
     badBasis,
-    FALSE
+    FALSE,
+    NULL
   ),
   pattern = "not finite"
 )

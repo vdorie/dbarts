@@ -135,9 +135,13 @@ struct CapabilityData {
     spec.forests[1].kind = ForestKind::levels;
     spec.forests[1].basis = basis.data();
     spec.forests[1].numBasisColumns = 2;
-    return std::make_unique<Sampler<ConstantGaussianLeaf>>(
+    auto sampler = std::make_unique<Sampler<ConstantGaussianLeaf>>(
       x.data(), y.data(), n, p, nullptr, nullptr, 1.0, 3.0,
       0.37804942330213542, options(), spec, generators());
+    sampler->setTestPredictors(xTest.data(), numTest);
+    sampler->setTestBasis(0, weights.data(), 1);
+    sampler->setTestBasis(1, basis.data() + 2, 2);
+    return sampler;
   }
 
   std::unique_ptr<Sampler<ConstantGaussianLeaf>> multinomial() {
@@ -167,13 +171,12 @@ Behavior behaviorOf(SamplerBase& sampler) {
   Behavior seen;
   seen.sigma.assign(numSweeps * shape.numChains, 0.0);
   seen.trainingFits.assign(numDraws * shape.numObservations, 0.0);
-  if (shape.testFitsAreDefined)
-    seen.testFits.assign(numDraws * shape.numTestObservations, 0.0);
+  seen.testFits.assign(numDraws * shape.numTestObservations, 0.0);
   Results results;
   results.numReportedLocations = shape.numReportedLocations;
   results.sigma = seen.sigma.data();
   results.trainingFits = seen.trainingFits.data();
-  if (!seen.testFits.empty()) results.testFits = seen.testFits.data();
+  results.testFits = seen.testFits.data();
   sampler.run(0, numSweeps, results);
   sampler.getState(seen.state);
   return seen;
@@ -291,6 +294,9 @@ struct CapabilityCase {
               });
     checkSetter("setForestBasis", &Has::amplitudeCoupling, [&](auto& target) {
       return target.setForestBasis(0, data.column.data(), 1);
+    });
+    checkSetter("setTestBasis", &Has::amplitudeCoupling, [&](auto& target) {
+      target.setTestBasis(0, data.column.data(), 1);
     });
     checkSetter("setForestBasisRescaled", &Has::amplitudeCoupling,
                 [&](auto& target) {

@@ -29,7 +29,6 @@
 using std::size_t;
 using bartcore_bridge::adoptVector;
 using bartcore_bridge::CapturedError;
-using bartcore_bridge::isMultiForest;
 using bartcore_bridge::lastFailure;
 using bartcore_bridge::refuse;
 using bartcore_bridge::refuseChainOffsetRederivation;
@@ -40,7 +39,6 @@ using bartcore_bridge::refuseTestMissingness;
 using bartcore_bridge::responseConduitIsFixed;
 using bartcore_bridge::ResponseConduit;
 using bartcore_bridge::sigmaIsPinned;
-using bartcore_bridge::testFitsAreUndefined;
 using bartcore_bridge::refuseNaN;
 using bartcore_bridge::refuseNonFinite;
 using bartcore_bridge::refuseSwappedResponse;
@@ -803,12 +801,11 @@ dbarts_status dbarts_sampler_setOffset(dbarts_sampler* sampler,
 dbarts_status dbarts_sampler_setTestOffset(dbarts_sampler* sampler,
                                            const double* testOffset) {
   bartcore::SamplerBase& engine(samplerOf(sampler));
-  // $setTestOffset's two refusals of several forests, amplitudes with no
-  // combined fit off the training rows and the softmax, are one here
-  if (isMultiForest(engine))
+  // $setTestOffset's refusal: a softmax's fits are probabilities
+  if (engine.capabilities().countsCoupling != nullptr)
     refuse(DBARTS_UNSUPPORTED,
-           "dbarts_sampler_setTestOffset: a sampler of several forests takes "
-           "no test offset of one value per row");
+           "dbarts_sampler_setTestOffset: a multinomial sampler takes no test "
+           "offset of one value per row");
   const size_t numTestObservations = engine.shape().numTestObservations;
   if (testOffset != nullptr && numTestObservations == 0)
     refuse(DBARTS_INVALID_ARGUMENT,
@@ -873,12 +870,12 @@ dbarts_status dbarts_sampler_predict(dbarts_sampler* sampler,
                                      const double* offsetTest,
                                      size_t numThreads, double* out) {
   bartcore::SamplerBase& engine(samplerOf(sampler));
-  // predictColumns opens forests_[0] alone, so a caller would receive the
-  // first forest's fit labeled as the whole
-  if (testFitsAreUndefined(engine))
+  // the replay reads the first forest alone, and no argument here gives the
+  // bases that the forests' sum at new rows needs
+  if (engine.capabilities().amplitudeCoupling != nullptr)
     refuse(DBARTS_UNSUPPORTED,
-           "dbarts_sampler_predict: this sampler's forests have no combined "
-           "fit for new rows");
+           "dbarts_sampler_predict: a sampler of several forests predicts at "
+           "new rows only from R, which can give each forest's basis there");
   const bartcore_bridge::PredictorDescription described =
     bartcore_bridge::describeSource(xTest, "dbarts_sampler_predict");
   // A multi-location (multinomial) surface reads its offset as numRows x F,
@@ -916,7 +913,7 @@ dbarts_status dbarts_sampler_predict(dbarts_sampler* sampler,
   // F > 1: the offset is the per-category matrix the replay adds to each
   // category's raw fits; F = 1: a vector added to the fits after
   engine.predict(source, numTestObservations,
-                 numLocations > 1 ? offsetTest : NULL, numThreads,
+                 numLocations > 1 ? offsetTest : NULL, false, numThreads,
                  bartcore_host::userInterrupted, out);
 
   if (offsetTest != NULL && numLocations == 1) {
