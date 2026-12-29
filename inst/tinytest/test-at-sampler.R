@@ -443,8 +443,8 @@ for (force in list(TRUE, "partial")) {
   expect_equal(testRows(byAt)[, "log(w)"], log(2 * d$w))
   for (x in list(rev(d$x), d$x)) {
     byAt$setPredictor(x, "x", forceUpdate = force)
-    x <- present(byAt)
-    expect_equal(testRows(byAt), rowsBy(transform(d, w = 2 * w, x = x)))
+    now <- present(byAt)
+    expect_equal(testRows(byAt), rowsBy(transform(d, w = 2 * w, x = now)))
   }
   rows <- testRows(byAt)
   held <- as.matrix(dbarts:::dataPredictors(byAt$data))
