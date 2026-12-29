@@ -307,16 +307,14 @@ the same sites:
 
 A helper reached from both the .Call bridge and the flat C API takes the
 dynamic prefix and is handed the flat entry's own name, since that route
-has no R call frame at all; three refusals are the outstanding exceptions,
-prefixed by none of them - the factor level-code texts, for a test column
+has no R call frame at all; two refusals are the outstanding exceptions,
+prefixed by neither of them - the factor level-code texts, for a test column
 [`categoricalTestMessage`](../../src/bridge_core.cpp) and [`orderedFactorTestMessage`](../../src/bridge_core.cpp),
 raised from the shared [`validateCategoricalPredictors`](../../src/sampler_build.cpp)
-and [`validateTestContainerAgainstStore`](../../src/R_interface_bartcore.cpp), the
-level-count ceilings ([`refuseLevelCountPastCeiling`](../../src/bridge_core.cpp)),
+and [`validateTestContainerAgainstStore`](../../src/R_interface_bartcore.cpp), and
+the level-count ceilings ([`refuseLevelCountPastCeiling`](../../src/bridge_core.cpp)),
 raised from [`validateCategoricalPredictors`](../../src/sampler_build.cpp)
-alone, and the sparse leaf-covariate test refusal raised in
-[`validateTestSource`](../../src/C_interface.cpp), which
-`dbarts_sampler_predict` calls.
+alone.
 
 **External evidence.** WRE's C-API chapter has a section titled "Error
 signaling" in its table of contents, but the fetched manual text did not

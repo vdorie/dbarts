@@ -123,9 +123,11 @@ A dgCMatrix build (buildFromCsc) stores columns with nnz/n <= 0.2 (the
 prototype table's crossing region, internal and tunable) as rank
 bitmaps and densifies the rest into packed dense codes - densified
 columns run the existing SIMD kernels bitwise-identically to a dense
-build of the same values, which is also the equivalence test. Raw
-doubles are never materialized: the store's x stays null and rawColumn
-serves nothing, so linear-leaf designations are refused up front.
+build of the same values, which is also the equivalence test. The store
+keeps no raw doubles beside the borrowed entries. A linear leaf's covariate
+is laid out from them for the leaf that gathers it
+([`rawColumn`](../../src/bartcore/data.hpp)); until 2026-12-29 such a
+designation was refused.
 
 Cuts are computed over the full logical distribution: uniform grids
 min/max over nonzero values folding in 0.0 when implicit zeros exist
@@ -383,8 +385,8 @@ Implemented per the plan above; deltas and specifics:
   ("sparse predictor columns must be ordinal");
   validateCategoricalPredictors reads through rawTrainingColumn;
   createDataHandle builds mixed parents.
-- resolveLeafCovariates allows containers but refuses sparse-backed
-  designations ("leaf covariates must be plain numeric columns ..."); the
+- resolveLeafCovariates allowed containers but refused sparse-backed
+  designations, a refusal lifted 2026-12-29; the
   setPredictor guard refuses via the existing !is.matrix check.
 - Tests: component testMixedColumnStore/EndToEnd/LinearLeaves/
   StateRoundTrip (41 total now) - the store and both samplers (constant

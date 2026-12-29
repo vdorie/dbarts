@@ -927,7 +927,6 @@ void SamplerBuild::installTestSet() {
   if (numTestRows_ == 0) return;
   bartcore::SamplerBase& sampler = *holder_->sampler;
   if (extension_.store == nullptr) {
-    refuseSparseLeafCovariate(sampler.shape(), views_.xTest);
     if (!sampler.setTestData(views_.xTest))
       refuse(DBARTS_INVALID_ARGUMENT,
              "a predictor column holds a level code the store cannot "

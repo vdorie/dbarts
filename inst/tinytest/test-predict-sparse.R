@@ -193,27 +193,6 @@ expect_identical(
 )
 expect_identical(none.sparse, numeric())
 
-# ---- a leaf covariate cannot arrive sparse ----
-# the linear leaf reads contiguous raw values for its designated column, which
-# CSC storage does not serve; predict refuses it exactly as setTestPredictor
-sampler.leaf <- dbarts(
-  x.num,
-  y.num,
-  sigest = 1.0,
-  leaf.prior = linear("a"),
-  control = dbartsControl(
-    n.chains = 1L,
-    n.threads = 1L,
-    updateState = FALSE
-  ),
-  n.trees = 15L
-)
-sampler.leaf$run(10L, 5L)
-expect_error(
-  sampler.leaf$predict(sparse.test),
-  pattern = "leaf covariate column cannot be a sparse test column"
-)
-
 # ---- a pooled categorical column (K > 63) ----
 # past 63 levels a rule's mask leaves the rule word for the per-tree pool, and
 # the flat replay reads it through the side channel; a sparse test column of
@@ -283,7 +262,6 @@ expect_identical(raw.var.dense, raw.var.sparse)
 rm(
   sampler,
   sampler.num,
-  sampler.leaf,
   sampler.pool,
   fit,
   fit.var,

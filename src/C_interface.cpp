@@ -34,7 +34,6 @@ using bartcore_bridge::refuse;
 using bartcore_bridge::refuseChainOffsetRederivation;
 using bartcore_bridge::refuseEmptyTreeStore;
 using bartcore_bridge::refuseMultiForestResponseMutation;
-using bartcore_bridge::refuseSparseLeafCovariate;
 using bartcore_bridge::refuseTestMissingness;
 using bartcore_bridge::responseConduitIsFixed;
 using bartcore_bridge::ResponseConduit;
@@ -57,14 +56,12 @@ inline const bartcore::SamplerBase& samplerOf(const dbarts_sampler* sampler) {
 }
 
 // The test-side entries' shared refusals, in the order the R bridge runs them:
-// a designated leaf covariate must be dense (CSC serves no contiguous raw),
 // every categorical code is bounded against the STORE's counts, which the
 // view's author cannot see, and a test NA is refused wherever the training
 // column carried none.
 void validateTestSource(const bartcore::SamplerBase& engine,
                         const bartcore::PredictorSource& source,
                         const char* caller) {
-  refuseSparseLeafCovariate(engine.shape(), source);
   validateTestContainerAgainstStore(engine.data(), source);
   const bartcore::ColumnStore& store = engine.data();
   refuseTestMissingness(

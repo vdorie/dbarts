@@ -69,7 +69,6 @@ using bartcore_bridge::refuseNonBinaryMask;
 using bartcore_bridge::refuseNonFinite;
 using bartcore_bridge::refusePinnedSigmaChange;
 using bartcore_bridge::refuseChainOffsetRederivation;
-using bartcore_bridge::refuseSparseLeafCovariate;
 using bartcore_bridge::ResponseConduit;
 using bartcore_bridge::SamplerBuild;
 using bartcore_bridge::SpecExtension;
@@ -4073,8 +4072,8 @@ SEXP bartcore_createDataHandle(SEXP controlExpr, SEXP dataExpr,
     // 1-based indices of the columns whose raw values a view's leaf model will
     // read, or NULL for none. The handle serves views whose leaf specs are
     // unknown at creation, so the caller declares the union its views need; an
-    // undeclared column is left ungathered and its view designation refused
-    // downstream (rawColumn null).
+    // undeclared column of a dense build is left ungathered and its view
+    // designation refused downstream (ColumnStore::servesRawColumn).
     if (!Rf_isNull(leafCovariateColumnsExpr)) {
       if (!Rf_isInteger(leafCovariateColumnsExpr))
         Rf_error("leaf covariate columns must be an integer vector or NULL");
@@ -4093,9 +4092,6 @@ SEXP bartcore_createDataHandle(SEXP controlExpr, SEXP dataExpr,
     SEXP result = PROTECT(R_MakeExternalPtr(NULL, R_NilValue, dataExpr));
     R_RegisterCFinalizerEx(result, dataHandleFinalizer,
                            static_cast<Rboolean>(FALSE));
-    // a mapped build already serves its real-valued dense-backed columns from
-    // its own block and gathers only the factor ones, and a CSC-backed column
-    // is left ungathered on either build
     std::unique_ptr<bartcore::ColumnStore> handle = bartcore_bridge::buildStore(
       creation.spec, creation.extension, gatherColumns, creationCaller);
     R_SetExternalPtrAddr(result, handle.release());
@@ -6280,7 +6276,6 @@ SEXP bartcore_setData(SEXP ptrExpr, SEXP dataExpr, SEXP updateCutPointsExpr,
       xTest = translateSource(data.testPredictors, data.columnTypes.data(),
                               data.numPredictors, "$setData: 'x.test'",
                               testReferenceCodes);
-      refuseSparseLeafCovariate(shape, xTest);
     }
     // level counts are fixed at creation on either factor kind; new values
     // must be existing codes, in the training and test data both
@@ -8434,7 +8429,6 @@ SEXP bartcore_predict(SEXP ptrExpr, SEXP xTestExpr, SEXP offsetExpr,
       parseTestSource(parsed, xTestExpr, shape.numPredictors,
                       sampler.data().types.data());
       validateTestContainerAgainstStore(sampler.data(), parsed.view);
-      refuseSparseLeafCovariate(shape, parsed.view);
       return predictFromSource(sampler, shape, parsed.view, offsetExpr,
                                numThreads, current);
     });
@@ -8532,7 +8526,6 @@ SEXP bartcore_predictPerForest(SEXP ptrExpr, SEXP xTestExpr, SEXP offsetExpr,
       parseTestSource(parsed, xTestExpr, shape.numPredictors,
                       sampler.data().types.data());
       validateTestContainerAgainstStore(sampler.data(), parsed.view);
-      refuseSparseLeafCovariate(shape, parsed.view);
       return predictPerForestFromSource(sampler, *coupling, shape, parsed.view,
                                         numThreads, current);
     });
@@ -8685,7 +8678,6 @@ SEXP bartcore_getTrees(SEXP ptrExpr, SEXP chainNumsExpr, SEXP sampleNumsExpr,
       parseTestSource(parsed, newdataExpr, shape.numPredictors,
                       sampler.data().types.data());
       validateTestContainerAgainstStore(sampler.data(), parsed.view);
-      refuseSparseLeafCovariate(shape, parsed.view);
       newdata = &parsed.view;
       newdataNumRows = parsed.view.numRows;
     } else if (!Rf_isNull(newdataExpr)) {

@@ -225,9 +225,8 @@ atTraining3 <- predict(fit3, x, type = "forest")
 expect_equal(dim(atTraining3), dim(inSample3))
 expect_true(max(abs(atTraining3 - inSample3)) < 1e-12)
 
-# --- newdata may arrive sparse: a plain continuous fixture declares no leaf
-# covariate, so refuseSparseLeafCovariate has nothing to refuse and a bare
-# dgCMatrix rides resident through the same funnel the "bart" channel uses ---
+# --- newdata may arrive sparse: a bare dgCMatrix rides resident through the
+# same funnel the "bart" channel uses ---
 if (requireNamespace("Matrix", quietly = TRUE)) {
   xNewSparse <- as(as(xNew, "CsparseMatrix"), "generalMatrix")
   predictedSparse <- predict(fit, xNewSparse, type = "forest")

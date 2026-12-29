@@ -436,17 +436,11 @@ invisible(draws(twin))
 # what each refusal says, and the replacement's predictors and test predictors
 x <- storages$mixed(after$more)
 x.test <- storages$mixed(tested)
-sparseLeaf <- function(x) {
-  x$u <- methods::as(x$u, "sparseVector")
-  x
-}
 otherLevels <- x
 otherLevels$f <- sparseFactor(factor(rep(c("a", "zz"), length.out = nrow(x))))
 otherType <- x
 otherType$v <- factor(rep(c("a", "b"), length.out = nrow(x)))
 refusals <- list(
-  list("plain numeric columns, not sparse ones: 'u'", sparseLeaf(x), NULL),
-  list("leaf covariate", x, sparseLeaf(x.test)),
   list("zz", otherLevels, NULL),
   list("same predictor types", otherType, NULL)
 )

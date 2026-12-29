@@ -1237,11 +1237,11 @@ struct ColumnStore {
   // packed per predictor over the columns it serves, taken at buildTest; each
   // denseResident test source points into it. A FACTOR test column keeps only
   // its codes: its cells are level codes, its grid follows the training level
-  // table rather than its values, so it never re-quantizes, and a designated
-  // leaf covariate among them is served by the test gather below instead. The
-  // engine borrows no test matrix either way: cut changes re-quantize a
-  // numeric test column from this copy, and rawTestColumn serves it to leaf
-  // models. Views hold none (they gather test-subset columns below).
+  // table rather than its values, so it never re-quantizes, and rawTestColumn
+  // reads a leaf covariate among them back from the codes. The engine borrows
+  // no test matrix either way: cut changes re-quantize a numeric test column
+  // from this copy, and rawTestColumn serves it to leaf models. Views hold none
+  // (they gather test-subset columns below).
   std::vector<double> ownedTestValues;
   // The test rows' codes over this store's cut grid (types, numCuts,
   // cutPoints), the training-side layout mirrored for the test rows. Views
@@ -1277,13 +1277,9 @@ struct ColumnStore {
   // them over the view's own rows, as a sampler created on those rows would.
   std::vector<size_t> gatheredRawColumns;
   std::vector<double> gatheredRawValues;      // column-major, numObservations x q
-  // the test-side twin, with its OWN column list because the two sides gather
-  // different subsets: a top-level test store owns every real-valued dense
-  // test column already and gathers only the designated columns it cannot
-  // serve from that block, while a view gathers each side of the same
-  // designation. Slots index gatheredRawTestColumns, never gatheredRawColumns.
-  std::vector<size_t> gatheredRawTestColumns;
-  std::vector<double> gatheredRawTestValues;  // column-major, numTestObservations x its columns
+  // A view's test-side twin, over the same columns. Empty on a store that
+  // buildTest gave its test rows, whose block serves each column itself.
+  std::vector<double> gatheredRawTestValues;  // column-major, numTestObservations x q
 
   // Owned dense block of a mixed build, holding its REAL-VALUED dense-backed
   // columns and packed per predictor over the columns it serves; every
@@ -1294,8 +1290,8 @@ struct ColumnStore {
   // the live column rather than the creation-time one. A FACTOR column keeps
   // no slice: its cells are level codes the codes already carry, its grid
   // follows the level table rather than its values so it never re-quantizes,
-  // and a designated leaf covariate among them is gathered instead. Empty on
-  // dense builds and views.
+  // and rawColumn reads a leaf covariate among them back from the codes. Empty
+  // on dense builds and views.
   std::vector<double> ownedDenseValues;
 
   // Owned re-quantize sources for CSC-backed columns after mutation. A column
@@ -1315,13 +1311,6 @@ struct ColumnStore {
   std::int32_t gatheredSlotForColumn(size_t j) const {
     for (size_t k = 0; k < gatheredRawColumns.size(); ++k)
       if (gatheredRawColumns[k] == j) return static_cast<std::int32_t>(k);
-    return -1;
-  }
-
-  /// The same over the test-side gather, whose column list is its own.
-  std::int32_t gatheredTestSlotForColumn(size_t j) const {
-    for (size_t k = 0; k < gatheredRawTestColumns.size(); ++k)
-      if (gatheredRawTestColumns[k] == j) return static_cast<std::int32_t>(k);
     return -1;
   }
 
@@ -1351,39 +1340,66 @@ struct ColumnStore {
     return x != nullptr ? x + j * numObservations : nullptr;
   }
 
-  /// Owned raw training values of column j: a gathered copy (leaf covariates,
-  /// or a data handle's declared columns), the mixed build's owned dense
-  /// slice, null when neither serves it - a CSC-backed column, and a factor
-  /// column the build was not asked to gather, which keeps only its codes.
-  /// The designation is refused upstream where this is null, so a leaf model
-  /// never reads one.
-  const double* rawColumn(size_t j) const {
+  /// Whether rawColumn and rawTestColumn serve column j, which they do however
+  /// it is stored but for a numeric column of a dense build or of a view that
+  /// was not gathered: those keep no raw.
+  bool servesRawColumn(size_t j) const {
+    return gatheredSlotForColumn(j) >= 0 || isFactor(j) ||
+           train.sources[j].kind == ColumnSourceKind::denseResident ||
+           train.columnIsCscBacked(j);
+  }
+
+  /// The training values of column j, which servesRawColumn, as contiguous
+  /// doubles: the store's own copy where it holds one, else \p scratch, filled
+  /// from the column's stored entries or its level codes. Good until the column
+  /// or \p scratch changes.
+  const double* rawColumn(size_t j, std::vector<double>& scratch) const {
     std::int32_t slot = gatheredSlotForColumn(j);
     if (slot >= 0)
       return gatheredRawValues.data() +
              static_cast<size_t>(slot) * numObservations;
-    return train.sources[j].kind == ColumnSourceKind::denseResident
-      ? train.sources[j].residentRaw : nullptr;
+    return rawValuesOf(train, numObservations, j, scratch);
   }
 
-  /// Raw test values of column j: the test store's own dense slice, a gathered
-  /// copy (a designated factor column, which retains no slice of its own, or a
-  /// view's subset values), null when neither serves it - a CSC-backed column,
-  /// which serves no leaf raw, and an undesignated factor column, which keeps
-  /// only its codes. The designation is refused upstream where this is null,
-  /// so a leaf model never reads one.
-  const double* rawTestColumn(size_t j) const {
-    if (!test.sources.empty()) {
-      const ColumnSource& source = test.sources[j];
-      if (source.kind == ColumnSourceKind::denseResident)
-        return source.residentRaw;
-      if (source.isCscBacked()) return nullptr;
-    }
-    std::int32_t slot = gatheredTestSlotForColumn(j);
+  /// The same of the test rows, of which there is at least one.
+  const double* rawTestColumn(size_t j, std::vector<double>& scratch) const {
+    std::int32_t slot =
+      gatheredRawTestValues.empty() ? -1 : gatheredSlotForColumn(j);
     if (slot >= 0)
       return gatheredRawTestValues.data() +
              static_cast<size_t>(slot) * numTestObservations;
-    return nullptr;
+    return rawValuesOf(test, numTestObservations, j, scratch);
+  }
+
+  /// What rawColumn reads of \p block, whose rows number \p numRows.
+  const double* rawValuesOf(const CodeBlock& block, size_t numRows, size_t j,
+                            std::vector<double>& scratch) const {
+    const ColumnSource& source = block.sources[j];
+    if (source.kind == ColumnSourceKind::denseResident)
+      return source.residentRaw;
+    if (!isFactor(j)) {
+      assert(source.isCscBacked());
+      return layOutCsc(source.slice, 0.0, numRows, scratch);
+    }
+    const double missing = std::numeric_limits<double>::quiet_NaN();
+    const xint_t missingCode = codeFor(j, missing);
+    scratch.resize(numRows);
+    for (size_t i = 0; i < numRows; ++i) {
+      xint_t code = block.codeAt(j, i);
+      scratch[i] = code == missingCode ? missing : static_cast<double>(code);
+    }
+    return scratch.data();
+  }
+
+  /// \p scratch as the \p numRows values of a CSC column: \p slice's entries,
+  /// and \p implicitValue at every row that has none.
+  static const double* layOutCsc(const CscColumnSlice& slice,
+                                 double implicitValue, size_t numRows,
+                                 std::vector<double>& scratch) {
+    scratch.assign(numRows, implicitValue);
+    for (size_t k = 0; k < slice.numNonzero; ++k)
+      scratch[static_cast<size_t>(slice.rows[k])] = slice.values[k];
+    return scratch.data();
   }
 
   // Ordinal codes are k such that cutPoints[k - 1] < value <= cutPoints[k],
@@ -2097,8 +2113,6 @@ struct ColumnStore {
                             size_t numGatherColumns) {
     gatheredRawColumns.assign(gatherColumns, gatherColumns + numGatherColumns);
     gatheredRawValues.assign(numGatherColumns * numObservations, 0.0);
-    gatheredRawTestColumns.clear();
-    gatheredRawTestValues.clear();
   }
 
   /// Reset the per-column source storage to the dense-empty baseline: every
@@ -2117,7 +2131,6 @@ struct ColumnStore {
     hasMissing.assign(numPredictors, 0);
     gatheredRawColumns.clear();
     gatheredRawValues.clear();
-    gatheredRawTestColumns.clear();
     gatheredRawTestValues.clear();
     // no CSC-backed columns until a CSC/mixed build re-sizes these; a dense
     // build leaves them empty and never reaches the mutation-owned path
@@ -2154,14 +2167,11 @@ struct ColumnStore {
   ///
   /// Of the dense-backed columns, the REAL-VALUED ones are COPIED into
   /// ownedDenseValues, so the host's block need not outlive the call and a
-  /// mutation writes the new values through the store's own copy; those serve
-  /// rawColumn from that copy, so gatherColumns does not apply to them. A
-  /// FACTOR column is copied nowhere - its cells are level codes the codes
-  /// already carry, and its grid follows the level table, so it never
-  /// re-quantizes - and serves rawColumn only when gatherColumns names it,
-  /// which is how an ordered factor stays admissible as a leaf covariate here.
-  /// A CSC-backed column is never gathered: sparse storage serves no dense raw
-  /// at all.
+  /// mutation writes the new values through the store's own copy. A FACTOR
+  /// column is copied nowhere - its cells are level codes the codes already
+  /// carry, and its grid follows the level table, so it never re-quantizes.
+  /// gatherColumns does not apply to a mapped view: the store keeps what
+  /// rawColumn reads of each of its columns, the copy, the codes or the slice.
   ///
   /// \p makeGrid is called as makeGrid(j, column) once column j can be read,
   /// through \p column where it is dense-backed and through its retained slice
@@ -2258,24 +2268,9 @@ struct ColumnStore {
     train.codes.resize(numDenseCodes);
     hasSparse = !train.sparseColumns.empty();
 
-    // the leaf-covariate gather, over the designated columns THIS build cannot
-    // otherwise serve raw. A dense build retains no raw at all, so every
-    // designated column is copied. A mapped build already serves its
-    // real-valued dense-backed columns from its own block, so only a FACTOR
-    // column among them is gathered - its cells are level codes, which the
-    // block does not hold - and never a CSC-backed one, whose sparse storage
-    // serves no dense raw and which the quantize would leave a slot of zeros.
-    if (mapped) {
-      std::vector<size_t> mappedGather;
-      for (size_t k = 0; k < numGatherColumns; ++k) {
-        size_t j = gatherColumns[k];
-        if (j < p && isFactor(j) && source.sourceOf(j) >= 0)
-          mappedGather.push_back(j);
-      }
-      setupGatheredColumns(mappedGather.data(), mappedGather.size());
-    } else {
-      setupGatheredColumns(gatherColumns, numGatherColumns);
-    }
+    // a dense build retains no raw, so it copies the designated columns; a
+    // mapped one keeps what rawColumn reads of every column
+    if (!mapped) setupGatheredColumns(gatherColumns, numGatherColumns);
 
     // scratch for a coded column of NUMERIC kind, whose grid is over real
     // values: one column at a time, and only for a host that codes a column
@@ -2404,7 +2399,6 @@ struct ColumnStore {
   void resetTestStorage() {
     numTestObservations = 0;
     ownedTestValues.clear();
-    gatheredRawTestColumns.clear();
     gatheredRawTestValues.clear();
     test.codes.clear();
     test.codeOffsets.clear();
@@ -2496,9 +2490,7 @@ struct ColumnStore {
   /// copied into ownedTestValues (packed per predictor over the columns it
   /// serves) and the CSC nonzero values+rows into their own buffers, and a
   /// later cut change re-quantizes from those copies. A FACTOR test column
-  /// keeps only its codes - it never re-quantizes - and a designated leaf
-  /// covariate among them is gathered instead, the test-side twin of the
-  /// training gather.
+  /// keeps only its codes: it never re-quantizes.
   ///
   /// False REFUSES the view, leaving the test store untouched: some factor
   /// cell it would ingest is not a level code of that column's table. The
@@ -2514,6 +2506,7 @@ struct ColumnStore {
     size_t p = numPredictors, numTest = source.numRows;
     numTestObservations = numTest;
 
+    gatheredRawTestValues.clear();
     test.sources.assign(p, ColumnSource{});
     test.sparseColumns.clear();
     test.codeOffsets.assign(p, 0);
@@ -2617,24 +2610,6 @@ struct ColumnStore {
       else
         quantizeDenseInto(test, numTest, j, column.values, nullptr);
     }
-
-    // the test-side gather: a designated column the block above no longer
-    // holds is copied out of the borrowed channel, so rawTestColumn serves a
-    // leaf model owned memory once the borrow releases
-    gatheredRawTestColumns.clear();
-    gatheredRawTestValues.clear();
-    for (size_t k = 0; k < gatheredRawColumns.size(); ++k) {
-      size_t j = gatheredRawColumns[k];
-      if (j >= p || source.sourceOf(j) < 0 ||
-          test.sources[j].kind != ColumnSourceKind::denseCodesOnly)
-        continue;
-      size_t slot = gatheredRawTestColumns.size();
-      gatheredRawTestColumns.push_back(j);
-      gatheredRawTestValues.resize((slot + 1) * numTest);
-      double* values = gatheredRawTestValues.data() + slot * numTest;
-      DenseColumnValues column = source.denseColumn(j);
-      for (size_t i = 0; i < numTest; ++i) values[i] = column.at(i);
-    }
     return true;
   }
 
@@ -2706,19 +2681,16 @@ struct ColumnStore {
     resetTrainStorage();
     refreshCategoricalTiers();
     ownedTestValues.clear();
-    // gather what the parent can serve raw (dense-backed columns, or its
-    // own gathered copies); columns it cannot are left ungathered, so the
-    // view's rawColumn returns null and the factory refuses the designation.
+    // gather what the parent serves raw; a column it does not is left
+    // ungathered, so the factory refuses the designation.
     // rawColumnsToGather index the view's columns, read from their parent map
+    std::vector<double> scratch;
     for (size_t k = 0; k < numRawColumnsToGather; ++k) {
       size_t parentColumnIndex = parentColumns[rawColumnsToGather[k]];
-      const double* parentColumn = parent.rawColumn(parentColumnIndex);
-      if (parentColumn == nullptr) continue;
+      if (!parent.servesRawColumn(parentColumnIndex)) continue;
+      const double* parentColumn = parent.rawColumn(parentColumnIndex, scratch);
       size_t slot = gatheredRawColumns.size();
       gatheredRawColumns.push_back(rawColumnsToGather[k]);
-      // a view gathers both sides of the same designation, so the two lists
-      // agree slot for slot here even though a top-level store's do not
-      gatheredRawTestColumns.push_back(rawColumnsToGather[k]);
       gatheredRawValues.resize(gatheredRawValues.size() + numRows);
       gatheredRawTestValues.resize(gatheredRawTestValues.size() + numTestRows);
       double* values = gatheredRawValues.data() + slot * numRows;
@@ -2858,13 +2830,13 @@ struct ColumnStore {
       for (size_t i = 0; i < source.numRows; ++i) scratch[i] = column.at(i);
       return scratch.data();
     }
-    scratch.assign(source.numRows, sourceImplicitValue(j, source, k));
     size_t c = static_cast<size_t>(~which);
-    for (int e = source.cscColumnPointers[c];
-         e < source.cscColumnPointers[c + 1]; ++e)
-      scratch[static_cast<size_t>(source.cscRowIndices[e])] =
-        source.cscValues[e];
-    return scratch.data();
+    int begin = source.cscColumnPointers[c];
+    return layOutCsc({ source.cscValues + begin, source.cscRowIndices + begin,
+                       static_cast<size_t>(source.cscColumnPointers[c + 1] -
+                                           begin) },
+                     sourceImplicitValue(j, source, k), source.numRows,
+                     scratch);
   }
 
   /// cutsWouldRemainValid for view column k filling store column j, read in

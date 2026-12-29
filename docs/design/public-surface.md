@@ -524,8 +524,8 @@ version bump. Full detail: docs/plans/archive/dbarts-h-reshape.md.
   rank bitmap below 20 percent density and densifies above it, cuts and
   codes matching a dense build of the same values exactly. The raw-x
   mutation surface is fixed at creation; state serialization and the
-  data-handle/xbart path (views densify) compose. Linear leaves refuse
-  sparse inputs for now. Per-column u8 code widths remain
+  data-handle/xbart path (views densify) compose. Linear leaves take
+  covariates stored sparse. Per-column u8 code widths remain
   future work. Mixed dense/sparse input LANDED 2026-07-04 (same doc): a
   data frame may hold sparseVector/dgCMatrix columns alongside ordinary
   ones; dense-backed columns keep categorical splits and linear-leaf

@@ -988,11 +988,12 @@
             own. \code{predict} takes \code{offset} and \code{weights}, and
             \code{pdbart} and \code{pd2bart} carry each part's offset.
       \item Leaf models. \code{leaf.prior = linear(columns)} fits a linear
-            function of chosen predictors in each leaf. The covariates are
-            centered and scaled over the rows in the likelihood when the
-            sampler is created, over every row where fewer than two are in
-            (subjects, in a hazard fit), and in each fold of \code{xbart}
-            over that fold's; a covariate the rows read hold at one value, a
+            function of chosen predictors in each leaf, columns of a sparse
+            matrix among them. The covariates are centered and scaled over
+            the rows in the likelihood when the sampler is created, over
+            every row where fewer than two are in (subjects, in a hazard
+            fit), and in each fold of \code{xbart} over that fold's; a
+            covariate the rows read hold at one value, a
             constant column among them, is refused. The sampler keeps its
             standardization: a restored state and a warm start put the
             slopes in as stored under it, and \code{$setWeights} and

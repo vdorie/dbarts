@@ -135,14 +135,14 @@ is a kind, not a null a reader must know to expect.
   `residentRaw` pointer the descriptor holds (a mixed build's store-owned
   dense slice - the REAL-VALUED dense columns are copied into
   `ownedDenseValues` at build, not borrowed - or a test build's owned slice
-  into `ownedTestValues`). `residentRaw` is the only kind that serves
-  `rawColumn`/`rawTestColumn` a raw pointer directly, and the only one a
-  mutation's write-through and rollback touch.
+  into `ownedTestValues`). `rawColumn`/`rawTestColumn` hand out
+  `residentRaw` itself, and a mutation's write-through and rollback touch no
+  other kind.
 - `denseCodesOnly` - dense codes in `codes[]` and NO raw anywhere. What a
   FACTOR column of either kind takes wherever its storage is dense: its
   cells are level codes, which the codes already carry, and its grid
   follows the level table rather than its values, so it never re-quantizes.
-  A designated leaf covariate among them is served by the gather below.
+  A leaf covariate among them is read back from the codes.
 - `cscRank` - rank-bitmap storage in `sparseColumns[rankSlot]`;
   re-quantizes from the retained `slice`. Below the
   `sparseDensityThreshold` (0.2) nonzero fraction.
@@ -173,15 +173,14 @@ whose fallback orders are the contract:
   re-quantizes); CSC-backed -> null (the slice serves it); `denseResident`
   -> `residentRaw`; else `x + j*n` (or null if `x` is null). This is the
   mutation/setCutPoints path.
-- `rawColumn(j)` ([`rawColumn`](../../src/bartcore/data.hpp), owned training raw for leaf models):
+- `rawColumn(j, scratch)` ([`rawColumn`](../../src/bartcore/data.hpp), training raw for leaf models):
   gathered slot -> `gatheredRawValues`; `denseResident` -> `residentRaw`;
-  else null.
-- `rawTestColumn(j)` ([`rawTestColumn`](../../src/bartcore/data.hpp)): if `test.sources` is populated,
-  `denseResident` -> `residentRaw` and CSC-backed -> null (sparse storage
-  serves no dense test covariate); else the gathered slot ->
-  `gatheredRawTestValues`; else null.
+  else the caller's `scratch`, filled from a factor's codes or from a
+  CSC-backed column's `slice`.
+- `rawTestColumn(j, scratch)` ([`rawTestColumn`](../../src/bartcore/data.hpp)): the same of the test
+  rows, a view's gathered copy being `gatheredRawTestValues`.
 
-A null from the latter two is not a case a reader handles: the factory that
+The latter two hold for a column that `servesRawColumn`: the factory that
 admits a leaf covariate refuses a designation the store cannot serve raw
 for, so a correctly wired leaf model never meets one.
 
@@ -253,20 +252,13 @@ Few columns are gathered, so the slot lookup is a linear scan
 
 **What a build gathers is what it cannot otherwise serve.** A dense build
 retains no raw at all, so it copies every designated column. A MAPPED build
-already serves its real-valued dense-backed columns from `ownedDenseValues`
-and takes only the FACTOR ones among the designation - never a CSC-backed
-column, which serves no dense raw at all and which the quantize would leave
-a slot of zeros; the view built from that store then finds `rawColumn` null
-there and its designation refused. That rule is what keeps an ordered factor
-admissible as a leaf covariate on a mixed store: the block has no slice for
-it, so the gather does.
-
-The test-side twin `gatheredRawTestValues` carries its OWN column list,
-`gatheredRawTestColumns`, because the two sides gather different subsets: a
-top-level test store owns every real-valued dense test column already and
-gathers only the designated FACTOR columns its block cannot serve, while a
-view gathers each side of the same designation. `buildTest` fills it; a
-reset test store drops it with the rest of the test store.
+gathers none: it keeps the values of every column in some form, the block's
+slice, a factor's codes or a CSC-backed column's entries, and `rawColumn`
+lays the last two out in its caller's scratch. So a leaf takes a covariate
+however it is stored, and what it costs over a dense one is that pass at each
+gather; the leaf's own standardized copy is dense either way. The same holds
+of a test store that `buildTest` filled, so the test-side twin
+`gatheredRawTestValues` is a view's alone, over the same columns.
 
 ## View semantics (buildFromParent)
 
@@ -281,15 +273,13 @@ a built parent store, used by xbart folds and the data-handle path. It:
   fold (every `sources` entry stays `denseCallSupplied`, `sparseColumns`
   empty);
 - gathers raw only for designated leaf-covariate columns the parent can
-  serve (`parent.rawColumn(...) != null`), on BOTH sides and into both
-  column lists. A leaf over the view derives its standardization from those
+  serve (`parent.servesRawColumn(...)`), on BOTH sides. A leaf over the view derives its standardization from those
   values, the view's own rows, as a sampler created on them would, so a
   full-rows view standardizes bit-identically to a sampler over the raw data
   (rule 9 of [response-scale-rows.md](response-scale-rows.md)). Columns the parent cannot
-  serve are left ungathered; the view's `rawColumn` returns null there and
-  the facade refuses the designation. A factor column is one the parent can
-  serve exactly when the parent gathered it, which is why a data handle
-  declares its leaf covariates whatever its container's shape.
+  serve are left ungathered and the facade refuses the designation. Those are
+  the numeric columns a dense parent did not gather, which is why a data
+  handle declares its leaf covariates.
 
 The view is self-contained: nothing references the parent after
 `buildFromParent` returns.
@@ -364,8 +354,7 @@ cut installation, state restore, forest installation - and refuses only a
 data-handle view, which retains no re-quantize source. CSC and mixed
 stores keep all of them, re-quantizing from their retained slices; a
 per-observation entry additionally refuses a CSC-BACKED target column
-by name (a dense column of a mixed store stays open). `setData` and
-`setTestData` refuse a leaf covariate given sparse, as a creation does.
+by name (a dense column of a mixed store stays open).
 Multi-forest samplers carry no predictor guard at any entry.
 
 ## Ownership and borrow rules
@@ -446,8 +435,9 @@ predictor alive on its own.
 ### Leaf model implementer
 
 You MAY read raw covariates through the store's raw accessors and nothing
-else. `rawColumn(j)` gives owned training raw for a gathered column;
-`rawTestColumn(j)` gives the test twin; the constants are your own,
+else. `rawColumn(j, scratch)` gives a covariate's training raw and
+`rawTestColumn(j, scratch)` the test rows', each good until the column or the
+scratch changes; the constants are your own,
 from [`standardizationMomentsForColumn`](../../src/bartcore/data.hpp) over the rows the sampler hands you, or
 the ones a host supplies. That function returns a reading beside the center and scale (spread, one value, no
 value, or spread within rounding of the center), and a derivation that does not read spread is refused or
@@ -458,12 +448,10 @@ finite number, or a value whose distance from the center divided by the scale ov
 anything moves, at every install of values or constants. This is exactly
 what `LinearGaussianLeaf` ([`LinearGaussianLeaf`](../../src/bartcore/model.hpp)) does.
 
-Guarantees: for a column your model designated as a covariate, `rawColumn`
-and `rawTestColumn` are both non-null on a top-level store (the build
-gathers, or the store's own block serves, whichever the column's values
-call for) and non-null on a view built WITH that designation; they are null
-when the parent could not serve raw, and the facade refuses the designation
-upstream in that case, so a null never reaches a correctly-wired leaf. Missing covariate
+Guarantees: a column your model designated as a covariate is served on a
+top-level store, whatever holds it, and on a view built WITH that
+designation; the facade refuses upstream one a view did not gather
+(`servesRawColumn`). Missing covariate
 values enter at the standardized mean (zero); rules on the same column
 still route the missingness. You MUST NOT touch codes, `sources`, the cut
 grid, or any block internal - the store re-quantizes and rolls back
