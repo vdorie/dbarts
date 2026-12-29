@@ -88,6 +88,12 @@ expect_identical(
   ),
   alone("dat$w")
 )
+# as are those that go by the other rows
+expect_warning(
+  predict(fitWith(weights = w / mean(w)), testWithW, type = "ppd"),
+  alone("w/mean(w)"),
+  fixed = TRUE
+)
 expect_identical(
   tryCatch(
     predict(fitVector, testWithW, type = "ppd"),

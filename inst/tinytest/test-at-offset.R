@@ -549,3 +549,62 @@ expect_identical(
   byAt$fit[[1L]]$data@offset.test,
   offsetOf(stackSettings(d, one, flipped))
 )
+
+# --- an offset or weights that belong to the training rows ----------------------
+# stay with them where at() sets nothing that they read, and stop, or for weights
+# warn, where it does
+aside <- list(v = eighths(n))
+fitWith <- function(formula, ...) {
+  bart(
+    formula,
+    positive,
+    ...,
+    n.trees = 5L,
+    n.samples = 2L,
+    n.burn = 0L,
+    n.chains = 1L,
+    n.threads = 1L,
+    keepTrees = TRUE,
+    seed = 1L,
+    verbose = FALSE
+  )
+}
+none <- "none for the rows of 'at\\(\\)'"
+for (fit in list(
+  fitWith(y ~ x + z + o, offset = o - mean(o)),
+  fitWith(y ~ x + z, offset = o - mean(o)),
+  fitWith(y ~ x + z + o, offset = o + aside$v)
+)) {
+  expect_error(predict(fit, at(o = 1)), none)
+  expect_equal(
+    predict(fit, at(o = 1), offset = 0.5)[,, 1L],
+    predict(fit, transform(positive, o = 1), offset = 0.5)
+  )
+  expect_equal(dim(predict(fit, at(z = list(0, 1)))), c(2L, n, 2L))
+}
+expect_error(
+  fitWith(y ~ x + z + o, offset = o - mean(o), test = at(o = 1)),
+  none
+)
+expect_error(
+  pdbart(
+    fitWith(y ~ x + z + o, offset = o - mean(o)),
+    xind = "o",
+    levs = list(c(0, 1)),
+    pl = FALSE
+  ),
+  none
+)
+# an offset() term and a predictor say that they have none for new rows
+for (formula in list(
+  y ~ x + o + offset(o - mean(o)),
+  y ~ x + o + mapply(function(a, b) a + b, o, aside$v)
+)) {
+  fit <- fitWith(formula)
+  expect_error(predict(fit, at(o = 1)), "none for new rows")
+  expect_error(predict(fit, transform(positive, o = 1)), "none for new rows")
+  expect_equal(dim(predict(fit, at(x = list(0, 1)))), c(2L, n, 2L))
+}
+fit <- fitWith(y ~ x + z + w, weights = w / mean(w))
+expect_warning(predict(fit, at(w = 1), type = "ppd"), "assume weight 1")
+expect_silent(predict(fit, at(z = 1), type = "ppd"))

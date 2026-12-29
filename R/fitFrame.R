@@ -467,7 +467,12 @@ refuseOtherRows <- function(what, expr, data, rows, env) {
   if (is.null(tryCatch(eval(expr, data, env), error = function(e) NULL))) {
     return(invisible(NULL))
   }
-  needs <- newdataVars(structure(list(expr), names = what), data, env)
+  needs <- newdataVars(
+    structure(list(expr), names = what),
+    data,
+    env,
+    isArgument = what == "weights"
+  )
   isHeld <- length(needs$held) > 0L
   lacking <- if (!isHeld) setdiff(needs$columns[[what]], names(rows))
   if (!isHeld && length(lacking) == 0L) {

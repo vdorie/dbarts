@@ -105,7 +105,10 @@ Any other term of a formula or a basis whose value in a row depends on the other
 rows. It is found by computing each again on two parts of the rows ([`refuseRowsTogether`](../../R/data.R)),
 chosen without a random draw so that a mean, a median, an extreme and a first value are other numbers on one of
 them ([`partsOfRows`](../../R/data.R)); a factor is compared by its labels. What new rows need for a term goes
-by the names written in it ([`storeExpression`](../../R/data.R)), as in `lm`.
+by the names written in it ([`storeExpression`](../../R/data.R)), as in `lm`. The `offset` and `weights`
+arguments and an `offset()` term are looked at in the same way, but the fit goes on: the values are the training
+rows' alone, and `predict` asks for others, as it does for `d$o`. So does any term that still has a value for each
+row when what it reads has one row fewer, as `rates$v`, `with(rates, v)` and `mapply(f, x, rates$v)` do.
 
 A basis handed over as a value has no code, and is cut by the data object, which refuses a value that was
 already cut. The kind-by-class slice's first push gave a value and code one rule

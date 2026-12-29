@@ -2067,7 +2067,7 @@ isUserCall <- function(expr, place) {
 ## columns, given alone where the expression was not evaluated in them. Returns
 ## `expr`; `reads`, the columns other rows need; `byRow`, those of them that a
 ## value for each row is made of; `outside`, those that the fit found outside its
-## data; `held`, whether the
+## data; `named`, the data's columns among those it reads; `held`, whether the
 ## value is the training rows' own: it, or a part of it, has a value for each row
 ## when the variables it reads have one row fewer, as rates$v, with(rates, v) and
 ## 1:40 do, or it reads no column and has more than one value; `values`, what
@@ -2077,8 +2077,10 @@ isUserCall <- function(expr, place) {
 ##
 ## With `keepsFunctions` the calls are not qualified, for a caller that keeps the
 ## environment, and with `once`, for weights, no function of the user's is run
-## and no value is given for the training rows. `place` is where it finds its
-## variables, given to make it once for many.
+## and no value is given for the training rows. With `isArgument`, for an offset
+## or weights, and for an offset() term, one whose value goes by the other rows,
+## x - mean(x), is held too, where any other term stops. `place` is where it
+## finds its variables, given to make it once for many.
 storeExpression <- function(
   expr,
   data,
@@ -2087,6 +2089,7 @@ storeExpression <- function(
   known = NULL,
   keepsFunctions = FALSE,
   once = FALSE,
+  isArgument = FALSE,
   place = variablesPlace(data, env)
 ) {
   restoreSeed <- protectRandomSeed()
@@ -2229,7 +2232,8 @@ storeExpression <- function(
     beside <- setdiff(ofRows, c(names(values)[isTable], own))
     asked <- union(byRow, if (isOther) beside)
     isHeld <- isOther && isOwn(expr, asked)
-    if (!isHeld && isOther) {
+    isArgument <- isArgument || identical(expr[[1L]], quote(offset))
+    if (!isHeld && (isOther || isArgument)) {
       byThose <- mget(as.character(asked), envir = place, inherits = TRUE)
       byThose <- byThose[vapply(byThose, NROW, 0L) == n]
       isHeld <- length(byThose) > 0L && goesByRows(expr, byThose, place, known)
@@ -2253,6 +2257,7 @@ storeExpression <- function(
     reads = reads,
     byRow = if (!isHeld) byRow,
     outside = if (!is.null(columns)) setdiff(reads, columns),
+    named = named,
     held = isHeld,
     values = values[!names(values) %in% named],
     training = if (isHeld) training
@@ -2266,6 +2271,7 @@ storeExpression <- function(
 ##   for it, its own name where it is held;
 ## - `outside`, those that the fit found outside its data, `columns` in '...';
 ## - `held`, the variables that have the training rows' own values;
+## - `named`, for each of `held` the data's columns that it reads;
 ## - `values`, what else they are evaluated with (storedValues). New rows are
 ##   never read from the values that the training rows have of a column.
 storeExpressions <- function(exprs, data, env, ...) {
@@ -2291,6 +2297,7 @@ storeExpressions <- function(exprs, data, env, ...) {
         "outside"
       )))),
       held = as.character(names(exprs)[held]),
+      named = lapply(stored[held], `[[`, "named"),
       values = as.list(values)
     )
   )
@@ -2491,15 +2498,14 @@ goesByRows <- function(expr, columns, place, all = NULL) {
   valueAt <- function(rows) {
     restoreSeed()
     tryCatch(
-      suppressMessages(suppressWarnings(
-        eval(expr, lapply(columns, rowsOf, rows), place)
-      )),
+      suppressMessages(suppressWarnings(rowValues(
+        eval(expr, lapply(columns, rowsOf, rows), place),
+        length(rows)
+      ))),
       error = function(e) NULL
     )
   }
-  if (is.null(all)) {
-    all <- valueAt(seq_len(n))
-  }
+  all <- if (is.null(all)) valueAt(seq_len(n)) else rowValues(all, n)
   isOther <- function(part) {
     value <- valueAt(part)
     if (is.null(value)) NA else !hasRowsOf(value, all, part)
@@ -2636,6 +2642,12 @@ columnsByVariable <- function(terms) {
   }
 }
 
+## The columns of the data that each variable reads, by a record `needs`
+## (storeExpressions), one that is held among them: at() may set any.
+columnsNamed <- function(needs) {
+  replace(needs$columns, needs$held, needs$named)
+}
+
 ## Stops where `data`, new rows, lack a variable of a terms record that the fit
 ## found outside its data with a value for each training row: these are not the
 ## new rows' values, however many rows there are.
@@ -2652,6 +2664,8 @@ refuseOutsideVariables <- function(terms, data, positions = NULL) {
     return(invisible(NULL))
   }
   several <- length(named) > 1L
+  # it is what is in an offset() term that can be a column
+  named <- sub("^offset\\((.*)\\)$", "\\1", named)
   quoted <- paste0("'", named, "'", collapse = ", ")
   stop(
     quoted,
@@ -2903,6 +2917,7 @@ argumentRecord <- function(
     data,
     env,
     keepsFunctions = keepsFunctions,
+    isArgument = TRUE,
     ...
   )
   stored <- read$stored[[1L]]

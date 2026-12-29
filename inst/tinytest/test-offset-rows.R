@@ -171,6 +171,8 @@ for (indexed in list(
   quote(v[seq_along(a)]),
   quote(v[order(a)] + 0 * a),
   quote(list(v)[[1]][seq_along(a)]),
+  quote(a - mean(a)),
+  quote(jitter(a)),
   quote(vapply(seq_along(a), function(i) a[i] * v[i], 0))
 )) {
   expect_error(

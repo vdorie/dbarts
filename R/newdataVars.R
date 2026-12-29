@@ -8,12 +8,15 @@
 ##  held     the variables whose values belong to the training rows
 ##  env      where the variables are evaluated on new rows: the values kept from
 ##           the fit, within `env`
-## With `once`, for weights, no function of the user's is run.
+## With `once`, for weights, no function of the user's is run. With `isArgument`,
+## for an offset or weights, one whose value in a row goes by the other rows,
+## x - mean(x), is held too.
 newdataVars <- function(
   formula,
   data = NULL,
   env = environment(formula),
-  once = FALSE
+  once = FALSE,
+  isArgument = once
 ) {
   isList <- is.list(formula) && !is.object(formula)
   if (!isList && !inherits(formula, "formula")) {
@@ -54,7 +57,8 @@ newdataVars <- function(
     data,
     env,
     keepsFunctions = TRUE,
-    once = once
+    once = once,
+    isArgument = isArgument
   )$needs
   place <- storedValues(needs, env)
   if (identical(place, env)) {

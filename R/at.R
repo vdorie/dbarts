@@ -557,11 +557,11 @@ atPieces <- function(data, forests, trials.response) {
     names <- modelFrameNames(terms)
     kinds <- rep("predictor", length(names))
     kinds[attr(terms, "offset")] <- "offset"
-    reads <- columnsByVariable(terms)
+    reads <- columnsNamed(attr(terms, "needs"))[names]
     pieces <- lapply(seq_along(names), function(i) {
       list(
         text = names[i],
-        reads = setdiff(reads[[i]], attr(terms, "needs")$held),
+        reads = reads[[i]],
         kind = kinds[i]
       )
     })
@@ -574,7 +574,7 @@ atPieces <- function(data, forests, trials.response) {
     }
     list(list(
       text = record$text,
-      reads = setdiff(record$needs$columns[[1L]], record$needs$held),
+      reads = columnsNamed(record$needs)[[1L]],
       kind = paste0("(", name, ")")
     ))
   }
@@ -1570,7 +1570,7 @@ fitRowWeights <- function(object) {
 ## The variables of its rows that a basis written as code reads.
 basisRowVariables <- function(term) {
   terms <- basisTerms(term)
-  setdiff(columnsRead(terms), attr(terms, "needs")$held)
+  unique(unlist(columnsNamed(attr(terms, "needs"))))
 }
 
 ## The bases of 'forests' (fitForests) at the stacked rows: those of 'given', and

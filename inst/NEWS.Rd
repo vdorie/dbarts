@@ -248,7 +248,9 @@
             \code{NA} is read as missing.
       \item An \code{offset} vector with a test set. A vector that is not a
             column of the data, \code{d$o} included, has one value for each
-            training row and none for the test rows, so the call stops and
+            training row and none for the test rows, as does an expression
+            whose value in a row depends on the other rows, such as
+            \code{x - mean(x)}, so the call stops and
             asks for \code{offset.test}. 0.9-34 used the same values for a
             test set of as many rows, whichever rows those were. Give
             \code{offset.test} the test rows' values, or write
@@ -316,7 +318,9 @@
             \code{data} as a column. 0.9-34 fitted these, and \code{predict}
             worked them out again from the new rows alone, so its
             predictions were wrong. \code{scale()}, \code{poly()},
-            \code{ns()} and \code{bs()} are taken.
+            \code{ns()} and \code{bs()} are taken. Such an
+            \code{offset()} term still fits, but \code{predict} stops for
+            it.
       \item A formula may use a variable that is not a column of the data,
             as \code{v} in \code{bart(y ~ x + v, data)}. If it has a value
             for each training row and the new rows have no column of its
