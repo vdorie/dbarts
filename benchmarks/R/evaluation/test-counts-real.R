@@ -373,6 +373,15 @@ holds(!"zero" %in% readLog()$question)
 runJobs <- keepJobs
 countProblems <- keep
 
+# a timing that stopped before its first table says so
+asked <- log[1L, ]
+asked$size <- countSizes[["timing"]]
+utils::write.csv(rbind(readLog(), asked), logPath(), row.names = FALSE)
+refused(
+  reportCounts(option(question = asked$question), countSizes[["timing"]]),
+  "no fit is in"
+)
+
 timed <- data.frame(
   problem = c("real-13", "real-107", "real-97", "motor"),
   arm = "default",
