@@ -359,6 +359,10 @@ expect_equal(
   rowMeans(byAt$yhat.test[,, 2L] - byAt$yhat.test[,, 1L])
 )
 
+# messages name the fit by the class it has without at()
+byAt <- fitBart(y ~ x + z, data = d, test = settings)
+expect_warning(nobs(byAt, extra = 1), "nobs on a bart fit")
+
 # --- what is refused ----------------------------------------------------------
 shift <- function(x) x + 1
 expect_error(
