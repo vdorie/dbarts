@@ -430,11 +430,25 @@ byAt <- sampler(transformed, at(w = 2))
 expect_equal(testRows(byAt)[, "log(w)"], rep(log(2), n))
 byAt$setPredictor(rev(d$x), "x", forceUpdate = TRUE)
 expect_identical(testRows(byAt)[, "x"], rev(d$x))
-expect_error(
-  sampler(transformed, at(w = 2 * w)),
-  "at() reads 'w', which a sampler holds only in 'log(w)'",
-  fixed = TRUE
-)
+# at the data's own values it is made, and the first change of a predictor stops
+byAt <- sampler(transformed, at(w = 2 * w))
+expect_equal(testRows(byAt)[, "log(w)"], log(2 * d$w))
+rows <- testRows(byAt)
+for (force in list(TRUE, "partial")) {
+  expect_error(
+    byAt$setPredictor(rev(d$x), "x", forceUpdate = force),
+    paste(
+      "'log(w)', so it cannot make the test rows from the new predictors;",
+      "give them first as $setTestPredictor(at(..., data = ))"
+    ),
+    fixed = TRUE
+  )
+}
+expect_identical(as.vector(dbarts:::dataPredictors(byAt$data)[, "x"]), d$x)
+expect_identical(testRows(byAt), rows)
+expect_identical(dim(byAt$run()$test), c(n, 1L, 4L, 2L))
+byAt$setTestPredictor(at(w = 2 * w, data = d))
+expect_silent(byAt$setPredictor(rev(d$x), "x", forceUpdate = TRUE))
 expect_error(
   sampler(transformed, NULL)$setTestPredictor(at(w = 2 * w)),
   "add 'w' to the formula as a term of its own"

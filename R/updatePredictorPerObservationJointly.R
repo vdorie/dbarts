@@ -83,7 +83,7 @@ updatePredictorPerObservationJointly <- function(
     )
   }
 
-  before <- lapply(samplers, followedAt)
+  before <- lapply(samplers, followedAt, first = TRUE)
   ptrs <- lapply(samplers, function(sampler) sampler$getPointer())
   columnData <- lapply(samplers, function(sampler) namesOnlyData(sampler$data))
   holdInterrupts({
