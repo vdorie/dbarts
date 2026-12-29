@@ -443,29 +443,56 @@ withoutChangedValues <- function(data, before, forests, columns = NULL) {
   if (length(values) == 0L) {
     return(data)
   }
-  if (is.null(columns) || any(names(values) %in% madeOf(data, columns))) {
-    after <- foldPending(data)
-    before <- foldPending(before)
-    isSame <- vapply(names(values), sameHeldPredictors, NA, before, after)
-    values <- values[isSame]
-  }
+  changed <- changedReads(names(values), before, data, columns)
+  values <- values[names(values) %not_in% changed]
+  putReadValues(data, values)
+}
+
+## The same without those that differ from what 'x', the data frame or the list
+## of a sampler's new predictors, has of a variable that they read: a column may
+## be the same for both, as that of I(x > 2).
+withoutOtherValues <- function(data, x) {
+  values <- keptValues(data)
+  given <- intersect(columnsRead(predictorAttr(data, "terms")), names(x))
+  isSame <- vapply(names(values), FUN.VALUE = NA, function(name) {
+    name %not_in% given || identical(values[[name]], .subset2(x, name))
+  })
+  if (all(isSame)) data else putReadValues(data, values[isSame])
+}
+
+## The data with 'values' as all that they keep of the variables that their
+## predictors read.
+putReadValues <- function(data, values) {
   data <- putSlot(data, "read.values", if (length(values) > 0L) values)
   layout <- data@layout
   layout$coding$outside.values <- NULL
   putSlot(data, "layout", layout)
 }
 
-## The variables that the engine's columns 'columns' of a formula's data are
-## computed of.
-madeOf <- function(data, columns) {
-  layout <- data@layout
+## Those of the variables 'names' from which a column was computed that is not
+## the same in two data objects of one sampler, compared as the engine has them
+## so that values waiting to be written stay so (deferColumns).
+changedReads <- function(names, before, after, columns = NULL) {
+  terms <- predictorAttr(after, "terms")
+  layout <- after@layout
   source <- if (identical(layout$kind, "columns")) {
     layout$names
   } else {
     layout$source
   }
-  terms <- predictorAttr(data, "terms")
-  columnsRead(terms, which(modelFrameNames(terms) %in% source[columns]))
+  if (is.null(columns)) {
+    columns <- seq_along(source)
+  }
+  made <- modelFrameNames(terms)
+  changed <- lapply(which(made %in% source[columns]), function(i) {
+    reads <- intersect(columnsRead(terms, i), names)
+    isSame <- function(j) {
+      identical(waitingColumn(before, j), waitingColumn(after, j))
+    }
+    of <- if (length(reads) > 0L) columns[source[columns] == made[i]]
+    if (!all(vapply(of, isSame, NA))) reads
+  })
+  unique(unlist(changed))
 }
 
 ## Each thing that reads variables of a data object, by the name its column has
