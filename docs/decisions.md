@@ -7171,6 +7171,20 @@ Board items leaf-covariate-rare-level and linear-leaf-covariate-loops; branch le
 8. The refusals left where a sampler could not take a store are internal errors, the values having been checked before. The alternative was to keep texts that no call reaches.
 Record: man/dbartsPriors.Rd, man/dbartsSampler-class.Rd, inst/NEWS.Rd; scratch/leaf-covariates/ledger.md; scratch/leaf-covariates-review/. See also: [dec-B370], [dec-A688]. Marked: blank. [dec-A768]
 
+**dbarts and its dependents take terms, weights and 'test' as written: the calls made building it**
+Board items phantom-guards, terms-that-predict and test-ordinary-argument; dbarts branch simpler-terms, and terms-with-dbarts in stan4bart (837e8a2) and bartCause (e4542b7); under [dec-B1119], [dec-B1123], [dec-B1124], [dec-B1125]. No draw moves for a model that still fits: 49 of 49 seeded bartCause calls are identical. Each call with its alternative:
+1. A term is computed again on two parts of the rows, one low and one high, and stops at the fit where a row's value differs by more than 1e-8 of the column's range. Where it stops on both parts, two rows of every three are read. The alternative was one part, which misses a term that goes by the end left in.
+2. A term that draws random numbers, as `jitter(x)`, stops at the fit, in bartCause too; this turns back call 14 of [dec-A767]. The alternative was to let it go on, and `kmeans(x, 3)$cluster` then predicts wrongly in silence.
+3. An offset, an `offset()` term or weights that depend on the other rows fit, and `predict` asks for the new rows' values, in stan4bart's terms too. The alternative was to stop at the fit, though nothing is wrong with the fit.
+4. A value with one entry for each training row that a call reads by position (`v[seq_along(x)]`, `rates$v`, `with(rates, v)`) is the training rows' own, however it is written: a term of it stops at the fit, an offset of it is asked for by `predict`. The alternative was a rule for each form.
+5. A function that finds such a value by itself fits, and `predict` refuses it. Main predicted it by position where the new data had as many rows. The alternative was to exempt such functions, wrong in silence for those rows.
+6. A plain vector as long as the data, in an environment given as `data`, is a column, so `ref[id]` stops there. The alternative was to tell it from a column by its use; nothing in the call does.
+7. Code in a string is not read: `eval(str2lang("x + 1"))` fits and `predict` refuses it. The alternative was to go on reading it.
+8. `test` is what the call finds, a NULL included; a name in `offset.test` is a column of `test`, then of the data, then the caller's. The alternative was the formula's environment first, which lost a helper's own rows.
+9. bartCause takes the parts of the rows from dbarts' namespace. The alternative was a copy of 45 lines.
+10. In bartCause the same check covers `offset.trt`, the treatment, `group.by` and an offset that reads the treatment, one that needs both treatments among the rows included; the two parts of a hurdle fit's offset are asked one at a time. The alternative was `offset.rsp` alone, with `z * (x - mean(x))` wrong in silence as before.
+Record: inst/NEWS.Rd of the three packages; scratch/simpler-terms/dbarts/ledger.md; scratch/simpler-terms/dbarts-review/. See also: [dec-B1119], [dec-B1123], [dec-B1124], [dec-B1125], [dec-A767]. Marked: blank. [dec-A769]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
