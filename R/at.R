@@ -354,10 +354,10 @@ plainPredictors <- function(data) {
   )
 }
 
-## The data keeping, for at(), the values at their rows of those of the variables
-## 'names' that they would not have otherwise, for a formula reads them only in
-## what it computes, log(x), an offset, a basis. 'source' is the data frame, the
-## list or the environment that they were made from.
+## The data, keeping for at() the values at their rows of the variables 'names'
+## that no column of theirs has, since a formula reads them only in what it
+## computes: log(x), an offset, a basis. 'source' is the data frame, the list or
+## the environment that the data were made from.
 withReadValues <- function(data, names, source) {
   if (is.null(predictorAttr(data, "terms"))) {
     return(data)
@@ -407,7 +407,8 @@ withFormulaValues <- function(x, weights, trials, data, rows) {
   x
 }
 
-## The same for the variables that bases read (readFitBasis) from 'source'.
+## The data with the variables that bases read (readFitBasis) from 'source' kept
+## too (withReadValues).
 withBasisValues <- function(data, reads, source) {
   if (!is.list(source$data)) {
     # the bases keep what they read
@@ -433,10 +434,10 @@ variablesRead <- function(data, trials.response) {
   if (any(trials %in% reads)) c(reads, trials) else reads
 }
 
-## The data without the kept values that a change of the predictors, which were
-## those of 'before', made another's: of a variable that a column that is not
-## what it was was computed of. 'columns' are the engine's that were replaced,
-## NULL for all.
+## The data, whose predictors were those of 'before', without the values kept of a
+## variable from which a column that has changed was computed: the column no
+## longer tells the variable. 'columns' are the engine's that were replaced, NULL
+## for all.
 withoutChangedValues <- function(data, before, forests, columns = NULL) {
   values <- keptValues(data, forests)
   if (length(values) == 0L) {
