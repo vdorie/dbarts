@@ -6719,7 +6719,7 @@ Under dec-B1090, dec-B1091, dec-B1093. On stan4bart's main (pull request 61, at 
 13. [Builder] NEWS does not say that `log(bart(x))` was fitted as `bart(log(x))`: 0.0-13 did so only where x was also an object outside the data, and stopped otherwise. The alternative was a line.
 Reviews: LAND after fixes, the one that blocked being that update() kept a us() term it was told to remove; the fix round was LAND.
 Open: decov(concentration = ) uses the first group term's values for every term, on main too (board stan4bart-decov-concentration). A `treatment` fit whose formula has `I(tr * x)` gives a wrong effect with no message, new since 0.0-13 (board stan4bart-treatment-columns). bartCause does not see a group inside `I(us(x | g))` (board bartcause-silent-outside).
-Record: stan4bart R/lme4_functions.R, R/misc.R, R/used_priors.R, R/generics.R; inst/tinytest/test-56-group-terms.R; man; NEWS.md; scratch/s4b-formula-terms/ledger.md; scratch/s4b-formula-terms-review/report.md. Marked: blank. See also: [dec-B1090], [dec-B1091], [dec-B1093], [dec-A716]. [dec-A735]
+Record: stan4bart R/lme4_functions.R, R/misc.R, R/used_priors.R, R/generics.R; inst/tinytest/test-56-group-terms.R; man; NEWS.md; scratch/s4b-formula-terms/ledger.md; scratch/s4b-formula-terms-review/report.md. Marked: its calls kept, not flagged by either lens (dec-B871), 2026-12-28; the rest not calls (dec-B893), 2026-12-28. See also: [dec-B1090], [dec-B1091], [dec-B1093], [dec-A716]. [dec-A735]
 
 **A stan4bart fit with `treatment` works out every term that reads the treatment at the other one: the calls made**
 Under no ruling. On stan4bart's main (pull request 64, at f9db7f4; commits e9ba8e5 to f9db7f4). With `treatment = tr`, a term such as `I(tr * x)` kept the treatment received in the test sample, with no message: an effect of .03 where the truth is 6.09. It came with aff3324 (2026-12-09); 0.0-13 has it right. The test sample is now what predict() gives for the same rows with the treatment changed, or the fit stops. No training draw moves. Each with its alternative:
@@ -6732,7 +6732,7 @@ Under no ruling. On stan4bart's main (pull request 64, at f9db7f4; commits e9ba8
 7. [Builder] A level or value at the other treatment that no training row has, as `cut(tr * x, 3)` can give, stops. The alternative was a value from the nearest level.
 8. [Builder] A term is checked on every other row within each arm, then on the rest, and a difference counts only if it stays from another state of the random numbers. The alternative was to stop on any difference.
 Reviews: the first head was not to land, on calls 1 and 2; the fix round was LAND after two fixes of a few lines, which the coordinator read.
-Record: stan4bart R/counterfactual.R, R/na_action.R, R/stan4bart.R; inst/tinytest/test-57-treatment-terms.R; man; NEWS.md; scratch/s4b-treatment-columns/ledger.md; scratch/s4b-treatment-columns-review/report.md. Marked: call 2 changed by the maintainer, 2026-12-28 ("(b)", dec-B1114). See also: [dec-A735]. [dec-A736]
+Record: stan4bart R/counterfactual.R, R/na_action.R, R/stan4bart.R; inst/tinytest/test-57-treatment-terms.R; man; NEWS.md; scratch/s4b-treatment-columns/ledger.md; scratch/s4b-treatment-columns-review/report.md. Marked: call 2 changed by the maintainer, 2026-12-28 ("(b)", dec-B1114); the other calls kept, not flagged by either lens (dec-B871), 2026-12-28; the rest not calls (dec-B893), 2026-12-28. See also: [dec-A735]. [dec-A736]
 
 **gp() leaves are taken out of 1.0-0: the calls made**
 Under [dec-B1098]. On main (dbarts pull request 221, commits 27ce3e4e9 to 1f9cc16ed; stan4bart pull request 63, beac075). No draw of any other fit moves: 61, 19 and 12 scenarios of the three baselines are the same to the bit. Each with its alternative:
@@ -6746,7 +6746,7 @@ Under [dec-B1098]. On main (dbarts pull request 221, commits 27ce3e4e9 to 1f9cc1
 8. [Builder] docs/design/gp-leaves.md is a short note that links the whole text at fb536f0ab. The alternative was to delete it, though other documents link it.
 9. [Builder, after the review] A re-derivation that fails no longer gathers a linear leaf's covariates again: only the lengthscale of a Gaussian-process leaf could fail between the two. The alternative was to keep the code as a guard.
 Review: LAND after call 9's fix; eleven planted faults, ten caught, the eleventh being the code call 9 takes out.
-Record: scratch/gp-leaves-out/ledger.md (18 calls; the rest are of tests and documents); scratch/gp-leaves-out-review/report.md. Marked: blank. See also: [dec-B1098]. [dec-A737]
+Record: scratch/gp-leaves-out/ledger.md (18 calls; the rest are of tests and documents); scratch/gp-leaves-out-review/report.md. Marked: its calls kept, not flagged by either lens (dec-B871), 2026-12-28; the rest not calls (dec-B893), 2026-12-28. See also: [dec-B1098]. [dec-A737]
 
 **stan4bart's pinned fits start from a linear model, not from lme4: the calls made**
 Under no ruling. On stan4bart's main (pull request 65, at e351175). Its night of 2026-12-28 was red: the pinned hs() fit, new the day before, was off by 2.8e-06. A fit with a group term takes its range and start from an lme4 fit, and GitHub's Mac has a binary of lme4 2.1-0 compiled with RcppEigen 0.5.0.1-1, whose last digits differ from those of 0.3.4.0.2; that fit magnifies them. With that binary the failure comes back here to every digit; stan4bart has no fault in it, and no draw of the package moves. Each with its alternative:
@@ -6755,7 +6755,7 @@ Under no ruling. On stan4bart's main (pull request 65, at e351175). Its night of
 3. [Coordinator, on the builder's word] The hs() and lasso() fits join the bitwise check of a pull request, which was blind to both. The alternative was the night alone.
 4. [Builder] The package does not round lme4's estimates. The alternative would hide the difference in most fits and not in all, and move every such fit's draws.
 Review: LAND after a comment's correction. The Mac's job passed on the final head (run 52269878430).
-Record: scratch/s4b-hs-pin/ledger.md, report.md; scratch/s4b-hs-pin-review/report.md. Marked: blank. [dec-A738]
+Record: scratch/s4b-hs-pin/ledger.md, report.md; scratch/s4b-hs-pin-review/report.md. Marked: its call kept, not flagged by either lens (dec-B871), 2026-12-28; the rest not calls (dec-B893), 2026-12-28. [dec-A738]
 
 **Predictions at new rows after a replaced basis, and after a run on the fit's sampler: the calls made**
 Under [dec-B1096]. On main (dbarts pull request 222, at 512d4c190; stan4bart's tests follow in a pull request there). No draw moves. predict() stops once a forest's basis was replaced, as ruled. Found beside it: after `fit$fit$run()` predict() paired the new trees with the old draws' sigma, coefficients of the forests, thresholds and degrees of freedom; 0.9-34 does so with sigma. Each call with its alternative:
@@ -6770,7 +6770,7 @@ Under [dec-B1096]. On main (dbarts pull request 222, at 512d4c190; stan4bart's t
 9. [Builder] A rare term that reads a value by a name it does not show, as `eval()`, `do.call("get", )` or `get()` in a user's function can, stops where it read the training rows' values with no message; `cumsum(x) * get(nm)` in a basis stops too. The alternative was to stop on four such forms alone. The help names two that stay silent.
 10. [Builder] `options("k")[[1]]` is read by its name, as `getOption("k")` is, where it stopped. The alternative was the stop.
 Review: LAND after fixes, then LAND: 4,635 answers against fits with a longer burn-in, none differing (1,379 on main); 1,726 checks of random sequences; twelve planted faults, all caught.
-Record: scratch/replaced-basis-stop/ledger.md (29 calls); scratch/replaced-basis-stop-review/report.md. Marked: call 1 changed by the maintainer, 2026-12-28 (dec-B1115). See also: [dec-B1096]. [dec-A739]
+Record: scratch/replaced-basis-stop/ledger.md (29 calls); scratch/replaced-basis-stop-review/report.md. Marked: call 1 changed by the maintainer, 2026-12-28 (dec-B1115); the other calls kept, not flagged by either lens (dec-B871), 2026-12-28; the rest not calls (dec-B893), 2026-12-28. See also: [dec-B1096]. [dec-A739]
 
 **Each group term of stan4bart has its own values of decov(concentration = ): the calls made**
 Under no ruling. On stan4bart's main (pull request 67, at 3f510ca). With two or more group terms of several columns every term was given the first values, in every release since the code came from rstanarm in 2020, and in rstanarm 2.32.2; the help, the checks and the printed prior said otherwise. Draws move for a fit with two or more such terms whose values differ, and for no other. Each with its alternative:
@@ -6780,7 +6780,7 @@ Under no ruling. On stan4bart's main (pull request 67, at 3f510ca). With two or 
 4. [Builder] NEWS says that rstanarm 2.32.2 does it too, since a user may compare. The alternative was to leave rstanarm out.
 Review: LAND after a comment; the log prior and the covariance factor computed anew in R agree with the engine to 2e-14 over nine layouts, where main was off by 6 to 10.
 Open, the maintainer's: the variances of a term of three or more columns do not have the shares its concentration says, with one term too (board stan4bart-decov-three-columns).
-Record: scratch/s4b-decov-conc/ledger.md, report.md; the review in scratch/agent-reports. Marked: blank. [dec-A740]
+Record: scratch/s4b-decov-conc/ledger.md, report.md; the review in scratch/agent-reports. Marked: call 4 excluded as ruled, 2026-12-28; its other call kept, not flagged by either lens (dec-B871), 2026-12-28; the rest not calls (dec-B893), 2026-12-28. [dec-A740]
 
 **Three exports fewer, and survival curves from predict() and extract(): the calls made**
 Under [dec-B1088]. On main (dbarts pull request 223, at 2f63d8f0f). No draw moves; over 959 calls each that returned a value returns the same one. `survivalProbabilities()` is now `type = "survival"` with `times`; `samplePriorPredictive()` and `plotTree()` are the sampler's methods alone. CRAN's 0.9-34 exported none of the three. Each with its alternative:
@@ -6792,7 +6792,7 @@ Under [dec-B1088]. On main (dbarts pull request 223, at 2f63d8f0f). No draw move
 6. [Builder] `bases` is predict()'s alone, and extract()'s stop names the call. The alternative was `bases` in extract() too.
 7. [Builder] A fit has no plotTree(): the call is `fit$fit$plotTree(treeNum = 1, chainNum = 1)`, and on a fit without trees R's own error stands where the function had said to keep them. The alternative was to keep a function.
 8. [Reviewer] `times` that are not numbers stop, a factor's codes being read before. The alternative was to convert.
-Record: scratch/export-three-fewer/ledger.md (15 calls); scratch/agent-reports for the review. See also: [dec-B1088], [dec-B474], [dec-B487]. Marked: blank. [dec-A741]
+Record: scratch/export-three-fewer/ledger.md (15 calls); scratch/agent-reports for the review. See also: [dec-B1088], [dec-B474], [dec-B487]. Marked: its calls kept, not flagged by either lens (dec-B871), 2026-12-28. [dec-A741]
 
 **Each warning of a run once a call: the calls made**
 Under no ruling (board run-warnings-once; the repeated-code report of 2026-12-27, 3 and 4). On main (dbarts pull request 224, at 0e5c08d8c). No draw moves, and 0.9-34 has none of these warnings. xbart gave the warning on close calls once for each different count; it is now given once, with the total. One function raises the warnings of a run and one collects them over a call's runs. Each with its alternative:
@@ -6800,7 +6800,7 @@ Under no ruling (board run-warnings-once; the repeated-code report of 2026-12-27
 2. [Builder; the coordinator over the reviewer] Totals come in the order first raised, so a fit whose close calls are in the burn-in and whose slow counts are in the kept run gives close calls first. The alternative was the old fixed order, by a sort.
 3. [Builder] A k divergence of bart() still goes out as it is raised, since the engine reports it once a sampler. The alternative was to hold it until after the kept run.
 4. [Builder] rbart_vi() can still repeat it once a chain; it is deprecated. The alternative was to hold it in the chains' loop.
-Record: scratch/run-warnings-once/ledger.md (10 calls); the review in scratch/agent-reports. Marked: blank. [dec-A742]
+Record: scratch/run-warnings-once/ledger.md (10 calls); the review in scratch/agent-reports. Marked: its calls kept, not flagged by either lens (dec-B871), 2026-12-28. [dec-A742]
 
 **On a stan4bart fit bartc() passes split.probs and n.cuts to the trees: the calls made**
 Under [dec-B1095]. On main (stan4bart pull request 69, at 77d22ba; bartCause pull request 58, at 06b90f3). The draws that change are those of calls whose tree settings were dropped or misread. Each with its alternative:
@@ -6813,7 +6813,7 @@ Under [dec-B1095]. On main (stan4bart pull request 69, at 77d22ba; bartCause pul
 7. [Coordinator] In the same landing stan4bart reads names of n.cuts in bart_args, where 0.0-13 ignored them and gave the values by position. The alternative was an item of its own.
 8. [Builder] Almost any NULL in stan4bart's bart_args goes on to dbarts. The alternative was split.probs alone, the rest stopping with "subscript out of bounds".
 9. [Builder] With vectors and no data frame a confounder named z keeps its values, and the treatment is zz. The alternative was to refuse the name.
-Record: scratch/bartcause-tree-settings/ledger.md (23 calls); the review in scratch/agent-reports. See also: [dec-B1095], [dec-A729]. Marked: call 6 changed by the maintainer, 2026-12-28 ("(b)", dec-B1113). [dec-A743]
+Record: scratch/bartcause-tree-settings/ledger.md (23 calls); the review in scratch/agent-reports. See also: [dec-B1095], [dec-A729]. Marked: call 6 changed by the maintainer, 2026-12-28 ("(b)", dec-B1113); the other calls kept, not flagged by either lens (dec-B871), 2026-12-28; the rest not calls (dec-B893), 2026-12-28. [dec-A743]
 
 **One reader for every data frame of predictors, and the warning of $predict(): the calls made**
 Under [dec-B1089] and [dec-B1094]. On main (pull request 225, at da5bfba2f). No draw changes. Each with its alternative:
@@ -6827,7 +6827,7 @@ Under [dec-B1089] and [dec-B1094]. On main (pull request 225, at da5bfba2f). No 
 8. [Builder] A fit made from a matrix takes a data frame with sparse columns in predict(), as $setPredictor() did. The alternative was to refuse both.
 9. [Coordinator] The setter of a data frame is slower and lands so: 129 to about 216 microseconds at 2 columns, 371 to about 523 at 22, on the laptop; one row of $predict() went from about 330 to 160, and from 950 to 310. A vector given with `column =` costs what it did. On the x86 machine, idle, 1,000 rows: the setter 212 to 362 at 2 columns and 692 to 926 at 22; one row of $predict() 517 to 261 and 1,499 to 486. The alternative was a second, faster path for the setter.
 Not changed, to be filed: a date-time given for a Date column is read as seconds with no message, as in lm; one column given for one by `column =` is taken whatever its name.
-Record: scratch/frame-by-name/ledger.md (27 calls); the review in scratch/agent-reports. See also: [dec-B478], [dec-B1089], [dec-B1094]. Marked: call 1 changed by the maintainer, 2026-12-28 ("Sure" to one warning, dec-B1116). [dec-A744]
+Record: scratch/frame-by-name/ledger.md (27 calls); the review in scratch/agent-reports. See also: [dec-B478], [dec-B1089], [dec-B1094]. Marked: call 1 changed by the maintainer, 2026-12-28 ("Sure" to one warning, dec-B1116); call 4 decided by dec-B1089, a fix owed (follow-ups, dec-B892), 2026-12-28; the other calls kept, not flagged by either lens (dec-B871), 2026-12-28; the rest not calls (dec-B893), 2026-12-28. [dec-A744]
 
 **stan4bart takes a treatment of any two values: the calls made**
 Under no ruling (board stan4bart-two-level-treatment, out of [dec-A736]). On main (stan4bart pull request 70, at aaff45c). No draw moves of a call that still fits. Each with its alternative:
@@ -6837,7 +6837,7 @@ Under no ruling (board stan4bart-two-level-treatment, out of [dec-A736]). On mai
 4. [Builder] Inside bart() a factor treatment is a categorical predictor of the trees, so its draws differ from those of 0 and 1. The alternative was to code it as 0 and 1 there.
 5. [Builder] Text and numbers are taken though bartCause refuses both. The alternative was bartCause's rule.
 6. [Builder] Under a na.action of the user's, a text treatment is made text again; other text predictors keep an older fault in predict(), to be filed. The alternative was a general mend, which could reorder a predictor's values and move draws.
-Record: scratch/s4b-two-level/ledger.md (11 calls); the reviews in scratch/agent-reports. See also: [dec-A736]. Marked: call 3 changed by the maintainer, 2026-12-28 ("(b)", dec-B1114). [dec-A745]
+Record: scratch/s4b-two-level/ledger.md (11 calls); the reviews in scratch/agent-reports. See also: [dec-A736]. Marked: call 3 changed by the maintainer, 2026-12-28 ("(b)", dec-B1114); the other calls kept, not flagged by either lens (dec-B871), 2026-12-28. [dec-A745]
 
 **A user's na.action: which of its rows are believed, one rule in the three packages: the calls made**
 Under dec-B1031 (board one-na-action). dbarts pull request 226, stan4bart 72, bartCause 59; 30 seeded cases over the three draw the same values as before. Of 648 made-up cases over the three packages, 16 now give wrong rows with no message, where 78 did. All are agents' calls, each with its alternative; 1 to 3 were told to the maintainer:
@@ -6855,7 +6855,7 @@ Under dec-B1031 (board one-na-action). dbarts pull request 226, stan4bart 72, ba
 12. bartCause reaches dbarts' internal functions through one accessor. The alternative was to leave three calls as they were.
 13. The message and the help say to leave rows out with `na.omit()`. The alternative was to believe names where there is no record, silently wrong for `complete.cases()` rows numbered again.
 14. In stan4bart, where the rows are not told, the fitted parts have the returned names and `fit$frame` the data's. The alternative was the returned names in both, impossible where they clash.
-Record: scratch/one-na-action/ledger.md; the review in scratch/agent-reports. See also: [dec-B1031], [dec-A716]. Marked: call 1 changed by the maintainer, 2026-12-28 (dec-B1118). [dec-A746]
+Record: scratch/one-na-action/ledger.md; the review in scratch/agent-reports. See also: [dec-B1031], [dec-A716]. Marked: call 1 changed by the maintainer, 2026-12-28 (dec-B1118); the other calls kept, not flagged by either lens (dec-B871), 2026-12-28; the rest not calls (dec-B893), 2026-12-28. [dec-A746]
 
 **A user's function in a fit's weights at new rows: the calls made**
 Under [dec-B1100] (board new-rows-weight-tables). dbarts pull request 227, stan4bart 73. No draw of a fit moves; predictive draws at new rows change where they were made at weight 1. Each with its alternative:
@@ -6869,7 +6869,7 @@ Under [dec-B1100] (board new-rows-weight-tables). dbarts pull request 227, stan4
 8. stan4bart asks dbarts for the rule, so it is written once. The alternative was a copy.
 9. In a stan4bart fit with a treatment, a function that reads the treatment from outside the data gives the counterfactual rows the weights of the treatment as it was, with no message. The alternative was main's check, which runs the function more often and looks at what it reads.
 10. [Coordinator] The trust does not reach a user's function in a formula's term, which [dec-B1060] covers. Told to the maintainer. The alternative was to trust it there too, about 100 lines less.
-Record: scratch/new-rows-weights/ledger.md; the reviews in scratch/agent-reports. See also: [dec-B1097], [dec-B1060]. Marked: call 10 changed by the maintainer, 2026-12-28 ("(b)", dec-B1119). [dec-A747]
+Record: scratch/new-rows-weights/ledger.md; the reviews in scratch/agent-reports. See also: [dec-B1097], [dec-B1060]. Marked: call 10 changed by the maintainer, 2026-12-28 ("(b)", dec-B1119); the other calls kept, not flagged by either lens (dec-B871), 2026-12-28; the rest not calls (dec-B893), 2026-12-28. [dec-A747]
 
 **bartCause's terms that read all the rows, or other rows' treatment: the calls made**
 Board bartcause-silent-outside, bartCause pull request 61. Effects move only where they were wrong. Each with its alternative:
@@ -6882,7 +6882,7 @@ Board bartcause-silent-outside, bartCause pull request 61. Effects move only whe
 7. In `bcf()`, and in `bartc()` called through a function's `...`, `get("z")` is read outside the data: it stops where no `z` is there, and where one is, the offset is taken as given at both treatments with no message. The alternative was about 6 lines for a spelling nobody is known to use.
 8. A column of `newdata` with the name of a table that `group.by` looks groups up in is still read in its place ([dec-B1092]), and a group not found in it is a new group; the help says to leave the column out or to give `group.by`. The alternatives were a stop and the fit's table.
 9. `us()`, `diag()`, `cs()` and `ar1()` around a bar are group terms with a package in front and inside `I()`. `I(x | g)` stays a logical "or", as in stan4bart. The alternative was to call stan4bart's own reader, which is only suggested.
-Record: scratch/bc-silent-outside/ledger.md; the reviews in scratch/agent-reports. See also: [dec-B1092], [dec-B1060]. Marked: blank. [dec-A748]
+Record: scratch/bc-silent-outside/ledger.md; the reviews in scratch/agent-reports. See also: [dec-B1092], [dec-B1060]. Marked: call 3 found to give a wrong effect in silence with na.omit, a fix owed (bartcause-terms-after-na-action), 2026-12-28; the other calls kept, not flagged by either lens (dec-B871), 2026-12-28. [dec-A748]
 
 **Ctrl-C and time limits reach predictions, prior draws, `$growFromRoot()` and `$getTrees()`: the calls made**
 Board interrupt-gaps; pull request 231. No draw moves. Each with its alternative:
@@ -6893,7 +6893,7 @@ Board interrupt-gaps; pull request 231. No draw moves. Each with its alternative
 5. Where a worker thread fails and the user interrupts in the same call, the error is raised and the interrupt is dropped, as `$run()` did. The alternative was the interrupt, which loses the error.
 6. In the engine: a stopped call leaves by one exception type, and one helper waits for the threads of runs, predictions and `$growFromRoot()`, returning whether it was stopped, which no caller can ignore. The alternatives were a value every caller passes on, and a copy of the run's loop. The review found the first form losing an interrupt in a threaded `$growFromRoot()` on its last trees; mended before the landing.
 7. A sweep callback's own error is raised with its own message, no longer "error evaluating the sweep callback". The alternative was to keep the general one.
-Record: man/dbartsSampler-class.Rd, "Interrupting a call"; inst/include/dbarts/dbarts.h; NEWS. See also: [dec-A732], [dec-B256]. Marked: blank. [dec-A749]
+Record: man/dbartsSampler-class.Rd, "Interrupting a call"; inst/include/dbarts/dbarts.h; NEWS. See also: [dec-A732], [dec-B256]. Marked: its calls kept, not flagged by either lens (dec-B871), 2026-12-28; the rest not calls (dec-B893), 2026-12-28. [dec-A749]
 
 **One reader for a saved sampler's state: the calls made**
 Board state-forest-reader, under [dec-B766]; pull request 230. No draw moves. Each with its alternative:
@@ -6905,7 +6905,7 @@ Board state-forest-reader, under [dec-B766]; pull request 230. No draw moves. Ea
 6. The reader is stricter than main on states no version writes: a saved block without its siblings, a node on a column that does not exist, an empty block. The alternative was to read them as main did, which dropped saved trees in silence.
 7. Left as they are: a linear-leaf state cut of its `leaf.covariate` blocks by hand installs with intercepts only; a sampler that has run marks every row as changed on a restore. The alternative for the first tells the holder of a whole linear state that `tree.params` is malformed; the second is the engine's rule.
 8. The mutation battery expects its lines on these checks to be caught, and one is retired as a repeat. The alternative was to leave them recorded as gaps.
-Record: docs/design/data-store.md; docs/design/public-surface.md. See also: [dec-B766], [dec-B31]. Marked: blank. [dec-A750]
+Record: docs/design/data-store.md; docs/design/public-surface.md. See also: [dec-B766], [dec-B31]. Marked: its calls kept, not flagged by either lens (dec-B871), 2026-12-28; the rest not calls (dec-B893), 2026-12-28. [dec-A750]
 
 **A control's and a model's internal records in declared slots: the calls made**
 Board control-model-records-in-slots, under [dec-B972]; pull request 232. No draw moves for a plain control or model. Each with its alternative:
@@ -6915,7 +6915,7 @@ Board control-model-records-in-slots, under [dec-B972]; pull request 232. No dra
 4. Half of a pair (a monotone constraint and its prior, the two parts of blocks or of interactions) is an error in R, at a reload too, and in the bridge, which a C caller meets alone; a `dart` rho of the wrong length and a forest's own half block list likewise. On main a sampler with `blocks()`, saved, read back and stripped of one part by hand, crashed R. Ranges are checked in the bridge only; the alternative was to check them twice.
 5. An object that a development build of 1.0-0 saved stops with words where it needs the engine; a fit's saved arrays still answer. The alternative was to read the old attributes, which no release wrote.
 6. A control of a class that a user derived from `dbartsControl` keeps its records, where main dropped them and 0.9-34 stopped; NEWS has a line. The alternative was no line, the case being rare.
-Record: docs/plans/control-migration.md; R/A_class.R; inst/tinytest/test-data-slots.R. See also: [dec-B972], [dec-B552], [dec-B823], [dec-B971]. Marked: call 2 kept by the maintainer, 2026-12-28 ("(a) is fine", dec-B1117). [dec-A751]
+Record: docs/plans/control-migration.md; R/A_class.R; inst/tinytest/test-data-slots.R. See also: [dec-B972], [dec-B552], [dec-B823], [dec-B971]. Marked: call 1 settled by dec-B823, 2026-12-28; call 2 ratified by the maintainer, 2026-12-28 ("(a) is fine", dec-B1117); the other calls kept, not flagged by either lens (dec-B871), 2026-12-28; the rest not calls (dec-B893), 2026-12-28. [dec-A751]
 
 **bartCause: a term that reads the treatment is worked out at both treatments: the calls made**
 bartCause pull request 62; board item 360394753; after [dec-A748]. A term such as `I(z * x1)`, `ifelse(arm == "drug", x1, 0)` or `I((z - min(z)) * x1)` in the confounders, the parametric part or an offset. Each with its alternative:
@@ -6927,7 +6927,7 @@ bartCause pull request 62; board item 360394753; after [dec-A748]. A term such a
 6. `mu.0` and `mu.1` of a stan4bart fit are predicted together, at twice the cost, so that a new group has one draw in both. The alternative was one at a time, after which `icate` was not `mu.1 - mu.0`.
 7. 0 and 1, or labels as text, in new data for a factor treatment are its labels. The alternative was numbers only, which loses the groups of `group.by = paste(f, g)`.
 Two copies of the treatment stay each row's own: one under another name, which the help says, and a sum of vectors given without `data`. A name put together, `get(paste0("v", "al"))`, is not seen. NEWS: 1.0-10 left such terms at the treatment received.
-Record: bartCause man/bartc.Rd, man/bcf.Rd, inst/NEWS.Rd. See also: [dec-A748]. Marked: call 2 settled by dec-B1114, 2026-12-28. [dec-A752]
+Record: bartCause man/bartc.Rd, man/bcf.Rd, inst/NEWS.Rd. See also: [dec-A748]. Marked: call 2 settled by dec-B1114, 2026-12-28; the other calls kept, not flagged by either lens (dec-B871), 2026-12-28. [dec-A752]
 
 **Polya-Gamma rows past log-odds of 2.25 are drawn as sums of small exact rejection draws: the calls made**
 Board item 357987454 (pg-rejection-edges); pull request 236; under [dec-B591] (our own constructions are proven before they are built) and [dec-B592]. The construction is ours: a referee who had not seen the author's sketch wrote the proof that is kept, a critic reviewed the plan, and the engine review found the draw exact. Each call with its alternative:
@@ -6938,7 +6938,7 @@ Board item 357987454 (pg-rejection-edges); pull request 236; under [dec-B591] (o
 5. The contour evaluator stays in the rejection draw as its backstop, though no try is known to reach it. The alternative was to take it out, and the proof's bound on a try's work with it.
 6. The two reference results that moved past p = .05 on a first look were run again with 4,000 chains a side, twice; none repeats. The alternative was the plan's 60 chains. A shift under some .06 to .08 of a chain's standard deviation in one summary would not show; the proof, the C++ tests of the distribution and the exact gates carry that.
 For 1,000 rows and 1,000 sweeps with the shape estimated, on one x86 machine: at a mean count of 30, 1.84 to 1.34 seconds; at 300, 12.8 to 1.06; at 3,000, 107 to 1.01.
-Record: docs/design/approximate-draws.md, its referee's report beside it, benchmarks/README.md. See also: [dec-B591], [dec-B592]. Marked: blank. [dec-A753]
+Record: docs/design/approximate-draws.md, its referee's report beside it, benchmarks/README.md. See also: [dec-B591], [dec-B592]. Marked: its calls kept, not flagged by either lens (dec-B871), 2026-12-28; the rest not calls (dec-B893), 2026-12-28. [dec-A753]
 
 **The shape of a negative binomial fit has brms's default prior: the calls made building it**
 Board item 359325344 (nbinom-shape-prior); pull request 237; under [dec-B1087]. Each with its alternative:
@@ -6949,7 +6949,7 @@ Board item 359325344 (nbinom-shape-prior); pull request 237; under [dec-B1087]. 
 5. negbin-exact.R gains an arm on Poisson counts, where the shape runs up the prior's tail; the SBC's nbinom arm keeps one draw in 20, for 10.
 6. The slice's step limit stays, though the prior now ends the shape on both sides, and the test that reached it is cut. The alternative was to drop the limit, which moves draws for no gain.
 7. equivalence.R goes on reading the shape's mean and sd, which its long tail makes too spread to show a change; negbin-exact.R holds the shape. Reading them on the log scale is owed, with a new recording.
-Record: docs/design/negative-binomial.md (2C), man/dbartsFamilies.Rd. See also: [dec-B1087], [dec-A753]. Marked: blank. [dec-A754]
+Record: docs/design/negative-binomial.md (2C), man/dbartsFamilies.Rd. See also: [dec-B1087], [dec-A753]. Marked: call 1 ratified by the maintainer for now, 2026-12-28 ("Use your revised recommendation", dec-B1120); the other calls kept, not flagged by either lens (dec-B871), 2026-12-28; the rest not calls (dec-B893), 2026-12-28. [dec-A754]
 
 **In bartCause a confounder term that reads the treatment is kept out of the propensity scores: the calls made**
 Board item bcf-terms, its first branch (terms-next); bartCause pull request 63; under [dec-B1027] and [dec-A752]. Main gave the scores the column of `I(z * x1)`, and with it the answer. Each call with its alternative:
@@ -12504,6 +12504,11 @@ Record: man/dbarts.Rd at the build; scratch/close-out-2026-12-28/check/C68.md. S
 [dec-B1100] trusts such a function in `weights`; in a term it went on being checked, under [dec-B1060], for a value that it takes from the training rows ([dec-A747], call 10). dbarts refuses one in a predictor term at the fit ([dec-B185]), so it is met in stan4bart's terms, bartCause's `parametric` and a forest's `basis`. Run on 2026-12-28 in stan4bart: of 18 functions the check stopped `x * v`, `v` a workspace vector with a value for each training row, and passed the 17 useful ones, at up to 6 more runs of the function a fit. Shown: (a) keep the check; (b) run the function on the new rows and use what it returns, recommended. The maintainer, 2026-12-28: "(b) I think we have to stop trying to read the user's mind and protect them from phantoms"
 The rule: (b). A variable from outside the data that the formula itself names, `I(x * v)`, stops as before. The alternative was (a). The cost is that such an `f` predicts wrongly with no message where the new rows are as many as the training rows, as in `lm`. Some 100 lines go, by the builder's count. Narrows [dec-B1060]. Not built (board: own-functions-believed).
 Record: man/bart.Rd and stan4bart's help at the build; scratch/close-out-2026-12-28/check/C84.md. See also: [dec-B1031], [dec-B1118]. Marked: ruled by the maintainer, 2026-12-28. [dec-B1119]
+
+**The shape of a negative binomial fit is bounded at a million until counts past a million are taken, and the bound goes with that refusal**
+[dec-B1087] took brms's prior for now and left its upper end open; it was built at a million, the largest a stored state takes ([dec-A754], call 1). At a mean count of 100 and 200 rows a default fit takes 28 seconds for the earlier prior's 7, with 20 effective draws of 2,000 for 175 and a worst R-hat of 1.62 for 1.13; no lower bound tried mends that. Shown: (a) a million, recommended; (b) a fixed lower one, such as 10,000; (c) one that grows with the data. The maintainer, 2026-12-28: "What did we rule on large numbers in other contexts? I feel like we allowed large logistic weights or something like that". Told that [dec-B740] ends the refusal of counts past a million for one warning of the time, that a bound of a million would double a Poisson's variance at a mean of a million, and shown (a) revised: a million now, lifted with that refusal. The maintainer: "Use your revised recommendation"
+The rule: that. The alternatives were (b) and (c). The cost is that fits of nearly Poisson counts of large means stay slow; the prior is under study. Confirms call 1 of [dec-A754] for now. The lift is not built (board: count-time-warning).
+Record: docs/design/negative-binomial.md at the build; scratch/close-out-2026-12-28/check/C119.md. See also: [dec-B740], [dec-B750]. Marked: ruled by the maintainer, 2026-12-28. [dec-B1120]
 
 ## C. Agent-made decisions with no identified cost
 
