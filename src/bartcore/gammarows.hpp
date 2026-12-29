@@ -1,0 +1,311 @@
+#ifndef BARTCORE_GAMMAROWS_HPP
+#define BARTCORE_GAMMAROWS_HPP
+
+/// \file
+/// The latents of a row of a large total. Such a row's likelihood in its
+/// log-odds psi, for y successes among N, is
+///
+///   L(psi) = u^y / (1 + u)^N,  u = exp(psi).
+///
+/// A Polya-Gamma latent makes it normal, but holds the row far tighter than its
+/// likelihood does where u is far from 1, and takes a time that grows with N.
+/// The latents here do neither. Given psi a row draws, in turn:
+///
+/// 1. x, a gamma variable of shape N and rate 1 + u where the row goes "up",
+///    1 + 1 / u where it goes "down". It leaves the kernel
+///    exp(l s psi - x exp(s psi)), with s = 1 and l = y going up, s = -1 and
+///    l = N - y going down.
+/// 2. m, a Poisson number of mean c x exp(s psi), which tells how large
+///    x exp(s psi) is. Given m the kernel is the same, of l + m and (1 + c) x.
+/// 3. One of the normals of a mixture g close to f, the density of the log of a
+///    Gamma(a, 1) variable (log_gamma_mixture.hpp). With
+///    e = log((1 + c) x) + s psi the kernel is exp((l + m - a) s psi) f(e),
+///    whatever a is, and the normal stands in for f.
+/// 4. Where l + m is so far above a that this would send the row where g does
+///    not reach, a normal of mean psi that holds it back.
+///
+/// The row is then normal in psi, a response and a weight, and what that leaves
+/// out is f / g. A block of draws made given the responses and weights is exact
+/// once it is kept with probability min(1, W' / W), else undone, W being the
+/// product over the rows of f / g at the fit it began at and W' at the one it
+/// proposes. The sum of the rows' log(f / g) may come out as no number at a fit
+/// far off, which must refuse.
+///
+/// All of it rests on the latents telling no more of the fit than their
+/// distributions do. Which way a row goes, a, and the length of the hold in 4
+/// may be functions of the data, of m and of coins thrown apart from the state,
+/// never of the fit, nor of whether a block was refused or how the next will
+/// run. The functions that choose them are not handed psi; what a caller passes
+/// them may not follow the fit either.
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+
+#include <external/random.h>
+
+#include "log_gamma_mixture.hpp"
+
+namespace bartcore {
+
+/// The least total whose row takes these latents and not a Polya-Gamma one, at
+/// least 1. This and the two constants below decide how fast a fit is and how
+/// far a sweep moves it, not what it settles at.
+inline constexpr double kLeastLargeTotal = 100.0;
+/// The share c of x exp(s psi) that is m's mean. A row is held 1 + c times as
+/// tightly as without m; a smaller c tells the size of x exp(s psi) less well.
+inline constexpr double kPoissonShare = 0.5;
+/// The most of its own sds that a row is let move in a sweep, one for all rows
+/// by a fair coin. The longer brings a row home in few sweeps; the shorter
+/// frees a leaf that a row far from home shares with rows that are not.
+inline constexpr double kLongestMoves[2] = {1.0, 3.0};
+
+/// What the data say of a row, which is all that the choice of its latents
+/// reads.
+struct RowTotals {
+  double successes; ///< y
+  double failures;  ///< N - y, held apart: y + r loses a y to rounding
+  /// The odds of a success by the row's own data, positive.
+  double ownOdds;
+
+  /// Successes and failures among trials; none counts as one half in the odds.
+  /// A weight that counts copies of the row multiplies both.
+  static RowTotals ofTrials(double successes, double failures) {
+    return {
+      successes, failures, std::max(successes, 0.5) / std::max(failures, 0.5)
+    };
+  }
+  /// A negative binomial count \p y of shape \p r, whose odds are its mean over
+  /// r. A weight multiplies both.
+  static RowTotals ofCount(double y, double r) {
+    return {y, r, std::max(y, 0.5) / r};
+  }
+
+  double total() const { return successes + failures; }
+
+  /// Whether the row goes up, by the rarer of successes and failures, since its
+  /// weight grows with the expected number of what it goes by. That is told by
+  /// two guesses, the row's own odds and \p overallOdds, those of the data as a
+  /// whole at the row's offset. The product is at most 1 just when the larger
+  /// of their two shares of successes is at most the larger share of failures.
+  bool goesUp(double overallOdds) const { return ownOdds * overallOdds <= 1.0; }
+
+  /// a: (1 + c) times x exp(s psi) as \p m tells it, and at an m of 0, which
+  /// says only that it is small, as the row's own odds do, if they put m's mean
+  /// under one half.
+  double centralShape(bool up, double m) const {
+    double expected = m / kPoissonShare;
+    if (m == 0.0) {
+      const double odds = up ? ownOdds : 1.0 / ownOdds;
+      expected = std::min(total() * odds / (1.0 + odds), 0.5 / kPoissonShare);
+    }
+    return std::max((1.0 + kPoissonShare) * expected, kLeastGammaShape);
+  }
+};
+
+/// The precision of the normal that holds back a row whose kernel is
+/// exp(\p tilt s psi) f(e), f of shape \p a: with it a row far below its count
+/// goes up by about \p longestMove of the sds of f and no further. 0 where the
+/// kernel asks for no longer move by itself.
+inline double heldPrecision(double tilt, double a, double longestMove) {
+  if (tilt <= 0.0) return 0.0;
+  const double h = longestMove / std::sqrt(a);
+  return std::max(tilt / std::log1p(h + h * h / 3.0) - a, 0.0);
+}
+
+/// The mixture g of log_gamma_mixture.hpp at one theta and x.
+template <std::size_t numParts>
+class LogGammaMixture {
+public:
+  /// \p excess, 0 in every fit, moves a middle part by as many of its sds,
+  /// which makes the table worse and the draws no less exact.
+  LogGammaMixture(
+    const LogGammaPiece<numParts>& piece,
+    double theta,
+    double x,
+    double excess
+  ) {
+    const auto& c = piece.coefficients;
+    const double s = piece.scale * theta + piece.shift;
+    double parameters[3 * numParts]; // each part's nu, then tau, then w
+    for (std::size_t j = 0; j < 3 * numParts; ++j)
+      parameters[j] = ((c[3][j] * s + c[2][j]) * s + c[1][j]) * s + c[0][j];
+    parameters[numParts / 2] += excess;
+
+    double exponents[numParts];
+    for (std::size_t k = 0; k < numParts; ++k) {
+      tau_[k] = parameters[numParts + k];
+      deviates_[k] = tau_[k] * x - parameters[k];
+      exponents[k] =
+        parameters[2 * numParts + k] - 0.5 * deviates_[k] * deviates_[k];
+    }
+    double largest = exponents[0];
+    for (double exponent : exponents)
+      largest = exponent > largest ? exponent : largest;
+    double sum = 0.0;
+    for (std::size_t k = 0; k < numParts; ++k) {
+      shares_[k] = std::exp(exponents[k] - largest);
+      sum += shares_[k];
+    }
+    sum_ = sum;
+    log_ = largest + std::log(sum);
+  }
+
+  /// log g.
+  double log() const { return log_; }
+
+  /// The part \p u, a uniform, falls to, each having its share of g.
+  std::size_t partAt(double u) const {
+    double left = u * sum_;
+    std::size_t k = 0;
+    while (k + 1 < numParts && (left -= shares_[k]) > 0.0) ++k;
+    return k;
+  }
+
+  /// 1 over a part's sd in x.
+  double tau(std::size_t part) const { return tau_[part]; }
+  /// How many of a part's sds x is above its mean.
+  double deviate(std::size_t part) const { return deviates_[part]; }
+
+private:
+  double tau_[numParts];
+  double deviates_[numParts];
+  double shares_[numParts]; // over the largest part's
+  double sum_;
+  double log_;
+};
+
+/// What \p body gives for the mixture at \p theta, above 0 and at most
+/// kLeastGammaShape^(-1/2), and \p x.
+template <class Body>
+auto withLogGammaMixture(double theta, double x, double excess, Body body) {
+  if (theta <= kMiddleGammaTheta)
+    return body(LogGammaMixture(kLargeGammaShapes, theta, x, excess));
+  if (theta <= kSmallGammaTheta)
+    return body(LogGammaMixture(kMiddleGammaShapes, theta, x, excess));
+  return body(LogGammaMixture(kSmallGammaShapes, theta, x, excess));
+}
+
+/// log f of log_gamma_mixture.hpp at \p theta > 0 and \p x; minus infinity
+/// where theta x is past what exp takes. Rounding moves it by about
+/// 1e-16 x / theta, 1e-8 at an a of 1e15.
+inline double logGammaLogDensity(double theta, double x) {
+  const double d = theta * x;
+  return -(std::expm1(d) - d) / (theta * theta);
+}
+
+/// What a row keeps of its latents until the blocks drawn given them are
+/// decided: at log-odds psi, x = origin + slope psi, and theta = 1 / |slope|.
+struct GammaLatent {
+  double origin;
+  double slope;
+};
+
+/// A row as its trees see it, normal in its log-odds, and its log(f / g) at the
+/// log-odds it was drawn at.
+struct GammaRowDraw {
+  double response;
+  double weight;
+  double logRatio;
+};
+
+/// Settings only tests use; the defaults are every fit's.
+struct GammaRowTestSettings {
+  /// The least total whose row takes these latents, at least 1.
+  double leastTotal = kLeastLargeTotal;
+  /// Makes every mixture worse (LogGammaMixture), so that blocks are refused
+  /// often enough for a test to see what a refusal does.
+  double excess = 0.0;
+};
+
+/// The rows of a chain that have large totals: their latents, and the ratio
+/// that decides a block drawn given them.
+class GammaRows {
+public:
+  /// Whether a row of \p total takes these latents.
+  bool takes(double total) const { return total >= settings_.leastTotal; }
+
+  /// The sweep's longest move, by a coin.
+  static double drawLongestMove(ext_rng* rng) {
+    return kLongestMoves[ext_rng_simulateBernoulli(rng, 0.5)];
+  }
+
+  /// Draws the latents of the row \p totals tells of at \p psi, its log-odds at
+  /// the fit, into \p latent. \p overallOdds is RowTotals::goesUp's and
+  /// \p longestMove the sweep's; neither may follow the fit.
+  ///
+  /// Finite wherever the expected number of what the row goes by,
+  /// N / (1 + exp(-s psi)), is between 1e-300 and 1e150.
+  GammaRowDraw draw(
+    const RowTotals& totals,
+    double overallOdds,
+    double longestMove,
+    double psi,
+    ext_rng* rng,
+    GammaLatent& latent
+  ) const {
+    const bool up = totals.goesUp(overallOdds);
+    const double sign = up ? 1.0 : -1.0;
+    // x exp(s psi): a gamma variable of rate 1 times 1 / (1 + exp(-s psi)),
+    // written so that no factor leaves the doubles before the product does
+    const double root = std::exp(0.5 * sign * psi);
+    const double rate = ext_rng_simulateGamma(rng, totals.total(), 1.0) * root /
+                        (root + 1.0 / root);
+    const double m = ext_rng_simulatePoisson(rng, kPoissonShare * rate);
+
+    const double a = totals.centralShape(up, m);
+    const double tilt = (up ? totals.successes : totals.failures) + m - a;
+    const double held = heldPrecision(tilt, a, longestMove);
+
+    const double rootA = std::sqrt(a);
+    const double theta = 1.0 / rootA;
+    const double x = std::log((1.0 + kPoissonShare) * rate / a) * rootA;
+    latent.slope = sign * rootA;
+    latent.origin = x - latent.slope * psi;
+
+    return withLogGammaMixture(
+      theta, x, settings_.excess, [&](const auto& mixture) -> GammaRowDraw {
+        const std::size_t part =
+          mixture.partAt(ext_rng_simulateContinuousUniform(rng));
+        const double tau = rootA * mixture.tau(part); // in psi
+        // the weight, and the slope in s psi of the kernel's log at psi
+        double weight = tau * tau;
+        double slope = tilt - tau * mixture.deviate(part);
+        if (held > 0.0) {
+          weight += held;
+          slope += std::sqrt(held) * ext_rng_simulateStandardNormal(rng);
+        }
+        return {
+          psi + sign * slope / weight,
+          weight,
+          logGammaLogDensity(theta, x) - mixture.log()
+        };
+      }
+    );
+  }
+
+  /// log(f / g) of a row at log-odds \p psi, its latents drawn at another.
+  /// Minus infinity where f is below every double and g is not; not a number,
+  /// which must refuse, where neither can be told.
+  double logRatio(const GammaLatent& latent, double psi) const {
+    const double theta = 1.0 / std::fabs(latent.slope);
+    const double x = latent.origin + latent.slope * psi;
+    return logGammaLogDensity(theta, x) -
+           withLogGammaMixture(
+             theta, x, settings_.excess,
+             [](const auto& mixture) { return mixture.log(); }
+           );
+  }
+
+  /// Replaces the test-only settings.
+  void setTestSettings(const GammaRowTestSettings& settings) {
+    settings_ = settings;
+  }
+
+private:
+  GammaRowTestSettings settings_;
+};
+
+} // namespace bartcore
+
+#endif // BARTCORE_GAMMAROWS_HPP

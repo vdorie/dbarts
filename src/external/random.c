@@ -38,6 +38,7 @@
 #endif
 
 #include "normalStrips.h"   // the strips a truncated normal is drawn from
+#include "poissonHat.h"     // the Poisson draw's proposal
 #include "polyaGammaTail.h" // the Polya-Gamma draw's tail probability
 #include "rng_internal.h" // struct ext_rng layout
 
@@ -297,6 +298,35 @@ double ext_rng_simulateGamma(ext_rng* generator, double shape, double scale) {
 #undef b
 #undef si
 #undef c
+
+double ext_rng_simulatePoisson(ext_rng* generator, double mean) {
+  if (!(mean >= 0.0) || isinf(mean)) return NAN;
+  if (mean < 10.0) {
+    // by inversion; the counts' probabilities as rounded may add up to less than
+    // a uniform next to 1, which takes the last count that has one
+    double left = ext_rng_simulateContinuousUniform(generator);
+    double probability = exp(-mean);
+    double k = 0.0;
+    while (left > probability && probability > 0.0) {
+      left -= probability;
+      k += 1.0;
+      probability *= mean / k;
+    }
+    return k;
+  }
+  PoissonHat hat = poissonHatAt(mean);
+  for ( ; ; ) {
+    double u = ext_rng_simulateContinuousUniform(generator) - 0.5;
+    double v = ext_rng_simulateContinuousUniform(generator);
+    double us = 0.5 - fabs(u);
+    double k = floor((2.0 * hat.a / us + hat.b) * u + mean + 0.43);
+    if (us >= 0.07 && v <= hat.sureHeight) return k;
+    if (k < 0.0 || (us < 0.013 && v > us)) continue;
+    if (log(v * hat.height / (hat.a / (us * us) + hat.b)) <=
+        poissonLogProbability(k, mean))
+      return k;
+  }
+}
 
 size_t ext_rng_drawFromDiscreteDistribution(
   ext_rng* generator,

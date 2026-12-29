@@ -17,8 +17,8 @@ program=$1
 together="data tree scan grow moves interaction model sampler shape capi state fuzz"
 alone="pgdensity pgfreed ensemble pgdraw dart pgstep monotone alloc pgrows level_shift
   frequency marks capabilities sweep_check rowpass rowtest treefits leafmap
-  bridge_core fit_draws response_facts nmath pgunit exponential normal tree_rows
-  byte_scan"
+  bridge_core fit_draws response_facts nmath pgunit exponential normal gammarows
+  tree_rows byte_scan"
 
 # the program lists its suites when given a name that is no suite's
 said=$("$program" none 2>&1 || true)

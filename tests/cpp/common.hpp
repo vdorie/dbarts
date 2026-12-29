@@ -765,6 +765,9 @@ void runExponentialTests();
 // The standard normal and the normal past a bound: their tables, every layer
 // and strip, and their distributions; own rngs.
 void runNormalTests();
+// The latents of a row of a large total and the Poisson draw they take, against
+// reference values, their likelihood and one row's posterior; own rngs.
+void runGammarowsTests();
 // The pgfreed suite's slow arms, run only when named: small shapes' cold
 // starts, the capped K and the band below the mean draw; own rngs.
 void runPgfreedSmallShapeTests();

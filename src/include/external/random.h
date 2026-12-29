@@ -131,6 +131,9 @@ double ext_rng_simulateTruncatedNormalGivenTails(
 // subsequent in random.c
 double ext_rng_simulateExponential(ext_rng* generator, double scale);
 double ext_rng_simulateGamma(ext_rng* generator, double shape, double scale);
+// a whole number; past 2^53, where not every whole number is a double, one of
+// those beside it
+double ext_rng_simulatePoisson(ext_rng* generator, double mean);
 
 // Polya-Gamma PG(1, psi), using the exact alternating-series method of
 // Devroye (2009) as adapted by Polson, Scott, and Windle (2013). Draws nothing
