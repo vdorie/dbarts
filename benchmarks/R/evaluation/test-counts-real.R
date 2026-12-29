@@ -63,6 +63,12 @@ changed <- function(set, file) {
   tryCatch(sourceFile(set, file), otherFile = function(e) e$changed)
 }
 holds(changed("cms", "other.csv") && !changed("cms", "gone.csv"))
+# and the half that came is not left behind
+part <- file.path(dir, "gone.csv.part")
+writeLines("half", part)
+url <- paste0("file://", file.path(dir, "gone.csv"))
+refused(download("cms", "gone.csv", url, part), "^no cms/gone.csv")
+holds(!file.exists(part))
 # once the dated copies are published, the changing files come from there
 datedCopies <- paste0("file://", file.path(dir, "copies"))
 dir.create(file.path(dir, "copies", "cms"), recursive = TRUE)

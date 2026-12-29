@@ -267,7 +267,7 @@ realRecipes <- list(
   `11` = plainSet(
     "COUNT/medpar",
     "los",
-    "hmo white age80 type",
+    "hmo white died age80 type",
     unit = "provnum"
   ),
   `12` = plainSet(
@@ -340,7 +340,7 @@ realRecipes <- list(
   `21` = plainSet(
     "openintro/ncbirths",
     "visits",
-    "fage mage weeks marital gained gender habit whitemom"
+    "fage mage weeks marital gained weight gender habit whitemom"
   ),
   `22` = function() {
     d <- utils::read.csv(sourceFile("tidytuesday", "board_games.csv"))
@@ -367,7 +367,8 @@ realRecipes <- list(
   `30` = plainSet(
     "rpart/solder",
     "skips",
-    "Opening Solder Mask PadType Panel"
+    "Opening Solder Mask PadType Panel",
+    unit = "Opening Solder Mask"
   ),
   `31` = communitySet(144L),
   `32` = communitySet(138L),
@@ -414,7 +415,8 @@ realRecipes <- list(
     d <- readRdatasets("openintro/email")
     y <- d$exclaim_mess
     d$exclaim_mess <- NULL
-    realSet(d, y)
+    # the same message, sent once more
+    realSet(d, y, unit = do.call(paste, d[setdiff(names(d), "time")]))
   },
   `45` = plainSet("MASS/epil", "y", "trt base age V4", unit = "subject"),
   `46` = plainSet(
@@ -449,14 +451,15 @@ realRecipes <- list(
     place <- strsplit(gsub("[() ]", "", d$location1), ",", fixed = TRUE)
     x <- d[words(paste(
       "inspection_type date description county municipality",
-      "local_health_department permit_expiration_date"
+      "local_health_department"
     ))]
     x$latitude <- vapply(place, function(p) asNumber(p[1L]), 0)
     x$longitude <- vapply(place, function(p) asNumber(p[2L]), 0)
     realSet(
       x,
       d$total_critical_violations + d$total_noncritical_violations,
-      unit = d$nys_health_operation_id
+      # one place may hold several permits
+      unit = gsub("[^A-Z0-9]+", " ", toupper(d$address))
     )
   },
   `57` = function() {
@@ -538,8 +541,7 @@ realRecipes <- list(
       names(d)
     )
     out <- paste(
-      "encounter_id patient_nbr num_medications change diabetesMed",
-      "discharge_disposition_id readmitted"
+      "encounter_id patient_nbr num_medications change diabetesMed readmitted"
     )
     out <- c(names(d)[drugs], words(out))
     realSet(d[setdiff(names(d), out)], d$num_medications)
@@ -552,9 +554,11 @@ realRecipes <- list(
       "distribution_channel is_repeated_guest reserved_room_type deposit_type",
       "customer_type adr"
     )
-    agent <- d$agent
-    agent[agent == "NULL"] <- NA
-    realSet(d[words(x)], d$total_of_special_requests, unit = agent)
+    y <- d$total_of_special_requests
+    d$total_of_special_requests <- NULL
+    # a party's bookings are rows alike; an agent's have his number in common
+    booker <- ifelse(d$agent == "NULL", do.call(paste, d), d$agent)
+    realSet(d[words(x)], y, unit = booker)
   },
   `74` = plainSet(
     "AER/RecreationDemand",
@@ -568,9 +572,9 @@ realRecipes <- list(
       "current_installment_accounts num_satisfactory_accounts",
       "num_active_debit_accounts num_total_cc_accounts num_open_cc_accounts",
       "num_cc_carrying_balance num_mort_accounts loan_status balance paid_total",
-      "paid_principal paid_interest paid_late_fees loan_purpose",
-      "application_type loan_amount term interest_rate installment grade",
-      "sub_grade issue_month initial_listing_status disbursement_method"
+      "paid_principal paid_interest paid_late_fees loan_amount term",
+      "interest_rate installment grade sub_grade issue_month",
+      "initial_listing_status disbursement_method"
     )
     realSet(d[setdiff(names(d), words(out))], d$accounts_opened_24m)
   },
@@ -593,12 +597,12 @@ realRecipes <- list(
   `80` = mepsSet("ERTOT22"),
   `81` = mepsSet("OBTOTV22"),
   `82` = mepsSet("RXTOT22"),
-  `83` = plainSet(
-    "stevedata/mmb_war",
-    "sumevents",
-    "year mmb",
-    unit = "ccode1 ccode2"
-  ),
+  `83` = function() {
+    d <- readRdatasets("stevedata/mmb_war")
+    # each confrontation is there twice, once from either side
+    d <- d[d$ccode1 < d$ccode2, ]
+    realSet(d[c("year", "mmb")], d$sumevents, unit = paste(d$ccode1, d$ccode2))
+  },
   `85` = function() {
     d <- fromZip("geoda", "natregimes.zip", "natregimes.csv", utils::read.csv)
     x <- "UE90 DV90 MA90 POL90 DNL90 MFIL89 FP89 BLK90 GI89 FH90"
@@ -646,7 +650,6 @@ realRecipes <- list(
         function(w) text(w$primary_topic$field$display_name),
         ""
       ),
-      access = vapply(works, function(w) text(w$open_access$oa_status), ""),
       authors = vapply(works, function(w) length(w$authorships), 0L),
       countries = vapply(works, function(w) w$countries_distinct_count, 0L),
       institutions = vapply(
@@ -686,7 +689,8 @@ realRecipes <- list(
   `93` = plainSet(
     "agridat/keen.potatodamage",
     "count",
-    "energy weight gen rod damage"
+    "energy weight gen rod damage",
+    unit = "energy weight gen rod"
   ),
   `94` = randSet("mdvis"),
   `95` = randSet("totadm"),

@@ -9,7 +9,7 @@
 8,"Arizona heart patients 1991, with hospital: length of stay","in",,"5, procedure, sex, admission, age 75 or over, hospital","7","hospitals",,"hospital",,TRUE,,3589,4,"4215883e1407","azpro;arizona medicare"
 9,"Arizona heart patients 1991: length of stay","out","7","4, procedure, sex, admission, age 75 or over",,,,,,FALSE,,,,,
 10,"Arizona heart patients 1995: length of stay","in",,"days in hospital","7",,,,,TRUE,,1798,3,"a1a8af849d74","azdrg112;drg112"
-11,"Arizona Medicare 1991: length of stay","in",,"days in hospital","7","hospitals",,"hospital name; whether the patient died, known only once the stay is over",,TRUE,,1495,4,"08077e724148","medpar"
+11,"Arizona Medicare 1991: length of stay","in",,"days in hospital","7","hospitals",,"hospital name",,TRUE,,1495,5,"5f0a27ba758c","medpar"
 12,"arrests in 1986","in",,"arrests in the year","12",,,"arrests by kind, parts of the outcome",,FALSE,,2725,9,"59c6943e097d","crime1;narr86;grogger"
 13,"Australian car insurance: claims","in",,"claims","13",,"share of a year insured","columns on the claims' cost",,TRUE,,67856,6,"80352cd39ef2","dataCar;ohlssoncar;de jong heller;vehicle insurance"
 14,"Australian health survey: doctor visits","in",,"visits to a doctor in two weeks","14",,,,,TRUE,,5190,11,"67ecb9cd52f0","DoctorVisits;doctor visits australia;racd3;dvisits;australian health survey"
@@ -19,7 +19,7 @@
 18,"bicycle counters, New York","in",,"41 counters, named by id","18","counters",,"counter id and name; the status that the publisher gives a count",,FALSE,,7378266,5,"b35e3d601ba4","bicycle counts;eco counter;bikecount"
 19,"bicycles hired in an hour","out","5","one hourly series over two years",,,,,,FALSE,,,,,
 20,"biochemists: articles","in",,"articles in the last three years of the PhD","20",,,,,TRUE,,915,5,"4e377b9e6ebf","PhDPublications;bioChemists;phd articles;couart"
-21,"births in North Carolina 2004: prenatal visits","in",,"visits to a hospital during pregnancy","21",,,"weight of the child, known only once the visits are over; the classes made from weights, weeks and ages",,FALSE,,991,8,"ff56b1a2b0ca","ncbirths;prenatal visits"
+21,"births in North Carolina 2004: prenatal visits","in",,"visits to a hospital during pregnancy","21",,,"the classes made from weights, weeks and ages",,FALSE,,991,9,"2299f5392052","ncbirths;prenatal visits"
 22,"board games: users who rated","in",,"only games rated by at least 50 users are in the file","22",,"years since issue","average rating by the same users","yes",FALSE,,10532,6,"74c40f1086ef","board_games;boardgames;boardgamegeek"
 23,"British car insurance 1973: claims","in",,"a table added up by the publisher","23",,"policies held",,,TRUE,,64,3,"dc0bc0ff3a06","Insurance;insurance claims"
 24,"Bundesliga: goals of the home team","out","6","the year; teams as names",,,,,,FALSE,,,,,
@@ -28,7 +28,7 @@
 27,"children of women, US survey","out","3","the value 8 stands for 8 or more",,,,,,FALSE,,,,,
 28,"cholera deaths 1849","out","5","one daily series",,,,,,FALSE,,,,,
 29,"Christmas bird counts","out","6","one predictor is left once the species' names, the hours and the columns made from the count are out",,,,,,FALSE,,,,,
-30,"circuit boards: solder skips","in",,"skips in the solder","30",,,,,TRUE,,900,5,"f22897244d26","solder;solder balance"
+30,"circuit boards: solder skips","in",,"skips in the solder","30","boards, told by opening, solder and mask",,,,TRUE,,900,5,"85faccc15010","solder;solder balance"
 31,"communities: arsons","in",,"arsons in a year","31",,"population","columns on the police, which many towns lack; all other crimes",,FALSE,,2124,102,"4dd87b7d6735","communities and crime;communities crime"
 32,"communities: burglaries","in",,"burglaries in a year","31",,"population","columns on the police, which many towns lack; all other crimes",,FALSE,,2212,102,"84745f5458c2","communities and crime;communities crime"
 33,"communities: murders","in",,"murders in a year","31",,"population","columns on the police, which many towns lack; all other crimes",,FALSE,,2215,102,"481e5960c44f","communities and crime;communities crime"
@@ -42,7 +42,7 @@
 41,"deep-sea fish","in",,"147 sites and 147 observations, one a site","41",,"area swept","density of the same fish; site name",,TRUE,,147,3,"6114767496d7","fishing;bailey fish"
 42,"dialysis facilities: patients","in",,"Small numbers are not withheld in this column","42","chains (owner)",,"chain name",,FALSE,"two chains have 74 percent of the rows and each stays on one side of a split, so its 10 splits are far from 10 separate readings",7447,9,"ee38d47835c2","dialysis;dialysis facility"
 43,"dolphins","out","1","no address found",,,,,,FALSE,,,,,
-44,"emails: exclamation marks","in",,"exclamation marks","44",,,,,FALSE,,3921,20,"8d7e724ce221","email;email50;exclaim_mess"
+44,"emails: exclamation marks","in",,"exclamation marks","44","messages: rows alike in all but the time and the count",,,,FALSE,,3921,20,"2ee9a1a020dd","email;email50;exclaim_mess"
 45,"epilepsy trial: seizures","in",,"59 patients over four periods, named","45","patients",,"patient name",,TRUE,,236,4,"4da0a91f3dfe","epil;epilepsy;epilepsy seizure;thall vail;progabide"
 46,"evolution papers: citations","in",,"citations","46","authors",,"the authors' own citations; author names",,FALSE,,649,5,"ada374031e8c","EquationCitations;equation citations"
 47,"facebook posts of one brand: comments","in",,"comments","47",,,"reach, likes, shares and all else that came after the post",,FALSE,,500,7,"7d97ee4d3b35","facebook metrics;facebook"
@@ -52,7 +52,7 @@
 51,"firm patents: citations","in",,"every value in the file is whole, none missing","51","firms",,"firm name; the firm's other counts of patents and citations",,FALSE,,6208,7,"24eb55856811","InstInnovation;institutional innovation"
 52,"firms: patents in 1979","in",,"patents applied for in the year","52",,,"patents of the other years",,TRUE,,346,7,"c9beeb27784b","patentsrd;patents;patentsrd hausman;hall griliches hausman"
 53,"food inspections, New York City","out","2","the violations of an inspection would have to be added up by us",,,,,,FALSE,,,,,
-54,"food inspections, New York State","in",,"all violations are their sum","54","establishments (nearly all one row each)",,"the two numbers of violations, which make the outcome; 'critical, not corrected'; the texts on violations and the inspector's comments; the establishment's id, names and addresses",,FALSE,,21627,9,"1fbc9767319a","food service inspections;food inspections;restaurant inspections"
+54,"food inspections, New York State","in",,"all violations are their sum","54","addresses",,"the two numbers of violations, which make the outcome; 'critical, not corrected'; the day the permit expires, renewed since for many; the texts on violations and the inspector's comments; the establishment's id, names and addresses",,FALSE,,21627,8,"0bd7f395cc82","food service inspections;food inspections;restaurant inspections"
 55,"freMPL: claims","out","2","No file has the claims of the year as a count",,,,,,FALSE,,,,,
 56,"freMTPL2: claims","out","4","They cannot be told by a name.",,,,,,FALSE,,,,,
 57,"GB collisions: casualties","in",,"a collision is in the file only if someone was hurt","57",,,"how severe the casualties were; numbers that only name the collision or its place","yes",FALSE,,104258,12,"90958413ff62","road casualty statistics;road safety;stats19;road accidents"
@@ -70,28 +70,28 @@
 69,"hospital C. difficile infections","in",,"whether the count is printed was not checked","69",,"predicted infections","the publisher's ratio of seen to predicted infections and its limits","open",FALSE,,4036,4,"4844c1c4b619","healthcare associated infections;clostridium"
 70,"hospital readmissions, heart failure","in",,"the publisher withholds a hospital's count when it is under 11","70",,"expected readmissions","the publisher's ratio of predicted to expected readmissions","yes",FALSE,,2316,3,"06d87653f713","hospital readmissions;readmissions reduction"
 71,"hospital stays (Microsoft example)","out","2","The stays are made up",,,,,,FALSE,,,,,
-72,"hospital stays of diabetics: medications","in",,"columns that name single drugs are parts of the outcome","72","patients (one row each)",,"columns that name single drugs; 'diabetesMed', which says whether any of those was given, and 'change', of the same drugs; where the patient went and whether he came back, known only once the stay is over; patient name",,FALSE,,71518,20,"76ec911186e6","diabetes 130;diabetic_data;diabetes hospitals;num_medications"
-73,"hotel bookings: special requests","in",,"special requests made","73","agents",,"agent name; what became of the booking",,FALSE,,119390,17,"9b69640c72ea","hotels;hotel_bookings;hotel booking demand"
+72,"hospital stays of diabetics: medications","in",,"columns that name single drugs are parts of the outcome","72","patients (one row each)",,"columns that name single drugs; 'diabetesMed', which says whether any of those was given, and 'change', of the same drugs; whether the patient came back, known only later; patient name",,FALSE,,71518,21,"aea6ea24e551","diabetes 130;diabetic_data;diabetes hospitals;num_medications"
+73,"hotel bookings: special requests","in",,"special requests made","73","agents; without one, bookings alike in the whole record",,"agent name; what became of the booking",,FALSE,,119390,17,"c0d8b9ec2785","hotels;hotel_bookings;hotel booking demand"
 74,"Lake Somerville: boating trips","in",,"whether the rating is a part of the outcome","74",,,"rating of the lake, 0 for who had never been there; whether the yearly fee was paid at the lake, which only visitors pay",,TRUE,,659,5,"458f7368e2fc","RecreationDemand;somerville;lake somerville"
 75,"larynx cancer, Germany","out","6","one predictor is left once the region's number is out, which is the number of the row",,,,,,FALSE,,,,,
-76,"loans: accounts opened in 24 months","in",,"credit accounts opened in the last 24 months","76",,,"columns that count some of the same accounts over other spans; the loan's own columns, all fixed after the 24 months",,FALSE,,10000,27,"3e69add5a344","loans_full_schema;lending club;loan50"
+76,"loans: accounts opened in 24 months","in",,"credit accounts opened in the last 24 months","76",,,"columns that count some of the same accounts over other spans; amount, term, rate, installment, grade and all else that the lender settled once he had the file",,FALSE,,10000,29,"54799a352aca","loans_full_schema;lending club;loan50"
 77,"M5: sales","out","1","competition terms",,,,,,FALSE,,,,,
 78,"Medicaid 1986: doctor visits","in",,"visits to a doctor","78",,"days observed",,,TRUE,,996,12,"21024c51b3e2","Medicaid1986;medicaid"
 79,"melanoma deaths, Europe","in",,"2, nation and ultraviolet","79","regions","expected deaths","region name",,FALSE,,354,2,"f1b579285f1c","Mmmec;mmmec;malignant melanoma"
 80,"MEPS 2022: emergency visits","in",,"emergency room visits","80","households",,"household name; the other counts of care",,FALSE,,17909,26,"07d791b0dc1d","meps;medical expenditure panel;h243"
 81,"MEPS 2022: office visits","in",,"visits to a doctor's office","80","households",,"household name; the other counts of care",,FALSE,,17909,26,"e37c56c36f4a","meps;medical expenditure panel;h243"
 82,"MEPS 2022: prescription fills","in",,"prescriptions filled","80","households",,"household name; the other counts of care",,FALSE,,17909,26,"60786aa5a460","meps;medical expenditure panel;h243"
-83,"militarized disputes: events","in",,"events in the confrontation","83","pairs of states",,"pair name; the numbers of dead, which are of the events counted",,FALSE,,2294,2,"af9cf2e64706","mmb_war;rivalry"
+83,"militarized disputes: events","in",,"events in the confrontation","83","pairs of states",,"names of the two states; the numbers of dead, which are of the events counted; the second row of each confrontation, the same from the other side",,FALSE,,1147,2,"ce16f620ac98","mmb_war;rivalry"
 84,"mine injuries 2024","out","2","the injuries of a mine would have to be added up by us from a list of single accidents",,,,,,FALSE,,,,,
 85,"natregimes: homicides around 1990","in",,"whole numbers come from multiplying by three","85",,"population",,,FALSE,,3085,10,"50b7013135a7","natregimes;ncovr;natregimes homicides;county homicides"
 86,"nursing homes: health deficiencies","in",,"deficiencies cited at the latest health inspection","86",,,"ratings, fines and all other deficiencies",,FALSE,,14640,36,"16b6dc1edd0b","nursing homes;nh_providerinfo;nursing home compare"
 87,"online news articles: shares","in",,"times the article was shared","87",,,,,FALSE,,39644,58,"b8ac328d1f1e","online news popularity;onlinenewspopularity;mashable"
-88,"OpenAlex articles of 2018: citations","in",,"citations to date","88",,"years since issue",,,FALSE,,1000,7,"83b6d22c60fe","openalex"
+88,"OpenAlex articles of 2018: citations","in",,"citations to date","88",,"years since issue","whether the article is free to read, as of the day of the download",,FALSE,,1000,6,"a6006c31b177","openalex"
 89,"owls: begging calls","in",,"calls by the young","89","nests","brood size","nest name; calls a chick",,FALSE,,599,3,"abb71fdc00c5","Owls;owl nestlings;barn owls"
 90,"patents of the European office","out","1","no address found",,,,,,FALSE,,,,,
 91,"pedestrians in Melbourne","out","5","four counters, named",,,,,,FALSE,,,,,
 92,"pg15training: claims","in",,"The file names the policy (PolNum)","92","policies (nearly all one row each)","days insured","the two numbers of claims, which make the outcome; the two costs of the claims; PolNum",,FALSE,,50021,13,"411e7e2c2d8e","pg15training;pricing game"
-93,"potato damage","in",,"potatoes damaged","93",,,,,FALSE,,1152,5,"53c64555fdc9","potatodamage;potato damage;keen potato"
+93,"potato damage","in",,"potatoes damaged","93","trials, told by energy, weight, genotype and rod",,,,FALSE,,1152,5,"2a6ce23e42ec","potatodamage;potato damage;keen potato"
 94,"RAND health insurance experiment: doctor visits","in",,"visits to a doctor","94","families, told by plan, site, income and size","share of the year taken part","family name; the other counts of care and all that it cost",,TRUE,,5638,14,"bc6ab7e1d9dc","randhealth;rand health insurance;rand hie"
 95,"RAND health insurance experiment: hospital admissions","in",,"admissions to a hospital","94","families, told by plan, site, income and size","share of the year taken part","family name; the other counts of care and all that it cost",,TRUE,,5638,14,"544753eb23d7","randhealth;rand health insurance;rand hie"
 96,"RAND health insurance experiment: mental health visits","in",,"visits for mental health","94","families, told by plan, site, income and size","share of the year taken part","family name; the other counts of care and all that it cost",,TRUE,,5638,14,"68dd2f898f22","randhealth;rand health insurance;rand hie"
