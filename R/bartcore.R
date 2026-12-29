@@ -1566,6 +1566,7 @@ permutePredictorColumns <- function(x, order, x.train) {
     # and with them what they are evaluated with (storeTerms)
     needs <- attr(newTerms, "needs")
     needs$columns <- needs$columns[index]
+    needs$computed <- attr(attr(result, "terms"), "needs")$computed
     attr(attr(result, "terms"), "needs") <- needs
     attr(result, "outside.values") <- attr(x, "outside.values")
   }
@@ -1735,6 +1736,9 @@ bartcoreSamplerSetPredictor <- function(
     length(forceUpdate) == 1L &&
     !is.na(forceUpdate) &&
     forceUpdate == "partial"
+  # test rows that follow the training rows are made again; read first, for that
+  # may write the data held
+  before <- followedAt(sampler)
   held <- heldData(sampler)
   standIn <- if (is.null(column) && !partialUpdate) pendingStandIn(held)
   if (is.null(standIn) && (partialUpdate || !is.null(held@pending$whole))) {
@@ -1765,12 +1769,13 @@ bartcoreSamplerSetPredictor <- function(
   # caches every forest, pruned to the trees the column can move, so a row
   # installs only if it empties no leaf anywhere and a two-forest sampler
   # takes it
+  given <- NULL
   column <- resolveColumnIndex(currentX, column, "current X")
   if (!is.null(column)) {
     column <- checkColumnRange(coerceOrError(column, "integer"), currentX)
     x <- codeColumnUpdate(currentX, x, column, "$setPredictor")
   } else if (isColumnTable(x)) {
-    held <- withoutOtherValues(held, x)
+    given <- x
     x <- readSetterFrame(currentX, x)
   } else {
     refuseMatrixOfCodes(x, currentX, "'x'")
@@ -1819,8 +1824,9 @@ bartcoreSamplerSetPredictor <- function(
     # the engine keeps no predictor matrix, so maintain the predictors R-side
     # for the observations the scan installed; install by reference - the merge
     # starts from the old column and overwrites only the installed rows
-    before <- followedAt(sampler)
     refuseLostColumn(sampler, before, x, column)
+    new <- newPredictors(sampler, held, computedReads(held, column))
+    old <- waitingColumn(held, column)
     holdInterrupts(sampler = sampler, store = store, {
       installed <- .Call(
         C_dbarts_bartcore_updatePredictorPerObservation,
@@ -1829,16 +1835,13 @@ bartcoreSamplerSetPredictor <- function(
         x,
         as.integer(column)
       )
-      if (any(installed)) {
-        putNewPredictors(
-          sampler,
-          absorbPredictors(
-            held,
-            installPredictorColumns(currentX, installed, column, x[installed]),
-            column
-          ),
+      if (!identical(old[installed], x[installed])) {
+        new$data <- absorbPredictors(
+          new$data,
+          installPredictorColumns(currentX, installed, column, x[installed]),
           column
         )
+        putNewPredictors(sampler, new)
       }
       recordMissingSeen(sampler, ptr)
     })
@@ -1984,23 +1987,25 @@ bartcoreSamplerSetPredictor <- function(
   # the engine copies the values and keeps no predictor matrix, so the
   # predictors are the sampler's to write, once the engine has accepted them:
   # an update it rolls back leaves both as they were. A forced one is accepted
-  # or refused with an error.
-  updated <- function() {
-    if (is.null(column)) {
-      putWholePredictors(held, newX)
-    } else if (defer) {
-      deferColumns(held, column, x)
-    } else if (denseColumns) {
-      dropPending(writeColumns(held, column, x), column)
-    } else {
-      dropPending(absorbPredictors(held, newX, column), column)
-    }
+  # or refused with an error. What is written is made first, so that where it
+  # cannot be nothing has changed.
+  updated <- if (is.null(column)) {
+    putWholePredictors(held, newX)
+  } else if (defer) {
+    deferColumns(held, column, x)
+  } else if (denseColumns) {
+    dropPending(writeColumns(held, column, x), column)
+  } else {
+    dropPending(absorbPredictors(held, newX, column), column)
   }
-  # test rows that follow the training rows are made of the proposed ones
-  # first, so that where they cannot be nothing has changed
-  before <- followedAt(sampler)
+  new <- newPredictors(
+    sampler,
+    updated,
+    changedReads(held, updated, column, given)
+  )
+  # as are the test rows that follow the training rows
   followed <- if (!is.null(before)) {
-    followedSet(sampler, before, foldPending(updated()))
+    followedSet(sampler, before, foldPending(new$data))
   }
   holdInterrupts(sampler = sampler, store = store, {
     updateSuccessful <- if (is.null(column)) {
@@ -2028,7 +2033,7 @@ bartcoreSamplerSetPredictor <- function(
       )
     }
     if (isTRUE(updateSuccessful)) {
-      putNewPredictors(sampler, updated(), column)
+      putNewPredictors(sampler, new)
       if (!is.null(followed)) {
         putAtSet(sampler, followed, keeps = TRUE)
       }

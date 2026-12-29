@@ -567,6 +567,104 @@ if (requireNamespace("Matrix", quietly = TRUE)) {
   expect_true(sameDraws(byAt$run()$test, byHand$run()$test, 2L))
 }
 
+# --- a variable that only a computed column reads, as the predictors change -----
+wide <- transform(d, x = 2 + sin(seq_len(n)), v = seq_len(n) / n)
+S0 <- matrix(0, n, 3L, dimnames = list(NULL, c("s1", "s2", "s3")))
+S0[cbind(seq_len(n), rep_len(1:3, n))] <- 1
+if (requireNamespace("Matrix", quietly = TRUE)) {
+  wide$S <- Matrix::Matrix(S0, sparse = TRUE)
+} else {
+  wide$S <- S0
+}
+plain <- function(x) matrix(as.matrix(x), nrow(x))
+predictors <- function(sampler) {
+  as.matrix(dbarts:::dataPredictors(sampler$data)) + 0
+}
+keeps <- function(sampler) names(sampler$data@read.values)
+designs <- list(
+  computed = list(y ~ log(x) + z + v),
+  sparse = list(y ~ log(x) + z + S),
+  matrices = list(y ~ S + poly(x, 2) + z),
+  indicators = list(y ~ poly(x, 2) + g + z, factors = "indicators"),
+  cut = list(y ~ cut(x, c(0, 1.5, 2.2, 4)) + z, factors = "indicators")
+)
+for (name in names(designs)) {
+  made <- function(test = NULL) {
+    do.call(sampler, c(designs[[name]], list(test = test, data = wide)))
+  }
+  columns <- colnames(predictors(made()))
+  isComputed <- grepl("x", columns, fixed = TRUE)
+  flip <- transform(wide, z = 1 - z)
+  X <- predictors(made(at(z = 1 - z)))
+  isZ <- columns == "z"
+  flipped <- X
+  flipped[, isZ] <- 1 - X[, isZ]
+  changes <- list(
+    frame = function(s) s$setPredictor(flip, forceUpdate = TRUE),
+    matrix = function(s) s$setPredictor(flipped, forceUpdate = TRUE),
+    column = function(s) s$setPredictor(1 - wide$z, "z", forceUpdate = TRUE),
+    partial = function(s) {
+      s$setPredictor(1 - wide$z, "z", forceUpdate = "partial")
+    }
+  )
+  for (change in names(changes)) {
+    info <- paste(name, change)
+    for (rows in list(NULL, at(z = 1 - z), at(x = x))) {
+      s <- made(rows)
+      invisible(s$run(3L, 1L))
+      invisible(changes[[change]](s))
+      if (change != "partial") {
+        expect_equal(predictors(s)[, isZ], 1 - wide$z, info = info)
+      }
+      expect_identical(keeps(s), "x", info = info)
+      s$setTestPredictor(at(x = x))
+      expect_equal(plain(testRows(s)), plain(predictors(s)), info = info)
+      # the engine has the rows that the data hold
+      fitted <- as.vector(s$run(0L, 1L)$train)
+      expect_equal(fitted, as.vector(s$predict(at(x = x))), info = info)
+    }
+  }
+  # a computed column that changes: refused where the rows need the variable,
+  # and nothing is changed then
+  first <- which(isComputed)[1L]
+  for (how in list(TRUE, "partial")) {
+    s <- made(at(x = x))
+    twin <- made(at(x = x))
+    expect_error(
+      s$setPredictor(rev(X[, first]), first, forceUpdate = how),
+      "which this sampler holds only in",
+      info = name
+    )
+    expect_identical(s$data, twin$data, info = name)
+    expect_identical(s$run(1L, 2L), twin$run(1L, 2L), info = name)
+    s <- made()
+    invisible(s$setPredictor(rev(X[, first]), first, forceUpdate = how))
+    expect_null(keeps(s), info = name)
+    s <- made()
+    invisible(s$setPredictor(X[, first], first, forceUpdate = how))
+    expect_identical(keeps(s), "x", info = name)
+  }
+}
+# weights that are a variable are not that variable once they are set
+for (weights in list(quote(w), quote(w * 1))) {
+  s <- eval(bquote(dbarts(y ~ log(w) + z, d, weights = .(weights))))
+  s$setWeights(rep(9, n))
+  s$setTestPredictor(at(w = 2 * w))
+  expect_equal(testRows(s)[, 1L], log(2 * d$w))
+}
+# a data frame says the variables, whole numbers as either type
+d$k <- rep_len(1:3, n)
+s <- sampler(y ~ log(k) + z, NULL)
+s$setPredictor(transform(d, k = as.double(k), z = 1 - z), forceUpdate = TRUE)
+expect_identical(keeps(s), "k")
+# what the offset reads is kept once, however often the predictors change
+outer.o <- seq_len(n) / n
+s <- dbarts(y ~ x + z, d, offset = w * outer.o, control = control())
+for (i in 1:3) {
+  s$setPredictor(d$z, "z", forceUpdate = TRUE)
+}
+expect_identical(keeps(s), c("w", "outer.o"))
+
 # --- a hazard sampler: settings of the subjects, at every period ----------------
 if (requireNamespace("survival", quietly = TRUE)) {
   d$time <- rep(c(1, 2, 3), length.out = n)

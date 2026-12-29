@@ -243,7 +243,7 @@ expect_true(sameAsStacked(
 # only what no column of the fit's own has, for its rows
 keeps <- function(...) names(fitTo(..., data = quote(d))$fit$data@read.values)
 expect_null(keeps(y ~ x + z + id))
-expect_null(keeps(y ~ x + z, weights = quote(w)))
+expect_identical(keeps(y ~ x + z, weights = quote(w)), "w")
 expect_identical(
   keeps(y ~ x + log(x) + I(z * v), offset = quote(o)),
   c("z", "v", "o")

@@ -89,6 +89,16 @@ updatePredictorPerObservationJointly <- function(
   }
   ptrs <- lapply(samplers, function(sampler) sampler$getPointer())
   columnData <- lapply(samplers, function(sampler) namesOnlyData(sampler$data))
+  new <- lapply(seq_along(samplers), function(i) {
+    held <- samplers[[i]]$dataHeld
+    new <- newPredictors(
+      samplers[[i]],
+      held,
+      computedReads(held, columnIndices[i])
+    )
+    new$old <- waitingColumn(held, columnIndices[i])
+    new
+  })
   holdInterrupts({
     installed <- .Call(
       C_dbarts_bartcore_updatePredictorPerObservationJointly,
@@ -103,21 +113,18 @@ updatePredictorPerObservationJointly <- function(
     # reference - each sampler merges its own slice of the shared installed
     # mask into its old column
     for (i in seq_along(samplers)) {
-      if (any(installed)) {
-        putNewPredictors(
-          samplers[[i]],
-          absorbPredictors(
-            samplers[[i]]$dataHeld,
-            installPredictorColumns(
-              dataPredictors(samplers[[i]]$data),
-              installed,
-              columnIndices[i],
-              x[installed]
-            ),
-            columnIndices[i]
+      if (!identical(new[[i]]$old[installed], x[installed])) {
+        new[[i]]$data <- absorbPredictors(
+          new[[i]]$data,
+          installPredictorColumns(
+            dataPredictors(samplers[[i]]$data),
+            installed,
+            columnIndices[i],
+            x[installed]
           ),
           columnIndices[i]
         )
+        putNewPredictors(samplers[[i]], new[[i]])
       }
       recordMissingSeen(samplers[[i]], ptrs[[i]])
     }

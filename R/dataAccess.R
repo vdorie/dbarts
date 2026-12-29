@@ -601,8 +601,8 @@ engineColumn <- function(frame, layout, j) {
   if (is.factor(column)) column else as.double(column)
 }
 
-## The values of the engine's dense column j, one that waits to be written among
-## them (deferColumns), a factor as its codes.
+## The values of the engine's column j, one that waits to be written among them
+## (deferColumns), a factor as its codes.
 waitingColumn <- function(data, j) {
   pending <- data@pending
   layout <- data@layout
@@ -612,6 +612,14 @@ waitingColumn <- function(data, j) {
     pending$whole[, j]
   } else if (identical(layout$kind, "columns")) {
     .subset2(data@model.frame, layout$names[j])
+  } else if (identical(layout$kind, "matrix")) {
+    .subset2(data@model.frame, layout$column)[, j]
+  } else if (layout$rest$map[j] < 0L) {
+    stored <- sparseBlockColumn(data@x.sparse, -layout$rest$map[j], 0)
+    reference <- layout$rest$sparseReference[-layout$rest$map[j]]
+    values <- rep(if (is.na(reference)) 0 else reference, nrow(data@x.sparse))
+    values[stored$i + 1L] <- stored$x
+    values
   } else {
     engineColumn(data@model.frame, layout, j)
   }

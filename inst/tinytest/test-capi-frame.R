@@ -804,6 +804,15 @@ sampler$model <- own
 expect_identical(fixedSigmaOf(sampler), 1)
 expect_identical(fixedSigmaOf(sampler$copy()), 1)
 
+# an offset set through the header is not lost when the predictors change under
+# test rows that follow them
+for (how in list(TRUE, "partial")) {
+  sampler <- make(y ~ a + b, d, offset = z / 10, test = at(a = a + 1))
+  CALL("capi_set_offset", sampler$getPointer(), as.double(1:n), FALSE)
+  invisible(sampler$setPredictor(rev(d$b), "b", forceUpdate = how))
+  expect_identical(dbarts:::dataOffset(sampler$data), as.double(1:n))
+}
+
 # the state a sampler captures at its first read goes with the sigma of then
 sampler <- makeFixed(updateState = TRUE)
 setFlatSigma(sampler, 2)
