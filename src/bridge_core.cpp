@@ -860,10 +860,12 @@ void refuseTestMissingness(
     const char* caller) {
   bartcore::PredictorSourceColumns columns(source, columnTypes);
   for (size_t j = 0; j < source.numColumns; ++j) {
-    bartcore::PredictorSourceColumnReader column = columns.column(j);
-    bool anyMissing = false;
-    for (size_t i = 0; !anyMissing && i < source.numRows; ++i)
-      anyMissing = bartcore::isNA(column.at(i));
+    const bool anyMissing =
+      bartcore::withColumnCells(columns.column(j), [&](auto cells) {
+        for (size_t i = 0; i < source.numRows; ++i)
+          if (cells.missing(cells.at(i))) return true;
+        return false;
+      });
     if (anyMissing && !trainingHadMissing(j))
       refuse(DBARTS_INVALID_ARGUMENT,
              "%s: test column %lu (counted from 0) has missing values but "

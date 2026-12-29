@@ -791,13 +791,16 @@ static void testMappedSourceReplay() {
     Replay out{std::vector<std::uint32_t>(flat.size()),
                std::vector<double>(numRows, 0.0),
                std::vector<double>(numRows, 0.0)};
-    const FlatCovariates<Columns> u{source, covariates, means, sds, 2};
+    std::vector<double> u(numRows * 2);
+    for (size_t j = 0; j < 2; ++j)
+      standardizeColumn(source.column(covariates[j]), numRows, means[j], sds[j],
+                        2, u.data() + j);
     const std::span<const FlatNode> nodes(flat.data(), flat.size());
     countFlatRows(FlatTree{nodes, masks}, source, numRows, out.counts.data());
     replayConstantLeaves(FlatTree{nodes, masks}, source, numRows,
                          Add{out.scalar.data()});
-    replayLinearLeaves(FlatTree{nodes, masks, slopes}, u, numRows,
-                       Add{out.linear.data()});
+    replayLinearLeaves(FlatTree{nodes, masks, slopes}, source, u.data(),
+                       std::size_t(2), numRows, Add{out.linear.data()});
     return out;
   };
   auto replay = [&](const auto& source) {

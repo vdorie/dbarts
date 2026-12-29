@@ -298,12 +298,11 @@ const Taker leafMaps{"leaf maps", pathCounts<LeafMap>};
 const Taker testRows{"test rows", pathCounts<TestLeafMap>};
 const Taker codes{"codes", pathCounts<CodeBlock>};
 const Taker flatTrees{"flattened trees", pathCounts<FlatTree>};
-const Taker newRows{"new rows", pathCounts<PredictorSourceColumnReader>};
 
 const Taker* const leafTakers[] = {&constantLeaves, &monotoneLeaves,
                                    &linearLeaves, &varianceLeaves};
-const Taker* const otherTakers[] = {&leafMaps, &testRows, &codes, &flatTrees,
-                                    &newRows};
+const Taker* const otherTakers[] = {&leafMaps, &testRows, &codes,
+                                    &flatTrees};
 
 const Taker& leavesOf(const Cell& cell) {
   switch (cell.leaf) {
@@ -341,13 +340,9 @@ SlowWay slowWays[] = {
   {linearLeaves, Path::splitListed,
    "not built yet: a linear leaf's sums of a split taken where its rows lie"},
   {linearLeaves, Path::covariatesCountedByRow,
-   "a loop that sums a leaf's rows is compiled for each number of covariates, "
-   "so they end at some one",
+   "a loop that sums or fits a leaf's rows is compiled for each number of "
+   "covariates, so they end at some one",
    [](const Cell& cell) { return cell.numCovariates() > 4; }},
-  {newRows, Path::flatCellLookedUp,
-   "not built yet: covariates read by the storage of their columns where "
-   "others are sparse or come as codes",
-   [](const Cell& cell) { return cell.numCovariates() > 0; }},
 };
 
 /// Fails for each slow way that was taken and slowWays does not list for the
@@ -358,7 +353,6 @@ bool tookListedWaysAlone(const Cell& cell, const std::string& name) {
     {Path::covariatesCountedByRow, "asked at a row how many covariates it has"},
     {Path::splitListed, "scored a split by listing its rows"},
     {Path::leafMapWide, "used a map of four bytes a row"},
-    {Path::flatCellLookedUp, "read a cell of a prediction by itself"},
     {Path::codeLookedUp, "looked up a row's code by itself"}};
   bool listedAlone = true;
   const auto ask = [&](const Taker& by) {
@@ -376,7 +370,7 @@ bool tookListedWaysAlone(const Cell& cell, const std::string& name) {
     }
   };
   for (const Taker* taker : leafTakers) ask(*taker);
-  for (const Taker* taker : {&leafMaps, &codes, &newRows}) ask(*taker);
+  for (const Taker* taker : {&leafMaps, &codes}) ask(*taker);
   return listedAlone;
 }
 
@@ -467,7 +461,7 @@ bool holdsRules(const Cell& cell, const SamplerStateData& state) {
 }
 
 /// Predicts rows from one sampler and holds each tree it replays to parting
-/// them once a split, all together, and to reading a covariate of a row once.
+/// them once a split, all together.
 class PredictionCheck {
 public:
   PredictionCheck(const Cell& cell, SamplerBase& sampler,
@@ -478,7 +472,6 @@ public:
     for (const ForestStateData& forest : chain.forests) {
       const auto& replayed = cell.weighted ? forest.savedTrees : forest.trees;
       numMeanSplits_ += numSplits(replayed);
-      numCovariateCells_ += replayed.size() * numRows * cell.numCovariates();
     }
     numVarianceSplits_ =
       numSplits(cell.weighted ? chain.savedVarianceTrees : chain.varianceTrees);
@@ -510,15 +503,12 @@ private:
     check(numSplitsReplayed > 0 &&
             flatTrees.taken(Path::flatRowsParted) == numSplitsReplayed,
           (name + ": the rows are parted once a split").c_str());
-    check(newRows.taken(Path::flatCellLookedUp) <= numCovariateCells_,
-          (name + ": no cell is read by itself but a covariate's").c_str());
   }
 
   const Cell& cell_;
   SamplerBase& sampler_;
   std::vector<double> fits_;
   std::size_t numMeanSplits_ = 0, numVarianceSplits_ = 0;
-  std::size_t numCovariateCells_ = 0;
 };
 
 /// Runs a cell and holds its sweeps and its predictions to the quick ways.

@@ -612,15 +612,12 @@ Notes on single workflows:
     keeps lists of its trees' rows, moves them to score a birth or a new rule of
     a leaf's parent, and sums its leaves after the residual (S7f). S7h turns the monotone and the
     several-forest cells refused in single precision into fits.
-  - Those that a board item is for: `predict` with linear leaves asks how a
-    covariate is stored at every cell where other columns are sparse or a
-    factor's come as codes; and a linear leaf's predictions read the number of
-    covariates at each row, which nothing counts.
   - Those that stay: linear leaves list the rows of the leaves a move proposes,
     of every leaf in the first sweep and in each sweep of a logistic fit, whose
     cross-products are not held, of one below the switch to the square-root
     factor, and of leaves past the 256 MB budget; and a linear leaf past 4
-    covariates reads their number at each row in its sums and its fits.
+    covariates reads their number at each row in its sums and its fits, those of
+    test rows and of predictions included.
 - lint: tools/check-engine-shapes.R holds a few patterns of the engine's
   sources, those a second copy of a loop would bring back, to the files where
   each belongs, and plants a line for each to show that it is caught.

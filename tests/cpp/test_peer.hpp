@@ -300,11 +300,12 @@ struct TestPeer {
       for (std::size_t t = 0; t < forest.numTrees; ++t, ++k)
         for (std::size_t i = 0; i < total.size(); ++i) {
           const std::size_t leaf = routed[k][i];
-          if constexpr (L::hasVectorParams)
-            total[i] += forest.leaf.fitForTestObservation(
-              forest.paramsByTree[t].data() + leaf * forest.leaf.numParams(),
-              i);
-          else if constexpr (Chain<L, R>::leafIsConstant)
+          if constexpr (L::hasVectorParams) {
+            const std::size_t q = forest.leaf.numCovariates_;
+            const double* params = forest.paramsByTree[t].data() + leaf * (q + 1);
+            total[i] += newRowFit(params[0], params + 1,
+                                  forest.leaf.uTest_.data() + i * q, q);
+          } else if constexpr (Chain<L, R>::leafIsConstant)
             total[i] += forest.muByTree[t][leaf];
         }
       if (total != forest.totalTestFits) return false;

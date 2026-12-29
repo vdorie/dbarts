@@ -1,14 +1,25 @@
 #ifndef TESTS_CPP_ROWED_TREE_HPP
 #define TESTS_CPP_ROWED_TREE_HPP
 
-// A tree built outside a sampler, for the files that take the data and tree
-// layers alone as well as those that take common.hpp.
+// A tree built outside a sampler and a borrowed column read a row at a time,
+// for the files that take the data and tree layers alone as well as those that
+// take common.hpp.
 
 #include <algorithm>
+#include <cmath>
 #include <optional>
 #include <vector>
 
 #include <bartcore/tree_rows.hpp>
+
+/// Row \p i of a borrowed column as a double, NaN where it is missing.
+inline double cellOf(const bartcore::PredictorSourceColumnReader& column,
+                     std::size_t i) {
+  return bartcore::withColumnCells(column, [i](auto cells) {
+    const auto cell = cells.at(i);
+    return cells.missing(cell) ? std::nan("") : static_cast<double>(cell);
+  });
+}
 
 /// Room for trees over \p numRows rows to move them in: one RowScratch, lent to
 /// every tree a test builds.

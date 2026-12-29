@@ -7,21 +7,37 @@
 
 #include "compiler.hpp"
 #include "rowpass.hpp"
+#include "rowtest.hpp"
 
 /// \file
-/// What a linear leaf sums over its rows, as consumers of a pass (rowpass.hpp):
-/// U'Wz, and U'WU too where that is asked for, u being a row's covariates after
-/// a leading 1.
+/// The covariates of linear leaves as their loops read them, a row's fit, and
+/// what a leaf sums over its rows, as consumers of a pass (rowpass.hpp): U'Wz,
+/// and U'WU too where that is asked for, u being a row's covariates after a
+/// leading 1.
 ///
 /// A leaf has one sum a quantity, which takes its rows in ascending order, each
-/// row's w u_a, rounded, times z or u_b by addProduct(). Both consumers do that,
-/// over the rows of one leaf or over those of a whole tree, so a leaf's sums are
-/// the same to the bit whichever takes them.
+/// row's w u_a, rounded, times z or u_b by addProduct(). Both consumers do
+/// that, over the rows of one leaf or over those of a whole tree, so a leaf's
+/// sums are the same to the bit whichever takes them.
 ///
 /// Both fix a batch of one row: the sums of a row are more than there are
 /// registers for four rows of them.
 
 namespace bartcore {
+
+/// Writes the first \p numRows values of a covariate's \p column, a reader
+/// withColumnCells() takes, to every \p stride th of \p out, standardized; a
+/// missing one is at the mean, zero.
+template <typename Column>
+void standardizeColumn(const Column& column, std::size_t numRows, double mean,
+                       double sd, std::size_t stride, double* out) {
+  withColumnCells(column, [&](auto cells) {
+    for (std::size_t i = 0; i < numRows; ++i) {
+      const auto cell = cells.at(i);
+      out[i * stride] = cells.missing(cell) ? 0.0 : (cell - mean) / sd;
+    }
+  });
+}
 
 /// The rows of a linear leaf's sums.
 struct LinearRows {
@@ -33,10 +49,10 @@ struct LinearRows {
   }
 };
 
-/// The sums of \p numLanes leaves that read \p q covariates, for a pass to hold
-/// in registers: an add to a sum in memory waits for the add before it to be
-/// written and read again. U'WU is summed for one leaf at a time, there being no
-/// registers for more.
+/// The sums of \p numLanes leaves that read \p q covariates, for a pass to
+/// hold in registers: an add to a sum in memory waits for the add before it to
+/// be written and read again. U'WU is summed for one leaf at a time, there
+/// being no registers for more.
 template <std::size_t q, std::size_t numLanes, bool withCrossproduct>
 struct LinearLanes {
   static_assert(numLanes == 1 || !withCrossproduct);
@@ -80,8 +96,8 @@ struct LaneOfLeaf {
 };
 
 /// Adds a row to the lane of its leaf and 0 to the others, which changes no
-/// value: at most the sign of a sum that is 0. A response that is not finite spoils them
-/// all.
+/// value: at most the sign of a sum that is 0. A response that is not finite
+/// spoils them all.
 template <std::size_t q, std::size_t numLanes, bool withCrossproduct,
           typename LanesOf>
 struct AddToLanes {
@@ -172,11 +188,11 @@ struct AddToSlots {
 /// intercept and then each slope's term added in order. Count is as AddToSlots
 /// has it.
 ///
-/// The covariates are read as elements of their vector, as those of the test
-/// rows are, and not through a pointer. Where multiply-adds may be contracted
-/// within an expression, GCC contracts the one below for a covariate read
-/// through a pointer and not for one read from the vector, so a pointer would
-/// round the fits another way and move the draws of the reference build.
+/// The covariates are read as elements of their vector and not through a
+/// pointer. Where multiply-adds may be contracted within an expression, GCC
+/// contracts the one below for a covariate read through a pointer and not for
+/// one read from the vector, so a pointer would round the fits another way and
+/// move the draws of the reference build.
 template <typename Count, typename LeafOf>
 struct LinearFit {
   const double* paramsByNode;  // an intercept and a slope a covariate, a node
@@ -193,6 +209,21 @@ struct LinearFit {
     return result;
   }
 };
+
+/// The fit of a row no draw reads, one of the test rows or of a prediction's,
+/// from its leaf's \p intercept and \p slopes and its own \p covariates. Its
+/// terms are added in order by addProduct(), so a row has one fit whichever
+/// loop forms it. Count is as AddToSlots has it.
+template <typename Count>
+BARTCORE_ALWAYS_INLINE double newRowFit(double intercept, const double* slopes,
+                                        const double* covariates,
+                                        Count numCovariates) {
+  const std::size_t q = numCovariates;
+  double result = intercept;
+  for (std::size_t j = 0; j < q; ++j)
+    result = addProduct(result, slopes[j], covariates[j]);
+  return result;
+}
 
 }  // namespace bartcore
 

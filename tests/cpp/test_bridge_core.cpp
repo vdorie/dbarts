@@ -515,7 +515,7 @@ void testTranslatedCells() {
   bool matches = view.numRows == 3 && view.numColumns == 4;
   for (std::size_t j = 0; j < 4; ++j)
     for (std::size_t i = 0; i < 3; ++i) {
-      double cell = columns.column(j).at(i);
+      double cell = cellOf(columns.column(j), i);
       matches = matches && (std::isnan(expected[j][i])
                               ? std::isnan(cell) : cell == expected[j][i]);
     }

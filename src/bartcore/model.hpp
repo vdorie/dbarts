@@ -96,7 +96,7 @@ concept VectorLeafModel = RowScoredLeafModel<L> && L::hasVectorParams &&
     { leaf.endTreeDraw() } -> std::same_as<void>;
     { leaf.drawFromPrior(rng, d, out) } -> std::same_as<void>;
     { leaf.setFits(v, LeafOfRow<ByteLeaf>{}, out) } -> std::same_as<void>;
-    { leaf.fitForTestObservation(v, i) } -> std::same_as<double>;
+    leaf.withTestFits(i, [](const auto&) {});
     { leaf.drewInaccurateLeaf() } -> std::same_as<bool>;
     { mutableLeaf.clearInaccurateLeaves() } -> std::same_as<void>;
   };
@@ -2989,9 +2989,8 @@ struct LinearGaussianLeaf {
       means_[j] = moments.center;
       sds_[j] = moments.scale;
       fromAllRows_[j] = moments.fromAllRows ? 1 : 0;
-      for (std::size_t i = 0; i < numObservations_; ++i)
-        u_[i * numColumns + j] =
-          isNA(column[i]) ? 0.0 : (column[i] - means_[j]) / sds_[j];
+      standardizeColumn(DenseColumnReader{column}, numObservations_, means_[j],
+                        sds_[j], numColumns, u_.data() + j);
     }
     rebuildTestCovariates(data);
   }
@@ -3004,12 +3003,10 @@ struct LinearGaussianLeaf {
   void regatherTrainingCovariates(const ColumnStore& data) {
     heldSums_.clear();
     std::vector<double> scratch;
-    for (std::size_t j = 0; j < numCovariates_; ++j) {
-      const double* column = data.rawColumn(columns_[j], scratch);
-      for (std::size_t i = 0; i < numObservations_; ++i)
-        u_[i * numCovariates_ + j] =
-          isNA(column[i]) ? 0.0 : (column[i] - means_[j]) / sds_[j];
-    }
+    for (std::size_t j = 0; j < numCovariates_; ++j)
+      standardizeColumn(DenseColumnReader{data.rawColumn(columns_[j], scratch)},
+                        numObservations_, means_[j], sds_[j], numCovariates_,
+                        u_.data() + j);
   }
 
   /// Drops the held sums when U'WU's other inputs change: the case
@@ -3023,15 +3020,43 @@ struct LinearGaussianLeaf {
   /// whenever the store's test data changes.
   void rebuildTestCovariates(const ColumnStore& data) {
     numTestObservations_ = data.numTestObservations;
-    uTest_.assign(numTestObservations_ * numCovariates_, 0.0);
+    uTest_.resize(numTestObservations_ * numCovariates_);
     if (numTestObservations_ == 0) return;
     std::vector<double> scratch;
-    for (std::size_t j = 0; j < numCovariates_; ++j) {
-      const double* column = data.rawTestColumn(columns_[j], scratch);
-      double* u = uTest_.data() + j * numTestObservations_;
-      for (std::size_t i = 0; i < numTestObservations_; ++i)
-        u[i] = isNA(column[i]) ? 0.0 : (column[i] - means_[j]) / sds_[j];
-    }
+    for (std::size_t j = 0; j < numCovariates_; ++j)
+      standardizeColumn(
+        DenseColumnReader{data.rawTestColumn(columns_[j], scratch)},
+        numTestObservations_, means_[j], sds_[j], numCovariates_,
+        uTest_.data() + j);
+  }
+
+  /// The most covariates that loops are compiled for the number of.
+  static constexpr std::size_t maxFixedCovariates = 4;
+
+  /// Calls use(count), count being the number of covariates: a
+  /// std::integral_constant where loops are compiled for it, and otherwise a
+  /// std::size_t.
+  template <typename Use>
+  void withCovariateCount(const Use& use) const {
+    const bool isFixed = [&]<std::size_t... lane>(std::index_sequence<lane...>) {
+      return ((numCovariates_ == lane + 1 &&
+               (use(std::integral_constant<std::size_t, lane + 1>{}), true)) ||
+              ...);
+    }(std::make_index_sequence<maxFixedCovariates>{});
+    if (isFixed) return;
+    BARTCORE_COUNT_PATH(LinearGaussianLeaf, Path::covariatesCountedByRow);
+    use(numCovariates_);
+  }
+
+  /// Writes the covariates of the first \p numRows rows of \p x, columns as a
+  /// replay reads them, to \p u, standardized and row after row.
+  template <typename Columns>
+  void standardizeRows(const Columns& x, std::size_t numRows,
+                       std::vector<double>& u) const {
+    u.resize(numRows * numCovariates_);
+    for (std::size_t j = 0; j < numCovariates_; ++j)
+      standardizeColumn(x.column(columns_[j]), numRows, means_[j], sds_[j],
+                        numCovariates_, u.data() + j);
   }
 
   /// Writes every training row's fit in one tree to \p fits, \p leafOf(i) being
@@ -3046,11 +3071,21 @@ struct LinearGaussianLeaf {
     });
   }
 
-  double fitForTestObservation(const double* params, std::size_t i) const {
-    double result = params[0];
-    for (std::size_t j = 0; j < numCovariates_; ++j)
-      result += params[j + 1] * uTest_[i + j * numTestObservations_];
-    return result;
+  /// Calls use(fitOf), fitOf(paramsByNode, leafOf) being a tree's fit by test
+  /// row, counted from test row \p begin, as leafOf is; its arguments are
+  /// otherwise as setFits() has them.
+  template <typename Use>
+  void withTestFits(std::size_t begin, const Use& use) const {
+    withCovariateCount([&](auto count) {
+      const double* const covariates = uTest_.data() + begin * numCovariates_;
+      use([=](const double* paramsByNode, auto leafOf) {
+        return [=](std::size_t i) BARTCORE_ALWAYS_INLINE {
+          const std::size_t q = count;
+          const double* const params = paramsByNode + leafOf(i) * (q + 1);
+          return newRowFit(params[0], params + 1, covariates + i * q, count);
+        };
+      });
+    });
   }
 
   /// Opens the turn of \p tree, whose \p leaves have the rows \p leafOf(i)
@@ -3407,27 +3442,9 @@ private:
   static constexpr std::size_t sumsBudgetBytes =
     static_cast<std::size_t>(256) << 20;
 
-  /// The most covariates that loops are compiled for the number of.
-  static constexpr std::size_t maxFixedCovariates = 4;
-
   /// Whether a count withCovariateCount() gives is known as loops are compiled.
   template <typename Count>
   static constexpr bool isFixedCount = !std::is_same_v<Count, std::size_t>;
-
-  /// Calls use(count), count being the number of covariates: a
-  /// std::integral_constant where loops are compiled for it, and otherwise a
-  /// std::size_t.
-  template <typename Use>
-  void withCovariateCount(const Use& use) const {
-    const bool isFixed = [&]<std::size_t... lane>(std::index_sequence<lane...>) {
-      return ((numCovariates_ == lane + 1 &&
-               (use(std::integral_constant<std::size_t, lane + 1>{}), true)) ||
-              ...);
-    }(std::make_index_sequence<maxFixedCovariates>{});
-    if (isFixed) return;
-    BARTCORE_COUNT_PATH(LinearGaussianLeaf, Path::covariatesCountedByRow);
-    use(numCovariates_);
-  }
 
   LinearRows linearRows(const double* weights) const {
     return {u_.data(), weights};
@@ -3550,7 +3567,7 @@ private:
   std::vector<double> means_, sds_;
   std::vector<std::uint8_t> fromAllRows_;
   std::vector<double> u_;      // standardized, row-major n x q
-  std::vector<double> uTest_;  // standardized, column-major numTest x q
+  std::vector<double> uTest_;  // standardized, row-major numTest x q
   // Each leaf's sums. The covariates and the weights they were taken over are
   // fixed for as long as they are kept: both regathers and
   // invalidateStatistics() empty it.
@@ -3564,7 +3581,7 @@ private:
   // Node-statistic scratch sized at initialize, (q + 1)^2, q + 1 and q + 1,
   // the last M's diagonal during a draw below the switch: no cap on q, so it
   // cannot live on the stack. Touched only on the owning chain's thread, as
-  // heldSums_ is; the test-row replay reads fitForTestObservation, which needs
+  // heldSums_ is; the test rows are fitted by withTestFits(), which needs
   // none.
   mutable std::vector<double> crossproductScratch_ = std::vector<double>(1),
     projectionScratch_ = std::vector<double>(1),

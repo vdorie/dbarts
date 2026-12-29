@@ -16,6 +16,7 @@
 #include <misc/stddef.h>
 
 #include "data.hpp"
+#include "linear_sums.hpp"
 #include "paths.hpp"
 #include "rowpass.hpp"
 #include "rowtest.hpp"
@@ -2174,39 +2175,22 @@ void replayConstantLeaves(const FlatTree& tree, const Columns& x,
   });
 }
 
-/// The columns a leaf takes as covariates, read off a predictor source and
-/// standardized by the training constants; a missing one is at the mean, zero.
-template <typename Columns>
-struct FlatCovariates {
-  const Columns& x;
-  const size_t* columns;
-  const double* means;
-  const double* sds;
-  size_t count;
-
-  double at(size_t row, size_t j) const {
-    const double value = x.column(columns[j]).at(row);
-    return isNA(value) ? 0.0 : (value - means[j]) / sds[j];
-  }
-};
-
 /// replayConstantLeaves() for linear leaves: a row's fit is its leaf's
-/// intercept, the record's value, plus the leaf's slopes, covariates.count of
-/// them a leaf in pre-order in the side channel, dotted with its covariates.
-template <typename Columns, typename Combine>
-void replayLinearLeaves(const FlatTree& tree,
-                        const FlatCovariates<Columns>& covariates,
+/// intercept, the record's value, plus the leaf's slopes, \p numCovariates of
+/// them a leaf in pre-order in the side channel, dotted with its \p covariates,
+/// which are standardized and row after row. Count is as AddToSlots has it.
+template <typename Columns, typename Count, typename Combine>
+void replayLinearLeaves(const FlatTree& tree, const Columns& x,
+                        const double* covariates, Count numCovariates,
                         size_t numRows, const Combine& combine) {
-  const size_t numSlopes = covariates.count;
-  routeFlatRows(tree, covariates.x, numRows,
+  routeFlatRows(tree, x, numRows,
                 [&](FlatPlace leaf, const index_t* rows, size_t count) {
     const double intercept = tree.nodes[leaf.node].value;
-    const double* slopes = tree.sideChannel.data() + leaf.leaf * numSlopes;
-    combine([&](size_t row) {
-      double fit = intercept;
-      for (size_t j = 0; j < numSlopes; ++j)
-        fit += slopes[j] * covariates.at(row, j);
-      return fit;
+    const double* const slopes =
+      tree.sideChannel.data() + leaf.leaf * numCovariates;
+    combine([=](size_t row) {
+      return newRowFit(intercept, slopes, covariates + row * numCovariates,
+                       numCovariates);
     }, rows, count);
   });
 }
