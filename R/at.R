@@ -345,7 +345,8 @@ keptValues <- function(data, forests = list()) {
 plainPredictors <- function(data) {
   variables <- as.list(attr(predictorAttr(data, "terms"), "variables"))[-1L]
   c(
-    as.character(variables[vapply(variables, is.name, NA)]),
+    # one by one: of a list, as.character() keeps the backticks of a name
+    vapply(variables[vapply(variables, is.name, NA)], as.character, ""),
     sparsePredictorNames(data)
   )
 }

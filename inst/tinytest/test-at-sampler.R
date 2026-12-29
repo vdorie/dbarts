@@ -645,6 +645,20 @@ for (name in names(designs)) {
     expect_identical(keeps(s), "x", info = name)
   }
 }
+# a predictor whose name needs backticks is a column like any other
+odd <- transform(d, w = NULL)
+odd[["odd name"]] <- d$w
+above <- at(z = as.integer(`odd name` > 1))
+for (standing in c(TRUE, FALSE)) {
+  s <- sampler(y ~ `odd name` + z, if (standing) above, data = odd)
+  expect_null(keeps(s))
+  s$setPredictor(rev(d$w), "odd name", forceUpdate = TRUE)
+  if (!standing) {
+    s$setTestPredictor(above)
+  }
+  expect_equal(testRows(s)[, "odd name"], rev(d$w))
+  expect_equal(testRows(s)[, "z"], as.numeric(rev(d$w) > 1))
+}
 # weights that are a variable are not that variable once they are set
 for (weights in list(quote(w), quote(w * 1))) {
   s <- eval(bquote(dbarts(y ~ log(w) + z, d, weights = .(weights))))
