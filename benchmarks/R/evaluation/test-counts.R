@@ -251,6 +251,29 @@ S <- 200000L
 s <- scoreForecast(matrix(log(3), S, 1L), Inf, 5, 1L)
 near(s$crps, sum((ppois(0:100, 3) - (0:100 >= 5))^2), 0.01)
 
+# a count given a probability of 0 has the least a double holds, or the lowest
+# the forecast gave another count if that is less
+least <- log(.Machine$double.xmin)
+near(aboveZero(c(-2, -Inf)), c(-2, least))
+near(aboveZero(c(-2, -9000, -Inf)), c(-2, -9000, -9000))
+near(aboveZero(c(-Inf, -Inf)), c(least, least))
+zeroFit <- function(d, args, seed, length) {
+  n <- NROW(d$yNew)
+  list(
+    f = array(rep(c(0, -800), 4L * c(n - 1L, 1L)), c(1L, 4L, n)),
+    shape = array(1, c(1L, 4L, 1L)),
+    chains = FALSE
+  )
+}
+s <- scoreCounts(
+  list(yNew = c(1, 3), shape = NA),
+  zeroFit(list(yNew = 1:2)),
+  1L
+)
+near(s$metrics[["logScore"]], (log(1 / 4) + least) / 2)
+near(s$metrics[["zeros"]], 1)
+holds(length(notFinite(s$metrics)) == 0L)
+
 # the true distribution as a fit: no error, full coverage, no divergence
 d <- countProblems$`grid-8-2`$make(1L, 1L, full)
 d$x <- as.data.frame(d$x)
@@ -451,6 +474,18 @@ for (end in e[3:4]) {
   gap <- x^2 - exp(2 * end) * y^2
   near(abs(mean(gap) / (sd(gap) / sqrt(200))), qt(togetherAt(75), 199), 1e-6)
 }
+# its error, to first order: that of another 4,000 studies' log ratios
+made <- withSeed(
+  12L,
+  replicate(4000L, {
+    y <- rnorm(200L)
+    x <- 0.7 * y + rnorm(200L, 0, 0.7)
+    rootRatioWithError(x, y, 0.975)[1:2]
+  })
+)
+near(mean(made[2L, ]) / sd(made[1L, ]), 1, 0.05)
+e <- rootRatioWithError(1:3, 1:3, 0.975)
+holds(is.na(e[["error"]]) && is.na(e[["lo"]]))
 # one large error rules the reference: the interval has no bound
 e <- rootRatioOver(rep(1, 77L), rep(c(10, 0), c(1L, 76L)), at = togetherAt(75))
 holds(all(is.infinite(e[3:4])))
@@ -510,9 +545,25 @@ holds(cover(0.95, near95, 0.92, c(0.88, 0.96)) == "apart")
 # both too low, or both too high: the farther
 holds(cover(0.85, c(0.82, 0.88), 0.90, low) == "worse")
 holds(cover(1, c(0.99, 1), 0.97, c(0.96, 0.98)) == "worse")
-# one too little and the other too much, however far
+# on either side of 95, however far, and whatever their own intervals hold
 holds(cover(0.90, low, 0.98, c(0.97, 0.99)) == "opposite")
 holds(cover(0.99, c(0.98, 1), 0.93, c(0.92, 0.94)) == "opposite")
+holds(cover(0.94, near95, 0.98, c(0.97, 0.99)) == "opposite")
+holds(cover(0.90, low, 0.96, near95) == "opposite")
+sides <- row("cover", -0.04, -0.05, -0.03, 0.94, 0.98, near95, c(0.97, 0.99))
+sides$word <- wordOf(sides)
+text <- paste(pairText(sides), collapse = " ")
+holds(grepl("No word is given on A's intervals where", text))
+holds(grepl(
+  "covering 94 percent against 98 (difference -4",
+  text,
+  fixed = TRUE
+))
+holds(grepl(
+  "Coverage of f, points from 95",
+  printed(measureTable(sides, "cover"))
+))
+holds(grepl(" -1.0 +[+]3.0 +-4.0 ", printed(measureTable(sides, "cover"))))
 # its words: both coverages, the interval, and never "no difference"
 apart <- row(
   "cover",
@@ -648,7 +699,6 @@ results <- data.frame(
 )
 text <- paste(chainsText(results, "A", "default"), collapse = " ")
 holds(says("by 4 percent of the new rows under A and 3 under the default."))
-holds(says("So the chains, not only the model, may have shaped this."))
 holds(!grepl("longer", text))
 results$f.missed <- 0
 holds(length(chainsText(results, "A", "default")) == 1L)
@@ -662,13 +712,11 @@ for (part in c("rhat", "bulk", "tail")) {
 }
 text <- paste(chainsText(results, "A", "default"), collapse = " ")
 holds(says("by 100 percent of the shapes under A and 0 under the default"))
-holds(says("may have shaped this"))
 holds(!grepl("fixed", printed(chainsTable(results, "poisson"))))
 arms$A <- arm(fixed = "shape", kinds = "counts")
 text <- paste(chainsText(results, "A", "default"), collapse = " ")
 holds(says("by 0 percent of the shapes under the default."))
 holds(says("The shape is held fixed under A."))
-holds(!says("may have shaped this"))
 text <- printed(chainsTable(results, "poisson"))
 holds(says("poisson A shape fixed") && says("poisson default shape"))
 arms$A <- NULL
@@ -810,10 +858,11 @@ of <- all$problem == "contest-quick" & all$arm != "again"
 all$ratio.cover[of] <- as.numeric(all$arm[of] == "default")
 text <- report(all, NULL, "quick", "made-up")
 holds(says(paste(
-  "worse's intervals of the average rate ratio did worse in contest,",
-  "three shapes, covering 0 percent against 100 (difference -100 in every set)"
+  "No word is given on worse's intervals of the average rate ratio where one",
+  "version covered less than 95 percent and the other more: in contest, three",
+  "shapes, covering 0 percent against 100 (difference -100 in every set)"
 )))
-holds(says("-100.0  the same in every set  worse"))
+holds(says("-95.0  +5.0  -100.0  the same in every set  either side of 95"))
 e <- function(d) sameInAll(meanOver(d), d, 0.975)[c("lo", "hi")]
 near(e(rep(-0.02, 25L)), c(-0.02, -0.02))
 holds(all(is.na(e(rep(0, 25L)))))
@@ -852,6 +901,101 @@ text <- report(f, rates, "quick", "made-up")
 holds(says("few (0.2, 0.3)  again  2 of 25  it broke"))
 holds(says("Where both finished"))
 holds(grepl("few \\(0[.]2, 0[.]3\\) +error +again less default +23", text))
+
+# A failed fit may make a version worse, never better. Here the constant rate is
+# far better than either version in the setting where it stands in: whichever
+# version failed, no word favors it, and one against it stays.
+few <- q$problem == "few-0.2-0.3"
+madeWith <- function(arm, rmse, logScore) {
+  f <- q
+  failed <- few & f$arm == arm & f$rep <= 20L
+  f$status[failed] <- "it broke"
+  rates <- f[failed, ]
+  rates$arm <- "rate"
+  rates$status <- "ok"
+  rates[c("rmse", "logScore")] <- list(rmse, logScore)
+  list(f = f, rates = rates)
+}
+wordsOf <- function(made, arm) {
+  d <- NULL
+  text <<- printed(d <- countsReport(made$f, made$rates, "quick", "made-up"))
+  d <- d[d$arm == arm & d$setting == "few-0.2-0.3", ]
+  d[match(c("error", "score"), d$measure), c("word", "first", "finished")]
+}
+w <- wordsOf(madeWith("again", 0.01, 5), "again")
+holds(all(w$first == "better" & w$finished == "none" & w$word == "withheld"))
+holds(says(paste(
+  "No word is given on the difference in error in few (0.2, 0.3), where failed",
+  "fits would have helped a version."
+)))
+holds(says(paste(
+  "With the constant rate for failed fits, and then where both finished, the",
+  "words differ on the error of f in few (0.2, 0.3) (better; no difference",
+  "detected); and the log score in few (0.2, 0.3) (better; no difference"
+)))
+w <- wordsOf(madeWith("default", 0.01, 5), "again")
+holds(all(w$first == "worse" & w$word == "withheld"))
+w <- wordsOf(madeWith("again", 9, -9), "again")
+holds(all(w$word == "worse" & w$finished == "none"))
+w <- wordsOf(madeWith("default", 9, -9), "again")
+holds(all(w$word == "better" & w$finished == "none"))
+holds(says("the words differ on the error of f in few (0.2, 0.3)"))
+# nothing failed, nothing is checked
+w <- wordsOf(list(f = q, rates = NULL), "again")
+holds(all(is.na(w$finished)) && !says("words differ"))
+# nor better than nothing: with one pair finished there is no word to agree with
+made1 <- madeWith("again", 0.01, 5)
+made1$f$status[few & made1$f$arm == "again" & made1$f$rep > 1L] <- "it broke"
+made1$rates <- q[few & q$arm == "again", ]
+made1$rates[c("arm", "rmse")] <- list("rate", 0.01)
+holds(wordsOf(made1, "again")$finished[1L] == "unresolved")
+holds(says("few (0.2, 0.3) error again less default 0 under two pairs"))
+# the mean over the grid too, which is printed and said
+f <- full22
+failed <- f$arm == "again" & f$problem == "grid-8-2"
+f$status[failed & f$rep <= 20L] <- "it broke"
+rates <- f[failed, ]
+rates[c("arm", "status", "rmse")] <- list("rate", "ok", 1e-9)
+text <- printed(
+  d <- countsReport(f, rates, "quick", "made-up", path = NULL)
+)
+holds(d$word[d$measure == "gridError" & d$arm == "again"] == "withheld")
+holds(says("the grid  gridError  again less default  205"))
+holds(says(
+  "No word is given on the difference in error in the mean over the grid"
+))
+holds(says("the error over the grid (better; no difference detected)."))
+
+# a count given a probability of 0 is a failure, listed, whose own scores stay
+zero <- q
+zero$zeros <- 0
+one <- few & zero$arm == "worse" & zero$rep == 1L
+zero$zeros[one] <- 1
+zero$status[one] <- "counts given probability 0: 1"
+zero$logScore[one] <- -9
+rates <- zero[one, ]
+rates[c("arm", "status", "logScore", "rmse")] <- list("rate", "ok", -2, 0.1)
+filled <- standInRates(zero, rates)
+near(filled$logScore[one], -9)
+near(filled$rmse[one], zero$rmse[one])
+zero$rmse[one] <- Inf
+near(standInRates(zero, rates)$rmse[one], 0.1)
+
+# the versions tried, from the log, the quick runs' too
+log <- data.frame(
+  size = c(quick, quick, full, "quick", countSizes[["timing"]]),
+  question = c("a", "b", "b", "c", "d"),
+  arms = c("default again small", "default big", "default big rate", "old", "x")
+)
+tried <- triedCounts(log)
+holds(identical(
+  tried,
+  list(small = "a (quick)", big = c("b (quick)", "b (full)"))
+))
+holds(length(triedCounts(log[0L, ])) == 0L)
+text <- report(q, NULL, "quick", "made-up", tried = list(worse = "a (quick)"))
+holds(says("Tried on this list so far, quick runs included: 1 (worse)."))
+holds(says("Studied before this: worse in a (quick)"))
 
 # the coverage of 1/shape is over the fits that have one, which is printed
 shapes <- q
@@ -1020,6 +1164,12 @@ near(sum(readLog()$question == "small"), 1)
 text <- printed(reportCounts(option(question = "small"), quick))
 holds(says("few (0.2, 0.3)  broken  2 of 2"))
 holds(says("broken's") && says("Pairs: 2."))
+# a fit that gives a count a probability of 0 has failed and keeps its scores
+arms$zero <- arms$small
+arms$zero$fit <- "zeroFit"
+zeroed <- runFit(quick, "few-8-2", "zero", 5L)
+holds(grepl("^counts given probability 0: 1$|^ok$", zeroed$status))
+near(zeroed$zeros, as.numeric(zeroed$status != "ok"))
 countProblems <- keep
 
 # a full study needs its protocol, committed

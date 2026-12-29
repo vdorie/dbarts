@@ -87,16 +87,17 @@ sourceResults <- c(
   smaller = "the mean of the smaller sources"
 )
 
+# Which outcomes each is over.
+outcomesOf <- function(name, d) {
+  switch(name, unmarked = d$larger & !d$marked, smaller = !d$larger, d$larger)
+}
+
 compareSources <- function(d, at) {
-  bySource <- function(s) as.vector(tapply(s$estimate, s$source, mean))
-  larger <- bySource(d[d$larger, ])
-  over <- list(
-    mean = larger,
-    ranks = larger,
-    resampled = larger,
-    unmarked = bySource(d[d$larger & !d$marked, ]),
-    smaller = bySource(d[!d$larger, ])
-  )
+  over <- lapply(names(sourceResults), function(name) {
+    s <- d[outcomesOf(name, d), ]
+    as.vector(tapply(s$estimate, s$source, mean))
+  })
+  names(over) <- names(sourceResults)
   by <- list(ranks = signedRanks, resampled = resampledMean)
   rows <- lapply(names(over), function(name) {
     x <- over[[name]]
@@ -167,6 +168,36 @@ compareReal <- function(results, pairs, facts, outcomes = nrow(facts)) {
   })
 }
 
+# The words of `compared` checked against those where both finished, as those of
+# the simulated settings are; `results` says which fits failed.
+confirmReal <- function(compared, finished, results) {
+  Map(
+    function(pair, both) {
+      failed <- function(arm, problems) {
+        r <- results[results$arm == arm & results$problem %in% problems, ]
+        any(r$status != "ok")
+      }
+      confirm <- function(d, other, problemsOf) {
+        of <- lapply(d$setting, problemsOf)
+        confirmWords(
+          d,
+          other$word[match(d$setting, other$setting)],
+          vapply(of, function(p) failed(pair$arm, p), NA),
+          vapply(of, function(p) failed(pair$against, p), NA)
+        )
+      }
+      d <- pair$outcomes
+      pair$sources <- confirm(pair$sources, both$sources, function(name) {
+        d$setting[outcomesOf(name, d)]
+      })
+      pair$outcomes <- confirm(d, both$outcomes, identity)
+      pair
+    },
+    compared,
+    finished
+  )
+}
+
 ## ------------------------------------------------------------ the wording
 
 # Outcomes left out for their files, one line each.
@@ -202,6 +233,8 @@ realText <- function(pair, lost = 0L) {
   }
   said <- if (nrow(lead) == 0L) {
     sprintf("No real source has %d training rows or more.", largerRows)
+  } else if (lead$word == "withheld") {
+    withheldText("log score", "the mean over the larger real sources")
   } else if (lead$word %in% c("better", "worse")) {
     sprintf(
       "%s %s's log score was %s than %s's on average, %s.",
@@ -228,7 +261,12 @@ realText <- function(pair, lost = 0L) {
     text <- "%d of the study's %d real outcomes are not in this: their files changed."
     said <- c(sprintf(text, lost, lost + nrow(pair$outcomes)), said)
   }
-  c(said, outcomesText(pair$outcomes, arm))
+  c(
+    said,
+    outcomesText(pair$outcomes, arm),
+    finishedText(lead, function(r) sourceResults[["mean"]]),
+    finishedText(pair$outcomes, function(r) labelsOf(r$setting))
+  )
 }
 
 besideText <- function(unlike, count) {
@@ -272,6 +310,10 @@ outcomesText <- function(d, arm) {
         paste(each, collapse = "; ")
       )
     )
+  }
+  held <- d$setting[d$word == "withheld"]
+  if (length(held) > 0L) {
+    said <- c(said, withheldText("log score", listed(labelsOf(held))))
   }
   open <- sum(d$word == "unresolved")
   if (open > 0L) {
@@ -355,16 +397,15 @@ realTables <- function(compared) {
 }
 
 # Where a fit of either version failed, what the splits that both finished give.
-finishedReal <- function(results, pairs, facts, outcomes = nrow(facts)) {
+finishedReal <- function(finished, results) {
   failed <- results[results$status != "ok", ]
   if (nrow(failed) == 0L) {
     return(invisible())
   }
-  finished <- results[results$status == "ok", ]
   cat(
     "\nReal outcomes where both finished: nothing stands in for a failed fit\n"
   )
-  for (pair in compareReal(finished, pairs, facts, outcomes)) {
+  for (pair in finished) {
     those <- failed$problem[failed$arm %in% c(pair$arm, pair$against)]
     if (length(those) == 0L) {
       next
