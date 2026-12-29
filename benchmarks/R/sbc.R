@@ -862,6 +862,11 @@ runSbcDart <- function(
   set.seed(seed)
   fit <- sbcMakeDartFit(config, L, thin)
   drawSigma <- sbcSigmaDraw(config$sigest, config$sigDf, config$sigQuant)
+  # ties are split at random: in a double a weight can be 0, and the sum of the
+  # squares 1, in the truth and in draws of it alike
+  rankAmong <- function(truth, draws) {
+    sum(draws < truth) + sample.int(sum(draws == truth) + 1L, 1L) - 1L
+  }
   ranks <- NULL
   started <- proc.time()[["elapsed"]]
   for (r in seq_len(R)) {
@@ -886,13 +891,10 @@ runSbcDart <- function(
       row[paste0("f.star", j)] <- sum(res$test[j, ] < f0Test[j])
     }
     for (j in seq_len(config$p)) {
-      # a weight can be 0 in a double, in the truth and in draws of it alike
-      row[paste0("s", j)] <- sum(res$varprobs[j, ] < s0[j]) +
-        sample.int(sum(res$varprobs[j, ] == s0[j]) + 1L, 1L) -
-        1L
+      row[paste0("s", j)] <- rankAmong(s0[j], res$varprobs[j, ])
     }
     # how many columns the weight is spread over, which alpha governs
-    row["sum.s2"] <- sum(colSums(res$varprobs^2) < sum(s0^2))
+    row["sum.s2"] <- rankAmong(sum(s0^2), colSums(res$varprobs^2))
     if (is.null(ranks)) {
       ranks <- matrix(
         NA_integer_,
@@ -3738,6 +3740,14 @@ if (sys.nframe() == 0L) {
   if (is.null(burnSweeps) && which == "probit-k") {
     burnSweeps <- 10000
   }
+  # the dart arms: the weights and the sum of their squares move slowly, their
+  # autocorrelation time 50 to 600 sweeps on most prior-drawn datasets and up to
+  # 1400 over 20 of dart-sparse, so at thin 30 a right sampler's ranks pile up
+  # in the first bin and the last. Recommended: R=500 L=99, thin=500 for dart
+  # and 1000 for dart-sparse, which take 30 and 45 minutes
+  if (is.null(burnSweeps) && which %in% c("dart", "dart-sparse")) {
+    burnSweeps <- 20000
+  }
   # the two step arms: their 8000-sweep ladders over 24 prior-drawn datasets
   # show no transient past the first 400-sweep block, so the burn is ten
   # times that block. The worst ACF-under-0.1 lag is 18 for logistic and 113
@@ -3829,8 +3839,10 @@ if (sys.nframe() == 0L) {
     cfg <- sbcConfig(family = "gaussian", n = 200L, p = 12L)
     cfg$x[, 11:12] <- round(cfg$x[, 11:12])
     cfg$xTest[, 11:12] <- round(cfg$xTest[, 11:12])
-    # rho scales alpha: at 0.5 most of the prior has a few columns in use
-    cfg$dartRho <- if (which == "dart-sparse") 0.5 else 12
+    # rho scales alpha: half the prior's is under 1.3 at rho 4 and under 4 at
+    # 12. At 0.5 one dataset in ten takes thousands of sweeps to change which
+    # columns are in use, too slow to rank
+    cfg$dartRho <- if (which == "dart-sparse") 4 else 12
     cfg
   } else if (isWeighted) {
     cfg <- sbcConfig(family = "gaussian")
@@ -4088,7 +4100,14 @@ if (sys.nframe() == 0L) {
     }
     do.call(runSbcFamily, familyArgs)
   } else if (isDart) {
-    runSbcDart(config, R = R, L = L, thin = thin)
+    dartArgs <- list(config, R = R, L = L, thin = thin)
+    if (!is.null(burnSweeps)) {
+      dartArgs$burn <- as.integer(ceiling(burnSweeps / thin))
+    }
+    if (!is.null(runSeed)) {
+      dartArgs$seed <- runSeed
+    }
+    do.call(runSbcDart, dartArgs)
   } else if (isBCF) {
     bcfArgs <- list(
       config,
