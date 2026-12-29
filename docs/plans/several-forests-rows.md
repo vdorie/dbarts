@@ -143,8 +143,8 @@ compiled callback sees the combined test fits, not each forest's; a field can be
   touches the basis, else the training rows' own, stacked. `$setForestBasis` by formula remakes the bases alone, so no
   tree routes a test row again. After `$setPredictor` the rows follow and their bases wait for `$setForestBasis`, as
   the training basis does [ran, critique p5] and as dec-A760, call 9, has the offset wait; the help of `$setPredictor`
-  says to set the basis again. Where the number of settings changes, the bases are made
-  again at once.
+  says to set the basis again. Where the number of settings changes, a basis that
+  reads a variable set is made again at once.
 - **After numbers** nothing says what the basis reads, so `at(z = )` could give a contrast of 0 in silence.
   `$predict(at(), bases = )` then needs that forest's values, one a training row or one for each row and setting
   ([`atPerRow`](../../R/at.R)), and stops without them. A basis as created keeps at.md's rule: it was written as code.

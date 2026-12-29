@@ -2603,7 +2603,7 @@ withoutTestBases <- function(data) {
 ## test rows they hold, from the code in force in 'model': a caller takes out
 ## those that a change has made another. 'rows' is what an error calls the rows.
 withTestBases <- function(data, model, rows = "the test set") {
-  if (!dataHasBases(data) || !dataHasTestRows(data)) {
+  if (!dataHasBases(data) || dataNumTestRows(data) == 0L) {
     return(withoutTestBases(data))
   }
   stored <- storedForestBases(data)

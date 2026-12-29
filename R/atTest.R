@@ -53,7 +53,7 @@ withFollowedOffset <- function(data) {
 ## adds no offset to a fit: its category offsets are
 ## bartcoreSamplerSetCategoryOffset's to keep in step.
 linkTestRows <- function(ptr, data) {
-  if (!is.null(data@bases.test) && dataNumTestRows(data) > 0L) {
+  if (!is.null(data@bases.test)) {
     .Call(C_dbarts_bartcore_setTestBases, ptr, data@bases.test)
   }
   record <- dataAt(data)

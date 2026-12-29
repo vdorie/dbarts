@@ -2607,6 +2607,7 @@ bartcoreSamplerSetData <- function(
   if (dataHasBases(newData)) {
     newData <- installFitBases(newData, NULL)
   }
+  newData <- withoutTestBases(newData)
   # a record that names levels for a block the data lack is
   # refused before anything is stored, as it is where a sampler is made, and
   # so are derived values recorded in a form that fits no data, held to the
