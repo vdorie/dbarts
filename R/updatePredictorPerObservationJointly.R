@@ -103,18 +103,21 @@ updatePredictorPerObservationJointly <- function(
     # reference - each sampler merges its own slice of the shared installed
     # mask into its old column
     for (i in seq_along(samplers)) {
-      samplers[[i]]$dataHeld <- absorbPredictors(
-        samplers[[i]]$dataHeld,
-        installPredictorColumns(
-          dataPredictors(samplers[[i]]$data),
-          installed,
-          columnIndices[i],
-          x[installed]
-        ),
-        columnIndices[i]
-      )
       if (any(installed)) {
-        dropOutsideValues(samplers[[i]])
+        putNewPredictors(
+          samplers[[i]],
+          absorbPredictors(
+            samplers[[i]]$dataHeld,
+            installPredictorColumns(
+              dataPredictors(samplers[[i]]$data),
+              installed,
+              columnIndices[i],
+              x[installed]
+            ),
+            columnIndices[i]
+          ),
+          columnIndices[i]
+        )
       }
       recordMissingSeen(samplers[[i]], ptrs[[i]])
     }

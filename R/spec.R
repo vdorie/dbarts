@@ -2168,6 +2168,9 @@ dbartsSpec <- function(
       forests
     )
   }
+  if (!is.null(basisReads)) {
+    data <- withBasisValues(data, basisReads, basisSource)
+  }
   data <- installFitBases(data, built)
   basisRecords <- fitBasisRecords(built, data)
 

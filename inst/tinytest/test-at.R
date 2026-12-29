@@ -59,8 +59,6 @@ expect_stdout(
   "at(z = list(0, 1), x = x + 1)",
   fixed = TRUE
 )
-shiftBy <- 0.25
-expect_stdout(print(at(x = x + shiftBy)), "with shiftBy = 0.25", fixed = TRUE)
 expect_stdout(
   print(at(z = 1, data = d[1:3, ])),
   "at(z = 1, data = <3 rows>)",
@@ -190,40 +188,13 @@ expect_true(sameAsStacked(
   predict(codes, at(h = "hi")),
   predict(codes, transform(d, h = factor("hi", levels(h), ordered = TRUE)))
 ))
-# what the fit does not hold comes from the data its call names
-expect_true(sameAsStacked(
-  predict(computed, at(x = x / 2, z = as.integer(unread > 0))),
-  predict(computed, transform(d, x = x / 2, z = as.integer(unread > 0)))
-))
-expect_error(
-  predict(rowsGone, at(x = x / 2)),
-  "needs the values of 'x', which this fit holds only in 'log(x)'; give the rows",
-  fixed = TRUE
-)
-local({
-  moved <- d
-  f <- do.call(
-    bart,
-    c(list(y ~ log(x) + z, data = quote(moved)), fitArgs),
-    envir = environment()
-  )
+# the fit keeps the values of what it computes something of
+for (f in list(computed, rowsGone)) {
   expect_true(sameAsStacked(
-    predict(f, at(x = x / 2)),
-    predict(f, transform(d, x = x / 2))
+    predict(f, at(x = x / 2, z = as.integer(o > 0))),
+    predict(f, transform(d, x = x / 2, z = as.integer(o > 0)))
   ))
-  # of the data only what reads the variable is held to the fit's
-  moved$z <- 1 - moved$z
-  expect_true(sameAsStacked(
-    predict(f, at(x = x / 2)),
-    predict(f, transform(d, x = x / 2))
-  ))
-  moved$x <- moved$x + 1
-  expect_error(
-    predict(f, at(x = x / 2)),
-    "the data its call names give 'log(x)' other values than the fit has",
-    fixed = TRUE
-  )
-})
+}
 # predictors given apart from a formula, and sparse ones
 X <- as.matrix(d[c("x", "z", "o")])
 fromMatrix <- fitBart(X, d$y)
@@ -282,18 +253,16 @@ expect_true(sameAsStacked(
   predict(dropped, at(z = mean(z))),
   predict(dropped, transform(holes[-(1:3), ], z = mean(z)))
 ))
-# a cell that one setting leaves missing is that setting's
-part <- predict(
-  fit,
-  at(x = list(gap = replace(x, 2L, NA), x)),
-  na.action = na.omit
-)
+# a missing cell is one of its setting's, and no row is left out of some
+gapped <- at(x = list(gap = replace(x, 2L, NA), x))
+part <- predict(fit, gapped, na.action = na.pass)
 expect_identical(dim(part), c(10L, n, 2L))
-expect_true(all(is.na(part[, 2L, 1L])))
 expect_identical(part[, -2L, 1L], part[, -2L, 2L])
-expect_false(anyNA(part[,, 2L]))
-all <- predict(fit, at(x = replace(x, 2L, NA)), na.action = na.omit)
-expect_identical(dimnames(all)[[2L]], as.character(seq_len(n)[-2L]))
+expect_error(
+  predict(fit, gapped, na.action = na.omit),
+  "kept for every setting; use na.action = na.pass",
+  fixed = TRUE
+)
 all <- predict(fit, at(x = replace(x, 2L, NA)), na.action = na.exclude)
 expect_true(all(is.na(all[, 2L, ])))
 expect_error(
@@ -372,10 +341,11 @@ expect_true(sameAsStacked(
   predict(fit, at(x = z)),
   predict(fit, transform(d, x = z))
 ))
-expect_true(sameAsStacked(
+expect_error(
   predict(fit, at(x = unread)),
-  predict(fit, transform(d, x = unread))
-))
+  "'unread', which this fit does not hold; give the rows as at(..., data = )",
+  fixed = TRUE
+)
 rm(z, unread)
 expect_error(
   predict(fit, at(x = x + notHere)),

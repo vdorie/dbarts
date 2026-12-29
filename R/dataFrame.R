@@ -288,6 +288,7 @@ keepFrameInObject <- function(result, frame, build) {
   result@build <- build
   dataPredictors(result) <- frameStandIn("x")
   result@term.templates <- NULL
+  result <- putSlot(result, "read.values", NULL)
   dataResponse(result) <- frameStandIn("y")
   if (!is.null(dataWeights(result))) {
     dataWeights(result) <- frameStandIn("weights")
@@ -447,6 +448,7 @@ resolveDataObject <- function(object) {
   } else {
     list(train = train, test = rowNames$test)
   }
+  object <- putSlot(object, "read.values", rebuilt@read.values)
   object@frame <- NULL
   object@build <- NULL
   if (!is.null(rebuilt@survival)) {

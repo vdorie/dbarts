@@ -1753,18 +1753,21 @@ bart <- function(
         }
         matchedCall$weights <- extracted$weights
       }
+      # the data object is given the predictors and the response as values
+      isCount <- is.matrix(y) || is.data.frame(y)
+      trials <- if (isCount) responseFormula(formula)
+      extracted$x <- withFormulaValues(
+        extracted$x,
+        multinomialWeightsArgument,
+        trials,
+        data,
+        extracted$rows.kept
+      )
       if (!is.null(atTest)) {
-        # the data object is given the predictors and the response as values
-        isCount <- is.matrix(y) || is.data.frame(y)
         matchedCall <- handOn(
           matchedCall,
           list(
-            test = atWithFit(
-              atTest,
-              weights = multinomialWeightsArgument,
-              trials = if (isCount) responseFormula(formula),
-              source = data
-            )
+            test = atWithFit(atTest, weights = multinomialWeightsArgument)
           ),
           as.list(writtenCall(matchedCall))
         )
@@ -2275,6 +2278,7 @@ extractMultinomialFormulaData <- function(
     }
     stop("cannot construct model matrices from formula")
   }
+  omitted <- attr(modelFrame, "na.action")
   dropped <- dropRowIndex(modelFrame)
   modelFrame <- frameColumnsPut(dropped$frame, rowCount$columns)
   rows <- dropped$rows
@@ -2334,7 +2338,9 @@ extractMultinomialFormulaData <- function(
     offset = if (ownAction) offset,
     na.action = na.action,
     rows = rows,
-    rows.total = if (!is.null(rows)) rowCount$total
+    rows.total = if (!is.null(rows)) rowCount$total,
+    # by number where no index was made, less those na.action dropped
+    rows.kept = if (is.null(rows) && !is.null(omitted)) -c(omitted) else rows
   )
 }
 
@@ -3897,6 +3903,12 @@ ingestHurdleData <- function(
       zero$offset <- merged$offset
     }
     zero$record <- dataWritten(zeroData, "offset")
+    # the zero part, which has every row, keeps what both parts read
+    ingested <- withReadValues(
+      ingested,
+      zero$record$needs$columns[[1L]],
+      if (dataGiven) data else environment(formula)
+    )
   }
   zero$offset.test <- zeroTestOffset(
     zero,
@@ -3904,8 +3916,7 @@ ingestHurdleData <- function(
     offsets,
     handed[["test"]],
     ingested,
-    callingEnv,
-    if (dataGiven) data else environment(formula)
+    callingEnv
   )
   list(data = ingested, zero = zero)
 }
@@ -4013,6 +4024,13 @@ mergeZeroOffsetRows <- function(ingested, zeroData) {
   keep <- intersect(keptMain, keptZero)
   offset <- dataOffset(zeroData)[match(keep, keptZero)]
   if (length(keep) < length(keptMain)) {
+    if (!is.null(dataAt(ingested))) {
+      stop(
+        "the zero part's 'offset' is missing at rows that at() would change; ",
+        "leave those rows out of 'data'",
+        call. = FALSE
+      )
+    }
     index <- match(keep, keptMain)
     extra <- setdiff(keptMain, keep)
     extraNames <- dataRowNames(ingested, "train")[match(extra, keptMain)]
@@ -4030,6 +4048,14 @@ mergeZeroOffsetRows <- function(ingested, zeroData) {
     rowNames <- dataRowNames(ingested, "train")
     if (!is.null(rowNames)) {
       ingested <- setDataRowNames(ingested, "train", rowNames[index])
+    }
+    values <- lapply(recordedSlot(ingested, "read.values"), rowsOf, index)
+    ingested <- putSlot(ingested, "read.values", values)
+    if (is.null(ingested@rows)) {
+      ingested@rows <- index
+      ingested@rows.total <- length(keptMain)
+    } else {
+      ingested@rows <- ingested@rows[index]
     }
     positions <- c(as.integer(unclass(omitMain)), extra)
     labels <- c(names(omitMain), extraNames)
@@ -4054,8 +4080,7 @@ zeroTestOffset <- function(
   offsets,
   test,
   ingested,
-  callingEnv,
-  source
+  callingEnv
 ) {
   testRows <- dataNumTestRows(ingested)
   if (testRows == 0L) {
@@ -4065,7 +4090,7 @@ zeroTestOffset <- function(
   atTest <- NULL
   if (isAt(test)) {
     read <- if (is.language(stated[[1L]])) all.vars(stated[[1L]])
-    atTest <- zeroAtTest(ingested, zero, read, source)
+    atTest <- zeroAtTest(ingested, zero, read)
     test <- atTest$rows
   }
   test <- newRows(test, "test")
@@ -4125,13 +4150,13 @@ zeroTestOffset <- function(
 
 # The at() test set of 'ingested' for the zero part, whose own offset is not the
 # one the data object has. The settings are those evaluated for that one.
-zeroAtTest <- function(ingested, zero, read, source) {
+zeroAtTest <- function(ingested, zero, read) {
   record <- dataAt(ingested)
   data <- withoutOffsetTerms(dropAt(ingested))
   dataOffset(data) <- zero$offset
   dataWritten(data, "offset") <- zero$record
   data <- samplerFrameData(data)
-  base <- atBaseOfData(data, read = atSourceReader(source, data))
+  base <- atBaseOfData(data)
   # and what the positive part's alone reads
   others <- lapply(atPieces(ingested, list(), NULL), `[[`, "reads")
   base$uses <- union(base$uses, unlist(others))
@@ -4232,7 +4257,7 @@ hurdlePartData <- function(
   dataOffset(zero) <- zeroOffset$offset
   zero@offset.test <- zeroOffset$offset.test
   dataWritten(zero, "offset") <- zeroOffset$record
-  positive <- ingested
+  positive <- putSlot(ingested, "read.values", NULL)
   dataResponse(positive) <- split$logPositive
   dataPredictors(positive) <- selectDesignRows(
     dataPredictors(ingested),

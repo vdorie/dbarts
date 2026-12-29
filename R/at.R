@@ -106,23 +106,6 @@ print.dbartsAt <- function(x, ...) {
     )
   }
   cat("at(", paste(arguments, collapse = ", "), ")\n", sep = "")
-  # what a name stood for is part of what is asked, and is not in the call
-  values <- do.call(c, unname(lapply(x$kept, `[[`, "values")))
-  values <- values[!duplicated(names(values))]
-  plain <- vapply(values, function(v) is.atomic(v) && length(v) == 1L, NA)
-  if (any(plain)) {
-    cat(
-      "with ",
-      paste(
-        names(values)[plain],
-        "=",
-        vapply(values[plain], atText, ""),
-        collapse = ", "
-      ),
-      " where the rows have no such column\n",
-      sep = ""
-    )
-  }
   invisible(x)
 }
 
@@ -184,10 +167,9 @@ refuseAtAsData <- function(formula, data) {
 ##  refused   the variables that may not, by name, with why
 ##  others    names beside those held that the data had or the fit reads
 ##  recover   a function of the name of a variable not held that gives its
-##            values, or NULL; 'found' holds those looked for, and 'lost' ends
-##            the message on one that is not to be had, before 'instead', what
-##            to do about it, NULL for the ways there are at any rows; 'by' is
-##            what the message says needs it
+##            values, or NULL; 'found' holds those looked for, and 'instead'
+##            ends the message on one that is not to be had, NULL for the ways
+##            there are at any rows; 'by' is what the message says needs it
 ##  unread    the names of variables that have a value for each row and that no
 ##            row of the fit's made its terms read, as other values may
 ##  own       whether these are the data object's rows; where not, 'fitted' is
@@ -197,15 +179,13 @@ refuseAtAsData <- function(formula, data) {
 ##            subject of each row; and the 'names' of the subjects, or the rows
 ## 'forests' are the model's, for their bases; 'trials.response' the response of
 ## a fit to counts; 'subjects' whether a hazard fit's rows are to be its
-## subjects', and not each subject's periods; 'what' names whose rows these are;
-## and 'read' is a function of a name and the base that finds a variable the
-## object has nothing of (atSourceReader, atFitReader).
+## subjects', and not each subject's periods; and 'what' names whose rows these
+## are.
 atBaseOfData <- function(
   data,
   forests = list(),
   trials.response = NULL,
   subjects = FALSE,
-  read = NULL,
   what = "this fit"
 ) {
   layout <- data@layout
@@ -250,11 +230,8 @@ atBaseOfData <- function(
     columns <- if (is.null(matrix)) held[names(held) %in% predictors]
   } else {
     isPredictor <- vapply(pieces, `[[`, "", "kind") == "predictor"
-    variables <- as.list(attr(terms, "variables"))[-1L]
-    # the sparse columns are none of the terms' variables
     predictors <- unique(c(
-      as.character(variables[vapply(variables, is.name, NA)]),
-      sparsePredictorNames(data),
+      plainPredictors(data),
       if (isHazard && !subjects) "period"
     ))
     columns <- held[names(held) %in% predictors]
@@ -287,12 +264,11 @@ atBaseOfData <- function(
     if (is.character(column)) levels[[name]] else columnLevels(column)
   })
   names(tables) <- names(columns)
-  # the values kept of variables outside the data, those at its rows
-  kept <- c(
-    predictorAttr(data, "outside.values"),
-    dataWritten(data, "offset")$training,
-    do.call(c, lapply(forests, function(f) f@basis.term$training))
-  )
+  kept <- keptValues(data, forests)
+  weights <- pieces[["(weights)"]]
+  if (identical(weights$text, weights$reads)) {
+    kept[weights$text] <- list(dataWeights(data))
+  }
   numUnits <- if (is.null(units$of)) n else max(units$of)
   isEach <- !vapply(lapply(kept, atKeptRows, data, numUnits), is.null, NA)
   base <- list2env(
@@ -311,7 +287,6 @@ atBaseOfData <- function(
       found = list(),
       unread = setdiff(names(kept)[isEach], uses),
       what = what,
-      lost = "",
       by = "at()",
       own = TRUE,
       rows = rows,
@@ -320,11 +295,7 @@ atBaseOfData <- function(
     parent = emptyenv()
   )
   base$recover <- function(name) {
-    value <- if (name %in% names(kept)) {
-      atKeptRows(kept[[name]], data, numUnits)
-    } else if (!is.null(read)) {
-      read(name, base)
-    }
+    value <- atKeptRows(kept[[name]], data, numUnits)
     if (is.null(value) || is.null(units$of)) value else rowsOf(value, units$of)
   }
   base
@@ -361,394 +332,139 @@ atKeptRows <- function(value, data, n) {
   }
 }
 
-## Reads variables from 'source', the data an object is being made from: a data
-## frame, a list or an environment.
-atSourceReader <- function(source, data) {
-  function(name, base) {
+## The values that a data object, and the bases of 'forests', keep of variables
+## that are no column of the rows, by name: those a formula read in what it
+## computes (withReadValues), and those from outside its data.
+keptValues <- function(data, forests = list()) {
+  c(
+    recordedSlot(data, "read.values"),
+    predictorAttr(data, "outside.values"),
+    dataWritten(data, "offset")$training,
+    do.call(c, lapply(forests, function(f) f@basis.term$training))
+  )
+}
+
+## The names of a formula's variables that are predictors as they are; the
+## sparse columns are none of the terms' variables.
+plainPredictors <- function(data) {
+  variables <- as.list(attr(predictorAttr(data, "terms"), "variables"))[-1L]
+  c(
+    as.character(variables[vapply(variables, is.name, NA)]),
+    sparsePredictorNames(data)
+  )
+}
+
+## The data keeping, for at(), the values at their rows of those of the variables
+## 'names' that they would not have otherwise, for a formula reads them only in
+## what it computes, log(x), an offset, a basis. 'source' is the data frame, the
+## list or the environment that they were made from.
+withReadValues <- function(data, names, source) {
+  if (is.null(predictorAttr(data, "terms"))) {
+    return(data)
+  }
+  held <- c(plainPredictors(data), names(keptValues(data)))
+  values <- valuesFrom(source, setdiff(names, held))
+  values <- lapply(values, atKeptRows, data, NROW(dataResponse(data)))
+  values <- c(
+    recordedSlot(data, "read.values"),
+    Filter(Negate(is.null), values)
+  )
+  putSlot(data, "read.values", if (length(values) > 0L) values)
+}
+
+## The variables 'names' that a data frame, a list or an environment has.
+valuesFrom <- function(source, names) {
+  values <- lapply(setNames(nm = unique(names)), function(name) {
     value <- if (is.environment(source)) {
       get0(name, envir = source)
-    } else if (is.list(source)) {
+    } else {
       .subset2(source, name)
     }
-    if (!is.null(value)) {
-      n <- length(base$units$names)
-      value <- ordinaryValues(denseColumn(value))
-      atKeptRows(value, data, if (n > 0L) n else base$n)
-    }
-  }
-}
-
-## Reads a variable from the data that a fit's call names, looked up in 'env', at
-## the rows that the fit was made from (atStoredPart).
-atFitReader <- function(object, env) {
-  data <- atSampler(atParts(object)[[1L]])$data
-  if (is.null(object[["call"]]) || is.null(predictorAttr(data, "terms"))) {
-    return(NULL)
-  }
-  from <- parts <- NULL
-  function(name, base) {
-    if (is.null(from)) {
-      source <- pdbart.storedData(object, env)()
-      from <<- if (is.null(source)) {
-        "the variables of its formula"
-      } else {
-        "the data its call names"
-      }
-      parts <<- atStoredParts(object, source, env)
-    }
-    if (any(vapply(parts, function(part) name %in% part$dropped, NA))) {
-      base$lost <- paste0(
-        ", whose values are not kept once the sampler's predictors are changed"
-      )
-      return(NULL)
-    }
-    restoreSeed <- protectRandomSeed()
-    on.exit(restoreSeed())
-    why <- atStoredDiffers(parts, name)
-    if (is.null(why)) {
-      value <- parts[[1L]]$column(name)
-      if (!is.null(value)) {
-        return(ordinaryValues(denseColumn(value)))
-      }
-      why <- paste0("have no '", name, "'")
-    }
-    base$lost <- paste0(", and ", from, " ", why)
-    NULL
-  }
-}
-
-## The parts of a fit (atStoredPart) with 'source', what its call names as its
-## data in a list, NULL where it names none and FALSE where it cannot be
-## evaluated; NULL where that is no data.
-atStoredParts <- function(object, source, env) {
-  if (isFALSE(source)) {
-    return(NULL)
-  }
-  source <- source[[1L]]
-  if (is.matrix(source) || is.list(source) && !is.data.frame(source)) {
-    source <- tryCatch(
-      as.data.frame(source, optional = TRUE),
-      error = function(e) source
-    )
-  }
-  # the name may be that of a function too, df say
-  if (!is.null(source) && !is.list(source) && !is.environment(source)) {
-    return(NULL)
-  }
-  parts <- lapply(atParts(object), atStoredPart, object, source, env)
-  parts[[1L]]$pieces <- c(
-    parts[[1L]]$pieces,
-    atStoredFitPieces(object, parts[[1L]], env)
-  )
-  parts
-}
-
-## What 'differs' between the data and the fit, by the parts' pieces that read
-## the variable 'name', or by all of them where none reads it or those that do
-## draw random numbers; NULL for nothing.
-atStoredDiffers <- function(parts, name) {
-  if (is.null(parts)) {
-    return("cannot be read here")
-  }
-  for (part in parts) {
-    if (part$lacksRows) {
-      return("lack some of the fit's rows")
-    }
-  }
-  reading <- lapply(parts, function(part) {
-    Filter(function(piece) name %in% piece$reads, part$pieces)
+    ordinaryValues(denseColumn(value))
   })
-  isSame <- FALSE
-  for (pieces in list(reading, lapply(parts, `[[`, "pieces"))) {
-    for (k in seq_along(parts)) {
-      for (piece in pieces[[k]]) {
-        said <- parts[[k]]$check(piece)
-        if (is.character(said)) {
-          return(said)
-        }
-        isSame <- isSame || isTRUE(said)
-      }
-    }
-    if (isSame) {
-      return(NULL)
-    }
-  }
-  NULL
+  Filter(Negate(is.null), values)
 }
 
-## One part of a fit against the data 'source' that it was made from, or with
-## none the variables of 'env', which may have changed since. A list of
-##  column     a function of a name: that variable at the part's rows, or NULL
-##  lacksRows  whether the data have not all of the rows
-##  dropped    the names of the values from outside the data that went when the
-##             sampler's predictors were changed
-##  pieces     what the part made of variables, each a list with its 'text' for a
-##             message, the variables it 'reads', the values 'kept' of those from
-##             outside the data, what is 'held' and 'make', a function that makes
-##             it again of rows
-##  check      a function of a piece: TRUE where it is made again as it is held,
-##             NA where it is another at each time, and otherwise what differs
-##  atRows     a function of values that are one for all rows, or one for each of
-##             the fit's, that gives one for each of the part's
-atStoredPart <- function(part, fit, source, env) {
-  sampler <- atSampler(part)
-  data <- sampler$data
-  held <- decodeHeldFrame(data, as.given = TRUE)
-  names <- dataRowNames(data, "train")
-  # a hazard fit's rows are its subjects' first periods
-  first <- hazardFirstRows(data, held)
-  if (!is.null(first)) {
-    held <- held[first, , drop = FALSE]
-    names <- names[first]
-  }
-  n <- nrow(held)
-  index <- if (is.data.frame(source)) match(names, rownames(source))
-  whole <- function(name, kept = NULL) {
-    value <- if (name %in% names(kept)) {
-      kept[[name]]
-    } else if (is.list(source)) {
-      .subset2(source, name)
-    } else {
-      get0(name, envir = if (is.null(source)) env else source)
-    }
-    if (!is.function(value)) value
-  }
-  take <- function(value) {
-    if (!is.null(index) && NROW(value) == nrow(source)) {
-      stackColumn(value, index)
-    } else if (!is.null(value)) {
-      atKeptRows(value, data, n)
-    }
-  }
-  column <- function(name, kept = NULL) {
-    if (name %in% names(kept)) {
-      atKeptRows(kept[[name]], data, n)
-    } else {
-      take(whole(name))
-    }
-  }
-  # one for each of the rows of what the fit has of all of its own
-  atRows <- function(value) {
-    if (!is.null(first) && length(value) > n) {
-      value <- value[first]
-    }
-    if (length(value) %in% c(1L, n)) rep_len(as.double(value), n)
-  }
-  check <- function(piece) {
-    rows <- data.frame(row.names = seq_len(n))
-    # a grid value may make a term read what its training rows did not need
-    for (name in union(piece$reads, names(piece$kept))) {
-      value <- column(name, piece$kept)
-      if (!is.null(value)) {
-        rows[[name]] <- value
-      } else if (name %in% piece$reads) {
-        return(paste0("have no '", name, "'"))
-      }
-    }
-    make <- function(rows) tryCatch(piece$make(rows), error = function(e) NULL)
-    made <- make(rows)
-    if (!is.null(made) && sameStored(made, piece$held)) {
-      return(TRUE)
-    }
-    # a fit makes it of all the data, before 'subset' and na.action leave rows
-    # out, and the rows alone give something else for x - mean(x)
-    columns <- lapply(setNames(nm = names(rows)), whole, piece$kept)
-    all <- tryCatch(
-      take(make(as.data.frame(columns, optional = TRUE))),
-      error = function(e) NULL
-    )
-    if (!is.null(all) && sameStored(all, piece$held)) {
-      return(TRUE)
-    }
-    if (!is.null(made) && !identical(made, make(rows))) {
-      return(NA)
-    }
-    paste0("give ", piece$text, " other values than the fit has")
-  }
-
-  terms <- predictorAttr(data, "terms")
-  needs <- attr(terms, "needs")
-  kept <- predictorAttr(data, "outside.values")
-  # they go when the predictors are replaced (dropOutsideValues)
-  dropped <- setdiff(c(needs$outside, needs$held), names(kept))
-  variables <- modelFrameNames(terms)
-  offsets <- attr(terms, "offset")
-  pieces <- lapply(
-    which(variables %in% names(held) & !seq_along(variables) %in% offsets),
-    function(i) {
-      others <- seq_along(variables)[-i]
-      only <- if (length(others) > 0L) {
-        dropTermVariables(terms, others)
-      } else {
-        terms
-      }
-      list(
-        text = paste0("'", variables[i], "'"),
-        reads = columnsRead(terms, i),
-        kept = kept,
-        held = held[[variables[i]]],
-        make = function(rows) computeTermVariables(rows, only)[[variables[i]]]
-      )
-    }
+## The predictors 'x' of bart()'s multinomial fit, a frame of the 'rows' of
+## 'data' that a formula gave, NULL for all, with what dbartsData() reads of the
+## data for a formula: the values there of the variables that they, the weights or
+## the trials were computed of, the response as written where it has 'trials' and
+## the names of the columns of 'data'.
+withFormulaValues <- function(x, weights, trials, data, rows) {
+  names <- c(
+    columnsRead(attr(x, "dbartsTerms")),
+    weights$needs$columns[[1L]],
+    all.vars(trials)
   )
-  # the terms leave out the sparse columns, which a data frame alone can hold,
-  # and a hazard fit's period, which is made of the times
-  sparse <- if (is.data.frame(source)) sparsePredictorNames(data)
-  for (name in setdiff(sparse, if (!is.null(first)) "period")) {
-    make <- local({
-      name <- name
-      function(rows) rows[[name]]
-    })
-    text <- paste0("'", name, "'")
-    piece <- list(text = text, reads = name, held = held[[name]], make = make)
-    pieces <- c(pieces, list(piece))
+  values <- valuesFrom(data, setdiff(names, names(x)))
+  attr(x, "dbartsRead") <- if (is.null(rows)) {
+    values
+  } else {
+    lapply(values, rowsOf, rows)
   }
-
-  argument <- dataWritten(data, "offset")
-  total <- part[["offset"]]
-  total <- atRows(if (is.null(total)) dataOffset(data) else total)
-  if (
-    (!is.null(argument) || length(offsets) > 0L) &&
-      !is.null(total) &&
-      is.null(dataCategoryOffset(data))
-  ) {
-    make <- function(rows) {
-      share <- if (!is.null(argument)) {
-        evaluateArgument(argument, rows, training = TRUE)
-      }
-      ofTerms <- formulaTermOffset(dataPredictors(data), rows, "rows")
-      made <- addOffsetShares(share, ofTerms, "offset", "rows")
-      rep_len(as.double(made), nrow(rows))
-    }
-    piece <- list(
-      text = "the offset",
-      reads = c(
-        argumentReads(argument),
-        if (length(offsets) > 0L) columnsRead(terms, offsets)
-      ),
-      kept = c(argument$training, kept),
-      held = total,
-      make = make
-    )
-    pieces <- c(pieces, list(piece))
-  }
-
-  forests <- sampler$model@forests
-  stored <- if (length(forests) > 1L) storedForestBases(data)
-  for (k in seq_along(forests)) {
-    term <- forests[[k]]@basis.term
-    terms.k <- basisTerms(term)
-    if (is.null(terms.k)) {
-      next
-    }
-    own <- c(term$training, kept)
-    needs <- attr(terms.k, "needs")
-    lost <- setdiff(c(needs$outside, needs$held), names(own))
-    dropped <- c(dropped, lost)
-    basis <- stored[[k]]
-    if (!is.null(first)) {
-      basis <- cutBasisRows(basis, first)
-    }
-    if (length(lost) == 0L) {
-      make <- local({
-        index <- k
-        term <- term
-        basis <- basis
-        function(rows) basisAsStored(term, rows, index, basis)
-      })
-      piece <- list(
-        text = paste0("the basis ", term$label),
-        reads = columnsRead(terms.k),
-        kept = own,
-        held = basis,
-        make = make
-      )
-      pieces <- c(pieces, list(piece))
-    }
-  }
-  lacksRows <- is.data.frame(source) && (length(index) != n || anyNA(index))
-  namedList(column, lacksRows, dropped, pieces, check, atRows)
+  attr(x, "dbartsTrials") <- trials
+  attr(x, "dbartsColumns") <- formulaDataNames(data)
+  x
 }
 
-## The variables that an 'offset' or a 'weights' argument reads.
-argumentReads <- function(argument) {
-  c(names(argument$training), argument$needs$columns[[1L]])
+## The same for the variables that bases read (readFitBasis) from 'source'.
+withBasisValues <- function(data, reads, source) {
+  if (!is.list(source$data)) {
+    # the bases keep what they read
+    return(data)
+  }
+  names <- lapply(reads, function(read) {
+    expressionDataNames(attr(attr(read$frame, "terms"), "variables"))
+  })
+  withReadValues(data, unlist(names), source$data)
 }
 
-## The pieces, as atStoredPart()'s, that a fit has of its own beside its
-## sampler's: the weights, the trials and the groups. 'part' is the one of all
-## the rows.
-atStoredFitPieces <- function(object, part, env) {
-  pieces <- list()
-  argument <- dataWritten(atSampler(atParts(object)[[1L]])$data, "weights")
-  if (is.null(argument)) {
-    argument <- object[["weights.argument"]]
+## The variables read for the predictors of a data object, its offset and its
+## weights, and those of a count's trials where a predictor changes them. Weights
+## that are a variable as it is are its values.
+variablesRead <- function(data, trials.response) {
+  pieces <- atPieces(data, list(), trials.response)
+  reads <- lapply(pieces, `[[`, "reads")
+  trials <- reads[["(trials)"]]
+  if (identical(pieces[["(weights)"]]$text, reads[["(weights)"]])) {
+    reads[["(weights)"]] <- NULL
   }
-  weights <- part$atRows(fitRowWeights(object))
-  if (!is.null(argument) && !is.null(weights)) {
-    pieces$weights <- list(
-      text = "the weights",
-      reads = argumentReads(argument),
-      kept = argument$training,
-      held = weights,
-      make = function(rows) {
-        value <- evaluateArgument(argument, rows, training = TRUE)
-        rep_len(as.double(value), nrow(rows))
-      }
-    )
-  }
-  response <- object[["trials.response"]]
-  if (!is.null(response)) {
-    pieces$trials <- list(
-      text = "the trials",
-      reads = all.vars(response),
-      held = rowSums(object[["y"]]),
-      make = function(rows) {
-        rowSums(eval(response[[2L]], rows, environment(response)))
-      }
-    )
-  }
-  groups <- object$call[["group.by"]]
-  if (!is.null(object[["group.by"]]) && !is.null(groups)) {
-    pieces$groups <- list(
-      text = "the groups",
-      reads = expressionDataNames(groups),
-      held = as.character(object$group.by),
-      make = function(rows) as.character(eval(groups, rows, env))
-    )
-  }
-  unname(pieces)
+  reads <- unlist(reads[names(reads) != "(trials)"])
+  if (any(trials %in% reads)) c(reads, trials) else reads
 }
 
-## Whether values made again are those that a fit holds: labels alike, and
-## numbers alike but for the last digits of a computation.
-sameStored <- function(given, held) {
-  if (NROW(given) != NROW(held) || NCOL(given) != NCOL(held)) {
-    return(FALSE)
+## The data without the kept values that a change of the predictors, which were
+## those of 'before', made another's: of a variable that a column that is not
+## what it was was computed of. 'columns' are the engine's that were replaced,
+## NULL for all.
+withoutChangedValues <- function(data, before, forests, columns = NULL) {
+  values <- keptValues(data, forests)
+  if (length(values) == 0L) {
+    return(data)
   }
-  if (isSparseDataFrameColumn(held) && NCOL(held) > 1L) {
-    # one at a time, for they may not fit in memory written out
-    return(all(vapply(
-      seq_len(ncol(held)),
-      function(j) sameStored(as.vector(given[, j]), as.vector(held[, j])),
-      NA
-    )))
+  if (is.null(columns) || any(names(values) %in% madeOf(data, columns))) {
+    after <- foldPending(data)
+    before <- foldPending(before)
+    isSame <- vapply(names(values), sameHeldPredictors, NA, before, after)
+    values <- values[isSame]
   }
-  given <- denseColumn(given)
-  held <- denseColumn(held)
-  isLabels <- function(x) is.factor(x) || is.character(x)
-  if (isLabels(given) != isLabels(held)) {
-    return(FALSE)
+  data <- putSlot(data, "read.values", if (length(values) > 0L) values)
+  layout <- data@layout
+  layout$coding$outside.values <- NULL
+  putSlot(data, "layout", layout)
+}
+
+## The variables that the engine's columns 'columns' of a formula's data are
+## computed of.
+madeOf <- function(data, columns) {
+  layout <- data@layout
+  source <- if (identical(layout$kind, "columns")) {
+    layout$names
+  } else {
+    layout$source
   }
-  if (isLabels(held)) {
-    return(identical(as.vector(as.character(given)), as.character(held)))
-  }
-  numbers <- function(x) as.double(if (is.data.frame(x)) as.matrix(x) else x)
-  given <- numbers(given)
-  held <- numbers(held)
-  size <- max(0, abs(held[is.finite(held)]))
-  identical(is.na(given), is.na(held)) &&
-    all(given == held | abs(given - held) <= 1e-10 * size, na.rm = TRUE)
+  terms <- predictorAttr(data, "terms")
+  columnsRead(terms, which(modelFrameNames(terms) %in% source[columns]))
 }
 
 ## Each thing that reads variables of a data object, by the name its column has
@@ -881,7 +597,6 @@ atBaseCut <- function(base, index) {
   cut$found <- list()
   cut$recover <- function(name) {
     value <- lookForAtColumn(base, name)
-    cut$lost <- base$lost
     if (!is.null(value)) rowsOf(value, index)
   }
   cut
@@ -914,7 +629,7 @@ lookForAtColumn <- function(base, name) {
 
 ## Finds the values of variables that the base rows do not hold, and stops where
 ## they are not to be had.
-recoverAtColumns <- function(base, names, touched = FALSE) {
+recoverAtColumns <- function(base, names) {
   for (name in setdiff(names, atBaseNames(base))) {
     if (!is.null(lookForAtColumn(base, name))) {
       next
@@ -930,9 +645,6 @@ recoverAtColumns <- function(base, names, touched = FALSE) {
         call. = FALSE
       )
     }
-    kinds <- vapply(pieces, `[[`, "", "kind")
-    # an offset may be given in place of the variable it is made of
-    offset <- touched && all(kinds %in% c("offset", "(offset)"))
     stop(
       base$by,
       " needs the values of '",
@@ -944,16 +656,10 @@ recoverAtColumns <- function(base, names, touched = FALSE) {
       } else {
         " does not hold"
       },
-      base$lost,
       if (!is.null(base$instead)) {
         base$instead
       } else if (base$what != "this sampler") {
         "; give the rows as at(..., data = )"
-      } else if (offset) {
-        paste0(
-          "; give the offset of the rows as 'offset.test', or give the rows as ",
-          "at(..., data = )"
-        )
       } else {
         paste0(
           "; add '",
@@ -1332,7 +1038,7 @@ stackAtRows <- function(base, settings, read = character()) {
   needed <- c(needed, read, if (base$own && any(again)) base$unread)
   needed <- setdiff(needed, c(set, names(base$columns)))
   if (base$own) {
-    recoverAtColumns(base, needed, touched = TRUE)
+    recoverAtColumns(base, needed)
   }
   columns <- c(base$columns, base$found[intersect(needed, names(base$found))])
   rows <- lapply(columns[setdiff(names(columns), set)], stackColumn, index)
@@ -1560,19 +1266,6 @@ atRowNames <- function(at) {
   }
 }
 
-## The result without the base rows that are missing in every setting, which
-## na.omit leaves out. 'margin' is the rows'.
-dropAtRows <- function(x, margin, keep) {
-  s <- attr(x, "s")
-  indices <- rep(list(TRUE), length(dim(x)))
-  indices[[margin]] <- keep
-  x <- do.call(`[`, c(list(x), indices, list(drop = FALSE)))
-  if (!is.null(s)) {
-    attr(x, "s") <- dropAtRows(s, margin, keep)
-  }
-  x
-}
-
 ## --- predict of a fit --------------------------------------------------------
 
 ## The arguments that a method was given, in its 'frame', as it has read them.
@@ -1640,44 +1333,32 @@ predictAt <- function(method, frame, env) {
       inherits(object, c("bartMultinomial", "bartOrdinal")) &&
         categoryDrawsCount(object, type, arguments$weights)
   )
-  base <- atBaseOfFit(object, type == "survival", env)
+  base <- atBaseOfFit(object, type == "survival")
   if (!is.null(arguments$newdata$data)) {
     base <- atBaseOfRows(arguments$newdata, base)
   }
   settings <- evaluateAt(arguments$newdata, base)
   arguments <- atRowArguments(arguments, base, settings, env)
-  out <- NULL
-  if ("na.action" %in% names(arguments)) {
-    # a row that one setting leaves missing is NA in that setting alone, and one
-    # that every setting does is left out where na.action leaves rows out
-    act <- resolvePredictNaAction(arguments$na.action)
-    if (!identical(act, stats::na.pass) && !identical(act, stats::na.fail)) {
-      arguments$na.action <- function(object, ...) {
-        kept <- act(object, ...)
-        dropped <- which(rownames(object) %not_in% rownames(kept))
-        if (length(dropped) > 0L) {
-          if (!inherits(attr(kept, "na.action"), "exclude")) {
-            out <<- seq_len(nrow(object)) %in% dropped
-          }
-          attr(kept, "na.action") <- structure(dropped, class = "exclude")
-        }
-        kept
-      }
-    }
-  }
   result <- do.call(method, arguments, quote = TRUE)
   first <- !is.null(arguments$ci.level)
   at <- list(names = base$names, labels = settings$labels)
-  result <- atSettingsMargin(result, at, first, trailing)
-  if (!is.null(out)) {
-    keep <- rowSums(matrix(!out, base$n)) > 0L
-    if (!all(keep)) {
-      margin <- if (first) 1L else length(dim(result)) - trailing - 1L
-      result <- dropAtRows(result, margin, keep)
-    }
+  d <- if (is.null(dim(result))) length(result) else dim(result)
+  numRows <- if (first) d[1L] else d[length(d) - trailing]
+  if (numRows != base$n * length(at$labels)) {
+    refuseLeftOutRows()
   }
-  result
+  atSettingsMargin(result, at, first, trailing)
 }
+
+## Stops where 'na.action' left rows out of a result for stacked rows.
+refuseLeftOutRows <- function() {
+  stop(
+    "'na.action' leaves out rows with missing values, and those of at() are ",
+    "kept for every setting; use na.action = na.pass",
+    call. = FALSE
+  )
+}
+
 ## The fits that a fit is made of, one or a hurdle's two, the one with every row
 ## first.
 atParts <- function(object) {
@@ -1695,15 +1376,14 @@ atSampler <- function(part) {
 
 ## A fit's rows as the base of at(). A hurdle's two parts may read different
 ## variables: 'parts' has what each reads, and the pieces of the base are both's.
-atBaseOfFit <- function(object, subjects, env) {
+atBaseOfFit <- function(object, subjects) {
   bases <- lapply(atParts(object), function(part) {
     sampler <- atSampler(part)
     atBaseOfData(
       sampler$data,
       sampler$model@forests,
       object[["trials.response"]],
-      subjects,
-      atFitReader(object, env)
+      subjects
     )
   })
   # the zero part has the rows
