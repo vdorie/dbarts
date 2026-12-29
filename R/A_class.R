@@ -1021,6 +1021,9 @@ methods::setClass(
     # what the test rows are of an at() object (dataAt), NULL for rows given as
     # they are
     test.at = "listOrNULL",
+    # the values at the rows, by name, of the variables that a formula read and
+    # no column has (withReadValues), NULL for none
+    read.values = "listOrNULL",
     weights = "ANY",
     weights.test = "numericOrNULL",
     offset = "ANY",
@@ -1238,6 +1241,7 @@ methods::setClass(
     varTypes = integer(0),
     x.test = NULL,
     test.at = NULL,
+    read.values = NULL,
     weights = NULL,
     weights.test = NULL,
     offset = NULL,

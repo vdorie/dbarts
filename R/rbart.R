@@ -247,14 +247,16 @@ rbart_vi <- function(
 
   # the groups of at()'s rows are those of the rows it changes, unless it sets
   # what they are made of
+  written <- recoverForwardedArgument(matchedCall[["group.by"]], callingEnv)
+  groupReads <- if (is.call(written$expr)) expressionDataNames(written$expr)
   atTest <- if (!missing(test) && isAt(test)) {
-    written <- recoverForwardedArgument(matchedCall[["group.by"]], callingEnv)
     atWithFit(
       test,
       group = list(
         call = list(group.by = written$expr),
         group.by = group.by,
-        env = if (is.formula(formula)) environment(formula) else written$env
+        env = if (is.formula(formula)) environment(formula) else written$env,
+        reads = groupReads
       )
     )
   }
@@ -353,11 +355,16 @@ rbart_vi <- function(
       }
     )
   )
+  source <- if (!missing(data)) data
+  if (is.null(source) && is.formula(formula)) {
+    source <- environment(formula)
+  }
   data <- withMatrixResponseRestated(
     "rbart_vi()",
     "auto",
     eval(dataCall, envir = callingEnv)
   )
+  data <- withReadValues(data, groupReads, source)
 
   # a sampler's data fit one forest, as at bart(): the bases they hold are not
   # part of the model

@@ -1828,16 +1828,16 @@ bartcoreSamplerSetPredictor <- function(
         x,
         as.integer(column)
       )
-      putHeldData(
-        sampler,
-        absorbPredictors(
-          held,
-          installPredictorColumns(currentX, installed, column, x[installed]),
+      if (any(installed)) {
+        putNewPredictors(
+          sampler,
+          absorbPredictors(
+            held,
+            installPredictorColumns(currentX, installed, column, x[installed]),
+            column
+          ),
           column
         )
-      )
-      if (any(installed)) {
-        dropOutsideValues(sampler)
       }
       recordMissingSeen(sampler, ptr)
     })
@@ -2027,8 +2027,7 @@ bartcoreSamplerSetPredictor <- function(
       )
     }
     if (isTRUE(updateSuccessful)) {
-      putHeldData(sampler, updated())
-      dropOutsideValues(sampler)
+      putNewPredictors(sampler, updated(), column)
       if (!is.null(followed)) {
         putAtSet(sampler, followed, keeps = TRUE)
       }

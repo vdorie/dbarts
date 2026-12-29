@@ -256,26 +256,22 @@ if (!all(constant)) {
   expect_identical(testRows(byAt), before)
 }
 
-# new data without test rows of their own
+# new data bring their own test rows, or none
 fewer <- d[5:20, ]
 byAt <- sampler(formula, at(z = list(0, 1)))
 byAt$setData(dbartsData(formula, fewer))
+expect_null(byAt$data@test.at)
+expect_null(byAt$run()$test)
+byAt$setData(dbartsData(formula, fewer, test = at(z = list(0, 1))))
 byHand <- dbartsData(formula, fewer, test = stackSettings(fewer, z0, z1))
 expect_identical(testRows(byAt), testRows(byHand))
 expect_identical(byAt$data@offset.test, byHand@offset.test)
 expect_identical(dim(byAt$run()$test), c(16L, 2L, 4L, 2L))
-# and with some
+byAt$setPredictor(1 - fewer$z, "z", forceUpdate = TRUE)
+expect_identical(testRows(byAt), testRows(byHand))
 byAt$setData(dbartsData(formula, d, test = d[1:3, ]))
 expect_identical(dim(byAt$run()$test), c(3L, 4L, 2L))
 
-# an offset that was given for the rows is for as many of them
-byAt <- sampler(y ~ x + z, NULL, offset = o)
-byAt$setTestPredictorAndOffset(at(z = 1), 3)
-byAt$setData(dbartsData(y ~ x + z, transform(d, x = x + 1), offset = o))
-expect_identical(byAt$data@offset.test, rep(3, n))
-byAt$setData(dbartsData(y ~ x + z, fewer, offset = o))
-expect_null(byAt$data@offset.test)
-expect_warning(byAt$run(), "offset")
 # the test rows' own does not follow the training rows'
 byAt <- sampler(y ~ x + z, at(z = 1), offset = o)
 expect_identical(byAt$data@offset.test, d$o)
@@ -317,11 +313,9 @@ expect_equal(byAt$data@weights.test, both$w * (1 + both$z))
 expect_identical(testRows(byAt)[, "x"], rep(rev(d$x), 2L))
 
 # --- the setters --------------------------------------------------------------
-expect_error(
-  sampler(formula, NULL)$setTestPredictor(at(z = 1)),
-  "; give the offset of the rows as 'offset.test', or give the rows as",
-  fixed = TRUE
-)
+byAt <- sampler(formula, NULL)
+byAt$setTestPredictor(at(z = 1))
+expect_equal(byAt$data@offset.test, d$o + 5)
 expect_identical(
   sampler(formula, at(x = 1))$data@offset.test,
   d$o + 5 * d$z
@@ -460,9 +454,15 @@ for (force in list(TRUE, "partial")) {
   expect_identical(testRows(byAt), rows)
 }
 expect_identical(dim(byAt$run()$test), c(n, 1L, 4L, 2L))
-# one read by no term is not lost by any change, nor one from outside the data
-# while its column stays
-byAt <- sampler(transformed, at(z = as.integer(o > 0)))
+# one that nothing of the sampler's reads needs rows
+expect_error(
+  sampler(transformed, at(z = as.integer(o > 0))),
+  "'o', which this fit does not hold; give the rows as at(..., data = )",
+  fixed = TRUE
+)
+# one read elsewhere, by the offset, is not lost by a change of the predictors, nor
+# one from outside the data while its column stays
+byAt <- sampler(transformed, at(z = as.integer(o > 0)), offset = o)
 byAt$setPredictor(rev(log(d$w)), "log(w)", forceUpdate = TRUE)
 expect_equal(
   testRows(byAt),
@@ -491,9 +491,13 @@ expect_identical(
 byAt <- sampler(transformed, at(w = 2 * w))
 byAt$setTestPredictor(at(w = 2 * w, data = d))
 expect_silent(byAt$setPredictor(rev(d$x), "x", forceUpdate = TRUE))
+byAt <- sampler(transformed, NULL)
+byAt$setTestPredictor(at(w = 2 * w))
+expect_equal(testRows(byAt), rowsBy(transform(d, w = 2 * w)))
+expect_equal(byAt$copy()$data@read.values, list(w = d$w))
 expect_error(
-  sampler(transformed, NULL)$setTestPredictor(at(w = 2 * w)),
-  "add 'w' to the formula as a term of its own"
+  byAt$setTestPredictor(at(z = as.integer(o > 0))),
+  "add 'o' to the formula as a term of its own"
 )
 expect_identical(
   dim(sampler(transformed, at(w = 2 * w, data = d))$run()$test),
@@ -638,7 +642,11 @@ if (requireNamespace("survival", quietly = TRUE)) {
   expect_identical(byAt$data@offset.test, rep(shift[1:20], 6L))
   # new survival data
   byAt <- hazard(at(z = list(0, 1)))
-  byAt$setData(dbartsData(survival::Surv(time, status) ~ x + z, d[1:12, ]))
+  byAt$setData(dbartsData(
+    survival::Surv(time, status) ~ x + z,
+    d[1:12, ],
+    test = at(z = list(0, 1))
+  ))
   expect_identical(
     testRows(byAt),
     testRows(hazard(bothHazard))[

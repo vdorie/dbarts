@@ -1951,6 +1951,7 @@ dbarts <- function(
     declared <- if (is.null(termIngestion)) forests else termIngestion$forests
     basisReads <- readReturnedBases(basisReads, declared, basisSource, data)
   }
+  data <- withBasisValues(data, basisReads, basisSource)
   if (hazardExpandedFirst && !is.null(settled)) {
     # what na.action returned is read over the subjects, and repeated
     basisRows <- settled$rows
@@ -4844,7 +4845,6 @@ dbartsSampler <- setRefClass(
         "'newData' takes a data object, not at(); at() states test rows, for ",
         "$setTestPredictor() and $predict()"
       )
-      given <- newData
       newData <- resolveDataObject(newData)
       # text is refused as dbarts() refuses it at creation
       if (inherits(newData, "dbartsData")) {
@@ -4858,7 +4858,6 @@ dbartsSampler <- setRefClass(
       if (inherits(newData, "dbartsData")) {
         refuseMissingTestWeights(newData@weights.test)
       }
-      newData <- withFollowedRows(.self, newData, given)
       fellBack <- bartcoreSamplerSetData(
         .self,
         newData,
