@@ -267,11 +267,11 @@ withGeneric <- function(data) {
   # as attaching Matrix makes one of mean
   suppressMessages(methods::setGeneric("mean", where = environment()))
   expect_true(methods::is(get("mean"), "genericFunction"))
-  dbartsData(y ~ I(x - mean(x)), data, test = data[1:3, ])
+  dbartsData(y ~ I(x - mean(0:4)), data, test = data[1:3, ])
 }
 expect_equal(
   as.vector(withGeneric(rows)@x.test),
-  rows$x[1:3] - mean(rows$x[1:3])
+  rows$x[1:3] - 2
 )
 
 # ---- a variable that holds a base or package function is that function ------
@@ -282,7 +282,7 @@ withAliases <- function(data) {
   middle <- stats::median
   log <- exp
   dbartsData(
-    y ~ f(x) + total(cbind(x, y)) + I(x - middle(x)) + log(x),
+    y ~ f(x) + total(cbind(x, y)) + I(x - middle(0:4)) + log(x),
     data,
     test = data[1:3, ]
   )
@@ -291,6 +291,6 @@ expect_equal(
   unname(as.matrix(withAliases(rows)@x.test)),
   unname(with(
     rows[1:3, ],
-    cbind(exp(x), x + y, x - stats::median(x), exp(x))
+    cbind(exp(x), x + y, x - 2, exp(x))
   ))
 )

@@ -1760,14 +1760,15 @@ qualifyFunctionName <- function(head, env) {
 }
 
 ## The names an expression has as its own, `a` in { a <- o; a * 2 }; `<<-` gives
-## it none.
+## it none, and nor does one that is made of its old value, v <- 2 * v.
 namesAssigned <- function(expr) {
   if (!is.call(expr) || identical(expr[[1L]], as.name("function"))) {
     return(NULL)
   }
   assigns <- is.symbol(expr[[1L]]) &&
     as.character(expr[[1L]]) %in% c("<-", "=", "for") &&
-    is.symbol(expr[[2L]])
+    is.symbol(expr[[2L]]) &&
+    !as.character(expr[[2L]]) %in% expressionDataNames(expr[[3L]])
   c(
     if (assigns) as.character(expr[[2L]]),
     unlist(lapply(as.list(expr)[-1L], namesAssigned))
@@ -1830,33 +1831,33 @@ qualifyFunctions <- function(expr, env, functions = character()) {
   qualify(expr)
 }
 
-## Which rows of `value` are those of `all`, two values of one expression, NA
-## where the two are not of one shape, or are lists that differ. A basis is
-## built by matrix products, whose rounding depends on the order of the rows.
-sameRows <- function(value, all) {
-  n <- NROW(all)
-  if (NROW(value) != n || NCOL(value) != NCOL(all)) {
-    return(NA)
+## Whether `value` has the rows `part` of `all`, two values of one expression. A
+## basis is built by matrix products, whose rounding depends on the other rows.
+hasRowsOf <- function(value, all, part) {
+  numeric <- is.numeric(value) && is.numeric(all)
+  allowed <- if (numeric) {
+    apply(as.matrix(all), 2L, function(x) {
+      x <- x[is.finite(x)]
+      if (length(x) == 0L) 0 else 1e-8 * diff(range(x)) + 1e-12 * max(abs(x))
+    })
+  }
+  all <- rowsOf(all, part)
+  if (NROW(value) != NROW(all) || NCOL(value) != NCOL(all)) {
+    return(FALSE)
   }
   if (is.list(value) || is.list(all)) {
-    return(if (identical(value, all)) rep_len(TRUE, n) else NA)
+    return(identical(value, all))
   }
-  numeric <- is.numeric(value) && is.numeric(all)
   value <- as.vector(value)
   all <- as.vector(all)
   if (identical(value, all)) {
-    return(rep_len(TRUE, n))
+    return(TRUE)
   }
   same <- value == all
   if (numeric) {
-    allowed <- apply(matrix(all, n), 2L, function(x) {
-      x <- x[is.finite(x)]
-      if (length(x) == 0L) 0 else 1e-8 * diff(range(x)) + 1e-14 * max(abs(x))
-    })
-    same <- same | abs(value - all) <= rep(allowed, each = n)
+    same <- same | abs(value - all) <= rep(allowed, each = length(part))
   }
-  same <- (is.na(value) & is.na(all)) | (!is.na(same) & same)
-  rowSums(matrix(!same, n)) == 0
+  all((is.na(value) & is.na(all)) | (!is.na(same) & same))
 }
 
 rowsOf <- function(x, rows) {
@@ -1870,87 +1871,6 @@ rowsOf <- function(x, rows) {
   }
 }
 
-## `values` with those named in `moved` that have `n` rows at the rows `rows`.
-moveRows <- function(values, moved, rows, n) {
-  values[moved] <- lapply(values[moved], function(x) {
-    if (NROW(x) == n) rowsOf(x, rows) else x
-  })
-  values
-}
-
-## Whether leaving out a row leaves out one of `n` values, where `countWithout`
-## gives how many there are without a row, 0 for none to be had. That is no
-## answer, as where the row has the only value of a level, and another row is
-## left out. `columns` are the variables the row is left out of.
-losesOne <- function(countWithout, columns, n) {
-  for (row in unique(c(1L, n, n %/% 2L + 1L))) {
-    count <- countWithout(row)
-    if (count > 0L) {
-      return(count == n - 1L)
-    }
-  }
-  row <- repeatedRow(columns, n)
-  !is.null(row) && countWithout(row) == n - 1L
-}
-
-## The parts of an object that may have values, which countValues, hasRows and
-## blankRows all go over: its elements, and its attributes (valuesBeside), the
-## slots of an S4 object among them. A list's are those with its class off, since
-## a class may have elements of its own class, as POSIXlt has. A function has
-## none, and what encloses an environment is no part of it. A call with nothing
-## but numbers and strings written in it, seq(0.1, 6, 0.1), has the values it
-## makes: given `n`, only where they are as many, since a grid of another length
-## has none for each of `n` rows.
-elementsOf <- function(x, n = NULL) {
-  if (is.environment(x)) {
-    if (identical(topenv(x), x) && !identical(x, globalenv())) {
-      # a package's
-      return(NULL)
-    }
-    # the class of a reference object has none of its values
-    bound <- setdiff(ls(x, all.names = TRUE, sorted = FALSE), ".refClassDef")
-    # an active binding or a promise may stop, which hides none of the others
-    structure(
-      lapply(bound, function(name) {
-        tryCatch(get(name, envir = x, inherits = FALSE), error = function(e) {
-          NULL
-        })
-      }),
-      names = bound
-    )
-  } else if (isWrittenOut(x)) {
-    made <- tryCatch(eval(x, baseenv()), error = function(e) NULL)
-    isOther <- !is.null(n) && is.atomic(made) && length(made) != n
-    if (isOther) codeOf(x) else list(made)
-  } else if (is.call(x) || is.pairlist(x)) {
-    codeOf(x)
-  } else if (is.list(x) || is.expression(x)) {
-    as.list(unclass(x))
-  }
-}
-
-## Whether a call has nothing but numbers and strings written in it, and only
-## makes values of them: 1:60, rep(0:1, each = 30), paste0("x", 1), or names an
-## attached table, as.environment("rates").
-isWrittenOut <- function(x) {
-  makers <- c(
-    c("(", "+", "-", "*", "/", "^", ":", "c"),
-    c("paste", "paste0", "sprintf"),
-    c("seq", "seq.int", "seq_len", "rep", "rep.int", "rep_len", "gl"),
-    "as.environment"
-  )
-  is.call(x) &&
-    is.symbol(x[[1L]]) &&
-    as.character(x[[1L]]) %in% makers &&
-    all(vapply(
-      as.list(x)[-1L],
-      function(part) {
-        is.atomic(part) || isWrittenOut(part)
-      },
-      NA
-    ))
-}
-
 ## The pieces of a call, without the record of its source.
 codeOf <- function(x) {
   code <- as.list(x)
@@ -1961,131 +1881,6 @@ codeOf <- function(x) {
 
 ## Whether `x` is the empty name that an argument with no default has.
 isEmpty <- function(x) identical(x, quote(expr = ))
-
-## The attributes of an object but for those that arrange or name its values or
-## record its source.
-valuesBeside <- function(x) {
-  beside <- attributes(x)
-  arranging <- c("names", "dim", "dimnames", "row.names", "levels", "tsp")
-  source <- c("srcref", "srcfile", "wholeSrcref", ".Environment")
-  beside[!names(beside) %in% c(arranging, source, "class", ".internal.selfref")]
-}
-
-## Whether `is` holds for `x` or a part of it at any depth, but for a package's
-## own functions. `seen` has as keys the environments and functions gone over.
-## It goes by depth and does not call itself: a chain of environments may be long.
-anyPart <- function(x, is, n) {
-  seen <- utils::hashtab()
-  isNew <- function(part) {
-    if (!is.environment(part) && !is.function(part)) {
-      return(!isEmpty(part))
-    }
-    isKnown <- (is.function(part) && isPackageCode(part)) ||
-      utils::gethash(seen, part, FALSE)
-    if (!isKnown) {
-      utils::sethash(seen, part, TRUE)
-    }
-    !isKnown
-  }
-  parts <- Filter(isNew, list(x))
-  while (length(parts) > 0L) {
-    for (part in parts) {
-      if (is(part)) {
-        return(TRUE)
-      }
-    }
-    within <- lapply(parts, function(part) {
-      c(elementsOf(part, n), valuesBeside(part))
-    })
-    parts <- Filter(isNew, unlist(within, recursive = FALSE, use.names = FALSE))
-  }
-  FALSE
-}
-
-## How many values there are in `x` that may be those of rows; Inf for what
-## cannot be bounded: an environment, an S4 object or a function that is no
-## package's own.
-countValues <- function(x, n) {
-  count <- 0
-  anyPart(
-    x,
-    function(part) {
-      count <<- count +
-        if (is.atomic(part) && !isS4(part)) {
-          length(part)
-        } else if (is.null(part) || is.list(part) || is.language(part)) {
-          0
-        } else {
-          Inf
-        }
-      count == Inf
-    },
-    n
-  )
-  count
-}
-
-## The dimensions of an object that may have a value for each row, or its length
-## where it has none.
-sizesOf <- function(x) {
-  isTable <- is.atomic(x) || (is.list(x) && !is.object(x)) || isS4(x)
-  if (isTable && !is.environment(x)) {
-    if (is.null(dim(x))) length(x) else dim(x)
-  }
-}
-
-## Whether `x` has a value for each of `n` rows, itself or in a part of it. A size
-## that cannot be had, of a closed file, is none. With `>=` for `is`, or more.
-hasRows <- function(x, n, is = `==`) {
-  hasSize <- function(part) {
-    sizes <- tryCatch(sizesOf(part), error = function(e) NULL)
-    any(is(sizes, n), na.rm = TRUE)
-  }
-  anyPart(x, hasSize, n)
-}
-
-## Whether a column of `n` rows could stand for `x`, of any number for NULL.
-isColumn <- function(x, n = NULL) {
-  (is.atomic(x) || isS4(x) || inherits(x, "POSIXlt")) &&
-    (is.null(n) || NROW(x) == n)
-}
-
-## `x` with NA for `rows` in each part of it that has a value for each of `n`
-## rows, or more. Functions, S4 objects and calls stay as they are. `made` has
-## the environments made again.
-blankRows <- function(x, rows, n, made = utils::hashtab()) {
-  if (is.environment(x)) {
-    place <- utils::gethash(made, x)
-    if (is.null(place)) {
-      place <- utils::sethash(made, x, new.env(parent = x))
-      list2env(lapply(elementsOf(x), blankRows, rows, n, made), place)
-      if (!isS4(x)) {
-        attributes(place) <- attributes(x)
-      }
-    }
-    return(place)
-  }
-  if (is.pairlist(x) || isS4(x) || !(is.atomic(x) || is.list(x))) {
-    return(x)
-  }
-  beside <- lapply(valuesBeside(x), blankRows, rows, n, made)
-  if (is.list(x)) {
-    parts <- lapply(elementsOf(x), blankRows, rows, n, made)
-    attributes(parts) <- attributes(x)
-    x <- parts
-  }
-  for (name in names(beside)) {
-    attr(x, name) <- beside[[name]]
-  }
-  sizes <- sizesOf(x)
-  along <- c(rev(which(sizes == n)), which(sizes > n))[1L]
-  if (is.na(along)) {
-    return(x)
-  }
-  at <- rep(list(TRUE), length(sizes))
-  at[[along]] <- rows
-  do.call(`[<-`, c(list(x), at, list(value = NA)))
-}
 
 ## The names of the functions an expression calls, `c` in ifelse(x > 0, c, c(1, 2))
 ## though a variable has the name too.
@@ -2113,132 +1908,6 @@ waysUnseen <- c(
 
 ## Those by which it reads a variable that it need not have written as one.
 waysByString <- c("get", "get0", "mget", "dynGet", "eval", "evalq")
-
-## What an expression reads of the global environment or the options where the
-## name is written out, globalenv()$k, get("k", globalenv()), getOption("k"), a
-## list of the values; NULL where it reads otherwise by way of what it does not
-## show, or reads a function or nothing there.
-readByName <- function(expr) {
-  ways <- c(waysUnseen, "getOption", "options", ".Options")
-  values <- list()
-  # whether it is all read by name
-  walk <- function(x) {
-    if (is.symbol(x)) {
-      # `options` alone is a variable of the user's
-      return(!as.character(x) %in% setdiff(ways, "options"))
-    } else if (!is.call(x) && !is.pairlist(x)) {
-      return(TRUE)
-    }
-    parts <- lapply(codeOf(x), withoutPackage)
-    head <- if (is.call(x) && is.symbol(parts[[1L]])) as.character(parts[[1L]])
-    isOption <- identical(head, "getOption") && length(parts) > 1L
-    if (isOption && is.character(parts[[2L]])) {
-      value <- getOption(parts[[2L]])
-      values <<- c(values, list(value))
-      # it may have a default
-      return(!is.function(value) && all(vapply(parts[-(1:2)], walk, NA)))
-    }
-    if (length(parts) == 3L && isTRUE(head %in% c("$", "[[", "get", "get0"))) {
-      isGet <- head %in% c("get", "get0")
-      from <- deparse(parts[[if (isGet) 3L else 2L]])[1L]
-      name <- parts[[if (isGet) 2L else 3L]]
-      from <- switch(
-        sub("^.*::", "", from),
-        .GlobalEnv = ,
-        `globalenv()` = ,
-        `global_env()` = globalenv(),
-        .Options = ,
-        `options()` = list2env(options(), parent = emptyenv())
-      )
-      if (
-        !is.null(from) &&
-          (is.character(name) || (head == "$" && is.symbol(name)))
-      ) {
-        value <- get0(as.character(name), envir = from, inherits = isGet)
-        values <<- c(values, list(value))
-        return(!is.null(value) && !is.function(value))
-      }
-    }
-    if (identical(head, "options")) {
-      if (length(parts) == 1L) {
-        # all of them
-        return(FALSE)
-      }
-      # options("k") reads, options(digits = 4) and options(old) set
-      asked <- parts[-1L][vapply(parts[-1L], is.character, NA)]
-      if (is.null(names(x)) && length(asked) > 0L) {
-        read <- options(unlist(asked))
-        values <<- c(values, read)
-        return(!any(vapply(read, is.function, NA)))
-      }
-    }
-    all(vapply(parts, walk, NA))
-  }
-  if (!any(ways %in% all.names(expr)) || walk(expr)) values
-}
-
-## base::get as get.
-withoutPackage <- function(x) {
-  if (is.call(x) && identical(x[[1L]], quote(`::`))) x[[3L]] else x
-}
-
-## The calls that give one value for each that they are given.
-arithmeticCalls <- c(
-  c("(", "+", "-", "*", "/", "^", "%%", "%/%"),
-  c("==", "!=", "<", "<=", ">", ">=", "!", "&", "|"),
-  c("pmin", "pmax", "sqrt", "exp", "log", "abs")
-)
-
-## Whether an expression is no more than those, of single numbers and of the
-## `values` of its variables, numbers alone or for each of `n` rows.
-isArithmetic <- function(expr, values, n, place) {
-  if (is.call(expr)) {
-    name <- deparse1(expr[[1L]])
-    return(
-      name %in%
-        c(arithmeticCalls, "I") &&
-        identical(get(name, place, mode = "function"), get(name, baseenv())) &&
-        all(vapply(expr[-1L], isArithmetic, NA, values, n, place))
-    )
-  }
-  x <- if (is.symbol(expr)) values[[as.character(expr)]] else expr
-  is.numeric(x) &&
-    is.null(attributes(x)) &&
-    length(x) %in% c(1L, if (is.symbol(expr)) n)
-}
-
-## A bound on how many values an expression makes by the numbers written in it,
-## 60 or more for 1:60 and rep(0:1, each = 30). A number that is an operand
-## alone, x * 100, or is compared with or chosen, ifelse(x > 100, 2, 1), makes
-## one; `inCall` says that it is in a call where it may say how many.
-valuesMade <- function(expr, inCall = FALSE) {
-  if (!is.call(expr)) {
-    size <- max(length(expr), 1)
-    return(
-      if (inCall && is.numeric(expr)) {
-        max(size, abs(expr[is.finite(expr)])) + 1
-      } else {
-        size
-      }
-    )
-  }
-  elementwise <- c(arithmeticCalls, "{", "&&", "||", "if", "ifelse", "round")
-  head <- expr[[1L]]
-  inCall <- inCall ||
-    !(is.symbol(head) && as.character(head) %in% elementwise)
-  if (identical(head, as.name("function"))) {
-    parts <- c(as.list(expr[[2L]]), expr[[3L]])
-  } else {
-    parts <- as.list(expr)
-  }
-  made <- vapply(parts, valuesMade, 0, inCall)
-  isPower <- inCall && identical(head, as.name("^"))
-  if (isPower && length(all.names(expr, functions = FALSE)) == 0L) {
-    made[2L]^made[3L]
-  } else {
-    prod(made)
-  }
-}
 
 ## The variables an expression evaluated in `place` could reach by a name: those
 ## of `place` and of what encloses it, up to the workspace, and of the tables
@@ -2273,7 +1942,8 @@ stringsOf <- function(x) {
   if (is.character(x)) {
     x
   } else if (is.call(x) || is.pairlist(x) || is.list(x)) {
-    unlist(lapply(elementsOf(x), stringsOf), use.names = FALSE)
+    parts <- if (is.call(x)) codeOf(x) else as.list(unclass(x))
+    unlist(lapply(parts, stringsOf), use.names = FALSE)
   }
 }
 
@@ -2285,20 +1955,15 @@ readsByString <- function(expr) {
   any(ways %in% c(all.names(expr), stringsOf(expr)))
 }
 
-## The variables an expression could reach that a string names, as in get("v") or
-## eval(str2lang("v * 2")): one written in it, or in a variable it reads,
-## `values`.
+## The variables an expression could reach that a string names, as in get("v"):
+## one written in it, or in a variable it reads, `values`.
 namesByString <- function(expr, values, place) {
   strings <- unique(unlist(lapply(c(list(expr), values), stringsOf)))
   strings <- strings[!is.na(strings) & nzchar(strings)]
   if (length(strings) == 0L) {
     return(character())
   }
-  code <- grepl("[^[:alnum:]._]", strings) & grepl("[[:alpha:].]", strings)
-  inCode <- lapply(strings[code], function(string) {
-    tryCatch(all.vars(str2lang(string)), error = function(e) NULL)
-  })
-  intersect(c(strings, unlist(inCode)), reachableNames(place))
+  intersect(strings, reachableNames(place))
 }
 
 ## Whether a function is a package's own, a generic that attaching another package
@@ -2376,103 +2041,44 @@ isUserCall <- function(expr, place) {
     if (callsUser(head, place) || givesOwnFunction(head, place)) {
       return(TRUE)
     }
+  } else if (is.function(head)) {
+    if (isOwnFunction(head)) {
+      return(TRUE)
+    }
   } else if (isOwnFunction(get0(head, envir = place, mode = "function"))) {
     return(TRUE)
   }
   any(vapply(codeOf(expr)[-1L], isOne, NA))
 }
 
-## A value of one row that has a value for each row of the data, t(v), as its
-## vector; one of a further dimension too, where that has one place.
-oneRowValues <- function(value) {
-  if (length(dim(value)) > 2L && sum(dim(value) != 1L) <= 1L) {
-    return(as.vector(value))
-  }
-  rowValues(value, length(value))
-}
-
-## A row whose value in each of `columns` that repeats any is one that repeats,
-## NULL for none.
-repeatedRow <- function(columns, n) {
-  isRepeated <- rep_len(TRUE, n)
-  for (x in columns) {
-    if (length(x) == n) {
-      again <- duplicated(x) | duplicated(x, fromLast = TRUE)
-      isRepeated <- isRepeated & (again | !any(again))
-    }
-  }
-  if (any(isRepeated)) which.max(isRepeated)
-}
-
-## The names of the variables that an expression reads in `place`, as it is
-## evaluated, whether or not it has them written.
-variablesReached <- function(expr, place, restoreSeed) {
-  on.exit(restoreSeed())
-  called <- functionsNamed(expr)
-  read <- character()
-  found <- new.env(parent = place)
-  for (name in setdiff(unique(reachableNames(place)), called)) {
-    local({
-      name <- name
-      given <- NULL
-      makeActiveBinding(
-        name,
-        function(value) {
-          if (!missing(value)) {
-            given <<- list(value)
-          }
-          if (!is.null(given)) {
-            return(given[[1L]])
-          }
-          read <<- union(read, name)
-          get(name, envir = place)
-        },
-        found
-      )
-    })
-  }
-  tryCatch(
-    suppressMessages(suppressWarnings(eval(expr, new.env(parent = found)))),
-    error = function(e) NULL
-  )
-  read
-}
-
 ## What a fit keeps of an expression it evaluates again on other rows, a term of
 ## its formula or its 'offset' argument, and what those rows must have for it.
 ##
 ## The expression stays as written: a name is looked up when it is evaluated, in
-## the new rows and then in the values kept here, since a function may find it
-## elsewhere, `v` in with(rates, v). What it reads row by row is seen by putting
-## the rows in another order: the data's columns, and with them those of the
-## variables outside that have a value for each row. The variables that have to
-## go along for the result to come in that order are columns to the other rows.
-## What can stay, a constant, knots or a table that a column indexes, holds for
-## any rows.
+## the new rows and then in the values kept here. What other rows must have goes
+## by the names in it: the data's columns, and the variables from outside the
+## data with a value for each row, but not one that a column looks up, v[id], or
+## that is made a number, mean(v). A function of the user's is believed on other
+## rows with what it is given, as by lm(), so that scale01(x, d$x) is by the
+## training rows' `x`. Those given to one are asked for where nothing else is,
+## f(v), or where there are no data, of which each may be a column.
 ##
 ## `data` is the fit's data, NULL for none, and `columns` the names of its
 ## columns, given alone where the expression was not evaluated in them. Returns
-## `expr`; `reads`, the columns other rows need; `outside`, those of them that
-## the fit found outside its data; `held`, whether the value is the training
-## rows' own by no name other rows could have as a column (rates$v); and
-## `values`, what else it reads, by name, with the values of `outside` beside
-## them. `known` is the expression's value on the training rows, where its
-## caller has it.
-##
-## A variable that the expression has written and the training rows do not make
-## it read, `v` in ifelse(is.na(x), v, x) where none is missing, is judged by its
-## value: a constant or a table is among `values`, and one that has a value for
-## each row is in `unread`, with it. `mentioned` are the names of such that only
-## a string gives. Other rows need no column for these, and reading one where
-## they have none is an error (storedValues). A term of columns alone reads no
-## other thing by their names, and has them all in `reads`.
+## `expr`; `reads`, the columns other rows need; `byRow`, those of them that a
+## value for each row is made of; `outside`, those that the fit found outside its
+## data; `held`, whether the
+## value is the training rows' own: it, or a part of it, has a value for each row
+## when the variables it reads have one row fewer, as rates$v, with(rates, v) and
+## 1:40 do, or it reads no column and has more than one value; `values`, what
+## else it reads, by name, with those of
+## `outside` beside them; and `training`, the value of one that is held. `known`
+## is the expression's value on the training rows, where its caller has it.
 ##
 ## With `keepsFunctions` the calls are not qualified, for a caller that keeps the
-## environment. An expression that calls a function of the user's is not judged
-## by its values (storeOwnCall), and with `once`, for weights, whose caller has
-## no use for them, is not evaluated.
-## `place` is where the expression finds its variables, given to make it once for
-## many.
+## environment, and with `once`, for weights, no function of the user's is run
+## and no value is given for the training rows. `place` is where it finds its
+## variables, given to make it once for many.
 storeExpression <- function(
   expr,
   data,
@@ -2483,17 +2089,32 @@ storeExpression <- function(
   once = FALSE,
   place = variablesPlace(data, env)
 ) {
-  variables <- setdiff(expressionDataNames(expr), namesAssigned(expr))
-  # a list or an environment may hold a constant beside its columns
-  isFrame <- is.data.frame(data)
+  restoreSeed <- protectRandomSeed()
+  on.exit(restoreSeed())
   if (is.environment(data)) {
     columns <- ls(data, all.names = TRUE)
-    env <- data
   }
-  fixed <- if (isFrame || is.null(data)) variables[variables %in% columns]
-  written <- function(functions = character()) {
-    if (keepsFunctions) expr else qualifyFunctions(expr, place, functions)
+  # those written, and those that a string names, get("v") and get(name)
+  namesRead <- function(expr) {
+    written <- as.character(expressionDataNames(expr))
+    # not where it says from where, get("v", globalenv())
+    if (!readsByString(expr) || any(waysUnseen %in% all.names(expr))) {
+      return(written)
+    }
+    found <- mget(
+      written,
+      envir = place,
+      ifnotfound = list(NULL),
+      inherits = TRUE
+    )
+    isString <- vapply(
+      found,
+      function(x) is.character(x) && length(x) == 1L,
+      NA
+    )
+    union(written, namesByString(expr, found[isString], place))
   }
+  variables <- setdiff(namesRead(expr), namesAssigned(expr))
   values <- list()
   for (name in variables) {
     # base's own (T, pi) are found again by name
@@ -2507,438 +2128,74 @@ storeExpression <- function(
       values <- c(values, found)
     }
   }
-  ofRows <- function(values, n) {
-    names(values)[vapply(values, isColumn, NA, n)]
+  isColumn <- function(x) is.atomic(x) || isS4(x) || inherits(x, "POSIXlt")
+  if (is.data.frame(data)) {
+    n <- nrow(data)
+  } else if (NROW(known) > 1L) {
+    n <- NROW(known)
+  } else {
+    # by the columns where it reads any, a table being as long as it likes
+    sizes <- vapply(values[vapply(values, isColumn, NA)], NROW, 0L)
+    ofData <- sizes[names(sizes) %in% columns & sizes > 1L]
+    n <- max(if (length(ofData) > 0L) ofData else sizes, 0L)
   }
-  if (is.call(expr) && callsUser(expr, place, byString = keepsFunctions)) {
-    n <- if (isFrame) {
-      nrow(data)
-    } else {
-      # by the columns where it reads any, a table being as long as it likes
-      sizes <- vapply(values[ofRows(values, NULL)], NROW, 0L)
-      ofData <- sizes[names(sizes) %in% columns & sizes > 1L]
-      max(if (length(ofData) > 0L) ofData else sizes, 0L)
-    }
-    if (is.null(fixed)) {
-      # what a list or an environment has with a value for each row is a column
-      fixed <- intersect(ofRows(values, n), columns)
-    }
-    isFunction <- vapply(values, is.function, NA)
-    expr <- written(names(values)[isFunction])
-    return(storeOwnCall(
-      expr,
-      values[!isFunction],
-      fixed,
-      # one row has none that another could lack
-      if (n > 1L) n else Inf,
-      columns,
-      place,
-      isLost = !keepsFunctions &&
-        length(functionsOfUser(expr, place, FALSE)) > 0L,
-      once
-    ))
+  # one row has no value that another could lack
+  hasRows <- function(x) {
+    n > 1L && NROW(x) == n && (is.data.frame(x) || isColumn(x))
   }
-
-  restoreSeed <- protectRandomSeed()
-  parent <- place
-  # whether its value is one row that has a value for each row, t(v)
-  isOneRow <- FALSE
-  seen <- character()
-  evaluate <- function(expr, values, parent) {
-    on.exit(restoreSeed())
-    found <- new.env(parent = parent)
-    for (name in names(values)) {
-      local({
-        name <- name
-        makeActiveBinding(
-          name,
-          function(value) {
-            if (!missing(value)) {
-              # for this evaluation alone
-              values[name] <<- list(value)
-            } else {
-              seen <<- c(seen, name)
-            }
-            values[[name]]
-          },
-          found
-        )
-      })
+  # a column of a data frame is one of whatever kind, another or a list too
+  isData <- is.data.frame(data) & names(values) %in% columns
+  isTable <- vapply(values, is.data.frame, NA) & !isData
+  isOfData <- n > 1L & isData & vapply(values, NROW, 0L) == n
+  ofRows <- names(values)[isOfData | vapply(values, hasRows, NA)]
+  reads <- if (is.data.frame(data) || is.null(data)) {
+    variables[variables %in% columns]
+  } else {
+    # a list or an environment may hold a constant beside its columns
+    intersect(ofRows[!isTable[ofRows]], columns)
+  }
+  own <- c(reads, namesAssigned(expr))
+  named <- reads
+  valueOf <- function(part, columns = list()) {
+    if (!is.null(known) && length(columns) == 0L && identical(part, expr)) {
+      return(known)
     }
-    # what the expression assigns is its own
-    value <- tryCatch(
+    tryCatch(
       suppressMessages(suppressWarnings(
-        eval(expr, new.env(parent = found))
+        eval(part, list2env(columns, parent = place))
       )),
       error = function(e) NULL
     )
-    if (isOneRow) oneRowValues(value) else value
   }
-  # the values where the rows of the data's columns and of `cut` are `rows`
-  evaluateAt <- function(rows, cut, n) {
-    evaluate(expr, moveRows(values, c(fixed, cut), rows, n), parent)
+  # whether a part has its value for each row without the last row of `names` too
+  isOwn <- function(part, names) {
+    fewer <- values[setdiff(intersect(names, ofRows), names(values)[isTable])]
+    hasRows(valueOf(part, lapply(fewer, rowsOf, seq_len(n - 1L))))
   }
-  cuts <- function(cut, n) {
-    losesOne(
-      function(row) NROW(evaluateAt(-row, cut, n)),
-      values[c(fixed, cut)],
-      n
-    )
-  }
-
-  total <- if (isFrame) nrow(data) else NROW(known)
-  # how many values it reads by name that its variables do not have
-  byName <- readByName(expr)
-  inNamed <- vapply(byName, countValues, 0, total)
-  isBounded <- inNamed < Inf
-  isLarge <- any(vapply(byName[!isBounded], hasRows, NA, total, `>=`))
-  unseen <- if (is.null(byName) || isLarge) Inf else sum(inNamed[isBounded])
-  mentioned <- if (!is.symbol(expr)) {
-    namesByString(expr, values[!names(values) %in% fixed], place)
-  }
-  byString <- length(mentioned) > 0L
-  isOfColumns <- !byString && length(fixed) == length(variables)
-  isFunctionToo <- function(name) {
-    !is.symbol(expr) && exists(name, envir = place, mode = "function")
-  }
-  # whether the names it has written are the variables it reads: one that it
-  # assigns, { v <- 2 * v; v }, may have been read before, and one that a
-  # function has too, sapply(x1, mean), may stand for that
-  isPlain <- !byString &&
-    !any(vapply(fixed, isFunctionToo, NA)) &&
-    !any(vapply(namesAssigned(expr), exists, NA, envir = place))
-  if (
-    isPlain &&
-      length(fixed) > 0L &&
-      length(fixed) == length(variables) &&
-      countValues(expr, total) < total
-  ) {
-    stored <- list(expr = written(), reads = fixed, held = FALSE)
-    if (length(namesAssigned(expr)) > 0L) {
-      # the names it has as its own are not columns to look for
-      stored$values <- list()
-    }
-    # it is evaluated again only where it could make a value for each row
-    makesFew <- valuesMade(expr) < total
-    if (total <= 1L || (unseen < total && (makesFew || cuts(NULL, total)))) {
-      return(stored)
-    }
-  }
-  if (
-    isPlain &&
-      !is.null(known) &&
-      length(c(fixed, ofRows(values, NROW(known)))) == 0L
-  ) {
-    # there is no more to ask, and it is not evaluated a second time
-    held <- NROW(known) > 1L
-    return(list(expr = written(), reads = NULL, held = held, values = values))
-  }
-  # in arithmetic every column has to go along, and what is found needs no trial
-  n <- max(lengths(values), 0L)
-  if (!isFrame && isPlain && n > 1L && isArithmetic(expr, values, n, place)) {
-    cut <- ofRows(values, n)
-    return(list(
-      expr = written(),
-      reads = cut,
-      outside = if (!is.null(columns)) setdiff(cut, columns),
-      held = FALSE,
-      values = values,
-      isColumn = structure(logical(), names = character())
-    ))
-  }
-
-  seen <- character()
-  all <- evaluate(expr, values, place)
-  if (NROW(all) == 1L && total != 1L) {
-    isOneRow <- TRUE
-    all <- oneRowValues(all)
-  }
-  n <- NROW(all)
-  unread <- values[!names(values) %in% seen]
-  values <- values[names(values) %in% seen]
-  parent <- env
-  if (!keepsFunctions) {
-    functions <- names(values)[vapply(values, is.function, NA)]
-    expr <- written(functions)
-    values <- values[!names(values) %in% functions]
-    parent <- baseenv()
-  }
-  # whether the kept expression has the value of `all`
-  gives <- function(values) {
-    isTRUE(all(sameRows(evaluate(expr, values, parent), all)))
-  }
-  kept <- isS4(all) || gives(values)
-  # A variable may be read by no name that the expression has, get("v"); one with
-  # the name of a function it calls is passed over. An expression that keeps its
-  # environment would find them there unseen.
-  if (!kept || (keepsFunctions && !is.symbol(expr))) {
-    read <- setdiff(variablesReached(expr, place, restoreSeed), names(values))
-    found <- mget(read, envir = place, inherits = TRUE)
-    own <- vapply(found, is.function, NA)
-    values <- c(values, found[!own])
-    kept <- isS4(all) || gives(values)
-    if (isFrame) {
-      fixed <- intersect(names(data), names(values))
-    }
-  }
-  # one passed over on the way to a function of its name, sapply(x1, "abs")
-  if (kept && !isS4(all)) {
-    for (name in Filter(isFunctionToo, names(values))) {
-      # the function in its place, since NULL would be a table with no columns,
-      # with(df, v)
-      itself <- get(name, envir = place, mode = "function")
-      if (gives(replace(values, name, list(itself)))) {
-        if (name %in% intersect(variables, functionsNamed(expr))) {
-          # called alone, ifelse(is.na(x), c, c(2, 3)[1])
-          unread <- c(unread, values[name])
-        }
-        values <- values[names(values) != name]
-      }
-    }
-  }
-  fixed <- fixed[fixed %in% names(values)]
-  outside <- values[!names(values) %in% fixed]
-  perRow <- ofRows(outside, n)
-  # what is written and was not read
-  unread <- unread[!names(unread) %in% names(values)]
-  numRows <- max(total, n)
-  isOfRows <- vapply(
-    unread,
-    function(x) numRows > 1L && hasRows(x, numRows),
-    NA
-  )
-  constant <- unread[!isOfRows]
-  unread <- unread[isOfRows]
-  asked <- if (isOfColumns) names(unread)
-  unread <- unread[!names(unread) %in% asked]
-  mentioned <- setdiff(mentioned, c(seen, names(values), names(unread)))
-  mentioned <- Filter(
-    function(name) {
-      if (numRows <= 1L || isFunctionToo(name)) {
-        # a string may stand for the function, sapply(x1, "abs")
-        return(FALSE)
-      }
-      x <- tryCatch(get(name, envir = place), error = function(e) NULL)
-      isColumn(x, numRows)
-    },
-    mentioned
-  )
-  result <- function(cut = character(), held = FALSE) {
-    list(
-      expr = expr,
-      reads = c(fixed, asked, cut),
-      outside = if (!is.null(columns)) cut[!cut %in% columns],
-      held = held,
-      values = c(outside, constant),
-      unread = unread,
-      # whether a column of its name would do for new rows
-      isColumn = c(
-        vapply(unread, isColumn, NA, numRows),
-        structure(rep_len(TRUE, length(mentioned)), names = mentioned)
-      ),
-      training = if (held) all
-    )
-  }
-  # nor is what cannot be evaluated for any other rows, or takes what it reads
-  # from where that cannot be seen
-  isUnseen <- numRows > 1L &&
-    (is.null(byName) || any(vapply(byName, hasRows, NA, numRows)))
-  if (!kept || is.null(all) || isUnseen) {
-    return(result(held = TRUE))
-  }
-  counts <- vapply(outside, countValues, 0, n)
-  # the code's own, of a number read by name too, seq_len(k)
-  inCode <- countValues(writeNumbers(expr, outside), n)
-  if (n <= 1L) {
-    return(result())
-  }
-
-  # The values are for any rows if, for some of the variables outside, leaving
-  # out a row of those and the data leaves out one of the values, and another
-  # order of the rows orders them. Values the code makes for these very rows,
-  # `x + rep(0:1, each = 30)`, stay as many.
-  if (inCode + sum(counts) + unseen < n) {
-    # nothing outside the data has room for a value for each row
-    return(result(held = !cuts(NULL, n)))
-  }
-  # two orders that leave no row in its place
-  orders <- lapply(sqrt(2:3), function(step) {
-    cycle <- order((seq_len(n)^2 * step) %% 1)
-    replace(integer(n), cycle, cycle[c(2:n, 1L)])
-  })
-  # Values that repeat may agree with those of other rows, so each order is asked
-  # for once more with each half of the rows missing in the values that stay in
-  # place. `half` puts neighbors in different halves.
-  half <- replace(integer(n), orders[[1L]], seq_len(n))[seq_len(n %/% 2L)]
-  large <- names(counts)[counts >= n]
-  agrees <- function(values, all, cut) {
-    for (order in orders) {
-      moved <- moveRows(values, c(fixed, cut), order, n)
-      same <- sameRows(evaluate(expr, moved, parent), rowsOf(all, order))
-      if (!isTRUE(all(same))) {
-        return(FALSE)
-      }
-    }
-    TRUE
-  }
-  largest <- NULL
-  follows <- function(cut) {
-    if (!cuts(cut, n)) {
-      return(FALSE)
-    }
-    largest <<- cut
-    # a sparse one is not compared, and has all of them
-    if (isS4(all)) {
-      return(FALSE)
-    }
-    if (!agrees(values, all, cut)) {
-      return(FALSE)
-    }
-    stay <- setdiff(large, cut)
-    for (rows in if (length(stay) > 0L) list(half, seq_len(n)[-half])) {
-      blanked <- values
-      blanked[stay] <- lapply(blanked[stay], function(x) {
-        # a chain of environments may be too long to be made again
-        tryCatch(blankRows(x, rows, n), error = function(e) x)
-      })
-      without <- evaluate(expr, blanked, parent)
-      # code that takes no missing value says nothing by them
-      if (!is.null(without) && !agrees(blanked, without, cut)) {
-        return(FALSE)
-      }
-    }
-    TRUE
-  }
-  # the fewest that have to; of many, a few or all but a few are tried
-  sizes <- seq(0L, length(perRow))
-  if (length(perRow) > 5L) {
-    sizes <- sizes[pmin(sizes, rev(sizes)) <= 2L]
-  }
-  cut <- NULL
-  for (size in sizes) {
-    cut <- Find(follows, utils::combn(perRow, size, simplify = FALSE))
-    if (!is.null(cut)) {
-      break
-    }
-  }
-  if (is.null(cut)) {
-    # the order of the rows matters, cumsum(v), which new rows with those can
-    # give, or the values are had by no name
-    others <- inCode +
-      sum(counts[!names(counts) %in% perRow]) +
-      unseen
-    return(result(largest, length(largest) == 0L || others >= n))
-  }
-  result(cut)
-}
-
-## The same for each of `exprs`, by the names of their variables, in one place:
-## `stored`, what storeExpression gives for each, and `needs`, the record that a
-## fit keeps of them, a list:
-## - `columns`, for each variable the names of the columns that other rows need
-##   for it, its own name where it is held;
-## - `outside`, those that the fit found outside its data, `columns` in '...';
-## - `held`, the variables that have the training rows' own values;
-## - `values`, what else they are evaluated with (storedValues). New rows are
-##   never read from the values that the training rows have of a column;
-## - `unread`, by the names of the variables that have a value for each training
-##   row and that no training row made the expressions read, whether a column of
-##   that name would do for new rows: it is no help to rates$v.
-storeExpressions <- function(exprs, data, env, ...) {
-  place <- variablesPlace(data, env)
-  stored <- lapply(exprs, storeExpression, data, env, ..., place = place)
-  held <- vapply(stored, `[[`, NA, "held")
-  answers <- unname(stored[!held])
-  values <- do.call(c, lapply(answers, `[[`, "values"))
-  isColumn <- unlist(lapply(answers, `[[`, "isColumn"))
-  isColumn <- isColumn[!duplicated(names(isColumn))]
-  # An unread one that is a table to another variable, or whose name is called
-  # as a function, cannot be an error to read: it is asked for.
-  called <- c("list", unlist(lapply(exprs, functionsNamed)))
-  taken <- c(names(values), called)
-  unread <- unlist(lapply(answers, function(x) names(x$unread)))
-  clash <- intersect(unread, taken)
-  # a column for one variable is a column for all of them
-  needed <- unique(c(unlist(lapply(answers, `[[`, "reads")), clash))
-  values <- values[!names(values) %in% needed & !duplicated(names(values))]
-  columns <- lapply(stored, function(x) {
-    read <- c(names(x$values), intersect(names(x$unread), clash))
-    as.character(unique(c(x$reads, intersect(read, needed))))
-  })
-  columns[held] <- as.list(names(exprs)[held])
-  ofData <- if (is.environment(data)) {
-    ls(data, all.names = TRUE)
-  } else {
-    names(data)
-  }
-  outside <- unique(c(
-    unlist(lapply(answers, `[[`, "outside")),
-    if (!is.null(ofData)) setdiff(clash, ofData)
-  ))
-  list(
-    stored = stored,
-    needs = list(
-      columns = columns,
-      outside = as.character(outside),
-      held = as.character(names(exprs)[held]),
-      values = as.list(values),
-      unread = isColumn[!names(isColumn) %in% taken]
-    )
-  )
-}
-
-## As storeExpression returns, for an expression that calls functions of the
-## user's: they are believed on other rows with what they are given, by lm() too,
-## so that scale01(x, d$x) is by the training rows' `x`, and only what stands
-## beside them is looked at. Other rows need its columns, `fixed`, and the
-## variables from outside the data with a value for each of the `n` rows, but not
-## one that a column looks up, v[id], or that is made a number, mean(v). Those
-## given to the functions are asked for where nothing else is, f(v), or where there
-## are no data, of which each may be a column. It is held where it has a part with
-## a value for each row that is no variable, d$w, where it reads none of these and
-## has more than one value, or with `once` is not to be evaluated, and where it
-## `isLost`, calling what the fit does not keep.
-storeOwnCall <- function(
-  expr,
-  values,
-  fixed,
-  n,
-  columns,
-  place,
-  isLost,
-  once
-) {
-  restoreSeed <- protectRandomSeed()
-  on.exit(restoreSeed())
-  valueOf <- function(part) {
-    tryCatch(
-      suppressMessages(suppressWarnings(eval(part, new.env(parent = place)))),
-      error = function(e) NULL
-    )
-  }
-  hasRows <- function(x) NROW(x) == n && (is.data.frame(x) || isColumn(x))
-  own <- c(fixed, namesAssigned(expr))
-  isTable <- vapply(values, is.data.frame, NA)
-  ofRows <- names(values)[vapply(values, hasRows, NA)]
-  reads <- fixed
   # whether a part is held; what it reads goes to `reads`
   look <- function(part) {
-    names <- expressionDataNames(part)
-    if (!is.call(part)) {
+    names <- namesRead(part)
+    ask <- function() {
       read <- intersect(names, ofRows)
       reads <<- union(reads, read[!isTable[read]])
-      return(any(isTable[read]))
+      any(isTable[read])
+    }
+    if (!is.call(part)) {
+      return(ask())
     }
     if (isUserCall(part, place)) {
       return(FALSE)
     }
-    head <- deparse1(part[[1L]])
     if (!any(names %in% own) && !callsUser(part, place)) {
       isOfRows <- hasRows(valueOf(part))
-      if (!isOfRows || !any(names %in% ofRows)) {
+      if (!isOfRows || isOwn(part, names)) {
         return(isOfRows)
       }
+      if (!any(expressionDataNames(part) %in% ofRows)) {
+        return(ask())
+      }
     }
+    head <- deparse1(part[[1L]])
     parts <- codeOf(part)
     if (head %in% c("$", "@")) {
       # the name after it is no variable
@@ -2949,23 +2206,93 @@ storeOwnCall <- function(
     at <- switch(head, "[" = , "[[" = 1L, match = , "%in%" = 2L)
     if (!is.null(at)) {
       index <- unlist(lapply(parts[-at], expressionDataNames))
-      parts <- if (any(index %in% columns)) parts[-at] else parts
+      if (any(index %in% c(columns, ofRows))) {
+        parts <- parts[-at]
+      }
     }
     any(vapply(parts, look, NA))
   }
-  isHeld <- look(expr) || isLost
-  if (length(reads) == 0L || is.null(columns)) {
+  isHeld <- look(expr)
+  byRow <- if (!isHeld) reads
+  callsOwn <- callsUser(expr, place)
+  if (length(reads) == 0L || (is.null(columns) && callsOwn)) {
     reads <- union(reads, ofRows[!isTable[ofRows]])
+    if (callsOwn && !isHeld) {
+      byRow <- reads
+    }
+  }
+  if (!isHeld && is.call(expr) && !(once && callsOwn)) {
+    # what reads the data's columns alone cannot have the training rows' values
+    isOther <- (callsOwn || !all(names(values) %in% named)) &&
+      isOwn(expr, byRow)
+    # they may be a variable's that is in a list, Map(f, v, x)
+    beside <- setdiff(ofRows, c(names(values)[isTable], own))
+    asked <- union(byRow, if (isOther) beside)
+    isHeld <- isOther && isOwn(expr, asked)
+    if (!isHeld && isOther) {
+      byThose <- mget(as.character(asked), envir = place, inherits = TRUE)
+      byThose <- byThose[vapply(byThose, NROW, 0L) == n]
+      isHeld <- length(byThose) > 0L && goesByRows(expr, byThose, place, known)
+    }
+    if (!isHeld) {
+      reads <- union(reads, asked)
+      byRow <- asked
+    }
+  }
+  if (!keepsFunctions) {
+    isFunction <- vapply(values, is.function, NA)
+    # a function that the fit does not keep
+    isHeld <- isHeld || length(functionsOfUser(expr, place, FALSE)) > 0L
+    expr <- qualifyFunctions(expr, place, names(values)[isFunction])
+    values <- values[!isFunction]
   }
   training <- if (!once && (isHeld || length(reads) == 0L)) valueOf(expr)
   isHeld <- isHeld || (length(reads) == 0L && length(training) != 1L)
   list(
     expr = expr,
     reads = reads,
+    byRow = if (!isHeld) byRow,
     outside = if (!is.null(columns)) setdiff(reads, columns),
     held = isHeld,
-    values = values[!names(values) %in% fixed],
+    values = values[!names(values) %in% named],
     training = if (isHeld) training
+  )
+}
+
+## The same for each of `exprs`, by the names of their variables, in one place:
+## `stored`, what storeExpression gives for each, and `needs`, the record that a
+## fit keeps of them, a list:
+## - `columns`, for each variable the names of the columns that other rows need
+##   for it, its own name where it is held;
+## - `outside`, those that the fit found outside its data, `columns` in '...';
+## - `held`, the variables that have the training rows' own values;
+## - `values`, what else they are evaluated with (storedValues). New rows are
+##   never read from the values that the training rows have of a column.
+storeExpressions <- function(exprs, data, env, ...) {
+  place <- variablesPlace(data, env)
+  stored <- lapply(exprs, storeExpression, data, env, ..., place = place)
+  held <- vapply(stored, `[[`, NA, "held")
+  answers <- unname(stored[!held])
+  values <- do.call(c, lapply(answers, `[[`, "values"))
+  # a column for one variable is a column for all of them
+  needed <- unique(unlist(lapply(answers, `[[`, "reads")))
+  values <- values[!names(values) %in% needed & !duplicated(names(values))]
+  columns <- lapply(stored, function(x) {
+    as.character(unique(c(x$reads, intersect(names(x$values), needed))))
+  })
+  columns[held] <- as.list(names(exprs)[held])
+  list(
+    stored = stored,
+    needs = list(
+      columns = columns,
+      outside = as.character(unique(unlist(lapply(
+        answers,
+        `[[`,
+        "outside"
+      )))),
+      held = as.character(names(exprs)[held]),
+      values = as.list(values)
+    )
   )
 }
 
@@ -2973,12 +2300,6 @@ storeOwnCall <- function(
 readsByWays <- function(expr, place) {
   any(waysByString %in% all.names(expr)) ||
     (readsByString(expr) && length(namesByString(expr, list(), place)) > 0L)
-}
-
-## An expression with the numbers it reads by name written in it.
-writeNumbers <- function(expr, values) {
-  isNumber <- vapply(values, function(x) is.numeric(x) && length(x) == 1L, NA)
-  do.call(substitute, list(expr, values[isNumber]))
 }
 
 ## Where an expression finds its variables: in `data`, NULL for none, and then
@@ -2996,54 +2317,10 @@ variablesPlace <- function(data, env) {
 
 ## An environment holding the values an expression was stored with, by the record
 ## `needs` (storeExpressions) and `training`, those of the training rows where it
-## is evaluated on them; `parent`, base R's, where it needs none. Reading one
-## that was unread is an error each time, by an active binding: a promise that
-## failed would be forced again with a warning.
+## is evaluated on them; `parent`, base R's, where it needs none.
 storedValues <- function(needs, parent = baseenv(), training = NULL) {
   values <- c(needs$values, training)
-  unread <- needs$unread[!names(needs$unread) %in% names(values)]
-  if (length(values) + length(unread) == 0L) {
-    return(parent)
-  }
-  place <- list2env(as.list(values), parent = parent)
-  for (name in names(unread)) {
-    makeActiveBinding(name, errorWhenRead(name, unread[[name]]), place)
-  }
-  place
-}
-
-## A function that stops with what new rows lack: `name`, which new rows can give
-## as a column where `isColumn`. It holds no more than its message, since it is
-## saved with what it is bound in.
-errorWhenRead <- function(name, isColumn) {
-  condition <- errorCondition(
-    paste0(
-      "'",
-      name,
-      "' has ",
-      if (isColumn) {
-        paste0(
-          "one value for each training row and none for new rows; add a ",
-          "column '",
-          name,
-          "' to the new rows"
-        )
-      } else {
-        paste0(
-          "values for the training rows and none for new rows; make what is ",
-          "used of it a variable of its own and fit again"
-        )
-      }
-    ),
-    class = "dbartsNoValueError",
-    column = if (isColumn) name
-  )
-  read <- function(value) stop(condition)
-  environment(read) <- list2env(
-    list(condition = condition),
-    parent = baseenv()
-  )
-  read
+  if (length(values) == 0L) parent else list2env(values, parent = parent)
 }
 
 ## A formula fit's predictor terms, kept on the design matrix as its "terms"
@@ -3055,7 +2332,8 @@ errorWhenRead <- function(name, isColumn) {
 ## outside the data in their "needs" (evaluableTerms), so a fit carries neither
 ## its caller's frame nor the global environment; the variables stay as written,
 ## since they name the columns.
-predictorTerms <- function(modelTerms, data) {
+## '...' is storeTerms'.
+predictorTerms <- function(modelTerms, data, ...) {
   terms <- stats::delete.response(modelTerms)
   # the response as written, which names its column again in a record of both
   # sides (termsWithResponse)
@@ -3066,7 +2344,7 @@ predictorTerms <- function(modelTerms, data) {
   # the data classes keep the response's entry first, as lm's record has it;
   # R from 4.7.0 drops it in delete.response()
   attr(terms, "dataClasses") <- attr(modelTerms, "dataClasses")
-  storeTerms(terms, data)
+  storeTerms(terms, data, ...)
 }
 
 ## A terms record whose variables are stored to be evaluated on other rows, with
@@ -3075,8 +2353,17 @@ predictorTerms <- function(modelTerms, data) {
 ## own environment stays, and the user's functions that the terms name are among
 ## the values. "training" has the training rows' values of what is outside the
 ## data or held, for its caller to take off the record (takeTerms): new rows are
-## never read from them.
-storeTerms <- function(terms, data, keepsEnvironment = FALSE) {
+## never read from them. Given `total`, the number of rows of the data, a variable
+## that new rows cannot give is refused (refuseRowsTogether, which has the rest).
+storeTerms <- function(
+  terms,
+  data,
+  keepsEnvironment = FALSE,
+  frame = NULL,
+  rows = NULL,
+  total = NULL
+) {
+  terms <- withScaleByName(terms)
   predvars <- attr(terms, "predvars")
   if (is.null(predvars)) {
     predvars <- attr(terms, "variables")
@@ -3087,6 +2374,17 @@ storeTerms <- function(terms, data, keepsEnvironment = FALSE) {
     environment(terms),
     keepsFunctions = keepsEnvironment
   )
+  if (!is.null(total)) {
+    asked <- read$stored[!vapply(read$stored, `[[`, NA, "held")]
+    refuseRowsTogether(
+      lapply(asked, `[[`, "expr"),
+      lapply(asked, `[[`, "byRow"),
+      variablesPlace(data, environment(terms)),
+      frame,
+      rows,
+      total
+    )
+  }
   attr(terms, "predvars") <- as.call(c(
     list(predvars[[1L]]),
     unname(Map(
@@ -3108,7 +2406,7 @@ storeTerms <- function(terms, data, keepsEnvironment = FALSE) {
     do.call(
       c,
       lapply(unname(read$stored[!held]), function(x) {
-        c(x$values[x$outside], x$unread)
+        x$values[x$outside]
       })
     ),
     lapply(read$stored[held], `[[`, "training")
@@ -3116,6 +2414,141 @@ storeTerms <- function(terms, data, keepsEnvironment = FALSE) {
   training <- training[!duplicated(names(training))]
   attr(terms, "training") <- if (length(training) > 0L) training
   terms
+}
+
+## `terms` with each scale(x, 40, 10) in its predvars by name: model.frame() adds
+## the center and the scale to the call by name, beside those given by position.
+withScaleByName <- function(terms) {
+  variables <- attr(terms, "variables")
+  for (i in seq_along(variables)[-1L]) {
+    kept <- attr(terms, "predvars")[[i]]
+    added <- intersect(c("center", "scale"), names(kept))
+    if (
+      length(added) > 0L &&
+        deparse1(variables[[i]][[1L]]) %in% c("scale", "base::scale")
+    ) {
+      call <- match.call(base::scale, variables[[i]])
+      call[added] <- as.list(kept)[added]
+      attr(terms, "predvars")[[i]] <- call
+    }
+  }
+  terms
+}
+
+## Stops at the first of `exprs`, by name the variables of a formula or a basis,
+## whose value in a row is another when it is computed without the other rows, as
+## those of x - mean(x), cut(x, 4) and rank(x) are: at new rows it would be by
+## those rows. One that stops by itself without some rows, as relevel() does
+## without the level, is left to stop at new rows. `byRow` are the columns of
+## each (storeExpression), found in `place` with a value for each of `total` rows,
+## and `frame` has the values at `rows` of these, NULL for all; NULL where they
+## are to be computed too.
+refuseRowsTogether <- function(
+  exprs,
+  byRow,
+  place,
+  frame = NULL,
+  rows = NULL,
+  total = NROW(frame)
+) {
+  if (is.null(rows)) {
+    rows <- seq_len(total)
+  }
+  for (name in names(exprs)[!vapply(exprs, is.symbol, NA)]) {
+    # one that it assigns too is not among `byRow`
+    columns <- c(byRow[[name]], namesAssigned(exprs[[name]]))
+    columns <- as.character(unique(columns))
+    columns <- columns[vapply(columns, exists, NA, envir = place)]
+    columns <- mget(columns, envir = place, inherits = TRUE)
+    columns <- columns[vapply(columns, NROW, 0L) == total]
+    columns <- lapply(columns, rowsOf, rows)
+    if (
+      length(columns) > 0L &&
+        goesByRows(exprs[[name]], columns, place, frame[[name]])
+    ) {
+      stop(
+        "'",
+        name,
+        "' can't be used with new rows; add it to 'data' as a column instead",
+        call. = FALSE
+      )
+    }
+  }
+  invisible(NULL)
+}
+
+## Whether `expr`, which has the value `all` with `columns`, or that it has there
+## where this is NULL, has another in some row when the rest are left out
+## (partsOfRows). A part on which it stops does not tell, and where it stops on
+## both, as a regression does on rows of one sex, it is two rows of every three.
+goesByRows <- function(expr, columns, place, all = NULL) {
+  restoreSeed <- protectRandomSeed()
+  on.exit(restoreSeed())
+  n <- NROW(columns[[1L]])
+  if (n < 4L) {
+    return(FALSE)
+  }
+  valueAt <- function(rows) {
+    restoreSeed()
+    tryCatch(
+      suppressMessages(suppressWarnings(
+        eval(expr, lapply(columns, rowsOf, rows), place)
+      )),
+      error = function(e) NULL
+    )
+  }
+  if (is.null(all)) {
+    all <- valueAt(seq_len(n))
+  }
+  isOther <- function(part) {
+    value <- valueAt(part)
+    if (is.null(value)) NA else !hasRowsOf(value, all, part)
+  }
+  others <- vapply(partsOfRows(columns, n), isOther, NA)
+  if (all(is.na(others))) {
+    others <- isOther(which(seq_len(n) %% 3L > 0L))
+  }
+  any(others, na.rm = TRUE)
+}
+
+## Two sets of some of `n` rows, by position, such that what is taken of all rows
+## is another value on one of them. The first is without the greatest value of each
+## of `columns` and the rows that are high in them, so that the mean and the median
+## are lower, and without one row of a value that it has twice, for the sizes of
+## groups; the second is the higher half of the rows without the least value. With
+## few values one of the two can have the median of all. From high to low, for what
+## goes by the order of the rows; one missing a value is low.
+partsOfRows <- function(columns, n) {
+  columns <- lapply(columns, function(x) {
+    if (is.matrix(x) || is.data.frame(x)) x[, 1L] else x
+  })
+  # order() takes no complex values
+  columns <- Filter(function(x) is.atomic(x) && !is.complex(x), columns)
+  isLow <- isHigh <- rep_len(TRUE, n)
+  place <- numeric(n)
+  without <- function(isPart, x, end) {
+    others <- isPart & !x %in% x[end]
+    if (sum(others) > 1L) others else isPart
+  }
+  for (i in seq_along(columns)) {
+    x <- columns[[i]]
+    ordered <- order(x, na.last = NA, method = "radix")
+    # unlike shares, so that two columns in opposite orders do not cancel
+    place[ordered] <- place[ordered] + seq_along(ordered) / i
+    isLow <- without(isLow, x, ordered[length(ordered)])
+    isHigh <- without(isHigh, x, ordered[1L])
+  }
+  ordered <- order(place, decreasing = TRUE, method = "radix")
+  low <- ordered[isLow[ordered]]
+  low <- low[seq_along(low) > 0.3 * length(low)]
+  for (x in columns) {
+    again <- anyDuplicated(x[low])
+    if (again > 0L && length(low) > 2L) {
+      low <- low[-again]
+    }
+  }
+  high <- ordered[isHigh[ordered]]
+  list(low, high[seq_len(ceiling(length(high) / 2))])
 }
 
 ## A formula fit's design with its predictor terms, and beside them the training
@@ -3477,7 +2910,7 @@ argumentRecord <- function(
   training <- if (stored$held) {
     stored$values
   } else {
-    c(stored$values[stored$outside], stored$unread)
+    stored$values[stored$outside]
   }
   keepsPlace <- keepsFunctions && !stored$held
   list(
@@ -3663,10 +3096,6 @@ evaluateOffsetArgument <- function(argument, newdata, training = FALSE) {
   }
   value <- tryCatch(
     evaluateArgument(argument, newdata, training),
-    dbartsNoValueError = function(e) {
-      lacks <<- e$column
-      NULL
-    },
     error = function(e) NULL
   )
   if (is.null(value)) {
@@ -6845,10 +6274,18 @@ dbartsData <- function(
       )
     }
     termTemplates <- c(termTemplates, columnTemplates(predictorFrame))
+    # not where a caller's na.action changed a value, or left no record of rows
+    tellsRows <- !isFALSE(rowCount$intact) && !anyNA(framePositions)
     x <- takeTerms(
       x,
       withLiftedVariables(
-        predictorTerms(modelTerms, if (!dataIsMissing) data),
+        predictorTerms(
+          modelTerms,
+          if (!dataIsMissing) data,
+          frame = if (tellsRows) modelFrame,
+          rows = if (tellsRows) framePositions,
+          total = rowsTotal
+        ),
         lifted
       ),
       predictorFrame

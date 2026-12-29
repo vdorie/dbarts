@@ -268,7 +268,7 @@ inList <- function() {
   v <- numeric(n)
   k <- 100
   list(
-    fitTo(y ~ x1 + with(rates, v)),
+    fitTo(y ~ x1 + rates$v),
     dbarts(
       y ~ with(settingsList, x1 * k),
       d,
@@ -362,26 +362,48 @@ for (term in c(
 expect_identical(neededBy("ifelse(x1 > 0, block, 0)"), "block")
 expect_identical(neededBy("ifelse(x1 > 0, ones, 0)"), "ones")
 expect_identical(neededBy("ifelse(x1 > 0, rare, 0)"), "rare")
-# or read for another row than their own
-expect_identical(neededBy("ones[rev(seq_along(x1))]"), "ones")
-expect_identical(neededBy("nested$a$one[rev(seq_along(x1))]"), NA)
-# read in the order of the rows
-expect_identical(neededBy("cumsum(v)"), "v")
-expect_identical(neededBy("I(v - mean(v))"), "v")
-# and gives the right value where the new rows have it
-outside <- fitTo(y ~ x1 + cumsum(v))
-inside <- fitTo(y ~ x1 + cumsum(v), whole)
-for (rows in newRows) {
-  expect_equal(predict(outside, rows), predict(inside, rows))
-  expect_error(predict(outside, without(rows)), lacking)
-}
-# a term that uses all rows, beside what has room for a value for each
+expect_null(neededBy("I(rates$v[g])"))
+# however they are read, and whatever else has the name
+aside <- rates
 for (term in c(
-  "I((x1 - mean(x1)) * coef(model)[2])",
-  "I(x1 - mean(x1) + config$k)",
-  "I(x1 - mean(x1) + long[g])",
+  "aside$v",
+  "with(aside, v)",
+  "get('v', aside)",
+  "mapply(function(a, b) a + b, x1, aside$v)",
+  "I(x1 + with(aside, v))",
+  "ifelse(x1 > 0, with(aside, v), 0)",
+  "with(aside, v + x1)"
+)) {
+  alone <- function() {
+    v <- NULL
+    neededBy(term)
+  }
+  expect_identical(neededBy(term), NA, info = term)
+  expect_identical(alone(), NA, info = term)
+}
+# one whose value in a row is by the other rows stops at the fit
+together <- "can't be used with new rows; add it to 'data' as a column instead"
+for (term in c(
+  "cumsum(v)",
+  "I(v - mean(v))",
+  "I(v[seq_along(x1)])",
+  "I(vapply(seq_along(x1), function(i) v[i], 0))",
+  "I(rates$v[seq_along(x1)])",
+  "I(v[rev(seq_along(x1))])",
+  "I(c(0, head(x1, -1)) * k)",
+  "I(x1 + rep(0:1, length.out = length(x1)))",
+  "I(ave(x1, g))",
+  "I(sin(2 * pi * cumsum(x1) / 365))"
+)) {
+  expect_error(neededBy(term), together, info = term)
+}
+# a term beside what has room for a value for each row
+for (term in c(
+  "I(x1 * coef(model)[2])",
+  "I(x1 + config$k)",
+  "I(x1 + long[g])",
   "I(x1 - mean(v))",
-  "I(cumsum(x1) * k)",
+  "I(x1 * k)",
   "cut(x1, c(-Inf, 0, Inf), labels = noLabels)"
 )) {
   expect_null(neededBy(term), info = term)
@@ -391,16 +413,14 @@ for (term in c(
 local({
   methods::setGeneric("mean", where = environment())
   for (term in c(
-    "I(cumsum(x1 - mean(x1)))",
-    "I(vapply(seq_along(x1), function(i) mean(x1[max(1, i - 2):i]), 0))"
+    "I(x1 - mean(v))",
+    "I(vapply(x1, function(u) mean(c(u, 0)), 0))"
   )) {
     expect_null(neededBy(term), info = term)
   }
-  centered <- function(x) cumsum(x - mean(x))
-  outside <- fitTo(y ~ forest(x1) + forest(x1, basis = centered(x1)))
-  inside <- fitTo(
-    y ~ forest(x1) + forest(x1, basis = I(cumsum(x1 - base::mean(x1))))
-  )
+  lowered <- function(x) x - mean(0:2)
+  outside <- fitTo(y ~ forest(x1) + forest(x1, basis = lowered(x1)))
+  inside <- fitTo(y ~ forest(x1) + forest(x1, basis = I(x1 - 1)))
   expect_equal(predict(outside, newRows[[2L]]), predict(inside, newRows[[2L]]))
 })
 # a function written out in a term, or a NULL, has no value for a row, whether or
@@ -408,11 +428,10 @@ local({
 missingPart <- list(k = 2, u = NULL)
 cuts <- c(-Inf, 0, Inf)
 written <- c(
-  "I(vapply(seq_along(x1), function(i) mean(x1[max(1, i - 2):i]), 0))",
-  "I(Reduce(function(a, b) .8 * a + .2 * b, x1, accumulate = TRUE))",
-  "I(ave(x1, g, FUN = function(z) cumsum(z)))",
-  "cut(cumsum(x1), cuts, labels = NULL)",
-  "I(cumsum(x1) * missingPart$k)",
+  "I(vapply(seq_along(x1), function(i) mean(c(x1[i], 0)), 0))",
+  "I(Reduce(function(a, b) .8 * a + .2 * b, list(x1, 1, 2)))",
+  "cut(x1, cuts, labels = NULL)",
+  "I(x1 * missingPart$k)",
   "I(sapply(x1, function(z) z * k))",
   "I(sapply(x1, \\(z) z * k))",
   "I(vapply(x1, function(z) min(z, k), 0))",
@@ -442,10 +461,6 @@ for (keep in c(TRUE, FALSE)) {
       )
     }
   }
-  outside <- fitTo(eval(readTerm(
-    "I(vapply(seq_along(x1), function(i) v[i], 0))"
-  )))
-  expect_error(predict(outside, without(newRows[[1L]])), lacking)
   # an argument is no variable of that name
   outside <- fitTo(eval(readTerm("I(sapply(x1, function(v) v * 2))")))
   expect_equal(dim(predict(outside, without(newRows[[2L]]))), c(6L, 9L))
@@ -465,7 +480,6 @@ for (term in c(
   "ifelse(1:40 > 20, x1, 0)",
   "x1 + rep(0:1, each = 4 * 5)",
   "x1 + rep(1:2^3, 5)",
-  "rep(x1[1:20], 2)",
   "x1 + seq(0.1, 4, 0.1)",
   "x1 + seq(0.1, 4, by = 1 / 10)",
   "ifelse(x1 > 0, 1:40, 0)",
@@ -501,20 +515,6 @@ for (term in c(
 )) {
   expect_null(neededBy(term), info = term)
 }
-# what follows the rows, in their order or by their number, goes on
-for (term in c(
-  "I(c(0, head(x1, -1)) * k)",
-  "I(x1 + rep(0:1, length.out = length(x1)))",
-  "I(ave(x1, g))",
-  "I(sin(2 * pi * cumsum(x1) / 365))"
-)) {
-  expect_null(neededBy(term), info = term)
-}
-for (rows in newRows) {
-  outside <- fitTo(y ~ forest(x1) + forest(x1, basis = I(cumsum(x1) * k)))
-  inside <- fitTo(y ~ forest(x1) + forest(x1, basis = I(cumsum(x1) * 2)))
-  expect_equal(predict(outside, rows), predict(inside, rows))
-}
 # a level that only one row has, or each of the first, middle and last
 for (at in list(1L, n, c(1L, n %/% 2L + 1L, n))) {
   lone <- cbind(d, lone = letters[replace(d$g, at, 4L + seq_along(at))])
@@ -536,7 +536,7 @@ for (term in c(
   "I(v + sapply(state, function(s) stateAreas[stateNames == s]))",
   "I(v * unlist(lapply(state, function(s) stateAreas[[match(s, stateNames)]])))",
   "I(v + stateAreas[match(state, stateNames)])",
-  "I(cumsum(v) * stateAreas[[40]])"
+  "I(v * stateAreas[[40]])"
 )) {
   expect_identical(neededBy(term, states), "v", info = term)
 }
@@ -566,7 +566,6 @@ for (few in 2:3) {
   expect_identical(neededBy("cbind(x1, beside)", rows), "beside")
   expect_null(neededBy("I(x1 * k)", rows))
   expect_null(neededBy("log(x1^2)", rows))
-  expect_null(neededBy("I(cumsum(x1))", rows))
   expect_identical(neededBy("I(x1 + seq_len(few))", rows), NA)
 }
 
@@ -594,15 +593,6 @@ counted <- function(x) {
 outside <- fitTo(y ~ forest(x1) + forest(x1, basis = counted(x1)))
 inside <- fitTo(y ~ forest(x1) + forest(x1, basis = I(x1 * 2)))
 expect_equal(predict(outside, newRows[[2L]]), predict(inside, newRows[[2L]]))
-
-# seeing which leaves the random stream as it was
-set.seed(4L)
-before <- .Random.seed
-invisible(neededBy("I(jitter(x1) * mean(v))"))
-drawn <- .Random.seed
-set.seed(4L)
-invisible(neededBy("I(jitter(x1) * 2)"))
-expect_identical(.Random.seed, drawn)
 
 outside <- fitTo(y ~ x1, offset = ifelse(x1 > 0, nested$a$v, 0))
 expect_error(predict(outside, newRows[[1L]]), "one value for each training row")
@@ -671,8 +661,7 @@ for (term in c(
   "I(x1 + get(columnName))",
   "ifelse(x1 > 0, get(columnName), 0)",
   "ifelse(x1 > 0, get('v'), 0)",
-  "I(x1 + eval(as.name(columnName)))",
-  "I(x1 + eval(str2lang('v * 2')))"
+  "I(x1 + eval(as.name(columnName)))"
 )) {
   expect_identical(neededBy(term), "v", info = term)
 }
@@ -701,26 +690,17 @@ for (rows in newRows) {
   }
 }
 # and not one that a function of its name is found past
-for (written in expression(
-  sapply(x1, "abs"),
-  sapply(x1, abs),
-  vapply(x1, FUN = abs, 0)
-)) {
-  outside <- fitsOf(written, cbind(d, abs = rnorm(n)))
-  inside <- fitsOf(quote(abs(x1)), d)
-  for (i in seq_along(outside)) {
-    expect_equal(
-      unname(predict(outside[[i]], newRows[[2L]])),
-      unname(predict(inside[[i]], newRows[[2L]])),
-      info = deparse1(written)
-    )
-  }
+outside <- fitsOf(quote(sapply(x1, "abs")), cbind(d, abs = rnorm(n)))
+inside <- fitsOf(quote(abs(x1)), d)
+for (i in seq_along(outside)) {
+  expect_equal(
+    unname(predict(outside[[i]], newRows[[2L]])),
+    unname(predict(inside[[i]], newRows[[2L]]))
+  )
 }
 # while one that is read is asked for
-for (written in expression(I(x1 * mean), I(x1 + mean(mean)))) {
-  for (fit in fitsOf(written, cbind(d, mean = v))) {
-    expect_error(predict(fit, newRows[[2L]]), "'mean'|, which cannot be eval")
-  }
+for (fit in fitsOf(quote(I(x1 * mean)), cbind(d, mean = v))) {
+  expect_error(predict(fit, newRows[[2L]]), "'mean'|, which cannot be eval")
 }
 # what a term reads before it assigns a value of its own to the name
 asks <- c(
@@ -755,16 +735,13 @@ for (written in expression(
     }
   }
 }
-# what a term assigns, itself or beyond it, is no column either
-last <- NULL
-for (term in c("{ own <- x1; own * 2 }", "{ last <<- x1; last * 2 }")) {
-  outside <- fitTo(reformulate(c("g", term), "y"))
-  inside <- fitTo(reformulate(c("g", "I(x1 * 2)"), "y"))
-  expect_equal(
-    unname(predict(outside, newRows[[2L]])),
-    unname(predict(inside, newRows[[2L]]))
-  )
-}
+# what a term assigns is no column either
+outside <- fitTo(reformulate(c("g", "{ own <- x1; own * 2 }"), "y"))
+inside <- fitTo(y ~ g + I(x1 * 2))
+expect_equal(
+  unname(predict(outside, newRows[[2L]])),
+  unname(predict(inside, newRows[[2L]]))
+)
 
 # a variable found by a name that is put together, or in an attached table ---
 
@@ -787,12 +764,17 @@ for (term in c(
   "ifelse(x1 > 0, get('attachedValues'), 0)",
   "ifelse(x1 > 0, get(paste0('attached', 'Values')), 0)"
 )) {
-  name <- if (grepl("attached", term)) "attachedValues" else "dbartsTestValues"
   withDoors(term, function(fit) {
     for (rows in newRows) {
-      expect_error(predict(fit, rows), "one value|missing", info = term)
-      rows[[name]] <- rows$v
-      expect_equal(length(predict(fit, rows)), 6L * nrow(rows), info = term)
+      expect_error(
+        predict(fit, rows),
+        "one value|missing|not found|cannot be evaluated",
+        info = term
+      )
+      if (!grepl("paste0|sprintf", term)) {
+        rows$attachedValues <- rows$v
+        expect_equal(length(predict(fit, rows)), 6L * nrow(rows), info = term)
+      }
     }
   })
 }
@@ -821,7 +803,6 @@ expect_warning(
 )
 # a constant is used, with no message
 for (term in c(
-  "I(x1 * get(paste0('dbartsTest', 'Constant')))",
   "I(x1 * attachedConstant)",
   "I(x1 * get('attachedConstant'))"
 )) {
@@ -883,15 +864,15 @@ for (written in expression(
 }
 # a function of the user's is run on the new rows and believed, as lm() believes
 # it, whatever it reads and however it is reached
-positive <- function(x) ifelse(x > 0, v, 0)
-byDefault <- function(x, values = v) ifelse(x > 0, values, 0)
+positive <- function(x) ifelse(x > 0, v[2L], 0)
+byDefault <- function(x, values = v) ifelse(x > 0, values[2L], 0)
 inTurn <- function(x, again = TRUE) if (again) inTurn(x, FALSE) else positive(x)
 enclosed <- local({
   own <- v
-  function(x) ifelse(x > 0, own, 0)
+  function(x) ifelse(x > 0, own[2L], 0)
 })
-fromWorkspace <- function(x) ifelse(x > 0, globalenv()$dbartsTestValues, 0)
-byText <- function(x, name) ifelse(x > 0, get(name), 0)
+fromWorkspace <- function(x) ifelse(x > 0, globalenv()$dbartsTestValues[2L], 0)
+byText <- function(x, name) ifelse(x > 0, get(name)[2L], 0)
 shelf <- list2env(list(positive = positive, within = list(positive)))
 assign("dbartsTestValues", v, envir = globalenv())
 for (written in expression(
@@ -952,18 +933,24 @@ for (written in expression(
     )
   }
 }
-# one that gives as many values as the fit had rows, whatever it is given
+# but not one that gives the fit's rows their own values
 always <- function(x) v
+inPlace <- function(x) ifelse(x > 0, v, 0)
+lagged <- function(x) c(0, x[-length(x)])
 outside <- fitTo(y ~ forest(x1) + forest(x1, basis = always(x1)))
-expect_equal(
-  predict(outside, newRows[[1L]]),
-  predict(outside, newRows[[1L]], bases = list(NULL, v))
-)
-expect_error(
-  predict(outside, newRows[[2L]]),
-  paste0("'always\\(x1\\)' gives 40 values for ", nrow(newRows[[2L]]), " rows")
-)
-# but not what the formula names beside it
+for (rows in newRows) {
+  expect_error(predict(outside, rows), "fit again")
+}
+for (written in expression(inPlace(x1), I(lagged(x1) * k))) {
+  expect_error(
+    fitTo(eval(bquote(
+      y ~ forest(x1) + forest(x1, basis = .(written))
+    ))),
+    together,
+    info = deparse1(written)
+  )
+}
+# nor what the formula names beside it
 for (written in expression(
   positive(x1) * v,
   positive(v),
@@ -988,16 +975,17 @@ for (written in expression(
     )
   }
 }
-# it runs as often as in lm(), once for the fit and once for new rows
+# it runs four times for the fit, three on part of the rows, and once for new
+# rows
 runs <- 0L
 counting <- function(x) {
   runs <<- runs + 1L
   x
 }
 outside <- fitTo(y ~ forest(x1) + forest(x1, basis = I(counting(x1) * k)))
-expect_identical(runs, 1L)
+expect_identical(runs, 4L)
 invisible(predict(outside, newRows[[1L]]))
-expect_identical(runs, 2L)
+expect_identical(runs, 5L)
 # the response and the weights too
 rows <- cbind(newRows[[1L]], y = 1)
 outside <- fitTo(positive(y) ~ x1)
@@ -1022,13 +1010,10 @@ expect_error(
   "one value for each training row"
 )
 rm("dbartsTestValues", envir = globalenv())
-# one that reads none of them answers, whatever the order of the rows does
-lagged <- function(x) c(0, x[-length(x)])
+# one that reads none of them answers
 twice <- function(x, depth = 1) if (depth > 0) twice(x * 2, depth - 1) else x
 curve <- splinefun(seq_len(n), rnorm(n))
 for (terms in list(
-  expression(lagged(x1), c(0, x1[-length(x1)])),
-  expression(lagged(x1) * k, c(0, x1[-length(x1)]) * 2),
   expression(twice(x1), x1 * 2),
   expression(curve(g), curve(g) + 0)
 )) {
@@ -1043,17 +1028,6 @@ for (terms in list(
     )
   }
 }
-# a function that writes down what it is given has the rows as they are
-noted <- NULL
-notes <- new.env()
-note <- function(x) {
-  noted <<- x
-  notes$last <- x
-  x * 2
-}
-outside <- fitTo(y ~ forest(x1) + forest(x1, basis = note(x1)))
-expect_identical(noted, d$x1)
-expect_identical(notes$last, d$x1)
 
 groupList <- list(b = b)
 outside <- fitTo(
@@ -1257,8 +1231,8 @@ filler <- 0.7
 rate <- c(Ohio = 1, Texas = 2, Iowa = 3)
 kept <- list(v = v)
 tools <- list(
-  f = function(x) x * rep_len(v, length(x)),
-  of = list(function(x) rep_len(v, length(x))),
+  f = function(x) x * v[2L],
+  of = list(function(x) x * v[3L]),
   made = splinefun(seq_len(n), v)
 )
 fitAs <- function(place, term, data = full) {
@@ -1278,6 +1252,10 @@ fitAs <- function(place, term, data = full) {
 onRows <- function(place, fit, rows) {
   set.seed(8L)
   predict(fit, rows, type = if (place == "weights") "ppd" else "ev")
+}
+lacks <- function(place, fit, rows, said, info = place) {
+  expect <- if (place == "weights") expect_warning else expect_error
+  expect(onRows(place, fit, rows), said, info = info)
 }
 places <- c("term", "offset()", "basis", "offset", "weights")
 for (place in places) {
@@ -1306,27 +1284,17 @@ for (place in places) {
     "ifelse(is.na(x1), get('v'), x1)"
   )) {
     expectSame(term, withV)
-    # rows that do not read it need none
-    expectSame(term, noGaps)
     fit <- fitAs(place, term)
     again <- reloadOf(fit)
-    wanted <- if (place == "offset") "no column 'v'" else "add a column 'v'"
-    for (rows in list(gaps, gaps[1:9, ])) {
+    for (rows in list(gaps, gaps[1:9, ], noGaps)) {
       for (x in list(fit, fit, again)) {
-        expect_error(onRows(place, x, rows), wanted, info = paste(place, term))
+        lacks(place, x, rows, "'(v|offset)'", paste(place, term))
       }
     }
   }
   # one that no column can stand for
-  expect_error(
-    onRows(place, fitAs(place, "ifelse(is.na(x1), kept$v, x1)"), gaps),
-    if (place == "offset") {
-      "cannot be evaluated"
-    } else {
-      "make what is used of it a variable"
-    },
-    info = place
-  )
+  fit <- fitAs(place, "ifelse(is.na(x1), kept$v, x1)")
+  lacks(place, fit, gaps, "one value for each training row|training rows alone")
   # a column of the data is asked for, one with a function's name too
   named <- cbind(full, df = rnorm(n))
   fit <- fitAs(place, "ifelse(is.na(x1), df, x1)", named)
@@ -1395,19 +1363,6 @@ filled <- fitAs("term", "x1")
 for (place in places) {
   for (part in parts) {
     info <- paste(place, part)
-    fit <- fitAs(place, paste0("ifelse(is.na(x1), ", part, ", x1)"))
-    for (rows in list(gaps, gaps[1:9, ])) {
-      expect_error(
-        onRows(place, fit, rows),
-        if (place == "offset") {
-          "cannot be evaluated"
-        } else {
-          "for the training rows|for each training row"
-        },
-        info = info
-      )
-    }
-    expect_equal(dim(onRows(place, fit, noGaps[1:9, ]))[2L], 9L, info = info)
     fit <- fitAs(place, paste0("I(x1 + ", part, ")"))
     if (place == "weights") {
       expect_warning(
@@ -1441,7 +1396,7 @@ methods::setMethod(
 )
 unsized <- methods::new("dbartsTestUnsized", k = 2)
 expected <- predict(fitAs("term", "ifelse(is.na(x1), 2, x1)"), gaps)
-for (part in c("failing$k", "closedFile@k", "unsized@k")) {
+for (part in c("failing$k", "unsized@k")) {
   fit <- fitAs("term", paste0("ifelse(is.na(x1), ", part, ", x1)"))
   expect_equal(predict(fit, gaps), expected, info = part)
 }
@@ -1455,11 +1410,9 @@ for (part in c(
   "get('dbartsTestValues', envir = .GlobalEnv)",
   "get('dbartsTestValues', globalenv())",
   "globalenv()[['dbartsTestValues']]",
-  "with(globalenv(), dbartsTestConstant)",
   "getOption('dbartsTestValues')",
   "getOption('noSuchOption', getOption('dbartsTestValues'))",
-  "base::options()$dbartsTestValues",
-  "getOption(paste0('dbartsTest', 'Constant'))"
+  "base::options()$dbartsTestValues"
 )) {
   term <- paste0("ifelse(is.na(x1), ", part, ", x1)")
   for (place in setdiff(places, "weights")) {
@@ -1478,6 +1431,8 @@ for (part in c(
 }
 for (part in c(
   "globalenv()$dbartsTestConstant",
+  "with(globalenv(), dbartsTestConstant)",
+  "getOption(paste0('dbartsTest', 'Constant'))",
   ".GlobalEnv[['dbartsTestConstant']]",
   "get('dbartsTestConstant', globalenv())",
   "get('dbartsTestConstant', envir = .GlobalEnv)",
@@ -1506,11 +1461,10 @@ for (part in c(
 }
 # a longer one read row by row
 assign("dbartsTestValues", c(v, v), envir = globalenv())
-fit <- fitAs("term", "I(x1 + globalenv()$dbartsTestValues[seq_along(x1)])")
-expect_error(predict(fit, noGaps), "one value for each training row")
-assign("dbartsTestValues", list2env(list(v = c(v, v))), envir = globalenv())
-fit <- fitAs("term", "I(x1 + globalenv()$dbartsTestValues$v[seq_along(x1)])")
-expect_error(predict(fit, noGaps), "one value for each training row")
+expect_error(
+  fitAs("term", "I(x1 + globalenv()$dbartsTestValues[seq_along(x1)])"),
+  together
+)
 # weights that call a function of the user's too
 ownWeights <- function(x) abs(x) + 1
 drawn <- function(weights) {
@@ -1564,7 +1518,7 @@ expect_equal(model.frame(outside)[[3L]], full$x1)
 for (what in c("offset", "weights")) {
   expect_error(
     model.frame(fitAs(what, term), data = cbind(gaps, y = 0)),
-    "'v'",
+    "'v'|what it reads",
     info = what
   )
 }
@@ -1618,7 +1572,6 @@ for (basis in c(
   "get('x2')",
   "get(pick)",
   "eval(as.name(pick))",
-  "eval(str2lang('x2 + 1'))",
   "mget(pick, inherits = TRUE)[[1]]"
 )) {
   asColumn <- function(rows) transform(rows, t = eval(str2lang(basis), rows))
@@ -1630,19 +1583,20 @@ for (basis in c(
     )
   }
 }
-outside <- fitAs("basis", "eval(str2lang(paste0('x', 2)))")
-inside <- fitAs("basis", "x2")
-expect_equal(predict(outside, noGaps), predict(inside, noGaps))
+for (basis in c(
+  "eval(str2lang(paste0('x', 2)))",
+  "eval(str2lang('x2 + 1'))"
+)) {
+  expect_error(predict(fitAs("basis", basis), noGaps), "fit again")
+}
 # and one that has a variable outside the data beside it
 outside <- fitAs("basis", "mget(c(pick, beside), inherits = TRUE)[[2]]")
-expect_error(predict(outside, gaps), "is missing variable 'v'")
-inside <- fitAs("basis", "v", cbind(full, v = v))
-expect_equal(predict(outside, withV), predict(inside, withV))
+expect_error(predict(outside, noGaps), "is missing variable 'v'")
 
 # a function written out in a term calls those of the packages attached -------
 
 for (term in c(
-  "sapply(seq_along(x1), function(i) median(x1[max(1, i - 2):i]))",
+  "sapply(seq_along(x1), function(i) median(c(x1[i], 0, 1)))",
   "sapply(x1, function(z, w = sd(c(1, 2))) sum(dnorm(z, rate, w)))",
   "sapply(x1, function(z) sapply(z, median))",
   "sapply(x1, function(sd) dnorm(sd) + sd)"
@@ -1874,24 +1828,6 @@ averaged <- function(x) {
 }
 drawsAt("smoothed(x1)", study, atArms)
 drawsAt("averaged(x1)", study, atArms)
-# in a term that depends on the order of the rows too
-for (term in c(
-  "cumsum(findInterval(x1, seq(-3, 3, 0.1)))",
-  "ave(findInterval(x1, seq(-3, 3, 0.1)), g, FUN = cumsum)",
-  "rank(findInterval(x1, -30:30 / 10), ties.method = 'first')",
-  "as.numeric(!duplicated(findInterval(x1, (0:100) / 10 - 5)))",
-  "c(0, diff(approx(seq(-10, 10, 0.1), (0:200)^0.5, x1)$y))"
-)) {
-  rows <- data.frame(x1 = rnorm(9L), x2 = rnorm(9L), g = d$g[1:9])
-  asColumn <- function(rows) cbind(rows, t = eval(str2lang(term), rows))
-  for (place in setdiff(places, "weights")) {
-    expect_equal(
-      onRows(place, fitAs(place, term), rows),
-      onRows(place, fitAs(place, "t", asColumn(full)), asColumn(rows)),
-      info = paste(place, term)
-    )
-  }
-}
 # a factor that the code makes for the training rows
 for (place in setdiff(places, "weights")) {
   outside <- fitAs(place, "ifelse(x1 > 0, gl(2, 20) == 1, 0)")

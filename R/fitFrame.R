@@ -207,8 +207,6 @@ fitFrame <- function(object, env, dots = list(), generic = NULL) {
       read <- unique(c(
         all.vars(terms),
         columnsRead(terms),
-        names(attr(terms, "needs")$unread),
-        names(dataWritten(data, "offset")$needs$unread),
         all.vars(attr(terms, "response.variable")),
         all.vars(call$weights),
         all.vars(call$subset),
@@ -472,20 +470,6 @@ refuseOtherRows <- function(what, expr, data, rows, env) {
   needs <- newdataVars(structure(list(expr), names = what), data, env)
   isHeld <- length(needs$held) > 0L
   lacking <- if (!isHeld) setdiff(needs$columns[[what]], names(rows))
-  if (!isHeld && length(lacking) == 0L) {
-    # which can read a variable that the fit's rows did not
-    isHeld <- tryCatch(
-      {
-        eval(expr, rows, needs$env)
-        FALSE
-      },
-      dbartsNoValueError = function(e) {
-        lacking <<- e$column
-        TRUE
-      },
-      error = function(e) FALSE
-    )
-  }
   if (!isHeld && length(lacking) == 0L) {
     return(invisible(NULL))
   }

@@ -493,10 +493,9 @@ fitted <- c(
   "g",
   "zl",
   "W",
-  "dose + W",
-  "I(age - mean(age))"
+  "dose + W"
 )
-expect_identical(length(fitted), 18L)
+expect_identical(length(fitted), 17L)
 for (text in fitted) {
   expected <- lmColumns(text)
   expect_identical(colnames(expected), lmNames(text), info = text)
@@ -967,7 +966,6 @@ rebuilt <- c(
   "poly(dose, 1)",
   "poly(dose, 1, raw = TRUE)",
   "scale(log(age))",
-  "I(age - mean(age))",
   "dose:age",
   "factor(z)",
   "g",
@@ -1035,12 +1033,6 @@ polyFit <- bartFit("poly(dose, 1)")
 expect_equal(
   as.vector(replayed(polyFit, newRows)),
   as.vector(stats::predict(stats::poly(frame$dose, 1), newRows$dose))
-)
-# arithmetic inside I() is evaluated on the rows given, as lm() evaluates it
-centered <- bartFit("I(age - mean(age))")
-expect_equal(
-  as.vector(replayed(centered, newRows)),
-  newRows$age - mean(newRows$age)
 )
 # under 'subset' the center is still every row's
 subsetFit <- bartFit("scale(age)", subset = keep)
@@ -1241,13 +1233,17 @@ byHand <- vapply(
   numeric(1L)
 )
 expect_equal(as.vector(colMeans(pd2$fd)), byHand)
-# a term that draws random numbers is evaluated once: after the fit R's
-# generator stands where one evaluation of the basis leaves it
+# after the fit R's generator stands where one evaluation of a basis that draws
+# from it leaves it
+drawing <- function(x) {
+  stats::runif(1L)
+  x
+}
 set.seed(11)
-invisible(bartFit("I(age + runif(length(age)))"))
+invisible(bartFit("drawing(age)"))
 after <- stats::runif(1L)
 set.seed(11)
-invisible(stats::runif(n))
+invisible(stats::runif(1L))
 expect_equal(after, stats::runif(1L))
 # and what a term warns of is raised once
 warny <- function(x) {

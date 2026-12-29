@@ -2332,8 +2332,15 @@ extractMultinomialFormulaData <- function(
       lifted$sparseTerms
     )
   }
+  tellsRows <- !isFALSE(rowCount$intact) && !anyNA(rows)
   attr(x, "dbartsTerms") <- withLiftedVariables(
-    predictorTerms(modelTerms, data),
+    predictorTerms(
+      modelTerms,
+      data,
+      frame = if (tellsRows) modelFrame,
+      rows = if (tellsRows) rows,
+      total = if (is.null(rows)) nrow(modelFrame) else rowCount$total
+    ),
     lifted
   )
   weights <- model.weights(modelFrame)

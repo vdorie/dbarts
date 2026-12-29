@@ -96,9 +96,16 @@ Read a second time an argument gave some part of the fit another draw's rows, wi
 reviews of this push found: the first for `subset`, the second for `data`, the third for the predictors.
 
 A basis written as code is read over every row of the data the fit was given, and only on the rows kept is it
-decided which levels have a row, whether a value is missing and whether a column is all zeros. What a term
-computes across rows, `scale()`, `poly()` and `I(age - mean(age))` alike, comes from every row, as in `lm`. A
-level that the kept rows leave empty is no column, whatever emptied it.
+decided which levels have a row, whether a value is missing and whether a column is all zeros. What `scale()` and
+`poly()` compute across rows comes from every row, as in `lm`. A level that the kept rows leave empty is no
+column, whatever emptied it.
+
+Any other term of a formula or a basis whose value in a row depends on the other rows, such as
+`I(age - mean(age))`, `cut(age, 3)` or `rank(age)`, stops at the fit (dec-B1125): at new rows it would be by those
+rows. It is found by computing each again on two parts of the rows ([`refuseRowsTogether`](../../R/data.R)),
+chosen without a random draw so that a mean, a median, an extreme and a first value are other numbers on one of
+them ([`partsOfRows`](../../R/data.R)); a factor is compared by its labels. What new rows need for a term goes
+by the names written in it ([`storeExpression`](../../R/data.R)), as in `lm`.
 
 A basis handed over as a value has no code, and is cut by the data object, which refuses a value that was
 already cut. The kind-by-class slice's first push gave a value and code one rule
@@ -188,7 +195,7 @@ text on this one.
 | `basis = ~ 1 + dose` | `dose` plus one | a column of ones and `dose` | `~ cbind(1, dose)` |
 | `basis = dose` in a term, beside a caller's `dose` | the caller's | the data's | `~ dose` |
 | `basis = dose` in a list, beside a caller's `dose` | the caller's | the data's | `~ dose` |
-| a term computed across rows (`scale()`, `poly()`, `I(age - mean(age))`, `cut(age, 3)`) in a formula's term under `subset` | computed on the rows kept | on every row | the constants written out, to 1e-10 |
+| a term computed across rows (`scale()`, `poly()`) in a formula's term under `subset` | computed on the rows kept | on every row | the constants written out, to 1e-10 |
 | `~ factor(g)` in a list, a level emptied by `subset` | a column of zeros for that level | no column | the same text in a formula's term |
 
 The first three rows hold with no tilde too, for a basis written beside the caller's own vectors, which the

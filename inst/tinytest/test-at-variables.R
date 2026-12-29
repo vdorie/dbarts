@@ -308,7 +308,7 @@ expect_equal(
 
 # what is made of all the data's rows, before 'subset' cuts them, is not changed
 fit <- fitTo(
-  y ~ log(x) + I(v - mean(v)) + z,
+  y ~ log(x) + scale(v) + z,
   subset = quote(x > 0.5),
   offset = quote(o - mean(o)),
   weights = quote(w / mean(w)),
@@ -325,10 +325,10 @@ expect_identical(dim(predict(fit, at(x = 2 * x))), c(5L, kept, 1L))
 # whatever has become of the data, the answer is the one before
 for (formula in list(
   y ~ x + z,
-  y ~ x + z + jitter(w),
-  y ~ log(x) + z + rank(v),
+  y ~ x + z + I(w * 2),
+  y ~ log(x) + z + poly(v, 2),
   y ~ x + z + offset(o),
-  y ~ x + z + forest(x, basis = I(w - mean(w)))
+  y ~ x + z + forest(x, basis = scale(w))
 )) {
   fit <- fitTo(formula, data = quote(d))
   before <- curve(fit)
@@ -338,11 +338,6 @@ for (formula in list(
     d <- original
   }
 }
-fit <- fitTo(y ~ x + z + jitter(w), data = quote(d))
-expect_equal(
-  curve(fit)[[1L]][, 2L],
-  rowMeans(predict(fit, at(z = 1))[,, 1L])
-)
 expect_identical(
   curve(inFunction(y ~ x + z, d)),
   curve(fitTo(y ~ x + z, data = quote(d)))

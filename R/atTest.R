@@ -326,7 +326,7 @@ samplerAtSet <- function(
   )
   if (length(forestsOfValues(samplerForests(sampler))) > 0L) {
     # which any variable of the data may be what it was made of
-    base$uses <- union(base$uses, c(base$others, base$unread))
+    base$uses <- union(base$uses, base$others)
   }
   if (follows) {
     base$instead <- paste0(

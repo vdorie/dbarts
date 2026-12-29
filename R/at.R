@@ -170,8 +170,6 @@ refuseAtAsData <- function(formula, data) {
 ##            values, or NULL; 'instead' ends the message on one that is not
 ##            to be had, NULL for the ways there are at any rows; 'by' is what
 ##            the message says needs it
-##  unread    the names of variables that have a value for each row and that no
-##            row of the fit's made its terms read, as other values may
 ##  own       whether these are the data object's rows; where not, 'fitted' is
 ##            the base of those that are (atBaseOfRows)
 ##  rows      which of the object's rows they are, NULL for all
@@ -266,7 +264,6 @@ atBaseOfData <- function(
   names(tables) <- names(columns)
   kept <- keptValues(data, forests)
   numUnits <- if (is.null(units$of)) n else max(units$of)
-  isEach <- !vapply(lapply(kept, atKeptRows, data, numUnits), is.null, NA)
   base <- list2env(
     list(
       n = n,
@@ -280,7 +277,6 @@ atBaseOfData <- function(
       uses = uses,
       refused = refused,
       others = setdiff(c(data@frame.columns, uses), names(columns)),
-      unread = setdiff(names(kept)[isEach], uses),
       what = what,
       by = "at()",
       own = TRUE,
@@ -1114,7 +1110,7 @@ stackAtRows <- function(base, settings, read = character()) {
   # what is computed of a variable set is computed again, of its variables
   again <- touchedPieces(base$pieces, settings)
   needed <- unlist(lapply(base$pieces[again], `[[`, "reads"))
-  needed <- c(needed, read, if (base$own && any(again)) base$unread)
+  needed <- c(needed, read)
   needed <- setdiff(needed, c(set, names(base$columns)))
   columns <- c(base$columns, if (base$own) recoverAtColumns(base, needed))
   rows <- lapply(columns[setdiff(names(columns), set)], stackColumn, index)
@@ -1483,7 +1479,6 @@ atBaseOfFit <- function(object, subjects) {
     names(more) <- sprintf("positive %s", names(more))
     base$pieces <- c(base$pieces, more)
     base$uses <- union(base$uses, other$uses)
-    base$unread <- setdiff(union(base$unread, other$unread), base$uses)
     base$refused <- base$refused[!names(base$refused) %in% base$uses]
     base$others <- union(base$others, setdiff(other$uses, atBaseNames(base)))
   }

@@ -167,7 +167,12 @@ expect_error(
   fixed = TRUE
 )
 # a vector of the training rows' length is theirs however a column indexes it
-for (indexed in list(quote(v[seq_along(a)]), quote(v[order(a)] + 0 * a))) {
+for (indexed in list(
+  quote(v[seq_along(a)]),
+  quote(v[order(a)] + 0 * a),
+  quote(list(v)[[1]][seq_along(a)]),
+  quote(vapply(seq_along(a), function(i) a[i] * v[i], 0))
+)) {
   expect_error(
     eval(bquote(testOffset(y ~ a, d, te, offset = .(indexed)))),
     paste0(

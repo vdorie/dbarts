@@ -910,7 +910,9 @@ once <- list(forest(), forest(basis = counted(w1)))
 expect_identical(evaluations, 1L)
 expect_identical(basisOf(builtFit(once)), column(w1, "counted(w1)"))
 invisible(builtFit(once))
-expect_identical(evaluations, 1L)
+# but for each fit's look at two parts of the rows, and at all of them with one
+# row fewer in what it reads
+expect_identical(evaluations, 7L)
 # what the evaluation warns of is kept, and raised by each fit that uses the
 # value; a fit that reads the code against its columns raises none
 warns <- function(value) {

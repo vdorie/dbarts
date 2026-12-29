@@ -5,10 +5,7 @@
 ##  columns  for each variable, the names of the columns that new rows need; for
 ##           a held one, its own name
 ##  outside  those of `columns` that are not in `data`, held variables left out
-##  held     the variables whose values belong to the training rows, or that
-##           could not be evaluated
-##  unread   variables with a value for each training row that none of them used
-##           and that a column could replace, which some new rows may need
+##  held     the variables whose values belong to the training rows
 ##  env      where the variables are evaluated on new rows: the values kept from
 ##           the fit, within `env`
 ## With `once`, for weights, no function of the user's is run.
@@ -68,8 +65,6 @@ newdataVars <- function(
     columns = needs$columns,
     outside = needs$outside,
     held = needs$held,
-    # a column is no help to rates$v
-    unread = as.character(names(Filter(isTRUE, needs$unread))),
     env = place
   )
 }

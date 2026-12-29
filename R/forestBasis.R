@@ -1579,6 +1579,7 @@ basisRecord <- function(read, levels) {
   # not again before its record is asked what other rows need (basisTerms). That
   # is told by the variables as they were, a table as long as the data among them
   if (is.null(read$data)) {
+    terms <- withScaleByName(terms)
     place <- environment(terms)
     code <- attr(terms, "variables")
     # none where the code names no variable
@@ -1589,12 +1590,24 @@ basisRecord <- function(read, levels) {
     named <- named[vapply(named, exists, NA, envir = place)]
     values <- mget(named, envir = place, inherits = TRUE)
     perRow <- vapply(values, function(x) NROW(x) == nrow(read$frame), NA)
+    exprs <- as.list(attr(terms, "predvars"))[-1L]
+    names(exprs) <- names(read$frame)
+    byRow <- lapply(exprs, function(expr) {
+      storeExpression(expr, NULL, place, keepsFunctions = TRUE)$byRow
+    })
+    refuseRowsTogether(exprs, byRow, place, read$frame)
     environment(terms) <- list2env(values[perRow], parent = place)
     stored <- structure(terms, training = values[perRow])
     own <- functionsOfUser(code, place)
     values <- c(values[!perRow], own[!names(own) %in% named])
   } else {
-    stored <- storeTerms(terms, read$data, keepsEnvironment = TRUE)
+    stored <- storeTerms(
+      terms,
+      read$data,
+      keepsEnvironment = TRUE,
+      frame = read$frame,
+      total = nrow(read$frame)
+    )
     values <- attr(stored, "needs")$values
     attr(stored, "needs")$values <- list()
   }

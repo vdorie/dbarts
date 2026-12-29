@@ -310,6 +310,13 @@
             and \code{offset} expression without their environment, so it
             predicts the same after a reload and carries no frame of the
             function it was made in.
+      \item A term of the formula whose value in a row depends on the other
+            rows, such as \code{cut(age, 4)}, \code{rank(x)} or
+            \code{I(x - mean(x))}, is an error at the fit; add it to
+            \code{data} as a column. 0.9-34 fitted these, and \code{predict}
+            worked them out again from the new rows alone, so its
+            predictions were wrong. \code{scale()}, \code{poly()},
+            \code{ns()} and \code{bs()} are taken.
       \item A formula may use a variable that is not a column of the data,
             as \code{v} in \code{bart(y ~ x + v, data)}. If it has a value
             for each training row and the new rows have no column of its

@@ -912,9 +912,7 @@ readRowWeights <- function(argument, rows, where, family = "gaussian") {
     evaluateArgument(argument, rows),
     error = function(e) {
       why <- paste(" could not be evaluated:", conditionMessage(e))
-      # the message on a variable has a remedy of its own
-      also <- if (inherits(e, "dbartsNoValueError")) ", or " else "; "
-      stop(what, why, also, instead, call. = FALSE)
+      stop(what, why, "; ", instead, call. = FALSE)
     }
   )
   if (is.null(value)) {

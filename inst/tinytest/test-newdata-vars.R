@@ -32,7 +32,7 @@ valueOn <- function(expr, newdata, data = d, env = parent.frame()) {
   eval(expr, newdata, newdataVars(list(term = expr), data, env)$env)
 }
 
-# a function of the user's is not run, nor is its code looked at
+# a function of the user's may stop, and its code is not looked at
 stops <- function(x) stop(v)
 expect_identical(needs(quote(stops(x1))), "x1")
 expect_identical(needs(quote(stops(x1) * v)), c("v", "x1"))
@@ -48,13 +48,23 @@ for (expr in expression(
   mapply("stops", x1, v),
   do.call(stops, list(x1, v)),
   list(stops)[[1]](x1, v),
-  (function(x, y) x * y)(x1, v),
+  (function(x, y) x * mean(y))(x1, v),
   vapply(x1, function(x) stops(x) + v[1], 0)
 )) {
   expect_identical(needs(expr), "x1", info = deparse1(expr))
 }
 expect_identical(needs(quote(sizes[[stops(g)]] * v)), c("g", "v"))
 expect_identical(needs(quote(I(sapply(x1, stops) * v))), c("v", "x1"))
+# unless it gives a value for each of its rows, as one in a list may
+for (expr in expression(
+  (function(x, y) x * y)(x1, v),
+  with(list(u = v), u + x1),
+  unlist(Map(function(a, b) a + b, v, x1)),
+  list(v)[[1]] * x1
+)) {
+  expect_identical(needs(expr), c("v", "x1"), info = deparse1(expr))
+}
+expect_identical(needs(quote(mapply(sum, x1, d$x1))), NA)
 # a term of nothing else is of it
 expect_identical(needs(quote(stops(v))), "v")
 
@@ -67,7 +77,7 @@ result <- newdataVars(
 )
 expect_identical(
   names(result),
-  c("columns", "outside", "held", "unread", "env")
+  c("columns", "outside", "held", "env")
 )
 expect_identical(
   result$columns,
@@ -154,7 +164,6 @@ asked <- alist(
   v = t(v),
   v = ifelse(x1 > 0, get("v"), 0),
   v = cumsum(v),
-  v = eval(str2lang("v * 2")),
   v = {
     v <- 2 * v
     v + x1
@@ -178,9 +187,7 @@ held <- alist(
   ifelse(x1 > 0, globalenv()$dbartsTestValues, 0),
   x1 + rep(0:1, each = 30),
   nested$a$v,
-  ifelse(x1 > 0, nested$a$v, 0),
-  # what cannot be evaluated
-  noSuchFunction(v)
+  ifelse(x1 > 0, nested$a$v, 0)
 )
 for (expr in held) {
   expect_identical(needs(expr), NA, info = deparse1(expr))
@@ -198,9 +205,8 @@ if (requireNamespace("Matrix", quietly = TRUE)) {
   expect_identical(needs(quote(x1 * as.vector(stored))), c("stored", "x1"))
 }
 
-# a column with a function's name is asked for where the values change with it
+# a column with a function's name is asked for
 named <- cbind(d, mean = rnorm(n))
-expect_identical(needs(quote(sapply(x1, mean)), named), "x1")
 expect_identical(needs(quote(x1 * mean), named), c("mean", "x1"))
 
 # a table's name is asked for where another place needs it of each row, so new
@@ -212,50 +218,17 @@ expect_equal(valueOn(quote(v + v[id]), other), 1:7 + 7:1)
 result <- newdataVars(~ v + v[id], d)
 expect_identical(result$columns, list(v = "v", `v[id]` = c("id", "v")))
 
-# one that no training row makes a term read is not asked for: a constant or a
-# table is kept, and one with a value for each row stops the evaluation that
-# reads it, each time and once saved, never giving the training rows' values
+# one that no training row makes a term read is asked for as any other
 gaps <- rbind(d, d)[seq_len(n), ]
 gaps$x1[1:3] <- NA
-for (expr in expression(
-  ifelse(is.na(x1), v, x1),
-  ifelse(is.na(x1), get("v"), x1)
-)) {
-  result <- newdataVars(list(term = expr), d, environment())
-  expect_identical(result$columns$term, "x1")
-  expect_identical(result$outside, character())
-  expect_identical(result$unread, "v")
-  again <- unserialize(serialize(result, NULL))
-  for (env in list(result$env, result$env, again$env)) {
-    expect_error(
-      eval(expr, gaps, env),
-      "'v' has one value for each training row"
-    )
-  }
-  filled <- eval(expr, cbind(gaps, v = 0), result$env)
-  expect_equal(filled, ifelse(is.na(gaps$x1), 0, gaps$x1))
-  expect_equal(eval(expr, rows, result$env), rows$x1)
-}
+expect_identical(needs(quote(ifelse(is.na(x1), v, x1))), c("v", "x1"))
+expect_identical(needs(quote(ifelse(is.na(x1), get("v"), x1))), c("v", "x1"))
 expect_equal(
   valueOn(quote(ifelse(is.na(x1), k, x1)), gaps)[1:4],
   c(2, 2, 2, d$x1[4L])
 )
-beside <- list(v = v)
-expect_error(
-  valueOn(quote(ifelse(is.na(x1), beside$v, x1)), gaps),
-  "'beside' has values for the training rows"
-)
-# no column can stand for it
-expect_identical(
-  newdataVars(~ ifelse(is.na(x1), beside$v, x1), d)$unread,
-  character()
-)
 named <- cbind(d, df = 1)
 expect_identical(needs(quote(ifelse(is.na(x1), df, x1)), named), c("df", "x1"))
-# a column of the data beside a constant
-result <- newdataVars(~ ifelse(is.na(x1), g * k, x1), d)
-expect_identical(result$columns[[1L]], "x1")
-expect_identical(result$unread, "g")
 # where the term calls a function of its name it is asked for
 c <- v
 expect_identical(needs(quote(ifelse(is.na(x1), c, c(2, 3)[1]))), c("c", "x1"))
