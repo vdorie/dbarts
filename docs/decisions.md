@@ -6855,7 +6855,7 @@ Under dec-B1031 (board one-na-action). dbarts pull request 226, stan4bart 72, ba
 12. bartCause reaches dbarts' internal functions through one accessor. The alternative was to leave three calls as they were.
 13. The message and the help say to leave rows out with `na.omit()`. The alternative was to believe names where there is no record, silently wrong for `complete.cases()` rows numbered again.
 14. In stan4bart, where the rows are not told, the fitted parts have the returned names and `fit$frame` the data's. The alternative was the returned names in both, impossible where they clash.
-Record: scratch/one-na-action/ledger.md; the review in scratch/agent-reports. See also: [dec-B1031], [dec-A716]. Marked: blank. [dec-A746]
+Record: scratch/one-na-action/ledger.md; the review in scratch/agent-reports. See also: [dec-B1031], [dec-A716]. Marked: call 1 changed by the maintainer, 2026-12-28 (dec-B1118). [dec-A746]
 
 **A user's function in a fit's weights at new rows: the calls made**
 Under [dec-B1100] (board new-rows-weight-tables). dbarts pull request 227, stan4bart 73. No draw of a fit moves; predictive draws at new rows change where they were made at weight 1. Each with its alternative:
@@ -12494,6 +12494,11 @@ Record: man/dbartsSampler-class.Rd at the build; scratch/close-out-2026-12-28/ch
 [dec-B552] left the read an error; [dec-B972] put the count among the control's declared slots, which can always be read ([dec-A751], call 2). The control carries the count for the deprecated `dbartsControl(n.cuts = )` alone, refused from 1.1-0; a sampler's control reads `NULL` and its data object holds the count. Shown: (a) `NULL`, as built, recommended; (b) a slot under another name, which stops `dbartsControl(n.cuts = 20)@n.cuts` too; (c) the count as an attribute again, an exception to [dec-B972]. The maintainer asked, 2026-12-28, "We're keeping it in the control as a deprecated field or something?", was told so, and said: "(a) is fine"
 The rule: (a). The alternatives were (b) and (c). The cost is that arithmetic on the unset count gives an empty number with no message. Confirms call 2 of [dec-A751]; revises [dec-B552]. The slot has no use once 1.1-0 refuses the argument, and goes with it. Built.
 Record: man/dbartsControl.Rd; scratch/close-out-2026-12-28/check/C105.md. See also: [dec-B241], [dec-B545]. Marked: ruled by the maintainer, 2026-12-28. [dec-B1117]
+
+**The rows an na.action function returns are the rows their names say**
+Under [dec-B1031] a fit takes what the user's function returns, and lines up a forest's basis, or bartCause's propensity scores, given as a vector beside the data, by the row names. [dec-A746], call 1, doubted names that count from 1 as text where a value had changed too and nothing was recorded, since a function may have numbered the rows again; it stopped a function that drops the incomplete rows and rescales a column where those rows were the last ones. Shown: (a) stop, as built, recommended at first; (b) believe the names; (c) believe them where a column agrees. The maintainer, 2026-12-28: "Are we overthinking this?" Recommended then: (b). The maintainer: "Isn't your negative example the kind of stuff that happens with pandas all the time? It's not very R-data-framey, but is expected if you index by label"
+The rule, read from that: (b). Rows whose names are not the data's, as after numbering them again with whole numbers, or that repeat, stop as before. The alternatives were (a) and (c). The cost is that rows numbered again as text take the basis of other rows with no message. A few lines go. Not built (board: frame-readers-left).
+Record: man/dbarts.Rd at the build; scratch/close-out-2026-12-28/check/C68.md. See also: [dec-B1031]. Marked: ruled by the maintainer, 2026-12-28. [dec-B1118]
 
 ## C. Agent-made decisions with no identified cost
 
