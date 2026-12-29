@@ -199,10 +199,10 @@ Resolution (R, one internal function every door calls):
    after the settings are applied. Factor columns are seen as factors with their labels, on a fit and on a sampler
    alike (dec-B677, dec-B678). A fit's training rows come from its stored predictors and terms where that suffices:
    a constant setting of a variable held only through a transformed column (`log(x)`, `poly(x, 2)`, `ns(x, 4)`) is
-   rebuilt from the stored terms' `predvars` with no raw data. Raw data are needed only where an expression reads a
-   variable the fit holds only through a transformed column; then they come from the stored call
-   ([`atFitReader`](../../R/at.R), dec-B219), refused with "give the rows as at(...,
-   data = )" where that fails. A sampler's are its current predictor columns (P10).
+   rebuilt from the stored terms' `predvars` with no raw data. An expression may also read a
+   variable the fit has only through a transformed column, whose values the data object keeps
+   ([`withReadValues`](../../R/at.R), dec-B1112, which revises dec-B219); one the fit did not read is refused with
+   "give the rows as at(..., data = )". A sampler's are its current predictor columns (P10).
 2. Evaluation, argument by argument in order (dec-B909), in a mask holding the base rows' variables, over the values kept when at() was written (dec-B941). A value that is a list (not a data frame)
    is settings (P1): each element one setting, of length 1 or one per base row. Any other value is one setting, of
    length 1 or one per base row. A list argument multiplies the settings, the first list argument varying fastest.
@@ -247,10 +247,11 @@ Every door that takes rows takes the object; none gains an argument.
 - Sampler level (dec-B908): `test =` of `dbarts`, `$setTestPredictor`, `$setTestPredictorAndOffset` and `$predict`.
   `$run()$test` is rows x settings x samples (x chains), the R draw callback's test entry rows x settings; the
   compiled callback and the C API stay flat, rows fastest then settings, so the bridge sets a `dim` and moves
-  nothing. With no rows named the test rows are a relation: they follow `$setPredictor`, `$updatePredictor`, the
-  per-observation updates and `$setData`, an expression evaluated again only when a column it reads changes (the
+  nothing. With no rows named the test rows are a relation: they follow `$setPredictor`, `$updatePredictor` and the
+  per-observation updates, an expression evaluated again only when a column it reads changes (the
   same trigger in S1 and S3, so an expression reading no changed column, or drawing random numbers, is not run again
-  and the user's random number stream does not move). `$setTestPredictor(x, column = )` on an at() test set is
+  and the user's random number stream does not move). `$setData` brings its own test rows or none.
+  `$setTestPredictor(x, column = )` on an at() test set is
   refused ("the test rows are at() settings; give a new at() or a matrix"). `$setTestOffset` and
   `$setTestPredictorAndOffset`'s `offset.test` take P5's forms and replace the link of dec-B942 with
   a plain test offset, which follows nothing (dec-B975). An at() test set with `data =` names rows that are not
@@ -313,7 +314,7 @@ same arithmetic, 1e-15 apart [ran, r4]). Touched trees descend with an override 
 (generalizing `findBottomNodeForObservation`'s one override). Adding in tree order keeps the constant and linear
 leaves' test fits bitwise equal to a materialized test store (P14). Mutations: training codes are read live; a grid
 change re-quantizes slots from their raw values, as test columns are today; R pushes new per-row slot values when a
-column an expression reads changes, and re-installs on `$setData`. The test offset is S1L's link, unchanged. A test
+column an expression reads changes. The test offset is S1L's link, unchanged. A test
 set given with `data =` in a sampler, and every hazard fit's at() test set (its test rows are not a row index into
 the at-risk training rows), are materialized into today's block store (P15).
 
