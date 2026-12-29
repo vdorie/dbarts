@@ -731,6 +731,9 @@ fitted.bartAtTest <- function(object, ...) {
   atTestRead(fitted, object, ..., first = TRUE)
 }
 
+## The class a fit has from its fitting function, which messages name.
+fitClass <- function(object) setdiff(class(object), "bartAtTest")[1L]
+
 ## 'first' says that the rows' margin is the first of what 'generic' gives, and
 ## 'offset' may have a value for each base row.
 atTestRead <- function(generic, object, ..., offset = NULL, first = FALSE) {
