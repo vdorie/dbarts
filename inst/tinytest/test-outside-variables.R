@@ -836,98 +836,6 @@ for (term in c(
     }
   })
 }
-# a function of the user's that finds them so, reads an option or makes them
-options(dbarts.test.values = v, dbarts.test.constant = 2)
-valuesName <- "dbartsTestValues"
-constantName <- "dbartsTestConstant"
-own <- list(
-  function(x) ifelse(x > 0, get("dbartsTestValues"), 0),
-  function(x) ifelse(x > 0, get(paste0("dbartsTest", "Values")), 0),
-  function(x) ifelse(x > 0, get("attachedValues"), 0),
-  function(x) ifelse(x > 0, getOption("dbarts.test.values"), 0),
-  function(x) ifelse(x > 0, options()$dbarts.test.values, 0),
-  function(x) ifelse(x > 0, seq(0.1, 4, 0.1), 0),
-  # by a name or code that is not written in it
-  function(x) ifelse(x > 0, get(valuesName), 0),
-  function(x) ifelse(x > 0, base::get0(valuesName), 0),
-  function(x) ifelse(x > 0, eval(as.name(valuesName)), 0),
-  function(x) ifelse(x > 0, do.call("get", list(valuesName)), 0),
-  function(x) ifelse(x > 0, lapply(valuesName, get)[[1L]], 0),
-  function(x) ifelse(x > 0, getOption(paste0("dbarts.test.", "values")), 0),
-  function(x) {
-    from <- c("dbarts", "test", "values")
-    ifelse(x > 0, getOption(paste(from, collapse = ".")), 0)
-  },
-  # from all the options, or beside a change of one
-  function(x) {
-    all <- base::options()
-    ifelse(x > 0, all$dbarts.test.values, 0)
-  },
-  function(x) ifelse(x > 0, base::options()["dbarts.test.values"][[1L]], 0),
-  function(x) ifelse(x > 0, base::options("dbarts.test.values")[[1L]], 0),
-  function(x) {
-    old <- base::options(digits = 4)
-    on.exit(base::options(old))
-    ifelse(x > 0, getOption("dbarts.test.values"), 0)
-  }
-)
-for (ownFunction in own) {
-  outside <- fitTo(y ~ forest(x1) + forest(x1, basis = ownFunction(x1)))
-  for (rows in newRows) {
-    expect_error(
-      predict(outside, rows),
-      "fit again",
-      info = deparse1(body(ownFunction))
-    )
-  }
-}
-# and one that reads or makes nothing of the kind; in a test file options() is
-# tinytest's own
-own <- list(
-  function(x) x * getOption("dbarts.test.constant"),
-  function(x) x * getOption("dbarts.test.none", 2),
-  function(x) {
-    old <- base::options(digits = 4)
-    on.exit(base::options(old))
-    x * 2
-  },
-  function(x) {
-    old <- base::options()
-    on.exit(base::options(old))
-    base::options(digits = 4)
-    x * 2
-  },
-  function(x) x * base::options("dbarts.test.constant")[[1L]],
-  function(x, options = list(k = 2)) x * options$k
-)
-inside <- fitTo(y ~ forest(x1) + forest(x1, basis = I(x1 * 2)))
-for (ownFunction in own) {
-  outside <- fitTo(y ~ forest(x1) + forest(x1, basis = ownFunction(x1)))
-  weighted <- fitTo(y ~ x1, weights = exp(ownFunction(x1)))
-  for (rows in newRows) {
-    expect_equal(predict(outside, rows), predict(inside, rows))
-    expect_silent(predict(weighted, rows, type = "ppd"))
-  }
-}
-# a constant found by a name that is not written, in a basis
-own <- list(
-  function(x) x * get(constantName),
-  function(x) x * eval(as.name(constantName)),
-  function(x) get("identity")(x) * 2
-)
-for (ownFunction in own) {
-  outside <- fitTo(y ~ forest(x1) + forest(x1, basis = ownFunction(x1)))
-  for (rows in newRows) {
-    expect_equal(predict(outside, rows), predict(inside, rows))
-  }
-}
-# a name handed to it as text
-readsText <- function(x, name) ifelse(x > 0, get(name), 0)
-outside <- fitTo(
-  y ~ forest(x1) + forest(x1, basis = readsText(x1, "dbartsTestValues"))
-)
-expect_error(predict(outside, newRows[[1L]]), "fit again")
-options(dbarts.test.values = NULL, dbarts.test.constant = NULL)
 detach("dbartsTestTable", character.only = TRUE)
 rm("dbartsTestValues", "dbartsTestConstant", envir = globalenv())
 
@@ -973,8 +881,8 @@ for (written in expression(
   )))
   expect_error(predict(outside, newRows[[1L]]), "one value|'b'")
 }
-# what a function of the user's reads is not a column of any name, whether it
-# reads it itself, by a default, or through another that calls it in turn
+# a function of the user's is run on the new rows and believed, as lm() believes
+# it, whatever it reads and however it is reached
 positive <- function(x) ifelse(x > 0, v, 0)
 byDefault <- function(x, values = v) ifelse(x > 0, values, 0)
 inTurn <- function(x, again = TRUE) if (again) inTurn(x, FALSE) else positive(x)
@@ -983,37 +891,91 @@ enclosed <- local({
   function(x) ifelse(x > 0, own, 0)
 })
 fromWorkspace <- function(x) ifelse(x > 0, globalenv()$dbartsTestValues, 0)
+byText <- function(x, name) ifelse(x > 0, get(name), 0)
+shelf <- list2env(list(positive = positive, within = list(positive)))
 assign("dbartsTestValues", v, envir = globalenv())
 for (written in expression(
   positive(x1),
   positive(x1) * k,
+  positive(x1 - mean(v)) * long[g],
   byDefault(x1),
   inTurn(x1),
   enclosed(x1),
   fromWorkspace(x1),
+  byText(x1, "dbartsTestValues"),
+  do.call("positive", list(x1)),
+  shelf$positive(x1),
+  shelf$within[[1L]](x1),
+  Vectorize(function(x) positive(x)[1L])(x1)
+)) {
+  outside <- fitTo(eval(bquote(
+    y ~ forest(x1) + forest(x1, basis = I(.(written)))
+  )))
+  for (rows in newRows) {
+    expect_equal(
+      predict(outside, without(rows)),
+      predict(outside, rows, bases = list(NULL, eval(written, without(rows)))),
+      info = deparse1(written)
+    )
+  }
+}
+# one that gives as many values as the fit had rows, whatever it is given
+always <- function(x) v
+outside <- fitTo(y ~ forest(x1) + forest(x1, basis = always(x1)))
+expect_equal(
+  predict(outside, newRows[[1L]]),
+  predict(outside, newRows[[1L]], bases = list(NULL, v))
+)
+expect_error(
+  predict(outside, newRows[[2L]]),
+  paste0("'always\\(x1\\)' gives 40 values for ", nrow(newRows[[2L]]), " rows")
+)
+# but not what the formula names beside it
+for (written in expression(
+  positive(x1) * v,
+  positive(v),
+  positive(x1) * nested$a$v,
+  positive(x1) * .GlobalEnv$dbartsTestValues,
+  positive(x1) + rep(0:1, each = 20),
   ifelse(x1 > 0, .GlobalEnv$dbartsTestValues, 0),
   ifelse(x1 > 0, get("dbartsTestValues", envir = .GlobalEnv), 0)
 )) {
   outside <- fitTo(eval(bquote(
     y ~ forest(x1) + forest(x1, basis = I(.(written)))
   )))
+  expected <- if ("v" %in% all.vars(written)) "'v'" else "fit again"
+  if (grepl("nested", deparse1(written))) {
+    expected <- "fit again"
+  }
   for (rows in newRows) {
     expect_error(
-      predict(outside, rows),
-      "fit again",
+      predict(outside, without(rows)),
+      expected,
       info = deparse1(written)
     )
   }
 }
+# it runs as often as in lm(), once for the fit and once for new rows
+runs <- 0L
+counting <- function(x) {
+  runs <<- runs + 1L
+  x
+}
+outside <- fitTo(y ~ forest(x1) + forest(x1, basis = I(counting(x1) * k)))
+expect_identical(runs, 1L)
+invisible(predict(outside, newRows[[1L]]))
+expect_identical(runs, 2L)
+# the response and the weights too
+rows <- cbind(newRows[[1L]], y = 1)
 outside <- fitTo(positive(y) ~ x1)
-expect_error(
-  model.frame(outside, data = cbind(newRows[[1L]], y = 1)),
-  "have no value for the fit's response"
+expect_equal(
+  as.double(model.frame(outside, data = rows)[[1L]]),
+  positive(rows$y)
 )
 outside <- fitTo(y ~ x1, weights = exp(positive(x1)))
-expect_error(
-  model.frame(outside, data = cbind(newRows[[1L]], y = 1)),
-  "have no value for the fit's weights"
+expect_equal(
+  as.double(model.frame(outside, data = rows)[["(weights)"]]),
+  exp(positive(rows$x1))
 )
 expect_identical(
   neededBy("I(ifelse(x1 > 0, .GlobalEnv$dbartsTestValues, 0))"),
@@ -1058,14 +1020,6 @@ note <- function(x) {
 }
 outside <- fitTo(y ~ forest(x1) + forest(x1, basis = note(x1)))
 expect_identical(noted, d$x1)
-expect_identical(notes$last, d$x1)
-notes$last <- NULL
-outside <- fitTo(
-  y ~ I({
-    notes$last <- x1
-    x1 * k
-  })
-)
 expect_identical(notes$last, d$x1)
 
 groupList <- list(b = b)
@@ -1272,6 +1226,11 @@ gaps$s[4L] <- "Texas"
 filler <- 0.7
 rate <- c(Ohio = 1, Texas = 2, Iowa = 3)
 kept <- list(v = v)
+tools <- list(
+  f = function(x) x * rep_len(v, length(x)),
+  of = list(function(x) rep_len(v, length(x))),
+  made = splinefun(seq_len(n), v)
+)
 fitAs <- function(place, term, data = full) {
   term <- str2lang(term)
   switch(
@@ -1306,6 +1265,10 @@ for (place in places) {
   expectSame("ifelse(is.na(x1), filler, x1)", gaps)
   expectSame("ifelse(is.na(x1), x2 * k, x1)", gaps)
   expectSame("ifelse(s == 'Texas', rate[['Texas']], x2)", gaps)
+  # a function of the user's, or one that a package made, is believed
+  expectSame("ifelse(is.na(x1), tools$f(x2), x1)", gaps)
+  expectSame("I(x2 + tools$of[[1]](x2))", gaps)
+  expectSame("I(x2 + tools$made(x2))", gaps)
   withV <- cbind(gaps, v = seq_len(n) / n)
   noGaps <- transform(gaps, x1 = x2)
   for (term in c(
@@ -1368,14 +1331,6 @@ across <- rbind(a = v, b = 1)
 layered <- array(rep(v, each = 2L), c(2L, n, 1L))
 days <- as.POSIXlt(as.Date("2020-01-01") + seq_len(n))
 inCode <- list(expression(1), as.call(list(as.name("c"), v)))
-inFunction <- list(f = function() v)
-closed <- list(
-  f = local({
-    own <- v
-    function() own
-  })
-)
-made <- list(f = splinefun(seq_len(n), v))
 # a binding or a size that cannot be had hides none of the others
 failing <- list2env(list(v = v, k = 2))
 makeActiveBinding("open", function() stop("not open yet"), failing)
@@ -1403,9 +1358,6 @@ parts <- c(
   "layered[1, , 1]",
   "days$yday + days$year",
   "eval(inCode[[2]])",
-  "inFunction$f()",
-  "closed$f()",
-  "made$f(seq_along(x1))",
   "failing$v",
   "closedFile$v"
 )
@@ -1414,11 +1366,6 @@ for (place in places) {
   for (part in parts) {
     info <- paste(place, part)
     fit <- fitAs(place, paste0("ifelse(is.na(x1), ", part, ", x1)"))
-    if (place == "weights" && part %in% c("inFunction$f()", "closed$f()")) {
-      # weights that call a function of the user's are not judged by the rows
-      expect_warning(predict(fit, gaps, type = "ppd"), "training rows alone")
-      next
-    }
     for (rows in list(gaps, gaps[1:9, ])) {
       expect_error(
         onRows(place, fit, rows),
@@ -1468,14 +1415,6 @@ for (part in c("failing$k", "closedFile@k", "unsized@k")) {
   fit <- fitAs("term", paste0("ifelse(is.na(x1), ", part, ", x1)"))
   expect_equal(predict(fit, gaps), expected, info = part)
 }
-# a method that many objects share is gone over for each of them
-sharing <- lapply(seq_len(20L), function(i) {
-  own <- if (i == 20L) v else i
-  function() own
-})
-fit <- fitAs("term", "ifelse(is.na(x1), sharing[[20]](), x1)")
-expect_error(predict(fit, gaps), "'sharing' has values for the training rows")
-
 # a value of the global environment or an option is the training rows' where it
 # has one for each, and what is read there by no written name is held
 assign("dbartsTestValues", v, envir = globalenv())
@@ -1889,11 +1828,6 @@ drawsAt("fromTable(arm)", study, atArms)
 centerBy <- function(x, how = "mean") abs(x - match.fun(how)(c(-1, 1))) + 1
 drawsAt("centerBy(x1)", study, atArms)
 detach("studyTable", character.only = TRUE)
-# a basis's function that is given by its name is judged by what it reads
-someRows <- function(x) ifelse(x > 0, v, 0)
-handed <- function(x) do.call("someRows", list(x)) + 5
-outside <- fitTo(y ~ forest(x1) + forest(x1, basis = handed(x1)))
-expect_error(predict(outside, atArms), "for each training row")
 
 # a grid that is not of as many values as there are rows
 smoothed <- function(x, at = seq(-3, 3, 0.05)) rowMeans(outer(x, at, dnorm))

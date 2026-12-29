@@ -11,8 +11,13 @@
 ##           and that a column could replace, which some new rows may need
 ##  env      where the variables are evaluated on new rows: the values kept from
 ##           the fit, within `env`
-## `...` may hold `once = TRUE`, for weights: no function of the user's is run.
-newdataVars <- function(formula, data = NULL, env = environment(formula), ...) {
+## Without `takesValue`, for weights, no function of the user's is run.
+newdataVars <- function(
+  formula,
+  data = NULL,
+  env = environment(formula),
+  takesValue = TRUE
+) {
   isList <- is.list(formula) && !is.object(formula)
   if (!isList && !inherits(formula, "formula")) {
     stop("'formula' must be a formula or a named list of expressions")
@@ -47,7 +52,13 @@ newdataVars <- function(formula, data = NULL, env = environment(formula), ...) {
       exprs <- exprs[-attr(terms, "response")]
     }
   }
-  needs <- storeExpressions(exprs, data, env, ..., keepsFunctions = TRUE)$needs
+  needs <- storeExpressions(
+    exprs,
+    data,
+    env,
+    keepsFunctions = TRUE,
+    takesValue = takesValue
+  )$needs
   place <- storedValues(needs, env)
   if (identical(place, env)) {
     # its parent is for the author to change, not the caller's

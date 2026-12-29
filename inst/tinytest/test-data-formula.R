@@ -468,11 +468,12 @@ weighted <- dbartsData(
 )
 expect_identical(weightReadings, 1L)
 expect_identical(weighted@weights, onceData$w)
-readers <- list(read = readWeights)
+readers <- list(read = readWeights, own = function() readWeights(onceData$w))
 for (weights in list(
   quote(readWeights(onceData$w)),
   quote((function(w) readWeights(w))(w)),
-  quote(readers$read(w))
+  quote(readers$read(w)),
+  quote(readers$own())
 )) {
   weightReadings <- 0L
   weighted <- eval(

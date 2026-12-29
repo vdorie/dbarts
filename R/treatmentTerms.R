@@ -18,24 +18,28 @@ readsOtherRows <- function(arm, valueAt) {
   at <- which(!is.na(arm))
   every <- 2L + (arm[at] == arm[at][1L])
   isFirst <- stats::ave(at, arm[at], FUN = seq_along) %% every == 0L
-  valueWith <- function(changed, part) {
+  valueWith <- function(changed, again) {
+    restoreSeed()
+    if (again) {
+      stats::runif(1L)
+    }
     arm[changed] <- 1L - arm[changed]
-    value <- valueAt(arm)
+    valueAt(arm)
+  }
+  rowsOf <- function(value, part) {
     if (NROW(value) == length(arm)) {
       value <- as.matrix(value)[part, ]
     }
     if (is.logical(value)) as.double(value) else as.vector(value)
   }
+  # the value with every row changed serves both parts
+  ofAll <- list(valueWith(at, FALSE))
   difference <- function(part, again) {
-    values <- lapply(list(at, part), function(changed) {
-      restoreSeed()
-      if (again) {
-        stats::runif(1L)
-      }
-      valueWith(changed, part)
-    })
-    all <- values[[1L]]
-    alone <- values[[2L]]
+    if (again && length(ofAll) == 1L) {
+      ofAll[[2L]] <<- valueWith(at, TRUE)
+    }
+    all <- rowsOf(ofAll[[1L + again]], part)
+    alone <- rowsOf(valueWith(part, again), part)
     if (length(all) == 0L || isTRUE(all.equal(all, alone))) {
       NULL
     } else if (length(all) != length(alone)) {

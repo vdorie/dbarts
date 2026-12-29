@@ -1586,7 +1586,7 @@ buildCodeBasis <- function(read, rows = NULL, allowEmptyColumns = FALSE) {
     perRow <- vapply(values, function(x) NROW(x) == nrow(frame), NA)
     environment(terms) <- list2env(values[perRow], parent = place)
     stored <- structure(terms, training = values[perRow])
-    own <- functionsOfUser(code, place, handsOn = TRUE)
+    own <- functionsOfUser(code, place)
     values <- c(values[!perRow], own[!names(own) %in% named])
   } else {
     stored <- storeTerms(terms, read$data, keepsEnvironment = TRUE)

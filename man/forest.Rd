@@ -321,7 +321,8 @@ forest(
     \code{\link[stats]{SafePrediction}}. A variable outside
     \code{data} that holds one number, \code{k} in \code{I(dose * k)}, keeps
     its value from the fit, and so do a table that a column looks up,
-    \code{rate[g]}, and a function of your own. An option, and a variable that
+    \code{rate[g]}, and a function of your own, which is run on the new rows and
+    what it returns is used. An option, and a variable that
     your function finds outside itself, are read when \code{predict} is
     called. Every column of \code{data} the basis
     names must be among the new rows, and so must a variable that is not a

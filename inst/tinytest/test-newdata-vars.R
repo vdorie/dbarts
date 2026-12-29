@@ -32,15 +32,12 @@ valueOn <- function(expr, newdata, data = d, env = parent.frame()) {
   eval(expr, newdata, newdataVars(list(term = expr), data, env)$env)
 }
 
-# with `once` a function of the user's is not run, nor is its code looked at
+# a function of the user's is not run, nor is its code looked at
 stops <- function(x) stop(v)
-onceNeeds <- function(expr) {
-  result <- newdataVars(list(term = expr), d, environment(), once = TRUE)
-  if (length(result$held) > 0L) NA else sort(result$columns$term)
-}
-expect_identical(onceNeeds(quote(stops(x1))), "x1")
-expect_identical(onceNeeds(quote(stops(x1) * v)), c("v", "x1"))
-expect_identical(onceNeeds(quote(stops(x1) * d$x1)), NA)
+expect_identical(needs(quote(stops(x1))), "x1")
+expect_identical(needs(quote(stops(x1) * v)), c("v", "x1"))
+expect_identical(needs(quote(stops(x1 / mean(v)) * v[id])), c("id", "x1"))
+expect_identical(needs(quote(stops(x1) * d$x1)), NA)
 
 # the shape of the answer ------------------------------------------------------
 
@@ -152,11 +149,9 @@ for (i in seq_along(asked)) {
   )
 }
 assign("dbartsTestValues", v, envir = globalenv())
-byDefault <- function(x, values = v) ifelse(x > 0, values, 0)
 nested <- list(a = list(v = v))
 held <- alist(
   ifelse(x1 > 0, globalenv()$dbartsTestValues, 0),
-  byDefault(x1),
   x1 + rep(0:1, each = 30),
   nested$a$v,
   ifelse(x1 > 0, nested$a$v, 0),
