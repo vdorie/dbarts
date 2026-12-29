@@ -203,8 +203,7 @@ Resolution (R, one internal function every door calls):
    variable the fit holds only through a transformed column; then they come from the stored call as pdbart recovers
    them ([`pdbart.trainingRows`](../../R/partialDependence.R), dec-B219), refused with "give the rows as at(...,
    data = )" where that fails. A sampler's are its current predictor columns (P10).
-2. Evaluation, argument by argument in order (dec-B909), in a mask holding the base rows' variables, with `.data`
-   and `.env` (P2), over the values kept when at() was written (dec-B941). A value that is a list (not a data frame)
+2. Evaluation, argument by argument in order (dec-B909), in a mask holding the base rows' variables, over the values kept when at() was written (dec-B941). A value that is a list (not a data frame)
    is settings (P1): each element one setting, of length 1 or one per base row. Any other value is one setting, of
    length 1 or one per base row. A list argument multiplies the settings, the first list argument varying fastest.
    An argument whose `all.vars()` names no variable set by an earlier argument is evaluated once, in the base rows,
@@ -529,7 +528,8 @@ Each with its alternative.
 - P2 Pronouns: `.data`, an environment of the base rows whose `$` and double-bracket methods stop on an unknown name (a
   bare environment returns NULL [ran, r1]), and `.env`, the values kept when at() was written (dec-B941), with the
   same stopping methods. Alternative: none, data columns masking outer names as in
-  `transform()`.
+  `transform()`. Dropped 2026-12-28 for the alternative: no ruling asks for them, base R's `with()` and `transform()`
+  have none, and a user renames a variable. Columns win (dec-B941), and the help shows a clash.
 - P3 Labels: element names, else `as.character()` of the values; text that repeats is refused (dec-B944). Alternative:
   `format()` at 7 digits.
 - P4 Joint settings from a table are not in this build; dependent arguments cover pairs, as in
@@ -548,7 +548,8 @@ Each with its alternative.
   (`y ~ z + I(z * x)` with x not its own term), naming the variable and the ways out (`data =`, or x as its own
   column); fits never refuse, since nothing changes their rows. Alternatives: refuse at the predictor change; or
   resolve once and go stale silently.
-- P11 `x.test` NULL for an at() test set, the object in a new read-only slot, and one accessor for the test rows and
+- P11 (S1 as built keeps plain rows beside the object in both a data object and a sampler; the form that holds only
+  what differs comes with S3.) `x.test` NULL for an at() test set, the object in a new read-only slot, and one accessor for the test rows and
   their count replacing the direct `@x.test` reads. Alternative: `x.test` holding the materialized rows, n x V x p in
   memory, every reader unchanged.
 - P12 at() refused at `bartBT`. Alternative: accepted, as at every other test door.

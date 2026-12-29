@@ -38,15 +38,23 @@ grid holds 20 + 20 values and a table that says which setting uses which.
 
 What an expression may read, in this order: a column of the rows; then the value
 its name had when `at()` was written
-([`keepOutsideNames`](../../R/at.R)), with no environment kept. `.data$x` and
-`.env$x` say which. A function that keeps its test rows, which is all but the
+([`keepOutsideNames`](../../R/at.R)), with no environment kept. There is no way to
+say which, as `transform()` has none: a user renames the variable. A function that keeps its test rows, which is all but the
 `predict` ones, refuses a function from no package
 ([`refuseAtFunctions`](../../R/at.R)), as a formula does.
 
 A variable that a fit holds only as computed (`log(x)`) can be set with no raw
-data. To read it, the data of the fit's call are looked up again and checked
-against the columns the fit holds ([`atRecover`](../../R/at.R)); failing that,
-the message asks for `data =`.
+data. To read it, the data of the fit's call are looked up again, and what the
+fit made of them is made again: the computed columns, the offset, the weights,
+the bases, the trials and the groups. Where one differs from the fit's by more
+than its last digits, the data have changed since, and the message asks for
+`data =` ([`storedRows`](../../R/partialDependence.R)). `pdbart` and `pd2bart`
+read a formula fit's rows the same way. Two things cannot be seen: a column that
+the fit never used, which is read as it is now, and a change that does not show
+in what the fit holds, such as one of `x` in `I(x * z)` where `z` is 0.
+
+With `data =` a name the fit reads is a column of those rows or an error, and
+never the caller's variable; so are an `rbart_vi` fit's groups (dec-B1060).
 
 ## Offsets, weights and trials
 
@@ -61,6 +69,17 @@ each row and setting ([`atPerRow`](../../R/at.R)). The offset of a multinomial
 model is a matrix with a column for each category, and so has a row for each
 base row or each stacked one.
 
+A hurdle fit's two parts may have offsets that read different variables. Each
+part keeps its own list of what reads what, and its offset is worked out from
+that one alone ([`atBaseOfFit`](../../R/at.R),
+[`atFitOffsets`](../../R/at.R)).
+
+What a data object, a sampler, its `$predict`, its `$samplePriorPredictive` and a
+hurdle's zero part need of an object is made in one place,
+[`atTestSet`](../../R/atTest.R): the settings, the rows, their offset, their
+weights and the record. `predict` of a fit adds its own arguments around the
+same parts ([`predictAt`](../../R/at.R)).
+
 ## Where it is taken
 
 | Function | Kept there | Settings are |
@@ -69,6 +88,7 @@ base row or each stacked one.
 | `test =` of `bart` and `rbart_vi` | yes | the last dimension of each test element, and of `extract` and `fitted` with `sample = "test"` |
 | `test =` of `dbartsData` and `dbarts`, `$setTestPredictor`, `$setTestPredictorAndOffset` | yes | the dimension after the rows, in `$run()` |
 | a sampler's `$predict` | no | the dimension after the rows |
+| `$samplePriorPredictive` | no | the last dimension |
 
 A sampler's result has its settings second, before the samples and chains, since
 that is the order the engine writes: a `dim` is set and no value moves. A
@@ -76,23 +96,23 @@ compiled caller sees the test rows as one flat count. The R callback of
 `rbart_vi` sees a matrix, rows by settings.
 
 It is refused, by name, as data to fit, inside another `at()`, at `bartBT` and
-`xbart`, and at `$predictForests`, `$samplePriorPredictive` and `$getTrees`,
+`xbart`, and at `$predictForests`, `$getTrees` and the `newdata` of `pdbart`,
 which take rows and could take it later.
 
 ## What is stored
 
 A data object and a sampler keep a record beside the test rows
-([`atRecord`](../../R/atTest.R)): the object as written, the settings and their
+([`dataAt`](../../R/atTest.R)): the object as written, the settings and their
 labels, the variables it reads and sets, whether its rows are the training rows,
 and whether its offset is theirs or one that was given. Test rows are read
 through one accessor, [`dataTestRows`](../../R/dataAccess.R), and nothing else
-reads the slot. A data object holds the rows themselves. A sampler whose test
-rows are its training rows under settings holds, in place of them, what differs
-([`atOverlay`](../../R/atTest.R)), and the rows are made when they are read.
+reads the slot. Both hold the rows themselves; the plan's third slice brings a
+form that holds only what differs from the training rows.
 
 A fit keeps its test elements with the settings' dimension, and in `at.test` how
-they are laid out ([`atLayout`](../../R/atTest.R)). `extract` and `fitted` undo
-it, do what they do for any test rows, and put it back
+they are laid out ([`atLayout`](../../R/atTest.R)). Such a fit has the class
+`bartAtTest` before its own, whose `extract` and `fitted` undo the dimension, call
+the methods of the fit's own class, and put it back
 ([`atTestRead`](../../R/atTest.R)), so no method has a second path. The two parts
 of a hurdle fit hold the stacked rows.
 
@@ -102,11 +122,16 @@ After `$setPredictor`, the per-observation update and `$setData`, the test rows
 are the changed training rows under the same settings
 ([`withFollowedRows`](../../R/atTest.R)). An expression is evaluated again only
 where a variable it reads has changed, so one that draws random numbers does not
-move the user's stream. A refused update changes neither.
+move the user's stream. The rows keep the offset and the weights they had.
 
-- An expression that fails after the predictors were changed leaves them changed
-  and the sampler with no test rows, and the error says both. Evaluating first is
-  not possible where the trees decide row by row what is taken.
+- `$setPredictor` makes the test rows of the proposed predictors first
+  ([`followedSet`](../../R/atTest.R)), so where an expression fails nothing has
+  changed. An update that the trees then refuse changes nothing either, but its
+  expressions have run, and one that draws random numbers has moved the stream.
+- Where the trees decide row by row what is taken (`forceUpdate = "partial"`, the
+  per-observation update) the rows can only be made afterwards. An expression
+  that fails there leaves the predictors changed and the sampler with no test
+  rows, and the error says both.
 - New data given with `$setData` bring their own test rows if they have any;
   otherwise the settings are evaluated in them before anything is installed.
 - A sampler can follow only what it holds. `dbarts()` and the setters refuse
