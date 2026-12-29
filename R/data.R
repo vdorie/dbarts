@@ -571,13 +571,18 @@ checkBasisRecord <- function(data, refuse = TRUE) {
   NULL
 }
 
-## Brings a sampler's record up to its engine's flags, which only the engine
-## raises; called after every call that can raise one. Written only where it
-## moved, a write of the data field costing more than the read.
-recordMissingSeen <- function(sampler, ptr) {
-  seen <- .Call(C_dbarts_bartcore_getMissingSeen, ptr)
-  if (!identical(seen, dataMissingSeen(heldData(sampler)))) {
-    putHeldData(sampler, putSlot(heldData(sampler), "missing.seen", seen))
+## Brings a sampler's records of what its columns have held, missing.seen and
+## varied, up to its engine's flags, which only the engine raises; called after
+## every call that can raise one. Written only where one moved, a write of the
+## data field costing more than the read.
+recordColumnFlags <- function(sampler, ptr) {
+  flags <- .Call(C_dbarts_bartcore_getColumnFlags, ptr)
+  data <- heldData(sampler)
+  for (name in names(flags)) {
+    if (!identical(flags[[name]], recordedSlot(data, name))) {
+      data <- putSlot(data, name, flags[[name]])
+      putHeldData(sampler, data)
+    }
   }
   invisible(NULL)
 }

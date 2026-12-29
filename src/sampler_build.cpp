@@ -656,6 +656,7 @@ void SamplerBuild::fillOptions() {
   }
 
   options_.missingSeen = extension_.recreation.missingSeen;
+  options_.varied = extension_.recreation.varied;
   options_.suppliedCutGrid = extension_.recreation.cutGrid;
   options_.suppliedStandardization = extension_.recreation.standardization;
   refuseNonBinaryMask(extension_.activeRows, numObservations_);

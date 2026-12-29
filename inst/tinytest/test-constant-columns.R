@@ -2,6 +2,11 @@
 # for bit, the fit without it. sigest is given throughout, so that no
 # difference in the last digits of lm's is read as one of the trees.
 
+source(
+  system.file("common", "reload.R", package = "dbarts"),
+  local = TRUE
+)
+
 set.seed(20)
 n <- 100L
 x <- data.frame(a = runif(n), b = round(runif(n), 1))
@@ -158,3 +163,66 @@ sampler$setPredictor(
 expect_true(all(sampler$run(50L, 20L)$varcount[3L, ] > 0))
 sampler$setData(dbartsData(as.matrix(cbind(x, k = 0)), y))
 expect_true(all(sampler$run(0L, 20L)$varcount[3L, ] == 0))
+
+# a column given one value after it had others stays open to splits, and its
+# data object says so, whichever call gave it: a copy and a reload go on as the
+# sampler does, to the last digits, which a sampler's sums carry from the calls
+# before
+wide <- as.matrix(cbind(x, k = rnorm(n)))
+open <- function(...) {
+  dbarts(
+    ...,
+    sigest = 0.6,
+    n.trees = 15L,
+    control = dbartsControl(n.chains = 1L, n.threads = 1L, seed = 5L)
+  )
+}
+expect_continued <- function(sampler, info) {
+  expect_identical(sampler$data@varied, c(TRUE, TRUE, TRUE), info = info)
+  sampler$storeState()
+  duplicate <- sampler$copy()
+  reloaded <- reloadOf(sampler)
+  draws <- duplicate$run(0L, 100L)
+  expect_identical(reloaded$run(0L, 100L), draws, info = info)
+  expect_equal(sampler$run(0L, 100L), draws, tolerance = 1e-10, info = info)
+}
+zeros <- rep(0, n)
+sampler <- open(wide, y)
+invisible(sampler$run(50L, 5L))
+sampler$setPredictor(zeros, "k", forceUpdate = TRUE)
+expect_continued(sampler, "setPredictor")
+sampler <- open(wide, y, split.probs = dart())
+invisible(sampler$run(50L, 5L))
+sampler$setPredictor(zeros, "k", forceUpdate = TRUE)
+expect_continued(sampler, "setPredictor under dart()")
+# before any split is drawn no row is refused
+sampler <- open(wide, y)
+expect_true(all(
+  sampler$setPredictor(zeros, "k", forceUpdate = "partial")
+))
+expect_continued(sampler, "setPredictor a row at a time")
+samplers <- list(open(wide, y), open(wide, y, split.probs = dart()))
+expect_true(all(updatePredictorPerObservationJointly(samplers, zeros, "k")))
+expect_continued(samplers[[1L]], "a joint update")
+expect_continued(samplers[[2L]], "a joint update under dart()")
+# the values stand and the cuts no longer part them
+sampler <- open(wide, y)
+sampler$setCutPoints(max(wide[, "k"]) + 1, "k")
+expect_continued(sampler, "setCutPoints")
+
+# new data start the record again, whatever the object handed over says; one
+# saved before there was a record has none, and is read as its values are
+none <- dbartsData(as.matrix(cbind(x, k = 0)), y)
+stale <- none
+stale@varied <- c(TRUE, TRUE, TRUE)
+sampler$setData(stale)
+expect_identical(sampler$data@varied, c(TRUE, TRUE, FALSE))
+expect_true(all(sampler$run(0L, 20L)$varcount[3L, ] == 0))
+draws <- open(none)$run(0L, 100L)
+expect_false(identical(open(stale)$run(0L, 100L), draws))
+old <- none
+attr(old, "varied") <- NULL
+expect_false(methods::.hasSlot(old, "varied"))
+expect_identical(open(old)$run(0L, 100L), draws)
+old@varied <- c(TRUE, NA, TRUE)
+expect_error(validObject(old), "'varied' must be NULL or a logical")

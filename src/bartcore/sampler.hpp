@@ -308,6 +308,7 @@ public:
     options_.predictors = {};
     options_.useQuantiles = data_.useQuantiles;
     options_.missingSeen = nullptr;
+    options_.varied = nullptr;
     options_.suppliedCutGrid = {};
     // a view's leaf derives its constants over the view's own rows
     options_.suppliedStandardization = {};
@@ -3804,7 +3805,7 @@ private:
     options_.maxNumCutsPerVariable = nullptr;
     options_.suppliedCutGrid = {};
     options_.predictors = {};
-    adoptMissingSeen();
+    adoptColumnFlags();
     return true;
   }
 
@@ -3877,14 +3878,19 @@ private:
   /// every chain shares it after a creation or a re-anchor.
   void recordAnchor() { chains_[0]->getScale(anchorMin_, anchorMax_); }
 
-  /// Raises the flags options_.missingSeen names over the ones the build read
-  /// from the data. Runs before any chain is built: no tree holds a rule yet,
-  /// so no direction is owed a draw.
-  void adoptMissingSeen() {
-    if (options_.missingSeen != nullptr)
-      for (size_t j = 0; j < data_.numPredictors; ++j)
-        data_.hasMissing[j] |= options_.missingSeen[j] != 0 ? 1 : 0;
-    options_.missingSeen = nullptr;  // borrowed
+  /// Raises the flags options_.missingSeen and options_.varied name over the
+  /// ones the build read from the data. Runs before any chain is built: no tree
+  /// holds a rule yet, so no direction is owed a draw.
+  void adoptColumnFlags() {
+    const auto adopt = [](std::vector<std::uint8_t>& flags,
+                          const std::uint8_t*& given) {
+      if (given != nullptr)
+        for (size_t j = 0; j < flags.size(); ++j)
+          flags[j] |= given[j] != 0 ? 1 : 0;
+      given = nullptr;  // borrowed
+    };
+    adopt(data_.hasMissing, options_.missingSeen);
+    adopt(data_.hasVaried, options_.varied);
   }
 
   /// A first-sight draw across the chains, each from its own generator

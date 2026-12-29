@@ -1037,6 +1037,12 @@ methods::setClass(
     # missing value where their source can. A data object saved before the
     # slot existed lacks it, so every read goes through dataMissingSeen.
     missing.seen = "ANY",
+    # the predictor columns that have held more than one value since the
+    # sampler holding this object was given its data, whatever they hold now:
+    # NULL, or a logical per column. A column that never has takes no split,
+    # so a copy and a reload have to know of one that has. Written and read
+    # as missing.seen is, and lacking in the same objects.
+    varied = "ANY",
     # What the sampler holding this object derived from its data and holds
     # while the data move, written from the engine after creation and after
     # each call that can change one, and read when a sampler is created from
@@ -1240,6 +1246,7 @@ methods::setClass(
     na.action = NULL,
     rowNames = NULL,
     missing.seen = NULL,
+    varied = NULL,
     cutPoints = NULL,
     response.range = NULL,
     forest.calibration = NULL,
@@ -1304,17 +1311,21 @@ validateBlockData <- function(object) {
   if (nrow(dataPredictors(object)) != numObservations) {
     return("'x' must have the same length as 'y'")
   }
-  seen <- dataMissingSeen(object)
-  if (
-    !is.null(seen) &&
-      (!is.logical(seen) ||
-        length(seen) != ncol(dataPredictors(object)) ||
-        anyNA(seen))
-  ) {
-    return(paste0(
-      "'missing.seen' must be NULL or a logical vector with one element per ",
-      "predictor and no NA"
-    ))
+  for (name in c("missing.seen", "varied")) {
+    flags <- recordedSlot(object, name)
+    if (
+      !is.null(flags) &&
+        (!is.logical(flags) ||
+          length(flags) != ncol(dataPredictors(object)) ||
+          anyNA(flags))
+    ) {
+      return(paste0(
+        "'",
+        name,
+        "' must be NULL or a logical vector with one element per predictor ",
+        "and no NA"
+      ))
+    }
   }
 
   if (

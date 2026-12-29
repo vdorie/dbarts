@@ -126,7 +126,7 @@ updatePredictorPerObservationJointly <- function(
         )
         putNewPredictors(samplers[[i]], new[[i]])
       }
-      recordMissingSeen(samplers[[i]], ptrs[[i]])
+      recordColumnFlags(samplers[[i]], ptrs[[i]])
     }
     for (sampler in samplers) {
       if (resolveUpdateState(updateState, sampler$control)) {

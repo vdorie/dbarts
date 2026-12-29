@@ -865,7 +865,7 @@ void testExtensionCoverage(const Samplers& samplers) {
   const std::int32_t blockOf[p] = { 0, 1 };
   const double centers[1] = { 0.6 };
   const std::int8_t directions[p] = { 1, 0 };
-  const std::uint8_t missingSeen[p] = { 1, 0 };
+  const std::uint8_t missingSeen[p] = { 1, 0 }, varied[p] = { 0, 1 };
   const std::vector<std::vector<double>> points(p), mass(p);
   bartcore_bridge::SpecExtension& extension = given.extension;
   extension.leaf = { DBARTS_LEAF_LINEAR, covariates, 1, directions, 1 };
@@ -877,6 +877,7 @@ void testExtensionCoverage(const Samplers& samplers) {
   extension.skipsRescale = extension.skipsFreshLatents = 1;
   extension.variance = { 5, 0.8, 1.3, columns, 1, &ownMoves };
   extension.recreation.missingSeen = missingSeen;
+  extension.recreation.varied = varied;
   extension.recreation.cutGrid = { &points, &mass };
   extension.recreation.standardization.centers = centers;
   extension.activeRows = given.status.data();
@@ -917,7 +918,7 @@ void testExtensionCoverage(const Samplers& samplers) {
           options.varianceForestColumns == columns &&
           options.numVarianceForestColumns == 1,
         "extension coverage: the variance forest");
-  check(options.missingSeen == missingSeen &&
+  check(options.missingSeen == missingSeen && options.varied == varied &&
           options.suppliedCutGrid.points == &points &&
           options.suppliedCutGrid.mass == &mass &&
           options.suppliedStandardization.centers == centers &&

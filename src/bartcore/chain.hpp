@@ -196,6 +196,10 @@ struct SamplerOptions {
   // consumed during construction. A sampler over a pre-built store takes its
   // flags as the store arrives.
   const std::uint8_t* missingSeen = nullptr;
+  // per predictor, nonzero where the column has held more than one value
+  // whatever the creation data hold, so that a tree may split on it
+  // (ColumnStore::hasVaried); given, borrowed and consumed as missingSeen is.
+  const std::uint8_t* varied = nullptr;
 
   // the cut grids and weights a host supplies for the numeric columns, as a
   // sampler re-created from its host's record takes them; an absent column

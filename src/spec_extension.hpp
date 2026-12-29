@@ -110,6 +110,7 @@ struct MultinomialRecord {
 /// that it is the sampler the record was kept of.
 struct RecreationRecord {
   const std::uint8_t* missingSeen; ///< p: which columns have held a missing value
+  const std::uint8_t* varied;      ///< p: which have held more than one value
   bartcore::SuppliedCutGrid cutGrid;
   bartcore::SuppliedStandardization standardization;
   /// Of several forests, the response's scale and units, 0 for none.

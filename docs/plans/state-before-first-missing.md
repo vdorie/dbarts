@@ -40,7 +40,7 @@ installTrees's `forceUpdate` (TODO forced-update-returns-null); the mirror of th
   store's flags ([`hasMissing`](../../src/bartcore/data.hpp)), not the content. Of another length, `setState`
   returns false before anything is written.
 - Stored object: a top-level attribute `missing.columns`, a logical per predictor with no NA, always written,
-  all FALSE on a complete sampler (so not through [`bartcore_getMissingSeen`](../../src/R_interface_bartcore.cpp),
+  all FALSE on a complete sampler (so not through [`bartcore_getColumnFlags`](../../src/R_interface_bartcore.cpp),
   NULL when no flag is up): absence means not known. The bridge's [`storeState`](../../src/R_interface_bartcore.cpp)
   alone writes it (no R code builds a state; ran: grep); read by name beside the digests, another type or an NA
   is an error in both forms, another length "state is not consistent with this sampler".
@@ -112,7 +112,7 @@ hand: every path draws, reinstalls its own state, predicts and copies) and 05-te
   go from [`codeCategoricalColumnUpdate`](../../R/bartcore.R), `codePredictorFrame` and their callers: a missing
   label is coded as a missing value; an unknown label and a number stay refused.
 - The data object's `missing.seen` for a factor is written after every accepted change, as for a numeric column
-  ([`recordMissingSeen`](../../R/data.R); ran), and no training update reads it. Row by row and jointly the
+  ([`recordColumnFlags`](../../R/data.R); ran), and no training update reads it. Row by row and jointly the
   engine's session ([`UpdateSessionImpl`](../../src/bartcore/sampler.hpp)) draws at the first missing row and
   takes the draw back if the row is declined.
 - setTestPredictor is not named by dec-B436 and keeps refusing a missing value in a column that has never held
@@ -259,7 +259,7 @@ first missing value, state again, install the first: trees, kept draws and gener
 rules, nested and out of reach, take no coin in either caller; cleared `rngState` draws from the chain's
 position and leaves it on a decline; a decline and a refusal after the draw leave generators and grid; the fuzz
 states with a column cleared from the record complete to valid ones. Mutants, each failing a test: the record
-not written, written from content, or through getMissingSeen; the raised set reversed; no record read as none
+not written, written from content, or through getColumnFlags; the raised set reversed; no record read as none
 missable; no draw on live trees, kept draws, the variance forest, a second forest or later chains; coins from
 the chain's generator; the state's generator installed without the advance; kept draws in slot order, by the
 recipient's ring, or after the repack; a draw at every factor rule; a coin for an exempt rule; step 5 or 8

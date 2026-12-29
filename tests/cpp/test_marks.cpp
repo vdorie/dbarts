@@ -1206,7 +1206,7 @@ const std::map<std::string, std::pair<Entry, const char*>>& entryTable() {
     {"dbarts_checkFitCallback", {E::reads, "a callback's arguments"}},
     {"dbarts_testFitCallback", {E::reads, "a test helper"}},
     {"dbarts_testFitCallbackFailure", {E::reads, "a test helper"}},
-    {"dbarts_bartcore_getMissingSeen", {E::reads, ""}},
+    {"dbarts_bartcore_getColumnFlags", {E::reads, ""}},
     {"dbarts_bartcore_getSigmas", {E::reads, ""}},
     {"dbarts_bartcore_getShape", {E::reads, ""}},
     {"dbarts_bartcore_getLatentStepCounts", {E::reads, ""}},

@@ -526,7 +526,7 @@ pending folds it first, so no column is pending beside a whole matrix.
 - Accessors. The `data` field of the sampler is `currentData`: it folds, and keeps the folded data. `heldData`
   (the field `dataHeld`, no fold) is read by the setters of a response, offset, weights, mask, forest basis and
   weights, category offset and counts, by the setPredictor path's reads of names, weights and mask, by `storeState`,
-  and by the three recorders (`recordMissingSeen`, `recordDerived`, `recordResponseRange`). Every other read, the
+  and by the three recorders (`recordColumnFlags`, `recordDerived`, `recordResponseRange`). Every other read, the
   `$` method's test for a sampler saved by 0.9-x excepted (it reads `dataHeld`, `data` in an old one, so a
   method call folds nothing), goes through `data`. `dataPredictors` and `engineData` fold a pending whole matrix
   into a copy where they are handed one.

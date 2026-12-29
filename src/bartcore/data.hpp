@@ -1186,11 +1186,12 @@ struct ColumnStore {
   std::vector<std::uint8_t> hasMissing;
   // per column, whether its training rows have held more than one code at a
   // time since they were given: judged by a build, a view's gather or setData
-  // on the rows it takes, and only raised by every later write. While it is
-  // down every row has one code, so each rule on the column sends all rows one
-  // way, and no tree may split on it (Tree::variableAvailable). It does not
-  // follow the content down: where a column is drawn given the trees, the
-  // trees' prior must not depend on the values it holds.
+  // on the rows it takes, raised by the record of the sampler this one is made
+  // again from (SamplerOptions::varied), and only raised by every later write.
+  // While it is down every row has one code, so each rule on the column sends
+  // all rows one way, and no tree may split on it (Tree::variableAvailable). It
+  // does not follow the content down: where a column is drawn given the trees,
+  // the trees' prior must not depend on the values it holds.
   std::vector<std::uint8_t> hasVaried;
   // categorical tier flag, fixed once category counts are (they never change
   // after build): pooled columns (> 63 levels) need the per-tree mask pool

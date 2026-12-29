@@ -372,10 +372,10 @@ struct ParsedData {
   // whether a grid that is derived is taken at the predictor's quantiles:
   // the data object's useQuantiles, NA (stated by none) reading as uniform
   bool useQuantiles = false;
-  // the data object's record of the columns its sampler has seen missing, a
-  // byte per predictor; empty where it carries none. Read at creation only: a
-  // setData takes the sampler's flags, not its argument's.
-  std::vector<std::uint8_t> missingSeen;
+  // the data object's records of the columns its sampler has seen missing and
+  // of those that have varied, a byte per predictor; empty where it carries
+  // none. Read at creation only: a setData takes neither from its argument.
+  std::vector<std::uint8_t> missingSeen, varied;
   // the cut grids and weights the data object records for its sampler, one
   // entry per predictor, empty where the column derives its own; both empty
   // where it records none. Read at creation only, never by a data handle.
@@ -1336,6 +1336,28 @@ void readStandardizationRecord(ParsedData& data, SEXP recordExpr) {
   data.suppliedLeafScales.assign(REAL(scalesExpr), REAL(scalesExpr) + q);
 }
 
+/// Reads into \p flags the slot \p name of a data object, NULL or a logical a
+/// predictor. An object saved before the slot existed has none, and its flags
+/// stay empty as those of a NULL one do.
+static void readColumnFlags(std::vector<std::uint8_t>& flags, SEXP dataExpr,
+                            const char* name, size_t numPredictors) {
+  if (!R_has_slot(dataExpr, Rf_install(name))) return;
+  SEXP slotExpr = PROTECT(Rf_getAttrib(dataExpr, Rf_install(name)));
+  if (!rc_isS4Null(slotExpr) && !Rf_isNull(slotExpr)) {
+    bool valid = Rf_isLogical(slotExpr) &&
+      static_cast<size_t>(Rf_xlength(slotExpr)) == numPredictors;
+    for (size_t j = 0; valid && j < numPredictors; ++j)
+      valid = LOGICAL(slotExpr)[j] != NA_LOGICAL;
+    if (!valid)
+      Rf_error("'%s' must be NULL or a logical vector with one element per "
+               "predictor and no NA", name);
+    flags.resize(numPredictors);
+    for (size_t j = 0; j < numPredictors; ++j)
+      flags[j] = LOGICAL(slotExpr)[j] != 0 ? 1 : 0;
+  }
+  UNPROTECT(1);
+}
+
 void parseData(ParsedData& data, SEXP dataExpr) {
   SEXP slotExpr;
   PROTECT_INDEX slotIndex;
@@ -1658,22 +1680,9 @@ void parseData(ParsedData& data, SEXP dataExpr) {
     data.maxNumCuts[j] = static_cast<uint32_t>(maxNumCuts[j]);
   }
 
-  // a data object saved before the slot existed has none
-  if (R_has_slot(dataExpr, Rf_install("missing.seen"))) {
-    REPROTECT_SLOT(slotExpr, dataExpr, "missing.seen", slotIndex);
-    if (!rc_isS4Null(slotExpr) && !Rf_isNull(slotExpr)) {
-      bool valid = Rf_isLogical(slotExpr) &&
-        static_cast<size_t>(Rf_xlength(slotExpr)) == data.numPredictors;
-      for (size_t j = 0; valid && j < data.numPredictors; ++j)
-        valid = LOGICAL(slotExpr)[j] != NA_LOGICAL;
-      if (!valid)
-        Rf_error("'missing.seen' must be NULL or a logical vector with one "
-                 "element per predictor and no NA");
-      data.missingSeen.resize(data.numPredictors);
-      for (size_t j = 0; j < data.numPredictors; ++j)
-        data.missingSeen[j] = LOGICAL(slotExpr)[j] != 0 ? 1 : 0;
-    }
-  }
+  readColumnFlags(data.missingSeen, dataExpr, "missing.seen",
+                  data.numPredictors);
+  readColumnFlags(data.varied, dataExpr, "varied", data.numPredictors);
 
   // the derived values the object records for its sampler; an object saved
   // before the slots existed records none and derives them. The R surface
@@ -2743,6 +2752,7 @@ void fillSpecification(CreationSpec& creation, const ParsedControl& control,
     spec.chainSeeds = creation.chainSeeds.data();
   }
   creation.extension.recreation.missingSeen = dataOrNull(data.missingSeen);
+  creation.extension.recreation.varied = dataOrNull(data.varied);
   fillSingleForest(creation.extension, model, data);
 }
 
@@ -6105,17 +6115,29 @@ SEXP bartcore_setSigma(SEXP ptrExpr, SEXP sigmaExpr) {
   return R_NilValue;
 }
 
-// The columns the sampler can hold a missing value in, as the data object
-// records them: a logical per predictor, or NULL where no column can.
-SEXP bartcore_getMissingSeen(SEXP ptrExpr) {
-  const std::vector<std::uint8_t>& flags(
-    holderFromExpression(ptrExpr).sampler->data().hasMissing);
-  bool any = false;
-  for (std::uint8_t flag : flags) any = any || flag != 0;
-  if (!any) return R_NilValue;
+/// A flag per predictor as the data object records it: a logical vector, or
+/// NULL where none is up.
+static SEXP columnFlagsExpression(const std::vector<std::uint8_t>& flags) {
+  if (std::none_of(flags.begin(), flags.end(),
+                   [](std::uint8_t flag) { return flag != 0; }))
+    return R_NilValue;
   SEXP resultExpr = PROTECT(Rf_allocVector(LGLSXP, flags.size()));
   for (size_t j = 0; j < flags.size(); ++j)
     LOGICAL(resultExpr)[j] = flags[j] != 0 ? TRUE : FALSE;
+  UNPROTECT(1);
+  return resultExpr;
+}
+
+/// What the sampler's columns have held, by the names of the data object's
+/// slots that record it: the columns it can hold a missing value in, and those
+/// that have held more than one value since it was given its data.
+SEXP bartcore_getColumnFlags(SEXP ptrExpr) {
+  const bartcore::ColumnStore& data(
+    holderFromExpression(ptrExpr).sampler->data());
+  const char* names[] = { "missing.seen", "varied", "" };
+  SEXP resultExpr = PROTECT(Rf_mkNamed(VECSXP, names));
+  SET_VECTOR_ELT(resultExpr, 0, columnFlagsExpression(data.hasMissing));
+  SET_VECTOR_ELT(resultExpr, 1, columnFlagsExpression(data.hasVaried));
   UNPROTECT(1);
   return resultExpr;
 }

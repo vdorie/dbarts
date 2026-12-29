@@ -63,7 +63,7 @@ SEXP bartcore_setSigma(SEXP ptr, SEXP sigma);
 SEXP bartcore_setData(SEXP ptr, SEXP data, SEXP updateCutPoints,
                       SEXP updateScale, SEXP updateStandardization,
                       SEXP active, SEXP tooFewUnits);
-SEXP bartcore_getMissingSeen(SEXP ptr);
+SEXP bartcore_getColumnFlags(SEXP ptr);
 SEXP bartcore_setTestPredictor(SEXP ptr, SEXP x_test);
 SEXP bartcore_setTestOffset(SEXP ptr, SEXP offset_test);
 SEXP bartcore_linkTestOffset(SEXP ptr, SEXP change);

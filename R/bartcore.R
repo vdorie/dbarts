@@ -2000,7 +2000,7 @@ bartcoreSamplerSetPredictor <- function(
         )
         putNewPredictors(sampler, new)
       }
-      recordMissingSeen(sampler, ptr)
+      recordColumnFlags(sampler, ptr)
     })
     followAtRows(sampler, before)
     return(list(value = installed, visible = TRUE, kept = NULL))
@@ -2195,7 +2195,7 @@ bartcoreSamplerSetPredictor <- function(
         putAtSet(sampler, followed, keeps = TRUE)
       }
     }
-    recordMissingSeen(sampler, ptr)
+    recordColumnFlags(sampler, ptr)
     # a grid or a standardization derived again for the new values is the
     # sampler's record, written where a call could have derived one
     if (
@@ -2721,8 +2721,7 @@ bartcoreSamplerSetData <- function(
     linkTestRows(ptr, framed)
     sampler$dataHeld <- framed
     # the records are the sampler's, whatever the object handed in carried
-    sampler$dataHeld@missing.seen <-
-      .Call(C_dbarts_bartcore_getMissingSeen, ptr)
+    recordColumnFlags(sampler, ptr)
     records <- .Call(C_dbarts_bartcore_derivedRecords, ptr, TRUE)
     recordDerived(sampler, ptr, records)
     sampler$control <- mirrorControl(
@@ -3341,6 +3340,8 @@ bartcoreSamplerSetCutPoints <- function(
       predictors,
       cutPointRuleCodes[[splits]]
     )
+    # a column of one code under its old grid may hold several under this one
+    recordColumnFlags(sampler, ptr)
     recordDerived(sampler, ptr)
   })
   invisible(NULL)

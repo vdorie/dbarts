@@ -75,7 +75,7 @@ each value back. Closes TODO `state-frame-prior` and unblocks response-scale-row
   data handle, [`bartcore_createDataHandle`](../../src/R_interface_bartcore.cpp) and
   [`bartcore_createFromHandle`](../../src/R_interface_bartcore.cpp), which `xbart` uses.
 - A record pattern to follow: `missing.seen`, read through [`dataMissingSeen`](../../R/data.R), written in
-  [`bartcoreSamplerSetData`](../../R/bartcore.R) from [`bartcore_getMissingSeen`](../../src/R_interface_bartcore.cpp);
+  [`bartcoreSamplerSetData`](../../R/bartcore.R) from [`bartcore_getColumnFlags`](../../src/R_interface_bartcore.cpp);
   checks by a plain function, [`checkBasisRecord`](../../R/data.R).
 - The gp refusals: retired: [`holdsSavedGPDraws`](../../src/R_interface_bartcore.cpp),
   retired: [`refuseSavedGPDrawReanchor`](../../src/R_interface_bartcore.cpp), the outright one in
