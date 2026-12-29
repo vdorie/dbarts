@@ -481,19 +481,22 @@ keptAtOffset <- function(data, V) {
     if (is.matrix(offset)) offset[rows, , drop = FALSE] else offset[rows]
   }
   if (!identical(firstAt(had), offset)) {
+    setter <- if (is.matrix(offset)) {
+      "$setCategoryTestOffset"
+    } else {
+      "$setTestOffset"
+    }
     stop(
       "the new predictors change the number of settings from ",
       had,
       " to ",
       V,
-      ", and the test rows' offset is not the same in each; remove the test ",
-      "rows first, with $setTestPredictor(NULL), and give them again after, ",
-      "with ",
-      if (is.matrix(offset)) {
-        "$setTestPredictor(at(...)) and $setCategoryTestOffset(offset)"
-      } else {
-        "$setTestPredictorAndOffset(at(...), offset)"
-      },
+      ", and the test rows' offset is not the same in each; remove the offset ",
+      "first, with ",
+      setter,
+      "(NULL), and give it again after, with ",
+      setter,
+      "(offset)",
       call. = FALSE
     )
   }

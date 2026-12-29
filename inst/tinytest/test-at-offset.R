@@ -279,9 +279,15 @@ expectUnchanged(
 )
 # the order that the error names
 byAt <- sampler(y ~ x + z, levelsSet, offset.test = seq_len(2L * n))
-byAt$setTestPredictor(NULL)
+expect_error(
+  byAt$setPredictor(three, "z", forceUpdate = TRUE),
+  "first, with $setTestOffset(NULL), and give it again after, with $setTestOffset(offset)",
+  fixed = TRUE
+)
+byAt$setTestOffset(NULL)
 byAt$setPredictor(three, "z", forceUpdate = TRUE)
-byAt$setTestPredictorAndOffset(levelsSet, seq_len(3L * n))
+byAt$setTestOffset(seq_len(3L * n))
+expect_equal(dim(byAt$run()$test)[1:2], c(n, 3L))
 expect_identical(byAt$data@offset.test, as.double(seq_len(3L * n)))
 expectUnchanged(
   function() sampler(formula, at(z = if (any(z > 1)) stop("not two") else 1)),
@@ -474,10 +480,16 @@ byAt$setCategoryTestOffset(rbind(shift, shift + 1))
 before <- byAt$data
 expect_error(
   byAt$setPredictor(three, "z", forceUpdate = TRUE),
-  "$setTestPredictor(at(...)) and $setCategoryTestOffset(offset)",
+  "first, with $setCategoryTestOffset(NULL), and give it again after, with $setCategoryTestOffset(offset)",
   fixed = TRUE
 )
 expect_identical(byAt$data, before)
+byAt$setCategoryTestOffset(NULL)
+byAt$setPredictor(three, "z", forceUpdate = TRUE)
+given <- rbind(shift, shift + 1, shift)
+byAt$setCategoryTestOffset(given)
+expect_identical(byAt$data@offset.category.test, given)
+expect_equal(dim(byAt$run()$test)[1:2], c(n, 3L))
 byAt <- category(settings)
 given <- shifts()
 byAt$setCategoryTestOffset(given)
