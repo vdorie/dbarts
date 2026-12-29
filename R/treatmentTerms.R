@@ -58,20 +58,20 @@ readsOtherRows <- function(arm, valueAt) {
 
 ## Stops where the term `expr`, written as `text` and the same at both
 ## treatments, has one of `names` in it, those of the treatment: it finds the
-## treatment elsewhere, as d$z does.
-refuseSameAtBoth <- function(expr, text, names) {
+## treatment elsewhere, as d$z does. One with a single value in all of the rows
+## that are fit, `value`, does not change with anything.
+refuseSameAtBoth <- function(expr, text, names, value) {
   name <- intersect(names, expressionDataNames(expr, withParts = TRUE))
-  if (length(name) > 0L) {
+  if (length(name) > 0L && NROW(unique(stats::na.omit(value))) > 1L) {
     stop(
       "'",
       text,
       "' has '",
       name[1L],
-      "' in it but is the same at both treatments; write '",
+      "' in it but is the same at both treatments; use the column '",
       name[1L],
-      "' by itself, as in I(",
-      deparse1(as.name(name[1L]), backtick = TRUE),
-      " * x)",
+      "' itself, or, if this is not the treatment, make it a column of 'data' ",
+      "under another name",
       call. = FALSE
     )
   }

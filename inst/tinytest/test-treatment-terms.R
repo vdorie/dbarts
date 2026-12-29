@@ -63,13 +63,19 @@ for (term in expression(
   I(d$z * x),
   with(d, z * x),
   slots@z,
+  I(d[["z"]] * x),
+  d[, "z"],
   x[z, ],
   sapply(x, function(v) v * z),
   (function(v = z) v)(x)
 )) {
   expect_error(
-    refuseSameAtBoth(term, "f(x)", c("arm", "z")),
-    "'f(x)' has 'z' in it but is the same at both treatments; write 'z' by itself, as in I(z * x)",
+    refuseSameAtBoth(term, "f(x)", c("arm", "z"), 1:3),
+    paste0(
+      "'f(x)' has 'z' in it but is the same at both treatments; use the ",
+      "column 'z' itself, or, if this is not the treatment, make it a column ",
+      "of 'data' under another name"
+    ),
     fixed = TRUE
   )
 }
@@ -78,17 +84,22 @@ for (term in expression(
   z(x),
   x[, 1],
   f(z = x),
-  d[["z"]],
+  factor(x, labels = c("z", "no")),
+  ifelse(a == "z", x, 0),
+  d[a == "z", "x"],
   sapply(x, function(z) z^2),
   sapply(x, function(v) {
     z <- 2
     v * z
   })
 )) {
-  expect_silent(refuseSameAtBoth(term, "f(x)", c("arm", "z")))
+  expect_silent(refuseSameAtBoth(term, "f(x)", c("arm", "z"), 1:3))
+}
+# one with a single value in the rows that are fit does not change with anything
+for (value in list(c(0, NA, 0), gl(1, 3), cbind(rep(1, 3), 2))) {
+  expect_silent(refuseSameAtBoth(quote(I(z * x)), "I(z * x)", "z", value))
 }
 expect_error(
-  refuseSameAtBoth(quote(d$`a b`), "u", "a b"),
-  "in I(`a b` * x)",
-  fixed = TRUE
+  refuseSameAtBoth(quote(I(z * x)), "I(z * x)", "z", cbind(1, 1:3)),
+  "is the same at both treatments"
 )

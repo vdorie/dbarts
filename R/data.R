@@ -1675,7 +1675,8 @@ protectRandomSeed <- function() {
 
 ## The names an expression reads as data: its symbols, less the function in
 ## each call, the pieces of a pkg::name reference and what follows a '$' or
-## '@', which `withParts` adds. A function written out in it reads those of its
+## '@', which `withParts` adds, d$z, with a string that indexes, d[["z"]] or
+## d[, "z"]. A function written out in it reads those of its
 ## body and of its arguments' defaults that are neither its arguments nor
 ## assigned there.
 expressionDataNames <- function(expr, withParts = FALSE) {
@@ -1699,8 +1700,10 @@ expressionDataNames <- function(expr, withParts = FALSE) {
   if (!withParts && is.symbol(head) && as.character(head) %in% c("$", "@")) {
     arguments <- arguments[1L]
   }
+  isIndex <- is.symbol(head) && as.character(head) %in% c("[[", "[")
   unique(c(
     if (is.call(head)) expressionDataNames(head, withParts),
+    if (withParts && isIndex) unlist(Filter(is.character, arguments[-1L])),
     unlist(
       lapply(arguments, expressionDataNames, withParts),
       use.names = FALSE
