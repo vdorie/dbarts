@@ -1,5 +1,5 @@
-# readsOtherRows() is not exported: stan4bart and bartCause call it for a term
-# written with a treatment
+# stan4bart and bartCause call these, which are not exported, for a term written
+# with a treatment
 readsOtherRows <- getFromNamespace("readsOtherRows", "dbarts")
 
 set.seed(3)
@@ -56,3 +56,39 @@ rm(".Random.seed", envir = globalenv())
 readsOtherRows(arm, function(z) z + rnorm(20L))
 expect_false(exists(".Random.seed", globalenv(), inherits = FALSE))
 set.seed(4)
+
+# a term that is the same at both treatments and has the treatment's name in it
+refuseSameAtBoth <- getFromNamespace("refuseSameAtBoth", "dbarts")
+for (term in expression(
+  I(d$z * x),
+  with(d, z * x),
+  slots@z,
+  x[z, ],
+  sapply(x, function(v) v * z),
+  (function(v = z) v)(x)
+)) {
+  expect_error(
+    refuseSameAtBoth(term, "f(x)", c("arm", "z")),
+    "'f(x)' has 'z' in it but is the same at both treatments; write 'z' by itself, as in I(z * x)",
+    fixed = TRUE
+  )
+}
+for (term in expression(
+  x,
+  z(x),
+  x[, 1],
+  f(z = x),
+  d[["z"]],
+  sapply(x, function(z) z^2),
+  sapply(x, function(v) {
+    z <- 2
+    v * z
+  })
+)) {
+  expect_silent(refuseSameAtBoth(term, "f(x)", c("arm", "z")))
+}
+expect_error(
+  refuseSameAtBoth(quote(d$`a b`), "u", "a b"),
+  "in I(`a b` * x)",
+  fixed = TRUE
+)

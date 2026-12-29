@@ -1675,9 +1675,10 @@ protectRandomSeed <- function() {
 
 ## The names an expression reads as data: its symbols, less the function in
 ## each call, the pieces of a pkg::name reference and what follows a '$' or
-## '@'. A function written out in it reads those of its body and of its
-## arguments' defaults that are neither its arguments nor assigned there.
-expressionDataNames <- function(expr) {
+## '@', which `withParts` adds. A function written out in it reads those of its
+## body and of its arguments' defaults that are neither its arguments nor
+## assigned there.
+expressionDataNames <- function(expr, withParts = FALSE) {
   if (is.symbol(expr)) {
     name <- as.character(expr)
     return(if (nzchar(name)) name)
@@ -1692,15 +1693,18 @@ expressionDataNames <- function(expr) {
   if (identical(head, as.name("function"))) {
     parts <- c(as.list(expr[[2L]]), expr[[3L]])
     own <- c(names(expr[[2L]]), unlist(lapply(parts, namesAssigned)))
-    return(setdiff(unlist(lapply(parts, expressionDataNames)), own))
+    return(setdiff(unlist(lapply(parts, expressionDataNames, withParts)), own))
   }
   arguments <- as.list(expr)[-1L]
-  if (is.symbol(head) && as.character(head) %in% c("$", "@")) {
+  if (!withParts && is.symbol(head) && as.character(head) %in% c("$", "@")) {
     arguments <- arguments[1L]
   }
   unique(c(
-    if (is.call(head)) expressionDataNames(head),
-    unlist(lapply(arguments, expressionDataNames), use.names = FALSE)
+    if (is.call(head)) expressionDataNames(head, withParts),
+    unlist(
+      lapply(arguments, expressionDataNames, withParts),
+      use.names = FALSE
+    )
   ))
 }
 

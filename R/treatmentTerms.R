@@ -1,8 +1,10 @@
+## What a term of a fit with a treatment needs to be worked out at the other one.
+## This is not exported, but stan4bart and bartCause call it, so the arguments and
+## the value of each function change only together with them.
+
 ## Whether the value of `valueAt` in a row changes with the treatment of other
 ## rows, as that of z - mean(z) does. `arm` is 0 or 1 for each row, or NA for one
-## with neither, and `valueAt` a function of it, NULL where it has no value. This
-## is not exported, but stan4bart and bartCause call it, so its arguments and
-## value change only together with them.
+## with neither, and `valueAt` a function of it, NULL where it has no value.
 ##
 ## Such a value is another one in a part of the rows with that part alone at the
 ## other treatment than with all of the rows there. Each part is half of one arm
@@ -52,4 +54,25 @@ readsOtherRows <- function(arm, valueAt) {
     },
     NA
   ))
+}
+
+## Stops where the term `expr`, written as `text` and the same at both
+## treatments, has one of `names` in it, those of the treatment: it finds the
+## treatment elsewhere, as d$z does.
+refuseSameAtBoth <- function(expr, text, names) {
+  name <- intersect(names, expressionDataNames(expr, withParts = TRUE))
+  if (length(name) > 0L) {
+    stop(
+      "'",
+      text,
+      "' has '",
+      name[1L],
+      "' in it but is the same at both treatments; write '",
+      name[1L],
+      "' by itself, as in I(",
+      deparse1(as.name(name[1L]), backtick = TRUE),
+      " * x)",
+      call. = FALSE
+    )
+  }
 }
