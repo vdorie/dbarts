@@ -3714,6 +3714,7 @@ createEngine <- function(
     if (!is.null(active)) as.double(active),
     if (tooFewUnits) TRUE
   )
+  linkTestOffset(ptr, data)
   applyAnchor(ptr, data)
   records <- .Call(C_dbarts_bartcore_derivedRecords, ptr, TRUE)
   refuseCarriedOrderedGrid(data, records)
@@ -5059,7 +5060,7 @@ dbartsSampler <- setRefClass(
       invisible(NULL)
     },
     setCategoryOffset = function(offset, updateState = NULL) {
-      "Installs, or at NULL clears, a multinomial sampler's n x K category offset: the latent becomes f_ik + o_ik, so the offset enters the log-sum-exp margins, every category's working response and the reported softmax probabilities, and never a leaf value. This is the response-side counterpart of setResponse's count matrix rather than of setOffset, whose flat shift is added after the categories are blended - the wrong side of the nonlinearity - and is the softmax's own null direction besides. Only the row-centered part is identified: adding a constant to a whole row leaves every reported probability unchanged, and the entrance leaves the matrix as given rather than re-centering it. It shifts the TRAIN latent only; the test rows are other rows and carry their own (setCategoryTestOffset), and predict takes its own matrix per call. Mirrored into data@offset.category, so a re-created sampler carries it. updateState follows control@updateState; see setData."
+      "Installs, or at NULL clears, a multinomial sampler's n x K category offset: the latent becomes f_ik + o_ik, so the offset enters the log-sum-exp margins, every category's working response and the reported softmax probabilities, and never a leaf value. This is the response-side counterpart of setResponse's count matrix rather than of setOffset, whose flat shift is added after the categories are blended - the wrong side of the nonlinearity - and is the softmax's own null direction besides. Only the row-centered part is identified: adding a constant to a whole row leaves every reported probability unchanged, and the entrance leaves the matrix as given rather than re-centering it. It shifts the TRAIN latent only; the test rows are other rows and carry their own (setCategoryTestOffset), but for at() rows of the training rows, which follow it, and predict takes its own matrix per call. Mirrored into data@offset.category, so a re-created sampler carries it. updateState follows control@updateState; see setData."
       updateState <- checkUpdateState(updateState)
       requireCountsCapability(.self, "$setCategoryOffset")
       bartcoreSamplerSetCategoryOffset(

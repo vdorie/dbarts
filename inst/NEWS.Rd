@@ -695,7 +695,8 @@
             offset had been taken from \code{offset}, by default or as
             \code{offset.test = offset}. Change it with
             \code{$setTestOffset}. The first call of a session that leaves
-            such a test offset behind warns.
+            such a test offset behind warns. Test rows made by
+            \code{\link{at}} from the training rows do follow.
       \item A sampler with an offset warns, once, at the next \code{$run}
             after new test rows were set with no offset, by
             \code{$setTestPredictor} or \code{$setTestPredictorAndOffset}:
@@ -850,7 +851,8 @@
             \code{test = at(z = 1 - z)} when the model is fit. The result
             has one more dimension, labeled by the values set. In a sampler
             made by \code{dbarts}, such test rows follow the training rows
-            when \code{$setPredictor} changes those.
+            when \code{$setPredictor} changes those, and their offset when
+            \code{$setOffset} does.
       \item \code{pdbart} and \code{pd2bart} take \code{type}
             (\code{"auto"}: the link scale, 0.9-34's, except the mean
             response on hurdle fits and survival at the median survival

@@ -1,6 +1,6 @@
 # test-mutations: at(), test rows stated as the training rows with a difference
 
-Status: S1 BUILT 2026-12-28 on main 13bf8ee34; S1L, S2 and S3 open. The surface rule as built is in
+Status: S1 BUILT 2026-12-28 on main 13bf8ee34, S1L 2026-12-28 on S1; S2 and S3 open. The surface rule as built is in
 [at.md](../design/at.md), which holds where this plan differs from it.
 
 Planned 2026-12-13 on main 0db6eb9cb; revised the same day from its blind critique (sound with
@@ -411,6 +411,11 @@ counter); (14) accept repeated labels (the `list(0, 0)` test); (15) refuse repea
 (16) let a kept value beat a column (the column test); (17) accept a function from no package at a storing door.
 
 ### S1L: the offset link (engine; rng none)
+
+Built as below, but for the category test offset of a multinomial sampler, which R keeps in step with no link in
+the combiner: only R sets category offsets, a hook's and the C API's `setOffset` being refused there. S1's
+offsets at the settings (`predict` and the test rows alike) moved from (offset - term) + term again to offset +
+change, one formula with the link's, so values where an offset term reads a set variable moved by rounding.
 
 The link of [Engine and bridge](#engine-and-bridge): per test row a base training row and a delta, read by each
 chain against its own current training offset at the point today's code adds the test offset; the bridge entry

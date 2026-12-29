@@ -1178,21 +1178,11 @@ atPerRow <- function(value, n, V, grid = FALSE) {
   }
 }
 
-## The offset of the stacked rows of a data object's own rows, whose own is
-## 'total' at the object's rows. What the settings change of it is put in the
-## place of what the formula gives at the base rows: each of the 'offset'
-## argument and the formula's offset() terms that reads a variable set. A
-## sampler may have been given another offset since its formula was read, and
-## keeps the difference. 'pieces' are the object's, which a hurdle fit's two
-## parts have each their own of.
-atOwnOffset <- function(
-  data,
-  total,
-  base,
-  settings,
-  rows,
-  pieces = base$pieces
-) {
+## The offset of the stacked rows of a data object's own rows, NULL for none:
+## 'total', which is the object's rows' own, at the base rows, and the 'change'
+## of it that the settings make (atOffsetChange). A sampler may have been given
+## another offset since its formula was read, and keeps the difference.
+atOwnOffset <- function(total, base, settings, change) {
   if (length(total) > 1L) {
     total <- if (is.null(base$rows)) {
       total[seq_len(base$n)]
@@ -1200,11 +1190,29 @@ atOwnOffset <- function(
       total[base$rows]
     }
   }
-  index <- atStackIndex(base, settings)
+  atFollowedOffset(total, change, base$n * length(settings$labels))
+}
+
+## The offset of 'n' stacked rows of which the base rows' is 'offset' and
+## 'change' what the settings add to it; NULL is none of either.
+atFollowedOffset <- function(offset, change, n) {
+  if (length(offset) == 0L) {
+    return(change)
+  }
+  offset <- rep_len(as.double(offset), n)
+  if (is.null(change)) offset else offset + change
+}
+
+## What the settings add to the offset of the base rows at each stacked row, of
+## which 'rows' are the values: the difference that they make to the 'offset'
+## argument and the formula's offset() terms, each where it reads a variable
+## set. NULL where neither does. 'pieces' are the object's, which a hurdle fit's
+## two parts have each their own of.
+atOffsetChange <- function(data, base, settings, rows, pieces = base$pieces) {
   kinds <- vapply(pieces, `[[`, "", "kind")
   again <- touchedPieces(pieces, settings) & kinds %in% c("offset", "(offset)")
   if (!any(again)) {
-    return(if (length(total) > 1L) total[index] else total)
+    return(NULL)
   }
   argument <- if ("(offset)" %in% kinds[again]) dataWritten(data, "offset")
   shares <- function(rows) {
@@ -1223,9 +1231,8 @@ atOwnOffset <- function(
       unlist(lapply(pieces[kinds == "offset"], `[[`, "reads"))
     }
   )
-  rest <- (if (is.null(total)) 0 else total) - shares(atBaseFrame(base, reads))
-  rest <- rep_len(as.double(rest), base$n)
-  rest[index] + shares(rows)
+  before <- rep_len(as.double(shares(atBaseFrame(base, reads))), base$n)
+  shares(rows) - before[atStackIndex(base, settings)]
 }
 
 ## Weights of the stacked rows of a data object's own rows, whose own are
@@ -1494,7 +1501,8 @@ atFitOffsets <- function(object, base) {
       }
       total <- atPartOffset(parts[[k]], names(parts)[k])
       pieces <- base$parts[[k]]
-      own <- atOwnOffset(data[[k]], total, base, settings, rows, pieces)
+      change <- atOffsetChange(data[[k]], base, settings, rows, pieces)
+      own <- atOwnOffset(total, base, settings, change)
       addOffsetShares(own, offset, "offset", "newdata")
     })
     if (isHurdle) list(setNames(own, names(parts))) else own

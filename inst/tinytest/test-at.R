@@ -29,7 +29,8 @@ d <- data.frame(
     levels = c("lo", "mid", "hi"),
     ordered = TRUE
   ),
-  o = rnorm(n),
+  # eighths, whose sums are exact
+  o = round(8 * rnorm(n)) / 8,
   w = runif(n, 0.5, 2),
   l = rnorm(n) > 0,
   s = sample(c("u", "v"), n, TRUE),
@@ -535,7 +536,8 @@ sameEverywhere <- function(
   types,
   rows = both,
   x = at(z = list(0, 1)),
-  ...
+  ...,
+  tolerance = 0
 ) {
   for (type in names(types)) {
     set.seed(12L)
@@ -543,7 +545,7 @@ sameEverywhere <- function(
     set.seed(12L)
     q <- predict(fit, rows, type = type, ...)
     expect_true(
-      sameAsStacked(p, q, length(dim(q)) - types[[type]]),
+      sameAsStacked(p, q, length(dim(q)) - types[[type]], tolerance),
       info = paste(class(fit)[1L], type)
     )
   }
@@ -554,7 +556,8 @@ sameEverywhere(fitBart(b ~ x + z, data = d, family = "logistic"), latent)
 sameEverywhere(fitBart(y ~ x + z, data = d, family = quote(student())), latent)
 sameEverywhere(
   fitBart(count ~ x + z + offset(log(w) + z), data = d, family = "nbinom"),
-  latent
+  latent,
+  tolerance = 1e-14
 )
 sameEverywhere(
   fitBart(

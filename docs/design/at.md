@@ -1,9 +1,9 @@
 # at(): test rows that are other rows with some variables changed
 
-Status: BUILT 2026-12-28, the whole surface, computed by building the rows.
-Plan: [test-mutations.md](../plans/test-mutations.md), whose later slices link a
-sampler's test offset to its training offset and route fewer trees. They
-change how a result is computed and not what it is. Rulings: dec-B906 to
+Status: BUILT 2026-12-28, the whole surface, computed by building the rows, and
+the test offset of a sampler, which follows its training offset.
+Plan: [test-mutations.md](../plans/test-mutations.md), whose later slices route
+fewer trees. They change how a result is computed and not what it is. Rulings: dec-B906 to
 dec-B909, dec-B941 to dec-B944, dec-B975, dec-B976. User help:
 [man/at.Rd](../../man/at.Rd).
 
@@ -64,9 +64,14 @@ never the caller's variable; so are an `rbart_vi` fit's groups (dec-B1060).
 
 An offset that reads a variable set is evaluated again at each setting. One that
 does not is the base row's own, a plain vector included, since the base rows are
-the training rows ([`atOwnOffset`](../../R/at.R)). With `data =` they are other
-rows, and a plain vector stops as it does for any new rows. Weights, a count
-response's trials and forest bases follow the same rule.
+the training rows ([`atOwnOffset`](../../R/at.R)). What the settings do to it is
+held as a change, a number to add at each stacked row
+([`atOffsetChange`](../../R/at.R)): an offset set later has no expression to
+evaluate again, and keeps the change. Added so, an offset that reads a variable
+set equals the one worked out for the rows built by hand to rounding, and one that
+does not equals it exactly. With `data =` they are other rows, and a plain vector
+stops as it does for any new rows. Weights, a count response's trials and forest
+bases follow the same rule.
 
 A value given beside `at()` is one number, one for each base row, or one for
 each row and setting ([`atPerRow`](../../R/at.R)). The offset of a multinomial
@@ -108,7 +113,8 @@ which take rows and could take it later.
 A data object and a sampler keep a record beside the test rows
 ([`dataAt`](../../R/atTest.R)): the object as written, the settings and their
 labels, the variables it reads and sets, whether its rows are the training rows,
-and whether its offset is theirs or one that was given. Test rows are read
+whether its offset is theirs or one that was given, and the change that the
+settings make to it. Test rows are read
 through one accessor, [`dataTestRows`](../../R/dataAccess.R), and nothing else
 reads the slot. Both hold the rows themselves; the plan's third slice brings a
 form that holds only what differs from the training rows.
@@ -126,7 +132,7 @@ After `$setPredictor` and the per-observation update, the test rows are the chan
 training rows under the same settings ([`followedSet`](../../R/atTest.R)). An
 expression is evaluated again only where a variable it reads has changed, so one
 that draws random numbers does not move the user's stream. The rows keep the
-offset and the weights they had.
+weights they had.
 
 - `$setPredictor` makes the test rows of the proposed predictors first, so where
   an expression fails nothing has changed. An update that the trees then refuse
@@ -154,9 +160,36 @@ offset and the weights they had.
 - `$setTestPredictor` with a `column` is refused: the rows have no column of
   their own to replace.
 
-The test offset is the training rows' own when the rows are made. It is installed
-as a plain test offset, and `$setOffset` warns once that it stays behind. The
-next slice of the plan makes it follow.
+### Their offset
+
+The test rows take every change of the training offset, from R, the C API or a
+sweep hook (dec-B942), until `$setTestOffset` or `dbarts_sampler_setTestOffset`
+gives them one of their own. This is of `at()` rows of the training rows alone;
+any other test offset stays as it was set (dec-B975).
+
+The engine does the following. [`Sampler::linkTestOffset`](../../src/bartcore/sampler.hpp)
+marks the test rows as the training rows some number of times over and holds the
+change, and each chain, as it records a draw, adds its own training offset in
+force and the change
+([`ColumnStore::addTestOffset`](../../src/bartcore/data.hpp)). So the offsets that a
+sweep hook gives each chain, and a level shift, need no step of their own. In R,
+[`linkTestOffset`](../../R/atTest.R) is called wherever an engine comes to hold test
+rows, and `offset.test` of the data shows the sum
+([`withFollowedOffset`](../../R/atTest.R)).
+
+- After `$setPredictor` the change is worked out at the new rows, and the
+  training offset is what it was: the sampler does not evaluate it again. The two
+  agree again once the caller sets the offset of the new rows. An offset that
+  needs a variable the change of predictors loses stops it, as a row does.
+- The category offsets of a multinomial sampler are set by R alone, so R copies
+  the training rows' to the test rows there and the engine has no link
+  (`bartcoreSamplerSetCategoryOffset` in [bartcore.R](../../R/bartcore.R)).
+- Not followed: rows of `data =`, an `offset.test` given beside `at()`, and a
+  hazard sampler's rows, which are subjects at every period where its training
+  rows are those at risk. `$setOffset` warns once of an offset left behind.
+- While `rbart_vi` runs, its test rows keep the offset without the groups'
+  intercepts, which it adds to the draws itself. The sampler that it returns
+  follows again.
 
 ## A hazard fit
 

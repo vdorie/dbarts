@@ -26,7 +26,8 @@ d <- data.frame(
   x = runif(n),
   z = rbinom(n, 1L, 0.5),
   g = factor(sample(c("a", "b", "c"), n, TRUE)),
-  o = rnorm(n),
+  # eighths, whose sums are exact
+  o = round(8 * rnorm(n)) / 8,
   w = runif(n, 0.5, 2),
   id = sample(c("p", "q", "r"), n, TRUE)
 )

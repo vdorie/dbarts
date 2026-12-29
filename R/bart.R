@@ -1600,7 +1600,7 @@ bart <- function(
     # installed through $setCategoryTestOffset after creation and, like
     # 'offset', never forwarded to the dbarts() call. When omitted beside an
     # 'offset' it is asked for, as the other families ask for the test rows'
-    # own where theirs is a vector (resolveMultinomialTestOffset). An explicit
+    # own where theirs is a vector (setMultinomialTestOffset). An explicit
     # NULL, held as FALSE, means no test offset, and one naming 'offset' is
     # read once the rows the na.action drops are known.
     multinomialOffsetTest <- NULL
@@ -2776,44 +2776,28 @@ alignCategoryColumns <- function(
   )
 }
 
-# The category offset of the fit-time test rows. An explicit 'offset.test' is
-# taken as given (its shape is validated by the sampler's entrance), a function
-# being one that names 'offset', read here with the training offset less the
-# rows its na.action dropped, as the other families read it; an explicit FALSE
-# means offset.test = NULL. Omitted beside a training offset, whose rows are
-# the training rows, it is asked for.
-resolveMultinomialTestOffset <- function(sampler, offset, offset.test) {
-  x.test <- dataTestRows(sampler$data)
+# Gives a sampler just made the category offset of its fit-time test rows. An
+# explicit 'offset.test' is taken as given (its shape is validated by the
+# sampler's entrance), a function being one that names 'offset', read here with
+# the training offset less the rows its na.action dropped, as the other families
+# read it; an explicit FALSE means offset.test = NULL. Omitted, at() rows of the
+# training rows have had theirs from 'offset' already, and for other rows beside
+# a training offset, whose rows are the training rows, it is asked for.
+setMultinomialTestOffset <- function(sampler, offset, offset.test) {
+  hasRows <- dataHasTestRows(sampler$data)
   record <- dataAt(sampler$data)
-  if (!is.null(record)) {
-    if (isFALSE(offset.test)) {
-      return(NULL)
-    }
-    if (is.function(offset.test)) {
-      offset.test <- offset.test(offset)
-    }
-    # at()'s rows of the fit are the training rows, whose offset is theirs
-    if (is.null(offset.test) && record$follows) {
-      offset.test <- offset
-    }
-    if (!is.null(offset.test) && NROW(offset.test) == record$n) {
-      index <- rep(seq_len(record$n), length(record$labels))
-      offset.test <- rowsOf(offset.test, index)
-    }
-    if (!is.null(offset.test)) {
-      return(offset.test)
-    }
-  }
   if (isFALSE(offset.test)) {
-    return(NULL)
-  }
-  if (!is.null(offset.test)) {
-    if (is.null(x.test)) {
+    if (!is.null(record)) {
+      sampler$setCategoryTestOffset(NULL)
+    }
+  } else if (!is.null(offset.test)) {
+    if (!hasRows) {
       stop("'offset.test' must be null when 'test' is null")
     }
-    return(if (is.function(offset.test)) offset.test(offset) else offset.test)
-  }
-  if (!is.null(offset) && !is.null(x.test)) {
+    sampler$setCategoryTestOffset(
+      if (is.function(offset.test)) offset.test(offset) else offset.test
+    )
+  } else if (!is.null(offset) && hasRows && !isTRUE(record$follows)) {
     refuseOffsetElsewhere(
       matrixOffsetArgument,
       "test",
@@ -2821,7 +2805,7 @@ resolveMultinomialTestOffset <- function(sampler, offset, offset.test) {
       sameRows = sameTestRows
     )
   }
-  NULL
+  invisible(NULL)
 }
 
 # The multinomial (softmax) fit path, reached from bart2's family =
@@ -2889,10 +2873,7 @@ bart2Multinomial <- function(
     offset <- lessOmittedRows(offset, sampler$data)
     sampler$setCategoryOffset(offset, updateState = FALSE)
   }
-  testOffset <- resolveMultinomialTestOffset(sampler, offset, offset.test)
-  if (!is.null(testOffset)) {
-    sampler$setCategoryTestOffset(testOffset)
-  }
+  setMultinomialTestOffset(sampler, offset, offset.test)
   if (isTRUE(samplerOnly)) {
     return(sampler)
   }
@@ -3005,10 +2986,7 @@ bart2MultinomialCounts <- function(
     offset <- lessOmittedRows(offset, sampler$data)
     sampler$setCategoryOffset(offset, updateState = FALSE)
   }
-  testOffset <- resolveMultinomialTestOffset(sampler, offset, offset.test)
-  if (!is.null(testOffset)) {
-    sampler$setCategoryTestOffset(testOffset)
-  }
+  setMultinomialTestOffset(sampler, offset, offset.test)
   if (isTRUE(samplerOnly)) {
     return(sampler)
   }

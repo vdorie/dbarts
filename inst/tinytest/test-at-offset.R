@@ -1,0 +1,406 @@
+# The offset of a sampler's at() test rows, which are its training rows with
+# values set, follows the training rows' own. Each sampler is held to one with
+# the same rows built by hand, whose test offset is set by hand after each
+# change of the training one. The offsets are eighths, whose sums are exact, so
+# that the draws are the same to the last bit.
+
+source(system.file("common", "atRows.R", package = "dbarts"), local = TRUE)
+source(system.file("common", "reload.R", package = "dbarts"), local = TRUE)
+
+set.seed(3307L)
+n <- 24L
+eighths <- function(n) round(8 * rnorm(n)) / 8
+d <- data.frame(
+  x = rnorm(n),
+  z = rep(c(0, 1, 1), length.out = n),
+  o = eighths(n)
+)
+d$y <- d$x + d$z + rnorm(n, 0, 0.3)
+d$b <- as.integer(d$y > 0.5)
+d$count <- rpois(n, exp(d$x / 2))
+d$k <- rbinom(n, 5L, 0.4)
+d$level <- factor(rep(c("a", "b", "c"), length.out = n), ordered = TRUE)
+d$time <- exp(d$y)
+d$status <- rep(c(1, 1, 0), length.out = n)
+positive <- transform(d, w = 1 + seq_len(n) / 8)
+one <- function(r) transform(r, z = 1)
+flipped <- function(r) transform(r, z = 1 - z)
+settings <- at(z = list(1, 1 - z))
+moved <- eighths(n)
+
+sampler <- function(
+  formula,
+  test = settings,
+  ...,
+  data = d,
+  n.chains = 2L,
+  n.threads = 1L
+) {
+  suppressMessages(dbarts(
+    formula,
+    data,
+    test = test,
+    control = dbartsControl(
+      n.chains = n.chains,
+      n.threads = n.threads,
+      n.burn = 0L,
+      n.samples = 3L,
+      updateState = FALSE
+    ),
+    n.trees = 5L,
+    seed = 29L,
+    ...
+  ))
+}
+# what the settings change of the offset o + 2 * z of the rows 'r'
+offsetOf <- function(r) r$o + 2 * r$z
+changeOf <- function(r) {
+  offsetOf(stackSettings(r, one, flipped)) - rep(offsetOf(r), 2L)
+}
+expectSame <- function(byAt, byHand, info = "") {
+  expect_identical(
+    byAt$data@offset.test,
+    byHand$data@offset.test,
+    info = info
+  )
+  a <- byAt$run()
+  b <- byHand$run()
+  expect_identical(a$train, b$train, info = info)
+  expect_true(
+    identical(as.vector(a$test), as.vector(b$test)) && !anyNA(a$test),
+    info = info
+  )
+}
+# a new training offset for both, and for the rows by hand the test offset
+moveBoth <- function(byAt, byHand, offset, change, ...) {
+  expect_silent(byAt$setOffset(offset, ...))
+  byHand$setOffset(offset, ...)
+  byHand$setTestOffset(if (is.null(offset)) change else offset + change)
+}
+
+# --- the families -------------------------------------------------------------
+formulas <- list(
+  gaussian = list(y ~ x + z + offset(o + 2 * z)),
+  probit = list(b ~ x + z + offset(o + 2 * z)),
+  counts = list(cbind(k, 5 - k) ~ x + z, family = "logistic"),
+  nbinom = list(count ~ x + z, family = "nbinom"),
+  ordinal = list(level ~ x + z, family = "ordinal"),
+  variance = list(y ~ x + z, variance = ~x)
+)
+if (requireNamespace("survival", quietly = TRUE)) {
+  formulas$aft <- list(survival::Surv(time, status) ~ x + z, family = "aft")
+}
+for (name in names(formulas)) {
+  arguments <- formulas[[name]]
+  byRows <- arguments
+  byRows$test <- stackSettings(d, one, flipped)
+  if (!name %in% c("gaussian", "probit")) {
+    arguments$offset <- byRows$offset <- quote(o + 2 * z)
+    byRows$offset.test <- offsetOf(byRows$test)
+  }
+  byAt <- do.call(sampler, arguments)
+  byHand <- do.call(sampler, byRows)
+  expectSame(byAt, byHand, info = name)
+  for (offset in list(moved, 0.5, NULL, d$o)) {
+    moveBoth(byAt, byHand, offset, changeOf(d))
+    expectSame(byAt, byHand, info = name)
+  }
+}
+
+# --- after each other change --------------------------------------------------
+formula <- y ~ x + z + offset(o + 2 * z)
+pairOf <- function(...) {
+  list(
+    byAt = sampler(formula, ...),
+    byHand = sampler(formula, stackSettings(d, one, flipped), ...)
+  )
+}
+again <- list(
+  copy = function(s) s$copy(),
+  reload = function(s) {
+    s$storeState()
+    reloadOf(s)
+  },
+  state = function(s) {
+    s$storeState()
+    state <- s$state
+    s$run()
+    s$setState(state)
+    s
+  },
+  response = function(s) {
+    s$setResponse(rev(d$y))
+    s
+  },
+  control = function(s) {
+    control <- s$control
+    control@n.threads <- 2L
+    s$setControl(control)
+    s
+  }
+)
+for (door in names(again)) {
+  pair <- pairOf()
+  moveBoth(pair$byAt, pair$byHand, moved, changeOf(d))
+  pair <- lapply(pair, again[[door]])
+  expectSame(pair$byAt, pair$byHand, info = door)
+  moveBoth(pair$byAt, pair$byHand, rev(moved), changeOf(d))
+  expectSame(pair$byAt, pair$byHand, info = door)
+}
+
+# a copy and its sampler each follow their own
+pair <- pairOf()
+copy <- pair$byAt$copy()
+copy$setOffset(moved)
+expect_identical(pair$byAt$data@offset.test, pair$byHand$data@offset.test)
+expect_identical(copy$data@offset.test, rep(moved, 2L) + changeOf(d))
+
+# new predictors: what the settings change is worked out at the new rows
+pair <- pairOf()
+now <- transform(d, z = rev(z), x = rev(x))
+for (s in pair) {
+  s$setPredictor(as.matrix(now[c("x", "z")]), forceUpdate = TRUE)
+}
+pair$byHand$setTestPredictor(stackSettings(now, one, flipped)[c("x", "z")])
+moveBoth(pair$byAt, pair$byHand, offsetOf(now), changeOf(now))
+expect_identical(
+  pair$byAt$data@offset.test,
+  offsetOf(stackSettings(now, one, flipped))
+)
+expectSame(pair$byAt, pair$byHand)
+expect_identical(
+  as.vector(pair$byAt$predict(settings)),
+  as.vector(pair$byAt$predict(
+    stackSettings(now, one, flipped),
+    offset.test = offsetOf(stackSettings(now, one, flipped))
+  ))
+)
+# in the other order as well
+pair <- pairOf()
+moveBoth(pair$byAt, pair$byHand, offsetOf(now), changeOf(now))
+for (s in pair) {
+  s$setPredictor(as.matrix(now[c("x", "z")]), forceUpdate = TRUE)
+}
+pair$byHand$setTestPredictor(stackSettings(now, one, flipped)[c("x", "z")])
+expectSame(pair$byAt, pair$byHand)
+
+# an offset that needs a variable the new predictors lose stops them
+byAt <- sampler(y ~ log(w) + z, at(z = 1), data = positive, offset = w * z)
+before <- byAt$data
+expect_error(
+  byAt$setPredictor(rev(log(positive$w)), "log(w)", forceUpdate = TRUE),
+  "needs the values of 'w'"
+)
+expect_identical(byAt$data, before)
+
+# new data, of fewer rows
+pair <- pairOf()
+fewer <- d[4:20, ]
+pair$byAt$setData(dbartsData(formula, fewer, test = settings))
+pair$byHand$setData(
+  dbartsData(formula, fewer, test = stackSettings(fewer, one, flipped))
+)
+expectSame(pair$byAt, pair$byHand)
+moveBoth(pair$byAt, pair$byHand, moved[4:20], changeOf(fewer))
+expectSame(pair$byAt, pair$byHand)
+
+# an offset that is no sum of eighths is right to rounding
+fine <- transform(d, o = o / 3)
+byAt <- sampler(formula, data = fine)
+fine$o <- moved / 7
+byAt$setOffset(offsetOf(fine))
+expect_equal(
+  byAt$data@offset.test,
+  offsetOf(stackSettings(fine, one, flipped)),
+  tolerance = 1e-14
+)
+
+# test rows given to a sampler later, and with an offset that reads no variable
+# set
+byAt <- sampler(y ~ x + z, NULL, offset = o)
+byAt$setTestPredictor(settings)
+byHand <- sampler(y ~ x + z, NULL, offset = o)
+byHand$setTestPredictorAndOffset(
+  stackSettings(d, one, flipped)[c("x", "z")],
+  rep(d$o, 2L)
+)
+moveBoth(byAt, byHand, moved, numeric(2L * n))
+expectSame(byAt, byHand)
+# no offset at first
+byAt <- sampler(y ~ x + z)
+expect_null(byAt$data@offset.test)
+byAt$setOffset(moved)
+expect_identical(byAt$data@offset.test, rep(moved, 2L))
+byAt$setOffset(NULL)
+expect_null(byAt$data@offset.test)
+
+# --- a fit's sampler -----------------------------------------------------------
+fitted <- function(fit, ...) {
+  suppressMessages(fit(
+    ...,
+    data = d,
+    test = settings,
+    n.trees = 5L,
+    n.burn = 2L,
+    n.samples = 3L,
+    n.threads = 1L,
+    keepTrees = TRUE,
+    seed = 5L,
+    verbose = FALSE
+  ))
+}
+expectFollows <- function(sampler) {
+  sampler$setOffset(moved)
+  held <- sampler$data@offset.test
+  expect_identical(held, rep(moved, 2L) + changeOf(d))
+  byHand <- sampler$copy()
+  byHand$setTestOffset(held)
+  # the copy's fits are summed anew
+  expect_equal(sampler$run(0L, 2L), byHand$run(0L, 2L), tolerance = 1e-10)
+}
+expectFollows(fitted(bart, formula, n.chains = 2L)$fit)
+
+# --- where it does not follow ---------------------------------------------------
+# an offset given for the test rows is theirs, and the first change of the
+# training rows' that leaves behind one taken from it says so
+expectKept <- function(expr) {
+  state <- dbarts:::onceWarnState
+  state[["testOffsetKept"]] <- NULL
+  expect_warning(
+    expr,
+    "the test rows keep theirs",
+    class = "dbartsTestOffsetKeptWarning"
+  )
+}
+byAt <- sampler(formula)
+for (given in list(moved, 2, NULL)) {
+  byAt$setTestPredictor(settings)
+  byAt$setTestOffset(given)
+  byAt$setOffset(rev(moved))
+  held <- if (!is.null(given)) as.double(rep_len(given, 2L * n))
+  expect_identical(byAt$data@offset.test, held)
+  expect_identical(byAt$copy()$run()$test, byAt$copy()$run()$test)
+  # and new rows whose offset is not given follow again
+  byAt$setTestPredictor(settings)
+  byAt$setOffset(moved)
+  expect_identical(byAt$data@offset.test, rep(moved, 2L) + changeOf(d))
+}
+byAt <- sampler(y ~ x + z, offset = o, offset.test = offset)
+expectKept(byAt$setOffset(moved))
+expect_identical(byAt$data@offset.test, rep(d$o, 2L))
+# rows that are not the training rows
+byAt <- sampler(formula, at(z = 1, data = d[1:5, ]))
+before <- byAt$data@offset.test
+byAt$setOffset(moved)
+expect_identical(byAt$data@offset.test, before)
+if (requireNamespace("survival", quietly = TRUE)) {
+  d$period <- rep(1:3, length.out = n)
+  byAt <- sampler(
+    survival::Surv(period, status) ~ x + z,
+    offset = o,
+    family = "hazard"
+  )
+  before <- byAt$data@offset.test
+  expectKept(byAt$setOffset(dbarts:::dataOffset(byAt$data) + 1))
+  expect_identical(byAt$data@offset.test, before)
+}
+
+# --- an offset for each category ------------------------------------------------
+shifts <- function() matrix(eighths(3L * n), n)
+category <- function(test) {
+  suppressMessages(dbarts(
+    cbind(x = d$x, z = d$z),
+    factor(d$level, ordered = FALSE),
+    test = test,
+    family = "multinomial",
+    control = dbartsControl(
+      n.chains = 2L,
+      n.threads = 1L,
+      n.burn = 0L,
+      n.samples = 3L,
+      updateState = FALSE
+    ),
+    n.trees = 5L,
+    seed = 17L
+  ))
+}
+byAt <- category(settings)
+byHand <- category(as.matrix(stackSettings(d[c("x", "z")], one, flipped)))
+expectCategories <- function(offset) {
+  expect_silent(byAt$setCategoryOffset(offset))
+  byHand$setCategoryOffset(offset)
+  byHand$setCategoryTestOffset(if (!is.null(offset)) rbind(offset, offset))
+  expect_identical(
+    byAt$data@offset.category.test,
+    byHand$data@offset.category.test
+  )
+  a <- byAt$run()
+  b <- byHand$run()
+  expect_identical(a$train, b$train)
+  expect_identical(as.vector(a$test), as.vector(b$test))
+}
+expectCategories(shifts())
+byAt <- byAt$copy()
+byHand <- byHand$copy()
+expectCategories(shifts())
+expectCategories(NULL)
+given <- shifts()
+byAt$setCategoryTestOffset(given)
+byAt$setCategoryOffset(shifts())
+expect_identical(byAt$data@offset.category.test, rbind(given, given))
+# in a fit
+shift <- shifts()
+categories <- function(...) {
+  fitted(
+    bart,
+    level ~ x + z,
+    family = "multinomial",
+    offset = shift,
+    n.chains = 1L,
+    ...
+  )
+}
+d$level <- factor(d$level, ordered = FALSE)
+fit <- categories()
+expect_identical(fit$fit$data@offset.category.test, rbind(shift, shift))
+fit$fit$setCategoryOffset(given)
+expect_identical(fit$fit$data@offset.category.test, rbind(given, given))
+fit <- categories(offset.test = NULL)
+expect_null(fit$fit$data@offset.category.test)
+fit$fit$setCategoryOffset(given)
+expect_null(fit$fit$data@offset.category.test)
+
+# --- a varying intercept --------------------------------------------------------
+# the draws hold the test rows' own offset while the groups' intercepts move the
+# training rows', and the sampler that is kept follows again
+d$group <- rep(c("p", "q", "r", "s"), length.out = n)
+grouped <- function(test, group.by.test) {
+  suppressWarnings(do.call(
+    rbart_vi,
+    list(
+      formula,
+      d,
+      test = test,
+      group.by = quote(group),
+      group.by.test = group.by.test,
+      n.trees = 5L,
+      n.thin = 1L,
+      n.burn = 2L,
+      n.samples = 3L,
+      n.chains = 1L,
+      n.threads = 1L,
+      keepTrees = TRUE,
+      seed = 5L,
+      verbose = FALSE
+    )
+  ))
+}
+byAt <- grouped(settings, d$group)
+byHand <- grouped(stackSettings(d, one, flipped), rep(d$group, 2L))
+expect_identical(as.vector(byAt$yhat.test), as.vector(byHand$yhat.test))
+kept <- byAt$fit[[1L]]
+expect_identical(
+  kept$data@offset.test,
+  offsetOf(stackSettings(d, one, flipped))
+)
+expectFollows(kept)

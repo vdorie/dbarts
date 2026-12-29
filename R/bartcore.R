@@ -504,6 +504,14 @@ bartcoreSamplerSetCategoryOffset <- function(
   holdInterrupts(sampler = sampler, store = store, {
     .Call(C_dbarts_bartcore_setCategoryOffset, ptr, offset)
     dataCategoryOffset(sampler$dataHeld) <- offset
+    record <- dataAt(heldData(sampler))
+    if (followsOffset(record)) {
+      rows <- rep(seq_len(record$n), length(record$labels))
+      bartcoreSamplerSetCategoryTestOffset(
+        sampler,
+        if (!is.null(offset)) offset[rows, , drop = FALSE]
+      )
+    }
   })
   invisible(NULL)
 }
@@ -2287,14 +2295,18 @@ bartcoreSamplerSetOffset <- function(
   # first: an engine made again here folds what the data hold pending
   ptr <- samplerPointer(sampler)
   held <- heldData(sampler)
-  # the test offset is its own from the start; a caller whose test offset was
-  # the training one is told once that it stays behind, comparing the two as
-  # they are, with what the flat C API has set of either
-  fromTraining <- identical(dataWritten(held, "offset.test"), "offset")
+  # the test offset is its own from the start, but for at() rows; a caller
+  # whose test offset was the training one is told once that it stays behind,
+  # comparing the two as they are, with what the flat C API has set of either
+  isLeftBehind <- function(data) {
+    identical(dataWritten(data, "offset.test"), "offset") &&
+      !followsOffset(dataAt(data))
+  }
+  fromTraining <- isLeftBehind(held)
   if (fromTraining) {
     takeFlatSets(sampler, ptr)
     held <- heldData(sampler)
-    fromTraining <- identical(dataWritten(held, "offset.test"), "offset")
+    fromTraining <- isLeftBehind(held)
   }
   y <- dataResponse(held)
   if (!is.null(offset)) {
@@ -2321,7 +2333,7 @@ bartcoreSamplerSetOffset <- function(
   holdInterrupts(sampler = sampler, store = store, {
     scaleKept <- .Call(C_dbarts_bartcore_setOffset, ptr, offset, updateScale)
     dataOffset(held) <- offset
-    putHeldData(sampler, held)
+    putHeldData(sampler, withFollowedOffset(held))
     if (updateScale) {
       recordResponseRange(sampler, ptr)
     }
@@ -2560,6 +2572,7 @@ bartcoreSamplerSetData <- function(
       if (!is.null(mask)) as.double(mask),
       if (tooFew) TRUE
     )
+    linkTestOffset(ptr, framed)
     sampler$dataHeld <- framed
     # the records are the sampler's, whatever the object handed in carried
     sampler$dataHeld@missing.seen <-
@@ -3213,6 +3226,7 @@ restoreTestSet <- function(sampler, ptr) {
         dataTestRows(data),
         data@offset.test
       )
+      linkTestOffset(ptr, data)
       TRUE
     },
     error = function(e) FALSE
@@ -3266,7 +3280,8 @@ installTestSet <- function(
     if (is.null(record)) {
       dataTestRows(data) <- x.test
     } else {
-      data <- putAtRows(data, x.test, record)
+      data <- withFollowedOffset(putAtRows(data, x.test, record))
+      linkTestOffset(ptr, data)
     }
     putHeldData(sampler, setDataRowNames(data, "test", rowNames))
   })

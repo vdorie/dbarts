@@ -11,7 +11,8 @@ d <- data.frame(
   z = rbinom(n, 1L, 0.5),
   g = factor(sample(c("a", "b", "c"), n, TRUE)),
   h = factor(sample(c("lo", "hi"), n, TRUE), c("lo", "hi"), ordered = TRUE),
-  o = rnorm(n),
+  # eighths, whose sums are exact
+  o = round(8 * rnorm(n)) / 8,
   w = runif(n, 0.5, 2)
 )
 d$y <- d$x + d$z * (d$g == "a") + rnorm(n, 0, 0.3)
@@ -271,11 +272,6 @@ byAt$setPredictor(1 - fewer$z, "z", forceUpdate = TRUE)
 expect_identical(testRows(byAt), testRows(byHand))
 byAt$setData(dbartsData(formula, d, test = d[1:3, ]))
 expect_identical(dim(byAt$run()$test), c(3L, 4L, 2L))
-
-# the test rows' own does not follow the training rows'
-byAt <- sampler(y ~ x + z, at(z = 1), offset = o)
-expect_identical(byAt$data@offset.test, d$o)
-expect_warning(byAt$setOffset(d$o + 1), "offset")
 
 # predictors of which the rows cannot be made change nothing
 fragile <- sampler(

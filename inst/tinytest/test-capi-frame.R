@@ -375,8 +375,38 @@ sampler <- linked()
 CALL("capi_set_test_offset", sampler$getPointer(), moved)
 sampler$setData(dbartsData(x, d$y, x, offset = start, offset.test = offset))
 expect_true(leavesBehind(sampler, moved))
+# at() test rows, which are the training rows, follow a set of the training
+# offset through the header as they follow $setOffset, until the header gives
+# them an offset of their own
+atRows <- function() {
+  s <- make(x, d$y, at(a = 0), offset = start)
+  invisible(s$run(2L, 1L))
+  s
+}
+for (read in c(FALSE, TRUE)) {
+  for (own in list(NULL, list(NULL), list(start))) {
+    pair <- list(flat = atRows(), r = atRows())
+    CALL("capi_set_offset", pair$flat$getPointer(), moved, FALSE)
+    pair$r$setOffset(moved, updateScale = FALSE)
+    if (read) {
+      expect_identical(pair$flat$data@offset.test, moved)
+    }
+    if (!is.null(own)) {
+      setTestBoth(pair, own[[1L]])
+      CALL("capi_set_offset", pair$flat$getPointer(), NULL, FALSE)
+      pair$r$setOffset(NULL, updateScale = FALSE)
+    }
+    expect_identical(testDraws(pair$flat), testDraws(pair$r), info = read)
+    expectSameData(pair, "at() rows")
+    expect_identical(
+      pair$flat$data@offset.test,
+      if (is.null(own)) moved else own[[1L]],
+      info = read
+    )
+  }
+}
 rm(testDraws, setTestBoth, testPair, testOffsets, after, door, value, info)
-rm(then, testOwed, start, linked, leavesBehind, moved, read, case)
+rm(then, testOwed, start, linked, leavesBehind, moved, read, case, atRows, own)
 
 # a multinomial sampler has no response or offset this API sets
 multinomial <- make(x, d$grade, family = "multinomial")
@@ -671,6 +701,16 @@ expectSameData(pair, "chain offsets, response set")
 setBoth(pair, "matrix", "offset", NULL, FALSE)
 invisible(CALL("capi_gibbs_run", ptr, 3L, FALSE))
 expectSameData(pair, "chain offsets, none sampler-wide")
+CALL("capi_set_gibbs_hooks", ptr, 0L)
+
+# while at() test rows have, in each chain's draws, the offset the hook gave that
+# chain: rows equal to the training rows have the same fits
+sampler <- make(x, d$y, at(b = b), offset = offset, n.chains = 2L)
+ptr <- sampler$getPointer()
+CALL("capi_gibbs_reset", ptr, FALSE, -1L, -1L, 1L)
+CALL("capi_set_gibbs_hooks", ptr, 2L)
+draws <- sampler$run(0L, 4L)
+expect_equal(as.vector(draws$test), as.vector(draws$train), tolerance = 1e-12)
 CALL("capi_set_gibbs_hooks", ptr, 0L)
 
 # a sigma the sampler holds fixed is part of its model: one set through the

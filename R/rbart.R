@@ -843,6 +843,11 @@ rbart_vi_fit <- function(chain.num, seed, samplerArgs, rbartArgs) {
   # the loop sets each sweep's offset, intercepts included, which is not the
   # caller's doing, and $setOffset has nothing to say of the test rows' own
   testOffsetWritten <- dataWritten(sampler$data, "offset.test")
+  testRecord <- dataAt(sampler$data)
+  if (followsOffset(testRecord)) {
+    # nor do at() rows, whose groups' intercepts are not the training rows'
+    sampler$setTestOffset(sampler$data@offset.test)
+  }
   dataWritten(sampler$dataHeld, "offset.test") <- NULL
 
   y <- dataResponse(sampler$data)
@@ -987,6 +992,10 @@ rbart_vi_fit <- function(chain.num, seed, samplerArgs, rbartArgs) {
 
   sampler$setOffset(if (!is.null(offset.orig)) offset.orig else NULL, FALSE)
   dataWritten(sampler$dataHeld, "offset.test") <- testOffsetWritten
+  if (followsOffset(testRecord)) {
+    sampler$dataHeld <- putSlot(sampler$dataHeld, "test.at", testRecord)
+    linkTestOffset(sampler$getPointer(), sampler$dataHeld)
+  }
 
   control@updateState <- oldUpdateState
   sampler$setControl(control)

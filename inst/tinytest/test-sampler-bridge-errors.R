@@ -31,6 +31,24 @@ expect_error(
   pattern = "cannot set a test offset without test predictors"
 )
 
+# the test rows that take the training rows' offset are those rows, some number
+# of times over, and what they add to it is one number for each
+link <- function(sampler, change = NULL) {
+  .Call(
+    dbarts:::C_dbarts_bartcore_linkTestOffset,
+    sampler$getPointer(),
+    change
+  )
+}
+expect_error(link(sampler), "must be those rows, once or more")
+sampler$setTestPredictor(x[c(seq_len(n), 1L), ])
+expect_error(link(sampler), "must be those rows, once or more")
+sampler$setTestPredictor(rbind(x, x))
+expect_error(link(sampler, rep(0.1, n)), "must equal number of test")
+expect_null(link(sampler, rep(0.1, 2L * n)))
+sampler$setTestPredictor(NULL)
+rm(link)
+
 # the controls below write the tree count and the rule on purpose, so that a
 # written value which differs is refused; the warning that reads them is not
 # what this test pins, and its keys are given back

@@ -11,6 +11,7 @@
 ##            until a variable they read changes
 ##  follows   whether the base rows are the training rows, and not at()'s own
 ##  offset    whether the rows' offset is the base rows' own, and not one given
+##  change    what the settings add to that at each row (atOffsetChange)
 ##  periods   the number of periods a hazard fit's test rows repeat over, NULL
 ##            on any other
 ##  weights, trials, group.by  the rows' weights, trials and groups, where the
@@ -21,6 +22,41 @@ dataAt <- function(data) recordedSlot(data, "test.at")
 ## come from.
 putAtRows <- function(data, x.test, record) {
   putSlot(putSlot(data, "x.test", x.test), "test.at", record)
+}
+
+## Whether a sampler's test rows, of which 'record' is the record, take each
+## change of its training offset: rows that are its training rows, with no
+## offset given for them. A hazard fit's are its subjects at every period, which
+## are not the rows it is trained on.
+followsOffset <- function(record) {
+  !is.null(record) &&
+    record$follows &&
+    record$offset &&
+    is.null(record$periods)
+}
+
+## The data with the test offset that the engine reads where it follows the
+## training one, which has been set.
+withFollowedOffset <- function(data) {
+  record <- dataAt(data)
+  if (!followsOffset(record)) {
+    return(data)
+  }
+  offset <- dataOffset(data)
+  n <- dataNumTestRows(data)
+  putSlot(data, "offset.test", atFollowedOffset(offset, record$change, n))
+}
+
+## Has the engine at 'ptr' read the offset of the test rows of 'data', which it
+## holds, off its training rows' own, where they follow it. An engine of several
+## forests adds no test offset to a fit: the category offsets of a multinomial
+## one are bartcoreSamplerSetCategoryOffset's to keep in step.
+linkTestOffset <- function(ptr, data) {
+  record <- dataAt(data)
+  if (followsOffset(record) && bartcoreNumForests(ptr) == 1L) {
+    .Call(C_dbarts_bartcore_linkTestOffset, ptr, record$change)
+  }
+  invisible(NULL)
 }
 
 ## An at() object as test rows of 'data', a data object that holds a frame: the
@@ -65,13 +101,15 @@ atTestSet <- function(
   V <- length(settings$labels)
   total <- base$n * V * max(1L, periods)
   category <- dataCategoryOffset(data)
+  change <- NULL
   offset <- if (!is.null(offset.test)) {
     atPerRow(offset.test[[1L]], base$n, V, grid)
   } else if (base$own && !is.null(category)) {
     category[atStackIndex(base, settings), , drop = FALSE]
   } else if (base$own) {
-    own <- atOwnOffset(data, dataOffset(data), base, settings, rows$rows)
-    if (length(own) > 0L) rep_len(as.double(own), total)
+    change <- atOffsetChange(data, base, settings, rows$rows)
+    own <- atOwnOffset(dataOffset(data), base, settings, change)
+    if (!is.null(own)) rep_len(own, total)
   }
   if (!is.null(weights)) {
     if (base$own) {
@@ -93,6 +131,7 @@ atTestSet <- function(
     settings = settings,
     follows = base$own,
     offset = is.null(offset.test),
+    change = change,
     periods = periods
   )
   namedList(base, settings, rows, offset, weights, record)
@@ -289,7 +328,8 @@ samplerAtSet <- function(
 }
 
 ## Puts a test set in a sampler, with its offset and weights or, where it 'keeps'
-## those, the ones the test rows have.
+## those, the ones the test rows have, an offset that follows the training rows'
+## being what it is at the rows put in.
 putAtSet <- function(sampler, set, keeps = FALSE) {
   ptr <- samplerPointer(sampler)
   offset <- if (!keeps) set$offset
@@ -387,7 +427,8 @@ refuseLostColumn <- function(sampler, before, x, column) {
 ## training rows of 'data', which keep no value of a variable that changed
 ## (withoutChangedValues); NULL where those are what they were. Only the
 ## expressions that read a variable changed since are evaluated, and the rows
-## keep the offset and the weights they had.
+## keep the weights they had, and the offset where it does not follow the
+## training rows'.
 followedSet <- function(sampler, before, data) {
   if (is.null(before) || sameHeldPredictors(NULL, before$data, data)) {
     return(NULL)
@@ -401,7 +442,7 @@ followedSet <- function(sampler, before, data) {
     sampler,
     data,
     record$at,
-    offset.test = list(NULL),
+    offset.test = if (!followsOffset(record)) list(NULL),
     periods = record$periods,
     forests = withoutTraining(before$forests),
     follows = TRUE,
