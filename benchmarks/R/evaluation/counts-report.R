@@ -976,13 +976,13 @@ reportCounts <- function(option, size) {
   }
   block <- blockOf(log, size, question)
   stored <- readResults(size)
-  if (is.null(stored)) {
-    stop("no fit of size ", size, " is in: give the same `run` once more")
-  }
   usual <- usualSets(size)[stored$problem]
   stored <- stored[(stored$rep - 1L) %/% usual + 1L == block, ]
   own <- log[log$size == size & log$question == question, ]
   if (which == "timing") {
+    if (NROW(stored) == 0L) {
+      stop("no fit is in: give the same `run` once more")
+    }
     return(timingOfCounts(stored))
   }
   protocol <- if (which == "full") protocolOf(question)
