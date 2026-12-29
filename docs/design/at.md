@@ -48,8 +48,8 @@ offset or a basis, has no column of its own. The data object keeps its values at
 the fit's rows, in the slot `read.values`
 ([`withReadValues`](../../R/at.R), dec-B1112), and nothing is read from the data
 of the call. That costs a formula of such terms 8 bytes a row for each of those
-variables, and a formula of plain columns nothing. Weights that are a variable as
-it is are read from the fit's weights. A column that the formula did not read is
+variables, and a formula of plain columns nothing. Weights that are a variable
+are kept so too, since `$setWeights` changes them and not the variable. A column that the formula did not read is
 in no fit, and an expression that reads one stops and asks for `data =`, rather
 than take a variable of the caller's with its name.
 
@@ -139,14 +139,18 @@ offset and the weights they had.
 - New data given with `$setData` bring their own test rows or none, as they do for
   test rows given as rows.
 - A kept variable goes when a column computed of it changes, since the new column
-  does not say what the variable is
-  ([`withoutChangedValues`](../../R/at.R)), and when a data frame of new
-  predictors has other values of it, though its column stays, as that of
-  `I(x > 2)` may ([`withoutOtherValues`](../../R/at.R)). So settings that read `x` in `log(x)`
+  does not say what the variable is, and when a data frame of new predictors has
+  other values of it, though its column stays, as that of `I(x > 2)` may
+  ([`changedReads`](../../R/at.R)). Which of the engine's columns a formula
+  computes, and from which variables, is worked out once, when the design is made
+  ([`computedColumns`](../../R/at.R)). So settings that read `x` in `log(x)`
   stand while `z` changes, and a change of `log(x)` stops and changes nothing, the
   per-row updates included, which are tried before they are made with the column as
   it would be if every row took its value
   ([`refuseLostColumn`](../../R/atTest.R)).
+- What a setter writes is made before the engine takes the predictors, so an error
+  leaves the sampler and its data as they were
+  ([`newPredictors`](../../R/at.R)).
 - `$setTestPredictor` with a `column` is refused: the rows have no column of
   their own to replace.
 

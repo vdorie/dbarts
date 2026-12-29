@@ -37,7 +37,7 @@ at(..., data = NULL)
   \subsection{Names in a value}{
     A name in a value is a column of the rows if there is one. Any other name keeps the value it had when \code{at} was called, so changing that variable later changes nothing, and a variable that did not exist then is an error when the rows are used.
 
-    A column comes before a variable of yours with its name, even a column that the fit does not use. If the data have a column \code{shift}, \code{at(x = x + shift)} means that column, whatever your own \code{shift} is. Give your variable a name that is not in the data:
+    A column comes before a variable of yours with its name, even a column that the fit does not use. If the data have a column \code{shift}, \code{at(x = x + shift)} means that column, whatever your own \code{shift} is. If the fit did not use that column, it is an error. Give your variable a name that is not in the data:
     \preformatted{by <- 0.5
 at(x = x + by)}
 
@@ -76,7 +76,7 @@ at(x = x + by)}
   \subsection{In a sampler}{
     Without \code{data}, the test rows of a \code{\link{dbartsSampler}} follow its training rows. After \code{setPredictor} or \code{updatePredictorPerObservationJointly} they are the new training rows with the changes made. A value is worked out again only when a column it uses has changed. With \code{data} they stay as they are. \code{setData} replaces the test rows with those of the new data object, or with none if it has none.
 
-    If a value cannot be worked out from new predictors, \code{setPredictor} stops and changes nothing. In a sampler of \code{y ~ log(x) + z}, new values of \code{log(x)} do not say what \code{x} is, so with \code{at(x = 2 * x)} as its test rows a change of \code{log(x)} stops, and a change of \code{z} does not; give such rows with \code{data} to change both. With \code{forceUpdate = "partial"}, and in \code{updatePredictorPerObservationJointly}, only some rows may take their new values, and an expression that gives an error at those that did so leaves the predictors changed and the sampler with no test rows. The error says so.
+    If a value cannot be worked out from new predictors, \code{setPredictor} stops and changes nothing. In a sampler of \code{y ~ log(x) + z}, new values of \code{log(x)} do not say what \code{x} is, so with \code{at(x = 2 * x)} as its test rows a change of \code{log(x)} stops, and a change of \code{z} does not; give such rows with \code{data} to change both. A data frame with new values of \code{x} has the same effect, even if a term such as \code{x > 2} stays the same. With \code{forceUpdate = "partial"}, and in \code{updatePredictorPerObservationJointly}, only some rows may take their new values, and an expression that gives an error at those that did so leaves the predictors changed and the sampler with no test rows. The error says so.
 
     Their offset and weights are the training rows' own when they are made, and stay as they are when the predictors change. \code{setOffset} does not change the offset either: use \code{setTestOffset}. \code{setTestPredictor} with a \code{column} is an error; give a new \code{at}.
   }
