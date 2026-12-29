@@ -701,6 +701,40 @@ namesOf <- function(value, all, default = names(all)) {
   chosen
 }
 
+# The name of the question that a run or a report is of.
+questionOf <- function(option) {
+  question <- option("question")
+  if (!grepl("^[a-z0-9-]+$", question)) {
+    stop("name the question: question=<lower-case-words>")
+  }
+  question
+}
+
+# `reps=4` or `reps=1:10`, NULL for all.
+repsOf <- function(option) {
+  if (nzchar(option("reps"))) {
+    range <- as.integer(strsplit(option("reps"), ":")[[1L]])
+    seq.int(range[1L], range[length(range)])
+  }
+}
+
+# Runs those jobs that are not done, puts their rows in the table and gives the
+# rows that failed. `contest` says whether any of the jobs' data are the 2016
+# contest's.
+finishJobs <- function(size, jobs, done, option, contest) {
+  cat(nrow(jobs), "fits,", sum(done), "already there\n")
+  if (any(!done)) {
+    if (contest) {
+      acicPackage()
+    }
+    runJobs(size, jobs[!done, ], as.integer(option("processes", "2")))
+  }
+  table <- collectRows(size, jobs)
+  failed <- table$status != "ok" & keyOf(table) %in% keyOf(jobs)
+  cat(sum(failed), "failed\n")
+  list(table = table, failed = table[failed, ])
+}
+
 runAction <- function(option) {
   size <- match.arg(
     option("size"),
@@ -709,17 +743,12 @@ runAction <- function(option) {
   if (size %in% countSizes) {
     return(runCounts(option, size))
   }
-  if (!grepl("^[a-z0-9-]+$", option("question"))) {
-    stop("name the question: question=<lower-case-words>")
-  }
-  protocol <- if (size == "full") protocolOf(option("question"))
+  question <- questionOf(option)
+  protocol <- if (size == "full") protocolOf(question)
   defaultArms <- if (size == "quick") c("default", "again") else "default"
   armNames <- namesOf(option("arms"), arms, defaultArms)
   names <- namesOf(option("problems"), allProblems(size), character())
-  reps <- if (nzchar(option("reps"))) {
-    range <- as.integer(strsplit(option("reps"), ":")[[1L]])
-    seq.int(range[1L], range[length(range)])
-  }
+  reps <- repsOf(option)
   block <- as.integer(option("block", "1"))
   real <- option("real", "no") == "yes"
   if (
@@ -732,7 +761,7 @@ runAction <- function(option) {
   entry <- data.frame(
     date = format(Sys.Date()),
     size = size,
-    question = option("question"),
+    question = question,
     arms = paste(armNames, collapse = " "),
     problems = if (nzchar(option("problems"))) option("problems") else "all",
     reps = if (nzchar(option("reps"))) option("reps") else "all",
@@ -762,16 +791,8 @@ runAction <- function(option) {
   if (isNew) {
     utils::write.csv(rbind(log, entry), logPath(), row.names = FALSE)
   }
-  cat(nrow(jobs), "fits,", sum(done), "already there\n")
-  if (any(!done)) {
-    if (!real) {
-      acicPackage()
-    }
-    runJobs(size, jobs[!done, ], as.integer(option("processes", "2")))
-  }
-  table <- collectRows(size, jobs)
-  failed <- table$status != "ok" & keyOf(table) %in% keyOf(jobs)
-  cat(sum(failed), "failed\n")
+  finishJobs(size, jobs, done, option, contest = !real)
+  invisible()
 }
 
 # A run of the count list. A question's data sets are its own: its block is its
@@ -786,10 +807,7 @@ runCounts <- function(option, size) {
   if (length(given) > 0L) {
     stop("the count list fixes ", toString(given), ": leave it out")
   }
-  question <- option("question")
-  if (!grepl("^[a-z0-9-]+$", question)) {
-    stop("name the question: question=<lower-case-words>")
-  }
+  question <- questionOf(option)
   dry <- option("dry", "no") == "yes"
   protocol <- NULL
   usual <- if (size == countSizes[["quick"]]) {
@@ -814,10 +832,7 @@ runCounts <- function(option, size) {
     if (n %in% names(parts)) parts[[n]] else n
   }))
   names <- namesOf(paste(names, collapse = ","), allProblems(size), character())
-  reps <- if (nzchar(option("reps"))) {
-    range <- as.integer(strsplit(option("reps"), ":")[[1L]])
-    seq.int(range[1L], range[length(range)])
-  }
+  reps <- repsOf(option)
   log <- readLog()
   block <- blockOf(log, size, question)
   jobs <- jobsOf(
@@ -850,27 +865,18 @@ runCounts <- function(option, size) {
   if (checkLog(log, entry, NULL) == "new") {
     utils::write.csv(rbind(log, entry), logPath(), row.names = FALSE)
   }
-  cat(nrow(jobs), "fits,", sum(done), "already there\n")
-  processes <- as.integer(option("processes", "2"))
-  if (any(!done)) {
-    if (any(startsWith(jobs$problem[!done], "contest"))) {
-      acicPackage()
-    }
-    runJobs(size, jobs[!done, ], processes)
-  }
-  table <- collectRows(size, jobs)
-  failed <- table$status != "ok" & keyOf(table) %in% keyOf(jobs)
-  cat(sum(failed), "failed\n")
-  rates <- unique(table[failed, c("problem", "rep")])
+  contest <- any(startsWith(jobs$problem[!done], "contest"))
+  run <- finishJobs(size, jobs, done, option, contest)
+  rates <- unique(run$failed[c("problem", "rep")])
   if (nrow(rates) > 0L && size != countSizes[["timing"]]) {
     rates <- data.frame(rates, arm = "rate", length = 1)
-    rates <- rates[missingFrom(rates, table), ]
+    rates <- rates[missingFrom(rates, run$table), ]
     if (nrow(rates) > 0L) {
-      runJobs(size, rates, processes)
+      runJobs(size, rates, as.integer(option("processes", "2")))
       collectRows(size, rates)
     }
   }
-  invisible(table)
+  invisible(run$table)
 }
 
 # The number of a question among those of its size: the ones in the log by their
