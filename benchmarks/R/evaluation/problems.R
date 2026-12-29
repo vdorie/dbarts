@@ -43,10 +43,13 @@ otherFile <- function(set, ..., gone = TRUE) {
   )
 }
 
-# Downloads a file. What went wrong is in the error, with the server's answer,
+# Downloads a file, or leaves nothing behind. What went wrong is in the error, with the server's answer,
 # which R gives in a warning.
 download <- function(set, file, url, to) {
   said <- character()
+  # half a file is of no use to the next try
+  done <- FALSE
+  on.exit(if (!done) unlink(to))
   tryCatch(
     withCallingHandlers(
       utils::download.file(url, to, quiet = TRUE, mode = "wb"),
@@ -61,6 +64,7 @@ download <- function(set, file, url, to) {
       stop(otherFile(set, "no ", set, "/", file, ": ", said, gone = gone))
     }
   )
+  done <- TRUE
 }
 
 sourceFile <- function(set, file, sources = sourceTable()) {

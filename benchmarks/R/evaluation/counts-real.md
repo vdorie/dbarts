@@ -7,8 +7,9 @@ has the recipe of each that is in.
 No published collection of count regressions was found, so a sheet was gathered by
 hand: 128 lines, a line being an outcome and its predictors, 41 of them used in an
 earlier study here. It is what could be found, not a sample. The rule below was
-fixed first. Two people applied it apart to what the sheet says of each line,
-never looking at a fit, a score, or the outcome's average, scatter or zeros. Once
+fixed first, but for one clause, changed later as said below. Two people applied it
+apart to what the sheet says of each line, never looking at a fit, a score, or the
+outcome's average, scatter or zeros. Once
 the files were read, three more lines failed a clause that the sheet could not show
 (29, 75, 84). 95 lines are in, from 73 sources, and 33 are out.
 
@@ -35,26 +36,55 @@ A line is out if any clause fails.
 7. **Listed once**: of lines with one file and one outcome, the one with most
    predictors.
 
-What clause 6 puts out was judged from the meaning of each column in its source's
-own words, and then by machine: any column, or any sum, difference, product or
-ratio of two, that gives the count or its log to within a few percent, or bounds
-it. Out went
+**Clause 6 was changed after it was fixed.** It said that columns known only after
+the outcome stay, since "we compare descriptions of the data, not forecasts". But the
+report speaks of predicting rows that a version has not seen, and a column that the
+count itself brought about would do that work for it. The clause was changed once the
+files had been read, and before any study was run or planned on them. It now reads: a
+predictor goes if it is settled only after the count is complete, or is brought about
+by it; one settled together with the count, or that measures its exposure, stays. Out
+went by the change alone:
 
-- a column made from the outcome, holding it, or part of it: a player's career runs
-  hold this season's, and the value of the homes sold over their price gives the
-  number sold;
-- a column fixed only once the count was complete, or that the count brought about:
-  the final grade after a year's absences, a team's wins after its runs, the terms
-  of a loan given on the credit file that has the count.
+- brought about by the count: the host's rank (3), a team's wins, playoffs and ranks
+  (16), the publisher's mark on the count (18), the yearly fee that only visitors pay
+  (74), the dead of the events counted (83);
+- settled later: salary and league of the next year (15), the day the permit expires
+  (54), the highest point and the oxygen (68), whether the patient came back (72), the
+  loan as it was given (76), whether an article is free to read (88), the final grade
+  (105).
 
-Another quantity of the same time stays: a patient's lab tests beside the drugs, a
-player's hits beside his runs.
+A birth weight (21), a death that ends a stay (11) and where a patient is discharged to
+(72) are settled as the count is, and stay, as do a patient's tests and a player's hits.
+So does a standing condition that was only read later, as the staff of a nursing home
+(86) or the unemployment of a county (35 to 40).
 
-For each line that is in: its **source**, the lowest number among the lines that
-share rows; the group **kept** on one side of a split, the first named one with ten
-or more names; the **offset**, the exposure if it varies; the columns **dropped**;
-the **mark**. The RAND files (94 to 96) name no family; persons of one plan, site,
-income and family size are kept together, whatever numbers lie between them.
+A column made from the outcome, holding it or part of it, was out before too: a player's
+career runs hold this season's, and the value of the homes sold over their price gives
+the number sold. Each column's meaning was read in its source's own words. Then a
+program looked for any column, or sum, difference, product or ratio of two, that gives
+the count or its log to within a few percent, or bounds it.
+
+**Other rows can give the count away as well.** What names the same thing stays on one
+side of a split. That is the group **kept**: the first named one with ten or more
+names. For six lines it had to be found in the rows:
+
+| Line | Kept together |
+|---|---|
+| 30 | the pads of one board, told by opening, solder and mask |
+| 44 | the same message sent again: rows alike in all but the time and the count |
+| 54 | the permits of one address, which one inspection may cover |
+| 73 | bookings alike in the whole record, where no agent is named |
+| 83 | each confrontation is in the file twice, once from either side: the row with the lower state code first is kept, which is the one that has the build-up of arms where the two differ |
+| 93 | the four classes of damage of one trial, which add up to the potatoes tried, told by energy, weight, genotype and rod |
+
+The RAND files (94 to 96) name no family; persons of one plan, site, income and family
+size are kept together, whatever numbers lie between them. A program compared the share
+of test rows with a twin in training, and looked for small groups of rows with one
+total, both against the counts shuffled.
+
+For each line that is in there are also its **source**, the lowest number among the
+lines that share rows; the **offset**, the exposure if it varies; the columns
+**dropped**; and the **mark**.
 
 ## The preparation, the same for all
 
@@ -69,6 +99,10 @@ income and family size are kept together, whatever numbers lie between them.
 A set so prepared is checked against the rows, predictors and checksum in
 `counts-real.csv`. What an outcome's average, scatter or zeros are is written
 nowhere.
+
+The county lines (35, 36, 38 to 40) have more rows than the sheet, which counted only
+counties with no value missing. Here a county with a missing value is kept, as the
+preparation has it for every line.
 
 Line 6 counts among the sources with 500 training rows, which are told by four
 fifths of all rows; since its units stay together, its splits have 455 to 500.
