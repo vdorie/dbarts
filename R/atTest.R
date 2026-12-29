@@ -9,9 +9,7 @@
 ##  labels    the settings' labels
 ##  settings  evaluateAt()'s value, whose expressions are not evaluated again
 ##            until a variable they read changes
-##  lacks     by the name of each variable that the predictors or at() read and
-##            the data have no column of, the column that a formula computed of
-##            it, or ""
+##  looked    whether the settings needed a variable that the data do not hold
 ##  follows   whether the base rows are the training rows, and not at()'s own
 ##  offset    whether the rows' offset is the base rows' own, and not one given
 ##  periods   the number of periods a hazard fit's test rows repeat over, NULL
@@ -94,35 +92,12 @@ atTestSet <- function(
     names = base$names,
     labels = settings$labels,
     settings = settings,
-    lacks = atLacks(base, settings),
+    looked = base$own && !all(vapply(base$found, is.null, NA)),
     follows = base$own,
     offset = is.null(offset.test),
     periods = periods
   )
   namedList(base, settings, rows, offset, weights, record)
-}
-
-## The variables of a record that the settings needed and the training rows have
-## no column of, those that the offset or the weights alone read left out.
-atLacks <- function(base, settings) {
-  if (!base$own) {
-    return(NULL)
-  }
-  again <- base$pieces[touchedPieces(base$pieces, settings)]
-  kinds <- function(pieces) vapply(pieces, `[[`, "", "kind") == "predictor"
-  reads <- c(
-    unlist(lapply(again[kinds(again)], `[[`, "reads")),
-    unlist(settings$reads)
-  )
-  found <- names(base$found)[!vapply(base$found, is.null, NA)]
-  predictors <- base$pieces[kinds(base$pieces)]
-  lacks <- lapply(intersect(found, reads), function(name) {
-    reads <- function(piece) name %in% piece$reads
-    computed <- Find(reads, predictors)
-    if (is.null(computed)) "" else computed$text
-  })
-  names(lacks) <- intersect(found, reads)
-  unlist(lacks)
 }
 
 ## An argument 'test' that is an at() object, or NULL: 'expr' as written in 'env'.
@@ -296,14 +271,30 @@ atPeriodRows <- function(rows, periods) {
 
 ## The test set of an at() object at the rows of 'data', which a sampler holds or
 ## is about to, with 'x.test', its rows as the engine reads them. '...' are
-## atTestSet()'s.
-samplerAtSet <- function(sampler, data, at, ..., periods = NULL) {
+## atTestSet()'s. 'follows' says that the predictors are being changed: the
+## values kept of variables outside the data are then no longer their rows'.
+samplerAtSet <- function(
+  sampler,
+  data,
+  at,
+  ...,
+  periods = NULL,
+  follows = FALSE
+) {
   base <- atBaseOfData(
     data,
     samplerFields(sampler)$modelHeld@forests,
     subjects = !is.null(periods),
     what = "this sampler"
   )
+  if (follows) {
+    base$recover <- NULL
+    base$instead <- paste0(
+      ", so it cannot make the test rows from the new predictors; give them ",
+      "first as $setTestPredictor(at(..., data = )), or $setTestPredictor(NULL) ",
+      "for none"
+    )
+  }
   grid <- !samplerCarriesCounts(sampler)
   set <- atTestSet(at, data, base, ..., periods = periods, grid = grid)
   set$x.test <- codeTestRows(data, atPeriodRows(set$rows, periods))
@@ -360,7 +351,6 @@ installAtRows <- function(sampler, at, offset.test) {
     dataWeights(data)
   }
   set <- samplerAtSet(sampler, data, at, given, weights)
-  refuseUnheldAt(set$record)
   if (!is.null(given)) {
     set$offset <- testOffsetPerRow(set$offset, nrow(set$x.test))
   }
@@ -375,58 +365,32 @@ installAtRows <- function(sampler, at, offset.test) {
   invisible(NULL)
 }
 
-## Stops where the settings read a variable that the sampler has no column of
-## its own for: its test rows could not follow a change of the predictors.
-refuseUnheldAt <- function(record) {
-  if (length(record$lacks) == 0L) {
-    return(invisible(NULL))
-  }
-  name <- names(record$lacks)[1L]
-  stop(
-    "at() reads '",
-    name,
-    "', which a sampler ",
-    if (nzchar(record$lacks[1L])) {
-      paste0("holds only in '", record$lacks[1L], "'")
-    } else {
-      "does not hold"
-    },
-    ", so the test rows could not follow a change of its predictors; add '",
-    name,
-    "' to the formula as a term of its own, or give the rows as ",
-    "at(..., data = )",
-    call. = FALSE
-  )
-}
-
 ## What a sampler needs to make its test rows again after its predictors change:
 ## the record and the data before it, or NULL where its test rows are not at()
-## settings of the training rows.
-followedAt <- function(sampler) {
+## settings of the training rows. 'first' says that they can be made only after
+## the change, so that settings the sampler has not the variables of stop here.
+followedAt <- function(sampler, first = FALSE) {
   record <- dataAt(heldData(sampler))
   if (is.null(record) || !record$follows) {
     return(NULL)
   }
-  if (length(record$lacks) > 0L) {
-    stop(
-      "the test rows are at() settings that read '",
-      names(record$lacks)[1L],
-      "', which the sampler does not hold as a column of its own, so they ",
-      "cannot follow a change of its predictors; give other test rows first, ",
-      "or none, with $setTestPredictor()",
-      call. = FALSE
-    )
-  }
   takeFlatSets(sampler, samplerPointer(sampler))
-  list(record = record, data = currentData(sampler))
+  before <- list(record = record, data = currentData(sampler))
+  if (first && record$looked) {
+    followedSet(sampler, before, before$data, always = TRUE)
+  }
+  before
 }
 
 ## The test set that a sampler's at() rows, followedAt()'s 'before', are at the
-## training rows of 'data'; NULL where those are what they were. Only the
-## expressions that read a variable changed since are evaluated, and the rows
-## keep the offset and the weights they had.
-followedSet <- function(sampler, before, data) {
-  if (is.null(before) || sameHeldPredictors(NULL, before$data, data)) {
+## training rows of 'data'; NULL where those are what they were, unless it is
+## made 'always'. Only the expressions that read a variable changed since are
+## evaluated, and the rows keep the offset and the weights they had.
+followedSet <- function(sampler, before, data, always = FALSE) {
+  if (is.null(before)) {
+    return(NULL)
+  }
+  if (!always && sameHeldPredictors(NULL, before$data, data)) {
     return(NULL)
   }
   record <- before$record
@@ -439,18 +403,25 @@ followedSet <- function(sampler, before, data) {
     offset.test = list(NULL),
     periods = record$periods,
     last = record$settings,
-    changed = reads[!same]
+    changed = reads[!same],
+    follows = TRUE
   )
   set$record$offset <- record$offset
   set
 }
 
 ## Whether two data objects of one sampler hold the same predictors, or the same
-## values of the one named 'name'.
+## values of the one named 'name'. One that they hold only in what is computed of
+## it may have changed.
 sameHeldPredictors <- function(name, before, after) {
+  held <- c(names(before@model.frame), sparsePredictorNames(before))
+  isMatrix <- identical(before@layout$kind, "matrix")
+  if (!is.null(name) && !isMatrix && name %not_in% held) {
+    return(FALSE)
+  }
   column <- function(data) {
     frame <- unclass(data@model.frame)
-    if (identical(data@layout$kind, "matrix")) {
+    if (isMatrix) {
       x <- frame[[data@layout$column]]
       return(if (is.null(name)) x else x[, name])
     }

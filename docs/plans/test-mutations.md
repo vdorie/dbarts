@@ -542,7 +542,8 @@ Each with its alternative.
 - P7 The no-trees refusal gains "or ask for the rows at fit time with test = at(...)". Alternative: unchanged.
 - P8 `as.data.frame()` for at() objects stays internal (the tests' oracle). Alternative: export it.
 - P9 Class `dbartsAt`. Alternative: class `at`.
-- P10 A live sampler's relation needs every variable a setting's columns read held current, as a plain column or
+- P10 (Not built: `dbarts()` takes what `bart()` takes, and the first change of a predictor stops, changing nothing.)
+  A live sampler's relation needs every variable a setting's columns read held current, as a plain column or
   in the sampler's model frame where its setters keep it current (dec-B678; the builder checks which setters do); a `dbarts()`
   sampler refuses at installation a setting whose columns read a variable held only through a transformed column
   (`y ~ z + I(z * x)` with x not its own term), naming the variable and the ways out (`data =`, or x as its own

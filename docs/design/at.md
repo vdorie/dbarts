@@ -134,10 +134,11 @@ move the user's stream. The rows keep the offset and the weights they had.
   rows, and the error says both.
 - New data given with `$setData` bring their own test rows if they have any;
   otherwise the settings are evaluated in them before anything is installed.
-- A sampler can follow only what it holds. `dbarts()` and the setters refuse
-  settings that read a variable held only as computed
-  ([`refuseUnheldAt`](../../R/atTest.R)). A fit takes them, and its sampler then
-  refuses a change of predictors until the test rows are replaced.
+- A sampler can follow only what it holds. Settings that read a variable held
+  only as computed, `x` in `log(x)`, are taken where the values are at hand, and
+  the first change of a predictor stops and changes nothing, the per-row updates
+  included ([`followedAt`](../../R/atTest.R)). Values kept of variables outside
+  the data count as not held then: they are those of the old predictors.
 - `$setTestPredictor` with a `column` is refused: the rows have no column of
   their own to replace.
 

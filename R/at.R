@@ -185,7 +185,8 @@ refuseAtAsData <- function(formula, data) {
 ##  others    names beside those held that the data had or the fit reads
 ##  recover   a function of the name of a variable not held that gives its
 ##            values, or NULL; 'found' holds those looked for, and 'lost' ends
-##            the message on one that is not to be had
+##            the message on one that is not to be had, before 'instead', what
+##            to do about it, NULL for the ways there are at any rows
 ##  own       whether these are the data object's rows; where not, 'fitted' is
 ##            the base of those that are (atBaseOfRows)
 ##  rows      which of the object's rows they are, NULL for all
@@ -582,14 +583,23 @@ recoverAtColumns <- function(base, names, touched = FALSE) {
         " does not hold"
       },
       base$lost,
-      if (base$what != "this sampler") {
-        ";"
+      if (!is.null(base$instead)) {
+        base$instead
+      } else if (base$what != "this sampler") {
+        "; give the rows as at(..., data = )"
       } else if (offset) {
-        "; give the offset of the rows as 'offset.test', or"
+        paste0(
+          "; give the offset of the rows as 'offset.test', or give the rows as ",
+          "at(..., data = )"
+        )
       } else {
-        c("; add '", name, "' to the formula as a term of its own, or")
+        paste0(
+          "; add '",
+          name,
+          "' to the formula as a term of its own, or give the rows as ",
+          "at(..., data = )"
+        )
       },
-      " give the rows as at(..., data = )",
       call. = FALSE
     )
   }
