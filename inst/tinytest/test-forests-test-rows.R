@@ -368,8 +368,87 @@ expect_error(eval(values), ofValues, fixed = TRUE)
 # a variable that the rows do not have
 expect_error(
   samplerOf(formula, d, test = rows[c("x1", "x2")]),
-  "required by forest 2's basis (z); supply it",
+  "supply it, or give that basis at the new rows with $setTestPredictor(x.new",
   fixed = TRUE
+)
+
+# ---- and is given them with the rows, or with the basis ----------------------
+# 20 steps that draw the basis: $run()$test is $predict()'s, and at repeated
+# training rows the run's own, and no draw is another for the test rows
+s <- samplerOf(formula, d)
+twin <- samplerOf(formula, d)
+s$setTestPredictor(rows, bases = list(NULL, rows$z))
+expect_ownRows(s$run(5L, 1L))
+invisible(twin$run(5L, 1L))
+gap <- matrix(0, 20L, 2L)
+same <- TRUE
+for (i in seq_len(20L)) {
+  drawn <- cos(i * seq_len(n))
+  there <- if (i %% 2L == 0L) drawn[some] else sin(i * 1:4)
+  s$setForestBasis(2L, drawn, basis.test = there)
+  twin$setForestBasis(2L, drawn)
+  draw <- step(s)
+  gap[i, 1L] <- max(abs(c(draw$test) - c(s$predict(rows, bases = there))))
+  if (i %% 2L == 0L) {
+    gap[i, 2L] <- max(abs(draw$test - draw$train[some, , , drop = FALSE]))
+  }
+  same <- same && identical(draw$train, step(twin)$train)
+}
+expect_true(all(gap < 1e-10))
+expect_true(same)
+# left out they stop, as do too few, and what is there stays
+expect_error(s$setForestBasis(2L, drawn), "give them with 'basis.test ='")
+expect_error(s$setForestBasis(2L, drawn, basis.test = 1:3), "for each test row")
+expect_error(s$setTestPredictor(rows), "$setTestPredictor(x.new", fixed = TRUE)
+expect_error(s$setTestPredictor(1:4, "x1"), ofValues, fixed = TRUE)
+expect_error(s$setTestPredictor(rows, bases = 1:3), "the same length as")
+s$storeState()
+others <- list(copied = s$copy(), reloaded = reloadOf(s))
+draw <- step(s)
+expect_same(draw$test, s$predict(rows, bases = there))
+for (name in names(others)) {
+  expect_same(step(others[[name]])$test, draw$test, info = name)
+}
+# one column, rows with an offset, and a formula, which gives way to values
+s$setTestPredictor(1:4, "x1", bases = there)
+draw <- step(s)
+expect_same(draw$test, s$predict(transform(rows, x1 = 1:4), bases = there))
+s$setTestPredictorAndOffset(rows, rows$o, bases = there)
+draw <- step(s)
+expect_same(draw$test, s$predict(rows, rows$o, bases = there))
+s$setForestBasis(2L, ~z, basis.test = 1:4)
+draw <- step(s)
+expect_same(draw$test, s$predict(rows, rows$o, bases = 1:4))
+# at at() rows one value for each training row stands in every setting
+settings <- at(x2 = list(x2, 1))
+s$setForestBasis(2L, drawn, basis.test = 1:4)
+s$setTestPredictor(settings, bases = drawn)
+draw <- step(s)
+expect_same(draw$test[, 1L, , ], draw$train)
+expect_same(draw$test, s$predict(settings, bases = drawn))
+s$setForestBasis(2L, drawn, basis.test = c(drawn, 2 * drawn))
+draw <- step(s)
+expect_same(draw$test, s$predict(settings, bases = c(drawn, 2 * drawn)))
+s$setForestBasis(2L, drawn, basis.test = drawn)
+draw <- step(s)
+expect_same(draw$test[, 1L, , ], draw$train)
+# beside a basis that is worked out, and by levels
+s <- samplerOf(
+  y ~ forest(x1) + forest(x1, basis = x2) + forest(x2, basis = g),
+  d
+)
+invisible(s$run(5L, 1L))
+s$setForestBasis(3L, rev(d$g))
+s$setTestPredictor(rows, bases = list(NULL, NULL, rev(d$g)[some]))
+expect_ownRows(step(s))
+s$setForestBasis(2L, ~ I(x2^2))
+expect_ownRows(step(s))
+s$setForestBasis(3L, d$g, basis.test = as.character(d$g[some]))
+expect_ownRows(step(s))
+# a sampler that has no basis
+expect_error(
+  samplerOf(y ~ x1 + x2, d)$setTestPredictor(rows, bases = rows$z),
+  "this one has none"
 )
 
 # ---- a fit -------------------------------------------------------------------

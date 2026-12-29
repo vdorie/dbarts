@@ -1938,7 +1938,15 @@ resolveSamplerSpec <- function(
   values <- data@read.values.test
   isRead <- names(values) %in% testVariables(data, modelBasisReads(model))
   data <- putReadValues(data, values[isRead], "read.values.test")
-  data <- withTestBases(data, model, "'test'")
+  data <- withTestBases(
+    data,
+    model,
+    "'test'",
+    through = paste0(
+      "$setTestPredictor(x.new, bases = ), after bart() with ",
+      "predict(fit, x.new, bases = )"
+    )
+  )
   refuseControlMovesReadByNoForest(control, model)
   refuseUnusableRuleGibbs(control, model)
   control <- mirrorControl(control, model, data)

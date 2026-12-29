@@ -356,7 +356,8 @@ samplerAtSet <- function(
 
 ## Puts a test set in a sampler, with its offset and its weights, if the test
 ## rows have any, and where it 'keeps' it, what is recorded of how their offset
-## was given and the forests' bases at the rows, set$bases.
+## was given and the forests' bases at the rows, set$bases; 'set$user.bases' are
+## those that a user gives.
 putAtSet <- function(sampler, set, keeps = FALSE) {
   ptr <- samplerPointer(sampler)
   offset <- set$offset
@@ -377,7 +378,8 @@ putAtSet <- function(sampler, set, keeps = FALSE) {
       set$given,
       set$record$names,
       set$record,
-      set$bases
+      set$bases,
+      set$user.bases
     )
     installTestSet(sampler, ptr, data, if (!is.matrix(offset)) offset)
     if (is.matrix(offset)) {
@@ -395,8 +397,8 @@ putAtSet <- function(sampler, set, keeps = FALSE) {
 ## The at() object 'at' installed as the test rows of a sampler, evaluated in
 ## the rows it holds. 'offset.test' is theirs, one for all, one for each base
 ## row or one for each row, and left out it is the training rows' own, as
-## predict forms it.
-installAtRows <- function(sampler, at, offset.test) {
+## predict forms it, and 'bases' what predict's are.
+installAtRows <- function(sampler, at, offset.test, bases = NULL) {
   given <- if (!missing(offset.test)) list(offset.test)
   refuseAtFunctions(at)
   takeFlatSets(sampler, samplerPointer(sampler))
@@ -411,6 +413,7 @@ installAtRows <- function(sampler, at, offset.test) {
   if (!is.null(given)) {
     set$offset <- testOffsetPerRow(set$offset, nrow(set$x.test))
   }
+  set$user.bases <- atPerRow(bases, set$base$n, length(set$record$labels))
   putAtSet(sampler, set)
   if (is.null(given)) {
     fields <- samplerFields(sampler)

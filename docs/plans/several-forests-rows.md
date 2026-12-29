@@ -1,6 +1,6 @@
 # several-forests-rows: a fit and a sampler of several forests at new rows
 
-Status: slices 1 to 3 LANDED ([Landing](#landing)); slice 4 waits for the maintainer ([Decision](#decision)). Planned
+Status: LANDED, slices 1 to 3 and then slice 4 ([Landing](#landing)). Planned
 2026-12-29 on main 838bbf76d and revised the same day from its blind critique. Two board items
 built as one feature: several-forests-test-rows (slice S5 of [engine-abstractions.md](engine-abstractions.md), with
 its D1) and predict-in-the-loop. Rulings: dec-B985, dec-B988 (`test =`, each forest's part, `keepForestFits`),
@@ -196,11 +196,13 @@ two forest channels: about 8 lines.
 
 ## Decision
 
-One question, open: **for a basis given as numbers, how does a user give its values at the test rows, at creation and
+Answered 2026-12-29 (dec-B1122): an argument at the sampler's setters, `$setForestBasis(basis.test = )` and
+`$setTestPredictor(bases = )`, and none at creation. The question as it stood:
+**for a basis given as numbers, how does a user give its values at the test rows, at creation and
 at `$setForestBasis()`?** The options written out, with the facts, are in
-scratch/several-forests-rows/decision.md (moved here with the answer). Slice 4 is all that hangs on it. Until then a
-basis of numbers and test rows do not go together: `dbarts(test = )`, `$setTestPredictor()` with such a basis, and
-`$setForestBasis()` with numbers while test rows are in, each stop and change nothing. `bases` on `$predict` does not
+scratch/several-forests-rows/decision.md. Slice 4 was all that hung on it. Until then a
+basis of numbers and test rows did not go together: `dbarts(test = )`, `$setTestPredictor()` with such a basis, and
+`$setForestBasis()` with numbers while test rows are in, each stopped and changed nothing. `bases` on `$predict` did not
 hang on it: dec-B1115 rules it.
 
 ## Calls made
@@ -269,7 +271,7 @@ Gates: `tests/cpp`, the whole R suite, the equivalence trio with every scenario 
    pins of the old refusals in test-bcf.R, test-bcf-creation.R, test-bcf-r5-surface.R, test-bcf-mutation-pins.R,
    test-formula-terms.R, test-forests-shared-total.R and test-at-fit.R.
 
-**Slice 4, numbers at the test rows (R surface): every step hangs on [Decision](#decision). 35 (45 with an argument at
+**Slice 4, numbers at the test rows (R surface), after [Decision](#decision). 35 (45 with an argument at
 creation) / 40 / 10; about 2 hours.** 1. `$setForestBasis()` with numbers while test rows are in. 2. `$setTestPredictor`
 and `$setTestPredictorAndOffset` with such a basis. 3. Creation. 4. The stops these replace, and the help.
 
@@ -336,8 +338,7 @@ Status in engine-abstractions.md, and both board items Done.
 
 Slices 1 to 3, 2026-12-29, branch several-forests-rows on main 28f21014c: the engine sums the forests at the test rows
 (slice 1), a sampler predicts from its current trees and the basis in force (slice 2), and a fit and a sampler take test
-rows, each basis worked out there from its code (slice 3). Slice 4 is not built: where a basis is given as numbers and
-there are test rows, the call stops and changes nothing, with one message for every way to get there.
+rows, each basis worked out there from its code (slice 3). Slice 4 is below.
 
 What came out other than planned:
 
@@ -356,3 +357,10 @@ What came out other than planned:
 Reviewed in two parts, with mutants, and again after the fixes. No draw moves: the equivalence harnesses are bitwise the
 baselines' (61, 19 and 12 scenarios, none skipped), and composition-matrix.R agrees in 347 of 347 checks. The leaf map
 made at the first run that wants it (S5 of engine-abstractions.md) is not here and is an item of its own.
+
+Slice 4, 2026-12-29, branch numeric-test-bases on 53abc7381, R surface: `bases` of `$setTestPredictor` and
+`$setTestPredictorAndOffset`, read as `$predict`'s is and by the same code, and `basis.test` of `$setForestBasis`. Each
+call that needs the values and is not given them stops, changes nothing and names the argument; nothing new is stored.
+Over 20 steps that draw the basis `$run()$test` is `$predict(bases = )` to 1e-10, and the training draws are those of a
+sampler with no test rows, bit for bit. 52 lines of code for the 35 planned: `$setTestPredictorAndOffset`, a new column
+of the rows, and messages that name each call.

@@ -149,7 +149,8 @@ them.
 - The forests' bases at the rows wait, as those of the training rows do, for
   `$setForestBasis()`. With another number of settings a basis that reads a
   variable `at()` sets is made again at once, from the code in force; any other
-  goes on waiting.
+  goes on waiting. Values given for one stay while there are as many settings,
+  and with another number the change stops.
 - A kept variable goes when a column computed of it changes, since the new column
   does not say what the variable is, and when a data frame of new predictors has
   other values of it, though its column stays, as that of `I(x > 2)` may

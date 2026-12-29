@@ -1064,7 +1064,9 @@
             Gaussian, probit, logistic and discrete-time hazard responses;
             \code{predict} and \code{extract} report each forest separately
             (\code{type = "forest"}) or combined, at the rows of
-            \code{test} too, where each basis written as code is worked out.
+            \code{test} too, where each basis written as code is worked out;
+            for one given as numbers, a sampler's \code{$setTestPredictor}
+            takes \code{bases} and \code{$setForestBasis} \code{basis.test}.
             \code{keepForestFits = FALSE}, in \code{bart} and
             \code{dbartsControl}, keeps the combined fits alone. A forest's
             size is its

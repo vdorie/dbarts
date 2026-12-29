@@ -3471,18 +3471,21 @@ codeTestRows <- function(data, x.test) {
 }
 
 # 'say' is FALSE for a caller that adds the rows' offset to the draws itself, and
-# 'rows' are the rows as the forests' bases read them, where 'x.test' is codes.
+# 'rows' are the rows as the forests' bases read them, where 'x.test' is codes;
+# 'bases' gives those of the forests it has one for, as $predict's does.
 bartcoreSamplerSetTestPredictor <- function(
   sampler,
   x.test,
   column,
   say = TRUE,
-  rows = x.test
+  rows = x.test,
+  bases = NULL
 ) {
   # before the data are read: a value computed from the sampler can write them
   force(x.test)
   force(rows)
   force(column)
+  force(bases)
   record <- dataAt(heldData(sampler))
   if (!is.null(column) && (!is.null(record) || isAt(x.test))) {
     stop(
@@ -3498,7 +3501,7 @@ bartcoreSamplerSetTestPredictor <- function(
     )
   }
   if (isAt(x.test)) {
-    return(installAtRows(sampler, x.test))
+    return(installAtRows(sampler, x.test, bases = bases))
   }
   ptr <- samplerPointer(sampler)
   takeFlatSets(sampler, ptr)
@@ -3517,7 +3520,7 @@ bartcoreSamplerSetTestPredictor <- function(
     # with a NULL removal.
     names <- observationRowNames(x.test)
     x.test <- codeTestRows(data, x.test)
-    data <- withNewTestRows(data, model, x.test, rows, names)
+    data <- withNewTestRows(data, model, x.test, rows, names, given = bases)
   } else {
     column <- checkColumnRange(coerceOrError(column, "integer"), held)
     x.test <- codeColumnUpdate(
@@ -3559,7 +3562,7 @@ bartcoreSamplerSetTestPredictor <- function(
       dataPredictors(data),
       missing.seen = dataMissingSeen(data)
     )
-    data <- withTestColumns(data, model, x.test, column)
+    data <- withTestColumns(data, model, x.test, column, bases)
   }
 
   if (isTRUE(record$offset)) {

@@ -409,8 +409,8 @@ through `$setResponse(y, status = )`.
 [f15] A sampler of several forests sums them at new rows by `$predict`, from its saved or its current trees
 ([`predictForestsSum`](../../R/dbarts.R)), as `predict` of a `bart()` fit does, and at its test rows in the engine
 ([`linkTestRows`](../../R/atTest.R)), with the bases that R works out there from the code in force
-([`withTestBases`](../../R/forestBasis.R)). A basis given as values, one for each training row, has none at test rows:
-`test =`, `$setTestPredictor` and `$setForestBasis` stop where the two meet
-([`refuseBasisOfValues`](../../R/forestBasis.R)). A fit keeps the combined fits and each forest's
+([`withTestBases`](../../R/forestBasis.R)). A basis given as values has none at test rows but
+those that `$setTestPredictor(bases = )` or `$setForestBasis(basis.test = )` give; without them the call stops, as
+`test =` does ([`refuseBasisOfValues`](../../R/forestBasis.R)). A fit keeps the combined fits and each forest's
 ([`extractForest`](../../R/generics.R)), dec-B988.
 
