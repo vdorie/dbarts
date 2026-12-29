@@ -238,9 +238,9 @@ dbartsControl(
   A value written here is read, after a warning once per session naming
   where to state it, and the argument is removed in dbarts 1.1-0. A
   control holds the count only until a fit takes it, and a sampler's
-  control has none to read: `control@n.cuts` on a control no one wrote a
-  count to is an error. A positive integer or integer vector giving the
-  number of decision rules to be used for each given predictor, read as
+  control has none: `control@n.cuts` is `NULL` on a control no one wrote
+  a count to. A positive integer or integer vector giving the number of
+  decision rules to be used for each given predictor, read as
   [`bart`](https://vdorie.github.io/dbarts/reference/bart.md)'s `n.cuts`
   is: one number for every column, one per column, or by column or term
   name with `.default` for the rest, anything else being refused when
@@ -553,7 +553,10 @@ so that `bart` keeps its own default for it; assigning the slot a value
 whatever its value, though a value copied from another such slot brings
 the attribute with it. Such a slot reads as its value in arithmetic and
 in `if`, but is not `identical` or `all.equal` to the bare value; a
-sampler's own control carries no such attribute.
+sampler's own control carries no such attribute. The slots `supplied`
+and `mirror` are for the package's own use and are not settings: the
+arguments the call named, and the values a sampler last wrote to its
+control.
 
 ## See also
 
@@ -656,6 +659,16 @@ control
 #> 
 #> Slot "call":
 #> `NA`()
+#> 
+#> Slot "supplied":
+#> [1] "n.samples"   "n.burn"      "n.chains"    "n.threads"   "seed"       
+#> [6] "updateState"
+#> 
+#> Slot "n.cuts":
+#> NULL
+#> 
+#> Slot "mirror":
+#> NULL
 #> 
 
 n <- 50L

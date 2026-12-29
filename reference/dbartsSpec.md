@@ -266,6 +266,6 @@ samples <- sampler$run()
 constrained <- dbartsSpec(data, control = control,
                           interactions = interactions(max.order = 1L),
                           monotone = c(rep(0, 3), 1, rep(0, 6)), n.trees = 25L)
-attr(constrained$model, "interaction.max.order")
+constrained$model@interaction.max.order
 #> [1] 1
 ```
