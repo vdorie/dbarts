@@ -83,7 +83,10 @@ updatePredictorPerObservationJointly <- function(
     )
   }
 
-  before <- lapply(samplers, followedAt, first = TRUE)
+  before <- lapply(samplers, followedAt)
+  for (i in seq_along(samplers)) {
+    refuseLostColumn(samplers[[i]], before[[i]], x, columnIndices[i])
+  }
   ptrs <- lapply(samplers, function(sampler) sampler$getPointer())
   columnData <- lapply(samplers, function(sampler) namesOnlyData(sampler$data))
   holdInterrupts({

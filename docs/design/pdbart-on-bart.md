@@ -75,21 +75,20 @@ in has no fit to transform through and keeps the slice-1 route on the link
 scale. The result records the type and the family, and the plot labels read
 both ([`pdScaleLabel`](../../R/plot.R)).
 
-In a formula fit the rows are the variables of the data, collected as
-`get_all_vars` collects them from the data the call names - re-evaluated
-from the stored call for a fit passed in - and cut to the fit's rows by
-their names ([`pdbart.trainingRows`](../../R/partialDependence.R)); a varied
-variable is set in those rows and `predict` codes them through the stored
-formula, so every term built from it moves with it. A matrix fit's rows are
-its coded predictors.
+In a formula fit the rows are those the fit holds, as [`at()`](at.md) has them
+([`pdbart.base`](../../R/partialDependence.R)): a varied variable is set in them,
+the terms built from it are computed again, and every other term stays as the fit
+has it. A variable held only within a term that has to be computed again is looked
+up in the data the call names. A matrix fit's rows are its coded predictors.
 
 The averaged rows are `newdata`, or the fit's own less those it weights 0,
 optionally a sample of `n.average.rows` of them drawn once, kept in the
 fit's order, before the grid loop
 ([`pdbart.frame`](../../R/partialDependence.R)).
 `average.weights` weight the average, renormalized over a sample. Each row's
-offset is applied once: where the fit's offset argument can be evaluated on
-the rows, `predict` evaluates it there; where it cannot, it was a plain
+offset is applied once. A formula fit's own rows have it as `at()` gives it
+([`pdbart.ownRowsAt`](../../R/partialDependence.R)). For other rows, where the
+fit's offset argument can be evaluated on the rows, `predict` evaluates it there; where it cannot, it was a plain
 vector for the training rows, and each row passes its own stored share
 ([`pdbart.storedOffset`](../../R/partialDependence.R)). pd2bart's
 single-row shortcut applies only on two predictors with one offset for
@@ -109,9 +108,8 @@ are read on its period grid. A survival result's `fd` is draws x times x
 grid values, the times margin kept and named, chains leading when split.
 
 An aft fit's survival comes from `predict(type = "survival")` on the varied rows,
-in chunks of rows. A hazard fit's subjects are, in a formula fit, the
-variables of its data for the subjects its period-1 rows carry, or
-`newdata`; otherwise its coded period-1 rows. Each grid value is set in them
+in chunks of rows. A hazard fit's subjects are, in a formula fit, its own
+period-1 rows without the period, or `newdata`; otherwise its coded period-1 rows. Each grid value is set in them
 and they are coded with their offset
 ([`pdbart.hazardSubjects`](../../R/partialDependence.R)), their rows
 expanded to the periods up to the largest time only and replayed through the

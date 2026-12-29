@@ -1818,7 +1818,8 @@ bartcoreSamplerSetPredictor <- function(
     # the engine keeps no predictor matrix, so maintain the predictors R-side
     # for the observations the scan installed; install by reference - the merge
     # starts from the old column and overwrites only the installed rows
-    before <- followedAt(sampler, first = TRUE)
+    before <- followedAt(sampler)
+    refuseLostColumn(sampler, before, x, column)
     holdInterrupts(sampler = sampler, store = store, {
       installed <- .Call(
         C_dbarts_bartcore_updatePredictorPerObservation,

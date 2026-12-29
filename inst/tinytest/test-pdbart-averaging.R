@@ -265,9 +265,15 @@ expect_equal(
   pdOffset$fd[[1L]][, 1L],
   as.vector(colMeans(offsetFit$fit$predict(cbind(a = 2, b = df$b)))) + log(2)
 )
-# a fit passed in reads its stored data; without its call it needs newdata
+# a fit passed in has its rows; without its call it cannot look up a variable
+# that it holds only in what is computed of it
 expect_identical(pdTerms$fd, dbarts::pdbart(termFit, xind = "a", pl = FALSE)$fd)
 noCallFit <- fitSmall(y ~ a + b, df, keepCall = FALSE)
+expect_equal(
+  dbarts::pdbart(noCallFit, xind = "a", pl = FALSE)$fd,
+  dbarts::pdbart(fitSmall(y ~ a + b, df), xind = "a", pl = FALSE)$fd
+)
+noCallFit <- fitSmall(y ~ exp(a) + b, df, keepCall = FALSE)
 expect_error(
   dbarts::pdbart(noCallFit, xind = "a", pl = FALSE),
   "give the rows as 'newdata'"
@@ -647,7 +653,7 @@ expect_equal(
 rm(warnings.shortcut, pdShort, pdDraw)
 
 # --- a formula fit with no data argument ---
-# its variables are found where pdbart is called, and refused when gone
+# its rows are those it holds, wherever its variables are now
 aa <- df$a
 bb <- df$b
 yy <- df$y
@@ -662,9 +668,9 @@ localFit <- (function() {
   yyy <- df$y
   fitSmall(yyy ~ aaa)
 })()
-expect_error(
-  dbarts::pdbart(localFit, pl = FALSE),
-  "give the rows as 'newdata'"
+expect_equal(
+  dbarts::pdbart(localFit, levs = list(2), pl = FALSE)$fd[[1L]][, 1L],
+  rowMeans(predict(localFit, data.frame(aaa = rep(2, nrow(df)))))
 )
 rm(aa, bb, yy, envFit, pdEnv, localFit)
 

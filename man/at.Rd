@@ -78,7 +78,7 @@ at(x = x + by)}
   \subsection{In a sampler}{
     Without \code{data}, the test rows of a \code{\link{dbartsSampler}} follow its training rows. After \code{setPredictor}, \code{updatePredictorPerObservationJointly} or \code{setData} they are the new training rows with the changes made. A value is worked out again only when a column it uses has changed. With \code{data} they stay as they are.
 
-    If a value cannot be worked out from new predictors, \code{setPredictor} stops and changes nothing. A sampler of \code{y ~ log(x) + z} does not hold \code{x} itself, so with \code{at(x = 2 * x)} as its test rows any change of its predictors stops; give such rows with \code{data}. With \code{forceUpdate = "partial"}, and in \code{updatePredictorPerObservationJointly}, the predictors are changed first: then the sampler is left with no test rows, and the error says so.
+    If a value cannot be worked out from new predictors, \code{setPredictor} stops and changes nothing. A sampler of \code{y ~ log(x) + z} does not hold \code{x} itself, so with \code{at(x = 2 * x)} as its test rows a change of \code{log(x)} stops, and a change of \code{z} does not; give such rows with \code{data} to change both. With \code{forceUpdate = "partial"}, and in \code{updatePredictorPerObservationJointly}, only some rows may take their new values, and an expression that gives an error at those that did so leaves the predictors changed and the sampler with no test rows. The error says so.
 
     Their offset and weights are the training rows' own when they are made, and stay as they are when the predictors change. \code{setOffset} does not change the offset either: use \code{setTestOffset}. \code{setTestPredictor} with a \code{column} is an error; give a new \code{at}.
   }

@@ -154,12 +154,12 @@ weighted <- function(bound) {
 expect_equal(weighted(500), weighted(5e6))
 rm(subjectWeights, weighted)
 aftRows <- atA(0.7)
-noOffset <- function(chunk) NULL
+aftChunk <- function(chunk) list(newdata = aftRows[chunk, , drop = FALSE])
 expect_equal(
   dbarts:::pdbart.aftAverage(
     aftFit,
-    aftRows,
-    noOffset,
+    nrow(aftRows),
+    aftChunk,
     times,
     "event",
     NULL,
@@ -167,15 +167,15 @@ expect_equal(
   ),
   dbarts:::pdbart.aftAverage(
     aftFit,
-    aftRows,
-    noOffset,
+    nrow(aftRows),
+    aftChunk,
     times,
     "event",
     NULL,
     5e6
   )
 )
-rm(setup, hazardRows, type, whole, chunked, aftRows, noOffset)
+rm(setup, hazardRows, type, whole, chunked, aftRows, aftChunk)
 
 # shapes: chains lead when split; the times margin is kept at length 1
 splitFit <- dbarts::pd2bart(

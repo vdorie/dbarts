@@ -45,13 +45,18 @@ say which, as `transform()` has none: a user renames the variable. A function th
 
 A variable that a fit holds only as computed (`log(x)`) can be set with no raw
 data. To read it, the data of the fit's call are looked up again, and what the
-fit made of them is made again: the computed columns, the offset, the weights,
-the bases, the trials and the groups. Where one differs from the fit's by more
-than its last digits, the data have changed since, and the message asks for
-`data =` ([`storedRows`](../../R/partialDependence.R)). `pdbart` and `pd2bart`
-read a formula fit's rows the same way. Two things cannot be seen: a column that
-the fit never used, which is read as it is now, and a change that does not show
-in what the fit holds, such as one of `x` in `I(x * z)` where `z` is 0.
+fit made of the variable is made again: the computed columns, the offset, the
+weights, the bases, the trials and the groups, those of them that read it. Where
+one differs from the fit's by more than its last digits, the message says which
+and asks for `data =` ([`atFitReader`](../../R/at.R)). All of them are held to the
+fit's for a variable that the fit never used, or that only a term with random
+numbers uses. Two things cannot be seen: a change of such a variable itself, and
+one that does not show in what the fit holds, such as one of `x` in `I(x * z)`
+where `z` is 0.
+
+`pdbart` and `pd2bart` average over the same rows, those that a formula fit holds
+([`pdbart.base`](../../R/partialDependence.R)), and set each grid value in them as
+`at()` does.
 
 With `data =` a name the fit reads is a column of those rows or an error, and
 never the caller's variable; so are an `rbart_vi` fit's groups (dec-B1060).
@@ -110,11 +115,11 @@ reads the slot. Both hold the rows themselves; the plan's third slice brings a
 form that holds only what differs from the training rows.
 
 A fit keeps its test elements with the settings' dimension, and in `at.test` how
-they are laid out ([`atLayout`](../../R/atTest.R)). Such a fit has the class
-`bartAtTest` before its own, whose `extract` and `fitted` undo the dimension, call
-the methods of the fit's own class, and put it back
-([`atTestRead`](../../R/atTest.R)), so no method has a second path. The two parts
-of a hurdle fit hold the stacked rows.
+they are laid out ([`atLayout`](../../R/atTest.R)). Its class is what it is without
+`at()`. Where `extract` or `fitted` is asked for the test rows, each method hands
+over to [`atTestRead`](../../R/atTest.R), which undoes the dimension, calls the
+method again and puts the dimension back. The two parts of a hurdle fit hold the
+stacked rows.
 
 ## A sampler's test rows follow its training rows
 
@@ -136,9 +141,11 @@ move the user's stream. The rows keep the offset and the weights they had.
   otherwise the settings are evaluated in them before anything is installed.
 - A sampler can follow only what it holds. Settings that read a variable held
   only as computed, `x` in `log(x)`, are taken where the values are at hand, and
-  the first change of a predictor stops and changes nothing, the per-row updates
-  included ([`followedAt`](../../R/atTest.R)). Values kept of variables outside
-  the data count as not held then: they are those of the old predictors.
+  the values are kept in the record. They stand while every column made of the
+  variable stays as it was. A change of one of those stops and changes nothing,
+  the per-row updates included, which are tried before they are made with the
+  column as it would be if every row took its value
+  ([`refuseLostColumn`](../../R/atTest.R)).
 - `$setTestPredictor` with a `column` is refused: the rows have no column of
   their own to replace.
 

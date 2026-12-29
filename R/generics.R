@@ -270,7 +270,7 @@ family.bartHurdle <- family.bart
 # no one number stands for it. nobs counts the rows in the likelihood: those kept, less any a 0
 # weight or a 0/1 weight's mask takes out.
 sigma.bart <- function(object, ...) {
-  warnUnusedDots(list(...), "sigma", fitClass(object))
+  warnUnusedDots(list(...), "sigma", class(object)[1L])
   if (fitIsHeteroscedastic(object) || !is.null(object[["s.train"]])) {
     stop(
       "a fit with a variance forest has no single residual sd; see ",
@@ -294,7 +294,7 @@ fitRowsInLikelihood <- function(object) {
 }
 
 nobs.bart <- function(object, ...) {
-  warnUnusedDots(list(...), "nobs", fitClass(object))
+  warnUnusedDots(list(...), "nobs", class(object)[1L])
   sum(fitRowsInLikelihood(object))
 }
 nobs.bartMultinomial <- nobs.bart
@@ -2222,6 +2222,9 @@ extract.bart <- function(
 
   if (type == "survival") {
     sample <- validateSample(sample, eval(formals(extract.bart)$sample))
+    if (asksAtTest(object, sample)) {
+      return(atTestRead(extract.bart, environment(), ...))
+    }
     return(extractSurvival(object, times, sample, combineChains, ...))
   }
 
@@ -2229,6 +2232,9 @@ extract.bart <- function(
   # fitted channel: train or test, chains split or combined
   if (type == "sigma" && fitIsHeteroscedastic(object)) {
     sample <- validateSample(sample, eval(formals(extract.bart)$sample))
+    if (asksAtTest(object, sample)) {
+      return(atTestRead(extract.bart, environment()))
+    }
     s <- object[[if (sample == "train") "s.train" else "s.test"]]
     # only bart() fits a variance forest, and only its keepFits drops s(x):
     # keepTrainingFits leaves s.train in place
@@ -2263,6 +2269,9 @@ extract.bart <- function(
   }
 
   sample <- validateSample(sample, eval(formals(extract.bart)$sample))
+  if (asksAtTest(object, sample)) {
+    return(atTestRead(extract.bart, environment()))
+  }
 
   if (type == "forest") {
     return(extractForest(object, sample, combineChains, forest, contribution))
@@ -3100,6 +3109,9 @@ fitted.bart <- function(
     )
   )
   warnUnusedDots(list(...), "fitted", "bart")
+  if (asksAtTest(object, sample)) {
+    return(atTestRead(fitted.bart, environment(), first = TRUE))
+  }
 
   result <- extract(object, type, sample)
 
@@ -3359,6 +3371,9 @@ extract.bartMultinomial <- function(
     sample,
     eval(formals(extract.bartMultinomial)$sample)
   )
+  if (asksAtTest(object, sample)) {
+    return(atTestRead(extract.bartMultinomial, environment()))
+  }
 
   if (type == "loglik" && sample == "test") {
     stop("cannot extract a test sample log-likelihood; no test response exists")
@@ -3631,6 +3646,9 @@ fitted.bartMultinomial <- function(
     )
   )
   warnUnusedDots(list(...), "fitted", "bartMultinomial")
+  if (asksAtTest(object, sample)) {
+    return(atTestRead(fitted.bartMultinomial, environment(), first = TRUE))
+  }
   refuseClassCiLevel(type, ci.level)
   # a training-side quantity pads back to the caller's own row count through
   # whatever the fit's na.action recorded; the test side never lost a row
@@ -4015,6 +4033,9 @@ extract.bartOrdinal <- function(
   }
 
   sample <- validateSample(sample, eval(formals(extract.bartOrdinal)$sample))
+  if (asksAtTest(object, sample)) {
+    return(atTestRead(extract.bartOrdinal, environment()))
+  }
 
   if (type == "loglik") {
     if (sample == "test") {
@@ -4111,6 +4132,9 @@ fitted.bartOrdinal <- function(
     )
   )
   warnUnusedDots(list(...), "fitted", "bartOrdinal")
+  if (asksAtTest(object, sample)) {
+    return(atTestRead(fitted.bartOrdinal, environment(), first = TRUE))
+  }
   refuseClassCiLevel(type, ci.level)
   # a training-side quantity pads back to the caller's own row count through
   # whatever the fit's na.action recorded; the test side never lost a row
@@ -4429,6 +4453,9 @@ extract.bartNegbin <- function(
   }
 
   sample <- validateSample(sample, eval(formals(extract.bartNegbin)$sample))
+  if (asksAtTest(object, sample)) {
+    return(atTestRead(extract.bartNegbin, environment()))
+  }
 
   if (type == "loglik" && sample == "test") {
     stop("cannot extract a test sample log-likelihood; no test response exists")
@@ -4529,6 +4556,9 @@ fitted.bartNegbin <- function(
     )
   )
   warnUnusedDots(list(...), "fitted", "bartNegbin")
+  if (asksAtTest(object, sample)) {
+    return(atTestRead(fitted.bartNegbin, environment(), first = TRUE))
+  }
   if (sample == "test" && is.null(object$yhat.test)) {
     stop(
       "this nbinom fit carries no test channel; refit with 'test' to report ",
@@ -5356,6 +5386,9 @@ extract.bartHurdle <- function(
   }
 
   sample <- validateSample(sample, eval(formals(extract.bartHurdle)$sample))
+  if (asksAtTest(object, sample)) {
+    return(atTestRead(extract.bartHurdle, environment()))
+  }
   if (type == "loglik" && sample == "test") {
     stop("cannot extract a test sample log-likelihood; no test response exists")
   }
@@ -5434,6 +5467,9 @@ fitted.bartHurdle <- function(
     )
   )
   warnUnusedDots(list(...), "fitted", "bartHurdle")
+  if (asksAtTest(object, sample)) {
+    return(atTestRead(fitted.bartHurdle, environment(), first = TRUE))
+  }
   draws <- extract(object, type = type, sample = sample, combineChains = TRUE)
   # the training rows pad back to the caller's own row count through whatever
   # the fit's na.action recorded; the test rows are all the caller's

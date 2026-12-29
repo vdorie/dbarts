@@ -200,8 +200,8 @@ Resolution (R, one internal function every door calls):
    alike (dec-B677, dec-B678). A fit's training rows come from its stored predictors and terms where that suffices:
    a constant setting of a variable held only through a transformed column (`log(x)`, `poly(x, 2)`, `ns(x, 4)`) is
    rebuilt from the stored terms' `predvars` with no raw data. Raw data are needed only where an expression reads a
-   variable the fit holds only through a transformed column; then they come from the stored call as pdbart recovers
-   them ([`pdbart.trainingRows`](../../R/partialDependence.R), dec-B219), refused with "give the rows as at(...,
+   variable the fit holds only through a transformed column; then they come from the stored call
+   ([`atFitReader`](../../R/at.R), dec-B219), refused with "give the rows as at(...,
    data = )" where that fails. A sampler's are its current predictor columns (P10).
 2. Evaluation, argument by argument in order (dec-B909), in a mask holding the base rows' variables, over the values kept when at() was written (dec-B941). A value that is a list (not a data frame)
    is settings (P1): each element one setting, of length 1 or one per base row. Any other value is one setting, of

@@ -430,23 +430,65 @@ byAt <- sampler(transformed, at(w = 2))
 expect_equal(testRows(byAt)[, "log(w)"], rep(log(2), n))
 byAt$setPredictor(rev(d$x), "x", forceUpdate = TRUE)
 expect_identical(testRows(byAt)[, "x"], rev(d$x))
-# at the data's own values it is made, and the first change of a predictor stops
-byAt <- sampler(transformed, at(w = 2 * w))
-expect_equal(testRows(byAt)[, "log(w)"], log(2 * d$w))
-rows <- testRows(byAt)
+# at the data's own values it is made, and it stands until a column made of the
+# variable changes, which stops
+rowsBy <- function(data) {
+  testRows(sampler(transformed, data[c("w", "x", "z")]))
+}
+present <- function(sampler) {
+  as.vector(dbarts:::dataPredictors(sampler$data)[, "x"])
+}
 for (force in list(TRUE, "partial")) {
+  byAt <- sampler(transformed, at(w = 2 * w))
+  expect_equal(testRows(byAt)[, "log(w)"], log(2 * d$w))
+  for (x in list(rev(d$x), d$x)) {
+    byAt$setPredictor(x, "x", forceUpdate = force)
+    x <- present(byAt)
+    expect_equal(testRows(byAt), rowsBy(transform(d, w = 2 * w, x = x)))
+  }
+  rows <- testRows(byAt)
+  held <- as.matrix(dbarts:::dataPredictors(byAt$data))
   expect_error(
-    byAt$setPredictor(rev(d$x), "x", forceUpdate = force),
+    byAt$setPredictor(rev(log(d$w)), "log(w)", forceUpdate = force),
     paste(
       "'log(w)', so it cannot make the test rows from the new predictors;",
       "give them first as $setTestPredictor(at(..., data = ))"
     ),
     fixed = TRUE
   )
+  expect_identical(as.matrix(dbarts:::dataPredictors(byAt$data)), held)
+  expect_identical(testRows(byAt), rows)
 }
-expect_identical(as.vector(dbarts:::dataPredictors(byAt$data)[, "x"]), d$x)
-expect_identical(testRows(byAt), rows)
 expect_identical(dim(byAt$run()$test), c(n, 1L, 4L, 2L))
+# one read by no term is not lost by any change, nor one from outside the data
+# while its column stays
+byAt <- sampler(transformed, at(z = as.integer(o > 0)))
+byAt$setPredictor(rev(log(d$w)), "log(w)", forceUpdate = TRUE)
+expect_equal(
+  testRows(byAt),
+  rowsBy(transform(d, w = rev(w), z = as.integer(o > 0)))
+)
+outside <- d$w
+byAt <- sampler(y ~ log(outside) + x + z, at(outside = 2 * outside))
+byAt$setPredictor(rev(d$x), "x", forceUpdate = TRUE)
+expect_equal(testRows(byAt)[, 1L], log(2 * d$w), check.attributes = FALSE)
+expect_identical(as.vector(testRows(byAt)[, "x"]), rev(d$x))
+# and in two samplers together
+byAt <- sampler(transformed, at(w = 2 * w))
+other <- sampler(y ~ x + z, at(z = 1))
+updatePredictorPerObservationJointly(list(byAt, other), rev(d$x), "x")
+expect_equal(testRows(byAt), rowsBy(transform(d, w = 2 * w, x = present(byAt))))
+other <- sampler(transformed, at(z = 1))
+held <- lapply(list(byAt, other), function(s) as.matrix(testRows(s)))
+expect_error(
+  updatePredictorPerObservationJointly(list(other, byAt), rev(d$w), "log(w)"),
+  "needs the values of 'w'"
+)
+expect_identical(
+  lapply(list(byAt, other), function(s) as.matrix(testRows(s))),
+  held
+)
+byAt <- sampler(transformed, at(w = 2 * w))
 byAt$setTestPredictor(at(w = 2 * w, data = d))
 expect_silent(byAt$setPredictor(rev(d$x), "x", forceUpdate = TRUE))
 expect_error(
