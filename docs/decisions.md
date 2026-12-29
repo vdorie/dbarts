@@ -7135,7 +7135,7 @@ Board item several-forests-test-rows; branch numeric-test-bases; under [dec-B112
 4. `basis.test` where the sampler has no test rows stops. The alternative was to pass over it in silence.
 5. At `at()` rows the values stay after `$setPredictor()` while there are as many settings. With another number nothing says what they are, and the call stops and changes nothing, except a change made row by row, which can leave the sampler with the new predictors and no test rows, and says so. The alternative was to change the predictors and leave the sampler with no test rows, as the per-row update has to.
 6. The message at creation serves `dbarts()` and `bart()`, which share the code: it says to leave out `test` and names the call for each, for `bart()` with `keepTrees = TRUE`. The two setters say "with 'bases ='", as `$predict()` does. The alternative was a message for each of the two.
-Record: man/dbartsSampler-class.Rd, docs/plans/several-forests-rows.md (Landing), docs/design/at.md; scratch/several-forests-rows/build/ledger.md (calls 44 to 49); scratch/test-at-link-review/report.md. See also: [dec-B1115], [dec-B1122], [dec-A764]. Marked: blank. [dec-A766]
+Record: man/dbartsSampler-class.Rd, docs/design/at.md; scratch/several-forests-rows/build/ledger.md (calls 44 to 49); scratch/test-at-link-review/report.md. See also: [dec-B1115], [dec-B1122], [dec-A764]. Marked: blank. [dec-A766]
 
 ## B. Decisions with maintainer evidence
 
