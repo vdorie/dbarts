@@ -132,7 +132,9 @@ After `$setPredictor` and the per-observation update, the test rows are the chan
 training rows under the same settings ([`followedSet`](../../R/atTest.R)). An
 expression is evaluated again only where a variable it reads has changed, so one
 that draws random numbers does not move the user's stream. The rows keep the
-weights they had.
+weights they had, or, where the number of settings has changed, take the training
+rows' again; a hazard fit's rows, one for each subject and period, cannot, and keep
+them.
 
 - `$setPredictor` makes the test rows of the proposed predictors first, so where
   an expression fails nothing has changed. An update that the trees then refuse

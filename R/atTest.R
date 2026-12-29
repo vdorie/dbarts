@@ -327,9 +327,9 @@ samplerAtSet <- function(
   set
 }
 
-## Puts a test set in a sampler, with its offset and its weights, or where it
-## 'keeps' them the weights that the test rows have, and what is recorded of how
-## their offset was given.
+## Puts a test set in a sampler, with its offset and its weights, if the test
+## rows have any, and where it 'keeps' it, what is recorded of how their offset
+## was given.
 putAtSet <- function(sampler, set, keeps = FALSE) {
   ptr <- samplerPointer(sampler)
   offset <- set$offset
@@ -340,7 +340,7 @@ putAtSet <- function(sampler, set, keeps = FALSE) {
       bartcoreSamplerSetCategoryTestOffset(sampler, NULL)
     }
     data <- currentData(sampler)
-    if (!keeps && !is.null(data@weights.test)) {
+    if (!is.null(data@weights.test)) {
       data <- putSlot(data, "weights.test", set$weights)
     }
     installTestSet(
@@ -429,9 +429,10 @@ refuseLostColumn <- function(sampler, before, x, column) {
 ## The test set that a sampler's at() rows, followedAt()'s 'before', are at the
 ## training rows of 'data', which keep no value of a variable that changed
 ## (withoutChangedValues); NULL where those are what they were. Only the
-## expressions that read a variable changed since are evaluated, and the rows
-## keep the weights they had, and the offset where it does not follow the
-## training rows' (keptAtOffset).
+## expressions that read a variable changed since are evaluated. The rows keep
+## the weights they had while the settings are as many, and the offset where it
+## does not follow the training rows' (keptAtOffset). A hazard fit's always keep
+## their weights: its training rows are not the subjects its test rows are of.
 followedSet <- function(sampler, before, data) {
   if (is.null(before) || sameHeldPredictors(NULL, before$data, data)) {
     return(NULL)
@@ -441,10 +442,13 @@ followedSet <- function(sampler, before, data) {
     vapply(names, sameHeldPredictors, NA, before$data, data)
   }
   reads <- unique(as.character(unlist(record$settings$reads)))
+  weights <- before$data@weights.test
+  isHazard <- !is.null(record$periods)
   set <- samplerAtSet(
     sampler,
     data,
     record$at,
+    weights = if (!is.null(weights) && !isHazard) dataWeights(data),
     offset.test = if (!followsOffset(record)) list(NULL),
     periods = record$periods,
     forests = withoutTraining(before$forests),
@@ -453,8 +457,12 @@ followedSet <- function(sampler, before, data) {
     changed = reads[!isSame(reads)]
   )
   set$record$offset <- record$offset
+  V <- length(set$record$labels)
+  if (isHazard || V == length(record$labels)) {
+    set$weights <- weights
+  }
   if (!followsOffset(record)) {
-    set$offset <- keptAtOffset(before$data, length(set$record$labels))
+    set$offset <- keptAtOffset(before$data, V)
   }
   set
 }

@@ -762,3 +762,32 @@ if (requireNamespace("survival", quietly = TRUE)) {
     ]
   )
 }
+
+# where new predictors change the number of settings, the test rows' weights are
+# the training rows' again; while it stays, they are what they were
+levelled <- transform(d, v = rep(1:2, n / 2L))
+sampler <- dbarts::dbarts(
+  y ~ x + v,
+  levelled,
+  dbarts::at(v = as.list(unique(v))),
+  weights = w,
+  control = control(),
+  n.trees = 3L
+)
+sampler$setWeights(2 * d$w)
+sampler$setPredictor(rev(levelled$v), column = "v")
+expect_equal(sampler$data@weights.test, rep(d$w, 2L))
+sampler$setPredictor(rep(1:3, n / 3L), column = "v")
+expect_true(validObject(sampler$data))
+expect_equal(sampler$data@weights.test, rep(2 * d$w, 3L))
+# weights that a setting changes are made from its rows
+sampler <- dbarts::dbarts(
+  y ~ x + v,
+  levelled,
+  dbarts::at(w = 5, v = as.list(unique(v))),
+  weights = w,
+  control = control(),
+  n.trees = 3L
+)
+sampler$setPredictor(rep(1:3, n / 3L), column = "v")
+expect_equal(sampler$data@weights.test, rep(5, 3L * n))
