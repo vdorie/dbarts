@@ -1,10 +1,10 @@
 ## Test rows stated as other rows with some variables changed, at(z = 1 - z).
 ##
 ## An at() object holds expressions and no rows. A door that takes rows, predict
-## or a fit's 'test', finds the rows the changes are to (atBase), evaluates the
-## expressions in them (evaluateAt), which gives the settings, and makes the
-## stacked rows, every base row at the first setting, then at the second
-## (stackAtRows). Those go to the door's ordinary code, and its result is given
+## or a fit's 'test', finds the rows the changes are to (atBaseOfData) and
+## evaluates the expressions in them (evaluateAt), which gives the settings. It
+## makes the stacked rows, every base row at the first setting, then at the
+## second (stackAtRows). Those go to its ordinary code, and its result is given
 ## a margin for the settings, the last (atSettingsMargin).
 
 at <- function(..., data = NULL) {

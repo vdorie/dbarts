@@ -3227,7 +3227,7 @@ restoreTestSet <- function(sampler, ptr) {
 # into 'data', the data the sampler holds. An 'offset.test' given goes in with
 # them; left out, the engine keeps the one it has, or none where the rows are
 # removed. 'record' says what the rows are of an at() object, where they are
-# (atRecord).
+# (dataAt).
 installTestSet <- function(
   sampler,
   ptr,
