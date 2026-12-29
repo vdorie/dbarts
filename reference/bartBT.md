@@ -1478,7 +1478,8 @@ quantiles for its credible band, as in ‘Examples’.
 hazard fit this differs from every other `type`, for which `newdata` has
 one row for each subject and period, with a `period` column, and which
 gives results for those rows; for `type = "survival"` leave `period`
-out, since rows that have it are refused, unless the fit's own
+out: each row then has a curve, and a column `period` is not used, which
+a warning says, unless the fit's own
 [`offset()`](https://rdrr.io/r/stats/offset.html) term, `offset`
 argument or basis reads a variable of that name. Such a fit takes every
 row for a subject, so rows for each subject and period give it a curve
@@ -1622,7 +1623,7 @@ bartFit <- bartBT(x, y)
 #> iteration: 800 (of 1000)
 #> iteration: 900 (of 1000)
 #> iteration: 1000 (of 1000)
-#> total seconds in loop: 0.115755
+#> total seconds in loop: 0.165210
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 2 2 3 2 2 2 2 2 2 1 2 2 2 3 2 3 3 

@@ -206,8 +206,6 @@ The constructor is not exported: it resolves by bare name inside the
 <li><p>A formula held in a variable, <code>b &lt;- ~ w</code> and then
         <code>forest(basis = b)</code>, is read the same way, when <code>forest()</code>
         is called, and is left as you made it.</p></li>
-<li><p><code><a href="https://rdrr.io/r/base/cbind.html" class="external-link">cbind()</a></code> is refused: write its one column alone, or give
-        each column a forest of its own.</p></li>
 </ul><p>The rest of this item is the detail of each.</p>
 <p><strong>What it does.</strong> With a basis of columns
     \(B_1, \ldots, B_K\) the forest \(f\) enters the fit
@@ -311,12 +309,7 @@ The constructor is not exported: it resolves by bare name inside the
     <code>I(dose * age)</code> a forest each for all three); a term multiplied or divided by a number (write
     <code>I(dose / 30)</code>); <code>-</code> between terms, other than <code>- 1</code>;
     <code>^</code>, <code>/</code>, <code>%in%</code> and <code>|</code> between terms; <code>.</code>;
-    an <code><a href="https://rdrr.io/r/stats/offset.html" class="external-link">offset()</a></code>; <code><a href="https://rdrr.io/r/base/cbind.html" class="external-link">cbind()</a></code> (write its one column alone, or give
-    each column a forest of its own); and a term that
-    calls one of <code>normal</code>, <code>fixed</code>, <code>student</code>, <code>cauchy</code>,
-    <code>linear</code>, <code>cgm</code>, <code>dart</code>, <code>chisq</code>,
-    <code>chi</code>, <code>invchi</code>, <code>forest</code> or <code>varianceForest</code>, since
-    a prior is not stated on a term of a basis.</p>
+    and an <code><a href="https://rdrr.io/r/stats/offset.html" class="external-link">offset()</a></code>.</p>
 <p><strong>Names of the columns.</strong> They are named as
     <code>coef(lm(y ~ 0 + &lt;basis&gt;))</code> names them: <code>dose</code>;
     <code>factor(z)0</code>, <code>factor(z)1</code>; and, for a basis of several
@@ -346,10 +339,15 @@ The constructor is not exported: it resolves by bare name inside the
     evaluated once, for the fit, and the basis is given the same rows in the
     same order, less those the <code>na.action</code> drops. So with
     <code>data = d[sample(nrow(d)), ]</code> or <code>subset = sample(n, 100)</code> the
-    basis has the rows the fit has. <code><a href="https://rdrr.io/r/base/scale.html" class="external-link">scale()</a></code>, <code><a href="https://rdrr.io/r/stats/poly.html" class="external-link">poly()</a></code> and anything
-    else a term computes across rows, <code>I(age - mean(age))</code> among it, are
-    computed on every row of <code>data</code>, as in <code>lm</code>, whatever
-    <code>subset</code> keeps. A level of a factor that no kept row has gives no
+    basis has the rows the fit has. What <code><a href="https://rdrr.io/r/base/scale.html" class="external-link">scale()</a></code>, <code><a href="https://rdrr.io/r/stats/poly.html" class="external-link">poly()</a></code>,
+    <code>ns()</code> and <code>bs()</code> compute across rows is computed on every row of
+    <code>data</code>, as in <code>lm</code>, whatever <code>subset</code> keeps. Any other basis
+    whose value in a row depends on the other rows, such as
+    <code>I(age - mean(age))</code> or <code>factor(dose &gt; median(dose))</code>, is an error,
+    since <code>predict</code> would give new rows other values than the fitted rows
+    had: add it to <code>data</code> as a column. To find such a basis, each is
+    computed again on two parts of the rows; that finds most of them, not
+    every one. A level of a factor that no kept row has gives no
     column. Refused are a missing value in a row the fit keeps, where
     <code>lm</code> would drop the row; a factor, a character column or a logical
     column with one level on the rows kept; and a numeric column that is zero
@@ -357,15 +355,12 @@ The constructor is not exported: it resolves by bare name inside the
 <p><strong>New rows.</strong> <code>predict</code> builds the basis again from the new
     rows, as <code>predict</code> does for <code>lm</code>. Taken from the fitted rows
     are the center, scale and knots of <code><a href="https://rdrr.io/r/base/scale.html" class="external-link">scale()</a></code>, <code><a href="https://rdrr.io/r/stats/poly.html" class="external-link">poly()</a></code>,
-    <code>ns()</code> and <code>bs()</code>, and the levels of a factor. Everything else
-    is computed again on the rows given: <code>I(age - mean(age))</code> uses the
-    mean of the new rows, and <code>factor(dose &gt; median(dose))</code> their
-    median; see
-    <code><a href="https://rdrr.io/r/stats/makepredictcall.html" class="external-link">SafePrediction</a></code>. A variable outside
+    <code>ns()</code> and <code>bs()</code>, and the levels of a factor. A variable outside
     <code>data</code> that holds one number, <code>k</code> in <code>I(dose * k)</code>, keeps
     its value from the fit, and so do a table that a column looks up,
     <code>rate[g]</code>, and a function of your own, which is run on the new rows and
-    what it returns is used. An option, and a variable that
+    what it returns is used, unless that is one value for each fitted row
+    whatever rows it is given, which is an error. An option, and a variable that
     your function finds outside itself, are read when <code>predict</code> is
     called. Every column of <code>data</code> the basis
     names must be among the new rows, and so must a variable that is not a
@@ -977,7 +972,7 @@ The constructor is not exported: it resolves by bare name inside the
 <span class="r-out co"><span class="r-pr">#&gt;</span>   2 scale(w): numeric basis, mean 0, sd 1, range -2.666 to 1.923; sd 1.139 per unit, 1.139 per sd (default)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   trees: 10, 10; 20 in all</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Running mcmc loop:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.000379</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> total seconds in loop: 0.000550</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Tree sizes, last iteration:</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 3 2 2 2 3 2 2 3 3 2 </span>

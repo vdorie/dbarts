@@ -281,7 +281,10 @@ nobs(object, ...)
   values as `bases`. For the fit's own rows with some variables changed,
   write [`at`](https://vdorie.github.io/dbarts/reference/at.md), as in
   `test = at(z = 1 - z)`; the fit's test results then have one more
-  dimension, the settings.
+  dimension, the settings. With a formula, `test` is an ordinary
+  argument: a name in it is a variable where the call is made. Where
+  there is none of that name, or it is a function, it is looked for in
+  `data` and beside the formula.
 
 - subset:
 
@@ -383,20 +386,20 @@ nobs(object, ...)
   that holds a 0 (both give `NA` there), and on a gaussian, Student-t or
   aft fit with `predict` given the test weights. A test frame that lacks
   a column the `weights` expression names, any test frame where the
-  weights are the training rows' alone, such as `d$w` or `w[1:n]`, and
-  the matrix interface, whose test rows carry no weights, read every
-  test row at weight 1, and the fit says nothing. Asking `"ppd"` draws
-  at such rows is what warns, once per call, that ‘predictive draws at
-  rows with no weights assume weight 1’: `extract` and `fitted` at the
-  test rows, and `predict` given no `weights` at `newdata` whose columns
-  lack those the fit's weights named. Where the weights were given by
-  name, a column of the data or a variable outside them, the warning
-  adds the column to put in `test` or `newdata` (for `test`, only where
-  the weights name a single column; for `newdata`, the columns it
-  lacks); `"ev"` and the other types, an unweighted fit, the training
-  rows, and a fit whose draw does not read a row's weight as a precision
-  never warn: a probit, logistic, ordinal, nbinom, multinomial, binary
-  `rbart_vi` or hurdle fit, and a gaussian fit with
+  weights are the training rows' alone, such as `d$w`, `w[1:n]` or
+  `w / mean(w)`, and the matrix interface, whose test rows carry no
+  weights, read every test row at weight 1, and the fit says nothing.
+  Asking `"ppd"` draws at such rows is what warns, once per call, that
+  ‘predictive draws at rows with no weights assume weight 1’: `extract`
+  and `fitted` at the test rows, and `predict` given no `weights` at
+  `newdata` whose columns lack those the fit's weights named. Where the
+  weights were given by name, a column of the data or a variable outside
+  them, the warning adds the column to put in `test` or `newdata` (for
+  `test`, only where the weights name a single column; for `newdata`,
+  the columns it lacks); `"ev"` and the other types, an unweighted fit,
+  the training rows, and a fit whose draw does not read a row's weight
+  as a precision never warn: a probit, logistic, ordinal, nbinom,
+  multinomial, binary `rbart_vi` or hurdle fit, and a gaussian fit with
   `weights.type = "frequency"`, where a weight counts copies of a row or
   trials or marks the row in or out.
 
@@ -431,24 +434,24 @@ nobs(object, ...)
   vector), or from a variable outside them, and `predict` is given
   `newdata` that hold columns of those names and no `weights`, the
   column is read from `newdata` alone, never from the calling
-  environment (an expression is worked out again on the new rows, so
-  `w / mean(w)` uses their mean, but one whose values are the training
-  rows' alone, such as `w[1:n]`, is not read), and means what the fit's
-  weights do, as a test sample's do: a precision on a gaussian or
-  Student-t fit, so `predict(fit, d, type = "ppd")` on the training
-  frame `d` equals the same call with `weights = d$w`; one new
-  observation on the other families, a binomial fit still drawing at the
-  trials its response columns give; and a weight of 0, or a missing one
-  under `na.pass`, gives `NA` draws with no warning, every other draw
-  unchanged. A missing weight in the column is answered by `na.action`
-  as a missing `weights` is. `newdata` without the column, and a fit
-  whose weights are the training rows' alone, draw as with no `weights`:
-  at weight 1, a binomial fit at the trials its response columns give
-  where `newdata` carry them. The column is checked by the fit's rule,
-  as a test sample's weights are, and must be numeric. A test frame's
-  weights column holding a missing value is refused at fit time, naming
-  the rows and saying to fill them, drop them from `test`, or give
-  `predict` the rows with `na.action = na.pass`.
+  environment (an expression is worked out again on the new rows, but
+  one whose values are the training rows' alone, such as `w[1:n]` or
+  `w / mean(w)`, is not read), and means what the fit's weights do, as a
+  test sample's do: a precision on a gaussian or Student-t fit, so
+  `predict(fit, d, type = "ppd")` on the training frame `d` equals the
+  same call with `weights = d$w`; one new observation on the other
+  families, a binomial fit still drawing at the trials its response
+  columns give; and a weight of 0, or a missing one under `na.pass`,
+  gives `NA` draws with no warning, every other draw unchanged. A
+  missing weight in the column is answered by `na.action` as a missing
+  `weights` is. `newdata` without the column, and a fit whose weights
+  are the training rows' alone, draw as with no `weights`: at weight 1,
+  a binomial fit at the trials its response columns give where `newdata`
+  carry them. The column is checked by the fit's rule, as a test
+  sample's weights are, and must be numeric. A test frame's weights
+  column holding a missing value is refused at fit time, naming the rows
+  and saying to fill them, drop them from `test`, or give `predict` the
+  rows with `na.action = na.pass`.
 
   A function of your own in the fit's `weights` is run once on the new
   rows and what it returns is used, even where it reads the training
@@ -552,15 +555,16 @@ nobs(object, ...)
   not a column of the data, `d$o` included, holds one value for each
   training row, however many rows `test` has, so the call stops and asks
   for `offset.test`: give the values for the test rows, or write
-  `offset.test = offset` where they are the training rows.
-  `offset.test = NULL` is no test offset. Given explicitly, it is
-  likewise a scalar or one value per test row, a bare name is looked up
-  in `test` before `data`, and `offset` named in it is the argument's
-  own value, the formula's
-  [`offset()`](https://rdrr.io/r/stats/offset.html) terms being
-  evaluated on `test` and added to it. A sampler kept from the fit
-  changes the two separately (see ‘Test offset after creation’ in
-  [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md)).
+  `offset.test = offset` where they are the training rows. An expression
+  whose value in a row depends on the other rows, such as `x - mean(x)`,
+  is the training rows' alone too. `offset.test = NULL` is no test
+  offset. Given explicitly, it is likewise a scalar or one value per
+  test row, a bare name is looked up in `test`, then in `data`, then
+  where the call is made, and `offset` named in it is the argument's own
+  value, the formula's [`offset()`](https://rdrr.io/r/stats/offset.html)
+  terms being evaluated on `test` and added to it. A sampler kept from
+  the fit changes the two separately (see ‘Test offset after creation’
+  in [`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md)).
 
 - na.action:
 
@@ -1812,41 +1816,15 @@ nobs(object, ...)
   column. A variable that is part of a list, `rates$v`, has no name that
   a column could have, so make it a column of the data before fitting.
   The call also stops where a term makes values for the training rows
-  itself, as `x + rep(0:1, each = 30)` does, or uses the global
-  environment as a whole, as `with(globalenv(), k)` does. `test` is read
-  the same way. For the training rows leave `newdata` out.
+  itself, as `x + rep(0:1, each = 30)` does. `test` is read the same
+  way. For the training rows leave `newdata` out.
 
-  A term is judged by what it does on the training rows. In
-  `ifelse(is.na(x), v, x)`, a `v` with a value for each training row is
-  not used if none of them has a missing `x`. The call then stops only
-  at new rows that have a missing `x` and no `v`. The same is true of a
-  list or a model fit that has such values in it, even where the term
-  takes one number from it, as `coef(fit)[1]` does. Make that number a
-  variable of its own before fitting: `slope <- coef(fit)[1]`.
+  New rows need every variable that a term names, whether or not a row
+  uses it: `ifelse(is.na(x), v, x)` needs `v` even where no `x` is
+  missing.
 
-  In these cases new rows can get the training rows' values without an
-  error:
-
-  - a longer vector that has them in it, `vv[seq_along(x)]` with
-    `vv <- c(v, v)`;
-
-  - values split or put in another shape before the fit, `s[[1]]` with
-    `s <- split(v, g)`;
-
-  - fewer values than rows, `x * c(1, 2)`, which are repeated from the
-    first new row on;
-
-  - a column of an attached table read with `pos`,
-    `get("v", pos = "rates")`;
-
-  - a variable whose name is made by a function, `get(tolower("V"))`, or
-    an option whose name is in a variable, `options(name)`;
-
-  - a variable that a function you wrote is given, `f(x, v)`, or reads
-    by itself. The function is run on the new rows and what it returns
-    is used, as in [`lm`](https://rdrr.io/r/stats/lm.html), in
-    `weights`, in a forest's `basis` and in the formulas of stan4bart
-    and bartCause. Make the variable a column of the data.
+  In `weights`, a function you wrote is run on the new rows and what it
+  returns is used, whatever variables of yours it is given or reads.
 
   Without `newdata` (or with `NULL`), `predict` returns each `type` at
   the training rows from the draws the fit stored, as `extract` with
@@ -2045,8 +2023,7 @@ predictors in a list (see
 item). A
 [`forest()`](https://vdorie.github.io/dbarts/reference/forest.md) is not
 crossed with another term: `z:forest(x1 + x2)` and `z * forest(x1 + x2)`
-are refused, the message giving the term to write,
-`forest(x1 + x2, basis = z)`.
+are refused; write `forest(x1 + x2, basis = z)`.
 
 The forest with no `basis` is the forest with no multiplier, and takes
 `bart`'s own leaf prior and `k` as a single forest does, whatever stands
@@ -2178,12 +2155,12 @@ and say so. See ‘Value’ below, and
 `lm`: a call to [`scale()`](https://rdrr.io/r/base/scale.html),
 [`poly()`](https://rdrr.io/r/stats/poly.html), `ns()` or `bs()` is
 centered, scaled or spanned by what it computed on the fitted rows,
-which are every row of `data` whatever `subset` keeps. Arithmetic inside
-[`I()`](https://rdrr.io/r/base/AsIs.html), such as `I(w - mean(w))`, is
-evaluated on the rows given to `predict`, as `lm` evaluates it, and is
-not refused; see
-[`SafePrediction`](https://rdrr.io/r/stats/makepredictcall.html). For a
-variable of yours that the basis uses, see “New rows” in
+which are every row of `data` whatever `subset` keeps. A basis whose
+value in a row depends on the other rows in another way, such as
+`I(w - mean(w))`, is an error, as it is for a predictor (see
+[`dbarts`](https://vdorie.github.io/dbarts/reference/dbarts.md)'s
+`formula` item). For a variable of yours that the basis uses, see “New
+rows” in
 [`forest`](https://vdorie.github.io/dbarts/reference/forest.md). So
 `forest(x1 + x2, basis = scale(w))` standardizes a multiplier by the
 fitted rows' mean and sd. A factor level the fit did not have is refused
@@ -2856,7 +2833,7 @@ fit.logit <- bart(y.bin ~ x.bin, family = "logistic",
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000878
+#> total seconds in loop: 0.001137
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 3 2 2 1 3 3 3 2 1 2 2 3 2 3 
@@ -2893,7 +2870,7 @@ fit.shallow <- bart(y.bin ~ x.bin, power = 3, base = 0.5,
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000496
+#> total seconds in loop: 0.000659
 #> 
 #> Tree sizes, last iteration:
 #> [1] 1 2 2 1 1 2 3 1 3 1 1 1 1 1 1 2 1 1 
@@ -2928,7 +2905,7 @@ fit.dart <- bart(y.bin ~ x.bin, split.probs = dart(),
 #> Number of cutoffs: (var: number of possible c):
 #> (1: 59) (2: 59) 
 #> Running mcmc loop:
-#> total seconds in loop: 0.000761
+#> total seconds in loop: 0.001020
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 1 2 2 2 3 2 2 3 2 2 3 2 2 2 2 2 1 
@@ -2982,7 +2959,7 @@ fit.bcf <- bart(y ~ forest(x1 + x2) + forest(x1 + x2, basis = factor(z)),
 #>   2 factor(z): factor basis, 2 levels; sd 0.899 between the two levels (default)
 #>   trees: 10, 50; 60 in all
 #> Running mcmc loop:
-#> total seconds in loop: 0.001186
+#> total seconds in loop: 0.001548
 #> 
 #> Tree sizes, last iteration:
 #> [1] 2 2 2 2 2 3 3 2 4 3 

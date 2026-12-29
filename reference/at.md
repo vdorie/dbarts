@@ -135,11 +135,14 @@ second. It is an error if the `na.action` would leave rows out, as
 
 An offset written in terms of columns, and weights so written, are
 worked out again on the changed rows, as `predict` does for new rows.
-Other values, one for each training row, stay with their rows. With
-`data` they belong to other rows, and an offset has to be given. The
-groups of an
-[`rbart_vi`](https://vdorie.github.io/dbarts/reference/rbart.md) fit are
-then read from `data` too, or given as `group.by`.
+Other values, one for each training row, stay with their rows. An
+expression that depends on the other rows, such as
+`log(e) - mean(log(e))`, has such values too: when `at` sets a variable
+in it, it is an error unless you give an `offset`, and for weights the
+draws of `type = "ppd"` are at weight 1, with a warning. With `data`
+they belong to other rows, and an offset has to be given. The groups of
+an [`rbart_vi`](https://vdorie.github.io/dbarts/reference/rbart.md) fit
+are then read from `data` too, or given as `group.by`.
 
 An `offset`, `offset.test` or `weights` given along with `at` is one
 number, one for each row that is changed, the same in every setting, or

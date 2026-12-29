@@ -42,8 +42,17 @@ dbarts(
   [`scale()`](https://rdrr.io/r/base/scale.html) is rebuilt on `test`
   and on `predict`'s `newdata` from the training values, as
   [`predict.lm`](https://rdrr.io/r/stats/predict.lm.html) rebuilds it.
-  For a variable of the formula that is not a column of `data`, see
-  `newdata` in
+  Any other term whose value in a row depends on the other rows, such as
+  `cut(x, 4)`, `rank(x)` or `I(x - mean(x))`, is an error, since new
+  rows would be given other values than the training rows were: add it
+  to `data` as a column, or, for a center and scale, use `scale(x)`. To
+  find such terms, each term is computed again on two parts of the rows;
+  that finds most of them, not every one. An
+  [`offset()`](https://rdrr.io/r/stats/offset.html) term of this kind
+  fits, as such an `offset` does, but has no value for new rows; nor has
+  a term that takes a value for each training row from somewhere else,
+  such as `rates$v` or `with(rates, v)`. For a variable of the formula
+  that is not a column of `data`, see `newdata` in
   [`bart`](https://vdorie.github.io/dbarts/reference/bart.md). A fit
   stores its terms, and the `offset` expression, without an environment,
   so it carries no frame of the function that made it. A formula calling
@@ -111,16 +120,21 @@ dbarts(
   warning. For the training rows with some variables changed, write
   [`at`](https://vdorie.github.io/dbarts/reference/at.md), as in
   `test = at(z = 1 - z)`; the test rows then follow the training rows
-  when those change.
+  when those change. With a formula, `test` is an ordinary argument: a
+  name in it is a variable where the call is made. Where there is none
+  of that name, or it is a function, it is looked for in `data` and
+  beside the formula.
 
 - subset:
 
   An optional vector specifying a subset of observations to be used in
   the fitting process. Each argument that holds rows, the first
   argument, `data`, `test`, `subset`, `weights` and `offset`, is
-  evaluated once for a fit, the first argument before `data`. So an
-  expression that draws its rows, as `data = d[sample(nrow(d)), ]`,
-  `subset = sample(n, 100)` or the pair
+  evaluated once for a fit, the first argument before `data`. The terms
+  of a formula, `offset`, and `weights` that call no function of your
+  own, are computed again on two parts of the rows, to find those that
+  new rows could not have. So an expression that draws its rows, as
+  `data = d[sample(nrow(d)), ]`, `subset = sample(n, 100)` or the pair
   `dbarts(x[i <- sample(n, 100), ], y[i])`, gives the response, the
   predictors, the weights, the offset and every forest's basis the same
   rows.
@@ -170,12 +184,7 @@ dbarts(
   or a mask at creation, weights or a mask set later, and `subset` -
   differ by when the row left. Where rows are out and the rows in hold
   fewer than two distinct values of the response, every row is used
-  instead, under a warning of class `dbartsScaleFallbackWarning`. It is
-  warned about unless every weight is 0 or 1 - a vector of nothing but
-  those states which rows are in the data set, and is the membership a
-  `"probit"`, `"ordinal"` or `"nbinom"` fit takes; the same class covers
-  `weights` going unused for `test` - when the model is not specified as
-  a formula, and when `weights` names a column `test` does not carry.
+  instead, under a warning of class `dbartsScaleFallbackWarning`.
 
 - offset:
 
@@ -210,12 +219,15 @@ dbarts(
   says nothing of other rows, however many there are, so a call with a
   `test` then stops and asks for `offset.test`: give the values for the
   test rows, or write `offset.test = offset` where they are the training
-  rows. `offset.test = NULL` is no test offset. Given explicitly, it is
-  a single number or one value per row of `test`, any other length
-  refused, and a bare name is looked up in `test` before `data`. A
-  formula's [`offset()`](https://rdrr.io/r/stats/offset.html) terms are
-  evaluated on `test`, which must then be a data frame carrying their
-  variables, and added to it.
+  rows. An expression whose value in a row depends on the other rows,
+  such as `x - mean(x)`, is the training rows' alone too.
+  `offset.test = NULL` is no test offset. Given explicitly, it is a
+  single number or one value per row of `test`, any other length
+  refused, and a bare name is looked up in `test`, then in `data`, then
+  where the call is made. A formula's
+  [`offset()`](https://rdrr.io/r/stats/offset.html) terms are evaluated
+  on `test`, which must then be a data frame carrying their variables,
+  and added to it.
 
 - verbose:
 
