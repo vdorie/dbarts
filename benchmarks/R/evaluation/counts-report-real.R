@@ -55,19 +55,16 @@ scoreRow <- function(setting, e, count) {
 # probability below its upper end.
 compareOutcomes <- function(results, arm, against, facts, at) {
   rows <- lapply(facts$setting, function(name) {
-    r <- results[results$problem == name, ]
-    x <- r[r$arm == arm, ]
-    y <- r[r$arm == against, ]
-    shared <- intersect(x$rep, y$rep)
-    if (length(shared) == 0L) {
+    both <- pairedRows(results[results$problem == name, ], arm, against)
+    x <- both$x
+    y <- both$y
+    if (nrow(x) == 0L) {
       return(NULL)
     }
-    x <- x[match(shared, x$rep), ]
-    y <- y[match(shared, y$rep), ]
     testToTrain <- mean(x$tested) / mean(x$n)
     e <- splitsOver(x$logScore - y$logScore, testToTrain, at)
     data.frame(
-      scoreRow(name, e, length(shared)),
+      scoreRow(name, e, nrow(x)),
       own = mean(x$logScore),
       other = mean(y$logScore)
     )
@@ -169,25 +166,15 @@ compareReal <- function(results, pairs, facts, outcomes = nrow(facts)) {
 
 ## ------------------------------------------------------------ the wording
 
-signedTwo <- function(x) paste0(ifelse(x < 0, "-", ""), two(x))
-
-# "by .012 a count (.004 to .02)"
-byText <- function(d) sprintf("by %s a count (%s)", two(d$estimate), spanOf(d))
-
-# "from .002 worse to .004 better"
+# "difference .002 a count, -.001 to .005"
 betweenText <- function(d) {
   if (is.na(d$lo)) {
-    return("the two were alike")
+    "the two were alike"
+  } else if (is.infinite(d$lo)) {
+    "the interval has no bound"
+  } else {
+    differenceText(d, " a count")
   }
-  if (is.infinite(d$lo)) {
-    return("the interval has no bound")
-  }
-  sprintf(
-    "difference %s a count, %s to %s",
-    signedTwo(d$estimate),
-    signedTwo(d$lo),
-    signedTwo(d$hi)
-  )
 }
 
 # The real part of a pair's paragraph: the mean over the larger sources, which
@@ -242,18 +229,10 @@ besideText <- function(unlike, count) {
       if (count == 1L) "agrees" else "agree"
     ))
   }
-  each <- vapply(
-    seq_len(nrow(unlike)),
-    function(i) {
-      sprintf(
-        "%s: %s (%s)",
-        sourceResults[[unlike$setting[i]]],
-        wordText(unlike$word[i]),
-        betweenText(unlike[i, ])
-      )
-    },
-    ""
-  )
+  each <- eachRow(unlike, function(r) {
+    said <- paste0(sourceResults[[r$setting]], ": ", wordText(r$word))
+    sprintf("%s (%s)", said, betweenText(r))
+  })
   sprintf(
     "Of the %s results beside it, %s would have had another word: %s.",
     countWord(count),
@@ -269,28 +248,20 @@ countWord <- function(n) {
 
 outcomesText <- function(d, arm) {
   said <- character()
-  for (word in c("worse", "better")) {
+  for (word in intersect(c("worse", "better"), d$word)) {
     those <- d[d$word == word, ]
-    if (nrow(those) > 0L) {
-      each <- vapply(
-        seq_len(nrow(those)),
-        function(i) {
-          sprintf("%s %s", labelsOf(those$setting[i]), byText(those[i, ]))
-        },
-        ""
+    each <- eachRow(those, function(r) paste(labelsOf(r$setting), byText(r)))
+    said <- c(
+      said,
+      sprintf(
+        "%s did %s on %d of %d outcomes: %s.",
+        arm,
+        word,
+        nrow(those),
+        nrow(d),
+        paste(each, collapse = "; ")
       )
-      said <- c(
-        said,
-        sprintf(
-          "%s did %s on %d of %d outcomes: %s.",
-          arm,
-          word,
-          nrow(those),
-          nrow(d),
-          paste(each, collapse = "; ")
-        )
-      )
-    }
+    )
   }
   open <- sum(d$word == "unresolved")
   if (open > 0L) {
@@ -410,21 +381,14 @@ plotReal <- function(compared, path) {
   graphics::par(mar = c(4, 17, 2, 1))
   for (pair in compared) {
     d <- pair$outcomes
-    height <- rev(seq_len(nrow(d)))
-    ends <- unlist(d[c("estimate", "lo", "hi")])
-    graphics::plot(
-      d$estimate,
-      height,
+    plotIntervals(
+      as.matrix(d[c("estimate", "lo", "hi")]),
+      labelsOf(d$setting),
+      "log score a count; open where the rows depend on the count",
+      0.6,
       pch = ifelse(d$marked, 1L, 19L),
-      xlim = range(0, ends[is.finite(ends)]),
-      yaxt = "n",
-      ylab = "",
-      xlab = "log score a count; open where the rows depend on the count",
       main = paste(pair$arm, "less", pair$against)
     )
-    graphics::axis(2L, height, labelsOf(d$setting), las = 1L, cex.axis = 0.6)
-    graphics::abline(v = 0, col = "gray")
-    graphics::segments(d$lo, height, d$hi)
   }
 }
 

@@ -48,17 +48,23 @@ comparisonRow <- function(measure, setting, e, x, y, sets) {
   )
 }
 
-# The comparisons of one pair over `settings`, on the data sets both have in the
-# table.
+# The rows of two arms on the data sets that both have in the table, in one
+# order.
+pairedRows <- function(results, arm, against) {
+  x <- results[results$arm == arm, ]
+  y <- results[results$arm == against, ]
+  keys <- lapply(list(x, y), function(r) paste(r$problem, r$rep))
+  shared <- intersect(keys[[1L]], keys[[2L]])
+  list(x = x[match(shared, keys[[1L]]), ], y = y[match(shared, keys[[2L]]), ])
+}
+
+# The comparisons of one pair over `settings`.
 comparePair <- function(results, arm, against, settings, at) {
   rows <- lapply(settings, function(name) {
-    r <- results[results$problem == name, ]
-    x <- r[r$arm == arm, ]
-    y <- r[r$arm == against, ]
-    shared <- intersect(x$rep, y$rep)
-    x <- x[match(shared, x$rep), ]
-    y <- y[match(shared, y$rep), ]
-    sets <- length(shared)
+    both <- pairedRows(results[results$problem == name, ], arm, against)
+    x <- both$x
+    y <- both$y
+    sets <- nrow(x)
     if (sets < 2L) {
       return(NULL)
     }
@@ -93,20 +99,16 @@ comparePair <- function(results, arm, against, settings, at) {
     )
   })
   if (all(gridSettings %in% settings)) {
-    r <- results[results$problem %in% gridSettings, ]
-    key <- paste(r$problem, r$rep)
-    x <- r[r$arm == arm, ]
-    y <- r[r$arm == against, ]
-    shared <- intersect(key[r$arm == arm], key[r$arm == against])
-    x <- x[match(shared, paste(x$problem, x$rep)), ]
-    y <- y[match(shared, paste(y$problem, y$rep)), ]
-    e <- pairedOver(log(x$rmse), log(y$rmse), x$problem, at)
-    own <- meanOver(log(x$rmse), x$problem)
-    other <- meanOver(log(y$rmse), y$problem)
-    rows <- c(
-      rows,
-      list(comparisonRow("gridError", "the grid", e, own, other, nrow(x)))
-    )
+    on <- results$problem %in% gridSettings
+    both <- pairedRows(results[on, ], arm, against)
+    x <- log(both$x$rmse)
+    y <- log(both$y$rmse)
+    of <- both$x$problem
+    e <- pairedOver(x, y, of, at)
+    own <- meanOver(x, of)
+    other <- meanOver(y, of)
+    grid <- comparisonRow("gridError", "the grid", e, own, other, length(x))
+    rows <- c(rows, list(grid))
   }
   rows <- do.call(rbind, rows)
   if (!is.null(rows)) {
@@ -251,29 +253,40 @@ spanOf <- function(d, to = identity) {
   paste(two(ends[1L]), "to", two(ends[2L]))
 }
 
-signedSpan <- function(d) {
-  ends <- 100 * c(d$estimate, d$lo, d$hi)
-  ends <- paste0(ifelse(ends < 0, "-", ""), two(ends))
-  sprintf("difference %s, %s to %s", ends[1L], ends[2L], ends[3L])
+# "difference .002 a count, -.001 to .005"
+differenceText <- function(d, unit = "", scale = 1) {
+  v <- scale * c(d$estimate, d$lo, d$hi)
+  v <- paste0(ifelse(v < 0, "-", ""), two(v))
+  sprintf("difference %s%s, %s to %s", v[1L], unit, v[2L], v[3L])
+}
+
+# "by .012 a count (.004 to .02)", and in percent
+byText <- function(d) sprintf("by %s a count (%s)", two(d$estimate), spanOf(d))
+
+byPercent <- function(d) {
+  sprintf(
+    "by %s percent (%s)",
+    two(percent(d$estimate)),
+    spanOf(d, percent)
+  )
+}
+
+# What `f` writes of each row of `d`.
+eachRow <- function(d, f) {
+  vapply(seq_len(nrow(d)), function(i) f(d[i, ]), "")
 }
 
 # What was detected in one measure, setting by setting, and what the intervals
-# of the rest allow. `each` writes one setting's; `does` and `did` begin the
-# sentences of one word.
+# of the rest allow. `each` writes one setting's; `begins` has the beginning of
+# the sentence of each word, `allows` how much worse the arm may be.
 measureText <- function(d, each, begins, what, allows) {
+  if (nrow(d) == 0L) {
+    return(NULL)
+  }
   said <- character()
-  for (word in names(begins)) {
-    those <- d[d$word == word, ]
-    if (nrow(those) > 0L) {
-      parts <- vapply(
-        seq_len(nrow(those)),
-        function(i) {
-          each(those[i, ], labelsOf(those$setting[i]))
-        },
-        ""
-      )
-      said <- c(said, paste0(begins[[word]], " ", listed(parts), "."))
-    }
+  for (word in intersect(names(begins), d$word)) {
+    parts <- listed(eachRow(d[d$word == word, ], each))
+    said <- c(said, paste0(begins[[word]], " ", parts, "."))
   }
   open <- d[d$word == "unresolved", ]
   if (nrow(open) > 0L) {
@@ -289,13 +302,9 @@ measureText <- function(d, each, begins, what, allows) {
   none <- d[d$word == "none", ]
   if (nrow(none) > 0L) {
     worst <- vapply(seq_len(nrow(none)), function(i) stillWorse(none[i, ]), 0)
-    at <- which.max(worst)
+    label <- labelsOf(none$setting[which.max(worst)])
     where <- if (nrow(none) == 1L) {
-      sprintf(
-        "No difference in %s was detected in %s",
-        what,
-        labelsOf(none$setting)
-      )
+      sprintf("No difference in %s was detected in %s", what, label)
     } else if (nrow(none) == nrow(d)) {
       sprintf(
         "No difference in %s was detected in any of the %d settings",
@@ -309,12 +318,9 @@ measureText <- function(d, each, begins, what, allows) {
         what
       )
     }
-    at <- if (nrow(none) > 1L) {
-      sprintf(" (%s)", labelsOf(none$setting[at]))
-    } else {
-      ""
-    }
-    said <- c(said, paste0(where, "; ", allows(two(max(worst))), at, "."))
+    allowed <- sprintf(allows, two(max(worst)))
+    at <- if (nrow(none) > 1L) sprintf(" (%s)", label)
+    said <- c(said, paste0(where, "; ", allowed, at, "."))
   }
   said
 }
@@ -323,84 +329,53 @@ measureText <- function(d, each, begins, what, allows) {
 # better or worse, by the measures in their order.
 pairText <- function(d) {
   arm <- nameOf(d$arm[1L])
-  other <- nameOf(d$against[1L])
-  of <- function(measure) d[d$measure == measure, ]
+  own <- function(text) {
+    text[] <- paste0(arm, text)
+    text
+  }
+  say <- function(measure, ...) measureText(d[d$measure == measure, ], ...)
+  inPercent <- function(r) paste(byPercent(r), "in", labelsOf(r$setting))
+  farther <- own("'s may be up to %s points farther from 95")
   c(
-    gridText(of("gridError"), arm, other),
-    measureText(
-      of("error"),
-      function(d, label) {
-        sprintf(
-          "by %s percent (%s) in %s",
-          two(percent(d$estimate)),
-          spanOf(d, percent),
-          label
-        )
-      },
-      c(
-        better = sprintf("%s's error of f was lower", arm),
-        worse = sprintf("%s's error of f was higher", arm)
-      ),
+    gridText(d[d$measure == "gridError", ], arm, nameOf(d$against[1L])),
+    say(
       "error",
-      function(x) sprintf("%s may be up to %s percent worse", arm, x)
+      inPercent,
+      own(c(
+        better = "'s error of f was lower",
+        worse = "'s error of f was higher"
+      )),
+      "error",
+      own(" may be up to %s percent worse")
     ),
-    measureText(
-      of("cover"),
-      coverText,
-      coverBegins(arm, "intervals"),
-      "coverage",
-      function(x) {
-        sprintf("%s's may be up to %s points farther from 95", arm, x)
-      }
-    ),
-    measureText(
-      of("score"),
-      function(d, label) {
-        sprintf("by %s a count (%s) in %s", two(d$estimate), spanOf(d), label)
-      },
-      c(
-        better = sprintf("%s's log score of new counts was better", arm),
-        worse = sprintf("%s's log score of new counts was worse", arm)
-      ),
+    say("cover", coverText, coverBegins(arm, "intervals"), "coverage", farther),
+    say(
+      "score",
+      function(r) paste(byText(r), "in", labelsOf(r$setting)),
+      own(c(
+        better = "'s log score of new counts was better",
+        worse = "'s log score of new counts was worse"
+      )),
       "log score",
-      function(x) sprintf("%s may be up to %s a count worse", arm, x)
+      own(" may be up to %s a count worse")
     ),
-    if (nrow(of("ratioError")) > 0L) {
-      c(
-        measureText(
-          of("ratioError"),
-          function(d, label) {
-            sprintf(
-              "by %s percent (%s) in %s",
-              two(percent(d$estimate)),
-              spanOf(d, percent),
-              label
-            )
-          },
-          c(
-            better = sprintf(
-              "%s's error of the average rate ratio was lower",
-              arm
-            ),
-            worse = sprintf(
-              "%s's error of the average rate ratio was higher",
-              arm
-            )
-          ),
-          "the error of the average rate ratio",
-          function(x) sprintf("%s may have up to %s percent more", arm, x)
-        ),
-        measureText(
-          of("ratioCover"),
-          coverText,
-          coverBegins(arm, "intervals of the average rate ratio"),
-          "the coverage of the average rate ratio",
-          function(x) {
-            sprintf("%s's may be up to %s points farther from 95", arm, x)
-          }
-        )
-      )
-    }
+    say(
+      "ratioError",
+      inPercent,
+      own(c(
+        better = "'s error of the average rate ratio was lower",
+        worse = "'s error of the average rate ratio was higher"
+      )),
+      "the error of the average rate ratio",
+      own(" may have up to %s percent more")
+    ),
+    say(
+      "ratioCover",
+      coverText,
+      coverBegins(arm, "intervals of the average rate ratio"),
+      "the coverage of the average rate ratio",
+      farther
+    )
   )
 }
 
@@ -423,13 +398,13 @@ coverBegins <- function(arm, intervals) {
   )
 }
 
-coverText <- function(d, label) {
+coverText <- function(d) {
   sprintf(
     "in %s, covering %s percent against %s (%s)",
-    label,
+    labelsOf(d$setting),
     two(100 * d$own),
     two(100 * d$other),
-    signedSpan(d)
+    differenceText(d, scale = 100)
   )
 }
 
@@ -543,11 +518,8 @@ timeText <- function(results, arm, against) {
 }
 
 timeRatio <- function(results, arm, against) {
-  ok <- results[results$status == "ok", ]
-  key <- paste(ok$problem, ok$rep)
-  shared <- intersect(key[ok$arm == arm], key[ok$arm == against])
-  ok <- ok[key %in% shared, ]
-  sum(ok$cpu[ok$arm == arm]) / sum(ok$cpu[ok$arm == against])
+  both <- pairedRows(results[results$status == "ok", ], arm, against)
+  sum(both$x$cpu) / sum(both$y$cpu)
 }
 
 # With several candidates that were compared with each other, the one of lowest
@@ -635,6 +607,19 @@ paragraph <- function(...) {
 
 withError <- function(e, digits = 3L) {
   sprintf("%.*g (%.2g)", digits, e[["estimate"]], e[["error"]])
+}
+
+# The lines of a table by setting and arm: `f` gives a list of those of one arm
+# in one setting from its rows, the setting's label and the arm.
+linesBy <- function(results, settings, f) {
+  lines <- list()
+  for (name in settings) {
+    r <- results[results$problem == name, ]
+    for (arm in unique(r$arm)) {
+      lines <- c(lines, f(r[r$arm == arm, ], labelsOf(name), arm))
+    }
+  }
+  lines
 }
 
 # A difference as its table prints it: an error's in percent, a coverage's in
@@ -726,55 +711,40 @@ ownColumns <- list(
 
 ownTable <- function(results, settings, columns, errors = TRUE) {
   columns <- intersect(columns, names(results))
-  lines <- list()
-  for (name in settings) {
-    r <- results[results$problem == name, ]
-    for (arm in unique(r$arm)) {
-      s <- r[r$arm == arm, ]
-      cells <- vapply(
-        columns,
-        function(column) {
-          v <- s[[column]][!is.na(s[[column]])]
-          if (length(v) < 2L) {
-            ""
-          } else if (!errors) {
-            sprintf("%.4g", mean(v))
-          } else if (column %in% c("ratio.error", "gap.error")) {
-            withError(rootMeanSquareOver(v))
-          } else if (column %in% c("ratio.cover", "gap.cover")) {
-            withError(shareOver(v))
-          } else if (column == "invShape.cover") {
-            paste0(withError(meanOver(v)), ", ", length(v), " fits")
-          } else {
-            withError(meanOver(v), if (column == "logScore") 5L else 3L)
-          }
-        },
-        ""
-      )
-      if (any(nzchar(cells))) {
-        lines[[length(lines) + 1L]] <- c(labelsOf(name), arm, cells)
-      }
-    }
-  }
+  lines <- linesBy(results, settings, function(s, label, arm) {
+    cells <- vapply(
+      columns,
+      function(column) {
+        v <- s[[column]][!is.na(s[[column]])]
+        if (length(v) < 2L) {
+          ""
+        } else if (!errors) {
+          sprintf("%.4g", mean(v))
+        } else if (column %in% c("ratio.error", "gap.error")) {
+          withError(rootMeanSquareOver(v))
+        } else if (column %in% c("ratio.cover", "gap.cover")) {
+          withError(shareOver(v))
+        } else if (column == "invShape.cover") {
+          paste0(withError(meanOver(v)), ", ", length(v), " fits")
+        } else {
+          withError(meanOver(v), if (column == "logScore") 5L else 3L)
+        }
+      },
+      ""
+    )
+    if (any(nzchar(cells))) list(c(label, arm, cells))
+  })
   printLines(lines, c("setting", "arm", columns))
 }
 
 failuresTable <- function(results, settings) {
-  lines <- list()
-  for (name in settings) {
-    for (arm in unique(results$arm)) {
-      s <- results[results$problem == name & results$arm == arm, ]
-      failed <- s$status != "ok"
-      if (any(failed)) {
-        lines[[length(lines) + 1L]] <- c(
-          labelsOf(name),
-          arm,
-          sprintf("%d of %d", sum(failed), nrow(s)),
-          substr(s$status[failed][1L], 1L, 60L)
-        )
-      }
+  lines <- linesBy(results, settings, function(s, label, arm) {
+    failed <- s$status != "ok"
+    if (any(failed)) {
+      count <- sprintf("%d of %d", sum(failed), nrow(s))
+      list(c(label, arm, count, substr(s$status[failed][1L], 1L, 60L)))
     }
-  }
+  })
   if (length(lines) == 0L) {
     cat("No fit failed.\n")
   } else {
@@ -843,57 +813,59 @@ timeTable <- function(results, settings) {
 # For each kind of quantity: the median and the worst over fits, and the share
 # that misses the advice, of rows for f and of fits for the others.
 chainsTable <- function(results, settings) {
-  lines <- list()
-  for (name in settings) {
-    for (arm in unique(results$arm)) {
-      s <- results[results$problem == name & results$arm == arm, ]
-      s <- s[s$status == "ok", ]
-      for (of in c("shape", "f", "ratio", "gap")) {
-        column <- function(part) s[[paste0(of, ".", part)]]
-        if (length(column("missed")) == 0L || all(is.na(column("missed")))) {
-          next
-        }
-        if (holdsFixed(arm, of)) {
-          lines[[length(lines) + 1L]] <- c(
-            c(labelsOf(name), arm, of, "fixed"),
-            rep("", 3L)
-          )
-          next
-        }
-        # with none that moved there is no value
-        endOf <- function(v, f) {
-          if (all(is.na(v))) NA_real_ else f(v, na.rm = TRUE)
-        }
-        middle <- function(part) stats::median(column(part), na.rm = TRUE)
-        lines[[length(lines) + 1L]] <- c(
-          labelsOf(name),
-          arm,
-          of,
-          sprintf(
-            "%.3f, %.2f",
-            middle("chain.rhat"),
-            endOf(column("worst.rhat"), max)
-          ),
-          vapply(
-            c("bulk", "tail"),
-            function(kind) {
-              sprintf(
-                "%.0f, %.0f",
-                middle(paste0("chain.", kind)),
-                endOf(column(paste0("worst.", kind)), min)
-              )
-            },
-            ""
-          ),
-          sprintf("%.1f%%", 100 * mean(column("missed"), na.rm = TRUE))
-        )
+  middle <- function(v) stats::median(v, na.rm = TRUE)
+  # with none that moved there is no value
+  endOf <- function(v, f) if (all(is.na(v))) NA_real_ else f(v, na.rm = TRUE)
+  ok <- results[results$status == "ok", ]
+  lines <- linesBy(ok, settings, function(s, label, arm) {
+    lapply(c("shape", "f", "ratio", "gap"), function(of) {
+      column <- function(part) s[[paste0(of, ".", part)]]
+      missed <- column("missed")
+      if (length(missed) == 0L || all(is.na(missed))) {
+        return(NULL)
       }
-    }
-  }
+      if (holdsFixed(arm, of)) {
+        return(c(label, arm, of, "fixed", rep("", 3L)))
+      }
+      draws <- vapply(
+        c("bulk", "tail"),
+        function(kind) {
+          least <- endOf(column(paste0("worst.", kind)), min)
+          sprintf("%.0f, %.0f", middle(column(paste0("chain.", kind))), least)
+        },
+        ""
+      )
+      worst <- endOf(column("worst.rhat"), max)
+      c(
+        c(label, arm, of),
+        sprintf("%.3f, %.2f", middle(column("chain.rhat")), worst),
+        draws,
+        sprintf("%.1f%%", 100 * mean(missed, na.rm = TRUE))
+      )
+    })
+  })
   printLines(
-    lines,
+    Filter(Negate(is.null), lines),
     c("setting", "arm", "quantity", "R-hat", "bulk", "tail", "missed")
   )
+}
+
+# Estimates with their intervals, one line each, the first on top.
+plotIntervals <- function(values, labels, xlab, cex, pch = 19, main = NULL) {
+  height <- rev(seq_along(labels))
+  graphics::plot(
+    values[, 1L],
+    height,
+    pch = pch,
+    xlim = range(0, values[is.finite(values)]),
+    yaxt = "n",
+    ylab = "",
+    xlab = xlab,
+    main = main
+  )
+  graphics::axis(2L, height, labels, las = 1L, cex.axis = cex)
+  graphics::abline(v = 0, col = "gray")
+  graphics::segments(values[, 2L], height, values[, 3L])
 }
 
 # One page a pair: the three leading measures over the settings, each with the
@@ -903,36 +875,19 @@ plotCounts <- function(d, path) {
   settings <- unique(d$setting[d$measure == "error"])
   grDevices::pdf(path, 10, 2 + 0.22 * length(settings))
   on.exit(grDevices::dev.off())
+  shown <- list(
+    error = list("RMSE of f, percent", percent),
+    cover = list("coverage of f, points", function(x) 100 * x),
+    score = list("log score a count", identity)
+  )
   for (pair in unique(paste(d$arm, "less", d$against))) {
     p <- d[paste(d$arm, "less", d$against) == pair, ]
     graphics::par(mfrow = c(1L, 3L), mar = c(4, 9, 2, 1), oma = c(0, 0, 2, 0))
-    for (measure in c("error", "cover", "score")) {
+    for (measure in names(shown)) {
       s <- p[p$measure == measure, ]
       s <- s[match(settings, s$setting), ]
-      values <- as.matrix(s[c("estimate", "lo", "hi")])
-      values <- switch(
-        measure,
-        error = percent(values),
-        cover = 100 * values,
-        values
-      )
-      height <- rev(seq_along(settings))
-      graphics::plot(
-        values[, 1L],
-        height,
-        pch = 19,
-        xlim = range(0, values, na.rm = TRUE),
-        yaxt = "n",
-        ylab = "",
-        xlab = c(
-          error = "RMSE of f, percent",
-          cover = "coverage of f, points",
-          score = "log score a count"
-        )[[measure]]
-      )
-      graphics::axis(2L, height, labelsOf(settings), las = 1L, cex.axis = 0.8)
-      graphics::abline(v = 0, col = "gray")
-      graphics::segments(values[, 2L], height, values[, 3L])
+      values <- shown[[measure]][[2L]](as.matrix(s[c("estimate", "lo", "hi")]))
+      plotIntervals(values, labelsOf(settings), shown[[measure]][[1L]], 0.8)
     }
     graphics::mtext(pair, outer = TRUE)
   }
