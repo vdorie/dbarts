@@ -113,7 +113,7 @@ matrixPath <- file.path(
 # Deliberate: update these when the matrix, or the set of checks, changes on
 # purpose. nonDash counts the non-"-" alternatives parsed per table.
 pinNonDash <- c(table1 = 50L, table2 = 24L)
-pinChecks <- c(table1 = 61L, table2 = 27L, prose = 258L)
+pinChecks <- c(table1 = 61L, table2 = 27L, prose = 259L)
 
 pinStop <- function(what, got, pinned) {
   stop(
@@ -402,8 +402,8 @@ buildBase <- function(
       dbartsForests$forest(basis = ~ factor(d$z))
     )
   }
-  # no 'test =' for bcf: a treatment forest refuses test predictors outright
-  # (docs/design/bcf.md), and none of the cells this fixture backs need one
+  # no 'test =' for bcf: this basis reads a value from outside the data, which
+  # has none at test rows; bcfInFrame() has one that does
   args <- switch(
     variant,
     gaussian = list(d$x, d$y, test = test, control = ctl(seed), n.trees = 4L),
@@ -611,6 +611,16 @@ doorArgs <- function(...) {
   )
 }
 
+# gaussian bcf with its treatment a column of the data, as test rows need
+bcfFrame <- function(seed) {
+  d <- mkXY(seed)
+  data.frame(x1 = d$x[, 1L], x2 = d$x[, 2L], z = d$z, y = d$y)
+}
+bcfFormula <- y ~ x1 + x2 + forest(x1 + x2, basis = ~ factor(z))
+bcfInFrame <- function(seed, ...) {
+  dbarts(bcfFormula, bcfFrame(seed), ..., control = ctl(seed), n.trees = 4L)
+}
+
 # the bart() argument recipe shared by the bart door, extract(loglik) and the
 # alternate-family arcs; NULL for bcf, whose forest() term is a formula
 bartArgs <- function(family, d) {
@@ -636,18 +646,10 @@ bartArgs <- function(family, d) {
 }
 
 doBart <- function(family, seed, ...) {
-  d <- mkXY(seed)
   if (family == "bcf") {
-    df <- data.frame(x1 = d$x[, 1L], x2 = d$x[, 2L], z = d$z, y = d$y)
-    return(do.call(
-      bart,
-      c(
-        list(y ~ x1 + x2 + forest(x1 + x2, basis = ~ factor(z)), df),
-        doorArgs(...)
-      )
-    ))
+    return(do.call(bart, c(list(bcfFormula, bcfFrame(seed)), doorArgs(...))))
   }
-  do.call(bart, c(bartArgs(family, d), doorArgs(...)))
+  do.call(bart, c(bartArgs(family, mkXY(seed)), doorArgs(...)))
 }
 
 # bartBT() takes 0.9-x's argument names and has no family formal, so a family
@@ -785,6 +787,13 @@ drawsOf <- function(s, sweeps = 1L) {
   )
 }
 sameDraws <- function(a, b) isTRUE(all.equal(a, b))
+# of a sampler whose test rows are its first five training rows
+testFitsAreTraining <- function(draws) {
+  effect(
+    sameDraws(c(draws$test), draws$train[1:5]),
+    "the fits of the same training rows"
+  )
+}
 # a change held by the data object alone leaves the next sweep as it was
 reachesDraws <- function(s, v, seed, what) {
   draws <- drawsOf(s)
@@ -878,6 +887,11 @@ mutate <- list(
     s$setWeights(w, updateScale = TRUE)
   },
   testSurface = function(s, v, seed) {
+    if (v == "bcf") {
+      s <- bcfInFrame(seed)
+      s$setTestPredictor(bcfFrame(seed)[1:5, ])
+      return(testFitsAreTraining(s$run(0L, 1L)))
+    }
     x <- dbarts:::dataPredictorMatrix(s$data)
     s$setTestPredictor(x[seq_len(min(5L, nrow(x))), , drop = FALSE])
     effect(nrow(s$data@x.test) == min(5L, nrow(x)), "test predictors read back")
@@ -1006,7 +1020,6 @@ aftWeightsText <- "aft \\(survival\\) models do not support case weights"
 caseWeightsText <- "models do not support case weights other than 0 and 1"
 fixedSigmaText <- "fixes the residual standard deviation by definition"
 varOwnsText <- "variance forest owns the residual scale"
-noCombinedFitText <- "has no combined fit at rows other than its own"
 tableText <- c(
   "probit|setWeights" = caseWeightsText,
   "ordinal|setWeights" = caseWeightsText,
@@ -1023,7 +1036,6 @@ tableText <- c(
   "multinom|setSigma" = multinomText("setSigma"),
   "multinom|getLatents" = "reports NULL on a multinomial sampler",
   "bcf|updateScale" = "does not support a sampler that carries forest amplitudes",
-  "bcf|testSurface" = noCombinedFitText,
   "student|xbart" = "does not fit family",
   "ordinal|xbart" = "'family' should be one of",
   "nbinom|xbart" = "'family' should be one of",
@@ -2109,8 +2121,8 @@ for (v in c(
 )) {
   local({
     v <- v
-    # a model of several forests takes no test rows, and the hazard fixture
-    # has none of its own
+    # the basis of the bcf fixture has no value at test rows, and the hazard
+    # fixture has none of its own
     tested <- v != "bcf"
     test <- function(seed) if (tested) list(test = mkXY(seed)$x[1:5, ])
     addCheck(
@@ -2269,35 +2281,54 @@ for (v in c("gaussian", "multinom", "bcf")) {
     )
   })
 }
-testAnchor <- "several forests refuse them at `dbarts()` and `bart()` alike"
+testAnchor <- "several forests take them where every basis is written as code"
 addCheck(
   "prose",
   "test rows bcf dbarts",
-  "M",
-  function(s, seed) buildBase("bcf", seed, list(test = mkXY(seed)$x[1:5, ])),
-  anchor = testAnchor,
-  msg = "does not support test predictors"
+  "S",
+  function(s, seed) testFitsAreTraining(s$run(0L, 1L)),
+  setup = function(seed) bcfInFrame(seed, test = bcfFrame(seed)[1:5, ]),
+  anchor = testAnchor
 )
 addCheck(
   "prose",
   "test rows bcf bart",
-  "M",
+  "S",
   function(s, seed) {
-    d <- mkXY(seed)
-    df <- data.frame(x1 = d$x[, 1L], x2 = d$x[, 2L], z = d$z)
-    doBart("bcf", seed, test = df[1:5, ])
+    testFitsAreTraining(list(test = s$yhat.test, train = s$yhat.train))
   },
-  anchor = testAnchor,
-  msg = "a forest\\(\\) formula term does not support 'test'"
+  setup = function(seed) doBart("bcf", seed, test = bcfFrame(seed)[1:5, ]),
+  anchor = testAnchor
 )
 addCheck(
   "prose",
   "test rows bcf extract forest",
+  "S",
+  function(s, seed) {
+    fits <- lapply(
+      c("test", "train"),
+      function(sample) extract(s, type = "forest", sample = sample)
+    )
+    effect(
+      sameDraws(c(fits[[1L]]), c(fits[[2L]][, 1:5, ])),
+      "each forest's fits of the same training rows"
+    )
+  },
+  setup = function(seed) doBart("bcf", seed, test = bcfFrame(seed)[1:5, ]),
+  anchor = testAnchor
+)
+addCheck(
+  "prose",
+  "test rows bcf basis of values",
   "M",
-  function(s, seed) extract(s, type = "forest", sample = "test"),
-  setup = function(seed) doBart("bcf", seed),
+  function(s, seed) s$setTestPredictor(bcfFrame(seed)[1:5, ]),
+  setup = function(seed) {
+    s <- bcfInFrame(seed)
+    s$setForestBasis(2L, factor(bcfFrame(seed)$z))
+    s
+  },
   anchor = testAnchor,
-  msg = "does not support sample = \"test\""
+  msg = "is given as values, one for each training row"
 )
 addCheck(
   "prose",

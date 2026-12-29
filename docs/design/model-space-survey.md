@@ -562,8 +562,9 @@ from the R5 sampler through `$setForestBasis`/`$getForestAmplitudes`, and from
 the flat C API through `dbarts_sampler_setForestBasis` and the ragged amplitude
 pair. Since M4.4 it also reaches `probit` and `logistic`. What it does NOT
 reach is `aft`, `ordinal` or `nbinom` - each refused at creation naming what
-it is missing - nor the test surface, nor nameable per-forest leaf
-calibration, which the calibration map owns on every combining sampler.
+it is missing - nor nameable per-forest leaf calibration, which the
+calibration map owns on every combining sampler. Test rows take each basis
+written as code, not one given as values.
 
 ---
 

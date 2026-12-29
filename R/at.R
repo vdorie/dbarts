@@ -411,10 +411,14 @@ withBasisValues <- function(data, reads, source) {
     # the bases keep what they read
     return(data)
   }
-  names <- lapply(reads, function(read) {
+  withReadValues(data, namesInReads(reads), source$data)
+}
+
+## The names in the code of bases read (readFitBasis).
+namesInReads <- function(reads) {
+  unlist(lapply(reads, function(read) {
     expressionDataNames(attr(attr(read$frame, "terms"), "variables"))
-  })
-  withReadValues(data, unlist(names), source$data)
+  }))
 }
 
 ## The variables read for the predictors of a data object, its offset and its
@@ -571,11 +575,11 @@ atPieces <- function(data, forests, trials.response) {
     "(weights)" = argument("weights")
   )
   for (index in seq_along(forests)) {
-    terms <- basisTerms(forests[[index]]@basis.term)
-    if (!is.null(terms)) {
+    term <- forests[[index]]@basis.term
+    if (!is.null(term$terms)) {
       pieces[[paste0("(basis ", index, ")")]] <- list(
-        text = forests[[index]]@basis.term$label,
-        reads = setdiff(columnsRead(terms), attr(terms, "needs")$held),
+        text = term$label,
+        reads = basisRowVariables(term),
         kind = "basis"
       )
     }
@@ -1556,10 +1560,18 @@ fitRowWeights <- function(object) {
   }
 }
 
+## The variables of its rows that a basis written as code reads.
+basisRowVariables <- function(term) {
+  terms <- basisTerms(term)
+  setdiff(columnsRead(terms), attr(terms, "needs")$held)
+}
+
 ## The bases of 'forests' (fitForests) at the stacked rows: those of 'given', and
 ## of each other forest its own at the base rows, or, where it reads a variable
-## set, made again. 'asCreated' says that every basis is the one its forest was
-## created with, which was written as code if it reads a variable of the rows.
+## set, made again. Of the base rows it takes their number 'n' and which of the
+## training rows they are, 'rows'. 'asCreated' says that every basis is the one
+## its forest was created with, which was written as code if it reads a variable
+## of the rows.
 atForestBases <- function(
   forests,
   base,
@@ -1576,11 +1588,12 @@ atForestBases <- function(
       return(given[[k]])
     }
     term <- forests$terms[[k]]
-    if (isTouched(base, settings, paste0("(basis ", k, ")"))) {
+    isWritten <- !is.null(term$terms)
+    if (isWritten && any(basisRowVariables(term) %in% names(settings$slots))) {
       rows <- withTermValues(rows, term, settings, index)
       return(basisAsStored(term, rows, k, stored))
     }
-    if (!asCreated && is.null(term$terms)) {
+    if (!asCreated && !isWritten) {
       stop(
         "the basis of ",
         forestName(k, forests$labels),

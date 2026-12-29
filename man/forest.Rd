@@ -637,7 +637,9 @@ forest(
     the one it was taken from (the column replaced, the weights or the active
     rows changed, or, under \code{"gaussian"}, every observation read because
     those in the likelihood held fewer than two values of the response) says
-    so. A fit made with \code{keepFits = FALSE} keeps its labels, tree counts
+    so. A fit that kept no per-forest fits at its training rows (one of
+    \code{keepFits}, \code{keepTrainingFits} and \code{keepForestFits} was
+    \code{FALSE}) keeps its labels, tree counts
     and unit, and in place of each basis the few numbers the block reads (a
     numeric column's mean, sd, range and whether it is constant over the rows
     in the likelihood, a factor's levels), so it gives the same block.

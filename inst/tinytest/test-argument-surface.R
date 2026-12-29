@@ -397,12 +397,13 @@ controlFormals1_0_0 <- c(
 # every one is a bart formal, spelled identically - but stay off the frozen
 # list, which is what keeps that list a snapshot rather than a ratchet.
 # treeShift and the four engine limits below are this list's documented
-# exceptions to the parity contract itself (see below); keepFits follows the
-# rule.
+# exceptions to the parity contract itself (see below); keepFits and
+# keepForestFits follow the rule.
 controlFormalsAdded <- c(
   "treeShift",
   "rescaleTrees",
   "keepFits",
+  "keepForestFits",
   "categoricalExhaustiveCap",
   "testFitParallelCutoff",
   "predictParallelCutoff",
@@ -424,12 +425,13 @@ expect_true(setequal(
 # treeShift is a control field with no flat spelling on the fitting
 # functions and none on the tree priors, so its default, "auto", is the one
 # place the automatic step is decided. It is the one item of
-# controlFormalsAdded absent from bart's own formals; keepFits, added
-# alongside it, follows the general parity rule instead - present on both,
+# controlFormalsAdded absent from bart's own formals; keepFits and
+# keepForestFits follow the general parity rule instead - present on both,
 # spelled identically.
 expect_false("treeShift" %in% names(formals(dbarts::bart)))
 expect_false("levelGibbs" %in% names(formals(dbarts::bart)))
 expect_true("keepFits" %in% names(formals(dbarts::bart)))
+expect_true("keepForestFits" %in% names(formals(dbarts::bart)))
 # the engine limits and the perturb window are control-only for the same
 # reason: they are tuning and representation limits of the sampler, not
 # modeling arguments of a fit, and they are reached through

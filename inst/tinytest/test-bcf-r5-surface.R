@@ -163,7 +163,8 @@ expect_error(
 )
 expect_error(
   refused$setTestPredictor(x[1:5, , drop = FALSE]),
-  "has no combined fit at rows other than its own"
+  "the basis of forest \"factor(z)\" is given as values, one for each training row",
+  fixed = TRUE
 )
 
 # regression canary: the new pre-checks fire on the capability alone and must

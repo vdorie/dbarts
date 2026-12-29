@@ -560,7 +560,8 @@ weights' latents directly"`
 Violation, since reworded to exactly this rule's proposal: `"sample =
 \"test\" is not available for type = \"forest\": an ..."` is now
 `"type = \"forest\" does not support sample = \"test\": no test-sample
-per-forest channel is stored, ..."` (["does not support sample"](../../R/generics.R)).
+per-forest channel is stored, ..."`, and is gone since a fit stores that
+channel.
 
 Sub-shape, foreign-argument refusal: an argument a method does not take,
 refused because a sibling method of the same surface does take it, reads

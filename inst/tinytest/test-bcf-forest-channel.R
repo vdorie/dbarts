@@ -129,10 +129,10 @@ recombined <- extract(fitUncombined, type = "forest", combineChains = TRUE)
 directFit <- packageFrom(twoForests, n.chains = 2L, combineChains = TRUE)
 expect_identical(unname(recombined), unname(directFit$forestFits))
 
-# --- refusals, both by name ---
+# --- refusals ---
 expect_error(
   extract(fit, type = "forest", sample = "test"),
-  pattern = "sample = \"test\""
+  pattern = "does not have each forest's fits at test rows: either it was given "
 )
 plainFit <- packageFrom(NULL)
 expect_error(

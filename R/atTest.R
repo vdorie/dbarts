@@ -47,13 +47,18 @@ withFollowedOffset <- function(data) {
   putSlot(data, "offset.test", atFollowedOffset(offset, record$change, n))
 }
 
-## Has the engine at 'ptr' read the offset of the test rows of 'data', which it
-## holds, off its training rows' own, where they follow it. An engine of several
-## forests adds no test offset to a fit: the category offsets of a multinomial
-## one are bartcoreSamplerSetCategoryOffset's to keep in step.
-linkTestOffset <- function(ptr, data) {
+## Gives the engine at 'ptr' what the test rows of 'data', which it holds, have
+## beside their predictors and an offset of their own: the forests' bases there,
+## and the training rows' offset where theirs follows it. A multinomial engine
+## adds no offset to a fit: its category offsets are
+## bartcoreSamplerSetCategoryOffset's to keep in step.
+linkTestRows <- function(ptr, data) {
+  if (!is.null(data@bases.test)) {
+    .Call(C_dbarts_bartcore_setTestBases, ptr, data@bases.test)
+  }
   record <- dataAt(data)
-  if (followsOffset(record) && bartcoreNumForests(ptr) == 1L) {
+  isSum <- bartcoreNumForests(ptr) == 1L || dataHasBases(data)
+  if (followsOffset(record) && isSum) {
     .Call(C_dbarts_bartcore_linkTestOffset, ptr, record$change)
   }
   invisible(NULL)
@@ -182,6 +187,7 @@ atWithFit <- function(
 ## records beside them, 'offset.test' the argument as written in a list, NULL
 ## where it was left out, and 'source' the data as given (withReadValues). Those
 ## a fit to counts has are 'counts', of a response written as 'trials.response'.
+## 'basisNames' are the names that the bases of a fit's forests read.
 resolveAtTest <- function(
   at,
   parts,
@@ -191,7 +197,8 @@ resolveAtTest <- function(
   counts,
   trials.response,
   family,
-  source
+  source,
+  basisNames = NULL
 ) {
   refuseAtFunctions(at)
   fit <- at$fit
@@ -222,15 +229,17 @@ resolveAtTest <- function(
   given <- offset.test[[1L]]
   given <- if (is.language(given)) all.vars(given)
   reads <- c(variablesRead(data, trials.response), fit$reads, fit$group$reads)
-  reads <- c(reads, intersect(given, kept$frame.columns))
+  reads <- c(reads, intersect(given, kept$frame.columns), basisNames)
   data <- samplerFrameData(withReadValues(data, reads, source))
   base <- atBaseOfData(data, trials.response = trials.response)
-  base$uses <- union(base$uses, fit$reads)
-  read <- character()
+  # a basis can read a variable from outside the data too, which at() cannot set
+  held <- c(atBaseNames(base), names(recordedSlot(data, "read.values")))
+  read <- intersect(basisNames, held)
+  base$uses <- union(base$uses, c(fit$reads, read))
   if (!is.null(offset.test)) {
     # read of the rows, to which the offset() terms are added
     isTerm <- vapply(base$pieces, `[[`, "", "kind") == "offset"
-    read <- intersect(given, c(atBaseNames(base), base$others))
+    read <- c(read, intersect(given, c(atBaseNames(base), base$others)))
     read <- c(read, unlist(lapply(base$pieces[isTerm], `[[`, "reads")))
     offset.test <- list(NULL)
   }
@@ -296,7 +305,8 @@ atPeriodRows <- function(rows, periods) {
 ## --- a sampler's test rows ---------------------------------------------------
 
 ## The test set of an at() object at the rows of 'data', which a sampler holds or
-## is about to, with 'x.test', its rows as the engine reads them. '...' are
+## is about to, with 'given', its rows at every period of a hazard fit, and
+## 'x.test', the same as the engine reads them. '...' are
 ## atTestSet()'s, and 'forests' the model's. 'follows' says that the predictors
 ## are being changed.
 samplerAtSet <- function(
@@ -326,14 +336,27 @@ samplerAtSet <- function(
     )
   }
   grid <- !samplerCarriesCounts(sampler)
-  set <- atTestSet(at, data, base, ..., periods = periods, grid = grid)
-  set$x.test <- codeTestRows(data, atPeriodRows(set$rows, periods))
+  # what another basis can be given to read
+  read <- if (dataHasBases(data) && is.null(at$data)) {
+    names(recordedSlot(data, "read.values"))
+  }
+  set <- atTestSet(
+    at,
+    data,
+    base,
+    ...,
+    read = read,
+    periods = periods,
+    grid = grid
+  )
+  set$given <- atPeriodRows(set$rows, periods)
+  set$x.test <- codeTestRows(data, set$given)
   set
 }
 
 ## Puts a test set in a sampler, with its offset and its weights, if the test
 ## rows have any, and where it 'keeps' it, what is recorded of how their offset
-## was given.
+## was given and the forests' bases at the rows, set$bases.
 putAtSet <- function(sampler, set, keeps = FALSE) {
   ptr <- samplerPointer(sampler)
   offset <- set$offset
@@ -347,6 +370,14 @@ putAtSet <- function(sampler, set, keeps = FALSE) {
     if (!is.null(data@weights.test)) {
       data <- putSlot(data, "weights.test", set$weights)
     }
+    data <- withNewTestRows(
+      data,
+      samplerFields(sampler)$modelHeld,
+      set$x.test,
+      set$given,
+      set$record,
+      set$bases
+    )
     installTestSet(
       sampler,
       ptr,
@@ -377,7 +408,6 @@ installAtRows <- function(sampler, at, offset.test) {
   refuseAtFunctions(at)
   takeFlatSets(sampler, samplerPointer(sampler))
   data <- currentData(sampler)
-  refuseForestsAtNewRows(data, "$setTestPredictor")
   if (!is.null(dataCategoryOffset(data)) && !is.null(given[[1L]])) {
     refuseFlatOffsetOnMultinomial(offset.test, "offset.test")
   }
@@ -435,9 +465,11 @@ refuseLostColumn <- function(sampler, before, x, column) {
 ## training rows of 'data', which keep no value of a variable that changed
 ## (withoutChangedValues); NULL where those are what they were. Only the
 ## expressions that read a variable changed since are evaluated. The rows keep
-## the weights they had while the settings are as many, and the offset where it
-## does not follow the training rows' (keptAtOffset). A hazard fit's always keep
-## their weights: its training rows are not the subjects its test rows are of.
+## the weights they had while the settings are as many, the offset where it does
+## not follow the training rows', and their forests' bases, which wait for
+## $setForestBasis() as the training rows' do (keptAtRows). A hazard fit's always
+## keep their weights: its training rows are not the subjects its test rows are
+## of.
 followedSet <- function(sampler, before, data) {
   if (is.null(before) || sameHeldPredictors(NULL, before$data, data)) {
     return(NULL)
@@ -469,6 +501,20 @@ followedSet <- function(sampler, before, data) {
   if (!followsOffset(record)) {
     set$offset <- keptAtOffset(before$data, V)
   }
+  set$bases <- lapply(
+    before$data@bases.test,
+    keptAtRows,
+    record,
+    V,
+    function() {
+      refuseSettingsChange(
+        length(record$labels),
+        V,
+        "a forest's basis is not the same in each; remove the test rows first, ",
+        "with $setTestPredictor(NULL), and give them again after"
+      )
+    }
+  )
   set
 }
 
@@ -481,39 +527,54 @@ keptAtOffset <- function(data, V) {
     offset <- data@offset.category.test
   }
   record <- dataAt(data)
-  had <- length(record$labels)
-  if (is.null(offset) || V == had) {
-    return(offset)
-  }
-  rows <- array(
-    seq_len(NROW(offset)),
-    c(record$n, had, max(1L, record$periods))
-  )
-  firstAt <- function(V) {
-    taken <- as.vector(rows[, rep(1L, V), ])
-    if (is.matrix(offset)) offset[taken, , drop = FALSE] else offset[taken]
-  }
-  if (!identical(firstAt(had), offset)) {
+  keptAtRows(offset, record, V, function() {
     setter <- if (is.matrix(offset)) {
       "$setCategoryTestOffset"
     } else {
       "$setTestOffset"
     }
-    stop(
-      "the new predictors change the number of settings from ",
-      had,
-      " to ",
+    refuseSettingsChange(
+      length(record$labels),
       V,
-      ", and the test rows' offset is not the same in each; remove the offset ",
+      "the test rows' offset is not the same in each; remove the offset ",
       "first, with ",
       setter,
       "(NULL), and give it again after, with ",
       setter,
-      "(offset)",
-      call. = FALSE
+      "(offset)"
     )
+  })
+}
+
+## What the at() test rows of a record have, a value or a row of a matrix each, for
+## the same rows at 'V' settings: where their number is another, what every
+## setting has, and 'refuse' called where that differs. NULL is none.
+keptAtRows <- function(value, record, V, refuse) {
+  had <- length(record$labels)
+  if (is.null(value) || V == had) {
+    return(value)
+  }
+  rows <- array(
+    seq_len(NROW(value)),
+    c(record$n, had, max(1L, record$periods))
+  )
+  firstAt <- function(V) rowsOf(value, as.vector(rows[, rep(1L, V), ]))
+  if (!identical(firstAt(had), value)) {
+    refuse()
   }
   firstAt(V)
+}
+
+refuseSettingsChange <- function(had, V, ...) {
+  stop(
+    "the new predictors change the number of settings from ",
+    had,
+    " to ",
+    V,
+    ", and ",
+    ...,
+    call. = FALSE
+  )
 }
 
 ## Whether two data objects of one sampler hold the same predictors, or the same
@@ -597,6 +658,7 @@ withSubjectTestRows <- function(data, subjects) {
   data <- putAtRows(data, dataTestRows(subjects), dataAt(subjects))
   data@offset.test <- subjects@offset.test
   data@weights.test <- subjects@weights.test
+  data@read.values.test <- subjects@read.values.test
   data
 }
 
@@ -690,7 +752,8 @@ withAtChannels <- function(samples, record) {
   if (is.null(record)) {
     return(samples)
   }
-  for (name in intersect(c("test", "varianceTest"), names(samples))) {
+  channels <- c("test", "varianceTest", "forestFits.test")
+  for (name in intersect(channels, names(samples))) {
     if (!is.null(samples[[name]])) {
       samples[[name]] <- atSettingsMargin(
         samples[[name]],
@@ -724,7 +787,7 @@ atLayout <- function(record) {
 
 ## The elements of a fit that have a margin for its test rows, of a value for
 ## each draw or, with the rows first, for each row.
-atDrawElements <- c("yhat.test", "s.test", "latent.test")
+atDrawElements <- c("yhat.test", "s.test", "latent.test", "forestFits.test")
 atRowElements <- c(
   "yhat.test.mean",
   "offset.test",
@@ -734,8 +797,11 @@ atRowElements <- c(
 )
 
 ## How many margins of a fit's element 'name' come after its rows': the
-## categories'.
+## categories' or the forests'.
 atTrailing <- function(fit, name) {
+  if (name == "forestFits.test") {
+    return(1L)
+  }
   hasCategories <- inherits(fit, c("bartMultinomial", "bartOrdinal"))
   if (hasCategories && name == "yhat.test") 1L else 0L
 }
@@ -807,7 +873,8 @@ atTestRead <- function(method, frame, first = FALSE, ..., offset = NULL) {
   hasCategories <- !first &&
     !is.null(labels) &&
     identical(labels, as.character(object[["levels"]]))
-  trailing <- if (hasCategories) 1L else 0L
+  hasForests <- identical(arguments$type, "forest")
+  trailing <- if (hasCategories || hasForests) 1L else 0L
   rows <- as.integer(layout$n * V * max(1L, layout$periods))
   if (
     isSurvival && !identical(d[if (first) 1L else length(d) - trailing], rows)

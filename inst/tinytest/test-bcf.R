@@ -97,10 +97,11 @@ bcSampler$setForestBasis(2L, ~ factor(z))
 # out-of-range forest index errors
 expect_error(bcSampler$getForestFits(3L), "out of range")
 
-# test rows are refused, and new rows need the basis there
+# test rows and new rows need what the basis reads there
 expect_error(
   bcSampler$setTestPredictor(x[1:5, , drop = FALSE]),
-  "has no combined fit at rows other than its own"
+  "'x.test' is missing variable 'z', required by forest 2's basis",
+  fixed = TRUE
 )
 expect_error(
   bcSampler$predict(x[1:5, , drop = FALSE]),

@@ -6531,7 +6531,7 @@ SEXP bartcore_setTestOffset(SEXP ptrExpr, SEXP offsetExpr) {
 
 // Has the test rows take the offset of their training rows, test row i that of
 // row i mod n, and follow every change of it. changeExpr is what each test row's
-// offset has over its training row's, null for nothing. R's linkTestOffset(),
+// offset has over its training row's, null for nothing. R's linkTestRows(),
 // the one caller, has made both the rows and the change of the training rows.
 SEXP bartcore_linkTestOffset(SEXP ptrExpr, SEXP changeExpr) {
   BartcoreHolder& holder(holderFromExpression(ptrExpr));

@@ -151,8 +151,8 @@ the test harness's `bartcorePredictPerForest` (retired: it duplicated
 `$predictForests` with no caller and was deleted, test scaffolding
 consolidation S5; no per-forest wrapper ships in `R/`, `$predictForests`
 calls the entry point directly) gain the argument; `R/partialDependence.R`'s five
-["sampler$predict(x.test, offset)"](../../R/partialDependence.R) sites take it
-from the caller.
+`sampler$predict(x.test, offset)` sites (now
+[`pdbart.predictSampler`](../../R/partialDependence.R)) take it from the caller.
 
 The formal is appended **last**, after every existing positional
 formal and before `...`, on all five generics: bartCause's

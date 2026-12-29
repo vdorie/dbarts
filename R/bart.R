@@ -370,8 +370,8 @@ packageBartResults <- function(
     NULL
   }
 
-  # the per-forest in-sample channels: forestFits is each forest's own
-  # RESPONSE-scale raw total (response.scale * f_k, no glue
+  # the per-forest channels: forestFits, and forestFits.test at the test rows,
+  # is each forest's own RESPONSE-scale raw total (response.scale * f_k, no glue
   # folded in - $getForestFits' meaning up to that one scalar) and glue the
   # multiplier channel unchanged, so yhat = response.shift +
   # sum_k (basis_k %*% glue_k) * forestFits_k reconstructs train exactly.
@@ -379,9 +379,9 @@ packageBartResults <- function(
   # true only for the amplitude-coupled combiner, so a K-forest multinomial run
   # has numForests > 1 but samples$forestFits NULL, and samples$forestFits's
   # presence is this R-side shadow of that predicate.
-  # The glue is kept whatever keepFits says, which drops only the per-row
+  # The glue is kept whatever the switches say, which drop only the per-row
   # arrays: a prediction at new rows reads the per-draw amplitudes and nothing
-  # keepFits drops.
+  # they drop.
   glue <- NULL
   coupled <- numForests > 1L && !is.null(samples$glue)
   hasForestReporting <- coupled && !is.null(samples$forestFits)
@@ -543,8 +543,16 @@ packageBartResults <- function(
     # needs the caller's own at those rows
     result$basis.terms <- samplerBasisTerms(fit)
   }
+  if (coupled && !is.null(samples[["forestFits.test"]])) {
+    result$forestFits.test <- samples[["forestFits.test"]]
+    # as 'bases' is, at the test rows; those of at() settings are stacked
+    result$bases.test <- setNames(
+      storedForestBases(fit$data, fit$data@bases.test),
+      forestNames
+    )
+  }
   # a fit of several forests under an amplitude coupling keeps its forests'
-  # labels, tree counts and unit whatever keepFits says, which dropped only
+  # labels, tree counts and unit whatever the switches say, which dropped only
   # the per-draw arrays
   if (coupled) {
     records <- fit$model@forests
@@ -751,18 +759,13 @@ burnInAndSample <- function(
   burnInK <- NULL
   layout <- fitLayout(sampler, combineChains)
   if (control@n.burn > 0L) {
-    oldX.test <- dataTestRows(sampler$data)
-    oldOffset.test <- sampler$data@offset.test
-    # the coded test set restored below carries no row names of its own
-    oldTestNames <- dataRowNames(sampler$data, "test")
-    # nor the record that NULL was given for the offset, which removal drops
-    oldTestRecord <- dataWritten(sampler$data, "offset.test")
-    oldAt <- dataAt(sampler$data)
+    oldData <- sampler$data
+    hadTestRows <- dataHasTestRows(oldData)
 
     oldKeepTrainingFits <- control@keepTrainingFits
     oldVerbose <- control@verbose
 
-    if (length(oldX.test) > 0L) {
+    if (hadTestRows) {
       sampler$setTestPredictorAndOffset(NULL, NULL)
     }
     control@keepTrainingFits <- FALSE
@@ -773,27 +776,25 @@ burnInAndSample <- function(
     burnInSigma <- samples[["sigma"]]
     burnInK <- samples[["k"]]
 
-    if (length(oldX.test) > 0L) {
-      if (is.null(oldAt)) {
-        withCodedPredictors(
-          sampler$setTestPredictorAndOffset(oldX.test, oldOffset.test)
-        )
-        sampler$dataHeld <- setDataRowNames(sampler$data, "test", oldTestNames)
-      } else {
-        installTestSet(
-          sampler,
-          sampler$getPointer(),
-          sampler$data,
-          oldX.test,
-          oldTestNames,
-          oldOffset.test,
-          oldAt
-        )
+    if (hadTestRows) {
+      data <- sampler$data
+      for (name in c("bases.test", "read.values.test")) {
+        data <- putSlot(data, name, methods::slot(oldData, name))
       }
-      # that record alone: after a burn-in $setOffset says nothing of a test
-      # offset taken from the training one, 0.9-x having unlinked them there
+      installTestSet(
+        sampler,
+        sampler$getPointer(),
+        data,
+        dataTestRows(oldData),
+        dataRowNames(oldData, "test"),
+        oldData@offset.test,
+        dataAt(oldData)
+      )
+      # of what removal drops, that NULL was given for the offset and no more:
+      # after a burn-in $setOffset says nothing of a test offset taken from the
+      # training one, 0.9-x having unlinked them there
       dataWritten(sampler$dataHeld, "offset.test") <-
-        if (identical(oldTestRecord, "none")) "none"
+        if (identical(dataWritten(oldData, "offset.test"), "none")) "none"
     }
     control@keepTrainingFits <- oldKeepTrainingFits
     control@verbose <- oldVerbose
@@ -1042,6 +1043,7 @@ bart <- function(
   storage = c("double", "single"),
   updateState = TRUE,
   keepFits = is.null(callback),
+  keepForestFits = TRUE,
   callback = NULL,
   n.callback.values = NULL,
   callback.channels = NULL,

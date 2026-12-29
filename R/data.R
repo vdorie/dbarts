@@ -4528,6 +4528,10 @@ classifyResponse <- function(y) {
 ## logistic family.
 binomialResponseAttr <- "dbartsBinomialResponse"
 
+## The attribute dbarts() sets on a formula it hands the data object: the names
+## that the forests' bases read, which the test rows keep or at() may set.
+basisNamesAttr <- "dbartsBasisNames"
+
 ## The attribute a fit's entry point sets on the formula it hands the data
 ## object, so that a refusal there can advise what a fit's caller can do and a
 ## bare dbartsData() call's cannot.
@@ -6190,6 +6194,10 @@ dbartsData <- function(
   # response is then a binomial's successes and failures
   binomialResponse <- isTRUE(attr(formula, binomialResponseAttr, exact = TRUE))
   fitDoor <- isTRUE(attr(formula, fitDoorAttr, exact = TRUE))
+  basisNames <- attr(formula, basisNamesAttr, exact = TRUE)
+  if (!is.null(basisNames)) {
+    attr(formula, basisNamesAttr) <- NULL
+  }
   formulaCounts <- NULL
   dataIsMissing <- missing(data)
   testIsMissing <- missing(test)
@@ -7025,7 +7033,8 @@ dbartsData <- function(
       } else {
         "multinomial"
       },
-      source = source
+      source = source,
+      basisNames = basisNames
     )
     test <- atTest$rows
   }
@@ -7419,6 +7428,15 @@ dbartsData <- function(
     dataWritten(result, "na.action") <- droppingRuleName(na.action)
   }
   result <- withReadValues(result, variablesRead(result, trials), source)
+  if (!is.null(x.test)) {
+    # an object that keeps its frame, or has no formula to say what is read,
+    # keeps what a basis stated later may read
+    if (keep.data || !is.formula(formula)) {
+      result <- withTestValues(result, test, newRowsNames(test))
+    } else if (!is.null(basisNames)) {
+      result <- withTestValues(result, test, testVariables(result, basisNames))
+    }
+  }
   if (!is.null(trainRowNames) || !is.null(testRowNames)) {
     result@rowNames <- list(train = trainRowNames, test = testRowNames)
   }

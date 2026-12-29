@@ -1423,7 +1423,8 @@ pdbart.drawMeans <- function(pred, n.chains) {
 }
 
 # A sampler's rows averaged over: its own, less those it gives a 0 weight or
-# masks out, each with its stored offset (NULL when it has none).
+# masks out, each with its stored offset (NULL when it has none) and its place
+# among them.
 pdbart.averagedRows <- function(sampler, x) {
   data <- sampler$data
   keep <- rep_len(TRUE, nrow(x))
@@ -1438,7 +1439,7 @@ pdbart.averagedRows <- function(sampler, x) {
     x <- x[keep, , drop = FALSE]
     offset <- offset[keep]
   }
-  list(x = x, offset = offset)
+  list(x = x, offset = offset, index = which(keep))
 }
 
 # The draws of one run of a sampler, which changes its state, in a fit's layout
@@ -1453,10 +1454,41 @@ pdbart.runSampler <- function(sampler) {
 }
 
 # A sampler's predictions at 'x.test' from its saved trees, one for each row and
-# draw it holds; of a sampler with a variance forest, those of the mean.
-pdbart.predictSampler <- function(sampler, x.test, offset) {
-  pred <- withCodedPredictors(sampler$predict(x.test, offset))
+# draw it holds; of a sampler with a variance forest, those of the mean. 'x.test'
+# are the training rows 'index' with the predictors 'keys' set.
+pdbart.predictSampler <- function(sampler, x.test, offset, index, keys) {
+  data <- currentData(sampler)
+  pred <- predictSampler(
+    sampler,
+    withCodedPredictors(codeTestRows(data, x.test)),
+    offset,
+    sampler$control@n.threads,
+    FALSE,
+    pdbart.basisRows(sampler, x.test, index, keys),
+    NULL
+  )
   if (is.list(pred)) pred$mean else pred
+}
+
+# The same rows as a run's test rows, which the sampler keeps.
+pdbart.setTestRows <- function(sampler, x.test, index, keys) {
+  withCodedPredictors(bartcoreSamplerSetTestPredictor(
+    sampler,
+    x.test,
+    column = NULL,
+    say = FALSE,
+    rows = pdbart.basisRows(sampler, x.test, index, keys)
+  ))
+}
+
+# And as the values that the forests' bases are worked out from there; the rows
+# themselves of a sampler of one forest, which has no basis.
+pdbart.basisRows <- function(sampler, x.test, index, keys) {
+  if (!samplerIsCoupled(sampler)) {
+    return(x.test)
+  }
+  refuseBasisOfValues(samplerForests(sampler))
+  codedRowValues(x.test, currentData(sampler), index, keys)
 }
 
 # Per-draw averages of a sampler's predictions over 'rows' at each of
@@ -1473,19 +1505,25 @@ pdbart.drawsAt <- function(sampler, rows, settings) {
   if (sampler$control@keepTrees) {
     draws <- lapply(settings, function(setting) {
       pdbart.drawMeans(
-        pdbart.predictSampler(sampler, setRow(setting), rows$offset),
+        pdbart.predictSampler(
+          sampler,
+          setRow(setting),
+          rows$offset,
+          rows$index,
+          setting$keys
+        ),
         n.chains
       )
     })
     return(list(fd = do.call(cbind, draws), samples = NULL))
   }
   numRows <- nrow(rows$x)
-  withCodedPredictors(bartcoreSamplerSetTestPredictor(
+  pdbart.setTestRows(
     sampler,
     do.call(rbind, lapply(settings, setRow)),
-    column = NULL,
-    say = FALSE
-  ))
+    rep(rows$index, length(settings)),
+    unlist(lapply(settings, `[[`, "keys"))
+  )
   samples <- pdbart.runSampler(sampler)
   # averaging is linear on this scale, so the rows' offsets enter as their mean
   offsetMean <- if (is.null(rows$offset)) 0 else mean(rows$offset)
@@ -1547,7 +1585,7 @@ pdbart.packageRun <- function(sampler, fit, samples) {
     return(fit)
   }
   # the grid's rows, whose draws the result has already
-  samples$test <- NULL
+  samples$test <- samples$forestFits.test <- NULL
   packageBartResults(
     sampler,
     samples,
@@ -2207,8 +2245,10 @@ pd2bart <- function(
       survivalFit <- !prologue$isSampler &&
         (identical(prologue$fit$family, "aft") || fitIsHazard(prologue$fit))
       hurdleFit <- !prologue$isSampler && inherits(prologue$fit, "bartHurdle")
+      # a forest's basis can read what is no predictor, and differ by row
       shortcut <- !survivalFit &&
         numPredictors == 2L &&
+        !samplerIsCoupled(sampler) &&
         (if (hurdleFit) {
           pdbart.hurdleConstantOffset(prologue$fit)
         } else {
@@ -2253,8 +2293,9 @@ pd2bart <- function(
       samples <- NULL
       if (shortcut) {
         if (setup$isSampler) {
+          first <- rep_len(1L, nrow(grid))
           gridRows <- pdbart.setVariables(
-            setup$frame$source[rep_len(1L, nrow(grid)), , drop = FALSE],
+            setup$frame$source[first, , drop = FALSE],
             keys,
             grid
           )
@@ -2262,15 +2303,12 @@ pd2bart <- function(
             fdr <- pdbart.drawsByRow(pdbart.predictSampler(
               sampler,
               gridRows,
-              if (length(offset) > 0L) offset[1L]
+              if (length(offset) > 0L) offset[1L],
+              first,
+              keys
             ))
           } else {
-            withCodedPredictors(bartcoreSamplerSetTestPredictor(
-              sampler,
-              gridRows,
-              column = NULL,
-              say = FALSE
-            ))
+            pdbart.setTestRows(sampler, gridRows, first, keys)
             samples <- pdbart.runSampler(sampler)
             fdr <- unname(samples$test) +
               if (length(offset) == 0L) 0 else offset[1L]

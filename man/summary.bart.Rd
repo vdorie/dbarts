@@ -35,7 +35,8 @@
   units, or the probit or logit scale of a binary response), from
   each forest's own fits times the coefficient on its basis, which is what
   \code{predict} gives with the basis one unit higher less the basis as it
-  stands; a fit that kept no per-forest fits (\code{keepFits = FALSE}) says so
+  stands; a fit that kept no per-forest fits (one of \code{keepFits},
+  \code{keepTrainingFits} and \code{keepForestFits} was \code{FALSE}) says so
   in one line instead. On a binary (probit or logistic), binomial or discrete-time
   hazard response, a second line under each effect gives it as a probability: for
   a factor the change in probability from its first level to its second, for a

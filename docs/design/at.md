@@ -146,6 +146,10 @@ them.
   rows, and the error says both.
 - New data given with `$setData` bring their own test rows or none, as they do for
   test rows given as rows.
+- The forests' bases at the rows wait, as those of the training rows do, for
+  `$setForestBasis()`. With another number of settings they are cut or repeated
+  where a basis is the same in every setting, and the change stops where it is
+  not ([`keptAtRows`](../../R/atTest.R)).
 - A kept variable goes when a column computed of it changes, since the new column
   does not say what the variable is, and when a data frame of new predictors has
   other values of it, though its column stays, as that of `I(x > 2)` may
@@ -175,7 +179,7 @@ change, and each chain, as it records a draw, adds its own training offset in
 force and the change
 ([`ColumnStore::addFollowedTestOffset`](../../src/bartcore/data.hpp)). So the offsets that a
 sweep hook gives each chain, and a level shift, need no step of their own. In R,
-[`linkTestOffset`](../../R/atTest.R) is called wherever an engine comes to hold test
+[`linkTestRows`](../../R/atTest.R) is called wherever an engine comes to hold test
 rows, and `offset.test` of the data shows the sum
 ([`withFollowedOffset`](../../R/atTest.R)).
 

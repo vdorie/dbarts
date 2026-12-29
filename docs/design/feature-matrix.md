@@ -60,8 +60,8 @@ forest owning the scale, or by the family's own definition ([`sigmaIsPinned`](..
 `latents()` override ([`bartcore_getLatents`](../../src/R_interface_bartcore.cpp)); a non-trivial `fitScale`/`fitShift` at
 creation, which makes `updateScale = TRUE` a re-anchor rather than a no-op ([f7]) - and, under a variance forest, one that
 restates the scale leaf and its surface too ([`Chain::reanchorVarianceForest`](../../src/bartcore/chain.hpp)); and a
-combined out-of-sample fit defined at all
-([`refuseForestsAtNewRows`](../../R/bartcore.R)).
+combined fit at test rows, which several forests have where each basis has values there
+([`withTestBases`](../../R/forestBasis.R)).
 
 | model | case weights | sigma | latents | unit-scale transform | test fits defined |
 |---|---|---|---|---|---|
@@ -75,7 +75,7 @@ combined out-of-sample fit defined at all
 | aft | M [`refuseBinaryWeightChange`](../../src/R_interface_bartcore.cpp) | S, no variance forest [`bartcore_setSigma`](../../src/R_interface_bartcore.cpp) / R, variance forest [`refusePinnedSigmaChange`](../../src/R_interface_bartcore.cpp) [r2] | S [`AFTResponse::latents`](../../src/bartcore/model.hpp) | S [`AFTResponse::setOffset`](../../src/bartcore/model.hpp), a variance forest re-anchored with it [`Chain::reanchorVarianceForest`](../../src/bartcore/chain.hpp) | S [`bartcore_setTestPredictor`](../../src/R_interface_bartcore.cpp) |
 | hazard | as probit [f5] | as probit | as probit | as probit | as probit |
 | hurdle | - [f10] | - | - | - | - |
-| bcf | S, gaussian/logistic [`bartcore_setWeights`](../../src/R_interface_bartcore.cpp) [f11] | S, gaussian only [`bartcore_setSigma`](../../src/R_interface_bartcore.cpp) [f11] | S, probit/logistic only [`Chain::latents`](../../src/bartcore/chain.hpp) [f11] | M [`refuseAmplitudeMutation`](../../R/bartcore.R) | M [`refuseForestsAtNewRows`](../../R/bartcore.R) [f15] |
+| bcf | S, gaussian/logistic [`bartcore_setWeights`](../../src/R_interface_bartcore.cpp) [f11] | S, gaussian only [`bartcore_setSigma`](../../src/R_interface_bartcore.cpp) [f11] | S, probit/logistic only [`Chain::latents`](../../src/bartcore/chain.hpp) [f11] | M [`refuseAmplitudeMutation`](../../R/bartcore.R) | S [`withTestBases`](../../R/forestBasis.R) [f15] |
 | hetero | S, gaussian [`bartcore_setWeights`](../../src/R_interface_bartcore.cpp) / M, aft [`refuseBinaryWeightChange`](../../src/R_interface_bartcore.cpp) [f13] | R [`refusePinnedSigmaChange`](../../src/R_interface_bartcore.cpp) [r2] | -, gaussian [`bartcore_getLatents`](../../src/R_interface_bartcore.cpp) / S, aft [`AFTResponse::latents`](../../src/bartcore/model.hpp) [f13] | S [`Chain::reanchorVarianceForest`](../../src/bartcore/chain.hpp) | S [`bartcore_setTestPredictor`](../../src/R_interface_bartcore.cpp) |
 
 Mutation channels and row subsetting read off the table: `setWeights`/`setSigma`/`getLatents`
@@ -222,8 +222,10 @@ not on all; a refusal below is `M`, a thing not built, but the last rule's, whic
   names subjects.
 - **Per-column `n.cuts`** are taken by every sampler, one of several forests included: every forest
   splits on the one set of cut points each column has ([`ColumnStore::build`](../../src/bartcore/data.hpp)).
-- **Test rows** given at creation follow the test-fits column: several forests refuse them at
-  `dbarts()` and `bart()` alike, and `extract(type = "forest", sample = "test")` with them ([f15]).
+- **Test rows** given at creation follow the test-fits column: several forests take them where every
+  basis is written as code, at `dbarts()` and `bart()` alike, and
+  `extract(type = "forest", sample = "test")` returns each forest's fits there; a basis given as
+  values is refused with them ([f15]).
   Every family that takes test rows, or new rows at `predict()`, takes them as
   [`at()`](../../R/at.R) too ([at.md](at.md)).
   Where they are taken, a run's last test fits are what `$predict` returns at those rows from the
@@ -263,7 +265,7 @@ is VD's. REFUSED (`R`) cells are absent, being part of the models.
 | Whole-data `setData` | bcf | docs/design/model-space-survey.md, Doors 1 and 3 |
 | Each forest's size restated on a new response scale, for `updateScale = TRUE` | bcf | dec-B362; the board's multiforest-scale-rederive |
 | Case weights: a censored row's latent under one | aft, and hetero over it | dec-B563, ["deferred rather than half-specified"](survival.md) |
-| Test rows, combined and per forest | bcf | [f15], dec-B988 |
+| Test rows beside a basis given as values | bcf | [f15] |
 | Active-rows-mask evidence for the latent sub-families | bcf | docs/plans/bcf-latent-evidence.md; the exact gate is recorded, SBC is measured (both latent arms a chain-length finding rather than a matrix member) and the three equivalence scenarios are in the baseline, so the mask is what is left |
 
 **Not gaps** - structurally impossible or settled by decision, not open work:
@@ -405,7 +407,10 @@ through `$setResponse(y, status = )`.
 ([frequency-weights.md](../plans/frequency-weights.md)); any other value than a whole number is refused.
 
 [f15] A sampler of several forests sums them at new rows by `$predict`, from its saved or its current trees
-([`predictForestsSum`](../../R/dbarts.R)), as `predict` of a `bart()` fit does, and takes no test rows yet:
-`test =` and `$setTestPredictor` are refused ([`refuseForestsAtNewRows`](../../R/bartcore.R),
-[`extractForest`](../../R/generics.R)). They are ruled in (dec-B988).
+([`predictForestsSum`](../../R/dbarts.R)), as `predict` of a `bart()` fit does, and at its test rows in the engine
+([`linkTestRows`](../../R/atTest.R)), with the bases that R works out there from the code in force
+([`withTestBases`](../../R/forestBasis.R)). A basis given as values, one for each training row, has none at test rows:
+`test =`, `$setTestPredictor` and `$setForestBasis` stop where the two meet
+([`refuseBasisOfValues`](../../R/forestBasis.R)). A fit keeps the combined fits and each forest's
+([`extractForest`](../../R/generics.R)), dec-B988.
 

@@ -236,7 +236,8 @@ general <- code(
   na.action = stats::na.omit,
   storage = "double",
   updateState = TRUE,
-  keepFits = TRUE
+  keepFits = TRUE,
+  keepForestFits = TRUE
 )
 # the arguments that exclude one of the above, or each other
 constrained <- code(monotone = c(x1 = 1), warm.start = NULL)

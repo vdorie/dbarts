@@ -258,16 +258,25 @@ expandDiscreteTimeHazard <- function(
 }
 
 # The settings of the run a hazard fit's memory is projected for: its chains,
-# its kept draws a chain, whether it keeps the training rows' fits and any
-# row's, and 'n.trees', its trees a chain. 'setData' says the rows are handed
-# to a sampler's $setData, whose periods are its own.
-hazardRunSettings <- function(control, n.trees, setData = FALSE) {
+# its kept draws a chain, whether it keeps the training rows' fits, any row's
+# and each forest's, 'n.trees', its trees a chain, and 'n.forests', the forests
+# they are in. 'setData' says the rows are handed to a sampler's $setData, whose
+# periods are its own.
+hazardRunSettings <- function(
+  control,
+  n.trees,
+  n.forests = 1L,
+  setData = FALSE
+) {
   list(
     n.chains = control@n.chains,
     n.samples = control@n.samples,
     n.trees = n.trees,
     keepTrainingFits = control@keepTrainingFits,
     keepFits = control@keepFits,
+    # one forest's fits are the fit's, kept once
+    keepForestFits = control@keepForestFits && n.forests > 1L,
+    n.forests = n.forests,
     setData = setData
   )
 }
@@ -280,11 +289,15 @@ hazardRunSettings <- function(control, n.trees, setData = FALSE) {
 # the leaf the row is in; a held-out row about 30 bytes and 36 a
 # predictor column, and in each chain a byte a tree, the leaf it reaches. A
 # kept draw of a row's fit is 8 bytes a chain in the fit returned and about 16
-# at the peak, while it is copied out: the training rows' are kept under
+# at the peak, while it is copied out, and each of several forests' is as much
+# again under keepForestFits: the training rows' are kept under
 # keepTrainingFits, and no row's without keepFits. Every figure counts doubles,
 # integers and pointers, so it holds on any 64-bit machine.
 hazardFitBytes <- function(rows, testRows, numPredictors, run) {
   keptDraws <- if (run$keepFits) run$n.chains * run$n.samples else 0
+  if (run$keepForestFits) {
+    keptDraws <- keptDraws * (1 + run$n.forests)
+  }
   trainingDraws <- if (run$keepTrainingFits) keptDraws else 0
   rows *
     (200 +
@@ -435,6 +448,9 @@ warnHazardMemory <- function(rows, testRows, numPredictors, run) {
   } else {
     c(
       "coarsen the grid with hazard(breaks = )",
+      if (!is.null(keptDraws) && run$keepForestFits) {
+        "set keepForestFits = FALSE"
+      },
       if (keepsTraining) "set keepTrainingFits = FALSE",
       if (fewerChains) "run fewer chains"
     )
@@ -577,6 +593,10 @@ expandHazardTest <- function(data, K) {
     }
     data@weights.test <- rep(weights, times = K)
   }
+  data@read.values.test <- if (!is.null(data@read.values.test)) {
+    rows <- rep(seq_len(n.test), times = K)
+    lapply(data@read.values.test, rowsOf, rows)
+  }
   data
 }
 
@@ -716,6 +736,7 @@ dbartsControl <- function(
   verbose = FALSE,
   keepTrainingFits = TRUE,
   keepFits = TRUE,
+  keepForestFits = TRUE,
   useQuantiles = NULL,
   treeShift = c("auto", "always", "never"),
   rescaleTrees = TRUE,
@@ -785,6 +806,7 @@ dbartsControl <- function(
   verbose <- checkFlag(verbose, "verbose")
   keepTrainingFits <- checkFlag(keepTrainingFits, "keepTrainingFits")
   keepFits <- checkFlag(keepFits, "keepFits")
+  keepForestFits <- checkFlag(keepForestFits, "keepForestFits")
   keepTrees <- checkFlag(keepTrees, "keepTrees")
   rescaleTrees <- checkFlag(rescaleTrees, "rescaleTrees")
   updateState <- checkFlag(updateState, "updateState")
@@ -813,6 +835,7 @@ dbartsControl <- function(
     verbose = verbose,
     keepTrainingFits = keepTrainingFits,
     keepFits = keepFits,
+    keepForestFits = keepForestFits,
     useQuantiles = if (is.null(useQuantiles)) {
       freshControlValue("useQuantiles")
     } else {
@@ -1364,18 +1387,6 @@ dbarts <- function(
         "multi-forest model can only be declared one way - drop one"
       )
     }
-    # a formula whose one forest() has no basis is a single-forest fit, which
-    # takes 'test' as the same terms written plainly do
-    if (
-      !missing(test) &&
-        (length(termIngestion$basisReads) > 1L ||
-          !all(vapply(termIngestion$basisReads, is.null, logical(1L))))
-    ) {
-      stop(
-        "a forest() formula term does not support 'test'; drop the term or ",
-        "fit a single-forest model"
-      )
-    }
     writtenFormula <- matchedCall$formula
     formula <- termIngestion$formula
     matchedCall$formula <- formula
@@ -1546,7 +1557,11 @@ dbarts <- function(
       xForExpansion,
       timeForExpansion,
       statusForExpansion,
-      hazardRunSettings(control, control@n.trees),
+      hazardRunSettings(
+        control,
+        control@n.trees,
+        max(1L, length(forestBasisDeclarations(forests)))
+      ),
       breaks = breaks,
       offset = offsetForExpansion,
       weights = weightsForExpansion,
@@ -1935,6 +1950,9 @@ dbarts <- function(
     attr(handed$formula, binomialResponseAttr) <- TRUE
   }
   handed$formula <- markFitDoor(handed$formula)
+  if (is.formula(handed$formula)) {
+    attr(handed$formula, basisNamesAttr) <- namesInReads(basisReads)
+  }
   dataCall <- handOn(dataCall, handed)
   data <- withMatrixResponseRestated(
     "bart()/dbarts()",
@@ -2005,7 +2023,11 @@ dbarts <- function(
         dataPredictors(data),
         formulaSurvivalTime,
         formulaSurvivalStatus,
-        hazardRunSettings(control, control@n.trees),
+        hazardRunSettings(
+          control,
+          control@n.trees,
+          max(1L, length(basisReads))
+        ),
         breaks = breaks,
         offset = dataOffset(data),
         weights = dataWeights(data),
@@ -3393,7 +3415,7 @@ predictForestsSum <- function(
 ## Whether a sampler's forests are each multiplied by an amplitude, and a basis
 ## if they have one.
 samplerIsCoupled <- function(sampler) {
-  !is.null(heldData(sampler)@layout$bases)
+  dataHasBases(heldData(sampler))
 }
 
 ## The same for predictForests.
@@ -3819,7 +3841,7 @@ createEngine <- function(
     if (!is.null(active)) as.double(active),
     if (tooFewUnits) TRUE
   )
-  linkTestOffset(ptr, data)
+  linkTestRows(ptr, data)
   applyAnchor(ptr, data)
   records <- .Call(C_dbarts_bartcore_derivedRecords, ptr, TRUE)
   refuseCarriedOrderedGrid(data, records)
@@ -5299,7 +5321,7 @@ dbartsSampler <- setRefClass(
       updateState = NULL,
       updateBasisScale = FALSE
     ) {
-      "Changes the basis the named forest's amplitudes multiply. forest is a number, the forest's position from 1, or a string, its label (forest<i> names position i), as with setForestWeights and getLeafPrior/getK (a Bayesian causal forest's basis forest is 2). basis is a value, or a one-sided formula, worked out at the call, a name in it looked for in the sampler's data and then where the formula was written: ~ I(x2^k) takes x2 from the data and k from the code around the call. A sampler made from a formula with no data reads every name where the formula was written. It must be of the class the forest was created with, which decides what the forest multiplies and never changes. A forest of levels (created with a factor, a character vector or a logical vector) takes one of those three, matched to the forest's levels by name and not by position: the replacement may list its levels in another order or leave one out, a level of the forest that no row has is a column of zeros (a swap can leave one momentarily unobserved), and a row at a level the forest does not have, or at NA, is refused. Coefficient j multiplies level j's rows after any swap. Numbers are refused for such a forest, the level indicators the sampler stores among them; hand back the factor. A forest of numbers takes one numeric column, a vector or a matrix of one column, a column of all zeros among them (creation refuses one), and refuses several columns, a factor, a character vector and a logical vector; a forest created with no basis takes none. The sampler keeps the forest's basis as the column (basis.<label>) of model.frame(sampler$data), and its levels in data@basis.levels, read by the forest's position (that list has no names, so a label does not index it), and not the factor it was handed: a caller that will hand a basis back keeps the factor it handed over. A state records the levels of each forest a factor multiplies, and setState puts each of its coefficients on this sampler's level of the same name, refusing a state whose names differ. No forest changes width, so the names the basis was created with stay, whatever names the replacement has. The forest's label does not change. The basis is the sampler's own from then on, at new rows too (predict). If the sampler holds saved draws at the call, those draws cannot predict at new rows any more, whatever the basis is set to later; predict with current = TRUE goes on. This is the SOLE route by which a basis changes after creation, and the amplitudes are preserved: an install leaves every one of them bitwise. A swap moves the basis and nothing else: no forest's prior moves, so a numeric forest keeps the sd per unit its creation gave it, a default one the scale of the column it was created on (data@basis.scale). updateBasisScale = TRUE, for burn-in, also takes a numeric forest's default scale again from the column installed, over the rows in the likelihood at the call (a positive weight, kept by the active-row mask; a forest's own weights are not read), which may differ from the rows the response's scale was read from at creation, and restates that forest's default sd from it from the next sweep, leaving the trees and the coefficients as they are; the new scale replaces the forest's entry of data@basis.scale, so a copy or a reload runs the new prior. Re-installing the column in force with TRUE rescales it after the weights or the mask change. Where fewer than two rows are in, the column is constant over them, or the weights are counts that total at most 1 over them, the column is installed and the scale in force kept, with a warning on the sampler's first keep. TRUE is refused on a forest that states its sd and on one multiplied by a factor, neither having a default taken from a column. The matrix is mirrored into the data's basis column as setWeights mirrors weights, so it survives the sampler's re-creation. updateState follows control@updateState; see setData. This draws nothing; the next sweep draws the augmentation variables against the change. A larger sampler that changes data between sweeps is exact when it updates its own unknowns given the latents or with them integrated out, those that read the latents first, since from a change between sweeps on every sweep draws every row's latent afresh, at any weight (control@freshLatentsAfterChange; ?dbartsSampler says when it is safe to turn off); one that reads the latents while targeting the conditional without them is not exact in any order (see ?dbarts-embedding)."
+      "Changes the basis the named forest's amplitudes multiply. forest is a number, the forest's position from 1, or a string, its label (forest<i> names position i), as with setForestWeights and getLeafPrior/getK (a Bayesian causal forest's basis forest is 2). basis is a value, or a one-sided formula, worked out at the call, a name in it looked for in the sampler's data and then where the formula was written: ~ I(x2^k) takes x2 from the data and k from the code around the call. A sampler made from a formula with no data reads every name where the formula was written. It must be of the class the forest was created with, which decides what the forest multiplies and never changes. A forest of levels (created with a factor, a character vector or a logical vector) takes one of those three, matched to the forest's levels by name and not by position: the replacement may list its levels in another order or leave one out, a level of the forest that no row has is a column of zeros (a swap can leave one momentarily unobserved), and a row at a level the forest does not have, or at NA, is refused. Coefficient j multiplies level j's rows after any swap. Numbers are refused for such a forest, the level indicators the sampler stores among them; hand back the factor. A forest of numbers takes one numeric column, a vector or a matrix of one column, a column of all zeros among them (creation refuses one), and refuses several columns, a factor, a character vector and a logical vector; a forest created with no basis takes none. The sampler keeps the forest's basis as the column (basis.<label>) of model.frame(sampler$data), and its levels in data@basis.levels, read by the forest's position (that list has no names, so a label does not index it), and not the factor it was handed: a caller that will hand a basis back keeps the factor it handed over. A state records the levels of each forest a factor multiplies, and setState puts each of its coefficients on this sampler's level of the same name, refusing a state whose names differ. No forest changes width, so the names the basis was created with stay, whatever names the replacement has. The forest's label does not change. The basis is the sampler's own from then on, at new rows too (predict), and at its test rows, where a formula is worked out and a value, which has none there, stops the call. If the sampler holds saved draws at the call, those draws cannot predict at new rows any more, whatever the basis is set to later; predict with current = TRUE goes on. This is the SOLE route by which a basis changes after creation, and the amplitudes are preserved: an install leaves every one of them bitwise. A swap moves the basis and nothing else: no forest's prior moves, so a numeric forest keeps the sd per unit its creation gave it, a default one the scale of the column it was created on (data@basis.scale). updateBasisScale = TRUE, for burn-in, also takes a numeric forest's default scale again from the column installed, over the rows in the likelihood at the call (a positive weight, kept by the active-row mask; a forest's own weights are not read), which may differ from the rows the response's scale was read from at creation, and restates that forest's default sd from it from the next sweep, leaving the trees and the coefficients as they are; the new scale replaces the forest's entry of data@basis.scale, so a copy or a reload runs the new prior. Re-installing the column in force with TRUE rescales it after the weights or the mask change. Where fewer than two rows are in, the column is constant over them, or the weights are counts that total at most 1 over them, the column is installed and the scale in force kept, with a warning on the sampler's first keep. TRUE is refused on a forest that states its sd and on one multiplied by a factor, neither having a default taken from a column. The matrix is mirrored into the data's basis column as setWeights mirrors weights, so it survives the sampler's re-creation. updateState follows control@updateState; see setData. This draws nothing; the next sweep draws the augmentation variables against the change. A larger sampler that changes data between sweeps is exact when it updates its own unknowns given the latents or with them integrated out, those that read the latents first, since from a change between sweeps on every sweep draws every row's latent afresh, at any weight (control@freshLatentsAfterChange; ?dbartsSampler says when it is safe to turn off); one that reads the latents while targeting the conditional without them is not exact in any order (see ?dbarts-embedding)."
       updateState <- checkUpdateState(updateState)
       updateBasisScale <- checkFlag(updateBasisScale, "updateBasisScale")
       refuseCountsMutation(
@@ -5334,6 +5356,11 @@ dbartsSampler <- setRefClass(
         .self,
         recorded
       )
+      changedModel <- modelHeld
+      changedModel@forests[[index + 1L]]@basis.term <- basisTermInForce(
+        given$term,
+        changedModel@forests[[index + 1L]]@basis.term
+      )
       values <- conformBasis(
         given$value,
         forestBasisKind(current, recorded),
@@ -5357,6 +5384,12 @@ dbartsSampler <- setRefClass(
           forestName(index + 1L, labels)
         )
       }
+      # at the test rows this forest's basis is made again, the others' kept
+      changed <- putBasis(dataHeld, index + 1L, values)
+      if (dataHasTestRows(changed)) {
+        changed@bases.test[index + 1L] <- list(NULL)
+        changed <- withTestBases(changed, changedModel)
+      }
       # the data take the basis once the engine has: refused, both keep what
       # they had
       holdInterrupts(
@@ -5369,12 +5402,10 @@ dbartsSampler <- setRefClass(
             index,
             values,
             updateBasisScale,
-            NULL
+            changed@bases.test[[index + 1L]]
           )
-          dataHeld <<- putBasis(dataHeld, index + 1L, values)
-          record <- modelHeld@forests[[index + 1L]]
-          record@basis.term <- basisTermInForce(given$term, record@basis.term)
-          modelHeld@forests[[index + 1L]] <<- record
+          dataHeld <<- changed
+          modelHeld <<- changedModel
           if (!is.null(keptDraws(.self))) {
             basisChanged <<- union(basisChanged, index + 1L)
           }
@@ -5492,7 +5523,7 @@ dbartsSampler <- setRefClass(
       invisible(NULL)
     },
     setTestPredictor = function(x.test, column) {
-      "Changes a single column of the test predictor matrix, or the whole test set if column is missing, where x.test is a data frame or a numeric matrix, taken only where every predictor column is numeric, or at(...), the training rows with some variables changed. No offset is set: test rows that have none draw without the training rows' offset, which the next run says once."
+      "Changes a single column of the test predictor matrix, or the whole test set if column is missing, where x.test is a data frame or a numeric matrix, taken only where every predictor column is numeric, or at(...), the training rows with some variables changed. A forest's basis is worked out at the new rows from its formula. No offset is set: test rows that have none draw without the training rows' offset, which the next run says once."
 
       bartcoreSamplerSetTestPredictor(
         .self,
@@ -5518,11 +5549,10 @@ dbartsSampler <- setRefClass(
       ptr <- getPointer()
       takeFlatSets(.self, ptr)
       held <- currentData(.self)
-      if (!is.null(x.test)) {
-        refuseForestsAtNewRows(held, "$setTestPredictorAndOffset")
-      }
-      x.test <- codeTestRows(held, x.test)
+      rows <- x.test
+      x.test <- codeTestRows(held, rows)
       offset.test <- testOffsetPerRow(offset.test, nrow(x.test))
+      held <- withNewTestRows(held, modelHeld, x.test, rows)
       installTestSet(.self, ptr, held, x.test, testRowNames, offset.test)
     },
     setTestOffset = function(offset.test) {

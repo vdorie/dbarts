@@ -706,7 +706,8 @@ expect_error(
     control = control,
     n.trees = 50L
   ),
-  "test predictors"
+  "'test' is missing variable 'z', required by forest 2's basis",
+  fixed = TRUE
 )
 # per-column cut counts a data object resolved are taken by dbartsSpec() too
 unevenCuts <- dbartsData(x, y, n.cuts = c(50L, 100L, 100L, 100L))

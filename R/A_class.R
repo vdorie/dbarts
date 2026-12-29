@@ -1032,6 +1032,9 @@ methods::setClass(
     # the values at the rows, by name, of the variables that a formula read and
     # no column has (withReadValues), NULL for none
     read.values = "listOrNULL",
+    # the same at the test rows, of the variables that a forest's basis reads
+    # or may be given to read (withTestValues); NULL for none
+    read.values.test = "listOrNULL",
     weights = "ANY",
     weights.test = "numericOrNULL",
     offset = "ANY",
@@ -1109,6 +1112,10 @@ methods::setClass(
     # applied after a state restore preserves the restored amplitudes rather
     # than the constructed ones.
     bases = "listOrNULL",
+    # the forests' bases at the test rows, those in force as 'bases' are
+    # (withTestBases): a list of one block for each forest, NULL for one with no
+    # basis, or NULL where the object has no bases or no test rows
+    bases.test = "listOrNULL",
     # the levels of each forest whose basis is a factor's, a character
     # vector's or a logical vector's, in the order of its block's columns in
     # the basis: NULL, or a list with one entry per forest, NULL where a forest
@@ -1250,6 +1257,7 @@ methods::setClass(
     x.test = NULL,
     test.at = NULL,
     read.values = NULL,
+    read.values.test = NULL,
     weights = NULL,
     weights.test = NULL,
     offset = NULL,
@@ -1268,6 +1276,7 @@ methods::setClass(
     response.n.levels = NA_integer_,
     response.levels = NULL,
     bases = NULL,
+    bases.test = NULL,
     basis.levels = NULL,
     basis.scale = NULL,
     basis.written = NULL,

@@ -51,7 +51,17 @@
     1,000,000 \tab 50 \tab 200 \tab 1 \tab 360 MB
   }
 
-  A large-\eqn{n}{n} fit is usually limited not by the sampler but by the training predictions it returns. \code{yhat.train} is 8 bytes per observation per draw per chain, held once, so the 100,000-observation four-chain fit above at the default 500 draws holds 1.6 GB of returned array against 100 MB of sampler. The lever is \code{keepTrainingFits = FALSE} - an argument of \code{\link{bart}} and of \code{\link{dbartsControl}}, and \code{keeptrainfits} on \code{\link{bartBT}} - which drops the array and the fitted means taken from it; \code{\link[=predict.bart]{predict}} on a \code{keepTrees} fit recovers them for whichever rows are wanted. \code{yhat.test} is likewise 8 bytes per test row per draw per chain, and \code{keepFits = FALSE} drops it along with \code{yhat.train}. A per-draw \code{callback} (see \code{\link{bart}}) goes further alongside \code{keepFits = FALSE} by never allocating the array at all, taking the 100,000-observation four-chain fit above from about 1770 MB to about 124 MB, and a 1,000,000-observation one-chain fit at 50 predictors from about 4900 MB to about 780 MB.
+  A large-\eqn{n}{n} fit is usually limited not by the sampler but by the training predictions it returns. \code{yhat.train} is 8 bytes per observation per draw per chain, held once, so the 100,000-observation four-chain fit above at the default 500 draws holds 1.6 GB of returned array against 100 MB of sampler. The lever is \code{keepTrainingFits = FALSE} - an argument of \code{\link{bart}} and of \code{\link{dbartsControl}}, and \code{keeptrainfits} on \code{\link{bartBT}} - which drops the array, the fitted means taken from it and, in a model of several forests, each forest's fits; \code{\link[=predict.bart]{predict}} on a \code{keepTrees} fit recovers them for whichever rows are wanted. \code{yhat.test} is likewise 8 bytes per test row per draw per chain, and \code{keepFits = FALSE} drops it along with \code{yhat.train}. In a model of several forests, each forest's own fits, \code{forestFits} and \code{forestFits.test}, take as much again for each forest, and \code{keepForestFits = FALSE} drops them alone:
+
+  \tabular{ll}{
+    \strong{kept for each draw}      \tab \strong{dropped by \code{FALSE} for any of} \cr
+    \code{yhat.train}      \tab \code{keepFits}, \code{keepTrainingFits} \cr
+    \code{forestFits}      \tab \code{keepFits}, \code{keepTrainingFits}, \code{keepForestFits} \cr
+    \code{yhat.test}       \tab \code{keepFits} \cr
+    \code{forestFits.test} \tab \code{keepFits}, \code{keepForestFits}
+  }
+
+  A per-draw \code{callback} (see \code{\link{bart}}) goes further alongside \code{keepFits = FALSE} by never allocating the array at all, taking the 100,000-observation four-chain fit above from about 1770 MB to about 124 MB, and a 1,000,000-observation one-chain fit at 50 predictors from about 4900 MB to about 780 MB.
 
   Two options cost more than their names suggest. \code{keepTrees} keeps every draw's trees, about 24 bytes per node per tree per draw per chain, which is 23 MB per chain at 200 trees and 500 draws and grows with the tree count and the draw count but not with \eqn{n}{n}. A designated-covariate leaf (\code{leaf.prior = linear(...)}) also holds each observation's fit in each tree, 8 bytes per observation per tree per chain beside the 1 byte above: at 100,000 observations, 200 trees and one chain, 180 MB in place of 20 MB. What it keeps of a leaf from one iteration to the next takes at most 256 MB over all chains.
 }

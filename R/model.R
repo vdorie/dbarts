@@ -1607,9 +1607,19 @@ basisTerms <- function(term) {
 ## are built as at the fit (basisColumns). A variable the new rows lack would be
 ## found in the terms' own environment, so what they need (columnsRead) is
 ## looked for first. Anything else, a number written beside a column among it,
-## has the value the fit read. 'rows' is what a message calls the new rows.
-replayForestBasis <- function(term, newdata, index, rows = "'newdata'") {
+## has the value the fit read. 'rows' is what a message calls the new rows, and
+## 'takesBases' whether the caller has an argument 'bases' to name in it.
+replayForestBasis <- function(
+  term,
+  newdata,
+  index,
+  rows = "'newdata'",
+  takesBases = TRUE
+) {
   terms <- basisTerms(term)
+  orGiven <- if (takesBases) {
+    ", or give that basis at the new rows with 'bases ='"
+  }
   if (!is.data.frame(newdata)) {
     newdata <- readColumns(newdata, columnsRead(terms))
   }
@@ -1621,8 +1631,8 @@ replayForestBasis <- function(term, newdata, index, rows = "'newdata'") {
       "'s basis (",
       term$label,
       ") has one value for each training row and none for new rows; add it to ",
-      "the data as a column and fit again, or give that basis at the new rows ",
-      "with 'bases ='"
+      "the data as a column and fit again",
+      orGiven
     )
   }
   if (length(missingVars) > 0L) {
@@ -1638,7 +1648,7 @@ replayForestBasis <- function(term, newdata, index, rows = "'newdata'") {
       term$label,
       "); supply ",
       if (length(missingVars) > 1L) "them" else "it",
-      ", or give that basis at the new rows with 'bases ='"
+      orGiven
     )
   }
   # what no training row read is not found in the caller's environment either

@@ -1269,12 +1269,6 @@ expect_error(
 ## --- Block G: what else is refused ------------------------------------------
 # an all-zero basis column
 refuses(y ~ x1 + x2 + forest(x1 + x2, basis = ~ rep(0, n)), "all zeros")
-# 'test' with a model of several forests
-refuses(
-  y ~ forest(x1 + x2) + forest(x1 + x2, basis = ~z),
-  "forest() formula term does not support 'test'",
-  test = d
-)
 # an argument forest() does not have
 refuses(
   y ~ x1 + x2 + forest(x1, basis = ~z, by = z),

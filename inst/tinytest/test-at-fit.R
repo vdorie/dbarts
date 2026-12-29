@@ -386,9 +386,5 @@ expect_error(
   "at()",
   fixed = TRUE
 )
-expect_error(
-  fitBart(y ~ forest(x) + forest(o, basis = z), data = d, test = at(z = 1)),
-  "does not support 'test'"
-)
 expect_error(fitBart(at(z = 1), data = d), "at()", fixed = TRUE)
 expect_error(fitBart(y ~ x + z, data = at(z = 1)), "at()", fixed = TRUE)

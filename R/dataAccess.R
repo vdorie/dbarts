@@ -310,6 +310,11 @@ dataForestWeights <- function(data, name) {
   )
 }
 
+## Whether the object carries several forests' bases, without making any.
+dataHasBases <- function(data) {
+  !is.null(if (dataHoldsModelFrame(data)) data@layout$bases else data@bases)
+}
+
 ## The forests' bases, one entry for each forest: its matrix, n x 1 for numbers
 ## and one column for each level of a factor, NULL for a forest with none; NULL
 ## where the object carries no forests. A slot on a block-holding object, and

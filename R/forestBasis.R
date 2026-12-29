@@ -1315,9 +1315,9 @@ forestBasisKind <- function(basis, levels = NULL) {
 ## forest of levels the factor, one value for each row the fit kept and its
 ## levels those recorded at creation, which is what predict(bases = ) takes
 ## for that forest; the block for a forest of numbers; NULL for one with none.
-storedForestBases <- function(data) {
+## 'bases' are the blocks, those at the training rows or at others.
+storedForestBases <- function(data, bases = dataBases(data)) {
   levels <- dataBasisLevels(data)
-  bases <- dataBases(data)
   lapply(seq_along(bases), function(index) {
     block <- bases[[index]]
     recorded <- if (index <= length(levels)) levels[[index]]
@@ -1928,7 +1928,8 @@ heldForestBases <- function(object) {
     texts = if (is.null(texts)) rep(NA_character_, numForests) else texts,
     bases = dataBases(object),
     levels = dataBasisLevels(object),
-    scale = dataBasisScale(object)
+    scale = dataBasisScale(object),
+    test = object@bases.test
   )
 }
 
@@ -2150,8 +2151,9 @@ readDeclaredBases <- function(forests, source) {
 ## this version does not take is refused here (refuseBasisSize), in its own
 ## code: `forests` is the declarations, for each forest's name in the list and
 ## its predictors as written. Returns `bases`, `levels`, `scale`, `records`
-## (each code basis's), `written` (each code basis's text, NA elsewhere) and
-## `codeLabels` (the text a forest's label is derived from).
+## (each code basis's), `written` (each code basis's text, NA elsewhere),
+## `codeLabels` (the text a forest's label is derived from) and `test`, a held
+## basis's block at the test rows the object holds.
 buildFitBases <- function(
   reads,
   source,
@@ -2204,6 +2206,7 @@ buildFitBases <- function(
   records <- vector("list", numForests)
   written <- rep(NA_character_, numForests)
   codeLabels <- vector("list", numForests)
+  test <- vector("list", numForests)
   for (index in seq_len(numForests)) {
     read <- reads[[index]]
     if (isValue[index]) {
@@ -2234,6 +2237,7 @@ buildFitBases <- function(
       scale[index] <- list(held$scale[[read$held]])
       written[index] <- read$label
       codeLabels[index] <- list(read$label)
+      test[index] <- list(held$test[[read$held]])
       next
     }
     built <- buildCodeBasis(
@@ -2281,7 +2285,8 @@ buildFitBases <- function(
     scale = scale,
     records = records,
     written = written,
-    codeLabels = codeLabels
+    codeLabels = codeLabels,
+    test = test
   )
 }
 
@@ -2365,8 +2370,10 @@ fitBasisRecords <- function(built, data) {
 ## levels, the recorded scales and the texts with them. `reads` NULL is a fit
 ## of one forest, which holds none.
 installFitBases <- function(data, built) {
+  data@bases.test <- built$test
   if (is.null(built)) {
     dataBases(data) <- NULL
+    data@read.values.test <- NULL
     data@basis.levels <- NULL
     data@basis.scale <- NULL
     data@basis.written <- NULL
@@ -2524,4 +2531,211 @@ replacementForestBasis <- function(basis, numRows, sampler, levels) {
   }
   built <- buildCodeBasis(read, allowEmptyColumns = TRUE)
   list(value = built$basis, term = built$record)
+}
+
+## --- the forests' bases at the test rows -------------------------------------
+
+## The variables that a data object's predictors are read from.
+rowVariables <- function(data) {
+  names <- predictorDataNames(predictorShape(data))
+  if (is.null(predictorAttr(data, "terms"))) {
+    names
+  } else {
+    union(names, sparsePredictorNames(data))
+  }
+}
+
+## The variables that rows 'x', coded as the predictors of 'data', have as a
+## column of their own, as the user gave them.
+decodedVariables <- function(x, data) {
+  shape <- predictorShape(data)
+  levels <- attr(shape, "factor.levels")
+  isContainer <- inherits(x, "dbartsMixedMatrix")
+  if (isContainer) {
+    attr(x, "factor.levels") <- levels
+  }
+  columns <- decodedPredictors(x)
+  names(columns) <- colnames(shape)
+  if (!isContainer) {
+    for (j in which(lengths(levels) > 0L)) {
+      columns[[j]] <- factor(levels[[j]][columns[[j]] + 1L], levels[[j]])
+    }
+  }
+  columns <- columnsAsGiven(
+    withFactorsWhole(columns, shape),
+    data@term.templates
+  )
+  columns[names(columns) %in% rowVariables(data)]
+}
+
+## The rows 'x', coded as the predictors of 'data', as the values that a basis
+## reads there: their own variables', and of any other those at the training rows
+## 'index'. One that the predictors 'columns' are computed of, which have been
+## given other values, is left out.
+codedRowValues <- function(x, data, index, columns) {
+  values <- decodedVariables(x, data)
+  others <- recordedSlot(data, "read.values")
+  if (is.character(columns)) {
+    columns <- match(columns, colnames(dataPredictors(data)))
+  }
+  passed <- c(names(values), variablesComputedInto(data, columns))
+  others <- others[!names(others) %in% passed]
+  valuesAsRows(c(values, lapply(others, rowsOf, index)), nrow(x))
+}
+
+## The variables of the formula of 'data' that its predictors 'columns' are
+## computed of: x, where one is log(x).
+variablesComputedInto <- function(data, columns) {
+  computed <- attr(predictorAttr(data, "terms"), "needs")$computed
+  unlist(computed$reads[computed$columns %in% columns])
+}
+
+## The values of variables at 'n' rows, a list by their names, as the data frame
+## that code is evaluated in.
+valuesAsRows <- function(values, n) {
+  structure(
+    lapply(values, denseColumn),
+    class = "data.frame",
+    row.names = .set_row_names(n)
+  )
+}
+
+## The variables that a forest's code reads, or can be given to read, at the test
+## rows: what the formula of 'data' read, and 'reads', those of the bases.
+testVariables <- function(data, reads) {
+  unique(c(names(recordedSlot(data, "read.values")), rowVariables(data), reads))
+}
+
+## The variables that the bases of a model's forests read, where they are written
+## as code, and the names there of what has another value than a column's: a
+## column of the rows by that name is read in its place.
+modelBasisReads <- function(model) {
+  unlist(lapply(model@forests, function(forest) {
+    expressionDataNames(attr(forest@basis.term$terms, "variables"))
+  }))
+}
+
+## The data with the values, at the test rows they hold, of the variables 'names'
+## that no predictor column there gives. 'rows' are the test rows as they were
+## given.
+withTestValues <- function(data, rows, names) {
+  # no row tells the same names
+  held <- names(decodedVariables(dataTestRows(data)[0L, , drop = FALSE], data))
+  names <- setdiff(names, held)
+  values <- unclass(readColumns(newRows(rows), names))
+  values <- values[names(values) %in% names]
+  values <- lapply(values, function(value) ordinaryValues(denseColumn(value)))
+  putSlot(data, "read.values.test", if (length(values) > 0L) values)
+}
+
+## The data with every basis of 'bases.test' that is missing there made at the
+## test rows they hold, from the code in force in 'model': a caller takes out
+## those that a change has made another. 'rows' is what an error calls the rows.
+withTestBases <- function(data, model, rows = "the test set") {
+  if (!dataHasBases(data) || !dataHasTestRows(data)) {
+    data <- putSlot(data, "bases.test", NULL)
+    return(putSlot(data, "read.values.test", NULL))
+  }
+  stored <- storedForestBases(data)
+  bases <- data@bases.test
+  if (is.null(bases)) {
+    bases <- vector("list", length(stored))
+  }
+  isMade <- vapply(bases, is.null, NA) & !vapply(stored, is.null, NA)
+  if (any(isMade)) {
+    forests <- modelForests(model, stored)
+    forests$stored[!isMade] <- forests$terms[!isMade] <- list(NULL)
+    refuseBasisOfValues(forests)
+    bases[isMade] <- basesOfTestRows(data, model, forests, rows)[isMade]
+  }
+  putSlot(data, "bases.test", bases)
+}
+
+## The data with new test rows 'x.test', coded as its predictors are, and what the
+## forests' bases are there, for a model that has any. 'rows' are the same rows as
+## they were given, 'record' what they are of an at() object (dataAt), and 'bases'
+## theirs where they are known.
+withNewTestRows <- function(
+  data,
+  model,
+  x.test,
+  rows,
+  record = NULL,
+  bases = NULL
+) {
+  data <- putSlot(putAtRows(data, x.test, record), "bases.test", bases)
+  if (dataHasBases(data) && !is.null(x.test)) {
+    names <- testVariables(data, modelBasisReads(model))
+    data <- withTestValues(data, rows, names)
+  }
+  withTestBases(data, model, "'x.test'")
+}
+
+## The data with test rows 'x.test' that are those they hold with other values in
+## the predictors' columns 'columns'. What was kept of a variable that one of them
+## is computed of, log(x), or is a part of, a matrix, is no longer its value.
+withTestColumns <- function(data, model, x.test, columns) {
+  terms <- predictorAttr(data, "terms")
+  whole <- if (is.null(terms)) rowVariables(data) else plainPredictors(data)
+  lost <- c(whole, variablesComputedInto(data, columns))
+  values <- recordedSlot(data, "read.values.test")
+  values <- values[!names(values) %in% lost]
+  data <- putSlot(putSlot(data, "x.test", x.test), "bases.test", NULL)
+  data <- putSlot(
+    data,
+    "read.values.test",
+    if (length(values) > 0L) values
+  )
+  withTestBases(data, model, "the test set")
+}
+
+## The bases of 'forests' (modelForests) at the test rows of 'data', as blocks.
+## Rows that are at() settings of the training rows have the training rows' own
+## where no setting changes them.
+basesOfTestRows <- function(data, model, forests, rows) {
+  record <- dataAt(data)
+  values <- c(
+    decodedVariables(dataTestRows(data), data),
+    recordedSlot(data, "read.values.test")
+  )
+  n <- dataNumTestRows(data)
+  values <- valuesAsRows(values, n)
+  if (!isTRUE(record$follows)) {
+    return(basesAtRows(forests, NULL, values, n, rows, takesBases = FALSE))
+  }
+  # a hazard fit's are its subjects, and the same at every period
+  K <- max(1L, record$periods)
+  n <- n %/% K
+  values <- values[seq_len(n), , drop = FALSE]
+  base <- list(n = record$n)
+  if (!is.null(record$periods)) {
+    base$rows <- which(!duplicated(hazardRowSubjects(model, data)))
+  }
+  own <- atForestBases(
+    forests,
+    base,
+    record$settings,
+    values,
+    asCreated = FALSE
+  )
+  bases <- basesAtRows(forests, own, values, n, rows)
+  lapply(bases, cutBasisRows, rep(seq_len(n), K))
+}
+
+## Stops where test rows are asked of forests of which one has its basis as
+## values, which say nothing of other rows.
+refuseBasisOfValues <- function(forests) {
+  isWritten <- vapply(forests$terms, function(term) !is.null(term$terms), NA)
+  isOfValues <- !vapply(forests$stored, is.null, NA) & !isWritten
+  if (any(isOfValues)) {
+    stop(
+      "the basis of ",
+      forestName(which(isOfValues)[1L], forests$labels),
+      " is given as values, one for each training row, so it has none for ",
+      "test rows; give it as a formula, or keep no test rows and use ",
+      "predict() with 'bases'",
+      call. = FALSE
+    )
+  }
+  invisible(NULL)
 }

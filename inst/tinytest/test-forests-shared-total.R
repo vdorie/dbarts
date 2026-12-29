@@ -591,11 +591,17 @@ expect_true(is(
   "dbartsSampler"
 ))
 
-# 'test' is refused by the formula's own message
-expect_error(
-  dbarts(y ~ forest(x1) + forest(x2), d, test = d[1:5, ], control = ctl()),
-  "a forest() formula term does not support 'test'",
-  fixed = TRUE
+# test rows, where no forest has a basis
+tested <- dbarts(
+  y ~ forest(x1) + forest(x2),
+  d,
+  test = d[1:5, ],
+  control = ctl()
+)$run(5L, 3L)
+expect_equal(
+  unname(tested$test),
+  unname(tested$train[1:5, ]),
+  tolerance = 1e-10
 )
 
 # the verbose creation summary names the group

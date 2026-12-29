@@ -1764,8 +1764,7 @@ resolveSamplerSpec <- function(
       "a named leaf-prior 'sd'" = !shares && !is.na(model@prior.scale),
       "Student-t residuals" = !is.null(residDf),
       "'variance'" = !is.null(varianceColumns),
-      "storage = \"single\"" = identical(control@storage, "single"),
-      "test predictors" = dataHasTestRows(data)
+      "storage = \"single\"" = identical(control@storage, "single")
     )
     if (any(unsupported)) {
       stop(
@@ -1935,6 +1934,11 @@ resolveSamplerSpec <- function(
     }
   }
   model@forests <- records
+  # of the test rows, what no basis reads is not kept
+  values <- data@read.values.test
+  isRead <- names(values) %in% testVariables(data, modelBasisReads(model))
+  data@read.values.test <- if (any(isRead)) values[isRead]
+  data <- withTestBases(data, model, "'test'")
   refuseControlMovesReadByNoForest(control, model)
   refuseUnusableRuleGibbs(control, model)
   control <- mirrorControl(control, model, data)

@@ -2578,19 +2578,31 @@ resolveForestSelection <- function(forest, forestNames, labels = NULL) {
   idx
 }
 
-# keepFits = FALSE and keepTrainingFits = FALSE drop an amplitude-coupled fit's
-# per-forest fits at the training rows but keep its amplitudes, so a fit with
-# the glue and no forestFits is one whose training-row channel was opted out.
-# The arms that read the training rows name that here, rather than falling
-# through to "this fit has none", which is wrong: it had one. New rows replay
-# the saved trees and need none of it.
+# keepFits, keepTrainingFits and keepForestFits = FALSE drop an
+# amplitude-coupled fit's per-forest fits at the training rows but keep its
+# amplitudes, so a fit with the glue and no forestFits is one whose training-row
+# channel was opted out. The arms that read the training rows name that here,
+# rather than falling through to "this fit has none", which is wrong: it had
+# one. New rows replay the saved trees and need none of it.
 refuseDroppedForestChannel <- function(object) {
   if (is.null(object[["forestFits"]]) && fitIsCoupled(object)) {
     stop(
       "this fit does not have each forest's fits at the training rows, as ",
-      "'keepFits' or 'keepTrainingFits' was FALSE ('keepFits' is where ",
-      "'callback' is given); fit again with both TRUE, or predict at ",
-      "'newdata', where the saved trees are replayed"
+      "'keepFits', 'keepTrainingFits' or 'keepForestFits' was FALSE ",
+      "('keepFits' is where 'callback' is given); fit again with all three ",
+      "TRUE, or predict at 'newdata', where the saved trees are replayed"
+    )
+  }
+}
+
+## The same at the test rows, which such a fit may have none of.
+refuseWithoutForestTest <- function(object) {
+  if (is.null(object[["forestFits.test"]]) && fitIsCoupled(object)) {
+    stop(
+      "this fit does not have each forest's fits at test rows: either it was ",
+      "given no test rows, or 'keepFits' or 'keepForestFits' was FALSE ",
+      "('keepFits' is where 'callback' is given); predict(type = \"forest\") ",
+      "gives them at 'newdata', where the saved trees are replayed"
     )
   }
 }
@@ -2607,7 +2619,7 @@ coupledForestNames <- function(object) {
 }
 
 ## An amplitude-coupled fit's per-forest bases, in the form predict(bases = )
-## takes them: the fit's own where keepFits kept them, else its sampler's, the
+## takes them: the fit's own where the switches kept them, else its sampler's, the
 ## same values.
 fitForestBases <- function(object) {
   if (!is.null(object[["bases"]])) {
@@ -2634,21 +2646,20 @@ fitBasisTerms <- function(object) {
 # demand as (basis %*% glue) * raw rather than stored. The selected forests
 # always keep the trailing forest margin, even at length one. Refuses by name
 # on a fit without forest reporting (the amplitude coupling, not the forest
-# count) and on sample = "test" (an amplitude-coupled fit has no test fits).
+# count).
 extractForest <- function(object, sample, combineChains, forest, contribution) {
-  refuseDroppedForestChannel(object)
-  if (is.null(object[["forestFits"]])) {
+  isTest <- sample == "test"
+  if (isTest) {
+    refuseWithoutForestTest(object)
+  } else {
+    refuseDroppedForestChannel(object)
+  }
+  forestFits <- object[[if (isTest) "forestFits.test" else "forestFits"]]
+  bases <- object[[if (isTest) "bases.test" else "bases"]]
+  if (is.null(forestFits)) {
     stop(
       "type = \"forest\" is only available on a fit with per-forest ",
       "reporting (an amplitude-coupled multi-forest fit); this fit has none"
-    )
-  }
-  if (sample == "test") {
-    stop(
-      "type = \"forest\" does not support sample = \"test\": no test-sample ",
-      "per-forest channel is stored, since an amplitude-coupled fit takes no ",
-      "test predictors; predict(type = \"forest\") replays the forests at new ",
-      "rows instead"
     )
   }
   n.chains <- if (!is.null(object[["fit"]])) {
@@ -2657,7 +2668,7 @@ extractForest <- function(object, sample, combineChains, forest, contribution) {
     object$n.chains
   }
 
-  fits <- reshapeChainedChannel(object$forestFits, n.chains, TRUE, 2L)
+  fits <- reshapeChainedChannel(forestFits, n.chains, TRUE, 2L)
   forestNames <- dimnames(fits)[[3L]]
   idx <- resolveForestSelection(
     forest,
@@ -2680,7 +2691,7 @@ extractForest <- function(object, sample, combineChains, forest, contribution) {
   )
   for (j in seq_along(idx)) {
     k <- idx[j]
-    basis <- storedBasisBlock(object$bases[[k]])
+    basis <- storedBasisBlock(bases[[k]])
     if (is.null(basis)) {
       basis <- matrix(1, n.obs, 1L)
     }
@@ -2827,12 +2838,20 @@ fitForests <- function(object) {
   namedList(stored, terms, labels)
 }
 
-samplerForests <- function(sampler) {
-  records <- samplerFields(sampler)$modelHeld@forests
+## The same of a model, whose data hold the bases 'stored'.
+modelForests <- function(model, stored) {
+  records <- model@forests
   list(
-    stored = storedForestBases(heldData(sampler)),
+    stored = stored,
     terms = lapply(records, methods::slot, "basis.term"),
     labels = vapply(records, methods::slot, "", "label")
+  )
+}
+
+samplerForests <- function(sampler) {
+  modelForests(
+    samplerFields(sampler)$modelHeld,
+    storedForestBases(heldData(sampler))
   )
 }
 
@@ -2850,7 +2869,8 @@ basesAtRows <- function(
   n.new,
   rows = "'newdata'",
   where = "the new rows",
-  training = FALSE
+  training = FALSE,
+  takesBases = TRUE
 ) {
   stored <- forests$stored
   labels <- forests$labels
@@ -2860,7 +2880,8 @@ basesAtRows <- function(
     if (is.null(bases[[k]])) {
       # at the training rows a forest left out is refused below
       if (!is.null(forests$terms[[k]]$terms) && !training) {
-        return(replayForestBasis(forests$terms[[k]], newdata, k, rows))
+        term <- forests$terms[[k]]
+        return(replayForestBasis(term, newdata, k, rows, takesBases))
       }
       return(NULL)
     }

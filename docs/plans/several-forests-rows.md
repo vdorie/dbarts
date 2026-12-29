@@ -109,7 +109,7 @@ engine multiplies; R makes the values.
 
 **Bridge.**
 - One new entry, `bartcore_setTestBases(ptr, bases)`, copies the blocks into the holder. R calls it where it calls
-  [`linkTestOffset`](../../R/atTest.R): at creation, re-creation, and inside [`installTestSet`](../../R/bartcore.R),
+  [`linkTestRows`](../../R/atTest.R) (`linkTestOffset` when this was planned): at creation, re-creation, and inside [`installTestSet`](../../R/bartcore.R),
   whose rollback covers it. `bartcore_setForestBasis` takes the test values as an argument, both blocks checked and
   copied before either is written.
 - [`bartcore_run`](../../src/R_interface_bartcore.cpp) allocates `forestFits.test`, under the switches of

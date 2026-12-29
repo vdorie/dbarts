@@ -46,7 +46,7 @@ at(x = x + by)}
   \subsection{What cannot be changed}{
     It is an error to set a variable that the fit does not use in its predictors, offset or weights, the response, or the \code{period} of a discrete-time hazard fit. A fit to a matrix whose columns have no names has no variable to set.
 
-    These take rows but not \code{at}: \code{bartBT}, \code{bart} with a \code{\link{forest}} term (\code{predict} takes it there), the \code{newdata} of \code{\link{pdbart}} and \code{pd2bart}, and a sampler's \code{predictForests} and \code{getTrees}. Nor do \code{\link{xbart}}, the arguments that hold the data to fit, or a sampler's \code{setPredictor} and \code{setData}.
+    These take rows but not \code{at}: \code{bartBT}, the \code{newdata} of \code{\link{pdbart}} and \code{pd2bart}, and a sampler's \code{predictForests} and \code{getTrees}. Nor do \code{\link{xbart}}, the arguments that hold the data to fit, or a sampler's \code{setPredictor} and \code{setData}.
   }
   \subsection{Variables that a value may use}{
     The rows are the fit's own, as they were when it was fit, whatever has become of the data since: a value may use any variable that the fit's formula, offset or weights read, \code{x} in \code{log(x)} too. It is an error to use a column that the fit did not read, as in \code{at(x = other)}; give the rows as \code{data}.

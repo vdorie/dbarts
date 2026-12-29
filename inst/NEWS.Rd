@@ -1063,7 +1063,11 @@
             first) or the slope of the probability per unit.
             Gaussian, probit, logistic and discrete-time hazard responses;
             \code{predict} and \code{extract} report each forest separately
-            (\code{type = "forest"}) or combined. A forest's size is its
+            (\code{type = "forest"}) or combined, at the rows of
+            \code{test} too, where each basis written as code is worked out.
+            \code{keepForestFits = FALSE}, in \code{bart} and
+            \code{dbartsControl}, keeps the combined fits alone. A forest's
+            size is its
             \code{sd}, \code{forest(sd = )}, a number of the response's
             units (those of the latent index under probit, logistic and the hazards),
             which \code{$setForest} restates and

@@ -86,9 +86,9 @@ The test surface has no guard on the forest count. A coupling through
 amplitudes sums its forests at the test rows by their bases there
 ([`AmplitudeCoupling::setTestBasis`](../../src/bartcore/capabilities.hpp)),
 which the R side gives with the rows
-([`bartcore_setTestBases`](../../src/R_interface_bartcore.cpp)) and which, until
-it does, stops at
-([`refuseForestsAtNewRows`](../../R/bartcore.R)). In flat C
+([`bartcore_setTestBases`](../../src/R_interface_bartcore.cpp)), worked out
+from the code of each basis
+([`withTestBases`](../../R/forestBasis.R)). In flat C
 `dbarts_sampler_predict` answers `DBARTS_UNSUPPORTED` on such a coupling, there
 being no argument for the bases, and `dbarts_sampler_setTestOffset` on the
 softmax alone.
@@ -139,8 +139,8 @@ the cell).
 | `updatePredictor` (column-granular, per-observation, joint) | allowed | allowed | none, by decision - see the paragraph above |
 | `setForestBasis` | refused - no amplitudes to install into | allowed, the SOLE basis-mutation route, at any forest and any width | none forest-count-keyed; capability probe is `totalAmplitudes()`, and a zero total is the refusal |
 | `setForestWeights` | refused - no amplitudes to install into | allowed for a combiner that carries per-forest weights (BCF); refused on model grounds for a K-forest multinomial mask, which is global instead (`setActiveRows`) | none forest-count-keyed; capability probe is `supportsForestWeights` |
-| `setTestPredictor` / `setTestOffset` / `setTestPredictorAndOffset` | allowed | BCF: refused, the bases at the rows not being given; K-forest multinomial: allowed | [`refuseForestsAtNewRows`](../../R/bartcore.R) |
-| `predict` (combined) | allowed | BCF: refused, the bases at the rows not being given; K-forest multinomial: allowed | [`refuseForestsAtNewRows`](../../R/bartcore.R) |
+| `setTestPredictor` / `setTestOffset` / `setTestPredictorAndOffset` | allowed | BCF: allowed, each basis written as code worked out at the rows, one given as values stopping; K-forest multinomial: allowed | [`withTestBases`](../../R/forestBasis.R) |
+| `predict` (combined) | allowed | BCF: allowed, with `bases` or each basis's code; K-forest multinomial: allowed | [`predictForestsSum`](../../R/dbarts.R) |
 | `predict` (per-forest) | refused - no per-forest fits to report | allowed only where the coupling composes through amplitude glue, which is the REVERSE of the combined rule (BCF: yes; K-forest multinomial: no) | `bartcore_predictPerForest` ([`bartcore_predictPerForest`](../../src/R_interface_bartcore.cpp)) raises on `!forestReportingIsDefined`, overridden true by `AmplitudeForestCombiner` alone ([`AmplitudeForestCombiner::forestReportingIsDefined`](../../src/bartcore/combiner.hpp)) |
 
 ## 3. What engine state does not carry, and who reinstalls it

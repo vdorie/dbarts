@@ -39,16 +39,13 @@ expect_error(
   bc$predict(x[1:5, , drop = FALSE]),
   "'x.test' is missing variable 'z', required by forest 2's basis"
 )
-# --- refuses: test rows in the sampler
+# --- nor at test rows in the sampler
 expect_error(
   bc$setTestPredictor(x[1:5, , drop = FALSE]),
-  "has no combined fit at rows other than its own"
+  "'x.test' is missing variable 'z', required by forest 2's basis",
+  fixed = TRUE
 )
-# the bridge's own "has no combined fit at rows other than its own" refusal is
-# unreachable through this method on a sampler with no test matrix at all:
-# $setTestOffset's own
-# precondition (data@x.test is NULL) fires first, R-side, before the .Call
-# (test-bcf-r5-surface.R notes the same gap)
+# --- and a sampler with no test rows takes no offset of theirs
 expect_error(
   bc$setTestOffset(rep(0, n)),
   "when test matrix is NULL, test offset must be as well"
