@@ -1,6 +1,6 @@
 # test-mutations: at(), test rows stated as the training rows with a difference
 
-Status: S1 BUILT 2026-12-28 on main 13bf8ee34, S1L 2026-12-28 on S1; S2 and S3 open. The surface rule as built is in
+Status: S1 and S1L LANDED 2026-12-28 (3a5690748, dec-A760); S2 and S3 open. The surface rule as built is in
 [at.md](../design/at.md), which holds where this plan differs from it.
 
 Planned 2026-12-13 on main 0db6eb9cb; revised the same day from its blind critique (sound with

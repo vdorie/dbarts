@@ -7014,6 +7014,34 @@ Board items bartcause-terms-after-na-action and bcf-terms; bartCause pull reques
 5. [Builder] The groups of a fit whose `group.by` is the treatment as a factor are named 0 and 1. The alternative was the factor's labels.
 Record: scratch/bc-group-by/ledger.md; scratch/bc-group-by-review/. See also: [dec-A748], [dec-B1114], [dec-B1119]. Marked: blank. [dec-A758]
 
+**stan4bart works out each argument of a call once: the calls made building it**
+Board item stan4bart-one-evaluation; stan4bart pull request 74. `subset = runif(n) < 0.8` stopped, and `subset = sample(100, 60)` gave each part of the model other rows with no message, in 0.0-13 too (58 to 60 of 60 rows wrong at three seeds; now none). One model frame of all the rows is made, `subset` is worked out once, and the parts read their columns from it. 5,544 seeded fits: no draw of a fit that worked moves, but as call 1 says. Each call with its alternative:
+1. [Coordinator] A random offset, `offset(v + rnorm(n))`, keeps the fit's values in the counterfactual rows, so that the effect no longer has the difference of two random offsets in it; it replaces call 5 of [dec-A521]. The alternative was to draw it again.
+2. [Builder] A `na.action` of the user's is given text as text, as `lm` gives it; it was given factors, whose codes came back as the values. With more than nine text groups their order is then alphabetical. The alternative was to turn them back afterwards.
+3. [Builder] An offset that reads the treatment and is longer than the rows a `na.action` returned stops, as in `lm`; without the check the wrong rows' offsets were fitted. The alternative was to cut it.
+4. [Coordinator] An offset missing at the other treatment alone gives NA draws there, as under `na.omit`. The alternative was a stop in the words that terms and weights use.
+5. [Builder] New rows are read once too, so `predict(type = "indiv.*")` gives the warnings of a term's function. The alternative was to hold them back.
+6. [Builder] The help says to give `cut()` its breaks in `(1 | cut(x, 3))` if one will predict. The alternative was to stop at new groups that a function made.
+Record: stan4bart R/lme4_functions.R, NEWS.md; scratch/s4b-one-evaluation/ledger.md (14 calls); scratch/s4b-one-evaluation-review/. See also: [dec-A521], [dec-B1119]. Marked: blank. [dec-A759]
+
+**at() states test rows as the training rows with some variables changed, and a sampler's follow its offset: the calls made building it**
+Slices S1 and S1L of docs/plans/test-mutations.md; dbarts pull request 242; under [dec-B494], [dec-B942], [dec-B975], [dec-B1112]. `test = at(z = list(0, 1))` works in `dbarts`, `bart`, `rbart_vi`, a sampler's setters and `predict`. No draw of a fit without it moves (61, 19 and 12 scenarios on x86). Each call with its alternative; 1 is the coordinator's, the rest the builder's:
+1. `$samplePriorPredictive()` takes `at()` too and adds the training rows' own offset at each setting, as `predict` does; `$predictForests()` and `$getTrees()` do not take it. `at()` has no pronouns for the data or the caller's variables. The alternatives were to refuse it, and `.data` and `.env`.
+2. A column that `at()` names and the fit did not read stops, also where the caller has a variable of its name. The alternative was the caller's value, a wrong number in silence where the two differ.
+3. A variable that the formula reads only in what it computes, `x` in `log(x)`, is kept with the fit, 8 bytes a row, `weights = w` too. The alternative was to look the data up again.
+4. A data frame given to `$setPredictor()` that changes such a variable and not its column, `I(x > 2)`, makes the fit forget the variable, and an `at()` that reads it stops. The alternative was to take the frame's values, with an offset still of the old ones.
+5. `na.omit` stops where any setting of a row would go. The alternative was to drop those settings alone.
+6. A matrix of rows by settings may be given as `offset.test` or `weights.test`. The alternative was the vectors alone.
+7. Unnamed settings that hold a value a row are labeled by the code written, and results have the settings as a second margin; a hurdle fit's parts hold the rows stacked. The alternatives were numbers, and the margin in both.
+8. A prediction at a setting has the base row's offset plus the change that the setting makes. It can differ by 1e-16 from rows built by hand. The alternative was a second formula for `predict`, which would then differ from the stored test fits.
+9. Rows that follow take each `$setOffset()`, a set from C and a hook's, by chain. After `$setPredictor()` the training offset stays until it is set, as before. The alternative was to work it out anew.
+10. Not followed: rows given as `data =`, an offset given beside `at()`, `offset.test = offset` too, a hazard sampler's rows and those of the sampler that `rbart_vi()` returns; `$setOffset()` warns once. The alternative for hazard was to carry each subject's offset over the periods.
+11. Where new predictors change the number of settings, an offset that is the same in every setting goes on to the new ones; one that differs stops the change before anything is written. The alternative was to repeat the first setting's.
+12. `$setPredictor()` stops where the offset needs a variable that the new predictors lose. The alternative was to leave the rows their old offset in silence.
+13. `$setData()` takes the new object's test rows, or none. The alternative was to keep the old settings.
+14. `pdbart(offset = o * z)` sets `z` in the offset too, as its help says. The alternative was the fit's own offset, as before.
+Record: docs/design/at.md, man/at.Rd; scratch/test-at/ledger.md (57 calls), scratch/test-at-link/ledger.md (18). See also: [dec-B494], [dec-B942], [dec-B975], [dec-B1112], [dec-B1119]. Marked: blank. [dec-A760]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
