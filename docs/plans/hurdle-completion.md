@@ -121,7 +121,7 @@ call taken today moves a draw.
 - R, partial dependence: [`pdbart.rowSampler`](../../R/partialDependence.R), [`pdbart.frame`](../../R/partialDependence.R)
   (drops 0-weight and masked rows), [`pdbart.storedOffset`](../../R/partialDependence.R),
   [`pdbart.gridOffset`](../../R/partialDependence.R), [`pdbart.refuseNewdataOffset`](../../R/partialDependence.R),
-  [`pdbart.trainingRows`](../../R/partialDependence.R), [`pdbart.buildResult`](../../R/partialDependence.R).
+  [`pdbart.base`](../../R/partialDependence.R), [`pdbart.buildResult`](../../R/partialDependence.R).
 - Help: man/bart.Rd (the family item's hurdle paragraph, the offset item's bartHurdle sentence, the sample item, the value
   section's bartHurdle paragraph), man/dbarts.Rd's hurdle item (its sentence that weights, subset, offset and test "are all
   unsupported this arc"), man/pdbart.Rd where it names hurdle; inst/NEWS.Rd's hurdle bullet.
