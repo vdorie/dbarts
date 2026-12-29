@@ -595,40 +595,47 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   data frame (or a plain list of columns), read as `predict` reads one,
   or a numeric matrix. In a data frame the variables of the model are
   found by name, in any order, other columns are ignored, terms such as
-  `log(z)` are computed, and factors are coded by label; a sampler with
-  no names reads the columns by position. Give the variables themselves,
-  not the computed columns. A numeric matrix is taken only where every
-  predictor column is numeric - on a sampler with a factor column a
-  matrix is refused by name, since its codes could not say which values
-  are labels. A matrix that carries column names is matched by name, a
-  name that is not the sampler's being refused, and one with none is
-  read by position, with no message. Otherwise, a numeric predictor
-  vector of length equal to that with which the sampler was created. Can
-  be of a distinct number of rows for `setTestPredictor`. A column
-  update (`column` given) on a column coded from a factor takes that
-  column's labels instead, for `setPredictor` and `setTestPredictor`
-  alike: a factor, character vector or
+  `log(z)` are computed, and factors are coded by label; the first time
+  that `setPredictor` ignores columns, a warning names them, the
+  response among them, since only the predictors change; a date-time
+  given for a column of dates is read as its date in UTC, as
+  [`as.Date()`](https://rdrr.io/r/base/as.Date.html) gives it, and a
+  date for a column of date-times as the start of that day in UTC; a
+  sampler with no names reads the columns by position. Give the
+  variables themselves, not the computed columns. A numeric matrix is
+  taken only where every predictor column is numeric - on a sampler with
+  a factor column a matrix is refused by name, since its codes could not
+  say which values are labels. A matrix that carries column names is
+  matched by name, a name that is not the sampler's being refused, and
+  one with none is read by position, with no message. Otherwise, a
+  numeric predictor vector of length equal to that with which the
+  sampler was created. Can be of a distinct number of rows for
+  `setTestPredictor`. A column update (`column` given) on a column coded
+  from a factor takes that column's labels instead, for `setPredictor`
+  and `setTestPredictor` alike: a factor, character vector or
   [`sparseFactor`](https://vdorie.github.io/dbarts/reference/sparseFactor.md),
   matched by label against the training levels, as a whole data-frame
   update is coded; a data frame gives the columns that `column` names,
   whatever others it holds, and a matrix with column names is matched to
-  `column` by name; one column given for one is taken whatever its name.
-  A data frame given to `setPredictor` may hold sparse columns. A label
-  the column does not declare is refused by name, as is a number, which
-  could only be read as an internal code. A missing label is a missing
-  value: `setPredictor` takes it whether or not the column has held one,
-  and `setTestPredictor` refuses a missing value, a label or a number,
-  in a column that has never held one in training, as the whole test set
-  is refused. `setData` takes text, or a factor of the other kind, for a
-  factor column, and keeps the sampler's kind, ordered or not. What a
-  column's first missing value does is under ‘Missing values in
-  predictors’ in ‘Details’. On a hazard fit, `setPredictor` takes the
-  period column, whole, as a column or row by row (`"partial"`), only
-  unchanged, refusing any other values before anything moves: the column
-  is the expansion of each subject's time at risk, set with the
-  response, and `setData` replaces it. `setPredictor` draws nothing: the
-  next sweep draws the augmentation variables against the accepted
-  predictors.
+  `column` by name; one column given for one is taken whatever its name,
+  unless it is a variable that the column is computed from, as `d["z"]`
+  for `"log(z)"`, which is an error; a factor or text is taken for
+  `"factor(g)"` all the same. A data frame given to `setPredictor` may
+  hold sparse columns. A label the column does not declare is refused by
+  name, as is a number, which could only be read as an internal code. A
+  missing label is a missing value: `setPredictor` takes it whether or
+  not the column has held one, and `setTestPredictor` refuses a missing
+  value, a label or a number, in a column that has never held one in
+  training, as the whole test set is refused. `setData` takes text, or a
+  factor of the other kind, for a factor column, and keeps the sampler's
+  kind, ordered or not. What a column's first missing value does is
+  under ‘Missing values in predictors’ in ‘Details’. On a hazard fit,
+  `setPredictor` takes the period column, whole, as a column or row by
+  row (`"partial"`), only unchanged, refusing any other values before
+  anything moves: the column is the expansion of each subject's time at
+  risk, set with the response, and `setData` replaces it. `setPredictor`
+  draws nothing: the next sweep draws the augmentation variables against
+  the accepted predictors.
 
 - x.test:
 

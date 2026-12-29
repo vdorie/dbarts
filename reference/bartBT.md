@@ -1059,7 +1059,9 @@ and call the `plotTree` method of the fit's sampler, as in
 [`dbartsSampler`](https://vdorie.github.io/dbarts/reference/dbartsSampler-class.md).
 `chainNum` is needed on a fit of more than one chain, as `bart`'s are by
 default. A hurdle fit has two samplers, `fit$zero$fit` and
-`fit$positive$fit`.
+`fit$positive$fit`. A fit made without its trees has no sampler, unless
+`keepSampler = TRUE` kept it, and the call then stops with R's
+`attempt to apply non-function`.
 
 A fit made with `keeptrees`/`keepTrees` `FALSE` but a sampler kept
 anyway (`keepSampler = TRUE`, or a `bart` fit with `fit` present per
@@ -1473,9 +1475,10 @@ one row for each subject and period, with a `period` column, and which
 gives results for those rows; for `type = "survival"` leave `period`
 out, since rows that have it are refused, unless the fit's own
 [`offset()`](https://rdrr.io/r/stats/offset.html) term, `offset`
-argument or basis reads a variable of that name. With no `newdata`, too,
-a hazard fit gives one curve for each subject, not one for each of its
-rows.
+argument or basis reads a variable of that name. Such a fit takes every
+row for a subject, so rows for each subject and period give it a curve
+for each of them. With no `newdata`, too, a hazard fit gives one curve
+for each subject, not one for each of its rows.
 
 **An aft fit.** The model is \\\log T = f(x) + \sigma \epsilon\\ with
 \\\epsilon \sim N(0, 1)\\, so \$\$S(t \mid x) = 1 - \Phi\left(\frac{\log
@@ -1614,7 +1617,7 @@ bartFit <- bartBT(x, y)
 #> iteration: 800 (of 1000)
 #> iteration: 900 (of 1000)
 #> iteration: 1000 (of 1000)
-#> total seconds in loop: 0.096563
+#> total seconds in loop: 0.125517
 #> 
 #> Tree sizes, last iteration:
 #> [1] 3 2 2 3 2 2 2 2 2 2 1 2 2 2 3 2 3 3 

@@ -212,8 +212,10 @@ then used for the new settings if it is the same in every setting, and
 otherwise `setPredictor` stops.
 
 Their weights are the training rows' own when they are made, and stay as
-they are when the predictors change. `setTestPredictor` with a `column`
-is an error; give a new `at`.
+they are when the predictors change, unless the number of settings does:
+they are then the training rows' own again, but for a hazard model,
+whose test rows are not its training rows. `setTestPredictor` with a
+`column` is an error; give a new `at`.
 
 ### Cost
 
