@@ -2513,6 +2513,10 @@ storeExpression <- function(
   if (is.call(expr) && callsUser(expr, place, byString = keepsFunctions)) {
     sizes <- vapply(values[ofRows(values, NULL)], NROW, 0L)
     n <- if (isFrame) nrow(data) else max(sizes, 0L)
+    if (!isFrame) {
+      # what a list or an environment has with a value for each row is a column
+      fixed <- intersect(ofRows(values, n), columns)
+    }
     isFunction <- vapply(values, is.function, NA)
     expr <- written(names(values)[isFunction])
     return(storeOwnCall(

@@ -303,6 +303,15 @@ expect_identical(
 )
 rm("ofWorkspace", envir = globalenv())
 
+# a column of a list or an environment that a function of the user's is given
+# beside another is needed too, as of a data frame
+twice <- function(x) 2 * x
+columns <- data.frame(x1 = c(0.5, 1, 2), x2 = c(3, 5, 4))
+for (data in list(columns, as.list(columns), list2env(as.list(columns)))) {
+  result <- newdataVars(~ I(twice(x2) * x1), data)
+  expect_identical(sort(result$columns[[1L]]), c("x1", "x2"))
+}
+
 # reading leaves the random stream as it was
 set.seed(5L)
 before <- .Random.seed

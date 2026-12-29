@@ -191,6 +191,22 @@ new$M[, "b"] <- 1:4 / 4
 draw <- step(s)
 expect_same(draw$test, s$predict(new))
 
+# a function of the user's is run on the test rows, and its value believed
+curve <- function(x, k) x^k
+k <- 1.5
+s <- samplerOf(
+  y ~ forest(x1) + forest(x1, basis = curve(x2, k)),
+  d,
+  test = rows
+)
+expect_ownRows(s$run(2L, 1L))
+s$setForestBasis(2L, ~ I(curve(x2, 2) * x1))
+expect_ownRows(step(s))
+s$setTestPredictor(at(x2 = list(x2, 1)))
+draw <- step(s)
+expect_same(draw$test[, 1L, , ], draw$train)
+expect_same(draw$test[, 2L, , ], s$predict(transform(d, x2 = 1)))
+
 # new predictors at the training rows: at() rows follow at once, and the bases
 # there wait, as those of the training rows do, for $setForestBasis()
 s <- samplerOf(
