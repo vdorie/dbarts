@@ -74,7 +74,7 @@ setActiveRows(
 setForestWeights(forest, weights, updateState = NULL)
 # S4 method for class 'dbartsSampler'
 setForestBasis(forest, basis, updateState = NULL,
-    updateBasisScale = FALSE)
+    updateBasisScale = FALSE, basis.test = NULL)
 # S4 method for class 'dbartsSampler'
 setSigma(sigma, updateState = NULL)
 # S4 method for class 'dbartsSampler'
@@ -89,9 +89,9 @@ setPredictor(
 # S4 method for class 'dbartsSampler'
 setCutPoints(cuts, column, updateState = NULL, splits = "position")
 # S4 method for class 'dbartsSampler'
-setTestPredictor(x.test, column)
+setTestPredictor(x.test, column, bases = NULL)
 # S4 method for class 'dbartsSampler'
-setTestPredictorAndOffset(x.test, offset.test)
+setTestPredictorAndOffset(x.test, offset.test, bases = NULL)
 # S4 method for class 'dbartsSampler'
 setTestOffset(offset.test)
 # S4 method for class 'dbartsSampler'
@@ -664,9 +664,9 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   [`at`](https://vdorie.github.io/dbarts/reference/at.md), once
   `setForestBasis` is called, and at once for a basis that uses a
   variable set by `at`, if the number of settings changes. A basis given
-  as values, one for each training row, has none at test rows, and the
-  call where the two meet stops and changes nothing: give the basis as a
-  formula, or keep no test rows and use `predict` with `bases`.
+  as values has none at test rows but those given with `bases`, or with
+  `basis.test` of `setForestBasis`; without them the call stops and
+  changes nothing.
 
   `setTestPredictor`, `setTestPredictorAndOffset`, `predict` and
   `samplePriorPredictive` also take
@@ -898,10 +898,11 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
 
 - bases:
 
-  For `predict` on a sampler of several forests, what multiplies each
-  forest at the rows of `x.test`: a list with an entry for each forest,
-  in order or named by the forests' labels, or the one value where one
-  forest has a basis, as `predict` of a fit takes them (see
+  For `predict`, `setTestPredictor` and `setTestPredictorAndOffset` on a
+  sampler of several forests, what multiplies each forest at the rows of
+  `x.test`: a list with an entry for each forest, in order or named by
+  the forests' labels, or the one value where one forest has a basis, as
+  `predict` of a fit takes them (see
   [`bartBT`](https://vdorie.github.io/dbarts/reference/bartBT.md)). A
   forest left out has the basis in force, worked out at those rows from
   its code. A basis that was given as a value has no code and must be
@@ -1221,27 +1222,34 @@ are documented and does not reflect the calling syntax; see ‘Examples’.
   given: `predict` of the sampler and of a fit it belongs to, `pdbart`
   and survival curves stop, and `predict` of the sampler with
   `current = TRUE` is the way that is left. At the sampler's own test
-  rows a formula is worked out too, and a value stops there (see
-  `x.test`). After `setPredictor` changes a column that a basis reads,
-  the basis is as it was until `setForestBasis` sets it again. The
-  amplitudes are preserved: an install leaves every one of them bitwise.
-  A swap moves the basis and nothing else: no forest's prior moves, so a
-  numeric forest keeps the `sd` per unit its creation gave it, a default
-  one the scale of the column it was created on (`data@basis.scale`),
-  unless `updateBasisScale = TRUE` takes the default of the new column.
-  A basis that is not one of the canonical shapes (a dense all-ones
-  column, or a complementary 0/1 pair) moves that forest onto the
-  general amplitude conditional, which is a model fact and not
-  revertible by a later data swap. The matrix is written to both the
-  engine and the data's basis column, so `getPointer`'s transparent
-  re-creation after save/load carries the current assignment rather than
-  the one the sampler was created with; because the bases ride creation,
-  a swap applied after a state restore preserves the *restored*
-  amplitudes. A state records the levels of each forest a factor
-  multiplies, and `setState` puts each of its coefficients on this
-  sampler's level of the same name, refusing a state whose names differ
-  (see ‘Saving’). This draws nothing; the next sweep draws the
-  augmentation variables against the change.
+  rows a formula is worked out too, and a value needs `basis.test`.
+  After `setPredictor` changes a column that a basis reads, the basis is
+  as it was until `setForestBasis` sets it again. The amplitudes are
+  preserved: an install leaves every one of them bitwise. A swap moves
+  the basis and nothing else: no forest's prior moves, so a numeric
+  forest keeps the `sd` per unit its creation gave it, a default one the
+  scale of the column it was created on (`data@basis.scale`), unless
+  `updateBasisScale = TRUE` takes the default of the new column. A basis
+  that is not one of the canonical shapes (a dense all-ones column, or a
+  complementary 0/1 pair) moves that forest onto the general amplitude
+  conditional, which is a model fact and not revertible by a later data
+  swap. The matrix is written to both the engine and the data's basis
+  column, so `getPointer`'s transparent re-creation after save/load
+  carries the current assignment rather than the one the sampler was
+  created with; because the bases ride creation, a swap applied after a
+  state restore preserves the *restored* amplitudes. A state records the
+  levels of each forest a factor multiplies, and `setState` puts each of
+  its coefficients on this sampler's level of the same name, refusing a
+  state whose names differ (see ‘Saving’). This draws nothing; the next
+  sweep draws the augmentation variables against the change.
+
+- basis.test:
+
+  For `setForestBasis`, the values of the basis at the sampler's test
+  rows, one for each, needed where `basis` is a value and there are test
+  rows. It is of the same class as `basis`. Where the test rows are
+  [`at`](https://vdorie.github.io/dbarts/reference/at.md), one value for
+  each training row stands in every setting.
 
 - updateBasisScale:
 
@@ -3526,6 +3534,27 @@ for (i in 1:20) {
 }
 atNewRows
 #> [1] -2.102324  2.386760
+
+## the same where the basis is a z that the loop draws, at the training rows
+## and at new ones: its values there go in with the rows, and then with the basis
+z <- rnorm(n)
+z.new <- rnorm(2)
+s <- dbarts(
+  y ~ forest(x1) + forest(x1, basis = z),
+  d,
+  control = dbartsControl(n.chains = 1L, n.threads = 1L, n.samples = 1L)
+)
+s$setTestPredictor(newRows, bases = list(NULL, z.new))
+for (i in 1:20) {
+  z <- rnorm(n) # stands for a draw given the fit
+  z.new <- rnorm(2)
+  s$setForestBasis(2, z, basis.test = z.new)
+  draw <- s$run(0L, 1L)
+}
+draw$test
+#>           [,1]
+#> [1,] -1.861794
+#> [2,]  3.129576
 
 ## draws from the prior of the average effect of a treatment z, to see what the
 ## prior says before any fitting. at() asks for every row with z = 0 and with
