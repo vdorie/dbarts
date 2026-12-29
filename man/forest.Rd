@@ -265,12 +265,8 @@ forest(
     \code{I(dose * age)} a forest each for all three); a term multiplied or divided by a number (write
     \code{I(dose / 30)}); \code{-} between terms, other than \code{- 1};
     \code{^}, \code{/}, \code{\%in\%} and \code{|} between terms; \code{.};
-    an \code{offset()}; \code{cbind()} (write its one column alone, or give
-    each column a forest of its own); and a term that
-    calls one of \code{normal}, \code{fixed}, \code{student}, \code{cauchy},
-    \code{linear}, \code{cgm}, \code{dart}, \code{chisq},
-    \code{chi}, \code{invchi}, \code{forest} or \code{varianceForest}, since
-    a prior is not stated on a term of a basis.
+    an \code{offset()}; and \code{cbind()} (write its one column alone, or
+    give each column a forest of its own).
 
     \strong{Names of the columns.} They are named as
     \code{coef(lm(y ~ 0 + <basis>))} names them: \code{dose};

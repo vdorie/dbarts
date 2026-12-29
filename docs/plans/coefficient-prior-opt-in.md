@@ -75,7 +75,7 @@ a two-level `z`. The critic reproduced every premise below on its own install (s
   response (p3).
 - The name is reserved where a prior is not stated: `basis = ~ student(dose)` is refused, "a prior is not stated
   on a basis term. Give the forest's size as 'sd' and its coefficient's prior as 'amplitude'" (p3;
-  [`BASIS_RESERVED_CALLS`](../../R/forestBasis.R)).
+  `BASIS_RESERVED_CALLS`).
 - What the engine draws ([`forestMapEntry`](../../src/bartcore/combiner.hpp),
   [`ForestAmplitudePrior`](../../src/bartcore/combiner.hpp)). A drawn forest with a basis: N(0, 1) on a numeric
   column's coefficient, N(0, 1/2) on each of a factor's two, a fixed variance; its leaf scale is its sd over

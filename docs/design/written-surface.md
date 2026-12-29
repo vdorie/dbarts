@@ -62,9 +62,6 @@ separates terms, parentheses group, `:` between terms is their product, and `1`,
   terms, and read as arithmetic they would be another basis.
 - `cbind()`: `+` is the one way to write several columns. The refusal says what to write, and says nothing where
   no sum of terms gives the same columns in the same order.
-- A term that calls `normal`, `fixed`, `student`, `cauchy`, `linear`, `cgm`, `dart`, `chisq`, `chi`,
-  `invchi`, `forest` or `varianceForest`, whoever defines the function: a prior on a term may later be written
-  so (dec-B272).
 
 A basis is one kind: a single factor, character column or logical column, which gives a column for every level
 with no level dropped, or numeric terms ([`basisColumns`](../../R/forestBasis.R)). A factor beside other terms

@@ -6,24 +6,6 @@
 ## code with an environment and build it with the same functions, so that one
 ## text is one model at either.
 
-## A call at the top of a basis term that would later state a prior on the
-## term is refused now, so that such a statement can be added without changing
-## what any accepted call means.
-BASIS_RESERVED_CALLS <- c(
-  "normal",
-  "fixed",
-  "student",
-  "cauchy",
-  "linear",
-  "cgm",
-  "dart",
-  "chisq",
-  "chi",
-  "invchi",
-  "forest",
-  "varianceForest"
-)
-
 ## How many formulas deep a basis is read: a name may hold a formula whose
 ## code is a name that holds a formula.
 BASIS_HELD_DEPTH <- 8L
@@ -204,18 +186,6 @@ parseBasisGrammar <- function(expr) {
     }
     if (operator == "cbind") {
       refuseBoundColumns(e)
-    }
-    if (operator %in% BASIS_RESERVED_CALLS) {
-      stop(
-        "'basis' term '",
-        shownCode(e),
-        "' calls ",
-        operator,
-        "(), which is not a column: a prior is not stated on a basis term. ",
-        "Give the forest's size as 'sd' and its coefficient's prior as ",
-        "'amplitude'",
-        call. = FALSE
-      )
     }
     invisible(NULL)
   }

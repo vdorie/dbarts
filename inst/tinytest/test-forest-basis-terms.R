@@ -268,11 +268,6 @@ refused <- list(
   "cbind(dose)" = paste0(
     "'basis' term 'cbind(dose)': the columns of a basis are separated by ",
     "'+'; write dose"
-  ),
-  "normal(dose, sd = 30)" = paste0(
-    "'basis' term 'normal(dose, sd = 30)' calls normal(), which is not a ",
-    "column: a prior is not stated on a basis term. Give the forest's size ",
-    "as 'sd' and its coefficient's prior as 'amplitude'"
   )
 )
 for (text in names(refused)) {
@@ -321,57 +316,16 @@ for (written in list(
     info = written[1L]
   )
 }
-# a term that calls a name a prior could later be stated with is refused,
-# whoever defines the function; any other function is a column's
-reserved <- c(
-  "normal",
-  "fixed",
-  "student",
-  "cauchy",
-  "linear",
-  "cgm",
-  "dart",
-  "chisq",
-  "chi",
-  "invchi",
-  "forest",
-  "varianceForest"
-)
-expect_identical(sort(dbarts:::BASIS_RESERVED_CALLS), sort(reserved))
-normal <- function(x) x / 2
-student <- function(x) x
+# a term that calls a function of the user's is its column, whatever its name
+fixed <- function(x) x / 2
 weights2 <- function(x) x * 2
-for (name in reserved) {
-  code <- as.call(list(as.name(name), quote(dose)))
-  for (door in names(doors)) {
-    expect_true(
-      startsWith(
-        refusal(doors[[door]](code)),
-        paste0(
-          "'basis' term '",
-          name,
-          "(dose)' calls ",
-          name,
-          "(), which is not a column"
-        )
-      ),
-      info = paste(door, name)
-    )
+for (door in doors) {
+  for (text in c("weights2(dose)", "fixed(dose)")) {
+    expect_identical(basisOf(door(text)), lmColumns(text), info = text)
   }
 }
-expect_error(
-  listFit("dose + normal(age)"),
-  "'basis' term 'normal(age)' calls normal(), which is not a column",
-  fixed = TRUE
-)
-for (door in doors) {
-  expect_identical(
-    basisOf(door("weights2(dose)")),
-    lmColumns("weights2(dose)")
-  )
-}
-rm(normal, student)
-# a column named like one is a column
+rm(fixed)
+# a column named like a prior or a forest() is a column
 named <- frame
 named$normal <- frame$dose
 named$fixed <- frame$age

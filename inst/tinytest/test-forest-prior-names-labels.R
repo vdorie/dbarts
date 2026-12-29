@@ -96,18 +96,17 @@ fit <- dbarts(
 expect_equal(calls, 0L)
 expect_false(fit$model@forests[[2L]]@held.amplitude)
 
-# a basis term that calls a prior's name is refused with a binding too
-expect_match(
-  refusal(dbarts(
+# in a basis the name is the caller's function
+drawsAt <- function(basis) {
+  eval(bquote(dbarts(
     y ~ x1 + x2,
     dat,
-    forests = list(forest(), forest(x2, basis = normal(dose))),
+    forests = list(forest(), forest(x2, basis = .(basis))),
     n.trees = 5L,
     control = ctl
-  )),
-  "calls normal(), which is not a column",
-  fixed = TRUE
-)
+  )))$run()$train
+}
+expect_identical(drawsAt(quote(normal(dose))), drawsAt(quote(I(2 * dose))))
 
 # a caller's variable of the name that is no function still wins, as it did
 rm(fixed)
