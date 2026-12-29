@@ -199,11 +199,22 @@ The list has three sizes, each with its own seeds:
 - A list that changes takes the next number, and a problem that changes another
   name.
 
-**What it costs.** Processor hours on dbarts-bench, one fit of each setting: 9.2
-for a version's 2,231 full fits, 5.9 of fitting and 3.3 of scoring. A default fit
-takes 1 to 4 seconds for 500 rows at averages up to 8, 5 at (8, 20), 6 to 14 at an
-average of 100 and 29 for `poisson`; `motor`'s 10,000 rows take 14 in all. Scoring
-one takes 4 to 7. A quick study of one candidate is about 1.2 hours.
+**What it costs.** Processor hours of one version at the full size, from one default
+fit of each setting and of each real outcome:
+
+| | `dbarts-x86`, fitting | scoring | `dbarts-bench`, fitting | scoring |
+|---|---|---|---|---|
+| Simulated, 2,231 fits | 4.3 | 2.2 | 5.9 | 3.3 |
+| Real, 1,990 fits | 24.4 | 1.2 | 34.6 | 1.9 |
+
+The real sets on `dbarts-bench` are 17 whole fits, the others reckoned from
+`dbarts-x86` by runs of a tenth of the length on both. Scoring a simulated fit takes
+3.5 seconds on `dbarts-x86` and 5.3 on `dbarts-bench`. There a simulated fit takes 1
+to 4 seconds for 500 rows at averages up to 8, 5 at (8, 20), 6 to 14 at an average of
+100 and 29 for `poisson`; `motor`'s 10,000 rows take 14 in all. A quick study of one
+candidate is about 1.2 hours. The real outcomes differ more, since time grows with
+the counts: half of their hours are in 3 of the 97, and one fit can take 45 minutes.
+At most 5,000 rows to train saves about 8 of the 26 hours on `dbarts-x86`.
 
 **A protocol.** Candidates are arms in `arms.R`, `kinds = "counts"` if they are for
 counts alone. After a quick run, write one page in docs/plans and an entry in
