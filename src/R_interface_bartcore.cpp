@@ -6461,25 +6461,14 @@ SEXP bartcore_setTestOffset(SEXP ptrExpr, SEXP offsetExpr) {
 
 // Has the test rows take the offset of their training rows, test row i that of
 // row i mod n, and follow every change of it. changeExpr is what each test row's
-// offset has over its training row's, null for nothing.
+// offset has over its training row's, null for nothing. R's linkTestOffset(),
+// the one caller, has made both the rows and the change of the training rows.
 SEXP bartcore_linkTestOffset(SEXP ptrExpr, SEXP changeExpr) {
   BartcoreHolder& holder(holderFromExpression(ptrExpr));
-  refuseMultiForestTestOffset(*holder.sampler, "at() test rows");
-  const bartcore::SamplerShape shape = holder.sampler->shape();
-  const size_t numTestObservations = shape.numTestObservations;
-  if (numTestObservations == 0 ||
-      numTestObservations % shape.numObservations != 0)
-    Rf_error("test rows that take the offset of the training rows must be "
-             "those rows, once or more");
-  if (!Rf_isNull(changeExpr) &&
-      (!Rf_isReal(changeExpr) ||
-       static_cast<size_t>(Rf_xlength(changeExpr)) != numTestObservations))
-    Rf_error("length of the change to the offset must equal number of test "
-             "observations");
   holder.sampler->linkTestOffset(
     adoptVector(holder.ownedTestOffset,
                 Rf_isNull(changeExpr) ? NULL : REAL(changeExpr),
-                numTestObservations));
+                holder.sampler->shape().numTestObservations));
   return R_NilValue;
 }
 

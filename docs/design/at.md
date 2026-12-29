@@ -188,8 +188,8 @@ rows, and `offset.test` of the data shows the sum
   hazard sampler's rows, which are subjects at every period where its training
   rows are those at risk. `$setOffset` warns once of an offset left behind.
 - While `rbart_vi` runs, its test rows keep the offset without the groups'
-  intercepts, which it adds to the draws itself. The sampler that it returns
-  follows again.
+  intercepts, which it adds to the draws itself. In the sampler that it returns
+  that offset is theirs, and stays behind as any other does.
 
 ## A hazard fit
 

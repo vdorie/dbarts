@@ -372,7 +372,7 @@ expect_null(fit$fit$data@offset.category.test)
 
 # --- a varying intercept --------------------------------------------------------
 # the draws hold the test rows' own offset while the groups' intercepts move the
-# training rows', and the sampler that is kept follows again
+# training rows'
 d$group <- rep(c("p", "q", "r", "s"), length.out = n)
 grouped <- function(test, group.by.test) {
   suppressWarnings(do.call(
@@ -398,9 +398,7 @@ grouped <- function(test, group.by.test) {
 byAt <- grouped(settings, d$group)
 byHand <- grouped(stackSettings(d, one, flipped), rep(d$group, 2L))
 expect_identical(as.vector(byAt$yhat.test), as.vector(byHand$yhat.test))
-kept <- byAt$fit[[1L]]
 expect_identical(
-  kept$data@offset.test,
+  byAt$fit[[1L]]$data@offset.test,
   offsetOf(stackSettings(d, one, flipped))
 )
-expectFollows(kept)
