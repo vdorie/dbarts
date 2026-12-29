@@ -7072,6 +7072,21 @@ Board item named-treatment-one-rule; dbarts pull request 244, then stan4bart and
 10. [dbarts] With `at()` a formula of 1,000 columns took 5.0 seconds for .19, on main for some hours; the names of its variables are now worked out once (.21; 5,000 columns 2.2 for 2.4). It has no test. The alternative was one that counts the calls of an internal function.
 Record: man/stan4bart.Rd, man/bartc.Rd, man/bcf.Rd in those packages; scratch/named-treatment/ledger.md; scratch/named-treatment-review/. See also: [dec-B1114], [dec-B1118], [dec-A755], [dec-A758], [dec-A759]. Marked: blank. [dec-A762]
 
+**A function of the user's in a term is run on the new rows and believed, with what it is given: the calls made building it**
+Board item own-functions-believed; branch own-functions of dbarts, stan4bart and bartCause; under [dec-B1119], [dec-B1100], [dec-B185]. No draw moves (5,544 seeded fits of stan4bart, 151 calls of bartCause). In stan4bart such a function runs once a fit, for 3 to 10 times. Each call with its alternative; 1, 2 and 3 are the coordinator's, on the review:
+1. What a function of the user's is given is believed with it, `popOf(state, pops)`, `std(x, d$x)`, in `weights` too, and one written out in the term; what stands beside the call is judged as before, `f(x) * v`. The alternative, first built, was to ask new rows for a `pops` with as many values as there are training rows, which stopped calls that main and `lm` get right. The cost is that `mult(x, v)`, row by row, is wrong in silence at as many new rows or more, as in `lm`.
+2. In `bartc()` a confounder that calls such a function is a column under its own text, `sq(x)`, in both models. 1.0-10 fitted these calls and main stopped them in dbarts' words. The alternative was to leave the stop. `bart(y ~ sq(x))` stops as before ([dec-B185]); `bcf()` called by itself too, being new.
+3. stan4bart uses `I(d$tr * x + rnorm(n))` as given; bartCause stops it. The alternative was a run more to stop it in both.
+4. A function held by another object, `kept$f(x)`, or made by a package, as `splinefun()` does, is the user's as well. The alternative was only functions called by a name.
+5. A variable that is made one number, `f(x / mean(v))`, or is looked up beside the call, `f(x) * v[id]`, is kept with the fit. The alternative was to ask new rows for `v`.
+6. A term or basis that gives another number of values than there are new rows stops. The alternative was `lm`'s warning.
+7. `f(v)` as a whole term asks new rows for `v`; a term that reads nothing is held. The alternative was to hold both.
+8. A fit without `data` asks for every variable with a value a row, one given to a function too, since each may be a column. The alternative was to believe what is given there too.
+9. A function that finds the treatment by `parent.frame()` is taken for one that does not read it. The alternative was two runs of every term to see.
+10. The check that a term does not read the treatment of other rows stays, `f(tr * x)`: such a term runs 5 times. The alternative was none, wrong for `tr - mean(tr)`.
+11. bartCause remembers for one call which lone calls gave no formula, so that `parametric = f(x)` runs 4 times, for 26. Its `predict()` works out both treatments in one frame, where a function that picks values by position has twice the rows. The alternative for the second was a column for each such term, which puts backticks on coefficient names.
+Record: man/bart.Rd, man/forest.Rd, the generics' help of both consumers; scratch/own-functions/ledger.md (21 calls); scratch/own-functions-review/. See also: [dec-B1119], [dec-B1100], [dec-A748], [dec-A762]. Marked: blank. [dec-A763]
+
 ## B. Decisions with maintainer evidence
 
 **Missing predictors are modeled, not refused**
