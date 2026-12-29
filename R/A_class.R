@@ -1018,10 +1018,8 @@ methods::setClass(
     # mixed container before storage, so this slot never actually holds a
     # bare dgCMatrix - the class union stays symmetric with 'x' regardless)
     x.test = "ANY",
-    # what the test rows are of an at() object (atRecord), NULL for rows given
-    # as they are. On a sampler's data whose test rows are settings of its
-    # training rows x.test is NULL and this says how they are made of those, so
-    # every read of the test rows goes through dataTestRows
+    # what the test rows are of an at() object (dataAt), NULL for rows given as
+    # they are
     test.at = "listOrNULL",
     weights = "ANY",
     weights.test = "numericOrNULL",

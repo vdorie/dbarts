@@ -72,13 +72,12 @@ expect_identical(
 )
 viaDots <- function(...) dbartsData(formula, d, ...)
 expect_identical(viaDots(test = at(z = list(0, 1)))@x.test, byHand@x.test)
-# at() reads a variable of the caller that has a column's name as any call does
-z <- 7
+# at() reads a variable of the caller's as any call does
+level <- 7
 expect_identical(
-  dbartsData(formula, d, test = at(z = .env$z))@x.test[, "z"],
+  dbartsData(formula, d, test = at(z = level))@x.test[, "z"],
   rep(7, n)
 )
-rm(z)
 
 # the rows in: 'subset' and rows with missing values left out
 gaps <- d
@@ -158,8 +157,6 @@ expect_error(
 for (factors in c("categorical", "indicators")) {
   byAt <- sampler(formula, at(z = list(0, 1)), factors = factors)
   byHand <- sampler(formula, both, factors = factors)
-  # held as the training rows and what differs
-  expect_null(byAt$data@x.test)
   expect_identical(testRows(byAt), testRows(byHand))
   expect_identical(byAt$data@offset.test, byHand$data@offset.test)
   draws <- byAt$run()
@@ -179,11 +176,11 @@ count <- new.env()
 count$x <- count$z <- 0L
 settings <- at(
   z = {
-    .env$count$z <- .env$count$z + 1L
+    count$z <- count$z + 1L
     1 - z
   },
   x = {
-    .env$count$x <- .env$count$x + 1L
+    count$x <- count$x + 1L
     x + 1
   }
 )
@@ -284,14 +281,30 @@ byAt <- sampler(y ~ x + z, at(z = 1), offset = o)
 expect_identical(byAt$data@offset.test, d$o)
 expect_warning(byAt$setOffset(d$o + 1), "offset")
 
-# rows that can no longer be made leave none, and the error says so
+# predictors of which the rows cannot be made change nothing
 fragile <- sampler(
   y ~ x + z,
   at(z = if (any(x > 50)) stop("too large") else 1 - z)
 )
+steady <- fragile$copy()
+for (whole in c(FALSE, TRUE)) {
+  before <- fragile$data
+  expect_error(
+    if (whole) {
+      fragile$setPredictor(cbind(x = d$x + 100, z = d$z))
+    } else {
+      fragile$setPredictor(d$x + 100, "x", forceUpdate = TRUE)
+    },
+    "too large"
+  )
+  expect_identical(fragile$data, before)
+}
+expect_identical(fragile$run(), steady$run())
+# row by row they are changed by then: there are no test rows, and the error says
+# so
 expect_error(
-  fragile$setPredictor(d$x + 100, "x", forceUpdate = TRUE),
-  "so the sampler has none now: .*too large"
+  fragile$setPredictor(d$x + 100, "x", forceUpdate = "partial"),
+  "the predictors were changed, .* has none now: too large"
 )
 expect_null(testRows(fragile))
 expect_null(fragile$run()$test)
@@ -299,8 +312,12 @@ expect_null(fragile$run()$test)
 # --- the setters --------------------------------------------------------------
 expect_error(
   sampler(formula, NULL)$setTestPredictor(at(z = 1)),
-  "at() changes the offset offset(o + 5 * z), which reads 'o'",
+  "; give the offset of the rows as 'offset.test', or give the rows as",
   fixed = TRUE
+)
+expect_identical(
+  sampler(formula, at(x = 1))$data@offset.test,
+  d$o + 5 * d$z
 )
 formula <- y ~ x + z + g + offset(5 * z)
 byAt <- sampler(formula, NULL)
@@ -366,9 +383,29 @@ expect_identical(
   as.vector(byAt$predict(transform(d, x = x + 1), offset.test = 0))
 )
 
+# draws from the prior, the settings last
+priorAt <- function(s, rows = both, at = dbarts::at(z = list(0, 1)), ...) {
+  for (type in c("ev", "ppd")) {
+    set.seed(5L)
+    byAt <- s$samplePriorPredictive(at, n.samples = 3L, type = type)
+    set.seed(5L)
+    byHand <- s$samplePriorPredictive(rows, n.samples = 3L, type = type, ...)
+    expect_true(sameAsStacked(byAt, byHand, 2L), info = type)
+  }
+}
+priorAt(sampler(y ~ x + z + g, NULL))
+priorAt(byAt, offset.test = 5 * both$z)
+priorAt(sampler(y ~ x + z, NULL, offset = o), offset.test = both$o)
+priorAt(sampler(as.integer(y > 0) ~ x + z, NULL))
+priorAt(sampler(factor(g, ordered = TRUE) ~ x + z, NULL, family = "ordinal"))
+priorAt(sampler(rep(0:3, 10L)[seq_len(n)] ~ x + z, NULL, family = "nbinom"))
+priorAt(sampler(y ~ x + z, NULL, variance = ~ x + z))
+prior <- byAt$samplePriorPredictive(at(z = list(0, 1)), 3L, offset.test = 1)
+expect_identical(dim(prior), c(3L, n, 2L))
+expect_identical(dimnames(prior)[[3L]], c("0", "1"))
+
 # the methods that take rows alone say so
 for (alone in list(
-  function(rows) byAt$samplePriorPredictive(rows),
   function(rows) byAt$predictForests(rows),
   function(rows) byAt$getTrees(newdata = rows)
 )) {
@@ -438,6 +475,7 @@ expect_true(sameDraws(
 ))
 byAt$setPredictor(rev(d$x), "x", forceUpdate = TRUE)
 expect_identical(byAt$data@offset.category.test, rbind(shifts, shifts))
+priorAt(category(NULL), asMatrix(both))
 # the training rows' own
 byAt <- category(NULL)
 byAt$setCategoryOffset(shifts)

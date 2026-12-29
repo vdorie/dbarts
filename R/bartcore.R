@@ -1818,6 +1818,7 @@ bartcoreSamplerSetPredictor <- function(
     # the engine keeps no predictor matrix, so maintain the predictors R-side
     # for the observations the scan installed; install by reference - the merge
     # starts from the old column and overwrites only the installed rows
+    before <- followedAt(sampler)
     holdInterrupts(sampler = sampler, store = store, {
       installed <- .Call(
         C_dbarts_bartcore_updatePredictorPerObservation,
@@ -1839,6 +1840,7 @@ bartcoreSamplerSetPredictor <- function(
       }
       recordMissingSeen(sampler, ptr)
     })
+    followAtRows(sampler, before)
     return(list(value = installed, visible = TRUE, kept = NULL))
   }
 
@@ -1981,6 +1983,23 @@ bartcoreSamplerSetPredictor <- function(
   # predictors are the sampler's to write, once the engine has accepted them:
   # an update it rolls back leaves both as they were. A forced one is accepted
   # or refused with an error.
+  updated <- function() {
+    if (is.null(column)) {
+      putWholePredictors(held, newX)
+    } else if (defer) {
+      deferColumns(held, column, x)
+    } else if (denseColumns) {
+      dropPending(writeColumns(held, column, x), column)
+    } else {
+      dropPending(absorbPredictors(held, newX, column), column)
+    }
+  }
+  # test rows that follow the training rows are made of the proposed ones
+  # first, so that where they cannot be nothing has changed
+  before <- followedAt(sampler)
+  followed <- if (!is.null(before)) {
+    followedSet(sampler, before, foldPending(updated()))
+  }
   holdInterrupts(sampler = sampler, store = store, {
     updateSuccessful <- if (is.null(column)) {
       .Call(
@@ -2007,19 +2026,11 @@ bartcoreSamplerSetPredictor <- function(
       )
     }
     if (isTRUE(updateSuccessful)) {
-      putHeldData(
-        sampler,
-        if (is.null(column)) {
-          putWholePredictors(held, newX)
-        } else if (defer) {
-          deferColumns(held, column, x)
-        } else if (denseColumns) {
-          dropPending(writeColumns(held, column, x), column)
-        } else {
-          dropPending(absorbPredictors(held, newX, column), column)
-        }
-      )
+      putHeldData(sampler, updated())
       dropOutsideValues(sampler)
+      if (!is.null(followed)) {
+        putAtSet(sampler, followed, keeps = TRUE)
+      }
     }
     recordMissingSeen(sampler, ptr)
     # a grid or a standardization derived again for the new values is the
@@ -3260,13 +3271,16 @@ installTestSet <- function(
 # a sampler holds with nothing pending. The training values are read only where a
 # row is missing one.
 codeTestRows <- function(data, x.test) {
+  computed <- atOwn(x.test)$computed
+  x.test <- newRows(x.test, "x.test")
   x.train <- predictorShape(data)
   refuseMatrixOfCodes(x.test, x.train, "'x.test'")
   x.test <- validateXTest(
     x.test,
     x.train,
     refuseMissing = FALSE,
-    argument = "x.test"
+    argument = "x.test",
+    computed = computed
   )
   if (!is.null(x.test)) {
     refuseTestMissingness(

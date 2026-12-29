@@ -357,17 +357,19 @@ wrapper <- function(fit, amount) predict(fit, at(x = x + amount))
 expect_true(sameAsStacked(wrapper(fit, 0.3), shifted(0.3)))
 forward <- function(fit, ...) predict(fit, at(...))
 expect_true(sameAsStacked(forward(fit, x = x + 0.3), shifted(0.3)))
-# a column comes before a value of its name, and .env$ and .data$ tell them apart
+# a column comes before a variable of its name, one of the data that the fit does
+# not use among them
 z <- 0.7
+unread <- 0.7
 expect_true(sameAsStacked(
   predict(fit, at(x = z)),
   predict(fit, transform(d, x = z))
 ))
 expect_true(sameAsStacked(
-  predict(fit, at(x = .env$z * .data$z)),
-  predict(fit, transform(d, x = 0.7 * d$z))
+  predict(fit, at(x = unread)),
+  predict(fit, transform(d, x = unread))
 ))
-rm(z)
+rm(z, unread)
 expect_error(
   predict(fit, at(x = x + notHere)),
   "'notHere' did not exist when at() was written",
@@ -376,11 +378,6 @@ expect_error(
 later <- at(x = x + definedLater)
 definedLater <- 1
 expect_error(predict(fit, later), "'definedLater' did not exist when")
-expect_error(predict(fit, at(x = .data$nothing)), "no column 'nothing'")
-expect_error(
-  predict(fit, at(x = .env$nothing)),
-  "outside its rows for 'nothing'"
-)
 halve <- function(v) v / 2
 expect_true(sameAsStacked(
   predict(fit, at(x = halve(x))),
@@ -476,7 +473,8 @@ noOffset <- fitBart(y ~ x + z + offset(5 * z), data = d)
 # the rows' own offset stays with them; predict takes it as 'offset'
 expect_true(sameAsStacked(
   predict(vector, at(z = list(0, 1))),
-  predict(vector, both, offset = c(v, v))
+  predict(vector, both, offset = c(v, v)),
+  tolerance = 1e-12
 ))
 expect_true(sameAsStacked(
   predict(vector, at(x = 1)),
