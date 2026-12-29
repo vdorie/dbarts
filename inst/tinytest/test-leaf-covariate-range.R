@@ -67,21 +67,13 @@ expect_true(recordOf(s)$scale > 0)
 
 # --- an infinite value ---
 
-# the message a call is refused with, NA where it is not; the note that rows
-# of weight 0 stay in the fit, which a fit with one gives, is not the subject
+# the message a call is refused with, NA where it is not
 refusal <- function(expr) {
   tryCatch(
-    withCallingHandlers(
-      {
-        expr
-        NA_character_
-      },
-      warning = function(w) {
-        if (grepl("weights' of 0", conditionMessage(w), fixed = TRUE)) {
-          invokeRestart("muffleWarning")
-        }
-      }
-    ),
+    {
+      expr
+      NA_character_
+    },
     error = conditionMessage
   )
 }

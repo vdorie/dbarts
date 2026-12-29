@@ -136,11 +136,7 @@ expect_true(abs(literal(x1)$center - literal(x1, inRows)$center) > 1)
 
 # fractional weights: membership, never size
 fractional <- c(rep(c(0.001, 3), 50L), rep(0, 100L))
-expect_warning(
-  fractionalFit <- make(weights = fractional),
-  "rows with 'weights' of 0 are left out of the likelihood",
-  strict = TRUE
-)
+fractionalFit <- make(weights = fractional)
 expectRecord(fractionalFit, literal(x1, inRows), "fractional weights")
 # the subset twin: rows at weight 0 take the numbers a fit on the rows in has
 expect_identical(

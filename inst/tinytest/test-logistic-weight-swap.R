@@ -6,11 +6,6 @@
 # between sweeps. Probit, ordinal, aft and nbinom decline by identification and
 # keep their refusals.
 
-source(
-  system.file("common", "captureWarnings.R", package = "dbarts"),
-  local = TRUE
-)
-
 set.seed(9021L, sample.kind = "Rejection")
 n <- 80L
 x <- matrix(runif(n * 2L), n)
@@ -177,16 +172,8 @@ pinned$setWeights(w2)
 expect_error(pinned$setWeights(replace(w2, 1L, -1)), "must all be non-negative")
 # every refusal leaves the mirrored vector where it was
 expect_identical(model.weights(model.frame(pinned$data)), w2)
-# a count of 0 is taken on both conduits, the row out of the likelihood; the
-# data object warns of it, as on every family
-zeroWarnings <- captureWarnings(
-  zeroData <- dbartsData(x, y, weights = replace(w2, 1L, 0))
-)
-expect_equal(length(zeroWarnings), 1L)
-expect_true(grepl(
-  "of 0 are left out of the likelihood",
-  conditionMessage(zeroWarnings[[1L]])
-))
+# a count of 0 is taken on both conduits, the row out of the likelihood
+zeroData <- dbartsData(x, y, weights = replace(w2, 1L, 0))
 pinned$setWeights(replace(w2, 1L, 0))
 expect_identical(model.weights(model.frame(pinned$data)), replace(w2, 1L, 0))
 pinned$setData(zeroData)
@@ -361,7 +348,6 @@ rm(
   pinned,
   reset,
   unweighted,
-  zeroWarnings,
   zeroData,
   trials,
   successes,

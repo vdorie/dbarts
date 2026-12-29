@@ -375,11 +375,7 @@ expect_equal(
   tolerance = 1e-12
 )
 expect_equal(length(fr$scale), 0L)
-expect_equal(length(fr$others), 1L)
-expect_true(grepl(
-  "rows with 'weights' of 0 are left out of the likelihood",
-  conditionMessage(fr$others[[1L]])
-))
+expect_equal(length(fr$others), 0L)
 
 # --- held: no later call moves the numbers ----------------------------------
 # Read from the engine (getLeafPrior), not from the record alone.
@@ -759,16 +755,10 @@ expect_true(grepl(
   fixed = TRUE
 ))
 expect_equal(length(refused$warnings), 0L)
-# fractional weights with a zero among them: the data object's own warning
-# as well
+# fractional weights with a zero among them
 fractional <- caught(sampler(yA, weights = c(0.5, rep(0, n - 1L))))
 expect_equal(length(fractional$scale), 1L)
-expect_equal(length(fractional$others), 1L)
-expect_true(grepl(
-  "rows with 'weights' of 0 are left out of the likelihood",
-  conditionMessage(fractional$others[[1L]]),
-  fixed = TRUE
-))
+expect_equal(length(fractional$others), 0L)
 # setData to such rows: every row, the same one warning
 target <- sampler(y)
 replacement <- dbarts:::engineData(target$data)
@@ -952,12 +942,7 @@ made <- caught(sampler(yLiteral, weights = wLiteral))
 expect_equal(made$sigmaFallbacks, 1L)
 expect_equal(made$value$data@sigma, 1.8708286933869707, tolerance = 1e-14)
 expect_equal(length(made$scale), 0L)
-expect_equal(length(made$others), 1L)
-expect_true(grepl(
-  "rows with 'weights' of 0 are left out of the likelihood",
-  conditionMessage(made$others[[1L]]),
-  fixed = TRUE
-))
+expect_equal(length(made$others), 0L)
 # by each routine and with an offset the stand-in is the intercept-only
 # regression's on the response less its offset, lm's own over the rows of
 # positive weight

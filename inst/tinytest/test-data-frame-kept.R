@@ -656,7 +656,8 @@ collect <- function(expr) {
     }
   )
 }
-dz$w <- pmin(dz$w, 1)
+# a spread this small beside its size is warned about
+dz$y <- 1e15 + 100 * dz$y
 collect(oz <- dbartsData(y ~ x1 + x2, dz, weights = w))
 expect_identical(length(caught), 1L)
 caught <- character()

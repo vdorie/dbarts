@@ -42,18 +42,6 @@ y <- as.double(x[, 1L] + 2 * x[, 2L] + rnorm(n, 0, 0.3))
 w <- 0.5 + runif(n)
 a <- as.double(seq_len(n) %% 4L != 1L)
 
-# A sampler built with the mask folded into its weights carries zero weights,
-# which the constructor reports; pin the report where it is expected.
-withZeroWeights <- function(sampler) {
-  built <- NULL
-  expect_warning(
-    built <- sampler,
-    "rows with 'weights' of 0 are left out of the likelihood",
-    strict = TRUE
-  )
-  built
-}
-
 makeSamplerActiveRowsPins <- function(weights = NULL, ...) {
   dbarts::dbarts(
     x,
@@ -182,7 +170,7 @@ expect_identical(order.aw$run(20L, 10L)$train, order.wa$run(20L, 10L)$train)
 survives <- makeSamplerActiveRowsPins(w)
 survives$setActiveRows(a)
 survives$setOffset(rep(0.25, n))
-kept <- withZeroWeights(makeSamplerActiveRowsPins(w * a))
+kept <- makeSamplerActiveRowsPins(w * a)
 kept$setOffset(rep(0.25, n))
 expect_identical(survives$run(20L, 10L)$train, kept$run(20L, 10L)$train)
 
@@ -260,7 +248,7 @@ heteroSampler <- function(weights) {
 }
 hetero <- heteroSampler(w)
 hetero$setActiveRows(a)
-hetero.composed <- withZeroWeights(heteroSampler(w * a))
+hetero.composed <- heteroSampler(w * a)
 draws.hetero <- hetero$run(20L, 10L)
 draws.hetero.composed <- hetero.composed$run(20L, 10L)
 expect_true(all(is.finite(draws.hetero$train)))

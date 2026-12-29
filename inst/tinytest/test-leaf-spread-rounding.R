@@ -459,19 +459,12 @@ zMark <- rep(c(0.3, 0.1 * 3), length.out = nMark)
 zMark[1:4] <- c(0.1, 0.5, 0.7, 0.9)
 wMark <- rep(c(0, 1), c(4L, nMark - 4L))
 markFit <- function(weights, ...) {
-  withCallingHandlers(
-    dbarts::dbarts(
-      onRecord(cbind(x1 = xMark, z = zMark), weights, 0.3, yMark),
-      leaf.prior = dbartsPriors$linear("z"),
-      control = controlWith(),
-      n.trees = 5L,
-      ...
-    ),
-    warning = function(w) {
-      if (grepl("weights' of 0", conditionMessage(w), fixed = TRUE)) {
-        invokeRestart("muffleWarning")
-      }
-    }
+  dbarts::dbarts(
+    onRecord(cbind(x1 = xMark, z = zMark), weights, 0.3, yMark),
+    leaf.prior = dbartsPriors$linear("z"),
+    control = controlWith(),
+    n.trees = 5L,
+    ...
   )
 }
 for (reading in c("precision", "frequency")) {

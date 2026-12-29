@@ -91,23 +91,18 @@ expect_true(cor(phat.w, phat.half) > 0.99)
 expect_true(mean(abs(phat.w - phat.half)) < 0.02)
 rm(halves, xh, fit.half, phat.half)
 
-# a zero count leaves the row out of the likelihood and is taken, the data
-# object warning of it as on every family
-expect_warning(
-  bart(
-    y ~ x,
-    weights = c(0, w[-1L]),
-    family = "logistic",
-    n.samples = 5L,
-    n.burn = 5L,
-    n.trees = 10L,
-    n.chains = 1L,
-    n.threads = 1L,
-    verbose = FALSE
-  ),
-  "rows with 'weights' of 0 are left out of the likelihood",
-  strict = TRUE
-)
+# a zero count leaves the row out of the likelihood and is taken
+expect_silent(bart(
+  y ~ x,
+  weights = c(0, w[-1L]),
+  family = "logistic",
+  n.samples = 5L,
+  n.burn = 5L,
+  n.trees = 10L,
+  n.chains = 1L,
+  n.threads = 1L,
+  verbose = FALSE
+))
 
 # probit (the default binary family) refuses weights entirely
 expect_error(

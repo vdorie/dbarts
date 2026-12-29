@@ -462,12 +462,7 @@ for (rule in c("dense", "sparse")) {
         invokeRestart("muffleWarning")
       }
     )
-    # the rows of weight 0 are said once, and nothing else
-    expect_identical(length(oneWarnings), 1L, info = paste(rule, total))
-    expect_true(
-      grepl("'weights' of 0 are left out", oneWarnings[1L], fixed = TRUE),
-      info = paste(rule, total)
-    )
+    expect_identical(oneWarnings, character(), info = paste(rule, total))
     expect_identical(
       oneSigma,
       sd(oneY[oneCounts[[total]] > 0]),

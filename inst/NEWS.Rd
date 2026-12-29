@@ -145,7 +145,7 @@
             \code{family = "logistic"}. On the \code{x}/\code{y} interface
             a \code{weights} vector of the wrong length is an error rather
             than recycled, and negative or non-finite weights are refused
-            everywhere.
+            everywhere. A weight of 0 draws no warning.
       \item Posterior predictive draws follow the case weights on gaussian
             and Student-t fits, and on an \code{aft} fit given
             \code{predict(weights =)}, which takes no case weights at fit

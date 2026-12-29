@@ -268,9 +268,8 @@ weighed <- list(
 expect_identical(keptByHand(weighed, 1L, weights = weights), 1L)
 expect_identical(keptByHand(weighed, 1L, weights = as.numeric(weights > 0)), 2L)
 expect_identical(keptByHand(weighed, 1L), 3L)
-expect_warning(make(weights = weights), "weights' of 0", fixed = TRUE)
 expect_identical(
-  suppressWarnings(forcedInto(handDonor(weighed), 1L, weights = weights)),
+  forcedInto(handDonor(weighed), 1L, weights = weights),
   weighed[1L]
 )
 

@@ -855,13 +855,13 @@ expect_equal(
   rowMeans(predict(maskedFit, atValue[active == 1, ], type = "bart"))
 )
 # and a gaussian fit's 0 weights likewise
-weightedFit <- withCallingHandlers(
-  small(dbarts::bart, x, y, weights = active * 2, seed = 3L, keepTrees = TRUE),
-  warning = function(w) {
-    if (grepl("'weights' of 0", conditionMessage(w), fixed = TRUE)) {
-      invokeRestart("muffleWarning")
-    }
-  }
+weightedFit <- small(
+  dbarts::bart,
+  x,
+  y,
+  weights = active * 2,
+  seed = 3L,
+  keepTrees = TRUE
 )
 pd2Weighted <- dbarts::pd2bart(
   weightedFit,

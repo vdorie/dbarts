@@ -197,11 +197,7 @@ atCounts <- paste0(
 creation <- said(
   s <- mk(count ~ x1 + x2, family = "nbinom", weights = counted)
 )
-# the other warning says that a row of weight 0 stays in the fit
-expect_identical(
-  creation[!grepl("^rows with 'weights' of 0", creation)],
-  atCounts
-)
+expect_identical(creation, atCounts)
 data <- s$data
 data@response.range <- NULL
 expect_identical(

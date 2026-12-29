@@ -464,25 +464,18 @@ expect_error(
 )
 # an entry for a row the fit gives weight 0 is ignored
 fitWeights <- rep_len(c(1, 0, 2), n)
-zeroFit <- withCallingHandlers(
-  dbarts::bart(
-    y ~ a + b,
-    df,
-    weights = fitWeights,
-    n.trees = 5L,
-    n.samples = 10L,
-    n.burn = 5L,
-    n.chains = 2L,
-    n.threads = 1L,
-    seed = 3L,
-    keepTrees = TRUE,
-    verbose = FALSE
-  ),
-  warning = function(w) {
-    if (grepl("'weights' of 0", conditionMessage(w), fixed = TRUE)) {
-      invokeRestart("muffleWarning")
-    }
-  }
+zeroFit <- dbarts::bart(
+  y ~ a + b,
+  df,
+  weights = fitWeights,
+  n.trees = 5L,
+  n.samples = 10L,
+  n.burn = 5L,
+  n.chains = 2L,
+  n.threads = 1L,
+  seed = 3L,
+  keepTrees = TRUE,
+  verbose = FALSE
 )
 pdZero <- function(w) {
   dbarts::pdbart(

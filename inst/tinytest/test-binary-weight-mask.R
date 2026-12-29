@@ -95,32 +95,17 @@ expect_identical(ones.ord$run(20L, 10L)$train, plain.ord$run(20L, 10L)$train)
 rm(ones, plain, ones.ord, plain.ord)
 
 # --- any other value keeps the refusal ------------------------------------
-# a vector carrying zeros reports them before the refusal; the zeros are
-# part of what that case checks
-expectRefusal <- function(expr, pattern, zeros) {
-  if (zeros) {
-    expect_warning(
-      expect_error(expr, pattern),
-      "rows with 'weights' of 0 are left out of the likelihood",
-      strict = TRUE
-    )
-  } else {
-    expect_error(expr, pattern)
-  }
-}
 for (bad in list(rep(2, n), rep(0.5, n), replace(a, 1L, 2))) {
-  expectRefusal(
+  expect_error(
     probitSampler(weights = bad),
-    "probit models do not support weights other than 0 and 1",
-    any(bad == 0)
+    "probit models do not support weights other than 0 and 1"
   )
-  expectRefusal(
+  expect_error(
     ordinalSampler(weights = bad),
-    "ordinal models do not support weights other than 0 and 1",
-    any(bad == 0)
+    "ordinal models do not support weights other than 0 and 1"
   )
 }
-rm(bad, expectRefusal)
+rm(bad)
 
 # --- the mutators ---------------------------------------------------------
 # $setWeights takes the 0/1 vector into the data object's weights slot rather
@@ -373,21 +358,18 @@ expect_null(dbarts:::dataActive(unmasked$data))
 expect_false(inactiveFrozen(unmasked))
 rm(saved, kept, restored, restated, unmasked, inactiveFrozen)
 
-# --- the zero-weight warning ----------------------------------------------
-# a vector of nothing but 0s and 1s states which rows are in the data set, so
-# the zeros are not an inert value to warn about - they are the whole point,
-# and on these families they draw as the mask
+# --- zeros draw no warning -------------------------------------------------
 expect_identical(
   countWarnings(dbarts::dbartsData(x, y.binary, weights = a)),
   0L
 )
 expect_identical(countWarnings(probitSampler(weights = a)), 0L)
 expect_identical(countWarnings(ordinalSampler(weights = a)), 0L)
-# a real weight vector with an inert zero among it still warns
-expect_warning(
-  dbarts::dbartsData(x, y.binary, weights = replace(runif(n, 0.5, 1.5), 1L, 0)),
-  "rows with 'weights' of 0 are left out of the likelihood but stay in the fit; use 'subset' to drop them",
-  fixed = TRUE
+expect_identical(
+  countWarnings(
+    dbarts::dbartsData(x, y.binary, weights = replace(runif(n), 1L, 0))
+  ),
+  0L
 )
 
 # an ordinal bart fit records the rows out too, and its log-likelihood is NaN

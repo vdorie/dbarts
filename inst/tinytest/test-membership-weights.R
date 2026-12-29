@@ -24,20 +24,6 @@ sampler <- function(y, family, ...) {
   dbarts::dbarts(x, y, family = family, control = control, ..., n.trees = 20L)
 }
 trainDraws <- function(s) s$run(20L, 10L)$train
-# the zero-weight warning a vector of counts with zeros among them raises,
-# pinned once below and muffled where it is not the point
-muffleZeroWeights <- function(expr) {
-  withCallingHandlers(
-    expr,
-    warning = function(w) {
-      if (
-        grepl("rows with 'weights' of 0", conditionMessage(w), fixed = TRUE)
-      ) {
-        invokeRestart("muffleWarning")
-      }
-    }
-  )
-}
 
 for (family in c("probit", "ordinal")) {
   y <- if (family == "probit") y.binary else y.ordinal
@@ -91,15 +77,9 @@ rm(family, y)
 # so the fit draws what the fit with that row masked draws
 counts <- as.double(1L + (seq_len(n) %% 3L))
 zeroed <- replace(counts, a == 0, 0)
-# among other counts the zeros are reported, as on every family
-expect_warning(
-  dbarts::dbartsData(x, y.binary, weights = zeroed),
-  "rows with 'weights' of 0 are left out of the likelihood",
-  strict = TRUE
-)
 masked <- sampler(y.binary, "logistic", weights = counts)
 masked$setActiveRows(a)
-zero <- muffleZeroWeights(sampler(y.binary, "logistic", weights = zeroed))
+zero <- sampler(y.binary, "logistic", weights = zeroed)
 expect_identical(model.weights(model.frame(zero$data)), zeroed)
 expect_identical(trainDraws(zero), trainDraws(masked))
 rm(zero, masked)
@@ -119,7 +99,7 @@ rm(bySetWeights, masked, draws.bySetWeights, draws.masked)
 
 # and the log-likelihood channel is NaN at the row
 
-fit <- muffleZeroWeights(dbarts::bart(
+fit <- dbarts::bart(
   x,
   y.binary,
   family = "logistic",
@@ -131,7 +111,7 @@ fit <- muffleZeroWeights(dbarts::bart(
   n.threads = 1L,
   seed = 11L,
   verbose = FALSE
-))
+)
 loglik <- dbarts::extract(fit, "loglik")
 expect_true(all(is.nan(loglik[, zeroed == 0])))
 expect_true(all(is.finite(loglik[, zeroed > 0])))
@@ -195,6 +175,5 @@ rm(
   b,
   control,
   sampler,
-  trainDraws,
-  muffleZeroWeights
+  trainDraws
 )

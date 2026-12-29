@@ -851,11 +851,7 @@ for (fam in list(
   # sampler without them does; the stream is the same
   heldWeights <- weightsPrior
   heldWeights[c(2L, 7L)] <- 0
-  expect_warning(
-    held <- makeSampler(heldWeights),
-    "left out of the likelihood",
-    fixed = TRUE
-  )
+  held <- makeSampler(heldWeights)
   held$setActiveRows(rep(c(1, 1, 1, 0, 1), length.out = nPrior))
   maskOut <- which(rep(c(1, 1, 1, 0, 1), length.out = nPrior) == 0)
   heldDraws <- draws(held, "ppd")
@@ -897,18 +893,14 @@ expect_equal(noiseSeeded(frequencySampler), noiseSeeded(unitFixed))
 # a row of frequency weight 0 is NA, as the posterior's draw at it is
 frequencyZero <- weightsPrior
 frequencyZero[5L] <- 0
-expect_warning(
-  zeroSampler <- dbarts(
-    xPrior,
-    yPrior,
-    weights = frequencyZero,
-    weights.type = "frequency",
-    family = dbartsFamilies$gaussian(sigma = fixed(1)),
-    n.trees = 5L,
-    control = control.seeded
-  ),
-  "left out of the likelihood",
-  fixed = TRUE
+zeroSampler <- dbarts(
+  xPrior,
+  yPrior,
+  weights = frequencyZero,
+  weights.type = "frequency",
+  family = dbartsFamilies$gaussian(sigma = fixed(1)),
+  n.trees = 5L,
+  control = control.seeded
 )
 zeroDraws <- zeroSampler$samplePriorPredictive(n.samples = 4L, type = "ppd")
 expect_identical(which(colSums(is.na(zeroDraws)) == 4L), 5L)
