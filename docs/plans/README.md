@@ -492,7 +492,7 @@ change to draws or the engine their mutants too (dec-B1056), and no more
   object.
 - `expect_equal` on an always-NULL field is a no-op, and a fixture whose
   factor has one level vacates its pin. A constant "filler" predictor
-  column is not inert either; never use one to disable splitting.
+  column takes no split either.
 - A snapshot-valued test is replayed as a whole file when its draws move;
   the values depend on the file's full execution history.
 - To reproduce a finding of the cpp-leak job on the Mac, build tests/cpp with

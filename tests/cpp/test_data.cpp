@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <limits>
 #include <string>
 #include <vector>
@@ -1654,6 +1655,165 @@ static void testMissingFlagSticky() {
         "sticky flag: a CSC-backed column keeps it from stored entries and "
         "from a dense column");
   printf("ok: a missing-value flag stays raised\n");
+}
+
+// A column's hasVaried is up once its training codes have differed: judged on
+// the codes, a missing value's among them, by each way of writing them, over
+// either storage, and lowered by new data alone. Deterministic data: draws
+// nothing.
+static void testColumnVariation() {
+  using Flags = std::vector<std::uint8_t>;
+  const size_t n = 80, first = 0;
+  const double na = std::nan("");
+  auto filled = [&](double value) { return std::vector<double>(n, value); };
+  auto withOne = [&](double value, double other) {
+    std::vector<double> column = filled(value);
+    column[n - 1] = other;
+    return column;
+  };
+
+  // one value, one beside a missing one, nothing but missing ones, two values
+  const std::vector<double> columns[] = {filled(1.0), withOne(1.0, na),
+                                         filled(na), withOne(1.0, 2.0)};
+  const Flags varies = {0, 1, 0, 1};
+  std::vector<double> x;
+  for (const std::vector<double>& column : columns)
+    x.insert(x.end(), column.begin(), column.end());
+  for (ColumnKind kind : {ColumnKind::numeric, ColumnKind::categorical,
+                          ColumnKind::orderedFactor})
+    for (std::uint32_t numLevels : {4u, 70u}) {
+      const std::vector<ColumnKind> kinds(4, kind);
+      const std::vector<std::uint32_t> counts(4, numLevels);
+      ColumnStore store;
+      built(store.build(x.data(), n, 4, 10, false, kinds.data(), nullptr, 0,
+                        counts.data()));
+      check(store.hasVaried == varies,
+            "variation: a build judges the codes, levels in no row aside");
+
+      // the row that differs left out, and in
+      std::vector<size_t> rows(n);
+      for (size_t i = 0; i < n; ++i) rows[i] = i;
+      ColumnStore without, with;
+      without.buildFromParent(store, rows.data(), n - 1, rows.data(), n);
+      with.buildFromParent(store, rows.data() + 1, n - 1, rows.data(), n);
+      check(without.hasVaried == Flags(4, 0) && with.hasVaried == varies,
+            "variation: a view is judged on its own training rows");
+    }
+
+  // up at the first write that differs and never down again
+  std::vector<double> one = filled(1.0), other = filled(2.0),
+                      two = withOne(1.0, 2.0);
+  using Write = std::function<void(ColumnStore&, const std::vector<double>&)>;
+  const Write writes[] = {
+    [&](ColumnStore& s, const std::vector<double>& to) {
+      s.setPredictors(to.data(), true);
+    },
+    [&](ColumnStore& s, const std::vector<double>& to) {
+      s.setColumns(to.data(), &first, 1, true);
+    },
+    [&](ColumnStore& s, const std::vector<double>& to) {
+      ColumnStore::ColumnCodeRollback journal;
+      s.setColumnJournaled(0, to.data(), true, n / 4, journal);
+    }};
+  for (const Write& write : writes) {
+    ColumnStore store;
+    built(store.build(one.data(), n, 1, 10));
+    write(store, other);
+    const bool down = store.hasVaried[0] == 0;
+    write(store, two);
+    const bool up = store.hasVaried[0] == 1;
+    write(store, one);
+    check(down && up && store.hasVaried[0] == 1,
+          "variation: a write raises the flag and none lowers it");
+    check(store.setData(one.data(), n) && store.hasVaried[0] == 0 &&
+            store.setData(two.data(), n) && store.hasVaried[0] == 1,
+          "variation: new data are judged afresh");
+  }
+
+  // two values under one code vary once a cut parts them
+  const double apart = 1.5, above = 5.0;
+  ColumnStore store;
+  built(store.build(one.data(), n, 1, 10));
+  store.setCutPointsForColumn(0, &above, 1, one.data());
+  store.setPredictors(two.data(), false);
+  store.setCell(3, 0, 2.0);
+  check(store.hasVaried[0] == 0, "variation: codes are judged, not values");
+  store.setCutPointsForColumn(0, &apart, 1, two.data());
+  check(store.hasVaried[0] == 1, "variation: a new cut parts two values");
+
+  ColumnStore cells;
+  built(cells.build(one.data(), n, 1, 10));
+  cells.setCell(3, 0, 1.0);
+  const bool sameCode = cells.hasVaried[0] == 0;
+  cells.setCell(3, 0, na);
+  check(sameCode && cells.hasVaried[0] == 1,
+        "variation: a cell that differs from the rest raises the flag");
+  ColumnStore row;
+  built(row.build(one.data(), 1, 1, 10));
+  row.setCell(0, 0, 2.0);
+  check(row.hasVaried[0] == 0, "variation: one row has one code");
+
+  ColumnStore rowless;
+  built(rowless.build(one.data(), 0, 1, 10));
+  check(rowless.hasVaried[0] == 0 && rowless.setData(two.data(), n) &&
+          rowless.hasVaried[0] == 1,
+        "variation: no rows have no two codes, and rows that come are judged");
+
+  // CSC columns, by rank and densified: nothing stored, every row stored at
+  // one value, a missing value beside implicit rows, and a factor's stored
+  // rows beside the reference level its implicit ones read
+  for (double cutoff : {0.0, 1.0}) {
+    std::vector<int> rows, pointers = {0, 0};
+    std::vector<double> values;
+    for (size_t i = 0; i < n; ++i) {
+      rows.push_back(static_cast<int>(i));
+      values.push_back(3.0);
+    }
+    pointers.push_back(static_cast<int>(rows.size()));
+    for (double value : {na, 1.0, 2.0}) {
+      rows.push_back(5);
+      values.push_back(value);
+      pointers.push_back(static_cast<int>(rows.size()));
+    }
+    const std::int32_t sources[] = {~0, ~1, ~2, ~3, ~4};
+    const ColumnKind kinds[] = {ColumnKind::numeric, ColumnKind::numeric,
+                                ColumnKind::numeric, ColumnKind::categorical,
+                                ColumnKind::categorical};
+    const std::uint32_t counts[] = {0, 0, 0, 4, 4};
+    const xint_t references[] = {0, 0, 0, 1, 1};
+    PredictorSource view;
+    view.numRows = n;
+    view.numColumns = 5;
+    view.cscColumnPointers = pointers.data();
+    view.cscRowIndices = rows.data();
+    view.cscValues = values.data();
+    view.columnSources = sources;
+    view.columnTypes = kinds;
+    view.categoryCounts = counts;
+    view.referenceCodes = references;
+    ColumnStore sparse;
+    sparse.sparseDensityCutoff = cutoff;
+    built(sparse.build(view, nullptr, 10, false));
+    check(sparse.columnIsSparse(2) == (cutoff > 0.0) &&
+            sparse.hasVaried == Flags{0, 0, 1, 0, 1},
+          "variation: a CSC column's stored and implicit codes are judged");
+
+    // written from a dense column and from a CSC one
+    const size_t second = 1, last = 4;
+    const std::int32_t fromLast = ~4;
+    PredictorSource stored(view);
+    stored.numColumns = 1;
+    stored.columnSources = &fromLast;
+    sparse.setColumns(one.data(), &first, 1, true);
+    const bool down = sparse.hasVaried[0] == 0;
+    sparse.setColumns(two.data(), &first, 1, true);
+    sparse.setColumns(stored, &second, 1, true);
+    sparse.setColumns(one.data(), &last, 1, false);
+    check(down && sparse.hasVaried == Flags{1, 1, 1, 0, 1},
+          "variation: a write to a CSC column raises the flag and none lowers "
+          "it");
+  }
+  printf("ok: whether a column has varied\n");
 }
 
 static void testTransientBlockAssembly() {
@@ -3784,6 +3944,7 @@ void runDataTests() {
   testMapOldCutPointsRowsHeldMerge();
   testMissingIngestion();
   testMissingFlagSticky();
+  testColumnVariation();
   testTransientBlockAssembly();
   testSparseTestColumnStore();
   testSparseCategoricalTestColumnStore();

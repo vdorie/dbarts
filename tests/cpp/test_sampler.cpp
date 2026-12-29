@@ -4738,6 +4738,87 @@ static void testMissingEndToEnd() {
   printf("ok: missing end to end\n");
 }
 
+// A column that holds one code comes to vary with an update that is taken, and
+// not with one that is refused, by column or by whole matrix, nor with a state
+// whose grid would part its values. Does not touch the shared generator.
+static void testVariationRolledBack() {
+  const std::size_t n = 100, p = 2;
+  std::vector<double> x(n * p), y(n);
+  for (std::size_t i = 0; i < n; ++i) {
+    x[i] = static_cast<double>(i);
+    x[i + n] = i % 2 == 0 ? 1.0 : 2.0;
+    y[i] = i < n / 2 ? -1.0 : 1.0;
+  }
+  // the second column's one cut lies above all its values
+  const double above = 5.0, apart = 1.5;
+  const double* const cuts[] = {&above};
+  const double* const otherCuts[] = {&apart};
+  const std::uint32_t one = 1;
+  const std::size_t second = 1;
+  std::vector<double> constant(x);
+  std::fill(constant.begin() + n, constant.end(), 1.0);
+
+  using S = Sampler<ConstantGaussianLeaf>;
+  ext_rng* rngs[2];
+  std::unique_ptr<S> samplers[2];
+  SamplerOptions options;
+  options.numTrees = 5;
+  for (int k = 0; k < 2; ++k) {
+    rngs[k] = ext_rng_create(EXT_RNG_ALGORITHM_MERSENNE_TWISTER, NULL);
+    ext_rng_setSeed(rngs[k], 11u);
+    samplers[k] = std::make_unique<S>(
+      constant.data(), y.data(), n, p, nullptr, nullptr,
+      ResponseFamily::gaussian, 1.0, 3.0, 0.1, options, &rngs[k]);
+  }
+  S& sampler = *samplers[0];
+  Results none;
+  sampler.run(50, 0, none);
+  auto varies = [&] { return sampler.data().hasVaried[1] != 0; };
+  check(!varies() && sampler.data().hasVaried[0] != 0,
+        "variation: the second column starts constant");
+
+  // the first column made constant empties a leaf, so neither is taken
+  std::vector<double> emptying(x);
+  std::fill(emptying.begin(), emptying.begin() + n, 0.0);
+  const std::size_t both[] = {1, 0};
+  std::vector<double> swapped(emptying.begin() + n, emptying.end());
+  swapped.insert(swapped.end(), emptying.begin(), emptying.begin() + n);
+  check(sampler.updatePredictor(swapped.data(), both, 2, false, true) ==
+            PredictorUpdateResult::rolledBack &&
+          !varies(),
+        "variation: a refused column update leaves the flag down");
+  check(sampler.setPredictor(emptying.data(), false, true) ==
+            PredictorUpdateResult::rolledBack &&
+          !varies(),
+        "variation: a refused whole-matrix update leaves the flag down");
+
+  // a state on the grid that parts the values, installed over one that does
+  // not; its trees split the first column, at other values than the ones held,
+  // so the grid installed is the state's
+  sampler.setCutPoints(cuts, &one, &second, 1, constant.data());
+  check(sampler.updatePredictor(x.data() + n, &second, 1, false, false) ==
+            PredictorUpdateResult::accepted &&
+          !varies(),
+        "variation: values under one code do not raise the flag");
+  const double middle = 49.25;
+  const double* const firstCuts[] = {&middle};
+  const std::size_t first = 0;
+  samplers[1]->setCutPoints(firstCuts, &one, &first, 1, constant.data());
+  samplers[1]->setCutPoints(otherCuts, &one, &second, 1, constant.data());
+  samplers[1]->run(50, 0, none);
+  SamplerStateData parted;
+  samplers[1]->getState(parted);
+  check(sampler.setState(parted, x.data()) && !varies(),
+        "variation: a state's grid leaves the flag as it was");
+  check(sampler.updatePredictor(x.data() + n, &second, 1, false, true) ==
+            PredictorUpdateResult::accepted &&
+          varies(),
+        "variation: an update that is taken raises the flag");
+
+  for (ext_rng* rng : rngs) ext_rng_destroy(rng);
+  printf("ok: a refused update leaves what has varied\n");
+}
+
 // A rejected subset update puts the column's missingness flag back: a
 // replacement that brings a missing value into a complete column AND empties a
 // leaf is rolled back, leaving the flags as an untouched twin's. An accepted
@@ -20200,6 +20281,7 @@ void runSamplerTests(ext_rng* rng) {
   testVarianceForestMixtureInstall();
   testLevelGibbsAutomatic();
   testMissingEndToEnd();
+  testVariationRolledBack();
   testSubsetRollbackMissingness();
   testMissingFirstSeen();
   testStateMissingRecord();

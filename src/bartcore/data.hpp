@@ -1075,6 +1075,24 @@ struct CodeBlock {
     return columnIsSparse(j) ? sparseColumn(j).at(i)
                              : codes[codeOffsets[j] + i];
   }
+
+  /// Whether column j holds more than one code over the block's \p numRows
+  /// rows, the reserved code of a missing value being one like any other.
+  bool columnVaries(size_t j, size_t numRows) const {
+    const auto varies = [](const xint_t* first, const xint_t* last,
+                           xint_t code) {
+      return std::any_of(first, last, [code](xint_t c) { return c != code; });
+    };
+    if (numRows == 0) return false;
+    if (!columnIsSparse(j)) {
+      const xint_t* held = column(j);
+      return varies(held, held + numRows, held[0]);
+    }
+    const SparseColumnData& sparse(sparseColumn(j));
+    const std::vector<xint_t>& stored(sparse.nzCodes);
+    return varies(stored.data(), stored.data() + stored.size(),
+                  stored.size() < numRows ? sparse.zeroCode : stored[0]);
+  }
 };
 
 /// Process-wide test knob for the test-store build, set only between calls: a
@@ -1166,6 +1184,14 @@ struct ColumnStore {
   // so missingness support costs an NA-free column neither a draw nor a
   // branch of its own.
   std::vector<std::uint8_t> hasMissing;
+  // per column, whether its training rows have held more than one code at a
+  // time since they were given: judged by a build, a view's gather or setData
+  // on the rows it takes, and only raised by every later write. While it is
+  // down every row has one code, so each rule on the column sends all rows one
+  // way, and no tree may split on it (Tree::variableAvailable). It does not
+  // follow the content down: where a column is drawn given the trees, the
+  // trees' prior must not depend on the values it holds.
+  std::vector<std::uint8_t> hasVaried;
   // categorical tier flag, fixed once category counts are (they never change
   // after build): pooled columns (> 63 levels) need the per-tree mask pool
   // and the flattened format's mask side channel; narrower masks are inline
@@ -2086,6 +2112,7 @@ struct ColumnStore {
   void quantizeColumn(size_t j, DenseColumnValues column) {
     if (columnIsCscBacked(j)) {
       quantizeCscColumnInto(train, numObservations, j, hasMissing.data());
+      noteVariation(j);
       return;
     }
     if (column.isCoded())
@@ -2094,6 +2121,7 @@ struct ColumnStore {
     else
       quantizeDenseInto(train, numObservations, j, column.values,
                         hasMissing.data());
+    noteVariation(j);
     std::int32_t slot = gatheredSlotForColumn(j);
     if (slot < 0) return;
     // a leaf covariate reads raw doubles whatever channel the column arrived
@@ -2108,6 +2136,13 @@ struct ColumnStore {
       return;
     }
     for (size_t i = 0; i < numObservations; ++i) gathered[i] = column.at(i);
+  }
+
+  /// Raises hasVaried[j] where the codes just written to training column j
+  /// differ. Reads none of them once the flag is up.
+  void noteVariation(size_t j) {
+    if (hasVaried[j] == 0 && train.columnVaries(j, numObservations))
+      hasVaried[j] = 1;
   }
 
   /// Re-quantize test column j against the current cuts. A CSC-backed column
@@ -2139,10 +2174,10 @@ struct ColumnStore {
 
   /// Reset the per-column source storage to the dense-empty baseline: every
   /// column denseCallSupplied, no CSC or rank backing, no gathered raw, no
-  /// recorded missingness. Every train builder resets through here, then
-  /// overwrites the per-column source descriptors the view's storage kinds own
-  /// (a mapped build the CSC slices, counts, and reference codes; an unmapped
-  /// one the gathered raw via setupGatheredColumns). numPredictors must
+  /// recorded missingness or variation. Every train builder resets through
+  /// here, then overwrites the per-column source descriptors the view's storage
+  /// kinds own (a mapped build the CSC slices, counts, and reference codes; an
+  /// unmapped one the gathered raw via setupGatheredColumns). numPredictors must
   /// already hold the new column count; codes/codeOffsets and the cut grid are
   /// sized by each builder.
   void resetTrainStorage() {
@@ -2151,6 +2186,7 @@ struct ColumnStore {
     builtFromCsc = false;
     hasSparse = false;
     hasMissing.assign(numPredictors, 0);
+    hasVaried.assign(numPredictors, 0);
     gatheredRawColumns.clear();
     gatheredRawValues.clear();
     gatheredRawTestValues.clear();
@@ -2730,6 +2766,7 @@ struct ColumnStore {
         column[i] = parent.codeAt(parentColumns[j], rows[i]);
         if (column[i] == missingCode) hasMissing[j] = 1;
       }
+      noteVariation(j);
     }
     // views densify their test codes too: dense per-column codes gathered
     // from the parent's storage-aware codeAt, no sparse test slots
@@ -3003,7 +3040,7 @@ struct ColumnStore {
     if (rebuilt)
       train.sparseColumns[static_cast<size_t>(train.sources[j].rankSlot)] =
         std::move(storage);
-    quantizeCscColumnInto(train, numObservations, j, hasMissing.data());
+    quantizeColumn(j, {});
   }
 
   /// A CSC-backed column's rollback record for a transactional mutation: the
@@ -3135,6 +3172,7 @@ struct ColumnStore {
           rollback.full = true;
         }
       });
+    noteVariation(j);
     std::int32_t slot = gatheredSlotForColumn(j);
     if (slot >= 0)
       std::memcpy(gatheredRawValues.data() +
@@ -3192,11 +3230,16 @@ struct ColumnStore {
 
   /// Overwrite a single cell's code against existing cuts, refreshing the owned
   /// dense raw and the gathered raw copy of a leaf-covariate column. A missing
-  /// value raises the column's flag, as every write does.
+  /// value raises the column's flag, as every write does, and so does a code
+  /// that differs from the other rows'.
   void setCell(size_t i, size_t j, double value) {
     assert(!train.columnIsSparse(j));
     writeOwnedDenseCell(i, j, value);
-    train.codes[train.codeOffsets[j] + i] = codeFor(j, value);
+    xint_t& held = train.codes[train.codeOffsets[j] + i];
+    const xint_t code = codeFor(j, value);
+    // while the flag is down the other rows hold the code this one held
+    if (code != held && numObservations > 1) hasVaried[j] = 1;
+    held = code;
     if (isNA(value)) hasMissing[j] = 1;
     std::int32_t slot = gatheredSlotForColumn(j);
     if (slot >= 0)
@@ -3225,8 +3268,9 @@ struct ColumnStore {
   /// that grid and its weights, and every other column derives. A factor
   /// column's level count stays fixed whichever kind it is. The missing-value
   /// flags carry over, raised further by the new values: the store is the same
-  /// sampler's, and its trees keep their directions. gatherColumns is build's,
-  /// the designation of the leaves that read this store.
+  /// sampler's, and its trees keep their directions. Whether a column varies is
+  /// judged on the new rows alone. gatherColumns is build's, the designation of
+  /// the leaves that read this store.
   ///
   /// False REFUSES the replacement: some cell of a factor column is not a
   /// level code of that column's table (levelCodesAreValid).

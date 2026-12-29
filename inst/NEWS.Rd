@@ -513,6 +513,11 @@
             \code{scale} now defaults to 2 rather than \code{Inf}. Pass
             \code{k = chi(1.5, Inf)} for the prior 0.9-34 actually sampled
             (see the \code{chi} fix under BUG FIXES).
+      \item A column with one value in every row is never chosen for a
+            split. In a matrix, 0.9-34 chose it as often as any other column
+            and then refused the split, so trees came out smaller; from a
+            data frame it dropped the column. Fits on a matrix with such a
+            column change.
       \item Unordered factor predictors are split on subsets of their
             levels, and an ordered factor is one ordinal predictor split
             between its levels, where 0.9-34 expanded both into indicator

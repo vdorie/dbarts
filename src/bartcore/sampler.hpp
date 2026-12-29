@@ -3347,11 +3347,13 @@ private:
   struct GridSnapshot {
     std::vector<std::vector<double>> cutPoints, cutMass;
     std::vector<std::uint32_t> numCuts;
+    std::vector<std::uint8_t> hasVaried;
     std::vector<xint_t> codes, testCodes;
     std::vector<SparseColumnData> sparseColumns, testSparseColumns;
     explicit GridSnapshot(const ColumnStore& data)
       : cutPoints(data.cutPoints), cutMass(data.cutMass),
-        numCuts(data.numCuts), codes(data.train.codes),
+        numCuts(data.numCuts), hasVaried(data.hasVaried),
+        codes(data.train.codes),
         testCodes(data.test.codes), sparseColumns(data.train.sparseColumns),
         testSparseColumns(data.test.sparseColumns) {}
     /// Moves the copy back; the snapshot is spent.
@@ -3359,6 +3361,7 @@ private:
       data.cutPoints = std::move(cutPoints);
       data.numCuts = std::move(numCuts);
       data.cutMass = std::move(cutMass);
+      data.hasVaried = std::move(hasVaried);
       data.train.codes = std::move(codes);
       data.test.codes = std::move(testCodes);
       data.train.sparseColumns = std::move(sparseColumns);
@@ -3991,7 +3994,7 @@ private:
     PredictorSource source;
     const size_t* columns = nullptr;
     std::vector<xint_t> oldCodes;
-    std::vector<std::uint8_t> oldHasMissing;
+    std::vector<std::uint8_t> oldHasMissing, oldHasVaried;
     std::vector<std::vector<double>> oldCuts;
     std::vector<std::uint32_t> oldNumCuts;
     std::vector<std::vector<double>> oldCutMass;
@@ -4017,6 +4020,7 @@ private:
       // them back and an accept drops them, so no whole-matrix copy survives
       std::vector<xint_t> fresh(data.train.codes.size(), 0);
       oldHasMissing = data.hasMissing;
+      oldHasVaried = data.hasVaried;
       if (updateCuts) {
         // a refreshed grid may hold another count than the one it replaces
         oldCuts = data.cutPoints;
@@ -4040,6 +4044,7 @@ private:
       if (!snapshotTaken) return;
       data.train.codes = std::move(oldCodes);
       data.hasMissing = std::move(oldHasMissing);
+      data.hasVaried = std::move(oldHasVaried);
       if (updateCuts) {
         data.cutPoints = std::move(oldCuts);
         data.numCuts = std::move(oldNumCuts);
@@ -4069,7 +4074,7 @@ private:
     PredictorSource source;
     const size_t* columns;
     size_t count;
-    std::vector<std::uint8_t> oldHasMissing;
+    std::vector<std::uint8_t> oldHasMissing, oldHasVaried;
     std::vector<std::vector<double>> oldCuts;
     std::vector<std::uint32_t> oldNumCuts;
     std::vector<std::vector<double>> oldCutMass;
@@ -4088,11 +4093,12 @@ private:
     }
     void snapshotApply(bool updateCuts) {
       // journal each touched column's changed cells (past a quarter changed the
-      // record falls back to a whole pre-change copy); the small hasMissing and
-      // cut pieces snapshot per column. A CSC-backed column instead snapshots
+      // record falls back to a whole pre-change copy); the small flags and cut
+      // pieces snapshot per column. A CSC-backed column instead snapshots
       // its rank/densified storage and owned slice whole.
       std::vector<double> scratch;
       oldHasMissing.resize(count);
+      oldHasVaried.resize(count);
       oldCuts.resize(updateCuts ? count : 0);
       oldNumCuts.resize(updateCuts ? count : 0);
       oldCutMass.resize(updateCuts ? count : 0);
@@ -4101,6 +4107,7 @@ private:
       for (size_t k = 0; k < count; ++k) {
         size_t j = columns[k];
         oldHasMissing[k] = data.hasMissing[j];
+        oldHasVaried[k] = data.hasVaried[j];
         if (updateCuts) {
           oldCuts[k] = data.cutPoints[j];
           oldNumCuts[k] = data.numCuts[j];
@@ -4124,6 +4131,7 @@ private:
         else
           data.restoreColumn(j, records[k]);
         data.hasMissing[j] = oldHasMissing[k];
+        data.hasVaried[j] = oldHasVaried[k];
         if (updateCuts) {
           data.cutPoints[j] = std::move(oldCuts[k]);
           data.numCuts[j] = oldNumCuts[k];
@@ -4142,7 +4150,7 @@ private:
   /// back is snapshotted here: the gathered leaf-covariate copies and, for a
   /// mixed store, the owned dense block of the columns the strategy touches
   /// (the strategy's own records carry no raw). The strategy owns the codes,
-  /// missing flags, and cut grids it moves.
+  /// column flags, and cut grids it moves.
   ///
   /// A column the change first gives a missing value draws the direction of
   /// every rule already on it, live and saved (Chain::drawMissingDirections),

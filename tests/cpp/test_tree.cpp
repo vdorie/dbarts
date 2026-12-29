@@ -1107,6 +1107,44 @@ static void testOpenColumnsPrior() {
   printf("ok: a prior told which columns can split, past the depth it asks\n");
 }
 
+// A column whose rows hold one code splits at no node, whichever of the two
+// availability queries asks and whatever cuts or levels it has, and does once
+// a row differs.
+static void testConstantColumnsUnavailable() {
+  const size_t n = 60, p = 5;
+  const ColumnKind kinds[p] = {ColumnKind::numeric, ColumnKind::numeric,
+                               ColumnKind::orderedFactor,
+                               ColumnKind::categorical, ColumnKind::categorical};
+  const std::uint32_t counts[p] = {0, 0, 4, 4, 70};
+  std::vector<double> x(n * p, 1.0), y(n, 0.0);
+  for (size_t i = 0; i < n; ++i) x[i] = static_cast<double>(i);
+  ColumnStore store;
+  built(store.build(x.data(), n, p, 10, false, kinds, nullptr, 0, counts));
+
+  RowedTree tree;
+  tree.initialize(n);
+  Rule rule;
+  rule.variableIndex = 0;
+  rule.setSplitIndex(4);
+  tree.birth(store, 0, rule, y.data(), nullptr);
+  auto availableAre = [&](const std::vector<std::uint8_t>& expected) {
+    bool same = true;
+    for (int32_t node : {0, tree.at(0).leftChild, tree.at(0).leftChild + 1}) {
+      std::vector<std::uint8_t> collected(p), asked(p);
+      tree.collectAvailableVariables(store, node, collected.data());
+      for (size_t j = 0; j < p; ++j)
+        asked[j] = tree.variableAvailable(store, node, static_cast<int32_t>(j));
+      same = same && collected == expected && asked == expected;
+    }
+    return same;
+  };
+  check(availableAre({1, 0, 0, 0, 0}), "a constant column can split nowhere");
+  for (size_t j = 1; j < p; ++j) store.setCell(3, j, 2.0);
+  check(availableAre({1, 1, 1, 1, 1}),
+        "a column that has come to vary can split");
+  printf("ok: constant columns are not available\n");
+}
+
 static void testBuildOutsideInterval() {
   const size_t n = 90;
   std::vector<double> x(n);
@@ -1224,4 +1262,5 @@ void runTreeTests(ext_rng* rng) {
   testRuleMassByColumnKind();
   testWeightedRuleMass();
   testOpenColumnsPrior();
+  testConstantColumnsUnavailable();
 }

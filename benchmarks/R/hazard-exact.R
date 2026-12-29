@@ -32,10 +32,8 @@
 # that a subject's covariates are replicated onto all of its rows.
 #
 # THE CONFIGURATION. Two covariate cells (one predictor, one cut) and K = 3
-# periods (two cuts on the appended period column), so both columns are live -
-# a constant filler column would NOT be inert, since a non-quantile grid gives
-# even a degenerate column its full complement of (repeated) cut points and the
-# engine's availability test is index-based, which perturbs the tree prior. The
+# periods (two cuts on the appended period column), so both columns are live; a
+# column with one value in every row would never be chosen for a split. The
 # single-tree space over the resulting 2 x 3 cell grid is enumerated exactly,
 # each node's rule prior being uniform over its available variables and then
 # over that variable's remaining cuts (src/bartcore/model.hpp's

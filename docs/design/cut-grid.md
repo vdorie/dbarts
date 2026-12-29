@@ -24,7 +24,9 @@ position holding its value, so the restored chain did not continue as stored.
   with equal neighbors dropped: the uniform rule's evenly spaced points, the quantile rule's midpoints
   ([`ColumnStore::fillCutsOverRange`](../../src/bartcore/data.hpp),
   [`ColumnStore::fillCutsFromQuantileGrid`](../../src/bartcore/data.hpp)). A constant column, or one with one
-  finite value beside missing ones, holds one point; a column with no finite value one point at 0.
+  finite value beside missing ones, holds one point; a column with no finite value one point at 0. A column whose
+  rows all hold one code, a missing value having its own, is chosen for no split whatever its grid
+  ([`ColumnStore::hasVaried`](../../src/bartcore/data.hpp)).
 - Under the default rule (`useQuantiles = FALSE`) a numeric column with at least two and fewer than `n.cuts`
   distinct finite values holds one point in each gap between neighboring values, the quantile rule's grid for
   the same values, and the tree prior and every proposal choose a gap with probability in proportion to its

@@ -648,9 +648,12 @@ public:
     return columnMaskSubtreeWalk(subtreeRoot);
   }
 
+  /// Whether variableIndex can split at nodeIndex: the tree's restrictions
+  /// permit it there, its ancestors' rules leave it a cut, and its rows have not
+  /// all held one code since they were given (ColumnStore::hasVaried).
   bool variableAvailable(const ColumnStore& data, int32_t nodeIndex,
                          int32_t variableIndex) const {
-    if (!columnAllowed(static_cast<size_t>(variableIndex))) return false;
+    if (!columnCanSplit(data, static_cast<size_t>(variableIndex))) return false;
     bool cutAvailable;
     if (data.splitsBySubset(static_cast<size_t>(variableIndex))) {
       cutAvailable = reachableCategoryCount(data, nodeIndex, variableIndex,
@@ -749,7 +752,7 @@ public:
           : std::popcount(availMaskScratch_[j]) >= 2;
       else
         avail = availRightScratch_[j] >= availLeftScratch_[j];
-      if (!columnAllowed(j)) avail = false;  // no-op when unrestricted
+      if (!columnCanSplit(data, j)) avail = false;
       // interaction: drop a variable the ancestor set forbids by order or
       // co-occurrence (idempotent for the pooled fallback above)
       if (avail && interaction_ != nullptr)
@@ -1979,6 +1982,10 @@ private:
   const std::uint8_t* columnMask_ = nullptr;
   bool columnAllowed(size_t j) const {
     return columnMask_ == nullptr || columnMask_[j] != 0;
+  }
+  /// Whether column j can split anywhere in the tree.
+  bool columnCanSplit(const ColumnStore& data, size_t j) const {
+    return data.hasVaried[j] != 0 && columnAllowed(j);
   }
 
   // per-forest interaction constraint (chain.hpp installs it, only when
