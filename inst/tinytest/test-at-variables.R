@@ -100,7 +100,7 @@ expect_error(
 )
 
 # --- data changed since the fit -------------------------------------------------
-changed <- "no longer those it was made from"
+changed <- "the data its call names give .* other values than the fit has"
 # a change shows where what the fit holds of the variable has it
 row <- which(d$z == 1)[1L]
 for (case in list(
@@ -131,7 +131,11 @@ for (case in list(
   expect_error(answer(), changed, info = deparse(case[[1L]]))
   rm(list = case[[2L]])
   d <- original[-1L, ]
-  expect_error(answer(), "they lack some of its rows", info = "a row gone")
+  expect_error(
+    answer(),
+    "names lack some of the fit's rows",
+    info = "a row gone"
+  )
   d <- original
 }
 # the way out
@@ -175,9 +179,40 @@ elsewhere <- function() {
   )
 }
 expect_error(predict(elsewhere(), at(x = 2 * x)), changed)
-# the fit's sampler given other predictors
+# the fit's sampler given other predictors, of the variable or of another
+fit <- fitTo(y ~ log(x) + z, data = quote(d))
+invisible(fit$fit$setPredictor(1 - d$z, "z", forceUpdate = TRUE))
+expect_true(sameAsStacked(
+  predict(fit, at(x = 2 * x)),
+  predict(fit, transform(d, x = 2 * x, z = 1 - z))
+))
+expect_error(
+  predict(fit, at(x = unused)),
+  "'unused', which this fit does not hold, and the data its call names give 'z'"
+)
 invisible(fit$fit$setPredictor(rev(log(d$x)), "log(x)", forceUpdate = TRUE))
 expect_error(predict(fit, at(x = 2 * x)), changed)
+# a name that is a function where there are no such data now
+df <- d
+fit <- fitTo(y ~ log(x) + z, data = quote(df))
+rm(df)
+expect_error(
+  predict(fit, at(x = 2 * x)),
+  "'x', which .* and the data its call names cannot be read here; give the rows"
+)
+for (df in list(1, "d")) {
+  expect_error(predict(fit, at(x = 2 * x)), "cannot be read here")
+}
+rm(df)
+# a term of random numbers says nothing of its variable, and stays as it is
+fit <- fitTo(y ~ jitter(v) + x + log(w), data = quote(d))
+set.seed(4L)
+state <- .Random.seed
+invisible(predict(fit, at(x = v)))
+expect_identical(.Random.seed, state)
+d$x <- d$x + 1
+expect_error(predict(fit, at(x = v)), "names give 'x' other values")
+d <- original
 # with no data they are variables, of which the same is asked
 xg <- d$x
 yg <- d$y
@@ -189,13 +224,10 @@ expect_equal(
 xg <- xg * 50
 expect_error(
   predict(fit, at(xg = 2 * xg)),
-  "the variables of its formula are no longer those it was made from"
+  "the variables of its formula give 'log(xg)' other values than the fit has",
+  fixed = TRUE
 )
 
-# pdbart reads the same rows
-curve <- function(fit, ...) {
-  pdbart(fit, xind = "z", levs = list(c(0, 1)), pl = FALSE, ...)$fd
-}
 # what is made of all the data's rows, before 'subset' cuts them, is not changed
 fit <- fitTo(
   y ~ log(x) + I(v - mean(v)) + z,
@@ -204,20 +236,116 @@ fit <- fitTo(
   weights = quote(w / mean(w)),
   data = quote(d)
 )
+curve <- function(fit, xind = "z", levs = list(c(0, 1)), ...) {
+  pdbart(fit, xind = xind, levs = levs, pl = FALSE, ...)$fd
+}
+before <- curve(fit)
 kept <- sum(d$x > 0.5)
 expect_true(kept < n)
 expect_identical(dim(predict(fit, at(x = 2 * x))), c(5L, kept, 1L))
-expect_silent(curve(fit))
 d$v[1L] <- d$v[1L] + 1
-expect_error(predict(fit, at(x = 2 * x)), changed)
-expect_error(curve(fit), changed)
+expect_error(predict(fit, at(v = 2 * v)), changed)
+expect_identical(curve(fit), before)
 d <- original
+
+# --- pdbart starts from the rows that the fit holds -----------------------------
+# whatever has become of the data, the answer is the one before
+since <- list(
+  "a column changed" = function(d) transform(d, z = 0),
+  rounded = function(d) transform(d, x = round(x, 1)),
+  "response changed" = function(d) transform(d, y = 0),
+  "in another order" = function(d) d[order(d$x), ],
+  "and renumbered" = function(d) {
+    data.frame(d[order(d$x), ], row.names = NULL)
+  },
+  merged = function(d) merge(d, data.frame(id = c("p", "q", "r"), k = 1:3)),
+  "rows gone" = function(d) d[1:5, ],
+  "a column gone" = function(d) d[names(d) != "x"],
+  gone = function(d) 1
+)
+for (formula in list(
+  y ~ x + z,
+  y ~ x + z + jitter(w),
+  y ~ log(x) + z + rank(v),
+  y ~ x + z + offset(o),
+  y ~ x + z + forest(x, basis = I(w - mean(w)))
+)) {
+  fit <- fitTo(formula, data = quote(d))
+  before <- curve(fit)
+  for (what in names(since)) {
+    d <- since[[what]](original)
+    expect_identical(curve(fit), before, info = paste(deparse(formula), what))
+    d <- original
+  }
+}
+fit <- fitTo(y ~ x + z + jitter(w), data = quote(d))
+expect_equal(
+  curve(fit)[[1L]][, 2L],
+  rowMeans(predict(fit, at(z = 1))[,, 1L])
+)
+inFunction <- function(formula, dat) {
+  bart(
+    formula,
+    dat,
+    n.samples = 5L,
+    n.burn = 5L,
+    n.trees = 8L,
+    n.chains = 1L,
+    n.threads = 1L,
+    n.thin = 1L,
+    seed = 3L,
+    keepTrees = TRUE,
+    verbose = FALSE
+  )
+}
+expect_identical(
+  curve(inFunction(y ~ x + z, d)),
+  curve(fitTo(y ~ x + z, data = quote(d)))
+)
+# as predict() with at() does it has the sampler's present columns
+fit <- fitTo(y ~ x + z, data = quote(d))
+invisible(fit$fit$setPredictor(rev(d$x), "x", forceUpdate = TRUE))
+expect_equal(
+  curve(fit)[[1L]],
+  cbind(
+    rowMeans(predict(fit, transform(d, x = rev(x), z = 0))),
+    rowMeans(predict(fit, transform(d, x = rev(x), z = 1)))
+  ),
+  check.attributes = FALSE
+)
+# a variable held in what is computed of it alone is looked up, for its grid
+# and where a term reads it beside the variable set
 fit <- fitTo(y ~ log(x) + z, data = quote(d))
-before <- curve(fit)
+before <- curve(fit, "x", NULL)
+d$z <- 0
+expect_identical(curve(fit, "x", NULL), before)
 d$x <- d$x * 100
-expect_error(curve(fit), "no longer those .* give the rows as 'newdata'")
-expect_equal(curve(fit, newdata = original), before)
+expect_error(
+  curve(fit, "x", NULL),
+  paste(
+    "'pdbart' needs the values of 'x', which this fit holds only in 'log(x)',",
+    "and the data its call names give 'log(x)' other values than the fit has;",
+    "give the rows as 'newdata'"
+  ),
+  fixed = TRUE
+)
+expect_equal(curve(fit, "x", NULL, newdata = original), before)
+expect_silent(curve(fit, "x", list(c(1, 2))))
 d <- original
+fit <- fitTo(y ~ I(x * z) + z, data = quote(d))
+expect_equal(
+  curve(fit)[[1L]][, 2L],
+  rowMeans(predict(fit, transform(d, z = 1)))
+)
+d$x <- d$x * 100
+expect_error(curve(fit), "'pdbart' needs the values of 'x'")
+d <- original
+# an offset that reads the variable follows it
+fit <- fitTo(y ~ x + z, offset = quote(o * z), data = quote(d))
+expect_equal(
+  curve(fit)[[1L]][, 2L],
+  rowMeans(predict(fit, transform(d, z = 1)))
+)
 expect_error(
   curve(fit, newdata = at(z = 1)),
   "predict(fit, at(z = 1, x = as.list(grid)))",

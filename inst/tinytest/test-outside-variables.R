@@ -1159,7 +1159,7 @@ spoil <- function(fit) {
 }
 outside <- fitTo(y ~ x1 + v)
 spoiled <- spoil(fitTo(y ~ x1 + v))
-expect_error(curveOf(spoiled), "give the rows as 'newdata'")
+expect_equal(curveOf(spoiled), curveOf(outside))
 for (rows in list(d, d[1:7, ])) {
   given <- cbind(rows, v = rev(rows$x1))
   expect_error(predict(spoiled, rows), "'v' is not a column")
@@ -1178,10 +1178,21 @@ for (rows in list(d, d[1:7, ])) {
   )
 }
 
-# they go when the predictors are replaced, and change with the data
+# they go when the predictors are replaced, and change with the data; the rows of
+# partial dependence are then the present ones
+presentCurve <- function(fit) {
+  rows <- as.data.frame(as.matrix(dbarts:::dataPredictors(fit$fit$data)))
+  pdbart(
+    fit,
+    xind = "x1",
+    levs = list(c(-1, 1)),
+    newdata = rows,
+    pl = FALSE
+  )$fd[[1L]]
+}
 outside <- fitTo(y ~ x1 + v)
 outside$fit$setPredictor(rev(v), "v", forceUpdate = TRUE)
-expect_error(curveOf(outside), "'v' at the fit's rows, which are not kept once")
+expect_equal(curveOf(outside), presentCurve(outside))
 expect_error(model.frame(outside, subset = d$x1 > 0), "have been changed")
 outside <- fitTo(y ~ x1 + v)
 inside <- fitTo(y ~ x1 + v, whole)
@@ -1190,7 +1201,7 @@ other <- transform(whole, v = rev(v))
 outside <- fitTo(y ~ x1 + v)
 installed <- outside$fit$setPredictor(v + 1e-8, "v", forceUpdate = "partial")
 expect_true(any(installed))
-expect_error(curveOf(outside), "'v' at the fit's rows, which are not kept once")
+expect_equal(curveOf(outside), presentCurve(outside))
 expect_error(model.frame(outside, subset = d$x1 > 0), "have been changed")
 outside <- fitTo(y ~ x1 + v)
 outside$fit$setData(local({
@@ -1212,7 +1223,11 @@ outside$fit$setData(dbartsData(whole[c("x1", "v")], d$y))
 expect_null(dbarts:::predictorAttr(outside$fit$data, "outside.values"))
 outside <- fitTo(y ~ forest(x1) + forest(x1, basis = b))
 outside$fit$setPredictor(rev(d$x1), "x1", forceUpdate = TRUE)
-expect_error(curveOf(outside), "'b' at the fit's rows, which are not kept once")
+expect_silent(curveOf(outside))
+expect_error(
+  pdbart(outside, xind = "b", pl = FALSE),
+  "unrecognized variables 'b'"
+)
 # but not where a basis is, and put back
 outside <- fitTo(y ~ forest(x1) + forest(x1, basis = b))
 before <- curveOf(outside)
