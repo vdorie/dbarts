@@ -69,13 +69,12 @@ y[z.0 == 0] <- f0(x[z.0 == 0])
 y[z.0 == 1] <- f1(x[z.0 == 1])
 y <- y + rnorm(n)
 
-data_train <- data.frame(y = y, x = x, z =     z.0)
-data_test  <- data.frame(       x = x, z = 1 - z.0)
+data_train <- data.frame(y = y, x = x, z = z.0)
 ```
 
 ## Implementing a Gibbs Sampler
 
-For this specific model, the sampler needs to be updated with new predictor variables/covariates. This can be done with a `dbartsSampler` reference class object by calling the `sampler$setPredictor` function. As, given any $Z = z$, the sampler also needs to evaluate $f(x, 1 - z)$, we utilize the test slot of the sampler and keep it up-to-date with the "counterfactual" predictor using the `sampler$setTestPredictor` function. Models that instead modify the response variable can use the `sampler$setResponse` or `sampler$setOffset` functions.
+For this specific model, the sampler needs to be updated with new predictor variables/covariates. This can be done with a `dbartsSampler` reference class object by calling the `sampler$setPredictor` function. The sampler also needs to evaluate $f(x, 0)$ and $f(x, 1)$ for every observation, whatever its $z$, so we give its test rows as `at(z = list(0, 1))`: the training rows with $z$ set to 0, and again with $z$ set to 1. The draws at the test rows then have a dimension for the two values. Test rows made by `at` follow the training rows, so nothing needs to be done to them when a predictor changes. Models that instead modify the response variable can use the `sampler$setResponse` or `sampler$setOffset` functions.
 
 One complication in updating the predictor matrix while the sampler runs is that new values of $z$  must leave the sampler in an internally consistent state. During warmup this constraint is ignored; after warmup is complete, rejection sampling is used to guarantee that no leaf nodes are empty. This is accomplished by using the `forceUpdate` argument to `setPredictor` and checking that the logical response is `TRUE`.
 
@@ -99,7 +98,8 @@ control <- dbartsControl(updateState = FALSE, verbose = FALSE,
                          n.chains = 1L)
 # We create the sampler with a z vector that contains at least one 1 and one 0,
 # so that all of the cut points are set correctly.
-sampler <- dbarts(y ~ x + z, data_train, data_test, control = control)
+sampler <- dbarts(y ~ x + z, data_train, test = at(z = list(0, 1)),
+                  control = control)
 
 # Sample from prior.
 p <- rbeta(1, 1, 1)
@@ -107,17 +107,16 @@ z <- rbinom(n, 1, p)
 
 # Ignore result of this sampler call
 invisible(sampler$setPredictor(x = z, column = 2, forceUpdate = TRUE))
-sampler$setTestPredictor(x = 1 - z, column = 2)
 sampler$sampleTreesFromPrior()
 
 for (i in seq_len(n_total)) {
   # Draw a single sample from the posterior of f and sigma^2.
   samples <- sampler$run()
 
-  # Recover f(x, 1) and f(x, 0).
-  mu0 <- ifelse(z == 0, samples$train[,1], samples$test[,1])
-  mu1 <- ifelse(z == 1, samples$train[,1], samples$test[,1])
-  
+  # Recover f(x, 0) and f(x, 1).
+  mu0 <- samples$test[, "0", 1]
+  mu1 <- samples$test[, "1", 1]
+
   p0 <- dnorm(y, mu0, samples$sigma[1]) * (1 - p)
   p1 <- dnorm(y, mu1, samples$sigma[1]) * p
   p.z <- p1 / (p0 + p1)
@@ -128,8 +127,7 @@ for (i in seq_len(n_total)) {
   } else while (sampler$setPredictor(x = z, column = 2) == FALSE) {
     z <- rbinom(n, 1, p.z)
   }
-  sampler$setTestPredictor(x = 1 - z, column = 2)
-  
+
   n1 <- sum(z); n0 <- n - n1
   p <- rbeta(1, 1 + n1, 1 + n0)
 
