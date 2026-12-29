@@ -392,7 +392,6 @@ pdbart.prologue <- function(
     fit = fit,
     keepSampler = keepSampler,
     isSampler = FALSE,
-    getData = pdbart.storedData(fit, callingEnv),
     callingEnv = callingEnv
   )
 }
@@ -812,10 +811,12 @@ pdbart.xLabels <- function(sampler, xind, formulaFit = FALSE) {
 
 # The level table of each varied predictor that is a factor, NULL for any
 # other: the fit's own when the predictor is one of its columns, otherwise
-# the levels the grid's source rows carry.
-pdbart.factorLevels <- function(sampler, xind, formulaFit, source) {
+# the levels the grid's source rows carry. A grid of numbers in 'levs' needs no
+# variable that cannot be looked up.
+pdbart.factorLevels <- function(sampler, xind, formulaFit, source, levs) {
   factorLevels <- predictorAttr(sampler$data, "factor.levels")
-  lapply(xind, function(key) {
+  lapply(seq_along(xind), function(k) {
+    key <- xind[k]
     j <- if (formulaFit) {
       match(key, colnames(dataPredictors(sampler$data)))
     } else {
@@ -824,7 +825,12 @@ pdbart.factorLevels <- function(sampler, xind, formulaFit, source) {
     if (!is.na(j) && !is.null(factorLevels) && !is.null(factorLevels[[j]])) {
       return(factorLevels[[j]])
     }
-    if (!formulaFit) {
+    isUnread <- is.environment(source) &&
+      k <= length(levs) &&
+      is.numeric(levs[[k]]) &&
+      key %not_in% atBaseNames(source) &&
+      is.null(lookForAtColumn(source, key))
+    if (!formulaFit || isUnread) {
       return(NULL)
     }
     column <- pdbart.column(source, key)
@@ -837,11 +843,11 @@ pdbart.factorLevels <- function(sampler, xind, formulaFit, source) {
 }
 
 pdbart.column <- function(rows, key) {
-  if (is.data.frame(rows)) {
-    if (key %not_in% names(rows)) {
+  if (is.environment(rows) || is.data.frame(rows)) {
+    if (is.data.frame(rows) && key %not_in% names(rows)) {
       stop("'newdata' has no column '", key, "'", call. = FALSE)
     }
-    column <- rows[[key]]
+    column <- if (is.data.frame(rows)) rows[[key]] else atBaseColumn(rows, key)
     if (NCOL(column) > 1L) {
       stop(
         "'",
@@ -924,10 +930,10 @@ pdbart.checkLevs <- function(levs, levels, xLabels) {
 
 # The value a predictor column of coded rows takes at one 'levs' entry: a
 # factor level's 0-based code, any other column's value itself. Rows in a
-# data frame take the level's name.
+# data frame, or a formula fit's own, take the level's name.
 pdbart.levelValues <- function(levs, levels, rows) {
   lapply(seq_along(levs), function(j) {
-    if (is.null(levels[[j]]) || is.data.frame(rows)) {
+    if (is.null(levels[[j]]) || is.environment(rows) || is.data.frame(rows)) {
       levs[[j]]
     } else {
       match(levs[[j]], levels[[j]]) - 1
@@ -965,381 +971,6 @@ pdbart.setVariables <- function(rows, keys, values) {
   rows
 }
 
-# A formula fit's rows as the variables of its data, read from the data its call
-# names (storedRows). A forest's basis written as code is rebuilt at the averaged
-# rows from the variables it reads, so they are among them.
-pdbart.trainingRows <- function(fit, getData, callingEnv, caller) {
-  stored <- storedRows(fit, getData, callingEnv)
-  if (is.null(stored$why)) {
-    return(stored$rows)
-  }
-  stop(
-    "'",
-    caller,
-    "' ",
-    switch(
-      stored$why,
-      dropped = paste0(
-        "needs the values of ",
-        quotedNameList(stored$names),
-        " at the fit's rows, which are not kept once the sampler's predictors ",
-        "are changed"
-      ),
-      gone = paste0(
-        "reads a formula fit's rows from ",
-        stored$from,
-        ", which cannot be evaluated here"
-      ),
-      changed = paste0(
-        "reads a formula fit's rows from ",
-        stored$from,
-        ", which are no longer those it was made from: ",
-        stored$differs
-      )
-    ),
-    "; give the rows as 'newdata'",
-    call. = FALSE
-  )
-}
-
-# The variables a formula fit was made of, at its rows, from the data its call
-# names, which may have changed since: what the fit made of them is made again
-# and held to what it has. 'getData' gives the data as list(value), NULL where
-# the call named none, or FALSE where they cannot be had, and 'env' is where a
-# variable is found with no data. 'all' has the offset, the weights, the trials
-# and the groups held to the fit's too, whose variables are otherwise read only
-# where the predictors or the bases read them. A list with
-#  rows    the variables that the predictors, the offset() terms and the bases
-#          read, as a data frame
-#  column  a function of a name: that variable at the rows, or NULL
-# or with 'why' there are none: "gone"; "dropped", with the 'names' of those that
-# went when the sampler's predictors were changed; or "changed", with what
-# 'differs'. 'from' says what they were read from.
-storedRows <- function(fit, getData, env, all = FALSE) {
-  source <- getData()
-  from <- if (is.null(source)) {
-    "the variables of its formula"
-  } else {
-    "the data its call names"
-  }
-  if (isFALSE(source)) {
-    return(namedList(why = "gone", from))
-  }
-  source <- source[[1L]]
-  isColumns <- is.null(source) ||
-    is.environment(source) ||
-    is.data.frame(source)
-  if (!isColumns) {
-    source <- tryCatch(
-      as.data.frame(source, optional = TRUE),
-      error = function(e) source
-    )
-  }
-  first <- NULL
-  for (part in atParts(fit)) {
-    stored <- storedPartRows(part, fit, source, env, all)
-    if (!is.null(stored$why)) {
-      return(c(stored, from = from))
-    }
-    if (is.null(first)) {
-      first <- stored
-    }
-  }
-  first
-}
-
-storedPartRows <- function(part, fit, source, env, all) {
-  sampler <- atSampler(part)
-  data <- sampler$data
-  held <- decodeHeldFrame(data, as.given = TRUE)
-  names <- dataRowNames(data, "train")
-  # a hazard fit's rows are its subjects' first periods
-  first <- hazardFirstRows(data, held)
-  if (!is.null(first)) {
-    held <- held[first, , drop = FALSE]
-    names <- names[first]
-  }
-  n <- nrow(held)
-  index <- if (is.data.frame(source)) match(names, rownames(source))
-  if (is.data.frame(source) && (length(index) != n || anyNA(index))) {
-    return(list(why = "changed", differs = "they lack some of its rows"))
-  }
-  # a variable at every row of the data, and such a value at the fit's rows
-  whole <- function(name) {
-    value <- if (is.list(source)) {
-      .subset2(source, name)
-    } else {
-      get0(name, envir = if (is.null(source)) env else source)
-    }
-    if (!is.function(value)) value
-  }
-  take <- function(value) {
-    if (is.null(value)) {
-      NULL
-    } else if (!is.null(index) && NROW(value) == nrow(source)) {
-      stackColumn(value, index)
-    } else {
-      atKeptRows(value, data, n)
-    }
-  }
-  column <- function(name, kept = NULL) {
-    if (name %in% names(kept)) {
-      atKeptRows(kept[[name]], data, n)
-    } else {
-      take(whole(name))
-    }
-  }
-  rows <- data.frame(row.names = if (length(names) == n) names else seq_len(n))
-  # the variables 'read' that the rows lack put in, or what has none
-  add <- function(rows, read, kept = NULL) {
-    for (name in setdiff(read, names(rows))) {
-      value <- column(name, kept)
-      if (is.null(value)) {
-        return(name)
-      }
-      rows[[name]] <- value
-    }
-    rows
-  }
-  lacks <- function(name) {
-    list(why = "changed", differs = paste0("they have no '", name, "'"))
-  }
-  differs <- function(what) {
-    list(why = "changed", differs = paste0("they give ", what, " other values"))
-  }
-  # The names in 'held' of what 'make', a function of rows, does not give again.
-  # A fit makes it of all the data, before 'subset' and na.action leave rows
-  # out, and that is tried where the rows alone give something else, as they do
-  # for x - mean(x).
-  changed <- function(held, make, rows) {
-    differ <- function(given) {
-      given <- tryCatch(given, error = function(e) NULL)
-      same <- vapply(
-        names(held),
-        function(name) {
-          !is.null(given[[name]]) && sameStored(given[[name]], held[[name]])
-        },
-        NA
-      )
-      names(held)[!same]
-    }
-    names <- differ(make(rows))
-    if (length(names) > 0L) {
-      held <- held[names]
-      names <- differ({
-        columns <- lapply(setNames(nm = names(rows)), whole)
-        lapply(make(as.data.frame(columns, optional = TRUE))[names], take)
-      })
-    }
-    names
-  }
-
-  terms <- predictorAttr(data, "terms")
-  needs <- attr(terms, "needs")
-  kept <- predictorAttr(data, "outside.values")
-  # those of an offset() term that a hurdle's zero part has no more, and what a
-  # grid value may make the terms read
-  read <- unique(c(
-    unlist(needs$columns, use.names = FALSE),
-    intersect(names(needs$unread), names(kept))
-  ))
-  # they go when the predictors are replaced (dropOutsideValues)
-  dropped <- setdiff(c(needs$outside, needs$held), names(kept))
-  forests <- sampler$model@forests
-  for (record in forests) {
-    own <- record@basis.term$training
-    if (identical(own, list())) {
-      outside <- attr(basisTerms(record@basis.term), "needs")$outside
-      dropped <- c(dropped, setdiff(outside, c(names(kept), read)))
-    }
-  }
-  if (length(dropped) > 0L) {
-    return(list(why = "dropped", names = unique(dropped)))
-  }
-  rows <- add(rows, read, kept)
-  if (is.character(rows)) {
-    return(if (is.null(source)) list(why = "gone") else lacks(rows))
-  }
-  offsets <- modelFrameNames(terms)[attr(terms, "offset")]
-  names <- setdiff(intersect(modelFrameNames(terms), names(held)), offsets)
-  ofTerms <- function(rows) computeTermVariables(rows, terms)
-  other <- changed(unclass(held)[names], ofTerms, rows)
-  if (length(other) > 0L) {
-    return(differs(paste0("'", other[1L], "'")))
-  }
-  # the terms leave out the sparse columns, which a data frame alone can hold
-  sparse <- if (is.data.frame(source)) sparsePredictorNames(data)
-  if (!is.null(first)) {
-    # which is made of the times
-    sparse <- setdiff(sparse, "period")
-  }
-  for (name in sparse) {
-    value <- column(name)
-    if (is.null(value)) {
-      return(lacks(name))
-    }
-    if (!sameStored(value, held[[name]])) {
-      return(differs(paste0("'", name, "'")))
-    }
-    rows[[name]] <- value
-  }
-
-  stored <- if (length(forests) > 1L) storedForestBases(data)
-  for (k in seq_along(forests)) {
-    term <- forests[[k]]@basis.term
-    terms.k <- basisTerms(term)
-    if (is.null(terms.k)) {
-      next
-    }
-    own <- term$training
-    # two variables of one name cannot both be a column of the rows
-    for (name in intersect(names(own), names(rows))) {
-      value <- atKeptRows(own[[name]], data, n)
-      if (!identical(unname(value), unname(rows[[name]]))) {
-        return(list(why = "gone"))
-      }
-    }
-    kept <- c(kept, own)
-    needs <- attr(terms.k, "needs")
-    outside <- c(needs$outside, needs$held)
-    if (!all(outside %in% names(kept))) {
-      next
-    }
-    withBasis <- add(rows, columnsRead(terms.k), kept)
-    if (is.character(withBasis)) {
-      next
-    }
-    rows <- withBasis
-    basis <- stored[[k]]
-    if (!is.null(first)) {
-      basis <- cutBasisRows(basis, first)
-    }
-    ofBasis <- function(rows) list(basis = basisAsStored(term, rows, k, basis))
-    if (length(changed(list(basis = basis), ofBasis, rows)) > 0L) {
-      return(differs(paste0("the basis ", term$label)))
-    }
-  }
-
-  # the rows with what an argument reads, NULL where the data have not all of it
-  rowsFor <- function(argument) {
-    reads <- c(names(argument$training), argument$needs$columns[[1L]])
-    if (all) {
-      rows <- add(rows, reads, argument$training)
-    }
-    if (is.data.frame(rows) && all(reads %in% names(rows))) rows
-  }
-  # one for each of the rows of what the fit has of all of its own
-  atRows <- function(value) {
-    if (!is.null(first) && length(value) > n) {
-      value <- value[first]
-    }
-    if (length(value) %in% c(1L, n)) rep_len(as.double(value), n)
-  }
-  isCategory <- !is.null(dataCategoryOffset(data))
-  argument <- if (!isCategory) dataWritten(data, "offset")
-  if (!is.null(argument) || length(offsets) > 0L) {
-    withReads <- if (is.null(argument)) rows else rowsFor(argument)
-    total <- part[["offset"]]
-    total <- atRows(if (is.null(total)) dataOffset(data) else total)
-    ofOffset <- function(rows) {
-      share <- if (!is.null(argument)) {
-        evaluateArgument(argument, rows, training = TRUE)
-      }
-      ofTerms <- formulaTermOffset(dataPredictors(data), rows, "rows")
-      total <- addOffsetShares(share, ofTerms, "offset", "rows")
-      list(offset = rep_len(as.double(total), nrow(rows)))
-    }
-    if (
-      !is.null(withReads) &&
-        !is.null(total) &&
-        !isCategory &&
-        length(changed(list(offset = total), ofOffset, withReads)) > 0L
-    ) {
-      return(differs("the offset"))
-    }
-  }
-  if (!all) {
-    return(list(rows = rows))
-  }
-  argument <- dataWritten(data, "weights")
-  if (is.null(argument)) {
-    argument <- fit[["weights.argument"]]
-  }
-  withReads <- if (!is.null(argument)) rowsFor(argument)
-  total <- atRows(fitRowWeights(fit))
-  ofWeights <- function(rows) {
-    value <- evaluateArgument(argument, rows, training = TRUE)
-    list(weights = rep_len(as.double(value), nrow(rows)))
-  }
-  if (
-    !is.null(withReads) &&
-      !is.null(total) &&
-      length(changed(list(weights = total), ofWeights, withReads)) > 0L
-  ) {
-    return(differs("the weights"))
-  }
-  response <- fit[["trials.response"]]
-  if (!is.null(response)) {
-    withCounts <- add(rows, all.vars(response))
-    counts <- if (is.data.frame(withCounts)) {
-      tryCatch(
-        rowSums(eval(response[[2L]], withCounts, environment(response))),
-        error = function(e) NULL
-      )
-    }
-    if (!is.null(counts) && !sameStored(counts, rowSums(fit[["y"]]))) {
-      return(differs("the trials"))
-    }
-  }
-  if (!is.null(fit[["group.by"]]) && is.data.frame(source)) {
-    groups <- tryCatch(
-      eval(fit$call[["group.by"]], source, env),
-      error = function(e) NULL
-    )
-    if (
-      length(groups) == nrow(source) &&
-        !sameStored(as.character(groups)[index], as.character(fit$group.by))
-    ) {
-      return(differs("the groups"))
-    }
-  }
-  list(rows = rows, column = function(name) {
-    value <- column(name)
-    if (!is.null(value)) ordinaryValues(denseColumn(value))
-  })
-}
-
-# Whether values made again are those that a fit holds: labels alike, and
-# numbers alike but for the last digits of a computation.
-sameStored <- function(given, held) {
-  if (NROW(given) != NROW(held) || NCOL(given) != NCOL(held)) {
-    return(FALSE)
-  }
-  if (isSparseDataFrameColumn(held) && NCOL(held) > 1L) {
-    # one at a time, for they may not fit in memory written out
-    return(all(vapply(
-      seq_len(ncol(held)),
-      function(j) sameStored(as.vector(given[, j]), as.vector(held[, j])),
-      NA
-    )))
-  }
-  given <- denseColumn(given)
-  held <- denseColumn(held)
-  isLabels <- function(x) is.factor(x) || is.character(x)
-  if (isLabels(given) != isLabels(held)) {
-    return(FALSE)
-  }
-  if (isLabels(held)) {
-    return(identical(as.vector(as.character(given)), as.character(held)))
-  }
-  numbers <- function(x) as.double(if (is.data.frame(x)) as.matrix(x) else x)
-  given <- numbers(given)
-  held <- numbers(held)
-  size <- max(0, abs(held[is.finite(held)]))
-  identical(is.na(given), is.na(held)) &&
-    all(given == held | abs(given - held) <= 1e-10 * size, na.rm = TRUE)
-}
-
 # 'average.weights' checked and kept as given, or NULL when absent.
 pdbart.averageWeights <- function(weights, n, rows) {
   if (is.null(weights)) {
@@ -1366,9 +997,8 @@ pdbart.averageWeights <- function(weights, n, rows) {
 # The offset predict is to add to a subset of the fit's rows, or NULL when the
 # fit's own is evaluated on them (pdbart.offsetAt). An offset argument that
 # belongs to the training rows, as a plain vector does, has each of a
-# subset's rows take its own stored share; the offset() terms of a formula are
-# evaluated by predict on the rows in either case. 'offset' is the part's
-# offset at all the rows.
+# subset's rows take its own. 'offset' is the part's offset at all the rows of
+# a fit made from a matrix.
 pdbart.storedOffset <- function(
   sampler,
   all,
@@ -1386,10 +1016,7 @@ pdbart.storedOffset <- function(
   }
   share <- evaluateOffsetArgument(argument, all, training = TRUE)
   if (isFALSE(share)) {
-    termOffset <- if (pdbart.isFormulaFit(sampler)) {
-      formulaTermOffset(dataPredictors(sampler$data), all, "rows")
-    }
-    share <- offset - if (is.null(termOffset)) 0 else termOffset
+    share <- offset
   }
   if (length(share) == 1L) share else share[index]
 }
@@ -1408,22 +1035,13 @@ pdbart.offsetAt <- function(sampler, held, rows) {
 }
 
 # The offset predict is to add to pd2bart's grid rows when every row has one
-# offset: NULL when predict evaluates the fit's own on them, otherwise the
-# argument's share of that offset, the rows' offset() terms evaluated by
-# predict.
+# offset: NULL when predict evaluates the fit's own on them.
 pdbart.gridOffset <- function(sampler, rows) {
   argument <- dataWritten(sampler$data, "offset")
   if (is.null(argument) || !isFALSE(evaluateOffsetArgument(argument, rows))) {
     return(NULL)
   }
-  termOffset <- if (pdbart.isFormulaFit(sampler)) {
-    formulaTermOffset(
-      dataPredictors(sampler$data),
-      rows[1L, , drop = FALSE],
-      "rows"
-    )
-  }
-  dataOffset(sampler$data)[1L] - if (is.null(termOffset)) 0 else termOffset
+  dataOffset(sampler$data)[1L]
 }
 
 # A hurdle fit's parts as (name, sampler, offset at the fit's n rows): each
@@ -1470,14 +1088,7 @@ pdbart.hurdleGridOffset <- function(fit, rows) {
     if (is.null(argument) || !isFALSE(evaluateOffsetArgument(argument, rows))) {
       return(NULL)
     }
-    termOffset <- if (pdbart.isFormulaFit(part$sampler)) {
-      formulaTermOffset(
-        dataPredictors(part$sampler$data),
-        rows[1L, , drop = FALSE],
-        "rows"
-      )
-    }
-    part$offset[1L] - if (is.null(termOffset)) 0 else termOffset
+    part$offset[1L]
   })
   if (all(vapply(shares, is.null, NA))) NULL else shares
 }
@@ -1527,6 +1138,16 @@ pdbart.refuseNewdataOffset <- function(sampler, newdata) {
   }
 }
 
+# A formula fit's rows as at() has them (atBaseOfFit): what the fit holds, and a
+# variable that it holds only in what is computed of it looked up when it is
+# asked for.
+pdbart.base <- function(fit, subjects, callingEnv, caller) {
+  base <- atBaseOfFit(fit, subjects, callingEnv)
+  base$by <- paste0("'", caller, "'")
+  base$instead <- "; give the rows as 'newdata'"
+  base
+}
+
 # The rows averaged over and the weight each gets (NULL for equal weights):
 # 'newdata' as given, or the fit's own rows less those it weights 0 or masks
 # out, subsampled when asked. 'source' is where the default grid is read:
@@ -1534,7 +1155,6 @@ pdbart.refuseNewdataOffset <- function(sampler, newdata) {
 pdbart.frame <- function(
   sampler,
   formulaFit,
-  getData,
   callingEnv,
   newdata,
   n.average.rows,
@@ -1566,12 +1186,12 @@ pdbart.frame <- function(
   }
 
   all <- if (formulaFit) {
-    pdbart.trainingRows(fit, getData, callingEnv, caller)
+    pdbart.base(fit, FALSE, callingEnv, caller)
   } else {
     dataPredictorMatrix(sampler$data)
   }
   data <- sampler$data
-  keep <- rep_len(TRUE, NROW(all))
+  keep <- rep_len(TRUE, if (formulaFit) all$n else NROW(all))
   if (length(dataWeights(data)) > 0L) {
     keep <- keep & dataWeights(data) > 0
   }
@@ -1585,6 +1205,11 @@ pdbart.frame <- function(
   )
   index <- drawn$index
   weights <- drawn$weights
+  if (formulaFit) {
+    # its offset goes with the rows
+    rows <- atBaseCut(all, index)
+    return(list(rows = rows, weights = weights, offset = NULL, source = all))
+  }
   rows <- all[index, , drop = FALSE]
   list(
     rows = rows,
@@ -1594,8 +1219,7 @@ pdbart.frame <- function(
     } else {
       pdbart.storedOffset(sampler, all, rows, index)
     },
-    source = all,
-    index = index
+    source = all
   )
 }
 
@@ -1625,8 +1249,7 @@ pdbart.subsample <- function(keep, average.weights, n.average.rows) {
   list(index = index, weights = weights)
 }
 
-# A hazard fit's subjects: in a formula fit the variables of its data, read
-# from the data its call names for the subjects its period-1 rows carry, or
+# A hazard fit's subjects: in a formula fit its own (pdbart.base) or
 # 'newdata'; otherwise its coded period-1 rows, or 'newdata' coded. Each grid
 # value is set in these rows before they are coded and their offset is
 # evaluated (pdbart.hazardSubjects). 'share' is each subject's share of the
@@ -1637,7 +1260,6 @@ pdbart.hazardFrame <- function(
   fit,
   sampler,
   formulaFit,
-  getData,
   callingEnv,
   newdata,
   n.average.rows,
@@ -1664,26 +1286,26 @@ pdbart.hazardFrame <- function(
   }
   first <- x[, periodColumn] == 1
   all <- if (formulaFit) {
-    pdbart.trainingRows(fit, getData, callingEnv, caller)
+    pdbart.base(fit, TRUE, callingEnv, caller)
   } else {
     x[first, -periodColumn, drop = FALSE]
   }
   drawn <- pdbart.subsample(
-    rep_len(TRUE, NROW(all)),
+    rep_len(TRUE, sum(first)),
     average.weights,
     n.average.rows
   )
   index <- drawn$index
+  if (formulaFit) {
+    rows <- atBaseCut(all, index)
+    return(list(rows = rows, weights = drawn$weights, source = all))
+  }
   share <- NULL
   argument <- dataWritten(sampler$data, "offset")
   if (!is.null(argument)) {
     share <- evaluateOffsetArgument(argument, all, training = TRUE)
     if (isFALSE(share)) {
-      termOffset <- if (formulaFit) {
-        formulaTermOffset(dataPredictors(sampler$data), all, "rows")
-      }
-      share <- dataOffset(sampler$data)[first] -
-        if (is.null(termOffset)) 0 else termOffset
+      share <- dataOffset(sampler$data)[first]
     }
     if (length(share) > 1L) {
       share <- share[index]
@@ -1692,7 +1314,7 @@ pdbart.hazardFrame <- function(
   list(
     rows = all[index, , drop = FALSE],
     weights = drawn$weights,
-    raw = formulaFit,
+    raw = FALSE,
     share = share,
     whole = length(index) == NROW(all),
     source = all
@@ -1700,7 +1322,7 @@ pdbart.hazardFrame <- function(
 }
 
 # Subject rows coded as the fit's period-1 rows are, without the period.
-pdbart.codeSubjects <- function(sampler, rows) {
+pdbart.codeSubjects <- function(sampler, rows, computed = NULL) {
   withPeriod <- if (is.data.frame(rows)) {
     rows$period <- 1
     rows
@@ -1711,7 +1333,8 @@ pdbart.codeSubjects <- function(sampler, rows) {
     withPeriod,
     dataPredictors(sampler$data),
     refuseMissing = FALSE,
-    argument = "newdata"
+    argument = "newdata",
+    computed = computed
   ))
   coded[, -ncol(coded), drop = FALSE]
 }
@@ -1738,11 +1361,38 @@ pdbart.hazardSubjects <- function(sampler, frame, rows, caller) {
   )
 }
 
+# A formula fit's own rows with each of 'keys' set to its entry of 'values', one
+# value or one for each row, as predict takes them (atRowArguments).
+pdbart.ownRowsAt <- function(fit, base, type, keys, values) {
+  settings <- list(
+    slots = setNames(lapply(values, list), keys),
+    table = matrix(1L, 1L, length(keys), dimnames = list(NULL, keys)),
+    labels = ""
+  )
+  at <- atRowArguments(list(object = fit, type = type), base, settings, NULL)
+  # noise is drawn as at any other rows, whose weights are not known
+  at$newdata[c("weights", "trials")] <- NULL
+  at
+}
+
 # Per-draw predictions of a fit at rows, draws x rows, the chains merged in
-# turn.
-pdbart.predictDraws <- function(fit, rows, type, offset) {
-  pred <- withCodedPredictors(predict(fit, rows, type = type, offset = offset))
-  if (is.null(dim(pred))) matrix(pred, ncol = NROW(rows)) else pred
+# turn. 'at' has the rows as 'newdata', and what is given with them.
+pdbart.predictDraws <- function(fit, at, type, n) {
+  pred <- withCodedPredictors(pdbart.predict(fit, at, type = type))
+  if (is.null(dim(pred))) matrix(pred, ncol = n) else pred
+}
+
+pdbart.predict <- function(fit, at, ...) {
+  if (is.null(at$bases)) {
+    predict(fit, at$newdata, offset = at$offset, ...)
+  } else {
+    predict(fit, at$newdata, offset = at$offset, bases = at$bases, ...)
+  }
+}
+
+# The number of a frame's rows.
+pdbart.numRows <- function(rows) {
+  if (is.environment(rows)) rows$n else NROW(rows)
 }
 
 pdbart.average <- function(pred, weights) {
@@ -1755,22 +1405,23 @@ pdbart.fitDrawsAt <- function(fit, frame, type, settings) {
   hurdle <- inherits(fit, "bartHurdle")
   fd <- NULL
   for (i in seq_along(settings)) {
-    rows <- pdbart.setVariables(
-      frame$rows,
-      settings[[i]]$keys,
-      settings[[i]]$values
-    )
-    draws <- pdbart.average(
-      pdbart.predictDraws(
-        fit,
-        rows,
-        type,
-        if (hurdle) {
+    keys <- settings[[i]]$keys
+    values <- settings[[i]]$values
+    at <- if (is.environment(frame$rows)) {
+      pdbart.ownRowsAt(fit, frame$rows, type, keys, values)
+    } else {
+      rows <- pdbart.setVariables(frame$rows, keys, values)
+      list(
+        newdata = rows,
+        offset = if (hurdle) {
           pdbart.hurdleOffsetAt(fit, frame$offset, rows)
         } else {
           pdbart.offsetAt(fit$fit, frame$offset, rows)
         }
-      ),
+      )
+    }
+    draws <- pdbart.average(
+      pdbart.predictDraws(fit, at, type, pdbart.numRows(frame$rows)),
       frame$weights
     )
     if (is.null(fd)) {
@@ -2029,7 +1680,6 @@ pdbart.setup <- function(
         prologue$fit,
         sampler,
         formulaFit,
-        prologue$getData,
         prologue$callingEnv,
         newdata,
         n.average.rows,
@@ -2040,7 +1690,6 @@ pdbart.setup <- function(
       pdbart.frame(
         sampler,
         formulaFit,
-        prologue$getData,
         prologue$callingEnv,
         newdata,
         n.average.rows,
@@ -2060,7 +1709,8 @@ pdbart.grid <- function(setup, levs, levquants, numVariables, cmp) {
     setup$sampler,
     setup$xind[seq_len(numVariables)],
     setup$formulaFit,
-    source
+    source,
+    levs
   )
   labels <- setup$xLabels[seq_len(numVariables)]
   if (is.null(levs)) {
@@ -2204,17 +1854,17 @@ pdbart.hazardAverage <- function(
 
 # Per-draw weighted sums over rows of an aft fit's survival scale at 'times',
 # draws x times, from predict in chunks of rows whose draws x
-# times stay under 'bound'. 'offsetFor' gives the offset to pass for a chunk.
+# times stay under 'bound'. 'n' counts the rows, and 'atFor' gives those of a
+# chunk with their offset, as pdbart.predict takes them.
 pdbart.aftAverage <- function(
   fit,
-  rows,
-  offsetFor,
+  n,
+  atFor,
   times,
   type,
   weights,
   bound
 ) {
-  n <- NROW(rows)
   if (is.null(weights)) {
     weights <- rep_len(1 / n, n)
   }
@@ -2223,12 +1873,11 @@ pdbart.aftAverage <- function(
   chunkSize <- max(1L, floor(bound / (length(times) * numDraws)))
   for (start in seq.int(1L, n, by = chunkSize)) {
     chunk <- seq.int(start, min(n, start + chunkSize - 1L))
-    survival <- predict(
+    survival <- pdbart.predict(
       fit,
-      rows[chunk, , drop = FALSE],
+      atFor(chunk),
       type = "survival",
-      times = times,
-      offset = offsetFor(chunk)
+      times = times
     )
     value <- pdbart.survivalScale(survival, type)
     if (is.null(result)) {
@@ -2278,13 +1927,23 @@ pdbart.survivalDrawsAt <- function(setup, settings, bound) {
   times <- setup$times
   fd <- NULL
   for (i in seq_along(settings)) {
-    rows <- pdbart.setVariables(
-      frame$rows,
-      settings[[i]]$keys,
-      settings[[i]]$values
-    )
+    keys <- settings[[i]]$keys
+    values <- settings[[i]]$values
+    isOwn <- is.environment(frame$rows)
+    if (!isOwn) {
+      rows <- pdbart.setVariables(frame$rows, keys, values)
+    }
     draws <- if (setup$hazard) {
-      subjects <- pdbart.hazardSubjects(sampler, frame, rows, setup$caller)
+      subjects <- if (isOwn) {
+        own <- pdbart.ownRowsAt(fit, frame$rows, setup$type, keys, values)
+        own <- own$newdata
+        list(
+          x = pdbart.codeSubjects(sampler, own$rows, own$computed),
+          offset = own$offset[[1L]]
+        )
+      } else {
+        pdbart.hazardSubjects(sampler, frame, rows, setup$caller)
+      }
       pdbart.hazardAverage(
         fit,
         sampler,
@@ -2296,10 +1955,24 @@ pdbart.survivalDrawsAt <- function(setup, settings, bound) {
         bound
       )
     } else {
+      atFor <- if (isOwn) {
+        function(chunk) {
+          base <- atBaseCut(frame$rows, chunk)
+          pdbart.ownRowsAt(fit, base, setup$type, keys, values)
+        }
+      } else {
+        offsetFor <- pdbart.chunkOffset(sampler, frame, rows)
+        function(chunk) {
+          list(
+            newdata = rows[chunk, , drop = FALSE],
+            offset = offsetFor(chunk)
+          )
+        }
+      }
       pdbart.aftAverage(
         fit,
-        rows,
-        pdbart.chunkOffset(sampler, frame, rows),
+        pdbart.numRows(frame$rows),
+        atFor,
         times,
         setup$type,
         frame$weights,
@@ -2641,21 +2314,25 @@ pd2bart <- function(
         } else {
           frame <- setup$frame
           first <- rep_len(1L, nrow(grid))
-          gridRows <- pdbart.setVariables(
-            frame$rows[first, , drop = FALSE],
-            keys,
-            grid
-          )
-          fdr <- pdbart.predictDraws(
-            setup$fit,
-            gridRows,
-            setup$type,
-            if (hurdleFit) {
-              pdbart.hurdleGridOffset(setup$fit, gridRows)
-            } else {
-              pdbart.gridOffset(sampler, gridRows)
-            }
-          )
+          at <- if (is.environment(frame$rows)) {
+            base <- atBaseCut(frame$rows, first)
+            pdbart.ownRowsAt(setup$fit, base, setup$type, keys, grid)
+          } else {
+            gridRows <- pdbart.setVariables(
+              frame$rows[first, , drop = FALSE],
+              keys,
+              grid
+            )
+            list(
+              newdata = gridRows,
+              offset = if (hurdleFit) {
+                pdbart.hurdleGridOffset(setup$fit, gridRows)
+              } else {
+                pdbart.gridOffset(sampler, gridRows)
+              }
+            )
+          }
+          fdr <- pdbart.predictDraws(setup$fit, at, setup$type, nrow(grid))
         }
       } else {
         settings <- lapply(seq_len(nrow(grid)), function(i) {

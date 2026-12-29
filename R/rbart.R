@@ -1698,6 +1698,9 @@ extract.rbart <- function(
 
     return(ranef)
   }
+  if (asksAtTest(object, sample)) {
+    return(atTestRead(extract.rbart, environment()))
+  }
 
   result <- if (sample == "train") object$yhat.train else object$yhat.test
   # if necessary, recover chain information or throw it away
@@ -1790,6 +1793,9 @@ fitted.rbart <- function(
     )
   }
   sample <- sample[1L]
+  if (type != "ranef" && asksAtTest(object, sample)) {
+    return(atTestRead(fitted.rbart, environment(), first = TRUE))
+  }
 
   if (type == "ev") {
     ranefNames <- dimnames(object$ranef)

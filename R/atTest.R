@@ -9,7 +9,8 @@
 ##  labels    the settings' labels
 ##  settings  evaluateAt()'s value, whose expressions are not evaluated again
 ##            until a variable they read changes
-##  looked    whether the settings needed a variable that the data do not hold
+##  found     the values of the variables that the settings needed and the data do
+##            not hold, at the base rows
 ##  follows   whether the base rows are the training rows, and not at()'s own
 ##  offset    whether the rows' offset is the base rows' own, and not one given
 ##  periods   the number of periods a hazard fit's test rows repeat over, NULL
@@ -92,7 +93,7 @@ atTestSet <- function(
     names = base$names,
     labels = settings$labels,
     settings = settings,
-    looked = base$own && !all(vapply(base$found, is.null, NA)),
+    found = if (base$own) Filter(Negate(is.null), base$found),
     follows = base$own,
     offset = is.null(offset.test),
     periods = periods
@@ -271,15 +272,15 @@ atPeriodRows <- function(rows, periods) {
 
 ## The test set of an at() object at the rows of 'data', which a sampler holds or
 ## is about to, with 'x.test', its rows as the engine reads them. '...' are
-## atTestSet()'s. 'follows' says that the predictors are being changed: the
-## values kept of variables outside the data are then no longer their rows'.
+## atTestSet()'s. 'found' has, where the predictors are being changed, the values
+## of the variables not held that are still their rows'.
 samplerAtSet <- function(
   sampler,
   data,
   at,
   ...,
   periods = NULL,
-  follows = FALSE
+  found = NULL
 ) {
   base <- atBaseOfData(
     data,
@@ -287,8 +288,9 @@ samplerAtSet <- function(
     subjects = !is.null(periods),
     what = "this sampler"
   )
-  if (follows) {
-    base$recover <- NULL
+  if (!is.null(found)) {
+    base$recover <- function(name) found[[name]]
+    base$unread <- names(found)
     base$instead <- paste0(
       ", so it cannot make the test rows from the new predictors; give them ",
       "first as $setTestPredictor(at(..., data = )), or $setTestPredictor(NULL) ",
@@ -367,35 +369,43 @@ installAtRows <- function(sampler, at, offset.test) {
 
 ## What a sampler needs to make its test rows again after its predictors change:
 ## the record and the data before it, or NULL where its test rows are not at()
-## settings of the training rows. 'first' says that they can be made only after
-## the change, so that settings the sampler has not the variables of stop here.
-followedAt <- function(sampler, first = FALSE) {
+## settings of the training rows.
+followedAt <- function(sampler) {
   record <- dataAt(heldData(sampler))
   if (is.null(record) || !record$follows) {
     return(NULL)
   }
   takeFlatSets(sampler, samplerPointer(sampler))
-  before <- list(record = record, data = currentData(sampler))
-  if (first && record$looked) {
-    followedSet(sampler, before, before$data, always = TRUE)
+  list(record = record, data = currentData(sampler))
+}
+
+## Stops where the test rows need a variable that a change of one column, row by
+## row, would lose: they are made after it, when it is too late to refuse. 'x' has
+## the column's values where every row takes them.
+refuseLostColumn <- function(sampler, before, x, column) {
+  if (length(before$record$found) > 0L) {
+    predictors <- dataPredictors(before$data)
+    predictors <- installPredictorColumns(predictors, NULL, column, x)
+    data <- absorbPredictors(before$data, predictors, column)
+    followedSet(sampler, before, data)
   }
-  before
+  invisible(NULL)
 }
 
 ## The test set that a sampler's at() rows, followedAt()'s 'before', are at the
-## training rows of 'data'; NULL where those are what they were, unless it is
-## made 'always'. Only the expressions that read a variable changed since are
+## training rows of 'data'; NULL where those are what they were. Only the
+## expressions that read a variable changed since are
 ## evaluated, and the rows keep the offset and the weights they had.
-followedSet <- function(sampler, before, data, always = FALSE) {
-  if (is.null(before)) {
-    return(NULL)
-  }
-  if (!always && sameHeldPredictors(NULL, before$data, data)) {
+followedSet <- function(sampler, before, data) {
+  if (is.null(before) || sameHeldPredictors(NULL, before$data, data)) {
     return(NULL)
   }
   record <- before$record
-  reads <- unique(unlist(record$settings$reads))
-  same <- vapply(reads, sameHeldPredictors, NA, before$data, data)
+  isSame <- function(names) {
+    vapply(names, sameHeldPredictors, NA, before$data, data)
+  }
+  reads <- unique(as.character(unlist(record$settings$reads)))
+  found <- record$found[isSame(as.character(names(record$found)))]
   set <- samplerAtSet(
     sampler,
     data,
@@ -403,21 +413,25 @@ followedSet <- function(sampler, before, data, always = FALSE) {
     offset.test = list(NULL),
     periods = record$periods,
     last = record$settings,
-    changed = reads[!same],
-    follows = TRUE
+    changed = reads[!isSame(reads)],
+    found = as.list(found)
   )
+  set$record$found <- found
   set$record$offset <- record$offset
   set
 }
 
 ## Whether two data objects of one sampler hold the same predictors, or the same
-## values of the one named 'name'. One that they hold only in what is computed of
-## it may have changed.
+## values of the one named 'name'. One that they do not hold has the values it had
+## unless a column that is computed of it changed.
 sameHeldPredictors <- function(name, before, after) {
   held <- c(names(before@model.frame), sparsePredictorNames(before))
   isMatrix <- identical(before@layout$kind, "matrix")
   if (!is.null(name) && !isMatrix && name %not_in% held) {
-    return(FALSE)
+    pieces <- atPieces(before, list(), NULL)
+    reads <- function(p) p$kind == "predictor" && name %in% p$reads
+    made <- names(Filter(reads, pieces))
+    return(all(vapply(made, sameHeldPredictors, NA, before, after)))
   }
   column <- function(data) {
     frame <- unclass(data@model.frame)
@@ -507,7 +521,7 @@ withFollowedRows <- function(sampler, data, given) {
     model@forests,
     subjects = !is.null(periods),
     read = if (dataKeepsFrame(given)) atSourceReader(given@frame, held),
-    what = "the new data"
+    what = "the new data object"
   )
   counts <- dataCounts(data)
   set <- atTestSet(
@@ -659,8 +673,7 @@ atTrailing <- function(fit, name) {
 }
 
 ## A packaged fit with the test rows' margin of its elements parted into the
-## base rows and the settings, where 'record' is one of at() rows. Its class
-## comes first of the fit's, for what is read of those results.
+## base rows and the settings, where 'record' is one of at() rows.
 withAtTest <- function(fit, record) {
   if (is.null(record)) {
     return(fit)
@@ -676,7 +689,6 @@ withAtTest <- function(fit, record) {
   })
   fit$row.names.test <- atRowNames(layout)
   fit$at.test <- layout
-  class(fit) <- c("bartAtTest", class(fit))
   fit
 }
 
@@ -694,42 +706,30 @@ withAtElements <- function(fit, change) {
   fit
 }
 
-## extract and fitted of such a fit: at the test rows what the method of the
-## fit's own class gives for the stacked rows, with the settings' margin.
-extract.bartAtTest <- function(object, ...) atTestRead(extract, object, ...)
-
-fitted.bartAtTest <- function(object, ...) {
-  atTestRead(fitted, object, ..., first = TRUE)
+## Whether extract or fitted is asked for the test rows of such a fit.
+asksAtTest <- function(object, sample) {
+  sample == "test" && !is.null(object[["at.test"]])
 }
 
-## The class a fit has from its fitting function, which messages name.
-fitClass <- function(object) setdiff(class(object), "bartAtTest")[1L]
-
-## 'first' says that the rows' margin is the first of what 'generic' gives, and
-## 'offset' may have a value for each base row.
-atTestRead <- function(generic, object, ..., offset = NULL, first = FALSE) {
-  layout <- object[["at.test"]]
-  class(object) <- setdiff(class(object), "bartAtTest")
-  # the methods' arguments after the fit, by name or place
-  asked <- function(type = NULL, sample = NULL, ...) list(type, sample)
-  asked <- asked(...)
-  read <- if (is.null(offset)) {
-    generic
-  } else {
-    function(...) generic(..., offset = offset)
-  }
-  if (!identical(asked[[2L]], "test")) {
-    return(read(object, ...))
-  }
-  if (!is.null(offset)) {
-    offset <- atPerRow(offset, layout$n, length(layout$labels), grid = TRUE)
-  }
-  object <- withAtElements(object, function(x, first, trailing) {
+## extract or fitted of such a fit at its test rows: what 'method', called with
+## the arguments in 'frame', gives for the stacked rows, with the settings'
+## margin. 'first' says that the rows' margin is the first of what it gives.
+## '...' are arguments that it takes by its own dots, of which 'offset' may have
+## a value for each base row.
+atTestRead <- function(method, frame, first = FALSE, ..., offset = NULL) {
+  arguments <- c(methodArguments(method, frame), list(...))
+  layout <- arguments$object[["at.test"]]
+  object <- withAtElements(arguments$object, function(x, first, trailing) {
     atStackedMargin(x, layout, first, trailing)
   })
   object["at.test"] <- object["row.names.test"] <- NULL
-  result <- read(object, ...)
-  isSurvival <- identical(asked[[1L]], "survival")
+  arguments$object <- object
+  V <- length(layout$labels)
+  if (!is.null(offset)) {
+    arguments$offset <- atPerRow(offset, layout$n, V, grid = TRUE)
+  }
+  result <- do.call(method, arguments, quote = TRUE)
+  isSurvival <- identical(arguments$type, "survival")
   if (isSurvival) {
     # a curve for each subject, over the periods
     layout["periods"] <- list(NULL)
@@ -740,13 +740,10 @@ atTestRead <- function(generic, object, ..., offset = NULL, first = FALSE) {
     !is.null(labels) &&
     identical(labels, as.character(object[["levels"]]))
   trailing <- if (hasCategories) 1L else 0L
-  rows <- layout$n * length(layout$labels) * max(1L, layout$periods)
-  rows <- as.integer(rows)
-  if (!identical(d[if (first) 1L else length(d) - trailing], rows)) {
-    # a type with no value for each row is as it is
-    if (!isSurvival) {
-      return(result)
-    }
+  rows <- as.integer(layout$n * V * max(1L, layout$periods))
+  if (
+    isSurvival && !identical(d[if (first) 1L else length(d) - trailing], rows)
+  ) {
     stop(
       "'na.action' leaves out test rows, and those of at() are ",
       "kept for every setting; use na.action = na.pass",

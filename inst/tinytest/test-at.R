@@ -211,10 +211,17 @@ local({
     predict(f, at(x = x / 2)),
     predict(f, transform(d, x = x / 2))
   ))
+  # of the data only what reads the variable is held to the fit's
   moved$z <- 1 - moved$z
+  expect_true(sameAsStacked(
+    predict(f, at(x = x / 2)),
+    predict(f, transform(d, x = x / 2))
+  ))
+  moved$x <- moved$x + 1
   expect_error(
     predict(f, at(x = x / 2)),
-    "are no longer those it was made from"
+    "the data its call names give 'log(x)' other values than the fit has",
+    fixed = TRUE
   )
 })
 # predictors given apart from a formula, and sparse ones
